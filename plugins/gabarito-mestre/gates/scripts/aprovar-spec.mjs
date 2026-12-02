@@ -13,8 +13,8 @@
  *   `command_args` vazio ou só espaço ........ a entrega da branch do checkout da sessão (como antes da issue #41)
  *   `command_args` = 1 token `ENTREGA_RE` .... essa entrega (issue #41): plano e diário da raiz principal, spec do checkout onde a branch dela está
  *   `command_args` com outra forma ........... block: mais de um token, caminho ou id fora da forma nunca é ignorado em silêncio
- *   `aprovarSpec` com ok:false ............... block com `erro`, `mensagem` e `[entrega … · spec … · sha256 …]` (o que se resolveu), nada gravado
- *   `aprovarSpec` com ok:true ................ sai 0 com `systemMessage` (spec, sha256, entrega); só com o evento gravado e relido
+ *   `aprovarSpec` com ok:false ............... block com `erro`, `mensagem` e `[entrega … · spec … (lida de <checkout>) · sha256 …]` (o que se resolveu), nada gravado
+ *   `aprovarSpec` com ok:true ................ sai 0 com `systemMessage` e o mesmo `[…]`; só com o evento gravado e relido
  * Falha do próprio hook (exceção, `loop.mjs` ou `dist/` ausente) também vira block. Sai sempre 0: o bloqueio é o JSON, e
  * `onFailure: block` em hooks.json cobre crash e timeout.
  *
@@ -54,14 +54,13 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     const { aprovarSpec } = await import('./loop.mjs');
     const r = aprovarSpec(cwd, sessao, entrega === undefined ? {} : { entrega });
-    if (r.ok === true) {
-      return { systemMessage: `Spec ${r.spec} aprovada pelo dono (sha256 ${r.sha256.slice(0, 12)}…, entrega ${r.entrega}).` };
-    }
+    // review r1 (issue #41): ok e recusa dizem a entrega, a spec, o checkout ABSOLUTO de onde os bytes vieram e o sha.
     const qual = [
       `entrega ${r.entrega ?? entrega ?? 'não resolvida'}`,
-      `spec ${r.spec ?? 'não resolvida'}`,
+      `spec ${r.spec ?? 'não resolvida'}${typeof r.checkout === 'string' ? ` (lida de ${r.checkout})` : ''}`,
       ...(typeof r.sha256 === 'string' ? [`sha256 ${r.sha256.slice(0, 12)}…`] : []),
     ].join(' · ');
+    if (r.ok === true) return { systemMessage: `Spec ${r.spec} aprovada pelo dono [${qual}].` };
     return bloquear(`${r.erro}: ${r.mensagem} [${qual}]`);
   } catch (e) {
     return bloquear(`o hook falhou (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);

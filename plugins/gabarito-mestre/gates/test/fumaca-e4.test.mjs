@@ -34,7 +34,7 @@ test('fumaca-spec-aprovada-pelo-hook: aguardando ⇒ aprova (sha256 dos bytes) �
   assert.equal(o.estadoAntes.j.estado.titulo, 'Spec de fumaça da E4');
   assert.deepEqual(o.estadoAntes.j.estado.plano.tasks.map((t) => [t.id, t.titulo, t.estado]), [['T1', 'Núcleo do plano', 'pendente'], ['T2', 'Agentes vivos', 'pendente'], ['T3', 'Depende de você', 'pendente']]);
   assert.equal(o.aprovar.rc, 0, o.aprovar.err);
-  assert.match(o.aprovar.j.systemMessage, new RegExp(`^Spec docs/spec\\.md aprovada pelo dono \\(sha256 ${sha.slice(0, 12)}…, entrega GM-99\\)\\.$`));
+  assert.match(o.aprovar.j.systemMessage, new RegExp(`^Spec docs/spec\\.md aprovada pelo dono \\[entrega GM-99 · spec docs/spec\\.md \\(lida de /.+\\) · sha256 ${sha.slice(0, 12)}…\\]\\.$`));
   assert.deepEqual(tipos('spec.aprovada').map((e) => e.dados), [{ spec: 'docs/spec.md', sha256: sha }], 'um único spec.aprovada, com o caminho e o sha256 dos bytes');
   assert.equal(o.aprovarDeNovo.j.decision, 'block');
   assert.match(o.aprovarDeNovo.j.reason, /ja_aprovada/);

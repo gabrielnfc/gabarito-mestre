@@ -92,7 +92,7 @@ test('fumaca-sete-fases: da primeira ideia ao PR aceito, cada passo diz a fase, 
   assert.deepEqual(s.estado.recente, [], 'a spec ainda não foi aprovada: nenhuma origem a mostrar');
 
   // (5) aprovada pelo hook, ainda sem plano (REQ-TRI-1: a aprovação vem antes do plano): fase 4; nada depende do dono
-  assert.match(f.aprovar.j.systemMessage, /^Spec docs\/superpowers\/specs\/2026-11-12-fumaca-design\.md aprovada pelo dono \(sha256 /);
+  assert.match(f.aprovar.j.systemMessage, /^Spec docs\/superpowers\/specs\/2026-11-12-fumaca-design\.md aprovada pelo dono \[entrega \S+ · spec docs\/superpowers\/specs\/2026-11-12-fumaca-design\.md \(lida de \/.+\) · sha256 /);
   assert.equal(ev(f.eventos, 'spec.aprovada')[0].dados.sha256, sha(SPEC_FIXTURE.toString('utf8')), 'aprovação com o sha dos bytes da spec');
   const a = P.aprovada;
   assert.deepEqual([a.estado.trilha.fase, a.estado.trilha.marcas], [4, ['✓', '✓', '✓', '●', '○', '○', '○']]);
