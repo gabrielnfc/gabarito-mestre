@@ -748,7 +748,7 @@ describe('GM-14 T38: a spec se lê do checkout da sessão; o diário fica na pri
     escrever(wt, SPEC_A, TEXTO_WT);
     escrever(amb.dir, SPEC_A, TEXTO_PRINCIPAL); // a principal tem OUTRA versão: ler dela daria outro sha
     const r = aprovarSpec(wt, 'S-dono');
-    assert.deepEqual(r, { ok: true, spec: SPEC_A, sha256: sha(TEXTO_WT), entrega: 'GM-10' });
+    assert.deepEqual(r, { ok: true, spec: SPEC_A, sha256: sha(TEXTO_WT), entrega: 'GM-10', checkout: wt });
     const a = amb.eventos().filter((e) => e.tipo === 'spec.aprovada');
     assert.deepEqual(a.map((e) => e.dados), [{ spec: SPEC_A, sha256: sha(TEXTO_WT) }], 'no diário da principal');
     assert.equal(existsSync(join(wt, '.harness', 'entregas')), false, 'a worktree não ganhou diário');
@@ -805,14 +805,14 @@ describe('GM-14 T38: a spec se lê do checkout da sessão; o diário fica na pri
     const textoB = '# GM-10 b\n\nsem cabeçalho de PBI, outro texto\n';
     const { amb, wt, escrever } = comWorktree(null);
     escrever(wt, SPEC_A, TEXTO_WT);
-    assert.deepEqual(aprovarSpec(wt, 'S-dono'), { ok: true, spec: SPEC_A, sha256: sha(TEXTO_WT), entrega: 'GM-10' });
+    assert.deepEqual(aprovarSpec(wt, 'S-dono'), { ok: true, spec: SPEC_A, sha256: sha(TEXTO_WT), entrega: 'GM-10', checkout: wt });
     escrever(wt, SPEC_B, textoB);
     // plano com a.md: o mesmo arquivo aprovado não se aprova de novo
     writeFileSync(join(amb.entregas, 'plano.json'), JSON.stringify({ ...PLANO_PADRAO, spec: SPEC_A }));
     assert.equal(aprovarSpec(wt, 'S-dono').erro, 'ja_aprovada');
     // plano com b.md: não herda o ✓ de a.md; a aprovação grava o sha de b.md
     writeFileSync(join(amb.entregas, 'plano.json'), JSON.stringify({ ...PLANO_PADRAO, spec: SPEC_B }));
-    assert.deepEqual(aprovarSpec(wt, 'S-dono'), { ok: true, spec: SPEC_B, sha256: sha(textoB), entrega: 'GM-10' });
+    assert.deepEqual(aprovarSpec(wt, 'S-dono'), { ok: true, spec: SPEC_B, sha256: sha(textoB), entrega: 'GM-10', checkout: wt });
     assert.deepEqual(amb.eventos().filter((e) => e.tipo === 'spec.aprovada').map((e) => e.dados), [
       { spec: SPEC_A, sha256: sha(TEXTO_WT) }, { spec: SPEC_B, sha256: sha(textoB) },
     ]);

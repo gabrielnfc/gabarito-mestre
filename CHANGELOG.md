@@ -3,6 +3,16 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [Unreleased]
+
+### Novo
+
+- **`/gabarito-mestre:aprovar <entrega>`** (issue #41): com faixas paralelas, o dono aprova a spec de qualquer entrega a partir de uma sessão só. Com o argumento (um token na forma da entrega, ex. `PBI-106`), o plano e o diário são os dessa entrega na raiz principal, e a spec que o plano aponta é lida da worktree onde a branch dela está; sem essa worktree, da raiz principal. Worktree de task (`wt/…`, escrita por subagent) nunca é lida, nem como reserva. A branch da entrega em duas worktrees ⇒ `entrega_ambigua` listando as duas, nada gravado. Spec ausente no checkout escolhido ⇒ `spec_ausente` com o caminho tentado, sem cair para outro checkout. Sem argumento, a entrega da branch, como antes. Argumento fora da forma ou com mais de um token bloqueia, nada gravado; o caminho da spec nunca vem do argumento. Subagent segue bloqueado.
+
+### Mudado
+
+- **Toda resposta do hook de `/gabarito-mestre:aprovar` nomeia a entrega, o caminho da spec e o checkout (absoluto) de onde os bytes vieram**, além do sha256: ok e recusa terminam com `[entrega … · spec … (lida de <checkout>) · sha256 …]` (o que se resolveu; a mensagem de ok mudou de formato) e `ja_aprovada` diz qual spec de qual entrega já estava aprovada. Antes, a recusa dava só o sha e o dono não sabia qual entrega o comando tinha resolvido. `aprovarSpec` passa a devolver também `checkout`. Sem argumento, o texto das recusas é o de antes.
+
 ## [2.4.0] — 2026-11-27
 
 Resto do relato de um repo consumidor que veio da 2.1.0-alpha.1 (GM-21, D-G49, D-G50, D-G56). Os itens 1 e 6 do relato saíram na 2.3.1; o que a guarda ainda deixa passar fica em PBI próprio (D-G57). O release e a virada `next ⇒ main` seguem sob ordem do dono.

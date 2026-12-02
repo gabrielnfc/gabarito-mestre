@@ -108,7 +108,7 @@ test('aprovar-grava-sha-atual: o comando digitado grava 1 spec.aprovada {spec, s
   assert.deepEqual(a[0].dados, { spec: SPEC, sha256: sha(Buffer.from('spec v1\n')) });
   assert.equal(a[0].sessao, 'S-dono');
   assert.equal(a[0].agente, 'orquestrador');
-  assert.equal(r.j.systemMessage, `Spec ${SPEC} aprovada pelo dono (sha256 ${sha(Buffer.from('spec v1\n')).slice(0, 12)}…, entrega GM-10).`);
+  assert.equal(r.j.systemMessage, `Spec ${SPEC} aprovada pelo dono [entrega GM-10 · spec ${SPEC} (lida de ${amb.dir}) · sha256 ${sha(Buffer.from('spec v1\n')).slice(0, 12)}…].`);
   // o diário com o evento novo continua válido para o loop: proxima não para por diario_invalido
   const p = loop(amb.dir, 'proxima', '--vivos', '0');
   assert.equal(p.rc, 0, p.err);
@@ -261,10 +261,10 @@ test('aprovar-outro-comando-silencio: outro command_name sai 0 sem stdout e sem 
   assert.equal(aprovadas(amb).length, 0);
 });
 
-test('aprovar-argumento-bloqueia: command_args não vazio bloqueia (inclusive o 1º que pareceria um sha); nada gravado', () => {
+test('aprovar-argumento-bloqueia: command_args fora da forma da entrega bloqueia (inclusive o 1º que pareceria um sha); nada gravado (issue #41: antes, todo argumento)', () => {
   for (const command_args of ['sim', 'T1', ' x ', 0, ['x'], { a: 1 }, 'a'.repeat(64)]) {
     const amb = repo();
-    recusa(amb, stdinTui(amb.dir, { command_args }), /não leva argumento/);
+    recusa(amb, stdinTui(amb.dir, { command_args }), /aceita só a entrega/);
     assert.equal(aprovadas(amb).length, 0);
   }
 });
@@ -361,7 +361,7 @@ test('aprovar-sessao-invalida: aprovarSpec com sessão fora da forma ⇒ argumen
 test('aprovar-ok-devolve-spec-sha-entrega: aprovarSpec ok traz plano.spec como está (não o absoluto), sha256 e entrega', () => {
   const amb = repo({ spec: 'v\n' });
   const r = aprovarSpec(amb.dir, 'S-dono');
-  assert.deepEqual(r, { ok: true, spec: SPEC, sha256: sha(Buffer.from('v\n')), entrega: 'GM-10' });
+  assert.deepEqual(r, { ok: true, spec: SPEC, sha256: sha(Buffer.from('v\n')), entrega: 'GM-10', checkout: amb.dir });
 });
 
 test('sha-da-spec: ok traz spec e sha256 dos bytes; cada recusa tem o seu erro; nunca lança', () => {
@@ -414,14 +414,15 @@ test('hooks-json-matcher-real: o matcher casa com gabarito-mestre:aprovar e com 
   assert.equal(readFileSync(HOOK, 'utf8').length > 0, true);
 });
 
-test('skill-aprovar-frontmatter: só do dono, sem argumento, sem citar painel.mjs, não afirma que aprovou, manda seguir o loop', () => {
+test('skill-aprovar-frontmatter: só do dono, entrega opcional (issue #41), sem citar painel.mjs, não afirma que aprovou, manda seguir o loop', () => {
   const t = readFileSync(join(PLUGIN, 'skills', 'aprovar', 'SKILL.md'), 'utf8');
   const cab = /^---\n([\s\S]*?)\n---/.exec(t)?.[1] ?? '';
   assert.match(cab, /^name: aprovar$/m);
   assert.match(cab, /^disable-model-invocation: true$/m);
-  assert.doesNotMatch(cab, /argument-hint/);
+  assert.match(cab, /^argument-hint: "\[<entrega>\]"$/m);
   assert.match(cab, /^allowed-tools: Read, Bash\(node:\*\)$/m);
   assert.match(t, /\/gabarito-mestre:aprovar/);
+  assert.match(t, /\/gabarito-mestre:aprovar <entrega>/);
   assert.match(t, /Não afirme que (aprovou|gravou)/);
   assert.match(t, /gabarito-loop/);
   assert.match(t, /Não grave nem edite o diário/);
@@ -451,13 +452,13 @@ test('aprovar-sem-plano-spec-unica-grava: sem plano.json, a única spec com PBI 
   assert.equal(a.length, 1);
   assert.deepEqual(a[0].dados, { spec: alvo.caminho, sha256: sha(alvo.bytes) });
   assert.equal(a[0].sessao, 'S-dono');
-  assert.equal(r.j.systemMessage, `Spec ${alvo.caminho} aprovada pelo dono (sha256 ${sha(alvo.bytes).slice(0, 12)}…, entrega GM-10).`);
+  assert.equal(r.j.systemMessage, `Spec ${alvo.caminho} aprovada pelo dono [entrega GM-10 · spec ${alvo.caminho} (lida de ${amb.dir}) · sha256 ${sha(alvo.bytes).slice(0, 12)}…].`);
   assert.equal(existsSync(join(amb.entregas, 'plano.json')), false, 'aprovar não cria plano');
   // 2ª vez com o mesmo sha: ja_aprovada, nada gravado (a régua de sempre vale sem plano)
   recusa(amb, stdinTui(amb.dir), /ja_aprovada/);
   // a costura pela função: o mesmo resultado sem o hook, depois de editar a spec
   writeFileSync(join(amb.dir, alvo.caminho), 'mudou\nPBI: GM-10\n');
-  assert.deepEqual(aprovarSpec(amb.dir, 'S-dono'), { ok: true, spec: alvo.caminho, sha256: sha(Buffer.from('mudou\nPBI: GM-10\n')), entrega: 'GM-10' });
+  assert.deepEqual(aprovarSpec(amb.dir, 'S-dono'), { ok: true, spec: alvo.caminho, sha256: sha(Buffer.from('mudou\nPBI: GM-10\n')), entrega: 'GM-10', checkout: amb.dir });
 });
 
 test('aprovar-sem-plano-duas-specs-recusa: 2 specs da entrega ⇒ spec_ambigua; 0 ⇒ spec_ausente; nada gravado em nenhum dos dois', () => {
@@ -569,7 +570,7 @@ test('aprovar-sem-plano-corpo-nao-ambigua: cabeçalho de a.md + "## Notas / Ver 
   const amb = repo({ plano: null, spec: null });
   const alvo = specPbi(amb, 'a.md', 'GM-10');
   specPbi(amb, 'c.md', null, '## Notas\nVer PBI: GM-10\n');
-  assert.deepEqual(aprovarSpec(amb.dir, 'S-dono'), { ok: true, spec: alvo.caminho, sha256: sha(alvo.bytes), entrega: 'GM-10' });
+  assert.deepEqual(aprovarSpec(amb.dir, 'S-dono'), { ok: true, spec: alvo.caminho, sha256: sha(alvo.bytes), entrega: 'GM-10', checkout: amb.dir });
   assert.equal(aprovadas(amb).length, 1);
 });
 
@@ -637,4 +638,218 @@ test('spec-na-worktree-da-sessao-sem-plano: sem plano.json, a spec só na worktr
     depois: () => { for (const n of readdirSync(amb.entregas)) if (n.startsWith('events.')) writeFileSync(join(amb.entregas, n), ''); },
   });
   assert.equal(semEfeito.erro, 'aprovacao_sem_efeito');
+});
+
+// ─────────────────────────────────────────────────────────────── issue #41: `/gabarito-mestre:aprovar <ENTREGA>` (faixas paralelas)
+// MUTAÇÕES PRESCRITAS (issue #41): (1) o hook ignorar `command_args` e chamar `aprovarSpec` sem a entrega ⇒ caem aprovar-arg-*;
+// (2) `aprovarSpec` ler a spec do checkout da sessão em vez da worktree da entrega ⇒ cai aprovar-arg-worktree-propria;
+// (3) a recusa do hook sem `[entrega … · spec …]` ⇒ caem aprovar-arg-worktree-propria e aprovar-arg-entrega-sem-plano; junto com a mensagem
+// de `ja_aprovada` sem entrega e spec (a de antes) ⇒ caem também aprovar-arg-ja-aprovada-nomeia-entrega e aprovar-recusa-nomeia-entrega-spec-sha;
+// (4) o hook aceitar qualquer token ⇒ caem aprovar-argumento-bloqueia e aprovar-arg-malformado-bloqueia;
+// (5) `checkoutsDaEntrega` devolver sempre a raiz principal ⇒ caem aprovar-arg-worktree-propria e aprovar-spec-com-entrega;
+// (6) `spec_ausente` sem os caminhos tentados ⇒ cai aprovar-arg-spec-ausente-em-todos.
+
+/** Principal na branch de OUTRA entrega (GM-9, sem plano nem spec); GM-10 com plano na principal e a spec na worktree própria. */
+function duasFaixas({ specWt = 'da faixa GM-10\n', plano = PLANO() } = {}) {
+  const amb = repo({ spec: 'principal\n', branch: 'enabler/GM-9-produto', plano });
+  const wtCru = join(amb.dir, '.harness', 'worktrees', 'faixa-gm10');
+  const r0 = git(amb.dir, 'worktree', 'add', '-q', '-b', 'enabler/GM-10-eng', wtCru);
+  assert.equal(r0.status, 0, r0.stderr);
+  const wt = realpathSync(wtCru);
+  if (specWt !== null) writeFileSync(join(wt, SPEC), specWt);
+  return { ...amb, wt };
+}
+
+test('aprovar-arg-worktree-propria: da sessão na principal (branch de GM-9), `aprovar GM-10` lê a spec do plano na worktree de GM-10 e grava no diário de GM-10', () => {
+  const amb = duasFaixas();
+  // sem argumento: a entrega da branch (GM-9), e a recusa diz qual entrega resolveu
+  const semArg = hook(stdinTui(amb.dir));
+  bloqueou(semArg, /entrega GM-9/);
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  assert.equal(r.rc, 0, r.err);
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  const s = sha(Buffer.from('da faixa GM-10\n'));
+  assert.deepEqual(aprovadas(amb).map((e) => e.dados), [{ spec: SPEC, sha256: s }], 'sha da worktree da entrega, não o da principal');
+  assert.match(r.j.systemMessage, new RegExp(`entrega GM-10`));
+  assert.match(r.j.systemMessage, new RegExp(`Spec ${SPEC}`));
+  assert.match(r.j.systemMessage, new RegExp(s.slice(0, 12)));
+  assert.equal(existsSync(join(amb.dir, '.harness', 'entregas', 'GM-9')), false, 'nada criado para GM-9');
+  assert.equal(existsSync(join(amb.wt, '.harness', 'entregas')), false, 'a worktree não ganhou diário');
+});
+
+test('aprovar-arg-ja-aprovada-nomeia-entrega: 2ª aprovação por argumento recusa com ja_aprovada, nomeando entrega, spec e sha; 0 bytes novos', () => {
+  const amb = duasFaixas();
+  assert.notEqual(hook(stdinTui(amb.dir, { command_args: 'GM-10' })).j?.decision, 'block');
+  const antes = amb.bytes();
+  const r = hook(stdinTui(amb.dir, { command_args: ' GM-10 ' }));
+  bloqueou(r, /ja_aprovada/);
+  assert.match(r.j.reason, /entrega GM-10/);
+  assert.match(r.j.reason, new RegExp(`spec ${SPEC}`));
+  assert.match(r.j.reason, new RegExp(sha(Buffer.from('da faixa GM-10\n')).slice(0, 12)));
+  assert.deepEqual(amb.bytes(), antes);
+});
+
+test('aprovar-recusa-nomeia-entrega-spec-sha: sem argumento, ja_aprovada também nomeia entrega, spec e sha', () => {
+  const amb = repo({ spec: 'v\n' });
+  hook(stdinTui(amb.dir));
+  const r = hook(stdinTui(amb.dir));
+  bloqueou(r, /ja_aprovada/);
+  assert.match(r.j.reason, /entrega GM-10/);
+  assert.match(r.j.reason, new RegExp(`spec ${SPEC}`));
+  assert.match(r.j.reason, new RegExp(sha(Buffer.from('v\n')).slice(0, 12)));
+});
+
+test('aprovar-arg-na-propria-branch: argumento igual à entrega da branch dá o mesmo resultado de sem argumento', () => {
+  const amb = repo({ spec: 'igual\n' });
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.deepEqual(aprovadas(amb).map((e) => e.dados), [{ spec: SPEC, sha256: sha(Buffer.from('igual\n')) }]);
+});
+
+test('aprovar-arg-entrega-sem-plano: entrega sem plano e sem spec ⇒ spec_ausente nomeando a entrega e os caminhos tentados; nada criado', () => {
+  const amb = repo();
+  const antes = amb.bytes();
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-77' }));
+  bloqueou(r, /spec_ausente/);
+  assert.match(r.j.reason, /entrega GM-77/);
+  assert.match(r.j.reason, new RegExp(amb.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'cita o caminho tentado');
+  assert.equal(existsSync(join(amb.dir, '.harness', 'entregas', 'GM-77')), false, 'nada criado');
+  assert.deepEqual(amb.bytes(), antes);
+});
+
+test('aprovar-arg-sem-plano-spec-na-worktree: sem plano.json, a única spec `PBI: GM-10` da worktree de GM-10 é aprovada por argumento', () => {
+  const amb = duasFaixas({ plano: null, specWt: null });
+  const texto = '# GM-10\n\nPBI: GM-10\n\n## Uma\n';
+  const caminho = `${DIR_SPECS}/gm10.md`;
+  mkdirSync(join(amb.wt, DIR_SPECS), { recursive: true });
+  writeFileSync(join(amb.wt, caminho), texto);
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.deepEqual(aprovadas(amb).map((e) => e.dados), [{ spec: caminho, sha256: sha(Buffer.from(texto)) }]);
+});
+
+test('aprovar-arg-spec-ausente-em-todos: plano aponta spec que nenhuma worktree da entrega tem ⇒ spec_ausente com os caminhos tentados', () => {
+  const amb = duasFaixas({ specWt: null, plano: PLANO({ spec: 'docs/nao-existe.md' }) });
+  const antes = amb.bytes();
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  bloqueou(r, /spec_ausente/);
+  assert.match(r.j.reason, /docs\/nao-existe\.md/);
+  assert.match(r.j.reason, new RegExp(amb.wt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'cita a worktree tentada');
+  assert.deepEqual(amb.bytes(), antes);
+});
+
+test('aprovar-arg-malformado-bloqueia: argumento fora da forma da entrega, ou mais de um token, bloqueia; nada gravado nem criado', () => {
+  for (const command_args of ['sim', 'T1', ' x ', 'gm-10', 'GM10', 'GM-10 GM-11', 'GM-10 docs/spec.md', '../GM-10', 'GM-10;x', 'docs/spec.md', 0, ['GM-10'], { a: 1 }, 'a'.repeat(64)]) {
+    const amb = repo();
+    recusa(amb, stdinTui(amb.dir, { command_args }), /aceita só a entrega/);
+    assert.equal(aprovadas(amb).length, 0, JSON.stringify(command_args));
+    assert.deepEqual(readdirSync(join(amb.dir, '.harness', 'entregas')), ['GM-10'], JSON.stringify(command_args));
+  }
+});
+
+test('aprovar-arg-subagent-bloqueia: agent_id presente bloqueia mesmo com entrega válida no argumento', () => {
+  const amb = duasFaixas();
+  recusa(amb, stdinTui(amb.dir, { command_args: 'GM-10', agent_id: 'a1' }), /subagent/);
+  assert.equal(aprovadas(amb).length, 0);
+});
+
+test('aprovar-spec-com-entrega: aprovarSpec(cwd, sessao, {entrega}) ok devolve a forma de sempre; entrega fora da forma ⇒ id_invalido; recusa traz entrega e spec', () => {
+  const amb = duasFaixas();
+  assert.deepEqual(aprovarSpec(amb.dir, 'S-dono', { entrega: 'GM-10' }), { ok: true, spec: SPEC, sha256: sha(Buffer.from('da faixa GM-10\n')), entrega: 'GM-10', checkout: amb.wt });
+  for (const entrega of ['gm-10', '../x', 'GM-10 GM-11', 7]) assert.equal(aprovarSpec(amb.dir, 'S-dono', { entrega }).erro, 'id_invalido', String(entrega));
+  const de_novo = aprovarSpec(amb.dir, 'S-dono', { entrega: 'GM-10' });
+  assert.equal(de_novo.erro, 'ja_aprovada');
+  assert.equal(de_novo.entrega, 'GM-10');
+  assert.equal(de_novo.spec, SPEC);
+  assert.equal(de_novo.sha256, sha(Buffer.from('da faixa GM-10\n')));
+});
+
+// ─────────────────────────────────────────────────────────────── issue #41, review r1: precedência e origem dos bytes
+// MUTAÇÕES PRESCRITAS (r1): (S1) aceitar worktree de task `wt/…` como candidata, em qualquer ordem ⇒ caem aprovar-arg-so-wt-recusa,
+// aprovar-arg-entrega-antes-de-wt e aprovar-arg-entrega-sem-arquivo-nao-cai-na-wt; (S2) escolher a 1ª de duas branches da entrega ⇒ cai
+// aprovar-arg-entrega-ambigua; (S3) mensagem sem `(lida de <checkout>)` ⇒ cai aprovar-mensagem-diz-checkout.
+
+/** Worktree em `.harness/worktrees/<nome>` na branch dada, com a spec `conteudo` (null = sem arquivo). */
+function worktree(amb, nome, branch, conteudo) {
+  const cru = join(amb.dir, '.harness', 'worktrees', nome);
+  const r0 = git(amb.dir, 'worktree', 'add', '-q', '-b', branch, cru);
+  assert.equal(r0.status, 0, r0.stderr);
+  const wt = realpathSync(cru);
+  if (conteudo === null) {
+    if (existsSync(join(wt, SPEC))) assert.equal(git(wt, 'rm', '-q', SPEC).status, 0);
+  } else {
+    mkdirSync(join(wt, 'docs'), { recursive: true });
+    writeFileSync(join(wt, SPEC), conteudo);
+  }
+  assert.equal(existsSync(join(wt, SPEC)), conteudo !== null);
+  return wt;
+}
+const re = (t) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+test('aprovar-arg-so-wt-recusa: só a worktree de TASK (`wt/GM-10-T1`) tem a spec ⇒ nunca a lê; sem a spec na principal, spec_ausente nomeando a principal', () => {
+  const amb = repo({ spec: null, branch: 'enabler/GM-9-produto' });
+  worktree(amb, 'a-task', 'wt/GM-10-T1', 'escrita por subagent\n');
+  const antes = amb.bytes();
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  bloqueou(r, /spec_ausente/);
+  assert.match(r.j.reason, re(join(amb.dir, SPEC)));
+  assert.deepEqual(amb.bytes(), antes);
+  // com a spec na principal, aprova os bytes da principal, nunca os da wt/
+  amb.spec('da principal\n');
+  assert.notEqual(hook(stdinTui(amb.dir, { command_args: 'GM-10' })).j?.decision, 'block');
+  assert.deepEqual(aprovadas(amb).map((e) => e.dados.sha256), [sha(Buffer.from('da principal\n'))]);
+});
+
+test('aprovar-arg-entrega-antes-de-wt: branch da entrega e worktree de task (listada antes pelo git) ⇒ lê da worktree da entrega', () => {
+  const amb = repo({ spec: null, branch: 'enabler/GM-9-produto' });
+  worktree(amb, 'a-task', 'wt/GM-10-T1', 'da task\n');
+  const wtEnt = worktree(amb, 'z-faixa', 'enabler/GM-10-eng', 'da entrega\n');
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.deepEqual(aprovadas(amb).map((e) => e.dados.sha256), [sha(Buffer.from('da entrega\n'))]);
+  assert.match(r.j.systemMessage, re(`(lida de ${wtEnt})`));
+});
+
+test('aprovar-arg-entrega-sem-arquivo-nao-cai-na-wt: worktree da entrega sem a spec e wt/ com ela ⇒ spec_ausente nomeando a worktree da entrega', () => {
+  const amb = repo({ spec: 'da principal\n', branch: 'enabler/GM-9-produto' });
+  git(amb.dir, 'add', '-A'); git(amb.dir, 'commit', '-q', '-m', 'spec');
+  worktree(amb, 'a-task', 'wt/GM-10-T1', 'da task\n');
+  const wtEnt = worktree(amb, 'z-faixa', 'enabler/GM-10-eng', null);
+  const antes = amb.bytes();
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  bloqueou(r, /spec_ausente/);
+  assert.match(r.j.reason, re(join(wtEnt, SPEC)));
+  assert.deepEqual(amb.bytes(), antes);
+});
+
+test('aprovar-arg-entrega-ambigua: duas branches comuns da mesma entrega em worktrees diferentes ⇒ entrega_ambigua listando as duas; nada gravado', () => {
+  const amb = repo({ spec: null, branch: 'enabler/GM-9-produto' });
+  const a = worktree(amb, 'b-um', 'feat/GM-10-b', 'b\n');
+  const b = worktree(amb, 'a-dois', 'fix/GM-10-a', 'a\n');
+  const antes = amb.bytes();
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  bloqueou(r, /entrega_ambigua/);
+  assert.match(r.j.reason, re(a));
+  assert.match(r.j.reason, re(b));
+  assert.deepEqual(amb.bytes(), antes);
+});
+
+test('aprovar-mensagem-diz-checkout: ok e ja_aprovada dizem de qual checkout (absoluto) os bytes vieram, no formato [entrega · spec (lida de …) · sha256]', () => {
+  const amb = duasFaixas();
+  const s = sha(Buffer.from('da faixa GM-10\n')).slice(0, 12);
+  const ok = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  assert.match(ok.j.systemMessage, re(`[entrega GM-10 · spec ${SPEC} (lida de ${amb.wt}) · sha256 ${s}…]`));
+  const de_novo = hook(stdinTui(amb.dir, { command_args: 'GM-10' }));
+  bloqueou(de_novo, /ja_aprovada/);
+  assert.match(de_novo.j.reason, re(`[entrega GM-10 · spec ${SPEC} (lida de ${amb.wt}) · sha256 ${s}…]`));
+  // sem argumento: o checkout da sessão
+  const local = repo({ spec: 'v\n' });
+  const r = hook(stdinTui(local.dir));
+  assert.match(r.j.systemMessage, re(`(lida de ${local.dir})`));
+});
+
+test('aprovar-sem-arg-spec-ausente-texto-antigo: sem argumento, spec_ausente com plano mantém o texto de antes', () => {
+  const amb = repo({ spec: null });
+  const r = hook(stdinTui(amb.dir));
+  bloqueou(r, /spec_ausente: a spec "docs\/spec\.md" não existe; nada foi gravado/);
 });
