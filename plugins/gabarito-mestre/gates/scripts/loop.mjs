@@ -2554,32 +2554,38 @@ function liberarComoSombra(c, plano, task, hash, abordagem) {
  * transição nem depende de relógio. Nunca lança: `{ok:true, spec, sha256, entrega}` só com o evento gravado E relido (a contagem com esse sha
  * subiu, não "+1 exato": sem lock, duas sessões juntas gravam dois eventos iguais, limite do `gravar`); senão `{ok:false, erro, mensagem}`.
  * `opcoes.antes` e `opcoes.depois` são injeção de teste: `antes` roda logo antes de reler o sha e gravar, `depois` entre o append e a releitura.
+ * Issue #41: `opcoes.entrega` (só do hook, do argumento que o dono digita) troca a entrega da branch pela dada (forma `ENTREGA_RE`, senão `id_invalido`):
+ * o plano e o diário da raiz principal, e a spec que o PLANO aponta lida do checkout onde a branch da entrega está (`checkoutsDaEntrega`); nunca
+ * um caminho de spec vindo de fora. Toda recusa traz o que já se resolveu (`entrega`, `spec`, `sha256`), além de `erro` e `mensagem`.
  */
 export function aprovarSpec(cwd, sessao, opcoes = {}) {
+  // issue #41: o que já se resolveu vai junto na recusa (entrega, spec, sha), para o dono saber QUAL spec de QUAL entrega foi julgada.
+  const resolvido = {};
   try {
     if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) throw new Falha('argumento_invalido', `sessão fora da forma ${SESSAO_RE}`);
-    const c = contexto(cwd, { sessao });
-    const checkout = checkoutDaSessao(cwd);
+    const { entrega } = opcoes;
+    if (entrega !== undefined && (typeof entrega !== 'string' || !ENTREGA_RE.test(entrega))) throw new Falha('id_invalido', `entrega ${JSON.stringify(entrega)} fora da forma ${ENTREGA_RE}; nada foi gravado`);
+    const c = contexto(cwd, entrega === undefined ? { sessao } : { entrega, sessao });
+    resolvido.entrega = c.entrega;
+    // Sem a entrega no argumento, o checkout da sessão (T38). Com ela, os checkouts onde a branch da entrega está (`checkoutsDaEntrega`).
+    const checkouts = entrega === undefined ? [checkoutDaSessao(cwd)] : checkoutsDaEntrega(c.raiz, c.entrega);
     // T15 (REQ-TRI-1): sem plano.json a aprovação vem antes do plano; a spec é a ÚNICA da entrega em lerSpecs.
     let plano = null;
-    let alvo;
     try {
       plano = carregarPlano(c);
-      alvo = plano;
     } catch (e) {
       if (!(e instanceof Falha) || e.erro !== 'plano_ausente') throw e;
-      const daEntrega = lerSpecs(checkout, idPadraoDe(c.raiz)).filter((s) => s.pbi === c.entrega);
-      if (daEntrega.length === 0) throw new Falha('spec_ausente', `sem plano.json e sem spec com \`PBI: ${c.entrega}\` em docs/superpowers/specs; nada foi gravado`);
-      if (daEntrega.length > 1) throw new Falha('spec_ambigua', `sem plano.json e com ${daEntrega.length} specs com \`PBI: ${c.entrega}\` (${daEntrega.map((s) => s.caminho).join(', ')}); deixe uma só. Nada foi gravado`);
-      alvo = { spec: daEntrega[0].caminho };
     }
+    const { checkout, alvo } = specNosCheckouts(c, plano, checkouts);
     const atual = shaDaSpec(checkout, alvo);
-    if (!atual.ok) throw new Falha(atual.erro, `${atual.mensagem}; nada foi gravado`);
+    if (atual.ok) Object.assign(resolvido, { spec: atual.spec, sha256: atual.sha256 });
+    else if (typeof alvo?.spec === 'string') resolvido.spec = alvo.spec;
+    if (!atual.ok) throw new Falha(atual.erro, `${atual.mensagem}${entrega === undefined ? '' : ` (lida de ${checkout})`}; nada foi gravado`);
     const contar = (eventos) => eventos.filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null && e.dados.sha256 === atual.sha256).length;
     let antesN = 0;
     const conferir = (_candidato, eventos) => {
       antesN = contar(eventos);
-      if (shaAceito(eventos, atual.sha256)) throw new Falha('ja_aprovada', `a spec com o sha256 ${atual.sha256.slice(0, 12)}… já foi aprovada; só uma spec que mudou se aprova de novo. Nada foi gravado`);
+      if (shaAceito(eventos, atual.sha256)) throw new Falha('ja_aprovada', `a spec ${atual.spec} da entrega ${c.entrega} (sha256 ${atual.sha256.slice(0, 12)}…) já foi aprovada; só uma spec que mudou se aprova de novo. Nada foi gravado`);
       opcoes.antes?.();
       const de_novo = shaDaSpec(checkout, alvo);
       if (!de_novo.ok || de_novo.sha256 !== atual.sha256) throw new Falha('spec_mudou', 'a spec mudou entre o cálculo do sha256 e a gravação; aprove de novo. Nada foi gravado');
@@ -2592,9 +2598,55 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
     }
     return { ok: true, spec: atual.spec, sha256: atual.sha256, entrega: c.entrega };
   } catch (e) {
-    if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message };
-    return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e) };
+    if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message, ...resolvido };
+    return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e), ...resolvido };
   }
+}
+
+/**
+ * Issue #41: os checkouts onde a branch da entrega está, para `/gabarito-mestre:aprovar <ENTREGA>`. Do `git worktree list --porcelain`,
+ * as worktrees cuja branch carrega a entrega (`idDaBranch`, a mesma regra de `contexto`); a branch da entrega antes das de task (`wt/…`),
+ * no resto a ordem do git. Nenhuma ⇒ só a raiz principal.
+ */
+function checkoutsDaEntrega(raiz, entrega) {
+  const idPadrao = idPadraoDe(raiz);
+  const achadas = [];
+  let atual = null;
+  for (const l of `${git(raiz, 'worktree', 'list', '--porcelain')}\n`.split('\n')) {
+    if (l.startsWith('worktree ')) atual = { caminho: l.slice(9), branch: null };
+    else if (l.startsWith('branch refs/heads/') && atual !== null) atual.branch = l.slice(18);
+    else if (l === '' && atual !== null) {
+      if (atual.branch !== null && idDaBranch(atual.branch, idPadrao) === entrega) achadas.push(atual);
+      atual = null;
+    }
+  }
+  const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+  const ordenadas = [...achadas.filter((w) => !w.branch.startsWith('wt/')), ...achadas.filter((w) => w.branch.startsWith('wt/'))];
+  const caminhos = [...new Set(ordenadas.map((w) => real(w.caminho)))];
+  return caminhos.length > 0 ? caminhos : [raiz];
+}
+
+/**
+ * A spec a aprovar e o checkout de onde ela se lê: o 1º de `checkouts` que tem a spec (com plano: o arquivo `plano.spec`; sem plano: ao menos
+ * uma spec `PBI: <entrega>` em `lerSpecs`). Em nenhum ⇒ `spec_ausente` com os caminhos tentados; outra falha de leitura (fora da raiz, ilegível,
+ * vazia) fica com o checkout onde ocorreu e o `shaDaSpec` a recusa. O caminho da spec vem SEMPRE do plano ou da spec achada, nunca do argumento.
+ */
+function specNosCheckouts(c, plano, checkouts) {
+  const tentados = [];
+  for (const checkout of checkouts) {
+    if (plano !== null) {
+      const r = shaDaSpec(checkout, plano);
+      if (r.ok || r.erro !== 'spec_ausente') return { checkout, alvo: plano };
+      tentados.push(join(checkout, String(plano.spec)));
+      continue;
+    }
+    const daEntrega = lerSpecs(checkout, idPadraoDe(c.raiz)).filter((s) => s.pbi === c.entrega);
+    if (daEntrega.length > 1) throw new Falha('spec_ambigua', `sem plano.json e com ${daEntrega.length} specs com \`PBI: ${c.entrega}\` em ${checkout} (${daEntrega.map((s) => s.caminho).join(', ')}); deixe uma só. Nada foi gravado`);
+    if (daEntrega.length === 1) return { checkout, alvo: { spec: daEntrega[0].caminho } };
+    tentados.push(join(checkout, 'docs', 'superpowers', 'specs'));
+  }
+  if (plano === null) throw new Falha('spec_ausente', `sem plano.json e sem spec com \`PBI: ${c.entrega}\` em docs/superpowers/specs (tentado: ${tentados.join(', ')}); nada foi gravado`);
+  throw new Falha('spec_ausente', `a spec ${JSON.stringify(plano.spec)} do plano da entrega ${c.entrega} não existe em nenhum checkout tentado (${tentados.join(', ')}); nada foi gravado`);
 }
 
 /** `parar` é o registro de que o loop parou, inclusive por diário inválido: não confere o diário nem o plano, só grava. */
