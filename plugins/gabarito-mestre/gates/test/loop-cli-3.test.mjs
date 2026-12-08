@@ -812,6 +812,18 @@ describe('E3 T10: emenda propor, emenda julgar, desvio, descoberta e ci', () => 
     assert.equal(semSpec.cli(proporArgs(semSpec, { req: 'REQ-ZZ-9' })).j.erro, 'req_desconhecido', 'sem spec não há como provar o REQ');
   });
 
+  test('emenda-propor-req-cabecalho: sem --task, REQ só em cabeçalho `### REQ-X-n` da spec é achado; prefixo não casa', () => {
+    const amb = ambReq();
+    writeFileSync(join(amb.dir, 'docs', 'spec.md'), '# Spec\n\n### REQ-ZZ-9 — só em cabeçalho\ncorpo.\n\n### REQ-ZZ-90 — outro\ncorpo.\n');
+    const ok = amb.cli(proporArgs(amb, { req: 'REQ-ZZ-9' }));
+    assert.equal(ok.rc, 0, JSON.stringify(ok.j));
+    const antes = bytesDoDiario(amb);
+    const prefixo = amb.cli(proporArgs(amb, { req: 'REQ-ZZ-1' }));
+    assert.equal(prefixo.j.erro, 'req_desconhecido');
+    assert.equal(prefixo.rc, 1);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
   test('propor-plano-e-diario-ruins: plano ausente, diário ilegível e diário fora da tabela ⇒ recusa sem gravar', () => {
     const semPlano = ambiente({ plano: null });
     assert.equal(semPlano.cli(proporArgs(semPlano)).j.erro, 'plano_ausente');

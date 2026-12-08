@@ -456,3 +456,38 @@ test('r3-brief-pergunta-no-inicio-nao-forja-secao', () => {
     assert.equal(brief.split('\n').filter((l) => /^#{1,6} /u.test(l)).length, montarBrief({ ...base(), pergunta: 'neutra' }).split('\n').filter((l) => /^#{1,6} /u.test(l)).length, p);
   }
 });
+
+const SPEC_CAB = [
+  '# Spec', '',
+  '### REQ-X-10 — Décimo', 'corpo do dez.', '',
+  '### REQ-X-1 — Primeiro', 'corpo do um.', '',
+  '#### Subtítulo do um', 'continua o um.', '',
+  '### REQ-X-2 — Segundo', 'corpo do dois.', '',
+  '## Outra seção', 'fora.',
+].join('\n');
+
+test('trecho-req-cabecalho', () => {
+  assert.equal(
+    trechoDoReq(SPEC_CAB, 'REQ-X-1'),
+    '### REQ-X-1 — Primeiro\ncorpo do um.\n\n#### Subtítulo do um\ncontinua o um.',
+  );
+  assert.equal(trechoDoReq(SPEC_CAB, 'REQ-X-2'), '### REQ-X-2 — Segundo\ncorpo do dois.');
+  // termina no próximo cabeçalho de nível igual ou superior, ou no próximo `**REQ-`
+  assert.equal(trechoDoReq('## REQ-X-1 T\ncorpo\n**REQ-X-2 outro.** x', 'REQ-X-1'), '## REQ-X-1 T\ncorpo');
+  assert.equal(trechoDoReq('### REQ-X-1\ncorpo\n# Topo\nfora', 'REQ-X-1'), '### REQ-X-1\ncorpo');
+  assert.equal(trechoDoReq('### REQ-X-1\r\ncorpo\r\n### REQ-X-2\r\nfora', 'REQ-X-1'), '### REQ-X-1\ncorpo');
+});
+
+test('trecho-cabecalho-nao-pega-prefixo', () => {
+  assert.equal(trechoDoReq(SPEC_CAB, 'REQ-X-10'), '### REQ-X-10 — Décimo\ncorpo do dez.');
+  assert.equal(trechoDoReq('### REQ-X-10 — d\ncorpo', 'REQ-X-1'), null);
+  assert.equal(trechoDoReq('### REQ-X-1-b — d\ncorpo', 'REQ-X-1'), null);
+  // cabeçalho sem espaço depois dos `#`, ou com 7 `#`, não é cabeçalho
+  assert.equal(trechoDoReq('###REQ-X-1 d\ncorpo', 'REQ-X-1'), null);
+  assert.equal(trechoDoReq('####### REQ-X-1 d\ncorpo', 'REQ-X-1'), null);
+});
+
+test('trecho-negrito-igual', () => {
+  assert.equal(trechoDoReq('**REQ-X-1 T.** a\nb\n\n## Fim\nz', 'REQ-X-1'), '**REQ-X-1 T.** a\nb');
+  assert.equal(trechoDoReq('**REQ-X-1** — a\n#### sub\nz', 'REQ-X-1'), '**REQ-X-1** — a');
+});

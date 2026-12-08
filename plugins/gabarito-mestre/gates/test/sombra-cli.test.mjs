@@ -977,6 +977,18 @@ describe('T39: brief da liberação', () => {
     assert.ok(!bl.includes('achado de fora'), 'symlink não é seguido');
   });
 
+  // GM-23 T4 (REQ-TETO-2, P9): a spec com `### REQ-X-n` em cabeçalho dá trecho ao brief da liberação
+  test('sombra-perguntar-libera-teto-cabecalho: trecho do REQ em cabeçalho entra no brief', () => {
+    const spec = ['# Spec', '', '### REQ-A-1 — Limite', 'texto-do-cabecalho-A1', '', '### REQ-A-2 — Outro', 'texto-do-cabecalho-A2', '', '### REQ-A-10 — Dez', 'texto-do-cabecalho-A10', ''].join('\n');
+    const r = novoRepo({ spec });
+    aoTeto(r);
+    const { rc, out } = liberacao(r);
+    assert.equal(rc, 0, JSON.stringify(out));
+    const b = briefDe(r, out);
+    assert.match(b, /texto-do-cabecalho-A1/u);
+    assert.ok(!b.includes('texto-do-cabecalho-A10'), 'REQ-A-10 não entra no trecho de REQ-A-1');
+  });
+
   // T39 r1 (MAJOR 1): fora do teto não há liberação a perguntar; recusa clara e NADA gravado (consulta nem brief)
   test('libera-teto-exige-no-teto', () => {
     const r = novoRepo();

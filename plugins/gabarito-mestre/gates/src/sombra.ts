@@ -66,18 +66,35 @@ export function decisoesDosReqs(eventos: Evento[], reqs: string[]): DecisaoSombr
   return saida;
 }
 
+/** Cabeçalho markdown `#{1,6} ` seguido do id inteiro: o que vem depois do id não pode continuar um id (`REQ-A-10`, `REQ-A-1-b`). */
+function cabecalhoDoReq(linha: string, req: string): number {
+  const m = /^(#{1,6}) /u.exec(linha);
+  if (m === null) return 0;
+  const resto = linha.slice(m[0].length);
+  if (!resto.startsWith(req)) return 0;
+  const depois = resto.slice(req.length);
+  return depois === '' || !/^[A-Za-z0-9_-]/u.test(depois) ? m[1].length : 0;
+}
+
 /**
- * Parágrafo do REQ: da linha que começa com `**<req> ` ou `**<req>**` até a linha antes do próximo `**REQ-` ou cabeçalho `#`. Casa o id inteiro
- * (o espaço ou `**` depois do id impede `REQ-A-1` de casar `REQ-A-10`). `null` se o id não tem a forma de REQ ou não está na spec.
+ * Trecho do REQ. Início: linha `**<req> `/`**<req>**` ou cabeçalho `#{1,6} <req>` (id inteiro). Fim, na linha antes do 1º de: próximo
+ * `**REQ-`; cabeçalho que cita `REQ-`; no formato negrito, qualquer cabeçalho `#`; no formato cabeçalho, cabeçalho de nível igual ou
+ * superior (subtítulo de nível inferior não termina). `null` se o id não tem a forma de REQ ou não está na spec.
  */
 export function trechoDoReq(spec: string, req: string): string | null {
   if (typeof spec !== 'string' || typeof req !== 'string' || !REQ_RE.test(req)) return null;
   const linhas = spec.split(/\r?\n/u);
-  const inicio = linhas.findIndex((l) => l.startsWith(`**${req} `) || l.startsWith(`**${req}**`));
+  const inicio = linhas.findIndex((l) => l.startsWith(`**${req} `) || l.startsWith(`**${req}**`) || cabecalhoDoReq(l, req) > 0);
   if (inicio < 0) return null;
+  const nivel = cabecalhoDoReq(linhas[inicio], req);
   let fim = linhas.length;
   for (let i = inicio + 1; i < linhas.length; i += 1) {
-    if (linhas[i].startsWith('**REQ-') || linhas[i].startsWith('#')) { fim = i; break; }
+    const l = linhas[i];
+    const h = /^(#{1,6}) /u.exec(l);
+    const acaba = l.startsWith('**REQ-')
+      || (h !== null && (nivel === 0 || h[1].length <= nivel || /\bREQ-/u.test(l)))
+      || (h === null && l.startsWith('#') && nivel === 0);
+    if (acaba) { fim = i; break; }
   }
   return linhas.slice(inicio, fim).join('\n').trim();
 }
