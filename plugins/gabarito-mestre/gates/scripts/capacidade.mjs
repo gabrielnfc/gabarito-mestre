@@ -41,7 +41,7 @@ import { availableParallelism, loadavg, platform, hostname as osHostname, cpus, 
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { raizDoRepo } from '../lib/git.mjs';
 import { hojeISO } from '../lib/datas.mjs';
-import { normalizarSuites } from './gate-task.mjs';
+import { normalizarSuites } from '../lib/suites.mjs';
 
 export { raizDoRepo }; // API pública: antes definida aqui, agora vem de lib/git
 

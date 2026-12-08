@@ -707,3 +707,9 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     assert.equal(existsSync(join(root, '.harness', 'capacidade.json')), false);
   });
 });
+
+test('capacidade.mjs importa normalizarSuites de lib/suites.mjs e não de gate-task.mjs (emenda 3: o Stop carrega sem gate-task)', () => {
+  const fonte = readFileSync(SCRIPT, 'utf8');
+  assert.match(fonte, /import \{ normalizarSuites \} from '\.\.\/lib\/suites\.mjs'/);
+  assert.doesNotMatch(fonte, /gate-task/);
+});
