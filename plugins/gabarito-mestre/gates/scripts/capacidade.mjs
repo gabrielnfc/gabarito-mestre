@@ -508,7 +508,7 @@ export async function rodarSlots(n, { suite, cwd, base, intervaloMs = INTERVALO_
  * `--calibrar`: sobe a escada com a suíte do repo e grava `.harness/capacidade.json`. Sem N=1 limpo: rc 1 e nada é gravado
  * (o arquivo anterior fica como estava). Teto da escada = `maxN` ou os núcleos da máquina.
  */
-export async function calibrarCapacidade(root, { suite, cwd = root, hostname = osHostname(), maxN = availableParallelism(), base = tmpdir(), lerLoad, agora = new Date() } = {}) {
+export async function calibrarCapacidade(root, { suite, cwd = root, hostname = osHostname(), maxN = availableParallelism(), base = tmpdir(), lerLoad, agora = new Date(), rodar = rodarSlots } = {}) {
   // Origem da suíte: `--suite` explícita; senão `gates.suites` do harness.config.json (mesma normalização do gate); senão `npm test`.
   let origem = String(suite ?? '').replace(/\s+/g, ' ').slice(0, 80);
   if (!suite) {
@@ -531,7 +531,7 @@ export async function calibrarCapacidade(root, { suite, cwd = root, hostname = o
   ativos.dirs.add(meu);
   try {
     const r = await escada(async (n) => {
-      const m = await rodarSlots(n, { suite, cwd, base: meu, ...(lerLoad ? { lerLoad } : {}) });
+      const m = await rodar(n, { suite, cwd, base: meu, ...(lerLoad ? { lerLoad } : {}) });
       return m.falhas > 0 ? { ok: false, causa: `suíte falhou em ${m.falhas}/${n} slot(s)` } : { ok: true, ...m };
     }, { maxN });
     if (r.slots_max < 1) return { rc: 1, causa: r.erro ?? 'sem medição', parou: r.parou };

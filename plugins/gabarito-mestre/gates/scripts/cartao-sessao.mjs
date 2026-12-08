@@ -344,7 +344,7 @@ export function montarCartao(ctx) {
     L.push('PBI: (b) não inferido — branch fora de branchPadrao/branchWorktree');
   }
 
-  L.push(`Em voo: ${ctx.emVoo} PBI · worktrees vivos: ${ctx.worktrees ?? '?'} · slots: ${ctx.capacidade.slots} (${ctx.capacidade.motivo})${ctx.capacidadeOrigem ? ` · calibrado com ${ctx.capacidadeOrigem.suite} em ${ctx.capacidadeOrigem.em}` : ''}`);
+  L.push(`Em voo: ${ctx.emVoo} PBI · worktrees vivos: ${ctx.worktrees ?? '?'} · slots: ${ctx.capacidade.slots} (${ctx.capacidade.motivo})${ctx.capacidadeOrigem ? ` · capacidade.json: calibrado com ${ctx.capacidadeOrigem.suite} em ${ctx.capacidadeOrigem.em}` : ''}`);
 
   const dr = ctx.doctor;
   L.push(dr.nivel === null || dr.nivel === undefined ? `Doctor: ${dr.fonte}` : `Doctor: nível ${dr.nivel} medido · declarado ${dr.declarado ?? '(não declarado)'} (${dr.fonte})`);

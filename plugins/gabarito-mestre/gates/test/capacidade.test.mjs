@@ -591,16 +591,42 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     assert.equal(existsSync(join(root, '.harness', 'capacidade.json')), false);
   });
   test('calibrar-sem-suites-npm-test + calibrar-falha-n2-sugere-suite: sem suite e sem gates.suites roda npm test; falha em N=2 sugere --suite ou gates.suites', async () => {
-    const aux = filhoDe('aux-');
-    writeFileSync(join(aux, 'package.json'), JSON.stringify({ scripts: { test: fake(aux, { k: 1, ms: 600 }) } }));
+    // Executor injetado: N=1 passa, N=2 falha; guarda a suíte que cada slot receberia.
+    const vistas = [];
+    const rodar = async (n, { suite }) => {
+      vistas.push(suite);
+      return { falhas: n === 1 ? 0 : 1, mediana_ms: 1000, vazao: 60, rss_pico_mb: 10, tmpdir_mb: 1, cpu_total: 1, load_medido: 7 };
+    };
     const root = repo();
-    const r = await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    const r = await calibrarCapacidade(root, { cwd: filhoDe('aux-'), hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), rodar });
     assert.equal(r.rc, 0, r.causa);
+    assert.deepEqual(vistas, ['npm test', 'npm test'], 'sem suite nem gates.suites, cada slot recebe npm test');
     assert.equal(r.dados.slots_max, 1);
     assert.equal(JSON.parse(readFileSync(join(root, '.harness', 'capacidade.json'), 'utf8')).suite, 'npm test');
     assert.match(r.parou, /N=2/);
     assert.match(r.parou, /--suite "<cmd>"/);
     assert.match(r.parou, /gates\.suites/);
+  });
+  test('calibrar-gates-suites-varias: com 2+ entradas, todas rodam e a falha da 1ª não é escondida pela 2ª', async () => {
+    const aux = filhoDe('aux-');
+    const reg1 = join(aux, 'um.txt');
+    const reg2 = join(aux, 'dois.txt');
+    // Executor determinístico: roda de verdade a suíte composta que cada slot receberia, sem medir processo nem relógio.
+    const rodar = async (n, { suite, cwd }) => ({ falhas: spawnSync(suite, { shell: true, cwd }).status === 0 ? 0 : n, mediana_ms: 1000, vazao: 60, rss_pico_mb: 10, tmpdir_mb: 1, cpu_total: 1, load_medido: 7 });
+    const node = (codigo) => `${JSON.stringify(process.execPath)} -e ${JSON.stringify(codigo)}`;
+    const roda = (reg, rc) => node(`require('fs').appendFileSync(${JSON.stringify(reg)}, 'x'); process.exit(${rc})`);
+    // 1ª e 2ª passam: as duas rodam (mata "só a 1ª suíte").
+    const ok = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'a', cmd: roda(reg1, 0) }, { nome: 'b', cmd: roda(reg2, 0) }] } }) });
+    const r1 = await calibrarCapacidade(ok, { cwd: aux, hostname: 'maq-g', maxN: 1, base: filhoDe('base-'), rodar });
+    assert.equal(r1.rc, 0, r1.causa);
+    assert.ok(existsSync(reg1) && existsSync(reg2), 'as duas suítes rodaram');
+    // 1ª falha e 2ª passa: o slot falha (mata o join por ";").
+    const reg3 = join(aux, 'tres.txt');
+    const ruim = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'a', cmd: roda(reg1, 1) }, { nome: 'b', cmd: roda(reg3, 0) }] } }) });
+    const r2 = await calibrarCapacidade(ruim, { cwd: aux, hostname: 'maq-g', maxN: 1, base: filhoDe('base-'), rodar });
+    assert.equal(r2.rc, 1, 'falha da 1ª suíte derruba o slot');
+    assert.match(r2.causa, /N=1/);
+    assert.equal(existsSync(reg3), false, 'a 2ª não roda depois da falha da 1ª (&&)');
   });
   test('falha em N=2 com suíte explícita ou gates.suites NÃO sugere a si mesma (só o padrão npm test sugere)', async () => {
     const aux = filhoDe('aux-');
@@ -626,9 +652,10 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     assert.ok(visto.length > 0 && visto.every((d) => realpathSync(d) === realpathSync(join(aux, 'sub'))), visto.join(','));
   });
   test('a dica de --suite não aparece quando a parada é queda de vazão em N=2 (não é falha)', async () => {
-    const aux = filhoDe('aux-');
-    writeFileSync(join(aux, 'package.json'), JSON.stringify({ scripts: { test: fake(aux, { k: 1, ms: 600, modo: 'lento' }) } }));
-    const r = await calibrarCapacidade(repo(), { cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    // Medição injetada: sem processo real, sem relógio. N=1 e N=2 válidos; N=2 com vazão 10× menor.
+    const medida = (vazao) => ({ falhas: 0, mediana_ms: 1000, vazao, rss_pico_mb: 10, tmpdir_mb: 1, cpu_total: 1, load_medido: 7 });
+    const rodar = async (n) => medida(n === 1 ? 100 : 10);
+    const r = await calibrarCapacidade(repo(), { cwd: filhoDe('aux-'), hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), rodar });
     assert.equal(r.rc, 0, r.causa);
     assert.match(r.parou, /queda de vazão em N=2/);
     assert.doesNotMatch(r.parou, /--suite "<cmd>"/);
