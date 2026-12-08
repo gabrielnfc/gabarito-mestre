@@ -301,6 +301,7 @@ O dono libera a órfã em voo. **N4 (Sombra, `sombra-teto-spec.md` §2): o `/lib
 - **Decidido (Sombra, 2026-12-08) S3: opção (a)**, âncora `task:<id>` com a chave acima.
   - Motivo: é a 1ª proposta das 2 issues e segue o padrão da liberação do teto. Recusar task sem `reqs` quebraria planos válidos, e criar REQ pelo diff mudaria a spec sem julgamento.
   - Fontes: issue-46.md:17; issue-54.md:13; `gates/src/plano.ts:119-125`.
+- Dado task U cujo estado derivado (máquina de `TRANSICOES`, `gates/src/loop.ts`) é `integrada`, Quando `emenda propor --task T --arquivos <arquivo do escopo de U>` roda, Então a colisão com U não recusa (`integrada` é terminal e o arquivo já está na base; sem disputa de worktree). U aberta, pendente, adiada ou cortada (cortada volta a pendente por `reaberta.fora`) segue recusando. Emenda 4: defeito achado no loop da GM-23 (T10 × T1 integrada, `emenda.ts:186-192`; D-23-7). Reproduz `emenda-nao-colide-com-integrada`; regressões `colide-sem-dependencia-igual` (U pendente) e `colide-com-cortada-igual`. Mutação ME1-f (voltar a contar a integrada) ⇒ cai `emenda-nao-colide-com-integrada`.
 - Reproduz: `emenda-task-sem-reqs`, `emenda-task-congela-sem-arquivos`, `chave-da-ancora-task`, `sombra-fora-da-regra-sem-proposta`. Também `emenda-task-sem-reqs-ponta-a-ponta`, que é o P9: propor ⇒ julgar ⇒ aplicar ⇒ `concluir`. Regressão: `req-fora-da-task-igual`, `arquivos-exigem-task-igual`, `fora-da-regra-com-proposta-exige-seq`.
 - Fixam o antigo:
   - `test/emenda.test.ts:239`, `:250`, `:256`;
