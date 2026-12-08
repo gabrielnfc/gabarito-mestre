@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { saidaParaAcao, textoTravaLonga } from '../scripts/stop-loop.mjs';
 import { TIPOS_DE_PROGRESSO } from '../dist/loop.js';
 import { append as anexar } from '../dist/diario.js';
+import { stopPodeBloquear, chaveDaAcao } from '../dist/stop.js';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
@@ -100,6 +101,8 @@ const bloqueia = (r, re) => {
   if (re) assert.match(r.json.reason, re);
 };
 const contador = (raiz) => JSON.parse(readFileSync(contadorDe(raiz), 'utf8'));
+/** O contador sem a chave da ação já bloqueada (GM-23 S1): o resto da forma é o de sempre. */
+const contadorSemAcao = (raiz) => { const { acao, ...resto } = contador(raiz); return resto; };
 const linhasDoDiario = (raiz, id = 'GM-10') =>
   readdirSync(entregaDir(raiz, id)).filter((n) => /^events\..+\.jsonl$/.test(n))
     .flatMap((n) => readFileSync(join(entregaDir(raiz, id), n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
@@ -271,14 +274,20 @@ test('stop-integrar-em-fundo-so-no-command: a description vem do modelo; o comma
 test('stop-outro-shell-nao-conta (GM-15 STP-1): shell de fundo sem integrar/gate-task segue sem contar (npm test, servidor, build)', () => {
   const raiz = repo();
   plano(raiz);
-  bloqueia(stop(raiz, { background_tasks: [shellDe('rodar a suíte em fundo', { command: 'npm test' })] }), /T1/);
-  bloqueia(stop(raiz, { background_tasks: [shellDe('subir servidor', { command: 'node server.mjs', status: 'running' })] }), /T1/);
+  // um repo por Stop: a 2ª vez da mesma ação sem progresso já é aviso (GM-23 S1), e aqui a pergunta é só se o shell conta
+  for (const shell of [shellDe('rodar a suíte em fundo', { command: 'npm test' }), shellDe('subir servidor', { command: 'node server.mjs', status: 'running' })]) {
+    const outro = repo();
+    plano(outro);
+    bloqueia(stop(outro, { background_tasks: [shell] }), /T1/);
+  }
 });
 
 test('stop-integrar-em-fundo-encerrado-nao-conta: shell com integrar mas já completed/failed/killed não segura o Stop', () => {
-  const raiz = repo();
-  plano(raiz);
-  for (const status of ['completed', 'failed', 'killed']) bloqueia(stop(raiz, { background_tasks: [shellDe('integrar T3 em fundo', { status })] }), /T1/);
+  for (const status of ['completed', 'failed', 'killed']) {
+    const raiz = repo();
+    plano(raiz);
+    bloqueia(stop(raiz, { background_tasks: [shellDe('integrar T3 em fundo', { status })] }), /T1/);
+  }
 });
 
 test('stop-integrar-em-fundo-nao-fura-plano-invalido: a linha 3 (plano) vem antes do trabalho vivo', () => {
@@ -294,11 +303,11 @@ test('stop-shell-e-agente-juntos: o agente conta', () => {
 });
 
 test('stop-background-tasks-ausente-ou-torto-nao-conta', () => {
-  const raiz = repo();
-  plano(raiz);
-  bloqueia(stop(raiz, { background_tasks: undefined }));
-  bloqueia(stop(raiz, { background_tasks: 'subagent' }));
-  bloqueia(stop(raiz, { background_tasks: [null, 3, 'x'] }));
+  for (const background_tasks of [undefined, 'subagent', [null, 3, 'x']]) {
+    const raiz = repo();
+    plano(raiz);
+    bloqueia(stop(raiz, { background_tasks }));
+  }
 });
 
 // ------------------------------------------------------------------------------------- linha 5: PAUSAR
@@ -524,9 +533,11 @@ test('stop-contador-grava-entrega-linhas-e-stops', () => {
   plano(raiz);
   progresso(raiz);
   bloqueia(stop(raiz));
-  assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 1, stops: 0 });
-  bloqueia(stop(raiz));
-  assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 1, stops: 1 });
+  assert.deepEqual(contadorSemAcao(raiz), { entrega: 'GM-10', linhas: 1, stops: 0 });
+  const bloqueada = contador(raiz).acao;
+  assert.equal(typeof bloqueada, 'string', 'o block grava a chave da ação (S1)');
+  avisa(stop(raiz), /já foi pedida/); // S1: o contador anda no aviso, e a chave da ação bloqueada fica
+  assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 1, stops: 1, acao: bloqueada });
   assert.equal(readdirSync(join(raiz, '.harness')).filter((n) => n.endsWith('.tmp')).length, 0, 'sem temporário sobrando');
 });
 
@@ -534,8 +545,8 @@ test('stop-3-sem-progresso-para: grava loop.parar, avisa e sai sem block', () =>
   const raiz = repo();
   plano(raiz);
   bloqueia(stop(raiz)); // linha de base
-  bloqueia(stop(raiz)); // 1 sem linha nova
-  bloqueia(stop(raiz)); // 2
+  avisa(stop(raiz), /já foi pedida/); // 1 sem linha nova (S1: a mesma ação só bloqueia 1 vez, o contador anda)
+  avisa(stop(raiz), /já foi pedida/); // 2
   const antes = linhasDoDiario(raiz).length;
   const r = stop(raiz); // 3
   avisa(r, /Gravei loop\.parar/);
@@ -549,12 +560,12 @@ test('stop-3-sem-progresso-para: grava loop.parar, avisa e sai sem block', () =>
   mudo(stop(raiz)); // depois do parar: silêncio
 });
 
-test('stop-1-e-2-sem-progresso-ainda-bloqueiam', () => {
+test('stop-1-e-2-sem-progresso-so-avisam (S1, muda a asserção: antes bloqueavam)', () => {
   const raiz = repo();
   plano(raiz);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2);
   assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 0);
 });
@@ -563,14 +574,14 @@ test('stop-linha-nova-zera', () => {
   const raiz = repo();
   plano(raiz);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2);
   progresso(raiz);
-  bloqueia(stop(raiz)); // sem o evento de progresso, este seria o 3º sem progresso e pararia
+  bloqueia(stop(raiz)); // sem o evento de progresso, este seria o 3º sem progresso e pararia; com ele, a ação volta a bloquear
   assert.equal(contador(raiz).stops, 0);
-  bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2);
 });
 
@@ -578,9 +589,9 @@ test('stop-linha-nova-de-outra-entrega-nao-zera', () => {
   const raiz = repo();
   plano(raiz);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   diario(raiz, 'outra', [ev('outra', 1, 'ci.resultado', { verde: true })], 'GM-99');
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2);
 });
 
@@ -594,7 +605,7 @@ test('stop-sessoes-multiplas-somam', () => {
   assert.equal(contador(raiz).linhas, 3);
   diario(raiz, 'c', [ev('c', 1, 'ci.resultado', { verde: true })]); // só a 3ª sessão cresceu
   bloqueia(stop(raiz));
-  assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 4, stops: 0 });
+  assert.deepEqual(contadorSemAcao(raiz), { entrega: 'GM-10', linhas: 4, stops: 0 });
 });
 
 test('stop-contador-de-outra-entrega-recomeca-sem-aviso', () => {
@@ -605,7 +616,7 @@ test('stop-contador-de-outra-entrega-recomeca-sem-aviso', () => {
   const r = stop(raiz);
   bloqueia(r);
   assert.equal(r.json.systemMessage, undefined);
-  assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 0, stops: 0 });
+  assert.deepEqual(contadorSemAcao(raiz), { entrega: 'GM-10', linhas: 0, stops: 0 });
 });
 
 for (const [nome, conteudo] of [
@@ -623,7 +634,7 @@ for (const [nome, conteudo] of [
     const r = stop(raiz);
     bloqueia(r, /T1/);
     assert.match(r.json.systemMessage, /contador/i);
-    assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 0, stops: 0 });
+    assert.deepEqual(contadorSemAcao(raiz), { entrega: 'GM-10', linhas: 0, stops: 0 });
   });
 }
 
@@ -721,6 +732,14 @@ test('stop-dist-loop-ausente-avisa-sem-excecao', () => {
   assert.equal(r.stderr, '');
 });
 
+test('stop-dist-stop-ausente-avisa-sem-excecao (GM-23 T1): sem dist/stop.js o Stop avisa a causa e nunca bloqueia', () => {
+  const raiz = repo();
+  plano(raiz);
+  const r = stop(raiz, {}, { script: copiaSemDist(false, readdirSync(join(GATES, 'dist')).filter((n) => n !== 'stop.js')) });
+  avisa(r, /dist\/stop\.js/);
+  assert.equal(r.stderr, '');
+});
+
 test('stop-dist-diario-ausente-avisa-sem-excecao', () => {
   const raiz = repo();
   plano(raiz);
@@ -750,9 +769,9 @@ test('stop-guarda-ask-nao-zera', () => {
   const raiz = repo();
   plano(raiz);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   linhaAvulsa(raiz); // guarda.ask entre os Stops
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2, 'guarda.ask não zera');
 });
 
@@ -760,9 +779,9 @@ test('stop-custo-medicao-nao-zera', () => {
   const raiz = repo();
   plano(raiz);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   diario(raiz, 'mod', [ev('mod', 1, 'custo.medicao', { tokens: 10 }), ev('mod', 2, 'guarda.heartbeat', {})]);
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2, 'custo.medicao e heartbeat não zeram');
 });
 
@@ -770,8 +789,8 @@ test('stop-evento-de-task-zera', () => {
   const raiz = repo();
   plano(raiz, { entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'] }, { id: 'T2', deps: [], arquivos: ['b.ts'] }] });
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2);
   diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador' })]);
   bloqueia(stop(raiz), /T2/);
@@ -782,14 +801,14 @@ test('stop-linha-corrompida-nao-zera: nem derruba o hook', () => {
   const raiz = repo();
   plano(raiz);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   const arq = join(entregaDir(raiz), 'events.torto.jsonl');
   writeFileSync(arq, '{"tipo":"ci.resultado","dados":{"verde":tr\n');
   const r = stop(raiz);
   avisa(r, /ilegível/);
   assert.equal(contador(raiz).stops, 1, 'contador intocado');
   writeFileSync(arq, '');
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 2, 'linha torta não virou progresso');
 });
 
@@ -818,7 +837,7 @@ test('stop-e-mod-nao-tem-lista-propria: stop-loop.mjs e mod/gabarito.mjs não re
 test('stop-loop-sem-lista-de-progresso-avisa-sem-block: nunca conta com lista vazia', () => {
   const raiz = repo();
   plano(raiz);
-  const script = copiaSemDist(false, ['plano.js', 'formas.js', 'emenda.js', 'diario.js', 'diario-puro.js', 'sombra.js', 'painel-largura.js', 'pendencias.js']);
+  const script = copiaSemDist(false, ['plano.js', 'formas.js', 'emenda.js', 'diario.js', 'diario-puro.js', 'sombra.js', 'painel-largura.js', 'pendencias.js', 'stop.js']);
   const dist = join(dirname(dirname(script)), 'dist');
   const js = readFileSync(join(GATES, 'dist', 'loop.js'), 'utf8').replace(/^export const TIPOS_DE_PROGRESSO\b.*$/m, '');
   assert.ok(!/export const TIPOS_DE_PROGRESSO/.test(js), 'preparo: export removido');
@@ -838,7 +857,8 @@ test('stop-8-stops-com-acao-barrada-termina-em-loop-parar', () => {
     saidas.push(stop(raiz));
   }
   assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 1);
-  assert.ok(saidas.slice(0, 3).every((r) => r.json?.decision === 'block'));
+  assert.equal(saidas[0].json?.decision, 'block', 'S1: a ação bloqueia na 1ª vez');
+  assert.ok(saidas.slice(1, 3).every((r) => r.json?.decision === undefined && /já foi pedida/.test(r.json?.systemMessage)), 'S1: o 2º e o 3º só avisam e o contador anda');
   assert.equal(saidas[3].json.decision, undefined, 'o 4º Stop (3 sem progresso) já para');
   assert.match(saidas[3].json.systemMessage, /Gravei loop\.parar/);
   for (const r of saidas.slice(4)) mudo(r);
@@ -862,7 +882,7 @@ function comAcao(linhas = 1) {
 test('stop-marcador-valido-nao-bloqueia: apaga marcador e contador, avisa e deixa o turno acabar', () => {
   const raiz = comAcao(1);
   bloqueia(stop(raiz)); // grava o contador {linhas: 1, stops: 0}
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 1);
   gravaMarcador(raiz, { entrega: 'GM-10', linhas: 1 });
   const r = stop(raiz);
@@ -905,12 +925,12 @@ for (const [nome, conteudo, causa] of [
 test('stop-marcador-so-uma-vez: o 2º Stop bloqueia e o contador recomeça', () => {
   const raiz = comAcao(1);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
   assert.equal(contador(raiz).stops, 1);
   gravaMarcador(raiz, { entrega: 'GM-10', linhas: 1 });
   avisa(stop(raiz), /pouso pendente/);
-  bloqueia(stop(raiz), /segue/);
-  assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 1, stops: 0 }, 'sem o contador zerado, este Stop seria o 2º, não o 1º');
+  bloqueia(stop(raiz), /segue/); // o pouso é progresso: o contador (e a chave da ação bloqueada) recomeçam, então a ação bloqueia de novo
+  assert.deepEqual(contadorSemAcao(raiz), { entrega: 'GM-10', linhas: 1, stops: 0 }, 'sem o contador zerado, este Stop seria o 2º, não o 1º');
 });
 
 test('stop-marcador-nao-apaga-bloqueia: marcador que não sai nunca silencia duas vezes', { skip: SEM_ROOT }, () => {
@@ -920,9 +940,10 @@ test('stop-marcador-nao-apaga-bloqueia: marcador que não sai nunca silencia dua
   writeFileSync(join(marcadorDe(raiz), 'x'), '');
   const r1 = stop(raiz);
   bloqueia(r1, /segue/);
-  const r2 = stop(raiz);
-  bloqueia(r2, /segue/);
-  assert.equal(r2.json.systemMessage === undefined || !/pouso pendente; se a sessão/.test(r2.json.systemMessage), true);
+  const r2 = stop(raiz); // S1: a mesma ação sem progresso só avisa; o marcador que não sai nunca vira o aviso do pouso
+  assert.equal(r2.json.decision, undefined);
+  assert.match(r2.json.systemMessage, /já foi pedida/);
+  assert.doesNotMatch(r2.json.systemMessage, /pouso pendente; se a sessão/);
 });
 
 test('stop-marcador-valido-que-nao-apaga-bloqueia: leu certo, não conseguiu apagar ⇒ regra normal', { skip: SEM_ROOT }, () => {
@@ -943,7 +964,7 @@ test('stop-marcador-valido-que-nao-apaga-bloqueia: leu certo, não conseguiu apa
 test('stop-sem-marcador-igual-hoje', () => {
   const raiz = comAcao(1);
   bloqueia(stop(raiz), /segue/);
-  assert.deepEqual(contador(raiz), { entrega: 'GM-10', linhas: 1, stops: 0 });
+  assert.deepEqual(contadorSemAcao(raiz), { entrega: 'GM-10', linhas: 1, stops: 0 });
   assert.equal(existsSync(marcadorDe(raiz)), false);
 });
 
@@ -1161,37 +1182,37 @@ const HASH_DONO = 'b'.repeat(64);
 const MENSAGEM = (sessao, seq) => ev(sessao, seq, 'dono.mensagem', { sha256: HASH_DONO, chars: 9 });
 const NADA = (sessao, seq, g) => ev(sessao, seq, 'aprendizado.nada', { gatilho: g, motivo: 'só conversa' });
 
-test('pendencia-dono-bloqueia-stop-uma-vez: com a ação sendo despachar, a `dono` aberta bloqueia o 1º Stop, avisa o 2º e o 3º', () => {
+test('pendencia-dono-avisa-sem-bloquear (GM-23 S15, muda a asserção da M-F2c): com a ação sendo despachar, a `dono` aberta só avisa, no 1º Stop e nos seguintes', () => {
   const raiz = repo();
   plano(raiz);
   diario(raiz, 'dono', [MENSAGEM('dono', 1)]);
   const r1 = stop(raiz);
-  bloqueia(r1, /^Loop da entrega GM-10 tem aprendizado pendente: dono dono:1\. Feche com /);
-  assert.match(r1.json.reason, COMANDO);
+  avisa(r1, /^Loop da entrega GM-10 tem aprendizado pendente: dono dono:1\. Feche com /);
+  assert.match(r1.json.systemMessage, COMANDO);
   assert.deepEqual(estadoAprender(raiz), { entrega: 'GM-10', avisados: ['dono:1'] });
   avisa(stop(raiz), /aprendizado pendente: dono dono:1/);
   avisa(stop(raiz), /aprendizado pendente: dono dono:1/);
   assert.deepEqual(estadoAprender(raiz), { entrega: 'GM-10', avisados: ['dono:1'] });
 });
 
-test('segunda-mensagem-novo-block: fechada a 1ª, a 2ª mensagem do dono é gatilho novo e bloqueia de novo; sem fechar, também', () => {
+test('segunda-mensagem-novo-aviso (GM-23 S15): fechada a 1ª, a 2ª mensagem do dono é gatilho novo, mas só avisa; o estado guarda o gatilho mais recente', () => {
   const raiz = repo();
   plano(raiz);
   diario(raiz, 'dono', [MENSAGEM('dono', 1)]);
-  bloqueia(stop(raiz), /dono dono:1/);
+  avisa(stop(raiz), /dono dono:1/);
   avisa(stop(raiz), /dono dono:1/);
   // a 1ª fecha; sem pendência o Stop volta ao fluxo de sempre (despachar), sem falar de aprendizado
   diario(raiz, 'loop', [NADA('loop', 1, { sessao: 'dono', seq: 1 })]);
   const livre = stop(raiz);
   assert.ok(!/aprendizado pendente/.test(`${livre.json?.reason ?? ''}${livre.json?.systemMessage ?? ''}`), 'fechada, o Stop não cobra aprendizado');
-  // a 2ª mensagem: novo gatilho, novo block
+  // a 2ª mensagem: novo gatilho, só aviso (S15)
   diario(raiz, 'dono', [MENSAGEM('dono', 2)]);
-  bloqueia(stop(raiz), /dono dono:2/);
+  avisa(stop(raiz), /dono dono:2/);
   assert.deepEqual(estadoAprender(raiz), { entrega: 'GM-10', avisados: ['dono:2'] });
   avisa(stop(raiz), /dono dono:2/);
-  // sem fechar a 2ª, uma 3ª ancora na mais recente: outro gatilho, outro block
+  // sem fechar a 2ª, uma 3ª ancora na mais recente: outro gatilho, outro aviso
   diario(raiz, 'dono', [MENSAGEM('dono', 3)]);
-  bloqueia(stop(raiz), /dono dono:3/);
+  avisa(stop(raiz), /dono dono:3/);
 });
 
 test('pendencia-dono-nao-esconde-review: `dono` e review abertas, o Stop cita as duas numa só mensagem', () => {
@@ -1665,7 +1686,10 @@ test('stop-mod-desligado-o-clear-do-dono-libera (r1 MAJOR-3): leitura do mod vel
   bloqueia(r0, /T1/);
   assert.doesNotMatch(JSON.stringify(r0.json ?? {}), /digite \/clear/);
   diario(raiz, 'S9', [ev('S9', 1, 'sessao.inicio', { origem: 'clear' })]);
-  bloqueia(stop(raiz, { session_id: 'S9' }), /T1/); // o /clear do dono libera
+  // o /clear do dono libera: a ação (a mesma, sem progresso) já foi pedida, então o Stop só avisa (S1), e nunca manda limpar de novo
+  const r1 = stop(raiz, { session_id: 'S9' });
+  avisa(r1, /já foi pedida.*T1/);
+  assert.doesNotMatch(r1.json.systemMessage, /digite \/clear|pouso pendente/);
 });
 
 test('stop-nao-diz-pouso-pendente-sem-fronteira (r1 MINOR-5, c3): pouso sem review.veredito não é pouso de fronteira nenhuma; o Stop não manda limpar, só diz que o contexto está no teto', () => {
@@ -1748,8 +1772,8 @@ test('publicada-vizinho-pr-aberto-continua-gravando: PR mergeado e outro aberto 
   plano(raiz);
   diario(raiz, 'pub', [PR_MERGEADO(), PR_ABERTO()]);
   bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
-  bloqueia(stop(raiz));
+  avisa(stop(raiz), /já foi pedida/);
+  avisa(stop(raiz), /já foi pedida/);
   avisa(stop(raiz), /Gravei loop\.parar/);
   assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 1);
 });
@@ -1770,7 +1794,10 @@ test('stop-x-decimal (GM-15 STP-1/HIG-1): GABARITO_POUSO_X=37.5 vale igual ao po
   contextoDe(raiz, 'S1', 40);
   avisa(stop(raiz, {}, { env: { GABARITO_POUSO_X: '37.5' } }), /contexto no teto, aguardando o pouso do mod/);
   bloqueia(stop(raiz, {}, { env: { GABARITO_POUSO_X: '45.5' } }), /T1/); // 40 < 45.5: fora do teto
-  bloqueia(stop(raiz), /T1/); // sem a variável: X = 50, 40 % fora do teto
+  const outro = repo(); // S1: a mesma ação sem progresso só bloqueia 1 vez; um repo por pergunta
+  plano(outro);
+  contextoDe(outro, 'S1', 40);
+  bloqueia(stop(outro), /T1/); // sem a variável: X = 50, 40 % fora do teto
 });
 
 test('stop-x-invalido-volta-ao-padrao: 0, 100.1, texto e "37,5" caem em 50 (40 % fora do teto), como lerX', () => {
@@ -1977,7 +2004,7 @@ test('sem-loop-dinamico-avisa (REQ-POU-4): com onboarding, ação pendente e sem
   bloqueia(r1, /T1/); // a ação do loop segue valendo
   assert.match(r1.json.systemMessage, /ligar o loop automático/);
   const r2 = stop(raiz);
-  bloqueia(r2, /T1/);
+  avisa(r2, /já foi pedida.*T1/); // S1: a mesma ação sem progresso só bloqueia 1 vez
   assert.doesNotMatch(r2.json.systemMessage ?? '', /ligar o loop automático/, '1 vez por sessão, não a cada turno');
   // outra sessão: avisa de novo
   const r3 = stop(raiz, { session_id: 'S2' });
@@ -2085,7 +2112,7 @@ test('sinal-na-raiz-principal: o Stop numa worktree lê o sinal do checkout prin
   mkdirSync(caminho, { recursive: true });
   writeFileSync(join(caminho, 'loop-dinamico.S2.json'), JSON.stringify({ estado: 'armado', intervalo: 0, dinamico: 1, sessao: 'S2', em: new Date().toISOString() }));
   const r = stop(wt, { cwd: wt, session_id: 'S2' }, { cwd: wt, env: { CLAUDE_PROJECT_DIR: wt } }); // outra sessão: o aviso de S1 (1 vez) não a cala
-  bloqueia(r, /T1/);
+  avisa(r, /já foi pedida.*T1/); // S1: a ação já foi bloqueada no Stop de S1 (o contador é do repo, não da sessão)
   assert.doesNotMatch(r.json.systemMessage ?? '', /ligar o loop automático/);
 });
 
@@ -2251,4 +2278,221 @@ test('t39-r1-stop-nao-conseguiu-com-task-e-flag-ligada-nao-vira-pergunta-a-Sombr
   const r = stop(raiz);
   avisa(r, /nao_conseguiu/); // a parada do dono de sempre
   assert.doesNotMatch(JSON.stringify(r.json ?? {}), /perguntar --task|pergunte à Sombra/);
+});
+
+// ------------------------------------------------------------------------------------- GM-23 T1: o Stop só bloqueia o que o orquestrador pode executar (STP-1, STP-2, STP-3; S15, S1)
+
+/** `dono.mensagem` como o gatilho de mensagem grava (só hash e tamanho), pela cadeia real do diário. */
+function mensagemDoDono(raiz, n = 1) {
+  const r = anexar(entregaDir(raiz), 'dono', { ts: new Date(Date.now() - 60_000 + n).toISOString(), autor: 'a', sessao: 'dono', agente: 'dono', tipo: 'dono.mensagem', dados: { sha256: HASH_DONO, chars: 9 } });
+  assert.equal(r.ok, true);
+}
+const DUVIDA = (sessao = 'q', seq = 1) => ev(sessao, seq, 'nota', { tipo: 'duvida', texto: 'qual caminho?', opcoes: ['a', 'b'] });
+const RESPOSTA = (sessao, seq, pergunta) => ev(sessao, seq, 'dono.resposta', { pergunta, opcao: 1, rotulo: 'a' });
+
+test('stop-dono-so-avisa (STP-1, S15): só a pendência dono aberta ⇒ systemMessage com o texto de hoje, sem block, na 1ª vez e nas seguintes', () => {
+  const raiz = repo();
+  plano(raiz);
+  mensagemDoDono(raiz);
+  for (let i = 0; i < 3; i += 1) {
+    const r = stop(raiz);
+    avisa(r, /^Loop da entrega GM-10 tem aprendizado pendente: dono dono:1\. Feche com /);
+    assert.match(r.json.systemMessage, COMANDO);
+  }
+  assert.deepEqual(estadoAprender(raiz), { entrega: 'GM-10', avisados: ['dono:1'] });
+});
+
+test('stop-dono-e-review-bloqueia (STP-1): dono e review abertas ⇒ block listando as duas; review já avisada e dono nova ⇒ só aviso', () => {
+  const raiz = repo();
+  comPendenciaReview(raiz);
+  mensagemDoDono(raiz);
+  bloqueia(stop(raiz), /review s:3, dono dono:1/);
+  avisa(stop(raiz), /review s:3, dono dono:1/);
+  mensagemDoDono(raiz, 2); // 2ª mensagem: gatilho novo, mas só dono ⇒ não bloqueia
+  avisa(stop(raiz), /dono dono:2/);
+  const outra = repo();
+  comPendenciaReview(outra);
+  bloqueia(stop(outra), /review s:3/);
+  mensagemDoDono(outra);
+  avisa(stop(outra), /dono dono:1/);
+});
+
+test('stop-review-bloqueia-igual e stop-parar-mod-bloqueia-igual (STP-1, regressão): pendência não-dono nova ⇒ block, a 2ª só avisa', () => {
+  const a = repo();
+  comPendenciaReview(a);
+  bloqueia(stop(a), /aprendizado pendente: review s:3/);
+  avisa(stop(a), /review s:3/);
+  const b = repo();
+  plano(b);
+  diario(b, 's', [...INICIO_T1(), REVIEW_MAJOR()]);
+  diario(b, 'mod', [ev('mod', 1, 'loop.parar', { motivo: 'teto_rodadas', task: 'T1' })]);
+  bloqueia(stop(b), /parar mod:1/);
+  avisa(stop(b), /parar mod:1/);
+});
+
+test('stop-duvida-aberta-avisa (STP-2): nota duvida aberta e ação despachar ⇒ aviso com a ação e "aguardando o dono", sem block; o contador anda', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'q', [DUVIDA()]);
+  const r1 = stop(raiz);
+  avisa(r1, /Loop da entrega GM-10: aguardando o dono.*despache T1 \(implementador\)/);
+  assert.equal(contador(raiz).stops, 0);
+  avisa(stop(raiz), /aguardando o dono/);
+  assert.equal(contador(raiz).stops, 1, 'o aviso conta como Stop sem progresso');
+});
+
+test('stop-duvida-aberta-integrar-avisa (STP-2): a mesma regra vale para a ação integrar', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', TASK_APROVADA('s'));
+  fecharPendenciasNoDiario(entregaDir(raiz), PLANO);
+  diario(raiz, 'q', [DUVIDA()]);
+  avisa(stop(raiz), /aguardando o dono.*integre T1/);
+});
+
+test('stop-duvida-fechada-bloqueia (STP-2, regressão): a dúvida respondida volta a bloquear como hoje', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'q', [DUVIDA(), RESPOSTA('q', 2, 'q:1')]);
+  bloqueia(stop(raiz), /T1/);
+});
+
+test('stop-mesma-acao-bloqueia-uma-vez (STP-2, S1): a mesma ação sem progresso bloqueia na 1ª e avisa na 2ª; evento de progresso entre os dois Stops bloqueia de novo', () => {
+  const raiz = repo();
+  plano(raiz);
+  bloqueia(stop(raiz), /T1/);
+  const r2 = stop(raiz);
+  avisa(r2, /T1/);
+  assert.match(r2.json.systemMessage, /já foi pedida/);
+  progresso(raiz);
+  bloqueia(stop(raiz), /T1/);
+});
+
+test('stop-aviso-conta-sem-progresso (STP-2, S1): block, aviso, aviso e o 4º Stop sem progresso grava loop.parar sem_progresso', () => {
+  const raiz = repo();
+  plano(raiz);
+  bloqueia(stop(raiz));
+  avisa(stop(raiz), /T1/);
+  avisa(stop(raiz), /T1/);
+  assert.equal(contador(raiz).stops, 2, 'o contador andou nos dois caminhos');
+  assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 0);
+  avisa(stop(raiz), /Gravei loop\.parar/);
+  const parar = linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar');
+  assert.equal(parar.length, 1);
+  assert.equal(parar[0].dados.motivo, 'sem_progresso');
+});
+
+test('stop-duvida-aberta-conta-sem-progresso (STP-2): com a dúvida aberta o loop.parar sem_progresso sai no mesmo Stop de sempre', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'q', [DUVIDA()]);
+  for (let i = 0; i < 3; i += 1) avisa(stop(raiz), /aguardando o dono/);
+  avisa(stop(raiz), /Gravei loop\.parar/);
+  assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 1);
+});
+
+/** Entrega com T1 no teto, a Sombra decide (flag em origin, sem freio) e onboarding: o que o Stop precisa para falar de pouso. */
+function tetoComSombra() {
+  const raiz = noTeto({ sombra: { libera_teto: true }, fluxo: { ferramenta: 'arquivos', resolvidoEm: '2026-11-01' } });
+  sinalLoop(raiz);
+  return raiz;
+}
+
+test('stop-pouso-teto-sombra-avisa (STP-3): pouso pendente e parar teto_rodadas com a Sombra decidindo ⇒ aviso "a liberação pela Sombra fica para depois do /clear", sem block', () => {
+  const raiz = tetoComSombra();
+  pousoDe(raiz);
+  contextoDe(raiz, 'S1', 61);
+  const r = stop(raiz);
+  avisa(r, /a liberação pela Sombra fica para depois do \/clear/);
+  assert.doesNotMatch(r.json.systemMessage, /perguntar --task/);
+  assert.equal(existsSync(contadorDe(raiz)), false, 'sob pouso pendente o Stop não conta sem progresso');
+});
+
+test('stop-noteto-sombra-avisa (STP-3): contexto no teto sem pouso gravado e a Sombra decidindo ⇒ aviso, sem block', () => {
+  const raiz = tetoComSombra();
+  contextoDe(raiz, 'S1', 61);
+  const r = stop(raiz);
+  avisa(r, /contexto no teto.*Sombra/);
+  assert.doesNotMatch(r.json.systemMessage, /perguntar --task/);
+});
+
+test('stop-teto-sombra-bloqueia-igual (STP-3, regressão): sem pouso pendente e com o contexto abaixo de X, o block pedindo a Sombra segue', () => {
+  const raiz = tetoComSombra();
+  contextoDe(raiz, 'S1', 10);
+  const r = stop(raiz);
+  bloqueia(r, /perguntar --task T1 --libera-teto/);
+  const sem = tetoComSombra();
+  bloqueia(stop(sem), /perguntar --task T1 --libera-teto/); // sem leitura de contexto nenhuma
+});
+
+test('stop-clear-sem-mod-diz-como-ligar (DOC-2): o pedido de /clear sem o mod ganha 1 linha de como ligar o mod; com o mod ativo ela não aparece', () => {
+  // o mesmo desvio do teste do aviso de loop desligado: dist/pouso.js com `jaParou` quebrado ⇒ `modAtivo` falso com a leitura própria fresca
+  const copia = mkdtempSync(join(tmpdir(), 'stop-plugin-'));
+  for (const n of ['dist', 'lib', 'scripts', 'package.json']) cpSync(join(GATES, n), join(copia, 'gates', n), { recursive: true });
+  cpSync(join(GATES, '..', 'mod'), join(copia, 'mod'), { recursive: true, filter: (f) => !/[/\\](test|node_modules)$/.test(f) });
+  const script = join(copia, 'gates', 'scripts', 'stop-loop.mjs');
+  const dpo = join(copia, 'gates', 'dist', 'pouso.js');
+  const assinatura = /export function jaParou\(eventos\s*\)\s*\{/;
+  writeFileSync(dpo, readFileSync(dpo, 'utf8').replace(assinatura, (m) => `${m} throw new Error('jaParou quebrado');`));
+  const cena = (opcoes) => {
+    const raiz = repo();
+    plano(raiz);
+    comOnboarding(raiz);
+    sinalLoop(raiz);
+    diario(raiz, 's', TASK_APROVADA('s'));
+    diario(raiz, 'S1', [ev('S1', 1, 'sessao.pouso', { percent: 61, x: 50 })]);
+    contextoDe(raiz, 'S1', 61);
+    return stop(raiz, {}, opcoes);
+  };
+  const sem = cena({ script });
+  avisa(sem, /digite \/clear para retomar em conversa limpa/);
+  assert.match(sem.json.systemMessage, /Para ligar o mod:.*disableAllHooks.*--safe-mode.*reabra o CLI.*hooks module gabarito-mestre/);
+  assert.equal(sem.json.systemMessage.split('\n').length, 1, 'uma só linha de aviso');
+  const ativo = cena({});
+  avisa(ativo, /aguardando o pouso do mod/);
+  assert.doesNotMatch(ativo.json.systemMessage, /Para ligar o mod/);
+});
+
+const DESPACHA = { tipo: 'despachar', itens: [{ task: 'T1', papel: 'implementador' }] };
+
+test('stopPodeBloquear (GM-23 T1): cada cláusula derruba só o seu caso', () => {
+  const aviso = (motivo) => ({ tipo: 'aviso', motivo });
+  // STP-1: só `dono` avisa; uma não-dono nova basta para bloquear
+  assert.deepEqual(stopPodeBloquear({ tipo: 'aprendizado', novas: ['dono'] }), aviso('dono_so'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'aprendizado', novas: [] }), aviso('dono_so'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'aprendizado', novas: ['dono', 'review'] }), { tipo: 'block' });
+  assert.deepEqual(stopPodeBloquear({ tipo: 'aprendizado', novas: ['parar'] }), { tipo: 'block' });
+  // STP-3: pouso pendente e teto
+  assert.deepEqual(stopPodeBloquear(DESPACHA, {}), { tipo: 'block' });
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { pendente: true }), aviso('pouso_pendente'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { pendente: true }), aviso('pouso_pendente'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'sombra_decide_teto', task: 'T1' }, { pendente: true }), aviso('pouso_pendente'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'sombra_decide_teto', task: 'T1' }, { noTeto: true }), aviso('no_teto'));
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { noTeto: true }), aviso('no_teto'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { noTeto: true }), { tipo: 'block' }, 'integrar fecha o que já está pronto, mesmo no teto');
+  assert.deepEqual(stopPodeBloquear({ tipo: 'despachar', itens: [{ task: 'T1', papel: 'revisor' }] }, { noTeto: true }), { tipo: 'block' }, 'o revisor fecha a fronteira que o pouso espera');
+  assert.deepEqual(stopPodeBloquear({ tipo: 'despachar', itens: [{ task: 'T1', papel: 'revisor' }] }, { pendente: true }), aviso('pouso_pendente'));
+  // STP-2: dúvida aberta só em despachar e integrar
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { duvidaAberta: true }), aviso('duvida_aberta'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { duvidaAberta: true }), aviso('duvida_aberta'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'sombra_decide_teto', task: 'T1' }, { duvidaAberta: true }), { tipo: 'block' });
+  // STP-2 (S1): mesma ação (tipo e itens) já bloqueada ⇒ aviso; outra ação, ou outros itens ⇒ block
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: { acao: chaveDaAcao(DESPACHA) } }), aviso('ja_pedida'));
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: { acao: chaveDaAcao({ tipo: 'despachar', itens: [{ task: 'T2', papel: 'implementador' }] }) } }), { tipo: 'block' });
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: { acao: chaveDaAcao({ tipo: 'despachar', itens: [{ task: 'T1', papel: 'revisor' }] }) } }), { tipo: 'block' });
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: { acao: chaveDaAcao({ tipo: 'integrar', tasks: ['T1'] }) } }), { tipo: 'block' });
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: {} }), { tipo: 'block' });
+  assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: null }), { tipo: 'block' });
+});
+
+test('stop-contador-acao-nao-texto-recomeca (leitor do campo `acao`): `acao` que não é texto ⇒ contador corrompido, recomeça com a causa e bloqueia', () => {
+  const raiz = repo();
+  plano(raiz);
+  mkdirSync(join(raiz, '.harness'), { recursive: true });
+  writeFileSync(contadorDe(raiz), JSON.stringify({ entrega: 'GM-10', linhas: 0, stops: 2, acao: 7 }));
+  const r = stop(raiz);
+  bloqueia(r, /T1/);
+  assert.match(r.json.systemMessage, /contador corrompido \(formato\)/);
+  assert.equal(contador(raiz).stops, 0);
+  assert.equal(typeof contador(raiz).acao, 'string');
 });
