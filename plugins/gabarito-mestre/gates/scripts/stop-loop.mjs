@@ -11,7 +11,9 @@
  *   diário ilegível ............... systemMessage, nunca vira `concluir`
  *   proximaAcao parar diario_invalido ... systemMessage (não consulta pendência: o CLI do aprendizado não fecharia nada)
  *   aprendizado pendente (T7b, REQ-APR-2) ... calculado à parte (`pendenciasAprendizado`, nunca de acao.tipo === 'aprender': ci_vermelho,
- *                                  teto_rodadas e nao_conseguiu vencem o `aprender`): não avisada ⇒ block uma vez por gatilho; já avisada ⇒ systemMessage
+ *                                  teto_rodadas e nao_conseguiu vencem o `aprender`): não avisada ⇒ block uma vez por gatilho, só se houver pendência não-`dono` nova (GM-23 S15: `dono` sozinha só avisa); já avisada ⇒ systemMessage
+ *   GM-23 T1 (`dist/stop.js`, `stopPodeBloquear`): despachar/integrar viram aviso com dúvida aberta (STP-2) e com a mesma ação já bloqueada sem progresso (S1; o contador anda nos dois
+ *                                   caminhos e guarda a chave da ação bloqueada em `acao`); a pergunta à Sombra do teto vira aviso com pouso pendente ou contexto no teto (STP-3)
  *   loop.parar sem task depois .... silêncio
  *   proximaAcao: esperar ......... silêncio (exceto `emenda`: systemMessage com as propostas abertas, sem block e sem contador); parar: systemMessage; despachar/integrar: block
  *   concluir ...................... silêncio, ou systemMessage listando as liberações do teto (`task.reaberta` origem `dono`, REQ-LOOP-2, e
