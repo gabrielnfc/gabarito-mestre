@@ -571,6 +571,49 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     assert.deepEqual(readdirSync(base), []);
     assert.deepEqual(readdirSync(join(root, '.harness')), ['capacidade.json']);
   });
+  test('calibrar-usa-gates-suites: sem suite explícita, cada slot roda as gates.suites e o arquivo grava a origem e a data', async () => {
+    const aux = filhoDe('aux-');
+    const registro = join(aux, 'tmpdirs.txt');
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'u', cmd: fake(aux, { k: 9, ms: 600, registro }) }] } }) });
+    const r = await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-g', maxN: 2, base: filhoDe('base-'), lerLoad: () => 7, agora: new Date('2026-12-08T12:00:00Z') });
+    assert.equal(r.rc, 0, r.causa);
+    assert.ok(readFileSync(registro, 'utf8').trim().length > 0, 'a suíte de gates.suites rodou nos slots');
+    const g = JSON.parse(readFileSync(join(root, '.harness', 'capacidade.json'), 'utf8'));
+    assert.equal(g.suite, 'gates.suites');
+    assert.equal(g.calibrado_em, '2026-12-08');
+    assert.deepEqual(lerCapacidade(root, 'maq-g').origem, { suite: 'gates.suites', em: '2026-12-08' });
+  });
+  test('calibrar-gates-suites-invalida: gates.suites com entrada sem cmd não cai para npm test; rc 1 e nada gravado', async () => {
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'x' }] } }) });
+    const r = await calibrarCapacidade(root, { cwd: root, hostname: 'maq-g', maxN: 2, base: filhoDe('base-') });
+    assert.equal(r.rc, 1);
+    assert.match(r.causa, /gates\.suites/);
+    assert.equal(existsSync(join(root, '.harness', 'capacidade.json')), false);
+  });
+  test('calibrar-sem-suites-npm-test + calibrar-falha-n2-sugere-suite: sem suite e sem gates.suites roda npm test; falha em N=2 sugere --suite ou gates.suites', async () => {
+    const aux = filhoDe('aux-');
+    writeFileSync(join(aux, 'package.json'), JSON.stringify({ scripts: { test: fake(aux, { k: 1, ms: 600 }) } }));
+    const root = repo();
+    const r = await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    assert.equal(r.rc, 0, r.causa);
+    assert.equal(r.dados.slots_max, 1);
+    assert.equal(JSON.parse(readFileSync(join(root, '.harness', 'capacidade.json'), 'utf8')).suite, 'npm test');
+    assert.match(r.parou, /N=2/);
+    assert.match(r.parou, /--suite "<cmd>"/);
+    assert.match(r.parou, /gates\.suites/);
+  });
+  test('falha em N=2 com suíte explícita ou gates.suites NÃO sugere a si mesma (só o padrão npm test sugere)', async () => {
+    const aux = filhoDe('aux-');
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [fake(aux, { k: 1, ms: 600 })] } }) });
+    const a = await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    assert.equal(a.rc, 0, a.causa);
+    assert.match(a.parou, /N=2/);
+    assert.doesNotMatch(a.parou, /--suite "<cmd>"/);
+    const rootB = repo();
+    const b = await calibrarCapacidade(rootB, { suite: fake(aux, { k: 1, ms: 600 }), cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    assert.doesNotMatch(b.parou, /--suite "<cmd>"/);
+    assert.equal(JSON.parse(readFileSync(join(rootB, '.harness', 'capacidade.json'), 'utf8')).suite, '--suite');
+  });
   test('e2e calibra-para-na-queda: sem falha, mas N=3 demora 3× → slots_max 2', async () => {
     const root = repo();
     const aux = filhoDe('aux-');

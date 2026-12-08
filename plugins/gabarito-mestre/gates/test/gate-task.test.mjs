@@ -281,6 +281,33 @@ describe('gate-task', () => {
     assert.ok(rc.reprova > 0, 'teste no mesmo diff não perdoa segredo em arquivo de produto');
   });
 
+  test('segredo-json-minificado-nao-casa: JSON com URL e e-mail na mesma linha não acusa', async () => {
+    const a = repo();
+    commit(a.dir, 'src/c.json', '{"base":"https://exemplo.dev","conta":"teste@exemplo.dev"}\n');
+    const r = await avaliar({ wt: a.dir, base: a.base, ...verde });
+    assert.equal(r.reprova, 0, texto(r));
+    assert.doesNotMatch(texto(r), /possível segredo/);
+  });
+
+  test('segredo-url-com-credencial-casa: URL com credencial acusa, sem o valor, com tipo e coluna', async () => {
+    for (const url of ['https://user:pass@host', 'postgres://u:senhaSECRETA@db.local.exemplo:5432/x']) {
+      const a = repo();
+      commit(a.dir, 'src/u.txt', `url = ${url}\n`);
+      const r = await avaliar({ wt: a.dir, base: a.base, ...verde });
+      assert.ok(r.reprova > 0, url);
+      assert.match(texto(r), /possível segredo.*url-com-credencial.*coluna \d+/);
+      assert.doesNotMatch(texto(r), /SECRETA|pass@/, 'a mensagem não traz o valor');
+    }
+  });
+
+  test('segredo-url-em-json-casa: credencial em URL dentro de JSON acusa', async () => {
+    const a = repo();
+    commit(a.dir, 'src/j.json', '{"url":"https://u:p@host"}\n');
+    const r = await avaliar({ wt: a.dir, base: a.base, ...verde });
+    assert.ok(r.reprova > 0, texto(r));
+    assert.match(texto(r), /possível segredo/);
+  });
+
   test(`gate-hatch-e-allow: ${hatch} aumentar e allow adicionado reprovam`, async () => {
     const a = repo();
     commit(a.dir, 'src/h.txt', `${hatch}=1\n`);

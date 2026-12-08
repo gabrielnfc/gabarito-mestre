@@ -198,6 +198,14 @@ describe('montarCartao — formato fixo e ≤ 40 linhas', () => {
     assert.ok(L.every((l) => !/[\u0000-\u001f]/.test(l)));
     assert.ok(!L.includes('linha-forjada'));
   });
+  test('cartao-cita-origem-dos-slots: com origem a linha de slots diz "calibrado com <suite> em <data>"; sem origem não inventa', () => {
+    const c = ctxBase();
+    c.capacidadeOrigem = { suite: 'gates.suites', em: '2026-12-08' };
+    assert.equal(montarCartao(c)[4], 'Em voo: 2 PBI · worktrees vivos: 1 · slots: 2 (simultaneos) · calibrado com gates.suites em 2026-12-08');
+    assert.doesNotMatch(montarCartao(ctxBase())[4], /calibrado/);
+    c.capacidadeOrigem = { suite: 'x\nforjada', em: '2026-12-08' };
+    assert.ok(montarCartao(c).every((l) => !/[\u0000-\u001f]/.test(l)));
+  });
   test('as 11 linhas do contrato, na ordem', () => {
     const L = montarCartao(ctxBase());
     assert.ok(L.length <= MAX_LINHAS);

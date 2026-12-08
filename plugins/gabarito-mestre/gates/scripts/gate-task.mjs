@@ -29,7 +29,28 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 
-const SEGREDO = /ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|\bAKIA[A-Z0-9]{12,}|\bASIA[A-Z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE|\bsk-[A-Za-z0-9]{16,}|xox[bp]-[A-Za-z0-9-]{10,}|:\/\/[^/\s:]+:[^@\s]+@|Bearer\s+[A-Za-z0-9._-]{16,}|eyJ[\w-]{20,}\.eyJ[\w-]{20,}/;
+// Padrões nomeados: a mensagem diz o tipo e a coluna, nunca o valor. Na URL com credencial, `"`, `'`, `,`, `{` e `}` não
+// entram nas classes: em JSON minificado (`"https://a.dev","conta":"x@a.dev"`) o `:` e o `@` são de campos diferentes.
+const PADROES_SEGREDO = [
+  ['token-github', /ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}/],
+  ['chave-aws', /\bAKIA[A-Z0-9]{12,}|\bASIA[A-Z0-9]{12,}/],
+  ['chave-privada', /-----BEGIN [A-Z ]*PRIVATE/],
+  ['chave-sk', /\bsk-[A-Za-z0-9]{16,}/],
+  ['token-slack', /xox[bp]-[A-Za-z0-9-]{10,}/],
+  ['url-com-credencial', /:\/\/[^/\s:"',{}]+:[^@\s"',{}]+@/],
+  ['bearer', /Bearer\s+[A-Za-z0-9._-]{16,}/],
+  ['jwt', /eyJ[\w-]{20,}\.eyJ[\w-]{20,}/],
+];
+const SEGREDO = new RegExp(PADROES_SEGREDO.map(([, r]) => r.source).join('|'));
+/** `{ tipo, coluna }` (1-based) do primeiro padrão que casa na linha, ou null. Nunca devolve o trecho. */
+const achaSegredo = (linha) => {
+  let melhor = null;
+  for (const [tipo, r] of PADROES_SEGREDO) {
+    const m = r.exec(linha);
+    if (m && (!melhor || m.index < melhor.coluna - 1)) melhor = { tipo, coluna: m.index + 1 };
+  }
+  return melhor;
+};
 // Literais montados: o gate não pode acusar o próprio código-fonte (hatch e allow).
 const HATCH = ['GABARITO', 'ALLOW'].join('_');
 const ALLOW_ADD = new RegExp(`permissionDecision["': ]+["']${['al', 'low'].join('')}`);
@@ -299,7 +320,7 @@ export async function avaliar(opts) {
   }
   const seg = adicionadas.filter((a) => SEGREDO.test(a.l));
   const segProduto = seg.filter((a) => !doTeste(a.f));
-  if (segProduto.length) falhar(`possível segredo: ${segProduto.length} linha(s) em ${[...new Set(segProduto.map((a) => a.f))].join(', ')}`);
+  if (segProduto.length) falhar(`possível segredo: ${segProduto.length} linha(s) em ${[...new Set(segProduto.map((a) => a.f))].join(', ')} (${segProduto.slice(0, 5).map((a) => { const h = achaSegredo(a.l); return `${a.f}: ${h.tipo}, coluna ${h.coluna}`; }).join('; ')})`);
   else ok(seg.length ? `segredo: ${seg.length} linha(s) só em arquivo de teste, revisor confere` : 'sem segredo no diff');
   const contaHatch = (ref) => {
     try {
