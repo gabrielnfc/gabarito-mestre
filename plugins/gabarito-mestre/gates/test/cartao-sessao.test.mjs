@@ -19,7 +19,7 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, symlinkSync, chmodSync, readdirSync, lstatSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, hostname as osHostname } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -290,6 +290,13 @@ describe('coletar — repo git real', () => {
     const L = montarCartao(ctx);
     assert.ok(L.length <= 40);
     assert.match(linha(L, 'PBI:'), /^PBI: PBI-123 · Epic: EPIC-7 · estado em_execucao/);
+  });
+  test('cartao real cita a origem da calibração lida de .harness/capacidade.json (coletar → lerCapacidade)', () => {
+    const cap = { hostname: osHostname(), slots_max: 2, rss_pico_mb: 500, tmpdir_mb: 50, cpu_total: 4, load_medido: 2, suite: 'gates.suites', calibrado_em: '2026-12-08' };
+    const dir = repoGit({ ...CACHE_123, '.harness/capacidade.json': JSON.stringify(cap) });
+    const ctx = coletar(dir, pluginFalso(), opts());
+    assert.deepEqual(ctx.capacidadeOrigem, { suite: 'gates.suites', em: '2026-12-08' });
+    assert.match(linha(montarCartao(ctx), 'Em voo:'), /calibrado com gates\.suites em 2026-12-08$/);
   });
   test('sessão aberta em subpasta de monorepo resolve a raiz pelo git (Review Focus 2)', () => {
     const dir = repoGit(CACHE_123);

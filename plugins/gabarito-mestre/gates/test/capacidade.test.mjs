@@ -15,7 +15,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
@@ -612,7 +612,26 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     const rootB = repo();
     const b = await calibrarCapacidade(rootB, { suite: fake(aux, { k: 1, ms: 600 }), cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
     assert.doesNotMatch(b.parou, /--suite "<cmd>"/);
-    assert.equal(JSON.parse(readFileSync(join(rootB, '.harness', 'capacidade.json'), 'utf8')).suite, '--suite');
+    assert.equal(JSON.parse(readFileSync(join(rootB, '.harness', 'capacidade.json'), 'utf8')).suite, fake(aux, { k: 1, ms: 600 }).replace(/\s+/g, ' ').slice(0, 80));
+    assert.doesNotMatch(readFileSync(join(rootB, '.harness', 'capacidade.json'), 'utf8'), /"suite":"--suite"/);
+  });
+  test('calibrar-gates-suites-cwd: a entrada com cwd roda naquela pasta (relativa a cwd)', async () => {
+    const aux = filhoDe('aux-');
+    mkdirSync(join(aux, 'sub'));
+    const registro = join(aux, 'pwd.txt');
+    const cmd = `${JSON.stringify(process.execPath)} -e ${JSON.stringify(`require('fs').appendFileSync(${JSON.stringify(registro)}, process.cwd()+'\\n')`)}`;
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'u', cmd, cwd: 'sub' }] } }) });
+    await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-g', maxN: 1, base: filhoDe('base-'), lerLoad: () => 7 });
+    const visto = readFileSync(registro, 'utf8').trim().split('\n');
+    assert.ok(visto.length > 0 && visto.every((d) => realpathSync(d) === realpathSync(join(aux, 'sub'))), visto.join(','));
+  });
+  test('a dica de --suite não aparece quando a parada é queda de vazão em N=2 (não é falha)', async () => {
+    const aux = filhoDe('aux-');
+    writeFileSync(join(aux, 'package.json'), JSON.stringify({ scripts: { test: fake(aux, { k: 1, ms: 600, modo: 'lento' }) } }));
+    const r = await calibrarCapacidade(repo(), { cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    assert.equal(r.rc, 0, r.causa);
+    assert.match(r.parou, /queda de vazão em N=2/);
+    assert.doesNotMatch(r.parou, /--suite "<cmd>"/);
   });
   test('e2e calibra-para-na-queda: sem falha, mas N=3 demora 3× → slots_max 2', async () => {
     const root = repo();

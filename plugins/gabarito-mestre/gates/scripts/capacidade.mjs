@@ -510,7 +510,7 @@ export async function rodarSlots(n, { suite, cwd, base, intervaloMs = INTERVALO_
  */
 export async function calibrarCapacidade(root, { suite, cwd = root, hostname = osHostname(), maxN = availableParallelism(), base = tmpdir(), lerLoad, agora = new Date() } = {}) {
   // Origem da suíte: `--suite` explícita; senão `gates.suites` do harness.config.json (mesma normalização do gate); senão `npm test`.
-  let origem = '--suite';
+  let origem = String(suite ?? '').replace(/\s+/g, ' ').slice(0, 80);
   if (!suite) {
     let lista = null;
     try {
@@ -538,7 +538,7 @@ export async function calibrarCapacidade(root, { suite, cwd = root, hostname = o
     const dados = { hostname, slots_max: r.slots_max, rss_pico_mb: r.rss_pico_mb, tmpdir_mb: r.tmpdir_mb, cpu_total: r.cpu_total, load_medido: r.load_medido };
     gravarAtomico(join(root, ARQUIVO_CAPACIDADE), { ...dados, suite: origem, calibrado_em: agora.toISOString().slice(0, 10) });
     // `npm test` é o palpite padrão: se ele falhou já em N=2, a suíte pode não ser a certa para medir.
-    const dica = origem === 'npm test' && /N=2\b/.test(r.parou ?? '') ? ' — o padrão npm test pode não ser a suíte do repo: passe --suite "<cmd>" ou declare gates.suites no harness.config.json' : '';
+    const dica = origem === 'npm test' && /^falha\b.*N=2\b/.test(r.parou ?? '') ? ' — o padrão npm test pode não ser a suíte do repo: passe --suite "<cmd>" ou declare gates.suites no harness.config.json' : '';
     return { rc: 0, dados, parou: `${r.parou ?? ''}${dica}` };
   } catch (e) {
     return { rc: 1, causa: String(e?.message ?? e).split('\n')[0] };

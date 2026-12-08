@@ -308,6 +308,16 @@ describe('gate-task', () => {
     assert.match(texto(r), /possível segredo/);
   });
 
+  test('segredo-url-credencial-com-pontuacao-casa: `,`, `{` e `}` na userinfo continuam acusando (D-23-5)', async () => {
+    for (const url of ['postgres://admin:S3cr,t@db/x', 'https://us,er:pw@host', 'https://u:{x}@host', 'https://u:abc}@host']) {
+      const a = repo();
+      commit(a.dir, 'src/p.txt', `url = ${url}\n`);
+      const r = await avaliar({ wt: a.dir, base: a.base, ...verde });
+      assert.ok(r.reprova > 0, url);
+      assert.match(texto(r), /possível segredo.*url-com-credencial/);
+    }
+  });
+
   test(`gate-hatch-e-allow: ${hatch} aumentar e allow adicionado reprovam`, async () => {
     const a = repo();
     commit(a.dir, 'src/h.txt', `${hatch}=1\n`);
