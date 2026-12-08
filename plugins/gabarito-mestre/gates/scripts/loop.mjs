@@ -85,7 +85,7 @@ import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
 import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { estadoDe, foraPermitido, freioDaLiberacao, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, tasksCongeladas } from '../dist/loop.js';
-import { lerLeitura } from '../dist/pouso-pendente.js';
+import { lerLeitura, leiturasDepoisDoClear, pousoAceitoSemMod } from '../dist/pouso-pendente.js';
 import { lerX, pedidoDeClear } from '../dist/pouso.js';
 import { temOnboarding } from './cartao-sessao.mjs';
 import { normalizarCaminho, validarPlano } from '../dist/plano.js';
@@ -1341,14 +1341,17 @@ function sinaisDe(c, cfg, eventos, flags) {
     if (existsSync(join(topo, '.harness', 'PAUSAR'))) pausado = true;
   } catch { /* o principal já foi conferido */ }
 
-  const percent = percentDaSessao(c.raiz, flags.sessao);
+  const percent = percentDaSessao(c.raiz, flags.sessao, Date.now(), eventos);
   // `podePousar`: o pouso sem mod é `loop.mjs pousar` (REQ-POU-3); a skill o executa quando `proxima` devolve `pousar` (GM-14 FIEL-14 c).
   return { sinais: { slots, percent, x, pausado, vivos, tokens, tetoTokens, podePousar: true }, aviso };
 }
 
 const CONTEXTO_VALIDADE_MS = 120_000;
-/** `Medicao` de `pousoPendente` (pouso-pendente.ts, a única regra): SÓ a leitura da sessão que pergunta (I1, T53); nenhuma sessão decide por outra. Nunca lança. */
-export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now()) {
+/**
+ * `Medicao` de `pousoPendente` (pouso-pendente.ts, a única regra): SÓ a leitura da sessão que pergunta (I1, T53); nenhuma sessão decide por outra. Nunca lança.
+ * GM-23 T2 (REQ-POU-1): com o diário em `eventos`, a leitura de ANTES do último `sessao.inicio {clear}` da própria sessão não vale (`leiturasDepoisDoClear`); sem `eventos`, como antes.
+ */
+export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now(), eventos = undefined) {
   const atual = typeof sessao === 'string' && SESSAO_RE.test(sessao) ? sessao : null;
   const leituras = [];
   if (atual !== null) {
@@ -1357,14 +1360,14 @@ export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now()) {
       if (l !== null) leituras.push(l);
     } catch { /* sem arquivo: sem leitura */ }
   }
-  return { x, agoraMs, sessaoAtual: atual, leituras };
+  return { x, agoraMs, sessaoAtual: atual, leituras: leiturasDepoisDoClear(eventos, leituras) };
 }
 /**
  * GM-14 T34 (FIEL-14 b): `percent` da sessão do Claude, lido de `<raiz>/.harness/contexto/<sessao>.json` (`{percent, fonte, em}`, gravado pelo mod).
  * Só o arquivo DESSA sessão conta; sem `--sessao`, arquivo ausente, ilegível, fora da forma, `em` velho (> 120 s) ou do futuro (> 5 s) ⇒ `null`
- * (como na 2.0: `percent` nulo não pousa). Nunca lança.
+ * (como na 2.0: `percent` nulo não pousa). GM-23 T2 (REQ-POU-1): com o diário em `eventos`, leitura anterior ao último `sessao.inicio {clear}` da sessão ⇒ `null`. Nunca lança.
  */
-export function percentDaSessao(raiz, sessao, agoraMs = Date.now()) {
+export function percentDaSessao(raiz, sessao, agoraMs = Date.now(), eventos = undefined) {
   if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return null;
   let j;
   try { j = JSON.parse(readFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), 'utf8')); } catch { return null; }
@@ -1373,6 +1376,7 @@ export function percentDaSessao(raiz, sessao, agoraMs = Date.now()) {
   if (typeof j.em !== 'string') return null;
   const em = Date.parse(j.em);
   if (!Number.isFinite(em)) return null;
+  if (leiturasDepoisDoClear(eventos, [{ sessao, percent: j.percent, fonte: 'mod', emMs: em }]).length === 0) return null;
   const idade = agoraMs - em;
   return idade >= -5_000 && idade <= CONTEXTO_VALIDADE_MS ? j.percent : null;
 }
@@ -1503,10 +1507,15 @@ function proxima(c, plano, flags) {
   // GM-14 T53: com o mod medindo ESTA sessão, só a leitura dela decide (I1); sem mod fresco, o /clear do dono
   // GM-15 T35 (r.12, r.9): o pedido de /clear da regra única `pedidoDeClear` (pouso.ts): sem medição de contexto não há pedido; adiado pelo dono
   // ("agora não") segue pendente, então nada novo despacha, mas o loop espera em vez de pousar.
-  const clear = pedidoDeClear(eventos, temOnboarding(c.raiz), medicaoDoPouso(c.raiz, flags.sessao, sinais.x));
+  const onboarding = temOnboarding(c.raiz);
+  const medicao = medicaoDoPouso(c.raiz, flags.sessao, sinais.x, Date.now(), eventos);
+  const clear = pedidoDeClear(eventos, onboarding, medicao);
+  // GM-23 T2 (REQ-POU-2, S2/N1): o `pousar` aceito sem o mod (sessao.pouso com percent nulo, sem leitura própria, ainda sem /clear) também é pouso pendente: nada despacha e o `pousar` vira espera.
+  // O PEDIDO de /clear ao dono não muda (`pedidoDeClear`, D-P13).
+  const aceito = pousoAceitoSemMod(eventos, onboarding, medicao);
   // Adiamento NUNCA solta o pendente (r.9, C4): `adiado` implica pendente, então no teto nada novo despacha (nem revisor); só o `pousar` vira espera.
-  const acaoNucleo = proximaAcao(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado });
-  const acaoDoPouso = clear.adiado && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: 'pouso_adiado' } : acaoNucleo;
+  const acaoNucleo = proximaAcao(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito });
+  const acaoDoPouso = (clear.adiado || aceito) && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: clear.adiado ? 'pouso_adiado' : 'pouso_pendente' } : acaoNucleo;
   // GM-21 T3 (REQ-MIG-1): task com problema de plano não é despachada; o aviso diz por que. O `proximaAcao` puro (e o painel) não muda.
   const acao = tirarNaoExecutaveis(c, plano, eventos, cfg, acaoDoPouso, aviso);
   if (acao.tipo === 'parar' && acao.motivo === 'diario_invalido') {

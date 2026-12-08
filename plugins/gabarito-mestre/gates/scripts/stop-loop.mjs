@@ -556,6 +556,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   const armado = await sinalArmado(raiz, sessaoAtual, Date.now());
   let medicao;
   let pendente = false;
+  let soAceito = false; // GM-23 T2: pendente só porque o `pousar` foi aceito sem mod (nenhum pedido de /clear medido, D-P13)
   let noTeto = false;
   try {
     const leituras = [];
@@ -565,11 +566,15 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
         if (l !== null) leituras.push(l);
       } catch { /* sem arquivo: sem leitura */ }
     }
-    medicao = { x: xTeto, agoraMs: Date.now(), sessaoAtual, leituras };
+    // GM-23 T2 (REQ-POU-1): a MESMA regra do `loop.mjs` (`leiturasDepoisDoClear`): leitura de antes do /clear da própria sessão não vale
+    medicao = { x: xTeto, agoraMs: Date.now(), sessaoAtual, leituras: dpp.mod.leiturasDepoisDoClear(eventos, leituras) };
     // GM-15 T35 (r.12, r.9): a regra única `pedidoDeClear` (dist/pouso.js): sem leitura própria não há pedido de /clear (D-P13); o adiado segue pendente.
     pendente = dpx.ok && typeof dpx.mod.pedidoDeClear === 'function' ? dpx.mod.pedidoDeClear(eventos, onboarding, medicao).pendente === true : false;
+    // GM-23 T2 (REQ-POU-2, S2/N1, nota A): o `pousar` aceito sem mod também é pendente (a MESMA `pousoAceitoSemMod` do `loop.mjs proxima`). Com ele e 0 vivos o Stop vê
+    // `parar sem_pouso` (`podePousar: false`): o ramo de `pendente` abaixo o trata como espera do /clear, sem `block` e sem gravar `loop.parar`.
+    if (typeof dpp.mod.pousoAceitoSemMod === 'function' && dpp.mod.pousoAceitoSemMod(eventos, onboarding, medicao) === true) { pendente = true; soAceito = true; }
     noTeto = dpp.mod.noTeto(medicao) === true;
-  } catch { pendente = false; noTeto = false; }
+  } catch { pendente = false; soAceito = false; noTeto = false; }
   // "Aguardando o pouso do mod" só é verdade com o mod medindo AGORA (leitura fresca: a mesma situação da regra única), com veredito (há fronteira) e sem o mod já
   // ter desistido (`sem_pouso`): fora disso o dono é quem limpa, e a instrução "digite /clear" é a certa.
   let modAtivo = false;
@@ -620,6 +625,8 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   if (pendente && (acao.tipo === 'despachar' || acao.tipo === 'integrar' || acao.tipo === 'pousar' || (acao.tipo === 'parar' && acao.motivo === 'sem_pouso'))) {
     // com o mod ativo quem limpa é ele (T53): o Stop nunca pede despacho e não manda o dono digitar /clear
     // aprendizado 185 (REQ-POU-4): sem o wakeup armado nunca se pede /clear; manda ligar o loop primeiro
+    // GM-23 T2 (D-P13): pouso só aceito sem mod não é pedido de /clear medido; o Stop espera (sem block, sem loop.parar) e não manda o dono limpar nem ligar nada
+    if (soAceito) return aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente sem o mod; aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`);
     if (!modAtivo && !armado) {
       ctx.p.falouLoop = true;
       return aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente; ligar o loop automático (um /loop sem intervalo, com a tarefa de seguir o loop da entrega) antes de limpar a conversa, porque sem ele nada retoma depois (nada novo é despachado antes)`);

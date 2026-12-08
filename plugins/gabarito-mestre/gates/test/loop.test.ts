@@ -12,7 +12,8 @@ import * as diarioFs from '../src/diario.ts';
 import { projetarEmendas, reqsCongelados, SESSAO_EMENDAS } from '../src/emenda.ts';
 import type { ChaveEvento, EstadoTask } from '../src/loop.ts';
 import { analisarFronteira, negaDespacho, pedidoDeClear } from '../src/pouso.ts';
-import { pousoPendente } from '../src/pouso-pendente.ts';
+import { leiturasDepoisDoClear, pousoAceitoSemMod, pousoPendente } from '../src/pouso-pendente.ts';
+import type { Medicao } from '../src/pouso-pendente.ts';
 import { pendenciasAprendizado } from '../src/pendencias.ts';
 import type { Evento, Plano, Sinais, TipoEvento } from '../src/tipos.ts';
 
@@ -1651,7 +1652,7 @@ const viaCli = (p: Plano, evs: Evento[], s: Sinais) => proximaAcaoNucleo(p, evs,
 const pouso = (seq: number, seg: number, sessao = 'S1'): Evento => ev(seq, new Date(Date.UTC(2026, 10, 3, 1, 0, seg)).toISOString(), sessao, 'sessao.pouso', { percent: 55, x: 50, via: 'dono' });
 const inicio = (seq: number, seg: number, sessao: string, origem: string): Evento => ev(seq, new Date(Date.UTC(2026, 10, 3, 1, 0, seg)).toISOString(), sessao, 'sessao.inicio', { origem });
 
-test('pouso-pendente-tabela: clear de outra sessão tira; startup, resume e clear da mesma sessão não; clear anterior ao pouso não', async () => {
+test('pouso-pendente-tabela: clear de outra sessão tira (e, GM-23 T2, o da mesma sessão); startup e resume não; clear anterior ao pouso não', async () => {
   const nada = { pendente: false, sessao: null, seq: null };
   assert.deepEqual(pp([]), nada);
   assert.deepEqual(pp(null), nada);
@@ -1663,8 +1664,8 @@ test('pouso-pendente-tabela: clear de outra sessão tira; startup, resume e clea
   assert.equal(pp([pouso(1, 5), inicio(1, 9, 'S2', 'startup')]).pendente, true);
   assert.equal(pp([pouso(1, 5), inicio(1, 9, 'S2', 'resume')]).pendente, true);
   assert.equal(pp([pouso(1, 5), inicio(1, 9, 'S2', 'compact')]).pendente, true);
-  // a mesma sessão não se limpa a si mesma; clear anterior ao pouso não vale; ts igual não é posterior
-  assert.equal(pp([pouso(1, 5), inicio(2, 9, 'S1', 'clear')]).pendente, true);
+  // GM-23 T2 (REQ-POU-2, M5/#62): o `clear` da MESMA sessão (id reaproveitado) também limpa; clear anterior ao pouso não vale; ts igual não é posterior
+  assert.equal(pp([pouso(1, 5), inicio(2, 9, 'S1', 'clear')]).pendente, false);
   assert.equal(pp([inicio(1, 1, 'S2', 'clear'), pouso(2, 5)]).pendente, true);
   assert.equal(pp([pouso(1, 5), inicio(1, 5, 'S2', 'clear')]).pendente, true);
   // novo pouso depois do clear volta a pedir (D-W3); o seq devolvido é o do último
@@ -2214,4 +2215,68 @@ test('t39-libera-teto-de-origin: só `fonte: origin` com sombra.libera_teto === 
     { fonte: 'origin', cfg: { sombra: { libera_teto: false } } }, { fonte: 'origin', cfg: { sombra: { libera_teto: 'true' } } }, { fonte: 'origin', cfg: { sombra: { libera_teto: 1 } } },
     { fonte: 'origin', cfg: { sombra: null } }, { fonte: 'origin', cfg: {} }, { fonte: 'origin', cfg: null }, { fonte: 'origin' }, null, undefined, 'origin', 7,
   ]) assert.equal(liberaTetoDeOrigin(o), false, JSON.stringify(o));
+});
+
+// ───────────────────────── GM-23 T2 (REQ-POU-1, POU-2): leitura de antes do /clear não vale; pouso aceito sem mod
+const AGORA_T2 = Date.UTC(2026, 10, 3, 1, 10, 0);
+const leit = (sessao: string, segAntes: number, percent = 61) => ({ sessao, percent, fonte: 'mod', emMs: AGORA_T2 - segAntes * 1000 });
+const medT2 = (sessaoAtual: string | null, leituras: ReturnType<typeof leit>[]): Medicao => ({ x: 50, agoraMs: AGORA_T2, sessaoAtual, leituras });
+const tsAntes = (segAntes: number) => new Date(AGORA_T2 - segAntes * 1000).toISOString();
+const pousoNulo = (seq: number, segAntes: number, sessao = 'S1'): Evento => ev(seq, tsAntes(segAntes), sessao, 'sessao.pouso', { percent: null, x: 50, via: 'dono' });
+const clearEm = (seq: number, segAntes: number, sessao: string): Evento => ev(seq, tsAntes(segAntes), sessao, 'sessao.inicio', { origem: 'clear' });
+
+test('leiturasDepoisDoClear (REQ-POU-1): leitura com `em` anterior ao ÚLTIMO clear da própria sessão cai; posterior vale; clear de outra sessão e o 1º de 2 clears não mudam', () => {
+  const l = leit('S1', 30);
+  assert.deepEqual(leiturasDepoisDoClear([], [l]), [l], 'sem clear: igual');
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 10, 'S1')], [l]), [], 'percent-anterior-ao-clear-ignorado');
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 40, 'S1')], [l]), [l], 'percent-posterior-ao-clear-vale');
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 10, 'S2')], [l]), [l], 'clear-de-outra-sessao-nao-apaga');
+  // MP1-a: com 2 clears vale o ÚLTIMO (a leitura entre eles é de antes do 2º)
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 40, 'S1'), clearEm(2, 10, 'S1')], [l]), []);
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(2, 10, 'S1'), clearEm(1, 40, 'S1')], [l]), [], 'a ordem do array não manda: vale o ts');
+  // só `clear` apaga; startup/resume/compact não; ts ilegível do clear não conta; em == ts do clear fica
+  for (const o of ['startup', 'resume', 'compact']) assert.deepEqual(leiturasDepoisDoClear([ev(1, tsAntes(10), 'S1', 'sessao.inicio', { origem: o })], [l]), [l], o);
+  assert.deepEqual(leiturasDepoisDoClear([ev(1, 'lixo', 'S1', 'sessao.inicio', { origem: 'clear' })], [l]), [l]);
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 30, 'S1')], [l]), [l]);
+  // por sessão: o clear de S1 não apaga a leitura de S2 que está na lista
+  const l2 = leit('S2', 30);
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 10, 'S1')], [l, l2]), [l2]);
+  assert.deepEqual(leiturasDepoisDoClear(null as unknown as Evento[], [l]), [l], 'diário ausente: nada some');
+});
+
+test('pousoAceitoSemMod (REQ-POU-2, S2): só `sessao.pouso` com percent nulo, com onboarding e sem leitura própria; fecha pelo MESMO critério de pousoPendente', () => {
+  const sem = medT2('S1', []);
+  const aceito = (evs: Evento[] | null, onb: boolean | undefined = true, med: Medicao | undefined = sem) => pousoAceitoSemMod(evs, onb, med);
+  assert.equal(aceito([pousoNulo(1, 60)]), true);
+  assert.equal(aceito([pousoNulo(1, 60)], true, undefined), true, 'sem medição alguma é a regra sem mod');
+  assert.equal(aceito([]), false);
+  assert.equal(aceito(null), false);
+  // pouso do mod (percent numérico) NÃO é aceito sem mod: vale a regra de hoje
+  assert.equal(aceito([pouso(1, 5)]), false);
+  assert.equal(aceito([ev(1, tsAntes(60), 'S1', 'sessao.pouso', { x: 50, via: 'dono' })]), false, 'percent ausente não é nulo');
+  // sem onboarding: regra de hoje (FIEL-14 h)
+  assert.equal(aceito([pousoNulo(1, 60)], false), false);
+  assert.equal(pousoAceitoSemMod([pousoNulo(1, 60)], undefined, sem), false);
+  // com leitura própria fresca (acima ou abaixo de X): a regra da leitura decide, não esta
+  assert.equal(aceito([pousoNulo(1, 60)], true, medT2('S1', [leit('S1', 5, 61)])), false);
+  assert.equal(aceito([pousoNulo(1, 60)], true, medT2('S1', [leit('S1', 5, 20)])), false);
+  // a leitura de OUTRA sessão não conta como própria
+  assert.equal(aceito([pousoNulo(1, 60)], true, medT2('S1', [leit('S2', 5, 61)])), true);
+  // fecha: clear de outra sessão (id novo) E clear da mesma sessão (id igual, M5/#62); startup não
+  assert.equal(aceito([pousoNulo(1, 60), clearEm(1, 30, 'S2')]), false, 'clear-solta-pouso-sem-mod: id novo');
+  assert.equal(aceito([pousoNulo(1, 60), clearEm(2, 30, 'S1')]), false, 'clear-solta-pouso-sem-mod: id igual');
+  assert.equal(aceito([pousoNulo(1, 60), ev(1, tsAntes(30), 'S2', 'sessao.inicio', { origem: 'startup' })]), true);
+  assert.equal(aceito([clearEm(1, 90, 'S2'), pousoNulo(1, 60)]), true, 'clear anterior ao pouso não vale');
+  // MP2-c: o MESMO critério de fechamento de pousoPendente (clear E a retomada medida abaixo de X, g.18): igualdade com `pendente` em cada cena
+  const retomada = ev(1, tsAntes(30), 'S2', 'sessao.retomada', { via: 'mod' });
+  const cenas: [string, Evento[], Medicao][] = [
+    ['sem fechar', [pousoNulo(1, 60)], sem],
+    ['clear de outra', [pousoNulo(1, 60), clearEm(1, 30, 'S2')], sem],
+    ['clear da mesma', [pousoNulo(1, 60), clearEm(2, 30, 'S1')], sem],
+    ['retomada sem medição', [pousoNulo(1, 60), retomada], sem],
+    ['retomada com a nova abaixo de X', [pousoNulo(1, 60), retomada], medT2('S1', [leit('S2', 5, 10)])],
+    ['retomada com a nova acima de X', [pousoNulo(1, 60), retomada], medT2('S1', [leit('S2', 5, 70)])],
+  ];
+  for (const [nome, evs, med] of cenas) assert.equal(aceito(evs, true, med), pousoPendente(evs, true, med).pendente, nome);
+  assert.equal(aceito([pousoNulo(1, 60), retomada], true, medT2('S1', [leit('S2', 5, 10)])), false, 'g.18 fecha');
 });

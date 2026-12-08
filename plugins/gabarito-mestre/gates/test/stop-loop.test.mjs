@@ -1515,15 +1515,62 @@ test('stop-pouso-pendente-com-onboarding-nao-despacha-nem-para: vários Stops, n
   assert.equal(existsSync(contadorDe(raiz)), false, 'o Stop não conta sem progresso sob pouso pendente');
 });
 
-test('stop-sem-medicao-nao-pede-pouso (GM-15 T35 r.12, D-P13): pouso gravado com onboarding e loop armado, SEM leitura de contexto ⇒ o Stop segue despachando e não pede /clear', () => {
+test('stop-sem-medicao-nao-pede-pouso (GM-15 T35 r.12, D-P13; GM-23 T2 S2/N1): pouso gravado sem mod, com onboarding e loop armado, SEM leitura ⇒ o Stop espera o /clear (aviso, sem block); o PEDIDO de /clear segue sendo do painel e da leitura medida', () => {
   const raiz = repo();
   plano(raiz);
   comOnboarding(raiz);
   sinalLoop(raiz);
   pousoDe(raiz);
   const r = stop(raiz);
-  bloqueia(r, /T1/);
-  assert.doesNotMatch(JSON.stringify(r.json ?? {}), /\/clear|pouso pendente/);
+  avisa(r, /pouso pendente sem o mod; aguardando a conversa ser limpa/);
+  assert.doesNotMatch(r.json.systemMessage, /\/clear/, 'D-P13: sem leitura medida o Stop não manda limpar');
+});
+
+test('pousar-sem-mod-stop-avisa (nota A, MP2-a, MP2-e): o Stop chama proximaAcao com podePousar false (parar sem_pouso com 0 vivos); com o pouso aceito sem mod é aviso de espera, sem block e sem loop.parar nem contador, em Stops repetidos', () => {
+  const raiz = repo();
+  plano(raiz);
+  comOnboarding(raiz);
+  sinalLoop(raiz);
+  pousoDe(raiz); // `loop.mjs pousar` via dono: percent nulo
+  for (let i = 0; i < 6; i += 1) avisa(stop(raiz), /pouso pendente/);
+  assert.equal(linhasDoDiario(raiz).some((e) => e.tipo === 'loop.parar'), false, 'não grava loop.parar');
+  assert.equal(existsSync(contadorDe(raiz)), false, 'não conta sem progresso');
+  // com a task concluída e sem veredito (revisor a despachar) vale o mesmo
+  const raiz2 = repo();
+  plano(raiz2);
+  comOnboarding(raiz2);
+  sinalLoop(raiz2);
+  diario(raiz2, 's', TASK_APROVADA('s').slice(0, 2));
+  pousoDe(raiz2);
+  avisa(stop(raiz2), /pouso pendente/);
+});
+
+test('stop-pouso-aceito-solta-pelo-clear (M5/#62): clear de outra sessão E clear da mesma sessão depois do pouso sem mod ⇒ o Stop volta a bloquear; o startup não solta', () => {
+  for (const [sessaoDoClear, esperado] of [['S9', 'block'], ['S0', 'block'], ['S9-startup', 'aviso']]) {
+    const raiz = repo();
+    plano(raiz);
+    comOnboarding(raiz);
+    sinalLoop(raiz);
+    pousoDe(raiz); // sessão S0
+    const origem = sessaoDoClear.endsWith('-startup') ? 'startup' : 'clear';
+    const sessao = sessaoDoClear.replace('-startup', '');
+    diario(raiz, sessao, [ev(sessao, sessao === 'S0' ? 2 : 1, 'sessao.inicio', { origem })]);
+    if (esperado === 'block') bloqueia(stop(raiz), /T1/);
+    else avisa(stop(raiz), /pouso pendente/);
+  }
+});
+
+test('stop-com-mod-regra-da-leitura-igual (regressão): pouso sem mod + leitura própria abaixo de X despacha; acima de X avisa o pouso do mod', () => {
+  const raiz = repo();
+  plano(raiz);
+  comOnboarding(raiz);
+  sinalLoop(raiz);
+  diario(raiz, 's', TASK_APROVADA('s'));
+  pousoDe(raiz);
+  contextoDe(raiz, 'S1', 20);
+  bloqueia(stop(raiz), /T1/);
+  contextoDe(raiz, 'S1', 61);
+  avisa(stop(raiz), /aguardando o pouso do mod/);
 });
 
 test('stop-pouso-sem-onboarding-segue-a-2-0: o mesmo diário sem fluxo.resolvidoEm ainda despacha', () => {
@@ -1549,6 +1596,24 @@ const contextoDe = (raiz, sessao, percent, { fonte = 'mod', idadeMs = 0 } = {}) 
   mkdirSync(join(raiz, '.harness', 'contexto'), { recursive: true });
   writeFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), JSON.stringify({ percent, fonte, em: new Date(Date.now() - idadeMs).toISOString() }));
 };
+
+/** `sessao.inicio {origem}` como o `cartao-sessao.mjs` o grava (ts explícito, relativo a agora). */
+const inicioEm = (raiz, sessao, origem, msAntes) =>
+  diario(raiz, sessao, [{ ...ev(sessao, 1, 'sessao.inicio', { origem }), ts: new Date(Date.now() - msAntes).toISOString() }]);
+
+test('stop-ignora-leitura-anterior-ao-clear (REQ-POU-1): leitura de S1 em 61 % MEDIDA antes do clear de S1 não prende o Stop no teto; depois do clear vale; clear de outra sessão não apaga', () => {
+  const cena = (sessaoDoClear, msClear, msLeitura) => {
+    const raiz = repo();
+    plano(raiz);
+    contextoDe(raiz, 'S1', 61, { idadeMs: msLeitura });
+    if (sessaoDoClear !== null) inicioEm(raiz, sessaoDoClear, 'clear', msClear);
+    return stop(raiz);
+  };
+  avisa(cena(null, 0, 30_000), /contexto no teto, aguardando o pouso do mod/); // controle: sem clear a leitura vale
+  bloqueia(cena('S1', 10_000, 30_000), /T1/); // leitura (30 s) anterior ao clear (10 s)
+  avisa(cena('S1', 30_000, 10_000), /contexto no teto, aguardando o pouso do mod/); // leitura posterior ao clear
+  avisa(cena('S9', 10_000, 30_000), /contexto no teto, aguardando o pouso do mod/); // clear de outra sessão não apaga
+});
 
 test('stop-no-teto-nao-pede-despacho: o incidente (pousar manual do dono, sem /clear, contexto 61 %, repo sem onboarding) ⇒ aguardando o pouso do mod; nunca block', () => {
   const raiz = repo();
@@ -1681,15 +1746,16 @@ test('stop-mod-desligado-o-clear-do-dono-libera (r1 MAJOR-3): leitura do mod vel
   sinalLoop(raiz); // GM-15 T18: o /clear só é pedido com o loop armado
   pousoDe(raiz);
   contextoDe(raiz, 'S0', 61, { idadeMs: 600_000 }); // o mod calou depois do pouso
-  // GM-15 T35 (r.12, D-P13): sem leitura fresca não há pedido de /clear; o Stop segue o despacho em vez de mandar limpar às cegas
+  // GM-15 T35 (r.12, D-P13): sem leitura fresca não há pedido de /clear, e o Stop não manda limpar às cegas.
+  // GM-23 T2 (S2/N1): o `pousar` aceito sem mod faz o Stop ESPERAR a conversa limpa (aviso, nada despacha) em vez de seguir o despacho.
   const r0 = stop(raiz);
-  bloqueia(r0, /T1/);
+  avisa(r0, /pouso pendente sem o mod; aguardando a conversa ser limpa/);
   assert.doesNotMatch(JSON.stringify(r0.json ?? {}), /digite \/clear/);
   diario(raiz, 'S9', [ev('S9', 1, 'sessao.inicio', { origem: 'clear' })]);
-  // o /clear do dono libera: a ação (a mesma, sem progresso) já foi pedida, então o Stop só avisa (S1), e nunca manda limpar de novo
+  // o /clear do dono libera: a ação volta a ser pedida (1º block), sem falar em pouso nem mandar limpar de novo
   const r1 = stop(raiz, { session_id: 'S9' });
-  avisa(r1, /já foi pedida.*T1/);
-  assert.doesNotMatch(r1.json.systemMessage, /digite \/clear|pouso pendente/);
+  bloqueia(r1, /T1/);
+  assert.doesNotMatch(r1.json.reason, /digite \/clear|pouso pendente/);
 });
 
 test('stop-nao-diz-pouso-pendente-sem-fronteira (r1 MINOR-5, c3): pouso sem review.veredito não é pouso de fronteira nenhuma; o Stop não manda limpar, só diz que o contexto está no teto', () => {
