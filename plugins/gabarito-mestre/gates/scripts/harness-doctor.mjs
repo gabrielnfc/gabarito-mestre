@@ -437,7 +437,11 @@ const linhaIlegiveis = (l) => (l.ilegiveis.length === 0 ? [] : [`não conferido 
 /** O Epic `nome` tem `<pasta FL2>/<nome>.md` (arquivo comum)? O nome nunca sai da pasta: só letras, dígitos, `.`, `_` e `-` (sem barra, então sem `../`). */
 function epicTemArquivo(root, pastaFl2, nome) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(nome)) return false;
-  try { return lstatSync(join(root, pastaFl2, `${nome}.md`)).isFile(); } catch { return false; }
+  try {
+    // `readdir` + nome exato: em FS que ignora caixa (macOS) `lstat` aceitaria `epic-1` para `EPIC-1.md` e o resultado divergiria do CI.
+    if (!readdirSync(join(root, pastaFl2)).includes(`${nome}.md`)) return false;
+    return lstatSync(join(root, pastaFl2, `${nome}.md`)).isFile();
+  } catch { return false; }
 }
 const tres = (itens) => `${itens.slice(0, 3).join(', ')}${itens.length > 3 ? `, +${itens.length - 3}` : ''}`;
 
@@ -990,13 +994,16 @@ export const CHECKS = [
       if (l.estado === 'erro') return { found: false, evidence: `não conferido (${l.motivo})` };
       const linhas = [];
       const problemas = [];
+      let epicSemPasta = false;
       for (const c of l.cards) {
         if (c.status !== null && !projeto.ehColunaFl1(c.status, l.statusCfg)) problemas.push(`${c.id} (${limpa(c.status)})`);
         if (!l.comEpic) continue;
         if (c.epic === null) problemas.push(`${c.id} (sem Epic)`);
         else if (l.pastaFl2 !== null && !epicTemArquivo(ix.root, l.pastaFl2, c.epic)) problemas.push(`${c.id} (Epic ${limpa(c.epic)} sem arquivo)`);
+        else if (l.pastaFl2 === null) epicSemPasta = true;
       }
       if (problemas.length > 0) linhas.push(`${problemas.length} problema(s); ${tres(problemas)}`);
+      if (epicSemPasta) linhas.push('Epic não conferido (FL2 sem pasta: fluxo.mapeamento.FL2 ausente ou inválido)');
       linhas.push(...linhaIlegiveis(l), ...linhaQuebrados(l));
       return linhas.length === 0 ? { found: true, evidence: `${l.cards.length} cards, todos com status do quadro${l.comEpic ? ' e Epic com arquivo' : ''}` } : { found: false, evidence: linhas.join('\n') };
     },
@@ -1344,7 +1351,7 @@ export function painelCarregado(raiz, { agora = Date.now(), pluginJson = PLUGIN_
  * com plugin em `--plugin-dir` (T0, 2.1.339); a busca do item 3 e o mínimo do item 4 NÃO foram medidos com o mod do gabarito instalado
  * (hipóteses). Mesmo texto na linha `loop:` e na `painel:`; `reference/adocao.md`, "Como o mod é ligado", detalha.
  */
-const CAUSAS_SEM_MOD = 'causas, na ordem em que se conferem: (1) sessão aberta antes de instalar ou atualizar: reabra o CLI; (2) mods desligados nesta sessão (--bare, --safe-mode, disableAllHooks ou allowManagedHooksOnly nas settings): tire o que desliga e reabra; (3) erro de carga: rode `claude --debug` e procure `hooks module gabarito-mestre` (busca não medida com o mod instalado); (4) versão do Claude Code (hipótese: carregou em 2.1.325 e 2.1.339, o mínimo não foi medido)';
+const CAUSAS_SEM_MOD = 'causas prováveis (lista não exaustiva): (1) (hipótese, não medida) sessão aberta antes de instalar ou atualizar: reabra o CLI; (2) mods desligados nesta sessão (--bare, --safe-mode, disableAllHooks ou allowManagedHooksOnly nas settings; razões vistas só com plugin em --plugin-dir): tire o que desliga e reabra; (3) erro de carga: rode `claude --debug` e procure `hooks module gabarito-mestre` (busca não medida com o mod instalado); (4) versão do Claude Code (hipótese: carregou em 2.1.325 e 2.1.339, o mínimo não foi medido); outras hipóteses, não provadas: rollout flag ainda sem resposta e nome repetido de plugin (um gerenciado ou outra fonte carrega primeiro)';
 
 /** A linha `painel:` do relatório. */
 export function linhaPainel(p) {

@@ -14,7 +14,7 @@
  */
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, chmodSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, chmodSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -797,8 +797,35 @@ describe('fluxo-cards-validos e --strict (GM-23 REQ-DOC-3, S10, #53)', () => {
     assert.ok(!r.evidence.includes('PBI-2'), r.evidence);
     assert.equal(doctor(dir, { args: ['--json'] }).status, 0);
     assert.equal(doctor(dir, { args: ['--strict'] }).status, 1);
-    const traversal = comEpics({ 'PBI-1': '../pbis/PBI-2' }, []);
-    assert.match(item(traversal).evidence, /PBI-1 \(Epic \.\.\/pbis\/PBI-2 sem arquivo\)/, 'o nome do Epic nunca sai da pasta FL2');
+  });
+
+  test('doctor-strict-epic-traversal: epic `../pbis/PBI-1` aponta para um arquivo que EXISTE fora de FL2 e mesmo assim é recusado', () => {
+    const dir = comEpics({ 'PBI-1': '../pbis/PBI-1' }, []);
+    assert.ok(existsSync(join(dir, EPICS, '../pbis/PBI-1.md')), 'premissa: o alvo do ataque existe (é o próprio card)');
+    const r = item(dir);
+    assert.equal(r.found, false, r.evidence);
+    assert.match(r.evidence, /PBI-1 \(Epic \.\.\/pbis\/PBI-1 sem arquivo\)/, 'o nome do Epic nunca sai da pasta FL2');
+    assert.equal(doctor(dir, { args: ['--strict'] }).status, 1);
+  });
+
+  test('doctor-strict-epic-caixa: epic `epic-1` não vale para EPIC-1.md (FS que ignora caixa não muda o veredito)', () => {
+    const dir = comEpics({ 'PBI-1': 'epic-1' }, ['EPIC-1']);
+    assert.equal(item(dir).found, false, item(dir).evidence);
+    assert.match(item(dir).evidence, /Epic epic-1 sem arquivo/);
+  });
+
+  test('doctor-strict-fl2-sem-pasta: com vinculo e FL2 ausente ou inválida, o item diz que não conferiu o Epic e o --strict não passa', () => {
+    for (const fl2 of [undefined, '../x', '']) {
+      const mapeamento = fl2 === undefined ? { FL1: `${FL1}/` } : { FL1: `${FL1}/`, FL2: fl2 };
+      const dir = fixture({ config: cfgFluxo({}, { vinculoPbiEpic: { tipo: 'frontmatter', nome: 'epic' }, mapeamento }), cards: {}, extra: { [`${FL1}/PBI-1.md`]: cardEpic('PBI-1', 'EPIC-1') } }).dir;
+      const r = item(dir);
+      const rot = `FL2=${JSON.stringify(fl2)}: ${r.evidence}`;
+      assert.equal(r.found, false, rot);
+      assert.match(r.evidence, /Epic não conferido \(FL2 sem pasta/, rot);
+      assert.doesNotMatch(r.evidence, /Epic com arquivo/, rot);
+      assert.equal(doctor(dir, { args: ['--json'] }).status, 0, rot);
+      assert.equal(doctor(dir, { args: ['--strict'] }).status, 1, rot);
+    }
   });
 
   test('doctor-sem-strict-rc-igual: cards válidos ⇒ item found e rc 0, com ou sem --strict', () => {

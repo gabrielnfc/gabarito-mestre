@@ -32,7 +32,7 @@ describe('T12 doctor — loop: mod ativo | sem mod', () => {
     const dir = repoComGit({ 'AGENTS.md': agents(1) });
     assert.deepEqual(modDe(dir), { mod: false });
     const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
-    assert.match(r.stdout, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono · causas, na ordem em que se conferem: /m, r.stdout);
+    assert.match(r.stdout, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono · causas prováveis \(lista não exaustiva\): /m, r.stdout);
     assert.doesNotMatch(r.stdout, /mod ativo/);
     assert.equal(JSON.parse(spawnSync(process.execPath, [SCRIPT, '--json'], { cwd: dir, encoding: 'utf8' }).stdout).loop.mod, false);
   });
@@ -57,11 +57,11 @@ describe('T12 doctor — loop: mod ativo | sem mod', () => {
     assert.doesNotMatch(r.stdout, /sem mod/);
   });
 
-  test('doctor-sem-mod-lista-causas: sem prova do mod a linha lista as 4 causas, na ordem em que se conferem (GM-23 REQ-DOC-2, #50)', () => {
+  test('doctor-sem-mod-lista-causas: sem prova do mod a linha lista as 4 causas prováveis, na ordem (GM-23 REQ-DOC-2, #50)', () => {
     const dir = repoComGit({ 'AGENTS.md': agents(1) });
     const linha = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' }).stdout.split('\n').find((l) => l.startsWith('loop: sem mod'));
     assert.ok(linha, 'a linha loop: sem mod existe');
-    const pos = ['(1) sessão aberta antes de instalar ou atualizar: reabra o CLI', '(2) mods desligados nesta sessão', '--safe-mode', 'disableAllHooks', '(3) erro de carga: rode `claude --debug` e procure `hooks module gabarito-mestre`', '(4) versão do Claude Code'].map((t) => {
+    const pos = ['(1) (hipótese, não medida) sessão aberta antes de instalar ou atualizar: reabra o CLI', '(2) mods desligados nesta sessão', '--safe-mode', 'disableAllHooks', '(3) erro de carga: rode `claude --debug` e procure `hooks module gabarito-mestre`', '(4) versão do Claude Code'].map((t) => {
       const i = linha.indexOf(t);
       assert.ok(i >= 0, `falta "${t}" em: ${linha}`);
       return i;
@@ -78,7 +78,7 @@ describe('T12 doctor — loop: mod ativo | sem mod', () => {
     arq(dir, ARQ_DIARIO, `${JSON.stringify({ seq: 1, ts, autor: 'a@b.c', sessao: 's1', agente: 'orquestrador', tipo: 'guarda.heartbeat', dados: { fonte: 'local' }, hash_anterior: null })}\n${medicao(ts2)}\n`);
     arq(dir, '.harness/heartbeat.json', JSON.stringify({ ts, sessao: 's1', arquivo: ARQ_DIARIO, autor: 'a@b.c', fonte: 'local', divergente: false }));
     const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
-    assert.doesNotMatch(r.stdout, /causas, na ordem/, r.stdout);
+    assert.doesNotMatch(r.stdout, /causas prováveis/, r.stdout);
   });
 
   test('doctor-loop-mod-existe-nao-e-ativo: mod/gabarito.mjs no repo e plano.json do loop, sem medição do orquestrador ⇒ sem mod', () => {
@@ -449,7 +449,7 @@ describe('T13 doctor — aprendizado sem destino, onboarding não detectado, sem
   test('doctor-sem-mod-cita-mensagem: só o `sem mod` ganha o trecho; `mod ativo` não', () => {
     const dir = base();
     const sem = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' }).stdout;
-    assert.match(sem, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono · causas, na ordem em que se conferem: /m, sem);
+    assert.match(sem, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono · causas prováveis \(lista não exaustiva\): /m, sem);
     const agora = Date.now();
     const com = repoComGit({ 'AGENTS.md': agents(1) });
     const ts = new Date(agora - 3_600_000).toISOString();

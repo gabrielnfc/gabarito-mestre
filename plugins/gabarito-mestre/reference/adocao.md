@@ -165,7 +165,7 @@ Sete perguntas. Se alguma resposta for "não sei", a resposta é "não".
 O mod do painel (`mod/gabarito.mjs`) carrega pelo campo `"modules"` de `hooks/hooks.json` do plugin: o Claude Code o lê quando abre a sessão (ou ao recarregar os plugins) e nenhuma ação do projeto o liga. Quando o doctor diz `loop: sem mod` ou `mod não carregado nesta sessão`, o mod não deixou prova nesta sessão. As causas prováveis, na ordem em que se conferem:
 
 1. **Sessão aberta antes de instalar ou atualizar o plugin.** Reabra o CLI. (b) hipótese mais comum, não medida num consumidor.
-2. **Mods desligados nesta sessão.** (a) Medido com um plugin de teste em `--plugin-dir`, no Claude Code 2.1.339, o engine recusa o módulo e escreve a razão no stderr (em `-p`) e no `--debug-file`:
+2. **Mods desligados nesta sessão.** (a) Medido com um plugin de teste em `--plugin-dir`, no Claude Code 2.1.339, o engine recusa o módulo e escreve a razão no stderr (em `-p`) e no `--debug-file`; com `--safe-mode` a razão sai só no debug:
    - `--bare`: `installed plugins that are not managed load no hooks module in this mode (--bare)`;
    - `--safe-mode`: `Safe mode: a person's installed plugins are disabled, none of their hooks or hooks modules load`;
    - `disableAllHooks` ou `allowManagedHooksOnly` nas settings: `only managed plugins and built-in plugins run (allowManagedHooksOnly / disableAllHooks / --safe-mode)`.
