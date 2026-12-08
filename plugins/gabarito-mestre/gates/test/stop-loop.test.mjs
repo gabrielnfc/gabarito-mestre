@@ -1532,7 +1532,11 @@ test('pousar-sem-mod-stop-avisa (nota A, MP2-a, MP2-e): o Stop chama proximaAcao
   comOnboarding(raiz);
   sinalLoop(raiz);
   pousoDe(raiz); // `loop.mjs pousar` via dono: percent nulo
-  for (let i = 0; i < 6; i += 1) avisa(stop(raiz), /pouso pendente/);
+  for (let i = 0; i < 6; i += 1) {
+    const r = stop(raiz);
+    avisa(r, /pouso pendente sem o mod; aguardando a conversa ser limpa/); // review r1 MINOR 2: mata a MP2-e fraca (cai no "digite /clear")
+    assert.doesNotMatch(r.json.systemMessage, /digite \/clear/, 'o pouso só aceito sem mod não manda o dono limpar');
+  }
   assert.equal(linhasDoDiario(raiz).some((e) => e.tipo === 'loop.parar'), false, 'não grava loop.parar');
   assert.equal(existsSync(contadorDe(raiz)), false, 'não conta sem progresso');
   // com a task concluída e sem veredito (revisor a despachar) vale o mesmo
@@ -1543,6 +1547,17 @@ test('pousar-sem-mod-stop-avisa (nota A, MP2-a, MP2-e): o Stop chama proximaAcao
   diario(raiz2, 's', TASK_APROVADA('s').slice(0, 2));
   pousoDe(raiz2);
   avisa(stop(raiz2), /pouso pendente/);
+});
+
+test('pousar-sem-mod-loop-desarmado-stop-pede-ligar (aprendizado 185, review r1 MINOR 3): pouso aceito sem mod com o wakeup do /loop desarmado ⇒ o Stop manda ligar o loop antes (não o aviso de espera)', () => {
+  const raiz = repo();
+  plano(raiz);
+  comOnboarding(raiz);
+  pousoDe(raiz); // sem sinalLoop: loop desarmado
+  const r = stop(raiz);
+  avisa(r, /ligar o loop automático/);
+  assert.doesNotMatch(r.json.systemMessage, /sem o mod; aguardando/);
+  assert.equal(linhasDoDiario(raiz).some((e) => e.tipo === 'loop.parar'), false, 'não grava loop.parar');
 });
 
 test('stop-pouso-aceito-solta-pelo-clear (M5/#62): clear de outra sessão E clear da mesma sessão depois do pouso sem mod ⇒ o Stop volta a bloquear; o startup não solta', () => {

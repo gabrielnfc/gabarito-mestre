@@ -1348,8 +1348,24 @@ function sinaisDe(c, cfg, eventos, flags) {
 
 const CONTEXTO_VALIDADE_MS = 120_000;
 /**
+ * GM-23 T2 (REQ-POU-1, review r1): o diário que `medicaoDoPouso`/`percentDaSessao` leem sozinhos quando o chamador não passa `eventos` (painel, `responder adiar`),
+ * para que TODO chamador aplique `leiturasDepoisDoClear`. Só `raiz` identifica a entrega mal, então a leitura é a UNIÃO dos diários de `.harness/entregas/<ID>/`
+ * (a mesma `lerDiarioEstrito` do `proxima`); o /clear de uma sessão vale para a sessão, não para a entrega. Sem a pasta ⇒ `[]` (nada some). Algum diário ilegível ⇒ `null`:
+ * quem recebe `null` trata a leitura como INVÁLIDA (falha fechada), nunca como "sem clear".
+ */
+function eventosDaRaiz(raiz) {
+  let nomes;
+  try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch (e) { return e?.code === 'ENOENT' ? [] : null; }
+  const todos = [];
+  for (const id of nomes) {
+    if (!ENTREGA_RE.test(id)) continue;
+    try { todos.push(...lerDiarioEstrito(diario.dirEntrega(raiz, id))); } catch { return null; }
+  }
+  return todos;
+}
+/**
  * `Medicao` de `pousoPendente` (pouso-pendente.ts, a única regra): SÓ a leitura da sessão que pergunta (I1, T53); nenhuma sessão decide por outra. Nunca lança.
- * GM-23 T2 (REQ-POU-1): com o diário em `eventos`, a leitura de ANTES do último `sessao.inicio {clear}` da própria sessão não vale (`leiturasDepoisDoClear`); sem `eventos`, como antes.
+ * GM-23 T2 (REQ-POU-1): com o diário em `eventos`, a leitura de ANTES do último `sessao.inicio {clear}` da própria sessão não vale (`leiturasDepoisDoClear`); sem `eventos`, lê o diário da raiz (`eventosDaRaiz`); `eventos: null` explícito = sem filtro.
  */
 export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now(), eventos = undefined) {
   const atual = typeof sessao === 'string' && SESSAO_RE.test(sessao) ? sessao : null;
@@ -1360,7 +1376,9 @@ export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now(), eventos = 
       if (l !== null) leituras.push(l);
     } catch { /* sem arquivo: sem leitura */ }
   }
-  return { x, agoraMs, sessaoAtual: atual, leituras: leiturasDepoisDoClear(eventos, leituras) };
+  // sem `eventos` (o chamador não tem o diário): lê o da raiz; diário ilegível ⇒ nenhuma leitura vale (falha fechada)
+  const diarioDe = eventos === undefined ? eventosDaRaiz(raiz) : eventos;
+  return { x, agoraMs, sessaoAtual: atual, leituras: eventos === undefined && diarioDe === null ? [] : leiturasDepoisDoClear(diarioDe, leituras) };
 }
 /**
  * GM-14 T34 (FIEL-14 b): `percent` da sessão do Claude, lido de `<raiz>/.harness/contexto/<sessao>.json` (`{percent, fonte, em}`, gravado pelo mod).
@@ -1376,7 +1394,9 @@ export function percentDaSessao(raiz, sessao, agoraMs = Date.now(), eventos = un
   if (typeof j.em !== 'string') return null;
   const em = Date.parse(j.em);
   if (!Number.isFinite(em)) return null;
-  if (leiturasDepoisDoClear(eventos, [{ sessao, percent: j.percent, fonte: 'mod', emMs: em }]).length === 0) return null;
+  const diarioDe = eventos === undefined ? eventosDaRaiz(raiz) : eventos;
+  if (eventos === undefined && diarioDe === null) return null; // diário ilegível: a leitura não vale (falha fechada)
+  if (leiturasDepoisDoClear(diarioDe, [{ sessao, percent: j.percent, fonte: 'mod', emMs: em }]).length === 0) return null;
   const idade = agoraMs - em;
   return idade >= -5_000 && idade <= CONTEXTO_VALIDADE_MS ? j.percent : null;
 }

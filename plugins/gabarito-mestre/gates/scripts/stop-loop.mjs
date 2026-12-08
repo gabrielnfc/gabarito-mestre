@@ -625,12 +625,12 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   if (pendente && (acao.tipo === 'despachar' || acao.tipo === 'integrar' || acao.tipo === 'pousar' || (acao.tipo === 'parar' && acao.motivo === 'sem_pouso'))) {
     // com o mod ativo quem limpa é ele (T53): o Stop nunca pede despacho e não manda o dono digitar /clear
     // aprendizado 185 (REQ-POU-4): sem o wakeup armado nunca se pede /clear; manda ligar o loop primeiro
-    // GM-23 T2 (D-P13): pouso só aceito sem mod não é pedido de /clear medido; o Stop espera (sem block, sem loop.parar) e não manda o dono limpar nem ligar nada
-    if (soAceito) return aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente sem o mod; aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`);
+    // GM-23 T2 (D-P13): pouso só aceito sem mod não é pedido de /clear medido; o Stop espera (sem block, sem loop.parar) e não manda o dono limpar; antes, sem o wakeup armado, manda ligar o loop
     if (!modAtivo && !armado) {
       ctx.p.falouLoop = true;
       return aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente; ligar o loop automático (um /loop sem intervalo, com a tarefa de seguir o loop da entrega) antes de limpar a conversa, porque sem ele nada retoma depois (nada novo é despachado antes)`);
     }
+    if (soAceito) return aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente sem o mod; aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`);
     return aviso(modAtivo
       ? `Loop da entrega ${limpo(entrega)}: aguardando o pouso do mod (a conversa precisa ser limpa e medida; nada novo é despachado antes)`
       : `Loop da entrega ${limpo(entrega)}: pouso pendente; digite /clear para retomar em conversa limpa (nada novo é despachado antes). ${COMO_LIGAR_O_MOD}`);
