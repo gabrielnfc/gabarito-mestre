@@ -7,7 +7,7 @@
       "titulo": "Medições M5, heredoc e mod",
       "deps": [],
       "arquivos": [
-        ".claude-tmp/gm23/t0-medicoes.md"
+        "docs/aprendizados/gm23-t0-medicoes.md"
       ],
       "reqs": [
         "REQ-POU-1",
