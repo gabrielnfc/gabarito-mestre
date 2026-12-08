@@ -489,7 +489,7 @@ test('aviso-no-estado-some-ao-encerrar-ou-fechar (emenda 6, DT1, P9): aviso em 2
 
 // ── GM-23 T14 (REQ-PNL-1, S11, N3): PR alheio anterior ao loop e PR parcial não convidam a encerrar (P9: medir com gh falso ⇒ diário ⇒ comando-dono real ⇒ painel.mjs estado) ─────
 // MUTAÇÕES: MPN1-a (o filtro sem o teste de tempo) derruba `aviso-virada-next-main-segue-avisando` e `aviso-pr-novo-apos-parcial`-controle; MPN1-b (não gravar `mergeado_em`) derruba `fato-pr-grava-mergeado-em`
-// e `aviso-ignora-pr-de-docs-anterior`.
+// e `aviso-ignora-pr-de-docs-anterior`; MPN1-c (tirar a condição de branch alheia, trilha.ts) derruba `aviso-pr-da-propria-branch-anterior-segue-avisando`.
 const HOOK_DONO = join(AQUI, '..', 'scripts', 'comando-dono.mjs');
 const DOCS_ANTES = { number: 5, state: 'MERGED', baseRefName: 'main', headRefName: 'docs/PBI-7-planos', title: 'docs(PBI-7): planos', mergedAt: '2026-11-10T12:00:00Z' };
 const avisosEnc = (d) => { const r = painel(d, ['estado']); assert.equal(r.status, 0, r.stdout + r.stderr); return JSON.parse(r.stdout).avisos.filter((a) => /não encerra a PBI-7/.test(a)); };
@@ -516,6 +516,12 @@ test('aviso-ignora-pr-de-docs-anterior (REQ-PNL-1, S11): PR de docs de outra bra
   assert.deepEqual(avisosEnc(d), []);
   const e = estado(d);
   assert.deepEqual([e.id, e.trilha.identificada], ['PBI-7', true]);
+});
+
+test('aviso-pr-da-propria-branch-anterior-segue-avisando (S11, MPN1-c): PR da branch da entrega, mergeado antes do 1º evento, T2 aberta ⇒ o aviso aparece (só branch alheia é filtrada)', () => {
+  const d = pbi7('feat/PBI-7-loop');
+  medirPbi7(d, [{ number: 6, state: 'MERGED', baseRefName: 'main', headRefName: 'feat/PBI-7-loop', title: 'feat(PBI-7): parte', mergedAt: '2026-11-10T12:00:00Z' }]);
+  assert.deepEqual(avisosEnc(d), ['PR #6 mergeado não encerra a PBI-7: tasks abertas T2; se a entrega acabou, /gabarito-mestre:encerrar PBI-7 6']);
 });
 
 test('aviso-virada-next-main-segue-avisando (S11, regressão da emenda 6): head next, base main, mergeado DEPOIS do 1º evento, T2 aberta ⇒ o aviso aparece', () => {
