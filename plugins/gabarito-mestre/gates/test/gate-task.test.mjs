@@ -318,6 +318,32 @@ describe('gate-task', () => {
     }
   });
 
+  test("segredo-url-credencial-com-apostrofo-casa: `'` na userinfo acusa; so a aspa dupla sai da classe (emenda 2)", async () => {
+    const ap = String.fromCharCode(39);
+    const urls = [
+      `https://u:it${ap}s@host`, `mysql://root:pa${ap}ss@db/x`, `https://o${ap}brien:pw@host`,
+      `amqp://guest:gu${ap}est@rabbit`, `ftp://a:b${ap}c${ap}d@h`,
+    ];
+    for (const url of urls) {
+      const a = repo();
+      commit(a.dir, 'src/a.txt', `url = ${url}\n`);
+      const r = await avaliar({ wt: a.dir, base: a.base, ...verde });
+      assert.ok(r.reprova > 0, 'credencial com apostrofo deve acusar');
+      assert.match(texto(r), /possível segredo.*url-com-credencial/);
+    }
+  });
+
+  test('segredo-coluna: a mensagem traz a coluna 1-based do inicio do casamento', async () => {
+    const a = repo();
+    commit(a.dir, 'src/col.txt', 'url = https://user:pass@host\n');
+    const r = await avaliar({ wt: a.dir, base: a.base, ...verde });
+    assert.match(texto(r), /url-com-credencial.*coluna 12\b/);
+    const b = repo();
+    commit(b.dir, 'src/col2.txt', 'x\n  tok = ' + 'ghp_' + 'a'.repeat(30) + '\n');
+    const rb = await avaliar({ wt: b.dir, base: b.base, ...verde });
+    assert.match(texto(rb), /token-github.*coluna 9\b/);
+  });
+
   test(`gate-hatch-e-allow: ${hatch} aumentar e allow adicionado reprovam`, async () => {
     const a = repo();
     commit(a.dir, 'src/h.txt', `${hatch}=1\n`);

@@ -29,15 +29,15 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 
-// Padrões nomeados: a mensagem diz o tipo e a coluna, nunca o valor. Na URL com credencial, `"` e `'` não
-// entram nas classes: em JSON minificado (`"https://a.dev","conta":"x@a.dev"`) o `:` e o `@` são de campos diferentes.
+// Padrões nomeados: a mensagem diz o tipo e a coluna, nunca o valor. Na URL com credencial, `"` não
+// entra nas classes (o `'` é legal na userinfo e continua acusando; emenda 2 da SEG-1): em JSON minificado (`"https://a.dev","conta":"x@a.dev"`) o `:` e o `@` são de campos diferentes.
 const PADROES_SEGREDO = [
   ['token-github', /ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}/],
   ['chave-aws', /\bAKIA[A-Z0-9]{12,}|\bASIA[A-Z0-9]{12,}/],
   ['chave-privada', /-----BEGIN [A-Z ]*PRIVATE/],
   ['chave-sk', /\bsk-[A-Za-z0-9]{16,}/],
   ['token-slack', /xox[bp]-[A-Za-z0-9-]{10,}/],
-  ['url-com-credencial', /:\/\/[^/\s:"']+:[^@\s"']+@/],
+  ['url-com-credencial', /:\/\/[^/\s:"]+:[^@\s"]+@/],
   ['bearer', /Bearer\s+[A-Za-z0-9._-]{16,}/],
   ['jwt', /eyJ[\w-]{20,}\.eyJ[\w-]{20,}/],
 ];
