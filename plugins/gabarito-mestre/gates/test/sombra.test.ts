@@ -476,6 +476,8 @@ test('trecho-req-cabecalho', () => {
   assert.equal(trechoDoReq('## REQ-X-1 T\ncorpo\n**REQ-X-2 outro.** x', 'REQ-X-1'), '## REQ-X-1 T\ncorpo');
   assert.equal(trechoDoReq('### REQ-X-1\ncorpo\n# Topo\nfora', 'REQ-X-1'), '### REQ-X-1\ncorpo');
   assert.equal(trechoDoReq('### REQ-X-1\r\ncorpo\r\n### REQ-X-2\r\nfora', 'REQ-X-1'), '### REQ-X-1\ncorpo');
+  // cabeçalho do MESMO nível sem REQ- encerra o trecho (spec:205; OWN-1: `<=` vira `<`)
+  assert.equal(trechoDoReq('### REQ-X-1\ncorpo\n### Notas\nfora', 'REQ-X-1'), '### REQ-X-1\ncorpo');
 });
 
 test('trecho-termina-em-cabecalho-que-cita-req', () => {
