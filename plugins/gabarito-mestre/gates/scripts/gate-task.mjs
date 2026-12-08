@@ -30,7 +30,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 
 // Padrões nomeados: a mensagem diz o tipo e a coluna, nunca o valor. Na URL com credencial, `"` não
-// entra nas classes (o `'` é legal na userinfo e continua acusando; emenda 2 da SEG-1): em JSON minificado (`"https://a.dev","conta":"x@a.dev"`) o `:` e o `@` são de campos diferentes.
+// entra nas classes (o `'` é legal na userinfo e continua acusando; emenda 2 da SEG-1): em JSON minificado (uma URL e um e-mail em campos vizinhos) o `:` e o `@` são de campos diferentes.
 const PADROES_SEGREDO = [
   ['token-github', /ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}/],
   ['chave-aws', /\bAKIA[A-Z0-9]{12,}|\bASIA[A-Z0-9]{12,}/],

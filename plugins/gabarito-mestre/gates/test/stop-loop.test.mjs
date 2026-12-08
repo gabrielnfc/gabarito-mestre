@@ -708,7 +708,8 @@ function copiaSemDist(removerTudo = true, manter = []) {
   cpSync(SCRIPT, join(dest, 'scripts', 'stop-loop.mjs'));
   cpSync(join(GATES, 'lib'), join(dest, 'lib'), { recursive: true });
   // o Stop importa `temOnboarding` de cartao-sessao.mjs (fonte única do onboarding; emenda 29), que importa capacidade.mjs
-  for (const n of ['cartao-sessao.mjs', 'capacidade.mjs']) cpSync(join(GATES, 'scripts', n), join(dest, 'scripts', n));
+  // capacidade.mjs importa normalizarSuites de gate-task.mjs (T10)
+  for (const n of ['cartao-sessao.mjs', 'capacidade.mjs', 'gate-task.mjs']) cpSync(join(GATES, 'scripts', n), join(dest, 'scripts', n));
   if (!removerTudo || manter.length) {
     mkdirSync(join(dest, 'dist'), { recursive: true });
     for (const n of manter) cpSync(join(GATES, 'dist', n), join(dest, 'dist', n));
