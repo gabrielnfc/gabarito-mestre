@@ -745,6 +745,20 @@ test('tipos-evento-cobre-a-uniao: TIPOS_EVENTO e MOTIVOS_PARAR são exatamente a
   assert.equal(Object.isFrozen(TIPOS_EVENTO) && Object.isFrozen(MOTIVOS_PARAR), true);
 });
 
+// GM-23 T14 (S11, N3): `pr.parcial` e o `mergeado_em` opcional do fato `pr`.
+test('t14-pr-parcial-forma-fechada-e-pr-mergeado-em', () => {
+  ok('pr.parcial', { entrega: 'GM-23', pr: 61 });
+  for (const pr of [0, -1, 1.5, '61', null]) ruim('pr.parcial', { entrega: 'GM-23', pr }, /pr/);
+  ruim('pr.parcial', { entrega: 'GM-23' }, /pr/);
+  ruim('pr.parcial', { pr: 61 }, /entrega/);
+  ruim('pr.parcial', { entrega: 'gm', pr: 61 }, /entrega/);
+  ruim('pr.parcial', { entrega: 'GM-23', pr: 61, extra: 1 }, /extra/);
+  const fato = (valor: Record<string, unknown>) => ({ chave: 'pr', fonte: 'gh', valor });
+  ok('fato.medido', fato({ numero: 7, estado: 'mergeado', branch: 'b', mergeado_em: '2026-11-18T12:00:00Z' }));
+  ok('fato.medido', fato({ numero: 7, estado: 'mergeado', branch: 'b' }));
+  ruim('fato.medido', fato({ numero: 7, estado: 'mergeado', branch: 'b', mergeado_em: 'ontem' }), /mergeado_em/);
+});
+
 // GM-14 T36 (FIEL-15, furo 3 e 10): `libera` opcional e booleano na decisão; `task.reaberta` da Sombra carrega o hash da decisão.
 test('t36-decisao-libera-opcional-e-booleano', () => {
   ok('decisao.sombra', decisao({ libera: true }));

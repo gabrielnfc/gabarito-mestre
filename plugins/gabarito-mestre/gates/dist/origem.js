@@ -38,6 +38,7 @@ export function origemDe(ev        )                {
   }
   // GM-15 (T1): só o comando humano grava `entrega.reaberta`; `task.fora` é do dono ou da Sombra, e outra origem (ou dados ilegíveis) não aparece.
   if (tipo === 'entrega.reaberta') return VOCE;
+  if (tipo === 'pr.parcial') return VOCE; // GM-23 T14: só o comando do dono grava
   if (tipo === 'task.fora') {
     const origem = dados !== null && typeof dados === 'object' ? (dados                           ).origem : undefined;
     return origem === 'dono' ? VOCE : origem === 'sombra' ? SOMBRA : null;

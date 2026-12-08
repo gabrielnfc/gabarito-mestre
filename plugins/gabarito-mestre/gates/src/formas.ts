@@ -21,7 +21,7 @@ export const TIPOS_EVENTO: readonly TipoEvento[] = Object.freeze([
   'aprendizado', 'aprendizado.nada', 'dono.mensagem',
   'fato.medido', 'nota', 'dono.resposta',
   'task.fora', 'entrega.encerrada', 'entrega.reaberta', 'guarda.autonomia_usada',
-  'task.herdada',
+  'task.herdada', 'pr.parcial',
 ] as const satisfies readonly TipoEvento[]);
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
@@ -390,6 +390,8 @@ const FORMAS_FATO: ReadonlyMap<string, Readonly<Record<string, (o: Obj, nome: st
     contem: shaGitOpcional,
     // GM-21 T8 (REQ-DEP-1): o PR aberto está em rascunho (`isDraft` do gh); fato sem ele (diário 2.3.1) = não rascunho
     rascunho: (o, n) => (campo(o, n) === undefined ? null : exigirBooleano(o, n)),
+    // GM-23 T14 (N3): o `mergedAt` do gh, só do PR mergeado; o aviso de plano aberto o compara com o 1º evento da entrega
+    mergeado_em: (o, n) => (campo(o, n) === undefined ? null : quando(o, n)),
   }],
   ['release', { tag: (o, n) => textoLinha(o, n) }],
   ['agente', { id: (o, n) => textoLinha(o, n), papel: (o, n) => textoLinha(o, n), estado: (o, n) => textoLinha(o, n) }],
@@ -517,6 +519,9 @@ const entregaEncerrada: Regra = (o) => {
   );
 };
 
+/** GM-23 T14 (S11): `pr.parcial {entrega, pr}`, gravado só por `/gabarito-mestre:encerrar <ID> <n> parcial`. */
+const prParcial: Regra = (o) => primeiro(chaveExtra(o, ['entrega', 'pr'], '`pr.parcial` carrega só {entrega, pr}'), idEntrega(o), campo(o, 'pr') === undefined ? obrigatorio('pr') : inteiroPositivo(campo(o, 'pr')) ? null : 'campo `pr` inválido: esperado inteiro ≥ 1');
+
 const entregaReaberta: Regra = (o) => primeiro(chaveExtra(o, ['entrega', 'em'], '`entrega.reaberta` carrega só {entrega, em}'), idEntrega(o), quando(o, 'em'));
 
 /** Nunca o comando cru: `comando` (ou qualquer chave fora da lista) é recusada. */
@@ -604,6 +609,7 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   ['task.herdada', taskHerdada],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],
+  ['pr.parcial', prParcial],
   ['guarda.autonomia_usada', guardaAutonomiaUsada],
   // T53 (emenda 53): repetição do pouso pelo mod; `n` é a tentativa (2 ou 3; a 1ª é o próprio `sessao.pouso`), forma exata.
   ['sessao.pouso.tentativa', (o) => primeiro(chaveExtra(o, ['n'], '`sessao.pouso.tentativa` carrega só {n}'), campo(o, 'n') === undefined ? obrigatorio('n') : (typeof campo(o, 'n') === 'number' && [2, 3].includes(campo(o, 'n') as number) ? null : 'campo `n` inválido: esperado 2 ou 3'))],

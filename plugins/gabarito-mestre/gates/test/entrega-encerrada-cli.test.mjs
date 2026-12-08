@@ -486,3 +486,63 @@ test('aviso-no-estado-some-ao-encerrar-ou-fechar (emenda 6, DT1, P9): aviso em 2
   w(f, 'PBI-7', 'loop', 'task.fora', { task: 'T2', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }, '2026-11-19T11:00:00.000Z');
   assert.deepEqual(avisos(f), [], 'T2 fora do plano');
 });
+
+// ── GM-23 T14 (REQ-PNL-1, S11, N3): PR alheio anterior ao loop e PR parcial não convidam a encerrar (P9: medir com gh falso ⇒ diário ⇒ comando-dono real ⇒ painel.mjs estado) ─────
+// MUTAÇÕES: MPN1-a (o filtro sem o teste de tempo) derruba `aviso-virada-next-main-segue-avisando` e `aviso-pr-novo-apos-parcial`-controle; MPN1-b (não gravar `mergeado_em`) derruba `fato-pr-grava-mergeado-em`
+// e `aviso-ignora-pr-de-docs-anterior`.
+const HOOK_DONO = join(AQUI, '..', 'scripts', 'comando-dono.mjs');
+const DOCS_ANTES = { number: 5, state: 'MERGED', baseRefName: 'main', headRefName: 'docs/PBI-7-planos', title: 'docs(PBI-7): planos', mergedAt: '2026-11-10T12:00:00Z' };
+const avisosEnc = (d) => { const r = painel(d, ['estado']); assert.equal(r.status, 0, r.stdout + r.stderr); return JSON.parse(r.stdout).avisos.filter((a) => /não encerra a PBI-7/.test(a)); };
+const fatosPr = (d) => ler(dirDe(d, 'PBI-7')).filter((e) => e.tipo === 'fato.medido' && e.dados.chave === 'pr');
+function encerrarDono(d, args, prs) {
+  const entrada = { session_id: 'S-dono', cwd: d, hook_event_name: 'UserPromptExpansion', command_name: 'gabarito-mestre:encerrar', command_args: args, command_source: 'plugin' };
+  const r = spawnSync(process.execPath, [HOOK_DONO], { input: JSON.stringify(entrada), encoding: 'utf8', env: env({ GH_PRS_EXTRA: JSON.stringify(prs) }), cwd: d });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim());
+}
+
+test('fato-pr-grava-mergeado-em (N3): o fato pr do PR mergeado grava o mergedAt do gh; o PR aberto não ganha o campo', () => {
+  const d = pbi7('feat/PBI-7-loop');
+  medirPbi7(d, [PR10_7, PR11_7]);
+  const por = new Map(fatosPr(d).map((e) => [e.dados.valor.numero, e.dados.valor]));
+  assert.equal(por.get(10).mergeado_em, '2026-11-20T12:00:00Z');
+  assert.equal(Object.hasOwn(por.get(11), 'mergeado_em'), false, 'aberto: sem mergeado_em');
+});
+
+test('aviso-ignora-pr-de-docs-anterior (REQ-PNL-1, S11): PR de docs de outra branch, mergeado antes do 1º evento, com T2 aberta ⇒ sem aviso; o fato pr segue gravado e a entrega segue identificada', () => {
+  const d = pbi7('feat/PBI-7-loop');
+  medirPbi7(d, [DOCS_ANTES]);
+  assert.deepEqual(fatosPr(d).map((e) => [e.dados.valor.numero, e.dados.valor.mergeado_em]), [[5, '2026-11-10T12:00:00Z']], 'o fato segue gravado, com a data');
+  assert.deepEqual(avisosEnc(d), []);
+  const e = estado(d);
+  assert.deepEqual([e.id, e.trilha.identificada], ['PBI-7', true]);
+});
+
+test('aviso-virada-next-main-segue-avisando (S11, regressão da emenda 6): head next, base main, mergeado DEPOIS do 1º evento, T2 aberta ⇒ o aviso aparece', () => {
+  const d = pbi7('feat/PBI-7-loop');
+  const virada = { number: 14, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(PBI-7): 1.0.0 (next → main)', mergedAt: '2026-11-21T12:00:00Z' };
+  medirPbi7(d, [virada]);
+  assert.deepEqual(avisosEnc(d), ['PR #14 mergeado não encerra a PBI-7: tasks abertas T2; se a entrega acabou, /gabarito-mestre:encerrar PBI-7 14']);
+});
+
+test('aviso-pr-sem-mergeado-em-segue-avisando (N3, regressão): fato pr antigo (sem mergeado_em) de branch alheia, com branch medida e T2 aberta ⇒ o aviso aparece como hoje', () => {
+  const d = pbi7('feat/PBI-7-loop');
+  w(d, 'PBI-7', 'loop', 'fato.medido', { chave: 'branch', fonte: 'git', valor: { nome: 'feat/PBI-7-loop' } }, '2026-11-19T10:00:01.000Z');
+  w(d, 'PBI-7', 'loop', 'fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 5, estado: 'mergeado', branch: 'docs/PBI-7-planos', via: 'titulo' } }, '2026-11-19T10:00:02.000Z');
+  assert.deepEqual(avisosEnc(d), ['PR #5 mergeado não encerra a PBI-7: tasks abertas T2; se a entrega acabou, /gabarito-mestre:encerrar PBI-7 5']);
+});
+
+test('aviso-pr-parcial-reconhecido-some e aviso-pr-novo-apos-parcial (S11): o aviso do #10 some com `encerrar PBI-7 10 parcial` (sem encerrar); o #12 mergeado depois avisa; parcial de PR aberto é recusado', () => {
+  const d = pbi7('feat/PBI-7-loop');
+  const novo = { number: 12, state: 'MERGED', baseRefName: 'main', headRefName: 'feat/PBI-7-loop', title: 'feat(PBI-7): mais', mergedAt: '2026-11-22T12:00:00Z' };
+  medirPbi7(d, [PR10_7]);
+  assert.equal(avisosEnc(d).length, 1, 'controle: o #10 avisa');
+  const r = encerrarDono(d, 'PBI-7 10 parcial', [PR10_7]);
+  assert.match(r.systemMessage ?? r.reason, /PR #10 reconhecido como parcial/);
+  assert.deepEqual(avisosEnc(d), [], 'o #10 reconhecido não avisa');
+  assert.equal(ler(dirDe(d, 'PBI-7')).filter((e) => e.tipo === 'entrega.encerrada').length, 0, 'não encerrou');
+  assert.equal(estado(d).entregue ?? null, null);
+  medirPbi7(d, [PR10_7, novo]);
+  assert.deepEqual(avisosEnc(d), ['PR #12 mergeado não encerra a PBI-7: tasks abertas T2; se a entrega acabou, /gabarito-mestre:encerrar PBI-7 12'], 'o PR novo avisa');
+  assert.equal(encerrarDono(d, 'PBI-7 11 parcial', [PR10_7, PR11_7]).decision, 'block', 'PR aberto não vira parcial');
+});
