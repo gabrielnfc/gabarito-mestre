@@ -399,6 +399,7 @@ O dono libera a órfã em voo. **N4 (Sombra, `sombra-teto-spec.md` §2): o `/lib
 **REQ-CAP-1 Calibração com as suítes do gate (#43).** `gates/scripts/capacidade.mjs:509`, `:543`; `gates/scripts/cartao-sessao.mjs` (linha de slots); `loop.mjs:1264-1281` (aviso do `proxima`, na T11).
 - Dado `harness.config.json` com `gates.suites` e sem `--suite`, Quando `capacidade.mjs --calibrar` roda, Então:
   - cada slot roda as suítes de `gates.suites`, com a mesma normalização do gate (`normalizarSuites`);
+  - `normalizarSuites` mora em `gates/lib/suites.mjs` (emenda 3); `gate-task.mjs` a reexporta com o mesmo nome e assinatura, e `capacidade.mjs` importa da lib, nunca de `gate-task.mjs` (o teste do Stop copia `lib/` inteira e só parte de `scripts/`).
   - o resultado grava `suite: "gates.suites"` e a data.
 - Dado sem `gates.suites`, Então `npm test`, como hoje (regressão).
 - Dado falha em N=2 com `npm test`, Então a mensagem sugere `--suite "<cmd>"` ou declarar `gates.suites`.
