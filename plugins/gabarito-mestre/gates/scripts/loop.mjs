@@ -2099,7 +2099,14 @@ async function executar(argv, cwd) {
     const invalida = formaInvalida(cmd, forma.dados);
     if (invalida !== null) throw new Falha('argumento_invalido', invalida);
   }
-  const plano = carregarPlano(c);
+  let plano;
+  try {
+    plano = carregarPlano(c);
+  } catch (e) {
+    // REQ-APR-1 (D-23-7): `proxima` sem `plano.json` diz se a spec já foi aprovada e o próximo passo; `erro` e rc ficam os de sempre.
+    if (cmd === 'proxima' && e instanceof Falha && e.erro === 'plano_ausente') throw aprovacaoSemPlano(c, e, flags.entrega);
+    throw e;
+  }
   const { task } = forma;
   switch (cmd) {
     case 'desvio': {
@@ -2554,12 +2561,33 @@ function liberarComoSombra(c, plano, task, hash, abordagem) {
  * transição nem depende de relógio. Nunca lança: `{ok:true, spec, sha256, entrega}` só com o evento gravado E relido (a contagem com esse sha
  * subiu, não "+1 exato": sem lock, duas sessões juntas gravam dois eventos iguais, limite do `gravar`); senão `{ok:false, erro, mensagem}`.
  * `opcoes.antes` e `opcoes.depois` são injeção de teste: `antes` roda logo antes de reler o sha e gravar, `depois` entre o append e a releitura.
+ * Issue #41: `opcoes.entrega` (só do hook, do argumento que o dono digita) troca a entrega da branch pela dada (forma `ENTREGA_RE`, senão `id_invalido`):
+ * o plano e o diário da raiz principal, e a spec que o PLANO aponta lida do checkout da branch da entrega (`checkoutDaEntrega`, nunca worktree
+ * de task); nunca um caminho de spec vindo de fora. O ok traz também `checkout` (de onde os bytes vieram); toda recusa traz o que já se
+ * resolveu (`entrega`, `spec`, `checkout`, `sha256`), além de `erro` e `mensagem`.
  */
 export function aprovarSpec(cwd, sessao, opcoes = {}) {
+  // issue #41: o que já se resolveu vai junto na recusa (entrega, spec, sha), para o dono saber QUAL spec de QUAL entrega foi julgada.
+  const resolvido = {};
   try {
     if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) throw new Falha('argumento_invalido', `sessão fora da forma ${SESSAO_RE}`);
-    const c = contexto(cwd, { sessao });
-    const checkout = checkoutDaSessao(cwd);
+    const { entrega } = opcoes;
+    if (entrega !== undefined && (typeof entrega !== 'string' || !ENTREGA_RE.test(entrega))) throw new Falha('id_invalido', `entrega ${JSON.stringify(entrega)} fora da forma ${ENTREGA_RE}; nada foi gravado`);
+    let c;
+    try {
+      c = contexto(cwd, entrega === undefined ? { sessao } : { entrega, sessao });
+    } catch (e) {
+      // REQ-APV-1: sem argumento e sem entrega na branch, a recusa lista as entregas ainda sem spec aprovada e o comando de cada uma.
+      if (entrega !== undefined || !(e instanceof Falha) || e.erro !== 'entrega_nao_inferida') throw e;
+      const pendentes = entregasSemAprovacao(raizPrincipal(cwd));
+      if (pendentes.length === 0) throw e;
+      throw new Falha(e.erro, `${e.message}; entregas sem spec aprovada: ${pendentes.map((id) => `${id} (/${'gabarito-mestre:aprovar'} ${id})`).join(', ')}`);
+    }
+    resolvido.entrega = c.entrega;
+    // Sem a entrega no argumento, o checkout da sessão (T38). Com ela, o checkout da branch da entrega (`checkoutDaEntrega`; nunca worktree de task).
+    const checkout = entrega === undefined ? checkoutDaSessao(cwd) : checkoutDaEntrega(c.raiz, c.entrega);
+    resolvido.checkout = checkout;
+    const tentado = (onde) => (entrega === undefined ? '' : ` (tentado: ${onde})`);
     // T15 (REQ-TRI-1): sem plano.json a aprovação vem antes do plano; a spec é a ÚNICA da entrega em lerSpecs.
     let plano = null;
     let alvo;
@@ -2569,17 +2597,19 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
     } catch (e) {
       if (!(e instanceof Falha) || e.erro !== 'plano_ausente') throw e;
       const daEntrega = lerSpecs(checkout, idPadraoDe(c.raiz)).filter((s) => s.pbi === c.entrega);
-      if (daEntrega.length === 0) throw new Falha('spec_ausente', `sem plano.json e sem spec com \`PBI: ${c.entrega}\` em docs/superpowers/specs; nada foi gravado`);
+      if (daEntrega.length === 0) throw new Falha('spec_ausente', `sem plano.json e sem spec com \`PBI: ${c.entrega}\` em docs/superpowers/specs${tentado(join(checkout, 'docs', 'superpowers', 'specs'))}; nada foi gravado`);
       if (daEntrega.length > 1) throw new Falha('spec_ambigua', `sem plano.json e com ${daEntrega.length} specs com \`PBI: ${c.entrega}\` (${daEntrega.map((s) => s.caminho).join(', ')}); deixe uma só. Nada foi gravado`);
       alvo = { spec: daEntrega[0].caminho };
     }
+    if (typeof alvo?.spec === 'string' && alvo.spec !== '') resolvido.spec = alvo.spec;
     const atual = shaDaSpec(checkout, alvo);
-    if (!atual.ok) throw new Falha(atual.erro, `${atual.mensagem}; nada foi gravado`);
+    if (!atual.ok) throw new Falha(atual.erro, `${atual.mensagem}${typeof alvo?.spec === 'string' ? tentado(resolve(checkout, alvo.spec)) : ''}; nada foi gravado`);
+    resolvido.sha256 = atual.sha256;
     const contar = (eventos) => eventos.filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null && e.dados.sha256 === atual.sha256).length;
     let antesN = 0;
     const conferir = (_candidato, eventos) => {
       antesN = contar(eventos);
-      if (shaAceito(eventos, atual.sha256)) throw new Falha('ja_aprovada', `a spec com o sha256 ${atual.sha256.slice(0, 12)}… já foi aprovada; só uma spec que mudou se aprova de novo. Nada foi gravado`);
+      if (shaAceito(eventos, atual.sha256)) throw new Falha('ja_aprovada', `${entrega === undefined ? `a spec com o sha256 ${atual.sha256.slice(0, 12)}…` : `a spec ${atual.spec} da entrega ${c.entrega} (sha256 ${atual.sha256.slice(0, 12)}…)`} já foi aprovada; só uma spec que mudou se aprova de novo. Nada foi gravado`);
       opcoes.antes?.();
       const de_novo = shaDaSpec(checkout, alvo);
       if (!de_novo.ok || de_novo.sha256 !== atual.sha256) throw new Falha('spec_mudou', 'a spec mudou entre o cálculo do sha256 e a gravação; aprove de novo. Nada foi gravado');
@@ -2590,11 +2620,84 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
     if (contar(lerDiarioEstrito(c.dirEntrega)) <= antesN) {
       throw new Falha('aprovacao_sem_efeito', `o evento foi gravado mas o diário relido não mostra a aprovação do sha256 ${atual.sha256.slice(0, 12)}…; confira o diário`);
     }
-    return { ok: true, spec: atual.spec, sha256: atual.sha256, entrega: c.entrega };
+    return { ok: true, spec: atual.spec, sha256: atual.sha256, entrega: c.entrega, checkout };
   } catch (e) {
-    if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message };
-    return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e) };
+    if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message, ...resolvido };
+    return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e), ...resolvido };
   }
+}
+
+/**
+ * REQ-APR-1: a `plano_ausente` do `proxima` com a aprovação lida do diário. `aprovacao: {spec, sha256, em}` só quando o ÚLTIMO `spec.aprovada`
+ * válido tem o sha256 dos bytes de hoje da spec que ele aponta (a do checkout da sessão); senão `null`, e a mensagem diz `spec não aprovada` ou
+ * `spec mudou depois da aprovação`. Diário ilegível: a falha original, sem inventar aprovação. Nunca grava.
+ */
+function aprovacaoSemPlano(c, falha, entregaArg) {
+  let eventos;
+  try { eventos = lerDiarioEstrito(c.dirEntrega); } catch { return falha; }
+  const ultima = eventos.filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null).at(-1);
+  if (ultima === undefined) return new Falha(falha.erro, `${falha.message}; spec não aprovada`, { ...falha.extra, aprovacao: null }, falha.rc);
+  // Mesmo checkout que o `/aprovar` leu (APV-1): com `--entrega`, o da branch da entrega (`checkoutDaEntrega`); sem, o da sessão.
+  let checkout;
+  try { checkout = entregaArg === undefined ? checkoutDaSessao(c.cwd) : checkoutDaEntrega(c.raiz, c.entrega); } catch (e) {
+    if (e instanceof Falha) return new Falha(falha.erro, `${falha.message}; ${e.message}`, { ...falha.extra, aprovacao: null }, falha.rc);
+    throw e;
+  }
+  const hoje = shaDaSpec(checkout, { spec: ultima.dados.spec });
+  if (!hoje.ok) {
+    return new Falha(falha.erro, `${falha.message}; spec ${ultima.dados.spec} ausente ou ilegível em ${checkout} (${hoje.mensagem}): não dá para dizer se mudou`, { ...falha.extra, aprovacao: null }, falha.rc);
+  }
+  if (hoje.sha256 !== ultima.dados.sha256) {
+    return new Falha(falha.erro, `${falha.message}; spec mudou depois da aprovação`, { ...falha.extra, aprovacao: null }, falha.rc);
+  }
+  const aprovacao = { spec: ultima.dados.spec, sha256: ultima.dados.sha256, em: ultima.ts };
+  return new Falha(falha.erro, `${falha.message}; spec ${aprovacao.spec} aprovada em ${aprovacao.em} (sha256 ${aprovacao.sha256.slice(0, 12)}…); próximo passo: o plano`,
+    { ...falha.extra, aprovacao, proximo: 'escrever o plano.json da entrega e rodar proxima de novo' }, falha.rc);
+}
+
+/**
+ * REQ-APV-1: as entregas de `.harness/entregas/` (forma `ENTREGA_RE`) sem aprovação VIGENTE: o último `spec.aprovada` válido não tem o sha256 dos
+ * bytes de hoje da spec (lida do checkout da entrega, como o `/aprovar`), ou não há `spec.aprovada`. Fora da lista: entrega encerrada (publicada) e
+ * diário ilegível (não dá para dizer o que falta).
+ */
+function entregasSemAprovacao(raiz) {
+  let nomes;
+  try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch { return []; }
+  return nomes.filter((id) => {
+    if (!ENTREGA_RE.test(id)) return false;
+    try {
+      if (entregaPublicada(raiz, id, SESSAO_QUALQUER)) return false;
+      const ultima = lerDiarioEstrito(diario.dirEntrega(raiz, id)).filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null).at(-1);
+      if (ultima === undefined) return true;
+      const hoje = shaDaSpec(checkoutDaEntrega(raiz, id), { spec: ultima.dados.spec });
+      return !hoje.ok || hoje.sha256 !== ultima.dados.sha256;
+    } catch { return false; }
+  });
+}
+
+/**
+ * Issue #41 (review r1): o checkout de onde `/gabarito-mestre:aprovar <ENTREGA>` lê a spec. Do `git worktree list --porcelain`, as worktrees
+ * cuja branch carrega a entrega (`idDaBranch`, a mesma regra de `contexto`), MENOS as de task (`wt/…`, escritas por subagent: a prova do dono
+ * nunca vem delas). Uma ⇒ ela; nenhuma ⇒ a raiz principal; duas ou mais ⇒ `Falha('entrega_ambigua')` listando-as (nada se escolhe pela ordem).
+ */
+function checkoutDaEntrega(raiz, entrega) {
+  const idPadrao = idPadraoDe(raiz);
+  const achadas = [];
+  let atual = null;
+  for (const l of `${git(raiz, 'worktree', 'list', '--porcelain')}\n`.split('\n')) {
+    if (l.startsWith('worktree ')) atual = { caminho: l.slice(9), branch: null };
+    else if (l.startsWith('branch refs/heads/') && atual !== null) atual.branch = l.slice(18);
+    else if (l === '' && atual !== null) {
+      if (atual.branch !== null && !atual.branch.startsWith('wt/') && idDaBranch(atual.branch, idPadrao) === entrega) achadas.push(atual);
+      atual = null;
+    }
+  }
+  const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+  const caminhos = [...new Set(achadas.map((w) => real(w.caminho)))];
+  if (caminhos.length > 1) {
+    throw new Falha('entrega_ambigua', `a entrega ${entrega} está em ${caminhos.length} worktrees (${achadas.map((w) => `${real(w.caminho)} em ${w.branch}`).join(', ')}); deixe a branch da entrega em uma só. Nada foi gravado`);
+  }
+  return caminhos.length === 1 ? caminhos[0] : raiz;
 }
 
 /** `parar` é o registro de que o loop parou, inclusive por diário inválido: não confere o diário nem o plano, só grava. */
