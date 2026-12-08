@@ -1,0 +1,446 @@
+{
+  "entrega": "GM-23",
+  "spec": "docs/superpowers/specs/2026-12-08-gm23-issues-design.md",
+  "tasks": [
+    {
+      "id": "T0",
+      "titulo": "Medições M5, heredoc e mod",
+      "deps": [],
+      "arquivos": [
+        ".claude-tmp/gm23/t0-medicoes.md"
+      ],
+      "reqs": [
+        "REQ-POU-1",
+        "REQ-ANL-1",
+        "REQ-DOC-2"
+      ]
+    },
+    {
+      "id": "T1",
+      "titulo": "Stop só bloqueia o executável",
+      "deps": [
+        "T0"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+        "plugins/gabarito-mestre/gates/src/stop.ts",
+        "plugins/gabarito-mestre/gates/dist/stop.js",
+        "plugins/gabarito-mestre/gates/scripts/build.mjs",
+        "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs"
+      ],
+      "reqs": [
+        "REQ-STP-1",
+        "REQ-STP-2",
+        "REQ-STP-3",
+        "REQ-DOC-2"
+      ]
+    },
+    {
+      "id": "T2",
+      "titulo": "Pouso e /clear sem mod",
+      "deps": [
+        "T0",
+        "T1",
+        "T12"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/src/pouso.ts",
+        "plugins/gabarito-mestre/gates/dist/pouso.js",
+        "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+        "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+        "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+        "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+        "plugins/gabarito-mestre/gates/test/fumaca-pouso.test.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-pouso.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/cartao-entrega-branch.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-e5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs"
+      ],
+      "reqs": [
+        "REQ-POU-1",
+        "REQ-POU-2",
+        "REQ-POU-3"
+      ]
+    },
+    {
+      "id": "T3",
+      "titulo": "Recusa da Sombra freia o teto",
+      "deps": [
+        "T2",
+        "T4",
+        "T12",
+        "T14",
+        "T17"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/emenda.ts",
+        "plugins/gabarito-mestre/gates/dist/emenda.js",
+        "plugins/gabarito-mestre/gates/test/emenda.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+        "plugins/gabarito-mestre/gates/test/aceite-gm15.test.mjs",
+        "plugins/gabarito-mestre/gates/test/depende.test.ts",
+        "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs"
+      ],
+      "reqs": [
+        "REQ-TETO-1"
+      ]
+    },
+    {
+      "id": "T4",
+      "titulo": "REQ em cabeçalho markdown",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/sombra.ts",
+        "plugins/gabarito-mestre/gates/dist/sombra.js",
+        "plugins/gabarito-mestre/gates/test/sombra.test.ts",
+        "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs"
+      ],
+      "reqs": [
+        "REQ-TETO-2"
+      ]
+    },
+    {
+      "id": "T5",
+      "titulo": "Saída da órfã e mesmo sha",
+      "deps": [
+        "T2",
+        "T3",
+        "T4",
+        "T14",
+        "T15"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/formas.ts",
+        "plugins/gabarito-mestre/gates/dist/formas.js",
+        "plugins/gabarito-mestre/gates/src/tipos.ts",
+        "plugins/gabarito-mestre/gates/src/origem.ts",
+        "plugins/gabarito-mestre/gates/dist/origem.js",
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+        "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/skills/gabarito-conformidade/SKILL.md",
+        "plugins/gabarito-mestre/skills/liberar/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
+        "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/origem.test.ts",
+        "plugins/gabarito-mestre/gates/test/formas.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-blocos.test.ts",
+        "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs"
+      ],
+      "reqs": [
+        "REQ-TETO-3",
+        "REQ-TETO-4"
+      ]
+    },
+    {
+      "id": "T6",
+      "titulo": "Emenda de task sem REQ",
+      "deps": [
+        "T5",
+        "T17"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/emenda.ts",
+        "plugins/gabarito-mestre/gates/dist/emenda.js",
+        "plugins/gabarito-mestre/gates/src/formas.ts",
+        "plugins/gabarito-mestre/gates/dist/formas.js",
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/src/depende.ts",
+        "plugins/gabarito-mestre/gates/dist/depende.js",
+        "plugins/gabarito-mestre/gates/src/sombra.ts",
+        "plugins/gabarito-mestre/gates/dist/sombra.js",
+        "plugins/gabarito-mestre/gates/src/registro.ts",
+        "plugins/gabarito-mestre/gates/dist/registro.js",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+        "plugins/gabarito-mestre/gates/scripts/emenda-dono.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/emenda.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/sombra.test.ts",
+        "plugins/gabarito-mestre/gates/test/formas.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel.test.ts",
+        "plugins/gabarito-mestre/gates/test/depende.test.ts",
+        "plugins/gabarito-mestre/gates/test/registro.test.ts",
+        "plugins/gabarito-mestre/gates/test/emenda-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs"
+      ],
+      "reqs": [
+        "REQ-EME-1"
+      ]
+    },
+    {
+      "id": "T7",
+      "titulo": "Mutações da branch revisada",
+      "deps": [
+        "T6"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+        "plugins/gabarito-mestre/reference/fluxo.md",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "plugins/gabarito-mestre/gates/test/plano-executavel.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/aceite-gm16.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes-fora-harness.test.mjs"
+      ],
+      "reqs": [
+        "REQ-MUT-1"
+      ]
+    },
+    {
+      "id": "T8",
+      "titulo": "Heredoc na worktree do loop",
+      "deps": [
+        "T0"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/aneis.ts",
+        "plugins/gabarito-mestre/gates/dist/aneis.js",
+        "plugins/gabarito-mestre/gates/test/anel-worktree.test.mjs",
+        "plugins/gabarito-mestre/gates/test/autonomia-guarda.test.ts",
+        "plugins/gabarito-mestre/gates/test/autonomia-tabela.test.ts",
+        "plugins/gabarito-mestre/gates/test/robustez-guarda.test.ts"
+      ],
+      "reqs": [
+        "REQ-ANL-1"
+      ]
+    },
+    {
+      "id": "T9",
+      "titulo": "Colchete e contenda entre entregas",
+      "deps": [
+        "T7"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/src/plano.ts",
+        "plugins/gabarito-mestre/gates/dist/plano.js",
+        "plugins/gabarito-mestre/gates/src/tipos.ts",
+        "plugins/gabarito-mestre/reference/fluxo.md",
+        "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/plano.test.ts",
+        "plugins/gabarito-mestre/gates/test/plano-executavel.test.mjs",
+        "plugins/gabarito-mestre/gates/test/serial-com-cli.test.mjs"
+      ],
+      "reqs": [
+        "REQ-PLN-1",
+        "REQ-PLN-2"
+      ]
+    },
+    {
+      "id": "T10",
+      "titulo": "Segredo em JSON e calibração",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+        "plugins/gabarito-mestre/gates/scripts/capacidade.mjs",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/test/gate-task.test.mjs",
+        "plugins/gabarito-mestre/gates/test/capacidade.test.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs"
+      ],
+      "reqs": [
+        "REQ-SEG-1",
+        "REQ-CAP-1"
+      ]
+    },
+    {
+      "id": "T11",
+      "titulo": "Workspaces e slots no proxima",
+      "deps": [
+        "T9",
+        "T10",
+        "T13"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+        "plugins/gabarito-mestre/gates/test/abrir-workspaces.test.mjs",
+        "plugins/gabarito-mestre/gates/test/proxima-slots.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs"
+      ],
+      "reqs": [
+        "REQ-WKT-1",
+        "REQ-CAP-1"
+      ]
+    },
+    {
+      "id": "T12",
+      "titulo": "PR #44 e aprovação sem plano",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/skills/aprovar/SKILL.md",
+        "CHANGELOG.md",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "plugins/gabarito-mestre/gates/test/aprovar-spec.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-e4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm14.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/aprovar-sem-plano.test.mjs"
+      ],
+      "reqs": [
+        "REQ-APV-1",
+        "REQ-APR-1"
+      ]
+    },
+    {
+      "id": "T13",
+      "titulo": "Instalador e doctor",
+      "deps": [
+        "T0"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/scripts/instalar.sh",
+        "plugins/gabarito-mestre/scripts/test/instalar.test.sh",
+        "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+        "plugins/gabarito-mestre/reference/adocao.md",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-mod-versao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-fluxo.test.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-110.test.mjs"
+      ],
+      "reqs": [
+        "REQ-INS-1",
+        "REQ-DOC-1",
+        "REQ-DOC-2",
+        "REQ-DOC-3"
+      ]
+    },
+    {
+      "id": "T14",
+      "titulo": "Aviso de encerrar e PR parcial",
+      "deps": [
+        "T15"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/trilha.ts",
+        "plugins/gabarito-mestre/gates/dist/trilha.js",
+        "plugins/gabarito-mestre/gates/src/formas.ts",
+        "plugins/gabarito-mestre/gates/dist/formas.js",
+        "plugins/gabarito-mestre/gates/src/tipos.ts",
+        "plugins/gabarito-mestre/gates/src/origem.ts",
+        "plugins/gabarito-mestre/gates/dist/origem.js",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+        "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+        "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/entrega-encerrada-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-medir.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fixtures/gh-encerramento/gh",
+        "plugins/gabarito-mestre/gates/test/trilha.test.ts",
+        "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/origem.test.ts",
+        "plugins/gabarito-mestre/gates/test/formas.test.ts",
+        "plugins/gabarito-mestre/gates/test/aceite-gm15.test.mjs"
+      ],
+      "reqs": [
+        "REQ-PNL-1"
+      ]
+    },
+    {
+      "id": "T15",
+      "titulo": "Painel do projeto",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/projeto.ts",
+        "plugins/gabarito-mestre/gates/dist/projeto.js",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/test/projeto.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-projeto.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-altura.test.ts",
+        "plugins/gabarito-mestre/gates/test/onboarding-herdar.test.mjs"
+      ],
+      "reqs": [
+        "REQ-PNL-2",
+        "REQ-PNL-3",
+        "REQ-PNL-4",
+        "REQ-PNL-5"
+      ]
+    },
+    {
+      "id": "T16",
+      "titulo": "Versão 2.5.0 e CHANGELOG",
+      "deps": [
+        "T0",
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T17"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "docs/backlog.md"
+      ],
+      "reqs": [
+        "REQ-VRS-1"
+      ]
+    },
+    {
+      "id": "T17",
+      "titulo": "Reaprovação da spec antes do loop",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/depende.ts",
+        "plugins/gabarito-mestre/gates/dist/depende.js",
+        "plugins/gabarito-mestre/gates/test/depende.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-reaprovacao-cli.test.mjs"
+      ],
+      "reqs": [
+        "REQ-APR-2"
+      ]
+    }
+  ]
+}
