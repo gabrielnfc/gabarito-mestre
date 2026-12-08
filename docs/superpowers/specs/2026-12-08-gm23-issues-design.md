@@ -390,6 +390,8 @@ O dono libera a órfã em voo. **N4 (Sombra, `sombra-teto-spec.md` §2): o `/lib
 **REQ-SEG-1 Credencial em URL sem falso positivo em JSON (#42) (D-23-5).** `gates/scripts/gate-task.mjs:32`.
 - Dado a linha `{"base":"https://exemplo.dev","conta":"teste@exemplo.dev"}` adicionada fora de teste, Quando o gate roda, Então não acusa segredo (M14).
 - Dado `https://user:pass@host`, `postgres://u:p@db.local.exemplo:5432/x` ou a URL com credencial dentro de JSON (`{"url":"https://u:p@host"}`), Então acusa (regressão).
+- Custo declarado (D-23-5, emenda 2): para o M14 deixar de casar, a aspa dupla sai das classes de usuário e senha. Deixa de ser pega só a aspa dupla crua na userinfo, que a RFC 3986 não permite sem escape (%22). Todo outro caractere que a base pegava segue pego, incluindo apóstrofo e vírgula (sub-delims legais) e chaves.
+- Dado URL com credencial cujo usuário ou senha contém apóstrofo, vírgula ou chave (casos montados no teste por concatenação), Então acusa (regressão, emenda 2).
 - Dado a falha, Então a mensagem diz o tipo do padrão e a coluna, sem o valor (proposta 3 da #42).
 - Reproduz: `segredo-json-minificado-nao-casa`. Regressão: `segredo-url-com-credencial-casa`, `segredo-url-em-json-casa`, `gate-segredo` existente (`test/gate-task.test.mjs:265-281`).
 - Mutação MSG1-a: tirar o padrão inteiro ⇒ cai `segredo-url-com-credencial-casa`.
