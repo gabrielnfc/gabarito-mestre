@@ -302,5 +302,25 @@ check "instalar-ignora-contexto: .gitignore sem \\n final recebe a linha em linh
 check "gitignore da raiz deste repo ignora .harness/contexto/ (dogfood)" \
   'grep -qxF ".harness/contexto/" "$RAIZ_GI"'
 
+echo "── cenário 15: --atualizar avisa do test/ legado de uma versão antiga do instalador (GM-23 REQ-INS-1, S8, #47)"
+R18="$(novo_repo)"
+bash "$INSTALAR" "$R18" >/dev/null 2>&1
+mkdir -p "$R18/$GATES/test/fixtures"
+printf 'a\n' > "$R18/$GATES/test/a.test.mjs"; printf 'b\n' > "$R18/$GATES/test/b.test.mjs"; printf 'c\n' > "$R18/$GATES/test/fixtures/c.json"
+ANTES18="$(instalado_de "$R18")"
+if SAIDA18="$(bash "$INSTALAR" "$R18" --atualizar 2>&1)"; then RC18=0; else RC18=$?; fi
+check "atualizar-avisa-test-legado: avisa que test/ é de versão antiga, com a contagem e o remédio" \
+  '[ "$RC18" -eq 0 ] && printf "%s" "$SAIDA18" | grep -qF "tools/gabarito-gates/test/ é de uma versão antiga do instalador: a suíte vive no plugin e não é atualizada; 3 arquivos; remova-a ou tire-a de gates.suites"'
+check "atualizar-avisa-test-legado: nada é apagado nem criado (R2)" \
+  '[ "$(instalado_de "$R18")" = "$ANTES18" ] && [ -f "$R18/$GATES/test/fixtures/c.json" ]'
+if SAIDA18B="$(bash "$INSTALAR" "$R18" 2>&1)"; then :; fi
+check "atualizar-avisa-test-legado: só --atualizar avisa (a instalação simples não)" \
+  '! printf "%s" "$SAIDA18B" | grep -q "versão antiga do instalador"'
+R19="$(novo_repo)"
+bash "$INSTALAR" "$R19" >/dev/null 2>&1
+SAIDA19="$(bash "$INSTALAR" "$R19" --atualizar 2>&1)"
+check "atualizar-sem-test-igual: sem test/ no consumidor, a saída não cita test/ legado" \
+  '! printf "%s" "$SAIDA19" | grep -q "versão antiga do instalador" && ! printf "%s" "$SAIDA19" | grep -q "gabarito-gates/test/"'
+
 echo "── $passou ok, $falhou falha(s)"
 [ "$falhou" -eq 0 ]

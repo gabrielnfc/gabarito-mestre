@@ -25,6 +25,7 @@
  *   node harness-doctor.mjs            # tabela + veredito, sai !=0 se o nível mentir
  *   node harness-doctor.mjs --json     # saída para máquina
  *   node harness-doctor.mjs --explain  # inclui como consertar cada item faltante
+ *   node harness-doctor.mjs --strict   # rc 1 também com card de status ou Epic inválido (fluxo-cards-validos; GM-23)
  *   node harness-doctor.mjs --cache    # grava .harness/doctor-cache.json { nivel, declarado, em } (lido pelo cartão de sessão)
  *
  * 2.0 (E1): reporta a CAMADA DE GUARDA (ativa · configurada · permissions.deny · nenhuma), com a fonte da
@@ -409,6 +410,9 @@ function lerCardsFl1(ix, cfg) {
   if (projeto === null) return { estado: 'erro', motivo: `dist/projeto.js não carregou: ${projetoErro}; reconstrua o dist/ do plugin` };
   let idRe;
   try { idRe = new RegExp(idPadraoDe(root)); } catch { idRe = new RegExp(VERSIONAMENTO_DEFAULTS.idPadrao); }
+  // GM-23 REQ-DOC-3: a chave de Epic do card, como o painel a lê (`chaveEpicDe`, `projeto.ts`): só `tipo: frontmatter`; `nome` válido ou `epic`.
+  const vinc = fluxo.vinculoPbiEpic;
+  const chaveEpic = vinc !== null && typeof vinc === 'object' && !Array.isArray(vinc) && vinc.tipo === 'frontmatter' ? (typeof vinc.nome === 'string' && /^[A-Za-z][A-Za-z0-9_-]*$/.test(vinc.nome) ? vinc.nome : 'epic') : null;
   const cards = [];
   const ilegiveis = [];
   const quebrados = [];
@@ -420,16 +424,21 @@ function lerCardsFl1(ix, cfg) {
       if (st.isFile() && st.size <= FL1_TETO_CARD) texto = readFileSync(arquivo, 'utf8');
     } catch { texto = null; }
     if (texto === null) { ilegiveis.push(limpa(nome, 60)); continue; }
-    const c = projeto.cardDe(nome, texto, idRe, null);
-    if (c !== null) cards.push({ id: limpa(c.id), status: c.status });
+    const c = projeto.cardDe(nome, texto, idRe, chaveEpic);
+    if (c !== null) cards.push({ id: limpa(c.id), status: c.status, epic: c.epic });
     else if (idRe.test(nome.replace(/\.md$/, ''))) quebrados.push(limpa(nome, 60));
   }
-  return { estado: 'ok', cards, ilegiveis, quebrados, statusCfg: fluxo.status?.FL1 };
+  return { estado: 'ok', cards, ilegiveis, quebrados, statusCfg: fluxo.status?.FL1, comEpic: chaveEpic !== null, pastaFl2: pastaFl1De(map.FL2) };
 }
 
 /** REQ-DCT-1 f: card de nome de ID válido e frontmatter sem id aparece, nunca some; o resto do aviso segue conferido. */
 const linhaQuebrados = (l) => (l.quebrados.length === 0 ? [] : [`${l.quebrados.length} cards ilegíveis; 3 primeiros: ${l.quebrados.slice(0, 3).join(', ')}`]);
 const linhaIlegiveis = (l) => (l.ilegiveis.length === 0 ? [] : [`não conferido (${l.ilegiveis.length} card(s) ilegível(is) ou acima de 1 MB: ${l.ilegiveis.slice(0, 3).join(', ')})`]);
+/** O Epic `nome` tem `<pasta FL2>/<nome>.md` (arquivo comum)? O nome nunca sai da pasta: só letras, dígitos, `.`, `_` e `-` (sem barra, então sem `../`). */
+function epicTemArquivo(root, pastaFl2, nome) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(nome)) return false;
+  try { return lstatSync(join(root, pastaFl2, `${nome}.md`)).isFile(); } catch { return false; }
+}
 const tres = (itens) => `${itens.slice(0, 3).join(', ')}${itens.length > 3 ? `, +${itens.length - 3}` : ''}`;
 
 /** Existência EXATA de uma ref: `sim` · `nao` (o git respondeu que não há) · `erro` (git ilegível, ausente ou estourou o prazo). Nunca chuta. */
@@ -871,7 +880,7 @@ export const CHECKS = [
       // GM-21 REQ-ORQ-1: o alias só muda quando o onboarding regrava; gravado antes do papel `orquestrador` pode divergir dele.
       const orq = cfg.orquestracao;
       const papel = typeof m.alias === 'string' && m.alias !== '' && orq !== null && typeof orq === 'object' && !Array.isArray(orq) ? resolverModelo(orq, 'orquestrador').modelo : undefined;
-      const diverge = papel !== undefined && papel !== m.alias ? `modelo do orquestrador gravado ${m.alias} ≠ ${papel} do papel orquestrador: rode o onboarding de novo` : undefined;
+      const diverge = papel !== undefined && papel !== m.alias ? `modelo do orquestrador gravado ${m.alias} ≠ ${papel} do papel orquestrador: se foi escolha do projeto, declare orquestracao.modelos.orquestrador: ${JSON.stringify(m.alias)}; senão, rode o onboarding de novo` : undefined;
       if (d > v) return { found: false, evidence: `VENCIDO há ${Math.round(d - v)} d (${m.alias || '?'}, resolvido em ${m.resolvidoEm}) — revalide${diverge ? `; ${diverge}` : ''}` };
       return diverge ? { found: false, evidence: diverge } : { found: true, evidence: `${m.alias || '?'} resolvido em ${m.resolvidoEm} (${Math.round(v - d)} d restantes)` };
     },
@@ -949,6 +958,47 @@ export const CHECKS = [
       return linhas.length === 0
         ? { found: true, evidence: `${l.cards.length} cards, todos com status do quadro ou sem status` }
         : { found: false, evidence: linhas.join('\n') };
+    },
+  },
+  {
+    id: 'suites-de-teste-do-plugin',
+    rule: 'REQ-INS-1',
+    level: 'warn',
+    kind: 'scan',
+    label: 'gates.suites que roda tools/gabarito-gates/test (o instalador não copia test/ desde a 2.0.0)',
+    fix: 'remova a pasta test/ legada ou tire a suíte de gates.suites: a suíte dos gates vive no plugin e não é atualizada no seu repo — é aviso: não muda o nível nem quebra o CI',
+    detect: (ix, cfg) => {
+      if (cfg.configInvalido) return { found: false, evidence: 'harness.config.json inválido: não li gates.suites' };
+      const lista = cfg.gates !== null && typeof cfg.gates === 'object' ? cfg.gates.suites : undefined;
+      if (!Array.isArray(lista)) return { found: true, evidence: 'sem gates.suites' };
+      // Só o comando vale (o nome da suíte é rótulo). Entrada em forma de string é o próprio comando.
+      const legadas = lista.map((e) => (typeof e === 'string' ? { nome: null, cmd: e } : { nome: e?.nome, cmd: e?.cmd })).filter((e) => typeof e.cmd === 'string' && e.cmd.includes('tools/gabarito-gates/test'));
+      if (legadas.length === 0) return { found: true, evidence: 'nenhuma suíte roda tools/gabarito-gates/test' };
+      return { found: false, evidence: `${legadas.length} suíte(s) rodam tools/gabarito-gates/test, que o instalador não copia mais; ${tres(legadas.map((e) => `${typeof e.nome === 'string' && e.nome !== '' ? `${limpa(e.nome)}: ` : ''}${limpa(e.cmd, 80)}`))}; remova a pasta test/ legada ou tire a suíte de gates.suites` };
+    },
+  },
+  {
+    id: 'fluxo-cards-validos',
+    rule: 'REQ-DOC-3',
+    level: 'warn',
+    kind: 'scan',
+    label: 'cards PBI com status de coluna do quadro e, com vinculoPbiEpic, com Epic que tem arquivo em fluxo.mapeamento.FL2',
+    fix: 'ajuste o status do card a uma coluna de fluxo.status.FL1 e a chave de Epic ao arquivo de um Epic em fluxo.mapeamento.FL2; com `--strict` o doctor sai com código ≠ 0 enquanto houver card assim — é aviso: não muda o nível nem quebra o CI sem `--strict`',
+    detect: (ix, cfg) => {
+      const l = lerCardsFl1(ix, cfg);
+      if (l.estado === 'na') return { found: true, evidence: `não se aplica: ${l.motivo}` };
+      if (l.estado === 'erro') return { found: false, evidence: `não conferido (${l.motivo})` };
+      const linhas = [];
+      const problemas = [];
+      for (const c of l.cards) {
+        if (c.status !== null && !projeto.ehColunaFl1(c.status, l.statusCfg)) problemas.push(`${c.id} (${limpa(c.status)})`);
+        if (!l.comEpic) continue;
+        if (c.epic === null) problemas.push(`${c.id} (sem Epic)`);
+        else if (l.pastaFl2 !== null && !epicTemArquivo(ix.root, l.pastaFl2, c.epic)) problemas.push(`${c.id} (Epic ${limpa(c.epic)} sem arquivo)`);
+      }
+      if (problemas.length > 0) linhas.push(`${problemas.length} problema(s); ${tres(problemas)}`);
+      linhas.push(...linhaIlegiveis(l), ...linhaQuebrados(l));
+      return linhas.length === 0 ? { found: true, evidence: `${l.cards.length} cards, todos com status do quadro${l.comEpic ? ' e Epic com arquivo' : ''}` } : { found: false, evidence: linhas.join('\n') };
     },
   },
   {
@@ -1289,9 +1339,16 @@ export function painelCarregado(raiz, { agora = Date.now(), pluginJson = PLUGIN_
   return { mod: modDoLoop(raiz, agora).mod === true, versaoDisco, versaoCarregada: null, estado: 'nao-conferivel' };
 }
 
+/**
+ * GM-23 REQ-DOC-2 (#50): as causas de o mod não ter carregado, na ordem em que se conferem. As mensagens do engine do item 2 foram vistas
+ * com plugin em `--plugin-dir` (T0, 2.1.339); a busca do item 3 e o mínimo do item 4 NÃO foram medidos com o mod do gabarito instalado
+ * (hipóteses). Mesmo texto na linha `loop:` e na `painel:`; `reference/adocao.md`, "Como o mod é ligado", detalha.
+ */
+const CAUSAS_SEM_MOD = 'causas, na ordem em que se conferem: (1) sessão aberta antes de instalar ou atualizar: reabra o CLI; (2) mods desligados nesta sessão (--bare, --safe-mode, disableAllHooks ou allowManagedHooksOnly nas settings): tire o que desliga e reabra; (3) erro de carga: rode `claude --debug` e procure `hooks module gabarito-mestre` (busca não medida com o mod instalado); (4) versão do Claude Code (hipótese: carregou em 2.1.325 e 2.1.339, o mínimo não foi medido)';
+
 /** A linha `painel:` do relatório. */
 export function linhaPainel(p) {
-  const mod = p.mod ? 'mod carregado nesta sessão' : 'mod não carregado nesta sessão (sem prova de hoje: reabra o CLI)';
+  const mod = p.mod ? 'mod carregado nesta sessão' : `mod não carregado nesta sessão (sem prova de hoje: reabra o CLI) · ${CAUSAS_SEM_MOD}`;
   return `painel: ${mod} · versão no disco: ${p.versaoDisco ?? 'não lida'} · versão do painel carregado: não conferível, reabra o CLI depois de atualizar`;
 }
 
@@ -1582,7 +1639,7 @@ function render(out, explain) {
   if (au.descompasso === 'config-sem-maquina') linhas.push('  DESCOMPASSO: o projeto pede autonomia, mas esta máquina não a liga (falta `{"orquestrador": true}` em ~/.claude/gabarito-autonomia.json): a guarda segue pedindo.');
   if (au.descompasso === 'maquina-sem-config') linhas.push('  DESCOMPASSO: esta máquina liga a autonomia, mas o projeto não a pede (guarda.autonomia != "orquestrador" em origin/HEAD): a guarda segue pedindo.');
   if (out.perfil) linhas.push(`Perfil: ${out.perfil}`);
-  linhas.push(out.loop.mod ? `loop: mod ativo (custo.medicao do orquestrador há ${Math.round(out.loop.ha)} h)` : 'loop: sem mod (sem pouso automático) · sem gatilho de mensagem do dono');
+  linhas.push(out.loop.mod ? `loop: mod ativo (custo.medicao do orquestrador há ${Math.round(out.loop.ha)} h)` : `loop: sem mod (sem pouso automático) · sem gatilho de mensagem do dono · ${CAUSAS_SEM_MOD}`);
   linhas.push(linhaPainel(out.painel));
   linhas.push(out.db.estado === 'declarado' || out.db.estado === 'n/a' ? `db: ${out.db.estado}` : `db: ${out.db.estado} (${out.db.erro})`);
   linhas.push(out.aprendizados === null ? 'aprendizados: não conferidos (dist/ do núcleo não carregou)' : `aprendizados: ${out.aprendizados.n} no instantâneo de ${out.aprendizados.m}`);
@@ -1619,6 +1676,9 @@ function main(argv) {
   const root = raizSemGitDirHerdado();
   const out = run(root);
   if (argv.includes('--cache')) gravarCache(root, out); // antes do exit: o cartão precisa do cache mesmo quando o repo mente
+  // GM-23 REQ-DOC-3 (S10): `--strict` é a única coisa que faz o item `fluxo-cards-validos` mudar o rc; sem ele é aviso, como os outros.
+  const estrito = argv.includes('--strict') && out.resultados.some((r) => r.id === 'fluxo-cards-validos' && !r.found);
+  const rc = out.mentindo || estrito ? 1 : 0;
   if (argv.includes('--json')) {
     process.stdout.write(
       JSON.stringify(
@@ -1627,10 +1687,11 @@ function main(argv) {
         2,
       ),
     );
-    process.exit(out.mentindo ? 1 : 0);
+    process.exit(rc);
   }
   console.log(render(out, argv.includes('--explain')));
-  process.exit(out.mentindo ? 1 : 0);
+  if (estrito && !out.mentindo) console.error('doctor --strict: fluxo-cards-validos tem cards com status ou Epic inválido (veja o aviso acima).');
+  process.exit(rc);
 }
 
 if (ehEntrypoint(import.meta.url)) main(process.argv.slice(2));

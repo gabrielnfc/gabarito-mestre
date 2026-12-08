@@ -125,6 +125,11 @@ fi
 
 echo "── $criados criado(s), $mantidos mantido(s), $iguais igual(is), $novos .novo. Nenhum arquivo apagado ou sobrescrito."
 if [ "$ATUALIZAR" -eq 1 ]; then
+  # GM-23 REQ-INS-1 (#47): o instalador não copia test/ desde a 2.0.0; um test/ que sobrou de versão antiga não é atualizado. Só avisa (R2).
+  if [ -d "$DEST/$GATES_DIR/test" ]; then
+    n_legado="$(find "$DEST/$GATES_DIR/test" -type f -not -name .DS_Store | wc -l | tr -d ' ')"
+    echo "  AVISO: $GATES_DIR/test/ é de uma versão antiga do instalador: a suíte vive no plugin e não é atualizada; $n_legado arquivos; remova-a ou tire-a de gates.suites"
+  fi
   echo "── R19–R21 agora são do harness (fluxo · versionamento · orquestração); regras de projeto passam a R30+ — renumere no Apêndice ao aplicar o AGENTS.md.novo."
   echo "── Aplique os .novo à mão (diff acima) e rode o doctor depois: node $GATES_DIR/scripts/harness-doctor.mjs --explain"
   exit 0

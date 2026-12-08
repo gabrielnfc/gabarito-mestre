@@ -157,3 +157,23 @@ Sete perguntas. Se alguma resposta for "não sei", a resposta é "não".
 5. Alguma lane obrigatória está sendo ignorada na prática (vermelha crônica, pulada, ou não-obrigatória sem estar declarada)?
 6. O alias em `orquestracao.modelo` foi revalidado nos últimos 90 dias — ou o cartão de sessão está dizendo VENCIDO há semanas?
 7. As políticas de fluxo (`fluxo.md`) foram revistas com dado real — envelhecimento, vazão, bloqueios — ou continuam as do dia do onboarding?
+
+---
+
+## 7. Como o mod é ligado
+
+O mod do painel (`mod/gabarito.mjs`) carrega pelo campo `"modules"` de `hooks/hooks.json` do plugin: o Claude Code o lê quando abre a sessão (ou ao recarregar os plugins) e nenhuma ação do projeto o liga. Quando o doctor diz `loop: sem mod` ou `mod não carregado nesta sessão`, o mod não deixou prova nesta sessão. As causas prováveis, na ordem em que se conferem:
+
+1. **Sessão aberta antes de instalar ou atualizar o plugin.** Reabra o CLI. (b) hipótese mais comum, não medida num consumidor.
+2. **Mods desligados nesta sessão.** (a) Medido com um plugin de teste em `--plugin-dir`, no Claude Code 2.1.339, o engine recusa o módulo e escreve a razão no stderr (em `-p`) e no `--debug-file`:
+   - `--bare`: `installed plugins that are not managed load no hooks module in this mode (--bare)`;
+   - `--safe-mode`: `Safe mode: a person's installed plugins are disabled, none of their hooks or hooks modules load`;
+   - `disableAllHooks` ou `allowManagedHooksOnly` nas settings: `only managed plugins and built-in plugins run (allowManagedHooksOnly / disableAllHooks / --safe-mode)`.
+
+   Tire o que desliga e reabra o CLI. Essas mensagens foram vistas com plugin em `--plugin-dir`, não com plugin instalado, e a lista não é exaustiva.
+3. **Erro de carga.** Rode `claude --debug` e procure `hooks module gabarito-mestre` (o debug traz `hooks module <nome>@<origem> loaded`, nunca o caminho do módulo; procurar `mod/gabarito.mjs` não acha nada, (a) medido com o plugin de teste). (b) A busca exata com o mod do gabarito instalado não foi medida; o nome do plugin é `gabarito-mestre`.
+4. **Versão do Claude Code.** (b) hipótese: o módulo carregou em 2.1.325 e 2.1.339; o mínimo que carrega `modules` não foi medido.
+
+Hipóteses a mais, achadas como texto no binário 2.1.339 e não reproduzidas com plugin instalado: uma flag de rollout ainda não respondida na sessão (`hooks modules not loaded: rollout flag () is not answered yet in this wake`) e um plugin de mesmo nome que carrega antes (`another plugin of that name loads first`). Nenhuma das duas está provada como causa de um consumidor sem prova do mod.
+
+Sem o mod nada do loop deixa de funcionar: o pouso vira `loop.mjs pousar` e o Stop pede o `/clear` ao dono.
