@@ -413,7 +413,9 @@ test('worktrees-varridas: o CLI varre as worktrees de `git worktree list`: o car
   const t = rodar(repo, ['texto', '--largura', '120']);
   assert.equal(t.rc, 0, t.stdout + t.stderr);
   assert.match(t.stdout, /^ {2}○ PBI-4 +Plano de corrida +sem plano \(só em wt\/PBI-4-1\)$/m); // GM-23 REQ-PNL-5: o card só da worktree leva a marca
-  assert.match(t.stdout, /^PROJETO {2}1 de 4 PBIs feitos/m);
+  // GM-23 REQ-PNL-5 (S14): o PBI só da worktree não entra no "N de M"; vem à parte, "N de outras branches"
+  assert.match(t.stdout, /^PROJETO {2}1 de 3 PBIs feitos · 1 de outras branches/m);
+  assert.doesNotMatch(t.stdout, /de 4 PBIs/);
 });
 
 test('git-worktree-falha-avisa: se `git worktree list` falha, só a árvore atual entra e o aviso diz isso (estado e stderr do texto)', () => {
@@ -444,7 +446,7 @@ test('cli-script-real-texto-e-estado: o script rodado pela flag real sai com rc 
   assert.deepEqual(j.estado.projeto.linhas.map((l: { id: string }) => l.id), ['PBI-1', 'PBI-2', 'PBI-3', 'PBI-4']);
   const t = rodar(repo, ['texto', '--largura', '120']);
   assert.equal(t.rc, 0, t.stdout + t.stderr);
-  assert.match(t.stdout, /^PROJETO {2}1 de 4 PBIs feitos · \? das tasks \(0 de 0\) · 0 restantes · 3 sem plano, fora da conta/m); // GM-20 REQ-PCT-3: o PBI feito sem plano não conta (eram 4)
+  assert.match(t.stdout, /^PROJETO {2}1 de 3 PBIs feitos · 1 de outras branches · \? das tasks \(0 de 0\) · 0 restantes · 3 sem plano, fora da conta/m); // GM-20 REQ-PCT-3: o PBI feito sem plano não conta (eram 4); GM-23 S14: o PBI só da worktree vai à parte
   assert.match(t.stdout, /^fase não medida/m, 'a entrega PBI-2 sem plano.json: "fase não medida"');
   assert.doesNotMatch(t.stdout, /FASE \d de 7/);
   assert.equal(rodar(repo, ['texto', '--nao-existe']).rc, 2);
@@ -849,7 +851,7 @@ test('borda-chave-liga-opcoes: `painel.projeto.opcoesComoContagem: true` na conf
   assert.deepEqual(pr.linhas.map((l) => l.id), ['PBI-1', 'PBI-2', 'PBI-4']);
   const t = rodar(repo, ['texto', '--largura', '120']);
   assert.equal(t.rc, 0, t.stdout + t.stderr);
-  assert.match(t.stdout, /^PROJETO {2}1 de 3 PBIs feitos .* · 1 opção$/m);
+  assert.match(t.stdout, /^PROJETO {2}1 de 2 PBIs feitos · 1 de outras branches .* · 1 opção$/m);
   assert.match(t.stdout, /^ {2}✓ 1 feito$/m);
   assert.doesNotMatch(t.stdout, /PBI-1 |PBI-3 /);
 });
@@ -1259,6 +1261,10 @@ test('borda-epic-so-na-worktree-marcado: Epic e PBI só na worktree (git real) �
   assert.match(p4.texto, /\(só em wt\/PBI-4-1\)$/);
   assert.equal((pr.linhas.find((l) => l.id === 'PBI-2') as LinhaProjeto).soEm, undefined);
   assert.equal(pr.totais.deOutrasBranches, 1);
+  // REQ-PNL-5 (P9): o texto do painel.mjs real traz a marca no cabeçalho do grupo do Epic, não só no estado
+  const t = rodar(repo, ['texto', '--largura', '120']);
+  assert.equal(t.rc, 0, t.stdout + t.stderr);
+  assert.match(t.stdout, /^ {2}.*Só na worktree \(só em wt\/PBI-4-1\)/m, t.stdout);
   // mesmo Epic nas 2 árvores: a atual vence, sem marca
   writeFileSync(join(wt, 'docs', 'fluxo', 'epics', 'EPIC-1.md'), '---\nid: "EPIC-1"\n---\n# Da worktree\n');
   assert.equal(prDe(repo).grupos[0].titulo, 'Na atual');

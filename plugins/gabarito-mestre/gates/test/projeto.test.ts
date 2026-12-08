@@ -1154,6 +1154,16 @@ test('pbi-so-em-branch-marcado: PBI cujo card só existe em worktree de outra br
   assert.equal(linha(projetarProjeto([atual([]), wtArv(null, [so])], OPC), 'PBI-5').soEm, undefined);
 });
 
+test('so-em-exige-todas-as-copias-fora-da-atual: card numa branch E numa worktree de HEAD solto (sem a atual) não é "só em" (MPN5-r1: every ⇒ some)', () => {
+  const so = cardMd('PBI-5', 'Em execução', 'a.md');
+  const e = projetarProjeto([atual([]), wtArv('feat/x', [so]), wtArv(null, [so])], OPC);
+  assert.equal(linha(e, 'PBI-5').soEm, undefined);
+  assert.doesNotMatch(linha(e, 'PBI-5').texto, /só em/);
+  assert.equal(e.totais.deOutrasBranches, undefined);
+  // contrafactual: sem a cópia solta, a marca volta
+  assert.equal(linha(projetarProjeto([atual([]), wtArv('feat/x', [so])], OPC), 'PBI-5').soEm, 'feat/x');
+});
+
 test('totais-separam-outras-branches: os totais mostram à parte "N de outras branches" (só quando há)', () => {
   const e = projetarProjeto([atual([cardMd('PBI-1', 'Em execução', 'a.md')]), wtArv('feat/x', [cardMd('PBI-5', 'Em execução', 'a.md'), cardMd('PBI-6', 'Em execução', 'a.md')])], OPC);
   assert.equal(e.totais.deOutrasBranches, 2);
