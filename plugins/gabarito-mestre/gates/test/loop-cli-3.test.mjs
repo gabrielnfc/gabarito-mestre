@@ -817,8 +817,9 @@ describe('E3 T10: emenda propor, emenda julgar, desvio, descoberta e ci', () => 
     writeFileSync(join(amb.dir, 'docs', 'spec.md'), '# Spec\n\n### REQ-ZZ-9 — só em cabeçalho\ncorpo.\n\n### REQ-ZZ-90 — outro\ncorpo.\n');
     const ok = amb.cli(proporArgs(amb, { req: 'REQ-ZZ-9' }));
     assert.equal(ok.rc, 0, JSON.stringify(ok.j));
+    writeFileSync(join(amb.dir, 'docs', 'spec.md'), '# Spec\n\n### REQ-ZZ-90 — só o 90\ncorpo.\n');
     const antes = bytesDoDiario(amb);
-    const prefixo = amb.cli(proporArgs(amb, { req: 'REQ-ZZ-1' }));
+    const prefixo = amb.cli(proporArgs(amb, { req: 'REQ-ZZ-9' }));
     assert.equal(prefixo.j.erro, 'req_desconhecido');
     assert.equal(prefixo.rc, 1);
     assert.deepEqual(bytesDoDiario(amb), antes);

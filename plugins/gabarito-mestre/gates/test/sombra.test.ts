@@ -478,6 +478,14 @@ test('trecho-req-cabecalho', () => {
   assert.equal(trechoDoReq('### REQ-X-1\r\ncorpo\r\n### REQ-X-2\r\nfora', 'REQ-X-1'), '### REQ-X-1\ncorpo');
 });
 
+test('trecho-termina-em-cabecalho-que-cita-req', () => {
+  // subtítulo de nível inferior que cita REQ- termina o trecho (spec:206), diferente de subtítulo comum
+  assert.equal(
+    trechoDoReq('### REQ-X-1 — Um\ncorpo do um.\n#### REQ-X-2 — Dois\ncorpo do dois.', 'REQ-X-1'),
+    '### REQ-X-1 — Um\ncorpo do um.',
+  );
+});
+
 test('trecho-cabecalho-nao-pega-prefixo', () => {
   assert.equal(trechoDoReq(SPEC_CAB, 'REQ-X-10'), '### REQ-X-10 — Décimo\ncorpo do dez.');
   assert.equal(trechoDoReq('### REQ-X-10 — d\ncorpo', 'REQ-X-1'), null);
