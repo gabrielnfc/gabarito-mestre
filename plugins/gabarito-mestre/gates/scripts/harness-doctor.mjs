@@ -34,9 +34,10 @@
  * evidência); G8 não aceita `.md`; avisa chaves removidas. Nada disso muda o nível além do perfil.
  */
 
-import { readFileSync, existsSync, readdirSync, mkdirSync, writeFileSync, renameSync, lstatSync, openSync, fstatSync, readSync, closeSync, constants as fsConstants } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, mkdirSync, writeFileSync, renameSync, lstatSync, realpathSync, openSync, fstatSync, readSync, closeSync, constants as fsConstants } from 'node:fs';
 import { join, relative, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { lerGuarda, lerConfigOrigin, lerBaseDaEntrega, idPadraoDe, DENY_GUARDA, CHAVES_MORTAS, ORDEM_MODELO, PERFIS_MODELO, resolverPerfil, resolverModelo } from '../lib/config.mjs';
 import { diasEntre } from '../lib/datas.mjs';
@@ -87,6 +88,41 @@ try {
   baseEntregaErro = textoDoErro(e);
 }
 import { validarDb } from './db-template.mjs';
+
+/**
+ * GM-23 T11 (REQ-WKT-1, S7 a): pacotes de `package.json#workspaces` de `wt` cujo `require.resolve`, a partir de `wt`, cai FORA de `wt`
+ * (a worktree não tem `node_modules`: o resolver sobe até o do principal e acha o pacote lá). Só LÊ; nunca lança; nada é escrito nem linkado.
+ * Aceita `workspaces` em lista ou `{ packages }`; padrão literal ou terminado em `/*`. Pacote que não resolve em lugar nenhum não conta.
+ * Devolve linhas `workspaces: <nome> resolve fora da worktree (<caminho>)`.
+ */
+export function workspacesForaDaWorktree(wt) {
+  try {
+    const pj = JSON.parse(readFileSync(join(wt, 'package.json'), 'utf8'));
+    const ws = Array.isArray(pj?.workspaces) ? pj.workspaces : Array.isArray(pj?.workspaces?.packages) ? pj.workspaces.packages : [];
+    const dirs = [];
+    for (const p of ws) {
+      if (typeof p !== 'string' || p.startsWith('!')) continue;
+      const limpo = p.replace(/^\.\//, '').replace(/\/+$/, '');
+      if (limpo.endsWith('/*') && !limpo.slice(0, -2).includes('*')) {
+        const pai = limpo.slice(0, -2);
+        try { for (const n of readdirSync(join(wt, pai), { withFileTypes: true })) if (n.isDirectory()) dirs.push(join(pai, n.name)); } catch { /* pasta ausente */ }
+      } else if (!limpo.includes('*')) dirs.push(limpo);
+    }
+    const dentro = realpathSync(wt);
+    const req = createRequire(join(wt, 'package.json'));
+    const linhas = [];
+    for (const d of dirs) {
+      let nome;
+      try { nome = JSON.parse(readFileSync(join(wt, d, 'package.json'), 'utf8')).name; } catch { continue; }
+      if (typeof nome !== 'string' || nome === '') continue;
+      let achado = null;
+      for (const alvo of [`${nome}/package.json`, nome]) { try { achado = req.resolve(alvo); break; } catch { /* tenta o próximo */ } }
+      if (achado === null) continue;
+      if (achado !== dentro && !achado.startsWith(dentro + sep)) linhas.push(`workspaces: ${nome} resolve fora da worktree (${achado.endsWith(`${sep}package.json`) ? dirname(achado) : achado})`);
+    }
+    return linhas;
+  } catch { return []; }
+}
 
 /** Interruptor da máquina (`~/.claude/gabarito-autonomia.json`): a MESMA leitura da guarda (`lerAutonomia`), nunca uma cópia. `null` = guarda não carregou. */
 let lerInterruptor = null;
@@ -1095,6 +1131,24 @@ export const CHECKS = [
       return avisos.length
         ? { found: false, evidence: avisos.join('; ') }
         : { found: true, evidence: info ?? (Object.keys(modelos).length ? 'nenhum papel abaixo do recomendado' : `orquestracao.modelos vazio: ${valem}`) };
+    },
+  },
+  {
+    id: 'workspaces-na-worktree',
+    rule: 'REQ-WKT-1',
+    level: 'warn',
+    kind: 'scan',
+    label: 'worktrees do loop resolvem os pacotes do workspace dentro delas',
+    fix: 'a worktree não tem node_modules: o pacote do workspace resolve no do principal e o gate mede o código da base. Rode `npm install` na worktree ou use o contorno documentado — é aviso: não muda o nível nem quebra o CI',
+    detect: (ix) => {
+      const pasta = join(ix.root, '.harness', 'worktrees');
+      let nomes = [];
+      try { nomes = readdirSync(pasta, { withFileTypes: true }).filter((n) => n.isDirectory()).map((n) => n.name).sort(); } catch { /* sem worktrees */ }
+      const achados = [];
+      for (const n of nomes) for (const l of workspacesForaDaWorktree(join(pasta, n))) achados.push(`${n}: ${limpa(l, 400)}`);
+      return achados.length === 0
+        ? { found: true, evidence: nomes.length === 0 ? 'sem worktrees do loop' : `${nomes.length} worktree(s), nenhum pacote do workspace fora delas` }
+        : { found: false, evidence: achados.join('\n') };
     },
   },
   {

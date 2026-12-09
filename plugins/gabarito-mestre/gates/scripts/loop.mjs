@@ -88,7 +88,9 @@ import { contendaDeTask, entregasEmContenda, tirarContendaExterna } from '../dis
 import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, pousoAceitoSemMod } from '../dist/pouso-pendente.js';
 import { lerX, pedidoDeClear } from '../dist/pouso.js';
-import { temOnboarding } from './cartao-sessao.mjs';
+import { temOnboarding, textoOrigemCapacidade } from './cartao-sessao.mjs';
+import { workspacesForaDaWorktree } from './harness-doctor.mjs';
+import { lerCapacidade } from './capacidade.mjs';
 import { normalizarCaminho, validarPlano } from '../dist/plano.js';
 import { hashPergunta, projetarDecisoes, textoAncora, trechoDoReq } from '../dist/sombra.js';
 import { vigentes } from '../dist/diario-puro.js';
@@ -856,7 +858,9 @@ function abrir(c, plano, task) {
       { desfeito: restos.length === 0, branch, worktree: caminho, restos },
     );
   }
-  return { task, branch, base, worktree: caminho, tmpdir: tmp, env: { TMPDIR: tmp }, banco };
+  // GM-23 T11 (REQ-WKT-1, S7 a): só avisa pacote de workspace que resolve fora da worktree; nada é escrito nem linkado. Sem achado, a chave não existe.
+  const avisoWs = workspacesForaDaWorktree(caminho);
+  return { task, branch, base, worktree: caminho, tmpdir: tmp, env: { TMPDIR: tmp }, banco, ...(avisoWs.length > 0 ? { aviso: avisoWs } : {}) };
 }
 
 const caminhoAchados = (wt, rodada) => join(wt, TMP, `review-r${rodada}.md`);
@@ -1315,6 +1319,18 @@ export function slotsDaCapacidade(raiz, rodar = (args, opts) => spawnSync(proces
   return { slots: j.slots, aviso: avisos.length > 0 ? avisos.join('; ') : null };
 }
 
+/**
+ * GM-23 T11 (REQ-CAP-1): de onde saíram os slots, pela MESMA leitura do cartão de sessão (`lerCapacidade(raiz).origem`, `cartao-sessao.mjs:284`),
+ * no mesmo texto que o cartão põe depois de `capacidade.json: `. Sem suíte e data registradas é "sem calibração" (nunca "calibrado com" inventado).
+ */
+function origemDosSlots(raiz) {
+  // o mesmo hostname com que `capacidade.mjs --medido` calculou os slots (GABARITO_CAP_HOSTNAME só existe nos testes)
+  const lido = lerCapacidade(raiz, process.env.GABARITO_CAP_HOSTNAME || undefined);
+  if (lido.origem) return textoOrigemCapacidade(lido.origem);
+  const motivo = lido.aviso ?? 'capacidade.json sem suite e data de calibração';
+  return motivo.startsWith('sem calibração') ? motivo : `sem calibração: ${motivo}`;
+}
+
 function sinaisDe(c, cfg, eventos, flags) {
   const aviso = [];
   const loopBruto = cfg?.loop;
@@ -1371,7 +1387,7 @@ function sinaisDe(c, cfg, eventos, flags) {
 
   const percent = percentDaSessao(c.raiz, flags.sessao, Date.now(), eventos);
   // `podePousar`: o pouso sem mod é `loop.mjs pousar` (REQ-POU-3); a skill o executa quando `proxima` devolve `pousar` (GM-14 FIEL-14 c).
-  return { sinais: { slots, percent, x, pausado, vivos, tokens, tetoTokens, podePousar: true }, aviso };
+  return { sinais: { slots, percent, x, pausado, vivos, tokens, tetoTokens, podePousar: true }, aviso, slotsOrigem: origemDosSlots(c.raiz) };
 }
 
 const CONTEXTO_VALIDADE_MS = 120_000;
@@ -1564,7 +1580,7 @@ function proxima(c, plano, flags) {
   for (const e of ce.erros) avisoOrigin.push(`entrega: ${e}`);
   const pol = politicaEfetiva(ce, plano.politica_entrega);
   if (!pol.ok) throw new Falha(pol.erro, pol.mensagem);
-  const { sinais, aviso } = sinaisDe(c, cfg, eventos, flags);
+  const { sinais, aviso, slotsOrigem } = sinaisDe(c, cfg, eventos, flags);
   aviso.push(...avisoOrigin);
   if (cfg === null) aviso.push('harness.config.json ausente');
   // FIEL-14 e: a regra única (`pouso-pendente.ts`), a mesma que o painel passa a `dependeDe`.
@@ -1600,7 +1616,7 @@ function proxima(c, plano, flags) {
   // GM-15 T36 (emendas 22 l.4 e 24 m.2): a task no teto sai com a OFERTA da liberação à Sombra (ou o porquê de não haver): a pergunta só é oferecida sem freio e com a flag ligada.
   const acaoFinal = acao.tipo === 'parar' && acao.motivo === 'teto_rodadas' && typeof acao.task === 'string'
     ? { ...acao, liberacao: ofertaDeLiberacao(c, plano, eventos, acao.task, cfgLote, aviso) } : acao;
-  return { acao: acaoFinal.tipo === 'despachar' ? { ...acaoFinal, itens: acaoFinal.itens.map((i) => enriquecer(c, plano, eventos, i, aviso, extra)) } : acaoFinal, lote, sinais, ...(aviso.length ? { aviso } : {}) };
+  return { acao: acaoFinal.tipo === 'despachar' ? { ...acaoFinal, itens: acaoFinal.itens.map((i) => enriquecer(c, plano, eventos, i, aviso, extra)) } : acaoFinal, lote, sinais, slots_origem: slotsOrigem, ...(aviso.length ? { aviso } : {}) };
 }
 
 /** A versão do plugin instalado (o `package.json` dos gates, a mesma do plugin.json); ilegível ⇒ undefined (o item sai sem versão). */

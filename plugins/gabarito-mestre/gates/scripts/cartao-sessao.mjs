@@ -314,6 +314,9 @@ export function coletar(cwd, pluginRoot, opts = {}) {
 
 // ────────────────────────────────────────────────────────────── cartão
 
+/** GM-23 T11: o fragmento da origem dos slots, fonte única do cartão e do `proxima` (`origem` = `lerCapacidade().origem`, `{ suite, em }`). */
+export const textoOrigemCapacidade = (origem) => `calibrado com ${origem.suite} em ${origem.em}`;
+
 export function montarCartao(ctx) {
   if (!ctx || ctx.semOnboarding) return [LINHA_SEM_ONBOARDING];
   const L = [];
@@ -344,7 +347,7 @@ export function montarCartao(ctx) {
     L.push('PBI: (b) não inferido — branch fora de branchPadrao/branchWorktree');
   }
 
-  L.push(`Em voo: ${ctx.emVoo} PBI · worktrees vivos: ${ctx.worktrees ?? '?'} · slots: ${ctx.capacidade.slots} (${ctx.capacidade.motivo})${ctx.capacidadeOrigem ? ` · capacidade.json: calibrado com ${ctx.capacidadeOrigem.suite} em ${ctx.capacidadeOrigem.em}` : ''}`);
+  L.push(`Em voo: ${ctx.emVoo} PBI · worktrees vivos: ${ctx.worktrees ?? '?'} · slots: ${ctx.capacidade.slots} (${ctx.capacidade.motivo})${ctx.capacidadeOrigem ? ` · capacidade.json: ${textoOrigemCapacidade(ctx.capacidadeOrigem)}` : ''}`);
 
   const dr = ctx.doctor;
   L.push(dr.nivel === null || dr.nivel === undefined ? `Doctor: ${dr.fonte}` : `Doctor: nível ${dr.nivel} medido · declarado ${dr.declarado ?? '(não declarado)'} (${dr.fonte})`);
