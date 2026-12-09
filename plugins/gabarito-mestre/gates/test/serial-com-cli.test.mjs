@@ -241,7 +241,7 @@ describe('serial_com no painel real', () => {
   });
 });
 
-// GM-23 review final r1 MAJOR-1 (emenda 9): a contenda sai ANTES do corte de slots, no `proxima`, no Stop e no painel (a mesma função, `acaoComContenda`).
+// GM-23 review final r1 MAJOR-1 (emenda 9): a contenda sai ANTES do corte de slots, no `proxima`, no Stop e no painel (a mesma função, `acaoDespachavel`).
 // Com 1 slot (o padrão sem calibração) e [T2 segurada, T1 livre], cortar antes tira a T1 e sobra só a segurada: `esperar contenda_externa` com T1 livre,
 // e o Stop (que pede T1) acaba em `loop.parar sem_progresso` (M28). Mutação: no `proxima`, cortar aos slots antes da contenda ⇒ os 2 casos caem.
 describe('serial_com com 1 slot: contenda antes do corte', () => {

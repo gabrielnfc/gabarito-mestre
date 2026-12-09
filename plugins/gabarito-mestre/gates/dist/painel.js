@@ -229,15 +229,18 @@ export function tirarContendaExterna(plano       , acao          , leituras     
 }
 
 /**
- * GM-23 review final r1 MAJOR-1 (emenda 9, REQ-PLN-2): a regra ÚNICA de `proxima`, Stop e painel. A contenda sai ANTES do corte de slots: calcula a ação sem
- * corte (capacidade = nº de tasks), tira as seguradas por `serial_com` e só então corta aos slots reais (`sinais.slots - sinais.vivos`). Cortar antes perderia a
- * task livre atrás da segurada (`esperar contenda_externa` com task despachável: a parada falsa M28). Sem `leituras` (o mod sem adaptador) a contenda não se aplica.
- * Quando a ação real não é `despachar` (inclusive `esperar sem slot livre`), ela vale como está: a contenda só tira itens de um despacho.
+ * GM-23 review final r1 MAJOR-1 (emenda 9, REQ-PLN-2): a regra ÚNICA de `proxima`, Stop e painel. Os filtros de despacho saem ANTES do corte de slots: calcula
+ * a ação sem corte (capacidade = nº de tasks), aplica `filtro` (o `proxima` passa o de não executáveis, REQ-MIG-1 da GM-21; o Stop e o painel não o têm na fonte),
+ * tira as seguradas por `serial_com` e só então corta aos slots reais (`sinais.slots - sinais.vivos`). Cortar antes perderia a task livre atrás da filtrada
+ * (`esperar` com task despachável: a parada falsa M28). Sem `leituras` (o mod sem adaptador) a contenda não se aplica.
+ * Quando a ação real não é `despachar` (inclusive `esperar sem slot livre`), ela vale como está: os filtros só tiram itens de um despacho.
  */
-export function acaoComContenda(plano       , eventos                                   , sinais                                   , leituras                            , aviso          )           {
+export function acaoDespachavel(plano       , eventos                                   , sinais                                   , leituras                            , aviso          , filtro                               )           {
   const real = proximaAcao(plano, eventos, sinais);
-  if (real.tipo !== 'despachar' || leituras === undefined) return real;
-  const semCorte = tirarContendaExterna(plano, proximaAcao(plano, eventos, { ...sinais, slots: sinais.vivos + plano.tasks.length }), leituras, aviso);
+  if (real.tipo !== 'despachar' || (leituras === undefined && filtro === undefined)) return real;
+  const cheia = proximaAcao(plano, eventos, { ...sinais, slots: sinais.vivos + plano.tasks.length });
+  const filtrada = filtro === undefined ? cheia : filtro(cheia);
+  const semCorte = leituras === undefined ? filtrada : tirarContendaExterna(plano, filtrada, leituras, aviso);
   if (semCorte.tipo !== 'despachar') return semCorte;
   return { ...semCorte, itens: semCorte.itens.slice(0, Math.max(0, sinais.slots - sinais.vivos)) };
 }
@@ -1264,8 +1267,8 @@ function projetarNovo(plano              , eventos                 , entrada    
   let acaoLoop                                        = null;
   if (comLoop && ord !== null) {
     try {
-      // emenda 9: a task segurada por `serial_com` não é a próxima (`acaoComContenda`, a mesma regra do `proxima` e do Stop)
-      acaoLoop = acaoComContenda(p, ord, { ...SINAIS_NEUTROS, slots: Math.max(1, p.tasks.length), podePousar: true, pousoPendente: clear.pendente }, entrada.leiturasOutras, []);
+      // emenda 9: a task segurada por `serial_com` não é a próxima (`acaoDespachavel`, a mesma regra do `proxima` e do Stop)
+      acaoLoop = acaoDespachavel(p, ord, { ...SINAIS_NEUTROS, slots: Math.max(1, p.tasks.length), podePousar: true, pousoPendente: clear.pendente }, entrada.leiturasOutras, []);
     } catch { acaoLoop = null; }
   }
   const med = entrada.medicaoPouso;

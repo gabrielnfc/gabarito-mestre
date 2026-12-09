@@ -229,15 +229,18 @@ export function tirarContendaExterna(plano: Plano, acao: AcaoLoop, leituras: Lei
 }
 
 /**
- * GM-23 review final r1 MAJOR-1 (emenda 9, REQ-PLN-2): a regra ÚNICA de `proxima`, Stop e painel. A contenda sai ANTES do corte de slots: calcula a ação sem
- * corte (capacidade = nº de tasks), tira as seguradas por `serial_com` e só então corta aos slots reais (`sinais.slots - sinais.vivos`). Cortar antes perderia a
- * task livre atrás da segurada (`esperar contenda_externa` com task despachável: a parada falsa M28). Sem `leituras` (o mod sem adaptador) a contenda não se aplica.
- * Quando a ação real não é `despachar` (inclusive `esperar sem slot livre`), ela vale como está: a contenda só tira itens de um despacho.
+ * GM-23 review final r1 MAJOR-1 (emenda 9, REQ-PLN-2): a regra ÚNICA de `proxima`, Stop e painel. Os filtros de despacho saem ANTES do corte de slots: calcula
+ * a ação sem corte (capacidade = nº de tasks), aplica `filtro` (o `proxima` passa o de não executáveis, REQ-MIG-1 da GM-21; o Stop e o painel não o têm na fonte),
+ * tira as seguradas por `serial_com` e só então corta aos slots reais (`sinais.slots - sinais.vivos`). Cortar antes perderia a task livre atrás da filtrada
+ * (`esperar` com task despachável: a parada falsa M28). Sem `leituras` (o mod sem adaptador) a contenda não se aplica.
+ * Quando a ação real não é `despachar` (inclusive `esperar sem slot livre`), ela vale como está: os filtros só tiram itens de um despacho.
  */
-export function acaoComContenda(plano: Plano, eventos: Parameters<typeof proximaAcao>[1], sinais: Parameters<typeof proximaAcao>[2], leituras: LeiturasOutras | undefined, aviso: string[]): AcaoLoop {
+export function acaoDespachavel(plano: Plano, eventos: Parameters<typeof proximaAcao>[1], sinais: Parameters<typeof proximaAcao>[2], leituras: LeiturasOutras | undefined, aviso: string[], filtro?: (acao: AcaoLoop) => AcaoLoop): AcaoLoop {
   const real = proximaAcao(plano, eventos, sinais);
-  if (real.tipo !== 'despachar' || leituras === undefined) return real;
-  const semCorte = tirarContendaExterna(plano, proximaAcao(plano, eventos, { ...sinais, slots: sinais.vivos + plano.tasks.length }), leituras, aviso);
+  if (real.tipo !== 'despachar' || (leituras === undefined && filtro === undefined)) return real;
+  const cheia = proximaAcao(plano, eventos, { ...sinais, slots: sinais.vivos + plano.tasks.length });
+  const filtrada = filtro === undefined ? cheia : filtro(cheia);
+  const semCorte = leituras === undefined ? filtrada : tirarContendaExterna(plano, filtrada, leituras, aviso);
   if (semCorte.tipo !== 'despachar') return semCorte;
   return { ...semCorte, itens: semCorte.itens.slice(0, Math.max(0, sinais.slots - sinais.vivos)) };
 }
@@ -1098,7 +1101,7 @@ export type EntradaNova = EntradaPainel & {
   ultima?: { id: string; estado: string | null } | null;
   /** GM-15 T33 (emenda 5): a medição do pouso, a MESMA do `loop.mjs proxima` (`medicaoDoPouso`): a leitura própria da sessão que pergunta, fresca até 120 s. Ausente ⇒ regra sem mod. */
   medicaoPouso?: Medicao;
-  /** GM-23 T9 (emenda 9): os diários das entregas citadas em `serial_com` (o adaptador lê; a regra é `acaoComContenda`). Ausente ⇒ a contenda não se aplica (o mod). */
+  /** GM-23 T9 (emenda 9): os diários das entregas citadas em `serial_com` (o adaptador lê; a regra é `acaoDespachavel`). Ausente ⇒ a contenda não se aplica (o mod). */
   leiturasOutras?: LeiturasOutras;
   /** GM-15 T8 (REQ-ENT-1 d): a entrega encerrada que o painel mostra (de `entregueDe`) e a próxima (de `proximaEntrega`). Ausente ⇒ nenhuma. */
   entregue?: Entregue | null;
@@ -1264,8 +1267,8 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
   let acaoLoop: ReturnType<typeof proximaAcao> | null = null;
   if (comLoop && ord !== null) {
     try {
-      // emenda 9: a task segurada por `serial_com` não é a próxima (`acaoComContenda`, a mesma regra do `proxima` e do Stop)
-      acaoLoop = acaoComContenda(p, ord, { ...SINAIS_NEUTROS, slots: Math.max(1, p.tasks.length), podePousar: true, pousoPendente: clear.pendente }, entrada.leiturasOutras, []);
+      // emenda 9: a task segurada por `serial_com` não é a próxima (`acaoDespachavel`, a mesma regra do `proxima` e do Stop)
+      acaoLoop = acaoDespachavel(p, ord, { ...SINAIS_NEUTROS, slots: Math.max(1, p.tasks.length), podePousar: true, pousoPendente: clear.pendente }, entrada.leiturasOutras, []);
     } catch { acaoLoop = null; }
   }
   const med = entrada.medicaoPouso;

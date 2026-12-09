@@ -84,7 +84,7 @@ import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas
 import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
 import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
-import { acaoComContenda, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
+import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
 import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, pousoAceitoSemMod } from '../dist/pouso-pendente.js';
 import { lerX, pedidoDeClear } from '../dist/pouso.js';
@@ -1537,7 +1537,7 @@ function ofertaDeLiberacao(c, plano, eventos, task, cfgLote, aviso) {
 }
 
 /**
- * GM-23 T9 (REQ-PLN-2, #58, S19, emenda 9): o adaptador da contenda `serial_com`. A regra é `dist/painel.js` (`contendaDeTask`, `tirarContendaExterna` via `acaoComContenda`, a MESMA do Stop e do painel);
+ * GM-23 T9 (REQ-PLN-2, #58, S19, emenda 9): o adaptador da contenda `serial_com`. A regra é `dist/painel.js` (`contendaDeTask`, `tirarContendaExterna` via `acaoDespachavel`, a MESMA do Stop e do painel);
  * aqui só a leitura (estrita, só leitura) do diário de cada entrega citada: sem `events.*` ⇒ `ausente`; ilegível ⇒ `ilegivel`; senão os eventos.
  */
 export function leiturasOutras(raiz, plano) {
@@ -1594,11 +1594,12 @@ function proxima(c, plano, flags) {
   // O PEDIDO de /clear ao dono não muda (`pedidoDeClear`, D-P13).
   const aceito = pousoAceitoSemMod(eventos, onboarding, medicao);
   // Adiamento NUNCA solta o pendente (r.9, C4): `adiado` implica pendente, então no teto nada novo despacha (nem revisor); só o `pousar` vira espera.
-  // GM-23 review final r1 MAJOR-1 (emenda 9): a contenda `serial_com` sai ANTES do corte de slots (`acaoComContenda`, a regra única do Stop e do painel).
-  const acaoNucleo = acaoComContenda(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito }, leiturasOutras(c.raiz, plano), aviso);
+  // GM-23 review final r1 MAJOR-1 (emenda 9): a contenda `serial_com` e (GM-21 T3, REQ-MIG-1) a task com problema de plano saem ANTES do corte de slots
+  // (`acaoDespachavel`, a regra única do Stop e do painel). O aviso diz por que a task não executável não foi despachada. O `proximaAcao` puro não muda.
+  const acaoNucleo = acaoDespachavel(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito }, leiturasOutras(c.raiz, plano), aviso,
+    (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, aviso));
   const acaoDoPouso = (clear.adiado || aceito) && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: clear.adiado ? 'pouso_adiado' : 'pouso_pendente' } : acaoNucleo;
-  // GM-21 T3 (REQ-MIG-1): task com problema de plano não é despachada; o aviso diz por que. O `proximaAcao` puro (e o painel) não muda.
-  const acao = tirarNaoExecutaveis(c, plano, eventos, cfg, acaoDoPouso, aviso);
+  const acao = acaoDoPouso;
   if (acao.tipo === 'parar' && acao.motivo === 'diario_invalido') {
     throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)', { acao, sinais });
   }

@@ -13,7 +13,7 @@ import { trilhaDe } from '../dist/trilha.js';
 import { estadoDe as estadoNucleo, ordenar as ordenarNucleo } from '../dist/loop.js';
 import { coberturaDoOrquestrador } from '../dist/painel-equipe.js';
 import * as diario from '../dist/diario.js';
-import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs } from './_loop-cli-helpers.mjs';
+import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, CAPACIDADE_PADRAO } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
   const PAINEL_CLI = join(AQUI, '..', 'scripts', 'painel.mjs');
@@ -1616,6 +1616,21 @@ describe('GM-21 T3: plano executável conferido antes do abrir e do proxima (REQ
     const c = semCfg.cli(['proxima', '--vivos', '0']);
     assert.deepEqual(c.j.acao, { tipo: 'esperar', motivo: 'plano_nao_executavel' });
     assert.ok(c.j.aviso.some((a) => a.includes('gates.suites')), JSON.stringify(c.j.aviso));
+  });
+
+  // GM-23 review final r1 (achado no caminho do MAJOR-1): o filtro de não executáveis roda ANTES do corte de slots (`acaoDespachavel`, a mesma função da contenda).
+  // Com 1 slot e a inválida na frente, cortar antes tirava a válida e dava `esperar plano_nao_executavel` com T2 livre. Mutação: filtro depois do corte ⇒ cai.
+  test('proxima-tira-invalida-1-slot: [T1 inválida, T2 válida] com 1 slot ⇒ despacha T2; o aviso traz a T1', () => {
+    const amb = ambiente({
+      config: { ...CONFIG_PADRAO, loop: { slots: 1 } },
+      capacidade: { ...CAPACIDADE_PADRAO, slots_max: 1 },
+      plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'], mutacoes: 'mutar X' }, { id: 'T2', deps: [], arquivos: ['src/t2.txt'] }]),
+    });
+    const r = amb.cli(['proxima', '--vivos', '0']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.acao.tipo, 'despachar', JSON.stringify(r.j.acao));
+    assert.deepEqual(r.j.acao.itens.map((i) => i.task), ['T2']);
+    assert.ok(r.j.aviso.some((a) => a.includes('T1') && a.includes('mutacoes')), JSON.stringify(r.j.aviso));
   });
 
   test('proxima-config-ausente-conta-como-sem-suites (emenda 8, DT4): sem harness.config.json o proxima tira a task, avisa gates.suites e espera; o abrir recusa', () => {

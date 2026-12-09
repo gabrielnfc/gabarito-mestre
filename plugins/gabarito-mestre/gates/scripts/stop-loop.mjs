@@ -605,7 +605,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   } catch (e) {
     falhaAcao = aviso(`Loop: proximaAcao falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);
   }
-  // GM-23 T9 (emenda 9, REQ-PLN-2) + review final r1 MAJOR-1: a MESMA contenda `serial_com` do `loop.mjs proxima` e do painel (`acaoComContenda`, dist/painel.js):
+  // GM-23 T9 (emenda 9, REQ-PLN-2) + review final r1 MAJOR-1: a MESMA contenda `serial_com` do `loop.mjs proxima` e do painel (`acaoDespachavel`, dist/painel.js):
   // calcula sem corte, tira a segurada e só então corta ao slot. Task segurada por outra entrega não é despachável: `esperar contenda_externa` não dá `block` e não conta `sem_progresso`.
   if (acao?.tipo === 'despachar') {
     const dpc = await carregar('painel');
@@ -613,7 +613,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
       // A leitura é a do `proxima` (`leiturasOutras` do loop.mjs, `lerDiarioEstrito`): hash quebrado ⇒ ilegível ⇒ segura (falha fechada).
       try {
         const { leiturasOutras } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
-        acao = dpc.mod.acaoComContenda(plano, eventos, sinaisStop, leiturasOutras(raiz, plano), []);
+        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, leiturasOutras(raiz, plano), []);
       } catch { /* falha aberta deliberada do Stop: erro interno não bloqueia a sessão; a ação de sempre */ }
     }
   }
