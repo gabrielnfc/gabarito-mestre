@@ -473,7 +473,8 @@ check "texto-nom: os casos de NOM-1 de texto-nom.test.sh passam (rc 0)" 'bash "$
 # GM-21 T3 (REQ-MIG-3, M12): o formato do plano.json está escrito em fluxo.md (§4.5) e a skill do loop aponta para ele
 echo "── GM-21 T3: campos da task do plano.json em fluxo.md"
 check "fluxo.md §4.5: cita teste_afetado, o formato de mutacoes com exemplo e plano_nao_executavel" 'grep -qF "teste_afetado" "$F" && grep -qF "{nome, arquivo, de, para, teste, cwd?}" "$F" && grep -qF "plano_nao_executavel" "$F"' "fluxo.md sem teste_afetado, sem {nome, arquivo, de, para, teste, cwd?} ou sem plano_nao_executavel"
-check "fluxo.md §4.5: o exemplo de mutacoes e de teste_afetado está lá (campo = valor)" 'grep -qF "\"teste_afetado\": \"npx vitest run" "$F" && grep -qF "\"mutacoes\": \".harness/entregas/" "$F"' "exemplo de mutacoes ou de teste_afetado ausente"
+check "fluxo.md §4.5: o exemplo de mutacoes e de teste_afetado está lá (campo = valor)" 'grep -qF "\"teste_afetado\": \"npx vitest run" "$F" && grep -qF "\"mutacoes\": \"test/mutacoes/" "$F"' "exemplo de mutacoes ou de teste_afetado ausente"
+check "fluxo.md §4.5 (GM-23 T7): mutacoes fora de .harness/, no escopo e no git; o exemplo antigo em .harness/entregas/ saiu" '! grep -qF "mutacoes-T1.json" "$F" && ! grep -qF "\"mutacoes\": \".harness/" "$F" && grep -qF "fora de `.harness/`" "$F" && grep -qF "git show <sha>:<caminho>" "$F"' "fluxo.md ainda manda gravar mutacoes em .harness/ ou não diz fora de .harness/ + git show"
 check "SKILL.md do loop: 1 linha com o ponteiro para fluxo.md §4.5" 'grep -qF "reference/fluxo.md" "$P/skills/gabarito-loop/SKILL.md" && grep -qF "§4.5" "$P/skills/gabarito-loop/SKILL.md"' "skill do loop sem o ponteiro para fluxo.md §4.5"
 
 # GM-21 T10 (REQ-MUT-1, DT14, MU1-a): mutação de SQL de migration sem tipo novo; a regra central e as 2 formas ficam escritas em gates.md

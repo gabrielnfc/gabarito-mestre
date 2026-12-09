@@ -65,6 +65,23 @@ describe('conferirExecutavel (pura sobre o disco)', () => {
     }
   });
 
+  test('mutacoes-ausentes-no-escopo-passam (GM-23 T7): arquivo .json ainda inexistente dentro do escopo (exato, pasta, pasta que não existe) não recusa; fora do escopo, prefixo sem barra, ../ e texto livre seguem recusando', () => {
+    const raiz = raizNova();
+    mkdirSync(join(raiz, 'test'));
+    const rot = (arquivos, mutacoes) => conferir(raiz, { arquivos, mutacoes }).problemas.map((p) => p.codigo);
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes/T1.json'], 'test/mutacoes/T1.json'), [], 'exato');
+    assert.deepEqual(rot(['src/a.txt', 'test'], 'test/mutacoes/T1.json'), [], 'pasta existente');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes'], 'test/mutacoes/T1.json'), [], 'pasta que a task cria');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes'], './test/../test/mutacoes/T1.json'), [], 'caminho não normalizado');
+    assert.deepEqual(rot(['src/a.txt'], 'test/mutacoes/T1.json'), ['mutacoes_inexistente'], 'fora do escopo');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutaco'], 'test/mutacoes/T1.json'), ['mutacoes_inexistente'], 'prefixo sem barra');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes'], 'test/mutacoes/T1.txt'), ['mutacoes_texto_livre'], 'só .json nasce com a task');
+    assert.deepEqual(rot(['src/a.txt', '..'], '../fora.json'), ['mutacoes_fora_da_raiz'], 'fora da raiz nunca');
+    // Existente no escopo: o conteúdo continua conferido.
+    writeFileSync(join(raiz, 'test', 'm.json'), '[]');
+    assert.deepEqual(rot(['src/a.txt', 'test/m.json'], 'test/m.json'), ['mutacoes_vazia']);
+  });
+
   test('mutacoes-nao-texto: número, lista, vazio', () => {
     for (const v of [3, ['a.json'], '']) {
       const r = conferir(raizNova(), { mutacoes: v });
