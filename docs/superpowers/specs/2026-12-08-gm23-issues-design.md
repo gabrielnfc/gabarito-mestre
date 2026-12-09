@@ -391,6 +391,7 @@ O dono libera a órfã em voo. **N4 (Sombra, `sombra-teto-spec.md` §2): o `/lib
 - Fixam o antigo: `test/plano.test.ts` (forma do plano; só acrescenta) e `test/plano-executavel.test.mjs`.
 - P9: 2 diários reais com `loop.mjs` real em cada entrega, em `test/serial-com-cli.test.mjs` (novo).
 
+- Emenda 9 (costura, princípio da l.15 e da REQ-POU-2 l.162): o Stop (`gates/scripts/stop-loop.mjs`) e o painel (`gates/src/painel.ts`) aplicam a MESMA contenda `serial_com` do `proxima`, por uma função só reusada: com a task segurada por `contenda_externa`, o Stop não dá `block` mandando despachá-la nem conta `sem_progresso` (M28), e o painel não a mostra como próxima. Regressão: com a task da outra entrega integrada, fora ou nunca iniciada, o Stop volta a dar `block` para a task; com outra task despachável, o `block` continua para ela. Teste com o `stop-loop.mjs` real e 2 diários. `skills/gabarito-loop/SKILL.md` cita `esperar{contenda_externa}` (≤ 80 linhas).
 **REQ-SEG-1 Credencial em URL sem falso positivo em JSON (#42) (D-23-5).** `gates/scripts/gate-task.mjs:32`.
 - Dado a linha `{"base":"https://exemplo.dev","conta":"teste@exemplo.dev"}` adicionada fora de teste, Quando o gate roda, Então não acusa segredo (M14).
 - Dado `https://user:pass@host`, `postgres://u:p@db.local.exemplo:5432/x` ou a URL com credencial dentro de JSON (`{"url":"https://u:p@host"}`), Então acusa (regressão).
