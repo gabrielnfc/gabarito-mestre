@@ -2,7 +2,7 @@
 
 Iniciativa: não vinculado · Epic: não vinculado (regra da GM-19, D-G39, herdada) · PBI: GM-24 (Enabler) · Versão: **2.6.0 (REQ-VRS-1)** · Data: 2026-12-09 · Base: `main` 92e3eeb7 (plugin 2.5.0) · Branch: `enabler/GM-24-aviso-update`
 
-**STATUS: r1, redação. Nada foi executado.**
+**STATUS: r2. A r2 fecha as 3 lacunas do builder check com decisões do orquestrador (T1 depende da T0-Q5; o doctor obedece aos interruptores do cartão; T0 inconclusiva ⇒ caminho conservador). Nada foi executado.**
 - **O que o sistema faz hoje:** a tabela "Fatos medidos".
 - **O que está escrito que fará:** tudo a partir de "Decisões do dono".
 
@@ -105,6 +105,7 @@ Regras transversais (iguais às da GM-23):
 - O cartão lê `installed_plugins.json` em `join(dirConfigClaude(), 'plugins', 'installed_plugins.json')`. `opts.installedPlugins` e `GABARITO_INSTALLED_PLUGINS` seguem com precedência (os testes dependem disso).
 - `uso-subagent.mjs` aceita transcript dentro de `realpath(join(dirConfigClaude(), 'projects'))`, com a mesma regra de separador.
 - **`lerAutonomia` (`guarda.ts:338`) NÃO muda (c).** O arquivo é do gabarito, não do Claude Code, e está documentado como interruptor **da máquina** (`harness-doctor.mjs:127`, `:1700`). Movê-lo por conta muda quem liga a autonomia, e isso é regra de permissão. Fica em "Fora de escopo", com gatilho.
+- **Fonte da pasta depende da T0-Q5 (decisão do orquestrador):** CONFIRMADA ⇒ o env, como acima; REFUTADA ou inconclusiva ⇒ o plano B da T0 (pasta derivada do `transcript_path` do stdin). A T1 só começa depois da T0, e as REQ-UPD-2, UPD-3 e UPD-5 (T2, T3, T5) usam a mesma `dirConfigClaude`, sem 2ª regra. No plano B, os cenários abaixo trocam "env" por "`transcript_path` sob `<tmp>/cfg-b/projects/`".
 - Dado `CLAUDE_CONFIG_DIR=<tmp>/cfg-b` com `installed_plugins.json` que tem `superpowers@x`, e um `HOME` cujo `.claude/plugins/installed_plugins.json` não tem o superpowers, Quando `coletar` roda sem `opts.installedPlugins`, Então `superpowers` = `presente (c)`.
 - Dado `CLAUDE_CONFIG_DIR` vazio ou relativo, Então vale `HOME/.claude` (regressão).
 - Dado `CLAUDE_CONFIG_DIR=<tmp>/cfg-b` e transcript em `<tmp>/cfg-b/projects/p/x.jsonl`, Quando o hook `SubagentStop` roda, Então grava `custo.medicao`. O mesmo transcript sob `HOME/.claude/projects` **não** vale com `CLAUDE_CONFIG_DIR` definido.
@@ -191,12 +192,14 @@ Regras transversais (iguais às da GM-23):
 - **Sem rede própria (decidido aqui, (c)):** o doctor lê o mesmo cache da REQ-UPD-1 e **não** dispara refresh.
   - Motivo: o doctor roda no CI do consumidor e no `instalar.sh`. Rede ali deixa o CI dependente do GitHub e do rate limit compartilhado do runner, e o doctor mede o repo, não a internet.
   - O cache que o cartão renova chega ao doctor na mesma máquina. No CI não há cache, e o item diz isso.
+- **Mesmos interruptores do cartão (decisão do orquestrador):** com `GABARITO_AVISO_UPDATE=0`, o item dá `found: true` com `não conferido: aviso desligado`, não falha e não lê o cache. `GABARITO_CACHE_RELEASE` definido ⇒ lê esse caminho, e não o padrão.
+- Os testes do doctor e os goldens que rodam o doctor ou o onboarding (s6, `golden-perguntas`, `harness-doctor-*`) rodam com o aviso desligado, para não depender da máquina. A T2 liga isso na suíte e vem antes da T4.
 - Sem cache, `ultima: null`, sem `plugin.json` ao lado (cópia em `tools/gabarito-gates`, F15) ou instalação não identificada ⇒ `found: true`, com `evidence` dizendo `não conferido: <motivo>`. Falha não acusa nada.
 - Atrás ⇒ `found: false`, com `evidence` `em uso <v> · última <u> (cache de <h> h)` e `fix` com o comando da REQ-UPD-2. Junta `outras N instalações nesta conta atrás da <u>` e até 3 delas (escopo e `projectPath`), mais quantas têm `projectPath` que não existe mais. Os caminhos passam pelo `limpa()` do doctor.
 - Dado o cache com 2.6.0 e a instalação em uso 2.5.0 user, mais 2 project na 2.4.0 (1 com `projectPath` inexistente), Então `found: false`, a evidência cita as 2 e `1 com projectPath inexistente`, e o rc do doctor não muda.
 - Dado `CI=1` sem cache, Então `found: true`, `não conferido: sem cache de release`.
-- Reproduz: `doctor-plugin-atras`, `doctor-outras-instalacoes`. Regressão: `doctor-sem-cache-nao-acusa`, `doctor-copia-tools-nao-acusa`, `doctor-atras-nao-muda-rc`, `doctor-nao-abre-rede` (servidor contador = 0).
-- Fixam o antigo: os testes que contam itens ou fixam a lista de `CHECKS`. O plano roda `git grep -n "CHECKS\|resultados.length" gates/test/harness-doctor-*.test.mjs`.
+- Reproduz: `doctor-plugin-atras`, `doctor-outras-instalacoes`. Regressão: `doctor-aviso-desligado`, `doctor-cache-pelo-env`, `doctor-sem-cache-nao-acusa`, `doctor-copia-tools-nao-acusa`, `doctor-atras-nao-muda-rc`, `doctor-nao-abre-rede` (servidor contador = 0).
+- Fixam o antigo: os testes que contam itens ou fixam a lista de `CHECKS`. O plano roda `git grep -n "CHECKS\|resultados.length" gates/test/harness-doctor-*.test.mjs`. Se o item novo mexer neles, entram também os goldens do doctor e do onboarding (`gates/test/fixtures/onboarding/s6-gabarito.json`, `golden-perguntas-2.0.0.json` e o teste s6), marcados "só fixture" (aviso desligado) ou "muda asserção", e a mudança de asserção é nomeada no commit.
 - Mutações: MU4-a (`level: 'fail'`) ⇒ cai `doctor-atras-nao-muda-rc`. MU4-b (sem cache ⇒ `found: false`) ⇒ cai `doctor-sem-cache-nao-acusa`.
 - P9: `harness-doctor.mjs --json` real, com o cache gravado pelo `aviso-update.mjs --renovar` real contra o servidor local.
 
@@ -249,8 +252,10 @@ Agente `gabarito-spike`, em config isolada (`CLAUDE_CONFIG_DIR` e `HOME` tempor�
 | Q2 | Ligar numa pasta de config (`CLAUDE_CONFIG_DIR=A`) liga também na outra (`B`)? | a `frase` da oferta não pede "repita na outra conta" | a `frase` pede "repita em cada pasta de config", e o README diz o mesmo |
 | Q3 | Onde se liga: (a) chave em `settings.json` de escopo user (qual chave exata, `extraKnownMarketplaces.<m>.autoUpdate`?); (b) só em settings managed; (c) só pela interface `/plugin` (e onde ela grava)? | (a) ⇒ REQ-UPD-5 na variante **T0-L1** (grava a chave medida com `--sim`) | (b) ou (c) ⇒ variante **T0-L2** (só instrui, com o caminho medido no `/plugin`); (b) ⇒ o README diz que o usuário comum não liga e fica o aviso |
 | Q4 | O auto-update exige o auto-updater do próprio Claude Code ligado (F11: `FORCE_AUTOUPDATE_PLUGINS=1` quando ele está desligado)? | o README cita a variável para quem desliga o auto-updater | nada muda |
-| Q5 | O hook `SessionStart` recebe `CLAUDE_CONFIG_DIR` no ambiente quando a sessão foi aberta com ele? | REQ-CFG-1 e REQ-UPD-2 como escritas | o prefixo sai de outra fonte medida na T0 (ex.: o caminho do transcript no stdin); sem fonte ⇒ o aviso **omite** o prefixo e diz "na pasta de config em uso", e o README explica |
+| Q5 | Os hooks (`SessionStart`, `SubagentStop`) recebem `CLAUDE_CONFIG_DIR` no ambiente quando a sessão foi aberta com ele? | REQ-CFG-1 e REQ-UPD-2 como escritas (`dirConfigClaude` lê o env) | **plano B (decisão do orquestrador):** `dirConfigClaude` deriva a pasta da conta do `transcript_path` do stdin do hook (o ancestral imediato de `projects/`), validado por `realpath` e pela existência de `plugins/installed_plugins.json` nessa pasta; sem `transcript_path` válido ⇒ `HOME/.claude`. Sem nenhuma fonte, o aviso **omite** o prefixo e diz "na pasta de config em uso", e o README explica. T3 e T5 herdam a fonte escolhida na T1, sem 2ª regra |
 | Q6 | Com `user` e `project` do gabarito no mesmo projeto, em versões diferentes, qual o `CLAUDE_PLUGIN_ROOT` do hook? | `project` vence (REQ-UPD-2 como escrita) | a ordem da REQ-UPD-2 se inverte (`user` vence), sem outra mudança |
+
+**Resposta inconclusiva (decisão do orquestrador):** pergunta da T0 sem veredito CONFIRMADA/REFUTADA vale o caminho conservador, sem esperar nova medição. A REQ-UPD-5 fica na variante **T0-L2** (só instrui, não grava setting). Na REQ-UPD-2, `project` vence `user`. Q1 ou Q2 inconclusiva ⇒ o texto e o README usam a frase do lado REFUTADA (a que promete menos). Q5 inconclusiva ⇒ plano B. A pergunta aberta é registrada em `docs/backlog.md` na T7. Só sobe ao dono se a variante conservadora não couber.
 
 O dono não precisa estar presente na T0. Ela não grava nada fora de `tmp` e `.claude-tmp/gm24/`.
 
@@ -275,24 +280,25 @@ O plano vem depois; isto é a decomposição sugerida (P19: os testes citados no
 | Task | REQs | Escopo (arquivos) | Depende de |
 |---|---|---|---|
 | T0 Spike | Q1 a Q6 | `.claude-tmp/gm24/` (não versionado) | — |
-| T1 Pasta de config | CFG-1 | `gates/lib/config-claude.mjs` (novo), `gates/scripts/cartao-sessao.mjs` (só `:288`), `gates/scripts/uso-subagent.mjs`, `gates/test/config-claude.test.mjs` (novo), `gates/test/uso-subagent.test.mjs`, `gates/test/cartao-sessao.test.mjs` (só o caso de `CLAUDE_CONFIG_DIR`) | — |
+| T1 Pasta de config | CFG-1 | `gates/lib/config-claude.mjs` (novo), `gates/scripts/cartao-sessao.mjs` (só `:288`), `gates/scripts/uso-subagent.mjs`, `gates/test/config-claude.test.mjs` (novo), `gates/test/uso-subagent.test.mjs`, `gates/test/cartao-sessao.test.mjs` (só o caso de `CLAUDE_CONFIG_DIR`) | T0 (Q5) |
 | T2 Release e comando | UPD-1, UPD-2 | `gates/scripts/aviso-update.mjs` (novo), `gates/test/aviso-update.test.mjs` (novo), `gates/package.json` (só `scripts.test*`: `GABARITO_AVISO_UPDATE=0`), `scripts/test/mod-test.sh` (idem) | T1 |
 | T3 Cartão | UPD-3 | `gates/scripts/cartao-sessao.mjs`, `gates/test/cartao-sessao.test.mjs`, `gates/test/cartao-aviso-update.test.mjs` (novo, P9 pelo `session-card.sh`), `hooks/test/sessao.test.mjs` (só fixture) | T1, T2, T0 (Q5, Q6) |
-| T4 Doctor | UPD-4 | `gates/scripts/harness-doctor.mjs`, `gates/test/harness-doctor-aviso-update.test.mjs` (novo), testes de contagem de `CHECKS` que o plano listar | T2 |
+| T4 Doctor | UPD-4 | `gates/scripts/harness-doctor.mjs`, `gates/test/harness-doctor-aviso-update.test.mjs` (novo), testes de contagem de `CHECKS` e goldens do doctor e do onboarding que o plano listar | T2 |
 | T5 Onboarding | UPD-5 | `gates/scripts/onboarding-autoupdate.mjs` (novo), `gates/scripts/onboarding.mjs` (despacho e uso), `skills/gabarito-instalar/SKILL.md`, `gates/test/onboarding-autoupdate.test.mjs` (novo), `gates/test/onboarding*.test.mjs` que fixam a lista de subcomandos | T0 (Q1 a Q4), T1 |
 | T6 README e instalador | UPD-6 | `README.md`, `scripts/instalar.sh`, `scripts/test/instalar.test.sh`, `scripts/test/texto.test.sh` (só a checagem da seção) | T0 |
-| T7 Versão | VRS-1 | `.claude-plugin/plugin.json`, `gates/package.json` (só `version`), `gates/test/package.test.mjs`, `scripts/test/texto.test.sh`, `CHANGELOG.md` | todas |
+| T7 Versão | VRS-1 | `.claude-plugin/plugin.json`, `gates/package.json` (só `version`), `gates/test/package.test.mjs`, `scripts/test/texto.test.sh`, `CHANGELOG.md`, `docs/backlog.md` (só as perguntas da T0 que ficaram inconclusivas) | todas |
 
 | Onda | Tasks | Por que não colidem |
 |---|---|---|
-| 0 | T0, T1 | T0 só mede; T1: `config-claude`, `uso-subagent`, `cartao-sessao.mjs:288` |
-| 1 | T2, T6 | T2: `aviso-update.*`, `package.json` (scripts), `mod-test.sh`. T6: `README.md`, `instalar.sh`, `instalar.test.sh`, `texto.test.sh` |
-| 2 | T3, T4, T5 | T3: `cartao-sessao.*`, `sessao.test`. T4: `harness-doctor.*`. T5: `onboarding*`, `SKILL.md`. Disjuntos |
-| 3 | T7 | manifestos, `CHANGELOG.md`, `texto.test.sh` (depois de T6), `package.json` (depois de T2) |
+| 0 | T0 | só mede |
+| 1 | T1, T6 | T1 (depois da T0-Q5): `config-claude`, `uso-subagent`, `cartao-sessao.mjs:288`. T6: `README.md`, `instalar.sh`, `instalar.test.sh`, `texto.test.sh` |
+| 2 | T2 | `aviso-update.*`, `package.json` (scripts), `mod-test.sh` |
+| 3 | T3, T4, T5 | T3: `cartao-sessao.*`, `sessao.test`. T4: `harness-doctor.*` e os goldens listados. T5: `onboarding*` (fora os goldens da T4), `SKILL.md`. Disjuntos |
+| 4 | T7 | manifestos, `CHANGELOG.md`, `docs/backlog.md`, `texto.test.sh` (depois de T6), `package.json` (depois de T2) |
 
-Donos em sequência: `cartao-sessao.mjs` e `cartao-sessao.test.mjs`: T1 → T3; `gates/package.json`: T2 → T7; `texto.test.sh`: T6 → T7.
+Donos em sequência: `cartao-sessao.mjs` e `cartao-sessao.test.mjs`: T1 → T3; `gates/package.json`: T2 → T7; `texto.test.sh`: T6 → T7. Se a T4 tocar um golden do onboarding, a T5 não o toca.
 
-Total: 8 tasks (T0 a T7), 4 ondas.
+Total: 8 tasks (T0 a T7), 5 ondas. Decisão do orquestrador: a T1 depende da T0 (Q5).
 
 ## Riscos
 
