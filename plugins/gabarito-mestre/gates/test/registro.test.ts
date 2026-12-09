@@ -110,6 +110,17 @@ describe('montarRegistro: seções', () => {
     assert.match(l2, /^- loop:2 · task T9 · x{240}… · medição: ls \| wc -l = 7$/, 'resposta curta: 240 caracteres e reticências');
   });
 
+  test('registro-sombra-fora-da-regra: com emenda_seq cita a emenda; sem ela aponta a âncora (task:<id> ou REQ), sem # vazio', () => {
+    const base = { pergunta_hash: HASH, resposta: 'sem fonte', arquivo: 'a.md', pergunta_enviesada: false, fora_da_regra: true };
+    const sem = corpo(montarRegistro('GM-13', [ev('loop', 2, 'decisao.sombra', { ...base, task: 'T2' }, t(2))], null), 'Decisões da Sombra')[0];
+    assert.match(sem, /fora da regra \(sem emenda ainda, âncora task:T2\)$/);
+    assert.ok(!sem.includes('#'), 'sem # vazio');
+    const semReq = corpo(montarRegistro('GM-13', [ev('loop', 2, 'decisao.sombra', { ...base, req: 'REQ-REG-1' }, t(2))], null), 'Decisões da Sombra')[0];
+    assert.match(semReq, /fora da regra \(sem emenda ainda, âncora REQ-REG-1\)$/);
+    const com = corpo(montarRegistro('GM-13', [ev('loop', 2, 'decisao.sombra', { ...base, req: 'REQ-REG-1', emenda_seq: 3 }, t(2))], null), 'Decisões da Sombra')[0];
+    assert.match(com, /fora da regra \(emenda #3\)$/);
+  });
+
   test('registro-dono-e-sombra-julgaram: cada emenda diz quem julgou (origem) e se aprovou ou rejeitou', () => {
     const l = corpo(r, 'Emendas');
     assert.equal(l.length, 2);

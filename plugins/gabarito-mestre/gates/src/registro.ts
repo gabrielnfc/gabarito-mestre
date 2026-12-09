@@ -76,7 +76,11 @@ export function montarRegistro(entrega: string, eventos: Evento[], specSha: stri
     const partes = [`- ${ref(e)} · ${ancora} · ${limpa(campo(d, 'resposta'))}`];
     if (Array.isArray(fontes)) partes.push(`fontes: ${fontes.map((f) => limpa(f, 200)).join(', ')}`);
     if (campo(d, 'medicao') !== undefined) partes.push(`medição: ${limpa(campo(d, 'medicao'), 200)}`);
-    if (campo(d, 'fora_da_regra') === true) partes.push(`fora da regra (emenda #${limpa(campo(d, 'emenda_seq'), 16)})`);
+    if (campo(d, 'fora_da_regra') === true) {
+      const seqE = campo(d, 'emenda_seq');
+      const rot = campo(d, 'req') !== undefined ? limpa(campo(d, 'req'), 64) : rotuloDaAncora({ task: limpa(campo(d, 'task'), 64) });
+      partes.push(seqE === undefined ? `fora da regra (sem emenda ainda, âncora ${rot})` : `fora da regra (emenda #${limpa(seqE, 16)})`);
+    }
     const subst = campo(d, 'substitui');
     if (subst !== undefined) partes.push(`substitui ${refDe(subst)}`);
     return partes.join(' · ');

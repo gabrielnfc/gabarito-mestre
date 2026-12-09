@@ -331,7 +331,7 @@ function comProposta(brief, { p, estado, rejeicoes, quem }) {
   if (quem === 'sombra' && p.origem !== 'sombra') {
     partes.push('### Redação', '',
       `Esta âncora (${rotuloDaAncora(p)}) já teve ${rejeicoes} propostas do orquestrador rejeitadas: esta é a ${rejeicoes}ª rejeição e não há proposta seguinte dele. `
-      + 'Se a hipótese da emenda procede, redija o texto da emenda (diff, fato e alternativa) no campo `texto` da resposta; o orquestrador a grava com `emenda propor --origem sombra`.', '');
+      + 'Se a hipótese da emenda procede, redija o texto da emenda (diff, fato e alternativa) no campo `texto` da resposta; o orquestrador a grava com `emenda propor --origem sombra` (sem `--req`, com `--task <id>` na âncora de task).', '');
   }
   if (quem === 'dono') {
     partes.push('### Redação', '', `Esta âncora (${rotuloDaAncora(p)}) já teve redação da Sombra rejeitada: a Sombra não repropõe e o item vai ao dono.`, '');

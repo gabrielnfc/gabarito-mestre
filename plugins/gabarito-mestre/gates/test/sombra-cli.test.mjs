@@ -1215,6 +1215,7 @@ describe('GM-15 T11: perguntar --proposta', () => {
     assert.match(duas, /2ª rejeição/);
     assert.ok(duas.includes('redija o texto da emenda'), 'pede o texto');
     assert.ok(duas.includes('emenda propor --origem sombra'), 'diz como o orquestrador grava');
+    assert.ok(duas.includes('`--task <id>`'), 'sem --req, grava com --task <id>');
     assert.ok(duas.indexOf('redija o texto da emenda') < duas.indexOf('## Instrução'));
     // proposta de outra âncora não conta
     propostaCom(r, 'REQ-A-2'); // 3

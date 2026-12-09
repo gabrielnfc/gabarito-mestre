@@ -791,6 +791,16 @@ test('painel-zero-decisoes-some: sem decisão da Sombra (ou todas antes da respo
   assert.deepEqual(proj(P('T1'), D([ini(0, 'T1')])).atencao, []);
 });
 
+test('lista-sombra-ancora-task: decisão da Sombra em task:<id> liga à emenda de task julgada pela Sombra (comando aprovar|rejeitar <seq>)', () => {
+  const prop = e(0, 'emenda.proposta', { task: 'T2', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' }, 'emendas');
+  const dec = e(1, 'decisao.sombra', { pergunta_hash: SHA_A, task: 'T2', resposta: 'aprovar a emenda', arquivo: 'sombra.md', pergunta_enviesada: false, fontes: ['spec:1'] });
+  const l = decisoesDaSombra(D([prop, dec, e(2, 'spec.emendada', { proposta_seq: 1, origem: 'sombra' }, 'sombra-j')]));
+  assert.equal(l.length, 1);
+  assert.match(l[0].frase, /a T2.*aprovar a emenda.*\/gabarito-mestre:emenda aprovar 1 ou \/gabarito-mestre:emenda rejeitar 1/);
+  const sem = decisoesDaSombra(D([dec]));
+  assert.match(sem[0].frase, /nada a reverter/);
+});
+
 test('lista-sombra-com-comando-de-reverter: cada decisão em 1 linha com âncora e o comando (liberação ⇒ adiar|cortar; decisão de REQ com emenda julgada pela Sombra ⇒ emenda aprovar|rejeitar <seq>)', () => {
   const prop = e(0, 'emenda.proposta', { req: 'REQ-PNL-5', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' }, 'emendas');
   const evs = D([prop, decSombra(1, 'REQ-PNL-5', 'aprovar a emenda'), e(2, 'spec.emendada', { proposta_seq: 1, origem: 'sombra' }, 'sombra-j'), reabSombra(3, 'T2'), decSombra(4, 'REQ-OUTRO-1', 'só uma resposta')]);
