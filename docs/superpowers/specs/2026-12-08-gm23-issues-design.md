@@ -283,6 +283,7 @@ O dono libera a órfã em voo. **N4 (Sombra, `sombra-teto-spec.md` §2): o `/lib
   - `test/formas.test.ts`: a forma nova;
   - `test/painel.test.ts`: o `deepEqual` de `TABELA_PARAR`, se houver; ganha `bloqueio_guarda`;
   - `test/stop-loop.test.mjs`: textos de `MOTIVO`, sem mudança nos existentes.
+  - Emenda 7: `test/painel-equipe.test.ts:1274-1277` (`painel-orquestrador-acaba-quando-sai-de-implementando`): pela S6 a reaberta dono em `implementando` leva a `pendente`; só o comentário de :1274 e as 2 asserções do bloco `volta` mudam (glifo `○`; sem 'T07 sem agente trabalhando' nem 'com o orquestrador' em `atencao`). Os 4 casos do laço (:1263-1273) ficam iguais.
 
 ### G4 Emenda de task sem REQ
 
