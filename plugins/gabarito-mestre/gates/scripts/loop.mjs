@@ -1348,24 +1348,20 @@ function sinaisDe(c, cfg, eventos, flags) {
 
 const CONTEXTO_VALIDADE_MS = 120_000;
 /**
- * GM-23 T2 (REQ-POU-1, review r1): o diário que `medicaoDoPouso`/`percentDaSessao` leem sozinhos quando o chamador não passa `eventos` (painel, `responder adiar`),
- * para que TODO chamador aplique `leiturasDepoisDoClear`. Só `raiz` identifica a entrega mal, então a leitura é a UNIÃO dos diários de `.harness/entregas/<ID>/`
- * (a mesma `lerDiarioEstrito` do `proxima`); o /clear de uma sessão vale para a sessão, não para a entrega. Sem a pasta ⇒ `[]` (nada some). Algum diário ilegível ⇒ `null`:
- * quem recebe `null` trata a leitura como INVÁLIDA (falha fechada), nunca como "sem clear".
+ * GM-23 T2 (REQ-POU-1, review r2): o diário que `medicaoDoPouso`/`percentDaSessao` leem sozinhos quando o chamador não passa `eventos` (painel, `responder adiar`)
+ * é o da ENTREGA DA BRANCH, resolvida pela MESMA `contexto()` e lida pela MESMA `lerDiarioEstrito` do `proxima`: painel, responder, proxima e Stop leem o mesmo diário.
+ * Sem união das entregas (um diário quebrado de OUTRA entrega não cega ninguém; o /clear gravado em outra entrega não vale aqui).
+ * Sem entrega resolvível (fora de branch de entrega) ⇒ `[]`: sem diário, nenhum /clear a aplicar e a leitura da sessão vale (o `proxima` nem decide ali: `entrega_nao_inferida`).
+ * Diário DESSA entrega ilegível ⇒ `null`: o `proxima` falha (`diario_invalido`) e não decide; aqui quem recebe `null` trata a leitura como INVÁLIDA (falha fechada), nunca como "sem clear".
  */
 function eventosDaRaiz(raiz) {
-  let nomes;
-  try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch (e) { return e?.code === 'ENOENT' ? [] : null; }
-  const todos = [];
-  for (const id of nomes) {
-    if (!ENTREGA_RE.test(id)) continue;
-    try { todos.push(...lerDiarioEstrito(diario.dirEntrega(raiz, id))); } catch { return null; }
-  }
-  return todos;
+  let c;
+  try { c = contexto(raiz, {}); } catch { return []; }
+  try { return lerDiarioEstrito(c.dirEntrega); } catch { return null; }
 }
 /**
  * `Medicao` de `pousoPendente` (pouso-pendente.ts, a única regra): SÓ a leitura da sessão que pergunta (I1, T53); nenhuma sessão decide por outra. Nunca lança.
- * GM-23 T2 (REQ-POU-1): com o diário em `eventos`, a leitura de ANTES do último `sessao.inicio {clear}` da própria sessão não vale (`leiturasDepoisDoClear`); sem `eventos`, lê o diário da raiz (`eventosDaRaiz`); `eventos: null` explícito = sem filtro.
+ * GM-23 T2 (REQ-POU-1): com o diário em `eventos`, a leitura de ANTES do último `sessao.inicio {clear}` da própria sessão não vale (`leiturasDepoisDoClear`); sem `eventos`, lê o diário da entrega da branch (`eventosDaRaiz`); `eventos: null` explícito = sem filtro.
  */
 export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now(), eventos = undefined) {
   const atual = typeof sessao === 'string' && SESSAO_RE.test(sessao) ? sessao : null;
@@ -1376,7 +1372,7 @@ export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now(), eventos = 
       if (l !== null) leituras.push(l);
     } catch { /* sem arquivo: sem leitura */ }
   }
-  // sem `eventos` (o chamador não tem o diário): lê o da raiz; diário ilegível ⇒ nenhuma leitura vale (falha fechada)
+  // sem `eventos` (o chamador não tem o diário): lê o da entrega da branch (o mesmo do `proxima`); diário ilegível ⇒ nenhuma leitura vale (falha fechada)
   const diarioDe = eventos === undefined ? eventosDaRaiz(raiz) : eventos;
   return { x, agoraMs, sessaoAtual: atual, leituras: eventos === undefined && diarioDe === null ? [] : leiturasDepoisDoClear(diarioDe, leituras) };
 }
