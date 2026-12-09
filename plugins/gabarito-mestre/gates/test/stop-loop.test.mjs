@@ -2658,3 +2658,79 @@ test('stop-contador-acao-nao-texto-recomeca (leitor do campo `acao`): `acao` que
   assert.equal(contador(raiz).stops, 0);
   assert.equal(typeof contador(raiz).acao, 'string');
 });
+
+// GM-23 T9 (emenda 9, REQ-PLN-2): o Stop REAL aplica a contenda `serial_com` do `proxima`, com 2 diários (a mesma regra, `tirarContendaExterna`).
+// Mutação: tirar a contenda do Stop (o `if (acao?.tipo === 'despachar')` que chama `tirarContendaExterna`) ⇒ os testes "segura" caem.
+const { ambiente: ambienteLoop, planoDe: planoLoopDe, g: gLoop } = await import('./_loop-cli-helpers.mjs');
+const OUTRA_ENTREGA = 'GM-11';
+
+function ambienteSerial(tasks) {
+  const amb = ambienteLoop({ plano: planoLoopDe(tasks) });
+  const dir = join(amb.dir, '.harness', 'entregas', OUTRA_ENTREGA);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'plano.json'), JSON.stringify(planoLoopDe([{ id: 'T5', deps: [], arquivos: ['src/t5.txt'] }], OUTRA_ENTREGA)));
+  const naOutra = (fn) => {
+    const volta = gLoop(amb.dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+    const existe = gLoop(amb.dir, 'branch', '--list', 'enabler/GM-11-x').trim() !== '';
+    gLoop(amb.dir, 'switch', ...(existe ? ['enabler/GM-11-x'] : ['-c', 'enabler/GM-11-x']));
+    try { return fn(); } finally { gLoop(amb.dir, 'switch', volta); }
+  };
+  const ok = (a) => { const r = amb.cli(a); assert.equal(r.rc, 0, `${a.join(' ')} ${r.out}`); };
+  return {
+    amb,
+    inicia: () => naOutra(() => { ok(['abrir', 'T5']); ok(['iniciar', 'T5', 'implementador']); }),
+    integra: () => naOutra(() => {
+      ok(['abrir', 'T5']); ok(['iniciar', 'T5', 'implementador']);
+      amb.commitNaWt('T5', 'src/t5.txt', 'x\n', `feat(${OUTRA_ENTREGA}): trabalho`);
+      for (const a of [['concluir', 'T5'], ['iniciar', 'T5', 'revisor'], ['veredito', 'T5', 'APROVADO', '1', '0', '0'], ['integrar', 'T5']]) ok(a);
+    }),
+    fora: () => {
+      naOutra(() => {
+        ok(['abrir', 'T5']); ok(['iniciar', 'T5', 'implementador']);
+        amb.commitNaWt('T5', 'src/t5.txt', 'x\n', `feat(${OUTRA_ENTREGA}): trabalho`);
+        ok(['concluir', 'T5']);
+      });
+      const w = anexar(dir, 'sessao-x', { ts: '2099-01-01T00:00:00.000Z', autor: 't@t', sessao: 'sessao-x', agente: 'orquestrador', tipo: 'task.fora', dados: { task: 'T5', como: 'cortada', motivo: 'fora do corte', origem: 'sombra', fonte: 'spec:1' } });
+      assert.ok(w.ok, JSON.stringify(w));
+    },
+    stop: () => {
+      const s = spawnSync(process.execPath, [SCRIPT], { cwd: amb.dir, input: JSON.stringify({ session_id: '11111111-1111-4111-8111-111111111111', cwd: amb.dir, background_tasks: [] }), encoding: 'utf8', env: { ...amb.env, CLAUDE_PROJECT_DIR: amb.dir }, timeout: 60000 });
+      assert.equal(s.status, 0, s.stderr);
+      return s.stdout.trim() === '' ? {} : JSON.parse(s.stdout);
+    },
+    tipos: () => amb.tipos(),
+  };
+}
+
+const T2_SERIAL = { id: 'T2', deps: [], arquivos: ['src/t2.txt'], serial_com: [`${OUTRA_ENTREGA}:T5`] };
+
+test('stop-contenda-segura: task em voo na outra entrega ⇒ nenhum block, nenhum sem_progresso em 5 Stops', () => {
+  const e = ambienteSerial([T2_SERIAL]);
+  e.inicia();
+  assert.equal(e.amb.cli(['proxima']).j.acao.motivo, 'contenda_externa');
+  for (let i = 1; i <= 5; i++) {
+    const s = e.stop();
+    assert.notEqual(s.decision, 'block', `Stop ${i}: ${JSON.stringify(s)}`);
+    assert.doesNotMatch(JSON.stringify(s), /despache T2|sem_progresso/, `Stop ${i}`);
+  }
+  assert.equal(e.tipos().includes('loop.parar'), false, 'sem loop.parar de falsa parada');
+});
+
+test('stop-contenda-solta: task da outra entrega integrada, fora ou nunca iniciada ⇒ o Stop volta a dar block para a T2', () => {
+  for (const [rotulo, prepara] of [['integrada', (e) => e.integra()], ['fora', (e) => e.fora()], ['nunca-iniciada', () => {}]]) {
+    const e = ambienteSerial([T2_SERIAL]);
+    prepara(e);
+    const s = e.stop();
+    assert.equal(s.decision, 'block', `${rotulo}: ${JSON.stringify(s)}`);
+    assert.match(s.reason, /T2/, rotulo);
+  }
+});
+
+test('stop-contenda-outra-despachavel: com T1 livre o block continua e cita T1, não a T2 segurada', () => {
+  const e = ambienteSerial([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, T2_SERIAL]);
+  e.inicia();
+  const s = e.stop();
+  assert.equal(s.decision, 'block', JSON.stringify(s));
+  assert.match(s.reason, /T1/);
+  assert.doesNotMatch(s.reason, /T2/);
+});
