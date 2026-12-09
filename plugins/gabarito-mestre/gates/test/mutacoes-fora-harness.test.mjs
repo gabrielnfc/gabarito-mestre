@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ambiente, planoDe, g } from './_loop-cli-helpers.mjs';
+import { ambiente, planoDe, g, PROPOSTA, grava, relogioDe } from './_loop-cli-helpers.mjs';
 import { rodarBruto, sessaoNova } from './_adaptador-helpers.mjs';
 
 const MUT = 'test/mutacoes/T1.json';
@@ -19,7 +19,7 @@ const amb = (task = {}) => ambiente({ config: CONFIG, plano: planoDe([{ id: 'T1'
 const naPrincipal = (a, rel, conteudo) => { mkdirSync(dirname(join(a.dir, rel)), { recursive: true }); writeFileSync(join(a.dir, rel), conteudo); };
 /** abrir → iniciar impl → commit (src + extras) → concluir; devolve o ambiente pronto para `iniciar revisor`. */
 const ateConcluir = (a, extras = []) => {
-  for (const x of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(a.cli(x).rc, 0, x.join(' '));
+  for (const x of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) { const rr = a.cli(x); assert.equal(rr.rc, 0, x.join(' ') + rr.out + rr.err); }
   a.commitNaWt('T1', 'src/t1.txt');
   for (const [f, c] of extras) a.commitNaWt('T1', f, c);
   const r = a.cli(['concluir', 'T1']);
@@ -110,6 +110,17 @@ describe('REQ-MUT-1: mutações da branch revisada', () => {
       assert.equal(r.j.erro, 'mutacoes_invalidas', `${JSON.stringify(extras)} ${r.out}${r.err}`);
       assert.equal(a.eventos().length, antes, 'a recusa não grava');
     }
+  });
+
+  test('escopo-por-emenda-aprovada: o arquivo de mutações entra no escopo só pela emenda da task ⇒ lido do sha (a lista da branch), não da principal', () => {
+    const a = amb({ arquivos: ['src/t1.txt'], mutacoes: MUT });
+    grava(a, relogioDe(), [
+      ['emendas', 'emenda.proposta', { ...PROPOSTA(), req: undefined, task: 'T1', arquivos: [MUT] }],
+      ['dono', 'spec.emendada', { proposta_seq: 1, origem: 'dono' }],
+    ]);
+    ateConcluir(a, [[MUT, json([MORTA])]]);
+    const r = a.cli(['iniciar', 'T1', 'revisor']);
+    assert.equal(r.rc, 0, r.out + r.err);
   });
 
   test('revisor-mutacoes-legado-fora-do-escopo-igual: legado em .harness/ (só na principal) vale; inválido recusa; implementador não confere', () => {
