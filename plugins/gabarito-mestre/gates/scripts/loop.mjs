@@ -95,7 +95,7 @@ import { entregaPublicada, SESSAO_QUALQUER } from '../dist/guarda.js';
 import { coberturaDoOrquestrador } from '../dist/painel-equipe.js';
 import { idDaBranch } from '../dist/trilha.js';
 import { avaliar } from './gate-task.mjs';
-import { conferirExecutavel, escopo, linhaDoProblema } from './plano-executavel.mjs';
+import { conferirExecutavel, dentroDoEscopo, escopo, linhaDoProblema } from './plano-executavel.mjs';
 import * as loopAprendizado from './loop-aprendizado.mjs';
 import { clonar, nomeBanco, soltar, validarDb } from './db-template.mjs';
 
@@ -955,17 +955,28 @@ function fechar(c, task) {
   return { task, worktree: wt, removida: true, banco, ignorados_removidos: ignorados, ...br };
 }
 
-function carregarMutacoes(c, t) {
+/**
+ * GM-23 T7 (REQ-MUT-1, S4): `t.mutacoes` DENTRO do escopo da task é da branch revisada: lê `git show <sha>:<caminho>` (o sha aprovado no `integrar`, o do
+ * último `task.concluida` no `iniciar revisor`). Fora do escopo (ex.: legado em `.harness/`, não rastreado) lê da árvore principal, como sempre.
+ * `sha` ausente ⇒ árvore principal (nada foi concluído para ler).
+ */
+function carregarMutacoes(c, plano, eventos, t, sha, wt) {
   if (t.mutacoes === undefined) return undefined;
   const arq = resolve(c.raiz, t.mutacoes);
   const rel = relative(c.raiz, arq);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Falha('mutacoes_invalidas', `mutacoes "${t.mutacoes}" aponta para fora da raiz do repositório`);
+  const norm = normalizarCaminho(rel);
+  const noEscopo = norm !== null && dentroDoEscopo(escopo(wt ?? c.raiz, escopoDaTask(plano, projetarEmendas(eventos), t.id)), norm);
   let lista;
   try {
-    if (!statSync(arq).isFile()) throw new Error('não é arquivo');
-    lista = JSON.parse(readFileSync(arq, 'utf8'));
+    if (noEscopo && typeof sha === 'string') {
+      lista = JSON.parse(git(c.raiz, 'show', `${sha}:${norm}`));
+    } else {
+      if (!statSync(arq).isFile()) throw new Error('não é arquivo');
+      lista = JSON.parse(readFileSync(arq, 'utf8'));
+    }
   } catch (e) {
-    throw new Falha('mutacoes_invalidas', `mutacoes ${t.mutacoes}: ${e.code ?? e.message}`);
+    throw new Falha('mutacoes_invalidas', `mutacoes ${t.mutacoes}${noEscopo && typeof sha === 'string' ? ` em ${sha.slice(0, 12)}` : ''}: ${e.code ?? String(e.message).split('\n')[0]}`);
   }
   if (!Array.isArray(lista) || lista.length === 0) throw new Falha('mutacoes_invalidas', `mutacoes ${t.mutacoes}: esperado lista não vazia`);
   return lista;
@@ -1117,7 +1128,7 @@ async function integrar(c, plano, task, opcoes = {}) {
   if (naBase !== 1) {
     throw new Falha('ancestral_indeterminado', `git merge-base --is-ancestor ${revisado.slice(0, 12)} ${base} saiu com ${naBase === null ? 'sinal ou erro' : `código ${naBase}`}: não sei se o commit aprovado já está na base; nada foi feito`, nada);
   }
-  const mutacoes = carregarMutacoes(c, t);
+  const mutacoes = carregarMutacoes(c, plano, eventos, t, revisado, wt);
   let alvo;
   try {
     try {
@@ -2174,6 +2185,8 @@ async function executar(argv, cwd) {
       const modelo = forma.modelo ?? doConfig;
       // Emenda 12: o revisor revê o sha do último task.concluida (o `<sha>` do diff do item, b8); o APROVADO copia este valor.
       const sha = forma.papel === 'revisor' ? ultimoDaTask(c, task, (e) => e.tipo === 'task.concluida')?.dados?.sha : undefined;
+      // GM-23 T7 (REQ-MUT-1, N5): o revisor recebe as mutações já conferidas, com a mesma regra do `integrar` (no escopo ⇒ do sha; fora ⇒ árvore principal).
+      if (forma.papel === 'revisor') carregarMutacoes(c, plano, lerDiarioEstrito(c.dirEntrega), tarefa(plano, task), sha, worktreeViva(c, task));
       const dados = { task, papel: forma.papel, ...(modelo !== undefined ? { modelo } : {}), ...(sha !== undefined ? { sha } : {}), ...(forma.executor !== undefined ? { executor: forma.executor, motivo: forma.motivo } : {}) };
       // GM-20 DT12: 1 por vez, por entrega. A regra é `coberturaDoOrquestrador` (a do painel), lida sobre o diário que o `gravar` acabou de ler.
       const umPorVez = (_candidato, lidos) => {

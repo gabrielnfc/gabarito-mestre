@@ -15,6 +15,11 @@ export function escopo(wt, arquivos) {
   });
 }
 
+/** Entrada que não existe na raiz (pasta que a task ainda vai criar) casa exato OU por prefixo `entrada/`: o gate roda na worktree, onde ela já existe. `a` já normalizado. */
+export function dentroDoEscopo(esc, a) {
+  return esc.some((e) => (e.endsWith('/') ? a.startsWith(e) : a === e || a.startsWith(`${e}/`)));
+}
+
 const texto = (v) => typeof v === 'string' && v.trim() !== '';
 const NAO_CONFERIDAS = new Set(['integrada', 'adiada', 'cortada']);
 
@@ -35,6 +40,9 @@ function problemasDeMutacoes(raiz, t, dentro) {
   const arq = resolve(raiz, m);
   const rel = relative(raiz, arq);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return [p('mutacoes_fora_da_raiz', `"${m}" aponta para fora da raiz do repositório`)];
+  // GM-23 T7 (REQ-MUT-1): arquivo de mutações no escopo da task nasce com a task (o `integrar` e o revisor leem do sha dela); não existir ainda na árvore principal não recusa.
+  const relEscopo = normalizarCaminho(rel);
+  if (!existsSync(arq) && /\.json$/i.test(m) && relEscopo !== null && dentro(relEscopo)) return [];
   if (!existsSync(arq)) return [p(/\.json$/i.test(m) ? 'mutacoes_inexistente' : 'mutacoes_texto_livre', `"${m}" não é um arquivo: mutacoes é o caminho de um JSON com [{nome, arquivo, de, para, teste, cwd?}], não texto livre`)];
   let real;
   try { real = realpathSync(arq); } catch (e) { return [p('mutacoes_inexistente', `"${m}" ilegível (${e.code ?? e.message})`)]; }
@@ -94,7 +102,7 @@ export function conferirExecutavel({ raiz, plano, eventos, cfg, cfgLocal, tasks 
   for (const t of conferidas) {
     const esc = escopo(raiz, escopoDaTask(plano, emendas, t.id));
     // Entrada que não existe na raiz (pasta que a task ainda vai criar) casa exato OU por prefixo `entrada/`: o gate roda na worktree, onde ela já existe.
-    const dentro = (a) => esc.some((e) => (e.endsWith('/') ? a.startsWith(e) : a === e || a.startsWith(`${e}/`)));
+    const dentro = (a) => dentroDoEscopo(esc, a);
     const proprios = [
       ...(t.mutacoes !== undefined ? problemasDeMutacoes(raiz, t, dentro) : []),
       ...(t.teste_afetado !== undefined ? problemasDeTesteAfetado(raiz, t) : []),
