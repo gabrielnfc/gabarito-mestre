@@ -452,8 +452,8 @@ test('parar-motivo-desconhecido-diario-invalido: motivo fora de MotivoParar ou d
   }
 });
 
-test('tabela-parar-10-motivos: chaves = MotivoParar; todo comando ∈ {liberar <task>} ou null; cada motivo projeta o texto da tabela', () => {
-  const esperadas: MotivoParar[] = ['teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente'];
+test('tabela-parar-11-motivos: chaves = MotivoParar; todo comando ∈ {liberar <task>} ou null; cada motivo projeta o texto da tabela', () => {
+  const esperadas: MotivoParar[] = ['teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente', 'bloqueio_guarda'];
   assert.deepEqual(Object.keys(TABELA_PARAR).sort(), [...esperadas].sort());
   for (const m of esperadas) {
     assert.ok(TABELA_PARAR[m].texto.length > 0, m);
@@ -493,6 +493,19 @@ test('tabela-parar-10-motivos: chaves = MotivoParar; todo comando ∈ {liberar <
   const s = proj(P('T1'), D([e(0, 'loop.parar', { motivo: 'smoke' })]));
   s.parar?.acoes.push({ rotulo: 'x', comando: null });
   assert.equal(TABELA_PARAR.smoke.acoes.length, 1);
+});
+
+// GM-23 T5 (REQ-TETO-4, S17, MINOR 1 da Sombra; MT4-b: motivo sem entrada na tabela ⇒ cai): o PAROU do bloqueio por regra não diz "agente morto" e fala em linguagem natural
+test('painel-parar-bloqueio-texto: o loop.parar bloqueio_guarda projeta o texto da tabela, sem comando, sem marca técnica e sem o texto do agente morto', () => {
+  const s = proj(P('T1'), D([e(0, 'loop.parar', { motivo: 'bloqueio_guarda', task: 'T1' })]));
+  assert.equal(s.parar?.motivo, 'bloqueio_guarda');
+  assert.equal(s.parar?.texto, 'uma regra de segurança barrou o agente desta tarefa');
+  assert.deepEqual(s.parar?.acoes, [{ rotulo: 'se barrou a correção, a decisão é do dono: reescrever o comando, adiar ou cortar a tarefa; se barrou a implementação, o orquestrador assume a parte barrada', comando: null }]);
+  assert.notEqual(s.parar?.texto, TABELA_PARAR.nao_conseguiu.texto);
+  assert.doesNotMatch(String(s.parar?.texto), /agente vivo|morto|bloqueio_guarda|task\.bloqueada/i);
+  assert.deepEqual(s.depende[0], { nivel: 'parar', motivo: TABELA_PARAR.bloqueio_guarda.texto, acoes: TABELA_PARAR.bloqueio_guarda.acoes });
+  // motivo sem entrada na tabela não vira texto vazio: cai no diário inválido (cláusula negativa)
+  assert.equal(proj(P('T1'), D([e(0, 'loop.parar', { motivo: 'bloqueio_guard' })])).parar?.motivo, 'diario_invalido');
 });
 
 test('teto-task-fora-do-plano-usa-no-teto (teto-rodadas-comando-so-de-task-do-plano): usa dados.task se for id do plano; senão a 1ª no_teto; nenhuma ⇒ ação sem comando', () => {

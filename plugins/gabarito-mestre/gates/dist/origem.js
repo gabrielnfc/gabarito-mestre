@@ -19,7 +19,7 @@ const SOMBRA = '(Sombra)';
 /** `(automático)`: `fato.medido`, `task.*`, `review.veredito`, `ci.resultado`, `entrega.*`, `sessao.*` (os tipos do contrato, um a um). */
 const AUTOMATICOS                      = new Set([
   'fato.medido', 'review.veredito', 'ci.resultado',
-  'task.iniciada', 'task.concluida', 'task.integrada', 'task.reaberta',
+  'task.iniciada', 'task.concluida', 'task.integrada', 'task.reaberta', 'task.bloqueada',
   'entrega.inicio', 'entrega.smoke', 'entrega.rollback', 'entrega.fim', 'entrega.agendada', 'entrega.devolvida',
   'sessao.inicio', 'sessao.pouso', 'sessao.pouso.tentativa', 'sessao.retomada',
   // GM-15 (T1): o encerramento é medido pelo `medir` e o uso da autonomia é gravado pela guarda; ninguém os escreve à mão.

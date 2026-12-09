@@ -745,6 +745,20 @@ test('tipos-evento-cobre-a-uniao: TIPOS_EVENTO e MOTIVOS_PARAR são exatamente a
   assert.equal(Object.isFrozen(TIPOS_EVENTO) && Object.isFrozen(MOTIVOS_PARAR), true);
 });
 
+// GM-23 T5 (REQ-TETO-4, S17): `task.bloqueada` é forma exata {task, negacao}; a negação é texto de 1 linha de até 500 caracteres.
+test('t5-task-bloqueada-forma-fechada', () => {
+  ok('task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' });
+  ok('task.bloqueada', { task: 'T1', negacao: 'x'.repeat(500) });
+  ruim('task.bloqueada', { task: 'T1', negacao: 'x'.repeat(501) }, /negacao/);
+  for (const negacao of ['', '   ', 'a\nb', null, 7]) ruim('task.bloqueada', { task: 'T1', negacao }, /negacao/);
+  ruim('task.bloqueada', { task: 'T1' }, /negacao/);
+  for (const task of ['', null, 3]) ruim('task.bloqueada', { task, negacao: 'm' }, /task/);
+  ruim('task.bloqueada', { negacao: 'm' }, /task/);
+  ruim('task.bloqueada', { task: 'T1', negacao: 'm', extra: 1 }, /extra/);
+  assert.ok(TIPOS_EVENTO.includes('task.bloqueada' as never));
+  assert.ok(MOTIVOS_PARAR.includes('bloqueio_guarda' as never));
+});
+
 // GM-23 T14 (S11, N3): `pr.parcial` e o `mergeado_em` opcional do fato `pr`.
 test('t14-pr-parcial-forma-fechada-e-pr-mergeado-em', () => {
   ok('pr.parcial', { entrega: 'GM-23', pr: 61 });

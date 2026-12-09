@@ -28,7 +28,7 @@
  *       (`sombra.mjs perguntar --task <t> --libera-teto`) com `decisao.sombra` vigente `libera: true`, sem `fora_da_regra`, depois do veredito do teto na
  *       ordem do diário (a do teto ATUAL: decisão de ciclo anterior não reusa), com brief e resposta no disco. Progresso MEDIDO (`progressoDaTask`): sem progresso a liberação só vale com
  *       `--abordagem-nova` (1ª linha, até 500 caracteres, gravada em `abordagem_nova`); o 1º teto da task dispensa. Freios (`freioDaLiberacao`): 2 abordagens novas sem convergir ⇒ `abordagens_esgotadas`;
- *       tempo ou tokens acima de 3× a mediana das integradas ⇒ `orcamento_estourado`. Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `orcamento_estourado`, `fora_do_teto`, `hash_invalido`,
+ *       tempo ou tokens acima de 3× a mediana das integradas ⇒ `orcamento_estourado`. Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou` (GM-23 T3: a Sombra recusou e nada mudou depois), `orcamento_estourado`, `fora_do_teto`, `hash_invalido`,
  *       `sem_progresso_sem_abordagem`, `sombra_nao_liberou` (decisão íntegra com `libera` ausente ou false; GM-14 T39) (e `relogio_do_diario`); nada gravado. `--origem` só aceita `sombra` (uso, rc 2): `dono` sai só de `liberarTeto`.
  *   loop.mjs adiar|cortar <task> --motivo <t> --origem sombra --fonte <f>   (GM-15 T6, REQ-ENT-2) grava `task.fora {task, como: adiada|cortada, motivo, origem, fonte}`; exige
  *       `sombra.julga_emendas: true` em `origin/HEAD` (o config local não conta) e `foraPermitido` do núcleo (task não integrada, sem agente em voo, todo dependente já fora; recusa com a lista
@@ -82,9 +82,9 @@ import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
 import { escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
-import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, REQ_RE } from '../dist/formas.js';
+import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
-import { estadoDe, foraPermitido, freioDaLiberacao, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, tasksCongeladas } from '../dist/loop.js';
+import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, pousoAceitoSemMod } from '../dist/pouso-pendente.js';
 import { lerX, pedidoDeClear } from '../dist/pouso.js';
 import { temOnboarding } from './cartao-sessao.mjs';
@@ -107,7 +107,7 @@ const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const NUM_RE = /^(0|[1-9]\d{0,14})$/;
 const PAPEIS = ['implementador', 'revisor', 'correcao'];
 const MODELOS_INICIAR = ['haiku', 'sonnet', 'opus', 'fable'];
-const MOTIVOS = ['teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente'];
+const MOTIVOS = ['teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente', 'bloqueio_guarda'];
 const GLOB = /[*?[\]{}]/;
 const TMP = '.tmp-gabarito';
 const X_PADRAO = 50;
@@ -144,7 +144,7 @@ function recusarSePublicada(c) {
   throw new Falha('entrega_publicada', `a entrega ${c.entrega} já está publicada (PR mergeado, sem outro aberto): task, sessão e parar não gravam nela; nada foi feito`);
 }
 const TIPO_VEDADO_EM_PUBLICADA = (tipo) => TIPOS_DE_TASK.includes(tipo) || tipo.startsWith('sessao.') || tipo.startsWith('guarda.') || tipo === 'operacao.destrutiva' || tipo === 'loop.parar';
-const COMANDOS_VEDADOS_EM_PUBLICADA = new Set(['parar', 'iniciar', 'concluir', 'veredito', 'integrar', 'reabrir', 'liberar', 'adiar', 'cortar', 'pousar']);
+const COMANDOS_VEDADOS_EM_PUBLICADA = new Set(['parar', 'iniciar', 'concluir', 'bloqueio', 'veredito', 'integrar', 'reabrir', 'liberar', 'adiar', 'cortar', 'pousar']);
 
 // ─────────────────────────────────────────────────────────────── git
 
@@ -208,6 +208,8 @@ const ESPEC = {
   integrar: { pos: 1, flags: ['entrega', 'sessao'] },
   iniciar: { pos: 2, flags: ['entrega', 'sessao', 'modelo', 'executor', 'motivo'] },
   concluir: { pos: 1, flags: ['entrega', 'sessao', 'motivo'] },
+  // GM-23 T5 (REQ-TETO-4, S17): a regra de segurança barrou o agente em voo; `--negacao` é o texto da recusa (1 linha)
+  bloqueio: { pos: 1, flags: ['entrega', 'sessao', 'negacao'], obrig: ['negacao'] },
   reabrir: { pos: 1, flags: ['entrega', 'sessao', 'origem', 'fonte'] },
   // GM-15 T6 (REQ-ENT-2): só a Sombra, com fonte; `--origem dono` é uso (rc 2). O dono sai só de `foraDono` e `reabrirDono`, fora de `ESPEC`.
   adiar: { pos: 1, flags: ['entrega', 'sessao', 'motivo', 'origem', 'fonte'], obrig: ['motivo', 'origem', 'fonte'] },
@@ -230,7 +232,7 @@ export const ESPEC_DO_CLI = ESPEC;
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
-  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor --req [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]…  [--entrega GM-10]';
+  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor --req [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]…  [--entrega GM-10]';
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${uso}`, {}, 2);
   const esp = ESPEC[cmd];
   const pos = [];
@@ -442,6 +444,14 @@ function validarForma(cmd, pos, flags) {
       throw new Falha('argumento_invalido', `--motivo ${JSON.stringify(flags.motivo)}: esperado um de ${MOTIVOS_REENTREGA.join(' | ')}; nada foi gravado`);
     }
     return { task, motivo: flags.motivo };
+  }
+  if (cmd === 'bloqueio') {
+    // GM-23 T5: a negação vira 1 linha (espaço e quebra colapsam); vazia ou acima do limite recusa antes de abrir plano ou diário
+    const negacao = typeof flags.negacao === 'string' ? flags.negacao.replace(/\s+/g, ' ').trim() : '';
+    if (negacao === '') throw new Falha('argumento_invalido', '--negacao vazio: esperado o texto da recusa da regra de segurança; nada foi gravado');
+    if ([...negacao].length > NEGACAO_MAX) throw new Falha('argumento_invalido', `--negacao tem ${[...negacao].length} caracteres, máximo ${NEGACAO_MAX}; nada foi gravado`);
+    limitarTextos({ negacao });
+    return { task, negacao };
   }
   if (cmd === 'iniciar') {
     // FIEL-3 (a): `spike` não é papel do diário; o spike entra como `implementador` (o papel visível vem do tipo da task).
@@ -1479,8 +1489,8 @@ function avisosDeEmenda(plano, ord, est) {
 
 /**
  * GM-15 T36: a oferta da liberação da task no teto, em `acao.liberacao` do `proxima` parar `teto_rodadas`: `{oferecer: true, dispensado, progresso, motivo, exigeAbordagem}` quando
- * a Sombra pode decidir (flag ligada em origin e nenhum freio); senão `{oferecer: false, motivo, resumo?}` (`libera_teto_desligado`, `abordagens_esgotadas` ou
- * `orcamento_estourado`: a task vai ao lote do dono e o orquestrador NÃO faz a pergunta). Sem mediana das integradas não há freio por orçamento: `aviso`.
+ * a Sombra pode decidir (flag ligada em origin e nenhum freio); senão `{oferecer: false, motivo, resumo?}` (`libera_teto_desligado`, `abordagens_esgotadas`,
+ * `sombra_recusou` (GM-23 T3) ou `orcamento_estourado`: a task vai ao lote do dono e o orquestrador NÃO faz a pergunta). Sem mediana das integradas não há freio por orçamento: `aviso`.
  */
 function ofertaDeLiberacao(c, plano, eventos, task, cfgLote, aviso) {
   if (cfgLote.liberaTeto !== true) return { oferecer: false, motivo: 'libera_teto_desligado' };
@@ -2175,13 +2185,18 @@ async function executar(argv, cwd) {
       const wt = worktreeViva(c, task);
       const sha = git(wt, 'rev-parse', `refs/heads/${ramo(c, task)}`);
       // FIEL-8 b5 (e 4.i do P1, PROVISÓRIO): o sha do último task.concluida da task já foi entregue; sem commit novo não há o que revisar.
+      // GM-23 T5 (REQ-TETO-3, S5): depois de `task.reaberta` do dono ou da Sombra (a liberação concede rodada nova) o mesmo sha volta ao revisor; a retomada não é liberação.
       const shaIgual = (_candidato, eventos) => {
         const ord = ordenar(eventos);
-        const ultimo = (ord.ok ? ord.eventos : []).filter((e) => e.tipo === 'task.concluida' && e.dados?.task === task).at(-1);
-        if (ultimo?.dados?.sha === sha) throw new Falha('sha_igual', `o sha ${sha.slice(0, 12)} é o do último task.concluida de ${task}: faça o commit novo antes de concluir; nada foi gravado`);
+        const daTask = (ord.ok ? ord.eventos : []).filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task);
+        const i = daTask.findLastIndex((e) => e.tipo === 'task.concluida');
+        if (i < 0 || daTask[i].dados?.sha !== sha) return;
+        const liberada = daTask.slice(i + 1).some((e) => e.tipo === 'task.reaberta' && (e.dados?.origem === 'dono' || e.dados?.origem === 'sombra'));
+        if (!liberada) throw new Falha('sha_igual', `o sha ${sha.slice(0, 12)} é o do último task.concluida de ${task}: faça o commit novo antes de concluir; nada foi gravado`);
       };
       return { evento: gravar(c, plano, 'task.concluida', { task, sha, ...(forma.motivo !== undefined ? { motivo: forma.motivo } : {}) }, shaIgual) };
     }
+    case 'bloqueio': tarefa(plano, task); return { evento: gravar(c, plano, 'task.bloqueada', { task, negacao: forma.negacao }) };
     case 'ci': return { evento: gravar(c, plano, 'ci.resultado', { verde: forma.verde, ...(forma.alvo !== undefined ? { alvo: forma.alvo } : {}) }) };
     case 'veredito': {
       tarefa(plano, task);
@@ -2267,9 +2282,11 @@ function arquivarAchados(c, task) {
 
 /**
  * REQ-LOOP-2: a ÚNICA gravação de `task.reaberta {origem:"dono"}`. Fora de `ESPEC` de propósito: nenhum argumento do CLI chega aqui,
- * só o hook `UserPromptExpansion` (`liberar-teto.mjs`), disparado pelo comando que o dono digita. Exige `no_teto`, porque a tabela
- * aceita `reaberta.dono` como autotransição nos outros estados e gravar lá seria evento sem efeito que parece liberação.
- * Nunca lança: `{ok:true, task, estado}` só com o evento gravado E relido (um evento a mais para a task, estado `pendente`);
+ * só o hook `UserPromptExpansion` (`liberar-teto.mjs`), disparado pelo comando que o dono digita. Aceita `no_teto` e, desde a GM-23 T5 (REQ-TETO-4, S6, N4),
+ * a ÓRFÃ: task em voo com a retomada gasta (`orfaComRetomadaGasta`, a MESMA regra do `proximaAcao`, lida só do diário: o hook não sabe dos agentes vivos).
+ * Task em voo SEM retomada gasta recusa `nao_orfa`; qualquer outro estado, `nao_esta_no_teto` (a tabela aceita `reaberta.dono` como autotransição neles e gravar lá seria evento sem efeito que parece liberação).
+ * Destino: do teto, `pendente`; da órfã, o MESMO da retomada (`implementando ⇒ pendente`, `em_revisao ⇒ concluida`, `corrigindo ⇒ reprovada`, rodada mantida).
+ * Nunca lança: `{ok:true, task, estado, orfa}` só com o evento gravado E relido (um evento a mais para a task, no estado de destino);
  * qualquer outra coisa é `{ok:false, erro, mensagem}` com 0 eventos novos pela via normal. Sem lock (limite do `gravar`).
  */
 export function liberarTeto(cwd, task, sessao) {
@@ -2281,24 +2298,32 @@ export function liberarTeto(cwd, task, sessao) {
     const plano = carregarPlano(c);
     tarefa(plano, task);
     const antes = estadoDaTask(c, task);
-    if (antes.estado !== 'no_teto') throw new Falha('nao_esta_no_teto', `task ${task} está em ${antes.estado}; só task no teto de rodadas se libera. Nada foi gravado`);
-    // Projeta o candidato NA ORDEM REAL (relógio de outra sessão pode pô-lo antes do teto): se a task não sairia de `no_teto`, recusa com 0 bytes.
+    const noTeto = antes.estado === 'no_teto';
+    const orfa = !noTeto && orfaComRetomadaGasta(lerDiarioEstrito(c.dirEntrega), task);
+    if (!noTeto && !orfa) {
+      if (EM_VOO.includes(antes.estado)) {
+        throw new Falha('nao_orfa', `task ${task} está em ${antes.estado} sem a retomada gasta: ainda cabe a retomada do loop, ou o agente está vivo. Só task no teto de rodadas ou órfã (em voo, com a retomada já gasta) se libera. Nada foi gravado`);
+      }
+      throw new Falha('nao_esta_no_teto', `task ${task} está em ${antes.estado}; só task no teto de rodadas ou órfã se libera. Nada foi gravado`);
+    }
+    const destino = noTeto ? 'pendente' : TRANSICOES[antes.estado]['reaberta.retomada'];
+    // Projeta o candidato NA ORDEM REAL (relógio de outra sessão pode pô-lo antes do teto): se a task não chegaria ao destino, recusa com 0 bytes.
     const projetar = (candidato, eventos) => {
       const ord = ordenar([...eventos, candidato]);
       if (!ord.ok) throw new Falha('diario_invalido', `a liberação de ${task} deixaria o diário fora de ordem; nada foi gravado`);
       const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
-      if ('invalido' in r || r.estado !== 'pendente') {
-        throw new Falha('relogio_do_diario', `a liberação de ${task} não tiraria a task do teto: na ordem do diário o evento cairia antes do teto (um evento do diário tem relógio à frente do agora; estado projetado ${'invalido' in r ? r.invalido : r.estado}). Nada foi gravado`);
+      if ('invalido' in r || r.estado !== destino) {
+        throw new Falha('relogio_do_diario', `a liberação de ${task} não levaria a task a ${destino}: na ordem do diário o evento cairia antes do estado de partida (um evento do diário tem relógio à frente do agora; estado projetado ${'invalido' in r ? r.invalido : r.estado}). Nada foi gravado`);
       }
-      arquivarAchados(c, task); // última coisa antes do append: toda recusa acima deixa os achados onde estão
+      if (noTeto) arquivarAchados(c, task); // última coisa antes do append: toda recusa acima deixa os achados onde estão. A órfã em `corrigindo` precisa dos achados da rodada reprovada
     };
     gravar(c, plano, 'task.reaberta', { task, origem: 'dono' }, projetar);
     // O que só o disco revela (o projetado não vê escrita parcial, outra sessão gravando no meio): reler e conferir.
     const depois = estadoDaTask(c, task);
-    if (depois.donos !== antes.donos + 1 || depois.estado !== 'pendente') {
-      throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task fora do teto (estado ${depois.estado}, liberações ${antes.donos} → ${depois.donos}); confira o diário`);
+    if (depois.donos !== antes.donos + 1 || depois.estado !== destino) {
+      throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task em ${destino} (estado ${depois.estado}, liberações ${antes.donos} → ${depois.donos}); confira o diário`);
     }
-    return { ok: true, task, entrega: c.entrega, estado: depois.estado };
+    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa };
   } catch (e) {
     if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message };
     return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e) };

@@ -115,6 +115,8 @@ export const TABELA_PARAR: Record<MotivoParar, { texto: string; acoes: Acao[] }>
   smoke: { texto: 'a verificação em produção falhou e a versão anterior voltou', acoes: [{ rotulo: 'confira produção e a causa antes de nova entrega', comando: null }] },
   rollback: { texto: 'a volta à versão anterior falhou: produção em estado desconhecido', acoes: [{ rotulo: 'aja em produção agora', comando: null }] },
   janela_ausente: { texto: 'entrega exige produção sem janela ou comandos', acoes: [{ rotulo: 'declare a janela e os comandos de entrega na configuração de origem', comando: null }] },
+  // GM-23 T5 (REQ-TETO-4, S17, MINOR 1 da Sombra): a regra de segurança barrou o agente; não é agente morto e o dono não tem comando aqui (o orquestrador assume a parte barrada)
+  bloqueio_guarda: { texto: 'uma regra de segurança barrou o agente desta tarefa', acoes: [{ rotulo: 'se barrou a correção, a decisão é do dono: reescrever o comando, adiar ou cortar a tarefa; se barrou a implementação, o orquestrador assume a parte barrada', comando: null }] },
 };
 
 const ehMotivo = (x: unknown): x is MotivoParar => typeof x === 'string' && Object.hasOwn(TABELA_PARAR, x);

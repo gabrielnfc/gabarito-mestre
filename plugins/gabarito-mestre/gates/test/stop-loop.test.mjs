@@ -470,6 +470,41 @@ test('stop-parar-avisa-com-motivo-e-task-e-nao-grava', () => {
   assert.equal(existsSync(contadorDe(raiz)), false);
 });
 
+// GM-23 T5 (REQ-TETO-4, S17, MINOR 1 da Sombra; MT4-b: motivo sem entrada na tabela ⇒ cai): o Stop real diz que a regra de segurança barrou o agente, não que ele morreu
+test('stop-parar-bloqueio-texto: task.bloqueada ⇒ aviso com a causa, a task e o comando do orquestrador; nunca o texto do agente morto; nada gravado, nenhum block', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev('s', 2, 'task.bloqueada', { task: 'T1', negacao: 'rm -rf $HOME; a guarda barrou' })]);
+  const antes = linhasDoDiario(raiz).length;
+  const r = stop(raiz);
+  avisa(r, /bloqueio_guarda/);
+  const m = r.json.systemMessage;
+  assert.match(m, /regra de segurança barrou o agente/);
+  assert.match(m, /não é agente morto/);
+  assert.match(m, /task T1/);
+  assert.match(m, /loop\.mjs iniciar T1 implementador --executor orquestrador --motivo <negacao>/);
+  assert.doesNotMatch(m, /sem próxima ação e sem agente vivo|retome pelo comando do dono|rm -rf|\$HOME/, 'nem o texto do agente morto nem o texto da negação do diário');
+  assert.notEqual(r.json.decision, 'block');
+  assert.equal(linhasDoDiario(raiz).length, antes, 'o Stop não grava');
+  // bloqueio-em-corrigindo-escala-ao-dono (emenda 8): em correção o Stop não oferece comando nem `--executor`: a decisão é do dono
+  const outra = repo();
+  plano(outra);
+  diario(outra, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev('s', 2, 'task.concluida', { task: 'T1', sha: 'a'.repeat(40) }),
+    ev('s', 3, 'review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 1, blocker: 0, major: 0 }), ev('s', 4, 'task.iniciada', { task: 'T1', papel: 'correcao' }), ev('s', 5, 'task.bloqueada', { task: 'T1', negacao: 'barrou' })]);
+  const mc = stop(outra).json.systemMessage;
+  assert.match(mc, /regra de segurança barrou o agente/);
+  assert.match(mc, /decisão é do dono \(reescrever o comando, adiar ou cortar a task\)/);
+  assert.doesNotMatch(mc, /--executor|loop\.mjs|Assuma/, 'em correção não há comando');
+});
+
+test('trava-longa-bloqueio-guarda: o comando de destravar é o do orquestrador, nunca o /gabarito retomar', () => {
+  const t = textoTravaLonga({ tipo: 'parar', motivo: 'bloqueio_guarda', task: 'T1', sugestao: 'iniciar T1 implementador --executor orquestrador --motivo <negacao>' }, 45);
+  assert.match(t, /Parado há 45 min: a regra de segurança barrou o agente/);
+  assert.match(t, /`loop\.mjs iniciar T1 implementador --executor orquestrador --motivo <negacao>`/);
+  assert.doesNotMatch(t, /gabarito retomar/);
+  assert.match(textoTravaLonga({ tipo: 'parar', motivo: 'bloqueio_guarda', task: 'T1' }, 31), /`\/gabarito retomar`/, 'sem sugestão cai no genérico');
+});
+
 test('stop-parar-ci-vermelho-avisa', () => {
   const raiz = repo();
   plano(raiz);
@@ -813,7 +848,7 @@ test('stop-linha-corrompida-nao-zera: nem derruba o hook', () => {
 });
 
 // GM-11 T6: o julgamento de emenda (descongela) também é progresso; a `emenda.proposta` não.
-const LISTA_REQ_LOOP_5 = ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora', 'ci.resultado', 'spec.emendada', 'emenda.rejeitada', 'aprendizado', 'aprendizado.nada'];
+const LISTA_REQ_LOOP_5 = ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora', 'task.bloqueada', 'ci.resultado', 'spec.emendada', 'emenda.rejeitada', 'aprendizado', 'aprendizado.nada'];
 
 test('stop-lista-progresso-igual-loop: a lista única é a que proximaAcao consome (REQ-LOOP-5)', () => {
   const fonte = readFileSync(join(GATES, 'src', 'loop.ts'), 'utf8');

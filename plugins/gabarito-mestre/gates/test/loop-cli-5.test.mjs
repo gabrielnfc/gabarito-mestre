@@ -1814,3 +1814,195 @@ describe('GM-23 T2: pouso sem mod e leitura anterior ao /clear', () => {
     assert.equal(proxima(amb, 'S1').j.acao.tipo, 'pousar');
   });
 });
+
+// ───────────────────────────────────────────────── GM-23 T5 (REQ-TETO-3 e REQ-TETO-4; S5, S17, N4): bloqueio por regra e o mesmo sha depois da liberação
+describe('GM-23 T5: bloqueio por regra e concluir com o mesmo sha', () => {
+  const prox = (amb, vivos = 0) => amb.cli(['proxima', '--vivos', String(vivos)]);
+  const SUG = (t, papel) => `iniciar ${t} ${papel} --executor orquestrador --motivo <negacao>`;
+  const emVoo = (amb, t = 'T1') => { for (const a of [['abrir', t], ['iniciar', t, 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' ')); };
+  const novos = (amb, antes) => amb.eventos().slice(antes);
+  /** 1 task só: a retomada e o `despachar` do revisor não competem com o despacho de outra task livre. */
+  const um = () => ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]) });
+
+  test('bloqueio-nao-gasta-retomada (MT4-c): `bloqueio` grava task.bloqueada {task, negacao} e a task volta a pendente; a retomada do loop segue disponível', () => {
+    const amb = um();
+    emVoo(amb);
+    const antes = amb.eventos().length;
+    const r = amb.cli(['bloqueio', 'T1', '--negacao', 'a guarda barrou o comando\n  de leitura do .env']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    const n = novos(amb, antes);
+    assert.equal(n.length, 1, 'um evento só');
+    assert.equal(n[0].tipo, 'task.bloqueada');
+    assert.deepEqual(n[0].dados, { task: 'T1', negacao: 'a guarda barrou o comando de leitura do .env' }, 'a negação vira 1 linha');
+    assert.deepEqual(r.j.evento, { tipo: 'task.bloqueada', task: 'T1', negacao: 'a guarda barrou o comando de leitura do .env' });
+    assert.equal(amb.eventos().filter((e) => e.tipo === 'task.reaberta').length, 0, 'bloquear não grava reabertura: a retomada não é gasta');
+    const o = ordenarNucleo(amb.eventos());
+    assert.deepEqual(estadoNucleo(o.eventos.filter((e) => e.dados?.task === 'T1')), { estado: 'pendente', rodada: 0 });
+    // a próxima órfã desta task ainda é retomável (1ª vez): o bloqueio não a gastou
+    for (const a of [['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+    assert.deepEqual(prox(amb).j.acao, { tipo: 'retomar', task: 'T1' });
+  });
+
+  test('bloqueio-sugere-executor: o proxima real diz parar bloqueio_guarda com a task e o comando; a correção bloqueada sugere o papel correcao', () => {
+    const amb = ambiente();
+    emVoo(amb);
+    assert.equal(amb.cli(['bloqueio', 'T1', '--negacao', 'barrou']).rc, 0);
+    const p = prox(amb);
+    assert.equal(p.rc, 0, p.out + p.err);
+    assert.deepEqual(p.j.acao, { tipo: 'parar', motivo: 'bloqueio_guarda', task: 'T1', sugestao: SUG('T1', 'implementador') });
+    // a task bloqueada não é redespachada nem com a T3 livre (bloqueada-nao-redespacha, pelo CLI)
+    assert.equal(prox(amb, 1).j.acao.tipo, 'parar');
+    // correção: T1 reprovada em rodada 1, correção em voo, bloqueio
+    const c = um();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(c.cli(a).rc, 0);
+    c.commitNaWt('T1', 'src/t1.txt');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(c.cli(a).rc, 0);
+    writeFileSync(join(c.wt('T1'), '.tmp-gabarito', 'review-r1.md'), '- MAJOR 1: falta teste (src/t1.txt:1)\n');
+    assert.equal(c.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']).rc, 0);
+    c.fechar();
+    assert.equal(c.cli(['iniciar', 'T1', 'correcao']).rc, 0);
+    assert.equal(c.cli(['bloqueio', 'T1', '--negacao', 'barrou a correção']).rc, 0);
+    assert.deepEqual(estadoNucleo(ordenarNucleo(c.eventos()).eventos.filter((e) => e.dados?.task === 'T1')), { estado: 'reprovada', rodada: 1 });
+    c.fechar();
+    assert.deepEqual(prox(c).j.acao, { tipo: 'parar', motivo: 'bloqueio_guarda', task: 'T1' });
+  });
+
+  test('bloqueio-em-corrigindo-escala-ao-dono: o proxima real em correção bloqueada diz parar bloqueio_guarda SEM sugestao (emenda 8)', () => {
+    const c = um();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(c.cli(a).rc, 0);
+    c.commitNaWt('T1', 'src/t1.txt');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(c.cli(a).rc, 0);
+    writeFileSync(join(c.wt('T1'), '.tmp-gabarito', 'review-r1.md'), '- MAJOR 1: falta teste (src/t1.txt:1)\n');
+    assert.equal(c.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']).rc, 0);
+    c.fechar();
+    assert.equal(c.cli(['iniciar', 'T1', 'correcao']).rc, 0);
+    assert.equal(c.cli(['bloqueio', 'T1', '--negacao', 'barrou']).rc, 0);
+    c.fechar();
+    const a = prox(c).j.acao;
+    assert.deepEqual(a, { tipo: 'parar', motivo: 'bloqueio_guarda', task: 'T1' });
+    assert.equal('sugestao' in a, false);
+  });
+
+  test('bloqueio-depois-executor-inicia (P9): bloqueio real ⇒ iniciar --executor orquestrador real ⇒ proxima real não para mais por bloqueio_guarda', () => {
+    const amb = ambiente();
+    emVoo(amb);
+    assert.equal(amb.cli(['bloqueio', 'T1', '--negacao', 'barrou']).rc, 0);
+    assert.equal(prox(amb).j.acao.motivo, 'bloqueio_guarda');
+    const r = amb.cli(['iniciar', 'T1', 'implementador', '--executor', 'orquestrador', '--motivo', 'barrou']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    const e = amb.eventos().at(-1);
+    assert.equal(e.tipo, 'task.iniciada');
+    assert.equal(e.dados.executor, 'orquestrador');
+    const p = prox(amb, 1).j.acao;
+    assert.notEqual(p.motivo, 'bloqueio_guarda', JSON.stringify(p));
+    assert.notEqual(p.sugestao, SUG('T1', 'implementador'));
+    // a sugestão do parar roda de verdade (siga a saída até o fim): é exatamente o iniciar que acabou de passar, com o --motivo preenchido
+    assert.equal(SUG('T1', 'implementador').replace('<negacao>', 'barrou'), 'iniciar T1 implementador --executor orquestrador --motivo barrou');
+  });
+
+  test('bloqueio-recusas: fora de implementando/corrigindo ⇒ transicao_invalida (0 bytes); negação vazia, longa ou ausente é recusada antes do diário; task fora do plano', () => {
+    const amb = ambiente();
+    assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
+    let antes = bytesDoDiario(amb);
+    for (const [nome, prep] of [['pendente', () => {}], ['concluida', () => { assert.equal(amb.cli(['iniciar', 'T1', 'implementador']).rc, 0); amb.commitNaWt('T1', 'src/t1.txt'); assert.equal(amb.cli(['concluir', 'T1']).rc, 0); }], ['em_revisao', () => { assert.equal(amb.cli(['iniciar', 'T1', 'revisor']).rc, 0); }]]) {
+      prep();
+      antes = bytesDoDiario(amb);
+      const r = amb.cli(['bloqueio', 'T1', '--negacao', 'x']);
+      assert.equal(r.rc, 1, `${nome}: ${r.out}${r.err}`);
+      assert.equal(r.j.erro, 'transicao_invalida', nome);
+      assert.deepEqual(bytesDoDiario(amb), antes, `${nome}: 0 bytes`);
+    }
+    for (const negacao of ['', '   ', '\n\t', 'x'.repeat(501)]) {
+      const r = amb.cli(['bloqueio', 'T1', '--negacao', negacao]);
+      assert.equal(r.rc, 1, negacao.slice(0, 5));
+      assert.equal(r.j.erro, 'argumento_invalido');
+      assert.deepEqual(bytesDoDiario(amb), antes);
+    }
+    assert.equal(amb.cli(['bloqueio', 'T1']).rc, 2, 'sem --negacao é uso');
+    assert.equal(amb.cli(['bloqueio', 'T1', '--negacao']).rc, 2, '--negacao sem valor é uso');
+    assert.equal(amb.cli(['bloqueio', '--negacao', 'x']).rc, 2, 'sem task é uso');
+    assert.equal(amb.cli(['bloqueio', 'T9', '--negacao', 'x']).rc, 1);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    assert.equal(amb.cli(['bloqueio', 'T1', '--negacao', 'x'.repeat(500)]).j.erro, 'transicao_invalida', 'no limite a forma passa; a recusa é só a da tabela');
+  });
+
+  test('bloqueio-vizinhos: roda de dentro da worktree da task e da raiz com o mesmo efeito; aspas, acento e `$` na negação ficam literais; a negação não vai ao diário de outra entrega', () => {
+    const amb = um();
+    emVoo(amb);
+    const texto = 'a guarda disse: "só o orquestrador pode pedir" — não leia $HOME/.env \'agora\'';
+    const r = amb.cli(['bloqueio', 'T1', '--negacao', texto], { cwd: amb.wt('T1') });
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(amb.eventos().at(-1).dados.negacao, texto);
+    assert.equal(amb.eventos().at(-1).dados.task, 'T1');
+    assert.equal(readdirSync(join(amb.dir, '.harness', 'entregas')).join(','), 'GM-10', 'nenhuma entrega nova nasce');
+    assert.equal(prox(amb).j.acao.motivo, 'bloqueio_guarda');
+    // a segunda negação sobre a task que já saiu de voo é recusada pela tabela (não empilha)
+    assert.equal(amb.cli(['bloqueio', 'T1', '--negacao', 'de novo']).j.erro, 'transicao_invalida');
+  });
+
+  /** abrir → impl → commit → concluir (sha X) → revisor → REPROVADO r1 → correção (commit Y) → concluir → revisor → REPROVADO r2 ⇒ no_teto. Devolve os shas. */
+  function ateOTeto(amb, t = 'T1') {
+    const w = amb.wt(t);
+    const achados = (r) => writeFileSync(join(w, '.tmp-gabarito', `review-r${r}.md`), `- MAJOR 1: falta teste de ciclo ${r} (src/${t.toLowerCase()}.txt:1)\n`);
+    for (const a of [['abrir', t], ['iniciar', t, 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    amb.commitNaWt(t, `src/${t.toLowerCase()}.txt`);
+    for (const a of [['concluir', t], ['iniciar', t, 'revisor']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    achados(1);
+    assert.equal(amb.cli(['veredito', t, 'REPROVADO', '1', '0', '1']).rc, 0);
+    amb.fechar();
+    assert.equal(amb.cli(['iniciar', t, 'correcao']).rc, 0);
+    amb.commitNaWt(t, `src/${t.toLowerCase()}.txt`, 'y\n');
+    for (const a of [['concluir', t], ['iniciar', t, 'revisor']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    achados(2);
+    assert.equal(amb.cli(['veredito', t, 'REPROVADO', '2', '0', '1']).rc, 0);
+    amb.fechar();
+    assert.equal(estadoNucleo(ordenarNucleo(amb.eventos()).eventos.filter((e) => e.dados?.task === t)).estado, 'no_teto');
+    return g(w, 'rev-parse', 'HEAD').trim();
+  }
+  const concluidas = (amb) => amb.eventos().filter((e) => e.tipo === 'task.concluida' && e.dados.task === 'T1');
+
+  test('concluir-mesmo-sha-apos-liberar (MT3-a): depois de task.reaberta do dono OU da Sombra e de iniciar implementador, o mesmo sha é aceito e o proxima despacha o revisor', () => {
+    for (const quem of ['dono', 'sombra']) {
+      const amb = um();
+      const sha = ateOTeto(amb);
+      if (quem === 'dono') {
+        const l = liberarTeto(amb.dir, 'T1', 'S-dono');
+        assert.equal(l.ok, true, JSON.stringify(l));
+      } else {
+        amb.semear([['task.reaberta', { task: 'T1', origem: 'sombra', hash: 'a'.repeat(64) }]]);
+      }
+      assert.equal(amb.cli(['iniciar', 'T1', 'implementador']).rc, 0);
+      const antes = concluidas(amb).length;
+      assert.equal(concluidas(amb).at(-1).dados.sha, sha, 'o último task.concluida já tem este sha');
+      const r = amb.cli(['concluir', 'T1']);
+      assert.equal(r.rc, 0, `${quem}: ${r.out}${r.err}`);
+      assert.equal(concluidas(amb).length, antes + 1);
+      assert.equal(concluidas(amb).at(-1).dados.sha, sha, 'o mesmo sha volta ao revisor');
+      assert.deepEqual(r.j.evento, { tipo: 'task.concluida', task: 'T1', sha });
+      const p = prox(amb).j.acao;
+      assert.equal(p.tipo, 'despachar', quem);
+      assert.deepEqual(p.itens.map((i) => [i.task, i.papel]), [['T1', 'revisor']], quem);
+    }
+  });
+
+  test('concluir-mesmo-sha-apos-retomada-recusa (MT3-a): a retomada não é liberação ⇒ sha_igual e 0 bytes; sem reabertura também (reentrega-mesmo-sha-recusa, existente)', () => {
+    const amb = ambiente();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor'], ['reabrir', 'T1']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    assert.deepEqual(estadoNucleo(ordenarNucleo(amb.eventos()).eventos.filter((e) => e.dados?.task === 'T1')), { estado: 'concluida', rodada: 0 });
+    const antes = bytesDoDiario(amb);
+    const r = amb.cli(['concluir', 'T1', '--motivo', 'gate']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'sha_igual');
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    // a liberação do dono em outra task não vale para esta: o filtro é por task
+    const out = um();
+    const sha = ateOTeto(out);
+    assert.equal(liberarTeto(out.dir, 'T1', 'S-dono').ok, true);
+    assert.equal(out.cli(['iniciar', 'T1', 'implementador']).rc, 0);
+    assert.equal(out.cli(['concluir', 'T1']).rc, 0);
+    assert.equal(sha, concluidas(out).at(-1).dados.sha);
+    assert.equal(out.cli(['concluir', 'T1', '--motivo', 'gate']).j.erro, 'sha_igual', 'depois da nova entrega o mesmo sha volta a ser recusado (a liberação não vale para sempre)');
+  });
+});

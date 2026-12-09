@@ -21,12 +21,12 @@ export const TIPOS_EVENTO                        = Object.freeze([
   'aprendizado', 'aprendizado.nada', 'dono.mensagem',
   'fato.medido', 'nota', 'dono.resposta',
   'task.fora', 'entrega.encerrada', 'entrega.reaberta', 'guarda.autonomia_usada',
-  'task.herdada', 'pr.parcial',
+  'task.herdada', 'pr.parcial', 'task.bloqueada',
 ]                                         );
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
 export const MOTIVOS_PARAR                         = Object.freeze([
-  'teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente',
+  'teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente', 'bloqueio_guarda',
 ]                                          );
 
 /**
@@ -471,6 +471,14 @@ const taskFora        = (o) => primeiro(
   campo(o, 'fonte') === undefined ? (campo(o, 'origem') === 'sombra' ? obrigatorio('fonte') + ': a origem `sombra` cita a decisão que a autorizou' : null) : textoLinha(o, 'fonte'),
 );
 
+/** Tamanho máximo da `negacao` de `task.bloqueada` (1 linha de texto; a mesma régua do `motivo` do executor). */
+export const NEGACAO_MAX = 500;
+/** GM-23 T5 (REQ-TETO-4, S17): `task.bloqueada {task, negacao}`: a regra de segurança barrou o agente em voo; `negacao` é o texto da recusa, 1 linha. O canário é o do `append`. */
+const taskBloqueada        = (o) => primeiro(
+  chaveExtra(o, ['task', 'negacao'], '`task.bloqueada` carrega só {task, negacao}'),
+  textoLinha(o, 'task'), textoLinha(o, 'negacao', NEGACAO_MAX),
+);
+
 // ── GM-21 T6 (REQ-HER-1, DT8): task.herdada ──────────────────────────────────────────────────────────────────────────────────
 
 /** Mesma forma do id de task do `loop.mjs` (`ID_RE`): vira chave de diário, nunca caminho. */
@@ -606,6 +614,7 @@ const REGRAS                             = new Map               ([
   // GM-14 T36 (FIEL-15) + GM-15 T1 (F7 a): `task.reaberta` saiu das regras opcionais: origem fechada, `dados` ausente/corrompido recusado.
   ['task.reaberta', taskReaberta],
   ['task.fora', taskFora],
+  ['task.bloqueada', taskBloqueada],
   ['task.herdada', taskHerdada],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],

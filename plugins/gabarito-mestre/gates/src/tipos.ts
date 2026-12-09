@@ -60,6 +60,8 @@ export type TipoEvento =
   | 'dono.resposta'
   // GM-15 (T1): adiada/cortada, encerramento e reabertura da entrega, uso da autonomia da guarda
   | 'task.fora'
+  // GM-23 T5 (REQ-TETO-4, S17): a regra de segurança barrou o agente em voo (`{task, negacao}`): tira a task de voo sem gastar a retomada
+  | 'task.bloqueada'
   | 'entrega.encerrada'
   | 'entrega.reaberta'
   | 'guarda.autonomia_usada'
@@ -172,7 +174,9 @@ export type MotivoParar =
   | 'nao_conseguiu'
   | 'smoke'
   | 'rollback'
-  | 'janela_ausente';
+  | 'janela_ausente'
+  // GM-23 T5 (REQ-TETO-4, S17): a regra de segurança barrou o agente em voo, e o orquestrador assume a parte (comentário sem ponto e vírgula: `uniaoDoFonte` lê até o 1º)
+  | 'bloqueio_guarda';
 // E5a (GM-13): aprendizado. `substitui.entrega` casa `^[A-Z]+-\d+$` (D-4); ausente = entrega corrente.
 export type RefEvento = { sessao: string; seq: number };
 export type RefAprendizado = RefEvento & { entrega?: string };
@@ -194,7 +198,7 @@ export type AcaoLoop =
   | { tipo: 'esperar'; motivo: string; propostas?: PropostaAberta[] }
   | { tipo: 'pousar' }
   | { tipo: 'aprender'; pendencias: Pendencia[] }
-  | { tipo: 'parar'; motivo: MotivoParar; task?: string }
+  | { tipo: 'parar'; motivo: MotivoParar; task?: string; sugestao?: string }
   /** GM-15 T12/T13 (REQ-AUT-1): reabertura única de task em voo cujo agente morreu (`loop.mjs reabrir`, `task.reaberta {origem: retomada}`). */
   | { tipo: 'retomar'; task: string }
   | { tipo: 'concluir' };

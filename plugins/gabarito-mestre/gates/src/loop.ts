@@ -15,7 +15,7 @@ export type { AcaoLoop, MotivoParar, Papel, Plano, Sinais, TaskPlano } from './t
 const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 /** Papéis de task do loop; a lista mora em `formas.ts` (a forma do aprendizado a usa e `loop.ts` já depende de `formas.ts` por `emenda.ts`). */
 export { PAPEIS };
-export const TIPOS_DE_TASK: readonly string[] = ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora'];
+export const TIPOS_DE_TASK: readonly string[] = ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora', 'task.bloqueada'];
 /**
  * Progresso (REQ-LOOP-5): os eventos que `proximaAcao` consome, TIPOS_DE_TASK, `ci.resultado` e o julgamento de emenda (descongela).
  * Fonte única: o hook Stop (contador de Stops) e o mod (marcador de pouso pendente) importam esta lista; guarda, sessão, custo,
@@ -70,7 +70,7 @@ export const CHAVES_DE_EVENTO = [
   'veredito.aprovado', 'veredito.aprovado.com_achado',
   'veredito.reprovado.r1', 'veredito.reprovado.teto', 'veredito.reprovado.sem_achado',
   'task.integrada', 'reaberta.retomada', 'reaberta.dono', 'reaberta.sombra', 'concluida.reentrega',
-  'fora.adiada', 'fora.cortada', 'reaberta.fora',
+  'fora.adiada', 'fora.cortada', 'reaberta.fora', 'bloqueada',
 ] as const;
 export type ChaveEvento = (typeof CHAVES_DE_EVENTO)[number];
 
@@ -92,14 +92,17 @@ const VEREDITOS = {
  * GM-15 T5 (REQ-ENT-2): `fora.adiada` e `fora.cortada` (`task.fora`) levam a `adiada`/`cortada` SÓ de estado não integrado e sem agente em voo
  * (`pendente`, `concluida`, `reprovada`, `aprovada`, `no_teto`); de `implementando`, `corrigindo`, `em_revisao`, `integrada` ou de outro fora é par ausente.
  * `adiada` e `cortada` são terminais: só `reaberta.fora` (`task.reaberta {de:'fora'}`, dono ou Sombra) sai, para `pendente` com rodada 0 (aprendizado 142).
+ * GM-23 T5 (REQ-TETO-4): `bloqueada` (`task.bloqueada`, a regra de segurança barrou o agente em voo) tira de voo SEM gastar a retomada: `implementando ⇒ pendente` e
+ * `corrigindo ⇒ reprovada` (S17); em qualquer outro estado é par ausente. `reaberta.dono` em voo (S6, a liberação da órfã pelo dono) vai ao MESMO destino da
+ * retomada nos 3 estados (`implementando ⇒ pendente`, `em_revisao ⇒ concluida`, `corrigindo ⇒ reprovada`, rodada mantida): a borda (`liberarTeto`) só a grava no teto ou na órfã.
  */
 export const TRANSICOES: Record<EstadoTask, Partial<Record<ChaveEvento, EstadoTask>>> = {
   pendente: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'iniciada.implementador': 'implementando', 'reaberta.retomada': 'pendente', 'reaberta.dono': 'pendente' },
-  implementando: { 'task.concluida': 'concluida', 'reaberta.retomada': 'pendente', 'reaberta.dono': 'implementando' },
+  implementando: { 'task.concluida': 'concluida', 'reaberta.retomada': 'pendente', 'reaberta.dono': 'pendente', bloqueada: 'pendente' },
   concluida: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'iniciada.revisor': 'em_revisao', ...VEREDITOS, 'reaberta.retomada': 'concluida', 'reaberta.dono': 'concluida', 'concluida.reentrega': 'concluida' },
-  em_revisao: { ...VEREDITOS, 'reaberta.retomada': 'concluida', 'reaberta.dono': 'em_revisao' },
+  em_revisao: { ...VEREDITOS, 'reaberta.retomada': 'concluida', 'reaberta.dono': 'concluida' },
   reprovada: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'iniciada.correcao': 'corrigindo', 'reaberta.retomada': 'reprovada', 'reaberta.dono': 'reprovada' },
-  corrigindo: { 'task.concluida': 'concluida', 'reaberta.retomada': 'reprovada', 'reaberta.dono': 'corrigindo' },
+  corrigindo: { 'task.concluida': 'concluida', 'reaberta.retomada': 'reprovada', 'reaberta.dono': 'reprovada', bloqueada: 'reprovada' },
   aprovada: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'task.integrada': 'integrada', 'reaberta.retomada': 'aprovada', 'reaberta.dono': 'aprovada', 'concluida.reentrega': 'concluida' },
   // Autotransição: só o dono (ou a Sombra, 1 vez, com o flag de origin: FIEL-15) tira do teto; evento avulso não tira nem quebra. `task.integrada` fica de fora: integrar sem liberação é fraude.
   no_teto: {
@@ -130,6 +133,8 @@ function chaveDe(e: Evento, rodada: number, estado: EstadoTask): { chave: ChaveE
       return { chave: 'concluida.reentrega', rodada: estado === 'aprovada' ? rodada - 1 : null };
     case 'task.integrada':
       return { chave: 'task.integrada', rodada: null };
+    case 'task.bloqueada':
+      return { chave: 'bloqueada', rodada: null };
     case 'task.fora':
       if (dados.como !== 'adiada' && dados.como !== 'cortada') return 'como inválido';
       return { chave: `fora.${dados.como}` as ChaveEvento, rodada: null };
@@ -316,7 +321,21 @@ function depLiberada(estados: Map<string, EstadoRodada>, dep: string): boolean {
   return de(estados, dep) === 'integrada';
 }
 
-const EM_VOO: readonly EstadoTask[] = ['implementando', 'corrigindo', 'em_revisao'];
+/** Estados com agente em voo (a task só sai deles por evento: `task.concluida`, veredito, `reaberta` ou `bloqueada`). */
+export const EM_VOO: readonly EstadoTask[] = ['implementando', 'corrigindo', 'em_revisao'];
+
+/**
+ * GM-23 T5 (REQ-TETO-4, N4): task ÓRFÃ = em voo (`EM_VOO`) com a retomada gasta (REQ-AUT-1: 1 vez por task; só a origem `retomada` gasta, o dono, a Sombra e o `task.bloqueada` não).
+ * A regra ÚNICA de `proximaAcao` (decide `retomar` ou `nao_conseguiu`) e de `liberarTeto` (aceita a órfã, recusa a em voo sem retomada gasta): lida só do diário, que não sabe dos agentes vivos.
+ * Puro; diário que não ordena ou task que não projeta ⇒ `false` (quem recusa o diário inválido é a borda).
+ */
+export function orfaComRetomadaGasta(eventos: Evento[], task: string): boolean {
+  const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false as const };
+  if (!ord.ok) return false;
+  const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
+  if ('invalido' in r || !EM_VOO.includes(r.estado)) return false;
+  return ord.eventos.some((e) => e.tipo === 'task.reaberta' && e.dados?.task === task && e.dados?.origem === 'retomada');
+}
 const SEM_RESTO: readonly EstadoTask[] = ['integrada', 'no_teto', 'adiada', 'cortada'];
 /** REQ-ENT-2: terminal que sai do alvo, do `parar teto_rodadas`, do `nao_conseguiu` e do `concluir`. */
 const FORA: readonly EstadoTask[] = ['adiada', 'cortada'];
@@ -382,13 +401,16 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   const est = (id: string): EstadoRodada => estados.get(id) as EstadoRodada;
   const ids = plano.tasks.map((t) => t.id);
   const { congeladas, abertas } = congelamento(planoInteiro, ord.eventos);
-  // REQ-AUT-1: a retomada é de 1 vez por task, contada no diário inteiro; só a origem `retomada` gasta (o dono e a Sombra não).
-  const retomadas = (id: string): number => ord.eventos.filter((e) => e.tipo === 'task.reaberta' && e.dados?.task === id && e.dados?.origem === 'retomada').length;
+  // REQ-AUT-1: a retomada é de 1 vez por task, contada no diário inteiro; só a origem `retomada` gasta (o dono, a Sombra e o bloqueio não): a regra é `orfaComRetomadaGasta`, a mesma do `/liberar`.
   const orfa = (): string | undefined => ids.find((id) => EM_VOO.includes(est(id).estado));
   const retomavel = (): AcaoLoop | undefined => {
     const id = orfa();
-    return id !== undefined && retomadas(id) === 0 ? { tipo: 'retomar', task: id } : undefined;
+    return id !== undefined && !orfaComRetomadaGasta(ord.eventos, id) ? { tipo: 'retomar', task: id } : undefined;
   };
+  // GM-23 T5 (REQ-TETO-4, S17): task cujo ÚLTIMO evento de task é `task.bloqueada` (a regra de segurança barrou o agente) não é redespachada: o `parar bloqueio_guarda` vence o despacho das outras.
+  const ultimoDeTask = new Map<string, string>();
+  for (const e of ord.eventos) if (TIPOS_DE_TASK.includes(e.tipo) && typeof e.dados?.task === 'string') ultimoDeTask.set(e.dados.task as string, e.tipo);
+  const bloqueada = (id: string): boolean => ultimoDeTask.get(id) === 'task.bloqueada';
   const livre = (id: string): boolean => !congeladas.has(id);
   const capacidade = Math.max(0, sinais.slots - sinais.vivos);
   const despachar = (itens: { task: string; papel: Papel }[]): AcaoLoop => ({ tipo: 'despachar', itens: itens.slice(0, capacidade) });
@@ -417,6 +439,14 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   // (6)
   const integraveis = ids.filter((id) => livre(id) && integravel(plano, estados, id));
   if (integraveis.length > 0) return { tipo: 'integrar', tasks: integraveis };
+
+  // (6b) GM-23 T5: bloqueio por regra (S17). Só o orquestrador executa a parte barrada; nada novo é despachado enquanto o bloqueio for o último evento da task.
+  const barrada = ids.find((id) => livre(id) && bloqueada(id));
+  if (barrada !== undefined) {
+    // Emenda 8: em `corrigindo` (task volta a `reprovada`) não há `sugestao`: o `--executor` é só do `implementador` (D-G44, REQ-EXE-1) e a decisão é do dono.
+    if (est(barrada).estado === 'reprovada') return { tipo: 'parar', motivo: 'bloqueio_guarda', task: barrada };
+    return { tipo: 'parar', motivo: 'bloqueio_guarda', task: barrada, sugestao: `iniciar ${barrada} implementador --executor orquestrador --motivo <negacao>` };
+  }
 
   // (7)
   const correcoes = ids

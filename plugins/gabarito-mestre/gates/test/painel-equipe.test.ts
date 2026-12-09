@@ -1271,10 +1271,11 @@ test('painel-orquestrador-acaba-quando-sai-de-implementando: em revisão, reaber
     assert.equal(s.atencao.some((x) => /com o orquestrador/.test(x)), false, `${nome}: ${s.atencao.join('|')}`);
     assert.notEqual(taskDoPlano(s, 'T07')?.nome, 'orquestrador', nome);
   }
-  // reaberta (dono) em implementando: a task segue implementando e o alerta VOLTA (vale o último)
+  // reaberta (dono) em implementando: pela S6 a task volta a `pendente` (sem agente nem alerta de órfã)
   const volta = novo(PLANO, casos[2][1], { agentes: [] });
-  assert.ok(volta.atencao.includes('T07 sem agente trabalhando'), volta.atencao.join('|'));
-  assert.equal(taskDoPlano(volta, 'T07')?.glifo, '◐');
+  assert.equal(volta.atencao.includes('T07 sem agente trabalhando'), false, volta.atencao.join('|'));
+  assert.equal(volta.atencao.some((x) => /com o orquestrador/.test(x)), false, volta.atencao.join('|'));
+  assert.equal(taskDoPlano(volta, 'T07')?.glifo, '○');
 });
 
 test('painel-orquestrador-linha-segue-a-cobertura-inteira (D-G44): concluída/reprovada sem outro ciclo mantêm a linha de desvio; alerta e dono seguem `implementando`', () => {

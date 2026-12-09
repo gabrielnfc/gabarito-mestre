@@ -61,6 +61,8 @@ const MOTIVO = {
   sem_progresso: 'sem progresso',
   diario_invalido: 'diário inválido',
   nao_conseguiu: 'sem próxima ação e sem agente vivo',
+  // GM-23 T5 (REQ-TETO-4, S17, MINOR 1 da Sombra): não é agente morto; a regra de segurança barrou o agente e o orquestrador assume a parte
+  bloqueio_guarda: 'a regra de segurança barrou o agente (não é agente morto)',
 };
 export const TRAVA_LONGA_MS = 30 * 60_000;
 /** O mod regrava o sinal a cada Stop; um `armado` mais velho que isto (turno enorme, mod parado) não prova wakeup: vira "não conferível". Futuro > 5 min também. */
@@ -118,6 +120,11 @@ export function saidaParaAcao(acao, entrega) {
     case 'parar': {
       const id = typeof acao.motivo === 'string' ? limpo(acao.motivo) : '?';
       const task = acao.task !== undefined ? ` (task ${limpo(acao.task)})` : '';
+      // GM-23 T5 (REQ-TETO-4, S17): o dono não tem comando aqui; quem age é o orquestrador, com o comando que o núcleo sugeriu (marca `<negacao>` fixa, nunca texto do diário).
+      if (acao.motivo === 'bloqueio_guarda') {
+        const sug = typeof acao.sugestao === 'string' && acao.sugestao !== '' ? ` Assuma a parte barrada: loop.mjs ${curto(acao.sugestao)}.` : ' A regra barrou a correção desta task: a decisão é do dono (reescrever o comando, adiar ou cortar a task).';
+        return aviso(`Loop da entrega ${e} parou: ${MOTIVO.bloqueio_guarda} [${id}]${task}. Nada foi gravado.${sug}`);
+      }
       return aviso(`Loop da entrega ${e} parou: ${MOTIVO[acao.motivo] ?? id} [${id}]${task}. Nada foi gravado; veja o diário e retome pelo comando do dono.`);
     }
     case 'esperar': {
@@ -364,6 +371,8 @@ function temTrabalhoVivo(tarefas) {
 
 /** Comando de quem destrava: o teto de rodadas é do dono (`/gabarito-mestre:liberar <task>`), o resto se retoma pelo `/gabarito retomar`. Id fora do padrão cai no genérico. */
 function comandoDaTrava(acao) {
+  // GM-23 T5 (REQ-TETO-4): o bloqueio por regra é do orquestrador, com o comando que o núcleo sugeriu (marca `<negacao>` fixa); o `/gabarito retomar` reabriria a task a ser barrada de novo
+  if (acao?.motivo === 'bloqueio_guarda' && typeof acao.sugestao === 'string' && acao.sugestao !== '') return `loop.mjs ${curto(acao.sugestao).replaceAll('`', '')}`;
   if (acao?.motivo === 'teto_rodadas' && typeof acao.task === 'string') {
     const t = limpo(acao.task);
     if (/^[\p{L}\p{N}._-]+$/u.test(t)) return `/gabarito-mestre:liberar ${t}`;

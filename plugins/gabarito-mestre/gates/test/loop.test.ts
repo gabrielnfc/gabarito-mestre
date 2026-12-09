@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
+import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, orfaComRetomadaGasta, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
 import { fecharPendencias } from './_adaptador-helpers.mjs';
 import * as diarioFs from '../src/diario.ts';
 import { projetarEmendas, reqsCongelados, SESSAO_EMENDAS } from '../src/emenda.ts';
@@ -422,6 +422,8 @@ test('dependente-de-bloqueada-nao-aprovada-espera', () => {
 const tetoDe = (t: string) => ({ tipo: 'parar', motivo: 'teto_rodadas', task: t });
 const dono = (task: string): [TipoEvento, Record<string, unknown>] => ['task.reaberta', { task, origem: 'dono' }];
 const retomada = (task: string): [TipoEvento, Record<string, unknown>] => ['task.reaberta', { task, origem: 'retomada' }];
+/** GM-23 T5 (REQ-TETO-4, S17): a regra de segurança barrou o agente em voo; a task sai de voo sem gastar a retomada. */
+const blq = (task: string, negacao = 'a guarda barrou o comando'): [TipoEvento, Record<string, unknown>] => ['task.bloqueada', { task, negacao }];
 /** GM-14 T36 (FIEL-15): liberação pela Sombra, com o hash da decisão. */
 const sombraLib = (task: string): [TipoEvento, Record<string, unknown>] => ['task.reaberta', { task, origem: 'sombra', hash: 'e'.repeat(64) }];
 /** GM-14 T31 (FIEL-8 b): reentrega = `task.concluida` com `motivo`, sha novo. */
@@ -525,7 +527,9 @@ test('teto-em-dep-transitiva-apos-dono-libera', () => {
 });
 test('dono-sem-rodada-anterior-nao-muda-nada', () => {
   assert.deepEqual(proximaAcao(plano(['a']), diario(dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }] });
-  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), dono('a')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não conta como retomada');
+  // GM-23 T5 (S6): `reaberta.dono` em voo volta ao destino da retomada (`pendente`), mas não gasta a retomada: a 1ª órfã seguinte ainda é `retomar`
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }] }, 'dono em voo volta a pendente');
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), dono('a'), ini('a')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não conta como retomada');
   assert.deepEqual(proximaAcao(plano(['a']), diario(...aprovada('a'), dono('a')), sinais()), { tipo: 'integrar', tasks: ['a'] });
   assert.deepEqual(proximaAcao(plano(['a']), diario(...pronta('a'), dono('a')), sinais()), { tipo: 'concluir' });
 });
@@ -656,6 +660,7 @@ function eventoDaChave(chave: ChaveEvento, rodadaAtual: number): Par {
     case 'fora.adiada': return fora('a', 'adiada');
     case 'fora.cortada': return fora('a', 'cortada');
     case 'reaberta.fora': return reabFora('a');
+    case 'bloqueada': return blq('a');
   }
 }
 /** Oráculo independente: a tabela escrita por extenso, uma aresta por linha. Alterar `TRANSICOES` exige alterar isto. */
@@ -665,7 +670,8 @@ pendente reaberta.retomada pendente
 pendente reaberta.dono pendente
 implementando task.concluida concluida
 implementando reaberta.retomada pendente
-implementando reaberta.dono implementando
+implementando reaberta.dono pendente
+implementando bloqueada pendente
 concluida iniciada.revisor em_revisao
 concluida veredito.aprovado aprovada
 concluida veredito.reprovado.r1 reprovada
@@ -679,13 +685,14 @@ em_revisao veredito.reprovado.r1 reprovada
 em_revisao veredito.reprovado.teto no_teto
 em_revisao veredito.reprovado.sem_achado reprovada
 em_revisao reaberta.retomada concluida
-em_revisao reaberta.dono em_revisao
+em_revisao reaberta.dono concluida
 reprovada iniciada.correcao corrigindo
 reprovada reaberta.retomada reprovada
 reprovada reaberta.dono reprovada
 corrigindo task.concluida concluida
 corrigindo reaberta.retomada reprovada
-corrigindo reaberta.dono corrigindo
+corrigindo reaberta.dono reprovada
+corrigindo bloqueada reprovada
 aprovada task.integrada integrada
 aprovada reaberta.retomada aprovada
 aprovada reaberta.dono aprovada
@@ -768,7 +775,9 @@ test('pausa-revisor-retoma', () => {
   assert.deepEqual(proximaAcao(p, diario(...morto, pausa, retomada('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'revisor' }] });
   const r2 = [ini('a'), con('a'), ver('a', 'REPROVADO', 1, 1), ...corrigida(2, 0).slice(0, 2), ini('a', 'revisor'), pausa, retomada('a')];
   assert.deepEqual(proximaAcao(p, diario(...r2), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'revisor' }] }, 'rodada 2');
-  assert.deepEqual(proximaAcao(p, diario(...morto, pausa, dono('a')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não é retomada');
+  // GM-23 T5 (S6): `reaberta.dono` em voo devolve a task ao destino da retomada (`concluida`), mas não a gasta: o revisor que morrer de novo ainda é retomável
+  assert.deepEqual(proximaAcao(p, diario(...morto, pausa, dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'revisor' }] }, 'dono em voo volta a concluida');
+  assert.deepEqual(proximaAcao(p, diario(...morto, pausa, dono('a'), ini('a', 'revisor')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não é retomada');
 });
 test('pausa-correcao-retoma', () => {
   const p = plano(['a']);
@@ -1934,7 +1943,7 @@ test('foraPermitido: livre, dependentes listados, dependente fora libera, diári
 });
 // GM-21 T6 (REQ-HER-1, cláusula negativa; MH1-b: pôr `task.herdada` em TIPOS_DE_TASK ⇒ cai): a herança nunca é progresso nem ciclo de task.
 test('herdada-fora-do-loop: TIPOS_DE_TASK e TIPOS_DE_PROGRESSO não ganham task.herdada (deepEqual) e o loop o ignora', () => {
-  assert.deepEqual([...TIPOS_DE_TASK], ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora']);
+  assert.deepEqual([...TIPOS_DE_TASK], ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora', 'task.bloqueada']);
   assert.deepEqual([...TIPOS_DE_PROGRESSO], [...TIPOS_DE_TASK, 'ci.resultado', 'spec.emendada', 'emenda.rejeitada', 'aprendizado', 'aprendizado.nada']);
   assert.equal(TIPOS_DE_TASK.includes('task.herdada'), false);
   assert.equal(TIPOS_DE_PROGRESSO.includes('task.herdada'), false);
@@ -1975,7 +1984,9 @@ test('em-voo-segunda-vez-nao-conseguiu: depois de task.reaberta retomada e nova 
   const bOk = pronta('b');
   assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), retomada('a'), ini('a')), sinais()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' });
   assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), retomada('a'), ini('a')), NX()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' }, '5b');
-  assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), dono('a')), sinais()), retomarA('a'), 'reabertura do dono não gasta a retomada');
+  // GM-23 T5 (S6): a liberação do dono em voo devolve a task a `pendente` (despacha de novo) e não gasta a retomada: a próxima morte ainda é retomável
+  assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }] }, 'dono em voo volta a pendente');
+  assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), dono('a'), ini('a')), sinais()), retomarA('a'), 'reabertura do dono não gasta a retomada');
   assert.deepEqual(proximaAcao(p, diario(...bOk, retomada('b'), ini('a')), sinais()), retomarA('a'), 'a conta é por task: a retomada de b não gasta a de a');
 });
 test('barrado-global-para: diário inválido, pendência de review e fechamento seguem parando tudo mesmo com task em voo sem agente e outra livre', () => {
@@ -2380,4 +2391,112 @@ test('pousoAceitoSemMod (REQ-POU-2, S2): só `sessao.pouso` com percent nulo, co
   ];
   for (const [nome, evs, med] of cenas) assert.equal(aceito(evs, true, med), pousoPendente(evs, true, med).pendente, nome);
   assert.equal(aceito([pousoNulo(1, 60), retomada], true, medT2('S1', [leit('S2', 5, 10)])), false, 'g.18 fecha');
+});
+
+// ───────────────────────────────────────────────── GM-23 T5 (REQ-TETO-4; S17, S6, N4): bloqueio por regra e saída da órfã
+const bloqueioDe = (task: string, papel: string) => (papel === 'correcao' ? { tipo: 'parar', motivo: 'bloqueio_guarda', task } : {
+  tipo: 'parar', motivo: 'bloqueio_guarda', task, sugestao: `iniciar ${task} ${papel} --executor orquestrador --motivo <negacao>`,
+});
+const emCorrecao = (t: string): Par[] => [ini(t), con(t), ver(t, 'REPROVADO', 1, 1), ini(t, 'correcao')];
+test('bloqueio-nao-gasta-retomada: task.bloqueada tira a task de voo (implementando e corrigindo) e nenhuma retomada é contada', () => {
+  assert.deepEqual(estadoDe(diario(ini('a'), blq('a'))), { estado: 'pendente', rodada: 0 });
+  assert.deepEqual(estadoDe(diario(...emCorrecao('a'), blq('a'))), { estado: 'reprovada', rodada: 1 }, 'a rodada da correção fica');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), blq('a'), ini('a')), 'a'), false, 'bloqueio não é retomada: a próxima órfã ainda é retomável');
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), blq('a'), ini('a')), sinais()), { tipo: 'retomar', task: 'a' });
+  // fora de voo e em revisão não aceitam o evento (a tabela diz qual par é ausente)
+  for (const [nome, evs] of [['pendente', []], ['concluida', [ini('a'), con('a')]], ['em_revisao', [ini('a'), con('a'), ini('a', 'revisor')]], ['aprovada', aprovada('a')], ['integrada', pronta('a')]] as [string, Par[]][]) {
+    assert.deepEqual(estadoDe(diario(...evs, blq('a'))), { invalido: `bloqueada em ${nome}` }, nome);
+  }
+});
+test('bloqueio-sugere-executor: o parar nomeia a task e o comando que o orquestrador roda, por estado de origem', () => {
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), blq('a')), sinais()), bloqueioDe('a', 'implementador'));
+  assert.deepEqual(proximaAcao(plano(['a']), diario(...emCorrecao('a'), blq('a')), sinais()), bloqueioDe('a', 'correcao'));
+  // o texto da negação nunca entra na sugestão (marca fixa): o orquestrador a conhece, o comando não carrega texto do diário
+  assert.equal((proximaAcao(plano(['a']), diario(ini('a'), blq('a', 'rm -rf $HOME; echo "x"')), sinais()) as { sugestao: string }).sugestao, 'iniciar a implementador --executor orquestrador --motivo <negacao>');
+});
+test('bloqueada-nao-redespacha: T1 bloqueada e T2 livre ⇒ parar bloqueio_guarda com T1, mesmo com slot e sem vivos; o despacho de T2 espera', () => {
+  const p = plano(['a'], ['b']);
+  assert.deepEqual(proximaAcao(p, diario(ini('a'), blq('a')), sinais()), bloqueioDe('a', 'implementador'));
+  assert.deepEqual(proximaAcao(p, diario(ini('a'), blq('a')), sinais({ vivos: 1 })), bloqueioDe('a', 'implementador'), 'vivo de outra task não solta');
+  assert.deepEqual(proximaAcao(p, diario(...emCorrecao('a'), blq('a')), sinais()), bloqueioDe('a', 'correcao'), 'a correção bloqueada também não é redespachada');
+  // sem bloqueio, o mesmo diário despacha (a regra é o último evento da task, não o plano)
+  assert.deepEqual(proximaAcao(p, diario(ini('a'), retomada('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }, { task: 'b', papel: 'implementador' }] });
+});
+test('bloqueio-depois-executor-inicia: o parar vale só enquanto o último evento da task é o bloqueio', () => {
+  const p = plano(['a'], ['b']);
+  const depois = proximaAcao(p, diario(ini('a'), blq('a'), ini('a')), sinais({ vivos: 1 }));
+  assert.notEqual((depois as { motivo?: string }).motivo, 'bloqueio_guarda');
+  assert.deepEqual(depois, { tipo: 'despachar', itens: [{ task: 'b', papel: 'implementador' }] }, 'a em voo com agente vivo; b livre segue');
+  // outro evento da task depois do bloqueio (retomada, liberação do dono) também o encerra
+  for (const e of [retomada('a'), dono('a')]) {
+    assert.deepEqual(proximaAcao(p, diario(ini('a'), blq('a'), e), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }, { task: 'b', papel: 'implementador' }] });
+  }
+  // o bloqueio de uma task não prende as outras: b livre, a integrada
+  assert.deepEqual(proximaAcao(plano(['a'], ['b']), diario(...pronta('a'), ini('b'), blq('b')), sinais()), bloqueioDe('b', 'implementador'));
+});
+test('orfaComRetomadaGasta: só task EM VOO com retomada de origem `retomada` (o dono e a bloqueada não contam); a mesma função que o proximaAcao usa', () => {
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a')), 'a'), true, 'implementando + retomada');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ini('a', 'revisor')), 'a'), true, 'em_revisao');
+  assert.equal(orfaComRetomadaGasta(diario(...emCorrecao('a'), retomada('a'), ini('a', 'correcao')), 'a'), true, 'corrigindo');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a')), 'a'), false, 'em voo sem retomada');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a')), 'a'), false, 'a retomada já devolveu a task: não está em voo');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), dono('a'), ini('a')), 'a'), false, 'a liberação do dono não conta como retomada (MT4-c)');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a'), ...[blq('a')]), 'a'), false, 'bloqueada ⇒ pendente');
+  assert.equal(orfaComRetomadaGasta(diario(ini('b'), retomada('b'), ini('b'), ini('a')), 'a'), false, 'retomada de outra task não conta');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a')), 'zz'), false, 'task sem evento');
+  // diário que não ordena ou não projeta: nunca órfã (falha fechada, quem decide é a recusa do diário)
+  assert.equal(orfaComRetomadaGasta([ev(2, '2026-11-03T00:00:01.000Z', 's1', ...ini('a')), ev(1, '2026-11-03T00:00:02.000Z', 's1', ...retomada('a'))], 'a'), false);
+  assert.equal(orfaComRetomadaGasta(diario(con('a'), retomada('a'), ini('a')), 'a'), false);
+  // o proximaAcao decide `nao_conseguiu` exatamente onde a função diz órfã
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), retomada('a'), ini('a')), sinais()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' });
+});
+test('reaberta-dono-em-voo-vai-ao-destino-da-retomada (S6): implementando ⇒ pendente (rodada 0), em_revisao ⇒ concluida e corrigindo ⇒ reprovada com a rodada mantida', () => {
+  assert.deepEqual(estadoDe(diario(ini('a'), dono('a'))), { estado: 'pendente', rodada: 0 });
+  assert.deepEqual(estadoDe(diario(ini('a'), con('a'), ini('a', 'revisor'), dono('a'))), { estado: 'concluida', rodada: 0 });
+  assert.deepEqual(estadoDe(diario(ini('a'), con('a'), ver('a', 'REPROVADO', 1, 1), ini('a', 'correcao'), con('a'), ini('a', 'revisor'), dono('a'))), { estado: 'concluida', rodada: 1 });
+  assert.deepEqual(estadoDe(diario(...emCorrecao('a'), dono('a'))), { estado: 'reprovada', rodada: 1 });
+  // o destino é o mesmo da retomada, aresta por aresta
+  for (const evs of [[ini('a')], [ini('a'), con('a'), ini('a', 'revisor')], emCorrecao('a')] as Par[][]) {
+    assert.deepEqual(estadoDe(diario(...evs, dono('a'))), estadoDe(diario(...evs, retomada('a'))));
+  }
+  // concluida, reprovada, aprovada e integrada seguem com a autotransição (o `/liberar` só aceita o teto e a órfã, a borda recusa o resto)
+  assert.deepEqual(estadoDe(diario(ini('a'), con('a'), dono('a'))), { estado: 'concluida', rodada: 0 });
+});
+test('replay-diarios-do-repo-igual (S6, obrigatório): nenhum `task.reaberta` de origem dono gravado EM VOO nos diários do repo muda o estado final de uma task', () => {
+  // as pastas de diário vêm da raiz principal do repo (a worktree da task não tem os `events.*.jsonl`, não versionados)
+  const comum = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8' }).stdout.trim();
+  const raiz = join(fileURLToPath(new URL('.', import.meta.url)), comum, '..');
+  let pasta = join(raiz, '.harness', 'entregas');
+  try { readdirSync(pasta); } catch { pasta = ''; }
+  const entregas = pasta === '' ? [] : readdirSync(pasta).filter((n) => readdirSync(join(pasta, n)).some((a) => a.startsWith('events.')));
+  let donosEmVoo = 0;
+  let donosTotal = 0;
+  for (const nome of entregas) {
+    const dir = join(pasta, nome);
+    const eventos: Evento[] = readdirSync(dir).filter((a) => /^events\..*\.jsonl$/.test(a)).flatMap((a) => readFileSync(join(dir, a), 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Evento));
+    const ord = ordenar(eventos);
+    if (!ord.ok) continue;
+    const porTask = new Map<string, Evento[]>();
+    for (const e of ord.eventos) {
+      if (!TIPOS_DE_TASK.includes(e.tipo)) continue;
+      const t = (e.dados as { task?: unknown } | null)?.task;
+      if (typeof t === 'string') porTask.set(t, [...(porTask.get(t) ?? []), e]);
+    }
+    for (const [task, fila] of porTask) {
+      for (let i = 0; i < fila.length; i++) {
+        const e = fila[i];
+        if (e.tipo !== 'task.reaberta' || (e.dados as { origem?: unknown }).origem !== 'dono') continue;
+        donosTotal++;
+        const antes = estadoDe(fila.slice(0, i));
+        if ('invalido' in antes || !['implementando', 'em_revisao', 'corrigindo'].includes(antes.estado)) continue;
+        donosEmVoo++;
+        assert.fail(`${nome} ${task}: reaberta.dono gravado em ${antes.estado} mudaria o estado final (o orquestrador leva o caso à Sombra, spec REQ-TETO-4)`);
+      }
+      // o diário inteiro de cada task segue válido com a tabela nova
+      assert.ok(!('invalido' in estadoDe(fila)), `${nome} ${task}: ${JSON.stringify(estadoDe(fila))}`);
+    }
+  }
+  assert.equal(donosEmVoo, 0);
+  // medido (a Sombra mediu 16): nesta árvore há ao menos um diário lido; sem diário (clone limpo) o teste só confere a lista vazia
+  if (entregas.length > 0) assert.ok(donosTotal > 0, 'diários lidos e nenhum reaberta.dono: a leitura não está pegando os eventos');
 });
