@@ -498,7 +498,7 @@ function registrar(cwd, pos, flags) {
     const tarefa = ancora.task === undefined ? undefined : carregarPlano(c).tasks.find((t) => t.id === ancora.task);
     const reqsDaAncora = ancora.req !== undefined ? [ancora.req] : (tarefa?.reqs ?? []);
     const daTask = (p) => (ancora.req !== undefined ? p.req === ancora.req : daAncora(p, ancora.task, reqsDaAncora));
-    if (r.emenda_seq === undefined && ancora.task !== undefined && reqsDaAncora.length === 0) {
+    if (r.emenda_seq === undefined && reqsDaAncora.length === 0) { // (âncora de REQ tem 1 REQ: só task sem `reqs` chega aqui)
       const aberta = est.abertas.find(daTask);
       if (aberta !== undefined) throw new Falha('emenda_seq_inexistente', `há emenda aberta #${aberta.seq} em ${rotuloDaAncora({ task: ancora.task })}: \`emenda_seq\` ${aberta.seq} é obrigatório; nada foi gravado`);
       proximo = `emenda propor --task ${ancora.task} --diff <arquivo> --fato <texto> --alternativa <texto> --evidencia <texto> --causa <causa>`;
