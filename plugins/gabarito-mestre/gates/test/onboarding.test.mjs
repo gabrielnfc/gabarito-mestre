@@ -1987,13 +1987,19 @@ describe('gravar costura', () => {
 
 // ────────────────────────────────────────────────────────────── S6: os 3 repos reais, só leitura
 
-/** Motivo de pular o golden S6 (ou `false`): repo ausente, ou HEAD diferente do sha em que o golden foi medido. Exportada no teste para a prova de mutação. */
+/** Motivo de pular o golden S6 (ou `false`): repo ausente, ou HEAD diferente do sha em que o golden foi medido, ou árvore de trabalho suja. Exportada no teste para a prova de mutação. */
 export function skipS6(raiz, shaGolden) {
   if (!existsSync(join(raiz, '.git'))) return `sem ${raiz}/.git (defina S6_REPOS_DIR)`;
-  if (typeof shaGolden !== 'string') return false;
-  let head = '';
-  try { head = execFileSync('git', ['-C', raiz, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return `sem HEAD legível em ${raiz}`; }
-  return head === shaGolden ? false : `${raiz} está em ${head.slice(0, 8)}, o golden foi medido em ${shaGolden.slice(0, 8)}: remedir o golden`;
+  if (typeof shaGolden === 'string') {
+    let head = '';
+    try { head = execFileSync('git', ['-C', raiz, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return `sem HEAD legível em ${raiz}`; }
+    if (head !== shaGolden) return `${raiz} está em ${head.slice(0, 8)}, o golden foi medido em ${shaGolden.slice(0, 8)}: remedir o golden`;
+  }
+  // O golden foi medido na árvore limpa: arquivo rastreado modificado ou não rastreado (não ignorado) muda a detecção.
+  let sujo = '';
+  try { sujo = execFileSync('git', ['-C', raiz, 'status', '--porcelain'], { encoding: 'utf8' }); } catch { return `sem status legível em ${raiz} (git status falhou)`; }
+  const n = sujo.split('\n').filter(Boolean).length;
+  return n === 0 ? false : `${raiz} tem ${n} mudança(s) fora do commit do golden (git status): golden só vale na árvore limpa`;
 }
 
 describe('s6', () => {
@@ -2029,6 +2035,25 @@ describe('s6', () => {
     assert.match(skipS6(d, 'b'.repeat(40)), /golden foi medido em bbbbbbbb/, 'sha diferente: pula com motivo');
     assert.match(skipS6(join(d, 'nao-existe'), head), /sem .*\.git/);
     assert.ok(gabarito.filter((g) => g.repo === 'true_force').every((g) => /^[0-9a-f]{40}$/.test(g.sha)), 'o golden do true_force traz o sha medido');
+  });
+  test('s6-golden-pula-com-motivo-se-a-arvore-esta-suja', () => {
+    const d = mkdtempSync(join(tmpdir(), 's6-suja '));
+    writeFileSync(join(d, '.gitignore'), 'ignorado.txt\n');
+    writeFileSync(join(d, 'a.txt'), 'a\n');
+    G(d, ['init', '-q', '-b', 'main']);
+    G(d, ['add', '.']);
+    G(d, ['commit', '-q', '-m', 'a']);
+    const head = G(d, ['rev-parse', 'HEAD']).trim();
+    assert.equal(skipS6(d, head), false, 'árvore limpa no sha: roda');
+    assert.match(skipS6(d, 'b'.repeat(40)), /golden foi medido em bbbbbbbb/, 'sha diferente: motivo de sha');
+    writeFileSync(join(d, 'ignorado.txt'), 'x\n');
+    assert.equal(skipS6(d, head), false, 'só arquivo ignorado: roda');
+    writeFileSync(join(d, 'a.txt'), 'mudou\n');
+    assert.match(skipS6(d, head), /1 mudança\(s\) fora do commit do golden .*árvore limpa/, 'rastreado modificado: pula');
+    G(d, ['checkout', '--', 'a.txt']);
+    assert.equal(skipS6(d, head), false, 'voltou a limpo: roda');
+    writeFileSync(join(d, 'novo.txt'), 'n\n');
+    assert.match(skipS6(d, head), /1 mudança\(s\) fora do commit do golden/, 'não rastreado: pula');
   });
 });
 
