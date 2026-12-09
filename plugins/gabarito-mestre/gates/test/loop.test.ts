@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, orfaComRetomadaGasta, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
+import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, orfaComRetomadaGasta, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, tasksIntegradas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
 import { fecharPendencias } from './_adaptador-helpers.mjs';
 import * as diarioFs from '../src/diario.ts';
 import { projetarEmendas, reqsCongelados, SESSAO_EMENDAS } from '../src/emenda.ts';
@@ -926,6 +926,33 @@ test('replay-s7-plano-da-gm14', () => {
   const resto = real.tasks.filter((t) => t.id !== diretas[0]).flatMap((t) => pronta(t.id));
   const evs = [...diarioT(...resto), prop(1, 'REQ-DIA-1')];
   assert.deepEqual([...tasksCongeladas(real, evs)], [diretas[0]]);
+});
+// --- GM-23 T6 (REQ-EME-1, S3): âncora `task:<id>` sem REQ
+/** `emenda.proposta` ancorada na task, sem `req`. */
+const propT = (seq: number, task: string, extra: Record<string, unknown> = {}, n = 100 + seq): Evento =>
+  ev(seq, tsN(n), 'emendas', 'emenda.proposta', { task, ...DADOS_PROP, ...extra });
+test('emenda-task-congela-sem-arquivos: a proposta `task:T6` sem --arquivos congela a própria T6 (e as dependentes), não as outras', () => {
+  const p = planoR(T('T6', []), T('T7', ['T6']), T('T8', []), T('T9', [], ['REQ-A-1']));
+  assert.deepEqual([...tasksCongeladas(p, [propT(1, 'T6')])].sort(), ['T6', 'T7'], 'T8 e T9 ficam livres');
+  // task integrada nunca congela, mesmo ancorada
+  assert.deepEqual([...tasksCongeladas(planoR(T('T6', []), T('T8', [])), [...diarioT(...pronta('T6')), propT(1, 'T6')])], []);
+  // a âncora de task NÃO congela por `reqs` alheios: o REQ da task T9 não é a chave
+  assert.deepEqual([...tasksCongeladas(p, [propT(1, 'T8')])].sort(), ['T8'], 'só a T8');
+});
+test('emenda-task-congela-reporta-a-aberta-sem-undefined: `esperar.propostas` traz a âncora, nunca `undefined`', () => {
+  const p = planoR(T('T6', []));
+  const a = proximaAcaoNucleo(p, [propT(1, 'T6')], {});
+  assert.equal(a.tipo, 'esperar');
+  assert.equal(JSON.stringify(a).includes('undefined'), false);
+  assert.deepEqual((a as { propostas?: unknown[] }).propostas, [{ seq: 1, req: 'task:T6' }], 'o rótulo da âncora no campo que os leitores já usam');
+});
+test('tasksIntegradas (emenda 4): só o estado derivado `integrada`; cortada, adiada, aprovada, pendente não; diário que não projeta ⇒ vazio', () => {
+  const p = planoR(T('T1', []), T('T2', []), T('T3', []), T('T4', []), T('T5', []));
+  const evs = diarioT(...pronta('T1'), ...aprovada('T2'), fora('T3', 'cortada'), fora('T4', 'adiada'));
+  assert.deepEqual([...tasksIntegradas(p, evs)], ['T1']);
+  assert.deepEqual([...tasksIntegradas(p, diarioT(...pronta('T1'), fora('T1', 'cortada')))], [], 'fora de integrada fora da tabela: diário não projeta ⇒ vazio');
+  assert.deepEqual([...tasksIntegradas(p, diarioT(...pronta('ZZ')))], [], 'evento de task fora do plano: não projeta ⇒ ninguém é pulado');
+  assert.deepEqual([...tasksIntegradas(p, [ev(2, tsN(1), 's', 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev(1, tsN(2), 's', 'task.iniciada', { task: 'T1', papel: 'implementador' })])], [], 'fora de ordem ⇒ vazio');
 });
 test('tasks-congeladas-sem-evento-de-emenda-vazio', () => {
   const p = planoR(T('T1', [], ['REQ-A-1']));

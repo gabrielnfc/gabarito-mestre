@@ -72,8 +72,9 @@ test('forma-decisao-sem-fontes-nem-medicao: nem fontes nem medicao recusa; medic
 
 test('forma-decisao-fora-da-regra-sem-emenda-seq: fora_da_regra exige emenda_seq; sem ele, fontes ou medicao', () => {
   ok('decisao.sombra', decisao({ fora_da_regra: true, emenda_seq: 3, fontes: undefined }));
-  ruim('decisao.sombra', decisao({ fora_da_regra: true, fontes: undefined }), /emenda_seq/);
-  ruim('decisao.sombra', decisao({ fora_da_regra: true }), /emenda_seq/);
+  // GM-23 T6 (REQ-EME-1, S3): `emenda_seq` ausente vale na forma (âncora `task:` sem proposta aberta); a exigência com proposta aberta é do `registrar` (sombra.mjs)
+  ok('decisao.sombra', decisao({ fora_da_regra: true, fontes: undefined }));
+  ok('decisao.sombra', decisao({ fora_da_regra: true }));
   ruim('decisao.sombra', decisao({ fora_da_regra: true, emenda_seq: 0 }), /emenda_seq/);
   ruim('decisao.sombra', decisao({ fora_da_regra: true, emenda_seq: 1.5 }), /emenda_seq/);
   ruim('decisao.sombra', decisao({ fora_da_regra: false, emenda_seq: 3 }), /fora_da_regra/);
@@ -98,6 +99,13 @@ test('forma-decisao-resposta-1001: resposta de 1 a 1000 caracteres', () => {
 test('forma-proposta-sem-causa: causa fora do enum, req fora do padrão, diff e evidência vazios', () => {
   ok('emenda.proposta', proposta());
   ok('emenda.proposta', proposta({ causa: 'regra_negocio', task: 'T3', arquivos: ['a.ts'] }));
+  // GM-23 T6 (REQ-EME-1): `req` ausente só com `task`; sem os dois ou com `req` inválido recusa
+  const { req: _r, ...semReq } = proposta({ task: 'T3' });
+  ok('emenda.proposta', semReq);
+  const { req: _r2, ...semAmbos } = proposta();
+  ruim('emenda.proposta', semAmbos, /req.*task|task.*req/);
+  ruim('emenda.proposta', { ...semReq, req: 'REQ-A-1x' }, /req/);
+  ruim('emenda.proposta', { ...semReq, task: 7 }, /task/);
   const { causa: _c, ...sem } = proposta();
   ruim('emenda.proposta', sem, /causa/);
   ruim('emenda.proposta', proposta({ causa: 'outra' }), /causa/);

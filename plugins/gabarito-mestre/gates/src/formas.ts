@@ -217,7 +217,8 @@ const decisaoSombra: Regra = (o) => {
     fontesErro, medicaoErro, substErro, foraErro, emendaErro, liberaErro,
   );
   if (base !== null) return base;
-  if (fora === true) return emenda === undefined ? 'campo `emenda_seq` ausente: `fora_da_regra` exige a emenda que o cobre' : null;
+  // GM-23 T6 (REQ-EME-1, S3): `emenda_seq` ausente vale na forma; com proposta aberta na âncora quem exige é o `registrar` (sombra.mjs), que lê o diário
+  if (fora === true) return null;
   return fontes === undefined && medicao === undefined ? 'campo `fontes` ou `medicao` ausente: decisão sem fonte nem medição' : null;
 };
 
@@ -581,7 +582,8 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
     (o) => {
       const arquivos = campo(o, 'arquivos');
       return primeiro(
-        exigirReq(o), opcionalTexto(o, 'task'), exigirTexto(o, 'diff'), exigirTexto(o, 'fato'), exigirTexto(o, 'alternativa'),
+        // GM-23 T6 (REQ-EME-1, S3): `req` ausente só com `task` (âncora `task:<id>`, task do plano sem `reqs`)
+        campo(o, 'req') === undefined ? (campo(o, 'task') === undefined ? 'campo `req` ou `task` ausente: a emenda precisa de uma âncora' : exigirTexto(o, 'task')) : exigirReq(o), opcionalTexto(o, 'task'), exigirTexto(o, 'diff'), exigirTexto(o, 'fato'), exigirTexto(o, 'alternativa'),
         exigirTexto(o, 'evidencia'), exigirEnum(o, 'causa', CAUSAS), arquivos === undefined ? null : listaDeTextos(o, 'arquivos', { vazia: true }),
         // GM-15 T11 (REQ-EME-3 B): `origem` só existe como `sombra` (a redação da 3ª proposta); ausente = orquestrador
         campo(o, 'origem') === undefined ? null : exigirEnum(o, 'origem', ['sombra']),

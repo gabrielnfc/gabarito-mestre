@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daAncora, quemRedigeNaAncora, projetarEmendas, fecharJulgamentos, versaoDoReq, reqsCongelados, escopoDaTask, validarProposta, validarJulgamento, pontaDaSpec, shaAceito, validarAplicacao, SESSAO_EMENDAS } from '../src/emenda.ts';
+import { daAncora, rotuloDaAncora, quemRedigeNaAncora, projetarEmendas, fecharJulgamentos, versaoDoReq, reqsCongelados, escopoDaTask, validarProposta, validarJulgamento, pontaDaSpec, shaAceito, validarAplicacao, SESSAO_EMENDAS } from '../src/emenda.ts';
 import type { EstadoEmendas } from '../src/emenda.ts';
 import { normalizarCaminho, validarPlano } from '../src/plano.ts';
 import type { Evento, Plano } from '../src/tipos.ts';
@@ -471,4 +471,67 @@ test('daAncora (GM-23 T3, N2): a proposta é da task pela âncora de task ou pel
   assert.equal(daAncora({ task: 'U' }, 'T', ['REQ-A-1']), false, 'task de outro, sem req');
   assert.equal(daAncora({}, 'T', ['REQ-A-1']), false, 'nada');
   assert.equal(daAncora({ req: 'REQ-A-1' }, 'T', []), false, 'task sem reqs');
+});
+
+// ───────────────────────────────────────────────────────────── GM-23 T6 (REQ-EME-1, S3, N2): emenda ancorada na task, sem REQ
+
+/** Proposta de task sem `req`: o `dadosProp` sempre leva REQ, esta não. */
+const propTask = (seq: number, task: string, extra: Record<string, unknown> = {}, sessao = SESSAO_EMENDAS, n?: number) =>
+  ev(sessao, seq, 'emenda.proposta', { task, diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', ...extra }, n);
+const dadosTask = (task: string, extra: Record<string, unknown> = {}) => { const { req: _r, ...d } = dadosProp({ task, ...extra }); return d; };
+const PLS = (reqs?: string[]): Plano => ({ entrega: 'GM-23', tasks: [{ id: 'T6', deps: [], arquivos: ['a.ts'], ...(reqs === undefined ? {} : { reqs }) }, { id: 'T7', deps: [], arquivos: ['b.ts'], reqs: ['REQ-X-1'] }] });
+
+test('chave-da-ancora-task (rotuloDaAncora): REQ quando há; senão task:<id>; REQ vence a task', () => {
+  assert.equal(rotuloDaAncora({ req: 'REQ-A-1' }), 'REQ-A-1');
+  assert.equal(rotuloDaAncora({ task: 'T6' }), 'task:T6');
+  assert.equal(rotuloDaAncora({ req: 'REQ-A-1', task: 'T6' }), 'REQ-A-1', 'a âncora de quem tem REQ segue sendo o REQ');
+  const est = projetarEmendas([propTask(1, 'T6'), prop(2, { task: 'T6' })]);
+  assert.deepEqual(est.abertas.map((p) => [p.seq, p.req, p.task]), [[1, undefined, 'T6'], [2, 'REQ-EME-1', 'T6']], 'a projeção guarda req ausente como ausente');
+  assert.deepEqual([...reqsCongelados(est)].sort(), ['REQ-EME-1', 'task:T6'], 'congelado por chave, não "undefined"');
+});
+
+test('emenda-task-sem-reqs: task sem `reqs` aceita proposta sem req; com `req` segue "req fora da task"', () => {
+  assert.equal(validarProposta(PLS(), vazio, dadosTask('T6')), null);
+  assert.equal(validarProposta(PLS(), vazio, dadosTask('T6', { arquivos: ['livre.ts'] })), null);
+  assert.equal(validarProposta(PLS(), vazio, dadosProp({ task: 'T6' })), 'req fora da task', 'req-fora-da-task-igual');
+  assert.equal(validarProposta(PLS(), vazio, dadosTask('nao-existe')), 'task fora do plano');
+  assert.match(validarProposta(PLS(), vazio, { diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' }) ?? '', /req.*task/, 'sem req e sem task a forma recusa');
+});
+
+test('req_obrigatorio (ME1-a): task COM `reqs` sem --req recusa; com o REQ dela passa', () => {
+  assert.equal(validarProposta(PLS(['REQ-A-1']), vazio, dadosTask('T6')), 'req_obrigatorio: a task T6 tem `reqs`; informe --req');
+  assert.equal(validarProposta(PLS(['REQ-A-1']), vazio, dadosProp({ task: 'T6', req: 'REQ-A-1' })), null);
+  assert.equal(validarProposta(PLS([]), vazio, dadosTask('T6')), null, 'reqs vazio não vale no plano, mas tampouco há REQ a exigir: sem `reqs` efetivos');
+});
+
+test('arquivos-exigem-task-igual: sem task os arquivos seguem recusados (e req ausente sem task é da forma)', () => {
+  assert.equal(validarProposta(PLS(), vazio, dadosProp({ arquivos: ['x.ts'] })), 'arquivos exigem task');
+});
+
+test('versao-e-congelamento-e-quem-redige-pela-chave-da-ancora: task:T6 tem versão, congela e conta rejeições por conta própria', () => {
+  const est = projetarEmendas([propTask(1, 'T6'), propTask(2, 'T6'), propTask(3, 'T6'), prop(4, { req: 'REQ-Y-1' }),
+    rejeita('s', 1, 1), rejeita('s', 2, 2), aprova('s', 3, 3)]);
+  assert.equal(versaoDoReq(est, 'task:T6'), 3, 'aprovada da âncora de task');
+  assert.equal(versaoDoReq(est, 'REQ-Y-1'), 0, 'o REQ não herda a versão da task');
+  assert.deepEqual(quemRedigeNaAncora(est, 'task:T6'), { quem: 'sombra', rejeicoes: 2 }, '2ª rejeição na âncora de task passa a redação à Sombra');
+  assert.deepEqual(quemRedigeNaAncora(est, 'REQ-Y-1'), { quem: 'orquestrador', rejeicoes: 0 }, 'rejeições de task não contam no REQ');
+  const dois = projetarEmendas([propTask(1, 'T6'), propTask(2, 'T6'), rejeita('s', 1, 1), rejeita('s', 2, 2)]);
+  assert.match(validarProposta(PLS(), dois, dadosTask('T6')) ?? '', /Sombra redige/, 'a 3ª do orquestrador na âncora de task é recusada');
+  assert.equal(validarProposta(PLS(), dois, dadosTask('T6', { origem: 'sombra' })), null, 'e a redação da Sombra passa');
+});
+
+test('emenda-nao-colide-com-integrada (emenda 4): task U integrada não segura o arquivo; as demais seguem segurando', () => {
+  const p = plano(T('U', [], ['x.ts']), T('V', [], ['y.ts']));
+  const d = dadosProp({ task: 'V', arquivos: ['x.ts'] });
+  assert.equal(validarProposta(p, vazio, d, new Set(['U'])), null, 'integrada: sem disputa');
+  assert.equal(validarProposta(p, vazio, d, new Set()), 'arquivo x.ts colide com U sem dependência', 'colide-sem-dependencia-igual (U não integrada)');
+  assert.equal(validarProposta(p, vazio, d, new Set(['V'])), 'arquivo x.ts colide com U sem dependência', 'integrada é a OUTRA task, não a própria');
+  // o escopo emendado e a proposta aberta de U também são pulados com U integrada
+  const est = projetarEmendas([prop(1, { task: 'U', arquivos: ['z.ts'] }), aprova('s', 1, 1), prop(2, { task: 'U', arquivos: ['w.ts'] })]);
+  assert.equal(validarProposta(p, est, dadosProp({ task: 'V', arquivos: ['z.ts'] }), new Set(['U'])), null);
+  assert.equal(validarProposta(p, est, dadosProp({ task: 'V', arquivos: ['w.ts'] }), new Set(['U'])), null);
+  assert.equal(validarProposta(p, est, dadosProp({ task: 'V', arquivos: ['w.ts'] })), 'arquivo w.ts colide com U sem dependência');
+  // a integrada de OUTRO arquivo não destrava a colisão com a não integrada
+  const tres = plano(T('U', [], ['x.ts']), T('V', [], ['y.ts']), T('W', [], ['x.ts']));
+  assert.equal(validarProposta(tres, vazio, dadosProp({ task: 'V', arquivos: ['x.ts'] }), new Set(['U'])), 'arquivo x.ts colide com W sem dependência');
 });

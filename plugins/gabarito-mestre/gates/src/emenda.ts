@@ -15,7 +15,8 @@ import type { Causa, Evento, OrigemJulgamento, Plano } from './tipos.ts';
 export const SESSAO_EMENDAS = 'emendas';
 
 export type Proposta = {
-  seq: number; req: string; task?: string; diff: string; fato: string; alternativa: string; arquivos: string[]; causa: Causa; ts: string;
+  /** `req` ausente = âncora `task:<id>` (GM-23 T6, REQ-EME-1, S3): task do plano sem `reqs`. */
+  seq: number; req?: string; task?: string; diff: string; fato: string; alternativa: string; arquivos: string[]; causa: Causa; ts: string;
   /** GM-15 T11: só `sombra` (texto redigido pela Sombra na 3ª proposta da âncora); ausente = proposta do orquestrador. */
   origem?: 'sombra';
 };
@@ -50,9 +51,10 @@ function comoProposta(e: Evento): Proposta | null {
   const d = e.dados;
   const arquivos = campo(d, 'arquivos');
   const task = campo(d, 'task');
+  const req = campo(d, 'req');
   return {
     seq: e.seq,
-    req: campo(d, 'req') as string,
+    ...(typeof req === 'string' ? { req } : {}),
     ...(typeof task === 'string' ? { task } : {}),
     diff: campo(d, 'diff') as string,
     fato: campo(d, 'fato') as string,
@@ -131,16 +133,24 @@ export function daAncora(p: { req?: string; task?: string }, task: string, reqs:
   return p.task === task || (p.req !== undefined && reqs.includes(p.req));
 }
 
-/** `seq` da última aprovada do REQ, na ordem do julgamento; nenhuma ⇒ 0. */
-export function versaoDoReq(est: EstadoEmendas, req: string): number {
-  for (let i = est.aprovadas.length - 1; i >= 0; i--) if (est.aprovadas[i].req === req) return est.aprovadas[i].seq;
+/**
+ * GM-23 T6 (N2, REQ-EME-1): a âncora da proposta como rótulo e chave: o REQ; sem REQ, `task:<id>`. Todo leitor que antes comparava ou imprimia `p.req`
+ * usa esta função (painel, DEPENDE, registro, brief da Sombra, hook do dono, `loop.mjs`, `sombra.mjs`), nunca `undefined`.
+ */
+export function rotuloDaAncora(p: { req?: string; task?: string }): string {
+  return p.req ?? `task:${p.task}`;
+}
+
+/** `seq` da última aprovada da âncora (REQ ou `task:<id>`, chave de `rotuloDaAncora`), na ordem do julgamento; nenhuma ⇒ 0. */
+export function versaoDoReq(est: EstadoEmendas, ancora: string): number {
+  for (let i = est.aprovadas.length - 1; i >= 0; i--) if (rotuloDaAncora(est.aprovadas[i]) === ancora) return est.aprovadas[i].seq;
   return 0;
 }
 
-/** REQs com proposta aberta. Diário inválido ⇒ vazio: quem chama já parou antes (`diario_invalido`). */
+/** Âncoras (REQ ou `task:<id>`) com proposta aberta. Diário inválido ⇒ vazio: quem chama já parou antes (`diario_invalido`). */
 export function reqsCongelados(est: EstadoEmendas): Set<string> {
   if (est.invalido !== undefined) return new Set();
-  return new Set(est.abertas.map((p) => p.req));
+  return new Set(est.abertas.map(rotuloDaAncora));
 }
 
 /** Arquivos da task somados aos das aprovadas da própria task, normalizados e sem repetição. Task fora do plano ⇒ `[]` (fecha o gate). */
@@ -155,15 +165,19 @@ export function escopoDaTask(plano: Plano, est: EstadoEmendas, task: string): st
  * já rejeitada ⇒ `dono` (a Sombra não repropõe e o orquestrador não tem 3ª); só as 2+ ⇒ `sombra` redige; senão o `orquestrador` propõe.
  * `validarProposta` e o brief de `sombra.mjs perguntar --proposta` usam esta função; nenhuma das duas camadas recontagem por conta própria.
  */
-export function quemRedigeNaAncora(est: EstadoEmendas, req: string): { quem: 'orquestrador' | 'sombra' | 'dono'; rejeicoes: number } {
-  const daAncora = est.rejeitadas.filter((p) => p.req === req);
-  const rejeicoes = daAncora.filter((p) => p.origem !== 'sombra').length;
+export function quemRedigeNaAncora(est: EstadoEmendas, ancora: string): { quem: 'orquestrador' | 'sombra' | 'dono'; rejeicoes: number } {
+  const dela = est.rejeitadas.filter((p) => rotuloDaAncora(p) === ancora);
+  const rejeicoes = dela.filter((p) => p.origem !== 'sombra').length;
   if (rejeicoes < 2) return { quem: 'orquestrador', rejeicoes };
-  return { quem: daAncora.some((p) => p.origem === 'sombra') ? 'dono' : 'sombra', rejeicoes };
+  return { quem: dela.some((p) => p.origem === 'sombra') ? 'dono' : 'sombra', rejeicoes };
 }
 
-/** Motivo pelo qual a proposta não pode ser gravada, ou `null`. Ordem V0..V6: o 1º que casa vence. */
-export function validarProposta(plano: Plano, est: EstadoEmendas, dados: Record<string, unknown>): string | null {
+/**
+ * Motivo pelo qual a proposta não pode ser gravada, ou `null`. Ordem V0..V6: o 1º que casa vence.
+ * `integradas` (GM-23 T6, emenda 4): ids das tasks de estado derivado `integrada` (`tasksIntegradas`, loop.ts); a colisão de arquivo as pula
+ * (terminal, o arquivo já está na base). Cortada, adiada, aberta e pendente seguem colidindo. Ausente ⇒ nenhuma pulada.
+ */
+export function validarProposta(plano: Plano, est: EstadoEmendas, dados: Record<string, unknown>, integradas: ReadonlySet<string> = new Set()): string | null {
   if (est.invalido !== undefined) return est.invalido;
   const forma = formaInvalida('emenda.proposta', dados);
   if (forma !== null) return forma;
@@ -172,7 +186,11 @@ export function validarProposta(plano: Plano, est: EstadoEmendas, dados: Record<
   const brutos = (campo(dados, 'arquivos') ?? []) as string[];
   const t = task === undefined ? undefined : plano.tasks.find((x) => x.id === task);
   if (task !== undefined && t === undefined) return 'task fora do plano';
-  if (t !== undefined && (t.reqs === undefined || !t.reqs.includes(campo(dados, 'req') as string))) return 'req fora da task';
+  const reqBruto = campo(dados, 'req');
+  const req = typeof reqBruto === 'string' ? reqBruto : undefined;
+  // GM-23 T6 (S3): sem `req`, a âncora é a task e só vale em task SEM `reqs`; em task com `reqs` o REQ é obrigatório; `req` fora da task segue recusado.
+  if (t !== undefined && req === undefined && t.reqs !== undefined && t.reqs.length > 0) return `req_obrigatorio: a task ${t.id} tem \`reqs\`; informe --req`;
+  if (t !== undefined && req !== undefined && (t.reqs === undefined || !t.reqs.includes(req))) return 'req fora da task';
   if (task === undefined && brutos.length > 0) return 'arquivos exigem task';
   const arquivos: string[] = [];
   for (const c of brutos) {
@@ -182,7 +200,7 @@ export function validarProposta(plano: Plano, est: EstadoEmendas, dados: Record<
   }
   const origem = campo(dados, 'origem');
   // Emenda 13 (REQ-EME-3): a âncora é só o REQ; a decisão vem da MESMA função que o brief da Sombra usa (REQ-AUT-1).
-  const { quem } = quemRedigeNaAncora(est, campo(dados, 'req') as string);
+  const { quem } = quemRedigeNaAncora(est, rotuloDaAncora({ req, task }));
   if (origem === 'sombra') {
     if (quem === 'dono') return 'redação da Sombra rejeitada nesta âncora: vai ao dono (a Sombra não repropõe)';
     if (quem === 'orquestrador') return 'origem sombra só depois da 2ª rejeição da mesma âncora';
@@ -193,7 +211,7 @@ export function validarProposta(plano: Plano, est: EstadoEmendas, dados: Record<
   }
   if (task !== undefined) {
     for (const outra of plano.tasks) {
-      if (outra.id === task || temDependencia(plano, task, outra.id)) continue;
+      if (outra.id === task || integradas.has(outra.id) || temDependencia(plano, task, outra.id)) continue;
       const dela = new Set([...escopoDaTask(plano, est, outra.id), ...est.abertas.filter((p) => p.task === outra.id).flatMap((p) => p.arquivos)]);
       const f = arquivos.find((a) => dela.has(a));
       if (f !== undefined) return `arquivo ${f} colide com ${outra.id} sem dependência`;

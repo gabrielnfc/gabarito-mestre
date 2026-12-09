@@ -5,7 +5,7 @@
 
 // O mod carrega `dist/loop.js` como módulo de hook: só import relativo e, no fecho inteiro, nenhum módulo embutido do Node (por isso `plano.ts` normaliza caminho por conta própria).
 // A projeção das propostas abertas é UMA só, a de `emenda.ts`; `emenda.ts` importa `ordenar` daqui (ciclo medido nos runners).
-import { daAncora, escopoDaTask, fecharJulgamentos, projetarEmendas } from './emenda.ts';
+import { daAncora, escopoDaTask, fecharJulgamentos, projetarEmendas, rotuloDaAncora } from './emenda.ts';
 import { formaInvalida, MOTIVOS_REENTREGA, PAPEIS } from './formas.ts';
 import { pendenciasAprendizado } from './pendencias.ts';
 import type { AcaoLoop, Evento, Papel, Plano, PropostaAberta, Sinais } from './tipos.ts';
@@ -281,7 +281,7 @@ function congelamento(plano: Plano, eventos: Evento[]): { congeladas: Set<string
   const ord = ordenar(eventos);
   if (!ord.ok) return { congeladas: todas, abertas: [] };
   const emendas = projetarEmendas(eventos);
-  const abertas = emendas.abertas.map((p) => ({ seq: p.seq, req: p.req }));
+  const abertas = emendas.abertas.map((p) => ({ seq: p.seq, req: rotuloDaAncora(p) }));
   const proj = projetar(plano, ord.eventos);
   if (proj === null) return { congeladas: todas, abertas };
   const naoIntegrada = (id: string): boolean => de(proj.estados, id) !== 'integrada';
@@ -291,7 +291,8 @@ function congelamento(plano: Plano, eventos: Evento[]): { congeladas: Set<string
     const arqs = new Set(p.arquivos);
     for (const t of plano.tasks) {
       if (!naoIntegrada(t.id)) continue;
-      const porReq = Array.isArray(t.reqs) && t.reqs.includes(p.req);
+      // GM-23 T6 (S3): a proposta `task:<id>` (sem `req`) casa pela própria task, mesmo sem `--arquivos`; a de REQ segue casando só pelos `reqs` (nunca pela `task` citada)
+      const porReq = p.req === undefined ? p.task === t.id : Array.isArray(t.reqs) && t.reqs.includes(p.req);
       const porArquivo = arqs.size > 0 && escopoDaTask(plano, emendas, t.id).some((a) => arqs.has(a));
       if (!porReq && !porArquivo) continue;
       diretas.add(t.id);
@@ -301,6 +302,16 @@ function congelamento(plano: Plano, eventos: Evento[]): { congeladas: Set<string
   const congeladas = new Set(diretas);
   for (const t of plano.tasks) if (naoIntegrada(t.id) && ancestrais(plano, t.id).some((a) => propagam.has(a))) congeladas.add(t.id);
   return { congeladas, abertas };
+}
+
+/**
+ * GM-23 T6 (emenda 4): ids das tasks cujo ESTADO DERIVADO (máquina `TRANSICOES`) é `integrada`. Diário que não ordena ou não projeta ⇒ vazio (ninguém é
+ * pulado: a colisão de `validarProposta` fecha). Cortada, adiada, aprovada e as demais nunca entram.
+ */
+export function tasksIntegradas(plano: Plano, eventos: Evento[]): Set<string> {
+  const ord = ordenar(eventos);
+  const proj = ord.ok ? projetar(plano, ord.eventos) : null;
+  return new Set(proj === null ? [] : plano.tasks.map((t) => t.id).filter((id) => de(proj.estados, id) === 'integrada'));
 }
 
 /** Tasks que uma proposta aberta congela (REQ-EME-2): pelo REQ e pelas dependências. Puro. */
