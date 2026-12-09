@@ -149,7 +149,7 @@ export type Janela = { dias: number[]; inicio: string; fim: string; fuso: string
 /** `politica_entrega` do plano só aperta o que o config de `origin/HEAD` declara; afrouxar é recusado (T4, não daqui). */
 export type PoliticaPlano = { politica?: PoliticaEntrega; exige_prod: boolean; janela?: Janela };
 /** `titulo` (E4): ≤ 40 colunas, sem caractere de controle; só o painel o lê. */
-export type TaskPlano = { id: string; deps: string[]; arquivos: string[]; reqs?: string[]; teste_afetado?: string; mutacoes?: string; titulo?: string };
+export type TaskPlano = { id: string; deps: string[]; arquivos: string[]; reqs?: string[]; teste_afetado?: string; mutacoes?: string; titulo?: string; serial_com?: string[] };
 export type Plano = { entrega: string; spec?: string; politica_entrega?: PoliticaPlano; tasks: TaskPlano[] };
 export type Sinais = {
   slots: number;

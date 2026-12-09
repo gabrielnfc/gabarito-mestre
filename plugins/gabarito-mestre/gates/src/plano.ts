@@ -43,6 +43,9 @@ const TITULO_MAX_COLUNAS = 40;
 /** Controle C0, DEL, C1 e separadores de linha/parágrafo: nunca em título. */
 const CONTROLE_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
+/** GM-23 T9 (REQ-PLN-2): `<ENTREGA>:<task>`, as formas de `ENTREGA_RE` e `ID_RE` de loop.mjs (vira nome de pasta: sem barra, sem ponto). */
+const SERIAL_COM_RE = /^([A-Z]+-\d+):([A-Za-z0-9][A-Za-z0-9_-]{0,31})$/;
+
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const POLITICAS: readonly unknown[] = ['continua', 'janela', 'sob_demanda'];
 
@@ -133,12 +136,22 @@ function validar(bruto: unknown): ResultadoPlano {
       const cols = colunas(t.titulo); // a mesma medida do render (`painel-largura.ts`)
       if (cols > TITULO_MAX_COLUNAS) return recusa(`task ${t.id}: \`titulo\` com ${cols} colunas, máximo ${TITULO_MAX_COLUNAS}`);
     }
+    let serial_com: string[] | undefined;
+    if (t.serial_com !== undefined) {
+      const sc = t.serial_com;
+      const m = Array.isArray(sc) && sc.length > 0 && sc.every((x) => typeof x === 'string' && SERIAL_COM_RE.test(x));
+      if (!m) return recusa(`task ${t.id}: \`serial_com\` deve ser lista não vazia de <ENTREGA>:<task> (ex.: PBI-8:T5)`);
+      if (new Set(sc).size !== sc.length) return recusa(`task ${t.id}: \`serial_com\` com item repetido`);
+      if ((sc as string[]).some((x) => x.startsWith(`${entrega}:`))) return recusa(`task ${t.id}: \`serial_com\` aponta para a própria entrega ${entrega} (use \`deps\`)`);
+      serial_com = [...(sc as string[])];
+    }
     if ('spec' in t) return recusa(`task ${t.id}: \`spec\` é campo do plano (topo), não da task`);
     const nova: TaskPlano = { id: t.id, deps: [...deps], arquivos };
     if (reqs !== undefined) nova.reqs = reqs;
     if (t.teste_afetado !== undefined) nova.teste_afetado = t.teste_afetado;
     if (t.mutacoes !== undefined) nova.mutacoes = t.mutacoes;
     if (t.titulo !== undefined) nova.titulo = t.titulo;
+    if (serial_com !== undefined) nova.serial_com = serial_com;
     tasks.set(t.id, nova);
   }
 

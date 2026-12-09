@@ -84,7 +84,7 @@ import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas
 import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
 import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
-import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
+import { EM_VOO, estadoDe, estadosPorTask, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, pousoAceitoSemMod } from '../dist/pouso-pendente.js';
 import { lerX, pedidoDeClear } from '../dist/pouso.js';
 import { temOnboarding } from './cartao-sessao.mjs';
@@ -108,7 +108,8 @@ const NUM_RE = /^(0|[1-9]\d{0,14})$/;
 const PAPEIS = ['implementador', 'revisor', 'correcao'];
 const MODELOS_INICIAR = ['haiku', 'sonnet', 'opus', 'fable'];
 const MOTIVOS = ['teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente', 'bloqueio_guarda'];
-const GLOB = /[*?[\]{}]/;
+/** GM-23 T9 (REQ-PLN-1, DT5): `[` e `]` são caminho literal (`app/s/[slug]/page.tsx`); glob é só `* ? { }`. Todo leitor de `arquivos` compara o texto, sem semântica de glob. */
+const GLOB = /[*?{}]/;
 const TMP = '.tmp-gabarito';
 const X_PADRAO = 50;
 const CAUSAS = ['regra_negocio', 'tecnica'];
@@ -795,6 +796,9 @@ function abrir(c, plano, task) {
     const ja = jaAberta(c, task, branch, v);
     if (ja !== null) return ja;
   }
+  // GM-23 T9 (REQ-PLN-2): a contenda com outra entrega recusa ANTES de criar qualquer coisa; diário ausente despacha (S19), ilegível não.
+  const contenda = contendaExterna(c, tarefa(plano, task));
+  if (contenda.espera.length > 0) throw new Falha('contenda_externa', contenda.espera.join('; '), { avisos: contenda.avisos });
   if (existentes.some((b) => b.toLowerCase() === branch.toLowerCase())) throw new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
   const pasta = join(c.raiz, '.harness', 'worktrees');
   const caminho = caminhoWt(c, task);
@@ -1515,6 +1519,77 @@ function ofertaDeLiberacao(c, plano, eventos, task, cfgLote, aviso) {
   return { oferecer: true, dispensado: pr.dispensado, progresso: pr.progresso, motivo: pr.motivo, exigeAbordagem: !pr.dispensado && pr.progresso !== true };
 }
 
+/**
+ * GM-23 T9 (REQ-PLN-2, #58, S19): a contenda de uma task com tasks de OUTRAS entregas (`serial_com: ["<ENTREGA>:<task>"]`).
+ * Lê o diário da outra entrega (leitura estrita, só leitura): task `task.iniciada` sem `task.integrada` nem `task.fora` depois ⇒ `em_voo` (espera);
+ * diário ILEGÍVEL (ou fora de ordem) ⇒ `ilegivel` (falha fechada); diário AUSENTE (sem `events.*`) ⇒ `ausente` (despacha, com aviso para conferir o id: S19).
+ * Task nunca iniciada, integrada ou fora ⇒ livre. Uma leitura por entrega citada. Devolve `{espera: string[], avisos: string[]}` (as razões de espera e os avisos).
+ */
+function contendaExterna(c, t) {
+  const espera = [];
+  const avisos = [];
+  const diarios = new Map();
+  const lerOutra = (ent) => {
+    if (diarios.has(ent)) return diarios.get(ent);
+    const dir = diario.dirEntrega(c.raiz, ent);
+    let r;
+    try {
+      let nomes = [];
+      try { nomes = readdirSync(dir); } catch (e) { if (e.code !== 'ENOENT') throw new Falha('diario_ilegivel', `diário ilegível (${e.code ?? e.message})`); }
+      if (!nomes.some((n) => /^events\..+\.jsonl$/.test(n))) r = { ausente: true };
+      else {
+        const eventos = lerDiarioEstrito(dir);
+        const ord = ordenar(eventos);
+        r = ord.ok ? { eventos: ord.eventos } : { ilegivel: 'diário fora de ordem' };
+      }
+    } catch (e) {
+      if (!(e instanceof Falha)) throw e;
+      r = { ilegivel: e.message };
+    }
+    diarios.set(ent, r);
+    return r;
+  };
+  for (const ref of t.serial_com ?? []) {
+    const [ent, outra] = ref.split(':');
+    const d = lerOutra(ent);
+    if (d.ausente) { avisos.push(`serial_com: entrega ${ent} sem diário; confira o id`); continue; }
+    if (d.ilegivel !== undefined) {
+      espera.push(`o diário de ${ent} está ilegível (${d.ilegivel}); a ${t.id} não despacha até ele ser corrigido`);
+      avisos.push(`serial_com: diário de ${ent} ilegível (${d.ilegivel}); ${t.id} não despacha`);
+      continue;
+    }
+    // A regra única de estado (`estadosPorTask`, a da tabela de transições): iniciada e ainda sem integrar nem fora = qualquer estado fora de pendente/integrada/adiada/cortada.
+    const est = estadosPorTask([outra], d.eventos, true);
+    const e1 = est.ok ? est.estados.get(outra) : undefined;
+    if (!est.ok || e1 === undefined) {
+      espera.push(`o diário de ${ent} está ilegível (${est.ok ? `task ${outra} com evento fora da tabela` : 'diário fora da tabela de transições'}); a ${t.id} não despacha até ele ser corrigido`);
+      avisos.push(`serial_com: diário de ${ent} ilegível (evento fora da tabela); ${t.id} não despacha`);
+      continue;
+    }
+    const voo = !['pendente', 'integrada', 'adiada', 'cortada'].includes(e1.estado);
+    if (voo) {
+      espera.push(`a ${t.id} é serial com ${ref}, iniciada e ainda sem integrar na entrega ${ent}; espere ela integrar`);
+      avisos.push(`serial_com: ${ref} em voo`);
+    }
+  }
+  return { espera, avisos };
+}
+
+/** `despachar` sem as tasks em contenda com outra entrega (só o início da task, papel `implementador`); os avisos vão para `aviso`. Sem nenhuma que sobre, `esperar contenda_externa`. */
+function tirarContendaExterna(c, plano, acao, aviso) {
+  if (acao.tipo !== 'despachar') return acao;
+  const itens = [];
+  for (const i of acao.itens) {
+    const t = plano.tasks.find((x) => x.id === i.task);
+    if (i.papel !== 'implementador' || !Array.isArray(t?.serial_com)) { itens.push(i); continue; }
+    const r = contendaExterna(c, t);
+    for (const a of r.avisos) if (!aviso.includes(a)) aviso.push(a);
+    if (r.espera.length === 0) itens.push(i);
+  }
+  if (itens.length === acao.itens.length) return acao;
+  return itens.length === 0 ? { tipo: 'esperar', motivo: 'contenda_externa' } : { ...acao, itens };
+}
+
 /** `despachar` só com as tasks cujo plano é executável; sem nenhuma, `esperar plano_nao_executavel`. Os problemas (e os da config, 1 vez) vão para `aviso`. */
 function tirarNaoExecutaveis(c, plano, eventos, cfg, acao, aviso) {
   if (acao.tipo !== 'despachar') return acao;
@@ -1556,7 +1631,7 @@ function proxima(c, plano, flags) {
   const acaoNucleo = proximaAcao(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito });
   const acaoDoPouso = (clear.adiado || aceito) && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: clear.adiado ? 'pouso_adiado' : 'pouso_pendente' } : acaoNucleo;
   // GM-21 T3 (REQ-MIG-1): task com problema de plano não é despachada; o aviso diz por que. O `proximaAcao` puro (e o painel) não muda.
-  const acao = tirarNaoExecutaveis(c, plano, eventos, cfg, acaoDoPouso, aviso);
+  const acao = tirarContendaExterna(c, plano, tirarNaoExecutaveis(c, plano, eventos, cfg, acaoDoPouso, aviso), aviso);
   if (acao.tipo === 'parar' && acao.motivo === 'diario_invalido') {
     throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)', { acao, sinais });
   }
