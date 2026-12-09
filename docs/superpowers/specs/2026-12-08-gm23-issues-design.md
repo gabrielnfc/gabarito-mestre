@@ -142,6 +142,7 @@ Regra transversal: fixtures genéricas (`PBI-7`, `GM-99`, branches `feat/PBI-7-l
 - Dado `sessao.inicio {clear}` de outra sessão, Então a leitura de S1 não muda (regressão).
 - Reproduz: `percent-anterior-ao-clear-ignorado`, `stop-ignora-leitura-anterior-ao-clear`. Regressão: `percent-posterior-ao-clear-vale`, `clear-de-outra-sessao-nao-apaga`.
 - Fixam o antigo: `test/loop-cli-5.test.mjs:41-47` (sem mudança); casos de `test/stop-loop.test.mjs` com `gravarCtx` (só fixture, se algum grava `sessao.inicio clear` antes da leitura).
+  - Emenda 5: `mod/test/gabarito.test.ts:5457` (`pura-sem-mod-o-evento-vale`): o clear da própria sessão que pousou passa a fechar o pouso (M5, #62); só essa asserção muda de `true` para `false`, com comentário citando M5 e #62. `:5455` (startup não fecha), `:5456` (clear de outra sessão fecha) e os casos de sessão paralela `:5430-5442` ficam iguais.
 - P9: `loop.mjs proxima` real com o diário escrito pelo `cartao-sessao.mjs` (quem grava `sessao.inicio`).
 - Mutação MP1-a: comparar com o 1º `clear` em vez do último ⇒ cai.
 
