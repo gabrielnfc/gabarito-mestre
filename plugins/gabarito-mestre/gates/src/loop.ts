@@ -569,39 +569,58 @@ function tokensDaTask(eventos: Evento[], task: string): number | null {
 }
 
 /**
+ * Vigência da `decisao.sombra` numa função só (GM-23 T3, emenda 6): `vigentes` (diario-puro.ts) e `sombraRecusou` chamam esta. Puro sobre a lista de eventos.
+ * Entre as decisões de forma válida do mesmo hash: `substitui {sessao, seq}` que aponta uma decisão do MESMO hash tira o alvo da disputa (em cadeia: A<-B<-C vence C;
+ * alvo inexistente, de outro hash ou a própria decisão é ignorado); das que sobraram vence a mais recente na ordem do diário; se todas foram substituídas (ciclo),
+ * vale a mais recente de todas. Diário fora de ordem ou ilegível ⇒ mapa vazio. `pos` é a posição na ordem do diário.
+ */
+export function vigenciaDaSombra(eventos: Evento[]): Map<string, { e: Evento; pos: number }> {
+  const saida = new Map<string, { e: Evento; pos: number }>();
+  if (!Array.isArray(eventos)) return saida;
+  const o = ordenar(eventos);
+  if (!o.ok) return saida;
+  const porHash = new Map<string, { e: Evento; pos: number }[]>();
+  o.eventos.forEach((e, pos) => {
+    if (e.tipo !== 'decisao.sombra' || formaInvalida(e.tipo, e.dados) !== null) return;
+    const h = (e.dados as { pergunta_hash: string }).pergunta_hash;
+    porHash.set(h, [...(porHash.get(h) ?? []), { e, pos }]);
+  });
+  for (const [h, lista] of porHash) {
+    const substituidas = new Set<Evento>();
+    for (const { e } of lista) {
+      const s = (e.dados as { substitui?: { sessao: string; seq: number } }).substitui;
+      if (s === undefined) continue;
+      const alvo = lista.find((c) => c.e.sessao === s.sessao && c.e.seq === s.seq);
+      if (alvo !== undefined && alvo.e !== e) substituidas.add(alvo.e);
+    }
+    const livres = lista.filter((c) => !substituidas.has(c.e));
+    saida.set(h, (livres.length > 0 ? livres : lista).at(-1) as { e: Evento; pos: number });
+  }
+  return saida;
+}
+
+/**
  * GM-23 T3 (REQ-TETO-1, DT2, S16): a Sombra recusou a liberação da task e nada mudou depois. A recusa é uma `decisao.sombra` VIGENTE (a substituída não conta) com `libera: false`,
  * da task, sem `fora_da_regra`, de um hash que tem `sombra.consulta` da task. Ela vale até o próximo `review.veredito` ou `task.reaberta` da task, ou `spec.emendada` de proposta da task
- * (`daAncora` sobre os `reqs` dela), na ordem do diário. Puro sobre `evs` (já ordenados); a vigência repete a de `diario-puro.ts` (importá-lo daqui fecharia um ciclo de módulos).
+ * (`daAncora` sobre os `reqs` dela), na ordem do diário. Puro sobre `evs` (já ordenados); a vigência é a de `vigenciaDaSombra`, a mesma que `vigentes` (diario-puro.ts) usa.
  */
 function sombraRecusou(plano: Plano, evs: Evento[], task: string): boolean {
   const reqs = (plano?.tasks ?? []).find((t) => t.id === task)?.reqs ?? [];
   const ehObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
   const consultados = new Set<string>();
-  const porHash = new Map<string, { e: Evento; pos: number }[]>();
   let reabre = -1;
   evs.forEach((e, pos) => {
     if (!ehObj(e) || !ehObj(e.dados)) return;
     if (e.tipo === 'sombra.consulta' && e.dados.task === task && formaInvalida(e.tipo, e.dados) === null) consultados.add(e.dados.pergunta_hash as string);
-    else if (e.tipo === 'decisao.sombra' && formaInvalida(e.tipo, e.dados) === null) {
-      const h = e.dados.pergunta_hash as string;
-      porHash.set(h, [...(porHash.get(h) ?? []), { e, pos }]);
-    } else if ((e.tipo === 'review.veredito' || e.tipo === 'task.reaberta') && e.dados.task === task) reabre = pos;
+    else if ((e.tipo === 'review.veredito' || e.tipo === 'task.reaberta') && e.dados.task === task) reabre = pos;
   });
   const aprovadas = new Map(projetarEmendas(evs).aprovadas.map((p) => [p.seq, p]));
   for (const [seq, f] of fecharJulgamentos(evs)) {
     const p = aprovadas.get(seq);
     if (f.aprova && p !== undefined && daAncora(p, task, reqs)) reabre = Math.max(reabre, evs.indexOf(f.evento));
   }
-  for (const [h, lista] of porHash) {
+  for (const [h, v] of vigenciaDaSombra(evs)) {
     if (!consultados.has(h)) continue;
-    const substituidas = new Set<Evento>();
-    for (const { e } of lista) {
-      const s = (e.dados as { substitui?: { sessao: string; seq: number } }).substitui;
-      const alvo = s === undefined ? undefined : lista.find((c) => c.e.sessao === s.sessao && c.e.seq === s.seq);
-      if (alvo !== undefined && alvo.e !== e) substituidas.add(alvo.e);
-    }
-    const livres = lista.filter((c) => !substituidas.has(c.e));
-    const v = (livres.length > 0 ? livres : lista).at(-1) as { e: Evento; pos: number };
     const d = v.e.dados as Record<string, unknown>;
     if (d.task === task && d.libera === false && d.fora_da_regra !== true && v.pos > reabre) return true;
   }

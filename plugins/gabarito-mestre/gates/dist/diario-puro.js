@@ -6,7 +6,7 @@
  * aqui cai nas suítes do diário e do painel.
  */
 import { formaInvalida } from './formas.js';
-import { estadoDe, ordenar, TIPOS_DE_TASK as TIPOS_LOOP } from './loop.js';
+import { estadoDe, ordenar, TIPOS_DE_TASK as TIPOS_LOOP, vigenciaDaSombra } from './loop.js';
                                             
                                          
 
@@ -133,30 +133,8 @@ function paraDecisao(e        )                {
  * Diário fora de ordem ⇒ mapa vazio (ver cabeçalho).
  */
 export function vigentes(eventos          )                       {
-  const ord = ordenado(eventos);
   const saida = new Map                 ();
-  if (ord === null) return saida;
-  const porHash = new Map                                      ();
-  ord.forEach((e, pos) => {
-    if (!valido(e, 'decisao.sombra')) return;
-    const h = (e.dados                             ).pergunta_hash;
-    const lista = porHash.get(h) ?? [];
-    lista.push({ e, pos });
-    porHash.set(h, lista);
-  });
-  for (const [h, lista] of porHash) {
-    const substituidas = new Set        ();
-    for (const { e } of lista) {
-      const s = (e.dados                                                   ).substitui;
-      if (s === undefined) continue;
-      const alvo = lista.find((c) => c.e.sessao === s.sessao && c.e.seq === s.seq);
-      if (alvo !== undefined && alvo.e !== e) substituidas.add(alvo.e);
-    }
-    const livres = lista.filter((c) => !substituidas.has(c.e));
-    const disputa = livres.length > 0 ? livres : lista;
-    const escolhida = disputa[disputa.length - 1];
-    saida.set(h, { dec: paraDecisao(escolhida.e), pos: escolhida.pos });
-  }
+  for (const [h, v] of vigenciaDaSombra(eventos)) saida.set(h, { dec: paraDecisao(v.e), pos: v.pos });
   return saida;
 }
 

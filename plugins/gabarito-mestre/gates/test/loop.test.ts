@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
+import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
 import { fecharPendencias } from './_adaptador-helpers.mjs';
 import * as diarioFs from '../src/diario.ts';
 import { projetarEmendas, reqsCongelados, SESSAO_EMENDAS } from '../src/emenda.ts';
@@ -15,6 +15,7 @@ import { analisarFronteira, negaDespacho, pedidoDeClear } from '../src/pouso.ts'
 import { leiturasDepoisDoClear, pousoAceitoSemMod, pousoPendente } from '../src/pouso-pendente.ts';
 import type { Medicao } from '../src/pouso-pendente.ts';
 import { pendenciasAprendizado } from '../src/pendencias.ts';
+import { vigentes } from '../src/diario-puro.ts';
 import type { Evento, Plano, Sinais, TipoEvento } from '../src/tipos.ts';
 
 /**
@@ -2247,6 +2248,30 @@ test('libera-true-igual: decisão libera:true, ausente ou fora_da_regra não fre
     at(451, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'libera', arquivo: 'b.md', pergunta_enviesada: false, medicao: 'm', libera: true, substitui: { sessao: 's2', seq: 1 } }),
     at(452, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'não', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera: false }, 's2')]);
   assert.equal(defasado.freio, null, 'a substituída não conta, mesmo posicionada depois da que a substitui');
+});
+test('vigencia-unica (emenda 6): vigentes e sombraRecusou passam por vigenciaDaSombra e dão a mesma decisão para o mesmo diário (substitui, cadeia, ciclo, fora de ordem)', () => {
+  const dec = (min: number, libera: boolean, extra: Record<string, unknown> = {}, sessao = 's1'): Evento =>
+    at(min, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'r', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera, ...extra }, sessao);
+  const num = (evs: Evento[]): Evento[] => { const n = new Map<string, number>(); return evs.map((e) => { const k = (n.get(e.sessao) ?? 0) + 1; n.set(e.sessao, k); return { ...e, seq: k }; }); };
+  const pre = [...base(), ...noTetoEm('T', 400, 3), consultaR()];
+  const casos: { nome: string; evs: Evento[]; recusa: boolean }[] = [
+    { nome: 'a mais recente vence', evs: [...pre, dec(451, false), dec(452, true)], recusa: false },
+    { nome: 'substitui tira a recusa', evs: [...pre, dec(451, false), dec(452, true, { substitui: { sessao: 's1', seq: pre.length + 1 } })], recusa: false },
+    { nome: 'cadeia A<-B<-C vence C (recusa)', evs: [...pre, dec(451, true), dec(452, true, { substitui: { sessao: 's1', seq: pre.length + 1 } }), dec(453, false, { substitui: { sessao: 's1', seq: pre.length + 2 } })], recusa: true },
+    { nome: 'ciclo vale a mais recente', evs: [...pre, dec(451, true, { substitui: { sessao: 's1', seq: pre.length + 2 } }), dec(452, false, { substitui: { sessao: 's1', seq: pre.length + 1 } })], recusa: true },
+  ];
+  for (const c of casos) {
+    const evs = num(c.evs);
+    const v = vigenciaDaSombra(evs).get(HR);
+    const porVigentes = vigentes(evs).get(HR);
+    assert.ok(v !== undefined && porVigentes !== undefined, c.nome);
+    assert.deepEqual([porVigentes.dec.sessao, porVigentes.dec.seq, porVigentes.pos], [v.e.sessao, v.e.seq, v.pos], `${c.nome}: vigentes usa a vigência única`);
+    assert.equal(freioDaLiberacao(planoRecusa, evs, 'T').freio?.motivo === 'sombra_recusou', c.recusa, `${c.nome}: sombraRecusou usa a vigência única`);
+    assert.equal((v.e.dados as { libera?: boolean }).libera === false, c.recusa, `${c.nome}: a decisão vigente é a que o freio leu`);
+  }
+  const fora = [...num([...pre, dec(451, false)])].reverse();
+  assert.equal(vigenciaDaSombra(fora).size, 0, 'diário fora de ordem ⇒ mapa vazio');
+  assert.equal(vigentes(fora).size, 0);
 });
 test('abordagens-esgotadas-igual: com libera:true e 2 abordagens novas o motivo segue abordagens_esgotadas; com recusa junto, esgotadas continua primeiro', () => {
   const dois = [reabSombra('T', { abordagem_nova: 'a' }), reabSombra('T', { abordagem_nova: 'b' })];
