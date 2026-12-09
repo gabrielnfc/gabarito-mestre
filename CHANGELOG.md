@@ -3,6 +3,41 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.5.0] — 2026-12-09
+
+Todas as issues abertas até 2026-12-08 (#39 a #67, o PR #44 e as quatro que a #39 gerou, #68, #69, #70 e #71), em uma entrega só (GM-23, D-23-1 a D-23-5). A #39 fecha só pelo item 1 (o Stop e a mensagem do dono); os itens 2 a 5 dela viraram as issues #68 (navegador), #69 (agente cliente), #70 (feedback de uso) e #71 (fronteira de módulos), que seguem abertas e fora desta versão (D-23-4). O release e a virada `next ⇒ main` seguem sob ordem do dono.
+
+### Corrigido
+
+- **O Stop não bloqueia o turno por mensagem do dono nem esconde a resposta que espera por ele** (#39 item 1, #66). Só a pendência `dono` aberta vira aviso, sem `decision: block`; pendência de outro papel (`review`, `parar`) continua bloqueando. Dúvida aberta (`anotar --tipo duvida`) com ação `despachar` ou `integrar` bloqueia 1 vez por (ação, eventos de progresso) e depois avisa "aguardando o dono"; o contador de Stops sem progresso anda nos dois caminhos, então o `loop.parar {sem_progresso}` segue saindo no 3º.
+- **Com pouso pendente ou contexto no teto, o Stop não pede despacho nem a Sombra** (#45). `pousar` aceito sem mod faz o `proxima` e o Stop esperarem o `/clear`; o instantâneo do pouso cita a task no teto.
+- **A leitura de contexto de antes do `/clear` não vale** (#62): o `proxima` e o Stop ignoram o `percent` cujo `em` é anterior ao `sessao.inicio {clear}` da mesma sessão.
+- **A recusa da Sombra tira a oferta de liberar o teto e passa ao dono** (#59). A recusa vale até o próximo `review.veredito`, `task.reaberta` ou `spec.emendada` da própria task; a emenda de outra task não reabre.
+- **`concluir` aceita o mesmo sha depois de liberar a task** (#64), quando a reabertura é do dono ou da Sombra; a reabertura da retomada e a falta de reabertura seguem em `sha_igual`.
+- **Bloqueio por regra da guarda não é agente morto** (#40). Novo evento `task.bloqueada` (`loop.mjs bloqueio <T> --negacao "<texto>"`) e `parar bloqueio_guarda` em vez de `nao_conseguiu` na 2ª retomada; o dono tira a task órfã (em voo, retomada gasta) com `/gabarito-mestre:liberar`. Task em `corrigindo` escala ao dono, sem `--executor` (limite da GM-20).
+- **`trechoDoReq` reconhece REQ declarado como cabeçalho markdown** (`### REQ-…`) (#67).
+- **Emenda ancorada na task, sem REQ** (#46, #54): `emenda propor --task <T>` sem `--req` para task sem `reqs`, congelando a task; a Sombra `fora_da_regra` é registrável sem `emenda_seq` na âncora `task:<id>`. A colisão de escopo ignora task já integrada.
+- **As mutações vêm da branch revisada** (#60), do sha aprovado, e não da base antes do rebase; o `iniciar revisor` lê com a mesma regra. O arquivo de mutações mora fora de `.harness/` (ex.: `test/mutacoes/<task>.json`); a guarda não mudou. A #52 (escrita do subagente na worktree do loop): o heredoc na worktree é permitido e o caso virou teste de regressão; o `.harness/` do checkout principal segue negado.
+- **Colchete em `arquivos` do plano é caminho, não glob** (#49): `app/s/[slug]/page.tsx` é aceito; `*`, `?` e `{a,b}` seguem recusados.
+- **Contenda entre entregas** (#58): campo opcional `serial_com: ["<ENTREGA>:<task>"]` na task; enquanto a citada estiver iniciada sem integrar nem sair, a task não começa (só segura o início; a retomada não é segurada). Diário ausente despacha com aviso; ilegível não despacha. O `proxima`, o Stop e o painel aplicam a mesma regra.
+- **O gate não acusa credencial em URL dentro de JSON minificado** (#42), e a mensagem diz o tipo do padrão e a coluna, nunca o valor. `https://u:p@host` e `postgres://u:p@db:5432/x`, inclusive dentro de JSON, seguem acusados.
+- **A calibração de slots usa as suítes do gate** (#43): `capacidade.mjs --calibrar` roda `gates.suites` quando não há `--suite`; sem `gates.suites`, `npm test` como antes. A falha em N=2 sugere `--suite` ou declarar `gates.suites`, e o cartão de sessão e o `proxima` citam a origem dos slots.
+- **O `abrir` e o doctor avisam quando um pacote do workspace resolve fora da worktree** (#63): `aviso: workspaces: <pacote> resolve fora da worktree (<caminho>)`; só avisa, não instala nem cria links.
+- **`/gabarito-mestre:aprovar <ENTREGA>`** (#41, PR #44): aceita a entrega como argumento, e a mensagem nomeia entrega e spec. Sem argumento, os textos são os de antes. O CHANGELOG do PR não usa `[Unreleased]`. A aprovação sem `plano.json` agora aparece no `proxima` (`aprovacao`, com o próximo passo), e o painel não pede aprovar a versão nova a cada edição da spec antes do 1º `task.iniciada`: o item vira informativo, sem botão.
+- **Painel** (#51, #55, #56, #57, #61, #65): PR de docs de branch alheia, anterior ao 1º evento da entrega, não gera aviso "não encerra" (#61); o PR parcial se reconhece com `/gabarito-mestre:encerrar <ID> <n> parcial` (`pr.parcial`) e o aviso daquele PR some (#65); plano inexistente ou ilegível mostra `? plano não encontrado` / `? plano ilegível` com o caminho no aviso (#55); PBI com status de execução, sem task medida nem herdada, avisa para herdar com `onboarding.mjs herdar` (#56); `task.herdada` de task do plano `.md` conta como feita (#57); Epic e PBI que só existem em worktree não mesclada levam a marca `(só em <branch>)` e entram à parte nos totais como `N de outras branches` (#51).
+- **Doctor** (#47, #48, #50, #53): avisa quando `gates.suites` cita `tools/gabarito-gates/test` e o `instalar.sh --atualizar` avisa do `test/` legado, sem apagar nada (#47); o aviso de modelo do orquestrador acima do papel passa a dizer o remédio certo (declarar `orquestracao.modelos.orquestrador`, ou regravar o alias) (#48); sem prova do mod, lista as causas prováveis e o Stop diz como ligar o mod (#50); `harness-doctor --strict` acusa card com status fora de `fluxo.status.FL1` ou sem Epic válido, e sem `--strict` segue aviso (#53).
+
+### Para quem já usa
+
+- Arquivo de mutações novo em `.harness/entregas/<id>/` segue lido da árvore principal, mas o `reference/fluxo.md` agora manda pôr em `test/mutacoes/<task>.json`, na lista `arquivos` da task e no git.
+- `serial_com`, `task.bloqueada` e `pr.parcial` são campos e eventos novos e opcionais; diário e plano de antes seguem válidos.
+- Volta: reverter o merge; nenhuma config é regravada.
+
+### Limites declarados
+
+- Fora desta versão, no `docs/backlog.md`: #39 itens 2 a 5 (#68, #69, #70 e #71), "orquestrador ocupado" (#66, processo pesado na worktree), `npm install` ou links na worktree (#63) e a calibração sob a própria carga (#43).
+- Os MINORs de review que não foram corrigidos estão no `docs/backlog.md`, na seção da GM-23.
+
 ## [2.4.0] — 2026-11-27
 
 Resto do relato de um repo consumidor que veio da 2.1.0-alpha.1 (GM-21, D-G49, D-G50, D-G56). Os itens 1 e 6 do relato saíram na 2.3.1; o que a guarda ainda deixa passar fica em PBI próprio (D-G57). O release e a virada `next ⇒ main` seguem sob ordem do dono.
