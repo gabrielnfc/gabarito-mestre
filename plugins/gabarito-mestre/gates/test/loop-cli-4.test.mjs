@@ -225,6 +225,25 @@ describe('T36: a Sombra libera o teto', () => {
     });
   }
 
+  // GM-23 T6 (N2): a emenda aprovada da âncora `task:T1` (task sem `reqs`) versiona o hash da liberação; a de outra task não
+  test('hash-liberacao-emenda-task: emenda aprovada task:T1 muda o hash da liberação da T1; a de task:T3 e a aberta não', () => {
+    const amb = ambiente();
+    aoTeto(amb);
+    const h = hashT(amb);
+    const emenda = (task, julga) => {
+      escreve(amb, 'emendas', 'emenda.proposta', { task, diff: '+ regra', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'regra_negocio' }, new Date().toISOString());
+      const seq = amb.eventos().filter((e) => e.tipo === 'emenda.proposta').at(-1).seq;
+      if (julga) escreve(amb, 'dono', 'spec.emendada', { proposta_seq: seq, origem: 'dono' }, new Date().toISOString());
+    };
+    emenda('T3', true);
+    assert.equal(hashT(amb), h, 'emenda de outra task não mexe');
+    emenda('T1', false);
+    assert.equal(hashT(amb), h, 'aberta não mexe');
+    const aberta = amb.eventos().filter((e) => e.tipo === 'emenda.proposta').at(-1).seq;
+    escreve(amb, 'dono', 'spec.emendada', { proposta_seq: aberta, origem: 'dono' }, new Date().toISOString());
+    assert.notEqual(hashT(amb), h, 'aprovada da âncora task:T1 versiona o hash');
+  });
+
   test('emenda-dia2-nova-muda-hash', () => {
     const amb = ambReq();
     comLibera(amb);

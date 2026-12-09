@@ -413,7 +413,7 @@ test('skill-loop-fatos-do-cli: --diff é caminho, --causa só duas, julgar da So
   assert.match(t, /Recusa \(`libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `orcamento_estourado`, `sem_progresso_sem_abordagem`, `fora_do_teto`, `hash_invalido`, `sombra_nao_liberou`\) nada grava/);
   const cli = readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8');
   assert.match(cli, /const CAUSAS = \['regra_negocio', 'tecnica'\];/);
-  assert.match(cli, /emenda propor --req <REQ> \[--task <id>\] --diff <arquivo>/);
+  assert.match(cli, /emenda propor \[--req <REQ>\] \[--task <id>\] --diff <arquivo>/);
   assert.match(cli, /sombra_nao_liberou/);
   // os 2 comentários do CLI com a mesma lista (cabeçalho do `liberar` e `ofertaDeLiberacao`) também a trazem
   assert.match(cli, /Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`/);

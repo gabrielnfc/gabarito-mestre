@@ -249,6 +249,13 @@ test('brief-sem-campo-livre', () => {
   assert.equal(montarBrief(base()).includes('Task do plano'), false);
 });
 
+test('sombra-brief-emenda-task: a emenda de âncora de task (rótulo task:T3) cai nas órfãs com o rótulo, nunca "undefined"', () => {
+  const brief = montarBrief({ ...base(), ancora: 'task:T3', emendas: [{ proposta_seq: 7, req: 'task:T3', diff: 'regra da task' }], task: { id: 'T3', deps: [], arquivos: ['a.ts'] } });
+  assert.ok(brief.includes('### Emenda aprovada #7 (task:T3)'));
+  assert.ok(brief.indexOf('## Emendas aprovadas') > brief.indexOf('## Trecho REQ-A-1'), 'sem trecho de task: vai à parte');
+  assert.equal(brief.includes('undefined'), false);
+});
+
 test('prompt-fixo', () => {
   const p = promptSombra('.harness/entrega/GM-11/sombra/abc.md');
   assert.equal(p, promptSombra('.harness/entrega/GM-11/sombra/abc.md'));

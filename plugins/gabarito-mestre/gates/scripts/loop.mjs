@@ -15,7 +15,7 @@
  *   loop.mjs ci <verde|vermelho> [--alvo homolog]
  *   loop.mjs desvio <task> --req <REQ> --evidencia <t> --arquivos <a,b> --causa <regra_negocio|tecnica>      (`--arquivos ''` = lista vazia, explícita)
  *   loop.mjs descoberta --evidencia <t> --causa <regra_negocio|tecnica>
- *   loop.mjs emenda propor --req <REQ> [--task <id>] --diff <arquivo> --fato <t> --alternativa <t> --evidencia <t> --causa <c> [--arquivos <a,b>] [--origem sombra]
+ *   loop.mjs emenda propor [--req <REQ>] [--task <id>] --diff <arquivo> --fato <t> --alternativa <t> --evidencia <t> --causa <c> [--arquivos <a,b>] [--origem sombra]
  *       grava SEMPRE em `events.emendas.jsonl` (`--sessao` é ignorada: o seq da proposta é o dela) e devolve `{proposta_seq, req, task?, congeladas}`;
  *       `proposta_seq` vem da RELEITURA estrita do arquivo (a única `emenda.proposta` com o `ts` e os `dados` gravados), nunca do candidato de `gravar`.
  *       GM-15 T11 (REQ-EME-3 B): na mesma âncora (REQ + task) o orquestrador propõe no máximo 2 vezes que a Sombra rejeita; a 3ª recusa. `--origem sombra`
@@ -80,11 +80,11 @@ import { idPadraoDe, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
 import { PADROES } from '../lib/git.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
-import { escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
+import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
 import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
-import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas } from '../dist/loop.js';
+import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, pousoAceitoSemMod } from '../dist/pouso-pendente.js';
 import { lerX, pedidoDeClear } from '../dist/pouso.js';
 import { temOnboarding } from './cartao-sessao.mjs';
@@ -232,7 +232,7 @@ export const ESPEC_DO_CLI = ESPEC;
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
-  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor --req [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]…  [--entrega GM-10]';
+  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]…  [--entrega GM-10]';
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${uso}`, {}, 2);
   const esp = ESPEC[cmd];
   const pos = [];
@@ -259,12 +259,14 @@ function lerArgs(argv) {
     // T54: `aplicar <seq>` não aceita sha por argumento: o `sha256_depois` é o do arquivo em disco e o `sha256_antes` é a ponta da cadeia do diário.
     const aplicar = sub === 'aplicar' && pos.length === 2;
     if (!propor && !julgar && !aplicar) throw new Falha('uso', `emenda espera \`propor\`, \`julgar <seq> <aprovar|rejeitar>\` ou \`aplicar <seq>\`. ${uso}`, {}, 2);
-    const obrig = propor ? ['req', 'diff', 'fato', 'alternativa', 'evidencia', 'causa'] : [];
+    const obrig = propor ? ['diff', 'fato', 'alternativa', 'evidencia', 'causa'] : [];
     const permitidas = propor ? esp.flags : ['entrega', 'sessao'];
     const fora = Object.keys(flags).find((n) => !permitidas.includes(n));
     if (fora !== undefined) throw new Falha('uso', `--${fora} não vale para emenda ${sub}. ${uso}`, {}, 2);
     const falta = obrig.find((n) => !Object.hasOwn(flags, n));
     if (falta !== undefined) throw new Falha('uso', `emenda propor exige --${falta}. ${uso}`, {}, 2);
+    // GM-23 T6 (REQ-EME-1, S3): `--req` é opcional, mas a âncora precisa de um dos dois; sem `--req`, `--task` (task sem `reqs`: o validador confere)
+    if (propor && !Object.hasOwn(flags, 'req') && !Object.hasOwn(flags, 'task')) throw new Falha('uso', `emenda propor exige --req ou --task (sem --req a âncora é a task, só de task sem \`reqs\`). ${uso}`, {}, 2);
     return { cmd, pos, flags };
   }
   if (esp.pos !== null && pos.length !== esp.pos) throw new Falha('uso', `${cmd} espera ${esp.pos} argumento(s) posicional(is), veio ${pos.length}. ${uso}`, {}, 2);
@@ -336,7 +338,7 @@ function formaEmenda(pos, flags) {
     if (decisao !== 'aprovar' && decisao !== 'rejeitar') throw new Falha('argumento_invalido', `decisão ${JSON.stringify(decisao)}: esperado aprovar ou rejeitar`);
     return { sub: 'julgar', seq: Number(seq), decisao };
   }
-  if (!REQ_RE.test(flags.req)) throw new Falha('argumento_invalido', `--req ${JSON.stringify(flags.req)} fora da forma REQ-<ÁREA>-<n>`);
+  if (flags.req !== undefined && !REQ_RE.test(flags.req)) throw new Falha('argumento_invalido', `--req ${JSON.stringify(flags.req)} fora da forma REQ-<ÁREA>-<n>`);
   if (flags.task !== undefined && !ID_RE.test(flags.task)) throw new Falha('argumento_invalido', `--task ${JSON.stringify(flags.task)} fora da forma ${ID_RE}`);
   causaDe(flags.causa);
   for (const nome of ['fato', 'alternativa', 'evidencia']) textoDe(nome, flags[nome]);
@@ -370,7 +372,7 @@ function prepararProposta(cwd, flags) {
   const arquivos = flags.arquivos === undefined ? undefined : listaDeCaminhos(flags.arquivos, { normalizar: false });
   limitarTextos({ diff, fato: flags.fato, alternativa: flags.alternativa, evidencia: flags.evidencia });
   const dados = {
-    req: flags.req, ...(flags.task !== undefined ? { task: flags.task } : {}), diff, fato: flags.fato, alternativa: flags.alternativa, evidencia: flags.evidencia, causa: flags.causa,
+    ...(flags.req !== undefined ? { req: flags.req } : {}), ...(flags.task !== undefined ? { task: flags.task } : {}), diff, fato: flags.fato, alternativa: flags.alternativa, evidencia: flags.evidencia, causa: flags.causa,
     ...(arquivos !== undefined ? { arquivos } : {}),
     ...(flags.origem === 'sombra' ? { origem: 'sombra' } : {}),
   };
@@ -1450,7 +1452,7 @@ function julgamentosAprovados(ord, est) {
   const aprovadas = new Map(est.aprovadas.map((p) => [p.seq, p]));
   const saida = [];
   for (const [seq, f] of fecharJulgamentos(ord)) {
-    if (f.aprova && aprovadas.get(seq)?.origem === f.origem) saida.push({ seq, req: aprovadas.get(seq).req, idx: ord.indexOf(f.evento) });
+    if (f.aprova && aprovadas.get(seq)?.origem === f.origem) saida.push({ seq, req: aprovadas.get(seq).req, task: aprovadas.get(seq).task, idx: ord.indexOf(f.evento) });
   }
   return saida.sort((x, y) => x.idx - y.idx);
 }
@@ -1476,12 +1478,12 @@ function avisosDeEmenda(plano, ord, est) {
   }
   const avisos = [];
   for (const j of julg) {
-    const comReq = plano.tasks.filter((t) => Array.isArray(t.reqs) && t.reqs.includes(j.req) && info.has(t.id));
+    const comReq = plano.tasks.filter((t) => daAncora(j, t.id, Array.isArray(t.reqs) ? t.reqs : []) && info.has(t.id));
     for (const t of comReq) {
       const inf = info.get(t.id);
       if (inf.aprovada < 0 || j.idx <= inf.aprovada) continue;
       const cala = comReq.some((u) => u.id !== t.id && (info.get(u.id).estado !== 'integrada' || info.get(u.id).aprovada > j.idx));
-      if (!cala) avisos.push(`Atenção: ${j.req} emendado (#${j.seq}) depois de ${t.id} integrada/aprovada: acrescente task de ajuste`);
+      if (!cala) avisos.push(`Atenção: ${rotuloDaAncora(j)} emendado (#${j.seq}) depois de ${t.id} integrada/aprovada: acrescente task de ajuste`);
     }
   }
   return avisos;
@@ -1601,8 +1603,8 @@ function decisoesDoItem(c, plano, item, reqs, extra) {
     const doReq = d.req !== undefined && reqs.includes(d.req);
     const daTask = d.task !== undefined && d.task === item.task;
     if (!doReq && !daTask) continue;
-    const reqsDaAncora = d.req !== undefined ? [d.req] : reqs;
-    const ultimaEmenda = Math.max(-1, ...julg.filter((j) => reqsDaAncora.includes(j.req)).map((j) => j.idx));
+    // N2: a âncora `task:<id>` conta as emendas da própria task (`daAncora`); a de REQ só as do REQ
+    const ultimaEmenda = Math.max(-1, ...julg.filter((j) => (d.req !== undefined ? j.req === d.req : daAncora(j, item.task, reqs))).map((j) => j.idx));
     const consulta = posicao((e) => e.tipo === 'sombra.consulta' && formaInvalida(e.tipo, e.dados) === null && e.dados.pergunta_hash === d.hash);
     if (consulta >= 0 && consulta < ultimaEmenda) continue;
     // `arquivo` relativo à raiz principal não abre de dentro da worktree da task (`.harness/` não existe lá): sai absoluto, e nunca de fora da raiz.
@@ -1648,7 +1650,7 @@ function enriquecer(c, plano, eventos, item, aviso, extra) {
     descricao: `${item.task} ${item.papel}`,
     modelo: modeloDoItem(extra.cfg, item.papel, aviso),
     decisoes: decisoesDoItem(c, plano, item, reqs, extra),
-    emendas: extra.est.aprovadas.filter((p) => reqs.includes(p.req)).map((p) => ({ proposta_seq: p.seq, req: p.req, diff: p.diff })),
+    emendas: extra.est.aprovadas.filter((p) => daAncora(p, item.task, reqs)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff })),
     // E5a (GM-13): as regras D vigentes que entram no brief DESTE papel (`brief:<papel>` exato; M nunca entra).
     aprendizados: paraDestino(extra.vigentes, `brief:${item.papel}`).map((a) => a.regra),
   };
@@ -1780,8 +1782,9 @@ function propor(c, plano, dados, antesDoAppend) {
   if (dados.origem === 'sombra') exigirJulgaEmendas(c, 'propõe emenda');
   const eventos = lerDiarioEstrito(c.dirEntrega);
   if (diarioInvalido(plano, eventos)) throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições; nada foi gravado');
-  const motivo = validarProposta(plano, projetarEmendas(eventos), dados);
-  if (motivo !== null) throw new Falha('proposta_recusada', motivo, { motivo });
+  // GM-23 T6 (emenda 4): o estado DERIVADO `integrada` (não "tem task.integrada solta") decide quais tasks não disputam arquivo
+  const motivo = validarProposta(plano, projetarEmendas(eventos), dados, tasksIntegradas(plano, eventos));
+  if (motivo !== null) throw new Falha(motivo.startsWith('req_obrigatorio') ? 'req_obrigatorio' : 'proposta_recusada', motivo, { motivo });
   if (dados.task === undefined && !plano.tasks.some((t) => Array.isArray(t.reqs) && t.reqs.includes(dados.req)) && !reqNaSpec(c, plano, dados.req)) {
     throw new Falha('req_desconhecido', `${dados.req} não está em nenhuma task do plano nem na spec: erro de digitação prenderia o \`concluir\` até o dono rejeitar; nada foi gravado`);
   }
@@ -1794,7 +1797,7 @@ function propor(c, plano, dados, antesDoAppend) {
     throw new Falha('seq_nao_confirmado', `a emenda.proposta FOI gravada (events.${SESSAO_EMENDAS}.jsonl), mas achei ${minhas.length} linha(s) com o mesmo ts e os mesmos dados: não sei qual é o proposta_seq; confira o diário`);
   }
   const congeladas = tasksCongeladas(plano, depois);
-  return { proposta_seq: minhas[0].seq, req: dados.req, ...(dados.task !== undefined ? { task: dados.task } : {}), congeladas: plano.tasks.map((t) => t.id).filter((id) => congeladas.has(id)) };
+  return { proposta_seq: minhas[0].seq, ...(dados.req !== undefined ? { req: dados.req } : {}), ancora: rotuloDaAncora(dados), ...(dados.task !== undefined ? { task: dados.task } : {}), congeladas: plano.tasks.map((t) => t.id).filter((id) => congeladas.has(id)) };
 }
 
 /** `emenda propor` fora do despacho de `executar`, para o teste injetar uma escrita concorrente (`antes`) entre a conferência e o append. Devolve o resultado ou lança. */
@@ -1827,7 +1830,8 @@ function julgar(c, plano, seq, decisao, origem, antes) {
   if (fecha === null || fecha.tipo !== tipo || fecha.origem !== origem) {
     throw new Falha('julgamento_sem_efeito', `o evento ${tipo} da proposta #${seq} foi gravado, mas ${fecha === null ? 'o diário relido não a fecha' : `outro julgamento (${fecha.tipo}, origem ${fecha.origem}) a fecha`}: confira o diário`);
   }
-  return { seq, req: proposta.req, tipo, entrega: c.entrega };
+  // GM-23 T6 (N2): sem `req` a âncora é a task (`rotuloDaAncora` do chamador); com `req` a forma é a de sempre
+  return { seq, ...(proposta.req !== undefined ? { req: proposta.req } : { task: proposta.task }), tipo, entrega: c.entrega };
 }
 
 const CODIGO_APLICAR = {
@@ -2428,7 +2432,7 @@ export function hashDaLiberacao(plano, eventos, task, raiz, achados) {
   const est = projetarEmendas(eventos);
   if (est.invalido !== undefined) return null;
   const reqs = reqsDaLiberacao(t); // T39 (MINOR 665842d7): emenda aprovada de REQ-DIA-2 também versiona a pergunta
-  const aprovadas = est.aprovadas.filter((p) => reqs.includes(p.req));
+  const aprovadas = est.aprovadas.filter((p) => daAncora(p, task, reqs));
   const versao = aprovadas.length === 0 ? 0 : aprovadas[aprovadas.length - 1].seq;
   try {
     const insumo = insumoDaLiberacao(achados ?? achadosDoCiclo(raiz, eventos, task));
