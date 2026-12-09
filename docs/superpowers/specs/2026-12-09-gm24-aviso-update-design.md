@@ -2,7 +2,7 @@
 
 Iniciativa: não vinculado · Epic: não vinculado (regra da GM-19, D-G39, herdada) · PBI: GM-24 (Enabler) · Versão: **2.6.0 (REQ-VRS-1)** · Data: 2026-12-09 · Base: `main` 92e3eeb7 (plugin 2.5.0) · Branch: `enabler/GM-24-aviso-update`
 
-**STATUS: r2. A r2 fecha as 3 lacunas do builder check com decisões do orquestrador (T1 depende da T0-Q5; o doctor obedece aos interruptores do cartão; T0 inconclusiva ⇒ caminho conservador). Nada foi executado.**
+**STATUS: r3. A r3 aplica o parecer r1 da Sombra (`.claude-tmp/gm24/sombra-spec-r1.md`: MAJOR-1, MAJOR-2 e os MINOR m1 a m12). A r2 fechou as 3 lacunas do builder check com decisões do orquestrador (T1 depende da T0-Q5; o doctor obedece aos interruptores do cartão; T0 inconclusiva ⇒ caminho conservador). Nada foi executado.**
 - **O que o sistema faz hoje:** a tabela "Fatos medidos".
 - **O que está escrito que fará:** tudo a partir de "Decisões do dono".
 
@@ -38,7 +38,7 @@ Legenda: **(a, medido)** número de execução nesta redação · **(a, lido)** 
 | F18 | Os testes repassam o ambiente inteiro aos filhos (`{ ...process.env, HOME: c.home, … }`). Corrigido o F2, um `CLAUDE_CONFIG_DIR` da máquina de quem roda os testes vazaria para eles | `gates/test/uso-subagent.test.mjs:39`, `:69`, `:172`, `:260`; `gates/test/cartao-sessao.test.mjs:458`, `:507`, `:944` | (a, lido) |
 | F19 | Versão nos manifestos: `.claude-plugin/plugin.json` e `gates/package.json` estão em 2.5.0, conferidos por `gates/test/package.test.mjs:49-50` e `scripts/test/texto.test.sh:279`, `:318-323`. O `marketplace.json` da raiz não tem `version` | leitura | (a, lido) |
 
-Não medido (vai à T0 e a Pendências): F11 (onde o auto-update é ligado e o que ele cobre), se o hook recebe `CLAUDE_CONFIG_DIR` e qual instalação carrega quando há user e project para o mesmo projeto.
+Não medido (vai à T0 e a Pendências): F11 (onde o auto-update é ligado e o que ele cobre), se o hook e as CLIs recebem `CLAUDE_CONFIG_DIR`.
 
 ## Decisões do dono (decididas; não reabrir sem fato novo)
 
@@ -106,13 +106,15 @@ Regras transversais (iguais às da GM-23):
 - `uso-subagent.mjs` aceita transcript dentro de `realpath(join(dirConfigClaude(), 'projects'))`, com a mesma regra de separador.
 - **`lerAutonomia` (`guarda.ts:338`) NÃO muda (c).** O arquivo é do gabarito, não do Claude Code, e está documentado como interruptor **da máquina** (`harness-doctor.mjs:127`, `:1700`). Movê-lo por conta muda quem liga a autonomia, e isso é regra de permissão. Fica em "Fora de escopo", com gatilho.
 - **Fonte da pasta depende da T0-Q5 (decisão do orquestrador):** CONFIRMADA ⇒ o env, como acima; REFUTADA ou inconclusiva ⇒ o plano B da T0 (pasta derivada do `transcript_path` do stdin). A T1 só começa depois da T0, e as REQ-UPD-2, UPD-3 e UPD-5 (T2, T3, T5) usam a mesma `dirConfigClaude`, sem 2ª regra. No plano B, os cenários abaixo trocam "env" por "`transcript_path` sob `<tmp>/cfg-b/projects/`".
+- **CLIs no plano B (Sombra r1, MAJOR-1):** `onboarding.mjs autoupdate` (rodado pela skill por Bash) e `harness-doctor.mjs` não têm o stdin do hook. Nelas, `dirConfigClaude` usa **só o env**. Sem o env, a pasta da conta é **desconhecida**: a função devolve `{ dir: HOME/.claude, certo: false }`, e quem a chama decide. A REQ-UPD-5 fica obrigatoriamente em T0-L2 (não grava). O doctor omite o prefixo, diz "na pasta de config em uso" e não lista outras instalações (REQ-UPD-4). Com o env presente, vale o env, com `certo: true`.
+- No plano B, o `--hook` do `cartao-sessao.mjs` repassa o `transcript_path` do stdin (`interpretarEntrada`) até `coletar`, e o `uso-subagent.mjs` usa o `agent_transcript_path` que já lê.
 - Dado `CLAUDE_CONFIG_DIR=<tmp>/cfg-b` com `installed_plugins.json` que tem `superpowers@x`, e um `HOME` cujo `.claude/plugins/installed_plugins.json` não tem o superpowers, Quando `coletar` roda sem `opts.installedPlugins`, Então `superpowers` = `presente (c)`.
 - Dado `CLAUDE_CONFIG_DIR` vazio ou relativo, Então vale `HOME/.claude` (regressão).
 - Dado `CLAUDE_CONFIG_DIR=<tmp>/cfg-b` e transcript em `<tmp>/cfg-b/projects/p/x.jsonl`, Quando o hook `SubagentStop` roda, Então grava `custo.medicao`. O mesmo transcript sob `HOME/.claude/projects` **não** vale com `CLAUDE_CONFIG_DIR` definido.
 - Reproduz: `config-dir-installed-plugins`, `subagent-transcript-config-dir`. Regressão: `config-dir-vazio-usa-home`, `config-dir-relativo-usa-home`, `subagent-fora-do-config-dir-recusa`, `installed-plugins-env-precede`.
 - Fixam o antigo (só fixture, sem mudar asserção):
   - `gates/test/uso-subagent.test.mjs:69`, `:172`, `:260`: passam `CLAUDE_CONFIG_DIR: ''` ao filho (F18);
-  - `:132-136` (`comHome`): zera e restaura `CLAUDE_CONFIG_DIR` junto com `HOME`;
+  - `:133-137` (`comHome`): zera e restaura `CLAUDE_CONFIG_DIR` junto com `HOME`;
   - os `spawnSync` de `cartao-sessao.test.mjs` que já passam `GABARITO_INSTALLED_PLUGINS`: sem mudança.
 - Mutações: MC1-a (`dirConfigClaude` ignora o env) ⇒ cai `config-dir-installed-plugins`. MC1-b (aceita env relativo) ⇒ cai `config-dir-relativo-usa-home`. MC1-c (`uso-subagent` volta ao caminho fixo) ⇒ cai `subagent-transcript-config-dir`.
 - P9: `uso-subagent.mjs` real por stdin, com `CLAUDE_CONFIG_DIR` no env do filho ⇒ diário lido pelo `dist/diario.js` real.
@@ -124,6 +126,7 @@ Regras transversais (iguais às da GM-23):
   - `<dono>/<repo>` vem do campo `repository` do `plugin.json` do `pluginRoot` (hoje `https://github.com/gabrielnfc/gabarito-mestre`). Campo ausente ou fora da forma `https://github.com/<a>/<b>` ⇒ silêncio.
   - `GABARITO_RELEASES_URL` substitui a URL inteira (testes; aceita só `http://127.0.0.1:<porta>/…`, `http://localhost:<porta>/…` ou `https://api.github.com/…`).
   - Cabeçalhos: só `Accept: application/vnd.github+json` e `User-Agent: gabarito-mestre-aviso-update`.
+  - Prazo do GET: 10 s. `GABARITO_RELEASE_TIMEOUT_MS` só vale quando `GABARITO_RELEASES_URL` é de loopback (mesma lista), para os testes de servidor mudo não custarem 10 s cada (Sombra r1, m4). Fora disso, é ignorado.
 - **Escolha.** Das releases, só valem as que têm `draft !== true`, `prerelease !== true` e `tag_name` que casa `^<nome>--v(\d+\.\d+\.\d+)$`, em que `<nome>` é o `name` do `plugin.json` (`gabarito-mestre`). A "última" é o maior semver entre elas, **não** o campo `Latest` nem a ordem da API. Tag com sufixo (`-alpha.1`), sem prefixo ou com semver inválido fica de fora. Nenhuma válida ⇒ grava `ultima: null` (silêncio).
 - **Cache por máquina (c):** `${XDG_CACHE_HOME:-$HOME/.cache}/gabarito-mestre/ultima-release.json`, com `GABARITO_CACHE_RELEASE` como override. Motivo: o dado é público e igual para todas as contas e projetos. Por máquina, as duas contas fazem 1 consulta, e nada vai ao repo do usuário (`.harness/` ficaria sujo e multiplicaria as consultas por projeto).
 - **Forma:** `{ formato: 1, ultima: "2.6.0" | null, tag: "<tag>" | null, url: "<html_url>" | null, consultadoEm: ISO | null, tentativaEm: ISO }`. Escrita por tmp + `rename`. Leitura que falha no `JSON.parse`, com forma errada ou `ultima` fora de `^\d+\.\d+\.\d+$` ⇒ cache ausente.
@@ -133,18 +136,22 @@ Regras transversais (iguais às da GM-23):
   - `CI` definido ou `GABARITO_AVISO_UPDATE=0` ⇒ nunca renova (e o aviso some, REQ-UPD-3).
 - **Refresh destacado:** `spawn(process.execPath, [aviso-update.mjs, '--renovar'], { detached: true, stdio: 'ignore', env: <só PATH, HOME, XDG_CACHE_HOME, GABARITO_CACHE_RELEASE, GABARITO_RELEASES_URL> }).unref()`.
   - `stdio: 'ignore'` é obrigatório (F6): o filho não pode herdar o stdout do hook.
-  - O filho grava `tentativaEm` **antes** do GET. Ele toma um lock (`<cache>.lock`, `O_EXCL`; lock com mais de 60 s vale como abandonado), aborta o GET em 10 s (`AbortSignal.timeout`), sai sozinho (`process.exit`) em qualquer caminho e nunca imprime nada.
+  - A 1ª instrução do filho arma um watchdog duro, `setTimeout(() => process.exit(0), 12_000)`, sem `unref` e independente do sinal (Sombra r1, m1).
+  - O filho grava `tentativaEm` **antes** do GET e aborta o GET em 10 s (`AbortSignal.timeout`). Ele lê o corpo em stream, com teto de 1 MiB e o mesmo sinal (nunca `res.json()`). Sai sozinho (`process.exit`) em qualquer caminho e nunca imprime nada.
+  - O lock (`<cache>.lock`, `O_EXCL`; com mais de 60 s vale como abandonado) é **opcional** (Sombra r1, m5): `tentativaEm` gravado antes do GET, mais o recuo de 1 h, já limita a corrida a ≤ 2 GETs.
+  - O teto de 1 MiB cabe: a medição da Sombra deu 91.234 bytes para 14 releases (≈ 6,5 KB cada; 100 releases ≈ 650 KB).
   - Falha (rede, HTTP ≠ 200, corpo > 1 MiB, JSON inválido) não toca `ultima` nem `consultadoEm`.
-  - Com o lock tomado por outro, sai sem fazer nada.
+  - Com o lock (se houver) tomado por outro, sai sem fazer nada.
   - `spawn` que lança ⇒ engolido (silêncio).
-- **Testes sem rede:** a suíte (`gates/package.json` `test*`, `scripts/test/mod-test.sh`, `hooks/test`) roda com `GABARITO_AVISO_UPDATE=0`. Os testes desta REQ ligam o aviso e apontam `GABARITO_RELEASES_URL` e `GABARITO_CACHE_RELEASE` para o `127.0.0.1` e o `tmp`. O mecanismo é do construtor; o aceite é a prova abaixo.
+- **Entrypoint (Sombra r1, m8):** `aviso-update.mjs` (e o `onboarding-autoupdate.mjs` da REQ-UPD-5, se tiver CLI própria) usam a guarda de entrypoint com `realpath` (`ehEntrypoint` de `lib/cli.mjs`) e entram em `gates/test/entrypoint-guard.test.mjs`. Sem isso, chamados por um symlink do cache do plugin, o `main` não roda, sai 0 e o cache nunca renova: um silêncio indetectável.
+- **Testes sem rede:** a suíte (`gates/package.json` `test*`, `scripts/test/mod-test.sh`, `hooks/test`) roda com `GABARITO_AVISO_UPDATE=0`. Os testes desta REQ ligam o aviso e apontam `GABARITO_RELEASES_URL` e `GABARITO_CACHE_RELEASE` para o `127.0.0.1` e o `tmp`. Eles também **apagam `CI` do env do filho**, porque o GitHub Actions define `CI=true` e o `ci-nao-renova` os desligaria só no CI (Sombra r1, m2). O CI roda `hooks/test`, `instalar.test.sh` e `texto.test.sh` direto, fora do `package.json` (`.github/workflows/ci.yml:76`, `:90`, `:102`). Por isso o desligamento vai também no helper comum de `hooks/test` (`hooks/test/_comum.mjs` ou equivalente) e nesses scripts (Sombra r1, m3). O mecanismo é do construtor; o aceite é a prova abaixo.
 - Dado releases `[2.5.0, 2.6.0-alpha.1 (prerelease), 2.4.9 (draft), v9.9.9 (sem prefixo), outro--v3.0.0, 2.5.1]`, Então `ultima = "2.5.1"`.
 - Dado `Latest` marcada na 2.4.0 e 2.5.0 publicada, Então `ultima = "2.5.0"` (semver, não o campo).
 - Dado cache com `consultadoEm` de 23 h, Então não renova. Com 25 h, renova. Com 25 h e `tentativaEm` de 30 min, não renova.
 - Dado servidor que responde 500, ou que nunca responde, Então o cache mantém `ultima` e `consultadoEm`, grava `tentativaEm`, e o filho sai em ≤ 15 s.
 - Dado servidor que registra cabeçalhos, Então a requisição não tem `Authorization` nem `Cookie`, mesmo com `GH_TOKEN` e `GITHUB_TOKEN` no ambiente do pai, e o `User-Agent` é exatamente `gabarito-mestre-aviso-update`.
-- Dado 2 `--renovar` ao mesmo tempo, Então o servidor recebe 1 GET.
-- **Prova "sem rede":** a suíte inteira roda com `GABARITO_RELEASES_URL` apontando para um servidor local que conta pedidos e `GABARITO_CACHE_RELEASE` num `tmp` vazio. Ao fim, o contador fica igual ao número de GETs esperados pelos testes desta REQ, e nenhum arquivo é criado em `$HOME/.cache/gabarito-mestre/`.
+- Dado 2 `--renovar` ao mesmo tempo, Então o servidor recebe ≤ 2 GETs (1 com lock).
+- **Prova "sem rede":** a suíte inteira roda com `GABARITO_RELEASES_URL` apontando para um servidor local que conta pedidos e `GABARITO_CACHE_RELEASE` num `tmp` vazio. Ao fim, o contador fica igual ao número de GETs esperados pelos testes desta REQ, e nenhum arquivo é criado em `$HOME/.cache/gabarito-mestre/`. A prova cobre **cada comando de teste do `ci.yml`**, não só o `npm test` (m3).
 - Reproduz: `release-filtra-prefixo-draft-prerelease`, `release-semver-nao-latest`, `cache-24h-e-recuo-1h`, `renovar-falha-nao-apaga`, `renovar-sem-token-ua-generico`, `renovar-lock-um-get`, `renovar-servidor-mudo-sai`. Regressão: `cache-corrompido-vale-ausente`, `cache-futuro-vale-ausente`, `ci-nao-renova`, `aviso-desligado-nao-renova`.
 - Mutações: MU1-a (aceitar prerelease) ⇒ cai `release-filtra-…`. MU1-b (usar o 1º da lista) ⇒ cai `release-semver-nao-latest`. MU1-c (sem recuo de 1 h) ⇒ cai `cache-24h-e-recuo-1h`. MU1-d (repassar o env inteiro ao filho) ⇒ cai `renovar-sem-token-ua-generico`. MU1-e (`stdio: 'inherit'`) ⇒ cai a P9 da REQ-UPD-3.
 
@@ -154,7 +161,8 @@ Regras transversais (iguais às da GM-23):
 - **Instalação em uso (F7: `installPath` não diz o escopo):** lê `join(dirConfigClaude(), 'plugins', 'installed_plugins.json')`.
   - Candidatas: as entradas de chave `^<nome>@` cujo `realpath(installPath)` = `realpath(pluginRoot)`. Nenhuma (plugin em `--plugin-dir`, cópia de desenvolvimento) ⇒ silêncio.
   - Entre as candidatas, a de `scope` `project` ou `local` cujo `realpath(projectPath)` = raiz do repo (`resolverRaiz(cwd)`) ⇒ esse escopo; senão a de `scope: user` ⇒ `user`; `managed` ou nenhuma dessas ⇒ silêncio.
-  - Quando há `user` e `project` para o mesmo projeto, vence `project` **(c)**. A T0 mede qual carrega de fato; se for `user`, a ordem se inverte, sem outra mudança.
+  - Quando há `user` e `project` para o mesmo projeto, vence `project` **(c)**. Não há pergunta na T0 (Sombra r1, m5). Com versões diferentes, `realpath(installPath) = pluginRoot` já diz qual carregou; com a mesma versão, as duas recomendações levam à mesma versão nova.
+  - **Worktree (Sombra r1, m12):** a raiz comparada com o `projectPath` é a do checkout principal, `dirname(realpath(git rev-parse --git-common-dir))`, e também `resolverRaiz(cwd)`: vale a que casar. Assim, uma sessão numa worktree do loop (`.harness/worktrees/<n>`) acha a instalação project do repo. Sem git, só `resolverRaiz(cwd)`.
 - **Comando:** `[CLAUDE_CONFIG_DIR=<dir> ]claude plugin update <chave> --scope <escopo>`.
   - `<chave>` é a chave exata do `installed_plugins.json` (ex.: `gabarito-mestre@gabarito-mestre`), e não um nome fixo, porque o marketplace pode ter outro nome.
   - `--scope` vai **sempre**, inclusive `user` (F10: o padrão `auto-detect` pega 1 instalação).
@@ -171,19 +179,19 @@ Regras transversais (iguais às da GM-23):
 
 **REQ-UPD-3 Uma linha no cartão e na mensagem, sem esperar rede (D-24-2).** `gates/scripts/cartao-sessao.mjs` (`coletar`, `montarCartao`, `montarSaidaHook`).
 - `coletar` calcula `aviso = avisoDeUpdate({ pluginRoot, raiz, agora, env })` **também sem onboarding**: o plugin atrás não depende do repo, e a conta vem antes do `return` de `semOnboarding` (F5). A função só lê arquivos e, se o cache venceu (REQ-UPD-1), chama o `spawn` destacado. Qualquer exceção vira `aviso = null`.
-- **Com onboarding**, a linha `Harness:` ganha ` · plugin <em uso> atrás da <ultima> — rode: <comando>` (e ` neste projeto` quando o escopo é `project` ou `local`). A linha continua 1 só e casa `PENDENTE` por `\brode\b` (F3), então é a última a sair no corte. Os índices das outras linhas não mudam.
+- **Com onboarding**, na linha `Harness:` o segmento `plugin <v>` **é trocado** (não acrescentado) por `plugin <em uso> atrás da <ultima> — rode: <comando>` (com ` neste projeto` quando o escopo é `project` ou `local`). Com instalado ≠ plugin, o ` · rode instalar.sh --atualizar` de hoje continua depois, e um teste fixa a convivência dos dois (Sombra r1, m6). A linha continua 1 só e casa `PENDENTE` por `\brode\b` (F3), então é a última a sair no corte. Os índices das outras linhas não mudam.
 - **A `systemMessage`** troca a 3ª linha por `Plugin <em uso> atrás da <ultima> · rode: <comando>`, com e sem onboarding. Se passar de 160 caracteres, vira `Plugin <em uso> atrás da <ultima> · comando no cartão da sessão`, e com onboarding o comando inteiro fica na linha `Harness:`. Sem onboarding e acima de 160, `additionalContext` ganha 1 linha `GABARITO: plugin <em uso> atrás da <ultima> — rode: <comando>`, e essa é a única exceção à linha única do G9, sempre na 2ª linha.
 - Sem aviso, tudo fica byte a byte igual a hoje.
-- Dado cache com `ultima = 2.6.0`, plugin 2.5.0 e escopo user, Então a linha `Harness:` termina com `plugin 2.5.0 atrás da 2.6.0 — rode: claude plugin update gabarito-mestre@gabarito-mestre --scope user`, e a 3ª linha da `systemMessage` é `Plugin 2.5.0 atrás da 2.6.0 · rode: claude plugin update gabarito-mestre@gabarito-mestre --scope user`.
+- Dado cache com `ultima = 2.6.0`, plugin 2.5.0 e escopo user, Então a linha `Harness:` é `Harness: instalado 2.5.0 · plugin 2.5.0 atrás da 2.6.0 — rode: claude plugin update gabarito-mestre@gabarito-mestre --scope user`, e a 3ª linha da `systemMessage` é `Plugin 2.5.0 atrás da 2.6.0 · rode: claude plugin update gabarito-mestre@gabarito-mestre --scope user`.
 - Dado o mesmo sem onboarding, Então `additionalContext` segue com 1 linha (`LINHA_SEM_ONBOARDING`) e a `systemMessage` traz o aviso na 3ª linha.
 - Dado cache ausente, vencido, corrompido, `ultima: null`, versão igual, `GABARITO_AVISO_UPDATE=0`, `CI=1` ou instalação não identificada, Então cartão e `systemMessage` iguais aos de hoje (regressão, byte a byte com o aviso desligado).
 - Dado cache vencido, Então `coletar` chama o `spawn` destacado 1 vez (spawner injetado por `opts`) e **não** o espera. Sessão seguinte com o cache renovado ⇒ a linha aparece.
-- Reproduz: `cartao-aviso-user`, `cartao-aviso-project-neste-projeto`, `cartao-aviso-sem-onboarding`, `mensagem-aviso-160-cai-para-cartao`, `cartao-vencido-dispara-sem-esperar`. Regressão: `cartao-sem-aviso-igual` (todas as causas de silêncio acima, 1 caso cada), `corte-preserva-linha-harness`.
+- Reproduz: `cartao-aviso-user`, `cartao-aviso-project-neste-projeto`, `cartao-aviso-sem-onboarding`, `mensagem-aviso-160-cai-para-cartao`, `cartao-vencido-dispara-sem-esperar`, `harness-aviso-e-instalar-atualizar-juntos` (m6), `aviso-em-worktree-acha-project` (m12). Regressão: `cartao-sem-aviso-igual` (todas as causas de silêncio acima, 1 caso cada), `corte-preserva-linha-harness`.
 - Fixam o antigo:
   - `gates/test/cartao-sessao.test.mjs:221`, `:258` (linha `Harness:` exata): sem mudança, rodam com o aviso desligado;
   - `hooks/test/sessao.test.mjs` (G9, 1 linha sem onboarding): sem mudança, com o aviso desligado. O plano roda `git grep -n "systemMessage" gates/test hooks/test` e lista os casos que fixam a 3ª linha; eles rodam com o aviso desligado (só fixture).
 - Mutações: MU3-a (aviso só com onboarding) ⇒ cai `cartao-aviso-sem-onboarding`. MU3-b (`await` do refresh no `coletar`) ⇒ cai a P9. MU3-c (aviso sem `\brode\b`, cortável antes) ⇒ cai `corte-preserva-linha-harness`.
-- **P9 (obrigatória):** `hooks/session-card.sh` real por stdin, com `GABARITO_RELEASES_URL` num servidor local que **segura a conexão sem responder** e o cache vencido. O hook sai com status 0 antes de o servidor responder (`spawnSync` com `timeout` de 10 s não estoura), e o filho destacado sai sozinho em ≤ 15 s (o pid some). 2º cenário: o servidor responde a 2.6.0, o 1º hook sai sem a linha, o cache aparece em ≤ 5 s (sondagem) e o 2º hook mostra a linha.
+- **P9 (obrigatória):** `hooks/session-card.sh` real por stdin, com `GABARITO_RELEASES_URL` num servidor local que **segura a conexão sem responder** e o cache vencido. Com o cache do doctor válido na fixture (o doctor não pesa), o tempo de parede do `session-card.sh` é **≤ 3 s** (Sombra r1, MAJOR-2). O prazo do GET no filho continua no padrão de 10 s, nunca o injetável da m4, para a margem até o abort ficar ≥ 7 s: com `stdio: 'inherit'` (MU1-e) ou `await` (MU3-b), o hook leva ≥ 10 s e a mutação morre sem corrida. O filho destacado sai sozinho em ≤ 15 s (o pid some). Esse número é o critério de "o hook não espera a rede". 2º cenário: o servidor responde a 2.6.0, o 1º hook sai sem a linha, o cache aparece em ≤ 5 s (sondagem) e o 2º hook mostra a linha.
 
 ### Doctor
 
@@ -195,9 +203,10 @@ Regras transversais (iguais às da GM-23):
 - **Mesmos interruptores do cartão (decisão do orquestrador):** com `GABARITO_AVISO_UPDATE=0`, o item dá `found: true` com `não conferido: aviso desligado`, não falha e não lê o cache. `GABARITO_CACHE_RELEASE` definido ⇒ lê esse caminho, e não o padrão.
 - Os testes do doctor e os goldens que rodam o doctor ou o onboarding (s6, `golden-perguntas`, `harness-doctor-*`) rodam com o aviso desligado, para não depender da máquina. A T2 liga isso na suíte e vem antes da T4.
 - Sem cache, `ultima: null`, sem `plugin.json` ao lado (cópia em `tools/gabarito-gates`, F15) ou instalação não identificada ⇒ `found: true`, com `evidence` dizendo `não conferido: <motivo>`. Falha não acusa nada.
-- Atrás ⇒ `found: false`, com `evidence` `em uso <v> · última <u> (cache de <h> h)` e `fix` com o comando da REQ-UPD-2. Junta `outras N instalações nesta conta atrás da <u>` e até 3 delas (escopo e `projectPath`), mais quantas têm `projectPath` que não existe mais. Os caminhos passam pelo `limpa()` do doctor.
+- Atrás ⇒ `found: false`, com `evidence` `em uso <v> · última <u> (cache de <h> h)` e `fix` com o comando da REQ-UPD-2. Junta `outras N instalações nesta conta atrás da <u>` e até 3 delas (escopo e `projectPath`), mais quantas têm `projectPath` que não existe mais. Os caminhos passam pelo `limpa()` do doctor. Com a pasta de config incerta (plano B sem env, REQ-CFG-1), o `fix` omite o prefixo e diz "na pasta de config em uso", e a evidência não lista outras instalações (Sombra r1, MAJOR-1).
 - Dado o cache com 2.6.0 e a instalação em uso 2.5.0 user, mais 2 project na 2.4.0 (1 com `projectPath` inexistente), Então `found: false`, a evidência cita as 2 e `1 com projectPath inexistente`, e o rc do doctor não muda.
-- Dado `CI=1` sem cache, Então `found: true`, `não conferido: sem cache de release`.
+- **`CI` (Sombra r1, m9):** com `CI` definido, o doctor faz como o cartão: `found: true`, `não conferido: CI`, sem ler o cache.
+- Dado `CI=1` com ou sem cache, Então `found: true`, `não conferido: CI`. Dado sem `CI` e sem cache, Então `found: true`, `não conferido: sem cache de release`.
 - Reproduz: `doctor-plugin-atras`, `doctor-outras-instalacoes`. Regressão: `doctor-aviso-desligado`, `doctor-cache-pelo-env`, `doctor-sem-cache-nao-acusa`, `doctor-copia-tools-nao-acusa`, `doctor-atras-nao-muda-rc`, `doctor-nao-abre-rede` (servidor contador = 0).
 - Fixam o antigo: os testes que contam itens ou fixam a lista de `CHECKS`. O plano roda `git grep -n "CHECKS\|resultados.length" gates/test/harness-doctor-*.test.mjs`. Se o item novo mexer neles, entram também os goldens do doctor e do onboarding (`gates/test/fixtures/onboarding/s6-gabarito.json`, `golden-perguntas-2.0.0.json` e o teste s6), marcados "só fixture" (aviso desligado) ou "muda asserção", e a mudança de asserção é nomeada no commit.
 - Mutações: MU4-a (`level: 'fail'`) ⇒ cai `doctor-atras-nao-muda-rc`. MU4-b (sem cache ⇒ `found: false`) ⇒ cai `doctor-sem-cache-nao-acusa`.
@@ -209,7 +218,7 @@ Regras transversais (iguais às da GM-23):
 - Na skill, a **3ª oferta** do passo 6b vem depois do foco e do painel, com a mesma regra: fora do teto de perguntas, padrão `não, obrigado` em 1º, nenhuma em headless.
 - Sem `--sim`, só lê: `{ok, oferecer, texto, opcoes, default}`, com `oferecer: false` quando o auto-update já está ligado onde a T0 diz que se lê.
 - Com `--sim`, **depende da T0**:
-  - **T0-L1, ligável por settings de escopo user:** grava só a chave que a T0 medir (hipótese F11: `extraKnownMarketplaces.<marketplace>.autoUpdate: true`) no `settings.json` da pasta de config em uso (`dirConfigClaude()`). A gravação é por merge de chave, com tmp + `rename`. A regra de falha é a do foco: settings ilegível, com comentário ou não objeto ⇒ `Falha` e nada gravado. Devolve `frase` e `comoVoltar`.
+  - **T0-L1, ligável por settings de escopo user**, e só com `dirConfigClaude().certo === true` (Sombra r1, MAJOR-1; sem pasta certa ⇒ T0-L2): grava só a chave que a T0 medir (hipótese F11: `extraKnownMarketplaces.<marketplace>.autoUpdate: true`) no `settings.json` da pasta de config em uso (`dirConfigClaude()`). A gravação é por merge de chave, com tmp + `rename`. A regra de falha é a do foco: settings ilegível, com comentário ou não objeto ⇒ `Falha` e nada gravado. Devolve `frase` e `comoVoltar`.
   - **T0-L2, só pela interface `/plugin`:** não grava nada e devolve `frase` com o caminho exato no `/plugin`, medido na T0.
 - O `texto` diz o que o auto-update cobre, conforme a T0-Q1:
   - **cobre os projetos:** "atualiza este plugin sozinho nesta conta";
@@ -232,6 +241,10 @@ Regras transversais (iguais às da GM-23):
 - A skill `gabarito-instalar` não repassa essa linha ao usuário (a regra da skill é não pedir que o usuário rode comando e não repassar as linhas do instalador que mandam executar algo, `SKILL.md:11`, `:25`): quem cobre é a oferta da REQ-UPD-5.
 - Reproduz: `instalar-atualizar-diz-como-atualizar-plugin` (em `instalar.test.sh`), `readme-secao-atualizar` (em `texto.test.sh`: a seção existe e cita `--scope project` e `CLAUDE_CONFIG_DIR`). Regressão: `instalar-sem-flag-nao-cita` (a linha só sai no `--atualizar`).
 
+**REQ-DOC-1 README:126 diz o limite certo do cartão (defeito achado, Sombra r1, m7).** `README.md:126`.
+- Hoje diz "≤ 6.000 caracteres no total", mas `LIMITE_CONTEXTO = 4329` (`cartao-sessao.mjs:38`). A T6, que já edita essa linha, passa a dizer **≤ 4.329 caracteres** (≈ 2.000 tokens).
+- Reproduz: `readme-limite-cartao` em `texto.test.sh`, que confere que o número do README é igual ao `LIMITE_CONTEXTO` lido do script (troca de valor no script ⇒ cai).
+
 ### Versão
 
 **REQ-VRS-1 2.6.0 (minor) (c).**
@@ -252,10 +265,9 @@ Agente `gabarito-spike`, em config isolada (`CLAUDE_CONFIG_DIR` e `HOME` tempor�
 | Q2 | Ligar numa pasta de config (`CLAUDE_CONFIG_DIR=A`) liga também na outra (`B`)? | a `frase` da oferta não pede "repita na outra conta" | a `frase` pede "repita em cada pasta de config", e o README diz o mesmo |
 | Q3 | Onde se liga: (a) chave em `settings.json` de escopo user (qual chave exata, `extraKnownMarketplaces.<m>.autoUpdate`?); (b) só em settings managed; (c) só pela interface `/plugin` (e onde ela grava)? | (a) ⇒ REQ-UPD-5 na variante **T0-L1** (grava a chave medida com `--sim`) | (b) ou (c) ⇒ variante **T0-L2** (só instrui, com o caminho medido no `/plugin`); (b) ⇒ o README diz que o usuário comum não liga e fica o aviso |
 | Q4 | O auto-update exige o auto-updater do próprio Claude Code ligado (F11: `FORCE_AUTOUPDATE_PLUGINS=1` quando ele está desligado)? | o README cita a variável para quem desliga o auto-updater | nada muda |
-| Q5 | Os hooks (`SessionStart`, `SubagentStop`) recebem `CLAUDE_CONFIG_DIR` no ambiente quando a sessão foi aberta com ele? | REQ-CFG-1 e REQ-UPD-2 como escritas (`dirConfigClaude` lê o env) | **plano B (decisão do orquestrador):** `dirConfigClaude` deriva a pasta da conta do `transcript_path` do stdin do hook (o ancestral imediato de `projects/`), validado por `realpath` e pela existência de `plugins/installed_plugins.json` nessa pasta; sem `transcript_path` válido ⇒ `HOME/.claude`. Sem nenhuma fonte, o aviso **omite** o prefixo e diz "na pasta de config em uso", e o README explica. T3 e T5 herdam a fonte escolhida na T1, sem 2ª regra |
-| Q6 | Com `user` e `project` do gabarito no mesmo projeto, em versões diferentes, qual o `CLAUDE_PLUGIN_ROOT` do hook? | `project` vence (REQ-UPD-2 como escrita) | a ordem da REQ-UPD-2 se inverte (`user` vence), sem outra mudança |
+| Q5 | Os hooks (`SessionStart`, `SubagentStop`) recebem `CLAUDE_CONFIG_DIR` no ambiente quando a sessão foi aberta com ele? E ele chega ao comando Bash da sessão (o que a skill roda) e ao filho do doctor disparado pelo cartão (Sombra r1, MAJOR-1)? | REQ-CFG-1 e REQ-UPD-2 como escritas (`dirConfigClaude` lê o env) | **plano B (decisão do orquestrador):** `dirConfigClaude` deriva a pasta da conta do `transcript_path` do stdin do hook (o ancestral imediato de `projects/`), validado por `realpath` e pela existência de `plugins/installed_plugins.json` nessa pasta; sem `transcript_path` válido ⇒ `HOME/.claude`. Sem nenhuma fonte, o aviso **omite** o prefixo e diz "na pasta de config em uso", e o README explica. As CLIs (skill e doctor) usam só o env; sem ele, a REQ-UPD-5 fica em T0-L2 e o doctor não lista outras instalações (REQ-CFG-1). T3 e T5 herdam a fonte escolhida na T1, sem 2ª regra |
 
-**Resposta inconclusiva (decisão do orquestrador):** pergunta da T0 sem veredito CONFIRMADA/REFUTADA vale o caminho conservador, sem esperar nova medição. A REQ-UPD-5 fica na variante **T0-L2** (só instrui, não grava setting). Na REQ-UPD-2, `project` vence `user`. Q1 ou Q2 inconclusiva ⇒ o texto e o README usam a frase do lado REFUTADA (a que promete menos). Q5 inconclusiva ⇒ plano B. A pergunta aberta é registrada em `docs/backlog.md` na T7. Só sobe ao dono se a variante conservadora não couber.
+**Resposta inconclusiva (decisão do orquestrador):** pergunta da T0 sem veredito CONFIRMADA/REFUTADA vale o caminho conservador, sem esperar nova medição. A REQ-UPD-5 fica na variante **T0-L2** (só instrui, não grava setting). Q1 ou Q2 inconclusiva ⇒ o texto e o README usam a frase do lado REFUTADA (a que promete menos). Q5 inconclusiva ⇒ plano B. A pergunta aberta é registrada em `docs/backlog.md` na T7. Só sobe ao dono se a variante conservadora não couber.
 
 O dono não precisa estar presente na T0. Ela não grava nada fora de `tmp` e `.claude-tmp/gm24/`.
 
@@ -268,7 +280,7 @@ O dono não precisa estar presente na T0. Ela não grava nada fora de `tmp` e `.
 | UPD-3 | T3 | `session-card.sh` real, servidor mudo e servidor que responde | MU3-a, b, c, MU1-e |
 | UPD-4 | T4 | `harness-doctor.mjs --json` real sobre o cache do `--renovar` real | MU4-a, b |
 | UPD-5 | T5 | `onboarding.mjs autoupdate --sim` real ⇒ releitura | MU5-a, b |
-| UPD-6 | T6 | `instalar.sh --atualizar` real em fixture; `texto.test.sh` | as do plano |
+| UPD-6, DOC-1 | T6 | `instalar.sh --atualizar` real em fixture; `texto.test.sh` | as do plano |
 | VRS-1 | T7 | testes de versão | MV1-a |
 
 Fumaça (orquestrador, antes do PR): na máquina do dono, com `GABARITO_CACHE_RELEASE` num `tmp` com `ultima: "9.9.9"` à mão, abrir 1 sessão em cada caso (conta padrão, escopo user; conta 2, projeto com instalação project) e colar no PR a 3ª linha da `systemMessage` de cada uma. Depois rodar o comando da linha **numa config isolada**, nunca nas reais.
@@ -279,13 +291,13 @@ O plano vem depois; isto é a decomposição sugerida (P19: os testes citados no
 
 | Task | REQs | Escopo (arquivos) | Depende de |
 |---|---|---|---|
-| T0 Spike | Q1 a Q6 | `.claude-tmp/gm24/` (não versionado) | — |
-| T1 Pasta de config | CFG-1 | `gates/lib/config-claude.mjs` (novo), `gates/scripts/cartao-sessao.mjs` (só `:288`), `gates/scripts/uso-subagent.mjs`, `gates/test/config-claude.test.mjs` (novo), `gates/test/uso-subagent.test.mjs`, `gates/test/cartao-sessao.test.mjs` (só o caso de `CLAUDE_CONFIG_DIR`) | T0 (Q5) |
-| T2 Release e comando | UPD-1, UPD-2 | `gates/scripts/aviso-update.mjs` (novo), `gates/test/aviso-update.test.mjs` (novo), `gates/package.json` (só `scripts.test*`: `GABARITO_AVISO_UPDATE=0`), `scripts/test/mod-test.sh` (idem) | T1 |
-| T3 Cartão | UPD-3 | `gates/scripts/cartao-sessao.mjs`, `gates/test/cartao-sessao.test.mjs`, `gates/test/cartao-aviso-update.test.mjs` (novo, P9 pelo `session-card.sh`), `hooks/test/sessao.test.mjs` (só fixture) | T1, T2, T0 (Q5, Q6) |
+| T0 Spike | Q1 a Q5 | `.claude-tmp/gm24/` (não versionado) | — |
+| T1 Pasta de config | CFG-1 | `gates/lib/config-claude.mjs` (novo), `gates/scripts/cartao-sessao.mjs` (`:288` e, no plano B, o repasse do `transcript_path` do stdin em `--hook` até `coletar`), `gates/scripts/uso-subagent.mjs`, `gates/test/config-claude.test.mjs` (novo), `gates/test/uso-subagent.test.mjs`, `gates/test/cartao-sessao.test.mjs` (só o caso de `CLAUDE_CONFIG_DIR`) | T0 (Q5) |
+| T2 Release e comando | UPD-1, UPD-2 | `gates/scripts/aviso-update.mjs` (novo), `gates/test/aviso-update.test.mjs` (novo), `gates/package.json` (só `scripts.test*`: `GABARITO_AVISO_UPDATE=0`), `scripts/test/mod-test.sh` (idem), `hooks/test/_comum.mjs` ou o helper equivalente (m3), `gates/test/entrypoint-guard.test.mjs` (m8) | T1 |
+| T3 Cartão | UPD-3 | `gates/scripts/cartao-sessao.mjs`, `gates/test/cartao-sessao.test.mjs`, `gates/test/cartao-aviso-update.test.mjs` (novo, P9 pelo `session-card.sh`), `hooks/test/sessao.test.mjs` (só fixture) | T1, T2, T0 (Q5) |
 | T4 Doctor | UPD-4 | `gates/scripts/harness-doctor.mjs`, `gates/test/harness-doctor-aviso-update.test.mjs` (novo), testes de contagem de `CHECKS` e goldens do doctor e do onboarding que o plano listar | T2 |
-| T5 Onboarding | UPD-5 | `gates/scripts/onboarding-autoupdate.mjs` (novo), `gates/scripts/onboarding.mjs` (despacho e uso), `skills/gabarito-instalar/SKILL.md`, `gates/test/onboarding-autoupdate.test.mjs` (novo), `gates/test/onboarding*.test.mjs` que fixam a lista de subcomandos | T0 (Q1 a Q4), T1 |
-| T6 README e instalador | UPD-6 | `README.md`, `scripts/instalar.sh`, `scripts/test/instalar.test.sh`, `scripts/test/texto.test.sh` (só a checagem da seção) | T0 |
+| T5 Onboarding | UPD-5 | `gates/scripts/onboarding-autoupdate.mjs` (novo), `gates/scripts/onboarding.mjs` (despacho e uso), `skills/gabarito-instalar/SKILL.md`, `gates/test/onboarding-autoupdate.test.mjs` (novo), `gates/test/onboarding*.test.mjs` que fixam a lista de subcomandos, inclusive `onboarding.test.mjs` | T0 (Q1 a Q4), T1 |
+| T6 README e instalador | UPD-6, DOC-1 | `README.md`, `scripts/instalar.sh`, `scripts/test/instalar.test.sh`, `scripts/test/texto.test.sh` (só as checagens da seção e do limite) | T0 |
 | T7 Versão | VRS-1 | `.claude-plugin/plugin.json`, `gates/package.json` (só `version`), `gates/test/package.test.mjs`, `scripts/test/texto.test.sh`, `CHANGELOG.md`, `docs/backlog.md` (só as perguntas da T0 que ficaram inconclusivas) | todas |
 
 | Onda | Tasks | Por que não colidem |
@@ -293,10 +305,10 @@ O plano vem depois; isto é a decomposição sugerida (P19: os testes citados no
 | 0 | T0 | só mede |
 | 1 | T1, T6 | T1 (depois da T0-Q5): `config-claude`, `uso-subagent`, `cartao-sessao.mjs:288`. T6: `README.md`, `instalar.sh`, `instalar.test.sh`, `texto.test.sh` |
 | 2 | T2 | `aviso-update.*`, `package.json` (scripts), `mod-test.sh` |
-| 3 | T3, T4, T5 | T3: `cartao-sessao.*`, `sessao.test`. T4: `harness-doctor.*` e os goldens listados. T5: `onboarding*` (fora os goldens da T4), `SKILL.md`. Disjuntos |
+| 3 | T3, T4, T5 | T3: `cartao-sessao.*`, `sessao.test`. T4: `harness-doctor.*`, `harness-doctor-*` (sem `onboarding.test.mjs`). T5: `onboarding*`, inclusive `onboarding.test.mjs`, e `SKILL.md`. Disjuntos |
 | 4 | T7 | manifestos, `CHANGELOG.md`, `docs/backlog.md`, `texto.test.sh` (depois de T6), `package.json` (depois de T2) |
 
-Donos em sequência: `cartao-sessao.mjs` e `cartao-sessao.test.mjs`: T1 → T3; `gates/package.json`: T2 → T7; `texto.test.sh`: T6 → T7. Se a T4 tocar um golden do onboarding, a T5 não o toca.
+Donos em sequência: `cartao-sessao.mjs` e `cartao-sessao.test.mjs`: T1 → T3; `gates/package.json`: T2 → T7; `texto.test.sh`: T6 → T7. **`gates/test/onboarding.test.mjs`** (onde mora o teste do golden s6, `:2007`) é da T5. A T4 não o toca na mesma onda. Se precisar, entra depois da T5 (T5 → T4) e o plano registra isso (Sombra r1, m10). Os JSON de golden seguem a mesma regra.
 
 Total: 8 tasks (T0 a T7), 5 ondas. Decisão do orquestrador: a T1 depende da T0 (Q5).
 
@@ -307,7 +319,7 @@ Total: 8 tasks (T0 a T7), 5 ondas. Decisão do orquestrador: a T1 depende da T0 
 | Filho destacado prende o hook (stdout herdado) e atrasa toda sessão | UPD-1, UPD-3 | `stdio: 'ignore'` obrigatório; P9 com servidor mudo pelo `session-card.sh` real; MU1-e |
 | Teste da suíte bater no GitHub ou ler o cache real da máquina, e ficar não determinístico | UPD-1, UPD-3 | `GABARITO_AVISO_UPDATE=0` na suíte; prova do servidor contador e do `$HOME/.cache` intocado |
 | `CLAUDE_CONFIG_DIR` da máquina vazar para os testes depois da CFG-1 | CFG-1 | fixtures zeram o env (F18); caso de regressão com o env definido no processo de teste |
-| Comando errado (escopo ou pasta) leva o usuário a atualizar a instalação errada | UPD-2 | `--scope` sempre; escopo por `projectPath`; T0-Q6; silêncio quando a instalação não é identificada |
+| Comando errado (escopo ou pasta) leva o usuário a atualizar a instalação errada | UPD-2 | `--scope` sempre; escopo por `projectPath` (também na worktree, m12); silêncio quando a instalação não é identificada |
 | API do GitHub mudar a forma ou o rate limit | UPD-1 | forma validada; falha = silêncio; recuo de 1 h |
 | Aviso eterno em quem não pode atualizar (managed) | UPD-2 | `managed` ⇒ silêncio |
 | Escrever no settings do usuário errado | UPD-5 | só com `--sim`, só a chave medida, merge com tmp + `rename`, falha fecha; P9 relê |
@@ -342,16 +354,16 @@ Volta: reverter o merge. O cache órfão fica sem leitor e não faz mal. O setti
 
 - O nome final de `aviso-update.mjs`, `onboarding-autoupdate.mjs` e `config-claude.mjs`, e a divisão interna (puro × CLI), desde que o despacho do `spawn` seja injetável em `coletar` (`opts`).
 - O mecanismo exato que liga `GABARITO_AVISO_UPDATE=0` na suíte (script do `package.json`, helper comum, ou os dois). O aceite é a prova do contador.
-- A implementação do lock (arquivo `O_EXCL` com idade, ou outro com a mesma garantia de 1 GET).
+- Ter ou não o lock e como implementá-lo (m5): o aceite é ≤ 2 GETs na corrida.
 - O texto final das linhas, dentro das formas e limites daqui. O comando é sempre literal e copiável.
 - Como o servidor local de teste é montado (`node:http` no próprio teste).
 
 ## MINOR → backlog
 
-Nenhum por enquanto (r1, sem review).
+**MINOR da Sombra r1 ⇒ backlog:** nenhum. Os 12 (m1 a m12) entraram na r3 (m7 virou a REQ-DOC-1), e a T7 não tem MINOR da Sombra para levar a `docs/backlog.md`.
 
 ## Pendências
 
-- **(M, a medir) T0, Q1 a Q6:** decidem a variante de REQ-UPD-5 (T0-L1 ou T0-L2), o `texto` da oferta, a ordem do README e a precedência user × project da REQ-UPD-2.
+- **(M, a medir) T0, Q1 a Q5:** decidem a variante de REQ-UPD-5 (T0-L1 ou T0-L2), o `texto` da oferta, a ordem do README e a fonte da pasta de config (Q5). A precedência user × project está decidida (`project`, m5).
 - **(b) Rate limit de 60/h sem token:** é da doc pública do GitHub e não foi medido aqui. O desenho não depende do número exato: 1 GET/dia, mais 1/h só depois de falha.
 - **Dúvidas que só o dono responde:** nenhuma aberta. As escolhas (c) desta spec (cache por máquina, aviso também sem onboarding, `project` vence `user`, doctor sem rede, minor 2.6.0) têm motivo escrito e vão à Sombra na aprovação.
