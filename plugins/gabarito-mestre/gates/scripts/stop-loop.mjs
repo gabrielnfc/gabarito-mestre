@@ -598,27 +598,25 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   } catch { modAtivo = false; }
   let acao;
   let falhaAcao = null;
+  // O Stop despacha 1 item por vez (a regra de sempre do Stop): 1 slot, 0 vivos.
+  const sinaisStop = { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: pendente };
   try {
-    acao = dl.mod.proximaAcao(plano, eventos, {
-      slots: Math.max(1, Array.isArray(plano?.tasks) ? plano.tasks.length : 1), percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: pendente,
-    });
+    acao = dl.mod.proximaAcao(plano, eventos, sinaisStop);
   } catch (e) {
     falhaAcao = aviso(`Loop: proximaAcao falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);
   }
-  // GM-23 T9 (emenda 9, REQ-PLN-2): a MESMA contenda `serial_com` do `loop.mjs proxima` (`tirarContendaExterna`, dist/painel.js). Task segurada por outra entrega não é
-  // despachável: `esperar contenda_externa` não dá `block` e não conta `sem_progresso`.
+  // GM-23 T9 (emenda 9, REQ-PLN-2) + review final r1 MAJOR-1: a MESMA contenda `serial_com` do `loop.mjs proxima` e do painel (`acaoComContenda`, dist/painel.js):
+  // calcula sem corte, tira a segurada e só então corta ao slot. Task segurada por outra entrega não é despachável: `esperar contenda_externa` não dá `block` e não conta `sem_progresso`.
   if (acao?.tipo === 'despachar') {
     const dpc = await carregar('painel');
     if (dpc.ok) {
       // A leitura é a do `proxima` (`leiturasOutras` do loop.mjs, `lerDiarioEstrito`): hash quebrado ⇒ ilegível ⇒ segura (falha fechada).
       try {
         const { leiturasOutras } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
-        acao = dpc.mod.tirarContendaExterna(plano, acao, leiturasOutras(raiz, plano), []);
+        acao = dpc.mod.acaoComContenda(plano, eventos, sinaisStop, leiturasOutras(raiz, plano), []);
       } catch { /* falha aberta deliberada do Stop: erro interno não bloqueia a sessão; a ação de sempre */ }
     }
   }
-  // O Stop pede a ação com todos os slots para a contenda tirar a segurada ANTES do corte; depois o corte é de 1 item (a regra de sempre do Stop).
-  if (acao?.tipo === 'despachar' && acao.itens.length > 1) acao = { ...acao, itens: acao.itens.slice(0, 1) };
   // Diário que a `proximaAcao` recusa: aviso de sempre, sem pendência (calculada sobre ele, o CLI do aprendizado não a fecharia).
   if (acao?.tipo === 'parar' && acao.motivo === 'diario_invalido') return saidaParaAcao(acao, entrega);
 

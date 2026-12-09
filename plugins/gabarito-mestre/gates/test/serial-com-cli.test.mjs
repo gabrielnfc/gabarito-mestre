@@ -5,9 +5,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, appendFileSync, mkdirSync, readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as diario from '../dist/diario.js';
-import { ambiente, planoDe, g, semEfeito } from './_loop-cli-helpers.mjs';
+import { ambiente, planoDe, g, semEfeito, CONFIG_PADRAO, CAPACIDADE_PADRAO } from './_loop-cli-helpers.mjs';
 import { estadoDoPainel } from '../scripts/painel.mjs';
 
 const OUTRA = 'GM-11';
@@ -237,5 +238,63 @@ describe('serial_com no painel real', () => {
     iniciaNaOutra(amb, 'T5');
     assert.deepEqual(itensDe(amb.cli(['proxima'])), ['T1']);
     assert.equal(querLigar(amb), true, 'T1 livre: o painel manda ligar o loop');
+  });
+});
+
+// GM-23 review final r1 MAJOR-1 (emenda 9): a contenda sai ANTES do corte de slots, no `proxima`, no Stop e no painel (a mesma função, `acaoComContenda`).
+// Com 1 slot (o padrão sem calibração) e [T2 segurada, T1 livre], cortar antes tira a T1 e sobra só a segurada: `esperar contenda_externa` com T1 livre,
+// e o Stop (que pede T1) acaba em `loop.parar sem_progresso` (M28). Mutação: no `proxima`, cortar aos slots antes da contenda ⇒ os 2 casos caem.
+describe('serial_com com 1 slot: contenda antes do corte', () => {
+  const STOP = join(import.meta.dirname, '..', 'scripts', 'stop-loop.mjs');
+  const umSlot = () => {
+    const amb = ambiente({
+      config: { ...CONFIG_PADRAO, loop: { slots: 1 } },
+      capacidade: { ...CAPACIDADE_PADRAO, slots_max: 1 },
+      plano: planoDe([{ id: 'T2', deps: [], arquivos: ['src/t2.txt'], serial_com: [`${OUTRA}:T5`] }, { id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]),
+    });
+    outraEntrega(amb);
+    iniciaNaOutra(amb, 'T5');
+    return amb;
+  };
+  const stop = (amb, vivos) => {
+    const s = spawnSync(process.execPath, [STOP], {
+      cwd: amb.dir, encoding: 'utf8', timeout: 60000, env: { ...amb.env, CLAUDE_PROJECT_DIR: amb.dir },
+      input: JSON.stringify({ session_id: '11111111-1111-4111-8111-111111111111', cwd: amb.dir, background_tasks: vivos > 0 ? [{ id: 'imp', type: 'subagent', status: 'running' }] : [] }),
+    });
+    assert.equal(s.status, 0, s.stderr);
+    return s.stdout.trim() === '' ? {} : JSON.parse(s.stdout);
+  };
+
+  test('proxima-1-slot-segurada-antes-da-livre: [T2 segurada, T1 livre] com 1 slot ⇒ despachar T1', () => {
+    const amb = umSlot();
+    const r = amb.cli(['proxima']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.deepEqual(itensDe(r), ['T1'], JSON.stringify(r.j.acao));
+    assert.match(avisos(r).join('\n'), /em voo/);
+  });
+
+  test('proxima-e-stop-mesma-decisao-1-slot (P9): proxima e Stop reais no mesmo estado decidem igual (T1); o orquestrador segue o proxima; 4 Stops sem loop.parar', () => {
+    const amb = umSlot();
+    let vivos = 0;
+    for (let i = 1; i <= 4; i++) {
+      const p = amb.cli(['proxima', '--vivos', String(vivos)]);
+      assert.equal(p.rc, 0, p.out + p.err);
+      const s = stop(amb, vivos);
+      if (i === 1) {
+        // a mesma decisão: o proxima despacha T1 e o Stop pede T1 (nunca a T2 segurada)
+        assert.deepEqual(itensDe(p), ['T1'], `proxima ${i}: ${JSON.stringify(p.j.acao)}`);
+        assert.equal(s.decision, 'block', JSON.stringify(s));
+        assert.match(s.reason, /T1/);
+        assert.doesNotMatch(s.reason, /T2/);
+      } else {
+        // T1 em voo com o slot ocupado: o proxima espera e o Stop não cobra despacho
+        assert.equal(p.j.acao.tipo, 'esperar', `proxima ${i}: ${JSON.stringify(p.j.acao)}`);
+        assert.notEqual(s.decision, 'block', `Stop ${i}: ${JSON.stringify(s)}`);
+      }
+      assert.doesNotMatch(JSON.stringify(s), /sem_progresso/, `Stop ${i}`);
+      for (const it of itensDe(p)) for (const a of [['abrir', it], ['iniciar', it, 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+      if (itensDe(p).length > 0) vivos = 1;
+    }
+    assert.equal(amb.tipos().includes('loop.parar'), false, JSON.stringify(amb.tipos()));
   });
 });
