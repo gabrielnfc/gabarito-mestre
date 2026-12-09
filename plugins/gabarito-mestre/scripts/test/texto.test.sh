@@ -276,7 +276,7 @@ check "SKILL.md conformidade: fio condutor · contenda (R21) · Epic: PBIs" "gre
 echo "── pacote — versões, sem hooks em plugin.json, sem 77 testes, nomes da 1.0.1"
 v1=$(node -p "require('$P/.claude-plugin/plugin.json').version" 2>/dev/null)
 v3=$(node -p "require('$P/gates/package.json').version" 2>/dev/null)
-check "version plugin == gates == 2.4.0 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.4.0" ]' "versões divergem ou ≠ 2.4.0"
+check "version plugin == gates == 2.5.0 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.5.0" ]' "versões divergem ou ≠ 2.5.0"
 # GM-23 T12 (REQ-APV-1, M27): o CHANGELOG não tem `[Unreleased]` (o PR #44 o abria e derrubava o CI); a entrada da entrega entra na seção da versão, na T16
 check "CHANGELOG: sem seção [Unreleased]" '! grep -q "^## \\[Unreleased\\]" "$ROOT/CHANGELOG.md"' "CHANGELOG com seção [Unreleased]: a entrada entra na seção da versão"
 
@@ -315,6 +315,12 @@ sha256_stdin() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else s
 SHA231_FIXO=9ae07b266d00659562ff6fcb8053e7181137444a32aea1f33e0e072166c73e05
 SHA231_ATUAL=$(sed -n '/^## \[2\.3\.1\]/,/^## \[2\.3\.0\]/p' "$ROOT/CHANGELOG.md" | sed '$d' | sha256_stdin)
 check "CHANGELOG: corpo da [2.3.1] com sha256 fixo (achei '$SHA231_ATUAL')" '[ "$SHA231_ATUAL" = "$SHA231_FIXO" ]' "corpo da [2.3.1] mudou: revise e atualize o sha"
+# GM-23 T16 (REQ-VRS-1, D-23-3): a [2.5.0] é datada, vem acima da [2.4.0] e da [2.3.1], cita as issues da entrega (a #39 pelo item 1, os itens 2 a 5 pelas #68 a #71) e a data é válida e não futura
+check "CHANGELOG: [2.5.0] datada e ordem [2.5.0] > [2.4.0] > [2.3.1] (GM-23, D-23-3)" 'grep -qE "^## \\[2\\.5\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.5\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.4\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.3\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.5.0] ausente, sem data ou fora da ordem"
+D250=$(grep -E '^## \[2\.5\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
+RT250=$(date -j -f %Y-%m-%d "$D250" +%Y-%m-%d 2>/dev/null || date -d "$D250" +%Y-%m-%d 2>/dev/null)
+check "CHANGELOG: data da [2.5.0] é válida e não futura (achei '$D250')" '[ -n "'"$D250"'" ] && [ "'"$RT250"'" = "'"$D250"'" ] && ! [ "'"$D250"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
+check "CHANGELOG: [2.5.0] cita as issues #40 a #71 (menos #44, que é PR; a #39 pelo item 1; itens 2 a 5 pelas #68 a #71)" 'c250=$(sed -n "/^## \\[2\\.5\\.0\\]/,/^## \\[2\\.4\\.0\\]/p" "$ROOT/CHANGELOG.md"); r=0; for i in $(seq 39 71); do [ "$i" = 44 ] && continue; printf "%s" "$c250" | grep -qE "#$i([^0-9]|$)" || { echo "falta: #$i"; r=1; }; done; printf "%s" "$c250" | grep -qF "#44" || { echo "falta: PR #44"; r=1; }; [ "${r:-0}" = 0 ]' "[2.5.0] sem citar alguma issue da entrega"
 # GM-21 T11 (REQ-VRS-1): a [2.4.0] é datada, vem acima da [2.3.1] e da [2.3.0], aponta cada item do relato que corrige e declara os limites
 check "CHANGELOG: [2.4.0] datada e ordem [2.4.0] > [2.3.1] > [2.3.0] (GM-21, D-G56)" 'grep -qE "^## \\[2\\.4\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.4\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.3\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.3\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.4.0] ausente, sem data ou fora da ordem"
 D240=$(grep -E '^## \[2\.4\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
