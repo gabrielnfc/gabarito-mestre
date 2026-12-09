@@ -1,0 +1,155 @@
+{
+  "entrega": "GM-24",
+  "spec": "docs/superpowers/specs/2026-12-09-gm24-aviso-update-design.md",
+  "tasks": [
+    {
+      "id": "T0",
+      "titulo": "Spike Q1 a Q5 (auto-update, config)",
+      "deps": [],
+      "arquivos": [
+        ".claude-tmp/gm24/t0-relatorio.md"
+      ],
+      "reqs": [
+        "REQ-CFG-1",
+        "REQ-UPD-5",
+        "REQ-UPD-6"
+      ]
+    },
+    {
+      "id": "T1",
+      "titulo": "CLAUDE_CONFIG_DIR: cartão e SubagentStop",
+      "deps": [
+        "T0"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/lib/config-claude.mjs",
+        "plugins/gabarito-mestre/gates/test/config-claude.test.mjs",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/scripts/uso-subagent.mjs",
+        "plugins/gabarito-mestre/gates/test/uso-subagent.test.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs"
+      ],
+      "reqs": [
+        "REQ-CFG-1"
+      ]
+    },
+    {
+      "id": "T2",
+      "titulo": "Cache da release e comando de update",
+      "deps": [
+        "T1",
+        "T6"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/aviso-update.mjs",
+        "plugins/gabarito-mestre/gates/test/aviso-update.test.mjs",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/scripts/test/mod-test.sh",
+        "plugins/gabarito-mestre/hooks/test/_comum.mjs",
+        "plugins/gabarito-mestre/scripts/test/instalar.test.sh",
+        "plugins/gabarito-mestre/gates/test/entrypoint-guard.test.mjs"
+      ],
+      "reqs": [
+        "REQ-UPD-1",
+        "REQ-UPD-2"
+      ]
+    },
+    {
+      "id": "T3",
+      "titulo": "Aviso de plugin atrás no cartão",
+      "deps": [
+        "T0",
+        "T1",
+        "T2"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-aviso-update.test.mjs",
+        "plugins/gabarito-mestre/hooks/test/sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-entrega-branch.test.mjs"
+      ],
+      "reqs": [
+        "REQ-UPD-3"
+      ]
+    },
+    {
+      "id": "T4",
+      "titulo": "Doctor: plugin atrás da release",
+      "deps": [
+        "T2"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-aviso-update.test.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-nivel.test.mjs"
+      ],
+      "reqs": [
+        "REQ-UPD-4"
+      ]
+    },
+    {
+      "id": "T5",
+      "titulo": "Onboarding oferece o auto-update",
+      "deps": [
+        "T0",
+        "T1",
+        "T2"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/onboarding-autoupdate.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-autoupdate.test.mjs",
+        "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-instalar/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/onboarding-skill.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-painel.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fixtures/onboarding/golden-perguntas-2.0.0.json"
+      ],
+      "reqs": [
+        "REQ-UPD-5"
+      ]
+    },
+    {
+      "id": "T6",
+      "titulo": "README e instalador: como atualizar",
+      "deps": [
+        "T0"
+      ],
+      "arquivos": [
+        "README.md",
+        "plugins/gabarito-mestre/scripts/instalar.sh",
+        "plugins/gabarito-mestre/scripts/test/instalar.test.sh",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh"
+      ],
+      "reqs": [
+        "REQ-UPD-6",
+        "REQ-DOC-1"
+      ]
+    },
+    {
+      "id": "T7",
+      "titulo": "Versão 2.6.0, CHANGELOG e backlog",
+      "deps": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "docs/backlog.md"
+      ],
+      "reqs": [
+        "REQ-VRS-1"
+      ]
+    }
+  ]
+}
