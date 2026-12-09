@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, chmodSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conferirExecutavel, escopo } from '../scripts/plano-executavel.mjs';
+import { conferirExecutavel, escopo, dentroDoEscopo } from '../scripts/plano-executavel.mjs';
 import { normalizarSuites } from '../scripts/gate-task.mjs';
 
 const raizNova = () => {
