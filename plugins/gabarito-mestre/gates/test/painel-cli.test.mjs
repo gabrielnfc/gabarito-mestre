@@ -1528,7 +1528,7 @@ describe('T18: painel.mjs estado em toda fase, fora do loop', { timeout: 120_000
     const pede = antes.estado.depende.filter((i) => i.acoes?.some((a) => a.comando === '/gabarito-mestre:aprovar'));
     assert.equal(pede.length, 1, JSON.stringify(antes.estado.depende));
     // o botão: aprovarSpec do MESMO checkout aprova os bytes da worktree
-    assert.deepEqual(aprovarSpec(wt, 'S-dono'), { ok: true, spec: rel, sha256: shaWt, entrega: 'GM-12' });
+    assert.deepEqual(aprovarSpec(wt, 'S-dono'), { ok: true, spec: rel, sha256: shaWt, entrega: 'GM-12', checkout: wt });
     const depois = estadoDoPainel(wt, { agoraMs: AGORA }).estado;
     assert.equal(depois.trilha.mudouDepois, false, JSON.stringify(depois.trilha));
     assert.equal(JSON.stringify(depois.depende).includes('versão nova'), false, JSON.stringify(depois.depende));

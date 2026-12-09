@@ -67,6 +67,8 @@ Ordem fixa. Seção pulada = incompleto, não enxuto.
 | 10 | **Tipo por task**: cada task declara `tipo:` ∈ {US, Enabler, TechDebt, Spike, Bug, Tarefa} (`fluxo.md §2`) | task sem tipo ou tipo fora da lista. **Sem `fluxo.resolvidoEm`: AVISO** |
 | 11 | **Contenda serial (R21, `AGENTS.md §6`)** — task que toca qualquer caminho de `arquivosDeContenda` está marcada `serial: contenda` **e** o grafo não a paraleliza com outra task que também toque contenda | duas tasks declaradas paralelas tocando o mesmo caminho de contenda · task de contenda sem `serial: contenda`. Item "contenda (R21)". Nunca AVISO |
 
+Task que lê arquivo de ambiente (`--env-file`, `.env`): marque a parte com `executor: orquestrador`. A guarda nega segredo a subagent, e sem a marca o agente volta sem commit e o loop trata como agente morto (o `loop.mjs bloqueio <task> --negacao` e o `iniciar <task> implementador --executor orquestrador --motivo <t>` são a saída).
+
 Para o item 11, cruze a lista de arquivos de cada task com a lista de contenda (prefixo de diretório conta: `prisma/migrations/x.sql` toca `prisma/`). Cite as duas tasks e o caminho.
 
 ## Checklist — CARDS DE FLUXO (`fluxo.md §2`)

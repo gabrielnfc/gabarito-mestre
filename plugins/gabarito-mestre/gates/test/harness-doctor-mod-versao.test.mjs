@@ -59,6 +59,13 @@ describe('T20 doctor — mod carregado e versão do painel (REQ-POU-3)', () => {
     const r = rodar(dir);
     const l = linhaPainel(r.stdout);
     assert.match(l, /mod não carregado nesta sessão/, r.stdout);
+    assert.match(l, /causas prováveis.*sessão aberta antes de instalar ou atualizar.*\(2\) mods desligados nesta sessão.*\(3\) erro de carga: rode `claude --debug` e procure `hooks module gabarito-mestre`.*\(4\) versão do Claude Code/, 'a linha do painel lista as mesmas causas (GM-23 REQ-DOC-2)');
+    assert.match(l, /causas prováveis \(lista não exaustiva\)/, 'não afirma que a lista esgota as causas (T0 :65)');
+    assert.doesNotMatch(l, /causas, na ordem/, l);
+    assert.match(l, /\(1\) \(hipótese, não medida\) sessão aberta antes/, 'causa 1 é hipótese (T0 :66)');
+    assert.match(l, /\(2\).*--plugin-dir.*\(3\)/, 'causa 2 leva a ressalva --plugin-dir (T0 :65)');
+    assert.match(l, /rollout flag/, 'hipótese da T0 :78');
+    assert.match(l, /nome repetido/, 'hipótese da T0 :78');
     assert.match(l, /reabra o CLI depois de atualizar/, l);
     assert.match(l, /versão do painel carregado: não conferível/, l);
     assert.doesNotMatch(l, /mod carregado nesta/);

@@ -390,8 +390,13 @@ function projetoDe(e              )                       {
 
 function linhasDoProjeto(p               , w        , mot                       )                                             {
   const tt = p.totais;
-  const feitos = ouInterroga(tt.feitos);
-  const total = ouInterroga(tt.pbis);
+  // GM-23 REQ-PNL-5 (S14): o PBI que só existe em outra branch não entra no "N de M"; vem à parte ("N de outras branches")
+  const outras = inteiroNaoNeg(tt.deOutrasBranches) ?? 0;
+  const feitosDeOutras = outras > 0 && Array.isArray(p.linhas) ? p.linhas.filter((l) => l.soEm != null && l.feito).length : 0;
+  const menosOutras = (n         , tirar        )         => { const v = nn(n); return v === null ? '?' : String(Math.max(0, Math.round(v) - tirar)); };
+  const feitos = menosOutras(tt.feitos, feitosDeOutras);
+  const total = menosOutras(tt.pbis, outras);
+  const outr = outras > 0 ? ` · ${outras} de outras branches` : '';
   const pctN = nn(tt.pctComEstimadas ?? tt.pct);
   const pct = pctN === null ? '?' : `${Math.round(pctN)}%`;
   const fora = inteiroNaoNeg(tt.foraDaConta) ?? 0;
@@ -416,7 +421,7 @@ function linhasDoProjeto(p               , w        , mot                       
   // GM-21 DT10: a herdada (de antes do gabarito) aparece separada da medida, com o rótulo; some inteira com ele (nunca cortada por caractere)
   const herdadas = inteiroNaoNeg(tt.herdadas) ?? 0;
   const tasks = `${pct} das tasks (${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)}${herdadas > 0 ? `, +${herdadas} ${herdadas === 1 ? 'herdada' : 'herdadas'}` : ''}${estimadas > 0 ? `, +${estimadas} estimadas` : ''})`;
-  const base = `PROJETO  ${feitos} de ${total} PBIs feitos · ${tasks}`;
+  const base = `PROJETO  ${feitos} de ${total} PBIs feitos${outr} · ${tasks}`;
   const opc = opcoes > 0 ? ` · ${textoOpcoes(opcoes)}` : '';
   const variantes = [
     `${base} · ${ouInterroga(tt.restantes)} restantes${fora > 0 ? ` · ${fora} sem plano, fora da conta` : ''}${opc}${enc}`,
@@ -427,7 +432,7 @@ function linhasDoProjeto(p               , w        , mot                       
     `${base}${opc}`,
     base,
     // última: "+N estimadas" some inteiro com o rótulo (REQ-PCT-2: nunca cortado por caractere)
-    `PROJETO  ${feitos} de ${total} PBIs feitos · ${pct} das tasks (${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)})`,
+    `PROJETO  ${feitos} de ${total} PBIs feitos${outr} · ${pct} das tasks (${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)})`,
   ];
   const l1 = variantes.find((v) => colunas(v) <= w) ?? variantes[variantes.length - 1];
   // linha 2 (GM-20 DT13): UMA linha de previsão. Medida + estimada: as duas horas, e o que não cabe sai por variantes

@@ -62,12 +62,13 @@ function ambiente() {
   /** O `/clear` simulado: `sessao.inicio {origem: 'clear'}` de OUTRA sessão, depois do pouso (o que o SessionStart real grava). */
   const clearDe = (sessao) => {
     const ultimo = Math.max(...diario.ler(entregas).map((e) => Date.parse(e.ts)));
-    const r = diario.append(entregas, sessao, { ts: new Date(ultimo + 5000).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo: 'sessao.inicio', dados: { origem: 'clear' } });
+    // GM-23 T2 (REQ-POU-1): o clear logo depois do pouso (não no futuro); a leitura do mod vem depois dele (`medir`), como no /clear real (clear 0,3 s depois do pouso, M5)
+    const r = diario.append(entregas, sessao, { ts: new Date(ultimo + 1).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo: 'sessao.inicio', dados: { origem: 'clear' } });
     assert.ok(r.ok, JSON.stringify(r));
   };
   /** O mod mede o contexto da sessão nova: `gravarContexto` REAL do mod, executado como o host o executaria. */
   const medir = (sessao, percent) => {
-    const gr = gravarContexto({ sessao, percent, fonte: 'mod', emMs: Date.now() });
+    const gr = gravarContexto({ sessao, percent, fonte: 'mod', emMs: Date.now() + 1000 }); // depois do clear simulado (leitura posterior vale; a anterior ao /clear não, REQ-POU-1)
     assert.ok(gr);
     const r = spawnSync(gr.argv[0], gr.argv.slice(1), { cwd: dir, input: gr.stdin, encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr);

@@ -41,6 +41,7 @@ import { availableParallelism, loadavg, platform, hostname as osHostname, cpus, 
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { raizDoRepo } from '../lib/git.mjs';
 import { hojeISO } from '../lib/datas.mjs';
+import { normalizarSuites } from '../lib/suites.mjs';
 
 export { raizDoRepo }; // API pública: antes definida aqui, agora vem de lib/git
 
@@ -266,7 +267,8 @@ export function lerCapacidade(root, host = osHostname()) {
     return { dados: null, aviso: `${ARQUIVO_CAPACIDADE} ilegível ou JSON corrompido (${String(e.message).split('\n')[0]}) ${SUFIXO_CALIBRAR}` };
   }
   const v = validarCapacidade(obj, host);
-  return v.dados ? { dados: v.dados, aviso: null } : { dados: null, aviso: `${ARQUIVO_CAPACIDADE}: ${v.causa} ${SUFIXO_CALIBRAR}` };
+  const origem = typeof obj?.suite === 'string' && typeof obj?.calibrado_em === 'string' ? { suite: obj.suite, em: obj.calibrado_em } : null;
+  return v.dados ? { dados: v.dados, aviso: null, origem } : { dados: null, aviso: `${ARQUIVO_CAPACIDADE}: ${v.causa} ${SUFIXO_CALIBRAR}` };
 }
 
 /**
@@ -506,19 +508,38 @@ export async function rodarSlots(n, { suite, cwd, base, intervaloMs = INTERVALO_
  * `--calibrar`: sobe a escada com a suíte do repo e grava `.harness/capacidade.json`. Sem N=1 limpo: rc 1 e nada é gravado
  * (o arquivo anterior fica como estava). Teto da escada = `maxN` ou os núcleos da máquina.
  */
-export async function calibrarCapacidade(root, { suite = 'npm test', cwd = root, hostname = osHostname(), maxN = availableParallelism(), base = tmpdir(), lerLoad } = {}) {
+export async function calibrarCapacidade(root, { suite, cwd = root, hostname = osHostname(), maxN = availableParallelism(), base = tmpdir(), lerLoad, agora = new Date(), rodar = rodarSlots } = {}) {
+  // Origem da suíte: `--suite` explícita; senão `gates.suites` do harness.config.json (mesma normalização do gate); senão `npm test`.
+  let origem = String(suite ?? '').replace(/\s+/g, ' ').slice(0, 80);
+  if (!suite) {
+    let lista = null;
+    try {
+      lista = JSON.parse(readFileSync(join(root, 'harness.config.json'), 'utf8'))?.gates?.suites;
+    } catch { /* sem config legível: npm test */ }
+    if (Array.isArray(lista) && lista.length) {
+      const { suites, erros } = normalizarSuites(lista);
+      if (erros.length) return { rc: 1, causa: `gates.suites inválido: ${erros.join('; ')}` };
+      suite = suites.map((x) => (x.cwd ? `(cd ${JSON.stringify(resolve(cwd, x.cwd))} && ${x.cmd})` : `(${x.cmd})`)).join(' && ');
+      origem = 'gates.suites';
+    } else {
+      suite = 'npm test';
+      origem = 'npm test';
+    }
+  }
   mkdirSync(base, { recursive: true });
   const meu = mkdtempSync(join(base, 'cal-'));
   ativos.dirs.add(meu);
   try {
     const r = await escada(async (n) => {
-      const m = await rodarSlots(n, { suite, cwd, base: meu, ...(lerLoad ? { lerLoad } : {}) });
+      const m = await rodar(n, { suite, cwd, base: meu, ...(lerLoad ? { lerLoad } : {}) });
       return m.falhas > 0 ? { ok: false, causa: `suíte falhou em ${m.falhas}/${n} slot(s)` } : { ok: true, ...m };
     }, { maxN });
     if (r.slots_max < 1) return { rc: 1, causa: r.erro ?? 'sem medição', parou: r.parou };
     const dados = { hostname, slots_max: r.slots_max, rss_pico_mb: r.rss_pico_mb, tmpdir_mb: r.tmpdir_mb, cpu_total: r.cpu_total, load_medido: r.load_medido };
-    gravarAtomico(join(root, ARQUIVO_CAPACIDADE), dados);
-    return { rc: 0, dados, parou: r.parou };
+    gravarAtomico(join(root, ARQUIVO_CAPACIDADE), { ...dados, suite: origem, calibrado_em: agora.toISOString().slice(0, 10) });
+    // `npm test` é o palpite padrão: se ele falhou já em N=2, a suíte pode não ser a certa para medir.
+    const dica = origem === 'npm test' && /^falha\b.*N=2\b/.test(r.parou ?? '') ? ' — o padrão npm test pode não ser a suíte do repo: passe --suite "<cmd>" ou declare gates.suites no harness.config.json' : '';
+    return { rc: 0, dados, parou: `${r.parou ?? ''}${dica}` };
   } catch (e) {
     return { rc: 1, causa: String(e?.message ?? e).split('\n')[0] };
   } finally {
@@ -540,7 +561,7 @@ async function main(argv) {
       process.once('SIGINT', parar);
       process.once('SIGTERM', parar);
       const r = await calibrarCapacidade(root, {
-        suite: arg(argv, 'suite', 'npm test'),
+        suite: arg(argv, 'suite'),
         cwd: arg(argv, 'cwd') ? resolve(arg(argv, 'cwd')) : root,
         hostname: host,
         maxN: num(process.env.GABARITO_CAP_CORES) ?? availableParallelism(),

@@ -15,7 +15,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
@@ -571,6 +571,95 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     assert.deepEqual(readdirSync(base), []);
     assert.deepEqual(readdirSync(join(root, '.harness')), ['capacidade.json']);
   });
+  test('calibrar-usa-gates-suites: sem suite explícita, cada slot roda as gates.suites e o arquivo grava a origem e a data', async () => {
+    const aux = filhoDe('aux-');
+    const registro = join(aux, 'tmpdirs.txt');
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'u', cmd: fake(aux, { k: 9, ms: 600, registro }) }] } }) });
+    const r = await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-g', maxN: 2, base: filhoDe('base-'), lerLoad: () => 7, agora: new Date('2026-12-08T12:00:00Z') });
+    assert.equal(r.rc, 0, r.causa);
+    assert.ok(readFileSync(registro, 'utf8').trim().length > 0, 'a suíte de gates.suites rodou nos slots');
+    const g = JSON.parse(readFileSync(join(root, '.harness', 'capacidade.json'), 'utf8'));
+    assert.equal(g.suite, 'gates.suites');
+    assert.equal(g.calibrado_em, '2026-12-08');
+    assert.deepEqual(lerCapacidade(root, 'maq-g').origem, { suite: 'gates.suites', em: '2026-12-08' });
+  });
+  test('calibrar-gates-suites-invalida: gates.suites com entrada sem cmd não cai para npm test; rc 1 e nada gravado', async () => {
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'x' }] } }) });
+    const r = await calibrarCapacidade(root, { cwd: root, hostname: 'maq-g', maxN: 2, base: filhoDe('base-') });
+    assert.equal(r.rc, 1);
+    assert.match(r.causa, /gates\.suites/);
+    assert.equal(existsSync(join(root, '.harness', 'capacidade.json')), false);
+  });
+  test('calibrar-sem-suites-npm-test + calibrar-falha-n2-sugere-suite: sem suite e sem gates.suites roda npm test; falha em N=2 sugere --suite ou gates.suites', async () => {
+    // Executor injetado: N=1 passa, N=2 falha; guarda a suíte que cada slot receberia.
+    const vistas = [];
+    const rodar = async (n, { suite }) => {
+      vistas.push(suite);
+      return { falhas: n === 1 ? 0 : 1, mediana_ms: 1000, vazao: 60, rss_pico_mb: 10, tmpdir_mb: 1, cpu_total: 1, load_medido: 7 };
+    };
+    const root = repo();
+    const r = await calibrarCapacidade(root, { cwd: filhoDe('aux-'), hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), rodar });
+    assert.equal(r.rc, 0, r.causa);
+    assert.deepEqual(vistas, ['npm test', 'npm test'], 'sem suite nem gates.suites, cada slot recebe npm test');
+    assert.equal(r.dados.slots_max, 1);
+    assert.equal(JSON.parse(readFileSync(join(root, '.harness', 'capacidade.json'), 'utf8')).suite, 'npm test');
+    assert.match(r.parou, /N=2/);
+    assert.match(r.parou, /--suite "<cmd>"/);
+    assert.match(r.parou, /gates\.suites/);
+  });
+  test('calibrar-gates-suites-varias: com 2+ entradas, todas rodam e a falha da 1ª não é escondida pela 2ª', async () => {
+    const aux = filhoDe('aux-');
+    const reg1 = join(aux, 'um.txt');
+    const reg2 = join(aux, 'dois.txt');
+    // Executor determinístico: roda de verdade a suíte composta que cada slot receberia, sem medir processo nem relógio.
+    const rodar = async (n, { suite, cwd }) => ({ falhas: spawnSync(suite, { shell: true, cwd }).status === 0 ? 0 : n, mediana_ms: 1000, vazao: 60, rss_pico_mb: 10, tmpdir_mb: 1, cpu_total: 1, load_medido: 7 });
+    const node = (codigo) => `${JSON.stringify(process.execPath)} -e ${JSON.stringify(codigo)}`;
+    const roda = (reg, rc) => node(`require('fs').appendFileSync(${JSON.stringify(reg)}, 'x'); process.exit(${rc})`);
+    // 1ª e 2ª passam: as duas rodam (mata "só a 1ª suíte").
+    const ok = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'a', cmd: roda(reg1, 0) }, { nome: 'b', cmd: roda(reg2, 0) }] } }) });
+    const r1 = await calibrarCapacidade(ok, { cwd: aux, hostname: 'maq-g', maxN: 1, base: filhoDe('base-'), rodar });
+    assert.equal(r1.rc, 0, r1.causa);
+    assert.ok(existsSync(reg1) && existsSync(reg2), 'as duas suítes rodaram');
+    // 1ª falha e 2ª passa: o slot falha (mata o join por ";").
+    const reg3 = join(aux, 'tres.txt');
+    const ruim = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'a', cmd: roda(reg1, 1) }, { nome: 'b', cmd: roda(reg3, 0) }] } }) });
+    const r2 = await calibrarCapacidade(ruim, { cwd: aux, hostname: 'maq-g', maxN: 1, base: filhoDe('base-'), rodar });
+    assert.equal(r2.rc, 1, 'falha da 1ª suíte derruba o slot');
+    assert.match(r2.causa, /N=1/);
+    assert.equal(existsSync(reg3), false, 'a 2ª não roda depois da falha da 1ª (&&)');
+  });
+  test('falha em N=2 com suíte explícita ou gates.suites NÃO sugere a si mesma (só o padrão npm test sugere)', async () => {
+    const aux = filhoDe('aux-');
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [fake(aux, { k: 1, ms: 600 })] } }) });
+    const a = await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    assert.equal(a.rc, 0, a.causa);
+    assert.match(a.parou, /N=2/);
+    assert.doesNotMatch(a.parou, /--suite "<cmd>"/);
+    const rootB = repo();
+    const b = await calibrarCapacidade(rootB, { suite: fake(aux, { k: 1, ms: 600 }), cwd: aux, hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), lerLoad: () => 7 });
+    assert.doesNotMatch(b.parou, /--suite "<cmd>"/);
+    assert.equal(JSON.parse(readFileSync(join(rootB, '.harness', 'capacidade.json'), 'utf8')).suite, fake(aux, { k: 1, ms: 600 }).replace(/\s+/g, ' ').slice(0, 80));
+    assert.doesNotMatch(readFileSync(join(rootB, '.harness', 'capacidade.json'), 'utf8'), /"suite":"--suite"/);
+  });
+  test('calibrar-gates-suites-cwd: a entrada com cwd roda naquela pasta (relativa a cwd)', async () => {
+    const aux = filhoDe('aux-');
+    mkdirSync(join(aux, 'sub'));
+    const registro = join(aux, 'pwd.txt');
+    const cmd = `${JSON.stringify(process.execPath)} -e ${JSON.stringify(`require('fs').appendFileSync(${JSON.stringify(registro)}, process.cwd()+'\\n')`)}`;
+    const root = repo({ 'harness.config.json': JSON.stringify({ gates: { suites: [{ nome: 'u', cmd, cwd: 'sub' }] } }) });
+    await calibrarCapacidade(root, { cwd: aux, hostname: 'maq-g', maxN: 1, base: filhoDe('base-'), lerLoad: () => 7 });
+    const visto = readFileSync(registro, 'utf8').trim().split('\n');
+    assert.ok(visto.length > 0 && visto.every((d) => realpathSync(d) === realpathSync(join(aux, 'sub'))), visto.join(','));
+  });
+  test('a dica de --suite não aparece quando a parada é queda de vazão em N=2 (não é falha)', async () => {
+    // Medição injetada: sem processo real, sem relógio. N=1 e N=2 válidos; N=2 com vazão 10× menor.
+    const medida = (vazao) => ({ falhas: 0, mediana_ms: 1000, vazao, rss_pico_mb: 10, tmpdir_mb: 1, cpu_total: 1, load_medido: 7 });
+    const rodar = async (n) => medida(n === 1 ? 100 : 10);
+    const r = await calibrarCapacidade(repo(), { cwd: filhoDe('aux-'), hostname: 'maq-n', maxN: 3, base: filhoDe('base-'), rodar });
+    assert.equal(r.rc, 0, r.causa);
+    assert.match(r.parou, /queda de vazão em N=2/);
+    assert.doesNotMatch(r.parou, /--suite "<cmd>"/);
+  });
   test('e2e calibra-para-na-queda: sem falha, mas N=3 demora 3× → slots_max 2', async () => {
     const root = repo();
     const aux = filhoDe('aux-');
@@ -644,4 +733,10 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     assert.equal(r.status, 1);
     assert.equal(existsSync(join(root, '.harness', 'capacidade.json')), false);
   });
+});
+
+test('capacidade.mjs importa normalizarSuites de lib/suites.mjs e não de gate-task.mjs (emenda 3: o Stop carrega sem gate-task)', () => {
+  const fonte = readFileSync(SCRIPT, 'utf8');
+  assert.match(fonte, /import \{ normalizarSuites \} from '\.\.\/lib\/suites\.mjs'/);
+  assert.doesNotMatch(fonte, /gate-task/);
 });

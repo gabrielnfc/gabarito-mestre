@@ -6,7 +6,7 @@
  * aqui cai nas suítes do diário e do painel.
  */
 import { formaInvalida } from './formas.ts';
-import { estadoDe, ordenar, TIPOS_DE_TASK as TIPOS_LOOP } from './loop.ts';
+import { estadoDe, ordenar, TIPOS_DE_TASK as TIPOS_LOOP, vigenciaDaSombra } from './loop.ts';
 import type { EstadoTask } from './loop.ts';
 import type { Evento } from './tipos.ts';
 
@@ -133,30 +133,8 @@ export type Vigente = { dec: DecisaoSombra; pos: number };
  * Diário fora de ordem ⇒ mapa vazio (ver cabeçalho).
  */
 export function vigentes(eventos: Evento[]): Map<string, Vigente> {
-  const ord = ordenado(eventos);
   const saida = new Map<string, Vigente>();
-  if (ord === null) return saida;
-  const porHash = new Map<string, { e: Evento; pos: number }[]>();
-  ord.forEach((e, pos) => {
-    if (!valido(e, 'decisao.sombra')) return;
-    const h = (e.dados as { pergunta_hash: string }).pergunta_hash;
-    const lista = porHash.get(h) ?? [];
-    lista.push({ e, pos });
-    porHash.set(h, lista);
-  });
-  for (const [h, lista] of porHash) {
-    const substituidas = new Set<Evento>();
-    for (const { e } of lista) {
-      const s = (e.dados as { substitui?: { sessao: string; seq: number } }).substitui;
-      if (s === undefined) continue;
-      const alvo = lista.find((c) => c.e.sessao === s.sessao && c.e.seq === s.seq);
-      if (alvo !== undefined && alvo.e !== e) substituidas.add(alvo.e);
-    }
-    const livres = lista.filter((c) => !substituidas.has(c.e));
-    const disputa = livres.length > 0 ? livres : lista;
-    const escolhida = disputa[disputa.length - 1];
-    saida.set(h, { dec: paraDecisao(escolhida.e), pos: escolhida.pos });
-  }
+  for (const [h, v] of vigenciaDaSombra(eventos)) saida.set(h, { dec: paraDecisao(v.e), pos: v.pos });
   return saida;
 }
 

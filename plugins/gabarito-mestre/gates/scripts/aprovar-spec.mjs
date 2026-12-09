@@ -10,9 +10,12 @@
  *   stdin ausente, não JSON ou não objeto ... block (não dá para saber que o comando não é o nosso)
  *   `command_name` diferente do comando ..... sai 0 calado, sem efeito (outro comando não é problema deste hook)
  *   `agent_id` presente (subagent) ........... block, qualquer valor
- *   `command_args` não vazio ................. block: o comando não leva argumento, e um argumento não pode ser ignorado em silêncio
- *   `aprovarSpec` com ok:false ............... block com `erro` e `mensagem`, nada gravado
- *   `aprovarSpec` com ok:true ................ sai 0 com `systemMessage`; só com o evento gravado e relido
+ *   `command_args` vazio ou só espaço ........ a entrega da branch do checkout da sessão (como antes da issue #41)
+ *   `command_args` = 1 token `ENTREGA_RE` .... essa entrega (issue #41): plano e diário da raiz principal, spec do checkout onde a branch dela está
+ *   `command_args` com outra forma ........... block: mais de um token, caminho ou id fora da forma nunca é ignorado em silêncio
+ *   `aprovarSpec` com ok:false ............... block com `erro` e `mensagem`; COM argumento, mais `[entrega … · spec … (lida de <checkout>) · sha256 …]`; nada gravado
+ *   `aprovarSpec` com ok:true ................ sai 0 com `systemMessage` (COM argumento, no formato `[…]`); só com o evento gravado e relido
+ * Sem argumento, ok e toda recusa têm o texto de `main`, byte a byte (REQ-APV-1).
  * Falha do próprio hook (exceção, `loop.mjs` ou `dist/` ausente) também vira block. Sai sempre 0: o bloqueio é o JSON, e
  * `onFailure: block` em hooks.json cobre crash e timeout.
  *
@@ -26,6 +29,8 @@ import { ehEntrypoint } from '../lib/cli.mjs';
 const COMANDO = 'gabarito-mestre:aprovar';
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const SESSAO_PADRAO = 'dono';
+/** A forma de `ENTREGA_RE` de `loop.mjs` (lá não exportada): o id vira diretório. */
+const ENTREGA_RE = /^[A-Z]+-\d+$/;
 
 const bloquear = (reason) => ({ decision: 'block', reason: `Aprovação recusada: ${reason}` });
 
@@ -39,17 +44,28 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     if (o.command_name !== COMANDO) return null;
     if (Object.hasOwn(o, 'agent_id')) return bloquear('pedido de subagent (agent_id presente): só o dono aprova a spec, digitando o comando; nada foi gravado');
     const args = o.command_args;
+    let entrega;
     if (args !== undefined && args !== null && (typeof args !== 'string' || args.trim() !== '')) {
-      return bloquear(`/${COMANDO} não leva argumento (recebi ${JSON.stringify(args)}); nada foi gravado`);
+      if (typeof args !== 'string' || !ENTREGA_RE.test(args.trim())) {
+        return bloquear(`/${COMANDO} aceita só a entrega, um token na forma ${ENTREGA_RE} (recebi ${JSON.stringify(args)}); nada foi gravado`);
+      }
+      entrega = args.trim();
     }
     const sessao = typeof o.session_id === 'string' && SESSAO_RE.test(o.session_id) ? o.session_id : SESSAO_PADRAO;
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     const { aprovarSpec } = await import('./loop.mjs');
-    const r = aprovarSpec(cwd, sessao);
+    const r = aprovarSpec(cwd, sessao, entrega === undefined ? {} : { entrega });
+    // review r1 (issue #41): ok e recusa dizem a entrega, a spec, o checkout ABSOLUTO de onde os bytes vieram e o sha.
+    const qual = [
+      `entrega ${r.entrega ?? entrega ?? 'não resolvida'}`,
+      `spec ${r.spec ?? 'não resolvida'}${typeof r.checkout === 'string' ? ` (lida de ${r.checkout})` : ''}`,
+      ...(typeof r.sha256 === 'string' ? [`sha256 ${r.sha256.slice(0, 12)}…`] : []),
+    ].join(' · ');
+    // REQ-APV-1 (r2): sem argumento, o texto é o de `main`, byte a byte; o `[…]` e o corpo novo de `ja_aprovada` só saem com argumento.
     if (r.ok === true) {
-      return { systemMessage: `Spec ${r.spec} aprovada pelo dono (sha256 ${r.sha256.slice(0, 12)}…, entrega ${r.entrega}).` };
+      return { systemMessage: entrega === undefined ? `Spec ${r.spec} aprovada pelo dono (sha256 ${r.sha256.slice(0, 12)}…, entrega ${r.entrega}).` : `Spec ${r.spec} aprovada pelo dono [${qual}].` };
     }
-    return bloquear(`${r.erro}: ${r.mensagem}`);
+    return bloquear(entrega === undefined ? `${r.erro}: ${r.mensagem}` : `${r.erro}: ${r.mensagem} [${qual}]`);
   } catch (e) {
     return bloquear(`o hook falhou (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }

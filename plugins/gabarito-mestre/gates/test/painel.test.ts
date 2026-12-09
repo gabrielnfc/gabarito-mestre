@@ -452,8 +452,8 @@ test('parar-motivo-desconhecido-diario-invalido: motivo fora de MotivoParar ou d
   }
 });
 
-test('tabela-parar-10-motivos: chaves = MotivoParar; todo comando ∈ {liberar <task>} ou null; cada motivo projeta o texto da tabela', () => {
-  const esperadas: MotivoParar[] = ['teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente'];
+test('tabela-parar-11-motivos: chaves = MotivoParar; todo comando ∈ {liberar <task>} ou null; cada motivo projeta o texto da tabela', () => {
+  const esperadas: MotivoParar[] = ['teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente', 'bloqueio_guarda'];
   assert.deepEqual(Object.keys(TABELA_PARAR).sort(), [...esperadas].sort());
   for (const m of esperadas) {
     assert.ok(TABELA_PARAR[m].texto.length > 0, m);
@@ -493,6 +493,19 @@ test('tabela-parar-10-motivos: chaves = MotivoParar; todo comando ∈ {liberar <
   const s = proj(P('T1'), D([e(0, 'loop.parar', { motivo: 'smoke' })]));
   s.parar?.acoes.push({ rotulo: 'x', comando: null });
   assert.equal(TABELA_PARAR.smoke.acoes.length, 1);
+});
+
+// GM-23 T5 (REQ-TETO-4, S17, MINOR 1 da Sombra; MT4-b: motivo sem entrada na tabela ⇒ cai): o PAROU do bloqueio por regra não diz "agente morto" e fala em linguagem natural
+test('painel-parar-bloqueio-texto: o loop.parar bloqueio_guarda projeta o texto da tabela, sem comando, sem marca técnica e sem o texto do agente morto', () => {
+  const s = proj(P('T1'), D([e(0, 'loop.parar', { motivo: 'bloqueio_guarda', task: 'T1' })]));
+  assert.equal(s.parar?.motivo, 'bloqueio_guarda');
+  assert.equal(s.parar?.texto, 'uma regra de segurança barrou o agente desta tarefa');
+  assert.deepEqual(s.parar?.acoes, [{ rotulo: 'se barrou a correção, a decisão é do dono: reescrever o comando, adiar ou cortar a tarefa; se barrou a implementação, o orquestrador assume a parte barrada', comando: null }]);
+  assert.notEqual(s.parar?.texto, TABELA_PARAR.nao_conseguiu.texto);
+  assert.doesNotMatch(String(s.parar?.texto), /agente vivo|morto|bloqueio_guarda|task\.bloqueada/i);
+  assert.deepEqual(s.depende[0], { nivel: 'parar', motivo: TABELA_PARAR.bloqueio_guarda.texto, acoes: TABELA_PARAR.bloqueio_guarda.acoes });
+  // motivo sem entrada na tabela não vira texto vazio: cai no diário inválido (cláusula negativa)
+  assert.equal(proj(P('T1'), D([e(0, 'loop.parar', { motivo: 'bloqueio_guard' })])).parar?.motivo, 'diario_invalido');
 });
 
 test('teto-task-fora-do-plano-usa-no-teto (teto-rodadas-comando-so-de-task-do-plano): usa dados.task se for id do plano; senão a 1ª no_teto; nenhuma ⇒ ação sem comando', () => {
@@ -595,6 +608,16 @@ test('emenda-tem-comando: emenda aberta ⇒ aprovar e rejeitar com o seq da prop
   // julgada (aprovada ou rejeitada) sai
   const julgada = D([prop(0, 7), e(1, 'emenda.rejeitada', { proposta_seq: 7, origem: 'dono' }, 'sd')]);
   assert.deepEqual(proj(P('T1'), julgada).depende, []);
+});
+
+test('painel-emenda-task-rotulo: emenda aberta de âncora de task diz "em task:T6", nunca "em undefined"', () => {
+  const propTask = (t: number, seq: number): Item => ({ t, tipo: 'emenda.proposta', sessao: 'emendas', seq, dados: { task: 'T6', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' } });
+  const s = proj(P('T1'), D([propTask(0, 4)]));
+  assert.deepEqual(s.depende, [{
+    nivel: 'dono', motivo: 'emenda #4 em task:T6',
+    acoes: [{ rotulo: 'aprovar', comando: '/gabarito-mestre:emenda aprovar 4' }, { rotulo: 'rejeitar', comando: '/gabarito-mestre:emenda rejeitar 4' }],
+  }]);
+  assert.equal(JSON.stringify(s.depende).includes('undefined'), false);
 });
 
 test('emenda-3-e-mais-n: até 3 emendas (seq crescente) e depois "e mais N emenda(s) aberta(s)" sem comando', () => {
@@ -766,6 +789,16 @@ test('painel-zero-decisoes-some: sem decisão da Sombra (ou todas antes da respo
   assert.deepEqual(linhaSombra(proj(P('T1'), D([]))), []);
   assert.deepEqual(linhaSombra(proj(P('T1'), D([decSombra(0), respostaDono(1)]))), []);
   assert.deepEqual(proj(P('T1'), D([ini(0, 'T1')])).atencao, []);
+});
+
+test('lista-sombra-ancora-task: decisão da Sombra em task:<id> liga à emenda de task julgada pela Sombra (comando aprovar|rejeitar <seq>)', () => {
+  const prop = e(0, 'emenda.proposta', { task: 'T2', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' }, 'emendas');
+  const dec = e(1, 'decisao.sombra', { pergunta_hash: SHA_A, task: 'T2', resposta: 'aprovar a emenda', arquivo: 'sombra.md', pergunta_enviesada: false, fontes: ['spec:1'] });
+  const l = decisoesDaSombra(D([prop, dec, e(2, 'spec.emendada', { proposta_seq: 1, origem: 'sombra' }, 'sombra-j')]));
+  assert.equal(l.length, 1);
+  assert.match(l[0].frase, /a T2.*aprovar a emenda.*\/gabarito-mestre:emenda aprovar 1 ou \/gabarito-mestre:emenda rejeitar 1/);
+  const sem = decisoesDaSombra(D([dec]));
+  assert.match(sem[0].frase, /nada a reverter/);
 });
 
 test('lista-sombra-com-comando-de-reverter: cada decisão em 1 linha com âncora e o comando (liberação ⇒ adiar|cortar; decisão de REQ com emenda julgada pela Sombra ⇒ emenda aprovar|rejeitar <seq>)', () => {

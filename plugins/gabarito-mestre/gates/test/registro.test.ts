@@ -110,6 +110,17 @@ describe('montarRegistro: seções', () => {
     assert.match(l2, /^- loop:2 · task T9 · x{240}… · medição: ls \| wc -l = 7$/, 'resposta curta: 240 caracteres e reticências');
   });
 
+  test('registro-sombra-fora-da-regra: com emenda_seq cita a emenda; sem ela aponta a âncora (task:<id> ou REQ), sem # vazio', () => {
+    const base = { pergunta_hash: HASH, resposta: 'sem fonte', arquivo: 'a.md', pergunta_enviesada: false, fora_da_regra: true };
+    const sem = corpo(montarRegistro('GM-13', [ev('loop', 2, 'decisao.sombra', { ...base, task: 'T2' }, t(2))], null), 'Decisões da Sombra')[0];
+    assert.match(sem, /fora da regra \(sem emenda ainda, âncora task:T2\)$/);
+    assert.ok(!sem.includes('#'), 'sem # vazio');
+    const semReq = corpo(montarRegistro('GM-13', [ev('loop', 2, 'decisao.sombra', { ...base, req: 'REQ-REG-1' }, t(2))], null), 'Decisões da Sombra')[0];
+    assert.match(semReq, /fora da regra \(sem emenda ainda, âncora REQ-REG-1\)$/);
+    const com = corpo(montarRegistro('GM-13', [ev('loop', 2, 'decisao.sombra', { ...base, req: 'REQ-REG-1', emenda_seq: 3 }, t(2))], null), 'Decisões da Sombra')[0];
+    assert.match(com, /fora da regra \(emenda #3\)$/);
+  });
+
   test('registro-dono-e-sombra-julgaram: cada emenda diz quem julgou (origem) e se aprovou ou rejeitou', () => {
     const l = corpo(r, 'Emendas');
     assert.equal(l.length, 2);
@@ -340,5 +351,17 @@ describe('GM-20 REQ-EXE-3: o desvio do orquestrador entra no registro', () => {
   test('registro-executor-invalido-lanca: executor fora da forma não vira linha calada', () => {
     const ruim = ev('gm20d', 1, 'task.iniciada', { task: 'T44', papel: 'implementador', executor: 'outro', motivo: 'm' }, t(32));
     assert.throws(() => montarRegistro('GM-20', [APROVA, ruim], SHA));
+  });
+});
+
+// GM-23 T6 (REQ-EME-1, N2): a linha da emenda de âncora de task leva o rótulo `task:T6`, não "undefined"
+describe('registro-emenda-task-rotulo', () => {
+  const PROP_TASK = ev('emendas', 2, 'emenda.proposta', { task: 'T6', diff: 'troca X por Y', fato: 'X não existe', alternativa: 'nenhuma', evidencia: 'spike', causa: 'tecnica' }, t(5));
+  test('sem req: a linha mostra task:T6 e a task só uma vez; a de REQ não muda', () => {
+    const md = montarRegistro('GM-23', [APROVA, PROP, PROP_TASK], SHA);
+    const linha = md.split('\n').find((l) => l.startsWith('- #2 · task:T6')) ?? '';
+    assert.match(linha, /^- #2 · task:T6 · tecnica · aberta · fato: X não existe/);
+    assert.equal(md.includes('undefined'), false);
+    assert.ok(md.split('\n').some((l) => /^- #1 · REQ-APR-1 · task T4 · tecnica/.test(l)), 'a emenda de REQ segue com REQ e task');
   });
 });

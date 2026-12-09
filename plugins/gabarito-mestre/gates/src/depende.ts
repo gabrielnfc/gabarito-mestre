@@ -9,7 +9,7 @@
  * ordena) ⇒ "depende de você: ? (não consegui ler <fonte>)", nunca "nada" (D-P13 1). Os textos são linguagem natural: o comando só
  * vive em `acoes[].comando`, e só quando provado seguro (id de task em formato fechado; branch da entrega, DP-3 ajuste 3).
  */
-import { projetarEmendas } from './emenda.ts';
+import { projetarEmendas, rotuloDaAncora } from './emenda.ts';
 import { ehRespostaDeAdiamento, formaInvalida, ID_PERGUNTA_RE, TIPOS_EVENTO } from './formas.ts';
 import { AGORA_NAO_TETO } from './pouso.ts';
 import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK } from './loop.ts';
@@ -215,6 +215,8 @@ export function proximaEntrega(specs: unknown, encerradas: ReadonlySet<string>, 
  * O texto do item nunca leva o comando (REQ-LNG-1): ele só vive no botão.
  */
 export const CMD_LIGAR_LOOP = `/loop ${CMD_SEGUIR}`;
+/** GM-23 T17 (REQ-APR-2, S20): spec mudou e o loop não começou; só informa, sem botão (a Sombra 487fe175 fixou o texto). */
+export const MOTIVO_SPEC_MUDOU_ANTES_DO_LOOP = 'a spec mudou depois da aprovação: aprove a versão final antes do 1º despacho';
 export const MOTIVO_LIGAR_LOOP = 'ligar o loop automático: sem ele nada retoma o trabalho depois do pouso';
 export const MOTIVO_LIGAR_ANTES_DO_CLEAR = 'ligar o loop automático antes de limpar a conversa';
 const BOTAO_LIGAR_LOOP: Acao = { rotulo: 'ligar o loop', comando: CMD_LIGAR_LOOP };
@@ -291,6 +293,11 @@ export function dependeDe(
   const aprovar: ItemDepende[] = [];
   if (identificada && (t.mudouDepois === true || marcas[2] === '●')) {
     const nova = t.mudouDepois === true;
+    // GM-23 T17 (REQ-APR-2, S20 = a, Sombra 487fe175): spec editada depois de aprovada e loop ainda não começado (nenhum `task.iniciada`):
+    // 1 item só, informativo e sem botão; a aprovação da versão final segue pedida antes do 1º despacho.
+    if (nova && !evs.some((e) => e.tipo === 'task.iniciada')) {
+      aprovar.push(item(MOTIVO_SPEC_MUDOU_ANTES_DO_LOOP));
+    } else {
     const entrega = t.entrega as string;
     const de = ENTREGA_SEGURA.test(entrega) ? `da ${entrega}` : 'desta entrega';
     const texto = `${nova ? 'aprovar a versão nova da spec' : 'aprovar a spec'} ${de}`;
@@ -298,6 +305,7 @@ export function dependeDe(
     aprovar.push(naBranch
       ? item(texto, [{ rotulo: nova ? 'aprovar a versão nova' : 'aprovar a spec', comando: CMD_APROVAR }])
       : item(`${texto}: abra a conversa na branch da entrega para aprovar`));
+    }
   }
 
   // (2) pedido de revisão aberto da entrega
@@ -379,8 +387,8 @@ export function loteDoDono(plano: Plano | null, eventos: Evento[], cfg: ConfigLo
   const est = projetarEmendas(evs);
   const rejeitadoPeloDono = (seq: number): boolean => evs.some((e) => e.tipo === 'emenda.rejeitada' && obj(e.dados).proposta_seq === seq && obj(e.dados).origem === 'dono');
   const redacoes = encerrada ? [] : est.rejeitadas
-    .filter((p) => p.origem === 'sombra' && /^[A-Za-z0-9._-]{1,60}$/.test(p.req) && !rejeitadoPeloDono(p.seq))
-    .map((p) => item(`decidir a redação da Sombra rejeitada (emenda ${p.seq}, ${p.req}): a Sombra não repropõe nessa âncora`));
+    .filter((p) => p.origem === 'sombra' && /^(task:)?[A-Za-z0-9._-]{1,60}$/.test(rotuloDaAncora(p)) && !rejeitadoPeloDono(p.seq))
+    .map((p) => item(`decidir a redação da Sombra rejeitada (emenda ${p.seq}, ${rotuloDaAncora(p)}): a Sombra não repropõe nessa âncora`));
   const versao = evs.some((e) => !CONHECIDOS.has(e.tipo)) ? [item(motivoPluginAtras(typeof c.versaoPlugin === 'string' ? c.versaoPlugin : undefined), [{ rotulo: 'atualizar', comando: '/plugin' }])] : [];
   const main = lembreteDaVirada(tasks.length, evs, c);
   return [...teto, ...emendas, ...redacoes, ...versao, ...main];

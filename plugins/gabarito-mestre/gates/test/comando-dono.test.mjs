@@ -353,6 +353,7 @@ function todos(dir) {
 const encerrar = (amb, args, gh = ghFalso(), extra = {}) => hook(stdinTui(amb.dir, 'encerrar', args, extra), { env: gh.env });
 const encerradas = (p) => p.eventos().filter((e) => e.tipo === 'entrega.encerrada');
 import { encerramentoDe } from '../dist/trilha.js';
+import { origemDe } from '../dist/origem.js';
 import { encerrarEntrega } from '../scripts/comando-dono.mjs';
 
 test('encerrar-so-pelo-hook: grava entrega.encerrada via dono com o mergedAt do gh, lida campo a campo; entregaPublicada e o painel passam a "entregue" com a versão', () => {
@@ -444,12 +445,44 @@ test('encerrar-forma-do-argumento: vazio, espaço a mais, só a entrega, PR 0, v
   const antes = todos(amb.dir);
   const gh = ghFalso();
   for (const ruim of ['', ' ', ' GM-13 16', 'GM-13  16', 'GM-13 16 ', 'GM-13', 'GM-13 0', 'GM-13 #0', 'GM-13 16 v2.0.0', 'gm-13 16', 'GM-13 16 2.0.0 x', '../GM-13 16', 'GM-13 16;rm', 'GM-13 1234567890', 'GM-13 ##16', 'GM-13 16 2.0', 'GM-13 -1']) {
-    bloqueou(encerrar(amb, ruim, gh), /inválido \(uso: \/gabarito-mestre:encerrar <entrega> <PR> \[<versão>\]\)/);
+    bloqueou(encerrar(amb, ruim, gh), /inválido \(uso: \/gabarito-mestre:encerrar <entrega> <PR> \[<versão>\|parcial\]\)/); // GM-23 T14: o uso ganha `parcial`
   }
   assert.deepEqual(todos(amb.dir), antes);
   assert.deepEqual(gh.chamadas(), []);
   // formas válidas passam da forma (pré-versão semver inclusa)
   assert.notEqual(encerrar(amb, 'GM-13 #16 2.0.0-rc.1').j?.decision, 'block');
+});
+
+// GM-23 T14 (REQ-PNL-1, S11): `encerrar <ID> <n> parcial` reconhece o PR sem encerrar. `parcial` nunca é versão (SEMVER_RE exige X.Y.Z): não colide com `[<versão>]`.
+test('encerrar-parcial-grava-pr-parcial-sem-encerrar (S11): grava pr.parcial {entrega, pr} (origem do dono, 1 evento), não grava entrega.encerrada e a entrega não vira publicada', () => {
+  const amb = amb18();
+  const g13 = pasta(amb, 'GM-13', planoDe('GM-13', 'T1', 'T2'));
+  const gh = ghFalso();
+  const r = encerrar(amb, 'GM-13 #16 parcial', gh);
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.match(r.j.systemMessage, /PR #16 reconhecido como parcial da entrega GM-13/);
+  const ev = g13.eventos().filter((e) => e.tipo === 'pr.parcial');
+  assert.deepEqual(ev.map((e) => e.dados), [{ entrega: 'GM-13', pr: 16 }]);
+  assert.equal(origemDe(ev[0]), '(você)');
+  assert.equal(encerradas(g13).length, 0, 'não encerra');
+  assert.equal(g13.publicada(), false);
+  assert.deepEqual(gh.chamadas().length, 1, 'o gh conferiu o PR');
+});
+
+test('encerrar-parcial-recusas: PR não mergeado, entrega já encerrada, entrega inexistente, `parcial` com maiúscula ou argumento a mais dão block e 0 bytes novos', () => {
+  const amb = amb18();
+  const g13 = pasta(amb, 'GM-13', planoDe('GM-13', 'T1'));
+  pasta(amb, 'GM-14', planoDe('GM-14', 'T1'));
+  const antes = todos(amb.dir);
+  bloqueou(encerrar(amb, 'GM-13 16 parcial', ghFalso('open')), /pr_nao_mergeado/);
+  bloqueou(encerrar(amb, 'GM-99 16 parcial', ghFalso()), /entrega_inexistente/);
+  for (const ruim of ['GM-13 16 Parcial', 'GM-13 16 parcial x', 'GM-13 16 parcial parcial', 'GM-13 16 2.0.0 parcial']) bloqueou(encerrar(amb, ruim, ghFalso()), /inválido \(uso:/);
+  assert.deepEqual(todos(amb.dir), antes);
+  assert.notEqual(encerrar(amb, 'GM-13 16 2.0.0').j?.decision, 'block', 'controle: o encerrar com versão segue valendo');
+  const depois = todos(amb.dir);
+  bloqueou(encerrar(amb, 'GM-13 17 parcial', ghFalso()), /entrega_ja_encerrada/);
+  assert.deepEqual(todos(amb.dir), depois, 'já encerrada: 0 bytes');
+  assert.equal(g13.eventos().filter((e) => e.tipo === 'pr.parcial').length, 0);
 });
 
 test('encerrar-gh-falha-nao-grava: gh ausente, rc 1, timeout, JSON ruim, forma errada e número trocado dão block pr_nao_conferido, mensagens distintas e 0 bytes', () => {

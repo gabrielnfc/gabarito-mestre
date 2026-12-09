@@ -380,7 +380,8 @@ test('skill-loop-pouso-wakeup-autossuficiente: pousar, wakeup com prompt autossu
   assert.match(t, /Com o mod, ele limpa a conversa e avisa o dono por push \(o push é o aviso do mod, nunca `git push`\); sem mod, peça ao dono, em 1 linha, que digite `\/clear`\./);
   // o push não é ação do dono nem do orquestrador (FIEL-14 d); nenhum arquivo de retomada sem produtor
   assert.doesNotMatch(t, /dê o push|dar o push|arquivo de retomada>/);
-  assert.match(t, /Pouso pendente \(`\/clear` ainda não dado\): \*\*não despache nada novo\*\*; `esperar` espera, `pousar` de novo repete o pedido\./);
+  // GM-23 T5 (T2, REQ-POU-2): a frase de antes ("`pousar` de novo repete o pedido") deixou de valer: o `proxima` devolve `esperar pouso_pendente`
+  assert.match(t, /Pouso pendente \(`\/clear` ainda não dado\): \*\*não despache nada novo\*\*\. Depois do `pousar` aceito/);
   assert.match(t, /Sem onboarding nunca há pouso pendente\./);
   assert.match(t, /O `\/clear` do pouso é feito pelo mod; sem mod é do dono/);
   // a ordem prescrita: pousar antes do wakeup antes do pedido
@@ -407,10 +408,48 @@ test('skill-loop-fatos-do-cli: --diff é caminho, --causa só duas, julgar da So
   assert.match(t, /loop\.mjs" liberar <task> --origem sombra --hash <hash>`/);
   assert.match(t, /sombra\.mjs" perguntar --task <task> --libera-teto`/);
   assert.match(t, /`sombra_nao_liberou`/);
+  // GM-23 T5 (T3: a recusa da Sombra freia a liberação): o motivo novo entra nas duas listas, sem tirar os antigos
+  assert.match(t, /`oferecer: false` e o motivo: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `orcamento_estourado`;/);
+  assert.match(t, /Recusa \(`libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `orcamento_estourado`, `sem_progresso_sem_abordagem`, `fora_do_teto`, `hash_invalido`, `sombra_nao_liberou`\) nada grava/);
   const cli = readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8');
   assert.match(cli, /const CAUSAS = \['regra_negocio', 'tecnica'\];/);
-  assert.match(cli, /emenda propor --req <REQ> \[--task <id>\] --diff <arquivo>/);
+  assert.match(cli, /emenda propor \[--req <REQ>\] \[--task <id>\] --diff <arquivo>/);
   assert.match(cli, /sombra_nao_liberou/);
+  // os 2 comentários do CLI com a mesma lista (cabeçalho do `liberar` e `ofertaDeLiberacao`) também a trazem
+  assert.match(cli, /Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`/);
+  assert.match(cli, /`libera_teto_desligado`, `abordagens_esgotadas`,\n \* `sombra_recusou` \(GM-23 T3\) ou `orcamento_estourado`/);
+  // e a recusa existe de verdade: o motivo do freio é o `erro` do `liberar`
+  assert.match(readFileSync(join(PLUGIN, 'gates/src/loop.ts'), 'utf8'), /motivo: 'abordagens_esgotadas' \| 'sombra_recusou' \| 'orcamento_estourado'/);
+});
+
+// GM-23 T5 (REQ-TETO-3/4, pendência (a) da T2): o texto do pouso pendente é o que o `proxima` faz; `bloqueio`, órfã e mesmo sha estão nas skills
+test('skill-loop-pouso-pendente-espera-nao-repete: depois do pousar aceito o proxima devolve esperar pouso_pendente, e só a leitura ainda alta pede pousar de novo', () => {
+  const t = lerSkill();
+  assert.doesNotMatch(t, /`pousar` de novo repete o pedido/);
+  assert.match(t, /o `proxima` devolve `esperar` com `motivo: pouso_pendente` \(ou `pouso_adiado`/);
+  assert.match(t, /espere, não repita o `pousar` nem o pedido/);
+  assert.match(t, /Só a leitura de contexto da própria sessão ainda em `x` ou acima, depois do pouso, devolve `pousar` de novo/);
+  // o CLI faz isso mesmo: o `pousar` aceito sem o mod vira `esperar pouso_pendente`/`pouso_adiado`
+  assert.match(readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8'), /clear\.adiado \? 'pouso_adiado' : 'pouso_pendente'/);
+});
+
+test('skill-loop-bloqueio-e-orfa: o comando bloqueio, o parar bloqueio_guarda, a órfã do dono e o mesmo sha existem no CLI e nas skills', () => {
+  const t = lerSkill();
+  assert.match(t, /`parar\{bloqueio_guarda\}` \(`task`, `sugestao`\)/);
+  assert.match(t, /loop\.mjs" bloqueio <task> --negacao "<texto da negação, 1 linha, até 500 caracteres>"/);
+  assert.match(t, /iniciar <task> implementador --executor orquestrador --motivo "<o que a regra barrou>"/);
+  assert.match(t, /a task órfã \(em voo, retomada já gasta\) o dono tira com `\/gabarito-mestre:liberar <task>`/);
+  assert.match(t, /salvo depois de `task\.reaberta` do dono ou da Sombra/);
+  const cli = readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8');
+  assert.match(cli, /bloqueio: \{ pos: 1, flags: \['entrega', 'sessao', 'negacao'\], obrig: \['negacao'\] \}/);
+  assert.match(cli, /bloqueio <task> --negacao <texto>/);
+  const lib = readFileSync(join(PLUGIN, 'skills/liberar/SKILL.md'), 'utf8');
+  assert.match(lib, /\*\*órfã\*\* \(em voo, com a retomada do loop já gasta/);
+  assert.match(lib, /`implementando` a `pendente`, `em_revisao` a `concluida`, `corrigindo` a `reprovada`/);
+  assert.match(lib, /\*\*se ainda há agente desta task vivo, pare-o\*\*/);
+  assert.match(lib, /`nao_orfa`/);
+  const conf = readFileSync(SKILL_CONF, 'utf8');
+  assert.match(conf, /Task que lê arquivo de ambiente \(`--env-file`, `\.env`\): marque a parte com `executor: orquestrador`/);
 });
 
 test('agents-regra-anotar-palavras-proprias: a regra de REQ-DIA-2 no AGENTS.md de referência', () => {

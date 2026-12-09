@@ -292,6 +292,24 @@ export function pendenciasQueBarram<T extends { tipo: string }>(pendencias: read
 export const textoPendenciaNaoVerificada = (motivo: string): string =>
   `gabarito: não consegui verificar pendência de aprendizado (${motivo}). Sem despacho novo; só o revisor passa.`;
 
+/** GM-23 T2 (REQ-POU-3, #45 proposta 2): a linha do instantâneo para a task no teto de rodadas que a Sombra decide. */
+export const linhaDoTeto = (task: string): string => `${task} no teto, liberação pela Sombra oferecida`;
+
+/**
+ * GM-23 T2 (REQ-POU-3): acrescenta ao instantâneo a linha de cada task no teto (`linhaDoTeto`), uma por linha, ao fim. Sem task ⇒ o texto byte a byte igual. A linha só entra se
+ * o resultado couber em `INSTANTANEO_MAX` (acima dele o pouso não acontece, `textoRetomada`): a frase nunca derruba o pouso. Pura.
+ */
+export function citarTeto(instantaneo: string, tasks: readonly string[]): string {
+  let texto = instantaneo;
+  for (const t of tasks) {
+    const linha = linhaDoTeto(t);
+    if (typeof t !== 'string' || t === '' || texto.split('\n').includes(linha)) continue;
+    const novo = texto === '' ? linha : `${texto}\n${linha}`;
+    if (novo.length <= INSTANTANEO_MAX) texto = novo;
+  }
+  return texto;
+}
+
 /** Prompt de retomada = cabeçalho curto + instantâneo inteiro. Vazio ou acima do teto ⇒ `null`: o pouso não acontece. */
 export function textoRetomada(instantaneo: string): string | null {
   if (typeof instantaneo !== 'string' || instantaneo.trim() === '') return null;
@@ -388,7 +406,23 @@ export function codigoPonte(
     `    const arv = d.lerAprendizados(join(e.dir, '..'));`,
     `    let vig = []; const avisos = [];`,
     `    try { const apr = await ${IMPORT_DINAMICO}(${JSON.stringify(aprendizadoUrl)}); vig = apr.paraDestino(apr.aprendizadosVigentes(arv.porEntrega), 'instantaneo'); } catch { avisos.push('aprendizados indisponíveis'); }`,
-    `    const texto = d.projetar(d.ler(e.dir), { aprendizados: vig, avisosAprendizados: arv.avisos }).instantaneo;`,
+    `    const eventos = d.ler(e.dir);`,
+    `    let texto = d.projetar(eventos, { aprendizados: vig, avisosAprendizados: arv.avisos }).instantaneo;`,
+    // GM-23 T2 (REQ-POU-3): a task no teto que a Sombra decide (a task em `no_teto`, decidida pela regra única `sombraDecideOTeto` do `proxima`, do Stop e do painel) entra no instantâneo; qualquer falha (plano ausente
+    // ou ilegível, config, núcleo) deixa o texto como estava: a frase nunca derruba o pouso.
+    `    try {`,
+    `      const lj = await ${IMPORT_DINAMICO}(${JSON.stringify(diarioUrl.replace(/diario\.js$/, 'loop.js'))});`,
+    `      const po = await ${IMPORT_DINAMICO}(${JSON.stringify(diarioUrl.replace(/diario\.js$/, 'pouso.js'))});`,
+    `      const cfgm = await ${IMPORT_DINAMICO}(${JSON.stringify(configUrl)});`,
+    `      const vp = pl.validarPlano(JSON.parse(readFileSync(join(e.dir, 'plano.json'), 'utf8')));`,
+    `      const ord = lj.ordenar(eventos);`,
+    `      const est = vp.ok && ord.ok ? lj.estadosPorTask(vp.plano.tasks.map((t) => t.id), ord.eventos, true) : { ok: false };`,
+    `      if (est.ok) {`,
+    `        const noTeto = vp.plano.tasks.map((t) => t.id).filter((id) => est.estados.get(id)?.estado === 'no_teto');`,
+    `        const libera = noTeto.length > 0 ? lj.liberaTetoDeOrigin(cfgm.lerConfigOrigin(join(e.dir, '..', '..', '..'))) : false;`,
+    `        texto = po.citarTeto(texto, noTeto.filter((id) => lj.sombraDecideOTeto(vp.plano, ord.eventos, id, libera) === true));`,
+    `      }`,
+    `    } catch {}`,
     `    out(avisos.length > 0 ? { ok: true, texto, avisos } : { ok: true, texto });`,
     `  } else if (e.op === 'mensagem') {`,
     `    try {`,

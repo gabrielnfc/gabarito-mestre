@@ -40,13 +40,15 @@ test('origem-tabela-cada-tipo', () => {
     'aprendizado': null, 'aprendizado.nada': null, 'dono.mensagem': null,
     'fato.medido': AUTO, 'nota': ORQ, 'dono.resposta': '(você respondeu: Sim)',
     'task.fora': VOCE, 'entrega.encerrada': AUTO, 'entrega.reaberta': VOCE, 'guarda.autonomia_usada': AUTO,
-    'task.herdada': null,
+    'task.herdada': null, 'pr.parcial': VOCE, // GM-23 T14 (S11)
+    'task.bloqueada': AUTO, // GM-23 T5 (S17)
   };
   assert.deepEqual(Object.keys(esperado).sort(), [...TIPOS_EVENTO].sort(), 'cada TipoEvento tem expectativa explícita');
   const dados: Record<string, Record<string, unknown>> = {
     'task.reaberta': { task: 'T1', origem: 'retomada' },
     'dono.resposta': { pergunta: 's1:3', opcao: 1, rotulo: 'Sim' },
     'task.fora': { task: 'T5', como: 'adiada', motivo: 'm', origem: 'dono' },
+    'task.bloqueada': { task: 'T5', negacao: 'a guarda barrou' },
   };
   for (const tipo of TIPOS_EVENTO) {
     assert.equal(origemDe(ev(tipo, dados[tipo] ?? {})), esperado[tipo], tipo);

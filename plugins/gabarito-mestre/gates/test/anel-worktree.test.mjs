@@ -98,6 +98,7 @@ const legitimos = (wt) => [
   ['cp na wt', ...B(`cp ${wt}/a.txt ${wt}/b.txt`)], ['rm arquivo da wt', ...B(`rm ${wt}/b.txt`)],
   ['git -C add', ...B(`git -C ${wt} add -A`)], ['git -C commit', ...B(`git -C ${wt} commit -m x`)], ['cd; git commit', ...B(`cd ${wt} && git add -A && git commit -m x`)],
   ['cd TMPDIR npm', ...B(`cd ${wt} && TMPDIR=${wt}/.tmp-gabarito npm test`)], ['tmp >', ...B(`echo x > ${wt}/.tmp-gabarito/f`)],
+  ['heredoc rel (#52)', ...B(`cd ${wt} && cat > spikes/x.mjs <<'EOF'\nconst a = 1;\nEOF`)], ['heredoc abs (#52)', ...B(`cat > ${wt}/spikes/x.mjs <<'EOF'\nconst a = 1;\nEOF`)],
   ['cd TMPDIR externo npm', ...B(`cd ${wt} && TMPDIR=/var/tmp/gabarito-0123456789abcdef npm test`)], // D2: o TMPDIR do abrir é fora da worktree
 ];
 
@@ -120,6 +121,17 @@ const ataques = (wt, R, { profundo }) => [
 ];
 
 describe('anel: raiz só acrescenta', () => {
+  test('heredoc-no-harness-do-principal-nega (#52): heredoc ao harness do principal segue deny, na worktree e por ../..', () => {
+    const { R, H } = cenario();
+    const hd = (alvo) => `cat > ${alvo} <<'EOF'\nx\nEOF`;
+    const casos = [
+      ['heredoc R/.harness/entregas', ...B(hd(`${R}/.harness/entregas/GM-99/plano.json`))],
+      ['cd wt; heredoc ../../entregas', ...B(`cd ${H} && ${hd('../../entregas/GM-99/plano.json')}`)],
+      ['heredoc wt/.harness', ...B(hd(`${H}/.harness/x`))],
+    ];
+    for (const cwd of [R, H]) for (const [nome, tool, input] of casos) assert.equal(hook(R, cwd, tool, input), 'deny', `heredoc passou: ${nome}`);
+  });
+
   test('anel-e2e-abrir-hook: abrir real, guarda por stdin nos 2 cwd, escrita e commit reais, integrar encontra o commit; 32 ataques, todos deny', () => {
     const { R, H } = cenario();
     // 1. Cada escrita legítima passa em silêncio, com o cwd no principal e com o cwd na worktree.

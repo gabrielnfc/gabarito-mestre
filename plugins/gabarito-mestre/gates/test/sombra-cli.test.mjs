@@ -977,6 +977,18 @@ describe('T39: brief da liberação', () => {
     assert.ok(!bl.includes('achado de fora'), 'symlink não é seguido');
   });
 
+  // GM-23 T4 (REQ-TETO-2, P9): a spec com `### REQ-X-n` em cabeçalho dá trecho ao brief da liberação
+  test('sombra-perguntar-libera-teto-cabecalho: trecho do REQ em cabeçalho entra no brief', () => {
+    const spec = ['# Spec', '', '### REQ-A-1 — Limite', 'texto-do-cabecalho-A1', '', '### REQ-A-2 — Outro', 'texto-do-cabecalho-A2', '', '### REQ-A-10 — Dez', 'texto-do-cabecalho-A10', ''].join('\n');
+    const r = novoRepo({ spec });
+    aoTeto(r);
+    const { rc, out } = liberacao(r);
+    assert.equal(rc, 0, JSON.stringify(out));
+    const b = briefDe(r, out);
+    assert.match(b, /texto-do-cabecalho-A1/u);
+    assert.ok(!b.includes('texto-do-cabecalho-A10'), 'REQ-A-10 não entra no trecho de REQ-A-1');
+  });
+
   // T39 r1 (MAJOR 1): fora do teto não há liberação a perguntar; recusa clara e NADA gravado (consulta nem brief)
   test('libera-teto-exige-no-teto', () => {
     const r = novoRepo();
@@ -1203,6 +1215,7 @@ describe('GM-15 T11: perguntar --proposta', () => {
     assert.match(duas, /2ª rejeição/);
     assert.ok(duas.includes('redija o texto da emenda'), 'pede o texto');
     assert.ok(duas.includes('emenda propor --origem sombra'), 'diz como o orquestrador grava');
+    assert.ok(duas.includes('`--task <id>`'), 'sem --req, grava com --task <id>');
     assert.ok(duas.indexOf('redija o texto da emenda') < duas.indexOf('## Instrução'));
     // proposta de outra âncora não conta
     propostaCom(r, 'REQ-A-2'); // 3
@@ -1283,5 +1296,90 @@ describe('GM-15 T11: perguntar --proposta', () => {
     const brief = readFileSync(join(r.raiz, sobre(r, 4).out.brief), 'utf8');
     assert.match(brief, /já teve 3 propostas do orquestrador rejeitadas: esta é a 3ª rejeição/);
     assert.ok(brief.includes('redija'));
+  });
+});
+
+// ───────────────────────────────────────────────────────────── GM-23 T6 (REQ-EME-1, S3, N2): âncora `task:<id>` sem REQ
+
+describe('GM-23 T6: âncora task:<id> (task T2 do PLANO não tem `reqs`)', () => {
+  const doTask = (r, task, extra = {}) => evento(r, 'emendas', 'emenda.proposta', { task, diff: 'DIFF-DA-TASK\n+ regra', fato: 'FATO-T', alternativa: 'ALT-T', evidencia: 'e', causa: 'regra_negocio', ...extra });
+  const rejeitarSombra = (r, seq) => evento(r, 'loop', 'emenda.rejeitada', { proposta_seq: seq, origem: 'sombra' });
+  const FORA = { resposta: 'sem fonte', texto: 'não está na spec', pergunta_enviesada: false, fora_da_regra: true };
+  const pergunta = (r, task = 'T2', q = 'Qual a regra?') => perguntar(r.raiz, q, ['--task', task]).out;
+
+  test('sombra-fora-da-regra-sem-proposta: consulta task:T2 sem proposta aberta grava a decisão sem emenda_seq, fecha a consulta e aponta emenda propor --task', () => {
+    const r = novoRepo();
+    const { hash } = pergunta(r);
+    const a = registrar(r, hash, FORA);
+    assert.equal(a.rc, 0, JSON.stringify(a.out));
+    assert.equal(a.out.proximo, 'emenda propor --task T2 --diff <arquivo> --fato <texto> --alternativa <texto> --evidencia <texto> --causa <causa>');
+    const d = dosTipo(r, 'decisao.sombra');
+    assert.equal(d.length, 1);
+    assert.equal(d[0].dados.fora_da_regra, true);
+    assert.equal(Object.hasOwn(d[0].dados, 'emenda_seq'), false, 'sem emenda_seq gravado');
+    assert.equal(d[0].dados.task, 'T2');
+    assert.equal(d[0].dados.req, undefined);
+    assert.equal(formaInvalida('decisao.sombra', d[0].dados), null, 'a forma aceita');
+    const de = perguntar(r.raiz, 'Qual a regra?', ['--task', 'T2']);
+    assert.equal(de.out.cache, true, 'a consulta fechou: a mesma pergunta volta do cache');
+    assert.equal(de.out.pendente, undefined);
+  });
+
+  test('fora-da-regra-com-proposta-exige-seq (ME1-b): com proposta aberta da âncora, emenda_seq segue obrigatório; de outra task não conta', () => {
+    const r = novoRepo();
+    const { hash } = pergunta(r);
+    doTask(r, 'T2', {}); // seq 1: aberta da âncora task:T2
+    const sem = registrar(r, hash, FORA);
+    assert.equal(sem.rc, 1, JSON.stringify(sem.out));
+    assert.equal(sem.out.erro, 'emenda_seq_inexistente');
+    assert.match(sem.out.mensagem, /emenda aberta/);
+    assert.deepEqual(dosTipo(r, 'decisao.sombra'), []);
+    assert.equal(registrar(r, hash, { ...FORA, emenda_seq: 1 }).rc, 0, 'com o seq da proposta, grava');
+    assert.equal(Object.hasOwn(dosTipo(r, 'decisao.sombra')[0].dados, 'emenda_seq'), true);
+  });
+
+  test('fora-da-regra-sem-seq-so-na-ancora-de-task-sem-reqs: REQ e task com reqs seguem exigindo emenda_seq; proposta julgada não é "aberta"', () => {
+    const r = novoRepo();
+    const doReq = pergunta(r, 'T2', 'outra?'); // controle de que T2 aceita
+    assert.equal(registrar(r, doReq.hash, FORA).rc, 0);
+    const reqA = perguntar(r.raiz, 'q do REQ?', ['--req', 'REQ-A-1']).out.hash;
+    assert.equal(registrar(r, reqA, FORA).out.erro, 'emenda_seq_inexistente', 'âncora de REQ: segue exigindo');
+    const t1 = pergunta(r, 'T1', 'q da T1?');
+    assert.equal(registrar(r, t1.hash, FORA).out.erro, 'emenda_seq_inexistente', 'task COM reqs: segue exigindo');
+    // proposta já julgada da âncora não segura: a regra é "proposta ABERTA"
+    const r2 = novoRepo();
+    const h2 = pergunta(r2).hash;
+    doTask(r2, 'T2');
+    rejeitarSombra(r2, 1);
+    assert.equal(registrar(r2, h2, FORA).rc, 0, 'rejeitada não é aberta');
+  });
+
+  test('sombra-versao-ancora-task: a emenda aprovada da âncora muda a versão (hash novo) e entra no brief como task:T2; emenda de outra task não muda', () => {
+    const r = novoRepo();
+    const antes = pergunta(r);
+    doTask(r, 'T1', { req: 'REQ-A-1' }); // seq 1: de outra âncora (REQ da T1)
+    evento(r, 'loop', 'spec.emendada', { proposta_seq: 1, origem: 'dono' });
+    assert.equal(pergunta(r).hash, antes.hash, 'a emenda de REQ-A-1 não mexe na âncora task:T2');
+    doTask(r, 'T2'); // seq 2
+    evento(r, 'loop', 'spec.emendada', { proposta_seq: 2, origem: 'dono' });
+    const depois = pergunta(r);
+    assert.notEqual(depois.hash, antes.hash, 'versão nova depois da emenda aplicada da âncora');
+    const brief = readFileSync(join(r.raiz, depois.brief), 'utf8');
+    assert.match(brief, /### Emenda aprovada #2 \(task:T2\)/);
+    assert.ok(brief.includes('DIFF-DA-TASK'));
+    assert.equal(brief.includes('undefined'), false);
+  });
+
+  test('brief-sombra-emenda-task: o brief sobre a proposta da âncora de task diz task:T2 e, na 2ª rejeição, pede a redação da Sombra', () => {
+    const r = novoRepo();
+    doTask(r, 'T2'); rejeitarSombra(r, 1);
+    doTask(r, 'T2'); rejeitarSombra(r, 2);
+    doTask(r, 'T2'); // seq 3
+    const out = perguntar(r.raiz, 'A emenda cabe?', ['--task', 'T2', '--proposta', '3']).out;
+    const brief = readFileSync(join(r.raiz, out.brief), 'utf8');
+    assert.match(brief, /Proposta de emenda #3 \(task:T2\)/);
+    assert.match(brief, /Esta âncora \(task:T2\) já teve 2 propostas do orquestrador rejeitadas/);
+    assert.equal(brief.includes('undefined'), false);
+    assert.deepEqual(quemRedigeNaAncora(projetarEmendas(eventosDe(r)), 'task:T2'), { quem: 'sombra', rejeicoes: 2 });
   });
 });

@@ -112,6 +112,15 @@ test('emenda-dono-grava-origem-dono: aprovar grava spec.emendada, relida; a task
   assert.deepEqual(p.itens.find((i) => i.task === 'T1').emendas, [{ proposta_seq: 1, req: 'REQ-A-1', diff: '+ regra nova' }]);
 });
 
+test('emenda-dono-task-rotulo: emenda de âncora de task (sem req) julgada pelo dono diz task:T1 na mensagem, nunca undefined', () => {
+  const { req: _r, ...semReq } = PROPOSTA();
+  const amb = repo({ plano: { entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'] }, { id: 'T2', deps: [], arquivos: ['b.ts'] }] }, semear: [['emendas', 'emenda.proposta', { ...semReq, task: 'T1' }]] });
+  const r = hook(stdinTui(amb.dir));
+  assert.equal(r.rc, 0, r.err);
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.equal(r.j.systemMessage, 'Emenda #1 (task:T1) aprovada pelo dono; entrega GM-10');
+  assert.equal(julgamentos(amb).length, 1);
+});
 test('emenda-dono-rejeitar: grava emenda.rejeitada origem dono; a emenda não chega ao item; sessão padrão `dono` sem session_id válido', () => {
   const amb = repo({ semear: COM_PROPOSTA });
   const r = hook(stdinTui(amb.dir, { command_args: 'rejeitar 1', session_id: 'com espaço/ruim' }));

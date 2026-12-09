@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { montarRepo } from './fumaca-loop/caminhada.mjs';
 import {
   analisarFronteira, CABECALHO, codigoPonte, marcaDeProgresso, dadosMedicao, ehMensagemDoDono, ehRevisor, INSTANTANEO_MAX, jaParou, lerX, negaDespacho, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
-  tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe,
+  citarTeto, linhaDoTeto, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe,
 } from '../src/pouso.ts';
 import type { Evento, TipoEvento } from '../src/tipos.ts';
 
@@ -947,3 +947,75 @@ import { AGORA_NAO_TETO, pedidoDeClear, rotuloAdiamentoClear } from '../src/pous
     assert.equal(pedidoDeClear([veredito, pouso, ev(3, 'dono.resposta', { pergunta: 'S1:9', rotulo: rotuloAdiamentoClear(55) }, 'dono')], true, med(55)).adiado, false);
   });
 }
+
+// ---- GM-23 T2 (REQ-POU-3, #45 proposta 2): o instantâneo do pouso cita a task no teto ----
+const FRASE_TETO = (t: string) => `${t} no teto, liberação pela Sombra oferecida`;
+const REF_ORIGIN = ['refs', 'remotes', 'origin'].join('/');
+function comOriginT2(d: string, cfg: Record<string, unknown>) {
+  const blob = spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: d, input: JSON.stringify(cfg), encoding: 'utf8' }).stdout.trim();
+  const arvore = spawnSync('git', ['mktree'], { cwd: d, input: `100644 blob ${blob}\tharness.config.json\n`, encoding: 'utf8' }).stdout.trim();
+  const commit = gitT(d, 'commit-tree', arvore, '-m', 'origin');
+  gitT(d, 'update-ref', `${REF_ORIGIN}/main`, commit);
+  gitT(d, 'symbolic-ref', `${REF_ORIGIN}/HEAD`, `${REF_ORIGIN}/main`);
+}
+/** Entrega PBI-7 com `T1` no teto de rodadas (2 vereditos REPROVADO, o 2º com major) e o `plano.json` gravado. */
+function entregaNoTeto(libera: boolean | null, taskNoTeto = true) {
+  const itens: [TipoEvento, Record<string, unknown>][] = [ini('T1'), con('T1'), ver('T1', 'REPROVADO', 1)];
+  if (taskNoTeto) itens.push(['task.iniciada', { task: 'T1', papel: 'correcao' }], con('T1'), ver('T1', 'REPROVADO', 2));
+  const { d, dir } = diarioDe(itens);
+  writeFileSync(join(dir, 'plano.json'), JSON.stringify({ entrega: 'PBI-7', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'] }] }));
+  if (libera !== null) comOriginT2(d, { sombra: { libera_teto: libera } });
+  return { d, dir };
+}
+test('instantaneo-cita-teto (REQ-POU-3): task em parar teto_rodadas com a Sombra decidindo ⇒ o texto de retomada traz "<task> no teto, liberação pela Sombra oferecida"', () => {
+  const { d, dir } = entregaNoTeto(true);
+  const i = ponte({ op: 'instantaneo', dir }, d);
+  assert.equal(i.ok, true, JSON.stringify(i));
+  assert.ok(i.texto.split('\n').includes(FRASE_TETO('T1')), i.texto);
+  assert.ok(textoRetomada(i.texto) !== null, 'a frase cabe no teto do prompt de retomada');
+  assert.ok(i.texto.length <= INSTANTANEO_MAX);
+  assert.equal(i.avisos, undefined);
+});
+test('instantaneo-sem-teto-igual (REQ-POU-3, regressão): sem task no teto, com a flag desligada, sem a flag ou sem origin, o texto é byte a byte o de antes', () => {
+  const ref = entregaNoTeto(null, false);
+  const base = ponte({ op: 'instantaneo', dir: ref.dir }, ref.d);
+  assert.doesNotMatch(base.texto, /no teto/);
+  const semTeto = entregaNoTeto(true, false); // flag ligada, mas ninguém no teto
+  const semTs = (t: string) => t.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'TS');
+  assert.equal(semTs(ponte({ op: 'instantaneo', dir: semTeto.dir }, semTeto.d).texto), semTs(base.texto));
+  // no teto, mas a Sombra NÃO decide (flag desligada em origin, ou sem origin): é parada do dono, o texto não promete a Sombra
+  for (const libera of [false, null]) {
+    const { d, dir } = entregaNoTeto(libera);
+    const sem = ponte({ op: 'instantaneo', dir }, d);
+    assert.doesNotMatch(sem.texto, /liberação pela Sombra oferecida/, `libera=${libera}`);
+  }
+});
+test('instantaneo-teto-plano-ilegivel-igual (REQ-POU-3): plano.json ilegível não cita nem derruba o instantâneo; o texto cheio demais não ganha a frase e segue virando prompt', () => {
+  const { d, dir } = entregaNoTeto(true);
+  const plano = join(dir, 'plano.json');
+  const conteudo = readFileSync(plano, 'utf8');
+  writeFileSync(plano, '{');
+  const ilegivel = ponte({ op: 'instantaneo', dir }, d);
+  assert.equal(ilegivel.ok, true);
+  assert.doesNotMatch(ilegivel.texto, /liberação pela Sombra oferecida/);
+  writeFileSync(plano, conteudo);
+  const aprendizados = Array.from({ length: 60 }, (_, k) => aprendizadoEv(`regra longa número ${k} `.repeat(4)));
+  for (const a of aprendizados) assert.equal(ponte({ op: 'append', dir, cwd: d, sessao: 'aprendiz', ev: { agente: 'orquestrador', tipo: 'aprendizado', dados: a } }, d).ok, true);
+  const cheio = ponte({ op: 'instantaneo', dir }, d);
+  assert.ok(cheio.texto.length <= INSTANTANEO_MAX, String(cheio.texto.length));
+  assert.ok(textoRetomada(cheio.texto) !== null);
+});
+
+test('citarTeto (REQ-POU-3): sem task o texto é o mesmo; a frase vai ao fim, uma vez por task; só entra se o prompt de retomada ainda couber em INSTANTANEO_MAX', () => {
+  assert.equal(linhaDoTeto('T7'), 'T7 no teto, liberação pela Sombra oferecida');
+  assert.equal(citarTeto('a\nb', []), 'a\nb');
+  assert.equal(citarTeto('a\nb', ['T7']), 'a\nb\nT7 no teto, liberação pela Sombra oferecida');
+  assert.equal(citarTeto('', ['T7']), linhaDoTeto('T7'));
+  assert.equal(citarTeto(citarTeto('a', ['T7']), ['T7']), 'a\n' + linhaDoTeto('T7'), 'a mesma task não repete');
+  assert.equal(citarTeto('a', ['T7', 'T8']), `a\n${linhaDoTeto('T7')}\n${linhaDoTeto('T8')}`);
+  const cabe = 'x'.repeat(INSTANTANEO_MAX - linhaDoTeto('T7').length - 1);
+  assert.equal(citarTeto(cabe, ['T7']).length, INSTANTANEO_MAX, 'cabe exatamente');
+  assert.ok(textoRetomada(citarTeto(cabe, ['T7'])) !== null);
+  assert.equal(citarTeto(cabe + 'y', ['T7']), cabe + 'y', 'um caractere a mais: a frase não entra e o texto fica como estava');
+  assert.equal(citarTeto('a', ['']), 'a', 'task vazia não vira frase');
+});

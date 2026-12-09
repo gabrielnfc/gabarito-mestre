@@ -399,6 +399,7 @@ export function medir(cwd, opcoes = {}) {
         if (p.base !== null) valor.base = p.base;
         if (p.via !== null) valor.via = p.via;
         if (p.contem !== undefined) valor.contem = p.contem;
+        if (typeof p.mergeado_em === 'string') valor.mergeado_em = p.mergeado_em; // GM-23 T14 (N3): o aviso de plano aberto compara com o 1º evento da entrega
         if (p.rascunho === true) valor.rascunho = true; // GM-21 T8: só o rascunho vira campo (sem ele = não rascunho); sair do rascunho muda o valor e grava o fato novo
         const pv = preVersoesDe(p.titulo, p.branch)[0];
         if (pv !== undefined && pv.length <= 64) valor.pre_versao = pv; // a guarda lê daqui (a MESMA ehViradaDePreVersao)

@@ -44,9 +44,9 @@ import { lerX } from '../dist/pouso.js';
 import { sessoesDeRetomada } from '../dist/pouso-pendente.js';
 import { avisoDePlanoAberto, encerramentoDe, idDaBranch, trilhaDe } from '../dist/trilha.js';
 import { proximaEntrega } from '../dist/depende.js';
-import { cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
+import { branchesDe, cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
 import { temOnboarding } from './cartao-sessao.mjs';
-import { carregarPlano, checkoutDaSessao, configDoLote, contexto, lerDiarioEstrito, lerSpec, lerSpecs, medicaoDoPouso } from './loop.mjs';
+import { carregarPlano, checkoutDaSessao, configDoLote, contexto, lerDiarioEstrito, lerSpec, lerSpecs, leiturasOutras, medicaoDoPouso } from './loop.mjs';
 import { decisaoDe, pausado, prepararLeitura } from './entrega.mjs';
 import { medir } from './painel-medir.mjs';
 import { SINAL_FRESCO_MS } from './stop-loop.mjs';
@@ -361,26 +361,33 @@ const existsFile = (c) => { try { return lstatSync(c).isFile(); } catch { return
 const ID_EPIC = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
 /**
- * Títulos dos Epics (REQ-PRJ-3 b): o 1º `# ` de cada card de `fluxo.mapeamento.FL2`, na árvore atual, por `id`. Ausente (chave sem valor ou pasta que não existe)
- * ⇒ `{}` sem aviso (o cabeçalho leva só o ID); ilegível (caminho inválido, pasta ou card que não abre) ⇒ aviso, nunca título inventado.
+ * Títulos dos Epics (REQ-PRJ-3 b): o 1º `# ` de cada card de `fluxo.mapeamento.FL2`, por `id`. GM-23 REQ-PNL-5: lê a varredura de TODAS as worktrees (`arvores` = `{caminho, branch, externa}`,
+ * a atual primeiro); a árvore atual vence, e o Epic só achado em worktree de outra branch sai em `soEm` (id ⇒ branch). Ausente (chave sem valor ou pasta que não existe) ⇒ `{}` sem aviso (o
+ * cabeçalho leva só o ID); ilegível (caminho inválido, pasta ou card que não abre) ⇒ aviso, nunca título inventado.
  */
-function titulosDosEpics(raiz, fl2Bruto, avisos) {
-  if (fl2Bruto === undefined || fl2Bruto === null) return {};
+function titulosDosEpics(arvores, fl2Bruto, avisos) {
+  const vazio = { titulos: {}, soEm: {} };
+  if (fl2Bruto === undefined || fl2Bruto === null) return vazio;
   const fl2 = relativoSeguro(fl2Bruto);
-  if (fl2 === null) { avisos.push('fluxo.mapeamento.FL2 inválido: os Epics saem só com o ID'); return {}; }
-  let nomes;
-  try { nomes = readdirSync(join(raiz, fl2)).filter((n) => n.endsWith('.md')).sort(); } catch (e) {
-    if (e?.code !== 'ENOENT') avisos.push(`fluxo.mapeamento.FL2 ilegível (${e?.code ?? 'erro'}): os Epics saem só com o ID`);
-    return {};
-  }
+  if (fl2 === null) { avisos.push('fluxo.mapeamento.FL2 inválido: os Epics saem só com o ID'); return vazio; }
   const titulos = {};
-  for (const arquivo of nomes) {
-    const texto = lerTextoSeguro(join(raiz, fl2, arquivo));
-    if (texto === null) { avisos.push(`Epic ${arquivo} ilegível: sai só com o ID`); continue; }
-    const c = cardDe(arquivo, texto, ID_EPIC, null);
-    if (c !== null && c.titulo !== null && c.titulo !== '') titulos[c.id] = c.titulo;
-  }
-  return titulos;
+  const soEm = {};
+  arvores.forEach((arv, i) => {
+    let nomes;
+    try { nomes = readdirSync(join(arv.caminho, fl2)).filter((n) => n.endsWith('.md')).sort(); } catch (e) {
+      if (i === 0 && e?.code !== 'ENOENT') avisos.push(`fluxo.mapeamento.FL2 ilegível (${e?.code ?? 'erro'}): os Epics saem só com o ID`);
+      return;
+    }
+    for (const arquivo of nomes) {
+      const texto = lerTextoSeguro(join(arv.caminho, fl2, arquivo));
+      if (texto === null) { if (i === 0) avisos.push(`Epic ${arquivo} ilegível: sai só com o ID`); continue; }
+      const c = cardDe(arquivo, texto, ID_EPIC, null);
+      if (c === null || c.titulo === null || c.titulo === '' || titulos[c.id] !== undefined) continue;
+      titulos[c.id] = c.titulo;
+      if (i > 0 && arv.externa !== null) soEm[c.id] = arv.externa;
+    }
+  });
+  return { titulos, soEm };
 }
 
 /**
@@ -392,7 +399,9 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
   let idRe;
   try { idRe = new RegExp(idPadrao); } catch { idRe = /^[A-Z]+-\d+$/; }
   const real = (c) => { try { return realpathSync(c); } catch { return c; } };
-  const wt = worktreesDe((deps.worktreeList ?? worktreeListDoGit)(atual), real(atual));
+  const lista = (deps.worktreeList ?? worktreeListDoGit)(atual);
+  const wt = worktreesDe(lista, real(atual));
+  const branches = lista.ok ? new Map([...branchesDe(lista.saida)].map(([c, b]) => [real(c), b])) : new Map();
   const caminhos = [...new Set(wt.caminhos.map(real))];
   const avisosLeg = [];
   const legados = [];
@@ -405,7 +414,10 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
       legados.push({ padrao, dir: v.dir, nomes: (c) => { if (!lidos.has(c)) { try { lidos.set(c, readdirSync(join(c, v.dir))); } catch { lidos.set(c, []); } } return lidos.get(c); } });
     }
   }
-  const arvores = caminhos.map((c) => lerArvoreDoProjeto(c, fl1, idRe, legados, avisosLeg));
+  const arvores = caminhos.map((c) => {
+    const branch = branches.get(c) ?? null;
+    return { ...lerArvoreDoProjeto(c, fl1, idRe, legados, avisosLeg), branch };
+  });
   const avisos = [...(wt.aviso === null ? [] : [wt.aviso]), ...avisosLeg];
   // GM-16 T4: o que a config diz chega ao núcleo (que nunca lê config, D-G27). Ausente cai no padrão; ilegível avisa e cai no padrão, nunca "ok".
   let statusFl1 = cfg?.fluxo?.status?.FL1;
@@ -420,8 +432,9 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
     terminais = undefined;
   }
   const vinculo = cfg?.fluxo?.vinculoPbiEpic;
-  const titulosEpic = vinculo?.tipo === 'frontmatter' ? titulosDosEpics(atual, cfg?.fluxo?.mapeamento?.FL2, avisos) : {};
-  return projetarProjeto(arvores, { agoraMs, fuso, idPadrao: idRe, avisos, statusFl1, terminais, opcoesComoContagem: cfg?.painel?.projeto?.opcoesComoContagem === true, vinculo, titulosEpic });
+  const externaDe = (a, i) => (i > 0 && typeof a.branch === 'string' ? a.branch : null);
+  const epics = vinculo?.tipo === 'frontmatter' ? titulosDosEpics(arvores.map((a, i) => ({ caminho: a.caminho, externa: externaDe(a, i) })), cfg?.fluxo?.mapeamento?.FL2, avisos) : { titulos: {}, soEm: {} };
+  return projetarProjeto(arvores, { agoraMs, fuso, idPadrao: idRe, avisos, statusFl1, terminais, opcoesComoContagem: cfg?.painel?.projeto?.opcoesComoContagem === true, vinculo, titulosEpic: epics.titulos, epicSoEm: epics.soEm });
 }
 
 // ─────────────────────────────────────────────────────────────── pacote de nomes
@@ -897,6 +910,8 @@ export function estadoDoPainel(cwd, opts = {}) {
       // ... e o ritmo delas (relógio por task integrada); sem ritmo medido o fallback mostra "?" (r2 MAJOR 1)
       ritmoAnterioresS: ritmoDasAnteriores(ativ.diarios, id),
       ...(medicaoPouso !== undefined ? { medicaoPouso } : {}),
+      // GM-23 T9 (emenda 9): os diários das entregas de `serial_com` (a MESMA leitura do `proxima`); a regra é a de `dist/painel.js`
+      ...(plano !== null && raiz !== null ? { leiturasOutras: leiturasOutras(raiz, plano) } : {}),
       // GM-15 T19 (REQ-POU-4): o sinal do loop da mesma sessão do pouso (`--sessao`, senão a do mod)
       loopDinamico: raiz === null || sessaoPouso === null ? null : loopDaSessao(raiz, sessaoPouso, agoraMs),
       entregue,

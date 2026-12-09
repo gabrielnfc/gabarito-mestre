@@ -10,8 +10,8 @@ import { pousoDaFronteira } from './pouso.js';
  * GM-14 T53 (emendas 52 e 53), invariante POR SESSÃO. Quem decide é sempre a sessão que pergunta, pela PRÓPRIA leitura de contexto
  * (`.harness/contexto/<sessao>.json`, fonte `mod`, até 120 s); nenhuma sessão libera ou prende outra (nem sucessora, nem cache, nem janela):
  *  - leitura própria fresca ⇒ pendente = há `sessao.pouso` e a própria leitura segue em X ou acima (o /clear não a limpou); abaixo de X não há pendência;
- *  - sem leitura própria fresca (mod desligado, sessão sem mod) ⇒ a regra sem mod: `sessao.pouso` sem `sessao.inicio {origem: 'clear'}` posterior, de OUTRA
- *    sessão que a do pouso (sessão paralela, `startup` e `resume` não tiram; `ts` ilegível no início ⇒ ele não conta).
+ *  - sem leitura própria fresca (mod desligado, sessão sem mod) ⇒ a regra sem mod: `sessao.pouso` sem `sessao.inicio {origem: 'clear'}` posterior, de outra sessão OU
+ *    da mesma (GM-23 T2, M5/#62: o id pode ser reaproveitado; sessão paralela, `startup` e `resume` não tiram; `ts` ilegível no início ⇒ ele não conta).
  *  - GM-15 T33 (emenda 12, g.18): ACRESCENTA um caminho de fechamento, sem tirar nenhum. Sem leitura própria, o pouso também fecha quando há `sessao.retomada`
  *    (ou `sessao.inicio` de origem diferente de `clear`) de sessão DIFERENTE da que pousou, posterior ao pouso, E a leitura medida DESSA sessão nova (a mesma
  *    fonte, validade e X de `leituraPropria`, em `medicao.leituras`) está abaixo de X; sem medição dela, esse caminho não fecha. `sessao.inicio {clear}` segue
@@ -120,6 +120,60 @@ export function sessoesDeRetomada(eventos                             )         
   return ids;
 }
 
+/**
+ * GM-23 T2 (REQ-POU-1, M4/#62): descarta a leitura de contexto cujo `em` é ANTERIOR ao último `sessao.inicio {origem: 'clear'}` DA PRÓPRIA sessão dela:
+ * o `/clear` esvaziou a conversa, e o `percent` medido antes dele descreve a conversa que já não existe (vale também com o id reaproveitado, M5). `em` igual ao `ts`
+ * do clear fica; clear de outra sessão não apaga; `ts` ilegível não conta; vale o último clear (a ordem do array não manda). A regra única de `loop.mjs`
+ * (`medicaoDoPouso`, `percentDaSessao`) e do Stop. Pura, nunca lança; diário ausente ⇒ nada some.
+ */
+export function leiturasDepoisDoClear(eventos                             , leituras           )            {
+  if (!Array.isArray(eventos)) return leituras;
+  const ultimoClear = new Map                ();
+  for (const e of eventos) {
+    if (e?.tipo !== 'sessao.inicio' || origemDe(e) !== 'clear' || typeof e.sessao !== 'string') continue;
+    const t = msDe(e);
+    if (!Number.isFinite(t)) continue;
+    const antes = ultimoClear.get(e.sessao);
+    if (antes === undefined || t > antes) ultimoClear.set(e.sessao, t);
+  }
+  return leituras.filter((l) => {
+    const c = ultimoClear.get(l.sessao);
+    return c === undefined || !(l.emMs < c);
+  });
+}
+
+/**
+ * GM-23 T2 (M5/#62): o "fechou" da regra SEM leitura própria, a ÚNICA definição (`pousoPendente` e `pousoAceitoSemMod` a chamam). Fecha o pouso `p`:
+ *  - `sessao.inicio {origem: 'clear'}` posterior ao pouso, de OUTRA sessão (id novo) OU da MESMA (id reaproveitado, #62); `startup`/`resume` não; `ts` ilegível não conta;
+ *  - g.18: `sessao.retomada` (ou início que não é clear) de sessão diferente com a leitura medida DELA abaixo de X (sem medição, não fecha).
+ */
+function fechouSemMod(eventos          , p                           , medicao                     )          {
+  const limpou = eventos.some((e) => {
+    const t = msDe(e);
+    if (!Number.isFinite(t) || !Number.isFinite(p.ms) || t <= p.ms) return false;
+    return e?.tipo === 'sessao.inicio' && origemDe(e) === 'clear';
+  });
+  if (limpou) return true;
+  return medicao !== undefined && sessoesDeRetomada(eventos).some((id) => {
+    const l = leituraPropria({ ...medicao, sessaoAtual: id });
+    return l !== null && l.percent < medicao.x;
+  });
+}
+
+/**
+ * GM-23 T2 (REQ-POU-2, S2/DT7): o `loop.mjs pousar` aceito SEM o mod. `true` quando há `sessao.pouso` com `percent` nulo (o pouso do dono, sem leitura), com onboarding, sem
+ * leitura própria fresca (com ela vale a regra da leitura), e o pouso ainda não fechou (`fechouSemMod`, o mesmo critério de `pousoPendente`). `proxima` e o Stop esperam
+ * o `/clear` (nada novo despacha; `pousar` vira espera); o PEDIDO de `/clear` ao dono (`pedidoDeClear`) não muda (D-P13). Pura, nunca lança.
+ */
+export function pousoAceitoSemMod(eventos                             , onboarding          , medicao          )          {
+  if (onboarding !== true || !Array.isArray(eventos) || leituraPropria(medicao) !== null) return false;
+  const p = ultimoPouso(eventos);
+  if (p === null) return false;
+  const d = p.e?.dados                                              ;
+  if (d === null || typeof d !== 'object' || d.percent !== null) return false;
+  return !fechouSemMod(eventos, p, medicao);
+}
+
 export function pousoPendente(eventos                             , onboarding          , medicao          )                {
   const nenhum                = { pendente: false, sessao: null, seq: null };
   if (!Array.isArray(eventos)) return nenhum;
@@ -134,18 +188,5 @@ export function pousoPendente(eventos                             , onboarding  
   // sem leitura própria fresca: a regra sem mod. FIEL-14 h: sem onboarding o diário não registra `sessao.inicio` (Q20), então o pendente POR EVENTO nunca teria
   // saída; o fato vem de quem chama (`temOnboarding` de `cartao-sessao.mjs`).
   if (onboarding !== true) return nenhum;
-  const limpou = eventos.some((e) => {
-    const t = msDe(e);
-    if (!Number.isFinite(t) || !Number.isFinite(p.ms) || t <= p.ms) return false;
-    const d = e?.dados                                              ;
-    if (d === null || typeof d !== 'object') return false;
-    return e.tipo === 'sessao.inicio' && e.sessao !== p.e.sessao && d.origem === 'clear';
-  });
-  if (limpou) return nenhum;
-  // g.18: retomada de outra sessão com o contexto MEDIDO dela abaixo de X (sem medição, não fecha)
-  const retomou = medicao !== undefined && sessoesDeRetomada(eventos).some((id) => {
-    const l = leituraPropria({ ...medicao, sessaoAtual: id });
-    return l !== null && l.percent < medicao.x;
-  });
-  return retomou ? nenhum : { pendente: true, sessao: p.e.sessao, seq: p.e.seq };
+  return fechouSemMod(eventos, p, medicao) ? nenhum : { pendente: true, sessao: p.e.sessao, seq: p.e.seq };
 }

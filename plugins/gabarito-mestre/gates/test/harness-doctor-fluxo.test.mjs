@@ -14,7 +14,7 @@
  */
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, chmodSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, chmodSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -753,3 +753,106 @@ describe('card FL1 ilegível listado (REQ-DCT-1 f)', () => {
     assert.equal(b.status, 0);
   });
 });
+
+describe('fluxo-cards-validos e --strict (GM-23 REQ-DOC-3, S10, #53)', () => {
+  const EPICS = 'docs/fluxo/epics';
+  const VINCULO = { vinculoPbiEpic: { tipo: 'frontmatter', nome: 'epic' }, mapeamento: { FL1: `${FL1}/`, FL2: `${EPICS}/` } };
+  const cardEpic = (id, epic) => `---\nid: ${id}\nstatus: Preparado\n${epic === null ? '' : `epic: ${epic}\n`}---\n# Card ${id}\n`;
+  const comEpics = (cards, epics = []) => fixture({
+    config: cfgFluxo({}, VINCULO),
+    cards: {},
+    extra: { ...Object.fromEntries(Object.entries(cards).map(([id, e]) => [`${FL1}/${id}.md`, cardEpic(id, e)])), ...Object.fromEntries(epics.map((e) => [`${EPICS}/${e}.md`, `---\nid: ${e}\n---\n# ${e}\n`])) },
+  }).dir;
+  const item = (dir, args = ['--json']) => achar(doctor(dir, { args }), 'fluxo-cards-validos');
+
+  test('doctor-strict-status-invalido: status fora de FL1 ⇒ rc ≠ 0 só com --strict, e o item lista o card', () => {
+    const { dir } = fixture({ cards: { 'PBI-1': 'Inventado', 'PBI-2': 'Preparado' } });
+    const r = item(dir);
+    assert.equal(r.level, 'warn');
+    assert.equal(r.found, false);
+    assert.match(r.evidence, /PBI-1 \(Inventado\)/);
+    assert.ok(!r.evidence.includes('PBI-2'), 'card válido não entra');
+    assert.equal(doctor(dir, { args: ['--json'] }).status, 0, 'sem --strict o rc é o de hoje');
+    const s = doctor(dir, { args: ['--strict'] });
+    assert.equal(s.status, 1, s.stdout + s.stderr);
+    assert.match(s.stdout, /REQ-DOC-3 .*\n\s+↳ \d+ problema\(s\); PBI-1 \(Inventado\)/, 'o aviso lista o card na saída em texto');
+    assert.equal(doctor(dir, { args: ['--strict', '--json'] }).status, 1, '--strict vale também com --json');
+  });
+
+  test('doctor-strict-sem-epic: card sem a chave de Epic (vinculoPbiEpic) ⇒ rc ≠ 0 só com --strict', () => {
+    const dir = comEpics({ 'PBI-1': null, 'PBI-2': 'EPIC-1' }, ['EPIC-1']);
+    const r = item(dir);
+    assert.equal(r.found, false);
+    assert.match(r.evidence, /PBI-1 \(sem Epic\)/);
+    assert.ok(!r.evidence.includes('PBI-2'), r.evidence);
+    assert.equal(doctor(dir, { args: ['--json'] }).status, 0);
+    assert.equal(doctor(dir, { args: ['--strict'] }).status, 1);
+  });
+
+  test('doctor-strict-epic-inexistente: Epic citado sem arquivo em fluxo.mapeamento.FL2 ⇒ rc ≠ 0 só com --strict', () => {
+    const dir = comEpics({ 'PBI-1': 'EPIC-9', 'PBI-2': 'EPIC-1' }, ['EPIC-1']);
+    const r = item(dir);
+    assert.equal(r.found, false);
+    assert.match(r.evidence, /PBI-1 \(Epic EPIC-9 sem arquivo\)/);
+    assert.ok(!r.evidence.includes('PBI-2'), r.evidence);
+    assert.equal(doctor(dir, { args: ['--json'] }).status, 0);
+    assert.equal(doctor(dir, { args: ['--strict'] }).status, 1);
+  });
+
+  test('doctor-strict-epic-traversal: epic `../pbis/PBI-1` aponta para um arquivo que EXISTE fora de FL2 e mesmo assim é recusado', () => {
+    const dir = comEpics({ 'PBI-1': '../pbis/PBI-1' }, []);
+    assert.ok(existsSync(join(dir, EPICS, '../pbis/PBI-1.md')), 'premissa: o alvo do ataque existe (é o próprio card)');
+    const r = item(dir);
+    assert.equal(r.found, false, r.evidence);
+    assert.match(r.evidence, /PBI-1 \(Epic \.\.\/pbis\/PBI-1 sem arquivo\)/, 'o nome do Epic nunca sai da pasta FL2');
+    assert.equal(doctor(dir, { args: ['--strict'] }).status, 1);
+  });
+
+  test('doctor-strict-epic-caixa: epic `epic-1` não vale para EPIC-1.md (FS que ignora caixa não muda o veredito)', () => {
+    const dir = comEpics({ 'PBI-1': 'epic-1' }, ['EPIC-1']);
+    assert.equal(item(dir).found, false, item(dir).evidence);
+    assert.match(item(dir).evidence, /Epic epic-1 sem arquivo/);
+  });
+
+  test('doctor-strict-fl2-sem-pasta: com vinculo e FL2 ausente ou inválida, o item diz que não conferiu o Epic e o --strict não passa', () => {
+    for (const fl2 of [undefined, '../x', '']) {
+      const mapeamento = fl2 === undefined ? { FL1: `${FL1}/` } : { FL1: `${FL1}/`, FL2: fl2 };
+      const dir = fixture({ config: cfgFluxo({}, { vinculoPbiEpic: { tipo: 'frontmatter', nome: 'epic' }, mapeamento }), cards: {}, extra: { [`${FL1}/PBI-1.md`]: cardEpic('PBI-1', 'EPIC-1') } }).dir;
+      const r = item(dir);
+      const rot = `FL2=${JSON.stringify(fl2)}: ${r.evidence}`;
+      assert.equal(r.found, false, rot);
+      assert.match(r.evidence, /Epic não conferido \(FL2 sem pasta/, rot);
+      assert.doesNotMatch(r.evidence, /Epic com arquivo/, rot);
+      assert.equal(doctor(dir, { args: ['--json'] }).status, 0, rot);
+      assert.equal(doctor(dir, { args: ['--strict'] }).status, 1, rot);
+    }
+  });
+
+  test('doctor-sem-strict-rc-igual: cards válidos ⇒ item found e rc 0, com ou sem --strict', () => {
+    const dir = comEpics({ 'PBI-1': 'EPIC-1' }, ['EPIC-1']);
+    assert.equal(item(dir).found, true);
+    assert.equal(doctor(dir, { args: ['--json'] }).status, 0);
+    assert.equal(doctor(dir, { args: ['--strict'] }).status, 0);
+  });
+
+  test('doctor-strict-sem-vinculo: repo sem fluxo.vinculoPbiEpic não confere Epic (só o status); sem fluxo, não se aplica', () => {
+    const { dir } = fixture({ cards: { 'PBI-1': 'Preparado' } });
+    assert.equal(item(dir).found, true);
+    assert.equal(doctor(dir, { args: ['--strict'] }).status, 0);
+    const mcp = fixture({ config: cfgFluxo({}, { vinculoPbiEpic: { tipo: 'mcp' } }), cards: { 'PBI-1': 'Preparado' } }).dir;
+    assert.equal(item(mcp).found, true, 'vínculo por MCP: o card em arquivo não tem a chave de Epic, e isso não é defeito');
+    const sem = fixture({ config: {}, cards: {} }).dir;
+    assert.equal(item(sem).found, true);
+    assert.match(item(sem).evidence, /não se aplica/);
+    assert.equal(doctor(sem, { args: ['--strict'] }).status, 0);
+  });
+
+  test('doctor-strict-nivel: --strict não muda o nível nem a lista de avisos, só o rc', () => {
+    const { dir } = fixture({ cards: { 'PBI-1': 'Inventado' } });
+    const a = doctor(dir);
+    const b = doctor(dir, { args: ['--strict', '--json'] });
+    assert.equal(b.json.alcancado, a.json.alcancado);
+    assert.deepEqual(b.json.avisos, a.json.avisos);
+  });
+});
+

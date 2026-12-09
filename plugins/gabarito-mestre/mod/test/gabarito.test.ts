@@ -5454,7 +5454,7 @@ test('pura-sem-mod-o-evento-vale (FIEL-14 e, h): sem leitura própria o /clear d
   expect(pousoPendente([VER, POUSO], true).pendente).toBe(true)
   expect(pousoPendente([VER, POUSO, PEV(5, 'sessao.inicio', { origem: 'startup' }, T0 + 5_000, 'S9')], true).pendente).toBe(true)
   expect(pousoPendente([VER, POUSO, PEV(5, 'sessao.inicio', { origem: 'clear' }, T0 + 5_000, 'S9')], true).pendente).toBe(false)
-  expect(pousoPendente([VER, POUSO, PEV(5, 'sessao.inicio', { origem: 'clear' }, T0 + 5_000, 'A')], true).pendente).toBe(true) // o clear da própria sessão que pousou não conta
+  expect(pousoPendente([VER, POUSO, PEV(5, 'sessao.inicio', { origem: 'clear' }, T0 + 5_000, 'A')], true).pendente).toBe(false) // o clear da própria sessão que pousou fecha o pouso (M5, #62)
 })
 
 test('pura-fronteira-atual (c3, MAJOR-1): o pouso de uma fronteira ANTERIOR não é pendente; a regra é a mesma `pousoDaFronteira` do mod; o `proxima` (proximaAcao com o mesmo flag) despacha o revisor em vez de pousar', async ($, on) => {

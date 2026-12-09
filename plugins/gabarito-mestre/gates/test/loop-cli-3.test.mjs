@@ -587,6 +587,12 @@ describe('E3 T10: proxima, modelo, decisões, emendas e avisos', () => {
     assert.deepEqual(AVISO_EMENDA(j, /emendado/), ['Atenção: REQ-A-1 emendado (#1) depois de T1 integrada/aprovada: acrescente task de ajuste']);
   });
 
+  test('aviso-emenda-task: emenda aprovada de âncora task:T1 depois da T1 integrada avisa com o rótulo task:T1, nunca undefined', () => {
+    const amb = ambiente();
+    grava(amb, relogioDe(), [...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1'), ['emendas', 'emenda.proposta', { task: 'T1', diff: '+ r', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'regra_negocio' }], ['dono', 'spec.emendada', { proposta_seq: 1, origem: 'dono' }]]);
+    assert.deepEqual(AVISO_EMENDA(amb.cli(['proxima', '--vivos', '0']).j, /emendado/), ['Atenção: task:T1 emendado (#1) depois de T1 integrada/aprovada: acrescente task de ajuste']);
+  });
+
   test('t36-aviso-emenda-regra-unica-corrida (achado herdado da T34): Sombra rejeita, 2ª Sombra aprova, dono aprova ⇒ o julgamento que vale é o do dono e o aviso o enxerga (CLI real, fecharJulgamentos)', () => {
     const amb = ambiente({ plano: PLANO_REQ });
     grava(amb, relogioDe(), [...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1'), ['emendas', 'emenda.proposta', PROPOSTA()],
@@ -810,6 +816,19 @@ describe('E3 T10: emenda propor, emenda julgar, desvio, descoberta e ci', () => 
     assert.equal(amb.cli(proporArgs(amb, { req: 'REQ-ZZ-9' })).rc, 0, 'REQ só na spec');
     const semSpec = ambiente({ plano: { ...PLANO_REQ, spec: undefined } });
     assert.equal(semSpec.cli(proporArgs(semSpec, { req: 'REQ-ZZ-9' })).j.erro, 'req_desconhecido', 'sem spec não há como provar o REQ');
+  });
+
+  test('emenda-propor-req-cabecalho: sem --task, REQ só em cabeçalho `### REQ-X-n` da spec é achado; prefixo não casa', () => {
+    const amb = ambReq();
+    writeFileSync(join(amb.dir, 'docs', 'spec.md'), '# Spec\n\n### REQ-ZZ-9 — só em cabeçalho\ncorpo.\n\n### REQ-ZZ-90 — outro\ncorpo.\n');
+    const ok = amb.cli(proporArgs(amb, { req: 'REQ-ZZ-9' }));
+    assert.equal(ok.rc, 0, JSON.stringify(ok.j));
+    writeFileSync(join(amb.dir, 'docs', 'spec.md'), '# Spec\n\n### REQ-ZZ-90 — só o 90\ncorpo.\n');
+    const antes = bytesDoDiario(amb);
+    const prefixo = amb.cli(proporArgs(amb, { req: 'REQ-ZZ-9' }));
+    assert.equal(prefixo.j.erro, 'req_desconhecido');
+    assert.equal(prefixo.rc, 1);
+    assert.deepEqual(bytesDoDiario(amb), antes);
   });
 
   test('propor-plano-e-diario-ruins: plano ausente, diário ilegível e diário fora da tabela ⇒ recusa sem gravar', () => {
@@ -1928,3 +1947,138 @@ test('aprovar-sem-plano-pelo-cli-real (P9): o comando do dono, sem plano.json, g
 // ═══════════════════════════════════════════════════════════════ GM-14 T36: a Sombra libera o teto 1 vez por task (FIEL-15, emenda 13)
 // Ataques obrigatórios: furos 1–10 da Sombra e44cd3ef. Cada recusa relê o diário (bytes iguais) e confere que os achados ficaram no lugar.
 
+
+// ───────────────────────────────────────────────────────────── GM-23 T6 (REQ-EME-1, S3, emenda 4): emenda ancorada na task, sem REQ
+
+describe('GM-23 T6: emenda de task sem REQ', () => {
+  const SPEC_ARQ = 'docs/spec.md';
+  /** Plano SEM `reqs` (o PLANO_PADRAO: T1, T2 depende de T1, T3 solta) com a spec do `ambReq`, para aprovar a spec e aplicar. */
+  const ambSemReqs = (opts = {}) => ambReq({ plano: { ...PLANO_PADRAO, spec: SPEC_ARQ }, ...opts });
+  const proporTask = (amb, extra = {}) => amb.cli(proporArgs(amb, { req: undefined, task: 'T1', ...extra }));
+  const ancorasDe = (amb) => emendasDoDiario(amb).filter((e) => e.tipo === 'emenda.proposta');
+
+  test('emenda-task-sem-reqs: --task sem --req em task sem `reqs` grava emenda.proposta {task} sem req e devolve a âncora task:T1', () => {
+    const amb = ambSemReqs();
+    const r = proporTask(amb);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.proposta_seq, 1);
+    assert.equal(r.j.ancora, 'task:T1');
+    assert.equal(r.j.req, undefined);
+    assert.equal(r.j.task, 'T1');
+    const d = ancorasDe(amb)[0].dados;
+    assert.equal(Object.hasOwn(d, 'req'), false, 'sem req gravado');
+    assert.equal(d.task, 'T1');
+    assert.equal(d.diff, '--- a\n+++ b\n+ regra\n');
+    assert.equal(d.causa, 'regra_negocio');
+  });
+
+  test('emenda-task-congela-sem-arquivos: a proposta task:T1 sem --arquivos congela a T1 e a dependente T2, não a T3', () => {
+    const amb = ambSemReqs();
+    const r = proporTask(amb);
+    assert.deepEqual(r.j.congeladas, ['T1', 'T2']);
+    const p = amb.cli(['proxima', '--vivos', '0']);
+    assert.equal(p.j.acao.tipo, 'despachar', 'a T3 segue livre');
+    assert.deepEqual(p.j.acao.itens.map((i) => i.task), ['T3']);
+  });
+
+  test('req_obrigatorio (ME1-a): task COM `reqs` sem --req recusa com req_obrigatorio e nada gravado; com o REQ dela grava', () => {
+    const amb = ambReq();
+    const antes = bytesDoDiario(amb);
+    const r = proporTask(amb);
+    assert.equal(r.rc, 1, r.out);
+    assert.equal(r.j.erro, 'req_obrigatorio');
+    assert.match(r.j.mensagem, /task T1 tem `reqs`/);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    assert.equal(proporTask(amb, { req: 'REQ-A-1' }).rc, 0);
+  });
+
+  test('propor-sem-req-nem-task-e-uso (rc 2); req-fora-da-task-igual e arquivos-exigem-task-igual', () => {
+    const amb = ambSemReqs();
+    const antes = bytesDoDiario(amb);
+    const nada = amb.cli(proporArgs(amb, { req: undefined }));
+    assert.equal(nada.rc, 2, nada.out);
+    assert.equal(nada.j.erro, 'uso');
+    assert.match(nada.j.mensagem, /--req ou --task/);
+    const fora = proporTask(amb, { req: 'REQ-A-1' });
+    assert.match(fora.j.mensagem, /req fora da task/, 'task sem reqs + --req segue recusada');
+    const semTask = amb.cli(proporArgs(amb, { req: 'REQ-A-1', arquivos: 'src/x.txt' }));
+    assert.match(semTask.j.mensagem, /arquivos exigem task/);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
+  test('emenda-nao-colide-com-integrada (emenda 4): o arquivo da task INTEGRADA não disputa; pendente e cortada seguem recusando', () => {
+    const amb = ambSemReqs();
+    // controle: T1 pendente segura src/t1.txt
+    const pend = amb.cli(proporArgs(amb, { req: undefined, task: 'T3', arquivos: 'src/t1.txt' }));
+    assert.equal(pend.rc, 1, pend.out);
+    assert.match(pend.j.mensagem, /arquivo src\/t1\.txt colide com T1 sem dependência/, 'colide-sem-dependencia-igual');
+    // cortada (volta a pendente só por reaberta.fora) segue segurando
+    amb.semear([...IMPL_E('T1'), ['task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }]]);
+    const cort = amb.cli(proporArgs(amb, { req: undefined, task: 'T3', arquivos: 'src/t1.txt' }));
+    assert.match(cort.j.mensagem ?? '', /arquivo src\/t1\.txt colide com T1 sem dependência/, 'colide-com-cortada-igual');
+    // integrada: o arquivo já está na base
+    const amb2 = ambSemReqs();
+    amb2.semear([...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1')]);
+    const ok = amb2.cli(proporArgs(amb2, { req: undefined, task: 'T3', arquivos: 'src/t1.txt' }));
+    assert.equal(ok.rc, 0, ok.out);
+    assert.deepEqual(ancorasDe(amb2)[0].dados.arquivos, ['src/t1.txt']);
+    // a integrada de UMA task não destrava o arquivo de OUTRA, não integrada
+    const amb3 = ambSemReqs();
+    amb3.semear([...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1')]);
+    const outra = amb3.cli(proporArgs(amb3, { req: undefined, task: 'T1', arquivos: 'src/t3.txt' }));
+    assert.match(outra.j.mensagem ?? '', /arquivo src\/t3\.txt colide com T3 sem dependência/);
+  });
+
+  test('emenda-task-sem-reqs-ponta-a-ponta (P9): propor ⇒ julgar ⇒ aplicar ⇒ concluir pelo CLI real; sem a emenda o gate reprova o arquivo extra', async () => {
+    const { aprovarSpec, julgarEmendaDono } = await import('../scripts/loop.mjs');
+    const plano = { entrega: 'GM-10', spec: SPEC_ARQ, tasks: [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }] };
+    const amb = ambReq({ plano });
+    const texto0 = readFileSync(join(amb.dir, SPEC_ARQ), 'utf8');
+    assert.equal(aprovarSpec(amb.dir, 'S-dono').ok, true);
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    amb.commitNaWt('T1', 'src/t1.txt');
+    amb.commitNaWt('T1', 'src/extra.txt', 'extra\n');
+    // 1. propor, sem --req
+    const p = proporTask(amb, { arquivos: 'src/extra.txt' });
+    assert.equal(p.rc, 0, p.out + p.err);
+    assert.equal(p.j.ancora, 'task:T1');
+    // congelada: concluída, a T1 não segue ao revisor com a proposta aberta
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    const espera = amb.cli(['proxima', '--vivos', '0']).j.acao;
+    assert.equal(espera.tipo, 'esperar', 'proposta aberta congela a T1');
+    assert.equal(espera.motivo, 'emenda');
+    assert.deepEqual(espera.propostas, [{ seq: 1, req: 'task:T1' }], 'o rótulo da âncora, nunca undefined');
+    // 2. julgar (dono)
+    const j = julgarEmendaDono(amb.dir, 1, 'aprovar', 'S-dono');
+    assert.equal(j.ok, true, JSON.stringify(j));
+    assert.deepEqual(j, { ok: true, seq: 1, task: 'T1', tipo: 'spec.emendada', entrega: 'GM-10' }, 'sem req a âncora é a task');
+    // 3. aplicar: o texto da emenda entra na spec e a cadeia aceita o sha novo
+    writeFileSync(join(amb.dir, SPEC_ARQ), `${texto0}\nregra da emenda 1\n`);
+    const ap = amb.cli(['emenda', 'aplicar', '1']);
+    assert.equal(ap.rc, 0, ap.out + ap.err);
+    // 4. descongelada (concluir já feito): o revisor aprova e a integração passa o gate real com o arquivo extra no escopo emendado
+    for (const a of [['iniciar', 'T1', 'revisor'], ['veredito', 'T1', 'APROVADO', '1', '0', '0']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    amb.fechar();
+    const i = amb.cli(['integrar', 'T1']);
+    assert.equal(i.rc, 0, i.out + i.err);
+    assert.equal(i.j.merge, true);
+    assert.ok(existsSync(join(amb.dir, 'src/extra.txt')));
+    // controle: sem a emenda a mesma entrega reprova (o arquivo extra está fora do escopo)
+    const sem = ambReq({ plano });
+    sem.aprovar('T1', 'src/t1.txt', [['src/extra.txt', 'extra\n']]);
+    assert.equal(sem.cli(['integrar', 'T1']).j.erro, 'gate_reprovado');
+  });
+
+  test('emenda-task-no-brief (P9): `proxima` real com a emenda aprovada task:T1 traz no item a emenda com o rótulo task:T1', async () => {
+    const { julgarEmendaDono } = await import('../scripts/loop.mjs');
+    const amb = ambSemReqs();
+    assert.equal(proporTask(amb).rc, 0);
+    assert.equal(julgarEmendaDono(amb.dir, 1, 'aprovar', 'S-dono').ok, true);
+    const p = amb.cli(['proxima', '--vivos', '0']);
+    assert.equal(p.rc, 0, p.out + p.err);
+    const item = p.j.acao.itens.find((x) => x.task === 'T1');
+    assert.deepEqual(item.emendas, [{ proposta_seq: 1, req: 'task:T1', diff: '--- a\n+++ b\n+ regra\n' }]);
+    const t3 = p.j.acao.itens.find((x) => x.task === 'T3');
+    assert.deepEqual(t3.emendas, [], 'a emenda da T1 não vai ao item da T3');
+  });
+});

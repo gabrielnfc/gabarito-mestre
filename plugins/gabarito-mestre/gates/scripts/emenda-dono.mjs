@@ -46,9 +46,11 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     const sessao = typeof o.session_id === 'string' && SESSAO_RE.test(o.session_id) ? o.session_id : SESSAO_PADRAO;
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     const { julgarEmendaDono } = await import('./loop.mjs');
+    const { rotuloDaAncora } = await import('../dist/emenda.js');
     const r = julgarEmendaDono(cwd, Number(m[2]), m[1], sessao);
     if (r.ok === true) {
-      return { systemMessage: `Emenda #${r.seq} (${r.req}) ${m[1] === 'aprovar' ? 'aprovada' : 'rejeitada'} pelo dono; entrega ${r.entrega}` };
+      // GM-23 T6 (N2): a âncora de emenda sem REQ é `task:<id>`, nunca "undefined"
+      return { systemMessage: `Emenda #${r.seq} (${rotuloDaAncora(r)}) ${m[1] === 'aprovar' ? 'aprovada' : 'rejeitada'} pelo dono; entrega ${r.entrega}` };
     }
     return bloquear(`${r.erro}: ${r.mensagem}`);
   } catch (e) {

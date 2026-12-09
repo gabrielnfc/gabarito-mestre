@@ -72,8 +72,9 @@ test('forma-decisao-sem-fontes-nem-medicao: nem fontes nem medicao recusa; medic
 
 test('forma-decisao-fora-da-regra-sem-emenda-seq: fora_da_regra exige emenda_seq; sem ele, fontes ou medicao', () => {
   ok('decisao.sombra', decisao({ fora_da_regra: true, emenda_seq: 3, fontes: undefined }));
-  ruim('decisao.sombra', decisao({ fora_da_regra: true, fontes: undefined }), /emenda_seq/);
-  ruim('decisao.sombra', decisao({ fora_da_regra: true }), /emenda_seq/);
+  // GM-23 T6 (REQ-EME-1, S3): `emenda_seq` ausente vale na forma (âncora `task:` sem proposta aberta); a exigência com proposta aberta é do `registrar` (sombra.mjs)
+  ok('decisao.sombra', decisao({ fora_da_regra: true, fontes: undefined }));
+  ok('decisao.sombra', decisao({ fora_da_regra: true }));
   ruim('decisao.sombra', decisao({ fora_da_regra: true, emenda_seq: 0 }), /emenda_seq/);
   ruim('decisao.sombra', decisao({ fora_da_regra: true, emenda_seq: 1.5 }), /emenda_seq/);
   ruim('decisao.sombra', decisao({ fora_da_regra: false, emenda_seq: 3 }), /fora_da_regra/);
@@ -98,6 +99,13 @@ test('forma-decisao-resposta-1001: resposta de 1 a 1000 caracteres', () => {
 test('forma-proposta-sem-causa: causa fora do enum, req fora do padrão, diff e evidência vazios', () => {
   ok('emenda.proposta', proposta());
   ok('emenda.proposta', proposta({ causa: 'regra_negocio', task: 'T3', arquivos: ['a.ts'] }));
+  // GM-23 T6 (REQ-EME-1): `req` ausente só com `task`; sem os dois ou com `req` inválido recusa
+  const { req: _r, ...semReq } = proposta({ task: 'T3' });
+  ok('emenda.proposta', semReq);
+  const { req: _r2, ...semAmbos } = proposta();
+  ruim('emenda.proposta', semAmbos, /req.*task|task.*req/);
+  ruim('emenda.proposta', { ...semReq, req: 'REQ-A-1x' }, /req/);
+  ruim('emenda.proposta', { ...semReq, task: 7 }, /task/);
   const { causa: _c, ...sem } = proposta();
   ruim('emenda.proposta', sem, /causa/);
   ruim('emenda.proposta', proposta({ causa: 'outra' }), /causa/);
@@ -743,6 +751,34 @@ test('tipos-evento-cobre-a-uniao: TIPOS_EVENTO e MOTIVOS_PARAR são exatamente a
   assert.equal(new Set(MOTIVOS_PARAR).size, MOTIVOS_PARAR.length);
   assert.deepEqual([...MOTIVOS_PARAR].sort(), [...motivos].sort());
   assert.equal(Object.isFrozen(TIPOS_EVENTO) && Object.isFrozen(MOTIVOS_PARAR), true);
+});
+
+// GM-23 T5 (REQ-TETO-4, S17): `task.bloqueada` é forma exata {task, negacao}; a negação é texto de 1 linha de até 500 caracteres.
+test('t5-task-bloqueada-forma-fechada', () => {
+  ok('task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' });
+  ok('task.bloqueada', { task: 'T1', negacao: 'x'.repeat(500) });
+  ruim('task.bloqueada', { task: 'T1', negacao: 'x'.repeat(501) }, /negacao/);
+  for (const negacao of ['', '   ', 'a\nb', null, 7]) ruim('task.bloqueada', { task: 'T1', negacao }, /negacao/);
+  ruim('task.bloqueada', { task: 'T1' }, /negacao/);
+  for (const task of ['', null, 3]) ruim('task.bloqueada', { task, negacao: 'm' }, /task/);
+  ruim('task.bloqueada', { negacao: 'm' }, /task/);
+  ruim('task.bloqueada', { task: 'T1', negacao: 'm', extra: 1 }, /extra/);
+  assert.ok(TIPOS_EVENTO.includes('task.bloqueada' as never));
+  assert.ok(MOTIVOS_PARAR.includes('bloqueio_guarda' as never));
+});
+
+// GM-23 T14 (S11, N3): `pr.parcial` e o `mergeado_em` opcional do fato `pr`.
+test('t14-pr-parcial-forma-fechada-e-pr-mergeado-em', () => {
+  ok('pr.parcial', { entrega: 'GM-23', pr: 61 });
+  for (const pr of [0, -1, 1.5, '61', null]) ruim('pr.parcial', { entrega: 'GM-23', pr }, /pr/);
+  ruim('pr.parcial', { entrega: 'GM-23' }, /pr/);
+  ruim('pr.parcial', { pr: 61 }, /entrega/);
+  ruim('pr.parcial', { entrega: 'gm', pr: 61 }, /entrega/);
+  ruim('pr.parcial', { entrega: 'GM-23', pr: 61, extra: 1 }, /extra/);
+  const fato = (valor: Record<string, unknown>) => ({ chave: 'pr', fonte: 'gh', valor });
+  ok('fato.medido', fato({ numero: 7, estado: 'mergeado', branch: 'b', mergeado_em: '2026-11-18T12:00:00Z' }));
+  ok('fato.medido', fato({ numero: 7, estado: 'mergeado', branch: 'b' }));
+  ruim('fato.medido', fato({ numero: 7, estado: 'mergeado', branch: 'b', mergeado_em: 'ontem' }), /mergeado_em/);
 });
 
 // GM-14 T36 (FIEL-15, furo 3 e 10): `libera` opcional e booleano na decisão; `task.reaberta` da Sombra carrega o hash da decisão.

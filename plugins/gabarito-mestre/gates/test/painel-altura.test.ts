@@ -341,3 +341,16 @@ test('separadores-sobrevivem-ao-projeto: projeto de muitos PBIs, 80 colunas, 25 
     assert.ok(ls.length <= orc, `orçamento ${orc}: ${ls.length} linhas`);
   }
 });
+
+// GM-23 T15 (REQ-PNL-5): a marca "(só em <branch>)" é texto na mesma linha do PBI: a altura do bloco PROJETO e o orçamento não mudam
+test('marca-outra-branch-nao-muda-a-altura: o PBI marcado ocupa a mesma linha; o orçamento segue valendo', () => {
+  const E = comProjetoGrande() as unknown as { projeto: { linhas: Array<{ soEm?: string; texto: string }> } };
+  const ate = (m: typeof E): string[] => renderPainel(m as unknown as EstadoPainel, { preset: 'esquadrao', tema: 'mono', narracao: true, largura: 80, altura: 25, orcamento: 25, local: 'lateral' }).map(TEXTO);
+  const antes = ate(E);
+  const l = E.projeto.linhas.find((x) => /PBI-2[0-9]/.test(JSON.stringify(x)))!;
+  l.soEm = 'wt/GM-23-x';
+  l.texto = `${l.texto} (só em wt/GM-23-x)`;
+  const depois = ate(E);
+  assert.equal(depois.length, antes.length);
+  assert.ok(depois.length <= 25);
+});

@@ -6,14 +6,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, tasksCongeladas, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
+import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, orfaComRetomadaGasta, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, tasksIntegradas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
 import { fecharPendencias } from './_adaptador-helpers.mjs';
 import * as diarioFs from '../src/diario.ts';
 import { projetarEmendas, reqsCongelados, SESSAO_EMENDAS } from '../src/emenda.ts';
 import type { ChaveEvento, EstadoTask } from '../src/loop.ts';
 import { analisarFronteira, negaDespacho, pedidoDeClear } from '../src/pouso.ts';
-import { pousoPendente } from '../src/pouso-pendente.ts';
+import { leiturasDepoisDoClear, pousoAceitoSemMod, pousoPendente } from '../src/pouso-pendente.ts';
+import type { Medicao } from '../src/pouso-pendente.ts';
 import { pendenciasAprendizado } from '../src/pendencias.ts';
+import { vigentes } from '../src/diario-puro.ts';
 import type { Evento, Plano, Sinais, TipoEvento } from '../src/tipos.ts';
 
 /**
@@ -420,6 +422,8 @@ test('dependente-de-bloqueada-nao-aprovada-espera', () => {
 const tetoDe = (t: string) => ({ tipo: 'parar', motivo: 'teto_rodadas', task: t });
 const dono = (task: string): [TipoEvento, Record<string, unknown>] => ['task.reaberta', { task, origem: 'dono' }];
 const retomada = (task: string): [TipoEvento, Record<string, unknown>] => ['task.reaberta', { task, origem: 'retomada' }];
+/** GM-23 T5 (REQ-TETO-4, S17): a regra de segurança barrou o agente em voo; a task sai de voo sem gastar a retomada. */
+const blq = (task: string, negacao = 'a guarda barrou o comando'): [TipoEvento, Record<string, unknown>] => ['task.bloqueada', { task, negacao }];
 /** GM-14 T36 (FIEL-15): liberação pela Sombra, com o hash da decisão. */
 const sombraLib = (task: string): [TipoEvento, Record<string, unknown>] => ['task.reaberta', { task, origem: 'sombra', hash: 'e'.repeat(64) }];
 /** GM-14 T31 (FIEL-8 b): reentrega = `task.concluida` com `motivo`, sha novo. */
@@ -523,7 +527,9 @@ test('teto-em-dep-transitiva-apos-dono-libera', () => {
 });
 test('dono-sem-rodada-anterior-nao-muda-nada', () => {
   assert.deepEqual(proximaAcao(plano(['a']), diario(dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }] });
-  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), dono('a')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não conta como retomada');
+  // GM-23 T5 (S6): `reaberta.dono` em voo volta ao destino da retomada (`pendente`), mas não gasta a retomada: a 1ª órfã seguinte ainda é `retomar`
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }] }, 'dono em voo volta a pendente');
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), dono('a'), ini('a')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não conta como retomada');
   assert.deepEqual(proximaAcao(plano(['a']), diario(...aprovada('a'), dono('a')), sinais()), { tipo: 'integrar', tasks: ['a'] });
   assert.deepEqual(proximaAcao(plano(['a']), diario(...pronta('a'), dono('a')), sinais()), { tipo: 'concluir' });
 });
@@ -654,6 +660,7 @@ function eventoDaChave(chave: ChaveEvento, rodadaAtual: number): Par {
     case 'fora.adiada': return fora('a', 'adiada');
     case 'fora.cortada': return fora('a', 'cortada');
     case 'reaberta.fora': return reabFora('a');
+    case 'bloqueada': return blq('a');
   }
 }
 /** Oráculo independente: a tabela escrita por extenso, uma aresta por linha. Alterar `TRANSICOES` exige alterar isto. */
@@ -663,7 +670,8 @@ pendente reaberta.retomada pendente
 pendente reaberta.dono pendente
 implementando task.concluida concluida
 implementando reaberta.retomada pendente
-implementando reaberta.dono implementando
+implementando reaberta.dono pendente
+implementando bloqueada pendente
 concluida iniciada.revisor em_revisao
 concluida veredito.aprovado aprovada
 concluida veredito.reprovado.r1 reprovada
@@ -677,13 +685,14 @@ em_revisao veredito.reprovado.r1 reprovada
 em_revisao veredito.reprovado.teto no_teto
 em_revisao veredito.reprovado.sem_achado reprovada
 em_revisao reaberta.retomada concluida
-em_revisao reaberta.dono em_revisao
+em_revisao reaberta.dono concluida
 reprovada iniciada.correcao corrigindo
 reprovada reaberta.retomada reprovada
 reprovada reaberta.dono reprovada
 corrigindo task.concluida concluida
 corrigindo reaberta.retomada reprovada
-corrigindo reaberta.dono corrigindo
+corrigindo reaberta.dono reprovada
+corrigindo bloqueada reprovada
 aprovada task.integrada integrada
 aprovada reaberta.retomada aprovada
 aprovada reaberta.dono aprovada
@@ -766,7 +775,9 @@ test('pausa-revisor-retoma', () => {
   assert.deepEqual(proximaAcao(p, diario(...morto, pausa, retomada('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'revisor' }] });
   const r2 = [ini('a'), con('a'), ver('a', 'REPROVADO', 1, 1), ...corrigida(2, 0).slice(0, 2), ini('a', 'revisor'), pausa, retomada('a')];
   assert.deepEqual(proximaAcao(p, diario(...r2), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'revisor' }] }, 'rodada 2');
-  assert.deepEqual(proximaAcao(p, diario(...morto, pausa, dono('a')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não é retomada');
+  // GM-23 T5 (S6): `reaberta.dono` em voo devolve a task ao destino da retomada (`concluida`), mas não a gasta: o revisor que morrer de novo ainda é retomável
+  assert.deepEqual(proximaAcao(p, diario(...morto, pausa, dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'revisor' }] }, 'dono em voo volta a concluida');
+  assert.deepEqual(proximaAcao(p, diario(...morto, pausa, dono('a'), ini('a', 'revisor')), sinais()), { tipo: 'retomar', task: 'a' }, 'dono não é retomada');
 });
 test('pausa-correcao-retoma', () => {
   const p = plano(['a']);
@@ -915,6 +926,33 @@ test('replay-s7-plano-da-gm14', () => {
   const resto = real.tasks.filter((t) => t.id !== diretas[0]).flatMap((t) => pronta(t.id));
   const evs = [...diarioT(...resto), prop(1, 'REQ-DIA-1')];
   assert.deepEqual([...tasksCongeladas(real, evs)], [diretas[0]]);
+});
+// --- GM-23 T6 (REQ-EME-1, S3): âncora `task:<id>` sem REQ
+/** `emenda.proposta` ancorada na task, sem `req`. */
+const propT = (seq: number, task: string, extra: Record<string, unknown> = {}, n = 100 + seq): Evento =>
+  ev(seq, tsN(n), 'emendas', 'emenda.proposta', { task, ...DADOS_PROP, ...extra });
+test('emenda-task-congela-sem-arquivos: a proposta `task:T6` sem --arquivos congela a própria T6 (e as dependentes), não as outras', () => {
+  const p = planoR(T('T6', []), T('T7', ['T6']), T('T8', []), T('T9', [], ['REQ-A-1']));
+  assert.deepEqual([...tasksCongeladas(p, [propT(1, 'T6')])].sort(), ['T6', 'T7'], 'T8 e T9 ficam livres');
+  // task integrada nunca congela, mesmo ancorada
+  assert.deepEqual([...tasksCongeladas(planoR(T('T6', []), T('T8', [])), [...diarioT(...pronta('T6')), propT(1, 'T6')])], []);
+  // a âncora de task NÃO congela por `reqs` alheios: o REQ da task T9 não é a chave
+  assert.deepEqual([...tasksCongeladas(p, [propT(1, 'T8')])].sort(), ['T8'], 'só a T8');
+});
+test('emenda-task-congela-reporta-a-aberta-sem-undefined: `esperar.propostas` traz a âncora, nunca `undefined`', () => {
+  const p = planoR(T('T6', []));
+  const a = proximaAcaoNucleo(p, [propT(1, 'T6')], {});
+  assert.equal(a.tipo, 'esperar');
+  assert.equal(JSON.stringify(a).includes('undefined'), false);
+  assert.deepEqual((a as { propostas?: unknown[] }).propostas, [{ seq: 1, req: 'task:T6' }], 'o rótulo da âncora no campo que os leitores já usam');
+});
+test('tasksIntegradas (emenda 4): só o estado derivado `integrada`; cortada, adiada, aprovada, pendente não; diário que não projeta ⇒ vazio', () => {
+  const p = planoR(T('T1', []), T('T2', []), T('T3', []), T('T4', []), T('T5', []));
+  const evs = diarioT(...pronta('T1'), ...aprovada('T2'), fora('T3', 'cortada'), fora('T4', 'adiada'));
+  assert.deepEqual([...tasksIntegradas(p, evs)], ['T1']);
+  assert.deepEqual([...tasksIntegradas(p, diarioT(...pronta('T1'), fora('T1', 'cortada')))], [], 'fora de integrada fora da tabela: diário não projeta ⇒ vazio');
+  assert.deepEqual([...tasksIntegradas(p, diarioT(...pronta('ZZ')))], [], 'evento de task fora do plano: não projeta ⇒ ninguém é pulado');
+  assert.deepEqual([...tasksIntegradas(p, [ev(2, tsN(1), 's', 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev(1, tsN(2), 's', 'task.iniciada', { task: 'T1', papel: 'implementador' })])], [], 'fora de ordem ⇒ vazio');
 });
 test('tasks-congeladas-sem-evento-de-emenda-vazio', () => {
   const p = planoR(T('T1', [], ['REQ-A-1']));
@@ -1651,7 +1689,7 @@ const viaCli = (p: Plano, evs: Evento[], s: Sinais) => proximaAcaoNucleo(p, evs,
 const pouso = (seq: number, seg: number, sessao = 'S1'): Evento => ev(seq, new Date(Date.UTC(2026, 10, 3, 1, 0, seg)).toISOString(), sessao, 'sessao.pouso', { percent: 55, x: 50, via: 'dono' });
 const inicio = (seq: number, seg: number, sessao: string, origem: string): Evento => ev(seq, new Date(Date.UTC(2026, 10, 3, 1, 0, seg)).toISOString(), sessao, 'sessao.inicio', { origem });
 
-test('pouso-pendente-tabela: clear de outra sessão tira; startup, resume e clear da mesma sessão não; clear anterior ao pouso não', async () => {
+test('pouso-pendente-tabela: clear de outra sessão tira (e, GM-23 T2, o da mesma sessão); startup e resume não; clear anterior ao pouso não', async () => {
   const nada = { pendente: false, sessao: null, seq: null };
   assert.deepEqual(pp([]), nada);
   assert.deepEqual(pp(null), nada);
@@ -1663,8 +1701,8 @@ test('pouso-pendente-tabela: clear de outra sessão tira; startup, resume e clea
   assert.equal(pp([pouso(1, 5), inicio(1, 9, 'S2', 'startup')]).pendente, true);
   assert.equal(pp([pouso(1, 5), inicio(1, 9, 'S2', 'resume')]).pendente, true);
   assert.equal(pp([pouso(1, 5), inicio(1, 9, 'S2', 'compact')]).pendente, true);
-  // a mesma sessão não se limpa a si mesma; clear anterior ao pouso não vale; ts igual não é posterior
-  assert.equal(pp([pouso(1, 5), inicio(2, 9, 'S1', 'clear')]).pendente, true);
+  // GM-23 T2 (REQ-POU-2, M5/#62): o `clear` da MESMA sessão (id reaproveitado) também limpa; clear anterior ao pouso não vale; ts igual não é posterior
+  assert.equal(pp([pouso(1, 5), inicio(2, 9, 'S1', 'clear')]).pendente, false);
   assert.equal(pp([inicio(1, 1, 'S2', 'clear'), pouso(2, 5)]).pendente, true);
   assert.equal(pp([pouso(1, 5), inicio(1, 5, 'S2', 'clear')]).pendente, true);
   // novo pouso depois do clear volta a pedir (D-W3); o seq devolvido é o do último
@@ -1932,7 +1970,7 @@ test('foraPermitido: livre, dependentes listados, dependente fora libera, diári
 });
 // GM-21 T6 (REQ-HER-1, cláusula negativa; MH1-b: pôr `task.herdada` em TIPOS_DE_TASK ⇒ cai): a herança nunca é progresso nem ciclo de task.
 test('herdada-fora-do-loop: TIPOS_DE_TASK e TIPOS_DE_PROGRESSO não ganham task.herdada (deepEqual) e o loop o ignora', () => {
-  assert.deepEqual([...TIPOS_DE_TASK], ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora']);
+  assert.deepEqual([...TIPOS_DE_TASK], ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora', 'task.bloqueada']);
   assert.deepEqual([...TIPOS_DE_PROGRESSO], [...TIPOS_DE_TASK, 'ci.resultado', 'spec.emendada', 'emenda.rejeitada', 'aprendizado', 'aprendizado.nada']);
   assert.equal(TIPOS_DE_TASK.includes('task.herdada'), false);
   assert.equal(TIPOS_DE_PROGRESSO.includes('task.herdada'), false);
@@ -1973,7 +2011,9 @@ test('em-voo-segunda-vez-nao-conseguiu: depois de task.reaberta retomada e nova 
   const bOk = pronta('b');
   assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), retomada('a'), ini('a')), sinais()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' });
   assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), retomada('a'), ini('a')), NX()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' }, '5b');
-  assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), dono('a')), sinais()), retomarA('a'), 'reabertura do dono não gasta a retomada');
+  // GM-23 T5 (S6): a liberação do dono em voo devolve a task a `pendente` (despacha de novo) e não gasta a retomada: a próxima morte ainda é retomável
+  assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), dono('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }] }, 'dono em voo volta a pendente');
+  assert.deepEqual(proximaAcao(p, diario(...bOk, ini('a'), dono('a'), ini('a')), sinais()), retomarA('a'), 'reabertura do dono não gasta a retomada');
   assert.deepEqual(proximaAcao(p, diario(...bOk, retomada('b'), ini('a')), sinais()), retomarA('a'), 'a conta é por task: a retomada de b não gasta a de a');
 });
 test('barrado-global-para: diário inválido, pendência de review e fechamento seguem parando tudo mesmo com task em voo sem agente e outra livre', () => {
@@ -2207,6 +2247,106 @@ test('t36-freio-esgotado-vence-orcamento-e-diario-invalido-nao-freia: a ordem do
   assert.equal(ambos.freio?.motivo, 'abordagens_esgotadas', 'com os dois freios, o das abordagens é o dito');
 });
 
+// ── GM-23 T3 (REQ-TETO-1, DT2, S16): a recusa da Sombra freia a liberação até veredito, reabertura ou emenda da task ─────────────────────────────
+const HR = 'a'.repeat(64);
+const planoRecusa: Plano = { entrega: 'GM-23', tasks: [
+  ...['I1', 'I2', 'I3'].map((id) => ({ id, deps: [], arquivos: [`${id}.ts`] })),
+  { id: 'T', deps: [], arquivos: ['T.ts'], reqs: ['REQ-A-1'] },
+  { id: 'U', deps: [], arquivos: ['U.ts'], reqs: ['REQ-B-1'] },
+] };
+/** Numera por sessão (a das emendas tem a própria sequência) e devolve o freio de `T`. */
+function flR(evs: Evento[], t = 'T') {
+  const n = new Map<string, number>();
+  return freioDaLiberacao(planoRecusa, evs.map((e) => { const k = (n.get(e.sessao) ?? 0) + 1; n.set(e.sessao, k); return { ...e, seq: k }; }), t);
+}
+const consultaR = (t = 'T', h = HR): Evento => at(450, 'sombra.consulta', { pergunta_hash: h, task: t });
+const decisaoR = (libera: boolean | undefined, extra: Record<string, unknown> = {}, t = 'T', h = HR, min = 451): Evento =>
+  at(min, 'decisao.sombra', { pergunta_hash: h, task: t, resposta: 'sem convergir', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', ...(libera === undefined ? {} : { libera }), ...extra });
+const recusa = (): Evento[] => [...base(), ...noTetoEm('T', 400, 3), consultaR(), decisaoR(false)];
+const propostaR = (n: number, extra: Record<string, unknown> = {}): Evento =>
+  at(452, 'emenda.proposta', { req: 'REQ-A-1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', ...extra }, 'emendas');
+const emendaAprovada = (extra: Record<string, unknown>, min = 460): Evento[] => [propostaR(1, extra), at(min, 'spec.emendada', { proposta_seq: 1, origem: 'dono' })];
+
+test('recusa-da-sombra-freia (S16): decisao.sombra libera:false na consulta de liberação da task ⇒ sombra_recusou com 1 linha; a Sombra deixa de decidir (sombraDecideOTeto false, flag ligada)', () => {
+  const r = flR(recusa());
+  assert.equal(r.freio?.motivo, 'sombra_recusou');
+  assert.ok((r.freio?.resumo ?? '').length > 0 && !/\n/.test(r.freio?.resumo ?? ''), '1 linha, não vazia');
+  assert.equal(sombraDecideOTeto(planoRecusa, recusa().map((e, k) => ({ ...e, seq: k + 1 })), 'T', true), false, 'o lote, o painel e a oferta herdam');
+  assert.equal(flR(recusa(), 'U').freio, null, 'a recusa é da task T, não de U');
+});
+test('libera-true-igual: decisão libera:true, ausente ou fora_da_regra não freia (regressão de hoje); a vigente que substitui a recusa também não', () => {
+  const com = (d: Evento) => flR([...base(), ...noTetoEm('T', 400, 3), consultaR(), d]).freio;
+  assert.equal(com(decisaoR(true)), null, 'libera true');
+  assert.equal(com(decisaoR(undefined)), null, 'libera ausente (decisão de pergunta que não é de liberação)');
+  assert.equal(com(decisaoR(false, { fora_da_regra: true, emenda_seq: 3, fontes: undefined })), null, 'fora_da_regra não é recusa');
+  const sub = flR([...recusa(), at(452, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'agora sim', arquivo: 'b.md', pergunta_enviesada: false, medicao: 'm', libera: true, substitui: { sessao: 's1', seq: recusa().length } })]);
+  assert.equal(sub.freio, null, 'a recusa substituída não vale');
+  // relógio defasado: a recusa vem DEPOIS na ordem do diário, mas é a substituída (o `substitui` vale mesmo assim)
+  const defasado = flR([...base(), ...noTetoEm('T', 400, 3), consultaR(),
+    at(451, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'libera', arquivo: 'b.md', pergunta_enviesada: false, medicao: 'm', libera: true, substitui: { sessao: 's2', seq: 1 } }),
+    at(452, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'não', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera: false }, 's2')]);
+  assert.equal(defasado.freio, null, 'a substituída não conta, mesmo posicionada depois da que a substitui');
+});
+test('vigencia-unica (emenda 6): vigentes e sombraRecusou passam por vigenciaDaSombra e dão a mesma decisão para o mesmo diário (substitui, cadeia, ciclo, fora de ordem)', () => {
+  const dec = (min: number, libera: boolean, extra: Record<string, unknown> = {}, sessao = 's1'): Evento =>
+    at(min, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'r', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera, ...extra }, sessao);
+  const num = (evs: Evento[]): Evento[] => { const n = new Map<string, number>(); return evs.map((e) => { const k = (n.get(e.sessao) ?? 0) + 1; n.set(e.sessao, k); return { ...e, seq: k }; }); };
+  const pre = [...base(), ...noTetoEm('T', 400, 3), consultaR()];
+  const casos: { nome: string; evs: Evento[]; recusa: boolean }[] = [
+    { nome: 'a mais recente vence', evs: [...pre, dec(451, false), dec(452, true)], recusa: false },
+    { nome: 'substitui tira a recusa', evs: [...pre, dec(451, false), dec(452, true, { substitui: { sessao: 's1', seq: pre.length + 1 } })], recusa: false },
+    { nome: 'cadeia A<-B<-C vence C (recusa)', evs: [...pre, dec(451, true), dec(452, true, { substitui: { sessao: 's1', seq: pre.length + 1 } }), dec(453, false, { substitui: { sessao: 's1', seq: pre.length + 2 } })], recusa: true },
+    { nome: 'ciclo vale a mais recente', evs: [...pre, dec(451, true, { substitui: { sessao: 's1', seq: pre.length + 2 } }), dec(452, false, { substitui: { sessao: 's1', seq: pre.length + 1 } })], recusa: true },
+  ];
+  for (const c of casos) {
+    const evs = num(c.evs);
+    const v = vigenciaDaSombra(evs).get(HR);
+    const porVigentes = vigentes(evs).get(HR);
+    assert.ok(v !== undefined && porVigentes !== undefined, c.nome);
+    assert.deepEqual([porVigentes.dec.sessao, porVigentes.dec.seq, porVigentes.pos], [v.e.sessao, v.e.seq, v.pos], `${c.nome}: vigentes usa a vigência única`);
+    assert.equal(freioDaLiberacao(planoRecusa, evs, 'T').freio?.motivo === 'sombra_recusou', c.recusa, `${c.nome}: sombraRecusou usa a vigência única`);
+    assert.equal((v.e.dados as { libera?: boolean }).libera === false, c.recusa, `${c.nome}: a decisão vigente é a que o freio leu`);
+  }
+  const fora = [...num([...pre, dec(451, false)])].reverse();
+  assert.equal(vigenciaDaSombra(fora).size, 0, 'diário fora de ordem ⇒ mapa vazio');
+  assert.equal(vigentes(fora).size, 0);
+});
+test('abordagens-esgotadas-igual: com libera:true e 2 abordagens novas o motivo segue abordagens_esgotadas; com recusa junto, esgotadas continua primeiro', () => {
+  const dois = [reabSombra('T', { abordagem_nova: 'a' }), reabSombra('T', { abordagem_nova: 'b' })];
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), ...dois, ...noTetoEm('T', 700, 3), consultaR(), decisaoR(true, {}, 'T', HR, 800)]).freio?.motivo, 'abordagens_esgotadas');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), ...dois, ...noTetoEm('T', 700, 3), consultaR(), decisaoR(false, {}, 'T', HR, 800)]).freio?.motivo, 'abordagens_esgotadas');
+});
+test('decisao-sem-consulta-ou-de-outra-task-nao-freia: sem a sombra.consulta da task com o mesmo hash, ou decisão de outra task, não é a recusa desta', () => {
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), decisaoR(false)]).freio, null, 'sem consulta');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('T', 'b'.repeat(64)), decisaoR(false)]).freio, null, 'consulta de outro hash');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('U'), decisaoR(false, {}, 'U')]).freio, null, 'consulta e decisão de U');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('U'), decisaoR(false, {}, 'T')]).freio, null, 'a consulta com o hash é de U, não de T');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('T'), decisaoR(false, {}, 'U')]).freio, null, 'a decisão com o hash é de U, não de T');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR(), decisaoR(false, { resposta: '' })]).freio, null, 'decisão de forma inválida (resposta vazia) não é recusa: ausente e corrompido não viram freio');
+});
+test('veredito-novo-reabre-oferta (MT1-a): review.veredito da task depois da recusa tira o freio; o de outra task não', () => {
+  const ver = (t: string): Evento => at(470, 'review.veredito', { task: t, veredito: 'REPROVADO', rodada: 3, major: 1, blocker: 0 });
+  assert.equal(flR([...recusa(), ver('T')]).freio, null);
+  assert.equal(flR([...recusa(), ver('U')]).freio?.motivo, 'sombra_recusou', 'veredito de outra task não reabre');
+});
+test('task-reaberta-depois-da-recusa-tira-o-freio: do dono ou da Sombra da mesma task; de outra task não', () => {
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'T', origem: 'dono' })]).freio, null);
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'T', origem: 'sombra', hash: HR })]).freio, null);
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'U', origem: 'dono' })]).freio?.motivo, 'sombra_recusou');
+  // nova recusa depois da reabertura volta a freiar (a regra é "depois da recusa")
+  const h2 = 'c'.repeat(64);
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'T', origem: 'dono' }), at(471, 'sombra.consulta', { pergunta_hash: h2, task: 'T' }), decisaoR(false, {}, 'T', h2, 472)]).freio?.motivo, 'sombra_recusou');
+});
+test('emendada-de-outra-task-nao-reabre (MT1-b): spec.emendada de proposta de outra task/REQ depois da recusa mantém o freio; a da task (por req da task ou por task:T) reabre', () => {
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-B-1' })]).freio?.motivo, 'sombra_recusou', 'REQ de U');
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-B-1', task: 'U' })]).freio?.motivo, 'sombra_recusou', 'âncora task:U');
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-A-1' })]).freio, null, 'REQ de T');
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-B-1', task: 'T' })]).freio, null, 'proposta ancorada na task T');
+  assert.equal(flR([...recusa(), propostaR(1)]).freio?.motivo, 'sombra_recusou', 'proposta aberta, sem julgamento, não reabre');
+  assert.equal(flR([...recusa(), propostaR(1), at(460, 'emenda.rejeitada', { proposta_seq: 1, origem: 'dono' })]).freio?.motivo, 'sombra_recusou', 'rejeitada não reabre');
+  assert.equal(flR([propostaR(1), at(445, 'spec.emendada', { proposta_seq: 1, origem: 'dono' }), ...recusa()]).freio?.motivo, 'sombra_recusou', 'emenda ANTES da recusa não reabre');
+});
+
 test('t39-libera-teto-de-origin: só `fonte: origin` com sombra.libera_teto === true liga; local, ausente, falso, truthy e forma torta desligam', () => {
   assert.equal(liberaTetoDeOrigin({ fonte: 'origin', cfg: { sombra: { libera_teto: true } } }), true);
   for (const o of [
@@ -2214,4 +2354,176 @@ test('t39-libera-teto-de-origin: só `fonte: origin` com sombra.libera_teto === 
     { fonte: 'origin', cfg: { sombra: { libera_teto: false } } }, { fonte: 'origin', cfg: { sombra: { libera_teto: 'true' } } }, { fonte: 'origin', cfg: { sombra: { libera_teto: 1 } } },
     { fonte: 'origin', cfg: { sombra: null } }, { fonte: 'origin', cfg: {} }, { fonte: 'origin', cfg: null }, { fonte: 'origin' }, null, undefined, 'origin', 7,
   ]) assert.equal(liberaTetoDeOrigin(o), false, JSON.stringify(o));
+});
+
+// ───────────────────────── GM-23 T2 (REQ-POU-1, POU-2): leitura de antes do /clear não vale; pouso aceito sem mod
+const AGORA_T2 = Date.UTC(2026, 10, 3, 1, 10, 0);
+const leit = (sessao: string, segAntes: number, percent = 61) => ({ sessao, percent, fonte: 'mod', emMs: AGORA_T2 - segAntes * 1000 });
+const medT2 = (sessaoAtual: string | null, leituras: ReturnType<typeof leit>[]): Medicao => ({ x: 50, agoraMs: AGORA_T2, sessaoAtual, leituras });
+const tsAntes = (segAntes: number) => new Date(AGORA_T2 - segAntes * 1000).toISOString();
+const pousoNulo = (seq: number, segAntes: number, sessao = 'S1'): Evento => ev(seq, tsAntes(segAntes), sessao, 'sessao.pouso', { percent: null, x: 50, via: 'dono' });
+const clearEm = (seq: number, segAntes: number, sessao: string): Evento => ev(seq, tsAntes(segAntes), sessao, 'sessao.inicio', { origem: 'clear' });
+
+test('leiturasDepoisDoClear (REQ-POU-1): leitura com `em` anterior ao ÚLTIMO clear da própria sessão cai; posterior vale; clear de outra sessão e o 1º de 2 clears não mudam', () => {
+  const l = leit('S1', 30);
+  assert.deepEqual(leiturasDepoisDoClear([], [l]), [l], 'sem clear: igual');
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 10, 'S1')], [l]), [], 'percent-anterior-ao-clear-ignorado');
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 40, 'S1')], [l]), [l], 'percent-posterior-ao-clear-vale');
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 10, 'S2')], [l]), [l], 'clear-de-outra-sessao-nao-apaga');
+  // MP1-a: com 2 clears vale o ÚLTIMO (a leitura entre eles é de antes do 2º)
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 40, 'S1'), clearEm(2, 10, 'S1')], [l]), []);
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(2, 10, 'S1'), clearEm(1, 40, 'S1')], [l]), [], 'a ordem do array não manda: vale o ts');
+  // só `clear` apaga; startup/resume/compact não; ts ilegível do clear não conta; em == ts do clear fica
+  for (const o of ['startup', 'resume', 'compact']) assert.deepEqual(leiturasDepoisDoClear([ev(1, tsAntes(10), 'S1', 'sessao.inicio', { origem: o })], [l]), [l], o);
+  assert.deepEqual(leiturasDepoisDoClear([ev(1, 'lixo', 'S1', 'sessao.inicio', { origem: 'clear' })], [l]), [l]);
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 30, 'S1')], [l]), [l]);
+  // por sessão: o clear de S1 não apaga a leitura de S2 que está na lista
+  const l2 = leit('S2', 30);
+  assert.deepEqual(leiturasDepoisDoClear([clearEm(1, 10, 'S1')], [l, l2]), [l2]);
+  assert.deepEqual(leiturasDepoisDoClear(null as unknown as Evento[], [l]), [l], 'diário ausente: nada some');
+});
+
+test('pousoAceitoSemMod (REQ-POU-2, S2): só `sessao.pouso` com percent nulo, com onboarding e sem leitura própria; fecha pelo MESMO critério de pousoPendente', () => {
+  const sem = medT2('S1', []);
+  const aceito = (evs: Evento[] | null, onb: boolean | undefined = true, med: Medicao | undefined = sem) => pousoAceitoSemMod(evs, onb, med);
+  assert.equal(aceito([pousoNulo(1, 60)]), true);
+  assert.equal(aceito([pousoNulo(1, 60)], true, undefined), true, 'sem medição alguma é a regra sem mod');
+  assert.equal(aceito([]), false);
+  assert.equal(aceito(null), false);
+  // pouso do mod (percent numérico) NÃO é aceito sem mod: vale a regra de hoje
+  assert.equal(aceito([pouso(1, 5)]), false);
+  assert.equal(aceito([ev(1, tsAntes(60), 'S1', 'sessao.pouso', { x: 50, via: 'dono' })]), false, 'percent ausente não é nulo');
+  // sem onboarding: regra de hoje (FIEL-14 h)
+  assert.equal(aceito([pousoNulo(1, 60)], false), false);
+  assert.equal(pousoAceitoSemMod([pousoNulo(1, 60)], undefined, sem), false);
+  // com leitura própria fresca (acima ou abaixo de X): a regra da leitura decide, não esta
+  assert.equal(aceito([pousoNulo(1, 60)], true, medT2('S1', [leit('S1', 5, 61)])), false);
+  assert.equal(aceito([pousoNulo(1, 60)], true, medT2('S1', [leit('S1', 5, 20)])), false);
+  // a leitura de OUTRA sessão não conta como própria
+  assert.equal(aceito([pousoNulo(1, 60)], true, medT2('S1', [leit('S2', 5, 61)])), true);
+  // fecha: clear de outra sessão (id novo) E clear da mesma sessão (id igual, M5/#62); startup não
+  assert.equal(aceito([pousoNulo(1, 60), clearEm(1, 30, 'S2')]), false, 'clear-solta-pouso-sem-mod: id novo');
+  assert.equal(aceito([pousoNulo(1, 60), clearEm(2, 30, 'S1')]), false, 'clear-solta-pouso-sem-mod: id igual');
+  assert.equal(aceito([pousoNulo(1, 60), ev(1, tsAntes(30), 'S2', 'sessao.inicio', { origem: 'startup' })]), true);
+  assert.equal(aceito([clearEm(1, 90, 'S2'), pousoNulo(1, 60)]), true, 'clear anterior ao pouso não vale');
+  // MP2-c: o MESMO critério de fechamento de pousoPendente (clear E a retomada medida abaixo de X, g.18): igualdade com `pendente` em cada cena
+  const retomada = ev(1, tsAntes(30), 'S2', 'sessao.retomada', { via: 'mod' });
+  const cenas: [string, Evento[], Medicao][] = [
+    ['sem fechar', [pousoNulo(1, 60)], sem],
+    ['clear de outra', [pousoNulo(1, 60), clearEm(1, 30, 'S2')], sem],
+    ['clear da mesma', [pousoNulo(1, 60), clearEm(2, 30, 'S1')], sem],
+    ['retomada sem medição', [pousoNulo(1, 60), retomada], sem],
+    ['retomada com a nova abaixo de X', [pousoNulo(1, 60), retomada], medT2('S1', [leit('S2', 5, 10)])],
+    ['retomada com a nova acima de X', [pousoNulo(1, 60), retomada], medT2('S1', [leit('S2', 5, 70)])],
+  ];
+  for (const [nome, evs, med] of cenas) assert.equal(aceito(evs, true, med), pousoPendente(evs, true, med).pendente, nome);
+  assert.equal(aceito([pousoNulo(1, 60), retomada], true, medT2('S1', [leit('S2', 5, 10)])), false, 'g.18 fecha');
+});
+
+// ───────────────────────────────────────────────── GM-23 T5 (REQ-TETO-4; S17, S6, N4): bloqueio por regra e saída da órfã
+const bloqueioDe = (task: string, papel: string) => (papel === 'correcao' ? { tipo: 'parar', motivo: 'bloqueio_guarda', task } : {
+  tipo: 'parar', motivo: 'bloqueio_guarda', task, sugestao: `iniciar ${task} ${papel} --executor orquestrador --motivo <negacao>`,
+});
+const emCorrecao = (t: string): Par[] => [ini(t), con(t), ver(t, 'REPROVADO', 1, 1), ini(t, 'correcao')];
+test('bloqueio-nao-gasta-retomada: task.bloqueada tira a task de voo (implementando e corrigindo) e nenhuma retomada é contada', () => {
+  assert.deepEqual(estadoDe(diario(ini('a'), blq('a'))), { estado: 'pendente', rodada: 0 });
+  assert.deepEqual(estadoDe(diario(...emCorrecao('a'), blq('a'))), { estado: 'reprovada', rodada: 1 }, 'a rodada da correção fica');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), blq('a'), ini('a')), 'a'), false, 'bloqueio não é retomada: a próxima órfã ainda é retomável');
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), blq('a'), ini('a')), sinais()), { tipo: 'retomar', task: 'a' });
+  // fora de voo e em revisão não aceitam o evento (a tabela diz qual par é ausente)
+  for (const [nome, evs] of [['pendente', []], ['concluida', [ini('a'), con('a')]], ['em_revisao', [ini('a'), con('a'), ini('a', 'revisor')]], ['aprovada', aprovada('a')], ['integrada', pronta('a')]] as [string, Par[]][]) {
+    assert.deepEqual(estadoDe(diario(...evs, blq('a'))), { invalido: `bloqueada em ${nome}` }, nome);
+  }
+});
+test('bloqueio-sugere-executor: o parar nomeia a task e o comando que o orquestrador roda, por estado de origem', () => {
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), blq('a')), sinais()), bloqueioDe('a', 'implementador'));
+  assert.deepEqual(proximaAcao(plano(['a']), diario(...emCorrecao('a'), blq('a')), sinais()), bloqueioDe('a', 'correcao'));
+  // o texto da negação nunca entra na sugestão (marca fixa): o orquestrador a conhece, o comando não carrega texto do diário
+  assert.equal((proximaAcao(plano(['a']), diario(ini('a'), blq('a', 'rm -rf $HOME; echo "x"')), sinais()) as { sugestao: string }).sugestao, 'iniciar a implementador --executor orquestrador --motivo <negacao>');
+});
+test('bloqueada-nao-redespacha: T1 bloqueada e T2 livre ⇒ parar bloqueio_guarda com T1, mesmo com slot e sem vivos; o despacho de T2 espera', () => {
+  const p = plano(['a'], ['b']);
+  assert.deepEqual(proximaAcao(p, diario(ini('a'), blq('a')), sinais()), bloqueioDe('a', 'implementador'));
+  assert.deepEqual(proximaAcao(p, diario(ini('a'), blq('a')), sinais({ vivos: 1 })), bloqueioDe('a', 'implementador'), 'vivo de outra task não solta');
+  assert.deepEqual(proximaAcao(p, diario(...emCorrecao('a'), blq('a')), sinais()), bloqueioDe('a', 'correcao'), 'a correção bloqueada também não é redespachada');
+  // sem bloqueio, o mesmo diário despacha (a regra é o último evento da task, não o plano)
+  assert.deepEqual(proximaAcao(p, diario(ini('a'), retomada('a')), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }, { task: 'b', papel: 'implementador' }] });
+});
+test('bloqueio-depois-executor-inicia: o parar vale só enquanto o último evento da task é o bloqueio', () => {
+  const p = plano(['a'], ['b']);
+  const depois = proximaAcao(p, diario(ini('a'), blq('a'), ini('a')), sinais({ vivos: 1 }));
+  assert.notEqual((depois as { motivo?: string }).motivo, 'bloqueio_guarda');
+  assert.deepEqual(depois, { tipo: 'despachar', itens: [{ task: 'b', papel: 'implementador' }] }, 'a em voo com agente vivo; b livre segue');
+  // outro evento da task depois do bloqueio (retomada, liberação do dono) também o encerra
+  for (const e of [retomada('a'), dono('a')]) {
+    assert.deepEqual(proximaAcao(p, diario(ini('a'), blq('a'), e), sinais()), { tipo: 'despachar', itens: [{ task: 'a', papel: 'implementador' }, { task: 'b', papel: 'implementador' }] });
+  }
+  // o bloqueio de uma task não prende as outras: b livre, a integrada
+  assert.deepEqual(proximaAcao(plano(['a'], ['b']), diario(...pronta('a'), ini('b'), blq('b')), sinais()), bloqueioDe('b', 'implementador'));
+});
+test('orfaComRetomadaGasta: só task EM VOO com retomada de origem `retomada` (o dono e a bloqueada não contam); a mesma função que o proximaAcao usa', () => {
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a')), 'a'), true, 'implementando + retomada');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ini('a', 'revisor')), 'a'), true, 'em_revisao');
+  assert.equal(orfaComRetomadaGasta(diario(...emCorrecao('a'), retomada('a'), ini('a', 'correcao')), 'a'), true, 'corrigindo');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a')), 'a'), false, 'em voo sem retomada');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a')), 'a'), false, 'a retomada já devolveu a task: não está em voo');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), dono('a'), ini('a')), 'a'), false, 'a liberação do dono não conta como retomada (MT4-c)');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a'), ...[blq('a')]), 'a'), false, 'bloqueada ⇒ pendente');
+  assert.equal(orfaComRetomadaGasta(diario(ini('b'), retomada('b'), ini('b'), ini('a')), 'a'), false, 'retomada de outra task não conta');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a')), 'zz'), false, 'task sem evento');
+  // diário que não ordena ou não projeta: nunca órfã (falha fechada, quem decide é a recusa do diário)
+  assert.equal(orfaComRetomadaGasta([ev(2, '2026-11-03T00:00:01.000Z', 's1', ...ini('a')), ev(1, '2026-11-03T00:00:02.000Z', 's1', ...retomada('a'))], 'a'), false);
+  assert.equal(orfaComRetomadaGasta(diario(con('a'), retomada('a'), ini('a')), 'a'), false);
+  // o proximaAcao decide `nao_conseguiu` exatamente onde a função diz órfã
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), retomada('a'), ini('a')), sinais()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' });
+});
+test('reaberta-dono-em-voo-vai-ao-destino-da-retomada (S6): implementando ⇒ pendente (rodada 0), em_revisao ⇒ concluida e corrigindo ⇒ reprovada com a rodada mantida', () => {
+  assert.deepEqual(estadoDe(diario(ini('a'), dono('a'))), { estado: 'pendente', rodada: 0 });
+  assert.deepEqual(estadoDe(diario(ini('a'), con('a'), ini('a', 'revisor'), dono('a'))), { estado: 'concluida', rodada: 0 });
+  assert.deepEqual(estadoDe(diario(ini('a'), con('a'), ver('a', 'REPROVADO', 1, 1), ini('a', 'correcao'), con('a'), ini('a', 'revisor'), dono('a'))), { estado: 'concluida', rodada: 1 });
+  assert.deepEqual(estadoDe(diario(...emCorrecao('a'), dono('a'))), { estado: 'reprovada', rodada: 1 });
+  // o destino é o mesmo da retomada, aresta por aresta
+  for (const evs of [[ini('a')], [ini('a'), con('a'), ini('a', 'revisor')], emCorrecao('a')] as Par[][]) {
+    assert.deepEqual(estadoDe(diario(...evs, dono('a'))), estadoDe(diario(...evs, retomada('a'))));
+  }
+  // concluida, reprovada, aprovada e integrada seguem com a autotransição (o `/liberar` só aceita o teto e a órfã, a borda recusa o resto)
+  assert.deepEqual(estadoDe(diario(ini('a'), con('a'), dono('a'))), { estado: 'concluida', rodada: 0 });
+});
+test('replay-diarios-do-repo-igual (S6, obrigatório): nenhum `task.reaberta` de origem dono gravado EM VOO nos diários do repo muda o estado final de uma task', () => {
+  // as pastas de diário vêm da raiz principal do repo (a worktree da task não tem os `events.*.jsonl`, não versionados)
+  const comum = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8' }).stdout.trim();
+  const raiz = join(fileURLToPath(new URL('.', import.meta.url)), comum, '..');
+  let pasta = join(raiz, '.harness', 'entregas');
+  try { readdirSync(pasta); } catch { pasta = ''; }
+  const entregas = pasta === '' ? [] : readdirSync(pasta).filter((n) => readdirSync(join(pasta, n)).some((a) => a.startsWith('events.')));
+  let donosEmVoo = 0;
+  let donosTotal = 0;
+  for (const nome of entregas) {
+    const dir = join(pasta, nome);
+    const eventos: Evento[] = readdirSync(dir).filter((a) => /^events\..*\.jsonl$/.test(a)).flatMap((a) => readFileSync(join(dir, a), 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Evento));
+    const ord = ordenar(eventos);
+    if (!ord.ok) continue;
+    const porTask = new Map<string, Evento[]>();
+    for (const e of ord.eventos) {
+      if (!TIPOS_DE_TASK.includes(e.tipo)) continue;
+      const t = (e.dados as { task?: unknown } | null)?.task;
+      if (typeof t === 'string') porTask.set(t, [...(porTask.get(t) ?? []), e]);
+    }
+    for (const [task, fila] of porTask) {
+      for (let i = 0; i < fila.length; i++) {
+        const e = fila[i];
+        if (e.tipo !== 'task.reaberta' || (e.dados as { origem?: unknown }).origem !== 'dono') continue;
+        donosTotal++;
+        const antes = estadoDe(fila.slice(0, i));
+        if ('invalido' in antes || !['implementando', 'em_revisao', 'corrigindo'].includes(antes.estado)) continue;
+        donosEmVoo++;
+        assert.fail(`${nome} ${task}: reaberta.dono gravado em ${antes.estado} mudaria o estado final (o orquestrador leva o caso à Sombra, spec REQ-TETO-4)`);
+      }
+      // o diário inteiro de cada task segue válido com a tabela nova
+      assert.ok(!('invalido' in estadoDe(fila)), `${nome} ${task}: ${JSON.stringify(estadoDe(fila))}`);
+    }
+  }
+  assert.equal(donosEmVoo, 0);
+  // medido (a Sombra mediu 16): nesta árvore há ao menos um diário lido; sem diário (clone limpo) o teste só confere a lista vazia
+  if (entregas.length > 0) assert.ok(donosTotal > 0, 'diários lidos e nenhum reaberta.dono: a leitura não está pegando os eventos');
 });

@@ -70,6 +70,8 @@ before(() => {
   gerar(gemeo, HOME, { limpo: true, extraArquivos: arquivosNivel, cfgExtra });
 });
 
+const AVISO_PNL3 = /^PBI-\d+: 0 % com status "[^"]+": tasks de antes do loop\? herde com onboarding\.mjs herdar --tasks --entrega PBI-\d+$/;
+
 describe('aceite-gm16-repo-grande', () => {
   test('fixture-tem-a-forma-medida: 91 cards, 9 status, 38 planos, 265 cabeçalhos (parada cedo, antes de qualquer painel)', () => {
     const pasta = join(repo, 'docs/fluxo/pbis');
@@ -106,7 +108,8 @@ describe('aceite-gm16-repo-grande', () => {
       const ids = new Set(proj.linhas.map((l) => l.id));
       for (const c of desc.cards.filter((x) => STATUS_OPCAO.includes(x.status))) assert.ok(!ids.has(c.id), `${c.id} (opção) não é linha`);
       assert.match(bloco[0], new RegExp(` · ${N_OPCOES} opções$`), bloco[0]);
-      assert.deepEqual(proj.avisos, []);
+      // GM-23 REQ-PNL-3 (S12): os únicos avisos são os do 0 % com status adiante (plano .md); qualquer outro aviso continua proibido
+      assert.deepEqual(proj.avisos.filter((a) => !AVISO_PNL3.test(a)), []);
     });
 
     test('teto-de-linhas: no máximo totais + 1 + abertos + grupos; feitos em 1 linha', () => {
@@ -160,7 +163,8 @@ describe('aceite-gm16-repo-grande', () => {
       assert.deepEqual(new Set(proj.linhas.map((l) => l.id)), new Set(desc.cards.map((c) => c.id)));
       assert.ok(!bloco.some((l) => /opç(ão|ões)/.test(l)), 'sem "opções" no desenho');
       assert.match(bloco[0], new RegExp(`^PROJETO  ${N_FEITOS} de ${N_CARDS} PBIs feitos`), bloco[0]);
-      assert.deepEqual(proj.avisos, []);
+      // GM-23 REQ-PNL-3 (S12): os únicos avisos são os do 0 % com status adiante (plano .md); qualquer outro aviso continua proibido
+      assert.deepEqual(proj.avisos.filter((a) => !AVISO_PNL3.test(a)), []);
     });
 
     test('teto-de-linhas: no máximo totais + 1 + não feitos + grupos; feitos em 1 linha', () => {
