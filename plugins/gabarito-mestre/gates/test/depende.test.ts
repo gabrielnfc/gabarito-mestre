@@ -625,6 +625,17 @@ test('lote-vazio-sem-item: sem teto, sem emenda, diário conhecido e autonomia d
   assert.deepEqual(motivos(dependeDe(APROVADA, expandir([]), [], OK, false, GIT, [])), ['nada depende de você']);
 });
 
+test('depende-apos-recusa-lista-dono (REQ-TETO-1, S16): com libera_teto ligado, a task no teto cuja liberação a Sombra recusou entra no lote do dono, com o resumo do freio e o /liberar; veredito ou reabertura depois devolve à Sombra; a recusa de outra task não conta', () => {
+  const recusa: C[] = [{ t: 'sombra.consulta', d: { pergunta_hash: hash, task: 'T1' } }, { t: 'decisao.sombra', d: { pergunta_hash: hash, task: 'T1', resposta: 'não', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera: false } }];
+  const lote = loteDoDono(PLANO_LOTE, expandir([...noTeto('T1'), ...recusa]), CFG_LIGADA);
+  assert.deepEqual(lote.map((i) => i.acoes.map((a) => a.comando)), [['/gabarito-mestre:liberar T1']]);
+  assert.match(lote[0].motivo, /decidir a T1: chegou ao limite de revisões \(.*Sombra recusou/);
+  // o painel (dependeDe) mostra o mesmo item
+  assert.ok(dependeDe(APROVADA, expandir([...noTeto('T1'), ...recusa]), [], OK, false, GIT, lote).some((i) => i.acoes.some((a) => a.comando === '/gabarito-mestre:liberar T1')));
+  assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([...noTeto('T1'), ...recusa, { t: 'review.veredito', d: { task: 'T1', veredito: 'REPROVADO', rodada: 3, major: 1, blocker: 0 } }]), CFG_LIGADA), [], 'veredito novo: a Sombra volta a decidir');
+  assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([...noTeto('T2'), ...recusa]), CFG_LIGADA), [], 'a recusa é de T1; T2 no teto segue com a Sombra');
+});
+
 test('lote-teto-so-nos-freios: com libera_teto a Sombra decide (liberada antes pelo dono ou por ela não gasta nada: sem limite numérico); só flag desligada ou freio ⇒ dono (GM-15 T36, emenda 22 l.4)', () => {
   const sem = { ...CFG_LIGADA };
   assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, expandir(noTeto('T1')), sem)), []);

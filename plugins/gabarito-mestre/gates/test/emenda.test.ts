@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { quemRedigeNaAncora, projetarEmendas, fecharJulgamentos, versaoDoReq, reqsCongelados, escopoDaTask, validarProposta, validarJulgamento, pontaDaSpec, shaAceito, validarAplicacao, SESSAO_EMENDAS } from '../src/emenda.ts';
+import { daAncora, quemRedigeNaAncora, projetarEmendas, fecharJulgamentos, versaoDoReq, reqsCongelados, escopoDaTask, validarProposta, validarJulgamento, pontaDaSpec, shaAceito, validarAplicacao, SESSAO_EMENDAS } from '../src/emenda.ts';
 import type { EstadoEmendas } from '../src/emenda.ts';
 import { normalizarCaminho, validarPlano } from '../src/plano.ts';
 import type { Evento, Plano } from '../src/tipos.ts';
@@ -460,4 +460,15 @@ test('validarAplicacao-desfazer: a emenda aplicada e revertida pelo dono aceita 
   assert.deepEqual(validarAplicacao([aprovadaSpec(1), prop(1), prop(2), aprova('sombra', 1, 1, 'sombra'), rejeita('dono', 2, 1, 'dono')], 1), { ok: false, motivo: 'emenda_nao_aprovada' }, 'revertida mas nunca aplicada');
   // a emenda aprovada e aplicada segue recusada na 2ª aplicação (ja_aplicada), como antes
   assert.deepEqual(validarAplicacao(aplicadaB(), 1), { ok: false, motivo: 'ja_aplicada' });
+});
+
+test('daAncora (GM-23 T3, N2): a proposta é da task pela âncora de task ou pelo REQ entre os reqs dela; req ausente nunca casa; outra task e outro REQ não', () => {
+  assert.equal(daAncora({ req: 'REQ-A-1' }, 'T', ['REQ-A-1']), true, 'REQ da task');
+  assert.equal(daAncora({ req: 'REQ-B-1', task: 'T' }, 'T', ['REQ-A-1']), true, 'âncora na task');
+  assert.equal(daAncora({ task: 'T' }, 'T', []), true, 'âncora na task, sem req');
+  assert.equal(daAncora({ req: 'REQ-B-1', task: 'U' }, 'T', ['REQ-A-1']), false, 'outra task e outro REQ');
+  assert.equal(daAncora({ req: 'REQ-B-1' }, 'T', ['REQ-A-1']), false, 'outro REQ');
+  assert.equal(daAncora({ task: 'U' }, 'T', ['REQ-A-1']), false, 'task de outro, sem req');
+  assert.equal(daAncora({}, 'T', ['REQ-A-1']), false, 'nada');
+  assert.equal(daAncora({ req: 'REQ-A-1' }, 'T', []), false, 'task sem reqs');
 });

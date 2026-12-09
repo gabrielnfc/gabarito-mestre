@@ -217,8 +217,9 @@ describe('T36: a Sombra libera o teto', () => {
       comLibera(amb);
       aoTeto(amb);
       const h = sombraDecide(amb, 'T1', extra);
-      const r = recusa(amb, 'T1', h, 'sombra_nao_liberou');
-      assert.match(r.j.mensagem, extra.libera === false ? /libera false/ : /libera ausente/);
+      // GM-23 T3 (S16): a decisão `libera: false` na consulta de liberação já é o freio `sombra_recusou` (a regra única `freioDaLiberacao`, que vem antes); `libera` ausente segue `sombra_nao_liberou`
+      const r = recusa(amb, 'T1', h, extra.libera === false ? 'sombra_recusou' : 'sombra_nao_liberou');
+      assert.match(r.j.mensagem, extra.libera === false ? /Sombra recusou a liberação/ : /libera ausente/);
       assert.ok(achadosNoLugar(amb), 'achados no lugar');
       assert.deepEqual(estadoT(amb), { estado: 'no_teto', rodada: 2 });
     });
@@ -382,7 +383,7 @@ describe('T36: a Sombra libera o teto', () => {
     const a = amb.eventos().filter((e) => e.tipo === 'decisao.sombra').at(-1);
     const sub = sombra(amb, ['registrar', h, respostaJson(amb, { ...BOA, texto: 'mudei de ideia', libera: false, substitui: { sessao: a.sessao, seq: a.seq } })]);
     assert.equal(sub.rc, 0, sub.out);
-    assert.match(recusa(amb, 'T1', h, 'sombra_nao_liberou').j.mensagem, /libera/);
+    assert.match(recusa(amb, 'T1', h, 'sombra_recusou').j.mensagem, /recusou/); // GM-23 T3 (S16): a vigente libera:false é o freio sombra_recusou
     // libera false substituída por libera true ⇒ libera
     const amb2 = ambReq();
     comLibera(amb2);

@@ -5,8 +5,8 @@
 
 // O mod carrega `dist/loop.js` como módulo de hook: só import relativo e, no fecho inteiro, nenhum módulo embutido do Node (por isso `plano.ts` normaliza caminho por conta própria).
 // A projeção das propostas abertas é UMA só, a de `emenda.ts`; `emenda.ts` importa `ordenar` daqui (ciclo medido nos runners).
-import { escopoDaTask, projetarEmendas } from './emenda.js';
-import { MOTIVOS_REENTREGA, PAPEIS } from './formas.js';
+import { daAncora, escopoDaTask, fecharJulgamentos, projetarEmendas } from './emenda.js';
+import { formaInvalida, MOTIVOS_REENTREGA, PAPEIS } from './formas.js';
 import { pendenciasAprendizado } from './pendencias.js';
                                                                                          
 
@@ -568,7 +568,47 @@ function tokensDaTask(eventos          , task        )                {
   return total;
 }
 
-                                                                                                          
+/**
+ * GM-23 T3 (REQ-TETO-1, DT2, S16): a Sombra recusou a liberação da task e nada mudou depois. A recusa é uma `decisao.sombra` VIGENTE (a substituída não conta) com `libera: false`,
+ * da task, sem `fora_da_regra`, de um hash que tem `sombra.consulta` da task. Ela vale até o próximo `review.veredito` ou `task.reaberta` da task, ou `spec.emendada` de proposta da task
+ * (`daAncora` sobre os `reqs` dela), na ordem do diário. Puro sobre `evs` (já ordenados); a vigência repete a de `diario-puro.ts` (importá-lo daqui fecharia um ciclo de módulos).
+ */
+function sombraRecusou(plano       , evs          , task        )          {
+  const reqs = (plano?.tasks ?? []).find((t) => t.id === task)?.reqs ?? [];
+  const ehObj = (x         )                               => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const consultados = new Set        ();
+  const porHash = new Map                                      ();
+  let reabre = -1;
+  evs.forEach((e, pos) => {
+    if (!ehObj(e) || !ehObj(e.dados)) return;
+    if (e.tipo === 'sombra.consulta' && e.dados.task === task && formaInvalida(e.tipo, e.dados) === null) consultados.add(e.dados.pergunta_hash          );
+    else if (e.tipo === 'decisao.sombra' && formaInvalida(e.tipo, e.dados) === null) {
+      const h = e.dados.pergunta_hash          ;
+      porHash.set(h, [...(porHash.get(h) ?? []), { e, pos }]);
+    } else if ((e.tipo === 'review.veredito' || e.tipo === 'task.reaberta') && e.dados.task === task) reabre = pos;
+  });
+  const aprovadas = new Map(projetarEmendas(evs).aprovadas.map((p) => [p.seq, p]));
+  for (const [seq, f] of fecharJulgamentos(evs)) {
+    const p = aprovadas.get(seq);
+    if (f.aprova && p !== undefined && daAncora(p, task, reqs)) reabre = Math.max(reabre, evs.indexOf(f.evento));
+  }
+  for (const [h, lista] of porHash) {
+    if (!consultados.has(h)) continue;
+    const substituidas = new Set        ();
+    for (const { e } of lista) {
+      const s = (e.dados                                                   ).substitui;
+      const alvo = s === undefined ? undefined : lista.find((c) => c.e.sessao === s.sessao && c.e.seq === s.seq);
+      if (alvo !== undefined && alvo.e !== e) substituidas.add(alvo.e);
+    }
+    const livres = lista.filter((c) => !substituidas.has(c.e));
+    const v = (livres.length > 0 ? livres : lista).at(-1)                              ;
+    const d = v.e.dados                           ;
+    if (d.task === task && d.libera === false && d.fora_da_regra !== true && v.pos > reabre) return true;
+  }
+  return false;
+}
+
+                                                                                                                             
 
 /**
  * Os freios da liberação pela Sombra, a regra ÚNICA do `liberar --origem sombra`, do `proxima` e do lote do dono (emendas 22 l.3 e 24 m.2), puros sobre o diário:
@@ -590,6 +630,9 @@ export function freioDaLiberacao(plano       , eventos          , task        ) 
   const semMediana = medT === null && medK === null;
   if (abordagens >= ABORDAGENS_MAX) {
     return { freio: { motivo: 'abordagens_esgotadas', resumo: `${abordagens} abordagens novas da Sombra e a task voltou ao teto sem convergir` }, semMediana };
+  }
+  if (sombraRecusou(plano, evs, task)) {
+    return { freio: { motivo: 'sombra_recusou', resumo: 'a Sombra recusou a liberação e não há veredito, reabertura nem emenda da task depois da recusa' }, semMediana };
   }
   const min = (ms        )         => Math.round((ms / 60_000) * 10) / 10;
   const tempo = tempoDaTask(evs, task);

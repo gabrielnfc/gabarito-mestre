@@ -123,6 +123,14 @@ export function projetarEmendas(eventos: Evento[]): EstadoEmendas {
   return est;
 }
 
+/**
+ * GM-23 T3 (N2, REQ-TETO-1): a proposta é da task quando é ancorada nela (`p.task === task`) ou quando o REQ dela está entre os `reqs` da task.
+ * A REQ-EME-1 (T6) usa o mesmo helper para a âncora `task:<id>`. Puro; `req` ausente nunca casa.
+ */
+export function daAncora(p: { req?: string; task?: string }, task: string, reqs: readonly string[]): boolean {
+  return p.task === task || (p.req !== undefined && reqs.includes(p.req));
+}
+
 /** `seq` da última aprovada do REQ, na ordem do julgamento; nenhuma ⇒ 0. */
 export function versaoDoReq(est: EstadoEmendas, req: string): number {
   for (let i = est.aprovadas.length - 1; i >= 0; i--) if (est.aprovadas[i].req === req) return est.aprovadas[i].seq;

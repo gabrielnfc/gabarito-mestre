@@ -2322,6 +2322,50 @@ test('t39-costura-cli-real: proxima, Stop, painel e a ponte do mod concordam sob
   }
 });
 
+// ------------------------------------------------------------------------------------- GM-23 T3 (REQ-TETO-1, S16): a recusa da Sombra passa a task ao dono
+
+test('stop-apos-recusa-aponta-lote (P9, REQ-TETO-1): sombra.mjs perguntar+registrar libera:false REAIS ⇒ diário ⇒ loop.mjs proxima REAL (oferecer false, sombra_recusou, lote com /liberar) ⇒ stop-loop.mjs REAL avisa a parada do dono, sem block e sem citar a Sombra', () => {
+  const cli = (raiz, script, args, input) => {
+    const r = spawnSync(process.execPath, [join(GATES, 'scripts', script), ...args], { cwd: raiz, input, encoding: 'utf8', env: env({ CLAUDE_PROJECT_DIR: raiz }) });
+    let j = null;
+    try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
+    return { rc: r.status, j, out: r.stdout + r.stderr };
+  };
+  const raiz = repo();
+  const PLANO_SPEC = { entrega: 'GM-10', spec: 'spec.md', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'], reqs: ['REQ-A-1'] }] };
+  plano(raiz, PLANO_SPEC);
+  writeFileSync(join(raiz, 'spec.md'), '**REQ-A-1 Regra.**\n- Dado x, Então y.\n');
+  TETO_T1().forEach((e, i) => assert.equal(anexar(entregaDir(raiz), 's', { ts: new Date(Date.now() - (60 - i) * 1000).toISOString(), autor: 'a', sessao: 's', agente: 'orquestrador', tipo: e.tipo, dados: e.dados }).ok, true));
+  fecharPendenciasNoDiario(entregaDir(raiz), PLANO_SPEC);
+  comOrigin(raiz, { sombra: { libera_teto: true } });
+  // antes da recusa: a Sombra decide (controle: o teste não passa por um dono que já era o dono)
+  const antes = cli(raiz, 'loop.mjs', ['proxima', '--vivos', '0']);
+  assert.equal(antes.j?.acao?.liberacao?.oferecer, true, antes.out);
+  bloqueia(stop(raiz), /Sombra/);
+  const painel = () => cli(raiz, 'painel.mjs', ['estado', '--entrega', 'GM-10', '--agentes'], JSON.stringify({ session_id: 'S1', agentes: [] }));
+  const listaLiberar = (e) => (e.j?.estado?.depende ?? []).filter((i) => (i.acoes ?? []).some((a) => a.comando === '/gabarito-mestre:liberar T1'));
+  assert.equal(listaLiberar(painel()).length, 0, 'antes da recusa o painel não lista a liberação do dono');
+  const p = cli(raiz, 'sombra.mjs', ['perguntar', '--task', 'T1', '--libera-teto']);
+  assert.equal(p.rc, 0, p.out);
+  const arq = join(raiz, 'resposta-sombra.json');
+  writeFileSync(arq, JSON.stringify({ resposta: 'não libera', texto: 'a spec não sustenta outro ciclo', pergunta_enviesada: false, fontes: ['docs/spec.md:3'], libera: false }));
+  const reg = cli(raiz, 'sombra.mjs', ['registrar', p.j.hash, arq]);
+  assert.equal(reg.rc, 0, reg.out);
+  const depois = cli(raiz, 'loop.mjs', ['proxima', '--vivos', '0']);
+  assert.equal(depois.j?.acao?.motivo, 'teto_rodadas', depois.out);
+  assert.equal(depois.j.acao.liberacao?.oferecer, false, depois.out);
+  assert.equal(depois.j.acao.liberacao.motivo, 'sombra_recusou', depois.out);
+  assert.ok(typeof depois.j.acao.liberacao.resumo === 'string' && depois.j.acao.liberacao.resumo !== '', 'o resumo vai junto');
+  assert.match(JSON.stringify(depois.j.lote ?? depois.j), /\/gabarito-mestre:liberar T1/, `o lote do dono traz a liberação: ${depois.out}`);
+  const s = stop(raiz);
+  avisa(s, /parou.*teto de rodadas/);
+  assert.equal(s.json.decision, undefined, 'a parada do dono não é block');
+  assert.doesNotMatch(s.json.systemMessage, /Sombra/);
+  const e = painel();
+  assert.equal(e.j?.ok, true, e.out);
+  assert.equal(listaLiberar(e).length, 1, `o DEPENDE lista a liberação do dono: ${JSON.stringify(e.j.estado.depende)}`);
+});
+
 // ------------------------------------------------------------------------------------- GM-15 T39 r1 (MAJOR-1, MINOR-1, MINOR-2)
 
 test('t39-r1-stop-loop-parar-teto-com-sombra-decidindo-nao-silencia: loop.parar{teto_rodadas,T1} (ponte do mod que falhou) + libera_teto em origin ⇒ block pedindo a Sombra, nunca saída vazia', () => {

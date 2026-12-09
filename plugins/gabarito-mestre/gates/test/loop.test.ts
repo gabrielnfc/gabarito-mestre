@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, tasksCongeladas, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
+import { achadosDeReview, CHAVES_DE_EVENTO, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
 import { fecharPendencias } from './_adaptador-helpers.mjs';
 import * as diarioFs from '../src/diario.ts';
 import { projetarEmendas, reqsCongelados, SESSAO_EMENDAS } from '../src/emenda.ts';
@@ -2206,6 +2206,82 @@ test('t36-freio-esgotado-vence-orcamento-e-diario-invalido-nao-freia: a ordem do
   assert.equal(fl([at(5, 'task.iniciada', { task: 'T', papel: 'implementador' }), ev(1, 'ontem', 's1', 'ci.resultado', { verde: true })]).freio, null);
   const ambos = fl([...base(), ...noTetoEm('T', 400, 500), reabSombra('T', { abordagem_nova: 'a' }), reabSombra('T', { abordagem_nova: 'b' }), ...noTetoEm('T', 2000, 500)]);
   assert.equal(ambos.freio?.motivo, 'abordagens_esgotadas', 'com os dois freios, o das abordagens é o dito');
+});
+
+// ── GM-23 T3 (REQ-TETO-1, DT2, S16): a recusa da Sombra freia a liberação até veredito, reabertura ou emenda da task ─────────────────────────────
+const HR = 'a'.repeat(64);
+const planoRecusa: Plano = { entrega: 'GM-23', tasks: [
+  ...['I1', 'I2', 'I3'].map((id) => ({ id, deps: [], arquivos: [`${id}.ts`] })),
+  { id: 'T', deps: [], arquivos: ['T.ts'], reqs: ['REQ-A-1'] },
+  { id: 'U', deps: [], arquivos: ['U.ts'], reqs: ['REQ-B-1'] },
+] };
+/** Numera por sessão (a das emendas tem a própria sequência) e devolve o freio de `T`. */
+function flR(evs: Evento[], t = 'T') {
+  const n = new Map<string, number>();
+  return freioDaLiberacao(planoRecusa, evs.map((e) => { const k = (n.get(e.sessao) ?? 0) + 1; n.set(e.sessao, k); return { ...e, seq: k }; }), t);
+}
+const consultaR = (t = 'T', h = HR): Evento => at(450, 'sombra.consulta', { pergunta_hash: h, task: t });
+const decisaoR = (libera: boolean | undefined, extra: Record<string, unknown> = {}, t = 'T', h = HR, min = 451): Evento =>
+  at(min, 'decisao.sombra', { pergunta_hash: h, task: t, resposta: 'sem convergir', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', ...(libera === undefined ? {} : { libera }), ...extra });
+const recusa = (): Evento[] => [...base(), ...noTetoEm('T', 400, 3), consultaR(), decisaoR(false)];
+const propostaR = (n: number, extra: Record<string, unknown> = {}): Evento =>
+  at(452, 'emenda.proposta', { req: 'REQ-A-1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', ...extra }, 'emendas');
+const emendaAprovada = (extra: Record<string, unknown>, min = 460): Evento[] => [propostaR(1, extra), at(min, 'spec.emendada', { proposta_seq: 1, origem: 'dono' })];
+
+test('recusa-da-sombra-freia (S16): decisao.sombra libera:false na consulta de liberação da task ⇒ sombra_recusou com 1 linha; a Sombra deixa de decidir (sombraDecideOTeto false, flag ligada)', () => {
+  const r = flR(recusa());
+  assert.equal(r.freio?.motivo, 'sombra_recusou');
+  assert.ok((r.freio?.resumo ?? '').length > 0 && !/\n/.test(r.freio?.resumo ?? ''), '1 linha, não vazia');
+  assert.equal(sombraDecideOTeto(planoRecusa, recusa().map((e, k) => ({ ...e, seq: k + 1 })), 'T', true), false, 'o lote, o painel e a oferta herdam');
+  assert.equal(flR(recusa(), 'U').freio, null, 'a recusa é da task T, não de U');
+});
+test('libera-true-igual: decisão libera:true, ausente ou fora_da_regra não freia (regressão de hoje); a vigente que substitui a recusa também não', () => {
+  const com = (d: Evento) => flR([...base(), ...noTetoEm('T', 400, 3), consultaR(), d]).freio;
+  assert.equal(com(decisaoR(true)), null, 'libera true');
+  assert.equal(com(decisaoR(undefined)), null, 'libera ausente (decisão de pergunta que não é de liberação)');
+  assert.equal(com(decisaoR(false, { fora_da_regra: true, emenda_seq: 3, fontes: undefined })), null, 'fora_da_regra não é recusa');
+  const sub = flR([...recusa(), at(452, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'agora sim', arquivo: 'b.md', pergunta_enviesada: false, medicao: 'm', libera: true, substitui: { sessao: 's1', seq: recusa().length } })]);
+  assert.equal(sub.freio, null, 'a recusa substituída não vale');
+  // relógio defasado: a recusa vem DEPOIS na ordem do diário, mas é a substituída (o `substitui` vale mesmo assim)
+  const defasado = flR([...base(), ...noTetoEm('T', 400, 3), consultaR(),
+    at(451, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'libera', arquivo: 'b.md', pergunta_enviesada: false, medicao: 'm', libera: true, substitui: { sessao: 's2', seq: 1 } }),
+    at(452, 'decisao.sombra', { pergunta_hash: HR, task: 'T', resposta: 'não', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera: false }, 's2')]);
+  assert.equal(defasado.freio, null, 'a substituída não conta, mesmo posicionada depois da que a substitui');
+});
+test('abordagens-esgotadas-igual: com libera:true e 2 abordagens novas o motivo segue abordagens_esgotadas; com recusa junto, esgotadas continua primeiro', () => {
+  const dois = [reabSombra('T', { abordagem_nova: 'a' }), reabSombra('T', { abordagem_nova: 'b' })];
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), ...dois, ...noTetoEm('T', 700, 3), consultaR(), decisaoR(true, {}, 'T', HR, 800)]).freio?.motivo, 'abordagens_esgotadas');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), ...dois, ...noTetoEm('T', 700, 3), consultaR(), decisaoR(false, {}, 'T', HR, 800)]).freio?.motivo, 'abordagens_esgotadas');
+});
+test('decisao-sem-consulta-ou-de-outra-task-nao-freia: sem a sombra.consulta da task com o mesmo hash, ou decisão de outra task, não é a recusa desta', () => {
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), decisaoR(false)]).freio, null, 'sem consulta');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('T', 'b'.repeat(64)), decisaoR(false)]).freio, null, 'consulta de outro hash');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('U'), decisaoR(false, {}, 'U')]).freio, null, 'consulta e decisão de U');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('U'), decisaoR(false, {}, 'T')]).freio, null, 'a consulta com o hash é de U, não de T');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR('T'), decisaoR(false, {}, 'U')]).freio, null, 'a decisão com o hash é de U, não de T');
+  assert.equal(flR([...base(), ...noTetoEm('T', 400, 3), consultaR(), decisaoR(false, { resposta: '' })]).freio, null, 'decisão de forma inválida (resposta vazia) não é recusa: ausente e corrompido não viram freio');
+});
+test('veredito-novo-reabre-oferta (MT1-a): review.veredito da task depois da recusa tira o freio; o de outra task não', () => {
+  const ver = (t: string): Evento => at(470, 'review.veredito', { task: t, veredito: 'REPROVADO', rodada: 3, major: 1, blocker: 0 });
+  assert.equal(flR([...recusa(), ver('T')]).freio, null);
+  assert.equal(flR([...recusa(), ver('U')]).freio?.motivo, 'sombra_recusou', 'veredito de outra task não reabre');
+});
+test('task-reaberta-depois-da-recusa-tira-o-freio: do dono ou da Sombra da mesma task; de outra task não', () => {
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'T', origem: 'dono' })]).freio, null);
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'T', origem: 'sombra', hash: HR })]).freio, null);
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'U', origem: 'dono' })]).freio?.motivo, 'sombra_recusou');
+  // nova recusa depois da reabertura volta a freiar (a regra é "depois da recusa")
+  const h2 = 'c'.repeat(64);
+  assert.equal(flR([...recusa(), at(470, 'task.reaberta', { task: 'T', origem: 'dono' }), at(471, 'sombra.consulta', { pergunta_hash: h2, task: 'T' }), decisaoR(false, {}, 'T', h2, 472)]).freio?.motivo, 'sombra_recusou');
+});
+test('emendada-de-outra-task-nao-reabre (MT1-b): spec.emendada de proposta de outra task/REQ depois da recusa mantém o freio; a da task (por req da task ou por task:T) reabre', () => {
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-B-1' })]).freio?.motivo, 'sombra_recusou', 'REQ de U');
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-B-1', task: 'U' })]).freio?.motivo, 'sombra_recusou', 'âncora task:U');
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-A-1' })]).freio, null, 'REQ de T');
+  assert.equal(flR([...recusa(), ...emendaAprovada({ req: 'REQ-B-1', task: 'T' })]).freio, null, 'proposta ancorada na task T');
+  assert.equal(flR([...recusa(), propostaR(1)]).freio?.motivo, 'sombra_recusou', 'proposta aberta, sem julgamento, não reabre');
+  assert.equal(flR([...recusa(), propostaR(1), at(460, 'emenda.rejeitada', { proposta_seq: 1, origem: 'dono' })]).freio?.motivo, 'sombra_recusou', 'rejeitada não reabre');
+  assert.equal(flR([propostaR(1), at(445, 'spec.emendada', { proposta_seq: 1, origem: 'dono' }), ...recusa()]).freio?.motivo, 'sombra_recusou', 'emenda ANTES da recusa não reabre');
 });
 
 test('t39-libera-teto-de-origin: só `fonte: origin` com sombra.libera_teto === true liga; local, ausente, falso, truthy e forma torta desligam', () => {
