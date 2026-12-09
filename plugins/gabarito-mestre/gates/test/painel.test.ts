@@ -1940,17 +1940,3 @@ test('painel-spec-divergente-desenhada: o "?" e o motivo aparecem no texto desen
     assert.ok(d.includes('?') && d.includes(MOTIVO), `dist ${comPlano ? 'com' : 'sem'} plano\n${d}`);
   }
 });
-
-// GM-23 T9 (emenda 9, REQ-PLN-2): o painel aplica a MESMA contenda `serial_com` (`tirarContendaExterna`): com a única task pendente segurada pela outra entrega,
-// não há "o que despachar" (sem o "ligar o loop"); solta a task, o aviso volta. Mutação: tirar a contenda do painel ⇒ o primeiro `assert` cai.
-test('painel-contenda-externa (emenda 9): task segurada por serial_com não é a próxima do painel; solta, é', () => {
-  const plano: Plano = { entrega: 'GM-12', tasks: [{ id: 'T1', deps: [], arquivos: [] }, { id: 'T2', deps: [], arquivos: [], serial_com: ['GM-11:T5'] }] };
-  const emVoo = D([e(0, 'task.iniciada', { task: 'T5', papel: 'implementador' }, 'S2')]);
-  const integrada = D([ini(0, 'T5'), con(1, 'T5'), ini(2, 'T5', 'revisor'), ver(3, 'T5', true), integ(4, 'T5')]);
-  const proj = (leiturasOutras: Record<string, unknown> | undefined) =>
-    projNovo(plano, D([ini(0, 'T1'), con(1, 'T1'), ini(2, 'T1', 'revisor'), ver(3, 'T1', true), integ(4, 'T1')]), { agoraMs: AGORA, onboarding: true, loopDinamico: 'ausente', ...(leiturasOutras !== undefined ? { leiturasOutras } : {}) } as Partial<EntradaPainel>);
-  assert.ok(!motivos(proj({ 'GM-11': { eventos: emVoo } })).includes(MOTIVO_LIGAR_LOOP), 'T2 segurada: nada a despachar');
-  assert.ok(motivos(proj({ 'GM-11': { eventos: integrada } })).includes(MOTIVO_LIGAR_LOOP), 'integrada solta');
-  assert.ok(motivos(proj({ 'GM-11': { ausente: true } })).includes(MOTIVO_LIGAR_LOOP), 'diário ausente despacha');
-  assert.ok(motivos(proj(undefined)).includes(MOTIVO_LIGAR_LOOP), 'sem leitura (o mod): a régua de sempre');
-});

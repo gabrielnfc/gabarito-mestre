@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import * as diario from '../dist/diario.js';
 import { ambiente, planoDe, g, semEfeito } from './_loop-cli-helpers.mjs';
+import { estadoDoPainel } from '../scripts/painel.mjs';
 
 const OUTRA = 'GM-11';
 const BRANCH_OUTRA = 'enabler/GM-11-outra';
@@ -206,5 +207,27 @@ describe('serial_com entre entregas', () => {
     assert.equal(r.rc, 0, r.out + r.err);
     assert.deepEqual(itensDe(r), ['T1']);
     assert.match(avisos(r)[0], /ilegível \(diário fora de ordem\)/);
+  });
+});
+
+// GM-23 T9 (emenda 10, r2 MAJOR-2): o painel REAL (`estadoDoPainel` de painel.mjs) com 2 diários aplica a mesma contenda do `proxima`.
+// Mutação: passar `{}` no lugar de `leiturasOutras(raiz, plano)` em painel.mjs ⇒ o primeiro `assert` cai.
+describe('serial_com no painel real', () => {
+  const planoT2 = () => planoDe([{ id: 'T2', deps: [], arquivos: ['src/t2.txt'], serial_com: [`${OUTRA}:T5`] }]);
+  const querLigar = (amb) => /ligar o loop/.test(JSON.stringify(estadoDoPainel(amb.dir, { agoraMs: Date.now() })));
+
+  test('painel-serial-com-externo: T5 em voo na outra entrega ⇒ a T2 não é a próxima do painel', () => {
+    const amb = ambiente({ plano: planoT2() });
+    outraEntrega(amb);
+    iniciaNaOutra(amb, 'T5');
+    assert.equal(amb.cli(['proxima']).j.acao.motivo, 'contenda_externa');
+    assert.equal(querLigar(amb), false, 'T2 segurada: o painel não manda ligar o loop');
+  });
+
+  test('painel-serial-com-solta: T5 integrada ⇒ a T2 volta a ser a próxima do painel', () => {
+    const amb = ambiente({ plano: planoT2() });
+    outraEntrega(amb);
+    integraNaOutra(amb, 'T5');
+    assert.equal(querLigar(amb), true, 'integrada: o painel volta a mandar ligar o loop');
   });
 });
