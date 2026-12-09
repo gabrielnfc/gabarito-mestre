@@ -44,7 +44,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, reqsDaLiberacao } from './loop.mjs';
 import * as diario from '../dist/diario.js';
-import { projetarEmendas, quemRedigeNaAncora } from '../dist/emenda.js';
+import { daAncora, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora } from '../dist/emenda.js';
 import { formaInvalida, REQ_RE } from '../dist/formas.js';
 import { validarPlano } from '../dist/plano.js';
 import {
@@ -243,9 +243,12 @@ function lerSpec(c, plano) {
   }
 }
 
-/** Versão da âncora = `proposta_seq` da ÚLTIMA aprovada (ordem do julgamento) dentre os REQs; nunca o máximo, que repetiria valor. */
-function versaoDe(est, reqs) {
-  const v = est.aprovadas.filter((p) => reqs.includes(p.req));
+/**
+ * Versão da âncora = `proposta_seq` da ÚLTIMA aprovada (ordem do julgamento) dentre os REQs, ou da própria task (âncora `task:<id>`, GM-23 T6 N2);
+ * nunca o máximo, que repetiria valor. `task` ausente (âncora `--req`) ⇒ só o REQ casa.
+ */
+function versaoDe(est, reqs, task) {
+  const v = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqs));
   return v.length === 0 ? 0 : v[v.length - 1].seq;
 }
 
@@ -311,7 +314,7 @@ function propostaDoEstado(est, seq) {
   for (const [estado, lista] of [['aberta', est.abertas], ['aprovada', est.aprovadas], ['rejeitada', est.rejeitadas]]) {
     const p = lista.find((x) => x.seq === seq);
     if (p !== undefined) {
-      const { quem, rejeicoes } = quemRedigeNaAncora(est, p.req);
+      const { quem, rejeicoes } = quemRedigeNaAncora(est, rotuloDaAncora(p));
       return { p, estado, rejeicoes, quem };
     }
   }
@@ -322,16 +325,16 @@ function propostaDoEstado(est, seq) {
 function comProposta(brief, { p, estado, rejeicoes, quem }) {
   const bloco = (rotulo, texto) => { const f = cerca(texto); return [`### ${rotulo}`, '', `${f}`, texto.replace(/\n$/u, ''), f, '']; };
   const partes = ['## Proposta de emenda sob julgamento', '',
-    `Proposta de emenda #${p.seq} (${p.req}${p.task !== undefined ? `, task ${p.task}` : ''}) · ${estado} · causa ${p.causa}${p.origem === 'sombra' ? ' · redigida pela Sombra' : ''}`, '',
+    `Proposta de emenda #${p.seq} (${rotuloDaAncora(p)}${p.req !== undefined && p.task !== undefined ? `, task ${p.task}` : ''}) · ${estado} · causa ${p.causa}${p.origem === 'sombra' ? ' · redigida pela Sombra' : ''}`, '',
     ...bloco('Diff', p.diff), ...bloco('Fato', p.fato), ...bloco('Alternativa', p.alternativa)];
   // Emenda 13 (REQ-AUT-1): só `quemRedigeNaAncora` decide; redação da Sombra já rejeitada no REQ ⇒ dono, sem pedir redação.
   if (quem === 'sombra' && p.origem !== 'sombra') {
     partes.push('### Redação', '',
-      `Esta âncora (${p.req}) já teve ${rejeicoes} propostas do orquestrador rejeitadas: esta é a ${rejeicoes}ª rejeição e não há proposta seguinte dele. `
+      `Esta âncora (${rotuloDaAncora(p)}) já teve ${rejeicoes} propostas do orquestrador rejeitadas: esta é a ${rejeicoes}ª rejeição e não há proposta seguinte dele. `
       + 'Se a hipótese da emenda procede, redija o texto da emenda (diff, fato e alternativa) no campo `texto` da resposta; o orquestrador a grava com `emenda propor --origem sombra`.', '');
   }
   if (quem === 'dono') {
-    partes.push('### Redação', '', `Esta âncora (${p.req}) já teve redação da Sombra rejeitada: a Sombra não repropõe e o item vai ao dono.`, '');
+    partes.push('### Redação', '', `Esta âncora (${rotuloDaAncora(p)}) já teve redação da Sombra rejeitada: a Sombra não repropõe e o item vai ao dono.`, '');
   }
   const i = brief.lastIndexOf('\n## Instrução\n');
   const secao = `${partes.join('\n')}\n`;
@@ -384,7 +387,7 @@ function perguntar(cwd, flags) {
     if (sobreProposta === undefined) throw new Falha('proposta_inexistente', `nenhuma emenda.proposta de seq ${flags.proposta} (sessão emendas); nada foi gravado`);
     const { p } = sobreProposta;
     if (req !== undefined ? p.req !== req : p.task !== task) {
-      throw new Falha('proposta_fora_da_ancora', `a proposta ${p.seq} é de ${p.req}${p.task !== undefined ? `, task ${p.task}` : ''}, não de ${req ?? `a task ${task}`}; nada foi gravado`);
+      throw new Falha('proposta_fora_da_ancora', `a proposta ${p.seq} é de ${rotuloDaAncora(p)}${p.req !== undefined && p.task !== undefined ? `, task ${p.task}` : ''}, não de ${req ?? `a task ${task}`}; nada foi gravado`);
     }
   }
   const liberacao = flags['libera-teto'] === true;
@@ -400,7 +403,7 @@ function perguntar(cwd, flags) {
   const achados = liberacao ? achadosDoCiclo(c.raiz, eventos, task) : undefined;
   let hash;
   try {
-    hash = liberacao ? hashDaLiberacao(plano, eventos, task, c.raiz, achados) : hashPergunta(textoAncora(ancora), versaoDe(est, reqsDasEmendas), sobreProposta === undefined ? pergunta : `${pergunta} [proposta #${sobreProposta.p.seq}]`);
+    hash = liberacao ? hashDaLiberacao(plano, eventos, task, c.raiz, achados) : hashPergunta(textoAncora(ancora), versaoDe(est, reqsDasEmendas, task), sobreProposta === undefined ? pergunta : `${pergunta} [proposta #${sobreProposta.p.seq}]`);
   } catch (e) {
     throw new Falha('argumento_invalido', `não deu para calcular o hash da pergunta (${e.message})`, {}, 2);
   }
@@ -409,7 +412,7 @@ function perguntar(cwd, flags) {
   const decisao = projetarDecisoes(eventos).get(hash);
   if (decisao !== undefined) return { hash, cache: true, decisao };
 
-  const emendas = est.aprovadas.filter((p) => reqsDasEmendas.includes(p.req)).map((p) => ({ proposta_seq: p.seq, req: p.req, diff: p.diff }));
+  const emendas = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqsDasEmendas)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff }));
   const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, ...(tarefa !== undefined ? { task: tarefa } : {}) });
   const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task)) : base;
   const conteudo = sobreProposta === undefined ? comBase : comProposta(comBase, sobreProposta);
@@ -488,11 +491,22 @@ function registrar(cwd, pos, flags) {
   const foraDaRegra = r.fora_da_regra === true;
   if (!foraDaRegra && fontes === undefined && medicao === undefined) throw new Falha('sem_fonte', 'decisão sem `fontes` nem `medicao`: sem fonte só vale `fora_da_regra: true` com a emenda que a cobre');
 
+  // GM-23 T6 (REQ-EME-1, S3, ME1-b): `emenda_seq` ausente só na âncora `task:<id>` de task SEM `reqs` e SEM proposta aberta nela (ainda não há o que citar);
+  // com proposta aberta, ou em âncora de REQ ou de task com `reqs`, segue obrigatório e de uma proposta da âncora.
+  let proximo;
   if (foraDaRegra) {
-    const reqsDaAncora = ancora.req !== undefined ? [ancora.req] : (carregarPlano(c).tasks.find((t) => t.id === ancora.task)?.reqs ?? []);
-    const propostas = [...est.abertas, ...est.aprovadas, ...est.rejeitadas];
-    const ok = typeof r.emenda_seq === 'number' && Number.isInteger(r.emenda_seq) && propostas.some((p) => p.seq === r.emenda_seq && reqsDaAncora.includes(p.req));
-    if (!ok) throw new Falha('emenda_seq_inexistente', `\`emenda_seq\` ${JSON.stringify(r.emenda_seq)} não é de uma emenda.proposta (sessão emendas) de ${reqsDaAncora.join(', ') || '(nenhum REQ)'}`);
+    const tarefa = ancora.task === undefined ? undefined : carregarPlano(c).tasks.find((t) => t.id === ancora.task);
+    const reqsDaAncora = ancora.req !== undefined ? [ancora.req] : (tarefa?.reqs ?? []);
+    const daTask = (p) => (ancora.req !== undefined ? p.req === ancora.req : daAncora(p, ancora.task, reqsDaAncora));
+    if (r.emenda_seq === undefined && ancora.task !== undefined && reqsDaAncora.length === 0) {
+      const aberta = est.abertas.find(daTask);
+      if (aberta !== undefined) throw new Falha('emenda_seq_inexistente', `há emenda aberta #${aberta.seq} em ${rotuloDaAncora({ task: ancora.task })}: \`emenda_seq\` ${aberta.seq} é obrigatório; nada foi gravado`);
+      proximo = `emenda propor --task ${ancora.task} --diff <arquivo> --fato <texto> --alternativa <texto> --evidencia <texto> --causa <causa>`;
+    } else {
+      const propostas = [...est.abertas, ...est.aprovadas, ...est.rejeitadas];
+      const ok = typeof r.emenda_seq === 'number' && Number.isInteger(r.emenda_seq) && propostas.some((p) => p.seq === r.emenda_seq && daTask(p));
+      if (!ok) throw new Falha('emenda_seq_inexistente', `\`emenda_seq\` ${JSON.stringify(r.emenda_seq)} não é de uma emenda.proposta (sessão emendas) de ${ancora.req !== undefined ? ancora.req : (reqsDaAncora.join(', ') || rotuloDaAncora({ task: ancora.task }))}`);
+    }
   }
 
   let substitui;
@@ -527,12 +541,12 @@ function registrar(cwd, pos, flags) {
     pergunta_enviesada: r.pergunta_enviesada,
     ...(fontes !== undefined ? { fontes } : {}),
     ...(medicao !== undefined ? { medicao } : {}),
-    ...(foraDaRegra ? { fora_da_regra: true, emenda_seq: r.emenda_seq } : {}),
+    ...(foraDaRegra ? { fora_da_regra: true, ...(r.emenda_seq !== undefined ? { emenda_seq: r.emenda_seq } : {}) } : {}),
     ...(substitui !== undefined ? { substitui } : {}),
     ...(r.libera !== undefined ? { libera: r.libera } : {}),
   };
   gravarEvento(c, 'decisao.sombra', dados);
-  return { evento: { tipo: 'decisao.sombra', ...dados } };
+  return { evento: { tipo: 'decisao.sombra', ...dados }, ...(proximo !== undefined ? { proximo } : {}) };
 }
 
 // ─────────────────────────────────────────────────────────────── despacho

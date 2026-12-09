@@ -821,3 +821,16 @@ test('depende-pr-sem-autonomia-igual: sem a autonomia o DEPENDE é o de hoje (tr
     assert.deepEqual(dep8(SEM_APROVACAO, [nota('ideia', 'x'), nota('pendencia', 'p'), prR(7, 'aberto')], a), ['aprovar a spec da GM-14', revisar8(7), 'p', 'decidir se a ideia vira a próxima entrega']);
   }
 });
+
+// GM-23 T6 (REQ-EME-1, N2): a redação da Sombra rejeitada numa âncora `task:T1` aparece com o rótulo, nunca "undefined" nem some
+test('depende-emenda-task-rotulo: redação da Sombra rejeitada em âncora de task mostra task:T1 (ME1-e: sem rotuloDaAncora o item some)', () => {
+  const dadosTask = { task: 'T1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', origem: 'sombra' };
+  const evs = expandir([{ t: 'emenda.proposta', s: 'emendas', d: dadosTask }, { t: 'emenda.rejeitada', s: 'sessao-j', d: { proposta_seq: 1, origem: 'sombra' } }]);
+  const m = motivos(loteDoDono(PLANO_LOTE, evs, CFG_LIGADA));
+  assert.deepEqual(m, ['decidir a redação da Sombra rejeitada (emenda 1, task:T1): a Sombra não repropõe nessa âncora']);
+  assert.equal(m.join('').includes('undefined'), false);
+  // controle: a mesma redação ancorada no REQ segue igual
+  const { task: _t, ...semTask } = dadosTask;
+  const doReq = expandir([{ t: 'emenda.proposta', s: 'emendas', d: { ...semTask, req: 'REQ-DEP-1' } }, { t: 'emenda.rejeitada', s: 'sessao-j', d: { proposta_seq: 1, origem: 'sombra' } }]);
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, doReq, CFG_LIGADA)), ['decidir a redação da Sombra rejeitada (emenda 1, REQ-DEP-1): a Sombra não repropõe nessa âncora']);
+});

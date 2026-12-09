@@ -9,7 +9,7 @@
  * ordena) ⇒ "depende de você: ? (não consegui ler <fonte>)", nunca "nada" (D-P13 1). Os textos são linguagem natural: o comando só
  * vive em `acoes[].comando`, e só quando provado seguro (id de task em formato fechado; branch da entrega, DP-3 ajuste 3).
  */
-import { projetarEmendas } from './emenda.ts';
+import { projetarEmendas, rotuloDaAncora } from './emenda.ts';
 import { ehRespostaDeAdiamento, formaInvalida, ID_PERGUNTA_RE, TIPOS_EVENTO } from './formas.ts';
 import { AGORA_NAO_TETO } from './pouso.ts';
 import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK } from './loop.ts';
@@ -387,8 +387,8 @@ export function loteDoDono(plano: Plano | null, eventos: Evento[], cfg: ConfigLo
   const est = projetarEmendas(evs);
   const rejeitadoPeloDono = (seq: number): boolean => evs.some((e) => e.tipo === 'emenda.rejeitada' && obj(e.dados).proposta_seq === seq && obj(e.dados).origem === 'dono');
   const redacoes = encerrada ? [] : est.rejeitadas
-    .filter((p) => p.origem === 'sombra' && /^[A-Za-z0-9._-]{1,60}$/.test(p.req) && !rejeitadoPeloDono(p.seq))
-    .map((p) => item(`decidir a redação da Sombra rejeitada (emenda ${p.seq}, ${p.req}): a Sombra não repropõe nessa âncora`));
+    .filter((p) => p.origem === 'sombra' && /^(task:)?[A-Za-z0-9._-]{1,60}$/.test(rotuloDaAncora(p)) && !rejeitadoPeloDono(p.seq))
+    .map((p) => item(`decidir a redação da Sombra rejeitada (emenda ${p.seq}, ${rotuloDaAncora(p)}): a Sombra não repropõe nessa âncora`));
   const versao = evs.some((e) => !CONHECIDOS.has(e.tipo)) ? [item(motivoPluginAtras(typeof c.versaoPlugin === 'string' ? c.versaoPlugin : undefined), [{ rotulo: 'atualizar', comando: '/plugin' }])] : [];
   const main = lembreteDaVirada(tasks.length, evs, c);
   return [...teto, ...emendas, ...redacoes, ...versao, ...main];

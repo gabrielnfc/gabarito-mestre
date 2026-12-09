@@ -610,6 +610,16 @@ test('emenda-tem-comando: emenda aberta ⇒ aprovar e rejeitar com o seq da prop
   assert.deepEqual(proj(P('T1'), julgada).depende, []);
 });
 
+test('painel-emenda-task-rotulo: emenda aberta de âncora de task diz "em task:T6", nunca "em undefined"', () => {
+  const propTask = (t: number, seq: number): Item => ({ t, tipo: 'emenda.proposta', sessao: 'emendas', seq, dados: { task: 'T6', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' } });
+  const s = proj(P('T1'), D([propTask(0, 4)]));
+  assert.deepEqual(s.depende, [{
+    nivel: 'dono', motivo: 'emenda #4 em task:T6',
+    acoes: [{ rotulo: 'aprovar', comando: '/gabarito-mestre:emenda aprovar 4' }, { rotulo: 'rejeitar', comando: '/gabarito-mestre:emenda rejeitar 4' }],
+  }]);
+  assert.equal(JSON.stringify(s.depende).includes('undefined'), false);
+});
+
 test('emenda-3-e-mais-n: até 3 emendas (seq crescente) e depois "e mais N emenda(s) aberta(s)" sem comando', () => {
   const s = proj(P('T1'), D([prop(0, 1), prop(1, 2), prop(2, 3), prop(3, 4), prop(4, 5)]));
   assert.deepEqual(motivos(s), ['emenda #1 em REQ-PNL-5', 'emenda #2 em REQ-PNL-5', 'emenda #3 em REQ-PNL-5', 'e mais 2 emenda(s) aberta(s)']);

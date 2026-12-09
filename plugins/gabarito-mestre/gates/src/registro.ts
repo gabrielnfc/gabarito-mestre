@@ -7,7 +7,7 @@
  * CONTRATO DE FALHA. Diário `[]` (ausente) é registro com todas as seções em `- nenhum`. Diário que não ordena, ou evento que o registro
  * lê e que não tem a forma do contrato, LANÇA `Error` (o CLI diz `diario_ilegivel`): nunca vira registro "sem aquela decisão".
  */
-import { fecharJulgamentos, pontaDaSpec, shaAceito } from './emenda.ts';
+import { fecharJulgamentos, pontaDaSpec, rotuloDaAncora, shaAceito } from './emenda.ts';
 import { formaInvalida } from './formas.ts';
 import { ordenar } from './loop.ts';
 import type { Evento } from './tipos.ts';
@@ -97,8 +97,11 @@ export function montarRegistro(entrega: string, eventos: Evento[], specSha: stri
     const j = fechamento.get(p.seq);
     let estado = j === undefined ? 'aberta' : `${j.aprova ? 'aprovada' : 'rejeitada'} por ${limpa(j.origem, 16)}`;
     if (j !== undefined && !j.aprova && j.origem === 'dono' && aplicada(p.seq)) estado = desfeita(p.seq) ? 'revertida pelo dono; texto desfeito na spec' : 'revertida pelo dono; texto ainda na spec';
-    const task = campo(p.dados, 'task') !== undefined ? ` · task ${limpa(campo(p.dados, 'task'), 64)}` : '';
-    linhasEmendas.push(`- #${limpa(p.seq, 16)} · ${limpa(campo(p.dados, 'req'), 64)}${task} · ${limpa(campo(p.dados, 'causa'), 32)} · ${estado} · fato: ${limpa(campo(p.dados, 'fato'))} · diff: ${limpa(campo(p.dados, 'diff'))}`);
+    // GM-23 T6 (N2): sem `req` a âncora é `task:<id>`, que já diz a task: não repete.
+    const semReq = campo(p.dados, 'req') === undefined;
+    const task = campo(p.dados, 'task') !== undefined && !semReq ? ` · task ${limpa(campo(p.dados, 'task'), 64)}` : '';
+    const ancora = rotuloDaAncora({ ...(semReq ? {} : { req: limpa(campo(p.dados, 'req'), 64) }), task: limpa(campo(p.dados, 'task'), 64) });
+    linhasEmendas.push(`- #${limpa(p.seq, 16)} · ${ancora}${task} · ${limpa(campo(p.dados, 'causa'), 32)} · ${estado} · fato: ${limpa(campo(p.dados, 'fato'))} · diff: ${limpa(campo(p.dados, 'diff'))}`);
   }
   for (const [seq, j] of fechamento) {
     if (!propostas.some((p) => p.seq === seq)) linhasEmendas.push(`- #${limpa(seq, 16)} · julgamento sem proposta no diário · ${j.aprova ? 'aprovada' : 'rejeitada'} por ${limpa(j.origem, 16)}`);

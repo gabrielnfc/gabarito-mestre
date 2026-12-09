@@ -342,3 +342,15 @@ describe('GM-20 REQ-EXE-3: o desvio do orquestrador entra no registro', () => {
     assert.throws(() => montarRegistro('GM-20', [APROVA, ruim], SHA));
   });
 });
+
+// GM-23 T6 (REQ-EME-1, N2): a linha da emenda de âncora de task leva o rótulo `task:T6`, não "undefined"
+describe('registro-emenda-task-rotulo', () => {
+  const PROP_TASK = ev('emendas', 2, 'emenda.proposta', { task: 'T6', diff: 'troca X por Y', fato: 'X não existe', alternativa: 'nenhuma', evidencia: 'spike', causa: 'tecnica' }, t(5));
+  test('sem req: a linha mostra task:T6 e a task só uma vez; a de REQ não muda', () => {
+    const md = montarRegistro('GM-23', [APROVA, PROP, PROP_TASK], SHA);
+    const linha = md.split('\n').find((l) => l.startsWith('- #2 · task:T6')) ?? '';
+    assert.match(linha, /^- #2 · task:T6 · tecnica · aberta · fato: X não existe/);
+    assert.equal(md.includes('undefined'), false);
+    assert.ok(md.split('\n').some((l) => /^- #1 · REQ-APR-1 · task T4 · tecnica/.test(l)), 'a emenda de REQ segue com REQ e task');
+  });
+});

@@ -6,7 +6,7 @@
  * Decisões: `.superpowers/sdd/2026-11-09-e4-painel/sombra-p1a.md` §0 (D-A a D-C) e "Task 2".
  */
 
-import { pontaDaSpec, projetarEmendas, shaAceito } from './emenda.ts';
+import { pontaDaSpec, projetarEmendas, rotuloDaAncora, shaAceito } from './emenda.ts';
 import { cmp, contarConsultas, duracoes, EM_TRABALHO, mediana, projetarDecisoes } from './diario-puro.ts';
 import { dependeDe, loopDesligado, loteDoDono, viradaDoDono } from './depende.ts';
 import { origemDe } from './origem.ts';
@@ -731,7 +731,7 @@ function montarDepende(c: Calculo): ItemDepende[] {
   const abertas = projetarEmendas(lista).abertas;
   for (const p of abertas.slice(0, 3)) {
     itens.push({
-      nivel: 'dono', motivo: `emenda #${p.seq} em ${p.req}`,
+      nivel: 'dono', motivo: `emenda #${p.seq} em ${rotuloDaAncora(p)}`,
       acoes: [{ rotulo: 'aprovar', comando: `/gabarito-mestre:emenda aprovar ${p.seq}` }, { rotulo: 'rejeitar', comando: `/gabarito-mestre:emenda rejeitar ${p.seq}` }],
     });
   }
@@ -819,11 +819,12 @@ export function decisoesDaSombra(eventos: Evento[] | null): DecisaoDaSombra[] {
     const est = projetarEmendas(evs);
     // r1 MINOR-4: a emenda a que a decisão SE REFERE = o 1º julgamento da Sombra (spec.emendada|emenda.rejeitada, origem sombra) de emenda do mesmo REQ que vem DEPOIS dela no diário e
     // antes da próxima decisão da Sombra sobre o mesmo REQ; a que não julgou emenda nenhuma não leva comando (nunca a emenda de outra decisão).
-    const reqDaProposta = new Map<number, string>([...est.abertas, ...est.aprovadas, ...est.rejeitadas].map((p) => [p.seq, p.req]));
+    const reqDaProposta = new Map<number, string>([...est.abertas, ...est.aprovadas, ...est.rejeitadas].map((p) => [p.seq, rotuloDaAncora(p)]));
+    const rotuloDe = (d: Record<string, unknown>): string | null => (typeof d.req === 'string' ? d.req : typeof d.task === 'string' ? rotuloDaAncora({ task: d.task }) : null);
     const julgouEmenda = (i: number, req: string): number | null => {
       for (let j = i + 1; j < evs.length; j++) {
         const x = evs[j];
-        if (x.tipo === 'decisao.sombra' && formaInvalida(x.tipo, x.dados) === null && dadosDe(x).req === req) return null;
+        if (x.tipo === 'decisao.sombra' && formaInvalida(x.tipo, x.dados) === null && rotuloDe(dadosDe(x)) === req) return null;
         if ((x.tipo === 'spec.emendada' || x.tipo === 'emenda.rejeitada') && formaInvalida(x.tipo, x.dados) === null && dadosDe(x).origem === 'sombra') {
           const seq = dadosDe(x).proposta_seq;
           if (typeof seq === 'number' && reqDaProposta.get(seq) === req) return seq;
@@ -841,7 +842,8 @@ export function decisoesDaSombra(eventos: Evento[] | null): DecisaoDaSombra[] {
       } else if (ev.tipo === 'decisao.sombra' && formaInvalida(ev.tipo, ev.dados) === null) {
         const req = typeof d.req === 'string' ? limpo(d.req, 40) : null;
         const ancora = req !== null ? req : `a ${limpo(d.task, 40)}`;
-        const seq = req !== null ? julgouEmenda(i, req) : null;
+        const rotulo = rotuloDe(d);
+        const seq = rotulo !== null ? julgouEmenda(i, rotulo) : null;
         const reverter = seq === null ? 'nada a reverter (só uma resposta)' : `reverter: /gabarito-mestre:emenda aprovar ${seq} ou /gabarito-mestre:emenda rejeitar ${seq}`;
         saida.push({ id: `${ev.sessao}:${ev.seq}`, frase: `a Sombra decidiu sobre ${ancora}: ${limpo(d.resposta, 60)} — ${reverter}` });
       }
