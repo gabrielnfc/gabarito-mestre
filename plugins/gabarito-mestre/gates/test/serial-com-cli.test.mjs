@@ -230,4 +230,12 @@ describe('serial_com no painel real', () => {
     integraNaOutra(amb, 'T5');
     assert.equal(querLigar(amb), true, 'integrada: o painel volta a mandar ligar o loop');
   });
+
+  test('painel-serial-com-livre-depois: [T2 segurada, T1 livre] ⇒ o painel manda ligar o loop (a T1 é despachável) e não cita a T2', () => {
+    const amb = ambiente({ plano: planoDe([{ id: 'T2', deps: [], arquivos: ['src/t2.txt'], serial_com: [`${OUTRA}:T5`] }, { id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]) });
+    outraEntrega(amb);
+    iniciaNaOutra(amb, 'T5');
+    assert.deepEqual(itensDe(amb.cli(['proxima'])), ['T1']);
+    assert.equal(querLigar(amb), true, 'T1 livre: o painel manda ligar o loop');
+  });
 });
