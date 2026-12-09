@@ -32,7 +32,7 @@ describe('T12 doctor — loop: mod ativo | sem mod', () => {
     const dir = repoComGit({ 'AGENTS.md': agents(1) });
     assert.deepEqual(modDe(dir), { mod: false });
     const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
-    assert.match(r.stdout, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono$/m, r.stdout);
+    assert.match(r.stdout, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono · causas prováveis \(lista não exaustiva\): /m, r.stdout);
     assert.doesNotMatch(r.stdout, /mod ativo/);
     assert.equal(JSON.parse(spawnSync(process.execPath, [SCRIPT, '--json'], { cwd: dir, encoding: 'utf8' }).stdout).loop.mod, false);
   });
@@ -55,6 +55,30 @@ describe('T12 doctor — loop: mod ativo | sem mod', () => {
     const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
     assert.match(r.stdout, /^loop: mod ativo/m, r.stdout);
     assert.doesNotMatch(r.stdout, /sem mod/);
+  });
+
+  test('doctor-sem-mod-lista-causas: sem prova do mod a linha lista as 4 causas prováveis, na ordem (GM-23 REQ-DOC-2, #50)', () => {
+    const dir = repoComGit({ 'AGENTS.md': agents(1) });
+    const linha = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' }).stdout.split('\n').find((l) => l.startsWith('loop: sem mod'));
+    assert.ok(linha, 'a linha loop: sem mod existe');
+    const pos = ['(1) (hipótese, não medida) sessão aberta antes de instalar ou atualizar: reabra o CLI', '(2) mods desligados nesta sessão', '--safe-mode', 'disableAllHooks', '(3) erro de carga: rode `claude --debug` e procure `hooks module gabarito-mestre`', '(4) versão do Claude Code'].map((t) => {
+      const i = linha.indexOf(t);
+      assert.ok(i >= 0, `falta "${t}" em: ${linha}`);
+      return i;
+    });
+    assert.deepEqual(pos, [...pos].sort((a, b) => a - b), 'as causas saem na ordem 1, 2, 3, 4');
+    assert.doesNotMatch(linha, /mod\/gabarito\.mjs/, 'a causa 3 não manda procurar o caminho do módulo (refutado pela T0)');
+  });
+
+  test('doctor-com-mod-igual: com a prova do mod a linha não lista causa nenhuma', () => {
+    const agora = Date.now();
+    const dir = repoComGit({ 'AGENTS.md': agents(1) });
+    const ts = new Date(agora - 3_600_000).toISOString();
+    const ts2 = new Date(agora - 1_800_000).toISOString();
+    arq(dir, ARQ_DIARIO, `${JSON.stringify({ seq: 1, ts, autor: 'a@b.c', sessao: 's1', agente: 'orquestrador', tipo: 'guarda.heartbeat', dados: { fonte: 'local' }, hash_anterior: null })}\n${medicao(ts2)}\n`);
+    arq(dir, '.harness/heartbeat.json', JSON.stringify({ ts, sessao: 's1', arquivo: ARQ_DIARIO, autor: 'a@b.c', fonte: 'local', divergente: false }));
+    const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
+    assert.doesNotMatch(r.stdout, /causas prováveis/, r.stdout);
   });
 
   test('doctor-loop-mod-existe-nao-e-ativo: mod/gabarito.mjs no repo e plano.json do loop, sem medição do orquestrador ⇒ sem mod', () => {
@@ -265,14 +289,25 @@ describe('T14 doctor — modelos-por-papel (REQ-MOD-1): só aviso', () => {
     assert.deepEqual(avisosDe(comModelos({ orquestrador: 'opus' })), []);
   });
 
+  test('doctor-alias-acima-remedio-declarar: o remédio troca de "rode o onboarding" para "declare o que você escolheu; senão, rode o onboarding" (GM-23 REQ-DOC-1, #48)', () => {
+    const hoje = new Date().toISOString().slice(0, 10);
+    const dir = repoComGit({ 'AGENTS.md': agents(1), 'harness.config.json': JSON.stringify({ orquestracao: { modelo: { alias: 'fable', resolvidoEm: hoje, validadeDias: 90 } } }) });
+    const a = doctor.run(dir).avisos.filter((x) => x.startsWith('modelo-resolvido'));
+    assert.equal(a.length, 1, a.join('|'));
+    assert.equal(a[0], 'modelo-resolvido: modelo do orquestrador gravado fable ≠ opus do papel orquestrador: se foi escolha do projeto, declare orquestracao.modelos.orquestrador: "fable"; senão, rode o onboarding de novo');
+    const velho = repoComGit({ 'AGENTS.md': agents(1), 'harness.config.json': JSON.stringify({ orquestracao: { modelo: { alias: 'fable', resolvidoEm: '2020-01-01', validadeDias: 90 } } }) });
+    assert.match(doctor.run(velho).avisos.join('|'), /VENCIDO.*; modelo do orquestrador gravado fable ≠ opus do papel orquestrador: se foi escolha do projeto, declare orquestracao\.modelos\.orquestrador: "fable"; senão, rode o onboarding de novo/, 'vencido e divergente: o mesmo remédio');
+  });
+
   test('doctor-alias-divergente: alias gravado ≠ papel orquestrador avisa (vem à Janela pelos avisos); igual ou sem alias não', () => {
     const hoje = new Date().toISOString().slice(0, 10);
     const comAlias = (alias, extra = {}) => repoComGit({ 'AGENTS.md': agents(1), 'harness.config.json': JSON.stringify({ orquestracao: { modelo: { alias, resolvidoEm: hoje, validadeDias: 90 }, ...extra } }) });
     const avisosAlias = (dir) => doctor.run(dir).avisos.filter((a) => a.startsWith('modelo-resolvido'));
     const a = avisosAlias(comAlias('fable'));
     assert.equal(a.length, 1, a.join('|'));
-    assert.match(a[0], /modelo do orquestrador gravado fable ≠ opus do papel orquestrador: rode o onboarding de novo/);
+    assert.match(a[0], /modelo do orquestrador gravado fable ≠ opus do papel orquestrador: se foi escolha do projeto, declare orquestracao\.modelos\.orquestrador: "fable"; senão, rode o onboarding de novo/);
     assert.deepEqual(avisosAlias(comAlias('opus')), []);
+    assert.deepEqual(avisosAlias(comAlias('fable', { modelos: { orquestrador: 'fable' } })), [], 'doctor-explicito-sem-aviso: declarado fable ⇒ o papel resolve para fable, sem aviso');
     assert.deepEqual(avisosAlias(comAlias('sonnet', { modelos: { orquestrador: 'sonnet' } })), [], 'o explícito vale como o papel');
     assert.match(avisosAlias(comAlias('opus', { modelos: { orquestrador: 'sonnet' } }))[0], /gravado opus ≠ sonnet do papel orquestrador/);
     assert.deepEqual(avisosAlias(comAlias('')), [], 'sem alias gravado não há divergência a avisar');
@@ -414,7 +449,7 @@ describe('T13 doctor — aprendizado sem destino, onboarding não detectado, sem
   test('doctor-sem-mod-cita-mensagem: só o `sem mod` ganha o trecho; `mod ativo` não', () => {
     const dir = base();
     const sem = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' }).stdout;
-    assert.match(sem, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono$/m, sem);
+    assert.match(sem, /^loop: sem mod \(sem pouso automático\) · sem gatilho de mensagem do dono · causas prováveis \(lista não exaustiva\): /m, sem);
     const agora = Date.now();
     const com = repoComGit({ 'AGENTS.md': agents(1) });
     const ts = new Date(agora - 3_600_000).toISOString();
@@ -852,6 +887,21 @@ describe('GM-21 T2 doctor — suites-declaradas (REQ-MIG-2)', () => {
     assert.equal(achado(doctor.run(comCfg({ gates: { suites: ['npm test'] } }))).evidence, '1 suíte(s)');
     // o doctor lê o mesmo gates.suites que o onboarding grava (costura onboarding ⇒ doctor)
     assert.match(doctor.CHECKS.find((c) => c.id === 'suites-declaradas').fix, /gates\.suites/);
+  });
+
+  test('doctor-suites-do-plugin: suíte que roda tools/gabarito-gates/test avisa (warn); a que não cita não (GM-23 REQ-INS-1, #47)', () => {
+    const item = (cfg) => doctor.run(comCfg(cfg)).resultados.find((r) => r.id === 'suites-de-teste-do-plugin');
+    const com = item({ gates: { suites: [{ nome: 'unit', cmd: 'npm test' }, { nome: 'gates', cmd: 'node --test tools/gabarito-gates/test/*.test.mjs' }, 'cd ./tools/gabarito-gates/test && ls'] } });
+    assert.equal(com.level, 'warn');
+    assert.equal(com.found, false);
+    assert.match(com.evidence, /gates: node --test tools\/gabarito-gates\/test/);
+    assert.match(com.evidence, /remova a pasta test\/ legada ou tire a suíte de gates\.suites/);
+    assert.ok(!com.evidence.includes('npm test'), 'a suíte que não cita não entra na lista');
+    assert.match(com.evidence, /cd \.\/tools\/gabarito-gates\/test/, 'a forma de string também vale');
+    assert.equal(item({ gates: { suites: [{ nome: 'unit', cmd: 'npm test' }, 'node --test test/'] } }).found, true);
+    assert.equal(item({ gates: { suites: [{ nome: 'tools/gabarito-gates/test', cmd: 'npm test' }] } }).found, true, 'só o comando vale, não o nome');
+    assert.equal(item({}).found, true, 'sem gates.suites não há o que avisar aqui (o item suites-declaradas cuida)');
+    assert.equal(doctor.run(comCfg({ gates: { suites: ['node --test tools/gabarito-gates/test'] } })).alcancado, doctor.run(comCfg({ gates: { suites: ['npm test'] } })).alcancado, 'não muda o nível');
   });
 
   test('doctor-suites-declaradas-nao-valem: lista vazia, entrada sem cmd, tipo errado, gates torto e config inválida ⇒ FALTA (falha nunca vira ok)', () => {

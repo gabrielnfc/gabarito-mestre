@@ -7,7 +7,7 @@
  * CONTRATO DE FALHA. Diário `[]` (ausente) é registro com todas as seções em `- nenhum`. Diário que não ordena, ou evento que o registro
  * lê e que não tem a forma do contrato, LANÇA `Error` (o CLI diz `diario_ilegivel`): nunca vira registro "sem aquela decisão".
  */
-import { fecharJulgamentos, pontaDaSpec, shaAceito } from './emenda.js';
+import { fecharJulgamentos, pontaDaSpec, rotuloDaAncora, shaAceito } from './emenda.js';
 import { formaInvalida } from './formas.js';
 import { ordenar } from './loop.js';
                                          
@@ -76,7 +76,11 @@ export function montarRegistro(entrega        , eventos          , specSha      
     const partes = [`- ${ref(e)} · ${ancora} · ${limpa(campo(d, 'resposta'))}`];
     if (Array.isArray(fontes)) partes.push(`fontes: ${fontes.map((f) => limpa(f, 200)).join(', ')}`);
     if (campo(d, 'medicao') !== undefined) partes.push(`medição: ${limpa(campo(d, 'medicao'), 200)}`);
-    if (campo(d, 'fora_da_regra') === true) partes.push(`fora da regra (emenda #${limpa(campo(d, 'emenda_seq'), 16)})`);
+    if (campo(d, 'fora_da_regra') === true) {
+      const seqE = campo(d, 'emenda_seq');
+      const rot = campo(d, 'req') !== undefined ? limpa(campo(d, 'req'), 64) : rotuloDaAncora({ task: limpa(campo(d, 'task'), 64) });
+      partes.push(seqE === undefined ? `fora da regra (sem emenda ainda, âncora ${rot})` : `fora da regra (emenda #${limpa(seqE, 16)})`);
+    }
     const subst = campo(d, 'substitui');
     if (subst !== undefined) partes.push(`substitui ${refDe(subst)}`);
     return partes.join(' · ');
@@ -97,8 +101,11 @@ export function montarRegistro(entrega        , eventos          , specSha      
     const j = fechamento.get(p.seq);
     let estado = j === undefined ? 'aberta' : `${j.aprova ? 'aprovada' : 'rejeitada'} por ${limpa(j.origem, 16)}`;
     if (j !== undefined && !j.aprova && j.origem === 'dono' && aplicada(p.seq)) estado = desfeita(p.seq) ? 'revertida pelo dono; texto desfeito na spec' : 'revertida pelo dono; texto ainda na spec';
-    const task = campo(p.dados, 'task') !== undefined ? ` · task ${limpa(campo(p.dados, 'task'), 64)}` : '';
-    linhasEmendas.push(`- #${limpa(p.seq, 16)} · ${limpa(campo(p.dados, 'req'), 64)}${task} · ${limpa(campo(p.dados, 'causa'), 32)} · ${estado} · fato: ${limpa(campo(p.dados, 'fato'))} · diff: ${limpa(campo(p.dados, 'diff'))}`);
+    // GM-23 T6 (N2): sem `req` a âncora é `task:<id>`, que já diz a task: não repete.
+    const semReq = campo(p.dados, 'req') === undefined;
+    const task = campo(p.dados, 'task') !== undefined && !semReq ? ` · task ${limpa(campo(p.dados, 'task'), 64)}` : '';
+    const ancora = rotuloDaAncora({ ...(semReq ? {} : { req: limpa(campo(p.dados, 'req'), 64) }), task: limpa(campo(p.dados, 'task'), 64) });
+    linhasEmendas.push(`- #${limpa(p.seq, 16)} · ${ancora}${task} · ${limpa(campo(p.dados, 'causa'), 32)} · ${estado} · fato: ${limpa(campo(p.dados, 'fato'))} · diff: ${limpa(campo(p.dados, 'diff'))}`);
   }
   for (const [seq, j] of fechamento) {
     if (!propostas.some((p) => p.seq === seq)) linhasEmendas.push(`- #${limpa(seq, 16)} · julgamento sem proposta no diário · ${j.aprova ? 'aprovada' : 'rejeitada'} por ${limpa(j.origem, 16)}`);

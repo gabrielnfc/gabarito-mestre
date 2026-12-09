@@ -29,6 +29,8 @@ const ID_PADRAO = /^[A-Z]+-\d+$/;
 /** O que a borda leu de UMA árvore (worktree). `planoMd` = texto do plano .md que o card aponta, lido na mesma árvore (`null` = sem arquivo). */
 export type ArvoreLida = {
   caminho: string;
+  /** GM-23 REQ-PNL-5: branch da worktree (`git worktree list`); `null`/ausente = desconhecida. Só a árvore com `branch` que não é a 1ª (atual) conta como "outra branch": o que só existe nela não está na atual (não mesclado). */
+  branch?: string | null;
   cards: Array<{ arquivo: string; texto: string; planoMd: string | null; /** GM-20 REQ-LEG-1: plano antigo achado por `fluxo.planosLegados` (só sem ponteiro no card). */ planoLegado?: { caminho: string; texto: string } | null }>;
   /**
    * `plano`: `null` = sem `plano.json`; `ok:false` = arquivo ilegível. `planoCommitMs`: data (ms) do último commit que tocou o `plano.json` nesta
@@ -67,6 +69,8 @@ export type LinhaProjeto = {
   fase: string | null;
   /** árvore de onde veio o plano (ou o card). */
   origem: string;
+  /** GM-23 REQ-PNL-5: o card só existe em worktree de outra branch (não está na atual); o `texto` leva a marca `(só em <branch>)`. `null`/ausente = a árvore atual tem o card. */
+  soEm?: string | null;
 };
 export type PrevisaoProjeto = {
   /** s de relógio por task integrada no projeto (T30), `null` sem task integrada. */
@@ -81,12 +85,12 @@ export type PrevisaoProjeto = {
   motivo: string | null;
 };
 /** Grupo de PBIs ABERTOS do mesmo Epic (REQ-PRJ-3 c). `epic: null` = "sem Epic"; `titulo` vem de `opcoes.titulosEpic`. */
-export type GrupoEpic = { epic: string | null; titulo: string | null; abertos: number; ids: string[] };
+export type GrupoEpic = { epic: string | null; titulo: string | null; abertos: number; ids: string[]; /** GM-23 REQ-PNL-5: o Epic só existe em worktree de outra branch (o `titulo` leva `(só em <branch>)`). */ soEm?: string };
 export type EstadoProjeto = {
   linhas: LinhaProjeto[];
   /** Só com os PBIs abertos em 2 grupos ou mais (contando "sem Epic"); senão `[]`. Ordem: menor ID aberto; "sem Epic" por último. */
   grupos: GrupoEpic[];
-  totais: { pbis: number; feitos: number; foraDaConta: number; opcoes: number; /** cards em status terminal sem medição (DT5): fora de linhas, pbis, % e previsão. */ terminais: number; tasks: number; integradas: number; /** só com herdadas (GM-21 DT10) */ herdadas?: number; estimadas: number; restantes: number; pct: number | null; pctComEstimadas: number | null; previsao: PrevisaoProjeto };
+  totais: { pbis: number; feitos: number; foraDaConta: number; opcoes: number; /** cards em status terminal sem medição (DT5): fora de linhas, pbis, % e previsão. */ terminais: number; tasks: number; integradas: number; /** só com herdadas (GM-21 DT10) */ herdadas?: number; /** GM-23 REQ-PNL-5: PBIs cujo card só existe em worktree de outra branch (já contados em `pbis`); só existe com algum. */ deOutrasBranches?: number; estimadas: number; restantes: number; pct: number | null; pctComEstimadas: number | null; previsao: PrevisaoProjeto };
   avisos: string[];
 };
 
@@ -107,6 +111,18 @@ export function worktreesDe(git: { ok: true; saida: string } | { ok: false; moti
   }
   if (!algum) return { caminhos: [atual], aviso: 'git worktree list sem worktree na saída: só a árvore atual' };
   return { caminhos: [atual, ...achados.filter((c) => c !== atual)].filter((c, i, xs) => xs.indexOf(c) === i), aviso: null };
+}
+
+/** GM-23 REQ-PNL-5: `caminho` ⇒ branch (`branch refs/heads/x`) da saída de `git worktree list --porcelain`; HEAD solto ou sem a linha ⇒ fora do mapa. */
+export function branchesDe(saida: string): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const bloco of String(saida).split(/\n\s*\n/)) {
+    const linhas = bloco.split('\n').map((l) => l.trim());
+    const wt = linhas.find((l) => l.startsWith('worktree '));
+    const br = linhas.find((l) => l.startsWith('branch '));
+    if (wt !== undefined && br !== undefined) m.set(wt.slice('worktree '.length), br.slice('branch '.length).replace(/^refs\/heads\//, ''));
+  }
+  return m;
 }
 
 // ---------- card e plano .md ----------
@@ -232,6 +248,16 @@ export function colunasFl1(statusCfg: unknown): Set<string> {
   return cols.size > 0 ? cols : new Set(COLUNAS_FL1_PADRAO.map(semAcento));
 }
 
+/** GM-23 REQ-PNL-3: `status` é a 1ª coluna do quadro FL1 (a de entrada): a 1ª chave/valor de `fluxo.status.FL1`; sem objeto legível, "Preparado". */
+export function ehPrimeiraColuna(status: string, statusCfg?: unknown): boolean {
+  const s = semAcento(status);
+  if (typeof statusCfg === 'object' && statusCfg !== null && !Array.isArray(statusCfg)) {
+    const e = Object.entries(statusCfg as Record<string, unknown>).find(([, v]) => typeof v === 'string' && semAcento(v) !== '');
+    if (e !== undefined) return s === semAcento(e[0]) || s === semAcento(e[1] as string);
+  }
+  return s === 'preparado';
+}
+
 /** Predicado único (REQ-PRJ-2 a; o doctor o importa do `dist/`): `status` é coluna do quadro FL1? */
 export function ehColunaFl1(status: string, statusCfg?: unknown): boolean {
   return colunasFl1(statusCfg).has(semAcento(status));
@@ -297,7 +323,7 @@ function chaveEpicDe(vinculo: unknown): string | null {
 
 type Fonte = { idx: number; caminho: string };
 
-export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number; fuso: string; idPadrao?: RegExp; avisos?: string[]; statusFl1?: unknown; terminais?: unknown; opcoesComoContagem?: boolean; vinculo?: unknown; titulosEpic?: Record<string, string> }): EstadoProjeto {
+export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number; fuso: string; idPadrao?: RegExp; avisos?: string[]; statusFl1?: unknown; terminais?: unknown; opcoesComoContagem?: boolean; vinculo?: unknown; titulosEpic?: Record<string, string>; /** GM-23 REQ-PNL-5: Epic ⇒ branch, para o Epic que só existe em worktree de outra branch. */ epicSoEm?: Record<string, string> }): EstadoProjeto {
   // D-G27: só o booleano `true` liga; a borda lê a config, o núcleo nunca
   const opcoesLigadas = opcoes.opcoesComoContagem === true;
   let nOpcoes = 0;
@@ -305,12 +331,12 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
   const idPadrao = opcoes.idPadrao ?? ID_PADRAO;
   const chaveEpic = chaveEpicDe(opcoes.vinculo);
   const avisos = [...(opcoes.avisos ?? [])];
-  const cards = new Map<string, Array<Card & Fonte & { textoMd: string | null; legado: { caminho: string; texto: string } | null }>>();
+  const cards = new Map<string, Array<Card & Fonte & { externa: string | null } & { textoMd: string | null; legado: { caminho: string; texto: string } | null }>>();
   const entregas = new Map<string, Array<ArvoreLida['entregas'][number] & Fonte>>();
   arvores.forEach((a, idx) => {
     for (const c of a.cards ?? []) {
       const card = cardDe(c.arquivo, c.texto, idPadrao, chaveEpic);
-      if (card !== null) cards.set(card.id, [...(cards.get(card.id) ?? []), { ...card, idx, caminho: a.caminho, textoMd: c.planoMd, legado: c.planoLegado ?? null }]);
+      if (card !== null) cards.set(card.id, [...(cards.get(card.id) ?? []), { ...card, idx, caminho: a.caminho, externa: idx > 0 && typeof a.branch === 'string' && a.branch !== '' ? a.branch : null, textoMd: c.planoMd, legado: c.planoLegado ?? null }]);
     }
     for (const e of a.entregas ?? []) {
       if (idPadrao.test(e.id)) entregas.set(e.id, [...(entregas.get(e.id) ?? []), { ...e, idx, caminho: a.caminho }]);
@@ -323,6 +349,8 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
     // card: o mais novo (atualizadoEm); empate ⇒ o da árvore que vem antes (a atual)
     const card = [...(cards.get(id) ?? [])].sort((a, b) => cmp(b.atualizadoEm ?? '', a.atualizadoEm ?? '') || a.idx - b.idx)[0] ?? null;
     const ents = [...(entregas.get(id) ?? [])].sort((a, b) => a.idx - b.idx);
+    const todosCards = cards.get(id) ?? [];
+    const soEm = todosCards.length > 0 && todosCards.every((c) => c.externa !== null) ? (todosCards[0].externa as string) : null;
     // diário: união das árvores, evento repetido conta 1 vez
     const vistos = new Set<string>();
     const eventos: Evento[] = [];
@@ -349,6 +377,7 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
     let taskIds: string[] | null = null;
     let motivo: string | null = null;
     let mdTexto: string | null = null;
+    let rotuloMotivo = '? plano inválido';
     let origem = card?.caminho ?? ents[0]?.caminho ?? '';
     if (comJson !== undefined && comJson.plano !== null) {
       origem = comJson.caminho;
@@ -357,8 +386,9 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
         const v = validarPlano(comJson.plano.bruto);
         if (v.ok) { plano = 'json'; taskIds = v.plano.tasks.map((t) => t.id); } else motivo = v.erro;
       }
+      if (motivo !== null) { rotuloMotivo = '? plano ilegível'; avisos.push(`${id}: plano ilegível: ${motivo}`); }
     } else if (card !== null && card.planoMd !== null) {
-      if (card.textoMd === null) motivo = `plano ${card.planoMd} não encontrado`;
+      if (card.textoMd === null) { motivo = `plano ${card.planoMd} não encontrado`; rotuloMotivo = '? plano não encontrado'; avisos.push(`${id}: ${motivo}`); }
       else mdTexto = card.textoMd;
     } else if (card !== null && card.legado !== null) mdTexto = card.legado.texto; // GM-20: ponteiro vale mais que o padrão
     if (mdTexto !== null && card !== null) {
@@ -370,23 +400,28 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
     if (taskIds !== null) {
       const norm = (t: unknown): string | null => (typeof t !== 'string' ? null : plano === 'md' && /^\d+[a-z]?$/.test(t) ? `T${t}` : t);
       let integradas = 0, fora = 0;
+      const integradasIds = new Set<string>(), foraIds = new Set<string>();
       for (const t of taskIds) {
         const doTask = eventos.filter((ev) => TIPOS_DE_TASK.includes(ev.tipo) && norm((ev.dados ?? {}).task) === t);
         const r = estadoDe(doTask);
         if ('invalido' in r) { avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido})`); continue; }
-        if (r.estado === 'integrada') integradas++;
-        else if (r.estado === 'adiada' || r.estado === 'cortada') fora++;
+        if (r.estado === 'integrada') { integradas++; integradasIds.add(t); }
+        else if (r.estado === 'adiada' || r.estado === 'cortada') { fora++; foraIds.add(t); }
       }
-      // GM-21 DT10: `task.herdada` de task FORA do plano é feita (de antes do gabarito); a de task do plano é do loop (conta 1 vez, como medida); id repetido conta 1
+      // GM-21 DT10: `task.herdada` de task FORA do plano é feita (de antes do gabarito); id repetido conta 1.
+      // GM-23 REQ-PNL-4 (S13): no plano .md não há loop que meça: a herdada de task do plano também é feita, se a task não está integrada (1 vez só, como medida); no `plano.json` o loop mede e a herdada do plano segue de fora.
       const doPlano = new Set(taskIds);
       const herdadasIds = new Set<string>();
+      let herdadasFora = 0;
       for (const ev of eventos) {
         if (ev.tipo !== 'task.herdada') continue;
         const n = norm((ev.dados ?? {}).task);
-        if (n !== null && !doPlano.has(n)) herdadasIds.add(n);
+        if (n === null || herdadasIds.has(n)) continue;
+        if (!doPlano.has(n)) { herdadasIds.add(n); herdadasFora++; }
+        else if (plano === 'md' && !integradasIds.has(n) && !foraIds.has(n)) herdadasIds.add(n);
       }
       const herdadas = herdadasIds.size;
-      const total = taskIds.length - fora + herdadas;
+      const total = taskIds.length - fora + herdadasFora;
       // p.2: PBI concluído sem registro das tasks no diário ⇒ o que falta registrar é ESTIMADO como feito, sinalizado, nunca medido (herdada não é estimada)
       const estimadas = feito ? total - integradas - herdadas : 0;
       tasks = { total, integradas, ...(herdadas > 0 ? { herdadas } : {}), estimadas, restantes: total - integradas - herdadas - estimadas, fora };
@@ -397,15 +432,20 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
     const herdadasL = tasks?.herdadas ?? 0;
     const pct = tasks === null ? null : pctDe(tasks.integradas + herdadasL);
     const pctComEstimadas = tasks === null ? null : pctDe(tasks.integradas + herdadasL + tasks.estimadas);
-    const texto = motivo !== null ? '? plano inválido'
+    const texto0 = motivo !== null ? rotuloMotivo
       : tasks === null ? (formatoAnterior ? (feito ? 'feito, plano (formato anterior)' : 'plano (formato anterior)') : feito ? 'feito, sem plano' : 'sem plano')
         : feito ? (tasks.estimadas > 0 ? `feito (${tasks.estimadas} tasks estimadas)` : 'feito')
           : pct === null ? '? sem task no plano'
             : herdadasL > 0 ? `${pct} % (${tasks.integradas + herdadasL} feitas: ${herdadasL} ${herdadasL === 1 ? 'herdada' : 'herdadas'}, ${tasks.integradas} ${tasks.integradas === 1 ? 'medida' : 'medidas'})`
               : `${pct} % (${tasks.integradas} de ${tasks.total})`;
+    const texto = soEm === null ? texto0 : `${texto0} (só em ${soEm})`;
+    // GM-23 REQ-PNL-3 (S12): plano .md, 0 feitas e status de execução ou adiante (nem a 1ª coluna do FL1, nem feito) ⇒ as tasks de antes do loop não foram herdadas
+    if (plano === 'md' && tasks !== null && tasks.integradas === 0 && (tasks.herdadas ?? 0) === 0 && !feito && card !== null && card.status !== null && ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1)) {
+      avisos.push(`${id}: 0 % com status "${card.status}": tasks de antes do loop? herde com onboarding.mjs herdar --tasks --entrega ${id}`);
+    }
     linhas.push({
       id, titulo: card?.titulo ?? null, status: card?.status ?? null, feito, cardDesatualizado: desatualizado, epic: card?.epic ?? null, plano, semPlano, tasks, pct, pctComEstimadas, texto, motivo,
-      fase: plano === 'json' ? null : ROTULO_FASE_NAO_MEDIDA, origem,
+      fase: plano === 'json' ? null : ROTULO_FASE_NAO_MEDIDA, origem, ...(soEm === null ? {} : { soEm }),
     });
   }
   // totais: medidas e estimadas separadas (p.2); o sem plano fica fora da conta; GM-20 D-G42/DT1: concluído sem `plano.json` (o .md inclusive) sai das duas pontas
@@ -421,9 +461,9 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
   const foraDaConta = linhas.filter((l) => l.semPlano && !l.feito).length;
   return {
     linhas,
-    grupos: gruposDe(linhas, opcoes.titulosEpic),
+    grupos: gruposDe(linhas, opcoes.titulosEpic, opcoes.epicSoEm),
     totais: {
-      pbis: linhas.length, opcoes: nOpcoes, terminais: nTerminais, feitos: linhas.filter((l) => l.feito).length, foraDaConta, tasks, integradas, ...(herdadas > 0 ? { herdadas } : {}), estimadas, restantes,
+      pbis: linhas.length, ...(linhas.some((l) => l.soEm != null) ? { deOutrasBranches: linhas.filter((l) => l.soEm != null).length } : {}), opcoes: nOpcoes, terminais: nTerminais, feitos: linhas.filter((l) => l.feito).length, foraDaConta, tasks, integradas, ...(herdadas > 0 ? { herdadas } : {}), estimadas, restantes,
       pct: tasks > 0 ? Math.round(((integradas + herdadas) / tasks) * 100) : null,
       pctComEstimadas: tasks > 0 ? Math.round(((integradas + herdadas + estimadas) / tasks) * 100) : null,
       previsao: previsaoDoProjeto(linhas, diarios, restantes, opcoes.agoraMs, opcoes.fuso),
@@ -432,12 +472,14 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
   };
 }
 
+const marcar = (titulo: string | null, branch: string | undefined): string | null => (branch === undefined ? titulo : `${titulo ?? ''}${titulo === null ? '' : ' '}(só em ${branch})`);
+
 /** REQ-PRJ-3 (c): só os PBIs abertos; 2 grupos ou mais ("sem Epic" conta) ⇒ grupos, na ordem do menor ID aberto, "sem Epic" por último. */
-function gruposDe(linhas: LinhaProjeto[], titulos: Record<string, string> | undefined): GrupoEpic[] {
+function gruposDe(linhas: LinhaProjeto[], titulos: Record<string, string> | undefined, soEm?: Record<string, string>): GrupoEpic[] {
   const porEpic = new Map<string | null, string[]>();
   for (const l of linhas) if (!l.feito) porEpic.set(l.epic, [...(porEpic.get(l.epic) ?? []), l.id]);
   if (porEpic.size < 2) return [];
-  const grupos = [...porEpic].map(([epic, ids]) => ({ epic, titulo: epic === null ? null : (titulos?.[epic] ?? null), abertos: ids.length, ids }));
+  const grupos = [...porEpic].map(([epic, ids]) => ({ epic, titulo: epic === null ? null : marcar(titulos?.[epic] ?? null, soEm?.[epic]), abertos: ids.length, ids, ...(epic !== null && soEm?.[epic] !== undefined ? { soEm: soEm[epic] } : {}) }));
   return [...grupos.filter((g) => g.epic !== null), ...grupos.filter((g) => g.epic === null)];
 }
 

@@ -730,3 +730,30 @@ test('esq-numero-nunca-cortado-propriedade: todos os nomes de pacote × ids de t
     else assert.match(l, /^├─ ● NOMEMUITOCOMPRIDODOPACOTE /, `${w}: com folga o nome fica inteiro: ${l}`);
   }
 });
+
+// GM-23 T15 (REQ-PNL-5, S14): o topo "N de M PBIs feitos" não soma o PBI que só existe em outra branch; vem à parte
+test('projeto-topo-outras-branches: total e feitos sem os PBIs de outra branch + "N de outras branches"; sem a chave, o topo de sempre', () => {
+  const lin = (id: string, feito: boolean, soEm?: string) => ({ id, titulo: id, status: null, feito, cardDesatualizado: false, epic: null, plano: 'json', semPlano: false, tasks: null, pct: null, pctComEstimadas: null, texto: feito ? 'feito' : '50 %', motivo: null, fase: null, origem: '/r', ...(soEm === undefined ? {} : { soEm }) });
+  const tot = (extra: Record<string, unknown>) => ({ pbis: 5, feitos: 3, opcoes: 0, foraDaConta: 0, tasks: 0, integradas: 0, estimadas: 0, restantes: 0, pct: null, pctComEstimadas: null, previsao: { medida: null, estimada: null, ritmoS: null }, ...extra });
+  const e = (extra: Record<string, unknown>) => {
+    // estado novo real (projetarPainel), como o painel.mjs monta; só o `projeto` é escrito à mão
+    const T0 = Date.parse('2026-11-11T12:00:00Z');
+    const ev = { seq: 1, ts: new Date(T0).toISOString(), autor: 't', sessao: 's1', agente: 'orquestrador', tipo: 'task.iniciada', dados: { task: 'T1', papel: 'implementador' }, hash_anterior: null };
+    const entrada = {
+      decisaoEntrega: null, pausado: false, contexto: { percent: 40, tokens: null, window: null }, limites: { h5: null, d7: null }, x: 50, agentes: [],
+      pacote: { nome: 'Terra Média', lider: 'GANDALF', sabio: 'ELROND', nomes: ['ARAGORN', 'LEGOLAS', 'GIMLI', 'FRODO'] }, notificacao: null, agoraMs: T0 + 3_600_000, fuso: 'UTC', titulo: null,
+      politica: { politica: 'continua', dias: null }, entregaId: 'GM-14', modeloSessao: null, specSha: null, tetoSombra: 26,
+      fatos: { branch: 'enabler/GM-14-clareza', idPadrao: '[A-Z]+-\\d+', specs: [], plano: { tasks: ['T1', 'T2'] }, ledger: false, gh: 'ok', ultimas: [], sessao: 's1' },
+    };
+    const s = projetarPainel({ entrega: 'GM-14', tasks: ['T1', 'T2'].map((id) => ({ id, deps: [], arquivos: [] })) } as never, [ev] as never, entrada as never);
+    (s as unknown as { projeto: unknown }).projeto = { linhas: [lin('PBI-1', true), lin('PBI-2', false), lin('PBI-3', false), lin('PBI-4', true, 'feat/x'), lin('PBI-5', false, 'feat/x')], grupos: [], totais: tot(extra), avisos: [] };
+    return s;
+  };
+  const topo = (s: EstadoPainel, w = 120) => achar(renderPainel(s, { preset: 'esquadrao', tema: 'mono', narracao: true, largura: w, altura: 60, orcamento: 60, local: 'lateral' }).map(TEXTO), /^PROJETO/);
+  // 5 PBIs, 2 só em feat/x (1 deles feito): 3 de 5 vira 2 de 3 + "2 de outras branches"
+  assert.match(topo(e({ deOutrasBranches: 2 })), /^PROJETO {2}2 de 3 PBIs feitos · 2 de outras branches · /);
+  assert.doesNotMatch(topo(e({ deOutrasBranches: 2 })), /de 5 PBIs/);
+  // sem a chave (nenhum PBI de outra branch): o topo de sempre
+  assert.match(topo(e({})), /^PROJETO {2}3 de 5 PBIs feitos · /);
+  assert.doesNotMatch(topo(e({})), /outras branches/);
+});

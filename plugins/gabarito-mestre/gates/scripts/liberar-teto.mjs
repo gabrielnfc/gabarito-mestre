@@ -15,7 +15,7 @@
  *   `agent_id` presente (subagent) ........... block
  *   `command_args` fora de ID_RE ............. block (vazio, espaço, caminho, metacaractere)
  *   `liberarTeto` com ok:false ............... block com `erro` e `mensagem`, nada gravado
- *   `liberarTeto` com ok:true ................ sai 0 com `systemMessage`; só com o evento gravado e relido
+ *   `liberarTeto` com ok:true ................ sai 0 com `systemMessage`; só com o evento gravado e relido (teto: `pendente`, rodada 0; órfã, GM-23 T5: o destino da retomada, rodada mantida, e o aviso do agente vivo)
  * Falha do próprio hook (exceção, `loop.mjs` ou `dist/` ausente) também vira block. Sai sempre 0: o bloqueio é o JSON, e
  * `onFailure: block` em hooks.json cobre crash e timeout.
  *
@@ -51,6 +51,10 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     const { liberarTeto } = await import('./loop.mjs');
     const r = liberarTeto(cwd, task, sessao);
     if (r.ok === true) {
+      // GM-23 T5 (REQ-TETO-4, N4): a órfã volta ao destino da retomada com a rodada mantida; o hook não sabe dos agentes vivos, então a mensagem passa ao dono a conferência deles.
+      if (r.orfa === true) {
+        return { systemMessage: `Task ${r.task} liberada da órfã pelo dono (entrega ${r.entrega}): volta a ${r.estado}, rodada mantida. Se ainda há agente desta task vivo, pare-o: o diário não sabe dos agentes e um agente atrasado pode gravar por cima.` };
+      }
       return { systemMessage: `Task ${r.task} liberada do teto de rodadas pelo dono (entrega ${r.entrega}): recomeça em ${r.estado}, rodada 0.` };
     }
     return bloquear(`${r.erro}: ${r.mensagem}`);

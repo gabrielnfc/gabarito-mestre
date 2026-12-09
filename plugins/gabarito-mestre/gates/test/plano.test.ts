@@ -513,3 +513,31 @@ test('fixtures-do-painel: 10 estados nomeados, cada um com a forma completa de E
   assert.equal(E['sem-limites-sem-uso'].equipe.lider.ctx, null);
   assert.ok(E['sem-limites-sem-uso'].equipe.agentes.length > 0 && E['sem-limites-sem-uso'].equipe.agentes.every((a) => a.ctxPct === null && a.ctxTok === null));
 });
+
+// GM-23 T9 (REQ-PLN-2): `serial_com` opcional, forma `<ENTREGA>:<task>`.
+test('plano-serial-com-valido-e-preservado', () => {
+  const r = validarPlano({ entrega: 'PBI-7', tasks: [{ id: 'T2', deps: [], arquivos: ['a'], serial_com: ['PBI-8:T5', 'GM-23:T10'] }] });
+  assert.equal(r.ok, true);
+  if (r.ok) assert.deepEqual(r.plano.tasks[0].serial_com, ['PBI-8:T5', 'GM-23:T10']);
+});
+
+test('plano-sem-serial-com-igual: o campo não aparece quando ausente', () => {
+  const r = validarPlano({ entrega: 'PBI-7', tasks: [{ id: 'T2', deps: [], arquivos: ['a'] }] });
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal('serial_com' in r.plano.tasks[0], false);
+});
+
+test('serial-com-forma-invalida: cada forma errada é recusada', () => {
+  const ruins: unknown[] = ['PBI-8:T5', [], [5], ['PBI-8'], ['PBI-8:'], [':T5'], ['pbi-8:T5'], ['PBI-8:T5:x'], ['PBI-8:../T5'], ['PBI-8:T5 '], ['PBI-8:T5', 'PBI-8:T5'], ['PBI-7:T5'], [''], { 0: 'PBI-8:T5' }, null];
+  for (const serial_com of ruins) {
+    const r = validarPlano({ entrega: 'PBI-7', tasks: [{ id: 'T2', deps: [], arquivos: ['a'], serial_com }] });
+    assert.equal(r.ok, false, JSON.stringify(serial_com));
+    if (!r.ok) assert.match(r.erro, /serial_com/);
+  }
+});
+
+test('plano-arquivo-com-colchete-segue-literal: normalizar não mexe em [slug]', () => {
+  assert.equal(normalizarCaminho('apps/web/src/app/s/[slug]/page.tsx'), 'apps/web/src/app/s/[slug]/page.tsx');
+  const r = validarPlano({ entrega: 'PBI-7', tasks: [t('T1', [], ['app/s/[slug]/page.tsx'])] });
+  assert.equal(r.ok, true);
+});

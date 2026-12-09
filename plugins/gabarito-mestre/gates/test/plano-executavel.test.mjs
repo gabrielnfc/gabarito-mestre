@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, chmodSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conferirExecutavel, escopo } from '../scripts/plano-executavel.mjs';
+import { conferirExecutavel, escopo, dentroDoEscopo } from '../scripts/plano-executavel.mjs';
 import { normalizarSuites } from '../scripts/gate-task.mjs';
 
 const raizNova = () => {
@@ -63,6 +63,23 @@ describe('conferirExecutavel (pura sobre o disco)', () => {
       assert.equal(r.problemas[0].campo, 'mutacoes');
       assert.equal(r.problemas[0].codigo, rotulo, `${valor}: ${r.problemas[0].motivo}`);
     }
+  });
+
+  test('mutacoes-ausentes-no-escopo-passam (GM-23 T7): arquivo .json ainda inexistente dentro do escopo (exato, pasta, pasta que não existe) não recusa; fora do escopo, prefixo sem barra, ../ e texto livre seguem recusando', () => {
+    const raiz = raizNova();
+    mkdirSync(join(raiz, 'test'));
+    const rot = (arquivos, mutacoes) => conferir(raiz, { arquivos, mutacoes }).problemas.map((p) => p.codigo);
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes/T1.json'], 'test/mutacoes/T1.json'), [], 'exato');
+    assert.deepEqual(rot(['src/a.txt', 'test'], 'test/mutacoes/T1.json'), [], 'pasta existente');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes'], 'test/mutacoes/T1.json'), [], 'pasta que a task cria');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes'], './test/../test/mutacoes/T1.json'), [], 'caminho não normalizado');
+    assert.deepEqual(rot(['src/a.txt'], 'test/mutacoes/T1.json'), ['mutacoes_inexistente'], 'fora do escopo');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutaco'], 'test/mutacoes/T1.json'), ['mutacoes_inexistente'], 'prefixo sem barra');
+    assert.deepEqual(rot(['src/a.txt', 'test/mutacoes'], 'test/mutacoes/T1.txt'), ['mutacoes_texto_livre'], 'só .json nasce com a task');
+    assert.deepEqual(rot(['src/a.txt', '..'], '../fora.json'), ['mutacoes_fora_da_raiz'], 'fora da raiz nunca');
+    // Existente no escopo: o conteúdo continua conferido.
+    writeFileSync(join(raiz, 'test', 'm.json'), '[]');
+    assert.deepEqual(rot(['src/a.txt', 'test/m.json'], 'test/m.json'), ['mutacoes_vazia']);
   });
 
   test('mutacoes-nao-texto: número, lista, vazio', () => {
@@ -186,4 +203,13 @@ describe('conferirExecutavel (pura sobre o disco)', () => {
     symlinkSync(join(fora, 'm.json'), join(raiz, 'link.json'));
     assert.equal(conferir(raiz, { mutacoes: 'link.json' }).problemas[0].codigo, 'mutacoes_fora_da_raiz');
   });
+});
+
+// GM-23 T9 (REQ-PLN-1, M16): o escopo compara texto; `[slug]` é um nome de pasta, não classe de caracteres.
+test('escopo-colchete-literal: [slug] casa só o próprio nome', () => {
+  const esc = escopo('/nao/existe', ['app/s/[slug]', 'app/t/[id]/page.tsx']);
+  assert.equal(dentroDoEscopo(esc, 'app/s/[slug]/page.tsx'), true);
+  assert.equal(dentroDoEscopo(esc, 'app/t/[id]/page.tsx'), true);
+  assert.equal(dentroDoEscopo(esc, 'app/s/s/page.tsx'), false, 'a classe [slug] não casa a letra s');
+  assert.equal(dentroDoEscopo(esc, 'app/t/i/page.tsx'), false);
 });

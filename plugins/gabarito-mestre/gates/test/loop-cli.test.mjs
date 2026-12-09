@@ -290,6 +290,40 @@ describe('ids e plano', () => {
     assert.equal(semEfeito(amb).wts, '');
   });
 
+  test('arquivos-com-colchete-aceitos: [slug] é caminho literal (GM-23 T9, REQ-PLN-1, #49)', () => {
+    const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['apps/web/src/app/s/[slug]/page.tsx'] }]) });
+    const r = amb.cli(['abrir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.ok, true);
+    assert.equal(amb.cli(['proxima']).rc, 0);
+  });
+
+  test('arquivos-com-glob-recusa-antes-do-efeito: cada metacaractere que continua glob (* ? { })', () => {
+    for (const a of ['src/*.txt', 'src/a?.txt', 'src/{a,b}.txt', 'src/a}.txt', 'src/[a]/*.txt']) {
+      const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: [a] }]) });
+      const r = amb.cli(['abrir', 'T1']);
+      assert.equal(r.rc, 1, a);
+      assert.equal(r.j.erro, 'plano_invalido', a);
+      assert.equal(semEfeito(amb).wts, '', a);
+    }
+  });
+
+  test('gate-colchete-literal: abrir real e integrar real; só o arquivo literal [slug] está no escopo, `s/x` fica fora', () => {
+    const dentro = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['app/s/[slug]/page.tsx'] }]) });
+    dentro.aprovar('T1', 'app/s/[slug]/page.tsx');
+    const ok = dentro.cli(['integrar', 'T1']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.ok(existsSync(join(dentro.dir, 'app/s/[slug]/page.tsx')));
+    const fora = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['app/s/[slug]/page.tsx'] }]) });
+    fora.aprovar('T1', 'app/s/[slug]/page.tsx', [['app/s/x/page.tsx', 'x\n']]);
+    const antes = fora.topo();
+    const r = fora.cli(['integrar', 'T1']);
+    assert.equal(r.rc, 1, r.out);
+    assert.equal(r.j.erro, 'gate_reprovado');
+    assert.match(r.j.relato.join('\n'), /fora do escopo/);
+    assert.equal(fora.topo(), antes);
+  });
+
   test('arquivos-vazio-recusa', () => {
     const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: [] }]) });
     const r = amb.cli(['abrir', 'T1']);

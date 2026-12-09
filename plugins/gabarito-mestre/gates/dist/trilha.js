@@ -103,11 +103,12 @@ function ligadaPorResposta(evs          , re               , sessao         )   
  * vale mesmo com head sem o ID; o descarte por head (head que não casa a entrega) vale só para `via: 'head'` ou fato sem `via`.
  * `entrega` ausente ⇒ sem descarte (só os testes antigos de `prs` não passam por `trilhaDe`).
  */
-function prs(evs          , entrega               , idPadrao        )           {
+function prs(evs          , entrega               , idPadrao        , ignorar                                          )           {
   const por = new Map                ();
   for (const e of evs) {
     const v = fatoMedido(e, 'pr');
     if (!v || !Number.isInteger(v.numero) || typeof v.estado !== 'string') continue;
+    if (ignorar !== undefined && ignorar(v)) { por.delete(v.numero          ); continue; } // GM-23 T14: só o aviso de plano aberto ignora (a fase PR de `trilhaDe` não)
     if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {
       por.delete(v.numero          ); // o PR "saiu" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)
       continue;
@@ -206,7 +207,22 @@ export function planoImpedePublicada(plano                            , eventos 
 export function avisoDePlanoAberto(eventos          , entrega        , idPadrao        , plano                            )                                           {
   const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
   if (!ord.ok || plano === null || !planoImpedePublicada(plano, ord.eventos, entrega)) return null;
-  const p = prs(ord.eventos, entrega, idPadrao);
+  const evs = ord.eventos;
+  // GM-23 T14 (REQ-PNL-1, S11, N3): (a) PR já reconhecido por `pr.parcial` não avisa; (b) PR de branch alheia (nenhuma das branches medidas da entrega) MERGEADO antes do 1º evento da entrega
+  // (o `mergeado_em` do fato `pr`) é anterior ao loop e não avisa; as 2 condições juntas (a virada `next ⇒ main` é posterior). Sem `branch` medida ou sem `mergeado_em` (fato antigo) nada é filtrado.
+  const parciais = new Set        ();
+  const proprias = new Set        ();
+  for (const e of evs) {
+    const d = obj(e.dados);
+    if (e.tipo === 'pr.parcial' && d.entrega === entrega && Number.isInteger(d.pr)) parciais.add(d.pr          );
+    const b = fatoMedido(e, 'branch');
+    if (b && typeof b.nome === 'string' && b.nome !== '') proprias.add(b.nome);
+  }
+  const inicio = evs.length === 0 ? NaN : Math.min(...evs.map((e) => ms(e.ts)));
+  const p = prs(evs, entrega, idPadrao, (v) => {
+    if (parciais.has(v.numero          )) return true;
+    return proprias.size > 0 && typeof v.branch === 'string' && !proprias.has(v.branch) && ms(v.mergeado_em) < inicio;
+  });
   if (p.mergeado === null) return null;
   return { pr: p.mergeado, abertas: tasksAbertas(plano.tasks, ord.eventos) };
 }

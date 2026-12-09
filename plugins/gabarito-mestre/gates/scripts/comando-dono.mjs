@@ -5,7 +5,7 @@
  *   /gabarito-mestre:adiar [<entrega>] <task> <motivo>   `foraDono(..., 'adiada', ...)`  (loop.mjs, T6; GM-18: `<entrega>` opcional, 1º token que casa ENTREGA_RE)
  *   /gabarito-mestre:cortar [<entrega>] <task> <motivo>  `foraDono(..., 'cortada', ...)` (loop.mjs, T6; idem)
  *   /gabarito-mestre:reabrir [<entrega>] <task>          `reabrirDono(...)`              (loop.mjs, T6; devolve a task de `fora` a `pendente`; idem)
- *   /gabarito-mestre:encerrar <entrega> <PR> [<versão>]  grava `entrega.encerrada {entrega, pr, via:"dono", mergeado_em, versao?}` (GM-18, `encerrarEntrega` abaixo; o `gh` confere o PR)
+ *   /gabarito-mestre:encerrar <entrega> <PR> [<versão>|parcial]  (`parcial`, GM-23 T14: grava `pr.parcial {entrega, pr}` e não encerra) grava `entrega.encerrada {entrega, pr, via:"dono", mergeado_em, versao?}` (GM-18, `encerrarEntrega` abaixo; o `gh` confere o PR)
  *
  * Mesmo padrão e contrato de falha de `liberar-teto.mjs`: o modelo não chega aqui (cada skill tem `disable-model-invocation: true`, e a chamada via `Skill`
  * não dispara este hook); nenhum argumento do `loop.mjs` grava estes eventos com origem `dono` (as funções vivem FORA de `ESPEC`); o evento é gravado
@@ -39,6 +39,8 @@ const ENTREGA_RE = /^[A-Z]+-\d+$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 /** O que o hook aceita de `encerrar`: `<entrega> <PR> [<versão>]`, 1 espaço entre eles, PR com `#` opcional, até 9 dígitos. */
 const ARGS_ENCERRAR_RE = /^(\S+) #?(\d{1,9})(?: (\S+))?$/;
+/** GM-23 T14 (S11): o 3º argumento `parcial` (nunca é versão: `SEMVER_RE` exige X.Y.Z) reconhece o PR como parcial, sem encerrar. */
+const PARCIAL = 'parcial';
 const GH_TIMEOUT_MS = 5000; // F13 (medido 2026-11-21): `gh pr view` leva ~0,5 s; o hook tem 10 s
 const GH_SAIDA_MAX = 65536;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -111,10 +113,12 @@ function conferirPr(numero, cwd, opcoes) {
 export async function encerrarEntrega(cwd, args, sessao, opcoes = {}) {
   try {
     const m = typeof args === 'string' ? ARGS_ENCERRAR_RE.exec(args) : null;
-    if (m === null || !ENTREGA_RE.test(m[1]) || Number(m[2]) < 1 || (m[3] !== undefined && !SEMVER_RE.test(m[3]))) {
+    if (m === null || !ENTREGA_RE.test(m[1]) || Number(m[2]) < 1 || (m[3] !== undefined && m[3] !== PARCIAL && !SEMVER_RE.test(m[3]))) {
       return { ok: false, erro: 'id_invalido', mensagem: `argumento ${JSON.stringify(String(args).slice(0, 80))} inválido (uso: ${USO.encerrar}); nada foi gravado` };
     }
-    const [, id, prTexto, versao] = m;
+    const [, id, prTexto, terceiro] = m;
+    const parcial = terceiro === PARCIAL;
+    const versao = parcial ? undefined : terceiro;
     const pr = Number(prTexto);
     if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return { ok: false, erro: 'argumento_invalido', mensagem: `sessão fora da forma ${SESSAO_RE}` };
     const { contexto } = await import('./loop.mjs');
@@ -132,6 +136,12 @@ export async function encerrarEntrega(cwd, args, sessao, opcoes = {}) {
     const ts = new Date().toISOString();
     let autor = 'desconhecido';
     try { autor = spawnSync('git', ['config', 'user.email'], { cwd: c.raiz, encoding: 'utf8' }).stdout.trim() || autor; } catch { /* sem user.email */ }
+    if (parcial) {
+      // GM-23 T14 (REQ-PNL-1, S11): reconhece o PR mergeado como parcial; não encerra. O painel para de avisar daquele PR.
+      const r = diario.append(c.dirEntrega, sessao, { ts, autor, sessao, agente: 'orquestrador', tipo: 'pr.parcial', dados: { entrega: id, pr } });
+      if (!r.ok || r.gravado !== 'evento') return { ok: false, erro: 'gravacao_recusada', mensagem: `o diário recusou o evento (${r.ok ? r.gravado : r.erro}); nada foi gravado` };
+      return { ok: true, entrega: id, pr, parcial: true };
+    }
     const dados = { entrega: id, pr, via: 'dono', mergeado_em: conf.mergeado_em, ...(versao === undefined ? {} : { versao }) };
     const seqDaSessao = Math.max(0, ...lido.eventos.filter((e) => e.sessao === sessao).map((e) => e.seq)) + 1;
     const candidato = { seq: seqDaSessao, ts, autor, sessao, agente: 'orquestrador', tipo: 'entrega.encerrada', dados, hash_anterior: null };
@@ -183,6 +193,7 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     }
     if (comando === 'encerrar') {
       const r = await encerrarEntrega(cwd, args, sessao);
+      if (r.ok === true && r.parcial === true) return { systemMessage: `PR #${r.pr} reconhecido como parcial da entrega ${r.entrega}: o painel deixa de avisar dele; a entrega segue em curso.` };
       return r.ok === true ? { systemMessage: `Entrega ${r.entrega} encerrada pelo dono (PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}): passa a contar como entregue.` } : bloquear(nome, `${r.erro}: ${r.mensagem}`);
     }
     const { foraDono, reabrirDono } = await import('./loop.mjs');
@@ -209,7 +220,7 @@ const USO = {
   adiar: '/gabarito-mestre:adiar [<entrega>] <task> <motivo>',
   cortar: '/gabarito-mestre:cortar [<entrega>] <task> <motivo>',
   reabrir: '/gabarito-mestre:reabrir [<entrega>] <task>',
-  encerrar: '/gabarito-mestre:encerrar <entrega> <PR> [<versão>]',
+  encerrar: '/gabarito-mestre:encerrar <entrega> <PR> [<versão>|parcial]',
 };
 
 async function principal() {

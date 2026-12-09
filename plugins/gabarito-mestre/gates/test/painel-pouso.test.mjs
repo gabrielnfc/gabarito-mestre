@@ -312,3 +312,131 @@ test('narracao-integrando-pela-cli: o `comando` do segundoPlano do mod passa pel
   assert.equal(ruim.ok, false);
   assert.equal(ruim.erro, 'stdin_invalido');
 });
+
+// ───────────────────────────── GM-23 T2 (REQ-POU-1, review r1 MAJOR): TODA camada que lê a medição aplica `leiturasDepoisDoClear`
+const PAINEL = join(AQUI, '..', 'scripts', 'painel.mjs');
+const CARTAO = join(AQUI, '..', 'scripts', 'cartao-sessao.mjs');
+const pousarPeloCli = (r, sessao) => spawnSync(process.execPath, [LOOP, 'pousar', '--entrega', 'GM-77', '--sessao', sessao], { cwd: r, encoding: 'utf8', timeout: 60_000, env: { ...process.env, GABARITO_POUSO_X: '50' } });
+const cartaoClear = (r, sessao, ms) => {
+  const plug = mkdtempSync(join(tmpdir(), 'plug-'));
+  mkdirSync(join(plug, '.claude-plugin'), { recursive: true });
+  writeFileSync(join(plug, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'gabarito-mestre', version: '1.1.0' }));
+  const p = spawnSync(process.execPath, [CARTAO, '--hook', '--root', r, '--plugin-root', plug, '--agora', new Date(ms).toISOString()], {
+    cwd: r, encoding: 'utf8', input: JSON.stringify({ session_id: sessao, source: 'clear', hook_event_name: 'SessionStart', cwd: r }),
+    env: { ...process.env, GABARITO_INSTALLED_PLUGINS: '/nao/existe.json' },
+  });
+  assert.equal(p.status, 0, p.stderr);
+};
+const painelCli = (r, sessao) => {
+  const p = spawnSync(process.execPath, [PAINEL, 'estado', '--sessao', sessao], { cwd: r, encoding: 'utf8', input: '', timeout: 60_000, env: { ...process.env, GABARITO_POUSO_X: '50' } });
+  return JSON.parse(p.stdout.trim().split('\n').filter(Boolean).pop());
+};
+
+test('P9 painel-e-proxima-apos-clear-com-leitura-velha (#62): leitura de 61 % de ANTES do /clear da mesma sessão (cartão real) ⇒ nem `proxima` nem `painel.mjs` pedem limpar a conversa (nem ligar o loop antes de limpar); o controle sem clear pede', () => {
+  const origem = { fluxo: { resolvidoEm: '2026-11-01T00:00:00Z' } };
+  // o pedido de /clear (e o "ligar o loop antes de limpar"); o item solto "ligar o loop automático: sem ele nada retoma" é outro e não entra
+  const pedeLimpar = (est) => est.estado.depende.some((i) => i.motivo === 'limpar a conversa' || /antes de limpar a conversa/.test(i.motivo));
+  // controle: pouso aceito, leitura própria em 61 %, sem clear ainda ⇒ o painel pede (a leitura vale)
+  const c = repo({ origem, eventos: FRONTEIRA.slice(0, 4) });
+  gravaContexto(c.r, 'sessao-p', 61);
+  assert.equal(pousarPeloCli(c.r, 'sessao-p').status, 0);
+  assert.equal(pedeLimpar(painelCli(c.r, 'sessao-p')), true, 'controle: sem clear a leitura de 61 % pede');
+  // o cenário da sonda: leitura 30 s atrás, pousar, /clear da MESMA sessão pelo cartão real depois do pouso
+  const { r, dir } = repo({ origem, eventos: FRONTEIRA.slice(0, 4) });
+  mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(Date.now() - 30_000).toISOString() }));
+  assert.equal(pousarPeloCli(r, 'sessao-p').status, 0);
+  const ult = Math.max(...diario.ler(dir).map((e) => Date.parse(e.ts)));
+  cartaoClear(r, 'sessao-p', Math.max(ult, Date.now()) + 1);
+  const px = proxima(r, 'sessao-p');
+  assert.equal(px.sinais.percent, null, `proxima: a leitura de antes do clear não vale: ${JSON.stringify(px)}`);
+  assert.notEqual(px.acao.tipo, 'pousar');
+  const pn = painelCli(r, 'sessao-p');
+  assert.equal(pn.ok, true, JSON.stringify(pn));
+  assert.equal(pedeLimpar(pn), false, `painel contradiz o proxima: ${JSON.stringify(pn.estado.depende)}`);
+});
+
+test('medicaoDoPouso-sem-eventos-le-o-diario (T2 r1): sem `eventos` a leitura de antes do /clear não vale; diário ilegível ⇒ nenhuma leitura (falha fechada); `eventos: null` explícito é o único "sem filtro"', async () => {
+  const { percentDaSessao } = await import('../scripts/loop.mjs');
+  const origem = { fluxo: { resolvidoEm: '2026-11-01T00:00:00Z' } };
+  const { r, dir } = repo({ origem, eventos: [['sessao.inicio', { origem: 'clear' }, 'sessao-p']] });
+  const agora = Date.now();
+  writeFileSync(join(r, '.harness', 'contexto-x'), '');
+  mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
+  const grava = (emMs) => writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(emMs).toISOString() }));
+  grava(agora - 300_000 + 290_000); // 10 s atrás: o clear do repo() foi gravado em Date.now() - 600 s + 1 s ⇒ a leitura é POSTERIOR
+  assert.equal(medicaoDoPouso(r, 'sessao-p', 50, agora).leituras.length, 1, 'leitura depois do clear vale');
+  assert.equal(percentDaSessao(r, 'sessao-p', agora), 61);
+  grava(agora - 700_000); // antes do clear
+  assert.equal(medicaoDoPouso(r, 'sessao-p', 50, agora + 600_000).leituras.length, 0, 'leitura antes do clear não vale, sem passar eventos');
+  assert.equal(medicaoDoPouso(r, 'sessao-p', 50, agora + 600_000, null).leituras.length, 1, 'null explícito: sem filtro');
+  // diário ilegível: linha que não é JSON
+  grava(agora - 5_000);
+  writeFileSync(join(dir, 'events.lixo.jsonl'), 'isto não é json\n');
+  assert.equal(medicaoDoPouso(r, 'sessao-p', 50, agora).leituras.length, 0, 'diário ilegível ⇒ falha fechada, não sucesso silencioso');
+  assert.equal(percentDaSessao(r, 'sessao-p', agora), null);
+});
+
+// GM-23 T2 (review r2, MAJOR): sem `eventos`, a medição lê SÓ o diário da entrega da branch (`contexto()`, a mesma do `proxima`), nunca a união das entregas.
+const pedeLimparR2 = (est) => est.estado.depende.some((i) => i.motivo === 'limpar a conversa' || /antes de limpar a conversa/.test(i.motivo));
+const pedidoDoProxima = (px) => px.acao.tipo === 'pousar' || px.acao.tipo === 'esperar';
+
+test('r2-diario-quebrado-de-OUTRA-entrega: painel e proxima concordam (ambos pedem o /clear); o /clear da própria entrega fecha nos dois', () => {
+  const origem = { fluxo: { resolvidoEm: '2026-11-01T00:00:00Z' } };
+  const { r, dir } = repo({ origem, eventos: FRONTEIRA.slice(0, 4) });
+  mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(Date.now() - 30_000).toISOString() }));
+  armaLoop(r, 'sessao-p');
+  assert.equal(pousarPeloCli(r, 'sessao-p').status, 0);
+  const outra = join(r, '.harness', 'entregas', 'GM-99');
+  mkdirSync(outra, { recursive: true });
+  writeFileSync(join(outra, 'events.velho.jsonl'), 'isto não é json\n');
+  const px = proxima(r, 'sessao-p');
+  assert.equal(px.sinais.percent, 61, `proxima lê a própria entrega e vê a leitura: ${JSON.stringify(px.sinais)}`);
+  const pn = painelCli(r, 'sessao-p');
+  assert.equal(pn.ok, true, JSON.stringify(pn));
+  assert.equal(pedeLimparR2(pn), true, `painel cego pelo diário de OUTRA entrega: ${JSON.stringify(pn.estado.depende)}`);
+  // o /clear da PRÓPRIA entrega, depois da leitura, fecha nos dois (a medição não ficou sem filtro)
+  const ult = Math.max(...diario.ler(dir).map((e) => Date.parse(e.ts)));
+  cartaoClear(r, 'sessao-p', Math.max(ult, Date.now()) + 1);
+  const px2 = proxima(r, 'sessao-p');
+  assert.equal(px2.sinais.percent, null);
+  assert.equal(pedeLimparR2(painelCli(r, 'sessao-p')), false, 'painel aplica o /clear da própria entrega');
+  assert.notEqual(px2.acao.tipo, 'pousar');
+  assert.equal(pedidoDoProxima(px), true);
+});
+
+test('r2-clear-gravado-em-OUTRA-entrega: não muda a decisão do painel em relação ao proxima (os dois ignoram)', () => {
+  const origem = { fluxo: { resolvidoEm: '2026-11-01T00:00:00Z' } };
+  const { r, dir } = repo({ origem, eventos: FRONTEIRA.slice(0, 4) });
+  mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(Date.now() - 30_000).toISOString() }));
+  armaLoop(r, 'sessao-p');
+  assert.equal(pousarPeloCli(r, 'sessao-p').status, 0);
+  const ult = Math.max(...diario.ler(dir).map((e) => Date.parse(e.ts)));
+  const outra = join(r, '.harness', 'entregas', 'GM-99');
+  mkdirSync(outra, { recursive: true });
+  const ap = diario.append(outra, 'sessao-p', { ts: new Date(Math.max(ult, Date.now()) + 1).toISOString(), autor: 't@t.test', sessao: 'sessao-p', agente: 'orquestrador', tipo: 'sessao.inicio', dados: { origem: 'clear' } });
+  assert.ok(ap.ok, JSON.stringify(ap));
+  const px = proxima(r, 'sessao-p');
+  const pn = painelCli(r, 'sessao-p');
+  assert.equal(px.sinais.percent, 61, 'proxima não vê o clear de outra entrega');
+  assert.equal(pedeLimparR2(pn), true, `painel diverge do proxima: ${JSON.stringify(pn.estado.depende)}`);
+});
+
+test('r2-sem-entrega-resolvivel-e-diario-ilegivel-da-entrega: sem branch de entrega a leitura vale (sem diário a aplicar); diário DA entrega ilegível ⇒ nenhuma leitura (o proxima falha)', () => {
+  const origem = { fluxo: { resolvidoEm: '2026-11-01T00:00:00Z' } };
+  const { r, dir } = repo({ origem, branch: 'main', eventos: [['sessao.inicio', { origem: 'clear' }, 'sessao-p']] });
+  mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(Date.now() - 700_000 + 5_000).toISOString() }));
+  const agora = Date.now() - 700_000 + 10_000;
+  assert.equal(medicaoDoPouso(r, 'sessao-p', 50, agora).leituras.length, 1, 'fora de branch de entrega: sem diário, a leitura vale');
+  const g2 = repo({ origem, eventos: [] });
+  mkdirSync(join(g2.r, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(g2.r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date().toISOString() }));
+  writeFileSync(join(g2.dir, 'events.lixo.jsonl'), 'isto não é json\n');
+  assert.equal(medicaoDoPouso(g2.r, 'sessao-p', 50).leituras.length, 0, 'diário da PRÓPRIA entrega ilegível ⇒ falha fechada');
+  const px = spawnSync(process.execPath, [LOOP, 'proxima', '--entrega', 'GM-77', '--sessao', 'sessao-p'], { cwd: g2.r, encoding: 'utf8', timeout: 60_000 });
+  assert.notEqual(px.status, 0, 'o proxima também não decide com o diário da entrega ilegível');
+  assert.ok(dir);
+});

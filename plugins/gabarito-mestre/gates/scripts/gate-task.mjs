@@ -28,8 +28,30 @@ import { join, resolve, relative, isAbsolute, dirname } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
+import { normalizarSuites } from '../lib/suites.mjs';
 
-const SEGREDO = /ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|\bAKIA[A-Z0-9]{12,}|\bASIA[A-Z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE|\bsk-[A-Za-z0-9]{16,}|xox[bp]-[A-Za-z0-9-]{10,}|:\/\/[^/\s:]+:[^@\s]+@|Bearer\s+[A-Za-z0-9._-]{16,}|eyJ[\w-]{20,}\.eyJ[\w-]{20,}/;
+// Padrões nomeados: a mensagem diz o tipo e a coluna, nunca o valor. Na URL com credencial, `"` não
+// entra nas classes (o `'` é legal na userinfo e continua acusando; emenda 2 da SEG-1): em JSON minificado (uma URL e um e-mail em campos vizinhos) o `:` e o `@` são de campos diferentes.
+const PADROES_SEGREDO = [
+  ['token-github', /ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}/],
+  ['chave-aws', /\bAKIA[A-Z0-9]{12,}|\bASIA[A-Z0-9]{12,}/],
+  ['chave-privada', /-----BEGIN [A-Z ]*PRIVATE/],
+  ['chave-sk', /\bsk-[A-Za-z0-9]{16,}/],
+  ['token-slack', /xox[bp]-[A-Za-z0-9-]{10,}/],
+  ['url-com-credencial', /:\/\/[^/\s:"]+:[^@\s"]+@/],
+  ['bearer', /Bearer\s+[A-Za-z0-9._-]{16,}/],
+  ['jwt', /eyJ[\w-]{20,}\.eyJ[\w-]{20,}/],
+];
+const SEGREDO = new RegExp(PADROES_SEGREDO.map(([, r]) => r.source).join('|'));
+/** `{ tipo, coluna }` (1-based) do primeiro padrão que casa na linha, ou null. Nunca devolve o trecho. */
+const achaSegredo = (linha) => {
+  let melhor = null;
+  for (const [tipo, r] of PADROES_SEGREDO) {
+    const m = r.exec(linha);
+    if (m && (!melhor || m.index < melhor.coluna - 1)) melhor = { tipo, coluna: m.index + 1 };
+  }
+  return melhor;
+};
 // Literais montados: o gate não pode acusar o próprio código-fonte (hatch e allow).
 const HATCH = ['GABARITO', 'ALLOW'].join('_');
 const ALLOW_ADD = new RegExp(`permissionDecision["': ]+["']${['al', 'low'].join('')}`);
@@ -182,23 +204,7 @@ async function rodarEmOrdem(suites, exec) {
   return rs;
 }
 
-/** Devolve { suites, erros }: entrada sem `cmd` string não vazio é erro, não suíte ignorada. */
-// Com --red, o resumo e o rc de partes diferentes de um comando composto se misturam: só comando simples.
-const COMPOSTO = /[;&|`\n\r]|\$\(/;
-
-export function normalizarSuites(lista, comRed = false) {
-  if (!Array.isArray(lista)) return { suites: [], erros: ['suítes devem ser uma lista'] };
-  const suites = [];
-  const erros = [];
-  lista.forEach((s, i) => {
-    const o = typeof s === 'string' ? { cmd: s } : (s ?? {});
-    const nome = o.nome ?? `suite-${i + 1}`;
-    if (typeof o.cmd !== 'string' || !o.cmd.trim()) erros.push(`suíte ${nome}: comando vazio ou ausente`);
-    else if (comRed && COMPOSTO.test(o.cmd)) erros.push(`suíte ${nome}: com --red, a suíte precisa ser comando simples (sem &&, ||, ;, |, &, quebra de linha, $( ou crase): ${JSON.stringify(o.cmd.slice(0, 80))}`);
-    else suites.push({ nome, cmd: o.cmd, cwd: o.cwd, semContagem: o.semContagem === true, serial: o.serial === true });
-  });
-  return { suites, erros };
-}
+export { normalizarSuites };
 
 /**
  * opts: { wt, base, card?, red?: string[], files?: string[], mutacoes?: [],
@@ -299,7 +305,7 @@ export async function avaliar(opts) {
   }
   const seg = adicionadas.filter((a) => SEGREDO.test(a.l));
   const segProduto = seg.filter((a) => !doTeste(a.f));
-  if (segProduto.length) falhar(`possível segredo: ${segProduto.length} linha(s) em ${[...new Set(segProduto.map((a) => a.f))].join(', ')}`);
+  if (segProduto.length) falhar(`possível segredo: ${segProduto.length} linha(s) em ${[...new Set(segProduto.map((a) => a.f))].join(', ')} (${segProduto.slice(0, 5).map((a) => { const h = achaSegredo(a.l); return `${a.f}: ${h.tipo}, coluna ${h.coluna}`; }).join('; ')})`);
   else ok(seg.length ? `segredo: ${seg.length} linha(s) só em arquivo de teste, revisor confere` : 'sem segredo no diff');
   const contaHatch = (ref) => {
     try {

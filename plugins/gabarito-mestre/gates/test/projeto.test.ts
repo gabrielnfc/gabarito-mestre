@@ -42,7 +42,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  AMOSTRA_MINIMA_PROJETO, cardDe, cardDesatualizado, colunasFl1, ehColunaFl1, ehFeito, ehTerminal, planoMdDoCard, projetarProjeto, padraoLegadoValido, planoLegadoDe, ROTULO_FASE_NAO_MEDIDA, ROTULO_FORA_DO_LOOP, rotuloAgente, rotuloFase, tasksDoPlanoMd, terminaisValidos, worktreesDe,
+  AMOSTRA_MINIMA_PROJETO, branchesDe, cardDe, cardDesatualizado, colunasFl1, ehColunaFl1, ehFeito, ehTerminal, planoMdDoCard, projetarProjeto, padraoLegadoValido, planoLegadoDe, ROTULO_FASE_NAO_MEDIDA, ROTULO_FORA_DO_LOOP, rotuloAgente, rotuloFase, tasksDoPlanoMd, terminaisValidos, worktreesDe,
 } from '../src/projeto.ts';
 import type { ArvoreLida, EstadoProjeto, LinhaProjeto } from '../src/projeto.ts';
 import type { Evento } from '../src/tipos.ts';
@@ -94,6 +94,8 @@ const comAmostra = (a: ArvoreLida): ArvoreLida => {
   return { ...a, entregas: a.entregas.map((x) => (x === e ? { ...x, eventos: [...(x.eventos ?? []), ev(9001, '13:36:39'), ev(9002, '13:36:40')] } : x)) };
 };
 const ler = (caminhos: string[]): ArvoreLida[] => caminhos.map((c) => comAmostra(lerArvore(c.replace('/FIX/', ''))));
+/** GM-23 REQ-PNL-2: a fixture tem o PBI-6 com `plano.json` ilegível, que agora avisa; os testes que conferem os OUTROS avisos tiram esse. */
+const semPbi6 = (avisos: string[]): string[] => avisos.filter((a) => !a.startsWith('PBI-6: plano ilegível: plano.json ilegível'));
 const linha = (e: EstadoProjeto, id: string): LinhaProjeto => {
   const l = e.linhas.find((x) => x.id === id);
   assert.ok(l, `linha ${id} ausente`);
@@ -169,13 +171,13 @@ test('plano-json-invalido-interroga: plano.json inválido mostra "?" com o motiv
   assert.equal(l.pct, null);
   assert.equal(l.tasks, null);
   assert.equal(l.semPlano, true);
-  assert.equal(l.texto, '? plano inválido'); // texto do render sem nome técnico (REQ-LNG-1); o motivo vai à parte
+  assert.equal(l.texto, '? plano ilegível'); // GM-23 REQ-PNL-2 (S18): texto do render sem nome técnico (REQ-LNG-1); o motivo vai à parte
   assert.match(String(l.motivo), /plano\.json ilegível/);
   // inválido pelo contrato (JSON lido, plano recusado) também
   const r = projetarProjeto([{ caminho: '/r', cards: [{ arquivo: 'PBI-7.md', texto: '---\nid: "PBI-7"\nstatus: Backlog\n---\n# X\nPlano: `p.md`\n', planoMd: '### Task 1: a\n' }],
     entregas: [{ id: 'PBI-7', plano: { ok: true, bruto: { entrega: 'PBI-7', tasks: 'x' } }, eventos: [] }] }], OPC);
   assert.equal(linha(r, 'PBI-7').tasks, null, 'plano.json recusado não cai no plano .md');
-  assert.equal(linha(r, 'PBI-7').texto, '? plano inválido');
+  assert.equal(linha(r, 'PBI-7').texto, '? plano ilegível');
   assert.match(String(linha(r, 'PBI-7').motivo), /tasks/);
 });
 
@@ -196,7 +198,7 @@ test('worktrees-varridas: as 2 worktrees entram; card mais novo vence; evento re
   // PBI-5 só existe na worktree; o plano.json do PBI-2 também
   assert.equal(linha(e, 'PBI-5').status, 'Backlog');
   assert.equal(linha(e, 'PBI-2').plano, 'json');
-  assert.deepEqual(e.avisos, []);
+  assert.deepEqual(semPbi6(e.avisos), []);
   // a árvore atual vem primeiro mesmo fora da ordem do git
   assert.deepEqual(worktreesDe({ ok: true, saida: PORCELANA }, '/FIX/wt-pbi-2').caminhos, ['/FIX/wt-pbi-2', '/FIX/principal']);
 });
@@ -213,7 +215,7 @@ test('diario-uniao-sem-repetir: diário = união das worktrees, evento repetido 
   // o diário do PBI-2 está nas 2 árvores: duplicado, a T1 integrada 2 vezes seria estado inválido
   const e = projetoCompleto();
   assert.deepEqual(linha(e, 'PBI-2').tasks, { total: 3, integradas: 1, estimadas: 0, restantes: 2, fora: 0 });
-  assert.deepEqual(e.avisos, []);
+  assert.deepEqual(semPbi6(e.avisos), []);
   // eventos diferentes em árvores diferentes somam: T1 integrada numa, T2 noutra
   const ev = (sessao: string, seq: number, mm: string, tipo: string, dados: Record<string, unknown>): Evento =>
     ({ seq, ts: `2026-11-10T10:${mm}:00.000Z`, autor: 'a', sessao, agente: 'orquestrador', tipo, dados, hash_anterior: null }) as Evento;
@@ -234,7 +236,7 @@ test('git-worktree-falha-avisa: falha do git ⇒ só a árvore atual e um aviso'
   assert.match(wt.aviso, /git saiu 128/);
   assert.match(wt.aviso, /só a árvore atual/);
   const e = projetarProjeto(ler(wt.caminhos), { ...OPC, avisos: [wt.aviso] });
-  assert.deepEqual(e.avisos, [wt.aviso]);
+  assert.deepEqual(semPbi6(e.avisos), [wt.aviso]);
   assert.equal(e.linhas.some((l) => l.id === 'PBI-5'), false);
   assert.equal(linha(e, 'PBI-2').status, 'Em execução');
   // saída que não é porcelana (sem nenhuma linha `worktree`) também avisa
@@ -357,7 +359,7 @@ test('feito-sem-plano-e-diario-ilegivel: PBI feito sem plano não entra na estim
   assert.equal(linha(r, 'PBI-9').texto, 'feito, sem plano');
   assert.equal(r.totais.foraDaConta, e.totais.foraDaConta, 'GM-20 REQ-PCT-3: o feito sem plano (PBI-9) não entra em foraDaConta, só os abertos');
   assert.equal(r.totais.previsao.estimada?.pbisSemPlano, 3, 'o feito sem plano não é trabalho a estimar');
-  assert.deepEqual(r.avisos, ['PBI-3: diário ilegível em /FIX/wt-pbi-2']);
+  assert.deepEqual(semPbi6(r.avisos), ['PBI-3: diário ilegível em /FIX/wt-pbi-2']);
 });
 
 test('plano-vigente-e-o-de-commit-mais-recente: entre worktrees vale o plano.json de commit mais recente; empate ou sem git ⇒ árvore atual', () => {
@@ -1033,4 +1035,148 @@ test('fallback-entrega-igual: o piso é só da visão de projeto; o ritmo do fal
   const um = [{ id: 'GM-1', eventos: [evh(1, 0, 'task.iniciada', { task: 'T1', papel: 'implementador' }), evh(2, 60, 'task.integrada', { task: 'T1' })] }];
   assert.equal(ritmoDasAnteriores(um, null), 3600);
   assert.equal(ritmoDasAnteriores(um, 'GM-1'), null);
+});
+
+// ── GM-23 T15 (REQ-PNL-2 a PNL-5; S18, S12, S13, S14): painel do projeto diz o motivo, avisa 0 % sem herdar, conta a herdada do plano .md, marca a Epic de outra worktree ──
+// Mutações: MPN2-a rótulo único ⇒ linha-plano-nao-encontrado/ilegivel · MPN2-b aviso sem o caminho ⇒ linha-plano-nao-encontrado · MPN3-a aviso também na 1ª coluna ⇒ sem-aviso-primeira-coluna ·
+// MPN3-b aviso com plano.json ⇒ sem-aviso-plano-json · MPN4-a somar as herdadas do plano ao total ⇒ herdada-do-plano-md-conta (total 27) · MPN4-b herdada do plano.json conta ⇒ herdada-plano-json-igual ·
+// MPN5-a sem marca ⇒ pbi-so-em-branch-marcado · MPN5-b totais sem a parte à parte ⇒ totais-separam-outras-branches
+const cardMd = (id: string, status: string, plano = 'p.md', epic = ''): { arquivo: string; texto: string } =>
+  ({ arquivo: `${id}.md`, texto: `---\nid: "${id}"\nstatus: ${status}\natualizadoEm: "2026-11-05"\n${epic === '' ? '' : `epic: ${epic}\n`}---\n# ${id}\nPlano: \`${plano}\`\n` });
+const MD13 = Array.from({ length: 13 }, (_, i) => `### Task ${i}: t${i}\n`).join('');
+const arvMd = (status: string, md: string | null, eventos: Evento[] = [], plano = 'docs/x/plano.md'): ArvoreLida[] =>
+  [{ caminho: '/r', cards: [{ ...cardMd('PBI-7', status, plano), planoMd: md }], entregas: eventos.length > 0 ? [{ id: 'PBI-7', plano: null, eventos }] : [] }];
+const herdMd = (ids: string[], seq0 = 1): Evento[] => ids.map((id, i) => evh(seq0 + i, i, 'task.herdada', { task: id, origem: { tipo: 'pr', ref: '10' } }));
+
+test('linha-plano-nao-encontrado: card com plano ausente ⇒ "? plano não encontrado", motivo igual, caminho no aviso', () => {
+  const e = projetarProjeto(arvMd('Em execução', null), OPC);
+  const l = linha(e, 'PBI-7');
+  assert.equal(l.texto, '? plano não encontrado');
+  assert.equal(l.motivo, 'plano docs/x/plano.md não encontrado');
+  assert.deepEqual(e.avisos, ['PBI-7: plano docs/x/plano.md não encontrado']);
+});
+
+test('linha-plano-ilegivel: plano.json ilegível ou recusado ⇒ "? plano ilegível" e o aviso leva o motivo', () => {
+  const e = projetarProjeto([{ caminho: '/r', cards: [], entregas: [{ id: 'PBI-7', plano: { ok: false, motivo: 'plano.json ilegível: x' }, eventos: [] }, { id: 'PBI-8', plano: { ok: true, bruto: { entrega: 'PBI-8', tasks: 'x' } }, eventos: [] }] }], OPC);
+  for (const id of ['PBI-7', 'PBI-8']) {
+    assert.equal(linha(e, id).texto, '? plano ilegível', id);
+    assert.ok(e.avisos.some((a) => a === `${id}: plano ilegível: ${linha(e, id).motivo}`), e.avisos.join('|'));
+  }
+  assert.match(String(linha(e, 'PBI-8').motivo), /tasks/);
+});
+
+test('render-sem-nome-tecnico: os dois rótulos novos não casam o padrão da REQ-LNG-1 (nome de arquivo técnico)', () => {
+  const a = projetarProjeto(arvMd('Em execução', null), OPC);
+  const b = projetarProjeto([{ caminho: '/r', cards: [], entregas: [{ id: 'PBI-7', plano: { ok: false, motivo: 'plano.json ilegível: x' }, eventos: [] }] }], OPC);
+  for (const t of [linha(a, 'PBI-7').texto, linha(b, 'PBI-7').texto]) assert.doesNotMatch(t, /\.(json|mjs|md)\b/);
+  assert.notEqual(linha(a, 'PBI-7').texto, linha(b, 'PBI-7').texto);
+});
+
+test('motivo-no-estado-igual: o `motivo` técnico segue o mesmo nos 2 casos (regressão)', () => {
+  const l = linha(projetarProjeto(arvMd('Em execução', null), OPC), 'PBI-7');
+  assert.equal(l.motivo, 'plano docs/x/plano.md não encontrado');
+  assert.equal(l.semPlano, true);
+});
+
+const AVISO0 = (st: string): string => `PBI-7: 0 % com status "${st}": tasks de antes do loop? herde com onboarding.mjs herdar --tasks --entrega PBI-7`;
+test('aviso-pbi-md-zero-em-execucao: plano .md, 0 feitas, status de execução ou adiante ⇒ aviso com o comando', () => {
+  for (const st of ['Em execução', 'Revisão e teste', 'Pronto para liberar']) assert.deepEqual(projetarProjeto(arvMd(st, MD13), OPC).avisos, [AVISO0(st)], st);
+  // coluna renomeada na config: a 1ª do `fluxo.status.FL1` é a de entrada, as outras avisam
+  const cfg = { a: 'Triagem', b: 'Fazendo', concluido: 'Fim' };
+  assert.deepEqual(projetarProjeto(arvMd('Fazendo', MD13), { ...OPC, statusFl1: cfg }).avisos, [AVISO0('Fazendo')]);
+});
+
+test('sem-aviso-primeira-coluna: status de entrada (1ª coluna, padrão ou da config) e feito não avisam', () => {
+  assert.deepEqual(projetarProjeto(arvMd('Preparado', MD13), OPC).avisos, []);
+  assert.deepEqual(projetarProjeto(arvMd('Triagem', MD13), { ...OPC, statusFl1: { a: 'Triagem', b: 'Fazendo', concluido: 'Fim' } }).avisos, []);
+  assert.deepEqual(projetarProjeto(arvMd('Concluído', MD13), OPC).avisos, []);
+  assert.deepEqual(projetarProjeto(arvMd('Backlog', MD13), OPC).avisos, [], 'status fora do quadro FL1 não é execução');
+});
+
+test('sem-aviso-com-integrada: 1 integrada ou 1 herdada tira o aviso', () => {
+  assert.deepEqual(projetarProjeto(arvMd('Em execução', MD13, cicloH(1, 0, 'T0')), OPC).avisos, []);
+  assert.deepEqual(projetarProjeto(arvMd('Em execução', MD13, herdMd(['T0'])), OPC).avisos, []);
+});
+
+test('sem-aviso-plano-json: com plano.json (o loop mede) o 0 % em execução não avisa', () => {
+  const arv: ArvoreLida[] = [{ caminho: '/r', cards: [{ ...cardMd('PBI-7', 'Em execução'), planoMd: MD13 }], entregas: [{ id: 'PBI-7', plano: planoDe('T1', 'T2'), eventos: [] }] }];
+  assert.deepEqual(projetarProjeto(arv, OPC).avisos, []);
+});
+
+test('herdada-do-plano-md-conta: plano .md T0 a T12 e 14 herdadas T0 a T13 ⇒ 14 / 14 herdadas / 100 %, totais iguais', () => {
+  const e = projetarProjeto(arvMd('Em execução', MD13, herdMd(Array.from({ length: 14 }, (_, i) => `T${i}`))), OPC);
+  const l = linha(e, 'PBI-7');
+  assert.deepEqual(l.tasks, { total: 14, integradas: 0, herdadas: 14, estimadas: 0, restantes: 0, fora: 0 });
+  assert.equal(l.pct, 100);
+  assert.equal(l.texto, '100 % (14 feitas: 14 herdadas, 0 medidas)');
+  assert.equal(e.avisos.length, 0, 'com herdada não avisa');
+});
+
+test('totais-herdada-do-plano-md: os totais do topo contam cada task 1 vez (14), não 27', () => {
+  const t = projetarProjeto(arvMd('Em execução', MD13, herdMd(Array.from({ length: 14 }, (_, i) => `T${i}`))), OPC).totais;
+  assert.equal(t.tasks, 14);
+  assert.equal(t.herdadas, 14);
+  assert.equal(t.restantes, 0);
+  assert.equal(t.pct, 100);
+});
+
+test('herdada-md-e-integrada-conta-uma: task do plano .md herdada e integrada conta 1 vez, como medida', () => {
+  const l = linha(projetarProjeto(arvMd('Em execução', MD13, [...cicloH(1, 0, 'T0'), ...herdMd(['T0', 'T1'], 6)]), OPC), 'PBI-7');
+  assert.deepEqual(l.tasks, { total: 13, integradas: 1, herdadas: 1, estimadas: 0, restantes: 11, fora: 0 });
+});
+
+test('herdada-plano-json-igual: no plano.json a herdada de task do plano continua de fora (o loop mede)', () => {
+  const arv: ArvoreLida[] = [{ caminho: '/r', cards: [], entregas: [{ id: 'PBI-7', plano: planoDe('T1', 'T2'), eventos: herdMd(['T1']) }] }];
+  assert.deepEqual(linha(projetarProjeto(arv, OPC), 'PBI-7').tasks, { total: 2, integradas: 0, estimadas: 0, restantes: 2, fora: 0 });
+});
+
+const wtArv = (branch: string | null, cards: ReturnType<typeof cardMd>[]): ArvoreLida =>
+  ({ caminho: `/wt/${branch ?? 'x'}`, branch, cards: cards.map((c) => ({ ...c, planoMd: null })), entregas: [] });
+const atual = (cards: ReturnType<typeof cardMd>[]): ArvoreLida => ({ caminho: '/r', branch: 'main', cards: cards.map((c) => ({ ...c, planoMd: null })), entregas: [] });
+const VINC = { tipo: 'frontmatter', nome: 'epic' };
+
+test('titulo-epic-de-outra-worktree: Epic só numa worktree de outra branch ganha título e "(só em <branch>)"; a árvore atual vence', () => {
+  const abertos = [cardMd('PBI-1', 'Em execução', 'a.md', 'EPIC-8'), cardMd('PBI-2', 'Em execução', 'a.md', 'EPIC-9')];
+  const e = projetarProjeto([atual(abertos), wtArv('feat/x', [])], { ...OPC, vinculo: VINC, titulosEpic: { 'EPIC-8': 'Oito', 'EPIC-9': 'Nove' }, epicSoEm: { 'EPIC-8': 'feat/x' } });
+  assert.deepEqual(e.grupos.map((g) => [g.epic, g.titulo, g.soEm]), [['EPIC-8', 'Oito (só em feat/x)', 'feat/x'], ['EPIC-9', 'Nove', undefined]]);
+});
+
+test('pbi-so-em-branch-marcado: PBI cujo card só existe em worktree de outra branch leva a marca; na atual, não', () => {
+  const so = cardMd('PBI-5', 'Em execução', 'a.md');
+  const e = projetarProjeto([atual([cardMd('PBI-1', 'Em execução', 'a.md')]), wtArv('feat/x', [so])], OPC);
+  assert.equal(linha(e, 'PBI-5').soEm, 'feat/x');
+  assert.match(linha(e, 'PBI-5').texto, / \(só em feat\/x\)$/);
+  assert.equal(linha(e, 'PBI-1').soEm, undefined);
+  // o card também na atual: sem marca
+  const ambas = projetarProjeto([atual([so]), wtArv('feat/x', [so])], OPC);
+  assert.equal(linha(ambas, 'PBI-5').soEm, undefined);
+  // branch desconhecida (HEAD solto) nunca marca
+  assert.equal(linha(projetarProjeto([atual([]), wtArv(null, [so])], OPC), 'PBI-5').soEm, undefined);
+});
+
+test('so-em-exige-todas-as-copias-fora-da-atual: card numa branch E numa worktree de HEAD solto (sem a atual) não é "só em" (MPN5-r1: every ⇒ some)', () => {
+  const so = cardMd('PBI-5', 'Em execução', 'a.md');
+  const e = projetarProjeto([atual([]), wtArv('feat/x', [so]), wtArv(null, [so])], OPC);
+  assert.equal(linha(e, 'PBI-5').soEm, undefined);
+  assert.doesNotMatch(linha(e, 'PBI-5').texto, /só em/);
+  assert.equal(e.totais.deOutrasBranches, undefined);
+  // contrafactual: sem a cópia solta, a marca volta
+  assert.equal(linha(projetarProjeto([atual([]), wtArv('feat/x', [so])], OPC), 'PBI-5').soEm, 'feat/x');
+});
+
+test('totais-separam-outras-branches: os totais mostram à parte "N de outras branches" (só quando há)', () => {
+  const e = projetarProjeto([atual([cardMd('PBI-1', 'Em execução', 'a.md')]), wtArv('feat/x', [cardMd('PBI-5', 'Em execução', 'a.md'), cardMd('PBI-6', 'Em execução', 'a.md')])], OPC);
+  assert.equal(e.totais.deOutrasBranches, 2);
+  assert.equal(e.totais.pbis, 3);
+  assert.equal('deOutrasBranches' in projetarProjeto([atual([cardMd('PBI-1', 'Em execução', 'a.md')])], OPC).totais, false);
+});
+
+test('titulos-epic-arvore-atual-igual: sem worktree externa o estado é o de antes (grupos sem marca, totais sem a chave)', () => {
+  const e = projetarProjeto([atual([cardMd('PBI-1', 'Em execução', 'a.md', 'EPIC-8'), cardMd('PBI-2', 'Em execução', 'a.md')])], { ...OPC, vinculo: VINC, titulosEpic: { 'EPIC-8': 'Oito' } });
+  assert.deepEqual(e.grupos, [{ epic: 'EPIC-8', titulo: 'Oito', abertos: 1, ids: ['PBI-1'] }, { epic: null, titulo: null, abertos: 1, ids: ['PBI-2'] }]);
+});
+
+test('branchesDe: lê `branch refs/heads/x` do porcelain; HEAD solto fica fora', () => {
+  const m = branchesDe('worktree /a\nHEAD abc\nbranch refs/heads/main\n\nworktree /b\nHEAD def\ndetached\n\nworktree /c\nHEAD 123\nbranch refs/heads/wt/GM-23-T15\n');
+  assert.deepEqual([...m], [['/a', 'main'], ['/c', 'wt/GM-23-T15']]);
 });

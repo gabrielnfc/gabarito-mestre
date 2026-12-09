@@ -19,7 +19,7 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, symlinkSync, chmodSync, readdirSync, lstatSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, hostname as osHostname } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -198,6 +198,15 @@ describe('montarCartao — formato fixo e ≤ 40 linhas', () => {
     assert.ok(L.every((l) => !/[\u0000-\u001f]/.test(l)));
     assert.ok(!L.includes('linha-forjada'));
   });
+  test('cartao-cita-origem-dos-slots: com origem a linha de slots diz "calibrado com <suite> em <data>"; sem origem não inventa', () => {
+    const c = ctxBase();
+    c.capacidadeOrigem = { suite: 'gates.suites', em: '2026-12-08' };
+    assert.equal(montarCartao(c)[4], 'Em voo: 2 PBI · worktrees vivos: 1 · slots: 2 (simultaneos) · capacidade.json: calibrado com gates.suites em 2026-12-08');
+    assert.doesNotMatch(montarCartao(c)[4], /\) · calibrado com/, 'não afirma que os slots saíram da calibração');
+    assert.doesNotMatch(montarCartao(ctxBase())[4], /calibrado/);
+    c.capacidadeOrigem = { suite: 'x\nforjada', em: '2026-12-08' };
+    assert.ok(montarCartao(c).every((l) => !/[\u0000-\u001f]/.test(l)));
+  });
   test('as 11 linhas do contrato, na ordem', () => {
     const L = montarCartao(ctxBase());
     assert.ok(L.length <= MAX_LINHAS);
@@ -282,6 +291,15 @@ describe('coletar — repo git real', () => {
     const L = montarCartao(ctx);
     assert.ok(L.length <= 40);
     assert.match(linha(L, 'PBI:'), /^PBI: PBI-123 · Epic: EPIC-7 · estado em_execucao/);
+  });
+  test('cartao real cita a origem da calibração lida de .harness/capacidade.json (coletar → lerCapacidade)', () => {
+    const cap = { hostname: osHostname(), slots_max: 2, rss_pico_mb: 500, tmpdir_mb: 50, cpu_total: 4, load_medido: 2, suite: 'gates.suites', calibrado_em: '2026-12-08' };
+    const dir = repoGit({ ...CACHE_123, '.harness/capacidade.json': JSON.stringify(cap) });
+    const ctx = coletar(dir, pluginFalso(), opts());
+    assert.deepEqual(ctx.capacidadeOrigem, { suite: 'gates.suites', em: '2026-12-08' });
+    const em = linha(montarCartao(ctx), 'Em voo:');
+    assert.ok(em.includes(`slots: ${ctx.capacidade.slots} (${ctx.capacidade.motivo}) · capacidade.json: calibrado com gates.suites em 2026-12-08`), em);
+    assert.ok(em.endsWith('calibrado com gates.suites em 2026-12-08'), em);
   });
   test('sessão aberta em subpasta de monorepo resolve a raiz pelo git (Review Focus 2)', () => {
     const dir = repoGit(CACHE_123);

@@ -5,8 +5,8 @@
 
 // O mod carrega `dist/loop.js` como módulo de hook: só import relativo e, no fecho inteiro, nenhum módulo embutido do Node (por isso `plano.ts` normaliza caminho por conta própria).
 // A projeção das propostas abertas é UMA só, a de `emenda.ts`; `emenda.ts` importa `ordenar` daqui (ciclo medido nos runners).
-import { escopoDaTask, projetarEmendas } from './emenda.ts';
-import { MOTIVOS_REENTREGA, PAPEIS } from './formas.ts';
+import { daAncora, escopoDaTask, fecharJulgamentos, projetarEmendas, rotuloDaAncora } from './emenda.ts';
+import { formaInvalida, MOTIVOS_REENTREGA, PAPEIS } from './formas.ts';
 import { pendenciasAprendizado } from './pendencias.ts';
 import type { AcaoLoop, Evento, Papel, Plano, PropostaAberta, Sinais } from './tipos.ts';
 
@@ -15,7 +15,7 @@ export type { AcaoLoop, MotivoParar, Papel, Plano, Sinais, TaskPlano } from './t
 const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 /** Papéis de task do loop; a lista mora em `formas.ts` (a forma do aprendizado a usa e `loop.ts` já depende de `formas.ts` por `emenda.ts`). */
 export { PAPEIS };
-export const TIPOS_DE_TASK: readonly string[] = ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora'];
+export const TIPOS_DE_TASK: readonly string[] = ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'task.fora', 'task.bloqueada'];
 /**
  * Progresso (REQ-LOOP-5): os eventos que `proximaAcao` consome, TIPOS_DE_TASK, `ci.resultado` e o julgamento de emenda (descongela).
  * Fonte única: o hook Stop (contador de Stops) e o mod (marcador de pouso pendente) importam esta lista; guarda, sessão, custo,
@@ -70,7 +70,7 @@ export const CHAVES_DE_EVENTO = [
   'veredito.aprovado', 'veredito.aprovado.com_achado',
   'veredito.reprovado.r1', 'veredito.reprovado.teto', 'veredito.reprovado.sem_achado',
   'task.integrada', 'reaberta.retomada', 'reaberta.dono', 'reaberta.sombra', 'concluida.reentrega',
-  'fora.adiada', 'fora.cortada', 'reaberta.fora',
+  'fora.adiada', 'fora.cortada', 'reaberta.fora', 'bloqueada',
 ] as const;
 export type ChaveEvento = (typeof CHAVES_DE_EVENTO)[number];
 
@@ -92,14 +92,17 @@ const VEREDITOS = {
  * GM-15 T5 (REQ-ENT-2): `fora.adiada` e `fora.cortada` (`task.fora`) levam a `adiada`/`cortada` SÓ de estado não integrado e sem agente em voo
  * (`pendente`, `concluida`, `reprovada`, `aprovada`, `no_teto`); de `implementando`, `corrigindo`, `em_revisao`, `integrada` ou de outro fora é par ausente.
  * `adiada` e `cortada` são terminais: só `reaberta.fora` (`task.reaberta {de:'fora'}`, dono ou Sombra) sai, para `pendente` com rodada 0 (aprendizado 142).
+ * GM-23 T5 (REQ-TETO-4): `bloqueada` (`task.bloqueada`, a regra de segurança barrou o agente em voo) tira de voo SEM gastar a retomada: `implementando ⇒ pendente` e
+ * `corrigindo ⇒ reprovada` (S17); em qualquer outro estado é par ausente. `reaberta.dono` em voo (S6, a liberação da órfã pelo dono) vai ao MESMO destino da
+ * retomada nos 3 estados (`implementando ⇒ pendente`, `em_revisao ⇒ concluida`, `corrigindo ⇒ reprovada`, rodada mantida): a borda (`liberarTeto`) só a grava no teto ou na órfã.
  */
 export const TRANSICOES: Record<EstadoTask, Partial<Record<ChaveEvento, EstadoTask>>> = {
   pendente: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'iniciada.implementador': 'implementando', 'reaberta.retomada': 'pendente', 'reaberta.dono': 'pendente' },
-  implementando: { 'task.concluida': 'concluida', 'reaberta.retomada': 'pendente', 'reaberta.dono': 'implementando' },
+  implementando: { 'task.concluida': 'concluida', 'reaberta.retomada': 'pendente', 'reaberta.dono': 'pendente', bloqueada: 'pendente' },
   concluida: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'iniciada.revisor': 'em_revisao', ...VEREDITOS, 'reaberta.retomada': 'concluida', 'reaberta.dono': 'concluida', 'concluida.reentrega': 'concluida' },
-  em_revisao: { ...VEREDITOS, 'reaberta.retomada': 'concluida', 'reaberta.dono': 'em_revisao' },
+  em_revisao: { ...VEREDITOS, 'reaberta.retomada': 'concluida', 'reaberta.dono': 'concluida' },
   reprovada: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'iniciada.correcao': 'corrigindo', 'reaberta.retomada': 'reprovada', 'reaberta.dono': 'reprovada' },
-  corrigindo: { 'task.concluida': 'concluida', 'reaberta.retomada': 'reprovada', 'reaberta.dono': 'corrigindo' },
+  corrigindo: { 'task.concluida': 'concluida', 'reaberta.retomada': 'reprovada', 'reaberta.dono': 'reprovada', bloqueada: 'reprovada' },
   aprovada: { 'fora.adiada': 'adiada', 'fora.cortada': 'cortada', 'task.integrada': 'integrada', 'reaberta.retomada': 'aprovada', 'reaberta.dono': 'aprovada', 'concluida.reentrega': 'concluida' },
   // Autotransição: só o dono (ou a Sombra, 1 vez, com o flag de origin: FIEL-15) tira do teto; evento avulso não tira nem quebra. `task.integrada` fica de fora: integrar sem liberação é fraude.
   no_teto: {
@@ -130,6 +133,8 @@ function chaveDe(e: Evento, rodada: number, estado: EstadoTask): { chave: ChaveE
       return { chave: 'concluida.reentrega', rodada: estado === 'aprovada' ? rodada - 1 : null };
     case 'task.integrada':
       return { chave: 'task.integrada', rodada: null };
+    case 'task.bloqueada':
+      return { chave: 'bloqueada', rodada: null };
     case 'task.fora':
       if (dados.como !== 'adiada' && dados.como !== 'cortada') return 'como inválido';
       return { chave: `fora.${dados.como}` as ChaveEvento, rodada: null };
@@ -276,7 +281,7 @@ function congelamento(plano: Plano, eventos: Evento[]): { congeladas: Set<string
   const ord = ordenar(eventos);
   if (!ord.ok) return { congeladas: todas, abertas: [] };
   const emendas = projetarEmendas(eventos);
-  const abertas = emendas.abertas.map((p) => ({ seq: p.seq, req: p.req }));
+  const abertas = emendas.abertas.map((p) => ({ seq: p.seq, req: rotuloDaAncora(p) }));
   const proj = projetar(plano, ord.eventos);
   if (proj === null) return { congeladas: todas, abertas };
   const naoIntegrada = (id: string): boolean => de(proj.estados, id) !== 'integrada';
@@ -286,7 +291,8 @@ function congelamento(plano: Plano, eventos: Evento[]): { congeladas: Set<string
     const arqs = new Set(p.arquivos);
     for (const t of plano.tasks) {
       if (!naoIntegrada(t.id)) continue;
-      const porReq = Array.isArray(t.reqs) && t.reqs.includes(p.req);
+      // GM-23 T6 (S3): a proposta `task:<id>` (sem `req`) casa pela própria task, mesmo sem `--arquivos`; a de REQ segue casando só pelos `reqs` (nunca pela `task` citada)
+      const porReq = p.req === undefined ? p.task === t.id : Array.isArray(t.reqs) && t.reqs.includes(p.req);
       const porArquivo = arqs.size > 0 && escopoDaTask(plano, emendas, t.id).some((a) => arqs.has(a));
       if (!porReq && !porArquivo) continue;
       diretas.add(t.id);
@@ -296,6 +302,16 @@ function congelamento(plano: Plano, eventos: Evento[]): { congeladas: Set<string
   const congeladas = new Set(diretas);
   for (const t of plano.tasks) if (naoIntegrada(t.id) && ancestrais(plano, t.id).some((a) => propagam.has(a))) congeladas.add(t.id);
   return { congeladas, abertas };
+}
+
+/**
+ * GM-23 T6 (emenda 4): ids das tasks cujo ESTADO DERIVADO (máquina `TRANSICOES`) é `integrada`. Diário que não ordena ou não projeta ⇒ vazio (ninguém é
+ * pulado: a colisão de `validarProposta` fecha). Cortada, adiada, aprovada e as demais nunca entram.
+ */
+export function tasksIntegradas(plano: Plano, eventos: Evento[]): Set<string> {
+  const ord = ordenar(eventos);
+  const proj = ord.ok ? projetar(plano, ord.eventos) : null;
+  return new Set(proj === null ? [] : plano.tasks.map((t) => t.id).filter((id) => de(proj.estados, id) === 'integrada'));
 }
 
 /** Tasks que uma proposta aberta congela (REQ-EME-2): pelo REQ e pelas dependências. Puro. */
@@ -316,7 +332,21 @@ function depLiberada(estados: Map<string, EstadoRodada>, dep: string): boolean {
   return de(estados, dep) === 'integrada';
 }
 
-const EM_VOO: readonly EstadoTask[] = ['implementando', 'corrigindo', 'em_revisao'];
+/** Estados com agente em voo (a task só sai deles por evento: `task.concluida`, veredito, `reaberta` ou `bloqueada`). */
+export const EM_VOO: readonly EstadoTask[] = ['implementando', 'corrigindo', 'em_revisao'];
+
+/**
+ * GM-23 T5 (REQ-TETO-4, N4): task ÓRFÃ = em voo (`EM_VOO`) com a retomada gasta (REQ-AUT-1: 1 vez por task; só a origem `retomada` gasta, o dono, a Sombra e o `task.bloqueada` não).
+ * A regra ÚNICA de `proximaAcao` (decide `retomar` ou `nao_conseguiu`) e de `liberarTeto` (aceita a órfã, recusa a em voo sem retomada gasta): lida só do diário, que não sabe dos agentes vivos.
+ * Puro; diário que não ordena ou task que não projeta ⇒ `false` (quem recusa o diário inválido é a borda).
+ */
+export function orfaComRetomadaGasta(eventos: Evento[], task: string): boolean {
+  const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false as const };
+  if (!ord.ok) return false;
+  const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
+  if ('invalido' in r || !EM_VOO.includes(r.estado)) return false;
+  return ord.eventos.some((e) => e.tipo === 'task.reaberta' && e.dados?.task === task && e.dados?.origem === 'retomada');
+}
 const SEM_RESTO: readonly EstadoTask[] = ['integrada', 'no_teto', 'adiada', 'cortada'];
 /** REQ-ENT-2: terminal que sai do alvo, do `parar teto_rodadas`, do `nao_conseguiu` e do `concluir`. */
 const FORA: readonly EstadoTask[] = ['adiada', 'cortada'];
@@ -382,13 +412,16 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   const est = (id: string): EstadoRodada => estados.get(id) as EstadoRodada;
   const ids = plano.tasks.map((t) => t.id);
   const { congeladas, abertas } = congelamento(planoInteiro, ord.eventos);
-  // REQ-AUT-1: a retomada é de 1 vez por task, contada no diário inteiro; só a origem `retomada` gasta (o dono e a Sombra não).
-  const retomadas = (id: string): number => ord.eventos.filter((e) => e.tipo === 'task.reaberta' && e.dados?.task === id && e.dados?.origem === 'retomada').length;
+  // REQ-AUT-1: a retomada é de 1 vez por task, contada no diário inteiro; só a origem `retomada` gasta (o dono, a Sombra e o bloqueio não): a regra é `orfaComRetomadaGasta`, a mesma do `/liberar`.
   const orfa = (): string | undefined => ids.find((id) => EM_VOO.includes(est(id).estado));
   const retomavel = (): AcaoLoop | undefined => {
     const id = orfa();
-    return id !== undefined && retomadas(id) === 0 ? { tipo: 'retomar', task: id } : undefined;
+    return id !== undefined && !orfaComRetomadaGasta(ord.eventos, id) ? { tipo: 'retomar', task: id } : undefined;
   };
+  // GM-23 T5 (REQ-TETO-4, S17): task cujo ÚLTIMO evento de task é `task.bloqueada` (a regra de segurança barrou o agente) não é redespachada: o `parar bloqueio_guarda` vence o despacho das outras.
+  const ultimoDeTask = new Map<string, string>();
+  for (const e of ord.eventos) if (TIPOS_DE_TASK.includes(e.tipo) && typeof e.dados?.task === 'string') ultimoDeTask.set(e.dados.task as string, e.tipo);
+  const bloqueada = (id: string): boolean => ultimoDeTask.get(id) === 'task.bloqueada';
   const livre = (id: string): boolean => !congeladas.has(id);
   const capacidade = Math.max(0, sinais.slots - sinais.vivos);
   const despachar = (itens: { task: string; papel: Papel }[]): AcaoLoop => ({ tipo: 'despachar', itens: itens.slice(0, capacidade) });
@@ -417,6 +450,14 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   // (6)
   const integraveis = ids.filter((id) => livre(id) && integravel(plano, estados, id));
   if (integraveis.length > 0) return { tipo: 'integrar', tasks: integraveis };
+
+  // (6b) GM-23 T5: bloqueio por regra (S17). Só o orquestrador executa a parte barrada; nada novo é despachado enquanto o bloqueio for o último evento da task.
+  const barrada = ids.find((id) => livre(id) && bloqueada(id));
+  if (barrada !== undefined) {
+    // Emenda 8: em `corrigindo` (task volta a `reprovada`) não há `sugestao`: o `--executor` é só do `implementador` (D-G44, REQ-EXE-1) e a decisão é do dono.
+    if (est(barrada).estado === 'reprovada') return { tipo: 'parar', motivo: 'bloqueio_guarda', task: barrada };
+    return { tipo: 'parar', motivo: 'bloqueio_guarda', task: barrada, sugestao: `iniciar ${barrada} implementador --executor orquestrador --motivo <negacao>` };
+  }
 
   // (7)
   const correcoes = ids
@@ -568,7 +609,66 @@ function tokensDaTask(eventos: Evento[], task: string): number | null {
   return total;
 }
 
-export type FreioDaLiberacao = { motivo: 'abordagens_esgotadas' | 'orcamento_estourado'; resumo: string };
+/**
+ * Vigência da `decisao.sombra` numa função só (GM-23 T3, emenda 6): `vigentes` (diario-puro.ts) e `sombraRecusou` chamam esta. Puro sobre a lista de eventos.
+ * Entre as decisões de forma válida do mesmo hash: `substitui {sessao, seq}` que aponta uma decisão do MESMO hash tira o alvo da disputa (em cadeia: A<-B<-C vence C;
+ * alvo inexistente, de outro hash ou a própria decisão é ignorado); das que sobraram vence a mais recente na ordem do diário; se todas foram substituídas (ciclo),
+ * vale a mais recente de todas. Diário fora de ordem ou ilegível ⇒ mapa vazio. `pos` é a posição na ordem do diário.
+ */
+export function vigenciaDaSombra(eventos: Evento[]): Map<string, { e: Evento; pos: number }> {
+  const saida = new Map<string, { e: Evento; pos: number }>();
+  if (!Array.isArray(eventos)) return saida;
+  const o = ordenar(eventos);
+  if (!o.ok) return saida;
+  const porHash = new Map<string, { e: Evento; pos: number }[]>();
+  o.eventos.forEach((e, pos) => {
+    if (e.tipo !== 'decisao.sombra' || formaInvalida(e.tipo, e.dados) !== null) return;
+    const h = (e.dados as { pergunta_hash: string }).pergunta_hash;
+    porHash.set(h, [...(porHash.get(h) ?? []), { e, pos }]);
+  });
+  for (const [h, lista] of porHash) {
+    const substituidas = new Set<Evento>();
+    for (const { e } of lista) {
+      const s = (e.dados as { substitui?: { sessao: string; seq: number } }).substitui;
+      if (s === undefined) continue;
+      const alvo = lista.find((c) => c.e.sessao === s.sessao && c.e.seq === s.seq);
+      if (alvo !== undefined && alvo.e !== e) substituidas.add(alvo.e);
+    }
+    const livres = lista.filter((c) => !substituidas.has(c.e));
+    saida.set(h, (livres.length > 0 ? livres : lista).at(-1) as { e: Evento; pos: number });
+  }
+  return saida;
+}
+
+/**
+ * GM-23 T3 (REQ-TETO-1, DT2, S16): a Sombra recusou a liberação da task e nada mudou depois. A recusa é uma `decisao.sombra` VIGENTE (a substituída não conta) com `libera: false`,
+ * da task, sem `fora_da_regra`, de um hash que tem `sombra.consulta` da task. Ela vale até o próximo `review.veredito` ou `task.reaberta` da task, ou `spec.emendada` de proposta da task
+ * (`daAncora` sobre os `reqs` dela), na ordem do diário. Puro sobre `evs` (já ordenados); a vigência é a de `vigenciaDaSombra`, a mesma que `vigentes` (diario-puro.ts) usa.
+ */
+function sombraRecusou(plano: Plano, evs: Evento[], task: string): boolean {
+  const reqs = (plano?.tasks ?? []).find((t) => t.id === task)?.reqs ?? [];
+  const ehObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const consultados = new Set<string>();
+  let reabre = -1;
+  evs.forEach((e, pos) => {
+    if (!ehObj(e) || !ehObj(e.dados)) return;
+    if (e.tipo === 'sombra.consulta' && e.dados.task === task && formaInvalida(e.tipo, e.dados) === null) consultados.add(e.dados.pergunta_hash as string);
+    else if ((e.tipo === 'review.veredito' || e.tipo === 'task.reaberta') && e.dados.task === task) reabre = pos;
+  });
+  const aprovadas = new Map(projetarEmendas(evs).aprovadas.map((p) => [p.seq, p]));
+  for (const [seq, f] of fecharJulgamentos(evs)) {
+    const p = aprovadas.get(seq);
+    if (f.aprova && p !== undefined && daAncora(p, task, reqs)) reabre = Math.max(reabre, evs.indexOf(f.evento));
+  }
+  for (const [h, v] of vigenciaDaSombra(evs)) {
+    if (!consultados.has(h)) continue;
+    const d = v.e.dados as Record<string, unknown>;
+    if (d.task === task && d.libera === false && d.fora_da_regra !== true && v.pos > reabre) return true;
+  }
+  return false;
+}
+
+export type FreioDaLiberacao = { motivo: 'abordagens_esgotadas' | 'sombra_recusou' | 'orcamento_estourado'; resumo: string };
 
 /**
  * Os freios da liberação pela Sombra, a regra ÚNICA do `liberar --origem sombra`, do `proxima` e do lote do dono (emendas 22 l.3 e 24 m.2), puros sobre o diário:
@@ -590,6 +690,9 @@ export function freioDaLiberacao(plano: Plano, eventos: Evento[], task: string):
   const semMediana = medT === null && medK === null;
   if (abordagens >= ABORDAGENS_MAX) {
     return { freio: { motivo: 'abordagens_esgotadas', resumo: `${abordagens} abordagens novas da Sombra e a task voltou ao teto sem convergir` }, semMediana };
+  }
+  if (sombraRecusou(plano, evs, task)) {
+    return { freio: { motivo: 'sombra_recusou', resumo: 'a Sombra recusou a liberação e não há veredito, reabertura nem emenda da task depois da recusa' }, semMediana };
   }
   const min = (ms: number): number => Math.round((ms / 60_000) * 10) / 10;
   const tempo = tempoDaTask(evs, task);

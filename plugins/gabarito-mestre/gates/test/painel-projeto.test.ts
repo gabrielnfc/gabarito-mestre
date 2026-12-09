@@ -184,7 +184,7 @@ test('pbi-sem-plano-fora-da-conta: "sem plano" no desenho, nunca 0 %; o total di
   assert.equal(pr.totais.foraDaConta, 3);
   // o plano inválido mostra "?" (o motivo técnico fica no estado, não na linha) e também fica fora da conta
   const inv = ls.find((l) => l.includes('PBI-6 ')) as string;
-  assert.match(inv, /\? plano inválido/);
+  assert.match(inv, /\? plano ilegível/);
   // nenhuma linha do projeto escreve "0 %" ou "0%" para PBI sem plano
   assert.ok(doProjeto(ls).every((l) => !/PBI-(3|5|6) .*\b0 ?%/.test(l)), doProjeto(ls).join('\n'));
 });
@@ -412,8 +412,10 @@ test('worktrees-varridas: o CLI varre as worktrees de `git worktree list`: o car
   // desenhado: o texto do CLI tem a linha do PBI da worktree
   const t = rodar(repo, ['texto', '--largura', '120']);
   assert.equal(t.rc, 0, t.stdout + t.stderr);
-  assert.match(t.stdout, /^ {2}○ PBI-4 +Plano de corrida +sem plano$/m);
-  assert.match(t.stdout, /^PROJETO {2}1 de 4 PBIs feitos/m);
+  assert.match(t.stdout, /^ {2}○ PBI-4 +Plano de corrida +sem plano \(só em wt\/PBI-4-1\)$/m); // GM-23 REQ-PNL-5: o card só da worktree leva a marca
+  // GM-23 REQ-PNL-5 (S14): o PBI só da worktree não entra no "N de M"; vem à parte, "N de outras branches"
+  assert.match(t.stdout, /^PROJETO {2}1 de 3 PBIs feitos · 1 de outras branches/m);
+  assert.doesNotMatch(t.stdout, /de 4 PBIs/);
 });
 
 test('git-worktree-falha-avisa: se `git worktree list` falha, só a árvore atual entra e o aviso diz isso (estado e stderr do texto)', () => {
@@ -444,7 +446,7 @@ test('cli-script-real-texto-e-estado: o script rodado pela flag real sai com rc 
   assert.deepEqual(j.estado.projeto.linhas.map((l: { id: string }) => l.id), ['PBI-1', 'PBI-2', 'PBI-3', 'PBI-4']);
   const t = rodar(repo, ['texto', '--largura', '120']);
   assert.equal(t.rc, 0, t.stdout + t.stderr);
-  assert.match(t.stdout, /^PROJETO {2}1 de 4 PBIs feitos · \? das tasks \(0 de 0\) · 0 restantes · 3 sem plano, fora da conta/m); // GM-20 REQ-PCT-3: o PBI feito sem plano não conta (eram 4)
+  assert.match(t.stdout, /^PROJETO {2}1 de 3 PBIs feitos · 1 de outras branches · \? das tasks \(0 de 0\) · 0 restantes · 3 sem plano, fora da conta/m); // GM-20 REQ-PCT-3: o PBI feito sem plano não conta (eram 4); GM-23 S14: o PBI só da worktree vai à parte
   assert.match(t.stdout, /^fase não medida/m, 'a entrega PBI-2 sem plano.json: "fase não medida"');
   assert.doesNotMatch(t.stdout, /FASE \d de 7/);
   assert.equal(rodar(repo, ['texto', '--nao-existe']).rc, 2);
@@ -514,7 +516,7 @@ test('cli-plano-json-invalido-conta-como-plano: `plano.json` ilegível da entreg
   assert.match(t.stdout, /^FASE \? de 7 /m);
   assert.doesNotMatch(t.stdout, /fase não medida/);
   // e no projeto a entrega fica fora da conta com "?" (plano inválido), nunca 0 %
-  assert.match(t.stdout, /^ {2}\? PBI-2 .*\? plano inválido$/m);
+  assert.match(t.stdout, /^ {2}\? PBI-2 .*\? plano ilegível$/m);
 });
 
 test('cli-FL1-fora-da-arvore-ignorado: `fluxo.mapeamento.FL1` absoluto ou com ".." não é lido (nada fora da árvore), sem derrubar o painel', () => {
@@ -540,7 +542,7 @@ test('cli-plano-md-do-card-fora-da-arvore-ignorado: "Plano: `../../x.md`" (ou ab
     const l = (estadoDe(repo).estado.projeto as EstadoProjeto).linhas.find((x) => x.id === 'PBI-3');
     assert.equal(l?.plano, null, `${plano}: plano .md de fora lido`);
     assert.equal(l?.tasks, null, plano);
-    assert.equal(l?.texto, '? plano inválido', `${plano}: o card aponta um plano que não foi achado na árvore`);
+    assert.equal(l?.texto, '? plano não encontrado', `${plano}: o card aponta um plano que não foi achado na árvore`);
   }
   // o mesmo card com o plano DENTRO da árvore (relativo) é lido: a cláusula não bloqueia o caso bom
   writeFileSync(join(repo, FL1, 'PBI-3.md'), card('PBI-3', 'Backlog', '2026-11-02', 'Treino semanal', '`docs/dentro.md`'));
@@ -849,7 +851,7 @@ test('borda-chave-liga-opcoes: `painel.projeto.opcoesComoContagem: true` na conf
   assert.deepEqual(pr.linhas.map((l) => l.id), ['PBI-1', 'PBI-2', 'PBI-4']);
   const t = rodar(repo, ['texto', '--largura', '120']);
   assert.equal(t.rc, 0, t.stdout + t.stderr);
-  assert.match(t.stdout, /^PROJETO {2}1 de 3 PBIs feitos .* · 1 opção$/m);
+  assert.match(t.stdout, /^PROJETO {2}1 de 2 PBIs feitos · 1 de outras branches .* · 1 opção$/m);
   assert.match(t.stdout, /^ {2}✓ 1 feito$/m);
   assert.doesNotMatch(t.stdout, /PBI-1 |PBI-3 /);
 });
@@ -1240,4 +1242,30 @@ test('herdar-gravado-chega-ao-painel: o diário que o `herdar --tasks --gravar` 
     rmSync(dir, { recursive: true, force: true });
     rmSync(`${dir}-origin.git`, { recursive: true, force: true });
   }
+});
+
+// ── GM-23 T15 (REQ-PNL-5, S14): a borda real lê o Epic e o card da worktree de outra branch e marca ──
+// Mutações: MPN5-a títulos só da árvore atual ⇒ borda-epic-so-na-worktree-marcado · MPN5-b sem a marca ⇒ idem · MPN5-c totais sem a parte à parte ⇒ idem
+test('borda-epic-so-na-worktree-marcado: Epic e PBI só na worktree (git real) ⇒ título com "(só em <branch>)", linha marcada, "deOutrasBranches"; o que está na atual não marca', () => {
+  const { repo, wt } = montarRepo({
+    fluxoExtra: { vinculoPbiEpic: { tipo: 'frontmatter', nome: 'epic' } }, mapeamentoExtra: { FL2: 'docs/fluxo/epics/' },
+    arquivos: { 'docs/fluxo/epics/EPIC-1.md': '---\nid: "EPIC-1"\n---\n# Na atual\n', 'docs/fluxo/pbis/PBI-2.md': card('PBI-2', 'Em execução', '2026-11-02', 'Perfil').replace('tipo: US', 'tipo: US\nepic: EPIC-1') },
+  });
+  mkdirSync(join(wt, 'docs', 'fluxo', 'epics'), { recursive: true });
+  writeFileSync(join(wt, 'docs', 'fluxo', 'epics', 'EPIC-8.md'), '---\nid: "EPIC-8"\n---\n# Só na worktree\n');
+  writeFileSync(join(wt, FL1, 'PBI-4.md'), card('PBI-4', 'Em execução', '2026-11-03', 'Plano de corrida').replace('tipo: US', 'tipo: US\nepic: EPIC-8'));
+  const pr = prDe(repo);
+  assert.deepEqual(pr.grupos.map((x) => [x.epic, x.titulo, x.ids]), [['EPIC-1', 'Na atual', ['PBI-2']], ['EPIC-8', 'Só na worktree (só em wt/PBI-4-1)', ['PBI-4']], [null, null, ['PBI-3']]]);
+  const p4 = pr.linhas.find((l) => l.id === 'PBI-4') as LinhaProjeto;
+  assert.equal(p4.soEm, 'wt/PBI-4-1');
+  assert.match(p4.texto, /\(só em wt\/PBI-4-1\)$/);
+  assert.equal((pr.linhas.find((l) => l.id === 'PBI-2') as LinhaProjeto).soEm, undefined);
+  assert.equal(pr.totais.deOutrasBranches, 1);
+  // REQ-PNL-5 (P9): o texto do painel.mjs real traz a marca no cabeçalho do grupo do Epic, não só no estado
+  const t = rodar(repo, ['texto', '--largura', '120']);
+  assert.equal(t.rc, 0, t.stdout + t.stderr);
+  assert.match(t.stdout, /^ {2}.*Só na worktree \(só em wt\/PBI-4-1\)/m, t.stdout);
+  // mesmo Epic nas 2 árvores: a atual vence, sem marca
+  writeFileSync(join(wt, 'docs', 'fluxo', 'epics', 'EPIC-1.md'), '---\nid: "EPIC-1"\n---\n# Da worktree\n');
+  assert.equal(prDe(repo).grupos[0].titulo, 'Na atual');
 });

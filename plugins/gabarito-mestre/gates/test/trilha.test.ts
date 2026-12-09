@@ -14,7 +14,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ancoraDaPerguntaB, ancoraDaPerguntaC, FASES, idDaBranch, planoAberto, tasksAbertas, trilhaDe } from '../src/trilha.ts';
+import { ancoraDaPerguntaB, ancoraDaPerguntaC, avisoDePlanoAberto, FASES, idDaBranch, planoAberto, tasksAbertas, trilhaDe } from '../src/trilha.ts';
 import type { FatosTrilha, SpecFato, Trilha } from '../src/trilha.ts';
 import { formaInvalida } from '../src/formas.ts';
 import type { Evento, TipoEvento } from '../src/tipos.ts';
@@ -613,4 +613,38 @@ test('fase-pr-encerramento-do-dono-vale (r1 MAJOR-2): entrega.encerrada vigente 
   assert.equal(trilhaDe(f, expandir([T1_INTEGRADA, pr(10, 'mergeado'), dono])).identificada, false, 'o encerramento manda');
   const reaberta: Compacto = { t: 'entrega.reaberta', d: { entrega: 'GM-20', em: '2026-11-02T00:00:00.000Z' } };
   assert.equal(trilhaDe(f, expandir([T1_INTEGRADA, pr(10, 'mergeado'), dono, reaberta])).identificada, true, 'reaberta: plano aberto volta a valer');
+});
+
+// ── GM-23 T14 (REQ-PNL-1, S11, N3): PR alheio anterior ao loop e PR parcial não convidam a encerrar ──────────────────────────────────────────
+// `expandir` começa em 2026-11-01T00:00Z: o 1º evento do diário é o `branch` abaixo.
+const PLANO_A = { tasks: ['T1', 'T2'] };
+const PADRAO = '[A-Z]+-\\d+';
+const branchProprio: Compacto = { t: 'fato.medido', d: { chave: 'branch', fonte: 'git', valor: { nome: 'feat/GM-20-trilha' } } };
+const prM = (numero: number, branch: string, mergeado_em?: string, via?: string): Compacto => ({
+  t: 'fato.medido', d: { chave: 'pr', fonte: 'gh', valor: { numero, estado: 'mergeado', branch, ...(via === undefined ? {} : { via }), ...(mergeado_em === undefined ? {} : { mergeado_em }) } },
+});
+const parcial = (n: number, entrega = 'GM-20'): Compacto => ({ t: 'pr.parcial', d: { entrega, pr: n } });
+const aviso = (c: Compacto[]) => avisoDePlanoAberto(expandir([branchProprio, T1_INTEGRADA, ...c]), 'GM-20', PADRAO, PLANO_A);
+
+test('aviso-ignora-pr-de-docs-anterior (REQ-PNL-1): PR de branch alheia mergeado ANTES do 1º evento não avisa; o da branch da entrega e o posterior avisam', () => {
+  assert.equal(aviso([prM(5, 'docs/GM-20-planos', '2026-10-30T00:00:00Z')]), null, 'alheia e anterior: sem aviso');
+  assert.deepEqual(aviso([prM(5, 'docs/GM-20-planos', '2026-11-20T00:00:00Z')])?.pr, 5, 'alheia mas posterior (a virada next ⇒ main): avisa');
+  assert.deepEqual(aviso([prM(5, 'feat/GM-20-trilha', '2026-10-30T00:00:00Z')])?.pr, 5, 'branch da entrega, mesmo com data anterior: avisa');
+  assert.equal(aviso([prM(5, 'docs/GM-20-planos', '2026-10-30T00:00:00Z'), prM(6, 'next', '2026-11-20T00:00:00Z', 'titulo')])?.pr, 6, 'o filtro tira só o #5');
+});
+
+test('aviso-pr-sem-mergeado-em-segue-avisando (N3, regressão): fato pr sem mergeado_em (antigo) de branch alheia segue avisando', () => {
+  assert.equal(aviso([prM(5, 'docs/GM-20-planos')])?.pr, 5);
+});
+
+test('aviso-sem-branch-medida-segue-avisando (N3): diário sem fato branch não sabe qual é a da entrega; nada é filtrado', () => {
+  const ev = expandir([T1_INTEGRADA, prM(5, 'docs/GM-20-planos', '2026-10-30T00:00:00Z')]);
+  assert.equal(avisoDePlanoAberto(ev, 'GM-20', PADRAO, PLANO_A)?.pr, 5);
+});
+
+test('aviso-pr-parcial-reconhecido-some / aviso-pr-novo-apos-parcial (S11): pr.parcial cala só aquele PR; PR novo mergeado avisa; parcial de outra entrega não cala', () => {
+  assert.equal(aviso([prM(5, 'feat/GM-20-trilha', '2026-11-20T00:00:00Z'), parcial(5)]), null);
+  assert.equal(aviso([prM(5, 'feat/GM-20-trilha', '2026-11-20T00:00:00Z'), parcial(5), prM(6, 'feat/GM-20-trilha', '2026-11-21T00:00:00Z')])?.pr, 6);
+  assert.equal(aviso([prM(5, 'feat/GM-20-trilha', '2026-11-20T00:00:00Z'), parcial(5, 'GM-21')])?.pr, 5, 'o parcial é por entrega');
+  assert.equal(aviso([prM(5, 'feat/GM-20-trilha', '2026-11-20T00:00:00Z'), prM(6, 'feat/GM-20-trilha', '2026-11-21T00:00:00Z'), parcial(6)])?.pr, 5, 'o #6 calado deixa o #5 avisar');
 });

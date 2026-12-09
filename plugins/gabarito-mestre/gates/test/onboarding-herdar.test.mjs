@@ -822,3 +822,20 @@ test('herdar-sem-tasks-segue-igual: sem --tasks o herdar de adoção responde co
   assert.equal(r.j.tasks, undefined);
   assert.equal(r.j.oferecer, true);
 });
+
+// ── GM-23 T15 (REQ-PNL-4, S13, P9): o `herdar --tasks --gravar` REAL numa task do plano `.md` ⇒ o `painel.mjs` real conta a herdada (1 vez só) ──
+// Mutação MPN4-a: somar as herdadas do plano ao total ⇒ total 6 em vez de 3
+test('herdada-do-plano-md-conta-p9: herdar --tasks --gravar real de T1 e T2 do plano .md do PBI-2 ⇒ a linha do painel tem 3 tasks, 2 herdadas', async () => {
+  const { dir, sha } = await repoTasks('pnl4');
+  const antes = painelDe(dir).linhas.find((l) => l.id === 'PBI-2');
+  assert.equal(antes.plano, 'md');
+  assert.equal(antes.tasks.total, 3);
+  assert.equal(antes.tasks.herdadas, undefined);
+  const r = spawnSync(process.execPath, [ONBOARDING, 'herdar', '--tasks', '--entrega', 'PBI-2', '--arquivo', lista(dir, [{ task: 'T1', origem: `commit:${sha}` }, { task: 'T2', origem: `commit:${sha}` }]), '--root', dir, '--gravar'],
+    { encoding: 'utf8', input: '', env: { PATH: `${ghFalso()}:${dirname(process.execPath)}`, HOME: dir } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const depois = painelDe(dir).linhas.find((l) => l.id === 'PBI-2');
+  assert.equal(depois.tasks.total, 3, 'cada task conta 1 vez: não são 3 + 2');
+  assert.equal(depois.tasks.herdadas, 2);
+  assert.equal(depois.tasks.integradas, 0);
+});

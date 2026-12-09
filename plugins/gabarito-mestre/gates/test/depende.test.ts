@@ -105,17 +105,49 @@ test('aprovado-no-sha-atual-some: marca ✓ ou "?" na aprovação não gera item
   assert.deepEqual(chamar(NAO_IDENTIFICADA, []), nada);
 });
 
-test('mudou-depois-aprovar-versao-nova: texto e botão próprios', () => {
-  const r = chamar(MUDOU, []);
+const INICIOU: C[] = [{ t: 'task.iniciada', d: { task: 'T1', papel: 'implementador' } }];
+
+test('depende-spec-mudou-com-loop-igual: com task.iniciada, texto e botão próprios da versão nova', () => {
+  const r = chamar(MUDOU, INICIOU);
   assert.deepEqual(motivos(r), ['aprovar a versão nova da spec da GM-14']);
   assert.deepEqual(r[0].acoes, [{ rotulo: 'aprovar a versão nova', comando: '/gabarito-mestre:aprovar' }]);
   assert.equal(r[0].nivel, 'dono');
 });
 
+test('depende-spec-mudou-antes-do-loop-sem-botao: sem task.iniciada o item é informativo (S20 = a, Sombra 487fe175), sem botão nem comando', () => {
+  const r = chamar(MUDOU, []);
+  assert.deepEqual(motivos(r), ['a spec mudou depois da aprovação: aprove a versão final antes do 1º despacho']);
+  assert.deepEqual(r[0].acoes, []);
+  assert.equal(r[0].nivel, 'dono');
+  assert.ok(!r[0].motivo.includes('/gabarito'));
+  // a branch não muda nada: sem botão em qualquer uma
+  assert.deepEqual(chamar(MUDOU, [], [], { git: { branch: 'main', idPadrao: ID_PADRAO } }).map((i) => [i.motivo, i.acoes]), [['a spec mudou depois da aprovação: aprove a versão final antes do 1º despacho', []]]);
+  // `task.concluida` sozinha não é o início do loop: só `task.iniciada` conta
+  assert.deepEqual(motivos(chamar(MUDOU, [{ t: 'task.concluida', d: { task: 'T1', sha: 'a'.repeat(40) } }])), ['a spec mudou depois da aprovação: aprove a versão final antes do 1º despacho']);
+});
+
+test('depende-spec-mudou-varias-edicoes-um-item: N edições sem loop dão 1 item só', () => {
+  const r = chamar(MUDOU, [
+    { t: 'spec.aprovada', d: { spec: 'docs/s.md', sha256: 'a'.repeat(64) } },
+    { t: 'spec.aprovada', d: { spec: 'docs/s.md', sha256: 'b'.repeat(64) } },
+    { t: 'spec.aprovada', d: { spec: 'docs/s.md', sha256: 'c'.repeat(64) } },
+  ]);
+  assert.deepEqual(motivos(r), ['a spec mudou depois da aprovação: aprove a versão final antes do 1º despacho']);
+});
+
+test('depende-spec-nunca-aprovada-igual: aprovação ● sem "mudou depois" segue com botão, com ou sem loop', () => {
+  for (const evs of [[], INICIOU]) {
+    const r = chamar(SEM_APROVACAO, evs);
+    assert.deepEqual(motivos(r), ['aprovar a spec da GM-14']);
+    assert.deepEqual(r[0].acoes, [{ rotulo: 'aprovar a spec', comando: '/gabarito-mestre:aprovar' }]);
+  }
+});
+
 test('mudou-depois-e-ausente-nao-duplicam: "aprovar" ● e "mudou depois" juntos geram 1 item (a versão nova)', () => {
-  const r = chamar(trilha({ mudouDepois: true }), []);
+  const r = chamar(trilha({ mudouDepois: true }), INICIOU);
   assert.deepEqual(motivos(r), ['aprovar a versão nova da spec da GM-14']);
   assert.equal(r.filter((i) => /aprovar/.test(i.motivo)).length, 1);
+  assert.deepEqual(motivos(chamar(trilha({ mudouDepois: true }), [])), ['a spec mudou depois da aprovação: aprove a versão final antes do 1º despacho'], 'sem loop, também 1 item só');
 });
 
 test('base com o botão de aprovar da E4 não duplica o item (1)', () => {
@@ -138,8 +170,8 @@ test('botao-so-na-branch-da-entrega: branch sem o ID da entrega ⇒ item sem bot
   // idPadrao inválido nunca lança e nunca dá botão
   assert.deepEqual(chamar(SEM_APROVACAO, [], [], { git: { branch: BRANCH, idPadrao: '(' } })[0].acoes, []);
   // versão nova: mesma regra
-  assert.deepEqual(chamar(MUDOU, [], [], { git: { branch: 'main', idPadrao: ID_PADRAO } })[0].acoes, []);
-  assert.equal(chamar(MUDOU, [], [], { git: { branch: 'main', idPadrao: ID_PADRAO } })[0].motivo, 'aprovar a versão nova da spec da GM-14: abra a conversa na branch da entrega para aprovar');
+  assert.deepEqual(chamar(MUDOU, INICIOU, [], { git: { branch: 'main', idPadrao: ID_PADRAO } })[0].acoes, []);
+  assert.equal(chamar(MUDOU, INICIOU, [], { git: { branch: 'main', idPadrao: ID_PADRAO } })[0].motivo, 'aprovar a versão nova da spec da GM-14: abra a conversa na branch da entrega para aprovar');
 });
 
 test('nota-feito-do-modelo-nao-fecha: só `dono.resposta` fecha a pendência', () => {
@@ -277,6 +309,14 @@ test('linguagem: nenhum motivo ou rótulo casa a regex técnica nem cita tipo de
   assert.ok(r.every((i) => !i.motivo.includes('/gabarito')));
 });
 
+test('linguagem (REQ-LNG-1): o item informativo da spec mudada antes do loop passa pela mesma checagem', () => {
+  const r = chamar(MUDOU, []);
+  assert.equal(r.length, 1);
+  assert.equal(REGEX_TECNICA.test(r[0].motivo), false, r[0].motivo);
+  assert.ok(!/spec\.aprovada|dono\.resposta|task\.iniciada/.test(r[0].motivo));
+  assert.ok(!r[0].motivo.includes('/gabarito'));
+});
+
 test('nome de fonte do chamador é saneado: controle e tamanho', () => {
   const r = chamar(APROVADA, [], [], { fontes: { falhou: ['o GitHub\nfalso item', 'x'.repeat(200)] } });
   assert.equal(r.length, 1);
@@ -313,7 +353,11 @@ test('P9: trilhaDe real ⇒ dependeDe: spec sem aprovação na branch da entrega
   // spec editada depois ⇒ versão nova
   const editada: FatosTrilha = { ...fatos, specs: [{ ...fatos.specs[0], sha256: 'b'.repeat(64) }] };
   const r3 = dependeDe(trilhaDe(editada, com), com, [], OK, false, GIT);
-  assert.equal(r3[0].motivo, 'aprovar a versão nova da spec da GM-14');
+  assert.equal(r3[0].motivo, 'a spec mudou depois da aprovação: aprove a versão final antes do 1º despacho', 'sem task.iniciada: informativo (S20)');
+  assert.deepEqual(r3[0].acoes, []);
+  const comLoop = [...com, ...expandir([{ t: 'task.iniciada', s: 'loop', d: { task: 'T1', papel: 'implementador' } }])];
+  const r4 = dependeDe(trilhaDe(editada, comLoop), comLoop, [], OK, false, GIT);
+  assert.equal(r4[0].motivo, 'aprovar a versão nova da spec da GM-14');
   // os eventos de fixture são do diário de verdade
   for (const e of com) assert.equal(formaInvalida(e.tipo, e.dados), null);
 });
@@ -581,6 +625,17 @@ test('lote-vazio-sem-item: sem teto, sem emenda, diário conhecido e autonomia d
   assert.deepEqual(motivos(dependeDe(APROVADA, expandir([]), [], OK, false, GIT, [])), ['nada depende de você']);
 });
 
+test('depende-apos-recusa-lista-dono (REQ-TETO-1, S16): com libera_teto ligado, a task no teto cuja liberação a Sombra recusou entra no lote do dono, com o resumo do freio e o /liberar; veredito ou reabertura depois devolve à Sombra; a recusa de outra task não conta', () => {
+  const recusa: C[] = [{ t: 'sombra.consulta', d: { pergunta_hash: hash, task: 'T1' } }, { t: 'decisao.sombra', d: { pergunta_hash: hash, task: 'T1', resposta: 'não', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera: false } }];
+  const lote = loteDoDono(PLANO_LOTE, expandir([...noTeto('T1'), ...recusa]), CFG_LIGADA);
+  assert.deepEqual(lote.map((i) => i.acoes.map((a) => a.comando)), [['/gabarito-mestre:liberar T1']]);
+  assert.match(lote[0].motivo, /decidir a T1: chegou ao limite de revisões \(.*Sombra recusou/);
+  // o painel (dependeDe) mostra o mesmo item
+  assert.ok(dependeDe(APROVADA, expandir([...noTeto('T1'), ...recusa]), [], OK, false, GIT, lote).some((i) => i.acoes.some((a) => a.comando === '/gabarito-mestre:liberar T1')));
+  assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([...noTeto('T1'), ...recusa, { t: 'review.veredito', d: { task: 'T1', veredito: 'REPROVADO', rodada: 3, major: 1, blocker: 0 } }]), CFG_LIGADA), [], 'veredito novo: a Sombra volta a decidir');
+  assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([...noTeto('T2'), ...recusa]), CFG_LIGADA), [], 'a recusa é de T1; T2 no teto segue com a Sombra');
+});
+
 test('lote-teto-so-nos-freios: com libera_teto a Sombra decide (liberada antes pelo dono ou por ela não gasta nada: sem limite numérico); só flag desligada ou freio ⇒ dono (GM-15 T36, emenda 22 l.4)', () => {
   const sem = { ...CFG_LIGADA };
   assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, expandir(noTeto('T1')), sem)), []);
@@ -765,4 +820,17 @@ test('depende-pr-sem-autonomia-igual: sem a autonomia o DEPENDE é o de hoje (tr
   for (const a of [false, undefined]) {
     assert.deepEqual(dep8(SEM_APROVACAO, [nota('ideia', 'x'), nota('pendencia', 'p'), prR(7, 'aberto')], a), ['aprovar a spec da GM-14', revisar8(7), 'p', 'decidir se a ideia vira a próxima entrega']);
   }
+});
+
+// GM-23 T6 (REQ-EME-1, N2): a redação da Sombra rejeitada numa âncora `task:T1` aparece com o rótulo, nunca "undefined" nem some
+test('depende-emenda-task-rotulo: redação da Sombra rejeitada em âncora de task mostra task:T1 (ME1-e: sem rotuloDaAncora o item some)', () => {
+  const dadosTask = { task: 'T1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', origem: 'sombra' };
+  const evs = expandir([{ t: 'emenda.proposta', s: 'emendas', d: dadosTask }, { t: 'emenda.rejeitada', s: 'sessao-j', d: { proposta_seq: 1, origem: 'sombra' } }]);
+  const m = motivos(loteDoDono(PLANO_LOTE, evs, CFG_LIGADA));
+  assert.deepEqual(m, ['decidir a redação da Sombra rejeitada (emenda 1, task:T1): a Sombra não repropõe nessa âncora']);
+  assert.equal(m.join('').includes('undefined'), false);
+  // controle: a mesma redação ancorada no REQ segue igual
+  const { task: _t, ...semTask } = dadosTask;
+  const doReq = expandir([{ t: 'emenda.proposta', s: 'emendas', d: { ...semTask, req: 'REQ-DEP-1' } }, { t: 'emenda.rejeitada', s: 'sessao-j', d: { proposta_seq: 1, origem: 'sombra' } }]);
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, doReq, CFG_LIGADA)), ['decidir a redação da Sombra rejeitada (emenda 1, REQ-DEP-1): a Sombra não repropõe nessa âncora']);
 });

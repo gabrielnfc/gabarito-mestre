@@ -276,7 +276,10 @@ check "SKILL.md conformidade: fio condutor · contenda (R21) · Epic: PBIs" "gre
 echo "── pacote — versões, sem hooks em plugin.json, sem 77 testes, nomes da 1.0.1"
 v1=$(node -p "require('$P/.claude-plugin/plugin.json').version" 2>/dev/null)
 v3=$(node -p "require('$P/gates/package.json').version" 2>/dev/null)
-check "version plugin == gates == 2.4.0 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.4.0" ]' "versões divergem ou ≠ 2.4.0"
+check "version plugin == gates == 2.5.0 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.5.0" ]' "versões divergem ou ≠ 2.5.0"
+# GM-23 T12 (REQ-APV-1, M27): o CHANGELOG não tem `[Unreleased]` (o PR #44 o abria e derrubava o CI); a entrada da entrega entra na seção da versão, na T16
+check "CHANGELOG: sem seção [Unreleased]" '! grep -q "^## \\[Unreleased\\]" "$ROOT/CHANGELOG.md"' "CHANGELOG com seção [Unreleased]: a entrada entra na seção da versão"
+
 # GM-15 T28: a virada 2.1.0 no CHANGELOG (seção estável com data; alpha.1 com a data medida da tag, 2026-11-15)
 check "CHANGELOG: [2.1.0] com data, sem [Unreleased], alpha.1 em 2026-11-15" 'grep -qE "^## \\[2\\.1\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && ! grep -q "^## \\[Unreleased\\]" "$ROOT/CHANGELOG.md" && grep -qF "## [2.1.0-alpha.1] — 2026-11-15" "$ROOT/CHANGELOG.md"' "CHANGELOG sem a seção [2.1.0] datada, com [Unreleased] ou com a data errada da alpha.1"
 # GM-16 T8 r1 MINOR-2: a [2.2.0] é datada (mesmo separador das outras seções) e traz a subseção "Muda para quem já usa" dentro dela
@@ -312,6 +315,12 @@ sha256_stdin() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else s
 SHA231_FIXO=9ae07b266d00659562ff6fcb8053e7181137444a32aea1f33e0e072166c73e05
 SHA231_ATUAL=$(sed -n '/^## \[2\.3\.1\]/,/^## \[2\.3\.0\]/p' "$ROOT/CHANGELOG.md" | sed '$d' | sha256_stdin)
 check "CHANGELOG: corpo da [2.3.1] com sha256 fixo (achei '$SHA231_ATUAL')" '[ "$SHA231_ATUAL" = "$SHA231_FIXO" ]' "corpo da [2.3.1] mudou: revise e atualize o sha"
+# GM-23 T16 (REQ-VRS-1, D-23-3): a [2.5.0] é datada, vem acima da [2.4.0] e da [2.3.1], cita as issues da entrega (a #39 pelo item 1, os itens 2 a 5 pelas #68 a #71) e a data é válida e não futura
+check "CHANGELOG: [2.5.0] datada e ordem [2.5.0] > [2.4.0] > [2.3.1] (GM-23, D-23-3)" 'grep -qE "^## \\[2\\.5\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.5\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.4\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.3\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.5.0] ausente, sem data ou fora da ordem"
+D250=$(grep -E '^## \[2\.5\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
+RT250=$(date -j -f %Y-%m-%d "$D250" +%Y-%m-%d 2>/dev/null || date -d "$D250" +%Y-%m-%d 2>/dev/null)
+check "CHANGELOG: data da [2.5.0] é válida e não futura (achei '$D250')" '[ -n "'"$D250"'" ] && [ "'"$RT250"'" = "'"$D250"'" ] && ! [ "'"$D250"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
+check "CHANGELOG: [2.5.0] cita as issues #39 a #71 (#44 é PR e vai pelo número; a #39 pelo item 1; itens 2 a 5 pelas #68, #69, #70 e #71)" 'c250=$(sed -n "/^## \\[2\\.5\\.0\\]/,/^## \\[2\\.4\\.0\\]/p" "$ROOT/CHANGELOG.md"); r=0; for i in $(seq 39 71); do printf "%s" "$c250" | grep -qE "#$i([^0-9]|$)" || { echo "falta: #$i"; r=1; }; done; [ "${r:-0}" = 0 ]' "[2.5.0] sem citar alguma issue da entrega"
 # GM-21 T11 (REQ-VRS-1): a [2.4.0] é datada, vem acima da [2.3.1] e da [2.3.0], aponta cada item do relato que corrige e declara os limites
 check "CHANGELOG: [2.4.0] datada e ordem [2.4.0] > [2.3.1] > [2.3.0] (GM-21, D-G56)" 'grep -qE "^## \\[2\\.4\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.4\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.3\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.3\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.4.0] ausente, sem data ou fora da ordem"
 D240=$(grep -E '^## \[2\.4\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
@@ -470,7 +479,8 @@ check "texto-nom: os casos de NOM-1 de texto-nom.test.sh passam (rc 0)" 'bash "$
 # GM-21 T3 (REQ-MIG-3, M12): o formato do plano.json está escrito em fluxo.md (§4.5) e a skill do loop aponta para ele
 echo "── GM-21 T3: campos da task do plano.json em fluxo.md"
 check "fluxo.md §4.5: cita teste_afetado, o formato de mutacoes com exemplo e plano_nao_executavel" 'grep -qF "teste_afetado" "$F" && grep -qF "{nome, arquivo, de, para, teste, cwd?}" "$F" && grep -qF "plano_nao_executavel" "$F"' "fluxo.md sem teste_afetado, sem {nome, arquivo, de, para, teste, cwd?} ou sem plano_nao_executavel"
-check "fluxo.md §4.5: o exemplo de mutacoes e de teste_afetado está lá (campo = valor)" 'grep -qF "\"teste_afetado\": \"npx vitest run" "$F" && grep -qF "\"mutacoes\": \".harness/entregas/" "$F"' "exemplo de mutacoes ou de teste_afetado ausente"
+check "fluxo.md §4.5: o exemplo de mutacoes e de teste_afetado está lá (campo = valor)" 'grep -qF "\"teste_afetado\": \"npx vitest run" "$F" && grep -qF "\"mutacoes\": \"test/mutacoes/" "$F"' "exemplo de mutacoes ou de teste_afetado ausente"
+check "fluxo.md §4.5 (GM-23 T7): mutacoes fora de .harness/, no escopo e no git; o exemplo antigo em .harness/entregas/ saiu" '! grep -qF "mutacoes-T1.json" "$F" && ! grep -qF "\"mutacoes\": \".harness/" "$F" && grep -qF "fora de \`.harness/\`" "$F" && grep -qF "git show <sha>:<caminho>" "$F"' "fluxo.md ainda manda gravar mutacoes em .harness/ ou não diz fora de .harness/ + git show"
 check "SKILL.md do loop: 1 linha com o ponteiro para fluxo.md §4.5" 'grep -qF "reference/fluxo.md" "$P/skills/gabarito-loop/SKILL.md" && grep -qF "§4.5" "$P/skills/gabarito-loop/SKILL.md"' "skill do loop sem o ponteiro para fluxo.md §4.5"
 
 # GM-21 T10 (REQ-MUT-1, DT14, MU1-a): mutação de SQL de migration sem tipo novo; a regra central e as 2 formas ficam escritas em gates.md

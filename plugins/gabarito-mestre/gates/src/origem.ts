@@ -19,7 +19,7 @@ const SOMBRA = '(Sombra)';
 /** `(automático)`: `fato.medido`, `task.*`, `review.veredito`, `ci.resultado`, `entrega.*`, `sessao.*` (os tipos do contrato, um a um). */
 const AUTOMATICOS: ReadonlySet<string> = new Set([
   'fato.medido', 'review.veredito', 'ci.resultado',
-  'task.iniciada', 'task.concluida', 'task.integrada', 'task.reaberta',
+  'task.iniciada', 'task.concluida', 'task.integrada', 'task.reaberta', 'task.bloqueada',
   'entrega.inicio', 'entrega.smoke', 'entrega.rollback', 'entrega.fim', 'entrega.agendada', 'entrega.devolvida',
   'sessao.inicio', 'sessao.pouso', 'sessao.pouso.tentativa', 'sessao.retomada',
   // GM-15 (T1): o encerramento é medido pelo `medir` e o uso da autonomia é gravado pela guarda; ninguém os escreve à mão.
@@ -38,6 +38,7 @@ export function origemDe(ev: Evento): string | null {
   }
   // GM-15 (T1): só o comando humano grava `entrega.reaberta`; `task.fora` é do dono ou da Sombra, e outra origem (ou dados ilegíveis) não aparece.
   if (tipo === 'entrega.reaberta') return VOCE;
+  if (tipo === 'pr.parcial') return VOCE; // GM-23 T14: só o comando do dono grava
   if (tipo === 'task.fora') {
     const origem = dados !== null && typeof dados === 'object' ? (dados as Record<string, unknown>).origem : undefined;
     return origem === 'dono' ? VOCE : origem === 'sombra' ? SOMBRA : null;

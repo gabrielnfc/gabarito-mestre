@@ -25,7 +25,7 @@ import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { lerJson, lerGuarda, idPadraoDe } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
-import { medir, calcularSlots } from './capacidade.mjs';
+import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
 
 export const MAX_LINHAS = 40;
 /**
@@ -281,6 +281,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
 
   const medidas = medir(process.env, root);
   const capacidade = calcularSlots(cfg.orquestracao?.paralelismo, medidas, process.env);
+  const capacidadeOrigem = lerCapacidade(root).origem ?? null;
   const doctor = doctorEmCache(root, pluginRoot, agora);
   const instalada = lerJson(join(root, 'tools', 'gabarito-gates', 'package.json'))?.version ?? null;
   const plugin = lerJson(join(pluginRoot, '.claude-plugin', 'plugin.json'))?.version ?? null;
@@ -302,6 +303,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
     emVoo: emVoo.length,
     worktrees: contarWorktrees(root),
     capacidade,
+    capacidadeOrigem,
     doctor,
     envelhecidos,
     ledger: ledger ? { caminho: ledger.caminho, linhaLerPrimeiro: ledger.linhaLerPrimeiro } : null,
@@ -311,6 +313,9 @@ export function coletar(cwd, pluginRoot, opts = {}) {
 }
 
 // ────────────────────────────────────────────────────────────── cartão
+
+/** GM-23 T11: o fragmento da origem dos slots, fonte única do cartão e do `proxima` (`origem` = `lerCapacidade().origem`, `{ suite, em }`). */
+export const textoOrigemCapacidade = (origem) => `calibrado com ${origem.suite} em ${origem.em}`;
 
 export function montarCartao(ctx) {
   if (!ctx || ctx.semOnboarding) return [LINHA_SEM_ONBOARDING];
@@ -342,7 +347,7 @@ export function montarCartao(ctx) {
     L.push('PBI: (b) não inferido — branch fora de branchPadrao/branchWorktree');
   }
 
-  L.push(`Em voo: ${ctx.emVoo} PBI · worktrees vivos: ${ctx.worktrees ?? '?'} · slots: ${ctx.capacidade.slots} (${ctx.capacidade.motivo})`);
+  L.push(`Em voo: ${ctx.emVoo} PBI · worktrees vivos: ${ctx.worktrees ?? '?'} · slots: ${ctx.capacidade.slots} (${ctx.capacidade.motivo})${ctx.capacidadeOrigem ? ` · capacidade.json: ${textoOrigemCapacidade(ctx.capacidadeOrigem)}` : ''}`);
 
   const dr = ctx.doctor;
   L.push(dr.nivel === null || dr.nivel === undefined ? `Doctor: ${dr.fonte}` : `Doctor: nível ${dr.nivel} medido · declarado ${dr.declarado ?? '(não declarado)'} (${dr.fonte})`);

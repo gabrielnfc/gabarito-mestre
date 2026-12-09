@@ -904,7 +904,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     assert.equal(enc[0].autor, 'painel');
     // o #17 foi remedido por número: mergeado na next, head da própria entrega, e NÃO encerrou
     const f17 = fatos(d, 'GM-14', 'pr').filter((e) => e.dados.valor.numero === 17).at(-1).dados.valor;
-    assert.deepEqual(f17, { numero: 17, estado: 'mergeado', branch: 'enabler/GM-14-clareza', base: 'next', via: 'head', pre_versao: '2.1.0-alpha.1' });
+    assert.deepEqual(f17, { numero: 17, estado: 'mergeado', branch: 'enabler/GM-14-clareza', base: 'next', via: 'head', pre_versao: '2.1.0-alpha.1', mergeado_em: '2026-11-14T12:00:00Z' }); // GM-23 T14 (N3): o fato pr mergeado grava o mergedAt
     assert.equal(encerradas(d, 'GM-15').length, 0, 'a entrega da branch (GM-15) não encerra: o #23 é da next');
     // P9 (review T3 r1): o que a leitura entende do diário que o `medir` gravou
     const lido = lerEstrito(dirDe(d, 'GM-14'));
@@ -923,7 +923,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     const enc = encerradas(d, 'GM-13');
     assert.equal(enc.length, 1);
     assert.deepEqual(enc[0].dados, { entrega: 'GM-13', pr: 16, via: 'titulo', mergeado_em: '2026-11-11T18:00:00Z' });
-    assert.deepEqual(fatos(d, 'GM-13', 'pr').at(-1).dados.valor, { numero: 16, estado: 'mergeado', branch: 'next', base: 'main', via: 'titulo' });
+    assert.deepEqual(fatos(d, 'GM-13', 'pr').at(-1).dados.valor, { numero: 16, estado: 'mergeado', branch: 'next', base: 'main', via: 'titulo', mergeado_em: '2026-11-11T18:00:00Z' }); // GM-23 T14 (N3)
   });
 
   test('encerra-por-head: PR mergeado na main com o head da entrega encerra com via head', () => {
@@ -961,7 +961,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     assert.equal(r.ok, true, JSON.stringify(r.falhas));
     assert.ok(readFileSync(log, 'utf8').split('\n').some((l) => /^pr view 8 /.test(l)), 'remediu o #8 por número');
     const v = fatos(d, 'GM-14', 'pr').filter((e) => e.dados.valor.numero === 8).at(-1).dados.valor;
-    assert.deepEqual(v, { numero: 8, estado: 'mergeado', branch: 'enabler/GM-9-fundacao', base: 'next' });
+    assert.deepEqual(v, { numero: 8, estado: 'mergeado', branch: 'enabler/GM-9-fundacao', base: 'next', mergeado_em: '2026-11-03T12:00:00Z' }); // GM-23 T14 (N3)
     assert.equal(v.via, undefined, 'head de outra entrega, título sem o ID: sem via, `prs()` o descarta da GM-14');
   });
 

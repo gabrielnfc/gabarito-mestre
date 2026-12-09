@@ -21,12 +21,12 @@ export const TIPOS_EVENTO: readonly TipoEvento[] = Object.freeze([
   'aprendizado', 'aprendizado.nada', 'dono.mensagem',
   'fato.medido', 'nota', 'dono.resposta',
   'task.fora', 'entrega.encerrada', 'entrega.reaberta', 'guarda.autonomia_usada',
-  'task.herdada',
+  'task.herdada', 'pr.parcial', 'task.bloqueada',
 ] as const satisfies readonly TipoEvento[]);
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
 export const MOTIVOS_PARAR: readonly MotivoParar[] = Object.freeze([
-  'teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente',
+  'teto_rodadas', 'ci_vermelho', 'teto_tokens', 'sem_pouso', 'sem_progresso', 'diario_invalido', 'nao_conseguiu', 'smoke', 'rollback', 'janela_ausente', 'bloqueio_guarda',
 ] as const satisfies readonly MotivoParar[]);
 
 /**
@@ -217,7 +217,8 @@ const decisaoSombra: Regra = (o) => {
     fontesErro, medicaoErro, substErro, foraErro, emendaErro, liberaErro,
   );
   if (base !== null) return base;
-  if (fora === true) return emenda === undefined ? 'campo `emenda_seq` ausente: `fora_da_regra` exige a emenda que o cobre' : null;
+  // GM-23 T6 (REQ-EME-1, S3): `emenda_seq` ausente vale na forma; com proposta aberta na âncora quem exige é o `registrar` (sombra.mjs), que lê o diário
+  if (fora === true) return null;
   return fontes === undefined && medicao === undefined ? 'campo `fontes` ou `medicao` ausente: decisão sem fonte nem medição' : null;
 };
 
@@ -390,6 +391,8 @@ const FORMAS_FATO: ReadonlyMap<string, Readonly<Record<string, (o: Obj, nome: st
     contem: shaGitOpcional,
     // GM-21 T8 (REQ-DEP-1): o PR aberto está em rascunho (`isDraft` do gh); fato sem ele (diário 2.3.1) = não rascunho
     rascunho: (o, n) => (campo(o, n) === undefined ? null : exigirBooleano(o, n)),
+    // GM-23 T14 (N3): o `mergedAt` do gh, só do PR mergeado; o aviso de plano aberto o compara com o 1º evento da entrega
+    mergeado_em: (o, n) => (campo(o, n) === undefined ? null : quando(o, n)),
   }],
   ['release', { tag: (o, n) => textoLinha(o, n) }],
   ['agente', { id: (o, n) => textoLinha(o, n), papel: (o, n) => textoLinha(o, n), estado: (o, n) => textoLinha(o, n) }],
@@ -469,6 +472,14 @@ const taskFora: Regra = (o) => primeiro(
   campo(o, 'fonte') === undefined ? (campo(o, 'origem') === 'sombra' ? obrigatorio('fonte') + ': a origem `sombra` cita a decisão que a autorizou' : null) : textoLinha(o, 'fonte'),
 );
 
+/** Tamanho máximo da `negacao` de `task.bloqueada` (1 linha de texto; a mesma régua do `motivo` do executor). */
+export const NEGACAO_MAX = 500;
+/** GM-23 T5 (REQ-TETO-4, S17): `task.bloqueada {task, negacao}`: a regra de segurança barrou o agente em voo; `negacao` é o texto da recusa, 1 linha. O canário é o do `append`. */
+const taskBloqueada: Regra = (o) => primeiro(
+  chaveExtra(o, ['task', 'negacao'], '`task.bloqueada` carrega só {task, negacao}'),
+  textoLinha(o, 'task'), textoLinha(o, 'negacao', NEGACAO_MAX),
+);
+
 // ── GM-21 T6 (REQ-HER-1, DT8): task.herdada ──────────────────────────────────────────────────────────────────────────────────
 
 /** Mesma forma do id de task do `loop.mjs` (`ID_RE`): vira chave de diário, nunca caminho. */
@@ -516,6 +527,9 @@ const entregaEncerrada: Regra = (o) => {
     shaGitOpcional(o, 'sha'),
   );
 };
+
+/** GM-23 T14 (S11): `pr.parcial {entrega, pr}`, gravado só por `/gabarito-mestre:encerrar <ID> <n> parcial`. */
+const prParcial: Regra = (o) => primeiro(chaveExtra(o, ['entrega', 'pr'], '`pr.parcial` carrega só {entrega, pr}'), idEntrega(o), campo(o, 'pr') === undefined ? obrigatorio('pr') : inteiroPositivo(campo(o, 'pr')) ? null : 'campo `pr` inválido: esperado inteiro ≥ 1');
 
 const entregaReaberta: Regra = (o) => primeiro(chaveExtra(o, ['entrega', 'em'], '`entrega.reaberta` carrega só {entrega, em}'), idEntrega(o), quando(o, 'em'));
 
@@ -568,7 +582,8 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
     (o) => {
       const arquivos = campo(o, 'arquivos');
       return primeiro(
-        exigirReq(o), opcionalTexto(o, 'task'), exigirTexto(o, 'diff'), exigirTexto(o, 'fato'), exigirTexto(o, 'alternativa'),
+        // GM-23 T6 (REQ-EME-1, S3): `req` ausente só com `task` (âncora `task:<id>`, task do plano sem `reqs`)
+        campo(o, 'req') === undefined ? (campo(o, 'task') === undefined ? 'campo `req` ou `task` ausente: a emenda precisa de uma âncora' : exigirTexto(o, 'task')) : exigirReq(o), opcionalTexto(o, 'task'), exigirTexto(o, 'diff'), exigirTexto(o, 'fato'), exigirTexto(o, 'alternativa'),
         exigirTexto(o, 'evidencia'), exigirEnum(o, 'causa', CAUSAS), arquivos === undefined ? null : listaDeTextos(o, 'arquivos', { vazia: true }),
         // GM-15 T11 (REQ-EME-3 B): `origem` só existe como `sombra` (a redação da 3ª proposta); ausente = orquestrador
         campo(o, 'origem') === undefined ? null : exigirEnum(o, 'origem', ['sombra']),
@@ -601,9 +616,11 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   // GM-14 T36 (FIEL-15) + GM-15 T1 (F7 a): `task.reaberta` saiu das regras opcionais: origem fechada, `dados` ausente/corrompido recusado.
   ['task.reaberta', taskReaberta],
   ['task.fora', taskFora],
+  ['task.bloqueada', taskBloqueada],
   ['task.herdada', taskHerdada],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],
+  ['pr.parcial', prParcial],
   ['guarda.autonomia_usada', guardaAutonomiaUsada],
   // T53 (emenda 53): repetição do pouso pelo mod; `n` é a tentativa (2 ou 3; a 1ª é o próprio `sessao.pouso`), forma exata.
   ['sessao.pouso.tentativa', (o) => primeiro(chaveExtra(o, ['n'], '`sessao.pouso.tentativa` carrega só {n}'), campo(o, 'n') === undefined ? obrigatorio('n') : (typeof campo(o, 'n') === 'number' && [2, 3].includes(campo(o, 'n') as number) ? null : 'campo `n` inválido: esperado 2 ou 3'))],

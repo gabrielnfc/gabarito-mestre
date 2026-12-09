@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as diario from '../dist/diario.js';
 import { jaParou } from '../dist/pouso.js';
+import { estadoDe, ordenar, TIPOS_DE_TASK } from '../dist/loop.js';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -117,7 +118,6 @@ test('no-teto: o comando digitado grava 1 evento dono, relido, e proxima despach
 test('fora-do-teto: pendente, em voo, aprovada e integrada recusam com a causa e 0 bytes novos no diário', () => {
   const casos = {
     pendente: [],
-    implementando: [['task.iniciada', { task: 'T1', papel: 'implementador' }]],
     concluida: IMPL('T1'),
     reprovada: [...IMPL('T1'), REPROVA('T1', 1)],
     aprovada: [...IMPL('T1'), APROVA('T1', 1)],
@@ -129,6 +129,113 @@ test('fora-do-teto: pendente, em voo, aprovada e integrada recusam com a causa e
     bloqueou(hook(stdinTui(amb.dir)), /nao_esta_no_teto/);
     assert.deepEqual(amb.bytes(), antes, `${estado}: diário intacto`);
   }
+});
+
+// GM-23 T5 (REQ-TETO-4, S6, N4): a task em voo SEM a retomada gasta não é órfã (o agente pode estar vivo): `nao_orfa`, e não o `nao_esta_no_teto` das demais
+test('liberar-em-voo-sem-retomada-gasta-recusa (MT4-c): implementando, em_revisao e corrigindo sem retomada ⇒ nao_orfa e 0 bytes; a liberação do dono e a bloqueada não contam como retomada', () => {
+  const casos = {
+    implementando: [['task.iniciada', { task: 'T1', papel: 'implementador' }]],
+    em_revisao: [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor' }]],
+    corrigindo: [...IMPL('T1'), REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao' }]],
+    'implementando depois da liberação do dono': [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.reaberta', { task: 'T1', origem: 'dono' }], ['task.iniciada', { task: 'T1', papel: 'implementador' }]],
+    'implementando depois do bloqueio': [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.bloqueada', { task: 'T1', negacao: 'barrou' }], ['task.iniciada', { task: 'T1', papel: 'implementador' }]],
+  };
+  for (const [nome, eventos] of Object.entries(casos)) {
+    const amb = repo({ semear: eventos });
+    const antes = amb.bytes();
+    bloqueou(hook(stdinTui(amb.dir)), /nao_orfa/);
+    assert.deepEqual(amb.bytes(), antes, `${nome}: diário intacto`);
+    assert.equal(donos(amb).length, nome === 'implementando depois da liberação do dono' ? 1 : 0, nome);
+  }
+  // a retomada que já devolveu a task (pendente) não faz dela órfã: segue `nao_esta_no_teto`
+  const devolvida = repo({ semear: [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }]] });
+  bloqueou(hook(stdinTui(devolvida.dir)), /nao_esta_no_teto/);
+});
+
+// GM-23 T5 (REQ-TETO-4, S6, N4): a órfã (em voo, retomada gasta) sai por `/liberar`, ao MESMO destino da retomada, e o `proxima` real despacha o papel certo
+const ORFA = {
+  implementando: { eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador' }]], estado: 'pendente', papel: 'implementador' },
+  em_revisao: { eventos: [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'revisor' }]], estado: 'concluida', papel: 'revisor' },
+  corrigindo: { eventos: [...IMPL('T1'), REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'correcao' }]], estado: 'reprovada', papel: 'correcao' },
+};
+const estadoDoDiario = (amb, task = 'T1') => {
+  const o = ordenar(amb.eventos());
+  return estadoDe(o.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
+};
+for (const [estado, c] of Object.entries(ORFA)) {
+  const nome = { implementando: 'liberar-orfa-volta-pendente', em_revisao: 'liberar-orfa-em-revisao-volta-concluida', corrigindo: 'liberar-orfa-corrigindo-volta-reprovada' }[estado];
+  test(`${nome} (P9): ${estado} com a retomada gasta ⇒ /liberar grava 1 task.reaberta dono, a task vai a ${c.estado} (rodada mantida), o proxima real despacha ${c.papel} e a mensagem manda parar o agente vivo`, () => {
+    const amb = repo({ semear: c.eventos });
+    const antes = estadoDoDiario(amb);
+    assert.equal(antes.estado, estado);
+    const p0 = loop(amb.dir, 'proxima', '--vivos', '0').j.acao;
+    assert.deepEqual([p0.tipo, p0.motivo, p0.task], ['parar', 'nao_conseguiu', 'T1'], 'orfa-sem-bloqueio-para-nao-conseguiu: antes do /liberar o loop para sem bloqueio_guarda');
+    const r = hook(stdinTui(amb.dir));
+    assert.equal(r.rc, 0, r.err);
+    assert.notEqual(r.j?.decision, 'block', r.out);
+    assert.equal(donos(amb).length, 1);
+    assert.deepEqual(donos(amb)[0].dados, { task: 'T1', origem: 'dono' });
+    assert.equal(donos(amb)[0].sessao, 'S-dono');
+    const depois = estadoDoDiario(amb);
+    assert.equal(depois.estado, c.estado);
+    assert.equal(depois.rodada, c.estado === 'pendente' ? 0 : antes.rodada, 'rodada mantida fora de pendente');
+    assert.match(String(r.j?.systemMessage), /T1/);
+    assert.match(String(r.j?.systemMessage), new RegExp(`volta a ${c.estado}`));
+    assert.match(String(r.j?.systemMessage), /rodada mantida/);
+    assert.match(String(r.j?.systemMessage), /Se ainda há agente desta task vivo, pare-o/);
+    assert.doesNotMatch(String(r.j?.systemMessage), /rodada 0\.|do teto de rodadas/);
+    const p = loop(amb.dir, 'proxima', '--vivos', '0').j.acao;
+    assert.equal(p.tipo, 'despachar', JSON.stringify(p));
+    assert.deepEqual(p.itens.map((i) => [i.task, i.papel]), [['T1', c.papel]]);
+  });
+}
+
+test('liberar-orfa-nao-mexe-nos-achados: a órfã em corrigindo precisa dos achados da rodada reprovada; só o teto os arquiva', () => {
+  const amb = repo({ semear: ORFA.corrigindo.eventos });
+  mkdirSync(tmpDe(amb), { recursive: true });
+  writeFileSync(achadosDe(amb, 1), 'ACHADOS DA RODADA 1\n');
+  assert.equal(hook(stdinTui(amb.dir)).rc, 0);
+  assert.equal(donos(amb).length, 1);
+  assert.equal(readFileSync(achadosDe(amb, 1), 'utf8'), 'ACHADOS DA RODADA 1\n', 'o arquivo da rodada segue onde está');
+  assert.deepEqual(readdirSync(tmpDe(amb)).filter((n) => /^ciclo-/.test(n)), []);
+});
+
+test('liberar-orfa-concluir-tardio-recusa: o agente atrasado de implementando/corrigindo não grava task.concluida depois da liberação (pendente e reprovada não a aceitam); 0 bytes', () => {
+  for (const estado of ['implementando', 'corrigindo']) {
+    const amb = repo({ semear: ORFA[estado].eventos });
+    assert.equal(hook(stdinTui(amb.dir)).rc, 0);
+    assert.equal(loop(amb.dir, 'abrir', 'T1').j?.ok, true, 'worktree para o concluir');
+    const antes = amb.bytes();
+    const r = loop(amb.dir, 'concluir', 'T1');
+    assert.equal(r.rc, 1, `${estado}: ${r.out}${r.err}`);
+    assert.equal(r.j.erro, 'transicao_invalida', estado);
+    assert.deepEqual(amb.bytes(), antes, `${estado}: o diário não muda`);
+  }
+});
+
+test('liberar-orfa-em-revisao-veredito-tardio-aceito: o revisor atrasado de em_revisao grava o veredito depois da liberação (concluida o aceita: é o mesmo sha) e o estado segue a tabela', () => {
+  const amb = repo();
+  const sha = git(amb.dir, 'rev-parse', 'HEAD').stdout.trim(); // o `iniciar revisor` carrega o sha que a branch da task tem ao nascer: o APROVADO o copia e o HEAD tem de ser ele
+  amb.semear(ORFA.em_revisao.eventos.map(([tipo, dados]) => [tipo, tipo === 'task.iniciada' && dados.papel === 'revisor' ? { ...dados, sha } : dados]));
+  assert.equal(loop(amb.dir, 'abrir', 'T1').j?.ok, true);
+  assert.equal(hook(stdinTui(amb.dir)).rc, 0);
+  assert.equal(estadoDoDiario(amb).estado, 'concluida');
+  const r = loop(amb.dir, 'veredito', 'T1', 'APROVADO', '1', '0', '0');
+  assert.equal(r.rc, 0, r.out + r.err);
+  assert.deepEqual(estadoDoDiario(amb), { estado: 'aprovada', rodada: 1 });
+});
+
+test('liberar-teto-igual: o teto segue saindo como antes (pendente, rodada 0, mensagem do teto) e arquiva os achados', () => {
+  const amb = repo({ semear: ATE_O_TETO('T1') });
+  mkdirSync(tmpDe(amb), { recursive: true });
+  writeFileSync(achadosDe(amb, 1), 'VELHOS\n');
+  const r = hook(stdinTui(amb.dir));
+  assert.equal(r.rc, 0, r.err);
+  assert.deepEqual(estadoDoDiario(amb), { estado: 'pendente', rodada: 0 });
+  assert.match(String(r.j?.systemMessage), /liberada do teto de rodadas pelo dono.*recomeça em pendente, rodada 0\./);
+  assert.doesNotMatch(String(r.j?.systemMessage), /pare-o|órfã/);
+  assert.equal(existsSync(achadosDe(amb, 1)), false);
+  assert.equal(readFileSync(join(tmpDe(amb), 'ciclo-1', 'review-r1.md'), 'utf8'), 'VELHOS\n');
 });
 
 test('so-a-task-pedida: outra task no teto não libera T1', () => {
