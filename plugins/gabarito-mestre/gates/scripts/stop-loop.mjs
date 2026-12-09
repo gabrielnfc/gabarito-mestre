@@ -371,7 +371,7 @@ function temTrabalhoVivo(tarefas) {
 
 /** Comando de quem destrava: o teto de rodadas é do dono (`/gabarito-mestre:liberar <task>`), o resto se retoma pelo `/gabarito retomar`. Id fora do padrão cai no genérico. */
 function comandoDaTrava(acao) {
-  // GM-23 T5 (REQ-TETO-4): o bloqueio por regra é do orquestrador, com o comando que o núcleo sugeriu (marca `<negacao>` fixa); o `/gabarito retomar` reabriria a task a ser barrada de novo
+  // GM-23 T5 (REQ-TETO-4): o bloqueio por regra é do orquestrador, com o comando que o núcleo sugeriu (marca `<negacao>` fixa); o `/gabarito retomar` reabriria a task a ser barrada de novo. Sem sugestão (correção) `textoTravaLonga` nem chama esta função: não há comando
   if (acao?.motivo === 'bloqueio_guarda' && typeof acao.sugestao === 'string' && acao.sugestao !== '') return `loop.mjs ${curto(acao.sugestao).replaceAll('`', '')}`;
   if (acao?.motivo === 'teto_rodadas' && typeof acao.task === 'string') {
     const t = limpo(acao.task);
@@ -383,6 +383,10 @@ function comandoDaTrava(acao) {
 /** Texto longo de uma trava com `minutos` de idade: motivo e comando. Puro. */
 export function textoTravaLonga(acao, minutos) {
   const motivo = MOTIVO[acao?.motivo] ?? (typeof acao?.motivo === 'string' ? limpo(acao.motivo) : '?');
+  // GM-23 T5 (emenda 8): bloqueio por regra sem sugestão (task em correção) é decisão do dono; nenhum comando é oferecido
+  if (acao?.motivo === 'bloqueio_guarda' && !(typeof acao.sugestao === 'string' && acao.sugestao !== '')) {
+    return `Parado há ${minutos} min: ${motivo}. A decisão é do dono: reescrever o comando, adiar ou cortar a task.`;
+  }
   return `Parado há ${minutos} min: ${motivo}. Para destravar: \`${comandoDaTrava(acao)}\`.`;
 }
 

@@ -502,7 +502,9 @@ test('trava-longa-bloqueio-guarda: o comando de destravar é o do orquestrador, 
   assert.match(t, /Parado há 45 min: a regra de segurança barrou o agente/);
   assert.match(t, /`loop\.mjs iniciar T1 implementador --executor orquestrador --motivo <negacao>`/);
   assert.doesNotMatch(t, /gabarito retomar/);
-  assert.match(textoTravaLonga({ tipo: 'parar', motivo: 'bloqueio_guarda', task: 'T1' }, 31), /`\/gabarito retomar`/, 'sem sugestão cai no genérico');
+  const sem = textoTravaLonga({ tipo: 'parar', motivo: 'bloqueio_guarda', task: 'T1' }, 31);
+  assert.match(sem, /decisão é do dono/);
+  assert.doesNotMatch(sem, /Para destravar|gabarito retomar|--executor/, 'sem sugestão não oferece comando');
 });
 
 test('stop-parar-ci-vermelho-avisa', () => {

@@ -1843,7 +1843,7 @@ describe('GM-23 T5: bloqueio por regra e concluir com o mesmo sha', () => {
     assert.deepEqual(prox(amb).j.acao, { tipo: 'retomar', task: 'T1' });
   });
 
-  test('bloqueio-sugere-executor: o proxima real diz parar bloqueio_guarda com a task e o comando; a correção bloqueada sugere o papel correcao', () => {
+  test('bloqueio-sugere-executor: o proxima real diz parar bloqueio_guarda com a task e o comando; a correção bloqueada não sugere comando', () => {
     const amb = ambiente();
     emVoo(amb);
     assert.equal(amb.cli(['bloqueio', 'T1', '--negacao', 'barrou']).rc, 0);
