@@ -2699,6 +2699,13 @@ function ambienteSerial(tasks) {
       return s.stdout.trim() === '' ? {} : JSON.parse(s.stdout);
     },
     tipos: () => amb.tipos(),
+    // altera o autor da 1a linha do diário da outra entrega: JSON segue válido, a cadeia de hash quebra
+    quebraHash: () => {
+      const arq = readdirSync(dir).filter((n) => n.startsWith('events.')).sort()[0];
+      const linhas = readFileSync(join(dir, arq), 'utf8').split('\n');
+      const o = JSON.parse(linhas[0]); o.autor = 'outro@x'; linhas[0] = JSON.stringify(o);
+      writeFileSync(join(dir, arq), linhas.join('\n'));
+    },
   };
 }
 
@@ -2726,7 +2733,22 @@ test('stop-contenda-solta: task da outra entrega integrada, fora ou nunca inicia
   }
 });
 
+test('stop-contenda-diario-alheio-hash-quebrado (GM-23 T9 r2 MAJOR-1): outra task integrada mas cadeia de hash quebrada ⇒ ilegível ⇒ segura, igual ao proxima: sem block nem sem_progresso', () => {
+  const e = ambienteSerial([T2_SERIAL]);
+  e.integra();
+  e.quebraHash();
+  const p = e.amb.cli(['proxima']);
+  assert.equal(p.j.acao.motivo, 'contenda_externa', JSON.stringify(p.j));
+  for (let i = 1; i <= 5; i++) {
+    const s = e.stop();
+    assert.notEqual(s.decision, 'block', `Stop ${i}: ${JSON.stringify(s)}`);
+    assert.doesNotMatch(JSON.stringify(s), /despache T2|sem_progresso/, `Stop ${i}`);
+  }
+  assert.equal(e.tipos().includes('loop.parar'), false);
+});
+
 test('stop-contenda-outra-despachavel: com T1 livre o block continua e cita T1, não a T2 segurada', () => {
+  // O Stop olha 1 slot (stop-loop.mjs, proximaAcao slots:1): este caso prova a regressão "o block segue para a outra"; a exclusão da T2 pela contenda é provada nos casos acima.
   const e = ambienteSerial([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, T2_SERIAL]);
   e.inicia();
   const s = e.stop();
