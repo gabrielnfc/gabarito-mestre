@@ -5,6 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, appendFileSync, mkdirSync, readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import * as diario from '../dist/diario.js';
 import { ambiente, planoDe, g, semEfeito } from './_loop-cli-helpers.mjs';
 
@@ -194,5 +195,16 @@ describe('serial_com entre entregas', () => {
     const r = amb.cli(['proxima']);
     assert.deepEqual(itensDe(r), ['T1']);
     assert.deepEqual(avisos(r).sort(), [`serial_com: ${OUTRA}:T5 em voo`, 'serial_com: entrega GM-12 sem diário; confira o id'].sort());
+  });
+  test('serial-com-diario-fora-de-ordem-espera: cadeia de hash íntegra mas seq repetido na sessão ⇒ ilegível, a task não despacha (MINOR-2)', () => {
+    const amb = ambiente({ plano: planoSerial() });
+    const dir = outraEntrega(amb);
+    const ev = (seq) => JSON.stringify({ ts: '2026-12-09T10:00:00.000Z', autor: 'a@b', sessao: 's1', agente: 'orquestrador', tipo: 'task.iniciada', dados: { task: 'T5' }, seq });
+    const a = JSON.stringify({ ...JSON.parse(ev(2)), hash_anterior: null });
+    writeFileSync(join(dir, 'events.s1.jsonl'), `${a}\n${JSON.stringify({ ...JSON.parse(ev(1)), hash_anterior: createHash('sha256').update(a).digest('hex') })}\n`);
+    const r = amb.cli(['proxima']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.deepEqual(itensDe(r), ['T1']);
+    assert.match(avisos(r)[0], /ilegível \(diário fora de ordem\)/);
   });
 });

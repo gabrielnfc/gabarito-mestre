@@ -15,7 +15,7 @@ import { leituraPropria, noTeto, pousoPendente, type Medicao } from './pouso-pen
 import { pedidoDeClear } from './pouso.ts';
 import { encerramentoDe, trilhaDe } from './trilha.ts';
 import type { FatosTrilha, Trilha } from './trilha.ts';
-import { estadoDe, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.ts';
+import { estadoDe, estadosPorTask, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.ts';
 import type { EstadoTask } from './loop.ts';
 import { formaInvalida } from './formas.ts';
 import { comProjetoAcima, renderBlocos, renderEsquadrao } from './painel-esquadrao.ts';
@@ -25,7 +25,7 @@ import { cortar } from './painel-largura.ts';
 import { chaveDoPar, higienizarDescricao, integrandoDe, nomesPorPapel, projetarEquipe, resolverAtivos, rotuloDoShell } from './painel-equipe.ts';
 import type { AtivosDaEquipe } from './painel-equipe.ts';
 import { dataCivil, fusoValido, horaLocal } from './painel-hora.ts';
-import type { Acao, AgenteAgora, EntradaPainel, Entregue, EstadoPainel, Evento, GlifoTask, ItemDepende, ItemRecente, Linha, MotivoParar, OpcoesRender, Papel, PapelPainel, Plano, Proxima, QuemPainel, Sinais, TaskPainel } from './tipos.ts';
+import type { Acao, AcaoLoop, AgenteAgora, EntradaPainel, Entregue, EstadoPainel, Evento, GlifoTask, ItemDepende, ItemRecente, Linha, MotivoParar, OpcoesRender, Papel, PapelPainel, Plano, Proxima, QuemPainel, Sinais, TaskPainel } from './tipos.ts';
 
 /** Despacha para o render do preset. Preset desconhecido não vira sucesso: lança (quem chama é o CLI, que já validou a flag). */
 export function renderPainel(e: EstadoPainel, o: OpcoesRender): Linha[] {
@@ -155,6 +155,78 @@ const TIPOS_TASK: ReadonlySet<string> = new Set(TIPOS_DE_TASK);
 /** Fim do Parar vigente: o progresso do loop e o início de uma entrega (sombra-p1a.md, "Parar vigente"). `jaParou` não serve: `sessao.inicio` o apaga. */
 const LIMPA_PARAR: ReadonlySet<string> = new Set([...TIPOS_DE_PROGRESSO.filter((t) => t !== 'aprendizado' && t !== 'aprendizado.nada'), 'entrega.inicio']);
 const SINAIS_NEUTROS: Sinais = { slots: 0, percent: null, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false };
+
+/**
+ * GM-23 T9 (REQ-PLN-2, #58, S19, emenda 9): a contenda de uma task com tasks de OUTRAS entregas (`serial_com: ["<ENTREGA>:<task>"]`). A regra ÚNICA, pura (sem disco):
+ * `loop.mjs proxima`, o hook Stop e o painel a usam; quem lê os diários alheios (só leitura) é o adaptador de cada um e entrega `LeituraOutra`.
+ * Task `task.iniciada` sem `task.integrada` nem `task.fora` depois ⇒ em voo (espera); diário ILEGÍVEL (ou fora de ordem) ⇒ falha fechada (espera);
+ * diário AUSENTE ⇒ despacha, com aviso para conferir o id (S19). Nunca iniciada, integrada ou fora ⇒ livre.
+ */
+export type LeituraOutra = { ausente: true } | { ilegivel: string } | { eventos: Evento[] };
+export type LeiturasOutras = Record<string, LeituraOutra>;
+
+/** As entregas citadas em `serial_com` pelas tasks do plano (as que o adaptador precisa ler), sem repetição. */
+export function entregasEmContenda(plano: Plano): string[] {
+  const ents = new Set<string>();
+  for (const t of plano.tasks) for (const ref of t.serial_com ?? []) ents.add(ref.split(':')[0]);
+  return [...ents];
+}
+
+export function contendaDeTask(t: { id: string; serial_com?: string[] }, leituras: LeiturasOutras): { espera: string[]; avisos: string[] } {
+  const espera: string[] = [];
+  const avisos: string[] = [];
+  const ordenados = new Map<string, LeituraOutra>();
+  const ler = (ent: string): LeituraOutra => {
+    let r = ordenados.get(ent);
+    if (r === undefined) {
+      const bruta = leituras[ent] ?? { ausente: true as const };
+      if ('eventos' in bruta) {
+        const ord = ordenar(bruta.eventos);
+        r = ord.ok ? { eventos: ord.eventos } : { ilegivel: 'diário fora de ordem' };
+      } else r = bruta;
+      ordenados.set(ent, r);
+    }
+    return r;
+  };
+  for (const ref of t.serial_com ?? []) {
+    const [ent, outra] = ref.split(':');
+    const d = ler(ent);
+    if ('ausente' in d) { avisos.push(`serial_com: entrega ${ent} sem diário; confira o id`); continue; }
+    if ('ilegivel' in d) {
+      espera.push(`o diário de ${ent} está ilegível (${d.ilegivel}); a ${t.id} não despacha até ele ser corrigido`);
+      avisos.push(`serial_com: diário de ${ent} ilegível (${d.ilegivel}); ${t.id} não despacha`);
+      continue;
+    }
+    // A regra única de estado (`estadosPorTask`, a da tabela de transições): iniciada e ainda sem integrar nem fora = qualquer estado fora de pendente/integrada/adiada/cortada.
+    const est = estadosPorTask([outra], d.eventos, true);
+    const e1 = est.ok ? est.estados.get(outra) : undefined;
+    if (!est.ok || e1 === undefined) {
+      espera.push(`o diário de ${ent} está ilegível (${est.ok ? `task ${outra} com evento fora da tabela` : 'diário fora da tabela de transições'}); a ${t.id} não despacha até ele ser corrigido`);
+      avisos.push(`serial_com: diário de ${ent} ilegível (evento fora da tabela); ${t.id} não despacha`);
+      continue;
+    }
+    if (!['pendente', 'integrada', 'adiada', 'cortada'].includes(e1.estado)) {
+      espera.push(`a ${t.id} é serial com ${ref}, iniciada e ainda sem integrar na entrega ${ent}; espere ela integrar`);
+      avisos.push(`serial_com: ${ref} em voo`);
+    }
+  }
+  return { espera, avisos };
+}
+
+/** `despachar` sem as tasks em contenda com outra entrega (só o início da task, papel `implementador`); os avisos vão para `aviso`. Sem nenhuma que sobre, `esperar contenda_externa`. */
+export function tirarContendaExterna(plano: Plano, acao: AcaoLoop, leituras: LeiturasOutras, aviso: string[]): AcaoLoop {
+  if (acao.tipo !== 'despachar') return acao;
+  const itens: { task: string; papel: Papel }[] = [];
+  for (const i of acao.itens) {
+    const t = plano.tasks.find((x) => x.id === i.task);
+    if (i.papel !== 'implementador' || !Array.isArray(t?.serial_com)) { itens.push(i); continue; }
+    const r = contendaDeTask(t, leituras);
+    for (const a of r.avisos) if (!aviso.includes(a)) aviso.push(a);
+    if (r.espera.length === 0) itens.push(i);
+  }
+  if (itens.length === acao.itens.length) return acao;
+  return itens.length === 0 ? { tipo: 'esperar', motivo: 'contenda_externa' } : { ...acao, itens };
+}
 
 const taskDe = (ev: unknown): string | null => {
   const t = dadosDe(ev).task;
@@ -1012,6 +1084,8 @@ export type EntradaNova = EntradaPainel & {
   ultima?: { id: string; estado: string | null } | null;
   /** GM-15 T33 (emenda 5): a medição do pouso, a MESMA do `loop.mjs proxima` (`medicaoDoPouso`): a leitura própria da sessão que pergunta, fresca até 120 s. Ausente ⇒ regra sem mod. */
   medicaoPouso?: Medicao;
+  /** GM-23 T9 (emenda 9): os diários das entregas citadas em `serial_com` (o adaptador lê; a regra é `tirarContendaExterna`). Ausente ⇒ a contenda não se aplica (o mod). */
+  leiturasOutras?: LeiturasOutras;
   /** GM-15 T8 (REQ-ENT-1 d): a entrega encerrada que o painel mostra (de `entregueDe`) e a próxima (de `proximaEntrega`). Ausente ⇒ nenhuma. */
   entregue?: Entregue | null;
   proxima?: Proxima | null;
@@ -1175,7 +1249,11 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
   const comLoop = plano !== null && p.tasks.length > 0 && !zera && c.valido && entrada.onboarding === true;
   let acaoLoop: ReturnType<typeof proximaAcao> | null = null;
   if (comLoop && ord !== null) {
-    try { acaoLoop = proximaAcao(p, ord, { ...SINAIS_NEUTROS, slots: 1, podePousar: true, pousoPendente: clear.pendente }); } catch { acaoLoop = null; }
+    try {
+      acaoLoop = proximaAcao(p, ord, { ...SINAIS_NEUTROS, slots: 1, podePousar: true, pousoPendente: clear.pendente });
+      // emenda 9: a task segurada por `serial_com` não é a próxima (a mesma regra do `proxima` e do Stop)
+      if (entrada.leiturasOutras !== undefined) acaoLoop = tirarContendaExterna(p, acaoLoop, entrada.leiturasOutras, []);
+    } catch { acaoLoop = null; }
   }
   const med = entrada.medicaoPouso;
   const alto = med !== undefined && noTeto(med);

@@ -187,6 +187,20 @@ function lerDiario(dir) {
   return { eventos };
 }
 
+/** GM-23 T9 (emenda 9): os diários das entregas citadas em `serial_com` (só leitura, com o `lerDiario` do Stop): sem `events.*` ⇒ `ausente`; ilegível ⇒ `ilegivel`. A regra é `dist/painel.js`. */
+function lerOutras(raiz, plano, painel, diario) {
+  const leituras = {};
+  for (const ent of painel.entregasEmContenda(plano)) {
+    const dir = diario.dirEntrega(raiz, ent);
+    let nomes = [];
+    try { nomes = readdirSync(dir); } catch (e) { if (e?.code !== 'ENOENT') { leituras[ent] = { ilegivel: `diário ilegível (${e?.code ?? 'erro'})` }; continue; } }
+    if (!nomes.some((n) => /^events\..+\.jsonl$/.test(n))) { leituras[ent] = { ausente: true }; continue; }
+    const r = lerDiario(dir);
+    leituras[ent] = r.erro !== undefined ? { ilegivel: r.erro } : { eventos: r.eventos };
+  }
+  return leituras;
+}
+
 const inteiro = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
 
 /** Contador `{entrega, linhas, stops}`. Ausente ou de outra entrega ⇒ recomeça calado; corrompido ⇒ recomeça com causa. */
@@ -604,6 +618,14 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     });
   } catch (e) {
     falhaAcao = aviso(`Loop: proximaAcao falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);
+  }
+  // GM-23 T9 (emenda 9, REQ-PLN-2): a MESMA contenda `serial_com` do `loop.mjs proxima` (`tirarContendaExterna`, dist/painel.js). Task segurada por outra entrega não é
+  // despachável: `esperar contenda_externa` não dá `block` e não conta `sem_progresso`. A leitura dos diários alheios é só do Stop (`lerOutras`).
+  if (acao?.tipo === 'despachar') {
+    const dpc = await carregar('painel');
+    if (dpc.ok) {
+      try { acao = dpc.mod.tirarContendaExterna(plano, acao, lerOutras(raiz, plano, dpc.mod, dd.mod), []); } catch { /* sem contenda lida, a ação de sempre */ }
+    }
   }
   // Diário que a `proximaAcao` recusa: aviso de sempre, sem pendência (calculada sobre ele, o CLI do aprendizado não a fecharia).
   if (acao?.tipo === 'parar' && acao.motivo === 'diario_invalido') return saidaParaAcao(acao, entrega);

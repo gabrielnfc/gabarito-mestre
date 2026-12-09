@@ -46,7 +46,7 @@ import { avisoDePlanoAberto, encerramentoDe, idDaBranch, trilhaDe } from '../dis
 import { proximaEntrega } from '../dist/depende.js';
 import { branchesDe, cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
 import { temOnboarding } from './cartao-sessao.mjs';
-import { carregarPlano, checkoutDaSessao, configDoLote, contexto, lerDiarioEstrito, lerSpec, lerSpecs, medicaoDoPouso } from './loop.mjs';
+import { carregarPlano, checkoutDaSessao, configDoLote, contexto, lerDiarioEstrito, lerSpec, lerSpecs, leiturasOutras, medicaoDoPouso } from './loop.mjs';
 import { decisaoDe, pausado, prepararLeitura } from './entrega.mjs';
 import { medir } from './painel-medir.mjs';
 import { SINAL_FRESCO_MS } from './stop-loop.mjs';
@@ -910,6 +910,8 @@ export function estadoDoPainel(cwd, opts = {}) {
       // ... e o ritmo delas (relógio por task integrada); sem ritmo medido o fallback mostra "?" (r2 MAJOR 1)
       ritmoAnterioresS: ritmoDasAnteriores(ativ.diarios, id),
       ...(medicaoPouso !== undefined ? { medicaoPouso } : {}),
+      // GM-23 T9 (emenda 9): os diários das entregas de `serial_com` (a MESMA leitura do `proxima`); a regra é a de `dist/painel.js`
+      ...(plano !== null && raiz !== null ? { leiturasOutras: leiturasOutras(raiz, plano) } : {}),
       // GM-15 T19 (REQ-POU-4): o sinal do loop da mesma sessão do pouso (`--sessao`, senão a do mod)
       loopDinamico: raiz === null || sessaoPouso === null ? null : loopDaSessao(raiz, sessaoPouso, agoraMs),
       entregue,

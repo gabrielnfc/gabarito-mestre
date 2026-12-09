@@ -15,7 +15,7 @@ import { leituraPropria, noTeto, pousoPendente,              } from './pouso-pen
 import { pedidoDeClear } from './pouso.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
                                                        
-import { estadoDe, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.js';
+import { estadoDe, estadosPorTask, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.js';
                                             
 import { formaInvalida } from './formas.js';
 import { comProjetoAcima, renderBlocos, renderEsquadrao } from './painel-esquadrao.js';
@@ -25,7 +25,7 @@ import { cortar } from './painel-largura.js';
 import { chaveDoPar, higienizarDescricao, integrandoDe, nomesPorPapel, projetarEquipe, resolverAtivos, rotuloDoShell } from './painel-equipe.js';
                                                          
 import { dataCivil, fusoValido, horaLocal } from './painel-hora.js';
-                                                                                                                                                                                                                                              
+                                                                                                                                                                                                                                                        
 
 /** Despacha para o render do preset. Preset desconhecido não vira sucesso: lança (quem chama é o CLI, que já validou a flag). */
 export function renderPainel(e              , o              )          {
@@ -155,6 +155,78 @@ const TIPOS_TASK                      = new Set(TIPOS_DE_TASK);
 /** Fim do Parar vigente: o progresso do loop e o início de uma entrega (sombra-p1a.md, "Parar vigente"). `jaParou` não serve: `sessao.inicio` o apaga. */
 const LIMPA_PARAR                      = new Set([...TIPOS_DE_PROGRESSO.filter((t) => t !== 'aprendizado' && t !== 'aprendizado.nada'), 'entrega.inicio']);
 const SINAIS_NEUTROS         = { slots: 0, percent: null, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false };
+
+/**
+ * GM-23 T9 (REQ-PLN-2, #58, S19, emenda 9): a contenda de uma task com tasks de OUTRAS entregas (`serial_com: ["<ENTREGA>:<task>"]`). A regra ÚNICA, pura (sem disco):
+ * `loop.mjs proxima`, o hook Stop e o painel a usam; quem lê os diários alheios (só leitura) é o adaptador de cada um e entrega `LeituraOutra`.
+ * Task `task.iniciada` sem `task.integrada` nem `task.fora` depois ⇒ em voo (espera); diário ILEGÍVEL (ou fora de ordem) ⇒ falha fechada (espera);
+ * diário AUSENTE ⇒ despacha, com aviso para conferir o id (S19). Nunca iniciada, integrada ou fora ⇒ livre.
+ */
+                                                                                            
+                                                          
+
+/** As entregas citadas em `serial_com` pelas tasks do plano (as que o adaptador precisa ler), sem repetição. */
+export function entregasEmContenda(plano       )           {
+  const ents = new Set        ();
+  for (const t of plano.tasks) for (const ref of t.serial_com ?? []) ents.add(ref.split(':')[0]);
+  return [...ents];
+}
+
+export function contendaDeTask(t                                       , leituras                )                                         {
+  const espera           = [];
+  const avisos           = [];
+  const ordenados = new Map                      ();
+  const ler = (ent        )               => {
+    let r = ordenados.get(ent);
+    if (r === undefined) {
+      const bruta = leituras[ent] ?? { ausente: true          };
+      if ('eventos' in bruta) {
+        const ord = ordenar(bruta.eventos);
+        r = ord.ok ? { eventos: ord.eventos } : { ilegivel: 'diário fora de ordem' };
+      } else r = bruta;
+      ordenados.set(ent, r);
+    }
+    return r;
+  };
+  for (const ref of t.serial_com ?? []) {
+    const [ent, outra] = ref.split(':');
+    const d = ler(ent);
+    if ('ausente' in d) { avisos.push(`serial_com: entrega ${ent} sem diário; confira o id`); continue; }
+    if ('ilegivel' in d) {
+      espera.push(`o diário de ${ent} está ilegível (${d.ilegivel}); a ${t.id} não despacha até ele ser corrigido`);
+      avisos.push(`serial_com: diário de ${ent} ilegível (${d.ilegivel}); ${t.id} não despacha`);
+      continue;
+    }
+    // A regra única de estado (`estadosPorTask`, a da tabela de transições): iniciada e ainda sem integrar nem fora = qualquer estado fora de pendente/integrada/adiada/cortada.
+    const est = estadosPorTask([outra], d.eventos, true);
+    const e1 = est.ok ? est.estados.get(outra) : undefined;
+    if (!est.ok || e1 === undefined) {
+      espera.push(`o diário de ${ent} está ilegível (${est.ok ? `task ${outra} com evento fora da tabela` : 'diário fora da tabela de transições'}); a ${t.id} não despacha até ele ser corrigido`);
+      avisos.push(`serial_com: diário de ${ent} ilegível (evento fora da tabela); ${t.id} não despacha`);
+      continue;
+    }
+    if (!['pendente', 'integrada', 'adiada', 'cortada'].includes(e1.estado)) {
+      espera.push(`a ${t.id} é serial com ${ref}, iniciada e ainda sem integrar na entrega ${ent}; espere ela integrar`);
+      avisos.push(`serial_com: ${ref} em voo`);
+    }
+  }
+  return { espera, avisos };
+}
+
+/** `despachar` sem as tasks em contenda com outra entrega (só o início da task, papel `implementador`); os avisos vão para `aviso`. Sem nenhuma que sobre, `esperar contenda_externa`. */
+export function tirarContendaExterna(plano       , acao          , leituras                , aviso          )           {
+  if (acao.tipo !== 'despachar') return acao;
+  const itens                                   = [];
+  for (const i of acao.itens) {
+    const t = plano.tasks.find((x) => x.id === i.task);
+    if (i.papel !== 'implementador' || !Array.isArray(t?.serial_com)) { itens.push(i); continue; }
+    const r = contendaDeTask(t, leituras);
+    for (const a of r.avisos) if (!aviso.includes(a)) aviso.push(a);
+    if (r.espera.length === 0) itens.push(i);
+  }
+  if (itens.length === acao.itens.length) return acao;
+  return itens.length === 0 ? { tipo: 'esperar', motivo: 'contenda_externa' } : { ...acao, itens };
+}
 
 const taskDe = (ev         )                => {
   const t = dadosDe(ev).task;
@@ -1012,6 +1084,8 @@ function projetarLegado(plano       , eventos                 , entrada         
                                                         
                                                                                                                                                                                          
                          
+                                                                                                                                                                             
+                                  
                                                                                                                                                 
                              
                            
@@ -1175,7 +1249,11 @@ function projetarNovo(plano              , eventos                 , entrada    
   const comLoop = plano !== null && p.tasks.length > 0 && !zera && c.valido && entrada.onboarding === true;
   let acaoLoop                                        = null;
   if (comLoop && ord !== null) {
-    try { acaoLoop = proximaAcao(p, ord, { ...SINAIS_NEUTROS, slots: 1, podePousar: true, pousoPendente: clear.pendente }); } catch { acaoLoop = null; }
+    try {
+      acaoLoop = proximaAcao(p, ord, { ...SINAIS_NEUTROS, slots: 1, podePousar: true, pousoPendente: clear.pendente });
+      // emenda 9: a task segurada por `serial_com` não é a próxima (a mesma regra do `proxima` e do Stop)
+      if (entrada.leiturasOutras !== undefined) acaoLoop = tirarContendaExterna(p, acaoLoop, entrada.leiturasOutras, []);
+    } catch { acaoLoop = null; }
   }
   const med = entrada.medicaoPouso;
   const alto = med !== undefined && noTeto(med);
