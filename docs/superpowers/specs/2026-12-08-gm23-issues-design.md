@@ -412,6 +412,7 @@ O dono libera a órfã em voo. **N4 (Sombra, `sombra-teto-spec.md` §2): o `/lib
 - Dado o cartão de sessão (T10) e o `proxima` (T11), Então os dois citam a origem dos slots: `calibrado com <suite> em <data>`.
 - Reproduz: `calibrar-usa-gates-suites`, `calibrar-falha-n2-sugere-suite`, `cartao-cita-origem-dos-slots`, `proxima-cita-origem-dos-slots` (T11). Regressão: `calibrar-sem-suites-npm-test` e os testes de `test/capacidade.test.mjs:533-556`, que passam `suite` explícita (sem mudança).
 - Fixam o antigo: `test/cartao-sessao.test.mjs` (linha de slots: muda asserção, se fixar o texto).
+- Emenda 12 (costura CAP-1, cartão × proxima): o texto da origem dos slots vem de UMA função exportada por `gates/scripts/cartao-sessao.mjs`, usada pelo cartão e pelo `proxima` (`slots_origem`). O cartão sai byte a byte igual (sem origem, não escreve nada; "sem calibração" só no `proxima`). Teste pelas duas camadas com o mesmo texto.
 
 **REQ-WKT-1 Worktree que resolve pacote do workspace fora dela (#63).** `loop.mjs` (`abrir`); `gates/scripts/harness-doctor.mjs`.
 - Dado repo com `package.json` `workspaces` e pacote `@escopo/contracts` em `packages/contracts`, Quando `abrir T` cria a worktree, Então a saída traz, para cada pacote cujo `require.resolve` a partir da worktree cai fora dela: `aviso: workspaces: @escopo/contracts resolve fora da worktree (<caminho>)`.
