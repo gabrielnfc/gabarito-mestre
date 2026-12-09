@@ -2748,8 +2748,8 @@ test('stop-contenda-diario-alheio-hash-quebrado (GM-23 T9 r2 MAJOR-1): outra tas
 });
 
 test('stop-contenda-outra-despachavel: com T1 livre o block continua e cita T1, não a T2 segurada', () => {
-  // O Stop olha 1 slot (stop-loop.mjs, proximaAcao slots:1): este caso prova a regressão "o block segue para a outra"; a exclusão da T2 pela contenda é provada nos casos acima.
-  const e = ambienteSerial([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, T2_SERIAL]);
+  // T2 (segurada) vem ANTES da T1 no plano: a contenda tem de sair antes do corte de slots do Stop (emenda 9: "o block continua para ela").
+  const e = ambienteSerial([T2_SERIAL, { id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]);
   e.inicia();
   const s = e.stop();
   assert.equal(s.decision, 'block', JSON.stringify(s));

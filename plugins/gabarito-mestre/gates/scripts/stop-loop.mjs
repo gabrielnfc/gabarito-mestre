@@ -600,7 +600,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   let falhaAcao = null;
   try {
     acao = dl.mod.proximaAcao(plano, eventos, {
-      slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: pendente,
+      slots: Math.max(1, Array.isArray(plano?.tasks) ? plano.tasks.length : 1), percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: pendente,
     });
   } catch (e) {
     falhaAcao = aviso(`Loop: proximaAcao falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);
@@ -614,9 +614,11 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
       try {
         const { leiturasOutras } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
         acao = dpc.mod.tirarContendaExterna(plano, acao, leiturasOutras(raiz, plano), []);
-      } catch { /* sem contenda lida, a ação de sempre */ }
+      } catch { /* falha aberta deliberada do Stop: erro interno não bloqueia a sessão; a ação de sempre */ }
     }
   }
+  // O Stop pede a ação com todos os slots para a contenda tirar a segurada ANTES do corte; depois o corte é de 1 item (a regra de sempre do Stop).
+  if (acao?.tipo === 'despachar' && acao.itens.length > 1) acao = { ...acao, itens: acao.itens.slice(0, 1) };
   // Diário que a `proximaAcao` recusa: aviso de sempre, sem pendência (calculada sobre ele, o CLI do aprendizado não a fecharia).
   if (acao?.tipo === 'parar' && acao.motivo === 'diario_invalido') return saidaParaAcao(acao, entrega);
 

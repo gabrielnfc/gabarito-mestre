@@ -1250,7 +1250,7 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
   let acaoLoop: ReturnType<typeof proximaAcao> | null = null;
   if (comLoop && ord !== null) {
     try {
-      acaoLoop = proximaAcao(p, ord, { ...SINAIS_NEUTROS, slots: 1, podePousar: true, pousoPendente: clear.pendente });
+      acaoLoop = proximaAcao(p, ord, { ...SINAIS_NEUTROS, slots: Math.max(1, p.tasks.length), podePousar: true, pousoPendente: clear.pendente });
       // emenda 9: a task segurada por `serial_com` não é a próxima (a mesma regra do `proxima` e do Stop)
       if (entrada.leiturasOutras !== undefined) acaoLoop = tirarContendaExterna(p, acaoLoop, entrada.leiturasOutras, []);
     } catch { acaoLoop = null; }
