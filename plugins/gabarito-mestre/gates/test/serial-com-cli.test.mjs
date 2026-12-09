@@ -104,6 +104,30 @@ describe('serial_com entre entregas', () => {
     assert.equal(amb.cli(['abrir', 'T2']).rc, 0);
   });
 
+  test('serial-com-so-segura-o-inicio: task já em andamento (revisor) não é tirada quando a outra entrega começa depois', () => {
+    const amb = ambiente({ plano: planoDe([{ id: 'T2', deps: [], arquivos: ['src/t2.txt'], serial_com: [`${OUTRA}:T5`] }]) });
+    outraEntrega(amb);
+    amb.cli(['abrir', 'T2']);
+    amb.cli(['iniciar', 'T2', 'implementador']);
+    amb.commitNaWt('T2', 'src/t2.txt');
+    assert.equal(amb.cli(['concluir', 'T2']).rc, 0);
+    iniciaNaOutra(amb, 'T5');
+    const r = amb.cli(['proxima']);
+    assert.equal(r.j.acao.tipo, 'despachar');
+    assert.deepEqual(r.j.acao.itens.map((i) => `${i.task}:${i.papel}`), ['T2:revisor']);
+    assert.deepEqual(avisos(r), []);
+  });
+
+  test('serial-com-retomada-solta: reaberta (retomada) de implementando volta a pendente e solta; em concluida segue em voo', () => {
+    const amb = ambiente({ plano: planoSerial() });
+    outraEntrega(amb);
+    iniciaNaOutra(amb, 'T5');
+    naOutra(amb, () => { const r = amb.cli(['reabrir', 'T5']); assert.equal(r.rc, 0, r.out + r.err); });
+    const r = amb.cli(['proxima']);
+    assert.deepEqual(itensDe(r).sort(), ['T1', 'T2'], 'task pendente de novo não segura a outra entrega');
+    assert.deepEqual(avisos(r), []);
+  });
+
   test('serial-com-nao-iniciada-solta: diário da outra existe, mas a task citada nunca começou', () => {
     const amb = ambiente({ plano: planoSerial() });
     outraEntrega(amb);

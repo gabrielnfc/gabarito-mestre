@@ -204,3 +204,12 @@ describe('conferirExecutavel (pura sobre o disco)', () => {
     assert.equal(conferir(raiz, { mutacoes: 'link.json' }).problemas[0].codigo, 'mutacoes_fora_da_raiz');
   });
 });
+
+// GM-23 T9 (REQ-PLN-1, M16): o escopo compara texto; `[slug]` é um nome de pasta, não classe de caracteres.
+test('escopo-colchete-literal: [slug] casa só o próprio nome', () => {
+  const esc = escopo('/nao/existe', ['app/s/[slug]', 'app/t/[id]/page.tsx']);
+  assert.equal(dentroDoEscopo(esc, 'app/s/[slug]/page.tsx'), true);
+  assert.equal(dentroDoEscopo(esc, 'app/t/[id]/page.tsx'), true);
+  assert.equal(dentroDoEscopo(esc, 'app/s/s/page.tsx'), false, 'a classe [slug] não casa a letra s');
+  assert.equal(dentroDoEscopo(esc, 'app/t/i/page.tsx'), false);
+});
