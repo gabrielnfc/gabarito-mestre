@@ -18,7 +18,7 @@
  *  MU2-f sem realpath no projectPath                 ⇒ `escopo-project-caminho-com-espaco-e-symlink`
  *  MU2-g sem checkout principal na worktree          ⇒ `raizes-worktree-inclui-checkout-principal`
  */
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -39,13 +39,17 @@ const H = 3_600_000;
 const AGORA = Date.parse('2026-12-10T12:00:00Z');
 const iso = (ms) => new Date(ms).toISOString();
 
+const abertos = [];
+after(() => Promise.all(abertos.map((f) => f())));
+
 /** Servidor loopback; `resp(req, res)` decide. Registra pedidos. */
 async function servidor(resp) {
   const pedidos = [];
   const s = createServer((req, res) => { pedidos.push({ url: req.url, headers: req.headers }); resp(req, res); });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${s.address().port}/repos/o/r/releases?per_page=100`;
-  const fechar = () => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); };
+  const fechar = () => { if (!s.listening) return Promise.resolve(); s.closeAllConnections(); return new Promise((ok) => s.close(ok)); };
+  abertos.push(fechar);
   return { url, pedidos, fechar };
 }
 const json = (corpo, status = 200) => (_req, res) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(corpo)); };
