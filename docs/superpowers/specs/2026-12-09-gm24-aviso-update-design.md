@@ -184,7 +184,7 @@ Regras transversais (iguais às da GM-23):
 - Sem aviso, tudo fica byte a byte igual a hoje.
 - Dado cache com `ultima = 2.6.0`, plugin 2.5.0 e escopo user, Então a linha `Harness:` é `Harness: instalado 2.5.0 · plugin 2.5.0 atrás da 2.6.0 — rode: claude plugin update gabarito-mestre@gabarito-mestre --scope user`, e a 3ª linha da `systemMessage` é `Plugin 2.5.0 atrás da 2.6.0 · rode: claude plugin update gabarito-mestre@gabarito-mestre --scope user`.
 - Dado o mesmo sem onboarding, Então `additionalContext` segue com 1 linha (`LINHA_SEM_ONBOARDING`) e a `systemMessage` traz o aviso na 3ª linha.
-- Dado cache ausente, vencido, corrompido, `ultima: null`, versão igual, `GABARITO_AVISO_UPDATE=0`, `CI=1` ou instalação não identificada, Então cartão e `systemMessage` iguais aos de hoje (regressão, byte a byte com o aviso desligado).
+- Dado cache ausente, corrompido, `ultima: null`, versão igual, `GABARITO_AVISO_UPDATE=0`, `CI=1` ou instalação não identificada, Então cartão e `systemMessage` iguais aos de hoje (regressão, byte a byte com o aviso desligado).
 - Dado cache vencido, Então `coletar` chama o `spawn` destacado 1 vez (spawner injetado por `opts`) e **não** o espera. Sessão seguinte com o cache renovado ⇒ a linha aparece.
 - Reproduz: `cartao-aviso-user`, `cartao-aviso-project-neste-projeto`, `cartao-aviso-sem-onboarding`, `mensagem-aviso-160-cai-para-cartao`, `cartao-vencido-dispara-sem-esperar`, `harness-aviso-e-instalar-atualizar-juntos` (m6), `aviso-em-worktree-acha-project` (m12). Regressão: `cartao-sem-aviso-igual` (todas as causas de silêncio acima, 1 caso cada), `corte-preserva-linha-harness`.
 - Fixam o antigo:
