@@ -22,7 +22,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -66,7 +66,7 @@ function rodar(c, entrada, { stdin, env = {} } = {}) {
   const t0 = process.hrtime.bigint();
   const r = spawnSync(process.execPath, [SCRIPT], {
     input: corpo, encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: c.home, USERPROFILE: c.home, CLAUDE_PROJECT_DIR: '', ...env },
+    env: { ...process.env, HOME: c.home, USERPROFILE: c.home, CLAUDE_PROJECT_DIR: '', CLAUDE_CONFIG_DIR: '', ...env },
   });
   return { ...r, ms: Number(process.hrtime.bigint() - t0) / 1e6 };
 }
@@ -132,8 +132,13 @@ test('ultima-mensagem-tardia: a releitura após a espera pega a mensagem que che
 /** Roda `f` com HOME no cenário (os.homedir() lê HOME no POSIX). */
 function comHome(c, f) {
   const antes = process.env.HOME;
+  const antesCfg = process.env.CLAUDE_CONFIG_DIR;
   process.env.HOME = c.home;
-  try { return f(); } finally { process.env.HOME = antes; }
+  delete process.env.CLAUDE_CONFIG_DIR;
+  try { return f(); } finally {
+    process.env.HOME = antes;
+    if (antesCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = antesCfg;
+  }
 }
 
 // Pré-carga do hook (só do teste): depois que o hook fecha a 1ª leitura do transcript, avisa por arquivo e fica parado até
@@ -169,7 +174,7 @@ test('ultima-mensagem-tardia-em-processo-separado-conta: escrita tardia real, em
   const corpo = JSON.stringify({ session_id: 'sess-1', cwd: c.repo, hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'gabarito-implementador', agent_transcript_path: p });
   // o hook pega o caminho real do transcript (realpath) ao abrir; a pré-carga compara com ele
   const alvo = realpathSync(p);
-  const hook = spawn(process.execPath, ['--require', precarga, SCRIPT], { env: { ...process.env, HOME: c.home, USERPROFILE: c.home, CLAUDE_PROJECT_DIR: '', BARREIRA: [alvo, lido, anexado].join('|') }, stdio: ['pipe', 'ignore', 'ignore'] });
+  const hook = spawn(process.execPath, ['--require', precarga, SCRIPT], { env: { ...process.env, HOME: c.home, USERPROFILE: c.home, CLAUDE_PROJECT_DIR: '', CLAUDE_CONFIG_DIR: '', BARREIRA: [alvo, lido, anexado].join('|') }, stdio: ['pipe', 'ignore', 'ignore'] });
   const fim = new Promise((res) => hook.on('close', res));
   hook.stdin.end(corpo);
   // escritor em outro processo: só anexa a 2ª mensagem depois que o hook avisou que terminou a 1ª leitura
@@ -257,7 +262,7 @@ test('projeto-dir-ausente-sai-0: variável vazia ou ausente cai no cwd; só o cw
   assert.equal(medicoes(c).length, 0);
   assert.equal(existsSync(join(wt, '.harness')), false);
   // variável removida do ambiente (não só vazia), cwd na raiz do projeto: mede
-  const env = { ...process.env, HOME: c.home, USERPROFILE: c.home };
+  const env = { ...process.env, HOME: c.home, USERPROFILE: c.home, CLAUDE_CONFIG_DIR: '' };
   delete env.CLAUDE_PROJECT_DIR;
   const r2 = spawnSync(process.execPath, [SCRIPT], { env, encoding: 'utf8', input: JSON.stringify({ session_id: 'sess-1', cwd: c.repo, agent_id: 'a1', agent_type: 'x', agent_transcript_path: p }) });
   assert.equal(r2.status, 0);
@@ -596,4 +601,55 @@ test('modelo-da-mensagem-tardia: o modelo da mensagem que chega durante a espera
   }));
   assert.equal(r.modelo, 'm-tarde');
   assert.equal(r.mensagens, 2);
+});
+
+/** Pasta de config alternativa (outra conta): `<x>/plugins/installed_plugins.json` e `<x>/projects/p`. */
+function contaB() {
+  const raiz = bruto('cfg-b');
+  mkdirSync(join(raiz, 'plugins'), { recursive: true });
+  writeFileSync(join(raiz, 'plugins', 'installed_plugins.json'), '{"plugins":{}}');
+  const projetos = join(raiz, 'projects', 'p');
+  mkdirSync(projetos, { recursive: true });
+  return { raiz, projetos };
+}
+
+test('subagent-transcript-config-dir: CLAUDE_CONFIG_DIR de outra conta mede o transcript de lá (P9)', () => {
+  const c = cenario();
+  const b = contaB();
+  const p = join(b.projetos, 'x.jsonl');
+  writeFileSync(p, `${msg('m1', U(10, 5))}\n`);
+  const r = rodar(c, { agent_transcript_path: p }, { env: { CLAUDE_CONFIG_DIR: b.raiz } });
+  assert.equal(r.status, 0);
+  assert.equal(medicoes(c).length, 1);
+  assert.equal(medicoes(c)[0].dados.input_tokens, 10);
+});
+
+test('subagent-transcript-sem-env-plano-b: sem env, transcript de outra conta (com installed_plugins) mede', () => {
+  const c = cenario();
+  const b = contaB();
+  const p = join(b.projetos, 'x.jsonl');
+  writeFileSync(p, `${msg('m1', U(7, 3))}\n`);
+  const r = rodar(c, { agent_transcript_path: p });
+  assert.equal(r.status, 0);
+  assert.equal(medicoes(c).length, 1);
+});
+
+test('subagent-fora-do-config-dir-recusa: transcript sob HOME/.claude/projects com env em outra conta ⇒ sem medição', () => {
+  const c = cenario();
+  const b = contaB();
+  const p = transcript(c, [msg('m1', U(10, 5))]);
+  const r = rodar(c, { agent_transcript_path: p }, { env: { CLAUDE_CONFIG_DIR: b.raiz } });
+  assert.equal(r.status, 0);
+  assert.equal(medicoes(c).length, 0);
+});
+
+test('subagent-outra-conta-sem-installed-plugins-recusa: sem env e sem installed_plugins na conta, fora de HOME/.claude ⇒ sem medição', () => {
+  const c = cenario();
+  const b = contaB();
+  rmSync(join(b.raiz, 'plugins', 'installed_plugins.json'));
+  const p = join(b.projetos, 'x.jsonl');
+  writeFileSync(p, `${msg('m1', U(10, 5))}\n`);
+  const r = rodar(c, { agent_transcript_path: p });
+  assert.equal(r.status, 0);
+  assert.equal(medicoes(c).length, 0);
 });

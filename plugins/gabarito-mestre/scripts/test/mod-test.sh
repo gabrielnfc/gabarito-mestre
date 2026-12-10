@@ -7,6 +7,8 @@
 # agora roda esta suíte DEPOIS das outras, nunca junto. Teto = 3× a mediana medida SERIALIZADA (máquina sem a suíte dos gates ao lado), 2026-11-16, n = 4: 36, 38, 38 e 40 s,
 # mediana 38 s ⇒ 114 s. MOD_TEST_TIMEOUT continua mandando (o orquestrador integra com 300 até medir de novo sob o gate real serializado).
 # Estourou ⇒ mata o grupo de processos inteiro, imprime `mod-test: timeout` e sai 1. MOD_TEST_CMD troca o comando (só para provar o teto).
+# GM-24 T2: a suíte nunca consulta a rede (aviso de update desligado).
+export GABARITO_AVISO_UPDATE=0
 limite="${MOD_TEST_TIMEOUT:-114}"
 comando="${MOD_TEST_CMD:-claude plugin test .}"
 out=$(perl -e '

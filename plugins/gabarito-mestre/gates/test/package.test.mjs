@@ -46,8 +46,8 @@ describe('ehRepoDoPlugin — cópia instalada sob um pai com marketplace.json al
 });
 
 describe('gates/package.json 1.1.0', () => {
-  test('version é 2.5.0 (GM-23, D-23-3; tag e release só o dono publica, next ⇒ main)', () => {
-    assert.equal(pkg.version, '2.5.0');
+  test('version é 2.6.0 (GM-24, REQ-VRS-1; tag e release só o dono publica, next ⇒ main)', () => {
+    assert.equal(pkg.version, '2.6.0');
   });
   test('versao-formato: plugin.json e gates dizem a mesma versão SemVer, com no máximo o sufixo alpha.N', { skip: noPlugin }, () => {
     for (const v of [ler(PLUGIN_JSON).version, pkg.version]) assert.match(v, /^\d+\.\d+\.\d+(-alpha\.\d+)?$/, `versão fora do formato: ${v}`);
@@ -133,7 +133,7 @@ describe('gates/package.json 1.1.0', () => {
     assert.ok(linhas.indexOf(chamada[0]) > linhas.findIndex((l) => l.includes('"${1:-}" = "--fase"')), 'depois dos retornos antecipados de --nom e --fase: sem recursão');
   });
   test('npm-test-cobre-todo-arquivo-de-teste: scripts.test é o de hoje e nenhuma subpasta tem teste fora dos globs (REQ-FURO-3)', () => {
-    assert.equal(pkg.scripts.test, 'node --experimental-strip-types --test test/*.test.mjs test/*.test.ts');
+    assert.equal(pkg.scripts.test, 'GABARITO_AVISO_UPDATE=0 node --experimental-strip-types --test test/*.test.mjs test/*.test.ts');
     const achados = [];
     const anda = (dir, rel) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {

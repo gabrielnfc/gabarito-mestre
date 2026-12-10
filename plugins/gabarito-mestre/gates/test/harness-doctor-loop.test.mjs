@@ -499,7 +499,11 @@ describe('T13 doctor — aprendizado sem destino, onboarding não detectado, sem
     for (const f of ['cli', 'config', 'git', 'datas']) copyFileSync(join(dirname(SCRIPT), '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
     const r = spawnSync(process.execPath, [join(plug, 'scripts', 'harness-doctor.mjs'), '--json'], { cwd: base(), encoding: 'utf8', timeout: 20000 });
     assert.equal(r.status === 0 || r.status === 1, true, r.stderr);
-    const av = JSON.parse(r.stdout).avisos.filter((a) => a.startsWith('aprendizado-sem-destino: '));
+    const saida = JSON.parse(r.stdout);
+    const pa = saida.resultados.find((x) => x.id === 'plugin-atras-da-release');
+    assert.equal(pa.found, true, 'cópia parcial sem aviso-update.mjs não acusa (REQ-UPD-4)');
+    assert.equal(pa.evidence, 'não conferido: ferramenta de aviso ausente nesta cópia');
+    const av = saida.avisos.filter((a) => a.startsWith('aprendizado-sem-destino: '));
     assert.equal(av.length, 1);
     assert.match(av[0], /dist\/ do núcleo não carregou/);
     assert.doesNotMatch(av[0].split('aprendizado não conferido;')[1], /node |\.mjs/, 'a orientação da evidência também não manda colar comando (FX3)');

@@ -3,6 +3,36 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.6.0] — 2026-12-10
+
+Aviso de que o plugin está atrás da última release (GM-24). Antes, quem instalou o plugin só descobria a versão nova por acaso: o auto-update vem desligado em marketplace que não é da Anthropic e nada avisava. O release e a virada `next ⇒ main` seguem sob ordem do dono.
+
+### Adicionado
+
+- **Aviso no cartão de sessão** (`cartao-sessao.mjs`, `aviso-update.mjs`): quando a versão em uso é menor que a última release publicada, o cartão traz `plugin <em uso> atrás da <última> — rode: <comando>` na linha `Harness:` e na mensagem do SessionStart. O comando é o exato da instalação em uso, com o escopo: `claude plugin update <chave> --scope user` ou `--scope project` (este leva "neste projeto"); fora da pasta de config padrão o comando vem prefixado com `CLAUDE_CONFIG_DIR=<pasta>`, e pasta que o hook não consegue provar vira "na pasta de config em uso". Caminho com caractere de shell impede montar o comando e, nesse caso, o cartão não avisa. Sem onboarding o aviso aparece mesmo assim, em 1 linha extra quando o aviso não cabe na mensagem.
+- **Cache por máquina, 1 consulta por dia, sem esperar rede.** A última release vem da API pública de releases do GitHub do plugin (GET sem token, User-Agent genérico, nenhum dado seu sai). O cache é por máquina; consulta vencida (mais de 24 h) e tentativa vencida (mais de 1 h) disparam o refresh num processo destacado em segundo plano, e o cartão nunca espera. Considera só release publicada, final (sem draft nem prerelease) e com tag do plugin. Desligue com `GABARITO_AVISO_UPDATE=0` (o aviso também fica desligado sob `CI`); sem cache, JSON ruim, instalação não identificada ou comando indisponível é "não conferido" e o cartão fica como antes. Com cache vencido o cartão ainda avisa com a última release que o cache guarda e dispara a renovação; sem rede, a renovação falha em silêncio e o cache velho segue valendo.
+- **Doctor: item `plugin-atras-da-release`** (`harness-doctor`, nível `warn`): acusa o plugin atrás da release com o comando por escopo, lista as outras instalações da conta também atrás (só quando `CLAUDE_CONFIG_DIR` está definido, que prova a conta; sem a variável, a evidência traz só a instalação em uso), e diz que é aviso (não muda o nível de adoção nem quebra o CI). Ferramenta de aviso ausente nesta cópia ou com erro de carga vira "não conferido" com a causa, sem acusar.
+- **Onboarding oferece o auto-update, só instrui** (`onboarding.mjs autoupdate`, `gabarito-instalar`): mostra a linha `extraKnownMarketplaces.<marketplace>.autoUpdate: true` para pôr no `settings.json` da pasta de config em uso (repetir por pasta). O harness nunca grava essa configuração, nem com `--sim`. O efeito dessa chave não foi medido (T0, Q1, Q2 e Q4 abaixo): o texto diz que ela cobre a instalação da conta e que as de projeto seguem pelo aviso do cartão.
+- **README, seção "Atualizar o plugin"**: o comando por escopo (`--scope project` e `--scope user`), o que fazer com mais de uma pasta de config, o aviso do cartão e como desligá-lo, e reabrir o CLI depois de atualizar. O README não promete atualização automática de instalação de projeto.
+
+### Corrigido
+
+- **`CLAUDE_CONFIG_DIR` é respeitado** (`lib/config-claude.mjs`, plano B da T0): o cartão (leitura do `installed_plugins.json`) e o SubagentStop (`uso-subagent.mjs`, que confere se o transcript está sob `<pasta de config>/projects`) liam `~/.claude` fixo e erravam para quem usa outra pasta. A pasta vem do `CLAUDE_CONFIG_DIR` absoluto; sem ele, do `transcript_path` do hook quando o caminho prova a pasta; senão `~/.claude` marcada como incerta.
+- **README: o limite do cartão é 4.329 caracteres** (valor real do código, `LIMITE_CONTEXTO`), não os 6.000 antigos.
+
+### Para quem já usa
+
+- Mudança de comportamento: o texto do cartão, o doctor, a pergunta nova do onboarding (`onboarding.mjs autoupdate`, só instrui) e o SubagentStop, que passa a ler a pasta de config em uso (`uso-subagent.mjs`). Nenhuma config é regravada e nenhum arquivo é criado fora do cache do aviso, na pasta de cache do usuário.
+- Para não ver o aviso: `GABARITO_AVISO_UPDATE=0`.
+- Volta: reverter o merge.
+
+### Limites declarados
+
+- A T0 não fechou 4 perguntas sobre o auto-update nativo do Claude Code (marketplace `directory`, sem sessão autenticada); a entrega assumiu o lado conservador em todas e registrou o que fecharia cada uma no `docs/backlog.md`: Q1 (o auto-update cobre instalação `--scope project`?), Q2 (ligar numa pasta de config liga noutra?), Q4 (exige o auto-updater ligado?) e Q5 (o `CLAUDE_CONFIG_DIR` chega ao SubagentStop e ao Bash tool?). Por isso a oferta do onboarding só instrui e o README não promete atualização sozinha.
+- O cartão só mostra o aviso na próxima sessão depois do refresh em segundo plano; a primeira sessão sem cache não avisa.
+- A spec REQ-CFG-1 (`spec:104`) descreve só o plano A (variável vista pelo hook e pelo Bash tool); valeu o plano B (variável, depois `transcript_path`), porque a Q5 ficou inconclusiva. A spec é fixa; o desvio está registrado no `docs/backlog.md`.
+- Os MINORs de review não corrigidos estão no `docs/backlog.md`, na seção da GM-24.
+
 ## [2.5.0] — 2026-12-09
 
 Todas as issues abertas até 2026-12-08 (#39 a #67, o PR #44 e as quatro que a #39 gerou, #68, #69, #70 e #71), em uma entrega só (GM-23, D-23-1 a D-23-5). A #39 fecha só pelo item 1 (o Stop e a mensagem do dono); os itens 2 a 5 dela viraram as issues #68 (navegador), #69 (agente cliente), #70 (feedback de uso) e #71 (fronteira de módulos), que seguem abertas e fora desta versão (D-23-4). O release e a virada `next ⇒ main` seguem sob ordem do dono.

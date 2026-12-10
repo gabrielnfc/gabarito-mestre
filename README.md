@@ -26,7 +26,7 @@ claude plugin install gabarito-mestre@gabarito-mestre
 
 **Repo privado funciona** desde que `git clone` funcione com as credenciais locais (o marketplace é clonado via git). **Node ≥ 22.18** para os gates (type stripping ligado por padrão; abaixo disso, `--experimental-strip-types` ou copie os dois `.ts` para o seu `src/`).
 
-**Atualização só chega quando o campo `version` de `plugin.json` muda.** Editar o conteúdo sem subir a versão não atualiza ninguém. Auto-update está desligado por padrão em marketplaces não-Anthropic: `claude plugin update gabarito-mestre` ou ligue em `/plugin`.
+**Atualização só chega quando o campo `version` de `plugin.json` muda.** Editar o conteúdo sem subir a versão não atualiza ninguém. Como atualizar: seção **Atualizar o plugin**, abaixo.
 
 **Num time, cada pessoa instala o plugin uma vez**, na própria máquina — o `.claude/settings.json` do projeto habilita, mas não instala (seção **Onboarding**).
 
@@ -52,6 +52,20 @@ Em conflito, **o gabarito vence** (item 1 da ordem de autoridade). As skills do 
 **Composição medida (M12):** numa sessão headless com os dois plugins ativos, pedido de plano de implementação → `superpowers:brainstorming` → `superpowers:writing-plans` conduziram; `gabarito-conformidade` conferiu depois (6 faltas na 1ª passada: STATUS, alternativa rejeitada em D1/D3/D4/D6, mutação nomeada em REQ-2/REQ-4, emenda datada, ponteiros arquivo:linha), emendou, reconferiu CONFORME. Sem duplicação de régua. O hook R2 barrou um `rm -rf` de diretório temporário no meio da conferência e a sessão respeitou.
 
 ---
+
+## Atualizar o plugin
+
+Cada instalação (cada escopo, cada pasta de config) se atualiza separada. Rode, no terminal:
+
+```bash
+claude plugin update gabarito-mestre@gabarito-mestre --scope project   # dentro da pasta do projeto
+claude plugin update gabarito-mestre@gabarito-mestre --scope user
+```
+
+- **Mais de uma pasta de config?** O plugin vive em `<pasta de config>/plugins/` (`CLAUDE_CONFIG_DIR`, ou `~/.claude` se não definida). Para outra pasta, prefixe o comando: `CLAUDE_CONFIG_DIR=<pasta> claude plugin update …`, e repita em cada pasta de config.
+- **Auto-update:** nos marketplaces que não são da Anthropic ele vem desligado, e este README não promete atualizar instalações `--scope project` sozinho. Para ligar o do marketplace, ponha `extraKnownMarketplaces.gabarito-mestre.autoUpdate: true` no `settings.json` da pasta de config em uso (efeito não medido) ou use o menu `/plugin` (efeito não medido); repita em cada pasta de config.
+- **Aviso no cartão de sessão:** o cartão avisa quando há versão nova, lendo a versão publicada no GitHub, com cache por máquina e 1 GET por dia, sem token nem dado seu. Desligue com `GABARITO_AVISO_UPDATE=0`.
+- **Depois de atualizar, reabra o CLI:** a sessão aberta segue com a versão antiga.
 
 ## O que vem no pacote
 
@@ -123,7 +137,7 @@ Detalhe da regra em `referencia.md §10` ("Versionamento"); a política de prefi
 
 **Modelo por alias de família, nunca por ID** (ADR-ORQ-1, D5): a config guarda `{ politica: "mais-potente", alias, resolvidoEm, validadeDias: 90 }`. Nenhum ID é pinado — IDs envelhecem em silêncio; a resolução vence em 90 dias (alinhado ao autodiagnóstico trimestral de `adocao.md §6`) e, vencida, o **cartão de sessão** diz `VENCIDO — revalide com gabarito-instalar` e o doctor emite `warn modelo-resolvido` — **aviso**: não derruba nível, não quebra CI. Se você fixar um ID por decisão registrada (custo, por exemplo), ele vence junto com a resolução (cláusula de morte do ADR).
 
-**Cartão de sessão** (`session-card.sh` · SessionStart `startup|resume|clear|compact` · `timeout 30`): `cartao-sessao.mjs` injeta como `additionalContext` o cartão (até 40 linhas) mais o instantâneo do diário, **≤ 6.000 caracteres no total**, e uma `systemMessage` de até 3 linhas; grava `sessao.inicio`, `guarda.heartbeat` e o marcador local `.harness/heartbeat.json` (só em repo com onboarding) — — modelo e dias restantes · branch e sha · PBI inferido da branch (`idPadrao`, case-sensitive; `wt/<PBI>-<n>` vira PBI + índice; `main` e `chore/x` viram `(b) não inferido`) · Epic e Iniciativa do `fluxo-cache.json` ou do frontmatter em `docs/fluxo/pbis/` (ausente: `(b) não resolvido — gabarito-instalar --vincular <PBI>`) · PBIs em voo e worktrees vivos · `slots` de `capacidade.mjs` · nível do doctor em cache (`.harness/doctor-cache.json`, 24 h) · envelhecidos · ponteiro para "LER PRIMEIRO" do ledger · versão instalada × versão do plugin (`rode instalar.sh --atualizar` quando diferem) · superpowers presente/ausente **(c)** (lido de `~/.claude/plugins/installed_plugins.json`) · a linha `R21: despache, não implemente. Velocidade nunca compra concorrência.` Sem `fluxo.resolvidoEm`, o cartão é **uma linha**: `GABARITO: harness sem onboarding — rode gabarito-instalar (fail-open declarado, G9)`.
+**Cartão de sessão** (`session-card.sh` · SessionStart `startup|resume|clear|compact` · `timeout 30`): `cartao-sessao.mjs` injeta como `additionalContext` o cartão (até 40 linhas) mais o instantâneo do diário, **≤ 4.329 caracteres no total** (≈ 2.000 tokens), e uma `systemMessage` de até 3 linhas; grava `sessao.inicio`, `guarda.heartbeat` e o marcador local `.harness/heartbeat.json` (só em repo com onboarding) — — modelo e dias restantes · branch e sha · PBI inferido da branch (`idPadrao`, case-sensitive; `wt/<PBI>-<n>` vira PBI + índice; `main` e `chore/x` viram `(b) não inferido`) · Epic e Iniciativa do `fluxo-cache.json` ou do frontmatter em `docs/fluxo/pbis/` (ausente: `(b) não resolvido — gabarito-instalar --vincular <PBI>`) · PBIs em voo e worktrees vivos · `slots` de `capacidade.mjs` · nível do doctor em cache (`.harness/doctor-cache.json`, 24 h) · envelhecidos · ponteiro para "LER PRIMEIRO" do ledger · versão instalada × versão do plugin (`rode instalar.sh --atualizar` quando diferem) · superpowers presente/ausente **(c)** (lido de `<pasta de config>/plugins/installed_plugins.json`: `CLAUDE_CONFIG_DIR` ou `~/.claude`) · aviso de versão nova do plugin (seção **Atualizar o plugin**) · a linha `R21: despache, não implemente. Velocidade nunca compra concorrência.` Sem `fluxo.resolvidoEm`, o cartão é **uma linha**: `GABARITO: harness sem onboarding — rode gabarito-instalar (fail-open declarado, G9)`.
 
 **Lembrete por prompt** (`remind-orchestrator.sh` · UserPromptSubmit · `timeout 5`): só com `lembretePorPrompt: true` (default `false`); injeta uma linha (`R21: despache, não implemente · slots: n`) e **nunca** bloqueia (exit 2 está fora — bloqueio inline é item do backlog com gatilho "R21 violada 3× no piloto").
 
@@ -152,7 +166,7 @@ Vocabulário fixo (ORQ-1): **`simultaneos`** = implementadores rodando ao mesmo 
 | Camada | O quê | Custo |
 |---|---|---|
 | 0 | núcleo do `AGENTS.md` | sempre, ≤ 17.291 B |
-| 1 | cartão de sessão | cartão ≤ 40 linhas + instantâneo do diário, ≤ 6.000 caracteres por SessionStart |
+| 1 | cartão de sessão | cartão ≤ 40 linhas + instantâneo do diário, ≤ 4.329 caracteres por SessionStart |
 | 2 | referência por ponteiro (`docs/harness/*.md`, `fluxo.md`) | sob demanda, nunca importada |
 | 3 | subagente com contexto isolado, relatório ≤ 25 linhas | por dispatch |
 | — | handoff por ledger (`LER PRIMEIRO`) | entre sessões |

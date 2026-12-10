@@ -42,6 +42,7 @@ import { aplicarConfig, ArquivoInvalido, mergeDeep, diffChaves, escreverAtomico 
 import { herdar, herdarTasks } from './onboarding-herdar.mjs';
 import { gravarFoco, ofertaFoco } from './onboarding-foco.mjs';
 import { gravarLocal, ofertaLocal } from './onboarding-painel.mjs';
+import { instruirAutoupdate, ofertaAutoupdate } from './onboarding-autoupdate.mjs';
 import { explicarPrimeira, previaSimples } from '../lib/glossario.mjs';
 
 export const ORDEM_ITENS = ['tipo_repo', 'ambientes', 'planejamento', 'versionamento', 'orquestracao'];
@@ -993,19 +994,21 @@ export function gravar(raiz, caminhoRespostas, { rodar = rodarReal, hoje = hojeI
 
 function main(argv) {
   const sub = argv[0];
-  if (!['detectar', 'gravar', 'herdar', 'foco', 'painel'].includes(sub)) {
-    process.stderr.write('uso: onboarding.mjs detectar [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--recalibrar] | gravar --respostas <arquivo.json> [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--dry-run] | herdar --root <d> [--gravar --planos-legados <p> --terminais <A,B> [--dry-run]] | herdar --tasks --entrega <ID> --arquivo <lista.json> [--root <d>] [--gravar [--dry-run]] | foco --root <d> [--sim] | painel --root <d> [--local lateral|acima]\n');
+  if (!['detectar', 'gravar', 'herdar', 'foco', 'painel', 'autoupdate'].includes(sub)) {
+    process.stderr.write('uso: onboarding.mjs detectar [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--recalibrar] | gravar --respostas <arquivo.json> [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--dry-run] | herdar --root <d> [--gravar --planos-legados <p> --terminais <A,B> [--dry-run]] | herdar --tasks --entrega <ID> --arquivo <lista.json> [--root <d>] [--gravar [--dry-run]] | foco --root <d> [--sim] | painel --root <d> [--local lateral|acima] | autoupdate --root <d> [--sim]\n');
     return 2;
   }
   const raiz = arg(argv, 'root', null) ?? raizDoRepo(process.cwd());
   const saida = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
-  if (sub === 'herdar' || sub === 'foco' || sub === 'painel') {
+  if (sub === 'herdar' || sub === 'foco' || sub === 'painel' || sub === 'autoupdate') {
     // GM-14 T1: só o despacho (T8 herdar, T9 foco). Falha com código vira `{ok:false, erro, motivo}`, exit 1.
     try {
       const r = sub === 'herdar' && argv.includes('--tasks')
         ? herdarTasks(raiz, { rodar: rodarReal, entrega: arg(argv, 'entrega', undefined), arquivo: arg(argv, 'arquivo', undefined), gravar: argv.includes('--gravar'), dryRun: argv.includes('--dry-run') })
         : sub === 'herdar'
         ? herdar(raiz, { rodar: rodarReal, gravar: argv.includes('--gravar'), planosLegados: arg(argv, 'planos-legados', undefined), terminais: arg(argv, 'terminais', undefined), dryRun: argv.includes('--dry-run') })
+        : sub === 'autoupdate'
+          ? (argv.includes('--sim') ? instruirAutoupdate : ofertaAutoupdate)(raiz, { env: process.env, pluginRoot: join(dirname(fileURLToPath(import.meta.url)), '..', '..') })
         : sub === 'painel'
           ? (argv.includes('--local') ? gravarLocal(raiz, arg(argv, 'local', null)) : ofertaLocal(raiz))
           : argv.includes('--sim') ? gravarFoco(raiz, { rodar: rodarReal }) : ofertaFoco(raiz);
