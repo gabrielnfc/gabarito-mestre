@@ -33,7 +33,7 @@ export class Falha extends Error {
 }
 
 /** `{ ausente: true }` | `{ obj, texto }` | `{ erro }`. Vazio ⇒ `{}` (nada a perder). Só JSON estrito, objeto simples. */
-function lerSettings(caminho) {
+export function lerSettings(caminho) {
   let texto;
   try {
     texto = readFileSync(caminho, 'utf8');

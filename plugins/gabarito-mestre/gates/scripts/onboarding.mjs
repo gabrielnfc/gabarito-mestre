@@ -42,7 +42,7 @@ import { aplicarConfig, ArquivoInvalido, mergeDeep, diffChaves, escreverAtomico 
 import { herdar, herdarTasks } from './onboarding-herdar.mjs';
 import { gravarFoco, ofertaFoco } from './onboarding-foco.mjs';
 import { gravarLocal, ofertaLocal } from './onboarding-painel.mjs';
-import { instruirAutoupdate, ofertaAutoupdate } from './onboarding-autoupdate.mjs';
+import { ligarAutoupdate, ofertaAutoupdate } from './onboarding-autoupdate.mjs';
 import { explicarPrimeira, previaSimples } from '../lib/glossario.mjs';
 
 export const ORDEM_ITENS = ['tipo_repo', 'ambientes', 'planejamento', 'versionamento', 'orquestracao'];
@@ -1008,7 +1008,7 @@ function main(argv) {
         : sub === 'herdar'
         ? herdar(raiz, { rodar: rodarReal, gravar: argv.includes('--gravar'), planosLegados: arg(argv, 'planos-legados', undefined), terminais: arg(argv, 'terminais', undefined), dryRun: argv.includes('--dry-run') })
         : sub === 'autoupdate'
-          ? (argv.includes('--sim') ? instruirAutoupdate : ofertaAutoupdate)(raiz, { env: process.env, pluginRoot: join(dirname(fileURLToPath(import.meta.url)), '..', '..') })
+          ? (argv.includes('--sim') ? ligarAutoupdate : ofertaAutoupdate)(raiz, { env: process.env, pluginRoot: join(dirname(fileURLToPath(import.meta.url)), '..', '..') })
         : sub === 'painel'
           ? (argv.includes('--local') ? gravarLocal(raiz, arg(argv, 'local', null)) : ofertaLocal(raiz))
           : argv.includes('--sim') ? gravarFoco(raiz, { rodar: rodarReal }) : ofertaFoco(raiz);
