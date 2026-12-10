@@ -503,9 +503,13 @@ check "readme-secao-atualizar: --scope project vem antes da chave autoUpdate (co
   'a=$(printf "%s" "$SEC_UPD" | grep -nF -- "--scope project" | head -1 | cut -d: -f1); b=$(printf "%s" "$SEC_UPD" | grep -nF "autoUpdate" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' "ordem invertida"
 check "readme-secao-atualizar: chave autoUpdate e menu /plugin marcados 'efeito não medido'; sem FORCE_AUTOUPDATE_PLUGINS" \
   'printf "%s" "$SEC_UPD" | grep -qF "efeito não medido" && ! grep -q FORCE_AUTOUPDATE_PLUGINS "$RD"' "marca ausente ou FORCE_AUTOUPDATE_PLUGINS citado"
-LIM_README=$(grep -oE "≤ [0-9.]+ caracteres" "$RD" | head -1 | grep -oE "[0-9.]+" | tr -d .)
+LIM_README=$(grep -oE "≤ [0-9.]+ caracteres" "$RD" | grep -oE "[0-9.]+" | tr -d . | sort -u | tr '\n' ' ')
 MAXR=$(grep -oE "LIMITE_CONTEXTO = [0-9]+" "$CS" | grep -oE '[0-9]+')
-check "readme-limite-cartao: '≤ N caracteres' do README ($LIM_README) = LIMITE_CONTEXTO ($MAXR)" '[ -n "$LIM_README" ] && [ "$LIM_README" = "$MAXR" ]' "README diz $LIM_README, cartao-sessao.mjs diz $MAXR"
+check "readme-limite-cartao: TODAS as ocorrências de '≤ N caracteres' do README ($LIM_README) = LIMITE_CONTEXTO ($MAXR); nenhum 6.000 antigo" '[ -n "$LIM_README" ] && [ "$LIM_README" = "$MAXR " ] && ! grep -qF "6.000" "$RD"' "README diz [$LIM_README], cartao-sessao.mjs diz $MAXR"
+check "readme-limite-cartao: '(≈ 2.000 tokens)' ao lado do limite (REQ-DOC-1)" 'grep -qF "≤ 4.329 caracteres no total** (≈ 2.000 tokens)" "$RD"' "estimativa em tokens ausente"
+check "readme-secao-atualizar: nenhuma promessa positiva de atualizar sozinho (só a frase 'não promete')" '[ -z "$(printf "%s" "$SEC_UPD" | grep -iE "sozinh|automaticamente" | grep -vF "não promete")" ]' "frase promete atualização sozinha"
+check "readme-secao-atualizar: comandos fixam gabarito-mestre@gabarito-mestre --scope project e --scope user" 'printf "%s" "$SEC_UPD" | grep -qF "claude plugin update gabarito-mestre@gabarito-mestre --scope project" && printf "%s" "$SEC_UPD" | grep -qF "claude plugin update gabarito-mestre@gabarito-mestre --scope user"' "comando exato ausente"
+check "readme-secao-atualizar: aviso diz '1 GET por dia' e 'cache por máquina'" 'printf "%s" "$SEC_UPD" | grep -qF "1 GET por dia" && printf "%s" "$SEC_UPD" | grep -qF "cache por máquina"' "item (4) da spec não fixado"
 check "readme: installed_plugins.json é da pasta de config, não só ~/.claude" 'grep -qF "<pasta de config>/plugins/installed_plugins.json" "$RD"' "caminho fixo no README"
 
 echo "── $falhas falha(s)"
