@@ -132,6 +132,7 @@ if [ "$ATUALIZAR" -eq 1 ]; then
   fi
   echo "── R19–R21 agora são do harness (fluxo · versionamento · orquestração); regras de projeto passam a R30+ — renumere no Apêndice ao aplicar o AGENTS.md.novo."
   echo "── Aplique os .novo à mão (diff acima) e rode o doctor depois: node $GATES_DIR/scripts/harness-doctor.mjs --explain"
+  echo "── Plugin: atualize cada instalação com claude plugin update gabarito-mestre@gabarito-mestre --scope <user|project>; auto-update: veja \"Atualizar o plugin\" no README."
   exit 0
 fi
 echo "── Nível de adoção NÃO foi declarado (fica \`____\` no AGENTS.md §0.2). Meça com o doctor:"

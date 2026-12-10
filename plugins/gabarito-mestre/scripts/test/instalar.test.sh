@@ -322,5 +322,13 @@ SAIDA19="$(bash "$INSTALAR" "$R19" --atualizar 2>&1)"
 check "atualizar-sem-test-igual: sem test/ no consumidor, a saída não cita test/ legado" \
   '! printf "%s" "$SAIDA19" | grep -q "versão antiga do instalador" && ! printf "%s" "$SAIDA19" | grep -q "gabarito-gates/test/"'
 
+SAIDA20="$(bash "$INSTALAR" "$R19" --atualizar 2>&1)"
+check "instalar-atualizar-diz-como-atualizar-plugin: a linha exata do --atualizar" \
+  'printf "%s" "$SAIDA20" | grep -qF "── Plugin: atualize cada instalação com claude plugin update gabarito-mestre@gabarito-mestre --scope <user|project>; auto-update: veja \"Atualizar o plugin\" no README."'
+R20="$(novo_repo)"
+SAIDA21="$(bash "$INSTALAR" "$R20" 2>&1)"
+check "instalar-sem-flag-nao-cita: instalação nova não menciona claude plugin update" \
+  '! printf "%s" "$SAIDA21" | grep -q "claude plugin update"'
+
 echo "── $passou ok, $falhou falha(s)"
 [ "$falhou" -eq 0 ]

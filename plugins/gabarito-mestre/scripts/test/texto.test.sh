@@ -491,5 +491,22 @@ check "gates.md: forma 1 (fonte única que o teste lê) e forma 2 (banco local e
 check "gates.md: exemplo de teste que recria o banco local antes de rodar" 'grep -qF "npm run db:reset:test && npx vitest run" "$GT"' "exemplo do teste com recriação do banco ausente"
 check "gates.md: a regra central 'nunca banco de produção nem compartilhado' está escrita" 'grep -qF "nunca banco de produção nem compartilhado" "$GT"' "frase 'nunca banco de produção nem compartilhado' ausente"
 
+# ── GM-24 T6 (REQ-UPD-6, REQ-DOC-1): README "Atualizar o plugin" e limite real do cartão ──
+echo "── GM-24 T6: README atualiza o plugin; limite do cartão"
+RD="$ROOT/README.md"
+SEC_UPD=$(awk '/^## Atualizar o plugin/{d=1;print;next} /^## /{d=0} d' "$RD")
+check "readme-secao-atualizar: '## Atualizar o plugin' existe e cita --scope project, CLAUDE_CONFIG_DIR e GABARITO_AVISO_UPDATE=0" \
+  'grep -q "^## Atualizar o plugin" "$RD" && printf "%s" "$SEC_UPD" | grep -qF -- "--scope project" && printf "%s" "$SEC_UPD" | grep -qF CLAUDE_CONFIG_DIR && printf "%s" "$SEC_UPD" | grep -qF "GABARITO_AVISO_UPDATE=0"' "seção ausente ou sem um dos três termos"
+check "readme-secao-atualizar: frase central — auto-update não é prometido para --scope project; repita em cada pasta de config; reabra o CLI" \
+  'printf "%s" "$SEC_UPD" | grep -qF "não promete atualizar instalações \`--scope project\`" && printf "%s" "$SEC_UPD" | grep -qF "repita em cada pasta de config" && printf "%s" "$SEC_UPD" | grep -qF "reabra o CLI"' "frase central ausente"
+check "readme-secao-atualizar: --scope project vem antes da chave autoUpdate (comando 1º)" \
+  'a=$(printf "%s" "$SEC_UPD" | grep -nF -- "--scope project" | head -1 | cut -d: -f1); b=$(printf "%s" "$SEC_UPD" | grep -nF "autoUpdate" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' "ordem invertida"
+check "readme-secao-atualizar: chave autoUpdate e menu /plugin marcados 'efeito não medido'; sem FORCE_AUTOUPDATE_PLUGINS" \
+  'printf "%s" "$SEC_UPD" | grep -qF "efeito não medido" && ! grep -q FORCE_AUTOUPDATE_PLUGINS "$RD"' "marca ausente ou FORCE_AUTOUPDATE_PLUGINS citado"
+LIM_README=$(grep -oE "≤ [0-9.]+ caracteres" "$RD" | head -1 | grep -oE "[0-9.]+" | tr -d .)
+MAXR=$(grep -oE "LIMITE_CONTEXTO = [0-9]+" "$CS" | grep -oE '[0-9]+')
+check "readme-limite-cartao: '≤ N caracteres' do README ($LIM_README) = LIMITE_CONTEXTO ($MAXR)" '[ -n "$LIM_README" ] && [ "$LIM_README" = "$MAXR" ]' "README diz $LIM_README, cartao-sessao.mjs diz $MAXR"
+check "readme: installed_plugins.json é da pasta de config, não só ~/.claude" 'grep -qF "<pasta de config>/plugins/installed_plugins.json" "$RD"' "caminho fixo no README"
+
 echo "── $falhas falha(s)"
 [ "$falhas" -eq 0 ]
