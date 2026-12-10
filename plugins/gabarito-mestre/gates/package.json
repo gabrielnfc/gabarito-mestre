@@ -24,9 +24,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --experimental-strip-types --test test/*.test.mjs test/*.test.ts",
-    "test:mjs": "node --test test/*.test.mjs",
-    "test:ts": "node --experimental-strip-types --test test/*.test.ts",
+    "test": "GABARITO_AVISO_UPDATE=0 node --experimental-strip-types --test test/*.test.mjs test/*.test.ts",
+    "test:mjs": "GABARITO_AVISO_UPDATE=0 node --test test/*.test.mjs",
+    "test:ts": "GABARITO_AVISO_UPDATE=0 node --experimental-strip-types --test test/*.test.ts",
     "doctor": "node scripts/harness-doctor.mjs --explain",
     "quality": "node scripts/quality-ratchet.mjs",
     "versionamento": "node scripts/versionamento-check.mjs --base origin/main",

@@ -22,6 +22,8 @@
 #  M16 T6: --atualizar sobrescreve gate editado     ⇒ atualizar-nao-sobrescreve-gate
 #  M-A19 T33: .gitignore com `.harness/aprendizados.jsonl` (ou `.harness/*.jsonl`) ⇒ instalador-nao-ignora-extrato
 set -eu
+# GM-24 T2: a suíte nunca consulta a rede (aviso de update desligado).
+export GABARITO_AVISO_UPDATE=0
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 INSTALAR="$AQUI/../instalar.sh"
 PLUGIN="$(cd "$AQUI/../.." && pwd)"
