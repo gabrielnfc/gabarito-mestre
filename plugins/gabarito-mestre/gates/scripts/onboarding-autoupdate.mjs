@@ -49,7 +49,7 @@ export function ofertaAutoupdate(raiz, { env, pluginRoot } = {}) {
 }
 
 /** O "sim": nunca grava (T0-L2). Devolve a instrução. */
-export function gravarAutoupdate(raiz, { env, pluginRoot } = {}) {
+export function instruirAutoupdate(raiz, { env, pluginRoot } = {}) {
   const { marketplace } = contexto(raiz, { env, pluginRoot });
   const m = marketplace ?? 'gabarito-mestre';
   const frase = `Para ligar, abra o settings.json da pasta de config em uso e ponha extraKnownMarketplaces.${m}.autoUpdate: true. Repita em cada pasta de config que você usa (efeito não medido: o auto-update pode não cobrir instalações de projeto, e só vale se o Claude Code ler essa chave). Pelo menu /plugin também dá para ligar (caminho não medido). Para desligar, apague a chave ou ponha false.`;

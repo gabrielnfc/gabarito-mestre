@@ -78,7 +78,7 @@ Estas instruções são para você. Ao falar com o usuário, use frases curtas, 
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" painel --root "<raiz>"
    ```
    Pergunte o `texto`, com os `rotulo` das `opcoes` (o padrão, ao lado da conversa, primeiro). Rode o mesmo comando com `--local lateral` ou `--local acima` no fim, conforme o `valor` escolhido, e mostre `frase`.
-3. **Auto-update do plugin**, só depois do painel: rode `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" autoupdate --root "<raiz>"`. Pergunte o `texto`, com `não, obrigado` (o `default`) em 1º e `sim` em 2º. "sim": rode o mesmo comando com `--sim` no fim e mostre `frase` e `comoVoltar`. Ele só instrui: não grava settings, e você também não edita o `settings.json` do usuário.
+   3. **Auto-update do plugin**, só depois do painel: rode `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" autoupdate --root "<raiz>"`. Pergunte o `texto`, com `não, obrigado` (o `default`) em 1º e `sim` em 2º. "sim": rode o mesmo comando com `--sim` no fim e mostre `frase` e `comoVoltar`. Ele só instrui: não grava settings, e você também não edita o `settings.json` do usuário.
 7. **Doctor** (sempre, também depois de erro). Ele acha a raiz do git a partir do diretório atual, então não precisa de `cd`:
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/harness-doctor.mjs" --explain
