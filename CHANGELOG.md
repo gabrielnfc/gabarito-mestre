@@ -3,6 +3,35 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.7.0] — 2026-12-10
+
+O "sim" do onboarding passa a ligar o auto-update do plugin (GM-25). Na 2.6.0 o onboarding só mostrava a linha para o dono pôr à mão; agora, com o seu "sim", ele grava a chave. O release e a virada `next ⇒ main` seguem sob ordem do dono.
+
+### Adicionado
+
+- **O `sim` do onboarding grava a chave** (`onboarding.mjs autoupdate --sim`, `onboarding-autoupdate.mjs`): grava uma entrada no `settings.json` da pasta de config em uso, `extraKnownMarketplaces.<marketplace>.autoUpdate: true`. A T0 refutou a forma só com `autoUpdate` (Q1): entrada sem `source` é ignorada pelo Claude Code, então a gravação leva sempre `{ source, autoUpdate: true }`. Se a entrada já existe, só acrescenta `autoUpdate` e preserva o `source`; se não existe, copia o `source` literal de `plugins/known_marketplaces.json` (só leitura); sem `source` legível não grava e instrui. O marketplace vem só da instalação em uso.
+- **Só grava com a pasta provada.** A pasta provada é `CLAUDE_CONFIG_DIR` válido com a instalação nela, ou, sem a variável, o plugin carregado de `~/.claude/plugins/`. Sem prova (pasta incerta, instalação não identificada, `settings.json` ilegível, entrada fora do formato, escrita impossível) ele não grava e devolve `motivo` e a instrução manual. Escrita por arquivo temporário no mesmo diretório, com o modo do arquivo preservado e rename; nunca fora de `<pasta provada>/settings.json`. Sem `--sim` só lê.
+- **Relato de volta:** a saída traz `arquivo`, `chave`, `anterior` (o valor que estava lá), `frase` e `comoVoltar` com o valor anterior exato; chave já ligada vira "nada mudou".
+- **README "Atualizar o plugin" e skill `gabarito-instalar`** dizem o efeito medido, sem prometer além dele (abaixo).
+
+### Efeito medido
+
+- Com a chave, o auto-update subiu as instalações user e project da pasta de config, só em sessão interativa; o passe entrou 13,5 s e 24,5 s depois de abrir nas medições, e em 2 de 4 sessões interativas de 60 s não rodou. Vale depois de `/reload-plugins` ou na próxima sessão. Repita em cada pasta de config que você usa. `DISABLE_AUTOUPDATER=1` desliga, salvo com `FORCE_AUTOUPDATE_PLUGINS=1`.
+- A medição foi feita com o auto-updater desligado e `FORCE_AUTOUPDATE_PLUGINS=1`. Sem essa variável o efeito não foi medido (Q4 inconclusiva, abaixo).
+
+### Para quem já usa
+
+- Mudança de comportamento: o `sim` da pergunta de auto-update grava uma chave no `settings.json` da pasta de config em uso. Sem o `sim` (ou com `não, obrigado`, o padrão) nada é gravado.
+- Para desligar: apague `autoUpdate` da entrada `extraKnownMarketplaces.gabarito-mestre` no `settings.json`, ou ponha `false`.
+- Volta: reverter o merge desfaz o código; a chave já gravada no seu `settings.json` fica até você apagá-la.
+
+### Limites declarados
+
+- **Q4 inconclusiva** (T0): o efeito foi medido só com o auto-updater desligado e `FORCE_AUTOUPDATE_PLUGINS=1`; falta medir sem `DISABLE_AUTOUPDATER` em sessão logada.
+- A chave só foi medida no `settings.json` da pasta de config; no `settings.json` do projeto não foi medida.
+- Conferência visual do painel depois do update fica com o dono.
+- Os MINORs de review não corrigidos e o teste intermitente `fechar-tmpdir-limpo` estão no `docs/backlog.md`, na seção da GM-25.
+
 ## [2.6.0] — 2026-12-10
 
 Aviso de que o plugin está atrás da última release (GM-24). Antes, quem instalou o plugin só descobria a versão nova por acaso: o auto-update vem desligado em marketplace que não é da Anthropic e nada avisava. O release e a virada `next ⇒ main` seguem sob ordem do dono.

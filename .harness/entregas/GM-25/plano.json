@@ -1,0 +1,73 @@
+{
+  "entrega": "GM-25",
+  "spec": "docs/superpowers/specs/2026-12-10-gm25-autoupdate-ligado-design.md",
+  "tasks": [
+    {
+      "id": "T0",
+      "titulo": "Spike Q1 e Q4 (chave, auto-updater)",
+      "deps": [],
+      "arquivos": [
+        ".claude-tmp/gm25/t0-relatorio.md"
+      ],
+      "reqs": [
+        "REQ-AU-1",
+        "REQ-AU-3"
+      ]
+    },
+    {
+      "id": "T1",
+      "titulo": "O sim do onboarding grava a chave",
+      "deps": [
+        "T0"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/onboarding-autoupdate.mjs",
+        "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+        "plugins/gabarito-mestre/gates/scripts/onboarding-foco.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-autoupdate.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-foco.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding.test.mjs"
+      ],
+      "reqs": [
+        "REQ-AU-1"
+      ]
+    },
+    {
+      "id": "T2",
+      "titulo": "Skill e README com o auto-update medido",
+      "deps": [
+        "T0"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/skills/gabarito-instalar/SKILL.md",
+        "README.md",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "plugins/gabarito-mestre/scripts/test/texto-nom.test.sh",
+        "plugins/gabarito-mestre/gates/test/onboarding-skill.test.mjs"
+      ],
+      "reqs": [
+        "REQ-AU-2",
+        "REQ-AU-3"
+      ]
+    },
+    {
+      "id": "T3",
+      "titulo": "Versão 2.7.0, CHANGELOG e backlog",
+      "deps": [
+        "T1",
+        "T2"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "docs/backlog.md"
+      ],
+      "reqs": [
+        "REQ-VRS-1"
+      ]
+    }
+  ]
+}
