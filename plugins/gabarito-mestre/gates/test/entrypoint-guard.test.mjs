@@ -20,7 +20,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -86,9 +86,17 @@ const SCRIPTS = [
     args: ['--root', '.', '--json'],
     assinatura: '"achados"',
   },
+  // GM-24 T2: não imprime; o filho grava `tentativaEm` no cache (env aponta para um tmp e para uma porta fechada de loopback).
+  {
+    arquivo: 'aviso-update.mjs',
+    args: ['--renovar'],
+    assinatura: '"tentativaEm"',
+    env: (tmp) => ({ GABARITO_CACHE_RELEASE: join(tmp, 'c.json'), GABARITO_RELEASES_URL: 'http://127.0.0.1:9/r' }),
+    arquivoSaida: (tmp) => join(tmp, 'c.json'),
+  },
 ];
 
-for (const { arquivo, args, assinatura } of SCRIPTS) {
+for (const { arquivo, args, assinatura, env: envDe, arquivoSaida } of SCRIPTS) {
   const caminhoReal = join(SCRIPTS_DIR, arquivo);
 
   describe(`guarda de entrypoint — ${arquivo}`, () => {
@@ -101,9 +109,11 @@ for (const { arquivo, args, assinatura } of SCRIPTS) {
         cwd: tmp,
         encoding: 'utf8',
         timeout: 15_000,
+        ...(envDe ? { env: { ...process.env, ...envDe(tmp) } } : {}),
       });
 
-      const saida = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+      let saida = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+      if (arquivoSaida && existsSync(arquivoSaida(tmp))) saida += readFileSync(arquivoSaida(tmp), 'utf8');
       assert.ok(
         saida.includes(assinatura),
         `esperava a assinatura de main() (${JSON.stringify(assinatura)}) na saída de ` +
@@ -121,10 +131,13 @@ for (const { arquivo, args, assinatura } of SCRIPTS) {
         `import(${JSON.stringify(url)}).then(() => { process.stdout.write('IMPORT_OK\\n'); })` +
         `.catch((e) => { process.stderr.write('IMPORT_ERR:' + String(e && e.message) + '\\n'); process.exitCode = 2; });`;
 
+      const tmpImport = mkdtempSync(join(tmpdir(), 'gm-entrypoint-imp-'));
       const r = spawnSync(process.execPath, ['--input-type=module', '-e', codigo], {
         encoding: 'utf8',
         timeout: 15_000,
+        ...(envDe ? { env: { ...process.env, ...envDe(tmpImport) } } : {}),
       });
+      if (arquivoSaida) assert.equal(existsSync(arquivoSaida(tmpImport)), false, `importar ${arquivo} não pode gravar nada`);
 
       const saida = `${r.stdout ?? ''}${r.stderr ?? ''}`;
       assert.ok(
