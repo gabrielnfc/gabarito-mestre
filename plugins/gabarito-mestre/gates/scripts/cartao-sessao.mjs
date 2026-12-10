@@ -26,6 +26,7 @@ import { lerJson, lerGuarda, idPadraoDe } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
+import { avaliarUpdate } from './aviso-update.mjs';
 
 export const MAX_LINHAS = 40;
 /**
@@ -209,7 +210,13 @@ export function coletar(cwd, pluginRoot, opts = {}) {
   const agora = opts.agora ? Date.parse(opts.agora) : Date.now();
   const root = resolverRaiz(cwd);
   const raw = lerJson(join(root, 'harness.config.json'));
-  const base = { agora, root, semOnboarding: false, configInvalido: raw === undefined };
+  // GM-24 REQ-UPD-3: o plugin atrás da release não depende do repo, então a conta vem antes do `return` sem onboarding. Nunca espera rede.
+  let aviso = null;
+  try {
+    const r = avaliarUpdate({ pluginRoot, cwd, agora, env: process.env, renovar: true, spawner: opts.spawner, installedPlugins: opts.installedPlugins, transcriptPath: opts.transcriptPath });
+    if (r.estado === 'atras' && typeof r.comando === 'string') aviso = { emUso: r.emUso, ultima: r.ultima, comando: r.comando, ondeRodar: r.ondeRodar, configIncerta: r.configIncerta };
+  } catch { aviso = null; }
+  const base = { agora, root, semOnboarding: false, configInvalido: raw === undefined, aviso };
   if (!temOnboarding(root)) return { ...base, semOnboarding: true };
   // Onboarding só em origin/HEAD (ou config local ilegível): o cartão segue com os padrões, sem lançar.
   const cfg = raw && typeof raw === 'object' ? raw : {};
@@ -317,6 +324,13 @@ export function coletar(cwd, pluginRoot, opts = {}) {
 /** GM-23 T11: o fragmento da origem dos slots, fonte única do cartão e do `proxima` (`origem` = `lerCapacidade().origem`, `{ suite, em }`). */
 export const textoOrigemCapacidade = (origem) => `calibrado com ${origem.suite} em ${origem.em}`;
 
+/** ` neste projeto` / ` na pasta de config em uso` / os dois (GM-24 REQ-UPD-3). */
+const ondeDoAviso = (a) => {
+  const partes = [a.ondeRodar === 'projeto' ? 'neste projeto' : '', a.configIncerta ? 'na pasta de config em uso' : ''].filter(Boolean);
+  return partes.length ? ` ${partes.join(', ')}` : '';
+};
+const textoAviso = (a) => `plugin ${a.emUso} atrás da ${a.ultima} — rode${ondeDoAviso(a)}: ${a.comando}`;
+
 export function montarCartao(ctx) {
   if (!ctx || ctx.semOnboarding) return [LINHA_SEM_ONBOARDING];
   const L = [];
@@ -358,7 +372,8 @@ export function montarCartao(ctx) {
   L.push(ctx.ledger ? `Ledger: ${ctx.ledger.caminho}${ctx.ledger.linhaLerPrimeiro ? ` — LER PRIMEIRO l.${ctx.ledger.linhaLerPrimeiro}` : ''}` : 'Ledger: sem ledger');
 
   const { instalada, plugin } = ctx.versoes;
-  L.push(`Harness: instalado ${instalada ?? '?'} · plugin ${plugin ?? '?'}${instalada && plugin && instalada !== plugin ? ' · rode instalar.sh --atualizar' : ''}`);
+  const segPlugin = ctx.aviso ? textoAviso(ctx.aviso) : `plugin ${plugin ?? '?'}`;
+  L.push(`Harness: instalado ${instalada ?? '?'} · ${segPlugin}${instalada && plugin && instalada !== plugin ? ' · rode instalar.sh --atualizar' : ''}`);
   L.push(`Plugins: superpowers ${ctx.superpowers}`);
 
   // Sem `orquestracao` na config o cartão não fica mudo: diz que está em defaults (mesma frase de capacidade.mjs).
@@ -547,6 +562,11 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
   // Sem onboarding o cartão é 1 linha (G9, hooks/test/sessao.test.mjs): a linha de sessão não entra, e sem onboarding a regra de pouso não usa a sessão.
   if (ctx.semOnboarding !== true && entrada.sessionId !== null && /^[A-Za-z0-9._-]{1,128}$/.test(entrada.sessionId)) linhas = [linhas[0], `sessão ${entrada.sessionId}`, ...linhas.slice(1)];
 
+  // GM-24 REQ-UPD-3: sem onboarding o cartão é 1 linha (G9); o aviso longo demais para a mensagem entra como 2ª linha do contexto.
+  const mensagemAviso = ctx.aviso ? `Plugin ${ctx.aviso.emUso} atrás da ${ctx.aviso.ultima} · rode${ondeDoAviso(ctx.aviso)}: ${ctx.aviso.comando}` : null;
+  const avisoCabe = mensagemAviso !== null && limparLinha(mensagemAviso).length <= LIMITE_MENSAGEM_LINHA;
+  if (ctx.semOnboarding === true && ctx.aviso && !avisoCabe) linhas = [...linhas, `GABARITO: ${textoAviso(ctx.aviso)}`];
+
   let diario = null;
   try {
     diario = await import('../dist/diario.js');
@@ -665,7 +685,9 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
   const mensagem = [
     ctx.semOnboarding ? 'GABARITO · harness sem onboarding' : `GABARITO · ${branch}${pbi ? ` · ${pbi}` : ''}`,
     `Guarda: fonte ${fonte}${divergente ? ' · config local diverge da origin' : ''}${diarioOk || ctx.semOnboarding ? '' : ' · heartbeat não gravado'}`,
-    ctx.capacidade ? `Modelo ${ctx.config.orquestracao.modelo.alias || '?'} · slots ${ctx.capacidade.slots}` : 'Cartão completo no contexto da sessão',
+    mensagemAviso !== null
+      ? (avisoCabe ? mensagemAviso : `Plugin ${ctx.aviso.emUso} atrás da ${ctx.aviso.ultima} · comando no cartão da sessão`)
+      : ctx.capacidade ? `Modelo ${ctx.config.orquestracao.modelo.alias || '?'} · slots ${ctx.capacidade.slots}` : 'Cartão completo no contexto da sessão',
   ]
     .slice(0, LIMITE_MENSAGEM_LINHAS)
     .map((l) => cortar(semSegredo(limparLinha(l), recusa), LIMITE_MENSAGEM_LINHA))
