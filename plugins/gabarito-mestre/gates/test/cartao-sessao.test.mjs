@@ -25,7 +25,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { append, ler, dirEntrega, projetar } from '../dist/diario.js';
 import {
-  montarCartao, inferirPbi, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
+  montarCartao, inferirPbi, interpretarEntrada, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
   LIMITE_CONTEXTO, cortarCartao, montarContexto,
 } from '../scripts/cartao-sessao.mjs';
 
@@ -390,6 +390,73 @@ describe('coletar — repo git real', () => {
     const com = coletar(repoGit(), pluginFalso(), opts());
     assert.equal(com.orquestracaoAusente, false);
     assert.equal(linha(montarCartao(com), 'Config:'), undefined);
+  });
+  /** Conta alternativa (CLAUDE_CONFIG_DIR): `<x>/plugins/installed_plugins.json` com superpowers e `<x>/projects/p/x.jsonl`. */
+  const contaCfg = (ip = { version: 2, plugins: { 'superpowers@claude-plugins-official': [{ scope: 'user' }] } }) => {
+    const raiz = realpathSync(mkdtempSync(join(tmpdir(), 'cfg-b-')));
+    mkdirSync(join(raiz, 'plugins'), { recursive: true });
+    mkdirSync(join(raiz, 'projects', 'p'), { recursive: true });
+    writeFileSync(join(raiz, 'plugins', 'installed_plugins.json'), JSON.stringify(ip));
+    const transcript = join(raiz, 'projects', 'p', 'x.jsonl');
+    writeFileSync(transcript, '');
+    return { raiz, transcript };
+  };
+  /** Roda `f` com HOME vazio (sem superpowers) e as variáveis de plugins/config no estado dado; restaura depois. */
+  const comAmbiente = (vars, f) => {
+    const ks = ['HOME', 'CLAUDE_CONFIG_DIR', 'GABARITO_INSTALLED_PLUGINS'];
+    const antes = Object.fromEntries(ks.map((k) => [k, process.env[k]]));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')));
+    process.env.HOME = home;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.GABARITO_INSTALLED_PLUGINS;
+    for (const [k, v] of Object.entries(vars)) process.env[k] = v;
+    try { return f(home); } finally {
+      for (const k of ks) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
+    }
+  };
+  const semInstalled = (o = {}) => ({ agora: AGORA, ...o });
+  test('config-dir-installed-plugins: coletar sem opts.installedPlugins lê installed_plugins.json de CLAUDE_CONFIG_DIR (e do transcript_path no plano B)', () => {
+    const c = contaCfg();
+    const dir = repoGit();
+    comAmbiente({ CLAUDE_CONFIG_DIR: c.raiz }, () => {
+      assert.equal(coletar(dir, pluginFalso(), semInstalled()).superpowers, 'presente (c)');
+    });
+    // plano B: sem env, a pasta vem do transcript_path
+    comAmbiente({}, () => {
+      assert.equal(coletar(dir, pluginFalso(), semInstalled({ transcriptPath: c.transcript })).superpowers, 'presente (c)');
+      assert.equal(coletar(dir, pluginFalso(), semInstalled()).superpowers, 'desconhecido', 'sem env e sem transcript: HOME/.claude vazio');
+    });
+  });
+  test('installed-plugins-env-precede: opts.installedPlugins e GABARITO_INSTALLED_PLUGINS vencem CLAUDE_CONFIG_DIR e o transcript', () => {
+    const c = contaCfg();
+    const dir = repoGit();
+    const sem = repo({ 'ip.json': JSON.stringify({ version: 2, plugins: { 'outro@x': [] } }) });
+    comAmbiente({ CLAUDE_CONFIG_DIR: c.raiz }, () => {
+      assert.equal(coletar(dir, pluginFalso(), semInstalled({ installedPlugins: join(sem, 'ip.json') })).superpowers, 'ausente (c)');
+    });
+    comAmbiente({ CLAUDE_CONFIG_DIR: c.raiz, GABARITO_INSTALLED_PLUGINS: join(sem, 'ip.json') }, () => {
+      assert.equal(coletar(dir, pluginFalso(), semInstalled({ transcriptPath: c.transcript })).superpowers, 'ausente (c)');
+    });
+  });
+  test('interpretarEntrada-transcript-path: transcript_path string vira transcriptPath; ausente, não-string e entrada vazia viram null', () => {
+    assert.equal(interpretarEntrada(JSON.stringify({ session_id: 's', transcript_path: '/a/b.jsonl' })).transcriptPath, '/a/b.jsonl');
+    assert.equal(interpretarEntrada(JSON.stringify({ session_id: 's' })).transcriptPath, null);
+    assert.equal(interpretarEntrada(JSON.stringify({ transcript_path: 7 })).transcriptPath, null);
+    assert.equal(interpretarEntrada('nao json').transcriptPath, null);
+    assert.equal(interpretarEntrada('[]').transcriptPath, null);
+  });
+  test('hook-repassa-transcript-path: --hook sem env lê a conta do transcript_path do stdin até o cartão', () => {
+    const c = contaCfg();
+    const dir = repoGit(CACHE_123);
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-')));
+    const e = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: '' };
+    delete e.GABARITO_INSTALLED_PLUGINS;
+    const rodarHook = (stdin) => spawnSync(process.execPath, [SCRIPT, '--hook', '--root', dir, '--plugin-root', pluginFalso(), '--agora', AGORA], { cwd: dir, input: JSON.stringify(stdin), encoding: 'utf8', env: e });
+    const com = rodarHook({ session_id: 's1', transcript_path: c.transcript });
+    assert.equal(com.status, 0, com.stderr);
+    assert.match(com.stdout, /superpowers presente \(c\)/);
+    const sem = rodarHook({ session_id: 's2' });
+    assert.doesNotMatch(sem.stdout, /superpowers presente/);
   });
   test('superpowers: presente (c) / ausente (c) / desconhecido, marcado (c) porque vem de arquivo local', () => {
     const com = repo({ 'ip.json': JSON.stringify({ version: 2, plugins: { 'superpowers@claude-plugins-official': [{ scope: 'user' }] } }) });

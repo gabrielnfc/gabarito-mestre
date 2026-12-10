@@ -67,7 +67,7 @@ Estas instruções são para você. Ao falar com o usuário, use frases curtas, 
    ```
    `oferecer:false` ou `ok:false`: pule, sem dizer nada. Senão mostre 1 linha por grupo com o número: entregas concluídas sem plano, planos no formato anterior (`planosLegados.padrao`, com os ambíguos), status fora do quadro (`statusFora`) e cards desatualizados (só listados: nenhum card é escrito). Pergunte por `AskUserQuestion`, com padrão `não` em 1º, se liga os planos antigos e quais status são terminais; rode o `--gravar` só com o escolhido (omita a flag do resto; os status de `--terminais` se somam aos terminais que já valem, o padrão ou a config, e entram pelo 1º termo) e mostre o `diff`. Sem `AskUserQuestion` (headless): rode só com `--dry-run` e não grave. Esta pergunta não é gravada como resposta do dono.
    **Tasks herdadas** (só se o dono disser que há entrega de antes do gabarito com tasks já feitas; fora do teto): lista `[{"task":"T1","origem":"commit:<sha>"|"pr:<n>"|"ledger:<arquivo>:<linha>"}]` em `<raiz>/.claude-tmp/herdadas.json`; rode `onboarding.mjs herdar --tasks --entrega "<ID>" --arquivo "<raiz>/.claude-tmp/herdadas.json" --root "<raiz>"`, MOSTRE cada task com origem e `estado` e só com o "sim" repita com `--gravar`. Tudo ou nada: 1 `recusada` e nada grava (mostre o `motivo`, corrija a lista); `ja_herdada` é pulada; task do `plano.json` é recusada (o loop a mede). Nunca invente origem.
-   Gravou? Faça agora duas ofertas, fora do teto de perguntas e uma de cada vez; sem `AskUserQuestion` (headless), nenhuma: consentimento não tem default. Cada uma devolve `{ok, oferecer, texto, opcoes, default}`; `oferecer:false` ou `ok:false`: pule, sem dizer nada.
+   Gravou? Faça agora três ofertas, fora do teto de perguntas e uma de cada vez; sem `AskUserQuestion` (headless), nenhuma: consentimento não tem default. Cada uma devolve `{ok, oferecer, texto, opcoes, default}`; `oferecer:false` ou `ok:false`: pule, sem dizer nada.
    1. **Foco** (chat mais limpo):
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" foco --root "<raiz>"
@@ -78,6 +78,7 @@ Estas instruções são para você. Ao falar com o usuário, use frases curtas, 
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" painel --root "<raiz>"
    ```
    Pergunte o `texto`, com os `rotulo` das `opcoes` (o padrão, ao lado da conversa, primeiro). Rode o mesmo comando com `--local lateral` ou `--local acima` no fim, conforme o `valor` escolhido, e mostre `frase`.
+   3. **Auto-update do plugin**, só depois do painel: rode `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" autoupdate --root "<raiz>"`. Pergunte o `texto`, com `não, obrigado` (o `default`) em 1º e `sim` em 2º. "sim": rode o mesmo comando com `--sim` no fim e mostre `frase` e `comoVoltar`. Ele só instrui: não grava settings, e você também não edita o `settings.json` do usuário.
 7. **Doctor** (sempre, também depois de erro). Ele acha a raiz do git a partir do diretório atual, então não precisa de `cd`:
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/harness-doctor.mjs" --explain

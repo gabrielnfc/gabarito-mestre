@@ -20,9 +20,9 @@
  * `custo.medicao` no diário (do mod ou de um disparo anterior deste hook: idempotente por `agent_id`).
  */
 import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
+import { dirConfigClaude } from '../lib/config-claude.mjs';
 import { git, raizPorFs } from '../lib/git.mjs';
 
 export const PASSO_MS = 40;
@@ -70,11 +70,11 @@ function dormir(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Dentro de `~/.claude/projects`? Compara realpaths com separador, para `projects-outro` não passar. */
+/** Dentro de `<pasta de config>/projects`? Compara realpaths com separador, para `projects-outro` não passar. */
 function caminhoValido(bruto) {
   if (typeof bruto !== 'string' || bruto === '' || bruto.includes('\0')) return null;
   try {
-    const raiz = realpathSync(join(homedir(), '.claude', 'projects'));
+    const raiz = realpathSync(join(dirConfigClaude(process.env, { transcriptPath: bruto }).dir, 'projects'));
     const real = realpathSync(bruto);
     if (!real.startsWith(raiz + sep)) return null;
     return statSync(real).isFile() ? real : null;

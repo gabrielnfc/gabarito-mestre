@@ -276,7 +276,7 @@ check "SKILL.md conformidade: fio condutor · contenda (R21) · Epic: PBIs" "gre
 echo "── pacote — versões, sem hooks em plugin.json, sem 77 testes, nomes da 1.0.1"
 v1=$(node -p "require('$P/.claude-plugin/plugin.json').version" 2>/dev/null)
 v3=$(node -p "require('$P/gates/package.json').version" 2>/dev/null)
-check "version plugin == gates == 2.5.0 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.5.0" ]' "versões divergem ou ≠ 2.5.0"
+check "version plugin == gates == 2.6.0 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.6.0" ]' "versões divergem ou ≠ 2.6.0"
 # GM-23 T12 (REQ-APV-1, M27): o CHANGELOG não tem `[Unreleased]` (o PR #44 o abria e derrubava o CI); a entrada da entrega entra na seção da versão, na T16
 check "CHANGELOG: sem seção [Unreleased]" '! grep -q "^## \\[Unreleased\\]" "$ROOT/CHANGELOG.md"' "CHANGELOG com seção [Unreleased]: a entrada entra na seção da versão"
 
@@ -321,6 +321,11 @@ D250=$(grep -E '^## \[2\.5\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //'
 RT250=$(date -j -f %Y-%m-%d "$D250" +%Y-%m-%d 2>/dev/null || date -d "$D250" +%Y-%m-%d 2>/dev/null)
 check "CHANGELOG: data da [2.5.0] é válida e não futura (achei '$D250')" '[ -n "'"$D250"'" ] && [ "'"$RT250"'" = "'"$D250"'" ] && ! [ "'"$D250"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
 check "CHANGELOG: [2.5.0] cita as issues #39 a #71 (#44 é PR e vai pelo número; a #39 pelo item 1; itens 2 a 5 pelas #68, #69, #70 e #71)" 'c250=$(sed -n "/^## \\[2\\.5\\.0\\]/,/^## \\[2\\.4\\.0\\]/p" "$ROOT/CHANGELOG.md"); r=0; for i in $(seq 39 71); do printf "%s" "$c250" | grep -qE "#$i([^0-9]|$)" || { echo "falta: #$i"; r=1; }; done; [ "${r:-0}" = 0 ]' "[2.5.0] sem citar alguma issue da entrega"
+# GM-24 T7 (REQ-VRS-1): a [2.6.0] é datada, vem acima da [2.5.0] e da [2.4.0], e a data é válida e não futura
+check "CHANGELOG: [2.6.0] datada e ordem [2.6.0] > [2.5.0] > [2.4.0] (GM-24)" 'grep -qE "^## \\[2\\.6\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.6\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.5\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.4\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.6.0] ausente, sem data ou fora da ordem"
+D260=$(grep -E '^## \[2\.6\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
+RT260=$(date -j -f %Y-%m-%d "$D260" +%Y-%m-%d 2>/dev/null || date -d "$D260" +%Y-%m-%d 2>/dev/null)
+check "CHANGELOG: data da [2.6.0] é válida e não futura (achei '$D260')" '[ -n "'"$D260"'" ] && [ "'"$RT260"'" = "'"$D260"'" ] && ! [ "'"$D260"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
 # GM-21 T11 (REQ-VRS-1): a [2.4.0] é datada, vem acima da [2.3.1] e da [2.3.0], aponta cada item do relato que corrige e declara os limites
 check "CHANGELOG: [2.4.0] datada e ordem [2.4.0] > [2.3.1] > [2.3.0] (GM-21, D-G56)" 'grep -qE "^## \\[2\\.4\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.4\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.3\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.3\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.4.0] ausente, sem data ou fora da ordem"
 D240=$(grep -E '^## \[2\.4\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
@@ -490,6 +495,27 @@ check "gates.md: subseção 'Migration de banco' dentro de 'Mutações prescrita
 check "gates.md: forma 1 (fonte única que o teste lê) e forma 2 (banco local e efêmero recriado, migrations reaplicadas)" 'grep -qF "fonte única" "$GT" && grep -qF "local e efêmero" "$GT" && grep -qF "reaplica as migrations" "$GT"' "gates.md sem a forma 1 ou sem a forma 2"
 check "gates.md: exemplo de teste que recria o banco local antes de rodar" 'grep -qF "npm run db:reset:test && npx vitest run" "$GT"' "exemplo do teste com recriação do banco ausente"
 check "gates.md: a regra central 'nunca banco de produção nem compartilhado' está escrita" 'grep -qF "nunca banco de produção nem compartilhado" "$GT"' "frase 'nunca banco de produção nem compartilhado' ausente"
+
+# ── GM-24 T6 (REQ-UPD-6, REQ-DOC-1): README "Atualizar o plugin" e limite real do cartão ──
+echo "── GM-24 T6: README atualiza o plugin; limite do cartão"
+RD="$ROOT/README.md"
+SEC_UPD=$(awk '/^## Atualizar o plugin/{d=1;print;next} /^## /{d=0} d' "$RD")
+check "readme-secao-atualizar: '## Atualizar o plugin' existe e cita --scope project, CLAUDE_CONFIG_DIR e GABARITO_AVISO_UPDATE=0" \
+  'grep -q "^## Atualizar o plugin" "$RD" && printf "%s" "$SEC_UPD" | grep -qF -- "--scope project" && printf "%s" "$SEC_UPD" | grep -qF CLAUDE_CONFIG_DIR && printf "%s" "$SEC_UPD" | grep -qF "GABARITO_AVISO_UPDATE=0"' "seção ausente ou sem um dos três termos"
+check "readme-secao-atualizar: frase central — auto-update não é prometido para --scope project; repita em cada pasta de config; reabra o CLI" \
+  'printf "%s" "$SEC_UPD" | grep -qF "não promete atualizar instalações \`--scope project\`" && printf "%s" "$SEC_UPD" | grep -qF "repita em cada pasta de config" && printf "%s" "$SEC_UPD" | grep -qF "reabra o CLI"' "frase central ausente"
+check "readme-secao-atualizar: --scope project vem antes da chave autoUpdate (comando 1º)" \
+  'a=$(printf "%s" "$SEC_UPD" | grep -nF -- "--scope project" | head -1 | cut -d: -f1); b=$(printf "%s" "$SEC_UPD" | grep -nF "autoUpdate" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' "ordem invertida"
+check "readme-secao-atualizar: chave autoUpdate e menu /plugin marcados 'efeito não medido'; sem FORCE_AUTOUPDATE_PLUGINS" \
+  'printf "%s" "$SEC_UPD" | grep -qF "efeito não medido" && ! grep -q FORCE_AUTOUPDATE_PLUGINS "$RD"' "marca ausente ou FORCE_AUTOUPDATE_PLUGINS citado"
+LIM_README=$(grep -oE "≤ [0-9.]+ caracteres" "$RD" | grep -oE "[0-9.]+" | tr -d . | sort -u | tr '\n' ' ')
+MAXR=$(grep -oE "LIMITE_CONTEXTO = [0-9]+" "$CS" | grep -oE '[0-9]+')
+check "readme-limite-cartao: TODAS as ocorrências de '≤ N caracteres' do README ($LIM_README) = LIMITE_CONTEXTO ($MAXR); nenhum 6.000 antigo" '[ -n "$LIM_README" ] && [ "$LIM_README" = "$MAXR " ] && ! grep -qF "6.000" "$RD"' "README diz [$LIM_README], cartao-sessao.mjs diz $MAXR"
+check "readme-limite-cartao: '(≈ 2.000 tokens)' ao lado do limite (REQ-DOC-1)" 'grep -qF "≤ 4.329 caracteres no total** (≈ 2.000 tokens)" "$RD"' "estimativa em tokens ausente"
+check "readme-secao-atualizar: nenhuma promessa positiva de atualizar sozinho (só a frase 'não promete')" '[ -z "$(printf "%s" "$SEC_UPD" | grep -iE "sozinh|automaticamente" | grep -vF "não promete")" ]' "frase promete atualização sozinha"
+check "readme-secao-atualizar: comandos fixam gabarito-mestre@gabarito-mestre --scope project e --scope user" 'printf "%s" "$SEC_UPD" | grep -qF "claude plugin update gabarito-mestre@gabarito-mestre --scope project" && printf "%s" "$SEC_UPD" | grep -qF "claude plugin update gabarito-mestre@gabarito-mestre --scope user"' "comando exato ausente"
+check "readme-secao-atualizar: aviso diz '1 GET por dia' e 'cache por máquina'" 'printf "%s" "$SEC_UPD" | grep -qF "1 GET por dia" && printf "%s" "$SEC_UPD" | grep -qF "cache por máquina"' "item (4) da spec não fixado"
+check "readme: installed_plugins.json é da pasta de config, não só ~/.claude" 'grep -qF "<pasta de config>/plugins/installed_plugins.json" "$RD"' "caminho fixo no README"
 
 echo "── $falhas falha(s)"
 [ "$falhas" -eq 0 ]

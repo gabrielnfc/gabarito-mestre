@@ -22,7 +22,8 @@ export const PATH_SEM_NODE = '/bin:/usr/bin:/usr/sbin:/sbin';
 export function cleanEnv(env = {}) {
   const e = { ...process.env };
   delete e.CLAUDE_PLUGIN_ROOT;
-  return { ...e, ...env };
+  // GM-24 T2: aviso de update desligado em todo teste de hook (sem rede); o chamador pode religar.
+  return { ...e, GABARITO_AVISO_UPDATE: '0', ...env };
 }
 // Roda um hook bash com cwd (o hook resolve a raiz a partir dele) e evento configurável.
 export function runAt(script, command, { cwd, env = {}, event = 'PreToolUse' } = {}) {

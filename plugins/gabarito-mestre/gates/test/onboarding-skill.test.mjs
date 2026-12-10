@@ -115,7 +115,7 @@ function violacoesSkill(texto) {
   const trocar = secao(texto, 'Trocar um item');
   for (const t of ['Fluxo', 'Trocar um item', 'Modo --vincular', 'Proibido']) if (!new RegExp(`^## ${t}`, 'm').test(texto)) v.push(`sem-secao: ${t}`);
   if (/^## Fase /im.test(texto)) v.push('secao-fase');
-  if (texto.split('\n').length > 140) v.push(`linhas: ${texto.split('\n').length} > 140`);
+  if (texto.split('\n').length > 141) v.push(`linhas: ${texto.split('\n').length} > 141`);
   // 3 fixas na ordem, ancoradas em `## Fluxo`
   const [a, b, c] = ['politica', 'autonomia', 'perfil'].map((n) => fluxo.indexOf(`\`${n}\``));
   if (!(a >= 0 && a < b && b < c)) v.push('fixas-fora-de-ordem');
@@ -168,6 +168,9 @@ function violacoesSkill(texto) {
   const iPainel = fluxo.indexOf('onboarding.mjs" painel --root');
   if (!(iGravar >= 0 && iFoco > iGravar)) v.push('foco-fora-de-lugar');
   if (!(iFoco >= 0 && iPainel > iFoco)) v.push('local-fora-de-lugar');
+  const iAutoupdate = fluxo.indexOf('onboarding.mjs" autoupdate --root');
+  if (!(iPainel >= 0 && iAutoupdate > iPainel)) v.push('autoupdate-fora-de-lugar');
+  if (!/três ofertas/.test(fluxo)) v.push('autoupdate-sem-tres-ofertas');
   if (!/fora do teto de perguntas/.test(fluxo)) v.push('ofertas-dentro-do-teto');
   if (!/foco[\s\S]{0,500}`--sim`/.test(fluxo)) v.push('foco-sem-sim');
   if (!/Gravou\?[^\n]*sem `AskUserQuestion` \(headless\), nenhuma: consentimento não tem default/.test(fluxo)) v.push('ofertas-sem-headless-nenhuma');
@@ -419,7 +422,7 @@ test('skill-contrato-do-fluxo', () => {
   assert.ok(violacoesSkill(planta(SKILL, 'Bash(cp:*)', 'Bash(claude mcp list:*), Bash(cp:*)')).includes('allowed-tools com claude mcp list'));
   assert.ok(violacoesSkill(planta(SKILL, 'AskUserQuestion', 'AskUserQuestion, mcp__x__y')).includes('allowed-tools com mcp__'));
   assert.ok(violacoesSkill(`${SKILL}${'x\n'.repeat(60)}`).some((x) => x.startsWith('linhas:')));
-  assert.ok(SKILL.split('\n').length <= 140, `SKILL.md tem ${SKILL.split('\n').length} linhas`);
+  assert.ok(SKILL.split('\n').length <= 141, `SKILL.md tem ${SKILL.split('\n').length} linhas`);
   assert.ok(violacoesSkill(SKILL.replace('## Proibido', '## Outra')).includes('sem-secao: Proibido'));
 });
 
