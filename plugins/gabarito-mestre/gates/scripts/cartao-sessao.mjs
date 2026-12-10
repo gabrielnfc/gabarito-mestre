@@ -26,7 +26,6 @@ import { lerJson, lerGuarda, idPadraoDe } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
-import { avaliarUpdate } from './aviso-update.mjs';
 
 export const MAX_LINHAS = 40;
 /**
@@ -206,6 +205,10 @@ export function temOnboarding(raiz) {
   try { return guardaTemOnboarding ? guardaTemOnboarding(raiz) === true : false; } catch { return false; }
 }
 
+// Import dinâmico: cópias parciais de `scripts/` (testes do stop-loop, instalação quebrada) sem `aviso-update.mjs` ainda geram o cartão, sem aviso.
+let avaliarUpdate = null;
+try { avaliarUpdate = (await import('./aviso-update.mjs')).avaliarUpdate; } catch { /* sem o módulo: sem aviso */ }
+
 export function coletar(cwd, pluginRoot, opts = {}) {
   const agora = opts.agora ? Date.parse(opts.agora) : Date.now();
   const root = resolverRaiz(cwd);
@@ -213,7 +216,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
   // GM-24 REQ-UPD-3: o plugin atrás da release não depende do repo, então a conta vem antes do `return` sem onboarding. Nunca espera rede.
   let aviso = null;
   try {
-    const r = avaliarUpdate({ pluginRoot, cwd, agora, env: process.env, renovar: true, spawner: opts.spawner, installedPlugins: opts.installedPlugins, transcriptPath: opts.transcriptPath });
+    const r = avaliarUpdate === null ? { estado: 'nao-conferido' } : avaliarUpdate({ pluginRoot, cwd, agora, env: process.env, renovar: true, spawner: opts.spawner, installedPlugins: opts.installedPlugins, transcriptPath: opts.transcriptPath });
     if (r.estado === 'atras' && typeof r.comando === 'string') aviso = { emUso: r.emUso, ultima: r.ultima, comando: r.comando, ondeRodar: r.ondeRodar, configIncerta: r.configIncerta };
   } catch { aviso = null; }
   const base = { agora, root, semOnboarding: false, configInvalido: raw === undefined, aviso };
