@@ -2,7 +2,7 @@
 
 Iniciativa: não vinculado · Epic: não vinculado (regra da GM-19, D-G39, herdada) · PBI: GM-25 (Enabler) · Versão: **2.7.0 (REQ-VRS-1)** · Data: 2026-12-10 · Base: `next` 5a0c9172 (plugin 2.6.0) · Branch: `enabler/GM-25-autoupdate-ligado`
 
-**STATUS: r2. Aplica o parecer r1 da Sombra (`.claude-tmp/gm25/sombra-spec-r1.md`, REPROVADO com 0 BLOCKER, 3 MAJOR e 9 MINOR): MAJOR-1 a MAJOR-3 e os MINOR m1, m2, m3, m4, m7 e m9 entraram; m5, m6 e m8 vão para "MINOR → backlog". Nada foi executado. Falta a T0 (Q1 e Q4) e a rodada 2 da Sombra.**
+**STATUS: r3. Aplica o parecer r2 da Sombra (`.claude-tmp/gm25/sombra-spec-r2.md`, REPROVADO com 0 BLOCKER, 1 MAJOR e 5 MINOR): a MAJOR-1 e os MINOR m1 a m5 entraram. A r2 tinha aplicado o parecer r1 (`.claude-tmp/gm25/sombra-spec-r1.md`): MAJOR-1 a MAJOR-3 e os MINOR m1, m2, m3, m4, m7 e m9; m5, m6 e m8 da r1 estão em "MINOR → backlog". Nada foi executado. Falta a T0 (Q1 e Q4).**
 - **O que o sistema faz hoje:** a tabela "Fatos medidos".
 - **O que está escrito que fará:** tudo a partir de "Decisões do dono".
 
@@ -32,6 +32,7 @@ Spike: marketplace local `gm-teste-au`, plugin `gm-teste` 1.0.0 → 1.0.1 → 1.
 | F10 | Precedente de escrita: `onboarding-foco.mjs` lê JSON estrito (`lerSettings`), faz merge de chave, preserva a indentação e grava por tmp + `rename`; falha fecha | `gates/scripts/onboarding-foco.mjs:35-52`, `:65-69`, `:91-101` | (a, lido) |
 | F11 | A skill diz que o `--sim` "só instrui" e proíbe editar o `settings.json` do usuário. O README diz "efeito não medido", e o `texto.test.sh` exige essa marca e proíbe `FORCE_AUTOUPDATE_PLUGINS` no README | `skills/gabarito-instalar/SKILL.md:81`; `README.md:66`; `scripts/test/texto.test.sh:509-510` | (a, lido) |
 | F12 | Num Bash de subagent desta sessão (aberta com `CLAUDE_CONFIG_DIR`), a variável chega ao comando | `echo "${CLAUDE_CONFIG_DIR:-<ausente>}"` ⇒ caminho da 2ª pasta de config | (a, medido) |
+| F14 | O `installPath` é compartilhado por versão **dentro de uma conta**, entre os escopos user e project (conta 2: 10 entradas e 2 `installPath`; conta padrão: 5 entradas e 1 `installPath`). Cada pasta de config tem o próprio cache, `<pasta>/plugins/cache/<m>/<p>/<v>` (`marker.log:2`) | spec GM-24, F7; `marker.log:2` | (b, medido na GM-24) |
 | F13 | Versão: `.claude-plugin/plugin.json:4` e `gates/package.json:3` em 2.6.0, fixados por `gates/test/package.test.mjs:49-50` e `scripts/test/texto.test.sh:279`; CHANGELOG com ordem conferida em `texto.test.sh:324-328` | leitura | (a, lido) |
 
 Não medido: (i) usuário padrão, **sem** `DISABLE_AUTOUPDATER` (esperado igual ao F3, (b)) ⇒ T0-Q4; (ii) chave só no settings do projeto (F7) ⇒ fora de escopo; (iii) `extraKnownMarketplaces.<m>` com **só** `autoUpdate`, sem `source`, quando o marketplace veio de `claude plugin marketplace add` ⇒ T0-Q1; (iv) o que o toggle do menu `/plugin` grava ⇒ cortado (Sombra r1, m9: quem ligou pelo `/plugin` e ouve a oferta de novo só regrava `true`, o que é inofensivo).
@@ -69,17 +70,21 @@ Regras transversais (iguais às da GM-24): fixtures genéricas (`gabarito-mestre
   - todo teste que chama `ligarAutoupdate` ou a CLI com `--sim` passa `env` explícito, sem herdar `CLAUDE_CONFIG_DIR`, e usa `HOME` temporário (`comHome`);
   - o `spawnSync` dos casos "sem env" faz `delete env.CLAUDE_CONFIG_DIR` depois do `...process.env`;
   - todo resultado é afirmado com `r.arquivo.startsWith(realpathSync(tmpdir()))`, também quando `gravado: false` e `arquivo` vier preenchido;
-  - mutação MT-a: tirar o `env` de um teste ⇒ cai o assert do `tmpdir`.
+  - **hermético no nível do processo (Sombra r2, MAJOR-1):** no topo do arquivo de teste, **antes** de importar o módulo, `delete process.env.CLAUDE_CONFIG_DIR` e `process.env.HOME = <tmp>`. Assim, um caminho que esqueça o `env` cai em pasta temporária, nunca na real;
+  - o revisor roda as mutações com `env -u CLAUDE_CONFIG_DIR HOME=<tmp> …`;
+  - mutação MT-a: tirar o `env` de um teste ⇒ o código cai no `HOME` temporário, sem instalação, devolve `gravado: false` e cai o assert do `tmpdir`, sem dano.
 
 **REQ-AU-1 O "sim" liga o auto-update (D-25-1).** `gates/scripts/onboarding-autoupdate.mjs` (nova `ligarAutoupdate` no lugar de `instruirAutoupdate`); `gates/scripts/onboarding.mjs:1010-1011` (despacho).
 - **Pasta certa (Sombra r1, MAJOR-1).** A prova fica **dentro do módulo**, e `dirConfigClaude` não muda (cartão, doctor e `uso-subagent` seguem iguais). A pasta é certa quando vale (1) ou (2):
   1. `dirConfigClaude().certo === true` (env `CLAUDE_CONFIG_DIR` válido);
-  2. sem env, o `HOME/.claude/plugins/installed_plugins.json` tem uma entrada do plugin cujo `realpath(installPath)` é igual a `realpath(pluginRoot)`. A CLI roda do cache dessa pasta, então foi ela que carregou o plugin. `contexto()` já calcula isso: `uso !== null` com `config.dir = HOME/.claude`.
+  2. sem env, o `HOME/.claude/plugins/installed_plugins.json` tem uma entrada do plugin cujo `realpath(installPath)` é igual a `realpath(pluginRoot)`, **e** `realpath(pluginRoot)` fica sob `realpath(HOME/.claude)/plugins/` (Sombra r2, m2: fecha o caso de cache compartilhado por `CLAUDE_CODE_PLUGIN_CACHE_DIR`, que o binário conhece e não foi medido). A CLI roda do cache dessa pasta, então foi ela que carregou o plugin (F14). `contexto()` já calcula a 1ª parte: `uso !== null` com `config.dir = HOME/.claude`.
+
+  **Nos 2 caminhos, grava só com `uso !== null`** (instalação identificada na pasta), e o marketplace vem só do `uso` (Sombra r2, MAJOR-1). O fallback `marketplace ?? 'gabarito-mestre'` de hoje (`onboarding-autoupdate.mjs:54`) não vale para gravar: sem `uso`, só instrui.
 
   Sem correspondência (2ª conta sem env, `--plugin-dir`), não grava e devolve a instrução, com o texto medido (D-25-2).
 - **O quê:** a forma depende da T0-Q1. CONFIRMADA ⇒ só `extraKnownMarketplaces.<m>.autoUpdate: true`. REFUTADA ou inconclusiva ⇒ a forma medida no spike: `{ source, autoUpdate: true }`, com `source` copiado literalmente da entrada `<m>` do `plugins/known_marketplaces.json` (só leitura). A cópia literal é igual ao `source` do known, que o binário compara (`strings.txt:161470`, (b)). Entrada já presente em `extraKnownMarketplaces.<m>` ⇒ só `autoUpdate` muda, e o `source` dela fica. Sem `source` legível ⇒ não grava e instrui.
 - **Como (Sombra r1, MAJOR-2):** merge de chave que preserva as outras chaves e a indentação. Settings ilegível, com comentário ou que não é objeto ⇒ nada gravado, instrução com `motivo: 'settings_ilegivel'`. Arquivo ausente ⇒ criado só com a chave. Escrita:
-  - alvo existente ⇒ `realpath` dele (o `settings.json` pode ser symlink para dotfiles);
+  - alvo existente ⇒ `realpath` dele (o `settings.json` pode ser symlink para dotfiles). Symlink pendente (o `realpath` lança) ⇒ não grava, instrui, `motivo: 'settings_ilegivel'` (Sombra r2, m4);
   - tmp no `dirname` do alvo real, `chmod` com o `mode` do alvo antes do `rename`, e `rename` sobre o alvo real. Assim o link segue link, e o modo (ex.: 0600) se mantém.
 - **Idempotente:** já `true` ⇒ `oferecer: false` na oferta, e `--sim` não escreve (bytes e mtime iguais), `gravado: false`.
 - **`false` explícito:** a oferta continua (`oferecer: true`) e o `texto` diz que hoje está desligado de propósito. Só o `--sim` troca para `true`.
@@ -90,10 +95,14 @@ Regras transversais (iguais às da GM-24): fixtures genéricas (`gabarito-mestre
   - a chave não existia, mas a entrada sim ⇒ "apague `autoUpdate`";
   - a entrada `extraKnownMarketplaces.<m>` foi **criada** por nós ⇒ "apague `extraKnownMarketplaces.<m>`". Uma entrada com `source` declara o marketplace na conta e pode re-adicioná-lo depois que o usuário o remove.
 - Reproduz: `autoupdate-sim-grava-a-chave`, `autoupdate-false-explicito-so-com-sim`, `autoupdate-sim-idempotente`, `autoupdate-sim-cria-settings-ausente`, `conta-padrao-com-instalacao-provada-grava`, `autoupdate-sim-preserva-symlink` (o `lstat` segue symlink e o alvo tem a chave), `autoupdate-sim-preserva-modo`, `autoupdate-como-voltar-entrada-criada`.
+- Fixture de `conta-padrao-com-instalacao-provada-grava` (Sombra r2, m3): o `installPath` do `installed_plugins.json` é um **symlink** para o `pluginRoot`, que fica sob `<tmp>/home/.claude/plugins/`. Sem o `realpath`, a comparação textual falha.
 - Regressão:
   - `autoupdate-preserva-outras-chaves` (agora depois de gravar, com troca de valor);
   - `autoupdate-config-incerta-so-instrui`;
   - `conta-padrao-sem-instalacao-nao-grava`;
+  - `autoupdate-env-sem-instalacao-nao-grava` (env válido e `installed_plugins.json` sem o plugin; `known_marketplaces.json` com `gabarito-mestre` legível);
+  - `conta-padrao-plugin-fora-da-pasta-nao-grava` (o `installPath` casa, mas o `pluginRoot` fica fora de `HOME/.claude/plugins/`);
+  - `autoupdate-settings-symlink-pendente-nao-grava`;
   - `autoupdate-sem-sim-nada-grava`;
   - `autoupdate-settings-invalido-nada-grava`;
   - `autoupdate-nao-toca-known-marketplaces`;
@@ -117,7 +126,10 @@ Regras transversais (iguais às da GM-24): fixtures genéricas (`gabarito-mestre
   - MA1-i (sem `source`, grava só `autoUpdate`) ⇒ cai `sem-source-nao-grava`;
   - MA1-j (sobrescreve o `source` existente) ⇒ cai `entrada-existente-mantem-source`;
   - MA1-k (erro de leitura vira `{}` e grava) ⇒ cai `settings-invalido-nada-grava`;
-  - MA1-l (`false` ⇒ `oferecer: false`) ⇒ cai `false-explicito-segue-oferecendo`.
+  - MA1-l (`false` ⇒ `oferecer: false`) ⇒ cai `false-explicito-segue-oferecendo`;
+  - MA1-m (fallback `'gabarito-mestre'` quando `uso === null`) ⇒ cai `env-sem-instalacao-nao-grava`;
+  - MA1-n (dispensa a checagem "sob `HOME/.claude/plugins/`") ⇒ cai `plugin-fora-da-pasta-nao-grava`;
+  - MA1-o (`comoVoltar` sempre "volte para false") ⇒ cai `como-voltar-entrada-criada` (Sombra r2, m5).
 - P9: `onboarding.mjs autoupdate --sim` real com `CLAUDE_CONFIG_DIR=<tmp>/cfg-b` ⇒ `settings.json` relido pelo mesmo leitor da oferta ⇒ `oferecer: false`.
 
 **REQ-AU-2 A skill passa a ligar (D-25-1).** `skills/gabarito-instalar/SKILL.md:81`.
@@ -195,7 +207,7 @@ T0 ⇒ emenda com as variantes ⇒ aprovação da Sombra ⇒ ondas ⇒ PR `enabl
 
 Da Sombra r1, para a T3 levar a `docs/backlog.md` (o plano pode absorver):
 - **m5:** `autoUpdate: false` em managed settings vence a chave do usuário (`strings.txt:165173`). Falta 1 frase no README e na `frase`: "política da organização pode desligar".
-- **m6 (P19):** faltam em "Fixam o antigo" `onboarding-autoupdate.test.mjs:39`/`:46` (o `texto` muda) e `:88` (o `settings-invalido` chama `instruirAutoupdate`). O `export` de `lerSettings` já está no escopo da T1.
+- **m6 (P19; atualizado pela Sombra r2, m1):** os testes da oferta e do `settings-invalido` (hoje `:39`/`:46` e `:88`) mudam de nome e de função na T1. A T1 cobre o P19 deles. O `export` de `lerSettings` já está no escopo da T1.
 - **m8:** "nada em headless" vive só na skill; o `--sim` da CLI não confere. Fica registrado como decisão (igual à GM-24), não como garantia de código.
 
 ## Pendências
