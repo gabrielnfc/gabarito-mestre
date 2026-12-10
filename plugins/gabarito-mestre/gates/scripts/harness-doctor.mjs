@@ -512,7 +512,10 @@ function escoposDePbiNoLog(root, ref) {
 
 /** Import dinâmico: cópia parcial do doctor (sem `aviso-update.mjs` ou `lib/config-claude.mjs`) não cai; o item vira "não conferido". */
 let aviso = null;
-try { aviso = await import('./aviso-update.mjs'); } catch { /* cópia parcial */ }
+let avisoErro = null; // null = ausente nesta cópia; string = a ferramenta existe mas não carregou
+try { aviso = await import('./aviso-update.mjs'); } catch (e) {
+  if (e?.code !== 'ERR_MODULE_NOT_FOUND') avisoErro = String(e?.code ?? e?.name ?? 'Error').slice(0, 60).replace(/[^\w .:-]/g, '?');
+}
 
 /** Quantas outras instalações o item lista na evidência. */
 const MAX_OUTRAS_INSTALACOES = 3;
@@ -522,11 +525,14 @@ const MAX_OUTRAS_INSTALACOES = 3;
  * `overrides.pluginRoot` e `overrides.agora` existem para teste. Não conferir nunca acusa: `found: true` com o motivo.
  */
 function detectarPluginAtras(ix, cfg) {
-  if (aviso === null) return { found: true, evidence: 'não conferido: ferramenta de aviso ausente nesta cópia' };
+  if (aviso === null) {
+    return { found: true, evidence: avisoErro === null ? 'não conferido: ferramenta de aviso ausente nesta cópia' : `não conferido: ferramenta de aviso com erro: ${avisoErro}` };
+  }
   const { avaliarUpdate, instalacaoEmUso, instalacoesAtras, raizesDoProjeto } = aviso;
-  const env = cfg.env ?? process.env;
-  const pluginRoot = cfg.pluginRoot ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-  const agora = cfg.agora ?? Date.now();
+  const ov = cfg.avisoOverrides ?? {}; // só do `overrides` do run: chave homônima no harness.config.json do repo não vale
+  const env = ov.env ?? process.env;
+  const pluginRoot = ov.pluginRoot ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const agora = ov.agora ?? Date.now();
   const a = avaliarUpdate({ pluginRoot, cwd: ix.root, agora, env, renovar: false });
   if (a.estado === 'nao-conferido') return { found: true, evidence: `não conferido: ${a.motivo}` };
   if (a.estado === 'em-dia') return { found: true, evidence: `em uso ${a.emUso} · última ${a.ultima}` };
@@ -1638,7 +1644,8 @@ export function run(root = process.cwd(), overrides = {}) {
       configInvalido = true; // fail-open declarado: checagens de config ficam FALTA, nunca stack trace
     }
   }
-  const cfg = { ...DEFAULTS, ...fileCfg, ...overrides, configInvalido };
+  const { env: ovEnv, pluginRoot: ovRaiz, agora: ovAgora } = overrides;
+  const cfg = { ...DEFAULTS, ...fileCfg, ...overrides, configInvalido, avisoOverrides: { env: ovEnv, pluginRoot: ovRaiz, agora: ovAgora } };
 
   const ix = createIndex(root, cfg, visiveis);
   const attest = loadAttest(ix, cfg);

@@ -12,7 +12,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -274,4 +274,29 @@ test('doctor-json-sobre-renovar-real (P9)', async () => {
   assert.equal(r.found, false, JSON.stringify(r));
   assert.match(r.evidence, /última 99\.0\.0/);
   assert.match(r.fix, /claude plugin update gabarito-mestre@gabarito-mestre --scope user/);
+});
+
+test('doctor-erro-de-carga-nao-vira-ausente', () => {
+  // cópia do doctor com aviso-update.mjs quebrado (SyntaxError): rótulo próprio, nunca "ausente"
+  const plug = tmp('copia');
+  const orig = dirname(SCRIPT);
+  mkdirSync(join(plug, 'scripts'), { recursive: true });
+  mkdirSync(join(plug, 'lib'), { recursive: true });
+  for (const f of ['harness-doctor.mjs', 'versionamento-check.mjs', 'db-template.mjs']) copyFileSync(join(orig, f), join(plug, 'scripts', f));
+  for (const f of ['cli', 'config', 'git', 'datas', 'config-claude']) copyFileSync(join(orig, '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
+  writeFileSync(join(plug, 'scripts', 'aviso-update.mjs'), 'export const x = ;\n');
+  const r = spawnSync(process.execPath, [join(plug, 'scripts', 'harness-doctor.mjs'), '--json'], { cwd: repo({ 'AGENTS.md': agents(0) }), encoding: 'utf8', timeout: 20000, env: { PATH: process.env.PATH } });
+  assert.equal(r.status === 0 || r.status === 1, true, r.stderr);
+  const it = JSON.parse(r.stdout).resultados.find((x) => x.id === ID);
+  assert.equal(it.found, true);
+  assert.equal(it.evidence, 'não conferido: ferramenta de aviso com erro: SyntaxError');
+});
+
+test('doctor-env-pluginroot-agora-so-do-override', () => {
+  // chaves homônimas no harness.config.json do repo não viram override do item
+  const m = mundo();
+  writeFileSync(join(m.raiz, 'harness.config.json'), JSON.stringify({ env: {}, pluginRoot: join(m.base, 'nao-existe'), agora: 0 }));
+  const r = item(m.doctor());
+  assert.equal(r.found, false);
+  assert.match(r.evidence, /^em uso 2\.5\.0 · última 2\.6\.0 \(cache de 3 h\)/);
 });
