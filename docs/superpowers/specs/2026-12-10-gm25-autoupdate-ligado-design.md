@@ -2,7 +2,7 @@
 
 Iniciativa: não vinculado · Epic: não vinculado (regra da GM-19, D-G39, herdada) · PBI: GM-25 (Enabler) · Versão: **2.7.0 (REQ-VRS-1)** · Data: 2026-12-10 · Base: `next` 5a0c9172 (plugin 2.6.0) · Branch: `enabler/GM-25-autoupdate-ligado`
 
-**STATUS: r1. Nada foi executado. Falta a T0 (Q1 a Q4) e a aprovação da Sombra.**
+**STATUS: r2. Aplica o parecer r1 da Sombra (`.claude-tmp/gm25/sombra-spec-r1.md`, REPROVADO com 0 BLOCKER, 3 MAJOR e 9 MINOR): MAJOR-1 a MAJOR-3 e os MINOR m1, m2, m3, m4, m7 e m9 entraram; m5, m6 e m8 vão para "MINOR → backlog". Nada foi executado. Falta a T0 (Q1 e Q4) e a rodada 2 da Sombra.**
 - **O que o sistema faz hoje:** a tabela "Fatos medidos".
 - **O que está escrito que fará:** tudo a partir de "Decisões do dono".
 
@@ -34,7 +34,9 @@ Spike: marketplace local `gm-teste-au`, plugin `gm-teste` 1.0.0 → 1.0.1 → 1.
 | F12 | Num Bash de subagent desta sessão (aberta com `CLAUDE_CONFIG_DIR`), a variável chega ao comando | `echo "${CLAUDE_CONFIG_DIR:-<ausente>}"` ⇒ caminho da 2ª pasta de config | (a, medido) |
 | F13 | Versão: `.claude-plugin/plugin.json:4` e `gates/package.json:3` em 2.6.0, fixados por `gates/test/package.test.mjs:49-50` e `scripts/test/texto.test.sh:279`; CHANGELOG com ordem conferida em `texto.test.sh:324-328` | leitura | (a, lido) |
 
-Não medido (vai à T0): (i) usuário padrão, **sem** `DISABLE_AUTOUPDATER` (esperado igual ao F3, (b)); (ii) chave só no settings do projeto (F7); (iii) `extraKnownMarketplaces.<m>` com **só** `autoUpdate`, sem `source`, quando o marketplace veio de `claude plugin marketplace add`; (iv) o que o toggle do menu `/plugin` grava.
+Não medido: (i) usuário padrão, **sem** `DISABLE_AUTOUPDATER` (esperado igual ao F3, (b)) ⇒ T0-Q4; (ii) chave só no settings do projeto (F7) ⇒ fora de escopo; (iii) `extraKnownMarketplaces.<m>` com **só** `autoUpdate`, sem `source`, quando o marketplace veio de `claude plugin marketplace add` ⇒ T0-Q1; (iv) o que o toggle do menu `/plugin` grava ⇒ cortado (Sombra r1, m9: quem ligou pelo `/plugin` e ouve a oferta de novo só regrava `true`, o que é inofensivo).
+
+Lido pela Sombra r1 (não reconferido aqui): o binário tem "Invalid marketplace entry was ignored" (`strings.txt:150447`) e "its source doesn't match its extraKnownMarketplaces entry" (`:161470`) (b).
 
 ## Decisões do dono (2026-12-10; não reabrir sem fato novo)
 
@@ -63,18 +65,59 @@ Não medido (vai à T0): (i) usuário padrão, **sem** `DISABLE_AUTOUPDATER` (es
 ## Requisitos
 
 Regras transversais (iguais às da GM-24): fixtures genéricas (`gabarito-mestre@gabarito-mestre`, `<tmp>/cfg-b`); testes em 2 grupos, **reproduz** e **regressão** (P15); **P19** "Fixam o antigo"; **P9** 1 teste pelo adaptador real.
+- **Isolamento do `--sim` (Sombra r1, MAJOR-3).** Agora o `--sim` grava, e a sessão de dev tem `CLAUDE_CONFIG_DIR` apontando para a pasta real (F12). Regras:
+  - todo teste que chama `ligarAutoupdate` ou a CLI com `--sim` passa `env` explícito, sem herdar `CLAUDE_CONFIG_DIR`, e usa `HOME` temporário (`comHome`);
+  - o `spawnSync` dos casos "sem env" faz `delete env.CLAUDE_CONFIG_DIR` depois do `...process.env`;
+  - todo resultado é afirmado com `r.arquivo.startsWith(realpathSync(tmpdir()))`, também quando `gravado: false` e `arquivo` vier preenchido;
+  - mutação MT-a: tirar o `env` de um teste ⇒ cai o assert do `tmpdir`.
 
 **REQ-AU-1 O "sim" liga o auto-update (D-25-1).** `gates/scripts/onboarding-autoupdate.mjs` (nova `ligarAutoupdate` no lugar de `instruirAutoupdate`); `gates/scripts/onboarding.mjs:1010-1011` (despacho).
-- **Onde:** `join(dirConfigClaude().dir, 'settings.json')`, só com `certo: true`. Com `certo: false` (F9), não grava e devolve a instrução de hoje, com o texto medido (D-25-2). A regra para a conta padrão depende da T0-Q3.
-- **O quê:** a forma depende da T0-Q1. CONFIRMADA ⇒ só `extraKnownMarketplaces.<m>.autoUpdate: true`. REFUTADA ou inconclusiva ⇒ a forma medida no spike: `{ source, autoUpdate: true }`, com `source` copiado literalmente da entrada `<m>` do `plugins/known_marketplaces.json` (só leitura). Entrada já presente em `extraKnownMarketplaces.<m>` ⇒ só `autoUpdate` muda; o `source` dela fica. Sem `source` legível ⇒ não grava e instrui.
-- **Como:** merge de chave, preservando todas as outras chaves e a indentação, por tmp + `rename` (precedente F10). Settings ilegível, com comentário ou que não é objeto ⇒ nada gravado, instrução com `motivo: 'settings_ilegivel'`. Arquivo ausente ⇒ criado só com a chave.
+- **Pasta certa (Sombra r1, MAJOR-1).** A prova fica **dentro do módulo**, e `dirConfigClaude` não muda (cartão, doctor e `uso-subagent` seguem iguais). A pasta é certa quando vale (1) ou (2):
+  1. `dirConfigClaude().certo === true` (env `CLAUDE_CONFIG_DIR` válido);
+  2. sem env, o `HOME/.claude/plugins/installed_plugins.json` tem uma entrada do plugin cujo `realpath(installPath)` é igual a `realpath(pluginRoot)`. A CLI roda do cache dessa pasta, então foi ela que carregou o plugin. `contexto()` já calcula isso: `uso !== null` com `config.dir = HOME/.claude`.
+
+  Sem correspondência (2ª conta sem env, `--plugin-dir`), não grava e devolve a instrução, com o texto medido (D-25-2).
+- **O quê:** a forma depende da T0-Q1. CONFIRMADA ⇒ só `extraKnownMarketplaces.<m>.autoUpdate: true`. REFUTADA ou inconclusiva ⇒ a forma medida no spike: `{ source, autoUpdate: true }`, com `source` copiado literalmente da entrada `<m>` do `plugins/known_marketplaces.json` (só leitura). A cópia literal é igual ao `source` do known, que o binário compara (`strings.txt:161470`, (b)). Entrada já presente em `extraKnownMarketplaces.<m>` ⇒ só `autoUpdate` muda, e o `source` dela fica. Sem `source` legível ⇒ não grava e instrui.
+- **Como (Sombra r1, MAJOR-2):** merge de chave que preserva as outras chaves e a indentação. Settings ilegível, com comentário ou que não é objeto ⇒ nada gravado, instrução com `motivo: 'settings_ilegivel'`. Arquivo ausente ⇒ criado só com a chave. Escrita:
+  - alvo existente ⇒ `realpath` dele (o `settings.json` pode ser symlink para dotfiles);
+  - tmp no `dirname` do alvo real, `chmod` com o `mode` do alvo antes do `rename`, e `rename` sobre o alvo real. Assim o link segue link, e o modo (ex.: 0600) se mantém.
 - **Idempotente:** já `true` ⇒ `oferecer: false` na oferta, e `--sim` não escreve (bytes e mtime iguais), `gravado: false`.
-- **`false` explícito:** a oferta continua (`oferecer: true`) e o `texto` diz que hoje está desligado de propósito. Só o `--sim` troca para `true`, e o `comoVoltar` diz "volte para false".
-- **"Já ligado":** pela chave no settings. Também pelo `known_marketplaces.json` só se a T0-Q2 mostrar que o toggle do `/plugin` grava só lá.
+- **`false` explícito:** a oferta continua (`oferecer: true`) e o `texto` diz que hoje está desligado de propósito. Só o `--sim` troca para `true`.
+- **"Já ligado":** só pela chave no `settings.json` (m9).
 - **Saída do `--sim`:** `{ ok, gravado, arquivo, chave, anterior, frase, comoVoltar }`. A `frase` diz o arquivo e a chave que mudaram, o que vale (D-25-2: user e project, sessão interativa, entra na próxima sessão ou após `/reload-plugins`) e "repita em cada pasta de config que você usa".
-- Reproduz: `autoupdate-sim-grava-a-chave`, `autoupdate-false-explicito-so-com-sim`, `autoupdate-sim-idempotente`, `autoupdate-sim-cria-settings-ausente`. Regressão: `autoupdate-preserva-outras-chaves` (agora depois de gravar, com troca de valor), `autoupdate-config-incerta-so-instrui`, `autoupdate-sem-sim-nada-grava`, `autoupdate-settings-invalido-nada-grava`, `autoupdate-nao-toca-known-marketplaces`.
-- Fixam o antigo (`gates/test/onboarding-autoupdate.test.mjs`): `:50` (`autoupdate-sim-so-instrui` vira `…-grava-a-chave`); `:61-62` (o `texto` segue sem `FORCE_AUTOUPDATE_PLUGINS`; a `frase` pode citá-lo); `:115` (`conta-padrao-nao-grava`: fica, salvo T0-Q3 CONFIRMADA); `:124` (P9 da CLI: `--sim` passa a gravar).
-- Mutações: MA1-a (grava com `certo: false`) ⇒ cai `config-incerta-so-instrui`. MA1-b (grava o objeto novo em vez do merge) ⇒ cai `preserva-outras-chaves`. MA1-c (`ofertaAutoupdate` grava) ⇒ cai `sem-sim-nada-grava`. MA1-d (reescreve quando já `true`) ⇒ cai `sim-idempotente`. MA1-e (escreve no `known_marketplaces.json`) ⇒ cai `nao-toca-known-marketplaces`.
+- **`comoVoltar` (Sombra r1, m3):** depende do `anterior`:
+  - era `false` ⇒ "volte `autoUpdate` para false";
+  - a chave não existia, mas a entrada sim ⇒ "apague `autoUpdate`";
+  - a entrada `extraKnownMarketplaces.<m>` foi **criada** por nós ⇒ "apague `extraKnownMarketplaces.<m>`". Uma entrada com `source` declara o marketplace na conta e pode re-adicioná-lo depois que o usuário o remove.
+- Reproduz: `autoupdate-sim-grava-a-chave`, `autoupdate-false-explicito-so-com-sim`, `autoupdate-sim-idempotente`, `autoupdate-sim-cria-settings-ausente`, `conta-padrao-com-instalacao-provada-grava`, `autoupdate-sim-preserva-symlink` (o `lstat` segue symlink e o alvo tem a chave), `autoupdate-sim-preserva-modo`, `autoupdate-como-voltar-entrada-criada`.
+- Regressão:
+  - `autoupdate-preserva-outras-chaves` (agora depois de gravar, com troca de valor);
+  - `autoupdate-config-incerta-so-instrui`;
+  - `conta-padrao-sem-instalacao-nao-grava`;
+  - `autoupdate-sem-sim-nada-grava`;
+  - `autoupdate-settings-invalido-nada-grava`;
+  - `autoupdate-nao-toca-known-marketplaces`;
+  - `autoupdate-sem-source-nao-grava`;
+  - `autoupdate-entrada-existente-mantem-source`;
+  - `autoupdate-false-explicito-segue-oferecendo`.
+- Fixam o antigo (`gates/test/onboarding-autoupdate.test.mjs`):
+  - `:50`: `autoupdate-sim-so-instrui` vira `…-grava-a-chave`;
+  - `:61-62`: o `texto` segue sem `FORCE_AUTOUPDATE_PLUGINS`; a `frase` pode citá-lo;
+  - `:115`: `conta-padrao-nao-grava` é **invertido** e vira `conta-padrao-com-instalacao-provada-grava` (MAJOR-1);
+  - `:124`: no P9 da CLI, o `--sim` passa a gravar.
+- Mutações:
+  - MA1-a (grava sem pasta certa) ⇒ cai `conta-padrao-sem-instalacao-nao-grava` (m1: no `config-incerta-so-instrui` o código sai antes, por `uso === null`);
+  - MA1-b (grava o objeto novo em vez do merge) ⇒ cai `preserva-outras-chaves`;
+  - MA1-c (`ofertaAutoupdate` grava) ⇒ cai `sem-sim-nada-grava`;
+  - MA1-d (reescreve quando já `true`) ⇒ cai `sim-idempotente`;
+  - MA1-e (escreve no `known_marketplaces.json`) ⇒ cai `nao-toca-known-marketplaces`;
+  - MA1-f (aceita o `uso` de outra pasta, ou dispensa o `realpath`) ⇒ cai `conta-padrao-sem-instalacao-nao-grava`;
+  - MA1-g (`rename` no caminho do link) ⇒ cai `preserva-symlink`;
+  - MA1-h (sem `chmod`) ⇒ cai `preserva-modo`;
+  - MA1-i (sem `source`, grava só `autoUpdate`) ⇒ cai `sem-source-nao-grava`;
+  - MA1-j (sobrescreve o `source` existente) ⇒ cai `entrada-existente-mantem-source`;
+  - MA1-k (erro de leitura vira `{}` e grava) ⇒ cai `settings-invalido-nada-grava`;
+  - MA1-l (`false` ⇒ `oferecer: false`) ⇒ cai `false-explicito-segue-oferecendo`.
 - P9: `onboarding.mjs autoupdate --sim` real com `CLAUDE_CONFIG_DIR=<tmp>/cfg-b` ⇒ `settings.json` relido pelo mesmo leitor da oferta ⇒ `oferecer: false`.
 
 **REQ-AU-2 A skill passa a ligar (D-25-1).** `skills/gabarito-instalar/SKILL.md:81`.
@@ -94,23 +137,21 @@ Permissão: nenhum REQ toca `guarda.ts`, `aneis.ts`, `decidir.ts` ou a classific
 
 ## Task 0: spike (premissas A MEDIR)
 
-Agente `gabarito-spike`, com `CLAUDE_CONFIG_DIR` e `HOME` temporários (nunca as pastas reais), marketplace local por `claude plugin marketplace add`, 2 versões. Saída: `.claude-tmp/gm25/t0-relatorio.md`, CONFIRMADA/REFUTADA com número.
+Agente `gabarito-spike`, com `CLAUDE_CONFIG_DIR` e `HOME` temporários (nunca as pastas reais), marketplace local por `claude plugin marketplace add`, 2 versões. Saída: `.claude-tmp/gm25/t0-relatorio.md`, CONFIRMADA/REFUTADA com número. O spike de 2026-12-10 gravou na pasta de config real da 2ª conta (`setkey.py:2`); a T0 não repete isso.
 
 | Q | Pergunta fechada | CONFIRMADA | REFUTADA ou inconclusiva (conservador) |
 |---|---|---|---|
-| Q1 | (iii) `extraKnownMarketplaces.<m>` com **só** `autoUpdate: true`, sem `source`, sobe o plugin numa sessão interativa (até 3 sessões de 90 s)? | grava só `autoUpdate` | grava `{ source copiado, autoUpdate }` (forma do F3); sem `source` legível ⇒ instrui |
-| Q2 | (iv) O toggle do `/plugin` grava onde: `settings.json`, `known_marketplaces.json` ou os dois? | "já ligado" também lê onde ele grava | "já ligado" só pelo `settings.json` |
-| Q3 | Numa sessão aberta **sem** `CLAUDE_CONFIG_DIR`, o Bash da sessão também não o tem, e a pasta em uso é `HOME/.claude`? (complementa o F12) | `dirConfigClaude` na CLI: env ausente ⇒ `HOME/.claude` com `certo: true`; `:115` muda | conta padrão só instrui; **sobe à Sombra**: sem isso a D-25-1 não vale para quem usa a pasta padrão |
-| Q4 | (i) Sem `DISABLE_AUTOUPDATER` e sem `FORCE_AUTOUPDATE_PLUGINS`, a chave sobe o plugin igual ao F3? | README sem ressalva | README: "medido com o auto-updater desligado e `FORCE_AUTOUPDATE_PLUGINS=1`" |
+| Q1 | (iii) `extraKnownMarketplaces.<m>` com **só** `autoUpdate: true`, sem `source`, sobe o plugin numa sessão interativa (até 3 sessões de 90 s)? Só vale CONFIRMADA com mais 3 conferências (Sombra r1, m3): o debug não tem erro de settings nem "Invalid marketplace entry was ignored"; as outras chaves do settings seguem valendo; `claude plugin marketplace list` lista o marketplace | grava só `autoUpdate` | grava `{ source copiado, autoUpdate }` (forma do F3); sem `source` legível ⇒ instrui |
+| Q4 | (i) Sem `DISABLE_AUTOUPDATER` e sem `FORCE_AUTOUPDATE_PLUGINS`, a chave sobe o plugin igual ao F3? Roda com `HOME` temporário e registra `claude --version` antes e depois, porque sem `DISABLE_AUTOUPDATER` o binário do Claude Code da máquina pode se atualizar (Sombra r1, m7) | README sem ressalva | README: "medido com o auto-updater desligado e `FORCE_AUTOUPDATE_PLUGINS=1`" |
 
-Q2 não pede clique humano se o spike achar a gravação lendo o binário e o arquivo depois do toggle; sem isso, é inconclusiva (caminho conservador, sem esperar). Pergunta inconclusiva vai a `docs/backlog.md` na T3.
+A Q2 (toggle do `/plugin`) foi cortada (m9), e a Q3 (conta padrão) saiu pela MAJOR-1. Pergunta inconclusiva vai a `docs/backlog.md` na T3.
 
 ## Tasks propostas
 
 | Task | REQs | Escopo | Depende de |
 |---|---|---|---|
-| T0 Spike | Q1 a Q4 | `.claude-tmp/gm25/` | — |
-| T1 Oferta grava | AU-1, AU-2 | `gates/scripts/onboarding-autoupdate.mjs`, `gates/scripts/onboarding.mjs` (despacho), `gates/lib/config-claude.mjs` (só se Q3 CONFIRMADA), `gates/test/onboarding-autoupdate.test.mjs`, `gates/test/config-claude.test.mjs` (idem), `skills/gabarito-instalar/SKILL.md` | T0 |
+| T0 Spike | Q1, Q4 | `.claude-tmp/gm25/` | — |
+| T1 Oferta grava | AU-1, AU-2 | `gates/scripts/onboarding-autoupdate.mjs`, `gates/scripts/onboarding.mjs` (despacho), `gates/scripts/onboarding-foco.mjs` (só o `export` de `lerSettings`, se reusada), `gates/test/onboarding-autoupdate.test.mjs`, `skills/gabarito-instalar/SKILL.md`. `gates/lib/config-claude.mjs` **não** muda | T0 |
 | T2 README | AU-3, `texto.test.sh` de AU-2 | `README.md`, `scripts/test/texto.test.sh` | T0 (Q4) |
 | T3 Versão | VRS-1 | manifestos, `package.test.mjs`, `texto.test.sh`, `CHANGELOG.md`, `docs/backlog.md` | T1, T2 |
 
@@ -120,8 +161,11 @@ Ondas: 0 = T0; 1 = T1 e T2 (disjuntas); 2 = T3. `texto.test.sh`: T2 → T3.
 
 | Risco | Mitigação |
 |---|---|
-| Gravar no settings errado (2ª conta) | só com `certo: true`; P9 em `<tmp>/cfg-b`; MA1-a |
-| Apagar configuração do usuário | merge de chave, JSON estrito, falha fecha; MA1-b |
+| Gravar no settings errado (2ª conta) | env válido ou instalação provada por `realpath`; P9 em `<tmp>/cfg-b`; MA1-a, MA1-f |
+| Teste gravar na pasta de config real do dev | regra transversal de isolamento; assert `tmpdir`; MT-a |
+| `settings.json` symlink vira arquivo comum, ou perde o modo | `rename` sobre o `realpath`, `chmod`; MA1-g, MA1-h |
+| Claude Code regravar o settings a partir da cópia em memória e perder a chave | aceite relê o settings depois de fechar a sessão (m4) |
+| Apagar configuração do usuário | merge de chave, JSON estrito, falha fecha; MA1-b, MA1-k |
 | Usuário acha que "ligou e não subiu" (sessão curta, headless, `DISABLE_AUTOUPDATER`) | a `frase` e o README dizem o medido (F2, F4, F6); o aviso do cartão segue (D-25-3) |
 | `source` copiado diverge do que o Claude Code espera | só no caminho conservador da Q1; cópia literal da entrada que o próprio Claude Code gravou |
 
@@ -147,9 +191,15 @@ T0 ⇒ emenda com as variantes ⇒ aprovação da Sombra ⇒ ondas ⇒ PR `enabl
 - **Versão 2.7.0 minor**, conforme o brief.
 - **Cartão com versão no disco > em uso:** fora de escopo (acima), com gatilho.
 
+## MINOR → backlog
+
+Da Sombra r1, para a T3 levar a `docs/backlog.md` (o plano pode absorver):
+- **m5:** `autoUpdate: false` em managed settings vence a chave do usuário (`strings.txt:165173`). Falta 1 frase no README e na `frase`: "política da organização pode desligar".
+- **m6 (P19):** faltam em "Fixam o antigo" `onboarding-autoupdate.test.mjs:39`/`:46` (o `texto` muda) e `:88` (o `settings-invalido` chama `instruirAutoupdate`). O `export` de `lerSettings` já está no escopo da T1.
+- **m8:** "nada em headless" vive só na skill; o `--sim` da CLI não confere. Fica registrado como decisão (igual à GM-24), não como garantia de código.
+
 ## Pendências
 
-- **(M, a medir) T0 Q1 a Q4:** decidem a forma gravada, a leitura de "já ligado", a conta padrão e a ressalva do README.
-- **Q3 REFUTADA ou inconclusiva** ⇒ Sombra decide se a entrega segue só para pasta com `CLAUDE_CONFIG_DIR`, ou se sobe ao dono.
+- **(M, a medir) T0 Q1 e Q4:** decidem a forma gravada e a ressalva do README.
 - **Conferência do dono depois da release:** painel e leitura de planos funcionando após um auto-update real.
-- **Aceite:** o "sim" no onboarding, numa pasta de config temporária, grava só a chave (P9), e uma release de teste sobe as instalações user e project na 1ª sessão interativa seguinte (repete o F3 com o caminho do produto). O README não diz mais "efeito não medido". A suíte e o `texto.test.sh` ficam verdes.
+- **Aceite:** o "sim" no onboarding, numa pasta de config temporária, grava só a chave (P9). Relido o `settings.json` **depois de fechar** a sessão em que o `--sim` rodou, a chave segue lá (m4). Uma release de teste sobe as instalações user e project na 1ª sessão interativa seguinte (repete o F3 com o caminho do produto). O README não diz mais "efeito não medido". A suíte e o `texto.test.sh` ficam verdes.
