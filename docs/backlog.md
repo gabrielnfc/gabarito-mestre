@@ -264,3 +264,28 @@ Item sai daqui quando entra num plano ou a decisão de descarte é registrada. I
 | MINOR GM-24 (review final): `consultadoEm` mais de 1 h no futuro zera o cache antes de `precisaRenovar` e fura o recuo de 1 h (`aviso-update.mjs:294-295`; spec:82) | GM-24, review final r1 — dono: Gabriel | próxima mudança em `aviso-update.mjs` |
 | MINOR GM-24 (review final): `redirect: 'error'` sem teste (`aviso-update.mjs:229`); comportamento medido certo | GM-24, review final r1 — dono: Gabriel | próxima mudança em `aviso-update.mjs` |
 | MINOR GM-24 (review final): oferta do onboarding afirma "Ele atualiza a instalação da conta" (`onboarding-autoupdate.mjs:20`), efeito que a T0 não mediu (segue spec:225) | GM-24, review final r1 — dono: Gabriel | Q1/Q2 da T0 medidas |
+
+## GM-25 (2.7.0, auto-update ligado)
+
+| Item | Origem | Gatilho |
+|---|---|---|
+| Q4 da T0 (inconclusiva): o auto-update de plugin exige o auto-updater do CLI ligado? A medição foi feita com `DISABLE_AUTOUPDATER` e `FORCE_AUTOUPDATE_PLUGINS=1`. Fecha medindo sem `DISABLE_AUTOUPDATER` em sessão logada. | spec GM-25, T0 (`t0-relatorio`) — dono: Gabriel | sessão logada disponível |
+| A chave `extraKnownMarketplaces.<m>.autoUpdate` só foi medida no `settings.json` da pasta de config; no `settings.json` do projeto não foi medida. | spec GM-25 — dono: Gabriel | medição com sessão logada |
+| Conferência visual do painel depois do update do plugin (o painel mostra a versão nova?). | spec GM-25 — dono: Gabriel | próxima atualização real do plugin |
+| Teste intermitente `fechar-tmpdir-limpo` (`loop-cli.test.mjs`), visto no CI da PR #76. | CI da PR #76 — dono: Gabriel | próxima falha ou mudança no arquivo citado |
+| m5 (Sombra r1): `autoUpdate: false` em managed settings vence a chave do usuário (`strings.txt:165173`). Falta 1 frase no README e na `frase`: "política da organização pode desligar". | Sombra spec r1 (`spec:206`) — dono: Gabriel | próxima mudança no README ou em `onboarding-autoupdate.mjs` |
+| m6 (Sombra r1/r2): testes da oferta e do `settings-invalido` mudaram de nome e de função na T1; o P19 deles ficou com a T1. | Sombra spec r1/r2 (`spec:206-211`) — dono: Gabriel | próxima mudança nesses testes |
+| m8 (Sombra r1): "nada em headless" vive só na skill; o `--sim` da CLI não confere. Fica como decisão (igual à GM-24), não como garantia de código. | Sombra spec r1 (`spec:206-211`) — dono: Gabriel | próxima mudança no `--sim` ou no headless |
+| MINOR GM-25: T0 r2 m-a: saída "declared in user settings" do CLI não guardada em arquivo (alegação). | GM-25, minors-backlog — dono: Gabriel | próxima mudança no relatório T0 |
+| MINOR GM-25: T0 r2 m-b: corpo da Q4 diz "sem tentativa de download" sem nota (só a seção de correções ressalva). | GM-25, minors-backlog — dono: Gabriel | próxima mudança no relatório T0 |
+| MINOR GM-25: Sombra spec r3 m1: import estático ESM sobe ao topo; zerar env antes de importar exige `await import()`. | GM-25, minors-backlog — dono: Gabriel | próximo teste hermético com env |
+| MINOR GM-25: Sombra spec r3 m2: fixture precisa de `.claude-plugin/plugin.json` com `name` no `pluginRoot`. | GM-25, minors-backlog — dono: Gabriel | próxima fixture de instalação |
+| MINOR GM-25: T1 r1 m1: `conta-padrao-sem-instalacao-nao-grava` não confere `motivo`; a mutação de tirar `uso===null` de `pastaCerta` (`onboarding-autoupdate.mjs:69`) sobrevive (o bloqueio vem de `sem_source`). Review final GM-25: essa mutação agora morre em `autoupdate-env-sem-instalacao-nao-grava` (item parcialmente defasado; falta conferir o `motivo`). | GM-25, review T1 r1 — dono: Gabriel | próxima mudança no arquivo citado |
+| MINOR GM-25: T1 r1 m2: entrada existente sem `source` ganha o `source` do known, mas `comoVoltar` manda apagar só `autoUpdate` (`onboarding-autoupdate.mjs:134-137`). | GM-25, review T1 r1 — dono: Gabriel | próxima mudança no arquivo citado |
+| MINOR GM-25: T1 r1 m3: erro de escrita apaga `settings.json.<pid>.tmp` pré-existente; usar flag `wx` (`onboarding-autoupdate.mjs:132`). | GM-25, review T1 r1 — dono: Gabriel | próxima mudança no arquivo citado |
+| MINOR GM-25: T1 r1 m4: a oferta diz "Eu gravo 1 chave" com pasta não provada; falta teste rc 1 da CLI para `escrita_falhou` e assert da `frase` sem gravação. | GM-25, review T1 r1 — dono: Gabriel | próxima mudança no arquivo citado |
+| MINOR GM-25: review T3 r1 m1: `CHANGELOG.md` diz "só acrescenta autoUpdate e preserva o source"; entrada existente sem `source` também ganha o `source` do known. | GM-25, review T3 r1 — dono: Gabriel | próxima entrada do CHANGELOG |
+| MINOR GM-25: review T3 r1 m2: `CHANGELOG.md` "Para desligar" fixa `extraKnownMarketplaces.gabarito-mestre`; o código usa o marketplace da instalação em uso. | GM-25, review T3 r1 — dono: Gabriel | próxima entrada do CHANGELOG |
+| MINOR GM-25: review final m1: `CHANGELOG.md:13` diz que escrita impossível devolve a instrução manual; o código devolve só `{ok:false, erro, motivo}` e a `SKILL.md:81` não diz o que mostrar nesse caso. | GM-25, review final — dono: Gabriel | próxima mudança no onboarding |
+| MINOR GM-25: review final m2: `CHANGELOG.md:14` promete `anterior` na saída; quando a chave não existia ele é `undefined` e some do JSON da CLI (`onboarding-autoupdate.mjs:145`). | GM-25, review final — dono: Gabriel | próxima mudança no onboarding |
+| MINOR GM-25: review final m3: `settings.json` 0444 em pasta gravável é sobrescrito pelo rename (`onboarding-autoupdate.mjs:130-132`); conferir permissão de escrita do alvo antes. | GM-25, review final — dono: Gabriel | próxima mudança no onboarding |
