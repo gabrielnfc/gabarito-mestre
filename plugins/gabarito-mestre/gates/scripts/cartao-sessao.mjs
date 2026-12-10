@@ -19,9 +19,9 @@
 import { readFileSync, readdirSync, existsSync, realpathSync, lstatSync, writeFileSync, renameSync, mkdirSync, unlinkSync } from 'node:fs';
 import { join, resolve, dirname, relative } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
+import { dirConfigClaude } from '../lib/config-claude.mjs';
 import { lerJson, lerGuarda, idPadraoDe } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
@@ -285,7 +285,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
   const doctor = doctorEmCache(root, pluginRoot, agora);
   const instalada = lerJson(join(root, 'tools', 'gabarito-gates', 'package.json'))?.version ?? null;
   const plugin = lerJson(join(pluginRoot, '.claude-plugin', 'plugin.json'))?.version ?? null;
-  const installed = opts.installedPlugins ?? process.env.GABARITO_INSTALLED_PLUGINS ?? join(homedir(), '.claude', 'plugins', 'installed_plugins.json');
+  const installed = opts.installedPlugins ?? process.env.GABARITO_INSTALLED_PLUGINS ?? join(dirConfigClaude(process.env, { transcriptPath: opts.transcriptPath }).dir, 'plugins', 'installed_plugins.json');
 
   return {
     ...base,
@@ -380,13 +380,14 @@ const ORIGENS_DE_RETOMADA = new Set(['startup', 'resume', 'clear']);
 export function interpretarEntrada(texto) {
   try {
     const j = JSON.parse(texto);
-    if (!j || typeof j !== 'object' || Array.isArray(j)) return { sessionId: null, origem: 'desconhecida' };
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { sessionId: null, origem: 'desconhecida', transcriptPath: null };
     return {
       sessionId: typeof j.session_id === 'string' ? j.session_id : null,
       origem: ORIGENS.has(j.source) ? j.source : 'desconhecida',
+      transcriptPath: typeof j.transcript_path === 'string' ? j.transcript_path : null,
     };
   } catch {
-    return { sessionId: null, origem: 'desconhecida' };
+    return { sessionId: null, origem: 'desconhecida', transcriptPath: null };
   }
 }
 
@@ -532,7 +533,7 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
   let ctx;
   let linhas;
   try {
-    ctx = coletar(cwd, pluginRoot, { agora });
+    ctx = coletar(cwd, pluginRoot, { agora, transcriptPath: entrada.transcriptPath });
     if (ctx.configInvalido) falhas.push('harness.config.json inválido — cartão mínimo');
     linhas = montarCartao(ctx);
   } catch (e) {
