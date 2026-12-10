@@ -150,6 +150,7 @@ Diferenças contra a tabela da spec (`spec:292-311`), todas de escopo (P19), sem
 **Files:**
 - Create: `gates/scripts/aviso-update.mjs`, `gates/test/aviso-update.test.mjs`
 - Modify: `gates/package.json` (só `scripts.test`, `test:mjs`, `test:ts`: prefixo `GABARITO_AVISO_UPDATE=0`), `scripts/test/mod-test.sh` (`export GABARITO_AVISO_UPDATE=0` antes do comando), `hooks/test/_comum.mjs` (`cleanEnv` põe `GABARITO_AVISO_UPDATE: '0'` antes do `...env` do chamador), `scripts/test/instalar.test.sh` (`export GABARITO_AVISO_UPDATE=0` no topo), `gates/test/entrypoint-guard.test.mjs` (entrada nova para `aviso-update.mjs`)
+- Modify (Emenda 1, Sombra): `gates/test/package.test.mjs:136` (asserção exata de `scripts.test` passa a esperar o prefixo; `:192` intocado salvo falha medida). Arquivo segue T2 → T7.
 
 **Interfaces:**
 - Consumes: `dirConfigClaude`, `ehConfigPadrao` (T1); `ehEntrypoint` de `gates/lib/cli.mjs:18`; `resolverRaiz` de `cartao-sessao.mjs:65` (ou `raizDoRepo` de `lib/git.mjs`).

@@ -47,7 +47,8 @@
         "plugins/gabarito-mestre/scripts/test/mod-test.sh",
         "plugins/gabarito-mestre/hooks/test/_comum.mjs",
         "plugins/gabarito-mestre/scripts/test/instalar.test.sh",
-        "plugins/gabarito-mestre/gates/test/entrypoint-guard.test.mjs"
+        "plugins/gabarito-mestre/gates/test/entrypoint-guard.test.mjs",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs"
       ],
       "reqs": [
         "REQ-UPD-1",
