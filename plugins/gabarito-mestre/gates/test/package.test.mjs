@@ -133,7 +133,7 @@ describe('gates/package.json 1.1.0', () => {
     assert.ok(linhas.indexOf(chamada[0]) > linhas.findIndex((l) => l.includes('"${1:-}" = "--fase"')), 'depois dos retornos antecipados de --nom e --fase: sem recursão');
   });
   test('npm-test-cobre-todo-arquivo-de-teste: scripts.test é o de hoje e nenhuma subpasta tem teste fora dos globs (REQ-FURO-3)', () => {
-    assert.equal(pkg.scripts.test, 'node --experimental-strip-types --test test/*.test.mjs test/*.test.ts');
+    assert.equal(pkg.scripts.test, 'GABARITO_AVISO_UPDATE=0 node --experimental-strip-types --test test/*.test.mjs test/*.test.ts');
     const achados = [];
     const anda = (dir, rel) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
