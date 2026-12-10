@@ -508,6 +508,49 @@ function escoposDePbiNoLog(root, ref) {
   return { escopos, linhas };
 }
 
+// ───────────────────────────────────────── plugin atrás da release (GM-24 T4, REQ-UPD-4)
+
+/** Import dinâmico: cópia parcial do doctor (sem `aviso-update.mjs` ou `lib/config-claude.mjs`) não cai; o item vira "não conferido". */
+let aviso = null;
+try { aviso = await import('./aviso-update.mjs'); } catch { /* cópia parcial */ }
+
+/** Quantas outras instalações o item lista na evidência. */
+const MAX_OUTRAS_INSTALACOES = 3;
+
+/**
+ * Estado do plugin em uso frente ao cache da última release. Sem rede (lê o cache que o cartão de sessão renova); `overrides.env`,
+ * `overrides.pluginRoot` e `overrides.agora` existem para teste. Não conferir nunca acusa: `found: true` com o motivo.
+ */
+function detectarPluginAtras(ix, cfg) {
+  if (aviso === null) return { found: true, evidence: 'não conferido: ferramenta de aviso ausente nesta cópia' };
+  const { avaliarUpdate, instalacaoEmUso, instalacoesAtras, raizesDoProjeto } = aviso;
+  const env = cfg.env ?? process.env;
+  const pluginRoot = cfg.pluginRoot ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const agora = cfg.agora ?? Date.now();
+  const a = avaliarUpdate({ pluginRoot, cwd: ix.root, agora, env, renovar: false });
+  if (a.estado === 'nao-conferido') return { found: true, evidence: `não conferido: ${a.motivo}` };
+  if (a.estado === 'em-dia') return { found: true, evidence: `em uso ${a.emUso} · última ${a.ultima}` };
+  let evidence = `em uso ${a.emUso} · última ${a.ultima} (cache de ${a.horasCache} h)`;
+  if (!a.configIncerta) {
+    const uso = instalacaoEmUso({ installed: a.installed, nome: a.chave.split('@')[0], pluginRoot, raizes: raizesDoProjeto(ix.root) });
+    const outras = instalacoesAtras({
+      installed: a.installed, nome: a.chave.split('@')[0], ultima: a.ultima, excluirChave: a.chave, excluirInstallPath: pluginRoot,
+      excluirEscopo: a.escopo, excluirProjectPath: uso?.projectPath ?? null,
+    });
+    const existentes = outras.filter((o) => o.existe);
+    const sumidas = outras.length - existentes.length;
+    const ordem = (o) => (o.escopo === 'project' || o.escopo === 'local' ? 0 : 1); // lado conservador (Q1): as de projeto primeiro
+    const listadas = existentes.map((o, i) => ({ o, i })).sort((x, y) => ordem(x.o) - ordem(y.o) || x.i - y.i).map((x) => x.o);
+    if (existentes.length > 0) {
+      const lista = listadas.slice(0, MAX_OUTRAS_INSTALACOES).map((o) => `${limpa(o.escopo, 10)}${o.projectPath === null ? '' : ` ${limpa(o.projectPath, 160)}`}`).join(', ');
+      evidence += `; outras ${existentes.length} instalações nesta conta atrás da ${a.ultima}: ${lista}${existentes.length > MAX_OUTRAS_INSTALACOES ? ' …' : ''}`;
+    }
+    if (sumidas > 0) evidence += `; ${sumidas} com projectPath inexistente`;
+  }
+  const fix = `rode ${a.comando}${a.configIncerta ? ' na pasta de config em uso' : ''} — é aviso: não muda o nível nem quebra o CI`;
+  return { found: false, evidence, fix };
+}
+
 export const CHECKS = [
   // ── Nível 1 — segurança
   {
@@ -1164,6 +1207,15 @@ export const CHECKS = [
         ? { found: true, evidence: nomes.join(', ') }
         : { found: false, evidence: 'sem guarda.ambientes: só os anéis de segredo e integridade agem; nada é negado por ambiente' };
     },
+  },
+  {
+    id: 'plugin-atras-da-release',
+    rule: 'REQ-UPD-4',
+    level: 'warn',
+    kind: 'scan',
+    label: 'plugin em uso na última release',
+    fix: 'atualize o plugin com claude plugin update e o --scope da instalação — é aviso: não muda o nível nem quebra o CI',
+    detect: (ix, cfg) => detectarPluginAtras(ix, cfg),
   },
   {
     id: 'guarda-divergente',
