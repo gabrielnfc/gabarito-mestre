@@ -71,6 +71,8 @@ Pedido do dono (2026-12-15): corrigir e otimizar a partir das issues, com foco n
 | F39 | O onboarding escolhe a ferramenta de planejamento pelos conectores da **conta**, não do projeto. Num repositório vazio com dois conectores na conta, pergunta só entre "clickup" e "notion", com "clickup" de padrão, sem oferecer o próprio repositório. Com um conector só, adota-o sem perguntar (lido, não executado) | (a) `onboarding.mjs detectar` executado em pasta vazia; `gates/scripts/onboarding.mjs:471-487`, `:733` |
 | F40 | Mod em sessão `--bg`: `isInteractive: true`; o mod do gabarito 2.7.0 carrega; `$.session.usage()` traz `context.tokens`, `context.window` e `percent`. No início, antes do 1º turno, `tokens` vem ausente. Ociosa há ~18 s, o relógio do mod disparou, `clear` funcionou, `prompt.submit` abriu turno e a conversa caiu de 53.532 para 34.477 tokens. `promptCache` diz se o cache está quente e quantos tokens seriam regravados | (a) mod de sonda, 1 sessão |
 | F41 | `--bg` abre em worktree vizinha de repo confiado; clone novo é recusado até o dono confiar | (a) sonda executada |
+| F42 | Em 3 `/clear` seguidos de uma sessão `--bg`: `tool.call` do mod já lê `context.tokens` do turno (3 de 3); `$PPID` do hook é o mesmo `pid` do início (3 de 3); `CLAUDE_CODE_SESSION_ID` no Bash é o id novo (3 de 3). Mas a leitura no **primeiro** `tool.call` é parcial: ~35 mil ali e ~77 mil no fim do mesmo turno, porque listas de ferramentas e skills entram na 2ª chamada | (a) sonda executada, `gm26-t0/sonda-clear/` |
+| F43 | Peso fixo de uma conversa trivial: 63,7 mil tokens com os conectores da conta e 38,2 mil com `--strict-mcp-config` (Opus, 2 de 2; em Haiku, 65 e 39 mil). Os subagents do projeto piloto também recebem a lista: presente em 720 de 844 | (a) sonda executada, `gm26-t0/base.sh`; transcripts |
 
 ## 3. Abordagens
 
@@ -130,7 +132,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - Aceite de publicação: a base sai dos transcripts já lidos (F24, F25), sem esperar entregas novas. Depois de publicar, comparar tokens por task integrada, limpezas por entrega e reprovação em review. Só então testar 150 ou 300 mil.
 
 **REQ-POU-1** Pouso sem armadilha (#91 #92). `iniciar` recusa com pouso pendente, antes de gravar. Despacho negado depois do `iniciar` devolve o estado anterior sem gastar a retomada. O limite é o do REQ-TOK-1, em tokens.
-- **Base** é o contexto no primeiro `proxima` depois de um `/clear` ou de início sem conversa anterior, que é o `session.start` com `context.tokens` ausente (F40). Medida em conversa suja não é base.
+- **Base** é o contexto no fim (`turn.complete`) do primeiro turno depois de um `/clear` ou de início sem conversa anterior, que é o `session.start` com `context.tokens` ausente (F40), se nesse turno rodou `proxima`. Leitura no meio desse turno não serve: é parcial (F42). Medida em conversa suja não é base.
 - Sessão suja acima do limite pousa antes do primeiro despacho. É exceção declarada à regra da fronteira: vale só sem task em voo e depois de gravar no diário o que a conversa decidiu e ainda não está em arquivo; com mensagem do dono aberta, `aprender` vem antes. Entre o `/clear` e a medida da base, o mod não tenta pousar.
 - Folga mínima de 40 mil tokens entre base e limite. Com menos que isso, o limite da sessão passa a base mais 60 mil, até 75 % da janela. Se nem assim houver 40 mil, para com o motivo `contexto_base_alto`, dizendo o que compõe a base.
 - Aceite: janela de 200 mil, 107 mil depois da skill: despacha e pousa em 150 mil. Janela de 1 milhão, mesma base: pousa em 200 mil. Conversa de 400 mil que só então carrega a skill: limpa antes de despachar. Base de 140 mil em janela de 200 mil: para com o motivo, sem ciclo.
@@ -166,6 +168,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - **Instrução inicial fixa**, montada pelo CLI: rodar o loop daquela entrega, com ponteiros e sem texto livre da regente.
 - **Reserva antes de abrir:** criação **exclusiva** do arquivo da vaga, que falha se já existe, com token e prazo. Vaga reservada ou com sessão viva ⇒ recusa, com o nome da sessão.
 - **Abertura (D12):** `claude --bg --name`, com arquivo `--settings` próprio, só leitura do dono, que leva o token e `bgIsolation: "none"` (F32, F33). Variável do shell não serve. O modo de permissão é o do projeto; nunca abre ignorando permissões, e o CLI recusa se a config pedir.
+- **Só os conectores que a entrega usa (F43):** abre com `--strict-mcp-config` e, quando a vaga declarar `mcp`, com a config desses servidores. Padrão: nenhum. A tela de confirmação do `vaga registrar` diz isso. O que abre sem conector também deixa os subagents dela sem o peso.
 - **Confirmação:** a primeira sessão a iniciar cria a posse da vaga, de forma exclusiva, e grava o `id` curto. A identidade é o `id`, que sobrevive a `/clear`, parada e `attach` (F34, F37). `pid` e início só provam vida e são renovados a cada hook de início do mesmo `id`.
 - Processo filho herda o token (F37). Sessão com token, mas com outro `id`, que chegou depois da posse, é **recusada**, seja cópia, seja `claude -p` filho.
 - **Sessão recusada ou ainda sem confirmação não trabalha:** a guarda nega escrita, Agent e Bash fora de uma lista de leitura, e o CLI nega todo comando que grave estado. A regente a para pelo `id`.
@@ -427,7 +430,7 @@ São cinco produtos independentes da orquestração. Ficam aqui só com rumo e c
 | S4 | Respondida (F29, F41): worktree vizinha abre; clone novo pede confiança do dono uma vez | Vaga preparada uma vez pelo dono |
 | S5 | Que saída real fez a #96 não contar vitest? Linha com prefixo de monorepo já se sabe que não conta (review r2) | Só o Playwright e o prefixo |
 | S6 | Que fórmula de peso separa a #87 dos estouros reais? | Manter 3× e oferecer sempre a Sombra |
-| S7 | Quanto de F18 é do gabarito e quanto é de outros plugins? | Só o REQ-CTX-1 |
+| S7 | Respondida em boa parte (F43): ~25 mil tokens da base são conectores da conta, não do projeto. Falta separar os outros plugins | Só o REQ-CTX-1 |
 | S9 | O teto do REQ-CTX-1 perde informação? Reescrever 20 retornos reais e conferir se a próxima ação muda | Subir o teto até não mudar |
 | S8 | Agente retomado por `SendMessage` aparece como em `$.agent.list`? | Gravar a retomada no diário |
 | S10 | O mod ou um hook consegue trocar o retorno do agente antes de ele entrar no contexto? | Só a cobrança pelo papel |

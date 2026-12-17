@@ -22,6 +22,10 @@ Data: 2026-12-17 · Claude Code 2.1.351 · macOS · sondas em Haiku, em pasta pr
 | O mod lê tokens e janela? | Sim: 53.532 de 1.000.000. Antes do 1º turno, `tokens` vem ausente | `sonda-mod/` |
 | Ociosa, o mod limpa e abre turno? | Sim: relógio, `clear` e `prompt.submit`; caiu para 34.477 tokens | `sonda-mod/` |
 | Worktree vizinha de repo confiado abre? | Sim. Clone novo é recusado até o dono confiar | `claude --bg` em cada pasta |
+| No `/clear`, o mod lê tokens no `tool.call`? | Sim, 3 de 3, mas parcial: ~35 mil no 1º comando e ~77 mil no fim do turno | `sonda-clear/` |
+| No `/clear`, o `pid` do hook é o do início? | Sim, 3 de 3 | `sonda-clear/`, hook que grava `$PPID` |
+| No `/clear`, o Bash vê o `sessionId` novo? | Sim, 3 de 3 | `sonda-clear/` |
+| Quanto pesam os conectores da conta? | ~25 mil tokens por conversa: 63,7 mil com eles, 38,2 mil sem (Opus, 2 de 2) | `base.sh` |
 
 Comandos: `claude --bg --name <nome> --model haiku --settings <arquivo> "<instrução>"`, com um hook em `SessionStart`, `PreToolUse` e `SubagentStop` que grava o que recebe; estado por `claude agents --json --all`; `/clear` digitado por `script -q <saida> claude attach <id>` na própria sessão de teste.
 
