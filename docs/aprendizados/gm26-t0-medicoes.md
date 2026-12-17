@@ -29,6 +29,10 @@ Data: 2026-12-17 · Claude Code 2.1.351 · macOS · sondas em Haiku, em pasta pr
 | Na retomada por `attach`, o mod já lê tokens no início? | Sim: 53.914, igual ao fim do turno anterior (1 sessão) | `sonda-res/` |
 | `/compact` dispara o hook de início? | Sim, com `source: "compact"` e o mesmo `sessionId` | `sonda-res/` |
 | `--mcp-config` antes da instrução funciona? | Não: trata a instrução como arquivo | `claude -p --mcp-config mcp.json "..."` |
+| No terminal, `tokens` ausente separa conversa nova de retomada? | Sim: ausente em 1 de 1 nova, preenchido em 2 de 2 (`--continue`, `--resume`) | `sonda-term/` |
+| O que o mod grava no `tool.call` já é lido por aquele comando? | Sim, 5 de 5 | `sonda-term/` |
+| O hook de início grava antes do primeiro comando? | Sim, 5 de 5 | `sonda-term/` |
+| Quanto tem o primeiro turno real do loop? | 99 conversas: mediana 104 mil, p90 135 mil, máximo 182 mil | Roteiro interno |
 
 Comandos: `claude --bg --name <nome> --model haiku --settings <arquivo> "<instrução>"`, com um hook em `SessionStart`, `PreToolUse` e `SubagentStop` que grava o que recebe; estado por `claude agents --json --all`; `/clear` digitado por `script -q <saida> claude attach <id>` na própria sessão de teste.
 
