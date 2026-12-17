@@ -26,6 +26,9 @@ Data: 2026-12-17 · Claude Code 2.1.351 · macOS · sondas em Haiku, em pasta pr
 | No `/clear`, o `pid` do hook é o do início? | Sim, 3 de 3 | `sonda-clear/`, hook que grava `$PPID` |
 | No `/clear`, o Bash vê o `sessionId` novo? | Sim, 3 de 3 | `sonda-clear/` |
 | Quanto pesam os conectores da conta? | ~25 mil tokens por conversa: 63,7 mil com eles, 38,2 mil sem (Opus, 2 de 2) | `base.sh` |
+| Na retomada por `attach`, o mod já lê tokens no início? | Sim: 53.914, igual ao fim do turno anterior (1 sessão) | `sonda-res/` |
+| `/compact` dispara o hook de início? | Sim, com `source: "compact"` e o mesmo `sessionId` | `sonda-res/` |
+| `--mcp-config` antes da instrução funciona? | Não: trata a instrução como arquivo | `claude -p --mcp-config mcp.json "..."` |
 
 Comandos: `claude --bg --name <nome> --model haiku --settings <arquivo> "<instrução>"`, com um hook em `SessionStart`, `PreToolUse` e `SubagentStop` que grava o que recebe; estado por `claude agents --json --all`; `/clear` digitado por `script -q <saida> claude attach <id>` na própria sessão de teste.
 

@@ -73,6 +73,7 @@ Pedido do dono (2026-12-15): corrigir e otimizar a partir das issues, com foco n
 | F41 | `--bg` abre em worktree vizinha de repo confiado; clone novo é recusado até o dono confiar | (a) sonda executada |
 | F42 | Em 3 `/clear` seguidos de uma sessão `--bg`: `tool.call` do mod já lê `context.tokens` do turno (3 de 3); `$PPID` do hook é o mesmo `pid` do início (3 de 3); `CLAUDE_CODE_SESSION_ID` no Bash é o id novo (3 de 3). Mas a leitura no **primeiro** `tool.call` é parcial: ~35 mil ali e ~77 mil no fim do mesmo turno, porque listas de ferramentas e skills entram na 2ª chamada | (a) sonda executada, `gm26-t0/sonda-clear/` |
 | F43 | Peso fixo de uma conversa trivial: 63,7 mil tokens com os conectores da conta e 38,2 mil com `--strict-mcp-config` (Opus, 2 de 2; em Haiku, 65 e 39 mil). Os subagents do projeto piloto também recebem a lista: presente em 720 de 844 | (a) sonda executada, `gm26-t0/base.sh`; transcripts |
+| F44 | Sessão `--bg` retomada por `attach` depois de `stop`: no `session.start`, `context.tokens` já vem preenchido (53.914), então a ausência do campo separa conversa nova de retomada. `/compact` dispara o hook de início com `source: "compact"` e o mesmo `sessionId`. `--mcp-config` antes da instrução a engole como se fosse arquivo | (a) sonda executada, 1 sessão, `gm26-t0/sonda-res/` |
 
 ## 3. Abordagens
 
