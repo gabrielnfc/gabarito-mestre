@@ -20,13 +20,14 @@
     "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
     "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
     "plugins/gabarito-mestre/gates/test/painel-lng.test.ts",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t1.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t1.json",
+    "plugins/gabarito-mestre/gates/test/entrega-cli.test.mjs"
    ],
    "reqs": [
     "REQ-TOK-1",
     "REQ-POU-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/formas.test.ts test/origem.test.ts test/limite-contexto.test.ts test/perguntas.test.ts test/painel-lng.test.ts",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/formas.test.ts test/origem.test.ts test/limite-contexto.test.ts test/perguntas.test.ts test/painel-lng.test.ts && node --experimental-strip-types --test --test-name-pattern 'r3: âncora do entrega.inicio' test/entrega-cli.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t1.json"
   },
   {
