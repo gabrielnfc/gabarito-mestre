@@ -23,6 +23,7 @@ test('config-contexto-padrao', () => {
   const r = lerConfigContexto({});
   r.config.max_tokens = 1;
   assert.equal(CONTEXTO_PADRAO.max_tokens, 200_000);
+  assert.ok(Object.isFrozen(CONTEXTO_PADRAO), 'o padrão é congelado');
   assert.equal(lerConfigContexto({}).config.max_tokens, 200_000);
 });
 

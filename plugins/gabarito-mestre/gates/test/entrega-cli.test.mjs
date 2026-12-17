@@ -1206,6 +1206,8 @@ describe('r3: âncora do entrega.inicio contra a cauda apagada', { concurrency: 
     assert.equal(marca(m, 'deploy'), false, 'o deploy não rodou');
     assert.equal(eventos(m).length, antes, 'nada foi gravado');
   };
+  // prazo folgado: com a suíte inteira rodando, o padrão de 20 s vence no preparo e devolve etapa_falhou em vez de evento_nao_gravado
+  const PRAZO_PREPARO = { deploy: 600, smoke: 600, rollback: 600 };
   /** O estado que a morte do orquestrador deixa: o diário termina em `producao.acesso, entrega.inicio`, com a âncora gravada pelo `executar` real. */
   const inicioSemFim = async (m) => {
     const r = await executarEntrega(m.repo, { entrega: ENTREGA, append: appendQueFalha((e) => e.tipo !== 'producao.acesso' && e.tipo !== 'entrega.inicio') });
@@ -1215,7 +1217,7 @@ describe('r3: âncora do entrega.inicio contra a cauda apagada', { concurrency: 
   };
 
   test('cauda-apagada-com-inicio-nao-roda-deploy', async () => {
-    const m = montar();
+    const m = montar({ timeouts: PRAZO_PREPARO });
     await inicioSemFim(m);
     const antes = eventos(m).length;
     const intacto = rodar(m, 'executar');
@@ -1248,7 +1250,7 @@ describe('r3: âncora do entrega.inicio contra a cauda apagada', { concurrency: 
 
   test('ancora-hash-diferente-no-mesmo-seq-e-ilegivel', async () => {
     // a cadeia continua válida (a linha trocada é a última), com o mesmo seq e conteúdo diferente: só o hash da âncora pega
-    const m = montar();
+    const m = montar({ timeouts: PRAZO_PREPARO });
     await inicioSemFim(m);
     const ls = linhas(m);
     const ultima = JSON.parse(ls.at(-1));
@@ -1333,8 +1335,8 @@ describe('r3: âncora do entrega.inicio contra a cauda apagada', { concurrency: 
   });
 
   describe('âncora inválida é ilegível; ausente sobe', () => {
-    const invalida = (nome, preparar, mensagem) => test(`ancora-corrompida-${nome}`, async () => {
-      const m = montar();
+    const invalida = (nome, preparar, mensagem, opcoes = {}) => test(`ancora-corrompida-${nome}`, async () => {
+      const m = montar(opcoes);
       await preparar(m);
       const antes = eventos(m).length;
       const { rc, json } = rodar(m, 'executar');
@@ -1357,7 +1359,7 @@ describe('r3: âncora do entrega.inicio contra a cauda apagada', { concurrency: 
       const alvo = join(m.base, 'alvo.json');
       renameSync(join(m.dir, ANCORA), alvo);
       symlinkSync(alvo, join(m.dir, ANCORA));
-    }, /entrega\.ancora não é arquivo regular/);
+    }, /entrega\.ancora não é arquivo regular/, { timeouts: PRAZO_PREPARO });
     invalida('pasta', (m) => mkdirSync(join(m.dir, ANCORA)), /entrega\.ancora não é arquivo regular/);
 
     // cada campo é lido: trocar um por outro valor plausível derruba a conferência
