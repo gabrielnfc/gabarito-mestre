@@ -69,6 +69,8 @@ Pedido do dono (2026-12-15): corrigir e otimizar a partir das issues, com foco n
 | F37 | Três sessões `--bg` simultâneas com o mesmo token, reserva por criação exclusiva no hook de início e guarda em PreToolUse: 1 trabalhou, 2 tiveram Write e Bash negados e nada gravaram. Depois de `claude stop` e `claude attach`, o `pid` mudou e `id` e `sessionId` ficaram, com `source: "resume"`. Comando rodado dentro da sessão herda o token | (a) sonda executada, 1 rodada |
 | F38 | `--safe-mode` desliga o servidor MCP mesmo com `--mcp-config`: ferramenta usada em 0 de 5. Com `--setting-sources ""`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `--strict-mcp-config`, prompt próprio e `--tools ""`: ferramenta usada em 10 de 10 e vazamento em 0 de 10. Controle vazou em 5 de 5 | (a) sonda executada, Haiku |
 | F39 | O onboarding escolhe a ferramenta de planejamento pelos conectores da **conta**, não do projeto. Num repositório vazio com dois conectores na conta, pergunta só entre "clickup" e "notion", com "clickup" de padrão, sem oferecer o próprio repositório. Com um conector só, adota-o sem perguntar (lido, não executado) | (a) `onboarding.mjs detectar` executado em pasta vazia; `gates/scripts/onboarding.mjs:471-487`, `:733` |
+| F40 | Mod em sessão `--bg`: `isInteractive: true`; o mod do gabarito 2.7.0 carrega; `$.session.usage()` traz `context.tokens`, `context.window` e `percent`. No início, antes do 1º turno, `tokens` vem ausente. Ociosa há ~18 s, o relógio do mod disparou, `clear` funcionou, `prompt.submit` abriu turno e a conversa caiu de 53.532 para 34.477 tokens. `promptCache` diz se o cache está quente e quantos tokens seriam regravados | (a) mod de sonda, 1 sessão |
+| F41 | `--bg` abre em worktree vizinha de repo confiado; clone novo é recusado até o dono confiar | (a) sonda executada |
 
 ## 3. Abordagens
 
@@ -121,18 +123,18 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 ### GM-26 (2.7.1) — Estancar: contexto, recado, fila e sessão duplicada
 
 **REQ-TOK-1** Limite de contexto em tokens (F24, F25). O pouso dispara em `contexto.max_tokens`, padrão 200 mil, ou em X % da janela, **o que vier primeiro**. Vale no mod, no `proxima`, no Stop, no painel e no `responder`, pela mesma função. `GABARITO_POUSO_X` continua aceito como porcentagem.
-- Sem leitura de tokens, vale só a porcentagem, com aviso.
+- A leitura vem de `$.session.usage().context.tokens` (F40). Sem ela, vale só a porcentagem, com aviso.
 - O pouso segue na fronteira atual (REQ-POU-1). Passar do limite no meio de uma task não a interrompe.
 - O subagent não pousa. Task cujo implementador passa de 250 mil tokens gera aviso e entra na medição, para o plano seguinte cortar a task menor.
 - O prompt recorrente do `/loop` vira ponteiro de até 300 caracteres; o estado vem do `proxima`.
 - Aceite de publicação: a base sai dos transcripts já lidos (F24, F25), sem esperar entregas novas. Depois de publicar, comparar tokens por task integrada, limpezas por entrega e reprovação em review. Só então testar 150 ou 300 mil.
 
 **REQ-POU-1** Pouso sem armadilha (#91 #92). `iniciar` recusa com pouso pendente, antes de gravar. Despacho negado depois do `iniciar` devolve o estado anterior sem gastar a retomada. O limite é o do REQ-TOK-1, em tokens.
-- **Base** é o contexto no primeiro `proxima` depois de um `/clear` ou de início sem conversa anterior. Medida em conversa suja não é base.
+- **Base** é o contexto no primeiro `proxima` depois de um `/clear` ou de início sem conversa anterior, que é o `session.start` com `context.tokens` ausente (F40). Medida em conversa suja não é base.
 - Sessão suja acima do limite pousa antes do primeiro despacho. É exceção declarada à regra da fronteira: vale só sem task em voo e depois de gravar no diário o que a conversa decidiu e ainda não está em arquivo; com mensagem do dono aberta, `aprender` vem antes. Entre o `/clear` e a medida da base, o mod não tenta pousar.
 - Folga mínima de 40 mil tokens entre base e limite. Com menos que isso, o limite da sessão passa a base mais 60 mil, até 75 % da janela. Se nem assim houver 40 mil, para com o motivo `contexto_base_alto`, dizendo o que compõe a base.
 - Aceite: janela de 200 mil, 107 mil depois da skill: despacha e pousa em 150 mil. Janela de 1 milhão, mesma base: pousa em 200 mil. Conversa de 400 mil que só então carrega a skill: limpa antes de despachar. Base de 140 mil em janela de 200 mil: para com o motivo, sem ciclo.
-- Números de partida (c): 200 mil de limite, 250 mil de aviso, 40 mil de folga, 60 mil de margem e 75 % da janela. São config, não constantes, e a S14 precisa fechar antes do plano.
+- Números de partida (c): 200 mil de limite, 250 mil de aviso, 40 mil de folga, 60 mil de margem e 75 % da janela. São config, não constantes.
 
 **REQ-FIL-1** Fila do orquestrador (F27). Cada item tem id, tipo, responsável efetivo, tasks afetadas e o evento que o fecha.
 
@@ -159,7 +161,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - Na GM-26 vale para a entrega da própria sessão. Dentro de outra sessão, usa o REQ-REG-4.
 - Dado dúvida técnica na T3 e T4 livre, quando roda `proxima`, então vêm `resolver` com a dúvida e a T4 em `junto`. Dado dúvida sem categoria, então vai ao dono e `fila resolver` recusa. Dado contexto acima do limite e item aberto da Sombra, então o pouso sai primeiro e o item volta depois.
 
-**REQ-SES-1** Abrir sessão uma vez só (F26). `loop.mjs vaga registrar <apelido> --raiz <caminho>` guarda clone, conta e recursos na pasta de estado da máquina. `loop.mjs sessao abrir <apelido> --entrega <id> --assunto <texto>` é o único caminho para abrir.
+**REQ-SES-1** Abrir sessão uma vez só (F26). `loop.mjs vaga registrar <apelido> --raiz <caminho>` guarda clone, conta e recursos na pasta de estado da máquina. Na GM-26 a vaga é sempre da mesma conta da regente; conta diferente é recusada até ser medida. `loop.mjs sessao abrir <apelido> --entrega <id> --assunto <texto>` é o único caminho para abrir.
 - **Nome:** `<entrega> <assunto>`, por exemplo `PBI-2 validação por rodadas`, até 40 caracteres. Nome em uso ⇒ recusa.
 - **Instrução inicial fixa**, montada pelo CLI: rodar o loop daquela entrega, com ponteiros e sem texto livre da regente.
 - **Reserva antes de abrir:** criação **exclusiva** do arquivo da vaga, que falha se já existe, com token e prazo. Vaga reservada ou com sessão viva ⇒ recusa, com o nome da sessão.
@@ -420,9 +422,9 @@ São cinco produtos independentes da orquestração. Ficam aqui só com rumo e c
 | # | Pergunta | Se não |
 |---|---|---|
 | S1 | Respondida em `--bg` (F34, F37): `id` fica sempre; `sessionId` muda no `/clear`; `pid` muda no `attach`. Falta em terminal, desktop e `-p` | Dono por sessão, com sucessão gravada no pouso |
-| S2 | Uma sessão `--bg` carrega o mod, pousa e retoma sozinha? (worktree resolvida pelo F32) | Aba pelo `it2`, com a mesma reserva (D12) |
+| S2 | Respondida (F32, F40): mod carrega, limpa e retoma sozinho em `--bg`. O loop inteiro, com uma entrega de ponta a ponta, é aceite do canário | Aba pelo `it2`, com a mesma reserva (D12) |
 | S3 | Respondida em `--bg` (F28): `waiting` com `waitingFor`. Falta em sessão de terminal | Pedido some no próximo evento da sessão |
-| S4 | Respondida em parte (F29): pasta nunca confiada recusa; subpasta de repo confiado abre. Falta worktree irmã e clone novo | Vaga preparada uma vez pelo dono |
+| S4 | Respondida (F29, F41): worktree vizinha abre; clone novo pede confiança do dono uma vez | Vaga preparada uma vez pelo dono |
 | S5 | Que saída real fez a #96 não contar vitest? Linha com prefixo de monorepo já se sabe que não conta (review r2) | Só o Playwright e o prefixo |
 | S6 | Que fórmula de peso separa a #87 dos estouros reais? | Manter 3× e oferecer sempre a Sombra |
 | S7 | Quanto de F18 é do gabarito e quanto é de outros plugins? | Só o REQ-CTX-1 |
@@ -431,11 +433,11 @@ São cinco produtos independentes da orquestração. Ficam aqui só com rumo e c
 | S10 | O mod ou um hook consegue trocar o retorno do agente antes de ele entrar no contexto? | Só a cobrança pelo papel |
 | S11 | Respondida (F35): sim, `agent_type` e `agent_id` | — |
 | S12 | Respondida em parte (F35): sessão de outra conta não aparece em `ListAgents`, então não é endereçável por nome | Só o relógio do REQ-REG-3 |
-| S13 | Respondida (F33, F34, F37): token por `--settings`, posse exclusiva e guarda barraram 2 de 2 cópias. Falta repetir com a guarda real e com a conta da vaga diferente | Sem isso, o REQ-SES-1 sai da GM-26 |
-| S14 | O mod lê a contagem de tokens e o tamanho da janela em toda sessão? Dá para saber se a sessão começou sem conversa anterior? | Só porcentagem, com aviso |
-| S15 | O relógio do mod roda com a sessão ociosa e abre turno? | `notify_when_idle` e o `/loop` atual |
+| S13 | Respondida (F33, F34, F37) na mesma conta. Conta diferente sai da GM-26 | — |
+| S14 | Respondida em `--bg` (F40). No terminal, conferir no canário; sem leitura, vale a porcentagem | Só porcentagem, com aviso |
+| S15 | Respondida em `--bg` (F40): o relógio roda ociosa e abre turno | `notify_when_idle` e o `/loop` atual |
 
-S1, S2, S4, S13 e S14 travam o requisito que citam na GM-26. S3, S5, S7, S8, S9, S10 e S15, na GM-27. S12, na GM-28. S6, na GM-29.
+A GM-26 não tem mais pergunta aberta que trave o plano. S1 (terminal, desktop e `-p`), S3, S5, S7, S8, S9 e S10 travam o requisito que citam na GM-27. S12, na GM-28. S6, na GM-29.
 
 ## 8. Ordem, aceite e publicação
 

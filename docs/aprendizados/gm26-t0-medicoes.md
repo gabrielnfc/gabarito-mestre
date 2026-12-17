@@ -18,9 +18,13 @@ Data: 2026-12-17 · Claude Code 2.1.351 · macOS · sondas em Haiku, em pasta pr
 | `--safe-mode` mantém a ferramenta de uso? | Não: 0 de 5. Vazamento 0 de 5 | `vazamento.sh` |
 | Fontes vazias, sem memória automática, mantêm? | Sim: 10 de 10. Vazamento 0 de 10. Controle vazou 5 de 5 | `vazamento.sh` |
 | Fontes vazias, com a memória automática ligada? | 1 de 3 trouxe memória do projeto | Mesma pergunta, sem a variável |
+| O mod do gabarito carrega em `--bg`? | Sim, com `isInteractive: true` | `sonda-mod/`, com `--debug-file` |
+| O mod lê tokens e janela? | Sim: 53.532 de 1.000.000. Antes do 1º turno, `tokens` vem ausente | `sonda-mod/` |
+| Ociosa, o mod limpa e abre turno? | Sim: relógio, `clear` e `prompt.submit`; caiu para 34.477 tokens | `sonda-mod/` |
+| Worktree vizinha de repo confiado abre? | Sim. Clone novo é recusado até o dono confiar | `claude --bg` em cada pasta |
 
 Comandos: `claude --bg --name <nome> --model haiku --settings <arquivo> "<instrução>"`, com um hook em `SessionStart`, `PreToolUse` e `SubagentStop` que grava o que recebe; estado por `claude agents --json --all`; `/clear` digitado por `script -q <saida> claude attach <id>` na própria sessão de teste.
 
 Custo e contexto (14 dias; roteiros internos, não publicados, porque leem os dados do projeto piloto): números nos fatos F24, F25, F30 e F31 da spec. O efeito do limite de 200 mil é simulação.
 
-**Limites:** amostras pequenas; guarda de teste, não a do gabarito; sem terminal, desktop ou conta diferente; a ferramenta de uso era um servidor mínimo, não um navegador. Pendentes: S1 (resto), S2, S4 (resto), S13 (guarda real) e S14.
+**Limites:** amostras pequenas; guarda de teste, não a do gabarito; sem terminal, desktop ou conta diferente; o loop completo não rodou, só as peças dele; a ferramenta de uso era um servidor mínimo, não um navegador. Conta diferente saiu da GM-26. O loop de ponta a ponta é aceite do canário.
