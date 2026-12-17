@@ -22,5 +22,61 @@
   "para": "if (false)",
   "teste": "node --experimental-strip-types --test test/sombra-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3d_definicao_fora_de_lista_nao_ganha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/sombra.ts",
+  "de": "const inicio = foraDeLista >= 0 ? foraDeLista : linhas.findIndex(defineReq);",
+  "para": "const inicio = linhas.findIndex(defineReq);",
+  "teste": "node --experimental-strip-types --test test/sombra.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3e_lista_encerra_trecho_de_definicao_fora_de_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/sombra.ts",
+  "de": "(semMarcador(l).startsWith('**REQ-') && (defEmLista || !emLista(l)))",
+  "para": "semMarcador(l).startsWith('**REQ-')",
+  "teste": "node --experimental-strip-types --test test/sombra.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3f_lista_nunca_encerra_trecho_em_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/sombra.ts",
+  "de": "(semMarcador(l).startsWith('**REQ-') && (defEmLista || !emLista(l)))",
+  "para": "(semMarcador(l).startsWith('**REQ-') && !emLista(l))",
+  "teste": "node --experimental-strip-types --test test/sombra.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3g_aviso_libera_nunca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "typeof eventoDaDecisao?.dados?.libera !== 'boolean'",
+  "para": "false",
+  "teste": "node --test test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3h_aviso_libera_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "liberacao && decisao !== undefined && typeof",
+  "para": "decisao !== undefined && typeof",
+  "teste": "node --test test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3i_cache_sem_avisos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "return { hash, cache: true, decisao, ...avisos, ...semLibera };",
+  "para": "return { hash, cache: true, decisao, ...semLibera };",
+  "teste": "node --test test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3j_pendente_sem_avisos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "prompt: promptSombra(brief), ...avisos };",
+  "para": "prompt: promptSombra(brief) };",
+  "teste": "node --test test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

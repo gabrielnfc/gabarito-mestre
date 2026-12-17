@@ -1423,6 +1423,60 @@ describe('GM-26 T3: sem beco', () => {
     assert.equal(registrar(r, q.out.hash, BOA).rc, 0);
   });
 
+  // GM-26 T3 r2 (MINOR 2): decisão de liberação gravada na 2.7.0 sem `libera` volta do cache COM o aviso da falta e da saída; com `libera` não avisa
+  test('cache-liberacao-sem-libera-avisa', () => {
+    const r = novoRepo();
+    aoTeto(r);
+    const p = liberacao(r);
+    assert.equal(p.rc, 0, JSON.stringify(p.out));
+    evento(r, 'forja', 'decisao.sombra', { pergunta_hash: p.out.hash, task: 'T1', resposta: 'r', arquivo: '.harness/entregas/GM-10/sombra/x.resposta.md', pergunta_enviesada: false, fontes: ['s:1'] });
+    const antes = eventosDe(r).length;
+    const c = liberacao(r);
+    assert.equal(c.rc, 0, JSON.stringify(c.out));
+    assert.equal(c.out.cache, true);
+    assert.match(c.out.aviso_libera, /não tem `libera`/u);
+    assert.match(c.out.aviso_libera, /registrar/u);
+    assert.match(c.out.aviso_libera, /o dono libera/u);
+    assert.equal(eventosDe(r).length, antes, 'o aviso não grava nada');
+    // a saída dita no aviso funciona: novo registrar com libera (`substitui` a antiga) e o aviso some
+    const forjada = dosTipo(r, 'decisao.sombra')[0];
+    assert.equal(registrar(r, p.out.hash, { ...BOA, libera: true, substitui: { sessao: forjada.sessao, seq: forjada.seq } }).rc, 0);
+    const d = liberacao(r);
+    assert.equal(d.out.cache, true);
+    assert.equal(d.out.aviso_libera, undefined);
+    // pergunta que não é de liberação nunca recebe o aviso (decisão sem `libera` é o normal dela)
+    const q = perguntar(r.raiz, 'Qual o limite?');
+    assert.equal(registrar(r, q.out.hash, BOA).rc, 0);
+    const qc = perguntar(r.raiz, 'Qual o limite?');
+    assert.equal(qc.out.cache, true);
+    assert.equal(qc.out.aviso_libera, undefined);
+  });
+
+  // GM-26 T3 r2 (MINOR 3): o aviso de REQ sem trecho também sai nos retornos `pendente` e `cache`, na pergunta de task e na de liberação
+  test('aviso-sem-trecho-nos-retornos-pendente-e-cache', () => {
+    const r = novoRepo();
+    const a = perguntar(r.raiz, 'x?', ['--task', 'T3']);
+    assert.deepEqual(a.out.aviso, ['REQ-Z-1']);
+    const b = perguntar(r.raiz, 'x?', ['--task', 'T3']);
+    assert.equal(b.out.pendente, true);
+    assert.deepEqual(b.out.aviso, ['REQ-Z-1']);
+    assert.equal(registrar(r, a.out.hash, BOA).rc, 0);
+    const c = perguntar(r.raiz, 'x?', ['--task', 'T3']);
+    assert.equal(c.out.cache, true);
+    assert.deepEqual(c.out.aviso, ['REQ-Z-1']);
+    // liberação da task com REQ sem trecho
+    aoTeto(r, 'T3');
+    const l1 = liberacao(r, 'T3');
+    assert.deepEqual(l1.out.aviso, ['REQ-Z-1']);
+    const l2 = liberacao(r, 'T3');
+    assert.equal(l2.out.pendente, true);
+    assert.deepEqual(l2.out.aviso, ['REQ-Z-1']);
+    assert.equal(registrar(r, l1.out.hash, { ...BOA, libera: true }).rc, 0);
+    const l3 = liberacao(r, 'T3');
+    assert.equal(l3.out.cache, true);
+    assert.deepEqual(l3.out.aviso, ['REQ-Z-1']);
+  });
+
   test('registrar-libera-false-aceita', () => {
     const r = novoRepo();
     aoTeto(r);

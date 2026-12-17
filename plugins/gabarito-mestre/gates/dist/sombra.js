@@ -76,25 +76,31 @@ function cabecalhoDoReq(linha        , req        )         {
   return depois === '' || !/^[A-Za-z0-9_-]/u.test(depois) ? m[1].length : 0;
 }
 
-/**
- * Trecho do REQ. Início: linha `**<req> `/`**<req>**` ou cabeçalho `#{1,6} <req>` (id inteiro). Fim, na linha antes do 1º de: próximo
- * `**REQ-` (também em item de lista); cabeçalho que cita `REQ-`; no formato negrito, qualquer cabeçalho `#`; no formato cabeçalho, cabeçalho de nível igual ou
- * superior (subtítulo de nível inferior não termina). `null` se o id não tem a forma de REQ ou não está na spec.
- */
 /** Tira o marcador de item de lista (`- `, `* `, `+ `, recuado) para casar o REQ em lista. */
 const semMarcador = (l        )         => l.replace(/^\s*[-*+]\s+/u, '');
+const emLista = (l        )          => semMarcador(l) !== l;
 
+/**
+ * Trecho do REQ. Início: linha `**<req> `/`**<req>**` ou cabeçalho `#{1,6} <req>` (id inteiro). Definição fora de lista ganha da
+ * citação em item de lista (`- **<req>** ver abaixo`), esteja ela antes ou depois; sem definição fora de lista, vale o 1º item de lista.
+ * Fim, na linha antes do 1º de: próximo `**REQ-` (em item de lista só se a definição também é item de lista); cabeçalho que cita
+ * `REQ-`; no formato negrito, qualquer cabeçalho `#`; no formato cabeçalho, cabeçalho de nível igual ou superior (subtítulo de nível
+ * inferior não termina). `null` se o id não tem a forma de REQ ou não está na spec.
+ */
 export function trechoDoReq(spec        , req        )                {
   if (typeof spec !== 'string' || typeof req !== 'string' || !REQ_RE.test(req)) return null;
   const linhas = spec.split(/\r?\n/u);
-  const inicio = linhas.findIndex((l) => semMarcador(l).startsWith(`**${req} `) || semMarcador(l).startsWith(`**${req}**`) || cabecalhoDoReq(l, req) > 0);
+  const defineReq = (l        )          => semMarcador(l).startsWith(`**${req} `) || semMarcador(l).startsWith(`**${req}**`) || cabecalhoDoReq(l, req) > 0;
+  const foraDeLista = linhas.findIndex((l) => defineReq(l) && !emLista(l));
+  const inicio = foraDeLista >= 0 ? foraDeLista : linhas.findIndex(defineReq);
   if (inicio < 0) return null;
   const nivel = cabecalhoDoReq(linhas[inicio], req);
+  const defEmLista = emLista(linhas[inicio]);
   let fim = linhas.length;
   for (let i = inicio + 1; i < linhas.length; i += 1) {
     const l = linhas[i];
     const h = /^(#{1,6}) /u.exec(l);
-    const acaba = semMarcador(l).startsWith('**REQ-')
+    const acaba = (semMarcador(l).startsWith('**REQ-') && (defEmLista || !emLista(l)))
       || (h !== null && (nivel === 0 || h[1].length <= nivel || /\bREQ-/u.test(l)))
       || (h === null && l.startsWith('#') && nivel === 0);
     if (acaba) { fim = i; break; }
@@ -108,7 +114,7 @@ const INSTRUCAO =
 
 /**
  * Brief só com o que a Sombra pode usar: pergunta, âncora, caminho da spec (`e.spec` é o caminho, não o texto), trechos, emendas
- * aprovadas logo depois do trecho do REQ e a instrução fixa. Da task entram só `id`, `deps`, `arquivos` e `reqs`: nenhum campo
+ * aprovadas logo depois do trecho do REQ e a instrução fixa. Da task entram só `id`, `titulo` (quando há), `deps`, `arquivos` e `reqs`: nenhum campo
  * livre (`mutacoes`, `teste_afetado`) e nunca transcript, diff da task nem hipótese.
  */
 export function montarBrief(e   

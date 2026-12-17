@@ -414,7 +414,13 @@ function perguntar(cwd, flags) {
 
   const avisos = semTrecho.length > 0 ? { aviso: semTrecho } : {};
   const decisao = projetarDecisoes(eventos).get(hash);
-  if (decisao !== undefined) return { hash, cache: true, decisao, ...avisos };
+  // GM-26 T3 r2: decisão de liberação gravada na 2.7.0 sem `libera` segue no cache, mas `liberar` a recusa (`libera ausente`): a saída diz a falta e a saída
+  // `DecisaoSombra` não leva `libera`: lê-se do evento da decisão vigente
+  const eventoDaDecisao = decisao === undefined ? undefined : eventos.find((e) => e.tipo === 'decisao.sombra' && e.sessao === decisao.sessao && e.seq === decisao.seq);
+  const semLibera = liberacao && decisao !== undefined && typeof eventoDaDecisao?.dados?.libera !== 'boolean'
+    ? { aviso_libera: 'a decisão guardada para esta pergunta não tem `libera` e `loop.mjs liberar` a recusa (libera ausente): grave uma decisão nova com `registrar` e `libera` (true ou false) ou o dono libera' }
+    : {};
+  if (decisao !== undefined) return { hash, cache: true, decisao, ...avisos, ...semLibera };
 
   const emendas = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqsDasEmendas)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff }));
   const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, semTrecho, ...(tarefa !== undefined ? { task: tarefa } : {}) });
