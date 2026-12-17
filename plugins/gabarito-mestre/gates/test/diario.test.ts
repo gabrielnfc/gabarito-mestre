@@ -279,6 +279,46 @@ describe('projeção e caminho', () => {
     dados: { alvo: `m${n}-fim` }, hash_anterior: null,
   });
 
+  // GM-26 T2 (REQ-POU-1): a linha "Decidido nesta conversa" do instantâneo
+  const LINHA = 'Decidido nesta conversa: ';
+  const decidida = (n: number, ts: string, dados: Record<string, unknown>, sessao = 's1'): Evento => ({
+    seq: n, ts, autor: 'dev@exemplo.com', sessao, agente: 'orquestrador', tipo: 'conversa.decidida', dados, hash_anterior: null,
+  });
+  const linhaDecidido = (eventos: Evento[]): string | undefined => projetar(eventos).instantaneo.split('\n').find((l) => l.startsWith('Decidido nesta conversa'));
+
+  test('instantaneo-traz-decidido: a última conversa.decidida com texto vira 1 linha; sem texto (nada ou ausente) não há linha', () => {
+    assert.equal(linhaDecidido([decidida(1, '2026-12-17T10:00:00.000Z', { texto: 'usar a regra X' })]), `${LINHA}usar a regra X`);
+    // a mais recente por ts, não a de seq maior de outra sessão nem a de antes
+    const duas = [decidida(2, '2026-12-17T11:00:00.000Z', { texto: 'nova' }), decidida(1, '2026-12-17T10:00:00.000Z', { texto: 'velha' }, 's2')];
+    assert.equal(linhaDecidido(duas), `${LINHA}nova`);
+    // `nada: true` não traz texto e não apaga o anterior
+    assert.equal(linhaDecidido([decidida(1, '2026-12-17T10:00:00.000Z', { nada: true })]), undefined);
+    assert.equal(linhaDecidido([decidida(1, '2026-12-17T10:00:00.000Z', { texto: 'antes' }), decidida(2, '2026-12-17T11:00:00.000Z', { nada: true })]), `${LINHA}antes`);
+    assert.equal(linhaDecidido([]), undefined);
+    assert.equal(projetar([decidida(1, '2026-12-17T10:00:00.000Z', { nada: true })]).instantaneo.includes('Decidido'), false);
+  });
+
+  test('instantaneo-decidido-uma-linha-ate-600: quebras de linha de todo tipo viram espaço (inclusive U+2028, U+2029 e U+0085); o texto corta em 600 sem partir par substituto', () => {
+    const sujo = 'a\nb\rc\r\nd\u2028e\u2029f\u0085g\u000bh\u000ci\u0000j';
+    const p = projetar([decidida(1, '2026-12-17T10:00:00.000Z', { texto: sujo })]);
+    assert.equal(linhaDecidido([decidida(1, '2026-12-17T10:00:00.000Z', { texto: sujo })]), `${LINHA}a b c d e f g h i j`);
+    assert.equal(/[\r\u2028\u2029\u0085\u000b\u000c\u0000]/.test(p.instantaneo), false, 'nenhum separador de linha sobra no instantâneo');
+    const longo = linhaDecidido([decidida(1, '2026-12-17T10:00:00.000Z', { texto: 'x'.repeat(1000) })]) as string;
+    assert.equal(longo.length, LINHA.length + 600);
+    const par = linhaDecidido([decidida(1, '2026-12-17T10:00:00.000Z', { texto: 'a'.repeat(599) + '😀' })]) as string;
+    assert.equal(par, `${LINHA}${'a'.repeat(599)}`, 'o par substituto cortado ao meio sai inteiro');
+  });
+
+  test('instantaneo-decidido-cabe-em-3200: com milhares de eventos e 600 caracteres decididos o instantâneo segue ≤ 3200 e traz a linha', () => {
+    const muitos: Evento[] = Array.from({ length: 5000 }, (_, i) => ({
+      seq: i + 10, ts: '2026-12-17T09:00:00.000Z', autor: 'dev@exemplo.com', sessao: 's1', agente: 'orquestrador', tipo: 'guarda.deny' as TipoEvento,
+      dados: { alvo: `host-${i}.exemplo.com` }, hash_anterior: null,
+    }));
+    const p = projetar([...muitos, decidida(1, '2026-12-17T10:00:00.000Z', { texto: 'y'.repeat(900) })]);
+    assert.ok(p.instantaneo.length <= 3200, String(p.instantaneo.length));
+    assert.equal(p.instantaneo.split('\n').find((l) => l.startsWith('Decidido nesta conversa')), `${LINHA}${'y'.repeat(600)}`);
+  });
+
   test('projetar-resumo: conta por tipo com valores exatos', () => {
     const es = [
       evP(1, '2026-11-02T10:00:00.000Z', 's1', 'producao.acesso'),
