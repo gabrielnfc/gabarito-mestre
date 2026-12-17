@@ -508,3 +508,25 @@ test('trecho-negrito-igual', () => {
   assert.equal(trechoDoReq('**REQ-X-1 T.** a\nb\n\n## Fim\nz', 'REQ-X-1'), '**REQ-X-1 T.** a\nb');
   assert.equal(trechoDoReq('**REQ-X-1** — a\n#### sub\nz', 'REQ-X-1'), '**REQ-X-1** — a');
 });
+
+// GM-26 T3 (REQ-SOM-1): REQ em item de lista
+const SPEC_LISTA = [
+  '# Spec', '', '## Requisitos', '',
+  '- **REQ-A-1 Primeiro.** texto do um.',
+  '  - subitem do um.',
+  '  continuação do um.',
+  '* **REQ-A-10 Décimo.** texto do dez.',
+  '  + **REQ-A-2 Segundo.** texto do dois.',
+  '',
+  '## Outra seção', 'fora do REQ.',
+].join('\n');
+
+test('trecho-item-de-lista', () => {
+  // `- `, subitem não termina, termina no próximo item `**REQ-`; REQ-A-1 não casa REQ-A-10
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-1'), '- **REQ-A-1 Primeiro.** texto do um.\n  - subitem do um.\n  continuação do um.');
+  // `*` e termina no item recuado seguinte
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-10'), '* **REQ-A-10 Décimo.** texto do dez.');
+  // `+` recuado; termina no cabeçalho
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-2'), '+ **REQ-A-2 Segundo.** texto do dois.');
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-3'), null);
+});

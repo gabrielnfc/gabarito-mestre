@@ -78,20 +78,23 @@ function cabecalhoDoReq(linha        , req        )         {
 
 /**
  * Trecho do REQ. Início: linha `**<req> `/`**<req>**` ou cabeçalho `#{1,6} <req>` (id inteiro). Fim, na linha antes do 1º de: próximo
- * `**REQ-`; cabeçalho que cita `REQ-`; no formato negrito, qualquer cabeçalho `#`; no formato cabeçalho, cabeçalho de nível igual ou
+ * `**REQ-` (também em item de lista); cabeçalho que cita `REQ-`; no formato negrito, qualquer cabeçalho `#`; no formato cabeçalho, cabeçalho de nível igual ou
  * superior (subtítulo de nível inferior não termina). `null` se o id não tem a forma de REQ ou não está na spec.
  */
+/** Tira o marcador de item de lista (`- `, `* `, `+ `, recuado) para casar o REQ em lista. */
+const semMarcador = (l        )         => l.replace(/^\s*[-*+]\s+/u, '');
+
 export function trechoDoReq(spec        , req        )                {
   if (typeof spec !== 'string' || typeof req !== 'string' || !REQ_RE.test(req)) return null;
   const linhas = spec.split(/\r?\n/u);
-  const inicio = linhas.findIndex((l) => l.startsWith(`**${req} `) || l.startsWith(`**${req}**`) || cabecalhoDoReq(l, req) > 0);
+  const inicio = linhas.findIndex((l) => semMarcador(l).startsWith(`**${req} `) || semMarcador(l).startsWith(`**${req}**`) || cabecalhoDoReq(l, req) > 0);
   if (inicio < 0) return null;
   const nivel = cabecalhoDoReq(linhas[inicio], req);
   let fim = linhas.length;
   for (let i = inicio + 1; i < linhas.length; i += 1) {
     const l = linhas[i];
     const h = /^(#{1,6}) /u.exec(l);
-    const acaba = l.startsWith('**REQ-')
+    const acaba = semMarcador(l).startsWith('**REQ-')
       || (h !== null && (nivel === 0 || h[1].length <= nivel || /\bREQ-/u.test(l)))
       || (h === null && l.startsWith('#') && nivel === 0);
     if (acaba) { fim = i; break; }
@@ -110,12 +113,12 @@ const INSTRUCAO =
  */
 export function montarBrief(e   
                                                                                             
-                                                                                   
+                                                                                                         
  )         {
   const partes           = ['# Brief da Sombra', '', '## Pergunta', '', `> ${e.pergunta.replace(/\s+/gu, ' ').trim()}`, '', '## Âncora', '', e.ancora, '', '## Spec', '', e.spec];
   if (e.task !== undefined) {
     const t = e.task;
-    partes.push('', '## Task do plano', '', `- id: ${t.id}`, `- deps: ${t.deps.length > 0 ? t.deps.join(', ') : '(nenhuma)'}`,
+    partes.push('', '## Task do plano', '', `- id: ${t.id}`, ...(t.titulo !== undefined ? [`- titulo: ${t.titulo}`] : []), `- deps: ${t.deps.length > 0 ? t.deps.join(', ') : '(nenhuma)'}`,
       `- arquivos: ${t.arquivos.length > 0 ? t.arquivos.join(', ') : '(nenhum)'}`, `- reqs: ${(t.reqs ?? []).length > 0 ? (t.reqs ?? []).join(', ') : '(nenhum)'}`);
   }
   const emendaDe = (req        )           => e.emendas.filter((m) => m.req === req).flatMap((m) => ['', `### Emenda aprovada #${m.proposta_seq} (${m.req})`, '', m.diff.trim()]);
@@ -123,6 +126,7 @@ export function montarBrief(e
   for (const t of e.trechos) partes.push('', `## Trecho ${t.req}`, '', t.texto.trim(), ...emendaDe(t.req));
   const orfas = e.emendas.filter((m) => !reqsComTrecho.has(m.req));
   if (orfas.length > 0) partes.push('', '## Emendas aprovadas', ...orfas.flatMap((m) => ['', `### Emenda aprovada #${m.proposta_seq} (${m.req})`, '', m.diff.trim()]));
+  if ((e.semTrecho ?? []).length > 0) partes.push('', '## Sem trecho na spec', '', ...(e.semTrecho ?? []).map((r) => `- ${r}`));
   partes.push('', '## Instrução', '', `${INSTRUCAO}.`, '');
   return partes.join('\n');
 }
