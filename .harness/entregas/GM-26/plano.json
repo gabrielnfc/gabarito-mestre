@@ -67,12 +67,13 @@
     "plugins/gabarito-mestre/gates/test/sombra.test.ts",
     "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
     "plugins/gabarito-mestre/agents/gabarito-sombra.md",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t3.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t3.json",
+    "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs"
    ],
    "reqs": [
     "REQ-SOM-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/sombra.test.ts test/sombra-cli.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/sombra.test.ts test/sombra-cli.test.mjs test/loop-cli-4.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t3.json"
   },
   {
@@ -93,12 +94,15 @@
     "plugins/gabarito-mestre/gates/test/onboarding-config.test.mjs",
     "plugins/gabarito-mestre/gates/test/fixtures/onboarding/golden-perguntas-2.0.0.json",
     "plugins/gabarito-mestre/gates/test/e2e/avaliar-onboarding.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t4.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t4.json",
+    "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e5.test.mjs",
+    "plugins/gabarito-mestre/gates/lib/glossario.mjs"
    ],
    "reqs": [
     "REQ-ONB-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/onboarding.test.mjs test/onboarding-texto.test.mjs test/onboarding-skill.test.mjs test/onboarding-fx4.test.mjs test/onboarding-config.test.mjs && bash ../scripts/test/instalar.test.sh",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/onboarding.test.mjs test/onboarding-texto.test.mjs test/onboarding-skill.test.mjs test/onboarding-fx4.test.mjs test/onboarding-config.test.mjs && bash ../scripts/test/instalar.test.sh && node --experimental-strip-types --test test/fumaca-e5.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t4.json"
   },
   {
