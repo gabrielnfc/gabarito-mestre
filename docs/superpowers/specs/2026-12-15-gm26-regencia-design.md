@@ -125,7 +125,9 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 
 ## 5. Requisitos
 
-### GM-26 (2.7.1) — Estancar: contexto, recado, fila e sessão duplicada
+### GM-26 (2.7.1) — Estancar: gasto, pouso e onboarding
+
+**Corte (2026-12-17).** Na 2.7.1 entram REQ-TOK-1, REQ-POU-1, REQ-SOM-1 e REQ-ONB-1. Ficam para a próxima entrega, com o texto abaixo valendo: REQ-FIL-1 e REQ-SES-1 inteiros; do REQ-TOK-1, o aviso de implementador acima de 250 mil tokens; do REQ-SOM-1, a ida da segunda falha ao dono e o uso de descrição e aceite da task, que o plano ainda não guarda. Na 2.7.1 a pergunta refeita leva título, dependências, arquivos e ids dos REQs.
 
 **REQ-TOK-1** Limite de contexto em tokens (F24, F25). O pouso dispara em `contexto.max_tokens`, padrão 200 mil, ou em X % da janela, **o que vier primeiro**. Vale no mod, no `proxima`, no Stop, no painel e no `responder`, pela mesma função. `GABARITO_POUSO_X` continua aceito como porcentagem.
 - A leitura vem de `$.session.usage().context.tokens` (F40). Sem ela, vale só a porcentagem, com aviso.
@@ -135,11 +137,12 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - Aceite de publicação: a base sai dos transcripts já lidos (F24, F25), sem esperar entregas novas. Depois de publicar, comparar tokens por task integrada, limpezas por entrega e reprovação em review. Só então testar 150 ou 300 mil.
 
 **REQ-POU-1** Pouso sem armadilha (#91 #92). `iniciar` recusa com pouso pendente, antes de gravar. Despacho negado depois do `iniciar` devolve o estado anterior sem gastar a retomada. O limite é o do REQ-TOK-1, em tokens.
-- **Base** é o contexto no fim (`turn.complete`) do primeiro turno depois de um `/clear` ou de início sem conversa anterior, que é o `session.start` com `context.tokens` ausente (F40), se nesse turno rodou `proxima`. Leitura no meio desse turno não serve: é parcial (F42). Medida em conversa suja não é base.
-- Sessão suja acima do limite pousa antes do primeiro despacho. É exceção declarada à regra da fronteira: vale só sem task em voo e depois de gravar no diário o que a conversa decidiu e ainda não está em arquivo; com mensagem do dono aberta, `aprender` vem antes. Entre o `/clear` e a medida da base, o mod não tenta pousar.
-- Folga mínima de 40 mil tokens entre base e limite. Com menos que isso, o limite da sessão passa a base mais 60 mil, até 75 % da janela. Se nem assim houver 40 mil, para com o motivo `contexto_base_alto`, dizendo o que compõe a base.
-- Aceite: janela de 200 mil, 107 mil depois da skill: despacha e pousa em 150 mil. Janela de 1 milhão, mesma base: pousa em 200 mil. Conversa de 400 mil que só então carrega a skill: limpa antes de despachar. Base de 140 mil em janela de 200 mil: para com o motivo, sem ciclo.
+- **Base** é o contexto no fim (`turn.complete`) do primeiro turno depois de um `/clear` ou de início sem conversa anterior, que é o `session.start` com `context.tokens` ausente (F40), se nesse turno rodou `proxima`. Leitura no meio desse turno não serve: é parcial (F42). Medida em conversa suja não é base. Turno interrompido, com erro ou recusado não mede; vale o primeiro que terminar normal. Se nesse turno já houve despacho, a medida sai maior que a base real, o que é aceito: 43 de 99 conversas despacham no primeiro turno (F46), e um turno só de medida adiaria trabalho.
+- Sessão suja acima do limite pousa antes do primeiro despacho. É exceção declarada à regra da fronteira: vale só sem task em voo e depois de gravar no diário o que a conversa decidiu e ainda não está em arquivo; com mensagem do dono aberta, `aprender` vem antes. Entre o `/clear` e a medida da base, o mod não tenta pousar. O registro é `loop.mjs decidido --texto <t>`, ou `--nada` se não há o que guardar. Grava `conversa.decidida` na sessão atual e vale também quando já há veredito na entrega. Sem ele, o pouso da conversa suja não acontece, e `proxima` e Stop pedem o comando. O CLI não sabe se o texto está completo: quem responde por isso é o orquestrador. A guarda nega o comando a subagent, e ele funciona em entrega publicada.
+- Folga mínima de 40 mil tokens entre base e limite. Com menos que isso, o limite da sessão passa a base mais 60 mil, até 75 % da janela e **nunca acima de `contexto.max_tokens`**. Se nem assim houver 40 mil, a base é alta. Conversa que já despachou segue com esse limite. Sem despacho, limpa uma vez; se a conversa seguinte repetir, sem evento de task entre as duas, para com o motivo `contexto_base_alto`, dizendo o que compõe a base. Parado por isso, revisão, correção e integração continuam; só task nova espera.
+- Aceite: janela de 200 mil, 107 mil depois da skill: despacha e pousa em 150 mil. Janela de 1 milhão, mesma base: pousa em 200 mil. Conversa de 400 mil que só então carrega a skill: limpa antes de despachar. Base de 140 mil em janela de 200 mil, sem despacho: limpa uma vez e, se repetir, para com o motivo. Primeiro turno de 250 mil em janela de 1 milhão: o limite continua em 200 mil.
 - Números de partida (c): 200 mil de limite, 250 mil de aviso, 40 mil de folga, 60 mil de margem e 75 % da janela. São config, não constantes.
+- Eventos novos: `conversa.decidida {texto}` ou `{nada: true}`, `despacho.negado {task}`, que faz a retomada seguinte da task não contar, e `contexto.base_alta {base, limite, janela}`.
 
 **REQ-FIL-1** Fila do orquestrador (F27). Cada item tem id, tipo, responsável efetivo, tasks afetadas e o evento que o fecha.
 
@@ -447,13 +450,13 @@ A GM-26 não tem mais pergunta aberta que trave o plano. S1 (terminal, desktop e
 
 ## 8. Ordem, aceite e publicação
 
-Ordem: GM-26 → GM-27 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. Primeiras tasks da GM-26: REQ-TOK-1, REQ-FIL-1 e REQ-SES-1: gasto, fila ignorada e sessão duplicada. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
+Ordem: GM-26 → GM-27 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na entrega seguinte, antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
 
 Cada entrega segue o processo atual: teste antes, review adversarial com mutação, gate e veredito de entrega. Cada issue fecha com um teste que a reproduz.
 
 **Canário no projeto piloto**, uma vaga por vez e só entre entregas, porque evento novo não é lido por plugin antigo. Todas as sessões que leem a mesma entrega atualizam juntas.
 
-Cada medida só é cobrada a partir da versão que entrega o requisito: tokens, vaga e fila na GM-26; dono vivo, banco, espera, mensagem e pergunta na GM-27; config de banco e tempo de entrega na GM-28.
+Cada medida só é cobrada a partir da versão que entrega o requisito: tokens na 2.7.1; vaga e fila na entrega seguinte; dono vivo, banco, espera, mensagem e pergunta na GM-27; config de banco e tempo de entrega na GM-28.
 
 | Medida | Base | Aceite no canário |
 |---|---|---|
