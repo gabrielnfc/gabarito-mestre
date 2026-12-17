@@ -1,0 +1,18 @@
+[
+ {
+  "nome": "T8a_limite_ignorado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const noTeto = ctxSessao.percent !== null && ctxSessao.percent >= ctxSessao.x;",
+  "para": "const noTeto = false;",
+  "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8b_aviso_errado_na_suja",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (ctxSessao.exigeDecidida)",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

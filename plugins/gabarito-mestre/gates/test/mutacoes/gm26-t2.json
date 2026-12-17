@@ -1,0 +1,50 @@
+[
+ {
+  "nome": "T2a_o_que_vier_por_ultimo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "const bruto = Math.min(config.max_tokens, porPct);",
+  "para": "const bruto = Math.max(config.max_tokens, porPct);",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b_folga_exata",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (bruto - base >= config.folga_min) return bruto;",
+  "para": "if (bruto - base > config.folga_min) return bruto;",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2c_ajuste_sem_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "const ajustado = Math.min(base + config.margem_base, config.max_tokens, Math.round((config.teto_janela_pct / 100) * janela));",
+  "para": "const ajustado = Math.min(base + config.margem_base, Math.round((config.teto_janela_pct / 100) * janela));",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2d_para_na_primeira",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "return repetida ? 'parar' : 'limpar';",
+  "para": "return 'parar';",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2e_x_do_chamador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "const xDe = (l: Leitura, med: Medicao): number => l.x ?? med.x;",
+  "para": "const xDe = (l: Leitura, med: Medicao): number => med.x;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2f_veredito_dispensa_registro",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "const exigeDecidida = suja && !decidida;",
+  "para": "const exigeDecidida = suja && !decidida && !eventos.some((e) => e.tipo === 'review.veredito');",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

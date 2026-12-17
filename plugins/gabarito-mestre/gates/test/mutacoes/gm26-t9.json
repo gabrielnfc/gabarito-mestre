@@ -1,0 +1,10 @@
+[
+ {
+  "nome": "T9a_mostra_x_nunca",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "const pouso = x > 100 ? null : x;",
+  "para": "const pouso = x;",
+  "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

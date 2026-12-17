@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T5a_iniciar_nao_confere",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "barrarSePousoPendente(c, plano, forma.papel);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5b_barra_revisor",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "barrarSePousoPendente(c, plano, forma.papel);",
+  "para": "barrarSePousoPendente(c, plano, 'implementador');",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5c_sem_sessao_do_ambiente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const sessaoDoContexto = flags.sessao ?? process.env.CLAUDE_CODE_SESSION_ID;",
+  "para": "const sessaoDoContexto = flags.sessao;",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5d_prompt_longo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "export const PROMPT_LOOP_MAX = 300;",
+  "para": "export const PROMPT_LOOP_MAX = 3000;",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5e_negado_gasta_retomada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (perdoadas > 0) { perdoadas -= 1; continue; }",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

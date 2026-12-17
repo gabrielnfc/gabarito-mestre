@@ -1,0 +1,18 @@
+[
+ {
+  "nome": "T1a_decidida_sem_forma",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "['conversa.decidida', conversaDecidida],",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1b_config_invalida_aceita",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (!valido(nome, v)) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

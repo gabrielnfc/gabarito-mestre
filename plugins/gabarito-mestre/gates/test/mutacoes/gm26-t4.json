@@ -1,0 +1,18 @@
+[
+ {
+  "nome": "T4a_adota_conector_unico",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+  "de": "return det('planejamento', { ferramenta: 'arquivos', mcp: null }, fonte);",
+  "para": "return det('planejamento', conectores.length === 1 ? { ferramenta: conectores[0].ferramenta, mcp: conectores[0].nome } : { ferramenta: 'arquivos', mcp: null }, fonte);",
+  "teste": "node --experimental-strip-types --test test/onboarding.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4b_pergunta_com_dois",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+  "de": "return det('planejamento', { ferramenta: 'arquivos', mcp: null }, fonte);",
+  "para": "return conectores.length > 1 ? amb('planejamento', conectores.map((c) => c.ferramenta), fonte, 'mais de um conector') : det('planejamento', { ferramenta: 'arquivos', mcp: null }, fonte);",
+  "teste": "node --experimental-strip-types --test test/onboarding.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

@@ -1,0 +1,26 @@
+[
+ {
+  "nome": "T3a_item_de_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/sombra.ts",
+  "de": "const semMarcador = (l: string): string => l.replace(/^\\s*[-*+]\\s+/u, '');",
+  "para": "const semMarcador = (l: string): string => l;",
+  "teste": "node --experimental-strip-types --test test/sombra.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3b_so_traco",
+  "arquivo": "plugins/gabarito-mestre/gates/src/sombra.ts",
+  "de": "const semMarcador = (l: string): string => l.replace(/^\\s*[-*+]\\s+/u, '');",
+  "para": "const semMarcador = (l: string): string => l.replace(/^-\\s+/u, '');",
+  "teste": "node --experimental-strip-types --test test/sombra.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3c_libera_opcional",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (ehLiberacao && typeof r.libera !== 'boolean')",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

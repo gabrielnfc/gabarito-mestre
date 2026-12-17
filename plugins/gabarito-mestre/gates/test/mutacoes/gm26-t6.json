@@ -1,0 +1,18 @@
+[
+ {
+  "nome": "T6a_sub_registra",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (comandoDeEstado(comando)) return MSG_ESTADO;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6b_casa_qualquer_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "/loop\\.mjs\\s+decidido\\b/",
+  "para": "/loop\\.mjs\\s.*/",
+  "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
