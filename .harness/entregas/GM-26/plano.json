@@ -106,7 +106,8 @@
    "titulo": "CLI: limite, iniciar e conversa suja",
    "deps": [
     "T2",
-    "T6"
+    "T6",
+    "T4"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/src/loop.ts",
