@@ -42,6 +42,7 @@ test('origem-tabela-cada-tipo', () => {
     'task.fora': VOCE, 'entrega.encerrada': AUTO, 'entrega.reaberta': VOCE, 'guarda.autonomia_usada': AUTO,
     'task.herdada': null, 'pr.parcial': VOCE, // GM-23 T14 (S11)
     'task.bloqueada': AUTO, // GM-23 T5 (S17)
+    'conversa.decidida': ORQ, 'despacho.negado': AUTO, 'contexto.base_alta': AUTO, // GM-26 T1 (REQ-TOK-1, REQ-POU-1)
   };
   assert.deepEqual(Object.keys(esperado).sort(), [...TIPOS_EVENTO].sort(), 'cada TipoEvento tem expectativa explícita');
   const dados: Record<string, Record<string, unknown>> = {
@@ -49,10 +50,23 @@ test('origem-tabela-cada-tipo', () => {
     'dono.resposta': { pergunta: 's1:3', opcao: 1, rotulo: 'Sim' },
     'task.fora': { task: 'T5', como: 'adiada', motivo: 'm', origem: 'dono' },
     'task.bloqueada': { task: 'T5', negacao: 'a guarda barrou' },
+    'conversa.decidida': { nada: true },
+    'despacho.negado': { task: 'T5' },
+    'contexto.base_alta': { base: 140000, limite: 150000, janela: 200000 },
   };
   for (const tipo of TIPOS_EVENTO) {
     assert.equal(origemDe(ev(tipo, dados[tipo] ?? {})), esperado[tipo], tipo);
   }
+});
+
+// GM-26 T1: a origem dos 3 eventos novos, um a um (a tabela acima já exige a chave; aqui cada valor sai do tipo, não de prefixo).
+test('origem-gm26', () => {
+  assert.equal(origemDe(ev('conversa.decidida', { texto: 'usar a opção B' })), ORQ);
+  assert.equal(origemDe(ev('conversa.decidida', { nada: true })), ORQ);
+  assert.equal(origemDe(ev('despacho.negado', { task: 'T1' })), AUTO);
+  assert.equal(origemDe(ev('contexto.base_alta', { base: 1, limite: 2, janela: 3 })), AUTO);
+  // vizinhos de prefixo continuam fora da tabela fechada
+  for (const t of ['conversa.inventada', 'despacho.outro', 'contexto.outro', 'conversa', 'contexto']) assert.equal(origemDe(ev(t)), null, t);
 });
 
 test('dono-mensagem-sem-origem', () => {

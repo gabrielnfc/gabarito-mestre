@@ -987,3 +987,44 @@ test('fato-pr-rascunho-opcional (GM-21 T8, REQ-DEP-1): `rascunho` do fato `pr` �
   ok('fato.medido', fato('pr', { rascunho: false }));
   for (const x of ['true', 1, 0, null, '']) ruim('fato.medido', fato('pr', { rascunho: x }), /`rascunho`/);
 });
+
+// GM-26 T1 (REQ-TOK-1, REQ-POU-1): `conversa.decidida`, `despacho.negado` e `contexto.base_alta`, formas fechadas.
+test('formas-gm26-aceita', () => {
+  ok('conversa.decidida', { texto: 'seguimos com a opção B' });
+  ok('conversa.decidida', { texto: 'x'.repeat(1000) });
+  ok('conversa.decidida', { nada: true });
+  ok('despacho.negado', { task: 'T1' });
+  ok('contexto.base_alta', { base: 140_000, limite: 150_000, janela: 200_000 });
+  ok('contexto.base_alta', { base: 1, limite: 1, janela: 1 });
+  for (const t of ['conversa.decidida', 'despacho.negado', 'contexto.base_alta']) assert.ok(TIPOS_EVENTO.includes(t as never), t);
+});
+
+test('formas-gm26-recusa', () => {
+  // conversa.decidida: texto OU nada, nunca os dois nem nenhum
+  ruim('conversa.decidida', {}, /texto/);
+  ruim('conversa.decidida', { texto: 'a', nada: true }, /nada|texto/);
+  ruim('conversa.decidida', { texto: 'a', nada: false }, /nada|texto/);
+  ruim('conversa.decidida', { nada: false }, /nada/);
+  for (const nada of [1, 'true', null, {}, []]) ruim('conversa.decidida', { nada }, /nada/);
+  ruim('conversa.decidida', { texto: 'x'.repeat(1001) }, /texto/);
+  for (const texto of ['', '   ', 'a\nb', 'a\u0000b', null, 7, {}]) ruim('conversa.decidida', { texto }, /texto/);
+  ruim('conversa.decidida', { texto: 'a', extra: 1 }, /extra/);
+  ruim('conversa.decidida', { nada: true, extra: 1 }, /extra/);
+  // despacho.negado: só {task}
+  ruim('despacho.negado', {}, /task/);
+  for (const task of ['', '  ', null, 3, 'a\nb']) ruim('despacho.negado', { task }, /task/);
+  ruim('despacho.negado', { task: 'T1', extra: 1 }, /extra/);
+  // contexto.base_alta: {base, limite, janela} inteiros ≥ 1
+  for (const campo of ['base', 'limite', 'janela']) {
+    const inteiro = { base: 1, limite: 2, janela: 3 };
+    const { [campo]: _fora, ...sem } = inteiro as Record<string, number>;
+    ruim('contexto.base_alta', sem, new RegExp(campo));
+    for (const v of [0, -1, 1.5, '5', null, NaN, Infinity]) ruim('contexto.base_alta', { ...inteiro, [campo]: v }, new RegExp(campo));
+  }
+  ruim('contexto.base_alta', { base: 1, limite: 2, janela: 3, extra: 1 }, /extra/);
+  // dados ausente x corrompido seguem distintos
+  for (const t of ['conversa.decidida', 'despacho.negado', 'contexto.base_alta']) {
+    assert.match(formaInvalida(t, undefined) as string, /ausente/, t);
+    for (const d of [null, [], 'texto', 7]) assert.match(formaInvalida(t, d) as string, /corrompido/, t);
+  }
+});

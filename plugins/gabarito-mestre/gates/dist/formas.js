@@ -22,6 +22,7 @@ export const TIPOS_EVENTO                        = Object.freeze([
   'fato.medido', 'nota', 'dono.resposta',
   'task.fora', 'entrega.encerrada', 'entrega.reaberta', 'guarda.autonomia_usada',
   'task.herdada', 'pr.parcial', 'task.bloqueada',
+  'conversa.decidida', 'despacho.negado', 'contexto.base_alta',
 ]                                         );
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
@@ -480,6 +481,31 @@ const taskBloqueada        = (o) => primeiro(
   textoLinha(o, 'task'), textoLinha(o, 'negacao', NEGACAO_MAX),
 );
 
+/** Tamanho máximo do `texto` de `conversa.decidida` (1 linha; por caractere). */
+export const DECIDIDA_MAX = 1000;
+/**
+ * GM-26 T1 (REQ-POU-1): `conversa.decidida` é `{texto}` (1 linha, até 1000 caracteres) OU `{nada: true}`, nunca os dois nem nenhum.
+ * O CLI não sabe se o texto está completo: a forma só garante o formato.
+ */
+const conversaDecidida        = (o) => {
+  const chaves = chaveExtra(o, ['texto', 'nada'], '`conversa.decidida` carrega só {texto} ou {nada: true}');
+  if (chaves !== null) return chaves;
+  const nada = campo(o, 'nada');
+  const comTexto = campo(o, 'texto') !== undefined;
+  if (nada !== undefined) {
+    if (nada !== true) return 'campo `nada` inválido: só o literal true';
+    return comTexto ? 'campo `texto` não convive com `nada`: ou o texto ou {nada: true}' : null;
+  }
+  return textoLinha(o, 'texto', DECIDIDA_MAX);
+};
+/** GM-26 T1 (REQ-POU-1): `despacho.negado {task}`: o despacho foi negado depois do `iniciar`; a retomada seguinte da task não conta. */
+const despachoNegado        = (o) => primeiro(chaveExtra(o, ['task'], '`despacho.negado` carrega só {task}'), textoLinha(o, 'task'));
+/** GM-26 T1 (REQ-POU-1): `contexto.base_alta {base, limite, janela}`, tokens inteiros ≥ 1. */
+const contextoBaseAlta        = (o) => primeiro(
+  chaveExtra(o, ['base', 'limite', 'janela'], '`contexto.base_alta` carrega só {base, limite, janela}'),
+  inteiroPos(o, 'base'), inteiroPos(o, 'limite'), inteiroPos(o, 'janela'),
+);
+
 // ── GM-21 T6 (REQ-HER-1, DT8): task.herdada ──────────────────────────────────────────────────────────────────────────────────
 
 /** Mesma forma do id de task do `loop.mjs` (`ID_RE`): vira chave de diário, nunca caminho. */
@@ -617,6 +643,9 @@ const REGRAS                             = new Map               ([
   ['task.reaberta', taskReaberta],
   ['task.fora', taskFora],
   ['task.bloqueada', taskBloqueada],
+  ['conversa.decidida', conversaDecidida],
+  ['despacho.negado', despachoNegado],
+  ['contexto.base_alta', contextoBaseAlta],
   ['task.herdada', taskHerdada],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],
