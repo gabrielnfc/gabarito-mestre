@@ -602,9 +602,12 @@ test('skill-exemplo-respostas-aceito-pelo-gravar', () => {
   // no repo do exemplo, as chaves do exemplo são exatamente as perguntas (sem chave a mais nem a menos)
   const ps = perguntas(detectar(coletarFatos(raiz, { rodar: rodarCom(CLICKUP), hoje: HOJE })), null);
   assert.deepEqual(Object.keys(ex).filter((k) => k !== '_previa').sort(), ps.map((p) => p.id).sort());
-  // (2) fixture de 5 perguntas (monorepo sem MCP): as 3 fixas do exemplo + defaults das 2 condicionais
+  // (2) fixture de 5 perguntas (monorepo com duas produções): as 3 fixas do exemplo + defaults das 2 condicionais
   const mono = novoDir();
   cpSync(join(AQUI, 'fixtures', 'onboarding', 'monorepo'), mono, { recursive: true });
+  // REQ-ONB-1: o planejamento não é pergunta; a 5ª vaga é o `ambientes` com duas produções
+  mkdirSync(join(mono, '.github', 'workflows'), { recursive: true });
+  for (const [nome, env] of [['a', 'production'], ['b', 'prod-eu']]) writeFileSync(join(mono, '.github', 'workflows', `${nome}.yml`), `name: ${nome}\non: push\njobs:\n  j:\n    environment: ${env}\n`);
   montarRepo(mono);
   const r5 = gravarExemplo(mono, ex, SEM_MCP);
   assert.equal(r5.ok, true, JSON.stringify(r5));

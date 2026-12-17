@@ -1,6 +1,6 @@
 # gabarito-instalar: trocar um item que não é pergunta do onboarding
 
-Carregado só quando o usuário pede `trocar autonomia`, `trocar orquestracao`, `trocar settings`, `trocar codeowners`, `trocar apendice`, `trocar iniciativa`, `trocar contenda` ou `trocar painel`. Siga só a seção do item pedido. `<raiz>` é a raiz do git (passo 1 do Fluxo em `SKILL.md`). Antes de qualquer gravação, mostre o bloco e peça ok.
+Carregado só quando o usuário pede `trocar planejamento`, `trocar autonomia`, `trocar orquestracao`, `trocar settings`, `trocar codeowners`, `trocar apendice`, `trocar iniciativa`, `trocar contenda` ou `trocar painel`. Siga só a seção do item pedido. `<raiz>` é a raiz do git (passo 1 do Fluxo em `SKILL.md`). Antes de qualquer gravação, mostre o bloco e peça ok.
 
 Os dois scripts de config (`onboarding-config.mjs`) fazem merge chave a chave, nunca removem e imprimem o diff. Decida pelo **stdout** (a primeira linha diz o que aconteceu); o stderr só explica:
 
@@ -17,6 +17,21 @@ Exit 0 não é sucesso sozinho: exit 0 com `NÃO escrito` é falha declarada.
 ## autonomia
 
 Uma pergunta, 3 respostas, 4 chaves que andam juntas: `espera` (padrão) ⇒ `entrega.autonomia: false`, `guarda.autonomia: "nenhuma"`, `sombra.julga_emendas: false`, `sombra.libera_teto: false`; `trabalha` ⇒ `false`, `"orquestrador"`, `true`, `true`; `publica` ⇒ `true`, `"orquestrador"`, `true`, `true`. Rode os passos 5 a 7 do Fluxo com só esta pergunta e as outras no `default`. Config mista ou legada (as 4 chaves não combinam com nenhuma resposta, ou só `continua`/`janela` sobe sozinha) vem com `mista: true` e sem default: diga "autonomia mista", mostre as 4 chaves de hoje e só grave com a escolha do usuário; sem escolha, nada muda (nem promove, nem rebaixa). A resposta `publica` continua obedecendo a política escolhida: autonomia não troca a política. Desde a 2.3.1, nenhuma resposta cala integridade do harness (inclui o interruptor), hooks do git, produção de terceiro, delete em massa nem push sem hooks: a guarda sempre pergunta ao orquestrador (e nega ao subagente). Só `publica` cala a pergunta de publicar (push e merge na branch de produção, deploy); `trabalha` e `espera` não calam nada.
+
+## planejamento
+
+Onde o planejamento mora. O padrão é o próprio repositório (`arquivos`), sem pergunta; conector da conta ou do `.mcp.json` nunca é adotado sozinho. Esta é a única porta para uma ferramenta externa, e vale só com o pedido do usuário.
+
+1. Detecte com o pedido de troca, no lugar do `detectar` comum:
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" detectar --trocar planejamento --root "<raiz>"
+   ```
+2. Pergunte só o item `planejamento` por `AskUserQuestion`, com o `texto` e os `rotulo` das `opcoes` (a 1ª é "no próprio repositório"; as outras são os conectores achados). As 3 decisões fixas ficam no `default`. Sem conector achado, a lista tem uma opção só: diga que o planejamento fica no repositório e não grave.
+3. Passos 5 a 7 do Fluxo, com `--trocar planejamento` também no `gravar`:
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" gravar --trocar planejamento --respostas "<raiz>/.claude-tmp/onboarding-respostas.json" --root "<raiz>"
+   ```
+   Grava `fluxo.ferramenta`, `fluxo.mcp` (`null` em `arquivos`) e a marca `onboarding.fatos.planejamento = {origem: "dono"}`, que o `--atualizar` lê para não avisar de novo. Se o conector sumiu entre a pergunta e a gravação, o `gravar` recusa com `resposta_fora_das_opcoes` e nada é escrito: rode o passo 1 de novo.
 
 ## orquestracao
 

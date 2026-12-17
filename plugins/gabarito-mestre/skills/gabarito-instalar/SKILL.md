@@ -91,10 +91,10 @@ Estas instruções são para você. Ao falar com o usuário, use frases curtas, 
 
 Pedido "trocar `<item>`": rode os passos 1 (só a raiz) e 2 (`detectar`). Item fora das listas do passo 8: diga as listas e pare.
 - `<item>` está nas `perguntas`: pergunte só ele; as outras respostas são o `default` de cada pergunta (o script garante que o default é o valor já gravado); siga os passos 5 a 7.
-- `<item>` não está nas `perguntas` (fato detectado): não há o que perguntar. Diga a fonte (`itens[].fonte`) e que o valor muda quando o repo mudar. Não grave.
+- `<item>` não está nas `perguntas` (fato detectado; `planejamento` é a exceção, logo abaixo): não há o que perguntar. Diga a fonte (`itens[].fonte`) e que o valor muda quando o repo mudar. Não grave.
 - `autonomia`: é pergunta como as outras (a regra do passo 4), e a escolha troca as 4 chaves de autonomia juntas, nunca uma só; config mista não ganha default (ver `trocar.md`, seção `autonomia`).
 - `orquestracao`: recalibra o paralelismo desta máquina (quantos implementadores trabalham ao mesmo tempo). Mostra antes e depois e só grava com o ok do usuário; leia `${CLAUDE_PLUGIN_ROOT}/skills/gabarito-instalar/trocar.md` e siga só a seção `orquestracao`. Para mudar só o modelo, é `trocar perfil`.
-- `settings`, `codeowners`, `apendice`, `iniciativa`, `contenda`, `painel`: leia `${CLAUDE_PLUGIN_ROOT}/skills/gabarito-instalar/trocar.md` e siga só a seção daquele item.
+- `planejamento` (o padrão é o próprio repositório, sem pergunta; só este pedido abre a escolha de conector), `settings`, `codeowners`, `apendice`, `iniciativa`, `contenda`, `painel`: leia `${CLAUDE_PLUGIN_ROOT}/skills/gabarito-instalar/trocar.md` e siga só a seção daquele item.
 
 ## Modo --vincular <PBI>
 
