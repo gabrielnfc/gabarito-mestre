@@ -468,9 +468,11 @@ describe('planejamento', () => {
     assert.equal(p.estado, 'detectado');
     assert.deepEqual(p.valor, { ferramenta: 'jira', mcp: 'plugin_design_atlassian' });
     assert.match(p.fonte, /harness\.config\.json:3 \(fluxo\.ferramenta\)/);
-    // sem fluxo.mcp: o conector que casa, ou null
+    // sem fluxo.mcp (ausente ou null): o gravado não muda e o conector da conta nunca é adotado (REQ-ONB-1)
     const sem = itensDe(raizCom({ 'harness.config.json': '{"fluxo":{"ferramenta":"clickup"}}' })).planejamento;
-    assert.deepEqual(sem.valor, { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' });
+    assert.deepEqual(sem.valor, { ferramenta: 'clickup', mcp: null });
+    const nulo = itensDe(raizCom({ 'harness.config.json': '{"fluxo":{"ferramenta":"clickup","mcp":null}}' })).planejamento;
+    assert.deepEqual(nulo.valor, { ferramenta: 'clickup', mcp: null });
     const nenhum = itensDe(raizCom({ 'harness.config.json': '{"fluxo":{"ferramenta":"jira"}}' })).planejamento;
     assert.deepEqual(nenhum.valor, { ferramenta: 'jira', mcp: null });
   });
@@ -1662,6 +1664,55 @@ describe('gravar', () => {
     const volta = gravarCom(raiz, { ...FIXAS, planejamento: 'arquivos' }, { trocar: 'planejamento' });
     assert.equal(volta.ok, true, JSON.stringify(volta));
     assert.deepEqual(cfgDe(raiz).fluxo, { resolvidoEm: HOJE, ferramenta: 'arquivos', mcp: null });
+  });
+
+  test('gravar-nao-adota-conector-com-ferramenta-gravada-sem-mcp', () => {
+    // REQ-ONB-1: a 2.7.0 gravava `ferramenta` sem `mcp`; ClickUp na conta não completa a config no `gravar` sem --trocar
+    for (const [nome, fluxo] of [['mcp ausente', { ferramenta: 'clickup' }], ['mcp null', { ferramenta: 'clickup', mcp: null }]]) {
+      const raiz = comConfig(fixtureComGit('completa', 'trunk'), { fluxo });
+      const r = gravarCom(raiz, FIXAS, { claude: CLICKUP });
+      assert.equal(r.ok, true, `${nome}: ${JSON.stringify(r)}`);
+      const f = cfgDe(raiz).fluxo;
+      assert.equal(f.ferramenta, 'clickup', nome);
+      assert.equal(f.mcp ?? null, null, `${nome}: o conector da conta foi adotado`);
+      assert.equal(Object.hasOwn(f, 'mcp'), Object.hasOwn(fluxo, 'mcp'), `${nome}: a chave mcp mudou de presença`);
+      assert.equal(cfgDe(raiz).onboarding?.fatos?.planejamento, undefined, `${nome}: sem trocar não há marca do dono`);
+    }
+  });
+
+  test('trocar-arquivos-sempre-primeiro-mesmo-com-conector-gravado', () => {
+    const raiz = comConfig(repoCom({ 'package.json': '{"name":"x"}' }), { fluxo: { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' } });
+    const p = perguntas(itensLista(raiz), existenteDe(raiz), { trocar: 'planejamento', conectores: conectoresDe(raiz) }).find((q) => q.id === 'planejamento');
+    assert.deepEqual(p.opcoes.map((o) => o.valor), ['arquivos', 'claude.ai ClickUp'], 'no próprio repositório é a 1ª');
+    assert.equal(p.default, 'claude.ai ClickUp', 'o default segue sendo o gravado');
+  });
+
+  test('trocar-ferramenta-gravada-sem-conector-pode-ser-mantida', () => {
+    // ciclo: ferramenta gravada pela 2.7.0 (sem mcp), nenhum conector ⇒ aparece na lista ⇒ manter ⇒ origem dono ⇒ o AVISO do --atualizar para
+    const INSTALAR = join(AQUI, '..', '..', 'scripts', 'instalar.sh');
+    for (const [nome, fluxo] of [['sem mcp', { ferramenta: 'shortcut' }], ['mcp que sumiu', { ferramenta: 'shortcut', mcp: 'shortcut-mcp' }]]) {
+      const raiz = comConfig(repoCom({ 'package.json': '{"name":"x"}' }), { fluxo });
+      const ps = perguntas(itensLista(raiz, { claude: SEM_MCP }), existenteDe(raiz, { claude: SEM_MCP }), { trocar: 'planejamento', conectores: [] }).find((q) => q.id === 'planejamento');
+      assert.deepEqual(ps.opcoes.map((o) => o.valor), ['arquivos', 'shortcut'], nome);
+      assert.equal(ps.default, 'shortcut', nome);
+      const aviso = () => spawnSync('bash', [INSTALAR, raiz, '--atualizar'], { encoding: 'utf8', env: { ...process.env, GABARITO_AVISO_UPDATE: '0' } }).stdout;
+      assert.match(aviso(), /AVISO: o planejamento deste repositório/, `${nome}: antes, avisa`);
+      const r = gravarCom(raiz, { ...FIXAS, planejamento: 'shortcut' }, { trocar: 'planejamento', claude: SEM_MCP });
+      assert.equal(r.ok, true, `${nome}: ${JSON.stringify(r)}`);
+      const c = cfgDe(raiz);
+      assert.equal(c.fluxo.ferramenta, 'shortcut', nome);
+      assert.equal(c.fluxo.mcp, fluxo.mcp, `${nome}: a ferramenta mantida não muda o mcp`);
+      assert.deepEqual(c.onboarding.fatos.planejamento, { origem: 'dono' }, nome);
+      assert.doesNotMatch(aviso(), /AVISO: o planejamento deste repositório/, `${nome}: depois, o AVISO para`);
+      // e voltar a `arquivos` continua possível sem conector nenhum
+      const volta = gravarCom(raiz, { ...FIXAS, planejamento: 'arquivos' }, { trocar: 'planejamento', claude: SEM_MCP });
+      assert.equal(volta.ok, true, `${nome}: ${JSON.stringify(volta)}`);
+      assert.deepEqual([cfgDe(raiz).fluxo.ferramenta, cfgDe(raiz).fluxo.mcp], ['arquivos', null], nome);
+    }
+    // sem ferramenta externa gravada e sem conector: uma opção só (a skill diz que fica no repositório)
+    const limpo = repoCom({ 'package.json': '{"name":"x"}' });
+    const p0 = perguntas(itensLista(limpo, { claude: SEM_MCP }), null, { trocar: 'planejamento', conectores: [] }).find((q) => q.id === 'planejamento');
+    assert.deepEqual(p0.opcoes.map((o) => o.valor), ['arquivos']);
   });
 
   test('trocar-conector-sumiu-recusa', () => {

@@ -26,7 +26,7 @@ Onde o planejamento mora. O padrão é o próprio repositório (`arquivos`), sem
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" detectar --trocar planejamento --root "<raiz>"
    ```
-2. Pergunte só o item `planejamento` por `AskUserQuestion`, com o `texto` e os `rotulo` das `opcoes` (a 1ª é "no próprio repositório"; as outras são os conectores achados). As 3 decisões fixas ficam no `default`. Sem conector achado, a lista tem uma opção só: diga que o planejamento fica no repositório e não grave.
+2. Pergunte só o item `planejamento` por `AskUserQuestion`, com o `texto` e os `rotulo` das `opcoes`, na ordem do script: a 1ª é sempre "no próprio repositório", mesmo quando o `default` é outra (aqui o `default` marca o que está gravado hoje e não vai para o topo); depois vêm os conectores achados e, se a config já grava uma ferramenta externa sem conector achado (`claude mcp list` falhou ou o conector está desligado), ela própria, "já gravada neste projeto". As 3 decisões fixas ficam no `default`. Com a lista de uma opção só (nada externo gravado e nenhum conector achado): diga que o planejamento fica no repositório e não grave. Com ferramenta externa gravada, nunca diga que o planejamento já está no repositório: ela é uma das opções e voltar a `arquivos` é a escolha do usuário; escolhendo a gravada, ela fica como está e passa a valer como escolha do dono (o `--atualizar` deixa de avisar).
 3. Passos 5 a 7 do Fluxo, com `--trocar planejamento` também no `gravar`:
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" gravar --trocar planejamento --respostas "<raiz>/.claude-tmp/onboarding-respostas.json" --root "<raiz>"

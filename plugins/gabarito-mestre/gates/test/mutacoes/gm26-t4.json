@@ -14,5 +14,61 @@
   "para": "return conectores.length > 1 ? amb('planejamento', conectores.map((c) => c.ferramenta), fonte, 'mais de um conector') : det('planejamento', { ferramenta: 'arquivos', mcp: null }, fonte);",
   "teste": "node --experimental-strip-types --test test/onboarding.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c_gravar_adota_conector_da_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+  "de": "const mcp = typeof cfg.fluxo.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : null;",
+  "para": "const mcp = typeof cfg.fluxo.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : (f.mcps ?? []).find((n) => casaFerramenta(f, n) === fer.trim()) ?? null;",
+  "teste": "node --experimental-strip-types --test test/onboarding.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d_trocar_reordena_pelo_default",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+  "de": "].map(defaultPrimeiro).concat(doTrocar);",
+  "para": "].concat(doTrocar).map(defaultPrimeiro);",
+  "teste": "node --experimental-strip-types --test test/onboarding.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4e_sem_opcao_da_ferramenta_gravada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+  "de": "if (fer !== null && !doNome && !doGravado) opcoes.push",
+  "para": "if (false) opcoes.push",
+  "teste": "node --experimental-strip-types --test test/onboarding.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4f_manter_gravada_vira_arquivos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+  "de": "else if (fer !== null && r === fer) resolvido.planejamento",
+  "para": "else if (false) resolvido.planejamento",
+  "teste": "node --experimental-strip-types --test test/onboarding.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4g_previa_sem_linha_do_conector",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/glossario.mjs",
+  "de": "if (Number.isInteger(conectores) && conectores > 0) linhas.push",
+  "para": "if (false) linhas.push",
+  "teste": "node --experimental-strip-types --test test/onboarding-texto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4h_previa_linha_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/glossario.mjs",
+  "de": "if (Number.isInteger(conectores) && conectores > 0) linhas.push",
+  "para": "if (true) linhas.push",
+  "teste": "node --experimental-strip-types --test test/onboarding-texto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4i_trocar_md_diz_que_ja_esta_no_repo",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-instalar/trocar.md",
+  "de": "nunca diga que o planejamento já está no repositório",
+  "para": "diga que o planejamento já está no repositório",
+  "teste": "node --experimental-strip-types --test test/onboarding-skill.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

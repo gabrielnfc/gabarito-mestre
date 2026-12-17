@@ -463,7 +463,8 @@ function detectarPlanejamento(f) {
   const notas = [];
   const fer = cfg.fluxo?.ferramenta;
   if (typeof fer === 'string' && fer.trim() !== '') {
-    const mcp = typeof cfg.fluxo.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : (f.mcps ?? []).find((n) => casaFerramenta(f, n) === fer.trim()) ?? null;
+    // REQ-ONB-1: o gravado não muda e o conector nunca é adotado: sem `fluxo.mcp` gravado, o valor é `null` (a conta não completa a config).
+    const mcp = typeof cfg.fluxo.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : null;
     return det('planejamento', { ferramenta: fer.trim(), mcp }, `harness.config.json:${linhaDeChave(f.textos?.config, ['fluxo', 'ferramenta']) ?? '?'} (fluxo.ferramenta)`);
   }
   if (cfg.fluxo && 'ferramenta' in cfg.fluxo) notas.push('fluxo.ferramenta vazio ou inválido, ignorado');
@@ -747,16 +748,26 @@ function perguntaDeItem(i, cfg) {
   return { id: i.item, texto: TEXTO_DO_ITEM[i.item] ?? 'Qual destas opções vale para o projeto?', opcoes, default: padrao };
 }
 
-/** `trocar planejamento`: "no próprio repositório" primeiro, depois os conectores achados. O valor de um conector é o nome do servidor. */
+/** Ferramenta externa já gravada (`fluxo.ferramenta` texto não vazio e ≠ `arquivos`), ou `null`. */
+const ferramentaGravada = (cfg) => {
+  const f = cfg.fluxo?.ferramenta;
+  return typeof f === 'string' && f.trim() !== '' && f.trim() !== 'arquivos' ? f.trim() : null;
+};
+
+/**
+ * `trocar planejamento`: "no próprio repositório" sempre primeiro (mesmo com conector gravado), depois os conectores achados e, se a
+ * ferramenta gravada não tem conector correspondente, ela mesma (para o dono poder mantê-la). O valor de um conector é o nome do servidor;
+ * o da ferramenta gravada é o nome dela. O `default` é o que já está gravado; a ordem não muda por causa dele.
+ */
 function perguntaTrocarPlanejamento(cfg, conectores) {
   const gravado = typeof cfg.fluxo?.mcp === 'string' ? cfg.fluxo.mcp : null;
-  const padrao = gravado !== null && conectores.some((c) => c.nome === gravado) ? gravado : 'arquivos';
-  return {
-    id: 'planejamento',
-    texto: TEXTO_DO_ITEM.planejamento,
-    opcoes: [{ valor: 'arquivos', rotulo: 'No próprio repositório (arquivos)' }, ...conectores.map((c) => ({ valor: c.nome, rotulo: `${c.ferramenta} (conector ${c.nome})` }))],
-    default: padrao,
-  };
+  const fer = ferramentaGravada(cfg);
+  const doGravado = gravado !== null ? conectores.find((c) => c.nome === gravado) : undefined;
+  const doNome = fer !== null ? conectores.find((c) => c.ferramenta === fer) : undefined;
+  const opcoes = [{ valor: 'arquivos', rotulo: 'No próprio repositório (arquivos)' }, ...conectores.map((c) => ({ valor: c.nome, rotulo: `${c.ferramenta} (conector ${c.nome})` }))];
+  if (fer !== null && !doNome && !doGravado) opcoes.push({ valor: fer, rotulo: `${fer} (já gravada neste projeto)` });
+  const padrao = doGravado ? doGravado.nome : doNome ? doNome.nome : fer !== null ? fer : 'arquivos';
+  return { id: 'planejamento', texto: TEXTO_DO_ITEM.planejamento, opcoes, default: padrao };
 }
 
 const semEscolha = (i, cfg) => perguntaDeItem(i, cfg).opcoes.length < 2;
@@ -780,7 +791,7 @@ export function perguntas(itens, existente, { trocar, conectores = [] } = {}) {
   const abertos = [...itens].filter((i) => i.estado !== 'detectado' && !semEscolha(i, cfg)).sort((a, b) => ordemDe(a.item) - ordemDe(b.item));
   // REQ-ONB-1: `trocar planejamento` é o único caminho para uma ferramenta externa; fora dele o item nunca vira pergunta.
   const doTrocar = trocar === 'planejamento' ? [perguntaTrocarPlanejamento(cfg, conectores)] : [];
-  const ordenadas = [...fixas, ...abertos.slice(0, MAX_PERGUNTAS - fixas.length).map((i) => perguntaDeItem(i, cfg)), ...doTrocar].map(defaultPrimeiro);
+  const ordenadas = [...fixas, ...abertos.slice(0, MAX_PERGUNTAS - fixas.length).map((i) => perguntaDeItem(i, cfg))].map(defaultPrimeiro).concat(doTrocar); // a do trocar não reordena: "no próprio repositório" é a 1ª
   // GM-14 T7: a 1ª ocorrência de cada termo do glossário, na ordem em que o dono lê (pergunta e depois as opções), leva a explicação
   const vistos = new Set();
   return ordenadas.map((p) => ({ ...p, texto: explicarPrimeira(p.texto, vistos), opcoes: p.opcoes.map((o) => ({ ...o, rotulo: explicarPrimeira(o.rotulo, vistos) })) }));
@@ -879,7 +890,10 @@ export function configDasRespostas(itens, respostas, existente, hoje, { fuso = '
   if (trocar === 'planejamento' && ps.planejamento) {
     const r = resp('planejamento');
     const c = conectores.find((x) => x.nome === r);
-    resolvido.planejamento = c ? { ferramenta: c.ferramenta, mcp: c.nome } : { ferramenta: 'arquivos', mcp: null };
+    const fer = ferramentaGravada(cfg);
+    if (c) resolvido.planejamento = { ferramenta: c.ferramenta, mcp: c.nome };
+    else if (fer !== null && r === fer) resolvido.planejamento = { ferramenta: fer, mcp: typeof cfg.fluxo?.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : null }; // manter a gravada
+    else resolvido.planejamento = { ferramenta: 'arquivos', mcp: null };
   }
 
   const patches = { entrega };
@@ -1074,7 +1088,7 @@ function main(argv) {
     const nova = recal === null && semCalibracao(par) ? calibracaoDaMaquina(hoje) : null;
     const calibracao = recal !== null ? [recal.texto] : nova !== null ? [`o paralelismo será calibrado para esta máquina (${nova.cores} núcleos): ${textoParalelismo(nova.paralelismo)}`] : [];
     const suitesDet = detectarSuites(fatos);
-    saida({ ok: true, itens: itensDaPrevia(fatos), suites: suitesDet === null ? null : suitesDet.suites, perguntas: ps, previaSimples: previaSimples(itens, ps), previa: previa(itens, ps, { fuso, calibracao, existente: fatos.configExistente, suites: suitesDet }), ...(recal !== null ? { recalibrar: { antes: recal.antes, depois: recal.depois, cores: recal.cores } } : {}) });
+    saida({ ok: true, itens: itensDaPrevia(fatos), suites: suitesDet === null ? null : suitesDet.suites, perguntas: ps, previaSimples: previaSimples(itens, ps, { conectores: conectoresDePlanejamento(fatos).length }), previa: previa(itens, ps, { fuso, calibracao, existente: fatos.configExistente, suites: suitesDet }), ...(recal !== null ? { recalibrar: { antes: recal.antes, depois: recal.depois, cores: recal.cores } } : {}) });
     return 0;
   } catch (e) {
     saida({ ok: false, erro: 'falha', motivo: String(e.message).split('\n')[0] });

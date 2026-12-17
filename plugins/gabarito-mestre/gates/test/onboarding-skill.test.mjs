@@ -728,3 +728,11 @@ test('skill-linha-de-digitar-nao-e-comando-para-colar', () => {
   assert.ok(violacoesComuns('Digite isto na linha de digitar').some((x) => x.startsWith('comando-para-colar')), 'o verbo solto ainda é violação');
   assert.ok(violacoesComuns('acima da linha de digitar. Digite o comando').some((x) => x.startsWith('comando-para-colar')));
 });
+
+test('trocar-planejamento-ferramenta-gravada-sem-conector-volta-a-arquivos (REQ-ONB-1)', () => {
+  const sec = TROCAR.slice(TROCAR.indexOf('## planejamento'), TROCAR.indexOf('## orquestracao'));
+  assert.match(sec, /a 1ª é sempre "no próprio repositório"/, 'arquivos é a 1ª, mesmo com conector gravado');
+  assert.match(sec, /ferramenta externa sem conector achado/, 'a gravada sem conector entra na lista');
+  assert.match(sec, /nunca diga que o planejamento já está no repositório/, 'com ferramenta gravada, a skill não diz isso');
+  assert.match(sec, /uma opção só \(nada externo gravado e nenhum conector achado\)/, 'só aí a skill diz que fica no repositório');
+});
