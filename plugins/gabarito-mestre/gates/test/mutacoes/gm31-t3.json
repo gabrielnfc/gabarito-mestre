@@ -89,10 +89,58 @@
  },
  {
   "nome": "T3l_fila_volta_ao_import_por_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "import * as loop from './loop.js';",
+  "para": "import { TIPOS_DE_PROGRESSO } from './loop.js';\nconst loop = { get TIPOS_DE_PROGRESSO() { return TIPOS_DE_PROGRESSO; } };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='sem-lista-de-progresso' test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3m_emenda_liga_pela_emenda_seq_de_outra_pergunta",
   "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
-  "de": "import * as loop from './loop.ts';",
-  "para": "import { TIPOS_DE_PROGRESSO } from './loop.ts';\nconst loop = { get TIPOS_DE_PROGRESSO() { return TIPOS_DE_PROGRESSO; } };",
-  "teste": "node scripts/build.mjs && node --experimental-strip-types --test --test-name-pattern='sem-lista-de-progresso' test/stop-loop.test.mjs",
+  "de": "(dec) => quemSeFora(dec) === null && typeof dec.julgamento === 'string'",
+  "para": "() => true",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3n_teto_aceita_decisao_de_outra_pergunta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "(hashAtual === undefined ? typeof dec.libera === 'boolean' : hash === hashAtual)",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3o_fora_da_regra_do_teto_sem_freio",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (fora !== null) {",
+  "para": "if (false as boolean) {",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3p_falha_antes_da_consulta_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "const dona = consultas.filter((c) => c.pos < q).at(-1);",
+  "para": "const dona = consultas.filter(() => true).at(-1);",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3q_falha_vai_para_a_1a_consulta_do_hash",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "const dona = consultas.filter((c) => c.pos < q).at(-1);",
+  "para": "const dona = consultas.filter((c) => c.pos < q).at(0);",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3r_operacao_sem_task_fecha_com_qualquer_consulta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "return daTask && e.tipo === 'sombra.consulta';",
+  "para": "return e.tipo === 'sombra.consulta' && (typeof d.task === 'string' ? d.task : null) === g.task;",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

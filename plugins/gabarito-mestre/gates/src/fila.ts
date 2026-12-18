@@ -6,7 +6,7 @@
  * Cada item tem id, tipo, responsável efetivo, tasks que segura, etapa e o comando exato da etapa. O estado é só o do diário: a decisão da Sombra
  * se liga ao item pela `fila.consultada {item, pergunta_hash}`; o item sai pelo evento da tabela do REQ-FIL-1 (`fecha`).
  */
-import { projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS } from './emenda.ts';
+import { daAncora, fecharJulgamentos, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS } from './emenda.ts';
 import { ehRespostaDeAdiamento, formaInvalida, ITEM_RE } from './formas.ts';
 import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.ts';
 // Namespace: um `dist/loop.js` sem a lista de progresso não pode derrubar a carga do núcleo; o Stop precisa chegar à própria checagem (`stop-loop.test.mjs`).
@@ -114,6 +114,8 @@ type Visao = {
   /** hash ⇒ posições de toda `decisao.sombra` válida (inclusive as substituídas). */
   decisoes: Map<string, number[]>;
   consultas: Map<string, Consulta[]>;
+  /** hash ⇒ toda `fila.consultada` com ele, de qualquer item, na ordem do diário: a falha é da última consulta do hash antes dela. */
+  consultasDeHash: Map<string, { item: string; pos: number }[]>;
   /** task ⇒ consultas à Sombra da task (`sombra.consulta`). */
   consultasDaTask: Map<string, Consulta[]>;
   /** hash ⇒ posições do `sombra.falhou`. */
@@ -144,7 +146,7 @@ function itemDoComando(c: Comando): string | null {
 
 function visaoDe(evs: Evento[]): Visao {
   const v: Visao = {
-    evs, porId: new Map(), vig: vigenciaDaSombra(evs), decisoes: new Map(), consultas: new Map(), consultasDaTask: new Map(),
+    evs, porId: new Map(), vig: vigenciaDaSombra(evs), decisoes: new Map(), consultas: new Map(), consultasDeHash: new Map(), consultasDaTask: new Map(),
     falhou: new Map(), falhasDeComando: new Map(), recat: new Map(), respondidas: idsRespondidos(evs),
   };
   const soma = <K, T>(m: Map<K, T[]>, k: K, x: T): void => { m.set(k, [...(m.get(k) ?? []), x]); };
@@ -152,7 +154,10 @@ function visaoDe(evs: Evento[]): Visao {
     v.porId.set(idDe(e), { e, pos });
     const d = dd(e);
     if (e.tipo === 'decisao.sombra' && valida(e)) soma(v.decisoes, d.pergunta_hash as string, pos);
-    else if (e.tipo === 'fila.consultada' && valida(e)) soma(v.consultas, d.item as string, { hash: d.pergunta_hash as string, pos });
+    else if (e.tipo === 'fila.consultada' && valida(e)) {
+      soma(v.consultas, d.item as string, { hash: d.pergunta_hash as string, pos });
+      soma(v.consultasDeHash, d.pergunta_hash as string, { item: d.item as string, pos });
+    }
     else if (e.tipo === 'sombra.consulta' && valida(e) && typeof d.task === 'string') soma(v.consultasDaTask, d.task, { hash: d.pergunta_hash as string, pos });
     else if (e.tipo === 'sombra.falhou' && valida(e)) soma(v.falhou, d.pergunta_hash as string, pos);
     else if (e.tipo === 'operacao.falhou' && valida(e)) {
@@ -174,15 +179,25 @@ function inicioDaSessao(evs: Evento[], sessao: string): number {
   return evs.findIndex((e) => e.tipo === 'sessao.inicio' && e.sessao === sessao);
 }
 
-/** Decisões da Sombra ligadas ao item pelas consultas dele (depois de `desde`), da mais antiga à mais nova. */
-function ligadasDoItem(v: Visao, id: string, desde: number, extras: Consulta[] = []): { hash: string; e: Evento; dec: Obj; pos: number }[] {
+/**
+ * A regra ÚNICA que liga uma decisão da Sombra a um item (dúvida, emenda e teto usam esta): a decisão vale para o item só se respondeu à pergunta DELE.
+ * A prova é a `fila.consultada {item, pergunta_hash}` do item (depois de `desde`); o mesmo task, o mesmo REQ ou a `emenda_seq` de outra pergunta não bastam.
+ * `vizinhas` são consultas sem essa prova (a pergunta feita pelo caminho antigo, sem item) e só entram se `serve` reconhecer a decisão como resposta do item.
+ * Da mais antiga à mais nova.
+ */
+function ligadasDoItem(
+  v: Visao, id: string, desde: number, vizinhas: Consulta[] = [], serve: (dec: Obj, hash: string) => boolean = () => false,
+): { hash: string; e: Evento; dec: Obj; pos: number }[] {
   const vistos = new Set<string>();
   const saida: { hash: string; e: Evento; dec: Obj; pos: number }[] = [];
-  for (const c of [...(v.consultas.get(id) ?? []), ...extras]) {
+  const candidatas = [...(v.consultas.get(id) ?? []).map((c) => ({ c, propria: true })), ...vizinhas.map((c) => ({ c, propria: false }))];
+  for (const { c, propria } of candidatas) {
     if (c.pos <= desde || vistos.has(c.hash)) continue;
-    vistos.add(c.hash);
     const r = v.vig.get(c.hash);
-    if (r !== undefined && r.pos > desde) saida.push({ hash: c.hash, e: r.e, dec: dd(r.e), pos: r.pos });
+    if (r === undefined || r.pos <= desde) continue;
+    if (!propria && !serve(dd(r.e), c.hash)) continue;
+    vistos.add(c.hash);
+    saida.push({ hash: c.hash, e: r.e, dec: dd(r.e), pos: r.pos });
   }
   return saida.sort((a, b) => a.pos - b.pos);
 }
@@ -190,10 +205,15 @@ function ligadasDoItem(v: Visao, id: string, desde: number, extras: Consulta[] =
 /** Falhas da Sombra no item: `sombra.falhou` das perguntas dele e `operacao.falhou` do `sombra perguntar <item>`; só as depois da recategorização. */
 function contarFalhas(v: Visao, id: string): number {
   const desde = v.recat.get(id)?.pos ?? -1;
-  const primeira = new Map<string, number>();
-  for (const c of v.consultas.get(id) ?? []) if (c.pos > desde && !primeira.has(c.hash)) primeira.set(c.hash, c.pos);
   let n = (v.falhasDeComando.get(id) ?? []).filter((p) => p > desde).length;
-  for (const [hash, p] of primeira) n += (v.falhou.get(hash) ?? []).filter((q) => q > p).length;
+  // a falha é da última consulta do mesmo hash antes dela: sem consulta antes, ou com a consulta anterior à recategorização, não é deste item
+  for (const [hash, falhas] of v.falhou) {
+    const consultas = v.consultasDeHash.get(hash) ?? [];
+    for (const q of falhas) {
+      const dona = consultas.filter((c) => c.pos < q).at(-1);
+      if (dona !== undefined && dona.item === id && dona.pos > desde) n++;
+    }
+  }
   return n;
 }
 
@@ -349,7 +369,7 @@ function provaDaOperacao(g: Grupo, e: Evento): boolean {
     case 'sessao abrir':
       return e.tipo === 'vaga.aberta' && g.comando.arg !== null && d.apelido === g.comando.arg.split(/\s+/)[0];
     case 'sombra perguntar':
-      return e.tipo === 'sombra.consulta' && (typeof d.task === 'string' ? d.task : null) === g.task;
+      return daTask && e.tipo === 'sombra.consulta'; // sem task não há prova de que a consulta é da mesma operação
     default:
       return false;
   }
@@ -431,11 +451,10 @@ function itensDeEmenda(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
     if (ctx.julgaEmendas !== true) { saida.push(dono('julga_emendas_desligado')); continue; }
     const ancora = p.req !== undefined ? `--req ${p.req}` : `--task ${p.task}`;
     const perguntar = `sombra.mjs perguntar ${ancora} --proposta ${seq} --pergunta "Julgar a emenda ${seq}: aprovar ou rejeitar?"`;
-    const proprias: Consulta[] = [];
-    for (const [hash, posicoes] of v.decisoes) {
-      for (const q of posicoes) if (dd(v.evs[q]).emenda_seq === seq) proprias.push({ hash, pos: 0 });
-    }
-    const ultima = ligadasDoItem(v, id, -1, proprias).at(-1);
+    // sem a `fila.consultada` da emenda, só liga a decisão que cita a emenda E a julga: `fora_da_regra` com `emenda_seq` é a resposta de OUTRA pergunta
+    const citam: Consulta[] = [];
+    for (const [hash, r] of v.vig) if (dd(r.e).emenda_seq === seq) citam.push({ hash, pos: 0 });
+    const ultima = ligadasDoItem(v, id, -1, citam, (dec) => quemSeFora(dec) === null && typeof dec.julgamento === 'string').at(-1);
     if (ultima !== undefined) {
       const { dec, hash } = ultima;
       if (quemSeFora(dec) === 'dono') { saida.push(dono('fora_da_regra', { hash, resposta: texto(dec.resposta) })); continue; }
@@ -459,6 +478,35 @@ function itensDeEmenda(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
 
 // ── teto de rodadas ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * O teto da task que a Sombra devolveu ao dono: a decisão `fora_da_regra` da pergunta do PRÓPRIO teto (ligada ao último veredito pela `fila.consultada`)
+ * que ainda vale. Vale até o próximo `review.veredito` ou `task.reaberta` da task, ou `spec.emendada` de proposta da task (a mesma vigência da recusa), e perde
+ * para uma decisão mais nova do mesmo item. `freioDaLiberacao` a lê (o `proxima`, o lote, o painel, o Stop e o mod passam por ele). Sem uma delas ⇒ `null`.
+ */
+export function foraDaRegraDoTeto(plano: Plano, eventos: Evento[], task: string): { hash: string; resposta: string } | null {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return null;
+    const v = visaoDe(evs);
+    const reqs = (plano?.tasks ?? []).find((t) => t.id === task)?.reqs ?? [];
+    let veredito = -1;
+    let reabre = -1;
+    evs.forEach((e, pos) => {
+      if (dd(e).task !== task) return;
+      if (e.tipo === 'review.veredito' && valida(e)) { veredito = pos; reabre = Math.max(reabre, pos); } else if (e.tipo === 'task.reaberta') reabre = Math.max(reabre, pos);
+    });
+    if (veredito < 0) return null;
+    const aprovadas = new Map(projetarEmendas(evs).aprovadas.map((p) => [p.seq, p]));
+    for (const [seq, f] of fecharJulgamentos(evs)) {
+      const p = aprovadas.get(seq);
+      if (f.aprova && p !== undefined && daAncora(p, task, reqs)) reabre = Math.max(reabre, evs.indexOf(f.evento));
+    }
+    const ultima = ligadasDoItem(v, idDe(evs[veredito]), reabre).at(-1);
+    if (ultima === undefined || quemSeFora(ultima.dec) !== 'dono') return null;
+    return { hash: ultima.hash, resposta: texto(ultima.dec.resposta) };
+  } catch { return null; }
+}
+
 function itensDeTeto(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
   const saida: Pronto[] = [];
   for (const t of plano?.tasks ?? []) {
@@ -475,19 +523,20 @@ function itensDeTeto(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
     });
     if (!sombraDecideOTeto(plano, v.evs, t.id, ctx.liberaTeto)) {
       const freio = ctx.liberaTeto === true ? freioDaLiberacao(plano, v.evs, t.id).freio : null;
-      saida.push(dono(freio?.motivo ?? 'teto_esgotado', freio === null ? {} : { resposta: freio.resumo }));
+      const fora = freio?.motivo === 'fora_da_regra' ? foraDaRegraDoTeto(plano, v.evs, t.id) : null;
+      saida.push(dono(freio?.motivo ?? 'teto_esgotado', fora !== null ? fora : freio === null ? {} : { resposta: freio.resumo }));
       continue;
     }
     const perguntar = `sombra.mjs perguntar --task ${t.id} --libera-teto`;
-    const ultima = ligadasDoItem(v, id, pos, v.consultasDaTask.get(t.id) ?? []).at(-1);
-    if (ultima !== undefined) {
-      const { dec, hash } = ultima;
-      if (quemSeFora(dec) === 'dono') { saida.push(dono('fora_da_regra', { hash, resposta: texto(dec.resposta) })); continue; }
-      const insumoIgual = ctx.hashDoTeto === undefined || ctx.hashDoTeto(t.id) === hash;
-      if (dec.libera === true && insumoIgual) {
-        saida.push({ pos, item: { ...comum, responsavel: 'sombra', aguardando: false, etapa: 'executar', comando: `loop.mjs liberar ${t.id} --origem sombra --hash ${hash}`, hash } });
-        continue;
-      }
+    // a decisão do teto é a da pergunta do teto: com o hash que ela teria hoje, a desse hash; sem ele, a ligada ao item pela consulta ou a que traz `libera`
+    // (a pergunta feita pelo caminho antigo). O `fora_da_regra` do teto é o freio acima; o de outra pergunta da task não é do teto.
+    const hashAtual = ctx.hashDoTeto === undefined ? undefined : ctx.hashDoTeto(t.id);
+    const ultima = ligadasDoItem(v, id, pos, v.consultasDaTask.get(t.id) ?? [], (dec, hash) => (hashAtual === undefined ? typeof dec.libera === 'boolean' : hash === hashAtual))
+      .filter((l) => quemSeFora(l.dec) === null && (hashAtual === undefined || l.hash === hashAtual)).at(-1);
+    if (ultima !== undefined && ultima.dec.libera === true) {
+      const hash = ultima.hash;
+      saida.push({ pos, item: { ...comum, responsavel: 'sombra', aguardando: false, etapa: 'executar', comando: `loop.mjs liberar ${t.id} --origem sombra --hash ${hash}`, hash } });
+      continue;
     }
     saida.push({ pos, item: { ...comum, responsavel: 'sombra', ...consultaDoItem(v, ctx, id, pos, perguntar) } });
   }

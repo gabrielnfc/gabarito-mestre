@@ -6,7 +6,7 @@
 // O mod carrega `dist/loop.js` como módulo de hook: só import relativo e, no fecho inteiro, nenhum módulo embutido do Node (por isso `plano.ts` normaliza caminho por conta própria).
 // A projeção das propostas abertas é UMA só, a de `emenda.ts`; `emenda.ts` importa `ordenar` daqui (ciclo medido nos runners).
 import { daAncora, escopoDaTask, fecharJulgamentos, projetarEmendas, rotuloDaAncora } from './emenda.ts';
-import { FALHAS_DA_SOMBRA_MAX, falhasDoTeto, seguradas } from './fila.ts';
+import { FALHAS_DA_SOMBRA_MAX, falhasDoTeto, foraDaRegraDoTeto, seguradas } from './fila.ts';
 import { formaInvalida, MOTIVOS_REENTREGA, PAPEIS } from './formas.ts';
 import { pendenciasAprendizado } from './pendencias.ts';
 import type { AcaoLoop, Evento, Papel, Plano, PropostaAberta, Sinais } from './tipos.ts';
@@ -690,7 +690,7 @@ function sombraRecusou(plano: Plano, evs: Evento[], task: string): boolean {
   return false;
 }
 
-export type FreioDaLiberacao = { motivo: 'abordagens_esgotadas' | 'sombra_recusou' | 'sombra_falhou' | 'orcamento_estourado'; resumo: string };
+export type FreioDaLiberacao = { motivo: 'abordagens_esgotadas' | 'sombra_recusou' | 'sombra_falhou' | 'fora_da_regra' | 'orcamento_estourado'; resumo: string };
 
 /**
  * Os freios da liberação pela Sombra, a regra ÚNICA do `liberar --origem sombra`, do `proxima` e do lote do dono (emendas 22 l.3 e 24 m.2), puros sobre o diário:
@@ -716,6 +716,12 @@ export function freioDaLiberacao(plano: Plano, eventos: Evento[], task: string):
   // GM-31 T3: a Sombra falhou 2 vezes na pergunta deste teto: a oferta encerra e o teto vai ao dono (sombraDecideOTeto, lote, painel, Stop e mod leem este freio)
   if (falhasDoTeto(evs, task) >= FALHAS_DA_SOMBRA_MAX) {
     return { freio: { motivo: 'sombra_falhou', resumo: `a Sombra falhou ${FALHAS_DA_SOMBRA_MAX} vezes na pergunta desta liberação: só o dono decide` }, semMediana };
+  }
+  // GM-31 T3 r1: a Sombra respondeu fora da regra à pergunta deste teto: a oferta encerra e o teto vai ao dono com a resposta dela (a mesma vigência da recusa)
+  const fora = foraDaRegraDoTeto(plano, evs, task);
+  if (fora !== null) {
+    const linha = fora.resposta.replace(/\s+/g, ' ').trim();
+    return { freio: { motivo: 'fora_da_regra', resumo: `a Sombra respondeu fora da regra à pergunta desta liberação${linha === '' ? '' : `: ${linha.length > 160 ? `${linha.slice(0, 159)}…` : linha}`}` }, semMediana };
   }
   if (sombraRecusou(plano, evs, task)) {
     return { freio: { motivo: 'sombra_recusou', resumo: 'a Sombra recusou a liberação e não há veredito, reabertura nem emenda da task depois da recusa' }, semMediana };

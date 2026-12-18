@@ -8,6 +8,8 @@ import {
   comFila, deveGravarFalha, duvidasDoDono, falhasDaSombra, FALHAS_DA_SOMBRA_MAX, filaDe, linhasDeProgresso, perguntaDaDuvida, recategorizadaDe, seguradas,
 } from '../src/fila.ts';
 import type { ContextoDaFila, ItemFila } from '../src/fila.ts';
+import { loteDoDono } from '../src/depende.ts';
+import { freioDaLiberacao, sombraDecideOTeto } from '../src/loop.ts';
 import { SOMBRA_TIPO_RE } from '../src/formas.ts';
 import type { AcaoLoop, Evento, Plano, TipoEvento } from '../src/tipos.ts';
 
@@ -510,6 +512,111 @@ test('linhas-de-progresso-conta-fechamento: fila.resolvida, recategorização e 
   const duas = diario(duvida('q?', 'tecnica', 'T3'), consultada('s1:1', H1), decisao(H1), ['s1', 'dono.resposta', { pergunta: 's1:1', opcao: 1, rotulo: 'sim' }]);
   assert.equal(linhasDeProgresso(duas), 1, 'o item fecha uma vez');
   assert.equal(linhasDeProgresso('x' as unknown as Evento[]), 0);
+});
+
+// ── a decisão vale só para o item da pergunta dela (GM-31 T3 r1) ─────────────────────────────────────────────────────────────────
+
+const consultaDaTask = (hash: string, task: string): Lin => ['s1', 'sombra.consulta', { pergunta_hash: hash, task }];
+const CFG_LOTE = { liberaTeto: true, julgaEmendas: true, autonomiaEntrega: true, base: 'next' };
+
+test('emenda-decisao-de-outra-pergunta-nao-julga: fora_da_regra ou resposta sem julgamento que cita emenda_seq não tira a emenda da Sombra', () => {
+  const foraDeOutra = diario(emendaProposta(), decisao(H1, { fora_da_regra: true, fontes: undefined, emenda_seq: 1 }));
+  const [f] = filaDe(plano(), foraDeOutra, ctx({ julgaEmendas: true }));
+  assert.deepEqual([f.tipo, f.responsavel, f.etapa, f.motivo], ['emenda', 'sombra', 'perguntar', undefined], 'a decisão de outra pergunta não julga');
+  assert.deepEqual(loteDoDono(plano(), foraDeOutra, CFG_LOTE).filter((i) => /emenda/.test(i.motivo)), [], 'e a emenda não vai ao lote do dono');
+  const semJulgamento = diario(emendaProposta(), decisao(H1, { emenda_seq: 1 }));
+  assert.equal(filaDe(plano(), semJulgamento, ctx({ julgaEmendas: true }))[0].etapa, 'perguntar', 'sem julgamento a emenda_seq sozinha não liga');
+  // a decisão da própria pergunta (ligada pela fila.consultada) segue indo ao dono com fora_da_regra
+  const propria = diario(emendaProposta(), consultada('emendas:1', H1), decisao(H1, { fora_da_regra: true, fontes: undefined, emenda_seq: 1 }));
+  assert.deepEqual([filaDe(plano(), propria, ctx({ julgaEmendas: true }))[0].responsavel, filaDe(plano(), propria, ctx({ julgaEmendas: true }))[0].motivo], ['dono', 'fora_da_regra']);
+});
+
+test('teto-decisao-de-outra-pergunta-nao-vale: liberação pronta segue em executar depois de outra pergunta da task decidida; a dúvida fora_da_regra da task não leva o teto ao dono', () => {
+  const comOutra = diario(
+    ...taskNoTeto('T5'), consultada('s1:6', H1), decisao(H1, { task: 'T5', libera: true }),
+    consultaDaTask(H2, 'T5'), decisao(H2, { task: 'T5' }),
+  );
+  const cmd = `loop.mjs liberar T5 --origem sombra --hash ${H1}`;
+  for (const c of [ctx({ liberaTeto: true }), ctx({ liberaTeto: true, hashDoTeto: () => H1 })]) {
+    const [i] = filaDe(plano(), comOutra, c);
+    assert.deepEqual([i.etapa, i.comando, i.hash], ['executar', cmd, H1], 'sem laço de repergunta');
+  }
+  // com o hash do teto, a decisão que vale é a desse hash, mesmo sendo a mais antiga ou a única ligada só pela task
+  const soPelaTask = diario(...taskNoTeto('T5'), consultaDaTask(H2, 'T5'), decisao(H2, { task: 'T5' }), consultaDaTask(H1, 'T5'), decisao(H1, { task: 'T5', libera: true }));
+  assert.equal(filaDe(plano(), soPelaTask, ctx({ liberaTeto: true, hashDoTeto: () => H1 }))[0].comando, cmd);
+  assert.equal(filaDe(plano(), soPelaTask, ctx({ liberaTeto: true, hashDoTeto: () => H2 }))[0].etapa, 'perguntar', 'o hash do teto é outro: a decisão de H1 não vale');
+  // a dúvida técnica da task, decidida fora da regra por sombra.consulta, não é a pergunta do teto
+  const duvidaDaTask = diario(...taskNoTeto('T5'), duvida('qual o limite?', 'tecnica', 'T5'), consultada('s1:7', H2), consultaDaTask(H2, 'T5'), decisao(H2, { task: 'T5', fora_da_regra: true, fontes: undefined }));
+  const fila = filaDe(plano(), duvidaDaTask, ctx({ liberaTeto: true }));
+  assert.deepEqual([doTipo(fila, 'teto')[0].responsavel, doTipo(fila, 'teto')[0].etapa], ['sombra', 'perguntar']);
+  assert.equal(doTipo(fila, 'duvida')[0].responsavel, 'dono', 'a dúvida, sim, vai ao dono');
+  assert.deepEqual(loteDoDono(plano(), duvidaDaTask, CFG_LOTE).filter((i) => /limite de revisões/.test(i.motivo)), []);
+  for (const hashDoTeto of [() => H2, undefined]) {
+    assert.equal(doTipo(filaDe(plano(), duvidaDaTask, ctx({ liberaTeto: true, hashDoTeto })), 'teto')[0].responsavel, 'sombra');
+  }
+  // decisão antiga do mesmo item (antes do último veredito) não vale
+  const antiga = diario(...taskNoTeto('T5').slice(0, 3), consultada('s1:3', H1), decisao(H1, { task: 'T5', libera: true }), ...taskNoTeto('T5').slice(3));
+  assert.equal(filaDe(plano(), antiga, ctx({ liberaTeto: true }))[0].etapa, 'perguntar');
+});
+
+test('teto-fora-da-regra-na-propria-pergunta: fila, freio e lote dizem dono, com a pergunta e o motivo, no mesmo diário', () => {
+  const evs = diario(...taskNoTeto('T5'), consultada('s1:6', H1), decisao(H1, { task: 'T5', fora_da_regra: true, fontes: undefined, resposta: 'a spec não diz' }));
+  const c = ctx({ liberaTeto: true });
+  const [i] = filaDe(plano(), evs, c);
+  assert.deepEqual([i.tipo, i.responsavel, i.etapa, i.motivo, i.hash, i.resposta, i.comando], ['teto', 'dono', 'responder', 'fora_da_regra', H1, 'a spec não diz', null]);
+  assert.match(i.texto, /T5/);
+  const { freio } = freioDaLiberacao(plano(), evs, 'T5');
+  assert.equal(freio?.motivo, 'fora_da_regra');
+  assert.match(freio?.resumo ?? '', /a spec não diz/);
+  assert.equal(sombraDecideOTeto(plano(), evs, 'T5', true), false);
+  const lote = loteDoDono(plano(), evs, CFG_LOTE);
+  assert.equal(lote.length, 1);
+  assert.match(lote[0].motivo, /decidir a T5: chegou ao limite de revisões \(.*a spec não diz/);
+  assert.deepEqual(lote[0].acoes.map((a) => a.comando), ['/gabarito-mestre:liberar T5']);
+  // a pergunta nova (insumo novo, veredito depois) volta à Sombra; a liberação nova depois do fora_da_regra também
+  const veredito: Lin = ['s1', 'review.veredito', { task: 'T5', veredito: 'REPROVADO', rodada: 3, major: 1, blocker: 0 }];
+  const depois = diario(...taskNoTeto('T5'), consultada('s1:6', H1), decisao(H1, { task: 'T5', fora_da_regra: true, fontes: undefined }), veredito);
+  assert.equal(freioDaLiberacao(plano(), depois, 'T5').freio, null, 'veredito depois: fato novo');
+  assert.deepEqual([filaDe(plano(), depois, c)[0].responsavel, filaDe(plano(), depois, c)[0].etapa], ['sombra', 'perguntar']);
+  // a repergunta com liberação nova (mesma consulta ligada ao item, libera: true) vence o fora_da_regra anterior
+  const liberada = diario(...taskNoTeto('T5'), consultada('s1:6', H1), decisao(H1, { task: 'T5', fora_da_regra: true, fontes: undefined }), consultada('s1:6', H2), decisao(H2, { task: 'T5', libera: true }));
+  assert.equal(freioDaLiberacao(plano(), liberada, 'T5').freio, null);
+  assert.deepEqual([filaDe(plano(), liberada, c)[0].etapa, filaDe(plano(), liberada, c)[0].hash], ['executar', H2]);
+  // diário da 2.7.1, sem fila.consultada: o fora_da_regra só por sombra.consulta não é a pergunta do item
+  const antigo = diario(...taskNoTeto('T5'), consultaDaTask(H1, 'T5'), decisao(H1, { task: 'T5', fora_da_regra: true, fontes: undefined }));
+  assert.equal(freioDaLiberacao(plano(), antigo, 'T5').freio, null);
+  assert.equal(filaDe(plano(), antigo, c)[0].responsavel, 'sombra');
+  // flag desligada segue teto_esgotado
+  assert.equal(filaDe(plano(), evs, ctx({ liberaTeto: false }))[0].motivo, 'teto_esgotado');
+});
+
+test('falha-antes-da-consulta-nao-conta: a falha da Sombra anterior à consulta do item, ou à recategorização, fica de fora', () => {
+  const antes = diario(duvida('qual?', 'tecnica', 'T3'), falhou(H3), consultada('s1:1', H3));
+  assert.equal(falhasDaSombra(antes, 's1:1'), 0, 'falha sem consulta antes dela não é do item');
+  const recat: Lin = ['s1', 'duvida.recategorizada', { duvida: 's1:1', pergunta_hash: H1, categoria: 'tecnica' }];
+  const depoisDaRecat = diario(duvida('qual?', 'tecnica', 'T3'), consultada('s1:1', H3), falhou(H3), recat, consultada('s1:1', H3));
+  assert.equal(falhasDaSombra(depoisDaRecat, 's1:1'), 0, 'a falha anterior à recategorização não conta');
+  assert.equal(filaDe(plano(), depoisDaRecat, ctx())[0].responsavel, 'sombra');
+});
+
+test('falha-conta-no-item-da-ultima-consulta-do-hash: 2 dúvidas com o mesmo texto e a mesma task não somam as falhas uma da outra', () => {
+  const d = (): Lin => duvida('qual o limite?', 'tecnica', 'T3');
+  const separadas = diario(d(), d(), consultada('s1:1', H1), falhou(H1), consultada('s1:2', H1), falhou(H1));
+  assert.deepEqual([falhasDaSombra(separadas, 's1:1'), falhasDaSombra(separadas, 's1:2')], [1, 1]);
+  assert.deepEqual(filaDe(plano(), separadas, ctx()).map((i) => i.responsavel), ['sombra', 'sombra']);
+  const juntas = diario(d(), d(), consultada('s1:1', H1), consultada('s1:2', H1), falhou(H1), falhou(H1));
+  assert.deepEqual([falhasDaSombra(juntas, 's1:1'), falhasDaSombra(juntas, 's1:2')], [0, 2], 'a falha é da última consulta do hash antes dela');
+  assert.deepEqual(filaDe(plano(), juntas, ctx()).map((i) => i.responsavel), ['sombra', 'dono']);
+});
+
+test('operacao-sem-task-so-fecha-por-resolvida: sombra perguntar sem task não fecha com a consulta de outro REQ', () => {
+  const consultaOutroReq: Lin = ['s1', 'sombra.consulta', { pergunta_hash: H1, req: 'REQ-OUTRO-1' }];
+  const aberta = diario(opFalhou('sombra perguntar'), consultaOutroReq);
+  assert.equal(filaDe(plano(), aberta, ctx()).length, 1, 'sem task não há prova de que é a mesma operação');
+  const comTask = diario(opFalhou('sombra perguntar'), consultaDaTask(H1, 'T3'));
+  assert.equal(filaDe(plano(), comTask, ctx()).length, 1, 'a consulta de uma task não fecha a falha sem task');
+  const resolvida = diario(opFalhou('sombra perguntar'), consultaOutroReq, ['s1', 'fila.resolvida', { item: 's1:1', resultado: 'refeito' }]);
+  assert.deepEqual(filaDe(plano(), resolvida, ctx()), []);
 });
 
 // ── contratos ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
