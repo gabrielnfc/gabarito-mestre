@@ -574,6 +574,22 @@ export function aprendizadosNoInstantaneo(lista: unknown, avisos: string[] = [])
   return { n, m: doInstantaneo.length };
 }
 
+const DECIDIDO_PREFIXO = 'Decidido nesta conversa: ';
+const DECIDIDO_MAX = 600;
+/** Todo separador de linha e caractere de controle (C0, DEL, C1 como U+0085, U+2028, U+2029): um só espaço no lugar, para o texto ser UMA linha do instantâneo. */
+const SEPARADORES_DE_LINHA = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/gu;
+
+/**
+ * GM-26 T2: a linha `Decidido nesta conversa: <texto>` da última `conversa.decidida` COM texto (`ordenados`: a mais recente primeiro; `{nada: true}` não traz texto). Uma linha só (separadores
+ * de linha viram espaço), até 600 caracteres, e só se couber em `espaco` (o que sobra do instantâneo); sem espaço para o prefixo e 1 caractere ⇒ `null`.
+ */
+function linhaDoDecidido(ordenados: Evento[], espaco: number): string | null {
+  const e = ordenados.find((x) => x.tipo === 'conversa.decidida' && ehObjeto(x.dados) && typeof x.dados.texto === 'string' && x.dados.texto.trim() !== '');
+  if (e === undefined) return null;
+  const texto = corta(String((e.dados as Record<string, unknown>).texto).replace(SEPARADORES_DE_LINHA, ' ').trim(), Math.min(DECIDIDO_MAX, espaco - DECIDIDO_PREFIXO.length));
+  return texto === '' ? null : `${DECIDIDO_PREFIXO}${texto}`;
+}
+
 export function projetar(eventos: Evento[], opcoes?: { aprendizados?: AprendizadoVigente[]; avisosAprendizados?: string[] }): { instantaneo: string; resumo: Record<string, number>; eta: { medianaS: number; n: number } | null; decisoes: number; aprendizados: number } {
   const validos = eventos.filter((e) => e !== null && typeof e === 'object');
   const resumo: Record<string, number> = {};
@@ -598,6 +614,9 @@ export function projetar(eventos: Evento[], opcoes?: { aprendizados?: Aprendizad
   // orçamento: cabeçalho + ETA + bloco de decisões + rodapé do pior caso + quebras, reservados antes dos eventos
   let usado = cabecalho.length + linhaEta.length + rodape(validos.length).length + 3 + (bloco.linhas.length > 0 ? bloco.linhas.join('\n').length + 1 : 0)
     + (blocoApr.length > 0 ? blocoApr.join('\n').length + 1 : 0);
+  // GM-26 T2 (REQ-POU-1): a última `conversa.decidida` com texto, 1 linha; só entra se couber (a frase nunca derruba o pouso: acima de INSTANTANEO_MAX ele não acontece)
+  const linhaDecidido = linhaDoDecidido(ordenados, INSTANTANEO_MAX - usado - 1);
+  if (linhaDecidido !== null) usado += linhaDecidido.length + 1;
   for (const e of ordenados) {
     const alvo = corta(String(ehObjeto(e.dados) ? (e.dados.alvo ?? '-') : '-').replace(/[\r\n]+/g, ' '), ALVO_MAX);
     const linha = `${corta(String(e.ts), 40)} ${corta(String(e.tipo), 64)} ${alvo}`;
@@ -606,7 +625,7 @@ export function projetar(eventos: Evento[], opcoes?: { aprendizados?: Aprendizad
     usado += linha.length + 1;
   }
   const omitidos = validos.length - linhas.length;
-  const partes = [cabecalho, linhaEta, ...bloco.linhas, ...blocoApr, ...linhas];
+  const partes = [cabecalho, linhaEta, ...(linhaDecidido === null ? [] : [linhaDecidido]), ...bloco.linhas, ...blocoApr, ...linhas];
   if (omitidos > 0) partes.push(rodape(omitidos));
   return { instantaneo: partes.join('\n'), resumo, eta, decisoes: bloco.decisoes, aprendizados: doInstantaneo.length };
 }

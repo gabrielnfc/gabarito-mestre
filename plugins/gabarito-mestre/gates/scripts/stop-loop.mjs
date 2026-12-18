@@ -475,7 +475,7 @@ function acrescentarAvisos(saida, ctx) {
   if (p === undefined || p.acao === undefined || p.acao.tipo === 'concluir') return saida;
   const msgs = [];
   if (p.noTeto && !p.pousou && p.armado) {
-    msgs.push(`Loop da entrega ${limpo(p.entrega)}: contexto em ${Math.round(p.percent)} % (teto ${p.x} %), é hora de limpar a conversa. Quem limpa é o mod (pouso automático), não o agente: nenhum comando seu é preciso.`);
+    msgs.push(`Loop da entrega ${limpo(p.entrega)}: contexto em ${Math.round(p.percent)} % (teto ${Number(p.x.toFixed(1))} %), é hora de limpar a conversa. Quem limpa é o mod (pouso automático), não o agente: nenhum comando seu é preciso.`);
   }
   const precisaDoLoop = p.pendente || p.noTeto || ['despachar', 'integrar', 'pousar', 'sombra_decide_teto'].includes(p.acao.tipo);
   if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop
@@ -570,24 +570,28 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   let medicao;
   let pendente = false;
   let soAceito = false; // GM-23 T2: pendente só porque o `pousar` foi aceito sem mod (nenhum pedido de /clear medido, D-P13)
-  let noTeto = false;
+  // GM-26 T8 (REQ-TOK-1, REQ-POU-1): o contexto da sessão vem da MESMA leitura do `loop.mjs` (`contextoDaSessao`: limite em tokens, base, conversa suja, base alta); o Stop não lê o arquivo cru.
+  // Import ou leitura que falha NUNCA vira estado neutro calado (o `carregar` faz o mesmo com dist/*): o Stop avisa a causa e não pede despacho (sem o contexto não se sabe se está no teto).
+  let ctxSessao;
+  let loopMjs;
   try {
-    const leituras = [];
-    if (sessaoAtual !== null) {
-      try {
-        const l = dpp.mod.lerLeitura(sessaoAtual, readFileSync(join(raiz, '.harness', 'contexto', `${sessaoAtual}.json`), 'utf8'));
-        if (l !== null) leituras.push(l);
-      } catch { /* sem arquivo: sem leitura */ }
-    }
-    // GM-23 T2 (REQ-POU-1): a MESMA regra do `loop.mjs` (`leiturasDepoisDoClear`): leitura de antes do /clear da própria sessão não vale
-    medicao = { x: xTeto, agoraMs: Date.now(), sessaoAtual, leituras: dpp.mod.leiturasDepoisDoClear(eventos, leituras) };
+    loopMjs = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
+    ctxSessao = loopMjs.contextoDaSessao(raiz, sessaoAtual, eventos, Date.now(), xTeto);
+  } catch (e) {
+    return aviso(`Loop: scripts/loop.mjs ausente ou inválido (${curto(e?.code ?? e?.name ?? 'erro', 60)}); o contexto da conversa não foi conferido e nada foi decidido`);
+  }
+  try {
+    medicao = { x: xTeto, agoraMs: Date.now(), sessaoAtual, leituras: ctxSessao.leituras };
     // GM-15 T35 (r.12, r.9): a regra única `pedidoDeClear` (dist/pouso.js): sem leitura própria não há pedido de /clear (D-P13); o adiado segue pendente.
     pendente = dpx.ok && typeof dpx.mod.pedidoDeClear === 'function' ? dpx.mod.pedidoDeClear(eventos, onboarding, medicao).pendente === true : false;
     // GM-23 T2 (REQ-POU-2, S2/N1, nota A): o `pousar` aceito sem mod também é pendente (a MESMA `pousoAceitoSemMod` do `loop.mjs proxima`). Com ele e 0 vivos o Stop vê
     // `parar sem_pouso` (`podePousar: false`): o ramo de `pendente` abaixo o trata como espera do /clear, sem `block` e sem gravar `loop.parar`.
     if (typeof dpp.mod.pousoAceitoSemMod === 'function' && dpp.mod.pousoAceitoSemMod(eventos, onboarding, medicao) === true) { pendente = true; soAceito = true; }
-    noTeto = dpp.mod.noTeto(medicao) === true;
-  } catch { pendente = false; soAceito = false; noTeto = false; }
+  } catch { pendente = false; soAceito = false; }
+  // Base alta em `parar` com base >= limite (a MESMA `baseNoLimite` do `proxima` e do `iniciar`): o pouso não resolve a base, e o já gravado da conversa anterior (a leitura segue no limite) não esconde integrar, correção nem revisão (spec:142).
+  if (ctxSessao.baseAlta?.situacao === 'parar' && loopMjs.baseNoLimite(ctxSessao.baseAlta)) { pendente = false; soAceito = false; }
+  // `percent` é nulo sem leitura própria fresca (120 s), medindo (`aguardando`) e base sem veredito: desconhecido não é teto (a mesma regra do `proxima`).
+  const noTeto = ctxSessao.percent !== null && ctxSessao.percent >= ctxSessao.x;
   // "Aguardando o pouso do mod" só é verdade com o mod medindo AGORA (leitura fresca: a mesma situação da regra única), com veredito (há fronteira) e sem o mod já
   // ter desistido (`sem_pouso`): fora disso o dono é quem limpa, e a instrução "digite /clear" é a certa.
   let modAtivo = false;
@@ -612,8 +616,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     if (dpc.ok) {
       // A leitura é a do `proxima` (`leiturasOutras` do loop.mjs, `lerDiarioEstrito`): hash quebrado ⇒ ilegível ⇒ segura (falha fechada).
       try {
-        const { leiturasOutras } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
-        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, leiturasOutras(raiz, plano), []);
+        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, loopMjs.leiturasOutras(raiz, plano), []);
       } catch { /* falha aberta deliberada do Stop: erro interno não bloqueia a sessão; a ação de sempre */ }
     }
   }
@@ -621,7 +624,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   if (acao?.tipo === 'parar' && acao.motivo === 'diario_invalido') return saidaParaAcao(acao, entrega);
 
   ctx.p = {
-    raiz, entrega, sessao: sessaoAtual, acao, pendente, noTeto, onboarding, armado, x: xTeto,
+    raiz, entrega, sessao: sessaoAtual, acao, pendente, noTeto, onboarding, armado, x: ctxSessao.x,
     percent: percentePropria(dpp, medicao), pousou: pousouNaFronteira(eventos, sessaoAtual), falouLoop: false,
   };
   // Pendência à parte: `parar` por ci_vermelho/teto_rodadas/nao_conseguiu vence o `aprender`, e o `loop.parar` do mod abre pendência `parar`.
@@ -660,8 +663,31 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
       ? `Loop da entrega ${limpo(entrega)}: aguardando o pouso do mod (a conversa precisa ser limpa e medida; nada novo é despachado antes)`
       : `Loop da entrega ${limpo(entrega)}: pouso pendente; digite /clear para retomar em conversa limpa (nada novo é despachado antes). ${COMO_LIGAR_O_MOD}`);
   }
+  // GM-26 T8 (REQ-POU-1): base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): só task nova espera; revisor e correção seguem (a regra de papéis do `proxima`).
+  // Sem eles, o Stop avisa (nunca `block`: não há o que o agente faça agora) com o texto ÚNICO `textoBaseAlta`, o mesmo do `proxima` e do `iniciar`.
+  if (acao.tipo === 'despachar' && ctxSessao.baseAlta?.situacao === 'parar') {
+    const itens = loopMjs.itensComBaseAlta(acao.itens); // a MESMA regra do `proxima` (loop.mjs, uma função só)
+    // Base < limite com a leitura no limite: o `proxima` diz `pousar` (a conversa nova nasce abaixo do limite), então o Stop segue para o aviso do teto, não para a parada (`loopMjs.baseNoLimite`, a mesma regra).
+    const pousaEmVezDeParar = itens.length === 0 && noTeto && !loopMjs.baseNoLimite(ctxSessao.baseAlta);
+    if (itens.length === 0 && !pousaEmVezDeParar) {
+      const dlc = await carregar('limite-contexto');
+      const motivo = dlc.ok && ctxSessao.config !== null ? dlc.mod.textoBaseAlta(ctxSessao.baseAlta, ctxSessao.config) : 'a base da conversa é alta demais para o limite';
+      return aviso(`Loop da entrega ${limpo(entrega)}: parado por base alta, nenhuma task nova começa (revisão, correção e integração seguem): ${motivo}`);
+    }
+    if (!pousaEmVezDeParar) { acao = { ...acao, itens }; ctx.p.acao = acao; }
+  }
+  // GM-26 T8 (REQ-POU-1): conversa suja (sem base medida) no limite e sem `conversa.decidida`: o mod só pousa depois do registro, então "aguardando o pouso do mod" seria falso. O comando é o do `pousar`.
+  // O revisor que fecha a fronteira segue sendo pedido (cai no `block` de sempre).
+  if (ctxSessao.exigeDecidida) {
+    const semRevisor = acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor');
+    if (noTeto && semRevisor) {
+      return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto numa conversa suja (sem base medida): antes do pouso, registre o que ela decidiu e ainda não está em arquivo: \`loop.mjs decidido --texto <o que a conversa decidiu>\` (ou \`loop.mjs decidido --nada\`, se não há o que guardar); só depois a conversa é limpa (nada novo é despachado antes)`);
+    }
+  }
   // T53 (52 b): no teto de contexto o Stop também não pede despacho novo (revisor segue valendo: ele fecha a fronteira que o pouso espera)
-  if (noTeto && acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')) {
+  // Base alta em `parar` com base >= limite: o pouso não resolve, então a correção que já corre segue (a regra do `iniciar` e do `proxima`, `baseNoLimite`).
+  const baseAltaSegue = ctxSessao.baseAlta?.situacao === 'parar' && loopMjs.baseNoLimite(ctxSessao.baseAlta);
+  if (noTeto && !baseAltaSegue && acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')) {
     return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto, aguardando o pouso do mod (nada novo é despachado antes)`);
   }
   // GM-15 T39 (MAJOR-1 do review final, REQ-AUT-1, emendas 22 e 24): task no teto que a SOMBRA decide (a regra única `sombraDecideOTeto`, a do `proxima`, do lote e do painel:
@@ -679,7 +705,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
 
   // REQ-STP-3 (#45): com pouso pendente ou contexto no teto o Stop não pede a Sombra (o mod nega o `Agent`); aviso, sem contador (a conversa precisa de /clear, não de despacho).
   const semProgressoSoAviso = (d) => d.tipo === 'aviso' && (d.motivo === 'pouso_pendente' || d.motivo === 'no_teto');
-  const decisaoDoPouso = dst.mod.stopPodeBloquear(acao, { pendente, noTeto });
+  const decisaoDoPouso = dst.mod.stopPodeBloquear(acao, { pendente, noTeto: noTeto && !baseAltaSegue });
   if (semProgressoSoAviso(decisaoDoPouso)) {
     return aviso(decisaoDoPouso.motivo === 'pouso_pendente'
       ? `Loop da entrega ${limpo(entrega)}: pouso pendente; a liberação pela Sombra fica para depois do /clear (nada novo é despachado antes)`

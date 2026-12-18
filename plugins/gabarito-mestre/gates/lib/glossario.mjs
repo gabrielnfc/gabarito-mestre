@@ -82,9 +82,9 @@ function fraseDetectada(item, valor) {
 /**
  * Prévia para quem nunca programou: abre com "a oficina onde o projeto mora", 1 frase por fato (sem fonte nem estado técnico),
  * quantas perguntas vêm e como pedir os detalhes. Fato aberto: "vou perguntar" só se há pergunta para ele em `perguntas`;
- * senão diz que fica em aberto (nunca escolhe pelo dono). Não usa termo do glossário: a explicação vem nas perguntas.
+ * senão diz que fica em aberto (nunca escolhe pelo dono). `conectores` (quantos) > 0 ⇒ uma linha de aviso. Não usa termo do glossário: a explicação vem nas perguntas.
  */
-export function previaSimples(itens, perguntas) {
+export function previaSimples(itens, perguntas, { conectores = 0 } = {}) {
   const comPergunta = new Set((perguntas ?? []).map((p) => p.id));
   const linhas = ['A oficina onde o projeto mora: olhei por dentro e achei isto.'];
   for (const i of itens ?? []) {
@@ -93,6 +93,8 @@ export function previaSimples(itens, perguntas) {
     else if (!Object.hasOwn(NAO_SEI, i.item)) linhas.push('- Há mais um ponto do projeto que eu olhei.');
     else linhas.push(`- Não deu para saber ${NAO_SEI[i.item]}; ${comPergunta.has(i.item) ? 'vou perguntar' : 'deixo em aberto por enquanto'}.`);
   }
+  // REQ-ONB-1: conector disponível (da conta ou do repositório) nunca é adotado; a prévia só avisa, em uma linha, como usá-lo.
+  if (Number.isInteger(conectores) && conectores > 0) linhas.push('- Há uma ferramenta de tarefas conectada que dá para usar no lugar dos arquivos; para usá-la, peça "trocar planejamento".');
   const n = (perguntas ?? []).length;
   linhas.push('', `Agora ${n} ${n === 1 ? 'pergunta rápida' : 'perguntas rápidas'} sobre como a IA deve trabalhar aqui; apertar Enter aceita a primeira opção, que já é a sugestão.`, 'Para ver os detalhes técnicos, peça "mostrar detalhes".');
   return linhas.join('\n');

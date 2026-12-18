@@ -602,9 +602,12 @@ test('skill-exemplo-respostas-aceito-pelo-gravar', () => {
   // no repo do exemplo, as chaves do exemplo são exatamente as perguntas (sem chave a mais nem a menos)
   const ps = perguntas(detectar(coletarFatos(raiz, { rodar: rodarCom(CLICKUP), hoje: HOJE })), null);
   assert.deepEqual(Object.keys(ex).filter((k) => k !== '_previa').sort(), ps.map((p) => p.id).sort());
-  // (2) fixture de 5 perguntas (monorepo sem MCP): as 3 fixas do exemplo + defaults das 2 condicionais
+  // (2) fixture de 5 perguntas (monorepo com duas produções): as 3 fixas do exemplo + defaults das 2 condicionais
   const mono = novoDir();
   cpSync(join(AQUI, 'fixtures', 'onboarding', 'monorepo'), mono, { recursive: true });
+  // REQ-ONB-1: o planejamento não é pergunta; a 5ª vaga é o `ambientes` com duas produções
+  mkdirSync(join(mono, '.github', 'workflows'), { recursive: true });
+  for (const [nome, env] of [['a', 'production'], ['b', 'prod-eu']]) writeFileSync(join(mono, '.github', 'workflows', `${nome}.yml`), `name: ${nome}\non: push\njobs:\n  j:\n    environment: ${env}\n`);
   montarRepo(mono);
   const r5 = gravarExemplo(mono, ex, SEM_MCP);
   assert.equal(r5.ok, true, JSON.stringify(r5));
@@ -724,4 +727,12 @@ test('skill-linha-de-digitar-nao-e-comando-para-colar', () => {
   assert.deepEqual(violacoesComuns('o painel fica acima da linha de digitar'), []);
   assert.ok(violacoesComuns('Digite isto na linha de digitar').some((x) => x.startsWith('comando-para-colar')), 'o verbo solto ainda é violação');
   assert.ok(violacoesComuns('acima da linha de digitar. Digite o comando').some((x) => x.startsWith('comando-para-colar')));
+});
+
+test('trocar-planejamento-ferramenta-gravada-sem-conector-volta-a-arquivos (REQ-ONB-1)', () => {
+  const sec = TROCAR.slice(TROCAR.indexOf('## planejamento'), TROCAR.indexOf('## orquestracao'));
+  assert.match(sec, /a 1ª é sempre "no próprio repositório"/, 'arquivos é a 1ª, mesmo com conector gravado');
+  assert.match(sec, /ferramenta externa sem conector achado/, 'a gravada sem conector entra na lista');
+  assert.match(sec, /nunca diga que o planejamento já está no repositório/, 'com ferramenta gravada, a skill não diz isso');
+  assert.match(sec, /uma opção só \(nada externo gravado e nenhum conector achado\)/, 'só aí a skill diz que fica no repositório');
 });

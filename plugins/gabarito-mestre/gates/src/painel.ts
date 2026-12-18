@@ -11,7 +11,7 @@ import { cmp, contarConsultas, duracoes, EM_TRABALHO, mediana, projetarDecisoes 
 import { dependeDe, loopDesligado, loteDoDono, viradaDoDono } from './depende.ts';
 import { origemDe } from './origem.ts';
 import { loteRecomendadas, perguntasAbertas } from './perguntas.ts';
-import { leituraPropria, noTeto, pousoPendente, type Medicao } from './pouso-pendente.ts';
+import { leituraPropria, noTeto, pousoPendente, xDe, type Medicao } from './pouso-pendente.ts';
 import { pedidoDeClear } from './pouso.ts';
 import { encerramentoDe, trilhaDe } from './trilha.ts';
 import type { FatosTrilha, Trilha } from './trilha.ts';
@@ -990,11 +990,25 @@ function narrativaDo(c: Calculo, feitas: number): string {
  * T2b (fiação): `TaskPainel.nome`/`papel` por `nomesPorPapel` (T3), `historico`/`ocultos` por `historicoDe` (T4, com o texto real de `TABELA_PARAR`) e
  * `equipe.lider.narrativa` pela tabela N (sombra-p1a.md, "Tabela N").
  */
-export function projetarPainel(planoOuNulo: Plano | null, eventos: Evento[] | null, entrada: EntradaNova): EstadoPainel {
+export function projetarPainel(planoOuNulo: Plano | null, eventos: Evento[] | null, entradaBruta: EntradaNova): EstadoPainel {
+  const entrada = comLimiteDoPouso(entradaBruta);
   const plano: Plano = planoOuNulo !== null && typeof planoOuNulo === 'object' ? planoOuNulo : { entrega: '', tasks: [] };
   const legado = projetarLegado(plano, eventos, entrada);
   if (!ehObj(entrada?.fatos)) return legado;
   return projetarNovo(planoOuNulo !== null && typeof planoOuNulo === 'object' ? plano : null, eventos, entrada as EntradaNova & { fatos: FatosTrilha }, legado);
+}
+
+/**
+ * GM-26 T9 (REQ-TOK-1): com a leitura própria fresca (a de `medicaoDoPouso`, já com o `x` e o `percent` do limite em tokens), o painel desenha o contexto por ELA e não pelo `x` do ambiente: o `x` da
+ * entrada passa a ser o do limite (`xDe`, a mesma comparação de `noTeto`); leitura `aguardando` (o mod ainda mede o 1º turno) é "medindo": o contexto da entrada vira `null`, nunca 0 %.
+ * Sem leitura própria fresca nada muda (a entrada segue como veio). Pura.
+ */
+function comLimiteDoPouso(entrada: EntradaNova): EntradaNova {
+  const med = entrada?.medicaoPouso;
+  const propria = leituraPropria(med);
+  if (propria === null || med === undefined) return entrada;
+  const x = xDe(propria, med);
+  return propria.aguardando === true ? { ...entrada, x, contexto: { ...entrada.contexto, percent: null } } : { ...entrada, x };
 }
 
 function projetarLegado(plano: Plano, eventos: Evento[] | null, entrada: EntradaPainel): EstadoPainel {
@@ -1101,6 +1115,8 @@ export type EntradaNova = EntradaPainel & {
   ultima?: { id: string; estado: string | null } | null;
   /** GM-15 T33 (emenda 5): a medição do pouso, a MESMA do `loop.mjs proxima` (`medicaoDoPouso`): a leitura própria da sessão que pergunta, fresca até 120 s. Ausente ⇒ regra sem mod. */
   medicaoPouso?: Medicao;
+  /** GM-26 T9 (REQ-POU-1): o motivo da base alta em `parar` (`textoBaseAlta`, o mesmo do `proxima`), já em texto; o ATENÇÃO o mostra em 1 linha. Ausente ou vazio ⇒ nada. */
+  baseAlta?: string | null;
   /** GM-23 T9 (emenda 9): os diários das entregas citadas em `serial_com` (o adaptador lê; a regra é `acaoDespachavel`). Ausente ⇒ a contenda não se aplica (o mod). */
   leiturasOutras?: LeiturasOutras;
   /** GM-15 T8 (REQ-ENT-1 d): a entrega encerrada que o painel mostra (de `entregueDe`) e a próxima (de `proximaEntrega`). Ausente ⇒ nenhuma. */
@@ -1277,7 +1293,7 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
   // "sem `sessao.pouso` da sessão": com a leitura própria em X ou acima, o pouso da fronteira atual já é o pedido de /clear (`pedidoDeClear`, regra única):
   // pedido aberto (adiado ou não) ⇒ o aviso de contexto não sai, o DEPENDE mostra o pedido
   const contextoAlto = comLoop && loopDinamico === 'armado' && alto && propria !== null && !clear.pendente && acaoLoop !== null && acaoLoop.tipo !== 'concluir'
-    ? { percent: propria.percent, x: (med as Medicao).x } : null;
+    ? { percent: propria.percent, x: xDe(propria, med as Medicao) } : null;
   const ligarLoop = comLoop && loopDesligado(loopDinamico) && (clear.pendente || alto || (acaoLoop !== null && ['despachar', 'integrar', 'pousar'].includes(acaoLoop.tipo)));
   const extrasLoop = { loop: loopDinamico, contexto: contextoAlto, ligarLoop };
   // o pedido de /clear é da sessão, não da entrega: entra nos dois ramos (r1 MAJOR-2)
@@ -1370,6 +1386,8 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
   const nDec = decisoesDaSombra(lista).length;
   if (nDec > 0) atencao.push(`${nDec} ${nDec === 1 ? 'decisão' : 'decisões'} da Sombra desde a sua última resposta`);
   if (travaNoParou !== null) atencao.unshift(travaNoParou);
+  // GM-26 T9 (REQ-POU-1): a base alta em `parar`: task nova espera; 1 linha com o motivo (o texto de `textoBaseAlta`, o mesmo do `proxima`)
+  if (typeof entrada.baseAlta === 'string' && entrada.baseAlta !== '') atencao.unshift(`contexto: ${entrada.baseAlta}`);
   if (zera) atencao.length = 0; // M8a: nada da entrega encerrada (consultas à Sombra, CI, produção, task sem agente) fica no ATENÇÃO
   if (velho) atencao.push(`painel sem ler o diário há ${Math.floor((desat as number) / 60)} min`);
 
@@ -1413,7 +1431,12 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
     depende, atencao, entregue, proxima,
     ...(zera ? { parar: null, parado: false } : {}),
     agora: {
-      orquestrador: { nome: comNomes ? entrada.pacote?.lider ?? null : null, contexto: pct, estimado: false, pousar: pct !== null && pct >= entrada.x },
+      orquestrador: {
+        nome: comNomes ? entrada.pacote?.lider ?? null : null, contexto: pct, estimado: false,
+        // GM-26 T9: com leitura própria fresca, "hora de pousar" é a MESMA comparação do `proxima` (`noTeto`, % exata contra o `x` do limite); sem ela, o `percent` do mod contra o `x`
+        pousar: propria !== null ? alto : pct !== null && pct >= entrada.x,
+        ...(propria?.aguardando === true ? { medindo: true } : {}),
+      },
       agentes, segundoPlano,
     },
     recente: rec.itens,

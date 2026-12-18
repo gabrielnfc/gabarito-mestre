@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T8a_limite_ignorado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const noTeto = ctxSessao.percent !== null && ctxSessao.percent >= ctxSessao.x;",
+  "para": "const noTeto = false;",
+  "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8b_aviso_errado_na_suja",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (ctxSessao.exigeDecidida)",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8c_correcao_fora_da_regra_de_base_alta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao'];",
+  "para": "const PAPEIS_COM_BASE_ALTA = ['revisor'];",
+  "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8d_import_quebrado_vira_neutro_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "    return aviso(`Loop: scripts/loop.mjs ausente",
+  "para": "    ctxSessao = { percent: null, x: xTeto, exigeDecidida: false, baseAlta: null, leituras: [], config: null };\n    void aviso(`Loop: scripts/loop.mjs ausente",
+  "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8e_teto_sem_arredondar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "Number(p.x.toFixed(1))",
+  "para": "p.x",
+  "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

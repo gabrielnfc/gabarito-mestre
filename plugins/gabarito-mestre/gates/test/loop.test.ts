@@ -2477,6 +2477,17 @@ test('orfaComRetomadaGasta: só task EM VOO com retomada de origem `retomada` (o
   // o proximaAcao decide `nao_conseguiu` exatamente onde a função diz órfã
   assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), retomada('a'), ini('a')), sinais()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' });
 });
+const negado = (task: string): [TipoEvento, Record<string, unknown>] => ['despacho.negado', { task }];
+test('negado-nao-gasta-retomada (GM-26 T5, #92): despacho.negado perdoa a PRÓXIMA retomada da task, uma vez por negado; é da task e vem antes; o proximaAcao decide pela mesma função', () => {
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), negado('a'), retomada('a'), ini('a')), 'a'), false, 'negado antes da retomada: ela não gasta');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a')), 'a'), true, 'controle: sem o negado a retomada gasta');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a'), negado('a')), 'a'), true, 'negado DEPOIS da retomada não a devolve (o perdão é da seguinte)');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), negado('a'), retomada('a'), ini('a'), retomada('a'), ini('a')), 'a'), true, 'um negado perdoa uma retomada só: a 2ª gasta');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), negado('a'), negado('a'), retomada('a'), ini('a'), retomada('a'), ini('a')), 'a'), false, 'dois negados, duas retomadas perdoadas');
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), negado('b'), retomada('a'), ini('a')), 'a'), true, 'negado de OUTRA task não perdoa esta');
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), negado('a'), retomada('a'), ini('a')), sinais()), { tipo: 'retomar', task: 'a' }, 'perdoada: ainda retomável');
+  assert.deepEqual(proximaAcao(plano(['a']), diario(ini('a'), retomada('a'), ini('a')), sinais()), { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' }, 'controle');
+});
 test('reaberta-dono-em-voo-vai-ao-destino-da-retomada (S6): implementando ⇒ pendente (rodada 0), em_revisao ⇒ concluida e corrigindo ⇒ reprovada com a rodada mantida', () => {
   assert.deepEqual(estadoDe(diario(ini('a'), dono('a'))), { estado: 'pendente', rodada: 0 });
   assert.deepEqual(estadoDe(diario(ini('a'), con('a'), ini('a', 'revisor'), dono('a'))), { estado: 'concluida', rodada: 0 });

@@ -1,5 +1,6 @@
 import type { Evento } from './tipos.ts';
 import { pousoDaFronteira } from './pouso.ts';
+import { limiteDoContexto, type ConfigContexto } from './limite-contexto.ts';
 
 /**
  * Pouso pendente (GM-14 FIEL-14 e): a ÚNICA definição. `loop.mjs proxima` (via `proximaAcao`), o hook Stop, o mod (a contagem de tentativas) e o painel
@@ -26,8 +27,12 @@ export const VALIDADE_LEITURA_MS = 120_000;
 export const MAX_TENTATIVAS = 3;
 export const ESPERA_ENTRE_TENTATIVAS_MS = 60_000;
 
-/** `.harness/contexto/<sessao>.json` `{percent, fonte, em}`; `emMs` já em número. */
-export type Leitura = { sessao: string; percent: number; fonte: string; emMs: number };
+/**
+ * `.harness/contexto/<sessao>.json` `{percent, fonte, em}`; `emMs` já em número. GM-26 T2 (REQ-TOK-1): `tokens` e `janela` (o mod grava a partir de `$.session.usage().context`),
+ * `aguardando` (1º turno depois do /clear: a leitura é parcial, "medindo", nunca zero), `base` (a base da sessão, de `base.<sessao>.json`, posta por quem lê)
+ * e `x` (o limite em % da janela, posto por `comLimite`; ausente ⇒ vale o `x` do chamador). Arquivo antigo, sem esses campos, segue valendo só pela porcentagem.
+ */
+export type Leitura = { sessao: string; percent: number; fonte: string; emMs: number; tokens?: number; janela?: number; base?: number; aguardando?: boolean; x?: number };
 export type Medicao = {
   x: number;
   agoraMs: number;
@@ -37,6 +42,22 @@ export type Medicao = {
   leituras: Leitura[];
 };
 
+/** `x` que nunca é atingido: a leitura `aguardando` (parcial) não é limite (a tabela de `contextoDaDecisao`). Acima de 100 %. */
+export const X_NUNCA = 101;
+
+/** O `x` desta leitura: o que `comLimite` pôs nela (o limite em tokens, em % da janela) ou, sem ele (leitura antiga), o do chamador. A ÚNICA comparação com o limite. */
+export const xDe = (l: Leitura, med: Medicao): number => l.x ?? med.x;
+
+/**
+ * GM-26 T2 (REQ-TOK-1): põe em `l` o `x` e o `percent` exatos da regra única `limiteDoContexto` (limite-contexto.ts). `aguardando` ⇒ `x = X_NUNCA`, sem aviso de falta de tokens;
+ * sem tokens ou janela ⇒ o `x` do chamador (`xPct`) e o `percent` da leitura. Quem lê o disco (loop.mjs, Stop, mod, painel, responder) a chama antes de montar a `Medicao`. Pura.
+ */
+export function comLimite(l: Leitura, xPct: number, config: ConfigContexto): Leitura {
+  if (l.aguardando === true) return { ...l, x: X_NUNCA };
+  const r = limiteDoContexto({ tokens: l.tokens ?? null, janela: l.janela ?? null, percent: l.percent, base: l.base ?? null }, xPct, config);
+  return { ...l, x: r.x, percent: r.percent === null ? l.percent : Math.min(100, r.percent) };
+}
+
 const msDe = (e: Evento): number => (typeof e?.ts === 'string' ? Date.parse(e.ts) : Number.NaN);
 
 /** Parse de um `contexto/<sessao>.json` (texto). Fora da forma, `percent` fora de [0,100] ou `em` ilegível ⇒ `null`. Nunca lança. */
@@ -45,10 +66,27 @@ export function lerLeitura(sessao: string, texto: string): Leitura | null {
   try { j = JSON.parse(texto); } catch { return null; }
   if (j === null || typeof j !== 'object' || Array.isArray(j)) return null;
   const o = j as Record<string, unknown>;
-  if (typeof o.percent !== 'number' || !Number.isFinite(o.percent) || o.percent < 0 || o.percent > 100) return null;
+  // GM-26 T5 r1 (MAJOR 4): `aguardando: true` SEM `percent` é "medindo" (o mod ainda não tem a medida do 1º turno depois do /clear): é leitura, nunca "sem leitura" nem zero de verdade.
+  // O `percent: 0` é só para a forma; quem decide lê `aguardando` (`comLimite` põe `X_NUNCA`). `percent` presente e fora da forma segue sendo arquivo corrompido. Regra ÚNICA: CLI, Stop e painel.
+  const medindo = o.aguardando === true && !Object.hasOwn(o, 'percent');
+  const percent = medindo ? 0 : o.percent;
+  if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) return null;
   if (typeof o.fonte !== 'string' || typeof o.em !== 'string') return null;
   const em = Date.parse(o.em);
-  return Number.isFinite(em) ? { sessao, percent: o.percent, fonte: o.fonte, emMs: em } : null;
+  if (!Number.isFinite(em)) return null;
+  const leitura: Leitura = { sessao, percent, fonte: o.fonte, emMs: em };
+  // campos do GM-26: ausente é leitura antiga (vale); presente e fora da forma é arquivo corrompido (ausente ≠ corrompido): sem leitura
+  for (const campo of ['tokens', 'janela'] as const) {
+    if (!Object.hasOwn(o, campo)) continue;
+    const v = o[campo];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || (campo === 'janela' && v === 0)) return null;
+    leitura[campo] = v;
+  }
+  if (Object.hasOwn(o, 'aguardando')) {
+    if (typeof o.aguardando !== 'boolean') return null;
+    leitura.aguardando = o.aguardando;
+  }
+  return leitura;
 }
 
 /** A leitura PRÓPRIA da sessão que pergunta, se fresca (`mod`, até 120 s, no máximo 5 s no futuro); senão `null`. */
@@ -62,7 +100,7 @@ export function leituraPropria(med: Medicao | undefined): Leitura | null {
 /** `true` quando a leitura própria fresca está em X ou acima: a sessão não pode despachar. Desconhecido não é teto. */
 export function noTeto(med: Medicao): boolean {
   const l = leituraPropria(med);
-  return l !== null && l.percent >= med.x;
+  return l !== null && l.percent >= xDe(l, med);
 }
 
 function ultimoPouso(eventos: Evento[]): { e: Evento; ms: number } | null {
@@ -80,8 +118,9 @@ function ultimoPouso(eventos: Evento[]): { e: Evento; ms: number } | null {
 /**
  * Tentativas do pouso desta fronteira (a do último `review.veredito`): `sessao.pouso` mais `sessao.pouso.tentativa` com `ts` depois dele, de QUALQUER sessão
  * (um laço de /clear não se desfaz por seq novo, por sessão nova nem por submit falho). `n` = quantas, `ultimoMs` = a mais recente (ou `null`).
+ * GM-26 T2: com `sessao`, só os gravados POR ELA (o limite por sessão tem um pouso só; três conversas de planejamento em dias diferentes não tiram a quarta); não depende de `sessao.inicio`.
  */
-export function tentativasDoPouso(eventos: Evento[] | null | undefined): { n: number; ultimoMs: number | null } {
+export function tentativasDoPouso(eventos: Evento[] | null | undefined, sessao?: string): { n: number; ultimoMs: number | null } {
   if (!Array.isArray(eventos)) return { n: 0, ultimoMs: null };
   let veredito = Number.NEGATIVE_INFINITY;
   for (const e of eventos) {
@@ -93,6 +132,7 @@ export function tentativasDoPouso(eventos: Evento[] | null | undefined): { n: nu
   let ultimo: number | null = null;
   for (const e of eventos) {
     if (e?.tipo !== 'sessao.pouso' && e?.tipo !== 'sessao.pouso.tentativa') continue;
+    if (sessao !== undefined && e.sessao !== sessao) continue;
     const t = msDe(e);
     if (!Number.isFinite(t) || t <= veredito) continue;
     n += 1;
@@ -156,7 +196,7 @@ function fechouSemMod(eventos: Evento[], p: { e: Evento; ms: number }, medicao: 
   if (limpou) return true;
   return medicao !== undefined && sessoesDeRetomada(eventos).some((id) => {
     const l = leituraPropria({ ...medicao, sessaoAtual: id });
-    return l !== null && l.percent < medicao.x;
+    return l !== null && l.percent < xDe(l, medicao);
   });
 }
 
@@ -183,7 +223,7 @@ export function pousoPendente(eventos: Evento[] | null | undefined, onboarding?:
   if (propria !== null && medicao !== undefined) {
     // com o mod: a própria leitura decide, sem onboarding (não depende do diário de sessão). O pouso conta só se for o da fronteira ATUAL
     // (`pousoDaFronteira`, pouso.ts: a MESMA definição do mod): um pouso de fronteira anterior não manda o dono limpar nada.
-    return propria.percent >= medicao.x && pousoDaFronteira(eventos) ? { pendente: true, sessao: p.e.sessao, seq: p.e.seq } : nenhum;
+    return propria.percent >= xDe(propria, medicao) && pousoDaFronteira(eventos) ? { pendente: true, sessao: p.e.sessao, seq: p.e.seq } : nenhum;
   }
   // sem leitura própria fresca: a regra sem mod. FIEL-14 h: sem onboarding o diário não registra `sessao.inicio` (Q20), então o pendente POR EVENTO nunca teria
   // saída; o fato vem de quem chama (`temOnboarding` de `cartao-sessao.mjs`).

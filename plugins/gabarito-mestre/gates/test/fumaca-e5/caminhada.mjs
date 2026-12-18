@@ -283,6 +283,7 @@ export function configEsperada(antes, itens, perguntas, respostas) {
     if (ehObj(pl)) {
       fluxo.ferramenta = pl.ferramenta;
       if (typeof pl.mcp === 'string' && pl.mcp !== '') fluxo.mcp = pl.mcp;
+      else if (pl.ferramenta === 'arquivos') fluxo.mcp = null; // REQ-ONB-1: planejamento no repositório grava `mcp: null`, chave presente
     } else fluxo.ferramenta = pl;
   }
   patch.fluxo = fluxo;

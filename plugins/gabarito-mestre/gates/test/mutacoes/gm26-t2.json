@@ -1,0 +1,242 @@
+[
+ {
+  "nome": "T2a_o_que_vier_por_ultimo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "const bruto = Math.min(config.max_tokens, porPct);",
+  "para": "const bruto = Math.max(config.max_tokens, porPct);",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b_folga_exata",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (base !== null && !(bruto - base >= config.folga_min)) {",
+  "para": "if (base !== null && !(bruto - base > config.folga_min)) {",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2c_ajuste_sem_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "const ajustado = Math.min(base + config.margem_base, config.max_tokens, Math.round((config.teto_janela_pct / 100) * janela));",
+  "para": "const ajustado = Math.min(base + config.margem_base, Math.round((config.teto_janela_pct / 100) * janela));",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2d_para_na_primeira",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "return repetida ? 'parar' : 'limpar';",
+  "para": "return 'parar';",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2e_x_do_chamador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "const xDe = (l: Leitura, med: Medicao): number => l.x ?? med.x;",
+  "para": "const xDe = (l: Leitura, med: Medicao): number => med.x;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2f_veredito_dispensa_registro",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "const exigeDecidida = suja && !decidida;",
+  "para": "const exigeDecidida = suja && !decidida && !lista.some((e) => e.tipo === 'review.veredito');",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2g_limpar_sem_min",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "x: Math.min(r.x, percent)",
+  "para": "x: r.x",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2h_aguardando_vira_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (l.aguardando === true) return { percent: null, x: X_NUNCA,",
+  "para": "if (false) return { percent: null, x: X_NUNCA,",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2i_base_sem_veredito_pousa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (temBase && !lista.some(",
+  "para": "if (false && !lista.some(",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2j_suja_nunca",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "const suja = !temBase;",
+  "para": "const suja = false;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2k_decidida_de_qualquer_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "const proprios = eventos.filter((e) => e?.sessao === sessao && Number.isInteger(e.seq));",
+  "para": "const proprios = eventos.filter((e) => Number.isInteger(e.seq));",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2l_decidida_antes_do_inicio_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (e.tipo !== 'conversa.decidida' || e.seq <= inicio) return false;",
+  "para": "if (e.tipo !== 'conversa.decidida') return false;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2m_tentativas_de_toda_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if (sessao !== undefined && e.sessao !== sessao) continue;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2n_task_entre_nao_quebra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "const repetida = j >= 0 && !lista.slice(j + 1, i).some((e) => TIPOS_DE_TASK.includes(e.tipo));",
+  "para": "const repetida = j >= 0;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2o_base_anterior_so_da_mesma_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "for (let k = 0; k < i; k++) if (lista[k].tipo === 'contexto.base_alta') j = k;",
+  "para": "for (let k = 0; k < i; k++) if (lista[k].tipo === 'contexto.base_alta' && lista[k].sessao === sessao) j = k;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2p_adiamento_fixo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "adiadoEm + xDe(propria, medicao as Medicao) / DIVISOR_DA_VOLTA",
+  "para": "adiadoEm + VOLTA_DO_CLEAR_PP",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2q_progresso_conta_gm26",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'diario.recusa', 'conversa.decidida', 'despacho.negado', 'contexto.base_alta'];",
+  "para": "'diario.recusa'];",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2r_aguardando_com_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if (l.aguardando === true) return { ...l, x: X_NUNCA };",
+  "para": "if (false) return { ...l, x: X_NUNCA };",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2s_percent_arredondado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "percent: r.percent === null ? l.percent : Math.min(100, r.percent)",
+  "para": "percent: r.percent === null ? l.percent : Math.round(r.percent)",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2t_noTeto_x_do_chamador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "return l !== null && l.percent >= xDe(l, med);",
+  "para": "return l !== null && l.percent >= med.x;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2u_pendente_x_do_chamador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "return propria.percent >= xDe(propria, medicao) && pousoDaFronteira",
+  "para": "return propria.percent >= medicao.x && pousoDaFronteira",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2v_retomada_x_do_chamador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "return l !== null && l.percent < xDe(l, medicao);",
+  "para": "return l !== null && l.percent < medicao.x;",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2w_sem_tokens_vale_tokens",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (!temJanela || !temTokens) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2x_base_alta_nunca",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (ajustado - base < config.folga_min) baseAlta = { base, limite: ajustado, janela };",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2y_config_corrompida_sem_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (origin.invalida === true) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2z_ponte_sem_contexto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "`    const cx = lcm.lerContextoDeOrigin(origem);`,",
+  "para": "`    const cx = { config: lcm.CONTEXTO_PADRAO, avisos: [] };`,",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2za_decidido_so_quebra_simples",
+  "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+  "de": "/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+/gu",
+  "para": "/[\\r\\n]+/gu",
+  "teste": "node --experimental-strip-types --test test/diario.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2zb_decidido_sem_teto_600",
+  "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+  "de": "Math.min(DECIDIDO_MAX, espaco - DECIDIDO_PREFIXO.length)",
+  "para": "espaco - DECIDIDO_PREFIXO.length",
+  "teste": "node --experimental-strip-types --test test/diario.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2zd_decidido_antigo_ganha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+  "de": "const e = ordenados.find((x) => x.tipo === 'conversa.decidida'",
+  "para": "const e = [...ordenados].reverse().find((x) => x.tipo === 'conversa.decidida'",
+  "teste": "node --experimental-strip-types --test test/diario.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ze_leitura_corrompida_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if (typeof o.aguardando !== 'boolean') return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

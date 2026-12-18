@@ -1193,7 +1193,7 @@ describe('E4 T7: dados do painel no loop (iniciar, integrar, proxima)', () => {
   test('iniciar-grava-modelo-padrao: sem `orquestracao`, o modelo é o padrão do papel e a saída traz o mesmo valor', () => {
     const amb = ambiente();
     amb.cli(['abrir', 'T1']);
-    const r = amb.cli(['iniciar', 'T1', 'implementador']);
+    const r = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(iniciada(amb).dados.modelo, 'sonnet');
     assert.equal(r.j.evento.modelo, 'sonnet');
@@ -1236,7 +1236,7 @@ describe('E4 T7: dados do painel no loop (iniciar, integrar, proxima)', () => {
   test('iniciar-config-objeto-e-id-completo: `{modelo}` e id completo viram a família', () => {
     const amb = comConfig({ modelos: { implementador: { modelo: 'claude-opus-5-5', esforco: 'low' } } });
     amb.cli(['abrir', 'T1']);
-    const r = amb.cli(['iniciar', 'T1', 'implementador']);
+    const r = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(iniciada(amb).dados.modelo, 'opus');
     assert.equal(r.j.aviso, undefined);
@@ -1246,7 +1246,7 @@ describe('E4 T7: dados do painel no loop (iniciar, integrar, proxima)', () => {
     for (const valor of [42, 'gpt', {}]) {
       const amb = comConfig({ modelos: { implementador: valor } });
       amb.cli(['abrir', 'T1']);
-      const r = amb.cli(['iniciar', 'T1', 'implementador']);
+      const r = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
       assert.equal(r.rc, 0, r.out + r.err);
       assert.equal(iniciada(amb).dados.modelo, 'sonnet', JSON.stringify(valor));
       assert.equal(r.j.aviso.length, 1);
@@ -1260,7 +1260,7 @@ describe('E4 T7: dados do painel no loop (iniciar, integrar, proxima)', () => {
       const amb = ambiente();
       amb.cli(['abrir', 'T1']);
       writeFileSync(join(amb.dir, 'harness.config.json'), texto);
-      const r = amb.cli(['iniciar', 'T1', 'implementador']);
+      const r = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
       assert.equal(r.rc, 0, `${texto}: ${r.out}`);
       assert.equal(Object.hasOwn(iniciada(amb).dados, 'modelo'), false, `${texto}: nenhum modelo é inventado`);
       assert.deepEqual(iniciada(amb).dados, { task: 'T1', papel: 'implementador' });
@@ -1272,7 +1272,7 @@ describe('E4 T7: dados do painel no loop (iniciar, integrar, proxima)', () => {
     const amb = ambiente();
     amb.cli(['abrir', 'T1']);
     rmSync(join(amb.dir, 'harness.config.json'));
-    const r = amb.cli(['iniciar', 'T1', 'implementador']);
+    const r = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(iniciada(amb).dados.modelo, 'sonnet');
     assert.deepEqual(r.j.aviso, ['harness.config.json ausente']);

@@ -191,6 +191,15 @@ export function aprendizados(deps, pos, flags) {
   };
 }
 
+/** GM-26 T5 (REQ-TOK-1): o prompt recorrente do `/loop` é um ponteiro de até 300 caracteres; o estado vem do `proxima`, nunca do prompt (F19: ~7.500 a 8.900 caracteres por prompt). */
+export const PROMPT_LOOP_MAX = 300;
+
+/** O ponteiro do `/loop`: a entrega e o comando `proxima`; nunca o instantâneo. Sempre dentro de `PROMPT_LOOP_MAX`, mesmo com id de entrega comprido. */
+export function promptDoLoop(entrega) {
+  const texto = `Retome a entrega ${entrega} com a skill gabarito-loop: rode loop.mjs proxima --vivos 0 --sessao <id da sessão> e siga a ação. O estado vem do proxima.`;
+  return texto.length <= PROMPT_LOOP_MAX ? texto : texto.slice(0, PROMPT_LOOP_MAX);
+}
+
 /**
  * `loop.mjs pousar` (REQ-POU-3, sem mod; GM-13 T12): grava `sessao.pouso {percent: null, x, via: 'dono'}` só na fronteira, isto é, com 0 tasks em
  * `implementando|corrigindo|em_revisao` (`tasksEmVoo`, núcleo). A conferência roda DENTRO do `antes` do `gravar`, sobre os eventos que ele leu:
@@ -199,7 +208,7 @@ export function aprendizados(deps, pos, flags) {
  * Devolve o instantâneo que o `SessionStart` mostra agora (mesmas opções do cartão: aprendizados D de `instantaneo`, REQ-APR-3).
  */
 export function pousar(deps, pos, flags) {
-  const { c, plano, gravar, Falha } = deps;
+  const { c, plano, gravar, Falha, conversaSuja } = deps;
   if (pos.length !== 0) throw new Falha('uso', 'pousar não tem posicionais; nada foi gravado', {}, 2);
   const { x, aviso } = lerX(process.env.GABARITO_POUSO_X);
   let lidos = null;
@@ -215,12 +224,16 @@ export function pousar(deps, pos, flags) {
     if (voo.tasks.length > 0) {
       throw new Falha('task_em_voo', `task em voo: ${voo.tasks.join(', ')} (implementando, corrigindo ou em revisão); pouse depois que ela sair de voo; nada foi gravado`);
     }
+    // GM-26 T5 r1 (MAJOR 2, REQ-POU-1): conversa suja (sem base) sem `conversa.decidida` da sessão: o pouso espera o registro, como o `proxima` (`antes: decidido`). Sem sessão, não há como saber.
+    if (typeof conversaSuja === 'function' && conversaSuja(eventos) === true) {
+      throw new Falha('decidido_pendente', 'esta conversa é suja (sem base medida): registre antes o que ela decidiu e ainda não está em arquivo: `loop.mjs decidido --texto <o que a conversa decidiu>` (ou `loop.mjs decidido --nada`, se não há o que guardar), depois pouse; nada foi gravado');
+    }
   };
   const evento = gravar(c, plano, 'sessao.pouso', { percent: null, x, via: 'dono' }, antes);
   const arvore = lerAprendizados(join(c.raiz, '.harness', 'entregas'));
   const aprendizados = paraDestino(aprendizadosVigentes(arvore.porEntrega), 'instantaneo');
   const { instantaneo } = projetar([...lidos, candidato], { aprendizados, avisosAprendizados: arvore.avisos });
-  return { evento, instantaneo, ...(aviso !== null ? { aviso: [aviso] } : {}) };
+  return { evento, instantaneo, prompt_loop: promptDoLoop(c.entrega), ...(aviso !== null ? { aviso: [aviso] } : {}) };
 }
 /** Canário em cada string folha dos eventos, sem corte nem limpeza (chave de objeto não vai ao registro). Nome do padrão, ou `null`. */
 function canarioNasFolhas(eventos) {

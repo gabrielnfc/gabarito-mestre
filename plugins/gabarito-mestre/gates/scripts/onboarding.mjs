@@ -463,28 +463,35 @@ function detectarPlanejamento(f) {
   const notas = [];
   const fer = cfg.fluxo?.ferramenta;
   if (typeof fer === 'string' && fer.trim() !== '') {
-    const mcp = typeof cfg.fluxo.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : (f.mcps ?? []).find((n) => casaFerramenta(f, n) === fer.trim()) ?? null;
+    // REQ-ONB-1: o gravado não muda e o conector nunca é adotado: sem `fluxo.mcp` gravado, o valor é `null` (a conta não completa a config).
+    const mcp = typeof cfg.fluxo.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : null;
     return det('planejamento', { ferramenta: fer.trim(), mcp }, `harness.config.json:${linhaDeChave(f.textos?.config, ['fluxo', 'ferramenta']) ?? '?'} (fluxo.ferramenta)`);
   }
   if (cfg.fluxo && 'ferramenta' in cfg.fluxo) notas.push('fluxo.ferramenta vazio ou inválido, ignorado');
-  if (!f.ferramentas) return naoDet('planejamento', 'ferramentas-mcp.json ilegível', 'reference/ferramentas-mcp.json');
-  const doRepo = (f.mcpRepo ?? []).map((n) => ({ nome: n, ferramenta: casaFerramenta(f, n), origem: '.mcp.json' })).filter((x) => x.ferramenta);
-  const doConta = (f.mcps ?? []).map((n) => ({ nome: n, ferramenta: casaFerramenta(f, n), origem: 'conector' })).filter((x) => x.ferramenta);
-  const ordem = f.ferramentas.map((x) => x.ferramenta);
-  const distintas = [...new Set([...doRepo, ...doConta].map((x) => x.ferramenta))].sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
-  const fonteDe = (lista) => [...lista.map((x) => `${x.origem} ${x.nome}`), ...notas].join('; ');
-  if (f.mcps === null) {
-    const motivo = f.motivos.mcps ?? 'claude mcp list falhou';
-    const repoFer = [...new Set(doRepo.map((x) => x.ferramenta))].sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
-    return naoDet('planejamento', motivo, fonteDe(doRepo) || 'claude mcp list', repoFer);
+  // REQ-ONB-1 (F39): o planejamento fica no repositório, sem pergunta. Conector (da conta ou do `.mcp.json`) não prova que o projeto
+  // o usa: entra só na `fonte` da prévia e na lista do `trocar planejamento`. Tabela ilegível ou `claude mcp list` falhando não mudam o valor.
+  const conectores = conectoresDePlanejamento(f);
+  const fonte = conectores.length === 0
+    ? ['planejamento no próprio repositório', ...notas].join('; ')
+    : [`planejamento no próprio repositório; conector disponível, não adotado: ${conectores.map((x) => x.nome).join(', ')} (trocar planejamento)`, ...notas].join('; ');
+  return det('planejamento', { ferramenta: 'arquivos', mcp: null }, fonte);
+}
+
+/** Conectores de planejamento achados (`.mcp.json` primeiro, depois a conta), sem repetir o nome: `[{ nome, ferramenta, origem }]`. Tabela ilegível ⇒ `[]`. */
+export function conectoresDePlanejamento(f) {
+  if (!f.ferramentas) return [];
+  const vistos = new Set();
+  const out = [];
+  for (const [lista, origem] of [[f.mcpRepo, '.mcp.json'], [f.mcps, 'conector']]) {
+    for (const nome of lista ?? []) {
+      const ferramenta = casaFerramenta(f, nome);
+      if (ferramenta && !vistos.has(nome)) {
+        vistos.add(nome);
+        out.push({ nome, ferramenta, origem });
+      }
+    }
   }
-  if (distintas.length === 0) return naoDet('planejamento', 'sem conector de planejamento', fonteDe([]) || 'claude mcp list e .mcp.json sem ferramenta conhecida');
-  if (distintas.length === 1) {
-    const achado = [...doRepo, ...doConta].find((x) => x.ferramenta === distintas[0]);
-    return det('planejamento', { ferramenta: distintas[0], mcp: achado.nome }, fonteDe([...doRepo, ...doConta]));
-  }
-  const padrao = distintas.find((d) => doRepo.some((x) => x.ferramenta === d)) ?? distintas[0];
-  return amb('planejamento', [padrao, ...distintas.filter((d) => d !== padrao)], fonteDe([...doRepo, ...doConta]), 'mais de uma ferramenta de planejamento');
+  return out;
 }
 
 function casaFerramenta(f, nomeServidor) {
@@ -741,6 +748,28 @@ function perguntaDeItem(i, cfg) {
   return { id: i.item, texto: TEXTO_DO_ITEM[i.item] ?? 'Qual destas opções vale para o projeto?', opcoes, default: padrao };
 }
 
+/** Ferramenta externa já gravada (`fluxo.ferramenta` texto não vazio e ≠ `arquivos`), ou `null`. */
+const ferramentaGravada = (cfg) => {
+  const f = cfg.fluxo?.ferramenta;
+  return typeof f === 'string' && f.trim() !== '' && f.trim() !== 'arquivos' ? f.trim() : null;
+};
+
+/**
+ * `trocar planejamento`: "no próprio repositório" sempre primeiro (mesmo com conector gravado), depois os conectores achados e, se a
+ * ferramenta gravada não tem conector correspondente, ela mesma (para o dono poder mantê-la). O valor de um conector é o nome do servidor;
+ * o da ferramenta gravada é o nome dela. O `default` é o que já está gravado; a ordem não muda por causa dele.
+ */
+function perguntaTrocarPlanejamento(cfg, conectores) {
+  const gravado = typeof cfg.fluxo?.mcp === 'string' ? cfg.fluxo.mcp : null;
+  const fer = ferramentaGravada(cfg);
+  const doGravado = gravado !== null ? conectores.find((c) => c.nome === gravado) : undefined;
+  const doNome = fer !== null ? conectores.find((c) => c.ferramenta === fer) : undefined;
+  const opcoes = [{ valor: 'arquivos', rotulo: 'No próprio repositório (arquivos)' }, ...conectores.map((c) => ({ valor: c.nome, rotulo: `${c.ferramenta} (conector ${c.nome})` }))];
+  if (fer !== null && !doNome && !doGravado) opcoes.push({ valor: fer, rotulo: `${fer} (já gravada neste projeto)` });
+  const padrao = doGravado ? doGravado.nome : doNome ? doNome.nome : fer !== null ? fer : 'arquivos';
+  return { id: 'planejamento', texto: TEXTO_DO_ITEM.planejamento, opcoes, default: padrao };
+}
+
 const semEscolha = (i, cfg) => perguntaDeItem(i, cfg).opcoes.length < 2;
 
 /** D-T14-1: o default vem primeiro (Enter no `AskUserQuestion` escolhe a 1ª opção); as demais ficam na ordem original. */
@@ -755,12 +784,14 @@ const defaultPrimeiro = (p) => {
  * Fato detectado nunca é perguntado. `existente` = `configExistente` dos fatos (ausente/corrompido ⇒ defaults do produto).
  * Em cada pergunta o default é a 1ª opção (D-T14-1).
  */
-export function perguntas(itens, existente) {
+export function perguntas(itens, existente, { trocar, conectores = [] } = {}) {
   const fixas = perguntasFixas(existente);
   const cfg = configLegivel(existente);
   // FX4 D1: o `AskUserQuestion` rejeita pergunta com < 2 opções; item sem escolha real é fato (fica não detectado), não pergunta.
   const abertos = [...itens].filter((i) => i.estado !== 'detectado' && !semEscolha(i, cfg)).sort((a, b) => ordemDe(a.item) - ordemDe(b.item));
-  const ordenadas = [...fixas, ...abertos.slice(0, MAX_PERGUNTAS - fixas.length).map((i) => perguntaDeItem(i, cfg))].map(defaultPrimeiro);
+  // REQ-ONB-1: `trocar planejamento` é o único caminho para uma ferramenta externa; fora dele o item nunca vira pergunta.
+  const doTrocar = trocar === 'planejamento' ? [perguntaTrocarPlanejamento(cfg, conectores)] : [];
+  const ordenadas = [...fixas, ...abertos.slice(0, MAX_PERGUNTAS - fixas.length).map((i) => perguntaDeItem(i, cfg))].map(defaultPrimeiro).concat(doTrocar); // a do trocar não reordena: "no próprio repositório" é a 1ª
   // GM-14 T7: a 1ª ocorrência de cada termo do glossário, na ordem em que o dono lê (pergunta e depois as opções), leva a explicação
   const vistos = new Set();
   return ordenadas.map((p) => ({ ...p, texto: explicarPrimeira(p.texto, vistos), opcoes: p.opcoes.map((o) => ({ ...o, rotulo: explicarPrimeira(o.rotulo, vistos) })) }));
@@ -835,9 +866,9 @@ export function previa(itens, perguntasDoOnboarding, { fuso = fusoLocal(), calib
  * resposta usa o default dela. `fuso` entra só na janela padrão. → `{ patches: { [secao]: object }, perfil?: 'repo-sem-app', naoDetectado }`.
  * Resolvido = detectado ou perguntado e respondido (≠ null); o resto vai a `naoDetectado` na ordem de `ORDEM_ITENS` e nada dele é gravado.
  */
-export function configDasRespostas(itens, respostas, existente, hoje, { fuso = 'UTC', recalibrar = false } = {}) {
+export function configDasRespostas(itens, respostas, existente, hoje, { fuso = 'UTC', recalibrar = false, trocar, conectores = [] } = {}) {
   const cfg = configLegivel(existente);
-  const ps = Object.fromEntries(perguntas(itens, existente).map((p) => [p.id, p]));
+  const ps = Object.fromEntries(perguntas(itens, existente, { trocar, conectores }).map((p) => [p.id, p]));
   const dado = respostas ?? {};
   const resp = (id) => (Object.hasOwn(dado, id) ? dado[id] : ps[id].default);
   const politica = resp('politica');
@@ -856,6 +887,14 @@ export function configDasRespostas(itens, respostas, existente, hoje, { fuso = '
       if (r !== null && r !== undefined) resolvido[i.item] = r;
     }
   }
+  if (trocar === 'planejamento' && ps.planejamento) {
+    const r = resp('planejamento');
+    const c = conectores.find((x) => x.nome === r);
+    const fer = ferramentaGravada(cfg);
+    if (c) resolvido.planejamento = { ferramenta: c.ferramenta, mcp: c.nome };
+    else if (fer !== null && r === fer) resolvido.planejamento = { ferramenta: fer, mcp: typeof cfg.fluxo?.mcp === 'string' && cfg.fluxo.mcp !== '' ? cfg.fluxo.mcp : null }; // manter a gravada
+    else resolvido.planejamento = { ferramenta: 'arquivos', mcp: null };
+  }
 
   const patches = { entrega };
   if (autonomiaGravavel(autonomia)) {
@@ -872,6 +911,7 @@ export function configDasRespostas(itens, respostas, existente, hoje, { fuso = '
     if (ehObjeto(pl)) {
       patches.fluxo.ferramenta = pl.ferramenta;
       if (typeof pl.mcp === 'string' && pl.mcp !== '') patches.fluxo.mcp = pl.mcp;
+      else if (pl.ferramenta === 'arquivos') patches.fluxo.mcp = null; // a chave sai `null`, não ausente (REQ-ONB-1)
     } else patches.fluxo.ferramenta = pl;
   }
 
@@ -902,6 +942,8 @@ export function configDasRespostas(itens, respostas, existente, hoje, { fuso = '
     const outros = ehObjeto(amb) ? amb.outros : (por.ambientes?.candidatos ?? []).filter((c) => c !== amb);
     patches.onboarding.fatos = { ambientes: ehObjeto(amb) ? { producao: amb.producao, outros } : { producao: amb, outros } };
   }
+  // A escolha do dono fica registrada: sem essa marca, ferramenta ≠ arquivos foi adotada sem escolha (o `--atualizar` avisa).
+  if (trocar === 'planejamento') patches.onboarding.fatos = { ...patches.onboarding.fatos, planejamento: { origem: 'dono' } };
   return { patches, ...(perfilRaiz ? { perfil: perfilRaiz } : {}), naoDetectado };
 }
 
@@ -928,7 +970,7 @@ function lerRespostas(caminho) {
  * `{ ok:true, diff, naoDetectado, removidas, efetiva? }` com UMA escrita de `harness.config.json` (tmp + rename); `efetiva` só quando a
  * política efetiva (função do produto, sobre a config gravada) difere da escolhida. `dryRun` não escreve.
  */
-export function gravar(raiz, caminhoRespostas, { rodar = rodarReal, hoje = hojeISO(), fuso = fusoLocal(), dryRun = false } = {}) {
+export function gravar(raiz, caminhoRespostas, { rodar = rodarReal, hoje = hojeISO(), fuso = fusoLocal(), dryRun = false, trocar } = {}) {
   const cfg = lerObjeto(join(raiz, 'harness.config.json'));
   if (cfg.erro) return falha('config_invalida', `harness.config.json ilegível (${cfg.erro})`);
   const lidas = lerRespostas(caminhoRespostas);
@@ -954,7 +996,8 @@ export function gravar(raiz, caminhoRespostas, { rodar = rodarReal, hoje = hojeI
   }).map((i) => i.item);
   if (visto.has('suites') && !atuais.some((i) => i.item === 'suites')) mudou.push('suites'); // a prévia mostrou a suíte e ela sumiu
   if (mudou.length > 0) return falha('deteccao_mudou', `fato mudou desde a prévia: ${mudou.join(', ')}; rode detectar de novo`);
-  const ps = perguntas(itens, fatos.configExistente);
+  const conectores = conectoresDePlanejamento(fatos);
+  const ps = perguntas(itens, fatos.configExistente, { trocar, conectores });
   const ids = new Set(ps.map((p) => p.id));
   const semPergunta = Object.keys(respostas).filter((k) => !ids.has(k));
   const semResposta = ps.map((p) => p.id).filter((id) => !Object.hasOwn(respostas, id));
@@ -969,7 +1012,7 @@ export function gravar(raiz, caminhoRespostas, { rodar = rodarReal, hoje = hojeI
       return falha('resposta_fora_das_opcoes', `${p.id}: ${JSON.stringify(respostas[p.id])} fora das opções (${p.opcoes.map((o) => JSON.stringify(o.valor)).join(', ')})`);
     }
   }
-  const { patches, perfil, naoDetectado } = configDasRespostas(itens, respostas, fatos.configExistente, hoje, { fuso, recalibrar: recalibrarPedido === true });
+  const { patches, perfil, naoDetectado } = configDasRespostas(itens, respostas, fatos.configExistente, hoje, { fuso, recalibrar: recalibrarPedido === true, trocar, conectores });
   const suites = detectarSuites(fatos);
   let r;
   try {
@@ -995,7 +1038,7 @@ export function gravar(raiz, caminhoRespostas, { rodar = rodarReal, hoje = hojeI
 function main(argv) {
   const sub = argv[0];
   if (!['detectar', 'gravar', 'herdar', 'foco', 'painel', 'autoupdate'].includes(sub)) {
-    process.stderr.write('uso: onboarding.mjs detectar [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--recalibrar] | gravar --respostas <arquivo.json> [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--dry-run] | herdar --root <d> [--gravar --planos-legados <p> --terminais <A,B> [--dry-run]] | herdar --tasks --entrega <ID> --arquivo <lista.json> [--root <d>] [--gravar [--dry-run]] | foco --root <d> [--sim] | painel --root <d> [--local lateral|acima] | autoupdate --root <d> [--sim]\n');
+    process.stderr.write('uso: onboarding.mjs detectar [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--recalibrar] [--trocar planejamento] | gravar --respostas <arquivo.json> [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--dry-run] [--trocar planejamento] | herdar --root <d> [--gravar --planos-legados <p> --terminais <A,B> [--dry-run]] | herdar --tasks --entrega <ID> --arquivo <lista.json> [--root <d>] [--gravar [--dry-run]] | foco --root <d> [--sim] | painel --root <d> [--local lateral|acima] | autoupdate --root <d> [--sim]\n');
     return 2;
   }
   const raiz = arg(argv, 'root', null) ?? raizDoRepo(process.cwd());
@@ -1021,8 +1064,13 @@ function main(argv) {
   }
   const hoje = arg(argv, 'hoje', hojeISO());
   const fuso = arg(argv, 'fuso', fusoLocal());
+  const trocar = arg(argv, 'trocar', undefined);
+  if (trocar !== undefined && trocar !== 'planejamento') {
+    saida({ ok: false, erro: 'trocar_invalido', motivo: '`--trocar` só aceita `planejamento`' });
+    return 1;
+  }
   if (sub === 'gravar') {
-    const r = gravar(raiz, arg(argv, 'respostas', null), { rodar: rodarReal, hoje, fuso, dryRun: argv.includes('--dry-run') });
+    const r = gravar(raiz, arg(argv, 'respostas', null), { rodar: rodarReal, hoje, fuso, dryRun: argv.includes('--dry-run'), trocar });
     saida(r);
     return r.ok ? 0 : 1;
   }
@@ -1034,13 +1082,13 @@ function main(argv) {
   try {
     const fatos = coletarFatos(raiz, { rodar: rodarReal, hoje });
     const itens = detectar(fatos);
-    const ps = perguntas(itens, fatos.configExistente);
+    const ps = perguntas(itens, fatos.configExistente, { trocar, conectores: conectoresDePlanejamento(fatos) });
     const par = configLegivel(fatos.configExistente).orquestracao?.paralelismo;
     const recal = argv.includes('--recalibrar') ? previaRecalibracao(par, hoje) : null;
     const nova = recal === null && semCalibracao(par) ? calibracaoDaMaquina(hoje) : null;
     const calibracao = recal !== null ? [recal.texto] : nova !== null ? [`o paralelismo será calibrado para esta máquina (${nova.cores} núcleos): ${textoParalelismo(nova.paralelismo)}`] : [];
     const suitesDet = detectarSuites(fatos);
-    saida({ ok: true, itens: itensDaPrevia(fatos), suites: suitesDet === null ? null : suitesDet.suites, perguntas: ps, previaSimples: previaSimples(itens, ps), previa: previa(itens, ps, { fuso, calibracao, existente: fatos.configExistente, suites: suitesDet }), ...(recal !== null ? { recalibrar: { antes: recal.antes, depois: recal.depois, cores: recal.cores } } : {}) });
+    saida({ ok: true, itens: itensDaPrevia(fatos), suites: suitesDet === null ? null : suitesDet.suites, perguntas: ps, previaSimples: previaSimples(itens, ps, { conectores: conectoresDePlanejamento(fatos).length }), previa: previa(itens, ps, { fuso, calibracao, existente: fatos.configExistente, suites: suitesDet }), ...(recal !== null ? { recalibrar: { antes: recal.antes, depois: recal.depois, cores: recal.cores } } : {}) });
     return 0;
   } catch (e) {
     saida({ ok: false, erro: 'falha', motivo: String(e.message).split('\n')[0] });

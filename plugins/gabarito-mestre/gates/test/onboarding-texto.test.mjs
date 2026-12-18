@@ -286,6 +286,16 @@ describe('prévia simples', () => {
     for (const x of l) assert.doesNotMatch(x, /fonte|detectado|nao_detectado|ambiguo/);
   });
 
+  test('conector disponível: 1 linha na prévia simples, sem proibidos; sem conector, nenhuma linha (REQ-ONB-1)', () => {
+    const com = previaSimples(base(), tres, { conectores: 2 }).split('\n');
+    const achadas = com.filter((x) => /trocar planejamento/.test(x));
+    assert.equal(achadas.length, 1, 'uma linha');
+    assert.ok(achadas[0].startsWith('- ') && /ferramenta de tarefas/.test(achadas[0]));
+    assert.deepEqual(acharProibidos(com.join('\n')), []);
+    for (const g of GLOSSARIO) assert.doesNotMatch(achadas[0].toLowerCase(), new RegExp(g.termo.toLowerCase()));
+    for (const sem of [previaSimples(base(), tres), previaSimples(base(), tres, { conectores: 0 })]) assert.doesNotMatch(sem, /trocar planejamento|ferramenta de tarefas/);
+  });
+
   test('cada frase carrega o valor do fato: trocar o valor troca a frase', () => {
     const a = linhas(base()).join('\n');
     assert.match(a, /producao-eu/);
@@ -384,10 +394,22 @@ describe('CLI detectar', () => {
       assert.match(out.previaSimples, /^A oficina onde o projeto mora/, nome);
       assert.ok(out.previa.startsWith('detectei:'), nome);
       assert.deepEqual(acharProibidos(out.previaSimples), [], nome);
+      assert.doesNotMatch(out.previaSimples, /trocar planejamento/, `${nome}: sem conector, sem a linha`);
       assert.match(out.previaSimples, new RegExp(`${out.perguntas.length} perguntas`), nome);
       for (const p of out.perguntas) { assert.ok(tam(p.texto) <= 160, p.id); for (const o of p.opcoes) assert.ok(tam(o.rotulo) <= 60, o.rotulo); }
       assert.deepEqual(acharProibidos(out.perguntas.flatMap((p) => [p.texto, ...p.opcoes.map((o) => o.rotulo)]).join(' ')), [], nome);
     }
+  });
+});
+
+describe('CLI detectar com conector na conta', () => {
+  test('previaSimples traz a linha do conector disponível (caminho real)', () => {
+    const b = novoDir(); writeFileSync(join(b, 'claude'), '#!/bin/sh\necho "claude.ai ClickUp: https://x.test/mcp - ✔ Connected"\n'); chmodSync(join(b, 'claude'), 0o755);
+    const { raiz } = Object.values(CASOS)[0]();
+    const r = spawnSync(process.execPath, [CLI, 'detectar', '--root', raiz, '--hoje', HOJE, '--fuso', 'UTC'], { encoding: 'utf8', env: { ...process.env, PATH: `${b}:${process.env.PATH}` } });
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.previaSimples.split('\n').filter((x) => /trocar planejamento/.test(x)).length, 1);
+    assert.deepEqual(acharProibidos(out.previaSimples), []);
   });
 });
 

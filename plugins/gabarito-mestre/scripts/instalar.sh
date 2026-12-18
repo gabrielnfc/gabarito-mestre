@@ -130,6 +130,13 @@ if [ "$ATUALIZAR" -eq 1 ]; then
     n_legado="$(find "$DEST/$GATES_DIR/test" -type f -not -name .DS_Store | wc -l | tr -d ' ')"
     echo "  AVISO: $GATES_DIR/test/ é de uma versão antiga do instalador: a suíte vive no plugin e não é atualizada; $n_legado arquivos; remova-a ou tire-a de gates.suites"
   fi
+  # GM-26 REQ-ONB-1: ferramenta de planejamento externa adotada sem escolha registrada pelo dono (versões antes da 2.7.1 adotavam o conector sozinhas).
+  # Só lê a config; nunca troca. Sem node ou config ilegível: cala.
+  if [ -f "$DEST/harness.config.json" ] && command -v node >/dev/null 2>&1; then
+    if node -e 'try{const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const f=c&&c.fluxo&&c.fluxo.ferramenta;const o=c.onboarding&&c.onboarding.fatos&&c.onboarding.fatos.planejamento;process.exit(typeof f==="string"&&f!==""&&f!=="arquivos"&&!(o&&o.origem==="dono")?0:1)}catch(e){process.exit(1)}' "$DEST/harness.config.json"; then
+      echo "  AVISO: o planejamento deste repositório usa a ferramenta externa gravada em fluxo.ferramenta, adotada sem uma escolha registrada. Para mantê-la ou voltar a anotar no próprio repositório, peça: trocar planejamento"
+    fi
+  fi
   echo "── R19–R21 agora são do harness (fluxo · versionamento · orquestração); regras de projeto passam a R30+ — renumere no Apêndice ao aplicar o AGENTS.md.novo."
   echo "── Aplique os .novo à mão (diff acima) e rode o doctor depois: node $GATES_DIR/scripts/harness-doctor.mjs --explain"
   echo "── Plugin: atualize cada instalação com claude plugin update gabarito-mestre@gabarito-mestre --scope <user|project>; auto-update: veja \"Atualizar o plugin\" no README."

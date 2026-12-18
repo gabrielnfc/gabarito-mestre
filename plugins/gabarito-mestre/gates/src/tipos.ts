@@ -68,7 +68,11 @@ export type TipoEvento =
   // GM-21 (T6, DT8): task herdada de antes do gabarito, com a origem, fora de TIPOS_DE_TASK (o loop nunca a lê como ciclo nem como progresso)
   | 'task.herdada'
   // GM-23 T14 (REQ-PNL-1, S11): o dono reconhece um PR mergeado como parcial (`encerrar <ID> <n> parcial`): cala o aviso daquele PR, sem encerrar
-  | 'pr.parcial';
+  | 'pr.parcial'
+  // GM-26 T1 (REQ-TOK-1, REQ-POU-1): o que a conversa decidiu antes do pouso, despacho negado depois do `iniciar` e base de contexto alta demais
+  | 'conversa.decidida'
+  | 'despacho.negado'
+  | 'contexto.base_alta';
 export type Fonte = 'origin' | 'local';
 export type AmbienteDecl = {
   hosts?: string[];

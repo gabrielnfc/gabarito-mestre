@@ -373,10 +373,13 @@ function perguntar(cwd, flags) {
     reqs = tarefa.reqs ?? [];
   }
   const trechos = [];
+  const semTrecho = [];
   for (const r of reqs) {
     const texto = trechoDoReq(spec, r);
-    if (texto === null) throw new Falha('req_fora_da_spec', `${r} não está na spec ${plano.spec}`);
-    trechos.push({ req: r, texto });
+    if (texto !== null) { trechos.push({ req: r, texto }); continue; }
+    // GM-26 T3 (REQ-SOM-1): `--req` explícito fora da spec recusa; REQ da task sem trecho vira aviso, não beco
+    if (req !== undefined) throw new Falha('req_fora_da_spec', `${r} não está na spec ${plano.spec}`);
+    semTrecho.push(r);
   }
 
   const { eventos, est } = diarioConferido(c);
@@ -409,24 +412,31 @@ function perguntar(cwd, flags) {
   }
   if (hash === null) throw new Falha('diario_invalido', `não deu para calcular o hash da pergunta de liberação de ${task} (emendas do diário não projetam); nada foi gravado`);
 
+  const avisos = semTrecho.length > 0 ? { aviso: semTrecho } : {};
   const decisao = projetarDecisoes(eventos).get(hash);
-  if (decisao !== undefined) return { hash, cache: true, decisao };
+  // GM-26 T3 r2: decisão de liberação gravada na 2.7.0 sem `libera` segue no cache, mas `liberar` a recusa (`libera ausente`): a saída diz a falta e a saída
+  // `DecisaoSombra` não leva `libera`: lê-se do evento da decisão vigente
+  const eventoDaDecisao = decisao === undefined ? undefined : eventos.find((e) => e.tipo === 'decisao.sombra' && e.sessao === decisao.sessao && e.seq === decisao.seq);
+  const semLibera = liberacao && decisao !== undefined && typeof eventoDaDecisao?.dados?.libera !== 'boolean'
+    ? { aviso_libera: 'a decisão guardada para esta pergunta não tem `libera` e `loop.mjs liberar` a recusa (libera ausente): grave uma decisão nova com `registrar` e `libera` (true ou false) ou o dono libera' }
+    : {};
+  if (decisao !== undefined) return { hash, cache: true, decisao, ...avisos, ...semLibera };
 
   const emendas = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqsDasEmendas)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff }));
-  const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, ...(tarefa !== undefined ? { task: tarefa } : {}) });
+  const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, semTrecho, ...(tarefa !== undefined ? { task: tarefa } : {}) });
   const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task)) : base;
   const conteudo = sobreProposta === undefined ? comBase : comProposta(comBase, sobreProposta);
 
   if (consultasAbertas(eventos).includes(hash)) {
     escreverBrief(c, hash, conteudo, { sobrescrever: false });
     const brief = caminhoLiteral(c, hash);
-    return { hash, pendente: true, brief, prompt: promptSombra(brief) };
+    return { hash, pendente: true, brief, prompt: promptSombra(brief), ...avisos };
   }
 
   gravarEvento(c, 'sombra.consulta', { pergunta_hash: hash, ...(req !== undefined ? { req } : { task }) });
   escreverBrief(c, hash, conteudo, { sobrescrever: true });
   const brief = caminhoLiteral(c, hash);
-  return { hash, brief, prompt: promptSombra(brief), consultas: contarConsultas(eventos) + 1 };
+  return { hash, brief, prompt: promptSombra(brief), consultas: contarConsultas(eventos) + 1, ...avisos };
 }
 
 // ─────────────────────────────────────────────────────────────── registrar
@@ -473,10 +483,13 @@ function registrar(cwd, pos, flags) {
   if (consulta === undefined) throw new Falha('sem_consulta', `nenhuma sombra.consulta do hash ${hash}: \`perguntar\` primeiro`);
   const ancora = consulta.dados.req !== undefined ? { req: consulta.dados.req } : { task: consulta.dados.task };
   // GM-14 T36 (furo 3): `libera` só na pergunta de liberação da task (o mesmo hash que `loop.mjs liberar` recalcula); em outra, recusa antes de gravar.
-  if (r.libera !== undefined && (ancora.task === undefined || hashDaLiberacao(carregarPlano(c), eventos, ancora.task, c.raiz) !== hash)) {
+  const ehLiberacao = ancora.task !== undefined && hashDaLiberacao(carregarPlano(c), eventos, ancora.task, c.raiz) === hash;
+  if (r.libera !== undefined && !ehLiberacao) {
     throw new Falha('libera_fora_da_liberacao', '`libera` só vale na decisão da pergunta de liberação do teto (`perguntar --task <t> --libera-teto`); nenhum arquivo e nenhum evento foram gravados');
   }
 
+  // GM-26 T3 (REQ-SOM-1): na pergunta de liberação `libera` é obrigatório (ausente travava o `liberar`); recusa antes de gravar
+  if (ehLiberacao && typeof r.libera !== 'boolean') throw new Falha('resposta_invalida', 'a pergunta de liberação exige `libera` (true ou false); nenhum arquivo e nenhum evento foram gravados');
   // fontes e medição: ausente é ausente; presente e malformada é recusada (nunca gravada pela metade)
   let fontes;
   if (r.fontes !== undefined) {
