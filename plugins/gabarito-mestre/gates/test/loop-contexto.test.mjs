@@ -8,6 +8,9 @@ import { spawnSync } from 'node:child_process';
 import * as diario from '../dist/diario.js';
 import { promptDoLoop, PROMPT_LOOP_MAX } from '../scripts/loop-aprendizado.mjs';
 import { contextoDaSessao } from '../scripts/loop.mjs';
+import { consultarRegraBaseAlta, textoDaBaseAltaRepetida } from '../../mod/gabarito.mjs';
+import { proximaAcao } from '../dist/loop.js';
+import { fileURLToPath } from 'node:url';
 import { montar, rodar } from './_adaptador-helpers.mjs';
 import { SCRIPT, CONFIG_PADRAO, planoDe, ambiente, ambReq, grava, relogioDe, comOrigin, bytesDoDiario, gravarContexto, gravarBase } from './_loop-cli-helpers.mjs';
 
@@ -795,4 +798,153 @@ describe('T10 r2: base alta repetida em parar, a parada só com base >= limite e
     const r = amb.cli(['iniciar', 'T3', 'implementador', '--sessao', 'S2']);
     assert.equal(r.j?.erro, 'contexto_base_alto', r.out + r.err);
   });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// GM-26 T10, ciclo 2 (review r1 MAJOR 1; emenda 11): o FLUXO REAL entre as duas conversas. A S1 pousa de verdade (`pousar --sessao S1` grava `sessao.pouso`), o /clear troca o id, e a S2 repete a base:
+// o pouso já gravado da conversa anterior não esconde integrar, correção nem revisão (spec:142), nem faz o `iniciar` recusar revisor e correção com `pouso_pendente`.
+describe('T10 c2 MAJOR 1: base alta repetida DEPOIS de um pouso real da conversa anterior', () => {
+  const DOIS = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }];
+  /** T1 concluída (aprovada, reprovada ou integrada, conforme `fim`); S1 pousou de verdade; S2 nasceu de /clear e repete a base. */
+  function fluxoReal(fim, base, leitura) {
+    const amb = ambiente({ config: ONBOARDING, plano: planoDe(DOIS) });
+    for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(amb, a);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    ok(amb, ['concluir', 'T1']);
+    if (fim !== 'concluida') {
+      ok(amb, ['iniciar', 'T1', 'revisor']);
+      if (fim === 'reprovada') reprovar(amb, 'T1');
+      else ok(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+      if (fim === 'integrada') ok(amb, ['integrar', 'T1']);
+    }
+    const agora = Date.now();
+    escreveEm(amb, 'S1', 'contexto.base_alta', ALTA, agora);
+    gravarContexto(amb, 'S1', { tokens: leitura, janela: 200_000 }, agora + 1);
+    gravarBase(amb, 'S1', base, 200_000, agora + 1);
+    ok(amb, ['pousar', '--sessao', 'S1']); // o pouso REAL: grava `sessao.pouso` no diário
+    assert.ok(Object.values(bytesDoDiario(amb)).join('').includes('"sessao.pouso"'), 'o pouso da S1 está gravado');
+    const depois = Date.now() + 5;
+    inicioEm(amb, 'S2', 'clear', depois); // o /clear
+    escreveEm(amb, 'S2', 'contexto.base_alta', ALTA, depois + 1);
+    gravarContexto(amb, 'S2', { tokens: leitura, janela: 200_000 }, depois + 2);
+    gravarBase(amb, 'S2', base, 200_000, depois + 2);
+    return amb;
+  }
+  const escreveEm = (amb, sessao, tipo, dados, ms) => assert.equal(diario.append(amb.entregas, sessao, { ts: new Date(ms).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo, dados }).ok, true);
+  const rotuloDe = (a) => (a.itens ?? []).map((i) => `${i.task} ${i.papel}`).join(',');
+
+  test('pouso-real-integrar-segue: aprovada e não integrada, base >= limite ⇒ proxima integrar (não a parada) e o integrar passa', () => {
+    for (const [base, leitura] of [[170_000, 170_000], [150_000, 150_000]]) {
+      const amb = fluxoReal('aprovada', base, leitura);
+      const a = acaoDe(amb, 'S2');
+      assert.equal(a.tipo, 'integrar', `base ${base}: ${JSON.stringify(a)}`);
+      assert.deepEqual(a.tasks, ['T1']);
+      ok(amb, ['integrar', 'T1']);
+    }
+  });
+
+  test('pouso-real-correcao-segue: reprovada, base >= limite ⇒ proxima despacha só a correção e o iniciar da correção passa (não pouso_pendente)', () => {
+    const amb = fluxoReal('reprovada', 170_000, 170_000);
+    const a = acaoDe(amb, 'S2');
+    assert.equal(a.tipo, 'despachar', JSON.stringify(a));
+    assert.equal(rotuloDe(a), 'T1 correcao', 'a T3 nova ficou de fora');
+    const r = amb.cli(['iniciar', 'T1', 'correcao', '--sessao', 'S2']);
+    assert.equal(r.rc, 0, `${r.out}${r.err}`);
+  });
+
+  test('pouso-real-revisor-segue: concluída sem revisão, base >= limite ⇒ proxima despacha o revisor e o iniciar passa', () => {
+    const amb = fluxoReal('concluida', 170_000, 170_000);
+    assert.equal(rotuloDe(acaoDe(amb, 'S2')), 'T1 revisor');
+    const r = amb.cli(['iniciar', 'T1', 'revisor', '--sessao', 'S2']);
+    assert.equal(r.rc, 0, `${r.out}${r.err}`);
+  });
+
+  test('pouso-real-so-task-nova-para: nada pendente, base >= limite ⇒ parar contexto_base_alto e o iniciar do implementador recusa contexto_base_alto', () => {
+    const amb = fluxoReal('integrada', 170_000, 170_000);
+    const a = acaoDe(amb, 'S2');
+    assert.equal(a.tipo, 'parar', JSON.stringify(a));
+    assert.equal(a.motivo, 'contexto_base_alto');
+    assert.equal(amb.cli(['iniciar', 'T3', 'implementador', '--sessao', 'S2']).j?.erro, 'contexto_base_alto');
+  });
+
+  test('pouso-real-adiado-pelo-dono-integrar-segue: o dono disse "agora não" ao /clear da S1, a S2 repete a base >= limite ⇒ proxima integrar (o adiamento não esconde o integrar)', () => {
+    const amb = fluxoReal('aprovada', 170_000, 170_000);
+    const pouso = amb.eventos().filter((e) => e.tipo === 'sessao.pouso').pop();
+    const ultimo = Math.max(...amb.eventos().map((e) => Date.parse(e.ts)));
+    const r = diario.append(amb.entregas, 'dono', { ts: new Date(ultimo + 1000).toISOString(), autor: 't@t', sessao: 'dono', agente: 'orquestrador', tipo: 'dono.resposta', dados: { pergunta: `${pouso.sessao}:${pouso.seq}`, rotulo: 'agora não (loop parado, contexto em 85 %)' } });
+    assert.ok(r.ok, JSON.stringify(r));
+    const a = acaoDe(amb, 'S2');
+    assert.equal(a.tipo, 'integrar', JSON.stringify(a));
+  });
+
+  test('pouso-real-base-abaixo-do-limite-segue-pousando: base 140 mil < limite < leitura ⇒ a regra de antes (o pouso resolve): proxima pousar ou esperar o /clear, nunca integrar escondido', () => {
+    const amb = fluxoReal('aprovada', 140_000, 160_000);
+    const a = acaoDe(amb, 'S2');
+    assert.notEqual(a.tipo, 'integrar', JSON.stringify(a));
+    assert.notEqual(a.motivo, 'contexto_base_alto', JSON.stringify(a));
+  });
+});
+
+// O mod só roda a regra por um processo node que importa o `loop.mjs` (`consultarRegraBaseAlta`): aqui o MESMO script do mod roda contra o `loop.mjs` REAL, no diário do fluxo real, e a ação dele é a do `proxima` REAL.
+describe('T10 c2 MAJOR 2: a regra que o mod consulta é a do proxima (o script do mod contra o loop.mjs real)', () => {
+  const RAIZ_PLUGIN = fileURLToPath(new URL('../..', import.meta.url));
+  const DOIS = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }];
+  const rotulo = (a) => (a.itens ?? []).map((i) => `${i.task} ${i.papel}`).join(',');
+  /** Como o mod monta o pedido: base alta e config da sessão S2 (`contextoDaSessao`), a ação com pouso e a do núcleo sem a leitura no limite (`proximaAcao`, `percent` nulo). */
+  function doMod(amb, fim, base, leitura) {
+    const eventos = amb.eventos();
+    const ctx = contextoDaSessao(amb.dir, 'S2', eventos);
+    assert.equal(ctx.baseAlta?.situacao, 'parar', 'a S2 repetiu a base alta');
+    const semTeto = proximaAcao(planoDe(DOIS), eventos, { slots: 3, percent: null, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: true, pousoPendente: false });
+    const q = consultarRegraBaseAlta({ pluginRoot: RAIZ_PLUGIN, acao: { tipo: 'pousar' }, semTeto, baseAlta: ctx.baseAlta, config: ctx.config });
+    const r = spawnSync(q.argv[0], q.argv.slice(1), { cwd: amb.dir, input: q.stdin, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  }
+  function fluxo(fim, base, leitura) {
+    const amb = ambiente({ config: ONBOARDING, plano: planoDe(DOIS) });
+    for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(amb, a);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    ok(amb, ['concluir', 'T1']);
+    if (fim !== 'concluida') {
+      ok(amb, ['iniciar', 'T1', 'revisor']);
+      if (fim === 'reprovada') reprovar(amb, 'T1');
+      else ok(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+      if (fim === 'integrada') ok(amb, ['integrar', 'T1']);
+    }
+    const agora = Date.now();
+    const poe = (sessao, tipo, dados, ms) => assert.equal(diario.append(amb.entregas, sessao, { ts: new Date(ms).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo, dados }).ok, true);
+    poe('S1', 'contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, agora);
+    gravarContexto(amb, 'S1', { tokens: leitura, janela: 200_000 }, agora + 1);
+    gravarBase(amb, 'S1', base, 200_000, agora + 1);
+    ok(amb, ['pousar', '--sessao', 'S1']);
+    const depois = Date.now() + 5;
+    inicioEm(amb, 'S2', 'clear', depois);
+    poe('S2', 'contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, depois + 1);
+    gravarContexto(amb, 'S2', { tokens: leitura, janela: 200_000 }, depois + 2);
+    gravarBase(amb, 'S2', base, 200_000, depois + 2);
+    return amb;
+  }
+  for (const [fim, esperado] of [['aprovada', 'integrar'], ['reprovada', 'T1 correcao'], ['concluida', 'T1 revisor'], ['integrada', 'parar']]) {
+    test(`regra-do-mod-igual-ao-proxima: ${fim}, base 170 mil >= limite ⇒ ${esperado} (nenhum pousar)`, () => {
+      const amb = fluxo(fim, 170_000, 170_000);
+      const doProxima = acaoDe(amb, 'S2');
+      const v = doMod(amb, fim, 170_000, 170_000);
+      assert.equal(v.ok, true);
+      assert.notEqual(v.acao.tipo, 'pousar', 'o mod não limpa de novo');
+      assert.equal(v.acao.tipo, doProxima.tipo, `${JSON.stringify(v.acao)} x ${JSON.stringify(doProxima)}`);
+      if (doProxima.tipo === 'integrar') assert.deepEqual(v.acao.tasks, doProxima.tasks);
+      if (doProxima.tipo === 'despachar') assert.equal(rotuloDe0(v.acao), rotuloDe0(doProxima));
+      if (doProxima.tipo === 'parar') assert.equal(v.acao.motivo, doProxima.motivo);
+      assert.equal(rotuloDe0(doProxima).includes(esperado) || doProxima.tipo === esperado, true, JSON.stringify(doProxima));
+      // o texto que o dono lê diz a ação
+      assert.match(textoDaBaseAltaRepetida(v.acao, { base: 170_000, limite: 150_000 }), /não limpa de novo/);
+    });
+  }
+  test('regra-do-mod-base-abaixo-do-limite-pousa: base 140 mil < limite ⇒ a regra devolve pousar (o mod segue pousando)', () => {
+    const amb = fluxo('aprovada', 140_000, 160_000);
+    const v = doMod(amb, 'aprovada', 140_000, 160_000);
+    assert.equal(v.acao.tipo, 'pousar', JSON.stringify(v.acao));
+  });
+  const rotuloDe0 = (a) => (a.tipo === 'despachar' ? rotulo(a) : a.tipo);
 });

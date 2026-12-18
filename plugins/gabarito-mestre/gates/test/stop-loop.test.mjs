@@ -3025,3 +3025,69 @@ test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra 
     });
   }
 }
+
+/**
+ * GM-26 T10, ciclo 2 (review r1 MAJOR 1, emenda 11): o FLUXO REAL entre as conversas. A S1 pousa de verdade (`pousar --sessao S1` grava `sessao.pouso`), o /clear troca o id, a S2 repete a base
+ * (>= limite) e o Stop REAL da S2 dá a mesma ação do `proxima` REAL: o pouso já gravado não esconde integrar, correção nem revisão. Nenhum diário montado sem `sessao.pouso`.
+ */
+{
+  const DOIS = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }];
+  const J = 200_000;
+  const stopDe = (amb) => {
+    const r = spawnSync(process.execPath, [SCRIPT], { cwd: amb.dir, input: JSON.stringify({ session_id: 'S2', cwd: amb.dir, background_tasks: [] }), encoding: 'utf8', env: { ...amb.env, CLAUDE_PROJECT_DIR: amb.dir } });
+    let j = null;
+    try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
+    return { rc: r.status, j, err: r.stderr };
+  };
+  const fluxoReal = (fim, base, leitura) => {
+    const amb = ambiente({ config: CONFIG_PADRAO, plano: planoDe(DOIS) });
+    const ok = (a) => { const r = amb.cli(a); assert.equal(r.rc, 0, `${a.join(' ')} ${r.out}${r.err}`); };
+    for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(a);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    ok(['concluir', 'T1']);
+    if (fim !== 'concluida') {
+      ok(['iniciar', 'T1', 'revisor']);
+      if (fim === 'reprovada') {
+        mkdirSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito'), { recursive: true });
+        writeFileSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n');
+        ok(['veredito', 'T1', 'REPROVADO', '1', '0', '1']);
+        amb.fechar();
+      } else ok(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+      if (fim === 'integrada') ok(['integrar', 'T1']);
+    }
+    const agora = Date.now();
+    const grava = (sessao, tipo, dados, ms) => assert.equal(anexar(amb.entregas, sessao, { ts: new Date(ms).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo, dados }).ok, true);
+    grava('S1', 'contexto.base_alta', BASE_ALTA, agora);
+    gravarContextoAmb(amb, 'S1', { tokens: leitura, janela: J }, agora + 1);
+    gravarBaseAmb(amb, 'S1', base, J, agora + 1);
+    ok(['pousar', '--sessao', 'S1']); // o pouso REAL
+    const depois = Date.now() + 5;
+    grava('S2', 'sessao.inicio', { origem: 'clear' }, depois); // o /clear
+    grava('S2', 'contexto.base_alta', BASE_ALTA, depois + 1);
+    gravarContextoAmb(amb, 'S2', { tokens: leitura, janela: J }, depois + 2);
+    gravarBaseAmb(amb, 'S2', base, J, depois + 2);
+    return amb;
+  };
+  for (const [nome, fim, esperado] of [
+    ['aprovada sem integrar', 'aprovada', 'integrar'],
+    ['reprovada (correção)', 'reprovada', 'correcao'],
+    ['concluída (revisor)', 'concluida', 'revisor'],
+    ['nada pendente', 'integrada', 'base_alta'],
+  ]) {
+    test(`stop-fluxo-real-base-alta: ${nome}, S1 pousou, S2 repete 170 mil >= limite ⇒ o Stop dá ${esperado}, igual ao proxima`, () => {
+      const amb = fluxoReal(fim, 170_000, 170_000);
+      const p = amb.cli(['proxima', '--sessao', 'S2', '--vivos', '0']);
+      assert.equal(p.rc, 0, p.out + p.err);
+      const a = p.j.acao;
+      const doProxima = a.tipo === 'parar' && a.motivo === 'contexto_base_alto' ? 'base_alta' : a.tipo === 'integrar' ? 'integrar' : a.tipo === 'despachar' ? a.itens.map((i) => i.papel).join(',') : `outro: ${JSON.stringify(a)}`;
+      assert.equal(doProxima, esperado, `o proxima: ${JSON.stringify(a)}`);
+      const s = stopDe(amb);
+      assert.equal(s.rc, 0, s.err);
+      const msg = s.j?.systemMessage ?? '';
+      const doStop = /parado por base alta/.test(msg) ? 'base_alta'
+        : s.j?.decision === 'block' ? (/integr/i.test(s.j.reason ?? '') ? 'integrar' : /corre/i.test(s.j.reason ?? '') ? 'correcao' : /revis/i.test(s.j.reason ?? '') ? 'revisor' : `block: ${s.j.reason}`)
+        : `outro: ${JSON.stringify(s.j)}`;
+      assert.equal(doStop, esperado, `o Stop: ${JSON.stringify(s.j)}`);
+    });
+  }
+}

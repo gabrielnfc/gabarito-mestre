@@ -1669,7 +1669,9 @@ function barrarSePousoPendente(c, papel) {
   const agoraMs = Date.now();
   const ctx = contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos, agoraMs, x);
   const medicao = medicaoDe(ctx, x, agoraMs);
-  if (estadoDoPouso(eventos, onboarding, medicao).pendente) {
+  // Base alta em `parar` com base >= limite: o pouso da conversa anterior (já gravado, a leitura segue no limite) não esconde revisão, correção nem integração (spec:142); a task nova ainda recusa por `contexto_base_alto`.
+  const baseParada = ctx.baseAlta?.situacao === 'parar' && baseNoLimite(ctx.baseAlta);
+  if (!baseParada && estadoDoPouso(eventos, onboarding, medicao).pendente) {
     throw new Falha('pouso_pendente', 'há pouso pendente (o contexto da conversa pede /clear antes de qualquer despacho novo); espere o /clear e consulte `proxima`; nada foi gravado');
   }
   // Base alta repetida (`parar`) vem ANTES do limite: acima do limite o pouso não resolve (a conversa seguinte repete a base), então a saída é a do `contexto_base_alto` (spec REQ-POU-1).
@@ -1713,7 +1715,7 @@ export function baseNoLimite(b) {
  *    Com `base < limite` o `pousar` segue como veio (a conversa nova nasce abaixo do limite).
  * Qualquer outra ação passa como veio. Pura.
  */
-function acaoDoContexto(acao, ctx, semTeto = () => acao) {
+export function acaoDoContexto(acao, ctx, semTeto = () => acao) {
   if (acao.tipo === 'pousar' && ctx.exigeDecidida) return { tipo: 'pousar', antes: 'decidido' };
   const b = ctx.baseAlta;
   if (b === null || b.situacao !== 'parar' || (acao.tipo !== 'despachar' && acao.tipo !== 'pousar')) return acao;
@@ -1753,10 +1755,12 @@ function proxima(c, plano, flags) {
   const acaoNucleo = acaoDespachavel(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito }, leiturasOutras(c.raiz, plano), aviso,
     (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, aviso));
   const acaoDoPouso = (clear.adiado || aceito) && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: clear.adiado ? 'pouso_adiado' : 'pouso_pendente' } : acaoNucleo;
-  // A ação do núcleo sem a leitura no limite (`percent` nulo, sem pouso pendente): só a base alta em `parar` a pede (pouso pendente barra tudo: a ação fica a do pouso), para não esconder integrar, correção e revisão atrás do `pousar`.
-  const semTeto = () => clear.pendente ? acaoDoPouso : acaoDespachavel(plano, eventos, { ...sinais, percent: null, politica: pol.politica, pousoPendente: false }, leiturasOutras(c.raiz, plano), [],
+  // A ação do núcleo sem a leitura no limite (`percent` nulo, sem pouso pendente): só a base alta em `parar` a pede (o pouso, mesmo o já gravado da conversa anterior, não resolve a base), para não esconder integrar, correção e revisão atrás do `pousar`.
+  const semTeto = () => acaoDespachavel(plano, eventos, { ...sinais, percent: null, politica: pol.politica, pousoPendente: false }, leiturasOutras(c.raiz, plano), [],
     (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, []));
-  const acao = acaoDoContexto(acaoDoPouso, ctx, semTeto);
+  // Base alta em `parar` com base >= limite: o pouso não resolve (a conversa seguinte repete a base) e o pouso da conversa anterior, já gravado, não esconde integrar, correção nem revisão (spec:142): vale a ação do núcleo, não a espera do pouso.
+  const baseParada = ctx.baseAlta?.situacao === 'parar' && baseNoLimite(ctx.baseAlta);
+  const acao = acaoDoContexto(baseParada ? acaoNucleo : acaoDoPouso, ctx, semTeto);
   if (acao.tipo === 'parar' && acao.motivo === 'diario_invalido') {
     throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)', { acao, sinais });
   }

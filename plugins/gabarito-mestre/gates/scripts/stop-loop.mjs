@@ -588,6 +588,8 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     // `parar sem_pouso` (`podePousar: false`): o ramo de `pendente` abaixo o trata como espera do /clear, sem `block` e sem gravar `loop.parar`.
     if (typeof dpp.mod.pousoAceitoSemMod === 'function' && dpp.mod.pousoAceitoSemMod(eventos, onboarding, medicao) === true) { pendente = true; soAceito = true; }
   } catch { pendente = false; soAceito = false; }
+  // Base alta em `parar` com base >= limite (a MESMA `baseNoLimite` do `proxima` e do `iniciar`): o pouso não resolve a base, e o já gravado da conversa anterior (a leitura segue no limite) não esconde integrar, correção nem revisão (spec:142).
+  if (ctxSessao.baseAlta?.situacao === 'parar' && loopMjs.baseNoLimite(ctxSessao.baseAlta)) { pendente = false; soAceito = false; }
   // `percent` é nulo sem leitura própria fresca (120 s), medindo (`aguardando`) e base sem veredito: desconhecido não é teto (a mesma regra do `proxima`).
   const noTeto = ctxSessao.percent !== null && ctxSessao.percent >= ctxSessao.x;
   // "Aguardando o pouso do mod" só é verdade com o mod medindo AGORA (leitura fresca: a mesma situação da regra única), com veredito (há fronteira) e sem o mod já

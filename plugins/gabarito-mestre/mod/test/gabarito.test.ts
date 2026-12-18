@@ -109,6 +109,8 @@ type Opc = {
   agora?: number
   /** GM-14 T53: percent da sessão nova depois do /clear (padrão 5) */
   percentPosClear?: number | null
+  /** GM-26 T10 c2: o que o processo que roda a regra do `loop.mjs` (`/*gabarito:basealta*\/`) responde, dado o pedido que o mod mandou; 'falha' ⇒ o processo não sobe */
+  regraBaseAlta?: 'falha' | ((q: any) => unknown)
 }
 type PainelOpc = {
   modo?: 'ok' | 'sem_loop' | 'erro' | 'torto' | 'trunca' | 'rejeita' | 'timeout' | 'pendente'
@@ -184,7 +186,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     semOnboarding: o.semOnboarding === true, // GM-15 T23: mutável, o config pode sumir com a sessão aberta
     msgs: [] as { sha256: string; chars: number }[], mensagemLibera: [] as (() => void)[],
     // GM-14 T20: local, medir, contexto, plano B e pacote (cada ponte guarda o que recebeu)
-    local: (o.local ?? 'lateral') as string, locaisGravados: [] as string[], medirStdins: [] as any[], contextos: [] as any[], contextoInit: [] as any[], planosB: [] as any[], pacotesLidos: [] as any[], listagens: [] as any[], onboardings: [] as any[], sinaisLoop: [] as any[],
+    local: (o.local ?? 'lateral') as string, locaisGravados: [] as string[], medirStdins: [] as any[], contextos: [] as any[], contextoInit: [] as any[], planosB: [] as any[], regrasBaseAlta: [] as any[], pacotesLidos: [] as any[], listagens: [] as any[], onboardings: [] as any[], sinaisLoop: [] as any[],
   }
 
   // o diário em memória: tudo que o mod grava volta na próxima leitura, com seq e ts válidos para a T2
@@ -307,6 +309,12 @@ function mundo($: any, on: any, o: Opc = {}) {
       if (String(argv[2]).startsWith('/*gabarito:contexto*/')) {
         if (o.contextoDemora) await new Promise<void>((r) => setTimeout(r, 30)) // GM-26 T7: a escrita do processo termina DEPOIS: quem não a espera segue antes de ela aparecer
         est.contextos.push(q); est.contextoInit.push(e.init); return cru0('')
+      }
+      if (String(argv[2]).startsWith('/*gabarito:basealta*/')) {
+        const pedido = JSON.parse(e.init?.stdin ?? '{}')
+        est.regrasBaseAlta.push({ argv, pedido })
+        if (o.regraBaseAlta === undefined || o.regraBaseAlta === 'falha') return cru0('', 1)
+        return cru0(`${JSON.stringify({ ok: true, acao: o.regraBaseAlta(pedido) })}\n`)
       }
       if (String(argv[2]).startsWith('/*gabarito:planob*/')) {
         est.planosB.push(q)
@@ -6179,4 +6187,57 @@ test('mod-config-origin-falha-vale-o-padrao: a ponte de origin/HEAD que não res
   await m.turno(); await m.clock.settle()
   expect(m.est.clears).toBe(1)
   expect(m.toasts.some((t) => t.includes('config'))).toBe(false)
+})
+
+// ---- GM-26 T10, ciclo 2 (review r1 MAJOR 2; emenda 11): o mod, que é quem pousa, segue a regra do proxima com a base alta REPETIDA acima do limite ----
+/** Uma conversa com a leitura parcial `parcial` e a base `final` no fim do turno (a base alta de sempre, com o valor pedido). */
+const conversaComBase = async (m: ReturnType<typeof mundo>, final: number, parcial = 30_000) => {
+  m.est.tokensAgora = parcial
+  await m.proxima()
+  m.est.tokensAgora = final
+  await m.fim(); await m.clock.settle()
+}
+test('mod-base-alta-repetida-no-limite-nao-limpa-de-novo (REQ-POU-1, spec:139, spec:142): a aprovada sem integrar, 2 conversas de 170 mil (>= limite 150 mil) ⇒ 1 /clear só; o mod mostra o integrar do núcleo', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', regraBaseAlta: (q) => (q.semTeto?.tipo === 'integrar' ? q.semTeto : q.acao) }))
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(1)
+  expect(m.est.clears).toBe(1) // a 1a conversa limpa uma vez
+  await conversaComBase(m, 170_000) // a conversa seguinte (o /clear trocou o id) repete a base, sem evento de task entre as duas
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(2)
+  expect(m.est.clears).toBe(1) // nenhum 2o /clear
+  await m.avancar(300_000)
+  expect(m.est.clears).toBe(1)
+  expect(tipoGrav(m, 'sessao.pouso')).toHaveLength(1)
+  // a regra foi consultada com o pedido da forma que o `loop.mjs` espera: base >= limite, a ação do núcleo e a ação sem a leitura no limite
+  const q = m.est.regrasBaseAlta.at(-1)
+  expect(String(q.pedido.url).endsWith('/gates/scripts/loop.mjs')).toBe(true)
+  expect(q.pedido.ctx.baseAlta).toMatchObject({ situacao: 'parar', base: 170_000, limite: 150_000 })
+  expect(q.pedido.acao.tipo).toBe('pousar')
+  expect(q.pedido.semTeto.tipo).toBe('integrar')
+  expect(m.toasts.filter((t) => t.includes('integrar'))).toHaveLength(1)
+})
+test('mod-base-alta-repetida-abaixo-do-limite-segue-pousando (controle): 2 conversas de 140 mil (< limite 150 mil), a leitura sobe a 160 mil e a regra diz pousar ⇒ o mod pousa (a conversa nova nasce abaixo do limite)', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', regraBaseAlta: (q) => q.acao }))
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 140_000)
+  expect(m.est.clears).toBe(1)
+  await conversaComBase(m, 140_000)
+  expect(m.est.clears).toBe(1) // nenhum teto ainda: a leitura (140 mil) está abaixo do limite
+  m.est.tokensAgora = 160_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.regrasBaseAlta.at(-1).pedido.ctx.baseAlta).toMatchObject({ situacao: 'parar', base: 140_000, limite: 150_000 })
+  expect(m.est.clears).toBe(2)
+})
+test('mod-base-alta-repetida-com-a-regra-fora-do-ar-avisa-a-causa-e-nao-limpa: o processo da regra não sobe ⇒ 1 aviso que diz a causa, nenhum 2o /clear', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', regraBaseAlta: 'falha' }))
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  expect(m.est.clears).toBe(1)
+  await conversaComBase(m, 170_000)
+  expect(m.est.clears).toBe(1)
+  expect(m.toasts.filter((t) => /regra da base alta/.test(t))).toHaveLength(1)
 })

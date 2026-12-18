@@ -139,6 +139,31 @@ async function publicarSinalLoop($, e) {
   try { await $.process.run(q.argv, { cwd, stdin: q.stdin, timeoutMs: 5000 }); } catch { /* sem ponte: o sinal fica velho, o leitor trata como não conferível */ }
 }
 
+/**
+ * GM-26 T10 c2 (emenda 11, REQ-POU-1, spec:139 e :142): a regra de "base alta repetida" mora no `loop.mjs` (`acaoDoContexto`, `baseNoLimite`, `itensComBaseAlta`); o mod só importa arquivo relativo e `import()` não roda nele,
+ * então a consulta vai por um processo node (o padrão do sinal do loop acima), nunca por cópia da regra. Entra `{url do loop.mjs, acao do núcleo, semTeto, ctx {baseAlta, exigeDecidida, config}}`; sai `{ok, acao}`.
+ */
+export const SCRIPT_REGRA_BASE_ALTA = `/*gabarito:basealta*/
+const fs = require('node:fs');
+const { url, acao, semTeto, ctx } = JSON.parse(fs.readFileSync(0, 'utf8'));
+import(url).then((m) => { process.stdout.write(JSON.stringify({ ok: true, acao: m.acaoDoContexto(acao, ctx, () => semTeto) }) + '\\n'); }).catch(() => process.exit(1));`;
+
+/** `{argv, stdin}` da consulta da regra (`acaoDoContexto` do `loop.mjs`) para o `$.process.run`. Dado fora da forma ⇒ `null`. */
+export function consultarRegraBaseAlta({ pluginRoot, acao, semTeto, baseAlta, config } = {}) {
+  if (typeof pluginRoot !== 'string' || pluginRoot === '' || typeof acao?.tipo !== 'string' || typeof semTeto?.tipo !== 'string' || typeof baseAlta?.situacao !== 'string') return null;
+  const url = ('file://' + encodeURI(`${pluginRoot}/gates/scripts/loop.mjs`)).replace(/#/g, '%23').replace(/\?/g, '%3F');
+  return { argv: ['node', '-e', SCRIPT_REGRA_BASE_ALTA], stdin: JSON.stringify({ url, acao, semTeto, ctx: { baseAlta, exigeDecidida: false, config: config ?? null } }) };
+}
+
+/** O que o dono lê quando o mod NÃO limpa de novo: a ação do núcleo com a base alta repetida (integrar, correção, revisão ou a parada). */
+export function textoDaBaseAltaRepetida(acao, baseAlta) {
+  const base = `a conversa seguinte repetiu a base alta (${baseAlta?.base} tokens, limite ${baseAlta?.limite}): o mod não limpa de novo`;
+  if (acao?.tipo === 'integrar') return `gabarito: ${base}; integrar ${(acao.tasks ?? []).join(', ')} (loop.mjs integrar), a base alta não impede.`;
+  if (acao?.tipo === 'despachar') return `gabarito: ${base}; seguem ${(acao.itens ?? []).map((i) => `${i.task} (${i.papel})`).join(', ')}, a task nova espera.`;
+  if (acao?.tipo === 'parar' && acao.motivo === 'contexto_base_alto') return `gabarito: contexto_base_alto: ${base}; ${acao.saida ?? 'nenhuma task nova até reduzir a base ou subir o limite'}`;
+  return `gabarito: ${base}; ação do núcleo: ${acao?.tipo ?? 'desconhecida'}.`;
+}
+
 async function avisar($, texto) {
   try { await $.ui.toast(texto, { timeoutMs: 20000 }); } catch { /* sem tela */ }
   try { $.ui.log(texto, { to: 'transcript' }); } catch { /* sem transcript */ }
@@ -498,6 +523,7 @@ async function avaliar($, c) {
   const r = {
     porta, percent: percentPorta, x, mundo: null, acao: null, negar: porta.despacho === 'negar', eventos: null, agora: Date.now(), pousoPendente: false, pousarComDono: false,
     exigeDecidida: d.exigeDecidida, suja: d.suja, porSessao: d.suja || d.baseAlta !== null, sessao,
+    baseAlta: d.baseAlta, config, semTeto: null,
   };
   if (porta.estado === 'POUSANDO') return r; // um pouso em andamento (store): o /clear dele ainda não terminou
   let eventos = null;
@@ -535,6 +561,12 @@ async function avaliar($, c) {
     return r;
   }
   if (!(r.acao.tipo === 'parar' && r.acao.motivo === 'diario_invalido')) diarioAvisado = null;
+  // Base alta repetida (`parar`): o que o núcleo faria SEM a leitura no limite (integrar, correção, revisão), para a regra do `loop.mjs` dizer se o pouso resolve (decidir). Só nesse caso; nenhum custo fora dele.
+  if (d.baseAlta?.situacao === 'parar' && (r.acao.tipo === 'pousar' || r.acao.tipo === 'aprender')) {
+    try {
+      r.semTeto = proximaAcao(m.plano, m.eventos, { slots: m.slots, percent: null, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: false });
+    } catch { r.semTeto = null; }
+  }
   // FIEL-2 b: o núcleo (loop.ts:269-302) já devolve `aprender` no lugar de `pousar` quando só a `dono` (conversa) está aberta. O mod não troca
   // essa ação por `pousar`: iniciarPouso e /clear com a conversa aberta cortariam o dono. Acima de X o Agent segue negado pela regra de contexto
   // (texto de pouso), abaixo de X a `dono` não nega nada; fechada a conversa, o núcleo devolve `pousar` e o pouso corre normal.
@@ -649,6 +681,29 @@ async function pousarSeguro($, c, r) {
   return await iniciarPouso($, c, r.percent, r.x, t.n === 0 ? undefined : t.n + 1);
 }
 
+/**
+ * `true` quando o pouso pode seguir com a base alta repetida: a regra do `loop.mjs` (`acaoDoContexto`) devolve `pousar` (base < limite: a conversa nova nasce abaixo do limite). Qualquer outra ação (integrar,
+ * correção, revisão, `parar contexto_base_alto`) é o que o dono lê e o mod não limpa de novo. A regra não carregar NÃO vira pouso nem silêncio: 1 aviso com a causa e nenhum /clear.
+ */
+async function baseAltaDeixaPousar($, c, r) {
+  const q = r.semTeto === null ? null : consultarRegraBaseAlta({ pluginRoot: $.plugin.root, acao: { tipo: 'pousar' }, semTeto: r.semTeto, baseAlta: r.baseAlta, config: r.config });
+  let v = null;
+  let causa = q === null ? 'a ação do núcleo sem a leitura no limite não foi calculada' : 'o processo que lê gates/scripts/loop.mjs falhou';
+  if (q !== null) {
+    try {
+      const p = await $.process.run(q.argv, { cwd: c.cwd, stdin: q.stdin, timeoutMs: 5000 });
+      if (p.exitCode === 0) v = JSON.parse(p.stdout);
+    } catch { /* a causa acima fica */ }
+  }
+  if (v?.ok !== true || typeof v.acao?.tipo !== 'string') {
+    await avisarUmaVez($, `gabarito: não consegui conferir a regra da base alta (${causa}); o mod não limpa de novo por base alta repetida. Consulte \`proxima\` pelo loop.mjs.`);
+    return false;
+  }
+  if (v.acao.tipo === 'pousar') return true;
+  await avisarUmaVez($, textoDaBaseAltaRepetida(v.acao, r.baseAlta));
+  return false;
+}
+
 /** A decisão do fim de turno e da vigia, a mesma. `true` quando um pouso foi agendado (o `ocupado` fica preso até ele terminar). */
 async function decidir($, c, r) {
   if (r.porta.acao === 'parar_nao_interativo') {
@@ -666,6 +721,8 @@ async function decidir($, c, r) {
   // `pedidoDeClear`, medida pela PRÓPRIA leitura do mod); o Agent segue negado pelo pouso pendente: o loop fica parado no teto
   if ((acao.tipo === 'pousar' || (acao.tipo === 'aprender' && r.pousarComDono)) && clearAdiado(r)) return false;
   if (acao.tipo === 'pousar' && r.exigeDecidida) { await avisarUmaVez($, TEXTO_DECIDIDO); return false; } // GM-26 T7: sem `conversa.decidida` o pouso da conversa suja não acontece
+  // GM-26 T10 c2 (emenda 11, spec:139 e :142): base alta REPETIDA (`parar`, sem task entre as duas conversas): a regra do `loop.mjs` diz se o pouso resolve. Base >= limite: o mod não limpa de novo e mostra a ação do núcleo.
+  if ((acao.tipo === 'pousar' || (acao.tipo === 'aprender' && r.pousarComDono)) && r.baseAlta?.situacao === 'parar' && !(await baseAltaDeixaPousar($, c, r))) return false;
   if (acao.tipo === 'pousar') return await pousarSeguro($, c, r);
   if (acao.tipo === 'aprender' && r.pousarComDono) return await pousarSeguro($, c, r); // T53 (52 c): a conversa do dono não segura o /clear
   if (acao.tipo === 'parar') await pararDoNucleo($, c, acao, r.mundo);
