@@ -1185,5 +1185,5 @@ test('dir-de-estado: GABARITO_ESTADO_DIR, senão XDG_STATE_HOME, senão HOME', (
   assert.throws(() => dirDeEstado({}), /GABARITO_ESTADO_DIR|HOME/);
   // caminho relativo no ambiente é recusado: a pasta de estado é absoluta
   assert.throws(() => dirDeEstado({ GABARITO_ESTADO_DIR: 'rel/x' }), /absolut/);
-  assert.throws(() => dirDeEstado({ XDG_STATE_HOME: 'rel' , HOME: '/h' }), /absolut/);
+  assert.equal(dirDeEstado({ XDG_STATE_HOME: 'rel', HOME: '/h' }), '/h/.local/state/gabarito-mestre/vagas');
 });
