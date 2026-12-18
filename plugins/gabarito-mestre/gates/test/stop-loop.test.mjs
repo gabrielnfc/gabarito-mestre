@@ -17,6 +17,8 @@ import { TIPOS_DE_PROGRESSO } from '../dist/loop.js';
 import { append as anexar } from '../dist/diario.js';
 import { stopPodeBloquear, chaveDaAcao } from '../dist/stop.js';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
+import { textoBaseAlta, CONTEXTO_PADRAO } from '../dist/limite-contexto.js';
+import { ambiente, planoDe, CONFIG_PADRAO, SCRIPT as LOOP, grava as gravaNoDiario, relogioDe, gravarContexto as gravarContextoAmb, gravarBase as gravarBaseAmb } from './_loop-cli-helpers.mjs';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const GATES = join(aqui, '..');
@@ -1649,6 +1651,12 @@ const contextoDe = (raiz, sessao, percent, { fonte = 'mod', idadeMs = 0 } = {}) 
   writeFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), JSON.stringify({ percent, fonte, em: new Date(Date.now() - idadeMs).toISOString() }));
 };
 
+/**
+ * GM-26 T8 (P19): leitura só com `percent` (sem tokens) e sem veredito é conversa suja (`contextoDaDecisao`, T2): o pouso espera o `decidido`, e o Stop o diz. Os testes de teto abaixo
+ * que querem "aguardando o pouso do mod" registram a conversa antes (`conversa.decidida {nada}` da S1, depois do `sessao.inicio` dela quando há).
+ */
+const conversaRegistrada = (raiz, sessao = 'S1') => diario(raiz, sessao, [ev(sessao, 9, 'conversa.decidida', { nada: true })]);
+
 /** `sessao.inicio {origem}` como o `cartao-sessao.mjs` o grava (ts explícito, relativo a agora). */
 const inicioEm = (raiz, sessao, origem, msAntes) =>
   diario(raiz, sessao, [{ ...ev(sessao, 1, 'sessao.inicio', { origem }), ts: new Date(Date.now() - msAntes).toISOString() }]);
@@ -1659,6 +1667,7 @@ test('stop-ignora-leitura-anterior-ao-clear (REQ-POU-1): leitura de S1 em 61 % M
     plano(raiz);
     contextoDe(raiz, 'S1', 61, { idadeMs: msLeitura });
     if (sessaoDoClear !== null) inicioEm(raiz, sessaoDoClear, 'clear', msClear);
+    conversaRegistrada(raiz); // seq 9, depois do `sessao.inicio` (seq 1) de qualquer sessão
     return stop(raiz);
   };
   avisa(cena(null, 0, 30_000), /contexto no teto, aguardando o pouso do mod/); // controle: sem clear a leitura vale
@@ -1682,6 +1691,7 @@ test('stop-teto-sem-pouso-ainda: contexto >= X (fronteira ainda sem pouso) e a a
   const raiz = repo();
   plano(raiz);
   contextoDe(raiz, 'S1', 61);
+  conversaRegistrada(raiz);
   avisa(stop(raiz), /contexto no teto, aguardando o pouso do mod/);
 });
 
@@ -1910,6 +1920,7 @@ test('stop-x-decimal (GM-15 STP-1/HIG-1): GABARITO_POUSO_X=37.5 vale igual ao po
   const raiz = repo();
   plano(raiz);
   contextoDe(raiz, 'S1', 40);
+  conversaRegistrada(raiz);
   avisa(stop(raiz, {}, { env: { GABARITO_POUSO_X: '37.5' } }), /contexto no teto, aguardando o pouso do mod/);
   bloqueia(stop(raiz, {}, { env: { GABARITO_POUSO_X: '45.5' } }), /T1/); // 40 < 45.5: fora do teto
   const outro = repo(); // S1: a mesma ação sem progresso só bloqueia 1 vez; um repo por pergunta
@@ -2756,3 +2767,170 @@ test('stop-contenda-outra-despachavel: com T1 livre o block continua e cita T1, 
   assert.match(s.reason, /T1/);
   assert.doesNotMatch(s.reason, /T2/);
 });
+
+// ------------------------------------------------------------------------------------- GM-26 T8 (REQ-TOK-1, REQ-POU-1): o Stop pelo limite em tokens
+// Mutações T8a e T8b: test/mutacoes/gm26-t8.json.
+
+/** `.harness/contexto/<sessao>.json` como o mod da T7 o grava: com `tokens` e `janela`; `undefined` tira a chave (medindo = `aguardando` sem `percent`). */
+const contextoTokens = (raiz, sessao, campos) => {
+  mkdirSync(join(raiz, '.harness', 'contexto'), { recursive: true });
+  const j = { percent: 10, fonte: 'mod', em: new Date().toISOString(), ...campos };
+  for (const k of Object.keys(j)) if (j[k] === undefined) delete j[k];
+  writeFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), JSON.stringify(j));
+};
+/** `base.<sessao>.json`, a base que o mod grava no fim do 1º turno. */
+const baseTokens = (raiz, sessao, tokens, janela) => {
+  mkdirSync(join(raiz, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(raiz, '.harness', 'contexto', `base.${sessao}.json`), JSON.stringify({ tokens, janela, em: new Date().toISOString() }));
+};
+const MILHAO = 1_000_000;
+const BASE_ALTA = { base: 140_000, limite: 150_000, janela: 200_000 };
+const CONCLUIDA = (sessao = 's') => TASK_APROVADA(sessao).slice(0, 2); // sem veredito: a ação é o revisor
+
+test('stop-limite-em-tokens (REQ-TOK-1): janela de 1 milhão, 199.999 tokens ⇒ pede o despacho; 200.000 ⇒ no teto, sem block; janela de 200 mil, 100 mil (X = 50 %) ⇒ no teto', () => {
+  const cena = (tokens, janela) => {
+    const raiz = repo();
+    plano(raiz);
+    contextoTokens(raiz, 'S1', { tokens, janela, percent: Math.round((tokens * 100) / janela) });
+    conversaRegistrada(raiz); // a conversa sem base é suja: o registro tira o `decidido` da frente e deixa só o teto
+    return stop(raiz);
+  };
+  bloqueia(cena(199_999, MILHAO), /T1/);
+  avisa(cena(200_000, MILHAO), /contexto no teto, aguardando o pouso do mod/);
+  bloqueia(cena(99_999, 200_000), /T1/);
+  avisa(cena(100_000, 200_000), /contexto no teto, aguardando o pouso do mod/);
+});
+
+test('stop-base-conhecida-sem-veredito-bloqueia (REQ-POU-1): base conhecida e leitura acima do limite, sem fronteira ⇒ o despacho ainda é cobrado (a fronteira atual não pousa)', () => {
+  const raiz = repo();
+  plano(raiz);
+  contextoTokens(raiz, 'S1', { tokens: 160_000, janela: 200_000, percent: 80 }); // limite 150 mil com base 107 mil
+  baseTokens(raiz, 'S1', 107_000, 200_000);
+  bloqueia(stop(raiz), /T1/);
+});
+
+test('stop-aguardando-cobra-o-despacho (REQ-POU-1): leitura medindo (sem percent, ou com valor parcial alto) nunca é teto', () => {
+  const sem = repo();
+  plano(sem);
+  contextoTokens(sem, 'S1', { percent: undefined, aguardando: true });
+  bloqueia(stop(sem), /T1/);
+  const alto = repo();
+  plano(alto);
+  contextoTokens(alto, 'S1', { percent: 80, tokens: 400_000, janela: MILHAO, aguardando: true });
+  bloqueia(stop(alto), /T1/);
+});
+
+test('stop-leitura-velha-nao-e-teto (MINOR 5 da T5): leitura com mais de 120 s não vale: o Stop cobra o despacho, como o proxima', () => {
+  const raiz = repo();
+  plano(raiz);
+  contextoTokens(raiz, 'S1', { tokens: 400_000, janela: MILHAO, percent: 40, em: new Date(Date.now() - 130_000).toISOString() });
+  bloqueia(stop(raiz), /T1/);
+});
+
+test('stop-conversa-suja-pede-decidido (REQ-POU-1): no limite, sem base e sem conversa.decidida ⇒ o aviso traz o comando decidido, não "aguardando o pouso do mod"; o comando destrava', () => {
+  const raiz = repo();
+  plano(raiz);
+  contextoTokens(raiz, 'S1', { tokens: 250_000, janela: MILHAO, percent: 25 });
+  const r = stop(raiz);
+  avisa(r, /conversa suja/);
+  assert.match(r.json.systemMessage, /loop\.mjs decidido --texto <o que a conversa decidiu>/);
+  assert.match(r.json.systemMessage, /loop\.mjs decidido --nada/);
+  assert.doesNotMatch(r.json.systemMessage, /aguardando o pouso do mod/);
+  // segue a mensagem até o fim: o comando real grava o registro e o Stop passa a dizer que o pouso é do mod
+  const d = spawnSync(process.execPath, [LOOP, 'decidido', '--nada', '--entrega', 'GM-10', '--sessao', 'S1'], { cwd: raiz, encoding: 'utf8', env: env({ CLAUDE_PROJECT_DIR: raiz }) });
+  assert.equal(d.status, 0, d.stdout + d.stderr);
+  avisa(stop(raiz), /contexto no teto, aguardando o pouso do mod/);
+});
+
+test('stop-conversa-suja-vizinhos: abaixo do limite não pede decidido; com o revisor pendente o Stop cobra o revisor; base conhecida não é suja', () => {
+  const abaixo = repo();
+  plano(abaixo);
+  contextoTokens(abaixo, 'S1', { tokens: 100_000, janela: MILHAO, percent: 10 });
+  bloqueia(stop(abaixo), /T1/);
+  const revisor = repo();
+  plano(revisor);
+  diario(revisor, 's', CONCLUIDA());
+  contextoTokens(revisor, 'S1', { tokens: 250_000, janela: MILHAO, percent: 25 });
+  bloqueia(stop(revisor), /T1 \(revisor\)/);
+  const comBase = repo();
+  plano(comBase);
+  contextoTokens(comBase, 'S1', { tokens: 250_000, janela: MILHAO, percent: 25 });
+  baseTokens(comBase, 'S1', 60_000, MILHAO);
+  bloqueia(stop(comBase), /T1/); // base conhecida e sem veredito: nem teto, nem suja
+});
+
+test('stop-base-alta-avisa (REQ-POU-1): a base alta repetida (parar) sem revisor nem correção ⇒ aviso com o textoBaseAlta único, sem block, sem contador', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'S0', [ev('S0', 1, 'contexto.base_alta', BASE_ALTA)]);
+  diario(raiz, 'S1', [ev('S1', 1, 'contexto.base_alta', BASE_ALTA)]);
+  contextoTokens(raiz, 'S1', { tokens: 140_000, janela: 200_000, percent: 70 });
+  baseTokens(raiz, 'S1', 140_000, 200_000);
+  const r = stop(raiz);
+  avisa(r, /parado por base alta/);
+  assert.ok(r.json.systemMessage.includes(textoBaseAlta(BASE_ALTA, CONTEXTO_PADRAO)), r.json.systemMessage);
+  assert.equal(existsSync(contadorDe(raiz)), false, 'aviso não conta sem progresso');
+  // a 1ª base alta (limpar) não é parada: o Stop diz só que o contexto está no teto
+  const uma = repo();
+  plano(uma);
+  diario(uma, 'S1', [ev('S1', 1, 'contexto.base_alta', BASE_ALTA)]);
+  contextoTokens(uma, 'S1', { tokens: 140_000, janela: 200_000, percent: 70 });
+  baseTokens(uma, 'S1', 140_000, 200_000);
+  const u = stop(uma);
+  avisa(u, /contexto no teto/);
+  assert.doesNotMatch(u.json.systemMessage, /parado por base alta/);
+});
+
+test('stop-base-alta-cobra-revisor (REQ-POU-1): com a base em parar, o revisor que fecha a fronteira segue sendo cobrado (block)', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'S0', [ev('S0', 1, 'contexto.base_alta', BASE_ALTA)]);
+  diario(raiz, 'S1', [ev('S1', 1, 'contexto.base_alta', BASE_ALTA)]);
+  diario(raiz, 's', CONCLUIDA());
+  contextoTokens(raiz, 'S1', { tokens: 140_000, janela: 200_000, percent: 70 });
+  baseTokens(raiz, 'S1', 140_000, 200_000);
+  bloqueia(stop(raiz), /T1 \(revisor\)/);
+});
+
+/**
+ * A MESMA entrada pelo `proxima` real e pelo Stop real, uma linha por estado da tabela do plano: a decisão de um é a do outro (a regra mora em `contextoDaSessao`, `loop.mjs`).
+ * Sai do `proxima`: parar `contexto_base_alto` ⇒ o Stop avisa a base alta; `pousar` (a leitura está no limite), ou despachar sem revisor com leitura no limite ⇒ o Stop avisa o teto; qualquer outro ⇒ o Stop cobra.
+ */
+{
+  const UM = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }];
+  const M = MILHAO;
+  const stopDe = (amb) => {
+    const r = spawnSync(process.execPath, [SCRIPT], { cwd: amb.dir, input: JSON.stringify({ session_id: 'S1', cwd: amb.dir, background_tasks: [] }), encoding: 'utf8', env: { ...amb.env, CLAUDE_PROJECT_DIR: amb.dir } });
+    let j = null;
+    try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
+    return { rc: r.status, j, err: r.stderr };
+  };
+  const baseAltaNoDiario = (amb, sessoes) => { const rel = relogioDe(); gravaNoDiario(amb, rel, sessoes.map((sess) => [sess, 'contexto.base_alta', BASE_ALTA])); };
+  const concluir = (amb) => { for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' ')); amb.commitNaWt('T1', 'src/t1.txt'); assert.equal(amb.cli(['concluir', 'T1']).rc, 0); };
+  const LINHAS = [
+    ['199.999 de 1 milhão, suja', (a) => gravarContextoAmb(a, 'S1', { tokens: 199_999, janela: M }), 'cobra'],
+    ['200.000 de 1 milhão, suja sem registro', (a) => gravarContextoAmb(a, 'S1', { tokens: 200_000, janela: M }), 'teto'],
+    ['200.000 de 1 milhão, registrada', (a) => { gravarContextoAmb(a, 'S1', { tokens: 200_000, janela: M }); assert.equal(a.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0); }, 'teto'],
+    ['aguardando com 400 mil', (a) => gravarContextoAmb(a, 'S1', { percent: undefined, tokens: 400_000, janela: M, aguardando: true }), 'cobra'],
+    ['base 107 mil acima do limite, sem veredito', (a) => { gravarContextoAmb(a, 'S1', { percent: 80, tokens: 160_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 107_000, 200_000); }, 'cobra'],
+    ['base alta repetida, só implementador', (a) => { baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'base_alta'],
+    ['base alta repetida, com revisor pendente', (a) => { concluir(a); baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'cobra'],
+  ];
+  for (const [nome, monta, esperado] of LINHAS) {
+    test(`stop-igual-ao-proxima: ${nome} ⇒ ${esperado}`, () => {
+      const amb = ambiente({ config: CONFIG_PADRAO, plano: planoDe(UM) });
+      monta(amb);
+      const p = amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']);
+      assert.equal(p.rc, 0, p.out + p.err);
+      const a = p.j.acao;
+      const noLimite = p.j.sinais.percent !== null && p.j.sinais.percent >= p.j.sinais.x;
+      const doProxima = a.tipo === 'parar' && a.motivo === 'contexto_base_alto' ? 'base_alta'
+        : a.tipo === 'pousar' || (a.tipo === 'despachar' && noLimite && !a.itens.some((i) => i.papel === 'revisor')) ? 'teto' : 'cobra';
+      assert.equal(doProxima, esperado, `o proxima: ${JSON.stringify(a)} ${JSON.stringify(p.j.sinais)}`);
+      const s = stopDe(amb);
+      assert.equal(s.rc, 0, s.err);
+      const doStop = s.j?.decision === 'block' ? 'cobra' : /parado por base alta/.test(s.j?.systemMessage ?? '') ? 'base_alta' : /contexto no teto/.test(s.j?.systemMessage ?? '') ? 'teto' : `outro: ${JSON.stringify(s.j)}`;
+      assert.equal(doStop, doProxima, `o Stop: ${JSON.stringify(s.j)}`);
+    });
+  }
+}

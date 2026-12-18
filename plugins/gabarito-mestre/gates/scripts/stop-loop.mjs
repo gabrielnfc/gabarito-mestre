@@ -52,6 +52,7 @@ const PENDENCIAS_NO_MOTIVO = 6;
 const COMANDO_APRENDIZADO = 'Feche com `loop.mjs aprendizado <E|A> D --regra <t> --entra-em <a> --gatilho <sessao:seq> --eventos <sessao:seq>` (D também aceita `--fonte <arquivo> --numero <n>`, arquivo versionado, no lugar de --eventos), `loop.mjs aprendizado <E|A> M --regra <t> --entra-em <a> --gatilho <sessao:seq>` (M não leva evidência) ou `loop.mjs aprendizado nada --gatilho <sessao:seq> --motivo <t>`.';
 /** GM-23 REQ-DOC-2 (T0, DOC-2): 1 linha, só o que foi medido com plugin em `--plugin-dir`; a busca do nome no debug ainda é hipótese. */
 const COMO_LIGAR_O_MOD = 'Para ligar o mod: tire `disableAllHooks` e `allowManagedHooksOnly` das settings, saia de `--bare` e `--safe-mode`, reabra o CLI depois de instalar ou atualizar e confira com `claude --debug` (procure `hooks module gabarito-mestre`; a busca ainda não foi medida com o mod instalado).';
+const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao']; // o que ainda anda com a base em `parar`: a mesma lista do `proxima` (loop.mjs, `acaoDoContexto`)
 const PAPEL = { implementador: 'implementador', revisor: 'revisor', correcao: 'correção' };
 const MOTIVO = {
   teto_rodadas: 'teto de rodadas de review',
@@ -475,7 +476,7 @@ function acrescentarAvisos(saida, ctx) {
   if (p === undefined || p.acao === undefined || p.acao.tipo === 'concluir') return saida;
   const msgs = [];
   if (p.noTeto && !p.pousou && p.armado) {
-    msgs.push(`Loop da entrega ${limpo(p.entrega)}: contexto em ${Math.round(p.percent)} % (teto ${p.x} %), é hora de limpar a conversa. Quem limpa é o mod (pouso automático), não o agente: nenhum comando seu é preciso.`);
+    msgs.push(`Loop da entrega ${limpo(p.entrega)}: contexto em ${Math.round(p.percent)} % (teto ${Number(p.x.toFixed(1))} %), é hora de limpar a conversa. Quem limpa é o mod (pouso automático), não o agente: nenhum comando seu é preciso.`);
   }
   const precisaDoLoop = p.pendente || p.noTeto || ['despachar', 'integrar', 'pousar', 'sombra_decide_teto'].includes(p.acao.tipo);
   if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop
@@ -570,24 +571,23 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   let medicao;
   let pendente = false;
   let soAceito = false; // GM-23 T2: pendente só porque o `pousar` foi aceito sem mod (nenhum pedido de /clear medido, D-P13)
-  let noTeto = false;
+  // GM-26 T8 (REQ-TOK-1, REQ-POU-1): o contexto da sessão vem da MESMA leitura do `loop.mjs` (`contextoDaSessao`: limite em tokens, base, conversa suja, base alta); o Stop não lê o arquivo cru.
+  // Sem a leitura (módulo ausente, erro) vale o neutro: sem teto, sem conversa suja, sem base alta; o Stop nunca prende a sessão por falha própria.
+  let ctxSessao = { percent: null, x: xTeto, exigeDecidida: false, baseAlta: null, leituras: [], config: null };
   try {
-    const leituras = [];
-    if (sessaoAtual !== null) {
-      try {
-        const l = dpp.mod.lerLeitura(sessaoAtual, readFileSync(join(raiz, '.harness', 'contexto', `${sessaoAtual}.json`), 'utf8'));
-        if (l !== null) leituras.push(l);
-      } catch { /* sem arquivo: sem leitura */ }
-    }
-    // GM-23 T2 (REQ-POU-1): a MESMA regra do `loop.mjs` (`leiturasDepoisDoClear`): leitura de antes do /clear da própria sessão não vale
-    medicao = { x: xTeto, agoraMs: Date.now(), sessaoAtual, leituras: dpp.mod.leiturasDepoisDoClear(eventos, leituras) };
+    const { contextoDaSessao } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
+    ctxSessao = contextoDaSessao(raiz, sessaoAtual, eventos, Date.now(), xTeto);
+  } catch { /* o neutro acima */ }
+  try {
+    medicao = { x: xTeto, agoraMs: Date.now(), sessaoAtual, leituras: ctxSessao.leituras };
     // GM-15 T35 (r.12, r.9): a regra única `pedidoDeClear` (dist/pouso.js): sem leitura própria não há pedido de /clear (D-P13); o adiado segue pendente.
     pendente = dpx.ok && typeof dpx.mod.pedidoDeClear === 'function' ? dpx.mod.pedidoDeClear(eventos, onboarding, medicao).pendente === true : false;
     // GM-23 T2 (REQ-POU-2, S2/N1, nota A): o `pousar` aceito sem mod também é pendente (a MESMA `pousoAceitoSemMod` do `loop.mjs proxima`). Com ele e 0 vivos o Stop vê
     // `parar sem_pouso` (`podePousar: false`): o ramo de `pendente` abaixo o trata como espera do /clear, sem `block` e sem gravar `loop.parar`.
     if (typeof dpp.mod.pousoAceitoSemMod === 'function' && dpp.mod.pousoAceitoSemMod(eventos, onboarding, medicao) === true) { pendente = true; soAceito = true; }
-    noTeto = dpp.mod.noTeto(medicao) === true;
-  } catch { pendente = false; soAceito = false; noTeto = false; }
+  } catch { pendente = false; soAceito = false; }
+  // `percent` é nulo sem leitura própria fresca (120 s), medindo (`aguardando`) e base sem veredito: desconhecido não é teto (a mesma regra do `proxima`).
+  const noTeto = ctxSessao.percent !== null && ctxSessao.percent >= ctxSessao.x;
   // "Aguardando o pouso do mod" só é verdade com o mod medindo AGORA (leitura fresca: a mesma situação da regra única), com veredito (há fronteira) e sem o mod já
   // ter desistido (`sem_pouso`): fora disso o dono é quem limpa, e a instrução "digite /clear" é a certa.
   let modAtivo = false;
@@ -621,7 +621,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   if (acao?.tipo === 'parar' && acao.motivo === 'diario_invalido') return saidaParaAcao(acao, entrega);
 
   ctx.p = {
-    raiz, entrega, sessao: sessaoAtual, acao, pendente, noTeto, onboarding, armado, x: xTeto,
+    raiz, entrega, sessao: sessaoAtual, acao, pendente, noTeto, onboarding, armado, x: ctxSessao.x,
     percent: percentePropria(dpp, medicao), pousou: pousouNaFronteira(eventos, sessaoAtual), falouLoop: false,
   };
   // Pendência à parte: `parar` por ci_vermelho/teto_rodadas/nao_conseguiu vence o `aprender`, e o `loop.parar` do mod abre pendência `parar`.
@@ -659,6 +659,26 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     return aviso(modAtivo
       ? `Loop da entrega ${limpo(entrega)}: aguardando o pouso do mod (a conversa precisa ser limpa e medida; nada novo é despachado antes)`
       : `Loop da entrega ${limpo(entrega)}: pouso pendente; digite /clear para retomar em conversa limpa (nada novo é despachado antes). ${COMO_LIGAR_O_MOD}`);
+  }
+  // GM-26 T8 (REQ-POU-1): base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): só task nova espera; revisor e correção seguem (a regra de papéis do `proxima`).
+  // Sem eles, o Stop avisa (nunca `block`: não há o que o agente faça agora) com o texto ÚNICO `textoBaseAlta`, o mesmo do `proxima` e do `iniciar`.
+  if (acao.tipo === 'despachar' && ctxSessao.baseAlta?.situacao === 'parar') {
+    const itens = acao.itens.filter((i) => PAPEIS_COM_BASE_ALTA.includes(i?.papel));
+    if (itens.length === 0) {
+      const dlc = await carregar('limite-contexto');
+      const motivo = dlc.ok && ctxSessao.config !== null ? dlc.mod.textoBaseAlta(ctxSessao.baseAlta, ctxSessao.config) : 'a base da conversa é alta demais para o limite';
+      return aviso(`Loop da entrega ${limpo(entrega)}: parado por base alta, nenhuma task nova começa (revisão, correção e integração seguem): ${motivo}`);
+    }
+    acao = { ...acao, itens };
+    ctx.p.acao = acao;
+  }
+  // GM-26 T8 (REQ-POU-1): conversa suja (sem base medida) no limite e sem `conversa.decidida`: o mod só pousa depois do registro, então "aguardando o pouso do mod" seria falso. O comando é o do `pousar`.
+  // O revisor que fecha a fronteira segue sendo pedido (cai no `block` de sempre).
+  if (ctxSessao.exigeDecidida) {
+    const semRevisor = acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor');
+    if (noTeto && semRevisor) {
+      return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto numa conversa suja (sem base medida): antes do pouso, registre o que ela decidiu e ainda não está em arquivo: \`loop.mjs decidido --texto <o que a conversa decidiu>\` (ou \`loop.mjs decidido --nada\`, se não há o que guardar); só depois a conversa é limpa (nada novo é despachado antes)`);
+    }
   }
   // T53 (52 b): no teto de contexto o Stop também não pede despacho novo (revisor segue valendo: ele fecha a fronteira que o pouso espera)
   if (noTeto && acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')) {
