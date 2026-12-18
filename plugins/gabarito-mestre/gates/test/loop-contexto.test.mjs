@@ -719,3 +719,80 @@ describe('r1 MAJOR 4: uma regra só para o arquivo de leitura (lerLeitura), no C
     assert.match(stopDe(amb).j?.systemMessage ?? '', /pouso pendente/);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// GM-26 T10, review r2 (MAJOR 1 e 2; emendas 9 e 10): a parada da base alta só vale com base >= limite, e integração, correção e revisão seguem atrás dela (spec:134, spec:142)
+describe('T10 r2: base alta repetida em parar, a parada só com base >= limite e o que já corre segue', () => {
+  const DOIS = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }];
+  /** T1 concluída (e, conforme `fim`, aprovada, reprovada ou integrada); T3 nova; as DUAS conversas S1 e S2 com base alta; a leitura e a base da S2 dadas. */
+  function cenario(fim, base, leitura) {
+    const amb = ambiente({ plano: planoDe(DOIS) });
+    for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(amb, a);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    ok(amb, ['concluir', 'T1']);
+    if (fim !== 'concluida') {
+      ok(amb, ['iniciar', 'T1', 'revisor']);
+      if (fim === 'reprovada') reprovar(amb, 'T1');
+      else ok(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+      if (fim === 'integrada') ok(amb, ['integrar', 'T1']);
+    }
+    grava(amb, relogioDe(), [['S1', 'contexto.base_alta', ALTA], ['S2', 'contexto.base_alta', ALTA]]);
+    gravarContexto(amb, 'S2', { tokens: leitura, janela: 200_000 });
+    gravarBase(amb, 'S2', base, 200_000);
+    return amb;
+  }
+  const rotulo = (a) => (a.itens ?? a.tasks ?? []).map((i) => (i.task ? `${i.task} ${i.papel}` : i)).join(',');
+
+  test('base-abaixo-do-limite-pousa: base 140 mil < limite 150 mil < leitura 160 mil ⇒ proxima segue pousar (a conversa nova nasce abaixo do limite)', () => {
+    const amb = cenario('integrada', 140_000, 160_000);
+    const a = acaoDe(amb, 'S2');
+    assert.equal(a.tipo, 'pousar', JSON.stringify(a));
+  });
+
+  test('base-abaixo-do-limite-com-correcao-pousa: correção pendente, base < limite < leitura ⇒ proxima pousar e iniciar da correção recusa o limite (o pouso resolve)', () => {
+    const amb = cenario('reprovada', 140_000, 160_000);
+    assert.equal(acaoDe(amb, 'S2').tipo, 'pousar');
+    const r = amb.cli(['iniciar', 'T1', 'correcao', '--sessao', 'S2']);
+    assert.equal(r.j?.erro, 'contexto_acima_do_limite', r.out + r.err);
+  });
+
+  test('base-no-limite-integrar-segue: integração pendente, base >= limite ⇒ proxima integrar, não a parada', () => {
+    for (const [base, leitura] of [[150_000, 150_000], [170_000, 170_000], [170_000, 199_000]]) {
+      const amb = cenario('aprovada', base, leitura);
+      const a = acaoDe(amb, 'S2');
+      assert.equal(a.tipo, 'integrar', `base ${base} leitura ${leitura}: ${JSON.stringify(a)}`);
+      assert.deepEqual(a.tasks, ['T1']);
+    }
+  });
+
+  test('base-no-limite-correcao-segue: correção pendente, base >= limite ⇒ proxima despacha só a correção e iniciar a aceita', () => {
+    for (const [base, leitura] of [[150_000, 150_000], [170_000, 170_000]]) {
+      const amb = cenario('reprovada', base, leitura);
+      const a = acaoDe(amb, 'S2');
+      assert.equal(a.tipo, 'despachar', `base ${base}: ${JSON.stringify(a)}`);
+      assert.equal(rotulo(a), 'T1 correcao', 'a T3 nova ficou de fora');
+      const r = amb.cli(['iniciar', 'T1', 'correcao', '--sessao', 'S2']);
+      assert.equal(r.rc, 0, `base ${base}: ${r.out}${r.err}`);
+    }
+  });
+
+  test('base-no-limite-revisor-segue: revisão pendente, base >= limite ⇒ proxima despacha o revisor e iniciar o aceita', () => {
+    const amb = cenario('concluida', 170_000, 170_000);
+    const a = acaoDe(amb, 'S2');
+    assert.equal(rotulo(a), 'T1 revisor', JSON.stringify(a));
+    const r = amb.cli(['iniciar', 'T1', 'revisor', '--sessao', 'S2']);
+    assert.equal(r.rc, 0, `${r.out}${r.err}`);
+  });
+
+  test('base-no-limite-sem-nada-pendente-para: só task nova sobra, base >= limite ⇒ parar contexto_base_alto (a parada de antes continua)', () => {
+    const a = acaoDe(cenario('integrada', 170_000, 170_000), 'S2');
+    assert.equal(a.tipo, 'parar', JSON.stringify(a));
+    assert.equal(a.motivo, 'contexto_base_alto');
+  });
+
+  test('base-no-limite-implementador-recusa: com a correção andando, a task nova segue recusada com contexto_base_alto', () => {
+    const amb = cenario('reprovada', 170_000, 170_000);
+    const r = amb.cli(['iniciar', 'T3', 'implementador', '--sessao', 'S2']);
+    assert.equal(r.j?.erro, 'contexto_base_alto', r.out + r.err);
+  });
+});

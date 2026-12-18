@@ -2958,3 +2958,70 @@ test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra 
     });
   }
 }
+
+/**
+ * GM-26 T10, review r2 MAJOR 2 (emenda 10): com a base alta em `parar` o Stop REAL dá a mesma ação do `proxima` REAL, também com leitura acima do limite e base abaixo ou acima dele,
+ * com integração, correção e revisão pendentes. A regra mora no `loop.mjs` (`baseNoLimite`, `itensComBaseAlta`); o Stop não tem cópia.
+ */
+{
+  const DOIS = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }];
+  const J = 200_000;
+  const stopDe = (amb) => {
+    const r = spawnSync(process.execPath, [SCRIPT], { cwd: amb.dir, input: JSON.stringify({ session_id: 'S2', cwd: amb.dir, background_tasks: [] }), encoding: 'utf8', env: { ...amb.env, CLAUDE_PROJECT_DIR: amb.dir } });
+    let j = null;
+    try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
+    return { rc: r.status, j, err: r.stderr };
+  };
+  const cenario = (fim, base, leitura) => {
+    const amb = ambiente({ config: CONFIG_PADRAO, plano: planoDe(DOIS) });
+    const ok = (a) => { const r = amb.cli(a); assert.equal(r.rc, 0, `${a.join(' ')} ${r.out}${r.err}`); };
+    for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(a);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    ok(['concluir', 'T1']);
+    if (fim !== 'concluida') {
+      ok(['iniciar', 'T1', 'revisor']);
+      if (fim === 'reprovada') {
+        mkdirSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito'), { recursive: true });
+        writeFileSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n');
+        ok(['veredito', 'T1', 'REPROVADO', '1', '0', '1']);
+        amb.fechar();
+      } else ok(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+      if (fim === 'integrada') ok(['integrar', 'T1']);
+    }
+    gravaNoDiario(amb, relogioDe(), ['S1', 'S2'].map((s) => [s, 'contexto.base_alta', BASE_ALTA]));
+    gravarContextoAmb(amb, 'S2', { tokens: leitura, janela: J });
+    gravarBaseAmb(amb, 'S2', base, J);
+    return amb;
+  };
+  // [nome, fim, base, leitura, o que o proxima e o Stop dizem]
+  const LINHAS = [
+    ['integrada, base 140 mil < limite < leitura 160 mil', 'integrada', 140_000, 160_000, 'pousar'],
+    ['reprovada, base 140 mil < limite < leitura 160 mil', 'reprovada', 140_000, 160_000, 'pousar'],
+    ['integrada, base 170 mil >= limite', 'integrada', 170_000, 170_000, 'base_alta'],
+    ['aprovada sem integrar, base 170 mil >= limite', 'aprovada', 170_000, 170_000, 'integrar'],
+    ['aprovada sem integrar, base 150 mil = limite', 'aprovada', 150_000, 150_000, 'integrar'],
+    ['reprovada, base 170 mil >= limite', 'reprovada', 170_000, 170_000, 'correcao'],
+    ['concluida (revisor), base 170 mil >= limite', 'concluida', 170_000, 170_000, 'revisor'],
+  ];
+  for (const [nome, fim, base, leitura, esperado] of LINHAS) {
+    test(`stop-igual-ao-proxima-base-alta: ${nome} ⇒ ${esperado}`, () => {
+      const amb = cenario(fim, base, leitura);
+      const p = amb.cli(['proxima', '--sessao', 'S2', '--vivos', '0']);
+      assert.equal(p.rc, 0, p.out + p.err);
+      const a = p.j.acao;
+      const doProxima = a.tipo === 'pousar' ? 'pousar'
+        : a.tipo === 'parar' && a.motivo === 'contexto_base_alto' ? 'base_alta'
+        : a.tipo === 'integrar' ? 'integrar'
+        : a.tipo === 'despachar' ? a.itens.map((i) => i.papel).join(',') : `outro: ${JSON.stringify(a)}`;
+      assert.equal(doProxima, esperado, `o proxima: ${JSON.stringify(a)}`);
+      const s = stopDe(amb);
+      assert.equal(s.rc, 0, s.err);
+      const msg = s.j?.systemMessage ?? '';
+      const doStop = /parado por base alta/.test(msg) ? 'base_alta'
+        : /contexto no teto/.test(msg) ? 'pousar'
+        : s.j?.decision === 'block' ? (/integr/i.test(s.j.reason ?? '') ? 'integrar' : /revis/i.test(s.j.reason ?? '') && !/corre/i.test(s.j.reason ?? '') ? 'revisor' : /corre/i.test(s.j.reason ?? '') ? 'correcao' : `block: ${s.j.reason}`)
+        : `outro: ${JSON.stringify(s.j)}`;
+      assert.equal(doStop, doProxima, `o Stop: ${JSON.stringify(s.j)}`);
+    });
+  }
+}

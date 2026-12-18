@@ -665,13 +665,14 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   // Sem eles, o Stop avisa (nunca `block`: não há o que o agente faça agora) com o texto ÚNICO `textoBaseAlta`, o mesmo do `proxima` e do `iniciar`.
   if (acao.tipo === 'despachar' && ctxSessao.baseAlta?.situacao === 'parar') {
     const itens = loopMjs.itensComBaseAlta(acao.itens); // a MESMA regra do `proxima` (loop.mjs, uma função só)
-    if (itens.length === 0) {
+    // Base < limite com a leitura no limite: o `proxima` diz `pousar` (a conversa nova nasce abaixo do limite), então o Stop segue para o aviso do teto, não para a parada (`loopMjs.baseNoLimite`, a mesma regra).
+    const pousaEmVezDeParar = itens.length === 0 && noTeto && !loopMjs.baseNoLimite(ctxSessao.baseAlta);
+    if (itens.length === 0 && !pousaEmVezDeParar) {
       const dlc = await carregar('limite-contexto');
       const motivo = dlc.ok && ctxSessao.config !== null ? dlc.mod.textoBaseAlta(ctxSessao.baseAlta, ctxSessao.config) : 'a base da conversa é alta demais para o limite';
       return aviso(`Loop da entrega ${limpo(entrega)}: parado por base alta, nenhuma task nova começa (revisão, correção e integração seguem): ${motivo}`);
     }
-    acao = { ...acao, itens };
-    ctx.p.acao = acao;
+    if (!pousaEmVezDeParar) { acao = { ...acao, itens }; ctx.p.acao = acao; }
   }
   // GM-26 T8 (REQ-POU-1): conversa suja (sem base medida) no limite e sem `conversa.decidida`: o mod só pousa depois do registro, então "aguardando o pouso do mod" seria falso. O comando é o do `pousar`.
   // O revisor que fecha a fronteira segue sendo pedido (cai no `block` de sempre).
@@ -682,7 +683,9 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     }
   }
   // T53 (52 b): no teto de contexto o Stop também não pede despacho novo (revisor segue valendo: ele fecha a fronteira que o pouso espera)
-  if (noTeto && acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')) {
+  // Base alta em `parar` com base >= limite: o pouso não resolve, então a correção que já corre segue (a regra do `iniciar` e do `proxima`, `baseNoLimite`).
+  const baseAltaSegue = ctxSessao.baseAlta?.situacao === 'parar' && loopMjs.baseNoLimite(ctxSessao.baseAlta);
+  if (noTeto && !baseAltaSegue && acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')) {
     return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto, aguardando o pouso do mod (nada novo é despachado antes)`);
   }
   // GM-15 T39 (MAJOR-1 do review final, REQ-AUT-1, emendas 22 e 24): task no teto que a SOMBRA decide (a regra única `sombraDecideOTeto`, a do `proxima`, do lote e do painel:
@@ -700,7 +703,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
 
   // REQ-STP-3 (#45): com pouso pendente ou contexto no teto o Stop não pede a Sombra (o mod nega o `Agent`); aviso, sem contador (a conversa precisa de /clear, não de despacho).
   const semProgressoSoAviso = (d) => d.tipo === 'aviso' && (d.motivo === 'pouso_pendente' || d.motivo === 'no_teto');
-  const decisaoDoPouso = dst.mod.stopPodeBloquear(acao, { pendente, noTeto });
+  const decisaoDoPouso = dst.mod.stopPodeBloquear(acao, { pendente, noTeto: noTeto && !baseAltaSegue });
   if (semProgressoSoAviso(decisaoDoPouso)) {
     return aviso(decisaoDoPouso.motivo === 'pouso_pendente'
       ? `Loop da entrega ${limpo(entrega)}: pouso pendente; a liberação pela Sombra fica para depois do /clear (nada novo é despachado antes)`

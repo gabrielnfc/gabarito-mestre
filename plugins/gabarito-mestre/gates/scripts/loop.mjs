@@ -1676,7 +1676,9 @@ function barrarSePousoPendente(c, papel) {
   if (papel === 'implementador' && ctx.baseAlta?.situacao === 'parar') {
     throw new Falha('contexto_base_alto', `a conversa seguinte repetiu a base alta, sem task entre elas: ${textoBaseAlta(ctx.baseAlta, ctx.config)}; revisor, correção e integração seguem; nada foi gravado`);
   }
-  if (papel !== 'revisor' && noTeto(medicao)) {
+  // Base alta em `parar` com base >= limite: o pouso não resolve (a conversa seguinte repete a base), então a correção e a revisão que já correm seguem (spec:134 e :142); abaixo do limite o pouso resolve e a recusa vale.
+  const correcaoSegue = papel === 'correcao' && ctx.baseAlta?.situacao === 'parar' && baseNoLimite(ctx.baseAlta);
+  if (papel !== 'revisor' && !correcaoSegue && noTeto(medicao)) {
     throw new Falha('contexto_acima_do_limite', `o contexto desta conversa está no limite ou acima dele: só o revisor inicia agora (papel ${papel}); pouse e limpe a conversa, depois consulte \`proxima\`; nada foi gravado`);
   }
   return c.sessaoDoContexto === undefined ? ['iniciar sem --sessao nem CLAUDE_CODE_SESSION_ID: o contexto da conversa não foi conferido; vale só o pouso pelo diário'] : [];
@@ -1695,19 +1697,33 @@ export function itensComBaseAlta(itens) {
 }
 
 /**
+ * GM-26 T10 (emenda 10, REQ-POU-1): a base alta em `parar` só PARA quando a base já está no limite ou acima (`base >= limite`): a conversa nova nasceria acima dele, então pousar de novo não resolve.
+ * Com a base abaixo do limite o pouso resolve e segue valendo. É a regra do `proxima`, do `iniciar` e do Stop (nenhuma tem cópia). Pura.
+ */
+export function baseNoLimite(b) {
+  return typeof b?.base === 'number' && typeof b?.limite === 'number' && b.base >= b.limite;
+}
+
+/**
  * GM-26 T5 (REQ-POU-1): a ação do núcleo vista pelo contexto da sessão.
  *  - `pousar` com conversa suja sem `conversa.decidida` ⇒ `{pousar, antes: 'decidido'}` (o registro vem antes do `/clear`);
- *  - base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): `pousar` vira a parada (pousar de novo não resolve); `despachar` fica só com revisor e correção (o que já está em andamento termina); sem nenhum,
+ *  - base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): `despachar` fica só com revisor e correção (o que já está em andamento termina); sem nenhum,
  *    `{parar, motivo: 'contexto_base_alto', base, limite, janela, compoe}`, SEM gravar `loop.parar` (a ação é calculada; nada vira estado).
+ *    `pousar` só vira a parada com `base >= limite` (`baseNoLimite`) e, antes, o que corre segue: `semTeto()` é a ação do núcleo sem a leitura no limite; `integrar` e o revisor e a correção dela passam (spec:142).
+ *    Com `base < limite` o `pousar` segue como veio (a conversa nova nasce abaixo do limite).
  * Qualquer outra ação passa como veio. Pura.
  */
-function acaoDoContexto(acao, ctx) {
+function acaoDoContexto(acao, ctx, semTeto = () => acao) {
   if (acao.tipo === 'pousar' && ctx.exigeDecidida) return { tipo: 'pousar', antes: 'decidido' };
   const b = ctx.baseAlta;
   if (b === null || b.situacao !== 'parar' || (acao.tipo !== 'despachar' && acao.tipo !== 'pousar')) return acao;
-  // `pousar` com a base alta repetida: pousar de novo não muda a base (a conversa seguinte repete), então segue a mesma parada do `despachar` sem revisor nem correção.
-  const itens = acao.tipo === 'despachar' ? itensComBaseAlta(acao.itens) : [];
-  if (itens.length > 0) return { ...acao, itens };
+  // `pousar` com base < limite: o pouso resolve (a conversa nova nasce abaixo do limite), a ação segue como veio.
+  if (acao.tipo === 'pousar' && !baseNoLimite(b)) return acao;
+  // `pousar` com base >= limite: pousar de novo não muda a base, mas integração, correção e revisão pendentes seguem (spec:142): o que o núcleo faria SEM a leitura no limite vem antes da parada.
+  const sem = acao.tipo === 'pousar' ? semTeto() : acao;
+  if (sem.tipo === 'integrar') return sem;
+  const itens = sem.tipo === 'despachar' ? itensComBaseAlta(sem.itens) : [];
+  if (itens.length > 0) return { ...sem, itens };
   return { tipo: 'parar', motivo: 'contexto_base_alto', base: b.base, limite: b.limite, janela: b.janela, compoe: COMPOE_A_BASE, saida: textoBaseAlta(b, ctx.config) };
 }
 
@@ -1737,7 +1753,10 @@ function proxima(c, plano, flags) {
   const acaoNucleo = acaoDespachavel(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito }, leiturasOutras(c.raiz, plano), aviso,
     (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, aviso));
   const acaoDoPouso = (clear.adiado || aceito) && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: clear.adiado ? 'pouso_adiado' : 'pouso_pendente' } : acaoNucleo;
-  const acao = acaoDoContexto(acaoDoPouso, ctx);
+  // A ação do núcleo sem a leitura no limite (`percent` nulo, sem pouso pendente): só a base alta em `parar` a pede (pouso pendente barra tudo: a ação fica a do pouso), para não esconder integrar, correção e revisão atrás do `pousar`.
+  const semTeto = () => clear.pendente ? acaoDoPouso : acaoDespachavel(plano, eventos, { ...sinais, percent: null, politica: pol.politica, pousoPendente: false }, leiturasOutras(c.raiz, plano), [],
+    (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, []));
+  const acao = acaoDoContexto(acaoDoPouso, ctx, semTeto);
   if (acao.tipo === 'parar' && acao.motivo === 'diario_invalido') {
     throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)', { acao, sinais });
   }
