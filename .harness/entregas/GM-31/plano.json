@@ -78,13 +78,14 @@
     "plugins/gabarito-mestre/gates/test/loop.test.ts",
     "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
     "plugins/gabarito-mestre/gates/test/depende.test.ts",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t3.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t3.json",
+    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs"
    ],
    "reqs": [
     "REQ-FIL-1",
     "REQ-SOM-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/loop.test.ts test/perguntas.test.ts test/depende.test.ts && (cd .. && bash scripts/test/mod-test.sh)",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/loop.test.ts test/perguntas.test.ts test/depende.test.ts test/stop-loop.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t3.json"
   },
   {
@@ -104,12 +105,13 @@
     "plugins/gabarito-mestre/gates/test/_loop-cli-helpers.mjs",
     "plugins/gabarito-mestre/gates/test/_adaptador-helpers.mjs",
     "plugins/gabarito-mestre/hooks/test/guarda-corpus-e2e.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t4.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t4.json",
+    "plugins/gabarito-mestre/gates/test/formas.test.ts"
    ],
    "reqs": [
     "REQ-SES-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/vaga.test.mjs test/gate-task.test.mjs test/loop-cli.test.mjs test/guarda-adaptador.test.mjs && node --test ../hooks/test/guarda-corpus-e2e.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/vaga.test.mjs test/formas.test.ts test/gate-task.test.mjs test/loop-cli.test.mjs test/guarda-adaptador.test.mjs && node --test ../hooks/test/guarda-corpus-e2e.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t4.json"
   },
   {
