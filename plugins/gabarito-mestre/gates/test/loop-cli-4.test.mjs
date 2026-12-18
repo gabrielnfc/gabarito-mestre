@@ -211,19 +211,31 @@ describe('T36: a Sombra libera o teto', () => {
   });
 
   // GM-14 T39 (emenda 16): `libera` ausente ou falso na decisão vigente é a Sombra dizendo não, com motivo próprio (rc 1, nada gravado)
-  for (const [nome, extra] of [['liberar-libera-false-sombra-nao-liberou', { libera: false }], ['liberar-libera-ausente-sombra-nao-liberou', {}]]) {
-    test(nome, () => {
-      const amb = ambReq();
-      comLibera(amb);
-      aoTeto(amb);
-      const h = sombraDecide(amb, 'T1', extra);
-      // GM-23 T3 (S16): a decisão `libera: false` na consulta de liberação já é o freio `sombra_recusou` (a regra única `freioDaLiberacao`, que vem antes); `libera` ausente segue `sombra_nao_liberou`
-      const r = recusa(amb, 'T1', h, extra.libera === false ? 'sombra_recusou' : 'sombra_nao_liberou');
-      assert.match(r.j.mensagem, extra.libera === false ? /Sombra recusou a liberação/ : /libera ausente/);
-      assert.ok(achadosNoLugar(amb), 'achados no lugar');
-      assert.deepEqual(estadoT(amb), { estado: 'no_teto', rodada: 2 });
-    });
-  }
+  test('liberar-libera-false-sombra-nao-liberou', () => {
+    const amb = ambReq();
+    comLibera(amb);
+    aoTeto(amb);
+    const h = sombraDecide(amb, 'T1', { libera: false });
+    // GM-23 T3 (S16): a decisão `libera: false` na consulta de liberação já é o freio `sombra_recusou` (a regra única `freioDaLiberacao`, que vem antes)
+    const r = recusa(amb, 'T1', h, 'sombra_recusou');
+    assert.match(r.j.mensagem, /Sombra recusou a liberação/);
+    assert.ok(achadosNoLugar(amb), 'achados no lugar');
+    assert.deepEqual(estadoT(amb), { estado: 'no_teto', rodada: 2 });
+  });
+
+  // GM-26 T3: `registrar` já não grava decisão de liberação sem `libera`; a defesa de `liberar` contra um diário antigo (2.7.0) é provada com a decisão gravada direto
+  test('liberar-libera-ausente-sombra-nao-liberou', () => {
+    const amb = ambReq();
+    comLibera(amb);
+    aoTeto(amb);
+    const h = hashT(amb);
+    forja(amb, 'forja', 'sombra.consulta', { pergunta_hash: h, task: 'T1' });
+    forja(amb, 'forja', 'decisao.sombra', { pergunta_hash: h, task: 'T1', resposta: 'r', arquivo: arquivosDaDecisao(amb, h), pergunta_enviesada: false, fontes: ['s:1'] });
+    const r = recusa(amb, 'T1', h, 'sombra_nao_liberou');
+    assert.match(r.j.mensagem, /libera ausente/);
+    assert.ok(achadosNoLugar(amb), 'achados no lugar');
+    assert.deepEqual(estadoT(amb), { estado: 'no_teto', rodada: 2 });
+  });
 
   // GM-23 T6 (N2): a emenda aprovada da âncora `task:T1` (task sem `reqs`) versiona o hash da liberação; a de outra task não
   test('hash-liberacao-emenda-task: emenda aprovada task:T1 muda o hash da liberação da T1; a de task:T3 e a aberta não', () => {

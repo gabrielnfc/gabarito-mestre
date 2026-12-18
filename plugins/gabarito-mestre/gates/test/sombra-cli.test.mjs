@@ -51,7 +51,7 @@ const PLANO = {
   tasks: [
     { id: 'T1', deps: [], arquivos: ['src/a.txt'], reqs: ['REQ-A-1', 'REQ-A-2'], mutacoes: 'MUT-NAO-VAZA', teste_afetado: 'TESTE-NAO-VAZA' },
     { id: 'T2', deps: [], arquivos: ['src/b.txt'] },
-    { id: 'T3', deps: [], arquivos: ['src/c.txt'], reqs: ['REQ-Z-1'] },
+    { id: 'T3', titulo: 'Terceira', deps: [], arquivos: ['src/c.txt'], reqs: ['REQ-Z-1'] },
   ],
 };
 
@@ -278,14 +278,13 @@ describe('perguntar', () => {
     const a = perguntar(r.raiz, 'x?', ['--req', 'REQ-A-9']);
     assert.equal(a.out.erro, 'req_fora_da_spec');
     assert.ok(a.out.mensagem.includes('REQ-A-9'));
-    const b = perguntar(r.raiz, 'x?', ['--task', 'T3']);
-    assert.equal(b.out.erro, 'req_fora_da_spec');
-    assert.ok(b.out.mensagem.includes('REQ-Z-1'), 'cita o req da task sem trecho');
+    const b = perguntar(r.raiz, 'x?', ['--task', 'T3']); // GM-26 T3 (REQ-SOM-1): task sem trecho avisa em vez de recusar
+    assert.equal(b.out.erro, undefined);
+    assert.deepEqual(b.out.aviso, ['REQ-Z-1']);
     const c = perguntar(r.raiz, 'x?', ['--task', 'T9']);
     assert.equal(c.out.erro, 'task_fora_do_plano');
-    assert.equal(a.rc + b.rc + c.rc, 3);
-    assert.deepEqual(eventosDe(r), []);
-    assert.deepEqual(arquivosSombra(r), []);
+    assert.equal(a.rc + b.rc + c.rc, 2);
+    assert.equal(dosTipo(r, 'sombra.consulta').length, 1, 'só a task grava consulta');
   });
 
   test('req-a-1-nao-casa-req-a-10', () => {
@@ -1381,5 +1380,139 @@ describe('GM-23 T6: âncora task:<id> (task T2 do PLANO não tem `reqs`)', () =>
     assert.match(brief, /Esta âncora \(task:T2\) já teve 2 propostas do orquestrador rejeitadas/);
     assert.equal(brief.includes('undefined'), false);
     assert.deepEqual(quemRedigeNaAncora(projetarEmendas(eventosDe(r)), 'task:T2'), { quem: 'sombra', rejeicoes: 2 });
+  });
+});
+
+// ───────────────────────────────────────────────────────────── GM-26 T3 (REQ-SOM-1): Sombra sem beco
+
+describe('GM-26 T3: sem beco', () => {
+  const SPEC_LISTA = ['# Spec', '', '- **REQ-A-1 Limite.** texto do REQ A1 em lista', '  - subitem', '', '- **REQ-A-2 Outro.** texto do REQ A2', ''].join('\n');
+  const liberacao = (r, task = 'T1') => rodar(r.raiz, ['perguntar', '--task', task, '--libera-teto', '--entrega', 'GM-10']);
+  const aoTeto = (r, task = 'T1') => {
+    evento(r, 'loop', 'task.iniciada', { task, papel: 'implementador' });
+    evento(r, 'loop', 'task.concluida', { task });
+    evento(r, 'loop', 'review.veredito', { task, veredito: 'REPROVADO', rodada: 1, blocker: 1, major: 0 });
+    evento(r, 'loop', 'task.iniciada', { task, papel: 'correcao' });
+    evento(r, 'loop', 'task.concluida', { task });
+    evento(r, 'loop', 'review.veredito', { task, veredito: 'REPROVADO', rodada: 2, blocker: 1, major: 0 });
+  };
+
+  test('trecho-item-de-lista-no-brief', () => {
+    const r = novoRepo({ spec: SPEC_LISTA });
+    const { rc, out } = perguntar(r.raiz, 'Qual o limite?');
+    assert.equal(rc, 0, JSON.stringify(out));
+    const brief = readFileSync(join(r.raiz, out.brief), 'utf8');
+    assert.ok(brief.includes('texto do REQ A1 em lista') && brief.includes('subitem'));
+    assert.ok(!brief.includes('texto do REQ A2'));
+  });
+
+  test('registrar-exige-libera', () => {
+    const r = novoRepo();
+    aoTeto(r);
+    const p = liberacao(r);
+    assert.equal(p.rc, 0, JSON.stringify(p.out));
+    const antes = eventosDe(r).length;
+    const a = registrar(r, p.out.hash, BOA);
+    assert.equal(a.rc, 1, JSON.stringify(a.out));
+    assert.equal(a.out.erro, 'resposta_invalida');
+    assert.match(a.out.mensagem, /libera/u);
+    assert.equal(eventosDe(r).length, antes, 'nenhum evento');
+    assert.deepEqual(dosTipo(r, 'decisao.sombra'), []);
+    // pergunta comum segue sem libera
+    const q = perguntar(r.raiz, 'Qual o limite?');
+    assert.equal(registrar(r, q.out.hash, BOA).rc, 0);
+  });
+
+  // GM-26 T3 r2 (MINOR 2): decisão de liberação gravada na 2.7.0 sem `libera` volta do cache COM o aviso da falta e da saída; com `libera` não avisa
+  test('cache-liberacao-sem-libera-avisa', () => {
+    const r = novoRepo();
+    aoTeto(r);
+    const p = liberacao(r);
+    assert.equal(p.rc, 0, JSON.stringify(p.out));
+    evento(r, 'forja', 'decisao.sombra', { pergunta_hash: p.out.hash, task: 'T1', resposta: 'r', arquivo: '.harness/entregas/GM-10/sombra/x.resposta.md', pergunta_enviesada: false, fontes: ['s:1'] });
+    const antes = eventosDe(r).length;
+    const c = liberacao(r);
+    assert.equal(c.rc, 0, JSON.stringify(c.out));
+    assert.equal(c.out.cache, true);
+    assert.match(c.out.aviso_libera, /não tem `libera`/u);
+    assert.match(c.out.aviso_libera, /registrar/u);
+    assert.match(c.out.aviso_libera, /o dono libera/u);
+    assert.equal(eventosDe(r).length, antes, 'o aviso não grava nada');
+    // a saída dita no aviso funciona: novo registrar com libera (`substitui` a antiga) e o aviso some
+    const forjada = dosTipo(r, 'decisao.sombra')[0];
+    assert.equal(registrar(r, p.out.hash, { ...BOA, libera: true, substitui: { sessao: forjada.sessao, seq: forjada.seq } }).rc, 0);
+    const d = liberacao(r);
+    assert.equal(d.out.cache, true);
+    assert.equal(d.out.aviso_libera, undefined);
+    // pergunta que não é de liberação nunca recebe o aviso (decisão sem `libera` é o normal dela)
+    const q = perguntar(r.raiz, 'Qual o limite?');
+    assert.equal(registrar(r, q.out.hash, BOA).rc, 0);
+    const qc = perguntar(r.raiz, 'Qual o limite?');
+    assert.equal(qc.out.cache, true);
+    assert.equal(qc.out.aviso_libera, undefined);
+  });
+
+  // GM-26 T3 r2 (MINOR 3): o aviso de REQ sem trecho também sai nos retornos `pendente` e `cache`, na pergunta de task e na de liberação
+  test('aviso-sem-trecho-nos-retornos-pendente-e-cache', () => {
+    const r = novoRepo();
+    const a = perguntar(r.raiz, 'x?', ['--task', 'T3']);
+    assert.deepEqual(a.out.aviso, ['REQ-Z-1']);
+    const b = perguntar(r.raiz, 'x?', ['--task', 'T3']);
+    assert.equal(b.out.pendente, true);
+    assert.deepEqual(b.out.aviso, ['REQ-Z-1']);
+    assert.equal(registrar(r, a.out.hash, BOA).rc, 0);
+    const c = perguntar(r.raiz, 'x?', ['--task', 'T3']);
+    assert.equal(c.out.cache, true);
+    assert.deepEqual(c.out.aviso, ['REQ-Z-1']);
+    // liberação da task com REQ sem trecho
+    aoTeto(r, 'T3');
+    const l1 = liberacao(r, 'T3');
+    assert.deepEqual(l1.out.aviso, ['REQ-Z-1']);
+    const l2 = liberacao(r, 'T3');
+    assert.equal(l2.out.pendente, true);
+    assert.deepEqual(l2.out.aviso, ['REQ-Z-1']);
+    assert.equal(registrar(r, l1.out.hash, { ...BOA, libera: true }).rc, 0);
+    const l3 = liberacao(r, 'T3');
+    assert.equal(l3.out.cache, true);
+    assert.deepEqual(l3.out.aviso, ['REQ-Z-1']);
+  });
+
+  test('registrar-libera-false-aceita', () => {
+    const r = novoRepo();
+    aoTeto(r);
+    const p = liberacao(r);
+    const a = registrar(r, p.out.hash, { ...BOA, libera: false });
+    assert.equal(a.rc, 0, JSON.stringify(a.out));
+    assert.equal(dosTipo(r, 'decisao.sombra')[0].dados.libera, false);
+  });
+
+  test('liberacao-sem-req-na-spec', () => {
+    const r = novoRepo();
+    aoTeto(r, 'T3'); // REQ-Z-1 não está na spec
+    const { rc, out } = liberacao(r, 'T3');
+    assert.equal(rc, 0, JSON.stringify(out));
+    assert.deepEqual(out.aviso, ['REQ-Z-1']);
+    assert.match(readFileSync(join(r.raiz, out.brief), 'utf8'), /## Sem trecho na spec\n[\s\S]*REQ-Z-1/u);
+  });
+
+  test('pergunta-de-task-sem-req-na-spec', () => {
+    const r = novoRepo();
+    const { rc, out } = perguntar(r.raiz, 'x?', ['--task', 'T3']);
+    assert.equal(rc, 0, JSON.stringify(out));
+    assert.deepEqual(out.aviso, ['REQ-Z-1']);
+    const brief = readFileSync(join(r.raiz, out.brief), 'utf8');
+    assert.match(brief, /- id: T3/u);
+    assert.match(brief, /- titulo: Terceira/u);
+    assert.match(brief, /- deps: \(nenhuma\)/u);
+    assert.match(brief, /- arquivos: src\/c\.txt/u);
+    assert.match(brief, /- reqs: REQ-Z-1/u);
+    assert.match(brief, /## Sem trecho na spec\n\n- REQ-Z-1/u);
+    // task com todos os REQ achados: sem aviso
+    const ok = perguntar(r.raiz, 'y?', ['--task', 'T1']);
+    assert.equal(ok.out.aviso, undefined);
+  });
+
+  test('agente-exige-libera', () => {
+    assert.match(readFileSync(AGENTE, 'utf8'), /pergunta de liberação de teto, `libera` \(true ou false\) é obrigatório/u);
   });
 });

@@ -24,6 +24,8 @@ const AUTOMATICOS                      = new Set([
   'sessao.inicio', 'sessao.pouso', 'sessao.pouso.tentativa', 'sessao.retomada',
   // GM-15 (T1): o encerramento é medido pelo `medir` e o uso da autonomia é gravado pela guarda; ninguém os escreve à mão.
   'entrega.encerrada', 'guarda.autonomia_usada',
+  // GM-26 T1: o `despacho.negado` e o `contexto.base_alta` saem do CLI e do mod, sem ninguém escrever à mão.
+  'despacho.negado', 'contexto.base_alta',
 ]);
 
 /** Tabela fechada de origem; `dono.mensagem` e tipo fora dela ⇒ `null` (não aparecem). */
@@ -48,7 +50,8 @@ export function origemDe(ev        )                {
     return dados !== null && typeof dados === 'object' && (dados                           ).via === 'dono' ? VOCE : AUTOMATICO;
   }
   if (AUTOMATICOS.has(tipo)) return AUTOMATICO;
-  if (tipo === 'nota' || tipo === 'decisao.sombra' || tipo === 'spec.aplicada') return ORQUESTRADOR;
+  // GM-26 T1: `conversa.decidida` é gravada pelo orquestrador (`loop.mjs decidido`).
+  if (tipo === 'nota' || tipo === 'decisao.sombra' || tipo === 'spec.aplicada' || tipo === 'conversa.decidida') return ORQUESTRADOR;
   if (tipo === 'spec.aprovada') return VOCE;
   if (tipo === 'dono.resposta') {
     // Só a forma por opção tem rótulo; digitada (`{sha256, chars}`) e qualquer forma inválida não têm origem exibível (falha fechada).

@@ -28,6 +28,6 @@ Devolva UM objeto JSON, no formato do `resposta.json` de `sombra.mjs registrar`:
 }
 ```
 
-`fontes` (lista não vazia de textos não vazios) ou `medicao`, exceto com `fora_da_regra: true`. Omita o campo que não se aplica; não invente fonte.
+`fontes` (lista não vazia de textos não vazios) ou `medicao`, exceto com `fora_da_regra: true`. Omita o campo que não se aplica; não invente fonte. Na pergunta de liberação de teto, `libera` (true ou false) é obrigatório.
 
 Limite declarado: o orquestrador transcreve a sua resposta para `resposta.json`, e `registrar` confia nessa transcrição; a hipótese dele não passa pela guarda nesse passo.

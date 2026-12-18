@@ -41,12 +41,13 @@ import { handbacksDoDiario, validarPacote, validarStdinAgentes, usoDoTranscript 
 import { fusoValido } from '../dist/painel-hora.js';
 import { paraTexto } from '../dist/painel-texto.js';
 import { lerX } from '../dist/pouso.js';
+import { textoBaseAlta } from '../dist/limite-contexto.js';
 import { sessoesDeRetomada } from '../dist/pouso-pendente.js';
 import { avisoDePlanoAberto, encerramentoDe, idDaBranch, trilhaDe } from '../dist/trilha.js';
 import { proximaEntrega } from '../dist/depende.js';
 import { branchesDe, cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
 import { temOnboarding } from './cartao-sessao.mjs';
-import { carregarPlano, checkoutDaSessao, configDoLote, contexto, lerDiarioEstrito, lerSpec, lerSpecs, leiturasOutras, medicaoDoPouso } from './loop.mjs';
+import { carregarPlano, checkoutDaSessao, configDoLote, contexto, contextoDaSessao, lerDiarioEstrito, lerSpec, lerSpecs, leiturasOutras, medicaoDoPouso } from './loop.mjs';
 import { decisaoDe, pausado, prepararLeitura } from './entrega.mjs';
 import { medir } from './painel-medir.mjs';
 import { SINAL_FRESCO_MS } from './stop-loop.mjs';
@@ -703,6 +704,15 @@ function medicaoDoPainel(raiz, sessao, x, eventos, agoraMs) {
   return m;
 }
 
+/**
+ * GM-26 T9 (REQ-POU-1): o motivo da base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre as duas), pela MESMA leitura de contexto do `proxima` (`contextoDaSessao`) e pelo MESMO texto
+ * (`textoBaseAlta`): task nova espera, e o painel diz por quê em 1 linha. `null` fora de `parar`, sem leitura própria fresca ou sem sessão.
+ */
+function baseAltaDoPainel(raiz, sessao, x, agoraMs) {
+  const ctx = contextoDaSessao(raiz, sessao, undefined, agoraMs, x);
+  return ctx.baseAlta?.situacao === 'parar' ? textoBaseAlta(ctx.baseAlta, ctx.config) : null;
+}
+
 /** `session_id` do mod (stdin de `--agentes`), a mesma leitura e a mesma forma (`SESSAO_RE`) do `medir`; sem ele, ou fora da forma, a trilha nunca liga por resposta (falha fechada). */
 export function sessaoDoMod(agentes) {
   const s = agentes?.session_id ?? agentes?.sessao?.session_id;
@@ -880,6 +890,7 @@ export function estadoDoPainel(cwd, opts = {}) {
     // fresca até 120 s; mais a leitura das sessões que retomaram depois do pouso (g.18). Sem sessão ou fora de repo ⇒ sem medição ⇒ a regra sem mod.
     const sessaoPouso = opts.sessao ?? sessaoMod;
     const medicaoPouso = raiz === null || sessaoPouso === null ? undefined : medicaoDoPainel(raiz, sessaoPouso, x.x, eventos, agoraMs);
+    const baseAlta = raiz === null || sessaoPouso === null ? null : baseAltaDoPainel(raiz, sessaoPouso, x.x, agoraMs);
     const entrada = {
       decisaoEntrega,
       pausado: c === null ? false : pausado(c),
@@ -910,6 +921,8 @@ export function estadoDoPainel(cwd, opts = {}) {
       // ... e o ritmo delas (relógio por task integrada); sem ritmo medido o fallback mostra "?" (r2 MAJOR 1)
       ritmoAnterioresS: ritmoDasAnteriores(ativ.diarios, id),
       ...(medicaoPouso !== undefined ? { medicaoPouso } : {}),
+      // GM-26 T9: o limite em tokens e o "medindo" saem da `medicaoPouso` (leitura já normalizada); a base alta em `parar` é o texto do `proxima`
+      ...(baseAlta !== null ? { baseAlta } : {}),
       // GM-23 T9 (emenda 9): os diários das entregas de `serial_com` (a MESMA leitura do `proxima`); a regra é a de `dist/painel.js`
       ...(plano !== null && raiz !== null ? { leiturasOutras: leiturasOutras(raiz, plano) } : {}),
       // GM-15 T19 (REQ-POU-4): o sinal do loop da mesma sessão do pouso (`--sessao`, senão a do mod)

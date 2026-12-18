@@ -386,5 +386,145 @@ describe('entrega só pelo orquestrador (C15, C16, C17)', () => {
   });
 });
 
+describe('registro da conversa só pelo orquestrador (GM-26 T6, REQ-POU-1)', () => {
+  const sub = { agent_id: 'sub1' };
+  const MSG = /registro da conversa só pelo orquestrador/;
+  const nega = (repo, tool, input, extra = sub) => {
+    const r = rodar(repo, tool, input, extra);
+    assert.equal(r.decisao, 'deny', `${tool} ${JSON.stringify(input).slice(0, 120)}: ${r.stdout.slice(0, 200)}`);
+    assert.match(r.motivo, MSG);
+  };
+  const segue = (repo, tool, input, extra = sub) => {
+    const r = rodar(repo, tool, input, extra);
+    assert.doesNotMatch(r.motivo, MSG, JSON.stringify(input).slice(0, 120));
+    return r;
+  };
+
+  test('decidido-negado-a-subagent: Bash, Monitor, aspas, caixa, caminho absoluto, 2 espaços', () => {
+    const repo = montar();
+    nega(repo, 'Bash', { command: 'node plugins/gabarito-mestre/gates/scripts/loop.mjs decidido --texto x' });
+    nega(repo, 'Monitor', { command: 'node scripts/loop.mjs decidido' });
+    nega(repo, 'Bash', { command: 'node scripts/loo"p".mjs decidido' });
+    nega(repo, 'Bash', { command: "node scripts/loop.mjs 'decidido'" });
+    nega(repo, 'Bash', { command: 'node scripts/LOOP.MJS DECIDIDO' });
+    nega(repo, 'Bash', { command: 'node /Users/x/repo/plugins/gabarito-mestre/gates/scripts/loop.mjs decidido' });
+    nega(repo, 'Bash', { command: 'node scripts/loop.mjs  decidido' });
+    nega(repo, 'PowerShell', { command: 'node scripts/loop.mjs decidido' });
+  });
+
+  test('decidido-vizinhos: VAR=x, caminho entre aspas, aspas no nome, barra, crase, tab e quebra de linha', () => {
+    const repo = montar();
+    for (const command of [
+      'GM_X=1 node scripts/loop.mjs decidido',
+      'env A=b C=d node scripts/loop.mjs decidido',
+      'node "/Users/x/meu repo/scripts/loop.mjs" decidido',
+      'node scripts/lo"o"p.mjs decidido',
+      'node scripts/loop.mjs deci"di"do',
+      'node scripts/loop.mj\\s decidido',
+      'node scripts/loop.mjs decid\\ido',
+      'node scripts/lo`o`p.mjs decidido',
+      'node scripts/loop.mjs\tdecidido',
+      'node scripts/loop.mjs\ndecidido',
+      'node scripts/loop.mjs \\\ndecidido',
+      'echo a; node scripts/loop.mjs decidido; echo b',
+      'ls | xargs node scripts/loop.mjs decidido',
+    ]) nega(repo, 'Bash', { command });
+  });
+
+  test('decidido-do-orquestrador-segue: sem agent_id ou com agent_id vazio', () => {
+    const repo = montar();
+    for (const extra of [{}, { agent_id: '' }]) {
+      segue(repo, 'Bash', { command: 'node scripts/loop.mjs decidido --texto x' }, extra);
+      segue(repo, 'Monitor', { command: 'node scripts/loop.mjs decidido' }, extra);
+    }
+  });
+
+  test('outros-do-loop-iguais: proxima e anotar de subagent não levam a mensagem do registro', () => {
+    const repo = montar();
+    segue(repo, 'Bash', { command: 'node scripts/loop.mjs proxima --sessao x' });
+    segue(repo, 'Bash', { command: 'node scripts/loop.mjs anotar --texto "decidido assim"' });
+    segue(repo, 'Bash', { command: 'node scripts/loop.mjs anotar --tipo ideia --texto decidido' });
+    segue(repo, 'Bash', { command: 'echo decidido' });
+    segue(repo, 'Bash', { command: 'node scripts/outro.mjs decidido' });
+    segue(repo, 'Bash', { command: 'git commit -m "loop.mjs"' });
+    segue(repo, 'Bash', { command: 'node scripts/loop.mjs decididos' });
+    segue(repo, 'Bash', { command: 'node scripts/loop.mjs decidido_x' });
+    segue(repo, 'Bash', { command: 'node scripts/loopxmjs decidido' });
+  });
+
+  test('decidido-limites-declarados: nome montado, glob, variável e opções antes do subcomando passam', () => {
+    const repo = montar();
+    segue(repo, 'Bash', { command: 'node scripts/lo*.mjs decidido' });
+    segue(repo, 'Bash', { command: 'node $L decidido' });
+    segue(repo, 'Bash', { command: "node -e \"require('./'+'loop'+'.mjs')\" decidido" });
+    segue(repo, 'Bash', { command: 'node scripts/loop.mjs --entrega GM-99 decidido' });
+  });
+
+  test('decidido-read-grep-edit-seguem: sem `command` a guarda não olha', () => {
+    const repo = montar();
+    for (const [tool, input] of [['Read', { file_path: 'gates/scripts/loop.mjs' }], ['Grep', { pattern: 'decidido', path: 'gates/scripts/loop.mjs' }], ['Edit', { file_path: 'x/loop.mjs', old_string: 'decidido', new_string: 'b' }]]) {
+      assert.doesNotMatch(rodar(repo, tool, input, sub).motivo, MSG, tool);
+    }
+  });
+
+  test('decidido-command-que-nao-e-texto-segue', () => {
+    const repo = montar();
+    for (const command of [7, ['loop.mjs', 'decidido'], { a: 'loop.mjs decidido' }]) {
+      const r = rodar(repo, 'Monitor', { command }, sub);
+      assert.doesNotMatch(r.motivo, MSG);
+      assert.equal(r.stdout, '', `segue calado: ${r.stdout}`);
+    }
+  });
+
+  test('decidido-acima-do-teto-nega: comando longo com "loop.mjs decidido" depois do corte', () => {
+    const repo = montar();
+    const enchimento = `${'a'.repeat(100)}\n`.repeat(700); // ~70 KB, acima de 64 KiB
+    nega(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs decidido` });
+    nega(repo, 'Bash', { command: `${enchimento}node scripts/lo"o"p.mjs deci"di"do` });
+    nega(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs\ndecidido` });
+    nega(repo, 'Monitor', { command: `${'x'.repeat(2 * 1024 * 1024)} node scripts/loop.mjs decidido` });
+  });
+
+  test('decidido-teto-conservador: acima do teto vale a presença das duas palavras; no teto, só a forma exata', () => {
+    const repo = montar();
+    const enchimento = `${'a'.repeat(100)}\n`.repeat(700);
+    nega(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs --entrega GM-99 decidido` });
+    const exato = (cmd) => `${'a'.repeat(65536 - cmd.length - 1)}\n${cmd}`;
+    const c = 'node scripts/loop.mjs --entrega GM-99 decidido';
+    assert.equal(exato(c).length, 65536);
+    segue(repo, 'Bash', { command: exato(c) });
+    assert.equal(`${exato(c)}x`.length, 65537);
+    nega(repo, 'Bash', { command: `${exato(c)}x` });
+    segue(repo, 'Bash', { command: `${enchimento}echo decidido` });
+    segue(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs proxima` });
+  });
+
+  test('decidido-acima-do-teto-sem-o-comando-segue, e no limite exato vale a regra normal', () => {
+    const repo = montar();
+    const enchimento = `${'a'.repeat(100)}\n`.repeat(700);
+    segue(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs proxima` });
+    segue(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs anotar --texto x` });
+    const exato = (cmd) => `${'a'.repeat(65536 - cmd.length - 1)}\n${cmd}`;
+    const c = 'node scripts/loop.mjs decidido';
+    assert.equal(exato(c).length, 65536);
+    nega(repo, 'Bash', { command: exato(c) });
+    const d = 'node scripts/loop.mjs proxima';
+    assert.equal(exato(d).length, 65536);
+    segue(repo, 'Bash', { command: exato(d) });
+  });
+
+  test('decidido-sob-pausa: a pausa vence a mensagem do registro', () => {
+    const repo = montar();
+    mkdirSync(join(repo, '.harness'), { recursive: true });
+    writeFileSync(join(repo, '.harness', 'PAUSAR'), '');
+    assert.match(rodar(repo, 'Bash', { command: 'node scripts/loop.mjs decidido' }, sub).motivo, /pausado/);
+  });
+
+  test('decidido-entrega-vem-antes: o comando de entrega mantém a mensagem da entrega', () => {
+    const r = rodar(montar(), 'Bash', { command: 'node entrega.mjs && node loop.mjs decidido' }, sub);
+    assert.match(r.motivo, /entrega só pelo orquestrador/);
+  });
+});
+
 import { readFileSync } from 'node:fs';
 function readFileSyncTexto(p) { return readFileSync(p, 'utf8'); }

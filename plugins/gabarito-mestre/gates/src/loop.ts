@@ -345,7 +345,19 @@ export function orfaComRetomadaGasta(eventos: Evento[], task: string): boolean {
   if (!ord.ok) return false;
   const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
   if ('invalido' in r || !EM_VOO.includes(r.estado)) return false;
-  return ord.eventos.some((e) => e.tipo === 'task.reaberta' && e.dados?.task === task && e.dados?.origem === 'retomada');
+  // GM-26 T5 (REQ-POU-1, #92): `despacho.negado {task}` (o despacho barrado depois do `iniciar`; o agente nunca existiu) PERDOA a próxima retomada da task: a `task.reaberta` continua
+  // gravada (a 2.7.0 lê o estado certo), só não gasta a vez. Em ordem do diário: cada negado soma 1 perdão e a retomada seguinte o consome.
+  let perdoadas = 0;
+  let gasta = false;
+  for (const e of ord.eventos) {
+    if (e.dados?.task !== task) continue;
+    if (e.tipo === 'despacho.negado') perdoadas += 1;
+    else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {
+      if (perdoadas > 0) { perdoadas -= 1; continue; }
+      gasta = true;
+    }
+  }
+  return gasta;
 }
 const SEM_RESTO: readonly EstadoTask[] = ['integrada', 'no_teto', 'adiada', 'cortada'];
 /** REQ-ENT-2: terminal que sai do alvo, do `parar teto_rodadas`, do `nao_conseguiu` e do `concluir`. */

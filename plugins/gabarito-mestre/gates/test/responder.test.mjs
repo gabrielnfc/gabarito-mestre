@@ -24,6 +24,8 @@ import { dependeDe } from '../dist/depende.js';
 import { perguntasAbertas } from '../dist/perguntas.js';
 import { trilhaDe } from '../dist/trilha.js';
 import { decidir } from '../scripts/responder.mjs';
+import { medicaoDoPouso } from '../scripts/loop.mjs';
+import { pedidoDeClear } from '../dist/pouso.js';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(AQUI, '..', 'scripts', 'responder.mjs');
@@ -543,6 +545,30 @@ test('responder-agora-nao-no-pouso (r.9): o pedido de /clear da sessão (medida 
   assert.equal(r.j?.systemMessage, 'Resposta registrada: agora não (loop parado, contexto em 55 %).', r.out);
   assert.deepEqual(respostas(amb).map((e) => e.dados), [{ pergunta: id, rotulo: 'agora não (loop parado, contexto em 55 %)' }]);
   recusa(amb, stdinTui(amb.dir, `${id} agora`), /inexistente/); // já adiado
+});
+
+// GM-26 T9 (REQ-TOK-1, P9): "agora não" no pedido de /clear vale pelo limite em TOKENS: adia em 20 % (200 mil de 1 milhão) e volta em 24 % (x / 5 = 4 pontos), não em +10 p.p.
+test('responder-adiar-em-tokens (P9): janela de 1 milhão, pedido de /clear em 20 % (200 mil) ⇒ adia com o contexto exato no rótulo; segue adiado em 23 %; volta em 24 %', () => {
+  const amb = repo();
+  amb.semear(null, [['review.veredito', { task: 'T1', veredito: 'APROVADO', rodada: 1, blocker: 0, major: 0 }]]);
+  amb.semear(null, [['sessao.pouso', { percent: 20, x: 20, via: 'dono' }]], 'S-dono');
+  const pouso = amb.eventos(null).find((e) => e.tipo === 'sessao.pouso');
+  const id = `${pouso.sessao}:${pouso.seq}`;
+  const leitura = (tokens) => {
+    mkdirSync(join(amb.dir, '.harness', 'contexto'), { recursive: true });
+    writeFileSync(join(amb.dir, '.harness', 'contexto', 'S-dono.json'), JSON.stringify({ percent: Math.round(tokens / 10_000), tokens, janela: 1_000_000, fonte: 'mod', em: new Date().toISOString() }));
+  };
+  const pedido = () => pedidoDeClear(diario.ler(amb.pasta('_sem-id')), false, medicaoDoPouso(amb.dir, 'S-dono', 50, Date.now(), diario.ler(amb.pasta('_sem-id'))));
+  leitura(200_000);
+  assert.deepEqual([pedido().pendente, pedido().adiado, pedido().percent], [true, false, 20], 'o pedido nasce em 20 %, não em 50 %');
+  const r = hook(stdinTui(amb.dir, `${id} agora`));
+  assert.equal(r.j?.systemMessage, 'Resposta registrada: agora não (loop parado, contexto em 20 %).', r.out);
+  assert.deepEqual(respostas(amb).map((e) => e.dados), [{ pergunta: id, rotulo: 'agora não (loop parado, contexto em 20 %)' }]);
+  leitura(230_000);
+  assert.equal(pedido().adiado, true, 'em 23 % segue adiado (volta só com 4 pontos: 24 %)');
+  leitura(240_000);
+  const volta = pedido();
+  assert.deepEqual([volta.pendente, volta.adiado], [true, false], 'em 24 % o pedido volta');
 });
 
 /** Repo com 3 dúvidas em `_sem-id`: 2 com recomendação (ids loop:1 e loop:3), 1 sem (loop:2). */

@@ -111,7 +111,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
   writeFileSync(psqlLog, '');
   const tmpSistema = novoTmp('loop-sys-'); // o TMPDIR da task nasce aqui (D2): nada vaza para o do usuário
   const env = { ...process.env, TMPDIR: tmpSistema, PATH: `${bin}:${process.env.PATH}`, GIT_LOG: gitLog, FAKE_LOG: psqlLog, FAKE_STATE: estado, ...MEDIDAS_PADRAO };
-  for (const k of Object.keys(env)) if (/^(PG|GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR))/i.test(k) || k === 'GABARITO_POUSO_X') delete env[k];
+  for (const k of Object.keys(env)) if (/^(PG|GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR))/i.test(k) || k === 'GABARITO_POUSO_X' || k === 'CLAUDE_CODE_SESSION_ID') delete env[k];
   // estado local, fora do git (como o .gitignore do repo faz com .harness/capacidade.json): não suja a árvore dos gates
   appendFileSync(join(dir, '.git', 'info', 'exclude'), '.harness/capacidade.json\n');
   if (capacidade !== null) writeFileSync(join(dir, '.harness', 'capacidade.json'), typeof capacidade === 'string' ? capacidade : JSON.stringify(capacidade));
@@ -252,3 +252,16 @@ export const proporArgs = (amb, extra = {}, { diff } = {}) => {
   return ['emenda', 'propor', ...Object.entries(f).flatMap(([k, v]) => (v === undefined ? [] : [`--${k}`, v]))];
 };
 export const emendasDoDiario = (amb) => diario.ler(amb.entregas).filter((e) => e.sessao === 'emendas');
+
+/** GM-26 T5: `.harness/contexto/<sessao>.json` como o mod grava (`fonte: mod`, `em` agora); `campos` somam ou trocam chaves (`tokens`, `janela`, `aguardando`, `percent: undefined` a tira). */
+export function gravarContexto(amb, sessao, campos, emMs = Date.now()) {
+  mkdirSync(join(amb.dir, '.harness', 'contexto'), { recursive: true });
+  const j = { percent: 10, fonte: 'mod', em: new Date(emMs).toISOString(), ...campos };
+  for (const k of Object.keys(j)) if (j[k] === undefined) delete j[k];
+  writeFileSync(join(amb.dir, '.harness', 'contexto', `${sessao}.json`), JSON.stringify(j));
+}
+/** GM-26 T5: `.harness/contexto/base.<sessao>.json` `{tokens, janela, em}`, a base que o mod grava no fim do 1º turno. */
+export function gravarBase(amb, sessao, tokens, janela = 200_000, emMs = Date.now()) {
+  mkdirSync(join(amb.dir, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(amb.dir, '.harness', 'contexto', `base.${sessao}.json`), JSON.stringify({ tokens, janela, em: new Date(emMs).toISOString() }));
+}

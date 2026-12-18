@@ -757,3 +757,80 @@ test('projeto-topo-outras-branches: total e feitos sem os PBIs de outra branch +
   assert.match(topo(e({})), /^PROJETO {2}3 de 5 PBIs feitos · /);
   assert.doesNotMatch(topo(e({})), /outras branches/);
 });
+
+// ───────────────────────────── GM-26 T9 (REQ-TOK-1): o painel mostra o limite em tokens, "medindo" e nunca um pouso que não existe ─────────────────────────────
+
+const FATOS_T9 = { branch: 'enabler/GM-12-x', idPadrao: '[A-Z]+-\\d+', specs: [], plano: { tasks: ['T07', 'T08', 'T09'] }, ledger: false, gh: 'ok', ultimas: [], sessao: 'sP' };
+const AGORA_T9 = Date.parse('2026-11-09T15:00:00.000Z');
+/** O estado REAL (`projetarPainel`) com a leitura própria `leitura` (a forma que `medicaoDoPouso` devolve: já com `x` e `percent` do limite) e o `percent` do stdin do mod em `ctx`. */
+const estadoT9 = (leitura: Record<string, unknown> | null, ctx: number | null, extra: Record<string, unknown> = {}): EstadoPainel => {
+  const medicaoPouso = leitura === null ? {} : { medicaoPouso: { x: 50, agoraMs: AGORA_T9, sessaoAtual: 'sP', leituras: [{ sessao: 'sP', fonte: 'mod', emMs: AGORA_T9 - 10_000, percent: 0, ...leitura }] } };
+  const base = entrada([]);
+  return projetarPainel(PLANO, [evento(0, 'task.iniciada', { task: 'T07', papel: 'implementador' })], { ...base, contexto: { percent: ctx, tokens: null, window: null }, fatos: FATOS_T9, ...medicaoPouso, ...extra } as never);
+};
+/** O desenho dos 5 blocos (o que o mod mostra): `renderPainel` com a altura e o orçamento, como o `painel.mjs texto`. */
+const desenhoT9 = (e: EstadoPainel, w = 100): string[] => LINHAS(renderPainel(e, { preset: 'esquadrao', tema: 'mono', narracao: true, largura: w, altura: 60, orcamento: 60, local: 'lateral' }));
+const ctxT9 = (e: EstadoPainel, w = 100): string => achar(desenhoT9(e, w), /^(│ {2}|GANDALF )ctx/);
+
+test('esq-pouso-x-nunca-some: o `x` 101 (X_NUNCA) ou ausente não desenha "pouso em"; 100 ainda desenha; 50 desenha (controle), nos dois caminhos do render', () => {
+  for (const [x, quer] of [[101, false], [150, false], [100, true], [50, true], [null, false]] as const) {
+    const e = voo();
+    e.equipe.lider.x = x as unknown as number;
+    const l = achar(render(e, 80), /^│ {2}ctx/);
+    assert.equal(/pouso em/.test(l), quer, `x=${x}: ${l}`);
+    if (quer) assert.match(l, new RegExp(`pouso em ${x}%`));
+    // o caminho dos 5 blocos (o estado de `projetarPainel`)
+    const n = estadoT9(null, 30);
+    n.equipe.lider.x = x as unknown as number;
+    const ln = ctxT9(n);
+    assert.equal(/pouso em/.test(ln), quer, `5 blocos, x=${x}: ${ln}`);
+    if (quer) assert.match(ln, new RegExp(`pouso em ${x}%`));
+  }
+});
+
+test('esq-limite-em-tokens-no-render: leitura de 150 mil tokens numa janela de 1 milhão (limite de 200 mil = 20 %) ⇒ "pouso em 20%", sem "hora de pousar"; com 200 mil ⇒ "hora de pousar"', () => {
+  const abaixo = ctxT9(estadoT9({ percent: 15, x: 20 }, 15));
+  assert.match(abaixo, /ctx █+░+ 15% · pouso em 20% {3}tok/, abaixo);
+  assert.doesNotMatch(abaixo, /hora de pousar/);
+  const no = ctxT9(estadoT9({ percent: 20, x: 20 }, 20));
+  assert.match(no, /ctx █+░+ 20% · pouso em 20% · hora de pousar {3}tok/, no);
+  // controle: sem a leitura, o limite é o de sempre (50 %)
+  assert.match(ctxT9(estadoT9(null, 15)), /15% · pouso em 50% {3}tok/);
+});
+
+test('esq-hora-de-pousar-pela-leitura-exata: 19,6 % exatos com o motor arredondando para 20 NÃO é hora de pousar; 20 % exatos é (a mesma comparação do `proxima`)', () => {
+  assert.doesNotMatch(ctxT9(estadoT9({ percent: 19.6, x: 20 }, 20)), /hora de pousar/);
+  assert.match(ctxT9(estadoT9({ percent: 20, x: 20 }, 20)), /hora de pousar/);
+  assert.equal(estadoT9({ percent: 19.6, x: 20 }, 20).agora?.orquestrador.pousar, false);
+  assert.equal(estadoT9({ percent: 20, x: 20 }, 19).agora?.orquestrador.pousar, true, 'vale a leitura exata, não o percent do stdin');
+});
+
+test('esq-medindo-nunca-zero: leitura `aguardando` (o mod ainda mede o 1º turno) ⇒ "ctx medindo", sem barra, sem 0 %, sem "pouso em" e sem "hora de pousar", mesmo com o stdin dizendo 0', () => {
+  const e = estadoT9({ aguardando: true, percent: 0, x: 101 }, 0);
+  const l = ctxT9(e);
+  assert.match(l, /^│ {2}ctx medindo {3}tok/, l);
+  assert.doesNotMatch(l, /0%|pouso em|hora de pousar|[█░]/);
+  assert.equal(e.agora?.orquestrador.contexto, null);
+  assert.equal(e.equipe.lider.ctx, null, 'o líder também não diz 0');
+  assert.match(ctxT9(e, 44), /medindo/, 'estreito também');
+  // controle: a mesma leitura sem `aguardando` é uma medida de 0 %
+  assert.match(ctxT9(estadoT9({ percent: 0, x: 20 }, 0)), /ctx ░+ 0% · pouso em 20%/);
+  // leitura de OUTRA sessão (não é a própria) não vira "medindo"
+  assert.doesNotMatch(ctxT9(estadoT9({ sessao: 'outra', aguardando: true, percent: 0, x: 101 }, 30)), /medindo/);
+});
+
+test('esq-leitura-antiga-igual: leitura sem `x` (antiga, sem tokens) vale o `x` do chamador, como antes do limite em tokens', () => {
+  const alto = ctxT9(estadoT9({ percent: 61 }, 61));
+  assert.match(alto, /ctx █+░+ 61% · pouso em 50% · hora de pousar/, alto);
+  const baixo = ctxT9(estadoT9({ percent: 19 }, 19));
+  assert.match(baixo, /ctx █+░+ 19% · pouso em 50% {3}tok/, baixo);
+});
+
+test('esq-base-alta-uma-linha: a base alta em `parar` entra no ATENÇÃO como 1 linha com o motivo; sem ela, nada', () => {
+  const motivo = 'base de 140.000 tokens deixa menos de 40.000 de folga até o limite de 150.000: reduza a base';
+  const e = estadoT9({ percent: 10, x: 20 }, 10, { baseAlta: motivo });
+  assert.deepEqual(e.atencao.filter((a) => /base de/.test(a)), [`contexto: ${motivo}`]);
+  assert.ok(desenhoT9(e, 120).some((l) => l.includes('contexto: base de 140.000 tokens deixa menos de 40.000')), desenhoT9(e, 120).join('\n'));
+  assert.equal(estadoT9({ percent: 10, x: 20 }, 10).atencao.some((a) => /base de/.test(a)), false);
+  assert.equal(estadoT9({ percent: 10, x: 20 }, 10, { baseAlta: '' }).atencao.some((a) => /contexto:/.test(a)), false);
+});

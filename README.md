@@ -174,6 +174,8 @@ Vocabulário fixo (ORQ-1): **`simultaneos`** = implementadores rodando ao mesmo 
 
 Regra de `referencia.md §3.5`: **o orquestrador não lê saída bruta que um subagente possa resumir.** E o onboarding avisa quantos servidores MCP estão conectados — cada um custa contexto em toda sessão; `adocao.md §4` ("MCP demais no contexto") recomenda escopo de projeto (`.mcp.json`) só com o necessário.
 
+**Limite do loop (2.7.1).** O loop pousa a conversa em `contexto.max_tokens` (padrão 200 mil tokens) ou em X % da janela (`GABARITO_POUSO_X`, padrão 50), o que vier primeiro; chaves, padrões e o peso medido dos conectores em `adocao.md §3`. Conversa suja registra o que decidiu (`loop.mjs decidido`) antes do `/clear`, e base alta para com o motivo. A config só vale a de `origin/HEAD`.
+
 ---
 
 ## Atualizar de 1.0.x

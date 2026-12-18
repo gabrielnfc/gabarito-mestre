@@ -118,6 +118,8 @@ test('comando-da-skill-roda-de-verdade-em-bash-e-zsh', () => {
 // ---- GM-13 T15 r2: os comandos de aprendizado da skill, como escritos, gravam de verdade (entrega e evento reais; D, M e nada).
 import { writeFileSync } from 'node:fs';
 import * as diario from '../dist/diario.js';
+import { promptDoLoop, PROMPT_LOOP_MAX } from '../scripts/loop-aprendizado.mjs';
+import { CONTEXTO_PADRAO } from '../dist/limite-contexto.js';
 
 function repoComEntrega() {
   const dir = mkdtempSync(join(tmpdir(), 'skills-apr-'));
@@ -241,7 +243,7 @@ test('skill-loop-cita-aprender-pousar-registro-loop-dinamico', () => {
   // (d) concluir ⇒ registro (gera e commita; FX6/D1), depois Entrega
   assert.match(t, /loop\.mjs" registro`, que gera e commita o registro \(não commite à mão\); então \*\*Entrega\*\* abaixo\./);
   // (c2) MINORs do review r1: pouso só na fronteira; /clear só se o pousar passou; commit só do registro, sem `git add` largo
-  assert.match(t, /na fronteira \(contexto perto de 50 %, entre tasks\), rode/);
+  assert.match(t, /na fronteira \(contexto no limite, entre tasks\), rode/);
   assert.match(t, /\(`task_em_voo` ⇒ ainda não\); se passar, peça ao dono/);
   assert.doesNotMatch(t, /git add (-A|--all|\.)(\s|`|$)/m);
   // (e) loop dinâmico (S3)
@@ -373,14 +375,22 @@ test('skill-loop-description-com-task-e-modelo: despacho com a descricao do item
   assert.ok(t.includes('--executor orquestrador --motivo'), 'a skill não cita o desvio --executor orquestrador --motivo');
 });
 
-test('skill-loop-pouso-wakeup-autossuficiente: pousar, wakeup com prompt autossuficiente, pedir limpar e push, pendente não despacha', () => {
+test('skill-loop-prompt-ponteiro: o wakeup do /loop usa o `prompt_loop` do pousar (ponteiro de até 300 caracteres), nunca o instantâneo; pedir limpar e push, pendente não despacha (GM-26 T10, REQ-TOK-1)', () => {
   const t = lerSkill();
-  assert.match(t, /- `pousar` \(com `--sessao`, a partir de `x`, 50 %\): nesta ordem, `node "\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs" pousar --sessao <id>`;/);
-  assert.match(t, /arme o wakeup do `\/loop` com prompt autossuficiente, 1ª linha "retome a entrega <ID>" e o `instantaneo` do JSON \(é o prompt de retomada; não existe arquivo de retomada\)\./);
+  assert.match(t, /- `pousar` \(com `--sessao`, no limite do contexto: `contexto\.max_tokens` ou `x` % da janela, o que vier primeiro\): nesta ordem, `node "\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs" pousar --sessao <id>`;/);
+  assert.match(t, /arme o wakeup do `\/loop` com o `prompt_loop` do JSON \(ponteiro de até 300 caracteres; o estado vem do `proxima`, nunca o `instantaneo`\)\./);
+  // a frase da 2.7.0 (prompt autossuficiente com o instantâneo) deixou de valer
+  assert.doesNotMatch(t, /prompt autossuficiente|1ª linha "retome a entrega|não existe arquivo de retomada/);
+  // o sentido: o CLI devolve `prompt_loop` no pousar, dentro de 300, e ele manda rodar o proxima (não carrega o estado)
+  const cli = readFileSync(join(PLUGIN, 'gates/scripts/loop-aprendizado.mjs'), 'utf8');
+  assert.match(cli, /return \{ evento, instantaneo, prompt_loop: promptDoLoop\(c\.entrega\)/);
+  assert.equal(PROMPT_LOOP_MAX, 300);
+  const p = promptDoLoop('GM-26');
+  assert.ok(p.length <= 300 && /loop\.mjs proxima/.test(p) && p.includes('GM-26'), p);
+  assert.ok(promptDoLoop(`GM-${'9'.repeat(400)}`).length <= 300);
+  // o push não é ação do dono nem do orquestrador (FIEL-14 d)
   assert.match(t, /Com o mod, ele limpa a conversa e avisa o dono por push \(o push é o aviso do mod, nunca `git push`\); sem mod, peça ao dono, em 1 linha, que digite `\/clear`\./);
-  // o push não é ação do dono nem do orquestrador (FIEL-14 d); nenhum arquivo de retomada sem produtor
   assert.doesNotMatch(t, /dê o push|dar o push|arquivo de retomada>/);
-  // GM-23 T5 (T2, REQ-POU-2): a frase de antes ("`pousar` de novo repete o pedido") deixou de valer: o `proxima` devolve `esperar pouso_pendente`
   assert.match(t, /Pouso pendente \(`\/clear` ainda não dado\): \*\*não despache nada novo\*\*\. Depois do `pousar` aceito/);
   assert.match(t, /Sem onboarding nunca há pouso pendente\./);
   assert.match(t, /O `\/clear` do pouso é feito pelo mod; sem mod é do dono/);
@@ -391,6 +401,58 @@ test('skill-loop-pouso-wakeup-autossuficiente: pousar, wakeup com prompt autossu
   const nucleo = readFileSync(join(PLUGIN, 'gates/src/loop.ts'), 'utf8');
   assert.match(nucleo, /motivo: 'pouso_pendente'/);
 });
+
+test('skill-decidido-antes-de-pousar: conversa suja pede `decidido` antes do pousar; o texto é do orquestrador; vale sem task em voo (GM-26 T10, REQ-POU-1)', () => {
+  const t = lerSkill();
+  const l = t.split('\n').find((x) => x.startsWith('   - `pousar` com `antes: "decidido"`'));
+  assert.ok(l !== undefined, 'a skill não trata o `pousar` com `antes: "decidido"`');
+  assert.match(l, /conversa suja \(sem base medida, como a que carregou a skill já grande\)/);
+  assert.match(l, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs" decidido --sessao <id> --texto "<o que a conversa decidiu e ainda não está em arquivo, 1 linha>"`/);
+  assert.match(l, /ou `--nada`/);
+  assert.match(l, /sem isso o `pousar` recusa `decidido_pendente`/);
+  assert.match(l, /O CLI não sabe se o texto está completo: quem responde é você\./);
+  assert.match(l, /só pousa sem task em voo/);
+  // o sentido: o CLI devolve `antes: 'decidido'`, recusa `decidido_pendente` e o `decidido` aceita as flags que a skill usa
+  const loop = readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8');
+  assert.match(loop, /return \{ tipo: 'pousar', antes: 'decidido' \}/);
+  assert.match(loop, /decidido: \{ pos: 0, flags: \['entrega', 'sessao', 'texto', 'nada'\], semValor: \['nada'\] \}/);
+  assert.match(readFileSync(join(PLUGIN, 'gates/scripts/loop-aprendizado.mjs'), 'utf8'), /new Falha\('decidido_pendente'/);
+});
+
+test('skill-base-alta: `parar contexto_base_alto` mostra a `saida` ao dono, task nova espera, o texto só vale para origin/HEAD; `iniciar` recusa por papel (GM-26 T10, REQ-POU-1)', () => {
+  const t = lerSkill();
+  const l = t.split('\n').find((x) => x.startsWith('   - `parar{contexto_base_alto}`'));
+  assert.ok(l !== undefined, 'a skill não trata o `parar contexto_base_alto`');
+  assert.match(l, /\(`base`, `limite`, `janela`, `compoe`, `saida`\)/);
+  assert.match(l, /Mostre a `saida` ao dono e não despache task nova/);
+  assert.match(l, /revisão, correção e integração seguem/);
+  assert.match(l, /A `saida` só vale para a config em `origin\/HEAD`: mudar `contexto\.\*` no seu branch não destrava, só depois do merge\./);
+  // as recusas do `iniciar`, por papel, citadas na skill existem no CLI com o mesmo escopo
+  assert.match(t, /`iniciar` recusa `pouso_pendente` \(todo papel\), `contexto_acima_do_limite` \(menos o revisor\) e `contexto_base_alto` \(só o implementador\)/);
+  const loop = readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8');
+  for (const c of ['pouso_pendente', 'contexto_acima_do_limite', 'contexto_base_alto']) assert.ok(loop.includes(`new Falha('${c}'`), `o CLI não recusa ${c}`);
+  assert.match(loop, /return \{ tipo: 'parar', motivo: 'contexto_base_alto', base: b\.base, limite: b\.limite, janela: b\.janela, compoe: COMPOE_A_BASE, saida: textoBaseAlta\(b, ctx\.config\) \}/);
+  // o limite é o de hoje, em tokens, e a skill do "Sem mod" não fala mais em 50 %
+  assert.doesNotMatch(t, /perto de 50 %/);
+  assert.doesNotMatch(t, /contexto ≥ `x` sem pouso/);
+});
+
+test('adocao-tabela-contexto-bate-com-o-padrao: as 4 chaves `contexto.*` da adocao.md e do CHANGELOG [2.7.1] têm o padrão do código (GM-26 T10, REQ-TOK-1)', () => {
+  const adocao = readFileSync(join(PLUGIN, 'reference/adocao.md'), 'utf8');
+  const changelog = readFileSync(join(PLUGIN, '..', '..', 'CHANGELOG.md'), 'utf8');
+  const sec = changelog.slice(changelog.indexOf('## [2.7.1]'), changelog.indexOf('## [2.7.0]'));
+  assert.deepEqual(Object.keys(CONTEXTO_PADRAO), ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct']);
+  for (const [k, v] of Object.entries(CONTEXTO_PADRAO)) {
+    assert.match(adocao, new RegExp(`^\\| \`contexto\\.${k}\` \\| ${v} \\|`, 'm'), `adocao.md: contexto.${k} ${v}`);
+    assert.match(sec, new RegExp(`\`contexto\\.${k}\` ${v}`), `CHANGELOG [2.7.1]: contexto.${k} ${v}`);
+  }
+  assert.match(adocao, /63,7 mil tokens com os conectores da conta e 38,2 mil com `--strict-mcp-config`/);
+  assert.match(sec, /lidas? de `origin\/HEAD`|Só vale a config de `origin\/HEAD`/);
+  assert.match(sec, /### Para quem já usa[\s\S]*### Volta[\s\S]*### Limites declarados/);
+  assert.match(sec, /a 2\.7\.0 pode repetir um `loop\.parar`, porque não conhece os tipos novos/);
+});
+
+test('skill-loop-nao-cresce', () => assert.ok(Buffer.byteLength(lerSkill()) <= 20_945)); // F15: tamanho na 2.7.0
 
 test('skill-loop-despacha-so-por-proxima-com-aprendizados: só os itens de proxima; aprendizados colados no brief com o limite declarado', () => {
   const t = lerSkill();

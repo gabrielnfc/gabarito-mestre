@@ -63,14 +63,6 @@
         "app",
         "repo-sem-app"
       ]
-    },
-    {
-      "id": "planejamento",
-      "default": "arquivos",
-      "valores": [
-        "arquivos",
-        null
-      ]
     }
   ],
   "1.1.x": [

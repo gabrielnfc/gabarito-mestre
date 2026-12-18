@@ -332,5 +332,24 @@ SAIDA21="$(bash "$INSTALAR" "$R20" 2>&1)"
 check "instalar-sem-flag-nao-cita: instalação nova não menciona claude plugin update" \
   '! printf "%s" "$SAIDA21" | grep -q "claude plugin update"'
 
+echo "── cenário 16: --atualizar avisa planejamento externo adotado sem escolha (GM-26 REQ-ONB-1)"
+R21="$(novo_repo)"
+bash "$INSTALAR" "$R21" >/dev/null 2>&1
+printf '{"fluxo":{"ferramenta":"clickup","mcp":"x"}}\n' > "$R21/harness.config.json"
+SAIDA22="$(bash "$INSTALAR" "$R21" --atualizar 2>&1)"
+check "atualizar-avisa-adotada: ferramenta externa sem a marca do dono ⇒ 1 linha com o pedido" \
+  '[ "$(printf "%s" "$SAIDA22" | grep -c "trocar planejamento")" -eq 1 ] && printf "%s" "$SAIDA22" | grep -q "AVISO: o planejamento deste repositório"'
+check "atualizar-avisa-adotada: não troca nada (config igual)" \
+  '[ "$(cat "$R21/harness.config.json")" = "{\"fluxo\":{\"ferramenta\":\"clickup\",\"mcp\":\"x\"}}" ]'
+printf '{"fluxo":{"ferramenta":"clickup","mcp":"x"},"onboarding":{"fatos":{"planejamento":{"origem":"dono"}}}}\n' > "$R21/harness.config.json"
+SAIDA23="$(bash "$INSTALAR" "$R21" --atualizar 2>&1)"
+check "atualizar-avisa-adotada: com a marca do dono, nada" '! printf "%s" "$SAIDA23" | grep -q "trocar planejamento"'
+printf '{"fluxo":{"ferramenta":"arquivos","mcp":null}}\n' > "$R21/harness.config.json"
+SAIDA24="$(bash "$INSTALAR" "$R21" --atualizar 2>&1)"
+check "atualizar-avisa-adotada: arquivos, nada" '! printf "%s" "$SAIDA24" | grep -q "trocar planejamento"'
+printf '{ torto' > "$R21/harness.config.json"
+SAIDA25="$(bash "$INSTALAR" "$R21" --atualizar 2>&1)"
+check "atualizar-avisa-adotada: config ilegível, nada (e não quebra)" '! printf "%s" "$SAIDA25" | grep -q "trocar planejamento"'
+
 echo "── $passou ok, $falhou falha(s)"
 [ "$falhou" -eq 0 ]

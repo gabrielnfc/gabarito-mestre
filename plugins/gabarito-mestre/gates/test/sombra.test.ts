@@ -508,3 +508,45 @@ test('trecho-negrito-igual', () => {
   assert.equal(trechoDoReq('**REQ-X-1 T.** a\nb\n\n## Fim\nz', 'REQ-X-1'), '**REQ-X-1 T.** a\nb');
   assert.equal(trechoDoReq('**REQ-X-1** — a\n#### sub\nz', 'REQ-X-1'), '**REQ-X-1** — a');
 });
+
+// GM-26 T3 (REQ-SOM-1): REQ em item de lista
+const SPEC_LISTA = [
+  '# Spec', '', '## Requisitos', '',
+  '- **REQ-A-1 Primeiro.** texto do um.',
+  '  - subitem do um.',
+  '  continuação do um.',
+  '* **REQ-A-10 Décimo.** texto do dez.',
+  '  + **REQ-A-2 Segundo.** texto do dois.',
+  '',
+  '## Outra seção', 'fora do REQ.',
+].join('\n');
+
+test('trecho-item-de-lista', () => {
+  // `- `, subitem não termina, termina no próximo item `**REQ-`; REQ-A-1 não casa REQ-A-10
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-1'), '- **REQ-A-1 Primeiro.** texto do um.\n  - subitem do um.\n  continuação do um.');
+  // `*` e termina no item recuado seguinte
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-10'), '* **REQ-A-10 Décimo.** texto do dez.');
+  // `+` recuado; termina no cabeçalho
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-2'), '+ **REQ-A-2 Segundo.** texto do dois.');
+  assert.equal(trechoDoReq(SPEC_LISTA, 'REQ-A-3'), null);
+});
+
+// GM-26 T3 r2 (MAJOR 1): a definição fora de lista ganha da citação em item de lista, antes ou depois; item de lista só encerra trecho de definição em lista
+test('trecho-req-definicao-ganha-da-citacao-em-lista', () => {
+  // citação em lista ANTES da definição, nos dois formatos
+  assert.equal(trechoDoReq('- **REQ-A-1** ver abaixo\n\n**REQ-A-1 Limite.** a regra inteira.\ncontinua.', 'REQ-A-1'), '**REQ-A-1 Limite.** a regra inteira.\ncontinua.');
+  assert.equal(trechoDoReq('- **REQ-A-1** ver abaixo\n\n### REQ-A-1 Limite\na regra inteira.', 'REQ-A-1'), '### REQ-A-1 Limite\na regra inteira.');
+  // citação em lista DEPOIS, dentro do corpo: não corta a regra
+  assert.equal(trechoDoReq('**REQ-A-1 Limite.** a regra.\n- **REQ-A-2** tem precedência\nfim da regra.\n**REQ-A-3 Outro.** x', 'REQ-A-1'), '**REQ-A-1 Limite.** a regra.\n- **REQ-A-2** tem precedência\nfim da regra.');
+  assert.equal(trechoDoReq('### REQ-A-1 Limite\na regra.\n- **REQ-A-2** tem precedência\nfim da regra.\n### REQ-A-3 Outro\nx', 'REQ-A-1'), '### REQ-A-1 Limite\na regra.\n- **REQ-A-2** tem precedência\nfim da regra.');
+  // subitem recuado também é citação
+  assert.equal(trechoDoReq('**REQ-A-1 Limite.** a regra.\n  - **REQ-A-2** sub\nfim.', 'REQ-A-1'), '**REQ-A-1 Limite.** a regra.\n  - **REQ-A-2** sub\nfim.');
+  // só citação em lista e nenhuma definição fora: vale o 1º item, que acaba no próximo item
+  assert.equal(trechoDoReq('- **REQ-A-1** um.\n- **REQ-A-1** repete.\n- **REQ-A-2** dois.', 'REQ-A-1'), '- **REQ-A-1** um.');
+  assert.equal(trechoDoReq('- **REQ-A-1** um.\ncontinua.\n- **REQ-A-2** dois.', 'REQ-A-1'), '- **REQ-A-1** um.\ncontinua.');
+  // duas definições fora de lista: vale a 1ª
+  assert.equal(trechoDoReq('**REQ-A-1 Um.** primeira.\n\n**REQ-A-1 Um.** segunda.', 'REQ-A-1'), '**REQ-A-1 Um.** primeira.');
+  // REQ-A-1 contra REQ-A-10, com a citação em lista do id curto
+  assert.equal(trechoDoReq('- **REQ-A-10** dez.\n**REQ-A-1 Um.** um.', 'REQ-A-1'), '**REQ-A-1 Um.** um.');
+  assert.equal(trechoDoReq('**REQ-A-1 Um.** um.\n- **REQ-A-10** dez.\nfim.', 'REQ-A-1'), '**REQ-A-1 Um.** um.\n- **REQ-A-10** dez.\nfim.');
+});

@@ -1,0 +1,282 @@
+[
+ {
+  "nome": "T5a_iniciar_nao_confere",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const avisoPouso = barrarSePousoPendente(c, forma.papel);",
+  "para": "const avisoPouso = [];",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5b_barra_revisor",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (papel !== 'revisor' && !correcaoSegue && noTeto(medicao)) {",
+  "para": "if (!correcaoSegue && noTeto(medicao)) {",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5c_sem_sessao_do_ambiente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const sessaoDoContexto = flags.sessao ?? (typeof doAmbiente === 'string' && SESSAO_RE.test(doAmbiente) ? doAmbiente : undefined);",
+  "para": "const sessaoDoContexto = flags.sessao;",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5d_prompt_longo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "return texto.length <= PROMPT_LOOP_MAX ? texto : texto.slice(0, PROMPT_LOOP_MAX);",
+  "para": "return texto;",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5e_negado_gasta_retomada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (perdoadas > 0) { perdoadas -= 1; continue; }",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5f_aguardando_sem_percent_vira_sem_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+  "de": "o.aguardando === true && !Object.hasOwn(o, 'percent')",
+  "para": "o.aguardando === 'nunca' && !Object.hasOwn(o, 'percent')",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5g_suja_pousa_sem_decidido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (acao.tipo === 'pousar' && ctx.exigeDecidida) return { tipo: 'pousar', antes: 'decidido' };",
+  "para": "if (false) return { tipo: 'pousar', antes: 'decidido' };",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5h_base_alta_para_nao_filtra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (b === null || b.situacao !== 'parar' || (acao.tipo !== 'despachar' && acao.tipo !== 'pousar')) return acao;",
+  "para": "return acao;",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5i_base_alta_sem_correcao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao'];",
+  "para": "const PAPEIS_COM_BASE_ALTA = ['revisor'];",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5j_base_alta_deixa_implementador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao'];",
+  "para": "const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao', 'implementador'];",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5k_pouso_pendente_so_implementador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (!baseParada && estadoDoPouso(eventos, onboarding, medicao).pendente) {",
+  "para": "if (papel === 'implementador' && !baseParada && estadoDoPouso(eventos, onboarding, medicao).pendente) {",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5l_base_alta_barra_todos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (papel === 'implementador' && ctx.baseAlta?.situacao === 'parar') {",
+  "para": "if (ctx.baseAlta?.situacao === 'parar') {",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5m_decidido_vedado_em_publicada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const COMANDOS_VEDADOS_EM_PUBLICADA = new Set(['parar', ",
+  "para": "const COMANDOS_VEDADOS_EM_PUBLICADA = new Set(['decidido', 'parar', ",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5n_decidido_na_sessao_loop",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return { evento: gravar({ ...c, sessao: c.sessaoDoContexto }, plano, 'conversa.decidida', forma.dados), sessao: c.sessaoDoContexto };",
+  "para": "return { evento: gravar(c, plano, 'conversa.decidida', forma.dados), sessao: c.sessaoDoContexto };",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5o_base_de_antes_do_clear_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return leiturasDepoisDoClear(eventos, [{ sessao, percent: 0, fonte: 'mod', emMs: em }]).length === 1 ? j.tokens : null;",
+  "para": "return j.tokens;",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5p_percent_do_motor",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "percent: d.percent ?? leitura.percent,",
+  "para": "percent: leitura.percent,",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5q_origin_sem_invalida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "lerContextoDeOrigin(lerConfigOrigin(raiz))",
+  "para": "lerContextoDeOrigin({ cfg: lerConfigOrigin(raiz).cfg })",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5r_abrir_nao_avisa_req",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const sem = reqs.filter((req) => trechoDoReq(texto, req) === null);",
+  "para": "const sem = reqs.filter((req) => trechoDoReq(texto, req) === undefined);",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5s_iniciar_sem_sessao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return c.sessaoDoContexto === undefined ? [",
+  "para": "return false ? [",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5t_negado_soma_uma_vez_so",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (e.tipo === 'despacho.negado') perdoadas += 1;",
+  "para": "if (e.tipo === 'despacho.negado') perdoadas = 1;",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5u_negado_de_outra_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (e.dados?.task !== task) continue;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5v_pousar_sem_prompt_loop",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "prompt_loop: promptDoLoop(c.entrega), ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5w_decidido_aceita_os_dois",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (temTexto === temNada) throw new Falha('uso',",
+  "para": "if (false) throw new Falha('uso',",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5y_sem_tokens_nao_avisa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (d.aviso !== null) avisos.push(d.aviso);",
+  "para": "/* sem aviso de contexto */",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5z_leitura_de_outra_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const crua = lerLeituraDoArquivo(raiz, atual);",
+  "para": "const crua = lerLeituraDoArquivo(raiz, atual === 'S1' ? 'S2' : atual);",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5fs_aguardando_sem_percent_na_regra_unica",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "o.aguardando === true && !Object.hasOwn(o, 'percent')",
+  "para": "o.aguardando === 'nunca' && !Object.hasOwn(o, 'percent')",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R1_x_da_leitura_sem_veredito",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "x: d.percent === null ? X_NUNCA : d.x",
+  "para": "x: d.x",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R2_pousar_sem_conferir_decidido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (typeof conversaSuja === 'function' && conversaSuja(eventos) === true) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R2b_pousar_sessao_errada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos).exigeDecidida",
+  "para": "contextoDaSessao(c.raiz, undefined, eventos).exigeDecidida",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3_teto_pedido_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "teto_janela_pct: pct <= 100 && config.teto_janela_pct < pct ? pct : null,",
+  "para": "teto_janela_pct: pct <= 100 ? pct : null,",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3b_sem_pedir_o_clear",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "Depois limpe a conversa (/clear): a base só é medida de novo na conversa nova",
+  "para": "a base é medida de novo",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3c_saida_texto_fixo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "compoe: COMPOE_A_BASE, saida: textoBaseAlta(b, ctx.config) };",
+  "para": "compoe: COMPOE_A_BASE, saida: 'suba contexto.max_tokens ou tire conectores e skills do começo da conversa' };",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3d_recusa_texto_fixo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "${textoBaseAlta(ctx.baseAlta, ctx.config)}; revisor",
+  "para": "suba contexto.max_tokens ou tire conectores; revisor",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3e_margem_nunca_pedida",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "margem_base: margemOk ? null : config.folga_min,",
+  "para": "margem_base: null,",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3f_max_tokens_nunca_pedido",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "max_tokens: config.max_tokens < preciso ? preciso : null,",
+  "para": "max_tokens: null,",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

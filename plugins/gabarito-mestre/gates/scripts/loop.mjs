@@ -86,8 +86,9 @@ import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGA
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
 import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
-import { lerLeitura, leiturasDepoisDoClear, pousoAceitoSemMod } from '../dist/pouso-pendente.js';
-import { lerX, pedidoDeClear } from '../dist/pouso.js';
+import { lerLeitura, leiturasDepoisDoClear, leituraPropria, noTeto, pousoAceitoSemMod, X_NUNCA } from '../dist/pouso-pendente.js';
+import { lerContextoDeOrigin, textoBaseAlta } from '../dist/limite-contexto.js';
+import { contextoDaDecisao, lerX, pedidoDeClear } from '../dist/pouso.js';
 import { temOnboarding, textoOrigemCapacidade } from './cartao-sessao.mjs';
 import { workspacesForaDaWorktree } from './harness-doctor.mjs';
 import { lerCapacidade } from './capacidade.mjs';
@@ -228,6 +229,8 @@ const ESPEC = {
   aprendizado: { pos: null, flags: ['entrega', 'sessao', 'regra', 'entra-em', 'gatilho', 'eventos', 'fonte', 'numero', 'substitui', 'motivo'] },
   aprendizados: { pos: 0, flags: ['para', 'exportar'], semValor: ['exportar'] },
   pousar: { pos: null, flags: ['entrega', 'sessao'] },
+  // GM-26 T5 (REQ-POU-1): o registro da conversa antes do /clear; `--texto <t>` OU `--nada`. Fora de COMANDOS_VEDADOS_EM_PUBLICADA (não é evento de task nem de sessão: a recusa travaria a conversa suja depois de um /clear).
+  decidido: { pos: 0, flags: ['entrega', 'sessao', 'texto', 'nada'], semValor: ['nada'] },
   registro: { pos: null, flags: ['entrega', 'sessao'] },
   emenda: { pos: null, flags: ['entrega', 'sessao', 'req', 'task', 'diff', 'fato', 'alternativa', 'evidencia', 'causa', 'arquivos', 'origem'] },
 };
@@ -236,7 +239,7 @@ export const ESPEC_DO_CLI = ESPEC;
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
-  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]…  [--entrega GM-10]';
+  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]…  [--entrega GM-10]';
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${uso}`, {}, 2);
   const esp = ESPEC[cmd];
   const pos = [];
@@ -395,6 +398,17 @@ function validarForma(cmd, pos, flags) {
     if (flags.vivos !== undefined && !NUM_RE.test(flags.vivos)) throw new Falha('argumento_invalido', `--vivos "${flags.vivos}": esperado inteiro >= 0`);
     return {};
   }
+  if (cmd === 'decidido') {
+    // exatamente um: o texto (1 linha, até DECIDIDO_MAX caracteres; a forma de `conversa.decidida` confere) ou `--nada` (não há o que guardar)
+    const temTexto = Object.hasOwn(flags, 'texto');
+    const temNada = Object.hasOwn(flags, 'nada');
+    if (temTexto === temNada) throw new Falha('uso', 'decidido exige --texto <t> ou --nada (um só)', {}, 2);
+    if (temNada) return { dados: { nada: true } };
+    const texto = typeof flags.texto === 'string' ? flags.texto.replace(/\s+/g, ' ').trim() : '';
+    if (texto === '') throw new Falha('argumento_invalido', '--texto vazio: esperado o que a conversa decidiu e ainda não está em arquivo (ou --nada)');
+    limitarTextos({ texto });
+    return { dados: { texto } };
+  }
   if (cmd === 'parar') {
     if (!MOTIVOS.includes(pos[0])) throw new Falha('argumento_invalido', `motivo "${pos[0]}" fora da lista: ${MOTIVOS.join(', ')}`);
     return { motivo: pos[0] };
@@ -508,7 +522,10 @@ export function contexto(cwd, flags) {
     }
   }
   const dirEntrega = diario.dirEntrega(raiz, entrega);
-  return { cwd, raiz, entrega, dirEntrega, sessao: flags.sessao ?? 'loop' };
+  // GM-26 T5 (M4, review do plano r2 MINOR 2): a sessão da LEITURA DE CONTEXTO e do `decidido` é a flag ou a do ambiente do Claude; `c.sessao` (a autoria e o `recusarSePublicada`) não muda.
+  const doAmbiente = process.env.CLAUDE_CODE_SESSION_ID;
+  const sessaoDoContexto = flags.sessao ?? (typeof doAmbiente === 'string' && SESSAO_RE.test(doAmbiente) ? doAmbiente : undefined);
+  return { cwd, raiz, entrega, dirEntrega, sessao: flags.sessao ?? 'loop', sessaoDoContexto };
 }
 
 const normalizadoDb = (id) => id.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -783,8 +800,28 @@ function configDoCommit(raiz) {
   } catch { return {}; }
 }
 
+/**
+ * GM-26 T5 (REQ-SOM-1): REQ da task sem parágrafo na spec do plano (`trechoDoReq`, a regra da Sombra): o implementador e a Sombra não acham o texto dele. Só avisa, e só com a spec legível;
+ * sem `spec` no plano ou spec ilegível, outros erros já falam. Nunca lança.
+ */
+function avisosDeReqSemTrecho(c, plano, task) {
+  const reqs = tarefa(plano, task).reqs;
+  if (!Array.isArray(reqs) || reqs.length === 0) return [];
+  try {
+    const r = lerSpec(checkoutDaSessao(c.cwd), plano);
+    if (!r.ok) return [];
+    const texto = r.bytes.toString('utf8');
+    const sem = reqs.filter((req) => trechoDoReq(texto, req) === null);
+    return sem.length === 0 ? [] : [`${sem.join(', ')} sem parágrafo na spec ${r.spec}: a Sombra e o implementador não acham o texto do requisito; escreva \`**REQ-...**\` na spec ou tire o id de \`reqs\` da task`];
+  } catch {
+    return [];
+  }
+}
+
 function abrir(c, plano, task) {
   tarefa(plano, task);
+  const avisoReq = avisosDeReqSemTrecho(c, plano, task);
+  const comAvisoReq = (r) => (avisoReq.length === 0 ? r : { ...r, aviso: [...(r.aviso ?? []), ...avisoReq] });
   const { cfg } = lerConfig(c.raiz);
   const v = validarDb(cfg ?? {});
   if (!v.ok) throw new Falha('db_invalido', v.erro);
@@ -797,7 +834,7 @@ function abrir(c, plano, task) {
   const existentes = git(c.raiz, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean);
   if (existentes.includes(branch)) {
     const ja = jaAberta(c, task, branch, v);
-    if (ja !== null) return ja;
+    if (ja !== null) return comAvisoReq(ja);
   }
   // GM-23 T9 (REQ-PLN-2): a contenda com outra entrega recusa ANTES de criar qualquer coisa; diário ausente despacha (S19), ilegível não.
   const contenda = contendaDeTask(tarefa(plano, task), leiturasOutras(c.raiz, plano));
@@ -860,7 +897,7 @@ function abrir(c, plano, task) {
   }
   // GM-23 T11 (REQ-WKT-1, S7 a): só avisa pacote de workspace que resolve fora da worktree; nada é escrito nem linkado. Sem achado, a chave não existe.
   const avisoWs = workspacesForaDaWorktree(caminho);
-  return { task, branch, base, worktree: caminho, tmpdir: tmp, env: { TMPDIR: tmp }, banco, ...(avisoWs.length > 0 ? { aviso: avisoWs } : {}) };
+  return comAvisoReq({ task, branch, base, worktree: caminho, tmpdir: tmp, env: { TMPDIR: tmp }, banco, ...(avisoWs.length > 0 ? { aviso: avisoWs } : {}) });
 }
 
 const caminhoAchados = (wt, rodada) => join(wt, TMP, `review-r${rodada}.md`);
@@ -1385,12 +1422,14 @@ function sinaisDe(c, cfg, eventos, flags) {
     if (existsSync(join(topo, '.harness', 'PAUSAR'))) pausado = true;
   } catch { /* o principal já foi conferido */ }
 
-  const percent = percentDaSessao(c.raiz, flags.sessao, Date.now(), eventos);
+  // GM-26 T5 (REQ-TOK-1): `percent` e `x` saem da regra única do limite em tokens (`contextoDaSessao`); sem tokens na leitura valem só a porcentagem (com aviso).
+  const agoraMs = Date.now();
+  const ctx = contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos, agoraMs, x);
+  aviso.push(...ctx.avisos);
   // `podePousar`: o pouso sem mod é `loop.mjs pousar` (REQ-POU-3); a skill o executa quando `proxima` devolve `pousar` (GM-14 FIEL-14 c).
-  return { sinais: { slots, percent, x, pausado, vivos, tokens, tetoTokens, podePousar: true }, aviso, slotsOrigem: origemDosSlots(c.raiz) };
+  return { sinais: { slots, percent: ctx.percent, x: ctx.x, pausado, vivos, tokens, tetoTokens, podePousar: true }, aviso, slotsOrigem: origemDosSlots(c.raiz), ctx, agoraMs };
 }
 
-const CONTEXTO_VALIDADE_MS = 120_000;
 /**
  * GM-23 T2 (REQ-POU-1, review r2): o diário que `medicaoDoPouso`/`percentDaSessao` leem sozinhos quando o chamador não passa `eventos` (painel, `responder adiar`)
  * é o da ENTREGA DA BRANCH, resolvida pela MESMA `contexto()` e lida pela MESMA `lerDiarioEstrito` do `proxima`: painel, responder, proxima e Stop leem o mesmo diário.
@@ -1403,42 +1442,77 @@ function eventosDaRaiz(raiz) {
   try { c = contexto(raiz, {}); } catch { return []; }
   try { return lerDiarioEstrito(c.dirEntrega); } catch { return null; }
 }
+/** A leitura de contexto da sessão como o mod a grava, `.harness/contexto/<sessao>.json`: lida SÓ pela regra única `lerLeitura` (pouso-pendente.ts, a mesma do Stop e do painel). Ausente ou ilegível ⇒ `null`. Nunca lança. */
+function lerLeituraDoArquivo(raiz, sessao) {
+  try { return lerLeitura(sessao, readFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), 'utf8')); } catch { return null; }
+}
+
+/**
+ * A base da sessão: `.harness/contexto/base.<sessao>.json` `{tokens, janela, em}` (o mod grava no fim do 1º turno; é de CADA sessão, nunca do repositório). Fora da forma ou ausente ⇒ `null`;
+ * `em` anterior ao último `sessao.inicio {clear}` da PRÓPRIA sessão ⇒ `null` (a base de antes do /clear descreve a conversa que já não existe). `eventos: null` ⇒ sem filtro.
+ */
+function lerBaseDaSessao(raiz, sessao, eventos) {
+  let j;
+  try { j = JSON.parse(readFileSync(join(raiz, '.harness', 'contexto', `base.${sessao}.json`), 'utf8')); } catch { return null; }
+  if (j === null || typeof j !== 'object' || Array.isArray(j)) return null;
+  if (typeof j.tokens !== 'number' || !Number.isFinite(j.tokens) || j.tokens < 0 || typeof j.em !== 'string') return null;
+  const em = Date.parse(j.em);
+  if (!Number.isFinite(em)) return null;
+  return leiturasDepoisDoClear(eventos, [{ sessao, percent: 0, fonte: 'mod', emMs: em }]).length === 1 ? j.tokens : null;
+}
+
+/**
+ * GM-26 T5 (REQ-TOK-1, REQ-POU-1): o contexto da sessão para decidir o pouso, numa função só (a regra é `contextoDaDecisao`, pouso.ts; aqui só a leitura do disco). `proxima`, `iniciar`, `medicaoDoPouso`
+ * (painel, `responder`) e `percentDaSessao` a chamam. Só a leitura da PRÓPRIA sessão, fresca (120 s, fonte `mod`) e depois do último /clear dela. `eventos` indefinido ⇒ o diário da entrega da branch
+ * (`eventosDaRaiz`); diário ilegível ⇒ sem leitura (falha fechada). A config é a de origin/HEAD INTEIRA (`lerContextoDeOrigin`: config corrompida dá aviso, nunca padrão calado); o limite em % vem de `xPct`
+ * (`GABARITO_POUSO_X`, `lerX`). Devolve o retorno de `contextoDaDecisao` mais `aguardando`, `leituras` (a leitura já com `x` e `percent` normalizados, para a `Medicao` da regra do pouso) e `avisos`.
+ */
+export function contextoDaSessao(raiz, sessao, eventos = undefined, agoraMs = Date.now(), xPct = undefined) {
+  const avisos = [];
+  const { config, avisos: avisosConfig } = lerContextoDeOrigin(lerConfigOrigin(raiz));
+  avisos.push(...avisosConfig);
+  const lx = lerX(process.env.GABARITO_POUSO_X);
+  if (xPct === undefined) { xPct = lx.x; if (lx.aviso !== null) avisos.push(lx.aviso); }
+  const atual = typeof sessao === 'string' && SESSAO_RE.test(sessao) ? sessao : null;
+  const diarioDe = eventos === undefined ? eventosDaRaiz(raiz) : eventos;
+  const semDiario = eventos === undefined && diarioDe === null; // diário ilegível: a leitura não vale (falha fechada)
+  let leitura = null; // a leitura própria FRESCA: a que decide
+  let lida = null; // a leitura da sessão depois do último /clear, fresca ou não (o consumidor da `Medicao` confere a validade por `leituraPropria`)
+  if (atual !== null && !semDiario) {
+    const crua = lerLeituraDoArquivo(raiz, atual);
+    const viva = crua === null ? [] : leiturasDepoisDoClear(diarioDe, [crua]);
+    if (viva.length === 1) {
+      const base = lerBaseDaSessao(raiz, atual, diarioDe);
+      lida = base === null ? viva[0] : { ...viva[0], base };
+      leitura = leituraPropria({ x: xPct, agoraMs, sessaoAtual: atual, leituras: [lida] });
+    }
+  }
+  const d = contextoDaDecisao(Array.isArray(diarioDe) ? diarioDe : [], atual, leitura, xPct, config);
+  if (d.aviso !== null) avisos.push(d.aviso);
+  // a leitura da `Medicao`: o `percent` exato e o `x` da regra; sem `percent` (medindo, ou base sem veredito) o limite nunca é atingido (X_NUNCA), mas a leitura segue sendo a própria da sessão
+  const normalizada = leitura === null ? lida : { ...leitura, percent: d.percent ?? leitura.percent, x: d.percent === null ? X_NUNCA : d.x };
+  return { ...d, aguardando: leitura?.aguardando === true, leituras: normalizada === null ? [] : [normalizada], sessaoAtual: atual, config, avisos };
+}
+
+/** A `Medicao` de `pousoPendente` (pouso-pendente.ts) a partir do contexto da sessão. */
+const medicaoDe = (ctx, x, agoraMs) => ({ x, agoraMs, sessaoAtual: ctx.sessaoAtual, leituras: ctx.leituras });
+
 /**
  * `Medicao` de `pousoPendente` (pouso-pendente.ts, a única regra): SÓ a leitura da sessão que pergunta (I1, T53); nenhuma sessão decide por outra. Nunca lança.
  * GM-23 T2 (REQ-POU-1): com o diário em `eventos`, a leitura de ANTES do último `sessao.inicio {clear}` da própria sessão não vale (`leiturasDepoisDoClear`); sem `eventos`, lê o diário da entrega da branch (`eventosDaRaiz`); `eventos: null` explícito = sem filtro.
+ * GM-26 T5: a leitura sai com `percent` e `x` NORMALIZADOS pela regra única do limite em tokens (`contextoDaSessao`).
  */
 export function medicaoDoPouso(raiz, sessao, x, agoraMs = Date.now(), eventos = undefined) {
-  const atual = typeof sessao === 'string' && SESSAO_RE.test(sessao) ? sessao : null;
-  const leituras = [];
-  if (atual !== null) {
-    try {
-      const l = lerLeitura(atual, readFileSync(join(raiz, '.harness', 'contexto', `${atual}.json`), 'utf8'));
-      if (l !== null) leituras.push(l);
-    } catch { /* sem arquivo: sem leitura */ }
-  }
-  // sem `eventos` (o chamador não tem o diário): lê o da entrega da branch (o mesmo do `proxima`); diário ilegível ⇒ nenhuma leitura vale (falha fechada)
-  const diarioDe = eventos === undefined ? eventosDaRaiz(raiz) : eventos;
-  return { x, agoraMs, sessaoAtual: atual, leituras: eventos === undefined && diarioDe === null ? [] : leiturasDepoisDoClear(diarioDe, leituras) };
+  return medicaoDe(contextoDaSessao(raiz, sessao, eventos, agoraMs, x), x, agoraMs);
 }
 /**
  * GM-14 T34 (FIEL-14 b): `percent` da sessão do Claude, lido de `<raiz>/.harness/contexto/<sessao>.json` (`{percent, fonte, em}`, gravado pelo mod).
  * Só o arquivo DESSA sessão conta; sem `--sessao`, arquivo ausente, ilegível, fora da forma, `em` velho (> 120 s) ou do futuro (> 5 s) ⇒ `null`
  * (como na 2.0: `percent` nulo não pousa). GM-23 T2 (REQ-POU-1): com o diário em `eventos`, leitura anterior ao último `sessao.inicio {clear}` da sessão ⇒ `null`. Nunca lança.
+ * GM-26 T5: o `percent` é o EXATO da regra do limite em tokens (`contextoDaSessao`); medindo (`aguardando`) e base sem veredito ⇒ `null`.
  */
 export function percentDaSessao(raiz, sessao, agoraMs = Date.now(), eventos = undefined) {
-  if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return null;
-  let j;
-  try { j = JSON.parse(readFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), 'utf8')); } catch { return null; }
-  if (j === null || typeof j !== 'object' || Array.isArray(j)) return null;
-  if (typeof j.percent !== 'number' || !Number.isFinite(j.percent) || j.percent < 0 || j.percent > 100) return null;
-  if (typeof j.em !== 'string') return null;
-  const em = Date.parse(j.em);
-  if (!Number.isFinite(em)) return null;
-  const diarioDe = eventos === undefined ? eventosDaRaiz(raiz) : eventos;
-  if (eventos === undefined && diarioDe === null) return null; // diário ilegível: a leitura não vale (falha fechada)
-  if (leiturasDepoisDoClear(diarioDe, [{ sessao, percent: j.percent, fonte: 'mod', emMs: em }]).length === 0) return null;
-  const idade = agoraMs - em;
-  return idade >= -5_000 && idade <= CONTEXTO_VALIDADE_MS ? j.percent : null;
+  return contextoDaSessao(raiz, sessao, eventos, agoraMs).percent;
 }
 
 /**
@@ -1570,6 +1644,91 @@ function tirarNaoExecutaveis(c, plano, eventos, cfg, acao, aviso) {
   return itens.length === 0 ? { tipo: 'esperar', motivo: 'plano_nao_executavel' } : { ...acao, itens };
 }
 
+/**
+ * O pouso pendente como `proxima` e `iniciar` o veem (a MESMA expressão): o pedido de /clear da regra única (`pedidoDeClear`: com o mod, só a leitura própria; adiado pelo dono segue pendente) e o `pousar` aceito
+ * sem o mod (GM-23 T2, REQ-POU-2: sessao.pouso com percent nulo, sem leitura própria, ainda sem /clear). O PEDIDO de /clear ao dono não muda (D-P13).
+ */
+function estadoDoPouso(eventos, onboarding, medicao) {
+  const clear = pedidoDeClear(eventos, onboarding, medicao);
+  const aceito = pousoAceitoSemMod(eventos, onboarding, medicao);
+  return { clear, aceito, pendente: clear.pendente || clear.adiado || aceito };
+}
+
+/**
+ * GM-26 T5 (REQ-POU-1, #91): `iniciar` confere o pouso e o limite ANTES de gravar, pela mesma regra do `proxima` (`estadoDoPouso`, `contextoDaSessao`). A sessão da leitura é `c.sessaoDoContexto`
+ * (a flag ou a do ambiente); a autoria e o `recusarSePublicada` seguem com `c.sessao` (M4). Recusa:
+ *  - `pouso_pendente`: pouso pendente, adiado ou aceito sem o mod barra TODO papel;
+ *  - `contexto_acima_do_limite`: leitura própria no limite ou acima barra quem não é revisor (o revisor é o que termina o que está em andamento);
+ *  - `contexto_base_alto`: base alta em `parar` barra só o implementador (revisão, correção e integração seguem).
+ * Sem sessão não há leitura: vale só a regra por evento, com aviso (devolvido). Devolve os avisos.
+ */
+function barrarSePousoPendente(c, papel) {
+  const eventos = lerDiarioEstrito(c.dirEntrega);
+  const onboarding = temOnboarding(c.raiz);
+  const { x } = lerX(process.env.GABARITO_POUSO_X);
+  const agoraMs = Date.now();
+  const ctx = contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos, agoraMs, x);
+  const medicao = medicaoDe(ctx, x, agoraMs);
+  // Base alta em `parar` com base >= limite: o pouso da conversa anterior (já gravado, a leitura segue no limite) não esconde revisão, correção nem integração (spec:142); a task nova ainda recusa por `contexto_base_alto`.
+  const baseParada = ctx.baseAlta?.situacao === 'parar' && baseNoLimite(ctx.baseAlta);
+  if (!baseParada && estadoDoPouso(eventos, onboarding, medicao).pendente) {
+    throw new Falha('pouso_pendente', 'há pouso pendente (o contexto da conversa pede /clear antes de qualquer despacho novo); espere o /clear e consulte `proxima`; nada foi gravado');
+  }
+  // Base alta repetida (`parar`) vem ANTES do limite: acima do limite o pouso não resolve (a conversa seguinte repete a base), então a saída é a do `contexto_base_alto` (spec REQ-POU-1).
+  if (papel === 'implementador' && ctx.baseAlta?.situacao === 'parar') {
+    throw new Falha('contexto_base_alto', `a conversa seguinte repetiu a base alta, sem task entre elas: ${textoBaseAlta(ctx.baseAlta, ctx.config)}; revisor, correção e integração seguem; nada foi gravado`);
+  }
+  // Base alta em `parar` com base >= limite: o pouso não resolve (a conversa seguinte repete a base), então a correção e a revisão que já correm seguem (spec:134 e :142); abaixo do limite o pouso resolve e a recusa vale.
+  const correcaoSegue = papel === 'correcao' && ctx.baseAlta?.situacao === 'parar' && baseNoLimite(ctx.baseAlta);
+  if (papel !== 'revisor' && !correcaoSegue && noTeto(medicao)) {
+    throw new Falha('contexto_acima_do_limite', `o contexto desta conversa está no limite ou acima dele: só o revisor inicia agora (papel ${papel}); pouse e limpe a conversa, depois consulte \`proxima\`; nada foi gravado`);
+  }
+  return c.sessaoDoContexto === undefined ? ['iniciar sem --sessao nem CLAUDE_CODE_SESSION_ID: o contexto da conversa não foi conferido; vale só o pouso pelo diário'] : [];
+}
+
+/** O que compõe a base de contexto de uma conversa recém-limpa (medido, F40/F46): é o que `contexto_base_alto` diz ao dono. */
+const COMPOE_A_BASE = 'prompt do sistema, conectores da conta (cerca de 25 mil tokens na nossa medição), outras ferramentas e skills, hooks de início de todos os plugins, CLAUDE.md e memória, skill do loop';
+const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao'];
+
+/**
+ * GM-26 T8 (REQ-POU-1, REQ-TOK-1): a regra única de quem anda com a base alta em `parar`: dos itens de um `despachar`, só revisor e correção (o que já está em andamento termina);
+ * task nova espera. Pura. É a que `acaoDoContexto` (o `proxima`) e o Stop usam; nenhuma tem cópia.
+ */
+export function itensComBaseAlta(itens) {
+  return (Array.isArray(itens) ? itens : []).filter((i) => PAPEIS_COM_BASE_ALTA.includes(i?.papel));
+}
+
+/**
+ * GM-26 T10 (emenda 10, REQ-POU-1): a base alta em `parar` só PARA quando a base já está no limite ou acima (`base >= limite`): a conversa nova nasceria acima dele, então pousar de novo não resolve.
+ * Com a base abaixo do limite o pouso resolve e segue valendo. É a regra do `proxima`, do `iniciar` e do Stop (nenhuma tem cópia). Pura.
+ */
+export function baseNoLimite(b) {
+  return typeof b?.base === 'number' && typeof b?.limite === 'number' && b.base >= b.limite;
+}
+
+/**
+ * GM-26 T5 (REQ-POU-1): a ação do núcleo vista pelo contexto da sessão.
+ *  - `pousar` com conversa suja sem `conversa.decidida` ⇒ `{pousar, antes: 'decidido'}` (o registro vem antes do `/clear`);
+ *  - base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): `despachar` fica só com revisor e correção (o que já está em andamento termina); sem nenhum,
+ *    `{parar, motivo: 'contexto_base_alto', base, limite, janela, compoe}`, SEM gravar `loop.parar` (a ação é calculada; nada vira estado).
+ *    `pousar` só vira a parada com `base >= limite` (`baseNoLimite`) e, antes, o que corre segue: `semTeto()` é a ação do núcleo sem a leitura no limite; `integrar` e o revisor e a correção dela passam (spec:142).
+ *    Com `base < limite` o `pousar` segue como veio (a conversa nova nasce abaixo do limite).
+ * Qualquer outra ação passa como veio. Pura.
+ */
+export function acaoDoContexto(acao, ctx, semTeto = () => acao) {
+  if (acao.tipo === 'pousar' && ctx.exigeDecidida) return { tipo: 'pousar', antes: 'decidido' };
+  const b = ctx.baseAlta;
+  if (b === null || b.situacao !== 'parar' || (acao.tipo !== 'despachar' && acao.tipo !== 'pousar')) return acao;
+  // `pousar` com base < limite: o pouso resolve (a conversa nova nasce abaixo do limite), a ação segue como veio.
+  if (acao.tipo === 'pousar' && !baseNoLimite(b)) return acao;
+  // `pousar` com base >= limite: pousar de novo não muda a base, mas integração, correção e revisão pendentes seguem (spec:142): o que o núcleo faria SEM a leitura no limite vem antes da parada.
+  const sem = acao.tipo === 'pousar' ? semTeto() : acao;
+  if (sem.tipo === 'integrar') return sem;
+  const itens = sem.tipo === 'despachar' ? itensComBaseAlta(sem.itens) : [];
+  if (itens.length > 0) return { ...sem, itens };
+  return { tipo: 'parar', motivo: 'contexto_base_alto', base: b.base, limite: b.limite, janela: b.janela, compoe: COMPOE_A_BASE, saida: textoBaseAlta(b, ctx.config) };
+}
+
 function proxima(c, plano, flags) {
   const { cfg } = lerConfig(c.raiz);
   const eventos = lerDiarioEstrito(c.dirEntrega);
@@ -1580,7 +1739,7 @@ function proxima(c, plano, flags) {
   for (const e of ce.erros) avisoOrigin.push(`entrega: ${e}`);
   const pol = politicaEfetiva(ce, plano.politica_entrega);
   if (!pol.ok) throw new Falha(pol.erro, pol.mensagem);
-  const { sinais, aviso, slotsOrigem } = sinaisDe(c, cfg, eventos, flags);
+  const { sinais, aviso, slotsOrigem, ctx, agoraMs } = sinaisDe(c, cfg, eventos, flags);
   aviso.push(...avisoOrigin);
   if (cfg === null) aviso.push('harness.config.json ausente');
   // FIEL-14 e: a regra única (`pouso-pendente.ts`), a mesma que o painel passa a `dependeDe`.
@@ -1588,18 +1747,20 @@ function proxima(c, plano, flags) {
   // GM-15 T35 (r.12, r.9): o pedido de /clear da regra única `pedidoDeClear` (pouso.ts): sem medição de contexto não há pedido; adiado pelo dono
   // ("agora não") segue pendente, então nada novo despacha, mas o loop espera em vez de pousar.
   const onboarding = temOnboarding(c.raiz);
-  const medicao = medicaoDoPouso(c.raiz, flags.sessao, sinais.x, Date.now(), eventos);
-  const clear = pedidoDeClear(eventos, onboarding, medicao);
-  // GM-23 T2 (REQ-POU-2, S2/N1): o `pousar` aceito sem o mod (sessao.pouso com percent nulo, sem leitura própria, ainda sem /clear) também é pouso pendente: nada despacha e o `pousar` vira espera.
-  // O PEDIDO de /clear ao dono não muda (`pedidoDeClear`, D-P13).
-  const aceito = pousoAceitoSemMod(eventos, onboarding, medicao);
+  const medicao = medicaoDe(ctx, sinais.x, agoraMs);
+  const { clear, aceito } = estadoDoPouso(eventos, onboarding, medicao);
   // Adiamento NUNCA solta o pendente (r.9, C4): `adiado` implica pendente, então no teto nada novo despacha (nem revisor); só o `pousar` vira espera.
   // GM-23 review final r1 MAJOR-1 (emenda 9): a contenda `serial_com` e (GM-21 T3, REQ-MIG-1) a task com problema de plano saem ANTES do corte de slots
   // (`acaoDespachavel`, a regra única do Stop e do painel). O aviso diz por que a task não executável não foi despachada. O `proximaAcao` puro não muda.
   const acaoNucleo = acaoDespachavel(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito }, leiturasOutras(c.raiz, plano), aviso,
     (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, aviso));
   const acaoDoPouso = (clear.adiado || aceito) && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: clear.adiado ? 'pouso_adiado' : 'pouso_pendente' } : acaoNucleo;
-  const acao = acaoDoPouso;
+  // A ação do núcleo sem a leitura no limite (`percent` nulo, sem pouso pendente): só a base alta em `parar` a pede (o pouso, mesmo o já gravado da conversa anterior, não resolve a base), para não esconder integrar, correção e revisão atrás do `pousar`.
+  const semTeto = () => acaoDespachavel(plano, eventos, { ...sinais, percent: null, politica: pol.politica, pousoPendente: false }, leiturasOutras(c.raiz, plano), [],
+    (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, []));
+  // Base alta em `parar` com base >= limite: o pouso não resolve (a conversa seguinte repete a base) e o pouso da conversa anterior, já gravado, não esconde integrar, correção nem revisão (spec:142): vale a ação do núcleo, não a espera do pouso.
+  const baseParada = ctx.baseAlta?.situacao === 'parar' && baseNoLimite(ctx.baseAlta);
+  const acao = acaoDoContexto(baseParada ? acaoNucleo : acaoDoPouso, ctx, semTeto);
   if (acao.tipo === 'parar' && acao.motivo === 'diario_invalido') {
     throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)', { acao, sinais });
   }
@@ -2213,15 +2374,24 @@ async function executar(argv, cwd) {
       if (forma.sub === 'aplicar') return aplicar(c, plano, forma.seq);
       return julgarComoSombra(c, plano, forma.seq, forma.decisao);
     case 'proxima': return proxima(c, plano, flags);
+    case 'decidido': {
+      // GM-26 T5 (REQ-POU-1): `conversa.decidida` na sessão da conversa (a flag ou a do ambiente), não em `loop`: é a sessão que o `exigeDecidida` compara. A guarda o nega a subagent (T6).
+      if (c.sessaoDoContexto === undefined) throw new Falha('sessao_ausente', 'decidido grava na sessão desta conversa: passe --sessao <id> (ou rode onde CLAUDE_CODE_SESSION_ID existe); nada foi gravado');
+      return { evento: gravar({ ...c, sessao: c.sessaoDoContexto }, plano, 'conversa.decidida', forma.dados), sessao: c.sessaoDoContexto };
+    }
     case 'aprendizado': case 'pousar': case 'registro':
       // T38: a spec do registro é a do checkout da sessão, a mesma que `aprovarSpec` grava (o `raiz` que o módulo passa é ignorado).
       const shaDoCheckout = (_raiz, p) => shaDaSpec(checkoutDaSessao(c.cwd), p);
-      return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto }, pos, flags);
+      // GM-26 T5 r1 (MAJOR 2): `conversaSuja` é a MESMA `contextoDaSessao` do `proxima`: o `pousar` sem mod recusa onde o `proxima` pede o `decidido` antes.
+      const conversaSuja = (eventos) => contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos).exigeDecidida;
+      return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto, conversaSuja }, pos, flags);
     case 'abrir': return abrir(c, plano, task);
     case 'fechar': tarefa(plano, task); return fechar(c, task);
     case 'integrar': return integrar(c, plano, task);
     case 'iniciar': {
       tarefa(plano, task);
+      // GM-26 T5 (REQ-POU-1, #91): pouso pendente, contexto acima do limite e base alta recusam ANTES de qualquer efeito (worktree, modelo, evento)
+      const avisoPouso = barrarSePousoPendente(c, forma.papel);
       worktreeViva(c, task);
       // `--modelo` (o do despacho) vence o config; sem o flag, o da 2.0.0 (família do config para o papel).
       const { modelo: doConfig, aviso } = modeloDaInicio(c, forma.papel);
@@ -2238,7 +2408,8 @@ async function executar(argv, cwd) {
         const ocupada = [...coberturaDoOrquestrador(ord.ok ? ord.eventos : [])].find(([t]) => t !== task);
         if (ocupada !== undefined) throw new Falha('executor_ocupado', `a task ${ocupada[0]} já está com o orquestrador nesta entrega (1 por vez); nada foi gravado`, { task: ocupada[0] });
       };
-      return { evento: gravar(c, plano, 'task.iniciada', dados, umPorVez), ...(aviso.length > 0 ? { aviso } : {}) };
+      const avisos = [...avisoPouso, ...aviso];
+      return { evento: gravar(c, plano, 'task.iniciada', dados, umPorVez), ...(avisos.length > 0 ? { aviso: avisos } : {}) };
     }
     case 'concluir': {
       tarefa(plano, task);

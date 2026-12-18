@@ -1,7 +1,8 @@
 import { estadosPorTask, ordenar, TIPOS_DE_TASK } from './loop.ts';
 import type { EstadoTask } from './loop.ts';
 import type { AcaoLoop, Evento, Plano } from './tipos.ts';
-import { leituraPropria, pousoPendente, type Medicao } from './pouso-pendente.ts';
+import { leituraPropria, pousoPendente, X_NUNCA, xDe, type Leitura, type Medicao } from './pouso-pendente.ts';
+import { limiteDoContexto, type ConfigContexto } from './limite-contexto.ts';
 import { AGORA_NAO, ehRotuloDeAdiamento } from './formas.ts';
 
 /**
@@ -182,9 +183,9 @@ export function tasksDoNegado(plano: unknown, eventos: unknown, negados: unknown
 
 /**
  * Eventos que não são trabalho do loop: o próprio mod os grava a cada turno ou ao parar. `dono.mensagem` e os de aprendizado
- * também não, nem os do painel (GM-14: `fato.medido`, `nota`, `dono.resposta`, `diario.recusa` do canário; o mod mede a cada turno): sem eles `jaParou` virava `false` depois de fechar a pendência `parar` e o mod regravava `loop.parar` (ciclo parar ⇄ aprender).
+ * também não, nem os três do GM-26 (`conversa.decidida`, `despacho.negado`, `contexto.base_alta`: registro e estado, não trabalho; sem eles gravar o registro depois de `loop.parar` desfaria a parada), nem os do painel (GM-14: `fato.medido`, `nota`, `dono.resposta`, `diario.recusa` do canário; o mod mede a cada turno): sem eles `jaParou` virava `false` depois de fechar a pendência `parar` e o mod regravava `loop.parar` (ciclo parar ⇄ aprender).
  */
-const SEM_PROGRESSO: readonly string[] = ['custo.medicao', 'loop.parar', 'dono.mensagem', 'aprendizado', 'aprendizado.nada', 'fato.medido', 'nota', 'dono.resposta', 'diario.recusa'];
+const SEM_PROGRESSO: readonly string[] = ['custo.medicao', 'loop.parar', 'dono.mensagem', 'aprendizado', 'aprendizado.nada', 'fato.medido', 'nota', 'dono.resposta', 'diario.recusa', 'conversa.decidida', 'despacho.negado', 'contexto.base_alta'];
 
 /** Quantos eventos de progresso o diário tem; muda quando algo novo acontece. Não-lista ⇒ -1 (constante: conta como encalhe). */
 export function marcaDeProgresso(eventos: unknown): number {
@@ -327,7 +328,7 @@ const IMPORT_DINAMICO = 'import';
  * Programa que o mod passa a `node --input-type=module -e` (o ambiente do mod não tem `node:`). Lê UM objeto JSON no stdin
  * (`{op, …}`), escreve UM JSON no stdout e sempre sai 0. Dados nunca entram no programa: só o caminho do `diario.js`. Stdin que não é JSON ⇒ `{ ok: false, erro: 'pedido inválido' }` (nunca um trecho do stdin).
  * Ops: `dir` (GM-14 T30, FIEL-1 a, c: raiz PRINCIPAL por `--git-common-dir`; entrega por `trilhaDe` sobre os fatos já gravados (`idDaBranch` mais
- * 2º fato, ou `dono.resposta` da sessão; fase de PR pelo último `fato.medido pr` do diário, sem `gh`); `{ok, raiz, identificada, entrega, dir, plano}`,
+ * 2º fato, ou `dono.resposta` da sessão; fase de PR pelo último `fato.medido pr` do diário, sem `gh`); `{ok, raiz, identificada, entrega, dir, plano}` mais `contexto` (a `ConfigContexto` de `contexto.*` do harness.config.json de origin/HEAD, GM-26 T2; `avisosContexto` só quando há aviso: chave inválida ou config corrompida),
  * `identificada: false` quando a entrega não se identifica (sem `dir`: nem `_sem-id`), `ok: false` quando não deu para ler), `ler` (estrita: `lerEstrito`), `plano` (`plano.json` validado pela T1 e
  * `loop.slots`/`loop.tetoTokens` de `harness.config.json`; ilegível ou inválido ⇒ `ok: false`), `instantaneo`,
  * `append` (`unicoPorAgente` não repete o par tipo+agente), `mensagem` (`dono.mensagem {sha256, chars}` na sessão `dono`; o texto
@@ -364,7 +365,11 @@ export function codigoPonte(
     `    const cfgm = await ${IMPORT_DINAMICO}(${JSON.stringify(configUrl)});`,
     `    const gitm = await ${IMPORT_DINAMICO}(${JSON.stringify(libGitUrl)});`,
     `    const lm = await ${IMPORT_DINAMICO}(${JSON.stringify(loopUrl)});`,
-    `    const cfg = cfgm.lerConfigOrigin(raiz).cfg;`,
+    `    const origem = cfgm.lerConfigOrigin(raiz);`,
+    `    const cfg = origem.cfg;`,
+    `    const lcm = await ${IMPORT_DINAMICO}(${JSON.stringify(diarioUrl.replace(/diario\.js$/, 'limite-contexto.js'))});`,
+    `    const cx = lcm.lerContextoDeOrigin(origem);`,
+    `    const contexto = { contexto: cx.config, ...(cx.avisos.length > 0 ? { avisosContexto: cx.avisos } : {}) };`,
     `    const v = cfg?.fluxo?.idPadrao;`,
     `    let idPadrao = gitm.PADROES.idPadrao;`,
     `    if (typeof v === 'string' && v.length > 0 && v.length <= 200) { try { new RegExp(v); idPadrao = v; } catch {} }`,
@@ -384,11 +389,11 @@ export function codigoPonte(
     `    const specs = lm.lerSpecs(lm.checkoutDaSessao(e.cwd), idPadrao);`,
     `    const t = tr.trilhaDe({ branch, idPadrao, specs, plano, ledger, gh: 'ok', ultimas: [], sessao: typeof e.sessao === 'string' ? e.sessao : null }, eventos);`,
     `    if (t.identificada !== true || typeof t.entrega !== 'string') {`,
-    `      out({ ok: true, raiz, identificada: false, entrega: null });`,
+    `      out({ ok: true, raiz, identificada: false, entrega: null, ...contexto });`,
     `    } else {`,
     `      const dir = d.dirEntrega(raiz, t.entrega);`,
     `      if (basename(dir) !== t.entrega) throw new Error('entrega fora da forma de pasta');`,
-    `      out({ ok: true, raiz, identificada: true, entrega: t.entrega, dir, plano: existsSync(join(dir, 'plano.json')) });`,
+    `      out({ ok: true, raiz, identificada: true, entrega: t.entrega, dir, plano: existsSync(join(dir, 'plano.json')), ...contexto });`,
     `    }`,
     `  } else if (e.op === 'ler') {`,
     `    const l = d.lerEstrito(e.dir);`,
@@ -461,8 +466,10 @@ export function codigoPonte(
 export { AGORA_NAO };
 /** Botão do pedido de /clear: no teto (pouso obrigatório) o loop segue parado mesmo adiado (REGRA 4). */
 export const AGORA_NAO_TETO = 'agora não (loop parado)';
-/** Quanto o contexto tem de subir, desde o adiamento, para o pedido de /clear voltar (D-G11 b). */
-export const VOLTA_DO_CLEAR_PP = 10;
+/** Divisor do adiamento: o pedido de /clear volta depois de subir `x / 5` pontos (GM-26 T2). Com X 50 são 10 p.p.; com o limite de 200 mil em 1 milhão (x 20), 4 p.p. = 40 mil tokens. */
+const DIVISOR_DA_VOLTA = 5;
+/** Quanto o contexto tem de subir, desde o adiamento, para o pedido de /clear voltar (D-G11 b), com X 50: 10 pontos. */
+export const VOLTA_DO_CLEAR_PP = X_PADRAO / DIVISOR_DA_VOLTA;
 
 /** `dono.resposta` por rótulo que adia (`agora não…`, sem caixa, pontas aparadas). */
 export const ehAdiamento = ehRotuloDeAdiamento;
@@ -482,7 +489,7 @@ export type PedidoDeClear = { pendente: boolean; adiado: boolean; id: string | n
  * REGRA ÚNICA do pedido de /clear (loop.mjs proxima, stop-loop.mjs, painel, responder.mjs). `pousoPendente` (pouso-pendente.ts) decide a pendência, mas:
  * (r.12, D-P13) sem leitura própria fresca do contexto NÃO há pedido: nada de `pousar`/`pouso_pendente` nem "limpar"; o painel mostra o contexto "?".
  * (r.9) `dono.resposta` "agora não" ao id `<sessao>:<seq>` do último `sessao.pouso` adia: o pedido some até o contexto medido chegar a
- * (contexto do adiamento + 10 p.p.). Adiado continua pendente: o loop segue parado no teto (só o pedido some do painel). Nunca lança.
+ * (contexto do adiamento + x/5 p.p., 10 com X 50). Adiado continua pendente: o loop segue parado no teto (só o pedido some do painel). Nunca lança.
  */
 export function pedidoDeClear(eventos: Evento[] | null | undefined, onboarding: boolean | undefined, medicao: Medicao | undefined): PedidoDeClear {
   const nenhum: PedidoDeClear = { pendente: false, adiado: false, id: null, percent: null };
@@ -498,6 +505,88 @@ export function pedidoDeClear(eventos: Evento[] | null | undefined, onboarding: 
     const p = percentDoAdiamento(d.rotulo);
     if (p !== null) adiadoEm = p;
   }
-  const adiado = adiadoEm !== null && propria.percent < adiadoEm + VOLTA_DO_CLEAR_PP;
+  const adiado = adiadoEm !== null && propria.percent < adiadoEm + xDe(propria, medicao as Medicao) / DIVISOR_DA_VOLTA;
   return { pendente: true, adiado, id, percent: propria.percent };
+}
+
+// ─────────────────────────────────────────────────────────────── GM-26 T2 (REQ-TOK-1, REQ-POU-1): a decisão do pouso por tokens
+
+export type SituacaoBaseAlta = 'seguir' | 'limpar' | 'parar';
+export type BaseAltaDecisao = { base: number; limite: number; janela: number; situacao: 'limpar' | 'parar' };
+
+const inteiroDe = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** O último `contexto.base_alta` da sessão e se ele repete o anterior (de qualquer sessão) sem evento de task entre os dois. Diário fora de ordem ⇒ `null`. */
+function baseAltaDaSessao(eventos: unknown, sessao: string | null): { repetida: boolean; dados: Record<string, unknown> } | null {
+  if (sessao === null || !Array.isArray(eventos)) return null;
+  if (!eventos.some((e) => (e as Evento | null)?.tipo === 'contexto.base_alta' && (e as Evento).sessao === sessao)) return null;
+  let ord: ReturnType<typeof ordenar>;
+  try {
+    ord = ordenar(eventos as Evento[]);
+  } catch {
+    return null;
+  }
+  if (!ord.ok) return null; // diário fora de ordem não vira parada nem pouso: o `diario_invalido` tem a sua própria parada
+  const lista = ord.eventos;
+  let i = -1;
+  lista.forEach((e, k) => { if (e.tipo === 'contexto.base_alta' && e.sessao === sessao) i = k; });
+  let j = -1;
+  for (let k = 0; k < i; k++) if (lista[k].tipo === 'contexto.base_alta') j = k;
+  const repetida = j >= 0 && !lista.slice(j + 1, i).some((e) => TIPOS_DE_TASK.includes(e.tipo));
+  const d = lista[i].dados;
+  return { repetida, dados: d !== null && typeof d === 'object' ? (d as Record<string, unknown>) : {} };
+}
+
+/**
+ * GM-26 T2 (REQ-POU-1): a base alta da conversa, só pelo diário. Sem `contexto.base_alta` DESTA sessão ⇒ `seguir` (o mod só o grava se a conversa não teve evento de task: com despacho
+ * houve progresso, e a medida inflada não para nada). Com ele, e o `contexto.base_alta` anterior (de qualquer sessão: a conversa seguinte ao /clear é outra sessão) sem nenhum
+ * `TIPOS_DE_TASK` entre os dois ⇒ `parar` (`contexto_base_alto`); senão `limpar`: pousa uma vez e mede de novo na conversa seguinte. Diário fora de ordem ⇒ `seguir`. Pura, nunca lança.
+ */
+export function situacaoDaBaseAlta(eventos: Evento[], sessao: string | null): SituacaoBaseAlta {
+  const da = baseAltaDaSessao(eventos, sessao);
+  if (da === null) return 'seguir';
+  const { repetida } = da;
+  return repetida ? 'parar' : 'limpar';
+}
+
+export type DecisaoDoContexto = { percent: number | null; x: number; suja: boolean; exigeDecidida: boolean; baseAlta: BaseAltaDecisao | null; aviso: string | null };
+
+/**
+ * GM-26 T2 (REQ-TOK-1, REQ-POU-1): o que `proxima`, o Stop, o painel, o mod e `responder` leem do contexto para decidir o pouso, numa função só. `l` é a leitura PRÓPRIA fresca (crua; `base` posta por
+ * quem lê). A primeira linha que casa decide o `percent` (nulo = não pousa por contexto):
+ *  1. sem leitura ⇒ `null`; 2. `aguardando` (1º turno, leitura parcial) ⇒ `null` e `x = X_NUNCA`, sem aviso de falta de tokens;
+ *  3. `situacaoDaBaseAlta` = `limpar` ⇒ exato, `x = min(x, percent)`, sem veredito e sem `decidido`; 4. base conhecida e nenhum `review.veredito` ⇒ `null` (a fronteira atual não pousa);
+ *  5. demais ⇒ exato; `suja` = sem base; `exigeDecidida` = suja sem `conversa.decidida` dela, posterior ao último `sessao.inicio` dela (se houver), com ou sem veredito.
+ * `baseAlta` só sai preenchida em `limpar` e `parar`. Pura, nunca lança.
+ */
+export function contextoDaDecisao(eventos: Evento[], sessao: string | null, l: Leitura | null, xPct: number, config: ConfigContexto): DecisaoDoContexto {
+  if (l === null || l === undefined) return { percent: null, x: xPct, suja: false, exigeDecidida: false, baseAlta: null, aviso: null };
+  if (l.aguardando === true) return { percent: null, x: X_NUNCA, suja: false, exigeDecidida: false, baseAlta: null, aviso: null };
+  const lista: Evento[] = Array.isArray(eventos) ? eventos : [];
+  const r = limiteDoContexto({ tokens: l.tokens ?? null, janela: l.janela ?? null, percent: l.percent, base: l.base ?? null }, xPct, config);
+  const percent = Math.min(100, r.percent ?? l.percent);
+  const da = baseAltaDaSessao(lista, sessao);
+  const situacao = situacaoDaBaseAlta(lista, sessao);
+  const baseAlta: BaseAltaDecisao | null = da === null
+    ? null
+    : { ...(r.baseAlta ?? { base: inteiroDe(da.dados.base), limite: inteiroDe(da.dados.limite), janela: inteiroDe(da.dados.janela) }), situacao: situacao === 'parar' ? 'parar' : 'limpar' };
+  if (situacao === 'limpar') return { percent, x: Math.min(r.x, percent), suja: false, exigeDecidida: false, baseAlta, aviso: r.aviso };
+  const temBase = typeof l.base === 'number';
+  if (temBase && !lista.some((e) => e?.tipo === 'review.veredito')) return { percent: null, x: r.x, suja: false, exigeDecidida: false, baseAlta, aviso: r.aviso };
+  const suja = !temBase;
+  const decidida = registroDaConversa(lista, sessao);
+  const exigeDecidida = suja && !decidida;
+  return { percent, x: r.x, suja, exigeDecidida, baseAlta, aviso: r.aviso };
+}
+
+/** Há `conversa.decidida` (`{texto}` ou `{nada: true}`) desta sessão, posterior ao último `sessao.inicio` dela (por `seq`, a ordem da própria sessão)? Sem início, qualquer um vale. */
+function registroDaConversa(eventos: Evento[], sessao: string | null): boolean {
+  if (sessao === null) return false;
+  const proprios = eventos.filter((e) => e?.sessao === sessao && Number.isInteger(e.seq));
+  const inicio = proprios.reduce((m, e) => (e.tipo === 'sessao.inicio' ? Math.max(m, e.seq) : m), Number.NEGATIVE_INFINITY);
+  return proprios.some((e) => {
+    if (e.tipo !== 'conversa.decidida' || e.seq <= inicio) return false;
+    const d = e.dados as Record<string, unknown> | null;
+    return d !== null && typeof d === 'object' && (typeof d.texto === 'string' || d.nada === true);
+  });
 }

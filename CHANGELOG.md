@@ -3,6 +3,41 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.7.1] — 2026-12-18
+
+Estanca o desperdício de contexto e de tempo do loop (GM-26). O pouso passa a medir a conversa em tokens, o `iniciar` deixa de abrir task com o `/clear` pendente, a conversa suja registra o que decidiu antes de ser limpa, a Sombra deixa de travar por detalhe de formato e o onboarding deixa de adotar conector sem pedido. O release e a virada `next ⇒ main` seguem sob ordem do dono.
+
+### Muda
+
+- **Limite de contexto em tokens** (REQ-TOK-1; `limite-contexto.ts`, uma função só para o mod, o `proxima`, o Stop, o painel e o `responder`): o pouso dispara em `contexto.max_tokens` (padrão 200 mil) ou em X % da janela (`GABARITO_POUSO_X`, padrão 50), o que vier primeiro, e o limite nunca passa de `max_tokens`. Chaves novas em `harness.config.json`: `contexto.max_tokens` 200000, `contexto.folga_min` 40000, `contexto.margem_base` 60000 e `contexto.teto_janela_pct` 75. Ausente vale o padrão, sem aviso; valor inválido vale o padrão com aviso. Só vale a config de `origin/HEAD`. Sem tokens na leitura do contexto, vale só a porcentagem, com aviso.
+- **Base medida no fim do primeiro turno** (REQ-POU-1; mod): depois de um `/clear` (ou de início sem conversa anterior), o mod grava `.harness/contexto/base.<sessao>.json` `{tokens, janela, em}` no fim normal do primeiro turno em que rodou `proxima`. Leitura no meio desse turno é parcial: grava `aguardando: true`, o painel mostra "medindo" e nada pousa nem vira zero. Retomada e `compact` não são conversa limpa. Com folga menor que `folga_min`, o limite da sessão vira a base mais `margem_base`, até `teto_janela_pct` % da janela e nunca acima de `max_tokens`.
+- **Base alta** (REQ-POU-1): sem despacho, a conversa limpa uma vez; se a seguinte repetir sem evento de task entre as duas, `proxima` devolve `parar` com `motivo: contexto_base_alto`, `base`, `limite`, `janela`, `compoe` e `saida`. Revisão, correção e integração seguem; só task nova espera. A `saida` diz o que destrava (a chave e o valor que bastam, ou reduzir a base) e vale só para a config de `origin/HEAD`: mudar `contexto.*` no seu branch não destrava. O Stop e o painel mostram o mesmo texto.
+- **`iniciar` confere o pouso** (REQ-POU-1; #91, #92): recusa `pouso_pendente` (todo papel), `contexto_acima_do_limite` (menos o revisor) e `contexto_base_alto` (só o implementador), antes de gravar. Despacho negado depois do `iniciar` grava `despacho.negado` e a retomada seguinte da task não conta.
+- **Conversa suja pousa só depois do `decidido`** (REQ-POU-1): sem base medida e acima do limite, `proxima` devolve `{pousar, antes: "decidido"}` e `pousar` recusa `decidido_pendente`. Comando novo `loop.mjs decidido (--texto <t> | --nada) [--sessao <id>]` grava `conversa.decidida` (1 linha, até 1000 caracteres); a linha "Decidido nesta conversa" entra no instantâneo. A guarda nega o comando a subagent. O Stop pede o comando em vez de esperar o mod.
+- **Prompt do `/loop` vira ponteiro** (REQ-TOK-1): `pousar` devolve `prompt_loop` (até 300 caracteres: a entrega e o comando `proxima`); o estado vem do `proxima`, não do instantâneo.
+- **Painel e `responder`** (REQ-TOK-1): o painel mostra "pouso em N%" com o limite em tokens, "medindo" na leitura parcial, o motivo da base alta em ATENÇÃO e o teto no DEPENDE; "adiar" no `responder` adia em pontos do limite em tokens.
+- **Sombra sem beco** (REQ-SOM-1; #79, #85, #100, #101): REQ em item de lista (`-`, `*`, `+`) acha o trecho; `registrar` recusa liberação sem `libera` booleano; a liberação de teto não exige o texto do REQ; REQ da task sem parágrafo na spec vira aviso (`abrir` e `perguntar --task`), não recusa.
+- **O planejamento fica no repositório** (REQ-ONB-1): o padrão é `fluxo.ferramenta: "arquivos"` com `mcp: null`; conector da conta ou do `.mcp.json` nunca é adotado nem vira pergunta, e a prévia só diz em 1 linha que há conector. Ferramenta externa entra por `trocar planejamento`. Config já gravada não muda; o `--atualizar` avisa em 1 linha como trocar quando uma ferramenta externa foi adotada sem escolha registrada.
+- **Skill `gabarito-loop`**: ensina o `prompt_loop`, o `decidido` antes do pouso, o `contexto_base_alto` e as recusas do `iniciar`. Não passa dos 20.945 bytes da 2.7.0. `reference/adocao.md` ganha a tabela `contexto.*` e o peso medido dos conectores (63,7 mil tokens numa conversa trivial com os conectores da conta, 38,2 mil com `--strict-mcp-config`).
+
+### Para quem já usa
+
+- Numa janela grande o pouso passa a 200 mil tokens (antes, 50 % da janela). Para outro valor, `contexto.max_tokens` em `harness.config.json`. Em janela de 200 mil, com a base medida, o limite pode subir de 100 para até 150 mil.
+- O planejamento fica no repositório: quem já tinha ferramenta externa gravada não muda; quem rodar o onboarding de novo não recebe mais o conector como padrão.
+- Fora o `decidido`, nenhum comando muda de uso. `GABARITO_POUSO_X` segue como porcentagem.
+
+### Volta
+
+- Voltar à 2.7.0 só sem task em voo. O diário da 2.7.1 continua lido (`conversa.decidida`, `despacho.negado` e `contexto.base_alta` são tipos novos que a 2.7.0 ignora) e o estado por task não muda, mas a 2.7.0 pode repetir um `loop.parar`, porque não conhece os tipos novos. Arquivo `.harness/contexto/<sessao>.json` antigo continua válido.
+
+### Limites declarados
+
+- A economia de tokens é simulação (F25) e será comparada depois de publicar: tokens por task integrada, limpezas por entrega e reprovação em review. Só então se testa 150 ou 300 mil.
+- Medido em `--bg` e no terminal; no desktop, sem tokens lidos, vale a porcentagem.
+- O `/clear` real não roda no CI (a fumaça o simula); a base do primeiro turno inclui o que o turno despachou.
+- `decidido` não garante que o texto esteja completo: quem responde é o orquestrador.
+- Ficam para a próxima entrega: a fila do orquestrador, a sessão auxiliar, o aviso de implementador acima de 250 mil tokens e a ida da segunda falha da Sombra ao dono. Os achados MINOR dos reviews estão em `docs/backlog.md`.
+
 ## [2.7.0] — 2026-12-10
 
 O "sim" do onboarding passa a ligar o auto-update do plugin (GM-25). Na 2.6.0 o onboarding só mostrava a linha para o dono pôr à mão; agora, com o seu "sim", ele grava a chave. O release e a virada `next ⇒ main` seguem sob ordem do dono.

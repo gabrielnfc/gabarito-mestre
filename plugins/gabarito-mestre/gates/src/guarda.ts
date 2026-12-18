@@ -16,6 +16,7 @@ import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, ope
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TETO_COMANDO } from './aneis.ts';
 import { precisaContexto } from './classificar-alvo.ts';
 import { decidir, type NivelAutonomia } from './decidir.ts';
 import { append, dirEntrega, lerEstrito } from './diario.ts';
@@ -553,7 +554,7 @@ const negaPorPausa = (entrada: EntradaHook): boolean =>
 
 /**
  * Posição: depois da pausa, ANTES do `return` de `classificavel` (`Monitor` e qualquer ferramenta com `command` rodam shell sem passar
- * pela classificação). Ordem: entrega, depois Sombra. "Passa" = segue o fluxo normal (`decidir`); esta guarda nunca devolve `allow`.
+ * pela classificação). Ordem: entrega, registro da conversa, depois Sombra. "Passa" = segue o fluxo normal (`decidir`); esta guarda nunca devolve `allow`.
  *
  * LIMITES DECLARADOS. (1) Entrega: `agent_id` presente + qualquer ferramenta com `tool_input.command` em texto cujo valor, em caixa baixa e
  * sem `'`, `"`, `\` e `` ` ``, contém `entrega.mjs` ⇒ `deny`. Nome montado por glob, variável ou em tempo de execução (`entr*.mjs`, `$X`,
@@ -563,6 +564,7 @@ const negaPorPausa = (entrada: EntradaHook): boolean =>
  * fecha a consulta e a guarda nega o despacho: lado seguro.
  */
 const MSG_ENTREGA = 'entrega só pelo orquestrador';
+const MSG_ESTADO = 'registro da conversa só pelo orquestrador';
 const MSG_PROMPT = 'Sombra só com o prompt devolvido por sombra.mjs perguntar';
 const MSG_MODELO = 'Sombra só em Opus (D3)';
 const MSG_SEM_CONSULTA = 'Sombra: sem consulta aberta para este prompt (rode sombra.mjs perguntar)';
@@ -586,6 +588,27 @@ function negaEntrega(entrada: EntradaHook): string | null {
   const comando = (entrada.tool_input as Record<string, unknown>).command;
   if (typeof comando !== 'string') return null;
   return comando.toLowerCase().replace(/['"\\`]/g, '').includes('entrega.mjs') ? MSG_ENTREGA : null;
+}
+
+/**
+ * GM-26 T6 (REQ-POU-1): `loop.mjs decidido` grava o registro da conversa; só o orquestrador o faz. Mesma normalização de `negaEntrega`
+ * (caixa baixa, sem `'`, `"`, `\` e `` ` ``), depois `loop.mjs`, espaço em branco (tab e quebra de linha incluídos) e `decidido`.
+ * Acima de `TETO_COMANDO` não há regex: o veredito é por presença das duas palavras em qualquer posição (o corte não esconde o comando).
+ * Limite declarado: nome montado por glob, variável ou em tempo de execução, e forma com algo entre `loop.mjs` e `decidido`, não casam.
+ * Falso positivo aceito: subagent não cita esse comando no shell. `proxima` e `anotar` não entram.
+ */
+export function comandoDeEstado(comando: string): boolean {
+  const t = comando.toLowerCase().replace(/['"\\`]/g, '');
+  if (comando.length > TETO_COMANDO) return t.includes('loop.mjs') && t.includes('decidido');
+  return /loop\.mjs\s+decidido\b/.test(t);
+}
+
+function negaEstado(entrada: EntradaHook): string | null {
+  if (!ehSubagent(entrada)) return null;
+  const comando = (entrada.tool_input as Record<string, unknown>).command;
+  if (typeof comando !== 'string') return null;
+  if (comandoDeEstado(comando)) return MSG_ESTADO;
+  return null;
 }
 
 /** `null` = confere (segue o fluxo normal); texto = motivo do `deny`. */
@@ -677,7 +700,7 @@ function principal(): void {
     registrarPausa(entrada, raizSessao);
     return;
   }
-  const negado = negaEntrega(entrada) ?? negaSombra(entrada, raizSessao);
+  const negado = negaEntrega(entrada) ?? negaEstado(entrada) ?? negaSombra(entrada, raizSessao);
   if (negado !== null) {
     emitir(negar(negado));
     return;

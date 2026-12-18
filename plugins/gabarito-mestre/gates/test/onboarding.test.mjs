@@ -18,7 +18,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { CHAVES_AUTONOMIA, ORDEM_ITENS, coletarFatos, detectar, detectarSuites, itensDaPrevia, rodarReal, lerWorkflow, TIMEOUT_MCP_MS, perguntas, previa, configDasRespostas, gravar, MOTIVO_BRANCHPADRAO, MAX_PERGUNTAS } from '../scripts/onboarding.mjs';
+import { CHAVES_AUTONOMIA, ORDEM_ITENS, coletarFatos, detectar, detectarSuites, itensDaPrevia, rodarReal, lerWorkflow, TIMEOUT_MCP_MS, perguntas, previa, configDasRespostas, gravar, MOTIVO_BRANCHPADRAO, MAX_PERGUNTAS, conectoresDePlanejamento } from '../scripts/onboarding.mjs';
 import { coletar as coletarCartao } from '../scripts/cartao-sessao.mjs';
 import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
 import { PERFIS_MODELO } from '../lib/config.mjs';
@@ -137,7 +137,9 @@ describe('fixtures', () => {
     const por = Object.fromEntries(itens.map((i) => [i.item, i]));
     assert.equal(por.tipo_repo.valor, 'app');
     assert.deepEqual(por.ambientes.valor, { producao: 'production', outros: ['staging'] });
-    assert.deepEqual(por.planejamento.valor, { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' });
+    // REQ-ONB-1: o conector da conta não é adotado; só aparece na fonte
+    assert.deepEqual(por.planejamento.valor, { ferramenta: 'arquivos', mcp: null });
+    assert.match(por.planejamento.fonte, /conector disponível, não adotado: claude\.ai ClickUp/);
     assert.equal(por.versionamento.valor, 'trunk');
     assert.deepEqual(por.orquestracao.valor, { simultaneos: 2, teto: 4 });
     // .env.example: só o NOME da chave; o valor nunca aparece
@@ -148,13 +150,13 @@ describe('fixtures', () => {
   test('fixture-monorepo-tres-nao-resolvidos', () => {
     const raiz = fixtureComGit('monorepo', 'main');
     const itens = Object.fromEntries(detectar(fatosDe(raiz, { claude: 'No MCP servers configured.\n' })).map((i) => [i.item, i]));
-    assert.deepEqual(Object.values(itens).map((i) => i.estado), ['ambiguo', 'nao_detectado', 'nao_detectado', 'detectado', 'detectado']);
+    assert.deepEqual(Object.values(itens).map((i) => i.estado), ['ambiguo', 'nao_detectado', 'detectado', 'detectado', 'detectado']);
     assert.equal(itens.tipo_repo.valor, 'app');
     assert.deepEqual(itens.tipo_repo.candidatos, ['app', 'repo-sem-app']);
     assert.match(itens.tipo_repo.fonte, /workspaces/);
     assert.match(itens.tipo_repo.fonte, /turbo\.json/);
     assert.equal(itens.ambientes.motivo, 'CI sem deploy');
-    assert.equal(itens.planejamento.motivo, 'sem conector de planejamento');
+    assert.deepEqual(itens.planejamento.valor, { ferramenta: 'arquivos', mcp: null }, 'REQ-ONB-1: sem conector, o planejamento é arquivos');
     assert.equal(itens.versionamento.valor, 'main');
   });
 });
@@ -177,9 +179,9 @@ describe('coletar claude mcp list', () => {
       assert.equal(f.motivos.mcps, motivo);
       motivos.add(f.motivos.mcps);
       const p = detectar(f).find((i) => i.item === 'planejamento');
-      assert.equal(p.estado, 'nao_detectado');
-      assert.equal(p.motivo, motivo);
-      assert.equal(p.valor, null);
+      // REQ-ONB-1: `claude mcp list` falhando não gera pergunta nem muda o valor
+      assert.equal(p.estado, 'detectado');
+      assert.deepEqual(p.valor, { ferramenta: 'arquivos', mcp: null });
     }
     assert.equal(motivos.size, casos.length - 1, 'ausente, timeout, rc e saída torta têm motivos distintos (saída vazia e torta são ambas ilegíveis)');
   });
@@ -189,7 +191,8 @@ describe('coletar claude mcp list', () => {
     assert.deepEqual(f.mcps, []);
     assert.equal(f.motivos.mcps, undefined);
     const p = detectar(f).find((i) => i.item === 'planejamento');
-    assert.equal(p.motivo, 'sem conector de planejamento');
+    assert.deepEqual([p.estado, p.valor], ['detectado', { ferramenta: 'arquivos', mcp: null }]);
+    assert.doesNotMatch(p.fonte, /conector disponível/);
   });
 
   test('coletar-mcp-nao-conectado-nao-conta', () => {
@@ -206,7 +209,9 @@ describe('coletar claude mcp list', () => {
     assert.deepEqual(f.mcps, ['claude.ai ClickUp']);
     const p = detectar(f).find((i) => i.item === 'planejamento');
     assert.equal(p.estado, 'detectado');
-    assert.deepEqual(p.valor, { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' });
+    assert.deepEqual(p.valor, { ferramenta: 'arquivos', mcp: null });
+    assert.match(p.fonte, /claude\.ai ClickUp/);
+    assert.doesNotMatch(p.fonte, /Notion|linear|atlassian/, 'o conector que não conectou não é citado');
   });
 
   test('fonte-sem-url-de-mcp', () => {
@@ -279,11 +284,13 @@ describe('ausente x corrompido', () => {
     assert.equal(torto.motivos.mcpRepo, '.mcp.json ilegível');
     assert.equal(ausente.motivos.mcpRepo, undefined);
     const p = detectar(torto).find((i) => i.item === 'planejamento');
-    assert.equal(p.estado, 'detectado', 'o planejamento segue só com os conectores');
-    assert.equal(p.valor.ferramenta, 'clickup');
+    assert.equal(p.estado, 'detectado', 'o planejamento não depende do .mcp.json');
+    assert.equal(p.valor.ferramenta, 'arquivos');
     const doRepo = fatosDe(raizCom({ '.mcp.json': '{"mcpServers":{"plugin_design_notion":{}}}' }), { claude: 'No MCP servers configured.\n' });
     assert.deepEqual(doRepo.mcpRepo, ['plugin_design_notion']);
-    assert.deepEqual(detectar(doRepo).find((i) => i.item === 'planejamento').valor, { ferramenta: 'notion', mcp: 'plugin_design_notion' });
+    const dr = detectar(doRepo).find((i) => i.item === 'planejamento');
+    assert.deepEqual(dr.valor, { ferramenta: 'arquivos', mcp: null }, 'REQ-ONB-1: conector do .mcp.json também não é adotado');
+    assert.match(dr.fonte, /plugin_design_notion/);
   });
 
   test('config-corrompida-marca-tres-itens-e-detectar-falha', () => {
@@ -461,9 +468,11 @@ describe('planejamento', () => {
     assert.equal(p.estado, 'detectado');
     assert.deepEqual(p.valor, { ferramenta: 'jira', mcp: 'plugin_design_atlassian' });
     assert.match(p.fonte, /harness\.config\.json:3 \(fluxo\.ferramenta\)/);
-    // sem fluxo.mcp: o conector que casa, ou null
+    // sem fluxo.mcp (ausente ou null): o gravado não muda e o conector da conta nunca é adotado (REQ-ONB-1)
     const sem = itensDe(raizCom({ 'harness.config.json': '{"fluxo":{"ferramenta":"clickup"}}' })).planejamento;
-    assert.deepEqual(sem.valor, { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' });
+    assert.deepEqual(sem.valor, { ferramenta: 'clickup', mcp: null });
+    const nulo = itensDe(raizCom({ 'harness.config.json': '{"fluxo":{"ferramenta":"clickup","mcp":null}}' })).planejamento;
+    assert.deepEqual(nulo.valor, { ferramenta: 'clickup', mcp: null });
     const nenhum = itensDe(raizCom({ 'harness.config.json': '{"fluxo":{"ferramenta":"jira"}}' })).planejamento;
     assert.deepEqual(nenhum.valor, { ferramenta: 'jira', mcp: null });
   });
@@ -472,32 +481,54 @@ describe('planejamento', () => {
     for (const v of ['""', '3', 'null', '"  "']) {
       const p = itensDe(raizCom({ 'harness.config.json': `{"fluxo":{"ferramenta":${v}}}` })).planejamento;
       assert.equal(p.estado, 'detectado', v);
-      assert.equal(p.valor.ferramenta, 'clickup', v);
+      assert.equal(p.valor.ferramenta, 'arquivos', v);
       assert.match(p.fonte, /fluxo\.ferramenta vazio ou inválido/, v);
     }
   });
 
-  test('planejamento-duas-ferramentas-ambiguo', () => {
+  test('planejamento-sempre-arquivos', () => {
+    // REQ-ONB-1: 0, 1 ou 2 conectores, `.mcp.json`, tabela ilegível e `claude mcp list` falhando: sempre arquivos, nunca pergunta
+    const AR = { ferramenta: 'arquivos', mcp: null };
     const duas = `${CLICKUP}claude.ai Notion: https://mcp.notion.com/mcp - ✔ Connected\n`;
-    const p = itensDe(raizCom(), { claude: duas }).planejamento;
-    assert.equal(p.estado, 'ambiguo');
-    assert.deepEqual(p.candidatos, ['clickup', 'notion'], 'ordem do ferramentas-mcp.json');
-    assert.equal(p.valor, 'clickup');
-    // o servidor do .mcp.json do repo é o default
-    const repo = raizCom({ '.mcp.json': '{"mcpServers":{"notion-repo":{}}}' });
-    const q = itensDe(repo, { claude: duas }).planejamento;
-    assert.equal(q.estado, 'ambiguo');
-    assert.equal(q.valor, 'notion');
-    assert.deepEqual(q.candidatos, ['notion', 'clickup']);
+    const casos = [
+      ['zero', raizCom(), { claude: SEM_MCP }],
+      ['um', raizCom(), { claude: CLICKUP }],
+      ['dois', raizCom(), { claude: duas }],
+      ['mcp.json', raizCom({ '.mcp.json': '{"mcpServers":{"notion-repo":{}}}' }), { claude: duas }],
+      ['mcp list falhou com ferramenta no repo', raizCom({ '.mcp.json': '{"mcpServers":{"linear":{}}}' }), { claude: { rc: 1, stdout: '', stderr: '', motivo: null } }],
+    ];
+    for (const [nome, raiz, opts] of casos) {
+      const p = itensDe(raiz, opts).planejamento;
+      assert.equal(p.estado, 'detectado', nome);
+      assert.deepEqual(p.valor, AR, nome);
+      assert.deepEqual(p.candidatos, [], nome);
+      assert.equal(perguntas(detectar(fatosDe(raiz, opts)), null).some((q) => q.id === 'planejamento'), false, `${nome}: fora de perguntas`);
+    }
+    // tabela ilegível: o valor não muda
+    const fatos = fatosDe(raizCom(), { claude: duas });
+    const semTabela = detectar({ ...fatos, ferramentas: null }).find((i) => i.item === 'planejamento');
+    assert.deepEqual([semTabela.estado, semTabela.valor], ['detectado', AR]);
   });
 
-  test('planejamento-mcps-nulo-com-ferramenta-no-repo-nao-detectado', () => {
-    const repo = raizCom({ '.mcp.json': '{"mcpServers":{"linear":{}}}' });
-    const p = itensDe(repo, { claude: { rc: 1, stdout: '', stderr: '', motivo: null } }).planejamento;
-    assert.equal(p.estado, 'nao_detectado');
-    assert.equal(p.motivo, 'claude mcp list falhou (rc 1)');
-    assert.deepEqual(p.candidatos, ['linear']);
-    assert.equal(p.valor, null);
+  test('previa-diz-conector-disponivel', () => {
+    const duas = `${CLICKUP}claude.ai Notion: https://mcp.notion.com/mcp - ✔ Connected\n`;
+    const com = detectar(fatosDe(raizCom(), { claude: duas }));
+    const linhas = previa(com, perguntas(com, null)).split('\n').filter((l) => l.startsWith('- planejamento:'));
+    assert.equal(linhas.length, 1, 'uma linha');
+    assert.match(linhas[0], /conector disponível, não adotado: claude\.ai ClickUp, claude\.ai Notion/);
+    assert.match(linhas[0], /trocar planejamento/);
+    const sem = detectar(fatosDe(raizCom(), { claude: SEM_MCP }));
+    assert.doesNotMatch(previa(sem, perguntas(sem, null)), /conector disponível/);
+  });
+
+  test('planejamento-gravado-nao-muda', () => {
+    const raiz = raizCom({ 'harness.config.json': '{\n  "fluxo": {\n    "ferramenta": "clickup",\n    "mcp": "claude.ai ClickUp"\n  }\n}' });
+    const duas = `${CLICKUP}claude.ai Notion: https://mcp.notion.com/mcp - ✔ Connected\n`;
+    for (const claude of [SEM_MCP, CLICKUP, duas]) {
+      const p = itensDe(raiz, { claude }).planejamento;
+      assert.deepEqual(p.valor, { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' });
+      assert.equal(perguntas(detectar(fatosDe(raiz, { claude })), fatosDe(raiz, { claude }).configExistente).some((q) => q.id === 'planejamento'), false);
+    }
   });
 });
 
@@ -743,7 +774,8 @@ describe('costura', () => {
     assert.equal(saida.ok, true);
     assert.deepEqual(saida.itens.map((i) => i.item), ORDEM_ITENS);
     assert.deepEqual(saida.itens.map((i) => i.estado), Array(5).fill('detectado'));
-    assert.deepEqual(saida.itens[2].valor, { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' });
+    assert.deepEqual(saida.itens[2].valor, { ferramenta: 'arquivos', mcp: null }, 'REQ-ONB-1: o conector da conta não é adotado');
+    assert.match(saida.itens[2].fonte, /conector disponível, não adotado: claude\.ai ClickUp/);
     assert.equal(saida.itens[3].valor, 'trunk');
     assert.ok(!r.stdout.includes('SEGREDO'));
     const [cwd, args] = readFileSync(log, 'utf8').split('\n');
@@ -779,13 +811,19 @@ const arquivoResp = (conteudo) => {
   return f;
 };
 /** `gravar` pelo núcleo, com o `claude` falso e o git real. */
-const gravarCom = (raiz, respostas, { claude = CLICKUP, previaClaude = claude, hoje = HOJE, fuso = FUSO, dryRun = false, bruto, semPrevia = false } = {}) => {
+const gravarCom = (raiz, respostas, { claude = CLICKUP, previaClaude = claude, hoje = HOJE, fuso = FUSO, dryRun = false, bruto, semPrevia = false, trocar } = {}) => {
   // `_previa` = `itens` de `detectar` como o dono os viu (o `claude` da prévia pode diferir do do gravar).
   const com = semPrevia || respostas === null ? respostas : { ...respostas, _previa: JSON.parse(JSON.stringify(itensDaPrevia(fatosDe(raiz, { claude: previaClaude })))) };
-  return gravar(raiz, arquivoResp(bruto ?? com), { rodar: rodarCom(claude), hoje, fuso, dryRun });
+  return gravar(raiz, arquivoResp(bruto ?? com), { rodar: rodarCom(claude), hoje, fuso, dryRun, trocar });
 };
 const itensLista = (raiz, opts) => detectar(fatosDe(raiz, opts));
 const idsDe = (ps) => ps.map((p) => p.id);
+/** Duas produções nos workflows: `ambientes` vira ambíguo (pergunta com 2 opções). Troca o fato que antes era o `planejamento` nos testes do teto. */
+function comDuasProducoes(raiz) {
+  mkdirSync(join(raiz, '.github', 'workflows'), { recursive: true });
+  for (const [n, e] of [['a', 'production'], ['b', 'prod-eu']]) writeFileSync(join(raiz, '.github', 'workflows', `${n}.yml`), `name: ${n}\non: push\njobs:\n  j:\n    environment: ${e}\n`);
+  return raiz;
+}
 const existenteDe = (raiz, opts) => fatosDe(raiz, opts).configExistente;
 
 describe('perguntas', () => {
@@ -867,37 +905,47 @@ describe('perguntas', () => {
 
   test('trocar-respeita-nao-detectado', () => {
     // MAJOR-1 (r2): "deixar não detectado" (null) é resposta. "trocar perfil" com os demais no default não a desfaz.
+    // REQ-ONB-1: o planejamento não é mais pergunta; o fato aberto com `null` é o versionamento (sem origin/HEAD, base entre as branches locais).
     const opts = { claude: SEM_MCP };
-    const raiz = repoCom({ 'package.json': '{"name":"x"}' });
+    const semOrigin = () => {
+      const d = raizCom({ 'package.json': '{"name":"x"}' });
+      G(d, ['init', '-q', '-b', 'main']);
+      G(d, ['add', '-A']);
+      G(d, ['commit', '-q', '-m', 'init'], quando('2025-01-01'));
+      G(d, ['branch', 'staging']);
+      return d;
+    };
+    const raiz = semOrigin();
     const ps0 = perguntas(itensLista(raiz, opts), null);
     const defaults0 = Object.fromEntries(ps0.map((p) => [p.id, p.default]));
-    const antes = ps0.find((q) => q.id === 'planejamento');
-    assert.deepEqual(antes.opcoes.map((o) => o.valor), ['arquivos', null], 'sem resposta gravada: arquivos primeiro');
-    assert.equal(antes.default, 'arquivos');
-    const r1 = gravarCom(raiz, { ...defaults0, planejamento: null }, opts);
+    const antes = ps0.find((q) => q.id === 'versionamento');
+    assert.deepEqual(antes.opcoes.map((o) => o.valor), ['main', null], 'sem resposta gravada: o 1º candidato primeiro');
+    assert.equal(antes.default, 'main');
+    assert.equal(ps0.some((q) => q.id === 'planejamento'), false);
+    const r1 = gravarCom(raiz, { ...defaults0, versionamento: null }, opts);
     assert.equal(r1.ok, true, JSON.stringify(r1));
-    assert.ok(cfgDe(raiz).onboarding.naoDetectado.includes('planejamento'), 'a recusa fica em onboarding.naoDetectado');
-    assert.equal(cfgDe(raiz).fluxo?.ferramenta, undefined, 'recusado: nada gravado em fluxo.ferramenta');
+    assert.ok(cfgDe(raiz).onboarding.naoDetectado.includes('versionamento'), 'a recusa fica em onboarding.naoDetectado');
+    assert.equal(cfgDe(raiz).entrega?.base, undefined, 'recusado: nada gravado em entrega.base');
     const ps = perguntas(itensLista(raiz, opts), existenteDe(raiz, opts));
-    const pl = ps.find((q) => q.id === 'planejamento');
+    const pl = ps.find((q) => q.id === 'versionamento');
     assert.equal(pl.default, null, 'o default é a recusa anterior');
     assert.equal(pl.opcoes[0].valor, null, 'default primeiro: Enter mantém a recusa');
-    assert.deepEqual(pl.opcoes.map((o) => o.valor), [null, 'arquivos']);
+    assert.deepEqual(pl.opcoes.map((o) => o.valor), [null, 'main']);
     const resp = Object.fromEntries(ps.map((p) => [p.id, p.default]));
     const r2 = gravarCom(raiz, { ...resp, perfil: 'qualidade' }, opts);
     assert.equal(r2.ok, true, JSON.stringify(r2));
     const c = cfgDe(raiz);
     assert.equal(c.orquestracao.perfil, 'qualidade', 'trocar perfil gravou o perfil');
-    assert.equal(c.fluxo?.ferramenta, undefined, 'trocar perfil não regrava fluxo.ferramenta');
-    assert.ok(c.onboarding.naoDetectado.includes('planejamento'), 'planejamento continua não detectado');
-    assert.ok(r2.naoDetectado.includes('planejamento'));
-    // quem tinha escolhido `arquivos` continua com `arquivos`; só a recusa vira null
-    const raiz2 = repoCom({ 'package.json': '{"name":"x"}' });
-    assert.equal(gravarCom(raiz2, { ...defaults0, planejamento: 'arquivos' }, opts).ok, true);
-    const pl2 = perguntas(itensLista(raiz2, opts), existenteDe(raiz2, opts)).find((q) => q.id === 'planejamento');
-    assert.equal(pl2?.default ?? 'arquivos', 'arquivos');
-    // naoDetectado só de OUTRO item não muda o default de planejamento
-    assert.equal(perguntas(itensLista(repoCom({ 'package.json': '{"name":"x"}' }), opts), { onboarding: { naoDetectado: ['ambientes'] } }).find((q) => q.id === 'planejamento').default, 'arquivos');
+    assert.equal(c.entrega?.base, undefined, 'trocar perfil não regrava entrega.base');
+    assert.ok(c.onboarding.naoDetectado.includes('versionamento'), 'versionamento continua não detectado');
+    assert.ok(r2.naoDetectado.includes('versionamento'));
+    // quem tinha escolhido `main` continua com `main`; só a recusa vira null
+    const raiz2 = semOrigin();
+    assert.equal(gravarCom(raiz2, { ...defaults0, versionamento: 'main' }, opts).ok, true);
+    const pl2 = perguntas(itensLista(raiz2, opts), existenteDe(raiz2, opts)).find((q) => q.id === 'versionamento');
+    assert.equal(pl2.default, 'main');
+    // naoDetectado só de OUTRO item não muda o default do versionamento
+    assert.equal(perguntas(itensLista(semOrigin(), opts), { onboarding: { naoDetectado: ['ambientes'] } }).find((q) => q.id === 'versionamento').default, 'main');
   });
 
   test('default-de-config-110', () => {
@@ -1007,27 +1055,26 @@ describe('perguntas', () => {
     assert.equal(cfg.$schema, 'x');
     assert.deepEqual(r.naoDetectado, []);
     assert.equal('dryRun' in r, false);
-    assert.deepEqual(cfg.fluxo, { ferramenta: 'clickup', mcp: 'claude.ai ClickUp', resolvidoEm: HOJE });
+    assert.deepEqual(cfg.fluxo, { ferramenta: 'arquivos', mcp: null, resolvidoEm: HOJE }, 'REQ-ONB-1: o conector da conta não é adotado');
   });
 
   test('fixture-monorepo-teto-sexta-pergunta: a fixture monorepo com base ambígua teria 6 perguntas; o teto de 5 corta a 6ª (versionamento) e ela vira nao_detectado', () => {
-    // âncora da spec ONB-1 (:104) que EXERCITA o teto: 3 fixas + tipo_repo + versionamento + planejamento = 6 potenciais
+    // âncora da spec ONB-1 (:104) que EXERCITA o teto: 3 fixas + tipo_repo + ambientes (duas produções) + versionamento = 6 potenciais.
+    // REQ-ONB-1: o planejamento saiu das perguntas; quem ocupa a vaga é o `ambientes` ambíguo.
     const raiz = fixtureComGit('monorepo', 'main');
     criarBase(raiz, 'staging', 'main');
     mergear(raiz, 'main', '2025-06-10');
     for (const d of ['2025-06-05', '2025-06-12', '2025-06-20']) mergear(raiz, 'staging', d);
+    comDuasProducoes(raiz); // depois do git: o checkout entre branches tiraria os arquivos soltos
     const it = itensLista(raiz, { claude: SEM_MCP });
     const por = Object.fromEntries(it.map((i) => [i.item, i]));
-    assert.deepEqual(it.map((i) => i.estado), ['ambiguo', 'nao_detectado', 'nao_detectado', 'ambiguo', 'detectado']);
-    assert.ok(por.tipo_repo.candidatos.length >= 2 && por.versionamento.candidatos.length >= 2, 'tipo_repo e versionamento têm escolha real');
-    // sem teto: 3 fixas + tipo_repo + versionamento + planejamento = 6 (ambientes não tem opção: fato, não pergunta)
-    assert.equal(por.versionamento.estado, 'ambiguo');
-    assert.ok(por.versionamento.candidatos.length >= 2);
+    assert.deepEqual(it.map((i) => i.estado), ['ambiguo', 'ambiguo', 'detectado', 'ambiguo', 'detectado']);
+    assert.ok(por.tipo_repo.candidatos.length >= 2 && por.ambientes.candidatos.length >= 2 && por.versionamento.candidatos.length >= 2, 'três fatos com escolha real');
     const ps = perguntas(it, null);
     assert.equal(ps.length, MAX_PERGUNTAS);
     assert.equal(MAX_PERGUNTAS, 5);
-    assert.deepEqual(idsDe(ps), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'planejamento'], 'a 6ª potencial (versionamento) não é perguntada');
-    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', planejamento: null }, { claude: SEM_MCP });
+    assert.deepEqual(idsDe(ps), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'ambientes'], 'a 6ª potencial (versionamento) não é perguntada');
+    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', ambientes: 'production' }, { claude: SEM_MCP });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(r.naoDetectado.includes('versionamento'), 'a pergunta cortada fica nao_detectado');
     assert.equal('versionamento' in cfgDe(raiz), false);
@@ -1037,8 +1084,8 @@ describe('perguntas', () => {
     const raiz = fixtureComGit('monorepo', 'main');
     const it = itensLista(raiz, { claude: SEM_MCP });
     const ps = perguntas(it, existenteDe(raiz, { claude: SEM_MCP }));
-    assert.deepEqual(idsDe(ps), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'planejamento'], 'ambientes não tem opção: é fato, não pergunta (FX4 D1)');
-    assert.equal(ps.length, 5, 'teto 5');
+    assert.deepEqual(idsDe(ps), ['politica', 'autonomia', 'perfil', 'tipo_repo'], 'ambientes não tem opção (fato, FX4 D1) e o planejamento não é pergunta (REQ-ONB-1)');
+    assert.equal(ps.length, 4);
     const tipo = ps[3];
     assert.deepEqual(tipo.opcoes.map((o) => o.valor), ['app', 'repo-sem-app']);
     assert.equal(tipo.default, 'app');
@@ -1046,14 +1093,14 @@ describe('perguntas', () => {
     const fonteTipo = it.find((i) => i.item === 'tipo_repo').fonte;
     assert.ok(/aplicativo ou site/.test(tipo.texto) && !tipo.texto.includes(fonteTipo), tipo.texto);
     assert.deepEqual(tipo.opcoes.map((o) => o.rotulo), ['Tem um aplicativo ou site', 'Não, só código de apoio e documentos']);
-    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', planejamento: null }, { claude: SEM_MCP });
+    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app' }, { claude: SEM_MCP });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual(r.naoDetectado, ['ambientes', 'planejamento'], 'ambientes (sem opção) e planejamento (respondido null) ficam não detectados');
+    assert.deepEqual(r.naoDetectado, ['ambientes'], 'ambientes (sem opção) fica não detectado; o planejamento é arquivos');
     const cfg = cfgDe(raiz);
-    assert.equal(cfg.fluxo.ferramenta, undefined, 'sem valor gravado para o 3º fato');
-    assert.deepEqual(cfg.fluxo, { resolvidoEm: HOJE });
-    assert.deepEqual(cfg.onboarding.naoDetectado, ['ambientes', 'planejamento']);
-    assert.equal('fatos' in cfg.onboarding, false, 'ambientes não resolvido não vira fato');
+    assert.deepEqual(cfg.fluxo, { ferramenta: 'arquivos', mcp: null, resolvidoEm: HOJE }, 'gravar-arquivos-mcp-null: a chave mcp sai null, não ausente');
+    assert.ok('mcp' in cfg.fluxo && cfg.fluxo.mcp === null);
+    assert.deepEqual(cfg.onboarding.naoDetectado, ['ambientes']);
+    assert.equal('fatos' in cfg.onboarding, false, 'ambientes não resolvido não vira fato; planejamento só vira fato pelo trocar');
     assert.equal('perfil' in cfg, false);
   });
 
@@ -1061,29 +1108,21 @@ describe('perguntas', () => {
     const raiz = repoVazio('main'); // sem CI e sem conector
     const it = itensLista(raiz, { claude: SEM_MCP });
     const ps = perguntas(it, null);
-    // FX4 D1: `ambientes` sem candidato teria 1 opção (o AskUserQuestion a rejeita): é fato, não pergunta
-    assert.deepEqual(idsDe(ps), ['politica', 'autonomia', 'perfil', 'planejamento']);
+    // FX4 D1: `ambientes` sem candidato teria 1 opção (o AskUserQuestion a rejeita): é fato, não pergunta. REQ-ONB-1: o planejamento também não.
+    assert.deepEqual(idsDe(ps), ['politica', 'autonomia', 'perfil']);
     for (const p of ps) assert.ok(p.opcoes.length >= 2, `${p.id} com ${p.opcoes.length} opção`);
-    const pla = ps[3];
-    assert.deepEqual(pla.opcoes.map((o) => o.valor), ['arquivos', null], 'planejamento sem candidato ⇒ arquivos (regra da 1.1)');
-    assert.equal(pla.opcoes[1].rotulo, 'Deixar em aberto por enquanto');
-    assert.equal(pla.default, 'arquivos');
-    // resposta `null` ⇒ naoDetectado e nada gravado; 'arquivos' ⇒ fluxo.ferramenta
-    const a = gravarCom(raiz, { ...FIXAS, planejamento: null }, { claude: SEM_MCP });
-    assert.deepEqual(a.naoDetectado, ['ambientes', 'planejamento']);
-    assert.equal(cfgDe(raiz).fluxo.ferramenta, undefined);
-    const b = gravarCom(raiz, { ...FIXAS, planejamento: 'arquivos' }, { claude: SEM_MCP });
-    assert.deepEqual(b.naoDetectado, ['ambientes']);
+    const a = gravarCom(raiz, { ...FIXAS }, { claude: SEM_MCP });
+    assert.deepEqual(a.naoDetectado, ['ambientes']);
     assert.equal(cfgDe(raiz).fluxo.ferramenta, 'arquivos');
+    assert.equal(cfgDe(raiz).fluxo.mcp, null);
   });
 
-  test('planejamento-nao-detectado-com-candidatos-do-repo', () => {
-    // `claude mcp list` falhou, mas o .mcp.json do repo sabe a ferramenta: candidatos = ela + null
+  test('planejamento-sem-conector-do-repo-nao-pergunta', () => {
+    // REQ-ONB-1: `claude mcp list` falhou e o .mcp.json do repo cita a ferramenta: nem candidato nem pergunta
     const raiz = repoCom({ 'package.json': '{"name":"x"}', '.mcp.json': '{"mcpServers":{"linear":{"command":"x"}}}', '.github/workflows/d.yml': 'name: deploy\non:\n  push:\n    branches: [main]\n' });
     const it = itensLista(raiz, { claude: { rc: 1, stdout: '', stderr: '', motivo: null } });
-    const p = perguntas(it, null).find((q) => q.id === 'planejamento');
-    assert.deepEqual(p.opcoes.map((o) => o.valor), ['linear', null]);
-    assert.equal(p.default, 'linear');
+    assert.equal(perguntas(it, null).some((q) => q.id === 'planejamento'), false);
+    assert.deepEqual(it.find((i) => i.item === 'planejamento').valor, { ferramenta: 'arquivos', mcp: null });
   });
 
   // GM-22 T4 (REQ-TXT-1): a pergunta diz o que a autonomia cala; texto inteiro, nas duas variantes
@@ -1174,12 +1213,12 @@ describe('previa', () => {
     criarBase(raiz, 'staging', 'main');
     mergear(raiz, 'main', '2025-06-10');
     for (const d of ['2025-06-05', '2025-06-12', '2025-06-20']) mergear(raiz, 'staging', d);
+    comDuasProducoes(raiz); // depois do git: o checkout entre branches tiraria os arquivos soltos
     const it = itensLista(raiz, { claude: SEM_MCP });
     const texto = previa(it, perguntas(it, null), { fuso: FUSO });
     assert.match(texto, /- versionamento: .*fica nao_detectado \(acima do teto de 5 perguntas\)/);
-    assert.ok(!/- ambientes: .*acima do teto/.test(texto), 'ambientes não tem opção: não é teto');
-    assert.match(texto, /- ambientes: sem opção para escolher; fica nao_detectado/);
-    assert.ok(!/- ambientes: pergunto/.test(texto));
+    assert.ok(!/- ambientes: .*acima do teto/.test(texto), 'ambientes cabe no teto');
+    assert.match(texto, /- ambientes: pergunto/);
   });
 });
 
@@ -1265,7 +1304,7 @@ describe('gravar', () => {
     assert.equal(r.ok, true, JSON.stringify(r));
     const depois = coletarCartao(raiz, plugin, opts);
     assert.equal(depois.semOnboarding, false);
-    assert.equal(depois.config.fluxo.ferramenta, 'clickup');
+    assert.equal(depois.config.fluxo.ferramenta, 'arquivos');
   });
 
   test('gravar-nunca-toca-guarda', () => {
@@ -1287,7 +1326,7 @@ describe('gravar', () => {
 
   test('gravar-perfil-so-repo-sem-app', () => {
     const raiz = fixtureComGit('monorepo', 'main');
-    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'repo-sem-app', planejamento: null }, { claude: SEM_MCP });
+    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'repo-sem-app' }, { claude: SEM_MCP });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(cfgDe(raiz).perfil, 'repo-sem-app');
     assert.ok(!r.naoDetectado.includes('tipo_repo'));
@@ -1295,7 +1334,7 @@ describe('gravar', () => {
 
   test('gravar-app-nao-grava-perfil', () => {
     const raiz = fixtureComGit('monorepo', 'main');
-    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', planejamento: null }, { claude: SEM_MCP });
+    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app' }, { claude: SEM_MCP });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal('perfil' in cfgDe(raiz), false, 'nada na raiz para `app`');
     assert.ok(!r.naoDetectado.includes('tipo_repo'));
@@ -1322,10 +1361,10 @@ describe('gravar', () => {
 
   test('gravar-respostas-fora-das-opcoes', () => {
     const raiz = fixtureComGit('monorepo', 'main');
-    const boas = { ...FIXAS, tipo_repo: 'app', planejamento: null };
+    const boas = { ...FIXAS, tipo_repo: 'app' };
     const ruins = [
       { politica: 'rapida' }, { politica: null }, { politica: 1 }, { perfil: 'turbo' }, { perfil: 'Padrao' },
-      { autonomia: 'sim' }, { autonomia: 'não' }, { autonomia: 'true' }, { autonomia: 'false' }, { autonomia: true }, { autonomia: false }, { autonomia: 1 }, { autonomia: null }, { tipo_repo: 'outro' }, { planejamento: 'jira' },
+      { autonomia: 'sim' }, { autonomia: 'não' }, { autonomia: 'true' }, { autonomia: 'false' }, { autonomia: true }, { autonomia: false }, { autonomia: 1 }, { autonomia: null }, { tipo_repo: 'outro' },
     ];
     for (const r of ruins) {
       const out = gravarCom(raiz, { ...boas, ...r }, { claude: SEM_MCP });
@@ -1344,16 +1383,16 @@ describe('gravar', () => {
     assert.match(a.motivo, /versionamento/);
     const b = gravarCom(raiz, { ...FIXAS, planejamento: 'jira' });
     assert.equal(b.erro, 'deteccao_mudou');
-    // (2) `claude mcp list` falha só no gravar: o planejamento passa a ser pergunta e falta a resposta
-    const c = gravarCom(raiz, FIXAS, { claude: { rc: 1, stdout: '', stderr: '', motivo: null } });
-    assert.deepEqual([c.ok, c.erro], [false, 'deteccao_mudou']);
-    assert.match(c.motivo, /planejamento/);
-    assert.equal(temCfg(raiz), false, 'nada escrito');
+    // (2) `claude mcp list` falha só no gravar: REQ-ONB-1, o planejamento não depende do conector, então nada mudou e grava
+    const c = gravarCom(raiz, FIXAS, { claude: { rc: 1, stdout: '', stderr: '', motivo: null }, previaClaude: CLICKUP });
+    assert.deepEqual([c.ok], [true], JSON.stringify(c));
+    assert.equal(cfgDe(raiz).fluxo.ferramenta, 'arquivos');
+    rmSync(join(raiz, 'harness.config.json'));
     // (3) pergunta sem resposta (fixa e condicional)
     const mono = fixtureComGit('monorepo', 'main');
-    const d = gravarCom(mono, { ...FIXAS, tipo_repo: 'app' }, { claude: SEM_MCP });
+    const d = gravarCom(mono, FIXAS, { claude: SEM_MCP });
     assert.deepEqual([d.ok, d.erro], [false, 'deteccao_mudou']);
-    assert.match(d.motivo, /planejamento/);
+    assert.match(d.motivo, /tipo_repo/);
     const { perfil: _, ...semPerfil } = FIXAS;
     const e = gravarCom(raiz, semPerfil);
     assert.equal(e.erro, 'deteccao_mudou');
@@ -1362,9 +1401,8 @@ describe('gravar', () => {
   });
 
   test('gravar-deteccao-mudou-acima-do-teto-nao-escreve', () => {
-    // monorepo: tipo_repo ambíguo + versionamento ambíguo (staging 3 × main 1); com ClickUp o planejamento é detectado.
-    // Se o conector cair no gravar, o planejamento vira pergunta e empurra o versionamento para acima do teto: a detecção mudou.
-    const falha = { rc: 1, stdout: '', stderr: '', motivo: null };
+    // monorepo: tipo_repo ambíguo + versionamento ambíguo (staging 3 × main 1); com UMA produção o ambientes é detectado.
+    // REQ-ONB-1: o planejamento saiu das perguntas; quem empurra o versionamento para acima do teto é o `ambientes` que vira ambíguo.
     const monta = () => {
       const d = fixtureComGit('monorepo', 'main');
       criarBase(d, 'staging', 'main');
@@ -1372,23 +1410,30 @@ describe('gravar', () => {
       for (const dia of ['2025-06-05', '2025-06-12', '2025-06-20']) mergear(d, 'staging', dia);
       return d;
     };
+    const umaProducao = (d) => {
+      mkdirSync(join(d, '.github', 'workflows'), { recursive: true });
+      writeFileSync(join(d, '.github', 'workflows', 'a.yml'), 'name: a\non: push\njobs:\n  j:\n    environment: production\n');
+    };
     const raiz = monta();
-    const previaPs = perguntas(itensLista(raiz), existenteDe(raiz));
+    umaProducao(raiz);
+    const previaPs = perguntas(itensLista(raiz, { claude: SEM_MCP }), existenteDe(raiz, { claude: SEM_MCP }));
     assert.deepEqual(idsDe(previaPs), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'versionamento']);
-    assert.equal(itensDe(raiz).planejamento.estado, 'detectado', 'a prévia viu o clickup');
-    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', planejamento: null }, { claude: falha, previaClaude: CLICKUP });
+    assert.equal(itensDe(raiz, { claude: SEM_MCP }).ambientes.estado, 'detectado', 'a prévia viu uma produção');
+    const previaAntes = JSON.parse(JSON.stringify(itensDaPrevia(fatosDe(raiz, { claude: SEM_MCP }))));
+    comDuasProducoes(raiz); // entre a prévia e o gravar, o ambientes vira ambíguo e empurra o versionamento
+    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', versionamento: 'main' }, { claude: SEM_MCP, bruto: { ...FIXAS, tipo_repo: 'app', versionamento: 'main', _previa: previaAntes } });
     assert.deepEqual([r.ok, r.erro], [false, 'deteccao_mudou']);
-    assert.match(r.motivo, /planejamento/);
+    assert.match(r.motivo, /ambientes/);
     assert.equal(temCfg(raiz), false, 'nada escrito');
-    // controle: a mesma resposta com a prévia igual grava (o claude que falha no gravar é o único defeito)
-    const igual = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', planejamento: null }, { claude: falha, previaClaude: falha });
+    // controle: a mesma resposta com a prévia igual grava (a mudança de ambientes é o único defeito)
+    const igual = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', ambientes: 'production' }, { claude: SEM_MCP });
     assert.equal(igual.ok, true, JSON.stringify(igual));
     // o fato ABERTO acima do teto muda de valor e as perguntas são as MESMAS antes e depois (FX4 r2, MAJOR-1; MUT-fx4-r2-teto):
-    // sem conector, tipo_repo e planejamento ocupam as 2 vagas e o versionamento (ambíguo) fica acima do teto.
-    const acima = monta();
+    // tipo_repo e ambientes ocupam as 2 vagas e o versionamento (ambíguo) fica acima do teto.
+    const acima = comDuasProducoes(monta());
     const antes = itensLista(acima, { claude: SEM_MCP });
     const psAntes = perguntas(antes, existenteDe(acima, { claude: SEM_MCP }));
-    assert.deepEqual(idsDe(psAntes), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'planejamento']);
+    assert.deepEqual(idsDe(psAntes), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'ambientes']);
     const verAntes = antes.find((i) => i.item === 'versionamento');
     assert.equal(verAntes.estado, 'ambiguo', 'o versionamento é fato aberto acima do teto');
     for (const dia of ['2025-06-21', '2025-06-22']) mergear(acima, 'main', dia); // main empata com staging (3): segue ambíguo, o valor passa de staging a main
@@ -1397,7 +1442,8 @@ describe('gravar', () => {
     const verDepois = depois.find((i) => i.item === 'versionamento');
     assert.equal(verDepois.estado, 'ambiguo', 'segue aberto');
     assert.notDeepEqual(verDepois.valor, verAntes.valor, 'o valor do fato acima do teto mudou');
-    const v = gravarCom(acima, { ...FIXAS, tipo_repo: 'app', planejamento: null }, { claude: SEM_MCP, bruto: { ...FIXAS, tipo_repo: 'app', planejamento: null, _previa: JSON.parse(JSON.stringify([...antes, ...itensDaPrevia(fatosDe(acima, { claude: SEM_MCP })).slice(-1)])) } });
+    const resp = { ...FIXAS, tipo_repo: 'app', ambientes: 'production' };
+    const v = gravarCom(acima, resp, { claude: SEM_MCP, bruto: { ...resp, _previa: JSON.parse(JSON.stringify([...antes, ...itensDaPrevia(fatosDe(acima, { claude: SEM_MCP })).slice(-1)])) } });
     assert.deepEqual([v.ok, v.erro], [false, 'deteccao_mudou']);
     assert.match(v.motivo, /versionamento/);
     assert.equal(temCfg(acima), false, 'nada escrito');
@@ -1405,11 +1451,10 @@ describe('gravar', () => {
 
   test('gravar-deteccao-mudou-valor-abaixo-do-teto', () => {
     const raiz = fixtureComGit('completa', 'trunk');
-    // mesmo estado (detectado), outro valor: o planejamento era clickup, agora é outro MCP
-    const outro = 'claude.ai Linear: https://mcp.linear.app/mcp - ✔ Connected\n';
-    assert.equal(itensDe(raiz, { claude: outro }).planejamento.estado, 'detectado');
-    assert.notDeepEqual(itensDe(raiz, { claude: outro }).planejamento.valor, itensDe(raiz).planejamento.valor);
-    const r = gravarCom(raiz, FIXAS, { claude: outro, previaClaude: CLICKUP });
+    // mesmo estado (detectado), outro valor: a prévia dizia clickup, hoje é arquivos (REQ-ONB-1)
+    const velha = JSON.parse(JSON.stringify(detectar(fatosDe(raiz))));
+    velha.find((i) => i.item === 'planejamento').valor = { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' };
+    const r = gravarCom(raiz, { ...FIXAS, _previa: velha }, { semPrevia: true });
     assert.deepEqual([r.ok, r.erro], [false, 'deteccao_mudou']);
     assert.match(r.motivo, /planejamento/);
     assert.equal(temCfg(raiz), false);
@@ -1484,21 +1529,22 @@ describe('gravar', () => {
   });
 
   test('gravar-acima-do-teto-nao-grava-base', () => {
-    // monorepo (tipo_repo ambíguo), sem CI útil e sem conector, e versionamento ambíguo (staging 3 × main 1)
+    // monorepo (tipo_repo ambíguo), duas produções (ambientes ambíguo) e versionamento ambíguo (staging 3 × main 1): 3 fatos, 2 vagas
     const raiz = fixtureComGit('monorepo', 'main');
     criarBase(raiz, 'staging', 'main');
     mergear(raiz, 'main', '2025-06-10');
     for (const d of ['2025-06-05', '2025-06-12', '2025-06-20']) mergear(raiz, 'staging', d);
+    comDuasProducoes(raiz); // depois do git: o checkout entre branches tiraria os arquivos soltos
     const it = itensLista(raiz, { claude: SEM_MCP });
-    assert.deepEqual(it.map((i) => i.estado), ['ambiguo', 'nao_detectado', 'nao_detectado', 'ambiguo', 'detectado']);
-    assert.deepEqual(idsDe(perguntas(it, null)), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'planejamento']);
-    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', planejamento: null }, { claude: SEM_MCP });
+    assert.deepEqual(it.map((i) => i.estado), ['ambiguo', 'ambiguo', 'detectado', 'ambiguo', 'detectado']);
+    assert.deepEqual(idsDe(perguntas(it, null)), ['politica', 'autonomia', 'perfil', 'tipo_repo', 'ambientes']);
+    const r = gravarCom(raiz, { ...FIXAS, tipo_repo: 'app', ambientes: 'production' }, { claude: SEM_MCP });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual(r.naoDetectado, ['ambientes', 'planejamento', 'versionamento']);
+    assert.deepEqual(r.naoDetectado, ['versionamento']);
     const cfg = cfgDe(raiz);
     assert.equal('base' in cfg.entrega, false, 'nem o default (staging) é gravado acima do teto');
     assert.equal('versionamento' in cfg, false);
-    assert.equal(cfg.fluxo.ferramenta, undefined);
+    assert.equal(cfg.fluxo.ferramenta, 'arquivos');
   });
 
   test('gravar-versionamento-ambiguo-resposta-vira-base', () => {
@@ -1518,11 +1564,13 @@ describe('gravar', () => {
   });
 
   test('gravar-nao-detectado-lista-vazia-explicita', () => {
-    const raiz = fixtureComGit('completa', 'trunk');
-    const a = gravarCom(raiz, { ...FIXAS, planejamento: null }, { claude: SEM_MCP });
+    const raiz = repoVazio('main'); // sem CI: ambientes fica não detectado
+    const a = gravarCom(raiz, { ...FIXAS }, { claude: SEM_MCP });
     assert.equal(a.ok, true, JSON.stringify(a));
-    assert.deepEqual(cfgDe(raiz).onboarding.naoDetectado, ['planejamento']);
-    const b = gravarCom(raiz, FIXAS); // agora o ClickUp aparece: tudo detectado
+    assert.deepEqual(cfgDe(raiz).onboarding.naoDetectado, ['ambientes']);
+    mkdirSync(join(raiz, '.github', 'workflows'), { recursive: true });
+    writeFileSync(join(raiz, '.github', 'workflows', 'a.yml'), 'name: a\non: push\njobs:\n  j:\n    environment: production\n'); // agora o CI aparece: tudo detectado
+    const b = gravarCom(raiz, FIXAS);
     assert.equal(b.ok, true, JSON.stringify(b));
     assert.deepEqual(b.naoDetectado, []);
     assert.ok('naoDetectado' in cfgDe(raiz).onboarding, 'a chave existe');
@@ -1589,17 +1637,114 @@ describe('gravar', () => {
     assert.equal('ambientes' in (cfgDe(raiz).guarda ?? {}), false, 'a resposta de ambientes é só informativa: não vira guarda.ambientes');
   });
 
-  test('gravar-planejamento-ambiguo-resposta-vira-ferramenta', () => {
+  const conectoresDe = (raiz, opts) => conectoresDePlanejamento(fatosDe(raiz, opts));
+
+  test('trocar-planejamento', () => {
+    // REQ-ONB-1: único caminho para uma ferramenta externa. ClickUp na conta + Linear no repo.
     const raiz = repoCom({ 'package.json': '{"name":"x"}', '.mcp.json': '{"mcpServers":{"linear":{"command":"x"}}}' });
-    const it = itensLista(raiz); // ClickUp na conta + Linear no repo
-    assert.equal(it[2].estado, 'ambiguo');
-    const p = perguntas(it, null).find((q) => q.id === 'planejamento');
-    assert.deepEqual(p.opcoes.map((o) => o.valor), ['linear', 'clickup'], 'default = o do .mcp.json do repo');
-    assert.equal(p.default, 'linear');
-    const r = gravarCom(raiz, { ...FIXAS, planejamento: 'clickup' });
+    const it = itensLista(raiz);
+    assert.equal(it[2].estado, 'detectado');
+    assert.equal(perguntas(it, null).some((q) => q.id === 'planejamento'), false, 'sem trocar, nunca pergunta');
+    const con = conectoresDe(raiz);
+    assert.deepEqual(con.map((c) => [c.nome, c.ferramenta]), [['linear', 'linear'], ['claude.ai ClickUp', 'clickup']]);
+    const p = perguntas(it, null, { trocar: 'planejamento', conectores: con }).find((q) => q.id === 'planejamento');
+    assert.deepEqual(p.opcoes.map((o) => o.valor), ['arquivos', 'linear', 'claude.ai ClickUp'], 'no próprio repositório primeiro, depois os conectores');
+    assert.match(p.opcoes[0].rotulo, /próprio repositório/);
+    assert.equal(p.default, 'arquivos');
+    const r = gravarCom(raiz, { ...FIXAS, planejamento: 'claude.ai ClickUp' }, { trocar: 'planejamento' });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual(cfgDe(raiz).fluxo, { resolvidoEm: HOJE, ferramenta: 'clickup' });
-    assert.ok(!r.naoDetectado.includes('planejamento'));
+    const c1 = cfgDe(raiz);
+    assert.deepEqual(c1.fluxo, { resolvidoEm: HOJE, ferramenta: 'clickup', mcp: 'claude.ai ClickUp' });
+    assert.deepEqual(c1.onboarding.fatos.planejamento, { origem: 'dono' });
+    // gravado vence: sem `trocar`, a detecção devolve o que o dono escolheu; com `trocar`, o default é a escolha gravada
+    assert.equal(itensDe(raiz).planejamento.valor.ferramenta, 'clickup');
+    const p2 = perguntas(itensLista(raiz), existenteDe(raiz), { trocar: 'planejamento', conectores: conectoresDe(raiz) }).find((q) => q.id === 'planejamento');
+    assert.equal(p2.default, 'claude.ai ClickUp');
+    // e voltar ao repositório grava mcp null (chave presente)
+    const volta = gravarCom(raiz, { ...FIXAS, planejamento: 'arquivos' }, { trocar: 'planejamento' });
+    assert.equal(volta.ok, true, JSON.stringify(volta));
+    assert.deepEqual(cfgDe(raiz).fluxo, { resolvidoEm: HOJE, ferramenta: 'arquivos', mcp: null });
+  });
+
+  test('gravar-nao-adota-conector-com-ferramenta-gravada-sem-mcp', () => {
+    // REQ-ONB-1: a 2.7.0 gravava `ferramenta` sem `mcp`; ClickUp na conta não completa a config no `gravar` sem --trocar
+    for (const [nome, fluxo] of [['mcp ausente', { ferramenta: 'clickup' }], ['mcp null', { ferramenta: 'clickup', mcp: null }]]) {
+      const raiz = comConfig(fixtureComGit('completa', 'trunk'), { fluxo });
+      const r = gravarCom(raiz, FIXAS, { claude: CLICKUP });
+      assert.equal(r.ok, true, `${nome}: ${JSON.stringify(r)}`);
+      const f = cfgDe(raiz).fluxo;
+      assert.equal(f.ferramenta, 'clickup', nome);
+      assert.equal(f.mcp ?? null, null, `${nome}: o conector da conta foi adotado`);
+      assert.equal(Object.hasOwn(f, 'mcp'), Object.hasOwn(fluxo, 'mcp'), `${nome}: a chave mcp mudou de presença`);
+      assert.equal(cfgDe(raiz).onboarding?.fatos?.planejamento, undefined, `${nome}: sem trocar não há marca do dono`);
+    }
+  });
+
+  test('trocar-arquivos-sempre-primeiro-mesmo-com-conector-gravado', () => {
+    const raiz = comConfig(repoCom({ 'package.json': '{"name":"x"}' }), { fluxo: { ferramenta: 'clickup', mcp: 'claude.ai ClickUp' } });
+    const p = perguntas(itensLista(raiz), existenteDe(raiz), { trocar: 'planejamento', conectores: conectoresDe(raiz) }).find((q) => q.id === 'planejamento');
+    assert.deepEqual(p.opcoes.map((o) => o.valor), ['arquivos', 'claude.ai ClickUp'], 'no próprio repositório é a 1ª');
+    assert.equal(p.default, 'claude.ai ClickUp', 'o default segue sendo o gravado');
+  });
+
+  test('trocar-ferramenta-gravada-sem-conector-pode-ser-mantida', () => {
+    // ciclo: ferramenta gravada pela 2.7.0 (sem mcp), nenhum conector ⇒ aparece na lista ⇒ manter ⇒ origem dono ⇒ o AVISO do --atualizar para
+    const INSTALAR = join(AQUI, '..', '..', 'scripts', 'instalar.sh');
+    for (const [nome, fluxo] of [['sem mcp', { ferramenta: 'shortcut' }], ['mcp que sumiu', { ferramenta: 'shortcut', mcp: 'shortcut-mcp' }]]) {
+      const raiz = comConfig(repoCom({ 'package.json': '{"name":"x"}' }), { fluxo });
+      const ps = perguntas(itensLista(raiz, { claude: SEM_MCP }), existenteDe(raiz, { claude: SEM_MCP }), { trocar: 'planejamento', conectores: [] }).find((q) => q.id === 'planejamento');
+      assert.deepEqual(ps.opcoes.map((o) => o.valor), ['arquivos', 'shortcut'], nome);
+      assert.equal(ps.default, 'shortcut', nome);
+      const aviso = () => spawnSync('bash', [INSTALAR, raiz, '--atualizar'], { encoding: 'utf8', env: { ...process.env, GABARITO_AVISO_UPDATE: '0' } }).stdout;
+      assert.match(aviso(), /AVISO: o planejamento deste repositório/, `${nome}: antes, avisa`);
+      const r = gravarCom(raiz, { ...FIXAS, planejamento: 'shortcut' }, { trocar: 'planejamento', claude: SEM_MCP });
+      assert.equal(r.ok, true, `${nome}: ${JSON.stringify(r)}`);
+      const c = cfgDe(raiz);
+      assert.equal(c.fluxo.ferramenta, 'shortcut', nome);
+      assert.equal(c.fluxo.mcp, fluxo.mcp, `${nome}: a ferramenta mantida não muda o mcp`);
+      assert.deepEqual(c.onboarding.fatos.planejamento, { origem: 'dono' }, nome);
+      assert.doesNotMatch(aviso(), /AVISO: o planejamento deste repositório/, `${nome}: depois, o AVISO para`);
+      // e voltar a `arquivos` continua possível sem conector nenhum
+      const volta = gravarCom(raiz, { ...FIXAS, planejamento: 'arquivos' }, { trocar: 'planejamento', claude: SEM_MCP });
+      assert.equal(volta.ok, true, `${nome}: ${JSON.stringify(volta)}`);
+      assert.deepEqual([cfgDe(raiz).fluxo.ferramenta, cfgDe(raiz).fluxo.mcp], ['arquivos', null], nome);
+    }
+    // sem ferramenta externa gravada e sem conector: uma opção só (a skill diz que fica no repositório)
+    const limpo = repoCom({ 'package.json': '{"name":"x"}' });
+    const p0 = perguntas(itensLista(limpo, { claude: SEM_MCP }), null, { trocar: 'planejamento', conectores: [] }).find((q) => q.id === 'planejamento');
+    assert.deepEqual(p0.opcoes.map((o) => o.valor), ['arquivos']);
+  });
+
+  test('trocar-conector-sumiu-recusa', () => {
+    const raiz = repoCom({ 'package.json': '{"name":"x"}' });
+    // o dono viu o Notion na lista; no gravar ele não está mais conectado
+    const r = gravarCom(raiz, { ...FIXAS, planejamento: 'claude.ai Notion' }, { trocar: 'planejamento', claude: CLICKUP });
+    assert.deepEqual([r.ok, r.erro], [false, 'resposta_fora_das_opcoes']);
+    assert.match(r.motivo, /planejamento/);
+    assert.equal(temCfg(raiz), false, 'nada escrito');
+    // sem `--trocar`, a resposta de planejamento não tem pergunta
+    const sem = gravarCom(raiz, { ...FIXAS, planejamento: 'arquivos' });
+    assert.equal(sem.erro, 'deteccao_mudou');
+  });
+
+  test('trocar-planejamento-cli', () => {
+    const bin = novoDir('gm-onb-bin-');
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho 'claude.ai ClickUp: https://x.test/mcp - ✔ Connected'\n`);
+    chmodSync(join(bin, 'claude'), 0o755);
+    const raiz = repoCom({ 'package.json': '{"name":"x"}' });
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    const d = spawnSync(process.execPath, [CLI, 'detectar', '--trocar', 'planejamento', '--root', raiz, '--hoje', HOJE], { encoding: 'utf8', env });
+    assert.equal(d.status, 0, d.stderr);
+    const saida = JSON.parse(d.stdout);
+    assert.deepEqual(saida.perguntas.map((q) => q.id), ['politica', 'autonomia', 'perfil', 'planejamento']);
+    assert.deepEqual(saida.perguntas.at(-1).opcoes.map((o) => o.valor), ['arquivos', 'claude.ai ClickUp']);
+    const resp = arquivoResp({ ...FIXAS, planejamento: 'claude.ai ClickUp', _previa: saida.itens });
+    const g = spawnSync(process.execPath, [CLI, 'gravar', '--trocar', 'planejamento', '--respostas', resp, '--root', raiz, '--hoje', HOJE], { encoding: 'utf8', env });
+    assert.equal(g.status, 0, g.stdout + g.stderr);
+    assert.equal(cfgDe(raiz).fluxo.ferramenta, 'clickup');
+    const ruim = spawnSync(process.execPath, [CLI, 'detectar', '--trocar', 'ambientes', '--root', raiz], { encoding: 'utf8', env });
+    assert.equal(ruim.status, 1);
+    assert.equal(JSON.parse(ruim.stdout).erro, 'trocar_invalido');
   });
 
   test('gravar-planejamento-da-config-sem-mcp-nao-grava-mcp-vazio', () => {
@@ -2078,8 +2223,8 @@ describe('suites (gates.suites)', () => {
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
-  // Valor literal esperado (nada de comparar com a mesma detecção): fixture `completa` sem script test pergunta as 3 fixas + planejamento, com ou sem script test.
-  const IDS_ESPERADOS = ['politica', 'autonomia', 'perfil', 'planejamento'];
+  // Valor literal esperado (nada de comparar com a mesma detecção): fixture `completa` sem script test pergunta só as 3 fixas (REQ-ONB-1: o planejamento não é pergunta), com ou sem script test.
+  const IDS_ESPERADOS = ['politica', 'autonomia', 'perfil'];
 
   test('onboarding-detecta-suites: scripts.test ⇒ prévia, config gravada, nenhuma pergunta nova (CLI real)', () => {
     const raiz = comPackage(pkgTeste('vitest run'));

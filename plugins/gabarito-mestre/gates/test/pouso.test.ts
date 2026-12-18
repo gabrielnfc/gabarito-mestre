@@ -12,6 +12,10 @@ import {
   analisarFronteira, CABECALHO, codigoPonte, marcaDeProgresso, dadosMedicao, ehMensagemDoDono, ehRevisor, INSTANTANEO_MAX, jaParou, lerX, negaDespacho, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
   citarTeto, linhaDoTeto, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe,
 } from '../src/pouso.ts';
+import { contextoDaDecisao, pousoDaFronteira, situacaoDaBaseAlta, VOLTA_DO_CLEAR_PP } from '../src/pouso.ts';
+import { comLimite, lerLeitura, noTeto, pousoPendente, tentativasDoPouso, X_NUNCA, type Leitura, type Medicao } from '../src/pouso-pendente.ts';
+import { CONTEXTO_PADRAO } from '../src/limite-contexto.ts';
+import { TIPOS_DE_TASK } from '../src/loop.ts';
 import type { Evento, TipoEvento } from '../src/tipos.ts';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
@@ -429,18 +433,18 @@ function comSpec(d: string, texto = SPEC_PBI7) {
 }
 test('ponte-dir: sem 2º fato a branch sozinha não identifica; com spec do PBI ou plano.json identifica e acha a pasta e o plano (FIEL-1 c)', () => {
   const d = repoTemp();
-  assert.deepEqual(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d), { ok: true, raiz: d, identificada: false, entrega: null });
+  assert.deepEqual(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d), { ok: true, raiz: d, identificada: false, entrega: null, contexto: CONTEXTO_PADRAO });
   comSpec(d);
   const dir = join(d, '.harness', 'entregas', 'PBI-7');
   let r = ponte({ op: 'dir', cwd: d, sessao: 's1' }, d);
-  assert.deepEqual(r, { ok: true, raiz: d, identificada: true, entrega: 'PBI-7', dir, plano: false });
+  assert.deepEqual(r, { ok: true, raiz: d, identificada: true, entrega: 'PBI-7', dir, plano: false, contexto: CONTEXTO_PADRAO });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'plano.json'), '{}');
   r = ponte({ op: 'dir', cwd: d, sessao: 's1' }, d);
   assert.equal(r.ok, false, 'plano.json inválido é falha de leitura, nunca "sem entrega"');
   assert.match(r.erro, /plano\.json inválido/);
   const sem = repoTemp('main');
-  assert.deepEqual(ponte({ op: 'dir', cwd: sem, sessao: 's1' }, sem), { ok: true, raiz: sem, identificada: false, entrega: null }, 'nem _sem-id');
+  assert.deepEqual(ponte({ op: 'dir', cwd: sem, sessao: 's1' }, sem), { ok: true, raiz: sem, identificada: false, entrega: null, contexto: CONTEXTO_PADRAO }, 'nem _sem-id');
 });
 test('ponte-raiz-principal-da-worktree: de dentro de uma worktree a raiz é a principal e a spec é lida do checkout da sessão (FIEL-1 a)', () => {
   const d = repoTemp('main');
@@ -448,7 +452,7 @@ test('ponte-raiz-principal-da-worktree: de dentro de uma worktree a raiz é a pr
   gitT(d, 'add', '.'); gitT(d, 'commit', '-qm', 'i');
   const wt = join(d, 'wt');
   gitT(d, 'worktree', 'add', '-q', '-b', 'feat/PBI-7-x', wt);
-  assert.deepEqual(ponte({ op: 'dir', cwd: wt, sessao: 's1' }, wt), { ok: true, raiz: d, identificada: false, entrega: null });
+  assert.deepEqual(ponte({ op: 'dir', cwd: wt, sessao: 's1' }, wt), { ok: true, raiz: d, identificada: false, entrega: null, contexto: CONTEXTO_PADRAO });
   comSpec(wt); // a spec só existe na worktree da sessão
   const r = ponte({ op: 'dir', cwd: wt, sessao: 's1' }, wt);
   assert.equal(r.raiz, d, 'raiz principal, não o toplevel da worktree');
@@ -463,7 +467,7 @@ test('ponte-branch-publicada-sem-loop-ativo: PR mergeado e nenhum aberto + branc
   const grava = (sessao: string, ev: Record<string, unknown>) => assert.equal(ponte({ op: 'append', dir, cwd: d, sessao, ev }, d).ok, true);
   const pr = (numero: number, estado: string) => grava('s9', { agente: 'orquestrador', tipo: 'fato.medido', dados: { chave: 'pr', valor: { numero, estado, branch: 'feat/PBI-7-x' }, fonte: 'gh' } });
   pr(3, 'mergeado');
-  assert.deepEqual(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d), { ok: true, raiz: d, identificada: false, entrega: null });
+  assert.deepEqual(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d), { ok: true, raiz: d, identificada: false, entrega: null, contexto: CONTEXTO_PADRAO });
   pr(4, 'aberto');
   assert.equal(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d).identificada, true, 'PR aberto depois: a entrega volta');
   // diário ilegível é falha, nunca "sem entrega"
@@ -490,7 +494,7 @@ test('ponte-dir-idpadrao-da-config-de-origin: o idPadrao de harness.config.json 
   writeFileSync(join(d, 'harness.config.json'), JSON.stringify({ fluxo: { idPadrao: '^PBI-[0-9]+' } }));
   gitT(d, 'add', 'harness.config.json'); gitT(d, 'commit', '-qm', 'cfg');
   gitT(d, 'update-ref', 'refs/remotes/origin/HEAD', 'HEAD');
-  assert.deepEqual(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d), { ok: true, raiz: d, identificada: false, entrega: null });
+  assert.deepEqual(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d), { ok: true, raiz: d, identificada: false, entrega: null, contexto: CONTEXTO_PADRAO });
 });
 test('ponte-dir-dono-resposta-da-sessao-identifica: branch sem ID + dono.resposta (b) da MESMA sessão identifica a entrega; a de outra sessão não (FIEL-1 c, T3)', () => {
   const d = repoTemp('main');
@@ -1018,4 +1022,267 @@ test('citarTeto (REQ-POU-3): sem task o texto é o mesmo; a frase vai ao fim, um
   assert.ok(textoRetomada(citarTeto(cabe, ['T7'])) !== null);
   assert.equal(citarTeto(cabe + 'y', ['T7']), cabe + 'y', 'um caractere a mais: a frase não entra e o texto fica como estava');
   assert.equal(citarTeto('a', ['']), 'a', 'task vazia não vira frase');
+});
+
+// ================= GM-26 T2 (REQ-TOK-1, REQ-POU-1): o limite em tokens numa função só =================
+// Mutações T2d a T2f: test/mutacoes/gm26-t2.json (T2d `situacao-da-base-alta`, T2e `limite-x-da-leitura-vale`, T2f `suja-com-veredito-exige-decidida`).
+const K = 1000;
+const AGORA = Date.parse('2026-12-17T12:00:00.000Z');
+const evT = (tipo: TipoEvento, dados: Record<string, unknown>, sessao: string, seq: number, ts = new Date(AGORA - 3_600_000 + seq * 1000).toISOString()): Evento =>
+  ({ seq, ts, autor: 'a', sessao, agente: 'o', tipo, dados, hash_anterior: null });
+const baseAltaEv = (sessao: string, seq: number): Evento => evT('contexto.base_alta', { base: 140 * K, limite: 150 * K, janela: 200 * K }, sessao, seq);
+const lei = (o: Partial<Leitura> = {}): Leitura => ({ sessao: 's1', percent: 0, fonte: 'mod', emMs: AGORA - 5_000, ...o });
+const medicaoDe = (leituras: Leitura[], o: Partial<Medicao> = {}): Medicao => ({ x: 50, agoraMs: AGORA, sessaoAtual: 's1', leituras, ...o });
+/** A fronteira atual consumida: task, veredito e pouso (s1). */
+const fronteira = (): Evento[] => [
+  evT('task.iniciada', { task: 'a', papel: 'implementador' }, 's1', 1),
+  evT('task.concluida', { task: 'a', sha: 'abc' }, 's1', 2),
+  evT('review.veredito', { task: 'a', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }, 's1', 3),
+  evT('sessao.pouso', { percent: 60, x: 50 }, 's1', 4),
+];
+
+test('leitura-antiga-segue-valida: o arquivo sem tokens, janela e aguardando segue valendo, só com a porcentagem; os campos novos são lidos', () => {
+  const em = new Date(AGORA).toISOString();
+  const antiga = lerLeitura('s1', JSON.stringify({ percent: 40, fonte: 'mod', em }));
+  assert.deepEqual(antiga, { sessao: 's1', percent: 40, fonte: 'mod', emMs: AGORA });
+  assert.deepEqual(comLimite(antiga as Leitura, 50, CONTEXTO_PADRAO), { sessao: 's1', percent: 40, fonte: 'mod', emMs: AGORA, x: 50 }, 'sem tokens: a porcentagem do chamador');
+  const nova = lerLeitura('s1', JSON.stringify({ percent: 40, fonte: 'mod', em, tokens: 107 * K, janela: 200 * K, aguardando: false }));
+  assert.deepEqual(nova, { sessao: 's1', percent: 40, fonte: 'mod', emMs: AGORA, tokens: 107 * K, janela: 200 * K, aguardando: false });
+  assert.equal(lerLeitura('s1', JSON.stringify({ percent: 40, fonte: 'mod', em, aguardando: true }))?.aguardando, true);
+  // campo novo PRESENTE e fora da forma é arquivo corrompido (ausente ≠ corrompido): sem leitura
+  for (const ruim of [{ tokens: '107' }, { tokens: -1 }, { tokens: null }, { janela: 0 }, { janela: 'x' }, { aguardando: 'sim' }]) {
+    assert.equal(lerLeitura('s1', JSON.stringify({ percent: 40, fonte: 'mod', em, ...ruim })), null, JSON.stringify(ruim));
+  }
+});
+
+test('lerLeitura-aguardando-sem-percent-e-medindo (GM-26 T5 r1, MAJOR 4): a regra "medindo" mora aqui, para o CLI, o Stop e o painel; percent torto ou aguardando falso sem percent seguem corrompidos', () => {
+  const em = new Date(AGORA).toISOString();
+  const medindo = lerLeitura('s1', JSON.stringify({ aguardando: true, fonte: 'mod', em }));
+  assert.deepEqual(medindo, { sessao: 's1', percent: 0, fonte: 'mod', emMs: AGORA, aguardando: true }, 'medindo é leitura com aguardando, nunca "sem leitura"');
+  assert.equal(comLimite(medindo as Leitura, 50, CONTEXTO_PADRAO).x, X_NUNCA, 'a leitura medindo nunca é limite');
+  // com a leitura medindo a sessão tem leitura própria (não é "sem leitura"): noTeto falso
+  assert.equal(noTeto({ x: 50, agoraMs: AGORA, sessaoAtual: 's1', leituras: [medindo as Leitura] }), false);
+  for (const ruim of [
+    { aguardando: false, fonte: 'mod', em },
+    { fonte: 'mod', em },
+    { aguardando: 'sim', fonte: 'mod', em },
+    { aguardando: true, percent: 'x', fonte: 'mod', em },
+    { aguardando: true, percent: null, fonte: 'mod', em },
+    { aguardando: true, percent: 101, fonte: 'mod', em },
+    { aguardando: true, fonte: 'mod', em: 'x' },
+    { aguardando: true, fonte: 7, em },
+    { aguardando: true, tokens: 'x', fonte: 'mod', em },
+  ]) assert.equal(lerLeitura('s1', JSON.stringify(ruim)), null, JSON.stringify(ruim));
+  // com percent, o percent vale (a leitura parcial com valor)
+  assert.equal(lerLeitura('s1', JSON.stringify({ aguardando: true, percent: 33, fonte: 'mod', em }))?.percent, 33);
+});
+
+test('comLimite: com tokens o x e o percent saem exatos pela função única; aguardando põe X_NUNCA; o x do chamador vale sem tokens', () => {
+  assert.equal(X_NUNCA, 101);
+  // 1 milhão, 150 mil: limite 200 mil = 20 %, medida 15 %
+  const a = comLimite(lei({ percent: 15, tokens: 150 * K, janela: 1000 * K }), 50, CONTEXTO_PADRAO);
+  assert.equal(a.x, 20);
+  assert.equal(a.percent, 15);
+  // 200 mil, base 107 mil: limite 150 mil = 75 %
+  const b = comLimite(lei({ percent: 54, tokens: 108 * K, janela: 200 * K, base: 107 * K }), 50, CONTEXTO_PADRAO);
+  assert.equal(b.x, 75);
+  assert.equal(b.percent, 54);
+  assert.equal(b.base, 107 * K, 'os campos da leitura seguem');
+  // percent exato, não o arredondado do motor
+  assert.equal(comLimite(lei({ percent: 12, tokens: 123_456, janela: 1000 * K }), 50, CONTEXTO_PADRAO).percent, 12.3456);
+  // aguardando (1º turno, leitura parcial): nunca no limite, percent como veio
+  const c = comLimite(lei({ percent: 90, tokens: 180 * K, janela: 200 * K, aguardando: true }), 50, CONTEXTO_PADRAO);
+  assert.equal(c.x, X_NUNCA);
+  assert.equal(c.percent, 90);
+  // sem janela: o x do chamador
+  assert.equal(comLimite(lei({ percent: 30, tokens: 60 * K }), 35, CONTEXTO_PADRAO).x, 35);
+});
+
+test('limite-x-da-leitura-vale: noTeto, pousoPendente, pedidoDeClear e o fechamento por retomada comparam com o x da leitura, não com o do chamador (T2e)', () => {
+  const ev1 = fronteira();
+  assert.equal(pousoDaFronteira(ev1), true, 'guarda do cenário');
+  // a leitura traz x 20 (1 milhão: 200 mil): 25 % já passou do limite, mesmo com o chamador em 50
+  const noLimite = medicaoDe([lei({ percent: 25, x: 20 })]);
+  assert.equal(noTeto(noLimite), true);
+  assert.equal(pousoPendente(ev1, true, noLimite).pendente, true);
+  assert.equal(pedidoDeClear(ev1, true, noLimite).pendente, true);
+  // a leitura traz X_NUNCA (aguardando): 60 % não é limite, mesmo com o chamador em 50
+  const medindo = medicaoDe([lei({ percent: 60, x: X_NUNCA })]);
+  assert.equal(noTeto(medindo), false);
+  assert.equal(pousoPendente(ev1, true, medindo).pendente, false);
+  assert.equal(pedidoDeClear(ev1, true, medindo).pendente, false);
+  // sem x na leitura vale o do chamador (leitura antiga)
+  assert.equal(noTeto(medicaoDe([lei({ percent: 49 })])), false);
+  assert.equal(noTeto(medicaoDe([lei({ percent: 50 })])), true);
+  // fecha por retomada só se a leitura da sessão nova estiver abaixo do x DELA: 25 % com x 20 não fecha; 15 % fecha
+  const pouso = [evT('sessao.pouso', { percent: null, x: 50 }, 'sA', 1)];
+  const retomada = [...pouso, evT('sessao.retomada', { via: 'mod', chars: 10 }, 'sB', 5)];
+  const med = (l: Leitura) => medicaoDe([l], { sessaoAtual: 'sC' });
+  assert.equal(pousoPendente(retomada, true, med(lei({ sessao: 'sB', percent: 25, x: 20 }))).pendente, true, 'acima do x da leitura: não fecha');
+  assert.equal(pousoPendente(retomada, true, med(lei({ sessao: 'sB', percent: 15, x: 20 }))).pendente, false, 'abaixo do x da leitura: fecha');
+});
+
+test('adiamento-volta-proporcional: o "agora não" volta em x/5 pontos, não em 10 fixos (com X 50 continuam 10; em 1 milhão são 40 mil tokens)', () => {
+  assert.equal(VOLTA_DO_CLEAR_PP, 10);
+  const ev1 = fronteira();
+  const id = 's1:4';
+  const adiado = (percent: number): Evento => evT('dono.resposta', { pergunta: id, rotulo: rotuloAdiamentoClear(percent) }, 'dono', 1);
+  // X 50 (janela de 200 mil): adiado em 55 %, volta em 65 %
+  const p50 = (percent: number) => pedidoDeClear([...ev1, adiado(55)], true, medicaoDe([lei({ percent, x: 50 })]));
+  assert.equal(p50(64.9).adiado, true);
+  assert.equal(p50(65).adiado, false);
+  // X 20 (janela de 1 milhão, limite 200 mil): adiado em 22 %, volta em 26 % (40 mil tokens), não em 32 %
+  const p20 = (percent: number) => pedidoDeClear([...ev1, adiado(22)], true, medicaoDe([lei({ percent, x: 20 })]));
+  assert.equal(p20(25.9).adiado, true);
+  assert.equal(p20(26).adiado, false);
+  assert.equal(p20(26).pendente, true, 'adiado ou não, a pendência segue');
+});
+
+test('tentativas-so-da-sessao: com a sessão só contam os pousos dela, sem depender de sessao.inicio; três pousos de conversas em dias diferentes não tiram o quarto', () => {
+  const dia = (d: number, h = 10) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
+  const eventos = [
+    evT('sessao.pouso', { percent: 60, x: 50 }, 'sA', 1, dia(1)),
+    evT('sessao.pouso', { percent: 60, x: 50 }, 'sB', 1, dia(2)),
+    evT('sessao.pouso', { percent: 60, x: 50 }, 'sC', 1, dia(3)),
+    evT('sessao.pouso.tentativa', { n: 2 }, 'sC', 2, dia(3, 11)),
+  ];
+  assert.equal(tentativasDoPouso(eventos).n, 4, 'sem a sessão: o comportamento antigo, todos');
+  assert.deepEqual(tentativasDoPouso(eventos, 'sC'), { n: 2, ultimoMs: Date.parse(dia(3, 11)) });
+  assert.deepEqual(tentativasDoPouso(eventos, 'sA'), { n: 1, ultimoMs: Date.parse(dia(1)) });
+  assert.deepEqual(tentativasDoPouso(eventos, 'sD'), { n: 0, ultimoMs: null }, 'a quarta conversa começa do zero');
+  // o veredito ainda corta: pouso da sessão antes do veredito não conta
+  const comVeredito = [...eventos, evT('review.veredito', { task: 'a', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }, 'sC', 3, dia(4))];
+  assert.equal(tentativasDoPouso(comVeredito, 'sC').n, 0);
+  assert.equal(tentativasDoPouso(null, 'sC').n, 0);
+});
+
+test('situacao-da-base-alta: sem evento segue; o 1º limpa; o 2º seguido para; evento de task entre eles limpa de novo; evento de outra sessão não é meu', () => {
+  assert.equal(situacaoDaBaseAlta([], 'sA'), 'seguir');
+  assert.equal(situacaoDaBaseAlta([baseAltaEv('sA', 1)], null), 'seguir');
+  // 1º
+  assert.equal(situacaoDaBaseAlta([baseAltaEv('sA', 1)], 'sA'), 'limpar');
+  // evento de outra sessão: para a sessão que não o gravou, segue
+  assert.equal(situacaoDaBaseAlta([baseAltaEv('sA', 1)], 'sB'), 'seguir');
+  // 2º seguido (a conversa seguinte é outra sessão): para; a anterior segue limpando
+  const dois = [baseAltaEv('sA', 1), evT('sessao.pouso', { percent: 70, x: 75 }, 'sA', 2), evT('sessao.inicio', { origem: 'clear' }, 'sB', 1), baseAltaEv('sB', 2)];
+  assert.equal(situacaoDaBaseAlta(dois, 'sB'), 'parar');
+  assert.equal(situacaoDaBaseAlta(dois, 'sA'), 'limpar');
+  // evento de task entre os dois (qualquer dos tipos de task): a repetição não vale, limpa de novo (T2d: parar na 1ª falha aqui)
+  for (const tipo of TIPOS_DE_TASK) {
+    const entre = [baseAltaEv('sA', 1), evT(tipo as TipoEvento, { task: 'a' }, 'sB', 1), baseAltaEv('sB', 2)];
+    assert.equal(situacaoDaBaseAlta(entre, 'sB'), 'limpar', tipo);
+  }
+  // evento que não é de task entre os dois não quebra a repetição
+  const custo = [baseAltaEv('sA', 1), evT('custo.medicao', { input_tokens: 1 }, 'sB', 1), baseAltaEv('sB', 2)];
+  assert.equal(situacaoDaBaseAlta(custo, 'sB'), 'parar');
+  // diário fora de ordem não vira parada nem pouso: segue (o diário inválido tem a sua própria parada)
+  assert.equal(situacaoDaBaseAlta([baseAltaEv('sA', 2), baseAltaEv('sA', 2)], 'sA'), 'seguir');
+});
+
+const lt = (o: Partial<Leitura> = {}): Leitura => lei({ percent: 40, tokens: 400 * K, janela: 1000 * K, ...o });
+const comVeredito = (...mais: Evento[]): Evento[] => [...fronteira().slice(0, 3), ...mais];
+
+test('contexto-tabela: a primeira linha que casa decide o percent, o x e os campos da decisão', () => {
+  // 1. sem leitura própria fresca
+  assert.deepEqual(contextoDaDecisao(fronteira(), 's1', null, 50, CONTEXTO_PADRAO), { percent: null, x: 50, suja: false, exigeDecidida: false, baseAlta: null, aviso: null });
+  // 2. aguardando (1º turno, leitura parcial): percent nulo, x nunca, sem aviso de falta de tokens
+  assert.deepEqual(contextoDaDecisao(fronteira(), 's1', lt({ aguardando: true }), 50, CONTEXTO_PADRAO), { percent: null, x: X_NUNCA, suja: false, exigeDecidida: false, baseAlta: null, aviso: null });
+  assert.deepEqual(contextoDaDecisao(fronteira(), 's1', lei({ percent: 40, aguardando: true }), 50, CONTEXTO_PADRAO).aviso, null, 'nem sem tokens');
+  // 3. base alta a limpar: percent exato, x = min(x, percent), sem veredito e sem `decidido`
+  const alta = lt({ tokens: 140 * K, janela: 200 * K, base: 140 * K, percent: 70 });
+  const r3 = contextoDaDecisao([baseAltaEv('s1', 1)], 's1', alta, 50, CONTEXTO_PADRAO);
+  assert.equal(r3.percent, 70);
+  assert.equal(r3.x, 70, 'min(75, 70): pousa agora');
+  assert.equal(r3.suja, false);
+  assert.equal(r3.exigeDecidida, false);
+  assert.deepEqual(r3.baseAlta, { base: 140 * K, limite: 150 * K, janela: 200 * K, situacao: 'limpar' });
+  assert.match(r3.aviso ?? '', /contexto\.teto_janela_pct/);
+  // 3b. a base alta sai também do evento quando a leitura perdeu a base
+  const semBase = contextoDaDecisao([baseAltaEv('s1', 1)], 's1', lt({ tokens: 140 * K, janela: 200 * K, percent: 70 }), 50, CONTEXTO_PADRAO);
+  assert.deepEqual(semBase.baseAlta, { base: 140 * K, limite: 150 * K, janela: 200 * K, situacao: 'limpar' });
+  // 4. base conhecida e nenhum veredito: a fronteira atual não pousa
+  const boa = lt({ tokens: 120 * K, janela: 200 * K, base: 107 * K, percent: 60 });
+  const r4 = contextoDaDecisao([evT('task.iniciada', { task: 'a', papel: 'implementador' }, 's1', 1)], 's1', boa, 50, CONTEXTO_PADRAO);
+  assert.deepEqual(r4, { percent: null, x: 75, suja: false, exigeDecidida: false, baseAlta: null, aviso: null });
+  // 5. demais: com veredito a mesma leitura vale, exata; base conhecida não é suja
+  const r5 = contextoDaDecisao(comVeredito(), 's1', boa, 50, CONTEXTO_PADRAO);
+  assert.deepEqual(r5, { percent: 60, x: 75, suja: false, exigeDecidida: false, baseAlta: null, aviso: null });
+  // 5b. sem base: suja; sem `conversa.decidida` dela, exige
+  const r5b = contextoDaDecisao([evT('task.iniciada', { task: 'a', papel: 'implementador' }, 's1', 1)], 's1', lt(), 50, CONTEXTO_PADRAO);
+  assert.deepEqual(r5b, { percent: 40, x: 20, suja: true, exigeDecidida: true, baseAlta: null, aviso: null });
+  // 6. parar: a base alta sai com a situação, e o percent segue a regra da fronteira
+  const parar = [baseAltaEv('sA', 1), evT('sessao.inicio', { origem: 'clear' }, 's1', 1), baseAltaEv('s1', 2)];
+  const r6 = contextoDaDecisao(parar, 's1', alta, 50, CONTEXTO_PADRAO);
+  assert.equal(r6.baseAlta?.situacao, 'parar');
+  assert.equal(r6.percent, null, 'base conhecida, nenhum veredito');
+  const velho = fronteira().slice(0, 3).map((e) => ({ ...e, sessao: 'sZ', ts: new Date(AGORA - 7_200_000 + e.seq * 1000).toISOString() }));
+  const r6b = contextoDaDecisao([...velho, ...parar], 's1', alta, 50, CONTEXTO_PADRAO);
+  assert.equal(r6b.baseAlta?.situacao, 'parar', 'o veredito anterior às duas bases não as separa');
+  assert.equal(r6b.percent, 70, 'com veredito, exato');
+  // sem tokens (leitura antiga): só a porcentagem, com o aviso
+  const antiga = contextoDaDecisao(comVeredito(), 's1', lei({ percent: 61 }), 50, CONTEXTO_PADRAO);
+  assert.equal(antiga.percent, 61);
+  assert.equal(antiga.x, 50);
+  assert.match(antiga.aviso ?? '', /sem tokens/);
+});
+
+test('suja-com-veredito-exige-decidida: conversa suja só pousa depois de gravar o que decidiu, mesmo com veredito na entrega (T2f)', () => {
+  const dec = (sessao: string, seq: number, dados: Record<string, unknown> = { texto: 'decidi X' }): Evento => evT('conversa.decidida', dados, sessao, seq);
+  const exige = (eventos: Evento[]) => contextoDaDecisao(eventos, 's1', lt(), 50, CONTEXTO_PADRAO).exigeDecidida;
+  const base = fronteira().slice(0, 3);
+  assert.equal(exige(base), true, 'veredito e nenhum registro');
+  assert.equal(exige([...base, dec('s1', 10)]), false, 'texto');
+  assert.equal(exige([...base, dec('s1', 10, { nada: true })]), false, 'nada a guardar também registra');
+  // outra sessão regravando o mesmo fato não vale para esta
+  assert.equal(exige([...base, dec('s2', 10)]), true);
+  // conversa que não é suja não exige: base conhecida
+  assert.equal(contextoDaDecisao(base, 's1', lt({ base: 100 * K }), 50, CONTEXTO_PADRAO).exigeDecidida, false);
+});
+
+test('decidida-sem-sessao-inicio-vale: sem sessao.inicio da sessão o registro vale; com ele, só o posterior ao último início DELA', () => {
+  const dec = (sessao: string, seq: number): Evento => evT('conversa.decidida', { texto: 'x' }, sessao, seq);
+  const ini = (sessao: string, seq: number): Evento => evT('sessao.inicio', { origem: 'clear' }, sessao, seq);
+  const exige = (eventos: Evento[]) => contextoDaDecisao(eventos, 's1', lt(), 50, CONTEXTO_PADRAO).exigeDecidida;
+  assert.equal(exige([dec('s1', 1)]), false, 'sem sessao.inicio');
+  assert.equal(exige([dec('s1', 1), ini('s1', 2)]), true, 'o registro anterior ao /clear da própria sessão não vale');
+  assert.equal(exige([ini('s1', 1), dec('s1', 2)]), false, 'posterior ao início vale');
+  assert.equal(exige([dec('s1', 1), ini('s1', 2), dec('s1', 3)]), false, 'vale o último início');
+  assert.equal(exige([dec('s1', 1), ini('s1', 2), ini('s1', 3)]), true, 'o último início anula o registro anterior a ele');
+  assert.equal(exige([dec('s1', 1), ini('s2', 2)]), false, 'início de outra sessão não anula');
+  // outra sessão regravando o fato depois do /clear desta não o devolve
+  assert.equal(exige([dec('s1', 1), ini('s1', 2), dec('s2', 3)]), true);
+});
+
+test('marca-de-progresso-ignora-gm26: os três eventos novos não são trabalho do loop (nem reabrem um loop.parar)', () => {
+  const trabalho = [evT('task.iniciada', { task: 'a', papel: 'implementador' }, 's1', 1)];
+  const novos = [
+    evT('conversa.decidida', { texto: 'x' }, 's1', 2),
+    evT('despacho.negado', { task: 'a' }, 's1', 3),
+    evT('contexto.base_alta', { base: 1, limite: 2, janela: 3 }, 's1', 4),
+  ];
+  assert.equal(marcaDeProgresso([...trabalho, ...novos]), marcaDeProgresso(trabalho));
+  for (const n of novos) assert.equal(marcaDeProgresso([...trabalho, n]), marcaDeProgresso(trabalho), n.tipo);
+  const parou = [...trabalho, evT('loop.parar', { motivo: 'contexto_base_alto' }, 's1', 5)];
+  assert.equal(jaParou(parou), true);
+  assert.equal(jaParou([...parou, ...novos.map((e, i) => ({ ...e, seq: 6 + i }))]), true, 'gravar o registro depois de parar não desfaz a parada');
+});
+
+test('ponte-dir-devolve-contexto (REQ-TOK-1): a config contexto de origin/HEAD vem na ponte; ausente é o padrão sem aviso; corrompida é o padrão com aviso', () => {
+  const d = repoTemp('main');
+  assert.deepEqual(ponte({ op: 'dir', cwd: d, sessao: 's1' }, d), { ok: true, raiz: d, identificada: false, entrega: null, contexto: CONTEXTO_PADRAO }, 'ausente: padrão, sem avisosContexto');
+  writeFileSync(join(d, 'harness.config.json'), JSON.stringify({ contexto: { max_tokens: 300_000, folga_min: 'x' } }));
+  gitT(d, 'add', 'harness.config.json'); gitT(d, 'commit', '-qm', 'cfg');
+  gitT(d, 'update-ref', 'refs/remotes/origin/HEAD', 'HEAD');
+  const r = ponte({ op: 'dir', cwd: d, sessao: 's1' }, d);
+  assert.deepEqual(r.contexto, { ...CONTEXTO_PADRAO, max_tokens: 300_000 }, 'o max_tokens da config; a chave inválida cai no padrão');
+  assert.equal(r.avisosContexto.length, 1);
+  assert.match(r.avisosContexto[0], /contexto\.folga_min/);
+  // config inteira corrompida: padrão, com aviso
+  writeFileSync(join(d, 'harness.config.json'), '{ nao e json');
+  gitT(d, 'add', 'harness.config.json'); gitT(d, 'commit', '-qm', 'cfg2');
+  gitT(d, 'update-ref', 'refs/remotes/origin/HEAD', 'HEAD');
+  const q = ponte({ op: 'dir', cwd: d, sessao: 's1' }, d);
+  assert.deepEqual(q.contexto, CONTEXTO_PADRAO);
+  assert.equal(q.avisosContexto.length, 1);
+  assert.match(q.avisosContexto[0], /inválid/);
 });
