@@ -24,6 +24,7 @@ import { raizSegura } from './_raiz-segura.mjs';
 import * as diario from '../dist/diario.js';
 import { perguntasAbertas } from '../dist/perguntas.js';
 import { projetarEmendas, validarProposta, SESSAO_EMENDAS } from '../dist/emenda.js';
+import { ambiente, planoDe } from './_loop-cli-helpers.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const GATES = join(AQUI, '..');
@@ -64,6 +65,24 @@ test('skill-ensina-toda-acao-do-proxima: cada tipo de AcaoLoop tem bullet no Cic
   assert.match(retomar, /loop\.mjs" reabrir <task>/);
   assert.match(retomar, /1 vez|uma vez/);
   assert.match(retomar, /nao_conseguiu/);
+});
+
+test('skill-decidido-comando-roda: o `decidido` que a skill ensina (com `--texto` e com `--nada`) roda contra o loop.mjs real e grava `conversa.decidida` na sessão pedida (GM-26 T10, REQ-POU-1)', () => {
+  const linha = secao('Ciclo').split('\n').find((l) => l.startsWith('   - `pousar` com `antes: "decidido"`'));
+  assert.ok(linha !== undefined, 'a skill não ensina o `decidido` antes do pouso');
+  const m = linha.match(/`node "\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs" (decidido [^`]+)`/);
+  assert.ok(m !== null, 'o comando do `decidido` não está inteiro na skill');
+  const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['a.txt'] }]) });
+  const args = palavras(m[1]).map((a) => (a === '<id>' ? 'S9' : a.startsWith('<o que a conversa decidiu') ? 'usar a fila X' : a));
+  assert.deepEqual(args.slice(0, 2), ['decidido', '--sessao']);
+  const r = amb.cli(args);
+  assert.equal(r.rc, 0, r.out + r.err);
+  assert.deepEqual(amb.eventos().filter((e) => e.tipo === 'conversa.decidida').map((e) => [e.sessao, e.dados]), [['S9', { texto: 'usar a fila X' }]]);
+  // a variante `--nada` que a skill cita também existe no CLI
+  assert.match(linha, /ou `--nada`/);
+  const nada = amb.cli(['decidido', '--nada', '--sessao', 'S9']);
+  assert.equal(nada.rc, 0, nada.out + nada.err);
+  assert.deepEqual(amb.eventos().filter((e) => e.tipo === 'conversa.decidida').map((e) => e.dados), [{ texto: 'usar a fila X' }, { nada: true }]);
 });
 
 test('skill-lote-do-dono-em-1-mensagem: o `lote` do proxima vai ao dono de uma vez e o loop segue na ação permitida (REQ-AUT-1)', () => {

@@ -1,0 +1,122 @@
+[
+ {
+  "nome": "T10a_wakeup_volta_ao_instantaneo",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "com o `prompt_loop` do JSON (ponteiro de até 300 caracteres; o estado vem do `proxima`, nunca o `instantaneo`)",
+  "para": "com prompt autossuficiente e o `instantaneo` do JSON",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10b_sem_decidido_pendente",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "sem isso o `pousar` recusa `decidido_pendente`",
+  "para": "sem isso o `pousar` recusa",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10c_base_alta_sem_origin",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "A `saida` só vale para a config em `origin/HEAD`: mudar `contexto.*` no seu branch não destrava, só depois do merge.",
+  "para": "A `saida` vale para a config local.",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10d_iniciar_barra_todo_papel_na_base_alta",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "`contexto_base_alto` (só o implementador)",
+  "para": "`contexto_base_alto` (todo papel)",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10e_skill_cresce",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "## Não faça",
+  "para": "## Não faça XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10f_sem_mod_volta_aos_50",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "(contexto no limite, entre tasks)",
+  "para": "(contexto perto de 50 %, entre tasks)",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10g_versao_do_pacote_fica_na_2_7_0",
+  "arquivo": "plugins/gabarito-mestre/gates/package.json",
+  "de": "\"version\": \"2.7.1\"",
+  "para": "\"version\": \"2.7.0\"",
+  "teste": "node --experimental-strip-types --test test/package.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10h_changelog_sem_volta",
+  "arquivo": "CHANGELOG.md",
+  "de": "### Volta",
+  "para": "### Retorno",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10i_changelog_com_outro_max_tokens",
+  "arquivo": "CHANGELOG.md",
+  "de": "`contexto.max_tokens` 200000",
+  "para": "`contexto.max_tokens` 100000",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10j_adocao_com_outra_folga",
+  "arquivo": "plugins/gabarito-mestre/reference/adocao.md",
+  "de": "| `contexto.folga_min` | 40000 |",
+  "para": "| `contexto.folga_min` | 30000 |",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10k_fumaca_sem_a_base_do_fim_do_turno",
+  "arquivo": "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+  "de": "mod.base('S2', { tokens: 107_000, janela: 200_000 });",
+  "para": "void 0;",
+  "teste": "node --experimental-strip-types --test test/fumaca-gm26.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10l_fumaca_leitura_sem_aguardando",
+  "arquivo": "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+  "de": "mod.contexto('S2', { tokens: 40_000, janela: 200_000, aguardando: true });",
+  "para": "mod.contexto('S2', { percent: 20, tokens: 40_000, janela: 200_000 });",
+  "teste": "node --experimental-strip-types --test test/fumaca-gm26.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10m_fumaca_sem_veredito_antigo",
+  "arquivo": "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+  "de": "amb.semear([...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1')]);",
+  "para": "amb.semear([]);",
+  "teste": "node --experimental-strip-types --test test/fumaca-gm26.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10n_fumaca_diario_sem_comparar_os_tres_tipos",
+  "arquivo": "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+  "de": "const sem = amb.eventos().filter((e) => !NOVOS.includes(e.tipo));",
+  "para": "const sem = amb.eventos();",
+  "teste": "node --experimental-strip-types --test test/fumaca-gm26.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10o_fumaca_149999_vira_150000",
+  "arquivo": "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+  "de": "mod.contexto('S2', { percent: 74.9995, tokens: 149_999, janela: 200_000 });",
+  "para": "mod.contexto('S2', { percent: 75, tokens: 150_000, janela: 200_000 });",
+  "teste": "node --experimental-strip-types --test test/fumaca-gm26.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

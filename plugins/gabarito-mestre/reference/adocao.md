@@ -102,6 +102,19 @@ Os parâmetros da `referencia.md §5` vieram de um projeto real. **Copiar sem me
 
 **Toda calibragem entra no Apêndice do `AGENTS.md`**, com a data da medição. Parâmetro sem data é parâmetro herdado.
 
+### Limite de contexto do loop (`contexto.*`)
+
+O loop pousa a conversa (`/clear` com o estado no diário) em `contexto.max_tokens` ou em X % da janela (`GABARITO_POUSO_X`, padrão 50), **o que vier primeiro**; o limite nunca passa de `max_tokens`. As chaves ficam em `harness.config.json`, lidas de `origin/HEAD` (mudar no seu branch não vale antes do merge). Ausente vale o padrão, sem aviso; inválida vale o padrão, com aviso.
+
+| Chave | Padrão | O que faz |
+|---|---|---|
+| `contexto.max_tokens` | 200000 | teto do limite, com qualquer janela e qualquer base |
+| `contexto.folga_min` | 40000 | folga mínima entre a base da conversa e o limite; com menos, a base é alta |
+| `contexto.margem_base` | 60000 | com folga menor que a mínima, o limite da sessão vira a base mais esta margem |
+| `contexto.teto_janela_pct` | 75 | e nunca passa desta % da janela |
+
+Números de partida, não medidos neste repositório: (c), de 2026-12-17. Comece pelo padrão e só teste 150 ou 300 mil depois de comparar tokens por task, limpezas por entrega e reprovação em review. A **base** é o que a conversa já carrega antes de trabalhar (prompt do sistema, conectores da conta, ferramentas e skills, hooks de início, `CLAUDE.md` e memória, a skill do loop). Medido em 2026-12-17 (a): uma conversa trivial pesa 63,7 mil tokens com os conectores da conta e 38,2 mil com `--strict-mcp-config` (Opus, 2 de 2; em Haiku, 65 e 39 mil), e os subagents do projeto recebem a mesma lista. Conector que o repositório não usa é peso fixo em toda conversa e em todo subagent.
+
 ---
 
 ## 4. O que NÃO adotar sem pensar
