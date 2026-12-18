@@ -154,11 +154,12 @@ describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
     const amb = plano1();
     amb.aprovar('T1');
     gravarCtx(amb, 'S1', { percent: 55, fonte: 'mod', em: agora() });
+    assert.equal(amb.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0); // GM-26 T5 r1 (MAJOR 2): conversa suja registra o decidido antes do pouso
     assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc, 0);
-    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar', antes: 'decidido' });
+    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar' });
     assert.match(painelDa(amb, 'S1'), /limpar a conversa/);
     inicioDe(amb, 'S2', 'startup');
-    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar', antes: 'decidido' });
+    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar' });
     assert.match(painelDa(amb, 'S1'), /limpar a conversa/);
     inicioDe(amb, 'S2', 'clear');
     gravarCtx(amb, 'S2', { percent: 5, fonte: 'mod', em: agora() });
@@ -181,8 +182,9 @@ describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
     const com = plano1();
     com.aprovar('T1');
     gravarCtx(com, 'S1', { percent: 55, fonte: 'mod', em: agora() });
+    assert.equal(com.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0); // GM-26 T5 r1 (MAJOR 2): conversa suja registra o decidido antes do pouso
     assert.equal(com.cli(['pousar', '--sessao', 'S1']).rc, 0);
-    assert.deepEqual(com.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar', antes: 'decidido' });
+    assert.deepEqual(com.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar' });
     assert.match(painelDa(com, 'S1'), /limpar a conversa/);
     // GM-23 T2 (S2): e, com onboarding, o pouso gravado sem leitura também espera o /clear (o painel segue sem pedir, D-P13)
     const aceito = plano1();
@@ -244,6 +246,7 @@ describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
     const amb = plano1();
     amb.aprovar('T1');
     gravarCtx(amb, 'S1', { percent: 55, fonte: 'mod', em: agora() });
+    assert.equal(amb.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0); // GM-26 T5 r1 (MAJOR 2): conversa suja registra o decidido antes do pouso
     assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc, 0);
     assert.match(painelDa(amb, 'S1'), /agora não \(loop parado\)/);
     const pouso = amb.eventos().filter((e) => e.tipo === 'sessao.pouso').pop();
@@ -253,7 +256,7 @@ describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
     assert.deepEqual(r.j.acao, { tipo: 'esperar', motivo: 'pouso_adiado' });
     assert.doesNotMatch(painelDa(amb, 'S1'), /limpar a conversa/);
     gravarCtx(amb, 'S1', { percent: 65, fonte: 'mod', em: agora() });
-    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar', antes: 'decidido' });
+    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar' });
     assert.match(painelDa(amb, 'S1'), /limpar a conversa/);
   });
 
@@ -264,6 +267,7 @@ describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
     amb.commitNaWt('T2', 'src/t2.txt');
     assert.equal(amb.cli(['concluir', 'T2']).rc, 0);
     gravarCtx(amb, 'S1', { percent: 55, fonte: 'mod', em: agora() });
+    assert.equal(amb.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0); // GM-26 T5 r1 (MAJOR 2): conversa suja registra o decidido antes do pouso
     assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc, 0);
     const pouso = amb.eventos().filter((e) => e.tipo === 'sessao.pouso').pop();
     respostaDoDono(amb, `${pouso.sessao}:${pouso.seq}`, 'agora não (loop parado, contexto em 55 %)');
@@ -280,13 +284,14 @@ describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
     const amb = plano1();
     amb.aprovar('T1'); // GM-15 T35 (r.12): o pedido medido exige a fronteira
     gravarCtx(amb, 'S1', { percent: 61, fonte: 'mod', em: agora() });
+    assert.equal(amb.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0); // GM-26 T5 r1 (MAJOR 2): conversa suja registra o decidido antes do pouso
     assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc, 0); // grava, não recusa (a skill sem mod o usa)
-    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar', antes: 'decidido' });
+    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar' });
     assert.match(painelDa(amb, 'S1'), /limpar a conversa/);
     // a S2 (sessão paralela ou nova), baixa, decide pela PRÓPRIA leitura: despacha; a S1 segue pendente
     gravarCtx(amb, 'S2', { percent: 20, fonte: 'mod', em: agora() });
     assert.equal(amb.cli(['proxima', '--sessao', 'S2', '--vivos', '0']).j.acao.tipo, 'integrar');
-    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar', antes: 'decidido' });
+    assert.deepEqual(amb.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar' });
     // leitura que não vale (fonte transcript) não é leitura própria: percent nulo e, desde a GM-15 T35 (r.12, D-P13), sem pedido de /clear
     // GM-23 T2 (S2): sem leitura própria vale o pouso aceito sem mod, que espera o /clear (antes: integrar)
     gravarCtx(amb, 'S3', { percent: 20, fonte: 'transcript', em: agora() });
@@ -1786,6 +1791,7 @@ describe('GM-23 T2: pouso sem mod e leitura anterior ao /clear', () => {
     const amb = plano1();
     amb.aprovar('T1'); // a fronteira: sem ela o pedido medido nem existiria
     gravarCtx(amb, 'S1', 61, Date.now() - 30_000);
+    assert.equal(amb.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0); // GM-26 T5 r1 (MAJOR 2): conversa suja registra o decidido antes do pouso
     assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc, 0);
     assert.equal(proxima(amb, 'S1').j.acao.tipo, 'pousar', 'controle: com a leitura em 61 % antes do clear, pousa');
     cartao(amb, 'S1', 'clear', ultimoTs(amb) + 1);

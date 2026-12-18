@@ -41,9 +41,9 @@
  },
  {
   "nome": "T5f_aguardando_sem_percent_vira_sem_leitura",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "j.aguardando === true && !Object.hasOwn(j, 'percent')",
-  "para": "j.aguardando === 'nunca' && !Object.hasOwn(j, 'percent')",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+  "de": "o.aguardando === true && !Object.hasOwn(o, 'percent')",
+  "para": "o.aguardando === 'nunca' && !Object.hasOwn(o, 'percent')",
   "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -194,9 +194,89 @@
  {
   "nome": "T5z_leitura_de_outra_sessao",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "const crua = lerLeituraCrua(raiz, atual);",
-  "para": "const crua = lerLeituraCrua(raiz, atual === 'S1' ? 'S2' : atual);",
+  "de": "const crua = lerLeituraDoArquivo(raiz, atual);",
+  "para": "const crua = lerLeituraDoArquivo(raiz, atual === 'S1' ? 'S2' : atual);",
   "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5fs_aguardando_sem_percent_na_regra_unica",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "o.aguardando === true && !Object.hasOwn(o, 'percent')",
+  "para": "o.aguardando === 'nunca' && !Object.hasOwn(o, 'percent')",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R1_x_da_leitura_sem_veredito",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "x: d.percent === null ? X_NUNCA : d.x",
+  "para": "x: d.x",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R2_pousar_sem_conferir_decidido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (typeof conversaSuja === 'function' && conversaSuja(eventos) === true) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R2b_pousar_sessao_errada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos).exigeDecidida",
+  "para": "contextoDaSessao(c.raiz, undefined, eventos).exigeDecidida",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3_teto_pedido_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "teto_janela_pct: pct <= 100 && config.teto_janela_pct < pct ? pct : null,",
+  "para": "teto_janela_pct: pct <= 100 ? pct : null,",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3b_sem_pedir_o_clear",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "Depois limpe a conversa (/clear): a base só é medida de novo na conversa nova",
+  "para": "a base é medida de novo",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3c_saida_texto_fixo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "compoe: COMPOE_A_BASE, saida: textoBaseAlta(b, ctx.config) };",
+  "para": "compoe: COMPOE_A_BASE, saida: 'suba contexto.max_tokens ou tire conectores e skills do começo da conversa' };",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3d_recusa_texto_fixo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "${textoBaseAlta(ctx.baseAlta, ctx.config)}; revisor",
+  "para": "suba contexto.max_tokens ou tire conectores; revisor",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3e_margem_nunca_pedida",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "margem_base: margemOk ? null : config.folga_min,",
+  "para": "margem_base: null,",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5R3f_max_tokens_nunca_pedido",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "max_tokens: config.max_tokens < preciso ? preciso : null,",
+  "para": "max_tokens: null,",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

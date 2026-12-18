@@ -3,7 +3,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import * as diario from '../dist/diario.js';
 import { promptDoLoop, PROMPT_LOOP_MAX } from '../scripts/loop-aprendizado.mjs';
 import { contextoDaSessao } from '../scripts/loop.mjs';
@@ -235,7 +236,7 @@ describe('REQ-POU-1: conversa suja, base alta e aguardando', () => {
     const r = proxima(amb);
     assert.deepEqual(r.j.acao, { tipo: 'pousar' });
     assert.equal(r.j.sinais.x, 70, 'x = min(limite, percent): a base alta pousa já');
-    assert.ok(r.j.aviso.some((a) => /suba contexto\.max_tokens ou tire conectores/.test(a)), JSON.stringify(r.j.aviso));
+    assert.ok(r.j.aviso.some((a) => /suba contexto\.teto_janela_pct de 75 para pelo menos 90/.test(a)), JSON.stringify(r.j.aviso));
   });
 
   test('proxima-base-alta-para: a conversa seguinte repete a base alta sem task entre as duas ⇒ parar contexto_base_alto, com o que compõe a base e a saída; nada é gravado', () => {
@@ -251,7 +252,7 @@ describe('REQ-POU-1: conversa suja, base alta e aguardando', () => {
     assert.equal(a.motivo, 'contexto_base_alto');
     assert.deepEqual([a.base, a.limite, a.janela], [140_000, 150_000, 200_000]);
     assert.match(a.compoe, /conectores da conta/);
-    assert.match(a.saida, /contexto\.max_tokens/);
+    assert.match(a.saida, /contexto\.teto_janela_pct de 75 para pelo menos 90/);
     assert.match(a.saida, /tire conectores/);
     assert.deepEqual(bytesDoDiario(amb), antes, 'parar por base alta não grava loop.parar');
     assert.equal(amb.tipos().includes('loop.parar'), false);
@@ -303,6 +304,7 @@ describe('REQ-POU-1: iniciar confere o pouso e o limite antes de gravar', () => 
     lido.aprovar('T1'); // a fronteira: o pouso medido só vale depois de um review.veredito
     ok(lido, ['abrir', 'T3']);
     gravarContexto(lido, 'S1', { tokens: 300_000, janela: M });
+    ok(lido, ['decidido', '--nada', '--sessao', 'S1']); // conversa suja: o registro vem antes do pouso (r1 MAJOR 2)
     ok(lido, ['pousar', '--sessao', 'S1']);
     assert.equal(lido.cli(['iniciar', 'T3', 'implementador', '--sessao', 'S1']).j.erro, 'pouso_pendente');
     assert.equal(lido.cli(['iniciar', 'T3', 'revisor', '--sessao', 'S1']).j.erro, 'pouso_pendente', 'o revisor também espera o pouso pendente');
@@ -337,7 +339,8 @@ describe('REQ-POU-1: iniciar confere o pouso e o limite antes de gravar', () => 
     gravarBase(amb, 'S2', 140_000, 200_000);
     const barrado = amb.cli(['iniciar', 'T3', 'implementador', '--sessao', 'S2']);
     assert.equal(barrado.j.erro, 'contexto_base_alto', barrado.out + barrado.err);
-    assert.match(barrado.j.mensagem ?? barrado.out, /suba contexto\.max_tokens ou tire conectores/);
+    assert.match(barrado.j.mensagem ?? barrado.out, /suba contexto\.teto_janela_pct de 75 para pelo menos 90/);
+    assert.match(barrado.j.mensagem, /limpe a conversa/);
     assert.equal(amb.cli(['iniciar', 'T1', 'revisor', '--sessao', 'S2']).rc, 0);
     reprovar(amb, 'T1');
     ok(amb, ['iniciar', 'T1', 'correcao', '--sessao', 'S2']);
@@ -513,5 +516,184 @@ describe('REQ-TOK-1: a função de contexto exportada para o painel e o responde
     mkdirSync(join(amb.dir, '.harness', 'contexto'), { recursive: true });
     writeFileSync(join(amb.dir, '.harness', 'contexto', 'S1.json'), '{"aguardando": true, "fonte": "mod", "em": "x"}');
     assert.equal(contextoDaSessao(amb.dir, 'S1', [], Date.now(), 50).leituras.length, 0, 'em ilegível é corrompido, não medindo');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// GM-26 T5, review r1 (MAJOR 1 a 4)
+const STOP = join(dirname(SCRIPT), 'stop-loop.mjs');
+/** O Stop real (stop-loop.mjs) sobre o mesmo repositório do `loop.mjs`, como o hook o roda: stdin com a sessão. */
+const stopDe = (amb, sessao = 'S1') => {
+  const r = spawnSync(process.execPath, [STOP], { cwd: amb.dir, input: JSON.stringify({ session_id: sessao, cwd: amb.dir, background_tasks: [] }), encoding: 'utf8', env: { ...amb.env, CLAUDE_PROJECT_DIR: amb.dir } });
+  let j = null;
+  try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
+  return { rc: r.status, j, out: r.stdout, err: r.stderr };
+};
+const ALTA = { base: 140_000, limite: 150_000, janela: 200_000 };
+
+describe('r1 MAJOR 1: base conhecida sem veredito acima do limite, proxima e iniciar concordam', () => {
+  test('base-sem-veredito-acima-do-limite: base 60 mil em janela de 1 milhão, leitura 250 mil, sem veredito ⇒ proxima despacha E iniciar aceita (a fronteira atual não pousa)', () => {
+    const amb = plano1();
+    gravarContexto(amb, 'S1', { percent: 25, tokens: 250_000, janela: M }); // o mod grava o percent do motor: 25 % já passa dos 20 % do limite
+    gravarBase(amb, 'S1', 60_000, M);
+    const p = proxima(amb);
+    assert.equal(p.j.acao.tipo, 'despachar', JSON.stringify(p.j.acao));
+    assert.equal(p.j.sinais.percent, null, 'sem veredito a leitura não decide');
+    ok(amb, ['abrir', 'T1']);
+    const i = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
+    assert.equal(i.rc, 0, `proxima despacha, então iniciar tem de aceitar: ${i.out}${i.err}`);
+  });
+});
+
+describe('r1 MAJOR 2: pousar em conversa suja exige o decidido antes', () => {
+  test('pousar-conversa-suja-recusa: 400 mil sem base e sem `conversa.decidida` ⇒ pousar recusa sem gravar, com o comando decidido; depois do decidido pousa', () => {
+    const amb = plano1();
+    gravarContexto(amb, 'S1', { tokens: 400_000, janela: M });
+    assert.deepEqual(acaoDe(amb), { tipo: 'pousar', antes: 'decidido' });
+    const antes = bytesDoDiario(amb);
+    const r = amb.cli(['pousar', '--sessao', 'S1']);
+    assert.notEqual(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.erro, 'decidido_pendente');
+    assert.match(r.j.mensagem, /decidido --texto <o que a conversa decidiu>/);
+    assert.match(r.j.mensagem, /decidido --nada/);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.deepEqual(bytesDoDiario(amb), antes, 'nada foi gravado');
+    assert.equal(amb.tipos().includes('sessao.pouso'), false);
+    // o registro de outra sessão não vale; o da própria vale
+    assert.equal(amb.cli(['decidido', '--nada', '--sessao', 'S2']).rc, 0);
+    assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc !== 0, true, 'o decidido da S2 não libera o pousar da S1');
+    assert.equal(amb.cli(['decidido', '--texto', 'usar a fila X', '--sessao', 'S1']).rc, 0);
+    const ok1 = amb.cli(['pousar', '--sessao', 'S1']);
+    assert.equal(ok1.rc, 0, ok1.out + ok1.err);
+    assert.equal(amb.tipos().filter((t) => t === 'sessao.pouso').length, 1);
+  });
+
+  test('pousar-vizinhos: base conhecida (conversa do loop), sem sessão e sessão sem leitura ⇒ pousar segue gravando; `--nada` também libera; conversa suja abaixo do limite também recusa', () => {
+    const limpa = plano1();
+    gravarContexto(limpa, 'S1', { tokens: 400_000, janela: M });
+    gravarBase(limpa, 'S1', 60_000, M);
+    assert.equal(limpa.cli(['pousar', '--sessao', 'S1']).rc, 0, 'com base a conversa não é suja');
+    const baixa = plano1();
+    gravarContexto(baixa, 'S1', { tokens: 50_000, janela: M });
+    assert.equal(baixa.cli(['pousar', '--sessao', 'S1']).j?.erro, 'decidido_pendente', 'a regra é a do `exigeDecidida` (a mesma do proxima): a conversa suja perde o que decidiu em qualquer altura');
+    const semSessao = plano1();
+    gravarContexto(semSessao, 'S1', { tokens: 400_000, janela: M });
+    assert.equal(semSessao.cli(['pousar']).rc, 0, 'sem sessão não há como saber se a conversa é suja');
+    const semLeitura = plano1();
+    assert.equal(semLeitura.cli(['pousar', '--sessao', 'S9']).rc, 0);
+    const nada = plano1();
+    gravarContexto(nada, 'S1', { tokens: 400_000, janela: M });
+    assert.equal(nada.cli(['decidido', '--nada', '--sessao', 'S1']).rc, 0);
+    assert.equal(nada.cli(['pousar', '--sessao', 'S1']).rc, 0);
+  });
+
+  test('pousar-pela-sessao-do-ambiente: sem --sessao, a CLAUDE_CODE_SESSION_ID decide o mesmo que a flag', () => {
+    const amb = plano1();
+    gravarContexto(amb, 'S1', { tokens: 400_000, janela: M });
+    const r = amb.cli(['pousar'], { extra: { CLAUDE_CODE_SESSION_ID: 'S1' } });
+    assert.equal(r.j?.erro, 'decidido_pendente', r.out + r.err);
+    assert.equal(amb.tipos().includes('sessao.pouso'), false);
+  });
+});
+
+describe('r1 MAJOR 3: contexto_base_alto diz o que destrava, e a ação indicada muda o estado', () => {
+  const pararPorBaseAlta = (config) => {
+    const amb = plano1();
+    if (config !== undefined) comOrigin(amb, { ...CONFIG_PADRAO, contexto: config });
+    grava(amb, relogioDe(), [['S1', 'contexto.base_alta', ALTA], ['S2', 'contexto.base_alta', ALTA]]);
+    gravarContexto(amb, 'S2', { tokens: 140_000, janela: 200_000 });
+    gravarBase(amb, 'S2', 140_000, 200_000);
+    return amb;
+  };
+
+  test('base-alta-saida-destrava: siga a mensagem até o fim: subir só max_tokens (que ela não pede) não muda; aplicar o que ela pede e limpar a conversa muda o limite e tira o aviso', () => {
+    const amb = pararPorBaseAlta();
+    const a = proxima(amb, 'S2').j.acao;
+    assert.equal(a.motivo, 'contexto_base_alto');
+    const m = a.saida;
+    // base 140 mil + folga 40 mil = 180 mil = 90 % de 200 mil: o teto de 75 % segura; max_tokens (200 mil) e margem (60 mil) já bastam
+    const pct = /contexto\.teto_janela_pct de 75 para pelo menos (\d+)/.exec(m);
+    assert.ok(pct, m);
+    assert.equal(Number(pct[1]), 90);
+    assert.doesNotMatch(m, /contexto\.max_tokens|contexto\.margem_base/, 'a mensagem só pede o que segura');
+    assert.match(m, /\/clear/);
+    // 1. a mensagem não pede max_tokens: subir só ele NÃO destrava (a conversa nova segue com limite 150 mil e o aviso de base alta)
+    comOrigin(amb, { ...CONFIG_PADRAO, contexto: { max_tokens: 1_000_000, teto_janela_pct: 75 } });
+    gravarContexto(amb, 'S3', { tokens: 140_000, janela: 200_000 });
+    gravarBase(amb, 'S3', 140_000, 200_000);
+    const sem = proxima(amb, 'S3');
+    assert.equal(sem.j.sinais.x, 75, 'limite de 150 mil em 200 mil');
+    assert.ok(sem.j.aviso.some((x) => /deixa menos de 40\.000 de folga/.test(x)), JSON.stringify(sem.j.aviso));
+    // 2. aplicar o que a mensagem pede (o número é o da mensagem) na MESMA conversa não basta: a situação vem do diário da sessão
+    comOrigin(amb, { ...CONFIG_PADRAO, contexto: { teto_janela_pct: Number(pct[1]) } });
+    assert.equal(proxima(amb, 'S2').j.acao.motivo, 'contexto_base_alto', 'a mesma conversa segue parada');
+    assert.equal(amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S2']).j.erro, 'contexto_base_alto');
+    // 3. conversa nova (depois do /clear): o limite sobe a 180 mil (90 %) e o aviso de base alta some
+    const nova = proxima(amb, 'S3');
+    assert.equal(nova.j.sinais.x, 90, 'limite de 180 mil em 200 mil');
+    assert.equal((nova.j.aviso ?? []).some((x) => /de folga/.test(x)), false, JSON.stringify(nova.j.aviso));
+    assert.equal(nova.j.acao.tipo, 'despachar');
+    ok(amb, ['abrir', 'T1']);
+    ok(amb, ['iniciar', 'T1', 'implementador', '--sessao', 'S3']);
+  });
+
+  test('base-alta-saida-uma-funcao: a saída do parar, a recusa do iniciar e o aviso da regra do limite são o MESMO texto', () => {
+    const amb = pararPorBaseAlta();
+    const a = proxima(amb, 'S2').j.acao;
+    const recusa = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S2']);
+    assert.equal(recusa.j.erro, 'contexto_base_alto');
+    assert.ok(recusa.j.mensagem.includes(a.saida), `${recusa.j.mensagem} não inclui ${a.saida}`);
+    const limpa = pararPorBaseAlta();
+    const baixa = plano1();
+    grava(baixa, relogioDe(), [['S1', 'contexto.base_alta', ALTA]]);
+    gravarContexto(baixa, 'S1', { tokens: 140_000, janela: 200_000 });
+    gravarBase(baixa, 'S1', 140_000, 200_000);
+    const aviso = proxima(baixa, 'S1').j.aviso.find((x) => /de folga/.test(x));
+    assert.ok(aviso.includes(a.saida), `${aviso} não inclui ${a.saida}`);
+    assert.ok(limpa);
+  });
+
+  test('base-alta-saida-pede-max-tokens-e-margem: config de origin com max_tokens e margem baixos: a mensagem pede as três chaves e aplicá-las destrava a conversa nova', () => {
+    const amb = pararPorBaseAlta({ max_tokens: 150_000, margem_base: 10_000 });
+    const a = proxima(amb, 'S2').j.acao;
+    assert.equal(a.motivo, 'contexto_base_alto');
+    const pede = {};
+    for (const k of ['max_tokens', 'teto_janela_pct', 'margem_base']) {
+      const re = new RegExp(`contexto\\.${k} de [\\d.]+ para pelo menos ([\\d.]+)`).exec(a.saida);
+      assert.ok(re, `${k}: ${a.saida}`);
+      pede[k] = Number(re[1].replaceAll('.', ''));
+    }
+    assert.deepEqual(pede, { max_tokens: 180_000, teto_janela_pct: 90, margem_base: 40_000 });
+    comOrigin(amb, { ...CONFIG_PADRAO, contexto: pede });
+    gravarContexto(amb, 'S3', { tokens: 140_000, janela: 200_000 });
+    gravarBase(amb, 'S3', 140_000, 200_000);
+    const nova = proxima(amb, 'S3');
+    assert.equal(nova.j.sinais.x, 90);
+    assert.equal((nova.j.aviso ?? []).some((x) => /de folga/.test(x)), false, JSON.stringify(nova.j.aviso));
+  });
+});
+
+describe('r1 MAJOR 4: uma regra só para o arquivo de leitura (lerLeitura), no CLI e no Stop', () => {
+  test('aguardando-sem-percent-cli-e-stop-concordam: o MESMO arquivo medindo, sem percent, é leitura própria para o proxima e para o Stop (nenhum vê pouso pendente); sem arquivo os dois veem', () => {
+    const amb = plano1(ONBOARDING);
+    assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc, 0);
+    // controle: sem leitura própria, o pouso gravado e não fechado é pendente nas duas camadas
+    assert.deepEqual(acaoDe(amb), { tipo: 'esperar', motivo: 'pouso_pendente' });
+    assert.match(stopDe(amb).j?.systemMessage ?? '', /pouso pendente/, 'controle: o Stop também vê o pouso pendente');
+    gravarContexto(amb, 'S1', { percent: undefined, aguardando: true });
+    assert.equal(acaoDe(amb).tipo, 'despachar', 'medindo é leitura própria: o pouso não está pendente');
+    const stop = stopDe(amb);
+    assert.equal(stop.rc, 0, stop.err);
+    assert.equal(stop.j?.decision, 'block', stop.out);
+    assert.doesNotMatch(stop.j?.reason ?? '', /pouso pendente/, 'o Stop leu a mesma leitura medindo: não é pendente');
+    assert.match(stop.j?.reason ?? '', /T1/, 'o Stop despacha o que o proxima despacha');
+  });
+
+  test('aguardando-sem-percent-corrompido-cli-e-stop-concordam: percent torto é arquivo corrompido nas duas camadas (sem leitura ⇒ o pouso pendente volta a valer)', () => {
+    const amb = plano1(ONBOARDING);
+    assert.equal(amb.cli(['pousar', '--sessao', 'S1']).rc, 0);
+    gravarContexto(amb, 'S1', { percent: 'x', aguardando: true });
+    assert.deepEqual(acaoDe(amb), { tipo: 'esperar', motivo: 'pouso_pendente' });
+    assert.match(stopDe(amb).j?.systemMessage ?? '', /pouso pendente/);
   });
 });

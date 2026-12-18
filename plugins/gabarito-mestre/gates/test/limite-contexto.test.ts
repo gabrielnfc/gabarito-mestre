@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONTEXTO_PADRAO, lerConfigContexto, lerContextoDeOrigin, limiteDoContexto } from '../src/limite-contexto.ts';
+import { CONTEXTO_PADRAO, destravaBaseAlta, lerConfigContexto, lerContextoDeOrigin, limiteDoContexto, textoBaseAlta } from '../src/limite-contexto.ts';
 import { lerConfigOrigin } from '../lib/config.mjs';
 
 const PADRAO = { max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75 };
@@ -169,10 +169,10 @@ test('limite-tabela-do-aceite', () => {
   assert.equal(t(107_000, 200_000, 107_000).baseAlta, null);
 });
 
-test('base-alta-diz-a-saida (Sombra): o aviso da base alta diz a base e como sair (contexto.max_tokens ou tirar conectores); sem base alta não há aviso', () => {
+test('base-alta-diz-a-saida (Sombra): o aviso da base alta diz a base e como sair (a chave que segura, ou tirar conectores); sem base alta não há aviso', () => {
   const r = limiteDoContexto(L(140 * K, 200 * K, 140 * K), 50);
   assert.match(r.aviso ?? '', /140\.000/);
-  assert.match(r.aviso ?? '', /contexto\.max_tokens/);
+  assert.match(r.aviso ?? '', /contexto\.teto_janela_pct de 75 para pelo menos 90/);
   assert.match(r.aviso ?? '', /conectores/);
   assert.equal(limiteDoContexto(L(107 * K, 200 * K, 107 * K), 50).aviso, null);
 });
@@ -220,4 +220,65 @@ test('contexto-config-inteira-corrompida-avisa (REQ-TOK-1): config de origin ile
   // entrada fora da forma: nunca lança
   assert.deepEqual(lerContextoDeOrigin(null as never).config, PADRAO);
   assert.deepEqual(lerContextoDeOrigin(undefined as never).config, PADRAO);
+});
+
+// GM-26 T5 r1 (MAJOR 3): o texto da base alta sai de UMA função (`textoBaseAlta`, usada pelo aviso do limite e pelo `parar contexto_base_alto` do loop.mjs) e diz o que de fato destrava.
+const ALTA = (base: number, janela: number, config = CONTEXTO_PADRAO) => {
+  const r = limiteDoContexto(L(base, janela, base), 50, config);
+  return r.baseAlta === null ? null : { b: r.baseAlta, aviso: r.aviso, config };
+};
+
+test('destrava-base-alta: o que a mensagem manda mudar destrava, de fato, pelo algoritmo do limite; cada exigência é necessária (base 140 mil, janela 200 mil)', () => {
+  const alta = ALTA(140 * K, 200 * K);
+  assert.notEqual(alta, null);
+  const d = destravaBaseAlta(alta!.b, CONTEXTO_PADRAO);
+  // o teto de 75 % (150 mil) é quem segura: 140 mil + 40 mil de folga = 180 mil = 90 % de 200 mil; max_tokens (200 mil) e margem (60 mil) já bastam
+  assert.deepEqual(d, { max_tokens: null, teto_janela_pct: 90, margem_base: null, possivel: true, baseMaxima: 110 * K });
+  assert.equal(ALTA(140 * K, 200 * K, { ...CONTEXTO_PADRAO, teto_janela_pct: 90 }), null, 'subir o teto para o que a mensagem pede destrava');
+  assert.notEqual(ALTA(140 * K, 200 * K, { ...CONTEXTO_PADRAO, teto_janela_pct: 89 }), null, '89 % não basta');
+  assert.notEqual(ALTA(140 * K, 200 * K, { ...CONTEXTO_PADRAO, max_tokens: 1_000_000 }), null, 'subir só max_tokens NÃO destrava (a mensagem não o pede)');
+  assert.equal(ALTA(110 * K, 200 * K), null, 'a base máxima que a mensagem diz serve');
+  assert.notEqual(ALTA(110 * K + 1, 200 * K), null, 'um token acima da base máxima não serve');
+  const t = textoBaseAlta(alta!.b, CONTEXTO_PADRAO);
+  assert.match(t, /contexto\.teto_janela_pct de 75 para pelo menos 90/);
+  assert.doesNotMatch(t, /contexto\.max_tokens|contexto\.margem_base/, 'só o que de fato segura entra');
+  assert.match(t, /\/clear/, 'a decisão é da conversa: só a conversa nova mede de novo');
+  assert.equal(alta!.aviso, t, 'o aviso do limite é a mesma função');
+});
+
+test('destrava-base-alta-cada-chave: max_tokens, margem_base e teto, cada um sozinho ou junto; aplicar tudo que é pedido destrava, tirar um pedido mantém a base alta', () => {
+  const casos: { base: number; janela: number; config: typeof CONTEXTO_PADRAO; pede: string[] }[] = [
+    { base: 140 * K, janela: 1000 * K, config: { ...CONTEXTO_PADRAO, max_tokens: 150 * K }, pede: ['max_tokens'] },
+    { base: 140 * K, janela: 200 * K, config: { ...CONTEXTO_PADRAO, margem_base: 20 * K, teto_janela_pct: 100 }, pede: ['margem_base'] },
+    { base: 140 * K, janela: 200 * K, config: { ...CONTEXTO_PADRAO, max_tokens: 150 * K }, pede: ['max_tokens', 'teto_janela_pct'] },
+    { base: 140 * K, janela: 200 * K, config: { ...CONTEXTO_PADRAO, max_tokens: 150 * K, margem_base: 10 * K }, pede: ['max_tokens', 'teto_janela_pct', 'margem_base'] },
+  ];
+  for (const { base, janela, config, pede } of casos) {
+    const alta = ALTA(base, janela, config);
+    assert.notEqual(alta, null, JSON.stringify(pede));
+    const d = destravaBaseAlta(alta!.b, config);
+    const t = textoBaseAlta(alta!.b, config);
+    for (const k of ['max_tokens', 'teto_janela_pct', 'margem_base'] as const) assert.equal(d[k] !== null, pede.includes(k), `${k} em ${JSON.stringify(pede)}`);
+    for (const k of pede) assert.match(t, new RegExp(`contexto\\.${k} de `), `a mensagem nomeia ${k}`);
+    const aplicado = { ...config };
+    for (const k of pede) (aplicado as Record<string, number>)[k] = d[k as 'max_tokens'] as number;
+    assert.equal(ALTA(base, janela, aplicado), null, `aplicar ${pede} destrava`);
+    for (const k of pede) {
+      const falta = { ...aplicado, [k]: config[k as 'max_tokens'] };
+      assert.notEqual(ALTA(base, janela, falta), null, `sem ${k} segue base alta`);
+    }
+  }
+});
+
+test('destrava-base-alta-janela-pequena: se nem teto de 100 % comporta base mais folga, nenhuma config basta; a mensagem manda reduzir a base ou usar janela maior, sem pedir o teto', () => {
+  const alta = ALTA(170 * K, 200 * K);
+  assert.notEqual(alta, null);
+  const d = destravaBaseAlta(alta!.b, CONTEXTO_PADRAO);
+  assert.equal(d.possivel, false);
+  assert.equal(d.teto_janela_pct, null);
+  assert.equal(ALTA(170 * K, 200 * K, { ...CONTEXTO_PADRAO, teto_janela_pct: 100 }) !== null, true, 'nem 100 % destrava');
+  const t = textoBaseAlta(alta!.b, CONTEXTO_PADRAO);
+  assert.doesNotMatch(t, /contexto\.teto_janela_pct de/);
+  assert.match(t, /janela maior|reduza|tire conectores/);
+  assert.match(t, /\/clear/);
 });

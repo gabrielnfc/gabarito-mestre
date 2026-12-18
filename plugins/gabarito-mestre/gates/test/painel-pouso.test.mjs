@@ -317,6 +317,12 @@ test('narracao-integrando-pela-cli: o `comando` do segundoPlano do mod passa pel
 const PAINEL = join(AQUI, '..', 'scripts', 'painel.mjs');
 const CARTAO = join(AQUI, '..', 'scripts', 'cartao-sessao.mjs');
 const pousarPeloCli = (r, sessao) => spawnSync(process.execPath, [LOOP, 'pousar', '--entrega', 'GM-77', '--sessao', sessao], { cwd: r, encoding: 'utf8', timeout: 60_000, env: { ...process.env, GABARITO_POUSO_X: '50' } });
+/** GM-26 T5 r1 (MAJOR 2, emenda 7): a leitura própria sem base é conversa suja, e o `pousar` espera o `decidido`; só a PREPARAÇÃO o registra (antes do pouso, nunca entre o /clear e a asserção). */
+const pousarPreparado = (r, sessao) => {
+  const d = spawnSync(process.execPath, [LOOP, 'decidido', '--nada', '--entrega', 'GM-77', '--sessao', sessao], { cwd: r, encoding: 'utf8', timeout: 60_000, env: { ...process.env, GABARITO_POUSO_X: '50' } });
+  assert.equal(d.status, 0, d.stdout + d.stderr);
+  return pousarPeloCli(r, sessao);
+};
 const cartaoClear = (r, sessao, ms) => {
   const plug = mkdtempSync(join(tmpdir(), 'plug-'));
   mkdirSync(join(plug, '.claude-plugin'), { recursive: true });
@@ -339,13 +345,13 @@ test('P9 painel-e-proxima-apos-clear-com-leitura-velha (#62): leitura de 61 % de
   // controle: pouso aceito, leitura própria em 61 %, sem clear ainda ⇒ o painel pede (a leitura vale)
   const c = repo({ origem, eventos: FRONTEIRA.slice(0, 4) });
   gravaContexto(c.r, 'sessao-p', 61);
-  assert.equal(pousarPeloCli(c.r, 'sessao-p').status, 0);
+  assert.equal(pousarPreparado(c.r, 'sessao-p').status, 0);
   assert.equal(pedeLimpar(painelCli(c.r, 'sessao-p')), true, 'controle: sem clear a leitura de 61 % pede');
   // o cenário da sonda: leitura 30 s atrás, pousar, /clear da MESMA sessão pelo cartão real depois do pouso
   const { r, dir } = repo({ origem, eventos: FRONTEIRA.slice(0, 4) });
   mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
   writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(Date.now() - 30_000).toISOString() }));
-  assert.equal(pousarPeloCli(r, 'sessao-p').status, 0);
+  assert.equal(pousarPreparado(r, 'sessao-p').status, 0);
   const ult = Math.max(...diario.ler(dir).map((e) => Date.parse(e.ts)));
   cartaoClear(r, 'sessao-p', Math.max(ult, Date.now()) + 1);
   const px = proxima(r, 'sessao-p');
@@ -387,7 +393,7 @@ test('r2-diario-quebrado-de-OUTRA-entrega: painel e proxima concordam (ambos ped
   mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
   writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(Date.now() - 30_000).toISOString() }));
   armaLoop(r, 'sessao-p');
-  assert.equal(pousarPeloCli(r, 'sessao-p').status, 0);
+  assert.equal(pousarPreparado(r, 'sessao-p').status, 0);
   const outra = join(r, '.harness', 'entregas', 'GM-99');
   mkdirSync(outra, { recursive: true });
   writeFileSync(join(outra, 'events.velho.jsonl'), 'isto não é json\n');
@@ -412,7 +418,7 @@ test('r2-clear-gravado-em-OUTRA-entrega: não muda a decisão do painel em rela�
   mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
   writeFileSync(join(r, '.harness', 'contexto', 'sessao-p.json'), JSON.stringify({ percent: 61, fonte: 'mod', em: new Date(Date.now() - 30_000).toISOString() }));
   armaLoop(r, 'sessao-p');
-  assert.equal(pousarPeloCli(r, 'sessao-p').status, 0);
+  assert.equal(pousarPreparado(r, 'sessao-p').status, 0);
   const ult = Math.max(...diario.ler(dir).map((e) => Date.parse(e.ts)));
   const outra = join(r, '.harness', 'entregas', 'GM-99');
   mkdirSync(outra, { recursive: true });

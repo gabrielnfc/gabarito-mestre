@@ -63,6 +63,47 @@ export function lerContextoDeOrigin(origin                                      
 const naoNegativo = (n         )              => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const milhar = (n        )         => Math.round(n).toLocaleString('pt-BR');
 
+/** O que, na config, segura a base alta (`null` = esta chave já basta); `possivel: false` = nem teto de 100 % comporta a base mais a folga; `baseMaxima` = a base que cabe com a config de hoje (`null` = a margem a impede). */
+                                                                                                                                                               
+
+/**
+ * GM-26 T5 r1 (MAJOR 3, REQ-POU-1): o que destrava a base alta, pelo MESMO algoritmo de `limiteDoContexto`: o limite ajustado é `min(base + margem_base, max_tokens, teto_janela_pct % da janela)` e
+ * precisa ficar `folga_min` acima da base. Cada exigência abaixo é necessária e, juntas, suficientes: `max_tokens ≥ base + folga_min`, teto de `ceil((base + folga_min) / janela)` % (até 100) e
+ * `margem_base ≥ folga_min`. `baseMaxima` é a maior base que a config de hoje comporta (reduzir a base, tirando conectores e skills, é a outra saída). Pura.
+ */
+export function destravaBaseAlta(b          , config                )           {
+  const preciso = b.base + config.folga_min;
+  const pct = Math.ceil((preciso * 100) / b.janela);
+  const tetoTokens = Math.round((config.teto_janela_pct / 100) * b.janela);
+  const margemOk = config.margem_base >= config.folga_min;
+  const base = Math.min(config.max_tokens, tetoTokens) - config.folga_min;
+  return {
+    max_tokens: config.max_tokens < preciso ? preciso : null,
+    teto_janela_pct: pct <= 100 && config.teto_janela_pct < pct ? pct : null,
+    margem_base: margemOk ? null : config.folga_min,
+    possivel: pct <= 100,
+    baseMaxima: margemOk && base > 0 ? base : null,
+  };
+}
+
+/**
+ * GM-26 T5 r1 (MAJOR 3): O texto da base alta, em UM lugar: o aviso de `limiteDoContexto`, o `parar contexto_base_alto` e a recusa do `iniciar` (loop.mjs) o usam. Diz o que de fato destrava
+ * (`destravaBaseAlta`: só as chaves que seguram, com o valor que basta) e que a decisão é da conversa: depois de mudar, limpe a conversa, porque a base só é medida de novo na conversa nova.
+ */
+export function textoBaseAlta(b          , config                )         {
+  const d = destravaBaseAlta(b, config);
+  const pedidos           = [];
+  if (d.max_tokens !== null) pedidos.push(`contexto.max_tokens de ${milhar(config.max_tokens)} para pelo menos ${milhar(d.max_tokens)}`);
+  if (d.teto_janela_pct !== null) pedidos.push(`contexto.teto_janela_pct de ${config.teto_janela_pct} para pelo menos ${d.teto_janela_pct}`);
+  if (d.margem_base !== null) pedidos.push(`contexto.margem_base de ${milhar(config.margem_base)} para pelo menos ${milhar(d.margem_base)}`);
+  const saidas           = [];
+  if (!d.possivel) saidas.push(`nenhum teto_janela_pct basta numa janela de ${milhar(b.janela)} tokens: use uma janela maior`);
+  if (pedidos.length > 0) saidas.push(`suba ${pedidos.join(' e ')}`);
+  if (d.baseMaxima !== null) saidas.push(`ou reduza a base (tire conectores e skills do começo da conversa) até no máximo ${milhar(d.baseMaxima)} tokens`);
+  else saidas.push('reduza a base tirando conectores e skills do começo da conversa');
+  return `base de ${milhar(b.base)} tokens deixa menos de ${milhar(config.folga_min)} de folga até o limite de ${milhar(b.limite)}: ${saidas.join('; ')}. Depois limpe a conversa (/clear): a base só é medida de novo na conversa nova`;
+}
+
 /**
  * GM-26 T2 (REQ-TOK-1, REQ-POU-1): A regra única do limite de contexto; o mod, `proxima`, o Stop, o painel e `responder` a chamam (por `comLimite`),
  * nenhuma tem cópia. O pouso dispara em `config.max_tokens` OU em `xPct` % da janela, o que vier primeiro: o limite NUNCA passa de `max_tokens`, com ou sem base.
@@ -89,8 +130,6 @@ export function limiteDoContexto(l                 , xPct        , config       
     limite = ajustado;
     if (ajustado - base < config.folga_min) baseAlta = { base, limite: ajustado, janela };
   }
-  const aviso = baseAlta === null
-    ? null
-    : `base de ${milhar(baseAlta.base)} tokens deixa menos de ${milhar(config.folga_min)} de folga até o limite de ${milhar(baseAlta.limite)}: suba contexto.max_tokens ou tire conectores e skills do começo da conversa`;
+  const aviso = baseAlta === null ? null : textoBaseAlta(baseAlta, config);
   return { x: (limite * 100) / janela, percent: ((l.tokens          ) * 100) / janela, tokens: limite, baseAlta, aviso };
 }

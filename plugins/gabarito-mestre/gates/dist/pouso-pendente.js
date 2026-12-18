@@ -66,11 +66,15 @@ export function lerLeitura(sessao        , texto        )                 {
   try { j = JSON.parse(texto); } catch { return null; }
   if (j === null || typeof j !== 'object' || Array.isArray(j)) return null;
   const o = j                           ;
-  if (typeof o.percent !== 'number' || !Number.isFinite(o.percent) || o.percent < 0 || o.percent > 100) return null;
+  // GM-26 T5 r1 (MAJOR 4): `aguardando: true` SEM `percent` é "medindo" (o mod ainda não tem a medida do 1º turno depois do /clear): é leitura, nunca "sem leitura" nem zero de verdade.
+  // O `percent: 0` é só para a forma; quem decide lê `aguardando` (`comLimite` põe `X_NUNCA`). `percent` presente e fora da forma segue sendo arquivo corrompido. Regra ÚNICA: CLI, Stop e painel.
+  const medindo = o.aguardando === true && !Object.hasOwn(o, 'percent');
+  const percent = medindo ? 0 : o.percent;
+  if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) return null;
   if (typeof o.fonte !== 'string' || typeof o.em !== 'string') return null;
   const em = Date.parse(o.em);
   if (!Number.isFinite(em)) return null;
-  const leitura          = { sessao, percent: o.percent, fonte: o.fonte, emMs: em };
+  const leitura          = { sessao, percent, fonte: o.fonte, emMs: em };
   // campos do GM-26: ausente é leitura antiga (vale); presente e fora da forma é arquivo corrompido (ausente ≠ corrompido): sem leitura
   for (const campo of ['tokens', 'janela']         ) {
     if (!Object.hasOwn(o, campo)) continue;

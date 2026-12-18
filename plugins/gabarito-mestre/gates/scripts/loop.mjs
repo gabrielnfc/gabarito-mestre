@@ -87,7 +87,7 @@ import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
 import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, leituraPropria, noTeto, pousoAceitoSemMod, X_NUNCA } from '../dist/pouso-pendente.js';
-import { lerContextoDeOrigin } from '../dist/limite-contexto.js';
+import { lerContextoDeOrigin, textoBaseAlta } from '../dist/limite-contexto.js';
 import { contextoDaDecisao, lerX, pedidoDeClear } from '../dist/pouso.js';
 import { temOnboarding, textoOrigemCapacidade } from './cartao-sessao.mjs';
 import { workspacesForaDaWorktree } from './harness-doctor.mjs';
@@ -1442,19 +1442,9 @@ function eventosDaRaiz(raiz) {
   try { c = contexto(raiz, {}); } catch { return []; }
   try { return lerDiarioEstrito(c.dirEntrega); } catch { return null; }
 }
-/**
- * GM-26 T5 (REQ-TOK-1, REQ-POU-1): a leitura de contexto da sessão como o mod a grava, `.harness/contexto/<sessao>.json`. `aguardando: true` SEM `percent` é "medindo" (o mod ainda não tem a medida do 1º
- * turno depois do /clear), nunca "sem leitura" nem zero: entra como `percent: 0` para o `lerLeitura` (pouso-pendente.ts, que exige `percent`) e a decisão a trata como parcial (`contextoDaDecisao`: `x = X_NUNCA`).
- * `percent` presente e fora da forma segue sendo arquivo corrompido (`null`). Nunca lança.
- */
-function lerLeituraCrua(raiz, sessao) {
-  let texto;
-  try { texto = readFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), 'utf8'); } catch { return null; }
-  try {
-    const j = JSON.parse(texto);
-    if (j !== null && typeof j === 'object' && !Array.isArray(j) && j.aguardando === true && !Object.hasOwn(j, 'percent')) texto = JSON.stringify({ ...j, percent: 0 });
-  } catch { return null; }
-  return lerLeitura(sessao, texto);
+/** A leitura de contexto da sessão como o mod a grava, `.harness/contexto/<sessao>.json`: lida SÓ pela regra única `lerLeitura` (pouso-pendente.ts, a mesma do Stop e do painel). Ausente ou ilegível ⇒ `null`. Nunca lança. */
+function lerLeituraDoArquivo(raiz, sessao) {
+  try { return lerLeitura(sessao, readFileSync(join(raiz, '.harness', 'contexto', `${sessao}.json`), 'utf8')); } catch { return null; }
 }
 
 /**
@@ -1489,7 +1479,7 @@ export function contextoDaSessao(raiz, sessao, eventos = undefined, agoraMs = Da
   let leitura = null; // a leitura própria FRESCA: a que decide
   let lida = null; // a leitura da sessão depois do último /clear, fresca ou não (o consumidor da `Medicao` confere a validade por `leituraPropria`)
   if (atual !== null && !semDiario) {
-    const crua = lerLeituraCrua(raiz, atual);
+    const crua = lerLeituraDoArquivo(raiz, atual);
     const viva = crua === null ? [] : leiturasDepoisDoClear(diarioDe, [crua]);
     if (viva.length === 1) {
       const base = lerBaseDaSessao(raiz, atual, diarioDe);
@@ -1501,7 +1491,7 @@ export function contextoDaSessao(raiz, sessao, eventos = undefined, agoraMs = Da
   if (d.aviso !== null) avisos.push(d.aviso);
   // a leitura da `Medicao`: o `percent` exato e o `x` da regra; sem `percent` (medindo, ou base sem veredito) o limite nunca é atingido (X_NUNCA), mas a leitura segue sendo a própria da sessão
   const normalizada = leitura === null ? lida : { ...leitura, percent: d.percent ?? leitura.percent, x: d.percent === null ? X_NUNCA : d.x };
-  return { ...d, aguardando: leitura?.aguardando === true, leituras: normalizada === null ? [] : [normalizada], sessaoAtual: atual, avisos };
+  return { ...d, aguardando: leitura?.aguardando === true, leituras: normalizada === null ? [] : [normalizada], sessaoAtual: atual, config, avisos };
 }
 
 /** A `Medicao` de `pousoPendente` (pouso-pendente.ts) a partir do contexto da sessão. */
@@ -1686,14 +1676,13 @@ function barrarSePousoPendente(c, papel) {
     throw new Falha('contexto_acima_do_limite', `o contexto desta conversa está no limite ou acima dele: só o revisor inicia agora (papel ${papel}); pouse e limpe a conversa, depois consulte \`proxima\`; nada foi gravado`);
   }
   if (papel === 'implementador' && ctx.baseAlta?.situacao === 'parar') {
-    throw new Falha('contexto_base_alto', `a base de contexto (${ctx.baseAlta.base} tokens) deixa menos folga que o mínimo até o limite (${ctx.baseAlta.limite}) e a conversa seguinte repetiu: ${SAIDA_BASE_ALTA}; revisor, correção e integração seguem; nada foi gravado`);
+    throw new Falha('contexto_base_alto', `a conversa seguinte repetiu a base alta, sem task entre elas: ${textoBaseAlta(ctx.baseAlta, ctx.config)}; revisor, correção e integração seguem; nada foi gravado`);
   }
   return c.sessaoDoContexto === undefined ? ['iniciar sem --sessao nem CLAUDE_CODE_SESSION_ID: o contexto da conversa não foi conferido; vale só o pouso pelo diário'] : [];
 }
 
 /** O que compõe a base de contexto de uma conversa recém-limpa (medido, F40/F46): é o que `contexto_base_alto` diz ao dono. */
 const COMPOE_A_BASE = 'prompt do sistema, conectores da conta (cerca de 25 mil tokens na nossa medição), outras ferramentas e skills, hooks de início de todos os plugins, CLAUDE.md e memória, skill do loop';
-const SAIDA_BASE_ALTA = 'suba contexto.max_tokens ou tire conectores e skills do começo da conversa';
 const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao'];
 
 /**
@@ -1709,7 +1698,7 @@ function acaoDoContexto(acao, ctx) {
   if (b === null || b.situacao !== 'parar' || acao.tipo !== 'despachar') return acao;
   const itens = acao.itens.filter((i) => PAPEIS_COM_BASE_ALTA.includes(i.papel));
   if (itens.length > 0) return { ...acao, itens };
-  return { tipo: 'parar', motivo: 'contexto_base_alto', base: b.base, limite: b.limite, janela: b.janela, compoe: COMPOE_A_BASE, saida: SAIDA_BASE_ALTA };
+  return { tipo: 'parar', motivo: 'contexto_base_alto', base: b.base, limite: b.limite, janela: b.janela, compoe: COMPOE_A_BASE, saida: textoBaseAlta(b, ctx.config) };
 }
 
 function proxima(c, plano, flags) {
@@ -2360,7 +2349,9 @@ async function executar(argv, cwd) {
     case 'aprendizado': case 'pousar': case 'registro':
       // T38: a spec do registro é a do checkout da sessão, a mesma que `aprovarSpec` grava (o `raiz` que o módulo passa é ignorado).
       const shaDoCheckout = (_raiz, p) => shaDaSpec(checkoutDaSessao(c.cwd), p);
-      return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto }, pos, flags);
+      // GM-26 T5 r1 (MAJOR 2): `conversaSuja` é a MESMA `contextoDaSessao` do `proxima`: o `pousar` sem mod recusa onde o `proxima` pede o `decidido` antes.
+      const conversaSuja = (eventos) => contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos).exigeDecidida;
+      return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto, conversaSuja }, pos, flags);
     case 'abrir': return abrir(c, plano, task);
     case 'fechar': tarefa(plano, task); return fechar(c, task);
     case 'integrar': return integrar(c, plano, task);

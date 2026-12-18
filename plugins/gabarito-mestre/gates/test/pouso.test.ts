@@ -1055,6 +1055,28 @@ test('leitura-antiga-segue-valida: o arquivo sem tokens, janela e aguardando seg
   }
 });
 
+test('lerLeitura-aguardando-sem-percent-e-medindo (GM-26 T5 r1, MAJOR 4): a regra "medindo" mora aqui, para o CLI, o Stop e o painel; percent torto ou aguardando falso sem percent seguem corrompidos', () => {
+  const em = new Date(AGORA).toISOString();
+  const medindo = lerLeitura('s1', JSON.stringify({ aguardando: true, fonte: 'mod', em }));
+  assert.deepEqual(medindo, { sessao: 's1', percent: 0, fonte: 'mod', emMs: AGORA, aguardando: true }, 'medindo é leitura com aguardando, nunca "sem leitura"');
+  assert.equal(comLimite(medindo as Leitura, 50, CONTEXTO_PADRAO).x, X_NUNCA, 'a leitura medindo nunca é limite');
+  // com a leitura medindo a sessão tem leitura própria (não é "sem leitura"): noTeto falso
+  assert.equal(noTeto({ x: 50, agoraMs: AGORA, sessaoAtual: 's1', leituras: [medindo as Leitura] }), false);
+  for (const ruim of [
+    { aguardando: false, fonte: 'mod', em },
+    { fonte: 'mod', em },
+    { aguardando: 'sim', fonte: 'mod', em },
+    { aguardando: true, percent: 'x', fonte: 'mod', em },
+    { aguardando: true, percent: null, fonte: 'mod', em },
+    { aguardando: true, percent: 101, fonte: 'mod', em },
+    { aguardando: true, fonte: 'mod', em: 'x' },
+    { aguardando: true, fonte: 7, em },
+    { aguardando: true, tokens: 'x', fonte: 'mod', em },
+  ]) assert.equal(lerLeitura('s1', JSON.stringify(ruim)), null, JSON.stringify(ruim));
+  // com percent, o percent vale (a leitura parcial com valor)
+  assert.equal(lerLeitura('s1', JSON.stringify({ aguardando: true, percent: 33, fonte: 'mod', em }))?.percent, 33);
+});
+
 test('comLimite: com tokens o x e o percent saem exatos pela função única; aguardando põe X_NUNCA; o x do chamador vale sem tokens', () => {
   assert.equal(X_NUNCA, 101);
   // 1 milhão, 150 mil: limite 200 mil = 20 %, medida 15 %
@@ -1174,7 +1196,7 @@ test('contexto-tabela: a primeira linha que casa decide o percent, o x e os camp
   assert.equal(r3.suja, false);
   assert.equal(r3.exigeDecidida, false);
   assert.deepEqual(r3.baseAlta, { base: 140 * K, limite: 150 * K, janela: 200 * K, situacao: 'limpar' });
-  assert.match(r3.aviso ?? '', /contexto\.max_tokens/);
+  assert.match(r3.aviso ?? '', /contexto\.teto_janela_pct/);
   // 3b. a base alta sai também do evento quando a leitura perdeu a base
   const semBase = contextoDaDecisao([baseAltaEv('s1', 1)], 's1', lt({ tokens: 140 * K, janela: 200 * K, percent: 70 }), 50, CONTEXTO_PADRAO);
   assert.deepEqual(semBase.baseAlta, { base: 140 * K, limite: 150 * K, janela: 200 * K, situacao: 'limpar' });
