@@ -57,6 +57,12 @@ const HATCH = ['GABARITO', 'ALLOW'].join('_');
 const ALLOW_ADD = new RegExp(`permissionDecision["': ]+["']${['al', 'low'].join('')}`);
 const FRACAO_ZERO = 0.25; // mutação "morta" em menos que isto do tempo do MESMO comando sem mutação não mediu nada (E19, relativo: aprendizado 136)
 
+// GM-31 T4: a suíte que o gate roda não herda o token da vaga. `dist/vaga.js` ausente não derruba o gate (como `dist/diario.js` abaixo): a cópia local tira as mesmas 2 variáveis.
+let semVaga = (env) => { const { GABARITO_VAGA: _a, GABARITO_VAGA_TOKEN: _b, ...resto } = env; return resto; };
+try {
+  semVaga = (await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'vaga.js')).href)).semVaga ?? semVaga;
+} catch { /* sem dist: a cópia local */ }
+
 // Leitor estrito do diário (dist/diario.js). Ausente ⇒ `desviosDaTask` avisa; o resto do gate não depende dele.
 let lerEstrito = null;
 let erroDiario = 'dist/diario.js ausente; rode node gates/scripts/build.mjs';
@@ -111,7 +117,8 @@ export function rodarShell(nome, cmd, cwd) {
     let out = '';
     let feito = false;
     const fim = (rc, sinal) => { if (!feito) { feito = true; ok({ nome, rc, sinal, out, ms: performance.now() - t0 }); } };
-    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    // GM-31 T4: o gate pode rodar dentro de uma vaga; a suíte não herda o token (o CLI dos testes recusaria tudo)
+    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, env: semVaga(process.env), stdio: ['ignore', 'pipe', 'pipe'] });
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { out += d; });
     p.on('error', (e) => { out += `erro ao iniciar: ${e.message}`; fim(-1); });

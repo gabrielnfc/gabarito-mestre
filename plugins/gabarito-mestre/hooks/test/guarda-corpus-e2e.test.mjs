@@ -15,6 +15,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLUGIN, here } from './_comum.mjs';
+import { semVaga } from '../../gates/dist/vaga.js';
 
 const GUARDA = join(PLUGIN, 'gates', 'dist', 'guarda.js');
 const CORPUS = join(here, 'corpus');
@@ -51,7 +52,7 @@ const todos = ['guarda-bash', 'guarda-caminho', 'guarda-integridade', 'guarda-mc
   .flatMap((a) => readFileSync(join(CORPUS, `${a}.jsonl`), 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)));
 
 const ENV_GIT = {
-  ...process.env,
+  ...semVaga(process.env),
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_SYSTEM: '/dev/null',
   GIT_AUTHOR_NAME: 'T',
@@ -111,7 +112,7 @@ describe('corpus ponta a ponta (dist/guarda.js real)', () => {
         cwd: repo,
         input: JSON.stringify(payload),
         encoding: 'utf8',
-        env: { ...process.env, CLAUDE_PROJECT_DIR: repo, CLAUDE_PLUGIN_ROOT: PLUGIN, TMPDIR: tmp, HOME: mkdtempSync(join(tmp, 'home-')) },
+        env: { ...semVaga(process.env), CLAUDE_PROJECT_DIR: repo, CLAUDE_PLUGIN_ROOT: PLUGIN, TMPDIR: tmp, HOME: mkdtempSync(join(tmp, 'home-')) },
       });
       assert.equal(r.status, 0, r.stderr);
       const saida = r.stdout.trim() === '' ? {} : JSON.parse(r.stdout);
