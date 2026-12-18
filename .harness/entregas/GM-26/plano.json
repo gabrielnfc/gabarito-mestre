@@ -198,7 +198,8 @@
     "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json",
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs"
    ],
    "reqs": [
     "REQ-TOK-1",
