@@ -1,7 +1,16 @@
 /**
- * Contrato da fila do orquestrador (GM-31 T1, REQ-FIL-1). Só tipos: a lógica (`filaDe`, `comFila`, `seguradas`) é da T3.
- * Sem `import` de `node:`: o mod carrega `dist/loop.js` (e este módulo por ele), então nada aqui toca disco nem processo.
+ * Fila do orquestrador (GM-31 T1 os tipos, T3 a lógica; REQ-FIL-1, REQ-SOM-1). Núcleo puro: sem E/S, sem relógio, nunca lança.
+ * Sem `import` de `node:`: o mod carrega `dist/loop.js` (e este módulo por ele). O ciclo `loop.ts` <-> `fila.ts` segue o que já existe com
+ * `emenda.ts`: só funções, nada avaliado na carga.
+ *
+ * Cada item tem id, tipo, responsável efetivo, tasks que segura, etapa e o comando exato da etapa. O estado é só o do diário: a decisão da Sombra
+ * se liga ao item pela `fila.consultada {item, pergunta_hash}`; o item sai pelo evento da tabela do REQ-FIL-1 (`fecha`).
  */
+import { projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS } from './emenda.ts';
+import { ehRespostaDeAdiamento, formaInvalida, ITEM_RE } from './formas.ts';
+import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.ts';
+import { pendenciasAprendizado } from './pendencias.ts';
+import type { AcaoLoop, Evento, Plano } from './tipos.ts';
 
 /** Tipo do item: dúvida (técnica ou do dono), emenda proposta, teto de rodadas, operação que falhou ou mensagem do dono ainda sem aprendizado. */
 export type TipoDeItem = 'duvida' | 'emenda' | 'teto' | 'operacao' | 'mensagem';
@@ -34,3 +43,573 @@ export type ItemFila = {
   motivo?: string;
   liberacao?: unknown;
 };
+
+/**
+ * `liberaTeto` e `julgaEmendas`: as flags da config de `origin/HEAD`; `vivos`: agentes vivos agora; `sessao`: a conversa atual (`session_id`) ou `null`;
+ * `hashDoTeto`: o hash que a pergunta do teto teria hoje (o insumo), para a decisão antiga não valer depois que ele mudou.
+ */
+export type ContextoDaFila = { liberaTeto: boolean; julgaEmendas: boolean; vivos: number; sessao: string | null; hashDoTeto?: (task: string) => string | null };
+
+/** Falhas da Sombra no mesmo item que passam o item ao dono. */
+export const FALHAS_DA_SOMBRA_MAX = 2;
+
+type Obj = Record<string, unknown>;
+const ehObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
+const dd = (e: Evento): Obj => (ehObj(e?.dados) ? (e.dados as Obj) : {});
+const idDe = (e: Evento): string => `${e.sessao}:${e.seq}`;
+const valida = (e: Evento): boolean => formaInvalida(e.tipo, e.dados) === null;
+const texto = (v: unknown): string => (typeof v === 'string' ? v : '');
+const opcoesDe = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+/** Quando o julgamento não cabe à Sombra: a decisão que sai da regra volta ao dono. */
+const quemSeFora = (dec: Obj): 'dono' | null => {
+  if (dec.fora_da_regra === true) return 'dono';
+  return null;
+};
+
+// ── regras compartilhadas com as perguntas (uma só implementação) ─────────────────────────────────────────────────────────────
+
+/** Id que o `dono.resposta` fecha: só a forma por opção, sem adiamento ("agora não") e sem a digitada. `null` = o evento não fecha pergunta. */
+export function fechaPorResposta(e: Evento): string | null {
+  const d = dd(e);
+  if (e?.tipo !== 'dono.resposta' || typeof d.pergunta !== 'string' || typeof d.rotulo !== 'string' || !Number.isInteger(d.opcao) || ehRespostaDeAdiamento(d)) return null;
+  return d.pergunta;
+}
+
+/** Ids fechados por resposta do dono (a regra das perguntas do painel). */
+export function idsRespondidos(evs: Evento[]): Set<string> {
+  const ids = new Set<string>();
+  for (const e of evs) {
+    const id = fechaPorResposta(e);
+    if (id !== null) ids.add(id);
+  }
+  return ids;
+}
+
+/** `Emenda <n>` no começo do texto da dúvida ⇒ a proposta `n`; senão `null` (a dúvida não é de emenda). */
+export const emendaDaDuvida = (t: string): number | null => {
+  const m = /^\s*emenda\s+#?(\d{1,6})\b/i.exec(t);
+  return m === null ? null : Number(m[1]);
+};
+
+/** Proposta ⇒ posição do último julgamento (`spec.emendada`/`emenda.rejeitada` com `proposta_seq` inteiro) em `evs`. */
+export function emendasJulgadas(evs: Evento[]): Map<number, number> {
+  const m = new Map<number, number>();
+  evs.forEach((e, i) => {
+    const n = dd(e).proposta_seq;
+    if ((e.tipo === 'spec.emendada' || e.tipo === 'emenda.rejeitada') && Number.isInteger(n)) m.set(n as number, i);
+  });
+  return m;
+}
+
+// ── a visão do diário ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+type Consulta = { hash: string; pos: number };
+type Visao = {
+  evs: Evento[];
+  porId: Map<string, { e: Evento; pos: number }>;
+  vig: Map<string, { e: Evento; pos: number }>;
+  /** hash ⇒ posições de toda `decisao.sombra` válida (inclusive as substituídas). */
+  decisoes: Map<string, number[]>;
+  consultas: Map<string, Consulta[]>;
+  /** task ⇒ consultas à Sombra da task (`sombra.consulta`). */
+  consultasDaTask: Map<string, Consulta[]>;
+  /** hash ⇒ posições do `sombra.falhou`. */
+  falhou: Map<string, number[]>;
+  /** item ⇒ posições do `operacao.falhou` do comando `sombra perguntar <item>`. */
+  falhasDeComando: Map<string, number[]>;
+  /** dúvida ⇒ a última recategorização. */
+  recat: Map<string, { pos: number; id: string }>;
+  respondidas: Set<string>;
+};
+
+type Verbo = 'integrar' | 'abrir' | 'sessao abrir' | 'sombra perguntar';
+type Comando = { verbo: Verbo | null; arg: string | null; texto: string };
+
+/** O comando como o diário o guarda: sem o nome do script (`loop.mjs`) e com `sombra perguntar` para o da Sombra. */
+function comandoDe(bruto: string): Comando {
+  const c = bruto.trim().replace(/^(?:\S*\/)?(loop|sombra)(?:\.mjs)?\s+/, (_m, quem: string) => (quem === 'sombra' ? 'sombra ' : ''));
+  const m = /^(integrar|abrir|sessao abrir|sombra perguntar)(?:\s+(.*))?$/.exec(c);
+  return { verbo: m === null ? null : (m[1] as Verbo), arg: m === null || m[2] === undefined ? null : m[2].trim(), texto: c };
+}
+
+/** `sombra perguntar <item>`: a falha é daquele item (não abre outro). */
+function itemDoComando(c: Comando): string | null {
+  if (c.verbo !== 'sombra perguntar' || c.arg === null) return null;
+  const primeiro = c.arg.split(/\s+/)[0];
+  return ITEM_RE.test(primeiro) ? primeiro : null;
+}
+
+function visaoDe(evs: Evento[]): Visao {
+  const v: Visao = {
+    evs, porId: new Map(), vig: vigenciaDaSombra(evs), decisoes: new Map(), consultas: new Map(), consultasDaTask: new Map(),
+    falhou: new Map(), falhasDeComando: new Map(), recat: new Map(), respondidas: idsRespondidos(evs),
+  };
+  const soma = <K, T>(m: Map<K, T[]>, k: K, x: T): void => { m.set(k, [...(m.get(k) ?? []), x]); };
+  evs.forEach((e, pos) => {
+    v.porId.set(idDe(e), { e, pos });
+    const d = dd(e);
+    if (e.tipo === 'decisao.sombra' && valida(e)) soma(v.decisoes, d.pergunta_hash as string, pos);
+    else if (e.tipo === 'fila.consultada' && valida(e)) soma(v.consultas, d.item as string, { hash: d.pergunta_hash as string, pos });
+    else if (e.tipo === 'sombra.consulta' && valida(e) && typeof d.task === 'string') soma(v.consultasDaTask, d.task, { hash: d.pergunta_hash as string, pos });
+    else if (e.tipo === 'sombra.falhou' && valida(e)) soma(v.falhou, d.pergunta_hash as string, pos);
+    else if (e.tipo === 'operacao.falhou' && valida(e)) {
+      const item = itemDoComando(comandoDe(texto(d.comando)));
+      if (item !== null) soma(v.falhasDeComando, item, pos);
+    } else if (e.tipo === 'duvida.recategorizada' && valida(e)) v.recat.set(d.duvida as string, { pos, id: idDe(e) });
+  });
+  return v;
+}
+
+function ordenado(eventos: unknown): Evento[] | null {
+  if (!Array.isArray(eventos)) return null;
+  const ord = ordenar(eventos as Evento[]);
+  return ord.ok ? ord.eventos : null;
+}
+
+/** A 1ª posição de `sessao.inicio` da sessão: o começo da conversa; `-1` sem registro. */
+function inicioDaSessao(evs: Evento[], sessao: string): number {
+  return evs.findIndex((e) => e.tipo === 'sessao.inicio' && e.sessao === sessao);
+}
+
+/** Decisões da Sombra ligadas ao item pelas consultas dele (depois de `desde`), da mais antiga à mais nova. */
+function ligadasDoItem(v: Visao, id: string, desde: number, extras: Consulta[] = []): { hash: string; e: Evento; dec: Obj; pos: number }[] {
+  const vistos = new Set<string>();
+  const saida: { hash: string; e: Evento; dec: Obj; pos: number }[] = [];
+  for (const c of [...(v.consultas.get(id) ?? []), ...extras]) {
+    if (c.pos <= desde || vistos.has(c.hash)) continue;
+    vistos.add(c.hash);
+    const r = v.vig.get(c.hash);
+    if (r !== undefined && r.pos > desde) saida.push({ hash: c.hash, e: r.e, dec: dd(r.e), pos: r.pos });
+  }
+  return saida.sort((a, b) => a.pos - b.pos);
+}
+
+/** Falhas da Sombra no item: `sombra.falhou` das perguntas dele e `operacao.falhou` do `sombra perguntar <item>`; só as depois da recategorização. */
+function contarFalhas(v: Visao, id: string): number {
+  const desde = v.recat.get(id)?.pos ?? -1;
+  const primeira = new Map<string, number>();
+  for (const c of v.consultas.get(id) ?? []) if (c.pos > desde && !primeira.has(c.hash)) primeira.set(c.hash, c.pos);
+  let n = (v.falhasDeComando.get(id) ?? []).filter((p) => p > desde).length;
+  for (const [hash, p] of primeira) n += (v.falhou.get(hash) ?? []).filter((q) => q > p).length;
+  return n;
+}
+
+/** Quantas vezes a Sombra falhou neste item (`FALHAS_DA_SOMBRA_MAX` passa o item ao dono). Diário que não ordena ⇒ 0. */
+export function falhasDaSombra(eventos: Evento[], item: string): number {
+  try {
+    const evs = ordenado(eventos);
+    return evs === null ? 0 : contarFalhas(visaoDe(evs), item);
+  } catch { return 0; }
+}
+
+/** Falhas da Sombra no teto da task: o item é o do último veredito dela (a falha do teto anterior não conta no novo). Sem veredito ⇒ 0. */
+export function falhasDoTeto(eventos: Evento[], task: string): number {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return 0;
+    const ultimo = evs.filter((e) => e.tipo === 'review.veredito' && dd(e).task === task).at(-1);
+    return ultimo === undefined ? 0 : contarFalhas(visaoDe(evs), idDe(ultimo));
+  } catch { return 0; }
+}
+
+/**
+ * A pergunta feita à Sombra sobre o item ficou sem decisão nem `sombra.falhou` depois dela: a repergunta a conta como falha. `hash` é o da pergunta
+ * pendente; sem consulta com esse hash, vale a última consulta do item. A pergunta interrompida por pouso ou `/clear` só vira falha quando
+ * quem refaz a pergunta grava o `sombra.falhou`: esta função só diz que cabe gravar.
+ */
+export function deveGravarFalha(eventos: Evento[], item: string, hash: string): boolean {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return false;
+    const v = visaoDe(evs);
+    const lista = v.consultas.get(item) ?? [];
+    const c = [...lista].reverse().find((x) => x.hash === hash) ?? lista.at(-1);
+    if (c === undefined) return false;
+    const semDecisao = !(v.decisoes.get(c.hash) ?? []).some((p) => p > c.pos);
+    const semFalha = !(v.falhou.get(c.hash) ?? []).some((p) => p > c.pos);
+    return semDecisao && semFalha;
+  } catch { return false; }
+}
+
+/** O texto da pergunta à Sombra: o hash dela sai do texto, então cada pergunta sobre a mesma dúvida tem texto próprio. */
+export function perguntaDaDuvida(d: { id: string; texto: string; recategorizada: string | null }, categoria: boolean): string {
+  const { id, texto, recategorizada } = d;
+  if (categoria) return `${texto} [categoria da dúvida ${id}]`;
+  if (recategorizada !== null) return `${texto} [recategorizada em ${recategorizada}]`;
+  return texto;
+}
+
+/** `<sessao>:<seq>` da recategorização vigente da dúvida (a que a Sombra decidiu), ou `null`. */
+export function recategorizadaDe(eventos: Evento[], duvida: string): string | null {
+  try {
+    const evs = ordenado(eventos);
+    return evs === null ? null : (visaoDe(evs).recat.get(duvida)?.id ?? null);
+  } catch { return null; }
+}
+
+// ── o passo da Sombra ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Consulta aberta na mesma conversa: há resposta para registrar; senão a pergunta se refaz. */
+function etapaDaConsulta(consultaAberta: boolean, depoisDoInicio: boolean): 'perguntar' | 'registrar' {
+  if (consultaAberta && !depoisDoInicio) return 'registrar';
+  return 'perguntar';
+}
+
+function passoDaConsulta(v: Visao, ctx: ContextoDaFila, id: string, desde: number): { etapa: 'perguntar' | 'registrar'; aguardando: boolean; hash?: string } {
+  const ultima = (v.consultas.get(id) ?? []).filter((c) => c.pos > desde).at(-1);
+  if (ultima === undefined) return { etapa: 'perguntar', aguardando: false };
+  const respondida = (v.decisoes.get(ultima.hash) ?? []).some((p) => p > desde);
+  const falhou = (v.falhou.get(ultima.hash) ?? []).some((p) => p > ultima.pos);
+  const consultaAberta = !respondida && !falhou;
+  const depoisDoInicio = ctx.sessao !== null && inicioDaSessao(v.evs, ctx.sessao) > ultima.pos;
+  const aguardando = ctx.vivos > 0 && !depoisDoInicio;
+  return { etapa: etapaDaConsulta(consultaAberta, depoisDoInicio), aguardando: consultaAberta && aguardando, hash: ultima.hash };
+}
+
+const COMANDO_REGISTRAR = (hash: string): string => `sombra.mjs registrar ${hash} <resposta.json>`;
+
+/** A etapa de um item da Sombra sem decisão a executar: `registrar` (com o `perguntar` como alternativa) ou `perguntar`. */
+function consultaDoItem(v: Visao, ctx: ContextoDaFila, id: string, desde: number, perguntar: string): Pick<ItemFila, 'etapa' | 'comando' | 'aguardando' | 'hash' | 'alternativas'> {
+  const p = passoDaConsulta(v, ctx, id, desde);
+  if (p.etapa === 'registrar' && p.hash !== undefined) return { etapa: 'registrar', comando: COMANDO_REGISTRAR(p.hash), aguardando: p.aguardando, hash: p.hash, alternativas: [perguntar] };
+  return { etapa: 'perguntar', comando: perguntar, aguardando: false };
+}
+
+type Pronto = { pos: number; item: ItemFila };
+
+const cabeca = (e: Evento, tipo: TipoDeItem, fecha: string): Pick<ItemFila, 'id' | 'tipo' | 'desde' | 'fecha'> => ({ id: idDe(e), tipo, desde: e.ts, fecha });
+
+// ── dúvidas ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const FECHA_DUVIDA_SOMBRA = 'decisao.sombra da pergunta, sem fora_da_regra, ou dono.resposta';
+
+function itemDeDuvida(v: Visao, ctx: ContextoDaFila, e: Evento): ItemFila | null {
+  const id = idDe(e);
+  if (v.respondidas.has(id)) return null;
+  const d = dd(e);
+  const ehNota = e.tipo === 'nota';
+  const categoria = ehNota ? null : texto(d.categoria);
+  const task = ehNota || typeof d.task !== 'string' ? null : d.task;
+  const recat = v.recat.get(id);
+  const desde = recat?.pos ?? -1;
+  const comum = { ...cabeca(e, 'duvida', 'dono.resposta'), tasks: task === null ? [] : [task], texto: texto(d.texto), opcoes: opcoesDe(d.opcoes) };
+  // Do dono: outra categoria, ou a nota antiga sem categoria; só a Sombra, ao recategorizar, a traz de volta.
+  if (categoria !== 'tecnica' && recat === undefined) {
+    return { ...comum, responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo: categoria ?? 'sem_categoria' };
+  }
+  const ligadas = ligadasDoItem(v, id, desde).filter((l) => l.dec.categoria_errada !== true);
+  const ultima = ligadas.at(-1);
+  if (ultima !== undefined) {
+    if (quemSeFora(ultima.dec) === 'dono') {
+      return { ...comum, fecha: 'dono.resposta', responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo: 'fora_da_regra', hash: ultima.hash, resposta: texto(ultima.dec.resposta) };
+    }
+    return null;
+  }
+  const sombra = { ...comum, fecha: FECHA_DUVIDA_SOMBRA };
+  if (contarFalhas(v, id) >= FALHAS_DA_SOMBRA_MAX) {
+    return { ...sombra, responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo: 'sombra_falhou' };
+  }
+  return { ...sombra, responsavel: 'sombra', ...consultaDoItem(v, ctx, id, desde, `sombra.mjs perguntar --duvida ${id}`) };
+}
+
+function itensDeDuvida(v: Visao, ctx: ContextoDaFila): Pronto[] {
+  const saida: Pronto[] = [];
+  v.evs.forEach((e, pos) => {
+    if (e.tipo === 'duvida.aberta') {
+      if (!valida(e)) return;
+    } else if (e.tipo === 'nota') {
+      // nota antiga: do dono, sem task; a de emenda julgada depois dela é obsoleta (prova no diário)
+      const d = dd(e);
+      if (d.tipo !== 'duvida' || texto(d.texto).trim() === '') return;
+      const n = emendaDaDuvida(texto(d.texto));
+      if (n !== null && (emendasJulgadas(v.evs).get(n) ?? -1) > pos) return;
+    } else return;
+    const item = itemDeDuvida(v, ctx, e);
+    if (item !== null) saida.push({ pos, item });
+  });
+  return saida;
+}
+
+// ── operações que falharam ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+type Grupo = { comando: Comando; task: string | null; falhas: { e: Evento; pos: number }[] };
+
+/** O evento da mesma task que prova que a operação deu certo, ou que ela deixou de valer; outro evento da task não fecha. */
+function provaDaOperacao(g: Grupo, e: Evento): boolean {
+  const d = dd(e);
+  const daTask = d.task === g.task && g.task !== null;
+  switch (g.comando.verbo) {
+    case 'integrar':
+      return daTask && (e.tipo === 'task.integrada' || e.tipo === 'task.fora' || e.tipo === 'task.reaberta' || e.tipo === 'task.concluida' || (e.tipo === 'review.veredito' && d.veredito === 'REPROVADO'));
+    case 'abrir':
+      return daTask && (e.tipo === 'task.iniciada' || e.tipo === 'task.fora');
+    case 'sessao abrir':
+      return e.tipo === 'vaga.aberta' && g.comando.arg !== null && d.apelido === g.comando.arg.split(/\s+/)[0];
+    case 'sombra perguntar':
+      return e.tipo === 'sombra.consulta' && (typeof d.task === 'string' ? d.task : null) === g.task;
+    default:
+      return false;
+  }
+}
+
+function gruposAbertos(v: Visao): Grupo[] {
+  const grupos = new Map<string, Grupo>();
+  v.evs.forEach((e, pos) => {
+    if (e.tipo === 'operacao.falhou') {
+      if (!valida(e)) return;
+      const d = dd(e);
+      const comando = comandoDe(texto(d.comando));
+      if (itemDoComando(comando) !== null) return;
+      const task = typeof d.task === 'string' ? d.task : null;
+      const chave = `${comando.texto}\u0000${task ?? ''}`;
+      const g = grupos.get(chave) ?? { comando, task, falhas: [] };
+      g.falhas.push({ e, pos });
+      grupos.set(chave, g);
+      return;
+    }
+    if (grupos.size === 0 || !valida(e)) return;
+    const d = dd(e);
+    const resolvida = e.tipo === 'fila.resolvida' ? texto(d.item) : null;
+    const respondida = fechaPorResposta(e);
+    for (const [chave, g] of grupos) {
+      const id = idDe(g.falhas[0].e);
+      if (resolvida === id || respondida === id || provaDaOperacao(g, e)) grupos.delete(chave);
+    }
+  });
+  return [...grupos.values()];
+}
+
+function itensDeOperacao(v: Visao): Pronto[] {
+  return gruposAbertos(v).map((g) => {
+    const primeira = g.falhas[0];
+    const ultima = g.falhas[g.falhas.length - 1];
+    const id = idDe(primeira.e);
+    const motivo = texto(dd(ultima.e).motivo);
+    const comum = {
+      ...cabeca(primeira.e, 'operacao', 'fila.resolvida, dono.resposta ou o evento da mesma task que prova a operação'),
+      tasks: g.task === null ? [] : [g.task],
+      texto: `${g.comando.texto}${g.task === null ? '' : ` (${g.task})`} falhou ${g.falhas.length}x: ${motivo}`,
+    };
+    if (g.comando.verbo === 'sombra perguntar' && g.falhas.length >= FALHAS_DA_SOMBRA_MAX) {
+      return {
+        pos: primeira.pos,
+        item: {
+          ...comum, fecha: 'dono.resposta', responsavel: 'dono' as const, aguardando: false, etapa: 'responder' as const, comando: null,
+          motivo: 'comando_falhou', opcoes: ['tentar de novo', 'seguir sem a Sombra'],
+        },
+      };
+    }
+    return {
+      pos: primeira.pos,
+      item: {
+        ...comum, responsavel: 'orquestrador' as const, aguardando: false, etapa: 'tratar' as const, comando: null,
+        alternativas: [g.comando.texto, `loop.mjs fila resolver ${id} --resultado <o que foi feito>`],
+      },
+    };
+  });
+}
+
+// ── emendas ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function itensDeEmenda(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
+  const saida: Pronto[] = [];
+  for (const p of projetarEmendas(v.evs).abertas) {
+    const seq = p.seq;
+    const id = `${SESSAO_EMENDAS}:${seq}`;
+    const ev = v.porId.get(id);
+    const tasks = (plano?.tasks ?? []).filter((t) => (p.req === undefined ? p.task === t.id : Array.isArray(t.reqs) && t.reqs.includes(p.req))).map((t) => t.id);
+    const comum = {
+      id, tipo: 'emenda' as const, tasks, texto: `emenda ${seq}: ${rotuloDaAncora(p)}`, fecha: 'spec.emendada ou emenda.rejeitada', desde: ev?.e.ts ?? p.ts,
+    };
+    const pos = ev?.pos ?? -1;
+    const dono = (motivo: string, extra: Partial<ItemFila> = {}): Pronto => ({
+      pos, item: { ...comum, responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo, ...extra },
+    });
+    if (ctx.julgaEmendas !== true) { saida.push(dono('julga_emendas_desligado')); continue; }
+    const ancora = p.req !== undefined ? `--req ${p.req}` : `--task ${p.task}`;
+    const perguntar = `sombra.mjs perguntar ${ancora} --proposta ${seq} --pergunta "Julgar a emenda ${seq}: aprovar ou rejeitar?"`;
+    const proprias: Consulta[] = [];
+    for (const [hash, posicoes] of v.decisoes) {
+      for (const q of posicoes) if (dd(v.evs[q]).emenda_seq === seq) proprias.push({ hash, pos: 0 });
+    }
+    const ultima = ligadasDoItem(v, id, -1, proprias).at(-1);
+    if (ultima !== undefined) {
+      const { dec, hash } = ultima;
+      if (quemSeFora(dec) === 'dono') { saida.push(dono('fora_da_regra', { hash, resposta: texto(dec.resposta) })); continue; }
+      if (typeof dec.julgamento === 'string') {
+        saida.push({ pos, item: { ...comum, responsavel: 'sombra', aguardando: false, etapa: 'executar', comando: `loop.mjs emenda julgar ${seq} ${dec.julgamento}`, hash } });
+      } else {
+        saida.push({
+          pos, item: {
+            ...comum, responsavel: 'sombra', aguardando: false, etapa: 'executar', comando: null, hash, resposta: texto(dec.resposta),
+            alternativas: [`loop.mjs emenda julgar ${seq} aprovar`, `loop.mjs emenda julgar ${seq} rejeitar`],
+          },
+        });
+      }
+      continue;
+    }
+    if (contarFalhas(v, id) >= FALHAS_DA_SOMBRA_MAX) { saida.push(dono('sombra_falhou')); continue; }
+    saida.push({ pos, item: { ...comum, responsavel: 'sombra', ...consultaDoItem(v, ctx, id, -1, perguntar) } });
+  }
+  return saida;
+}
+
+// ── teto de rodadas ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function itensDeTeto(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
+  const saida: Pronto[] = [];
+  for (const t of plano?.tasks ?? []) {
+    const daTask = v.evs.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && dd(e).task === t.id);
+    const r = estadoDe(daTask);
+    if ('invalido' in r || r.estado !== 'no_teto') continue;
+    const ultimo = daTask.filter((e) => e.tipo === 'review.veredito').at(-1);
+    if (ultimo === undefined) continue;
+    const id = idDe(ultimo);
+    const pos = v.porId.get(id)?.pos ?? -1;
+    const comum = { ...cabeca(ultimo, 'teto', 'a task sair de no_teto (liberação)'), tasks: [t.id], texto: `a task ${t.id} chegou ao limite de rodadas de review` };
+    const dono = (motivo: string, extra: Partial<ItemFila> = {}): Pronto => ({
+      pos, item: { ...comum, responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo, ...extra },
+    });
+    if (!sombraDecideOTeto(plano, v.evs, t.id, ctx.liberaTeto)) {
+      const freio = ctx.liberaTeto === true ? freioDaLiberacao(plano, v.evs, t.id).freio : null;
+      saida.push(dono(freio?.motivo ?? 'teto_esgotado', freio === null ? {} : { resposta: freio.resumo }));
+      continue;
+    }
+    const perguntar = `sombra.mjs perguntar --task ${t.id} --libera-teto`;
+    const ultima = ligadasDoItem(v, id, pos, v.consultasDaTask.get(t.id) ?? []).at(-1);
+    if (ultima !== undefined) {
+      const { dec, hash } = ultima;
+      if (quemSeFora(dec) === 'dono') { saida.push(dono('fora_da_regra', { hash, resposta: texto(dec.resposta) })); continue; }
+      const insumoIgual = ctx.hashDoTeto === undefined || ctx.hashDoTeto(t.id) === hash;
+      if (dec.libera === true && insumoIgual) {
+        saida.push({ pos, item: { ...comum, responsavel: 'sombra', aguardando: false, etapa: 'executar', comando: `loop.mjs liberar ${t.id} --origem sombra --hash ${hash}`, hash } });
+        continue;
+      }
+    }
+    saida.push({ pos, item: { ...comum, responsavel: 'sombra', ...consultaDoItem(v, ctx, id, pos, perguntar) } });
+  }
+  return saida;
+}
+
+// ── mensagem do dono ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function itensDeMensagem(plano: Plano, v: Visao): Pronto[] {
+  return pendenciasAprendizado(plano, v.evs).filter((p) => p.tipo === 'dono').flatMap((p) => {
+    const r = v.porId.get(`${p.sessao}:${p.seq}`);
+    if (r === undefined) return [];
+    return [{
+      pos: r.pos,
+      item: {
+        ...cabeca(r.e, 'mensagem', 'aprendizado ou aprendizado.nada'), tasks: [], texto: 'mensagem do dono ainda sem aprendizado', responsavel: 'orquestrador' as const,
+        aguardando: false, etapa: 'tratar' as const, comando: null,
+      },
+    }];
+  });
+}
+
+// ── a fila ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const CTX_VAZIO: ContextoDaFila = { liberaTeto: false, julgaEmendas: false, vivos: 0, sessao: null };
+const PLANO_VAZIO: Plano = { entrega: '', tasks: [] };
+
+/** Os itens abertos, o mais antigo primeiro. Diário que não ordena ⇒ `[]`. */
+export function filaDe(plano: Plano, eventos: Evento[], ctx: ContextoDaFila): ItemFila[] {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return [];
+    const v = visaoDe(evs);
+    const c = { ...CTX_VAZIO, ...(ehObj(ctx) ? ctx : {}) };
+    const p = ehObj(plano) && Array.isArray(plano.tasks) ? plano : PLANO_VAZIO;
+    const todos = [...itensDeDuvida(v, c), ...itensDeEmenda(p, v, c), ...itensDeTeto(p, v, c), ...itensDeOperacao(v), ...itensDeMensagem(p, v)];
+    return todos.sort((a, b) => a.pos - b.pos).map((x) => x.item);
+  } catch { return []; }
+}
+
+/** Os itens que só o dono resolve e não dependem de config: a dúvida do dono (ou da Sombra depois de 2 falhas ou de `fora_da_regra`) e a operação do dono. */
+export function duvidasDoDono(eventos: Evento[]): ItemFila[] {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return [];
+    const v = visaoDe(evs);
+    return [...itensDeDuvida(v, CTX_VAZIO), ...itensDeOperacao(v)].sort((a, b) => a.pos - b.pos).map((x) => x.item).filter((i) => i.responsavel === 'dono');
+  } catch { return []; }
+}
+
+/** Tasks seguradas só pelo diário: `porDuvida` (dúvida aberta com a task) e `porOperacao` (operação que falhou e ainda não fechou). */
+export function seguradas(eventos: Evento[]): { porDuvida: Set<string>; porOperacao: Set<string> } {
+  const saida = { porDuvida: new Set<string>(), porOperacao: new Set<string>() };
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return saida;
+    const v = visaoDe(evs);
+    for (const { item } of itensDeDuvida(v, CTX_VAZIO)) for (const t of item.tasks) saida.porDuvida.add(t);
+    for (const { item } of itensDeOperacao(v)) for (const t of item.tasks) saida.porOperacao.add(t);
+  } catch { /* diário que não projeta: ninguém é segurado aqui; quem para é a cláusula (1) */ }
+  return saida;
+}
+
+// ── a fila no `proxima` ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const ESPERAS_QUE_VENCEM = ['pausado', 'pouso_pendente', 'agentes vivos antes do pouso'];
+const PARADAS_QUE_VENCEM = ['diario_invalido', 'teto_tokens', 'ci_vermelho', 'janela_ausente', 'sem_pouso', 'bloqueio_guarda'];
+
+/** O pouso, a integração, o aprendizado, a pausa e as paradas por regra vencem a fila: a fila volta depois. */
+const VENCE_A_FILA = (base: AcaoLoop): boolean => {
+  const motivo = (base as { motivo?: unknown }).motivo;
+  if (base.tipo === 'pousar' || base.tipo === 'integrar' || base.tipo === 'aprender') return true;
+  if (base.tipo === 'esperar') return typeof motivo === 'string' && ESPERAS_QUE_VENCEM.includes(motivo);
+  if (base.tipo === 'parar') return typeof motivo === 'string' && PARADAS_QUE_VENCEM.includes(motivo);
+  return false;
+};
+
+/**
+ * Põe a fila na ação do `proxima`, na ordem: (1) o que vence a fila segue; (2) sem item do orquestrador ou da Sombra (fora a mensagem) segue a base;
+ * (3) todos aguardando a Sombra: a base, ou `esperar sombra` se ela concluiria, pararia ou esperaria por fila ou emenda; (4) senão `resolver`, com a
+ * base em `junto` quando ela é despachar (sem `implementador` se `suspender`), retomar ou `parar contexto_base_alto`.
+ * O item do dono nunca entra aqui: a suspensão cai sozinha quando o responsável vira o dono.
+ */
+export function comFila(base: AcaoLoop, fila: ItemFila[], suspender: boolean): AcaoLoop {
+  if (VENCE_A_FILA(base)) return base;
+  const doOrquestrador = (Array.isArray(fila) ? fila : []).filter((i) => i.tipo !== 'mensagem' && (i.responsavel === 'orquestrador' || i.responsavel === 'sombra'));
+  if (doOrquestrador.length === 0) return base;
+  const itens = doOrquestrador.filter((i) => !i.aguardando);
+  const motivo = (base as { motivo?: unknown }).motivo;
+  if (itens.length === 0) {
+    const espera = base.tipo === 'concluir' || base.tipo === 'parar' || (base.tipo === 'esperar' && (motivo === 'fila' || motivo === 'emenda'));
+    return espera ? { tipo: 'esperar', motivo: 'sombra' } : base;
+  }
+  let junto: AcaoLoop | null = null;
+  if (base.tipo === 'despachar') {
+    const livres = suspender ? base.itens.filter((i) => i.papel !== 'implementador') : base.itens;
+    junto = livres.length > 0 ? { ...base, itens: livres } : null;
+  } else if (base.tipo === 'retomar' || (base.tipo === 'parar' && motivo === 'contexto_base_alto')) junto = base;
+  return { tipo: 'resolver', itens, junto };
+}
+
+// ── progresso ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Linhas de progresso do diário: `TIPOS_DE_PROGRESSO` (que não muda) mais o que a fila move: `fila.resolvida`, `duvida.recategorizada` e a
+ * `decisao.sombra` ou `dono.resposta` que fecha uma `duvida.aberta`. Diário que não ordena ⇒ só a contagem por tipo.
+ */
+export function linhasDeProgresso(eventos: Evento[]): number {
+  if (!Array.isArray(eventos)) return 0;
+  const porTipo = eventos.filter((e) => TIPOS_DE_PROGRESSO.includes(e?.tipo) || ((e?.tipo === 'fila.resolvida' || e?.tipo === 'duvida.recategorizada') && valida(e))).length;
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return porTipo;
+    const v = visaoDe(evs);
+    const fechadores = new Set<Evento>();
+    for (const e of evs) {
+      if (e.tipo !== 'duvida.aberta' || !valida(e)) continue;
+      const id = idDe(e);
+      const desde = v.recat.get(id)?.pos ?? -1;
+      const ligadas = ligadasDoItem(v, id, desde).filter((l) => l.dec.categoria_errada !== true && quemSeFora(l.dec) === null);
+      const resposta = evs.find((x) => fechaPorResposta(x) === id);
+      const fecha = [...ligadas.map((l) => ({ e: l.e, pos: l.pos })), ...(resposta === undefined ? [] : [{ e: resposta, pos: v.porId.get(idDe(resposta))?.pos ?? 0 }])].sort((a, b) => a.pos - b.pos)[0];
+      if (fecha !== undefined) fechadores.add(fecha.e);
+    }
+    return porTipo + fechadores.size;
+  } catch { return porTipo; }
+}

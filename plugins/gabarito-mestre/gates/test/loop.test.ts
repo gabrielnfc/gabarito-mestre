@@ -2538,3 +2538,105 @@ test('replay-diarios-do-repo-igual (S6, obrigatório): nenhum `task.reaberta` de
   // medido (a Sombra mediu 16): nesta árvore há ao menos um diário lido; sem diário (clone limpo) o teste só confere a lista vazia
   if (entregas.length > 0) assert.ok(donosTotal > 0, 'diários lidos e nenhum reaberta.dono: a leitura não está pegando os eventos');
 });
+
+// ===================================================================================================================
+// GM-31 T3 (REQ-FIL-1): a fila segura a task citada (dúvida aberta, operação que falhou); ela e as que dependem dela esperam, o resto segue.
+// Mutações: test/mutacoes/gm31-t3.json (T3e, T3f, T3g).
+// ===================================================================================================================
+const HF = 'e'.repeat(64);
+const duvidaDe = (task: string, categoria = 'tecnica'): [TipoEvento, Record<string, unknown>] => ['duvida.aberta', { texto: 'qual o limite?', categoria, opcoes: ['sim', 'não'], task }];
+const operacaoFalhou = (comando: string, task: string): [TipoEvento, Record<string, unknown>] => ['operacao.falhou', { comando, motivo: 'rc 1', task }];
+const dadosDe = (acao: unknown): Record<string, unknown> => acao as Record<string, unknown>;
+
+test('segurada-nao-despacha: a task com dúvida aberta não sai (T3 fora, T4 sai); a de outra categoria também segura', () => {
+  const p = planoR(T('T3', []), T('T4', []));
+  assert.deepEqual(proximaAcaoNucleo(p, diarioT(duvidaDe('T3')), sinais()), { tipo: 'despachar', itens: [{ task: 'T4', papel: 'implementador' }] });
+  assert.deepEqual(proximaAcaoNucleo(p, diarioT(duvidaDe('T3', 'regra_negocio')), sinais()), { tipo: 'despachar', itens: [{ task: 'T4', papel: 'implementador' }] });
+  assert.deepEqual(proximaAcaoNucleo(p, diarioT(operacaoFalhou('loop.mjs abrir T3', 'T3')), sinais()), { tipo: 'despachar', itens: [{ task: 'T4', papel: 'implementador' }] });
+  // sem a fila, as duas saem
+  assert.deepEqual(proximaAcaoNucleo(p, [], sinais()), { tipo: 'despachar', itens: [{ task: 'T3', papel: 'implementador' }, { task: 'T4', papel: 'implementador' }] });
+  // a dúvida respondida solta a task
+  const respondida = diarioT(duvidaDe('T3'), ['dono.resposta', { pergunta: 'loop:1', opcao: 1, rotulo: 'sim' }]);
+  assert.equal(dadosDe(proximaAcaoNucleo(p, respondida, sinais())).itens && (dadosDe(proximaAcaoNucleo(p, respondida, sinais())).itens as unknown[]).length, 2);
+});
+
+test('segurada-em-voo-termina: a task em voo segue até o fim, mas a concluída não ganha revisor nem a aprovada integra', () => {
+  const p = planoR(T('T3', []), T('T5', []));
+  // em voo (agente vivo): espera
+  assert.deepEqual(proximaAcaoNucleo(p, diarioT(ini('T3'), duvidaDe('T3'), ini('T5')), sinais({ vivos: 2 })), { tipo: 'esperar', motivo: 'agentes vivos' });
+  // o agente concluiu: sem revisor para a segurada; a livre ao lado sai
+  const concluida = diarioT(ini('T3'), duvidaDe('T3'), con('T3'));
+  assert.deepEqual(proximaAcaoNucleo(p, concluida, sinais()), { tipo: 'despachar', itens: [{ task: 'T5', papel: 'implementador' }] });
+  assert.deepEqual(proximaAcaoNucleo(planoR(T('T3', [])), concluida, sinais()), { tipo: 'esperar', motivo: 'fila' });
+  // aprovada e segurada por dúvida: não integra; por operação: também não é oferecida (o `integrar` repetido é o tratamento, pelo CLI)
+  const aprov = diarioT(...aprovada('T3'));
+  assert.deepEqual(proximaAcaoNucleo(planoR(T('T3', [])), [...aprov, ...diarioT(duvidaDe('T3')).map((e, i) => ({ ...e, seq: 100 + i }))], sinais()), { tipo: 'esperar', motivo: 'fila' });
+  assert.deepEqual(proximaAcaoNucleo(planoR(T('T3', [])), diarioT(...aprovada('T3'), operacaoFalhou('loop.mjs integrar T3', 'T3')), sinais()), { tipo: 'esperar', motivo: 'fila' });
+  assert.deepEqual(proximaAcaoNucleo(planoR(T('T3', [])), aprov, sinais()), { tipo: 'integrar', tasks: ['T3'] });
+  // a integrada não segura nada
+  assert.deepEqual(proximaAcao(planoR(T('T3', [])), diarioT(...pronta('T3'), duvidaDe('T3')), sinais()), { tipo: 'concluir' });
+});
+
+test('dependente-de-segurada-espera: direto, transitivo e pela operação do integrar; nunca nao_conseguiu', () => {
+  const direto = planoR(T('T3', []), T('T4', ['T3']));
+  assert.deepEqual(proximaAcaoNucleo(direto, diarioT(duvidaDe('T3')), sinais()), { tipo: 'esperar', motivo: 'fila' });
+  const transitivo = planoR(T('T3', []), T('T4', ['T3']), T('T5', ['T4']));
+  assert.deepEqual(proximaAcaoNucleo(transitivo, diarioT(duvidaDe('T3')), sinais()), { tipo: 'esperar', motivo: 'fila' });
+  assert.deepEqual(proximaAcaoNucleo(transitivo, diarioT(duvidaDe('T3', 'custo')), sinais()), { tipo: 'esperar', motivo: 'fila' });
+  const porOperacao = diarioT(...aprovada('T3'), operacaoFalhou('loop.mjs integrar T3', 'T3'));
+  assert.deepEqual(proximaAcaoNucleo(direto, porOperacao, sinais()), { tipo: 'esperar', motivo: 'fila' });
+  // a dependente segurada com a dependência integrada é ela a esperar
+  assert.deepEqual(proximaAcaoNucleo(direto, diarioT(...pronta('T3'), duvidaDe('T4')), sinais()), { tipo: 'esperar', motivo: 'fila' });
+});
+
+test('dependente-de-emenda-por-req-espera: emenda só por REQ na T3 com a T4 dependente espera a emenda, não vira nao_conseguiu (furo da 2.7.1)', () => {
+  const p = planoR(T('T3', [], ['REQ-A-1']), T('T4', ['T3'], ['REQ-B-1']));
+  assert.deepEqual(proximaAcaoNucleo(p, [prop(1, 'REQ-A-1')], sinais()), { tipo: 'esperar', motivo: 'emenda', propostas: [{ seq: 1, req: 'REQ-A-1' }] });
+  // segurada e congelada ao mesmo tempo: a fila é o motivo
+  assert.deepEqual(proximaAcaoNucleo(p, [...diarioT(duvidaDe('T3')), prop(1, 'REQ-A-1')], sinais()), { tipo: 'esperar', motivo: 'fila' });
+});
+
+test('so-seguradas-espera-fila: a task com dependente parada e a livre ao lado: a livre despacha', () => {
+  const p = planoR(T('T3', []), T('T4', ['T3']), T('T5', []));
+  assert.deepEqual(proximaAcaoNucleo(p, diarioT(duvidaDe('T3')), sinais()), { tipo: 'despachar', itens: [{ task: 'T5', papel: 'implementador' }] });
+  // a livre terminou: só resta o que espera a fila
+  assert.deepEqual(proximaAcaoNucleo(p, diarioT(duvidaDe('T3'), ...pronta('T5')), sinais()), { tipo: 'esperar', motivo: 'fila' });
+  // a fila não esconde task morta: a T5 iniciada sem agente vivo é reaberta, com a T3 segurada ao lado
+  assert.deepEqual(proximaAcaoNucleo(planoR(T('T3', []), T('T5', [])), diarioT(duvidaDe('T3'), ini('T5')), sinais()), { tipo: 'retomar', task: 'T5' });
+});
+
+test('pode-integrar-com-operacao-e-nao-com-duvida: a segurada por dúvida não integra; a por operação integra (repetir é o tratamento)', () => {
+  const p = planoR(T('T3', []));
+  const base = diarioT(...aprovada('T3'));
+  assert.equal(podeIntegrar(p, base, 'T3'), true);
+  assert.equal(podeIntegrar(p, [...base, ...diarioT(operacaoFalhou('loop.mjs integrar T3', 'T3')).map((e, i) => ({ ...e, seq: 100 + i }))], 'T3'), true);
+  assert.equal(podeIntegrar(p, [...base, ...diarioT(duvidaDe('T3')).map((e, i) => ({ ...e, seq: 100 + i }))], 'T3'), false);
+  const fechada = [...base, ...diarioT(duvidaDe('T3'), ['dono.resposta', { pergunta: 'loop:100', opcao: 1, rotulo: 'sim' }]).map((e, i) => ({ ...e, seq: 100 + i }))];
+  assert.equal(podeIntegrar(p, fechada, 'T3'), true, 'a dúvida respondida solta a task');
+});
+
+test('freio-sombra-falhou: 2 falhas da Sombra na pergunta do teto passam o teto ao dono e a oferta encerra; 1 falha, não; a falha do teto anterior não conta', () => {
+  const p = plano(['T3']);
+  const consulta = (item: string, h: string): [TipoEvento, Record<string, unknown>] => ['fila.consultada', { item, pergunta_hash: h }];
+  const falha = (h: string): [TipoEvento, Record<string, unknown>] => ['sombra.falhou', { pergunta_hash: h, motivo: 'sem resposta' }];
+  const duas = diario(...noTeto('T3'), consulta('s1:6', HF), falha(HF), consulta('s1:6', 'f'.repeat(64)), falha('f'.repeat(64)));
+  const f = freioDaLiberacao(p, duas, 'T3');
+  assert.equal(f.freio?.motivo, 'sombra_falhou');
+  assert.match(f.freio?.resumo ?? '', /Sombra falhou 2 vezes/);
+  assert.equal(sombraDecideOTeto(p, duas, 'T3', true), false, 'o teto vai ao dono: a oferta à Sombra encerra');
+  const uma = diario(...noTeto('T3'), consulta('s1:6', HF), falha(HF));
+  assert.equal(freioDaLiberacao(p, uma, 'T3').freio, null);
+  assert.equal(sombraDecideOTeto(p, uma, 'T3', true), true);
+  // um veredito novo no teto abre outro item: a falha do anterior não conta
+  const novo = diario(...noTeto('T3'), consulta('s1:6', HF), falha(HF), consulta('s1:6', 'f'.repeat(64)), falha('f'.repeat(64)), ver('T3', 'REPROVADO', 3, 1));
+  assert.equal(freioDaLiberacao(p, novo, 'T3').freio, null);
+});
+
+test('costura-dist-fila: o dist (o que Stop e mod importam) segura pelo mesmo núcleo e reexporta a contagem de progresso', async () => {
+  const dist = await import('../dist/loop.js');
+  assert.equal(typeof dist.linhasDeProgresso, 'function');
+  assert.deepEqual(dist.proximaAcao(planoR(T('T3', []), T('T4', [])), diarioT(duvidaDe('T3')), sinais()), { tipo: 'despachar', itens: [{ task: 'T4', papel: 'implementador' }] });
+  assert.equal(dist.linhasDeProgresso(diarioT(ini('T3'))), 1);
+  // TIPOS_DE_PROGRESSO não muda: a fila move linhas por fora dela
+  assert.deepEqual([...TIPOS_DE_PROGRESSO], [...TIPOS_DE_TASK, 'ci.resultado', 'spec.emendada', 'emenda.rejeitada', 'aprendizado', 'aprendizado.nada']);
+});

@@ -6,11 +6,14 @@
 // O mod carrega `dist/loop.js` como módulo de hook: só import relativo e, no fecho inteiro, nenhum módulo embutido do Node (por isso `plano.ts` normaliza caminho por conta própria).
 // A projeção das propostas abertas é UMA só, a de `emenda.ts`; `emenda.ts` importa `ordenar` daqui (ciclo medido nos runners).
 import { daAncora, escopoDaTask, fecharJulgamentos, projetarEmendas, rotuloDaAncora } from './emenda.js';
+import { FALHAS_DA_SOMBRA_MAX, falhasDoTeto, seguradas } from './fila.js';
 import { formaInvalida, MOTIVOS_REENTREGA, PAPEIS } from './formas.js';
 import { pendenciasAprendizado } from './pendencias.js';
                                                                                          
 
                                                                                          
+// GM-31 T3 (REQ-FIL-1): a contagem de progresso do Stop e do mod; `TIPOS_DE_PROGRESSO` não muda (testes fixam a lista), a fila move linhas por fora dela.
+export { linhasDeProgresso } from './fila.js';
 
 const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 /** Papéis de task do loop; a lista mora em `formas.ts` (a forma do aprendizado a usa e `loop.ts` já depende de `formas.ts` por `emenda.ts`). */
@@ -324,7 +327,8 @@ export function podeIntegrar(plano       , eventos          , id        )       
   const ord = ordenar(eventos);
   if (!ord.ok) return false;
   const proj = projetar(plano, ord.eventos);
-  return proj !== null && integravel(plano, proj.estados, id) && !tasksCongeladas(plano, eventos).has(id);
+  // GM-31 T3: a task segurada por dúvida não integra; a segurada por operação integra (repetir `integrar` é o tratamento)
+  return proj !== null && integravel(plano, proj.estados, id) && !tasksCongeladas(plano, eventos).has(id) && !seguradas(ord.eventos).porDuvida.has(id);
 }
 
 /** A9 (r13): dependente só despacha com a dependência integrada; `abrir` parte da integração, sem o código dela não há o que implementar. */
@@ -434,7 +438,10 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
   const ultimoDeTask = new Map                ();
   for (const e of ord.eventos) if (TIPOS_DE_TASK.includes(e.tipo) && typeof e.dados?.task === 'string') ultimoDeTask.set(e.dados.task          , e.tipo);
   const bloqueada = (id        )          => ultimoDeTask.get(id) === 'task.bloqueada';
-  const livre = (id        )          => !congeladas.has(id);
+  // GM-31 T3 (REQ-FIL-1): a fila segura a task citada por dúvida aberta ou operação que falhou; ela e as que dependem dela esperam, o resto segue
+  const sg = seguradas(ord.eventos);
+  const presas = new Set        ([...sg.porDuvida, ...sg.porOperacao]);
+  const livre = (id        )          => !congeladas.has(id) && !presas.has(id);
   const capacidade = Math.max(0, sinais.slots - sinais.vivos);
   const despachar = (itens                                  )           => ({ tipo: 'despachar', itens: itens.slice(0, capacidade) });
   // Congelada não ganha revisor, correção, integração nem despacho novo; em voo ela termina (a tabela segue aceitando o evento).
@@ -505,7 +512,10 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
   const faltam = ids.filter((id) => est(id).estado !== 'integrada' && !FORA.includes(est(id).estado));
   // REQ-HIG-1 D: nada mais a fazer além da task inválida (que não anda sozinha): para nomeando a task. Só aqui, depois de espera, retomada, teto e emenda.
   if (faltam.length === 0 && invalidas.size > 0) return { tipo: 'parar', motivo: 'nao_conseguiu', task: [...invalidas.keys()][0] };
-  if (faltam.every((id) => congeladas.has(id))) return esperaEmenda();
+  // GM-31 T3: parada = não integrada e segurada ou congelada; quem depende dela também espera. Nunca `nao_conseguiu` por isso.
+  const parada = (id        )          => de(estados, id) !== 'integrada' && (congeladas.has(id) || presas.has(id));
+  const espera = (id        )          => parada(id) || ancestrais(plano, id).some(parada);
+  if (faltam.every(espera)) return faltam.some((id) => presas.has(id)) ? { tipo: 'esperar', motivo: 'fila' } : esperaEmenda();
   // O que resta só espera a task inválida (dependentes dela): a causa é ela, não o dependente.
   if (invalidas.size > 0) return { tipo: 'parar', motivo: 'nao_conseguiu', task: [...invalidas.keys()][0] };
   // Sem agente vivo e sem próxima ação (ex.: task iniciada cujo agente morreu): para, nunca em silêncio.
@@ -680,7 +690,7 @@ function sombraRecusou(plano       , evs          , task        )          {
   return false;
 }
 
-                                                                                                                             
+                                                                                                                                               
 
 /**
  * Os freios da liberação pela Sombra, a regra ÚNICA do `liberar --origem sombra`, do `proxima` e do lote do dono (emendas 22 l.3 e 24 m.2), puros sobre o diário:
@@ -702,6 +712,10 @@ export function freioDaLiberacao(plano       , eventos          , task        ) 
   const semMediana = medT === null && medK === null;
   if (abordagens >= ABORDAGENS_MAX) {
     return { freio: { motivo: 'abordagens_esgotadas', resumo: `${abordagens} abordagens novas da Sombra e a task voltou ao teto sem convergir` }, semMediana };
+  }
+  // GM-31 T3: a Sombra falhou 2 vezes na pergunta deste teto: a oferta encerra e o teto vai ao dono (sombraDecideOTeto, lote, painel, Stop e mod leem este freio)
+  if (falhasDoTeto(evs, task) >= FALHAS_DA_SOMBRA_MAX) {
+    return { freio: { motivo: 'sombra_falhou', resumo: `a Sombra falhou ${FALHAS_DA_SOMBRA_MAX} vezes na pergunta desta liberação: só o dono decide` }, semMediana };
   }
   if (sombraRecusou(plano, evs, task)) {
     return { freio: { motivo: 'sombra_recusou', resumo: 'a Sombra recusou a liberação e não há veredito, reabertura nem emenda da task depois da recusa' }, semMediana };
