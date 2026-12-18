@@ -22,6 +22,7 @@ const ev = (tipo: string, dados: Record<string, unknown> = {}): Evento => ({
 const AUTO = '(automático)';
 const ORQ = '(anotado pelo orquestrador)';
 const VOCE = '(você)';
+const SOMBRA = '(Sombra)';
 
 // ── origemDe ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -43,6 +44,10 @@ test('origem-tabela-cada-tipo', () => {
     'task.herdada': null, 'pr.parcial': VOCE, // GM-23 T14 (S11)
     'task.bloqueada': AUTO, // GM-23 T5 (S17)
     'conversa.decidida': ORQ, 'despacho.negado': AUTO, 'contexto.base_alta': AUTO, // GM-26 T1 (REQ-TOK-1, REQ-POU-1)
+    // GM-31 T1 (REQ-FIL-1, REQ-SES-1, REQ-TOK-1): a fila, a vaga e o pico do subagent; o registro diz `orquestrador` ou `Sombra`, nunca `dono` (D14)
+    'duvida.aberta': ORQ, 'duvida.recategorizada': SOMBRA, 'fila.consultada': null, 'fila.resolvida': ORQ,
+    'operacao.falhou': AUTO, 'sombra.falhou': AUTO, 'subagent.contexto': AUTO,
+    'vaga.registrada': ORQ, 'vaga.recuperada': ORQ, 'vaga.assumida': ORQ, 'vaga.aberta': ORQ, 'vaga.fechada': ORQ,
   };
   assert.deepEqual(Object.keys(esperado).sort(), [...TIPOS_EVENTO].sort(), 'cada TipoEvento tem expectativa explícita');
   const dados: Record<string, Record<string, unknown>> = {
@@ -53,6 +58,10 @@ test('origem-tabela-cada-tipo', () => {
     'conversa.decidida': { nada: true },
     'despacho.negado': { task: 'T5' },
     'contexto.base_alta': { base: 140000, limite: 150000, janela: 200000 },
+    'duvida.aberta': { texto: 't', categoria: 'regra_negocio', opcoes: ['a', 'b'] },
+    'duvida.recategorizada': { duvida: 's1:1', pergunta_hash: H, categoria: 'tecnica' },
+    'fila.consultada': { item: 's1:1', pergunta_hash: H },
+    'fila.resolvida': { item: 's1:1', resultado: 'r' },
   };
   for (const tipo of TIPOS_EVENTO) {
     assert.equal(origemDe(ev(tipo, dados[tipo] ?? {})), esperado[tipo], tipo);
@@ -67,6 +76,21 @@ test('origem-gm26', () => {
   assert.equal(origemDe(ev('contexto.base_alta', { base: 1, limite: 2, janela: 3 })), AUTO);
   // vizinhos de prefixo continuam fora da tabela fechada
   for (const t of ['conversa.inventada', 'despacho.outro', 'contexto.outro', 'conversa', 'contexto']) assert.equal(origemDe(ev(t)), null, t);
+});
+
+// GM-31 T1: a origem dos 12 tipos novos, um a um, e nenhum deles aparece como `(você)` nem por prefixo.
+test('origem-gm31', () => {
+  for (const t of ['duvida.aberta', 'fila.resolvida', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada']) assert.equal(origemDe(ev(t)), ORQ, t);
+  assert.equal(origemDe(ev('duvida.recategorizada')), SOMBRA);
+  assert.equal(origemDe(ev('fila.consultada')), null);
+  for (const t of ['operacao.falhou', 'sombra.falhou', 'subagent.contexto']) assert.equal(origemDe(ev(t)), AUTO, t);
+  // o valor vem do tipo: dados com `origem: dono` não mudam nada
+  assert.equal(origemDe(ev('duvida.aberta', { origem: 'dono' })), ORQ);
+  assert.equal(origemDe(ev('duvida.recategorizada', { origem: 'dono' })), SOMBRA);
+  // nenhum é `(você)`: a tabela de origem de GM-31 não atribui nada ao dono
+  for (const t of TIPOS_EVENTO.filter((x) => /^(duvida\.|fila\.|operacao\.falhou|sombra\.falhou|subagent\.|vaga\.)/.test(x))) assert.notEqual(origemDe(ev(t)), VOCE, t);
+  // vizinhos de prefixo continuam fora da tabela fechada
+  for (const t of ['duvida', 'duvida.outra', 'fila.outra', 'vaga.outra', 'vaga', 'operacao.ok', 'subagent.outro', 'sombra.ok']) assert.equal(origemDe(ev(t)), null, t);
 });
 
 test('dono-mensagem-sem-origem', () => {

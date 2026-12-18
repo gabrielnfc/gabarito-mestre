@@ -185,7 +185,9 @@ export function tasksDoNegado(plano         , eventos         , negados         
  * Eventos que não são trabalho do loop: o próprio mod os grava a cada turno ou ao parar. `dono.mensagem` e os de aprendizado
  * também não, nem os três do GM-26 (`conversa.decidida`, `despacho.negado`, `contexto.base_alta`: registro e estado, não trabalho; sem eles gravar o registro depois de `loop.parar` desfaria a parada), nem os do painel (GM-14: `fato.medido`, `nota`, `dono.resposta`, `diario.recusa` do canário; o mod mede a cada turno): sem eles `jaParou` virava `false` depois de fechar a pendência `parar` e o mod regravava `loop.parar` (ciclo parar ⇄ aprender).
  */
-const SEM_PROGRESSO                    = ['custo.medicao', 'loop.parar', 'dono.mensagem', 'aprendizado', 'aprendizado.nada', 'fato.medido', 'nota', 'dono.resposta', 'diario.recusa', 'conversa.decidida', 'despacho.negado', 'contexto.base_alta'];
+const SEM_PROGRESSO                    = ['custo.medicao', 'loop.parar', 'dono.mensagem', 'aprendizado', 'aprendizado.nada', 'fato.medido', 'nota', 'dono.resposta', 'diario.recusa', 'conversa.decidida', 'despacho.negado', 'contexto.base_alta',
+  // GM-31 T1: a fila, a vaga e o pico do subagent são registro (`duvida.aberta`, `fila.consultada`, `operacao.falhou`, `sombra.falhou`, `subagent.contexto`, `vaga.*`); `fila.resolvida` e `duvida.recategorizada` fecham e movem item: são progresso
+  'duvida.aberta', 'fila.consultada', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada'];
 
 /** Quantos eventos de progresso o diário tem; muda quando algo novo acontece. Não-lista ⇒ -1 (constante: conta como encalhe). */
 export function marcaDeProgresso(eventos         )         {

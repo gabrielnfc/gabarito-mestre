@@ -5,12 +5,13 @@
  * (`nucleoMaxBytes`) é ignorada. `contexto` que existe mas não é objeto ⇒ padrão com aviso (corrompido ≠ ausente). Nunca lança.
  */
 
-                                                                                                                     
+/** `aviso_subagent` (GM-31 T1, REQ-TOK-1): contexto do implementador acima do qual o pico gera aviso. O subagent não pousa; a medição guia o corte da task no plano seguinte. */
+                                                                                                                                             
 
-/** Números de partida (REQ-POU-1): 200 mil de limite, 40 mil de folga, 60 mil de margem e 75 % da janela. */
-export const CONTEXTO_PADRAO                 = Object.freeze({ max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75 });
+/** Números de partida (REQ-POU-1): 200 mil de limite, 40 mil de folga, 60 mil de margem, 75 % da janela e 250 mil de aviso do subagent (GM-31). */
+export const CONTEXTO_PADRAO                 = Object.freeze({ max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75, aviso_subagent: 250_000 });
 
-const CHAVES                                    = ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct'];
+const CHAVES                                    = ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct', 'aviso_subagent'];
 
 /** Inteiro ≥ 1; `teto_janela_pct` também ≤ 100. */
 function valido(nome                      , v         )              {
@@ -27,6 +28,11 @@ export function lerConfigContexto(cfg         )                                 
     return { config, avisos };
   }
   const o = cfg                           ;
+  // GM-31 T1: a config INTEIRA onde devia vir o valor de `contexto` (chave `contexto` dentro dela) nunca é lida calada: vale o padrão, com aviso
+  if (Object.hasOwn(o, 'contexto')) {
+    avisos.push(`contexto inválido: recebi a config inteira, esperado o valor da chave contexto; vale o padrão (${JSON.stringify(CONTEXTO_PADRAO)})`);
+    return { config, avisos };
+  }
   for (const nome of CHAVES) {
     if (!Object.hasOwn(o, nome)) continue;
     const v = o[nome];

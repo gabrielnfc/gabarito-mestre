@@ -437,14 +437,16 @@ test('skill-base-alta: `parar contexto_base_alto` mostra a `saida` ao dono, task
   assert.doesNotMatch(t, /contexto ≥ `x` sem pouso/);
 });
 
-test('adocao-tabela-contexto-bate-com-o-padrao: as 4 chaves `contexto.*` da adocao.md e do CHANGELOG [2.7.1] têm o padrão do código (GM-26 T10, REQ-TOK-1)', () => {
+test('adocao-tabela-contexto-bate-com-o-padrao: as 5 chaves `contexto.*` da adocao.md têm o padrão do código e o CHANGELOG [2.7.1] só as 4 antigas (GM-26 T10, GM-31 T1, REQ-TOK-1)', () => {
   const adocao = readFileSync(join(PLUGIN, 'reference/adocao.md'), 'utf8');
   const changelog = readFileSync(join(PLUGIN, '..', '..', 'CHANGELOG.md'), 'utf8');
   const sec = changelog.slice(changelog.indexOf('## [2.7.1]'), changelog.indexOf('## [2.7.0]'));
-  assert.deepEqual(Object.keys(CONTEXTO_PADRAO), ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct']);
+  assert.deepEqual(Object.keys(CONTEXTO_PADRAO), ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct', 'aviso_subagent']);
   for (const [k, v] of Object.entries(CONTEXTO_PADRAO)) {
     assert.match(adocao, new RegExp(`^\\| \`contexto\\.${k}\` \\| ${v} \\|`, 'm'), `adocao.md: contexto.${k} ${v}`);
-    assert.match(sec, new RegExp(`\`contexto\\.${k}\` ${v}`), `CHANGELOG [2.7.1]: contexto.${k} ${v}`);
+    // a seção publicada [2.7.1] não muda (só as 4 antigas); a chave nova entra na [2.7.2] (T13)
+    if (k === 'aviso_subagent') assert.doesNotMatch(sec, /contexto\.aviso_subagent/, 'CHANGELOG [2.7.1] não cita a chave nova');
+    else assert.match(sec, new RegExp(`\`contexto\\.${k}\` ${v}`), `CHANGELOG [2.7.1]: contexto.${k} ${v}`);
   }
   assert.match(adocao, /63,7 mil tokens com os conectores da conta e 38,2 mil com `--strict-mcp-config`/);
   assert.match(sec, /lidas? de `origin\/HEAD`|Só vale a config de `origin\/HEAD`/);
@@ -453,6 +455,21 @@ test('adocao-tabela-contexto-bate-com-o-padrao: as 4 chaves `contexto.*` da adoc
 });
 
 test('skill-loop-nao-cresce', () => assert.ok(Buffer.byteLength(lerSkill()) <= 20_945)); // F15: tamanho na 2.7.0
+
+// GM-31 T1 (REQ-FIL-1): a skill ganhou o caso `resolver` e entregou o resto a `fila-e-vaga.md`, na pasta dela; o limite de 80 linhas e de bytes vale.
+test('skill-loop-resolver-remete-a-fila-e-vaga: o bullet `resolver` cita o arquivo da pasta da skill, que guarda a frase do `sombra_recusou`; a skill segue em 80 linhas', () => {
+  const t = lerSkill();
+  assert.ok(t.split('\n').length <= 81, `SKILL.md tem ${t.split('\n').length - 1} linhas (limite 80)`);
+  const linha = t.split('\n').find((l) => l.startsWith('   - `resolver` (`itens[]`, `junto`)'));
+  assert.ok(linha !== undefined, 'a skill não ensina o `resolver`');
+  assert.match(linha, /trate cada item pelo `comando` dele e, no mesmo turno, siga `junto`/);
+  assert.match(linha, /`sombra_recusou`: `fila-e-vaga\.md`, na pasta desta skill\./);
+  const anexo = readFileSync(join(PLUGIN, 'skills/gabarito-loop/fila-e-vaga.md'), 'utf8');
+  const frase = '`sombra_recusou`: a Sombra já recusou a liberação desta task e nada mudou depois (nenhum veredito, reabertura nem emenda da task): só um fato novo reabre a pergunta; até lá a task é do dono.';
+  assert.ok(anexo.includes(frase), 'a frase inteira foi para o arquivo da pasta');
+  assert.ok(!t.includes('a Sombra já recusou a liberação desta task'), 'e saiu da skill');
+  assert.match(t, /Recusa \(`libera_teto_desligado`.*`sombra_nao_liberou`\) nada grava: escale ao dono\. 2 abordagens novas/);
+});
 
 test('skill-loop-despacha-so-por-proxima-com-aprendizados: só os itens de proxima; aprendizados colados no brief com o limite declarado', () => {
   const t = lerSkill();
