@@ -1686,6 +1686,14 @@ const COMPOE_A_BASE = 'prompt do sistema, conectores da conta (cerca de 25 mil t
 const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao'];
 
 /**
+ * GM-26 T8 (REQ-POU-1, REQ-TOK-1): a regra única de quem anda com a base alta em `parar`: dos itens de um `despachar`, só revisor e correção (o que já está em andamento termina);
+ * task nova espera. Pura. É a que `acaoDoContexto` (o `proxima`) e o Stop usam; nenhuma tem cópia.
+ */
+export function itensComBaseAlta(itens) {
+  return (Array.isArray(itens) ? itens : []).filter((i) => PAPEIS_COM_BASE_ALTA.includes(i?.papel));
+}
+
+/**
  * GM-26 T5 (REQ-POU-1): a ação do núcleo vista pelo contexto da sessão.
  *  - `pousar` com conversa suja sem `conversa.decidida` ⇒ `{pousar, antes: 'decidido'}` (o registro vem antes do `/clear`);
  *  - base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): `despachar` fica só com revisor e correção (o que já está em andamento termina); sem nenhum,
@@ -1696,7 +1704,7 @@ function acaoDoContexto(acao, ctx) {
   if (acao.tipo === 'pousar' && ctx.exigeDecidida) return { tipo: 'pousar', antes: 'decidido' };
   const b = ctx.baseAlta;
   if (b === null || b.situacao !== 'parar' || acao.tipo !== 'despachar') return acao;
-  const itens = acao.itens.filter((i) => PAPEIS_COM_BASE_ALTA.includes(i.papel));
+  const itens = itensComBaseAlta(acao.itens);
   if (itens.length > 0) return { ...acao, itens };
   return { tipo: 'parar', motivo: 'contexto_base_alto', base: b.base, limite: b.limite, janela: b.janela, compoe: COMPOE_A_BASE, saida: textoBaseAlta(b, ctx.config) };
 }

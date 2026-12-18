@@ -52,7 +52,6 @@ const PENDENCIAS_NO_MOTIVO = 6;
 const COMANDO_APRENDIZADO = 'Feche com `loop.mjs aprendizado <E|A> D --regra <t> --entra-em <a> --gatilho <sessao:seq> --eventos <sessao:seq>` (D também aceita `--fonte <arquivo> --numero <n>`, arquivo versionado, no lugar de --eventos), `loop.mjs aprendizado <E|A> M --regra <t> --entra-em <a> --gatilho <sessao:seq>` (M não leva evidência) ou `loop.mjs aprendizado nada --gatilho <sessao:seq> --motivo <t>`.';
 /** GM-23 REQ-DOC-2 (T0, DOC-2): 1 linha, só o que foi medido com plugin em `--plugin-dir`; a busca do nome no debug ainda é hipótese. */
 const COMO_LIGAR_O_MOD = 'Para ligar o mod: tire `disableAllHooks` e `allowManagedHooksOnly` das settings, saia de `--bare` e `--safe-mode`, reabra o CLI depois de instalar ou atualizar e confira com `claude --debug` (procure `hooks module gabarito-mestre`; a busca ainda não foi medida com o mod instalado).';
-const PAPEIS_COM_BASE_ALTA = ['revisor', 'correcao']; // o que ainda anda com a base em `parar`: a mesma lista do `proxima` (loop.mjs, `acaoDoContexto`)
 const PAPEL = { implementador: 'implementador', revisor: 'revisor', correcao: 'correção' };
 const MOTIVO = {
   teto_rodadas: 'teto de rodadas de review',
@@ -572,12 +571,15 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   let pendente = false;
   let soAceito = false; // GM-23 T2: pendente só porque o `pousar` foi aceito sem mod (nenhum pedido de /clear medido, D-P13)
   // GM-26 T8 (REQ-TOK-1, REQ-POU-1): o contexto da sessão vem da MESMA leitura do `loop.mjs` (`contextoDaSessao`: limite em tokens, base, conversa suja, base alta); o Stop não lê o arquivo cru.
-  // Sem a leitura (módulo ausente, erro) vale o neutro: sem teto, sem conversa suja, sem base alta; o Stop nunca prende a sessão por falha própria.
-  let ctxSessao = { percent: null, x: xTeto, exigeDecidida: false, baseAlta: null, leituras: [], config: null };
+  // Import ou leitura que falha NUNCA vira estado neutro calado (o `carregar` faz o mesmo com dist/*): o Stop avisa a causa e não pede despacho (sem o contexto não se sabe se está no teto).
+  let ctxSessao;
+  let loopMjs;
   try {
-    const { contextoDaSessao } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
-    ctxSessao = contextoDaSessao(raiz, sessaoAtual, eventos, Date.now(), xTeto);
-  } catch { /* o neutro acima */ }
+    loopMjs = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
+    ctxSessao = loopMjs.contextoDaSessao(raiz, sessaoAtual, eventos, Date.now(), xTeto);
+  } catch (e) {
+    return aviso(`Loop: scripts/loop.mjs ausente ou inválido (${curto(e?.code ?? e?.name ?? 'erro', 60)}); o contexto da conversa não foi conferido e nada foi decidido`);
+  }
   try {
     medicao = { x: xTeto, agoraMs: Date.now(), sessaoAtual, leituras: ctxSessao.leituras };
     // GM-15 T35 (r.12, r.9): a regra única `pedidoDeClear` (dist/pouso.js): sem leitura própria não há pedido de /clear (D-P13); o adiado segue pendente.
@@ -612,8 +614,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     if (dpc.ok) {
       // A leitura é a do `proxima` (`leiturasOutras` do loop.mjs, `lerDiarioEstrito`): hash quebrado ⇒ ilegível ⇒ segura (falha fechada).
       try {
-        const { leiturasOutras } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop.mjs')).href);
-        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, leiturasOutras(raiz, plano), []);
+        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, loopMjs.leiturasOutras(raiz, plano), []);
       } catch { /* falha aberta deliberada do Stop: erro interno não bloqueia a sessão; a ação de sempre */ }
     }
   }
@@ -663,7 +664,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   // GM-26 T8 (REQ-POU-1): base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): só task nova espera; revisor e correção seguem (a regra de papéis do `proxima`).
   // Sem eles, o Stop avisa (nunca `block`: não há o que o agente faça agora) com o texto ÚNICO `textoBaseAlta`, o mesmo do `proxima` e do `iniciar`.
   if (acao.tipo === 'despachar' && ctxSessao.baseAlta?.situacao === 'parar') {
-    const itens = acao.itens.filter((i) => PAPEIS_COM_BASE_ALTA.includes(i?.papel));
+    const itens = loopMjs.itensComBaseAlta(acao.itens); // a MESMA regra do `proxima` (loop.mjs, uma função só)
     if (itens.length === 0) {
       const dlc = await carregar('limite-contexto');
       const motivo = dlc.ok && ctxSessao.config !== null ? dlc.mod.textoBaseAlta(ctxSessao.baseAlta, ctxSessao.config) : 'a base da conversa é alta demais para o limite';

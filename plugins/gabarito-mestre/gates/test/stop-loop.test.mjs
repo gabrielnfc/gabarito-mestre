@@ -2892,6 +2892,29 @@ test('stop-base-alta-cobra-revisor (REQ-POU-1): com a base em parar, o revisor q
   bloqueia(stop(raiz), /T1 \(revisor\)/);
 });
 
+test('stop-import-do-loop-quebrado-avisa-a-causa (MAJOR 1 da T8): sem o loop.mjs o Stop avisa a causa e nunca pede despacho', () => {
+  const raiz = repo();
+  plano(raiz);
+  const script = copiaSemDist(false, readdirSync(join(GATES, 'dist')));
+  const r = stop(raiz, {}, { script });
+  assert.equal(r.json?.decision, undefined, `não pede despacho: ${JSON.stringify(r.json)}`);
+  avisa(r, /loop\.mjs/);
+  assert.match(r.json.systemMessage, /contexto|limite|teto/i);
+});
+
+test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra o teto com 1 casa, vindo do limite em tokens', () => {
+  const raiz = repo();
+  plano(raiz);
+  comOnboarding(raiz);
+  sinalLoop(raiz);
+  // janela de 700 mil: o limite de 200 mil tokens é 28,571… % da janela
+  contextoTokens(raiz, 'S1', { tokens: 210_000, janela: 700_000, percent: 30 });
+  conversaRegistrada(raiz);
+  const r = stop(raiz);
+  avisa(r, /é hora de limpar/);
+  assert.match(r.json.systemMessage, /\(teto 28\.6 %\)/, r.json.systemMessage);
+});
+
 /**
  * A MESMA entrada pelo `proxima` real e pelo Stop real, uma linha por estado da tabela do plano: a decisão de um é a do outro (a regra mora em `contextoDaSessao`, `loop.mjs`).
  * Sai do `proxima`: parar `contexto_base_alto` ⇒ o Stop avisa a base alta; `pousar` (a leitura está no limite), ou despachar sem revisor com leitura no limite ⇒ o Stop avisa o teto; qualquer outro ⇒ o Stop cobra.
@@ -2914,6 +2937,7 @@ test('stop-base-alta-cobra-revisor (REQ-POU-1): com a base em parar, o revisor q
     ['aguardando com 400 mil', (a) => gravarContextoAmb(a, 'S1', { percent: undefined, tokens: 400_000, janela: M, aguardando: true }), 'cobra'],
     ['base 107 mil acima do limite, sem veredito', (a) => { gravarContextoAmb(a, 'S1', { percent: 80, tokens: 160_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 107_000, 200_000); }, 'cobra'],
     ['base alta repetida, só implementador', (a) => { baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'base_alta'],
+    ['base alta repetida, com correção pendente', (a) => { concluir(a); mkdirSync(join(a.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito'), { recursive: true }); writeFileSync(join(a.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n'); for (const x of [['iniciar', 'T1', 'revisor'], ['veredito', 'T1', 'REPROVADO', '1', '0', '1']]) { const r = a.cli(x); assert.equal(r.rc, 0, `${x.join(' ')} ${r.out}${r.err}`); } baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'cobra'],
     ['base alta repetida, com revisor pendente', (a) => { concluir(a); baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'cobra'],
   ];
   for (const [nome, monta, esperado] of LINHAS) {
