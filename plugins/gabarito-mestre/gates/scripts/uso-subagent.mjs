@@ -15,6 +15,11 @@
  * GM-11 T9: `dados` ganha `modelo` (último `message.model` real do transcript; `<synthetic>` e vazio não valem; nenhum ⇒ `null`,
  * a chave nunca falta) e, quando o `agent_type` é de um papel do gabarito, `papel`. `agente` segue `subagent:<id>`: o dedupe não muda.
  *
+ * GM-31 T12 (REQ-TOK-1): o implementador cujo PICO de contexto (maior `input + cache_read + cache_creation` de uma mensagem) passa de
+ * `contexto.aviso_subagent` (origin/HEAD, `lerContextoDeOrigin`, padrão 250 mil) ganha 1 `subagent.contexto {papel, pico, limite, task?}`;
+ * `task` só com exatamente 1 task em voo no diário. Vale mesmo quando o mod já mediu o custo. Transcript acima do teto de leitura pode
+ * subestimar o pico (limite declarado). Leitura que falha não grava nada.
+ *
  * Ignora: `agent_type` vazio ou ausente (S7 P2: 25 de 28 disparos são forks do motor), `agent_id`/`session_id` fora
  * do padrão, repositório sem `.harness` ou sem a pasta da entrega (não cria diretório), agente que já tem
  * `custo.medicao` no diário (do mod ou de um disparo anterior deste hook: idempotente por `agent_id`).
@@ -23,6 +28,7 @@ import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, re
 import { join, resolve, sep } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { dirConfigClaude } from '../lib/config-claude.mjs';
+import { lerConfigOrigin } from '../lib/config.mjs';
 import { git, raizPorFs } from '../lib/git.mjs';
 
 export const PASSO_MS = 40;
@@ -171,8 +177,14 @@ export function somarUso(caminho, { dormir: dorme = dormir } = {}) {
     anterior = r.tamanho;
   }
   if (porId.size === 0) return null;
-  const soma = { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_creation: 0, mensagens: porId.size, parcial, leituras, modelo };
-  for (const u of porId.values()) for (const [, para] of CAMPOS) soma[para] += u[para] ?? 0;
+  const soma = { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_creation: 0, mensagens: porId.size, parcial, leituras, modelo, pico: 0 };
+  let pico = 0;
+  for (const u of porId.values()) {
+    for (const [, para] of CAMPOS) soma[para] += u[para] ?? 0;
+    const contexto = (u.input_tokens ?? 0) + (u.cache_read ?? 0) + (u.cache_creation ?? 0);
+    pico = Math.max(pico, contexto);
+  }
+  soma.pico = pico;
   return soma;
 }
 
@@ -194,6 +206,26 @@ function pastaEntrega(raiz, diario) {
   return diario.dirEntrega(raiz, pbi);
 }
 
+/** A task única em voo no diário (qualquer papel), ou `null` com 0, 2 ou mais, ou diário que não projeta. Nunca lança. */
+async function taskEmVoo(dir, diario) {
+  try {
+    const loop = await import('../dist/loop.js');
+    const o = loop.ordenar(diario.ler(dir));
+    if (!o.ok) return null;
+    const ids = new Set();
+    for (const ev of o.eventos) {
+      const t = loop.TIPOS_DE_TASK.includes(ev.tipo) ? ev.dados?.task : undefined;
+      if (typeof t === 'string') ids.add(t);
+    }
+    const r = loop.estadosPorTask([...ids], o.eventos, true);
+    if (!r.ok) return null;
+    const voo = [...r.estados].filter(([, est]) => loop.EM_VOO.includes(est.estado)).map(([id]) => id);
+    return voo.length === 1 ? voo[0] : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const e = lerStdin();
   if (e === null) return;
@@ -209,26 +241,32 @@ async function main() {
   if (!existsSync(dir)) return;
 
   const agente = `subagent:${e.agent_id}`;
+  const papel = papelDoAgente(e.agent_type);
   const jaMedido = () => diario.ler(dir).some((ev) => ev?.tipo === 'custo.medicao' && ev.agente === agente);
-  if (jaMedido()) return;
+  const jaAvisado = () => diario.ler(dir).some((ev) => ev?.tipo === 'subagent.contexto' && ev.agente === agente);
+  const mede = !jaMedido();
+  const avisa = papel === 'implementador' && !jaAvisado();
+  if (!mede && !avisa) return;
 
   const soma = somarUso(e.agent_transcript_path);
   if (soma === null) return;
-  const { parcial, leituras: _l, modelo, ...numeros } = soma;
-  const papel = papelDoAgente(e.agent_type);
+  const { parcial, leituras: _l, modelo, pico, ...numeros } = soma;
   const dadosBase = { ...numeros, modelo, ...(papel === null ? {} : { papel }) };
-  if (jaMedido()) return;
 
   let autor = 'desconhecido';
   try { autor = git(['config', 'user.email'], raiz) || autor; } catch { /* sem user.email */ }
-  diario.append(dir, e.session_id, {
-    ts: new Date().toISOString(),
-    autor,
-    sessao: e.session_id,
-    agente,
-    tipo: 'custo.medicao',
-    dados: parcial ? { ...dadosBase, parcial: true } : dadosBase,
-  });
+  const base = () => ({ ts: new Date().toISOString(), autor, sessao: e.session_id, agente });
+  if (mede && !jaMedido()) {
+    diario.append(dir, e.session_id, { ...base(), tipo: 'custo.medicao', dados: parcial ? { ...dadosBase, parcial: true } : dadosBase });
+  }
+  if (avisa && !jaAvisado()) {
+    const limites = await import('../dist/limite-contexto.js');
+    const limite = limites.lerContextoDeOrigin(lerConfigOrigin(raiz)).config.aviso_subagent;
+    if (pico > limite) {
+      const task = await taskEmVoo(dir, diario);
+      diario.append(dir, e.session_id, { ...base(), tipo: 'subagent.contexto', dados: { papel, pico, limite, ...(task === null ? {} : { task }) } });
+    }
+  }
 }
 
 if (ehEntrypoint(import.meta.url)) {

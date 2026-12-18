@@ -653,3 +653,123 @@ test('subagent-outra-conta-sem-installed-plugins-recusa: sem env e sem installed
   assert.equal(r.status, 0);
   assert.equal(medicoes(c).length, 0);
 });
+
+// ── GM-31 T12 (REQ-TOK-1): o pico de contexto do implementador ─────────────────────────────────────────────────────────────────────────
+// MUTAÇÕES (scripts/uso-subagent.mjs): T12a soma em vez de pico ⇒ `pico-acima-grava-evento`; T12b `>=` no limite ⇒ `pico-acima-grava-evento`.
+
+const contextos = (c) => eventos(c).filter((e) => e.tipo === 'subagent.contexto');
+/** Mensagem cujo contexto (input + cache_read + cache_creation) é exatamente `n`. */
+const comContexto = (id, n) => msg(id, U(n - 150000, 7, 100000, 50000));
+const diarioDe = async () => import(pathToFileURL(join(AQUI, '..', 'dist', 'diario.js')).href);
+let relogio = 0;
+async function taskEvento(c, tipo, task, papel = 'implementador') {
+  const { append } = await diarioDe();
+  const ts = new Date(Date.now() + (relogio += 1000)).toISOString();
+  const r = append(c.dir, 'regente-1', { ts, autor: 'orq', sessao: 'regente-1', tipo, dados: { task, ...(tipo === 'task.iniciada' ? { papel } : {}) } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+}
+
+test('pico-acima-grava-evento: só implementador; 250.000 não grava, 250.001 grava, 1 por agente; é o maior contexto, não a soma', () => {
+  const c = cenario();
+  const p = transcript(c, [comContexto('m1', 250000)]);
+  assert.equal(rodar(c, { agent_transcript_path: p }).status, 0);
+  assert.equal(contextos(c).length, 0, 'no limite exato não avisa');
+  // duas mensagens de 160 mil: a soma passa de 250 mil, o pico não
+  const q = transcript(c, [comContexto('a1', 160000), comContexto('a2', 160000)], 'agent-b2.jsonl');
+  assert.equal(rodar(c, { agent_transcript_path: q, agent_id: 'b2' }).status, 0);
+  assert.equal(contextos(c).length, 0, 'a soma não é o pico');
+  // 250.001 grava, 1 só por agente
+  const r = transcript(c, [comContexto('x1', 100000), comContexto('x2', 250001)], 'agent-c3.jsonl');
+  for (let i = 0; i < 3; i++) assert.equal(rodar(c, { agent_transcript_path: r, agent_id: 'c3' }).status, 0);
+  const [ev, ...resto] = contextos(c);
+  assert.equal(resto.length, 0);
+  assert.equal(ev.agente, 'subagent:c3');
+  assert.equal(ev.sessao, 'sess-1');
+  assert.deepEqual(ev.dados, { papel: 'implementador', pico: 250001, limite: 250000 });
+  // só implementador: revisor e sombra com pico alto não gravam
+  const s = transcript(c, [comContexto('y1', 400000)], 'agent-d4.jsonl');
+  for (const [id, tipo] of [['d4', 'gabarito-mestre:gabarito-revisor'], ['d5', 'gabarito-sombra']]) {
+    assert.equal(rodar(c, { agent_transcript_path: s, agent_id: id, agent_type: tipo }).status, 0);
+  }
+  assert.equal(contextos(c).length, 1);
+});
+
+test('pico-usa-o-limite-da-config-de-origin: contexto.aviso_subagent de origin/HEAD vale no lugar de 250 mil', () => {
+  const c = cenario();
+  writeFileSync(join(c.repo, 'harness.config.json'), JSON.stringify({ contexto: { aviso_subagent: 1000 } }));
+  const g = (...a) => spawnSync('git', a, { cwd: c.repo, encoding: 'utf8' });
+  g('add', 'harness.config.json');
+  g('commit', '-q', '-m', 'cfg');
+  g('update-ref', ['refs', 'remotes', 'origin', 'HEAD'].join('/'), 'HEAD');
+  const p = transcript(c, [comContexto('m1', 150001)]);
+  assert.equal(rodar(c, { agent_transcript_path: p }).status, 0);
+  assert.deepEqual(contextos(c).map((e) => e.dados), [{ papel: 'implementador', pico: 150001, limite: 1000 }]);
+});
+
+test('pico-grava-mesmo-com-custo-do-mod: o custo.medicao do mod não cala o aviso, e o custo não é regravado', async () => {
+  const c = cenario();
+  const { append } = await diarioDe();
+  assert.equal(append(c.dir, 'outra-sessao', {
+    ts: new Date().toISOString(), autor: 'mod', sessao: 'outra-sessao', agente: 'subagent:a1', tipo: 'custo.medicao',
+    dados: { input_tokens: 1, output_tokens: 1, cache_read: 0 },
+  }).ok, true);
+  const p = transcript(c, [comContexto('m1', 300000)]);
+  assert.equal(rodar(c, { agent_transcript_path: p }).status, 0);
+  assert.equal(medicoes(c).length, 1);
+  assert.equal(medicoes(c)[0].autor, 'mod');
+  assert.equal(contextos(c).length, 1);
+  assert.equal(contextos(c)[0].dados.pico, 300000);
+  assert.equal(rodar(c, { agent_transcript_path: p }).status, 0);
+  assert.equal(contextos(c).length, 1, 'idempotente');
+});
+
+test('pico-com-uma-task-em-voo-cita-a-task: só a que está em voo; a concluída não conta', async () => {
+  const c = cenario();
+  await taskEvento(c, 'task.iniciada', 'T2');
+  await taskEvento(c, 'task.concluida', 'T2');
+  await taskEvento(c, 'task.iniciada', 'T7');
+  const p = transcript(c, [comContexto('m1', 260000)]);
+  assert.equal(rodar(c, { agent_transcript_path: p }).status, 0);
+  assert.deepEqual(contextos(c).map((e) => e.dados), [{ papel: 'implementador', pico: 260000, limite: 250000, task: 'T7' }]);
+});
+
+test('pico-com-duas-em-voo-sem-task: ambíguo não adivinha; a chave task nem existe', async () => {
+  const c = cenario();
+  await taskEvento(c, 'task.iniciada', 'T3');
+  await taskEvento(c, 'task.iniciada', 'T4');
+  const p = transcript(c, [comContexto('m1', 260000)]);
+  assert.equal(rodar(c, { agent_transcript_path: p }).status, 0);
+  assert.equal(contextos(c).length, 1);
+  assert.deepEqual(Object.keys(contextos(c)[0].dados).sort(), ['limite', 'papel', 'pico']);
+});
+
+test('custo-medicao-igual: os campos do custo.medicao de hoje não mudam, com pico alto ou baixo', () => {
+  for (const n of [1000, 300000]) {
+    const c = cenario();
+    const p = transcript(c, [msg('m1', U(n, 5, 100, 20))]);
+    assert.equal(rodar(c, { agent_transcript_path: p }).status, 0);
+    const [m] = medicoes(c);
+    assert.deepEqual(Object.keys(m.dados).sort(), ['cache_creation', 'cache_read', 'input_tokens', 'mensagens', 'modelo', 'output_tokens', 'papel']);
+    assert.deepEqual({ i: m.dados.input_tokens, cr: m.dados.cache_read, cc: m.dados.cache_creation, p: m.dados.papel }, { i: n, cr: 100, cc: 20, p: 'implementador' });
+  }
+});
+
+test('hook-sempre-sai-0: pico alto com transcript ausente, stdin torto ou diário sem entrega sai 0, sem saída e sem evento inventado', () => {
+  const c = cenario();
+  const sem = rodar(c, { agent_transcript_path: join(c.projetos, 'nao-existe.jsonl') });
+  assert.equal(sem.status, 0);
+  assert.equal(sem.stdout + sem.stderr, '');
+  assert.equal(eventos(c).length, 0);
+  assert.equal(rodar(c, {}, { stdin: '{torto' }).status, 0);
+  const d = cenario({ entrega: false });
+  const p = transcript(d, [comContexto('m1', 300000)]);
+  const r = rodar(d, { agent_transcript_path: p });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout + r.stderr, '');
+  assert.equal(existsSync(d.dir), false);
+  const ok = cenario();
+  const q = transcript(ok, [comContexto('m1', 300000)]);
+  const rr = rodar(ok, { agent_transcript_path: q });
+  assert.equal(rr.status, 0);
+  assert.equal(rr.stdout + rr.stderr, '');
+});
