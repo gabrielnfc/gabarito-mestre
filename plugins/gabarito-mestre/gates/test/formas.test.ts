@@ -1091,6 +1091,10 @@ test('formas-gm31-recusa: por tipo, campo ausente, campo extra e valor fora do l
   for (const categoria of ['', 'dono', 'Tecnica', 7, null, 'duvida']) ruim('duvida.aberta', { ...d, categoria }, /categoria/);
   for (const opcoes of [['só uma'], ['a', 'b', 'c', 'd', 'e'], ['a', 'A'], ['a', ''], ['a', 'x'.repeat(61)], ['a', 'b\nc'], ['a', 'b\u2028c'], ['a', 'b\u0085c'], 'a|b', null]) ruim('duvida.aberta', { ...d, opcoes }, /opcoes/);
   for (const task of ['', 7, null, 'T 3', 'a/b']) ruim('duvida.aberta', { ...d, task }, /task/);
+  // `tecnica` sem `task` não tem âncora para a Sombra: recusada (ausente e `undefined` explícito); toda outra categoria aceita sem `task`
+  ruim('duvida.aberta', { texto: 'qual formato?', categoria: 'tecnica', opcoes: OPCOES }, /task/);
+  ruim('duvida.aberta', { texto: 'qual formato?', categoria: 'tecnica', opcoes: OPCOES, task: undefined }, /task/);
+  for (const categoria of CATEGORIAS.filter((c) => c !== 'tecnica')) ok('duvida.aberta', { texto: 'qual formato?', categoria, opcoes: OPCOES });
   // duvida.recategorizada
   const r = BONS['duvida.recategorizada'][0];
   for (const duvida of ['', 'sem-seq', 's1:0', 's1:x', 7]) ruim('duvida.recategorizada', { ...r, duvida }, /duvida/);
