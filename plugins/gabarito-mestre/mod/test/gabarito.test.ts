@@ -6241,3 +6241,55 @@ test('mod-base-alta-repetida-com-a-regra-fora-do-ar-avisa-a-causa-e-nao-limpa: o
   expect(m.est.clears).toBe(1)
   expect(m.toasts.filter((t) => /regra da base alta/.test(t))).toHaveLength(1)
 })
+
+// ---- GM-26 T10, ciclo 3 (review r2 MAJOR 1; emenda 12): o gate do Agent do mod segue a mesma regra do proxima com a base alta REPETIDA >= limite ----
+/** A regra do `loop.mjs` (`acaoDoContexto`) como o processo do mod a devolve: base >= limite, `pousar` vira o que o núcleo faria sem a leitura no limite (integrar; despachar só com revisor e correção) ou a parada. */
+const regraAcaoDoContexto = (q: any) => {
+  if (q.acao?.tipo !== 'pousar') return q.acao
+  const b = q.ctx?.baseAlta
+  if (!(b?.situacao === 'parar' && b.base >= b.limite)) return q.acao
+  const s = q.semTeto
+  if (s?.tipo === 'integrar') return s
+  const itens = s?.tipo === 'despachar' ? (s.itens ?? []).filter((i: any) => i.papel === 'revisor' || i.papel === 'correcao') : []
+  if (itens.length > 0) return { ...s, itens }
+  return { tipo: 'parar', motivo: 'contexto_base_alto', base: b.base, limite: b.limite, saida: 'nenhuma task nova até reduzir a base ou subir o limite' }
+}
+const REPROV_A3 = [
+  EV(1, 'task.iniciada', { task: 'a', papel: 'implementador' }), EV(2, 'task.concluida', { task: 'a', sha: 'x' }),
+  EV(3, 'review.veredito', { task: 'a', veredito: 'REPROVADO', rodada: 1, major: 1, blocker: 0 }),
+]
+for (const [nome, eventos, sub, passa] of [
+  ['correcao', REPROV_A3, 'gabarito-implementador', true],
+  ['revisor-com-integrar-pendente', FRONT, 'gabarito-revisor', true],
+  ['task-nova', [...FRONT, INT_A], 'gabarito-implementador', false],
+] as [string, any[], string, boolean][]) {
+  test(`mod-base-alta-repetida-gate-agent-${nome} (REQ-POU-1, spec:134 e :142): depois do pouso real da S1 e da S2 repetindo 170 mil (>= limite 150 mil), o Agent ${sub} ${passa ? 'passa' : 'é negado (contexto_base_alto)'}`, async ($, on) => {
+    const m = mundo($, on, T({ tokensNoInicio: 'ausente', eventos, regraBaseAlta: regraAcaoDoContexto }))
+    fecharEm(m)
+    await m.inicio()
+    m.est.semTokens = false
+    await conversaComBase(m, 170_000)
+    await conversaComBase(m, 170_000)
+    expect(m.est.clears).toBe(1) // o pouso real da S1 foi o único
+    expect(tipoGrav(m, 'sessao.pouso')).toHaveLength(1)
+    const r = await m.agent(sub)
+    if (passa) expect(r?.deny).toBeUndefined()
+    else expect(r?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
+  })
+}
+test('mod-base-alta-repetida-gate-agent-abaixo-do-limite (controle): base 140 mil < limite 150 mil, leitura em 160 mil, o /clear não limpa ⇒ o pouso resolve e o Agent de correção segue negado (pouso pendente)', async ($, on) => {
+  const opc = T({ tokensNoInicio: 'ausente', eventos: REPROV_A3, regraBaseAlta: regraAcaoDoContexto })
+  const m = mundo($, on, opc)
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 140_000)
+  await conversaComBase(m, 140_000)
+  opc.clearNaoLimpa = true // o /clear de agora roda e nada muda: a sessão segue no limite depois do pouso
+  m.est.tokensAgora = 160_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.regrasBaseAlta.at(-1)?.pedido.ctx.baseAlta).toMatchObject({ base: 140_000, limite: 150_000 })
+  const r = await m.agent('gabarito-implementador')
+  expect(r?.deny).toMatch(/aguardando o \/clear do pouso/)
+  expect((await m.agent('gabarito-revisor'))?.deny).toMatch(/aguardando o \/clear do pouso/) // base < limite: o pouso resolve, nem o revisor passa
+})

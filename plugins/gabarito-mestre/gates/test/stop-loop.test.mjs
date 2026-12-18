@@ -3090,4 +3090,17 @@ test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra 
       assert.equal(doStop, esperado, `o Stop: ${JSON.stringify(s.j)}`);
     });
   }
+
+  // GM-26 T10 c3 (review r2 MAJOR 2, emenda 12): base ABAIXO do limite (140 mil < 150 mil) com o pouso real da S1 gravado e a leitura da S2 acima dele (160 mil): o pouso resolve, o proxima diz `pousar`
+  // e o Stop dá a MESMA ação (espera o pouso do mod), nunca "integre". Mata a mutação que tira `baseNoLimite` do Stop.
+  test('stop-fluxo-real-base-alta-abaixo-do-limite: aprovada sem integrar, S1 pousou, S2 com base 140 mil < limite 150 mil e leitura 160 mil ⇒ o proxima diz pousar e o Stop não manda integrar', () => {
+    const amb = fluxoReal('aprovada', 140_000, 160_000);
+    const p = amb.cli(['proxima', '--sessao', 'S2', '--vivos', '0']);
+    assert.equal(p.rc, 0, p.out + p.err);
+    assert.equal(p.j.acao.tipo, 'pousar', `o proxima: ${JSON.stringify(p.j.acao)}`);
+    const s = stopDe(amb);
+    assert.equal(s.rc, 0, s.err);
+    assert.notEqual(s.j?.decision, 'block', `o Stop: ${JSON.stringify(s.j)}`);
+    assert.doesNotMatch(JSON.stringify(s.j ?? {}), /integr/i, `o Stop: ${JSON.stringify(s.j)}`);
+  });
 }

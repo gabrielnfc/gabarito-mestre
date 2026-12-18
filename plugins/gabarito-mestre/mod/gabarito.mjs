@@ -562,7 +562,7 @@ async function avaliar($, c) {
   }
   if (!(r.acao.tipo === 'parar' && r.acao.motivo === 'diario_invalido')) diarioAvisado = null;
   // Base alta repetida (`parar`): o que o núcleo faria SEM a leitura no limite (integrar, correção, revisão), para a regra do `loop.mjs` dizer se o pouso resolve (decidir). Só nesse caso; nenhum custo fora dele.
-  if (d.baseAlta?.situacao === 'parar' && (r.acao.tipo === 'pousar' || r.acao.tipo === 'aprender')) {
+  if (d.baseAlta?.situacao === 'parar' && (r.acao.tipo === 'pousar' || r.acao.tipo === 'aprender' || r.pousoPendente)) {
     try {
       r.semTeto = proximaAcao(m.plano, m.eventos, { slots: m.slots, percent: null, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: false });
     } catch { r.semTeto = null; }
@@ -686,6 +686,18 @@ async function pousarSeguro($, c, r) {
  * correção, revisão, `parar contexto_base_alto`) é o que o dono lê e o mod não limpa de novo. A regra não carregar NÃO vira pouso nem silêncio: 1 aviso com a causa e nenhum /clear.
  */
 async function baseAltaDeixaPousar($, c, r) {
+  const { acao, causa } = await acaoDaBaseAltaRepetida($, c, r);
+  if (acao === null) {
+    await avisarUmaVez($, `gabarito: não consegui conferir a regra da base alta (${causa}); o mod não limpa de novo por base alta repetida. Consulte \`proxima\` pelo loop.mjs.`);
+    return false;
+  }
+  if (acao.tipo === 'pousar') return true;
+  await avisarUmaVez($, textoDaBaseAltaRepetida(acao, r.baseAlta));
+  return false;
+}
+
+/** A ação que a regra do `loop.mjs` (`acaoDoContexto`) dá com a base alta repetida (a MESMA do `proxima`, do `iniciar` e do Stop), pelo processo node. Falha de qualquer parte ⇒ `{acao: null, causa}`. */
+async function acaoDaBaseAltaRepetida($, c, r) {
   const q = r.semTeto === null ? null : consultarRegraBaseAlta({ pluginRoot: $.plugin.root, acao: { tipo: 'pousar' }, semTeto: r.semTeto, baseAlta: r.baseAlta, config: r.config });
   let v = null;
   let causa = q === null ? 'a ação do núcleo sem a leitura no limite não foi calculada' : 'o processo que lê gates/scripts/loop.mjs falhou';
@@ -695,13 +707,20 @@ async function baseAltaDeixaPousar($, c, r) {
       if (p.exitCode === 0) v = JSON.parse(p.stdout);
     } catch { /* a causa acima fica */ }
   }
-  if (v?.ok !== true || typeof v.acao?.tipo !== 'string') {
-    await avisarUmaVez($, `gabarito: não consegui conferir a regra da base alta (${causa}); o mod não limpa de novo por base alta repetida. Consulte \`proxima\` pelo loop.mjs.`);
-    return false;
-  }
-  if (v.acao.tipo === 'pousar') return true;
-  await avisarUmaVez($, textoDaBaseAltaRepetida(v.acao, r.baseAlta));
-  return false;
+  if (v?.ok !== true || typeof v.acao?.tipo !== 'string') return { acao: null, causa };
+  return { acao: v.acao, causa: '' };
+}
+
+/**
+ * GM-26 T10 c3 (emenda 12, review r2 MAJOR 1, spec:134 e :142): com a base alta repetida em `parar` e base >= limite (a regra do `loop.mjs` devolve algo que não é `pousar`), o pouso da conversa anterior, da MESMA
+ * fronteira, não nega o Agent que o `proxima` manda despachar: o revisor passa sempre (termina o que está em andamento) e o resto só quando a regra manda despachar (correção); task nova (`parar contexto_base_alto`) segue negada.
+ * Base < limite ou a regra que não carrega: nada muda (o pouso pendente nega, como sempre).
+ */
+async function agenteLivreComBaseAltaRepetida($, c, r, revisor) {
+  if (r.baseAlta?.situacao !== 'parar') return false;
+  const { acao } = await acaoDaBaseAltaRepetida($, c, r);
+  if (acao === null || acao.tipo === 'pousar') return false;
+  return revisor || acao.tipo === 'despachar';
 }
 
 /** A decisão do fim de turno e da vigia, a mesma. `true` quando um pouso foi agendado (o `ocupado` fica preso até ele terminar). */
@@ -1152,6 +1171,11 @@ export const register = (on) => {
           try { negadoAte = new Date().toISOString(); } catch { negadoAte = null; } // parede: o diário grava `new Date()`, o `$.clock` dos testes não
         };
         // T53 (52 b, 53 d, I1): depois do pouso desta fronteira, esta sessão ainda em X ou acima (a PRÓPRIA leitura) nega todo Agent, o revisor também, com 0 ou mais vivos
+        if (r.pousoPendente && await agenteLivreComBaseAltaRepetida($, c, r, revisor)) {
+          // emenda 12: a base alta repetida >= limite não esconde revisão nem correção atrás do pouso já gravado; a pendência de aprendizado ainda vale para o que não é revisor
+          if (!revisor) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); return { deny: motivo }; } }
+          return next(e);
+        }
         if (r.pousoPendente) {
           negou();
           return { deny: `pouso: contexto em ${r.percent}% (X=${r.x}%), aguardando o /clear do pouso. Nenhum despacho novo, nem revisor. Não tente de novo: encerre o turno.` };
