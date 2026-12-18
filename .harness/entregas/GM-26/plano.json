@@ -1,265 +1,271 @@
 {
- "entrega": "GM-26",
- "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
- "tasks": [
-  {
-   "id": "T1",
-   "titulo": "Contratos: três eventos e a config",
-   "deps": [],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/src/tipos.ts",
-    "plugins/gabarito-mestre/gates/src/formas.ts",
-    "plugins/gabarito-mestre/gates/dist/formas.js",
-    "plugins/gabarito-mestre/gates/src/origem.ts",
-    "plugins/gabarito-mestre/gates/dist/origem.js",
-    "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
-    "plugins/gabarito-mestre/gates/dist/limite-contexto.js",
-    "plugins/gabarito-mestre/gates/scripts/build.mjs",
-    "plugins/gabarito-mestre/gates/test/formas.test.ts",
-    "plugins/gabarito-mestre/gates/test/origem.test.ts",
-    "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
-    "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
-    "plugins/gabarito-mestre/gates/test/painel-lng.test.ts",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t1.json",
-    "plugins/gabarito-mestre/gates/test/entrega-cli.test.mjs"
-   ],
-   "reqs": [
-    "REQ-TOK-1",
-    "REQ-POU-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/formas.test.ts test/origem.test.ts test/limite-contexto.test.ts test/perguntas.test.ts test/painel-lng.test.ts && node --experimental-strip-types --test --test-name-pattern 'r3: âncora do entrega.inicio' test/entrega-cli.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t1.json"
-  },
-  {
-   "id": "T2",
-   "titulo": "Limite único do contexto em tokens",
-   "deps": [
-    "T1"
-   ],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
-    "plugins/gabarito-mestre/gates/dist/limite-contexto.js",
-    "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
-    "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
-    "plugins/gabarito-mestre/gates/src/pouso.ts",
-    "plugins/gabarito-mestre/gates/dist/pouso.js",
-    "plugins/gabarito-mestre/gates/src/diario.ts",
-    "plugins/gabarito-mestre/gates/dist/diario.js",
-    "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
-    "plugins/gabarito-mestre/gates/test/pouso.test.ts",
-    "plugins/gabarito-mestre/gates/test/diario.test.ts",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t2.json"
-   ],
-   "reqs": [
-    "REQ-TOK-1",
-    "REQ-POU-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/limite-contexto.test.ts test/pouso.test.ts test/diario.test.ts",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t2.json"
-  },
-  {
-   "id": "T3",
-   "titulo": "Sombra sem beco: lista, libera, REQ",
-   "deps": [],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/src/sombra.ts",
-    "plugins/gabarito-mestre/gates/dist/sombra.js",
-    "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
-    "plugins/gabarito-mestre/gates/test/sombra.test.ts",
-    "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
-    "plugins/gabarito-mestre/agents/gabarito-sombra.md",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t3.json",
-    "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs"
-   ],
-   "reqs": [
-    "REQ-SOM-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/sombra.test.ts test/sombra-cli.test.mjs test/loop-cli-4.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t3.json"
-  },
-  {
-   "id": "T4",
-   "titulo": "Onboarding: planejamento no repo",
-   "deps": [],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
-    "plugins/gabarito-mestre/scripts/instalar.sh",
-    "plugins/gabarito-mestre/scripts/test/instalar.test.sh",
-    "plugins/gabarito-mestre/skills/gabarito-instalar/SKILL.md",
-    "plugins/gabarito-mestre/skills/gabarito-instalar/trocar.md",
-    "plugins/gabarito-mestre/reference/ferramentas-mcp.json",
-    "plugins/gabarito-mestre/gates/test/onboarding.test.mjs",
-    "plugins/gabarito-mestre/gates/test/onboarding-texto.test.mjs",
-    "plugins/gabarito-mestre/gates/test/onboarding-skill.test.mjs",
-    "plugins/gabarito-mestre/gates/test/onboarding-fx4.test.mjs",
-    "plugins/gabarito-mestre/gates/test/onboarding-config.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fixtures/onboarding/golden-perguntas-2.0.0.json",
-    "plugins/gabarito-mestre/gates/test/e2e/avaliar-onboarding.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t4.json",
-    "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-e5.test.mjs",
-    "plugins/gabarito-mestre/gates/lib/glossario.mjs"
-   ],
-   "reqs": [
-    "REQ-ONB-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/onboarding.test.mjs test/onboarding-texto.test.mjs test/onboarding-skill.test.mjs test/onboarding-fx4.test.mjs test/onboarding-config.test.mjs && bash ../scripts/test/instalar.test.sh && node --experimental-strip-types --test test/fumaca-e5.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t4.json"
-  },
-  {
-   "id": "T5",
-   "titulo": "CLI: limite, iniciar e conversa suja",
-   "deps": [
-    "T2",
-    "T6",
-    "T4"
-   ],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/src/loop.ts",
-    "plugins/gabarito-mestre/gates/dist/loop.js",
-    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
-    "plugins/gabarito-mestre/gates/test/_loop-cli-helpers.mjs",
-    "plugins/gabarito-mestre/gates/test/loop-contexto.test.mjs",
-    "plugins/gabarito-mestre/gates/test/loop.test.ts",
-    "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
-    "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
-    "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
-    "plugins/gabarito-mestre/gates/test/loop-aprendizado.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-pouso.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-e5.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/conversa-pontos.test.mjs",
-    "plugins/gabarito-mestre/gates/test/avisos-cli.test.mjs",
-    "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t5.json"
-   ],
-   "reqs": [
-    "REQ-TOK-1",
-    "REQ-POU-1",
-    "REQ-SOM-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-contexto.test.mjs test/loop.test.ts test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/loop-aprendizado.test.mjs test/fumaca-pouso.test.mjs test/conversa-pontos.test.mjs test/avisos-cli.test.mjs test/comando-dono.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t5.json"
-  },
-  {
-   "id": "T6",
-   "titulo": "Guarda: decidido negado a subagent",
-   "deps": [],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/src/guarda.ts",
-    "plugins/gabarito-mestre/gates/dist/guarda.js",
-    "plugins/gabarito-mestre/gates/test/guarda-sombra.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t6.json"
-   ],
-   "reqs": [
-    "REQ-POU-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-sombra.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t6.json"
-  },
-  {
-   "id": "T7",
-   "titulo": "Mod: tokens, base e conversa suja",
-   "deps": [
-    "T2",
-    "T5"
-   ],
-   "arquivos": [
-    "plugins/gabarito-mestre/mod/gabarito.mjs",
-    "plugins/gabarito-mestre/mod/painel.mjs",
-    "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
-    "plugins/gabarito-mestre/gates/test/costura-mod-contexto.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t7.json"
-   ],
-   "reqs": [
-    "REQ-TOK-1",
-    "REQ-POU-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh && cd gates && node --experimental-strip-types --test test/costura-mod-contexto.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t7.json"
-  },
-  {
-   "id": "T8",
-   "titulo": "Stop: limite em tokens",
-   "deps": [
-    "T5"
-   ],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json"
-   ],
-   "reqs": [
-    "REQ-TOK-1",
-    "REQ-POU-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/stop-loop.test.mjs test/fumaca-loop.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json"
-  },
-  {
-   "id": "T9",
-   "titulo": "Painel e responder: limite em tokens",
-   "deps": [
-    "T5"
-   ],
-   "arquivos": [
-    "plugins/gabarito-mestre/gates/src/painel.ts",
-    "plugins/gabarito-mestre/gates/dist/painel.js",
-    "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
-    "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
-    "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-    "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-    "plugins/gabarito-mestre/gates/test/painel.test.ts",
-    "plugins/gabarito-mestre/gates/test/painel-esquadrao.test.ts",
-    "plugins/gabarito-mestre/gates/test/painel-pouso.test.mjs",
-    "plugins/gabarito-mestre/gates/test/painel-costura.test.mjs",
-    "plugins/gabarito-mestre/gates/test/painel-golden.test.ts",
-    "plugins/gabarito-mestre/gates/test/responder.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t9.json"
-   ],
-   "reqs": [
-    "REQ-TOK-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-esquadrao.test.ts test/painel-pouso.test.mjs test/painel-costura.test.mjs test/painel-golden.test.ts test/responder.test.mjs",
-   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t9.json"
-  },
-  {
-   "id": "T10",
-   "titulo": "Skill, versão 2.7.1 e fumaça",
-   "deps": [
-    "T3",
-    "T4",
-    "T7",
-    "T8",
-    "T9"
-   ],
-   "arquivos": [
-    "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
-    "plugins/gabarito-mestre/commands/gabarito.md",
-    "plugins/gabarito-mestre/reference/adocao.md",
-    "plugins/gabarito-mestre/.claude-plugin/plugin.json",
-    "plugins/gabarito-mestre/gates/package.json",
-    "plugins/gabarito-mestre/scripts/test/texto.test.sh",
-    "CHANGELOG.md",
-    "README.md",
-    "docs/backlog.md",
-    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
-    "plugins/gabarito-mestre/gates/test/skill-loop-gm15.test.mjs",
-    "plugins/gabarito-mestre/gates/test/package.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-gm26.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs"
-   ],
-   "reqs": [
-    "REQ-TOK-1",
-    "REQ-POU-1",
-    "REQ-SOM-1",
-    "REQ-ONB-1"
-   ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/package.test.mjs test/fumaca-gm26.test.mjs && cd .. && bash scripts/test/texto.test.sh"
-  }
- ]
+  "entrega": "GM-26",
+  "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+  "tasks": [
+    {
+      "id": "T1",
+      "titulo": "Contratos: três eventos e a config",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/tipos.ts",
+        "plugins/gabarito-mestre/gates/src/formas.ts",
+        "plugins/gabarito-mestre/gates/dist/formas.js",
+        "plugins/gabarito-mestre/gates/src/origem.ts",
+        "plugins/gabarito-mestre/gates/dist/origem.js",
+        "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+        "plugins/gabarito-mestre/gates/dist/limite-contexto.js",
+        "plugins/gabarito-mestre/gates/scripts/build.mjs",
+        "plugins/gabarito-mestre/gates/test/formas.test.ts",
+        "plugins/gabarito-mestre/gates/test/origem.test.ts",
+        "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
+        "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-lng.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t1.json",
+        "plugins/gabarito-mestre/gates/test/entrega-cli.test.mjs"
+      ],
+      "reqs": [
+        "REQ-TOK-1",
+        "REQ-POU-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/formas.test.ts test/origem.test.ts test/limite-contexto.test.ts test/perguntas.test.ts test/painel-lng.test.ts && node --experimental-strip-types --test --test-name-pattern 'r3: âncora do entrega.inicio' test/entrega-cli.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t1.json"
+    },
+    {
+      "id": "T2",
+      "titulo": "Limite único do contexto em tokens",
+      "deps": [
+        "T1"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+        "plugins/gabarito-mestre/gates/dist/limite-contexto.js",
+        "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+        "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+        "plugins/gabarito-mestre/gates/src/pouso.ts",
+        "plugins/gabarito-mestre/gates/dist/pouso.js",
+        "plugins/gabarito-mestre/gates/src/diario.ts",
+        "plugins/gabarito-mestre/gates/dist/diario.js",
+        "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
+        "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+        "plugins/gabarito-mestre/gates/test/diario.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t2.json"
+      ],
+      "reqs": [
+        "REQ-TOK-1",
+        "REQ-POU-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/limite-contexto.test.ts test/pouso.test.ts test/diario.test.ts",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t2.json"
+    },
+    {
+      "id": "T3",
+      "titulo": "Sombra sem beco: lista, libera, REQ",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/sombra.ts",
+        "plugins/gabarito-mestre/gates/dist/sombra.js",
+        "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+        "plugins/gabarito-mestre/gates/test/sombra.test.ts",
+        "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+        "plugins/gabarito-mestre/agents/gabarito-sombra.md",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t3.json",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs"
+      ],
+      "reqs": [
+        "REQ-SOM-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/sombra.test.ts test/sombra-cli.test.mjs test/loop-cli-4.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t3.json"
+    },
+    {
+      "id": "T4",
+      "titulo": "Onboarding: planejamento no repo",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+        "plugins/gabarito-mestre/scripts/instalar.sh",
+        "plugins/gabarito-mestre/scripts/test/instalar.test.sh",
+        "plugins/gabarito-mestre/skills/gabarito-instalar/SKILL.md",
+        "plugins/gabarito-mestre/skills/gabarito-instalar/trocar.md",
+        "plugins/gabarito-mestre/reference/ferramentas-mcp.json",
+        "plugins/gabarito-mestre/gates/test/onboarding.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-texto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-skill.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-fx4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-config.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fixtures/onboarding/golden-perguntas-2.0.0.json",
+        "plugins/gabarito-mestre/gates/test/e2e/avaliar-onboarding.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t4.json",
+        "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-e5.test.mjs",
+        "plugins/gabarito-mestre/gates/lib/glossario.mjs"
+      ],
+      "reqs": [
+        "REQ-ONB-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/onboarding.test.mjs test/onboarding-texto.test.mjs test/onboarding-skill.test.mjs test/onboarding-fx4.test.mjs test/onboarding-config.test.mjs && bash ../scripts/test/instalar.test.sh && node --experimental-strip-types --test test/fumaca-e5.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t4.json"
+    },
+    {
+      "id": "T5",
+      "titulo": "CLI: limite, iniciar e conversa suja",
+      "deps": [
+        "T2",
+        "T6",
+        "T4"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+        "plugins/gabarito-mestre/gates/test/_loop-cli-helpers.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-contexto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-aprendizado.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-pouso.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-e5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs",
+        "plugins/gabarito-mestre/gates/test/conversa-pontos.test.mjs",
+        "plugins/gabarito-mestre/gates/test/avisos-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t5.json",
+        "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+        "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+        "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+        "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+        "plugins/gabarito-mestre/gates/dist/limite-contexto.js",
+        "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts"
+      ],
+      "reqs": [
+        "REQ-TOK-1",
+        "REQ-POU-1",
+        "REQ-SOM-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-contexto.test.mjs test/loop.test.ts test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/loop-aprendizado.test.mjs test/fumaca-pouso.test.mjs test/conversa-pontos.test.mjs test/avisos-cli.test.mjs test/comando-dono.test.mjs test/pouso.test.ts test/limite-contexto.test.ts test/stop-loop.test.mjs test/painel-pouso.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t5.json"
+    },
+    {
+      "id": "T6",
+      "titulo": "Guarda: decidido negado a subagent",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/gates/test/guarda-sombra.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t6.json"
+      ],
+      "reqs": [
+        "REQ-POU-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t6.json"
+    },
+    {
+      "id": "T7",
+      "titulo": "Mod: tokens, base e conversa suja",
+      "deps": [
+        "T2",
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/painel.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/costura-mod-contexto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t7.json"
+      ],
+      "reqs": [
+        "REQ-TOK-1",
+        "REQ-POU-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh && cd gates && node --experimental-strip-types --test test/costura-mod-contexto.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t7.json"
+    },
+    {
+      "id": "T8",
+      "titulo": "Stop: limite em tokens",
+      "deps": [
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+        "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json"
+      ],
+      "reqs": [
+        "REQ-TOK-1",
+        "REQ-POU-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/stop-loop.test.mjs test/fumaca-loop.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json"
+    },
+    {
+      "id": "T9",
+      "titulo": "Painel e responder: limite em tokens",
+      "deps": [
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+        "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+        "plugins/gabarito-mestre/gates/test/painel.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-esquadrao.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-pouso.test.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-costura.test.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-golden.test.ts",
+        "plugins/gabarito-mestre/gates/test/responder.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t9.json"
+      ],
+      "reqs": [
+        "REQ-TOK-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-esquadrao.test.ts test/painel-pouso.test.mjs test/painel-costura.test.mjs test/painel-golden.test.ts test/responder.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t9.json"
+    },
+    {
+      "id": "T10",
+      "titulo": "Skill, versão 2.7.1 e fumaça",
+      "deps": [
+        "T3",
+        "T4",
+        "T7",
+        "T8",
+        "T9"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/commands/gabarito.md",
+        "plugins/gabarito-mestre/reference/adocao.md",
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "README.md",
+        "docs/backlog.md",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skill-loop-gm15.test.mjs",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm26.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs"
+      ],
+      "reqs": [
+        "REQ-TOK-1",
+        "REQ-POU-1",
+        "REQ-SOM-1",
+        "REQ-ONB-1"
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/package.test.mjs test/fumaca-gm26.test.mjs && cd .. && bash scripts/test/texto.test.sh"
+    }
+  ]
 }
