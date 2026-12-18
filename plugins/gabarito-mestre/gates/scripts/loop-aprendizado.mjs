@@ -191,6 +191,15 @@ export function aprendizados(deps, pos, flags) {
   };
 }
 
+/** GM-26 T5 (REQ-TOK-1): o prompt recorrente do `/loop` é um ponteiro de até 300 caracteres; o estado vem do `proxima`, nunca do prompt (F19: ~7.500 a 8.900 caracteres por prompt). */
+export const PROMPT_LOOP_MAX = 300;
+
+/** O ponteiro do `/loop`: a entrega e o comando `proxima`; nunca o instantâneo. Sempre dentro de `PROMPT_LOOP_MAX`, mesmo com id de entrega comprido. */
+export function promptDoLoop(entrega) {
+  const texto = `Retome a entrega ${entrega} com a skill gabarito-loop: rode loop.mjs proxima --vivos 0 --sessao <id da sessão> e siga a ação. O estado vem do proxima.`;
+  return texto.length <= PROMPT_LOOP_MAX ? texto : texto.slice(0, PROMPT_LOOP_MAX);
+}
+
 /**
  * `loop.mjs pousar` (REQ-POU-3, sem mod; GM-13 T12): grava `sessao.pouso {percent: null, x, via: 'dono'}` só na fronteira, isto é, com 0 tasks em
  * `implementando|corrigindo|em_revisao` (`tasksEmVoo`, núcleo). A conferência roda DENTRO do `antes` do `gravar`, sobre os eventos que ele leu:
@@ -220,7 +229,7 @@ export function pousar(deps, pos, flags) {
   const arvore = lerAprendizados(join(c.raiz, '.harness', 'entregas'));
   const aprendizados = paraDestino(aprendizadosVigentes(arvore.porEntrega), 'instantaneo');
   const { instantaneo } = projetar([...lidos, candidato], { aprendizados, avisosAprendizados: arvore.avisos });
-  return { evento, instantaneo, ...(aviso !== null ? { aviso: [aviso] } : {}) };
+  return { evento, instantaneo, prompt_loop: promptDoLoop(c.entrega), ...(aviso !== null ? { aviso: [aviso] } : {}) };
 }
 /** Canário em cada string folha dos eventos, sem corte nem limpeza (chave de objeto não vai ao registro). Nome do padrão, ou `null`. */
 function canarioNasFolhas(eventos) {

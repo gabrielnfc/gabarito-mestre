@@ -102,7 +102,7 @@ test('fumaca-pouso-retomada: pousar ⇒ /clear (simulado) ⇒ sessão nova medid
   a.veredito(); // GM-15 T35 (r.12, D-P13): o pedido de /clear exige a fronteira e a leitura própria medida
   a.medir('S1', 60);
   assert.equal(a.cli(['pousar', '--sessao', 'S1']).rc, 0);
-  assert.deepEqual(a.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar' }, 'controle: antes do /clear o pouso está pendente');
+  assert.deepEqual(a.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao, { tipo: 'pousar', antes: 'decidido' }, 'controle: antes do /clear o pouso está pendente');
   assert.match(a.painel('S1'), /limpar a conversa/);
   a.clearDe('S2');
   a.medir('S2', 19);
