@@ -139,7 +139,8 @@
     "plugins/gabarito-mestre/gates/test/pouso.test.ts",
     "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
     "plugins/gabarito-mestre/gates/dist/limite-contexto.js",
-    "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts"
+    "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-pouso.test.mjs"
    ],
    "reqs": [
     "REQ-TOK-1",
