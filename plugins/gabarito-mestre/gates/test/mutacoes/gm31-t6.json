@@ -1,0 +1,50 @@
+[
+ {
+  "nome": "T6f_flag_antes_do_subcomando",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (esp.subs !== undefined && !esp.subs.includes(resto[0]))",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6a_resolve_item_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-fila.mjs",
+  "de": "if (item.responsavel !== 'orquestrador')",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6b_nunca_suspende",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-fila.mjs",
+  "de": "const suspender = semTratamento.length > 0;",
+  "para": "const suspender = false;",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6c_integrar_falha_sem_rastro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "registrarFalha(c, 'integrar', task, e);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6d_abrir_falha_sem_rastro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "registrarFalha(c, 'abrir', task, e);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6e_duvida_sem_categoria_sem_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "aviso: [AVISO_SEM_CATEGORIA]",
+  "para": "aviso: []",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

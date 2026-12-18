@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T2a_sub_resolve_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "(?:fila|vaga|sessao)(?![\\w.-])",
+  "para": "(?:vaga|sessao)(?![\\w.-])",
+  "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b_sub_registra_vaga",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "(?:fila|vaga|sessao)(?![\\w.-])",
+  "para": "(?:fila|sessao)(?![\\w.-])",
+  "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2c_sub_abre_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "(?:fila|vaga|sessao)(?![\\w.-])",
+  "para": "(?:fila|vaga)(?![\\w-])",
+  "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2d_vizinho_de_nome_negado",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "/(?<![\\w-])loop\\.mjs\\s+(?:decidido",
+  "para": "/loop\\.mjs\\s+(?:decidido",
+  "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2e_flag_antes_do_subcomando_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "(?!\\s+listar(?![\\w-]))",
+  "para": "\\s+(?:resolver|registrar|abrir|fechar|recuperar|assumir)",
+  "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

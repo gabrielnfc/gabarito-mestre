@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T5a_sem_posse_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (!podeTrabalhar(process.env)) return MSG_VAGA;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/guarda-vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5b_cartao_grava_pela_copia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (posse.posse === 'recusada') return saidaRecusada(posse.motivo);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs test/guarda-vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5c_stop_grava_pela_copia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!podeTrabalhar(ambiente)) return aviso(TEXTO_SEM_POSSE);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/sessao-recusada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5d_mod_da_copia_tem_loop",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/pouso.js",
+  "de": "identificada: false, recusada: true",
+  "para": "identificada: true, recusada: true",
+  "teste": "node --experimental-strip-types --test test/sessao-recusada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5e_regente_nao_renova",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "renovarRegente({ env: process.env, sessao: entrada.sessionId, pid: pidRaiz });",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs test/guarda-vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

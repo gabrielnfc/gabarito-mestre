@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T1a_duvida_sem_forma",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "['duvida.aberta', duvidaAberta],",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1b_tecnica_sem_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "if (categoria === 'tecnica' && task === undefined)",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1c_aviso_no_limite_do_pouso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "aviso_subagent: 250_000",
+  "para": "aviso_subagent: 200_000",
+  "teste": "node --experimental-strip-types --test test/limite-contexto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1d_pergunta_vira_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'fila.consultada', ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1e_julgamento_livre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "if (julgamento !== undefined && !JULGAMENTOS.includes(julgamento as string))",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

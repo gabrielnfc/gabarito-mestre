@@ -1,0 +1,26 @@
+[
+ {
+  "nome": "T9a_turno_nao_anda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "marcarTurno(raizPrincipal(raiz), entrega);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9b_resolver_fora_da_regra_do_stop",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/stop.js",
+  "de": "['despachar', 'integrar', 'resolver']",
+  "para": "['despachar', 'integrar']",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9c_stop_diverge_no_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const acaoNoLimite = noTeto ? acaoComPercentReal() : null;",
+  "para": "const acaoNoLimite = null;",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

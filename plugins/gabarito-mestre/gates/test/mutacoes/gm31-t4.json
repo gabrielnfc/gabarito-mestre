@@ -1,0 +1,122 @@
+[
+ {
+  "nome": "T4m_identidade_so_pela_conversa",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "const mesmoProcesso = atual.pid === registro.pid && atual.inicio === registro.inicio;",
+  "para": "const mesmoProcesso = atual.sessao === registro.sessao;",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4n_geracao_sem_confirmar",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "if (maiorGeracao(dir, apelido) !== n) return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4a_reserva_nao_exclusiva",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "linkSync(tmp, destino);",
+  "para": "renameSync(tmp, destino);",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4b_tentativas_sem_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "export const TENTATIVAS_MAX = 2;",
+  "para": "export const TENTATIVAS_MAX = 99;",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c_aberturas_sem_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "export const ABERTURAS_POR_HORA = 6;",
+  "para": "export const ABERTURAS_POR_HORA = 99;",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d_mesma_sessao_com_dona_viva",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "return atual.sessao === registro.sessao && processoMorto(registro) ? 'retomada' : 'outra';",
+  "para": "return atual.sessao === registro.sessao ? 'retomada' : 'outra';",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4e_permissao_ignorada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (modo === 'bypassPermissions')",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4f_abre_com_os_conectores_da_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "'--strict-mcp-config', ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4g_qualquer_sessao_fecha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (identidade(reserva.regente, atual) === 'outra')",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4h_assume_com_regente_viva",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (!regenteMorta(reserva.regente, agentes))",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4i_sessao_estranha_assume",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (!mesmaOrigem(reserva.regente, atual))",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4j_failed_passa_por_aberta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (entrada.state === 'failed')",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4k_lista_sem_as_paradas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "['agents', '--json', '--all']",
+  "para": "['agents', '--json']",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4l_gate_herda_o_token",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "env: semVaga(process.env)",
+  "para": "env: process.env",
+  "teste": "node --experimental-strip-types --test test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4o_fecha_sem_esperar_a_morte",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (!(await esperarMorte(processo, prazoMorte)))",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

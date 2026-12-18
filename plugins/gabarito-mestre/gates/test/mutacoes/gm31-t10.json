@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T10e_sombra_presa_na_base_alta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return sombra || revisor || acao.tipo === 'despachar';",
+  "para": "return revisor || acao.tipo === 'despachar';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10a_sombra_presa_sem_pouso",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ehSombra(e.subagent_type) && sombraPassa(r)) return next(e);",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10b_sombra_passa_sempre",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ehSombra(e.subagent_type) && sombraPassa(r)) return next(e);",
+  "para": "if (ehSombra(e.subagent_type)) return next(e);",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10c_leitura_vence",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (!conversa.aguardando) { await publicarLeitura($); return; }",
+  "para": "if (!conversa.aguardando) return;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10d_contagem_diferente_do_stop",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const linhas = nucleo.linhasDeProgresso(eventos);",
+  "para": "const linhas = eventos.filter((ev) => nucleo.TIPOS_DE_PROGRESSO.includes(ev?.tipo)).length;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

@@ -1,0 +1,34 @@
+[
+ {
+  "nome": "T13a_skill_para_o_resto_na_fila",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "no mesmo turno, siga `junto`",
+  "para": "depois de todos, rode `proxima`",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13b_skill_digita_em_terminal",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "Nunca digite em terminal de outra sessão.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13c_camadas_discordam",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "if (dec.fora_da_regra === true) return 'dono';",
+  "para": "if (dec.fora_da_regra === true) return null;",
+  "teste": "node --experimental-strip-types --test test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13d_versao_antiga",
+  "arquivo": "plugins/gabarito-mestre/gates/package.json",
+  "de": "\"version\": \"2.7.2\"",
+  "para": "\"version\": \"2.7.1\"",
+  "teste": "node --experimental-strip-types --test test/package.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

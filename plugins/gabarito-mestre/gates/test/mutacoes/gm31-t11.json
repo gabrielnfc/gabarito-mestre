@@ -1,0 +1,26 @@
+[
+ {
+  "nome": "T11a_contagem_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "`fila do orquestrador: ${f.orquestrador} · só você decide: ${f.dono}`",
+  "para": "`fila do orquestrador: ${f.orquestrador} · só você decide: ${f.orquestrador}`",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11b_pergunta_sem_idade",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "idade: idadeDe(pergunta.desde, entrada.agoraMs)",
+  "para": "idade: null",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c_medir_grava_pela_copia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+  "de": "if (!podeTrabalhar(process.env)) return recusaSemPosse();",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/painel-medir.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

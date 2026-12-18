@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T8a_sem_vinculo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "gravarEvento(c, 'fila.consultada', { item, pergunta_hash: hash });",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8b_repergunta_sem_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (deveGravarFalha(eventos, item, hash)) gravarEvento(c, 'sombra.falhou', { pergunta_hash: hash, motivo: 'sem resposta' });",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8c_fora_da_regra_presa_na_emenda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (foraDaRegra && !deDuvida) {",
+  "para": "if (foraDaRegra) {",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8d_brief_sem_aceite",
+  "arquivo": "plugins/gabarito-mestre/gates/src/sombra.ts",
+  "de": "...(t.aceite ?? []).map((a) => `- aceite: ${a}`),",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/sombra.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8e_emenda_sem_julgamento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (deEmenda && !foraDaRegra && !JULGAMENTOS.includes(r.julgamento))",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
