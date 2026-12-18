@@ -259,7 +259,10 @@
     "plugins/gabarito-mestre/gates/test/skill-loop-gm15.test.mjs",
     "plugins/gabarito-mestre/gates/test/package.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-gm26.test.mjs",
-    "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs"
+    "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-contexto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs"
    ],
    "reqs": [
     "REQ-TOK-1",
@@ -267,7 +270,7 @@
     "REQ-SOM-1",
     "REQ-ONB-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/package.test.mjs test/fumaca-gm26.test.mjs && cd .. && bash scripts/test/texto.test.sh"
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/package.test.mjs test/fumaca-gm26.test.mjs && cd .. && bash scripts/test/texto.test.sh && cd gates && node --experimental-strip-types --test test/loop-contexto.test.mjs test/harness-doctor-loop.test.mjs"
   }
  ]
 }
