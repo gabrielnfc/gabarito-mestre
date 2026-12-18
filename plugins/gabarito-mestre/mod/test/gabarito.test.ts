@@ -213,8 +213,8 @@ function mundo($: any, on: any, o: Opc = {}) {
     if (o.usageFalha) return { deny: 'usage fora do ar' }
     if (est.agoraMs !== null) bump(1000) // uma leitura de uso é um instante depois do anterior
     // GM-26 T7: `tokens` acompanha o `percent` da janela (X = 50 segue sendo 50 %); `est.tokensAgora` fixa os tokens (o percent sai deles) e `est.semTokens` os tira (conversa nova antes do 1o turno, F40)
-    const janela = o.janela === undefined ? 1_000_000 : o.janela
-    const comTokens = (o.tokens === true || o.tokensNoInicio !== undefined) && !est.semTokens
+    const janela = o.janela === undefined ? 200_000 : o.janela
+    const comTokens = o.tokens !== false && !est.semTokens
     let tokens: number | undefined = !comTokens || est.percent === null || janela === null ? undefined : Math.round((est.percent * janela) / 100)
     let percent: number | undefined = est.percent ?? undefined
     if (comTokens && est.tokensAgora !== undefined) { tokens = est.tokensAgora; if (janela !== null) percent = (est.tokensAgora * 100) / janela }
@@ -300,8 +300,8 @@ function mundo($: any, on: any, o: Opc = {}) {
       if (String(argv[2]).startsWith('/*gabarito:base*/')) { est.bases.push(q); return cru0('') }
       if (String(argv[2]).startsWith('/*gabarito:lerbase*/')) {
         est.basesLidas += 1
-        const b = o.baseGravada ?? null
-        return cru0(`${JSON.stringify({ ok: true, base: b === null ? null : { tokens: b.tokens, janela: 200_000, em: new Date(Date.UTC(2099, 0, 1)).toISOString() } })}\n`)
+        const b = o.baseGravada === undefined ? { tokens: 20_000 } : o.baseGravada // padrão: a conversa já tem base (retomada com `base.<sessao>.json`); `baseGravada: null` ⇒ conversa suja
+        return cru0(`${JSON.stringify({ ok: true, base: b === null ? null : { tokens: b.tokens, janela: 200_000, em: b.em ?? new Date(Date.UTC(2099, 0, 1)).toISOString() } })}\n`)
       }
       if (String(argv[2]).startsWith('/*gabarito:loop*/')) { est.sinaisLoop.push({ q, init: e.init }); return cru0('') }
       if (String(argv[2]).startsWith('/*gabarito:contexto*/')) {
@@ -507,7 +507,7 @@ test('x-env-sobrepoe: GABARITO_POUSO_X troca o limite', async ($, on) => {
   expect(alto.est.clears).toBe(0)
 })
 test('x-env-baixo-pousa', async ($, on) => {
-  const m = mundo($, on, { x: '10', percent: 20 })
+  const m = mundo($, on, { x: '10', percent: 20, tokens: false })
   await pousar(m)
   expect(m.est.clears).toBe(1)
   expect(m.grav.find((g) => g.tipo === 'sessao.pouso')?.dados).toEqual({ percent: 20, x: 10 })
@@ -602,7 +602,7 @@ test('retomado-volta-a-ocioso: depois do submit o store some, mas a fronteira ga
   expect(m.est.clears).toBe(1)
 })
 test('x-baixo-um-pouso-por-veredito: X=1, percent definido em todo turno, um veredito ⇒ um pouso (S1)', async ($, on) => {
-  const m = mundo($, on, { x: '1', percent: 5 })
+  const m = mundo($, on, { x: '1', percent: 5, tokens: false })
   await m.inicio()
   for (let i = 0; i < 5; i++) { m.est.percent = i === 0 ? 5 : 0; await m.turno(); await m.clock.settle() } // T53: a sessão nova mede 0 < X e confirma
   expect(m.est.clears).toBe(1)
@@ -611,7 +611,7 @@ test('x-baixo-um-pouso-por-veredito: X=1, percent definido em todo turno, um ver
   expect(parou(m)).toHaveLength(0)
 })
 test('x-baixo-um-pouso-por-veredito: veredito novo abre uma segunda fronteira, e só uma', async ($, on) => {
-  const m = mundo($, on, { x: '1', percent: 5 })
+  const m = mundo($, on, { x: '1', percent: 5, tokens: false })
   await m.inicio()
   await m.turno(); await m.clock.settle()
   m.est.percent = 0; await confirmar(m) // T53: confirma o 1º pouso (X=1)
@@ -633,7 +633,7 @@ test('sem-veredito-novo-nao-pousa: task nova em curso ou concluída depois do po
   expect(m.est.clears).toBe(1)
 })
 test('despacho-so-abaixo-de-x-apos-pouso: depois do pouso a sessão despacha com a PRÓPRIA leitura abaixo de X e nega em X ou acima (I1, ciclo 3: nada de consumir a fronteira)', async ($, on) => {
-  const m = mundo($, on)
+  const m = mundo($, on, { tokens: false })
   expect((await m.agent('gabarito-implementador')).deny).toMatch(/pouso/) // antes: fronteira nova, POUSAVEL
   await pousar(m)
   expect((await m.agent('gabarito-implementador')).deny).toBeUndefined() // a sessão nova mede 5 %
@@ -766,7 +766,7 @@ test('x-cruzado-apos-integrada-pousa (MAJOR 1): veredito, task.integrada e só d
   expect((await m.agent('gabarito-implementador')).deny).toBeUndefined() // pouso gasto, a fronteira foi consumida
 })
 test('x-cruzado-no-mesmo-turno-do-veredito (MAJOR 1, variante): integrada e percent alto no fim do turno', async ($, on) => {
-  const m = mundo($, on, { percent: 5, x: '1', eventos: [...FRONT, INT_A] })
+  const m = mundo($, on, { percent: 5, x: '1', tokens: false, eventos: [...FRONT, INT_A] })
   await m.inicio()
   await m.turno(); await m.clock.settle()
   expect(m.est.clears).toBe(1)
@@ -785,7 +785,7 @@ test('revisor-despachavel-nao-para (MAJOR 2): task concluída, percent alto, tr�
   expect(m.est.clears).toBe(1)
 })
 test('em-x-nao-repousa-dentro-de-60s: depois do pouso, com a sessão de novo em X, nenhum turno repete antes dos 60 s e o Agent segue negado (I1, I3)', async ($, on) => {
-  const m = mundo($, on)
+  const m = mundo($, on, { tokens: false })
   await pousar(m)
   expect(m.est.clears).toBe(1)
   for (let i = 0; i < 4; i++) { m.est.percent = 70; await m.turno(); await m.clock.settle() }
@@ -2947,7 +2947,7 @@ test('sem-parar-sem-aviso: sem PAROU ⇒ 0 toast, 0 notify, store limpo', async 
 
 // ---- o stdin ----
 test('x-e-limites-no-stdin (P15): percent, window, tokens, h5, d7 e x chegam ao CLI; rateLimits sem five_hour ⇒ h5 null', async ($, on) => {
-  const m = comPainel($, on, {}, { x: '35', rateLimits: [{ kind: 'seven_day', percentUsed: 9 }], percent: 37, tokens: true })
+  const m = comPainel($, on, {}, { x: '35', rateLimits: [{ kind: 'seven_day', percentUsed: 9 }], percent: 37, janela: 1_000_000 })
   await arrancar(m)
   const s = m.est.painelStdins[0].sessao
   expect(s.percent).toBe(37)
@@ -3722,7 +3722,7 @@ test('falha-antes-do-clear-sem-pouso-diario: sessao.pouso que não grava continu
   expect(parou(m)[0].dados).toEqual({ motivo: 'sem_pouso', causa: 'diario' })
 })
 test('submit-falho-repete-pela-contagem: submit que falhou depois do /clear não deixa sessao.retomada; a sessão nova no teto repete pela contagem da fronteira, 60 s depois (T53, emenda 53 substitui "nunca 2º /clear")', async ($, on) => {
-  const m = mundo($, on, { submitFalha: true })
+  const m = mundo($, on, { submitFalha: true, tokens: false })
   await pousar(m)
   expect(m.est.clears).toBe(1)
   m.est.percent = 70
@@ -3736,7 +3736,7 @@ test('submit-falho-repete-pela-contagem: submit que falhou depois do /clear não
   expect(parou(m)).toHaveLength(0)
 })
 test('pouso-auto-respeita-agora-nao (GM-15 T35 r.9): "agora não" ao pedido de /clear segura a repetição do pouso do mod até +10 p.p.; o Agent segue negado (loop parado)', async ($, on) => {
-  const m = mundo($, on, { submitFalha: true })
+  const m = mundo($, on, { submitFalha: true, tokens: false })
   await pousar(m)
   expect(m.est.clears).toBe(1)
   const pouso = m.evs.filter((e) => e.tipo === 'sessao.pouso').at(-1)
@@ -4641,7 +4641,7 @@ test('contexto-gravar-pura: gravarContexto devolve argv de node -e com o script 
   expect(gravarContexto({ sessao: 'abc-1', percent: 5, fonte: 'outra', emMs: 0 })).toBeNull()
 })
 test('contexto-plano-b-estimado: percent nulo ⇒ o transcript da sessão dá a estimativa (tokens ÷ janela), gravada com fonte transcript; o stdin não a finge medida', async ($, on) => {
-  const m = comPainel($, on, { estado: estadoNovo() }, { percent: null, planoB: 250000 })
+  const m = comPainel($, on, { estado: estadoNovo() }, { percent: null, planoB: 250000, janela: 1_000_000 })
   await m.inicio()
   await subStart($)
   await drena(m)
@@ -5143,7 +5143,7 @@ test('reproduz-incidente: pousar manual, sem /clear, contexto 61 % ⇒ nada desp
 })
 
 test('abaixo-de-x-libera-e-em-x-nunca: a sessão nova abaixo de X despacha; voltando a X ou acima, nega de novo, sem janela de tempo (I1, I4)', async ($, on) => {
-  const m = mundo($, on)
+  const m = mundo($, on, { tokens: false })
   await pousar(m) // pouso do mod (percent 60) + /clear: sessão nova a 5 %
   await libera(m)
   for (const depois of [0, 10_000, 200_000, 3_600_000]) {
@@ -5156,7 +5156,7 @@ test('abaixo-de-x-libera-e-em-x-nunca: a sessão nova abaixo de X despacha; volt
 })
 
 test('clear-falho-repete: /clear que deixa 60 % = a sessão nova pousa a si mesma; só depois de 60 s, SEM turno nenhum (n=2)', async ($, on) => {
-  const m = mundo($, on, { percentPosClear: 60, agora: BASE })
+  const m = mundo($, on, { tokens: false, percentPosClear: 60, agora: BASE })
   await pousar(m)
   expect(m.est.clears).toBe(1)
   await nega(m)
@@ -5187,7 +5187,7 @@ test('sem-turno-a-vigia-repete: o pouso manual é recente, nenhum turno vem; a v
 })
 
 test('teto-3-tentativas-para-sem-pouso: 3 tentativas e a conversa segue em X ⇒ loop.parar sem_pouso UMA vez, aviso, nenhuma 4ª (tudo pela vigia, sem turno)', async ($, on) => {
-  const m = mundo($, on, { percentPosClear: 60, agora: BASE })
+  const m = mundo($, on, { tokens: false, percentPosClear: 60, agora: BASE })
   await pousar(m)
   await passos(m, 3) // 1ª repetição, 2ª, e a decisão que desiste
   expect(m.est.clears).toBe(3) // pouso + 2 repetições = 3 tentativas
@@ -5207,7 +5207,7 @@ test('teto-3-tentativas-para-sem-pouso: 3 tentativas e a conversa segue em X ⇒
 })
 
 test('R3-D laço-com-submit-falho (I3, MAJOR-4): o submit da retomada falha e o /clear deixa 70 % ⇒ no máximo 3 /clears, 1 sessao.pouso, sem_pouso uma vez', async ($, on) => {
-  const m = mundo($, on, { submitFalha: true, percentPosClear: 70, agora: BASE })
+  const m = mundo($, on, { tokens: false, submitFalha: true, percentPosClear: 70, agora: BASE })
   await pousar(m)
   for (let i = 0; i < 12; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
   expect(m.est.clears).toBe(3)
@@ -5217,7 +5217,7 @@ test('R3-D laço-com-submit-falho (I3, MAJOR-4): o submit da retomada falha e o 
 })
 test('R3-D2 laço-com-sessao.inicio-clear: com o evento de /clear do onboarding o limite é o mesmo', async ($, on) => {
   let mm: any
-  const m = mundo($, on, { submitFalha: true, percentPosClear: 70, agora: BASE, aoClear: () => { mm.add('sistema', 'sessao.inicio', { origem: 'clear' }, `${mm.est.sessaoId}-n`) } })
+  const m = mundo($, on, { tokens: false, submitFalha: true, percentPosClear: 70, agora: BASE, aoClear: () => { mm.add('sistema', 'sessao.inicio', { origem: 'clear' }, `${mm.est.sessaoId}-n`) } })
   mm = m
   await pousar(m)
   for (let i = 0; i < 12; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
@@ -5226,7 +5226,7 @@ test('R3-D2 laço-com-sessao.inicio-clear: com o evento de /clear do onboarding 
   expect(parou(m)).toHaveLength(1)
 })
 test('R3-D3 laço-submit-ok: /clear que não baixa (70 %), submit ok, com e sem turnos ⇒ 3 /clears e sem_pouso', async ($, on) => {
-  const m = mundo($, on, { percentPosClear: 70, agora: BASE })
+  const m = mundo($, on, { tokens: false, percentPosClear: 70, agora: BASE })
   await pousar(m)
   await passos(m, 12)
   for (let i = 0; i < 6; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
@@ -5235,7 +5235,7 @@ test('R3-D3 laço-submit-ok: /clear que não baixa (70 %), submit ok, com e sem 
   expect(parou(m)).toHaveLength(1)
 })
 test('R3-D4 misto: o 1º /clear troca a sessão e deixa 70 %, os seguintes não trocam ⇒ ainda no máximo 3 /clears', async ($, on) => {
-  const m = mundo($, on, { agora: BASE, percentPosClear: 70 })
+  const m = mundo($, on, { tokens: false, agora: BASE, percentPosClear: 70 })
   await pousar(m)
   let n = 0
   for (let i = 0; i < 14; i++) {
@@ -5272,7 +5272,7 @@ test('R3-B2 B se limpou e B-n mede 5 %: A (61 %, onde o dono rodou pousar) conti
 })
 test('R3-C sucessora-em-X-com-vivo: sessão nova a 61 % com agente vivo é negada em +0, +100 s e +200 s (sem janela, I4), sem tentativa', async ($, on) => {
   const vivos: any[] = []
-  const m = mundo($, on, { percentPosClear: 61, agora: BASE, agentes: vivos })
+  const m = mundo($, on, { tokens: false, percentPosClear: 61, agora: BASE, agentes: vivos })
   await pousar(m)
   vivos.push({ id: 'v1', status: 'running' })
   await nega(m)
@@ -5283,7 +5283,7 @@ test('R3-C sucessora-em-X-com-vivo: sessão nova a 61 % com agente vivo é negad
 })
 test('R3-C2 sucessora-em-X-com-pausa: o arquivo de pausa por 200 s não a libera; depois da pausa ela pousa de novo e nunca despacha em X', async ($, on) => {
   const PAUSA = `${PRINCIPAL}/.harness/PAU` + 'SAR'
-  const m = mundo($, on, { percentPosClear: 61, agora: BASE })
+  const m = mundo($, on, { tokens: false, percentPosClear: 61, agora: BASE })
   await pousar(m)
   m.arquivos.add(PAUSA)
   await m.avancar(200_000)
@@ -5401,7 +5401,7 @@ test('pausa-por-mais-de-1h: o arquivo de pausa por 70 min também não derruba a
   expect(parou(m).map((g) => g.dados.motivo)).toEqual(['sem_pouso'])
 })
 test('entre-tentativas-tudo-negado: depois da tentativa 2 e antes da 3, implementador, correção e revisor são negados (com e sem namespace)', async ($, on) => {
-  const m = mundo($, on, { percentPosClear: 60, agora: BASE })
+  const m = mundo($, on, { tokens: false, percentPosClear: 60, agora: BASE })
   await pousar(m)
   await m.avancar(61_000) // tentativa 2
   expect(tentativas(m)).toEqual([2])
@@ -5713,7 +5713,7 @@ test('mod-limite-x-vem-primeiro: janela de 200 mil ⇒ X = 50 % (100 mil) vem an
   expect(m.est.clears).toBe(1)
 })
 test('mod-sem-tokens-usa-percent (REQ-TOK-1): motor sem tokens ⇒ vale só a porcentagem, com 1 aviso, sem conversa suja nem base', async ($, on) => {
-  const m = mundo($, on, { percent: 60 })
+  const m = mundo($, on, { percent: 60, tokens: false })
   await m.inicio()
   await m.turno(); await m.clock.settle()
   expect(m.est.clears).toBe(1)
@@ -6042,6 +6042,113 @@ test('sombra-e-implementador-negados: a Sombra ao lado do implementador negado s
   await dois.agent('gabarito-implementador')
   await dois.turno(); await dois.clock.settle()
   expect(tipoGrav(dois, 'despacho.negado')).toHaveLength(1)
+})
+
+// ---- GM-26 T7, rodada 2 do review: o que a rodada 1 achou vivo ----
+test('pouso-da-conversa-suja-conta-so-a-propria-sessao (REQ-POU-1, R6): 3 pousos de OUTRAS sessões depois do veredito não tiram o pouso desta conversa suja; nenhum sem_pouso', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000 }))
+  for (const s of ['outra-1', 'outra-2', 'outra-3']) m.add('orquestrador', 'sessao.pouso', { percent: 60, x: 50 }, s)
+  await m.inicio()
+  m.add('orquestrador', 'conversa.decidida', { nada: true }, 'sess-1')
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(tipoGrav(m, 'sessao.pouso').filter((g) => g.dados.percent !== undefined)).toHaveLength(1)
+  expect(parou(m)).toHaveLength(0)
+})
+test('pouso-da-base-alta-conta-so-a-propria-sessao (REQ-POU-1, R6): 3 pousos de OUTRAS sessões não tiram o pouso da base alta', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  for (const s of ['outra-1', 'outra-2', 'outra-3']) m.add('orquestrador', 'sessao.pouso', { percent: 60, x: 50 }, s)
+  await m.inicio()
+  m.est.semTokens = false
+  await baseAlta(m)
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(1)
+  expect(m.est.clears).toBe(1)
+  expect(parou(m)).toHaveLength(0)
+})
+test('pouso-da-conversa-suja-para-na-4a-da-propria-sessao (R6, controle): 3 pousos DESTA sessão ⇒ sem_pouso, nenhum novo /clear', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000 }))
+  for (let i = 0; i < 3; i++) m.add('orquestrador', 'sessao.pouso', { percent: 60, x: 50 }, 'sess-1')
+  await m.inicio()
+  m.add('orquestrador', 'conversa.decidida', { nada: true }, 'sess-1')
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  expect(parou(m).map((g) => g.dados.motivo)).toEqual(['sem_pouso'])
+})
+
+test('primeiro-turno-com-despacho-e-segundo-proxima-segue (REQ-POU-1, R4): proxima, despacho, hand-back e proxima de novo no MESMO turno ⇒ a contagem de tasks é a do 1o proxima: nenhum contexto.base_alta, nenhum pouso', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(m, 30_000)
+  await m.proxima()
+  m.add('o', 'task.iniciada', { task: 'b', papel: 'implementador' }) // o despacho do turno
+  m.add('o', 'task.concluida', { task: 'b', sha: 'x' }) // o hand-back
+  await m.proxima() // o proxima depois do hand-back, como o loop real
+  m.est.tokensAgora = 140_000
+  await m.fim(); await m.clock.settle()
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+  expect(m.toasts.some((t) => t.includes('contexto_base_alto'))).toBe(false)
+})
+
+for (const origem of ['resume', 'startup']) {
+  test(`id-novo-com-inicio-${origem}-nao-e-limpa (REQ-POU-1, R2): o último sessao.inicio do id novo é ${origem} ⇒ conversa suja: 400 mil não vira base nem fica medindo`, async ($, on) => {
+    const inicio = { ...EV(1, 'sessao.inicio', { origem }), sessao: 'sess-2', agente: 'hook' }
+    const o = T({ janela: 1_000_000, tokensNoInicio: 90_000, baseGravada: { tokens: 20_000 }, eventos: [...FRONT, inicio] })
+    const m = mundo($, on, o)
+    await m.inicio()
+    o.baseGravada = null // a sess-2 não tem base própria
+    m.est.sessaoId = 'sess-2'
+    m.est.tokensAgora = 400_000
+    await m.proxima()
+    await m.fim(); await m.clock.settle()
+    expect(m.est.bases).toHaveLength(0)
+    expect(m.est.contextos.filter((c: any) => c.sessao === 'sess-2').every((c: any) => c.aguardando === undefined)).toBe(true)
+    expect((await m.agent('gabarito-implementador')).deny).toMatch(/decidido/)
+  })
+}
+test('id-novo-com-o-ultimo-inicio-clear-e-limpa (R2, controle): resume antes e clear depois, o último manda', async ($, on) => {
+  const ini = (seq: number, origem: string) => ({ ...EV(seq, 'sessao.inicio', { origem }), sessao: 'sess-2', agente: 'hook' })
+  const m = mundo($, on, T({ tokensNoInicio: 90_000, baseGravada: { tokens: 20_000 }, eventos: [...FRONT, ini(5, 'resume'), ini(6, 'clear')] }))
+  await m.inicio()
+  m.est.sessaoId = 'sess-2'
+  m.est.tokensAgora = 35_000
+  await m.proxima()
+  m.est.tokensAgora = 77_000
+  await m.fim(); await m.clock.settle()
+  expect(m.est.bases.map((b: any) => b.sessao)).toEqual(['sess-2'])
+})
+
+test('base-gravada-antes-do-clear-nao-vale (R1): o base.<sessao>.json é anterior ao último /clear da sessão ⇒ não é a base desta conversa: ela é suja', async ($, on) => {
+  const clear = { ...EV(10, 'sessao.inicio', { origem: 'clear' }), sessao: 'sess-1', agente: 'hook' }
+  const m = mundo($, on, T({ tokensNoInicio: 90_000, baseGravada: { tokens: 20_000, em: '2026-11-03T00:00:05.000Z' }, eventos: [...FRONT, clear] }))
+  await m.inicio()
+  m.est.tokensAgora = 130_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.basesLidas).toBeGreaterThan(0)
+  expect(m.est.clears).toBe(0)
+  expect((await m.agent('gabarito-implementador')).deny).toMatch(/decidido/)
+})
+
+test('sombra-negada-depois-do-implementador-nao-move-a-hora (R3): implementador negado, task c aceita, Sombra negada ⇒ a negada é a `a` (a c é posterior à negação do implementador)', async ($, on) => {
+  const m = mundo($, on, { eventos: aposB(A_INI), plano_json: PLANO5 })
+  const passar = () => { const t = Date.now(); while (Date.now() < t + 2) { /* o diário tem ms: separa as horas */ } }
+  await m.inicio()
+  expect((await m.agent('gabarito-implementador')).deny).toMatch(/pouso/)
+  passar()
+  m.add('o', 'task.iniciada', { task: 'c', papel: 'implementador' })
+  m.evs.at(-1).ts = new Date().toISOString()
+  passar()
+  expect((await m.agent('gabarito-mestre:gabarito-sombra')).deny).toMatch(/pouso/)
+  await m.turno(); await m.clock.settle()
+  expect(reabertas(m).map((g) => g.dados)).toEqual([{ task: 'a', origem: 'retomada' }])
+})
+
+test('proxima-so-do-subcomando (R-ehProxima): `loop.mjs decidido --texto "a proxima fase"` não é o proxima; o 1o turno sem proxima de verdade não mede', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(m, 35_000)
+  await $.tool.call({ tool: 'Bash', command: 'node plugins/gabarito-mestre/gates/scripts/loop.mjs decidido --texto "a proxima fase"' })
+  m.est.tokensAgora = 77_000
+  await m.fim(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(0)
 })
 
 test('mod-config-contexto-valida: `contexto.max_tokens` de origin/HEAD muda o limite (100 mil em 1 milhão ⇒ pousa em 100 mil), sem aviso', async ($, on) => {

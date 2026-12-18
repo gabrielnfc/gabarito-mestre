@@ -69,7 +69,7 @@ function novaConversa(id, limpa) {
 
 const SOMBRA_TIPO_RE = /(^|:)gabarito-sombra$/i; // o mesmo `subagent_type` que a guarda reconhece (guarda.ts)
 const ehSombra = (tipo) => typeof tipo === 'string' && SOMBRA_TIPO_RE.test(tipo);
-const ehProxima = (comando) => typeof comando === 'string' && comando.includes('loop.mjs') && /\bproxima\b/.test(comando);
+const ehProxima = (comando) => typeof comando === 'string' && /loop\.mjs["']?\s+proxima(\s|$)/.test(comando); // o subcomando, não a palavra num texto (`decidido --texto "a proxima fase"`)
 const numeroOuNulo = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const contaTasks = (eventos) => (Array.isArray(eventos) ? eventos.filter((e) => TIPOS_DE_TASK.includes(e?.tipo)).length : 0);
 

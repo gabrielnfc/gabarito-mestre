@@ -38,5 +38,61 @@
   "para": "",
   "teste": "node --experimental-strip-types --test test/costura-mod-contexto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7f_pouso_conta_outras_sessoes",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const t = tentativasDoPouso(r.eventos, r.porSessao && r.sessao !== null ? r.sessao : undefined);",
+  "para": "const t = tentativasDoPouso(r.eventos);",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T7g_recontar_tasks_antes",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (conversa.tasksAntes === null && l.ok === true && Array.isArray(l.eventos))",
+  "para": "if (l.ok === true && Array.isArray(l.eventos))",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T7h_qualquer_inicio_limpa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return ultimo !== null && ultimo.dados?.origem === 'clear';",
+  "para": "return ultimo !== null;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T7i_porta_sem_leitura_com_tokens",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  return { ...d, percentBruto: l.percent };\n}",
+  "para": "  return { ...d, percentBruto: null };\n}",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T7j_base_antes_do_clear_vale",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (leiturasDepoisDoClear(eventos, [{ sessao: conversa.id, percent: 0, fonte: 'mod', emMs: b.emMs }]).length === 1) conversa.base = b.tokens;",
+  "para": "conversa.base = b.tokens;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T7k_sombra_move_a_hora",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ehSombra(e.subagent_type)) return; // a Sombra negada",
+  "para": "// a Sombra negada",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T7l_proxima_pela_palavra",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "/loop\\.mjs[\"']?\\s+proxima(\\s|$)/.test(comando)",
+  "para": "/\\bproxima\\b/.test(comando) && comando.includes('loop.mjs')",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
  }
 ]
