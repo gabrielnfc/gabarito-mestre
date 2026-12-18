@@ -79,13 +79,14 @@
     "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
     "plugins/gabarito-mestre/gates/test/depende.test.ts",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t3.json",
-    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs"
+    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs"
    ],
    "reqs": [
     "REQ-FIL-1",
     "REQ-SOM-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/loop.test.ts test/perguntas.test.ts test/depende.test.ts test/stop-loop.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/loop.test.ts test/perguntas.test.ts test/depende.test.ts test/stop-loop.test.mjs test/skills-shell.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t3.json"
   },
   {
