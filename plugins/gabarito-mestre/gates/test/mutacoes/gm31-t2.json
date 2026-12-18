@@ -2,24 +2,24 @@
  {
   "nome": "T2a_sub_resolve_fila",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "(?:fila|vaga|sessao)(?![\\w.-])",
-  "para": "(?:vaga|sessao)(?![\\w.-])",
+  "de": "(?:fila|vaga|sessao)(?![\\w.-])(?!\\s+listar",
+  "para": "(?:vaga|sessao)(?![\\w.-])(?!\\s+listar",
   "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T2b_sub_registra_vaga",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "(?:fila|vaga|sessao)(?![\\w.-])",
-  "para": "(?:fila|sessao)(?![\\w.-])",
+  "de": "(?:fila|vaga|sessao)(?![\\w.-])(?!\\s+listar",
+  "para": "(?:fila|sessao)(?![\\w.-])(?!\\s+listar",
   "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T2c_sub_abre_sessao",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "(?:fila|vaga|sessao)(?![\\w.-])",
-  "para": "(?:fila|vaga)(?![\\w-])",
+  "de": "(?:fila|vaga|sessao)(?![\\w.-])(?!\\s+listar",
+  "para": "(?:fila|vaga)(?![\\w-])(?!\\s+listar",
   "teste": "node --experimental-strip-types --test test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

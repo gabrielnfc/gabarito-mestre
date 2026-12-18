@@ -583,24 +583,46 @@ function modeloAbaixoDeOpus(m: unknown): boolean {
   return i < NIVEL_OPUS;
 }
 
+/**
+ * Normalização única das duas regras de shell (script de entrega e comandos de estado do loop): tira a continuação (`\` + quebra de linha),
+ * o `$` antes de aspas (`$'x'`), as aspas, a barra invertida e a crase, e baixa a caixa. A continuação sai ANTES da barra, senão `fi\` + quebra
+ * + `la` ficaria partido.
+ */
+export function normalizarComando(comando: string): string {
+  return comando
+    .replace(/\\\r?\n/g, '')
+    .replace(/\$(?=['"])/g, '')
+    .replace(/['"\\`]/g, '')
+    .toLowerCase();
+}
+
 function negaEntrega(entrada: EntradaHook): string | null {
   if (!ehSubagent(entrada)) return null;
   const comando = (entrada.tool_input as Record<string, unknown>).command;
   if (typeof comando !== 'string') return null;
-  return comando.toLowerCase().replace(/['"\\`]/g, '').includes('entrega.mjs') ? MSG_ENTREGA : null;
+  return normalizarComando(comando).includes('entrega.mjs') ? MSG_ENTREGA : null;
 }
 
 /**
- * GM-26 T6 (REQ-POU-1): `loop.mjs decidido` grava o registro da conversa; só o orquestrador o faz. Mesma normalização de `negaEntrega`
- * (caixa baixa, sem `'`, `"`, `\` e `` ` ``), depois `loop.mjs`, espaço em branco (tab e quebra de linha incluídos) e `decidido`.
- * Acima de `TETO_COMANDO` não há regex: o veredito é por presença das duas palavras em qualquer posição (o corte não esconde o comando).
- * Limite declarado: nome montado por glob, variável ou em tempo de execução, e forma com algo entre `loop.mjs` e `decidido`, não casam.
- * Falso positivo aceito: subagent não cita esse comando no shell. `proxima` e `anotar` não entram.
+ * GM-26 T6 (REQ-POU-1) e GM-31 T2 (REQ-SEG-1): `loop.mjs decidido` e a família `loop.mjs fila|vaga|sessao` gravam estado da conversa, da fila
+ * ou da vaga; só o orquestrador os roda. Mesma normalização de `negaEntrega` (`normalizarComando`), depois `loop.mjs` (sem letra, dígito, `_`
+ * nem `-` antes: `fumaca-loop.mjs` não casa), espaço em branco (tab e quebra de linha incluídos) e o subcomando como palavra inteira.
+ * A regra nega a família e libera só a leitura (`fila listar`, `vaga listar`). Listar os subcomandos negados não basta: `lerArgs` aceita flag
+ * antes do posicional e `loop.mjs sessao --assunto x abrir a` escaparia; subcomando novo já nasce negado. `--sessao` de `proxima` não casa
+ * (a regra exige `sessao` logo depois de `loop.mjs`).
+ * Acima de `TETO_COMANDO` não há regex: o veredito é por presença de `loop.mjs` e de uma das palavras como palavra inteira, em qualquer
+ * posição (o corte não esconde o comando); `fila.ts` e `--sessao` não contam.
+ * Limite declarado: nome montado por glob, variável ou em tempo de execução, e forma com algo entre `loop.mjs` e o subcomando (um
+ * redirecionamento como `loop.mjs 2>/dev/null fila resolver`), não casam. Falso positivo aceito: subagent não cita esses comandos no shell.
+ * `proxima`, `anotar` e a leitura não entram.
  */
+const COMANDO_DE_ESTADO_RE = /(?<![\w-])loop\.mjs\s+(?:decidido(?![\w-])|(?:fila|vaga|sessao)(?![\w.-])(?!\s+listar(?![\w-])))/;
+const PALAVRA_DE_ESTADO_RE = /(?<![\w-])(?:decidido(?![\w-])|(?:fila|vaga|sessao)(?![\w.-]))/;
+
 export function comandoDeEstado(comando: string): boolean {
-  const t = comando.toLowerCase().replace(/['"\\`]/g, '');
-  if (comando.length > TETO_COMANDO) return t.includes('loop.mjs') && t.includes('decidido');
-  return /loop\.mjs\s+decidido\b/.test(t);
+  const t = normalizarComando(comando);
+  if (comando.length > TETO_COMANDO) return t.includes('loop.mjs') && PALAVRA_DE_ESTADO_RE.test(t);
+  return COMANDO_DE_ESTADO_RE.test(t);
 }
 
 function negaEstado(entrada: EntradaHook): string | null {
