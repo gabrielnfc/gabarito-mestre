@@ -547,19 +547,77 @@ const comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--
 const dir = path.join(path.dirname(comum), '.harness', 'contexto');
 fs.mkdirSync(dir, { recursive: true });
 const fim = path.join(dir, d.sessao + '.json'), tmp = fim + '.' + process.pid + '.tmp';
-try { fs.writeFileSync(tmp, JSON.stringify({ percent: d.percent, fonte: d.fonte, em: d.em, ...(/^[a-z0-9-]{1,32}$/.test(String(d.pacote)) ? { pacote: d.pacote } : {}) }) + '\\n'); fs.renameSync(tmp, fim); }
+const o = { ...(typeof d.percent === 'number' ? { percent: d.percent } : {}), fonte: d.fonte, em: d.em, ...(typeof d.tokens === 'number' ? { tokens: d.tokens } : {}), ...(typeof d.janela === 'number' ? { janela: d.janela } : {}), ...(d.aguardando === true ? { aguardando: true } : {}), ...(/^[a-z0-9-]{1,32}$/.test(String(d.pacote)) ? { pacote: d.pacote } : {}) };
+try { fs.writeFileSync(tmp, JSON.stringify(o) + '\\n'); fs.renameSync(tmp, fim); }
 catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }`;
+
+const tokensOk = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const janelaOk = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 /**
  * Gravação do contexto da sessão (FIEL-14 b): `{argv, stdin}` para `$.process.run` com `cwd` = a raiz da sessão. O script acha a worktree
  * PRINCIPAL (`--git-common-dir`, a mesma raiz de `loop.mjs`) e grava `.harness/contexto/<sessao>.json` `{percent, fonte, em}` por tmp + rename.
- * Pura (a T34 a usa no P9 com `spawnSync`). Sessão fora da forma, percent não número ou fonte fora de `mod|transcript` ⇒ `null`.
+ * GM-26 T7 (REQ-TOK-1, REQ-POU-1): leva também `tokens` e `janela` (o limite é em tokens) e, no 1o turno depois do /clear, `aguardando: true` (leitura parcial: "medindo", nunca zero).
+ * `aguardando` pode vir sem `percent` (o motor ainda não deu um); sem ele, `percent` é obrigatório. Campo fora da forma ⇒ não vai (nunca vira zero).
+ * Pura (a T34 a usa no P9 com `spawnSync`). Sessão fora da forma, percent não número sem `aguardando` ou fonte fora de `mod|transcript` ⇒ `null`.
  */
-export function gravarContexto({ sessao, percent, fonte, emMs, pacote } = {}) {
+export function gravarContexto({ sessao, percent, fonte, emMs, pacote, tokens, janela, aguardando } = {}) {
   if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return null;
-  if (numero(percent) === null || (fonte !== 'mod' && fonte !== 'transcript') || numero(emMs) === null) return null;
+  if (fonte !== 'mod' && fonte !== 'transcript') return null;
+  if (numero(emMs) === null) return null;
+  if (numero(percent) === null && aguardando !== true) return null;
   // GM-15 T33 (g.17): o pacote de nomes vigente vai junto, para a CLI (`painel.mjs`) desenhar os mesmos nomes da sessão; fora da forma ⇒ não vai
-  return { argv: ['node', '-e', SCRIPT_CONTEXTO], stdin: JSON.stringify({ sessao, percent, fonte, em: new Date(emMs).toISOString(), ...(typeof pacote === 'string' && PACOTE_RE.test(pacote) ? { pacote } : {}) }) };
+  return {
+    argv: ['node', '-e', SCRIPT_CONTEXTO],
+    stdin: JSON.stringify({
+      sessao, ...(numero(percent) !== null ? { percent } : {}), fonte, em: new Date(emMs).toISOString(),
+      ...(tokensOk(tokens) ? { tokens } : {}), ...(janelaOk(janela) ? { janela } : {}),
+      ...(typeof pacote === 'string' && PACOTE_RE.test(pacote) ? { pacote } : {}),
+      ...(aguardando === true ? { aguardando: true } : {})
+    }),
+  };
+}
+
+const SCRIPT_BASE = `/*gabarito:base*/
+const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
+const d = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (!/^[A-Za-z0-9-]{1,128}$/.test(String(d.sessao))) process.exit(2);
+const comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
+const dir = path.join(path.dirname(comum), '.harness', 'contexto');
+fs.mkdirSync(dir, { recursive: true });
+function grava(nome, o) {
+  const fim = path.join(dir, nome), tmp = fim + '.' + process.pid + '.tmp';
+  try { fs.writeFileSync(tmp, JSON.stringify(o) + '\\n'); fs.renameSync(tmp, fim); }
+  catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
+}
+grava('base.' + d.sessao + '.json', { tokens: d.tokens, janela: d.janela, em: d.em });
+grava(d.sessao + '.json', { percent: d.percent, fonte: 'mod', em: d.em, tokens: d.tokens, janela: d.janela, ...(/^[a-z0-9-]{1,32}$/.test(String(d.pacote)) ? { pacote: d.pacote } : {}) });`;
+
+/**
+ * GM-26 T7 (REQ-POU-1): a base da conversa, medida no fim do 1o turno depois do /clear. `{argv, stdin}` para `$.process.run`: grava `.harness/contexto/base.<sessao>.json` `{tokens, janela, em}` e DEPOIS
+ * reescreve `<sessao>.json` sem `aguardando` (a ordem importa: nenhum leitor vê a base sem a leitura, nem a leitura sem `aguardando` antes da base). `percent` (da mesma medida) sai da conta quando
+ * não vem. Dado fora da forma ⇒ `null`: nunca grava base parcial.
+ */
+export function gravarBase({ sessao, tokens, janela, percent, emMs, pacote } = {}) {
+  if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return null;
+  if (!tokensOk(tokens) || !janelaOk(janela) || numero(emMs) === null) return null;
+  const p = numero(percent) !== null ? percent : Math.min(100, (tokens * 100) / janela);
+  return { argv: ['node', '-e', SCRIPT_BASE], stdin: JSON.stringify({ sessao, tokens, janela, percent: p, em: new Date(emMs).toISOString(), ...(typeof pacote === 'string' && PACOTE_RE.test(pacote) ? { pacote } : {}) }) };
+}
+
+const SCRIPT_LER_BASE = `/*gabarito:lerbase*/
+const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
+const d = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (!/^[A-Za-z0-9-]{1,128}$/.test(String(d.sessao))) process.exit(2);
+const comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
+let base = null;
+try { base = JSON.parse(fs.readFileSync(path.join(path.dirname(comum), '.harness', 'contexto', 'base.' + d.sessao + '.json'), 'utf8')); } catch {}
+process.stdout.write(JSON.stringify({ ok: true, base }) + '\\n');`;
+
+/** `{argv, stdin}` que lê `base.<sessao>.json` (retomada: a base da conversa que já a mediu). Sessão fora da forma ⇒ `null`. A conferência (`em` depois do /clear) é de quem lê, pela regra única. */
+export function lerBaseGravada({ sessao } = {}) {
+  if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return null;
+  return { argv: ['node', '-e', SCRIPT_LER_BASE], stdin: JSON.stringify({ sessao }) };
 }
 
 const SCRIPT_ONBOARDING = `/*gabarito:onboarding*/
@@ -700,6 +758,7 @@ const S = {
   // GM-14 T20
   local: LOCAL_PADRAO, // lido de `harness.config.json` por `onboarding.mjs painel` (1× por `session.start`); o comando troca sem reiniciar
   sessaoId: null,
+  aguardandoDe: null, // GM-26 T7: a sessão cuja conversa está `aguardando` (1o turno depois do /clear); a leitura gravada leva a marca só dela
   localAplicado: false, // o local resolvido já foi aplicado à Pane listada de antes (acima ⇒ fecha 1× por `session.start`/reload)
   ultimaOkMs: null, // hora da última leitura boa do estado (FIEL-13 b)
   semLerS: null, // segundos sem leitura boa, só enquanto a leitura falha
@@ -915,11 +974,73 @@ async function lerContexto($, cwd, pedido, agoraMs) {
   S.contexto = contexto;
   // GM-15 T34 (emenda 7 r.1): após /clear o hook recebe outro id sem novo session.start; relê o id vigente a cada gravação (falha ⇒ mantém o último).
   try { const id = await $.session.id(); if (typeof id === 'string' && SESSAO_RE.test(id)) S.sessaoId = id; } catch { /* mantém o último */ }
-  const g = contexto === null || !(await comOnboarding($, cwd)) ? null : gravarContexto({ sessao: S.sessaoId, percent: contexto.percent, fonte: contexto.fonte, emMs: agoraMs, pacote: S.prefs.pacote ?? S.pacoteSorteado ?? undefined });
+  // GM-26 T7: leva tokens e janela (o limite é em tokens) e, enquanto a conversa está `aguardando` (1o turno depois do /clear), a marca: leitura parcial, nunca zero. Sem `percent` do motor, só a marca vale.
+  const aguardando = S.aguardandoDe !== null && S.aguardandoDe === S.sessaoId && pedido.sessao.tokens !== null; // sem tokens no motor (desktop) não há "medindo": vale a porcentagem
+  const doMod = contexto !== null && contexto.fonte === 'mod';
+  const g = (contexto === null && !aguardando) || !(await comOnboarding($, cwd)) ? null : gravarContexto({
+    sessao: S.sessaoId, percent: contexto?.percent, fonte: contexto?.fonte ?? 'mod', emMs: agoraMs, pacote: S.prefs.pacote ?? S.pacoteSorteado ?? undefined,
+    ...(doMod || contexto === null ? { tokens: pedido.sessao.tokens ?? undefined, janela: pedido.sessao.window ?? undefined } : {}), aguardando,
+  });
   if (g !== null) {
     try { await $.process.run(g.argv, { cwd, stdin: g.stdin, timeoutMs: TIMEOUT_MS }); } catch { /* o arquivo fica velho e `proxima` o descarta após 120 s */ }
   }
   return contexto;
+}
+
+/**
+ * GM-26 T7 (REQ-POU-1): o mod diz ao painel que a conversa desta sessão está `aguardando` (1o turno depois do /clear, leitura parcial) ou não. Só a sessão marcada leva `aguardando` na leitura gravada:
+ * outra sessão do mesmo repositório nunca herda a marca. `sessao` fora da forma ⇒ limpa a marca.
+ */
+export function marcarAguardando(sessao, aguardando) {
+  S.aguardandoDe = aguardando === true && typeof sessao === 'string' && SESSAO_RE.test(sessao) ? sessao : null;
+  if (S.aguardandoDe !== null) S.sessaoId = S.aguardandoDe;
+}
+
+async function cwdDoRepo($) {
+  try { const c = await $.session.root(); return typeof c === 'string' && c !== '' ? c : null; } catch { return null; }
+}
+
+/**
+ * GM-26 T7 (N2, review da T5): grava AGORA a leitura da sessão (a mesma que o painel grava a cada 60 s e a cada turno), com `aguardando` quando a conversa está medindo, e devolve só quando o processo terminou.
+ * O `tool.call` do `proxima` a espera ANTES de seguir: sem isso o CLI não acha leitura própria e despacha como se a conversa estivesse medida. Só com onboarding. `true` = gravou.
+ */
+export async function publicarLeitura($) {
+  const cwd = await cwdDoRepo($);
+  if (cwd === null || !(await comOnboarding($, cwd))) return false;
+  let usage = null;
+  try { usage = await $.session.usage(); } catch { usage = null; }
+  const ctx = ehObj(usage) && ehObj(usage.context) ? usage.context : {};
+  try { const id = await $.session.id(); if (typeof id === 'string' && SESSAO_RE.test(id)) S.sessaoId = id; } catch { /* mantém o último */ }
+  const g = gravarContexto({
+    sessao: S.sessaoId, percent: numero(ctx.percent) ?? undefined, fonte: 'mod', emMs: await agora($), pacote: S.prefs.pacote ?? S.pacoteSorteado ?? undefined,
+    tokens: numero(ctx.tokens) ?? undefined, janela: numero(ctx.window) ?? undefined, aguardando: S.aguardandoDe !== null && S.aguardandoDe === S.sessaoId && numero(ctx.tokens) !== null,
+  });
+  if (g === null) return false;
+  try { const r = await $.process.run(g.argv, { cwd, stdin: g.stdin, timeoutMs: TIMEOUT_MS }); return r?.exitCode === 0; } catch { return false; }
+}
+
+/** GM-26 T7: grava a base da conversa (`gravarBase`) e devolve só quando o processo terminou: `true` = gravou. Só com onboarding. */
+export async function publicarBase($, { tokens, janela, percent }) {
+  const cwd = await cwdDoRepo($);
+  if (cwd === null || !(await comOnboarding($, cwd))) return false;
+  try { const id = await $.session.id(); if (typeof id === 'string' && SESSAO_RE.test(id)) S.sessaoId = id; } catch { /* mantém o último */ }
+  const g = gravarBase({ sessao: S.sessaoId, tokens, janela, percent, emMs: await agora($), pacote: S.prefs.pacote ?? S.pacoteSorteado ?? undefined });
+  if (g === null) return false;
+  try { const r = await $.process.run(g.argv, { cwd, stdin: g.stdin, timeoutMs: TIMEOUT_MS }); return r?.exitCode === 0; } catch { return false; }
+}
+
+/** GM-26 T7: a base já gravada desta sessão (`{tokens, janela, em}`), ou `null`. A conferência de que ela é posterior ao /clear é de quem chama (`leiturasDepoisDoClear`). */
+export async function lerBaseDaSessao($, sessao) {
+  const cwd = await cwdDoRepo($);
+  const q = lerBaseGravada({ sessao });
+  if (cwd === null || q === null) return null;
+  try {
+    const r = await $.process.run(q.argv, { cwd, stdin: q.stdin, timeoutMs: TIMEOUT_MS });
+    const o = r?.exitCode === 0 && typeof r.stdout === 'string' ? JSON.parse(r.stdout) : null;
+    const b = ehObj(o) && ehObj(o.base) ? o.base : null;
+    if (b === null || !tokensOk(b.tokens) || !janelaOk(b.janela) || typeof b.em !== 'string' || !Number.isFinite(Date.parse(b.em))) return null;
+    return { tokens: b.tokens, janela: b.janela, emMs: Date.parse(b.em) };
+  } catch { return null; }
 }
 
 /** `painel:nomes` do store, 1× por processo. Corrompido ⇒ recomeça e avisa 1×. */

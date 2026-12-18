@@ -17,15 +17,16 @@
  * Entrega, trava e medição são resolvidas a cada disparo: nada de pasta guardada entre turnos.
  * Sem mod, loop e kill switch seguem (D1): nada aqui é pré-requisito dos hooks clássicos.
  */
-import { proximaAcao } from '../gates/dist/loop.js';
+import { proximaAcao, TIPOS_DE_TASK } from '../gates/dist/loop.js';
 import { pendenciasAprendizado } from '../gates/dist/pendencias.js';
 import * as nucleo from '../gates/dist/loop.js'; // `nucleo.TIPOS_DE_PROGRESSO`: fonte única da lista (lida só em marcarPousoPendente)
 import {
-  analisarFronteira, codigoPonte, dadosMedicao, ehMensagemDoDono, ehRevisor, jaParou, lerX, marcaDeProgresso, negaDespacho, pendenciasQueBarram, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
+  analisarFronteira, codigoPonte, contextoDaDecisao, dadosMedicao, ehMensagemDoDono, ehRevisor, jaParou, lerX, marcaDeProgresso, negaDespacho, pendenciasQueBarram, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
   pedidoDeClear, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe,
 } from '../gates/dist/pouso.js';
-import { ESPERA_ENTRE_TENTATIVAS_MS, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
-import { comandoPainel, iniciarPainel, registrarPainel, turnoDoPainel, USO_GABARITO } from './painel.mjs'; // E4 T10: Pane, faixa, atualização e aviso do PAROU (nada do pouso depende dele)
+import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
+import { limiteDoContexto, lerContextoDeOrigin } from '../gates/dist/limite-contexto.js'; // GM-26 T7: a regra do limite em tokens e a config `contexto` (a mesma do CLI, do Stop e do painel)
+import { comandoPainel, iniciarPainel, lerBaseDaSessao, marcarAguardando, publicarBase, publicarLeitura, registrarPainel, turnoDoPainel, USO_GABARITO } from './painel.mjs'; // E4 T10: Pane, faixa, atualização e aviso do PAROU (nada do pouso depende dele)
 import { comandoChat, registrarChat } from './chat.mjs'; // GM-14 T5: linha de ferramenta em linguagem natural (`ToolGroup`) e `/gabarito chat cru|natural`
 
 const ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -44,6 +45,33 @@ let recebidos = 0; // `prompt.submit` com `origin.kind === 'peer'`; `terminados 
 const TURNOS_ESPERA = 3; // alinhado a REQ-LOOP-5: o hand-back pode ainda não ter chegado
 
 const chaveDe = (dir) => `pouso:${dir}`;
+
+// ─────────────────────────────────────────────────────────────── GM-26 T7 (REQ-TOK-1, REQ-POU-1): a conversa, a base e o limite em tokens
+// Estado da CONVERSA desta sessão (memória do módulo; recomeça num reload, que vale como retomada). Chaveado pelo id da sessão: outra sessão do repositório nunca o herda.
+//  - `aguardando`: 1o turno depois do /clear (ou início sem conversa anterior): a leitura é parcial ("medindo", F42), nunca limpa nem zero;
+//  - `viuProxima`: o orquestrador rodou `loop.mjs proxima` neste turno: só então o fim do turno é uma base;
+//  - `tasksAntes`: quantos eventos de task o diário tinha quando a conversa chamou `proxima` (a base alta só vale sem evento de task depois disso);
+//  - `base`: tokens da base medida (ou lida de `base.<sessao>.json` numa retomada); `baseLida`: o arquivo já foi consultado;
+//  - `limpouAgora`: o próprio mod acabou de rodar o /clear (o id novo é de uma conversa limpa).
+const conversa = { id: null, aguardando: false, viuProxima: false, tasksAntes: null, base: null, baseLida: false, limpouAgora: false };
+const avisadosDoContexto = new Set(); // aviso de contexto (sem tokens, base alta, config) já dado: 1 vez por texto; recomeça em cada `session.start` (como todo estado do módulo num reload)
+
+function novaConversa(id, limpa) {
+  conversa.id = id;
+  conversa.aguardando = limpa;
+  conversa.viuProxima = false;
+  conversa.tasksAntes = null;
+  conversa.base = null;
+  conversa.baseLida = limpa; // conversa limpa não tem base de antes: o arquivo que existir é de outra conversa
+  conversa.limpouAgora = false;
+  marcarAguardando(id, limpa);
+}
+
+const SOMBRA_TIPO_RE = /(^|:)gabarito-sombra$/i; // o mesmo `subagent_type` que a guarda reconhece (guarda.ts)
+const ehSombra = (tipo) => typeof tipo === 'string' && SOMBRA_TIPO_RE.test(tipo);
+const ehProxima = (comando) => typeof comando === 'string' && comando.includes('loop.mjs') && /\bproxima\b/.test(comando);
+const numeroOuNulo = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const contaTasks = (eventos) => (Array.isArray(eventos) ? eventos.filter((e) => TIPOS_DE_TASK.includes(e?.tipo)).length : 0);
 
 // ─────────────────────────────────────────────────────────────── GM-15 T17 (REQ-POU-4): o sinal do loop automático
 // Medido na T0b (S4 ii, `.superpowers/sdd/2026-11-15-2-1-1/t0b-relatorio.md`): o `/loop` real arma um item em `Stop.session_crons`
@@ -199,13 +227,75 @@ async function xAtual($) {
   return x;
 }
 
-async function percentAtual($) {
+/** O contexto que o motor dá agora (`$.session.usage().context`): `percent`, `tokens` e `janela` (`window`), cada um `null` quando ausente ou fora da forma. Nunca lança. */
+async function usoAtual($) {
   try {
-    const p = (await $.session.usage()).context?.percent;
-    return typeof p === 'number' && Number.isFinite(p) ? p : null;
+    const ctx = (await $.session.usage()).context;
+    const janela = numeroOuNulo(ctx?.window);
+    const tokens = numeroOuNulo(ctx?.tokens);
+    return { percent: numeroOuNulo(ctx?.percent), tokens: tokens !== null && tokens >= 0 ? tokens : null, janela: janela !== null && janela > 0 ? janela : null };
   } catch {
-    return null;
+    return { percent: null, tokens: null, janela: null };
   }
+}
+
+/** A leitura própria que a regra única (`contextoDaDecisao`) pede, do que o motor deu agora. Sem `percent` nem tokens com janela ⇒ `null` (sem leitura). `aguardando` NÃO entra: é do `conversa`. */
+function leituraDoMod(sessao, uso, base) {
+  const temTokens = uso.tokens !== null && uso.janela !== null;
+  if (uso.percent === null && !temTokens) return null;
+  const percent = uso.percent ?? Math.min(100, ((uso.tokens ?? 0) * 100) / (uso.janela ?? 1));
+  return { sessao: sessao ?? '', percent, fonte: 'mod', emMs: Date.now(), ...(temTokens ? { tokens: uso.tokens, janela: uso.janela } : {}), ...(temTokens && base !== null ? { base } : {}) };
+}
+
+/**
+ * GM-26 T7: a decisão do contexto desta sessão, pela regra ÚNICA `contextoDaDecisao` (a mesma de `proxima`, Stop, painel e `responder`). `conversa.aguardando` (leitura parcial) nunca decide. Sem tokens no motor
+ * (desktop não medido) não há base nem conversa suja: vale a porcentagem.
+ */
+function decisaoDoContexto(eventos, sessao, uso, xPct, config) {
+  const l = leituraDoMod(sessao, uso, conversa.base);
+  const d = contextoDaDecisao(eventos ?? [], sessao, l, xPct, config);
+  if (l === null || l.tokens === undefined) {
+    // sem tokens não há base nem conversa suja: vale a porcentagem e a fronteira de sempre (sem `review.veredito` não há o que pousar)
+    const fronteira = eventos === null || eventos.some((e) => e?.tipo === 'review.veredito'); // diário ilegível: a leitura do mundo avisa e nega, nunca "sem fronteira"
+    return { ...d, percent: fronteira ? d.percent : null, percentBruto: l?.percent ?? null, suja: false, exigeDecidida: false };
+  }
+  if (conversa.aguardando) return { ...d, percent: null };
+  if (eventos === null) return { ...d, percent: d.percent ?? l.percent, percentBruto: l.percent }; // diário ilegível: sem ele não há base alta nem fronteira a conferir; vale a leitura e o mundo avisa e nega
+  return { ...d, percentBruto: l.percent };
+}
+
+async function sessaoDoMod($) {
+  try { const id = await $.session.id(); return typeof id === 'string' && id !== '' ? id : null; } catch { return null; }
+}
+
+/** `true` quando o ÚLTIMO `sessao.inicio` da sessão `id` no diário é de origem `clear` (a conversa que o /clear do dono ou do mod começou). Sem início ou diário ilegível ⇒ `false`. */
+function iniciadaPorClear(eventos, id) {
+  if (!Array.isArray(eventos)) return false;
+  let ultimo = null;
+  for (const e of eventos) if (e?.tipo === 'sessao.inicio' && e.sessao === id) ultimo = e;
+  return ultimo !== null && ultimo.dados?.origem === 'clear';
+}
+
+/**
+ * GM-26 T7: a conversa muda quando o id da sessão muda (o /clear troca o id e não dispara `session.start`). Id novo + último `sessao.inicio` dele `clear`, ou o próprio mod acabou de limpar ⇒ conversa limpa
+ * (`aguardando`). Id novo por outro motivo, ou o 1o id que o mod vê depois de um reload ⇒ conversa suja, salvo a base que ela já gravou. `compact` mantém o id: nada muda e a base continua.
+ */
+async function atualizarConversa($, eventos) {
+  const id = await sessaoDoMod($);
+  if (id === null || id === conversa.id) return;
+  const primeira = conversa.id === null;
+  let limpa = false;
+  if (!primeira) limpa = conversa.limpouAgora || iniciadaPorClear(eventos, id);
+  novaConversa(id, limpa);
+}
+
+/** Retomada (ou reload): a base é a do `base.<sessao>.json` desta sessão, se ela é posterior ao último /clear dela (regra única `leiturasDepoisDoClear`). Sem ela, a conversa é suja. 1 consulta por conversa. */
+async function carregarBaseGravada($, eventos) {
+  if (conversa.aguardando || conversa.base !== null || conversa.baseLida || conversa.id === null) return;
+  conversa.baseLida = true;
+  const b = await lerBaseDaSessao($, conversa.id);
+  if (b === null) return;
+  if (leiturasDepoisDoClear(eventos, [{ sessao: conversa.id, percent: 0, fonte: 'mod', emMs: b.emMs }]).length === 1) conversa.base = b.tokens;
 }
 
 async function falharPouso($, c, causa) {
@@ -244,6 +334,7 @@ async function executarPouso($, c, percent, x, tentativa) {
     } catch {
       return await falharPouso($, c, 'clear');
     }
+    conversa.limpouAgora = true; // GM-26 T7: o id novo é de uma conversa limpa (o /clear não dispara `session.start`): ela espera a base
     try { await $.store.set(chave, { estado: 'retomando', desde: await $.clock.now() }); } catch { /* o /clear já aconteceu: segue */ }
     let enviado = false;
     try {
@@ -306,11 +397,34 @@ async function pausadoAgora($) {
 const inteiroPositivo = (n) => Number.isSafeInteger(n) && n >= 1;
 
 /**
+ * GM-26 T7: a config `contexto` de origin/HEAD (`lerContextoDeOrigin`, a mesma do CLI): chave ausente ⇒ padrão sem aviso; config ilegível ou chave inválida ⇒ padrão COM aviso (1 vez por texto). A ponte que não responde
+ * não prova config corrompida: vale o padrão, sem aviso.
+ */
+async function configDoContexto($, cwd, raiz) {
+  let origin = null;
+  try {
+    const url = ('file://' + encodeURI(`${$.plugin.root}/gates/lib/config.mjs`)).replace(/#/g, '%23').replace(/\?/g, '%3F');
+    const r = await $.process.run(['node', '-e', SCRIPT_ORIGEM], { cwd, stdin: JSON.stringify({ url, raiz }), timeoutMs: 5000 });
+    const o = r.exitCode === 0 ? JSON.parse(r.stdout) : null;
+    origin = o?.ok === true ? o.origin : null;
+  } catch { origin = null; }
+  const { config, avisos } = lerContextoDeOrigin(origin);
+  for (const a of avisos) await avisarUmaVez($, a);
+  return config;
+}
+
+async function avisarUmaVez($, texto) {
+  if (avisadosDoContexto.has(texto)) return;
+  avisadosDoContexto.add(texto);
+  await avisar($, `gabarito: ${texto}`);
+}
+
+/**
  * O que o núcleo pede, lido agora, sem tolerância. Qualquer dúvida (diário, plano, config ou teto ilegíveis) ⇒ `null` com aviso:
  * nunca pouso e nunca "tudo certo". Lista de agentes que falha conta como vivo (`vivosDe`); pausa que não se confirma conta como pausa.
  */
-async function lerMundo($, c) {
-  const l = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
+async function lerMundo($, c, pre = null) {
+  const l = pre ?? await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd }); // `pre`: a leitura do diário que `avaliar` já fez (uma só por decisão)
   if (l.ok !== true || !Array.isArray(l.eventos)) { await avisarDiario($, typeof l.erro === 'string' ? l.erro : 'leitura falhou'); return null; }
   const a = analisarFronteira(l.eventos);
   if (a.motivo !== null) { await avisarDiario($, a.motivo); return null; }
@@ -330,6 +444,9 @@ async function lerMundo($, c) {
   };
 }
 
+/** GM-26 T7 (REQ-POU-1): a conversa suja (sem base medida) pousa DEPOIS de registrar o que decidiu e ainda não está em arquivo: o orquestrador roda o comando, o mod não o inventa. */
+const TEXTO_DECIDIDO = 'conversa sem base medida pede o registro antes do /clear: rode `loop.mjs decidido --texto <o que esta conversa decidiu e ainda não está em arquivo>` (ou `--nada`, se não há o que guardar) e encerre o turno';
+
 function descrever(r) {
   if (r.porta.estado !== 'NUCLEO') return `estado ${r.porta.estado}`;
   if (r.mundo === null) return 'diário ou plano ilegíveis';
@@ -337,6 +454,7 @@ function descrever(r) {
   const a = r.acao;
   if (a.tipo === 'aprender' && pendenciasQueBarram(a.pendencias).length === 0) return 'pouso pendente (conversa do dono aberta)';
   if (a.tipo === 'aprender') return 'aprendizado pendente: feche antes de despachar'; // nunca `aprender` cru (Sombra 2d.4)
+  if (a.tipo === 'pousar' && r.exigeDecidida) return TEXTO_DECIDIDO;
   if (a.tipo === 'pousar') return 'pouso pendente';
   if (a.tipo === 'esperar') return `esperar (${a.motivo})`;
   if (a.tipo === 'parar') return `loop parado (${a.motivo})`;
@@ -355,23 +473,39 @@ const agoraDe = (l) => (typeof l?.agora === 'number' && Number.isFinite(l.agora)
  * `negar` = `Agent` não revisor negado. Consumida ⇒ `percent: null` ao núcleo (E1); `proximaAcao` lançando ⇒ sem ação e nega.
  */
 async function avaliar($, c) {
-  const x = await xAtual($);
-  const percent = await percentAtual($);
-  if (percent !== null && percent < x) desistiu = false;
+  const xPct = await xAtual($);
+  // GM-26 T7: o diário primeiro (uma leitura por decisão): a regra única do contexto precisa dele (base alta, registro da conversa) para dizer `percent` e `x`.
+  const lido = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
+  const eventosLidos = lido.ok === true && Array.isArray(lido.eventos) ? lido.eventos : null;
+  await atualizarConversa($, eventosLidos);
+  await carregarBaseGravada($, eventosLidos);
+  const sessao = await sessaoDoMod($);
+  const config = await configDoContexto($, c.cwd, c.raiz);
+  const d = decisaoDoContexto(eventosLidos, sessao, await usoAtual($), xPct, config);
+  // "sem tokens" ou base alta: 1 aviso por texto. Base alta repetida (`parar`): nenhum pouso por isso, e só task nova espera (o `iniciar` a recusa); revisão, correção e integração seguem.
+  if (d.baseAlta?.situacao === 'parar') {
+    await avisarUmaVez($, `contexto_base_alto: a conversa seguinte repetiu a base alta (${d.baseAlta.base} tokens, limite ${d.baseAlta.limite}); nenhuma task nova até reduzir a base ou subir o limite. ${d.aviso ?? ''}`.trim());
+  } else if (d.aviso !== null && (d.baseAlta !== null || d.percent !== null)) await avisarUmaVez($, d.aviso);
+  const { percent, x } = d;
+  // `percentPorta`: a porta (e a entrada no núcleo) vê a leitura mesmo quando a fronteira ainda não existe (sem veredito o núcleo recebe `percent` nulo, mas os `parar` dele valem): como sempre foi
+  const percentPorta = percent ?? d.percentBruto ?? null;
+  if (percentPorta !== null && percentPorta < x) desistiu = false;
   let pousando = false;
   try { pousando = (await $.store.get(chaveDe(c.dir))) !== undefined; } catch { pousando = true; }
-  const porta = portaDoPouso({ orquestrador: true, percent, x, pousando, desistiu, interativo });
-  // `pousoPendente` (I1): esta sessão, pela PRÓPRIA leitura (`usage.context.percent`), segue em X ou acima depois de um pouso desta fronteira: o /clear não a
+  const porta = portaDoPouso({ orquestrador: true, percent: percentPorta, x, pousando, desistiu, interativo });
+  // `pousoPendente` (I1): esta sessão, pela PRÓPRIA leitura (`usage.context`), segue no limite ou acima depois de um pouso desta fronteira: o /clear não a
   // limpou. Todo Agent é negado, o revisor também. Nenhuma outra sessão, pouso, cache ou janela libera ou prende esta (nem o contrário).
-  const r = { porta, percent, x, mundo: null, acao: null, negar: porta.despacho === 'negar', eventos: null, agora: Date.now(), pousoPendente: false, pousarComDono: false };
+  const r = {
+    porta, percent: percentPorta, x, mundo: null, acao: null, negar: porta.despacho === 'negar', eventos: null, agora: Date.now(), pousoPendente: false, pousarComDono: false,
+    exigeDecidida: d.exigeDecidida, suja: d.suja, porSessao: d.suja || d.baseAlta !== null, sessao,
+  };
   if (porta.estado === 'POUSANDO') return r; // um pouso em andamento (store): o /clear dele ainda não terminou
   let eventos = null;
   if (porta.estado !== 'NUCLEO') {
-    const l = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
-    if (l.ok === true && Array.isArray(l.eventos)) { eventos = l.eventos; r.agora = agoraDe(l); }
+    if (eventosLidos !== null) { eventos = eventosLidos; r.agora = agoraDe(lido); }
   } else {
     r.negar = true;
-    r.mundo = await lerMundo($, c);
+    r.mundo = await lerMundo($, c, lido);
     if (r.mundo === null) return r;
     eventos = r.mundo.eventos;
     r.agora = r.mundo.agora;
@@ -386,10 +520,11 @@ async function avaliar($, c) {
   const m = r.mundo;
   // GM-14 T53: o pouso NÃO consome a fronteira (o `loop.mjs pousar` do dono também o grava, sem /clear). Só não há fronteira sem `review.veredito` (aceite 1);
   // com veredito, acima de X a sessão não despacha e, com 0 vivos, pousa a si mesma (I2), até 3 tentativas por fronteira (I3).
-  m.consumida = !m.eventos.some((e) => e?.tipo === 'review.veredito');
+  // GM-26 T7: a fronteira (veredito, base conhecida, base alta, conversa suja) é da regra única `contextoDaDecisao`: `percent` nulo = nada a pousar por contexto.
+  m.consumida = percent === null;
   try {
     r.acao = proximaAcao(m.plano, m.eventos, {
-      slots: m.slots, percent: m.consumida ? null : percent, x, pausado: m.pausado, vivos: m.vivos,
+      slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos,
       tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true,
       // T59 (emenda 67, FIEL-14 f): depois do pouso desta fronteira, em X ou acima, o núcleo não prioriza o revisor (impasse com a task `concluida` à espera):
       // 0 vivos ⇒ `pousar`, com vivos ⇒ `esperar`. O mesmo sinal que o Stop e o `loop.mjs proxima` já passam.
@@ -405,7 +540,7 @@ async function avaliar($, c) {
   // (texto de pouso), abaixo de X a `dono` não nega nada; fechada a conversa, o núcleo devolve `pousar` e o pouso corre normal.
   const soDono = r.acao.tipo === 'aprender' && pendenciasQueBarram(r.acao.pendencias).length === 0;
   let pousariaSemDono = false; // só decide a negação do Agent; a ação do mod continua a do núcleo
-  if (soDono && !m.consumida && percent !== null && percent >= x) {
+  if (soDono && !m.consumida && percent !== null && percent >= x && !d.suja) { // conversa suja: com mensagem do dono aberta, o `aprender` vem antes do pouso (REQ-POU-1)
     try {
       pousariaSemDono = proximaAcao(m.plano, m.eventos.filter((e) => e?.tipo !== 'dono.mensagem'), {
         slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: r.pousoPendente,
@@ -432,7 +567,8 @@ const { url, raiz } = JSON.parse(fs.readFileSync(0, 'utf8'));
 import(url).then((m) => {
   const o = m.lerConfigOrigin(raiz);
   const s = o?.cfg?.sombra;
-  process.stdout.write(JSON.stringify({ ok: true, origin: { fonte: o?.fonte ?? 'nenhuma', cfg: s !== null && typeof s === 'object' ? { sombra: { libera_teto: s.libera_teto } } : null } }));
+  const cfg = { ...(s !== null && typeof s === 'object' ? { sombra: { libera_teto: s.libera_teto } } : {}), ...(o?.cfg !== null && typeof o?.cfg === 'object' && Object.hasOwn(o.cfg, 'contexto') ? { contexto: o.cfg.contexto } : {}) };
+  process.stdout.write(JSON.stringify({ ok: true, origin: { fonte: o?.fonte ?? 'nenhuma', cfg: Object.keys(cfg).length > 0 ? cfg : null, ...(o?.invalida === true ? { invalida: true, motivo: String(o.motivo ?? '') } : {}) } }));
 }).catch(() => process.exit(1));`;
 
 /**
@@ -506,7 +642,8 @@ async function vigiar($) {
  */
 async function pousarSeguro($, c, r) {
   if (r.eventos === null) return false;
-  const t = tentativasDoPouso(r.eventos);
+  // GM-26 T7: o pouso por conversa (suja ou base alta) conta SÓ os da própria sessão: três conversas de planejamento em dias diferentes não tiram a quarta
+  const t = tentativasDoPouso(r.eventos, r.porSessao && r.sessao !== null ? r.sessao : undefined);
   if (t.n >= MAX_TENTATIVAS) { await pousoSemConfirmacao($, c, t.n); return false; } // depois do `loop.parar` o núcleo devolve `aprender` (pendência `parar`): não chega aqui de novo
   if (t.n >= 1 && t.ultimoMs !== null && r.agora - t.ultimoMs < ESPERA_ENTRE_TENTATIVAS_MS) return false;
   return await iniciarPouso($, c, r.percent, r.x, t.n === 0 ? undefined : t.n + 1);
@@ -528,6 +665,7 @@ async function decidir($, c, r) {
   // GM-15 T35 (r.9): o dono disse "agora não" ao pedido de /clear deste pouso ⇒ o mod não repete o /clear até o contexto subir 10 p.p. (a regra única
   // `pedidoDeClear`, medida pela PRÓPRIA leitura do mod); o Agent segue negado pelo pouso pendente: o loop fica parado no teto
   if ((acao.tipo === 'pousar' || (acao.tipo === 'aprender' && r.pousarComDono)) && clearAdiado(r)) return false;
+  if (acao.tipo === 'pousar' && r.exigeDecidida) { await avisarUmaVez($, TEXTO_DECIDIDO); return false; } // GM-26 T7: sem `conversa.decidida` o pouso da conversa suja não acontece
   if (acao.tipo === 'pousar') return await pousarSeguro($, c, r);
   if (acao.tipo === 'aprender' && r.pousarComDono) return await pousarSeguro($, c, r); // T53 (52 c): a conversa do dono não segura o /clear
   if (acao.tipo === 'parar') await pararDoNucleo($, c, acao, r.mundo);
@@ -563,6 +701,11 @@ async function desfazerNegados($) {
   if (!r.ok) return; // plano ou diário ilegível para a regra: a negação FICA
   negados = 0;
   for (const task of r.tasks) {
+    // GM-26 T7 (REQ-POU-1): `despacho.negado` ANTES da `task.reaberta` que ele perdoa (com o `ts` depois, a retomada gasta e o loop para em `nao_conseguiu`): o agente dessa task nunca existiu.
+    if (!(await gravar($, c, { agente: 'orquestrador', tipo: 'despacho.negado', dados: { task } }))) {
+      await avisar($, `gabarito: não consegui gravar despacho.negado da task ${task}; o pouso não acontece. Rode reabrir ${task} pelo loop.mjs.`);
+      return;
+    }
     if (!(await gravar($, c, { agente: 'orquestrador', tipo: 'task.reaberta', dados: { task, origem: 'retomada' } }))) {
       await avisar($, `gabarito: não consegui gravar task.reaberta da task ${task}; o pouso não acontece. Rode reabrir ${task} pelo loop.mjs.`);
       return;
@@ -620,6 +763,56 @@ async function recuperarOrfas($) {
   espera = null;
   if (!abrirTurno($, PROMPT_RECUPERACAO)) await avisar($, `gabarito: ${acao.task} reaberta, mas não consegui agendar o turno do loop. Digite uma mensagem para continuar.`);
   return true;
+}
+
+/**
+ * GM-26 T7 (REQ-POU-1): o fim normal do 1o turno depois de um /clear (ou de um início sem conversa anterior). Com `proxima` rodado nele e tokens lidos, esse contexto é a BASE: grava `base.<sessao>.json` (e reescreve a leitura
+ * sem `aguardando`, nessa ordem) e a espera. Sem `proxima`, a conversa é suja (a medida não é base). Nos dois casos `aguardando` acaba; sem tokens no motor (desktop) não há base nem conversa suja.
+ * Base alta (a folga até o limite não chega) numa conversa sem evento de task: grava 1 `contexto.base_alta`; com task, a medida sai inflada pelo trabalho e vale o limite.
+ */
+async function fecharPrimeiroTurno($) {
+  await atualizarConversa($, null);
+  if (!conversa.aguardando) return;
+  const uso = await usoAtual($);
+  const medida = uso.tokens !== null && uso.janela !== null;
+  let base = null;
+  if (conversa.aguardando && conversa.viuProxima) {
+    if (medida) {
+      base = uso.tokens;
+      conversa.base = base;
+      await publicarBase($, { tokens: uso.tokens, janela: uso.janela, percent: uso.percent ?? undefined });
+    }
+  }
+  conversa.aguardando = false;
+  marcarAguardando(conversa.id, false);
+  if (base === null) await publicarLeitura($); // sem base a leitura segue sem `aguardando`: quem a lê deixa de ver "medindo"
+  if (base !== null) await registrarBaseAlta($, uso, base);
+}
+
+async function registrarBaseAlta($, uso, base) {
+  const { c } = await loopAtivo($);
+  if (c === null || conversa.tasksAntes === null) return;
+  const l = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
+  if (l.ok !== true || !Array.isArray(l.eventos)) return;
+  if (contaTasks(l.eventos) > conversa.tasksAntes) return; // houve trabalho nesta conversa: a medida inclui o trabalho, vale o limite
+  if (l.eventos.some((e) => e?.tipo === 'contexto.base_alta' && e.sessao === conversa.id)) return;
+  const xPct = await xAtual($);
+  const config = await configDoContexto($, c.cwd, c.raiz);
+  const alta = limiteDoContexto({ tokens: uso.tokens, janela: uso.janela, percent: uso.percent, base }, xPct, config).baseAlta;
+  if (alta === null) return;
+  await gravar($, c, { agente: 'orquestrador', tipo: 'contexto.base_alta', dados: { base: alta.base, limite: alta.limite, janela: alta.janela } });
+}
+
+/** `proxima` rodado pelo orquestrador (Bash sem `agentId`, `loop.mjs` e `proxima` no comando): marca o turno (nunca mede: a leitura de agora é parcial, F42) e, em conversa `aguardando`, grava a leitura `aguardando` e ESPERA a escrita (N2). */
+async function aoChamarProxima($) {
+  const { c } = await loopAtivo($);
+  if (c === null) return;
+  const l = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
+  await atualizarConversa($, l.ok === true && Array.isArray(l.eventos) ? l.eventos : null);
+  if (!conversa.aguardando) return;
+  conversa.viuProxima = true;
+  if (conversa.tasksAntes === null && l.ok === true && Array.isArray(l.eventos)) conversa.tasksAntes = contaTasks(l.eventos);
+  await publicarLeitura($);
 }
 
 /** GM-11 T9: modelo que respondeu o turno (`usage.model`); vazio, `<synthetic>` ou fora do padrão ⇒ `null`. A chave sempre vai. */
@@ -814,6 +1007,13 @@ export const register = (on) => {
   });
   on('session.start', async ($, e, next) => {
     interativo = e.isInteractive === true;
+    avisadosDoContexto.clear();
+    // GM-26 T7 (F40, F45): `context.tokens` AUSENTE no início = conversa sem anterior (nova ou depois do /clear): ela espera a base. `tokens` preenchido = retomada ou recarga do módulo: nunca limpa.
+    try {
+      const tokensNoInicio = (await usoAtual($)).tokens;
+      const conversaNova = tokensNoInicio === null;
+      novaConversa(await sessaoDoMod($), conversaNova);
+    } catch { /* sem leitura: a conversa se resolve na 1a decisão */ }
     await iniciarPainel($, e);
     try {
       await $.command.register({
@@ -861,6 +1061,8 @@ export const register = (on) => {
         let agendado = false;
         try {
           await medirOrquestrador($, e);
+          // GM-26 T7: só o fim NORMAL do turno mede a base (Esc, erro e recusa não): a leitura do meio do turno é parcial (F42). Esperada ANTES de `avaliar`.
+          if (e.reason === 'answer' && e.isAborted === false) await fecharPrimeiroTurno($);
           // lista permitida: só o fim normal decide. Esc do dono, erro de API, recusa ou reason desconhecido nunca pousam (E4).
           if (dono && e.reason === 'answer' && e.isAborted === false) {
             const tinhaNegado = negados > 0; // negação pendente: o núcleo decide (pouso ou nao_conseguiu); recuperar junto reabriria a task aceita
@@ -875,6 +1077,11 @@ export const register = (on) => {
     return r;
   });
 
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    try { if (e.agentId === undefined && ehProxima(e.command)) await aoChamarProxima($); } catch { /* o mod não prende a sessão */ }
+    return next(e);
+  });
+
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     try {
       const revisor = ehRevisor(e.subagent_type);
@@ -883,7 +1090,8 @@ export const register = (on) => {
       if (c !== null) {
         const r = await avaliar($, c);
         const negou = () => {
-          negados += 1;
+          if (!ehSombra(e.subagent_type)) negados += 1;
+          if (ehSombra(e.subagent_type)) return; // a Sombra negada (pergunta de regra de negócio) nunca fez `task.iniciada`: nenhuma task a reabrir, e a hora da última negação não anda (GM-26 T7)
           try { negadoAte = new Date().toISOString(); } catch { negadoAte = null; } // parede: o diário grava `new Date()`, o `$.clock` dos testes não
         };
         // T53 (52 b, 53 d, I1): depois do pouso desta fronteira, esta sessão ainda em X ou acima (a PRÓPRIA leitura) nega todo Agent, o revisor também, com 0 ou mais vivos

@@ -88,6 +88,17 @@ type Opc = {
   planoB?: number | 'falha'
   /** GM-14 T20 (review r1): `usage.context.window`; ausente ⇒ 1.000.000; null ⇒ o motor não deu a janela */
   janela?: number | null
+  /**
+   * GM-26 T7 (REQ-TOK-1): o motor dá `usage.context.tokens` (= `percent` da janela). Ausente ⇒ NÃO dá, como o desktop (F14): vale só a porcentagem e os testes de antes seguem medindo o que mediam.
+   * Os testes do limite em tokens ligam isto (ou `tokensNoInicio`) e dão a janela de 200 mil, em que X = 50 continua sendo 50 %.
+   */
+  tokens?: boolean
+  /** GM-26 T7 (F40): o que o motor dá em `context.tokens` no `session.start`, com tokens ligados. 'ausente' ⇒ conversa nova (a base vem no fim do 1o turno); número ⇒ retomada com essa leitura (de conversa grande) */
+  tokensNoInicio?: 'ausente' | number
+  /** GM-26 T7: o processo que grava `<sessao>.json` demora 30 ms para terminar (prova que o `tool.call` do `proxima` ESPERA a escrita) */
+  contextoDemora?: boolean
+  /** GM-26 T7: a base que `base.<sessao>.json` já tem (retomada). Ausente ou null ⇒ nenhum arquivo */
+  baseGravada?: { tokens: number } | null
   /** GM-14 T20: pacote lido pela ponte de nomes (`lider`, `sabio`, `nomes`); ausente ⇒ terra-media reduzido */
   pacoteNomes?: { lider: string; sabio: string; nomes: string[] } | 'falha'
   /** GM-15 T22: pacotes de `.harness/temas/nomes/*.json` do repo que a ponte de listagem devolve; 'falha' ⇒ a ponte nega */
@@ -169,6 +180,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     surfaces: (o.surfaces ?? []) as string[], opens: [] as any[], panes: (o.panes ?? []) as any, openResult: (o.openResult ?? { isPlaced: true }) as any, notifies: [] as string[], fills: [] as any[], statuses: [] as (string | undefined)[],
     origens: [] as any[], subStarts: [] as any[], logs: [] as string[], closes: [] as any[], registros: [] as any[], sessaoId: o.sessaoId ?? 'sess-1', ordem: [] as string[], notifyModo: (o.notify ?? 'ok') as string, rateLimits: (o.rateLimits === undefined ? [] : o.rateLimits) as any, fillIsFilled: o.fillIsFilled !== false,
     agoraMs: null as number | null,
+    semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
     semOnboarding: o.semOnboarding === true, // GM-15 T23: mutável, o config pode sumir com a sessão aberta
     msgs: [] as { sha256: string; chars: number }[], mensagemLibera: [] as (() => void)[],
     // GM-14 T20: local, medir, contexto, plano B e pacote (cada ponte guarda o que recebeu)
@@ -200,7 +212,13 @@ function mundo($: any, on: any, o: Opc = {}) {
   on('session.usage', () => {
     if (o.usageFalha) return { deny: 'usage fora do ar' }
     if (est.agoraMs !== null) bump(1000) // uma leitura de uso é um instante depois do anterior
-    return { value: { startedAt: 0, context: { window: o.janela === undefined ? 1_000_000 : o.janela, percent: est.percent ?? undefined, tokens: 1 }, rateLimits: est.rateLimits } }
+    // GM-26 T7: `tokens` acompanha o `percent` da janela (X = 50 segue sendo 50 %); `est.tokensAgora` fixa os tokens (o percent sai deles) e `est.semTokens` os tira (conversa nova antes do 1o turno, F40)
+    const janela = o.janela === undefined ? 1_000_000 : o.janela
+    const comTokens = (o.tokens === true || o.tokensNoInicio !== undefined) && !est.semTokens
+    let tokens: number | undefined = !comTokens || est.percent === null || janela === null ? undefined : Math.round((est.percent * janela) / 100)
+    let percent: number | undefined = est.percent ?? undefined
+    if (comTokens && est.tokensAgora !== undefined) { tokens = est.tokensAgora; if (janela !== null) percent = (est.tokensAgora * 100) / janela }
+    return { value: { startedAt: 0, context: { window: janela ?? undefined, percent, ...(tokens === undefined ? {} : { tokens }) }, rateLimits: est.rateLimits } }
   })
   on('agent.list', () => (o.agentesPainel !== undefined ? { value: o.agentesPainel } : o.agentes === 'falha' ? { deny: 'sem sessão' } : o.agentes === 'lixo' ? { value: 'não é lista' } : { value: o.agentes ?? [] }))
   on('ui.toast', (_: any, e: any) => { toasts.push(e.text); log.push('toast'); est.ordem.push('toast'); return { value: undefined } })
@@ -279,8 +297,17 @@ function mundo($: any, on: any, o: Opc = {}) {
         if (o.origin === 'falha') return { deny: 'node não iniciou' }
         return cru0(`${JSON.stringify({ ok: true, origin: o.origin ?? { fonte: 'nenhuma', cfg: null } })}\n`)
       }
+      if (String(argv[2]).startsWith('/*gabarito:base*/')) { est.bases.push(q); return cru0('') }
+      if (String(argv[2]).startsWith('/*gabarito:lerbase*/')) {
+        est.basesLidas += 1
+        const b = o.baseGravada ?? null
+        return cru0(`${JSON.stringify({ ok: true, base: b === null ? null : { tokens: b.tokens, janela: 200_000, em: new Date(Date.UTC(2099, 0, 1)).toISOString() } })}\n`)
+      }
       if (String(argv[2]).startsWith('/*gabarito:loop*/')) { est.sinaisLoop.push({ q, init: e.init }); return cru0('') }
-      if (String(argv[2]).startsWith('/*gabarito:contexto*/')) { est.contextos.push(q); est.contextoInit.push(e.init); return cru0('') }
+      if (String(argv[2]).startsWith('/*gabarito:contexto*/')) {
+        if (o.contextoDemora) await new Promise<void>((r) => setTimeout(r, 30)) // GM-26 T7: a escrita do processo termina DEPOIS: quem não a espera segue antes de ela aparecer
+        est.contextos.push(q); est.contextoInit.push(e.init); return cru0('')
+      }
       if (String(argv[2]).startsWith('/*gabarito:planob*/')) {
         est.planosB.push(q)
         if (o.planoB === undefined || o.planoB === 'falha') return { deny: 'sem transcript' }
@@ -392,8 +419,11 @@ function mundo($: any, on: any, o: Opc = {}) {
   est.agoraMs = o.painel !== undefined && o.agora === undefined ? null : (o.agora ?? Date.UTC(2026, 10, 3, 2, 0, 0))
   // a ponte `ler` devolve `agora: est.agoraMs` (que anda com `advance`/`set` e a cada gravação); os timers seguem o relógio do mock
   const peer = () => $.prompt.submit({ text: '<agent-message>[Subagent hand-back]', origin: { kind: 'peer' } })
-  const turno = (extra: Record<string, unknown> = {}) =>
+  const fim = (extra: Record<string, unknown> = {}) =>
     $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', ...extra })
+  /** GM-26 T7: o turno do loop roda `loop.mjs proxima` (o do `/loop` e o da retomada sempre rodam): o fim dele é o que mede a base. `semProxima` = turno de conversa comum. */
+  const proxima = () => $.tool.call({ tool: 'Bash', command: 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima --sessao x', description: 'proxima' })
+  const turno = async (extra: Record<string, unknown> = {}) => { if (extra.semProxima !== true) await proxima(); const { semProxima: _, ...resto } = extra; return fim(resto) }
   const agent = (subagent_type?: string) => $.tool.call({ tool: 'Agent', description: 'd', prompt: 'p', subagent_type })
   const inicio = (interativo = o.interativo ?? true) => $.session.start({ cwd: RAIZ, surface: interativo ? 'terminal' : null, isInteractive: interativo })
   const cmd = (args: string) => $.command.run({ command: 'gabarito', args })
@@ -403,7 +433,7 @@ function mundo($: any, on: any, o: Opc = {}) {
   /** relógio do mock em ms absolutos / avança e dispara os timers (vigia de 30 s) */
   const relogio_ = (ms: number) => { clock.set(ms) }
   const avancar = async (ms: number) => { await clock.advance(ms); await clock.settle() }
-  return { relogio: relogio_, avancar, log, grav, toasts, escritas, pedidos, store, arquivos, est, clock, turno, peer, agent, inicio, cmd, tipos, evs, add, dono }
+  return { relogio: relogio_, avancar, log, grav, toasts, escritas, pedidos, store, arquivos, est, clock, turno, fim, proxima, peer, agent, inicio, cmd, tipos, evs, add, dono }
 }
 
 const pousar = async (m: ReturnType<typeof mundo>) => { await m.inicio(); await m.turno(); await m.clock.settle() }
@@ -2657,7 +2687,8 @@ test('falha-nunca-vira-toast: falha da ponte não faz toast, status nem log', as
   const m = comPainel($, on, { modo: 'rejeita' })
   await arrancar(m)
   await m.turno(); await drena(m)
-  expect(m.toasts).toEqual([])
+  // GM-26 T7 (REQ-TOK-1): sem tokens no motor o mod avisa que vale só a porcentagem; é o único toast esperado aqui, a falha da ponte do painel continua sem nenhum
+  expect(m.toasts.filter((t) => !t.includes('sem tokens na leitura do contexto'))).toEqual([])
   expect(m.est.notifies).toEqual([])
 })
 
@@ -2916,12 +2947,12 @@ test('sem-parar-sem-aviso: sem PAROU ⇒ 0 toast, 0 notify, store limpo', async 
 
 // ---- o stdin ----
 test('x-e-limites-no-stdin (P15): percent, window, tokens, h5, d7 e x chegam ao CLI; rateLimits sem five_hour ⇒ h5 null', async ($, on) => {
-  const m = comPainel($, on, {}, { x: '35', rateLimits: [{ kind: 'seven_day', percentUsed: 9 }], percent: 37 })
+  const m = comPainel($, on, {}, { x: '35', rateLimits: [{ kind: 'seven_day', percentUsed: 9 }], percent: 37, tokens: true })
   await arrancar(m)
   const s = m.est.painelStdins[0].sessao
   expect(s.percent).toBe(37)
   expect(s.window).toBe(1_000_000)
-  expect(s.tokens).toBe(1)
+  expect(s.tokens).toBe(370_000) // GM-26 T7: com tokens ligados o mock os dá em % da janela (antes: 1, fixo)
   expect(s.d7).toBe(9)
   expect(s.h5).toBeNull()
   expect(s.x).toBe(35)
@@ -5640,4 +5671,405 @@ test('mod-sinal-leitor: arquivo ausente, corrompido e de outra sessão são todo
   // `ausente` gravado é um fato (loop desligado), diferente de arquivo ausente (nunca medido)
   expect(interpretarSinalLoop(JSON.stringify({ estado: 'ausente', intervalo: 0, dinamico: 0, sessao: 's-1', em: 'x' }), 's-1').estado).toBe('ausente')
   expect(arquivoSinalLoop('../x')).toBeNull()
+})
+
+
+// ---- GM-26 T7 (REQ-TOK-1, REQ-POU-1): o limite em tokens, a base no fim do 1o turno, a conversa suja e o despacho negado ----
+/** Motor que dá `context.tokens`, janela de 200 mil e nenhuma leitura de partida: cada teste fixa os tokens (`est.tokensAgora`), que mandam no percent. */
+const T = (extra: Opc = {}): Opc => ({ tokens: true, janela: 200_000, percent: null, baseGravada: null, ...extra })
+const tipoGrav = (m: ReturnType<typeof mundo>, tipo: string) => m.grav.filter((g) => g.tipo === tipo)
+/** A task `b` inteira, aprovada, dentro da conversa (o despacho do 1o turno: eventos de task depois do `proxima`). */
+const bAprovada = (m: ReturnType<typeof mundo>) => {
+  m.add('o', 'task.iniciada', { task: 'b', papel: 'implementador' })
+  m.add('o', 'task.concluida', { task: 'b', sha: 'x' })
+  m.add('o', 'review.veredito', { task: 'b', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 })
+}
+/** Conversa nova: o motor não dá `tokens` no início (F40); no meio do turno já dá (parcial, F42). */
+const comecar = async (m: ReturnType<typeof mundo>, parcial: number) => {
+  await m.inicio()
+  m.est.semTokens = false
+  m.est.tokensAgora = parcial
+}
+
+test('mod-limite-em-tokens (REQ-TOK-1): janela de 1 milhão, base pequena ⇒ 199.999 tokens não pousa, 200.000 pousa (não os 500 mil de X = 50 %)', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 120_000, baseGravada: { tokens: 20_000 } }))
+  await m.inicio()
+  m.est.tokensAgora = 199_999
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  m.est.tokensAgora = 200_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(tipoGrav(m, 'sessao.pouso')[0].dados).toEqual({ percent: 20, x: 20 })
+})
+test('mod-limite-x-vem-primeiro: janela de 200 mil ⇒ X = 50 % (100 mil) vem antes dos 200 mil', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 60_000, baseGravada: { tokens: 20_000 } }))
+  await m.inicio()
+  m.est.tokensAgora = 99_999
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  m.est.tokensAgora = 100_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+})
+test('mod-sem-tokens-usa-percent (REQ-TOK-1): motor sem tokens ⇒ vale só a porcentagem, com 1 aviso, sem conversa suja nem base', async ($, on) => {
+  const m = mundo($, on, { percent: 60 })
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(0)
+  expect(m.toasts.filter((t) => t.includes('sem tokens na leitura do contexto'))).toHaveLength(1)
+  expect(m.toasts.some((t) => t.includes('decidido'))).toBe(false)
+})
+test('mod-grava-tokens-e-janela: a leitura de contexto traz tokens e janela do motor, e nenhum `aguardando` numa retomada', async ($, on) => {
+  const m = comPainel($, on, { estado: estadoNovo() }, T({ tokensNoInicio: 120_000, baseGravada: { tokens: 20_000 } }))
+  await arrancar(m)
+  const c = m.est.contextos.at(-1)
+  expect(c.percent).toBe(60)
+  expect(c.tokens).toBe(120_000)
+  expect(c.janela).toBe(200_000)
+  expect(c.fonte).toBe('mod')
+  expect(c.aguardando).toBeUndefined()
+})
+test('mod-leitura-fresca-durante-o-turno: o painel regrava a leitura a cada 60 s, sempre dentro dos 120 s que ela vale', async ($, on) => {
+  const m = comPainel($, on, { estado: estadoNovo() }, T({ tokensNoInicio: 120_000, baseGravada: { tokens: 20_000 } }))
+  await arrancar(m)
+  for (let i = 0; i < 3; i++) {
+    const antes = m.est.contextos.length
+    await m.clock.advance(PERIODO); await drena(m)
+    expect(m.est.contextos.length).toBeGreaterThan(antes)
+  }
+})
+
+test('proxima-grava-a-leitura-aguardando-e-espera (N2): o tool.call do `proxima` em conversa nova só segue depois de a leitura `aguardando` estar gravada, com tokens e janela', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', contextoDemora: true }))
+  await comecar(m, 35_000)
+  await m.proxima()
+  const c = m.est.contextos.at(-1)
+  expect(c.aguardando).toBe(true)
+  expect(c.tokens).toBe(35_000)
+  expect(c.janela).toBe(200_000)
+  expect(c.sessao).toBe('sess-1')
+  expect(m.est.bases).toHaveLength(0)
+})
+test('proxima-em-conversa-que-nao-espera-nao-grava-nada: retomada ⇒ o `proxima` não escreve leitura nenhuma por conta própria', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 120_000, baseGravada: { tokens: 20_000 } }))
+  await m.inicio()
+  await m.clock.settle()
+  const antes = m.est.contextos.length
+  await m.proxima()
+  expect(m.est.contextos.length).toBe(antes)
+})
+test('proxima-de-subagent-nao-marca: o Bash com agentId não faz a conversa "ver proxima"', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(m, 35_000)
+  await $.tool.call({ tool: 'Bash', command: 'node loop.mjs proxima', agentId: 'ag1' })
+  m.est.tokensAgora = 77_000
+  await m.fim(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(0)
+})
+
+test('base-no-fim-do-turno-nao-no-meio (REQ-POU-1, F42): 35 mil no `proxima` e 77 mil no fim ⇒ a base é 77 mil, gravada uma vez, depois do fim', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(m, 35_000)
+  await m.proxima()
+  expect(m.est.bases).toHaveLength(0)
+  m.est.tokensAgora = 77_000
+  await m.fim(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(1)
+  const b = m.est.bases[0]
+  expect(b.sessao).toBe('sess-1')
+  expect(b.tokens).toBe(77_000)
+  expect(b.janela).toBe(200_000)
+  expect(b.percent).toBe(38.5)
+  expect(new Date(b.em).toISOString()).toBe(b.em)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(1) // só o 1o turno mede
+})
+test('primeiro-turno-sem-proxima-nao-mede: conversa comum no 1o turno ⇒ nenhuma base; a leitura volta sem `aguardando`; a conversa é suja', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(m, 35_000)
+  m.est.tokensAgora = 130_000
+  await m.turno({ semProxima: true }); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(0)
+  expect(m.est.contextos.at(-1).aguardando).toBeUndefined()
+  expect(m.est.clears).toBe(0) // suja, sem registro: não pousa
+  expect((await m.agent('gabarito-implementador')).deny).toMatch(/decidido/)
+})
+for (const [nome, extra] of [['esc', { isAborted: true, reason: 'interrupted' }], ['erro', { reason: 'error' }], ['recusa', { reason: 'refusal' }]] as [string, Record<string, unknown>][]) {
+  test(`primeiro-turno-abortado-nao-mede-${nome}: turno que não termina normal não mede e segue aguardando; o primeiro normal mede`, async ($, on) => {
+    const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+    await comecar(m, 35_000)
+    m.est.tokensAgora = 60_000
+    await m.turno(extra); await m.clock.settle()
+    expect(m.est.bases).toHaveLength(0)
+    m.est.tokensAgora = 77_000
+    await m.turno(); await m.clock.settle()
+    expect(m.est.bases).toHaveLength(1)
+    expect(m.est.bases[0].tokens).toBe(77_000)
+  })
+}
+test('inicio-sem-tokens-e-limpa x retomada-nao-e-limpa (F40, F45): tokens preenchido no início é retomada; ausente é conversa nova', async ($, on) => {
+  const nova = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(nova, 35_000)
+  await nova.proxima()
+  nova.est.tokensAgora = 77_000
+  await nova.fim(); await nova.clock.settle()
+  expect(nova.est.bases).toHaveLength(1)
+})
+test('retomada-nao-e-limpa (F44, F45): 400 mil no session.start ⇒ nunca vira base nem fica "medindo"; sem base gravada a conversa é suja e pede o registro', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000 }))
+  await m.inicio()
+  await m.proxima()
+  await m.fim(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(0)
+  expect(m.est.contextos.every((c: any) => c.aguardando === undefined)).toBe(true)
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+  expect((await m.agent('gabarito-implementador')).deny).toMatch(/decidido/)
+})
+test('retomada-com-base-gravada-segue (aceite 107 mil): a base do arquivo vale; 149.999 não pousa e 150.000 pousa (janela de 200 mil)', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 90_000, baseGravada: { tokens: 107_000 } }))
+  await m.inicio()
+  m.est.tokensAgora = 149_999
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  expect(m.est.basesLidas).toBeGreaterThan(0)
+  m.est.tokensAgora = 150_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(tipoGrav(m, 'sessao.pouso')[0].dados).toEqual({ percent: 75, x: 75 })
+})
+test('compact-mantem-a-base (F44): mesmo id, menos tokens ⇒ nada muda; a base de 77 mil segue (limite 137 mil)', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 100_000, baseGravada: { tokens: 77_000 } }))
+  await m.inicio()
+  m.est.tokensAgora = 40_000 // depois do compact
+  await m.turno(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(0)
+  m.est.tokensAgora = 136_999
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  m.est.tokensAgora = 137_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+})
+test('id-novo-sem-clear-nao-e-limpa: outro id que o diário não dá como /clear ⇒ conversa suja (sem base, pede o registro); não mede', async ($, on) => {
+  const o = T({ tokensNoInicio: 90_000, baseGravada: { tokens: 20_000 } })
+  const m = mundo($, on, o)
+  await m.inicio()
+  o.baseGravada = null
+  m.est.sessaoId = 'sess-2'
+  m.est.tokensAgora = 130_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+  expect((await m.agent('gabarito-implementador')).deny).toMatch(/decidido/)
+})
+test('id-novo-com-clear-no-diario-e-limpa: o /clear do dono (último sessao.inicio do id novo é clear) ⇒ conversa nova, que mede a base', async ($, on) => {
+  const inicio = { ...EV(1, 'sessao.inicio', { origem: 'clear' }), sessao: 'sess-2', agente: 'hook' }
+  const m = mundo($, on, T({ tokensNoInicio: 90_000, baseGravada: { tokens: 20_000 }, eventos: [...FRONT, inicio] }))
+  await m.inicio()
+  m.est.sessaoId = 'sess-2'
+  m.est.tokensAgora = 35_000
+  await m.proxima()
+  m.est.tokensAgora = 77_000
+  await m.fim(); await m.clock.settle()
+  expect(m.est.bases).toHaveLength(1)
+  expect(m.est.bases[0].sessao).toBe('sess-2')
+})
+test('duas-sessoes-nao-se-veem (aprendizado D): a base de uma conversa nunca vale para a outra', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(m, 35_000)
+  await m.proxima()
+  m.est.tokensAgora = 77_000
+  await m.fim(); await m.clock.settle()
+  expect(m.est.bases.map((b: any) => b.sessao)).toEqual(['sess-1'])
+  // outra sessão do mesmo repositório (id novo, sem /clear): não herda a base nem a marca `aguardando`
+  m.est.sessaoId = 'sess-2'
+  m.est.tokensAgora = 150_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.bases.map((b: any) => b.sessao)).toEqual(['sess-1'])
+  expect(m.est.contextos.filter((c: any) => c.sessao === 'sess-2').every((c: any) => c.aguardando === undefined)).toBe(true)
+})
+
+test('mod-aguardando-base-nao-pousa (REQ-POU-1): depois do /clear do pouso a conversa espera a base; 130 mil parciais não pousam nem negam o Agent, nem com a vigia', async ($, on) => {
+  const m: any = mundo($, on, T({ tokensNoInicio: 120_000, baseGravada: { tokens: 20_000 }, aoClear: () => { m.est.tokensAgora = 130_000 } }))
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  await m.avancar(65_000)
+  expect(m.est.clears).toBe(1)
+  expect((await m.agent('gabarito-implementador')).deny).toBeUndefined()
+  expect(tipoGrav(m, 'sessao.pouso.tentativa')).toHaveLength(0)
+})
+test('primeiro-turno-com-despacho-segue (REQ-POU-1): despachou no 1o turno ⇒ 130 mil no fim não é base alta: nenhum evento, nenhum pouso, limite 150 mil', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await comecar(m, 30_000)
+  await m.proxima()
+  bAprovada(m)
+  m.est.tokensAgora = 130_000
+  await m.fim(); await m.clock.settle()
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+  m.est.tokensAgora = 149_999
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  m.est.tokensAgora = 150_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+})
+test('primeiro-turno-250-mil-pousa-na-fronteira: 1 milhão, despachou, 250 mil no fim ⇒ o limite segue em 200 mil e pousa no veredito; sem base alta', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 'ausente' }))
+  await comecar(m, 30_000)
+  await m.proxima()
+  bAprovada(m)
+  m.est.tokensAgora = 250_000
+  await m.fim(); await m.clock.settle()
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(0)
+  expect(m.est.clears).toBe(1)
+})
+
+/** Conversa nova que mede 140 mil de base (janela de 200 mil, sem task): a folga até o limite de 150 mil não chega. */
+const baseAlta = async (m: ReturnType<typeof mundo>, parcial = 30_000) => {
+  m.est.tokensAgora = parcial
+  await m.proxima()
+  m.est.tokensAgora = 140_000
+  await m.fim(); await m.clock.settle()
+}
+test('mod-base-alta-um-pouso-e-para (REQ-POU-1): 140 mil sem task em 2 conversas ⇒ 1 pouso, 2 eventos, 1 aviso e nenhum outro /clear; o Agent não é negado', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await m.inicio()
+  m.est.semTokens = false
+  await baseAlta(m)
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(1)
+  expect(tipoGrav(m, 'contexto.base_alta')[0].dados).toEqual({ base: 140_000, limite: 150_000, janela: 200_000 })
+  expect(m.est.clears).toBe(1)
+  await baseAlta(m) // a conversa seguinte (o /clear trocou o id) repete
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(2)
+  expect(m.est.clears).toBe(1)
+  expect(m.toasts.filter((t) => t.includes('contexto_base_alto'))).toHaveLength(1)
+  await m.avancar(120_000)
+  expect(m.est.clears).toBe(1)
+  expect((await m.agent('gabarito-implementador')).deny).toBeUndefined() // quem barra o implementador é o `iniciar`
+})
+test('base-alta-com-task-no-meio-nao-para: a 2a conversa despachou ⇒ nenhum evento novo, nenhum aviso de parada', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await m.inicio()
+  m.est.semTokens = false
+  await baseAlta(m)
+  expect(m.est.clears).toBe(1)
+  m.est.tokensAgora = 30_000
+  await m.proxima()
+  bAprovada(m)
+  m.est.tokensAgora = 140_000
+  await m.fim(); await m.clock.settle()
+  expect(tipoGrav(m, 'contexto.base_alta')).toHaveLength(1)
+  expect(m.toasts.some((t) => t.includes('contexto_base_alto'))).toBe(false)
+})
+
+test('mod-conversa-suja-pousa-depois-do-registro (REQ-POU-1): 400 mil sem base ⇒ nenhum /clear e o Agent negado manda rodar `decidido`; com `conversa.decidida`, 1 pouso', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000 }))
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  const negado = (await m.agent('gabarito-implementador')).deny
+  expect(negado).toMatch(/loop\.mjs decidido/)
+  expect(negado).toMatch(/--nada/)
+  m.add('orquestrador', 'conversa.decidida', { nada: true }, 'sess-1')
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+})
+test('registro-de-outra-sessao-nao-vale: `conversa.decidida` da sess-2 não libera o pouso da sess-1', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000 }))
+  await m.inicio()
+  m.add('orquestrador', 'conversa.decidida', { nada: true }, 'sess-2')
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+})
+test('mod-suja-com-dono-nao-pousa: conversa suja com mensagem do dono aberta ⇒ `aprender` antes (nenhum /clear)', async ($, on) => {
+  const suja = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000 }))
+  await suja.inicio()
+  suja.add('orquestrador', 'conversa.decidida', { nada: true }, 'sess-1')
+  await suja.dono(); await suja.clock.settle()
+  await suja.turno(); await suja.clock.settle()
+  expect(suja.est.clears).toBe(0)
+})
+test('mod-limpa-com-dono-pousa-como-sempre: controle de mod-suja-com-dono-nao-pousa, com base conhecida o pouso com a conversa do dono aberta segue (T53, 52 c)', async ($, on) => {
+  const limpa = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000, baseGravada: { tokens: 20_000 } }))
+  await limpa.inicio()
+  await limpa.dono(); await limpa.clock.settle()
+  await limpa.turno(); await limpa.clock.settle()
+  expect(limpa.est.clears).toBe(1)
+})
+test('mod-suja-com-task-em-voo-nao-pousa: task em voo sem agente (retoma) ⇒ nenhum /clear, mesmo com o registro feito', async ($, on) => {
+  const orfa = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000, eventos: aposB(A_INI) }))
+  await orfa.inicio()
+  orfa.add('orquestrador', 'conversa.decidida', { nada: true }, 'sess-1')
+  await orfa.turno(); await orfa.clock.settle()
+  expect(orfa.est.clears).toBe(0)
+})
+test('mod-suja-com-agente-vivo-nao-pousa: agente vivo ⇒ espera, nenhum /clear, mesmo com o registro feito', async ($, on) => {
+  const viva = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 400_000, eventos: aposB(A_INI), agentes: [{ id: 'a1', status: 'running' }] }))
+  await viva.inicio()
+  viva.add('orquestrador', 'conversa.decidida', { nada: true }, 'sess-1')
+  await viva.turno(); await viva.clock.settle()
+  expect(viva.est.clears).toBe(0)
+})
+
+test('mod-negado-grava-perdao (REQ-POU-1): Agent negado com a task iniciada ⇒ `despacho.negado {task}` ANTES da `task.reaberta` que ele perdoa, no diário e na ordem das gravações', async ($, on) => {
+  const m = mundo($, on, { eventos: aposB(A_INI) })
+  await m.inicio()
+  expect((await m.agent('gabarito-implementador')).deny).toMatch(/pouso/)
+  await m.turno(); await m.clock.settle()
+  expect(tipoGrav(m, 'despacho.negado').map((g) => g.dados)).toEqual([{ task: 'a' }])
+  const ordem = m.log.filter((l) => /^append:(despacho\.negado|task\.reaberta)$/.test(l))
+  expect(ordem).toEqual(['append:despacho.negado', 'append:task.reaberta'])
+  const tipos = m.evs.map((e: any) => e.tipo)
+  expect(tipos.lastIndexOf('despacho.negado')).toBeLessThan(tipos.lastIndexOf('task.reaberta'))
+})
+test('sombra-negada-nao-reabre-task (REQ-POU-1): o Agent da Sombra negado não soma em `negados`: nenhum `despacho.negado`', async ($, on) => {
+  const so = mundo($, on, { eventos: aposB(A_INI) })
+  await so.inicio()
+  expect((await so.agent('gabarito-mestre:gabarito-sombra')).deny).toMatch(/pouso/)
+  await so.turno(); await so.clock.settle()
+  expect(tipoGrav(so, 'despacho.negado')).toHaveLength(0)
+})
+test('sombra-e-implementador-negados: a Sombra ao lado do implementador negado soma só 1', async ($, on) => {
+  const dois = mundo($, on, { eventos: aposB(A_INI) })
+  await dois.inicio()
+  await dois.agent('gabarito-sombra')
+  await dois.agent('gabarito-implementador')
+  await dois.turno(); await dois.clock.settle()
+  expect(tipoGrav(dois, 'despacho.negado')).toHaveLength(1)
+})
+
+test('mod-config-contexto-valida: `contexto.max_tokens` de origin/HEAD muda o limite (100 mil em 1 milhão ⇒ pousa em 100 mil), sem aviso', async ($, on) => {
+  const origin = { fonte: 'origin', cfg: { contexto: { max_tokens: 100_000 } } }
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 60_000, baseGravada: { tokens: 20_000 }, origin }))
+  await m.inicio()
+  m.est.tokensAgora = 99_999
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  m.est.tokensAgora = 100_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(m.toasts.some((t) => t.includes('contexto'))).toBe(false)
+})
+test('mod-config-contexto-invalida-avisa: chave inválida cai no padrão (200 mil) COM 1 aviso; ponte de origin que falha não é config corrompida (padrão, sem aviso)', async ($, on) => {
+  const origin = { fonte: 'origin', cfg: { contexto: { max_tokens: 'cem mil' } } }
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 60_000, baseGravada: { tokens: 20_000 }, origin }))
+  await m.inicio()
+  m.est.tokensAgora = 150_000
+  await m.turno(); await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  expect(m.toasts.filter((t) => t.includes('contexto.max_tokens inválido'))).toHaveLength(1)
+})
+test('mod-config-origin-falha-vale-o-padrao: a ponte de origin/HEAD que não responde ⇒ limite de 200 mil, sem aviso de config', async ($, on) => {
+  const m = mundo($, on, T({ janela: 1_000_000, tokensNoInicio: 60_000, baseGravada: { tokens: 20_000 }, origin: 'falha' }))
+  await m.inicio()
+  m.est.tokensAgora = 200_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(m.toasts.some((t) => t.includes('config'))).toBe(false)
 })
