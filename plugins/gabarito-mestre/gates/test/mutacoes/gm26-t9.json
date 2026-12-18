@@ -78,5 +78,13 @@
   "para": "gravar: rotuloAdiamentoClear(0)",
   "teste": "node --experimental-strip-types --test test/responder.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9k_depende_com_o_x_do_ambiente",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "x: xDe(propria, med as Medicao) } : null;",
+  "para": "x: (med as Medicao).x } : null;",
+  "teste": "node --experimental-strip-types --test test/painel-pouso.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

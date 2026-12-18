@@ -568,3 +568,36 @@ test('painel-leitura-antiga-igual: leitura sem tokens nem janela (a do mod antig
   const baixo = painelComMod(r, 'sessao-p', 19);
   assert.match(linhaCtx(baixo.texto), /ctx █+░+ 19% · pouso em 50% {3}tok/, baixo.texto);
 });
+
+// GM-26 T9 (review r1, MAJOR): o item do DEPENDE desenha o teto pelo MESMO limite em tokens da linha ctx e do `proxima` (`xDe`), nunca pelo `x` do ambiente
+const tetoDoDepende = (texto) => {
+  const l = texto.split('\n').find((x) => /limpar a conversa: contexto em/.test(x)) ?? '';
+  return { linha: l, teto: /teto (\d+) %/.exec(l)?.[1] };
+};
+test('depende-teto-do-limite-em-tokens: 220 mil tokens em janela de 1 milhão, sem base ⇒ "teto 20 %" no DEPENDE desenhado, igual ao `x` do `proxima` e à linha ctx', () => {
+  const { r } = repo({ origem: origemT9, eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }]] });
+  gravaTokens(r, 'sessao-p', { percent: 22, tokens: 220_000, janela: M1 });
+  armaLoop(r, 'sessao-p');
+  const px = proxima(r, 'sessao-p');
+  assert.equal(px.sinais.x, 20, JSON.stringify(px.sinais));
+  const p = painelComMod(r, 'sessao-p', 22);
+  assert.match(linhaCtx(p.texto), /pouso em 20%/, p.texto);
+  const d = tetoDoDepende(p.texto);
+  assert.equal(d.teto, String(px.sinais.x), `o DEPENDE usa o x do proxima: ${d.linha}\n${p.texto}`);
+  assert.equal(p.estado.depende.some((i) => /\(teto 20 %\)/.test(i.motivo)), true, JSON.stringify(p.estado.depende));
+});
+
+test('depende-teto-base-alta-na-1a-vez: 140 mil de base em janela de 200 mil (limpa uma vez) ⇒ "teto 70 %" no DEPENDE, a mesma x da linha ctx e do `proxima`', () => {
+  const ALTA = { base: 140_000, limite: 150_000, janela: 200_000 };
+  const { r } = repo({ origem: { ...origemT9, loop: { slots: 2 } }, eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['contexto.base_alta', ALTA, 'sessao-p']] });
+  gravaTokens(r, 'sessao-p', { percent: 70, tokens: 140_000, janela: 200_000 });
+  gravaBase(r, 'sessao-p', 140_000, 200_000);
+  armaLoop(r, 'sessao-p');
+  const px = proxima(r, 'sessao-p');
+  const p = painelComMod(r, 'sessao-p', 70);
+  const ctx = /pouso em (\d+)%/.exec(linhaCtx(p.texto))?.[1];
+  const d = tetoDoDepende(p.texto);
+  assert.equal(d.teto, ctx, `DEPENDE e linha ctx com o mesmo teto: ${d.linha}\n${p.texto}`);
+  assert.equal(Number(d.teto), px.sinais.x, `DEPENDE e proxima com o mesmo x: ${JSON.stringify(px.sinais)}\n${p.texto}`);
+  assert.notEqual(d.teto, '50', 'nunca o x do ambiente');
+});

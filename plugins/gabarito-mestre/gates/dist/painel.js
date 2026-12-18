@@ -1293,7 +1293,7 @@ function projetarNovo(plano              , eventos                 , entrada    
   // "sem `sessao.pouso` da sessão": com a leitura própria em X ou acima, o pouso da fronteira atual já é o pedido de /clear (`pedidoDeClear`, regra única):
   // pedido aberto (adiado ou não) ⇒ o aviso de contexto não sai, o DEPENDE mostra o pedido
   const contextoAlto = comLoop && loopDinamico === 'armado' && alto && propria !== null && !clear.pendente && acaoLoop !== null && acaoLoop.tipo !== 'concluir'
-    ? { percent: propria.percent, x: (med           ).x } : null;
+    ? { percent: propria.percent, x: xDe(propria, med           ) } : null;
   const ligarLoop = comLoop && loopDesligado(loopDinamico) && (clear.pendente || alto || (acaoLoop !== null && ['despachar', 'integrar', 'pousar'].includes(acaoLoop.tipo)));
   const extrasLoop = { loop: loopDinamico, contexto: contextoAlto, ligarLoop };
   // o pedido de /clear é da sessão, não da entrega: entra nos dois ramos (r1 MAJOR-2)
