@@ -498,7 +498,7 @@ test('skill-loop-fatos-do-cli: --diff é caminho, --causa só duas, julgar da So
   assert.match(cli, /Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`/);
   assert.match(cli, /`libera_teto_desligado`, `abordagens_esgotadas`,\n \* `sombra_recusou` \(GM-23 T3\) ou `orcamento_estourado`/);
   // e a recusa existe de verdade: o motivo do freio é o `erro` do `liberar`
-  assert.match(readFileSync(join(PLUGIN, 'gates/src/loop.ts'), 'utf8'), /motivo: 'abordagens_esgotadas' \| 'sombra_recusou' \| 'orcamento_estourado'/);
+  assert.match(readFileSync(join(PLUGIN, 'gates/src/loop.ts'), 'utf8'), /motivo: 'abordagens_esgotadas' \| 'sombra_recusou' \| 'sombra_falhou' \| 'fora_da_regra' \| 'orcamento_estourado'/);
 });
 
 // GM-23 T5 (REQ-TETO-3/4, pendência (a) da T2): o texto do pouso pendente é o que o `proxima` faz; `bloqueio`, órfã e mesmo sha estão nas skills
