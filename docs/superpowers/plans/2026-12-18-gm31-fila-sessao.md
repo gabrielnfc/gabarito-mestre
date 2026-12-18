@@ -282,7 +282,7 @@ Tudo que falta em `espera` ⇒ `{esperar, motivo: 'fila'}` se alguma está segur
 | `<apelido>.reserva.<n>.json` | `{livre: true}` ou `{token, nome, entrega, regente: {sessao, pid, inicio, entrega, repo}, em, prazo, tentativas, ids: []}` | 0600 |
 | `<apelido>.settings.json` | `{env: {GABARITO_VAGA, GABARITO_VAGA_TOKEN}, worktree: {bgIsolation: 'none'}}` | 0400 |
 | `<apelido>.posse.<sha12 do token>.json` | `{token, id, sessao, pid, inicio}`; `id` = 8 primeiros do `session_id` do `startup`; renovada por `renameSync` | 0600 |
-| `aberturas.jsonl` | `{em}` por abertura | 0600 |
+| `aberturas.jsonl` | `{em, id}` por abertura, gravada e relida antes do `--bg`; `{desfaz: id}` quando passa do teto | 0600 |
 
 **Toda mudança da reserva cria a geração seguinte** (`n + 1`) por `criarExclusivo`; a vigente é a de maior `n`, e liberar é gravar `{livre: true}`. Assim, 2 pedidos sobre a mesma vaga `incerta`, ou 2 sessões assumindo juntas, têm 1 vencedor, sem trava para sobrar. Posse de token que não é o vigente não vale.
 
