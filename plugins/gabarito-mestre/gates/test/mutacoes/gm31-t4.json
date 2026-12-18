@@ -118,5 +118,117 @@
   "para": "if (false)",
   "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4p_conta_padrao_vira_caminho",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (dirConfigClaude(deps.env).certo || !ehConfigPadrao(reg.conta)) return",
+  "para": "if (true) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"conta-padrao-nunca-vira-caminho\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4p2_conta_da_regente_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (dirConfigClaude(deps.env).certo || !ehConfigPadrao(reg.conta)) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"conta-padrao-nunca-vira-caminho\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4q_teto_sem_reler_a_propria_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "dentro = pos >= 0 && pos < ABERTURAS_POR_HORA;",
+  "para": "dentro = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"abrir-teto-entre-processos\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4q2_linha_desfeita_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (o !== null && typeof o === 'object' && typeof o.desfaz === 'string') { desfeitas.add(o.desfaz); continue; }",
+  "para": "if (o !== null && typeof o === 'object' && typeof o.desfaz === 'string') { continue; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"abrir-teto-linha-de-quem-morreu\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r_sem_resposta_vira_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "aberta.rc > 0 && /trust/i.test(",
+  "para": "true || /trust/i.test(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"abrir-sem-resposta-nao-e-recusa\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4s_id_failed_da_1a_prova_a_2a",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "const daTentativa = (reserva, deles) => deles.filter((a) => !idsAnteriores(reserva).includes(a.id));",
+  "para": "const daTentativa = (reserva, deles) => deles;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"ids-por-tentativa\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4t_fechar_so_pelos_ids",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "const entradas = posse !== null ? agentes.filter((a) => a.id === posse.id) : daAbertura(reserva, agentes, reg);",
+  "para": "const entradas = posse !== null ? agentes.filter((a) => a.id === posse.id) : agentes.filter((a) => reserva.ids.includes(a.id));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"ids-por-tentativa|fechar-incerta\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4u_fechar_solta_abertura_no_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (posse === null && !entradas.some(viva) && deps.agora() <= reserva.prazo && daTentativa(reserva, entradas).length === 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"ids-por-tentativa\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4v_liberar_sem_conferir_a_reserva",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (!r.ok || !r.mudou) throw new deps.Falha('vaga_mudou'",
+  "para": "if (false) throw new deps.Falha('vaga_mudou'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"vaga-mudou-na-liberacao\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4w_solta_apaga_settings_de_outra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (r.ok && r.mudou) { try { unlinkSync(arqSettings(pasta(deps), apelido)); }",
+  "para": "if (true) { try { unlinkSync(arqSettings(pasta(deps), apelido)); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"abrir-recusa-provada-nao-apaga-settings\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4x_raiz_repetida_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (l.ok && l.valor !== null && typeof l.valor === 'object' && typeof l.valor.raiz === 'string' && real(l.valor.raiz) === raiz) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registrar-raiz-repetida\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4y_mcp_sem_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "recoloque o arquivo no mesmo lugar",
+  "para": "registre a vaga de novo",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"abrir-mcp-sumiu\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4z_formato_antigo_prova_a_2a",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "r.desde ?? (r.tentativas > 1 ? r.ids.length : 0)",
+  "para": "r.desde ?? 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"reserva-valida-desde|ids-por-tentativa\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4z2_desde_alem_dos_ids",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "(ehInt(r.desde) && r.desde <= r.ids.length)",
+  "para": "ehInt(r.desde)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"reserva-valida-desde\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

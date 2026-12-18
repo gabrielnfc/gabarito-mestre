@@ -22,7 +22,8 @@ const TOKEN_RE = /^[0-9a-f]{48}$/;
                                               
                                                    
                                                                                                                     
-                                                                                                                                                              
+/** `desde`: quantos dos `ids` (do começo) são de tentativas anteriores; o resto é da vigente. Ausente (formato antigo): ver `idsAnteriores`. */
+                                                                                                                                                                              
                                                        
                                                                                                
                                                                                                                 
@@ -166,7 +167,16 @@ export function reservaValida(r         )               {
   if (!ehObj(r)) return false;
   if (Object.hasOwn(r, 'livre')) return r.livre === true && Object.keys(r).length === 1;
   return typeof r.token === 'string' && TOKEN_RE.test(r.token) && ehTexto(r.nome) && ehTexto(r.entrega) && regenteValido(r.regente)
-    && ehInt(r.em) && ehInt(r.prazo) && ehInt(r.tentativas) && Array.isArray(r.ids) && r.ids.every((i) => typeof i === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(i));
+    && ehInt(r.em) && ehInt(r.prazo) && ehInt(r.tentativas) && Array.isArray(r.ids) && r.ids.every((i) => typeof i === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(i))
+    && (r.desde === undefined || (ehInt(r.desde) && r.desde <= r.ids.length));
+}
+
+/**
+ * Os `ids` de tentativas anteriores à vigente: prova nenhuma sobre a vigente (um `failed` da 1ª não diz nada da 2ª).
+ * Reserva sem `desde` (formato antigo): na 1ª tentativa todos são da vigente; da 2ª em diante não dá para separar, e nenhum conta como dela.
+ */
+export function idsAnteriores(r                )           {
+  return r.ids.slice(0, r.desde ?? (r.tentativas > 1 ? r.ids.length : 0));
 }
 
 export const ocupada = (r                )                      => r !== null && !Object.hasOwn(r, 'livre');

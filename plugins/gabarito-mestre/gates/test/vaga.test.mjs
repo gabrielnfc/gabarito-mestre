@@ -42,13 +42,26 @@ async function modoRunner() {
     const lv = await import(urlDe(join(GATES, 'scripts/loop-vaga.mjs')));
     const { append } = await import(urlDe(join(GATES, 'dist/diario.js')));
     const cfg = op.cfg ?? {};
+    // ganchos de teste (todos opcionais): `timeoutBg` (ms) encurta o teto do `claude --bg`; `barreira` (instante) segura a 2ª leitura do relógio, que no `abrir`
+    // vem depois da conferência do teto e antes de reservar; `trocar` troca a reserva da vaga logo depois da 1ª chamada de `agents` (quando 'agents') ou de `--bg` (quando 'bg')
+    let leituras = 0;
+    let trocou = false;
+    const rodar = async (cmd, args, o) => {
+      const r = await lv.rodarProcesso(cmd, args, cfg.timeoutBg === undefined ? o : { ...o, timeoutMs: cfg.timeoutBg });
+      if (cfg.trocar !== undefined && !trocou && (cfg.trocar.quando === 'bg' ? args.includes('--bg') : args[0] === 'agents')) {
+        trocou = true;
+        v.mudarReserva(cfg.trocar.apelido, process.env, () => cfg.trocar.reserva);
+      }
+      return r;
+    };
     const deps = {
       c: op.c,
       gravar: (c, _plano, tipo, dados) => {
         const r = append(c.dirEntrega, c.sessao, { ts: new Date().toISOString(), autor: 'teste', sessao: c.sessao, agente: 'orquestrador', tipo, dados });
         if (!r.ok || r.gravado !== 'evento') throw new Falha('evento_nao_gravado', `${tipo}: ${r.erro ?? r.gravado}`);
       },
-      lerDiarioEstrito: (dir) => lerDiarioEstritoDoTeste(Falha, dir), Falha, rodar: lv.rodarProcesso, agora: () => Date.now(), env: process.env,
+      lerDiarioEstrito: (dir) => lerDiarioEstritoDoTeste(Falha, dir), Falha, rodar, env: process.env,
+      agora: () => { if (cfg.barreira !== undefined && ++leituras === 2) while (Date.now() < cfg.barreira) { /* espera todos chegarem */ } return Date.now(); },
       prazoMorte: cfg.prazoMorte, esperaPosse: cfg.esperaPosse, passo: cfg.passo,
     };
     switch (op.op) {
@@ -243,9 +256,9 @@ function registroDireto(a, apelido = 'vaga-a') {
 const novoToken = () => randomBytes(24).toString('hex');
 
 /** Reserva ocupada com a regente indicada, por mudarReserva (a mesma via do CLI). */
-function reservar(a, { apelido = 'vaga-a', regente, token = novoToken(), ids = [], tentativas = 1, prazoEm = 60000, nome = 'GM-99 validação' } = {}) {
+function reservar(a, { apelido = 'vaga-a', regente, token = novoToken(), ids = [], tentativas = 1, prazoEm = 60000, nome = 'GM-99 validação', extra = {} } = {}) {
   const reserva = {
-    token, nome, entrega: 'GM-99', em: Date.now(), prazo: Date.now() + prazoEm, tentativas, ids,
+    token, nome, entrega: 'GM-99', em: Date.now(), prazo: Date.now() + prazoEm, tentativas, ids, ...extra,
     regente: regente ?? { sessao: 'regente-1', pid: process.pid, inicio: V.inicioDoProcesso(process.pid), entrega: 'GM-99', repo: a.regRaiz, conta: a.conta },
   };
   const r = V.mudarReserva(apelido, a.estadoEnv, () => reserva);
@@ -1399,5 +1412,260 @@ test('evento-sem-token-nem-caminho: registrar, abrir e fechar não deixam token,
     // as formas fechadas do T1 aceitam o que o T4 grava (o `append` do runner as conferiu)
     const lista = saidas[3];
     assert.deepEqual(lista.vagas.map((v) => [v.apelido, v.estado, v.mcp]), [['vaga-a', 'livre', false]]);
+  });
+});
+
+// ── correção da rodada 1 (GM-31 T4) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+const todasAsChamadas = (a) => lerLinhas(join(a.fake, 'argv.jsonl'));
+const tipoDaChamada = (x) => (x.argv.includes('--bg') ? 'bg' : x.argv[0]);
+const falhada = (a, id) => ({ id, sessionId: `${id}-x`, name: 'GM-99 validação', cwd: a.clone, falhou: true, startedAt: 1 });
+/** Uma reserva ocupada pronta, sem gravar: quem a grava é o gancho `trocar` do runner. */
+const reservaAvulsa = (a, R, nome = 'GM-99 validação') => {
+  const token = novoToken();
+  return { token, reserva: { token, nome, entrega: 'GM-99', em: Date.now(), prazo: Date.now() + 60000, tentativas: 1, ids: [], regente: regenteDe(a, R) } };
+};
+const novoClone = (a, nome) => {
+  const d = join(a.base, nome);
+  mkdirSync(d);
+  git(d, 'init', '-q', '-b', 'main');
+  return d;
+};
+
+test('conta-padrao-nunca-vira-caminho: regente sem CLAUDE_CONFIG_DIR passa o ambiente sem a variável a agents, --bg e stop; com ela, a mesma', async () => {
+  const sem = { CLAUDE_CONFIG_DIR: undefined };
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    assert.equal((await R.exec(a.env(sem), { op: 'vaga', c: a.c, pos: ['registrar', 'vaga-a'], flags: { raiz: a.clone } })).ok, true);
+    a.modo('duplicada');
+    const r = await abrirVaga(a, R, { env: sem });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.copias_paradas, 1);
+    const f = await fecharVaga(a, R, { env: sem });
+    assert.equal(f.ok, true, JSON.stringify(f));
+    const chamadas = todasAsChamadas(a);
+    assert.deepEqual([...new Set(chamadas.map(tipoDaChamada))].sort(), ['agents', 'bg', 'stop']);
+    assert.deepEqual(chamadas.filter((x) => x.cfg !== null), [], 'a conta padrão nunca vira caminho explícito');
+  });
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    assert.equal((await registrarVaga(a, R)).ok, true);
+    a.modo('duplicada');
+    assert.equal((await abrirVaga(a, R)).ok, true);
+    assert.equal((await fecharVaga(a, R)).ok, true);
+    const chamadas = todasAsChamadas(a);
+    assert.deepEqual([...new Set(chamadas.map(tipoDaChamada))].sort(), ['agents', 'bg', 'stop']);
+    assert.deepEqual([...new Set(chamadas.map((x) => x.cfg))], [a.conta], 'com a variável na regente, a mesma vai a todas');
+  });
+});
+
+test('abrir-teto-entre-processos: 5 gastas e 3 vagas juntas, em várias rodadas, nunca passa de 6 (processos reais)', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const apelidos = ['vaga-a', 'vaga-b', 'vaga-c'];
+    for (const [i, ap] of apelidos.entries()) assert.equal((await registrarVaga(a, R, { raiz: i === 0 ? a.clone : novoClone(a, `clone-${i}`) }, ap)).ok, true);
+    a.modo('fantasma');
+    for (let rodada = 0; rodada < 3; rodada++) {
+      writeFileSync(join(a.estado, 'aberturas.jsonl'), `${Array.from({ length: 5 }, () => JSON.stringify({ em: Date.now() - 1000 })).join('\n')}\n`, { mode: 0o600 });
+      const antes = bgCalls(a).length;
+      const barreira = Date.now() + 2500;
+      const rs = await Promise.all(apelidos.map((ap, i) => abrirVaga(a, R, { apelido: ap, assunto: `r${rodada}v${i}`, cfg: { esperaPosse: 400, passo: 100, barreira } })));
+      assert.equal(bgCalls(a).length - antes, 1, `rodada ${rodada}: ${JSON.stringify(rs)}`);
+      assert.deepEqual(rs.map((r) => r.erro).sort(), ['abertura_incerta', 'teto_de_aberturas', 'teto_de_aberturas'], JSON.stringify(rs));
+      for (const [i, r] of rs.entries()) {
+        const ap = apelidos[i];
+        if (r.erro === 'teto_de_aberturas') assert.deepEqual(vigente(a, ap).reserva, { livre: true }, 'a que perdeu solta a vaga');
+        else assert.equal((await cmdSessao(a, R, 'recuperar', { apelido: ap })).ok, true);
+      }
+    }
+  });
+});
+
+test('abrir-teto-linha-de-quem-morreu: só vale pela hora e a linha desfeita não conta', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const recente = (extra = {}) => JSON.stringify({ em: Date.now() - 1000, ...extra });
+    const grava = (linhas) => writeFileSync(join(a.estado, 'aberturas.jsonl'), `${linhas.join('\n')}\n`, { mode: 0o600 });
+    // a reserva de um processo que morreu antes de abrir, de mais de 1 h atrás, não prende o teto
+    grava([...Array.from({ length: 5 }, () => recente()), JSON.stringify({ em: Date.now() - 2 * 3600 * 1000, id: 'morto' })]);
+    const ok = await abrirVaga(a, R, { assunto: 'quinta' });
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    await fecharVaga(a, R);
+    // a linha desfeita (a que passou do teto e desistiu) não conta
+    grava([...Array.from({ length: 5 }, () => recente()), recente({ id: 'desfeita' }), JSON.stringify({ desfaz: 'desfeita' })]);
+    const depois = await abrirVaga(a, R, { assunto: 'sexta' });
+    assert.equal(depois.ok, true, JSON.stringify(depois));
+    await fecharVaga(a, R);
+    // a de quem morreu há pouco conta: o teto vale
+    grava([...Array.from({ length: 5 }, () => recente()), recente({ id: 'morto-agora' })]);
+    assert.equal((await abrirVaga(a, R, { assunto: 'setima' })).erro, 'teto_de_aberturas');
+  });
+});
+
+test('abrir-sem-resposta-nao-e-recusa: timeout ou rc diferente de 0 depois de abrir mantém a reserva, confere a lista e conta a tentativa', async () => {
+  const cfg = { timeoutBg: 300, esperaPosse: 900, passo: 100 };
+  // sessão abriu e o `--bg` estourou o tempo, sem o hook de início: incerta, com o id guardado e a vaga presa
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('sem_hook');
+    writeFileSync(join(a.fake, 'bgfim'), 'trava');
+    const r = await abrirVaga(a, R, { cfg });
+    assert.equal(r.erro, 'abertura_incerta', JSON.stringify(r));
+    const [s] = sessoesFalsas(a);
+    const v = vigente(a).reserva;
+    assert.equal(V.ocupada(v), true, 'a reserva fica');
+    assert.deepEqual([v.tentativas, v.ids], [1, [s.id]], 'a tentativa conta e o id da sessão viva fica guardado');
+    assert.equal(existsSync(join(a.estado, 'vaga-a.settings.json')), true);
+    const outro = await abrirVaga(a, R, { assunto: 'outro assunto' });
+    assert.equal(outro.erro, 'vaga_ocupada', 'outro assunto não abre a 2ª sessão');
+    assert.equal(bgCalls(a).length, 1);
+    const lista = await R.exec(a.env(), { op: 'vaga', c: a.c, pos: ['listar'] });
+    assert.notEqual(lista.vagas[0].estado, 'livre');
+  });
+  // sessão abriu com o hook e o `--bg` saiu com rc 3 ou estourou o tempo: a posse chega e a abertura vale
+  for (const fim of ['rc3', 'trava']) {
+    await caso(async (a) => {
+      const R = new Sessao(a, 'claude-r1');
+      await registrarVaga(a, R);
+      writeFileSync(join(a.fake, 'bgfim'), fim);
+      const r = await abrirVaga(a, R, { cfg: { ...cfg, esperaPosse: 20000 } });
+      assert.equal(r.ok, true, `${fim}: ${JSON.stringify(r)}`);
+      assert.equal(r.tentativa, 1);
+      assert.equal(V.ocupada(vigente(a).reserva), true);
+      assert.equal(bgCalls(a).length, 1);
+      assert.equal((await abrirVaga(a, R, { assunto: 'outro' })).erro, 'vaga_ocupada');
+    });
+  }
+  // rc diferente de 0 sem abrir nada e sem falar de confiança: não é recusa provada
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('recusa_generica');
+    const r = await abrirVaga(a, R, { cfg: { ...cfg, esperaPosse: 600 } });
+    assert.equal(r.erro, 'abertura_incerta', JSON.stringify(r));
+    const v = vigente(a).reserva;
+    assert.equal(V.ocupada(v), true);
+    assert.equal(v.tentativas, 1);
+    const lista = await R.exec(a.env(), { op: 'vaga', c: a.c, pos: ['listar'] });
+    assert.deepEqual(lista.vagas.map((x) => x.estado), ['incerta']);
+    assert.equal(readFileSync(join(a.estado, 'aberturas.jsonl'), 'utf8').split('\n').filter(Boolean).length, 1, 'a abertura conta no teto');
+    assert.equal((await cmdSessao(a, R, 'recuperar')).ok, true, 'vencido o prazo, sem sessão: solta');
+  });
+});
+
+test('reserva-valida-desde: o limite da tentativa vigente é opcional, inteiro e não passa dos ids', () => {
+  const base = ocupadaCom(['a-1', 'b-2'], { tentativas: 2 });
+  assert.equal(V.reservaValida(base), true, 'formato antigo, sem o campo');
+  assert.equal(V.reservaValida({ ...base, desde: 0 }), true);
+  assert.equal(V.reservaValida({ ...base, desde: 2 }), true);
+  for (const ruim of [3, -1, 1.5, '1', null]) assert.equal(V.reservaValida({ ...base, desde: ruim }), false, `desde ${JSON.stringify(ruim)}`);
+  assert.deepEqual(V.idsAnteriores({ ...base, desde: 1 }), ['a-1']);
+  assert.deepEqual(V.idsAnteriores(base), ['a-1', 'b-2'], 'sem o campo e na 2ª tentativa, nenhum id prova a tentativa vigente');
+  assert.deepEqual(V.idsAnteriores(ocupadaCom(['a-1'], { tentativas: 1 })), [], 'sem o campo e na 1ª, todos são da vigente');
+});
+
+test('ids-por-tentativa: o id failed da 1ª não prova nada da 2ª, em recuperar e em fechar; fechar nunca devolve ok com sessão viva', async () => {
+  // 2ª abertura no prazo, ainda sem entrada nova: as duas recusam e nada muda (com o campo e no formato antigo)
+  for (const [sub, extra] of [['recuperar', { desde: 1 }], ['fechar', { desde: 1 }], ['recuperar', {}], ['fechar', {}]]) {
+    await caso(async (a) => {
+      const R = new Sessao(a, 'claude-r1');
+      registroDireto(a);
+      const { token } = reservar(a, { regente: regenteDe(a, R), tentativas: 2, ids: ['faaa1111'], extra });
+      writeFileSync(join(a.estado, 'vaga-a.settings.json'), '{}');
+      semear(a, [falhada(a, 'faaa1111')]);
+      const r = await cmdSessao(a, R, sub);
+      assert.equal(r.erro, 'prazo_nao_vencido', `${sub} ${JSON.stringify(extra)}: ${JSON.stringify(r)}`);
+      assert.equal(vigente(a).reserva.token, token);
+      assert.equal(existsSync(join(a.estado, 'vaga-a.settings.json')), true);
+      assert.equal(stopCalls(a).length, 0);
+    });
+  }
+  // a tentativa vigente falhou (entrada nova, state failed): as duas soltam
+  for (const sub of ['recuperar', 'fechar']) {
+    await caso(async (a) => {
+      const R = new Sessao(a, 'claude-r1');
+      registroDireto(a);
+      reservar(a, { regente: regenteDe(a, R), tentativas: 2, ids: ['faaa1111', 'faab2222'], extra: { desde: 1 } });
+      semear(a, [falhada(a, 'faaa1111'), falhada(a, 'faab2222')]);
+      const r = await cmdSessao(a, R, sub);
+      assert.equal(r.ok, true, `${sub}: ${JSON.stringify(r)}`);
+      assert.deepEqual(vigente(a).reserva, { livre: true });
+    });
+  }
+  // 2ª abertura interrompida antes de guardar o id: a sessão viva tem o nome e o cwd da vaga; recuperar recusa e fechar a para pelo id
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), tentativas: 2, ids: ['faaa1111'], extra: { desde: 1 } });
+    const d = dorminhoco(a);
+    semear(a, [falhada(a, 'faaa1111'), { id: 'eeee5555', sessionId: 'eeee5555-x', name: 'GM-99 validação', cwd: a.clone, pid: d.pid, startedAt: 1 }]);
+    assert.equal((await cmdSessao(a, R, 'recuperar')).erro, 'sessao_viva');
+    const f = await fecharVaga(a, R);
+    assert.equal(f.ok, true, JSON.stringify(f));
+    assert.deepEqual(stopCalls(a).map((x) => x.argv), [['stop', 'eeee5555']]);
+    assert.equal(V.inicioDoProcesso(d.pid), null, 'a sessão morreu antes de a vaga ficar livre');
+    assert.deepEqual(vigente(a).reserva, { livre: true });
+  });
+});
+
+test('vaga-mudou-na-liberacao: a reserva trocada entre a leitura e o liberar recusa e deixa o settings e a posse da nova', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), prazoEm: -1000 });
+    const nova = reservaAvulsa(a, R);
+    writeFileSync(join(a.estado, 'vaga-a.settings.json'), '{"da":"nova"}');
+    assert.equal(V.criarExclusivo(V.arqPosse(a.estado, 'vaga-a', nova.token), { token: nova.token, id: 'nova1111', sessao: 'nova1111-x', pid: process.pid, inicio: V.inicioDoProcesso(process.pid) }), true);
+    const r = await cmdSessao(a, R, 'recuperar', { cfg: { trocar: { quando: 'agents', apelido: 'vaga-a', reserva: nova.reserva } } });
+    assert.equal(r.erro, 'vaga_mudou', JSON.stringify(r));
+    assert.equal(vigente(a).reserva.token, nova.token);
+    assert.equal(existsSync(join(a.estado, 'vaga-a.settings.json')), true);
+    assert.notEqual(posseDe(a, nova.token), null);
+    assert.equal(eventos(a).filter((e) => e.tipo === 'vaga.recuperada').length, 0);
+  });
+});
+
+test('abrir-recusa-provada-nao-apaga-settings-de-outra-reserva: se a reserva já não é a deste token, nada é apagado', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('nao_confiada');
+    const outra = reservaAvulsa(a, R, 'GM-99 de outra');
+    const r = await abrirVaga(a, R, { cfg: { trocar: { quando: 'bg', apelido: 'vaga-a', reserva: outra.reserva } } });
+    assert.equal(r.erro, 'pasta_sem_confianca', JSON.stringify(r));
+    assert.equal(vigente(a).reserva.token, outra.token, 'a reserva da outra fica');
+    assert.equal(existsSync(join(a.estado, 'vaga-a.settings.json')), true, 'o settings dela fica');
+  });
+});
+
+test('registrar-raiz-repetida: a mesma raiz não se registra com 2 apelidos', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    assert.equal((await registrarVaga(a, R)).ok, true);
+    const outra = await registrarVaga(a, R, {}, 'vaga-b');
+    assert.equal(outra.erro, 'raiz_ja_registrada', JSON.stringify(outra));
+    assert.match(outra.mensagem, /vaga-a/);
+    assert.equal(existsSync(join(a.estado, 'vaga-b.json')), false);
+    assert.equal((await registrarVaga(a, R)).erro, 'vaga_ja_registrada', 'o mesmo apelido segue com o seu erro');
+    assert.equal((await registrarVaga(a, R, { raiz: novoClone(a, 'clone-b') }, 'vaga-b')).ok, true, 'outra raiz passa');
+  });
+});
+
+test('abrir-mcp-sumiu: a mensagem diz o passo que funciona (recolocar o arquivo) e a vaga abre depois', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const mcp = join(a.clone, 'mcp.json');
+    writeFileSync(mcp, '{"mcpServers":{}}');
+    assert.equal((await registrarVaga(a, R, { mcp })).ok, true);
+    unlinkSync(mcp);
+    const r = await abrirVaga(a, R);
+    assert.equal(r.erro, 'mcp_fora_da_raiz', JSON.stringify(r));
+    assert.match(r.mensagem, /recoloque/);
+    assert.doesNotMatch(r.mensagem, /registre a vaga de novo/);
+    assert.equal((await registrarVaga(a, R)).erro, 'vaga_ja_registrada', 'o registro não se refaz: o passo é recolocar');
+    writeFileSync(mcp, '{"mcpServers":{}}');
+    assert.equal((await abrirVaga(a, R)).ok, true);
   });
 });
