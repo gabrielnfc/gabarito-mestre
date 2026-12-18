@@ -6293,3 +6293,49 @@ test('mod-base-alta-repetida-gate-agent-abaixo-do-limite (controle): base 140 mi
   expect(r?.deny).toMatch(/aguardando o \/clear do pouso/)
   expect((await m.agent('gabarito-revisor'))?.deny).toMatch(/aguardando o \/clear do pouso/) // base < limite: o pouso resolve, nem o revisor passa
 })
+
+// ---- GM-26 review final (MAJOR 1; REQ-POU-1 spec:142, REQ-TOK-1 spec:132): o veredito chega DEPOIS do pouso, ou não há `sessao.pouso` na fronteira ----
+test('mod-base-alta-repetida-gate-agent-sem-pouso-na-fronteira (RF-1): base alta repetida >= limite, sem sessao.pouso na fronteira ⇒ revisor e correção passam, nenhum /clear', async ($, on) => {
+  const eventos = [...REPROV_A3, EV(4, 'contexto.base_alta', { base: 170_000, limite: 150_000, janela: 200_000 })]
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', eventos, regraBaseAlta: regraAcaoDoContexto }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  expect(m.est.clears).toBe(0)
+  expect(tipoGrav(m, 'sessao.pouso')).toHaveLength(0)
+  expect((await m.agent('gabarito-revisor'))?.deny).toBeUndefined()
+  expect((await m.agent('gabarito-implementador'))?.deny).toBeUndefined()
+})
+
+test('mod-base-alta-repetida-gate-agent-veredito-depois-do-pouso (RF-3): S1 pousa com a revisão pendente, S2 repete 170 mil, o revisor REPROVA depois do pouso ⇒ a correção passa, nenhum 2o /clear', async ($, on) => {
+  const antes = [
+    ...B_FEITA,
+    EV(5, 'task.iniciada', { task: 'a', papel: 'implementador' }), EV(6, 'task.concluida', { task: 'a', sha: 'x' }),
+    { ...EV(7, 'contexto.base_alta', { base: 170_000, limite: 150_000, janela: 200_000 }), sessao: 'sess-0', seq: 1 },
+    { ...EV(8, 'sessao.pouso', { percent: 85, x: 75, via: 'mod' }), sessao: 'sess-0', seq: 2 },
+  ]
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', eventos: antes, regraBaseAlta: regraAcaoDoContexto }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  expect((await m.agent('gabarito-revisor'))?.deny).toBeUndefined()
+  m.add('o', 'task.iniciada', { task: 'a', papel: 'revisor' })
+  m.add('o', 'review.veredito', { task: 'a', veredito: 'REPROVADO', rodada: 1, major: 1, blocker: 0 })
+  fecharEm(m)
+  expect((await m.agent('gabarito-implementador'))?.deny).toBeUndefined()
+  const nova = await m.agent('gabarito-implementador')
+  expect(nova?.deny).toBeUndefined()
+  expect(m.est.clears).toBe(0)
+})
+
+test('mod-base-alta-repetida-gate-agent-task-nova-sem-pouso-na-fronteira (RF-1, controle): sem sessao.pouso na fronteira, com task nova a despachar ⇒ negada', async ($, on) => {
+  const eventos = [...FRONT, INT_A, EV(9, 'contexto.base_alta', { base: 170_000, limite: 150_000, janela: 200_000 })]
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', eventos, regraBaseAlta: regraAcaoDoContexto }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  expect((await m.agent('gabarito-implementador'))?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
+})

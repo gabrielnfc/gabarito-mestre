@@ -10,8 +10,8 @@
  {
   "nome": "T5b_barra_revisor",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "if (papel !== 'revisor' && noTeto(medicao)) {",
-  "para": "if (noTeto(medicao)) {",
+  "de": "if (papel !== 'revisor' && !correcaoSegue && noTeto(medicao)) {",
+  "para": "if (!correcaoSegue && noTeto(medicao)) {",
   "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -58,7 +58,7 @@
  {
   "nome": "T5h_base_alta_para_nao_filtra",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "if (b === null || b.situacao !== 'parar' || acao.tipo !== 'despachar') return acao;",
+  "de": "if (b === null || b.situacao !== 'parar' || (acao.tipo !== 'despachar' && acao.tipo !== 'pousar')) return acao;",
   "para": "return acao;",
   "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -82,8 +82,8 @@
  {
   "nome": "T5k_pouso_pendente_so_implementador",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "if (estadoDoPouso(eventos, onboarding, medicao).pendente) {",
-  "para": "if (papel === 'implementador' && estadoDoPouso(eventos, onboarding, medicao).pendente) {",
+  "de": "if (!baseParada && estadoDoPouso(eventos, onboarding, medicao).pendente) {",
+  "para": "if (papel === 'implementador' && !baseParada && estadoDoPouso(eventos, onboarding, medicao).pendente) {",
   "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

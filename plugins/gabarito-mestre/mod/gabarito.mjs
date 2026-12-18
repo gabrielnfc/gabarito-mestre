@@ -1171,7 +1171,8 @@ export const register = (on) => {
           try { negadoAte = new Date().toISOString(); } catch { negadoAte = null; } // parede: o diário grava `new Date()`, o `$.clock` dos testes não
         };
         // T53 (52 b, 53 d, I1): depois do pouso desta fronteira, esta sessão ainda em X ou acima (a PRÓPRIA leitura) nega todo Agent, o revisor também, com 0 ou mais vivos
-        if (r.pousoPendente && await agenteLivreComBaseAltaRepetida($, c, r, revisor)) {
+        // review final (REQ-POU-1 spec:142): a mesma regra vale com o veredito posterior ao pouso (fronteira nova) ou sem `sessao.pouso` na fronteira: `r.negar` (leitura >= X) sem `pousoPendente`
+        if ((r.pousoPendente || r.negar) && await agenteLivreComBaseAltaRepetida($, c, r, revisor)) {
           // emenda 12: a base alta repetida >= limite não esconde revisão nem correção atrás do pouso já gravado; a pendência de aprendizado ainda vale para o que não é revisor
           if (!revisor) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); return { deny: motivo }; } }
           return next(e);

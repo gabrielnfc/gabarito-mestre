@@ -118,5 +118,29 @@
   "para": "mod.contexto('S2', { percent: 75, tokens: 150_000, janela: 200_000 });",
   "teste": "node --experimental-strip-types --test test/fumaca-gm26.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10p_gate_so_com_pouso_pendente",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if ((r.pousoPendente || r.negar) && await agenteLivreComBaseAltaRepetida($, c, r, revisor)) {",
+  "para": "if (r.pousoPendente && await agenteLivreComBaseAltaRepetida($, c, r, revisor)) {",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10q_gate_libera_task_nova",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return revisor || acao.tipo === 'despachar';",
+  "para": "return true;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10r_gate_libera_sem_regra",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (acao === null || acao.tipo === 'pousar') return false;",
+  "para": "if (acao === null) return false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
  }
 ]
