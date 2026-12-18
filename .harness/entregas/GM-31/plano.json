@@ -84,7 +84,7 @@
     "REQ-FIL-1",
     "REQ-SOM-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/loop.test.ts test/perguntas.test.ts test/depende.test.ts && bash ../scripts/test/mod-test.sh",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/loop.test.ts test/perguntas.test.ts test/depende.test.ts && (cd .. && bash scripts/test/mod-test.sh)",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t3.json"
   },
   {
@@ -350,7 +350,7 @@
     "REQ-SES-1",
     "REQ-TOK-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm31.test.mjs test/fila.test.ts && bash ../scripts/test/texto.test.sh && bash ../scripts/test/mod-test.sh",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm31.test.mjs test/fila.test.ts && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t13.json"
   }
  ]
