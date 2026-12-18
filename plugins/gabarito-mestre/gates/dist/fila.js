@@ -8,7 +8,9 @@
  */
 import { projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS } from './emenda.js';
 import { ehRespostaDeAdiamento, formaInvalida, ITEM_RE } from './formas.js';
-import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.js';
+import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.js';
+// Namespace: um `dist/loop.js` sem a lista de progresso não pode derrubar a carga do núcleo; o Stop precisa chegar à própria checagem (`stop-loop.test.mjs`).
+import * as loop from './loop.js';
 import { pendenciasAprendizado } from './pendencias.js';
                                                           
 
@@ -595,7 +597,7 @@ export function comFila(base          , fila            , suspender         )   
  */
 export function linhasDeProgresso(eventos          )         {
   if (!Array.isArray(eventos)) return 0;
-  const porTipo = eventos.filter((e) => TIPOS_DE_PROGRESSO.includes(e?.tipo) || ((e?.tipo === 'fila.resolvida' || e?.tipo === 'duvida.recategorizada') && valida(e))).length;
+  const porTipo = eventos.filter((e) => loop.TIPOS_DE_PROGRESSO.includes(e?.tipo) || ((e?.tipo === 'fila.resolvida' || e?.tipo === 'duvida.recategorizada') && valida(e))).length;
   try {
     const evs = ordenado(eventos);
     if (evs === null) return porTipo;

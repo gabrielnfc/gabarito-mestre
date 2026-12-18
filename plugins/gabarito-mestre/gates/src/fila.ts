@@ -8,7 +8,9 @@
  */
 import { projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS } from './emenda.ts';
 import { ehRespostaDeAdiamento, formaInvalida, ITEM_RE } from './formas.ts';
-import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.ts';
+import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.ts';
+// Namespace: um `dist/loop.js` sem a lista de progresso não pode derrubar a carga do núcleo; o Stop precisa chegar à própria checagem (`stop-loop.test.mjs`).
+import * as loop from './loop.ts';
 import { pendenciasAprendizado } from './pendencias.ts';
 import type { AcaoLoop, Evento, Plano } from './tipos.ts';
 
@@ -595,7 +597,7 @@ export function comFila(base: AcaoLoop, fila: ItemFila[], suspender: boolean): A
  */
 export function linhasDeProgresso(eventos: Evento[]): number {
   if (!Array.isArray(eventos)) return 0;
-  const porTipo = eventos.filter((e) => TIPOS_DE_PROGRESSO.includes(e?.tipo) || ((e?.tipo === 'fila.resolvida' || e?.tipo === 'duvida.recategorizada') && valida(e))).length;
+  const porTipo = eventos.filter((e) => loop.TIPOS_DE_PROGRESSO.includes(e?.tipo) || ((e?.tipo === 'fila.resolvida' || e?.tipo === 'duvida.recategorizada') && valida(e))).length;
   try {
     const evs = ordenado(eventos);
     if (evs === null) return porTipo;

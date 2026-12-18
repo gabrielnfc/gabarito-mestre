@@ -86,5 +86,13 @@
   "para": "texto",
   "teste": "node --experimental-strip-types --test test/fila.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3l_fila_volta_ao_import_por_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "import * as loop from './loop.ts';",
+  "para": "import { TIPOS_DE_PROGRESSO } from './loop.ts';\nconst loop = { get TIPOS_DE_PROGRESSO() { return TIPOS_DE_PROGRESSO; } };",
+  "teste": "node scripts/build.mjs && node --experimental-strip-types --test --test-name-pattern='sem-lista-de-progresso' test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
