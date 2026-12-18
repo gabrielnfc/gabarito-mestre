@@ -1672,11 +1672,12 @@ function barrarSePousoPendente(c, papel) {
   if (estadoDoPouso(eventos, onboarding, medicao).pendente) {
     throw new Falha('pouso_pendente', 'há pouso pendente (o contexto da conversa pede /clear antes de qualquer despacho novo); espere o /clear e consulte `proxima`; nada foi gravado');
   }
-  if (papel !== 'revisor' && noTeto(medicao)) {
-    throw new Falha('contexto_acima_do_limite', `o contexto desta conversa está no limite ou acima dele: só o revisor inicia agora (papel ${papel}); pouse e limpe a conversa, depois consulte \`proxima\`; nada foi gravado`);
-  }
+  // Base alta repetida (`parar`) vem ANTES do limite: acima do limite o pouso não resolve (a conversa seguinte repete a base), então a saída é a do `contexto_base_alto` (spec REQ-POU-1).
   if (papel === 'implementador' && ctx.baseAlta?.situacao === 'parar') {
     throw new Falha('contexto_base_alto', `a conversa seguinte repetiu a base alta, sem task entre elas: ${textoBaseAlta(ctx.baseAlta, ctx.config)}; revisor, correção e integração seguem; nada foi gravado`);
+  }
+  if (papel !== 'revisor' && noTeto(medicao)) {
+    throw new Falha('contexto_acima_do_limite', `o contexto desta conversa está no limite ou acima dele: só o revisor inicia agora (papel ${papel}); pouse e limpe a conversa, depois consulte \`proxima\`; nada foi gravado`);
   }
   return c.sessaoDoContexto === undefined ? ['iniciar sem --sessao nem CLAUDE_CODE_SESSION_ID: o contexto da conversa não foi conferido; vale só o pouso pelo diário'] : [];
 }
@@ -1696,15 +1697,16 @@ export function itensComBaseAlta(itens) {
 /**
  * GM-26 T5 (REQ-POU-1): a ação do núcleo vista pelo contexto da sessão.
  *  - `pousar` com conversa suja sem `conversa.decidida` ⇒ `{pousar, antes: 'decidido'}` (o registro vem antes do `/clear`);
- *  - base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): `despachar` fica só com revisor e correção (o que já está em andamento termina); sem nenhum,
+ *  - base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): `pousar` vira a parada (pousar de novo não resolve); `despachar` fica só com revisor e correção (o que já está em andamento termina); sem nenhum,
  *    `{parar, motivo: 'contexto_base_alto', base, limite, janela, compoe}`, SEM gravar `loop.parar` (a ação é calculada; nada vira estado).
  * Qualquer outra ação passa como veio. Pura.
  */
 function acaoDoContexto(acao, ctx) {
   if (acao.tipo === 'pousar' && ctx.exigeDecidida) return { tipo: 'pousar', antes: 'decidido' };
   const b = ctx.baseAlta;
-  if (b === null || b.situacao !== 'parar' || acao.tipo !== 'despachar') return acao;
-  const itens = itensComBaseAlta(acao.itens);
+  if (b === null || b.situacao !== 'parar' || (acao.tipo !== 'despachar' && acao.tipo !== 'pousar')) return acao;
+  // `pousar` com a base alta repetida: pousar de novo não muda a base (a conversa seguinte repete), então segue a mesma parada do `despachar` sem revisor nem correção.
+  const itens = acao.tipo === 'despachar' ? itensComBaseAlta(acao.itens) : [];
   if (itens.length > 0) return { ...acao, itens };
   return { tipo: 'parar', motivo: 'contexto_base_alto', base: b.base, limite: b.limite, janela: b.janela, compoe: COMPOE_A_BASE, saida: textoBaseAlta(b, ctx.config) };
 }

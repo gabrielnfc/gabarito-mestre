@@ -258,6 +258,28 @@ describe('REQ-POU-1: conversa suja, base alta e aguardando', () => {
     assert.equal(amb.tipos().includes('loop.parar'), false);
   });
 
+  test('base-alta-repetida-acima-do-limite-para: base ≥ limite na conversa que repetiu, com veredito no diário ⇒ proxima para (não pousa de novo) e iniciar do implementador recusa contexto_base_alto', () => {
+    for (const base of [140_000, 170_000, 199_000]) {
+      const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }]) });
+      for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(amb, a);
+      amb.commitNaWt('T1', 'src/t1.txt');
+      ok(amb, ['concluir', 'T1']);
+      ok(amb, ['iniciar', 'T1', 'revisor']);
+      ok(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+      ok(amb, ['integrar', 'T1']);
+      grava(amb, relogioDe(), [['S1', 'contexto.base_alta', { base: 140_000, limite: 150_000, janela: 200_000 }], ['S2', 'contexto.base_alta', { base: 140_000, limite: 150_000, janela: 200_000 }]]);
+      gravarContexto(amb, 'S2', { tokens: base, janela: 200_000 });
+      gravarBase(amb, 'S2', base, 200_000);
+      const antes = bytesDoDiario(amb);
+      const a = proxima(amb, 'S2').j.acao;
+      assert.equal(a.motivo, 'contexto_base_alto', `base ${base}: ${JSON.stringify(a)}`);
+      assert.equal(a.tipo, 'parar', `base ${base}`);
+      const r = amb.cli(['iniciar', 'T3', 'implementador', '--sessao', 'S2']);
+      assert.equal(r.j.erro, 'contexto_base_alto', `base ${base}: ${r.out + r.err}`);
+      assert.deepEqual(bytesDoDiario(amb), antes, 'nada gravado');
+    }
+  });
+
   test('base-alta-com-task-entre-as-duas-limpa: evento de task entre os dois eventos de base alta ⇒ limpa de novo, não para', () => {
     const amb = plano1();
     const rel = relogioDe();
