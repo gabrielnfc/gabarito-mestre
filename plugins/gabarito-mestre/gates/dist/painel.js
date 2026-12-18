@@ -11,7 +11,7 @@ import { cmp, contarConsultas, duracoes, EM_TRABALHO, mediana, projetarDecisoes 
 import { dependeDe, loopDesligado, loteDoDono, viradaDoDono } from './depende.js';
 import { origemDe } from './origem.js';
 import { loteRecomendadas, perguntasAbertas } from './perguntas.js';
-import { leituraPropria, noTeto, pousoPendente,              } from './pouso-pendente.js';
+import { leituraPropria, noTeto, pousoPendente, xDe,              } from './pouso-pendente.js';
 import { pedidoDeClear } from './pouso.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
                                                        
@@ -990,11 +990,25 @@ function narrativaDo(c         , feitas        )         {
  * T2b (fiação): `TaskPainel.nome`/`papel` por `nomesPorPapel` (T3), `historico`/`ocultos` por `historicoDe` (T4, com o texto real de `TABELA_PARAR`) e
  * `equipe.lider.narrativa` pela tabela N (sombra-p1a.md, "Tabela N").
  */
-export function projetarPainel(planoOuNulo              , eventos                 , entrada             )               {
+export function projetarPainel(planoOuNulo              , eventos                 , entradaBruta             )               {
+  const entrada = comLimiteDoPouso(entradaBruta);
   const plano        = planoOuNulo !== null && typeof planoOuNulo === 'object' ? planoOuNulo : { entrega: '', tasks: [] };
   const legado = projetarLegado(plano, eventos, entrada);
   if (!ehObj(entrada?.fatos)) return legado;
   return projetarNovo(planoOuNulo !== null && typeof planoOuNulo === 'object' ? plano : null, eventos, entrada                                        , legado);
+}
+
+/**
+ * GM-26 T9 (REQ-TOK-1): com a leitura própria fresca (a de `medicaoDoPouso`, já com o `x` e o `percent` do limite em tokens), o painel desenha o contexto por ELA e não pelo `x` do ambiente: o `x` da
+ * entrada passa a ser o do limite (`xDe`, a mesma comparação de `noTeto`); leitura `aguardando` (o mod ainda mede o 1º turno) é "medindo": o contexto da entrada vira `null`, nunca 0 %.
+ * Sem leitura própria fresca nada muda (a entrada segue como veio). Pura.
+ */
+function comLimiteDoPouso(entrada             )              {
+  const med = entrada?.medicaoPouso;
+  const propria = leituraPropria(med);
+  if (propria === null || med === undefined) return entrada;
+  const x = xDe(propria, med);
+  return propria.aguardando === true ? { ...entrada, x, contexto: { ...entrada.contexto, percent: null } } : { ...entrada, x };
 }
 
 function projetarLegado(plano       , eventos                 , entrada               )               {
@@ -1101,6 +1115,8 @@ function projetarLegado(plano       , eventos                 , entrada         
                                                         
                                                                                                                                                                                          
                          
+                                                                                                                                                                             
+                           
                                                                                                                                                                         
                                   
                                                                                                                                                 
@@ -1370,6 +1386,8 @@ function projetarNovo(plano              , eventos                 , entrada    
   const nDec = decisoesDaSombra(lista).length;
   if (nDec > 0) atencao.push(`${nDec} ${nDec === 1 ? 'decisão' : 'decisões'} da Sombra desde a sua última resposta`);
   if (travaNoParou !== null) atencao.unshift(travaNoParou);
+  // GM-26 T9 (REQ-POU-1): a base alta em `parar`: task nova espera; 1 linha com o motivo (o texto de `textoBaseAlta`, o mesmo do `proxima`)
+  if (typeof entrada.baseAlta === 'string' && entrada.baseAlta !== '') atencao.unshift(`contexto: ${entrada.baseAlta}`);
   if (zera) atencao.length = 0; // M8a: nada da entrega encerrada (consultas à Sombra, CI, produção, task sem agente) fica no ATENÇÃO
   if (velho) atencao.push(`painel sem ler o diário há ${Math.floor((desat          ) / 60)} min`);
 
@@ -1413,7 +1431,12 @@ function projetarNovo(plano              , eventos                 , entrada    
     depende, atencao, entregue, proxima,
     ...(zera ? { parar: null, parado: false } : {}),
     agora: {
-      orquestrador: { nome: comNomes ? entrada.pacote?.lider ?? null : null, contexto: pct, estimado: false, pousar: pct !== null && pct >= entrada.x },
+      orquestrador: {
+        nome: comNomes ? entrada.pacote?.lider ?? null : null, contexto: pct, estimado: false,
+        // GM-26 T9: com leitura própria fresca, "hora de pousar" é a MESMA comparação do `proxima` (`noTeto`, % exata contra o `x` do limite); sem ela, o `percent` do mod contra o `x`
+        pousar: propria !== null ? alto : pct !== null && pct >= entrada.x,
+        ...(propria?.aguardando === true ? { medindo: true } : {}),
+      },
       agentes, segundoPlano,
     },
     recente: rec.itens,

@@ -16,6 +16,7 @@ import { projetarPainel } from '../dist/painel.js';
 import { pousoPendente, sessoesDeRetomada } from '../dist/pouso-pendente.js';
 import { estadoDoPainel, main } from '../scripts/painel.mjs';
 import { medicaoDoPouso } from '../scripts/loop.mjs';
+import { CONTEXTO_PADRAO, textoBaseAlta } from '../dist/limite-contexto.js';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const LOOP = join(AQUI, '..', 'scripts', 'loop.mjs');
@@ -445,4 +446,125 @@ test('r2-sem-entrega-resolvivel-e-diario-ilegivel-da-entrega: sem branch de entr
   const px = spawnSync(process.execPath, [LOOP, 'proxima', '--entrega', 'GM-77', '--sessao', 'sessao-p'], { cwd: g2.r, encoding: 'utf8', timeout: 60_000 });
   assert.notEqual(px.status, 0, 'o proxima também não decide com o diário da entrega ilegível');
   assert.ok(dir);
+});
+
+// ───────────────────────────── GM-26 T9 (REQ-TOK-1, REQ-POU-1): o painel e o `proxima` leem o limite em tokens pela MESMA função (`contextoDaSessao`)
+const M1 = 1_000_000;
+/** A leitura do mod como o GM-26 a grava: `percent` do motor mais `tokens` e `janela`; `campos` soma ou troca chaves (`aguardando`, `percent: undefined` a tira). */
+const gravaTokens = (r, sessao, campos) => {
+  mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
+  const j = { percent: 10, fonte: 'mod', em: new Date().toISOString(), ...campos };
+  for (const k of Object.keys(j)) if (j[k] === undefined) delete j[k];
+  writeFileSync(join(r, '.harness', 'contexto', `${sessao}.json`), JSON.stringify(j));
+};
+const gravaBase = (r, sessao, tokens, janela) => {
+  mkdirSync(join(r, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(r, '.harness', 'contexto', `base.${sessao}.json`), JSON.stringify({ tokens, janela, em: new Date().toISOString() }));
+};
+/** `painel.mjs texto --agentes` e `estado --agentes` (o que o mod roda), com o `percent` do stdin do mod em `percentMod`. */
+const painelComMod = (r, sessao, percentMod = 10) => {
+  const entrada = JSON.stringify({ session_id: sessao, agentes: [], sessao: { percent: percentMod } });
+  const rodar = (sub) => {
+    const p = spawnSync(process.execPath, [PAINEL, sub, '--agentes', ...(sub === 'texto' ? ['--largura', '110'] : [])], { cwd: r, encoding: 'utf8', input: entrada, timeout: 60_000, env: { ...process.env, GABARITO_POUSO_X: '50' } });
+    assert.equal(p.status, 0, p.stdout + p.stderr);
+    return p.stdout;
+  };
+  return { estado: JSON.parse(rodar('estado')).estado, texto: rodar('texto') };
+};
+const linhaCtx = (texto) => texto.split('\n').find((l) => /^(│ {2}|\S+ )ctx/.test(l)) ?? '';
+const origemT9 = { fluxo: { resolvidoEm: '2026-11-01T00:00:00Z' } };
+
+test('painel-limite-em-tokens: janela de 1 milhão e 150 mil tokens ⇒ "pouso em 20%" (200 mil), a MESMA x do `proxima` real; com 200 mil, hora de pousar', () => {
+  const { r } = repo({ origem: origemT9, eventos: FRONTEIRA });
+  gravaTokens(r, 'sessao-p', { percent: 15, tokens: 150_000, janela: M1 });
+  gravaBase(r, 'sessao-p', 60_000, M1);
+  armaLoop(r, 'sessao-p');
+  const px = proxima(r, 'sessao-p');
+  const p = painelComMod(r, 'sessao-p', 15);
+  assert.equal(px.sinais.x, 20, JSON.stringify(px.sinais));
+  assert.equal(p.estado.equipe.lider.x, px.sinais.x, 'o painel e o proxima mostram o mesmo limite');
+  assert.match(linhaCtx(p.texto), /ctx █+░+ 15% · pouso em 20% {3}tok/, p.texto);
+  assert.equal(p.estado.agora.orquestrador.pousar, false);
+  // 200 mil tokens = 20 % exatos: hora de pousar, no painel e no proxima
+  gravaTokens(r, 'sessao-p', { percent: 20, tokens: 200_000, janela: M1 });
+  const px2 = proxima(r, 'sessao-p');
+  const p2 = painelComMod(r, 'sessao-p', 20);
+  assert.equal(px2.sinais.percent, 20);
+  assert.equal(p2.estado.agora.orquestrador.pousar, true);
+  assert.match(linhaCtx(p2.texto), /ctx █+░+ 20% · pouso em 20% · hora de pousar/, p2.texto);
+  assert.equal(px2.acao.tipo, 'pousar');
+});
+
+test('painel-limite-em-tokens-config: o limite da config de origin (`contexto.max_tokens`) chega ao painel pela mesma leitura do `proxima`', () => {
+  const { r } = repo({ origem: { ...origemT9, contexto: { max_tokens: 100_000 } }, eventos: FRONTEIRA });
+  gravaTokens(r, 'sessao-p', { percent: 5, tokens: 50_000, janela: M1 });
+  gravaBase(r, 'sessao-p', 30_000, M1);
+  const px = proxima(r, 'sessao-p');
+  const p = painelComMod(r, 'sessao-p', 5);
+  assert.equal(px.sinais.x, 10);
+  assert.equal(p.estado.equipe.lider.x, 10);
+  assert.match(linhaCtx(p.texto), /pouso em 10%/);
+});
+
+test('painel-aguardando-diz-medindo: leitura `aguardando` sem percent (o mod mede o 1º turno) ⇒ "ctx medindo", nunca 0 %, e sem "pouso em" (X_NUNCA)', () => {
+  const { r } = repo({ origem: origemT9, eventos: FRONTEIRA });
+  gravaTokens(r, 'sessao-p', { percent: undefined, aguardando: true });
+  armaLoop(r, 'sessao-p');
+  const px = proxima(r, 'sessao-p');
+  assert.equal(px.sinais.percent, null, 'o proxima também não mede nada');
+  const p = painelComMod(r, 'sessao-p', 0); // o stdin do mod diz 0: o painel não o repete
+  const l = linhaCtx(p.texto);
+  assert.match(l, /ctx medindo {3}tok/, p.texto);
+  assert.doesNotMatch(l, /0%|pouso em|hora de pousar|[█░]/);
+  assert.equal(p.estado.agora.orquestrador.contexto, null);
+  assert.equal(p.estado.agora.orquestrador.pousar, false);
+  assert.equal(p.estado.pousoPendente.pendente, false, 'medindo não pede /clear');
+});
+
+test('painel-x-nunca-nao-mostra-pouso: base conhecida e nenhum veredito (a fronteira atual não pousa) ⇒ o `proxima` não pousa e o painel não desenha "pouso em" nem hora de pousar', () => {
+  const { r } = repo({ origem: origemT9, eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }]] });
+  gravaTokens(r, 'sessao-p', { percent: 25, tokens: 250_000, janela: M1 });
+  gravaBase(r, 'sessao-p', 60_000, M1);
+  const px = proxima(r, 'sessao-p');
+  assert.notEqual(px.acao.tipo, 'pousar', JSON.stringify(px.acao));
+  const p = painelComMod(r, 'sessao-p', 25);
+  const l = linhaCtx(p.texto);
+  assert.match(l, /ctx █+░+ 25%/, p.texto);
+  assert.doesNotMatch(l, /pouso em|hora de pousar/);
+  assert.equal(p.estado.agora.orquestrador.pousar, false);
+});
+
+test('painel-base-alta: a conversa seguinte repetiu a base alta ⇒ o `proxima` para com `contexto_base_alto` e o painel mostra 1 linha com o mesmo motivo (`textoBaseAlta`); com uma só base alta (limpa uma vez) ou com task entre as duas, nenhuma', () => {
+  const ALTA = { base: 140_000, limite: 150_000, janela: 200_000 };
+  const esperado = `contexto: ${textoBaseAlta(ALTA, CONTEXTO_PADRAO)}`;
+  const cena = (eventos) => {
+    const { r } = repo({ origem: { ...origemT9, gates: { suites: ["echo '# pass 1'"] }, loop: { slots: 2 } }, eventos });
+    gravaTokens(r, 'sessao-p', { percent: 70, tokens: 140_000, janela: 200_000 });
+    gravaBase(r, 'sessao-p', 140_000, 200_000);
+    return { r, p: painelComMod(r, 'sessao-p', 70) };
+  };
+  const duas = cena([['contexto.base_alta', ALTA, 'sessao-velha'], ['contexto.base_alta', ALTA, 'sessao-p']]);
+  const px = proxima(duas.r, 'sessao-p');
+  assert.equal(px.acao.motivo, 'contexto_base_alto', JSON.stringify(px.acao));
+  assert.equal(px.acao.saida, esperado.slice('contexto: '.length), 'o painel usa o texto do `proxima`, nenhum outro');
+  assert.deepEqual(duas.p.estado.atencao.filter((a) => /^contexto: base de/.test(a)), [esperado]);
+  assert.ok(duas.p.texto.includes('contexto: base de 140.000 tokens deixa menos de 40.000'), duas.p.texto);
+  const uma = cena([['contexto.base_alta', ALTA, 'sessao-p']]);
+  assert.equal(uma.p.estado.atencao.some((a) => /^contexto: base de/.test(a)), false, 'a 1ª base alta limpa; não para');
+  const comTask = cena([['contexto.base_alta', ALTA, 'sessao-velha'], ['task.iniciada', { task: 'T1', papel: 'implementador' }], ['contexto.base_alta', ALTA, 'sessao-p']]);
+  assert.equal(comTask.p.estado.atencao.some((a) => /^contexto: base de/.test(a)), false, 'task entre as duas: não repete');
+});
+
+test('painel-leitura-antiga-igual: leitura sem tokens nem janela (a do mod antigo) vale o x do ambiente (50 %) no painel e no `proxima`, como antes', () => {
+  const { r } = repo({ origem: origemT9, eventos: FRONTEIRA });
+  gravaTokens(r, 'sessao-p', { percent: 61 });
+  armaLoop(r, 'sessao-p');
+  const px = proxima(r, 'sessao-p');
+  assert.equal(px.sinais.x, 50);
+  const p = painelComMod(r, 'sessao-p', 61);
+  assert.equal(p.estado.equipe.lider.x, 50);
+  assert.match(linhaCtx(p.texto), /ctx █+░+ 61% · pouso em 50% · hora de pousar/, p.texto);
+  gravaTokens(r, 'sessao-p', { percent: 19 });
+  const baixo = painelComMod(r, 'sessao-p', 19);
+  assert.match(linhaCtx(baixo.texto), /ctx █+░+ 19% · pouso em 50% {3}tok/, baixo.texto);
 });

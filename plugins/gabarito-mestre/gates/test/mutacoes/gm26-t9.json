@@ -6,5 +6,77 @@
   "para": "const pouso = x;",
   "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9b_x_nunca_nos_5_blocos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "const xp = xLider > 100 ? null : xLider;",
+  "para": "const xp = xLider;",
+  "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9c_medindo_vira_sem_medicao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "(medindo ? 'medindo' : `?${mot('sem medição')}`)",
+  "para": "(false ? 'medindo' : `?${mot('sem medição')}`)",
+  "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9d_x_do_ambiente_no_lugar_do_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const x = xDe(propria, med);",
+  "para": "const x = med.x;",
+  "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9e_hora_de_pousar_pelo_percent_do_mod",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "pousar: propria !== null ? alto : pct !== null && pct >= entrada.x,",
+  "para": "pousar: pct !== null && pct >= entrada.x,",
+  "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9f_aguardando_vira_zero",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "return propria.aguardando === true ? { ...entrada, x, contexto: { ...entrada.contexto, percent: null } } : { ...entrada, x };",
+  "para": "return { ...entrada, x };",
+  "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9g_base_alta_fora_do_atencao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (typeof entrada.baseAlta === 'string' && entrada.baseAlta !== '') atencao.unshift(",
+  "para": "if (false) atencao.unshift(",
+  "teste": "node --experimental-strip-types --test test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9h_cli_sem_base_alta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "return ctx.baseAlta?.situacao === 'parar' ? textoBaseAlta(ctx.baseAlta, ctx.config) : null;",
+  "para": "return null;",
+  "teste": "node --experimental-strip-types --test test/painel-pouso.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9i_cli_base_alta_tambem_na_primeira",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "return ctx.baseAlta?.situacao === 'parar' ? textoBaseAlta(ctx.baseAlta, ctx.config) : null;",
+  "para": "return ctx.baseAlta ? textoBaseAlta(ctx.baseAlta, ctx.config) : null;",
+  "teste": "node --experimental-strip-types --test test/painel-pouso.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9j_adiar_sem_o_contexto_no_rotulo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "gravar: rotuloAdiamentoClear(clear.percent)",
+  "para": "gravar: rotuloAdiamentoClear(0)",
+  "teste": "node --experimental-strip-types --test test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

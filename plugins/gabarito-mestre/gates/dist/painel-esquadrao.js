@@ -190,7 +190,9 @@ export function renderEsquadrao(e              , o              )          {
 
   const lider = eq.lider;
   const lctx = nn(lider.ctx);
-  const pouso = nn(lider.x);
+  // GM-26 T9: o `x` 101 (`X_NUNCA`, "sem pouso nesta leitura") e o ausente não desenham "pouso em"
+  const x = nn(lider.x) ?? Number.POSITIVE_INFINITY;
+  const pouso = x > 100 ? null : x;
   const tokL = `tok ${fmtTok(lider.tok)}`;
   const h5 = nn(lider.h5);
   const d7 = nn(lider.d7);
@@ -971,7 +973,9 @@ export function renderBlocos(e              , o              )          {
       const c0 = or?.contexto;
       const pct = typeof c0 === 'number' && Number.isFinite(c0) && c0 >= 0 ? Math.round(c0) : null;
       const estim = or?.estimado === true && pct !== null;
-      const xp = nn(lider?.x);
+      const xLider = nn(lider?.x) ?? Number.POSITIVE_INFINITY; // GM-26 T9: `X_NUNCA` (101) e ausente: sem "pouso em"
+      const xp = xLider > 100 ? null : xLider;
+      const medindo = (or                                     )?.medindo === true; // GM-26 T9: a leitura `aguardando`: o mod ainda mede o 1º turno
       const hora = pct !== null && or?.pousar === true ? ' · hora de pousar' : '';
       const tokV = nn(lider?.tok);
       const tokTxt = `   tok ${tokV === null ? `?${mot('sem medição')}` : fmtTok(tokV)}`;
@@ -982,7 +986,7 @@ export function renderBlocos(e              , o              )          {
         const teto = comNome ? 19 : w >= 72 ? 29 : 19;
         let pz = xp === null ? '' : ` · pouso em ${fmtPct(xp)}`;
         let est = estim ? ' (estimado)' : '';
-        const txtPct = ()         => (pct === null ? `?${mot('sem medição')}` : `${estim ? '~' : ''}${pct}%${est}`);
+        const txtPct = ()         => (pct === null ? (medindo ? 'medindo' : `?${mot('sem medição')}`) : `${estim ? '~' : ''}${pct}%${est}`);
         const fixo = ()         => larg(pre) + (pct === null ? 0 : 1) + colunas(txtPct()) + colunas(pz) + colunas(hora) + colunas(tk);
         let bw = Math.min(teto, w - fixo());
         // "hora de pousar" nunca é cortada: cede a barra, depois o "pouso em", depois o "(estimado)" (o "~" segue dizendo que é estimado),
