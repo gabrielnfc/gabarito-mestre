@@ -4,6 +4,7 @@
  *
  * Decisão, na ordem (a primeira que casa):
  *   stdin ausente/inválido ........ systemMessage com a causa
+ *   sessão de vaga sem posse ...... systemMessage e nada mais (GM-31 T5): não conta, não grava `loop.parar`, não bloqueia
  *   sem card, sem git, sem plano ... silêncio (fora de loop nada muda)
  *   plano ilegível/inválido ........ systemMessage, nunca block
  *   subagent vivo ................. silêncio (shell em background não conta)
@@ -493,9 +494,26 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
   return acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
 }
 
+/**
+ * GM-31 T5 (REQ-SES-1): o Stop de uma sessão de vaga sem posse (cópia, retomada que o hook de início ainda não confirmou, posse ou pasta de estado ilegível) avisa e
+ * nada mais: não conta, não grava `loop.parar`, não bloqueia. `dist/vaga.js` só é carregado com `GABARITO_VAGA_TOKEN` (import estático derrubaria os testes que copiam
+ * só parte do dist); com token e módulo ausente ou que lança, vale sem posse. Sem token, `() => true` e nada é lido.
+ */
+const TEXTO_SEM_POSSE = 'Loop: esta sessão é de uma vaga e está sem posse (cópia, retomada ainda não confirmada ou vaga ilegível): o Stop não conta, não grava e não bloqueia por ela.';
+
+async function carregarPodeTrabalhar(ambiente) {
+  const token = ambiente.GABARITO_VAGA_TOKEN;
+  if (typeof token !== 'string' || token.trim() === '') return () => true;
+  const dv = await carregar('vaga');
+  if (!dv.ok) return () => false;
+  return (env) => dv.mod.podeTrabalhar(env) === true; // se lançar, o `principal` avisa "o hook Stop falhou" e não grava nada
+}
+
 async function decidir(texto, ambiente, cwdProcesso, ctx) {
   const { entrada, aviso: erroEntrada } = lerEntrada(texto);
   if (erroEntrada) return erroEntrada;
+  const podeTrabalhar = await carregarPodeTrabalhar(ambiente);
+  if (!podeTrabalhar(ambiente)) return aviso(TEXTO_SEM_POSSE);
 
   const raiz = [ambiente.CLAUDE_PROJECT_DIR, entrada.cwd, cwdProcesso]
     .map((c) => (typeof c === 'string' && c !== '' ? raizPorFs(resolve(c)) : null))
