@@ -22,6 +22,7 @@ Fila do orquestrador, sessão aberta uma vez só e aviso de implementador grande
 
 - Nenhum comando atual muda de uso. `anotar --tipo duvida` aceita `--categoria`; sem ela, avisa e a dúvida fica com o dono, como antes. Dúvida antiga, sem categoria, continua com o dono e não segura task.
 - Com a Sombra ligada, `proxima` devolve `resolver` em vez de `parar teto_rodadas`; a fila aparece no painel.
+- Mesmo sem a Sombra, `integrar` ou `abrir` que falha agora entra na fila: segura a task citada e o `proxima` devolve `resolver`. Se repetir o comando deu certo e o item continua lá, feche-o com `loop.mjs fila resolver`.
 - `contexto.aviso_subagent` 250000 é chave nova de config, lida de `origin/HEAD` como as outras `contexto.*`.
 
 ### Volta
@@ -35,6 +36,7 @@ Fila do orquestrador, sessão aberta uma vez só e aviso de implementador grande
 - Nome de sessão parada continua ocupado.
 - Config de permissão administrada não é conferida.
 - 60 s de espera da posse, 2 tentativas por vaga e 6 aberturas por hora são escolha, sem medida.
+- Com 2 ou mais tasks em voo, o `subagent.contexto` é gravado sem a task e o `proxima` não avisa do implementador grande.
 - A comparação de tokens por task, limpezas por entrega e reprovação na 2.7.1 não é código desta entrega; segue como medição de uso. Os achados MINOR dos reviews estão em `docs/backlog.md`.
 
 ## [2.7.1] — 2026-12-18
