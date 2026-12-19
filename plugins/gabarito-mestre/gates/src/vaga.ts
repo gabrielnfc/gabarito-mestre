@@ -473,6 +473,7 @@ export function estadoDaVaga(apelido: string, agentes: Sessao[], { env, agora = 
   }
   const deles = agentes.filter((a) => r.ids.includes(a.id) || a.name === r.nome);
   if (deles.some((a) => typeof a.pid === 'number')) return 'abrindo';
-  if (deles.length > 0 && deles.every((a) => a.state === 'failed')) return 'falhou';
+  const atuais = deles.filter((a) => !idsAnteriores(r).includes(a.id)); // o failed da tentativa anterior não prova nada da vigente
+  if (atuais.length > 0 && atuais.every((a) => a.state === 'failed')) return 'falhou';
   return agora > r.prazo ? 'incerta' : 'reservada';
 }

@@ -305,9 +305,12 @@ function guardarIds(deps, apelido, token, novos) {
   if (!r.ok) throw new deps.Falha('vaga_ilegivel', `a reserva da vaga ${apelido} está ilegível ou em disputa: confira com vaga listar`);
 }
 
-/** Solta a vaga se o token ainda é o desta abertura (nunca apaga reserva de outro). */
-function soltarSeMinha(deps, apelido, token) {
-  const r = mudarReserva(apelido, deps.env, (atual) => (ocupada(atual) && atual.token === token ? { livre: true } : null), deps.agora);
+/**
+ * Desfaz a reserva desta abertura se o token ainda é o dela (nunca apaga reserva de outro): na 1ª tentativa a vaga fica livre; na 2ª volta a reserva
+ * anterior, com a contagem, os `ids` e a regente (a recusa não gasta a tentativa que já falhou).
+ */
+function soltarSeMinha(deps, apelido, token, anterior = null) {
+  const r = mudarReserva(apelido, deps.env, (atual) => (ocupada(atual) && atual.token === token ? (anterior ?? { livre: true }) : null), deps.agora);
   if (r.ok && r.mudou) { try { unlinkSync(arqSettings(pasta(deps), apelido)); } catch { /* já saiu */ } }
 }
 
@@ -352,8 +355,10 @@ async function abrir(deps, apelido, flags) {
   const agora = deps.agora();
   const espera = deps.esperaPosse ?? ESPERA_POSSE_MS;
   let tentativa = 1;
+  let anterior = null;
   const r = mudarReserva(apelido, env, (atual) => {
     tentativa = 1;
+    anterior = null;
     const nova = { token, nome, entrega, regente, em: agora, prazo: agora + espera, tentativas: 1, ids: [], desde: 0 };
     if (!ocupada(atual)) return nova;
     const posse = lerPosseDoToken(dir, apelido, atual.token);
@@ -366,6 +371,7 @@ async function abrir(deps, apelido, flags) {
     if (identidade(atual.regente, { sessao: sessaoRegente, pid: proc.pid, inicio: proc.inicio }) === 'outra') throw new Falha('so_a_regente', `a vaga ${apelido} é de outra regente: quem a abriu é quem a repete`);
     if (atual.tentativas >= TENTATIVAS_MAX) throw new Falha('teto_de_tentativas', `a vaga ${apelido} já gastou as ${TENTATIVAS_MAX} tentativas: solte com sessao recuperar ou sessao fechar`);
     tentativa = atual.tentativas + 1;
+    anterior = atual;
     return { ...nova, regente: atual.regente, tentativas: tentativa, ids: atual.ids, desde: atual.ids.length };
   }, deps.agora);
   if (!r.ok) throw new Falha('vaga_ilegivel', `a reserva da vaga ${apelido} está ilegível ou em disputa: confira com vaga listar`);
@@ -375,7 +381,7 @@ async function abrir(deps, apelido, flags) {
   try {
     escreverSettings(deps, dir, apelido, token);
   } catch {
-    soltarSeMinha(deps, apelido, token);
+    soltarSeMinha(deps, apelido, token, anterior);
     throw new Falha('settings_nao_gravado', 'não consegui gravar o arquivo de settings da vaga: a reserva foi desfeita');
   }
   const argv = ['--bg', '--name', nome, '--strict-mcp-config', ...(reg.mcp === null ? [] : ['--mcp-config', reg.mcp]), '--settings', arqSettings(dir, apelido), instrucao(entrega)];
@@ -383,29 +389,40 @@ async function abrir(deps, apelido, flags) {
   try {
     cabe = reservarAbertura(deps, dir);
   } catch {
-    soltarSeMinha(deps, apelido, token);
+    soltarSeMinha(deps, apelido, token, anterior);
     throw new Falha('aberturas_ilegivel', 'não consegui gravar o registro de aberturas da máquina: nada foi aberto e a reserva foi desfeita');
   }
   if (!cabe) {
-    soltarSeMinha(deps, apelido, token);
+    soltarSeMinha(deps, apelido, token, anterior);
     throw new Falha('teto_de_aberturas', `${ABERTURAS_POR_HORA} aberturas na última hora nesta máquina: o teto vale; ponha o item na fila`);
   }
   const aberta = await deps.rodar('claude', argv, { cwd: reg.raiz, env: envDoFilho(deps, reg) });
-  if (aberta.rc > 0 && /trust/i.test(`${aberta.stdout}\n${aberta.stderr}`)) {
-    // só a recusa provada (rc de saída e a pasta sem confiança) desfaz a reserva; timeout ou outro rc não provam que nada abriu: a lista decide
-    soltarSeMinha(deps, apelido, token);
-    throw new Falha('pasta_sem_confianca', 'a pasta da vaga ainda não é confiável para o Claude: abra a pasta uma vez e aceite a confiança; nada foi aberto e a reserva foi desfeita');
+  if (aberta.rc > 0 && /not trusted/i.test(`${aberta.stdout}\n${aberta.stderr}`)) {
+    // só a recusa provada desfaz a reserva: rc de saída, o texto medido ("not trusted") e a lista sem entrada nova com o nome e o cwd; lista ilegível não prova nada
+    let abriu = true;
+    try { abriu = (await listarSessoes(deps, reg)).some((a) => a.name === nome && mesmoCwd(a, reg) && !idsPrevios.has(a.id)); } catch (e) { if (e.erro !== 'agents_ilegivel') throw e; }
+    if (!abriu) {
+      soltarSeMinha(deps, apelido, token, anterior);
+      throw new Falha('pasta_sem_confianca', 'a pasta da vaga ainda não é confiável para o Claude: abra a pasta uma vez e aceite a confiança; nada foi aberto e a reserva foi desfeita');
+    }
   }
 
   for (;;) {
     const posse = lerPosseDoToken(dir, apelido, token);
     if (posse === 'ilegivel') throw new Falha('vaga_ilegivel', `a posse da vaga ${apelido} está ilegível: confira com vaga listar`);
-    const lista = await listarSessoes(deps, reg);
-    const novas = lista.filter((a) => a.name === nome && mesmoCwd(a, reg) && !idsPrevios.has(a.id) && ID_RE.test(a.id));
-    if (novas.length > 0) guardarIds(deps, apelido, token, novas.map((a) => a.id));
-    if (posse !== null) return await confirmar(deps, { apelido, reg, nome, entrega, tentativa, posse, token });
-    for (const entrada of novas) {
-      if (entrada.state === 'failed') throw new Falha('abertura_falhou', `a sessão "${nome}" não abriu (state failed): conta como tentativa ${tentativa} de ${TENTATIVAS_MAX}; a vaga aceita a próxima agora`);
+    // depois do `--bg` a sessão pode já existir: falha da lista não aborta (a vaga ficaria ocupada com "nada foi feito"); tolera até o prazo e termina incerta
+    let lista = null;
+    try { lista = await listarSessoes(deps, reg); } catch (e) { if (e.erro !== 'agents_ilegivel') throw e; }
+    if (lista !== null) {
+      const novas = lista.filter((a) => a.name === nome && mesmoCwd(a, reg) && !idsPrevios.has(a.id) && ID_RE.test(a.id));
+      if (novas.length > 0) guardarIds(deps, apelido, token, novas.map((a) => a.id));
+      if (posse !== null) {
+        try { return await confirmar(deps, { apelido, reg, nome, entrega, tentativa, posse, token }); } catch (e) { if (e.erro !== 'agents_ilegivel') throw e; }
+      } else {
+        for (const entrada of novas) {
+          if (entrada.state === 'failed') throw new Falha('abertura_falhou', `a sessão "${nome}" não abriu (state failed): conta como tentativa ${tentativa} de ${TENTATIVAS_MAX}; a vaga aceita a próxima agora`);
+        }
+      }
     }
     if (deps.agora() >= reserva.prazo) throw new Falha('abertura_incerta', `a sessão "${nome}" não confirmou até o prazo: a vaga fica incerta; confira com vaga listar antes de repetir`);
     await dormir(deps.passo ?? PASSO_MS);
@@ -506,7 +523,7 @@ async function fechar(deps, apelido) {
   const entradas = posse !== null ? agentes.filter((a) => a.id === posse.id) : daAbertura(reserva, agentes, reg);
   if (posse === null && entradas.length === 0) throw new Falha('sem_sessao', 'a vaga não tem sessão que eu consiga achar pelo id ou pelo nome: se ela morreu, use sessao recuperar');
   if (posse === null && reserva.ids.length === 0 && entradas.length > 1) throw new Falha('sessao_ambigua', 'há mais de uma sessão com o nome da vaga e nenhum id guardado: pare cada uma pelo id e use sessao recuperar');
-  if (posse === null && !entradas.some(viva) && deps.agora() <= reserva.prazo && daTentativa(reserva, entradas).length === 0) {
+  if (posse === null && deps.agora() <= reserva.prazo && daTentativa(reserva, entradas).length === 0) {
     throw new Falha('prazo_nao_vencido', 'a abertura ainda está no prazo e só há sessão de tentativa anterior: a sessão desta tentativa pode estar subindo; espere o prazo');
   }
 

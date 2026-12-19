@@ -154,8 +154,8 @@
  {
   "nome": "T4r_sem_resposta_vira_recusa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "aberta.rc > 0 && /trust/i.test(",
-  "para": "true || /trust/i.test(",
+  "de": "aberta.rc > 0 && /not trusted/i.test(",
+  "para": "true || /not trusted/i.test(",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"abrir-sem-resposta-nao-e-recusa\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -178,7 +178,7 @@
  {
   "nome": "T4u_fechar_solta_abertura_no_prazo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "if (posse === null && !entradas.some(viva) && deps.agora() <= reserva.prazo && daTentativa(reserva, entradas).length === 0) {",
+  "de": "if (posse === null && deps.agora() <= reserva.prazo && daTentativa(reserva, entradas).length === 0) {",
   "para": "if (false) {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"ids-por-tentativa\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -229,6 +229,110 @@
   "de": "(ehInt(r.desde) && r.desde <= r.ids.length)",
   "para": "ehInt(r.desde)",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"reserva-valida-desde\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2a_desde_zero_no_abrir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "desde: atual.ids.length",
+  "para": "desde: 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"pelo-abrir-real\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2b_trust_em_qualquer_ponto_da_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "/not trusted/i.test(",
+  "para": "/trust/i.test(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trust-no-texto\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2c_trust_solta_com_sessao_na_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (!abriu) {",
+  "para": "if (true) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trust-no-texto\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2d_trust_solta_com_lista_ilegivel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "let abriu = true;",
+  "para": "let abriu = false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trust-no-texto\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2e_fechar_dispensa_prazo_com_viva_antiga",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (posse === null && deps.agora() <= reserva.prazo && daTentativa",
+  "para": "if (posse === null && !entradas.some(viva) && deps.agora() <= reserva.prazo && daTentativa",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"viva-so-da\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2f_listar_falhou_pelo_failed_da_anterior",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "const atuais = deles.filter((a) => !idsAnteriores(r).includes(a.id));",
+  "para": "const atuais = deles;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"vaga-listar-por\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2g_recusa_na_2a_solta_a_vaga",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "(ocupada(atual) && atual.token === token ? (anterior ?? { livre: true }) : null)",
+  "para": "(ocupada(atual) && atual.token === token ? { livre: true } : null)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"recusa-na-2a\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2h_confianca_na_2a_sem_anterior",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (!abriu) {\n      soltarSeMinha(deps, apelido, token, anterior);",
+  "para": "if (!abriu) {\n      soltarSeMinha(deps, apelido, token);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"recusa-na-2a\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2i_teto_na_2a_sem_anterior",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (!cabe) {\n    soltarSeMinha(deps, apelido, token, anterior);",
+  "para": "if (!cabe) {\n    soltarSeMinha(deps, apelido, token);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"recusa-na-2a\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2j_settings_na_2a_sem_anterior",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "} catch {\n    soltarSeMinha(deps, apelido, token, anterior);\n    throw new Falha('settings_nao_gravado'",
+  "para": "} catch {\n    soltarSeMinha(deps, apelido, token);\n    throw new Falha('settings_nao_gravado'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"recusa-na-2a\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2k_lista_falha_no_laco_aborta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "try { lista = await listarSessoes(deps, reg); } catch (e) { if (e.erro !== 'agents_ilegivel') throw e; }",
+  "para": "lista = await listarSessoes(deps, reg);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"lista-falha-depois\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2l_lista_falha_no_confirmar_aborta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "try { return await confirmar(deps, { apelido, reg, nome, entrega, tentativa, posse, token }); } catch (e) { if (e.erro !== 'agents_ilegivel') throw e; }",
+  "para": "return await confirmar(deps, { apelido, reg, nome, entrega, tentativa, posse, token });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"lista-falha-depois\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r2m_desfaz_nao_gravado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "JSON.stringify({ desfaz: id })",
+  "para": "''",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"abrir-teto-entre\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

@@ -3,8 +3,8 @@
 //   modo (arquivo `modo`): normal | nao_confiada | sem_hook | duplicada | failed | fantasma (rc 0 e id, mas nenhuma entrada)
 //   stop (arquivo `stop`): normal (o processo morre FAKE_STOP_MS depois, padrão 700) | nunca (a entrada para e o processo segue vivo)
 //   agents (arquivo `agents`): ok | rc1 | lixo
-//   bgfim (arquivo `bgfim`): normal | rc3 (abre a sessão e sai com rc 3) | trava (abre a sessão e não sai: o chamador estoura o tempo)
-//   modo recusa_generica: rc 3 sem abrir nada e sem falar de confiança
+//   bgfim (arquivo `bgfim`): normal | rc3 (abre a sessão e sai com rc 3) | rc3_nome (abre e sai com rc 3 repetindo o nome da sessão no stderr) | rc3_nao_confiada (abre e sai com rc 3 dizendo "not trusted") | trava (abre a sessão e não sai: o chamador estoura o tempo)
+//   modo recusa_generica: rc 3 sem abrir nada e sem falar de confiança; modo recusa_trust_no_texto: rc 3 sem abrir nada, com a palavra "trust" fora da recusa de confiança
 // Cada chamada registra {argv, cwd, cfg} em argv.jsonl (`cfg` = CLAUDE_CONFIG_DIR do ambiente, ou null se ausente). `--bg` recusa a instrução logo depois de `--mcp-config <arq>` (a sessão fica `failed` com rc 0 e id).
 // A "sessão" é um processo node deste mesmo arquivo (`__sessao`), com teto de vida; o hook de início é simulado por `tomarOuRenovarPosse` de dist/vaga.js.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -63,6 +63,7 @@ if (argv[0] === '__sessao') {
   } else if (argv.includes('--bg')) {
     const modo = lerTxt('modo', 'normal');
     if (modo === 'nao_confiada') { process.stderr.write('Workspace not trusted: open this folder once and accept\n'); process.exit(1); }
+    if (modo === 'recusa_trust_no_texto') { process.stderr.write('trust score invalido\n'); process.exit(3); }
     if (modo === 'recusa_generica') { process.stderr.write('erro interno\n'); process.exit(3); }
     const nome = argv[argv.indexOf('--name') + 1];
     const settings = argv[argv.indexOf('--settings') + 1];
@@ -87,6 +88,8 @@ if (argv[0] === '__sessao') {
     process.stdout.write(`${novas[0].id}\n`);
     const fim = lerTxt('bgfim', 'normal');
     if (fim === 'rc3') process.exit(3);
+    if (fim === 'rc3_nome') { process.stderr.write(`abri ${nome}\n`); process.exit(3); }
+    if (fim === 'rc3_nao_confiada') { process.stderr.write('Workspace not trusted\n'); process.exit(3); }
     if (fim === 'trava') setInterval(() => {}, 1000);
   } else {
     process.stderr.write('claude falso: subcomando não suportado\n');

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -44,9 +44,21 @@ async function modoRunner() {
     const cfg = op.cfg ?? {};
     // ganchos de teste (todos opcionais): `timeoutBg` (ms) encurta o teto do `claude --bg`; `barreira` (instante) segura a 2ª leitura do relógio, que no `abrir`
     // vem depois da conferência do teto e antes de reservar; `trocar` troca a reserva da vaga logo depois da 1ª chamada de `agents` (quando 'agents') ou de `--bg` (quando 'bg')
+    // `agentsFalha: {vezes, quando}`: depois do `--bg`, `vezes` leituras de `agents` saem com rc 1 (`null` = para sempre); `quando: 'confirmar'` falha só a 2ª leitura feita com a posse já gravada
+    // (a do `confirmar`, depois da do laço); `encherTeto` (n): na 2ª leitura do relógio
+    // acrescenta n aberturas recentes ao registro da máquina (outro processo que gastou o teto entre a conferência e a reserva)
     let leituras = 0;
     let trocou = false;
+    let abriuBg = false;
+    let falhas = cfg.agentsFalha === undefined ? 0 : cfg.agentsFalha.vezes ?? Infinity;
+    let comPosse = 0;
+    const posseGravada = () => {
+      const l = v.lerReserva(process.env.GABARITO_ESTADO_DIR, 'vaga-a');
+      return l !== null && l !== 'ilegivel' && v.ocupada(l.reserva) && v.lerPosseDoToken(process.env.GABARITO_ESTADO_DIR, 'vaga-a', l.reserva.token) !== null;
+    };
     const rodar = async (cmd, args, o) => {
+      if (args[0] === 'agents' && abriuBg && falhas > 0 && (cfg.agentsFalha.quando !== 'confirmar' || (posseGravada() && ++comPosse === 2))) { falhas--; return { rc: 1, stdout: '', stderr: 'erro' }; }
+      if (args.includes('--bg')) abriuBg = true;
       const r = await lv.rodarProcesso(cmd, args, cfg.timeoutBg === undefined ? o : { ...o, timeoutMs: cfg.timeoutBg });
       if (cfg.trocar !== undefined && !trocou && (cfg.trocar.quando === 'bg' ? args.includes('--bg') : args[0] === 'agents')) {
         trocou = true;
@@ -61,7 +73,9 @@ async function modoRunner() {
         if (!r.ok || r.gravado !== 'evento') throw new Falha('evento_nao_gravado', `${tipo}: ${r.erro ?? r.gravado}`);
       },
       lerDiarioEstrito: (dir) => lerDiarioEstritoDoTeste(Falha, dir), Falha, rodar, env: process.env,
-      agora: () => { if (cfg.barreira !== undefined && ++leituras === 2) while (Date.now() < cfg.barreira) { /* espera todos chegarem */ } return Date.now(); },
+      agora: () => {
+        if (cfg.encherTeto !== undefined && ++leituras === 2) appendFileSync(join(process.env.GABARITO_ESTADO_DIR, 'aberturas.jsonl'), `${Array.from({ length: cfg.encherTeto }, () => JSON.stringify({ em: Date.now() })).join('\n')}\n`);
+        if (cfg.barreira !== undefined && ++leituras === 2) while (Date.now() < cfg.barreira) { /* espera todos chegarem */ } return Date.now(); },
       prazoMorte: cfg.prazoMorte, esperaPosse: cfg.esperaPosse, passo: cfg.passo,
     };
     switch (op.op) {
@@ -1477,6 +1491,11 @@ test('abrir-teto-entre-processos: 5 gastas e 3 vagas juntas, em várias rodadas,
         if (r.erro === 'teto_de_aberturas') assert.deepEqual(vigente(a, ap).reserva, { livre: true }, 'a que perdeu solta a vaga');
         else assert.equal((await cmdSessao(a, R, 'recuperar', { apelido: ap })).ok, true);
       }
+      // as 2 que passaram do teto desfazem a linha que reservaram: 2 `desfaz` por rodada, cada um de uma linha com id
+      const linhas = readFileSync(join(a.estado, 'aberturas.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const desfeitas = linhas.filter((l) => typeof l.desfaz === 'string').map((l) => l.desfaz);
+      assert.equal(desfeitas.length, 2, `rodada ${rodada}: ${JSON.stringify(linhas)}`);
+      for (const id of desfeitas) assert.equal(linhas.filter((l) => l.id === id).length, 1, 'o desfaz aponta uma linha reservada');
     }
   });
 });
@@ -1607,6 +1626,204 @@ test('ids-por-tentativa: o id failed da 1ª não prova nada da 2ª, em recuperar
     assert.deepEqual(stopCalls(a).map((x) => x.argv), [['stop', 'eeee5555']]);
     assert.equal(V.inicioDoProcesso(d.pid), null, 'a sessão morreu antes de a vaga ficar livre');
     assert.deepEqual(vigente(a).reserva, { livre: true });
+  });
+});
+
+test('ids-por-tentativa-pelo-abrir-real: 1ª failed, 2ª em andamento no prazo; recuperar e fechar recusam, a reserva fica e desde é 1', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('failed');
+    assert.equal((await abrirVaga(a, R, { cfg: { esperaPosse: 1500, passo: 100 } })).erro, 'abertura_falhou');
+    assert.equal(vigente(a).reserva.desde, 0, 'na 1ª tentativa nenhum id é de tentativa anterior');
+    a.modo('fantasma');
+    const segunda = abrirVaga(a, R, { cfg: { esperaPosse: 4000, passo: 100 } });
+    await esperarAte(() => bgCalls(a).length === 2);
+    const { token } = vigente(a).reserva;
+    const rec = await cmdSessao(a, R, 'recuperar');
+    assert.equal(rec.erro, 'prazo_nao_vencido', JSON.stringify(rec));
+    const fec = await fecharVaga(a, R);
+    assert.equal(fec.erro, 'prazo_nao_vencido', JSON.stringify(fec));
+    const v = vigente(a).reserva;
+    assert.deepEqual([v.token, v.tentativas, v.desde, v.ids.length], [token, 2, 1, 1]);
+    assert.equal(stopCalls(a).length, 0);
+    assert.equal((await segunda).erro, 'abertura_incerta');
+  });
+});
+
+test('abrir-trust-no-texto-nao-e-recusa: só o texto de recusa solta; a lista com entrada nova ou ilegível mantém a reserva', async () => {
+  // o assunto tem "trust" e a saída repete o nome, com rc 3 depois de abrir: a posse chega e a abertura vale
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    writeFileSync(join(a.fake, 'bgfim'), 'rc3_nome');
+    const r = await abrirVaga(a, R, { assunto: 'trust score', cfg: { esperaPosse: 20000, passo: 100 } });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(V.ocupada(vigente(a).reserva), true);
+  });
+  // "not trusted" com rc 3, mas a lista tem a sessão nova (nome e cwd): a reserva fica e a espera segue até incerta
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('sem_hook');
+    writeFileSync(join(a.fake, 'bgfim'), 'rc3_nao_confiada');
+    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 900, passo: 100 } });
+    assert.equal(r.erro, 'abertura_incerta', JSON.stringify(r));
+    const v = vigente(a).reserva;
+    assert.equal(V.ocupada(v), true);
+    assert.equal(v.ids.length, 1);
+  });
+  // rc 3 sem abrir nada, com "trust" no texto mas sem ser a recusa de confiança: não é recusa provada
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('recusa_trust_no_texto');
+    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 600, passo: 100 } });
+    assert.equal(r.erro, 'abertura_incerta', JSON.stringify(r));
+    assert.equal(V.ocupada(vigente(a).reserva), true);
+  });
+  // "not trusted" sem sessão nova, mas a lista não volta: não há prova de recusa, a reserva fica
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('nao_confiada');
+    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 700, passo: 100, agentsFalha: { vezes: null } } });
+    assert.equal(r.erro, 'abertura_incerta', JSON.stringify(r));
+    assert.equal(V.ocupada(vigente(a).reserva), true);
+    assert.equal(existsSync(join(a.estado, 'vaga-a.settings.json')), true);
+  });
+});
+
+test('abrir-lista-falha-depois-do-bg: tolera até o prazo (no laço e no confirmar) e termina em abertura_incerta, nunca em "nada foi feito"', async () => {
+  // a lista falha uma vez no laço e volta: a posse chega e a abertura vale
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 20000, passo: 100, agentsFalha: { vezes: 1 } } });
+    assert.equal(r.ok, true, JSON.stringify(r));
+  });
+  // a falha cai na leitura do confirmar (a posse já gravada) e a lista volta
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 20000, passo: 100, agentsFalha: { vezes: 1, quando: 'confirmar' } } });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(eventos(a).filter((e) => e.tipo === 'vaga.aberta').length, 1);
+  });
+  // a lista nunca volta: incerta no prazo, com a reserva, o settings e a abertura contada
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 700, passo: 100, agentsFalha: { vezes: null } } });
+    assert.equal(r.erro, 'abertura_incerta', JSON.stringify(r));
+    const v = vigente(a).reserva;
+    assert.deepEqual([V.ocupada(v), v.tentativas], [true, 1]);
+    assert.equal(bgCalls(a).length, 1);
+  });
+  // a falha ANTES da reserva segue recusando na hora, sem abrir nada
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    writeFileSync(join(a.fake, 'agents'), 'rc1');
+    const r = await abrirVaga(a, R);
+    assert.equal(r.erro, 'agents_ilegivel', JSON.stringify(r));
+    assert.equal(bgCalls(a).length, 0);
+    assert.equal(vigente(a), null);
+  });
+});
+
+test('abrir-recusa-na-2a-devolve-a-reserva-anterior: confiança, teto e settings voltam a 1ª tentativa com ids e regente; na 1ª a vaga fica livre', async () => {
+  const cfg = { esperaPosse: 1500, passo: 100 };
+  const recusas = {
+    confianca: { prepara: (a) => a.modo('nao_confiada'), erro: 'pasta_sem_confianca', cfg },
+    teto: { prepara: (a) => a.modo('normal'), erro: 'teto_de_aberturas', cfg: { ...cfg, encherTeto: 6 } },
+    settings: { prepara: (a) => { a.modo('normal'); unlinkSync(join(a.estado, 'vaga-a.settings.json')); mkdirSync(join(a.estado, 'vaga-a.settings.json')); }, erro: 'settings_nao_gravado', cfg },
+  };
+  for (const [nome, { prepara, erro, cfg: cfgRecusa }] of Object.entries(recusas)) {
+    await caso(async (a) => {
+      const R = new Sessao(a, 'claude-r1');
+      await registrarVaga(a, R);
+      a.modo('failed');
+      assert.equal((await abrirVaga(a, R, { cfg })).erro, 'abertura_falhou');
+      const antes = vigente(a).reserva;
+      prepara(a);
+      const r = await abrirVaga(a, R, { cfg: cfgRecusa });
+      assert.equal(r.erro, erro, `${nome}: ${JSON.stringify(r)}`);
+      const v = vigente(a).reserva;
+      assert.deepEqual([v.token, v.tentativas, v.ids, v.regente], [antes.token, 1, antes.ids, antes.regente], `${nome}: a reserva da 1ª volta com a contagem, os ids e a regente`);
+      // a próxima abertura é a 2ª, não a 1ª de novo
+      a.modo('failed');
+      if (nome === 'settings') { rmSync(join(a.estado, 'vaga-a.settings.json'), { recursive: true }); }
+      if (nome === 'teto') writeFileSync(join(a.estado, 'aberturas.jsonl'), '', { mode: 0o600 });
+      const seguinte = await abrirVaga(a, R, { cfg });
+      assert.equal(seguinte.erro, 'abertura_falhou', `${nome}: ${JSON.stringify(seguinte)}`);
+      assert.match(seguinte.mensagem, /tentativa 2 de 2/);
+      assert.equal(vigente(a).reserva.tentativas, 2);
+    });
+  }
+  // na 1ª tentativa a recusa segue soltando a vaga
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const r = await abrirVaga(a, R, { cfg: { ...cfg, encherTeto: 6 } });
+    assert.equal(r.erro, 'teto_de_aberturas', JSON.stringify(r));
+    assert.deepEqual(vigente(a).reserva, { livre: true });
+  });
+});
+
+test('abrir-2a-com-falha-de-lista-e-recusa: a combinação (lista que cai, recusa, prazo) deixa a reserva da 1ª e conta uma tentativa só', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('failed');
+    assert.equal((await abrirVaga(a, R, { cfg: { esperaPosse: 1500, passo: 100 } })).erro, 'abertura_falhou');
+    const antes = vigente(a).reserva;
+    // 2ª: "not trusted", mas a lista não volta: sem prova de recusa, a reserva da 2ª fica e termina incerta
+    a.modo('nao_confiada');
+    const incerta = await abrirVaga(a, R, { cfg: { esperaPosse: 700, passo: 100, agentsFalha: { vezes: null } } });
+    assert.equal(incerta.erro, 'abertura_incerta', JSON.stringify(incerta));
+    const v = vigente(a).reserva;
+    assert.deepEqual([v.token === antes.token, v.tentativas, v.desde, v.ids], [false, 2, 1, antes.ids]);
+    // vencido o prazo e sem entrada nova, recuperar solta
+    assert.equal((await cmdSessao(a, R, 'recuperar')).ok, true);
+  });
+});
+
+test('fechar-viva-so-da-tentativa-anterior-no-prazo: a 2ª pode estar subindo, então fechar recusa e não para a antiga', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    const { token } = reservar(a, { regente: regenteDe(a, R), tentativas: 2, ids: ['faaa1111'], extra: { desde: 1 } });
+    const d = dorminhoco(a);
+    semear(a, [{ id: 'faaa1111', sessionId: 'faaa1111-x', name: 'GM-99 validação', cwd: a.clone, pid: d.pid, startedAt: 1 }]);
+    const f = await fecharVaga(a, R);
+    assert.equal(f.erro, 'prazo_nao_vencido', JSON.stringify(f));
+    assert.equal(vigente(a).reserva.token, token);
+    assert.equal(stopCalls(a).length, 0);
+    assert.notEqual(V.inicioDoProcesso(d.pid), null, 'a sessão antiga segue viva');
+    // a viva é da tentativa vigente (id fora dos anteriores): fechar para e solta
+    semear(a, [{ id: 'fbbb2222', sessionId: 'fbbb2222-x', name: 'GM-99 validação', cwd: a.clone, pid: d.pid, startedAt: 2 }]);
+    assert.equal((await fecharVaga(a, R)).ok, true);
+  });
+});
+
+test('vaga-listar-por-tentativa: o failed da 1ª não faz a 2ª parecer falhada; só entrada nova failed diz falhou', async () => {
+  const estado = async (a, R) => (await R.exec(a.env(), { op: 'vaga', c: a.c, pos: ['listar'] })).vagas[0].estado;
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), tentativas: 2, ids: ['faaa1111'], extra: { desde: 1 } });
+    semear(a, [falhada(a, 'faaa1111')]);
+    assert.equal(await estado(a, R), 'reservada', 'no prazo, só o failed da 1ª');
+    semear(a, [falhada(a, 'faab2222')]);
+    assert.equal(await estado(a, R), 'falhou', 'a entrada nova failed é da 2ª');
+  });
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), tentativas: 2, ids: ['faaa1111'], prazoEm: -1000, extra: { desde: 1 } });
+    semear(a, [falhada(a, 'faaa1111')]);
+    assert.equal(await estado(a, R), 'incerta', 'vencido o prazo, só o failed da 1ª');
   });
 });
 
