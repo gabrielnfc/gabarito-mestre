@@ -759,6 +759,8 @@ function sombraPassa(r) {
 
 const TEXTO_SOMBRA_VOLTA = ' A pergunta à Sombra volta em `resolver` depois do /clear.';
 const TEXTO_SOMBRA_VOLTA_SEM_CLEAR = ' A pergunta à Sombra volta em `resolver` quando a base alta se resolver.';
+/** A negação do Agent; a da Sombra diz para onde a pergunta vai (`semClear`: o mod não vai limpar de novo, então não promete o /clear). */
+const negacao = (texto, sombra, semClear) => ({ deny: texto + (!sombra ? '' : semClear ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA) });
 
 /**
  * GM-31 T10 (MINOR da GM-26): com a base alta repetida e a regra do `loop.mjs` não mandando pousar (ou não carregando), o mod não limpa de novo: a negação não pode prometer o /clear. Só vale onde o texto
@@ -970,11 +972,9 @@ async function medirOrquestrador($, e) {
  */
 async function marcarPousoPendente($, c, eventos) {
   try {
-    // Fonte única com o Stop (gates/src/fila.ts): a lista de progresso mais o que a fila move. Função ausente ou contagem fora da forma: não grava (contagem falsa liberaria parada indevida); o deny segue.
-    if (typeof nucleo.linhasDeProgresso !== 'function') return;
+    // Fonte única com o Stop (gates/src/fila.ts): a lista de progresso mais o que a fila move. Função ausente ou que lança: o `catch` abaixo não grava (contagem falsa liberaria parada indevida); o deny segue.
     const entrega = c.dir.split('/').filter(Boolean).at(-1);
     const linhas = nucleo.linhasDeProgresso(eventos);
-    if (!Number.isSafeInteger(linhas)) return;
     await $.fs.write(`${c.raiz}/.harness/pouso-pendente.json`, JSON.stringify({ entrega, linhas }) + '\n');
   } catch { /* o deny segue */ }
 }
@@ -1221,8 +1221,7 @@ export const register = (on) => {
         if (r.pousoPendente) {
           negou();
           const sem = await semPousoPorBaseAlta($, c, r);
-          const texto = sem ? textoBaseAltaSemClear(r) : `pouso: contexto em ${r.percent}% (X=${r.x}%), aguardando o /clear do pouso. Nenhum despacho novo, nem revisor. Não tente de novo: encerre o turno.`;
-          return { deny: texto + (sombra ? (sem ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA) : '') };
+          return negacao(sem ? textoBaseAltaSemClear(r) : `pouso: contexto em ${r.percent}% (X=${r.x}%), aguardando o /clear do pouso. Nenhum despacho novo, nem revisor. Não tente de novo: encerre o turno.`, sombra, sem);
         }
         if (revisor) return next(e); // fora do pouso pendente o revisor passa como sempre
         if (r.negar) {
@@ -1230,8 +1229,7 @@ export const register = (on) => {
           if (r.acao?.tipo === 'pousar' && r.mundo !== null) await marcarPousoPendente($, c, r.mundo.eventos);
           if (r.acao?.tipo === 'aprender' && pendenciasQueBarram(r.acao.pendencias).length > 0) return { deny: textoPendencia(pendenciasQueBarram(r.acao.pendencias)) }; // texto único: nunca `aprender` cru nem "encerre o turno"
           const sem = r.acao?.tipo === 'pousar' && await semPousoPorBaseAlta($, c, r);
-          const texto = sem ? textoBaseAltaSemClear(r) : `pouso: contexto em ${r.percent}% (X=${r.x}%), ${descrever(r)}. Sem despacho novo; só o revisor passa. Não tente de novo: encerre o turno.`;
-          return { deny: texto + (sombra ? (sem ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA) : '') };
+          return negacao(sem ? textoBaseAltaSemClear(r) : `pouso: contexto em ${r.percent}% (X=${r.x}%), ${descrever(r)}. Sem despacho novo; só o revisor passa. Não tente de novo: encerre o turno.`, sombra, sem);
         }
         if (r.porta.despacho === 'permitir') {
           const motivo = await negaPorPendencia($, c);

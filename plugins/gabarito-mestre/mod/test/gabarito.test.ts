@@ -6606,7 +6606,9 @@ for (const [nome, extra] of [['sem-pouso-na-fronteira', []], ['com-o-pouso-da-s1
     await m.inicio()
     m.est.semTokens = false
     await conversaComBase(m, 170_000)
+    const consultas = m.est.regrasBaseAlta.length
     const r = await m.agent(IMPL)
+    expect(m.est.regrasBaseAlta.length - consultas).toBe(1) // o gate e o texto da negação leem a mesma resposta: 1 processo (5 s de teto) por decisão
     expect(r?.deny).toMatch(/^pouso: contexto em /)
     expect(r?.deny).toMatch(/repetiu a base alta \(170000 tokens, limite 150000\)/)
     expect(r?.deny).toMatch(/não limpa de novo/)
@@ -6639,6 +6641,9 @@ test('gate-sem-teto-fora-do-pouso-aprender (MINOR GM-26): com pendência de apre
 test('gate-sem-teto-fora-do-pouso-esperar (MINOR GM-26, controle): `esperar` sem pouso pendente ⇒ a regra nem é consultada', async ($, on) => {
   const m = await SEM_TETO($, on, { eventos: [...FRONT, BASE_ALTA_170], agentes: [{ id: 'a1', status: 'running' }] })
   expect(m.est.regrasBaseAlta).toHaveLength(0)
+  const r = await m.agent(IMPL)
+  expect(r?.deny).toMatch(/esperar/) // a negação segue dizendo o que o núcleo pede (esperar), não a base alta
+  expect(r?.deny).not.toMatch(/repetiu a base alta/)
 })
 
 test('gate-pendencia-no-ramo-livre (MINOR GM-26): a base alta repetida solta o Agent, mas a pendência de aprendizado aberta ainda nega o que não é revisor', async ($, on) => {
