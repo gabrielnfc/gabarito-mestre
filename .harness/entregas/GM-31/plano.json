@@ -219,6 +219,7 @@
     "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
     "plugins/gabarito-mestre/gates/test/sombra.test.ts",
     "plugins/gabarito-mestre/gates/test/plano.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t8.json"
    ],
    "reqs": [
