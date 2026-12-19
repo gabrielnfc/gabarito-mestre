@@ -14,7 +14,7 @@ import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSy
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { recusaCanario } from '../dist/diario.js';
-import { filaDe } from '../dist/fila.js';
+import { deveGravarFalha, filaDe } from '../dist/fila.js';
 import { formaInvalida, ITEM_RE } from '../dist/formas.js';
 import { projetarDecisoes } from '../dist/sombra.js';
 
@@ -109,7 +109,15 @@ export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto }) {
     hashDoTeto,
   });
   const estado = lerEstado(c.raiz, c.entrega);
-  const semTratamento = itens.filter((i) => ehDoOrquestrador(i) && !i.aguardando && Number.isInteger(estado.itens[i.id]) && estado.itens[i.id] < estado.turno);
+  // Pergunta já feita à Sombra e ainda sem decisão nem falha conta como tratamento, com ou sem agente vivo e na conversa que for (a consulta registrada para o item, não a etapa).
+  // Depois de `sombra.falhou` ainda não refeito, ou com decisão a executar, a regra não muda: o item segue sem tratamento.
+  const consultaAberta = (i) => {
+    if (i.responsavel !== 'sombra') return false;
+    const consultas = (Array.isArray(eventos) ? eventos : []).filter((e) => e?.tipo === 'fila.consultada' && e.dados?.item === i.id && formaInvalida(e.tipo, e.dados) === null);
+    const hash = consultas.at(-1)?.dados?.pergunta_hash;
+    return typeof hash === 'string' && deveGravarFalha(eventos, i.id, hash);
+  };
+  const semTratamento = itens.filter((i) => ehDoOrquestrador(i) && !i.aguardando && !consultaAberta(i) && Number.isInteger(estado.itens[i.id]) && estado.itens[i.id] < estado.turno);
   const suspender = semTratamento.length > 0;
   return { itens, suspender, turno: estado.turno };
 }

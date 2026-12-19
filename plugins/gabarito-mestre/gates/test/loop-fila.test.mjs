@@ -2,13 +2,14 @@
 // o núcleo (`dist/fila.js`) já tem os testes dele. Aqui: `proxima` com `resolver`, `fila listar|resolver`, `anotar --categoria`, `operacao.falhou` e o estado dos turnos.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import * as diario from '../dist/diario.js';
 import { contexto, Falha, filaDaRaiz, registrarFalha } from '../scripts/loop.mjs';
 import { lerEstado, marcarTurno } from '../scripts/loop-fila.mjs';
-import { AQUI, CAPACIDADE_PADRAO, CONFIG_PADRAO, PLANO_PADRAO, ambReq, ambiente, bytesDoDiario, comOrigin, gravarContexto, planoDe } from './_loop-cli-helpers.mjs';
+import { AQUI, CAPACIDADE_PADRAO, CONFIG_PADRAO, PLANO_PADRAO, ambReq, ambiente, bytesDoDiario, comOrigin, g, gravarContexto, GIT_REAL, novoTmp, planoDe, tmpDaTask } from './_loop-cli-helpers.mjs';
 
 const ENTREGA = 'GM-10';
 const M = 1_000_000;
@@ -39,6 +40,11 @@ const lerFila = (amb) => JSON.parse(readFileSync(arquivoDaFila(amb), 'utf8'));
 const pastaDeContexto = (amb) => (existsSync(join(amb.dir, '.harness', 'contexto')) ? readdirSync(join(amb.dir, '.harness', 'contexto')).sort() : []);
 const idDe = (amb, tipo, n = -1) => { const e = amb.eventos().filter((x) => x.tipo === tipo).at(n); return `${e.sessao}:${e.seq}`; };
 const listar = (amb) => { const r = ok(amb, ['fila', 'listar']); return r.j; };
+/** O 1º item da lista, depois de provar que existe: sem ele a falha é de asserção, nunca um TypeError ao ler campo de `undefined`. */
+const primeiro = (lista, rotulo = 'item') => {
+  assert.ok(Array.isArray(lista) && lista.length > 0, `esperava ao menos 1 ${rotulo}`);
+  return lista[0];
+};
 const tarefasDe = (acao) => acao.itens.map((i) => `${i.task}:${i.papel}`).sort();
 
 describe('proxima: a fila entra pela ordem pouso, integrar, resolver, despacho', () => {
@@ -48,7 +54,7 @@ describe('proxima: a fila entra pela ordem pouso, integrar, resolver, despacho',
     const p = proxima(amb);
     assert.equal(p.acao.tipo, 'resolver');
     assert.equal(p.acao.itens.length, 1);
-    const [item] = p.acao.itens;
+    const item = primeiro(p.acao.itens, 'item');
     assert.deepEqual([item.id, item.tipo, item.responsavel, item.etapa, item.tasks], ['loop:1', 'duvida', 'sombra', 'perguntar', ['T3']]);
     assert.equal(item.comando, 'sombra.mjs perguntar --duvida loop:1');
     assert.equal(p.acao.junto.tipo, 'despachar');
@@ -152,7 +158,43 @@ describe('suspensão das tasks novas e estado dos turnos', () => {
     const p4 = proxima(amb);
     assert.equal(p4.acao.tipo, 'resolver');
     assert.deepEqual(tarefasDe(p4.acao.junto), ['T1:revisor', 'T2:implementador'], 'recomeçou: sem suspensão no mesmo turno');
-    assert.equal(p4.acao.itens[0].etapa, 'registrar');
+    assert.equal(primeiro(p4.acao.itens, 'item da fila').etapa, 'registrar');
+  });
+
+  test('sem-tratamento-suspende-novas: pergunta já feita e sem decisão é tratamento, com 0 vivos e também com a consulta em conversa anterior; sem consulta, ou com a falha ainda não refeita, segue suspendendo', () => {
+    const NOVAS_LIVRES = ['T1:revisor', 'T2:implementador'];
+    const visto = () => {
+      const amb = novo();
+      const id = idDe(amb, 'duvida.aberta');
+      proxima(amb);
+      marcarTurno(amb.dir, ENTREGA);
+      return { amb, id };
+    };
+    // controle: sem consulta nenhuma o item visto antes suspende
+    const c0 = visto();
+    assert.deepEqual(tarefasDe(proxima(c0.amb).acao.junto), ['T1:revisor'], 'controle: sem consulta suspende');
+    // 0 vivos, mesma conversa: o item volta a resolver (registrar) e as novas seguem em junto, por 2 turnos seguidos
+    const c1 = visto();
+    c1.amb.semear([['fila.consultada', { item: c1.id, pergunta_hash: H('a') }]]);
+    for (let i = 0; i < 2; i++) {
+      const p = proxima(c1.amb);
+      assert.equal(p.acao.tipo, 'resolver', JSON.stringify(p.acao));
+      assert.equal(primeiro(p.acao.itens, 'item da fila').etapa, 'registrar');
+      assert.deepEqual(tarefasDe(p.acao.junto), NOVAS_LIVRES, `0 vivos, turno ${i + 1}`);
+      marcarTurno(c1.amb.dir, ENTREGA);
+    }
+    // consulta de conversa anterior: etapa perguntar, sem hash, e as novas seguem em junto
+    const c2 = visto();
+    c2.amb.semear([['fila.consultada', { item: c2.id, pergunta_hash: H('b') }]]);
+    assert.ok(diario.append(c2.amb.entregas, 'S2', { ts: new Date().toISOString(), autor: 't@t', sessao: 'S2', agente: 'orquestrador', tipo: 'sessao.inicio', dados: { origem: 'clear' } }).ok);
+    const p2 = proxima(c2.amb, '--sessao', 'S2');
+    assert.equal(primeiro(p2.acao.itens, 'item da fila').etapa, 'perguntar');
+    assert.equal(p2.acao.itens[0].hash, undefined);
+    assert.deepEqual(tarefasDe(p2.acao.junto), NOVAS_LIVRES, 'consulta de conversa anterior também conta');
+    // a Sombra falhou e a pergunta não foi refeita: não é pergunta em aberto, o comportamento de hoje (suspende) se mantém
+    const c3 = visto();
+    c3.amb.semear([['fila.consultada', { item: c3.id, pergunta_hash: H('c') }], ['sombra.falhou', { pergunta_hash: H('c'), motivo: 'sem resposta' }]]);
+    assert.deepEqual(tarefasDe(proxima(c3.amb).acao.junto), ['T1:revisor'], 'falha ainda não refeita segue suspendendo');
   });
 
   test('aguardando-nao-conta-como-sem-tratamento: o item que a Sombra já trata não suspende as tasks por causa do que o outro item ainda espera; sem arquivo, tratar não cria nenhum', () => {
@@ -180,14 +222,14 @@ describe('suspensão das tasks novas e estado dos turnos', () => {
     const id = idDe(amb, 'duvida.aberta');
     amb.semear([['fila.consultada', { item: id, pergunta_hash: H('a') }]]);
     assert.equal(amb.cli(['proxima', '--vivos', '1']).j.acao.tipo, 'despachar', 'sem sessão: a pergunta segue aguardando');
-    assert.equal(listar(amb).itens[0].aguardando, false, 'fila listar sem --vivos: ninguém vivo');
-    assert.equal(ok(amb, ['fila', 'listar', '--vivos', '1']).j.itens[0].aguardando, true, 'fila listar --vivos 1: a Sombra está viva');
+    assert.equal(primeiro(listar(amb).itens, 'item da fila').aguardando, false, 'fila listar sem --vivos: ninguém vivo');
+    assert.equal(primeiro(ok(amb, ['fila', 'listar', '--vivos', '1']).j.itens, 'item da fila').aguardando, true, 'fila listar --vivos 1: a Sombra está viva');
     // a conversa nova (S2) começa depois da pergunta: o agente que a recebeu ficou na conversa velha
     assert.ok(diario.append(amb.entregas, 'S2', { ts: new Date().toISOString(), autor: 't@t', sessao: 'S2', agente: 'orquestrador', tipo: 'sessao.inicio', dados: { origem: 'clear' } }).ok);
     const p = amb.cli(['proxima', '--vivos', '1', '--sessao', 'S2']).j;
     assert.equal(p.acao.tipo, 'resolver', JSON.stringify(p.acao));
-    assert.deepEqual([p.acao.itens[0].aguardando, p.acao.itens[0].etapa], [false, 'perguntar']);
-    assert.equal(ok(amb, ['fila', 'listar', '--vivos', '1', '--sessao', 'S2']).j.itens[0].aguardando, false);
+    assert.deepEqual([primeiro(p.acao.itens, 'item da fila').aguardando, primeiro(p.acao.itens, 'item da fila').etapa], [false, 'perguntar']);
+    assert.equal(primeiro(ok(amb, ['fila', 'listar', '--vivos', '1', '--sessao', 'S2']).j.itens, 'item da fila').aguardando, false);
   });
 
   test('duas-proximas-no-mesmo-turno-nao-suspendem: o item visto duas vezes no mesmo turno não conta como sem tratamento', () => {
@@ -245,7 +287,7 @@ describe('suspensão das tasks novas e estado dos turnos', () => {
     assert.equal(r.turno, 1);
     assert.equal(r.itens.length, 1);
     assert.equal(readFileSync(arquivoDaFila(amb), 'utf8'), antes);
-    assert.equal(filaDaRaiz({ c, plano, eventos: diario.ler(amb.entregas), cfgLote: { liberaTeto: false, julgaEmendas: false }, vivos: 1 }).itens[0].aguardando, false, 'sem consulta aberta não há o que aguardar');
+    assert.equal(primeiro(filaDaRaiz({ c, plano, eventos: diario.ler(amb.entregas), cfgLote: { liberaTeto: false, julgaEmendas: false }, vivos: 1 }).itens, 'item da fila').aguardando, false, 'sem consulta aberta não há o que aguardar');
   });
 });
 
@@ -374,8 +416,8 @@ describe('fila listar e fila resolver', () => {
       ['duvida.recategorizada', 'Sombra', 'loop:4', null],
       ['decisao.sombra', 'Sombra', 'loop:5', null],
     ]);
-    assert.equal(revisao[0].item, 'loop:1');
-    assert.equal(revisao[0].o_que, 'worktree refeita à mão');
+    assert.equal(primeiro(revisao, 'revisão').item, 'loop:1');
+    assert.equal(primeiro(revisao, 'revisão').o_que, 'worktree refeita à mão');
     assert.match(revisao[1].o_que, /recategorizou a dúvida loop:3 como tecnica/);
     assert.equal(revisao[2].ancora, 'task:T3');
     assert.equal(revisao[2].o_que, 'usar a biblioteca A');
@@ -488,7 +530,7 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     assert.equal(r.j.erro, 'merge_falhou', r.out);
     assert.equal(r.rc, 1);
     assert.equal(r.j.mensagem.includes('falha injetada'), true, 'o erro original segue igual');
-    const [f] = falhas(amb);
+    const f = primeiro(falhas(amb), 'f');
     assert.equal(falhas(amb).length, 1);
     assert.equal(f.agente, 'orquestrador');
     assert.deepEqual(Object.keys(f.dados).sort(), ['comando', 'motivo', 'task']);
@@ -498,15 +540,15 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     assert.equal(/[\n\r\u2028\u2029]/.test(f.dados.motivo), false);
     const antes = itensDeOperacao(amb);
     assert.equal(antes.length, 1);
-    assert.deepEqual([antes[0].responsavel, antes[0].tasks, antes[0].id], ['orquestrador', ['T1'], `${f.sessao}:${f.seq}`]);
+    assert.deepEqual([primeiro(antes, 'item').responsavel, antes[0].tasks, antes[0].id], ['orquestrador', ['T1'], `${f.sessao}:${f.seq}`]);
     assert.ok(antes[0].alternativas.includes('integrar T1'));
     const r2 = amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'merge --ff-only' } });
     assert.equal(r2.j.erro, 'merge_falhou');
     assert.equal(falhas(amb).length, 2);
     const depois = itensDeOperacao(amb);
     assert.equal(depois.length, 1, 'o mesmo par comando e task: 1 item');
-    assert.equal(depois[0].id, antes[0].id);
-    assert.match(depois[0].texto, /falhou 2x/);
+    assert.equal(primeiro(depois, 'item').id, antes[0].id);
+    assert.match(primeiro(depois, 'item').texto, /falhou 2x/);
   });
 
   test('operacao-falhou-no-integrar: cada erro da lista grava (gate, rebase, fechar) e o que é recusa de estado ou de uso não grava', () => {
@@ -538,7 +580,7 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     const r = amb.cli(['abrir', 'T1'], { extra: { FAKE_FAIL: '^CREATE DATABASE "gm_' } });
     assert.equal(r.j.erro, 'banco_falhou', r.out);
     assert.equal(r.j.desfeito, true);
-    const [f] = falhas(amb);
+    const f = primeiro(falhas(amb), 'f');
     assert.equal(falhas(amb).length, 1);
     assert.deepEqual([f.dados.comando, f.dados.task], ['abrir T1', 'T1']);
     assert.match(f.dados.motivo, /^banco_falhou: /);
@@ -555,6 +597,100 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     assert.equal(recusa.cli(['abrir', 'T1']).j.erro, 'db_invalido');
     assert.equal(recusa.cli(['abrir', 'T9']).j.erro, 'task_fora_do_plano');
     assert.deepEqual(falhas(recusa), []);
+  });
+
+  // REQ-FIL-1: 1 caso por erro da lista (8 do integrar, 3 do abrir). Todos pelo CLI real, menos `gate_erro` (só a função de gravação, abaixo).
+  const avancaBase = (amb) => {
+    writeFileSync(join(amb.dir, 'src/b.txt'), 'b\n');
+    g(amb.dir, 'add', 'src/b.txt');
+    g(amb.dir, 'commit', '-q', '-m', 'chore: avanca');
+  };
+  const trocarGit = (amb, corpo) => writeFileSync(join(amb.env.PATH.split(':')[0], 'git'), `#!/bin/bash\necho "$*" >> "$GIT_LOG"\n${corpo}\nexec "${GIT_REAL}" "$@"\n`, { mode: 0o755 });
+  const CASOS_CLI = [
+    ['integrar', 'gate_reprovado', () => { const a = ambiente(); a.aprovar('T1', 'src/t1.txt', [['src/fora.txt', 'x\n']]); return [a, ['integrar', 'T1']]; }],
+    ['integrar', 'rebase_falhou', () => {
+      const a = ambiente();
+      a.aprovar('T1');
+      avancaBase(a);
+      const hp = join(a.dir, g(a.dir, 'rev-parse', '--git-path', 'hooks').trim(), 'pre-rebase');
+      mkdirSync(dirname(hp), { recursive: true });
+      writeFileSync(hp, '#!/bin/sh\nexit 1\n');
+      chmodSync(hp, 0o755);
+      return [a, ['integrar', 'T1']];
+    }],
+    ['integrar', 'rebase_conflito', () => {
+      const a = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/a.txt'] }]) });
+      for (const x of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(a.cli(x).rc, 0);
+      a.commitNaWt('T1', 'src/a.txt', 'TASK\n');
+      for (const x of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor'], ['veredito', 'T1', 'APROVADO', '1', '0', '0']]) assert.equal(a.cli(x).rc, 0);
+      writeFileSync(join(a.dir, 'src/a.txt'), 'MAIN\n');
+      g(a.dir, 'commit', '-q', '-am', 'chore: main mexe');
+      return [a, ['integrar', 'T1']];
+    }],
+    ['integrar', 'merge_falhou', () => { const a = ambiente(); a.aprovar('T1'); return [a, ['integrar', 'T1'], { GIT_FALHAR: 'merge --ff-only' }]; }],
+    ['integrar', 'merge_nao_confirmado', () => {
+      const a = ambiente();
+      a.aprovar('T1');
+      avancaBase(a);
+      const cont = join(novoTmp('loop-cont-'), 'cont');
+      trocarGit(a, `if [[ "$*" == *"merge --ff-only"* ]]; then touch "${cont}"; fi\nif [ -f "${cont}" ] && [[ "$*" == *"rev-parse refs/heads/enabler/GM-10-loop"* ]]; then echo "falha injetada" >&2; exit 1; fi`);
+      return [a, ['integrar', 'T1']];
+    }],
+    ['integrar', 'merge_sem_efeito', () => { const a = ambiente(); a.aprovar('T1'); trocarGit(a, 'if [[ "$*" == *"merge --ff-only"* ]]; then echo "Already up to date."; exit 0; fi'); return [a, ['integrar', 'T1']]; }],
+    ['integrar', 'fechar_falhou', () => { const a = ambiente(); a.aprovar('T1'); return [a, ['integrar', 'T1'], { GIT_FALHAR: 'worktree remove' }]; }],
+    ['abrir', 'worktree_falhou', () => [ambiente(), ['abrir', 'T1'], { GIT_FALHAR: 'worktree add' }]],
+    ['abrir', 'banco_falhou', () => { const a = ambiente(); a.comBanco(); return [a, ['abrir', 'T1'], { FAKE_FAIL: '^CREATE DATABASE "gm_' }]; }],
+    ['abrir', 'tmpdir_falhou', () => {
+      const a = ambiente();
+      const alvo = novoTmp('loop-fora-');
+      symlinkSync(alvo, tmpDaTask(a, 'T1'));
+      return [a, ['abrir', 'T1']];
+    }],
+  ];
+  for (const [comando, erro, montar] of CASOS_CLI) {
+    test(`operacao-falhou-cada-erro: ${comando} ${erro} grava 1 operacao.falhou com o comando e a task`, () => {
+      const [amb, args, extra] = montar();
+      const r = amb.cli(args, extra === undefined ? {} : { extra });
+      assert.equal(r.j.erro, erro, r.out + r.err);
+      const fs = falhas(amb);
+      assert.equal(fs.length, 1, `um evento por falha de ${erro}`);
+      assert.deepEqual([primeiro(fs, 'operacao.falhou').dados.comando, fs[0].dados.task], [`${comando} T1`, 'T1']);
+      assert.equal(fs[0].dados.motivo.startsWith(`${erro}: `), true, fs[0].dados.motivo);
+    });
+  }
+
+  test('operacao-falhou-cada-erro: a função de gravação aceita cada um dos 11 códigos no comando dele, e nenhum no comando do outro', () => {
+    const INTEGRAR = ['gate_reprovado', 'gate_erro', 'rebase_falhou', 'rebase_conflito', 'merge_falhou', 'merge_nao_confirmado', 'merge_sem_efeito', 'fechar_falhou'];
+    const ABRIR = ['worktree_falhou', 'banco_falhou', 'tmpdir_falhou'];
+    for (const [comando, outro, lista, deOutro] of [['integrar', 'abrir', INTEGRAR, ABRIR], ['abrir', 'integrar', ABRIR, INTEGRAR]]) {
+      for (const erro of lista) {
+        const amb = ambiente();
+        const c = contexto(amb.dir, {});
+        registrarFalha(c, comando, 'T1', new Falha(erro, 'x'));
+        assert.deepEqual(falhas(amb).map((f) => [f.dados.comando, f.dados.motivo]), [[`${comando} T1`, `${erro}: x`]], `${comando} ${erro}`);
+      }
+      for (const erro of deOutro) {
+        const amb = ambiente();
+        registrarFalha(contexto(amb.dir, {}), comando, 'T1', new Falha(erro, 'x'));
+        assert.deepEqual(falhas(amb), [], `${erro} não é erro de ${comando} (é de ${outro})`);
+      }
+    }
+  });
+
+  test('operacao-falhou-recusa-nao-grava: recusa de uso e de estado fica sem rastro, pelo CLI e pela função', () => {
+    const amb = ambiente();
+    assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
+    const antes = bytesDoDiario(amb);
+    assert.equal(amb.cli(['integrar', 'T1']).j.erro, 'nao_integravel');
+    assert.equal(amb.cli(['integrar', 'T9']).j.erro, 'task_fora_do_plano');
+    assert.equal(amb.cli(['abrir', 'T9']).j.erro, 'task_fora_do_plano');
+    assert.notEqual(amb.cli(['integrar']).rc, 0);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    const c = contexto(amb.dir, {});
+    for (const erro of ['nao_integravel', 'task_fora_do_plano', 'db_invalido', 'head_mudou', 'base_divergente', 'commit_nao_revisado', 'ancestral_indeterminado', 'head_divergente', 'banco_nao_solto']) {
+      for (const comando of ['integrar', 'abrir']) registrarFalha(c, comando, 'T1', new Falha(erro, 'x'));
+    }
+    assert.deepEqual(bytesDoDiario(amb), antes);
   });
 
   test('operacao-falhou-entrega-publicada-nao-grava: com a entrega encerrada o erro segue e nada é gravado', () => {
@@ -574,7 +710,7 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     assert.equal(itensDeOperacao(amb).length, 1);
     const p = proxima(amb);
     assert.equal(p.acao.tipo, 'resolver', 'a task segurada pela operação não ganha integração na ação; o tratamento é repetir o comando do item');
-    assert.ok(p.acao.itens[0].alternativas.includes('integrar T1'));
+    assert.ok(primeiro(p.acao.itens, 'item da fila').alternativas.includes('integrar T1'));
     ok(amb, ['integrar', 'T1']);
     assert.deepEqual(itensDeOperacao(amb), []);
     assert.notEqual(proxima(amb).acao.tipo, 'resolver');
@@ -596,7 +732,7 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     const c = contexto(amb.dir, {});
     const ruim = `linha 1\nlinha 2\r\nlinha\u20283 \u0085 ${c.raiz}/.harness/worktrees/T1 ${'x'.repeat(700)}`;
     registrarFalha(c, 'integrar', 'T1', new Falha('merge_falhou', ruim));
-    const [f] = falhas(amb);
+    const f = primeiro(falhas(amb), 'f');
     assert.equal(f.dados.comando, 'integrar T1');
     assert.equal(/[\n\r\u2028\u2029\u0085\t]/.test(f.dados.motivo), false);
     assert.equal([...f.dados.motivo].length <= 500, true, `${[...f.dados.motivo].length} caracteres`);
@@ -655,13 +791,13 @@ describe('teto de rodadas na fila e a oferta da Sombra', () => {
     const p = proxima(amb);
     assert.equal(p.acao.tipo, 'resolver', JSON.stringify(p.acao));
     assert.equal(p.acao.junto, null);
-    const [item] = p.acao.itens;
+    const item = primeiro(p.acao.itens, 'item');
     assert.deepEqual([item.tipo, item.responsavel, item.etapa, item.tasks], ['teto', 'sombra', 'perguntar', ['T3']]);
     assert.equal(item.comando, 'sombra.mjs perguntar --task T3 --libera-teto');
     assert.deepEqual([item.liberacao.oferecer, item.liberacao.dispensado, item.liberacao.exigeAbordagem], [true, true, false]);
     const hash = decide(amb, 'T3');
     const depois = proxima(amb);
-    const [exec] = depois.acao.itens;
+    const exec = primeiro(depois.acao.itens, 'exec');
     assert.deepEqual([exec.etapa, exec.hash], ['executar', hash]);
     assert.equal(exec.comando, `loop.mjs liberar T3 --origem sombra --hash ${hash}`, '1º teto da task dispensa a abordagem');
     // flag desligada: o teto é do dono e a ação segue como sempre, com a oferta que diz por quê
@@ -677,11 +813,11 @@ describe('teto de rodadas na fila e a oferta da Sombra', () => {
     const ciclo = aoTeto('T1');
     amb.semear([...ciclo, ['task.reaberta', { task: 'T1', origem: 'sombra', hash: H('e') }], ...ciclo]);
     ok(amb, ['abrir', 'T1']);
-    const [pergunta] = proxima(amb).acao.itens;
+    const pergunta = primeiro(proxima(amb).acao.itens, 'pergunta');
     assert.deepEqual([pergunta.etapa, pergunta.liberacao.exigeAbordagem], ['perguntar', true]);
     assert.equal(pergunta.comando, 'sombra.mjs perguntar --task T1 --libera-teto', 'a flag é do liberar, não do perguntar');
     const hash = decide(amb, 'T1');
-    const [exec] = proxima(amb).acao.itens;
+    const exec = primeiro(proxima(amb).acao.itens, 'exec');
     assert.equal(exec.etapa, 'executar');
     assert.equal(exec.liberacao.exigeAbordagem, true, JSON.stringify(exec.liberacao));
     assert.equal(exec.comando, `loop.mjs liberar T1 --origem sombra --hash ${hash} --abordagem-nova "<texto>"`);
@@ -704,7 +840,7 @@ describe('teto de rodadas na fila e a oferta da Sombra', () => {
     amb.semear([FALHA('sombra perguntar', 'T3', 'spec_ausente: sem spec')]);
     assert.deepEqual(listar(amb).itens.map((i) => [i.tipo, i.responsavel]), [['operacao', 'orquestrador']]);
     amb.semear([FALHA('sombra perguntar', 'T3', 'spec_ausente: sem spec')]);
-    const [item] = listar(amb).itens;
+    const item = primeiro(listar(amb).itens, 'item');
     assert.deepEqual([item.responsavel, item.motivo, item.opcoes], ['dono', 'comando_falhou', ['tentar de novo', 'seguir sem a Sombra']]);
     const r = amb.cli(['fila', 'resolver', item.id, '--resultado', 'x']);
     assert.deepEqual([r.rc, r.j.erro], [1, 'item_do_dono']);
@@ -718,7 +854,8 @@ describe('proxima-avisa-task-grande: o pico de contexto do implementador (REQ-TO
     const amb = ambiente();
     amb.semear([...T1_CONCLUIDA, PICO({ pico: 300_123 }), PICO({ pico: 255_000 })]);
     const avisos = () => (proxima(amb).aviso ?? []).filter((a) => /pico/.test(a));
-    const [a, ...resto] = avisos();
+    const resto = avisos().slice(1);
+    const a = primeiro(avisos(), 'aviso de pico');
     assert.deepEqual(resto, [], 'uma linha por task');
     assert.match(a, /T1/);
     assert.match(a, /300123/, 'o maior pico');
@@ -726,6 +863,33 @@ describe('proxima-avisa-task-grande: o pico de contexto do implementador (REQ-TO
     assert.match(a, /menor/, 'diz o que fazer: cortar a task menor');
     amb.semear([['task.iniciada', { task: 'T1', papel: 'revisor', sha: SHA(1) }], ['review.veredito', { task: 'T1', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0, sha: SHA(1) }], ['task.integrada', { task: 'T1', sha: SHA(2) }]]);
     assert.deepEqual(avisos(), [], 'integrada, o aviso some');
+  });
+
+  test('proxima-avisa-task-grande: pela costura real, o hook uso-subagent.mjs grava o pico e o proxima real mostra o aviso com a task, o pico e o limite', () => {
+    const amb = ambiente();
+    amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador' }]]);
+    const home = mkdtempSync(join(realpathSync(tmpdir()), 'home-hook-'));
+    const projetos = join(home, '.claude', 'projects', 'proj');
+    mkdirSync(projetos, { recursive: true });
+    const transcript = join(projetos, 'agent-a1.jsonl');
+    writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'x' }], usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 259_000, cache_creation_input_tokens: 990 } } })}\n`);
+    const hook = join(AQUI, '..', 'scripts', 'uso-subagent.mjs');
+    const r = spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({ session_id: 'sess-hook', cwd: amb.dir, hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'gabarito-implementador', agent_transcript_path: transcript }),
+      encoding: 'utf8', timeout: 20000,
+      env: { ...amb.env, HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: '', CLAUDE_CONFIG_DIR: '' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const g = primeiro(amb.eventos().filter((e) => e.tipo === 'subagent.contexto'), 'g');
+    assert.ok(g, 'o hook real gravou subagent.contexto');
+    assert.deepEqual([g.dados.papel, g.dados.pico, g.dados.limite, g.dados.task], ['implementador', 260_000, 250_000, 'T1']);
+    const avisosPico = (proxima(amb).aviso ?? []).filter((x) => /pico/.test(x));
+    const a = primeiro(avisosPico, 'aviso de pico');
+    const resto = avisosPico.slice(1);
+    assert.deepEqual(resto, []);
+    assert.match(a, /T1/);
+    assert.match(a, /260000/);
+    assert.match(a, /250000/);
   });
 
   test('proxima-avisa-task-grande: a task adiada ou cortada também sai do aviso', () => {
