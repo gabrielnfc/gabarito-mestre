@@ -8,10 +8,12 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { raizSegura, raizesDeCheckout } from './_raiz-segura.mjs';
-import { mkdtempSync, mkdirSync, appendFileSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, appendFileSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { append, ler, lerEstrito, lerAprendizados, exportarAprendizados, padraoDeRecusa } from '../dist/diario.js';
 import { trilhaDe, ancoraDaPerguntaB, encerramentoDe } from '../dist/trilha.js';
@@ -21,6 +23,7 @@ import { estadoDoPainel } from '../scripts/painel.mjs';
 import { pedidoOnboarding } from '../../mod/painel.mjs';
 import { entregaPublicada, SESSAO_QUALQUER } from '../dist/guarda.js';
 import { loteDoDono } from '../dist/depende.js';
+import * as V from '../dist/vaga.js';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const FAKE_GH = join(AQUI, 'fixtures', 'gh');
@@ -1442,5 +1445,118 @@ describe('GM-21 T8: DEPENDE sem PR de rascunho nem de merge do orquestrador (gh 
       medirPr(d, { isDraft: false });
       assert.deepEqual(dependeCli(d).filter((m) => REVISAR.test(m)), esperado, JSON.stringify(cfg));
     }
+  });
+});
+
+// ── GM-31 T11 (REQ-SES-1): `painel.mjs medir` recusa a sessão sem posse ANTES de gravar; quem o chama é o mod, então a identidade vem do ancestral ─────────────
+// Sessão real nunca: dona e cópia são processos node com nome `claude-*` (link para o node), com teto de vida; o `medir` roda como filho delas, sem `CLAUDE_PID`.
+// MUTAÇÃO: T11c tira a recusa de `painel-medir.mjs` ⇒ cai medir-nega-copia.
+describe('GM-31 T11: medir-nega-copia', () => {
+  const PAINEL = join(AQUI, '..', 'scripts', 'painel.mjs');
+  const SERVIDOR = `
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+const ttl = setTimeout(() => process.exit(0), 100000);
+const rl = createInterface({ input: process.stdin });
+rl.on('close', () => process.exit(0));
+rl.on('line', (l) => {
+  const req = JSON.parse(l);
+  const p = spawn(req.cmd, req.args, { env: req.env, cwd: req.cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  p.stdin.on('error', () => {});
+  let out = ''; let err = '';
+  p.stdout.on('data', (d) => { out += d; });
+  p.stderr.on('data', (d) => { err += d; });
+  p.on('close', (rc) => process.stdout.write(JSON.stringify({ rid: req.rid, rc, out, err: err.slice(0, 3000) }) + '\\n'));
+  p.stdin.end(req.input ?? '');
+});
+void ttl;
+`;
+
+  /** Uma "sessão claude": processo node com nome `claude-*`; o que roda por `exec` é filho dele. */
+  class Claude {
+    constructor(cen, nome) {
+      const link = join(cen.bin, nome);
+      if (!existsSync(link)) symlinkSync(process.execPath, link);
+      this.p = spawn(link, [cen.servidor], { stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH } });
+      this.pid = this.p.pid;
+      this.pendentes = new Map();
+      this.n = 0;
+      this.saiu = new Promise((ok) => this.p.on('exit', () => ok()));
+      createInterface({ input: this.p.stdout }).on('line', (l) => { const r = JSON.parse(l); this.pendentes.get(r.rid)?.(r); this.pendentes.delete(r.rid); });
+      cen.sessoes.push(this);
+    }
+    exec({ args, env, input = '', cwd }) {
+      const rid = ++this.n;
+      return new Promise((ok, falha) => {
+        const t = setTimeout(() => falha(new Error(`sessão sem resposta: ${args.join(' ').slice(0, 120)}`)), 60000);
+        this.pendentes.set(rid, (x) => { clearTimeout(t); ok(x); });
+        this.p.stdin.write(`${JSON.stringify({ rid, cmd: process.execPath, args, env, input, cwd })}\n`);
+      });
+    }
+  }
+
+  async function caso(fn) {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'gm31-t11m-')));
+    const cen = { base, estado: join(base, 'estado'), bin: join(base, 'bin'), home: join(base, 'home'), servidor: join(base, 'servidor.mjs'), sessoes: [] };
+    for (const d of [cen.estado, cen.bin, cen.home]) mkdirSync(d, { recursive: true });
+    writeFileSync(cen.servidor, SERVIDOR);
+    cen.repo = repo();
+    cen.claude = (nome) => new Claude(cen, nome);
+    const token = randomBytes(24).toString('hex');
+    const r = V.mudarReserva('vaga-a', { GABARITO_ESTADO_DIR: cen.estado }, () => ({
+      token, nome: 'GM-99 validação', entrega: 'GM-99', em: Date.now(), prazo: Date.now() + 600000, tentativas: 1, ids: [],
+      regente: { sessao: 'regente-1', pid: process.pid, inicio: V.inicioDoProcesso(process.pid), entrega: 'GM-99', repo: cen.repo, conta: join(base, 'conta') },
+    }));
+    assert.equal(r.ok && r.mudou, true);
+    // sem CLAUDE_PID: a identidade vem do ancestral `claude-*` mais próximo (M2-B)
+    cen.env = { PATH: `${FAKE_GH}:${process.env.PATH}`, GH_MODO: 'ok', HOME: cen.home, TMPDIR: base, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GABARITO_ESTADO_DIR: cen.estado, GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token };
+    cen.token = token;
+    try { await fn(cen); } finally {
+      for (const s of cen.sessoes) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* já saiu */ } }
+      await Promise.all(cen.sessoes.map((s) => s.saiu));
+    }
+  }
+
+  /** Tudo o que há em `.harness` (caminho relativo → bytes). */
+  function fotografia(raiz) {
+    const dir = join(raiz, '.harness');
+    const out = {};
+    const anda = (d) => { for (const nome of readdirSync(d)) { const p = join(d, nome); if (statSync(p).isDirectory()) anda(p); else out[p.slice(dir.length)] = readFileSync(p, 'utf8'); } };
+    if (existsSync(dir)) anda(dir);
+    return out;
+  }
+  const medirCom = async (cen, S, sessao, extra = {}) => {
+    const r = await S.exec({ args: [PAINEL, 'medir', '--agentes'], cwd: cen.repo, env: { ...cen.env, ...extra }, input: JSON.stringify({ session_id: sessao, agentes: [] }) });
+    const linhas = r.out.split('\n').filter(Boolean);
+    return { rc: r.rc, j: linhas.length === 1 && linhas[0].startsWith('{') ? JSON.parse(linhas[0]) : null, out: r.out, err: r.err };
+  };
+
+  test('medir-nega-copia: a cópia (também com o mesmo session_id da dona) é recusada sem gravar nada; a dona mede; sem vaga mede como sempre', async () => {
+    await caso(async (cen) => {
+      const D = cen.claude('claude-d1');
+      const SESSAO = 'dona1111-aaaa';
+      const posse = V.tomarOuRenovarPosse({ env: cen.env, sessao: SESSAO, origem: 'startup', pid: D.pid });
+      assert.equal(posse.posse, 'minha');
+      const C = cen.claude('claude-c1');
+      const antes = fotografia(cen.repo);
+      for (const sessao of [SESSAO, 'outra222-bbbb']) {
+        const r = await medirCom(cen, C, sessao);
+        assert.equal(r.rc, 1, `${sessao}: ${r.out}${r.err}`);
+        assert.deepEqual([r.j.ok, r.j.gravados, r.j.falhas], [false, [], ['sessao_sem_posse']], sessao);
+        assert.doesNotMatch(r.out + r.err, new RegExp(cen.token), 'o token nunca sai');
+        assert.deepEqual(fotografia(cen.repo), antes, `${sessao}: nenhum arquivo escrito (diário, painel-medir.json, contexto)`);
+      }
+      assert.equal(existsSync(join(cen.repo, '.harness', 'painel-medir.json')), false);
+      // a dona, no mesmo repositório, mede e grava
+      const d = await medirCom(cen, D, SESSAO);
+      assert.equal(d.j?.ok, true, d.out + d.err);
+      assert.ok(d.j.gravados.length > 0, JSON.stringify(d.j));
+      assert.ok(Object.keys(fotografia(cen.repo)).length > Object.keys(antes).length, 'a dona gravou');
+      assert.ok(fatos(cen.repo, 'GM-14', 'branch').length > 0);
+      // sem token (sem vaga) a medição é a de sempre, ainda que a cópia seja o processo
+      const { GABARITO_VAGA_TOKEN: _t, GABARITO_VAGA: _v, ...semVaga } = cen.env;
+      const livre = await C.exec({ args: [PAINEL, 'medir', '--agentes'], cwd: cen.repo, env: semVaga, input: JSON.stringify({ session_id: 'livre333-cccc', agentes: [] }) });
+      assert.equal(JSON.parse(livre.out.trim()).ok, true, livre.out + livre.err);
+    });
   });
 });
