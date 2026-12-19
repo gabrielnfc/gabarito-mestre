@@ -6398,13 +6398,13 @@ test('mod-sombra-com-pouso-possivel-nega-dono (REQ-FIL-1): pouso com a conversa 
   await m.dono(); await m.clock.settle()
   expect((await m.agent(SOMBRA)).deny).toMatch(/pouso: contexto em 60% \(X=50%\)/)
 })
-test('mod-sombra-com-pouso-possivel-nega-teto-com-pouso-pendente (REQ-FIL-1): o teto com o pouso desta fronteira ainda por limpar ⇒ a Sombra é negada (o pouso sai primeiro e o item volta depois)', async ($, on) => {
-  const m = mundo($, on, { eventos: NO_TETO })
-  fecharEm(m)
+test('mod-sombra-com-pouso-possivel-nega-pouso-pendente-e-teto (REQ-FIL-1): o pouso desta fronteira ainda por limpar, com a ação do núcleo `parar` (teto de tokens) ⇒ a Sombra é negada: o pouso sai primeiro e o item volta depois', async ($, on) => {
+  const m = mundo($, on, { ...TETO_TOKENS, eventos: [...(TETO_TOKENS.eventos as any[]), EV(5, 'sessao.pouso', { percent: 60, x: 50 })] })
   await m.inicio()
-  m.add('orquestrador', 'sessao.pouso', { percent: 60, x: 50 })
-  expect((await m.agent(SOMBRA)).deny).toMatch(/aguardando o \/clear do pouso/)
-  expect((await m.agent(SOMBRA)).deny).toMatch(/volta em `resolver`/)
+  const r = await m.agent(SOMBRA)
+  expect(r.deny).toMatch(/aguardando o \/clear do pouso/)
+  expect(r.deny).toMatch(/volta em `resolver`/)
+  expect((await m.agent(IMPL)).deny).toMatch(/aguardando o \/clear do pouso/)
 })
 test('mod-sombra-abaixo-do-limite-segue-como-sempre (REQ-FIL-1, controle): abaixo de X o Agent da Sombra só cai na pendência de aprendizado, como antes', async ($, on) => {
   const m = mundo($, on, { percent: 20, eventos: NO_TETO })
@@ -6424,6 +6424,16 @@ test('mod-sombra-com-base-alta-repetida (REQ-FIL-1, REQ-POU-1): base de 205 mil 
   expect(m.est.clears).toBe(1)
   expect(tipoGrav(m, 'sessao.pouso')).toHaveLength(1)
   expect(m.est.regrasBaseAlta.at(-1).pedido.ctx.baseAlta).toMatchObject({ situacao: 'parar', ...BASE_ALTA_1M })
+  expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+  expect((await m.agent(IMPL))?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
+})
+test('mod-sombra-com-base-alta-repetida-e-duvida-tecnica (REQ-FIL-1, Review Focus 10): a task b com dúvida técnica aberta e a base alta repetida ⇒ a Sombra passa para responder a dúvida e nenhum implementador sai', async ($, on) => {
+  const m = mundo($, on, T1M({ eventos: [...FRONT, INT_A, DUVIDA_T3(5, 'b'), EV(9, 'contexto.base_alta', BASE_ALTA_1M)] }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 205_000)
+  expect(m.est.clears).toBe(0)
   expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
   expect((await m.agent(IMPL))?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
 })
