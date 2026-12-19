@@ -22,7 +22,6 @@ import { decidir,                     } from './decidir.js';
 import { append, dirEntrega, lerEstrito } from './diario.js';
 import { validarPlano } from './plano.js';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.js';
-import { podeTrabalhar } from './vaga.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
                                                                                                          
 
@@ -572,9 +571,26 @@ function leituraDeVaga(entrada             )          {
   return typeof comando === 'string' && comando.length <= BASH_DE_LEITURA_MAX && BASH_DE_LEITURA_RE.test(comando);
 }
 
-function negaVaga(entrada             )                {
+const COM_TOKEN_DE_VAGA = ()          => typeof process.env.GABARITO_VAGA_TOKEN === 'string' && process.env.GABARITO_VAGA_TOKEN.trim() !== '';
+
+/**
+ * `vaga.js` só é carregado com token (carga preguiçosa): sem token a guarda nem o abre, então um `vaga.js` ausente ou que lança na carga não derruba quem
+ * não usa vaga. Com token, carga que falha é recusa (`false`): a guarda nunca sai sem decisão por causa dele. Dentro de `src/` o módulo é `.ts`, no `dist` é `.js`.
+ */
+async function podeTrabalharNaVaga()                   {
+  if (!COM_TOKEN_DE_VAGA()) return true;
+  try {
+    const ext = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+    const v = (await import(`./vaga.${ext}`))                                                          ;
+    return v.podeTrabalhar(process.env) === true;
+  } catch {
+    return false;
+  }
+}
+
+async function negaVaga(entrada             )                         {
   if (leituraDeVaga(entrada)) return null;
-  if (!podeTrabalhar(process.env)) return MSG_VAGA;
+  if (!(await podeTrabalharNaVaga())) return MSG_VAGA;
   return null;
 }
 
@@ -723,7 +739,7 @@ function registrarPausa(entrada             , raiz               )       {
   } catch { /* diário doente: a decisão já saiu */ }
 }
 
-function principal()       {
+async function principal()                {
   let bruto = '';
   try {
     bruto = readFileSync(0, 'utf8');
@@ -754,10 +770,11 @@ function principal()       {
   const pausa = raizesDePausa(raizSessao, raizCwd);
   if (negaPorPausa(entrada) && pausado(pausa)) {
     emitir(Buffer.from(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: MSG_PAUSA } })}\n`));
-    registrarPausa(entrada, raizSessao);
+    // Sessão de vaga sem posse não deixa registro no repositório: a cópia não grava nada, nem o da pausa (a ordem, pausa antes da vaga, fica).
+    if (await podeTrabalharNaVaga()) registrarPausa(entrada, raizSessao);
     return;
   }
-  const semPosse = negaVaga(entrada);
+  const semPosse = await negaVaga(entrada);
   if (semPosse !== null) {
     emitir(negar(semPosse));
     return;
@@ -836,11 +853,14 @@ function ehEntrypoint()          {
 }
 
 if (ehEntrypoint()) {
-  try {
-    principal();
-  } catch (e) {
-    if (atual === null) aviso(`erro inesperado antes de ler o envelope (${e instanceof Error ? e.message : String(e)})`);
-    else pedirPorExcecao(e);
-  }
-  process.exitCode = 0;
+  // Sem `await` no topo do módulo: quem importa `guarda.ts` (testes) não vira módulo assíncrono. `principal` é assíncrona só pela carga de `vaga.js` com token.
+  void (async () => {
+    try {
+      await principal();
+    } catch (e) {
+      if (atual === null) aviso(`erro inesperado antes de ler o envelope (${e instanceof Error ? e.message : String(e)})`);
+      else pedirPorExcecao(e);
+    }
+    process.exitCode = 0;
+  })();
 }

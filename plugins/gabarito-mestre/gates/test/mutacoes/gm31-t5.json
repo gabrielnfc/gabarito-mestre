@@ -2,7 +2,7 @@
  {
   "nome": "T5a_sem_posse_passa",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "if (!podeTrabalhar(process.env)) return MSG_VAGA;",
+  "de": "if (!(await podeTrabalharNaVaga())) return MSG_VAGA;",
   "para": "",
   "teste": "node --experimental-strip-types --test test/guarda-vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -37,6 +37,38 @@
   "de": "renovarRegente({ env: process.env, sessao: entrada.sessionId, pid: pidRaiz });",
   "para": "",
   "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs test/guarda-vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5f_ps_limite_5000",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "const PS_LIMITE_MS = 1500;",
+  "para": "const PS_LIMITE_MS = 5000;",
+  "teste": "node --experimental-strip-types --test test/guarda-vaga.test.mjs test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5g_carga_de_vaga_sem_token",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (!COM_TOKEN_DE_VAGA()) return true;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/guarda-vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5h_copia_registra_a_pausa",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (await podeTrabalharNaVaga()) registrarPausa(entrada, raizSessao);",
+  "para": "registrarPausa(entrada, raizSessao);",
+  "teste": "node --experimental-strip-types --test test/guarda-vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5i_pid_do_hook_e_o_do_bash",
+  "arquivo": "plugins/gabarito-mestre/hooks/session-card.sh",
+  "de": "export GABARITO_PID_RAIZ=$PPID",
+  "para": "export GABARITO_PID_RAIZ=$$",
+  "teste": "node --experimental-strip-types --test test/guarda-vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

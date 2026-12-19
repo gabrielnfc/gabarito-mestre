@@ -1886,3 +1886,27 @@ test('abrir-mcp-sumiu: a mensagem diz o passo que funciona (recolocar o arquivo)
     assert.equal((await abrirVaga(a, R)).ok, true);
   });
 });
+
+// ── `ps` travado: o limite fica abaixo do limite do hook (5 s) ───────────────────────────────────────────────────────────────────
+
+/** Um `ps` falso que trava (`exec sleep`), só no PATH deste processo, durante `fn`. */
+function comPsTravado(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'gm31-ps-'));
+  writeFileSync(join(dir, 'ps'), '#!/bin/sh\nexec sleep 30\n');
+  chmodSync(join(dir, 'ps'), 0o755);
+  const antes = process.env.PATH;
+  process.env.PATH = `${dir}:${antes}`;
+  const t0 = Date.now();
+  try { return { r: fn(), ms: Date.now() - t0 }; } finally { process.env.PATH = antes; }
+}
+
+test('ps-travado-limite: o `ps` que trava vira ilegível em até 1,5 s por chamada (lerProcesso e processoDaSessao), nunca perto dos 5 s do hook', () => {
+  const a = comPsTravado(() => V.lerProcesso(process.pid));
+  assert.deepEqual(a.r, { estado: 'ilegivel' });
+  assert.ok(a.ms >= 1000 && a.ms < 2500, `lerProcesso: ${a.ms} ms`);
+  const b = comPsTravado(() => V.processoDaSessao({}));
+  assert.equal(b.r, null);
+  assert.ok(b.ms >= 1000 && b.ms < 2500, `processoDaSessao: ${b.ms} ms`);
+  const c = comPsTravado(() => V.processoMorto({ pid: process.pid, inicio: 'x' }));
+  assert.equal(c.r, false, 'processo que não se lê conta como vivo');
+});

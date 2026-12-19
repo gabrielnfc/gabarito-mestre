@@ -235,6 +235,11 @@ export function mudarReserva(apelido: string, env: Env, fn: (atual: Reserva | nu
 
 /** `LC_ALL=C` e `TZ=UTC`: sem isso o texto do início muda com o idioma e o fuso, e a dona seria recusada. */
 const envPs = (): Record<string, string> => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' });
+/**
+ * Limite de cada `ps`. O hook PreToolUse vence em 5 s e, vencido, NÃO bloqueia a chamada: o `deny` da guarda tem de sair antes. No caminho da guarda
+ * são até 2 `ps` em série (a tabela e o início do processo): 2 x 1500 = 3000 ms. `ps` que estoura vira `ilegivel`/`null`: nega, ou conta como vivo.
+ */
+const PS_LIMITE_MS = 1500;
 const INICIO_RE = /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d \d{4}$/;
 
 export type EstadoProc = { estado: 'vivo'; inicio: string } | { estado: 'morto' } | { estado: 'ilegivel' };
@@ -243,7 +248,7 @@ export type EstadoProc = { estado: 'vivo'; inicio: string } | { estado: 'morto' 
 export function lerProcesso(pid: number): EstadoProc {
   if (!Number.isInteger(pid) || pid <= 0) return { estado: 'ilegivel' };
   try {
-    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: envPs(), timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).trim().replace(/\s+/g, ' ');
+    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: envPs(), timeout: PS_LIMITE_MS, stdio: ['ignore', 'pipe', 'pipe'] }).trim().replace(/\s+/g, ' ');
     return INICIO_RE.test(out) ? { estado: 'vivo', inicio: out } : { estado: 'ilegivel' };
   } catch (e) {
     const x = e as { status?: number; stdout?: unknown; stderr?: unknown };
@@ -288,7 +293,7 @@ const nomeDoClaude = (comm: string): boolean => {
 export function processoDaSessao(env: Env): Proc | null {
   let tabela: string;
   try {
-    tabela = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', env: envPs(), timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    tabela = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', env: envPs(), timeout: PS_LIMITE_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return null;
   }

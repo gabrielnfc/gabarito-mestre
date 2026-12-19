@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { montar } from './_adaptador-helpers.mjs';
+import { eventosDe, montar } from './_adaptador-helpers.mjs';
+import { spawnSync } from 'node:child_process';
 import * as V from '../dist/vaga.js';
 
 const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -418,5 +419,141 @@ test('limites-declarados-do-estado: o comentário da regra cita as chaves, o xar
       const r = await guardar(cen, S, undefined, 'Bash', { command }, { extra: { agent_id: 'sub1' } });
       assert.doesNotMatch(r.motivo, ESTADO, `${command}: o limite declarado: a regra não vê`);
     }
+  });
+});
+
+test('ps-travado-nega-antes-do-hook: com o `ps` travado a guarda da cópia e da dona nega bem antes dos 5 s do hook (no PreToolUse, tempo vencido não bloqueia)', async () => {
+  await caso(async (cen) => {
+    const { D, token } = await dona(cen);
+    const C = cen.claude('claude-c1');
+    const escreve = { file_path: join(cen.repo, 'x.txt'), content: 'x' };
+    // 'tudo': todo `ps` trava. 'so-p': a tabela (`ps -A`) responde e o início do processo (`ps -p`) trava: são as 2 chamadas em série da guarda.
+    for (const [modo, corpo] of [['tudo', 'exec sleep 30'], ['so-p', 'case "$1" in -A) exec /bin/ps "$@";; *) exec sleep 30;; esac']]) {
+      const bin = join(cen.base, `ps-${modo}`);
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'ps'), `#!/bin/sh\n${corpo}\n`);
+      chmodSync(join(bin, 'ps'), 0o755);
+      for (const [quem, S] of [['cópia', C], ['dona', D]]) {
+        const t0 = Date.now();
+        const r = await guardar(cen, S, token, 'Write', escreve, { env: { PATH: `${bin}:${process.env.PATH}` } });
+        const ms = Date.now() - t0;
+        assert.equal(r.decisao, 'deny', `${modo} ${quem}: ${r.stdout.slice(0, 200)}`);
+        assert.match(r.motivo, SO_LEITURA, `${modo} ${quem}`);
+        assert.ok(ms < 4000, `${modo} ${quem}: o hook inteiro levou ${ms} ms (o do Claude Code vence em 5000)`);
+      }
+    }
+    // o `ps` volta: a dona escreve de novo (o travado não ficou gravado em lugar nenhum)
+    assert.equal((await guardar(cen, D, token, 'Write', escreve)).decisao, undefined);
+  });
+});
+
+// ── a guarda sem `vaga.js`: carga só com token ────────────────────────────────────────────────────────────────────────────────────
+
+/** A guarda de uma cópia do `dist` em que `vaga.js` falta (`ausente`) ou lança na carga (`lanca`); entrada pelo stdin, sem sessão nenhuma. */
+function guardaSemVaga(cen, modo, { token, tool, input }) {
+  const dist = join(cen.base, `dist-${modo}`);
+  if (!existsSync(dist)) {
+    cpSync(join(GATES, 'dist'), dist, { recursive: true });
+    if (modo === 'ausente') rmSync(join(dist, 'vaga.js'));
+    else writeFileSync(join(dist, 'vaga.js'), "throw new Error('vaga.js corrompido');\n");
+  }
+  const r = spawnSync(process.execPath, [join(dist, 'guarda.js')], {
+    cwd: cen.repo, encoding: 'utf8', env: cen.env({ token }),
+    input: JSON.stringify({ tool_name: tool, tool_input: input, permission_mode: 'default', session_id: `g5-${process.pid}-${++nGuarda}`, cwd: cen.repo }),
+  });
+  const j = r.stdout.trim() === '' ? {} : JSON.parse(r.stdout);
+  return { rc: r.status, decisao: j.hookSpecificOutput?.permissionDecision, motivo: j.hookSpecificOutput?.permissionDecisionReason ?? '', stdout: r.stdout };
+}
+
+test('guarda-sem-vaga-js: com token, `vaga.js` ausente ou que lança na carga nega (só leitura passa); sem token a guarda segue inteira, sem carregá-lo', async () => {
+  await caso(async (cen) => {
+    const token = novoToken();
+    const escreve = { file_path: join(cen.repo, 'x.txt'), content: 'x' };
+    for (const modo of ['ausente', 'lanca']) {
+      for (const [tool, input] of [['Write', escreve], ['Edit', { file_path: join(cen.repo, 'a'), old_string: 'x', new_string: 'y' }], ['Agent', { subagent_type: 'general-purpose', prompt: 'p' }], ['Bash', { command: 'vercel --prod' }], ['mcp__x__y', {}]]) {
+        const r = guardaSemVaga(cen, modo, { token, tool, input });
+        assert.equal(r.rc, 0, `${modo} ${tool}`);
+        assert.equal(r.decisao, 'deny', `${modo} ${tool}: ${r.stdout.slice(0, 200)}`);
+        assert.match(r.motivo, SO_LEITURA, `${modo} ${tool}`);
+        assert.doesNotMatch(r.motivo, new RegExp(token));
+      }
+      for (const [tool, input] of [['Read', { file_path: join(cen.repo, 'README.md') }], ['Grep', { pattern: 'x' }], ['Bash', { command: 'pwd' }]]) {
+        const r = guardaSemVaga(cen, modo, { token, tool, input });
+        assert.notEqual(r.decisao, 'deny', `${modo} ${tool}: a leitura passa sem carregar a vaga`);
+      }
+      // sem token: nada muda, e o `vaga.js` ruim nunca é carregado (se fosse, a guarda cairia sem decisão)
+      for (const [tool, input, esperado] of [['Write', escreve, undefined], ['Agent', { subagent_type: 'general-purpose', prompt: 'p' }, undefined], ['Bash', { command: 'vercel --prod' }, 'ask']]) {
+        const r = guardaSemVaga(cen, modo, { token: undefined, tool, input });
+        assert.equal(r.rc, 0, `${modo} sem token ${tool}`);
+        assert.equal(r.decisao, esperado, `${modo} sem token ${tool}: ${r.stdout.slice(0, 200)}`);
+      }
+      for (const t of ['', '   ']) {
+        const r = guardaSemVaga(cen, modo, { token: undefined, tool: 'Bash', input: { command: 'vercel --prod' } });
+        assert.equal(r.decisao, 'ask', `token ${JSON.stringify(t)} é sem token`);
+      }
+    }
+  });
+});
+
+// ── pausa: a cópia não deixa registro no repositório ──────────────────────────────────────────────────────────────────────────────
+
+test('pausa-copia-nao-registra: sob `.harness/PAUSAR` a cópia é negada e não grava `loop.pausa`; a dona é negada e grava', async () => {
+  await caso(async (cen) => {
+    const { D, token } = await dona(cen);
+    const C = cen.claude('claude-c1');
+    mkdirSync(join(cen.repo, '.harness'), { recursive: true });
+    writeFileSync(join(cen.repo, '.harness', 'PAUSAR'), '');
+    const MSG = 'pausado: /gabarito retomar';
+    const linhas = () => eventosDe(cen.repo).flatMap((e) => e.texto.split('\n').filter(Boolean)).map((l) => JSON.parse(l)).filter((e) => e.tipo === 'loop.pausa');
+    const agente = { subagent_type: 'general-purpose', prompt: 'p' };
+    const rc = await guardar(cen, C, token, 'Agent', agente);
+    assert.equal(rc.decisao, 'deny');
+    assert.equal(rc.motivo, MSG, 'a pausa vem primeiro (a ordem do plano)');
+    assert.equal(linhas().length, 0, 'a cópia não deixa registro');
+    const rd = await guardar(cen, D, token, 'Agent', agente);
+    assert.equal(rd.motivo, MSG);
+    assert.equal(linhas().length, 1, 'a dona segue registrando');
+    assert.equal(linhas()[0].dados.negado, 'Agent');
+    // sem token (sessão comum): registra como sempre
+    const S = cen.claude('claude-s2');
+    await guardar(cen, S, undefined, 'Agent', agente);
+    assert.equal(linhas().length, 2, 'sem token registra');
+  });
+});
+
+// ── a costura real: hooks/session-card.sh, filho da sessão ─────────────────────────────────────────────────────────────────────────
+
+test('costura-session-card: `hooks/session-card.sh` real, filho da sessão, com token: a posse leva o pid da sessão, a dona escreve e a cópia é recusada no cartão e na guarda', async () => {
+  await caso(async (cen) => {
+    const token = reservar(cen);
+    const D = cen.claude('claude-d1');
+    const C = cen.claude('claude-c1');
+    const SCRIPT = join(PLUGIN, 'hooks', 'session-card.sh');
+    // o bash do hook é filho DIRETO da sessão (o `$PPID` dele é o pid dela); o `GABARITO_PID_RAIZ` é do próprio script, nunca posto à mão
+    const real = async (S, sessao, origem) => {
+      const env = cen.env({ token });
+      assert.equal(env.GABARITO_PID_RAIZ, undefined, 'o pid raiz não é posto pelo teste');
+      const r = await S.exec({ cmd: 'bash', args: [SCRIPT], cwd: cen.repo, env, input: JSON.stringify({ session_id: sessao, source: origem }) });
+      assert.equal(r.rc, 0, r.err);
+      return r.out.trim() === '' ? null : JSON.parse(r.out);
+    };
+    const escreve = { file_path: join(cen.repo, 'x.txt'), content: 'x' };
+
+    const jd = await real(D, 'dona1111-aaaa', 'startup');
+    assert.match(jd.hookSpecificOutput.additionalContext, /^GABARITO/, 'a dona recebe o cartão');
+    const posse = posseDe(cen, token);
+    assert.equal(posse.pid, D.pid, 'a posse leva o pid da sessão, não o do bash do hook');
+    assert.equal(posse.inicio, V.inicioDoProcesso(D.pid));
+    assert.equal(posse.sessao, 'dona1111-aaaa');
+    assert.equal((await guardar(cen, D, token, 'Write', escreve)).decisao, undefined, 'a dona escreve');
+
+    const jc = await real(C, 'dona1111-aaaa', 'startup'); // outro processo, a mesma conversa
+    assert.match(jc.hookSpecificOutput.additionalContext.split('\n')[0], /^sessão recusada: a vaga vaga-a já tem dona; encerre$/, 'a cópia é recusada no cartão');
+    const depois = posseDe(cen, token);
+    assert.deepEqual([depois.pid, depois.inicio], [D.pid, posse.inicio], 'a posse da dona não mudou');
+    const rg = await guardar(cen, C, token, 'Write', escreve);
+    assert.equal(rg.decisao, 'deny', 'a cópia é negada na guarda');
+    assert.match(rg.motivo, SO_LEITURA);
+    assert.equal((await guardar(cen, D, token, 'Write', escreve)).decisao, undefined, 'a dona segue escrevendo');
   });
 });
