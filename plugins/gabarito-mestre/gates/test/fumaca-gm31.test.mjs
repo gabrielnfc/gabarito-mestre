@@ -46,11 +46,11 @@ test('fumaca-gm31-tres-pedidos: 3 `sessao abrir` do mesmo pedido, ao mesmo tempo
   assert.equal(t.registrouRc, 0);
   assert.equal(t.abriram, 1, `rcs ${t.rcs}`);
   assert.deepEqual(t.rcs, [0, 1, 1]);
-  assert.deepEqual(t.recusas, ['vaga_ocupada', 'vaga_ocupada']);
   assert.equal(t.bgs, 1, 'um só --bg');
   assert.equal(t.sessoesAbertas, 1);
   assert.equal(t.vivas, 1);
   assert.equal(t.eventosAbertas, 1);
+  assert.deepEqual(t.recusas, ['vaga_ocupada', 'vaga_ocupada']);
   assert.deepEqual(t.vagas, [['vaga-a', 'viva']]);
 });
 

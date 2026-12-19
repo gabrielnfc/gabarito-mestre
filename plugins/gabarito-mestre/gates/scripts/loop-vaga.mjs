@@ -350,8 +350,10 @@ async function abrir(deps, apelido, flags) {
   const regente = { sessao: sessaoRegente, pid: proc.pid, inicio: proc.inicio, entrega: c.entrega, repo: real(c.raiz), conta: reg.conta };
   const vigente = lerReserva(dir, apelido);
   if (vigente === 'ilegivel') throw new Falha('vaga_ilegivel', `a reserva da vaga ${apelido} está ilegível: confira com vaga listar`);
-  const idsDela = vigente !== null && ocupada(vigente.reserva) ? vigente.reserva.ids : [];
-  if (agentes.some((a) => a.name === nome && !idsDela.includes(a.id))) throw new Falha('nome_em_uso', 'já existe sessão com esse nome (viva ou parada): escolha outro assunto');
+  // vaga ocupada decide antes do nome: a sessão que a reserva vigente abre aparece na lista antes de a reserva ter o `id` dela (só entra depois do `--bg`)
+  const nomeDeFora = (ids) => agentes.some((a) => a.name === nome && !ids.includes(a.id));
+  const recusarNome = () => new Falha('nome_em_uso', 'já existe sessão com esse nome (viva ou parada): escolha outro assunto');
+  if ((vigente === null || !ocupada(vigente.reserva)) && nomeDeFora([])) throw recusarNome();
   if (aberturasNaHora(deps, dir).length >= ABERTURAS_POR_HORA) throw new Falha('teto_de_aberturas', `${ABERTURAS_POR_HORA} aberturas na última hora nesta máquina: o teto vale; ponha o item na fila`);
 
   const token = randomBytes(24).toString('hex');
@@ -363,7 +365,10 @@ async function abrir(deps, apelido, flags) {
     tentativa = 1;
     anterior = null;
     const nova = { token, nome, entrega, regente, em: agora, prazo: agora + espera, tentativas: 1, ids: [], desde: 0 };
-    if (!ocupada(atual)) return nova;
+    if (!ocupada(atual)) {
+      if (nomeDeFora([])) throw recusarNome();
+      return nova;
+    }
     const posse = lerPosseDoToken(dir, apelido, atual.token);
     if (posse === 'ilegivel') throw new Falha('vaga_ilegivel', `a posse da vaga ${apelido} está ilegível: confira com vaga listar`);
     const vencida = deps.agora() > atual.prazo;
@@ -373,6 +378,7 @@ async function abrir(deps, apelido, flags) {
     if (!vencida && !tentativaFalhou(atual, deles)) throw new Falha('vaga_ocupada', `a vaga ${apelido} está abrindo a sessão "${atual.nome}"`);
     if (identidade(atual.regente, { sessao: sessaoRegente, pid: proc.pid, inicio: proc.inicio }) === 'outra') throw new Falha('so_a_regente', `a vaga ${apelido} é de outra regente: quem a abriu é quem a repete`);
     if (atual.tentativas >= TENTATIVAS_MAX) throw new Falha('teto_de_tentativas', `a vaga ${apelido} já gastou as ${TENTATIVAS_MAX} tentativas: solte com sessao recuperar ou sessao fechar`);
+    if (nomeDeFora(atual.ids)) throw recusarNome();
     tentativa = atual.tentativas + 1;
     anterior = atual;
     return { ...nova, regente: atual.regente, tentativas: tentativa, ids: atual.ids, desde: atual.ids.length };

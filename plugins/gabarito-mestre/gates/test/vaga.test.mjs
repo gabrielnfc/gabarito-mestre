@@ -75,6 +75,7 @@ async function modoRunner() {
       lerDiarioEstrito: (dir) => lerDiarioEstritoDoTeste(Falha, dir), Falha, rodar, env: process.env,
       agora: () => {
         if (cfg.encherTeto !== undefined && ++leituras === 2) appendFileSync(join(process.env.GABARITO_ESTADO_DIR, 'aberturas.jsonl'), `${Array.from({ length: cfg.encherTeto }, () => JSON.stringify({ em: Date.now() })).join('\n')}\n`);
+        if (cfg.trocarNoAgora !== undefined && ++leituras === 2) v.mudarReserva(cfg.trocarNoAgora.apelido, process.env, () => cfg.trocarNoAgora.reserva);
         if (cfg.barreira !== undefined && ++leituras === 2) while (Date.now() < cfg.barreira) { /* espera todos chegarem */ } return Date.now(); },
       prazoMorte: cfg.prazoMorte, esperaPosse: cfg.esperaPosse, passo: cfg.passo,
     };
@@ -601,6 +602,64 @@ test('abrir-nome-em-uso: viva ou parada (só aparece com --all)', async () => {
     semear(a, [{ id: 'bbbb2222', sessionId: 'bbbb2222-x', name: 'GM-99 outra coisa', cwd: '/qualquer', pid: d.pid, startedAt: 1 }]);
     assert.equal((await abrirVaga(a, R, { assunto: 'outra coisa' })).erro, 'nome_em_uso');
     assert.equal((await abrirVaga(a, R, { assunto: 'livre' })).ok, true);
+  });
+});
+
+test('abrir-vaga-ocupada-antes-do-nome: a sessão da própria vaga (reserva vigente sem o id dela) é vaga_ocupada com o nome, nunca nome_em_uso; 0 --bg e a reserva intacta', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const d = dorminhoco(a);
+    // a sessão que o outro pedido abriu já está na lista; a reserva dele (sem o id) só aparece depois da 1ª leitura de `agents`
+    semear(a, [{ id: 'cccc3333', sessionId: 'cccc3333-x', name: 'GM-99 validação', cwd: a.clone, pid: d.pid, startedAt: 1 }]);
+    const outra = reservaAvulsa(a, R);
+    const r = await abrirVaga(a, R, { cfg: { trocar: { quando: 'agents', apelido: 'vaga-a', reserva: outra.reserva } } });
+    assert.equal(r.erro, 'vaga_ocupada', JSON.stringify(r));
+    assert.match(r.mensagem, /GM-99 validação/);
+    assert.equal(bgCalls(a).length, 0);
+    assert.equal(vigente(a).reserva.token, outra.token, 'a reserva do outro pedido fica intacta');
+    assert.deepEqual(vigente(a).reserva.ids, []);
+  });
+});
+
+test('abrir-nome-de-fora-na-2a-tentativa: reserva anterior com a tentativa falha e sessão de fora com o nome ⇒ nome_em_uso, sem --bg e com a reserva anterior intacta', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const anterior = reservaAvulsa(a, R);
+    anterior.reserva.prazo = Date.now() - 1000; // vencida: a 2ª tentativa seguiria
+    // a reserva só existe depois da 1ª leitura de `agents`; a sessão de fora com o nome (id que a reserva não conhece) já está na lista
+    semear(a, [{ id: 'dddd4444', sessionId: 'dddd4444-x', name: 'GM-99 validação', cwd: '/outro/lugar', parada: true, startedAt: 1 }]);
+    const r = await abrirVaga(a, R, { cfg: { trocar: { quando: 'agents', apelido: 'vaga-a', reserva: anterior.reserva } } });
+    assert.equal(r.erro, 'nome_em_uso', JSON.stringify(r));
+    assert.equal(bgCalls(a).length, 0);
+    assert.equal(vigente(a).reserva.token, anterior.token, 'a recusa deixa a reserva anterior como estava');
+    assert.equal(vigente(a).reserva.tentativas, 1);
+  });
+});
+
+test('abrir-nome-de-fora-reserva-liberada-no-meio: a reserva solta entre a leitura e a gravação, com sessão de fora de nome igual ⇒ nome_em_uso, sem --bg e sem reserva', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const outra = reservaAvulsa(a, R);
+    writeFileSync(join(a.estado, 'aberturas.jsonl'), `${JSON.stringify({ em: Date.now() - 1000 })}\n`, { mode: 0o600 }); // com o registro, o teto lê o relógio (1ª leitura) e a reserva lê a 2ª
+    semear(a, [{ id: 'eeee5555', sessionId: 'eeee5555-x', name: 'GM-99 validação', cwd: '/outro/lugar', parada: true, startedAt: 1 }]);
+    const r = await abrirVaga(a, R, { cfg: { trocar: { quando: 'agents', apelido: 'vaga-a', reserva: outra.reserva }, trocarNoAgora: { apelido: 'vaga-a', reserva: { livre: true } } } });
+    assert.equal(r.erro, 'nome_em_uso', JSON.stringify(r));
+    assert.equal(bgCalls(a).length, 0);
+    assert.equal(ocupadaAgora(a), false, 'nenhuma reserva fica para trás');
+  });
+});
+
+test('abrir-nome-em-uso-antes-do-teto: vaga livre, nome de fora e teto de aberturas gasto ⇒ nome_em_uso (o conselho certo vem primeiro)', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    writeFileSync(join(a.estado, 'aberturas.jsonl'), `${Array.from({ length: 6 }, () => JSON.stringify({ em: Date.now() - 1000 })).join('\n')}\n`, { mode: 0o600 });
+    semear(a, [{ id: 'ffff6666', sessionId: 'ffff6666-x', name: 'GM-99 validação', cwd: '/outro/lugar', parada: true, startedAt: 1 }]);
+    assert.equal((await abrirVaga(a, R)).erro, 'nome_em_uso');
+    assert.equal(bgCalls(a).length, 0);
   });
 });
 
@@ -1439,6 +1498,7 @@ const reservaAvulsa = (a, R, nome = 'GM-99 validação') => {
   const token = novoToken();
   return { token, reserva: { token, nome, entrega: 'GM-99', em: Date.now(), prazo: Date.now() + 60000, tentativas: 1, ids: [], regente: regenteDe(a, R) } };
 };
+const ocupadaAgora = (a) => { const v = vigente(a); return v !== null && v !== 'ilegivel' && V.ocupada(v.reserva); };
 const novoClone = (a, nome) => {
   const d = join(a.base, nome);
   mkdirSync(d);
