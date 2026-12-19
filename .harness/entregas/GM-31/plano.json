@@ -133,12 +133,15 @@
     "plugins/gabarito-mestre/gates/test/sessao-recusada.test.mjs",
     "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
     "plugins/gabarito-mestre/gates/test/guarda-adaptador.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t5.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t5.json",
+    "plugins/gabarito-mestre/gates/src/vaga.ts",
+    "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "plugins/gabarito-mestre/gates/test/vaga.test.mjs"
    ],
    "reqs": [
     "REQ-SES-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-vaga.test.mjs test/sessao-recusada.test.mjs test/cartao-sessao.test.mjs test/guarda-adaptador.test.mjs test/stop-loop.test.mjs && node --test ../hooks/test/sessao.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-vaga.test.mjs test/sessao-recusada.test.mjs test/cartao-sessao.test.mjs test/guarda-adaptador.test.mjs test/stop-loop.test.mjs test/vaga.test.mjs && node --test ../hooks/test/sessao.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t5.json"
   },
   {
