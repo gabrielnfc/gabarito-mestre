@@ -353,7 +353,8 @@
     "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-gm31.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-gm31/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t13.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t13.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t4.json"
    ],
    "reqs": [
     "REQ-FIL-1",
