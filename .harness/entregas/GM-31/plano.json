@@ -244,12 +244,15 @@
     "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t9.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t9.json",
+    "plugins/gabarito-mestre/gates/src/fila.ts",
+    "plugins/gabarito-mestre/gates/dist/fila.js",
+    "plugins/gabarito-mestre/gates/test/fila.test.ts"
    ],
    "reqs": [
     "REQ-FIL-1"
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/stop-fila.test.mjs test/stop-loop.test.mjs test/fumaca-loop.test.mjs test/sessao-recusada.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/stop-fila.test.mjs test/stop-loop.test.mjs test/fumaca-loop.test.mjs test/sessao-recusada.test.mjs test/fila.test.ts test/loop-fila.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t9.json"
   },
   {
