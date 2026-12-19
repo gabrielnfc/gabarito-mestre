@@ -22,6 +22,7 @@ import { decidir,                     } from './decidir.js';
 import { append, dirEntrega, lerEstrito } from './diario.js';
 import { validarPlano } from './plano.js';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.js';
+import { podeTrabalhar } from './vaga.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
                                                                                                          
 
@@ -550,6 +551,34 @@ const negaPorPausa = (entrada             )          =>
   entrada.tool_name === 'Agent' || entrada.tool_name === 'Task' || (ehSubagent(entrada) && entrada.tool_name !== HANDBACK);
 
 // ---------------------------------------------------------------------------------------------------------------
+// sessão de vaga sem posse só lê (GM-31 T5, REQ-SES-1)
+
+/**
+ * Com `GABARITO_VAGA_TOKEN` a sessão é de uma vaga e só trabalha quando `podeTrabalhar` (a tabela de identidade de `vaga.ts`: a dona, pelo
+ * processo). Cópia, filho com o token, sessão ainda sem confirmação e posse ilegível (inclusive pasta de estado que não se lê) só leem: `Read`,
+ * `Grep`, `Glob` e `Bash` que seja EXATAMENTE `pwd`, `ls [caminho]`, `git status` ou `git branch --show-current`, sem nada além de letras, dígitos
+ * e `._/@+-` no caminho (nenhum `; & | < > $ ( )`, crase, aspas, quebra de linha nem flag). O resto é negado: escrita, `Agent`, `Monitor`, `mcp__*` e
+ * ferramenta desconhecida. Sem token `podeTrabalhar` devolve `true` sem tocar o disco (T4), então nada muda. A mensagem nunca cita o token nem a pasta de estado.
+ */
+const MSG_VAGA = 'sessão de vaga sem posse confirmada: só leitura (Read, Grep, Glob, pwd, ls, git status, git branch --show-current). Vaga presa ou ilegível: a regente a solta com `sessao recuperar <apelido>`';
+const FERRAMENTAS_DE_LEITURA = new Set(['Read', 'Grep', 'Glob']);
+const BASH_DE_LEITURA_RE = /^(?:pwd|git status|git branch --show-current|ls(?: [A-Za-z0-9._/@+][A-Za-z0-9._/@+-]*)?)$/;
+const BASH_DE_LEITURA_MAX = 1024;
+
+function leituraDeVaga(entrada             )          {
+  if (FERRAMENTAS_DE_LEITURA.has(entrada.tool_name)) return true;
+  if (entrada.tool_name !== 'Bash') return false;
+  const comando = (entrada.tool_input                           ).command;
+  return typeof comando === 'string' && comando.length <= BASH_DE_LEITURA_MAX && BASH_DE_LEITURA_RE.test(comando);
+}
+
+function negaVaga(entrada             )                {
+  if (leituraDeVaga(entrada)) return null;
+  if (!podeTrabalhar(process.env)) return MSG_VAGA;
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // entrega só pelo orquestrador e prompt da Sombra (GM-11 T12, REQ-ENT-2, REQ-SOM-4)
 
 /**
@@ -564,7 +593,7 @@ const negaPorPausa = (entrada             )          =>
  * fecha a consulta e a guarda nega o despacho: lado seguro.
  */
 const MSG_ENTREGA = 'entrega só pelo orquestrador';
-const MSG_ESTADO = 'registro da conversa só pelo orquestrador';
+const MSG_ESTADO = 'registro da conversa só pelo orquestrador (vale também para fila, vaga e sessão: os comandos decidido, fila, vaga e sessao são do orquestrador)';
 const MSG_PROMPT = 'Sombra só com o prompt devolvido por sombra.mjs perguntar';
 const MSG_MODELO = 'Sombra só em Opus (D3)';
 const MSG_SEM_CONSULTA = 'Sombra: sem consulta aberta para este prompt (rode sombra.mjs perguntar)';
@@ -612,8 +641,12 @@ function negaEntrega(entrada             )                {
  * (a regra exige `sessao` logo depois de `loop.mjs`).
  * Acima de `TETO_COMANDO` não há regex: o veredito é por presença de `loop.mjs` e de uma das palavras como palavra inteira, em qualquer
  * posição (o corte não esconde o comando); `fila.ts` e `--sessao` não contam.
+ * A barra invertida vale de duas formas e o comando é negado se qualquer uma casa: apagada, como o shell faz (`lo\op.mjs decidido`), e como
+ * separador de caminho (`scripts\loop.mjs decidido`, onde apagar a barra colaria `scripts` em `loop.mjs`). `fumaca-loop.mjs` não casa em nenhuma.
  * Limite declarado: nome montado por glob, variável ou em tempo de execução, e forma com algo entre `loop.mjs` e o subcomando (um
- * redirecionamento como `loop.mjs 2>/dev/null fila resolver`), não casam. Falso positivo aceito: subagent não cita esses comandos no shell.
+ * redirecionamento como `loop.mjs 2>/dev/null fila resolver`), não casam. Também não casam as chaves (`loop.mjs {fila,x} resolver`), o `xargs`
+ * (`echo fila resolver | xargs node loop.mjs`) e os argumentos em lista (`set -- fila resolver; node loop.mjs "$@"`, `"${args[@]}"`): o
+ * subcomando só aparece depois da expansão do shell, que a guarda não faz. Falso positivo aceito: subagent não cita esses comandos no shell.
  * `proxima`, `anotar` e a leitura não entram.
  */
 const COMANDO_DE_ESTADO_RE = /(?<![\w-])loop\.mjs\s+(?:decidido(?![\w-])|(?:fila|vaga|sessao)(?![\w.-])(?!\s+listar(?![\w-])))/;
@@ -622,7 +655,9 @@ const PALAVRA_DE_ESTADO_RE = /(?<![\w-])(?:decidido(?![\w-])|(?:fila|vaga|sessao
 export function comandoDeEstado(comando        )          {
   const t = normalizarComando(comando);
   if (comando.length > TETO_COMANDO) return t.includes('loop.mjs') && PALAVRA_DE_ESTADO_RE.test(t);
-  return COMANDO_DE_ESTADO_RE.test(t);
+  if (COMANDO_DE_ESTADO_RE.test(t)) return true;
+  // 2ª leitura: a barra invertida como separador de caminho (a continuação de linha já saiu antes)
+  return COMANDO_DE_ESTADO_RE.test(normalizarComando(comando.replace(/\\\r?\n/g, '').replace(/\\/g, '/')));
 }
 
 function negaEstado(entrada             )                {
@@ -720,6 +755,11 @@ function principal()       {
   if (negaPorPausa(entrada) && pausado(pausa)) {
     emitir(Buffer.from(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: MSG_PAUSA } })}\n`));
     registrarPausa(entrada, raizSessao);
+    return;
+  }
+  const semPosse = negaVaga(entrada);
+  if (semPosse !== null) {
+    emitir(negar(semPosse));
     return;
   }
   const negado = negaEntrega(entrada) ?? negaEstado(entrada) ?? negaSombra(entrada, raizSessao);
