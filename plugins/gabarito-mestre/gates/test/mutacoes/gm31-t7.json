@@ -19,7 +19,7 @@
   "nome": "T7c_teto_sem_item_na_fila",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "registrarFalha(c, `sessao abrir ${pos[1]}`, undefined, e);",
-  "para": "",
+  "para": "void 0;",
   "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
