@@ -452,6 +452,10 @@ test('adocao-tabela-contexto-bate-com-o-padrao: as 5 chaves `contexto.*` da adoc
   assert.match(sec, /lidas? de `origin\/HEAD`|Só vale a config de `origin\/HEAD`/);
   assert.match(sec, /### Para quem já usa[\s\S]*### Volta[\s\S]*### Limites declarados/);
   assert.match(sec, /a 2\.7\.0 pode repetir um `loop\.parar`, porque não conhece os tipos novos/);
+  // GM-31 T13: a chave nova entra na [2.7.2], com o valor do código
+  const s272 = changelog.slice(changelog.indexOf('## [2.7.2]'), changelog.indexOf('## [2.7.1]'));
+  assert.ok(s272.length > 0, 'CHANGELOG sem a [2.7.2]');
+  assert.match(s272, new RegExp(`\`contexto\\.aviso_subagent\` ${CONTEXTO_PADRAO.aviso_subagent}`), 'CHANGELOG [2.7.2]: contexto.aviso_subagent com o valor do código');
 });
 
 test('skill-loop-nao-cresce', () => assert.ok(Buffer.byteLength(lerSkill()) <= 20_945)); // F15: tamanho na 2.7.0
