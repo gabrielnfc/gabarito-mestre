@@ -108,12 +108,14 @@ test('fumaca-painel-e4: painel.mjs texto, nos dois presets, é byte a byte o tex
     assert.equal(l[2], '    task parada e emende a spec');
     assert.equal(l[3], '◆ DEPENDE DE VOCÊ  1 item');
     assert.equal(l[4], '  decidir a emenda 1 [aprovar] [rejeitar]');
+    // GM-31 T11 (REQ-FIL-1): a cena tem 1 item do dono na fila (a emenda), então a linha das duas filas fecha o topo; é a única diferença dos goldens de antes
+    assert.equal(l[5], 'fila do orquestrador: 0 · só você decide: 1');
     const iSep = l.findIndex((x) => /^─+$/.test(x));
-    assert.equal(iSep, 5, 'o topo acaba no 1º separador do E4');
+    assert.equal(iSep, 6, 'o topo acaba no 1º separador do E4 (REQ-FIL-1: a linha das filas é a última do topo)');
     assert.ok(l.slice(0, iSep).every((x) => [...x].length <= 80 && !x.endsWith('…')), 'REQ-GLB-1: nenhuma linha do topo passa de 80 colunas nem termina em "…"');
     assert.ok(!/limite de revisões|nada depende de você/.test(t), 'com PAROU e emenda o topo não diz "nada" nem repete o teto');
     // FIEL-10 (b): PLANO pinta só integradas (1 de 3 ⇒ 7 de 21 marcas), status do loop à direita
-    assert.match(l[6], /^PLANO {3}▰{7}▱{14} {2}33% {2}1\/3 tasks +loop parado$/);
+    assert.match(l[7], /^PLANO {3}▰{7}▱{14} {2}33% {2}1\/3 tasks +loop parado$/);
     // FIEL-11 (a)(b): o orquestrador com o contexto; o agente vivo da T3 pelo último fato registrado, com a medição do uso (93k)
     assert.match(t, /^│ {2}ctx █+░+ 46% · pouso em 50% {3}tok \?$/m);
     assert.match(t, /^│ {2}5h █░{9} 12% {3}7d █░{9} 5%$/m);
@@ -136,7 +138,7 @@ test('fumaca-painel-e4: painel.mjs texto, nos dois presets, é byte a byte o tex
   assert.match(exe, /^├─ ● Implementador · haiku {2}T3 /m);
   assert.ok(!/ARAGORN|SAM|FRODO|GANDALF|ELROND|LEGOLAS|terra média/.test(exe), 'o Executivo não tem nome de pacote (D-P10)');
   // o topo (PAROU, DEPENDE) e o PLANO têm as MESMAS linhas nos dois presets; o cabeçalho só difere no rótulo do preset
-  assert.deepEqual(exe.split('\n').slice(1, 7), esq.split('\n').slice(1, 7));
+  assert.deepEqual(exe.split('\n').slice(1, 8), esq.split('\n').slice(1, 8)); // REQ-FIL-1: com a linha das filas, o topo e o PLANO são as linhas 1 a 7
 });
 
 test('fumaca-devolver-sem-rodar-comando: hooks do dono + conclusão ⇒ decisão subir ⇒ devolver grava o pedido, nenhum deploy/smoke/rollback roda, o painel mostra o comando', () => {

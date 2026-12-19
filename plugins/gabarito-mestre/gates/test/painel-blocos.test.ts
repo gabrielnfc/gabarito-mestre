@@ -13,6 +13,7 @@ import { PAPEL_EXECUTIVO } from '../src/painel-executivo.ts';
 import { orcamentoDe } from '../src/orcamento.ts';
 import { renderBlocos, renderEsquadrao } from '../src/painel-esquadrao.ts';
 import { linhaTecnica } from '../src/origem.ts';
+import { filaDe } from '../src/fila.ts';
 import { colunas } from '../src/painel-largura.ts';
 import type { FatosTrilha } from '../src/trilha.ts';
 import type { AgenteVivo, EntradaPainel, EstadoPainel, Evento, MotivoParar, OpcoesRender, Plano, TipoEvento } from '../src/tipos.ts';
@@ -1544,4 +1545,119 @@ test('agora-nao-e-lote-na-pergunta (r.14, r.16): a pergunta aberta ganha "agora 
     '1 aprovar (recomendado)=/gabarito-mestre:responder s1:1 1', '2 rejeitar=/gabarito-mestre:responder s1:1 2',
     'agora não=/gabarito-mestre:responder s1:1 agora', 'aprovar recomendadas (2)=/gabarito-mestre:responder lote',
   ]);
+});
+
+// ---- GM-31 T11 (REQ-FIL-1): as duas filas no painel; a pergunta do dono com idade e motivo. Mutações: test/mutacoes/gm31-t11.json (T11a a T11c). ----
+/** A fila que o CLI passa ao painel (`filaDaRaiz`): o núcleo real sobre o mesmo diário, nunca itens montados à mão. */
+const filaDoDiario = (itens: Item[], c: Record<string, unknown> = {}) => filaDe(P(...IDS), D(itens), { liberaTeto: false, julgaEmendas: false, vivos: 0, sessao: null, ...c });
+const projComFila = (itens: Item[], extra: Partial<Entrada> = {}, c: Record<string, unknown> = {}): EstadoPainel => proj(P(...IDS), itens, { fila: filaDoDiario(itens, c), ...extra } as Partial<Entrada>);
+const duvidaAberta = (t: number, texto: string, categoria: string, opcoes: string[] = ['sim', 'não'], task?: string) => e(t, 'duvida.aberta', { texto, categoria, opcoes, ...(task === undefined ? {} : { task }) });
+const LINHA_FILA = /^fila do orquestrador: (\d+) · só você decide: (\d+)$/m;
+const linhaFila = (s: EstadoPainel): string | null => texto(s).match(LINHA_FILA)?.[0] ?? null;
+const EMENDA = e(5, 'emenda.proposta', { req: 'REQ-DEP-1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', arquivos: ['docs/x.md'] }, 'emendas');
+
+test('painel-fila-contagens (REQ-FIL-1): N = itens da Sombra e do orquestrador; M = itens do "depende de você" mais perguntas abertas; a linha só com soma > 0', () => {
+  const itens = [
+    duvidaAberta(1, 'qual biblioteca de datas?', 'tecnica', ['a', 'b'], 'T3'), // da Sombra
+    e(2, 'operacao.falhou', { comando: 'loop.mjs integrar T2', motivo: 'conflito', task: 'T2' }), // do orquestrador
+    duvidaAberta(3, 'pagar o plano maior?', 'custo'), // do dono: pergunta aberta
+    EMENDA, // do dono: item do depende
+  ];
+  const s = projComFila(itens);
+  assert.deepEqual((s as unknown as { fila: unknown }).fila, { orquestrador: 2, dono: 2 });
+  assert.equal(linhaFila(s), 'fila do orquestrador: 2 · só você decide: 2');
+  assert.match(texto(s), /decidir a emenda 1/, 'a emenda é item do "depende de você"');
+  assert.equal(s.pergunta?.texto, 'pagar o plano maior?');
+  // só o orquestrador com trabalho: a linha aparece com M = 0
+  const soOrq = projComFila([e(2, 'operacao.falhou', { comando: 'loop.mjs integrar T2', motivo: 'conflito', task: 'T2' })]);
+  assert.equal(linhaFila(soOrq), 'fila do orquestrador: 1 · só você decide: 0');
+  // só o dono: N = 0 e a linha aparece
+  const soDono = projComFila([duvidaAberta(3, 'pagar o plano maior?', 'custo')]);
+  assert.equal(linhaFila(soDono), 'fila do orquestrador: 0 · só você decide: 1');
+  // nada nas duas: sem linha e sem o campo
+  const nada = projComFila([]);
+  assert.equal(linhaFila(nada), null);
+  assert.equal(Object.hasOwn(nada, 'fila'), false, 'soma 0: o estado não leva o campo');
+  // o preset executivo desenha a mesma linha
+  assert.match(linhas(s, { preset: 'executivo' }).join('\n'), LINHA_FILA);
+  assert.equal(linhas(s, { preset: 'executivo' }).filter((l) => LINHA_FILA.test(l)).length, 1);
+});
+
+test('painel-fila-contagens: o item que está no "depende de você" e também é pergunta aberta conta 1 vez em M', () => {
+  const itens = [EMENDA, nota(6, 'duvida', 'Emenda 1: aprovar a mudança?', { opcoes: ['aprovar (recomendado)', 'rejeitar'] }, 's1', 'orquestrador')];
+  const s = proj(P(...IDS), itens, { fila: filaDoDiario(itens) } as Partial<Entrada>);
+  assert.match(s.depende.map((i) => i.motivo).join('|'), /decidir a emenda 1/, 'está no depende');
+  assert.equal(s.pergunta?.texto, 'Emenda 1: aprovar a mudança?', 'e é pergunta aberta');
+  assert.equal(linhaFila(s), 'fila do orquestrador: 0 · só você decide: 1', 'o mesmo item, 1 vez');
+  // pergunta e item de outra emenda são 2 itens
+  const outra = [EMENDA, nota(6, 'duvida', 'Emenda 2: aprovar a mudança?', { opcoes: ['aprovar', 'rejeitar'] }, 's1', 'orquestrador')];
+  assert.equal(linhaFila(proj(P(...IDS), outra, { fila: filaDoDiario(outra) } as Partial<Entrada>)), 'fila do orquestrador: 0 · só você decide: 2');
+  // o PAROU não é "item do dono": com ele e sem mais nada, M conta só o que o topo conta
+  const comParar = [...ciclo('T1', 1), ...noTeto('T2', 10), e(30, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' })];
+  const parado = proj(P(...IDS), comParar, { fila: filaDoDiario(comParar) } as Partial<Entrada>);
+  assert.equal(filaDoDiario(comParar).length, 1, 'o teto é item do dono da fila');
+  assert.notEqual(parado.parar, null);
+  assert.equal(linhaFila(parado), null, 'o PAROU já traz o item: não conta em M');
+});
+
+test('painel-item-do-dono-com-idade: a pergunta mostra as opções, o "(recomendado)" e a idade (relógio relativo ao evento)', () => {
+  const itens = [duvidaAberta(60, 'pagar o plano maior?', 'custo', ['sim (recomendado)', 'não'])];
+  const desde = Date.parse(iso(60));
+  const em = (ms: number) => projComFila(itens, { agoraMs: desde + ms });
+  const h2 = em(2 * 3_600_000 + 59_000);
+  assert.equal((h2.pergunta as unknown as { idade: string }).idade, 'há 2 h');
+  assert.match(texto(h2), /^ {2}pagar o plano maior\? · 1 sim \(recomendado\) · 2 não \(há 2 h\)$/m);
+  assert.equal((em(45 * 60_000).pergunta as unknown as { idade: string }).idade, 'há 45 min');
+  assert.equal((em(3 * 86_400_000 + 5 * 3_600_000).pergunta as unknown as { idade: string }).idade, 'há 3 d');
+  assert.equal((em(30_000).pergunta as unknown as { idade: string }).idade, 'há menos de 1 min');
+  assert.equal((em(-5 * 60_000).pergunta as unknown as { idade: string }).idade, 'há menos de 1 min', 'relógio atrás do evento nunca fica negativo');
+  assert.match(texto(em(45 * 60_000)), /2 não \(há 45 min\)$/m);
+  // pergunta que não vem da fila não tem `desde`: sem idade, sem parênteses
+  const velha = proj(P(...IDS), [nota(1, 'duvida', 'qual caminho seguir?', { opcoes: ['este', 'aquele'] })]);
+  assert.equal(Object.hasOwn(velha.pergunta as object, 'idade'), false);
+  assert.match(texto(velha), /^ {2}qual caminho seguir\? · 1 este · 2 aquele$/m);
+});
+
+test('painel-fora-da-regra-mostra-motivo: o item que a Sombra devolveu mostra por que é do dono; os outros motivos não escrevem nada a mais', () => {
+  const H1 = 'a'.repeat(64);
+  const H2 = 'b'.repeat(64);
+  const consulta = (t: number, h: string) => e(t, 'fila.consultada', { item: 's1:1', pergunta_hash: h });
+  const fora = [duvidaAberta(1, 'qual o limite?', 'tecnica', ['10', '20'], 'T3'), consulta(2, H1),
+    e(3, 'decisao.sombra', { pergunta_hash: H1, task: 'T3', resposta: 'a spec não diz', arquivo: 'sombra.md', pergunta_enviesada: false, fora_da_regra: true })];
+  const s = projComFila(fora, { agoraMs: Date.parse(iso(1)) + 2 * 3_600_000 }); // a idade é a da dúvida (t = 1), não a da decisão
+  assert.equal((s.pergunta as unknown as { motivo: string }).motivo, 'fora_da_regra');
+  assert.match(texto(s), /^ {2}qual o limite\? · 1 10 · 2 20 \(há 2 h · a Sombra não achou a regra na spec\)$/m);
+  assert.equal(linhaFila(s), 'fila do orquestrador: 0 · só você decide: 1');
+  const falhou = [duvidaAberta(1, 'qual o limite?', 'tecnica', ['10', '20'], 'T3'), consulta(2, H1), e(3, 'sombra.falhou', { pergunta_hash: H1, motivo: 'sem resposta' }), consulta(4, H2), e(5, 'sombra.falhou', { pergunta_hash: H2, motivo: 'sem resposta' })];
+  const f = projComFila(falhou, { agoraMs: Date.parse(iso(1)) + 10 * 60_000 }); // idem: a dúvida, não a última falha
+  assert.match(texto(f), /^ {2}qual o limite\? · 1 10 · 2 20 \(há 10 min · a Sombra não respondeu 2 vezes\)$/m);
+  // categoria do dono e operação que a Sombra não destravou: idade, sem frase da Sombra
+  const custo = projComFila([duvidaAberta(1, 'pagar?', 'custo')], { agoraMs: Date.parse(iso(1)) + 3_600_000 });
+  assert.match(texto(custo), /^ {2}pagar\? · 1 sim · 2 não \(há 1 h\)$/m);
+  assert.doesNotMatch(texto(custo), /Sombra/);
+});
+
+test('painel-sombra-decide-nao-conta-no-dono: o que a Sombra ainda decide conta na fila do orquestrador e nunca em "só você decide"', () => {
+  // dúvida técnica com a Sombra, teto com `libera_teto` ligada (a Sombra decide) e emenda com `julga_emendas` ligada
+  const itens = [duvidaAberta(1, 'qual biblioteca?', 'tecnica', ['a', 'b'], 'T3'), ...noTeto('T5', 10), EMENDA];
+  const configLote = { liberaTeto: true, julgaEmendas: true, autonomiaEntrega: true, base: 'main' }; // a do CLI: a Sombra decide o teto e a emenda
+  const s = projComFila(itens, { configLote } as Partial<Entrada>, { liberaTeto: true, julgaEmendas: true });
+  const fila = filaDoDiario(itens, { liberaTeto: true, julgaEmendas: true });
+  assert.deepEqual(fila.map((i) => i.responsavel).sort(), ['sombra', 'sombra', 'sombra'], 'a fila real: as 3 são da Sombra');
+  assert.equal(s.pergunta, null, 'a dúvida técnica não aparece ao dono');
+  assert.deepEqual((s as unknown as { fila: unknown }).fila, { orquestrador: 3, dono: 0 });
+  assert.equal(linhaFila(s), 'fila do orquestrador: 3 · só você decide: 0');
+});
+
+test('painel-sem-fila-igual: sem fila (ausente, vazia, torta) o estado e o desenho são os de antes, linha por linha', () => {
+  const itens = [...ciclo('T1', 1), nota(20, 'duvida', 'qual caminho seguir?', { opcoes: ['este', 'aquele'] })];
+  const sem = proj(P(...IDS), itens);
+  for (const fila of [[], null, 'torta', [null, 7, {}], [{ responsavel: 'ninguem' }]]) {
+    const com = proj(P(...IDS), itens, { fila } as unknown as Partial<Entrada>);
+    assert.deepEqual(com, sem, `fila ${JSON.stringify(fila)}`);
+    assert.deepEqual(cru(com), cru(sem));
+    assert.deepEqual(cru(com, { preset: 'executivo' }), cru(sem, { preset: 'executivo' }));
+  }
+  assert.doesNotMatch(texto(sem), /fila do orquestrador/);
+  assert.equal(Object.hasOwn(sem.pergunta as object, 'idade'), false, 'a pergunta sem `desde` não leva idade');
 });

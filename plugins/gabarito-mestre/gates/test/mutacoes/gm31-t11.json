@@ -10,7 +10,7 @@
  {
   "nome": "T11b_pergunta_sem_idade",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "idade: idadeDe(pergunta.desde, entrada.agoraMs)",
+  "de": "idade: idadeDe(primeira.desde, entrada.agoraMs)",
   "para": "idade: null",
   "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -21,6 +21,62 @@
   "de": "if (!podeTrabalhar(process.env)) return recusaSemPosse();",
   "para": "",
   "teste": "node --experimental-strip-types --test test/painel-medir.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11d_dono_contado_em_dobro",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "return n !== null && itens.some((i) => i.motivo === `decidir a emenda ${n}`);",
+  "para": "return false;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e_sem_item_na_fila_mostra_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (itensDaFila.length === 0) return null; // sem item na fila",
+  "para": "if (false) return null; // sem item na fila",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11f_dono_conta_na_fila_do_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const orquestrador = itensDaFila.filter((i) => i.responsavel !== 'dono').length;",
+  "para": "const orquestrador = itensDaFila.length;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11g_parou_conta_no_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "!(parar !== null && i.nivel === 'parar')",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11h_motivo_da_sombra_trocado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "fora_da_regra: 'a Sombra não achou a regra na spec',",
+  "para": "fora_da_regra: 'a Sombra não respondeu 2 vezes',",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11i_idade_em_horas_vira_dias",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`;",
+  "para": "return `há ${h} h`;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11k_cli_nao_passa_a_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "...(fila === undefined ? {} : { fila }),",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/painel-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

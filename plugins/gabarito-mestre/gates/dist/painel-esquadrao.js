@@ -75,6 +75,12 @@ const orcamentoHistorico = (w        )         => (w >= 72 ? 4 : w >= 60 ? 3 : w
 
 const PREFIXO = (ultimo         , larga         )         => (ultimo ? (larga ? '└─ ' : '└ ') : larga ? '├─ ' : '├ ');
 
+/** GM-31 T11: o motivo do item do dono que veio da Sombra (`motivo` do `ItemFila`); os outros (categoria do dono, comando que falhou) não dizem nada a mais. */
+const MOTIVO_DA_FILA                                   = Object.freeze({
+  fora_da_regra: 'a Sombra não achou a regra na spec',
+  sombra_falhou: 'a Sombra não respondeu 2 vezes',
+});
+
 export function renderEsquadrao(e              , o              )          {
   const w0 = o?.largura;
   if (typeof w0 !== 'number' || !Number.isFinite(w0) || Math.floor(w0) < 1) throw new RangeError(`largura inválida: ${String(w0)} (número finito ≥ 1)`);
@@ -783,7 +789,12 @@ export function renderBlocos(e              , o              )          {
   const q = e.pergunta;
   if (q !== null && q !== undefined && typeof q.texto === 'string') {
     const ops = (Array.isArray(q.opcoes) ? q.opcoes : []).map((x, i) => ` · ${i + 1} ${natural(x)}`).join('');
-    itensTopo.push({ texto: `${natural(q.texto)}${ops}`, tipo: 'item', peso: 1 });
+    // GM-31 T11 (REQ-FIL-1): a pergunta da fila diz há quanto tempo espera e, quando a Sombra a devolveu, por quê
+    const origem = q                                         ;
+    const quando = typeof origem.idade === 'string' ? natural(origem.idade) : '';
+    const porque = typeof origem.motivo === 'string' && Object.hasOwn(MOTIVO_DA_FILA, origem.motivo) ? MOTIVO_DA_FILA[origem.motivo] : '';
+    const nota = [quando, porque].filter((x) => x !== '').join(' · ');
+    itensTopo.push({ texto: `${natural(q.texto)}${ops}${nota === '' ? '' : ` (${nota})`}`, tipo: 'item', peso: 1 });
   }
   const mais = inteiroNaoNeg(e.perguntasMais) ?? 0;
   if (mais > 0) itensTopo.push({ texto: `mais ${mais} ${mais === 1 ? 'pergunta aberta' : 'perguntas abertas'}`, tipo: 'item', peso: mais });
@@ -795,6 +806,13 @@ export function renderBlocos(e              , o              )          {
       const resto = natural(m.slice('depende de você:'.length));
       itensTopo.push({ texto: `depende de você:${resto === '' ? '' : ` ${resto}`}`, cor: /nada$/.test(m) ? 'inactive' : 'warning', tipo: 'proprio', peso: 0 });
     } else itensTopo.push({ texto: `${natural(m)}${botoes(i.acoes)}`, tipo: 'item', peso: 1 });
+  }
+  // GM-31 T11 (REQ-FIL-1): a fila do orquestrador e o que só o dono decide, numa linha de situação depois dos itens (peso 0: não é item); só com soma > 0
+  const f = (e                                                         ).fila;
+  const nOrq = inteiroNaoNeg(f?.orquestrador);
+  const nDono = inteiroNaoNeg(f?.dono);
+  if (f !== null && typeof f === 'object' && nOrq !== null && nDono !== null && nOrq + nDono > 0) {
+    itensTopo.push({ texto: `fila do orquestrador: ${f.orquestrador} · só você decide: ${f.dono}`, cor: 'inactive', tipo: 'proprio', peso: 0 });
   }
   const nItens = itensTopo.reduce((n, x) => n + (x.tipo === 'item' ? x.peso : 0), 0);
   // O rótulo `◆ DEPENDE DE VOCÊ  N itens` do E4 é desenho, não item: com pouca altura é o 1º a sair e o 1º item passa a começar por `◆`

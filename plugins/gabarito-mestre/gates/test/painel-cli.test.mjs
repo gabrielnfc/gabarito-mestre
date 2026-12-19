@@ -1952,3 +1952,51 @@ describe('agente fantasma (GM-20)', { timeout: 120_000 }, () => {
     assert.equal(com.plano.tasks.find((t) => t.id === 'T1').glifo, '●');
   });
 });
+
+// ---- GM-31 T11 (REQ-FIL-1): o CLI passa a fila do orquestrador ao painel (`filaDaRaiz`, a conta do `proxima`); Mutações: test/mutacoes/gm31-t11.json ----
+describe('fila do orquestrador no painel (GM-31 T11)', () => {
+  const DUVIDA_DONO = ['duvida.aberta', { texto: 'pagar o plano maior?', categoria: 'custo', opcoes: ['sim (recomendado)', 'não'] }];
+  const DUVIDA_SOMBRA = ['duvida.aberta', { texto: 'qual biblioteca de datas?', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T1' }];
+  const texto = (m, args = [], io = {}) => { const s = []; assert.equal(main(['texto', ...args], m.repo, IO({ saida: (t) => s.push(t), ...io })), 0); return s.join(''); };
+
+  test('painel-cli-fila: as duas contagens, a idade da pergunta pelo relógio injetado e a linha, nos dois presets', () => {
+    const m = montar({ ...comEventos([DUVIDA_DONO, DUVIDA_SOMBRA]) });
+    const e = estado(m).estado;
+    // dono: a pergunta (custo) e a spec ainda sem aprovação, que é item do "depende de você"; orquestrador: a dúvida técnica, com a Sombra
+    assert.deepEqual(e.fila, { orquestrador: 1, dono: 2 });
+    assert.ok(e.depende.some((i) => i.motivo === 'spec aguardando aprovação'));
+    assert.equal(e.pergunta.texto, 'pagar o plano maior?');
+    // a dúvida foi gravada às 12:00:01 UTC e o relógio injetado é 15:00:00
+    assert.equal(e.pergunta.idade, 'há 2 h');
+    assert.equal(estado(m, { agoraMs: AGORA + 22 * 3_600_000 }).estado.pergunta.idade, 'há 1 d');
+    for (const preset of ['esquadrao', 'executivo']) {
+      const t = texto(m, ['--preset', preset]);
+      assert.match(t, /^fila do orquestrador: 1 · só você decide: 2$/m, preset);
+      assert.match(t, /^ {2}pagar o plano maior\? · 1 sim \(recomendado\) · 2 não \(há 2 h\)$/m, preset);
+      assert.doesNotMatch(t, /qual biblioteca/, 'a dúvida técnica é da Sombra: não vai ao dono');
+    }
+    // o texto lê o relógio da execução (`agoraMs` único): 10 min depois a pergunta tem 3 h
+    assert.match(texto(m, [], { agoraMs: AGORA + 10 * 60_000 }), /2 não \(há 3 h\)$/m);
+  });
+
+  test('painel-cli-sem-fila-igual: sem item na fila o estado não leva o campo e o texto não tem a linha, ainda com pergunta antiga e item do dono', () => {
+    const vazio = montar({});
+    assert.equal(Object.hasOwn(estado(vazio).estado, 'fila'), false);
+    assert.doesNotMatch(texto(vazio), /fila do orquestrador/);
+    // pendência do dono: é item do "depende de você", mas não é item da fila ⇒ o painel é o de antes
+    const comItem = montar({ ...comEventos([['nota', { tipo: 'pendencia', texto: 'assinar o contrato do fornecedor' }, { agente: 'dono' }]]) });
+    const e = estado(comItem).estado;
+    assert.match(e.depende.map((i) => i.motivo).join('|'), /assinar o contrato do fornecedor/);
+    assert.equal(Object.hasOwn(e, 'fila'), false);
+    assert.doesNotMatch(texto(comItem), /fila do orquestrador|\(há /);
+  });
+
+  test('painel-cli-fila-so-le: ler o painel com a fila não grava nada em .harness', () => {
+    const m = montar({ ...comEventos([DUVIDA_DONO, DUVIDA_SOMBRA]) });
+    const bytes = () => Object.fromEntries(readdirSync(m.dir).sort().map((n) => [n, statSync(join(m.dir, n)).isFile() ? readFileSync(join(m.dir, n), 'utf8') : '']));
+    const contexto = join(m.repo, '.harness', 'contexto');
+    const antes = [bytes(), existsSync(contexto) ? readdirSync(contexto) : null];
+    estado(m); texto(m);
+    assert.deepEqual([bytes(), existsSync(contexto) ? readdirSync(contexto) : null], antes);
+  });
+});
