@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+// Falso `claude` da GM-31 (T4): NUNCA abre sessão real. Estado em FAKE_CLAUDE_DIR (obrigatório); sem ele, aborta.
+//   modo (arquivo `modo`): normal | nao_confiada | sem_hook | duplicada | failed | fantasma (rc 0 e id, mas nenhuma entrada)
+//   stop (arquivo `stop`): normal (o processo morre FAKE_STOP_MS depois, padrão 700) | nunca (a entrada para e o processo segue vivo)
+//   agents (arquivo `agents`): ok | rc1 | lixo
+//   bgfim (arquivo `bgfim`): normal | rc3 (abre a sessão e sai com rc 3) | rc3_nome (abre e sai com rc 3 repetindo o nome da sessão no stderr) | rc3_nao_confiada (abre e sai com rc 3 dizendo "not trusted") | trava (abre a sessão e não sai: o chamador estoura o tempo)
+//   modo recusa_generica: rc 3 sem abrir nada e sem falar de confiança; modo recusa_trust_no_texto: rc 3 sem abrir nada, com a palavra "trust" fora da recusa de confiança
+// Cada chamada registra {argv, cwd, cfg} em argv.jsonl (`cfg` = CLAUDE_CONFIG_DIR do ambiente, ou null se ausente). `--bg` recusa a instrução logo depois de `--mcp-config <arq>` (a sessão fica `failed` com rc 0 e id).
+// A "sessão" é um processo node deste mesmo arquivo (`__sessao`), com teto de vida; o hook de início é simulado por `tomarOuRenovarPosse` de dist/vaga.js.
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+const dir = process.env.FAKE_CLAUDE_DIR;
+if (!dir || !dir.startsWith('/')) { process.stderr.write('claude falso: FAKE_CLAUDE_DIR ausente\n'); process.exit(97); }
+const lerTxt = (n, padrao) => { try { return readFileSync(`${dir}/${n}`, 'utf8').trim(); } catch { return padrao; } };
+const lerSessoes = () => { try { return JSON.parse(readFileSync(`${dir}/sessoes.json`, 'utf8')); } catch { return []; } };
+const gravarSessoes = (l) => writeFileSync(`${dir}/sessoes.json`, JSON.stringify(l));
+const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const argv = process.argv.slice(2);
+
+if (argv[0] === '__sessao') {
+  // processo da "sessão": faz o papel do hook de início e fica ocioso até morrer (teto de vida)
+  const entradaId = argv[1];
+  const ttl = Number(process.env.FAKE_TTL_MS ?? 90000);
+  setTimeout(() => process.exit(0), ttl);
+  const s = lerSessoes().find((x) => x.id === entradaId);
+  if (s !== undefined && argv[2] === 'hook') {
+    const cfg = JSON.parse(readFileSync(s.settings, 'utf8'));
+    const { tomarOuRenovarPosse } = await import(pathToFileURL(process.env.FAKE_VAGA_JS).href);
+    const r = tomarOuRenovarPosse({ env: { ...cfg.env, GABARITO_ESTADO_DIR: process.env.GABARITO_ESTADO_DIR }, sessao: s.sessionId, origem: 'startup', pid: process.pid });
+    appendFileSync(`${dir}/hook.jsonl`, `${JSON.stringify({ id: s.id, ...r })}\n`);
+  }
+  setInterval(() => {}, 1000);
+} else if (argv[0] === '__matar') {
+  setTimeout(() => { try { process.kill(Number(argv[1]), 'SIGTERM'); } catch { /* já morreu */ } process.exit(0); }, Number(argv[2]));
+} else {
+  appendFileSync(`${dir}/argv.jsonl`, `${JSON.stringify({ argv, cwd: process.cwd(), cfg: process.env.CLAUDE_CONFIG_DIR ?? null })}\n`);
+  if (argv[0] === 'agents') {
+    const modoAgents = lerTxt('agents', 'ok');
+    if (modoAgents === 'rc1') { process.stderr.write('erro\n'); process.exit(1); }
+    if (modoAgents === 'lixo') { process.stdout.write('nao e json'); process.exit(0); }
+    const todas = argv.includes('--all');
+    const saida = [];
+    for (const s of lerSessoes()) {
+      const base = { id: s.id, cwd: s.cwd, kind: 'bg', startedAt: s.startedAt, sessionId: s.sessionId, name: s.name };
+      if (s.falhou) { saida.push({ ...base, state: 'failed' }); continue; }
+      if (s.parada) { if (todas) saida.push({ ...base, state: 'done' }); continue; }
+      saida.push({ ...base, state: 'done', status: 'idle', pid: s.pid });
+    }
+    process.stdout.write(JSON.stringify(saida));
+  } else if (argv[0] === 'stop') {
+    const lista = lerSessoes();
+    const s = lista.find((x) => x.id === argv[1]);
+    if (s === undefined) { process.stderr.write('sem sessão\n'); process.exit(1); }
+    s.parada = true;
+    gravarSessoes(lista);
+    if (lerTxt('stop', 'normal') !== 'nunca' && s.pid) {
+      spawn(process.execPath, [process.argv[1], '__matar', String(s.pid), process.env.FAKE_STOP_MS ?? '700'], { detached: true, stdio: 'ignore' }).unref();
+    }
+    process.stdout.write('stopped\n');
+  } else if (argv.includes('--bg')) {
+    const modo = lerTxt('modo', 'normal');
+    if (modo === 'nao_confiada') { process.stderr.write('Workspace not trusted: open this folder once and accept\n'); process.exit(1); }
+    if (modo === 'recusa_trust_no_texto') { process.stderr.write('trust score invalido\n'); process.exit(3); }
+    if (modo === 'recusa_generica') { process.stderr.write('erro interno\n'); process.exit(3); }
+    const nome = argv[argv.indexOf('--name') + 1];
+    const settings = argv[argv.indexOf('--settings') + 1];
+    const im = argv.indexOf('--mcp-config');
+    const quebrada = im >= 0 && argv[im + 2] !== undefined && !argv[im + 2].startsWith('--');
+    if (modo === 'fantasma') { process.stdout.write('fantasma0\n'); process.exit(0); }
+    const lista = lerSessoes();
+    const novas = [];
+    const quantas = modo === 'duplicada' ? 3 : 1;
+    for (let i = 0; i < quantas; i++) {
+      const sessionId = randomUUID();
+      const e = { id: sessionId.slice(0, 8), sessionId, name: nome, cwd: i === 2 ? '/outra-pasta' : process.cwd(), startedAt: Date.now(), settings };
+      if (modo === 'failed' || quebrada) e.falhou = true;
+      else {
+        const p = spawn(process.execPath, [process.argv[1], '__sessao', e.id, modo === 'sem_hook' || i === 2 ? 'ocioso' : 'hook'], { detached: true, stdio: 'ignore', env: process.env });
+        p.unref();
+        e.pid = p.pid;
+      }
+      novas.push(e);
+    }
+    gravarSessoes([...lista, ...novas]);
+    process.stdout.write(`${novas[0].id}\n`);
+    const fim = lerTxt('bgfim', 'normal');
+    if (fim === 'rc3') process.exit(3);
+    if (fim === 'rc3_nome') { process.stderr.write(`abri ${nome}\n`); process.exit(3); }
+    if (fim === 'rc3_nao_confiada') { process.stderr.write('Workspace not trusted\n'); process.exit(3); }
+    if (fim === 'trava') setInterval(() => {}, 1000);
+  } else {
+    process.stderr.write('claude falso: subcomando não suportado\n');
+    process.exit(2);
+  }
+}

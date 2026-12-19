@@ -19,7 +19,7 @@
  */
 import { proximaAcao, TIPOS_DE_TASK } from '../gates/dist/loop.js';
 import { pendenciasAprendizado } from '../gates/dist/pendencias.js';
-import * as nucleo from '../gates/dist/loop.js'; // `nucleo.TIPOS_DE_PROGRESSO`: fonte única da lista (lida só em marcarPousoPendente)
+import * as nucleo from '../gates/dist/loop.js'; // `nucleo.linhasDeProgresso`: a contagem única do Stop e do mod, com a fila (GM-31 T3; lida só em marcarPousoPendente)
 import {
   analisarFronteira, codigoPonte, contextoDaDecisao, dadosMedicao, ehMensagemDoDono, ehRevisor, jaParou, lerX, marcaDeProgresso, negaDespacho, pendenciasQueBarram, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
   pedidoDeClear, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe,
@@ -69,7 +69,7 @@ function novaConversa(id, limpa) {
 
 const SOMBRA_TIPO_RE = /(^|:)gabarito-sombra$/i; // o mesmo `subagent_type` que a guarda reconhece (guarda.ts)
 const ehSombra = (tipo) => typeof tipo === 'string' && SOMBRA_TIPO_RE.test(tipo);
-const ehProxima = (comando) => typeof comando === 'string' && /loop\.mjs["']?\s+proxima(\s|$)/.test(comando); // o subcomando, não a palavra num texto (`decidido --texto "a proxima fase"`)
+const ehProxima = (comando) => typeof comando === 'string' && /loop\.mjs["']?\s+proxima(?=[\s;|&)]|$)/.test(comando); // o subcomando (com espaço, `;`, `|`, `&` ou `)` depois), não a palavra num texto (`decidido --texto "a proxima fase"`)
 const numeroOuNulo = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const contaTasks = (eventos) => (Array.isArray(eventos) ? eventos.filter((e) => TIPOS_DE_TASK.includes(e?.tipo)).length : 0);
 
@@ -185,6 +185,22 @@ async function ponte($, pedido) {
 }
 
 /**
+ * GM-31 T10 (REQ-SES-1): a marca de pouso interrompido (`pouso:<pasta da entrega>` no store) de uma sessão que morreu no meio do /clear. O `session.start` a confere, mas numa vaga a ponte pode responder
+ * `recusada` antes de a posse existir (a op `dir` não identifica a entrega) e a marca ficaria presa, negando o despacho (`POUSANDO`). `marcaPendente` fica ligado desde o `session.start` e desliga na 1ª leitura identificada:
+ * a limpeza roda uma vez só por conversa, nunca em cima do pouso de agora (que só começa depois de uma leitura identificada).
+ */
+let marcaPendente = false;
+async function limparMarcaDoPouso($, c) {
+  try {
+    const v = await $.store.get(chaveDe(c.dir));
+    if (v === undefined) return;
+    await $.store.delete(chaveDe(c.dir));
+    const estado = typeof v?.estado === 'string' ? v.estado : 'desconhecido';
+    await avisar($, `gabarito: a sessão anterior parou no meio do pouso (${estado}). Estado voltou a ocioso; nenhum /clear será repetido. Retome pelo diário.`);
+  } catch { /* sem store: o pouso também não acontece */ }
+}
+
+/**
  * Raiz PRINCIPAL e pasta da entrega, resolvidas a CADA disparo pela ponte (GM-14 T30, FIEL-1: `--git-common-dir`, `idDaBranch` com 2º fato ou
  * `dono.resposta` da sessão; nunca o estado do painel). `{ c, falha }`: `c` com a entrega; `c: null, falha: null` quando não há repositório ou a
  * entrega não se identifica (lida sem falha: sem loop, sem negação, sem pouso, sem `dono.mensagem`); `falha` com a causa quando não deu para ler.
@@ -197,7 +213,11 @@ async function lerContexto($) {
   try { sessao = await $.session.id(); } catch { sessao = undefined; }
   const r = await ponte($, { op: 'dir', cwd, ...(typeof sessao === 'string' ? { sessao } : {}) });
   if (r.ok === true && r.identificada === false && typeof r.raiz === 'string') return { c: null, falha: null };
-  if (r.ok === true && r.identificada === true && typeof r.dir === 'string' && typeof r.raiz === 'string') return { c: { cwd, raiz: r.raiz, dir: r.dir }, falha: null };
+  if (r.ok === true && r.identificada === true && typeof r.dir === 'string' && typeof r.raiz === 'string') {
+    const c = { cwd, raiz: r.raiz, dir: r.dir };
+    if (marcaPendente) { marcaPendente = false; await limparMarcaDoPouso($, c); } // GM-31 T10: a 1ª leitura identificada da conversa confere a marca que o `session.start` não pôde ver
+    return { c, falha: null };
+  }
   let repo;
   try { repo = await $.session.repo(); } catch { return { c: null, falha: 'ponte do diário falhou' }; }
   return repo === null || repo === undefined ? { c: null, falha: null } : { c: null, falha: typeof r.erro === 'string' ? r.erro : 'ponte do diário falhou' };
@@ -441,7 +461,7 @@ async function configDoContexto($, cwd, raiz) {
 async function avisarUmaVez($, texto) {
   if (avisadosDoContexto.has(texto)) return;
   avisadosDoContexto.add(texto);
-  await avisar($, `gabarito: ${texto}`);
+  await avisar($, /^gabarito:/.test(texto) ? texto : `gabarito: ${texto}`); // GM-31 T10: texto que já abre com o prefixo não ganha outro
 }
 
 /**
@@ -698,6 +718,7 @@ async function baseAltaDeixaPousar($, c, r) {
 
 /** A ação que a regra do `loop.mjs` (`acaoDoContexto`) dá com a base alta repetida (a MESMA do `proxima`, do `iniciar` e do Stop), pelo processo node. Falha de qualquer parte ⇒ `{acao: null, causa}`. */
 async function acaoDaBaseAltaRepetida($, c, r) {
+  if (r.regraDaBaseAlta !== undefined) return r.regraDaBaseAlta; // 1 processo por decisão: o gate, o texto da negação e o pouso leem a mesma resposta
   const q = r.semTeto === null ? null : consultarRegraBaseAlta({ pluginRoot: $.plugin.root, acao: { tipo: 'pousar' }, semTeto: r.semTeto, baseAlta: r.baseAlta, config: r.config });
   let v = null;
   let causa = q === null ? 'a ação do núcleo sem a leitura no limite não foi calculada' : 'o processo que lê gates/scripts/loop.mjs falhou';
@@ -707,8 +728,8 @@ async function acaoDaBaseAltaRepetida($, c, r) {
       if (p.exitCode === 0) v = JSON.parse(p.stdout);
     } catch { /* a causa acima fica */ }
   }
-  if (v?.ok !== true || typeof v.acao?.tipo !== 'string') return { acao: null, causa };
-  return { acao: v.acao, causa: '' };
+  r.regraDaBaseAlta = v?.ok !== true || typeof v.acao?.tipo !== 'string' ? { acao: null, causa } : { acao: v.acao, causa: '' };
+  return r.regraDaBaseAlta;
 }
 
 /**
@@ -716,12 +737,42 @@ async function acaoDaBaseAltaRepetida($, c, r) {
  * fronteira, não nega o Agent que o `proxima` manda despachar: o revisor passa sempre (termina o que está em andamento) e o resto só quando a regra manda despachar (correção); task nova (`parar contexto_base_alto`) segue negada.
  * Base < limite ou a regra que não carrega: nada muda (o pouso pendente nega, como sempre).
  */
-async function agenteLivreComBaseAltaRepetida($, c, r, revisor) {
+async function agenteLivreComBaseAltaRepetida($, c, r, revisor, sombra = false) {
   if (r.baseAlta?.situacao !== 'parar') return false;
   const { acao } = await acaoDaBaseAltaRepetida($, c, r);
   if (acao === null || acao.tipo === 'pousar') return false;
-  return revisor || acao.tipo === 'despachar';
+  // MINOR da GM-26: o despachar da regra pode trazer só o revisor; o implementador só passa com item `correcao` (task nova segue esperando)
+  if (!sombra && !revisor && acao.tipo === 'despachar' && !(acao.itens ?? []).some((i) => i?.papel === 'correcao')) return false;
+  return sombra || revisor || acao.tipo === 'despachar'; // a Sombra (GM-31 T10) passa sempre que a regra não manda pousar: nenhum pouso vem antes da pergunta
 }
+
+/**
+ * GM-31 T10 (REQ-FIL-1, spec:166): o Agent da Sombra passa acima do limite de contexto só quando não há pouso possível: nenhum pouso desta fronteira por limpar (`pousoPendente`) e a ação do núcleo não é `pousar`, `esperar`, `retomar` nem `aprender`
+ * (a pendência de aprendizado barra, e fechada ela o pouso vem; o pouso com a conversa do dono só existe com a ação `aprender`, que já nega aqui). Ação ausente (porta fechada, diário ilegível, núcleo sem resposta) é negada. Quem chega a este gate
+ * por aqui, acima do limite e sem base alta repetida, é `despachar` e `parar` (o núcleo manda `integrar` e `concluir` sem negar o Agent: `negaDespacho`, pouso.ts:66); a base alta repetida passa por `agenteLivreComBaseAltaRepetida`.
+ * Quem chama confere a pendência de aprendizado e o diário (`negaPorPendencia`) antes de soltar a Sombra. A pergunta que a Sombra ia responder não se perde: o item volta em `resolver` depois do pouso.
+ */
+function sombraPassa(r) {
+  if (r.pousoPendente || r.acao === null) return false;
+  const tipo = r.acao.tipo;
+  return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';
+}
+
+const TEXTO_SOMBRA_VOLTA = ' A pergunta à Sombra volta em `resolver` depois do /clear.';
+const TEXTO_SOMBRA_VOLTA_SEM_CLEAR = ' A pergunta à Sombra volta em `resolver` quando a base alta se resolver.';
+/** A negação do Agent; a da Sombra diz para onde a pergunta vai (`semClear`: o mod não vai limpar de novo, então não promete o /clear). */
+const negacao = (texto, sombra, semClear) => ({ deny: texto + (!sombra ? '' : semClear ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA) });
+
+/**
+ * GM-31 T10 (MINOR da GM-26): com a base alta repetida e a regra do `loop.mjs` não mandando pousar (ou não carregando), o mod não limpa de novo: a negação não pode prometer o /clear. Só vale onde o texto
+ * falaria em pouso: a ação `pousar` ou o pouso desta fronteira por limpar.
+ */
+async function semPousoPorBaseAlta($, c, r) {
+  if (r.baseAlta?.situacao !== 'parar') return false;
+  const { acao } = await acaoDaBaseAltaRepetida($, c, r);
+  return acao === null || acao.tipo !== 'pousar';
+}
+const textoBaseAltaSemClear = (r) => `pouso: contexto em ${r.percent}% (X=${r.x}%), a conversa seguinte repetiu a base alta (${r.baseAlta.base} tokens, limite ${r.baseAlta.limite}): o mod não limpa de novo e nenhuma task nova sai até reduzir a base ou subir o limite. Não tente de novo: encerre o turno.`;
 
 /** A decisão do fim de turno e da vigia, a mesma. `true` quando um pouso foi agendado (o `ocupado` fica preso até ele terminar). */
 async function decidir($, c, r) {
@@ -885,7 +936,7 @@ async function aoChamarProxima($) {
   if (c === null) return;
   const l = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
   await atualizarConversa($, l.ok === true && Array.isArray(l.eventos) ? l.eventos : null);
-  if (!conversa.aguardando) return;
+  if (!conversa.aguardando) { await publicarLeitura($); return; } // GM-31 T10 (REQ-SES-1): a leitura vence em 120 s; todo `proxima` do orquestrador a regrava, não só o do 1o turno
   conversa.viuProxima = true;
   if (conversa.tasksAntes === null && l.ok === true && Array.isArray(l.eventos)) conversa.tasksAntes = contaTasks(l.eventos);
   await publicarLeitura($);
@@ -922,11 +973,9 @@ async function medirOrquestrador($, e) {
  */
 async function marcarPousoPendente($, c, eventos) {
   try {
-    // Fonte única com o Stop (gates/src/loop.ts). Lista ausente ou vazia: não grava (contagem falsa liberaria parada indevida); o deny segue.
-    const tipos = nucleo.TIPOS_DE_PROGRESSO;
-    if (!Array.isArray(tipos) || tipos.length === 0) return;
+    // Fonte única com o Stop (gates/src/fila.ts): a lista de progresso mais o que a fila move. Função ausente ou que lança: o `catch` abaixo não grava (contagem falsa liberaria parada indevida); o deny segue.
     const entrega = c.dir.split('/').filter(Boolean).at(-1);
-    const linhas = eventos.filter((ev) => tipos.includes(ev?.tipo)).length;
+    const linhas = nucleo.linhasDeProgresso(eventos);
     await $.fs.write(`${c.raiz}/.harness/pouso-pendente.json`, JSON.stringify({ entrega, linhas }) + '\n');
   } catch { /* o deny segue */ }
 }
@@ -1084,6 +1133,7 @@ export const register = (on) => {
   on('session.start', async ($, e, next) => {
     interativo = e.isInteractive === true;
     avisadosDoContexto.clear();
+    marcaPendente = true; // GM-31 T10: a marca do pouso interrompido é conferida na 1ª leitura identificada (agora, ou no turno em que a posse da vaga existir)
     // GM-26 T7 (F40, F45): `context.tokens` AUSENTE no início = conversa sem anterior (nova ou depois do /clear): ela espera a base. `tokens` preenchido = retomada ou recarga do módulo: nunca limpa.
     try {
       const tokensNoInicio = (await usoAtual($)).tokens;
@@ -1096,17 +1146,7 @@ export const register = (on) => {
         name: 'gabarito', description: 'Painel, pausa e retomada do loop', argumentHint: 'painel …|pausar|retomar', immediate: true,
       });
     } catch { /* sem comando: o caminho sem mod (/<plugin>:gabarito) segue valendo */ }
-    try {
-      const c = await contexto($);
-      if (c !== null) {
-        const v = await $.store.get(chaveDe(c.dir));
-        if (v !== undefined) {
-          await $.store.delete(chaveDe(c.dir));
-          const estado = typeof v?.estado === 'string' ? v.estado : 'desconhecido';
-          await avisar($, `gabarito: a sessão anterior parou no meio do pouso (${estado}). Estado voltou a ocioso; nenhum /clear será repetido. Retome pelo diário.`);
-        }
-      }
-    } catch { /* sem store: o pouso também não acontece */ }
+    try { await contexto($); } catch { /* sem leitura: a marca é conferida na próxima leitura identificada */ }
     return next(e);
   });
 
@@ -1170,23 +1210,29 @@ export const register = (on) => {
           if (ehSombra(e.subagent_type)) return; // a Sombra negada (pergunta de regra de negócio) nunca fez `task.iniciada`: nenhuma task a reabrir, e a hora da última negação não anda (GM-26 T7)
           try { negadoAte = new Date().toISOString(); } catch { negadoAte = null; } // parede: o diário grava `new Date()`, o `$.clock` dos testes não
         };
+        // GM-31 T10 (REQ-FIL-1, decisão da Sombra): a Sombra que passaria acima do limite só passa sem pendência que barre e com o diário válido (spec GM-14:94, pouso.ts:64): a mesma checagem do ramo da base alta repetida e do abaixo do limite
+        if (ehSombra(e.subagent_type) && sombraPassa(r)) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); return { deny: motivo }; } }
+        if (ehSombra(e.subagent_type) && sombraPassa(r)) return next(e); // GM-31 T10 (REQ-FIL-1): sem pouso possível a Sombra passa, acima do limite também
+        const sombra = ehSombra(e.subagent_type);
         // T53 (52 b, 53 d, I1): depois do pouso desta fronteira, esta sessão ainda em X ou acima (a PRÓPRIA leitura) nega todo Agent, o revisor também, com 0 ou mais vivos
         // review final (REQ-POU-1 spec:142): a mesma regra vale com o veredito posterior ao pouso (fronteira nova) ou sem `sessao.pouso` na fronteira: `r.negar` (leitura >= X) sem `pousoPendente`
-        if ((r.pousoPendente || r.negar) && await agenteLivreComBaseAltaRepetida($, c, r, revisor)) {
+        if ((r.pousoPendente || r.negar) && await agenteLivreComBaseAltaRepetida($, c, r, revisor, sombra)) {
           // emenda 12: a base alta repetida >= limite não esconde revisão nem correção atrás do pouso já gravado; a pendência de aprendizado ainda vale para o que não é revisor
           if (!revisor) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); return { deny: motivo }; } }
           return next(e);
         }
         if (r.pousoPendente) {
           negou();
-          return { deny: `pouso: contexto em ${r.percent}% (X=${r.x}%), aguardando o /clear do pouso. Nenhum despacho novo, nem revisor. Não tente de novo: encerre o turno.` };
+          const sem = await semPousoPorBaseAlta($, c, r);
+          return negacao(sem ? textoBaseAltaSemClear(r) : `pouso: contexto em ${r.percent}% (X=${r.x}%), aguardando o /clear do pouso. Nenhum despacho novo, nem revisor. Não tente de novo: encerre o turno.`, sombra, sem);
         }
         if (revisor) return next(e); // fora do pouso pendente o revisor passa como sempre
         if (r.negar) {
           negou();
           if (r.acao?.tipo === 'pousar' && r.mundo !== null) await marcarPousoPendente($, c, r.mundo.eventos);
           if (r.acao?.tipo === 'aprender' && pendenciasQueBarram(r.acao.pendencias).length > 0) return { deny: textoPendencia(pendenciasQueBarram(r.acao.pendencias)) }; // texto único: nunca `aprender` cru nem "encerre o turno"
-          return { deny: `pouso: contexto em ${r.percent}% (X=${r.x}%), ${descrever(r)}. Sem despacho novo; só o revisor passa. Não tente de novo: encerre o turno.` };
+          const sem = r.acao?.tipo === 'pousar' && await semPousoPorBaseAlta($, c, r);
+          return negacao(sem ? textoBaseAltaSemClear(r) : `pouso: contexto em ${r.percent}% (X=${r.x}%), ${descrever(r)}. Sem despacho novo; só o revisor passa. Não tente de novo: encerre o turno.`, sombra, sem);
         }
         if (r.porta.despacho === 'permitir') {
           const motivo = await negaPorPendencia($, c);

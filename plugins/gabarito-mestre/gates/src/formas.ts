@@ -23,6 +23,8 @@ export const TIPOS_EVENTO: readonly TipoEvento[] = Object.freeze([
   'task.fora', 'entrega.encerrada', 'entrega.reaberta', 'guarda.autonomia_usada',
   'task.herdada', 'pr.parcial', 'task.bloqueada',
   'conversa.decidida', 'despacho.negado', 'contexto.base_alta',
+  'duvida.aberta', 'duvida.recategorizada', 'fila.consultada', 'fila.resolvida', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto',
+  'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
 ] as const satisfies readonly TipoEvento[]);
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
@@ -68,6 +70,16 @@ const ESTADOS_PR: readonly string[] = ['aberto', 'mergeado', 'fechado'];
 export const VIAS_PR: readonly string[] = ['head', 'titulo'];
 /** GM-18 (DS1): o `via` de `entrega.encerrada` acrescenta `dono` (comando humano); `fato.medido pr` segue só com `VIAS_PR`. */
 export const VIAS_ENCERRAMENTO: readonly string[] = [...VIAS_PR, 'dono'];
+/** GM-31 T1 (REQ-FIL-1, D4): as categorias de uma dúvida; `tecnica` vai à Sombra, o resto ao dono; as 2 últimas só o sistema as grava (teto esgotado, comando que falhou 2 vezes). */
+export const CATEGORIAS: readonly string[] = Object.freeze(['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou']);
+/** GM-31 T1: id de item da fila, `<sessao>:<seq>` (a dúvida é a do evento; a emenda é `emendas:<seq>`). */
+export const ITEM_RE: RegExp = /^[A-Za-z0-9._-]{1,128}:[1-9]\d{0,14}$/;
+/** GM-31 T1 (REQ-SES-1): apelido da vaga, vira nome de arquivo na pasta de estado: nunca caminho. */
+export const APELIDO_RE: RegExp = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** GM-31 T1: o `subagent_type` da Sombra, com ou sem prefixo de plugin (a mesma regex da guarda, `guarda.ts`, e do mod, `mod/gabarito.mjs`; as duas cópias passam a importar esta). */
+export const SOMBRA_TIPO_RE: RegExp = /(^|:)gabarito-sombra$/i;
+/** GM-31 T1: o julgamento de uma emenda que a Sombra registra no `decisao.sombra`; o comando sai deste campo, nunca do texto da resposta. */
+export const JULGAMENTOS: readonly string[] = Object.freeze(['aprovar', 'rejeitar']);
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const MOTIVO_FORA_MAX = 160;
 const CONFIRMACAO_FONTE_RE = /^(.+):([1-9]\d{0,8})$/;
@@ -213,9 +225,15 @@ const decisaoSombra: Regra = (o) => {
   // GM-14 T36 (FIEL-15, furo 3): `libera` opcional; só `true` explícito libera o teto (ausente ou `false` nunca).
   const libera = campo(o, 'libera');
   const liberaErro = libera === undefined || typeof libera === 'boolean' ? null : 'campo `libera` inválido: esperado booleano';
+  // GM-31 T1 (REQ-FIL-1): `julgamento` (a decisão da emenda, nunca deduzida do texto) e `categoria_errada` (a dúvida não é do dono), ambos opcionais; a 2.7.1 lê o evento e os ignora
+  const julgamento = campo(o, 'julgamento');
+  let julgamentoErro: string | null = null;
+  if (julgamento !== undefined && !JULGAMENTOS.includes(julgamento as string)) julgamentoErro = `campo \`julgamento\` inválido: esperado um de ${JULGAMENTOS.join(' | ')}`;
+  const categoriaErrada = campo(o, 'categoria_errada');
+  const categoriaErradaErro = categoriaErrada === undefined || typeof categoriaErrada === 'boolean' ? null : 'campo `categoria_errada` inválido: esperado booleano';
   const base = primeiro(
     exigirHash(o), exigirReqOuTask(o), respostaErro, exigirTexto(o, 'arquivo'), exigirBooleano(o, 'pergunta_enviesada'),
-    fontesErro, medicaoErro, substErro, foraErro, emendaErro, liberaErro,
+    fontesErro, medicaoErro, substErro, foraErro, emendaErro, liberaErro, julgamentoErro, categoriaErradaErro,
   );
   if (base !== null) return base;
   // GM-23 T6 (REQ-EME-1, S3): `emenda_seq` ausente vale na forma; com proposta aberta na âncora quem exige é o `registrar` (sombra.mjs), que lê o diário
@@ -240,6 +258,8 @@ function quando(o: Obj, nome = 'quando'): string | null {
 const refEvento = (v: unknown): boolean => ehObjeto(v) && typeof campo(v, 'sessao') === 'string' && SESSAO_RE.test(campo(v, 'sessao') as string) && inteiroPositivo(campo(v, 'seq'));
 const contar = (t: string): number => [...t].length;
 const temControle = (t: string): boolean => [...t].some((ch) => { const c = ch.codePointAt(0) as number; return c < 0x20 || c === 0x7f; });
+/** GM-31 T1: controle e também as quebras de linha Unicode (U+0080 a U+009F, U+2028, U+2029) que o `temControle` antigo deixa passar; só os textos novos e a gravação da conversa decidida a usam. */
+const temControleUnicode = (t: string): boolean => temControle(t) || /[\u0080-\u009f\u2028\u2029]/.test(t);
 
 /** Caminho relativo que fica na árvore: sem `..`, nunca absoluto, nunca barra invertida nem letra de unidade, sem controle. */
 function caminhoRelativo(f: unknown): f is string {
@@ -506,6 +526,96 @@ const contextoBaseAlta: Regra = (o) => primeiro(
   inteiroPos(o, 'base'), inteiroPos(o, 'limite'), inteiroPos(o, 'janela'),
 );
 
+// ── GM-31 T1 (REQ-FIL-1, REQ-SES-1, REQ-TOK-1): fila, vaga e pico do subagent ──────────────────────────────────────────────────
+
+const TEXTO_UNICODE = 'texto não vazio de 1 linha, sem quebra de linha Unicode';
+/** Como `textoLinha`, mais as quebras Unicode: os textos novos nunca levam U+0080 a U+009F, U+2028 nem U+2029. */
+function textoLinhaNovo(o: Obj, nome: string, max: number): string | null {
+  const v = campo(o, nome);
+  if (v === undefined) return obrigatorio(nome);
+  if (typeof v !== 'string' || v.trim() === '' || temControleUnicode(v)) return `campo \`${nome}\` inválido: esperado ${TEXTO_UNICODE}`;
+  const n = contar(v);
+  return n > max ? `campo \`${nome}\` inválido: ${n} caracteres, máximo ${max}` : null;
+}
+
+function exigirPadrao(o: Obj, nome: string, re: RegExp, esperado: string): string | null {
+  const v = campo(o, nome);
+  if (v === undefined) return obrigatorio(nome);
+  return typeof v === 'string' && re.test(v) ? null : `campo \`${nome}\` inválido: esperado ${esperado}`;
+}
+const exigirItem = (o: Obj, nome: string): string | null => exigirPadrao(o, nome, ITEM_RE, 'id de item `<sessao>:<seq>`');
+const exigirApelido = (o: Obj): string | null => exigirPadrao(o, 'apelido', APELIDO_RE, 'apelido de vaga (a-z, 0-9 e -, até 32, sem começar por -)');
+const taskDoItem = (o: Obj): string | null => (campo(o, 'task') === undefined ? null : exigirPadrao(o, 'task', TASK_ID_RE, 'id de task (ex. T3)'));
+
+/** `opcoes` da dúvida: a regra da nota (2 a 4, 1 a 60 caracteres, sem repetição), obrigatória, sem quebra Unicode. */
+function opcoesDaDuvida(o: Obj): string | null {
+  const v = campo(o, 'opcoes');
+  if (v === undefined) return obrigatorio('opcoes');
+  const invalido = `campo \`opcoes\` inválido: esperado 2 a 4 textos de 1 linha com 1 a ${OPCAO_MAX} caracteres, sem repetição`;
+  if (!Array.isArray(v) || v.length < 2 || v.length > 4) return invalido;
+  if (!v.every((x) => typeof x === 'string' && x.trim() !== '' && !temControleUnicode(x) && contar(x) <= OPCAO_MAX)) return invalido;
+  return new Set(v.map((x: string) => x.trim().toLowerCase())).size === v.length ? null : invalido;
+}
+
+/** `duvida.aberta {texto ≤160, categoria, opcoes, task?}`; categoria `tecnica` exige `task` (sem ela a Sombra não tem âncora). */
+const duvidaAberta: Regra = (o) => {
+  const base = primeiro(
+    chaveExtra(o, ['texto', 'categoria', 'opcoes', 'task'], '`duvida.aberta` carrega só {texto, categoria, opcoes, task?}'),
+    textoLinhaNovo(o, 'texto', NOTA_MAX), exigirEnum(o, 'categoria', CATEGORIAS), opcoesDaDuvida(o), taskDoItem(o),
+  );
+  if (base !== null) return base;
+  const categoria = campo(o, 'categoria');
+  const task = campo(o, 'task');
+  if (categoria === 'tecnica' && task === undefined) return 'campo `task` ausente: a dúvida de categoria `tecnica` exige a task (a Sombra precisa da âncora)';
+  return null;
+};
+
+/** `duvida.recategorizada {duvida, pergunta_hash, categoria: 'tecnica'}`: a Sombra decidiu que a dúvida do dono era técnica. */
+const duvidaRecategorizada: Regra = (o) => primeiro(
+  chaveExtra(o, ['duvida', 'pergunta_hash', 'categoria'], '`duvida.recategorizada` carrega só {duvida, pergunta_hash, categoria}'),
+  exigirItem(o, 'duvida'), exigirHash(o), exigirEnum(o, 'categoria', ['tecnica']),
+);
+
+/** `fila.consultada {item, pergunta_hash}`: 1 por pergunta feita à Sombra sobre o item. */
+const filaConsultada: Regra = (o) => primeiro(chaveExtra(o, ['item', 'pergunta_hash'], '`fila.consultada` carrega só {item, pergunta_hash}'), exigirItem(o, 'item'), exigirHash(o));
+
+/** `fila.resolvida {item, resultado ≤500}`: o orquestrador fechou o item (`fila resolver`). */
+const filaResolvida: Regra = (o) => primeiro(chaveExtra(o, ['item', 'resultado'], '`fila.resolvida` carrega só {item, resultado}'), exigirItem(o, 'item'), textoLinhaNovo(o, 'resultado', 500));
+
+/** `operacao.falhou {comando ≤200, motivo ≤500, task?}`: o que falhou fica no diário, nunca o ambiente nem o token. */
+const operacaoFalhou: Regra = (o) => primeiro(
+  chaveExtra(o, ['comando', 'motivo', 'task'], '`operacao.falhou` carrega só {comando, motivo, task?}'),
+  textoLinhaNovo(o, 'comando', 200), textoLinhaNovo(o, 'motivo', 500), taskDoItem(o),
+);
+
+/** `sombra.falhou {pergunta_hash, motivo ≤500}`: a pergunta ficou sem resposta ou a resposta não serviu; 2 delas passam o item ao dono. */
+const sombraFalhou: Regra = (o) => primeiro(chaveExtra(o, ['pergunta_hash', 'motivo'], '`sombra.falhou` carrega só {pergunta_hash, motivo}'), exigirHash(o), textoLinhaNovo(o, 'motivo', 500));
+
+/** `subagent.contexto {papel, pico, limite, task?}`: o pico de contexto do agente passou do aviso; tokens inteiros ≥ 1. */
+const subagentContexto: Regra = (o) => primeiro(
+  chaveExtra(o, ['papel', 'pico', 'limite', 'task'], '`subagent.contexto` carrega só {papel, pico, limite, task?}'),
+  exigirEnum(o, 'papel', PAPEIS), inteiroPos(o, 'pico'), inteiroPos(o, 'limite'), taskDoItem(o),
+);
+
+/** `vaga.aberta {apelido, entrega, nome ≤40, id, tentativa: 1 ou 2}`: a sessão abriu e foi confirmada; nunca o token, o caminho do clone nem a conta. */
+const vagaAberta: Regra = (o) => {
+  const tentativa = campo(o, 'tentativa');
+  return primeiro(
+    chaveExtra(o, ['apelido', 'entrega', 'nome', 'id', 'tentativa'], '`vaga.aberta` carrega só {apelido, entrega, nome, id, tentativa}'),
+    exigirApelido(o), idEntrega(o), textoLinhaNovo(o, 'nome', 40), idDaSessao(o),
+    tentativa === undefined ? obrigatorio('tentativa') : tentativa === 1 || tentativa === 2 ? null : 'campo `tentativa` inválido: esperado 1 ou 2',
+  );
+};
+
+/** `vaga.fechada {apelido, id: texto ou null}`: `null` = a vaga fechou sem `id` confirmado (a abertura nunca confirmou). */
+const vagaFechada: Regra = (o) => primeiro(
+  chaveExtra(o, ['apelido', 'id'], '`vaga.fechada` carrega só {apelido, id}'),
+  exigirApelido(o), campo(o, 'id') === null ? null : idDaSessao(o),
+);
+
+/** `id` curto da sessão em `claude agents` (8 primeiros do `session_id`): letras, dígitos e `-`, sem espaço. */
+const idDaSessao = (o: Obj): string | null => exigirPadrao(o, 'id', /^[A-Za-z0-9-]{1,64}$/, 'id curto da sessão (letras, dígitos e -)');
+
 // ── GM-21 T6 (REQ-HER-1, DT8): task.herdada ──────────────────────────────────────────────────────────────────────────────────
 
 /** Mesma forma do id de task do `loop.mjs` (`ID_RE`): vira chave de diário, nunca caminho. */
@@ -646,6 +756,19 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   ['conversa.decidida', conversaDecidida],
   ['despacho.negado', despachoNegado],
   ['contexto.base_alta', contextoBaseAlta],
+  // GM-31 T1 (REQ-FIL-1, REQ-SES-1, REQ-TOK-1): a fila, a vaga e o pico do subagent; forma fechada, nunca token, caminho de clone, conta nem config de MCP.
+  ['duvida.aberta', duvidaAberta],
+  ['duvida.recategorizada', duvidaRecategorizada],
+  ['fila.consultada', filaConsultada],
+  ['fila.resolvida', filaResolvida],
+  ['operacao.falhou', operacaoFalhou],
+  ['sombra.falhou', sombraFalhou],
+  ['subagent.contexto', subagentContexto],
+  ['vaga.registrada', (o) => primeiro(chaveExtra(o, ['apelido'], '`vaga.registrada` carrega só {apelido}'), exigirApelido(o))],
+  ['vaga.recuperada', (o) => primeiro(chaveExtra(o, ['apelido'], '`vaga.recuperada` carrega só {apelido}'), exigirApelido(o))],
+  ['vaga.assumida', (o) => primeiro(chaveExtra(o, ['apelido'], '`vaga.assumida` carrega só {apelido}'), exigirApelido(o))],
+  ['vaga.aberta', vagaAberta],
+  ['vaga.fechada', vagaFechada],
   ['task.herdada', taskHerdada],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],
@@ -769,6 +892,10 @@ export function formaNaGravacao(tipo: string, dados: unknown): string | null {
   if (leitura !== null) return leitura;
   try {
     if (!ehObjeto(dados)) return null;
+    // GM-31 T1: quebra de linha Unicode (U+0080 a U+009F, U+2028, U+2029) no `texto` da conversa decidida: recusada só aqui; o evento já gravado segue lido
+    if (tipo === 'conversa.decidida' && typeof campo(dados, 'texto') === 'string' && temControleUnicode(campo(dados, 'texto') as string)) {
+      return `${tipo}: campo \`texto\` inválido: esperado texto de 1 linha, sem quebra de linha Unicode (U+0080 a U+009F, U+2028, U+2029)`;
+    }
     const exige = (tipo === 'task.iniciada' && campo(dados, 'papel') === 'revisor') || (tipo === 'review.veredito' && campo(dados, 'veredito') === 'APROVADO');
     return exige && campo(dados, 'sha') === undefined ? `${tipo}: ${obrigatorio('sha')} (gravação nova sempre leva o sha revisado)` : null;
   } catch (e) {

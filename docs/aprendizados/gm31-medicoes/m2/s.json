@@ -1,0 +1,53 @@
+{
+  "env": {
+    "M2_TESTE": "m2-ok"
+  },
+  "worktree": {
+    "bgIsolation": "none"
+  },
+  "enabledPlugins": {
+    "gabarito-mestre@gabarito-mestre": false
+  },
+  "permissions": {
+    "defaultMode": "default",
+    "allow": [
+      "Bash(__REPO__/.claude-tmp/gm31/m2/ver.sh bash)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__REPO__/.claude-tmp/gm31/m2/ver.sh hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__REPO__/.claude-tmp/gm31/m2/ver.sh hook",
+            "timeout": 10
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__REPO__/.claude-tmp/gm31/m2/ver.sh hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

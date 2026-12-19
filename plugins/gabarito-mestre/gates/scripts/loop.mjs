@@ -38,6 +38,10 @@
  *       (GM-13 T8; contrato e ordem de recusa em `loop-aprendizado.mjs`; `aprendizados` não exige entrega na branch).
  *   loop.mjs anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--entrega <ID>] [--sessao <id>] [--opcao <r>]…   (GM-14 REQ-DIA-2; sem plano)
  *   loop.mjs anotar --fechar <sessao>:<seq>   (GM-15 T35 r.10: fecha só a pendência aberta escrita pelo orquestrador; item do dono recusa)
+ *   loop.mjs anotar --tipo duvida --categoria <c> [--task <T>] --texto <t> --opcao <r> --opcao <r>   (GM-31 T6, REQ-FIL-1) grava `duvida.aberta`; `tecnica` exige `--task` (a Sombra precisa da âncora);
+ *       sem `--categoria` segue a nota de sempre, com `aviso`, e a dúvida é do dono. Categoria fora da lista, `--task` sem `--categoria` e `tecnica` sem `--task` são uso (rc 2).
+ *   loop.mjs fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t>   (GM-31 T6; `loop-fila.mjs`) a fila do orquestrador: `listar` traz `{itens, revisao}`; `resolver` fecha só item do orquestrador.
+ *       O subcomando vem primeiro (`lerArgs`): flag antes dele é uso, rc 2. `proxima` traz `resolver {itens, junto}` quando há item do orquestrador ou da Sombra (`comFila`).
  *       grava `nota` (forma da T1) e devolve `{ok, evento:{tipo:'nota', dados}, entrega, sessao}`; entrega = `--entrega`, senão a da branch, senão `_sem-id`.
  *   todos aceitam --entrega <GM-10> (senão vem da branch); os que gravam aceitam --sessao <id> (padrão `loop`).
  *
@@ -82,7 +86,8 @@ import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
 import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
-import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
+import { comFila } from '../dist/fila.js';
+import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
 import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
@@ -101,6 +106,8 @@ import { idDaBranch } from '../dist/trilha.js';
 import { avaliar } from './gate-task.mjs';
 import { conferirExecutavel, dentroDoEscopo, escopo, linhaDoProblema } from './plano-executavel.mjs';
 import * as loopAprendizado from './loop-aprendizado.mjs';
+import * as loopFila from './loop-fila.mjs';
+import { exigirPosse, rodarProcesso, sessao as comandoSessao, vaga as comandoVaga } from './loop-vaga.mjs';
 import { clonar, nomeBanco, soltar, validarDb } from './db-template.mjs';
 
 /** Subcomandos do aprendizado, do pouso e do registro: implementados em `loop-aprendizado.mjs` com dependências injetadas. */
@@ -128,7 +135,7 @@ const SINAIS_NEUTROS = { slots: 1, percent: null, x: X_PADRAO, pausado: false, v
 const GIT_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
 
 /** Falha com código: vira `{ok:false, erro, mensagem, ...extra}` e rc 1 (ou 2 para uso). */
-class Falha extends Error {
+export class Falha extends Error {
   constructor(erro, mensagem, extra = {}, rc = 1) {
     super(mensagem);
     this.erro = erro;
@@ -233,15 +240,23 @@ const ESPEC = {
   decidido: { pos: 0, flags: ['entrega', 'sessao', 'texto', 'nada'], semValor: ['nada'] },
   registro: { pos: null, flags: ['entrega', 'sessao'] },
   emenda: { pos: null, flags: ['entrega', 'sessao', 'req', 'task', 'diff', 'fato', 'alternativa', 'evidencia', 'causa', 'arquivos', 'origem'] },
+  // GM-31 T6 (REQ-FIL-1): a fila do orquestrador. `subs`: o 1º argumento é um destes (a outra ponta da regra da guarda, que nega a família inteira a subagent).
+  fila: { pos: null, subs: ['listar', 'resolver'], flags: ['entrega', 'sessao', 'resultado', 'vivos'] },
+  // GM-31 T7 (REQ-SES-1): a vaga e a sessão. Sem `--sessao`: a regente é a sessão do ambiente, nunca a da flag (flag fora da lista é uso, rc 2; o módulo a recusa também).
+  // `--entrega` de `sessao abrir` é a entrega que será aberta; o evento vai sempre à entrega da branch da regente (por isso `vaga` não tem `--entrega`).
+  vaga: { pos: null, subs: ['registrar', 'listar'], flags: ['raiz', 'recursos', 'mcp'] },
+  sessao: { pos: null, subs: ['abrir', 'recuperar', 'fechar', 'assumir'], flags: ['entrega', 'assunto'] },
 };
 export const ESPEC_DO_CLI = ESPEC;
 
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
-  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]…  [--entrega GM-10]';
+  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]… [--categoria <c> [--task <T>]]  [--entrega GM-10] | fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t> | vaga registrar <apelido> --raiz <caminho> [--recursos a,b] [--mcp <arquivo>] | vaga listar | sessao abrir <apelido> --entrega <ID> --assunto <t> | sessao recuperar|fechar|assumir <apelido>';
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${uso}`, {}, 2);
   const esp = ESPEC[cmd];
+  // GM-31 T6: o subcomando vem antes de qualquer flag. `fila --resultado x resolver s:1` é uso (rc 2) e nada é lido nem gravado: a guarda vê o subcomando logo depois do comando.
+  if (esp.subs !== undefined && !esp.subs.includes(resto[0])) throw new Falha('uso', `${cmd} espera o subcomando primeiro (${esp.subs.join(' | ')}), antes de qualquer flag. ${uso}`, {}, 2);
   const pos = [];
   const flags = {};
   for (let i = 0; i < resto.length; i++) {
@@ -398,6 +413,8 @@ function validarForma(cmd, pos, flags) {
     if (flags.vivos !== undefined && !NUM_RE.test(flags.vivos)) throw new Falha('argumento_invalido', `--vivos "${flags.vivos}": esperado inteiro >= 0`);
     return {};
   }
+  if (cmd === 'fila') return loopFila.formaDoComando(Falha, pos, flags);
+  if (cmd === 'vaga' || cmd === 'sessao') return {}; // a forma de cada subcomando é a do módulo (`loop-vaga.mjs`), conferida antes de qualquer efeito
   if (cmd === 'decidido') {
     // exatamente um: o texto (1 linha, até DECIDIDO_MAX caracteres; a forma de `conversa.decidida` confere) ou `--nada` (não há o que guardar)
     const temTexto = Object.hasOwn(flags, 'texto');
@@ -686,6 +703,47 @@ function gravar(c, plano, tipo, dados, antes = () => {}) {
   if (!r.ok) throw new Falha(/^forma_invalida: /.test(r.erro) ? 'forma_invalida' : 'evento_nao_gravado', `${tipo} não gravado: ${r.erro}`);
   if (r.gravado !== 'evento') throw new Falha('evento_nao_gravado', `${tipo} recusado pelo diário (canário ou tamanho)`);
   return { tipo, ...dados };
+}
+
+/**
+ * GM-31 T6 (REQ-FIL-1): os erros que deixam rastro no diário (`operacao.falhou`) e viram item da fila: o que falha DEPOIS de a operação começar a tocar o repositório,
+ * do `integrar` (gate, rebase, merge, fechar) e do `abrir` (worktree, banco, tmpdir). Recusa de uso ou de estado (`nao_integravel`, `db_invalido`, `task_fora_do_plano`) nunca grava.
+ * A chave é o verbo do `comando` que o diário guarda (`integrar T3`, `abrir T3`, `sessao abrir vaga-a`).
+ * GM-31 T7: `sessao abrir` deixa rastro do que a deixa sem a sessão que ela devia ter: os tetos (aberturas por hora, tentativas), a abertura que falhou ou não confirmou,
+ * a pasta sem confiança, o que não grava (settings, registro de aberturas) e a posse ou a reserva que ficam ilegíveis DEPOIS do `--bg` (`posse_ilegivel`, `reserva_ilegivel`: a sessão existe e a vaga fica ocupada).
+ * Recusa de uso ou de estado nunca grava: `nome_em_uso`, `vaga_ocupada`, `agents_ilegivel`, `diario_ilegivel` e `vaga_ilegivel` (reserva ou posse ilegível ANTES de reservar ou de abrir, quando nada foi tocado).
+ * A falha de escrita da própria reserva (pasta de estado sem escrita) também fica fora: ela vem antes de qualquer `--bg` e sai como `excecao`, que não se distingue de outro erro inesperado.
+ */
+const ERROS_COM_RASTRO = {
+  integrar: ['gate_reprovado', 'gate_erro', 'rebase_falhou', 'rebase_conflito', 'merge_falhou', 'merge_nao_confirmado', 'merge_sem_efeito', 'fechar_falhou'],
+  abrir: ['worktree_falhou', 'banco_falhou', 'tmpdir_falhou'],
+  'sessao abrir': ['teto_de_aberturas', 'teto_de_tentativas', 'abertura_falhou', 'abertura_incerta', 'pasta_sem_confianca', 'settings_nao_gravado', 'aberturas_ilegivel', 'posse_ilegivel', 'reserva_ilegivel'],
+};
+/** `sessao abrir vaga-a` guarda o apelido no próprio `comando` (sem `task`): a chave da lista é o verbo. */
+const VERBO_COM_APELIDO = /^(sessao abrir) \S+$/;
+const MOTIVO_FALHA_MAX = 500;
+
+/** O motivo da falha em 1 linha: quebras e controles viram espaço, o caminho da raiz vira `<raiz>` e o teto de caracteres corta com reticências. */
+function motivoEmUmaLinha(texto, raiz) {
+  const limpo = String(texto).split(raiz).join('<raiz>').replace(/[\s\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim();
+  const cs = [...limpo];
+  return cs.length > MOTIVO_FALHA_MAX ? `${cs.slice(0, MOTIVO_FALHA_MAX - 1).join('')}…` : limpo;
+}
+
+/**
+ * Grava `operacao.falhou {comando, motivo, task?}` de uma operação que falhou, no formato `<comando> <task>` (`integrar T3`). Nunca troca o erro original: tudo aqui é engolido
+ * (diário que não grava, plano ilegível). Não grava na entrega publicada nem erro fora da lista de `ERROS_COM_RASTRO`. Segredo no texto do erro (o canário) fica só no código.
+ */
+export function registrarFalha(c, comando, task, e) {
+  try {
+    const verbo = VERBO_COM_APELIDO.exec(comando)?.[1] ?? comando;
+    if (!(e instanceof Falha) || !Object.hasOwn(ERROS_COM_RASTRO, verbo) || !ERROS_COM_RASTRO[verbo].includes(e.erro)) return;
+    if (entregaPublicada(c.raiz, c.entrega, c.sessao === 'loop' ? SESSAO_QUALQUER : c.sessao)) return;
+    const comTask = typeof task === 'string' && task !== '';
+    let motivo = motivoEmUmaLinha(`${e.erro}: ${e.message}`, c.raiz);
+    if (diario.recusaCanario(motivo) !== null) motivo = e.erro;
+    gravar(c, carregarPlano(c), 'operacao.falhou', { comando: comTask ? `${comando} ${task}` : comando, motivo, ...(comTask ? { task } : {}) });
+  } catch { /* o erro original segue */ }
 }
 
 // ─────────────────────────────────────────────────────────────── worktrees
@@ -1771,15 +1829,64 @@ function proxima(c, plano, flags) {
   // GM-15 T36 (emenda 25 m.4): o dono reverteu emenda já aplicada: o orquestrador desfaz o texto (obrigação dele; fora do DEPENDE e do lote do dono)
   const div = pontaDaSpec(eventos).divergente;
   if (div !== null) aviso.push(`desfazer na spec o texto da emenda ${div.seq} (revertida pelo dono) e rodar \`emenda aplicar ${div.seq}\``);
-  // A árvore de aprendizados é lida UMA vez por chamada (nunca por item); só quando há o que despachar.
-  const extra = { cfg, ordenados, est, decisoes: projetarDecisoes(eventos), vigentes: acao.tipo === 'despachar' ? aprendizadosDaArvore(c, aviso) : [] };
+  aviso.push(...avisosDeTaskGrande(plano, ordenados));
   // GM-15 T13 (REQ-AUT-1): o que só o dono destrava sai em 1 lote, ao lado da ação (o loop segue no permitido); a Sombra só de origin, a entrega de `lerConfigEntrega`.
   const cfgLote = configDoLote(origin, ce);
   const lote = loteDoDono(plano, eventos, cfgLote);
+  // GM-31 T6 (REQ-FIL-1): a ação de hoje, já com pouso e contexto, passa por `comFila` no fim: pouso, integração, aprendizado e as paradas por regra vencem a fila; o adiamento do pouso
+  // também (o dono pediu para o loop esperar, e o adiamento nunca solta o pendente). Com item do orquestrador ou da Sombra, `resolver {itens, junto}`.
+  const fila = filaDaRaiz({ c, plano, eventos, cfgLote, vivos: sinais.vivos });
+  const comItens = acao.tipo === 'esperar' && acao.motivo === 'pouso_adiado' ? acao : comFila(acao, fila.itens, fila.suspender);
+  // A árvore de aprendizados é lida UMA vez por chamada (nunca por item); só quando há o que despachar (o `junto` só é despacho quando a base é `despachar`).
+  const extra = { cfg, ordenados, est, decisoes: projetarDecisoes(eventos), vigentes: acao.tipo === 'despachar' ? aprendizadosDaArvore(c, aviso) : [] };
   // GM-15 T36 (emendas 22 l.4 e 24 m.2): a task no teto sai com a OFERTA da liberação à Sombra (ou o porquê de não haver): a pergunta só é oferecida sem freio e com a flag ligada.
-  const acaoFinal = acao.tipo === 'parar' && acao.motivo === 'teto_rodadas' && typeof acao.task === 'string'
-    ? { ...acao, liberacao: ofertaDeLiberacao(c, plano, eventos, acao.task, cfgLote, aviso) } : acao;
-  return { acao: acaoFinal.tipo === 'despachar' ? { ...acaoFinal, itens: acaoFinal.itens.map((i) => enriquecer(c, plano, eventos, i, aviso, extra)) } : acaoFinal, lote, sinais, slots_origem: slotsOrigem, ...(aviso.length ? { aviso } : {}) };
+  const acaoFinal = comItens.tipo === 'parar' && comItens.motivo === 'teto_rodadas' && typeof comItens.task === 'string'
+    ? { ...comItens, liberacao: ofertaDeLiberacao(c, plano, eventos, comItens.task, cfgLote, aviso) } : comItens;
+  const despachoEnriquecido = (a) => (a !== null && a.tipo === 'despachar' ? { ...a, itens: a.itens.map((i) => enriquecer(c, plano, eventos, i, aviso, extra)) } : a);
+  const acaoSaida = acaoFinal.tipo === 'resolver'
+    ? { ...acaoFinal, itens: acaoFinal.itens.map((i) => itemDeTeto(c, plano, eventos, cfgLote, i, aviso)), junto: despachoEnriquecido(acaoFinal.junto) }
+    : despachoEnriquecido(acaoFinal);
+  const avisoDaFila = loopFila.registrarVistos(c, fila.itens, acaoSaida);
+  if (avisoDaFila !== null) aviso.push(avisoDaFila);
+  return { acao: acaoSaida, lote, sinais, slots_origem: slotsOrigem, ...(aviso.length ? { aviso } : {}) };
+}
+
+/**
+ * GM-31 T6 (REQ-FIL-1, REQ-TOK-1): a fila do orquestrador com o que só o CLI sabe (`hashDaLiberacao` lê os achados no disco). Exportada: o Stop e o painel leem a MESMA conta do `proxima`
+ * (item, suspensão e turno), sem anotar nada (quem anota é o `proxima`).
+ */
+export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {
+  return loopFila.filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto: (task) => hashDaLiberacao(plano, eventos, task, c.raiz) });
+}
+
+/** O item de teto leva a oferta da liberação e, quando ela exige abordagem nova, o comando de liberar ganha a flag; os outros itens passam como vieram. */
+function itemDeTeto(c, plano, eventos, cfgLote, item, aviso) {
+  if (item.tipo !== 'teto' || typeof item.tasks?.[0] !== 'string') return item;
+  const liberacao = ofertaDeLiberacao(c, plano, eventos, item.tasks[0], cfgLote, aviso);
+  const liberar = typeof item.comando === 'string' && item.comando.startsWith('loop.mjs liberar ');
+  return { ...item, liberacao, ...(liberar && liberacao.exigeAbordagem === true ? { comando: `${item.comando} --abordagem-nova "<texto>"` } : {}) };
+}
+
+/**
+ * GM-31 T6 (REQ-TOK-1): a task cujo implementador passou do aviso de contexto (`subagent.contexto`, que o hook do subagent grava) sai em `aviso`, 1 linha por task, com o maior pico:
+ * o plano seguinte a corta menor. Some quando a task sai do jogo (integrada, adiada ou cortada). Só o implementador e só a task do plano; sem task no evento não há de quem avisar.
+ */
+function avisosDeTaskGrande(plano, ordenados) {
+  const maior = new Map();
+  for (const e of ordenados) {
+    if (e.tipo !== 'subagent.contexto' || formaInvalida(e.tipo, e.dados) !== null) continue;
+    const { papel, pico, limite, task } = e.dados;
+    if (papel !== 'implementador') continue;
+    if (maior.get(task) === undefined || pico > maior.get(task).pico) maior.set(task, { pico, limite });
+  }
+  const saida = [];
+  for (const [task, { pico, limite }] of maior) {
+    if (!plano.tasks.some((t) => t.id === task)) continue;
+    const r = estadoDe(ordenados.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
+    if ('invalido' in r || ['integrada', 'adiada', 'cortada'].includes(r.estado)) continue;
+    saida.push(`${task}: o implementador passou de ${limite} tokens de contexto (pico ${pico}); a task é grande demais: corte-a menor no plano seguinte`);
+  }
+  return saida;
 }
 
 /** A versão do plugin instalado (o `package.json` dos gates, a mesma do plugin.json); ilegível ⇒ undefined (o item sai sem versão). */
@@ -2232,6 +2339,8 @@ export function julgarEmendaDono(cwd, seq, decisao, sessao, opcoes = {}) {
  * diferente de `herdar` (`herdar:<n>` é a forma do id herdado). Uma `duvida` gravada numa sessão fora disso viraria pergunta que ninguém responde.
  */
 const SESSAO_PERGUNTA_RE = /^[A-Za-z0-9-]{1,128}$/;
+/** GM-31 T6 (REQ-FIL-1): o que `anotar --tipo duvida` sem `--categoria` diz: a nota segue, e a dúvida fica com o dono. */
+const AVISO_SEM_CATEGORIA = 'sem --categoria a dúvida fica com o dono; dúvida técnica: --categoria tecnica --task <T>';
 
 /** Leitor de `anotar`: `--opcao` se repete (2–4 na `duvida`), as demais flags não; sem posicional. Uso errado sai 2. */
 function lerArgsAnotar(argv) {
@@ -2242,7 +2351,7 @@ function lerArgsAnotar(argv) {
     const a = argv[i];
     if (!a.startsWith('--')) throw new Falha('uso', `anotar não tem argumento posicional (${JSON.stringify(a)}). ${uso}`, {}, 2);
     const nome = a.slice(2);
-    if (!['tipo', 'texto', 'entrega', 'sessao', 'opcao', 'fechar'].includes(nome)) throw new Falha('uso', `argumento desconhecido para anotar: ${a}. ${uso}`, {}, 2);
+    if (!['tipo', 'texto', 'entrega', 'sessao', 'opcao', 'fechar', 'categoria', 'task'].includes(nome)) throw new Falha('uso', `argumento desconhecido para anotar: ${a}. ${uso}`, {}, 2);
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) throw new Falha('uso', `${a} sem valor. ${uso}`, {}, 2);
     if (nome === 'opcao') opcoes.push(v);
@@ -2252,11 +2361,18 @@ function lerArgsAnotar(argv) {
   }
   // GM-15 T35 (r.10): `--fechar <sessao>:<seq>` fecha a própria pendência; não se mistura com o que grava nota
   if (Object.hasOwn(flags, 'fechar')) {
-    if (['tipo', 'texto'].some((n) => Object.hasOwn(flags, n)) || opcoes.length > 0) throw new Falha('uso', `--fechar não se mistura com --tipo, --texto nem --opcao. ${uso}`, {}, 2);
+    if (['tipo', 'texto', 'categoria', 'task'].some((n) => Object.hasOwn(flags, n)) || opcoes.length > 0) throw new Falha('uso', `--fechar não se mistura com --tipo, --texto, --opcao, --categoria nem --task. ${uso}`, {}, 2);
     if (!ID_PERGUNTA_RE.test(flags.fechar) || flags.fechar.startsWith('herdar:')) throw new Falha('uso', `--fechar ${JSON.stringify(flags.fechar.slice(0, 60))} fora da forma <sessao>:<seq>. ${uso}`, {}, 2);
     return { flags, opcoes };
   }
   for (const nome of ['tipo', 'texto']) if (!Object.hasOwn(flags, nome)) throw new Falha('uso', `anotar exige --${nome}. ${uso}`, {}, 2);
+  // GM-31 T6 (REQ-FIL-1): a dúvida categorizada. Só a flag nova recusa; sem `--categoria` a nota de sempre segue (com aviso).
+  if (Object.hasOwn(flags, 'task') && !Object.hasOwn(flags, 'categoria')) throw new Falha('uso', `--task sem --categoria: a task só vale na dúvida categorizada (--categoria <c> --task <T>). ${uso}`, {}, 2);
+  if (Object.hasOwn(flags, 'categoria')) {
+    if (flags.tipo !== 'duvida') throw new Falha('uso', `--categoria só vale em --tipo duvida. ${uso}`, {}, 2);
+    if (!CATEGORIAS.includes(flags.categoria)) throw new Falha('uso', `--categoria fora da lista (${CATEGORIAS.join(', ')}). ${uso}`, {}, 2);
+    if (flags.categoria === 'tecnica' && !Object.hasOwn(flags, 'task')) throw new Falha('uso', `categoria tecnica exige --task <T>: sem a task a Sombra não tem âncora. ${uso}`, {}, 2);
+  }
   return { flags, opcoes };
 }
 
@@ -2315,28 +2431,60 @@ function anotar(argv, cwd) {
   if (flags.tipo === 'pendencia') {
     throw new Falha('pendencia_do_orquestrador', 'pendência do orquestrador não vai ao painel do dono: anote no plano (plano.json, brief da task) ou na retomada; o que só o dono decide é --tipo duvida com 2 a 4 --opcao; nada foi gravado');
   }
-  const dados = { tipo: flags.tipo, texto: flags.texto, ...(opcoes.length > 0 ? { opcoes } : {}) };
-  const invalida = formaInvalida('nota', dados);
+  // GM-31 T6 (REQ-FIL-1): com `--categoria` o evento é `duvida.aberta {texto, categoria, opcoes, task?}` (a `nota` recusa esses campos); sem ela, a nota de sempre.
+  const categorizada = flags.categoria !== undefined;
+  const tipoDoEvento = categorizada ? 'duvida.aberta' : 'nota';
+  const dados = categorizada
+    ? { texto: flags.texto, categoria: flags.categoria, opcoes, ...(flags.task !== undefined ? { task: flags.task } : {}) }
+    : { tipo: flags.tipo, texto: flags.texto, ...(opcoes.length > 0 ? { opcoes } : {}) };
+  const invalida = formaInvalida(tipoDoEvento, dados);
   if (invalida !== null) throw new Falha('forma_invalida', `${invalida}; nada foi gravado`);
   for (const [nome, v] of [['texto', flags.texto], ...opcoes.map((o, i) => [`opcao ${i + 1}`, o])]) {
     const padrao = diario.recusaCanario(v);
     if (padrao !== null) throw new Falha('segredo_na_nota', `${nome} casa o canário de segredo (${padrao}); nada foi gravado`);
   }
   const c = destinoDeAnotar(cwd, flags);
+  // a task da dúvida é do plano da entrega: task que o plano não tem não segura nada, e sem plano não há onde conferir
+  if (flags.task !== undefined) tarefa(carregarPlano(c), flags.task);
   lerDiarioEstrito(c.dirEntrega);
   let autor = 'desconhecido';
   try { autor = git(c.raiz, 'config', 'user.email') || autor; } catch { /* sem user.email: o diário aceita "desconhecido" */ }
-  const r = diario.append(c.dirEntrega, c.sessao, { ts: new Date().toISOString(), autor, sessao: c.sessao, agente: 'orquestrador', tipo: 'nota', dados });
-  if (!r.ok) throw new Falha(/^forma_invalida: /.test(r.erro) ? 'forma_invalida' : 'evento_nao_gravado', `nota não gravada: ${r.erro}`);
-  if (r.gravado !== 'evento') throw new Falha('evento_nao_gravado', 'nota recusada pelo diário (canário ou tamanho)');
-  return { evento: { tipo: 'nota', dados }, entrega: c.entrega, sessao: c.sessao };
+  const r = diario.append(c.dirEntrega, c.sessao, { ts: new Date().toISOString(), autor, sessao: c.sessao, agente: 'orquestrador', tipo: tipoDoEvento, dados });
+  if (!r.ok) throw new Falha(/^forma_invalida: /.test(r.erro) ? 'forma_invalida' : 'evento_nao_gravado', `${tipoDoEvento === 'nota' ? 'nota' : 'dúvida'} não gravada: ${r.erro}`);
+  if (r.gravado !== 'evento') throw new Falha('evento_nao_gravado', `${tipoDoEvento === 'nota' ? 'nota' : 'dúvida'} recusada pelo diário (canário ou tamanho)`);
+  return { evento: { tipo: tipoDoEvento, dados }, entrega: c.entrega, sessao: c.sessao, ...(flags.tipo === 'duvida' && !categorizada ? { aviso: [AVISO_SEM_CATEGORIA] } : {}) };
+}
+
+/**
+ * GM-31 T7 (REQ-SES-1): `vaga` e `sessao` desviam antes de `carregarPlano`. O contexto (e o evento) é o da entrega da BRANCH da regente: `--entrega` de `sessao abrir`
+ * é só a entrega que será aberta (nunca a do contexto) e `vaga` não tem `--entrega`. Entrega já publicada não ganha sessão nova. O que o módulo
+ * lança fora de `Falha` vira `excecao` sem o texto original (que pode citar o caminho do clone, da conta ou da pasta de estado).
+ */
+async function vagaOuSessao(cmd, pos, flags, cwd) {
+  const c = contexto(cwd, {});
+  // O diário da regente é lido ANTES de qualquer efeito: o `gravar` o lê de novo, mas só depois de a vaga ser registrada, da sessão abrir ou parar. `vaga listar` só lê.
+  if (!(cmd === 'vaga' && pos[0] === 'listar')) lerDiarioEstrito(c.dirEntrega);
+  if (cmd === 'sessao' && pos[0] === 'abrir' && typeof flags.entrega === 'string' && entregaPublicada(c.raiz, flags.entrega, SESSAO_QUALQUER)) {
+    throw new Falha('entrega_publicada', `a entrega ${flags.entrega} já está publicada (PR mergeado, sem outro aberto): ela não ganha sessão nova; nada foi aberto`);
+  }
+  const deps = { c, gravar, lerDiarioEstrito, Falha, rodar: rodarProcesso, agora: Date.now, env: process.env };
+  try {
+    return await (cmd === 'vaga' ? comandoVaga(deps, pos, flags) : comandoSessao(deps, pos, flags));
+  } catch (e) {
+    if (cmd === 'sessao' && pos[0] === 'abrir' && typeof pos[1] === 'string') registrarFalha(c, `sessao abrir ${pos[1]}`, undefined, e);
+    if (e instanceof Falha) throw e;
+    throw new Falha('excecao', `${cmd} ${pos[0] ?? ''}: erro inesperado (o texto original pode citar caminho e fica fora da saída)`);
+  }
 }
 
 async function executar(argv, cwd) {
+  // GM-31 T7: a sessão que não é a dona da vaga (cópia, ainda sem posse, token que não vale) não grava estado por nenhum comando. 1ª linha: antes de `anotar` e de `lerArgs`.
+  exigirPosse(process.env, Falha);
   // Desvia antes de `lerArgs`: `--opcao` se repete (2–4), o que o leitor comum recusa como flag repetida.
   if (argv[0] === 'anotar') return anotar(argv.slice(1), cwd);
   const { cmd, pos, flags } = lerArgs(argv);
   const forma = validarForma(cmd, pos, flags);
+  if (cmd === 'vaga' || cmd === 'sessao') return await vagaOuSessao(cmd, pos, flags, cwd);
   // `aprendizados` lê a árvore da raiz principal: não depende da entrega da branch nem de plano (D-P1c-5), então desvia ANTES de `contexto` e `carregarPlano`.
   if (cmd === 'aprendizados') return loopAprendizado.aprendizados({ cwd, raizPrincipal, Falha }, pos, flags);
   // Uso, conversão e canário do `aprendizado` só dependem dos argumentos: conferidos antes de abrir entrega, plano e diário.
@@ -2374,6 +2522,14 @@ async function executar(argv, cwd) {
       if (forma.sub === 'aplicar') return aplicar(c, plano, forma.seq);
       return julgarComoSombra(c, plano, forma.seq, forma.decisao);
     case 'proxima': return proxima(c, plano, flags);
+    case 'fila': {
+      const eventos = lerDiarioEstrito(c.dirEntrega);
+      if (diarioInvalido(plano, eventos)) throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)');
+      const cfgLote = configDoLote(lerConfigOrigin(c.raiz));
+      const fila = (evs, vivos) => filaDaRaiz({ c, plano, eventos: evs, cfgLote, vivos });
+      if (forma.sub === 'listar') return loopFila.listar({ c, eventos, filaDaRaiz: fila }, forma);
+      return loopFila.resolver({ c, plano, eventos, filaDaRaiz: fila, gravar, Falha }, forma);
+    }
     case 'decidido': {
       // GM-26 T5 (REQ-POU-1): `conversa.decidida` na sessão da conversa (a flag ou a do ambiente), não em `loop`: é a sessão que o `exigeDecidida` compara. A guarda o nega a subagent (T6).
       if (c.sessaoDoContexto === undefined) throw new Falha('sessao_ausente', 'decidido grava na sessão desta conversa: passe --sessao <id> (ou rode onde CLAUDE_CODE_SESSION_ID existe); nada foi gravado');
@@ -2385,9 +2541,11 @@ async function executar(argv, cwd) {
       // GM-26 T5 r1 (MAJOR 2): `conversaSuja` é a MESMA `contextoDaSessao` do `proxima`: o `pousar` sem mod recusa onde o `proxima` pede o `decidido` antes.
       const conversaSuja = (eventos) => contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos).exigeDecidida;
       return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto, conversaSuja }, pos, flags);
-    case 'abrir': return abrir(c, plano, task);
+    case 'abrir':
+      try { return abrir(c, plano, task); } catch (e) { registrarFalha(c, 'abrir', task, e); throw e; }
     case 'fechar': tarefa(plano, task); return fechar(c, task);
-    case 'integrar': return integrar(c, plano, task);
+    case 'integrar':
+      try { return await integrar(c, plano, task); } catch (e) { registrarFalha(c, 'integrar', task, e); throw e; }
     case 'iniciar': {
       tarefa(plano, task);
       // GM-26 T5 (REQ-POU-1, #91): pouso pendente, contexto acima do limite e base alta recusam ANTES de qualquer efeito (worktree, modelo, evento)

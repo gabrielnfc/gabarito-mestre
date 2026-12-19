@@ -24,10 +24,18 @@ Devolva UM objeto JSON, no formato do `resposta.json` de `sombra.mjs registrar`:
   "fontes": ["docs/...:linhas"],
   "medicao": "o que você mediu e o número (alternativa a fontes)",
   "fora_da_regra": true,
-  "emenda_seq": 1
+  "emenda_seq": 1,
+  "libera": true,
+  "julgamento": "aprovar",
+  "categoria_errada": false
 }
 ```
 
 `fontes` (lista não vazia de textos não vazios) ou `medicao`, exceto com `fora_da_regra: true`. Omita o campo que não se aplica; não invente fonte. Na pergunta de liberação de teto, `libera` (true ou false) é obrigatório.
+
+Campos de cada pergunta (o brief diz qual é a sua; campo que não é dela é recusado):
+- Na pergunta de emenda, `julgamento` (`aprovar` ou `rejeitar`) é obrigatório, salvo com `fora_da_regra: true`; o comando sai desse campo, nunca do texto da resposta, então "não aprovar" no texto sem `julgamento: "rejeitar"` não decide nada.
+- Na pergunta de categoria da dúvida, `categoria_errada` (true ou false) é obrigatório: `true` quando a spec e o plano respondem a dúvida (ela é técnica), `false` quando só o dono decide. Nessa pergunta você não responde a dúvida.
+- Na dúvida do loop, a resposta sem fonte é `fora_da_regra: true` e a dúvida fora da regra não leva `emenda_seq`: ela volta ao dono.
 
 Limite declarado: o orquestrador transcreve a sua resposta para `resposta.json`, e `registrar` confia nessa transcrição; a hipótese dele não passa pela guarda nesse passo.

@@ -43,6 +43,7 @@ import * as diario from '../dist/diario.js';
 import { decidirEntrega, lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { ordenar, proximaAcao } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
+import { exigirPosse } from './loop-vaga.mjs';
 
 const ENTREGA_RE = /^[A-Z]+-\d+$/;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -660,6 +661,8 @@ function lerArgs(argv) {
 export async function main(argv, cwd = process.cwd()) {
   let saida;
   try {
+    // GM-31 T7: a sessão que não é a dona da vaga não grava estado. 1ª linha DENTRO do `try`: fora dele a recusa não sai em JSON.
+    exigirPosse(process.env, Falha);
     const { cmd, flags } = lerArgs(argv);
     saida = cmd === 'decidir' ? decidirAgora(cwd, flags) : cmd === 'devolver' ? devolverEntrega(cwd, flags) : await executarEntrega(cwd, flags);
   } catch (e) {

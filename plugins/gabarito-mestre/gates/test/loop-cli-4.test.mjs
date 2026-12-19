@@ -445,14 +445,15 @@ describe('T36: a Sombra libera o teto', () => {
     }
   });
 
-  test('t36-registrar-libera: não booleano ⇒ resposta_invalida; libera:true fora da pergunta de liberação ⇒ libera_fora_da_liberacao; nada gravado', () => {
+  test('t36-registrar-libera: não booleano ⇒ resposta_invalida; libera:true fora da pergunta de liberação ⇒ libera_fora_da_liberacao; só a pergunta de liberação grava 1 sombra.falhou', () => {
     const amb = ambReq();
     aoTeto(amb);
     const lib = sombra(amb, ['perguntar', '--task', 'T1', '--libera-teto']);
     const outra = sombra(amb, ['perguntar', '--task', 'T1', '--pergunta', 'outra?']);
     const doReq = sombra(amb, ['perguntar', '--req', 'REQ-A-1', '--pergunta', 'e o req?']);
     const arquivos = () => readdirSync(join(amb.entregas, 'sombra')).sort();
-    const antes = [bytesDoDiario(amb), arquivos()];
+    const antesArquivos = arquivos();
+    const antesEventos = amb.eventos().length;
     for (const v of ['true', 1, null]) {
       const r = sombra(amb, ['registrar', lib.j.hash, respostaJson(amb, { ...BOA, libera: v })]);
       assert.equal(r.j.erro, 'resposta_invalida', r.out);
@@ -463,11 +464,29 @@ describe('T36: a Sombra libera o teto', () => {
       assert.equal(r.rc, 1, r.out);
       assert.equal(r.j.erro, 'libera_fora_da_liberacao', r.out);
     }
-    assert.deepEqual([bytesDoDiario(amb), arquivos()], antes, 'nada gravado: diário e arquivos iguais');
+    // a pergunta de liberação é ligada ao item do teto: a 1ª recusa grava sombra.falhou, as outras 2 não (sem nova consulta); as 2 avulsas não gravam nada
+    assert.deepEqual(arquivos(), antesArquivos, 'arquivos de sombra/ iguais');
+    const novos = amb.eventos().slice(antesEventos);
+    assert.equal(novos.length, 1, JSON.stringify(novos));
+    assert.equal(novos[0].tipo, 'sombra.falhou');
+    assert.deepEqual(novos[0].dados, { pergunta_hash: lib.j.hash, motivo: 'resposta recusada: resposta_invalida' });
     // `--libera-teto` exige --task e não aceita --pergunta
     for (const a of [['perguntar', '--req', 'REQ-A-1', '--libera-teto'], ['perguntar', '--task', 'T1', '--libera-teto', '--pergunta', 'x?'], ['perguntar', '--libera-teto']]) {
       assert.equal(sombra(amb, a).rc, 2, a.join(' '));
     }
+  });
+
+  test('t36-registrar-libera-ausente: sem `libera` na pergunta de liberação a recusa não diz que nenhum evento foi gravado (grava 1 sombra.falhou)', () => {
+    const amb = ambReq();
+    aoTeto(amb);
+    const lib = sombra(amb, ['perguntar', '--task', 'T1', '--libera-teto']);
+    const antes = amb.eventos().length;
+    const r = sombra(amb, ['registrar', lib.j.hash, respostaJson(amb, BOA)]);
+    assert.equal(r.j.erro, 'resposta_invalida', r.out);
+    assert.match(r.j.mensagem, /libera/);
+    assert.doesNotMatch(r.j.mensagem, /nenhum evento/, r.j.mensagem);
+    const novos = amb.eventos().slice(antes);
+    assert.deepEqual(novos.map((e) => e.tipo), ['sombra.falhou']);
   });
 
   test('t36-dono-inalterado: com o flag ligado e decisão da Sombra presente, o caminho do dono grava origem dono e só ele', () => {
@@ -681,8 +700,11 @@ describe('T36: a Sombra libera o teto', () => {
   test('t36-orcamento-dentro-do-limite-oferece: T3 abaixo de 3× a mediana ⇒ proxima oferece a pergunta (liberacao.oferecer true), o lote não tem a T2 e liberar passa', () => {
     const amb = ambOrcamento(0); // implementador 1 s + 1 + 1 + 1 = 4 s < 6 s
     const p = amb.cli(['proxima', '--vivos', '0']).j;
-    assert.equal(p.acao.liberacao.oferecer, true);
-    assert.equal(p.acao.liberacao.dispensado, true);
+    // GM-31 T6 (REQ-FIL-1): com a Sombra decidindo o teto, o `proxima` devolve `resolver` com o item do teto, e a oferta vai nele (antes: `parar teto_rodadas`)
+    assert.equal(p.acao.tipo, 'resolver', JSON.stringify(p.acao));
+    assert.deepEqual([p.acao.itens[0].tipo, p.acao.itens[0].responsavel], ['teto', 'sombra']);
+    assert.equal(p.acao.itens[0].liberacao.oferecer, true);
+    assert.equal(p.acao.itens[0].liberacao.dispensado, true);
     assert.equal(p.lote.filter((i) => /T3/.test(i.motivo)).length, 0);
     assert.equal(liberar(amb, 'T3', sombraDecide(amb, 'T3')).rc, 0);
   });
@@ -700,7 +722,8 @@ describe('T36: a Sombra libera o teto', () => {
     // sem freio: proxima oferece a Sombra, lote vazio ⇒ painel sem item do teto
     const amb = ambOrcamento(0);
     const p = amb.cli(['proxima', '--vivos', '0']).j;
-    assert.equal(p.acao.liberacao.oferecer, true);
+    assert.equal(p.acao.tipo, 'resolver', 'GM-31 T6 (REQ-FIL-1): a Sombra decide o teto: resolver no lugar de parar teto_rodadas');
+    assert.equal(p.acao.itens[0].liberacao.oferecer, true);
     assert.equal(p.lote.length, 0, JSON.stringify(p.lote));
     assert.deepEqual(itemDoTeto(dependePainel(amb)), [], JSON.stringify(dependePainel(amb)));
     // o PAROU gravado (o mod regrava `loop.parar teto_rodadas`) também não vira item do dono quando a Sombra decide
@@ -735,7 +758,8 @@ describe('T36: a Sombra libera o teto', () => {
     amb.semear(t3NoTeto(500));
     const p = amb.cli(['proxima', '--vivos', '0']).j;
     assert.ok((p.aviso ?? []).some((a) => /sem mediana/.test(a)), JSON.stringify(p.aviso));
-    assert.equal(p.acao.liberacao.oferecer, true, 'sem mediana não freia');
+    assert.equal(p.acao.tipo, 'resolver', 'GM-31 T6 (REQ-FIL-1): a Sombra decide o teto: resolver no lugar de parar teto_rodadas');
+    assert.equal(p.acao.itens[0].liberacao.oferecer, true, 'sem mediana não freia');
   });
 
 });

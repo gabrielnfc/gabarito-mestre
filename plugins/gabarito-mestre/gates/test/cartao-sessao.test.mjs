@@ -16,14 +16,16 @@
  *  M7b regex de MOVIMENTO estrito `(\S+)→(\S+)` ou sem normalizarEstado (`Preparado→Em execução` deixa de virar em_execucao)
  */
 
-import { test, describe, before } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, symlinkSync, chmodSync, readdirSync, lstatSync } from 'node:fs';
 import { tmpdir, hostname as osHostname } from 'node:os';
 import { join, dirname } from 'node:path';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { append, ler, dirEntrega, projetar } from '../dist/diario.js';
+import * as V from '../dist/vaga.js';
 import {
   montarCartao, inferirPbi, interpretarEntrada, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
   LIMITE_CONTEXTO, cortarCartao, montarContexto,
@@ -1208,5 +1210,199 @@ describe('T9 · texto "fase N" do cartão (Sombra 2d.2)', () => {
     assert.equal(l, 'Modelo: (b) não resolvido — gabarito-instalar (trocar orquestracao)');
     const cortado = cortarCartao(['T', 'Branch: b', `Plugins: ${'s'.repeat(60)}`, l], l.length + 'T'.length + 70);
     assert.ok(cortado.split('\n').includes(l), 'linha pendente sobrevive ao corte');
+  });
+});
+
+describe('sessão de vaga no cartão (GM-31 T5, REQ-SES-1)', () => {
+  const vivos = [];
+  after(() => { for (const p of vivos) { try { process.kill(p.pid, 'SIGKILL'); } catch { /* já saiu */ } } });
+  /** Um processo vivo de teto curto, para ter um pid real: o hook recebe o pid do `claude` em GABARITO_PID_RAIZ. */
+  const processo = () => {
+    const p = spawn(process.execPath, ['-e', 'setTimeout(()=>{},60000)'], { stdio: 'ignore' });
+    vivos.push(p);
+    p.saiu = new Promise((ok) => p.on('exit', ok));
+    return p;
+  };
+  const morrer = async (p) => { process.kill(p.pid, 'SIGKILL'); await p.saiu; };
+  const novoEstado = () => realpathSync(mkdtempSync(join(tmpdir(), 'gm31-t5c-')));
+  const novoToken = () => randomBytes(24).toString('hex');
+  const reservar = (estado, token, regente) => {
+    const r = V.mudarReserva('vaga-a', { GABARITO_ESTADO_DIR: estado }, () => ({
+      token, nome: 'GM-99 validação', entrega: 'GM-99', em: Date.now(), prazo: Date.now() + 600000, tentativas: 1, ids: [],
+      regente: regente ?? { sessao: 'regente-1', pid: process.pid, inicio: V.inicioDoProcesso(process.pid), entrega: 'GM-99', repo: '/x/regente', conta: '/x/conta' },
+    }));
+    assert.equal(r.ok && r.mudou, true);
+  };
+  const hook = (dir, entrada, env = {}) => {
+    const e = { ...V.semVaga(process.env), GABARITO_INSTALLED_PLUGINS: '/nao/existe.json', ...env };
+    delete e.CLAUDE_PROJECT_DIR;
+    delete e.GABARITO_ESTADO_DIR;
+    delete e.GABARITO_PID_RAIZ;
+    Object.assign(e, env);
+    const r = spawnSync(process.execPath, [SCRIPT, '--hook', '--root', dir, '--plugin-root', pluginFalso(), '--agora', AGORA], { cwd: dir, input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada), encoding: 'utf8', env: e, timeout: 15000 });
+    let j = null;
+    try { j = JSON.parse(r.stdout); } catch { /* o teste assere */ }
+    return { code: r.status, stderr: r.stderr, stdout: r.stdout, json: j, ctx: j?.hookSpecificOutput?.additionalContext, msg: j?.systemMessage };
+  };
+  const arvore = (raiz) => {
+    const out = {};
+    const anda = (d) => {
+      for (const nome of readdirSync(d)) {
+        const p = join(d, nome);
+        if (lstatSync(p).isDirectory()) anda(p);
+        else out[p.slice(raiz.length)] = readFileSync(p, 'utf8');
+      }
+    };
+    if (existsSync(join(raiz, '.harness'))) anda(join(raiz, '.harness'));
+    return out;
+  };
+  const eventosDe = (dir, tipo) => ler(dirEntrega(dir, 'PBI-123')).filter((e) => e.tipo === tipo);
+  const PRIMEIRA = 'sessão recusada: a vaga vaga-a já tem dona; encerre';
+
+  test('cartao-recusado-nao-grava: a cópia recebe só a recusa; sessao.inicio, guarda.heartbeat e o marcador não são gravados e o repositório não é lido', () => {
+    const dir = repoGit({ ...CACHE_123 });
+    const estado = novoEstado();
+    const token = novoToken();
+    reservar(estado, token);
+    const vaga = { GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token, GABARITO_ESTADO_DIR: estado };
+    // a dona: a 1ª sessão a iniciar cria a posse e recebe o cartão de sempre, com o diário gravado
+    const D = processo();
+    const d = hook(dir, { session_id: 'dona1111-aaaa', source: 'startup' }, { ...vaga, GABARITO_PID_RAIZ: String(D.pid) });
+    assert.equal(d.code, 0, d.stderr);
+    assert.match(d.ctx.split('\n')[0], /^GABARITO/);
+    assert.equal(eventosDe(dir, 'sessao.inicio').length, 1, 'a dona grava sessao.inicio');
+    assert.equal(eventosDe(dir, 'guarda.heartbeat').length, 1);
+    assert.equal(existsSync(join(dir, '.harness', 'heartbeat.json')), true);
+    const posse = readFileSync(join(estado, readdirSync(estado).find((n) => /\.posse\./.test(n))), 'utf8');
+    const antes = arvore(dir);
+    // a cópia: outro processo, mesmo token
+    const C = processo();
+    for (const [entrada, origem] of [[{ session_id: 'copia333-cccc', source: 'startup' }, 'startup'], [{ session_id: 'dona1111-aaaa', source: 'resume' }, 'resume'], [{ session_id: 'copia333-cccc', source: 'clear' }, 'clear'], [{ session_id: 'copia333-cccc', source: 'compact' }, 'compact']]) {
+      const r = hook(dir, entrada, { ...vaga, GABARITO_PID_RAIZ: String(C.pid) });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.ctx.split('\n')[0], PRIMEIRA, origem);
+      assert.equal(r.msg.split('\n')[0], PRIMEIRA, origem);
+      assert.doesNotMatch(r.stdout, new RegExp(token), 'o token nunca sai');
+      assert.doesNotMatch(r.stdout, new RegExp(estado.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'o caminho da pasta de estado nunca sai');
+      assert.doesNotMatch(r.ctx, /PBI:|Branch:|Modelo:|Diário:/, `${origem}: o repositório não é lido`);
+      assert.deepEqual(arvore(dir), antes, `${origem}: nada gravado no repositório`);
+      assert.equal(existsSync(join(dir, '.harness', 'entregas', 'PBI-123', 'events.copia333-cccc.jsonl')), false, origem);
+    }
+    assert.equal(readFileSync(join(estado, readdirSync(estado).find((n) => /\.posse\./.test(n))), 'utf8'), posse, 'a posse da dona não mudou');
+    assert.equal(eventosDe(dir, 'sessao.inicio').length, 1);
+  });
+
+  test('cartao-recusado-nao-grava: sem confirmar a posse (sessão sem id, sem pid da raiz, pasta de estado torta, token que não é o vigente) a sessão de vaga é recusada, nunca ganha o cartão', () => {
+    const dir = repoGit({ ...CACHE_123 });
+    const estado = novoEstado();
+    const token = novoToken();
+    reservar(estado, token);
+    const P = processo();
+    const base = { GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token, GABARITO_ESTADO_DIR: estado, GABARITO_PID_RAIZ: String(P.pid) };
+    const antes = arvore(dir);
+    const casos = [
+      ['sem session_id', {}, { source: 'startup' }],
+      ['sem GABARITO_PID_RAIZ', { GABARITO_PID_RAIZ: '' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['GABARITO_PID_RAIZ torto', { GABARITO_PID_RAIZ: 'abc' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['pid que não existe', { GABARITO_PID_RAIZ: '2147483000' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['pasta de estado relativa', { GABARITO_ESTADO_DIR: 'rel/estado' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['sem pasta de estado nem HOME', { GABARITO_ESTADO_DIR: '', HOME: '' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['token que não é o vigente', { GABARITO_VAGA_TOKEN: novoToken() }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['token torto', { GABARITO_VAGA_TOKEN: 'curto' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['sem apelido', { GABARITO_VAGA: '' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['resume sem posse', {}, { session_id: 'aaaa1111-bbbb', source: 'resume' }],
+    ];
+    for (const [rotulo, extra, entrada] of casos) {
+      const r = hook(dir, entrada, { ...base, ...extra });
+      assert.equal(r.code, 0, `${rotulo}: ${r.stderr}`);
+      assert.match(r.ctx.split('\n')[0], /^sessão recusada: a vaga \S+ já tem dona; encerre$/, rotulo);
+      assert.doesNotMatch(r.ctx, /PBI:|Branch:/, rotulo);
+      assert.deepEqual(arvore(dir), antes, `${rotulo}: nada gravado`);
+    }
+    assert.deepEqual(readdirSync(estado).filter((n) => /\.posse\./.test(n)), [], 'nenhuma posse criada pelas recusas');
+    // o apelido que sai na mensagem é o da forma; fora dela vira `?`, nunca o texto do ambiente
+    for (const torto of ['../x', 'a b', 'A', 'x'.repeat(40), '']) {
+      const r = hook(dir, { session_id: 'aaaa1111-bbbb', source: 'startup' }, { ...base, GABARITO_VAGA: torto });
+      assert.equal(r.ctx.split('\n')[0], 'sessão recusada: a vaga ? já tem dona; encerre', JSON.stringify(torto));
+    }
+  });
+
+  test('cartao-recusado-nao-grava: posse que não grava (pasta de estado só de leitura) recusa a sessão, em vez de deixá-la com o cartão', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root escreve em pasta sem permissão' : false }, () => {
+    const dir = repoGit({ ...CACHE_123 });
+    const estado = novoEstado();
+    const token = novoToken();
+    reservar(estado, token);
+    const vaga = { GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token, GABARITO_ESTADO_DIR: estado };
+    const D = processo();
+    const d = hook(dir, { session_id: 'dona1111-aaaa', source: 'startup' }, { ...vaga, GABARITO_PID_RAIZ: String(D.pid) });
+    assert.match(d.ctx.split('\n')[0], /^GABARITO/);
+    const antes = arvore(dir);
+    chmodSync(estado, 0o500);
+    try {
+      const r = hook(dir, { session_id: 'clear2222-bbbb', source: 'clear' }, { ...vaga, GABARITO_PID_RAIZ: String(D.pid) });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.ctx.split('\n')[0], PRIMEIRA);
+      assert.match(r.ctx, /motivo: posse_nao_gravada/);
+      assert.deepEqual(arvore(dir), antes, 'nada gravado no repositório');
+    } finally {
+      chmodSync(estado, 0o700);
+    }
+  });
+
+  test('cartao-recusado-nao-grava: sem token a sessão não é de vaga, não lê a posse e recebe o cartão de sempre', () => {
+    const dir = repoGit({ ...CACHE_123 });
+    const estado = novoEstado();
+    reservar(estado, novoToken());
+    const P = processo();
+    const r = hook(dir, { session_id: 's-livre-1', source: 'startup' }, { GABARITO_ESTADO_DIR: estado, GABARITO_PID_RAIZ: String(P.pid) });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.ctx.split('\n')[0], /^GABARITO/);
+    assert.equal(eventosDe(dir, 'sessao.inicio').length, 1);
+    assert.deepEqual(readdirSync(estado).filter((n) => /\.posse\./.test(n)), []);
+  });
+
+  test('cartao-renova-a-regente: /clear e retomada da regente atualizam a reserva pelo hook real; sessão estranha e pasta torta não mudam nada nem derrubam o cartão', async () => {
+    const dir = repoGit({ ...CACHE_123 });
+    const estado = novoEstado();
+    const token = novoToken();
+    const R1 = processo();
+    // a vaga registrada (sem o CLI): `renovarRegente` só olha as vagas que estão no registro da máquina
+    assert.equal(V.criarExclusivo(V.arqRegistro(estado, 'vaga-a'), { apelido: 'vaga-a', raiz: dir, conta: '/x/conta', recursos: [], mcp: null, em: Date.now() }), true);
+    reservar(estado, token, { sessao: 'reg-1', pid: R1.pid, inicio: V.inicioDoProcesso(R1.pid), entrega: 'GM-99', repo: '/x/regente', conta: '/x/conta' });
+    const vigente = () => V.lerReserva(estado, 'vaga-a');
+    const comEstado = { GABARITO_ESTADO_DIR: estado };
+    assert.equal(vigente().n, 1);
+    // /clear: a mesma regente (mesmo processo), conversa nova
+    const c1 = hook(dir, { session_id: 'reg-2', source: 'clear' }, { ...comEstado, GABARITO_VAGA_TOKEN: '  ', GABARITO_PID_RAIZ: String(R1.pid) }); // token só de espaços não faz da regente uma sessão de vaga
+    assert.equal(c1.code, 0, c1.stderr);
+    assert.match(c1.ctx.split('\n')[0], /^GABARITO/);
+    let v = vigente();
+    assert.equal(v.n, 2, 'uma geração nova');
+    assert.deepEqual([v.reserva.regente.sessao, v.reserva.regente.pid, v.reserva.regente.inicio], ['reg-2', R1.pid, V.inicioDoProcesso(R1.pid)]);
+    assert.equal(v.reserva.token, token, 'o resto da reserva fica');
+    assert.deepEqual(v.reserva.ids, []);
+    // sessão estranha (outro processo, outra conversa): não muda
+    const E = processo();
+    const bytes = readFileSync(join(estado, 'vaga-a.reserva.2.json'), 'utf8');
+    const e1 = hook(dir, { session_id: 'estranha-9', source: 'startup' }, { ...comEstado, GABARITO_PID_RAIZ: String(E.pid) });
+    assert.equal(e1.code, 0, e1.stderr);
+    assert.match(e1.ctx.split('\n')[0], /^GABARITO/, 'a sessão estranha recebe o cartão (não é de vaga)');
+    assert.equal(vigente().n, 2);
+    assert.equal(readFileSync(join(estado, 'vaga-a.reserva.2.json'), 'utf8'), bytes);
+    // a regente morre e volta (--continue): mesma conversa, processo novo
+    await morrer(R1);
+    const R2 = processo();
+    const r2 = hook(dir, { session_id: 'reg-2', source: 'resume' }, { ...comEstado, GABARITO_PID_RAIZ: String(R2.pid) });
+    assert.equal(r2.code, 0, r2.stderr);
+    v = vigente();
+    assert.equal(v.n, 3);
+    assert.deepEqual([v.reserva.regente.sessao, v.reserva.regente.pid, v.reserva.regente.inicio], ['reg-2', R2.pid, V.inicioDoProcesso(R2.pid)]);
+    // pasta de estado torta: o cartão sai igual, sem derrubar o hook
+    for (const torta of [{ GABARITO_ESTADO_DIR: 'rel/estado' }, { GABARITO_ESTADO_DIR: '', HOME: '' }]) {
+      const t = hook(dir, { session_id: 'reg-2', source: 'clear' }, { ...torta, GABARITO_PID_RAIZ: String(R2.pid) });
+      assert.equal(t.code, 0, t.stderr);
+      assert.match(t.ctx.split('\n')[0], /^GABARITO/, JSON.stringify(torta));
+    }
+    assert.equal(vigente().n, 3);
   });
 });

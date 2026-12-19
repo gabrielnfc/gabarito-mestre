@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { avaliar, falhas, contagem, desviosDaTask, normalizarSuites } from '../scripts/gate-task.mjs';
+import { avaliar, falhas, contagem, desviosDaTask, normalizarSuites, rodarShell } from '../scripts/gate-task.mjs';
 import { append } from '../dist/diario.js';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../scripts/gate-task.mjs');
@@ -1322,4 +1322,20 @@ describe('gate-task: contagem de vitest e jest (GM-21 T4)', () => {
     const r = await roda('✖ esperado (1.2ms)\nℹ tests 1\nℹ fail 1\n', 1, { red: ['esperado'] });
     assert.match(texto(r), /só RED conhecido: 1/);
   });
+});
+
+test('gate-nao-herda-a-vaga: a suíte rodada pelo gate dentro de uma vaga não vê o token nem o apelido (GM-31 T4)', async () => {
+  const antes = { v: process.env.GABARITO_VAGA, t: process.env.GABARITO_VAGA_TOKEN, k: process.env.GM31_SO_PARA_O_GATE };
+  process.env.GABARITO_VAGA = 'vaga-x';
+  process.env.GABARITO_VAGA_TOKEN = 'f'.repeat(48);
+  process.env.GM31_SO_PARA_O_GATE = 'ficou';
+  try {
+    const r = await rodarShell('s', 'echo "token=[$GABARITO_VAGA_TOKEN] vaga=[$GABARITO_VAGA] outra=[$GM31_SO_PARA_O_GATE]"', tmpdir());
+    assert.equal(r.rc, 0);
+    assert.equal(r.out.trim(), 'token=[] vaga=[] outra=[ficou]', 'só as duas variáveis da vaga saem; o resto do ambiente segue');
+  } finally {
+    for (const [k, v] of [['GABARITO_VAGA', antes.v], ['GABARITO_VAGA_TOKEN', antes.t], ['GM31_SO_PARA_O_GATE', antes.k]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
 });

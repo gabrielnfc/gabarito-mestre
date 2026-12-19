@@ -64,6 +64,8 @@ type Opc = {
   existsPacoteFalha?: boolean
   /** GM-14 T30: ponte `dir` sem entrega identificada (branch sem 2º fato ou com PR aceito), lida sem falha */
   identificada?: boolean
+  /** GM-31 T10: ponte `dir` de sessão sem posse da vaga: `{ok:true, raiz, identificada:false, recusada:true}` (a op real é da T5; aqui é o mock, com a forma do plano). `est.recusada` muda no meio do teste (a dona passa a valer). */
+  recusada?: boolean
   /** GM-14 T30: ponte `dir` responde `ok:false` (não deu para ler) */
   dirFalha?: boolean
   /** GM-14 T30: ponte `dir` de antes da T30 (responde `ok` sem o flag `identificada`) */
@@ -183,6 +185,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     origens: [] as any[], subStarts: [] as any[], logs: [] as string[], closes: [] as any[], registros: [] as any[], sessaoId: o.sessaoId ?? 'sess-1', ordem: [] as string[], notifyModo: (o.notify ?? 'ok') as string, rateLimits: (o.rateLimits === undefined ? [] : o.rateLimits) as any, fillIsFilled: o.fillIsFilled !== false,
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
+    recusada: o.recusada === true,
     semOnboarding: o.semOnboarding === true, // GM-15 T23: mutável, o config pode sumir com a sessão aberta
     msgs: [] as { sha256: string; chars: number }[], mensagemLibera: [] as (() => void)[],
     // GM-14 T20: local, medir, contexto, plano B e pacote (cada ponte guarda o que recebeu)
@@ -355,6 +358,7 @@ function mundo($: any, on: any, o: Opc = {}) {
       if (q.op === 'dir') {
         if (o.dirFalha) return ok(JSON.stringify({ ok: false, erro: 'git falhou' }))
         if (o.dirSemFlag) return ok(JSON.stringify({ ok: true, raiz: RAIZ, dir: est.dir, plano: est.plano }))
+        if (est.recusada) return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: false, recusada: true }))
         // a ponte real não devolve `dir` sem entrega; se devolvesse, o mod não o usa (a identificação é do flag)
         if (o.identificada === false) return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: false, entrega: null, dir: est.dir, plano: true }))
         return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: true, entrega: 'PBI-7', dir: est.dir, plano: est.plano }))
@@ -5761,13 +5765,17 @@ test('proxima-grava-a-leitura-aguardando-e-espera (N2): o tool.call do `proxima`
   expect(c.sessao).toBe('sess-1')
   expect(m.est.bases).toHaveLength(0)
 })
-test('proxima-em-conversa-que-nao-espera-nao-grava-nada: retomada ⇒ o `proxima` não escreve leitura nenhuma por conta própria', async ($, on) => {
+// GM-31 T10 (REQ-SES-1): ANTES este teste dizia `toBe(antes)` (o `proxima` de uma conversa que não espera a base não gravava leitura). A leitura vence em 120 s e a sessão aberta por `sessao abrir` decidiria sem ela:
+// agora todo `proxima` do orquestrador a regrava. Só a leitura `aguardando` e a base seguem sendo do 1o turno (ver `proxima-de-subagent-nao-marca` e `base-no-fim-do-turno-nao-no-meio`).
+test('proxima-em-conversa-que-nao-espera-regrava-a-leitura: retomada ⇒ o `proxima` regrava a leitura de contexto (sem `aguardando`), e não grava base nenhuma', async ($, on) => {
   const m = mundo($, on, T({ tokensNoInicio: 120_000, baseGravada: { tokens: 20_000 } }))
   await m.inicio()
   await m.clock.settle()
   const antes = m.est.contextos.length
   await m.proxima()
-  expect(m.est.contextos.length).toBe(antes)
+  expect(m.est.contextos.length).toBe(antes + 1)
+  expect(m.est.contextos.at(-1).aguardando).toBeUndefined()
+  expect(m.est.bases).toHaveLength(0)
 })
 test('proxima-de-subagent-nao-marca: o Bash com agentId não faz a conversa "ver proxima"', async ($, on) => {
   const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
@@ -6338,4 +6346,410 @@ test('mod-base-alta-repetida-gate-agent-task-nova-sem-pouso-na-fronteira (RF-1, 
   m.est.semTokens = false
   await conversaComBase(m, 170_000)
   expect((await m.agent('gabarito-implementador'))?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
+})
+
+// ---- GM-31 T10 (REQ-FIL-1, REQ-SES-1): a Sombra acima do limite, a leitura fresca, a marca de pouso e a contagem da fila ----
+const SOMBRA = 'gabarito-mestre:gabarito-sombra'
+const IMPL = 'gabarito-implementador'
+/** Janela de 1 milhão: `contexto.max_tokens` (200 mil) manda no limite; a base de 205 mil é alta (a folga de 40 mil não existe). */
+const BASE_ALTA_1M = { base: 205_000, limite: 200_000, janela: 1_000_000 }
+const T1M = (extra: Opc = {}): Opc => T({ janela: 1_000_000, tokensNoInicio: 'ausente', regraBaseAlta: regraAcaoDoContexto, ...extra })
+const DUVIDA_T3 = (seq: number, task: string) => EV(seq, 'duvida.aberta', { texto: 'qual o limite?', categoria: 'tecnica', opcoes: ['sim', 'não'], task })
+const POUSOU_ANTES = (seq: number) => ({ ...EV(seq, 'sessao.pouso', { percent: 85, x: 75, via: 'mod' }), sessao: 'sess-0', seq: 2 })
+
+const TETO_TOKENS = { config: { tetoTokens: 100 }, eventos: [...FRONT, EV(4, 'custo.medicao', { agente: 'orquestrador', input_tokens: 90, output_tokens: 20, cache_read: 99999, cache_creation: 0 })] } as Opc
+test('mod-sombra-sem-pouso-possivel (REQ-FIL-1): acima do limite, com o teto de tokens (a ação do núcleo é `parar`, não `pousar`), o Agent da Sombra passa; o implementador segue negado', async ($, on) => {
+  const m = mundo($, on, TETO_TOKENS)
+  await m.inicio()
+  expect((await m.agent(IMPL)).deny).toMatch(/loop parado \(teto_tokens\)/) // o cenário é o que se disse: nada a pousar
+  expect((await m.agent(SOMBRA)).deny).toBeUndefined()
+  expect((await m.agent('gabarito-revisor')).deny).toBeUndefined()
+})
+test('mod-sombra-sem-pouso-possivel-nao-reabre-task (REQ-FIL-1): a Sombra que passa não faz `task.iniciada` nem soma em `negados`: nenhum despacho.negado nem task.reaberta no fim do turno', async ($, on) => {
+  const m = mundo($, on, TETO_TOKENS)
+  await m.inicio()
+  expect((await m.agent(SOMBRA)).deny).toBeUndefined()
+  await m.turno(); await m.clock.settle()
+  expect(tipoGrav(m, 'despacho.negado')).toHaveLength(0)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+})
+
+// cada cláusula da regra tem o seu caso: a Sombra só passa quando o pouso não vem antes
+for (const [nome, opc, re] of [
+  ['pousar', { eventos: FRONT }, /pouso pendente/],
+  ['esperar', { eventos: FRONT, agentes: [{ id: 'a1', status: 'running' }] }, /esperar/],
+  ['retomar', { eventos: EM_VOO }, /em voo sem agente/],
+  ['pouso-ja-feito-sem-limpar', { eventos: [...FRONT, EV(4, 'sessao.pouso', { percent: 60, x: 50 })] }, /aguardando o \/clear do pouso/],
+  ['diario-ilegivel', { eventos: FRONT, lerFalha: true }, /ilegíveis/],
+  ['pousando', { eventos: FRONT, storeInicial: { [CHAVE]: { estado: 'pousando', desde: 1 } } }, /POUSANDO/],
+] as [string, Opc, RegExp][]) {
+  test(`mod-sombra-com-pouso-possivel-nega-${nome} (REQ-FIL-1): ${nome} ⇒ o Agent da Sombra é negado e a negação diz que a pergunta volta em resolver`, async ($, on) => {
+    const m = mundo($, on, opc) // sem `inicio`: o início limparia a marca do `pousando`
+    const r = await m.agent(SOMBRA)
+    expect(r.deny).toMatch(re)
+    expect(r.deny).toMatch(/pergunta à Sombra volta em `resolver`/)
+    expect((await m.agent(IMPL)).deny).not.toMatch(/Sombra/) // o texto da Sombra é só da Sombra
+  })
+}
+test('mod-sombra-com-pouso-possivel-nega-aprender (REQ-FIL-1, spec "o pouso sai primeiro"): a pendência de aprendizado que barra (MAJOR sem fechar) acima do limite ⇒ a ação do núcleo é `aprender`, fechada ela o pouso vem ⇒ a Sombra é negada com o texto da pendência, e o implementador também', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: REPROV_A3 })
+  await m.inicio()
+  expect(pendenciasAprendizado(PLANO, m.evs).length).toBeGreaterThan(0) // o cenário é o que se disse
+  const r = await m.agent(SOMBRA)
+  expect(r.deny).toMatch(TEXTO_PENDENCIA)
+  expect((await m.agent(IMPL)).deny).toMatch(TEXTO_PENDENCIA)
+  fecharEm(m) // fechada a pendência, o pouso sai primeiro: a Sombra segue negada
+  expect((await m.agent(SOMBRA)).deny).toMatch(/pouso: contexto em 60% \(X=50%\)/)
+})
+// cada ação do núcleo tem o seu caso (pousar, esperar, retomar e aprender seguram, nos testes `-nega-` acima; `parar` passa em `mod-sombra-sem-pouso-possivel`; `despachar` aqui). `integrar` e `concluir` não têm teste: acima do limite o núcleo
+// manda `pousar` antes de `integrar` (60% com a task aprovada ⇒ "pouso pendente") e `concluir` nem nega o Agent (`negaDespacho`, pouso.ts:66), então nenhuma das duas chega a `sombraPassa`
+test('mod-sombra-passa-em-despachar (REQ-FIL-1): 60% (X=50%), task concluída à espera do revisor, sem base alta ⇒ a ação do núcleo é despachar, o Agent da Sombra passa e o implementador é negado', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: A_REVISAR })
+  await m.inicio()
+  expect((await m.agent(IMPL)).deny).toMatch(/revisão pendente/) // o cenário é o que se disse: a ação do núcleo é despachar o revisor
+  expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+})
+// REQ-FIL-1 (decisão da Sombra, achado 3): em `parar` a Sombra passa só sem pendência que barra e com o diário válido; a regra de abaixo do limite não some acima dele
+test('mod-sombra-parar-teto-com-pendencia-nega (REQ-FIL-1): `parar` por teto_tokens a 60% com MAJOR sem fechar ⇒ a Sombra é negada com o texto da pendência; fechada a pendência, passa', async ($, on) => {
+  const custo = EV(4, 'custo.medicao', { agente: 'orquestrador', input_tokens: 90, output_tokens: 20, cache_read: 99999, cache_creation: 0 })
+  const m = mundo($, on, { percent: 60, config: { tetoTokens: 100 }, eventos: [...REPROV_A3, custo] })
+  await m.inicio()
+  expect(pendenciasAprendizado(PLANO, m.evs).length).toBeGreaterThan(0) // o cenário é o que se disse
+  expect((await m.agent(SOMBRA)).deny).toMatch(TEXTO_PENDENCIA)
+  fecharEm(m)
+  expect((await m.agent(IMPL)).deny).toMatch(/loop parado \(teto_tokens\)/) // a ação do núcleo é `parar`, não `pousar`
+  expect((await m.agent(SOMBRA)).deny).toBeUndefined()
+})
+test('mod-sombra-parar-diario-invalido-nega (REQ-FIL-1, pouso.ts:64): `parar` com o diário fora do plano a 60% ⇒ a Sombra é negada (diário que não se verifica nunca libera)', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: [...FRONT, EV(4, 'task.integrada', { task: 'fora-do-plano', sha: 'd' })] })
+  await m.inicio()
+  const r = await m.agent(SOMBRA)
+  expect(r.deny).toMatch(/não consegui verificar pendência de aprendizado/)
+  expect((await m.agent(IMPL)).deny).toMatch(/loop parado \(diario_invalido\)/) // a ação do núcleo é `parar`, não `pousar`
+})
+test('mod-sombra-com-pouso-possivel-nega-dono (REQ-FIL-1): pouso com a conversa do dono aberta é pouso possível ⇒ a Sombra é negada', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA })
+  await m.inicio()
+  await m.dono(); await m.clock.settle()
+  expect((await m.agent(SOMBRA)).deny).toMatch(/pouso: contexto em 60% \(X=50%\)/)
+})
+test('mod-sombra-com-pouso-possivel-nega-pouso-pendente-e-teto (REQ-FIL-1): o pouso desta fronteira ainda por limpar, com a ação do núcleo `parar` (teto de tokens) ⇒ a Sombra é negada: o pouso sai primeiro e o item volta depois', async ($, on) => {
+  const m = mundo($, on, { ...TETO_TOKENS, eventos: [...(TETO_TOKENS.eventos as any[]), EV(5, 'sessao.pouso', { percent: 60, x: 50 })] })
+  await m.inicio()
+  const r = await m.agent(SOMBRA)
+  expect(r.deny).toMatch(/aguardando o \/clear do pouso/)
+  expect(r.deny).toMatch(/volta em `resolver`/)
+  expect((await m.agent(IMPL)).deny).toMatch(/aguardando o \/clear do pouso/)
+})
+test('mod-sombra-abaixo-do-limite-segue-como-sempre (REQ-FIL-1, controle): abaixo de X o Agent da Sombra só cai na pendência de aprendizado, como antes', async ($, on) => {
+  const m = mundo($, on, { percent: 20, eventos: NO_TETO })
+  await m.inicio()
+  expect((await m.agent(SOMBRA)).deny).toMatch(TEXTO_PENDENCIA)
+  fecharEm(m)
+  expect((await m.agent(SOMBRA)).deny).toBeUndefined()
+})
+
+test('mod-sombra-com-base-alta-repetida (REQ-FIL-1, REQ-POU-1): base de 205 mil em limite de 200 mil, com o pouso real da S1 ⇒ a Sombra passa, a task nova (implementador) não', async ($, on) => {
+  const m = mundo($, on, T1M({ eventos: [...FRONT, INT_A] }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 205_000)
+  await conversaComBase(m, 205_000)
+  expect(m.est.clears).toBe(1)
+  expect(tipoGrav(m, 'sessao.pouso')).toHaveLength(1)
+  expect(m.est.regrasBaseAlta.at(-1).pedido.ctx.baseAlta).toMatchObject({ situacao: 'parar', ...BASE_ALTA_1M })
+  expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+  expect((await m.agent(IMPL))?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
+})
+test('mod-sombra-com-base-alta-repetida-e-duvida-tecnica (REQ-FIL-1, Review Focus 10): a task b com dúvida técnica aberta e a base alta repetida ⇒ a Sombra passa para responder a dúvida e nenhum implementador sai', async ($, on) => {
+  const m = mundo($, on, T1M({ eventos: [...FRONT, INT_A, DUVIDA_T3(5, 'b'), EV(9, 'contexto.base_alta', BASE_ALTA_1M)] }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 205_000)
+  expect(m.est.clears).toBe(0)
+  expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+  expect((await m.agent(IMPL))?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
+})
+test('mod-sombra-com-base-alta-repetida-sem-pouso-na-fronteira (REQ-FIL-1): o mesmo, sem `sessao.pouso` na fronteira ⇒ a Sombra passa, a task nova não', async ($, on) => {
+  const m = mundo($, on, T1M({ eventos: [...FRONT, INT_A, EV(9, 'contexto.base_alta', BASE_ALTA_1M)] }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 205_000)
+  expect(m.est.clears).toBe(0)
+  expect(tipoGrav(m, 'sessao.pouso')).toHaveLength(0)
+  expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+  expect((await m.agent(IMPL))?.deny).toMatch(/pouso|base alta|contexto_base_alto/)
+})
+test('mod-sombra-com-base-abaixo-do-limite-nega (REQ-FIL-1, controle): base de 140 mil em limite de 150 mil, o /clear não limpa ⇒ a regra diz pousar e a Sombra segue negada, com a pergunta de volta em resolver', async ($, on) => {
+  const opc = T({ tokensNoInicio: 'ausente', eventos: REPROV_A3, regraBaseAlta: regraAcaoDoContexto })
+  const m = mundo($, on, opc)
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 140_000)
+  await conversaComBase(m, 140_000)
+  opc.clearNaoLimpa = true
+  m.est.tokensAgora = 160_000
+  await m.turno(); await m.clock.settle()
+  expect(m.est.regrasBaseAlta.at(-1)?.pedido.ctx.baseAlta).toMatchObject({ base: 140_000, limite: 150_000 })
+  const r = await m.agent(SOMBRA)
+  expect(r?.deny).toMatch(/aguardando o \/clear do pouso/)
+  expect(r?.deny).toMatch(/volta em `resolver`/)
+})
+test('mod-sombra-negada-diz-que-volta (REQ-FIL-1): a negação da Sombra diz que a pergunta volta em resolver depois do /clear', async ($, on) => {
+  const m = mundo($, on)
+  const r = await m.agent(SOMBRA)
+  expect(r.deny).toMatch(/pergunta à Sombra volta em `resolver` depois do \/clear/)
+  expect(r.deny).toMatch(/pouso pendente/)
+})
+test('mod-sombra-sem-regra-da-base-alta-nega-sem-prometer-o-clear (REQ-FIL-1): a regra que não carrega ⇒ negada, e o texto não promete /clear que o mod não vai fazer', async ($, on) => {
+  const m = mundo($, on, T1M({ eventos: [...FRONT, INT_A, EV(9, 'contexto.base_alta', BASE_ALTA_1M)], regraBaseAlta: 'falha' }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 205_000)
+  const r = await m.agent(SOMBRA)
+  expect(r?.deny).toMatch(/volta em `resolver`/)
+  expect(r?.deny).not.toMatch(/\/clear/)
+})
+
+test('mod-proxima-regrava-a-leitura (REQ-SES-1): todo `loop.mjs proxima` do orquestrador regrava a leitura de contexto, também fora do 1o turno; Bash de subagent e comando comum não', async ($, on) => {
+  const m = mundo($, on, { percent: 20 })
+  await m.inicio()
+  const antes = m.est.contextos.length
+  await m.proxima()
+  expect(m.est.contextos.length).toBe(antes + 1)
+  expect(m.est.contextos.at(-1)).toMatchObject({ sessao: 'sess-1' })
+  expect(m.est.contextos.at(-1).aguardando).toBeUndefined() // fora do 1o turno a leitura é plena
+  await m.proxima()
+  expect(m.est.contextos.length).toBe(antes + 2)
+  await $.tool.call({ tool: 'Bash', command: 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima --sessao x', agentId: 'ag1' })
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(m.est.contextos.length).toBe(antes + 2)
+})
+for (const [nome, cmd, regrava] of [
+  ['ponto-e-virgula', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima; echo 1', true],
+  ['pipe', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima|head', true],
+  ['parenteses', '(node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima)', true],
+  ['e-comercial', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima&& echo 1', true],
+  ['fim-do-comando', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima', true],
+  ['proximas-nao', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proximas', false],
+  ['proxima-seguido-de-letra-nao', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proximax', false],
+  ['nome-no-caminho-nao', 'cat plugins/gabarito-mestre/gates/scripts/loop.mjs/proxima', false],
+] as [string, string, boolean][]) {
+  test(`mod-proxima-regrava-a-leitura-forma-${nome} (REQ-SES-1): \`${cmd}\` ${regrava ? 'regrava' : 'não regrava'} a leitura`, async ($, on) => {
+    const m = mundo($, on, { percent: 20 })
+    await m.inicio()
+    await $.tool.call({ tool: 'Bash', command: 'ls' }); await m.clock.settle() // a 1ª chamada da conversa mede por outro caminho
+    const antes = m.est.contextos.length
+    await $.tool.call({ tool: 'Bash', command: cmd })
+    await m.clock.settle()
+    expect(m.est.contextos.length).toBe(antes + (regrava ? 1 : 0))
+  })
+}
+test('mod-proxima-regrava-a-leitura-sem-loop (REQ-SES-1, controle): sem plano.json não há o que regravar', async ($, on) => {
+  const m = mundo($, on, { percent: 20, plano: false })
+  await m.inicio()
+  const antes = m.est.contextos.length
+  await m.proxima()
+  expect(m.est.contextos.length).toBe(antes)
+})
+test('mod-proxima-regrava-a-leitura-1o-turno (REQ-POU-1, controle): a conversa que espera a base grava a leitura `aguardando` como antes', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente' }))
+  await m.inicio()
+  m.est.semTokens = false
+  m.est.tokensAgora = 30_000
+  const antes = m.est.contextos.length
+  await m.proxima()
+  expect(m.est.contextos.length).toBe(antes + 1)
+  expect(m.est.contextos.at(-1).aguardando).toBe(true)
+})
+
+test('mod-pouso-pendente-conta-a-fila (REQ-FIL-1): o marcador do pouso pendente conta `fila.resolvida`, a mesma conta do Stop (3 do progresso + 1 da fila)', async ($, on) => {
+  const m = mundo($, on, { eventos: [...FRONT, EV(4, 'fila.resolvida', { item: 's0:1', resultado: 'ok' }), EV(5, 'guarda.ask', { alvo: 'x' })] })
+  expect((await m.agent(IMPL)).deny).toMatch(/pouso pendente/)
+  expect(JSON.parse(m.escritas.get(MARCADOR) ?? 'null')).toEqual({ entrega: 'PBI-7', linhas: 4 })
+})
+
+test('mod-task-segurada-nao-para (REQ-FIL-1): a task concluída com dúvida aberta e nenhuma outra a andar ⇒ o núcleo devolve esperar fila; 5 turnos sem evento novo e nenhum loop.parar', async ($, on) => {
+  const m = mundo($, on, { percent: 20, eventos: [...B_FEITA, EV(5, 'task.iniciada', { task: 'a', papel: 'implementador' }), EV(6, 'task.concluida', { task: 'a', sha: 'x' }), DUVIDA_T3(7, 'a')] })
+  await m.inicio()
+  expect(proximaAcao(PLANO, m.evs, { slots: 3, percent: 20, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: true })).toEqual({ tipo: 'esperar', motivo: 'fila' })
+  for (let i = 0; i < 5; i++) await m.turno()
+  await m.clock.settle()
+  expect(parou(m)).toHaveLength(0)
+  expect(m.tipos()).toEqual([])
+})
+const PLANO_CADEIA = { entrega: 'PBI-7', tasks: [{ id: 'T3', deps: [], arquivos: ['T3.ts'] }, { id: 'T4', deps: ['T3'], arquivos: ['T4.ts'] }, { id: 'T5', deps: ['T4'], arquivos: ['T5.ts'] }] }
+test('mod-dependente-de-segurada-nao-para (REQ-FIL-1): dúvida na T3, T4 e T5 em cadeia, 4 turnos sem evento novo (mais que TURNOS_ESPERA) ⇒ o núcleo espera a fila e o mod não grava loop.parar', async ($, on) => {
+  const m = mundo($, on, { percent: 20, plano_json: PLANO_CADEIA, eventos: [DUVIDA_T3(1, 'T3')] })
+  await m.inicio()
+  expect(proximaAcao(PLANO_CADEIA, m.evs, { slots: 3, percent: 20, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: true })).toEqual({ tipo: 'esperar', motivo: 'fila' })
+  for (let i = 0; i < 4; i++) await m.turno()
+  await m.clock.settle()
+  expect(parou(m)).toHaveLength(0)
+  expect(m.tipos()).toEqual([])
+  expect(m.toasts.some((t) => /nao_conseguiu/.test(t))).toBe(false)
+})
+
+test('mod-sessao-recusada-inerte (REQ-SES-1): a op `dir` com `recusada` ⇒ a sessão não pousa nem grava nada em 2 turnos', async ($, on) => {
+  const m = mundo($, on, { recusada: true })
+  await m.inicio()
+  await m.turno(); await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0)
+  expect(m.grav).toEqual([])
+  expect(m.escritas.has(MARCADOR)).toBe(false)
+  expect(m.est.submits).toEqual([])
+  expect((await m.agent(IMPL)).deny).toBeUndefined() // o mod não vê loop nesta sessão (a guarda da T5 é quem a deixa só ler)
+  expect(PEDIDOS_DE(m, 'dir').length).toBeGreaterThan(0) // a ponte foi consultada e respondeu `recusada`
+})
+test('mod-sessao-recusada-inerte-nao-reabre-task-controle-dona (REQ-SES-1): a mesma task órfã com a sessão DONA (`recusada: false`) é reaberta; é o caso que o teste da recusada tem de NÃO fazer', async ($, on) => {
+  const m = mundo($, on, { recusada: false, eventos: ORFA, percent: 20 })
+  await m.inicio()
+  await recuperar(m)
+  expect(reabertas(m)).toHaveLength(1)
+})
+test('mod-sessao-recusada-inerte-nao-reabre-task (REQ-SES-1): a op `dir` com `recusada` e task órfã (em voo sem agente, sem hand-back a caminho) ⇒ nenhuma reabertura, gravação nem loop.parar', async ($, on) => {
+  const m = mundo($, on, { recusada: true, eventos: ORFA, percent: 20 })
+  await m.inicio()
+  await recuperar(m)
+  await m.turno(); await m.turno(); await m.turno(); await m.clock.settle()
+  expect(m.grav).toEqual([])
+  expect(reabertas(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(0)
+  expect(m.est.submits).toEqual([])
+})
+
+const AVISO_MARCA = /parou no meio do pouso/
+test('mod-marca-de-pouso-limpa-depois-da-posse (REQ-SES-1): `recusada` no início e dona no turno seguinte ⇒ a marca sai, com 1 aviso, uma vez só', async ($, on) => {
+  const m = mundo($, on, { recusada: true, percent: 20, storeInicial: { [CHAVE]: { estado: 'pousando', desde: 1 } } })
+  await m.inicio()
+  expect(m.store.has(CHAVE)).toBe(true) // sem posse não se lê nem se limpa nada
+  await m.turno(); await m.clock.settle()
+  expect(m.store.has(CHAVE)).toBe(true)
+  expect(m.toasts.filter((t) => AVISO_MARCA.test(t))).toHaveLength(0)
+  m.est.recusada = false // a dona passa a valer
+  await m.turno(); await m.clock.settle()
+  expect(m.store.has(CHAVE)).toBe(false)
+  expect(m.toasts.filter((t) => AVISO_MARCA.test(t))).toHaveLength(1)
+  expect(m.toasts.find((t) => AVISO_MARCA.test(t))).toMatch(/parou no meio do pouso \(pousando\)/)
+  // uma vez só: a marca de um pouso de agora não é "da sessão anterior"
+  m.store.set(CHAVE, { estado: 'retomando', desde: 2 })
+  await m.turno(); await m.clock.settle()
+  expect(m.store.has(CHAVE)).toBe(true)
+  expect(m.toasts.filter((t) => AVISO_MARCA.test(t))).toHaveLength(1)
+})
+test('mod-marca-de-pouso-limpa-desde-o-inicio (REQ-SES-1, controle): dona desde o início ⇒ a marca sai no `session.start` com 1 aviso, como hoje, e a de agora não sai depois', async ($, on) => {
+  const m = mundo($, on, { percent: 20, storeInicial: { [CHAVE]: { estado: 'pousando', desde: 1 } } })
+  await m.inicio()
+  expect(m.store.has(CHAVE)).toBe(false)
+  expect(m.toasts.filter((t) => AVISO_MARCA.test(t))).toHaveLength(1)
+  m.store.set(CHAVE, { estado: 'retomando', desde: 2 })
+  await m.turno(); await m.clock.settle()
+  expect(m.store.has(CHAVE)).toBe(true)
+  expect(m.toasts.filter((t) => AVISO_MARCA.test(t))).toHaveLength(1)
+})
+
+test('gate-implementador-so-com-correcao (MINOR GM-26): o pouso da S1 saiu com a revisão pendente e a S2 repete a base alta; a regra manda despachar só o revisor ⇒ o implementador segue negado; revisor e Sombra passam', async ($, on) => {
+  const antes = [
+    ...B_FEITA,
+    EV(5, 'task.iniciada', { task: 'a', papel: 'implementador' }), EV(6, 'task.concluida', { task: 'a', sha: 'x' }),
+    { ...EV(7, 'contexto.base_alta', { base: 170_000, limite: 150_000, janela: 200_000 }), sessao: 'sess-0', seq: 1 },
+    { ...EV(8, 'sessao.pouso', { percent: 85, x: 75, via: 'mod' }), sessao: 'sess-0', seq: 2 },
+  ]
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', eventos: antes, regraBaseAlta: regraAcaoDoContexto }))
+  fecharEm(m)
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  expect(m.est.clears).toBe(0)
+  expect(m.est.regrasBaseAlta.at(-1).pedido.semTeto).toMatchObject({ tipo: 'despachar', itens: [{ task: 'a', papel: 'revisor' }] })
+  expect((await m.agent('gabarito-revisor'))?.deny).toBeUndefined()
+  expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+  expect((await m.agent(IMPL))?.deny).toMatch(/base alta|contexto_base_alto|pouso/)
+})
+
+for (const [nome, extra] of [['sem-pouso-na-fronteira', []], ['com-o-pouso-da-s1', [POUSOU_ANTES(10)]]] as [string, any[]][]) {
+  test(`gate-texto-com-base-alta-${nome} (MINOR GM-26): a negação da task nova com a base alta repetida não fala em /clear e diz que o mod não limpa de novo`, async ($, on) => {
+    const m = mundo($, on, T({ tokensNoInicio: 'ausente', eventos: [...FRONT, INT_A, EV(9, 'contexto.base_alta', { base: 170_000, limite: 150_000, janela: 200_000 }), ...extra], regraBaseAlta: regraAcaoDoContexto }))
+    fecharEm(m)
+    await m.inicio()
+    m.est.semTokens = false
+    await conversaComBase(m, 170_000)
+    const consultas = m.est.regrasBaseAlta.length
+    const r = await m.agent(IMPL)
+    expect(m.est.regrasBaseAlta.length - consultas).toBe(1) // o gate e o texto da negação leem a mesma resposta: 1 processo (5 s de teto) por decisão
+    expect(r?.deny).toMatch(/^pouso: contexto em /)
+    expect(r?.deny).toMatch(/repetiu a base alta \(170000 tokens, limite 150000\)/)
+    expect(r?.deny).toMatch(/não limpa de novo/)
+    expect(r?.deny).not.toMatch(/\/clear/)
+  })
+}
+
+const BASE_ALTA_170 = EV(9, 'contexto.base_alta', { base: 170_000, limite: 150_000, janela: 200_000 })
+const SEM_TETO = async ($: any, on: any, extra: Opc) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', regraBaseAlta: regraAcaoDoContexto, ...extra }))
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  await m.agent(IMPL) // o gate do Agent também consulta a regra (com pouso pendente ou pendência a ação do núcleo não é `pousar`)
+  return m
+}
+test('gate-sem-teto-fora-do-pouso-pousar (MINOR GM-26): sem pouso pendente e com a ação `pousar`, a regra recebe o que o núcleo faria sem a leitura no limite', async ($, on) => {
+  const m = await SEM_TETO($, on, { eventos: [...FRONT, BASE_ALTA_170] })
+  expect(tipoGrav(m, 'sessao.pouso')).toHaveLength(0) // fora do pouso pendente
+  expect(m.est.regrasBaseAlta.at(-1).pedido.semTeto.tipo).toBe('integrar')
+})
+test('gate-sem-teto-fora-do-pouso-pouso-pendente (MINOR GM-26): com pouso pendente e agente vivo (a ação é `esperar`) a regra também recebe o que o núcleo faria sem a leitura no limite', async ($, on) => {
+  const m = await SEM_TETO($, on, { eventos: [...FRONT, BASE_ALTA_170, POUSOU_ANTES(10)], agentes: [{ id: 'a1', status: 'running' }] })
+  expect(m.est.regrasBaseAlta.at(-1).pedido.semTeto.tipo).toBe('integrar')
+})
+test('gate-sem-teto-fora-do-pouso-aprender (MINOR GM-26): com pendência de aprendizado aberta (a ação é `aprender`) a regra também recebe o que o núcleo faria sem a leitura no limite', async ($, on) => {
+  const m = await SEM_TETO($, on, { eventos: [...REPROV_A3, BASE_ALTA_170] })
+  expect(m.est.regrasBaseAlta.at(-1).pedido.semTeto.tipo).toBe('aprender')
+})
+test('gate-sem-teto-fora-do-pouso-esperar (MINOR GM-26, controle): `esperar` sem pouso pendente ⇒ a regra nem é consultada', async ($, on) => {
+  const m = await SEM_TETO($, on, { eventos: [...FRONT, BASE_ALTA_170], agentes: [{ id: 'a1', status: 'running' }] })
+  expect(m.est.regrasBaseAlta).toHaveLength(0)
+  const r = await m.agent(IMPL)
+  expect(r?.deny).toMatch(/esperar/) // a negação segue dizendo o que o núcleo pede (esperar), não a base alta
+  expect(r?.deny).not.toMatch(/repetiu a base alta/)
+})
+
+test('gate-pendencia-no-ramo-livre (MINOR GM-26): a base alta repetida solta o Agent, mas a pendência de aprendizado aberta ainda nega o que não é revisor', async ($, on) => {
+  const eventos = [...REPROV_A3, EV(4, 'contexto.base_alta', { base: 170_000, limite: 150_000, janela: 200_000 })]
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', eventos, regraBaseAlta: () => ({ tipo: 'despachar', itens: [{ task: 'a', papel: 'correcao' }] }) }))
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  expect(pendenciasAprendizado(PLANO, m.evs).length).toBeGreaterThan(0)
+  expect((await m.agent(IMPL))?.deny).toMatch(TEXTO_PENDENCIA)
+  expect((await m.agent('gabarito-revisor'))?.deny).toBeUndefined()
+  fecharEm(m)
+  expect((await m.agent(IMPL))?.deny).toBeUndefined() // fechada a pendência, o mesmo Agent de correção passa
+})
+
+test('aviso-sem-prefixo-dobrado (MINOR GM-26): a regra da base alta que não carrega avisa com UM prefixo `gabarito:`', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', regraBaseAlta: 'falha' }))
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  await conversaComBase(m, 170_000)
+  expect(m.toasts.filter((t) => /regra da base alta/.test(t))).toHaveLength(1)
+  expect(m.toasts.find((t) => /regra da base alta/.test(t))).toMatch(/^gabarito: não consegui conferir a regra da base alta/)
+  for (const t of m.toasts) expect(t).not.toMatch(/gabarito: gabarito:/)
+})
+test('aviso-sem-prefixo-dobrado-integrar (MINOR GM-26): o texto da base alta repetida (que já abre com `gabarito:`) não dobra; o aviso que não abre com o prefixo ganha um', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', regraBaseAlta: (q) => (q.semTeto?.tipo === 'integrar' ? q.semTeto : q.acao), eventos: FRONT }))
+  await m.inicio()
+  m.est.semTokens = false
+  await conversaComBase(m, 170_000)
+  await conversaComBase(m, 170_000)
+  expect(m.toasts.filter((t) => /^gabarito: a conversa seguinte repetiu a base alta/.test(t))).toHaveLength(1)
+  expect(m.toasts.filter((t) => /^gabarito: contexto_base_alto: a conversa seguinte repetiu/.test(t))).toHaveLength(1)
+  for (const t of m.toasts) expect(t).not.toMatch(/gabarito: gabarito:/)
 })

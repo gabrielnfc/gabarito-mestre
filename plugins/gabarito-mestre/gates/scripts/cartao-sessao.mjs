@@ -541,6 +541,25 @@ function caminhosSemSymlink(raiz, dir) {
   return true;
 }
 
+const PID_DA_RAIZ_RE = /^[1-9]\d{0,9}$/;
+const APELIDO_DA_VAGA_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const MOTIVO_DA_RECUSA_RE = /^[a-z_]{1,40}$/;
+
+/**
+ * Saída da sessão de vaga que não é a dona: 1ª linha fixa, sem token, sem caminho, sem cartão e sem nada gravado. `motivo` é um código fixo de `vaga.ts`
+ * (nunca texto do ambiente); fora da forma vira `desconhecido`.
+ */
+function saidaRecusada(motivo) {
+  const ap = process.env.GABARITO_VAGA;
+  const apelido = typeof ap === 'string' && APELIDO_DA_VAGA_RE.test(ap) ? ap : '?';
+  const primeira = `sessão recusada: a vaga ${apelido} já tem dona; encerre`;
+  const codigo = typeof motivo === 'string' && MOTIVO_DA_RECUSA_RE.test(motivo) ? motivo : 'desconhecido';
+  return {
+    saida: { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${primeira}\nmotivo: ${codigo}. Não grave nada nesta sessão.` }, systemMessage: primeira },
+    falhas: [],
+  };
+}
+
 /**
  * Monta as duas vias do SessionStart e grava `sessao.inicio` + `guarda.heartbeat {fonte}`.
  * Pura em relação ao processo: devolve `{ saida, falhas }`; quem chama imprime e decide o exit (sempre 0).
@@ -548,6 +567,35 @@ function caminhosSemSymlink(raiz, dir) {
 export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) {
   const falhas = [];
   const entrada = interpretarEntrada(entradaTexto);
+  // GM-31 T5 (REQ-SES-1): sessão de vaga (com GABARITO_VAGA_TOKEN) toma ou renova a posse ANTES de qualquer leitura do repo. Recusada (cópia, filho com o token,
+  // posse ou pasta de estado ilegível, sem `vaga.js`, sem o pid): só a recusa, nem `sessao.inicio` nem `guarda.heartbeat`. Sem token, é a regente que fez /clear
+  // ou retomada: `renovarRegente` põe a conversa e o processo novos na reserva; falha nele nunca derruba o cartão.
+  const pidRaiz = PID_DA_RAIZ_RE.test(process.env.GABARITO_PID_RAIZ ?? '') ? Number(process.env.GABARITO_PID_RAIZ) : null;
+  const sessaoDeVaga = typeof process.env.GABARITO_VAGA_TOKEN === 'string' && process.env.GABARITO_VAGA_TOKEN.trim() !== '';
+  let vaga = null;
+  try {
+    vaga = await import('../dist/vaga.js');
+  } catch {
+    /* sem o módulo: a regente não renova; sessão de vaga é recusada logo abaixo */
+  }
+  if (sessaoDeVaga) {
+    let posse;
+    try {
+      posse = vaga === null
+        ? { posse: 'recusada', motivo: 'vaga_indisponivel' }
+        : vaga.tomarOuRenovarPosse({ env: process.env, sessao: entrada.sessionId, origem: entrada.origem, pid: pidRaiz });
+    } catch {
+      posse = { posse: 'recusada', motivo: 'posse_nao_gravada' };
+    }
+    if (posse.posse === 'recusada') return saidaRecusada(posse.motivo);
+  } else if (vaga !== null) {
+    const { renovarRegente } = vaga;
+    try {
+      renovarRegente({ env: process.env, sessao: entrada.sessionId, pid: pidRaiz });
+    } catch {
+      /* a reserva fica como estava; o cartão sai igual */
+    }
+  }
   let ctx;
   let linhas;
   try {

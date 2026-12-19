@@ -26,7 +26,12 @@ const AUTOMATICOS                      = new Set([
   'entrega.encerrada', 'guarda.autonomia_usada',
   // GM-26 T1: o `despacho.negado` e o `contexto.base_alta` saem do CLI e do mod, sem ninguém escrever à mão.
   'despacho.negado', 'contexto.base_alta',
+  // GM-31 T1: a operação, a Sombra e o contexto do subagent que falham ou estouram são medidos pelo CLI e pelo hook; ninguém os escreve à mão.
+  'operacao.falhou', 'sombra.falhou', 'subagent.contexto',
 ]);
+
+/** GM-31 T1: os tipos de fila e vaga cujo registro diz `orquestrador`. */
+const ORQUESTRADOR_GM31                      = new Set(['duvida.aberta', 'fila.resolvida', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada']);
 
 /** Tabela fechada de origem; `dono.mensagem` e tipo fora dela ⇒ `null` (não aparecem). */
 export function origemDe(ev        )                {
@@ -52,6 +57,9 @@ export function origemDe(ev        )                {
   if (AUTOMATICOS.has(tipo)) return AUTOMATICO;
   // GM-26 T1: `conversa.decidida` é gravada pelo orquestrador (`loop.mjs decidido`).
   if (tipo === 'nota' || tipo === 'decisao.sombra' || tipo === 'spec.aplicada' || tipo === 'conversa.decidida') return ORQUESTRADOR;
+  // GM-31 T1 (D14): a fila e a vaga são gravadas pelo orquestrador (CLI), nunca pelo dono; a recategorização é da Sombra; `fila.consultada` não aparece.
+  if (ORQUESTRADOR_GM31.has(tipo)) return ORQUESTRADOR;
+  if (tipo === 'duvida.recategorizada') return SOMBRA;
   if (tipo === 'spec.aprovada') return VOCE;
   if (tipo === 'dono.resposta') {
     // Só a forma por opção tem rótulo; digitada (`{sha256, chars}`) e qualquer forma inválida não têm origem exibível (falha fechada).

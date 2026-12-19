@@ -494,7 +494,8 @@ describe('registro da conversa só pelo orquestrador (GM-26 T6, REQ-POU-1)', () 
     assert.equal(exato(c).length, 65536);
     segue(repo, 'Bash', { command: exato(c) });
     assert.equal(`${exato(c)}x`.length, 65537);
-    nega(repo, 'Bash', { command: `${exato(c)}x` });
+    segue(repo, 'Bash', { command: `${exato(c)}x` }); // GM-31 T2: `decididox` deixou de casar como palavra inteira
+    nega(repo, 'Bash', { command: `${exato(c)} --y` });
     segue(repo, 'Bash', { command: `${enchimento}echo decidido` });
     segue(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs proxima` });
   });
@@ -523,6 +524,204 @@ describe('registro da conversa só pelo orquestrador (GM-26 T6, REQ-POU-1)', () 
   test('decidido-entrega-vem-antes: o comando de entrega mantém a mensagem da entrega', () => {
     const r = rodar(montar(), 'Bash', { command: 'node entrega.mjs && node loop.mjs decidido' }, sub);
     assert.match(r.motivo, /entrega só pelo orquestrador/);
+  });
+});
+
+describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () => {
+  const sub = { agent_id: 'sub1' };
+  const MSG = /registro da conversa só pelo orquestrador/;
+  const nega = (repo, tool, command, extra = sub) => {
+    const r = rodar(repo, tool, { command }, extra);
+    assert.equal(r.decisao, 'deny', `${tool} ${JSON.stringify(command).slice(0, 120)}: ${r.stdout.slice(0, 200)}`);
+    assert.match(r.motivo, MSG, JSON.stringify(command).slice(0, 120));
+  };
+  const segue = (repo, tool, command, extra = sub) => {
+    const r = rodar(repo, tool, { command }, extra);
+    assert.doesNotMatch(r.motivo, MSG, JSON.stringify(command).slice(0, 120));
+    return r;
+  };
+  const NOVOS = [
+    'decidido --texto x',
+    'fila resolver --item d1',
+    'fila registrar --x y',
+    'vaga registrar a --raiz /x',
+    'sessao abrir vaga-a --entrega GM-99 --assunto x',
+    'sessao fechar vaga-a',
+    'sessao recuperar vaga-a',
+    'sessao assumir vaga-a',
+    'fila subcomando-que-nao-existe-ainda',
+  ];
+
+  test('comandos-novos-negados-a-subagent: Bash e Monitor, relativo, absoluto, cd, interpretador, aspas, caixa, 2 espaços', () => {
+    const repo = montar();
+    for (const sc of NOVOS) {
+      for (const tool of ['Bash', 'Monitor']) {
+        nega(repo, tool, `node scripts/loop.mjs ${sc}`);
+        nega(repo, tool, `node /Users/x/repo/plugins/gabarito-mestre/gates/scripts/loop.mjs ${sc}`);
+        nega(repo, tool, `cd x && node scripts/loop.mjs ${sc}`);
+      }
+      nega(repo, 'Bash', `node scripts/loo"p".mjs ${sc}`);
+      nega(repo, 'Bash', `node scripts/loop.mjs ${sc.toUpperCase()}`);
+      nega(repo, 'Bash', `node scripts/loop.mjs  ${sc}`);
+      nega(repo, 'Bash', `node scripts/loop.mjs\t${sc}`);
+      nega(repo, 'Bash', `bash -c "node scripts/loop.mjs ${sc}"`);
+      nega(repo, 'Bash', `echo a; node scripts/loop.mjs ${sc}; echo b`);
+      nega(repo, 'Bash', `env A=b node "/Users/x/meu repo/scripts/loop.mjs" ${sc}`);
+    }
+    nega(repo, 'PowerShell', 'node scripts/loop.mjs fila resolver');
+  });
+
+  test('flag-antes-do-subcomando-nega: a flag não esconde o subcomando', () => {
+    const repo = montar();
+    for (const sc of [
+      'fila --resultado x resolver',
+      'vaga --raiz /x registrar',
+      'sessao --entrega GM-99 --assunto x abrir',
+      'fila --entrega GM-99 listar',
+      'vaga --raiz /x listar',
+      'sessao --assunto x abrir vaga-a',
+    ]) {
+      // o subcomando vem depois da flag só na leitura da CLI; a guarda olha a palavra logo depois de loop.mjs
+      nega(repo, 'Bash', `node scripts/loop.mjs ${sc}`);
+    }
+  });
+
+  test('comandos-novos-do-orquestrador-seguem: sem agent_id ou com agent_id vazio', () => {
+    const repo = montar();
+    for (const extra of [{}, { agent_id: '' }]) {
+      for (const sc of NOVOS) {
+        segue(repo, 'Bash', `node scripts/loop.mjs ${sc}`, extra);
+        segue(repo, 'Monitor', `node scripts/loop.mjs ${sc}`, extra);
+      }
+    }
+  });
+
+  test('leitura-da-fila-e-da-vaga-segue: listar e proxima', () => {
+    const repo = montar();
+    segue(repo, 'Bash', 'node scripts/loop.mjs fila listar');
+    segue(repo, 'Bash', 'node scripts/loop.mjs fila listar --entrega GM-99');
+    segue(repo, 'Bash', 'node scripts/loop.mjs vaga listar');
+    segue(repo, 'Bash', 'node scripts/loop.mjs  vaga  listar');
+    segue(repo, 'Bash', 'node scripts/lo"o"p.mjs fi"la" "listar"');
+    segue(repo, 'Bash', 'cd x && node /a/b/loop.mjs vaga listar --json');
+    segue(repo, 'Bash', 'node scripts/loop.mjs proxima');
+    segue(repo, 'Bash', 'node scripts/loop.mjs anotar --texto "fila resolver"');
+    // listar com sufixo não é a leitura: nega (conservador)
+    nega(repo, 'Bash', 'node scripts/loop.mjs fila listar-tudo');
+    nega(repo, 'Bash', 'node scripts/loop.mjs fila listar_x');
+    // a leitura de uma fila não libera o comando seguinte da mesma linha
+    nega(repo, 'Bash', 'node scripts/loop.mjs fila listar && node scripts/loop.mjs fila resolver');
+    nega(repo, 'Bash', 'node scripts/loop.mjs vaga listar; node scripts/loop.mjs sessao abrir a');
+  });
+
+  test('proxima-com-sessao-nao-casa: --sessao de proxima e a palavra sessao fora do lugar', () => {
+    const repo = montar();
+    segue(repo, 'Bash', 'node scripts/loop.mjs proxima --sessao x');
+    segue(repo, 'Bash', 'node scripts/loop.mjs proxima --entrega GM-99 --sessao abrir');
+    segue(repo, 'Bash', 'node scripts/loop.mjs painel --sessao fila');
+    segue(repo, 'Bash', 'node scripts/loop.mjs anotar --texto vaga');
+    segue(repo, 'Bash', 'node scripts/loop.mjs sessao-x abrir');
+    segue(repo, 'Bash', 'node scripts/loop.mjs fila.ts');
+    segue(repo, 'Bash', 'node scripts/loop.mjs vaga.ts');
+    segue(repo, 'Bash', 'node scripts/loop.mjs sessao_x');
+  });
+
+  test('comando-partido-em-linhas-nega: continuação com barra, $\'..\', crase e aspas', () => {
+    const repo = montar();
+    nega(repo, 'Bash', 'node scripts/loop.mjs fi\\\nla resolver');
+    nega(repo, 'Bash', 'node scripts/loop.mjs va\\\nga registrar a');
+    nega(repo, 'Bash', "node scripts/loop.mjs $'sessao' abrir a");
+    nega(repo, 'Bash', 'node scripts/loop.mjs $"fila" resolver');
+    nega(repo, 'Bash', "node scripts/loop.mjs $'fi'la resolver");
+    nega(repo, 'Bash', 'node scripts/loop.mjs fi`la` resolver');
+    nega(repo, 'Bash', 'node scripts/loop.mjs ses"sao" abrir a');
+    nega(repo, 'Bash', 'node scripts/loop.mjs \\\ndecidido');
+    nega(repo, 'Bash', 'node scripts/loop.mjs \\\n  fila \\\n  resolver');
+    nega(repo, 'Bash', 'node scripts/loop.mjs fila\\\n listar-x');
+  });
+
+  test('vizinho-de-nome-segue: nome parecido não casa', () => {
+    const repo = montar();
+    for (const c of [
+      'node scripts/fumaca-loop.mjs decidido',
+      'node scripts/fumaca-loop.mjs fila resolver',
+      'node scripts/x-loop.mjs sessao abrir a',
+      'node scripts/loop.mjs decidido-x',
+      'node scripts/loop.mjs decidido_x',
+      'node scripts/loop.mjs decididox',
+      'node scripts/loop.mjs filas resolver',
+      'node scripts/loop.mjs vagas registrar',
+      'node scripts/loop.mjs sessaox abrir',
+      'node scripts/loop.mjs fila-x resolver',
+      'git add gates/scripts/loop.mjs fila.ts',
+      'git add gates/scripts/loop.mjs gates/src/vaga.ts gates/src/fila.ts',
+      'git add gates/scripts/loop.mjs sessao.md',
+      'node scripts/loop.mjs.bak fila resolver',
+      'node scripts/loop.mjsfila resolver',
+      'node scripts/loop.mjsdecidido',
+      'cat scripts/loop.mjs | grep fila',
+    ]) segue(repo, 'Bash', c);
+  });
+
+  test('acima-do-teto-vale-a-palavra-inteira: decididox e fila.ts não casam, fila e decidido casam', () => {
+    const repo = montar();
+    const enchimento = `${'a'.repeat(100)}\n`.repeat(700);
+    nega(repo, 'Bash', `${enchimento}node scripts/loop.mjs fila resolver`);
+    nega(repo, 'Bash', `${enchimento}node scripts/loop.mjs --entrega GM-99 vaga registrar a`);
+    nega(repo, 'Bash', `${enchimento}node scripts/loop.mjs --x sessao abrir a`);
+    nega(repo, 'Bash', `${enchimento}node scripts/lo"o"p.mjs fi"la" resolver`);
+    nega(repo, 'Monitor', `${'x'.repeat(2 * 1024 * 1024)} node scripts/loop.mjs sessao abrir a`);
+    segue(repo, 'Bash', `${enchimento}node scripts/loop.mjs decididox`);
+    segue(repo, 'Bash', `${enchimento}node scripts/loop.mjs proxima --sessao x`);
+    segue(repo, 'Bash', `${enchimento}git add loop.mjs fila.ts vaga.ts`);
+    segue(repo, 'Bash', `${enchimento}node scripts/loop.mjs proxima`);
+    segue(repo, 'Bash', `${enchimento}echo fila vaga sessao`);
+  });
+
+  test('teto-exato: no teto vale a forma, acima vale a presença', () => {
+    const repo = montar();
+    const exato = (cmd) => `${'a'.repeat(65536 - cmd.length - 1)}\n${cmd}`;
+    const c = 'node scripts/loop.mjs fila resolver';
+    assert.equal(exato(c).length, 65536);
+    nega(repo, 'Bash', exato(c));
+    const l = 'node scripts/loop.mjs fila listar';
+    assert.equal(exato(l).length, 65536);
+    segue(repo, 'Bash', exato(l));
+    assert.equal(`${exato(l)}x`.length, 65537);
+    nega(repo, 'Bash', `${exato(l)}x`);
+  });
+
+  test('limites-declarados: redirecionamento entre loop.mjs e o subcomando, glob e variável passam', () => {
+    const repo = montar();
+    segue(repo, 'Bash', 'node scripts/loop.mjs 2>/dev/null fila resolver');
+    segue(repo, 'Bash', 'node scripts/lo*.mjs fila resolver');
+    segue(repo, 'Bash', 'node $L fila resolver');
+  });
+
+  test('entrega-e-estado-mesma-normalizacao: a continuação e o $\'..\' valem para as duas regras', () => {
+    const repo = montar();
+    for (const c of ['node entr\\\nega.mjs executar', "node $'entrega'.mjs", 'node entre`ga`.mjs', 'node ENTR"EGA".mjs']) {
+      const r = rodar(repo, 'Bash', { command: c }, sub);
+      assert.equal(r.decisao, 'deny', c);
+      assert.match(r.motivo, /entrega só pelo orquestrador/, c);
+    }
+    nega(repo, 'Bash', 'node scripts/loop.mjs fi\\\nla resolver');
+  });
+
+  test('o comando de entrega mantém a mensagem da entrega antes da do estado', () => {
+    const r = rodar(montar(), 'Bash', { command: 'node entrega.mjs && node loop.mjs fila resolver' }, sub);
+    assert.match(r.motivo, /entrega só pelo orquestrador/);
+  });
+
+  test('sob pausa a pausa vence, e command que não é texto segue', () => {
+    const repo = montar();
+    for (const command of [7, ['loop.mjs', 'fila'], { a: 'loop.mjs fila resolver' }]) {
+      const r = rodar(repo, 'Monitor', { command }, sub);
+      assert.doesNotMatch(r.motivo, MSG);
+    }
+    mkdirSync(join(repo, '.harness'), { recursive: true });
+    writeFileSync(join(repo, '.harness', 'PAUSAR'), '');
+    assert.match(rodar(repo, 'Bash', { command: 'node scripts/loop.mjs fila resolver' }, sub).motivo, /pausado/);
   });
 });
 

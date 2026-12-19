@@ -1,0 +1,194 @@
+[
+ {
+  "nome": "T11a_contagem_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "só você decide: ${nDono}`",
+  "para": "só você decide: ${nOrq}`",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11b_pergunta_sem_idade",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "idade: idadeDe(primeira.desde, entrada.agoraMs)",
+  "para": "idade: null",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c_medir_grava_pela_copia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+  "de": "if (!podeTrabalhar(process.env)) return recusaSemPosse();",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/painel-medir.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11d_dono_contado_em_dobro",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "return n !== null && itens.some((i) => i.motivo === `decidir a emenda ${n}`);",
+  "para": "return false;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e_sem_item_na_fila_mostra_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (itensDaFila.length === 0) return null; // sem item na fila",
+  "para": "if (false) return null; // sem item na fila",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11f_dono_conta_na_fila_do_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const orquestrador = itensDaFila.filter((i) => i.responsavel !== 'dono').length;",
+  "para": "const orquestrador = itensDaFila.length;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11g_parou_conta_no_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "!(parar !== null && i.nivel === 'parar')",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11h_motivo_da_sombra_trocado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "fora_da_regra: 'a Sombra não achou a regra na spec',",
+  "para": "fora_da_regra: 'a Sombra não respondeu 2 vezes',",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11i_idade_em_horas_vira_dias",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`;",
+  "para": "return `há ${h} h`;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11k_cli_nao_passa_a_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "...(fila === undefined ? {} : { fila }),",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11j_fila_soma_no_mais",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (textoDaFila !== null) for (const t of quebrarTopo(textoDaFila, w)) por(PRIORIDADE_FILA, [seg(t, 'inactive')], 0);",
+  "para": "if (textoDaFila !== null) for (const t of quebrarTopo(textoDaFila, w)) { const l = por(PRIORIDADE_FILA, [seg(t, 'inactive')], 0); topo.add(l); itensLinhas.push([l]); }",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11s_fila_no_topo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 1;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11l_fila_igual_ao_plano",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 2;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11m_fila_antes_do_contexto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 2.5;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11n_parou_com_zero_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "p !== null && nDono === 0 ? ''",
+  "para": "false ? ''",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11o_dedup_da_duvida_da_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const n = q.desde === undefined ? emendaDaDuvida(q.texto) : null;",
+  "para": "const n = emendaDaDuvida(q.texto);",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11p_aviso_da_fila_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "avisos.push(`fila do orquestrador não lida: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`);",
+  "para": "void e;",
+  "teste": "node --experimental-strip-types --test test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11q_entrega_encerrada_com_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const filaDaEntrega = zera ? null : filaDoPainel(",
+  "para": "const filaDaEntrega = filaDoPainel(",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r_situacao_conta_no_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "!/^depende de você:/.test(i.motivo) && ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11t_fila_na_frente_da_reserva",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 3.2;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11u_fila_depois_da_reserva_antes_da_atencao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 3.7;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v_fila_empata_com_a_atencao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 4;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11w_fila_depois_do_recente",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 5.5;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11x_dist_fila_na_frente_da_reserva",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "export const PRIORIDADE_FILA = 4.5;",
+  "para": "export const PRIORIDADE_FILA = 3.2;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

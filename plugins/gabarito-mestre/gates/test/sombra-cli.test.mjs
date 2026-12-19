@@ -300,7 +300,9 @@ describe('perguntar', () => {
     const a = perguntar(r.raiz, 'x?');
     assert.equal(a.rc, 1);
     assert.equal(a.out.erro, 'plano_sem_spec');
-    assert.deepEqual(eventosDe(r), []);
+    // GM-31 T8: o erro por spec deixa o rastro de `operacao.falhou`, e nada mais
+    assert.deepEqual(eventosDe(r).map((e) => [e.tipo, e.dados.comando, e.dados.task, e.dados.motivo.split(':')[0]]), [['operacao.falhou', 'sombra perguntar', undefined, 'plano_sem_spec']]);
+    assert.deepEqual(dosTipo(r, 'sombra.consulta'), []);
   });
 
   test('plano-ausente-x-invalido-x-entrega-nao-inferida', () => {
@@ -321,7 +323,9 @@ describe('perguntar', () => {
     const fora = perguntar(novoRepo({ plano: { ...PLANO, spec: '../../x.md' } }).raiz, 'x?');
     assert.equal(fora.out.erro, 'spec_fora_da_raiz');
     assert.deepEqual([ausente.rc, ilegivel.rc, fora.rc], [1, 1, 1]);
-    assert.deepEqual(eventosDe(dir), []);
+    // GM-31 T8: cada erro por spec grava 1 `operacao.falhou`, e nenhuma consulta
+    assert.deepEqual(eventosDe(dir).map((e) => [e.tipo, e.dados.motivo.split(':')[0]]), [['operacao.falhou', 'spec_ilegivel']]);
+    assert.deepEqual(dosTipo(dir, 'sombra.consulta'), []);
   });
 
   test('spec-symlink-para-fora-da-raiz-recusada-sem-ler', () => {
@@ -335,7 +339,8 @@ describe('perguntar', () => {
     assert.equal(a.rc, 1);
     assert.equal(a.out.erro, 'spec_fora_da_raiz');
     assert.ok(!JSON.stringify(a.out).includes('SEGREDO_DE_FORA_DA_RAIZ'), 'o conteúdo de fora não vaza na saída');
-    assert.deepEqual(eventosDe(r), []);
+    assert.ok(!JSON.stringify(eventosDe(r)).includes('SEGREDO_DE_FORA_DA_RAIZ'), 'nem no rastro do diário');
+    assert.deepEqual(eventosDe(r).map((e) => [e.tipo, e.dados.motivo.split(':')[0]]), [['operacao.falhou', 'spec_fora_da_raiz']]);
     assert.deepEqual(arquivosSombra(r), [], 'nenhum brief gravado');
   });
 
@@ -1051,10 +1056,15 @@ describe('T39: brief da liberação', () => {
     assert.doesNotMatch(secaoDa(brief, 2), /última rodada/iu);
     // o brief velho segue no disco com o que a Sombra leu naquela hora: nada é reescrito por cima
     assert.ok(!briefDe(r, a.out).includes('r3 novo'));
-    // decisão sobre o hash velho não é a pergunta de liberação de hoje: `libera` recusa antes de gravar
+    // GM-31 T8: o hash velho segue sendo a pergunta de liberação do teto (a `fila.consultada` do item o prova): sem `libera` recusa antes de gravar; com ele grava,
+    // e `loop.mjs liberar` é quem recusa o hash que não é o de hoje
+    const semLibera = registrar(r, a.out.hash, BOA);
+    assert.equal(semLibera.rc, 1, JSON.stringify(semLibera.out));
+    assert.equal(semLibera.out.erro, 'resposta_invalida');
+    assert.match(semLibera.out.mensagem, /libera/u);
+    assert.deepEqual(dosTipo(r, 'decisao.sombra'), [], 'nada gravado');
     const velha = registrar(r, a.out.hash, { ...BOA, libera: true });
-    assert.equal(velha.rc, 1, JSON.stringify(velha.out));
-    assert.equal(velha.out.erro, 'libera_fora_da_liberacao');
+    assert.equal(velha.rc, 0, JSON.stringify(velha.out));
     assert.equal(registrar(r, c.out.hash, { ...BOA, libera: true }).rc, 0, 'a do hash de hoje grava');
   });
 
@@ -1412,11 +1422,14 @@ describe('GM-26 T3: sem beco', () => {
     const p = liberacao(r);
     assert.equal(p.rc, 0, JSON.stringify(p.out));
     const antes = eventosDe(r).length;
+    const arquivosAntes = arquivosSombra(r);
     const a = registrar(r, p.out.hash, BOA);
     assert.equal(a.rc, 1, JSON.stringify(a.out));
     assert.equal(a.out.erro, 'resposta_invalida');
     assert.match(a.out.mensagem, /libera/u);
-    assert.equal(eventosDe(r).length, antes, 'nenhum evento');
+    // GM-31 T8: a recusa não escreve arquivo nem decisão; o único evento novo é a falha da Sombra (a pergunta é do item do teto)
+    assert.deepEqual(arquivosSombra(r), arquivosAntes, 'nenhum arquivo escrito');
+    assert.deepEqual(eventosDe(r).slice(antes).map((e) => e.tipo), ['sombra.falhou']);
     assert.deepEqual(dosTipo(r, 'decisao.sombra'), []);
     // pergunta comum segue sem libera
     const q = perguntar(r.raiz, 'Qual o limite?');
@@ -1429,7 +1442,9 @@ describe('GM-26 T3: sem beco', () => {
     aoTeto(r);
     const p = liberacao(r);
     assert.equal(p.rc, 0, JSON.stringify(p.out));
-    evento(r, 'forja', 'decisao.sombra', { pergunta_hash: p.out.hash, task: 'T1', resposta: 'r', arquivo: '.harness/entregas/GM-10/sombra/x.resposta.md', pergunta_enviesada: false, fontes: ['s:1'] });
+    // a decisão forjada é de agora (depois da consulta que o CLI acabou de gravar), como a de uma resposta de verdade
+    const forja = diario.append(join(r.raiz, '.harness', 'entregas', 'GM-10'), 'forja', { ts: new Date().toISOString(), autor: 'x', sessao: 'forja', agente: 'orquestrador', tipo: 'decisao.sombra', dados: { pergunta_hash: p.out.hash, task: 'T1', resposta: 'r', arquivo: '.harness/entregas/GM-10/sombra/x.resposta.md', pergunta_enviesada: false, fontes: ['s:1'] } });
+    assert.equal(forja.ok, true, JSON.stringify(forja));
     const antes = eventosDe(r).length;
     const c = liberacao(r);
     assert.equal(c.rc, 0, JSON.stringify(c.out));
@@ -1437,7 +1452,7 @@ describe('GM-26 T3: sem beco', () => {
     assert.match(c.out.aviso_libera, /não tem `libera`/u);
     assert.match(c.out.aviso_libera, /registrar/u);
     assert.match(c.out.aviso_libera, /o dono libera/u);
-    assert.equal(eventosDe(r).length, antes, 'o aviso não grava nada');
+    assert.deepEqual(eventosDe(r).slice(antes).map((e) => e.tipo), ['fila.consultada'], 'o aviso não grava nada; a consulta de item liga a decisão ao teto');
     // a saída dita no aviso funciona: novo registrar com libera (`substitui` a antiga) e o aviso some
     const forjada = dosTipo(r, 'decisao.sombra')[0];
     assert.equal(registrar(r, p.out.hash, { ...BOA, libera: true, substitui: { sessao: forjada.sessao, seq: forjada.seq } }).rc, 0);
@@ -1514,5 +1529,80 @@ describe('GM-26 T3: sem beco', () => {
 
   test('agente-exige-libera', () => {
     assert.match(readFileSync(AGENTE, 'utf8'), /pergunta de liberação de teto, `libera` \(true ou false\) é obrigatório/u);
+  });
+});
+
+// ───────────────────────────────────────────────────────────── GM-31 T8 (REQ-SOM-1): `libera` e o papel da Sombra
+
+describe('GM-31 T8: libera e o agente', () => {
+  const liberacao = (r, task = 'T1') => rodar(r.raiz, ['perguntar', '--task', task, '--libera-teto', '--entrega', 'GM-10']);
+  const aoTeto = (r, task = 'T1') => {
+    evento(r, 'loop', 'task.iniciada', { task, papel: 'implementador' });
+    evento(r, 'loop', 'task.concluida', { task });
+    evento(r, 'loop', 'review.veredito', { task, veredito: 'REPROVADO', rodada: 1, blocker: 1, major: 0 });
+    evento(r, 'loop', 'task.iniciada', { task, papel: 'correcao' });
+    evento(r, 'loop', 'task.concluida', { task });
+    evento(r, 'loop', 'review.veredito', { task, veredito: 'REPROVADO', rodada: 2, blocker: 1, major: 0 });
+  };
+
+  test('libera-obrigatorio-mesmo-fora-da-regra: a pergunta de liberação sem `libera` é recusada também com fora_da_regra; nada é escrito', () => {
+    const r = novoRepo();
+    aoTeto(r);
+    const p = liberacao(r);
+    assert.equal(p.rc, 0, JSON.stringify(p.out));
+    const arquivosAntes = arquivosSombra(r);
+    const fora = { resposta: 'sem fonte', texto: 't', pergunta_enviesada: false, fora_da_regra: true, emenda_seq: 1 };
+    proposta(r, 'REQ-A-1');
+    const a = registrar(r, p.out.hash, fora);
+    assert.equal(a.rc, 1, JSON.stringify(a.out));
+    assert.equal(a.out.erro, 'resposta_invalida');
+    assert.match(a.out.mensagem, /libera/u);
+    assert.deepEqual(arquivosSombra(r), arquivosAntes, 'nenhum arquivo escrito');
+    assert.deepEqual(dosTipo(r, 'decisao.sombra'), []);
+    // com `libera` (e a emenda que a cobre) a decisão fora da regra grava
+    assert.equal(registrar(r, p.out.hash, { ...fora, libera: false }).rc, 0);
+  });
+
+  test('libera-fora-da-liberacao: `libera` na pergunta comum (avulsa ou de dúvida) é recusado antes de gravar', () => {
+    const r = novoRepo();
+    const q = perguntar(r.raiz, 'Qual o limite?');
+    const arquivosAntes = arquivosSombra(r);
+    const a = registrar(r, q.out.hash, { ...BOA, libera: true });
+    assert.deepEqual([a.rc, a.out.erro], [1, 'libera_fora_da_liberacao']);
+    assert.deepEqual(arquivosSombra(r), arquivosAntes);
+    assert.deepEqual(dosTipo(r, 'decisao.sombra'), []);
+    // de um item de dúvida também
+    evento(r, 'loop', 'duvida.aberta', { texto: 'qual?', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T1' });
+    const duv = dosTipo(r, 'duvida.aberta')[0];
+    const d = rodar(r.raiz, ['perguntar', '--duvida', `${duv.sessao}:${duv.seq}`, '--entrega', 'GM-10']);
+    assert.equal(d.rc, 0, JSON.stringify(d.out));
+    assert.equal(registrar(r, d.out.hash, { ...BOA, libera: false }).out.erro, 'libera_fora_da_liberacao');
+    assert.deepEqual(dosTipo(r, 'decisao.sombra'), []);
+  });
+
+  test('liberacao-hash-velho-exige-libera: a pergunta de liberação com hash que mudou segue sendo a do item do teto; sem `libera` recusa, com `libera` grava', () => {
+    const r = novoRepo();
+    aoTeto(r);
+    const velha = liberacao(r);
+    assert.equal(velha.rc, 0, JSON.stringify(velha.out));
+    // o insumo muda (veredito novo no teto): o hash de hoje é outro, e a pergunta velha continua ligada ao item do veredito dela
+    evento(r, 'loop', 'review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 2, blocker: 0, major: 3 });
+    const nova = liberacao(r);
+    assert.notEqual(nova.out.hash, velha.out.hash);
+    const sem = registrar(r, velha.out.hash, BOA);
+    assert.deepEqual([sem.rc, sem.out.erro], [1, 'resposta_invalida']);
+    assert.match(sem.out.mensagem, /libera/u);
+    assert.deepEqual(dosTipo(r, 'decisao.sombra'), []);
+    assert.equal(registrar(r, velha.out.hash, { ...BOA, libera: true }).rc, 0);
+  });
+
+  test('agente-julgamento-e-categoria: o papel da Sombra diz que `julgamento` é obrigatório na pergunta de emenda e `categoria_errada` na de categoria', () => {
+    const t = readFileSync(AGENTE, 'utf8');
+    assert.match(t, /pergunta de emenda, `julgamento` \(`aprovar` ou `rejeitar`\) é obrigatório/u);
+    assert.match(t, /o comando sai desse campo, nunca do texto/u);
+    assert.match(t, /pergunta de categoria da dúvida, `categoria_errada` \(true ou false\) é obrigatório/u);
+    assert.match(t, /dúvida fora da regra não leva `emenda_seq`/u);
+    assert.match(t, /"julgamento": "aprovar"/u);
+    assert.match(t, /"categoria_errada": false/u);
   });
 });

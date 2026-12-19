@@ -37,7 +37,7 @@ export const AMBIENTES = {
 export const CONFIG = { guarda: { ambientes: AMBIENTES, producao: { permitidos: [] } }, versionamento: { branchPadrao: 'main' } };
 
 export const ENV_GIT = {
-  ...process.env,
+  ...semVaga(process.env),
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_SYSTEM: '/dev/null',
   GIT_AUTHOR_NAME: 'T',
@@ -81,7 +81,7 @@ export function rodarBruto(stdin, { cwd, env = {}, repo = null, bin = GUARDA } =
     input: stdin,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ...(repo ? { CLAUDE_PROJECT_DIR: repo } : {}), CLAUDE_PLUGIN_ROOT: join(GATES, '..'), TMPDIR: tmp, HOME: mkdtempSync(join(tmp, 'home-')), ...env },
+    env: { ...semVaga(process.env), ...(repo ? { CLAUDE_PROJECT_DIR: repo } : {}), CLAUDE_PLUGIN_ROOT: join(GATES, '..'), TMPDIR: tmp, HOME: mkdtempSync(join(tmp, 'home-')), ...env },
   });
   const saida = r.stdout.trim() === '' ? {} : JSON.parse(r.stdout);
   return {
@@ -112,6 +112,7 @@ export const eventosDe = (repo) => {
 // ── REQ-APR-2 (GM-13 T7a): `proximaAcao` aprende antes de integrar, pousar ou concluir ──────────────────────────────────────────
 // Teste de entrega que integra tudo ou grava MAJOR passa a ter pendência aberta. Estes helpers a fecham, e só o que
 // `pendenciasAprendizado` do `dist/` devolve: nunca um `aprendizado.nada` cego, de gatilho fixo.
+import { semVaga } from '../dist/vaga.js';
 import * as pendenciasDist from '../dist/pendencias.js';
 import * as diarioDist from '../dist/diario.js';
 

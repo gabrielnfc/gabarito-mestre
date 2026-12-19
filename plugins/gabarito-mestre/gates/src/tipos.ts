@@ -4,6 +4,7 @@
  */
 
 import type { DecisaoEntrega } from './entrega.ts';
+import type { ItemFila } from './fila.ts';
 import type { EstadoTask } from './loop.ts';
 import type { Pergunta } from './perguntas.ts';
 import type { Trilha } from './trilha.ts';
@@ -72,7 +73,22 @@ export type TipoEvento =
   // GM-26 T1 (REQ-TOK-1, REQ-POU-1): o que a conversa decidiu antes do pouso, despacho negado depois do `iniciar` e base de contexto alta demais
   | 'conversa.decidida'
   | 'despacho.negado'
-  | 'contexto.base_alta';
+  | 'contexto.base_alta'
+  // GM-31 T1 (REQ-FIL-1): dúvida categorizada, recategorização pela Sombra, pergunta à Sombra por item, item fechado, operação e Sombra que falharam
+  | 'duvida.aberta'
+  | 'duvida.recategorizada'
+  | 'fila.consultada'
+  | 'fila.resolvida'
+  | 'operacao.falhou'
+  | 'sombra.falhou'
+  // GM-31 T1 (REQ-TOK-1): o pico de contexto do implementador passou do aviso (o subagent não pousa)
+  | 'subagent.contexto'
+  // GM-31 T1 (REQ-SES-1): a vaga (registro, abertura, recuperação, fechamento e a regente substituída)
+  | 'vaga.registrada'
+  | 'vaga.recuperada'
+  | 'vaga.assumida'
+  | 'vaga.aberta'
+  | 'vaga.fechada';
 export type Fonte = 'origin' | 'local';
 export type AmbienteDecl = {
   hosts?: string[];
@@ -153,7 +169,8 @@ export type Janela = { dias: number[]; inicio: string; fim: string; fuso: string
 /** `politica_entrega` do plano só aperta o que o config de `origin/HEAD` declara; afrouxar é recusado (T4, não daqui). */
 export type PoliticaPlano = { politica?: PoliticaEntrega; exige_prod: boolean; janela?: Janela };
 /** `titulo` (E4): ≤ 40 colunas, sem caractere de controle; só o painel o lê. */
-export type TaskPlano = { id: string; deps: string[]; arquivos: string[]; reqs?: string[]; teste_afetado?: string; mutacoes?: string; titulo?: string; serial_com?: string[] };
+/** `descricao` e `aceite` (GM-31 T1, REQ-SOM-1): o que a task entrega e como se prova; a pergunta refeita à Sombra os leva. */
+export type TaskPlano = { id: string; deps: string[]; arquivos: string[]; reqs?: string[]; teste_afetado?: string; mutacoes?: string; titulo?: string; serial_com?: string[]; descricao?: string; aceite?: string[] };
 export type Plano = { entrega: string; spec?: string; politica_entrega?: PoliticaPlano; tasks: TaskPlano[] };
 export type Sinais = {
   slots: number;
@@ -205,7 +222,9 @@ export type AcaoLoop =
   | { tipo: 'parar'; motivo: MotivoParar; task?: string; sugestao?: string }
   /** GM-15 T12/T13 (REQ-AUT-1): reabertura única de task em voo cujo agente morreu (`loop.mjs reabrir`, `task.reaberta {origem: retomada}`). */
   | { tipo: 'retomar'; task: string }
-  | { tipo: 'concluir' };
+  | { tipo: 'concluir' }
+  /** GM-31 T1 (REQ-FIL-1): itens da fila do orquestrador e da Sombra para tratar neste turno; `junto` é a ação que o `proxima` daria sem a fila. */
+  | { tipo: 'resolver'; itens: ItemFila[]; junto: AcaoLoop | null };
 
 // E4 (GM-12): contratos do painel. Núcleo puro em `painel*.ts`; `EntradaPainel` é o que o CLI (`painel.mjs`) monta, `EstadoPainel` o que o render lê.
 export type CorTema = 'success' | 'warning' | 'error' | 'inactive' | 'planMode' | 'claude' | 'suggestion' | 'remember' | 'autoAccept' | 'ide';
@@ -350,6 +369,8 @@ export type EstadoPainel = {
   entregue?: Entregue | null;
   /** GM-15 T8 (REQ-ENT-1 d i): a próxima entrega oferecida com a entregue; `acoes` traz o botão "seguir" (vazia em `nenhuma`). */
   proxima?: Proxima | null;
+  /** GM-31 T1 (REQ-FIL-1): "fila do orquestrador: N" e "só você decide: N"; ausente = painel sem a fila (2.7.1). */
+  fila?: { orquestrador: number; dono: number };
 };
 /** GM-15 T8 (REQ-ENT-1 d). */
 export type Entregue = { id: string; versao: string | null };
