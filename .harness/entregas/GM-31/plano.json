@@ -363,6 +363,7 @@
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm31.test.mjs test/fila.test.ts && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t13.json"
-  }
+  },
+  {"id": "T14", "titulo": "Motivo certo na abertura simultânea", "deps": ["T4", "T13"], "arquivos": ["plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs", "plugins/gabarito-mestre/gates/test/vaga.test.mjs", "plugins/gabarito-mestre/gates/test/fumaca-gm31.test.mjs", "plugins/gabarito-mestre/gates/test/fumaca-gm31/caminhada.mjs", "plugins/gabarito-mestre/gates/test/fixtures/gm31/claude", "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t14.json", "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t4.json"], "reqs": ["REQ-SES-1"], "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/vaga.test.mjs test/loop-vaga-cli.test.mjs test/fumaca-gm31.test.mjs", "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t14.json"}
  ]
 }
