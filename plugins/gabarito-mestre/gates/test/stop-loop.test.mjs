@@ -2579,12 +2579,12 @@ function tetoComSombra() {
   return raiz;
 }
 
-test('stop-pouso-teto-sombra-avisa (STP-3, GM-31 T9): pouso pendente no limite e o teto com a Sombra decidindo ⇒ o Stop dá a ação do proxima (pousar: aguardando o pouso do mod), sem block e sem pedir a Sombra', () => {
+test('stop-pouso-teto-sombra-avisa (STP-3, GM-31 T9): pouso pendente e o teto com a Sombra decidindo (o item teto, `resolver`) ⇒ aviso "a fila do orquestrador e da Sombra fica para depois do /clear", sem block', () => {
   const raiz = tetoComSombra();
   pousoDe(raiz);
   contextoDe(raiz, 'S1', 61);
   const r = stop(raiz);
-  avisa(r, /aguardando o pouso do mod/);
+  avisa(r, /pouso pendente; a fila do orquestrador e da Sombra fica para depois do \/clear/);
   assert.doesNotMatch(r.json.systemMessage, /perguntar --task/);
   assert.equal(existsSync(contadorDe(raiz)), false, 'sob pouso pendente o Stop não conta sem progresso');
 });

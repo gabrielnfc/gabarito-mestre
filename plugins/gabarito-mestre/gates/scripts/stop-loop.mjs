@@ -15,7 +15,10 @@
  *                                  teto_rodadas e nao_conseguiu vencem o `aprender`): não avisada ⇒ block uma vez por gatilho, só se houver pendência não-`dono` nova (GM-23 S15: `dono` sozinha só avisa); já avisada ⇒ systemMessage
  *   GM-23 T1 (`dist/stop.js`, `stopPodeBloquear`): despachar/integrar viram aviso com dúvida aberta (STP-2) e com a mesma ação já bloqueada sem progresso (S1; o contador anda nos dois
  *                                   caminhos e guarda a chave da ação bloqueada em `acao`); a pergunta à Sombra do teto vira aviso com pouso pendente ou contexto no teto (STP-3)
- *   loop.parar sem task depois .... silêncio
+ *   GM-31 T9 (REQ-FIL-1): a fila do orquestrador (`filaDaRaiz` do `loop.mjs`, a conta do `proxima`) entra pela MESMA `comFila` (`dist/fila.js`) depois do núcleo e do contexto: item do orquestrador ou da Sombra ⇒ `resolver`,
+ *                                   1 `block` por (item, etapa) com o comando de cada um, e aviso no 2º Stop sem progresso; com pouso pendente ou no teto só avisa. `linhasDeProgresso` conta o progresso (o mesmo número do mod);
+ *                                   todo Stop com o loop de pé soma 1 turno ao estado da fila (`marcarTurno`). No limite de contexto a ação é a do núcleo com o `percent` real, passada por `acaoDoContexto` (a do `proxima`).
+ *   loop.parar sem task depois .... silêncio, salvo item do orquestrador ou da Sombra aberto depois do `parar` (ou o teto que a Sombra decide)
  *   proximaAcao: esperar ......... silêncio (exceto `emenda`: systemMessage com as propostas abertas, sem block e sem contador); parar: systemMessage; despachar/integrar: block
  *   concluir ...................... silêncio, ou systemMessage listando as liberações do teto (`task.reaberta` origem `dono`, REQ-LOOP-2, e
  *                                   origem `sombra` como "a Sombra liberou a <task>", GM-14 T36 FIEL-15 c)
@@ -722,7 +725,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   ctx.p.acao = acao;
   if (acao.tipo === 'concluir') return avisoLiberacoes(eventos, entrega);
   // Pouso pendente: nada novo começa e o Stop não conta "sem progresso" (a conversa precisa de /clear, não de despacho).
-  if (pendente && (acao.tipo === 'despachar' || acao.tipo === 'integrar' || acao.tipo === 'resolver' || acao.tipo === 'pousar' || (acao.tipo === 'parar' && acao.motivo === 'sem_pouso'))) {
+  if (pendente && (acao.tipo === 'despachar' || acao.tipo === 'integrar' || acao.tipo === 'pousar' || (acao.tipo === 'parar' && acao.motivo === 'sem_pouso'))) {
     // com o mod ativo quem limpa é ele (T53): o Stop nunca pede despacho e não manda o dono digitar /clear
     // aprendizado 185 (REQ-POU-4): sem o wakeup armado nunca se pede /clear; manda ligar o loop primeiro
     // GM-23 T2 (D-P13): pouso só aceito sem mod não é pedido de /clear medido; o Stop espera (sem block, sem loop.parar) e não manda o dono limpar; antes, sem o wakeup armado, manda ligar o loop
