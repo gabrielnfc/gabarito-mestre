@@ -34,6 +34,7 @@ Fila do orquestrador, sessão aberta uma vez só e aviso de implementador grande
 - A vaga evita acidente, não ataque do mesmo usuário; vale só na mesma conta; conta diferente é recusada até ser medida.
 - Medida em `--bg`: a sessão aberta perde os conectores da conta, mas não `claude-in-chrome` nem `easel`.
 - Nome de sessão parada continua ocupado.
+- `--mcp` da vaga com servidor remoto que exige login não foi medido: confira o login desse servidor antes de depender dele na vaga.
 - Config de permissão administrada não é conferida.
 - 60 s de espera da posse, 2 tentativas por vaga e 6 aberturas por hora são escolha, sem medida.
 - Com 2 ou mais tasks em voo, o `subagent.contexto` é gravado sem a task e o `proxima` não avisa do implementador grande.
