@@ -202,6 +202,14 @@ function ligadasDoItem(
   return saida.sort((a, b) => a.pos - b.pos);
 }
 
+/**
+ * As decisões que RESPONDEM a dúvida: as ligadas a ela sem as da pergunta de categoria. Decisão com `categoria_errada` booleano (true ou false) é
+ * resposta à outra pergunta do mesmo item e nunca fecha, nem esconde a decisão anterior, nem conta como progresso. Única para a fila e o progresso.
+ */
+function respostasDaDuvida(v       , id        , desde        )                                                       {
+  return ligadasDoItem(v, id, desde).filter((l) => typeof l.dec.categoria_errada !== 'boolean');
+}
+
 /** Falhas da Sombra no item: `sombra.falhou` das perguntas dele e `operacao.falhou` do `sombra perguntar <item>`; só as depois da recategorização. */
 function contarFalhas(v       , id        )         {
   const desde = v.recat.get(id)?.pos ?? -1;
@@ -320,7 +328,7 @@ function itemDeDuvida(v       , ctx                , e        )                 
   if (categoria !== 'tecnica' && recat === undefined) {
     return { ...comum, responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo: categoria ?? 'sem_categoria' };
   }
-  const ligadas = ligadasDoItem(v, id, desde).filter((l) => l.dec.categoria_errada !== true);
+  const ligadas = respostasDaDuvida(v, id, desde);
   const ultima = ligadas.at(-1);
   if (ultima !== undefined) {
     if (quemSeFora(ultima.dec) === 'dono') {
@@ -656,7 +664,7 @@ export function linhasDeProgresso(eventos          )         {
       if (e.tipo !== 'duvida.aberta' || !valida(e)) continue;
       const id = idDe(e);
       const desde = v.recat.get(id)?.pos ?? -1;
-      const ligadas = ligadasDoItem(v, id, desde).filter((l) => l.dec.categoria_errada !== true && quemSeFora(l.dec) === null);
+      const ligadas = respostasDaDuvida(v, id, desde).filter((l) => quemSeFora(l.dec) === null);
       const resposta = evs.find((x) => fechaPorResposta(x) === id);
       const fecha = [...ligadas.map((l) => ({ e: l.e, pos: l.pos })), ...(resposta === undefined ? [] : [{ e: resposta, pos: v.porId.get(idDe(resposta))?.pos ?? 0 }])].sort((a, b) => a.pos - b.pos)[0];
       if (fecha !== undefined) fechadores.add(fecha.e);

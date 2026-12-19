@@ -142,5 +142,29 @@
   "para": "return e.tipo === 'sombra.consulta' && (typeof d.task === 'string' ? d.task : null) === g.task;",
   "teste": "node --experimental-strip-types --test test/fila.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3s_categoria_so_true_descarta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "return ligadasDoItem(v, id, desde).filter((l) => typeof l.dec.categoria_errada !== 'boolean');",
+  "para": "return ligadasDoItem(v, id, desde).filter((l) => l.dec.categoria_errada !== true);"
+ },
+ {
+  "nome": "T3t_emenda_de_outro_req_solta_o_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (f.aprova && p !== undefined && daAncora(p, task, reqs))",
+  "para": "if (f.aprova && p !== undefined)"
+ },
+ {
+  "nome": "T3v_sem_emenda_aprovada_o_teto_nunca_solta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (f.aprova && p !== undefined && daAncora(p, task, reqs)) reabre = Math.max(reabre, evs.indexOf(f.evento));",
+  "para": ""
  }
 ]

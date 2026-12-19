@@ -287,6 +287,53 @@ test('decisao-de-categoria-nao-fecha: a decisão com categoria_errada nunca fech
   assert.deepEqual([...seguradas(evs).porDuvida], ['T3']);
 });
 
+test('decisao-de-categoria-nunca-responde-a-duvida: matriz de 5 estados x categoria_errada false e true: a decisão de categoria não fecha, não conta e não esconde a anterior', () => {
+  const H4 = H('d');
+  const FORA = { fora_da_regra: true, fontes: undefined, resposta: 'a spec não diz' };
+  const nota: Lin = ['s1', 'nota', { tipo: 'duvida', texto: 'devo seguir?', opcoes: ['sim', 'não'] }];
+  const recat: Lin = ['s1', 'duvida.recategorizada', { duvida: 's1:1', pergunta_hash: H1, categoria: 'tecnica' }];
+  const resposta: Lin = ['s1', 'dono.resposta', { pergunta: 's1:1', opcao: 1, rotulo: 'sim' }];
+  for (const cat of [false, true]) {
+    const categoria = (hash: string): Lin[] => [consultada('s1:1', hash), decisao(hash, { categoria_errada: cat })];
+    const rotulo = (e: string): string => `${e} com categoria_errada ${cat}`;
+    // 1. técnica sem outra decisão: segue com a Sombra, a task segurada, nada ao dono, nada de progresso
+    const semDecisao = diario(duvida('qual?', 'tecnica', 'T3'), ...categoria(H1));
+    const [a] = filaDe(plano(), semDecisao, ctx());
+    assert.deepEqual([a.responsavel, a.etapa], ['sombra', 'perguntar'], rotulo('técnica sem decisão'));
+    assert.deepEqual([...seguradas(semDecisao).porDuvida], ['T3'], rotulo('técnica sem decisão'));
+    assert.deepEqual(duvidasDoDono(semDecisao), [], rotulo('técnica sem decisão'));
+    assert.equal(linhasDeProgresso(semDecisao), 0, rotulo('técnica sem decisão'));
+    // 2. fora_da_regra anterior: a decisão de categoria não a esconde, o item segue do dono
+    const fora = diario(duvida('qual?', 'tecnica', 'T3'), consultada('s1:1', H1), decisao(H1, FORA), ...categoria(H2));
+    const [b] = filaDe(plano(), fora, ctx());
+    assert.deepEqual([b.responsavel, b.etapa, b.motivo, b.hash], ['dono', 'responder', 'fora_da_regra', H1], rotulo('com fora_da_regra'));
+    assert.deepEqual([...seguradas(fora).porDuvida], ['T3'], rotulo('com fora_da_regra'));
+    assert.deepEqual(duvidasDoDono(fora).map((i) => [i.motivo, i.hash]), [['fora_da_regra', H1]], rotulo('com fora_da_regra'));
+    assert.equal(linhasDeProgresso(fora), 0, rotulo('com fora_da_regra'));
+    // 3. duas falhas da Sombra: a decisão de categoria não zera a contagem
+    const falhas = diario(duvida('qual?', 'tecnica', 'T3'), consultada('s1:1', H1), falhou(H1), consultada('s1:1', H2), falhou(H2), ...categoria(H3));
+    assert.equal(falhasDaSombra(falhas, 's1:1'), 2, rotulo('2 falhas'));
+    assert.deepEqual([filaDe(plano(), falhas, ctx())[0].responsavel, filaDe(plano(), falhas, ctx())[0].motivo], ['dono', 'sombra_falhou'], rotulo('2 falhas'));
+    assert.deepEqual([...seguradas(falhas).porDuvida], ['T3'], rotulo('2 falhas'));
+    assert.deepEqual(duvidasDoDono(falhas).map((i) => i.motivo), ['sombra_falhou'], rotulo('2 falhas'));
+    assert.equal(linhasDeProgresso(falhas), 0, rotulo('2 falhas'));
+    // 4. recategorizada com fora_da_regra depois da recategorização
+    const recategorizada = diario(nota, recat, consultada('s1:1', H2), decisao(H2, FORA), ...categoria(H3));
+    const [c] = filaDe(plano(), recategorizada, ctx());
+    assert.deepEqual([c.responsavel, c.etapa, c.motivo, c.hash], ['dono', 'responder', 'fora_da_regra', H2], rotulo('recategorizada com fora_da_regra'));
+    assert.deepEqual(duvidasDoDono(recategorizada).map((i) => i.hash), [H2], rotulo('recategorizada com fora_da_regra'));
+    assert.equal(linhasDeProgresso(recategorizada), 1, rotulo('só a recategorização conta; a decisão de categoria não'));
+    // 5. dúvida do dono (custo): a decisão de categoria não fecha nem conta; só a resposta soma 1
+    const doDono = diario(duvida('qual?', 'custo', 'T3'), ...categoria(H4));
+    assert.deepEqual([filaDe(plano(), doDono, ctx())[0].responsavel, duvidasDoDono(doDono).length], ['dono', 1], rotulo('dúvida do dono'));
+    assert.deepEqual([...seguradas(doDono).porDuvida], ['T3'], rotulo('dúvida do dono'));
+    assert.equal(linhasDeProgresso(doDono), 0, rotulo('dúvida do dono antes da resposta'));
+    const respondida = diario(duvida('qual?', 'custo', 'T3'), ...categoria(H4), resposta);
+    assert.deepEqual([filaDe(plano(), respondida, ctx()).length, duvidasDoDono(respondida).length], [0, 0], rotulo('dúvida do dono respondida'));
+    assert.equal(linhasDeProgresso(respondida), 1, rotulo('só a resposta do dono soma 1'));
+  }
+});
+
 test('recategorizada-ignora-o-que-veio-antes: a dúvida do dono volta à Sombra e só contam consulta, decisão e falha depois da recategorização', () => {
   const nota = ['s1', 'nota', { tipo: 'duvida', texto: 'devo seguir?', opcoes: ['sim', 'não'] }] as Lin;
   const recat = (hash: string): Lin => ['s1', 'duvida.recategorizada', { duvida: 's1:1', pergunta_hash: hash, categoria: 'tecnica' }];
@@ -588,6 +635,24 @@ test('teto-fora-da-regra-na-propria-pergunta: fila, freio e lote dizem dono, com
   assert.equal(filaDe(plano(), antigo, c)[0].responsavel, 'sombra');
   // flag desligada segue teto_esgotado
   assert.equal(filaDe(plano(), evs, ctx({ liberaTeto: false }))[0].motivo, 'teto_esgotado');
+});
+
+test('teto-fora-da-regra-vale-ate-a-emenda-aprovada: a proposta sozinha não solta o teto; a proposta aprovada da task, sim', () => {
+  const foraDaRegra = [...taskNoTeto('T3'), consultada('s1:6', H1), decisao(H1, { task: 'T3', fora_da_regra: true, fontes: undefined, resposta: 'a spec não diz' })];
+  const c = ctx({ liberaTeto: true });
+  const aprova: Lin = ['emendas', 'spec.emendada', { proposta_seq: 1, origem: 'dono' }];
+  const so = diario(...foraDaRegra);
+  assert.equal(freioDaLiberacao(plano(), so, 'T3').freio?.motivo, 'fora_da_regra');
+  const comProposta = diario(...foraDaRegra, emendaProposta('REQ-FIL-1'));
+  assert.equal(freioDaLiberacao(plano(), comProposta, 'T3').freio?.motivo, 'fora_da_regra', 'a proposta sem julgamento não solta');
+  assert.equal(filaDe(plano(), comProposta, c).find((i) => i.tipo === 'teto')?.responsavel, 'dono');
+  const aprovada = diario(...foraDaRegra, emendaProposta('REQ-FIL-1'), aprova);
+  assert.equal(freioDaLiberacao(plano(), aprovada, 'T3').freio, null, 'a emenda aprovada do REQ da task é fato novo');
+  assert.deepEqual([filaDe(plano(), aprovada, c).find((i) => i.tipo === 'teto')?.responsavel, filaDe(plano(), aprovada, c).find((i) => i.tipo === 'teto')?.etapa], ['sombra', 'perguntar']);
+  const rejeitada = diario(...foraDaRegra, emendaProposta('REQ-FIL-1'), ['emendas', 'emenda.rejeitada', { proposta_seq: 1, origem: 'dono' }]);
+  assert.equal(freioDaLiberacao(plano(), rejeitada, 'T3').freio?.motivo, 'fora_da_regra', 'a emenda rejeitada não é fato novo');
+  const deOutroReq = diario(...foraDaRegra, emendaProposta('REQ-SES-1'), aprova);
+  assert.equal(freioDaLiberacao(plano(), deOutroReq, 'T3').freio?.motivo, 'fora_da_regra', 'a emenda de REQ de outra task não solta');
 });
 
 test('falha-antes-da-consulta-nao-conta: a falha da Sombra anterior à consulta do item, ou à recategorização, fica de fora', () => {
