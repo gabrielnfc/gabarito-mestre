@@ -116,7 +116,10 @@ export function saidaParaAcao(acao, entrega) {
         : Array.isArray(i.alternativas) && i.alternativas.length > 0 ? i.alternativas.slice(0, 3).map((a) => curto(a, 300)).join(' ou ') : '?');
       const lista = itens.slice(0, ITENS_NO_MOTIVO).map((i) => `${limpo(i.id)} (${limpo(i.tipo)}${Array.isArray(i.tasks) && i.tasks.length > 0 ? ` ${i.tasks.slice(0, 3).map(limpo).join(', ')}` : ''}, ${limpo(i.etapa)}): ${comando(i)}`);
       const resto = itens.length - lista.length;
-      return { decision: 'block', reason: `Loop da entrega ${e} segue: trate a fila do orquestrador: ${lista.join(' | ')}${resto > 0 ? ` e mais ${resto}` : ''}.` };
+      // O `retomar` que vem em `junto` (task em voo cujo agente morreu) não some por haver item na fila: o texto é o do `retomar` de sempre (GM-31 T9 r1).
+      const junto = acao.junto?.tipo === 'retomar' && typeof acao.junto.task === 'string' && acao.junto.task !== ''
+        ? ` Depois: o agente da task ${limpo(acao.junto.task)} morreu; reabra a task ${limpo(acao.junto.task)} (loop.mjs reabrir ${limpo(acao.junto.task)}) e despache de novo (com o mod, ele reabre no fim do turno).` : '';
+      return { decision: 'block', reason: `Loop da entrega ${e} segue: trate a fila do orquestrador: ${lista.join(' | ')}${resto > 0 ? ` e mais ${resto}` : ''}.${junto}` };
     }
     case 'retomar': {
       // GM-15 T12: task em voo cujo agente morreu; 1 reabertura por task (a 2ª morte vira nao_conseguiu no núcleo).
@@ -667,6 +670,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     if (a?.tipo !== 'despachar' || !dpc.ok) return a;
     try { return dpc.mod.acaoDespachavel(plano, eventos, sinais, loopMjs.leiturasOutras(raiz, plano), []); } catch { return a; } // a mesma falha aberta deliberada do Stop
   };
+  let falhaLimite = null;
   const acaoComPercentReal = () => {
     if (falhaAcao !== null) return acao;
     try {
@@ -676,7 +680,11 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
       const semTeto = () => nucleoCom({ ...sinaisStop, percent: null, pousoPendente: false });
       const baseParada = ctxSessao.baseAlta?.situacao === 'parar' && loopMjs.baseNoLimite(ctxSessao.baseAlta);
       return loopMjs.acaoDoContexto(baseParada ? nucleo : doPouso, ctxSessao, semTeto);
-    } catch { return acao; }
+    } catch (e) {
+      // A conta no limite que lança nunca vira, calada, a ação de `percent: null` (a divergência que esta task fecha): o Stop diz a causa e não decide.
+      falhaLimite = aviso(`Loop: a conta no limite de contexto falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);
+      return acao;
+    }
   };
   const acaoNoLimite = noTeto ? acaoComPercentReal() : null;
   if (acaoNoLimite !== null) acao = acaoNoLimite;
@@ -695,6 +703,8 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     return aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);
   }
   const doOrquestrador = (i) => i?.tipo !== 'mensagem' && (i?.responsavel === 'orquestrador' || i?.responsavel === 'sombra');
+  let posParar = false;
+  let itensDepoisDoParar = [];
   // Pendência à parte: `parar` por ci_vermelho/teto_rodadas/nao_conseguiu vence o `aprender`, e o `loop.parar` do mod abre pendência `parar`.
   if (ord.ok) {
     const dpend = await carregar('pendencias');
@@ -715,13 +725,21 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
       // GM-31 T9: item do orquestrador ou da Sombra aberto DEPOIS do `parar` também fala (a fila abriu depois de a parada ser dita).
       // "Depois" é a ordem do diário (`ordenar`), nunca o relógio: o `id` do item é o do evento que o abriu.
       const abertosDepois = new Set(ord.eventos.slice(iParar + 1).map((e) => `${e.sessao}:${e.seq}`));
-      const itemNovo = fila.itens.some((i) => doOrquestrador(i) && abertosDepois.has(i.id));
-      if (!sombraDevia && !itemNovo) return null;
+      itensDepoisDoParar = fila.itens.filter((i) => doOrquestrador(i) && abertosDepois.has(i.id));
+      if (!sombraDevia && itensDepoisDoParar.length === 0) return null;
+      posParar = !sombraDevia; // só o item novo fala: a ação anterior à parada (integrar, despachar) não volta
     }
   }
   if (falhaAcao !== null) return falhaAcao;
+  if (falhaLimite !== null) return falhaLimite;
   // GM-31 T9: a fila entra pela MESMA `comFila` do `proxima`, depois do núcleo e do contexto: o que vence a fila segue, o resto vira `resolver` com os itens e o despacho em `junto`.
   acao = dfila.mod.comFila(acao, fila.itens, fila.suspender);
+  if (posParar) {
+    // Depois do `loop.parar` só o item aberto depois dele fala: a ação de antes da parada (integrar, despachar) não volta. O pouso que o `proxima` dá (e a espera) segue calado: o item volta depois dele.
+    const novos = itensDepoisDoParar.filter((i) => !i.aguardando);
+    if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return null;
+    acao = { tipo: 'resolver', itens: novos, junto: null };
+  }
   ctx.p.acao = acao;
   if (acao.tipo === 'concluir') return avisoLiberacoes(eventos, entrega);
   // Pouso pendente: nada novo começa e o Stop não conta "sem progresso" (a conversa precisa de /clear, não de despacho).

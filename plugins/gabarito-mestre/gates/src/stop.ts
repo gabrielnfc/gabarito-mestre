@@ -48,13 +48,13 @@ export function stopPodeBloquear(acao: AcaoDoStop, contexto: ContextoDoStop = {}
     return Array.isArray(acao.novas) && acao.novas.some((t) => t !== 'dono') ? { tipo: 'block' } : { tipo: 'aviso', motivo: 'dono_so' };
   }
   if (!EXIGE_DESPACHO.includes(acao.tipo)) return { tipo: 'block' };
-  // REQ-STP-3: com pouso pendente ou no teto o Stop não pede despacho nenhum (o revisor segue valendo no teto: fecha a fronteira que o pouso espera).
+  // REQ-STP-3: com pouso pendente ou no teto o Stop não pede despacho nenhum.
   if (contexto.pendente === true) return { tipo: 'aviso', motivo: 'pouso_pendente' };
-  // `integrar` fica de fora: não abre trabalho novo, fecha o que já está pronto (R4-STOP-B).
-  // O `resolver` que traz o revisor em `junto` também o pede: ele fecha a fronteira que o pouso espera.
-  const itensDoDespacho = acao.tipo === 'despachar' ? acao.itens : acao.tipo === 'resolver' && acao.junto?.tipo === 'despachar' ? acao.junto.itens : undefined;
-  const comRevisor = Array.isArray(itensDoDespacho) && itensDoDespacho.some((i) => i?.papel === 'revisor');
-  if (contexto.noTeto === true && acao.tipo !== 'integrar' && !comRevisor) return { tipo: 'aviso', motivo: 'no_teto' };
+  // `integrar` fica de fora: não abre trabalho novo, fecha o que já está pronto (R4-STOP-B). O revisor segue valendo no teto: fecha a fronteira que o pouso espera.
+  // GM-31 T9 r1: o `resolver` também fica de fora. O pouso vence a fila (`comFila`), então `resolver` no limite é a ação em que NÃO há pouso possível:
+  // "aguardando o pouso do mod" seria esperar o que não vem (e esconderia o `retomar` de `junto`); o item da fila é pedido, inclusive o teto que a Sombra decide.
+  const comRevisor = acao.tipo === 'despachar' && Array.isArray(acao.itens) && acao.itens.some((i) => i?.papel === 'revisor');
+  if (contexto.noTeto === true && acao.tipo !== 'integrar' && acao.tipo !== 'resolver' && !comRevisor) return { tipo: 'aviso', motivo: 'no_teto' };
   // REQ-STP-2 (S1)
   if (contexto.duvidaAberta === true && (acao.tipo === 'despachar' || acao.tipo === 'integrar')) return { tipo: 'aviso', motivo: 'duvida_aberta' };
   if (typeof contexto.anterior?.acao === 'string' && contexto.anterior.acao === chaveDaAcao(acao)) return { tipo: 'aviso', motivo: 'ja_pedida' };

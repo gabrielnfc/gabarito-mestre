@@ -2589,12 +2589,12 @@ test('stop-pouso-teto-sombra-avisa (STP-3, GM-31 T9): pouso pendente e o teto co
   assert.equal(existsSync(contadorDe(raiz)), false, 'sob pouso pendente o Stop não conta sem progresso');
 });
 
-test('stop-noteto-sombra-avisa (STP-3): contexto no teto sem pouso gravado e a Sombra decidindo ⇒ aviso, sem block', () => {
+test('stop-noteto-sombra-pede-a-sombra (STP-3, GM-31 T9 r1, decisão da Sombra): contexto no teto sem pouso gravado e a Sombra decidindo o teto da única task ⇒ não há pouso possível: `block` pedindo `perguntar --task T1 --libera-teto` (antes: aviso "aguardando o pouso do mod", cláusula da GM-23 escrita quando o mod negava o Agent da Sombra)', () => {
   const raiz = tetoComSombra();
   contextoDe(raiz, 'S1', 61);
   const r = stop(raiz);
-  avisa(r, /contexto no teto.*Sombra/);
-  assert.doesNotMatch(r.json.systemMessage, /perguntar --task/);
+  bloqueia(r, /perguntar --task T1 --libera-teto/);
+  assert.doesNotMatch(r.json.reason, /parou|aguardando o pouso/);
 });
 
 test('stop-teto-sombra-bloqueia-igual (STP-3, regressão): sem pouso pendente e com o contexto abaixo de X, o block pedindo a Sombra segue', () => {
@@ -2648,7 +2648,7 @@ test('stopPodeBloquear (GM-23 T1): cada cláusula derruba só o seu caso', () =>
   assert.deepEqual(stopPodeBloquear(DESPACHA, { pendente: true }), aviso('pouso_pendente'));
   assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { pendente: true }), aviso('pouso_pendente'));
   assert.deepEqual(stopPodeBloquear({ tipo: 'resolver', itens: [{ id: 's:1', etapa: 'perguntar' }], junto: null }, { pendente: true }), aviso('pouso_pendente'));
-  assert.deepEqual(stopPodeBloquear({ tipo: 'resolver', itens: [{ id: 's:1', etapa: 'perguntar' }], junto: null }, { noTeto: true }), aviso('no_teto'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'resolver', itens: [{ id: 's:1', etapa: 'perguntar' }], junto: null }, { noTeto: true }), { tipo: 'block' }, 'GM-31 T9 r1: `resolver` no limite é a ação sem pouso possível (o pouso vence a fila): o item é pedido');
   assert.deepEqual(stopPodeBloquear(DESPACHA, { noTeto: true }), aviso('no_teto'));
   assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { noTeto: true }), { tipo: 'block' }, 'integrar fecha o que já está pronto, mesmo no teto');
   assert.deepEqual(stopPodeBloquear({ tipo: 'despachar', itens: [{ task: 'T1', papel: 'revisor' }] }, { noTeto: true }), { tipo: 'block' }, 'o revisor fecha a fronteira que o pouso espera');
