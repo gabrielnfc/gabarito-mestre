@@ -282,7 +282,7 @@
  {
   "nome": "T4r2g_recusa_na_2a_solta_a_vaga",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "(ocupada(atual) && atual.token === token ? (anterior ?? { livre: true }) : null)",
+  "de": "(ocupada(atual) && atual.token === token ? (anterior === null ? { livre: true } : { ...anterior, regente: atual.regente }) : null)",
   "para": "(ocupada(atual) && atual.token === token ? { livre: true } : null)",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"recusa-na-2a\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
