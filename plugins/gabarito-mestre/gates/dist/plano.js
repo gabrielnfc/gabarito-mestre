@@ -40,6 +40,9 @@ export function normalizarCaminho(c        )                {
 }
 
 const TITULO_MAX_COLUNAS = 40;
+const DESCRICAO_MAX = 2000;
+const ACEITE_MAX = 20;
+const ACEITE_ITEM_MAX = 300;
 /** Controle C0, DEL, C1 e separadores de linha/parágrafo: nunca em título. */
 const CONTROLE_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
@@ -136,6 +139,23 @@ function validar(bruto         )                 {
       const cols = colunas(t.titulo); // a mesma medida do render (`painel-largura.ts`)
       if (cols > TITULO_MAX_COLUNAS) return recusa(`task ${t.id}: \`titulo\` com ${cols} colunas, máximo ${TITULO_MAX_COLUNAS}`);
     }
+    // GM-31 T8 (REQ-SOM-1): `descricao` (1 a 2.000 caracteres) e `aceite` (1 a 20 textos de até 300), opcionais; a pergunta refeita à Sombra os leva
+    if (t.descricao !== undefined) {
+      if (typeof t.descricao !== 'string' || t.descricao.trim() === '') return recusa(`task ${t.id}: \`descricao\` deve ser texto não vazio`);
+      if (CONTROLE_RE.test(t.descricao)) return recusa(`task ${t.id}: \`descricao\` com caractere de controle`);
+      const n = [...t.descricao].length;
+      if (n > DESCRICAO_MAX) return recusa(`task ${t.id}: \`descricao\` com ${n} caracteres, máximo ${DESCRICAO_MAX}`);
+    }
+    if (t.aceite !== undefined) {
+      const a = t.aceite;
+      if (!Array.isArray(a) || a.length === 0 || a.length > ACEITE_MAX) return recusa(`task ${t.id}: \`aceite\` deve ser lista de 1 a ${ACEITE_MAX} textos`);
+      for (const x of a) {
+        if (typeof x !== 'string' || x.trim() === '') return recusa(`task ${t.id}: \`aceite\` com item que não é texto não vazio`);
+        if (CONTROLE_RE.test(x)) return recusa(`task ${t.id}: \`aceite\` com caractere de controle`);
+        const n = [...x].length;
+        if (n > ACEITE_ITEM_MAX) return recusa(`task ${t.id}: \`aceite\` com item de ${n} caracteres, máximo ${ACEITE_ITEM_MAX}`);
+      }
+    }
     let serial_com                      ;
     if (t.serial_com !== undefined) {
       const sc = t.serial_com;
@@ -151,6 +171,8 @@ function validar(bruto         )                 {
     if (t.teste_afetado !== undefined) nova.teste_afetado = t.teste_afetado;
     if (t.mutacoes !== undefined) nova.mutacoes = t.mutacoes;
     if (t.titulo !== undefined) nova.titulo = t.titulo;
+    if (t.descricao !== undefined) nova.descricao = t.descricao;
+    if (t.aceite !== undefined) nova.aceite = [...(t.aceite            )];
     if (serial_com !== undefined) nova.serial_com = serial_com;
     tasks.set(t.id, nova);
   }

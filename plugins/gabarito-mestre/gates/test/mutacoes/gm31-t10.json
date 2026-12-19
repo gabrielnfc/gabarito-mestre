@@ -1,0 +1,298 @@
+[
+ {
+  "nome": "T10e_sombra_presa_na_base_alta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return sombra || revisor || acao.tipo === 'despachar';",
+  "para": "return revisor || acao.tipo === 'despachar';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10a_sombra_presa_sem_pouso",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ehSombra(e.subagent_type) && sombraPassa(r)) return next(e);",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10b_sombra_passa_sempre",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ehSombra(e.subagent_type) && sombraPassa(r)) return next(e);",
+  "para": "if (ehSombra(e.subagent_type)) return next(e);",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10c_leitura_vence",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (!conversa.aguardando) { await publicarLeitura($); return; }",
+  "para": "if (!conversa.aguardando) return;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10d_contagem_diferente_do_stop",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const linhas = nucleo.linhasDeProgresso(eventos);",
+  "para": "const linhas = eventos.filter((ev) => nucleo.TIPOS_DE_PROGRESSO.includes(ev?.tipo)).length;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x01_sombra_passa_com_pouso_pendente",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (r.pousoPendente || r.acao === null) return false;",
+  "para": "if (r.acao === null) return false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x03_sombra_passa_sem_acao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (r.pousoPendente || r.acao === null) return false;",
+  "para": "if (r.pousoPendente) return false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x04_sombra_passa_em_pousar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "para": "return tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x05_sombra_passa_em_esperar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "para": "return tipo !== 'pousar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x06_sombra_passa_em_retomar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "para": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'aprender';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x07_implementador_passa_sem_correcao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (!sombra && !revisor && acao.tipo === 'despachar' && !(acao.itens ?? []).some((i) => i?.papel === 'correcao')) return false;",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x08_guarda_olha_outro_papel",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "!(acao.itens ?? []).some((i) => i?.papel === 'correcao')) return false;",
+  "para": "!(acao.itens ?? []).some((i) => i?.papel === 'implementador')) return false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x09_guarda_nega_a_sombra",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (!sombra && !revisor && acao.tipo === 'despachar'",
+  "para": "if (!revisor && acao.tipo === 'despachar'",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x10_guarda_nega_o_revisor",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (!sombra && !revisor && acao.tipo === 'despachar'",
+  "para": "if (!sombra && acao.tipo === 'despachar'",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x11_sem_pouso_com_regra_nula",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return acao === null || acao.tipo !== 'pousar';",
+  "para": "return acao !== null && acao.tipo !== 'pousar';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x12_sem_pouso_nunca",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return acao === null || acao.tipo !== 'pousar';",
+  "para": "return false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x13_texto_pousar_sem_checar_acao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const sem = r.acao?.tipo === 'pousar' && await semPousoPorBaseAlta($, c, r);",
+  "para": "const sem = await semPousoPorBaseAlta($, c, r);",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x14_texto_pousar_sem_o_ramo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const sem = r.acao?.tipo === 'pousar' && await semPousoPorBaseAlta($, c, r);",
+  "para": "const sem = false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x15_texto_pouso_pendente_sem_o_ramo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const sem = await semPousoPorBaseAlta($, c, r);",
+  "para": "const sem = false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x16_negacao_sem_texto_da_sombra",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "texto + (!sombra ? '' : semClear ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA)",
+  "para": "texto",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x17_negacao_texto_da_sombra_sempre_com_clear",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "texto + (!sombra ? '' : semClear ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA)",
+  "para": "texto + (!sombra ? '' : TEXTO_SOMBRA_VOLTA)",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x18_negacao_texto_para_todos",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "texto + (!sombra ? '' : semClear ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA)",
+  "para": "texto + (semClear ? TEXTO_SOMBRA_VOLTA_SEM_CLEAR : TEXTO_SOMBRA_VOLTA)",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x19_pouso_pendente_sem_marca_da_sombra",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "aguardando o /clear do pouso. Nenhum despacho novo, nem revisor. Não tente de novo: encerre o turno.`, sombra, sem);",
+  "para": "aguardando o /clear do pouso. Nenhum despacho novo, nem revisor. Não tente de novo: encerre o turno.`, false, sem);",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x20_negar_sem_marca_da_sombra",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "${descrever(r)}. Sem despacho novo; só o revisor passa. Não tente de novo: encerre o turno.`, sombra, sem);",
+  "para": "${descrever(r)}. Sem despacho novo; só o revisor passa. Não tente de novo: encerre o turno.`, false, sem);",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x21_marca_limpa_toda_leitura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (marcaPendente) { marcaPendente = false; await limparMarcaDoPouso($, c); }",
+  "para": "if (marcaPendente) { await limparMarcaDoPouso($, c); }",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x22_marca_nunca_limpa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (marcaPendente) { marcaPendente = false; await limparMarcaDoPouso($, c); }",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x23_marca_nao_arma_no_inicio",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "marcaPendente = true; // GM-31 T10",
+  "para": "marcaPendente = false; // GM-31 T10",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x24_marca_limpa_sem_marca",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (v === undefined) return;",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x25_aviso_prefixo_dobra",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "/^gabarito:/.test(texto) ? texto : `gabarito: ${texto}`",
+  "para": "`gabarito: ${texto}`",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x26_aviso_sem_prefixo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "/^gabarito:/.test(texto) ? texto : `gabarito: ${texto}`",
+  "para": "texto",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x27_regra_sem_memo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (r.regraDaBaseAlta !== undefined) return r.regraDaBaseAlta;",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x28_sombra_passa_em_aprender",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "para": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x29_proxima_so_com_espaco_depois",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "proxima(?=[\\s;|&)]|$)/.test(comando);",
+  "para": "proxima(\\s|$)/.test(comando);",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x30_sombra_negada_em_despachar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "para": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender' && tipo !== 'despachar';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x31_sombra_so_passa_em_parar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "para": "return tipo === 'parar';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x32_sombra_sem_checagem_de_pendencia",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ehSombra(e.subagent_type) && sombraPassa(r)) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); return { deny: motivo }; } }",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x33_sombra_pendencia_so_avisa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ehSombra(e.subagent_type) && sombraPassa(r)) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); return { deny: motivo }; } }",
+  "para": "if (ehSombra(e.subagent_type) && sombraPassa(r)) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); } }",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

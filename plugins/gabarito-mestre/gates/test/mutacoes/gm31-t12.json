@@ -1,0 +1,18 @@
+[
+ {
+  "nome": "T12a_soma_em_vez_de_pico",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/uso-subagent.mjs",
+  "de": "pico = Math.max(pico, contexto);",
+  "para": "pico += contexto;",
+  "teste": "node --experimental-strip-types --test test/uso-subagent.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12b_avisa_no_limite_exato",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/uso-subagent.mjs",
+  "de": "if (pico > limite)",
+  "para": "if (pico >= limite)",
+  "teste": "node --experimental-strip-types --test test/uso-subagent.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

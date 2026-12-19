@@ -86,6 +86,28 @@ const loop = (dir, ...args) => {
   try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
 };
+// GM-31 T7: o `loop.mjs` com o `claude` falso (`test/fixtures/gm31/claude`) em primeiro no PATH, pasta de estado e pasta do falso temporárias: nenhum teste abre sessão real.
+const CLAUDE_FALSO = join(GATES, 'test', 'fixtures', 'gm31');
+function ambienteComClaudeFalso() {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'cmd-dono-falso-')));
+  const fake = join(base, 'fake');
+  const estado = join(base, 'estado');
+  mkdirSync(fake);
+  mkdirSync(estado);
+  const PATH = `${CLAUDE_FALSO}:${process.env.PATH}`;
+  const primeiro = PATH.split(':').map((d) => join(d, 'claude')).find((p) => existsSync(p));
+  assert.equal(primeiro, join(CLAUDE_FALSO, 'claude'), 'o primeiro claude do PATH tem de ser o falso: sessão real nunca em teste');
+  return { fake, env: { ...process.env, PATH, FAKE_CLAUDE_DIR: fake, GABARITO_ESTADO_DIR: estado, HOME: base } };
+}
+const loopFalso = (falso, dir, ...args) => {
+  const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8', env: falso.env });
+  let j = null;
+  try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
+  return { rc: r.status, j, out: r.stdout, err: r.stderr };
+};
+const chamadasDoClaudeFalso = (falso) => {
+  try { return readFileSync(join(falso.fake, 'argv.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
+};
 function bloqueou(r, causa) {
   assert.equal(r.rc, 0, `hook sai 0: ${r.err}`);
   assert.equal(r.j?.decision, 'block', `block esperado: ${r.out}`);
@@ -133,12 +155,16 @@ test('reabrir-entrega recusa o que não está encerrado, ID ruim e diário ileg�
 test('cli-nao-grava-entrega-reaberta: nenhum subcomando do loop.mjs, com nenhuma flag, grava entrega.reaberta (nem reabrir-entrega existe)', () => {
   const amb = repo({ semear: [...ENCERRADA, ['task.fora', { task: 'T3', como: 'adiada', motivo: 'm', origem: 'dono' }]] });
   // a entrega encerrada recusa a maioria; o que importa é que, em nenhum caso, o evento aparece. Roda cada subcomando com cada flag do ESPEC.
+  // GM-31 T7 (P19): `fila`, `vaga` e `sessao` entram na varredura com o subcomando primeiro; o `claude` falso na frente do PATH garante que nada abre sessão real.
+  const falso = ambienteComClaudeFalso();
+  for (const nome of ['fila', 'vaga', 'sessao']) assert.ok(Object.hasOwn(ESPEC_DO_CLI, nome), `${nome} está em ESPEC`);
   for (const [nome, spec] of Object.entries(ESPEC_DO_CLI)) {
     const flags = spec.flags.flatMap((f) => [`--${f}`, f === 'entrega' ? 'GM-10' : f === 'origem' ? 'sombra' : 'T1']);
-    const pos = spec.pos > 0 ? ['T1', 'T2'].slice(0, spec.pos) : [];
-    loop(amb.dir, nome, ...pos, ...flags);
-    loop(amb.dir, nome, ...pos, '--entrega', 'GM-10');
+    const pos = spec.subs !== undefined ? [spec.subs[0], 'vaga-a'] : spec.pos > 0 ? ['T1', 'T2'].slice(0, spec.pos) : [];
+    loopFalso(falso, amb.dir, nome, ...pos, ...flags);
+    loopFalso(falso, amb.dir, nome, ...pos, '--entrega', 'GM-10');
   }
+  assert.equal(chamadasDoClaudeFalso(falso).some((l) => l.argv.includes('--bg')), false, 'nenhum caminho da varredura abriu sessão');
   for (const nome of ['reabrir-entrega', 'reabrir_entrega', 'reaberta']) {
     const r = loop(amb.dir, nome, 'GM-10');
     assert.notEqual(r.rc, 0, nome);
@@ -148,9 +174,10 @@ test('cli-nao-grava-entrega-reaberta: nenhum subcomando do loop.mjs, com nenhuma
   // o mesmo, numa entrega aberta (onde `reabrir` etc. gravam de fato)
   const aberta = repo({ semear: [['task.fora', { task: 'T3', como: 'adiada', motivo: 'm', origem: 'dono' }]] });
   for (const [nome, spec] of Object.entries(ESPEC_DO_CLI)) {
-    const pos = spec.pos > 0 ? ['T3', 'T2'].slice(0, spec.pos) : [];
-    loop(aberta.dir, nome, ...pos, '--motivo', 'm', '--sessao', 'x');
+    const pos = spec.subs !== undefined ? [spec.subs[0], 'vaga-a'] : spec.pos > 0 ? ['T3', 'T2'].slice(0, spec.pos) : [];
+    loopFalso(falso, aberta.dir, nome, ...pos, '--motivo', 'm', '--sessao', 'x');
   }
+  assert.equal(chamadasDoClaudeFalso(falso).some((l) => l.argv.includes('--bg')), false, 'nenhum caminho da varredura da entrega aberta abriu sessão');
   assert.equal(doTipo(aberta, 'entrega.reaberta').length, 0);
   // e pelos caminhos que de fato gravam `task.reaberta` (retomada e liberar): task reprovada reaberta, sem entrega.reaberta junto
   const IMPL = [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.concluida', { task: 'T1', sha: 'a'.repeat(40) }], ['review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 1, blocker: 0, major: 1 }]];

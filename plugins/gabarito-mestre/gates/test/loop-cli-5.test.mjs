@@ -1094,16 +1094,22 @@ describe('GM-15 T6: adiar, cortar e reabrir (a Sombra, com fonte; o dono só pel
     const { ESPEC_DO_CLI } = await import('../scripts/loop.mjs');
     const cmds = Object.keys(ESPEC_DO_CLI);
     assert.ok(cmds.includes('adiar') && cmds.includes('cortar') && cmds.includes('reabrir') && cmds.includes('liberar'));
+    // GM-31 T7 (P19): `fila`, `vaga` e `sessao` também estão na varredura (com o subcomando primeiro), com o `claude` falso em primeiro no PATH: nenhuma sessão real
+    for (const nome of ['fila', 'vaga', 'sessao']) assert.ok(cmds.includes(nome), `${nome} está em ESPEC`);
+    const falsoDir = mkdtempSync(join(tmpdir(), 'cli5-falso-'));
+    const falso = { PATH: `${join(AQUI, 'fixtures', 'gm31')}:${process.env.PATH}`, FAKE_CLAUDE_DIR: falsoDir, GABARITO_ESTADO_DIR: join(falsoDir, 'estado') };
+    assert.equal(falso.PATH.split(':').map((d) => join(d, 'claude')).find((p) => existsSync(p)), join(AQUI, 'fixtures', 'gm31', 'claude'), 'o primeiro claude do PATH é o falso');
     const amb = ambJulga();
     amb.semear([['task.fora', { task: 'T2', como: 'adiada', motivo: 'm', origem: 'sombra', fonte: 'f' }]]);
     const antes = bytesDoDiario(amb);
     for (const cmd of cmds) {
       const esp = ESPEC_DO_CLI[cmd];
-      const pos = Array.from({ length: esp.pos ?? 0 }, () => 'T2');
+      const pos = esp.subs !== undefined ? [esp.subs[0], 'vaga-a'] : Array.from({ length: esp.pos ?? 0 }, () => 'T2');
       const flags = (esp.obrig ?? []).filter((f) => f !== 'origem').flatMap((f) => [`--${f}`, 'x']);
-      const r = amb.cli([cmd, ...pos, ...flags, '--origem', 'dono', '--fonte', 'x', '--hash', 'a'.repeat(64)].filter((_, i, v) => (esp.flags.includes('fonte') || v[i] !== '--fonte' && v[i - 1] !== '--fonte') && (esp.flags.includes('hash') || v[i] !== '--hash' && v[i - 1] !== '--hash')));
+      const r = amb.cli([cmd, ...pos, ...flags, '--origem', 'dono', '--fonte', 'x', '--hash', 'a'.repeat(64)].filter((_, i, v) => (esp.flags.includes('fonte') || v[i] !== '--fonte' && v[i - 1] !== '--fonte') && (esp.flags.includes('hash') || v[i] !== '--hash' && v[i - 1] !== '--hash')), { extra: falso });
       assert.equal(r.rc, 2, `${cmd}: ${r.out}`);
     }
+    assert.equal(existsSync(join(falsoDir, 'argv.jsonl')), false, 'nenhum comando da varredura chegou ao claude falso');
     assert.deepEqual(bytesDoDiario(amb), antes);
     assert.equal(amb.eventos().some((e) => e.dados?.origem === 'dono'), false);
   });

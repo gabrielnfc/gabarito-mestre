@@ -112,6 +112,7 @@ O loop pousa a conversa (`/clear` com o estado no diário) em `contexto.max_toke
 | `contexto.folga_min` | 40000 | folga mínima entre a base da conversa e o limite; com menos, a base é alta |
 | `contexto.margem_base` | 60000 | com folga menor que a mínima, o limite da sessão vira a base mais esta margem |
 | `contexto.teto_janela_pct` | 75 | e nunca passa desta % da janela |
+| `contexto.aviso_subagent` | 250000 | o implementador cujo contexto passa disto gera o aviso `subagent.contexto` (o subagent não pousa; a medição guia o corte da task no plano seguinte) |
 
 Números de partida, não medidos neste repositório: (c), de 2026-12-17. Comece pelo padrão e só teste 150 ou 300 mil depois de comparar tokens por task, limpezas por entrega e reprovação em review. A **base** é o que a conversa já carrega antes de trabalhar (prompt do sistema, conectores da conta, ferramentas e skills, hooks de início, `CLAUDE.md` e memória, a skill do loop). Medido em 2026-12-17 (a): uma conversa trivial pesa 63,7 mil tokens com os conectores da conta e 38,2 mil com `--strict-mcp-config` (Opus, 2 de 2; em Haiku, 65 e 39 mil), e os subagents do projeto recebem a mesma lista. Conector que o repositório não usa é peso fixo em toda conversa e em todo subagent.
 

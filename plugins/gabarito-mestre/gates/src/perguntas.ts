@@ -22,13 +22,15 @@
  */
 import { adiadas, ideiasAbertas, pendenciaAberta, textoIdeias } from './depende.ts';
 import { AGORA_NAO } from './pouso.ts';
-import { ehRespostaDeAdiamento, ID_PERGUNTA_RE } from './formas.ts';
+import { ID_PERGUNTA_RE } from './formas.ts';
+import { duvidasDoDono, emendaDaDuvida, emendasJulgadas, idsRespondidos } from './fila.ts';
 import { ordenar } from './loop.ts';
 import type { Evento, IdPergunta } from './tipos.ts';
 import { ancoraDaPerguntaB, ancoraDaPerguntaC, rotuloCasaSpec } from './trilha.ts';
 import type { Trilha } from './trilha.ts';
 
-export type Pergunta = { id: IdPergunta; gatilho: 'a' | 'b' | 'c' | 'd' | 'pendencia' | 'ideia'; texto: string; opcoes: string[] };
+/** `desde` e `motivo` (GM-31 T3, REQ-FIL-1): a idade do item do dono (o `ts` do evento que o abriu) e por que é dele (categoria, `fora_da_regra`, `sombra_falhou`, `comando_falhou`). Só os itens da fila os trazem. */
+export type Pergunta = { id: IdPergunta; gatilho: 'a' | 'b' | 'c' | 'd' | 'pendencia' | 'ideia'; texto: string; opcoes: string[]; desde?: string; motivo?: string };
 /**
  * `sessao`: a sessão atual (o `session_id` do mod ou do hook); ausente ⇒ a do último `sessao.inicio`; nenhum ⇒ (b) não abre.
  * `ultimas`: pontos de atividade `{id, data}` das entregas (o mesmo id pode repetir); ausente ⇒ `trilha.ultimaConhecida`.
@@ -56,16 +58,8 @@ function emOrdem(eventos: unknown): Evento[] {
   return ord.ok ? ord.eventos : validos;
 }
 
-/** Ids fechados por resposta com rótulo. */
-function respondidas(evs: Evento[]): Set<string> {
-  const ids = new Set<string>();
-  for (const e of evs) {
-    const d = obj(e.dados);
-    // GM-15 T35 (r.14): "agora não" adia, não fecha (a regra de adiada é `adiadas`, de depende.ts)
-    if (e.tipo === 'dono.resposta' && typeof d.pergunta === 'string' && typeof d.rotulo === 'string' && Number.isInteger(d.opcao) && !ehRespostaDeAdiamento(d)) ids.add(d.pergunta);
-  }
-  return ids;
-}
+/** Ids fechados por resposta com rótulo (GM-15 T35 r.14: "agora não" adia, não fecha). A regra é uma só, a de `fila.ts`, que a fila também usa. */
+const respondidas = idsRespondidos;
 
 /** Até `n` entregas pela atividade mais recente com data ≤ `ate` (congelado pela âncora); ID cru; pastas `_*` fora. */
 function entregasAte(ctx: ContextoPerguntas, trilha: Trilha, ate: string, n: number): string[] {
@@ -86,21 +80,6 @@ function sessaoAtual(evs: Evento[], ctx: ContextoPerguntas): string | null {
   return null;
 }
 
-/** GM-15 T35 (r.15): `Emenda <n>` no começo do texto da dúvida ⇒ a proposta `n`; senão `null` (a dúvida não é de emenda). */
-const emendaDaDuvida = (texto: string): number | null => {
-  const m = /^\s*emenda\s+#?(\d{1,6})\b/i.exec(texto);
-  return m === null ? null : Number(m[1]);
-};
-/** Proposta ⇒ posição do último julgamento (`spec.emendada`/`emenda.rejeitada` com `proposta_seq` inteiro) em `evs`. */
-function emendasJulgadas(evs: Evento[]): Map<number, number> {
-  const m = new Map<number, number>();
-  evs.forEach((e, i) => {
-    const n = obj(e.dados).proposta_seq;
-    if ((e.tipo === 'spec.emendada' || e.tipo === 'emenda.rejeitada') && Number.isInteger(n)) m.set(n as number, i);
-  });
-  return m;
-}
-
 /** Perguntas abertas, a mais antiga (pela âncora) primeiro. */
 export function perguntasAbertas(eventos: Evento[], trilha: Trilha, ctx: ContextoPerguntas = {}): Pergunta[] {
   const t = obj(trilha) as Trilha;
@@ -112,10 +91,10 @@ export function perguntasAbertas(eventos: Evento[], trilha: Trilha, ctx: Context
   const semEntrega = t.identificada !== true;
   const achadas: { pos: number; p: Pergunta }[] = [];
   const pos = new Map(evs.map((e, i) => [e, i]));
-  const abrir = (ancora: Evento, gatilho: Pergunta['gatilho'], texto: string, opcoes: string[], jaFiltrada = false) => {
+  const abrir = (ancora: Evento, gatilho: Pergunta['gatilho'], texto: string, opcoes: string[], jaFiltrada = false, extra: { desde?: string; motivo?: string } = {}) => {
     const id = idDe(ancora);
     if (!ID_PERGUNTA_RE.test(id) || (!jaFiltrada && fechadas.has(id)) || opcoes.length === 0 || adiados.has(id)) return;
-    achadas.push({ pos: pos.get(ancora) as number, p: { id, gatilho, texto, opcoes } });
+    achadas.push({ pos: pos.get(ancora) as number, p: { id, gatilho, texto, opcoes, ...extra } });
   };
 
   for (const e of evs) {
@@ -136,6 +115,14 @@ export function perguntasAbertas(eventos: Evento[], trilha: Trilha, ctx: Context
       const pendencia = pendenciaAberta(evs, e);
       if (pendencia !== null) abrir(e, 'pendencia', pendencia.texto, [FEITO], true);
     }
+  }
+
+  // GM-31 T3 (REQ-FIL-1): o item do dono da fila (dúvida de outra categoria, da Sombra com `fora_da_regra` ou 2 falhas, operação que a Sombra não destravou) vira pergunta `d`;
+  // a nota antiga já abriu acima (a mesma `d`), então não repete. A dúvida técnica com a Sombra não aparece.
+  for (const item of duvidasDoDono(evs)) {
+    const ancora = evs.find((e) => idDe(e) === item.id);
+    if (ancora === undefined || ancora.tipo === 'nota') continue;
+    abrir(ancora, 'd', item.texto, item.opcoes ?? [], false, { desde: item.desde, ...(item.motivo === undefined ? {} : { motivo: item.motivo }) });
   }
 
   // Ideias: opção única "visto", aberta pela `ideiasAbertas` de depende.ts (regra única, importada); âncora = a última ideia respondível.

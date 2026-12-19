@@ -670,6 +670,34 @@ test('lote-emenda-so-sem-julga: com julga_emendas a Sombra julga (não é do don
   assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, expandir([emendaProposta(), emendaProposta()]), { ...CFG_LIGADA, julgaEmendas: false })), ['decidir a emenda 1', 'decidir a emenda 2']);
 });
 
+test('lote-traz-emenda-da-2a-falha: com julga_emendas a emenda passa ao dono com fora_da_regra ou depois de 2 falhas da Sombra; 1 falha ou a decisão ligada não', () => {
+  const consulta = (item: string, h: string): C => ({ t: 'fila.consultada', d: { item, pergunta_hash: h } });
+  const falha = (h: string): C => ({ t: 'sombra.falhou', d: { pergunta_hash: h, motivo: 'sem resposta' } });
+  const dec = (h: string, extra: Record<string, unknown> = {}): C => ({ t: 'decisao.sombra', d: { pergunta_hash: h, req: 'REQ-DEP-1', resposta: 'x', arquivo: 'a.md', pergunta_enviesada: false, fontes: ['spec:1'], emenda_seq: 1, ...extra } });
+  const H1 = 'a'.repeat(64);
+  const H2 = 'b'.repeat(64);
+  const duas = expandir([emendaProposta(), consulta('emendas:1', H1), falha(H1), consulta('emendas:1', H2), falha(H2)]);
+  const lote = loteDoDono(PLANO_LOTE, duas, CFG_LIGADA);
+  assert.deepEqual(motivos(lote), ['decidir a emenda 1']);
+  assert.deepEqual(lote[0].acoes.map((a) => a.comando), ['/gabarito-mestre:emenda aprovar 1', '/gabarito-mestre:emenda rejeitar 1']);
+  assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([emendaProposta(), consulta('emendas:1', H1), falha(H1)]), CFG_LIGADA), [], '1 falha: ainda é da Sombra');
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, expandir([emendaProposta(), consulta('emendas:1', H1), dec(H1, { fora_da_regra: true, fontes: undefined })].map((c) => ({ ...c, d: Object.fromEntries(Object.entries(c.d).filter(([, v]) => v !== undefined)) }))), CFG_LIGADA)), ['decidir a emenda 1'], 'fora_da_regra');
+  assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([emendaProposta(), consulta('emendas:1', H1), dec(H1, { julgamento: 'aprovar' })]), CFG_LIGADA), [], 'decisão ligada: a Sombra executa');
+  // sem a flag segue 1 por proposta aberta, como antes
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, duas, { ...CFG_LIGADA, julgaEmendas: false })), ['decidir a emenda 1']);
+});
+
+test('lote-teto-sombra-falhou: 2 falhas da Sombra na pergunta do teto passam o teto ao dono, com o resumo do freio', () => {
+  const H1 = 'a'.repeat(64);
+  const H2 = 'b'.repeat(64);
+  const pergunta = (h: string): C[] => [{ t: 'fila.consultada', d: { item: 'sessao-a:8', pergunta_hash: h } }, { t: 'sombra.falhou', d: { pergunta_hash: h, motivo: 'sem resposta' } }];
+  assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([...noTeto('T1'), ...pergunta(H1)]), CFG_LIGADA), [], '1 falha: a Sombra ainda decide');
+  const lote = loteDoDono(PLANO_LOTE, expandir([...noTeto('T1'), ...pergunta(H1), ...pergunta(H2)]), CFG_LIGADA);
+  assert.equal(lote.length, 1);
+  assert.match(lote[0].motivo, /^decidir a T1: chegou ao limite de revisões/);
+  assert.match(lote[0].motivo, /Sombra falhou 2 vezes/);
+});
+
 test('versao-plugin-atras-do-diario: tipo de evento que este plugin não conhece ⇒ 1 item só; só tipos conhecidos ⇒ nenhum', () => {
   assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, expandir([evNovo(), evNovo(), emendaProposta()]), CFG_LIGADA)), ['atualizar o plugin: o diário tem evento de uma versão mais nova']);
   assert.deepEqual(loteDoDono(PLANO_LOTE, expandir([emendaProposta(), nota('ideia', 'x')]), CFG_LIGADA), []);

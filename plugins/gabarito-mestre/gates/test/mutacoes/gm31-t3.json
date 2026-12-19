@@ -1,0 +1,170 @@
+[
+ {
+  "nome": "T3k_repergunta_com_resposta_pronta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "if (consultaAberta && !depoisDoInicio) return 'registrar';",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3a_fora_da_regra_fecha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "if (dec.fora_da_regra === true) return 'dono';",
+  "para": "if (dec.fora_da_regra === true) return null;",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3b_sombra_falha_sem_fim",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "export const FALHAS_DA_SOMBRA_MAX = 2;",
+  "para": "export const FALHAS_DA_SOMBRA_MAX = 99;",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3c_aguarda_para_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "const aguardando = ctx.vivos > 0 && !depoisDoInicio;",
+  "para": "const aguardando = true;",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3d_fila_passa_na_frente_do_pouso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "if (VENCE_A_FILA(base)) return base;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3e_segurada_despacha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const livre = (id: string): boolean => !congeladas.has(id) && !presas.has(id);",
+  "para": "const livre = (id: string): boolean => !congeladas.has(id);",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3f_oferta_nao_encerra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "motivo: 'sombra_falhou', resumo:",
+  "para": "motivo: 'sombra_recusou', resumo:",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3g_dependente_vira_nao_conseguiu",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const espera = (id: string): boolean => parada(id) || ancestrais(plano, id).some(parada);",
+  "para": "const espera = (id: string): boolean => parada(id);",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3h_rejeitada_vira_aprovar",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "`loop.mjs emenda julgar ${seq} ${dec.julgamento}`",
+  "para": "`loop.mjs emenda julgar ${seq} aprovar`",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3i_categoria_com_o_mesmo_hash",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "`${texto} [categoria da dúvida ${id}]`",
+  "para": "texto",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3j_recategorizada_cai_no_cache",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "`${texto} [recategorizada em ${recategorizada}]`",
+  "para": "texto",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3l_fila_volta_ao_import_por_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "import * as loop from './loop.js';",
+  "para": "import { TIPOS_DE_PROGRESSO } from './loop.js';\nconst loop = { get TIPOS_DE_PROGRESSO() { return TIPOS_DE_PROGRESSO; } };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='sem-lista-de-progresso' test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3m_emenda_liga_pela_emenda_seq_de_outra_pergunta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "(dec) => quemSeFora(dec) === null && typeof dec.julgamento === 'string'",
+  "para": "() => true",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3n_teto_aceita_decisao_de_outra_pergunta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "(hashAtual === undefined ? typeof dec.libera === 'boolean' : hash === hashAtual)",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3o_fora_da_regra_do_teto_sem_freio",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (fora !== null) {",
+  "para": "if (false as boolean) {",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3p_falha_antes_da_consulta_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "const dona = consultas.filter((c) => c.pos < q).at(-1);",
+  "para": "const dona = consultas.filter(() => true).at(-1);",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3q_falha_vai_para_a_1a_consulta_do_hash",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "const dona = consultas.filter((c) => c.pos < q).at(-1);",
+  "para": "const dona = consultas.filter((c) => c.pos < q).at(0);",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3r_operacao_sem_task_fecha_com_qualquer_consulta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "return daTask && e.tipo === 'sombra.consulta';",
+  "para": "return e.tipo === 'sombra.consulta' && (typeof d.task === 'string' ? d.task : null) === g.task;",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3s_categoria_so_true_descarta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "return ligadasDoItem(v, id, desde).filter((l) => typeof l.dec.categoria_errada !== 'boolean');",
+  "para": "return ligadasDoItem(v, id, desde).filter((l) => l.dec.categoria_errada !== true);"
+ },
+ {
+  "nome": "T3t_emenda_de_outro_req_solta_o_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (f.aprova && p !== undefined && daAncora(p, task, reqs))",
+  "para": "if (f.aprova && p !== undefined)"
+ },
+ {
+  "nome": "T3v_sem_emenda_aprovada_o_teto_nunca_solta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (f.aprova && p !== undefined && daAncora(p, task, reqs)) reabre = Math.max(reabre, evs.indexOf(f.evento));",
+  "para": ""
+ }
+]

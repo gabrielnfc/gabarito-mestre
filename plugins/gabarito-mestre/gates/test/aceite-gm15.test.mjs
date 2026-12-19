@@ -341,8 +341,10 @@ for (const liberaTeto of [true, false]) {
     const semParar = (p, restantes, quando) => {
       assert.equal(p.rc, 0, p.out);
       if (restantes.length > 0) {
-        assert.equal(p.j.acao.tipo, 'despachar', `c7 ${quando}: com ${restantes} independente(s) a ação é despachar, nunca parar: ${JSON.stringify(p.j.acao)}`);
-        const t = p.j.acao.itens.map((i) => i.task).sort();
+        // GM-31 T6 (REQ-FIL-1): com `libera_teto` ligado a Sombra decide o teto, e o `proxima` devolve `resolver` com o item do teto; o despacho das independentes vai em `junto`, nunca `parar`
+        const acao = p.j.acao.tipo === 'resolver' ? p.j.acao.junto : p.j.acao;
+        assert.equal(acao.tipo, 'despachar', `c7 ${quando}: com ${restantes} independente(s) a ação é despachar, nunca parar: ${JSON.stringify(p.j.acao)}`);
+        const t = acao.itens.map((i) => i.task).sort();
         assert.equal(t.length, Math.min(2, restantes.length), `c7 ${quando}: despacha até os 2 slots (loop.slots=2) ${t}`);
         assert.ok(t.every((x) => restantes.includes(x)), `c7 ${quando}: só independentes que faltam, a T1 no teto fora ${t}`);
       }
@@ -359,11 +361,16 @@ for (const liberaTeto of [true, false]) {
     integrar('T4');
     const p2 = loop(['proxima', '--vivos', '0']);
     assert.equal(p2.rc, 0, p2.out);
-    assert.equal(p2.j.acao.tipo, 'parar', `a única pendência é a T1 no teto: ${JSON.stringify(p2.j.acao)}`);
-    assert.equal(p2.j.acao.motivo, 'teto_rodadas');
-    assert.equal(p2.j.acao.task, 'T1');
-    if (liberaTeto) assert.equal(p2.j.acao.liberacao.oferecer, true, `libera_teto ligado: a pergunta de liberação é oferecida à Sombra ${JSON.stringify(p2.j.acao.liberacao)}`);
-    else assert.deepEqual([p2.j.acao.liberacao.oferecer, p2.j.acao.liberacao.motivo], [false, 'libera_teto_desligado'], 'libera_teto desligado: a T1 vai ao dono, sem pergunta');
+    if (liberaTeto) {
+      // GM-31 T6 (REQ-FIL-1): a Sombra decide o teto: o `proxima` traz o item dela em `resolver` (sem `junto`: nada mais a despachar), não `parar`
+      assert.deepEqual([p2.j.acao.tipo, p2.j.acao.itens.length, p2.j.acao.itens[0].tipo, p2.j.acao.itens[0].tasks, p2.j.acao.junto], ['resolver', 1, 'teto', ['T1'], null], `a única pendência é a T1 no teto: ${JSON.stringify(p2.j.acao)}`);
+      assert.equal(p2.j.acao.itens[0].liberacao.oferecer, true, `libera_teto ligado: a pergunta de liberação é oferecida à Sombra ${JSON.stringify(p2.j.acao.itens[0].liberacao)}`);
+    } else {
+      assert.equal(p2.j.acao.tipo, 'parar', `a única pendência é a T1 no teto: ${JSON.stringify(p2.j.acao)}`);
+      assert.equal(p2.j.acao.motivo, 'teto_rodadas');
+      assert.equal(p2.j.acao.task, 'T1');
+      assert.deepEqual([p2.j.acao.liberacao.oferecer, p2.j.acao.liberacao.motivo], [false, 'libera_teto_desligado'], 'libera_teto desligado: a T1 vai ao dono, sem pergunta');
+    }
     assert.equal(ler(E).filter((x) => x.tipo === 'loop.parar').length, 0, 'proxima só sugere: nenhum loop.parar gravado');
 
     // 3. a Sombra adia a T1 com fonte (REQ-ENT-2); sem fonte seria recusado e viraria item do dono

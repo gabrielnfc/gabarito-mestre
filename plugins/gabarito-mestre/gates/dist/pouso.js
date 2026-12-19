@@ -185,7 +185,9 @@ export function tasksDoNegado(plano         , eventos         , negados         
  * Eventos que não são trabalho do loop: o próprio mod os grava a cada turno ou ao parar. `dono.mensagem` e os de aprendizado
  * também não, nem os três do GM-26 (`conversa.decidida`, `despacho.negado`, `contexto.base_alta`: registro e estado, não trabalho; sem eles gravar o registro depois de `loop.parar` desfaria a parada), nem os do painel (GM-14: `fato.medido`, `nota`, `dono.resposta`, `diario.recusa` do canário; o mod mede a cada turno): sem eles `jaParou` virava `false` depois de fechar a pendência `parar` e o mod regravava `loop.parar` (ciclo parar ⇄ aprender).
  */
-const SEM_PROGRESSO                    = ['custo.medicao', 'loop.parar', 'dono.mensagem', 'aprendizado', 'aprendizado.nada', 'fato.medido', 'nota', 'dono.resposta', 'diario.recusa', 'conversa.decidida', 'despacho.negado', 'contexto.base_alta'];
+const SEM_PROGRESSO                    = ['custo.medicao', 'loop.parar', 'dono.mensagem', 'aprendizado', 'aprendizado.nada', 'fato.medido', 'nota', 'dono.resposta', 'diario.recusa', 'conversa.decidida', 'despacho.negado', 'contexto.base_alta',
+  // GM-31 T1: a fila, a vaga e o pico do subagent são registro (`duvida.aberta`, `fila.consultada`, `operacao.falhou`, `sombra.falhou`, `subagent.contexto`, `vaga.*`); `fila.resolvida` e `duvida.recategorizada` fecham e movem item: são progresso
+  'duvida.aberta', 'fila.consultada', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada'];
 
 /** Quantos eventos de progresso o diário tem; muda quando algo novo acontece. Não-lista ⇒ -1 (constante: conta como encalhe). */
 export function marcaDeProgresso(eventos         )         {
@@ -327,7 +329,7 @@ const IMPORT_DINAMICO = 'import';
 /**
  * Programa que o mod passa a `node --input-type=module -e` (o ambiente do mod não tem `node:`). Lê UM objeto JSON no stdin
  * (`{op, …}`), escreve UM JSON no stdout e sempre sai 0. Dados nunca entram no programa: só o caminho do `diario.js`. Stdin que não é JSON ⇒ `{ ok: false, erro: 'pedido inválido' }` (nunca um trecho do stdin).
- * Ops: `dir` (GM-14 T30, FIEL-1 a, c: raiz PRINCIPAL por `--git-common-dir`; entrega por `trilhaDe` sobre os fatos já gravados (`idDaBranch` mais
+ * Ops: `dir` (GM-31 T5: com `GABARITO_VAGA_TOKEN` e sem `podeTrabalhar` a entrega não se identifica e a resposta traz `recusada` verdadeiro; GM-14 T30, FIEL-1 a, c: raiz PRINCIPAL por `--git-common-dir`; entrega por `trilhaDe` sobre os fatos já gravados (`idDaBranch` mais
  * 2º fato, ou `dono.resposta` da sessão; fase de PR pelo último `fato.medido pr` do diário, sem `gh`); `{ok, raiz, identificada, entrega, dir, plano}` mais `contexto` (a `ConfigContexto` de `contexto.*` do harness.config.json de origin/HEAD, GM-26 T2; `avisosContexto` só quando há aviso: chave inválida ou config corrompida),
  * `identificada: false` quando a entrega não se identifica (sem `dir`: nem `_sem-id`), `ok: false` quando não deu para ler), `ler` (estrita: `lerEstrito`), `plano` (`plano.json` validado pela T1 e
  * `loop.slots`/`loop.tetoTokens` de `harness.config.json`; ilegível ou inválido ⇒ `ok: false`), `instantaneo`,
@@ -342,6 +344,7 @@ export function codigoPonte(
   loopUrl         = diarioUrl.replace(/dist\/diario\.js$/, 'scripts/loop.mjs'),
   configUrl         = diarioUrl.replace(/dist\/diario\.js$/, 'lib/config.mjs'),
   libGitUrl         = diarioUrl.replace(/dist\/diario\.js$/, 'lib/git.mjs'),
+  vagaUrl         = diarioUrl.replace(/diario\.js$/, 'vaga.js'),
 )         {
   return [
     `import * as d from ${JSON.stringify(diarioUrl)};`,
@@ -360,6 +363,16 @@ export function codigoPonte(
     `    const comum = realpathSync(git(['rev-parse', '--path-format=absolute', '--git-common-dir'], e.cwd));`,
     `    if (basename(comum) !== '.git') throw new Error('repositório não suportado');`,
     `    const raiz = dirname(comum);`,
+    // GM-31 T5 (REQ-SES-1): com `GABARITO_VAGA_TOKEN` o filho do mod vê o token (a variável de `--settings`, M2-B), não o `CLAUDE_PID`; `podeTrabalhar` acha a sessão pelo
+    // ancestral `claude` mais próximo. Sem a posse (cópia, retomada sem hook, pasta de estado ilegível, `vaga.js` ausente) é "sem loop": não pousa, não reabre task, não grava.
+    `    let recusada = false;`,
+    `    const tokenDaVaga = process.env.GABARITO_VAGA_TOKEN;`,
+    `    if (typeof tokenDaVaga === 'string' && tokenDaVaga.trim() !== '') {`,
+    `      try { recusada = (await ${IMPORT_DINAMICO}(${JSON.stringify(vagaUrl)})).podeTrabalhar(process.env) !== true; } catch { recusada = true; }`,
+    `    }`,
+    `    if (recusada) {`,
+    `      out({ ok: true, raiz, identificada: false, recusada: true });`,
+    `    } else {`,
     `    let branch = null;`,
     `    try { branch = git(['symbolic-ref', '--short', '-q', 'HEAD'], e.cwd) || null; } catch {}`,
     `    const cfgm = await ${IMPORT_DINAMICO}(${JSON.stringify(configUrl)});`,
@@ -394,6 +407,7 @@ export function codigoPonte(
     `      const dir = d.dirEntrega(raiz, t.entrega);`,
     `      if (basename(dir) !== t.entrega) throw new Error('entrega fora da forma de pasta');`,
     `      out({ ok: true, raiz, identificada: true, entrega: t.entrega, dir, plano: existsSync(join(dir, 'plano.json')), ...contexto });`,
+    `    }`,
     `    }`,
     `  } else if (e.op === 'ler') {`,
     `    const l = d.lerEstrito(e.dir);`,

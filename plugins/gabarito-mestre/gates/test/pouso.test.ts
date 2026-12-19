@@ -15,6 +15,7 @@ import {
 import { contextoDaDecisao, pousoDaFronteira, situacaoDaBaseAlta, VOLTA_DO_CLEAR_PP } from '../src/pouso.ts';
 import { comLimite, lerLeitura, noTeto, pousoPendente, tentativasDoPouso, X_NUNCA, type Leitura, type Medicao } from '../src/pouso-pendente.ts';
 import { CONTEXTO_PADRAO } from '../src/limite-contexto.ts';
+import { TIPOS_EVENTO } from '../src/formas.ts';
 import { TIPOS_DE_TASK } from '../src/loop.ts';
 import type { Evento, TipoEvento } from '../src/tipos.ts';
 
@@ -359,6 +360,41 @@ test('sem-progresso-gm14: fato.medido, nota e dono.resposta depois de loop.parar
   assert.equal(marcaDeProgresso(diario(ini('a'), con('a'))), 2);
   assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), fato, nota, resp)), 2);
   assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), fato, nota, resp, ver('a'))), 3);
+});
+
+// GM-31 T1: a fila, a vaga e o pico do subagent são registro, não trabalho do loop: um a um, não somam à marca nem desfazem o já-parou.
+// `fila.resolvida` e `duvida.recategorizada` são o contrário: fechar item e recategorizar são progresso (a fila anda).
+test('marca-de-progresso-ignora-gm31', () => {
+  const H64 = 'a'.repeat(64);
+  const SEM: Record<string, Record<string, unknown>> = {
+    'duvida.aberta': { texto: 't', categoria: 'regra_negocio', opcoes: ['a', 'b'] },
+    'fila.consultada': { item: 's1:1', pergunta_hash: H64 },
+    'operacao.falhou': { comando: 'integrar T1', motivo: 'm' },
+    'sombra.falhou': { pergunta_hash: H64, motivo: 'm' },
+    'subagent.contexto': { papel: 'implementador', pico: 3, limite: 2 },
+    'vaga.registrada': { apelido: 'vaga-a' },
+    'vaga.recuperada': { apelido: 'vaga-a' },
+    'vaga.assumida': { apelido: 'vaga-a' },
+    'vaga.aberta': { apelido: 'vaga-a', entrega: 'GM-99', nome: 'GM-99 x', id: 'abcd1234', tentativa: 1 },
+    'vaga.fechada': { apelido: 'vaga-a', id: null },
+  };
+  const COM: Record<string, Record<string, unknown>> = {
+    'fila.resolvida': { item: 's1:1', resultado: 'r' },
+    'duvida.recategorizada': { duvida: 's1:1', pergunta_hash: H64, categoria: 'tecnica' },
+  };
+  const parar: [TipoEvento, Record<string, unknown>] = ['loop.parar', { motivo: 'teto_rodadas' }];
+  for (const [tipo, dados] of Object.entries(SEM)) {
+    const e: [TipoEvento, Record<string, unknown>] = [tipo as TipoEvento, dados];
+    assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), e)), 2, `${tipo} não soma à marca`);
+    assert.equal(jaParou(diario(ini('a'), parar, e)), true, `${tipo} depois do parar não o desfaz`);
+  }
+  for (const [tipo, dados] of Object.entries(COM)) {
+    const e: [TipoEvento, Record<string, unknown>] = [tipo as TipoEvento, dados];
+    assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), e)), 3, `${tipo} é progresso`);
+    assert.equal(jaParou(diario(ini('a'), parar, e)), false, `${tipo} depois do parar volta a contar`);
+  }
+  // os 12 tipos novos estão cobertos aqui, nenhum esquecido
+  assert.deepEqual([...Object.keys(SEM), ...Object.keys(COM)].sort(), TIPOS_EVENTO.filter((x) => /^(duvida\.|fila\.|operacao\.falhou|sombra\.falhou|subagent\.|vaga\.)/.test(x)).sort());
 });
 
 // ---- revisor ----

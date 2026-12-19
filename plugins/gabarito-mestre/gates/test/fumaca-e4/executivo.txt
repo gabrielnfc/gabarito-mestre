@@ -3,6 +3,7 @@ GABARITO · GM-99 Spec de fumaça da E4                                  executi
     task parada e emende a spec
 ◆ DEPENDE DE VOCÊ  1 item
   decidir a emenda 1 [aprovar] [rejeitar]
+fila do orquestrador: 0 · só você decide: 1
 ────────────────────────────────────────────────────────────────────────────────
 PLANO   ▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱  33%  1/3 tasks                        loop parado
   ✓ 1 integrada · 1.0 rodada média

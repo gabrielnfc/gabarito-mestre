@@ -127,7 +127,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 
 ### GM-26 (2.7.1) — Estancar: gasto, pouso e onboarding
 
-**Corte (2026-12-17).** Na 2.7.1 entram REQ-TOK-1, REQ-POU-1, REQ-SOM-1 e REQ-ONB-1. Ficam para a próxima entrega, com o texto abaixo valendo: REQ-FIL-1 e REQ-SES-1 inteiros; do REQ-TOK-1, o aviso de implementador acima de 250 mil tokens; do REQ-SOM-1, a ida da segunda falha ao dono e o uso de descrição e aceite da task, que o plano ainda não guarda. Na 2.7.1 a pergunta refeita leva título, dependências, arquivos e ids dos REQs.
+**Corte (2026-12-17).** Na 2.7.1 entram REQ-TOK-1, REQ-POU-1, REQ-SOM-1 e REQ-ONB-1. Ficam para a **GM-31 (2.7.2)**, com o texto abaixo valendo: REQ-FIL-1 e REQ-SES-1 inteiros; do REQ-TOK-1, o aviso de implementador acima de 250 mil tokens; do REQ-SOM-1, a ida da segunda falha ao dono e o uso de descrição e aceite da task, que o plano ainda não guarda. Na 2.7.1 a pergunta refeita leva título, dependências, arquivos e ids dos REQs.
 
 **REQ-TOK-1** Limite de contexto em tokens (F24, F25). O pouso dispara em `contexto.max_tokens`, padrão 200 mil, ou em X % da janela, **o que vier primeiro**. Vale no mod, no `proxima`, no Stop, no painel e no `responder`, pela mesma função. `GABARITO_POUSO_X` continua aceito como porcentagem.
 - A leitura vem de `$.session.usage().context.tokens` (F40). Sem ela, vale só a porcentagem, com aviso.
@@ -152,41 +152,42 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 | Dúvida do dono, ou **sem categoria** | Dono | Task citada | `dono.resposta` |
 | Emenda proposta | Sombra se `julga_emendas` ligada; senão dono | Só o que ela congela hoje (F11) | Julgamento |
 | Teto de rodadas | Sombra se `libera_teto` ligada; senão dono | A task | Liberação |
-| Operação do harness que falhou | Orquestrador | Task citada | `fila resolver` |
+| Operação do harness que falhou | Orquestrador | Task citada | `fila resolver`, ou o que prova que a operação deu certo depois da falha: evento da própria task, vaga aberta ou consulta à Sombra aberta |
 | Mensagem do dono | Orquestrador, antes de limpar a conversa | Nenhuma | `aprendizado` ou `aprendizado.nada`, como hoje |
 | Spec, release, pausa do dono | Dono | Como hoje | Evento atual |
 
-- Sombra responde `fora_da_regra` ⇒ o item **não** fecha: passa ao dono, com a pergunta e o motivo, e segura a task citada.
-- A dúvida categorizada é um tipo novo de evento, `duvida.aberta {texto, categoria, task}`, porque `nota` recusa esses campos. `anotar --tipo duvida` passa a exigir `--categoria`, com a lista da D4, e aceita `--task`. Dúvida antiga, sem categoria, fica com o dono.
+- Sombra responde `fora_da_regra` ⇒ o item **não** fecha: passa ao dono, com a pergunta e o motivo, e segura a task citada. Segurar uma task não para o loop: ela e as que dependem dela esperam, e o resto segue.
+- A dúvida categorizada é um tipo novo de evento, `duvida.aberta {texto, categoria, task}`, porque `nota` recusa esses campos. `anotar --tipo duvida` passa a aceitar `--categoria`, com a lista da D4, e `--task`. Sem `--categoria` o comando continua aceito como hoje, avisa, e a dúvida fica com o dono. Categoria `tecnica` exige `--task`: sem ela a Sombra não tem âncora. Dúvida antiga, sem categoria, fica com o dono.
 - Eventos novos para o que hoje não deixa rastro: `operacao.falhou {comando, motivo, task}` e `sombra.falhou {pergunta_hash, motivo}`.
-- **Ordem em `proxima`:** pouso, integrar, `resolver`, despacho novo. `resolver {itens, junto}` traz os itens de `orquestrador` e `sombra` e, no mesmo retorno, revisão, correção e tasks não afetadas. Assim a fila é tratada todo turno e nunca congela o resto.
+- **Ordem em `proxima`:** pouso, integrar, `resolver`, despacho novo. `resolver {itens, junto}` traz os itens de `orquestrador` e `sombra` e, no mesmo retorno, revisão, correção e tasks não afetadas. Assim a fila é tratada todo turno e nunca congela o resto. Cada item traz a etapa (perguntar ou executar) e o comando exato, para decisão já dada não voltar como pergunta. A decisão da Sombra sobre emenda traz o julgamento em campo próprio, `aprovar` ou `rejeitar`; o comando nunca é deduzido do texto da resposta.
 - Item visto em 2 `proxima` seguidos com pelo menos um turno entre eles, sem tratamento (pergunta já feita à Sombra conta como tratamento), tira as tasks **novas** de `junto` até ser tratado. Revisão, correção e integração seguem.
-- Sombra que falha 2 vezes no mesmo item ⇒ o responsável efetivo vira o dono e o bloqueio cai.
+- Sombra que falha 2 vezes no mesmo item ⇒ o responsável efetivo vira o dono e a suspensão das tasks novas cai. A task citada continua segura até a resposta dele. Pergunta refeita sem resposta da anterior conta como falha.
+- Item só espera a Sombra com agente vivo e na mesma conversa. Fora disso, volta a `resolver`.
 - O mod permite o Agent da Sombra acima do limite de contexto só quando não há pouso possível. O Stop não bloqueia por `resolver` repetido sem mudança, e fechar item conta como progresso.
 - `fila resolver <id> --resultado <texto>` recusa item do dono e item da Sombra. Item só sai do dono por resposta dele, ou por decisão da Sombra de que a categoria está errada, ligada à pergunta; isso grava evento e aparece na lista de revisão.
 - Painel: "fila do orquestrador: N" e "só você decide: N". O item do dono traz opções, recomendação e idade.
 - O registro diz `orquestrador`, nunca `dono` (D14). O que ele fez pelo dono fica listado, com o comando de reverter quando houver.
-- Na GM-26 vale para a entrega da própria sessão. Dentro de outra sessão, usa o REQ-REG-4.
+- Na GM-31 vale para a entrega da própria sessão. Dentro de outra sessão, usa o REQ-REG-4.
 - Dado dúvida técnica na T3 e T4 livre, quando roda `proxima`, então vêm `resolver` com a dúvida e a T4 em `junto`. Dado dúvida sem categoria, então vai ao dono e `fila resolver` recusa. Dado contexto acima do limite e item aberto da Sombra, então o pouso sai primeiro e o item volta depois.
 
-**REQ-SES-1** Abrir sessão uma vez só (F26). `loop.mjs vaga registrar <apelido> --raiz <caminho>` guarda clone, conta e recursos na pasta de estado da máquina. Na GM-26 a vaga é sempre da mesma conta da regente; conta diferente é recusada até ser medida. `loop.mjs sessao abrir <apelido> --entrega <id> --assunto <texto>` é o único caminho para abrir.
+**REQ-SES-1** Abrir sessão uma vez só (F26). `loop.mjs vaga registrar <apelido> --raiz <caminho>` guarda clone, conta e recursos na pasta de estado da máquina. Na GM-31 a vaga é sempre da mesma conta da regente; conta diferente é recusada até ser medida. `loop.mjs sessao abrir <apelido> --entrega <id> --assunto <texto>` é o único caminho para abrir.
 - **Nome:** `<entrega> <assunto>`, por exemplo `PBI-2 validação por rodadas`, até 40 caracteres. Nome em uso ⇒ recusa.
 - **Instrução inicial fixa**, montada pelo CLI: rodar o loop daquela entrega, com ponteiros e sem texto livre da regente.
 - **Reserva antes de abrir:** criação **exclusiva** do arquivo da vaga, que falha se já existe, com token e prazo. Vaga reservada ou com sessão viva ⇒ recusa, com o nome da sessão.
 - **Abertura (D12):** `claude --bg --name`, com arquivo `--settings` próprio, só leitura do dono, que leva o token e `bgIsolation: "none"` (F32, F33). Variável do shell não serve. O modo de permissão é o do projeto; nunca abre ignorando permissões, e o CLI recusa se a config pedir.
-- **Só os conectores que a entrega usa (F43):** abre com `--strict-mcp-config` e, quando a vaga declarar `mcp`, com a config desses servidores. Padrão: nenhum. A tela de confirmação do `vaga registrar` diz isso. O que abre sem conector também deixa os subagents dela sem o peso.
-- **Confirmação:** a primeira sessão a iniciar cria a posse da vaga, de forma exclusiva, e grava o `id` curto. A identidade é o `id`, que sobrevive a `/clear`, parada e `attach` (F34, F37). `pid` e início só provam vida e são renovados a cada hook de início do mesmo `id`.
-- Processo filho herda o token (F37). Sessão com token, mas com outro `id`, que chegou depois da posse, é **recusada**, seja cópia, seja `claude -p` filho.
-- **Sessão recusada ou ainda sem confirmação não trabalha:** a guarda nega escrita, Agent e Bash fora de uma lista de leitura, e o CLI nega todo comando que grave estado. A regente a para pelo `id`.
-- Vaga cujo `id` não aparece mais e cujo processo morreu fica `livre` só depois de `sessao recuperar <apelido>`, que confere as duas coisas. Sessão parada e listada continua dona.
+- **Sem os conectores da conta, só os que a entrega declara (F43):** abre com `--strict-mcp-config` e, quando a vaga declarar `mcp`, com a config desses servidores. Padrão: nenhum. A resposta do `vaga registrar` diz isso. O registro guarda só o caminho da config, nunca o conteúdo. O que some são os conectores da conta e os servidores de plugin; `claude-in-chrome` e `easel` continuam (medido). O que abre sem conector também deixa os subagents dela sem o peso.
+- **Confirmação:** a primeira sessão a iniciar cria a posse da vaga, de forma exclusiva, e grava o `id` curto. A dona é um processo: `pid` e início, que ficam em `/clear` e compactação. Na retomada o processo muda, e o hook de início o renova quando o `sessionId` é o da dona e o processo anterior morreu. O `id` curto só serve para achar e parar a sessão: o hook não o recebe. Código de saída 0 e `id` impresso não provam abertura: vale o estado em `claude agents --json --all`. `failed` conta como tentativa e não prende a vaga. Compactação não muda a dona. O mesmo `sessionId` em outro processo, com a dona viva, é cópia.
+- Processo filho herda o token (F37). Sessão com token, mas em outro processo com a dona viva, ou que chegou depois da posse sem ser a retomada dela, é **recusada**, seja cópia, seja `claude -p` filho.
+- **Sessão recusada ou ainda sem confirmação não trabalha:** a guarda nega escrita, Agent e Bash fora de uma lista de leitura, e o CLI nega todo comando que grave estado. A regente a para pelo `id`. Stop e mod também não gravam por ela.
+- Vaga cujo `id` não aparece mais e cujo processo morreu fica `livre` só depois de `sessao recuperar <apelido>`, que confere as duas coisas. Sessão parada e listada continua dona. Vaga que abriu sem confirmar não tem posse: `fechar` usa o `id` guardado na reserva, e `recuperar` exige nenhuma sessão viva com aquele `id` ou nome, e prazo vencido ou abertura `failed`. Toda conferência usa a lista completa, com as paradas.
 - **Sem resposta não é falha:** prazo vencido vira `incerta`. Antes de tentar de novo, o CLI confere processo, reserva e `claude agents --json` **com a conta da vaga**. No máximo 2 tentativas por vaga e 6 aberturas por hora na máquina (c). Depois disso para de abrir e põe o item na fila.
 - Pasta sem confiança (F29) ⇒ recusa com o passo: o dono abre uma vez e aceita. O CLI nunca edita essa confiança.
-- `sessao fechar` age só em sessão com reserva desta regente, confere o `id`, e recusa com task em voo. A autoridade da regente passa para a sessão dela depois do pouso. Reaproveitar vaga é fechar e abrir outra.
+- `sessao fechar` age só em sessão com reserva desta regente, confere o `id`, e recusa com task em voo. A autoridade da regente passa para a sessão dela depois do pouso e da retomada: vale o mesmo processo (`pid` e início), ou o mesmo `sessionId` com o processo anterior morto. O hook de início mantém esse registro em dia. Regente comprovadamente morta, e só ela, pode ser substituída por `sessao assumir <apelido>`, pedido por sessão da mesma conta, do mesmo repositório e da mesma entrega, que não seja ela própria uma vaga. O comando grava evento, é negado a subagent, e sem leitura do processo a regente conta como viva. Reaproveitar vaga é fechar e abrir outra.
 - O orquestrador só vê, acorda e fecha sessões do registro. Nunca digita em terminal.
-- Aceite: 3 pedidos iguais executados juntos resultam em 1 sessão trabalhando; uma cópia que ignora o aviso não consegue editar, despachar nem gravar; a sessão boa passa por um `/clear` e continua dona da vaga.
+- Aceite: 3 pedidos iguais executados juntos resultam em 1 sessão trabalhando; uma cópia com o token da vaga que ignora o aviso não consegue editar, despachar nem gravar; a sessão boa passa por um `/clear` e continua dona da vaga.
 
 **REQ-SOM-1** Sombra sem beco (#79 #85 #100 #101). REQ em item de lista é reconhecido. `registrar` recusa liberação sem `libera` booleano, e o prompt diz que o campo é obrigatório. Liberação de teto não exige o texto do REQ. `abrir` avisa quando um REQ do plano não tem parágrafo na spec.
-- Recusa de `perguntar` por falta do REQ refaz a pergunta com o título, a descrição e o aceite da task, **sem** buscar os REQs, porque buscá-los de novo falharia igual. Se a segunda também falhar, o item vai ao dono uma vez, na categoria "comando falhou 2 vezes" da D4, e a oferta encerra.
+- Recusa de `perguntar` por falta do REQ refaz a pergunta com o título, a descrição e o aceite da task, **sem** buscar os REQs, porque buscá-los de novo falharia igual. Se a segunda também falhar, o item vai ao dono uma vez, na categoria "comando falhou 2 vezes" da D4, e a oferta encerra. Descrição e aceite são campos opcionais da task no `plano.json` (`descricao` e `aceite`); sem eles, a pergunta leva o que o plano tem.
 
 **REQ-ONB-1** O planejamento fica no próprio repositório, sem pergunta (F39). O padrão é `fluxo.ferramenta: "arquivos"` com `mcp: null`, gravado como fato e mostrado na prévia.
 - Conector, da conta ou do `.mcp.json`, não prova que o projeto usa a ferramenta: nunca é adotado, nem vira pergunta ou padrão.
@@ -202,7 +203,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - Comando que abre outro `claude` para digitar comando do dono: subagent é negado, e para o orquestrador a guarda pergunta. Na GM-27 isso cobre `retomar`. Na GM-28 passa a cobrir `delegar`, `aprovar`, `liberar`, `emenda`, `responder` e `reabrir-entrega`, quando o caminho oficial (REQ-REG-4) já existe. Até lá, o uso atual do projeto piloto segue sem clique novo.
 - Os hooks de `retomar` e `delegar` recusam sessão `-p`, se a S1 mostrar que dá para distinguir.
 - Comando novo fora da lista nasce negado. O corpus da guarda ganha um caso por comando e por papel, também com caminho absoluto, `cd` e interpretador.
-- Vem primeiro na GM-27. Os comandos com poder que a GM-26 cria (`vaga registrar`, `sessao abrir|fechar`, `fila resolver`) já nascem negados a subagent, com o próprio caso no corpus.
+- Vem primeiro na GM-27. Os comandos com poder que a GM-31 cria (`vaga registrar`, `sessao abrir|fechar|recuperar|assumir`, `fila resolver`) já nascem negados a subagent, com o próprio caso pelo adaptador real da guarda: o corpus não exercita `Monitor`.
 
 **REQ-SEG-2** Refs de origem presentes (#83). Sem `origin/HEAD` ou sem a branch padrão, tudo que só vale de `origin/HEAD` fica desligado em silêncio. `abrir`, cartão e doctor passam a acusar, com o comando exato. O reparo é do CLI (`loop.mjs refs preparar`), que só cria a ref que falta e nunca muda uma existente.
 
@@ -446,17 +447,17 @@ São cinco produtos independentes da orquestração. Ficam aqui só com rumo e c
 | S14 | Respondida em `--bg` (F40). No terminal, conferir no canário; sem leitura, vale a porcentagem | Só porcentagem, com aviso |
 | S15 | Respondida em `--bg` (F40): o relógio roda ociosa e abre turno | `notify_when_idle` e o `/loop` atual |
 
-A GM-26 não tem mais pergunta aberta que trave o plano. S1 (terminal, desktop e `-p`), S3, S5, S7, S8, S9 e S10 travam o requisito que citam na GM-27. S12, na GM-28. S6, na GM-29.
+A GM-26 não tem mais pergunta aberta que trave o plano. Na GM-31 não há medição aberta (2026-12-18, `docs/aprendizados/gm31-medicoes/`): `--bg` com `--strict-mcp-config` e `--mcp-config`; a lista depois de `claude stop`; o `pid` no `/clear`; o que hook, Bash e mod enxergam do processo em `--bg`; a morte do processo anterior antes do hook da retomada; a cópia aberta com a dona viva; e o token e `bgIsolation` depois de `attach`. Servidor remoto ou com login, e o plugin ligado nessas sessões, ficam para o aceite com sessão real. S1 (terminal, desktop e `-p`), S3, S5, S7, S8, S9 e S10 travam o requisito que citam na GM-27. S12, na GM-28. S6, na GM-29.
 
 ## 8. Ordem, aceite e publicação
 
-Ordem: GM-26 → GM-27 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na entrega seguinte, antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
+Ordem: GM-26 → GM-31 → GM-27 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na GM-31 (2.7.2), antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
 
 Cada entrega segue o processo atual: teste antes, review adversarial com mutação, gate e veredito de entrega. Cada issue fecha com um teste que a reproduz.
 
 **Canário no projeto piloto**, uma vaga por vez e só entre entregas, porque evento novo não é lido por plugin antigo. Todas as sessões que leem a mesma entrega atualizam juntas.
 
-Cada medida só é cobrada a partir da versão que entrega o requisito: tokens na 2.7.1; vaga e fila na entrega seguinte; dono vivo, banco, espera, mensagem e pergunta na GM-27; config de banco e tempo de entrega na GM-28.
+Cada medida só é cobrada a partir da versão que entrega o requisito: tokens na 2.7.1; vaga e fila na 2.7.2; dono vivo, banco, espera, mensagem e pergunta na GM-27; config de banco e tempo de entrega na GM-28.
 
 | Medida | Base | Aceite no canário |
 |---|---|---|

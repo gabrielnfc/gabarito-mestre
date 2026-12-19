@@ -11,7 +11,7 @@
  *
  * MUTAÇÕES PRESCRITAS: task-14-mut.json da entrega.
  */
-import { test } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +26,7 @@ import { trilhaDe } from '../dist/trilha.js';
 import { decidir } from '../scripts/responder.mjs';
 import { medicaoDoPouso } from '../scripts/loop.mjs';
 import { pedidoDeClear } from '../dist/pouso.js';
+import { ambiente, planoDe } from './_loop-cli-helpers.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(AQUI, '..', 'scripts', 'responder.mjs');
@@ -609,4 +610,66 @@ test('lote-grava-uma-resposta-por-item (r.16, C6): a confirmação grava 1 dono.
   const t = trilhaDe({ branch: 'main', idPadrao: IDPADRAO, specs: [], plano: null, ledger: false, gh: 'nunca', ultimas: [], sessao: 'S-dono' }, eventos);
   assert.deepEqual(perguntasAbertas(eventos, t, { sessao: 'S-dono' }).map((p) => p.id), ['loop:2']);
   recusa(amb, stdinTui(amb.dir, `lote ${imp}`), /mudou|nenhuma/);
+});
+
+// ---- GM-31 T11 (REQ-FIL-1, P9): o dono responde o item da fila e a task segurada sai pelo `proxima` real ----
+describe('responder fecha o item do dono da fila (GM-31 T11)', () => {
+  const PLANO = planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: ['T1'], arquivos: ['src/t2.txt'] }]);
+  const proxima = (amb) => { const r = amb.cli(['proxima', '--vivos', '0']); assert.equal(r.rc, 0, r.out + r.err); return r.j.acao; };
+  const itens = (amb) => { const r = amb.cli(['fila', 'listar']); assert.equal(r.rc, 0, r.out + r.err); return r.j.itens; };
+  const responder = (amb, args) => hook(stdinTui(amb.dir, args), { cwd: amb.dir });
+  const resp = (amb) => amb.eventos().filter((e) => e.tipo === 'dono.resposta');
+
+  test('responder-duvida-aberta: anotar --categoria ⇒ item do dono que segura a T1 ⇒ responder grava dono.resposta ⇒ o item fecha e o proxima despacha a T1', () => {
+    const amb = ambiente({ plano: PLANO });
+    const anotou = amb.cli(['anotar', '--tipo', 'duvida', '--texto', 'pagar o plano maior?', '--opcao', 'sim (recomendado)', '--opcao', 'não', '--categoria', 'custo', '--task', 'T1']);
+    assert.equal(anotou.rc, 0, anotou.out + anotou.err);
+    const [item] = itens(amb);
+    assert.deepEqual([item.id, item.responsavel, item.motivo, item.tasks], ['loop:1', 'dono', 'custo', ['T1']]);
+    assert.deepEqual(proxima(amb), { tipo: 'esperar', motivo: 'fila' }, 'a T1 está segurada pela dúvida do dono: o loop espera a fila');
+    // o painel mostra a pergunta (a mesma que o dono responde)
+    const painel = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'painel.mjs'), 'texto'], { cwd: amb.dir, encoding: 'utf8' });
+    assert.match(painel.stdout, /pagar o plano maior\? · 1 sim \(recomendado\) · 2 não/);
+    assert.match(painel.stdout, /^fila do orquestrador: 0 · só você decide: 1$/m);
+    // o dono responde
+    const r = responder(amb, 'loop:1 1');
+    assert.equal(r.rc, 0, r.err);
+    assert.notEqual(r.j?.decision, 'block', r.out);
+    assert.equal(r.j.systemMessage, 'Resposta registrada: sim (recomendado).');
+    assert.deepEqual(resp(amb).map((e) => e.dados), [{ pergunta: 'loop:1', opcao: 1, rotulo: 'sim (recomendado)' }]);
+    assert.deepEqual(itens(amb), [], 'o item fechou');
+    const depois = proxima(amb);
+    assert.equal(depois.tipo, 'despachar');
+    assert.deepEqual(depois.itens.map((i) => `${i.task}:${i.papel}`), ['T1:implementador'], 'a T1 foi solta');
+    // o painel já não mostra a pergunta nem a linha
+    const painel2 = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'painel.mjs'), 'texto'], { cwd: amb.dir, encoding: 'utf8' });
+    assert.doesNotMatch(painel2.stdout, /pagar o plano maior|fila do orquestrador/);
+    // responder de novo é recusado
+    bloqueou(responder(amb, 'loop:1 2'), /respondida/);
+  });
+
+  test('responder-operacao-do-dono: sombra perguntar que falhou 2 vezes na T1 ⇒ item comando_falhou do dono ⇒ responder fecha, grava o rótulo da opção e solta a T1', () => {
+    const amb = ambiente({ plano: PLANO });
+    amb.semear([['operacao.falhou', { comando: 'sombra perguntar', motivo: 'sem REQ', task: 'T1' }], ['operacao.falhou', { comando: 'sombra perguntar', motivo: 'sem REQ de novo', task: 'T1' }]]);
+    const [item] = itens(amb);
+    assert.deepEqual([item.id, item.tipo, item.responsavel, item.motivo, item.tasks, item.opcoes], ['loop:1', 'operacao', 'dono', 'comando_falhou', ['T1'], ['tentar de novo', 'seguir sem a Sombra']]);
+    assert.deepEqual(proxima(amb), { tipo: 'esperar', motivo: 'fila' }, 'a T1 está segurada pela operação do dono');
+    const r = responder(amb, 'loop:1 2');
+    assert.equal(r.rc, 0, r.err);
+    assert.notEqual(r.j?.decision, 'block', r.out);
+    assert.deepEqual(resp(amb).map((e) => e.dados), [{ pergunta: 'loop:1', opcao: 2, rotulo: 'seguir sem a Sombra' }]);
+    assert.deepEqual(itens(amb), []);
+    assert.equal(proxima(amb).tipo, 'despachar');
+    assert.deepEqual(proxima(amb).itens.map((i) => i.task), ['T1']);
+  });
+
+  test('responder-item-do-orquestrador: o item que ainda é do orquestrador ou da Sombra não é pergunta do dono: responder recusa sem gravar', () => {
+    const amb = ambiente({ plano: PLANO });
+    amb.semear([['duvida.aberta', { texto: 'qual biblioteca de datas?', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T1' }]]);
+    assert.deepEqual(itens(amb).map((i) => [i.responsavel, i.etapa]), [['sombra', 'perguntar']]);
+    const antes = JSON.stringify(amb.eventos());
+    bloqueou(responder(amb, 'loop:1 1'), /inexistente: não há pergunta aberta loop:1/);
+    assert.equal(JSON.stringify(amb.eventos()), antes, 'nada gravado');
+    assert.deepEqual(resp(amb), []);
+  });
 });
