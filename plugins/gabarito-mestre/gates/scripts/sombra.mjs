@@ -11,12 +11,19 @@
  *       `review-r<n>.md` até 40 KB com corte marcado e o sha256 do arquivo inteiro; ausente, ilegível ou cortado aparece marcado.
  *       T39 r1: só com a task em `no_teto` (`fora_do_teto`, nada gravado); o hash leva a identidade do insumo (rodadas do ciclo + sha256 de
  *       cada achado): veredito novo ou achado reescrito ⇒ hash novo, consulta nova e brief novo; a decisão do hash velho não libera.
+ *   sombra.mjs perguntar --duvida <sessao>:<seq> [--categoria-errada]   (GM-31 T8, REQ-FIL-1) a pergunta de uma dúvida da fila: o texto, a task e a âncora
+ *       (`task:<T>`) saem do diário, nunca da linha; exclusivo com --req, --task, --pergunta, --proposta e --libera-teto. `--duvida`, `--libera-teto` e `--proposta`
+ *       gravam 1 `fila.consultada` por chamada (também com a resposta do cache); a repergunta sem decisão grava `sombra.falhou` antes; 2 falhas passam o item ao dono
+ *       (`item_do_dono`). A resposta de pergunta de emenda traz `julgamento` (aprovar|rejeitar) e a de `--categoria-errada` traz `categoria_errada` (booleano).
  *   sombra.mjs perguntar (--req <REQ> | --task <id>) --pergunta <texto> --proposta <seq>   (GM-15 T11, REQ-EME-3 B) o brief leva o `diff`, o `fato` e a
  *       `alternativa` da proposta, com o estado dela; a proposta entra no hash (`[proposta #<seq>]`); com 2 rejeições do orquestrador na mesma âncora
  *       (REQ + task) o brief pede à Sombra o texto da emenda, que o orquestrador grava com `loop.mjs emenda propor --origem sombra`.
  *   sombra.mjs registrar <hash> <resposta.json> [--entrega <GM-10>] [--sessao <id>]  → {ok, evento}
- *       resposta.json: { resposta, texto, pergunta_enviesada, fontes?, medicao?, fora_da_regra?, emenda_seq?, substitui?: {sessao, seq}, libera? }
+ *       resposta.json: { resposta, texto, pergunta_enviesada, fontes?, medicao?, fora_da_regra?, emenda_seq?, substitui?: {sessao, seq}, libera?, julgamento?, categoria_errada? }
  *       `libera` (booleano, GM-14 T36): só na pergunta de liberação da task (`libera_fora_da_liberacao`); ausente, a decisão grava os campos de antes.
+ *       `julgamento` (`aprovar`|`rejeitar`, GM-31 T8): obrigatório na pergunta de emenda (a ligada por `fila.consultada` a `emendas:<seq>`), salvo com `fora_da_regra`;
+ *       recusado em outra. `categoria_errada` (booleano): obrigatório na pergunta de `--categoria-errada` e recusado em outra; `true` grava `duvida.recategorizada` depois da decisão.
+ *       Dúvida fora da regra dispensa `emenda_seq` (e a recusa se vier). Resposta recusada de pergunta ligada a item grava 1 `sombra.falhou` (pela condição da repergunta).
  *
  * CONTRATO DE FALHA. Saída é UMA linha de JSON em stdout, sempre com `ok`; falha traz `erro` (código) e `mensagem`, rc 1; uso errado e
  * argumento fora da forma saem 2 (contrato de `loop.mjs`). Dado ausente, corrompido ou ferramenta falhando nunca vira sucesso, e ausente ≠
@@ -43,9 +50,12 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFil
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, reqsDaLiberacao } from './loop.mjs';
+import { exigirPosse } from './loop-vaga.mjs';
 import * as diario from '../dist/diario.js';
-import { daAncora, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora } from '../dist/emenda.js';
-import { formaInvalida, REQ_RE } from '../dist/formas.js';
+import { daAncora, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora, SESSAO_EMENDAS } from '../dist/emenda.js';
+import { deveGravarFalha, FALHAS_DA_SOMBRA_MAX, falhasDaSombra, filaDe, perguntaDaDuvida, recategorizadaDe } from '../dist/fila.js';
+import { formaInvalida, ITEM_RE, JULGAMENTOS, REQ_RE } from '../dist/formas.js';
+import { ordenar } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
 import {
   contarConsultas, consultasAbertas, diarioEmOrdem, hashPergunta, montarBrief, normalizarPergunta, projetarDecisoes, promptSombra, textoAncora, trechoDoReq,
@@ -183,13 +193,13 @@ function gravarEvento(c, tipo, dados) {
 
 // ─────────────────────────────────────────────────────────────── entrada
 
-const USO = 'uso: sombra.mjs perguntar (--req <REQ> | --task <id>) --pergunta <texto> [--proposta <seq>] [--entrega GM-10] [--sessao <id>] | perguntar --task <id> --libera-teto | registrar <hash> <resposta.json> [--entrega GM-10] [--sessao <id>]';
+const USO = 'uso: sombra.mjs perguntar (--req <REQ> | --task <id>) --pergunta <texto> [--proposta <seq>] [--entrega GM-10] [--sessao <id>] | perguntar --task <id> --libera-teto | perguntar --duvida <sessao>:<seq> [--categoria-errada] | registrar <hash> <resposta.json> [--entrega GM-10] [--sessao <id>]';
 
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida, e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
   const ESPEC = {
-    perguntar: { pos: 0, flags: ['req', 'task', 'pergunta', 'entrega', 'sessao', 'libera-teto', 'proposta'], semValor: ['libera-teto'] },
+    perguntar: { pos: 0, flags: ['req', 'task', 'pergunta', 'entrega', 'sessao', 'libera-teto', 'proposta', 'duvida', 'categoria-errada'], semValor: ['libera-teto', 'categoria-errada'] },
     registrar: { pos: 2, flags: ['entrega', 'sessao'] },
   };
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${USO}`, {}, 2);
@@ -326,7 +336,8 @@ function comProposta(brief, { p, estado, rejeicoes, quem }) {
   const bloco = (rotulo, texto) => { const f = cerca(texto); return [`### ${rotulo}`, '', `${f}`, texto.replace(/\n$/u, ''), f, '']; };
   const partes = ['## Proposta de emenda sob julgamento', '',
     `Proposta de emenda #${p.seq} (${rotuloDaAncora(p)}${p.req !== undefined && p.task !== undefined ? `, task ${p.task}` : ''}) · ${estado} · causa ${p.causa}${p.origem === 'sombra' ? ' · redigida pela Sombra' : ''}`, '',
-    ...bloco('Diff', p.diff), ...bloco('Fato', p.fato), ...bloco('Alternativa', p.alternativa)];
+    ...bloco('Diff', p.diff), ...bloco('Fato', p.fato), ...bloco('Alternativa', p.alternativa),
+    '### Julgamento', '', 'Diga no campo `julgamento` da resposta, `aprovar` ou `rejeitar`: é obrigatório (salvo com `fora_da_regra`) e o comando do orquestrador sai dele, nunca do texto.', ''];
   // Emenda 13 (REQ-AUT-1): só `quemRedigeNaAncora` decide; redação da Sombra já rejeitada no REQ ⇒ dono, sem pedir redação.
   if (quem === 'sombra' && p.origem !== 'sombra') {
     partes.push('### Redação', '',
@@ -341,26 +352,150 @@ function comProposta(brief, { p, estado, rejeicoes, quem }) {
   return i < 0 ? `${brief}\n${secao}` : `${brief.slice(0, i + 1)}${secao}${brief.slice(i)}`;
 }
 
+const uso = (msg) => new Falha('uso', `${msg}. ${USO}`, {}, 2);
+const idDe = (e) => `${e.sessao}:${e.seq}`;
+
+/** Uma linha só, sem controle, até `max` caracteres: o texto que vai ao diário como motivo. */
+function umaLinha(t, max) {
+  const cs = [...String(t).replace(/[\s\u0080-\u009f]+/gu, ' ').trim()];
+  return cs.length > max ? `${cs.slice(0, max - 1).join('')}…` : cs.join('');
+}
+
+/** O contexto da fila para o que `perguntar` precisa ler: só a dúvida, que não depende da config. */
+const CTX_DUVIDA = { liberaTeto: false, julgaEmendas: false, vivos: 0, sessao: null };
+
+/**
+ * A dúvida que o `--duvida` aponta, lida da fila (a mesma regra do `proxima`): aberta, com task, e do responsável certo. A pergunta comum só vale com a
+ * Sombra como responsável (dúvida do dono, ou depois de 2 falhas, é do dono); só a de categoria vale numa dúvida do dono que tem task, e nunca numa da Sombra.
+ */
+function duvidaDaFila(plano, eventos, id, categoriaErrada) {
+  const item = filaDe(plano, eventos, CTX_DUVIDA).find((i) => i.id === id && i.tipo === 'duvida');
+  if (item === undefined) throw new Falha('duvida_inexistente', `a dúvida ${id} não está aberta na fila (já respondida, ou id errado): rode \`loop.mjs fila listar\`; nada foi gravado`);
+  const task = item.tasks[0];
+  if (task === undefined) throw new Falha('duvida_sem_task', `a dúvida ${id} não tem task: sem âncora a Sombra não a responde e ela segue com o dono; nada foi gravado`);
+  if (categoriaErrada) {
+    if (item.responsavel !== 'dono' || item.motivo === 'sombra_falhou') {
+      throw new Falha('duvida_sem_categoria_a_perguntar', `a dúvida ${id} é da Sombra ou já passou ao dono por falha dela: a pergunta de categoria só vale numa dúvida do dono; nada foi gravado`, { item: id });
+    }
+  } else if (item.responsavel !== 'sombra') {
+    throw new Falha('item_do_dono', `a dúvida ${id} é do dono (${item.motivo ?? 'sem motivo'}): a Sombra não a responde; só --categoria-errada passa nela; nada foi gravado`, { item: id, motivo: item.motivo ?? null });
+  }
+  return { id, texto: item.texto, task, categoria: item.responsavel === 'sombra' || item.motivo === 'fora_da_regra' ? 'tecnica' : (item.motivo ?? 'sem_categoria'), opcoes: item.opcoes ?? [] };
+}
+
+/** O item do teto da task: o último `review.veredito` dela na ordem do tempo (a mesma conta da fila). */
+function itemDoTeto(eventos, task) {
+  const ord = ordenar(eventos);
+  if (!ord.ok) return undefined;
+  const ultimo = ord.eventos.filter((e) => e.tipo === 'review.veredito' && e.dados?.task === task).at(-1);
+  return ultimo === undefined ? undefined : idDe(ultimo);
+}
+
+/** O item a que a pergunta com este hash foi ligada: a última `fila.consultada` dele no tempo; sem ela, `undefined` (pergunta avulsa). */
+function itemDoHash(eventos, hash) {
+  const ord = ordenar(eventos);
+  if (!ord.ok) return undefined;
+  return ord.eventos.filter((e) => e.tipo === 'fila.consultada' && formaInvalida(e.tipo, e.dados) === null && e.dados.pergunta_hash === hash).at(-1)?.dados.item;
+}
+
+/** 1 `sombra.falhou` se a pergunta anterior do item ficou sem resposta (a repergunta a conta), e 1 `fila.consultada` por chamada: é a prova de que a decisão é deste item. */
+function consultarItem(c, eventos, item, hash) {
+  if (deveGravarFalha(eventos, item, hash)) gravarEvento(c, 'sombra.falhou', { pergunta_hash: hash, motivo: 'sem resposta' });
+  if (falhasDaSombra(lerDiarioEstrito(c.dirEntrega), item) >= FALHAS_DA_SOMBRA_MAX) throw itemDoDono(item);
+  gravarEvento(c, 'fila.consultada', { item, pergunta_hash: hash });
+}
+
+const itemDoDono = (item) => new Falha('item_do_dono', `a Sombra não respondeu ${FALHAS_DA_SOMBRA_MAX} vezes no item ${item}: ele passou ao dono; nada mais foi gravado`, { item, motivo: `a Sombra não respondeu ${FALHAS_DA_SOMBRA_MAX} vezes` });
+
+/** Erros de `perguntar` por spec ou brief que deixam `operacao.falhou`; uso e recusa de estado não gravam. */
+const ERROS_COM_RASTRO = ['plano_sem_spec', 'spec_fora_da_raiz', 'spec_ausente', 'spec_ilegivel', 'brief_nao_gravado'];
+
+/** `operacao.falhou {comando: 'sombra perguntar <item>', motivo, task}`: o comando SEM flags, que é o que a fila conta; sem item, `sombra perguntar`. */
+function deixarRastro({ c, task }, flags, e) {
+  try {
+    let item;
+    if (flags.duvida !== undefined) item = flags.duvida;
+    else if (flags.proposta !== undefined) item = `${SESSAO_EMENDAS}:${flags.proposta}`;
+    else if (flags['libera-teto'] === true && task !== undefined) item = itemDoTeto(lerDiarioEstrito(c.dirEntrega), task);
+    gravarEvento(c, 'operacao.falhou', { comando: item === undefined ? 'sombra perguntar' : `sombra perguntar ${item}`, motivo: umaLinha(`${e.erro}: ${e.message}`, 500), ...(task !== undefined ? { task } : {}) });
+  } catch { /* o rastro nunca troca o erro de quem chamou */ }
+}
+
+/** Seção antes da `## Instrução`, que segue no fim do brief. */
+function antesDaInstrucao(brief, linhas) {
+  const i = brief.lastIndexOf('\n## Instrução\n');
+  const secao = `${linhas.join('\n')}\n`;
+  return i < 0 ? `${brief}\n${secao}` : `${brief.slice(0, i + 1)}${secao}${brief.slice(i)}`;
+}
+
+/** A seção da dúvida (id, categoria registrada, opções do orquestrador); a pergunta de categoria diz o que responder e o que não. */
+function comDuvida(brief, d, categoriaErrada) {
+  const linhas = ['## Dúvida do loop', '', `- dúvida: ${d.id} (task ${d.task})`, `- categoria registrada: ${d.categoria}`, ...(d.opcoes.length > 0 ? [`- opções do orquestrador: ${d.opcoes.join(' | ')}`] : [])];
+  if (categoriaErrada) {
+    linhas.push('', '### Pergunta de categoria', '',
+      'Não responda a dúvida: diga só se a categoria registrada está errada. `categoria_errada: true` quando a spec e o plano a respondem (a dúvida é técnica e a Sombra a decide); '
+      + '`categoria_errada: false` quando ela exige decisão de negócio que só o dono toma. O campo é obrigatório nesta resposta e só vale nela.');
+  }
+  return antesDaInstrucao(brief, linhas);
+}
+
 function perguntar(cwd, flags) {
-  const { req, task } = flags;
+  const rastro = { c: undefined, task: undefined };
+  try {
+    return perguntarSombra(cwd, flags, rastro);
+  } catch (e) {
+    if (e instanceof Falha && ERROS_COM_RASTRO.includes(e.erro) && rastro.c !== undefined) deixarRastro(rastro, flags, e);
+    throw e;
+  }
+}
+
+function perguntarSombra(cwd, flags, rastro) {
+  const { req, duvida } = flags;
+  let { task } = flags;
+  const categoriaErrada = flags['categoria-errada'] === true;
   // GM-14 T36: `--libera-teto` é a pergunta fechada de liberação, ancorada na task; o texto é o de `loop.mjs`, nunca digitado.
   if (flags.proposta !== undefined && (!/^[1-9][0-9]{0,8}$/.test(flags.proposta) || flags['libera-teto'] === true)) {
-    throw new Falha('uso', `--proposta espera o seq da emenda.proposta (inteiro >= 1) e não vale com --libera-teto. ${USO}`, {}, 2);
+    throw uso('--proposta espera o seq da emenda.proposta (inteiro >= 1) e não vale com --libera-teto');
+  }
+  // GM-31 T8: `--duvida` traz a dúvida da fila; o texto, a task e a âncora saem do diário, nunca da linha de comando
+  if (duvida !== undefined) {
+    if (req !== undefined || task !== undefined || flags.pergunta !== undefined || flags.proposta !== undefined || flags['libera-teto'] === true) {
+      throw uso('perguntar --duvida não aceita --req, --task, --pergunta, --proposta nem --libera-teto');
+    }
+    if (!ITEM_RE.test(duvida)) throw new Falha('argumento_invalido', `--duvida "${duvida}" fora da forma <sessao>:<seq>`, {}, 2);
+  } else if (categoriaErrada) {
+    throw uso('--categoria-errada só vale com --duvida');
   }
   if (flags['libera-teto'] === true && (task === undefined || req !== undefined || flags.pergunta !== undefined)) {
-    throw new Falha('uso', `perguntar --libera-teto exige --task e não aceita --req nem --pergunta. ${USO}`, {}, 2);
+    throw uso('perguntar --libera-teto exige --task e não aceita --req nem --pergunta');
   }
-  const pergunta = flags['libera-teto'] === true ? perguntaDaLiberacao(task) : flags.pergunta;
-  if ((req === undefined) === (task === undefined) || pergunta === undefined) throw new Falha('uso', `perguntar exige exatamente um de --req/--task e --pergunta. ${USO}`, {}, 2);
+  let pergunta = flags['libera-teto'] === true ? perguntaDaLiberacao(task) : flags.pergunta;
+  if (duvida === undefined && ((req === undefined) === (task === undefined) || pergunta === undefined)) throw uso('perguntar exige exatamente um de --req/--task e --pergunta');
   validarFlagsComuns(flags);
   if (req !== undefined && !REQ_RE.test(req)) throw new Falha('argumento_invalido', `--req "${req}" fora da forma REQ-<ÁREA>-<n>`, {}, 2);
   if (task !== undefined && !ID_RE.test(task)) throw new Falha('argumento_invalido', `--task ${JSON.stringify(task)} fora da forma ${ID_RE}`, {}, 2);
-  if (normalizarPergunta(pergunta) === '') throw new Falha('pergunta_vazia', 'a pergunta está vazia depois de normalizar');
-  const padrao = diario.recusaCanario(pergunta);
-  if (padrao !== null) throw new Falha('segredo_na_pergunta', `a pergunta casa o canário de segredo (${padrao}); nada foi gravado`);
+  const conferirPergunta = () => {
+    if (normalizarPergunta(pergunta) === '') throw new Falha('pergunta_vazia', 'a pergunta está vazia depois de normalizar');
+    const padrao = diario.recusaCanario(pergunta);
+    if (padrao !== null) throw new Falha('segredo_na_pergunta', `a pergunta casa o canário de segredo (${padrao}); nada foi gravado`);
+  };
+  if (duvida === undefined) conferirPergunta();
 
   const c = contexto(cwd, flags);
+  rastro.c = c;
+  rastro.task = task;
   const plano = carregarPlano(c);
+  let diarioLido;
+  let d;
+  if (duvida !== undefined) {
+    // a dúvida diz a task, e a task diz a spec: o diário vem antes dela
+    diarioLido = diarioConferido(c);
+    d = duvidaDaFila(plano, diarioLido.eventos, duvida, categoriaErrada);
+    task = d.task;
+    rastro.task = task;
+    pergunta = perguntaDaDuvida({ id: duvida, texto: d.texto, recategorizada: recategorizadaDe(diarioLido.eventos, duvida) }, categoriaErrada);
+    conferirPergunta();
+  }
   const spec = lerSpec(c, plano);
 
   let reqs;
@@ -382,7 +517,7 @@ function perguntar(cwd, flags) {
     semTrecho.push(r);
   }
 
-  const { eventos, est } = diarioConferido(c);
+  const { eventos, est } = diarioLido ?? diarioConferido(c);
   const ancora = req !== undefined ? { req } : { task };
   let sobreProposta;
   if (flags.proposta !== undefined) {
@@ -412,6 +547,13 @@ function perguntar(cwd, flags) {
   }
   if (hash === null) throw new Falha('diario_invalido', `não deu para calcular o hash da pergunta de liberação de ${task} (emendas do diário não projetam); nada foi gravado`);
 
+  // GM-31 T8: a pergunta de dúvida, de teto e de emenda é de um item da fila; a decisão só o fecha pela `fila.consultada` dele
+  let item;
+  if (duvida !== undefined) item = duvida;
+  else if (liberacao) item = itemDoTeto(eventos, task);
+  else if (sobreProposta !== undefined) item = `${SESSAO_EMENDAS}:${sobreProposta.p.seq}`;
+  if (item !== undefined && falhasDaSombra(eventos, item) >= FALHAS_DA_SOMBRA_MAX) throw itemDoDono(item);
+
   const avisos = semTrecho.length > 0 ? { aviso: semTrecho } : {};
   const decisao = projetarDecisoes(eventos).get(hash);
   // GM-26 T3 r2: decisão de liberação gravada na 2.7.0 sem `libera` segue no cache, mas `liberar` a recusa (`libera ausente`): a saída diz a falta e a saída
@@ -420,21 +562,27 @@ function perguntar(cwd, flags) {
   const semLibera = liberacao && decisao !== undefined && typeof eventoDaDecisao?.dados?.libera !== 'boolean'
     ? { aviso_libera: 'a decisão guardada para esta pergunta não tem `libera` e `loop.mjs liberar` a recusa (libera ausente): grave uma decisão nova com `registrar` e `libera` (true ou false) ou o dono libera' }
     : {};
-  if (decisao !== undefined) return { hash, cache: true, decisao, ...avisos, ...semLibera };
+  if (decisao !== undefined) {
+    if (item !== undefined) consultarItem(c, eventos, item, hash);
+    return { hash, cache: true, decisao, ...avisos, ...semLibera };
+  }
 
   const emendas = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqsDasEmendas)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff }));
   const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, semTrecho, ...(tarefa !== undefined ? { task: tarefa } : {}) });
   const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task)) : base;
-  const conteudo = sobreProposta === undefined ? comBase : comProposta(comBase, sobreProposta);
+  const comEmenda = sobreProposta === undefined ? comBase : comProposta(comBase, sobreProposta);
+  const conteudo = d === undefined ? comEmenda : comDuvida(comEmenda, d, categoriaErrada);
 
   if (consultasAbertas(eventos).includes(hash)) {
     escreverBrief(c, hash, conteudo, { sobrescrever: false });
+    if (item !== undefined) consultarItem(c, eventos, item, hash);
     const brief = caminhoLiteral(c, hash);
     return { hash, pendente: true, brief, prompt: promptSombra(brief), ...avisos };
   }
 
   gravarEvento(c, 'sombra.consulta', { pergunta_hash: hash, ...(req !== undefined ? { req } : { task }) });
   escreverBrief(c, hash, conteudo, { sobrescrever: true });
+  if (item !== undefined) consultarItem(c, eventos, item, hash);
   const brief = caminhoLiteral(c, hash);
   return { hash, brief, prompt: promptSombra(brief), consultas: contarConsultas(eventos) + 1, ...avisos };
 }
@@ -458,7 +606,40 @@ function lerResposta(arq) {
   return o;
 }
 
+/** Recusas do CONTEÚDO da resposta: com a pergunta ligada a um item, cada uma conta como falha da Sombra (uma por tentativa). Uso, estado e diário não contam. */
+const ERROS_DA_RESPOSTA = ['resposta_ausente', 'resposta_invalida', 'resposta_longa', 'segredo_na_resposta', 'sem_fonte', 'libera_fora_da_liberacao', 'emenda_seq_inexistente', 'substitui_inexistente'];
+
 function registrar(cwd, pos, flags) {
+  try {
+    return registrarResposta(cwd, pos, flags);
+  } catch (e) {
+    if (e instanceof Falha && ERROS_DA_RESPOSTA.includes(e.erro)) falhaDaResposta(cwd, pos[0], flags, e);
+    throw e;
+  }
+}
+
+/** A resposta recusada de pergunta ligada a item grava `sombra.falhou` pela mesma condição da repergunta: sem decisão nem falha depois da consulta. Nunca troca o erro. */
+function falhaDaResposta(cwd, hash, flags, e) {
+  try {
+    const c = contexto(cwd, flags);
+    const { eventos } = diarioConferido(c);
+    const item = itemDoHash(eventos, hash);
+    if (item !== undefined && deveGravarFalha(eventos, item, hash)) gravarEvento(c, 'sombra.falhou', { pergunta_hash: hash, motivo: `resposta recusada: ${e.erro}` });
+  } catch { /* a falha da resposta não troca o erro dela */ }
+}
+
+/** A pergunta de categoria de uma dúvida: o hash dela com cada versão possível da âncora (a das emendas aprovadas mudou depois de perguntar?). */
+function ehPerguntaDeCategoria(plano, est, d, hash) {
+  const task = d.dados?.task;
+  if (typeof task !== 'string' || typeof d.dados?.texto !== 'string') return false;
+  const reqs = plano.tasks.find((t) => t.id === task)?.reqs ?? [];
+  const pergunta = perguntaDaDuvida({ id: idDe(d), texto: d.dados.texto, recategorizada: null }, true);
+  try {
+    return [0, ...est.aprovadas.filter((p) => daAncora(p, task, reqs)).map((p) => p.seq)].some((v) => hashPergunta(textoAncora({ task }), v, pergunta) === hash);
+  } catch { return false; }
+}
+
+function registrarResposta(cwd, pos, flags) {
   const [hash, arqResposta] = pos;
   validarFlagsComuns(flags);
   if (!HASH_RE.test(hash)) throw new Falha('argumento_invalido', 'hash fora da forma sha256 em hex minúsculo (64)', {}, 2);
@@ -469,6 +650,8 @@ function registrar(cwd, pos, flags) {
   if (typeof r.pergunta_enviesada !== 'boolean') throw new Falha('resposta_invalida', 'campo `pergunta_enviesada` ausente ou que não é booleano');
   if (r.fora_da_regra !== undefined && typeof r.fora_da_regra !== 'boolean') throw new Falha('resposta_invalida', 'campo `fora_da_regra` que não é booleano');
   if (r.libera !== undefined && typeof r.libera !== 'boolean') throw new Falha('resposta_invalida', 'campo `libera` que não é booleano');
+  if (r.categoria_errada !== undefined && typeof r.categoria_errada !== 'boolean') throw new Falha('resposta_invalida', 'campo `categoria_errada` que não é booleano');
+  if (r.julgamento !== undefined && !JULGAMENTOS.includes(r.julgamento)) throw new Falha('resposta_invalida', `campo \`julgamento\` inválido: esperado um de ${JULGAMENTOS.join(' | ')}`);
   // mesma medida de `formaInvalida` (pontos de código); o diário recusaria depois, mas o CLI recusa antes de tocar qualquer arquivo
   const tamanho = [...r.resposta].length;
   if (tamanho > RESPOSTA_MAX) throw new Falha('resposta_longa', `\`resposta\` tem ${tamanho} caracteres, máximo ${RESPOSTA_MAX}: o texto inteiro vai em \`texto\``);
@@ -482,14 +665,28 @@ function registrar(cwd, pos, flags) {
   const consulta = eventos.find((e) => e.tipo === 'sombra.consulta' && formaInvalida(e.tipo, e.dados) === null && e.dados.pergunta_hash === hash);
   if (consulta === undefined) throw new Falha('sem_consulta', `nenhuma sombra.consulta do hash ${hash}: \`perguntar\` primeiro`);
   const ancora = consulta.dados.req !== undefined ? { req: consulta.dados.req } : { task: consulta.dados.task };
-  // GM-14 T36 (furo 3): `libera` só na pergunta de liberação da task (o mesmo hash que `loop.mjs liberar` recalcula); em outra, recusa antes de gravar.
-  const ehLiberacao = ancora.task !== undefined && hashDaLiberacao(carregarPlano(c), eventos, ancora.task, c.raiz) === hash;
+  // GM-31 T8: o item a que a pergunta foi ligada diz de que é a decisão: dúvida, emenda ou teto (o hash velho do teto também é a pergunta de liberação dele)
+  const plano = carregarPlano(c);
+  const item = itemDoHash(eventos, hash);
+  const eventoDoItem = item === undefined ? undefined : eventos.find((e) => idDe(e) === item);
+  const deDuvida = eventoDoItem !== undefined && (eventoDoItem.tipo === 'duvida.aberta' || (eventoDoItem.tipo === 'nota' && eventoDoItem.dados?.tipo === 'duvida'));
+  const deEmenda = item !== undefined && item.startsWith(`${SESSAO_EMENDAS}:`);
+  const deTeto = ancora.task !== undefined && eventoDoItem?.tipo === 'review.veredito' && eventoDoItem.dados?.task === ancora.task;
+  const deCategoria = deDuvida && ehPerguntaDeCategoria(plano, est, eventoDoItem, hash);
+  // GM-14 T36 (furo 3): `libera` só na pergunta de liberação da task (o mesmo hash que `loop.mjs liberar` recalcula, ou o do item do teto); em outra, recusa antes de gravar.
+  const ehLiberacao = ancora.task !== undefined && (deTeto || hashDaLiberacao(plano, eventos, ancora.task, c.raiz) === hash);
   if (r.libera !== undefined && !ehLiberacao) {
     throw new Falha('libera_fora_da_liberacao', '`libera` só vale na decisão da pergunta de liberação do teto (`perguntar --task <t> --libera-teto`); nenhum arquivo e nenhum evento foram gravados');
   }
 
   // GM-26 T3 (REQ-SOM-1): na pergunta de liberação `libera` é obrigatório (ausente travava o `liberar`); recusa antes de gravar
   if (ehLiberacao && typeof r.libera !== 'boolean') throw new Falha('resposta_invalida', 'a pergunta de liberação exige `libera` (true ou false); nenhum arquivo e nenhum evento foram gravados');
+  const foraDaRegra = r.fora_da_regra === true;
+  // GM-31 T8 (MAJOR 2 da r1): o comando da emenda sai do campo `julgamento`, nunca do texto; só a pergunta de emenda o aceita, e a de categoria exige `categoria_errada`
+  if (deEmenda && !foraDaRegra && !JULGAMENTOS.includes(r.julgamento)) throw new Falha('resposta_invalida', 'a pergunta de emenda exige `julgamento` (aprovar ou rejeitar), salvo com `fora_da_regra`; nenhum arquivo e nenhum evento foram gravados');
+  if (!deEmenda && r.julgamento !== undefined) throw new Falha('resposta_invalida', '`julgamento` só vale na decisão da pergunta de emenda (`perguntar --proposta <seq>`); nenhum arquivo e nenhum evento foram gravados');
+  if (deCategoria && typeof r.categoria_errada !== 'boolean') throw new Falha('resposta_invalida', 'a pergunta de categoria exige `categoria_errada` (true ou false); nenhum arquivo e nenhum evento foram gravados');
+  if (!deCategoria && r.categoria_errada !== undefined) throw new Falha('resposta_invalida', '`categoria_errada` só vale na decisão da pergunta de categoria (`perguntar --duvida <id> --categoria-errada`); nenhum arquivo e nenhum evento foram gravados');
   // fontes e medição: ausente é ausente; presente e malformada é recusada (nunca gravada pela metade)
   let fontes;
   if (r.fontes !== undefined) {
@@ -501,13 +698,14 @@ function registrar(cwd, pos, flags) {
     if (!texto(r.medicao)) throw new Falha('sem_fonte', '`medicao` deve ser texto não vazio');
     medicao = r.medicao;
   }
-  const foraDaRegra = r.fora_da_regra === true;
   if (!foraDaRegra && fontes === undefined && medicao === undefined) throw new Falha('sem_fonte', 'decisão sem `fontes` nem `medicao`: sem fonte só vale `fora_da_regra: true` com a emenda que a cobre');
 
   // GM-23 T6 (REQ-EME-1, S3, ME1-b): `emenda_seq` ausente só na âncora `task:<id>` de task SEM `reqs` e SEM proposta aberta nela (ainda não há o que citar);
   // com proposta aberta, ou em âncora de REQ ou de task com `reqs`, segue obrigatório e de uma proposta da âncora.
   let proximo;
-  if (foraDaRegra) {
+  // GM-31 T8: a dúvida fora da regra não é de emenda: volta ao dono e dispensa o `emenda_seq` (que, se vier, é recusado: a regra não o cobre)
+  if (foraDaRegra && deDuvida && r.emenda_seq !== undefined) throw new Falha('resposta_invalida', '`emenda_seq` não vale na dúvida fora da regra: ela volta ao dono, sem emenda; nenhum arquivo e nenhum evento foram gravados');
+  if (foraDaRegra && !deDuvida) {
     const tarefa = ancora.task === undefined ? undefined : carregarPlano(c).tasks.find((t) => t.id === ancora.task);
     const reqsDaAncora = ancora.req !== undefined ? [ancora.req] : (tarefa?.reqs ?? []);
     const daTask = (p) => (ancora.req !== undefined ? p.req === ancora.req : daAncora(p, ancora.task, reqsDaAncora));
@@ -557,8 +755,12 @@ function registrar(cwd, pos, flags) {
     ...(foraDaRegra ? { fora_da_regra: true, ...(r.emenda_seq !== undefined ? { emenda_seq: r.emenda_seq } : {}) } : {}),
     ...(substitui !== undefined ? { substitui } : {}),
     ...(r.libera !== undefined ? { libera: r.libera } : {}),
+    ...(r.julgamento !== undefined ? { julgamento: r.julgamento } : {}),
+    ...(r.categoria_errada !== undefined ? { categoria_errada: r.categoria_errada } : {}),
   };
   gravarEvento(c, 'decisao.sombra', dados);
+  // a Sombra disse que a dúvida do dono era técnica: o evento a devolve a ela (a decisão, que vem antes, nunca a fecha)
+  if (r.categoria_errada === true) gravarEvento(c, 'duvida.recategorizada', { duvida: item, pergunta_hash: hash, categoria: 'tecnica' });
   return { evento: { tipo: 'decisao.sombra', ...dados }, ...(proximo !== undefined ? { proximo } : {}) };
 }
 
@@ -566,6 +768,8 @@ function registrar(cwd, pos, flags) {
 
 function executar(argv, cwd) {
   const { cmd, pos, flags } = lerArgs(argv);
+  // GM-31 T8: comando que grava estado nasce negado a quem não é a dona da vaga (cópia, sessão sem posse); uso errado sai antes, com rc 2
+  exigirPosse(process.env, Falha);
   return cmd === 'perguntar' ? perguntar(cwd, flags) : registrar(cwd, pos, flags);
 }
 

@@ -550,3 +550,22 @@ test('trecho-req-definicao-ganha-da-citacao-em-lista', () => {
   assert.equal(trechoDoReq('- **REQ-A-10** dez.\n**REQ-A-1 Um.** um.', 'REQ-A-1'), '**REQ-A-1 Um.** um.');
   assert.equal(trechoDoReq('**REQ-A-1 Um.** um.\n- **REQ-A-10** dez.\nfim.', 'REQ-A-1'), '**REQ-A-1 Um.** um.\n- **REQ-A-10** dez.\nfim.');
 });
+
+// GM-31 T8 (REQ-SOM-1): a task do brief leva `descricao` e `aceite` quando o plano os tem.
+test('brief-com-descricao-e-aceite: a descrição e cada texto de aceite entram na seção da task, depois de reqs', () => {
+  const brief = montarBrief({ ...base(), task: { id: 'T4', deps: [], arquivos: ['a.ts'], reqs: ['REQ-A-1'], descricao: 'entrega a fila', aceite: ['sai 0', 'grava o evento'] } });
+  const linhas = brief.split('\n');
+  const i = linhas.indexOf('- reqs: REQ-A-1');
+  assert.ok(i > 0, 'a linha de reqs existe');
+  assert.deepEqual(linhas.slice(i + 1, i + 4), ['- descricao: entrega a fila', '- aceite: sai 0', '- aceite: grava o evento']);
+});
+
+test('brief-sem-os-campos-igual: sem descricao nem aceite o brief é o de antes, linha a linha', () => {
+  const brief = montarBrief({ ...base(), task: { id: 'T4', titulo: 'Fila', deps: ['T1'], arquivos: ['a.ts'], reqs: ['REQ-A-1'] } });
+  assert.ok(brief.includes('## Task do plano\n\n- id: T4\n- titulo: Fila\n- deps: T1\n- arquivos: a.ts\n- reqs: REQ-A-1\n'));
+  assert.equal(/descricao|aceite/u.test(brief.replace(/## Instrução[\s\S]*$/u, '')), false);
+  // só o aceite, ou só a descrição: cada um aparece sozinho
+  assert.ok(montarBrief({ ...base(), task: { id: 'T4', deps: [], arquivos: [], aceite: ['só aceite'] } }).includes('- aceite: só aceite'));
+  const so = montarBrief({ ...base(), task: { id: 'T4', deps: [], arquivos: [], descricao: 'só descrição' } });
+  assert.ok(so.includes('- descricao: só descrição') && !so.includes('- aceite:'));
+});

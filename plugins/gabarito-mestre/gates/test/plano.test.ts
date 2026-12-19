@@ -541,3 +541,44 @@ test('plano-arquivo-com-colchete-segue-literal: normalizar não mexe em [slug]',
   const r = validarPlano({ entrega: 'PBI-7', tasks: [t('T1', [], ['app/s/[slug]/page.tsx'])] });
   assert.equal(r.ok, true);
 });
+
+// GM-31 T8 (REQ-SOM-1): `descricao` (1 a 2.000 caracteres) e `aceite` (1 a 20 textos de até 300), opcionais.
+const comCampos = (campos: Record<string, unknown>) => validarPlano({ entrega: 'PBI-7', tasks: [{ id: 'T2', deps: [], arquivos: ['a'], ...campos }] });
+
+test('plano-descricao-e-aceite: aceita, preserva no objeto validado e o plano sem os campos fica igual', () => {
+  const r = comCampos({ descricao: 'o que a task entrega', aceite: ['o comando sai 0', 'o diário tem o evento'] });
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.plano.tasks[0].descricao, 'o que a task entrega');
+    assert.deepEqual(r.plano.tasks[0].aceite, ['o comando sai 0', 'o diário tem o evento']);
+  }
+  const sem = comCampos({});
+  assert.equal(sem.ok, true);
+  if (sem.ok) {
+    assert.equal('descricao' in sem.plano.tasks[0], false);
+    assert.equal('aceite' in sem.plano.tasks[0], false);
+  }
+  // o limite de cada campo é aceito no valor exato
+  assert.equal(comCampos({ descricao: 'x'.repeat(2000) }).ok, true);
+  assert.equal(comCampos({ aceite: ['x'.repeat(300)] }).ok, true);
+  assert.equal(comCampos({ aceite: Array.from({ length: 20 }, (_, i) => `item ${i}`) }).ok, true);
+  assert.equal(comCampos({ descricao: 'é'.repeat(2000) }).ok, true, 'a medida é em caracteres, não em bytes');
+});
+
+test('plano-descricao-recusa: vazia, longa, fora de texto e com controle', () => {
+  const ruins: unknown[] = ['', '   ', 'x'.repeat(2001), 5, null, ['a'], 'linha\nquebrada', 'com\u0000nulo', 'sep\u2028linha'];
+  for (const descricao of ruins) {
+    const r = comCampos({ descricao });
+    assert.equal(r.ok, false, JSON.stringify(descricao));
+    if (!r.ok) assert.match(r.erro, /descricao/);
+  }
+});
+
+test('plano-aceite-recusa: lista vazia, com mais de 20, item vazio, longo, fora de texto e com controle', () => {
+  const ruins: unknown[] = [[], 'texto solto', null, { 0: 'a' }, Array.from({ length: 21 }, (_, i) => `item ${i}`), [''], ['  '], [5], ['x'.repeat(301)], ['a\nb'], ['ok', 'c\u007fd']];
+  for (const aceite of ruins) {
+    const r = comCampos({ aceite });
+    assert.equal(r.ok, false, JSON.stringify(aceite));
+    if (!r.ok) assert.match(r.erro, /aceite/);
+  }
+});
