@@ -307,10 +307,11 @@ function guardarIds(deps, apelido, token, novos) {
 
 /**
  * Desfaz a reserva desta abertura se o token ainda é o dela (nunca apaga reserva de outro): na 1ª tentativa a vaga fica livre; na 2ª volta a reserva
- * anterior, com a contagem, os `ids` e a regente (a recusa não gasta a tentativa que já falhou).
+ * anterior, com a contagem e os `ids` (a recusa não gasta a tentativa que já falhou). A regente é a VIGENTE: um `renovarRegente` (o `/clear` da regente)
+ * no meio do `abrir` não se desfaz com a devolução.
  */
 function soltarSeMinha(deps, apelido, token, anterior = null) {
-  const r = mudarReserva(apelido, deps.env, (atual) => (ocupada(atual) && atual.token === token ? (anterior ?? { livre: true }) : null), deps.agora);
+  const r = mudarReserva(apelido, deps.env, (atual) => (ocupada(atual) && atual.token === token ? (anterior === null ? { livre: true } : { ...anterior, regente: atual.regente }) : null), deps.agora);
   if (r.ok && r.mudou) { try { unlinkSync(arqSettings(pasta(deps), apelido)); } catch { /* já saiu */ } }
 }
 
