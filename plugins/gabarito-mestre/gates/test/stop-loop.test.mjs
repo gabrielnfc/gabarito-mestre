@@ -1752,12 +1752,13 @@ test('R4-STOP-C pouso-velho-fronteira-nova-despacha-o-revisor (c3, MAJOR-1): com
     assert.doesNotMatch(r.json?.reason ?? '', /\/clear/);
   }
 });
-test('R4-STOP-B pouso-velho-fronteira-nova-integra (c3, MAJOR-1): com T3 aprovada o Stop real manda integrar, não limpar', () => {
+test('R4-STOP-B pouso-velho-fronteira-nova-integra (c3, MAJOR-1; GM-31 T9, P19): com T3 aprovada e a leitura no limite o Stop dá a ação do proxima (pousar: o teto), não manda integrar nem limpar', () => {
   const raiz = repo();
   pousoVelhoFronteiraNova(raiz, 'integrar');
   contextoDe(raiz, 'S1', 61);
   const r = stop(raiz);
-  bloqueia(r, /integr/i);
+  avisa(r, /contexto no teto/); // conversa suja e sem decidido: o proxima diz {pousar, antes: decidido}, e o Stop o comando decidido
+  assert.doesNotMatch(r.json.systemMessage, /integre|\/clear/i);
 });
 test('R4-STOP-A controle: o pouso da fronteira ATUAL (sem veredito depois dele) segue aguardando o mod', () => {
   const raiz = repo();
@@ -2307,7 +2308,6 @@ test('t39-stop-sombra-decide-nao-deixa-parar: libera_teto ligado e sem freio ⇒
   const raiz = noTeto({ sombra: { libera_teto: true } });
   const r = stop(raiz);
   bloqueia(r, /T1/);
-  assert.match(r.json.reason, /Sombra/);
   assert.match(r.json.reason, /sombra\.mjs perguntar --task T1 --libera-teto/);
   assert.doesNotMatch(r.json.reason, /parou|comando do dono|\/gabarito-mestre:liberar/);
 });
@@ -2366,7 +2366,7 @@ test('t39-costura-cli-real: proxima, Stop, painel e a ponte do mod concordam sob
     // o painel só tem PAROU depois do `loop.parar` (que o mod não grava mais quando a Sombra decide); o item do dono (DEPENDE) é a leitura do mesmo fato
     assert.equal((e.j.estado.depende ?? []).filter((i) => i.motivo !== 'nada depende de você').length === 0, sombra, `${rotulo}: painel depende ${JSON.stringify(e.j.estado.depende)}`);
     const s = stop(raiz);
-    if (sombra) { bloqueia(s, /Sombra/); assert.doesNotMatch(s.json.reason, /parou|\/gabarito-mestre:liberar/); } else avisa(s, /parou.*teto de rodadas/);
+    if (sombra) { bloqueia(s, /sombra\.mjs perguntar --task T1 --libera-teto/); assert.doesNotMatch(s.json.reason, /parou|\/gabarito-mestre:liberar/); } else avisa(s, /parou.*teto de rodadas/);
     const o = spawnSync(process.execPath, ['-e', SCRIPT_ORIGEM], { cwd: raiz, input: JSON.stringify({ url: pathToFileURL(join(GATES, 'lib', 'config.mjs')).href, raiz }), encoding: 'utf8', env: env() });
     const ponte = JSON.parse(o.stdout);
     assert.equal(ponte.ok, true, o.stderr);
@@ -2397,7 +2397,7 @@ test('stop-apos-recusa-aponta-lote (P9, REQ-TETO-1): sombra.mjs perguntar+regist
   // GM-31 T6 (REQ-FIL-1): a Sombra decide o teto ⇒ `resolver` com o item do teto, a oferta nele
   assert.deepEqual([antes.j?.acao?.tipo, antes.j.acao.itens?.[0]?.tipo], ['resolver', 'teto'], antes.out);
   assert.equal(antes.j.acao.itens[0].liberacao?.oferecer, true, antes.out);
-  bloqueia(stop(raiz), /Sombra/);
+  bloqueia(stop(raiz), /sombra\.mjs perguntar --task T1 --libera-teto/);
   const painel = () => cli(raiz, 'painel.mjs', ['estado', '--entrega', 'GM-10', '--agentes'], JSON.stringify({ session_id: 'S1', agentes: [] }));
   const listaLiberar = (e) => (e.j?.estado?.depende ?? []).filter((i) => (i.acoes ?? []).some((a) => a.comando === '/gabarito-mestre:liberar T1'));
   assert.equal(listaLiberar(painel()).length, 0, 'antes da recusa o painel não lista a liberação do dono');
@@ -2579,12 +2579,12 @@ function tetoComSombra() {
   return raiz;
 }
 
-test('stop-pouso-teto-sombra-avisa (STP-3): pouso pendente e parar teto_rodadas com a Sombra decidindo ⇒ aviso "a liberação pela Sombra fica para depois do /clear", sem block', () => {
+test('stop-pouso-teto-sombra-avisa (STP-3, GM-31 T9): pouso pendente no limite e o teto com a Sombra decidindo ⇒ o Stop dá a ação do proxima (pousar: aguardando o pouso do mod), sem block e sem pedir a Sombra', () => {
   const raiz = tetoComSombra();
   pousoDe(raiz);
   contextoDe(raiz, 'S1', 61);
   const r = stop(raiz);
-  avisa(r, /a liberação pela Sombra fica para depois do \/clear/);
+  avisa(r, /aguardando o pouso do mod/);
   assert.doesNotMatch(r.json.systemMessage, /perguntar --task/);
   assert.equal(existsSync(contadorDe(raiz)), false, 'sob pouso pendente o Stop não conta sem progresso');
 });
@@ -2647,8 +2647,8 @@ test('stopPodeBloquear (GM-23 T1): cada cláusula derruba só o seu caso', () =>
   assert.deepEqual(stopPodeBloquear(DESPACHA, {}), { tipo: 'block' });
   assert.deepEqual(stopPodeBloquear(DESPACHA, { pendente: true }), aviso('pouso_pendente'));
   assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { pendente: true }), aviso('pouso_pendente'));
-  assert.deepEqual(stopPodeBloquear({ tipo: 'sombra_decide_teto', task: 'T1' }, { pendente: true }), aviso('pouso_pendente'));
-  assert.deepEqual(stopPodeBloquear({ tipo: 'sombra_decide_teto', task: 'T1' }, { noTeto: true }), aviso('no_teto'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'resolver', itens: [{ id: 's:1', etapa: 'perguntar' }], junto: null }, { pendente: true }), aviso('pouso_pendente'));
+  assert.deepEqual(stopPodeBloquear({ tipo: 'resolver', itens: [{ id: 's:1', etapa: 'perguntar' }], junto: null }, { noTeto: true }), aviso('no_teto'));
   assert.deepEqual(stopPodeBloquear(DESPACHA, { noTeto: true }), aviso('no_teto'));
   assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { noTeto: true }), { tipo: 'block' }, 'integrar fecha o que já está pronto, mesmo no teto');
   assert.deepEqual(stopPodeBloquear({ tipo: 'despachar', itens: [{ task: 'T1', papel: 'revisor' }] }, { noTeto: true }), { tipo: 'block' }, 'o revisor fecha a fronteira que o pouso espera');
@@ -2656,7 +2656,7 @@ test('stopPodeBloquear (GM-23 T1): cada cláusula derruba só o seu caso', () =>
   // STP-2: dúvida aberta só em despachar e integrar
   assert.deepEqual(stopPodeBloquear(DESPACHA, { duvidaAberta: true }), aviso('duvida_aberta'));
   assert.deepEqual(stopPodeBloquear({ tipo: 'integrar', tasks: ['T1'] }, { duvidaAberta: true }), aviso('duvida_aberta'));
-  assert.deepEqual(stopPodeBloquear({ tipo: 'sombra_decide_teto', task: 'T1' }, { duvidaAberta: true }), { tipo: 'block' });
+  assert.deepEqual(stopPodeBloquear({ tipo: 'resolver', itens: [{ id: 's:1', etapa: 'perguntar' }], junto: null }, { duvidaAberta: true }), { tipo: 'block' });
   // STP-2 (S1): mesma ação (tipo e itens) já bloqueada ⇒ aviso; outra ação, ou outros itens ⇒ block
   assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: { acao: chaveDaAcao(DESPACHA) } }), aviso('ja_pedida'));
   assert.deepEqual(stopPodeBloquear(DESPACHA, { anterior: { acao: chaveDaAcao({ tipo: 'despachar', itens: [{ task: 'T2', papel: 'implementador' }] }) } }), { tipo: 'block' });

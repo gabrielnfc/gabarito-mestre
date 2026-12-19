@@ -7,9 +7,11 @@
 export type AcaoDoStop = {
   tipo: string;
   novas?: readonly string[];
-  itens?: readonly { task?: unknown; papel?: unknown }[];
+  itens?: readonly { task?: unknown; papel?: unknown; id?: unknown; etapa?: unknown }[];
   tasks?: readonly unknown[];
   task?: unknown;
+  /** `resolver`: o despacho que segue ao lado dos itens da fila (GM-31 T9). */
+  junto?: { tipo?: unknown; itens?: readonly { papel?: unknown }[] } | null;
 };
 
 export type ContextoDoStop = {
@@ -26,14 +28,19 @@ export type ContextoDoStop = {
 export type MotivoDeAviso = 'dono_so' | 'pouso_pendente' | 'no_teto' | 'duvida_aberta' | 'ja_pedida';
 export type DecisaoDoStop = { tipo: 'block' } | { tipo: 'aviso'; motivo: MotivoDeAviso };
 
-/** Chave estável da ação: mesmo tipo e mesmos itens ⇒ mesma chave. */
+/**
+ * Chave estável da ação: mesmo tipo e mesmos itens ⇒ mesma chave. O item da fila (`resolver`) entra com o `id` e a `etapa`: mudou a etapa
+ * (perguntar ⇒ registrar), é ação nova e o Stop pede de novo (GM-31 T9, REQ-FIL-1). Item de despacho (task e papel) mantém a chave de sempre.
+ */
 export function chaveDaAcao(acao: AcaoDoStop): string {
-  const itens = Array.isArray(acao.itens) ? acao.itens.map((i) => [String(i?.task), String(i?.papel)]) : null;
+  const itens = Array.isArray(acao.itens)
+    ? acao.itens.map((i) => (i?.id === undefined ? [String(i?.task), String(i?.papel)] : [String(i.id), String(i.etapa)]))
+    : null;
   const tasks = Array.isArray(acao.tasks) ? acao.tasks.map(String) : null;
   return JSON.stringify([acao.tipo, itens, tasks, typeof acao.task === 'string' ? acao.task : null]);
 }
 
-const EXIGE_DESPACHO: readonly string[] = ['despachar', 'integrar', 'sombra_decide_teto'];
+const EXIGE_DESPACHO: readonly string[] = ['despachar', 'integrar', 'resolver'];
 
 export function stopPodeBloquear(acao: AcaoDoStop, contexto: ContextoDoStop = {}): DecisaoDoStop {
   if (acao.tipo === 'aprendizado') {
@@ -44,7 +51,9 @@ export function stopPodeBloquear(acao: AcaoDoStop, contexto: ContextoDoStop = {}
   // REQ-STP-3: com pouso pendente ou no teto o Stop não pede despacho nenhum (o revisor segue valendo no teto: fecha a fronteira que o pouso espera).
   if (contexto.pendente === true) return { tipo: 'aviso', motivo: 'pouso_pendente' };
   // `integrar` fica de fora: não abre trabalho novo, fecha o que já está pronto (R4-STOP-B).
-  const comRevisor = acao.tipo === 'despachar' && Array.isArray(acao.itens) && acao.itens.some((i) => i?.papel === 'revisor');
+  // O `resolver` que traz o revisor em `junto` também o pede: ele fecha a fronteira que o pouso espera.
+  const itensDoDespacho = acao.tipo === 'despachar' ? acao.itens : acao.tipo === 'resolver' && acao.junto?.tipo === 'despachar' ? acao.junto.itens : undefined;
+  const comRevisor = Array.isArray(itensDoDespacho) && itensDoDespacho.some((i) => i?.papel === 'revisor');
   if (contexto.noTeto === true && acao.tipo !== 'integrar' && !comRevisor) return { tipo: 'aviso', motivo: 'no_teto' };
   // REQ-STP-2 (S1)
   if (contexto.duvidaAberta === true && (acao.tipo === 'despachar' || acao.tipo === 'integrar')) return { tipo: 'aviso', motivo: 'duvida_aberta' };
