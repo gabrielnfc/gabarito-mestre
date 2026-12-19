@@ -1,0 +1,178 @@
+[
+ {
+  "nome": "T7a_cli_aceita_copia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "exigirPosse(process.env, Falha);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7b_entrega_aceita_copia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+  "de": "exigirPosse(process.env, Falha);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7c_teto_sem_item_na_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "registrarFalha(c, `sessao abrir ${pos[1]}`, undefined, e);",
+  "para": "void 0;",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7d_devolucao_perde_a_regente_nova",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "{ ...anterior, regente: atual.regente }",
+  "para": "anterior",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7e_aberturas_ilegivel_solta_a_vaga",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "} catch {\n    soltarSeMinha(deps, apelido, token, anterior);\n    throw new Falha('aberturas_ilegivel'",
+  "para": "} catch {\n    soltarSeMinha(deps, apelido, token);\n    throw new Falha('aberturas_ilegivel'",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7f_timeout_com_trust_no_texto_vira_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "aberta.rc > 0 && /not trusted/i",
+  "para": "/not trusted/i",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7g_recusa_sem_conferir_o_cwd",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": ".some((a) => a.name === nome && mesmoCwd(a, reg) && !idsPrevios.has(a.id))",
+  "para": ".some((a) => a.name === nome && !idsPrevios.has(a.id))",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7h_abre_entrega_publicada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "entregaPublicada(c.raiz, flags.entrega, SESSAO_QUALQUER)) {\n    throw new Falha('entrega_publicada', `a entrega ${flags.entrega}",
+  "para": "false) {\n    throw new Falha('entrega_publicada', `a entrega ${flags.entrega}",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7i_evento_na_entrega_que_se_abre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const c = contexto(cwd, {});\n  // O diário da regente",
+  "para": "const c = contexto(cwd, flags);\n  // O diário da regente",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7j_excecao_com_o_texto_original",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    if (e instanceof Falha) throw e;\n    throw new Falha('excecao', `${cmd}",
+  "para": "    throw e;\n    throw new Falha('excecao', `${cmd}",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7k_abertura_incerta_sem_rastro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "'teto_de_tentativas', 'abertura_falhou', 'abertura_incerta', 'pasta_sem_confianca'",
+  "para": "'teto_de_tentativas', 'abertura_falhou', 'pasta_sem_confianca'",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7l_rastro_so_do_comando_exato",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const verbo = VERBO_COM_APELIDO.exec(comando)?.[1] ?? comando;",
+  "para": "const verbo = comando;",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7m_vaga_com_flag_antes_do_subcomando",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "vaga: { pos: null, subs: ['registrar', 'listar'],",
+  "para": "vaga: { pos: null,",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7n_sessao_com_flag_antes_do_subcomando",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "sessao: { pos: null, subs: ['abrir', 'recuperar', 'fechar', 'assumir'],",
+  "para": "sessao: { pos: null,",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7o_diario_so_lido_depois_do_efeito",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (!(cmd === 'vaga' && pos[0] === 'listar')) lerDiarioEstrito(c.dirEntrega);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7p_vaga_aceita_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "vaga: { pos: null, subs: ['registrar', 'listar'], flags: ['raiz', 'recursos', 'mcp'] }",
+  "para": "vaga: { pos: null, subs: ['registrar', 'listar'], flags: ['entrega', 'raiz', 'recursos', 'mcp'] }",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7q_flag_ignorada_em_fechar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (sub !== 'abrir' && Object.keys(flags).length > 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r_posse_ilegivel_sem_rastro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "'aberturas_ilegivel', 'posse_ilegivel', 'reserva_ilegivel'],",
+  "para": "'aberturas_ilegivel', 'reserva_ilegivel'],",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s_reserva_ilegivel_sem_rastro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "'aberturas_ilegivel', 'posse_ilegivel', 'reserva_ilegivel'],",
+  "para": "'aberturas_ilegivel', 'posse_ilegivel'],",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7t_posse_ilegivel_depois_do_bg_com_o_codigo_de_antes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "throw new Falha('posse_ilegivel',",
+  "para": "throw new Falha('vaga_ilegivel',",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7u_reserva_ilegivel_depois_do_bg_com_o_codigo_de_antes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "throw new deps.Falha('reserva_ilegivel',",
+  "para": "throw new deps.Falha('vaga_ilegivel',",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7v_assunto_com_segredo_abre_a_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (recusaCanario(nome) !== null) throw new Falha('segredo_no_assunto'",
+  "para": "if (false) throw new Falha('segredo_no_assunto'",
+  "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

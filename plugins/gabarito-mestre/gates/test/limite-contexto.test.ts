@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { CONTEXTO_PADRAO, destravaBaseAlta, lerConfigContexto, lerContextoDeOrigin, limiteDoContexto, textoBaseAlta } from '../src/limite-contexto.ts';
 import { lerConfigOrigin } from '../lib/config.mjs';
 
-const PADRAO = { max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75 };
+const PADRAO = { max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75, aviso_subagent: 250_000 };
 
 test('config-contexto-padrao', () => {
   assert.deepEqual(CONTEXTO_PADRAO, PADRAO);
@@ -24,6 +24,7 @@ test('config-contexto-padrao', () => {
   assert.deepEqual(lerConfigContexto({ margem_base: 5 }).config, { ...PADRAO, margem_base: 5 });
   assert.deepEqual(lerConfigContexto({ teto_janela_pct: 100 }).config, { ...PADRAO, teto_janela_pct: 100 });
   assert.deepEqual(lerConfigContexto({ teto_janela_pct: 1 }).config, { ...PADRAO, teto_janela_pct: 1 });
+  assert.deepEqual(lerConfigContexto({ aviso_subagent: 300_000 }), { config: { ...PADRAO, aviso_subagent: 300_000 }, avisos: [] });
   assert.deepEqual(lerConfigContexto({ nucleoMaxBytes: 4000, qualquer: 'x' }), { config: PADRAO, avisos: [] });
   // o padrão devolvido é cópia: alterar a saída não muda o padrão
   const r = lerConfigContexto({});
@@ -35,7 +36,7 @@ test('config-contexto-padrao', () => {
 
 test('config-contexto-invalida-avisa', () => {
   const invalidos: unknown[] = [0, -5, 1.5, '200000', null, NaN, Infinity, true, {}, []];
-  for (const chave of ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct']) {
+  for (const chave of ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct', 'aviso_subagent']) {
     for (const v of invalidos) {
       const r = lerConfigContexto({ [chave]: v });
       assert.deepEqual(r.config, PADRAO, `${chave}=${String(v)} cai no padrão`);
@@ -281,4 +282,44 @@ test('destrava-base-alta-janela-pequena: se nem teto de 100 % comporta base mais
   assert.doesNotMatch(t, /contexto\.teto_janela_pct de/);
   assert.match(t, /janela maior|reduza|tire conectores/);
   assert.match(t, /\/clear/);
+});
+
+// GM-31 T1 (REQ-TOK-1): o aviso do implementador é o 5º número da config; vale o que o harness.config.json de origin/HEAD declara.
+test('config-aviso-subagent', () => {
+  assert.equal(CONTEXTO_PADRAO.aviso_subagent, 250_000);
+  assert.equal(lerConfigContexto({}).config.aviso_subagent, 250_000);
+  assert.equal(lerConfigContexto({ aviso_subagent: 1 }).config.aviso_subagent, 1);
+  // inválido: padrão com aviso que cita a chave (a de 100 % não se aplica: é contagem de tokens)
+  const r = lerConfigContexto({ aviso_subagent: 0 });
+  assert.equal(r.config.aviso_subagent, 250_000);
+  assert.match(r.avisos[0], /contexto\.aviso_subagent inválido.*250000/);
+  assert.equal(lerConfigContexto({ aviso_subagent: 101 }).avisos.length, 0, 'sem teto de 100: é contagem de tokens');
+  // não mexe nas outras 4: o aviso do subagent nunca vira o limite de pouso
+  assert.equal(lerConfigContexto({ aviso_subagent: 5 }).config.max_tokens, 200_000);
+  // pelo caminho da origin
+  const d = repoComConfig(JSON.stringify({ contexto: { aviso_subagent: 123_456 } }));
+  assert.equal(lerContextoDeOrigin(lerConfigOrigin(d)).config.aviso_subagent, 123_456);
+});
+
+test('contexto-padrao-congelado', () => {
+  assert.ok(Object.isFrozen(CONTEXTO_PADRAO));
+  assert.throws(() => { (CONTEXTO_PADRAO as { aviso_subagent: number }).aviso_subagent = 1; }, TypeError);
+  assert.equal(CONTEXTO_PADRAO.aviso_subagent, 250_000);
+  // a config lida é cópia: mudar a saída não muda o padrão
+  const r = lerConfigContexto(undefined);
+  r.config.aviso_subagent = 1;
+  assert.equal(CONTEXTO_PADRAO.aviso_subagent, 250_000);
+  assert.equal(lerContextoDeOrigin(null).config.aviso_subagent, 250_000);
+  assert.equal(Object.isFrozen(lerContextoDeOrigin({ invalida: true }).config), false, 'cópia mutável, nunca o congelado');
+});
+
+test('config-inteira-avisa: a config inteira no lugar do valor de `contexto` não passa calada', () => {
+  const inteira = { contexto: { max_tokens: 300_000 }, politica_entrega: 'continua' };
+  const r = lerConfigContexto(inteira);
+  assert.deepEqual(r.config, PADRAO, 'não lê a chave aninhada: o padrão vale');
+  assert.equal(r.avisos.length, 1);
+  assert.match(r.avisos[0], /config inteira/);
+  assert.match(r.avisos[0], /contexto/);
+  // vizinho: chave de outro dono continua ignorada sem aviso
+  assert.deepEqual(lerConfigContexto({ nucleoMaxBytes: 4000 }), { config: PADRAO, avisos: [] });
 });

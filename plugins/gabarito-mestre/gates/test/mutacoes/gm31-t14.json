@@ -1,0 +1,42 @@
+[
+ {
+  "nome": "T14a_nome_antes_da_vaga_ocupada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if ((vigente === null || !ocupada(vigente.reserva)) && nomeDeFora([])) throw recusarNome();",
+  "para": "if (nomeDeFora(vigente !== null && ocupada(vigente.reserva) ? vigente.reserva.ids : [])) throw recusarNome();",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14b_sem_nome_de_fora_na_2a_tentativa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "    if (nomeDeFora(atual.ids)) throw recusarNome();\n",
+  "para": "\n",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14c_sem_nome_de_fora_na_reserva_livre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "      if (nomeDeFora([])) throw recusarNome();\n",
+  "para": "\n",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14d_sem_nome_de_fora_na_leitura_inicial",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if ((vigente === null || !ocupada(vigente.reserva)) && nomeDeFora([])) throw recusarNome();",
+  "para": "if (false) throw recusarNome();",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14e_nome_de_fora_conta_ids_da_vaga_como_de_fora",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "if (nomeDeFora(atual.ids)) throw recusarNome();",
+  "para": "if (nomeDeFora([])) throw recusarNome();",
+  "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

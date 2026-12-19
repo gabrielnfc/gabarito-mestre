@@ -511,6 +511,38 @@ test('perguntas-usa-a-pendencia-do-depende', () => {
 
 // ── (d) nota duvida e pendência ─────────────────────────────────────────────────────────────────────────────────────────────
 
+test('perguntas-duvida-do-dono: a dúvida de outra categoria e a operação do dono abrem a pergunta d com a idade e o motivo; a técnica com a Sombra não', () => {
+  const duvida = (texto: string, categoria: string, s = 's1', task?: string): Compacto =>
+    ({ t: 'duvida.aberta', d: { texto, categoria, opcoes: ['sim', 'não'], ...(task === undefined ? {} : { task }) }, s });
+  const evs = expandir([inicio('s1'), duvida('qual a regra?', 'regra_negocio', 's1', 'T3'), duvida('qual o limite?', 'tecnica', 's1', 'T3')]);
+  const ps = perguntasAbertas(evs, identificada(), { sessao: 's1' });
+  assert.equal(ps.length, 1, 'a técnica fica com a Sombra');
+  assert.deepEqual(ps[0], { id: 's1:2', gatilho: 'd', texto: 'qual a regra?', opcoes: ['sim', 'não'], desde: minuto(1), motivo: 'regra_negocio' });
+  rotulosGravaveis(ps);
+  // a técnica com a Sombra sem resposta (fora_da_regra) vai ao dono, com o motivo
+  const fora = expandir([
+    inicio('s1'), duvida('qual o limite?', 'tecnica', 's1', 'T3'), { t: 'fila.consultada', d: { item: 's1:2', pergunta_hash: A }, s: 's1' },
+    { t: 'decisao.sombra', d: { pergunta_hash: A, task: 'T3', resposta: 'a spec não diz', arquivo: 'a.md', pergunta_enviesada: false, fora_da_regra: true }, s: 's1' },
+  ]);
+  const pf = perguntasAbertas(fora, identificada(), { sessao: 's1' });
+  assert.deepEqual(pf.map((p) => [p.id, p.gatilho, p.motivo]), [['s1:2', 'd', 'fora_da_regra']]);
+  // a operação que a Sombra não destravou: 2 falhas do sombra perguntar
+  const op = expandir([
+    inicio('s1'), { t: 'operacao.falhou', d: { comando: 'sombra perguntar', motivo: 'sem REQ', task: 'T3' }, s: 's1' }, { t: 'operacao.falhou', d: { comando: 'sombra perguntar', motivo: 'sem REQ', task: 'T3' }, s: 's1' },
+  ]);
+  const po = perguntasAbertas(op, identificada(), { sessao: 's1' });
+  assert.deepEqual(po.map((p) => [p.id, p.gatilho, p.motivo, p.opcoes, p.desde]), [['s1:2', 'd', 'comando_falhou', ['tentar de novo', 'seguir sem a Sombra'], minuto(1)]]);
+  assert.match(po[0].texto, /sombra perguntar \(T3\) falhou 2x/);
+  // 1 falha só é do orquestrador: não é pergunta
+  assert.deepEqual(perguntasAbertas(expandir([inicio('s1'), { t: 'operacao.falhou', d: { comando: 'sombra perguntar', motivo: 'x', task: 'T3' }, s: 's1' }]), identificada(), { sessao: 's1' }), []);
+  // responder fecha, e "agora não" esconde sem fechar
+  const respondida = [...op, ...expandir([resp('s1:2', 1, 'tentar de novo')]).map((e) => ({ ...e, seq: 1, ts: minuto(10) }))];
+  assert.deepEqual(perguntasAbertas(respondida, identificada(), { sessao: 's1' }), []);
+  // a nota antiga não abre 2 vezes (a fila a traz como item do dono, a pergunta já existia)
+  const nota = expandir([inicio('s1'), notaDe('duvida', 'devo seguir?', 's1', ['sim', 'não'])]);
+  assert.deepEqual(perguntasAbertas(nota, identificada(), { sessao: 's1' }).map((p) => p.id), ['s1:2']);
+});
+
 test('gatilho-d', () => {
   const evs = expandir([inicio('s1'), notaDe('duvida', 'O painel mostra a hora?', 's1', ['sim', 'não', 'só em tela cheia'])]);
   const ps = perguntasAbertas(evs, identificada(), { sessao: 's1' });

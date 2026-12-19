@@ -11,6 +11,7 @@
  */
 import { projetarEmendas, rotuloDaAncora } from './emenda.ts';
 import { ehRespostaDeAdiamento, formaInvalida, ID_PERGUNTA_RE, TIPOS_EVENTO } from './formas.ts';
+import { filaDe } from './fila.ts';
 import { AGORA_NAO_TETO } from './pouso.ts';
 import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK } from './loop.ts';
 import { cmp } from './diario-puro.ts';
@@ -378,7 +379,11 @@ export function loteDoDono(plano: Plano | null, eventos: Evento[], cfg: ConfigLo
     const { freio } = freioDaLiberacao(plano as Plano, evs, id);
     return [itemTeto(id, freio?.resumo)];
   });
-  const emendas = c.julgaEmendas === true ? [] : projetarEmendas(evs).abertas.map((p) => itemEmenda(p.seq));
+  // GM-31 T3 (REQ-FIL-1): com `julga_emendas` ligada a emenda é da Sombra, mas passa ao dono com `fora_da_regra` ou depois de 2 falhas dela (a regra é a da fila)
+  const emendas = c.julgaEmendas === true
+    ? filaDe((plano ?? { entrega: '', tasks: [] }) as Plano, evs, { liberaTeto: c.liberaTeto === true, julgaEmendas: true, vivos: 0, sessao: null })
+      .filter((i) => i.tipo === 'emenda' && i.responsavel === 'dono').map((i) => itemEmenda(Number(i.id.slice(i.id.indexOf(':') + 1))))
+    : projetarEmendas(evs).abertas.map((p) => itemEmenda(p.seq));
   // GM-15 T34 (backlog T26 MINOR-1, REQ-EME-3 B; review r1 MAJOR-3 e r2 MAJOR-1): a redação da Sombra (`emenda.proposta` com `origem: sombra`) REJEITADA (por quem não é o dono) vai
   // ao dono; a Sombra não repropõe na âncora. Fonte: emenda de âncora de REQ-EME-3 B ("proposta com origem sombra rejeitada vai ao dono"), D-G10 ("não há 3ª proposta do orquestrador"),
   // emenda 15 r.10 e emenda 16 r.15. O item é do DONO e SÓ sai por decisão dele ou pelo fim da entrega: (a) ele mesmo rejeitou (`emenda.rejeitada` origem dono) ou (c) a entrega foi

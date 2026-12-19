@@ -1,0 +1,226 @@
+[
+ {
+  "nome": "T9a_turno_nao_anda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "marcarTurno(raizPrincipal(raiz), entrega);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9b_resolver_fora_da_regra_do_stop",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/stop.js",
+  "de": "['despachar', 'integrar', 'resolver']",
+  "para": "['despachar', 'integrar']",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9c_stop_diverge_no_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const acaoNoLimite = noTeto ? acaoComPercentReal() : null;",
+  "para": "const acaoNoLimite = null;",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9d_pouso_adiado_nao_vence_a_fila_no_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "'pouso_pendente', 'pouso_adiado', 'agentes vivos antes do pouso'",
+  "para": "'pouso_pendente', 'agentes vivos antes do pouso'",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9e_pouso_adiado_nao_vence_a_fila_no_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "'pouso_pendente', 'pouso_adiado', 'agentes vivos antes do pouso'",
+  "para": "'pouso_pendente', 'agentes vivos antes do pouso'",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9f_fechar_falhou_repete_o_integrar",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "motivo.startsWith('fechar_falhou') ? `fechar ${g.task}` : g.comando.texto",
+  "para": "false ? `fechar ${g.task}` : g.comando.texto",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9g_fechar_sem_conferir_o_verbo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "g.comando.verbo === 'integrar' && g.task !== null && motivo.startsWith",
+  "para": "g.task !== null && motivo.startsWith",
+  "teste": "node --experimental-strip-types --test test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9h_stop_conta_so_TIPOS_DE_PROGRESSO",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const linhas = dl.mod.linhasDeProgresso(eventos);",
+  "para": "const linhas = eventos.filter((e) => TIPOS_DE_PROGRESSO.includes(e.tipo)).length;",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9i_duvida_com_task_cala_o_resto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "p.gatilho === 'd' && !comTask.has(p.id)",
+  "para": "p.gatilho === 'd'",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9j_item_novo_depois_do_parar_nao_fala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!sombraDevia && itensDepoisDoParar.length === 0) return null;",
+  "para": "if (!sombraDevia) return null;",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9k_chave_sem_a_etapa",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/stop.js",
+  "de": "[String(i.id), String(i.etapa)]",
+  "para": "[String(i.id)]",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9l_stop_nao_aplica_a_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "acao = dfila.mod.comFila(acao, fila.itens, fila.suspender);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9m_resolver_ignora_pouso_pendente",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/stop.js",
+  "de": "if (contexto.pendente === true) return { tipo: 'aviso', motivo: 'pouso_pendente' };",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9o_adiado_nao_vira_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "(adiado || soAceito) && nucleo.tipo === 'pousar'",
+  "para": "soAceito && nucleo.tipo === 'pousar'",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9p_limite_sem_acaoDoContexto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return loopMjs.acaoDoContexto(baseParada ? nucleo : doPouso, ctxSessao, semTeto);",
+  "para": "return baseParada ? nucleo : doPouso;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-igual-ao-proxima-base-alta|stop-fluxo-real-base-alta\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9q_base_alta_no_limite_sem_a_regra_de_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const baseParada = ctxSessao.baseAlta?.situacao === 'parar' && loopMjs.baseNoLimite(ctxSessao.baseAlta);\n      return",
+  "para": "const baseParada = false;\n      return",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9r_pousar_sem_aviso_de_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "(acao.tipo === 'pousar' || (acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')))) {\n    return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto",
+  "para": "(acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor'))) {\n    return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9s_decidido_nao_vale_para_pousar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const semRevisor = acao.tipo === 'pousar' || (acao.tipo === 'despachar'",
+  "para": "const semRevisor = (acao.tipo === 'despachar'",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9t_base_alta_no_limite_sem_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (acao.tipo === 'parar' && acao.motivo === 'contexto_base_alto') return await avisoBaseAlta();",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-igual-ao-proxima-base-alta|stop-fluxo-real-base-alta\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9u_fila_do_dono_bloqueia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const doOrquestrador = (i) => i?.tipo !== 'mensagem' && (i?.responsavel === 'orquestrador' || i?.responsavel === 'sombra');",
+  "para": "const doOrquestrador = (i) => i?.tipo !== 'mensagem';",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9n_resolver_no_limite_espera_o_pouso",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/stop.js",
+  "de": "acao.tipo !== 'integrar' && acao.tipo !== 'resolver' && !comRevisor",
+  "para": "acao.tipo !== 'integrar' && !comRevisor",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9v_ordem_do_parar_pela_lista_crua",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const iParar = ord.eventos.map((e) => e.tipo).lastIndexOf('loop.parar');",
+  "para": "const iParar = eventos.map((e) => e.tipo).lastIndexOf('loop.parar');",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9w_abertos_depois_pela_lista_crua",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const abertosDepois = new Set(ord.eventos.slice(iParar + 1)",
+  "para": "const abertosDepois = new Set(eventos.slice(iParar + 1)",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9x_acao_anterior_ao_parar_volta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "posParar = !sombraDevia;",
+  "para": "posParar = false;",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9y_fila_que_lanca_vira_fila_vazia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);",
+  "para": "fila = { itens: [], suspender: false };",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9z_conta_no_limite_que_lanca_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (falhaLimite !== null) return falhaLimite;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9A_retomar_de_junto_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "acao.junto?.tipo === 'retomar' &&",
+  "para": "false &&",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9B_item_novo_do_dono_volta_depois_do_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return null;",
+  "para": "if (novos.length === 0) return null;",
+  "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

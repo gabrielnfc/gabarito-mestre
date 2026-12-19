@@ -28,6 +28,7 @@ import { append, dirEntrega, lerEstrito, padraoDeRecusa } from '../dist/diario.j
 import { encerramentoDe, idDaBranch, podeEncerrar } from '../dist/trilha.js';
 import { validarPlano } from '../dist/plano.js';
 import { ehViradaDePreVersao, preVersoesDe, temOnboarding, versaoAlvo } from '../dist/guarda.js';
+import { podeTrabalhar } from '../dist/vaga.js';
 import { idPadraoDe, lerBaseDaEntrega } from '../lib/config.mjs';
 import { lerConfigEntrega, resolverBaseEntrega } from '../dist/entrega.js';
 import { contexto } from './loop.mjs';
@@ -268,6 +269,9 @@ function gravarEstadoGh(raiz, chave, gh, emMs) {
   }
 }
 
+/** A cópia da vaga não mede: nada lido do repositório, nada gravado. O texto não cita token nem caminho de estado. */
+const recusaSemPosse = () => ({ ok: false, gravados: [], falhas: ['sessao_sem_posse'], avisos: ['sessão de vaga sem posse: o painel só lê; nada foi medido nem gravado'] });
+
 /**
  * Mede e grava. `opcoes`: `rodar(cmd, args, {cwd, timeoutMs})` (padrão `spawnSync`), `agentes` (objeto do stdin do mod, ou `true` para ler o stdin;
  * ausente ⇒ nada de agente e nada de sessão), `sessao` (substitui o `session_id`), `timeoutMs` (padrão 5000), `agora` (ms), `stdin` (função).
@@ -285,6 +289,10 @@ export function medir(cwd, opcoes = {}) {
   try {
     const lida = entradaDoMod(opcoes.agentes, opcoes.stdin);
     if (!lida.ok) { falhas.push(lida.motivo); return fim(); }
+    // GM-31 T11 (REQ-SES-1): sessão de vaga sem posse (a cópia) não grava; a regra é a de `podeTrabalhar` (a tabela de identidade de `vaga.ts`, a mesma da guarda, do Stop e da ponte).
+    // Quem chama é o mod: o `CLAUDE_PID` não chega ao filho dele (M2-B), então a identidade sai do ancestral `claude` mais próximo. Sem token (sem vaga) devolve `true` sem tocar o disco.
+    // Vem depois de ler o stdin (o mod escreve nele) e antes de qualquer leitura de repositório ou escrita.
+    if (!podeTrabalhar(process.env)) return recusaSemPosse();
     const sessao = sessaoDe(lida.entrada, opcoes);
     if (sessao === null) { falhas.push('sem_sessao'); return fim(); }
     if (!SESSAO_RE.test(sessao)) { falhas.push('sessao_invalida'); return fim(); }

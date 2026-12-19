@@ -114,8 +114,8 @@ const INSTRUCAO =
 
 /**
  * Brief só com o que a Sombra pode usar: pergunta, âncora, caminho da spec (`e.spec` é o caminho, não o texto), trechos, emendas
- * aprovadas logo depois do trecho do REQ e a instrução fixa. Da task entram só `id`, `titulo` (quando há), `deps`, `arquivos` e `reqs`: nenhum campo
- * livre (`mutacoes`, `teste_afetado`) e nunca transcript, diff da task nem hipótese.
+ * aprovadas logo depois do trecho do REQ e a instrução fixa. Da task entram só `id`, `titulo` (quando há), `deps`, `arquivos`, `reqs`, e (GM-31 T8, quando há)
+ * `descricao` e `aceite`: nenhum campo livre (`mutacoes`, `teste_afetado`) e nunca transcript, diff da task nem hipótese.
  */
 export function montarBrief(e: {
   pergunta: string; ancora: string; spec: string; trechos: { req: string; texto: string }[];
@@ -125,7 +125,10 @@ export function montarBrief(e: {
   if (e.task !== undefined) {
     const t = e.task;
     partes.push('', '## Task do plano', '', `- id: ${t.id}`, ...(t.titulo !== undefined ? [`- titulo: ${t.titulo}`] : []), `- deps: ${t.deps.length > 0 ? t.deps.join(', ') : '(nenhuma)'}`,
-      `- arquivos: ${t.arquivos.length > 0 ? t.arquivos.join(', ') : '(nenhum)'}`, `- reqs: ${(t.reqs ?? []).length > 0 ? (t.reqs ?? []).join(', ') : '(nenhum)'}`);
+      `- arquivos: ${t.arquivos.length > 0 ? t.arquivos.join(', ') : '(nenhum)'}`, `- reqs: ${(t.reqs ?? []).length > 0 ? (t.reqs ?? []).join(', ') : '(nenhum)'}`,
+      ...(t.descricao !== undefined ? [`- descricao: ${t.descricao}`] : []),
+      ...(t.aceite ?? []).map((a) => `- aceite: ${a}`),
+    );
   }
   const emendaDe = (req: string): string[] => e.emendas.filter((m) => m.req === req).flatMap((m) => ['', `### Emenda aprovada #${m.proposta_seq} (${m.req})`, '', m.diff.trim()]);
   const reqsComTrecho = new Set(e.trechos.map((t) => t.req));

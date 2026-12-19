@@ -1,0 +1,58 @@
+[
+ {
+  "nome": "T13a_skill_para_o_resto_na_fila",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "no mesmo turno, siga `junto`",
+  "para": "depois de todos, rode `proxima`",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13b_skill_digita_em_terminal",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "Nunca digite em terminal de outra sessão.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13c_camadas_discordam",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "if (dec.fora_da_regra === true) return 'dono';",
+  "para": "if (dec.fora_da_regra === true) return null;",
+  "teste": "node --experimental-strip-types --test test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13d_versao_antiga",
+  "arquivo": "plugins/gabarito-mestre/gates/package.json",
+  "de": "\"version\": \"2.7.2\"",
+  "para": "\"version\": \"2.7.1\"",
+  "teste": "node --experimental-strip-types --test test/package.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13e_anexo_dono_no_lote",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "Item de `responsavel: dono` não é seu e só sai por resposta do dono. Dúvida e operação do dono não vêm em `itens[]` nem no `lote`: aparecem em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`.",
+  "para": "Item de `responsavel: dono` não é seu: ele aparece no `lote` e só sai por resposta do dono.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fila-item-do-dono test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13f_changelog_dono_no_lote",
+  "arquivo": "CHANGELOG.md",
+  "de": "Dúvida e operação do dono aparecem em `loop.mjs fila listar` e no painel, não no `lote` (`esperar` com motivo `fila` quer dizer isso); teto e emenda do dono saem também no `lote`.",
+  "para": "Item do dono vai ao `lote`.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fila-item-do-dono test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13g_novos_tipos_viram_task_fora",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "'task.fora', 'task.bloqueada'];",
+  "para": "'task.fora', 'task.bloqueada', 'operacao.falhou', 'subagent.contexto'];",
+  "teste": "node --experimental-strip-types --test test/fumaca-gm31.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

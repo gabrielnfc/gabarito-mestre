@@ -13,6 +13,8 @@ import { PAPEL_EXECUTIVO } from '../src/painel-executivo.ts';
 import { orcamentoDe } from '../src/orcamento.ts';
 import { renderBlocos, renderEsquadrao } from '../src/painel-esquadrao.ts';
 import { linhaTecnica } from '../src/origem.ts';
+import { filaDe } from '../src/fila.ts';
+import { linhasDaFaixa } from '../../mod/painel.mjs';
 import { colunas } from '../src/painel-largura.ts';
 import type { FatosTrilha } from '../src/trilha.ts';
 import type { AgenteVivo, EntradaPainel, EstadoPainel, Evento, MotivoParar, OpcoesRender, Plano, TipoEvento } from '../src/tipos.ts';
@@ -1544,4 +1546,325 @@ test('agora-nao-e-lote-na-pergunta (r.14, r.16): a pergunta aberta ganha "agora 
     '1 aprovar (recomendado)=/gabarito-mestre:responder s1:1 1', '2 rejeitar=/gabarito-mestre:responder s1:1 2',
     'agora não=/gabarito-mestre:responder s1:1 agora', 'aprovar recomendadas (2)=/gabarito-mestre:responder lote',
   ]);
+});
+
+// ---- GM-31 T11 (REQ-FIL-1): as duas filas no painel; a pergunta do dono com idade e motivo. Mutações: test/mutacoes/gm31-t11.json (T11a a T11c). ----
+/** A fila que o CLI passa ao painel (`filaDaRaiz`): o núcleo real sobre o mesmo diário, nunca itens montados à mão. */
+const filaDoDiario = (itens: Item[], c: Record<string, unknown> = {}) => filaDe(P(...IDS), D(itens), { liberaTeto: false, julgaEmendas: false, vivos: 0, sessao: null, ...c });
+const projComFila = (itens: Item[], extra: Partial<Entrada> = {}, c: Record<string, unknown> = {}): EstadoPainel => proj(P(...IDS), itens, { fila: filaDoDiario(itens, c), ...extra } as Partial<Entrada>);
+const duvidaAberta = (t: number, texto: string, categoria: string, opcoes: string[] = ['sim', 'não'], task?: string) => e(t, 'duvida.aberta', { texto, categoria, opcoes, ...(task === undefined ? {} : { task }) });
+const LINHA_FILA = /^fila do orquestrador: (\d+) · só você decide: (\d+)$/m;
+const linhaFila = (s: EstadoPainel): string | null => texto(s).match(LINHA_FILA)?.[0] ?? null;
+const EMENDA = e(5, 'emenda.proposta', { req: 'REQ-DEP-1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', arquivos: ['docs/x.md'] }, 'emendas');
+
+test('painel-fila-contagens (REQ-FIL-1): N = itens da Sombra e do orquestrador; M = itens do "depende de você" mais perguntas abertas; a linha só com soma > 0', () => {
+  const itens = [
+    duvidaAberta(1, 'qual biblioteca de datas?', 'tecnica', ['a', 'b'], 'T3'), // da Sombra
+    e(2, 'operacao.falhou', { comando: 'loop.mjs integrar T2', motivo: 'conflito', task: 'T2' }), // do orquestrador
+    duvidaAberta(3, 'pagar o plano maior?', 'custo'), // do dono: pergunta aberta
+    EMENDA, // do dono: item do depende
+  ];
+  const s = projComFila(itens);
+  assert.deepEqual((s as unknown as { fila: unknown }).fila, { orquestrador: 2, dono: 2 });
+  assert.equal(linhaFila(s), 'fila do orquestrador: 2 · só você decide: 2');
+  assert.match(texto(s), /decidir a emenda 1/, 'a emenda é item do "depende de você"');
+  assert.equal(s.pergunta?.texto, 'pagar o plano maior?');
+  // só o orquestrador com trabalho: a linha aparece com M = 0
+  const soOrq = projComFila([e(2, 'operacao.falhou', { comando: 'loop.mjs integrar T2', motivo: 'conflito', task: 'T2' })]);
+  assert.equal(linhaFila(soOrq), 'fila do orquestrador: 1 · só você decide: 0');
+  // só o dono: N = 0 e a linha aparece
+  const soDono = projComFila([duvidaAberta(3, 'pagar o plano maior?', 'custo')]);
+  assert.equal(linhaFila(soDono), 'fila do orquestrador: 0 · só você decide: 1');
+  // nada nas duas: sem linha e sem o campo
+  const nada = projComFila([]);
+  assert.equal(linhaFila(nada), null);
+  assert.equal(Object.hasOwn(nada, 'fila'), false, 'soma 0: o estado não leva o campo');
+  // o preset executivo desenha a mesma linha
+  assert.match(linhas(s, { preset: 'executivo' }).join('\n'), LINHA_FILA);
+  assert.equal(linhas(s, { preset: 'executivo' }).filter((l) => LINHA_FILA.test(l)).length, 1);
+});
+
+test('painel-fila-contagens: o item que está no "depende de você" e também é pergunta aberta conta 1 vez em M', () => {
+  const itens = [EMENDA, nota(6, 'duvida', 'Emenda 1: aprovar a mudança?', { opcoes: ['aprovar (recomendado)', 'rejeitar'] }, 's1', 'orquestrador')];
+  const s = proj(P(...IDS), itens, { fila: filaDoDiario(itens) } as Partial<Entrada>);
+  assert.match(s.depende.map((i) => i.motivo).join('|'), /decidir a emenda 1/, 'está no depende');
+  assert.equal(s.pergunta?.texto, 'Emenda 1: aprovar a mudança?', 'e é pergunta aberta');
+  assert.equal(linhaFila(s), 'fila do orquestrador: 0 · só você decide: 1', 'o mesmo item, 1 vez');
+  // pergunta e item de outra emenda são 2 itens
+  const outra = [EMENDA, nota(6, 'duvida', 'Emenda 2: aprovar a mudança?', { opcoes: ['aprovar', 'rejeitar'] }, 's1', 'orquestrador')];
+  assert.equal(linhaFila(proj(P(...IDS), outra, { fila: filaDoDiario(outra) } as Partial<Entrada>)), 'fila do orquestrador: 0 · só você decide: 2');
+  // o PAROU não é "item do dono": com ele e sem mais nada, M conta só o que o topo conta
+  const comParar = [...ciclo('T1', 1), ...noTeto('T2', 10), e(30, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' })];
+  const parado = proj(P(...IDS), comParar, { fila: filaDoDiario(comParar) } as Partial<Entrada>);
+  assert.equal(filaDoDiario(comParar).length, 1, 'o teto é item do dono da fila');
+  assert.notEqual(parado.parar, null);
+  assert.equal(linhaFila(parado), null, 'o PAROU já traz o item: não conta em M');
+});
+
+test('painel-item-do-dono-com-idade: a pergunta mostra as opções, o "(recomendado)" e a idade (relógio relativo ao evento)', () => {
+  const itens = [duvidaAberta(60, 'pagar o plano maior?', 'custo', ['sim (recomendado)', 'não'])];
+  const desde = Date.parse(iso(60));
+  const em = (ms: number) => projComFila(itens, { agoraMs: desde + ms });
+  const h2 = em(2 * 3_600_000 + 59_000);
+  assert.equal((h2.pergunta as unknown as { idade: string }).idade, 'há 2 h');
+  assert.match(texto(h2), /^ {2}pagar o plano maior\? · 1 sim \(recomendado\) · 2 não \(há 2 h\)$/m);
+  assert.equal((em(45 * 60_000).pergunta as unknown as { idade: string }).idade, 'há 45 min');
+  assert.equal((em(3 * 86_400_000 + 5 * 3_600_000).pergunta as unknown as { idade: string }).idade, 'há 3 d');
+  assert.equal((em(30_000).pergunta as unknown as { idade: string }).idade, 'há menos de 1 min');
+  assert.equal((em(-5 * 60_000).pergunta as unknown as { idade: string }).idade, 'há menos de 1 min', 'relógio atrás do evento nunca fica negativo');
+  assert.match(texto(em(45 * 60_000)), /2 não \(há 45 min\)$/m);
+  // pergunta que não vem da fila não tem `desde`: sem idade, sem parênteses
+  const velha = proj(P(...IDS), [nota(1, 'duvida', 'qual caminho seguir?', { opcoes: ['este', 'aquele'] })]);
+  assert.equal(Object.hasOwn(velha.pergunta as object, 'idade'), false);
+  assert.match(texto(velha), /^ {2}qual caminho seguir\? · 1 este · 2 aquele$/m);
+});
+
+test('painel-fora-da-regra-mostra-motivo: o item que a Sombra devolveu mostra por que é do dono; os outros motivos não escrevem nada a mais', () => {
+  const H1 = 'a'.repeat(64);
+  const H2 = 'b'.repeat(64);
+  const consulta = (t: number, h: string) => e(t, 'fila.consultada', { item: 's1:1', pergunta_hash: h });
+  const fora = [duvidaAberta(1, 'qual o limite?', 'tecnica', ['10', '20'], 'T3'), consulta(2, H1),
+    e(3, 'decisao.sombra', { pergunta_hash: H1, task: 'T3', resposta: 'a spec não diz', arquivo: 'sombra.md', pergunta_enviesada: false, fora_da_regra: true })];
+  const s = projComFila(fora, { agoraMs: Date.parse(iso(1)) + 2 * 3_600_000 }); // a idade é a da dúvida (t = 1), não a da decisão
+  assert.equal((s.pergunta as unknown as { motivo: string }).motivo, 'fora_da_regra');
+  assert.match(texto(s), /^ {2}qual o limite\? · 1 10 · 2 20 \(há 2 h · a Sombra não achou a regra na spec\)$/m);
+  assert.equal(linhaFila(s), 'fila do orquestrador: 0 · só você decide: 1');
+  const falhou = [duvidaAberta(1, 'qual o limite?', 'tecnica', ['10', '20'], 'T3'), consulta(2, H1), e(3, 'sombra.falhou', { pergunta_hash: H1, motivo: 'sem resposta' }), consulta(4, H2), e(5, 'sombra.falhou', { pergunta_hash: H2, motivo: 'sem resposta' })];
+  const f = projComFila(falhou, { agoraMs: Date.parse(iso(1)) + 10 * 60_000 }); // idem: a dúvida, não a última falha
+  assert.match(texto(f), /^ {2}qual o limite\? · 1 10 · 2 20 \(há 10 min · a Sombra não respondeu 2 vezes\)$/m);
+  // categoria do dono e operação que a Sombra não destravou: idade, sem frase da Sombra
+  const custo = projComFila([duvidaAberta(1, 'pagar?', 'custo')], { agoraMs: Date.parse(iso(1)) + 3_600_000 });
+  assert.match(texto(custo), /^ {2}pagar\? · 1 sim · 2 não \(há 1 h\)$/m);
+  assert.doesNotMatch(texto(custo), /Sombra/);
+});
+
+test('painel-sombra-decide-nao-conta-no-dono: o que a Sombra ainda decide conta na fila do orquestrador e nunca em "só você decide"', () => {
+  // dúvida técnica com a Sombra, teto com `libera_teto` ligada (a Sombra decide) e emenda com `julga_emendas` ligada
+  const itens = [duvidaAberta(1, 'qual biblioteca?', 'tecnica', ['a', 'b'], 'T3'), ...noTeto('T5', 10), EMENDA];
+  const configLote = { liberaTeto: true, julgaEmendas: true, autonomiaEntrega: true, base: 'main' }; // a do CLI: a Sombra decide o teto e a emenda
+  const s = projComFila(itens, { configLote } as Partial<Entrada>, { liberaTeto: true, julgaEmendas: true });
+  const fila = filaDoDiario(itens, { liberaTeto: true, julgaEmendas: true });
+  assert.deepEqual(fila.map((i) => i.responsavel).sort(), ['sombra', 'sombra', 'sombra'], 'a fila real: as 3 são da Sombra');
+  assert.equal(s.pergunta, null, 'a dúvida técnica não aparece ao dono');
+  assert.deepEqual((s as unknown as { fila: unknown }).fila, { orquestrador: 3, dono: 0 });
+  assert.equal(linhaFila(s), 'fila do orquestrador: 3 · só você decide: 0');
+});
+
+test('painel-sem-fila-igual: sem fila (ausente, vazia, torta) o estado e o desenho são os de antes, linha por linha', () => {
+  const itens = [...ciclo('T1', 1), nota(20, 'duvida', 'qual caminho seguir?', { opcoes: ['este', 'aquele'] })];
+  const sem = proj(P(...IDS), itens);
+  for (const fila of [[], null, 'torta', [null, 7, {}], [{ responsavel: 'ninguem' }]]) {
+    const com = proj(P(...IDS), itens, { fila } as unknown as Partial<Entrada>);
+    assert.deepEqual(com, sem, `fila ${JSON.stringify(fila)}`);
+    assert.deepEqual(cru(com), cru(sem));
+    assert.deepEqual(cru(com, { preset: 'executivo' }), cru(sem, { preset: 'executivo' }));
+  }
+  assert.doesNotMatch(texto(sem), /fila do orquestrador/);
+  assert.equal(Object.hasOwn(sem.pergunta as object, 'idade'), false, 'a pergunta sem `desde` não leva idade');
+});
+
+// ---- GM-31 T11 r1 (REQ-FIL-1, REQ-DEP-1 da GM-14): a linha das filas só informa; M não mente com PAROU; a dedução olha só a nota antiga. Mutações: T11j a T11p ----
+const OPERACAO = e(2, 'operacao.falhou', { comando: 'loop.mjs integrar T2', motivo: 'conflito', task: 'T2' });
+const eLinhaFila = (l: string): boolean => /fila do orquestrador:/.test(l);
+const semOCampo = (s: EstadoPainel): EstadoPainel => { const c = { ...(s as object) } as Record<string, unknown>; delete c.fila; return c as unknown as EstadoPainel; };
+const doMod = (s: EstadoPainel, h: number, maxRows = 7): string[] => linhasDaFaixa(s, {}, { largura: 120, h, maxRows }).map((l: Array<{ texto: string }>) => l.map((x) => x.texto).join(''));
+// a operação é da T3: eventos posteriores da mesma task (os da T2 no teto) provariam a da T2 e a tirariam da fila
+const OPERACAO_T3 = e(31, 'operacao.falhou', { comando: 'loop.mjs integrar T3', motivo: 'conflito', task: 'T3' });
+const COM_PAROU = [...ciclo('T1', 1), ...noTeto('T2', 10), e(30, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' }), OPERACAO_T3];
+/** Os dois casos do review: 2 itens do dono com a fila, e só o PAROU com 1 operação na fila. */
+const casosDaLinha = (): Array<[string, EstadoPainel]> => [
+  ['2 itens', projComFila([duvidaAberta(3, 'pagar o plano maior?', 'custo'), EMENDA, OPERACAO])],
+  ['só PAROU', proj(P(...IDS), COM_PAROU, { fila: filaDoDiario(COM_PAROU) } as Partial<Entrada>)],
+];
+
+test('painel-fila-so-informa (REQ-DEP-1): cortada pela altura a linha não soma em (+N), não tira cabeçalho nem PLANO; fora ela, a saída é a de antes (alturas 1 a 4, os dois presets)', () => {
+  for (const [nome, s] of casosDaLinha()) {
+    assert.ok(cru(s).some(eLinhaFila), `${nome}: sem corte a linha aparece`);
+    assert.ok(cru(s, { preset: 'executivo' }).some(eLinhaFila), `${nome}: no executivo também`);
+    const sem = semOCampo(s);
+    for (const preset of ['esquadrao', 'executivo'] as const) for (const chave of ['altura', 'orcamento'] as const) for (let h = 1; h <= 4; h++) {
+      const com = cru(s, { preset, [chave]: h });
+      const antes = cru(sem, { preset, [chave]: h });
+      assert.deepEqual(com.filter((l) => !eLinhaFila(l)), antes, `${nome} ${preset} ${chave}=${h}`);
+      assert.ok(com.length <= h, `${nome} ${preset} ${chave}=${h}: nunca passa do orçamento`);
+    }
+  }
+});
+
+test('painel-fila-so-informa: no mod (linhasDaFaixa, h 10 e 16) a saída fora a linha é a de antes; com altura de sobra a linha chega ao mod', () => {
+  for (const [nome, s] of casosDaLinha()) {
+    for (const h of [10, 16]) assert.deepEqual(doMod(s, h).filter((l) => !eLinhaFila(l)), doMod(semOCampo(s), h), `${nome} mod h=${h}`);
+    assert.ok(doMod(s, 200, 20).some(eLinhaFila), `${nome}: o mod desenha a linha quando cabe`);
+  }
+});
+
+test('painel-fila-com-parou: com o PAROU na tela e M = 0 a linha diz só a fila do orquestrador; a conta de M não muda e sem o PAROU o 0 não é mentira', () => {
+  const comParar = proj(P(...IDS), COM_PAROU, { fila: filaDoDiario(COM_PAROU) } as Partial<Entrada>);
+  assert.notEqual(comParar.parar, null);
+  assert.deepEqual((comParar as unknown as { fila: unknown }).fila, { orquestrador: 1, dono: 0 }, 'a conta de M é a de antes');
+  for (const preset of ['esquadrao', 'executivo'] as const) {
+    const t = texto(comParar, { preset });
+    assert.match(t, /^fila do orquestrador: 1$/m, preset);
+    assert.doesNotMatch(t, /só você decide/, preset);
+  }
+  // com M > 0 as duas contagens aparecem, ainda com o PAROU
+  const maisUm = [...COM_PAROU, duvidaAberta(40, 'pagar o plano maior?', 'custo')];
+  const dono = proj(P(...IDS), maisUm, { fila: filaDoDiario(maisUm) } as Partial<Entrada>);
+  assert.notEqual(dono.parar, null);
+  assert.equal(linhaFila(dono), 'fila do orquestrador: 1 · só você decide: 1');
+  // a mesma T2 no teto sem o PAROU: o teto é item do dono e M = 1
+  const semParar = [...ciclo('T1', 1), ...noTeto('T2', 10), OPERACAO_T3];
+  const livre = proj(P(...IDS), semParar, { fila: filaDoDiario(semParar) } as Partial<Entrada>);
+  assert.equal(livre.parar, null);
+  assert.equal(linhaFila(livre), 'fila do orquestrador: 1 · só você decide: 1');
+});
+
+test('painel-fila-dedup-so-da-nota-antiga: a dúvida da fila que começa com "Emenda 1" e a emenda 1 são 2 itens do dono; a nota antiga com o mesmo texto é 1', () => {
+  const custo = [EMENDA, duvidaAberta(6, 'Emenda 1 vai custar mais: pagar?', 'custo')];
+  const s = proj(P(...IDS), custo, { fila: filaDoDiario(custo) } as Partial<Entrada>);
+  assert.match(s.depende.map((i) => i.motivo).join('|'), /decidir a emenda 1/);
+  assert.equal(s.pergunta?.texto, 'Emenda 1 vai custar mais: pagar?');
+  assert.equal(linhaFila(s), 'fila do orquestrador: 0 · só você decide: 2');
+  // a nota antiga (sem `desde`) com a fila de outro item: continua contada 1 vez
+  const velha = [EMENDA, nota(6, 'duvida', 'Emenda 1: aprovar a mudança?', { opcoes: ['aprovar', 'rejeitar'] }, 's1', 'orquestrador'), OPERACAO];
+  assert.equal(linhaFila(proj(P(...IDS), velha, { fila: filaDoDiario(velha) } as Partial<Entrada>)), 'fila do orquestrador: 1 · só você decide: 1');
+});
+
+test('painel-fila-entrega-encerrada: com a entrega encerrada e item na fila o estado não leva a fila e o desenho não tem a linha', () => {
+  const itens = [...ciclo('T1', 1), OPERACAO];
+  const aberta = proj(P(...IDS), itens, { fila: filaDoDiario(itens) } as Partial<Entrada>);
+  assert.equal(linhaFila(aberta), 'fila do orquestrador: 1 · só você decide: 0', 'controle: aberta, a linha existe');
+  const encerrada = proj(P(...IDS), itens, { fila: filaDoDiario(itens), entregue: { id: 'GM-14', versao: null }, proxima: { tipo: 'nenhuma', texto: 'nenhuma próxima anotada', acoes: [] } } as unknown as Partial<Entrada>);
+  assert.equal(Object.hasOwn(encerrada, 'fila'), false);
+  assert.doesNotMatch(cru(encerrada).join('\n'), /fila do orquestrador/);
+});
+
+test('painel-fila-situacao-fora-de-m: a linha `depende de você: ? (não consegui ler ...)` é situação, não item do dono: não entra em M', () => {
+  const itens = [OPERACAO];
+  const s = proj(P(...IDS), itens, { fila: filaDoDiario(itens), fontesFalhas: ['o GitHub'] } as Partial<Entrada>);
+  assert.match(s.depende.map((i) => i.motivo).join('|'), /depende de você: \? \(não consegui ler o GitHub\)/, 'a linha de situação está no depende');
+  assert.deepEqual((s as unknown as { fila: unknown }).fila, { orquestrador: 1, dono: 0 });
+  assert.equal(linhaFila(s), 'fila do orquestrador: 1 · só você decide: 0');
+});
+
+// ---- GM-31 T11 r2 (REQ-FIL-1, REQ-GLB-1 da GM-14:47): a linha das filas cede ao que é dos blocos 1 a 4 e à reserva da decisão da Sombra; só tira lugar do RECENTE e dos detalhes. Mutações: T11t a T11w ----
+/** Um cenário: o estado SEM o campo `fila` e o COM; `parar`/`atencao`/decisão dizem o que a saída sem corte tem de trazer (a prova não passa vazia). */
+type Cenario = { nome: string; sem: EstadoPainel; com: EstadoPainel; parar: boolean; atencao: boolean; decisao: boolean; vivos: number };
+const PAROU_DO_PAINEL = { motivo: 'teto_rodadas', texto: 'teto de rodadas de review em T2', acoes: [], hora: iso(30), chave: 'k', emVoo: [], alteracoes: 0 };
+const cenario = (nome: string, o: { n: number; itens: Item[]; parar: boolean; atencao: boolean; dono: boolean; fila: number }): Cenario => {
+  let s = roteiro(o.n, o.itens);
+  if (!o.dono) s = { ...s, depende: [] } as EstadoPainel;
+  if (o.parar) s = { ...s, parar: PAROU_DO_PAINEL } as EstadoPainel;
+  if (o.atencao) s = { ...s, atencao: ['task em voo sem agente'] } as EstadoPainel;
+  return { nome, sem: s, com: { ...s, fila: { orquestrador: o.fila, dono: 0 } } as EstadoPainel, parar: o.parar, atencao: o.atencao, decisao: o.itens.some((x) => x.tipo === 'decisao.sombra'), vivos: o.n };
+};
+const MAIS_NOVOS = [e(55, 'loop.pausa', { estado: 'pausado' })];
+const CENARIOS: Cenario[] = [
+  cenario('tudo junto, 1 na fila', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: true, dono: true, fila: 1 }),
+  cenario('tudo junto, 2 na fila', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: true, dono: true, fila: 2 }),
+  cenario('só PAROU', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: true, dono: false, fila: 1 }),
+  cenario('só itens do dono', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: false, atencao: true, dono: true, fila: 1 }),
+  cenario('sem decisão da Sombra', { n: 2, itens: [...MAIS_NOVOS], parar: true, atencao: true, dono: true, fila: 1 }),
+  cenario('sem ATENÇÃO', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: false, dono: true, fila: 1 }),
+  cenario('a decisão é a única linha do RECENTE a sobrar', { n: 2, itens: [DEC(50, 'seguir com a T3')], parar: false, atencao: true, dono: true, fila: 1 }),
+];
+const LARGURAS = [40, 80, 120];
+type Via = { nome: string; roda: (s: EstadoPainel, n: number) => string[] };
+/** As vias: os 2 presets do render (orçamento direto) e o mod (`linhasDaFaixa`; h e maxRows que dão o orçamento N, conferido por `orcamentoDe`). */
+const vias = (largura: number): Via[] => [
+  { nome: `esquadrao ${largura}`, roda: (s, n) => cru(s, { preset: 'esquadrao', largura, orcamento: n, local: 'acima' }) },
+  { nome: `executivo ${largura}`, roda: (s, n) => cru(s, { preset: 'executivo', largura, orcamento: n, local: 'acima' }) },
+];
+const viaMod: Via = {
+  nome: 'mod 120',
+  roda: (s, n) => {
+    const h = 2 * (n + 5) + (n % 2); // orcamentoDe(h, 99) = n
+    assert.equal(orcamentoDe(h, 99), n, 'premissa: h e maxRows dão o orçamento pedido');
+    return doMod(s, h, 99);
+  },
+};
+const maisN = (xs: string[]): string[] => xs.flatMap((x) => x.match(/\(\+\d+\)/g) ?? []);
+const temDecisao = (xs: string[]): boolean => xs.some((x) => /decidiu:/.test(x));
+const temAtencao = (xs: string[]): boolean => xs.some((x) => /voo sem agente/.test(x));
+const nVivos = (xs: string[]): number => xs.filter((x) => /^[├└]─ ● \S+ +T\d /.test(x)).length;
+/** As linhas da fila (1, ou 2 quando quebra): as que a saída COM traz e a SEM não, sem corte. */
+const daFila = (via: Via, c: Cenario, folga: number): Set<string> => { const sem = via.roda(c.sem, folga); return new Set(via.roda(c.com, folga).filter((x) => !sem.includes(x))); };
+
+for (const c of CENARIOS) for (const largura of LARGURAS) test(`painel-fila-cede-aos-blocos-1-a-4 (REQ-GLB-1) [${c.nome} · ${largura} colunas]: P1 a P4 e P6 em todo orçamento, nos 2 presets`, () => {
+  for (const via of vias(largura)) {
+    const sempre = via.roda(c.sem, 300);
+    const fila = daFila(via, c, 300);
+    assert.ok(fila.size >= 1 && fila.size <= 2, `${via.nome}: a linha das filas tem 1 ou 2 linhas`);
+    // premissa: sem corte o cenário tem mesmo a decisão, o ATENÇÃO e os 2 vivos (a prova não passa vazia); a 40 colunas a árvore e o texto cortam, então só o que não depende da largura
+    if (largura >= 80) {
+      assert.equal(temDecisao(sempre), c.decisao, `${via.nome}: premissa da decisão`);
+      assert.equal(nVivos(sempre), c.vivos, `${via.nome}: premissa dos 2 vivos`);
+      assert.equal(temAtencao(sempre), c.atencao, `${via.nome}: premissa do ATENÇÃO`);
+    }
+    assert.ok(via.roda(c.com, 300).some(eLinhaFila), `${via.nome}: premissa: sem corte a linha das filas aparece`);
+    for (let n = 1; n <= sempre.length + 1; n++) {
+      const rotulo = `${c.nome} ${via.nome} N=${n}`;
+      const sem = via.roda(c.sem, n);
+      const com = via.roda(c.com, n);
+      const k = com.filter((x) => fila.has(x)).length;
+      assert.ok(com.length <= n, `${rotulo}: P1 passou do orçamento: ${com.join('|')}`);
+      if (k === 0) assert.deepEqual(com, sem, `${rotulo}: P2 sem a linha a saída é a de sem fila`);
+      else assert.deepEqual(com.filter((x) => !fila.has(x)).map(norm), via.roda(c.sem, n - k).map(norm), `${rotulo}: P3 tirada a linha, a saída é a de sem fila em N-${k}`);
+      for (const x of sem.filter((l) => !SEP.test(l) && (prioDe(l) <= 4 || /decidiu:/.test(l)))) assert.ok(tem(com, x) || com.map(norm).includes(norm(x)) || com.some((y) => semRotulo(y) === semRotulo(x)), `${rotulo}: P4 "${x}" saiu por causa da linha das filas: ${com.join('|')}`);
+      assert.deepEqual(maisN(com), maisN(sem), `${rotulo}: P6 o (+N) é o mesmo`);
+    }
+  }
+});
+
+for (const c of CENARIOS) test(`painel-fila-cede-aos-blocos-1-a-4 [${c.nome} · mod]: as mesmas propriedades em linhasDaFaixa (orçamento de orcamentoDe)`, () => {
+  const sempre = viaMod.roda(c.sem, 40);
+  assert.ok(viaMod.roda(c.com, 40).some(eLinhaFila), 'premissa: com altura de sobra o mod desenha a linha');
+  assert.equal(temDecisao(sempre), c.decisao, 'premissa da decisão');
+  assert.equal(temAtencao(sempre), c.atencao, 'premissa do ATENÇÃO');
+  const fila = daFila(viaMod, c, 40);
+  assert.ok(fila.size >= 1, 'a linha das filas no mod');
+  for (let n = 1; n <= sempre.length + 1; n++) {
+    const rotulo = `${c.nome} mod N=${n}`;
+    const sem = viaMod.roda(c.sem, n);
+    const com = viaMod.roda(c.com, n);
+    const k = com.filter((x) => fila.has(x)).length;
+    assert.ok(com.length <= n, `${rotulo}: P1`);
+    if (k === 0) assert.deepEqual(com, sem, `${rotulo}: P2`);
+    else assert.deepEqual(com.filter((x) => !fila.has(x)).map(norm), viaMod.roda(c.sem, n - k).map(norm), `${rotulo}: P3 em N-${k}`);
+    for (const x of sem.filter((l) => !SEP.test(l) && (prioDe(l) <= 4 || /decidiu:/.test(l)))) assert.ok(com.map(norm).includes(norm(x)) || com.some((y) => semRotulo(y) === semRotulo(x)), `${rotulo}: P4 "${x}" saiu por causa da linha das filas`);
+    assert.deepEqual(maisN(com), maisN(sem), `${rotulo}: P6`);
+  }
+});
+
+test('painel-fila-presenca (P5): com RECENTE e espaço para os blocos 1 a 4 e a decisão, a linha das filas aparece e quem cede é o RECENTE ou um detalhe', () => {
+  let casos = 0;
+  for (const c of CENARIOS) for (const largura of [80, 120]) for (const via of vias(largura)) {
+    const sempre = via.roda(c.sem, 300);
+    const recente = sempre.filter(ehRecente);
+    assert.ok(recente.length > 0, `${c.nome} ${via.nome}: premissa: há RECENTE`);
+    // o menor orçamento em que a saída sem fila já traz todo o bloco 1 a 4 (e a decisão, quando há): dali em diante sobra lugar só para o que é do RECENTE e dos detalhes
+    const alvo = sempre.filter((l) => !SEP.test(l) && (prioDe(l) <= 4 || /decidiu:/.test(l)));
+    let n = 1;
+    while (n < sempre.length && !alvo.every((x) => tem(via.roda(c.sem, n), x))) n++;
+    const com = via.roda(c.com, n + 1);
+    assert.ok(com.some(eLinhaFila), `${c.nome} ${via.nome} N=${n + 1}: a linha das filas aparece quando sobra 1 lugar: ${com.join('|')}`);
+    const perdeu = via.roda(c.sem, n + 1).filter((x) => !com.map(norm).includes(norm(x)));
+    assert.ok(perdeu.length > 0 && perdeu.every((x) => prioDe(x) >= 5), `${c.nome} ${via.nome}: quem cede é o RECENTE ou um detalhe: ${perdeu.join('|')}`);
+    casos++;
+  }
+  assert.equal(casos, CENARIOS.length * 4);
+});
+
+test('painel-fila-atencao-fica (MINOR da r2): só com o PAROU e 1 operação na fila (o caso do review), o ATENÇÃO aparece em toda altura em que aparece sem a fila; com a fila no mod também', () => {
+  const com = casosDaLinha()[1][1];
+  const sem = semOCampo(com);
+  const ehAtencao = (x: string): boolean => /^◆ ATENÇÃO {2}parado há \d+ min/.test(x);
+  let alturas = 0;
+  for (const via of [...vias(120), viaMod]) for (let n = 1; n <= 20; n++) {
+    if (!via.roda(sem, n).some(ehAtencao)) continue;
+    alturas++;
+    assert.ok(via.roda(com, n).some(ehAtencao), `${via.nome} N=${n}: o ATENÇÃO saiu por causa da linha das filas`);
+  }
+  assert.ok(alturas >= 3 * 10, `premissa: o ATENÇÃO aparece sem a fila em várias alturas (${alturas})`);
+  assert.ok(vias(120)[0].roda(sem, 6).some(ehAtencao), 'premissa: o ATENÇÃO do review (altura 6) existe sem a fila');
 });

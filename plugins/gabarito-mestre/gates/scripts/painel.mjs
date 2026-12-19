@@ -47,7 +47,7 @@ import { avisoDePlanoAberto, encerramentoDe, idDaBranch, trilhaDe } from '../dis
 import { proximaEntrega } from '../dist/depende.js';
 import { branchesDe, cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
 import { temOnboarding } from './cartao-sessao.mjs';
-import { carregarPlano, checkoutDaSessao, configDoLote, contexto, contextoDaSessao, lerDiarioEstrito, lerSpec, lerSpecs, leiturasOutras, medicaoDoPouso } from './loop.mjs';
+import { carregarPlano, checkoutDaSessao, configDoLote, contexto, contextoDaSessao, filaDaRaiz, lerDiarioEstrito, lerSpec, lerSpecs, leiturasOutras, medicaoDoPouso } from './loop.mjs';
 import { decisaoDe, pausado, prepararLeitura } from './entrega.mjs';
 import { medir } from './painel-medir.mjs';
 import { SINAL_FRESCO_MS } from './stop-loop.mjs';
@@ -498,6 +498,9 @@ const tituloDe = (bytes) => {
  * Agentes do stdin ⇒ `AgenteVivo[]`. Item que não é objeto ou sem `id` string é descartado; `id` repetido fica o 1º. Não array ⇒ `null`.
  * `nomes` (já validado por `validarStdinAgentes`, FIEL-3 d): `{agent_id: {nome, vistoEm}}` do `$.store` do mod; o agente com entrada leva `nome` e `vistoEm`.
  */
+/** Status que contam como agente vivo (a regra de `painel-equipe.ts`, `STATUS_ATIVO`); só o `vivos` da fila usa. */
+const STATUS_VIVO = new Set(['pending', 'running', 'waiting']);
+
 function agentesDe(bruto, nomes = {}) {
   if (!Array.isArray(bruto)) return null;
   const vistos = new Set();
@@ -891,6 +894,17 @@ export function estadoDoPainel(cwd, opts = {}) {
     const sessaoPouso = opts.sessao ?? sessaoMod;
     const medicaoPouso = raiz === null || sessaoPouso === null ? undefined : medicaoDoPainel(raiz, sessaoPouso, x.x, eventos, agoraMs);
     const baseAlta = raiz === null || sessaoPouso === null ? null : baseAltaDoPainel(raiz, sessaoPouso, x.x, agoraMs);
+    // GM-31 T11 (REQ-FIL-1): a fila do orquestrador é a MESMA conta do `proxima` e do Stop (`filaDaRaiz`, que só lê). Falhou ⇒ aviso e painel sem a linha, nunca "fila vazia".
+    const configLote = configDoLote(origin, config);
+    let fila;
+    if (c !== null && eventos !== null) {
+      try {
+        const vivos = agentes === null ? 0 : agentes.filter((a) => a.status === 'desconhecido' || STATUS_VIVO.has(a.status)).length;
+        fila = filaDaRaiz({ c, plano: descartado ? planoDoDiario : plano, eventos, cfgLote: configLote, vivos }).itens;
+      } catch (e) {
+        avisos.push(`fila do orquestrador não lida: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`);
+      }
+    }
     const entrada = {
       decisaoEntrega,
       pausado: c === null ? false : pausado(c),
@@ -908,7 +922,8 @@ export function estadoDoPainel(cwd, opts = {}) {
       entregaId: plano !== null ? c.entrega : id,
       modeloSessao: modeloDoDiario(eventos),
       specSha,
-      configLote: configDoLote(origin, config), // GM-15 T13: o lote do dono com a mesma leitura de origin que `loop.mjs proxima`
+      configLote, // GM-15 T13: o lote do dono com a mesma leitura de origin que `loop.mjs proxima`
+      ...(fila === undefined ? {} : { fila }),
       fatos,
       fontesFalhas: fontes,
       fora: raiz === null,

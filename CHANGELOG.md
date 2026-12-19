@@ -3,6 +3,44 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.7.2] — 2026-12-19
+
+Fila do orquestrador, sessão aberta uma vez só e aviso de implementador grande (GM-31). O `proxima` passa a pôr na fila o que hoje se perdia (dúvida técnica, emenda, teto de rodadas, operação que falhou), a Sombra trata o que é dela, e `sessao abrir` vira o único caminho para abrir uma sessão auxiliar.
+
+### Muda
+
+- **Fila do orquestrador** (REQ-FIL-1): cada item tem id, tipo (`duvida`, `emenda`, `teto`, `operacao`), responsável efetivo (`orquestrador`, `Sombra` ou `dono`), as tasks que segura e o evento que o fecha. `proxima` devolve `resolver {itens, junto}` com o que é do orquestrador e da Sombra e, no mesmo retorno, o que o `proxima` teria dado sem a fila (revisão, correção, tasks livres): a fila nunca congela o resto. Dúvida e operação do dono aparecem em `loop.mjs fila listar` e no painel, não no `lote` (`esperar` com motivo `fila` quer dizer isso); teto e emenda do dono saem também no `lote`. Comandos novos: `loop.mjs fila listar` e `loop.mjs fila resolver <sessao>:<seq> --resultado <t>` (recusa item do dono e item da Sombra).
+- **Dúvida com categoria** (REQ-FIL-1): `anotar --tipo duvida` aceita `--categoria` (`tecnica`, `regra_negocio`, `custo`, `credencial`, `producao`, `apagar_dado`) e `--task`; `tecnica` exige `--task` e vai à Sombra, as outras ao dono. O evento novo é `duvida.aberta`. Também são novos `operacao.falhou`, `sombra.falhou`, `duvida.recategorizada`, `fila.consultada` e `fila.resolvida`.
+- **A Sombra no teto e na emenda** (REQ-FIL-1): com a Sombra ligada, `proxima` devolve `resolver` em vez de `parar teto_rodadas`, e a Sombra decide o teto e a emenda pela mesma fila. Resposta `fora_da_regra` ou 2 falhas da Sombra no mesmo item passam o item ao dono, que segura só a task citada. A decisão da Sombra sobre emenda traz `julgamento` (`aprovar` ou `rejeitar`) em campo próprio; o comando nunca é deduzido do texto.
+- **Stop e REQ-STP-3 da GM-23** (decisão da Sombra 45e59319): a 3ª cláusula do REQ-STP-3 (no teto, o Stop só avisa) foi substituída pelo REQ-FIL-1. No teto o Stop agora pede a pergunta à Sombra: bloqueia na 1ª vez e só avisa na repetição sem mudança; fechar um item conta como progresso. O mod deixa o `Agent` da Sombra passar acima do limite de contexto só quando não há pouso possível.
+- **Painel** (REQ-FIL-1): "fila do orquestrador: N" e "só você decide: N" numa linha própria, depois do ATENÇÃO e da reserva da decisão e antes do RECENTE; o item do dono traz opções, recomendação e idade.
+- **Sessão auxiliar aberta uma vez só** (REQ-SES-1): `loop.mjs vaga registrar|listar` guarda clone, conta e recursos na pasta de estado da máquina (`XDG_STATE_HOME` ou `~/.local/state`); `loop.mjs sessao abrir|fechar|recuperar|assumir` é o único caminho. Reserva exclusiva da vaga com token e prazo; a sessão só vale pelo estado em `claude agents --json --all`, nunca pelo código de saída. Máximo de 2 tentativas por vaga e 6 aberturas por hora na máquina. Com o token da vaga, cópia, `claude -p` filho ou sessão sem posse não trabalha: a guarda nega escrita, Agent e Bash fora de uma lista de leitura, o CLI nega todo comando que grava estado, e o Stop e o mod não gravam por ela. Pasta sem confiança recusa com o passo (o CLI nunca edita a confiança). `fila`, `vaga` e `sessao` nascem negados a subagent.
+- **Aviso de implementador grande** (REQ-TOK-1): o implementador cujo contexto passa de `contexto.aviso_subagent` (250 mil tokens, em `harness.config.json`) grava `subagent.contexto`; o subagent não pousa, e a medição guia o corte da task no plano seguinte.
+- **Skill `gabarito-loop`**: ensina o `resolver`, o `--categoria` e a vaga; o detalhe do teto, da vaga presa e 6 trechos cortados na 2.7.1 foram para `skills/gabarito-loop/fila-e-vaga.md`. Continua com 80 linhas e até 20.945 bytes.
+
+### Para quem já usa
+
+- Nenhum comando atual muda de uso. `anotar --tipo duvida` aceita `--categoria`; sem ela, avisa e a dúvida fica com o dono, como antes. Dúvida antiga, sem categoria, continua com o dono e não segura task.
+- Com a Sombra ligada, `proxima` devolve `resolver` em vez de `parar teto_rodadas`; a fila aparece no painel.
+- Mesmo sem a Sombra, `integrar` ou `abrir` que falha agora entra na fila: segura a task citada e o `proxima` devolve `resolver`. Se repetir o comando deu certo e o item continua lá, feche-o com `loop.mjs fila resolver`.
+- `contexto.aviso_subagent` 250000 é chave nova de config, lida de `origin/HEAD` como as outras `contexto.*`.
+
+### Volta
+
+- Voltar à 2.7.1 só sem task em voo **e** com a fila vazia. A 2.7.1 não mostra `duvida.aberta` e pode repetir um `loop.parar`. Feche as vagas antes (`sessao fechar`): a 2.7.1 não conhece a pasta de estado da vaga.
+
+### Limites declarados
+
+- A vaga evita acidente, não ataque do mesmo usuário; vale só na mesma conta; conta diferente é recusada até ser medida.
+- Medida em `--bg`: a sessão aberta perde os conectores da conta, mas não `claude-in-chrome` nem `easel`.
+- Nome de sessão parada continua ocupado.
+- A recusa de cópia vale para sessão que carrega o token da vaga. `claude --bg --resume` da dona sem o `--settings` da vaga cria uma cópia que a guarda trata como sessão comum: ela trabalha e grava no diário da entrega (medido no aceite). Não abra cópia da dona à mão.
+- `--mcp` da vaga com servidor remoto que exige login não foi medido: confira o login desse servidor antes de depender dele na vaga.
+- Config de permissão administrada não é conferida.
+- 60 s de espera da posse, 2 tentativas por vaga e 6 aberturas por hora são escolha, sem medida.
+- Com 2 ou mais tasks em voo, o `subagent.contexto` é gravado sem a task e o `proxima` não avisa do implementador grande.
+- A comparação de tokens por task, limpezas por entrega e reprovação na 2.7.1 não é código desta entrega; segue como medição de uso. Os achados MINOR dos reviews estão em `docs/backlog.md`.
+
 ## [2.7.1] — 2026-12-18
 
 Estanca o desperdício de contexto e de tempo do loop (GM-26). O pouso passa a medir a conversa em tokens, o `iniciar` deixa de abrir task com o `/clear` pendente, a conversa suja registra o que decidiu antes de ser limpa, a Sombra deixa de travar por detalhe de formato e o onboarding deixa de adotar conector sem pedido. O release e a virada `next ⇒ main` seguem sob ordem do dono.

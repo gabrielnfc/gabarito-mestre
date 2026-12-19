@@ -10,7 +10,10 @@ import { pontaDaSpec, projetarEmendas, rotuloDaAncora, shaAceito } from './emend
 import { cmp, contarConsultas, duracoes, EM_TRABALHO, mediana, projetarDecisoes } from './diario-puro.js';
 import { dependeDe, loopDesligado, loteDoDono, viradaDoDono } from './depende.js';
 import { origemDe } from './origem.js';
+import { emendaDaDuvida } from './fila.js';
+                                          
 import { loteRecomendadas, perguntasAbertas } from './perguntas.js';
+                                               
 import { leituraPropria, noTeto, pousoPendente, xDe,              } from './pouso-pendente.js';
 import { pedidoDeClear } from './pouso.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
@@ -1129,7 +1132,45 @@ function projetarLegado(plano       , eventos                 , entrada         
                                                                                                                                                                                                                                                     
      
                                              
+     
+                                                                                                                                                                              
+                                                                                                                                               
+     
+                    
   
+
+/**
+ * GM-31 T11: "há 2 h" para a pergunta que vem da fila (o `desde` é o `ts` do evento que a abriu). Relógio só por `agoraMs` (o da entrada); relógio atrás do evento
+ * vale "há menos de 1 min". `desde` ou relógio ilegível ⇒ `null`: sem idade, nunca "há NaN".
+ */
+export function idadeDe(desde         , agoraMs         )                {
+  if (typeof desde !== 'string' || typeof agoraMs !== 'number' || !Number.isFinite(agoraMs)) return null;
+  const ms = Date.parse(desde);
+  if (!Number.isFinite(ms)) return null;
+  const min = Math.floor((agoraMs - ms) / 60_000);
+  if (min < 1) return 'há menos de 1 min'; // inclui o relógio atrás do evento (diferença negativa)
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`;
+}
+
+/**
+ * GM-31 T11 (REQ-FIL-1): as duas contagens da linha `fila do orquestrador: N · só você decide: M`. N = itens da fila que o orquestrador trata (dele e da Sombra); M = itens do
+ * "depende de você" (sem a linha de situação, `nada depende de você`, e sem o que o PAROU já traz) mais as perguntas abertas, sem contar duas vezes o item que é os dois
+ * (a nota antiga "Emenda N", sem `desde`, e o item `decidir a emenda N`). `null` sem item na fila (ausente, vazia, torta) ou com soma 0: o estado e o desenho são os de antes. Nunca lança.
+ */
+export function filaDoPainel(fila         , depende               , abertas            , parar         )                                                {
+  try {
+    const itensDaFila = (Array.isArray(fila) ? fila : []).filter((i) => ehObj(i) && (i.responsavel === 'orquestrador' || i.responsavel === 'sombra' || i.responsavel === 'dono'));
+    if (itensDaFila.length === 0) return null; // sem item na fila o painel é o de antes, ainda que haja pergunta ou item do dono por outro caminho
+    const orquestrador = itensDaFila.filter((i) => i.responsavel !== 'dono').length;
+    const itens = depende.filter((i) => i.motivo !== NADA && !/^depende de você:/.test(i.motivo) && !(parar !== null && i.nivel === 'parar'));
+    // só a nota antiga (sem `desde`) é o mesmo item da emenda; a dúvida da fila que começa com "Emenda N" é outra pergunta
+    const jaNoDepende = (q          )          => { const n = q.desde === undefined ? emendaDaDuvida(q.texto) : null; return n !== null && itens.some((i) => i.motivo === `decidir a emenda ${n}`); };
+    const dono = itens.length + abertas.filter((q) => !jaNoDepende(q)).length;
+    return orquestrador + dono > 0 ? { orquestrador, dono } : null;
+  } catch { return null; }
+}
 
 /** GM-15 T19 (REQ-AUT-2 c): `parar` há mais que isto é trava longa (o mesmo limite do hook Stop, `stop-loop.mjs` `TRAVA_LONGA_MS`). */
 export const TRAVA_LONGA_MS = 30 * 60_000;
@@ -1271,7 +1312,10 @@ function projetarNovo(plano              , eventos                 , entrada    
   const trilha = comSpecDivergente(trilhaDe(fatos, lista), lista);
   const abertas = zera ? [] : perguntasAbertas(lista, trilha, { sessao: typeof fatos.sessao === 'string' ? fatos.sessao : null, ...(Array.isArray(fatos.ultimas) ? { ultimas: fatos.ultimas } : {}) })
     .filter((q) => q.gatilho !== 'pendencia' && q.gatilho !== 'ideia'); // pendência (3) e ideia (4) são itens de `dependeDe`, com o botão "feito"/"visto"
-  const pergunta = abertas[0] ?? null;
+  const primeira = abertas[0] ?? null;
+  // GM-31 T11 (REQ-FIL-1): a pergunta da fila traz `desde`; a idade sai dele e do relógio da entrada. A que não vem da fila (sem `desde`) fica como era.
+  const pergunta                  = primeira === null || primeira.desde === undefined ? primeira
+    : { ...primeira, idade: idadeDe(primeira.desde, entrada.agoraMs) }            ;
   // GM-15 T35 (r.12, r.9): o pedido de /clear da regra única `pedidoDeClear`: sem medição não há pedido; adiado ("agora não") some do painel até +10 p.p.
   const clear = pedidoDeClear(eventos, entrada.onboarding === true, entrada.medicaoPouso);
   const [sessaoPouso, seqPouso] = clear.id === null ? [null, null] : [clear.id.slice(0, clear.id.lastIndexOf(':')), Number(clear.id.slice(clear.id.lastIndexOf(':') + 1))];
@@ -1412,6 +1456,9 @@ function projetarNovo(plano              , eventos                 , entrada    
     numero: trilha.fase, marcas: [...trilha.marcas], motivo: trilha.motivos.find((m) => typeof m === 'string') ?? null, progresso: trilha.progresso, sufixo,
   };
 
+  // GM-31 T11 (REQ-FIL-1): as duas filas, sobre o `depende` e as perguntas que o painel vai desenhar; com a entrega encerrada nada dela fica
+  const filaDaEntrega = zera ? null : filaDoPainel(entrada.fila, depende, abertas, c.parar);
+
   // modo e "uma linha" (FIEL-10 e)
   const modo                       = entrada.fora === true ? 'fora' : plano !== null || trilha.identificada ? 'entrega' : 'projeto';
   const umaLinha = umaLinhaDe({ modo, parar: c.parar, pergunta, depende, agora: { agentes }, trilha, entregue }, entrada.ultima);
@@ -1426,6 +1473,7 @@ function projetarNovo(plano              , eventos                 , entrada    
     ...legado,
     pousoPendente: pousoDe,
     recomendadas: loteRecomendadas(abertas).length, // GM-15 T35 (r.16): o botão "aprovar recomendadas (N)" do mod
+    ...(filaDaEntrega === null ? {} : { fila: filaDaEntrega }), // GM-31 T11: só com soma > 0
     id: plano !== null ? p.entrega : (trilha.entrega ?? ''),
     modo, trilha, pergunta, perguntasMais: Math.max(0, abertas.length - 1), umaLinha, pronto, fase,
     depende, atencao, entregue, proxima,

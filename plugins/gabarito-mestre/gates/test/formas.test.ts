@@ -22,7 +22,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_PARAR, REQ_RE, TIPOS_EVENTO, VIAS_ENCERRAMENTO, VIAS_PR } from '../src/formas.ts';
+import { APELIDO_RE, CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, ITEM_RE, JULGAMENTOS, MOTIVOS_PARAR, REQ_RE, SOMBRA_TIPO_RE, TIPOS_EVENTO, VIAS_ENCERRAMENTO, VIAS_PR } from '../src/formas.ts';
+import { dirDeEstado } from '../src/vaga.ts';
 
 const H = 'a'.repeat(64);
 const ok = (tipo: string, dados: unknown) => assert.equal(formaInvalida(tipo, dados), null, `${tipo} ${JSON.stringify(dados)}`);
@@ -1027,4 +1028,162 @@ test('formas-gm26-recusa', () => {
     assert.match(formaInvalida(t, undefined) as string, /ausente/, t);
     for (const d of [null, [], 'texto', 7]) assert.match(formaInvalida(t, d) as string, /corrompido/, t);
   }
+});
+
+// ── GM-31 T1 (REQ-FIL-1, REQ-SES-1, REQ-TOK-1): contratos da fila, da vaga e do pico de subagent ─────────────────────────────────
+// Mutações prescritas (test/mutacoes/gm31-t1.json): T1a tira a regra de `duvida.aberta` e T1b tira o `task` da técnica ⇒ `formas-gm31-recusa`; T1e solta o `julgamento` ⇒ `decisao-com-julgamento`.
+
+const OPCOES = ['sim', 'não'];
+const HASH = 'b'.repeat(64);
+const TIPOS_GM31 = [
+  'duvida.aberta', 'duvida.recategorizada', 'fila.consultada', 'fila.resolvida', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto',
+  'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
+];
+const BONS: Record<string, Record<string, unknown>[]> = {
+  'duvida.aberta': [
+    { texto: 'qual formato?', categoria: 'regra_negocio', opcoes: OPCOES },
+    { texto: 'qual formato?', categoria: 'tecnica', opcoes: OPCOES, task: 'T3' },
+    { texto: 'x'.repeat(160), categoria: 'custo', opcoes: ['a', 'b', 'c', 'd'], task: 'T3' },
+  ],
+  'duvida.recategorizada': [{ duvida: 's1:4', pergunta_hash: HASH, categoria: 'tecnica' }],
+  'fila.consultada': [{ item: 's1:4', pergunta_hash: HASH }, { item: 'emendas:2', pergunta_hash: HASH }],
+  'fila.resolvida': [{ item: 's1:4', resultado: 'rodei de novo' }, { item: 's1:4', resultado: 'r'.repeat(500) }],
+  'operacao.falhou': [{ comando: 'integrar T3', motivo: 'gate vermelho' }, { comando: 'c'.repeat(200), motivo: 'm'.repeat(500), task: 'T3' }],
+  'sombra.falhou': [{ pergunta_hash: HASH, motivo: 'sem resposta' }, { pergunta_hash: HASH, motivo: 'm'.repeat(500) }],
+  'subagent.contexto': [{ papel: 'implementador', pico: 250_001, limite: 250_000 }, { papel: 'implementador', pico: 3, limite: 2, task: 'T3' }],
+  'vaga.registrada': [{ apelido: 'vaga-a' }],
+  'vaga.recuperada': [{ apelido: 'vaga-a' }],
+  'vaga.assumida': [{ apelido: 'a' }],
+  'vaga.aberta': [
+    { apelido: 'vaga-a', entrega: 'PBI-7', nome: 'PBI-7 validação por rodadas', id: 'abcd1234', tentativa: 1 },
+    { apelido: 'vaga-a', entrega: 'GM-99', nome: 'n'.repeat(40), id: 'abcd1234', tentativa: 2 },
+  ],
+  'vaga.fechada': [{ apelido: 'vaga-a', id: 'abcd1234' }, { apelido: 'vaga-a', id: null }],
+};
+
+test('formas-gm31-aceita: cada tipo novo aceita as formas válidas, com e sem os campos opcionais', () => {
+  assert.deepEqual(Object.keys(BONS).sort(), [...TIPOS_GM31].sort());
+  for (const tipo of TIPOS_GM31) {
+    assert.ok(TIPOS_EVENTO.includes(tipo as never), `${tipo} entra em TIPOS_EVENTO`);
+    for (const dados of BONS[tipo]) { ok(tipo, dados); assert.equal(formaNaGravacao(tipo, dados), null, `${tipo} na gravação`); }
+  }
+});
+
+test('formas-gm31-recusa: por tipo, campo ausente, campo extra e valor fora do limite', () => {
+  // dados ausente e corrompido são recusas distintas, em todo tipo novo
+  for (const tipo of TIPOS_GM31) {
+    assert.match(formaInvalida(tipo, undefined) as string, /dados ausente/, tipo);
+    for (const x of [null, 'x', 7, []]) assert.match(formaInvalida(tipo, x) as string, /corrompido/, tipo);
+    const base = BONS[tipo][0];
+    // campo ausente: um a um, cada obrigatório
+    const opcionais = tipo === 'duvida.aberta' || tipo === 'operacao.falhou' || tipo === 'subagent.contexto' ? ['task'] : [];
+    for (const k of Object.keys(base).filter((c) => !opcionais.includes(c))) {
+      const { [k]: _fora, ...sem } = base;
+      ruim(tipo, sem, new RegExp(k));
+    }
+    // campo extra: nunca grava token, caminho ou conta junto
+    for (const extra of ['token', 'caminho', 'conta', 'raiz']) ruim(tipo, { ...base, [extra]: 'x' }, new RegExp(extra));
+  }
+  // duvida.aberta
+  const d = BONS['duvida.aberta'][0];
+  ruim('duvida.aberta', { ...d, texto: 'x'.repeat(161) }, /texto/);
+  for (const texto of ['', '   ', 'a\nb', 'a\u0085b', 'a\u2028b', 'a\u2029b', 'a\u009fb', 'a\u0080b', 7, null]) ruim('duvida.aberta', { ...d, texto }, /texto/);
+  for (const categoria of ['', 'dono', 'Tecnica', 7, null, 'duvida']) ruim('duvida.aberta', { ...d, categoria }, /categoria/);
+  for (const opcoes of [['só uma'], ['a', 'b', 'c', 'd', 'e'], ['a', 'A'], ['a', ''], ['a', 'x'.repeat(61)], ['a', 'b\nc'], ['a', 'b\u2028c'], ['a', 'b\u0085c'], 'a|b', null]) ruim('duvida.aberta', { ...d, opcoes }, /opcoes/);
+  for (const task of ['', 7, null, 'T 3', 'a/b']) ruim('duvida.aberta', { ...d, task }, /task/);
+  // `tecnica` sem `task` não tem âncora para a Sombra: recusada (ausente e `undefined` explícito); toda outra categoria aceita sem `task`
+  ruim('duvida.aberta', { texto: 'qual formato?', categoria: 'tecnica', opcoes: OPCOES }, /task/);
+  ruim('duvida.aberta', { texto: 'qual formato?', categoria: 'tecnica', opcoes: OPCOES, task: undefined }, /task/);
+  for (const categoria of CATEGORIAS.filter((c) => c !== 'tecnica')) ok('duvida.aberta', { texto: 'qual formato?', categoria, opcoes: OPCOES });
+  // duvida.recategorizada
+  const r = BONS['duvida.recategorizada'][0];
+  for (const duvida of ['', 'sem-seq', 's1:0', 's1:x', 7]) ruim('duvida.recategorizada', { ...r, duvida }, /duvida/);
+  for (const pergunta_hash of ['', 'abc', 'B'.repeat(64), 7]) ruim('duvida.recategorizada', { ...r, pergunta_hash }, /pergunta_hash/);
+  for (const categoria of ['regra_negocio', 'custo', '', 7]) ruim('duvida.recategorizada', { ...r, categoria }, /categoria/);
+  // fila.consultada e fila.resolvida
+  for (const item of ['', 'sem-seq', 's1:0', 's1:x', ':3', 'a b:3', 7]) { ruim('fila.consultada', { item, pergunta_hash: HASH }, /item/); ruim('fila.resolvida', { item, resultado: 'r' }, /item/); }
+  ruim('fila.consultada', { item: 's1:1', pergunta_hash: 'x' }, /pergunta_hash/);
+  ruim('fila.resolvida', { item: 's1:1', resultado: 'r'.repeat(501) }, /resultado/);
+  for (const resultado of ['', '  ', 'a\nb', 'a\u2028b', 'a\u0085b', 7]) ruim('fila.resolvida', { item: 's1:1', resultado }, /resultado/);
+  // operacao.falhou
+  ruim('operacao.falhou', { comando: 'c'.repeat(201), motivo: 'm' }, /comando/);
+  ruim('operacao.falhou', { comando: 'c', motivo: 'm'.repeat(501) }, /motivo/);
+  for (const comando of ['', 'a\nb', 'a\u2029b', 7]) ruim('operacao.falhou', { comando, motivo: 'm' }, /comando/);
+  for (const motivo of ['', 'a\nb', 'a\u0085b', 7]) ruim('operacao.falhou', { comando: 'c', motivo }, /motivo/);
+  for (const task of ['', 7, 'T 3']) ruim('operacao.falhou', { comando: 'c', motivo: 'm', task }, /task/);
+  // sombra.falhou
+  ruim('sombra.falhou', { pergunta_hash: HASH, motivo: 'm'.repeat(501) }, /motivo/);
+  ruim('sombra.falhou', { pergunta_hash: 'x', motivo: 'm' }, /pergunta_hash/);
+  for (const motivo of ['', 'a\nb', 'a\u2028b', 7]) ruim('sombra.falhou', { pergunta_hash: HASH, motivo }, /motivo/);
+  // subagent.contexto: inteiros ≥ 1, papel de task
+  for (const v of [0, -1, 1.5, '3', null, NaN]) { ruim('subagent.contexto', { papel: 'implementador', pico: v, limite: 2 }, /pico/); ruim('subagent.contexto', { papel: 'implementador', pico: 3, limite: v }, /limite/); }
+  for (const papel of ['sombra', '', 7, 'Implementador']) ruim('subagent.contexto', { papel, pico: 3, limite: 2 }, /papel/);
+  ruim('subagent.contexto', { papel: 'implementador', pico: 3, limite: 2, task: 'T 3' }, /task/);
+  // vaga.*: apelido, entrega, nome, id, tentativa
+  for (const tipo of ['vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada']) {
+    for (const apelido of ['', 'A', '-a', 'a b', 'a/b', 'a'.repeat(33), 7, null]) ruim(tipo, { ...BONS[tipo][0], apelido }, /apelido/);
+  }
+  const va = BONS['vaga.aberta'][0];
+  for (const entrega of ['', 'pbi-7', 'PBI7', 7]) ruim('vaga.aberta', { ...va, entrega }, /entrega/);
+  for (const nome of ['', '  ', 'n'.repeat(41), 'a\nb', 'a\u2028b', 'a\u0085b', 7]) ruim('vaga.aberta', { ...va, nome }, /nome/);
+  for (const id of ['', '  ', 'a b', null, 7]) ruim('vaga.aberta', { ...va, id }, /id/);
+  for (const tentativa of [0, 3, 1.5, '1', null]) ruim('vaga.aberta', { ...va, tentativa }, /tentativa/);
+  for (const id of ['', 'a b', 7, undefined]) ruim('vaga.fechada', { apelido: 'vaga-a', id }, /id/);
+});
+
+test('formas-gm31-listas: categorias, item, apelido e tipo da Sombra', () => {
+  assert.deepEqual([...CATEGORIAS], ['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou']);
+  assert.equal(Object.isFrozen(CATEGORIAS), true);
+  for (const c of CATEGORIAS) ok('duvida.aberta', { texto: 't', categoria: c, opcoes: OPCOES, task: 'T3' });
+  for (const i of ['s1:1', 'emendas:12', 'a.b_c-D:999999999999999', 'x'.repeat(128) + ':1']) assert.ok(ITEM_RE.test(i), i);
+  for (const i of ['s1:0', 's1:01', 's1:', ':1', 'a b:1', 'x'.repeat(129) + ':1', 's1:1000000000000000', 's1:1\n', 'a:b:1']) assert.ok(!ITEM_RE.test(i), JSON.stringify(i));
+  for (const a of ['a', '0', 'vaga-a', 'a'.repeat(32)]) assert.ok(APELIDO_RE.test(a), a);
+  for (const a of ['', '-a', 'A', 'a_b', 'a.b', 'a'.repeat(33), 'a\n']) assert.ok(!APELIDO_RE.test(a), JSON.stringify(a));
+  // o mesmo padrão que a guarda e o mod já usam: `gabarito-sombra`, com ou sem prefixo de plugin, em qualquer caixa
+  for (const t of ['gabarito-sombra', 'gabarito-mestre:gabarito-sombra', 'GABARITO-SOMBRA']) assert.ok(SOMBRA_TIPO_RE.test(t), t);
+  for (const t of ['sombra', 'gabarito-sombra2', 'x-gabarito-sombra', 'gabarito-mestre:gabarito-sombra:x']) assert.ok(!SOMBRA_TIPO_RE.test(t), t);
+});
+
+test('decisao-com-julgamento: `julgamento` aprovar|rejeitar e `categoria_errada` booleano; ausentes valem; o resto é recusado', () => {
+  assert.deepEqual([...JULGAMENTOS], ['aprovar', 'rejeitar']);
+  for (const julgamento of ['aprovar', 'rejeitar']) ok('decisao.sombra', decisao({ julgamento }));
+  ok('decisao.sombra', decisao());
+  for (const julgamento of ['aprovado', 'Aprovar', '', 'sim', null, 7, true]) ruim('decisao.sombra', decisao({ julgamento }), /julgamento/);
+  for (const categoria_errada of [true, false]) ok('decisao.sombra', decisao({ categoria_errada }));
+  for (const categoria_errada of ['true', 0, 1, null, 'sim']) ruim('decisao.sombra', decisao({ categoria_errada }), /categoria_errada/);
+  // os dois juntos e com `fora_da_regra`: a forma não proíbe a combinação (a regra do item é do núcleo)
+  ok('decisao.sombra', decisao({ julgamento: 'rejeitar', categoria_errada: true, libera: false }));
+  // a chave extra segue sem recusa (a 2.7.1 lê o evento com os campos): valor novo nunca entra em campo conhecido
+  ok('decisao.sombra', decisao({ qualquer: 1 }));
+});
+
+test('decidida-recusa-quebra-unicode-so-na-gravacao: U+0080 a U+009F, U+2028 e U+2029 em `conversa.decidida` só na gravação; o evento já gravado segue lido', () => {
+  for (const c of ['\u0080', '\u0085', '\u009f', '\u2028', '\u2029']) {
+    const dados = { texto: `a${c}b` };
+    assert.equal(formaInvalida('conversa.decidida', dados), null, `leitura aceita U+${c.codePointAt(0)!.toString(16)}`);
+    assert.match(formaNaGravacao('conversa.decidida', dados) as string, /texto/, `gravação recusa U+${c.codePointAt(0)!.toString(16)}`);
+  }
+  // vizinhos que seguem válidos na gravação: texto comum, acento, o U+00A0 e o `nada`
+  for (const dados of [{ texto: 'usar a opção B' }, { texto: 'a\u00a0b' }, { texto: 'a\u2027b' }, { texto: 'a\u202ab' }, { nada: true }]) assert.equal(formaNaGravacao('conversa.decidida', dados), null, JSON.stringify(dados));
+  // a leitura continua recusando o que recusava (controle C0 e acima do limite)
+  assert.match(formaNaGravacao('conversa.decidida', { texto: 'a\nb' }) as string, /texto/);
+  assert.match(formaNaGravacao('conversa.decidida', { texto: 'x'.repeat(1001) }) as string, /texto/);
+  // outro tipo com o mesmo caractere não é tocado por esta regra
+  assert.equal(formaNaGravacao('aprendizado.nada', { gatilho: { sessao: 's1', seq: 1 }, motivo: 'a\u2028b' }), null);
+});
+
+test('dir-de-estado: GABARITO_ESTADO_DIR, senão XDG_STATE_HOME, senão HOME', () => {
+  assert.equal(dirDeEstado({ GABARITO_ESTADO_DIR: '/x/estado', XDG_STATE_HOME: '/y', HOME: '/h' }), '/x/estado');
+  assert.equal(dirDeEstado({ XDG_STATE_HOME: '/y', HOME: '/h' }), '/y/gabarito-mestre/vagas');
+  assert.equal(dirDeEstado({ HOME: '/h' }), '/h/.local/state/gabarito-mestre/vagas');
+  // vazio não conta como definido
+  assert.equal(dirDeEstado({ GABARITO_ESTADO_DIR: '', XDG_STATE_HOME: '', HOME: '/h' }), '/h/.local/state/gabarito-mestre/vagas');
+  assert.equal(dirDeEstado({ GABARITO_ESTADO_DIR: '  ', HOME: '/h' }), '/h/.local/state/gabarito-mestre/vagas');
+  // o 1º vence o 2º mesmo com os 3 definidos; o XDG vence o HOME
+  assert.equal(dirDeEstado({ GABARITO_ESTADO_DIR: '/a', XDG_STATE_HOME: '/b', HOME: '/c' }), '/a');
+  // sem nenhum dos 3 não há pasta para adivinhar: recusa, nunca um caminho relativo
+  assert.throws(() => dirDeEstado({}), /GABARITO_ESTADO_DIR|HOME/);
+  // caminho relativo no ambiente é recusado: a pasta de estado é absoluta
+  assert.throws(() => dirDeEstado({ GABARITO_ESTADO_DIR: 'rel/x' }), /absolut/);
+  assert.equal(dirDeEstado({ XDG_STATE_HOME: 'rel', HOME: '/h' }), '/h/.local/state/gabarito-mestre/vagas');
 });
