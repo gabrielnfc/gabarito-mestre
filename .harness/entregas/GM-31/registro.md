@@ -88,6 +88,7 @@
 - loop:143 · E · Linha nova em painel com orçamento de altura: prove, altura a altura até sobrar espaço, com todas as outras linhas presentes (decisão da Sombra, ATENÇÃO, agentes, RECENTE), que nenhuma some por causa dela. Altura só até 4 e tela vazia não p… · entra em: instantaneo, brief:implementador, brief:revisor · sem medição · eventos: loop:142 · gatilho: loop:142
 - loop:147 · E · Comando que grava falha por repetição é testado com 3 ou mais voltas do mesmo comando, com a resposta já decidida e com ela pendente: resposta que vem do cache nunca conta como falha. · entra em: instantaneo, brief:implementador, brief:revisor · sem medição · eventos: loop:146 · gatilho: loop:146
 - loop:165 · E · Frase de skill ou CHANGELOG que diz onde algo aparece (lote, painel, comando) é conferida no CLI real, um caso por tipo e por responsável, e ganha teste que cai se a frase deixar de valer; frase herdada de task anterior também. · entra em: instantaneo, brief:implementador, brief:revisor · sem medição · eventos: e3b91695-08bc-4ba4-b4ac-765da72738be:26 · gatilho: e3b91695-08bc-4ba4-b4ac-765da72738be:26
+- loop:180 · E · Fumaça de concorrência vermelha na CI não é ruído até prova: antes de rerun, procure no código a janela entre o efeito e a gravação do id, e prenda essa janela com teste determinístico, sem sleep e sem afrouxar a asserção da fumaça · entra em: instantaneo, brief:implementador · sem medição · eventos: loop:179 · gatilho: loop:179
 
 ## Aprendizados M
 
