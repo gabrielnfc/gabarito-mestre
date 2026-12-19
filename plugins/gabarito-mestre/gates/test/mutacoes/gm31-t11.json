@@ -2,8 +2,8 @@
  {
   "nome": "T11a_contagem_do_dono",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
-  "de": "`fila do orquestrador: ${f.orquestrador} · só você decide: ${f.dono}`",
-  "para": "`fila do orquestrador: ${f.orquestrador} · só você decide: ${f.orquestrador}`",
+  "de": "só você decide: ${nDono}`",
+  "para": "só você decide: ${nOrq}`",
   "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -77,6 +77,78 @@
   "de": "...(fila === undefined ? {} : { fila }),",
   "para": "",
   "teste": "node --experimental-strip-types --test test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11j_fila_soma_no_mais",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (textoDaFila !== null) for (const t of quebrarTopo(textoDaFila, w)) por(PRIORIDADE_FILA, [seg(t, 'inactive')], 0);",
+  "para": "if (textoDaFila !== null) for (const t of quebrarTopo(textoDaFila, w)) { const l = por(PRIORIDADE_FILA, [seg(t, 'inactive')], 0); topo.add(l); itensLinhas.push([l]); }",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11s_fila_no_topo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 3.2;",
+  "para": "export const PRIORIDADE_FILA = 1;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11l_fila_igual_ao_plano",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 3.2;",
+  "para": "export const PRIORIDADE_FILA = 2;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11m_fila_antes_do_contexto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "export const PRIORIDADE_FILA = 3.2;",
+  "para": "export const PRIORIDADE_FILA = 2.5;",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11n_parou_com_zero_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "p !== null && nDono === 0 ? ''",
+  "para": "false ? ''",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11o_dedup_da_duvida_da_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const n = q.desde === undefined ? emendaDaDuvida(q.texto) : null;",
+  "para": "const n = emendaDaDuvida(q.texto);",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11p_aviso_da_fila_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "avisos.push(`fila do orquestrador não lida: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`);",
+  "para": "void e;",
+  "teste": "node --experimental-strip-types --test test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11q_entrega_encerrada_com_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const filaDaEntrega = zera ? null : filaDoPainel(",
+  "para": "const filaDaEntrega = filaDoPainel(",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r_situacao_conta_no_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "!/^depende de você:/.test(i.motivo) && ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

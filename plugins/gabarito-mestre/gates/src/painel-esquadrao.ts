@@ -380,6 +380,9 @@ const motivoEm = (w: number) => (m: string): string => (w >= 100 ? ` (${m})` : '
 /** Largura mínima das linhas por PBI; abaixo, 1 linha de totais. */
 const LARGURA_PROJETO_LINHAS = 72;
 
+/** GM-31 T11 r1: a linha das duas filas só informa: depois do cabeçalho, do PLANO e do contexto do orquestrador (2 e 3), antes do ATENÇÃO (4); nunca é item do `(+N)`. */
+export const PRIORIDADE_FILA = 3.2;
+
 /** Prioridade de corte (D-P8, REQ-PRJ-3 h): totais 6.94, "✓ N feitos" e cabeçalhos de Epic 6.95, linhas de PBI 6.96 (o projeto é o 1º a encolher; as linhas de PBI saem antes). */
 /** GM-20 DT14: separadores entre seções, reservados antes do corte; saem depois das linhas do projeto (6.94 a 6.96). */
 export const PRIORIDADE_SEPARADOR = 6.93;
@@ -807,13 +810,14 @@ export function renderBlocos(e: EstadoPainel, o: OpcoesRender): Linha[] {
       itensTopo.push({ texto: `depende de você:${resto === '' ? '' : ` ${resto}`}`, cor: /nada$/.test(m) ? 'inactive' : 'warning', tipo: 'proprio', peso: 0 });
     } else itensTopo.push({ texto: `${natural(m)}${botoes(i.acoes)}`, tipo: 'item', peso: 1 });
   }
-  // GM-31 T11 (REQ-FIL-1): a fila do orquestrador e o que só o dono decide, numa linha de situação depois dos itens (peso 0: não é item); só com soma > 0
+  // GM-31 T11 (REQ-FIL-1): a fila do orquestrador e o que só o dono decide, numa linha de situação; só com soma > 0. É informativa (REQ-DEP-1 da GM-14): não é item,
+  // não entra em `itensLinhas` nem no `(+N)`, e a prioridade fica abaixo do cabeçalho, do PLANO e do contexto (`PRIORIDADE_FILA`): o corte pela altura a tira antes de qualquer um deles.
+  // Com o PAROU na tela e nada só do dono (M = 0) ela diz só a fila: o 0 pareceria que o PAROU não espera o dono.
   const f = (e as { fila?: { orquestrador?: unknown; dono?: unknown } }).fila;
   const nOrq = inteiroNaoNeg(f?.orquestrador);
   const nDono = inteiroNaoNeg(f?.dono);
-  if (f !== null && typeof f === 'object' && nOrq !== null && nDono !== null && nOrq + nDono > 0) {
-    itensTopo.push({ texto: `fila do orquestrador: ${f.orquestrador} · só você decide: ${f.dono}`, cor: 'inactive', tipo: 'proprio', peso: 0 });
-  }
+  const textoDaFila = f !== null && typeof f === 'object' && nOrq !== null && nDono !== null && nOrq + nDono > 0
+    ? `fila do orquestrador: ${nOrq}${p !== null && nDono === 0 ? '' : ` · só você decide: ${nDono}`}` : null;
   const nItens = itensTopo.reduce((n, x) => n + (x.tipo === 'item' ? x.peso : 0), 0);
   // O rótulo `◆ DEPENDE DE VOCÊ  N itens` do E4 é desenho, não item: com pouca altura é o 1º a sair e o 1º item passa a começar por `◆`
   // (troca no fim, mesma largura) — o (+N) conta só itens e a altura vai para o que é regra.
@@ -832,6 +836,8 @@ export function renderBlocos(e: EstadoPainel, o: OpcoesRender): Linha[] {
     }
     itensLinhas.push(doItem.map((l) => { por(1, l, 0); topo.add(l); return l; }));
   }
+
+  if (textoDaFila !== null) for (const t of quebrarTopo(textoDaFila, w)) por(PRIORIDADE_FILA, [seg(t, 'inactive')], 0);
 
   // sem entrega: a última conhecida logo depois do topo (spec:53)
   const ultima = id === '' && typeof e.trilha?.ultimaConhecida === 'string' ? idNatural(e.trilha.ultimaConhecida) : '';

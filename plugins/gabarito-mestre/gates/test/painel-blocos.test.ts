@@ -14,6 +14,7 @@ import { orcamentoDe } from '../src/orcamento.ts';
 import { renderBlocos, renderEsquadrao } from '../src/painel-esquadrao.ts';
 import { linhaTecnica } from '../src/origem.ts';
 import { filaDe } from '../src/fila.ts';
+import { linhasDaFaixa } from '../../mod/painel.mjs';
 import { colunas } from '../src/painel-largura.ts';
 import type { FatosTrilha } from '../src/trilha.ts';
 import type { AgenteVivo, EntradaPainel, EstadoPainel, Evento, MotivoParar, OpcoesRender, Plano, TipoEvento } from '../src/tipos.ts';
@@ -1660,4 +1661,88 @@ test('painel-sem-fila-igual: sem fila (ausente, vazia, torta) o estado e o desen
   }
   assert.doesNotMatch(texto(sem), /fila do orquestrador/);
   assert.equal(Object.hasOwn(sem.pergunta as object, 'idade'), false, 'a pergunta sem `desde` não leva idade');
+});
+
+// ---- GM-31 T11 r1 (REQ-FIL-1, REQ-DEP-1 da GM-14): a linha das filas só informa; M não mente com PAROU; a dedução olha só a nota antiga. Mutações: T11j a T11p ----
+const OPERACAO = e(2, 'operacao.falhou', { comando: 'loop.mjs integrar T2', motivo: 'conflito', task: 'T2' });
+const eLinhaFila = (l: string): boolean => /fila do orquestrador:/.test(l);
+const semOCampo = (s: EstadoPainel): EstadoPainel => { const c = { ...(s as object) } as Record<string, unknown>; delete c.fila; return c as unknown as EstadoPainel; };
+const doMod = (s: EstadoPainel, h: number, maxRows = 7): string[] => linhasDaFaixa(s, {}, { largura: 120, h, maxRows }).map((l: Array<{ texto: string }>) => l.map((x) => x.texto).join(''));
+// a operação é da T3: eventos posteriores da mesma task (os da T2 no teto) provariam a da T2 e a tirariam da fila
+const OPERACAO_T3 = e(31, 'operacao.falhou', { comando: 'loop.mjs integrar T3', motivo: 'conflito', task: 'T3' });
+const COM_PAROU = [...ciclo('T1', 1), ...noTeto('T2', 10), e(30, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' }), OPERACAO_T3];
+/** Os dois casos do review: 2 itens do dono com a fila, e só o PAROU com 1 operação na fila. */
+const casosDaLinha = (): Array<[string, EstadoPainel]> => [
+  ['2 itens', projComFila([duvidaAberta(3, 'pagar o plano maior?', 'custo'), EMENDA, OPERACAO])],
+  ['só PAROU', proj(P(...IDS), COM_PAROU, { fila: filaDoDiario(COM_PAROU) } as Partial<Entrada>)],
+];
+
+test('painel-fila-so-informa (REQ-DEP-1): cortada pela altura a linha não soma em (+N), não tira cabeçalho nem PLANO; fora ela, a saída é a de antes (alturas 1 a 4, os dois presets)', () => {
+  for (const [nome, s] of casosDaLinha()) {
+    assert.ok(cru(s).some(eLinhaFila), `${nome}: sem corte a linha aparece`);
+    assert.ok(cru(s, { preset: 'executivo' }).some(eLinhaFila), `${nome}: no executivo também`);
+    const sem = semOCampo(s);
+    for (const preset of ['esquadrao', 'executivo'] as const) for (const chave of ['altura', 'orcamento'] as const) for (let h = 1; h <= 4; h++) {
+      const com = cru(s, { preset, [chave]: h });
+      const antes = cru(sem, { preset, [chave]: h });
+      assert.deepEqual(com.filter((l) => !eLinhaFila(l)), antes, `${nome} ${preset} ${chave}=${h}`);
+      assert.ok(com.length <= h, `${nome} ${preset} ${chave}=${h}: nunca passa do orçamento`);
+    }
+  }
+});
+
+test('painel-fila-so-informa: no mod (linhasDaFaixa, h 10 e 16) a saída fora a linha é a de antes; com altura de sobra a linha chega ao mod', () => {
+  for (const [nome, s] of casosDaLinha()) {
+    for (const h of [10, 16]) assert.deepEqual(doMod(s, h).filter((l) => !eLinhaFila(l)), doMod(semOCampo(s), h), `${nome} mod h=${h}`);
+    assert.ok(doMod(s, 200, 20).some(eLinhaFila), `${nome}: o mod desenha a linha quando cabe`);
+  }
+});
+
+test('painel-fila-com-parou: com o PAROU na tela e M = 0 a linha diz só a fila do orquestrador; a conta de M não muda e sem o PAROU o 0 não é mentira', () => {
+  const comParar = proj(P(...IDS), COM_PAROU, { fila: filaDoDiario(COM_PAROU) } as Partial<Entrada>);
+  assert.notEqual(comParar.parar, null);
+  assert.deepEqual((comParar as unknown as { fila: unknown }).fila, { orquestrador: 1, dono: 0 }, 'a conta de M é a de antes');
+  for (const preset of ['esquadrao', 'executivo'] as const) {
+    const t = texto(comParar, { preset });
+    assert.match(t, /^fila do orquestrador: 1$/m, preset);
+    assert.doesNotMatch(t, /só você decide/, preset);
+  }
+  // com M > 0 as duas contagens aparecem, ainda com o PAROU
+  const maisUm = [...COM_PAROU, duvidaAberta(40, 'pagar o plano maior?', 'custo')];
+  const dono = proj(P(...IDS), maisUm, { fila: filaDoDiario(maisUm) } as Partial<Entrada>);
+  assert.notEqual(dono.parar, null);
+  assert.equal(linhaFila(dono), 'fila do orquestrador: 1 · só você decide: 1');
+  // a mesma T2 no teto sem o PAROU: o teto é item do dono e M = 1
+  const semParar = [...ciclo('T1', 1), ...noTeto('T2', 10), OPERACAO_T3];
+  const livre = proj(P(...IDS), semParar, { fila: filaDoDiario(semParar) } as Partial<Entrada>);
+  assert.equal(livre.parar, null);
+  assert.equal(linhaFila(livre), 'fila do orquestrador: 1 · só você decide: 1');
+});
+
+test('painel-fila-dedup-so-da-nota-antiga: a dúvida da fila que começa com "Emenda 1" e a emenda 1 são 2 itens do dono; a nota antiga com o mesmo texto é 1', () => {
+  const custo = [EMENDA, duvidaAberta(6, 'Emenda 1 vai custar mais: pagar?', 'custo')];
+  const s = proj(P(...IDS), custo, { fila: filaDoDiario(custo) } as Partial<Entrada>);
+  assert.match(s.depende.map((i) => i.motivo).join('|'), /decidir a emenda 1/);
+  assert.equal(s.pergunta?.texto, 'Emenda 1 vai custar mais: pagar?');
+  assert.equal(linhaFila(s), 'fila do orquestrador: 0 · só você decide: 2');
+  // a nota antiga (sem `desde`) com a fila de outro item: continua contada 1 vez
+  const velha = [EMENDA, nota(6, 'duvida', 'Emenda 1: aprovar a mudança?', { opcoes: ['aprovar', 'rejeitar'] }, 's1', 'orquestrador'), OPERACAO];
+  assert.equal(linhaFila(proj(P(...IDS), velha, { fila: filaDoDiario(velha) } as Partial<Entrada>)), 'fila do orquestrador: 1 · só você decide: 1');
+});
+
+test('painel-fila-entrega-encerrada: com a entrega encerrada e item na fila o estado não leva a fila e o desenho não tem a linha', () => {
+  const itens = [...ciclo('T1', 1), OPERACAO];
+  const aberta = proj(P(...IDS), itens, { fila: filaDoDiario(itens) } as Partial<Entrada>);
+  assert.equal(linhaFila(aberta), 'fila do orquestrador: 1 · só você decide: 0', 'controle: aberta, a linha existe');
+  const encerrada = proj(P(...IDS), itens, { fila: filaDoDiario(itens), entregue: { id: 'GM-14', versao: null }, proxima: { tipo: 'nenhuma', texto: 'nenhuma próxima anotada', acoes: [] } } as unknown as Partial<Entrada>);
+  assert.equal(Object.hasOwn(encerrada, 'fila'), false);
+  assert.doesNotMatch(cru(encerrada).join('\n'), /fila do orquestrador/);
+});
+
+test('painel-fila-situacao-fora-de-m: a linha `depende de você: ? (não consegui ler ...)` é situação, não item do dono: não entra em M', () => {
+  const itens = [OPERACAO];
+  const s = proj(P(...IDS), itens, { fila: filaDoDiario(itens), fontesFalhas: ['o GitHub'] } as Partial<Entrada>);
+  assert.match(s.depende.map((i) => i.motivo).join('|'), /depende de você: \? \(não consegui ler o GitHub\)/, 'a linha de situação está no depende');
+  assert.deepEqual((s as unknown as { fila: unknown }).fila, { orquestrador: 1, dono: 0 });
+  assert.equal(linhaFila(s), 'fila do orquestrador: 1 · só você decide: 0');
 });

@@ -1157,7 +1157,7 @@ export function idadeDe(desde         , agoraMs         )                {
 /**
  * GM-31 T11 (REQ-FIL-1): as duas contagens da linha `fila do orquestrador: N · só você decide: M`. N = itens da fila que o orquestrador trata (dele e da Sombra); M = itens do
  * "depende de você" (sem a linha de situação, `nada depende de você`, e sem o que o PAROU já traz) mais as perguntas abertas, sem contar duas vezes o item que é os dois
- * (a dúvida "Emenda N" e o item `decidir a emenda N`). `null` sem item na fila (ausente, vazia, torta) ou com soma 0: o estado e o desenho são os de antes. Nunca lança.
+ * (a nota antiga "Emenda N", sem `desde`, e o item `decidir a emenda N`). `null` sem item na fila (ausente, vazia, torta) ou com soma 0: o estado e o desenho são os de antes. Nunca lança.
  */
 export function filaDoPainel(fila         , depende               , abertas            , parar         )                                                {
   try {
@@ -1165,7 +1165,8 @@ export function filaDoPainel(fila         , depende               , abertas     
     if (itensDaFila.length === 0) return null; // sem item na fila o painel é o de antes, ainda que haja pergunta ou item do dono por outro caminho
     const orquestrador = itensDaFila.filter((i) => i.responsavel !== 'dono').length;
     const itens = depende.filter((i) => i.motivo !== NADA && !/^depende de você:/.test(i.motivo) && !(parar !== null && i.nivel === 'parar'));
-    const jaNoDepende = (q          )          => { const n = emendaDaDuvida(q.texto); return n !== null && itens.some((i) => i.motivo === `decidir a emenda ${n}`); };
+    // só a nota antiga (sem `desde`) é o mesmo item da emenda; a dúvida da fila que começa com "Emenda N" é outra pergunta
+    const jaNoDepende = (q          )          => { const n = q.desde === undefined ? emendaDaDuvida(q.texto) : null; return n !== null && itens.some((i) => i.motivo === `decidir a emenda ${n}`); };
     const dono = itens.length + abertas.filter((q) => !jaNoDepende(q)).length;
     return orquestrador + dono > 0 ? { orquestrador, dono } : null;
   } catch { return null; }

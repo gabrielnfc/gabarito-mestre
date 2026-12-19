@@ -1991,6 +1991,25 @@ describe('fila do orquestrador no painel (GM-31 T11)', () => {
     assert.doesNotMatch(texto(comItem), /fila do orquestrador|\(há /);
   });
 
+  test('painel-cli-fila-que-lanca: a leitura da fila quebra ⇒ aviso com a causa e estado sem `fila`, nunca "fila vazia" (R5)', () => {
+    const m = montar({ ...comEventos([DUVIDA_DONO, DUVIDA_SOMBRA]) });
+    // o `loop.mjs` real, com `filaDaRaiz` trocada por uma que lança: o gancho de carga reescreve só essa função, no processo do CLI
+    const gancho = `export async function load(url, ctx, next) {
+      const r = await next(url, ctx);
+      if (!url.endsWith('/scripts/loop.mjs')) return r;
+      return { ...r, source: String(r.source).replace('export function filaDaRaiz(', 'export function filaDaRaiz() { throw new Error("a fila quebrou"); } function filaDaRaizOriginal(') };
+    }`;
+    const registro = `data:text/javascript,${encodeURIComponent(`import { register } from 'node:module'; register(${JSON.stringify(`data:text/javascript,${encodeURIComponent(gancho)}`)});`)}`;
+    const r = spawnSync(process.execPath, ['--import', registro, SCRIPT, 'estado'], { cwd: m.repo, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    const j = JSON.parse(r.stdout.split('\n').filter(Boolean)[0]);
+    assert.ok(j.avisos.some((a) => /^fila do orquestrador não lida: a fila quebrou/.test(a)), JSON.stringify(j.avisos));
+    assert.equal(Object.hasOwn(j.estado, 'fila'), false);
+    // controle: sem o gancho a mesma raiz tem a fila
+    const normal = cli(m, ['estado']);
+    assert.ok(normal.json.estado.fila !== undefined && !normal.json.avisos.some((a) => /fila do orquestrador/.test(a)), JSON.stringify(normal.json.avisos));
+  });
+
   test('painel-cli-fila-so-le: ler o painel com a fila não grava nada em .harness', () => {
     const m = montar({ ...comEventos([DUVIDA_DONO, DUVIDA_SOMBRA]) });
     const bytes = () => Object.fromEntries(readdirSync(m.dir).sort().map((n) => [n, statSync(join(m.dir, n)).isFile() ? readFileSync(join(m.dir, n), 'utf8') : '']));
