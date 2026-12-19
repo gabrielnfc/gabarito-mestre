@@ -487,9 +487,9 @@ test('skill-loop-fatos-do-cli: --diff é caminho, --causa só duas, julgar da So
   assert.match(t, /loop\.mjs" liberar <task> --origem sombra --hash <hash>`/);
   assert.match(t, /sombra\.mjs" perguntar --task <task> --libera-teto`/);
   assert.match(t, /`sombra_nao_liberou`/);
-  // GM-23 T5 (T3: a recusa da Sombra freia a liberação): o motivo novo entra nas duas listas, sem tirar os antigos
-  assert.match(t, /`oferecer: false` e o motivo: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `orcamento_estourado`;/);
-  assert.match(t, /Recusa \(`libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `orcamento_estourado`, `sem_progresso_sem_abordagem`, `fora_do_teto`, `hash_invalido`, `sombra_nao_liberou`\) nada grava/);
+  // GM-23 T5 (T3: a recusa da Sombra freia a liberação): o motivo novo entra nas duas listas, sem tirar os antigos; GM-31 T13: `sombra_falhou` e `fora_da_regra` também
+  assert.match(t, /`oferecer: false` e o motivo: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `sombra_falhou`, `fora_da_regra`, `orcamento_estourado`;/);
+  assert.match(t, /Recusa \(`libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `sombra_falhou`, `fora_da_regra`, `orcamento_estourado`, `sem_progresso_sem_abordagem`, `fora_do_teto`, `hash_invalido`, `sombra_nao_liberou`\) nada grava/);
   const cli = readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8');
   assert.match(cli, /const CAUSAS = \['regra_negocio', 'tecnica'\];/);
   assert.match(cli, /emenda propor \[--req <REQ>\] \[--task <id>\] --diff <arquivo>/);
@@ -537,7 +537,7 @@ test('agents-regra-anotar-palavras-proprias: a regra de REQ-DIA-2 no AGENTS.md d
   assert.ok(linha, 'regra ausente');
   assert.match(linha, /loop\.mjs anotar --tipo <ideia\|desvio\|assunto\|duvida\|pendencia> --texto <t>/);
   assert.match(linha, /em 1 linha, com palavras próprias \(nunca a fala do dono copiada\)/);
-  for (const frag of ['ideia nova', 'desvio', 'mudança de assunto', 'dúvida que só o dono resolve (2 a 4 `--opcao`)', 'tarefa do dono fora daqui (`pendencia`)']) assert.ok(linha.includes(frag), frag);
+  for (const frag of ['ideia nova', 'desvio', 'mudança de assunto', 'dúvida (`--categoria`; do dono, 2 a 4 `--opcao`)', 'tarefa do dono fora daqui (`pendencia`)']) assert.ok(linha.includes(frag), frag);
   assert.equal(t.split('**Anota na hora (REQ-DIA-2).**').length - 1, 1, 'uma só regra');
 });
 
@@ -580,4 +580,118 @@ test('texto-nao-promete-o-que-saiu: FIEL-16 e FIEL-17 (T40/T41, fora da 2.1.0) n
     assert.doesNotMatch(t, /FIEL-1[67]|autonomia sem trava|diario_de_versao_nova/, `${f}: promete o que não entrou`);
     assert.doesNotMatch(t, /[\p{Extended_Pictographic}\uFE0F]/u, `${f}: emoji`);
   }
+});
+
+// ── GM-31 T13 (REQ-FIL-1, REQ-SES-1): a skill ensina a fila, a categoria e a vaga, e remete o detalhe a `fila-e-vaga.md` ──────────────
+const ANEXO_LOOP = join(PLUGIN, 'skills/gabarito-loop/fila-e-vaga.md');
+const lerAnexo = () => readFileSync(ANEXO_LOOP, 'utf8');
+const linhaDe = (t, inicio) => t.split('\n').find((l) => l.startsWith(inicio));
+
+test('skill-resolver: a skill manda tratar cada item pelo `comando` e, no mesmo turno, seguir `junto`; o anexo diz o resto da ordem (T13a)', () => {
+  const l = linhaDe(lerSkill(), '   - `resolver` (`itens[]`, `junto`)');
+  assert.ok(l !== undefined, 'a skill não ensina o `resolver`');
+  assert.match(l, /trate cada item pelo `comando` dele e, no mesmo turno, siga `junto`\./);
+  assert.doesNotMatch(l, /depois de todos, rode `proxima`/, 'a skill não troca o `junto` por um novo `proxima`');
+  const a = lerAnexo();
+  assert.match(a, /Trate cada item pelo `comando` dele e, no mesmo turno, siga `junto`/);
+  // o CLI traz mesmo `junto` e `itens` no `resolver`
+  const loopTs = readFileSync(join(PLUGIN, 'gates/src/fila.ts'), 'utf8');
+  assert.match(loopTs, /junto/);
+  // `mensagem` está em `fila listar`, não em `itens[]` do `resolver`: o anexo não a lista entre os tipos
+  const tipos = /`tipo` \(([^)]*)\)/.exec(a);
+  assert.ok(tipos !== null, 'o anexo não lista os tipos do item');
+  assert.doesNotMatch(tipos[1], /mensagem/);
+  assert.match(a, /A `mensagem` do dono sem aprendizado não vem em `itens\[\]`/);
+  assert.match(loopTs, /i\.tipo !== 'mensagem' && \(i\.responsavel === 'orquestrador'/);
+  // item com `comando: null`: a quem mostrar e como a emenda com decisão antiga (sem `julgamento`) sai, pela `resposta`
+  assert.match(a, /Emenda da Sombra com decisão antiga, sem `julgamento`: o item traz a `resposta` dela\. Leia-a, rode a alternativa/);
+  assert.match(loopTs, /comando: null, hash, resposta: texto\(dec\.resposta\)/);
+  assert.match(loopTs, /alternativas: \[`loop\.mjs emenda julgar \$\{seq\} aprovar`, `loop\.mjs emenda julgar \$\{seq\} rejeitar`\]/);
+  assert.match(a, /`fila resolver <id> --resultado <o que foi feito>`/);
+});
+
+test('skill-duvida-com-categoria: os 2 comandos de `anotar --tipo duvida` da skill levam `--categoria` (T13, REQ-FIL-1)', () => {
+  const t = lerSkill();
+  const cmds = [...t.matchAll(/anotar --tipo duvida[^`]*/g)].map((m) => m[0]);
+  const completos = cmds.filter((c) => c.includes('--texto'));
+  assert.equal(completos.length, 1, `comandos completos de dúvida: ${cmds.join(' | ')}`);
+  assert.match(completos[0], /^anotar --tipo duvida --categoria regra_negocio --texto /);
+  // o `item_do_dono` é do dono: a categoria é uma das que o CLI manda ao dono (não `tecnica`) e a lista existe no CLI
+  const cli = readFileSync(join(PLUGIN, 'gates/src/formas.ts'), 'utf8');
+  assert.match(cli, /CATEGORIAS: readonly string\[\] = Object\.freeze\(\['tecnica', 'regra_negocio',/);
+  // a regra genérica de `anotar` diz que a dúvida leva categoria, e que `tecnica` leva `--task`
+  const geral = linhaDe(t, 'Sem plano e sem pedir licença');
+  assert.ok(geral !== undefined);
+  assert.match(geral, /`duvida` \(2 a 4 `--opcao <rótulo>`.*; `--categoria <c>`, e `tecnica` leva `--task <id>` e vai à Sombra/);
+  assert.match(geral, /sem a categoria a dúvida fica com o dono/);
+  assert.match(t, /leve com `anotar --tipo duvida --categoria regra_negocio`/);
+  // AGENTS.md:158 cita a flag sem crescer (o núcleo tem teto de bytes)
+  const ag = readFileSync(AGENTS, 'utf8');
+  assert.match(linhaDe(ag, '**Anota na hora (REQ-DIA-2).**'), /dúvida \(`--categoria`; do dono, 2 a 4 `--opcao`\)/);
+  assert.ok(Buffer.byteLength(ag) <= 19_060, 'AGENTS.md não cresce');
+});
+
+test('skill-vaga-e-sessao: `sessao` e `vaga` só pelo CLI, nunca digitar em terminal, pasta sem confiança é do dono; o detalhe está no anexo (T13b)', () => {
+  const t = lerSkill();
+  const l = linhaDe(t, '   - `resolver` (`itens[]`, `junto`)');
+  assert.match(l, /`sessao` e `vaga`: só pelo CLI, nunca digitando em terminal; pasta sem confiança é do dono/);
+  const a = lerAnexo();
+  assert.ok(a.includes('Nunca digite em terminal de outra sessão.'), 'o anexo perdeu a regra do terminal');
+  assert.match(a, /Só pelo CLI: `vaga registrar\|listar` e `sessao abrir\|fechar\|recuperar\|assumir`\./);
+  assert.match(a, /Pasta sem confiança \(`pasta_sem_confianca`\) é do dono/);
+  // vaga presa: as 3 saídas
+  assert.match(a, /Retomada cujo hook falhou: a dona fica só em leitura\. A saída é `sessao fechar` e abrir outra, com outro assunto\./);
+  assert.match(a, /Sessão parada com task em voo: `claude attach <id>`, termine a task e só então `sessao fechar`\./);
+  assert.match(a, /Regente morta: `sessao assumir`, depois `sessao fechar`\./);
+  // os comandos e o erro citados existem no CLI
+  const vaga = readFileSync(join(PLUGIN, 'gates/scripts/loop-vaga.mjs'), 'utf8');
+  for (const c of ['vaga registrar', 'vaga listar', 'sessao abrir', 'sessao recuperar|fechar|assumir']) assert.ok(vaga.includes(`loop.mjs ${c}`), c);
+  assert.match(vaga, /new Falha\('pasta_sem_confianca'/);
+});
+
+test('skill-aponta-o-detalhe: a skill remete ao anexo o detalhe do teto e o que saiu dela; o anexo os guarda inteiros (T13, 6 trechos da 2.7.1)', () => {
+  const t = lerSkill();
+  const motivo = linhaDe(t, '   - `parar{motivo}`');
+  assert.match(motivo, /`fila-e-vaga\.md`/);
+  assert.doesNotMatch(motivo, /O painel mostra "N decisões da Sombra/, 'o detalhe do painel saiu da skill');
+  assert.doesNotMatch(motivo, /Sem progresso medido \(`exigeAbordagem: true`\), só com uma abordagem nova/, 'o detalhe da abordagem nova saiu da skill');
+  const a = lerAnexo();
+  assert.match(a, /acrescente `--abordagem-nova "<1 linha, até 500 caracteres>"`/);
+  assert.match(a, /`painel\.mjs texto --sombra` as lista com o comando de reverter/);
+  // os 6 trechos cortados na 2.7.1
+  for (const f of [
+    'O `abrir` repetido devolve o mesmo caminho do `TMPDIR`: o revisor usa o mesmo do implementador.',
+    'O `Agent` vai logo depois do `iniciar`, mesmo com hand-back no meio (trate-o depois).',
+    '`reabrir <task>` só recomeça a task (origem `retomada`).',
+    'Com o mod, a retomada (`/gabarito retomar`) já reabre a task em voo.',
+    'O Stop também não cobra despacho enquanto a task espera outra entrega.',
+    'task fora sai do PRONTO e não segura o `concluir`.',
+  ]) assert.ok(a.includes(f), `o anexo perdeu: ${f}`);
+  for (const f of ['`sombra_falhou`', '`fora_da_regra`']) {
+    assert.ok(a.includes(f), `anexo sem ${f}`);
+    assert.ok(motivo.includes(f), `skill sem ${f}`);
+  }
+});
+
+test('skill-motivos-da-oferta-batem-com-o-codigo: os motivos de `oferecer: false` e de recusa do `liberar` da skill e do anexo são os do núcleo, com `sombra_falhou` e `fora_da_regra` (T13, item 4)', () => {
+  const nucleo = readFileSync(join(PLUGIN, 'gates/src/loop.ts'), 'utf8');
+  const decl = /FreioDaLiberacao = \{ motivo: ([^;]*?);/.exec(nucleo);
+  assert.ok(decl !== null);
+  const doCodigo = [...decl[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+  assert.deepEqual(doCodigo, ['abordagens_esgotadas', 'fora_da_regra', 'orcamento_estourado', 'sombra_falhou', 'sombra_recusou']);
+  const t = lerSkill();
+  const oferta = /`oferecer: false` e o motivo: ([^;]*);/.exec(t);
+  assert.ok(oferta !== null);
+  const naSkill = [...oferta[1].matchAll(/`([a-z_]+)`/g)].map((m) => m[1]);
+  assert.deepEqual(naSkill.sort(), [...doCodigo, 'libera_teto_desligado'].sort());
+  const recusa = /Recusa \(([^)]*)\) nada grava/.exec(t);
+  assert.ok(recusa !== null);
+  const recusas = [...recusa[1].matchAll(/`([a-z_]+)`/g)].map((m) => m[1]);
+  for (const m of [...doCodigo, 'libera_teto_desligado', 'sem_progresso_sem_abordagem', 'fora_do_teto', 'hash_invalido', 'sombra_nao_liberou']) assert.ok(recusas.includes(m), `recusa sem ${m}`);
+  assert.equal(recusas.length, doCodigo.length + 5);
+  // e o `liberar` recusa mesmo com o motivo do freio (o `erro` é o do freio)
+  assert.match(readFileSync(join(PLUGIN, 'gates/scripts/loop.mjs'), 'utf8'), /throw new Falha\(freio\.motivo, /);
+  const a = lerAnexo();
+  const sec = a.slice(a.indexOf('## Liberação do teto'), a.indexOf('## Vaga e sessão'));
+  for (const m of [...doCodigo, 'libera_teto_desligado', 'sem_progresso_sem_abordagem', 'fora_do_teto', 'hash_invalido', 'sombra_nao_liberou']) assert.ok(sec.includes(`\`${m}\``), `anexo sem ${m}`);
 });
