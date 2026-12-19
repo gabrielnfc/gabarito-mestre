@@ -493,3 +493,41 @@ test('camadas-concordam-no-subcomando: para cada subcomando novo de `fila`, `vag
   }
   assert.equal(vistos, 16, 'os 8 subcomandos, com a flag antes e depois');
 });
+
+// ═══ O item do dono: onde aparece e o que o texto diz (T13 r1, MAJOR) ════════════════════════════════════════════════════════════
+
+/** Plano de 1 task só: com a T3 segurada nada mais despacha, e o `acao` do `proxima` mostra o que o item causa. */
+const PLANO_SO_T3 = { entrega: 'GM-10', spec: 'docs/spec.md', tasks: [{ id: 'T3', deps: [], arquivos: ['src/t3.txt'], reqs: ['REQ-C-1'] }] };
+const FRASE_ANEXO_ONDE = 'Dúvida do dono não vem em `itens[]` nem no `lote`: aparece em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`.';
+const FRASE_ANEXO_ESPERAR = '`esperar` com `motivo: fila` quer dizer isso: rode `fila listar`, leve ao dono e siga o que estiver livre.';
+const FRASE_CHANGELOG_ONDE = 'Dúvida do dono aparece em `loop.mjs fila listar` e no painel, não no `lote` (`esperar` com motivo `fila` quer dizer isso); teto e emenda do dono saem também no `lote`.';
+
+test('fila-item-do-dono-onde-aparece: pelo `loop.mjs` real, a dúvida do dono (custo e técnica com fora_da_regra) só sai em `fila listar` e `esperar{fila}`; teto e emenda do dono saem também no `lote`; o anexo e o CHANGELOG dizem isso', () => {
+  const casos = [
+    { nome: 'duvida-custo', monta: (a) => a.semear([['duvida.aberta', { texto: 'quanto custa?', categoria: 'custo', opcoes: ['a', 'b'], task: 'T3' }]]), tipo: 'duvida', motivo: 'custo', noLote: false, acao: ['esperar', 'fila'] },
+    { nome: 'tecnica-fora-da-regra', monta: (a) => a.semear([TECNICA(), ['fila.consultada', { item: 'loop:1', pergunta_hash: H('a') }],
+      ['decisao.sombra', { pergunta_hash: H('a'), task: 'T3', resposta: 'a spec não cobre', arquivo: 'x.md', pergunta_enviesada: false, fora_da_regra: true }]]), tipo: 'duvida', motivo: 'fora_da_regra', noLote: false, acao: ['esperar', 'fila'] },
+    { nome: 'teto', monta: (a) => a.semear(aoTeto('T3')), tipo: 'teto', motivo: 'teto_esgotado', noLote: true, acao: ['parar', 'teto_rodadas'] },
+    { nome: 'emenda', monta: (a) => ok(a, proporArgs(a, { req: 'REQ-C-1' })), tipo: 'emenda', motivo: 'julga_emendas_desligado', noLote: true, acao: ['esperar', 'emenda'] },
+  ];
+  for (const c of casos) {
+    const amb = novoAmb({ plano: PLANO_SO_T3 });
+    c.monta(amb);
+    const p = ok(amb, ['proxima', '--sessao', 'S1', '--vivos', '0']).j;
+    const l = ok(amb, ['fila', 'listar']).j;
+    assert.deepEqual([p.acao.tipo, p.acao.motivo], c.acao, `${c.nome}: a ação do proxima`);
+    const doDono = l.itens.filter((i) => i.responsavel === 'dono');
+    assert.deepEqual(doDono.map((i) => [i.tipo, i.motivo]), [[c.tipo, c.motivo]], `${c.nome}: fila listar mostra o item do dono`);
+    assert.equal(p.lote.length, c.noLote ? 1 : 0, `${c.nome}: o lote ${JSON.stringify(p.lote)}`);
+    assert.equal((p.acao.itens ?? []).length, 0, `${c.nome}: nem em itens[]`);
+    assert.equal(p.aviso, undefined, `${c.nome}: sem aviso`);
+  }
+  const anexo = readFileSync(join(PLUGIN, 'skills', 'gabarito-loop', 'fila-e-vaga.md'), 'utf8');
+  assert.equal(anexo.split(FRASE_ANEXO_ONDE).length - 1, 1, 'o anexo diz onde aparece o item do dono');
+  assert.equal(anexo.split(FRASE_ANEXO_ESPERAR).length - 1, 1, 'o anexo diz o que fazer no `esperar{fila}`');
+  assert.doesNotMatch(anexo, /aparece no `lote`|vai ao `lote`/, 'o anexo não põe o item do dono no lote');
+  const log = readFileSync(join(PLUGIN, '..', '..', 'CHANGELOG.md'), 'utf8');
+  const sec = log.slice(log.indexOf('## [2.7.2]'), log.indexOf('## [', log.indexOf('## [2.7.2]') + 5));
+  assert.equal(sec.split(FRASE_CHANGELOG_ONDE).length - 1, 1, 'o CHANGELOG diz onde aparece o item do dono');
+  assert.doesNotMatch(sec, /Item do dono vai ao `lote`|vai ao `lote`/, 'o CHANGELOG não põe a dúvida do dono no lote');
+});

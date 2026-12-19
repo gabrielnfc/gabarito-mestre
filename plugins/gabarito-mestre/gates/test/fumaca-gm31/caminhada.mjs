@@ -48,7 +48,7 @@ const CONFIG = { gates: { suites: ["echo '# pass 1'"] }, loop: { slots: 4 }, flu
 const CAPACIDADE = { hostname: 'host-teste', slots_max: 4, rss_pico_mb: 500, tmpdir_mb: 100, cpu_total: 100, load_medido: 1 };
 const RESPOSTA = { resposta: 'usar a biblioteca A', texto: 'a spec sustenta a biblioteca A', pergunta_enviesada: false, fontes: ['docs/spec.md:3'] };
 /** Os tipos de evento que a 2.7.1 não conhece (a volta para ela): o estado por task não pode depender deles. */
-export const TIPOS_NOVOS = ['duvida.aberta', 'duvida.recategorizada', 'fila.consultada', 'fila.resolvida', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.aberta', 'vaga.fechada'];
+export const TIPOS_NOVOS = ['duvida.aberta', 'duvida.recategorizada', 'fila.consultada', 'fila.resolvida', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada'];
 
 function primeiroNoPath(nome, path) {
   for (const d of path.split(':')) {
@@ -194,15 +194,40 @@ export async function caminhar() {
       const ids = PLANO.tasks.map((t) => t.id);
       const estados = (evs) => {
         const ord = ordenar(evs);
-        if (!ord.ok) throw new Error('diário fora de ordem');
+        if (!ord.ok) return `fora_de_ordem:${JSON.stringify(ord)}`; // o erro vira texto: quem compara é a asserção do teste, não um throw da caminhada
         const e = estadosPorTask(ids, ord.eventos);
-        if (!e.ok) throw new Error(`estadosPorTask: ${JSON.stringify(e)}`);
+        if (!e.ok) return `estadosPorTask:${JSON.stringify(e)}`;
         return JSON.stringify([...e.estados].sort(([x], [y]) => x.localeCompare(y)));
       };
       o.fila.todosConhecidos = TIPOS_NOVOS.every((t) => TIPOS_EVENTO.includes(t));
       o.fila.diarioTipos = tipos(a.amb);
-      // o diário da caminhada inteira reunido ao fim; aqui, o da fila
-      o.fila.estados = { comOsNovos: estados(a.amb.eventos()), semOsNovos: estados(a.amb.eventos().filter((e) => !TIPOS_NOVOS.includes(e.tipo))), nEventos: [a.amb.eventos().filter((e) => !TIPOS_NOVOS.includes(e.tipo)).length, a.amb.eventos().length] };
+      // o diário reunido com os 12 tipos novos (cada um com a `task` onde a forma a aceita): é ele que a 2.7.1 ignoraria. Um diário à parte, porque o `claude` falso não grava
+      // `vaga.recuperada`, `fila.resolvida` nem `subagent.contexto` na caminhada. O estado por task com e sem os novos tem de ser o mesmo.
+      const r = montar();
+      limpezas.push(() => r.limpar());
+      const hash = 'a'.repeat(64);
+      r.amb.semear([...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1'),
+        ['duvida.aberta', { texto: 'qual biblioteca de datas?', categoria: 'tecnica', opcoes: ['A', 'B'], task: 'T3' }],
+        ['fila.consultada', { item: 'loop:1', pergunta_hash: hash }],
+        ['sombra.falhou', { pergunta_hash: hash, motivo: 'sem resposta' }],
+        ['duvida.recategorizada', { duvida: 'loop:1', pergunta_hash: hash, categoria: 'tecnica' }],
+        ['operacao.falhou', { comando: 'abrir T3', motivo: 'worktree_falhou: x', task: 'T3' }],
+        ['subagent.contexto', { papel: 'implementador', pico: 300000, limite: 250000, task: 'T3' }],
+        ['fila.resolvida', { item: 'loop:1', resultado: 'feito' }],
+        ['vaga.registrada', { apelido: 'vaga-a' }],
+        ['vaga.aberta', { apelido: 'vaga-a', entrega: 'GM-10', nome: 'validação', id: 'abc12345', tentativa: 1 }],
+        ['vaga.recuperada', { apelido: 'vaga-a' }],
+        ['vaga.assumida', { apelido: 'vaga-a' }],
+        ['vaga.fechada', { apelido: 'vaga-a', id: 'abc12345' }]]);
+      const todos = r.amb.eventos();
+      const semNovos = todos.filter((e) => !TIPOS_NOVOS.includes(e.tipo));
+      o.fila.reunido = {
+        tipos: [...new Set(todos.map((e) => e.tipo))].filter((t) => TIPOS_NOVOS.includes(t)).sort(),
+        // tipo de TIPOS_EVENTO que nem a lista dos novos nem os 50 da 2.7.1 cobrem: tipo novo sem caso derruba o teste
+        antigos: TIPOS_EVENTO.filter((t) => !TIPOS_NOVOS.includes(t)).length,
+        nEventos: [semNovos.length, todos.length],
+        comOsNovos: estados(todos), semOsNovos: estados(semNovos),
+      };
     }
 
     // ═══ 2. pouso e volta: contexto no limite com a dúvida aberta ═══

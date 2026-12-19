@@ -71,7 +71,12 @@ test('diario-novo-estado-igual: o diário da fumaça, com e sem os tipos novos, 
   const f = o.fila;
   assert.equal(f.todosConhecidos, true, 'os tipos novos estão em TIPOS_EVENTO');
   for (const t of ['duvida.aberta', 'fila.consultada']) assert.ok(f.diarioTipos.includes(t), `o diário da fumaça tem ${t}`);
-  assert.ok(f.estados.nEventos[1] - f.estados.nEventos[0] === f.diarioTipos.filter((t) => TIPOS_NOVOS.includes(t)).length && f.estados.nEventos[1] > f.estados.nEventos[0], `só os tipos novos diferem: ${f.estados.nEventos}`);
-  assert.equal(f.estados.comOsNovos, f.estados.semOsNovos);
-  assert.match(f.estados.semOsNovos, /"T3",\{"estado":"pendente"/);
+  const r = f.reunido;
+  assert.equal(TIPOS_NOVOS.length, 12, 'os 12 tipos que a 2.7.1 não conhece');
+  assert.deepEqual(r.tipos, [...TIPOS_NOVOS].sort(), 'o diário reunido tem os 12, cada um ao menos uma vez');
+  assert.equal(r.antigos, 50, 'TIPOS_EVENTO tem os 50 da 2.7.1 e os 12 desta lista: tipo novo sem caso derruba este teste');
+  assert.ok(r.nEventos[1] - r.nEventos[0] === 12 && r.nEventos[0] > 0, `só os tipos novos diferem: ${r.nEventos}`);
+  assert.equal(r.comOsNovos, r.semOsNovos);
+  assert.match(r.semOsNovos, /"T3",\{"estado":"pendente"/);
+  assert.match(r.semOsNovos, /"T1",\{"estado":"integrada"/);
 });
