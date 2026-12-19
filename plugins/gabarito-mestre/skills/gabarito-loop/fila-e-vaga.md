@@ -10,7 +10,7 @@ Item com `comando: null` traz `alternativas` e não se escolhe de cabeça:
 - Emenda da Sombra com decisão antiga, sem `julgamento`: o item traz a `resposta` dela. Leia-a, rode a alternativa (`emenda julgar <seq> aprovar` ou `rejeitar`) que ela decidiu e, se a `resposta` não decide, leve a dúvida ao dono (`anotar --tipo duvida --categoria regra_negocio`).
 - Operação que falhou: a 1ª alternativa repete a operação (ou `fechar <task>`); feito o que cabe, `fila resolver <id> --resultado <o que foi feito>` fecha o item.
 
-Item de `responsavel: dono` não é seu e só sai por resposta do dono. Dúvida do dono não vem em `itens[]` nem no `lote`: aparece em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`. `esperar` com `motivo: fila` quer dizer isso: rode `fila listar`, leve ao dono e siga o que estiver livre. O registro diz `orquestrador` ou `Sombra`, nunca `dono`.
+Item de `responsavel: dono` não é seu e só sai por resposta do dono. Dúvida e operação do dono não vêm em `itens[]` nem no `lote`: aparecem em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`. `esperar` com `motivo: fila` quer dizer isso: rode `fila listar`, leve ao dono e siga o que estiver livre. O registro diz `orquestrador` ou `Sombra`, nunca `dono`.
 
 ## `sombra_recusou`
 

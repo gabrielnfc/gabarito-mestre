@@ -34,7 +34,7 @@
  {
   "nome": "T13e_anexo_dono_no_lote",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": "Item de `responsavel: dono` não é seu e só sai por resposta do dono. Dúvida do dono não vem em `itens[]` nem no `lote`: aparece em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`.",
+  "de": "Item de `responsavel: dono` não é seu e só sai por resposta do dono. Dúvida e operação do dono não vêm em `itens[]` nem no `lote`: aparecem em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`.",
   "para": "Item de `responsavel: dono` não é seu: ele aparece no `lote` e só sai por resposta do dono.",
   "teste": "node --experimental-strip-types --test --test-name-pattern=fila-item-do-dono test/costura-camadas.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -42,7 +42,7 @@
  {
   "nome": "T13f_changelog_dono_no_lote",
   "arquivo": "CHANGELOG.md",
-  "de": "Dúvida do dono aparece em `loop.mjs fila listar` e no painel, não no `lote` (`esperar` com motivo `fila` quer dizer isso); teto e emenda do dono saem também no `lote`.",
+  "de": "Dúvida e operação do dono aparecem em `loop.mjs fila listar` e no painel, não no `lote` (`esperar` com motivo `fila` quer dizer isso); teto e emenda do dono saem também no `lote`.",
   "para": "Item do dono vai ao `lote`.",
   "teste": "node --experimental-strip-types --test --test-name-pattern=fila-item-do-dono test/costura-camadas.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"

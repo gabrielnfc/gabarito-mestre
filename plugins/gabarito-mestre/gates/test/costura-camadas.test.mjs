@@ -498,15 +498,17 @@ test('camadas-concordam-no-subcomando: para cada subcomando novo de `fila`, `vag
 
 /** Plano de 1 task só: com a T3 segurada nada mais despacha, e o `acao` do `proxima` mostra o que o item causa. */
 const PLANO_SO_T3 = { entrega: 'GM-10', spec: 'docs/spec.md', tasks: [{ id: 'T3', deps: [], arquivos: ['src/t3.txt'], reqs: ['REQ-C-1'] }] };
-const FRASE_ANEXO_ONDE = 'Dúvida do dono não vem em `itens[]` nem no `lote`: aparece em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`.';
+const FRASE_ANEXO_ONDE = 'Dúvida e operação do dono não vêm em `itens[]` nem no `lote`: aparecem em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`.';
 const FRASE_ANEXO_ESPERAR = '`esperar` com `motivo: fila` quer dizer isso: rode `fila listar`, leve ao dono e siga o que estiver livre.';
-const FRASE_CHANGELOG_ONDE = 'Dúvida do dono aparece em `loop.mjs fila listar` e no painel, não no `lote` (`esperar` com motivo `fila` quer dizer isso); teto e emenda do dono saem também no `lote`.';
+const FRASE_CHANGELOG_ONDE = 'Dúvida e operação do dono aparecem em `loop.mjs fila listar` e no painel, não no `lote` (`esperar` com motivo `fila` quer dizer isso); teto e emenda do dono saem também no `lote`.';
 
-test('fila-item-do-dono-onde-aparece: pelo `loop.mjs` real, a dúvida do dono (custo e técnica com fora_da_regra) só sai em `fila listar` e `esperar{fila}`; teto e emenda do dono saem também no `lote`; o anexo e o CHANGELOG dizem isso', () => {
+test('fila-item-do-dono-onde-aparece: pelo `loop.mjs` real, a dúvida (custo e técnica com fora_da_regra) e a operação do dono só saem em `fila listar` e `esperar{fila}`; teto e emenda do dono saem também no `lote`; o anexo e o CHANGELOG dizem isso', () => {
   const casos = [
     { nome: 'duvida-custo', monta: (a) => a.semear([['duvida.aberta', { texto: 'quanto custa?', categoria: 'custo', opcoes: ['a', 'b'], task: 'T3' }]]), tipo: 'duvida', motivo: 'custo', noLote: false, acao: ['esperar', 'fila'] },
     { nome: 'tecnica-fora-da-regra', monta: (a) => a.semear([TECNICA(), ['fila.consultada', { item: 'loop:1', pergunta_hash: H('a') }],
       ['decisao.sombra', { pergunta_hash: H('a'), task: 'T3', resposta: 'a spec não cobre', arquivo: 'x.md', pergunta_enviesada: false, fora_da_regra: true }]]), tipo: 'duvida', motivo: 'fora_da_regra', noLote: false, acao: ['esperar', 'fila'] },
+    { nome: 'operacao-2-falhas', monta: (a) => a.semear([['operacao.falhou', { comando: 'sombra perguntar T3', motivo: 'rc 1', task: 'T3' }],
+      ['operacao.falhou', { comando: 'sombra perguntar T3', motivo: 'rc 1', task: 'T3' }]]), tipo: 'operacao', motivo: 'comando_falhou', noLote: false, acao: ['esperar', 'fila'] },
     { nome: 'teto', monta: (a) => a.semear(aoTeto('T3')), tipo: 'teto', motivo: 'teto_esgotado', noLote: true, acao: ['parar', 'teto_rodadas'] },
     { nome: 'emenda', monta: (a) => ok(a, proporArgs(a, { req: 'REQ-C-1' })), tipo: 'emenda', motivo: 'julga_emendas_desligado', noLote: true, acao: ['esperar', 'emenda'] },
   ];
