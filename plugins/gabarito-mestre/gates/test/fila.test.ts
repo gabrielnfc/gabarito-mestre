@@ -481,7 +481,7 @@ test('com-fila-ordem: o que vence a fila segue a base, em cada tipo e motivo', (
   const fila = [itemFila()];
   const vencem: AcaoLoop[] = [
     { tipo: 'pousar' }, { tipo: 'integrar', tasks: ['T3'] }, { tipo: 'aprender', pendencias: [] },
-    { tipo: 'esperar', motivo: 'pausado' }, { tipo: 'esperar', motivo: 'pouso_pendente' }, { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' },
+    { tipo: 'esperar', motivo: 'pausado' }, { tipo: 'esperar', motivo: 'pouso_pendente' }, { tipo: 'esperar', motivo: 'pouso_adiado' }, { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' },
     ...(['diario_invalido', 'teto_tokens', 'ci_vermelho', 'janela_ausente', 'sem_pouso', 'bloqueio_guarda'] as const).map((motivo) => ({ tipo: 'parar', motivo }) as AcaoLoop),
   ];
   for (const base of vencem) assert.deepEqual(comFila(base, fila, false), base, JSON.stringify(base));
@@ -708,4 +708,21 @@ test('fila-sem-node: fila.ts e o fecho de dist/loop.js seguem sem node:', () => 
   };
   visita('loop.js');
   assert.ok(visto.has('fila.js'), 'loop.js importa fila.js');
+});
+
+test('fechar-falhou-alternativa: integrar com motivo fechar_falhou oferece `fechar <T>` no lugar de `integrar <T>`; os outros erros e verbos seguem; `fila resolver` continua na lista', () => {
+  const alt = (comando: string, task: string | undefined, motivo: string): string[] | undefined => {
+    const evs = diario(opFalhou(comando, task, motivo));
+    return doTipo(filaDe(plano(), evs, ctx()), 'operacao')[0]?.alternativas;
+  };
+  const resolver = (evs: Evento[]): string => `loop.mjs fila resolver ${id(evs, 0)} --resultado <o que foi feito>`;
+  const evs = diario(opFalhou('loop.mjs integrar T4', 'T4', 'fechar_falhou: o merge entrou e fechar falhou'));
+  assert.deepEqual(doTipo(filaDe(plano(), evs, ctx()), 'operacao')[0].alternativas, ['fechar T4', resolver(evs)]);
+  // só quando o motivo COMEÇA com fechar_falhou: o outro erro de integrar segue com `integrar <T>`
+  assert.deepEqual(alt('loop.mjs integrar T4', 'T4', 'gate_reprovado: o gate falhou (fechar_falhou no texto)')?.[0], 'integrar T4');
+  assert.deepEqual(alt('loop.mjs integrar T4', 'T4', 'merge_falhou: x')?.[0], 'integrar T4');
+  // só o verbo integrar
+  assert.deepEqual(alt('loop.mjs abrir T4', 'T4', 'fechar_falhou: x')?.[0], 'abrir T4');
+  // sem task não há o que fechar
+  assert.deepEqual(alt('loop.mjs integrar', undefined, 'fechar_falhou: x')?.[0], 'integrar');
 });

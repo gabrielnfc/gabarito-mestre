@@ -410,6 +410,14 @@ function gruposAbertos(v: Visao): Grupo[] {
   return [...grupos.values()];
 }
 
+/**
+ * O comando que o orquestrador pode repetir. `integrar` que falhou só em `fechar` (o merge já entrou e o evento foi gravado) sempre recusa de novo: a alternativa é
+ * `fechar <T>`, que termina o que faltou. Só com o verbo `integrar`, com task e com o motivo da última falha começando por `fechar_falhou`; qualquer outro erro repete o comando.
+ */
+function alternativaDaOperacao(g: Grupo, motivo: string): string {
+  return g.comando.verbo === 'integrar' && g.task !== null && motivo.startsWith('fechar_falhou') ? `fechar ${g.task}` : g.comando.texto;
+}
+
 function itensDeOperacao(v: Visao): Pronto[] {
   return gruposAbertos(v).map((g) => {
     const primeira = g.falhas[0];
@@ -434,7 +442,7 @@ function itensDeOperacao(v: Visao): Pronto[] {
       pos: primeira.pos,
       item: {
         ...comum, responsavel: 'orquestrador' as const, aguardando: false, etapa: 'tratar' as const, comando: null,
-        alternativas: [g.comando.texto, `loop.mjs fila resolver ${id} --resultado <o que foi feito>`],
+        alternativas: [alternativaDaOperacao(g, motivo), `loop.mjs fila resolver ${id} --resultado <o que foi feito>`],
       },
     };
   });
@@ -610,7 +618,7 @@ export function seguradas(eventos: Evento[]): { porDuvida: Set<string>; porOpera
 
 // ── a fila no `proxima` ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const ESPERAS_QUE_VENCEM = ['pausado', 'pouso_pendente', 'agentes vivos antes do pouso'];
+const ESPERAS_QUE_VENCEM = ['pausado', 'pouso_pendente', 'pouso_adiado', 'agentes vivos antes do pouso'];
 const PARADAS_QUE_VENCEM = ['diario_invalido', 'teto_tokens', 'ci_vermelho', 'janela_ausente', 'sem_pouso', 'bloqueio_guarda'];
 
 /** O pouso, a integração, o aprendizado, a pausa e as paradas por regra vencem a fila: a fila volta depois. */
