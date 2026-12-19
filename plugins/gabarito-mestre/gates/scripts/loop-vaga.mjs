@@ -611,7 +611,10 @@ export async function sessao(deps, pos, flags) {
   const sub = pos[0];
   if (sub === 'abrir') return await abrir(deps, apelidoDe(deps, pos), flags);
   // `--entrega` e `--assunto` são só do `abrir`: nos outros seriam aceitas e ignoradas (a vaga é da entrega da reserva, não da flag)
-  if (sub !== 'abrir' && Object.keys(flags).length > 0) throw uso(deps.Falha, `sessao ${typeof sub === 'string' ? sub : ''} não leva flag (--entrega e --assunto são só do abrir)`);
+  if (sub !== 'abrir' && Object.keys(flags).length > 0) {
+    recusarSeDeVaga(deps); // a sessão de vaga é recusada pelo que ela é antes de o uso ser conferido
+    throw uso(deps.Falha, `sessao ${typeof sub === 'string' ? sub : ''} não leva flag (--entrega e --assunto são só do abrir)`);
+  }
   if (sub === 'recuperar') return await recuperar(deps, apelidoDe(deps, pos));
   if (sub === 'fechar') return await fechar(deps, apelidoDe(deps, pos));
   if (sub === 'assumir') return await assumir(deps, apelidoDe(deps, pos));

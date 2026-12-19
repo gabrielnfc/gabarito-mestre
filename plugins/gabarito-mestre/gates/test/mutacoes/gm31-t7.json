@@ -130,8 +130,8 @@
  {
   "nome": "T7q_flag_ignorada_em_fechar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "if (sub !== 'abrir' && Object.keys(flags).length > 0) throw uso(",
-  "para": "if (false) throw uso(",
+  "de": "if (sub !== 'abrir' && Object.keys(flags).length > 0) {",
+  "para": "if (false) {",
   "teste": "node --experimental-strip-types --test test/loop-vaga-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
