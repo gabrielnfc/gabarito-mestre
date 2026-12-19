@@ -1023,3 +1023,138 @@ describe('a cópia da dona', () => {
     assert.equal(rodarNode(amb, SOMBRA, ['perguntar', '--duvida', 'loop:1'], env).rc, 0);
   });
 });
+
+// ── correção da rodada 1 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('a pergunta repetida com decisão já registrada não conta falha (r1 MAJOR)', () => {
+  const VOLTAS = 4;
+  const CASOS = {
+    // `--duvida` comum não tem voltas do cache: a decisão fecha a dúvida e o id vira `duvida_inexistente` (coberto em cache-liga-o-item)
+    '--libera-teto': {
+      monta: () => TRES.teto.monta(),
+      fim: (amb, { item }, hash) => {
+        const exec = proxima(amb).acao.itens.find((i) => i.id === item);
+        assert.deepEqual([exec.etapa, exec.responsavel, exec.comando], ['executar', 'sombra', `loop.mjs liberar T3 --origem sombra --hash ${hash}`], 'o teto segue oferecendo a ação da decisão');
+        ok(loop(amb, ['liberar', 'T3', '--origem', 'sombra', '--hash', hash]), 'liberar depois das voltas');
+        assert.equal(tipos(amb, 'task.reaberta').length, 1);
+      },
+    },
+    '--proposta': {
+      monta: () => TRES.proposta.monta(),
+      fim: (amb) => {
+        comOrigin(amb, { sombra: { julga_emendas: true } }); // sem a opção a emenda é do dono; com ela, a decisão da Sombra diz o comando
+        const i = itemDe(amb, 'emendas:1');
+        assert.deepEqual([i.etapa, i.responsavel, i.comando], ['executar', 'sombra', 'loop.mjs emenda julgar 1 aprovar']);
+      },
+    },
+    '--categoria-errada (false)': {
+      monta: () => {
+        const amb = novo();
+        amb.semear([DONO('T3')]);
+        return { amb, item: 'loop:1', args: ['perguntar', '--duvida', 'loop:1', '--categoria-errada'], resp: { ...BOA, categoria_errada: false } };
+      },
+      fim: (amb) => {
+        const i = itemDe(amb, 'loop:1');
+        assert.deepEqual([i.responsavel, i.motivo], ['dono', 'regra_negocio'], 'a dúvida segue do dono pelo motivo de antes, não por sombra_falhou');
+      },
+    },
+  };
+  for (const [nome, { monta, fim }] of Object.entries(CASOS)) {
+    test(`cache-repetido-sem-falha (${nome}): ${VOLTAS} voltas do cache gravam só fila.consultada, sem sombra.falhou nem item_do_dono`, () => {
+      const m = monta();
+      const { amb, item, args, resp } = m;
+      const a = ok(sombra(amb, args));
+      ok(registrar(amb, a.j.hash, resp));
+      for (let i = 1; i <= VOLTAS; i++) {
+        const c = ok(sombra(amb, args), `volta ${i}`);
+        assert.equal(c.j.cache, true, `volta ${i}`);
+        assert.equal(c.j.hash, a.j.hash);
+        assert.equal(tipos(amb, 'sombra.falhou').length, 0, `volta ${i}: com decisão não há falha`);
+        assert.equal(tipos(amb, 'fila.consultada').length, 1 + i, `volta ${i}: 1 fila.consultada por chamada`);
+      }
+      assert.ok(dadosDe(amb, 'fila.consultada').every((d) => d.item === item && d.pergunta_hash === a.j.hash));
+      assert.equal(tipos(amb, 'sombra.consulta').length, 1);
+      fim(amb, m, a.j.hash);
+    });
+  }
+
+  test('cache-repetido-sem-falha (sem decisão): a repergunta sem decisão segue contando falha e a 3ª vai ao dono', () => {
+    const { amb, args } = TRES.duvida.monta();
+    ok(sombra(amb, args));
+    ok(sombra(amb, args));
+    assert.equal(tipos(amb, 'sombra.falhou').length, 1);
+    assert.equal(sombra(amb, args).j.erro, 'item_do_dono');
+    assert.equal(tipos(amb, 'sombra.falhou').length, 2);
+  });
+});
+
+describe('a recusa de registrar diz a verdade sobre o gravado (r1 MINOR)', () => {
+  test('recusa-nao-diz-nada-foi-gravado: com a falha gravada, nenhuma recusa da lista diz "nada foi gravado"; e diz o que não gravou', () => {
+    const casos = [
+      ['resposta_invalida', { ...BOA, texto: ' ' }],
+      ['resposta_longa', { ...BOA, resposta: 'y'.repeat(1001) }],
+      ['segredo_na_resposta', { ...BOA, resposta: `chave ${'AKIA'}${'IOSFODNN7EXAMPLE'}` }],
+      ['segredo_na_resposta', { ...BOA, fontes: [`chave ${'AKIA'}${'IOSFODNN7EXAMPLE'}`] }],
+      ['sem_fonte', { resposta: 'R', texto: 'T', pergunta_enviesada: false }],
+      ['libera_fora_da_liberacao', { ...BOA, libera: true }],
+      ['substitui_inexistente', { ...BOA, substitui: { sessao: 'x', seq: 99 } }],
+    ];
+    for (const [erro, resp] of casos) {
+      const amb = novo();
+      amb.semear([TECNICA('T3')]);
+      const h = ok(duvida(amb, 'loop:1')).j.hash;
+      const r = registrar(amb, h, resp);
+      assert.equal(r.j.erro, erro, r.out);
+      assert.equal(tipos(amb, 'sombra.falhou').length, 1, erro);
+      assert.doesNotMatch(r.j.mensagem, /nada foi gravado/iu, `${erro}: a recusa grava 1 sombra.falhou`);
+    }
+  });
+
+  test('recusa-emenda-seq-da-task-sem-reqs: pergunta de emenda ligada ao item, proposta aberta, fora_da_regra sem emenda_seq: não diz "nada foi gravado" e grava 1 falha', () => {
+    for (const ligada of [true, false]) {
+      const amb = novo({ planoJson: plano({ reqs: undefined }) });
+      comOrigin(amb, { sombra: { julga_emendas: true } });
+      ok(amb.cli(proporArgs(amb, { req: undefined, task: 'T3' })));
+      const args = ['perguntar', '--task', 'T3', '--pergunta', 'Julgar a emenda 1: aprovar ou rejeitar?', ...(ligada ? ['--proposta', '1'] : [])];
+      const h = ok(sombra(amb, args)).j.hash;
+      assert.equal(tipos(amb, 'fila.consultada').length, ligada ? 1 : 0);
+      const r = registrar(amb, h, { resposta: 'sem fonte', texto: 'sem fonte nenhuma', pergunta_enviesada: false, fora_da_regra: true });
+      assert.deepEqual([r.rc, r.j.erro], [1, 'emenda_seq_inexistente'], r.out);
+      assert.equal(tipos(amb, 'decisao.sombra').length, 0);
+      assert.equal(tipos(amb, 'sombra.falhou').length, ligada ? 1 : 0, 'só a pergunta ligada a item conta falha');
+      if (ligada) assert.match(r.j.mensagem, /nenhuma decisão nem arquivo foram gravados/u);
+      assert.doesNotMatch(r.j.mensagem, /nada foi gravado/iu);
+    }
+  });
+});
+
+describe('o canário lê todo campo de texto antes de gravar (r1 MINOR)', () => {
+  const SEGREDO = `chave ${'AKIA'}${'IOSFODNN7EXAMPLE'}`;
+  const arquivos = (amb) => (existsSync(join(amb.entregas, 'sombra')) ? readdirSync(join(amb.entregas, 'sombra')).sort() : []);
+  const CAMPOS = {
+    resposta: (b) => ({ ...b, resposta: SEGREDO }),
+    texto: (b) => ({ ...b, texto: SEGREDO }),
+    'fontes (1º)': (b) => ({ ...b, fontes: [SEGREDO] }),
+    'fontes (2º)': (b) => ({ ...b, fontes: ['docs/spec.md:3', SEGREDO] }),
+    medicao: (b) => ({ ...b, fontes: undefined, medicao: SEGREDO }),
+  };
+  for (const [campo, monta] of Object.entries(CAMPOS)) {
+    for (const ligada of [true, false]) {
+      test(`segredo-no-campo (${campo}, ${ligada ? 'item' : 'avulsa'}): recusa antes de escrever, conta 1 falha só com item, e o segredo não vai ao diário nem à mensagem`, () => {
+        const amb = novo();
+        let h;
+        if (ligada) { amb.semear([TECNICA('T3')]); h = ok(duvida(amb, 'loop:1')).j.hash; } else { h = ok(sombra(amb, ['perguntar', '--task', 'T3', '--pergunta', 'qual o limite?'])).j.hash; }
+        const antes = arquivos(amb);
+        const r = registrar(amb, h, monta(BOA));
+        assert.deepEqual([r.rc, r.j.erro], [1, 'segredo_na_resposta'], r.out);
+        assert.deepEqual(arquivos(amb), antes, 'nenhum arquivo novo');
+        assert.equal(tipos(amb, 'decisao.sombra').length, 0);
+        assert.equal(tipos(amb, 'sombra.falhou').length, ligada ? 1 : 0);
+        if (ligada) assert.deepEqual(tipos(amb, 'sombra.falhou').at(-1).dados, { pergunta_hash: h, motivo: 'resposta recusada: segredo_na_resposta' });
+        assert.ok(!r.out.includes(SEGREDO), 'o segredo não aparece na saída');
+        assert.ok(!JSON.stringify(bytesDoDiario(amb)).includes('AKIAIOSFODNN7EXAMPLE'), 'o segredo não aparece no diário');
+        assert.match(r.j.mensagem, new RegExp(campo.split(' ')[0], 'u'), 'a mensagem diz o campo');
+      });
+    }
+  }
+});

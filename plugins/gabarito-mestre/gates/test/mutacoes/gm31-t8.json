@@ -2,8 +2,8 @@
  {
   "nome": "T8a_sem_vinculo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
-  "de": "gravarEvento(c, 'fila.consultada', { item, pergunta_hash: hash });",
-  "para": "",
+  "de": "throw itemDoDono(item);\n  gravarEvento(c, 'fila.consultada', { item, pergunta_hash: hash });",
+  "para": "throw itemDoDono(item);\n  ",
   "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -36,6 +36,46 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
   "de": "if (deEmenda && !foraDaRegra && !JULGAMENTOS.includes(r.julgamento))",
   "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8f_cache_sem_vinculo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (item !== undefined) gravarEvento(c, 'fila.consultada', { item, pergunta_hash: hash });",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8g_cache_conta_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (item !== undefined) gravarEvento(c, 'fila.consultada', { item, pergunta_hash: hash });",
+  "para": "if (item !== undefined) consultarItem(c, eventos, item, hash);",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8h_canario_sem_fontes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "for (const [campo, valores] of [['fontes', fontes ?? []], ['medicao', medicao === undefined ? [] : [medicao]]]) {",
+  "para": "for (const [campo, valores] of [['medicao', medicao === undefined ? [] : [medicao]]]) {",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8i_canario_sem_medicao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "for (const [campo, valores] of [['fontes', fontes ?? []], ['medicao', medicao === undefined ? [] : [medicao]]]) {",
+  "para": "for (const [campo, valores] of [['fontes', fontes ?? []]]) {",
+  "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8j_recusa_mente_nada_gravado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "${aberta.seq} é obrigatório; nenhuma decisão nem arquivo foram gravados`",
+  "para": "${aberta.seq} é obrigatório; nada foi gravado`",
   "teste": "node --experimental-strip-types --test test/sombra-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }

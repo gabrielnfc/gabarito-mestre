@@ -563,7 +563,8 @@ function perguntarSombra(cwd, flags, rastro) {
     ? { aviso_libera: 'a decisão guardada para esta pergunta não tem `libera` e `loop.mjs liberar` a recusa (libera ausente): grave uma decisão nova com `registrar` e `libera` (true ou false) ou o dono libera' }
     : {};
   if (decisao !== undefined) {
-    if (item !== undefined) consultarItem(c, eventos, item, hash);
+    // com decisão já registrada a repergunta não é falha da Sombra: só o vínculo (`fila.consultada`); a falha é de "de novo, sem decisão"
+    if (item !== undefined) gravarEvento(c, 'fila.consultada', { item, pergunta_hash: hash });
     return { hash, cache: true, decisao, ...avisos, ...semLibera };
   }
 
@@ -698,6 +699,13 @@ function registrarResposta(cwd, pos, flags) {
     if (!texto(r.medicao)) throw new Falha('sem_fonte', '`medicao` deve ser texto não vazio');
     medicao = r.medicao;
   }
+  // o canário lê também `fontes` e `medicao` antes de escrever o .resposta.md (o diário os barraria depois, com o arquivo já gravado e sem contar a falha)
+  for (const [campo, valores] of [['fontes', fontes ?? []], ['medicao', medicao === undefined ? [] : [medicao]]]) {
+    for (const v of valores) {
+      const padrao = diario.recusaCanario(v);
+      if (padrao !== null) throw new Falha('segredo_na_resposta', `\`${campo}\` casa o canário de segredo (${padrao}); nenhuma decisão nem arquivo foram gravados`);
+    }
+  }
   if (!foraDaRegra && fontes === undefined && medicao === undefined) throw new Falha('sem_fonte', 'decisão sem `fontes` nem `medicao`: sem fonte só vale `fora_da_regra: true` com a emenda que a cobre');
 
   // GM-23 T6 (REQ-EME-1, S3, ME1-b): `emenda_seq` ausente só na âncora `task:<id>` de task SEM `reqs` e SEM proposta aberta nela (ainda não há o que citar);
@@ -711,7 +719,7 @@ function registrarResposta(cwd, pos, flags) {
     const daTask = (p) => (ancora.req !== undefined ? p.req === ancora.req : daAncora(p, ancora.task, reqsDaAncora));
     if (r.emenda_seq === undefined && reqsDaAncora.length === 0) { // (âncora de REQ tem 1 REQ: só task sem `reqs` chega aqui)
       const aberta = est.abertas.find(daTask);
-      if (aberta !== undefined) throw new Falha('emenda_seq_inexistente', `há emenda aberta #${aberta.seq} em ${rotuloDaAncora({ task: ancora.task })}: \`emenda_seq\` ${aberta.seq} é obrigatório; nada foi gravado`);
+      if (aberta !== undefined) throw new Falha('emenda_seq_inexistente', `há emenda aberta #${aberta.seq} em ${rotuloDaAncora({ task: ancora.task })}: \`emenda_seq\` ${aberta.seq} é obrigatório; nenhuma decisão nem arquivo foram gravados`);
       proximo = `emenda propor --task ${ancora.task} --diff <arquivo> --fato <texto> --alternativa <texto> --evidencia <texto> --causa <causa>`;
     } else {
       const propostas = [...est.abertas, ...est.aprovadas, ...est.rejeitadas];
