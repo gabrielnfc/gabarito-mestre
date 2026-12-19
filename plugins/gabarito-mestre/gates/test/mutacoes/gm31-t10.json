@@ -256,10 +256,18 @@
   "cwd": "plugins/gabarito-mestre"
  },
  {
-  "nome": "T10x28_proxima_so_leitura_no_1o_turno",
+  "nome": "T10x28_sombra_passa_em_aprender",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "if (!conversa.aguardando) { await publicarLeitura($); return; }",
-  "para": "if (!conversa.aguardando) return;",
+  "de": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';",
+  "para": "return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar';",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10x29_proxima_so_com_espaco_depois",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "proxima(?=[\\s;|&)]|$)/.test(comando);",
+  "para": "proxima(\\s|$)/.test(comando);",
   "teste": "bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  }

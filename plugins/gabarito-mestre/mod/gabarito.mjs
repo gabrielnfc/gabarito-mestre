@@ -69,7 +69,7 @@ function novaConversa(id, limpa) {
 
 const SOMBRA_TIPO_RE = /(^|:)gabarito-sombra$/i; // o mesmo `subagent_type` que a guarda reconhece (guarda.ts)
 const ehSombra = (tipo) => typeof tipo === 'string' && SOMBRA_TIPO_RE.test(tipo);
-const ehProxima = (comando) => typeof comando === 'string' && /loop\.mjs["']?\s+proxima(\s|$)/.test(comando); // o subcomando, não a palavra num texto (`decidido --texto "a proxima fase"`)
+const ehProxima = (comando) => typeof comando === 'string' && /loop\.mjs["']?\s+proxima(?=[\s;|&)]|$)/.test(comando); // o subcomando (com espaço, `;`, `|`, `&` ou `)` depois), não a palavra num texto (`decidido --texto "a proxima fase"`)
 const numeroOuNulo = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const contaTasks = (eventos) => (Array.isArray(eventos) ? eventos.filter((e) => TIPOS_DE_TASK.includes(e?.tipo)).length : 0);
 
@@ -748,13 +748,13 @@ async function agenteLivreComBaseAltaRepetida($, c, r, revisor, sombra = false) 
 
 /**
  * GM-31 T10 (REQ-FIL-1, spec:166): o Agent da Sombra passa acima do limite de contexto só quando não há pouso possível: nenhum pouso desta fronteira por limpar (`pousoPendente`), nenhum pouso com a conversa do dono, e a ação do núcleo
- * não é `pousar`, `esperar` nem `retomar`. Ação ausente (porta fechada, diário ilegível, núcleo sem resposta) é negada. Fora do limite o gate nunca chega aqui: sem `r.negar` o Agent já segue pelo caminho de sempre.
+ * não é `pousar`, `esperar`, `retomar` nem `aprender` (a pendência de aprendizado barra, e fechada ela o pouso vem; só a conversa do dono aberta e sem pouso nunca chega aqui com `negar`). Passam `despachar`, `integrar`, `concluir` e `parar`: o plano (:467-468) só tira as quatro. Ação ausente (porta fechada, diário ilegível, núcleo sem resposta) é negada. Fora do limite o gate nunca chega aqui: sem `r.negar` o Agent já segue pelo caminho de sempre.
  * A pergunta que a Sombra ia responder não se perde: o item volta em `resolver` depois do pouso.
  */
 function sombraPassa(r) {
   if (r.pousoPendente || r.pousarComDono || r.acao === null) return false;
   const tipo = r.acao.tipo;
-  return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar';
+  return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';
 }
 
 const TEXTO_SOMBRA_VOLTA = ' A pergunta à Sombra volta em `resolver` depois do /clear.';

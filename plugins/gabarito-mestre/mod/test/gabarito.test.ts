@@ -6392,6 +6392,32 @@ for (const [nome, opc, re] of [
     expect((await m.agent(IMPL)).deny).not.toMatch(/Sombra/) // o texto da Sombra é só da Sombra
   })
 }
+test('mod-sombra-com-pouso-possivel-nega-aprender (REQ-FIL-1, spec "o pouso sai primeiro"): a pendência de aprendizado que barra (MAJOR sem fechar) acima do limite ⇒ a ação do núcleo é `aprender`, fechada ela o pouso vem ⇒ a Sombra é negada com o texto da pendência, e o implementador também', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: REPROV_A3 })
+  await m.inicio()
+  expect(pendenciasAprendizado(PLANO, m.evs).length).toBeGreaterThan(0) // o cenário é o que se disse
+  const r = await m.agent(SOMBRA)
+  expect(r.deny).toMatch(TEXTO_PENDENCIA)
+  expect((await m.agent(IMPL)).deny).toMatch(TEXTO_PENDENCIA)
+  fecharEm(m) // fechada a pendência, o pouso sai primeiro: a Sombra segue negada
+  expect((await m.agent(SOMBRA)).deny).toMatch(/pouso: contexto em 60% \(X=50%\)/)
+})
+// cada ação do núcleo tem o seu caso (pousar, esperar, retomar e aprender seguram, nos testes `-nega-` acima; `parar` passa em `mod-sombra-sem-pouso-possivel`): despachar, integrar e concluir deixam a Sombra passar quando não há pouso possível
+for (const [nome, opc] of [
+  ['despachar', T1M({ eventos: [...FRONT, INT_A] })], // a task b a despachar
+  ['integrar', T1M({ eventos: FRONT })], // aprovada e não integrada
+  ['concluir', T1M({ eventos: [...FRONT, INT_A], plano_json: { entrega: 'PBI-7', tasks: [PLANO.tasks[0]] } })], // tudo integrado
+] as [string, Opc][]) {
+  test(`mod-sombra-passa-em-${nome} (REQ-FIL-1): acima do limite, base alta repetida sem pouso possível e ação ${nome} ⇒ o Agent da Sombra passa`, async ($, on) => {
+    const m = mundo($, on, opc)
+    fecharEm(m, opc.plano_json ?? PLANO)
+    await m.inicio()
+    m.est.semTokens = false
+    await conversaComBase(m, 205_000)
+    await conversaComBase(m, 205_000)
+    expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+  })
+}
 test('mod-sombra-com-pouso-possivel-nega-dono (REQ-FIL-1): pouso com a conversa do dono aberta é pouso possível ⇒ a Sombra é negada', async ($, on) => {
   const m = mundo($, on, { percent: 60, eventos: B_FEITA })
   await m.inicio()
@@ -6495,6 +6521,26 @@ test('mod-proxima-regrava-a-leitura (REQ-SES-1): todo `loop.mjs proxima` do orqu
   await $.tool.call({ tool: 'Bash', command: 'ls' })
   expect(m.est.contextos.length).toBe(antes + 2)
 })
+for (const [nome, cmd, regrava] of [
+  ['ponto-e-virgula', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima; echo 1', true],
+  ['pipe', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima|head', true],
+  ['parenteses', '(node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima)', true],
+  ['e-comercial', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima&& echo 1', true],
+  ['fim-do-comando', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima', true],
+  ['proximas-nao', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proximas', false],
+  ['proxima-seguido-de-letra-nao', 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proximax', false],
+  ['nome-no-caminho-nao', 'cat plugins/gabarito-mestre/gates/scripts/loop.mjs/proxima', false],
+] as [string, string, boolean][]) {
+  test(`mod-proxima-regrava-a-leitura-forma-${nome} (REQ-SES-1): \`${cmd}\` ${regrava ? 'regrava' : 'não regrava'} a leitura`, async ($, on) => {
+    const m = mundo($, on, { percent: 20 })
+    await m.inicio()
+    await $.tool.call({ tool: 'Bash', command: 'ls' }); await m.clock.settle() // a 1ª chamada da conversa mede por outro caminho
+    const antes = m.est.contextos.length
+    await $.tool.call({ tool: 'Bash', command: cmd })
+    await m.clock.settle()
+    expect(m.est.contextos.length).toBe(antes + (regrava ? 1 : 0))
+  })
+}
 test('mod-proxima-regrava-a-leitura-sem-loop (REQ-SES-1, controle): sem plano.json não há o que regravar', async ($, on) => {
   const m = mundo($, on, { percent: 20, plano: false })
   await m.inicio()
@@ -6551,13 +6597,21 @@ test('mod-sessao-recusada-inerte (REQ-SES-1): a op `dir` com `recusada` ⇒ a se
   expect((await m.agent(IMPL)).deny).toBeUndefined() // o mod não vê loop nesta sessão (a guarda da T5 é quem a deixa só ler)
   expect(PEDIDOS_DE(m, 'dir').length).toBeGreaterThan(0) // a ponte foi consultada e respondeu `recusada`
 })
-test('mod-sessao-recusada-inerte-nao-reabre-task (REQ-SES-1): a op `dir` com `recusada` e task em voo sem agente ⇒ nenhuma reabertura, nenhum loop.parar em 4 turnos', async ($, on) => {
-  const m = mundo($, on, { recusada: true, eventos: EM_VOO, percent: 20 })
+test('mod-sessao-recusada-inerte-nao-reabre-task-controle-dona (REQ-SES-1): a mesma task órfã com a sessão DONA (`recusada: false`) é reaberta; é o caso que o teste da recusada tem de NÃO fazer', async ($, on) => {
+  const m = mundo($, on, { recusada: false, eventos: ORFA, percent: 20 })
   await m.inicio()
-  await aCaminho(m); await m.turno(); await m.turno(); await m.turno(); await m.clock.settle()
+  await recuperar(m)
+  expect(reabertas(m)).toHaveLength(1)
+})
+test('mod-sessao-recusada-inerte-nao-reabre-task (REQ-SES-1): a op `dir` com `recusada` e task órfã (em voo sem agente, sem hand-back a caminho) ⇒ nenhuma reabertura, gravação nem loop.parar', async ($, on) => {
+  const m = mundo($, on, { recusada: true, eventos: ORFA, percent: 20 })
+  await m.inicio()
+  await recuperar(m)
+  await m.turno(); await m.turno(); await m.turno(); await m.clock.settle()
   expect(m.grav).toEqual([])
   expect(reabertas(m)).toHaveLength(0)
   expect(parou(m)).toHaveLength(0)
+  expect(m.est.submits).toEqual([])
 })
 
 const AVISO_MARCA = /parou no meio do pouso/
