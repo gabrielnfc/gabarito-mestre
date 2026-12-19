@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import * as diario from '../dist/diario.js';
 import { contexto, Falha, filaDaRaiz, registrarFalha } from '../scripts/loop.mjs';
-import { lerEstado, marcarTurno } from '../scripts/loop-fila.mjs';
+import { consultaAberta, lerEstado, marcarTurno } from '../scripts/loop-fila.mjs';
 import { AQUI, CAPACIDADE_PADRAO, CONFIG_PADRAO, PLANO_PADRAO, ambReq, ambiente, bytesDoDiario, comOrigin, g, gravarContexto, GIT_REAL, novoTmp, planoDe, tmpDaTask } from './_loop-cli-helpers.mjs';
 
 const ENTREGA = 'GM-10';
@@ -195,6 +195,78 @@ describe('suspensão das tasks novas e estado dos turnos', () => {
     const c3 = visto();
     c3.amb.semear([['fila.consultada', { item: c3.id, pergunta_hash: H('c') }], ['sombra.falhou', { pergunta_hash: H('c'), motivo: 'sem resposta' }]]);
     assert.deepEqual(tarefasDe(proxima(c3.amb).acao.junto), ['T1:revisor'], 'falha ainda não refeita segue suspendendo');
+  });
+
+  test('consulta-aberta-pela-ordem-do-tempo: com 2 consultas do mesmo item em sessões diferentes, vale a última no tempo e não a do último arquivo, nos 2 sentidos', () => {
+    const NOVAS_LIVRES = ['T1:revisor', 'T2:implementador'];
+    const base = Date.now() + 60_000;
+    const visto = () => {
+      const amb = novo();
+      const id = idDe(amb, 'duvida.aberta');
+      proxima(amb);
+      marcarTurno(amb.dir, ENTREGA);
+      // `aa` lê antes de `zz` por nome de arquivo, e o tempo diz o contrário do nome
+      const forja = (sessao, n, tipo, dados) => assert.ok(diario.append(amb.entregas, sessao, { ts: new Date(base + n * 1000).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo, dados }).ok);
+      return { amb, id, forja };
+    };
+    // h1 consultada e falhada em `zz`, h2 aberta depois em `aa`: a última é h2 e está aberta, as novas seguem
+    const a = visto();
+    a.forja('zz', 1, 'fila.consultada', { item: a.id, pergunta_hash: H('1') });
+    a.forja('zz', 2, 'sombra.falhou', { pergunta_hash: H('1'), motivo: 'sem resposta' });
+    a.forja('aa', 3, 'fila.consultada', { item: a.id, pergunta_hash: H('2') });
+    const pa = proxima(a.amb);
+    assert.equal(primeiro(pa.acao.itens, 'item da fila').id, a.id);
+    assert.deepEqual(tarefasDe(pa.acao.junto), NOVAS_LIVRES, 'a pergunta mais nova está aberta');
+    // h1 aberta em `zz`, h2 consultada e falhada depois em `aa`: a última é h2 e já falhou, as novas esperam
+    const b = visto();
+    b.forja('zz', 1, 'fila.consultada', { item: b.id, pergunta_hash: H('1') });
+    b.forja('aa', 2, 'fila.consultada', { item: b.id, pergunta_hash: H('2') });
+    b.forja('aa', 3, 'sombra.falhou', { pergunta_hash: H('2'), motivo: 'sem resposta' });
+    const pb = proxima(b.amb);
+    assert.equal(primeiro(pb.acao.itens, 'item da fila').id, b.id);
+    assert.deepEqual(tarefasDe(pb.acao.junto), ['T1:revisor'], 'a pergunta mais nova já falhou');
+  });
+
+  test('consulta-aberta-diario-fora-de-ordem: sem ordem de tempo provada não há consulta aberta, mesmo com a pergunta aberta na lista', () => {
+    const consulta = { sessao: 'S9', seq: 2, ts: '2099-01-01T00:00:00.000Z', agente: 'orquestrador', tipo: 'fila.consultada', dados: { item: 'S1:1', pergunta_hash: H('a') } };
+    const item = { id: 'S1:1', responsavel: 'sombra', etapa: 'registrar' };
+    assert.equal(consultaAberta([consulta], item), true, 'controle: em ordem a pergunta está aberta');
+    const torto = [consulta, { sessao: 'S9', seq: 1, ts: '2099-01-01T00:00:01.000Z', agente: 'orquestrador', tipo: 'nota', dados: { texto: 'seq fora de ordem' } }];
+    assert.equal(consultaAberta(torto, item), false);
+    assert.equal(consultaAberta('nao-e-lista', item), false);
+  });
+
+  test('consulta-aberta-com-decisao-a-executar: consulta gravada depois da decisão (o cache) não é pergunta em aberto; o item de teto segue suspendendo', () => {
+    const SOMBRA = join(AQUI, '..', 'scripts', 'sombra.mjs');
+    const amb = ambReq();
+    comOrigin(amb, { sombra: { libera_teto: true } });
+    const integrada = (t) => [['task.iniciada', { task: t, papel: 'implementador' }], ['task.concluida', { task: t, sha: SHA(1) }], ['task.iniciada', { task: t, papel: 'revisor' }],
+      ['review.veredito', { task: t, veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }], ['task.integrada', { task: t, sha: SHA(2) }]];
+    const aoTeto = (t, sha = 3) => [['task.iniciada', { task: t, papel: 'implementador' }], ['task.concluida', { task: t, sha: SHA(sha) }], ['task.iniciada', { task: t, papel: 'revisor' }],
+      ['review.veredito', { task: t, veredito: 'REPROVADO', rodada: 1, major: 1, blocker: 0 }], ['task.iniciada', { task: t, papel: 'correcao' }], ['task.concluida', { task: t, sha: SHA(sha + 1) }],
+      ['task.iniciada', { task: t, papel: 'revisor' }], ['review.veredito', { task: t, veredito: 'REPROVADO', rodada: 2, major: 1, blocker: 0 }]];
+    amb.semear([...integrada('T1'), ...integrada('T2'), ...aoTeto('T3')]);
+    const teto = idDe(amb, 'review.veredito');
+    assert.equal(primeiro(proxima(amb).acao.itens, 'item').etapa, 'perguntar');
+    const sombra = (args) => spawnSync(process.execPath, [SOMBRA, ...args], { cwd: amb.dir, encoding: 'utf8', env: amb.env });
+    const p = sombra(['perguntar', '--task', 'T3', '--libera-teto']);
+    assert.equal(p.status, 0, p.stdout + p.stderr);
+    const hash = JSON.parse(p.stdout.trim()).hash;
+    const arq = join(amb.tmpSistema, `r-${hash.slice(0, 8)}.json`);
+    writeFileSync(arq, JSON.stringify({ resposta: 'libera mais um ciclo', texto: 'a spec sustenta mais uma rodada', pergunta_enviesada: false, fontes: ['docs/spec.md:3'], libera: true }));
+    const r = sombra(['registrar', hash, arq]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(primeiro(proxima(amb).acao.itens, 'item').etapa, 'executar');
+    marcarTurno(amb.dir, ENTREGA);
+    const c = contexto(amb.dir, {});
+    const plano = JSON.parse(readFileSync(join(amb.entregas, 'plano.json'), 'utf8'));
+    const fila = () => filaDaRaiz({ c, plano, eventos: diario.ler(amb.entregas), cfgLote: { liberaTeto: true, julgaEmendas: false }, vivos: 0 });
+    assert.deepEqual([primeiro(fila().itens, 'item').etapa, fila().suspender], ['executar', true], 'controle: decisão a executar, nada em aberto');
+    // a resposta do cache grava uma consulta nova depois da decisão
+    amb.semear([['fila.consultada', { item: teto, pergunta_hash: H('c') }]]);
+    const depois = fila();
+    assert.equal(primeiro(depois.itens, 'item').etapa, 'executar');
+    assert.equal(depois.suspender, true, 'com decisão a executar a regra não muda');
   });
 
   test('aguardando-nao-conta-como-sem-tratamento: o item que a Sombra já trata não suspende as tasks por causa do que o outro item ainda espera; sem arquivo, tratar não cria nenhum', () => {

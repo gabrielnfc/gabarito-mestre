@@ -16,6 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { recusaCanario } from '../dist/diario.js';
 import { deveGravarFalha, filaDe } from '../dist/fila.js';
 import { formaInvalida, ITEM_RE } from '../dist/formas.js';
+import { ordenar } from '../dist/loop.js';
 import { projetarDecisoes } from '../dist/sombra.js';
 
 const USO = 'uso: loop.mjs fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <texto> [--entrega GM-10]';
@@ -96,6 +97,21 @@ export function registrarVistos(c, itens, acao) {
 // ── a fila ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Pergunta já feita à Sombra e ainda sem decisão nem falha conta como tratamento, com ou sem agente vivo e na conversa que for (a consulta registrada para o item,
+ * não a etapa). A "última consulta" é a última no tempo (`ordenar`, a ordem que `deveGravarFalha` usa por dentro), nunca a última da lista: o diário é lido por nome de
+ * arquivo. Depois de `sombra.falhou` ainda não refeito, com decisão a executar (uma consulta gravada depois dela, a do cache, não reabre a pergunta) ou sem ordem de
+ * tempo provada, não há pergunta aberta e o item segue sem tratamento.
+ */
+export function consultaAberta(eventos, i) {
+  if (i.responsavel !== 'sombra' || i.etapa === 'executar') return false;
+  const ord = ordenar(Array.isArray(eventos) ? eventos : []);
+  // Sem ordem provada `ord.eventos` não existe; `deveGravarFalha` (que também ordena) já devolve false nesse caso.
+  const consultas = (ord.ok ? ord.eventos : []).filter((e) => e?.tipo === 'fila.consultada' && e.dados?.item === i.id && formaInvalida(e.tipo, e.dados) === null);
+  const hash = consultas.at(-1)?.dados?.pergunta_hash;
+  return typeof hash === 'string' && deveGravarFalha(eventos, i.id, hash);
+}
+
+/**
  * Os itens abertos e se as tasks novas ficam suspensas: item do orquestrador ou da Sombra, ainda sem tratamento (não `aguardando`), que o `proxima` já mostrou em
  * turno anterior. Só lê: quem anota o que foi mostrado é o `proxima` (`registrarVistos`); o Stop e o painel leem a mesma conta sem mexer nela.
  * `hashDoTeto(task)` é o da pergunta de liberação de hoje (`hashDaLiberacao`, de `loop.mjs`).
@@ -109,15 +125,7 @@ export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto }) {
     hashDoTeto,
   });
   const estado = lerEstado(c.raiz, c.entrega);
-  // Pergunta já feita à Sombra e ainda sem decisão nem falha conta como tratamento, com ou sem agente vivo e na conversa que for (a consulta registrada para o item, não a etapa).
-  // Depois de `sombra.falhou` ainda não refeito, ou com decisão a executar, a regra não muda: o item segue sem tratamento.
-  const consultaAberta = (i) => {
-    if (i.responsavel !== 'sombra') return false;
-    const consultas = (Array.isArray(eventos) ? eventos : []).filter((e) => e?.tipo === 'fila.consultada' && e.dados?.item === i.id && formaInvalida(e.tipo, e.dados) === null);
-    const hash = consultas.at(-1)?.dados?.pergunta_hash;
-    return typeof hash === 'string' && deveGravarFalha(eventos, i.id, hash);
-  };
-  const semTratamento = itens.filter((i) => ehDoOrquestrador(i) && !i.aguardando && !consultaAberta(i) && Number.isInteger(estado.itens[i.id]) && estado.itens[i.id] < estado.turno);
+  const semTratamento = itens.filter((i) => ehDoOrquestrador(i) && !i.aguardando && !consultaAberta(eventos, i) && Number.isInteger(estado.itens[i.id]) && estado.itens[i.id] < estado.turno);
   const suspender = semTratamento.length > 0;
   return { itens, suspender, turno: estado.turno };
 }

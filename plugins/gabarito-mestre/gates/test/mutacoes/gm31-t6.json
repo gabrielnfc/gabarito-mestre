@@ -50,7 +50,7 @@
  {
   "nome": "T6g_consulta_aberta_suspende",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-fila.mjs",
-  "de": "!i.aguardando && !consultaAberta(i) &&",
+  "de": "!i.aguardando && !consultaAberta(eventos, i) &&",
   "para": "!i.aguardando &&",
   "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -142,5 +142,29 @@
   "para": "abrir: ['worktree_falhou', 'banco_falhou']",
   "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6j_ultima_consulta_a_primeira",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-fila.mjs",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "const hash = consultas.at(-1)?.dados",
+  "para": "const hash = consultas.at(0)?.dados"
+ },
+ {
+  "nome": "T6k_consulta_na_ordem_crua",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-fila.mjs",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "const consultas = (ord.ok ? ord.eventos : []).filter(",
+  "para": "const consultas = (Array.isArray(eventos) ? eventos : []).filter("
+ },
+ {
+  "nome": "T6l_executar_reabre_pergunta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-fila.mjs",
+  "teste": "node --experimental-strip-types --test test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (i.responsavel !== 'sombra' || i.etapa === 'executar') return false;",
+  "para": "if (i.responsavel !== 'sombra') return false;"
  }
 ]
