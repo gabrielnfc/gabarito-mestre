@@ -80,7 +80,9 @@ describe('abrir', () => {
     assert.equal(readFileSync(join(alvo, 'precioso.txt'), 'utf8'), 'vivo');
     assert.ok(!amb.branches().includes('wt/GM-10-T1'));
     assert.ok(!existsSync(amb.wt('T1')));
-    assert.deepEqual(semEfeito(amb), antes);
+    // GM-31 T6 (REQ-FIL-1): o único efeito é o rastro da falha, 1 `operacao.falhou`; branch, topo e worktrees seguem como estavam
+    assert.deepEqual(semEfeito(amb), { ...antes, eventos: antes.eventos + 1 });
+    assert.deepEqual(amb.eventos().map((e) => [e.tipo, e.dados.comando, e.dados.task]), [['operacao.falhou', 'abrir T1', 'T1']]);
     assert.ok(lstatSync(tmpDaTask(amb, 'T1')).isSymbolicLink(), 'o link, que não era nosso, não foi apagado');
   });
 
@@ -895,7 +897,8 @@ describe('integrar', () => {
     assert.equal(r.j.erro, 'fechar_falhou');
     assert.equal(r.j.merge, true);
     assert.equal(r.j.evento, true);
-    assert.equal(amb.eventos().at(-1).tipo, 'task.integrada');
+    // GM-31 T6 (REQ-FIL-1): o evento da integração segue gravado, e o `fechar` que falhou deixa o rastro logo depois
+    assert.deepEqual(amb.eventos().slice(-2).map((e) => e.tipo), ['task.integrada', 'operacao.falhou']);
     assert.ok(existsSync(join(amb.dir, 'src/t1.txt')));
   });
 

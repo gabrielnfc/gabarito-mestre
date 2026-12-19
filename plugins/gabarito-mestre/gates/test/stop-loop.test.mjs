@@ -2353,8 +2353,14 @@ test('t39-costura-cli-real: proxima, Stop, painel e a ponte do mod concordam sob
     fecharPendenciasNoDiario(entregaDir(raiz), PLANO);
     comOrigin(raiz, cfg);
     const p = cli(raiz, 'loop.mjs', ['proxima', '--vivos', '0']);
-    assert.equal(p.j?.acao?.motivo, 'teto_rodadas', `${rotulo}: ${p.out}`);
-    assert.equal(p.j.acao.liberacao?.oferecer, sombra, `${rotulo}: proxima ${p.out}`);
+    // GM-31 T6 (REQ-FIL-1): com a Sombra decidindo o teto o `proxima` devolve `resolver` com o item do teto (a oferta vai nele); com o dono, `parar teto_rodadas` como sempre
+    if (sombra) {
+      assert.deepEqual([p.j?.acao?.tipo, p.j.acao.itens?.[0]?.tipo, p.j.acao.itens[0].responsavel], ['resolver', 'teto', 'sombra'], `${rotulo}: ${p.out}`);
+      assert.equal(p.j.acao.itens[0].liberacao?.oferecer, true, `${rotulo}: proxima ${p.out}`);
+    } else {
+      assert.equal(p.j?.acao?.motivo, 'teto_rodadas', `${rotulo}: ${p.out}`);
+      assert.equal(p.j.acao.liberacao?.oferecer, false, `${rotulo}: proxima ${p.out}`);
+    }
     const e = cli(raiz, 'painel.mjs', ['estado', '--entrega', 'GM-10', '--agentes'], JSON.stringify({ session_id: 'S1', agentes: [] }));
     assert.equal(e.j?.ok, true, e.out);
     // o painel só tem PAROU depois do `loop.parar` (que o mod não grava mais quando a Sombra decide); o item do dono (DEPENDE) é a leitura do mesmo fato
@@ -2388,7 +2394,9 @@ test('stop-apos-recusa-aponta-lote (P9, REQ-TETO-1): sombra.mjs perguntar+regist
   comOrigin(raiz, { sombra: { libera_teto: true } });
   // antes da recusa: a Sombra decide (controle: o teste não passa por um dono que já era o dono)
   const antes = cli(raiz, 'loop.mjs', ['proxima', '--vivos', '0']);
-  assert.equal(antes.j?.acao?.liberacao?.oferecer, true, antes.out);
+  // GM-31 T6 (REQ-FIL-1): a Sombra decide o teto ⇒ `resolver` com o item do teto, a oferta nele
+  assert.deepEqual([antes.j?.acao?.tipo, antes.j.acao.itens?.[0]?.tipo], ['resolver', 'teto'], antes.out);
+  assert.equal(antes.j.acao.itens[0].liberacao?.oferecer, true, antes.out);
   bloqueia(stop(raiz), /Sombra/);
   const painel = () => cli(raiz, 'painel.mjs', ['estado', '--entrega', 'GM-10', '--agentes'], JSON.stringify({ session_id: 'S1', agentes: [] }));
   const listaLiberar = (e) => (e.j?.estado?.depende ?? []).filter((i) => (i.acoes ?? []).some((a) => a.comando === '/gabarito-mestre:liberar T1'));

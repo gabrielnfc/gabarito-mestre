@@ -32,12 +32,14 @@ describe('contrato de falha', () => {
 
 // ─────────────────────────────────────────────────────────────── rodada 2: o que o gate aprovou é o que entra
 describe('integrar entra só o commit aprovado', () => {
-  const nada = (amb, antes, r, erro) => {
+  // GM-31 T6 (REQ-FIL-1): `rastro` = a falha do `integrar` que passa pela lista do `operacao.falhou` (gate, rebase, merge, fechar) deixa 1 evento, e só ele
+  const nada = (amb, antes, r, erro, rastro = false) => {
     assert.equal(r.rc, 1, r.out + r.err);
     assert.equal(r.j.erro, erro, r.out);
     assert.equal(r.j.merge, false);
     assert.equal(r.j.evento, false);
-    assert.deepEqual(semEfeito(amb), antes);
+    assert.deepEqual(semEfeito(amb), rastro ? { ...antes, eventos: antes.eventos + 1 } : antes);
+    if (rastro) assert.deepEqual(amb.eventos().at(-1).dados.comando, 'integrar T1');
     assert.ok(!amb.tipos().includes('task.integrada'));
   };
 
@@ -190,7 +192,7 @@ if [[ "$*" == *"merge --ff-only"* ]]; then echo "Already up to date."; exit 0; f
 exec "${GIT_REAL}" "$@"
 `, { mode: 0o755 });
     const antes = semEfeito(amb);
-    nada(amb, antes, amb.cli(['integrar', 'T1']), 'merge_sem_efeito');
+    nada(amb, antes, amb.cli(['integrar', 'T1']), 'merge_sem_efeito', true);
   });
 });
 
@@ -706,7 +708,9 @@ exec "${GIT_REAL}" "$@"
     assert.equal(r.j.merge, false);
     assert.equal(r.j.evento, true);
     assert.match(r.j.mensagem, /já estava na base/);
-    assert.deepEqual(amb.eventos().at(-1).dados, { task: 'T1', sha: aprovado, ja_na_base: true });
+    // GM-31 T6 (REQ-FIL-1): o evento da integração segue gravado, e o `fechar` que falhou deixa o rastro logo depois
+    assert.deepEqual(amb.eventos().at(-2).dados, { task: 'T1', sha: aprovado, ja_na_base: true });
+    assert.deepEqual([amb.eventos().at(-1).tipo, amb.eventos().at(-1).dados.comando, amb.eventos().at(-1).dados.task], ['operacao.falhou', 'integrar T1', 'T1']);
   });
 
   test('proxima-apos-ja-na-base', () => {

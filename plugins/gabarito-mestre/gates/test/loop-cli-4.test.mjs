@@ -681,8 +681,11 @@ describe('T36: a Sombra libera o teto', () => {
   test('t36-orcamento-dentro-do-limite-oferece: T3 abaixo de 3× a mediana ⇒ proxima oferece a pergunta (liberacao.oferecer true), o lote não tem a T2 e liberar passa', () => {
     const amb = ambOrcamento(0); // implementador 1 s + 1 + 1 + 1 = 4 s < 6 s
     const p = amb.cli(['proxima', '--vivos', '0']).j;
-    assert.equal(p.acao.liberacao.oferecer, true);
-    assert.equal(p.acao.liberacao.dispensado, true);
+    // GM-31 T6 (REQ-FIL-1): com a Sombra decidindo o teto, o `proxima` devolve `resolver` com o item do teto, e a oferta vai nele (antes: `parar teto_rodadas`)
+    assert.equal(p.acao.tipo, 'resolver', JSON.stringify(p.acao));
+    assert.deepEqual([p.acao.itens[0].tipo, p.acao.itens[0].responsavel], ['teto', 'sombra']);
+    assert.equal(p.acao.itens[0].liberacao.oferecer, true);
+    assert.equal(p.acao.itens[0].liberacao.dispensado, true);
     assert.equal(p.lote.filter((i) => /T3/.test(i.motivo)).length, 0);
     assert.equal(liberar(amb, 'T3', sombraDecide(amb, 'T3')).rc, 0);
   });
@@ -700,7 +703,8 @@ describe('T36: a Sombra libera o teto', () => {
     // sem freio: proxima oferece a Sombra, lote vazio ⇒ painel sem item do teto
     const amb = ambOrcamento(0);
     const p = amb.cli(['proxima', '--vivos', '0']).j;
-    assert.equal(p.acao.liberacao.oferecer, true);
+    assert.equal(p.acao.tipo, 'resolver', 'GM-31 T6 (REQ-FIL-1): a Sombra decide o teto: resolver no lugar de parar teto_rodadas');
+    assert.equal(p.acao.itens[0].liberacao.oferecer, true);
     assert.equal(p.lote.length, 0, JSON.stringify(p.lote));
     assert.deepEqual(itemDoTeto(dependePainel(amb)), [], JSON.stringify(dependePainel(amb)));
     // o PAROU gravado (o mod regrava `loop.parar teto_rodadas`) também não vira item do dono quando a Sombra decide
@@ -735,7 +739,8 @@ describe('T36: a Sombra libera o teto', () => {
     amb.semear(t3NoTeto(500));
     const p = amb.cli(['proxima', '--vivos', '0']).j;
     assert.ok((p.aviso ?? []).some((a) => /sem mediana/.test(a)), JSON.stringify(p.aviso));
-    assert.equal(p.acao.liberacao.oferecer, true, 'sem mediana não freia');
+    assert.equal(p.acao.tipo, 'resolver', 'GM-31 T6 (REQ-FIL-1): a Sombra decide o teto: resolver no lugar de parar teto_rodadas');
+    assert.equal(p.acao.itens[0].liberacao.oferecer, true, 'sem mediana não freia');
   });
 
 });
