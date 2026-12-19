@@ -747,12 +747,13 @@ async function agenteLivreComBaseAltaRepetida($, c, r, revisor, sombra = false) 
 }
 
 /**
- * GM-31 T10 (REQ-FIL-1, spec:166): o Agent da Sombra passa acima do limite de contexto só quando não há pouso possível: nenhum pouso desta fronteira por limpar (`pousoPendente`), nenhum pouso com a conversa do dono, e a ação do núcleo
- * não é `pousar`, `esperar`, `retomar` nem `aprender` (a pendência de aprendizado barra, e fechada ela o pouso vem; só a conversa do dono aberta e sem pouso nunca chega aqui com `negar`). Passam `despachar`, `integrar`, `concluir` e `parar`: o plano (:467-468) só tira as quatro. Ação ausente (porta fechada, diário ilegível, núcleo sem resposta) é negada. Fora do limite o gate nunca chega aqui: sem `r.negar` o Agent já segue pelo caminho de sempre.
- * A pergunta que a Sombra ia responder não se perde: o item volta em `resolver` depois do pouso.
+ * GM-31 T10 (REQ-FIL-1, spec:166): o Agent da Sombra passa acima do limite de contexto só quando não há pouso possível: nenhum pouso desta fronteira por limpar (`pousoPendente`) e a ação do núcleo não é `pousar`, `esperar`, `retomar` nem `aprender`
+ * (a pendência de aprendizado barra, e fechada ela o pouso vem; o pouso com a conversa do dono só existe com a ação `aprender`, que já nega aqui). Ação ausente (porta fechada, diário ilegível, núcleo sem resposta) é negada. Quem chega a este gate
+ * por aqui, acima do limite e sem base alta repetida, é `despachar` e `parar` (o núcleo manda `integrar` e `concluir` sem negar o Agent: `negaDespacho`, pouso.ts:66); a base alta repetida passa por `agenteLivreComBaseAltaRepetida`.
+ * Quem chama confere a pendência de aprendizado e o diário (`negaPorPendencia`) antes de soltar a Sombra. A pergunta que a Sombra ia responder não se perde: o item volta em `resolver` depois do pouso.
  */
 function sombraPassa(r) {
-  if (r.pousoPendente || r.pousarComDono || r.acao === null) return false;
+  if (r.pousoPendente || r.acao === null) return false;
   const tipo = r.acao.tipo;
   return tipo !== 'pousar' && tipo !== 'esperar' && tipo !== 'retomar' && tipo !== 'aprender';
 }
@@ -1209,6 +1210,8 @@ export const register = (on) => {
           if (ehSombra(e.subagent_type)) return; // a Sombra negada (pergunta de regra de negócio) nunca fez `task.iniciada`: nenhuma task a reabrir, e a hora da última negação não anda (GM-26 T7)
           try { negadoAte = new Date().toISOString(); } catch { negadoAte = null; } // parede: o diário grava `new Date()`, o `$.clock` dos testes não
         };
+        // GM-31 T10 (REQ-FIL-1, decisão da Sombra): a Sombra que passaria acima do limite só passa sem pendência que barre e com o diário válido (spec GM-14:94, pouso.ts:64): a mesma checagem do ramo da base alta repetida e do abaixo do limite
+        if (ehSombra(e.subagent_type) && sombraPassa(r)) { const motivo = await negaPorPendencia($, c); if (motivo !== null) { negou(); return { deny: motivo }; } }
         if (ehSombra(e.subagent_type) && sombraPassa(r)) return next(e); // GM-31 T10 (REQ-FIL-1): sem pouso possível a Sombra passa, acima do limite também
         const sombra = ehSombra(e.subagent_type);
         // T53 (52 b, 53 d, I1): depois do pouso desta fronteira, esta sessão ainda em X ou acima (a PRÓPRIA leitura) nega todo Agent, o revisor também, com 0 ou mais vivos

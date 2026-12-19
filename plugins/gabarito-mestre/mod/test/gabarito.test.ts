@@ -6402,22 +6402,32 @@ test('mod-sombra-com-pouso-possivel-nega-aprender (REQ-FIL-1, spec "o pouso sai 
   fecharEm(m) // fechada a pendência, o pouso sai primeiro: a Sombra segue negada
   expect((await m.agent(SOMBRA)).deny).toMatch(/pouso: contexto em 60% \(X=50%\)/)
 })
-// cada ação do núcleo tem o seu caso (pousar, esperar, retomar e aprender seguram, nos testes `-nega-` acima; `parar` passa em `mod-sombra-sem-pouso-possivel`): despachar, integrar e concluir deixam a Sombra passar quando não há pouso possível
-for (const [nome, opc] of [
-  ['despachar', T1M({ eventos: [...FRONT, INT_A] })], // a task b a despachar
-  ['integrar', T1M({ eventos: FRONT })], // aprovada e não integrada
-  ['concluir', T1M({ eventos: [...FRONT, INT_A], plano_json: { entrega: 'PBI-7', tasks: [PLANO.tasks[0]] } })], // tudo integrado
-] as [string, Opc][]) {
-  test(`mod-sombra-passa-em-${nome} (REQ-FIL-1): acima do limite, base alta repetida sem pouso possível e ação ${nome} ⇒ o Agent da Sombra passa`, async ($, on) => {
-    const m = mundo($, on, opc)
-    fecharEm(m, opc.plano_json ?? PLANO)
-    await m.inicio()
-    m.est.semTokens = false
-    await conversaComBase(m, 205_000)
-    await conversaComBase(m, 205_000)
-    expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
-  })
-}
+// cada ação do núcleo tem o seu caso (pousar, esperar, retomar e aprender seguram, nos testes `-nega-` acima; `parar` passa em `mod-sombra-sem-pouso-possivel`; `despachar` aqui). `integrar` e `concluir` não têm teste: acima do limite o núcleo
+// manda `pousar` antes de `integrar` (60% com a task aprovada ⇒ "pouso pendente") e `concluir` nem nega o Agent (`negaDespacho`, pouso.ts:66), então nenhuma das duas chega a `sombraPassa`
+test('mod-sombra-passa-em-despachar (REQ-FIL-1): 60% (X=50%), task concluída à espera do revisor, sem base alta ⇒ a ação do núcleo é despachar, o Agent da Sombra passa e o implementador é negado', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: A_REVISAR })
+  await m.inicio()
+  expect((await m.agent(IMPL)).deny).toMatch(/revisão pendente/) // o cenário é o que se disse: a ação do núcleo é despachar o revisor
+  expect((await m.agent(SOMBRA))?.deny).toBeUndefined()
+})
+// REQ-FIL-1 (decisão da Sombra, achado 3): em `parar` a Sombra passa só sem pendência que barra e com o diário válido; a regra de abaixo do limite não some acima dele
+test('mod-sombra-parar-teto-com-pendencia-nega (REQ-FIL-1): `parar` por teto_tokens a 60% com MAJOR sem fechar ⇒ a Sombra é negada com o texto da pendência; fechada a pendência, passa', async ($, on) => {
+  const custo = EV(4, 'custo.medicao', { agente: 'orquestrador', input_tokens: 90, output_tokens: 20, cache_read: 99999, cache_creation: 0 })
+  const m = mundo($, on, { percent: 60, config: { tetoTokens: 100 }, eventos: [...REPROV_A3, custo] })
+  await m.inicio()
+  expect(pendenciasAprendizado(PLANO, m.evs).length).toBeGreaterThan(0) // o cenário é o que se disse
+  expect((await m.agent(SOMBRA)).deny).toMatch(TEXTO_PENDENCIA)
+  fecharEm(m)
+  expect((await m.agent(IMPL)).deny).toMatch(/loop parado \(teto_tokens\)/) // a ação do núcleo é `parar`, não `pousar`
+  expect((await m.agent(SOMBRA)).deny).toBeUndefined()
+})
+test('mod-sombra-parar-diario-invalido-nega (REQ-FIL-1, pouso.ts:64): `parar` com o diário fora do plano a 60% ⇒ a Sombra é negada (diário que não se verifica nunca libera)', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: [...FRONT, EV(4, 'task.integrada', { task: 'fora-do-plano', sha: 'd' })] })
+  await m.inicio()
+  const r = await m.agent(SOMBRA)
+  expect(r.deny).toMatch(/não consegui verificar pendência de aprendizado/)
+  expect((await m.agent(IMPL)).deny).toMatch(/loop parado \(diario_invalido\)/) // a ação do núcleo é `parar`, não `pousar`
+})
 test('mod-sombra-com-pouso-possivel-nega-dono (REQ-FIL-1): pouso com a conversa do dono aberta é pouso possível ⇒ a Sombra é negada', async ($, on) => {
   const m = mundo($, on, { percent: 60, eventos: B_FEITA })
   await m.inicio()
