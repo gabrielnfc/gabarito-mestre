@@ -240,7 +240,7 @@ test('cli-nega-copia: token sem posse, token que não vale e cópia da dona viva
     const copia = a.pai('claude-copia');
     const casos = [
       ['sem posse (a sessão ainda não confirmou)', vagaComDona(a, dona, { apelido: 'vaga-a', comPosse: false })],
-      ['cópia: a dona está viva em outro processo', vagaComDona(a, dona, { apelido: 'vaga-b' })],
+      ['cópia: a dona está viva em outro processo, com o mesmo sessionId dela', { ...vagaComDona(a, dona, { apelido: 'vaga-b' }), CLAUDE_CODE_SESSION_ID: 'dona-1' }],
       ['token que não é o da reserva vigente', { GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: randomBytes(24).toString('hex') }],
     ];
     for (const [rotulo, tokenEnv] of casos) {
@@ -391,7 +391,7 @@ test('erro-sem-token-nem-caminho: erro de abrir ou de registrar nunca leva token
 
 // ── o rastro de `sessao abrir` (um teste por erro da lista) ───────────────────────────────────────────────────────────────────
 
-const ERROS_DE_ABRIR = ['teto_de_aberturas', 'teto_de_tentativas', 'abertura_falhou', 'abertura_incerta', 'pasta_sem_confianca', 'settings_nao_gravado', 'aberturas_ilegivel'];
+const ERROS_DE_ABRIR = ['teto_de_aberturas', 'teto_de_tentativas', 'abertura_falhou', 'abertura_incerta', 'pasta_sem_confianca', 'settings_nao_gravado', 'aberturas_ilegivel', 'posse_ilegivel', 'reserva_ilegivel'];
 
 describe('operacao-falhou-sessao-abrir: o que a deixa sem sessão grava operacao.falhou com o comando exato', () => {
   for (const erro of ERROS_DE_ABRIR) {
@@ -405,7 +405,7 @@ describe('operacao-falhou-sessao-abrir: o que a deixa sem sessão grava operacao
   test('operacao-falhou-sessao-abrir: recusa de uso ou de estado, erro de outro comando e exceção fora de Falha não gravam; o comando de outro comando não aceita erro de abrir', () => {
     const amb = ambiente();
     const c = contexto(amb.dir, {});
-    for (const erro of ['uso', 'nome_em_uso', 'vaga_ocupada', 'vaga_inexistente', 'agents_ilegivel', 'vaga_outra_conta', 'ja_aberta', 'abrir_bypass', 'nome_longo', 'merge_falhou']) {
+    for (const erro of ['uso', 'nome_em_uso', 'vaga_ocupada', 'vaga_inexistente', 'agents_ilegivel', 'vaga_outra_conta', 'ja_aberta', 'abrir_bypass', 'nome_longo', 'merge_falhou', 'vaga_ilegivel', 'diario_ilegivel', 'segredo_no_assunto']) {
       registrarFalha(c, 'sessao abrir vaga-a', undefined, new Falha(erro, 'x'));
     }
     registrarFalha(c, 'sessao abrir vaga-a', undefined, new Error('abertura_falhou'));
@@ -480,6 +480,159 @@ describe('operacao-falhou-sessao-abrir: o que a deixa sem sessão grava operacao
       assert.deepEqual(falhas(a.amb).map((f) => f.dados.comando), ['sessao abrir vaga-a']);
       assert.deepEqual(a.bgs(), []);
     });
+  });
+});
+
+// ── o que o CLI confere antes do efeito (a review da rodada 1) ──────────────────────────────────────────────────────────────────
+
+/** A pasta inteira como `{caminho relativo: texto}` (ou `null` se não existe): a prova de "pasta de estado idêntica antes e depois". */
+function arvore(dir) {
+  if (!existsSync(dir)) return null;
+  const saida = {};
+  const anda = (d) => { for (const n of readdirSync(d).sort()) { const p = join(d, n); if (statSync(p).isDirectory()) anda(p); else saida[p.slice(dir.length)] = readFileSync(p, 'utf8'); } };
+  anda(dir);
+  return saida;
+}
+const tortoNoDiario = (a) => writeFileSync(join(a.amb.entregas, 'events.torto.jsonl'), 'torta\n');
+
+describe('diario-torto-recusa-antes-do-efeito: todo subcomando que grava lê o diário da regente antes de qualquer efeito', () => {
+  const CASOS = [
+    ['vaga registrar', (a) => ({ args: ['vaga', 'registrar', 'vaga-b', '--raiz', a.clone] })],
+    ['sessao abrir', (a) => { a.registrarDireto(); return { args: ABRIR }; }],
+    ['sessao fechar', (a) => { a.registrarDireto(); a.reservar(); return { args: ['sessao', 'fechar', 'vaga-a'] }; }],
+    ['sessao recuperar', (a) => { a.registrarDireto(); a.reservar({ prazoEm: -1000 }); return { args: ['sessao', 'recuperar', 'vaga-a'] }; }],
+    ['sessao assumir', (a) => { a.registrarDireto(); a.reservar(); return { args: ['sessao', 'assumir', 'vaga-a'] }; }],
+  ];
+  for (const [rotulo, montarCaso] of CASOS) {
+    test(`diario-torto-recusa-antes-do-efeito: ${rotulo} recusa com diario_ilegivel, 0 --bg, 0 stop e a pasta de estado idêntica`, async () => {
+      await caso(async (a) => {
+        const pai = a.pai();
+        const { args } = montarCaso(a);
+        tortoNoDiario(a);
+        const estadoAntes = arvore(a.estado);
+        const diarioAntes = bytesDoDiario(a.amb);
+        const r = await a.loop(pai, args);
+        assert.equal(r.rc, 1, r.out + r.err);
+        assert.equal(r.j?.erro, 'diario_ilegivel', r.out + r.err);
+        assert.deepEqual(arvore(a.estado), estadoAntes, 'a pasta de estado ficou como estava');
+        assert.deepEqual(bytesDoDiario(a.amb), diarioAntes);
+        assert.deepEqual(a.chamadas(), [], 'nenhum claude: 0 --bg, 0 stop, nem a lista de sessões');
+      });
+    });
+  }
+
+  test('diario-torto-recusa-antes-do-efeito: vaga listar só lê e segue valendo com o diário torto', async () => {
+    await caso(async (a) => {
+      const pai = a.pai();
+      a.registrarDireto();
+      tortoNoDiario(a);
+      assert.equal((await a.loop(pai, ['vaga', 'listar'])).j?.ok, true);
+    });
+  });
+});
+
+test('assunto-com-segredo-recusa-antes-do-efeito: o nome da sessão vai ao evento vaga.aberta; o canário que o diário recusaria depois é recusado antes do --bg', async () => {
+  await caso(async (a) => {
+    const pai = a.pai();
+    a.registrarDireto();
+    const estadoAntes = arvore(a.estado);
+    const segredo = 'AKIAABCDEFGHIJKLMN';
+    const r = await a.loop(pai, ['sessao', 'abrir', 'vaga-a', '--entrega', 'GM-99', '--assunto', segredo]);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j?.erro, 'segredo_no_assunto', r.out + r.err);
+    assert.equal((r.out + r.err).includes(segredo), false, 'o segredo não sai na mensagem');
+    assert.deepEqual(arvore(a.estado), estadoAntes);
+    assert.deepEqual(a.chamadas(), []);
+  });
+});
+
+test('vaga-nao-aceita-entrega: o evento de vaga vai sempre à entrega da branch da regente; --entrega em vaga é uso (rc 2) e nenhuma pasta nasce', async () => {
+  await caso(async (a) => {
+    const pai = a.pai();
+    const diarioAntes = bytesDoDiario(a.amb);
+    for (const args of [['vaga', 'registrar', 'vaga-a', '--raiz', a.clone, '--entrega', 'GM-77'], ['vaga', 'listar', '--entrega', 'GM-10']]) {
+      const r = await a.loop(pai, args);
+      assert.equal(r.rc, 2, `${args.join(' ')}: ${r.out}${r.err}`);
+      assert.equal(r.j?.erro, 'uso');
+    }
+    assert.equal(existsSync(join(a.amb.dir, '.harness', 'entregas', 'GM-77')), false, 'a entrega GM-77 não nasceu');
+    assert.equal(existsSync(a.estado), false, 'nada foi registrado');
+    assert.deepEqual(bytesDoDiario(a.amb), diarioAntes);
+    assert.equal(ESPEC_DO_CLI.vaga.flags.includes('entrega'), false);
+  });
+});
+
+test('flag-que-nao-vale-e-uso: --entrega e --assunto em fechar, recuperar e assumir são uso (rc 2), sem efeito e sem chamar o claude', async () => {
+  await caso(async (a) => {
+    const pai = a.pai();
+    a.registrarDireto();
+    a.reservar();
+    const estadoAntes = arvore(a.estado);
+    const diarioAntes = bytesDoDiario(a.amb);
+    for (const sub of ['fechar', 'recuperar', 'assumir']) {
+      for (const extra of [['--entrega', 'GM-1'], ['--assunto', 'z'], ['--entrega', 'GM-1', '--assunto', 'z']]) {
+        const args = ['sessao', sub, 'vaga-a', ...extra];
+        const r = await a.loop(pai, args);
+        assert.equal(r.rc, 2, `${args.join(' ')}: ${r.out}${r.err}`);
+        assert.equal(r.j?.erro, 'uso', args.join(' '));
+      }
+    }
+    assert.deepEqual(arvore(a.estado), estadoAntes, 'a reserva e a pasta de estado ficaram como estavam');
+    assert.deepEqual(bytesDoDiario(a.amb), diarioAntes);
+    assert.deepEqual(a.chamadas(), []);
+  });
+});
+
+// ── o rastro do que dá errado DEPOIS do --bg (a sessão já existe) ───────────────────────────────────────────────────────────────
+
+/** Um `claude` na frente do falso no PATH: no `--bg`, estraga a posse (antes) ou a reserva (depois) e entrega o resto ao falso. Só mexe em arquivo da pasta de estado do teste. */
+function claudeQueEstraga(a, modo) {
+  const dir = join(a.base, 'embrulho');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'claude'), `#!${process.execPath}
+const { spawnSync } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
+const fs = require('node:fs');
+const argv = process.argv.slice(2);
+const bg = argv.includes('--bg');
+(async () => {
+  const V = await import(pathToFileURL(process.env.FAKE_VAGA_JS).href);
+  const estado = process.env.GABARITO_ESTADO_DIR;
+  const s = bg ? JSON.parse(fs.readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8')) : null;
+  const estraga = (arq) => { try { fs.unlinkSync(arq); } catch {} fs.writeFileSync(arq, 'torta\\n'); };
+  if (bg && process.env.EMBRULHO === 'posse') estraga(V.arqPosse(estado, s.env.GABARITO_VAGA, s.env.GABARITO_VAGA_TOKEN));
+  const r = spawnSync(${JSON.stringify(join(FAKE_BIN, 'claude'))}, argv, { stdio: 'inherit' });
+  if (bg && process.env.EMBRULHO === 'reserva') estraga(estado + '/' + s.env.GABARITO_VAGA + '.reserva.' + V.maiorGeracao(estado, s.env.GABARITO_VAGA) + '.json');
+  process.exit(r.status ?? 1);
+})();
+`, { mode: 0o755 });
+  return { PATH: `${dir}:${FAKE_BIN}:${a.amb.env.PATH}`, EMBRULHO: modo };
+}
+
+for (const [erro, modo] of [['posse_ilegivel', 'posse'], ['reserva_ilegivel', 'reserva']]) {
+  test(`operacao-falhou-sessao-abrir: ${erro} pelo CLI (a sessão já abriu e ${modo} da vaga ficou ilegível): rastro na fila, vaga ocupada`, async () => {
+    await caso(async (a) => {
+      const pai = a.pai();
+      ok(await a.loop(pai, ['vaga', 'registrar', 'vaga-a', '--raiz', a.clone]), 'registrar');
+      const r = await a.loop(pai, ABRIR, claudeQueEstraga(a, modo));
+      assert.equal(r.j?.erro, erro, r.out + r.err);
+      assert.equal(a.bgs().length, 1, 'a sessão abriu: o erro é de depois do --bg');
+      assert.deepEqual(falhas(a.amb).map((f) => f.dados.comando), ['sessao abrir vaga-a']);
+      assert.match(falhas(a.amb)[0].dados.motivo, new RegExp(`^${erro}: `));
+      assert.equal((await itensDeOperacao(a, pai)).length, 1);
+    });
+  });
+}
+
+test('operacao-falhou-sessao-abrir: reserva ilegível ANTES do --bg é recusa de estado (vaga_ilegivel), sem rastro e sem --bg', async () => {
+  await caso(async (a) => {
+    const pai = a.pai();
+    ok(await a.loop(pai, ['vaga', 'registrar', 'vaga-a', '--raiz', a.clone]), 'registrar');
+    writeFileSync(join(a.estado, 'vaga-a.reserva.1.json'), 'torta\n');
+    const r = await a.loop(pai, ABRIR);
+    assert.equal(r.j?.erro, 'vaga_ilegivel', r.out + r.err);
+    assert.deepEqual(falhas(a.amb), []);
+    assert.deepEqual(a.bgs(), []);
   });
 });
 

@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, lstatSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { dirConfigClaude, ehConfigPadrao } from '../lib/config-claude.mjs';
-import { dirEntrega } from '../dist/diario.js';
+import { dirEntrega, recusaCanario } from '../dist/diario.js';
 import { APELIDO_RE } from '../dist/formas.js';
 import { tasksEmVoo } from '../dist/pouso.js';
 import {
@@ -251,6 +251,8 @@ function nomeDaSessao(Falha, entrega, assunto) {
   if (typeof assunto !== 'string' || assunto.trim() === '' || assunto !== assunto.trim() || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(assunto)) throw uso(Falha, 'sessao abrir exige --assunto <texto> de uma linha, sem controle');
   const nome = `${entrega} ${assunto}`;
   if ([...nome].length > NOME_MAX) throw new Falha('nome_longo', `o nome "<entrega> <assunto>" passa de ${NOME_MAX} caracteres: encurte o assunto`);
+  // o nome vai ao evento `vaga.aberta`: um canário que o diário recusaria só seria visto depois de a sessão abrir
+  if (recusaCanario(nome) !== null) throw new Falha('segredo_no_assunto', 'o assunto casa o canário de segredo: nada foi aberto');
   return nome;
 }
 
@@ -295,14 +297,14 @@ function reservarAbertura(deps, dir) {
   return dentro;
 }
 
-/** Acrescenta `novos` aos `ids` da reserva do token, sem apagar nada que outra mudança tenha gravado. */
+/** Acrescenta `novos` aos `ids` da reserva do token, sem apagar nada que outra mudança tenha gravado. Só roda DEPOIS do `--bg`: a reserva ilegível aqui deixa a sessão aberta e a vaga ocupada (`reserva_ilegivel`, com rastro). */
 function guardarIds(deps, apelido, token, novos) {
   const r = mudarReserva(apelido, deps.env, (atual) => {
     if (!ocupada(atual) || atual.token !== token) return null;
     const faltam = novos.filter((i) => !atual.ids.includes(i));
     return faltam.length === 0 ? null : { ...atual, ids: [...atual.ids, ...faltam] };
   }, deps.agora);
-  if (!r.ok) throw new deps.Falha('vaga_ilegivel', `a reserva da vaga ${apelido} está ilegível ou em disputa: confira com vaga listar`);
+  if (!r.ok) throw new deps.Falha('reserva_ilegivel', `a sessão abriu, mas a reserva da vaga ${apelido} ficou ilegível ou em disputa: confira com vaga listar antes de repetir`);
 }
 
 /**
@@ -410,7 +412,7 @@ async function abrir(deps, apelido, flags) {
 
   for (;;) {
     const posse = lerPosseDoToken(dir, apelido, token);
-    if (posse === 'ilegivel') throw new Falha('vaga_ilegivel', `a posse da vaga ${apelido} está ilegível: confira com vaga listar`);
+    if (posse === 'ilegivel') throw new Falha('posse_ilegivel', `a sessão abriu, mas a posse da vaga ${apelido} está ilegível: confira com vaga listar antes de repetir`);
     // depois do `--bg` a sessão pode já existir: falha da lista não aborta (a vaga ficaria ocupada com "nada foi feito"); tolera até o prazo e termina incerta
     let lista = null;
     try { lista = await listarSessoes(deps, reg); } catch (e) { if (e.erro !== 'agents_ilegivel') throw e; }
@@ -596,7 +598,7 @@ export async function vaga(deps, pos, flags) {
   semFlagSessao(deps.Falha, flags);
   const sub = pos[0];
   if (sub === 'listar') {
-    if (pos.length !== 1 || Object.keys(flags).some((k) => k !== 'entrega')) throw uso(deps.Falha, 'vaga listar não leva argumento');
+    if (pos.length !== 1 || Object.keys(flags).length > 0) throw uso(deps.Falha, 'vaga listar não leva argumento');
     return await listar(deps);
   }
   if (sub === 'registrar') return registrar(deps, apelidoDe(deps, pos), flags);
@@ -608,6 +610,8 @@ export async function sessao(deps, pos, flags) {
   semFlagSessao(deps.Falha, flags);
   const sub = pos[0];
   if (sub === 'abrir') return await abrir(deps, apelidoDe(deps, pos), flags);
+  // `--entrega` e `--assunto` são só do `abrir`: nos outros seriam aceitas e ignoradas (a vaga é da entrega da reserva, não da flag)
+  if (sub !== 'abrir' && Object.keys(flags).length > 0) throw uso(deps.Falha, `sessao ${typeof sub === 'string' ? sub : ''} não leva flag (--entrega e --assunto são só do abrir)`);
   if (sub === 'recuperar') return await recuperar(deps, apelidoDe(deps, pos));
   if (sub === 'fechar') return await fechar(deps, apelidoDe(deps, pos));
   if (sub === 'assumir') return await assumir(deps, apelidoDe(deps, pos));

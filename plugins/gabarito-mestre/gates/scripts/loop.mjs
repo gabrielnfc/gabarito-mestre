@@ -243,8 +243,8 @@ const ESPEC = {
   // GM-31 T6 (REQ-FIL-1): a fila do orquestrador. `subs`: o 1º argumento é um destes (a outra ponta da regra da guarda, que nega a família inteira a subagent).
   fila: { pos: null, subs: ['listar', 'resolver'], flags: ['entrega', 'sessao', 'resultado', 'vivos'] },
   // GM-31 T7 (REQ-SES-1): a vaga e a sessão. Sem `--sessao`: a regente é a sessão do ambiente, nunca a da flag (flag fora da lista é uso, rc 2; o módulo a recusa também).
-  // `--entrega` de `sessao abrir` é a entrega que será aberta; o evento vai sempre à entrega da branch da regente.
-  vaga: { pos: null, subs: ['registrar', 'listar'], flags: ['entrega', 'raiz', 'recursos', 'mcp'] },
+  // `--entrega` de `sessao abrir` é a entrega que será aberta; o evento vai sempre à entrega da branch da regente (por isso `vaga` não tem `--entrega`).
+  vaga: { pos: null, subs: ['registrar', 'listar'], flags: ['raiz', 'recursos', 'mcp'] },
   sessao: { pos: null, subs: ['abrir', 'recuperar', 'fechar', 'assumir'], flags: ['entrega', 'assunto'] },
 };
 export const ESPEC_DO_CLI = ESPEC;
@@ -709,13 +709,15 @@ function gravar(c, plano, tipo, dados, antes = () => {}) {
  * GM-31 T6 (REQ-FIL-1): os erros que deixam rastro no diário (`operacao.falhou`) e viram item da fila: o que falha DEPOIS de a operação começar a tocar o repositório,
  * do `integrar` (gate, rebase, merge, fechar) e do `abrir` (worktree, banco, tmpdir). Recusa de uso ou de estado (`nao_integravel`, `db_invalido`, `task_fora_do_plano`) nunca grava.
  * A chave é o verbo do `comando` que o diário guarda (`integrar T3`, `abrir T3`, `sessao abrir vaga-a`).
- * GM-31 T7: `sessao abrir` deixa rastro do que a deixa sem sessão depois de a vaga ter sido tocada ou de o teto valer: os tetos (aberturas por hora, tentativas),
- * a abertura que falhou ou não confirmou, a pasta sem confiança e o que não grava em disco. Recusa de uso ou de estado (`nome_em_uso`, `vaga_ocupada`, `agents_ilegivel`) nunca grava.
+ * GM-31 T7: `sessao abrir` deixa rastro do que a deixa sem a sessão que ela devia ter: os tetos (aberturas por hora, tentativas), a abertura que falhou ou não confirmou,
+ * a pasta sem confiança, o que não grava (settings, registro de aberturas) e a posse ou a reserva que ficam ilegíveis DEPOIS do `--bg` (`posse_ilegivel`, `reserva_ilegivel`: a sessão existe e a vaga fica ocupada).
+ * Recusa de uso ou de estado nunca grava: `nome_em_uso`, `vaga_ocupada`, `agents_ilegivel`, `diario_ilegivel` e `vaga_ilegivel` (reserva ou posse ilegível ANTES de reservar ou de abrir, quando nada foi tocado).
+ * A falha de escrita da própria reserva (pasta de estado sem escrita) também fica fora: ela vem antes de qualquer `--bg` e sai como `excecao`, que não se distingue de outro erro inesperado.
  */
 const ERROS_COM_RASTRO = {
   integrar: ['gate_reprovado', 'gate_erro', 'rebase_falhou', 'rebase_conflito', 'merge_falhou', 'merge_nao_confirmado', 'merge_sem_efeito', 'fechar_falhou'],
   abrir: ['worktree_falhou', 'banco_falhou', 'tmpdir_falhou'],
-  'sessao abrir': ['teto_de_aberturas', 'teto_de_tentativas', 'abertura_falhou', 'abertura_incerta', 'pasta_sem_confianca', 'settings_nao_gravado', 'aberturas_ilegivel'],
+  'sessao abrir': ['teto_de_aberturas', 'teto_de_tentativas', 'abertura_falhou', 'abertura_incerta', 'pasta_sem_confianca', 'settings_nao_gravado', 'aberturas_ilegivel', 'posse_ilegivel', 'reserva_ilegivel'],
 };
 /** `sessao abrir vaga-a` guarda o apelido no próprio `comando` (sem `task`): a chave da lista é o verbo. */
 const VERBO_COM_APELIDO = /^(sessao abrir) \S+$/;
@@ -2455,11 +2457,13 @@ function anotar(argv, cwd) {
 
 /**
  * GM-31 T7 (REQ-SES-1): `vaga` e `sessao` desviam antes de `carregarPlano`. O contexto (e o evento) é o da entrega da BRANCH da regente: `--entrega` de `sessao abrir`
- * é só a entrega que será aberta (nunca a do contexto); `vaga` aceita `--entrega` como os outros comandos. Entrega já publicada não ganha sessão nova. O que o módulo
+ * é só a entrega que será aberta (nunca a do contexto) e `vaga` não tem `--entrega`. Entrega já publicada não ganha sessão nova. O que o módulo
  * lança fora de `Falha` vira `excecao` sem o texto original (que pode citar o caminho do clone, da conta ou da pasta de estado).
  */
 async function vagaOuSessao(cmd, pos, flags, cwd) {
-  const c = contexto(cwd, { entrega: cmd === 'vaga' ? flags.entrega : undefined });
+  const c = contexto(cwd, {});
+  // O diário da regente é lido ANTES de qualquer efeito: o `gravar` o lê de novo, mas só depois de a vaga ser registrada, da sessão abrir ou parar. `vaga listar` só lê.
+  if (!(cmd === 'vaga' && pos[0] === 'listar')) lerDiarioEstrito(c.dirEntrega);
   if (cmd === 'sessao' && pos[0] === 'abrir' && typeof flags.entrega === 'string' && entregaPublicada(c.raiz, flags.entrega, SESSAO_QUALQUER)) {
     throw new Falha('entrega_publicada', `a entrega ${flags.entrega} já está publicada (PR mergeado, sem outro aberto): ela não ganha sessão nova; nada foi aberto`);
   }
