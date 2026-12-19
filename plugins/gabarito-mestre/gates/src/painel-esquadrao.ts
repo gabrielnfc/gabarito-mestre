@@ -380,8 +380,11 @@ const motivoEm = (w: number) => (m: string): string => (w >= 100 ? ` (${m})` : '
 /** Largura mínima das linhas por PBI; abaixo, 1 linha de totais. */
 const LARGURA_PROJETO_LINHAS = 72;
 
-/** GM-31 T11 r1: a linha das duas filas só informa: depois do cabeçalho, do PLANO e do contexto do orquestrador (2 e 3), antes do ATENÇÃO (4); nunca é item do `(+N)`. */
-export const PRIORIDADE_FILA = 3.2;
+/**
+ * GM-31 T11 r2: a linha das duas filas só informa e cede a tudo dos blocos 1 a 4 e à reserva da decisão da Sombra (3,5, `orcamento.ts`): fica entre o ATENÇÃO (4) e o RECENTE (5),
+ * que a REQ-GLB-1 (GM-14, spec:47) manda encolher primeiro. Valor DERIVADO dessa ordem de corte (a REQ-FIL-1 não fixa o lugar). Nunca 5 exato: o RECENTE é achado por `prioridade === 5`. Nunca é item do `(+N)`.
+ */
+export const PRIORIDADE_FILA = 4.5;
 
 /** Prioridade de corte (D-P8, REQ-PRJ-3 h): totais 6.94, "✓ N feitos" e cabeçalhos de Epic 6.95, linhas de PBI 6.96 (o projeto é o 1º a encolher; as linhas de PBI saem antes). */
 /** GM-20 DT14: separadores entre seções, reservados antes do corte; saem depois das linhas do projeto (6.94 a 6.96). */
@@ -811,7 +814,7 @@ export function renderBlocos(e: EstadoPainel, o: OpcoesRender): Linha[] {
     } else itensTopo.push({ texto: `${natural(m)}${botoes(i.acoes)}`, tipo: 'item', peso: 1 });
   }
   // GM-31 T11 (REQ-FIL-1): a fila do orquestrador e o que só o dono decide, numa linha de situação; só com soma > 0. É informativa (REQ-DEP-1 da GM-14): não é item,
-  // não entra em `itensLinhas` nem no `(+N)`, e a prioridade fica abaixo do cabeçalho, do PLANO e do contexto (`PRIORIDADE_FILA`): o corte pela altura a tira antes de qualquer um deles.
+  // não entra em `itensLinhas` nem no `(+N)`, e a prioridade (`PRIORIDADE_FILA`, 4,5) fica depois do ATENÇÃO e da reserva da decisão e antes do RECENTE: o corte pela altura a tira só depois do RECENTE ceder.
   // Com o PAROU na tela e nada só do dono (M = 0) ela diz só a fila: o 0 pareceria que o PAROU não espera o dono.
   const f = (e as { fila?: { orquestrador?: unknown; dono?: unknown } }).fila;
   const nOrq = inteiroNaoNeg(f?.orquestrador);

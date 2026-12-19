@@ -1746,3 +1746,125 @@ test('painel-fila-situacao-fora-de-m: a linha `depende de você: ? (não consegu
   assert.deepEqual((s as unknown as { fila: unknown }).fila, { orquestrador: 1, dono: 0 });
   assert.equal(linhaFila(s), 'fila do orquestrador: 1 · só você decide: 0');
 });
+
+// ---- GM-31 T11 r2 (REQ-FIL-1, REQ-GLB-1 da GM-14:47): a linha das filas cede ao que é dos blocos 1 a 4 e à reserva da decisão da Sombra; só tira lugar do RECENTE e dos detalhes. Mutações: T11t a T11w ----
+/** Um cenário: o estado SEM o campo `fila` e o COM; `parar`/`atencao`/decisão dizem o que a saída sem corte tem de trazer (a prova não passa vazia). */
+type Cenario = { nome: string; sem: EstadoPainel; com: EstadoPainel; parar: boolean; atencao: boolean; decisao: boolean; vivos: number };
+const PAROU_DO_PAINEL = { motivo: 'teto_rodadas', texto: 'teto de rodadas de review em T2', acoes: [], hora: iso(30), chave: 'k', emVoo: [], alteracoes: 0 };
+const cenario = (nome: string, o: { n: number; itens: Item[]; parar: boolean; atencao: boolean; dono: boolean; fila: number }): Cenario => {
+  let s = roteiro(o.n, o.itens);
+  if (!o.dono) s = { ...s, depende: [] } as EstadoPainel;
+  if (o.parar) s = { ...s, parar: PAROU_DO_PAINEL } as EstadoPainel;
+  if (o.atencao) s = { ...s, atencao: ['task em voo sem agente'] } as EstadoPainel;
+  return { nome, sem: s, com: { ...s, fila: { orquestrador: o.fila, dono: 0 } } as EstadoPainel, parar: o.parar, atencao: o.atencao, decisao: o.itens.some((x) => x.tipo === 'decisao.sombra'), vivos: o.n };
+};
+const MAIS_NOVOS = [e(55, 'loop.pausa', { estado: 'pausado' })];
+const CENARIOS: Cenario[] = [
+  cenario('tudo junto, 1 na fila', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: true, dono: true, fila: 1 }),
+  cenario('tudo junto, 2 na fila', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: true, dono: true, fila: 2 }),
+  cenario('só PAROU', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: true, dono: false, fila: 1 }),
+  cenario('só itens do dono', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: false, atencao: true, dono: true, fila: 1 }),
+  cenario('sem decisão da Sombra', { n: 2, itens: [...MAIS_NOVOS], parar: true, atencao: true, dono: true, fila: 1 }),
+  cenario('sem ATENÇÃO', { n: 2, itens: [DEC(50, 'seguir com a T3'), ...MAIS_NOVOS], parar: true, atencao: false, dono: true, fila: 1 }),
+  cenario('a decisão é a única linha do RECENTE a sobrar', { n: 2, itens: [DEC(50, 'seguir com a T3')], parar: false, atencao: true, dono: true, fila: 1 }),
+];
+const LARGURAS = [40, 80, 120];
+type Via = { nome: string; roda: (s: EstadoPainel, n: number) => string[] };
+/** As vias: os 2 presets do render (orçamento direto) e o mod (`linhasDaFaixa`; h e maxRows que dão o orçamento N, conferido por `orcamentoDe`). */
+const vias = (largura: number): Via[] => [
+  { nome: `esquadrao ${largura}`, roda: (s, n) => cru(s, { preset: 'esquadrao', largura, orcamento: n, local: 'acima' }) },
+  { nome: `executivo ${largura}`, roda: (s, n) => cru(s, { preset: 'executivo', largura, orcamento: n, local: 'acima' }) },
+];
+const viaMod: Via = {
+  nome: 'mod 120',
+  roda: (s, n) => {
+    const h = 2 * (n + 5) + (n % 2); // orcamentoDe(h, 99) = n
+    assert.equal(orcamentoDe(h, 99), n, 'premissa: h e maxRows dão o orçamento pedido');
+    return doMod(s, h, 99);
+  },
+};
+const maisN = (xs: string[]): string[] => xs.flatMap((x) => x.match(/\(\+\d+\)/g) ?? []);
+const temDecisao = (xs: string[]): boolean => xs.some((x) => /decidiu:/.test(x));
+const temAtencao = (xs: string[]): boolean => xs.some((x) => /voo sem agente/.test(x));
+const nVivos = (xs: string[]): number => xs.filter((x) => /^[├└]─ ● \S+ +T\d /.test(x)).length;
+/** As linhas da fila (1, ou 2 quando quebra): as que a saída COM traz e a SEM não, sem corte. */
+const daFila = (via: Via, c: Cenario, folga: number): Set<string> => { const sem = via.roda(c.sem, folga); return new Set(via.roda(c.com, folga).filter((x) => !sem.includes(x))); };
+
+for (const c of CENARIOS) for (const largura of LARGURAS) test(`painel-fila-cede-aos-blocos-1-a-4 (REQ-GLB-1) [${c.nome} · ${largura} colunas]: P1 a P4 e P6 em todo orçamento, nos 2 presets`, () => {
+  for (const via of vias(largura)) {
+    const sempre = via.roda(c.sem, 300);
+    const fila = daFila(via, c, 300);
+    assert.ok(fila.size >= 1 && fila.size <= 2, `${via.nome}: a linha das filas tem 1 ou 2 linhas`);
+    // premissa: sem corte o cenário tem mesmo a decisão, o ATENÇÃO e os 2 vivos (a prova não passa vazia); a 40 colunas a árvore e o texto cortam, então só o que não depende da largura
+    if (largura >= 80) {
+      assert.equal(temDecisao(sempre), c.decisao, `${via.nome}: premissa da decisão`);
+      assert.equal(nVivos(sempre), c.vivos, `${via.nome}: premissa dos 2 vivos`);
+      assert.equal(temAtencao(sempre), c.atencao, `${via.nome}: premissa do ATENÇÃO`);
+    }
+    assert.ok(via.roda(c.com, 300).some(eLinhaFila), `${via.nome}: premissa: sem corte a linha das filas aparece`);
+    for (let n = 1; n <= sempre.length + 1; n++) {
+      const rotulo = `${c.nome} ${via.nome} N=${n}`;
+      const sem = via.roda(c.sem, n);
+      const com = via.roda(c.com, n);
+      const k = com.filter((x) => fila.has(x)).length;
+      assert.ok(com.length <= n, `${rotulo}: P1 passou do orçamento: ${com.join('|')}`);
+      if (k === 0) assert.deepEqual(com, sem, `${rotulo}: P2 sem a linha a saída é a de sem fila`);
+      else assert.deepEqual(com.filter((x) => !fila.has(x)).map(norm), via.roda(c.sem, n - k).map(norm), `${rotulo}: P3 tirada a linha, a saída é a de sem fila em N-${k}`);
+      for (const x of sem.filter((l) => !SEP.test(l) && (prioDe(l) <= 4 || /decidiu:/.test(l)))) assert.ok(tem(com, x) || com.map(norm).includes(norm(x)) || com.some((y) => semRotulo(y) === semRotulo(x)), `${rotulo}: P4 "${x}" saiu por causa da linha das filas: ${com.join('|')}`);
+      assert.deepEqual(maisN(com), maisN(sem), `${rotulo}: P6 o (+N) é o mesmo`);
+    }
+  }
+});
+
+for (const c of CENARIOS) test(`painel-fila-cede-aos-blocos-1-a-4 [${c.nome} · mod]: as mesmas propriedades em linhasDaFaixa (orçamento de orcamentoDe)`, () => {
+  const sempre = viaMod.roda(c.sem, 40);
+  assert.ok(viaMod.roda(c.com, 40).some(eLinhaFila), 'premissa: com altura de sobra o mod desenha a linha');
+  assert.equal(temDecisao(sempre), c.decisao, 'premissa da decisão');
+  assert.equal(temAtencao(sempre), c.atencao, 'premissa do ATENÇÃO');
+  const fila = daFila(viaMod, c, 40);
+  assert.ok(fila.size >= 1, 'a linha das filas no mod');
+  for (let n = 1; n <= sempre.length + 1; n++) {
+    const rotulo = `${c.nome} mod N=${n}`;
+    const sem = viaMod.roda(c.sem, n);
+    const com = viaMod.roda(c.com, n);
+    const k = com.filter((x) => fila.has(x)).length;
+    assert.ok(com.length <= n, `${rotulo}: P1`);
+    if (k === 0) assert.deepEqual(com, sem, `${rotulo}: P2`);
+    else assert.deepEqual(com.filter((x) => !fila.has(x)).map(norm), viaMod.roda(c.sem, n - k).map(norm), `${rotulo}: P3 em N-${k}`);
+    for (const x of sem.filter((l) => !SEP.test(l) && (prioDe(l) <= 4 || /decidiu:/.test(l)))) assert.ok(com.map(norm).includes(norm(x)) || com.some((y) => semRotulo(y) === semRotulo(x)), `${rotulo}: P4 "${x}" saiu por causa da linha das filas`);
+    assert.deepEqual(maisN(com), maisN(sem), `${rotulo}: P6`);
+  }
+});
+
+test('painel-fila-presenca (P5): com RECENTE e espaço para os blocos 1 a 4 e a decisão, a linha das filas aparece e quem cede é o RECENTE ou um detalhe', () => {
+  let casos = 0;
+  for (const c of CENARIOS) for (const largura of [80, 120]) for (const via of vias(largura)) {
+    const sempre = via.roda(c.sem, 300);
+    const recente = sempre.filter(ehRecente);
+    assert.ok(recente.length > 0, `${c.nome} ${via.nome}: premissa: há RECENTE`);
+    // o menor orçamento em que a saída sem fila já traz todo o bloco 1 a 4 (e a decisão, quando há): dali em diante sobra lugar só para o que é do RECENTE e dos detalhes
+    const alvo = sempre.filter((l) => !SEP.test(l) && (prioDe(l) <= 4 || /decidiu:/.test(l)));
+    let n = 1;
+    while (n < sempre.length && !alvo.every((x) => tem(via.roda(c.sem, n), x))) n++;
+    const com = via.roda(c.com, n + 1);
+    assert.ok(com.some(eLinhaFila), `${c.nome} ${via.nome} N=${n + 1}: a linha das filas aparece quando sobra 1 lugar: ${com.join('|')}`);
+    const perdeu = via.roda(c.sem, n + 1).filter((x) => !com.map(norm).includes(norm(x)));
+    assert.ok(perdeu.length > 0 && perdeu.every((x) => prioDe(x) >= 5), `${c.nome} ${via.nome}: quem cede é o RECENTE ou um detalhe: ${perdeu.join('|')}`);
+    casos++;
+  }
+  assert.equal(casos, CENARIOS.length * 4);
+});
+
+test('painel-fila-atencao-fica (MINOR da r2): só com o PAROU e 1 operação na fila (o caso do review), o ATENÇÃO aparece em toda altura em que aparece sem a fila; com a fila no mod também', () => {
+  const com = casosDaLinha()[1][1];
+  const sem = semOCampo(com);
+  const ehAtencao = (x: string): boolean => /^◆ ATENÇÃO {2}parado há \d+ min/.test(x);
+  let alturas = 0;
+  for (const via of [...vias(120), viaMod]) for (let n = 1; n <= 20; n++) {
+    if (!via.roda(sem, n).some(ehAtencao)) continue;
+    alturas++;
+    assert.ok(via.roda(com, n).some(ehAtencao), `${via.nome} N=${n}: o ATENÇÃO saiu por causa da linha das filas`);
+  }
+  assert.ok(alturas >= 3 * 10, `premissa: o ATENÇÃO aparece sem a fila em várias alturas (${alturas})`);
+  assert.ok(vias(120)[0].roda(sem, 6).some(ehAtencao), 'premissa: o ATENÇÃO do review (altura 6) existe sem a fila');
+});
