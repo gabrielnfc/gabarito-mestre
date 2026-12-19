@@ -657,7 +657,7 @@ function registrarResposta(cwd, pos, flags) {
   if (tamanho > RESPOSTA_MAX) throw new Falha('resposta_longa', `\`resposta\` tem ${tamanho} caracteres, máximo ${RESPOSTA_MAX}: o texto inteiro vai em \`texto\``);
   for (const campo of ['resposta', 'texto']) {
     const padrao = diario.recusaCanario(r[campo]);
-    if (padrao !== null) throw new Falha('segredo_na_resposta', `\`${campo}\` casa o canário de segredo (${padrao}); nenhum arquivo e nenhum evento foram gravados`);
+    if (padrao !== null) throw new Falha('segredo_na_resposta', `\`${campo}\` casa o canário de segredo (${padrao}); nenhuma decisão nem arquivo foram gravados`);
   }
 
   const c = contexto(cwd, flags);
@@ -676,17 +676,17 @@ function registrarResposta(cwd, pos, flags) {
   // GM-14 T36 (furo 3): `libera` só na pergunta de liberação da task (o mesmo hash que `loop.mjs liberar` recalcula, ou o do item do teto); em outra, recusa antes de gravar.
   const ehLiberacao = ancora.task !== undefined && (deTeto || hashDaLiberacao(plano, eventos, ancora.task, c.raiz) === hash);
   if (r.libera !== undefined && !ehLiberacao) {
-    throw new Falha('libera_fora_da_liberacao', '`libera` só vale na decisão da pergunta de liberação do teto (`perguntar --task <t> --libera-teto`); nenhum arquivo e nenhum evento foram gravados');
+    throw new Falha('libera_fora_da_liberacao', '`libera` só vale na decisão da pergunta de liberação do teto (`perguntar --task <t> --libera-teto`); nenhuma decisão nem arquivo foram gravados');
   }
 
   // GM-26 T3 (REQ-SOM-1): na pergunta de liberação `libera` é obrigatório (ausente travava o `liberar`); recusa antes de gravar
-  if (ehLiberacao && typeof r.libera !== 'boolean') throw new Falha('resposta_invalida', 'a pergunta de liberação exige `libera` (true ou false); nenhum arquivo e nenhum evento foram gravados');
+  if (ehLiberacao && typeof r.libera !== 'boolean') throw new Falha('resposta_invalida', 'a pergunta de liberação exige `libera` (true ou false); nenhuma decisão nem arquivo foram gravados');
   const foraDaRegra = r.fora_da_regra === true;
   // GM-31 T8 (MAJOR 2 da r1): o comando da emenda sai do campo `julgamento`, nunca do texto; só a pergunta de emenda o aceita, e a de categoria exige `categoria_errada`
-  if (deEmenda && !foraDaRegra && !JULGAMENTOS.includes(r.julgamento)) throw new Falha('resposta_invalida', 'a pergunta de emenda exige `julgamento` (aprovar ou rejeitar), salvo com `fora_da_regra`; nenhum arquivo e nenhum evento foram gravados');
-  if (!deEmenda && r.julgamento !== undefined) throw new Falha('resposta_invalida', '`julgamento` só vale na decisão da pergunta de emenda (`perguntar --proposta <seq>`); nenhum arquivo e nenhum evento foram gravados');
-  if (deCategoria && typeof r.categoria_errada !== 'boolean') throw new Falha('resposta_invalida', 'a pergunta de categoria exige `categoria_errada` (true ou false); nenhum arquivo e nenhum evento foram gravados');
-  if (!deCategoria && r.categoria_errada !== undefined) throw new Falha('resposta_invalida', '`categoria_errada` só vale na decisão da pergunta de categoria (`perguntar --duvida <id> --categoria-errada`); nenhum arquivo e nenhum evento foram gravados');
+  if (deEmenda && !foraDaRegra && !JULGAMENTOS.includes(r.julgamento)) throw new Falha('resposta_invalida', 'a pergunta de emenda exige `julgamento` (aprovar ou rejeitar), salvo com `fora_da_regra`; nenhuma decisão nem arquivo foram gravados');
+  if (!deEmenda && r.julgamento !== undefined) throw new Falha('resposta_invalida', '`julgamento` só vale na decisão da pergunta de emenda (`perguntar --proposta <seq>`); nenhuma decisão nem arquivo foram gravados');
+  if (deCategoria && typeof r.categoria_errada !== 'boolean') throw new Falha('resposta_invalida', 'a pergunta de categoria exige `categoria_errada` (true ou false); nenhuma decisão nem arquivo foram gravados');
+  if (!deCategoria && r.categoria_errada !== undefined) throw new Falha('resposta_invalida', '`categoria_errada` só vale na decisão da pergunta de categoria (`perguntar --duvida <id> --categoria-errada`); nenhuma decisão nem arquivo foram gravados');
   // fontes e medição: ausente é ausente; presente e malformada é recusada (nunca gravada pela metade)
   let fontes;
   if (r.fontes !== undefined) {
@@ -704,7 +704,7 @@ function registrarResposta(cwd, pos, flags) {
   // com proposta aberta, ou em âncora de REQ ou de task com `reqs`, segue obrigatório e de uma proposta da âncora.
   let proximo;
   // GM-31 T8: a dúvida fora da regra não é de emenda: volta ao dono e dispensa o `emenda_seq` (que, se vier, é recusado: a regra não o cobre)
-  if (foraDaRegra && deDuvida && r.emenda_seq !== undefined) throw new Falha('resposta_invalida', '`emenda_seq` não vale na dúvida fora da regra: ela volta ao dono, sem emenda; nenhum arquivo e nenhum evento foram gravados');
+  if (foraDaRegra && deDuvida && r.emenda_seq !== undefined) throw new Falha('resposta_invalida', '`emenda_seq` não vale na dúvida fora da regra: ela volta ao dono, sem emenda; nenhuma decisão nem arquivo foram gravados');
   if (foraDaRegra && !deDuvida) {
     const tarefa = ancora.task === undefined ? undefined : carregarPlano(c).tasks.find((t) => t.id === ancora.task);
     const reqsDaAncora = ancora.req !== undefined ? [ancora.req] : (tarefa?.reqs ?? []);

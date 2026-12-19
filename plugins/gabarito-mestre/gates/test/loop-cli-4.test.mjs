@@ -445,14 +445,15 @@ describe('T36: a Sombra libera o teto', () => {
     }
   });
 
-  test('t36-registrar-libera: não booleano ⇒ resposta_invalida; libera:true fora da pergunta de liberação ⇒ libera_fora_da_liberacao; nada gravado', () => {
+  test('t36-registrar-libera: não booleano ⇒ resposta_invalida; libera:true fora da pergunta de liberação ⇒ libera_fora_da_liberacao; só a pergunta de liberação grava 1 sombra.falhou', () => {
     const amb = ambReq();
     aoTeto(amb);
     const lib = sombra(amb, ['perguntar', '--task', 'T1', '--libera-teto']);
     const outra = sombra(amb, ['perguntar', '--task', 'T1', '--pergunta', 'outra?']);
     const doReq = sombra(amb, ['perguntar', '--req', 'REQ-A-1', '--pergunta', 'e o req?']);
     const arquivos = () => readdirSync(join(amb.entregas, 'sombra')).sort();
-    const antes = [bytesDoDiario(amb), arquivos()];
+    const antesArquivos = arquivos();
+    const antesEventos = amb.eventos().length;
     for (const v of ['true', 1, null]) {
       const r = sombra(amb, ['registrar', lib.j.hash, respostaJson(amb, { ...BOA, libera: v })]);
       assert.equal(r.j.erro, 'resposta_invalida', r.out);
@@ -463,11 +464,29 @@ describe('T36: a Sombra libera o teto', () => {
       assert.equal(r.rc, 1, r.out);
       assert.equal(r.j.erro, 'libera_fora_da_liberacao', r.out);
     }
-    assert.deepEqual([bytesDoDiario(amb), arquivos()], antes, 'nada gravado: diário e arquivos iguais');
+    // a pergunta de liberação é ligada ao item do teto: a 1ª recusa grava sombra.falhou, as outras 2 não (sem nova consulta); as 2 avulsas não gravam nada
+    assert.deepEqual(arquivos(), antesArquivos, 'arquivos de sombra/ iguais');
+    const novos = amb.eventos().slice(antesEventos);
+    assert.equal(novos.length, 1, JSON.stringify(novos));
+    assert.equal(novos[0].tipo, 'sombra.falhou');
+    assert.deepEqual(novos[0].dados, { pergunta_hash: lib.j.hash, motivo: 'resposta recusada: resposta_invalida' });
     // `--libera-teto` exige --task e não aceita --pergunta
     for (const a of [['perguntar', '--req', 'REQ-A-1', '--libera-teto'], ['perguntar', '--task', 'T1', '--libera-teto', '--pergunta', 'x?'], ['perguntar', '--libera-teto']]) {
       assert.equal(sombra(amb, a).rc, 2, a.join(' '));
     }
+  });
+
+  test('t36-registrar-libera-ausente: sem `libera` na pergunta de liberação a recusa não diz que nenhum evento foi gravado (grava 1 sombra.falhou)', () => {
+    const amb = ambReq();
+    aoTeto(amb);
+    const lib = sombra(amb, ['perguntar', '--task', 'T1', '--libera-teto']);
+    const antes = amb.eventos().length;
+    const r = sombra(amb, ['registrar', lib.j.hash, respostaJson(amb, BOA)]);
+    assert.equal(r.j.erro, 'resposta_invalida', r.out);
+    assert.match(r.j.mensagem, /libera/);
+    assert.doesNotMatch(r.j.mensagem, /nenhum evento/, r.j.mensagem);
+    const novos = amb.eventos().slice(antes);
+    assert.deepEqual(novos.map((e) => e.tipo), ['sombra.falhou']);
   });
 
   test('t36-dono-inalterado: com o flag ligado e decisão da Sombra presente, o caminho do dono grava origem dono e só ele', () => {
