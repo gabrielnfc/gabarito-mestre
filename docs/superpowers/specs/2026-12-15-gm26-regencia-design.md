@@ -1,6 +1,6 @@
 # GM-26 a GM-30: regência — o orquestrador conduz subagents e sessões com o mesmo contrato
 
-Data: 2026-12-15 · Base: `next` f6a22a29 (plugin 2.7.0) · Escopo: as 45 issues abertas (#68 a #71, #75, #78 a #80, #83 a #119)
+Data: 2026-12-15 · Base: `next` f6a22a29 (plugin 2.7.0) · Escopo: 47 issues (#68 a #71, #75, #78 a #80, #83 a #121)
 **STATUS: r7, direção aprovada pelo dono em 2026-12-17.** Duas rodadas de review nesta direção: a 1ª (r5) deu 8 MAJOR, confirmados fechados na 2ª; a 2ª (r6) deu 4 MAJOR e 9 MINOR novos, corrigidos aqui. As correções da r7 não passaram por outro review e serão conferidas no review do plano. Medições e roteiros: `docs/aprendizados/gm26-t0-medicoes.md`. **Nada foi implementado.** Tudo a partir de "Decisões" é o que o sistema fará, não o que faz.
 
 Os dados de uso vêm de um projeto piloto privado. Entregas (`PBI-n`) e sessões (`sessao-n`) têm nomes trocados; os números são os reais.
@@ -102,7 +102,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 | **Dono** | Regra de negócio sem fonte; custo novo; credencial e segurança; produção fora da política; apagar dado sem volta; a Sombra respondeu `fora_da_regra`; teto esgotado depois da Sombra; o mesmo comando do harness falhou 2 vezes sem saída técnica |
 
 - **D5. Spec filha pode ser aprovada pela Sombra** (REQ-REG-11). Só com `sombra.aprova_spec: true` em `origin/HEAD`, review adversarial APROVADO do mesmo sha256 e zero BLOCKER e MAJOR aberto. Quem redigiu não revisa, e quem revisou não aprova. O padrão do produto é `false`. No Projeto piloto fica ligado, por ordem do dono de 2026-12-14. A spec guarda-chuva continua com o dono: é nela que ele dá o rumo.
-- **D6. Na dúvida, o dono da task está vivo.** Sem prova de morte, ninguém reabre. O custo é uma espera; o erro contrário põe dois implementadores na mesma worktree.
+- **D6. Na dúvida, o dono da task está vivo.** Sem prova de morte, ninguém reabre; a única exceção é a confirmação do dono prevista no REQ-DNO-1. O custo é uma espera; o erro contrário põe dois implementadores na mesma worktree.
 - **D7. Mutações e `teste_afetado` valem pela última fonte aprovada.** Se o arquivo está no escopo da task, vale o commit revisado, como a #60 pediu. Correção feita depois entra por `plano corrigir` (REQ-PLN-1), que grava na base e vale sem rebase nem nova entrega do código.
 - **D8. Vários clones continuam valendo.** Com a base por entrega, um clone só passa a bastar, mas a migração não é exigida.
 - **D9. Uma fila, dois executores.** Subagents próprios e sessões disputam a mesma capacidade da máquina, por uma fila só, com a prioridade do REQ-REG-10. Não há "modo sessão" nem "modo subagent".
@@ -198,7 +198,9 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 
 ### GM-27 (2.8.0) — Confiar e ver
 
-**REQ-SEG-1** Comando que grava estado é só do orquestrador (F23). A guarda nega a subagent todo comando do CLI que grave plano, emenda, pausa, ordem, espera, trava, veredito ou liberação, por lista fechada do que cada papel **pode** rodar. O revisor pode `mutar`; os demais, só leitura.
+**Corte (2026-12-19):** a 2.8.0 (GM-27) entrega REQ-SEG-1 e 2, DNO-1 e 2, GAT-1 a 4, GRD-1, 3, 4 e 5, ESP-1 e, do MIU-1, a #84. A 2.8.1 (GM-32), logo depois, entrega REQ-DNO-3, GRD-2, REG-5, REL-1, CTX-1, SES-2 e 3, PNL-1 e 2 e o resto do MIU-1. Nenhum requisito sai. Onde esta spec citar a GM-27 para um requisito da 2.8.1, vale a GM-32.
+
+**REQ-SEG-1** Comando que grava estado é só do orquestrador (F23). A guarda nega a subagent todo comando do CLI que grave plano, emenda, pausa, ordem, espera, trava, veredito ou liberação, por lista fechada do que cada papel **pode** rodar. O revisor pode `mutar`; o implementador pode `mutacoes`, só na própria task ainda não concluída (REQ-GRD-5); os demais, só leitura.
 - A regra vale para **execução**, não para citação do nome: `grep` ou leitura do script passa. Neste repo, o implementador roda a cópia do CLI em desenvolvimento só contra pasta temporária de teste, nunca contra o `.harness` real.
 - Comando que abre outro `claude` para digitar comando do dono: subagent é negado, e para o orquestrador a guarda pergunta. Na GM-27 isso cobre `retomar`. Na GM-28 passa a cobrir `delegar`, `aprovar`, `liberar`, `emenda`, `responder` e `reabrir-entrega`, quando o caminho oficial (REQ-REG-4) já existe. Até lá, o uso atual do projeto piloto segue sem clique novo.
 - Os hooks de `retomar` e `delegar` recusam sessão `-p`, se a S1 mostrar que dá para distinguir.
@@ -207,13 +209,17 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 
 **REQ-SEG-2** Refs de origem presentes (#83). Sem `origin/HEAD` ou sem a branch padrão, tudo que só vale de `origin/HEAD` fica desligado em silêncio. `abrir`, cartão e doctor passam a acusar, com o comando exato. O reparo é do CLI (`loop.mjs refs preparar`), que só cria a ref que falta e nunca muda uma existente.
 
-**REQ-DNO-1** Dono da task em voo (#95 #98 #113 #83). `iniciar` exige a sessão e grava `dono {sessao, pid, inicio, config}`. Só a dona reabre por `retomada` ou grava `loop.parar` por órfã. Outra sessão só assume com prova de morte: o processo não existe ou o horário de início não bate. Sem leitura possível, conta como vivo.
+**REQ-DNO-1** Dono da task em voo (#95 #98 #113 #83). `iniciar` exige a sessão e grava `dono {sessao, pid, inicio, config}`. Só a dona reabre por `retomada` ou grava `loop.parar` por órfã. Outra sessão só assume com prova de morte: o processo não existe ou o horário de início não bate. Sem leitura possível, conta como vivo; a única saída sem prova é a confirmação do dono, no último item.
 - O critério é **ser a dona**, não ser interativa: o app desktop chega com `isInteractive: false` e é legítimo.
 - Dado T1 iniciada pela sessão A viva, quando B roda `proxima`, o mod ou o Stop, então nenhum evento de T1 é gravado e a resposta é `esperar{dono_vivo}`.
 - Dado o processo de A morto, quando B roda `proxima`, então vem `retomar` e a nova dona é B.
 - Dado a própria dona depois de `/clear`, quando o agente segue vivo ou a task é dela como executora, então vem `continuar`, com a task e o ponteiro.
 - Dado um evento antigo, sem `dono`, então ninguém reabre sozinho: `proxima` pede `assumir <task>`, que grava a dona. `assumir` recusa se houver outra sessão viva no mesmo checkout.
 - Passar a sessão no `iniciar` não pode fazer a entrega parecer publicada: hoje `loop` vale como "qualquer sessão" em `recusarSePublicada`, e isso se mantém para a dona.
+- Task em voo cuja dona foi gravada sem processo legível só é solta por outra sessão se o dono confirmar que aquela sessão acabou, digitando `/gabarito-mestre:liberar <task>`. O evento fica com origem `dono`. Orquestrador, Sombra e subagent não confirmam por ele, nem pela ordem com `--vaga` (REQ-REG-4).
+  - Dona com processo gravado não passa por este caminho: viva, recusa; morta, vale a prova; ilegível no momento, recusa.
+  - Enquanto a task estiver assim, ela aparece em "só você decide", com a task, a sessão da dona, a idade, as duas opções (voltar à sessão com `--resume`, recomendada primeiro, ou confirmar que ela acabou) e o comando. Aparece também quando há outras tasks andando, segura só ela e as que dependem dela, não para o loop, e some quando a task sai dessa situação.
+  - A resposta do comando manda encerrar a sessão antiga e os agentes dela, se ainda rodarem.
 
 **REQ-DNO-2** Executor orquestrador não é órfão (#110). Task iniciada com `--executor orquestrador` só fica órfã se a sessão dona morrer.
 
@@ -232,6 +238,12 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - O resultado do merge é comparado com o merge automático dos mesmos pais (`git merge-tree --write-tree`). Arquivo em conflito, ou diferente do automático, precisa estar no escopo e vai listado ao revisor. Assim, resolver descartando o lado da `main` não passa calado.
 - Aceite: a T6 do PBI-4 reproduzida, do merge até `task.integrada`, sem contorno. E um commit fora do escopo, escondido ao lado do merge, reprova. E um conflito resolvido só com a versão da entrega aparece para o revisor, ou reprova se estiver fora do escopo.
 
+**REQ-GAT-4** Mutações da base e da task (#121). No `integrar`, se o arquivo de mutações da base mudou depois do ancestral comum entre ela e o commit revisado, e difere do arquivo desse commit, recusa `mutacoes_divergentes` com as que faltam ou mudaram, e nada é integrado.
+- Mantém a #60: com a base parada desde o ancestral comum, vale o arquivo do commit revisado.
+- Saída: trazer a base para a task, concluir e revisar de novo. A mensagem diz isso.
+- A partir da GM-28, mudança na base que veio de `plano corrigir` ou `emenda aplicar`, com evento, não é divergência: vale a D7, e só o gate roda de novo, com a lista corrigida.
+- Aceite: base com 8 e task com 5 ⇒ recusa. Task com 8 e base com 5 antigas ⇒ integra com 8. Task que trouxe as 8 da base e acrescentou 1 ⇒ integra com 9.
+
 **REQ-GRD-1** Leitura não pergunta (#94 #111). `git remote`, `git remote -v` e `git remote get-url` passam. `add`, `set-url`, `remove` e fetch por caminho seguem perguntando; a mensagem indica o comando do CLI que resolve.
 
 **REQ-GRD-2** `ask` visível (#111 #114). Todo `guarda.ask` de sessão com loop aparece em "só você decide", com sessão, alvo e idade, e some quando a chamada é resolvida. A fonte do estado é `waitingFor` em `claude agents --json` (F28): a pergunta some quando a sessão sai de `waiting`.
@@ -243,6 +255,11 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - O painel mostra PAUSADO, não PAROU.
 
 **REQ-GRD-4** Mutação do revisor (#119). `loop.mjs mutar <task> (<nome> | --arquivo <mutacoes.json>)` aplica a mutação num espelho descartável, roda o teste e descarta. Aceita as do plano e as próprias do revisor. Usa o mesmo código do gate, com restauro de banco. O ambiente entra com o REQ-AMB-1; até lá, vale o da worktree. O revisor deixa de editar arquivo protegido.
+
+**REQ-GRD-5** Mutações da task pelo CLI (#120). `loop.mjs mutacoes <task> --de <arquivo>` valida o formato, grava as mutações da task da entrega atual e registra evento, sem pergunta. Só cria ou acrescenta: trocar ou remover mutação existente é emenda.
+- O implementador pode, pela própria task ainda não concluída. Revisor e demais papéis são negados. O revisor vê a diferença.
+- Escrita direta em `.harness/**` segue perguntando (D3).
+- Acrescentar mutação por este comando não toca o `plano.json` e não é correção de plano, então não pede a Sombra. Correção de plano, com acréscimo de `arquivos` ou `teste_afetado`, continua no REQ-PLN-1 (GM-28), e quem implementa não a faz.
 
 **REQ-ESP-1** Espera declarada (#89 #103). `loop.mjs esperar --motivo <recurso|dependencia|coordenacao|suite_longa> --ref <x> --ate <hora>`, no máximo 4 h. Não conta como parada, aparece como AGUARDANDO e vence sozinha. O mesmo motivo renova no máximo 2 vezes; depois vai à Sombra. Devolução parcial por pausa externa vira `retomar`, sem gastar a retomada.
 
@@ -422,7 +439,7 @@ São cinco produtos independentes da orquestração. Ficam aqui só com rumo e c
 ## 6. Segurança
 
 - Config que concede poder (molde do `ambiente`, `sombra.aprova_spec`, `regencia` e `regencia.delegacao`) só vale lida de `origin/HEAD`.
-- Subagent não ganha nada: o REQ-SEG-1 nega por padrão todo comando que grave estado, e fecha a falha que já existe hoje (F23).
+- Subagent não ganha nada além do que o REQ-SEG-1 lista: ele nega por padrão todo comando que grave estado, e fecha a falha que já existe hoje (F23).
 - Todo comando novo valida caminho resolvido, recusa link simbólico que saia da raiz e grava evento.
 - Segredo não entra em brief, diário, mensagem nem painel.
 - Limite declarado: sob o mesmo usuário do sistema, um processo pode forjar evento (Q14, já existente). Dono e regência evitam acidente, não ataque local.
@@ -431,7 +448,7 @@ São cinco produtos independentes da orquestração. Ficam aqui só com rumo e c
 
 | # | Pergunta | Se não |
 |---|---|---|
-| S1 | Respondida em `--bg` (F34, F37): `id` fica sempre; `sessionId` muda no `/clear`; `pid` muda no `attach`. Falta em terminal, desktop e `-p` | Dono por sessão, com sucessão gravada no pouso |
+| S1 | Respondida em `--bg` (F34, F37): `id` fica sempre; `sessionId` muda no `/clear`; `pid` muda no `attach`. Respondida em terminal e `-p` em 2026-12-18; desktop não medido | Dono por sessão, com sucessão gravada no pouso |
 | S2 | Respondida (F32, F40): mod carrega, limpa e retoma sozinho em `--bg`. O loop inteiro, com uma entrega de ponta a ponta, é aceite do canário | Aba pelo `it2`, com a mesma reserva (D12) |
 | S3 | Respondida em `--bg` (F28): `waiting` com `waitingFor`. Falta em sessão de terminal | Pedido some no próximo evento da sessão |
 | S4 | Respondida (F29, F41): worktree vizinha abre; clone novo pede confiança do dono uma vez | Vaga preparada uma vez pelo dono |
@@ -447,17 +464,17 @@ São cinco produtos independentes da orquestração. Ficam aqui só com rumo e c
 | S14 | Respondida em `--bg` (F40). No terminal, conferir no canário; sem leitura, vale a porcentagem | Só porcentagem, com aviso |
 | S15 | Respondida em `--bg` (F40): o relógio roda ociosa e abre turno | `notify_when_idle` e o `/loop` atual |
 
-A GM-26 não tem mais pergunta aberta que trave o plano. Na GM-31 não há medição aberta (2026-12-18, `docs/aprendizados/gm31-medicoes/`): `--bg` com `--strict-mcp-config` e `--mcp-config`; a lista depois de `claude stop`; o `pid` no `/clear`; o que hook, Bash e mod enxergam do processo em `--bg`; a morte do processo anterior antes do hook da retomada; a cópia aberta com a dona viva; e o token e `bgIsolation` depois de `attach`. Servidor remoto ou com login, e o plugin ligado nessas sessões, ficam para o aceite com sessão real. S1 (terminal, desktop e `-p`), S3, S5, S7, S8, S9 e S10 travam o requisito que citam na GM-27. S12, na GM-28. S6, na GM-29.
+A GM-26 não tem mais pergunta aberta que trave o plano. Na GM-31 não há medição aberta (2026-12-18, `docs/aprendizados/gm31-medicoes/`): `--bg` com `--strict-mcp-config` e `--mcp-config`; a lista depois de `claude stop`; o `pid` no `/clear`; o que hook, Bash e mod enxergam do processo em `--bg`; a morte do processo anterior antes do hook da retomada; a cópia aberta com a dona viva; e o token e `bgIsolation` depois de `attach`. Servidor remoto ou com login, e o plugin ligado nessas sessões, ficam para o aceite com sessão real. S3, S5, S7, S8, S9 e S10 travam o requisito que citam na GM-27. Da S1, terminal e `-p` foram respondidos em 2026-12-18; o desktop não foi medido e não trava o REQ-DNO-1: sem processo legível, vale o que o requisito já diz, a dona conta como viva. S12, na GM-28. S6, na GM-29.
 
 ## 8. Ordem, aceite e publicação
 
-Ordem: GM-26 → GM-31 → GM-27 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na GM-31 (2.7.2), antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
+Ordem: GM-26 → GM-31 → GM-27 → GM-32 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na GM-31 (2.7.2), antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
 
 Cada entrega segue o processo atual: teste antes, review adversarial com mutação, gate e veredito de entrega. Cada issue fecha com um teste que a reproduz.
 
 **Canário no projeto piloto**, uma vaga por vez e só entre entregas, porque evento novo não é lido por plugin antigo. Todas as sessões que leem a mesma entrega atualizam juntas.
 
-Cada medida só é cobrada a partir da versão que entrega o requisito: tokens na 2.7.1; vaga e fila na 2.7.2; dono vivo, banco, espera, mensagem e pergunta na GM-27; config de banco e tempo de entrega na GM-28.
+Cada medida só é cobrada a partir da versão que entrega o requisito: tokens na 2.7.1; vaga e fila na 2.7.2; dono vivo, banco e espera na GM-27; mensagem e pergunta na GM-32; config de banco e tempo de entrega na GM-28.
 
 | Medida | Base | Aceite no canário |
 |---|---|---|
@@ -470,21 +487,21 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 | Sessões trabalhando na mesma vaga | Até 4 (F26) | 1 |
 | Item da fila do orquestrador sem tratamento por 2 turnos | Sem base | 0 |
 | Tempo com vaga livre e task pronta parada, nos dois executores | F31; separar espera legítima na GM-27 | Cair em relação à base |
-| Pergunta ao dono fora da D4 | Sem base; medir na GM-27 | 0 |
+| Pergunta ao dono fora da D4 | Sem base; medir na GM-32 | 0 |
 | Tempo da 1ª task iniciada à entrega pronta | Diários das últimas 5 entregas publicadas | Menor que a base; sem percentual prometido |
 | Review reprovado e defeito achado depois | As mesmas 5 | Não pior que a base |
 
 **Volta:** cada entrega é uma versão. Voltar o plugin exige entrega sem task em voo; tipo de evento novo é ignorado com aviso a partir da 2.7.1. Valor novo em tipo conhecido é recusado pela versão antiga (`loop.ts:148`), então origem nova entra sempre como **tipo novo** de evento.
 
-## 9. Cobertura das 45 issues
+## 9. Cobertura das 47 issues
 
 | Requisito | Issues |
 |---|---|
 | REQ-SEG-1 e 2 | #83 (refs do clone); F23 não tem issue |
 | REQ-DNO-1 a 3 | #83 (parte), #95, #98, #103, #110, #113 |
-| REQ-GAT-1 a 3 | #80, #96, #106, #117 |
+| REQ-GAT-1 a 4 | #80, #96, #106, #117, #121 |
 | REQ-AMB-1 | #90, #100 (config), #107, #114 (ambiente) |
-| REQ-GRD-1 a 4 | #94, #111, #119 |
+| REQ-GRD-1 a 5 | #94, #111, #119, #120 |
 | REQ-TOK-1, REQ-FIL-1, REQ-SES-1 a 3, REQ-REL-1, REQ-PNL-2, REQ-CAP-5, REQ-ONB-1 | Sem issue: pedidos do dono de 2026-12-17 e medições F24 a F31 |
 | REQ-SOM-1 e 2 | #79, #85, #87, #100 (libera), #101 |
 | REQ-POU-1, REQ-PNL-1, REQ-MIU-1 | #91, #92 · #105 · #75, #84, #86, #97, #99 (sessão auxiliar) |
