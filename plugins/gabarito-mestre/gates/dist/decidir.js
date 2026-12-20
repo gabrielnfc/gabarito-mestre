@@ -39,6 +39,8 @@ function decidirConteudo(entrada             , config                     , cont
   const subagent = entrada?.agent_id !== undefined && entrada?.agent_id !== '';
   const dados = dadosDe(c);
 
+  // GM-27 T2 (REQ-GRD-1): a pergunta de config do git diz o comando do CLI que resolve o caso comum; só o texto muda.
+  const alvoMsg = c.alvo === '.git/config' ? `${c.alvo} (para preparar a ref de origem, use o comando do CLI: loop.mjs refs preparar)` : c.alvo;
   const barrar = (rotulo        )          =>
     subagent
       ? {
@@ -47,7 +49,7 @@ function decidirConteudo(entrada             , config                     , cont
           permissionDecision: 'deny',
           evento: { tipo: 'guarda.deny', dados },
           systemMessage: null,
-          motivo: `${rotulo} em ${c.alvo}: só o orquestrador pode pedir; subagent não opera aqui`,
+          motivo: `${rotulo} em ${alvoMsg}: só o orquestrador pode pedir; subagent não opera aqui`,
         }
       : {
           classificacao: c,
@@ -55,7 +57,7 @@ function decidirConteudo(entrada             , config                     , cont
           permissionDecision: 'ask',
           evento: { tipo: 'guarda.ask', dados },
           systemMessage: null,
-          motivo: `${rotulo} em ${c.alvo} exige confirmação humana`,
+          motivo: `${rotulo} em ${alvoMsg} exige confirmação humana`,
         };
 
   // O anel vem antes do ambiente.

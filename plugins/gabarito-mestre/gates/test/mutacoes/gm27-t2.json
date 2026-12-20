@@ -110,5 +110,29 @@
   "para": "pos[0] ?? ''",
   "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2o_cita_o_comando_em_todo_alvo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "const alvoMsg = c.alvo === '.git/config' ?",
+  "para": "const alvoMsg = c.alvo !== '' ?",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2p_deny_sem_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "em ${alvoMsg}: só o",
+  "para": "em ${c.alvo}: só o",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2q_ask_sem_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "em ${alvoMsg} exige",
+  "para": "em ${c.alvo} exige",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

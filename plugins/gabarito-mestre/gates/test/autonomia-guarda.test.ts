@@ -180,4 +180,18 @@ describe('git remote: leitura passa, escrita segue (GM-27 T2)', () => {
     }
     assert.equal(faixa('git -C ../x fetch origin', false), 'ask');
   });
+
+  test('mensagem-cita-o-comando: a pergunta de .git/config diz o comando do CLI que resolve; o veredito não muda', () => {
+    for (const c of ['git remote add x y', 'git remote set-url origin y', 'git -c remote.origin.url=x status']) {
+      for (const [sub, papel] of PAPEIS) {
+        const d = decidir(bash(c, sub), null, CTX);
+        assert.match(d.motivo ?? '', /loop\.mjs refs preparar/, `${c} (${papel})`);
+        assert.equal(d.faixa, sub ? 'deny' : 'ask', `${c} (${papel})`);
+      }
+    }
+    // só a mensagem de .git/config: as outras perguntas de integridade e de segredo não ganham o comando
+    for (const c of ['git update-ref HEAD x', 'cat .env']) {
+      for (const [sub, papel] of PAPEIS) assert.doesNotMatch(decidir(bash(c, sub), null, CTX).motivo ?? '', /refs preparar/, `${c} (${papel})`);
+    }
+  });
 });
