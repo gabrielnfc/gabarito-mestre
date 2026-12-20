@@ -2,7 +2,7 @@
 // Repositórios SÓ temporários, com remoto LOCAL (pasta bare): nenhum teste mexe nas refs do repositório real nem acessa a rede.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { lerConfigOrigin } from '../lib/config.mjs';
@@ -116,8 +116,112 @@ describe('refs preparar', () => {
     assert.equal(r.rc, 0, r.out + r.err);
     assert.deepEqual(r.j.criadas, []);
     assert.equal(r.j.diferenca.local, 'refs/remotes/origin/dev');
+    assert.match(r.j.aviso.join(' '), /não resolve/, 'o aviso diz que o symref pendurado não resolve');
     assert.equal(g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim(), antes);
     assert.equal(refsDe(amb.dir).includes('refs/remotes/origin/main'), false, 'nada foi buscado');
+  });
+
+  test('refs-symref-pendurado: o symref igual ao alvo do remoto e o alvo ausente ⇒ busca só a branch, sem tocar o symref; o abrir seguinte não avisa', () => {
+    const { amb, main } = ambienteComRemoto();
+    g(amb.dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main'); // aponta para o alvo certo, que não foi buscado
+    assert.equal(amb.cli(['abrir', 'T1']).j.aviso.some((a) => a.includes('refs preparar')), true, 'ponto de partida: o abrir avisa');
+    const r = preparar(amb);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.ok, true);
+    assert.deepEqual(r.j.criadas, ['refs/remotes/origin/main'], 'só a branch: o symref já existia');
+    assert.equal(r.j.ja_existia, true);
+    assert.equal(r.j.comparado, true);
+    assert.equal(g(amb.dir, 'rev-parse', 'refs/remotes/origin/main').trim(), main, 'a ponta é a do remoto');
+    assert.equal(g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim(), 'refs/remotes/origin/main', 'o symref não mudou');
+    const a = amb.cli(['abrir', 'T3']);
+    assert.equal(a.rc, 0, a.out + a.err);
+    assert.equal((a.j.aviso ?? []).some((x) => x.includes('refs preparar')), false, `o abrir não avisa mais: ${JSON.stringify(a.j.aviso)}`);
+    const depois = refsDe(amb.dir);
+    const de2 = preparar(amb);
+    assert.deepEqual(de2.j.criadas, [], 'a 2ª vez não muda nada');
+    assert.equal(refsDe(amb.dir), depois);
+  });
+
+  test('refs-symref-pendurado: com o alvo ausente e o remoto fora, ausente ou sem HEAD ⇒ refs_nao_preparadas (rc 1), nunca ok, e nenhuma ref muda', () => {
+    const casos = {
+      'remoto fora': (amb) => g(amb.dir, 'remote', 'set-url', 'origin', join(amb.dir, 'nao-existe.git')),
+      'remoto ausente': (amb) => g(amb.dir, 'remote', 'remove', 'origin'),
+      'remoto sem HEAD': (amb) => {
+        const vazio = join(novoTmp('refs-vazio-'), 'vazio.git');
+        g(amb.dir, 'init', '-q', '--bare', '-b', 'main', vazio);
+        g(amb.dir, 'remote', 'set-url', 'origin', vazio);
+      },
+    };
+    for (const [nome, mexer] of Object.entries(casos)) {
+      const { amb } = ambienteComRemoto();
+      g(amb.dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+      mexer(amb);
+      const antes = [refsDe(amb.dir), g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim()];
+      const r = preparar(amb);
+      assert.equal(r.rc, 1, `${nome}: ${r.out}${r.err}`);
+      assert.equal(r.j.ok, false, nome);
+      assert.equal(r.j.erro, 'refs_nao_preparadas', nome);
+      assert.deepEqual([refsDe(amb.dir), g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim()], antes, `${nome}: nada mudou`);
+    }
+  });
+
+  test('refs-symref-pendurado: o symref igual ao alvo e a busca que falha ⇒ refs_nao_preparadas, sem criadas (módulo com git falso)', async () => {
+    const rodar = async (cmd, args) => {
+      const a = args.slice(2);
+      if (a[0] === 'symbolic-ref' && a[1] === '-q') return { rc: 0, stdout: 'refs/remotes/origin/main\n', stderr: '' };
+      if (a[0] === 'rev-parse') return { rc: 1, stdout: '', stderr: '' }; // pendurado: nem o symref nem o alvo resolvem
+      if (a[0] === 'remote') return { rc: 0, stdout: 'x\n', stderr: '' };
+      if (a[0] === 'ls-remote') return { rc: 0, stdout: 'ref: refs/heads/main\tHEAD\nabc\tHEAD\n', stderr: '' };
+      if (a[0] === 'fetch') return { rc: 1, stdout: '', stderr: 'fatal: https://u:senha@host/x' };
+      return { rc: 0, stdout: '', stderr: '' };
+    };
+    await assert.rejects(refs({ raizDe: () => '/x', Falha, rodar, env: {} }, ['preparar'], {}), (e) => {
+      assert.equal(e.erro, 'refs_nao_preparadas');
+      assert.deepEqual(e.extra.criadas, []);
+      assert.equal(e.message.includes('senha'), false);
+      return true;
+    });
+  });
+
+  test('refs-git-sem-prompt: todo git do módulo leva GIT_TERMINAL_PROMPT=0 (remoto que pede senha não prende o terminal)', async () => {
+    const envs = [];
+    const rodar = async (cmd, args, opts) => {
+      envs.push(opts.env);
+      const a = args.slice(2);
+      if (a[0] === 'symbolic-ref' && a[1] === '-q') return { rc: 1, stdout: '', stderr: '' };
+      if (a[0] === 'rev-parse') return { rc: 1, stdout: '', stderr: '' };
+      if (a[0] === 'remote') return { rc: 0, stdout: 'x\n', stderr: '' };
+      if (a[0] === 'ls-remote') return { rc: 0, stdout: 'ref: refs/heads/main\tHEAD\nabc\tHEAD\n', stderr: '' };
+      return { rc: 0, stdout: '', stderr: '' };
+    };
+    await assert.rejects(refs({ raizDe: () => '/x', Falha, rodar, env: { GIT_TERMINAL_PROMPT: '1', OUTRA: 'v' } }, ['preparar'], {}));
+    assert.ok(envs.length >= 4, `rodou ${envs.length} comandos`);
+    for (const e of envs) {
+      assert.equal(e.GIT_TERMINAL_PROMPT, '0', 'mesmo com o ambiente do chamador pedindo prompt');
+      assert.equal(e.OUTRA, 'v', 'o resto do ambiente segue');
+    }
+  });
+
+  test('refs-fetch-so-a-ref-pedida: com remote.origin.fetch para outro destino, a busca da branch padrão não move nenhuma outra ref (medido com remoto local)', () => {
+    const { amb } = ambienteComRemoto();
+    g(amb.dir, 'config', '--replace-all', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/outro/main');
+    g(amb.dir, 'fetch', '-q', 'origin'); // `outro/main` nasce na ponta antiga
+    const clone = join(novoTmp('refs-avanca-'), 'c');
+    g(amb.dir, 'clone', '-q', g(amb.dir, 'remote', 'get-url', 'origin').trim(), clone);
+    g(clone, 'config', 'user.email', 't@t');
+    g(clone, 'config', 'user.name', 't');
+    g(clone, 'config', 'commit.gpgsign', 'false');
+    writeFileSync(join(clone, 'novo.txt'), 'n\n');
+    g(clone, 'add', '-A');
+    g(clone, 'commit', '-q', '-m', 'feat: avanca');
+    g(clone, 'push', '-q', 'origin', 'main');
+    const foraDeOrigin = () => g(amb.dir, 'for-each-ref', '--format=%(refname) %(objectname)').split('\n').filter((l) => !l.startsWith('refs/remotes/origin/')).join('\n');
+    const antes = foraDeOrigin();
+    assert.match(antes, /refs\/remotes\/outro\/main /, 'ponto de partida: a outra ref existe');
+    const r = preparar(amb);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(foraDeOrigin(), antes, 'nenhuma ref fora de origin/* mudou');
+    assert.deepEqual(r.j.criadas, ['refs/remotes/origin/main', ORIGIN_HEAD]);
   });
 
   test('refs-sem-remoto-recusa: repositório sem origin ⇒ refs_nao_preparadas, rc 1, nenhuma ref', () => {
@@ -204,7 +308,7 @@ describe('refs preparar', () => {
       assert.equal(e.message.includes('senha'), false, 'o texto de erro do git não entra na mensagem');
       return true;
     });
-    assert.ok(chamadas.includes('fetch --no-tags origin refs/heads/main:refs/remotes/origin/main'), `a busca é sem "+" (nunca força): ${JSON.stringify(chamadas)}`);
+    assert.ok(chamadas.includes('fetch --no-tags --refmap= origin refs/heads/main:refs/remotes/origin/main'), `a busca é sem "+" (nunca força): ${JSON.stringify(chamadas)}`);
     assert.equal(chamadas.some((c) => c.startsWith('symbolic-ref') && !c.includes('-q')), false, 'não ligou o symref');
   });
 
@@ -293,6 +397,25 @@ describe('abrir avisa a ref de origem que falta', () => {
     assert.equal(Object.hasOwn(a2.j, 'aviso'), false, JSON.stringify(a2.j.aviso));
   });
 
+  test('abrir-avisa-sem-origin-head: o comando do aviso cita o caminho do script e roda no shell com espaço e aspa simples no caminho', () => {
+    const { amb } = ambienteComRemoto();
+    const gates = join(SCRIPT, '..', '..');
+    const hostil = join(novoTmp('refs-hostil-'), "pasta com espaço e 'aspa'");
+    mkdirSync(hostil);
+    for (const nome of ['scripts', 'lib', 'dist', 'package.json']) cpSync(join(gates, nome), join(hostil, nome), { recursive: true });
+    const copia = join(hostil, 'scripts', 'loop.mjs');
+    const a = spawnSync(process.execPath, [copia, 'abrir', 'T1'], { cwd: amb.dir, encoding: 'utf8', env: amb.env });
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    const aviso = JSON.parse(a.stdout.trim()).aviso.find((x) => x.includes('refs preparar'));
+    assert.ok(aviso, a.stdout);
+    const comando = aviso.split('rode: ')[1];
+    assert.notEqual(comando, `node ${copia} refs preparar`, 'o caminho com espaço e aspa não vai cru');
+    assert.equal(comando.endsWith(' refs preparar'), true, comando);
+    const rodou = spawnSync('/bin/sh', ['-c', comando], { cwd: amb.dir, encoding: 'utf8', env: amb.env });
+    assert.equal(rodou.status, 0, `${comando}\n${rodou.stdout}${rodou.stderr}`);
+    assert.deepEqual(JSON.parse(rodou.stdout.trim()).criadas, ['refs/remotes/origin/main', ORIGIN_HEAD], 'o shell recebeu UM argumento de caminho e o script rodou');
+  });
+
   test('abrir-avisa-sem-origin-head: o aviso vale também no abrir repetido (task já aberta) e o texto do motivo é o da lib', () => {
     const amb = ambiente();
     assert.equal(lerConfigOrigin(amb.dir).motivo, MOTIVO_SEM_ORIGIN_HEAD, 'o texto que o `abrir` compara é o que lib/config.mjs devolve');
@@ -373,6 +496,21 @@ describe('comandos novos ligados ao despacho', () => {
         assert.ok(e.message.startsWith(nome), `${nome}: ${e.message}`);
         return true;
       });
+    }
+  });
+
+  test('modulo-vazio-cabecalho: o cabeçalho de cada módulo vazio cita todas as chaves de `deps` que o `comandoDeModulo` injeta (e nenhuma que ele não injeta)', () => {
+    const fonte = readFileSync(SCRIPT, 'utf8');
+    const bloco = /async function comandoDeModulo[^{]*\{\s*const deps = \{\n([\s\S]*?)\n  \};/.exec(fonte)?.[1];
+    assert.ok(bloco, 'achou o objeto deps do comandoDeModulo');
+    // `contexto: (extra = {}) => ...` leva vírgula e chave: tira o corpo das arrow antes de separar as chaves
+    const chaves = bloco.replace(/\(extra = \{\}\) => contexto\([^)]*\{[^}]*\}\)/, 'F').split(',').map((x) => x.trim().split(':')[0].trim()).filter(Boolean);
+    assert.deepEqual(chaves.sort(), ['Falha', 'agora', 'carregarPlano', 'contexto', 'cwd', 'env', 'flags', 'gravar', 'gravarSemPlano', 'lerDiarioEstrito', 'raizDe', 'rodar']);
+    for (const m of ['dono', 'mutacoes', 'recurso', 'espera']) {
+      const texto = readFileSync(join(SCRIPT, '..', `loop-${m}.mjs`), 'utf8');
+      const cab = texto.slice(0, texto.indexOf('*/'));
+      for (const k of chaves) assert.ok(cab.includes(`\`${k}\``), `loop-${m}: o cabeçalho não cita ${k}`);
+      assert.equal(cab.includes('raizPrincipal'), false, `loop-${m}: raizPrincipal não é chave de deps`);
     }
   });
 

@@ -52,6 +52,12 @@ export async function refs(deps, pos, flags) {
   const raiz = raizDe();
   const git = (args, prazo = PRAZO_LEITURA_MS) => rodar('git', ['-C', raiz, ...args], { cwd: raiz, env: { ...env, GIT_TERMINAL_PROMPT: '0' }, timeoutMs: prazo });
   const lerRef = async (nome) => (await git(['rev-parse', '--verify', '-q', nome])).rc;
+  /** Busca só `alvo`: refspec sem `+` e `--refmap=` vazio (sem ele o git também atualiza o que `remote.origin.fetch` mapeia para outro destino). Devolve o alvo; falha ⇒ `refs_nao_preparadas`. */
+  const buscar = async (ramo, alvo) => {
+    const busca = await git(['fetch', '--no-tags', '--refmap=', 'origin', `refs/heads/${ramo}:${alvo}`], PRAZO_BUSCA_MS);
+    if (busca.rc !== 0 || (await lerRef(alvo)) !== 0) throw naoPreparou(Falha, `não consegui buscar a branch ${ramo} do remoto origin`);
+    return alvo;
+  };
   const falhaDeLeitura = () => naoPreparou(Falha, 'não consegui ler as refs do repositório');
 
   // o que já existe: o symref (para onde aponta) e se ele resolve
@@ -60,41 +66,50 @@ export async function refs(deps, pos, flags) {
   const aponta = simbolica.rc === 0 ? simbolica.stdout.trim() : null;
   const resolve = await lerRef(REF_ORIGIN_HEAD);
   if (resolve !== 0 && resolve !== 1) throw falhaDeLeitura();
-  const existe = aponta !== null || resolve === 0;
+  const resolvido = resolve === 0;
+  // symref pendurado: o ponteiro existe, o alvo dele não; o que falta é a branch, não o symref
+  const pendurado = aponta !== null && !resolvido;
+  const existe = resolvido || aponta !== null;
 
   const remoto = await git(['remote', 'get-url', 'origin']);
   if (remoto.rc !== 0) {
+    if (pendurado) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o repositório não tem o remoto origin`);
     if (existe) return { criadas: [], ja_existia: true, comparado: false, aponta_para: aponta };
     throw naoPreparou(Falha, 'o repositório não tem o remoto origin');
   }
   const lista = await git(['ls-remote', '--symref', 'origin', 'HEAD']);
   if (lista.rc !== 0) {
+    if (pendurado) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o remoto origin não respondeu`);
     // ref já presente: nada a criar e nada a comparar sem o remoto; ainda assim não some a leitura que faltou
     if (existe) return { criadas: [], ja_existia: true, comparado: false, aponta_para: aponta, aviso: ['o remoto origin não respondeu: a ref existente não foi comparada com a dele'] };
     throw naoPreparou(Falha, 'o remoto origin não respondeu (rede, credencial ou caminho)');
   }
   const ramo = ramoPadraoDe(lista.stdout);
   if (ramo === null) {
+    if (pendurado) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o remoto não informou a branch padrão`);
     if (existe) return { criadas: [], ja_existia: true, comparado: false, aponta_para: aponta, aviso: ['o remoto não informou a branch padrão: a ref existente não foi comparada'] };
     throw naoPreparou(Falha, 'o remoto não informou a branch padrão (HEAD sem symref)');
   }
   const alvo = `refs/remotes/origin/${ramo}`;
 
+  const igual = aponta === alvo;
+  const criadas = [];
+  if (pendurado && igual) {
+    // o symref já é o certo: busca só a branch que falta e não toca nele
+    const busca = await buscar(ramo, alvo);
+    criadas.push(busca);
+    return { criadas, ja_existia: true, comparado: true, branch_padrao: ramo, aponta_para: aponta };
+  }
   if (existe) {
-    const igual = aponta === alvo;
+    const penduradoAviso = pendurado ? [`${REF_ORIGIN_HEAD} aponta para ${aponta}, que não resolve (a branch não foi buscada)`] : [];
     return {
       criadas: [], ja_existia: true, comparado: true, branch_padrao: ramo, aponta_para: aponta,
       ...(igual ? {} : { diferenca: { local: aponta, remoto: alvo } }),
-      ...(igual ? {} : { aviso: [`${REF_ORIGIN_HEAD} já existe e aponta para ${aponta ?? 'um commit'}; o remoto diz ${alvo}. Nada foi alterado: refs preparar nunca muda ref existente`] }),
+      ...(igual ? {} : { aviso: [...penduradoAviso, `${REF_ORIGIN_HEAD} já existe e aponta para ${aponta ?? 'um commit'}; o remoto diz ${alvo}. Nada foi alterado: refs preparar nunca muda ref existente`] }),
     };
   }
 
-  const criadas = [];
-  if ((await lerRef(alvo)) !== 0) {
-    const busca = await git(['fetch', '--no-tags', 'origin', `refs/heads/${ramo}:${alvo}`], PRAZO_BUSCA_MS);
-    if (busca.rc !== 0 || (await lerRef(alvo)) !== 0) throw naoPreparou(Falha, `não consegui buscar a branch ${ramo} do remoto origin`);
-    criadas.push(alvo);
-  }
+  if ((await lerRef(alvo)) !== 0) criadas.push(await buscar(ramo, alvo));
   const liga = await git(['symbolic-ref', REF_ORIGIN_HEAD, alvo]);
   if (liga.rc !== 0) {
     throw new Falha('refs_nao_preparadas', `não consegui criar ${REF_ORIGIN_HEAD}${criadas.length > 0 ? `; ${alvo} já foi buscada e ficou` : ''}`, { criadas });

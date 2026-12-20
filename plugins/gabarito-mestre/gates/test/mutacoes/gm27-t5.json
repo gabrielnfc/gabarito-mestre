@@ -2,7 +2,7 @@
  {
   "nome": "T5a_sobrescreve_ref_existente",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
-  "de": "const existe = aponta !== null || resolve === 0;",
+  "de": "const existe = resolvido || aponta !== null;",
   "para": "const existe = false;",
   "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -34,8 +34,8 @@
  {
   "nome": "T5e_busca_a_branch_mesmo_existente",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
-  "de": "if ((await lerRef(alvo)) !== 0) {",
-  "para": "if (true) {",
+  "de": "if ((await lerRef(alvo)) !== 0) criadas.push",
+  "para": "if (true) criadas.push",
   "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -164,6 +164,94 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
   "de": "criadas.push(REF_ORIGIN_HEAD);",
   "para": "",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5v_pendurado_vira_existente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "const pendurado = aponta !== null && !resolvido;",
+  "para": "const pendurado = false;",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5w_pendurado_sem_remoto_ok",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "if (pendurado) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o repositório",
+  "para": "if (false) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o repositório",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5x_pendurado_remoto_fora_ok",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "if (pendurado) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o remoto origin não respondeu`",
+  "para": "if (false) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o remoto origin não respondeu`",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5y_pendurado_sem_head_ok",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "if (pendurado) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o remoto não informou",
+  "para": "if (false) throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe, e o remoto não informou",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5z_pendurado_busca_mesmo_com_outro_alvo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "if (pendurado && igual) {",
+  "para": "if (pendurado) {",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5aa_pendurado_sem_aviso_de_nao_resolve",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "const penduradoAviso = pendurado ? [",
+  "para": "const penduradoAviso = false ? [",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5ab_busca_pode_mover_outra_ref",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "'--no-tags', '--refmap=', 'origin'",
+  "para": "'--no-tags', 'origin'",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5ac_sem_GIT_TERMINAL_PROMPT",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+  "de": "env: { ...env, GIT_TERMINAL_PROMPT: '0' }",
+  "para": "env: { ...env }",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5ad_caminho_do_aviso_nunca_citado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const citado = /^[\\w./@:+-]+$/.test(caminho) ? caminho :",
+  "para": "const citado = true ? caminho :",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5ae_aspa_simples_nao_escapada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "caminho.replaceAll(\"'\", \"'\\\\''\")",
+  "para": "caminho",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5af_cabecalho_cita_raizPrincipal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "`carregarPlano`, `raizDe`, `rodar`",
+  "para": "`carregarPlano`, `raizPrincipal`, `rodar`",
   "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
