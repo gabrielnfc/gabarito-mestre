@@ -74,7 +74,7 @@ Não provado: os arquivos de mutação nascem com a task, então o conteúdo del
 | Onda | Tasks (dependências) |
 |---|---|
 | 0 | T1, T3, T4 |
-| 1 | T2 (T1), T5 (T3 T4), T36 (T4) |
+| 1 | T2 (T1), T5 (T3 T4) e, depois dela, T36 (T4 T5: a skill ensina `assumir`, que entra no CLI na T5) |
 | 2 | T6 (T5 T36), T7 (T36), T8 (T1 T5 T36), T11 (T5), T38 (T1 T5) |
 | 3 | T33 (T7 T8 T38), T12 (T11), T13 (T11) |
 | 4 | T9, T10, T35 (T33), T14 (T33 T13) |

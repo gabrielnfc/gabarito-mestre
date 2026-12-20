@@ -142,7 +142,7 @@
    "id": "T36",
    "titulo": "Ações novas e o texto da skill",
    "deps": [
-    "T4"
+    "T4", "T5"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/src/tipos.ts",
