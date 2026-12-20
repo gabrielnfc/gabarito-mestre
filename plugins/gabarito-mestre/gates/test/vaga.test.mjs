@@ -2074,7 +2074,7 @@ test('tabela-ilegivel: ps que estoura, sai com erro ou devolve linha sem pid ⇒
     try { return fn(); } finally { process.env.PATH = antes; }
   };
   const reg = { pid: process.pid, inicio: V.inicioDoProcesso(process.pid) };
-  for (const [nome, corpo] of [['rc 2 e erro', 'echo erro >&2; exit 2'], ['saída vazia', 'exit 0'], ['linha sem pid', 'echo "lixo qualquer"; exit 0'], ['linha sem pid entre linhas boas', "printf '%s\\n' '  10     1 Sat Dec 19 10:00:00 2026 /sbin/launchd' 'lixo qualquer'"], ['trava', 'exec sleep 30']]) {
+  for (const [nome, corpo] of [['rc 2 e erro', 'echo erro >&2; exit 2'], ['saída vazia', 'exit 0'], ['linha sem pid', 'echo "lixo qualquer"; exit 0'], ['linha sem pid entre linhas boas (com o próprio processo na tabela)', `printf '%s\\n' '  10     1 Sat Dec 19 10:00:00 2026 /sbin/launchd' '${process.pid}    10 Sat Dec  5 09:01:02 2026 node' 'lixo qualquer'`], ['trava', 'exec sleep 30']]) {
     rodando(corpo, () => {
       assert.equal(V.tabelaDeProcessos(), null, nome);
       assert.equal(V.processoMorto(reg), false, `${nome}: não lido conta como vivo`);
