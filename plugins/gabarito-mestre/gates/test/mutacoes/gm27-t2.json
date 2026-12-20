@@ -226,7 +226,7 @@
  {
   "nome": "T2aa_outro_segmento_qualquer_passa",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "segs.every((x) => LEITORES_AO_LADO.has(x.nome))",
+  "de": "segs.every((x) => LEITORES_AO_LADO.has(x.nome.slice(x.nome.lastIndexOf('/') + 1)))",
   "para": "segs.every(() => true)",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
