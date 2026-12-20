@@ -26,10 +26,11 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { append, ler, dirEntrega, projetar } from '../dist/diario.js';
 import * as V from '../dist/vaga.js';
-import { lerConfigOrigin } from '../lib/config.mjs';
+import { lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA } from '../lib/config.mjs';
 import {
   montarCartao, inferirPbi, interpretarEntrada, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
-  LIMITE_CONTEXTO, cortarCartao, montarContexto, AVISO_SEM_CONFIG_NA_ORIGEM, MOTIVO_SEM_CONFIG_NA_ORIGEM,
+  LIMITE_CONTEXTO, cortarCartao, montarContexto, AVISO_SEM_CONFIG_NA_ORIGEM, MOTIVO_SEM_CONFIG_NA_ORIGEM, AVISO_CONFIG_INVALIDA_NA_ORIGEM, avisoSemRemoto,
+  NAO_CONFERIDO_GIT, NAO_CONFERIDO_SEM_FERRAMENTA, NAO_CONFERIDO_FERRAMENTA_FALHOU,
 } from '../scripts/cartao-sessao.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1427,21 +1428,64 @@ describe('GM-27 T6 · refs de origem no cartão', () => {
     git(base, 'init', '-q', '--bare', '-b', 'main', bare);
     git(semente, 'push', '-q', bare, 'main');
     git(dir, 'remote', 'add', 'origin', bare);
+    return bare;
   }
-  /** `origin/HEAD` ligado a `origin/main`, cujo commit tem (ou não) o harness.config.json. */
-  function comARef(dir, { configNaRef }) {
+  /**
+   * `origin/HEAD` ligado a `origin/main`, cujo commit tem (ou não) o harness.config.json. `conteudo` põe esse texto no arquivo DA REF;
+   * a config local segue válida (o onboarding vem dela).
+   */
+  function comARef(dir, { configNaRef, conteudo }) {
     ligarRemoto(dir);
-    if (configNaRef) {
+    if (conteudo !== undefined) {
+      writeFileSync(join(dir, 'harness.config.json'), conteudo);
+      git(dir, 'add', 'harness.config.json');
+      git(dir, 'commit', '-q', '-m', 'chore: config');
+      writeFileSync(join(dir, 'harness.config.json'), CONFIG());
+    } else if (configNaRef) {
       git(dir, 'add', 'harness.config.json');
       git(dir, 'commit', '-q', '-m', 'chore: config');
     }
     git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
     git(dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
   }
+  /**
+   * git de mentira em primeiro no PATH: o que `GATE_ONDE` (lista) nomeia falha com rc 128 ou trava (`GATE_MODO`); o resto vai ao git real.
+   * Nomes: `refs-origem` (for-each-ref da ref de origem), `ls-tree`, `show-origem` (o blob da ref, nunca o `HEAD:`), `remote`.
+   */
+  const FALSO = (() => {
+    const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const dir = mkdtempSync(join(tmpdir(), 'git-falso-'));
+    writeFileSync(join(dir, 'git'), `#!/bin/sh
+sub=""
+for a in "$@"; do case "$a" in -*) ;; *) sub="$a"; break;; esac; done
+case "$sub" in
+  show) case "$*" in *[0-9a-f][0-9a-f]:harness.config.json*) sub=show-origem;; esac;;
+  for-each-ref) case "$*" in *refs/remotes/origin/HEAD*) sub=refs-origem;; esac;;
+esac
+case ",$GATE_ONDE," in
+  *",$sub,"*) if [ "$GATE_MODO" = trava ]; then exec sleep 120; fi; exit 128;;
+esac
+exec "${real}" "$@"
+`);
+    chmodSync(join(dir, 'git'), 0o755);
+    return dir;
+  })();
+  /** Roda `fn` com o git de mentira: `onde` falha (`modo` 'falha') ou trava ('trava'). Restaura o ambiente. */
+  function comGitFalso(onde, modo, fn) {
+    const ant = { PATH: process.env.PATH, GATE_ONDE: process.env.GATE_ONDE, GATE_MODO: process.env.GATE_MODO };
+    Object.assign(process.env, { PATH: `${FALSO}:${ant.PATH}`, GATE_ONDE: onde, GATE_MODO: modo });
+    try {
+      return fn();
+    } finally {
+      for (const [k, v] of Object.entries(ant)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+  const NENHUMA = (invalida, motivo) => ({ cfg: null, fonte: 'nenhuma', invalida, motivo });
 
-  test('cartao-sem-origin-head: sem a ref, 1 linha diz o que fica desligado e o comando exato; o comando repara e a linha some', async () => {
+  test('cartao-sem-origin-head: sem a ref e com remoto, 1 linha diz o que fica desligado e o comando exato; o comando repara e a linha some', async () => {
     const { avisoSemOriginHead, comandoRefsPreparar } = await import('../scripts/loop-refs.mjs');
     const dir = repoGit();
+    ligarRemoto(dir);
     const refs = dasRefs(linhasDe(dir));
     assert.equal(refs.length, 1, refs.join('\n'));
     assert.equal(refs[0], `Refs: ${avisoSemOriginHead(comandoRefsPreparar())}`);
@@ -1450,7 +1494,6 @@ describe('GM-27 T6 · refs de origem no cartão', () => {
     const cli = spawnSync(process.execPath, [SCRIPT, '--root', dir, '--plugin-root', pluginFalso()], { encoding: 'utf8' });
     assert.equal(cli.stdout.split('\n').filter((l) => l.startsWith('Refs: ')).length, 1, cli.stdout);
     // o comando que a linha manda rodar repara o repositório temporário (com remoto local) e a linha some
-    ligarRemoto(dir);
     const comando = refs[0].split('rode: ')[1];
     const rodou = spawnSync('/bin/sh', ['-c', comando], { cwd: dir, encoding: 'utf8' });
     assert.equal(rodou.status, 0, `${comando}\n${rodou.stdout}${rodou.stderr}`);
@@ -1458,6 +1501,23 @@ describe('GM-27 T6 · refs de origem no cartão', () => {
     assert.equal(depois.some((l) => l.includes('refs preparar')), false, 'depois do reparo o aviso que mandou rodá-lo some');
     // a ref veio do remoto, que não tem a config deste repositório: sobra o outro defeito, dito como outro
     assert.deepEqual(depois, [`Refs: ${AVISO_SEM_CONFIG_NA_ORIGEM}`]);
+  });
+
+  test('cartao-sem-remoto: sem o remoto origin a linha diz que falta o remoto (refs preparar sairia rc 1) e o que fazer; seguir a linha repara', async () => {
+    const { comandoRefsPreparar } = await import('../scripts/loop-refs.mjs');
+    const dir = repoGit();
+    const refs = dasRefs(linhasDe(dir));
+    assert.deepEqual(refs, [`Refs: ${avisoSemRemoto(comandoRefsPreparar())}`]);
+    for (const parte of ['não tem o remoto origin', 'git remote add origin', ORIGIN_HEAD, 'autonomia', 'permitidos', 'Sombra', 'loop.mjs refs preparar']) assert.ok(refs[0].includes(parte), parte);
+    // premissa: o comando sozinho, sem o remoto, é o que sai rc 1 e deixaria o aviso voltar a cada sessão
+    const comando = refs[0].split('rode: ')[1];
+    const sozinho = spawnSync('/bin/sh', ['-c', comando], { cwd: dir, encoding: 'utf8' });
+    assert.notEqual(sozinho.status, 0, 'sem o remoto o comando recusa');
+    // seguir a linha: adicionar o remoto e rodar o comando
+    const bare = ligarRemoto(dir);
+    assert.ok(bare.endsWith('remoto.git'));
+    assert.equal(spawnSync('/bin/sh', ['-c', comando], { cwd: dir, encoding: 'utf8' }).status, 0);
+    assert.equal(dasRefs(linhasDe(dir)).some((l) => l.includes('refs preparar')), false);
   });
 
   test('cartao-sem-origin-head: symref pendurado (a branch não existe aqui) também é ausente', () => {
@@ -1489,17 +1549,254 @@ describe('GM-27 T6 · refs de origem no cartão', () => {
     assert.equal(refs[0], `Refs: ${AVISO_SEM_CONFIG_NA_ORIGEM}`);
   });
 
-  test('motivo-igual-ao-da-lib: o texto que o cartão compara é o que lib/config.mjs devolve quando a ref existe sem o arquivo', () => {
+  test('config-invalida-na-ref: JSON ilegível, array, escalar e null na ref têm texto próprio: nunca calado, nunca "ausente"', () => {
+    for (const [nome, conteudo] of [['JSON ilegível', '{ nao json'], ['array', '[1, 2]'], ['escalar', '7'], ['texto', '"x"'], ['null', 'null']]) {
+      const dir = repoGit();
+      comARef(dir, { conteudo });
+      assert.equal(lerConfigOrigin(dir).invalida, true, `${nome}: premissa, a lib marca inválida`);
+      assert.deepEqual(dasRefs(linhasDe(dir)), [`Refs: ${AVISO_CONFIG_INVALIDA_NA_ORIGEM}`], nome);
+    }
+    for (const parte of [ORIGIN_HEAD, 'ilegível', 'autonomia', 'permitidos', 'Sombra']) assert.ok(AVISO_CONFIG_INVALIDA_NA_ORIGEM.includes(parte), parte);
+    assert.equal(AVISO_CONFIG_INVALIDA_NA_ORIGEM.includes('refs preparar'), false, 'refs preparar não conserta o arquivo');
+    assert.notEqual(AVISO_CONFIG_INVALIDA_NA_ORIGEM, AVISO_SEM_CONFIG_NA_ORIGEM);
+  });
+
+  test('leitura-do-git-falhou-nao-e-ausencia: com a ref e a config no lugar, git que falha ou trava em cada chamada diz "não conferido", nunca "ausente" nem calado', () => {
+    for (const onde of ['refs-origem', 'ls-tree', 'show-origem']) {
+      const dir = repoGit();
+      comARef(dir, { configNaRef: true });
+      assert.deepEqual(dasRefs(linhasDe(dir)), [], `${onde}: controle, sem a falha a mesma ref passa calada`);
+      for (const modo of ['falha', 'trava']) {
+        const t0 = Date.now();
+        const linhas = comGitFalso(onde, modo, () => linhasDe(dir));
+        assert.deepEqual(dasRefs(linhas), [`Refs: ${NAO_CONFERIDO_GIT}`], `${onde} ${modo}`);
+        assert.ok(Date.now() - t0 < 12_000, `${onde} ${modo}: o cartão não espera o git travado além do prazo`);
+        // a lib: motivo próprio da falha, sem invalidar a config e sem se confundir com as duas ausências
+        const lido = comGitFalso(onde, modo, () => lerConfigOrigin(dir));
+        assert.deepEqual(lido, NENHUMA(false, onde === 'refs-origem' ? MOTIVO_ORIGIN_REFS_NAO_LIDAS : MOTIVO_ORIGIN_CONFIG_NAO_LIDA), `${onde} ${modo}`);
+      }
+    }
+  });
+
+  test('git-travado-uma-vez-nao-repete-o-prazo: o git que estourou o prazo não faz a leitura seguinte do mesmo repositório esperar de novo, e outro repositório lê normal', () => {
+    const outro = repoGit();
+    comARef(outro, { configNaRef: true });
+    for (const [onde, motivo] of [['refs-origem', MOTIVO_ORIGIN_REFS_NAO_LIDAS], ['ls-tree', MOTIVO_ORIGIN_CONFIG_NAO_LIDA], ['show-origem', MOTIVO_ORIGIN_CONFIG_NAO_LIDA]]) {
+      const dir = repoGit();
+      comARef(dir, { configNaRef: true });
+      const t0 = Date.now();
+      assert.deepEqual(comGitFalso(onde, 'trava', () => lerConfigOrigin(dir)), NENHUMA(false, motivo), onde);
+      const primeira = Date.now() - t0;
+      assert.ok(primeira >= 2500 && primeira < 6000, `${onde}: a 1ª leitura espera o prazo total, não menos nem muito mais (${primeira} ms)`);
+      // o doctor lê a ref várias vezes: com o git ainda travado, as seguintes voltam na hora, com o mesmo motivo
+      const t1 = Date.now();
+      for (let i = 0; i < 5; i++) assert.deepEqual(comGitFalso(onde, 'trava', () => lerConfigOrigin(dir)), NENHUMA(false, motivo), onde);
+      assert.ok(Date.now() - t1 < 1500, `${onde}: 5 leituras seguintes levaram ${Date.now() - t1} ms`);
+      // outro repositório não herda a quarentena
+      assert.equal(lerConfigOrigin(outro).fonte, 'origin');
+    }
+    // falha que não é prazo estourado (rc 128) não põe ninguém em quarentena: a leitura seguinte, sem a falha, lê
     const dir = repoGit();
-    comARef(dir, { configNaRef: false });
-    assert.equal(lerConfigOrigin(dir).motivo, MOTIVO_SEM_CONFIG_NA_ORIGEM);
+    comARef(dir, { configNaRef: true });
+    assert.equal(comGitFalso('refs-origem', 'falha', () => lerConfigOrigin(dir)).motivo, MOTIVO_ORIGIN_REFS_NAO_LIDAS);
+    assert.equal(lerConfigOrigin(dir).fonte, 'origin');
+  });
+
+  test('origin-um-motivo-por-caso: cada resultado de lerConfigOrigin tem motivo próprio, cfg, fonte e invalida fixos, em qualquer idioma do git', () => {
+    const ausente = repoGit();
+    const pendurado = repoGit();
+    git(pendurado, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+    const semConfig = repoGit();
+    comARef(semConfig, { configNaRef: false });
+    const completo = repoGit();
+    comARef(completo, { configNaRef: true });
+    const invalidas = Object.fromEntries([['ilegivel', '{ nao json'], ['array', '[1]'], ['escalar', '7'], ['nulo', 'null']].map(([k, c]) => {
+      const d = repoGit();
+      comARef(d, { conteudo: c });
+      return [k, d];
+    }));
+    const SEM_REF = 'sem refs/remotes/origin/HEAD';
+    const SEM_ARQUIVO = 'harness.config.json ausente em origin/HEAD';
+    const tabela = () => ({
+      semRef: lerConfigOrigin(ausente),
+      pendurado: lerConfigOrigin(pendurado),
+      semConfig: lerConfigOrigin(semConfig),
+      raizSemTexto: lerConfigOrigin(undefined),
+      ilegivel: lerConfigOrigin(invalidas.ilegivel),
+      array: lerConfigOrigin(invalidas.array),
+      escalar: lerConfigOrigin(invalidas.escalar),
+      nulo: lerConfigOrigin(invalidas.nulo),
+    });
+    const esperado = {
+      semRef: NENHUMA(false, SEM_REF),
+      pendurado: NENHUMA(false, SEM_REF),
+      semConfig: NENHUMA(false, SEM_ARQUIVO),
+      raizSemTexto: NENHUMA(false, SEM_REF),
+      ilegivel: NENHUMA(true, 'harness.config.json de origin/HEAD inválido (JSON ilegível)'),
+      array: NENHUMA(true, 'harness.config.json de origin/HEAD inválido (array, esperado objeto)'),
+      escalar: NENHUMA(true, 'harness.config.json de origin/HEAD inválido (não é objeto JSON)'),
+      nulo: NENHUMA(true, 'harness.config.json de origin/HEAD inválido (não é objeto JSON)'),
+    };
+    assert.deepEqual(tabela(), esperado);
+    // o idioma do git não entra: nada aqui lê texto de erro dele
+    const ant = process.env.LC_ALL;
+    try {
+      for (const idioma of ['C', 'pt_BR.UTF-8', 'de_DE.UTF-8']) {
+        process.env.LC_ALL = idioma;
+        assert.deepEqual(tabela(), esperado, idioma);
+      }
+    } finally {
+      if (ant === undefined) delete process.env.LC_ALL; else process.env.LC_ALL = ant;
+    }
+    assert.deepEqual(lerConfigOrigin(completo), { cfg: JSON.parse(CONFIG()), fonte: 'origin', invalida: false, motivo: null });
+    // as 3 falhas de leitura: motivos distintos entre si e das ausências
+    const motivos = new Set([SEM_REF, SEM_ARQUIVO, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA]);
+    assert.equal(motivos.size, 4);
+    assert.equal(MOTIVO_SEM_CONFIG_NA_ORIGEM, SEM_ARQUIVO, 'o cartão compara o texto que a lib dá');
   });
 
   test('cartao-git-falha-nao-conferido: git que não responde nunca vira "presente" nem "ausente"', () => {
     const dir = repo({ 'harness.config.json': CONFIG() });
     const refs = dasRefs(linhasDe(dir));
-    assert.equal(refs.length, 1, refs.join('\n'));
-    assert.match(refs[0], /^Refs: não conferido/);
+    assert.deepEqual(refs, [`Refs: ${NAO_CONFERIDO_GIT}`]);
     assert.equal(refs[0].includes('refs preparar'), false);
+  });
+
+  describe('o módulo de refs do loop (import dinâmico)', () => {
+    /** Cópia do cartão com o loop-refs ausente, que lança, ou igual; dist junto, senão o onboarding falha fechado e o cartão vira 1 linha. */
+    function copiaDoCartao(loopRefs) {
+      const raiz = mkdtempSync(join(tmpdir(), 'cartao-copia-'));
+      for (const sub of ['scripts', 'lib', 'dist']) {
+        mkdirSync(join(raiz, sub), { recursive: true });
+        for (const f of readdirSync(join(here, '..', sub))) {
+          if (sub === 'scripts' && f === 'loop-refs.mjs' && loopRefs !== 'igual') continue;
+          if (lstatSync(join(here, '..', sub, f)).isFile()) copyFileSync(join(here, '..', sub, f), join(raiz, sub, f));
+        }
+      }
+      if (loopRefs === 'lanca') writeFileSync(join(raiz, 'scripts', 'loop-refs.mjs'), 'throw new Error("falha de teste");\n');
+      return join(raiz, 'scripts', 'cartao-sessao.mjs');
+    }
+    const refsDaCopia = (script, dir) => {
+      const r = spawnSync(process.execPath, [script, '--root', dir, '--plugin-root', pluginFalso(), '--agora', AGORA], { cwd: dir, encoding: 'utf8', env: { ...process.env, GABARITO_INSTALLED_PLUGINS: '/nao/existe.json' } });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.split('\n').filter((l) => l.startsWith('Refs: '));
+    };
+
+    test('cartao-sem-loop-refs: cópia sem o módulo diz "ausente nesta cópia", nunca "presente" nem calada', () => {
+      const refs = refsDaCopia(copiaDoCartao('ausente'), repoGit());
+      assert.deepEqual(refs, [`Refs: ${NAO_CONFERIDO_SEM_FERRAMENTA}`]);
+      assert.equal(refs[0].includes('refs preparar'), false);
+    });
+
+    test('cartao-loop-refs-lanca: módulo que existe e lança diz "não carregou", não "ausente nesta cópia"', () => {
+      const refs = refsDaCopia(copiaDoCartao('lanca'), repoGit());
+      assert.deepEqual(refs, [`Refs: ${NAO_CONFERIDO_FERRAMENTA_FALHOU}`]);
+      assert.equal(refs[0].includes('ausente nesta cópia'), false);
+      assert.equal(refs[0].includes('refs preparar'), false);
+      assert.notEqual(NAO_CONFERIDO_FERRAMENTA_FALHOU, NAO_CONFERIDO_SEM_FERRAMENTA);
+    });
+
+    test('cartao-loop-refs-ok: a cópia com o módulo acusa a ref ausente (controle) e, com a ref no lugar, não precisa do módulo', () => {
+      const igual = copiaDoCartao('igual');
+      const semRemoto = refsDaCopia(igual, repoGit());
+      assert.equal(semRemoto.length, 1);
+      assert.match(semRemoto[0], /refs preparar$/);
+      const completo = repoGit();
+      comARef(completo, { configNaRef: true });
+      assert.deepEqual(refsDaCopia(copiaDoCartao('lanca'), completo), []);
+    });
+  });
+
+  test('refs-no-corte: a linha das refs conta como pendente: sai depois das informativas, nunca antes', () => {
+    const info = (n) => `Modelo: ${'x'.repeat(40)} ${n}`;
+    const refs = `Refs: ${AVISO_SEM_CONFIG_NA_ORIGEM}`;
+    const linhas = ['GABARITO · cabeçalho', info(1), info(2), info(3), refs, info(4), info(5), info(6), 'R21: fim'];
+    const cheio = linhas.join('\n').length;
+    let comInformativa = 0;
+    // do cheio até o menor limite em que a linha das refs ainda cabe sozinha (senão o corte a solta primeiro, por regra anterior a esta)
+    for (let max = cheio - 1; max > refs.length + 90; max--) {
+      const t = cortarCartao(linhas, max);
+      if (t.includes('Modelo: ')) {
+        comInformativa++;
+        assert.ok(t.includes('Refs: '), `max ${max}: a linha das refs saiu antes de uma informativa\n${t}`);
+      }
+    }
+    assert.ok(comInformativa > 0, 'premissa: o corte passou por estados com informativa e sem a última linha');
+  });
+});
+
+describe('GM-27 T6 · git travado não derruba o hook do cartão (limite de 30 s)', () => {
+  const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
+  const HOOK_SH = join(here, '..', '..', 'hooks', 'session-card.sh');
+  const RAIZ_PLUGIN = join(here, '..', '..');
+  const instalado = existsSync(HOOK_SH) && existsSync(join(RAIZ_PLUGIN, '.claude-plugin', 'plugin.json'));
+  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  /** O mesmo git de mentira do bloco acima, com o mesmo contrato (`GATE_ONDE`, `GATE_MODO`). */
+  const falso = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'git-trava-'));
+    writeFileSync(join(dir, 'git'), `#!/bin/sh
+sub=""
+for a in "$@"; do case "$a" in -*) ;; *) sub="$a"; break;; esac; done
+case "$sub" in
+  show) case "$*" in *[0-9a-f][0-9a-f]:harness.config.json*) sub=show-origem;; esac;;
+  for-each-ref) case "$*" in *refs/remotes/origin/HEAD*) sub=refs-origem;; esac;;
+esac
+case ",$GATE_ONDE," in
+  *",$sub,"*) exec sleep 120;;
+esac
+exec "${real}" "$@"
+`);
+    chmodSync(join(dir, 'git'), 0o755);
+    return dir;
+  };
+  function dirComARef() {
+    const dir = repoGit();
+    const base = mkdtempSync(join(tmpdir(), 'trava-remoto-'));
+    const bare = join(base, 'remoto.git');
+    git(base, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(dir, 'remote', 'add', 'origin', bare);
+    git(dir, 'add', 'harness.config.json');
+    git(dir, 'commit', '-q', '-m', 'chore: config');
+    git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+    return dir;
+  }
+  const hookInteiro = (dir, onde, bin) => new Promise((resolve) => {
+    const t0 = Date.now();
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GATE_ONDE: onde, CLAUDE_PLUGIN_ROOT: RAIZ_PLUGIN, GABARITO_AVISO_UPDATE: '0', GABARITO_INSTALLED_PLUGINS: '/nao/existe.json' };
+    delete env.CLAUDE_PROJECT_DIR;
+    const p = spawn('bash', [HOOK_SH], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    const corte = setTimeout(() => p.kill('SIGKILL'), 40_000);
+    p.on('close', (code) => {
+      clearTimeout(corte);
+      resolve({ code, out, err, ms: Date.now() - t0 });
+    });
+    p.stdin.end(JSON.stringify({ session_id: 's-travado', source: 'startup', hook_event_name: 'SessionStart', cwd: dir }));
+  });
+
+  test('hook-com-git-travado: em cada chamada da leitura da ref, o session-card.sh termina com folga, com o resto do cartão e o doctor rodando sem cache', { skip: instalado ? false : 'cópia instalada: sem hooks/ do plugin' }, async () => {
+    const bin = falso();
+    const casos = [
+      ['refs-origem', dirComARef(), /^Refs: não conferido/m],
+      ['ls-tree', dirComARef(), /^Refs: não conferido/m],
+      ['show-origem', dirComARef(), /^Refs: não conferido/m],
+      ['remote', repoGit(), /^Refs: .*ausente.*refs preparar$/m],
+    ];
+    for (const [onde, dir] of casos) assert.equal(existsSync(join(dir, '.harness', 'doctor-cache.json')), false, `${onde}: premissa, sem cache do doctor`);
+    const rodadas = await Promise.all(casos.map(([onde, dir]) => hookInteiro(dir, onde, bin)));
+    casos.forEach(([onde, dir, padrao], i) => {
+      const r = rodadas[i];
+      assert.equal(r.code, 0, `${onde}: ${r.err}`);
+      assert.ok(r.ms < 20_000, `${onde}: o hook levou ${r.ms} ms (limite do hook: 30 s; folga de 10 s)`);
+      const ctx = JSON.parse(r.out).hookSpecificOutput.additionalContext;
+      assert.match(ctx, padrao, `${onde}\n${ctx}`);
+      assert.match(ctx, /^R21: despache/m, `${onde}: o resto do cartão segue presente`);
+      assert.match(ctx, /^PBI: PBI-123/m, `${onde}: o resto do cartão segue presente`);
+      assert.equal(existsSync(join(dir, '.harness', 'doctor-cache.json')), true, `${onde}: o doctor filho terminou e gravou o cache`);
+    });
   });
 });
