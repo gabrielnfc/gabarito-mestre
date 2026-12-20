@@ -1602,7 +1602,7 @@ exec "${real}" "$@"
     assert.equal(lerConfigOrigin(dir).fonte, 'origin');
   });
 
-  test('origin-um-motivo-por-caso: cada resultado de lerConfigOrigin tem motivo próprio, cfg, fonte e invalida fixos, em qualquer idioma do git', () => {
+  test('origin-um-motivo-por-caso: cada resultado de lerConfigOrigin tem motivo próprio, cfg, fonte e invalida fixos, em qualquer idioma do git', async () => {
     const ausente = repoGit();
     const pendurado = repoGit();
     git(pendurado, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
@@ -1653,6 +1653,10 @@ exec "${real}" "$@"
     const motivos = new Set([SEM_REF, SEM_ARQUIVO, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA]);
     assert.equal(motivos.size, 4);
     assert.equal(MOTIVO_SEM_CONFIG_NA_ORIGEM, SEM_ARQUIVO, 'o cartão compara o texto que a lib dá');
+    // o `abrir` (loop.mjs) só sugere `refs preparar` quando o motivo é igual a este: ref ausente sim; git que não leu, nunca
+    const { MOTIVO_SEM_ORIGIN_HEAD } = await import('../scripts/loop-refs.mjs');
+    assert.equal(MOTIVO_SEM_ORIGIN_HEAD, SEM_REF);
+    for (const m of [MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA, SEM_ARQUIVO]) assert.notEqual(m, MOTIVO_SEM_ORIGIN_HEAD, m);
   });
 
   test('cartao-git-falha-nao-conferido: git que não responde nunca vira "presente" nem "ausente"', () => {
