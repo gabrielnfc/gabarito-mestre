@@ -44,7 +44,7 @@
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
   "de": " com `/gabarito-mestre:liberar <task>`",
   "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-diz-a-saida-da-recusa\" test/skills-shell.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"anexo-dona-ilegivel-pid-nulo\" test/skills-shell.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -53,6 +53,86 @@
   "de": "Anotar na hora\n\nSem plano e sem pedir licença, em 1 linha",
   "para": "Anotar na hora\n\nAnote ao acontecer, antes de seguir o ciclo. Sem plano e sem pedir licença, em 1 linha",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-no-limite-de-bytes\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36h_teto_so_o_dono_sai_da_skill",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "O teto de rodadas só o dono libera (ou a Sombra",
+  "para": "O teto de rodadas (ou a Sombra",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-guarda-as-regras-de-parada\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36i_nunca_reabra_com_agente_vivo_sai",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " Nunca reabra com agente vivo. Diário",
+  "para": " Diário",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-guarda-as-regras-de-parada\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36j_continuar_agente_vivo_segue_o_ponteiro",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "não toque na worktree, espere o hand-back e feche com o comando do papel",
+  "para": "siga o `ponteiro` e feche",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-continuar-agente-vivo\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36k_continuar_orquestrador_sem_concluir",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "Executor orquestrador: siga o `ponteiro`, termine e `concluir <task>`.",
+  "para": "Executor orquestrador: termine.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-continuar-orquestrador\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36l_dona_ilegivel_pid_nulo_sem_resume",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "(`pid` nulo): volte à sessão dela (`--resume`), ou",
+  "para": "(`pid` nulo): volte à sessão dela, ou",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"anexo-dona-ilegivel-pid-nulo\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36m_dona_ilegivel_pid_gravado_manda_liberar",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "repita o `assumir` depois. `liberar` recusa nesse caso; não o use.",
+  "para": "use `/gabarito-mestre:liberar <task>`.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"anexo-dona-ilegivel-pid-gravado\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36n_corrigindo_sem_sugestao_sai",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " Em `corrigindo` não há `sugestao`: escale ao dono.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-guarda-as-regras-de-parada\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36o_esperar_dono_vivo_sem_nao_toque",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "não toque na task, siga outra livre",
+  "para": "siga outra livre",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-continuar-e-assumir\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36p_coordenacao_sem_ref_e_ate",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "`esperar --motivo coordenacao --ref <x> --ate <hora>` declara",
+  "para": "`esperar --motivo coordenacao` declara",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-diz-a-saida-da-recusa\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36q_plano_nao_executavel_perde_o_sentido",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "mostre o `aviso` ao dono e pare o turno até a correção (config",
+  "para": "corrija o plano ou a config (config",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"anexo-esperas-e-plano\" test/skills-shell.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

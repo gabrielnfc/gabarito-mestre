@@ -481,10 +481,7 @@ const linhaDo = (t, inicio) => t.split('\n').find((l) => l.startsWith(inicio));
 /** O que saiu da skill para caber nos 20.945 bytes (T36): cada frase está no anexo e não está mais na skill. */
 const FRASES_QUE_SAIRAM = [
   'Sem o plugin, o script é `tools/gabarito-gates/scripts/loop.mjs`.',
-  'Em `corrigindo` não há `sugestao`: escale ao dono.',
-  'Nunca reabra com agente vivo.',
   'o wakeup deve retomar o turno depois do `/clear` (ainda em verificação)',
-  'O teto de rodadas só o dono libera (ou a Sombra, com o flag em origin e dentro dos freios acima).',
   '1 por vez, o painel mostra o desvio e o `registro.md` o lista.',
   'Anote ao acontecer, antes de seguir o ciclo.',
   '`--vivos` conta só agente lançado e não devolvido.',
@@ -497,8 +494,8 @@ test('skill-continuar-e-assumir: a skill ensina `continuar` (segue pelo ponteiro
   const t = lerSkill();
   const cont = linhaDo(t, '   - `continuar` (`task`, `ponteiro`):');
   assert.ok(cont !== undefined, 'a skill não ensina o `continuar`');
-  assert.match(cont, /Não reabra: siga o `ponteiro`/);
-  assert.match(cont, /`concluir <task>`/);
+  assert.match(cont, /Não reabra\./);
+  assert.match(cont, /`ponteiro`/);
   const ass = linhaDo(t, '   - `assumir` (`task`):');
   assert.ok(ass !== undefined, 'a skill não ensina o `assumir`');
   assert.match(ass, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs" assumir <task> --sessao <id>`/);
@@ -506,6 +503,7 @@ test('skill-continuar-e-assumir: a skill ensina `continuar` (segue pelo ponteiro
   assert.ok(esp !== undefined, 'a skill não ensina o `esperar`');
   assert.match(esp, /`dono_vivo`/);
   assert.match(esp, /`espera_declarada`/);
+  assert.match(esp, /não toque na task/);
   // sem o comando que o `assumir` ensina, o exemplo sem sessão não passaria na regra geral
   assert.deepEqual(exemplosSemSessao(t), []);
 });
@@ -527,13 +525,87 @@ test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o com
   const sec = anexo.slice(ini, fim < 0 ? undefined : fim);
   const saidas = {
     dono_vivo: /`dono_vivo`: .*a dona.*espere/,
-    dona_ilegivel: /`dona_ilegivel`: .*a solta.*`\/gabarito-mestre:liberar <task>`/,
+    dona_ilegivel: /`dona_ilegivel`: .*a solta/,
     sessao_viva_no_checkout: /`sessao_viva_no_checkout`: .*feche a outra sessão/,
     conta_nao_consultavel: /`conta_nao_consultavel`: .*`vaga registrar`/,
   };
   for (const [r, re] of Object.entries(saidas)) assert.match(sec, re, `o anexo não diz a saída de ${r}`);
-  assert.match(sec, /`esperar --motivo coordenacao`/);
+  assert.match(sec, /`esperar --motivo coordenacao --ref <x> --ate <hora>`/);
   assert.match(sec, /`assumir` recusado não volta em laço/);
+});
+
+/** A seção do anexo com a saída das recusas, de `continuar` e de `assumir`. */
+const secaoDasSaidas = () => {
+  const anexo = anexoDaSkill();
+  const ini = anexo.indexOf('## `assumir` e `continuar`: a saída de cada recusa');
+  const fim = anexo.indexOf('\n## ', ini + 4);
+  return anexo.slice(ini, fim < 0 ? undefined : fim);
+};
+const sentencaDe = (t, inicio) => { const i = t.indexOf(inicio); return i < 0 ? '' : t.slice(i, t.indexOf('. ', i) + 1); };
+
+// T36 r1: `continuar` sai também com o AGENTE vivo (depois do `/clear`); cada caso fecha de um jeito, na skill e no anexo.
+test('skill-continuar-agente-vivo: com agente vivo na task, não toca na worktree, espera o hand-back e fecha com o comando do papel (concluir ou veredito)', () => {
+  const cont = linhaDo(lerSkill(), '   - `continuar` (`task`, `ponteiro`):');
+  const viva = sentencaDe(cont, 'Agente vivo na task:');
+  assert.match(viva, /não toque na worktree, espere o hand-back e feche com o comando do papel/);
+  assert.match(viva, /`concluir <task>`/);
+  assert.match(viva, /`veredito`/);
+  assert.doesNotMatch(viva, /siga o `ponteiro`/, 'agente vivo nunca segue o ponteiro');
+  const sec = secaoDasSaidas();
+  const l = sec.split('\n').find((x) => x.startsWith('- Agente vivo na task'));
+  assert.ok(l !== undefined, 'o anexo não separa o caso do agente vivo');
+  assert.match(l, /não toque na worktree dele/);
+  assert.match(l, /Espere o hand-back/);
+  assert.match(l, /`concluir <task>` para implementador e correção/);
+  assert.match(l, /`veredito <task> APROVADO\|REPROVADO <rodada> <blocker> <major>` para revisor/);
+  assert.match(l, /em `em_revisao` o `concluir` é inválido/);
+});
+
+test('skill-continuar-orquestrador: executor orquestrador segue o ponteiro, termina e conclui', () => {
+  const cont = linhaDo(lerSkill(), '   - `continuar` (`task`, `ponteiro`):');
+  assert.match(cont, /Executor orquestrador: siga o `ponteiro`, termine e `concluir <task>`\./);
+  const sec = secaoDasSaidas();
+  const l = sec.split('\n').find((x) => x.startsWith('- Executor orquestrador'));
+  assert.ok(l !== undefined, 'o anexo não separa o caso do orquestrador');
+  assert.match(l, /siga o `ponteiro`, termine e rode `concluir <task>`/);
+  assert.doesNotMatch(l, /veredito/);
+});
+
+// T36 r1: `dona_ilegivel` tem 2 casos; `liberar` só vale com `pid` nulo (REQ-DNO-1, T39).
+test('anexo-dona-ilegivel-pid-nulo: dona gravada sem processo volta à sessão com --resume ou o dono digita liberar', () => {
+  const l = secaoDasSaidas().split('\n').find((x) => x.startsWith('  - Dona gravada sem processo'));
+  assert.ok(l !== undefined, 'o anexo não trata o `pid` nulo');
+  assert.match(l, /\(`pid` nulo\)/);
+  assert.match(l, /`--resume`/);
+  assert.match(l, /`\/gabarito-mestre:liberar <task>`/);
+});
+
+test('anexo-dona-ilegivel-pid-gravado: com pid gravado e leitura que falhou agora, repete o assumir depois e nunca liberar', () => {
+  const l = secaoDasSaidas().split('\n').find((x) => x.startsWith('  - `pid` gravado'));
+  assert.ok(l !== undefined, 'o anexo não trata o `pid` gravado');
+  assert.match(l, /repita o `assumir` depois/);
+  assert.match(l, /`liberar` recusa nesse caso/);
+  assert.doesNotMatch(l, /`--resume`/);
+});
+
+// T36 r1: o que a base da skill tinha e saiu sem ponteiro volta, e o resto do anexo diz o sentido original.
+test('skill-guarda-as-regras-de-parada: o teto só o dono libera, nunca reabra com agente vivo e `corrigindo` sem `sugestao`', () => {
+  const t = lerSkill();
+  assert.match(t, /O teto de rodadas só o dono libera \(ou a Sombra, com o flag em origin e dentro dos freios acima\)\./);
+  const pausa = t.slice(t.indexOf('## Pausa'), t.indexOf('## Sem mod'));
+  assert.match(pausa, /por task em voo e só\nentão `proxima --vivos <n> --sessao <id>`\. Nunca reabra com agente vivo\./);
+  const bloq = linhaDo(t, '   - `parar{bloqueio_guarda}`');
+  assert.match(bloq, /Em `corrigindo` não há `sugestao`: escale ao dono\./);
+});
+
+test('anexo-esperas-e-plano: plano_nao_executavel diz qual config vale e coordenacao leva --ref e --ate', () => {
+  const anexo = anexoDaSkill();
+  const plano = anexo.split('\n').find((x) => x.startsWith('- `esperar{plano_nao_executavel}`'));
+  assert.ok(plano !== undefined, 'o anexo perdeu o plano_nao_executavel');
+  assert.match(plano, /\(config: a que está no commit, a worktree nasce dele\)/);
+  assert.match(plano, /mostre o `aviso` ao dono e pare o turno/);
+  assert.doesNotMatch(plano, /corrija o plano ou a config/);
+  assert.match(secaoDasSaidas(), /`esperar --motivo coordenacao --ref <x> --ate <hora>` declara a espera/);
 });
 
 test('skill-no-limite-de-bytes: a skill segue em 80 linhas e 20.945 bytes com as ações novas, e o texto que saiu dela está no anexo', () => {
