@@ -546,3 +546,8 @@
 {"nome":"claude-dot-claude-nao-e-claude","tool":"Bash","command":"echo .claude \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"claude-sem-retomar-orq","tool":"Bash","command":"claude -p \"/gabarito pausar\" | cat","papel":"orq","cwd":"{R}","esperado":"passa"}
 {"nome":"gram-dolar-fim-em-aspas-duplas","tool":"Bash","command":"grep -n \"iniciar$\" scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"papel-pipeline-tee","tool":"Bash","command":"node scripts/painel.mjs estado | tee x.json","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"veto-git-diff-order-file","tool":"Bash","command":"git diff -Ox scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"alcance-cd-redireciona","tool":"Bash","command":"cd scripts > x.txt && cat loop.mjs > y.txt","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-palavra-parecida-depois","tool":"Bash","command":"claude -p \"/gabarito retomarx\"","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"claude-palavra-parecida-antes","tool":"Bash","command":"claude -p \"/gabarito noretomar\"","papel":"spike","cwd":"{R}","esperado":"passa"}

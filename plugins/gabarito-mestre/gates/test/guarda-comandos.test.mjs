@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { montar, rodar, CONFIG } from './_adaptador-helpers.mjs';
 import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
 import { segmentar, reconhecer } from '../dist/aneis.js';
-import { comandoDeEstado } from '../dist/guarda.js';
+import { comandoDeEstado, negaLista } from '../dist/guarda.js';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const CORPUS = join(AQUI, '..', '..', 'hooks', 'test', 'corpus');
@@ -205,6 +205,20 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     confere(casos.find((c) => c.nome === 'claude-outro-pipeline'));
     confere(casos.find((c) => c.nome === 'claude-dot-claude-nao-e-claude'));
     confere(casos.find((c) => c.nome === 'claude-sem-retomar-orq'));
+    for (const n of ['claude-palavra-parecida-depois', 'claude-palavra-parecida-antes']) confere(casos.find((c) => c.nome === n));
+    // comando enorme (acima do teto) com `/gabarito` repetido: a busca é limitada e termina; com `claude` + retomar no fim, é negado ao subagent e perguntado ao orquestrador
+    const enorme = `${'/gabarito '.repeat(60000)}\nclaude -p "/gabarito retomar"`;
+    assert.equal(rodar(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo }).decisao, 'deny');
+    assert.equal(rodar(repo, 'Monitor', { command: enorme }, { cwd: repo }).decisao, 'ask');
+  });
+
+  test('negaLista-direta: a lista nega por si o que o piso já nega (defesa em profundidade): fila e vaga só listar, a todo papel', () => {
+    const nega = (c, papel = 'outro') => negaLista(c, papel, null, () => null);
+    for (const papel of ['outro', 'revisor', 'implementador']) {
+      for (const c of ['node scripts/loop.mjs fila resolver s:1', 'node scripts/loop.mjs vaga registrar a', 'node scripts/loop.mjs fila', 'node scripts/loop.mjs vaga']) assert.notEqual(nega(c, papel), null, `${papel} ${c}`);
+      for (const c of ['node scripts/loop.mjs fila listar', 'node scripts/loop.mjs vaga listar --x']) assert.equal(nega(c, papel), null, `${papel} ${c}`);
+    }
+    assert.equal(nega('echo sem citar $(x)'), null, 'sem citar um script coberto a lista não julga');
   });
 
   test('claude-retomar-com-autonomia: ligada (trabalha e publica) o orquestrador ainda é perguntado, por Bash e por Monitor; sem a autonomia, também', () => {

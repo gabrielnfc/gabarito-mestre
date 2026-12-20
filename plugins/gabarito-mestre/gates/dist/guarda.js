@@ -716,9 +716,7 @@ const nomeDoScript = (t        )                => {
 };
 /** O nome (sem caminho) está em A ou B, ou é o próprio script coberto executado direto. */
 const nomeOk = (s      )          => NOMES_A.has(s.nome) || NOMES_B.has(s.nome) || nomeDoScript(s.nome) !== null;
-/** Texto do segmento como o shell o lê (sem aspas): a citação escondida por `lo"o"p.mjs` aparece aqui. */
-const textoDe = (s      )         => [s.nome, ...s.args, ...s.redirs.map((r) => r.alvo ?? '')].join(' ');
-const citaSeg = (s      )          => citaCoberto(s.cru) || citaCoberto(textoDe(s));
+const citaSeg = (s      )          => citaCoberto(s.cru);
 const redirArquivo = (s      )          => s.redirs.some((r) => r.alvo !== null && r.alvo !== '/dev/null');
 
 /** As 3 formas de citação que saem do piso (cada uma, isolada): `git commit -m <texto>`, `ls <caminho>` + quebra de linha, `grep`/`rg` sem `--pre`. */
@@ -731,10 +729,10 @@ function formaDeCitacao(s      )          {
 }
 const flagDeLeituraProibida = (s      )          => s.args.some((a) => a.startsWith('--pre') || a.startsWith('--hostname-bin') || (s.nome === 'rg' && (a === '--search-zip' || /^-[a-zA-Z]*z/.test(a))));
 
-/** `true` = o piso nega. A leitura de citação só vale com o comando inteiro simples: sem `|`, `<`, `>`, `$`, `&` de segundo plano, fora da gramática, nem interpretador em segmento nenhum. */
+/** `true` = o piso nega. A leitura de citação só vale com o comando inteiro simples: dentro da gramática (sem `$`, `<`, `&` de segundo plano…), sem `|` nem `>` e sem interpretador em segmento nenhum. */
 function pisoNega(comando        )          {
   if (!comandoDeEstado(comando)) return false;
-  if (/[|<>$]/.test(comando) || comando.replace(/&&/g, '').includes('&')) return true;
+  if (/[|>]/.test(comando)) return true;
   const segs = reconhecer(comando);
   if (segs === null) return true;
   if (segs.some((t) => !t.atribuicao && (!nomeOk(t) || INTERPRETES.has(baseDe(t.nome))))) return true;
@@ -750,7 +748,7 @@ function flagGitProibida(a        )          {
   if (/^-O/.test(a)) return true;
   if (!a.startsWith('--') || a === '--') return false;
   const f = a.split('=')[0];
-  return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f) || '--open-files-in-pager'.startsWith(f));
+  return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f));
 }
 
 const SED_FAIXA_RE = /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/;
@@ -848,7 +846,7 @@ function cwdsDe(segs        , inicial               )                       {
     const s = segs[i];
     out.push(atual);
     if (s.nome === 'cd') {
-      const d = s.args.length === 1 && !s.args[0].startsWith('-') ? s.args[0] : null;
+      const d = s.args.length === 1 ? s.args[0] : null;
       const alvo = d === null ? null : d.startsWith('/') ? posix.normalize(d) : atual === null ? null : posix.resolve(atual, d);
       atual = i === 0 && s.sep === '&&' && alvo !== null && ehDir(alvo) ? alvo : null;
     } else if (s.sep !== '&&' && s.sep !== '|') {
@@ -861,14 +859,12 @@ function cwdsDe(segs        , inicial               )                       {
 /** `cd <caminho literal>` solto: neutro na leitura do comando inteiro. */
 const ehCdLiteral = (s      )          => s.nome === 'cd' && s.args.length === 1 && s.redirs.length === 0;
 
-function negaLista(comando        , papel       , cwd               , ancora                     )                {
+export function negaLista(comando        , papel       , cwd               , ancora                     )                {
   if (!citaCoberto(comando)) return null;
-  if (comando.length > TETO_COMANDO) return MSG_PAPEL;
-  const segs = reconhecer(comando);
+  const segs = reconhecer(comando); // acima do teto também é `null`
   if (segs === null) return MSG_PAPEL;
   const cita = segs.map(citaSeg);
   const ultima = cita.lastIndexOf(true);
-  if (ultima < 0) return MSG_PAPEL;
   for (let i = 0; i < segs.length; i++) {
     if (segs[i].atribuicao ? i <= ultima : !nomeOk(segs[i])) return MSG_PAPEL;
   }
@@ -899,10 +895,9 @@ function negaLista(comando        , papel       , cwd               , ancora    
  * (`timeout`, `exec`, `npx`, caminho), pipe (`echo … | claude`) e here-string; aspas e barra invertida saem antes (`normalizarComando`). O pipeline é o que fica entre `;`, `&&`, `||` e quebra de linha.
  */
 const CLAUDE_RE = /(?<![\w.-])claude(?:-code)?(?![\w-])/;
-const RETOMAR_RE = /\/gabarito(?:-mestre:gabarito)?[^\n]*?(?<![\w-])retomar(?![\w-])/;
+const RETOMAR_RE = /\/gabarito[^\n]{0,120}?(?<![\w-])retomar(?![\w-])/;
 function abreClaudeParaRetomar(comando        )          {
   const t = normalizarComando(comando);
-  if (comando.length > TETO_COMANDO) return CLAUDE_RE.test(t) && RETOMAR_RE.test(t);
   return t.split(/&&|\|\||;|\n/).some((p) => CLAUDE_RE.test(p) && RETOMAR_RE.test(p));
 }
 

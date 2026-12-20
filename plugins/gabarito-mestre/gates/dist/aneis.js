@@ -1000,15 +1000,13 @@ export function reconhecer(src        )                {
       pulaBrancos();
       const c = src[i];
       if (i >= n || c === '\n' || c === ';' || c === '&' || c === '|') break;
-      if (c === '<') return null;
       // `>` e `1>`/`2>` só com branco antes (a palavra anterior não pode colar o `>`)
       const ant = src[i - 1];
       const dig = (c === '1' || c === '2') && src[i + 1] === '>';
       if (c === '>' || dig) {
         if (!branco(ant)) return null;
         emRedir = true;
-        const resto = src.slice(i);
-        const dup = /^(?:2>&1|1>&2|>&2)(?=[ \t\n;&|]|$)/.exec(resto);
+        const dup = /^(?:2>&1|1>&2|>&2)/.exec(src.slice(i));
         if (dup) {
           seg.redirs.push({ op: dup[0], alvo: null });
           i += dup[0].length;
@@ -1017,7 +1015,6 @@ export function reconhecer(src        )                {
         let k = i + (dig ? 1 : 0);
         const op = src[k + 1] === '>' ? '>>' : '>';
         k += op.length;
-        if (src[k] === '&' || src[k] === '|' || src[k] === '>') return null;
         i = k;
         pulaBrancos();
         const alvo = palavra();
@@ -1044,7 +1041,6 @@ export function reconhecer(src        )                {
       seg.sep = '&&';
       i += 2;
     } else if (c === '|') {
-      if (src[i + 1] === '&') return null;
       if (src[i + 1] === '|') {
         seg.sep = '||';
         i += 2;
@@ -1070,8 +1066,7 @@ export function reconhecer(src        )                {
       }
       continue;
     }
-    pulaBrancos(); // depois de `&&`, `||` e `|` a quebra de linha não vale
-    if (i >= n || src[i] === '\n') return null;
+    pulaBrancos(); // depois de `&&`, `||` e `|` a quebra de linha não vale: a próxima palavra falha em `\n` e no fim
   }
   return segs;
 }

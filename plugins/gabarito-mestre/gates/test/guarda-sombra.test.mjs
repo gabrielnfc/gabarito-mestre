@@ -705,7 +705,11 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
     nega(repo, 'Bash', exato(c));
     const l = 'node scripts/loop.mjs fila listar';
     assert.equal(exato(l).length, 65536);
-    passaPelaLista(repo, 'Bash', exato(l));
+    // o enchimento é um comando da lista (`echo`): na gramática fechada (T1) a 1ª palavra de todo segmento é um nome conhecido
+    const exatoEcho = (cmd) => `echo ${'a'.repeat(65536 - cmd.length - 6)}\n${cmd}`;
+    assert.equal(exatoEcho(l).length, 65536);
+    passaPelaLista(repo, 'Bash', exatoEcho(l));
+    listaNega(repo, 'Bash', exato(l)); // enchimento que não é comando: fora da lista
     assert.equal(`${exato(l)}x`.length, 65537);
     nega(repo, 'Bash', `${exato(l)}x`);
   });
