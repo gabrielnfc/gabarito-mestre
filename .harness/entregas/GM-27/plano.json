@@ -331,6 +331,7 @@
     "plugins/gabarito-mestre/gates/test/vaga.test.mjs",
     "plugins/gabarito-mestre/gates/test/loop-vaga-cli.test.mjs",
     "plugins/gabarito-mestre/gates/test/guarda-vaga.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t4.json",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t38.json"
    ],
    "reqs": [
