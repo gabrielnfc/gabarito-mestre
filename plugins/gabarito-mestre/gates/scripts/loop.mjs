@@ -110,7 +110,7 @@ import * as loopFila from './loop-fila.mjs';
 import * as loopDono from './loop-dono.mjs';
 import * as loopEspera from './loop-espera.mjs';
 import * as loopMutacoes from './loop-mutacoes.mjs';
-import { refs as comandoRefs, avisoSemOriginHead, MOTIVO_SEM_ORIGIN_HEAD } from './loop-refs.mjs';
+import { refs as comandoRefs, avisoSemOriginHead, comandoRefsPreparar, MOTIVO_SEM_ORIGIN_HEAD } from './loop-refs.mjs';
 import * as loopRecurso from './loop-recurso.mjs';
 import { exigirPosse, rodarProcesso, sessao as comandoSessao, vaga as comandoVaga } from './loop-vaga.mjs';
 import { clonar, nomeBanco, soltar, validarDb } from './db-template.mjs';
@@ -895,9 +895,7 @@ function avisosDeReqSemTrecho(c, plano, task) {
 /** GM-27 T5 (REQ-SEG-2): sem a ref de origem a autonomia, os permitidos e a Sombra ficam desligados em silêncio; o `abrir` diz isso e o comando exato. Outro motivo (config ausente ou inválida na ref) não é este aviso. */
 function avisoDeOriginHead(raiz) {
   if (lerConfigOrigin(raiz).motivo !== MOTIVO_SEM_ORIGIN_HEAD) return [];
-  const caminho = fileURLToPath(import.meta.url);
-  const citado = /^[\w./@:+-]+$/.test(caminho) ? caminho : `'${caminho.replaceAll("'", "'\\''")}'`;
-  return [avisoSemOriginHead(`node ${citado} refs preparar`)];
+  return [avisoSemOriginHead(comandoRefsPreparar())];
 }
 
 function abrir(c, plano, task) {

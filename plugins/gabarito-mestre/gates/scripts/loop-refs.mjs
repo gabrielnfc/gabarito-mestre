@@ -11,6 +11,8 @@
  * sem criar nada. URL do remoto e texto de erro do git nunca entram na saída (a URL pode levar credencial).
  */
 
+import { fileURLToPath } from 'node:url';
+
 export const REF_ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
 /** O motivo que `lerConfigOrigin` (lib/config.mjs) dá quando falta a ref; o teste `abrir-avisa-sem-origin-head` prende o texto dos dois lados. */
 export const MOTIVO_SEM_ORIGIN_HEAD = 'sem refs/remotes/origin/HEAD';
@@ -20,7 +22,7 @@ const PRAZO_BUSCA_MS = 60000;
 const RAMO_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 
 const uso = (Falha, msg) => new Falha('uso', msg, {}, 2);
-const naoPreparou = (Falha, motivo) => new Falha('refs_nao_preparadas', `${motivo}; nenhuma ref foi criada ou alterada`, { criadas: [] });
+const naoPreparou = (Falha, motivo, extra = {}) => new Falha('refs_nao_preparadas', `${motivo}; nenhuma ref foi criada ou alterada`, { criadas: [], ...extra });
 
 /**
  * Nome de branch seguro para virar refspec e symref. O alfabeto (`RAMO_RE`) já recusa o que não é letra, dígito, `.`, `_`, `/` ou `-`, e o começo por `-` ou `/` (o que cobre `@{`, espaço e `--flag`);
@@ -45,9 +47,17 @@ export function avisoSemOriginHead(comando) {
   return `${REF_ORIGIN_HEAD} ausente: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; rode: ${comando}`;
 }
 
+/** O comando que repara, com o caminho do `loop.mjs` (irmão deste módulo) citado para sh, bash e zsh: espaço e aspa simples no caminho não o quebram. */
+export function comandoRefsPreparar() {
+  const caminho = fileURLToPath(new URL('./loop.mjs', import.meta.url));
+  const citado = /^[\w./@:+-]+$/.test(caminho) ? caminho : `'${caminho.replaceAll("'", "'\\''")}'`;
+  return `node ${citado} refs preparar`;
+}
+
 /** `loop.mjs refs preparar`. */
 export async function refs(deps, pos, flags) {
   const { raizDe, Falha, rodar, env } = deps;
+  const comando = deps.comando ?? comandoRefsPreparar();
   if (pos[0] !== 'preparar' || pos.length !== 1 || Object.keys(flags).length > 0) throw uso(Falha, 'refs espera só `preparar` (sem argumento nem flag)');
   const raiz = raizDe();
   const git = (args, prazo = PRAZO_LEITURA_MS) => rodar('git', ['-C', raiz, ...args], { cwd: raiz, env: { ...env, GIT_TERMINAL_PROMPT: '0' }, timeoutMs: prazo });
@@ -100,12 +110,16 @@ export async function refs(deps, pos, flags) {
     criadas.push(busca);
     return { criadas, ja_existia: true, comparado: true, branch_padrao: ramo, aponta_para: aponta };
   }
+  if (pendurado) {
+    // symref para outra branch e que não resolve: nada a buscar e nada a trocar aqui (nunca muda ref existente). Um ok deixaria o `abrir` avisando de novo: recusa e dá a troca à mão (sh, bash e zsh)
+    const manual = `git symbolic-ref --delete ${REF_ORIGIN_HEAD} && ${comando}`;
+    throw naoPreparou(Falha, `${REF_ORIGIN_HEAD} aponta para ${aponta}, que não existe aqui, e o remoto diz ${alvo}; refs preparar nunca muda ref existente. Para trocar, rode: ${manual}`, { diferenca: { local: aponta, remoto: alvo }, manual });
+  }
   if (existe) {
-    const penduradoAviso = pendurado ? [`${REF_ORIGIN_HEAD} aponta para ${aponta}, que não resolve (a branch não foi buscada)`] : [];
     return {
       criadas: [], ja_existia: true, comparado: true, branch_padrao: ramo, aponta_para: aponta,
       ...(igual ? {} : { diferenca: { local: aponta, remoto: alvo } }),
-      ...(igual ? {} : { aviso: [...penduradoAviso, `${REF_ORIGIN_HEAD} já existe e aponta para ${aponta ?? 'um commit'}; o remoto diz ${alvo}. Nada foi alterado: refs preparar nunca muda ref existente`] }),
+      ...(igual ? {} : { aviso: [`${REF_ORIGIN_HEAD} já existe e aponta para ${aponta ?? 'um commit'}; o remoto diz ${alvo}. Nada foi alterado: refs preparar nunca muda ref existente`] }),
     };
   }
 

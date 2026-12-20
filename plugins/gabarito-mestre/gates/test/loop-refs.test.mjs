@@ -108,17 +108,101 @@ describe('refs preparar', () => {
     assert.equal(refsDe(amb.dir), antes, 'nenhuma ref mudou (nem a main foi buscada)');
   });
 
-  test('refs-nao-move-existente: o symref pendurado (a branch alvo falta) também não troca de alvo', () => {
+  test('refs-symref-pendurado-outra-branch: recusa (rc 1) sem tocar nada; a saída manual, rodada como está em sh, bash e zsh, repara e o abrir deixa de avisar', () => {
+    const { amb, main } = ambienteComRemoto();
+    const gates = join(SCRIPT, '..', '..');
+    const hostil = join(novoTmp('refs-pend-'), "pasta com espaço e 'aspa'");
+    mkdirSync(hostil);
+    for (const nome of ['scripts', 'lib', 'dist', 'package.json']) cpSync(join(gates, nome), join(hostil, nome), { recursive: true });
+    const copia = join(hostil, 'scripts', 'loop.mjs');
+    const rodarCopia = (...args) => spawnSync(process.execPath, [copia, ...args], { cwd: amb.dir, encoding: 'utf8', env: amb.env });
+    const avisa = () => {
+      const a = rodarCopia('abrir', 'T1');
+      assert.equal(a.status, 0, a.stdout + a.stderr);
+      return (JSON.parse(a.stdout.trim()).aviso ?? []).some((x) => x.includes('refs preparar'));
+    };
+    for (const shell of ['/bin/sh', '/bin/bash', '/bin/zsh']) {
+      if (shell !== '/bin/sh' && spawnSync(shell, ['-c', ':']).status !== 0) continue; // shell ausente nesta máquina
+      g(amb.dir, 'update-ref', '-d', 'refs/remotes/origin/main');
+      g(amb.dir, 'symbolic-ref', '-m', 'teste', ORIGIN_HEAD, 'refs/remotes/origin/dev'); // pendurado para outra branch: o remoto diz main
+      const antes = [refsDe(amb.dir), g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim()];
+      const r = rodarCopia('refs', 'preparar');
+      assert.equal(r.status, 1, `${shell}: ${r.stdout}${r.stderr}`);
+      const j = JSON.parse(r.stdout.trim());
+      assert.equal(j.ok, false);
+      assert.equal(j.erro, 'refs_nao_preparadas');
+      assert.deepEqual(j.criadas, []);
+      assert.deepEqual(j.diferenca, { local: 'refs/remotes/origin/dev', remoto: 'refs/remotes/origin/main' });
+      assert.deepEqual([refsDe(amb.dir), g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim()], antes, `${shell}: nenhuma ref mudou, nem a main foi buscada`);
+      assert.equal(avisa(), true, `${shell}: ponto de partida: o abrir ainda avisa`);
+      assert.ok(j.manual.startsWith('git symbolic-ref --delete '), j.manual);
+      assert.ok(j.manual.endsWith(' refs preparar'), j.manual);
+      assert.ok(JSON.stringify(j).includes(`rode: ${JSON.stringify(j.manual).slice(1, -1)}`), `a saída manual vai também no texto: ${r.stdout}`);
+      const manual = spawnSync(shell, ['-c', j.manual], { cwd: amb.dir, encoding: 'utf8', env: amb.env });
+      assert.equal(manual.status, 0, `${shell}: ${j.manual}\n${manual.stdout}${manual.stderr}`);
+      assert.equal(g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim(), 'refs/remotes/origin/main');
+      assert.equal(g(amb.dir, 'rev-parse', 'refs/remotes/origin/main').trim(), main);
+      const de2 = rodarCopia('refs', 'preparar');
+      assert.equal(de2.status, 0, de2.stdout + de2.stderr);
+      assert.equal(avisa(), false, `${shell}: depois do ok o abrir não avisa`);
+      g(amb.dir, 'symbolic-ref', '--delete', ORIGIN_HEAD);
+    }
+  });
+
+  test('refs-symref-resolve-outra-branch: o symref que RESOLVE para outra branch segue ok (rc 0), com a diferença e o aviso, sem tocar nada', () => {
     const { amb } = ambienteComRemoto();
-    g(amb.dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/dev'); // aponta para uma branch que não foi buscada
-    const antes = g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim();
+    g(amb.dir, 'fetch', '-q', 'origin', 'refs/heads/dev:refs/remotes/origin/dev');
+    g(amb.dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/dev');
+    const antes = refsDe(amb.dir);
     const r = preparar(amb);
     assert.equal(r.rc, 0, r.out + r.err);
-    assert.deepEqual(r.j.criadas, []);
+    assert.equal(r.j.ok, true);
     assert.equal(r.j.diferenca.local, 'refs/remotes/origin/dev');
-    assert.match(r.j.aviso.join(' '), /não resolve/, 'o aviso diz que o symref pendurado não resolve');
-    assert.equal(g(amb.dir, 'symbolic-ref', ORIGIN_HEAD).trim(), antes);
-    assert.equal(refsDe(amb.dir).includes('refs/remotes/origin/main'), false, 'nada foi buscado');
+    assert.equal(Object.hasOwn(r.j, 'manual'), false);
+    assert.equal(refsDe(amb.dir), antes);
+  });
+
+  test('refs-symref-pendurado-outra-branch: o symref pendurado para outra branch, com o remoto são, recusa com a diferença e a saída manual, sem fetch nem escrita (git falso)', async () => {
+    const chamadas = [];
+    const rodar = (ls) => async (cmd, args) => {
+      const a = args.slice(2);
+      chamadas.push(a[0]);
+      if (a[0] === 'symbolic-ref' && a[1] === '-q') return { rc: 0, stdout: 'refs/remotes/origin/dev\n', stderr: '' };
+      if (a[0] === 'rev-parse') return { rc: 1, stdout: '', stderr: '' };
+      if (a[0] === 'remote') return { rc: 0, stdout: 'x\n', stderr: '' };
+      if (a[0] === 'ls-remote') return ls;
+      return { rc: 0, stdout: '', stderr: '' };
+    };
+    {
+      await assert.rejects(refs({ raizDe: () => '/x', Falha, rodar: rodar({ rc: 0, stdout: 'ref: refs/heads/main\tHEAD\nabc\tHEAD\n', stderr: '' }), env: {}, comando: 'CMD' }, ['preparar'], {}), (e) => {
+        assert.equal(e.erro, 'refs_nao_preparadas');
+        assert.deepEqual(e.extra.criadas, []);
+        assert.deepEqual(e.extra.diferenca, { local: 'refs/remotes/origin/dev', remoto: 'refs/remotes/origin/main' });
+        assert.equal(e.extra.manual, 'git symbolic-ref --delete refs/remotes/origin/HEAD && CMD');
+        return true;
+      });
+    }
+    assert.equal(chamadas.includes('fetch'), false, 'nenhum fetch');
+  });
+
+  test('refs-leitura-falha: symbolic-ref ok e rev-parse com rc 128 (erro ou prazo) ⇒ refs_nao_preparadas e nenhum fetch', async () => {
+    const chamadas = [];
+    const rodar = async (cmd, args) => {
+      const a = args.slice(2);
+      chamadas.push(a[0]);
+      if (a[0] === 'symbolic-ref' && a[1] === '-q') return { rc: 0, stdout: 'refs/remotes/origin/main\n', stderr: '' };
+      if (a[0] === 'rev-parse') return { rc: 128, stdout: '', stderr: '' };
+      if (a[0] === 'remote') return { rc: 0, stdout: 'x\n', stderr: '' };
+      if (a[0] === 'ls-remote') return { rc: 0, stdout: 'ref: refs/heads/main\tHEAD\nabc\tHEAD\n', stderr: '' };
+      return { rc: 0, stdout: '', stderr: '' };
+    };
+    await assert.rejects(refs({ raizDe: () => '/x', Falha, rodar, env: {} }, ['preparar'], {}), (e) => {
+      assert.equal(e.erro, 'refs_nao_preparadas');
+      assert.match(e.message, /não consegui ler as refs/);
+      return true;
+    });
+    assert.equal(chamadas.includes('fetch'), false, 'nenhum fetch');
+    assert.equal(chamadas.includes('ls-remote'), false, 'nem chegou ao remoto');
   });
 
   test('refs-symref-pendurado: o symref igual ao alvo do remoto e o alvo ausente ⇒ busca só a branch, sem tocar o symref; o abrir seguinte não avisa', () => {
