@@ -378,9 +378,17 @@ test('estado-com-barra-invertida: `scripts\\loop.mjs decidido` e as irmãs são 
     await segue('node scripts\\fumaca-loop.mjs decidido');
     await segue('node fumaca-loop.mjs decidido');
     await segue('node scripts/fumaca-loop.mjs fila resolver');
+    // GM-27 T1: `proxima` não é consulta (grava o estado da fila): o piso segue sem casar, e a lista do papel nega com a mensagem dela
     await segue('node scripts\\loop.mjs proxima');
+    const prox = await guardar(cen, S, undefined, 'Bash', { command: 'node scripts\\loop.mjs proxima' }, { extra: sub });
+    assert.equal(prox.decisao, 'deny');
+    assert.match(prox.motivo, /fora da lista do papel/);
     await segue('node scripts\\loop.mjs fila listar');
     await segue('node scripts\\loop.mjs vaga listar');
+    for (const command of ['node scripts\\loop.mjs fila listar', 'node scripts\\loop.mjs vaga listar']) {
+      const r = await guardar(cen, S, undefined, 'Bash', { command }, { extra: sub });
+      assert.doesNotMatch(r.motivo, /fora da lista do papel/, command);
+    }
     // o orquestrador (sem agent_id) segue com qualquer das formas
     const orq = await guardar(cen, S, undefined, 'Bash', { command: 'node scripts\\loop.mjs decidido' });
     assert.doesNotMatch(orq.motivo, ESTADO);
@@ -417,7 +425,10 @@ test('limites-declarados-do-estado: o comentário da regra cita as chaves, o xar
       'args=(fila resolver); node scripts/loop.mjs "${args[@]}"',
     ]) {
       const r = await guardar(cen, S, undefined, 'Bash', { command }, { extra: { agent_id: 'sub1' } });
-      assert.doesNotMatch(r.motivo, ESTADO, `${command}: o limite declarado: a regra não vê`);
+      assert.doesNotMatch(r.motivo, ESTADO, `${command}: o limite declarado: o piso (regex) não vê`);
+      // GM-27 T1: a lista fechada do papel NEGA essas 4 formas (subcomando fora da lista), com a mensagem dela
+      assert.equal(r.decisao, 'deny', `${command}: a lista do papel nega`);
+      assert.match(r.motivo, /fora da lista do papel/, command);
     }
   });
 });

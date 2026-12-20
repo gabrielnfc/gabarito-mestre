@@ -492,6 +492,16 @@ test('camadas-concordam-no-subcomando: para cada subcomando novo de `fila`, `vag
     }
   }
   assert.equal(vistos, 16, 'os 8 subcomandos, com a flag antes e depois');
+  // GM-27 T1 (REQ-SEG-1): a lista fechada do papel vale para TODO comando do CLI, não só as 3 famílias da GM-31: o que o CLI tem e não é consulta, a guarda nega
+  const negaOuLe = (command) => {
+    const r = rodar(repo, 'Bash', { command }, { agent_id: 'sub1' });
+    return r.decisao === 'deny' && /registro da conversa só pelo orquestrador|fora da lista do papel/.test(r.motivo);
+  };
+  for (const cmd of Object.keys(ESPEC_DO_CLI)) {
+    const consulta = cmd === 'aprendizados';
+    assert.equal(negaOuLe(`node scripts/loop.mjs ${cmd}`), !consulta, `${cmd}: ${consulta ? 'consulta segue' : 'a guarda nega a subagent'}`);
+  }
+  assert.equal(negaOuLe('node scripts/loop.mjs aprendizados --exportar'), true, 'aprendizados --exportar regrava o arquivo: negado');
 });
 
 // ═══ O item do dono: onde aparece e o que o texto diz (T13 r1, MAJOR) ════════════════════════════════════════════════════════════

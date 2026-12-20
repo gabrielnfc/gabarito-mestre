@@ -399,6 +399,12 @@ describe('registro da conversa só pelo orquestrador (GM-26 T6, REQ-POU-1)', () 
     assert.doesNotMatch(r.motivo, MSG, JSON.stringify(input).slice(0, 120));
     return r;
   };
+  /** GM-27 T1 (REQ-SEG-1): subcomando fora da lista do papel nasce negado, com a mensagem da LISTA (não a do piso). */
+  const listaNega = (repo, tool, input, extra = sub) => {
+    const r = rodar(repo, tool, input, extra);
+    assert.equal(r.decisao, 'deny', `${tool} ${JSON.stringify(input).slice(0, 120)}: ${r.stdout.slice(0, 200)}`);
+    assert.match(r.motivo, /fora da lista do papel/, JSON.stringify(input).slice(0, 120));
+  };
 
   test('decidido-negado-a-subagent: Bash, Monitor, aspas, caixa, caminho absoluto, 2 espaços', () => {
     const repo = montar();
@@ -439,25 +445,28 @@ describe('registro da conversa só pelo orquestrador (GM-26 T6, REQ-POU-1)', () 
     }
   });
 
-  test('outros-do-loop-iguais: proxima e anotar de subagent não levam a mensagem do registro', () => {
+  test('outros-do-loop-iguais: proxima e anotar de subagent não levam a mensagem do registro, mas a LISTA do papel os nega (T1)', () => {
     const repo = montar();
     segue(repo, 'Bash', { command: 'node scripts/loop.mjs proxima --sessao x' });
-    segue(repo, 'Bash', { command: 'node scripts/loop.mjs anotar --texto "decidido assim"' });
-    segue(repo, 'Bash', { command: 'node scripts/loop.mjs anotar --tipo ideia --texto decidido' });
+    listaNega(repo, 'Bash', { command: 'node scripts/loop.mjs proxima --sessao x' });
+    listaNega(repo, 'Bash', { command: 'node scripts/loop.mjs anotar --texto "decidido assim"' });
+    listaNega(repo, 'Bash', { command: 'node scripts/loop.mjs anotar --tipo ideia --texto decidido' });
     segue(repo, 'Bash', { command: 'echo decidido' });
     segue(repo, 'Bash', { command: 'node scripts/outro.mjs decidido' });
     segue(repo, 'Bash', { command: 'git commit -m "loop.mjs"' });
-    segue(repo, 'Bash', { command: 'node scripts/loop.mjs decididos' });
-    segue(repo, 'Bash', { command: 'node scripts/loop.mjs decidido_x' });
+    assert.notEqual(rodar(repo, 'Bash', { command: 'git commit -m "loop.mjs"' }, sub).decisao, 'deny');
+    listaNega(repo, 'Bash', { command: 'node scripts/loop.mjs decididos' });
+    listaNega(repo, 'Bash', { command: 'node scripts/loop.mjs decidido_x' });
     segue(repo, 'Bash', { command: 'node scripts/loopxmjs decidido' });
+    assert.equal(rodar(repo, 'Bash', { command: 'node scripts/loopxmjs decidido' }, sub).motivo, '');
   });
 
-  test('decidido-limites-declarados: nome montado, glob, variável e opções antes do subcomando passam', () => {
+  test('decidido-limites-declarados: nome montado, glob e variável passam; a opção antes do subcomando a lista do papel nega (T1)', () => {
     const repo = montar();
     segue(repo, 'Bash', { command: 'node scripts/lo*.mjs decidido' });
     segue(repo, 'Bash', { command: 'node $L decidido' });
     segue(repo, 'Bash', { command: "node -e \"require('./'+'loop'+'.mjs')\" decidido" });
-    segue(repo, 'Bash', { command: 'node scripts/loop.mjs --entrega GM-99 decidido' });
+    listaNega(repo, 'Bash', { command: 'node scripts/loop.mjs --entrega GM-99 decidido' });
   });
 
   test('decidido-read-grep-edit-seguem: sem `command` a guarda não olha', () => {
@@ -498,13 +507,15 @@ describe('registro da conversa só pelo orquestrador (GM-26 T6, REQ-POU-1)', () 
     nega(repo, 'Bash', { command: `${exato(c)} --y` });
     segue(repo, 'Bash', { command: `${enchimento}echo decidido` });
     segue(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs proxima` });
+    listaNega(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs proxima` }); // T1: acima do teto, citar o script é negado pela lista
   });
 
   test('decidido-acima-do-teto-sem-o-comando-segue, e no limite exato vale a regra normal', () => {
     const repo = montar();
     const enchimento = `${'a'.repeat(100)}\n`.repeat(700);
     segue(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs proxima` });
-    segue(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs anotar --texto x` });
+    listaNega(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs proxima` });
+    listaNega(repo, 'Bash', { command: `${enchimento}node scripts/loop.mjs anotar --texto x` });
     const exato = (cmd) => `${'a'.repeat(65536 - cmd.length - 1)}\n${cmd}`;
     const c = 'node scripts/loop.mjs decidido';
     assert.equal(exato(c).length, 65536);
@@ -512,6 +523,7 @@ describe('registro da conversa só pelo orquestrador (GM-26 T6, REQ-POU-1)', () 
     const d = 'node scripts/loop.mjs proxima';
     assert.equal(exato(d).length, 65536);
     segue(repo, 'Bash', { command: exato(d) });
+    listaNega(repo, 'Bash', { command: exato(d) }); // T1: no teto vale a lista do papel; `proxima` não é consulta
   });
 
   test('decidido-sob-pausa: a pausa vence a mensagem do registro', () => {
@@ -539,6 +551,17 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
     const r = rodar(repo, tool, { command }, extra);
     assert.doesNotMatch(r.motivo, MSG, JSON.stringify(command).slice(0, 120));
     return r;
+  };
+  /** GM-27 T1 (REQ-SEG-1): fora da lista do papel nasce negado, com a mensagem da LISTA. */
+  const listaNega = (repo, tool, command, extra = sub) => {
+    const r = rodar(repo, tool, { command }, extra);
+    assert.equal(r.decisao, 'deny', `${tool} ${JSON.stringify(command).slice(0, 120)}: ${r.stdout.slice(0, 200)}`);
+    assert.match(r.motivo, /fora da lista do papel/, JSON.stringify(command).slice(0, 120));
+  };
+  /** Segue de verdade: nem o piso nem a lista negam (a decisão geral pode ser outra). */
+  const passaPelaLista = (repo, tool, command, extra = sub) => {
+    const r = segue(repo, tool, command, extra);
+    assert.doesNotMatch(r.motivo, /fora da lista do papel/, JSON.stringify(command).slice(0, 120));
   };
   const NOVOS = [
     'decidido --texto x',
@@ -598,14 +621,14 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
 
   test('leitura-da-fila-e-da-vaga-segue: listar e proxima', () => {
     const repo = montar();
-    segue(repo, 'Bash', 'node scripts/loop.mjs fila listar');
-    segue(repo, 'Bash', 'node scripts/loop.mjs fila listar --entrega GM-99');
-    segue(repo, 'Bash', 'node scripts/loop.mjs vaga listar');
-    segue(repo, 'Bash', 'node scripts/loop.mjs  vaga  listar');
-    segue(repo, 'Bash', 'node scripts/lo"o"p.mjs fi"la" "listar"');
-    segue(repo, 'Bash', 'cd x && node /a/b/loop.mjs vaga listar --json');
-    segue(repo, 'Bash', 'node scripts/loop.mjs proxima');
-    segue(repo, 'Bash', 'node scripts/loop.mjs anotar --texto "fila resolver"');
+    passaPelaLista(repo, 'Bash', 'node scripts/loop.mjs fila listar');
+    passaPelaLista(repo, 'Bash', 'node scripts/loop.mjs fila listar --entrega GM-99');
+    passaPelaLista(repo, 'Bash', 'node scripts/loop.mjs vaga listar');
+    passaPelaLista(repo, 'Bash', 'node scripts/loop.mjs  vaga  listar');
+    passaPelaLista(repo, 'Bash', 'node scripts/lo"o"p.mjs fi"la" "listar"');
+    passaPelaLista(repo, 'Bash', 'cd x && node /a/b/loop.mjs vaga listar --json');
+    listaNega(repo, 'Bash', 'node scripts/loop.mjs proxima'); // T1: `proxima` grava o estado da fila (S6), não é consulta
+    listaNega(repo, 'Bash', 'node scripts/loop.mjs anotar --texto "fila resolver"');
     // listar com sufixo não é a leitura: nega (conservador)
     nega(repo, 'Bash', 'node scripts/loop.mjs fila listar-tudo');
     nega(repo, 'Bash', 'node scripts/loop.mjs fila listar_x');
@@ -616,14 +639,11 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
 
   test('proxima-com-sessao-nao-casa: --sessao de proxima e a palavra sessao fora do lugar', () => {
     const repo = montar();
-    segue(repo, 'Bash', 'node scripts/loop.mjs proxima --sessao x');
-    segue(repo, 'Bash', 'node scripts/loop.mjs proxima --entrega GM-99 --sessao abrir');
-    segue(repo, 'Bash', 'node scripts/loop.mjs painel --sessao fila');
-    segue(repo, 'Bash', 'node scripts/loop.mjs anotar --texto vaga');
-    segue(repo, 'Bash', 'node scripts/loop.mjs sessao-x abrir');
-    segue(repo, 'Bash', 'node scripts/loop.mjs fila.ts');
-    segue(repo, 'Bash', 'node scripts/loop.mjs vaga.ts');
-    segue(repo, 'Bash', 'node scripts/loop.mjs sessao_x');
+    // o piso não casa (segue), e a lista do papel nega o que não é consulta (T1)
+    for (const c of ['node scripts/loop.mjs proxima --sessao x', 'node scripts/loop.mjs proxima --entrega GM-99 --sessao abrir', 'node scripts/loop.mjs painel --sessao fila', 'node scripts/loop.mjs anotar --texto vaga', 'node scripts/loop.mjs sessao-x abrir', 'node scripts/loop.mjs fila.ts', 'node scripts/loop.mjs vaga.ts', 'node scripts/loop.mjs sessao_x']) {
+      segue(repo, 'Bash', c);
+      listaNega(repo, 'Bash', c);
+    }
   });
 
   test('comando-partido-em-linhas-nega: continuação com barra, $\'..\', crase e aspas', () => {
@@ -646,13 +666,6 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
       'node scripts/fumaca-loop.mjs decidido',
       'node scripts/fumaca-loop.mjs fila resolver',
       'node scripts/x-loop.mjs sessao abrir a',
-      'node scripts/loop.mjs decidido-x',
-      'node scripts/loop.mjs decidido_x',
-      'node scripts/loop.mjs decididox',
-      'node scripts/loop.mjs filas resolver',
-      'node scripts/loop.mjs vagas registrar',
-      'node scripts/loop.mjs sessaox abrir',
-      'node scripts/loop.mjs fila-x resolver',
       'git add gates/scripts/loop.mjs fila.ts',
       'git add gates/scripts/loop.mjs gates/src/vaga.ts gates/src/fila.ts',
       'git add gates/scripts/loop.mjs sessao.md',
@@ -660,7 +673,12 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
       'node scripts/loop.mjsfila resolver',
       'node scripts/loop.mjsdecidido',
       'cat scripts/loop.mjs | grep fila',
-    ]) segue(repo, 'Bash', c);
+    ]) passaPelaLista(repo, 'Bash', c);
+    // nome parecido do SUBCOMANDO não casa o piso, mas fora da lista do papel nasce negado (T1)
+    for (const c of ['decidido-x', 'decidido_x', 'decididox', 'filas resolver', 'vagas registrar', 'sessaox abrir', 'fila-x resolver']) {
+      segue(repo, 'Bash', `node scripts/loop.mjs ${c}`);
+      listaNega(repo, 'Bash', `node scripts/loop.mjs ${c}`);
+    }
   });
 
   test('acima-do-teto-vale-a-palavra-inteira: decididox e fila.ts não casam, fila e decidido casam', () => {
@@ -671,10 +689,11 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
     nega(repo, 'Bash', `${enchimento}node scripts/loop.mjs --x sessao abrir a`);
     nega(repo, 'Bash', `${enchimento}node scripts/lo"o"p.mjs fi"la" resolver`);
     nega(repo, 'Monitor', `${'x'.repeat(2 * 1024 * 1024)} node scripts/loop.mjs sessao abrir a`);
-    segue(repo, 'Bash', `${enchimento}node scripts/loop.mjs decididox`);
-    segue(repo, 'Bash', `${enchimento}node scripts/loop.mjs proxima --sessao x`);
-    segue(repo, 'Bash', `${enchimento}git add loop.mjs fila.ts vaga.ts`);
-    segue(repo, 'Bash', `${enchimento}node scripts/loop.mjs proxima`);
+    // acima do teto a lista é conservadora: citar o script basta (T1), com a mensagem da LISTA e não a do piso
+    for (const c of [`${enchimento}node scripts/loop.mjs decididox`, `${enchimento}node scripts/loop.mjs proxima --sessao x`, `${enchimento}git add loop.mjs fila.ts vaga.ts`, `${enchimento}node scripts/loop.mjs proxima`]) {
+      segue(repo, 'Bash', c);
+      listaNega(repo, 'Bash', c);
+    }
     segue(repo, 'Bash', `${enchimento}echo fila vaga sessao`);
   });
 
@@ -686,14 +705,15 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
     nega(repo, 'Bash', exato(c));
     const l = 'node scripts/loop.mjs fila listar';
     assert.equal(exato(l).length, 65536);
-    segue(repo, 'Bash', exato(l));
+    passaPelaLista(repo, 'Bash', exato(l));
     assert.equal(`${exato(l)}x`.length, 65537);
     nega(repo, 'Bash', `${exato(l)}x`);
   });
 
-  test('limites-declarados: redirecionamento entre loop.mjs e o subcomando, glob e variável passam', () => {
+  test('limites-declarados: glob e variável passam; o redirecionamento entre loop.mjs e o subcomando, que o piso não via, a lista do papel nega (T1)', () => {
     const repo = montar();
     segue(repo, 'Bash', 'node scripts/loop.mjs 2>/dev/null fila resolver');
+    listaNega(repo, 'Bash', 'node scripts/loop.mjs 2>/dev/null fila resolver');
     segue(repo, 'Bash', 'node scripts/lo*.mjs fila resolver');
     segue(repo, 'Bash', 'node $L fila resolver');
   });

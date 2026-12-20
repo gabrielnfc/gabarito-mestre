@@ -35,7 +35,9 @@ export type Segmento = {
 };
 
 type Tok = { t: string; e: string; op?: '>' | '<' };
-type Bruto = { cru: string; toks: Tok[] };
+/** Separador que FECHA um segmento (T1, REQ-SEG-1): só `pipelinesDe` o lê; `segmentar` ignora. */
+export type Sep = '\n' | ';' | '&&' | '||' | '&' | '|' | '|&' | '&>' | '(' | ')' | '`' | 'fim';
+type Bruto = { cru: string; toks: Tok[]; sep?: Sep; redirArq?: boolean };
 
 const NEUTRO = '\u0000';
 const SUBST = '\u0001';
@@ -170,7 +172,7 @@ const LE_COMO_DADO = new Set([
   'base64', 'shasum', 'sha256sum', 'md5sum', 'nl', 'fold', 'column', 'echo', 'printf',
 ]);
 
-function lexar(src: string): { segs: Bruto[]; extras: string[] } {
+function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: boolean; heredoc: boolean; aspasAbertas: boolean } } {
   const segs: Bruto[] = [];
   const extras: string[] = [];
   let toks: Tok[] = [];
@@ -183,6 +185,10 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
   const pendentes: Heredoc[] = [];
   const semTerminador = new Set<string>();
   let linhaIni = 0;
+  // Só para `pipelinesDe`: não mudam o que `segmentar` devolve.
+  let marcaRedir = false;
+  let grupo = false;
+  let heredoc = false;
 
   const fimPalavra = () => {
     if (palavra) toks.push({ t: cur, e: curE });
@@ -190,10 +196,11 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
     curE = '';
     palavra = false;
   };
-  const fimSegmento = (fim: number, proximo: number) => {
+  const fimSegmento = (fim: number, proximo: number, sep: Sep = 'fim') => {
     fimPalavra();
     const cru = src.slice(ini, fim).trim();
-    if (toks.length) segs.push({ cru, toks });
+    if (toks.length) segs.push({ cru, toks, sep, redirArq: marcaRedir });
+    marcaRedir = false;
     toks = [];
     ini = proximo;
   };
@@ -255,12 +262,12 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
     if (c === '#' && !palavra) {
       let j = src.indexOf('\n', i);
       if (j < 0) j = n;
-      fimSegmento(i, j);
+      fimSegmento(i, j, '\n');
       i = j - 1;
       continue;
     }
     if (c === '\n' && pendentes.length) {
-      fimSegmento(i, i + 1);
+      fimSegmento(i, i + 1, '\n');
       // O corpo só é dado se todo comando da linha o lê como dado; senão segue lexado como comando.
       const dado = segs.slice(linhaIni).every((b) => montar(b, 3).every((m) => m.cmd === '' || LE_COMO_DADO.has(m.cmd)));
       let fim = i;
@@ -282,22 +289,27 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
       continue;
     }
     if (c === '\n' || c === ';' || c === '(' || c === ')' || c === '`') {
-      fimSegmento(i, i + 1);
+      if (c === '(' || c === ')' || c === '`') grupo = true;
+      fimSegmento(i, i + 1, c);
       if (c === '\n') linhaIni = segs.length;
       continue;
     }
     if (c === '&') {
       if (src[i + 1] === '&') {
-        fimSegmento(i, i + 2);
+        fimSegmento(i, i + 2, '&&');
         i++;
-      } else fimSegmento(i, i + 1);
+      } else if (src[i + 1] === '>') {
+        // `&> arquivo`: redireciona o segmento anterior; o alvo cai no segmento seguinte, que leva a marca.
+        fimSegmento(i, i + 1, '&>');
+        marcaRedir = true;
+      } else fimSegmento(i, i + 1, '&');
       continue;
     }
     if (c === '|') {
       if (src[i + 1] === '|' || src[i + 1] === '&') {
-        fimSegmento(i, i + 2);
+        fimSegmento(i, i + 2, src[i + 1] === '|' ? '||' : '|&');
         i++;
-      } else fimSegmento(i, i + 1);
+      } else fimSegmento(i, i + 1, '|');
       continue;
     }
     if (c === '>' || c === '<') {
@@ -311,7 +323,9 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
       if (c === '>' && src[j + 1] === '&') {
         // `2>&1`: duplicação de descritor, não é arquivo.
         j++;
+        const aposE = j;
         while (j + 1 < n && /[\d-]/.test(src[j + 1])) j++;
+        if (j === aposE) marcaRedir = true; // `>& arquivo`
         i = j;
         continue;
       }
@@ -320,6 +334,7 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
       if (c === '<' && j - i === 1) {
         const d = lerDelimitador(src, j + 1);
         if (d && pendentes.length < MAX_HEREDOCS) {
+          heredoc = true;
           pendentes.push(d.h);
           toks.push({ t: '', e: '' });
           j = d.fim - 1;
@@ -336,8 +351,8 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
     curE += c;
     palavra = true;
   }
-  fimSegmento(n, n);
-  return { segs, extras };
+  fimSegmento(n, n, 'fim');
+  return { segs, extras, info: { grupo, heredoc, aspasAbertas: aspas !== '' } };
 }
 
 const SUDO_VALOR = new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T', '-U']);
@@ -440,6 +455,82 @@ export function segmentar(comando: string, profundidade = 0): Segmento[] {
   for (const b of segs) for (const s of montar(b, profundidade)) out.push(s);
   if (profundidade < 3) for (const e of extras) for (const s of segmentar(e, profundidade + 1)) out.push(s);
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Estrutura do comando (GM-27 T1, REQ-SEG-1): quem separa o quê, para a lista fechada por papel da guarda.
+
+export type SegEst = {
+  cru: string;
+  /** Palavras do segmento, sem redirecionamento e SEM tirar prefixo (`env`, `sudo`…): a 1ª é o que o shell executa. */
+  palavras: string[];
+  /** O que `montar` entendeu (mais de um só em `bash -c`). */
+  montados: Segmento[];
+  /** Separador que fecha este segmento. */
+  sep: Sep;
+  /** Redireciona a saída para arquivo (`>`, `>>`, `>& x`, `&> x`); `2>&1` e `/dev/null` não contam. */
+  redirArquivo: boolean;
+};
+export type PipelineEst = { segs: SegEst[]; redirArquivo: boolean };
+export type Estrutura = {
+  pipelines: PipelineEst[];
+  /** Texto de cada `$(…)` ou crase dentro de aspas duplas. */
+  extras: string[];
+  /** Subshell, grupo, função, heredoc, aspas abertas, crase ou `$(` fora de aspas, ou comando acima do teto: não dá para separar os pipelines (laço e `if` ficam fora de qualquer lista: a palavra de controle não é comando). */
+  inteiro: boolean;
+  /** Aspas sem fechar: a guarda pode ter lido o comando de outro jeito que o shell. */
+  aspasAbertas: boolean;
+};
+
+function palavrasDe(b: Bruto): string[] {
+  const w: string[] = [];
+  for (let i = 0; i < b.toks.length; i++) {
+    const k = b.toks[i];
+    if (k.op) {
+      if (b.toks[i + 1] && b.toks[i + 1].op === undefined) i++;
+      continue;
+    }
+    w.push(k.t);
+  }
+  return w;
+}
+
+/** Mesmo `lexar` de `segmentar`, com o separador, o redirecionamento e a marca de grupo. Nunca lança por entrada ruim: o que não separa vira `inteiro`. */
+export function pipelinesDe(comando: string): Estrutura {
+  if (comando.length > TETO_COMANDO) return { pipelines: [], extras: [], inteiro: true, aspasAbertas: false };
+  const { segs, extras, info } = lexar(comando);
+  let inteiro = info.grupo || info.heredoc || info.aspasAbertas;
+  const planos: SegEst[] = [];
+  for (let k = 0; k < segs.length; k++) {
+    const b = segs[k];
+    const palavras = palavrasDe(b);
+    const montados = montar(b, 0);
+    let redirArquivo = b.redirArq === true || montados.some((m) => m.saidas.some((s) => s !== '/dev/null'));
+    let sep: Sep = b.sep ?? 'fim';
+    if (sep === '&>') {
+      // `cmd &> arquivo`: o segmento seguinte é só o redirecionamento.
+      const prox = segs[k + 1];
+      if (prox === undefined || palavrasDe(prox).length > 0) inteiro = true;
+      else {
+        redirArquivo = true;
+        sep = prox.sep ?? 'fim';
+        k++;
+      }
+    }
+    planos.push({ cru: b.cru, palavras, montados, sep, redirArquivo });
+  }
+  const pipelines: PipelineEst[] = [];
+  let atual: SegEst[] = [];
+  const fechar = () => {
+    if (atual.length) pipelines.push({ segs: atual, redirArquivo: atual.some((s) => s.redirArquivo) });
+    atual = [];
+  };
+  for (const s of planos) {
+    atual.push(s);
+    if (s.sep !== '|' && s.sep !== '|&') fechar();
+  }
+  fechar();
+  return { pipelines, extras, inteiro, aspasAbertas: info.aspasAbertas };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
