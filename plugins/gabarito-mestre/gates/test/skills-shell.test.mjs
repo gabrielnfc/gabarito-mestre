@@ -475,6 +475,79 @@ test('skill-loop-resolver-remete-a-fila-e-vaga: o bullet `resolver` cita o arqui
   assert.match(t, /Recusa \(`libera_teto_desligado`.*`sombra_nao_liberou`\) nada grava: escale ao dono\. 2 abordagens novas/);
 });
 
+// GM-27 T36 (REQ-DNO-1, REQ-ESP-1): as ações novas do núcleo e as duas esperas novas, e a saída de cada recusa.
+const RECUSAS_DO_ASSUMIR = ['dono_vivo', 'dona_ilegivel', 'sessao_viva_no_checkout', 'conta_nao_consultavel'];
+const linhaDo = (t, inicio) => t.split('\n').find((l) => l.startsWith(inicio));
+/** O que saiu da skill para caber nos 20.945 bytes (T36): cada frase está no anexo e não está mais na skill. */
+const FRASES_QUE_SAIRAM = [
+  'Sem o plugin, o script é `tools/gabarito-gates/scripts/loop.mjs`.',
+  'Em `corrigindo` não há `sugestao`: escale ao dono.',
+  'Nunca reabra com agente vivo.',
+  'o wakeup deve retomar o turno depois do `/clear` (ainda em verificação)',
+  'O teto de rodadas só o dono libera (ou a Sombra, com o flag em origin e dentro dos freios acima).',
+  '1 por vez, o painel mostra o desvio e o `registro.md` o lista.',
+  'Anote ao acontecer, antes de seguir o ciclo.',
+  '`--vivos` conta só agente lançado e não devolvido.',
+  '(config: a que está no commit, a worktree nasce dele)',
+  'sugira `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/capacidade.mjs" --calibrar` (é do dono)',
+];
+const anexoDaSkill = () => readFileSync(join(PLUGIN, 'skills/gabarito-loop/fila-e-vaga.md'), 'utf8');
+
+test('skill-continuar-e-assumir: a skill ensina `continuar` (segue pelo ponteiro, sem reabrir) e `assumir` (o comando inteiro), e as esperas dono_vivo e espera_declarada', () => {
+  const t = lerSkill();
+  const cont = linhaDo(t, '   - `continuar` (`task`, `ponteiro`):');
+  assert.ok(cont !== undefined, 'a skill não ensina o `continuar`');
+  assert.match(cont, /Não reabra: siga o `ponteiro`/);
+  assert.match(cont, /`concluir <task>`/);
+  const ass = linhaDo(t, '   - `assumir` (`task`):');
+  assert.ok(ass !== undefined, 'a skill não ensina o `assumir`');
+  assert.match(ass, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs" assumir <task> --sessao <id>`/);
+  const esp = linhaDo(t, '   - `esperar`:');
+  assert.ok(esp !== undefined, 'a skill não ensina o `esperar`');
+  assert.match(esp, /`dono_vivo`/);
+  assert.match(esp, /`espera_declarada`/);
+  // sem o comando que o `assumir` ensina, o exemplo sem sessão não passaria na regra geral
+  assert.deepEqual(exemplosSemSessao(t), []);
+});
+
+test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o comando recusa, e o anexo traz a saída de cada recusa do `assumir`', () => {
+  const t = lerSkill();
+  const cont = linhaDo(t, '   - `continuar` (`task`, `ponteiro`):');
+  assert.match(cont, /Recusa `dono_vivo`: .*espere/);
+  const ass = linhaDo(t, '   - `assumir` (`task`):');
+  for (const r of RECUSAS_DO_ASSUMIR) assert.ok(ass.includes(`\`${r}\``), `o \`assumir\` da skill não cita a recusa ${r}`);
+  assert.match(ass, /nada grava, não repita no mesmo turno/);
+  assert.match(ass, /`fila-e-vaga\.md`/);
+  assert.match(ass, /sem ela, `esperar --motivo coordenacao`/);
+  const anexo = anexoDaSkill();
+  const TITULO = '## `assumir` e `continuar`: a saída de cada recusa';
+  assert.ok(anexo.includes(TITULO), 'o anexo não tem a seção da saída das recusas');
+  const ini = anexo.indexOf(TITULO);
+  const fim = anexo.indexOf('\n## ', ini + 4);
+  const sec = anexo.slice(ini, fim < 0 ? undefined : fim);
+  const saidas = {
+    dono_vivo: /`dono_vivo`: .*a dona.*espere/,
+    dona_ilegivel: /`dona_ilegivel`: .*a solta.*`\/gabarito-mestre:liberar <task>`/,
+    sessao_viva_no_checkout: /`sessao_viva_no_checkout`: .*feche a outra sessão/,
+    conta_nao_consultavel: /`conta_nao_consultavel`: .*`vaga registrar`/,
+  };
+  for (const [r, re] of Object.entries(saidas)) assert.match(sec, re, `o anexo não diz a saída de ${r}`);
+  assert.match(sec, /`esperar --motivo coordenacao`/);
+  assert.match(sec, /`assumir` recusado não volta em laço/);
+});
+
+test('skill-no-limite-de-bytes: a skill segue em 80 linhas e 20.945 bytes com as ações novas, e o texto que saiu dela está no anexo', () => {
+  const t = lerSkill();
+  assert.ok(Buffer.byteLength(t) <= 20_945, `SKILL.md tem ${Buffer.byteLength(t)} bytes (limite 20.945)`);
+  assert.ok(t.split('\n').length <= 81, `SKILL.md tem ${t.split('\n').length - 1} linhas (limite 80)`);
+  const anexo = anexoDaSkill();
+  for (const frase of FRASES_QUE_SAIRAM) {
+    assert.ok(anexo.includes(frase), `o anexo perdeu: ${frase.slice(0, 60)}`);
+    assert.ok(!t.includes(frase), `a skill ainda carrega: ${frase.slice(0, 60)}`);
+  }
+  assert.match(t, /fila-e-vaga\.md/);
+});
+
 test('skill-loop-despacha-so-por-proxima-com-aprendizados: só os itens de proxima; aprendizados colados no brief com o limite declarado', () => {
   const t = lerSkill();
   assert.match(t, /Despache \*\*só\*\* os itens de `proxima`, nada de cabeça\./);

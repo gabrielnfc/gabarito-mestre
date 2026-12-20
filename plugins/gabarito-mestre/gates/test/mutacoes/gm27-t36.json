@@ -1,0 +1,58 @@
+[
+ {
+  "nome": "T36a_assumir_fora_do_texto",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "   - `assumir` (`task`): evento sem dona.",
+  "para": "   - `assumir`: evento sem dona.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-continuar-e-assumir\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36b_sem_a_saida_da_recusa",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "nada grava, não repita no mesmo turno; a saída de cada uma está em `fila-e-vaga.md`; sem ela, `esperar --motivo coordenacao`.",
+  "para": "nada grava.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-diz-a-saida-da-recusa\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36c_assumir_fora_do_junto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": " || base.tipo === 'assumir'",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"continuar-e-assumir-vao-em-junto\" test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36d_continuar_fora_do_junto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": " || base.tipo === 'continuar'",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"continuar-e-assumir-vao-em-junto\" test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36e_sem_espera_declarada_na_skill",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " e `espera_declarada` (vence sozinha)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-continuar-e-assumir\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36f_dona_ilegivel_sem_saida_no_anexo",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": " com `/gabarito-mestre:liberar <task>`",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-diz-a-saida-da-recusa\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T36g_frase_cortada_volta_para_a_skill",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "Anotar na hora\n\nSem plano e sem pedir licença, em 1 linha",
+  "para": "Anotar na hora\n\nAnote ao acontecer, antes de seguir o ciclo. Sem plano e sem pedir licença, em 1 linha",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-no-limite-de-bytes\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
