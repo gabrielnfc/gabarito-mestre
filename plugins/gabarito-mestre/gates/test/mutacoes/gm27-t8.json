@@ -1,0 +1,58 @@
+[
+ {
+  "nome": "T8a_sem_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": ", dono: loopDono.donoDaSessao(c.sessaoDoContexto) };",
+  "para": " };",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8b_grava_o_caminho_da_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "config: createHash('sha256').update(pasta).digest('hex').slice(0, 12) };",
+  "para": "config: pasta };",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8c_pid_sem_inicio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "inicio: proc?.inicio ?? null, config:",
+  "para": "inicio: null, config:",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8d_autoria_vira_a_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "sessao: flags.sessao ?? 'loop', sessaoDoContexto };",
+  "para": "sessao: sessaoDoContexto ?? 'loop', sessaoDoContexto };",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8e_sem_sessao_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (c.sessaoDoContexto === undefined) throw new Falha('sessao_ausente', 'iniciar grava a dona",
+  "para": "if (false) throw new Falha('sessao_ausente', 'iniciar grava a dona",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8f_ponto_de_aviso_nao_chamado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "...aviso, ...loopDono.avisosDoIniciar(c, task, forma.papel)];",
+  "para": "...aviso];",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8g_ilegivel_grava_pid_do_filho",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "pid: proc?.pid ?? null,",
+  "para": "pid: proc?.pid ?? process.pid,",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

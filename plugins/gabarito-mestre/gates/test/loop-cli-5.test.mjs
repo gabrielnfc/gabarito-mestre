@@ -13,7 +13,7 @@ import { trilhaDe } from '../dist/trilha.js';
 import { estadoDe as estadoNucleo, ordenar as ordenarNucleo } from '../dist/loop.js';
 import { coberturaDoOrquestrador } from '../dist/painel-equipe.js';
 import * as diario from '../dist/diario.js';
-import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, CAPACIDADE_PADRAO } from './_loop-cli-helpers.mjs';
+import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, CAPACIDADE_PADRAO, semDono } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
   const PAINEL_CLI = join(AQUI, '..', 'scripts', 'painel.mjs');
@@ -1476,7 +1476,7 @@ describe('GM-20 REQ-EXE-1: iniciar --executor orquestrador (D-G44, DT10 a DT12)'
     const amb = comWt('T1');
     assert.equal(amb.cli(exe('T1')).rc, 0);
     const e = amb.eventos().find((x) => x.tipo === 'task.iniciada');
-    assert.deepEqual(Object.keys(e.dados).sort().filter((k) => !['modelo', 'executor', 'motivo'].includes(k)), ['papel', 'task']);
+    assert.deepEqual(Object.keys(semDono(e.dados)).sort().filter((k) => !['modelo', 'executor', 'motivo'].includes(k)), ['papel', 'task']);
     assert.equal(estadoNucleo(ordenarNucleo(amb.eventos()).eventos.filter((x) => x.dados?.task === 'T1')).estado, 'implementando');
   });
 });

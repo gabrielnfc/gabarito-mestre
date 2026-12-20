@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { slotsDaCapacidade } from '../scripts/loop.mjs';
 import * as diario from '../dist/diario.js';
-import { SCRIPT, GITIGNORE_RAIZ, novoTmp, g, CONFIG_PADRAO, planoDe, HOST_TESTE, CAPACIDADE_PADRAO, ambiente, tmpDaTask, semEfeito, grava } from './_loop-cli-helpers.mjs';
+import { SCRIPT, GITIGNORE_RAIZ, novoTmp, g, CONFIG_PADRAO, planoDe, HOST_TESTE, CAPACIDADE_PADRAO, ambiente, tmpDaTask, semEfeito, grava, semDono } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('.gitignore da raiz', () => {
   test('gitignore-da-raiz-ignora-worktrees', () => {
@@ -362,7 +362,7 @@ describe('comandos que gravam', () => {
     const e = amb.eventos();
     assert.equal(e.length, 1);
     assert.equal(e[0].tipo, 'task.iniciada');
-    assert.deepEqual(e[0].dados, { task: 'T1', papel: 'implementador', modelo: 'sonnet' });
+    assert.deepEqual(semDono(e[0].dados), { task: 'T1', papel: 'implementador', modelo: 'sonnet' });
     assert.equal(e[0].agente, 'orquestrador');
   });
 
@@ -375,7 +375,7 @@ describe('comandos que gravam', () => {
     const e = amb.eventos();
     assert.equal(e.length, 1);
     assert.equal(e[0].tipo, 'task.iniciada');
-    assert.deepEqual(e[0].dados, { task: 'T1', papel: 'implementador', modelo: 'haiku' });
+    assert.deepEqual(semDono(e[0].dados), { task: 'T1', papel: 'implementador', modelo: 'haiku' });
     // todos os valores da lista valem
     for (const m of ['sonnet', 'opus', 'fable']) {
       const a = ambiente();
@@ -393,8 +393,8 @@ describe('comandos que gravam', () => {
     assert.equal(r.rc, 0, r.out + r.err);
     const e = amb.eventos();
     assert.equal(e.length, 1);
-    assert.deepEqual(e[0].dados, { task: 'T1', papel: 'implementador', modelo: 'opus' });
-    assert.deepEqual(Object.keys(e[0].dados), ['task', 'papel', 'modelo']);
+    assert.deepEqual(semDono(e[0].dados), { task: 'T1', papel: 'implementador', modelo: 'opus' });
+    assert.deepEqual(Object.keys(e[0].dados), ['task', 'papel', 'modelo', 'dono']);
   });
 
   test('iniciar-modelo-fora-da-lista-recusa', () => {

@@ -92,7 +92,8 @@ function hook(entrada, { cwd, env = {} } = {}) {
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
 }
 const loop = (dir, ...args) => {
-  const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8' });
+  // GM-27 T8 (REQ-DNO-1): `iniciar` exige a sessão da dona
+  const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'S1' } });
   let j = null;
   try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr };

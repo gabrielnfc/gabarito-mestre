@@ -24,6 +24,8 @@ const AQUI = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN = join(AQUI, '..', '..', '..'); // plugins/gabarito-mestre
 const NODE = process.execPath;
 
+/** GM-27 T8 (REQ-DNO-1): a sessão corrente do cenário (muda a cada /clear) vai a todo comando pelo AMBIENTE, e o `proxima` final também. */
+let sessaoCorrente = 'S1';
 /** Ambiente dos filhos: sem a mecânica do `node --test` pai nem redirecionamento de git; TMPDIR é o do cenário. */
 function ambiente(extra = {}) {
   const e = {};
@@ -32,7 +34,7 @@ function ambiente(extra = {}) {
     e[k] = v;
   }
   // capacidade fixada pelo fixture: a máquina (carga, memória, disco) não muda o resultado da fumaça
-  return { ...e, GABARITO_CAP_LOAD1: '0', GABARITO_CAP_MEM_MB: '64000', GABARITO_CAP_DISCO_GB: '500', ...extra };
+  return { ...e, CLAUDE_CODE_SESSION_ID: sessaoCorrente, GABARITO_CAP_LOAD1: '0', GABARITO_CAP_MEM_MB: '64000', GABARITO_CAP_DISCO_GB: '500', ...extra };
 }
 
 const TEMPLATE = {
@@ -167,6 +169,7 @@ export async function caminhar(opcoes) {
   }
 
   // ── host do mod ($ mínimo) ─────────────────────────────────────
+  sessaoCorrente = 'S1';
   const mundo = { sessao: 'S1', clears0: 0, percent: null, agentes: [], store: new Map(), clears: 0, submits: [], avisos: [], agendado: null, clearAgora: false, denies: [], relogioMs: 0 };
   const modArquivo = o.semReabrir ? modSemReabrir(join(o.tmp, 'mod-sem-reabrir')) : (o.mod ?? join(PLUGIN, 'mod/gabarito.mjs')); // `mod`: outro gabarito.mjs (validar a regra da T19 r2 antes de ela chegar)
   const { register } = await import(pathToFileURL(modArquivo).href);
@@ -430,7 +433,7 @@ export async function caminhar(opcoes) {
   /** Depois do /clear: a memória do modelo vai embora e o cartão de sessão é o que resta. */
   function aposClear(percent) {
     memoria.rodada = {};
-    mundo.sessao = `S${++mundo.clears0 + 1}`; // o Claude Code real dá session_id novo a cada /clear (anexo D, P9): S2, S3…
+    mundo.sessao = `S${++mundo.clears0 + 1}`; sessaoCorrente = mundo.sessao; // o Claude Code real dá session_id novo a cada /clear (anexo D, P9): S2, S3…
     const c = spawnSync('bash', [join(PLUGIN, 'hooks/session-card.sh')], { cwd: REAL, input: JSON.stringify({ source: 'clear', session_id: mundo.sessao, cwd: REAL }), encoding: 'utf8', env: ambiente({ CLAUDE_PROJECT_DIR: REAL, CLAUDE_PLUGIN_ROOT: PLUGIN }) });
     if (c.status !== 0) def(`cartão de sessão rc ${c.status}`);
     trilha.push(`  /clear, cartão ${(c.stdout ?? '').length} chars`);

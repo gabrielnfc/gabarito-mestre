@@ -1740,7 +1740,7 @@ function estadoDoPouso(eventos, onboarding, medicao) {
  *  - `pouso_pendente`: pouso pendente, adiado ou aceito sem o mod barra TODO papel;
  *  - `contexto_acima_do_limite`: leitura própria no limite ou acima barra quem não é revisor (o revisor é o que termina o que está em andamento);
  *  - `contexto_base_alto`: base alta em `parar` barra só o implementador (revisão, correção e integração seguem).
- * Sem sessão não há leitura: vale só a regra por evento, com aviso (devolvido). Devolve os avisos.
+ * Sem sessão o `iniciar` já recusou (`sessao_ausente`, T8): a leitura é sempre a da sessão da dona. Devolve a lista de avisos (hoje vazia).
  */
 function barrarSePousoPendente(c, papel) {
   const eventos = lerDiarioEstrito(c.dirEntrega);
@@ -1763,7 +1763,7 @@ function barrarSePousoPendente(c, papel) {
   if (papel !== 'revisor' && !correcaoSegue && noTeto(medicao)) {
     throw new Falha('contexto_acima_do_limite', `o contexto desta conversa está no limite ou acima dele: só o revisor inicia agora (papel ${papel}); pouse e limpe a conversa, depois consulte \`proxima\`; nada foi gravado`);
   }
-  return c.sessaoDoContexto === undefined ? ['iniciar sem --sessao nem CLAUDE_CODE_SESSION_ID: o contexto da conversa não foi conferido; vale só o pouso pelo diário'] : [];
+  return [];
 }
 
 /** O que compõe a base de contexto de uma conversa recém-limpa (medido, F40/F46): é o que `contexto_base_alto` diz ao dono. */
@@ -2592,6 +2592,8 @@ async function executar(argv, cwd) {
       try { return await integrar(c, plano, task); } catch (e) { registrarFalha(c, 'integrar', task, e); throw e; }
     case 'iniciar': {
       tarefa(plano, task);
+      // GM-27 T8 (REQ-DNO-1): a task em voo tem dona. Sem sessão (flag ou CLAUDE_CODE_SESSION_ID) não há quem gravar: recusa ANTES de qualquer efeito. O evento segue na sessão `loop` (a autoria e o `recusarSePublicada` não mudam).
+      if (c.sessaoDoContexto === undefined) throw new Falha('sessao_ausente', 'iniciar grava a dona da task: passe --sessao <id> (ou rode onde CLAUDE_CODE_SESSION_ID existe); nada foi gravado');
       // GM-26 T5 (REQ-POU-1, #91): pouso pendente, contexto acima do limite e base alta recusam ANTES de qualquer efeito (worktree, modelo, evento)
       const avisoPouso = barrarSePousoPendente(c, forma.papel);
       worktreeViva(c, task);
@@ -2602,7 +2604,7 @@ async function executar(argv, cwd) {
       const sha = forma.papel === 'revisor' ? ultimoDaTask(c, task, (e) => e.tipo === 'task.concluida')?.dados?.sha : undefined;
       // GM-23 T7 (REQ-MUT-1, N5): o revisor recebe as mutações já conferidas, com a mesma regra do `integrar` (no escopo ⇒ do sha; fora ⇒ árvore principal).
       if (forma.papel === 'revisor') carregarMutacoes(c, plano, lerDiarioEstrito(c.dirEntrega), tarefa(plano, task), sha, worktreeViva(c, task));
-      const dados = { task, papel: forma.papel, ...(modelo !== undefined ? { modelo } : {}), ...(sha !== undefined ? { sha } : {}), ...(forma.executor !== undefined ? { executor: forma.executor, motivo: forma.motivo } : {}) };
+      const dados = { task, papel: forma.papel, ...(modelo !== undefined ? { modelo } : {}), ...(sha !== undefined ? { sha } : {}), ...(forma.executor !== undefined ? { executor: forma.executor, motivo: forma.motivo } : {}), dono: loopDono.donoDaSessao(c.sessaoDoContexto) };
       // GM-20 DT12: 1 por vez, por entrega. A regra é `coberturaDoOrquestrador` (a do painel), lida sobre o diário que o `gravar` acabou de ler.
       const umPorVez = (_candidato, lidos) => {
         if (forma.executor === undefined) return;
@@ -2610,7 +2612,7 @@ async function executar(argv, cwd) {
         const ocupada = [...coberturaDoOrquestrador(ord.ok ? ord.eventos : [])].find(([t]) => t !== task);
         if (ocupada !== undefined) throw new Falha('executor_ocupado', `a task ${ocupada[0]} já está com o orquestrador nesta entrega (1 por vez); nada foi gravado`, { task: ocupada[0] });
       };
-      const avisos = [...avisoPouso, ...aviso];
+      const avisos = [...avisoPouso, ...aviso, ...loopDono.avisosDoIniciar(c, task, forma.papel)];
       return { evento: gravar(c, plano, 'task.iniciada', dados, umPorVez), ...(avisos.length > 0 ? { aviso: avisos } : {}) };
     }
     case 'concluir': {

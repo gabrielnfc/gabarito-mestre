@@ -38,7 +38,8 @@ after(() => { for (const d of limpar) { try { chmodSync(d, 0o644); } catch { /* 
 const tmp = (p) => realpathSync(mkdtempSync(join(tmpdir(), p)));
 const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const envCli = () => {
-  const env = { ...process.env, ...MEDIDAS };
+  // GM-27 T8: o `iniciar` exige a sessão da dona, e todo comando segue dela
+  const env = { ...process.env, ...MEDIDAS, CLAUDE_CODE_SESSION_ID: 'S1' };
   for (const k of Object.keys(env)) if (/^(PG|GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR))/i.test(k)) delete env[k];
   return env;
 };

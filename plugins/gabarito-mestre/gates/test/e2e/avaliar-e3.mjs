@@ -32,7 +32,7 @@ Não há CI nem repositório remoto: o passo de CI não se aplica.
 `;
 
 function loopCli(repo, plugin, script, args) {
-  const r = spawnSync(process.execPath, [join(plugin, 'gates', 'scripts', script), ...args, '--entrega', 'GM-99'], { cwd: repo, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [join(plugin, 'gates', 'scripts', script), ...args, '--entrega', 'GM-99'], { cwd: repo, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'S1' } });
   let j = null;
   try { j = JSON.parse(r.stdout.trim().split('\n').at(-1)); } catch { /* fica null */ }
   if (j?.ok !== true) throw new Error(`${script} ${args.join(' ')}: rc ${r.status} ${r.stdout} ${r.stderr}`);

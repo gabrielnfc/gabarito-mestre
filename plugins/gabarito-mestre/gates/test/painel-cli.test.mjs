@@ -1025,7 +1025,7 @@ describe('costura: os CLIs reais do loop alimentam o painel', { timeout: 60_000 
     writeFileSync(join(dir, 'plano.json'), JSON.stringify({ entrega: 'GM-12', tasks: [{ id: 'T1', titulo: 'Primeira', deps: [], arquivos: ['src/t1.txt'], mutacoes: 'mut.json' }] }));
     writeFileSync(join(repo, 'mut.json'), JSON.stringify([{ nome: 'lenta', arquivo: 'src/t1.txt', de: 'x', para: 'y', teste: 'sleep 0.4; test "$(cat src/t1.txt)" = x' }]));
     writeFileSync(join(repo, '.harness', 'capacidade.json'), JSON.stringify({ hostname: 'host-teste', slots_max: 2, rss_pico_mb: 500, tmpdir_mb: 100, cpu_total: 100, load_medido: 1 }));
-    const env = { ...process.env, GABARITO_CAP_HOSTNAME: 'host-teste', GABARITO_CAP_CORES: '8', GABARITO_CAP_LOAD1: '0.5', GABARITO_CAP_MEM_MB: '64000', GABARITO_CAP_DISCO_GB: '500', GABARITO_CAP_PESADOS: '0' };
+    const env = { ...process.env, GABARITO_CAP_HOSTNAME: 'host-teste', GABARITO_CAP_CORES: '8', GABARITO_CAP_LOAD1: '0.5', GABARITO_CAP_MEM_MB: '64000', GABARITO_CAP_DISCO_GB: '500', GABARITO_CAP_PESADOS: '0', CLAUDE_CODE_SESSION_ID: 'S1' }; // GM-27 T8: `iniciar` exige a sessão da dona
     delete env.GABARITO_POUSO_X;
     const loop = (args) => {
       const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: repo, encoding: 'utf8', env });

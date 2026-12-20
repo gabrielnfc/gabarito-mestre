@@ -6,6 +6,8 @@
 set -euo pipefail
 repo="${1:?repo}"; plugin="${2:?plugin-root}"
 L="$plugin/gates/scripts/loop.mjs"
+# GM-27 T8 (REQ-DNO-1): o `iniciar` exige a sessão da dona; todo comando segue dela
+export CLAUDE_CODE_SESSION_ID=S1
 cd "$repo"
 run() { node "$L" "$@" | tee /dev/stderr | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{process.exit(JSON.parse(s.trim().split("\n").at(-1)).ok===true?0:1)})'; }
 run abrir T1 >/dev/null

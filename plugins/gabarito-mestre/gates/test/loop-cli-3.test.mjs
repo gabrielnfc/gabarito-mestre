@@ -13,7 +13,7 @@ import { casarAgente } from '../dist/painel-equipe.js';
 import { estadoDe as estadoNucleo, ordenar as ordenarNucleo } from '../dist/loop.js';
 import * as diario from '../dist/diario.js';
 import { pendenciasAprendizado } from '../dist/pendencias.js';
-import { AQUI, novoTmp, g, gOk, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, semEfeito, H, PLANO_REQ, PLANO_AJUSTE, IMPL_E, APROVA_E, INTEGRA_E, REPROVA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, diffEm, proporArgs, emendasDoDiario } from './_loop-cli-helpers.mjs';
+import { AQUI, novoTmp, g, gOk, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, semEfeito, H, PLANO_REQ, PLANO_AJUSTE, IMPL_E, APROVA_E, INTEGRA_E, REPROVA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, diffEm, proporArgs, emendasDoDiario, semDono } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('T20: abrir idempotente, achados do revisor e spec', () => {
   const achadosDe = (amb, t, r) => join(amb.wt(t), '.tmp-gabarito', `review-r${r}.md`);
@@ -1263,7 +1263,7 @@ describe('E4 T7: dados do painel no loop (iniciar, integrar, proxima)', () => {
       const r = amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
       assert.equal(r.rc, 0, `${texto}: ${r.out}`);
       assert.equal(Object.hasOwn(iniciada(amb).dados, 'modelo'), false, `${texto}: nenhum modelo é inventado`);
-      assert.deepEqual(iniciada(amb).dados, { task: 'T1', papel: 'implementador' });
+      assert.deepEqual(semDono(iniciada(amb).dados, 'S1'), { task: 'T1', papel: 'implementador' });
       assert.equal(Object.hasOwn(r.j.evento, 'modelo'), false);
       assert.equal(r.j.aviso.length, 1);
       assert.match(r.j.aviso[0], /^config_invalida: .*; task\.iniciada sem modelo$/);
