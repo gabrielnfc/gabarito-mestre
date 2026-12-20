@@ -166,7 +166,7 @@
     "A skill ensina toda ação do núcleo sem passar de 80 linhas e 20.945 bytes.",
     "O texto cortado da skill está em fila-e-vaga.md."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs && bash ../scripts/test/texto.test.sh",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/liberar-teto.test.mjs && bash ../scripts/test/texto.test.sh",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t36.json"
   },
   {
