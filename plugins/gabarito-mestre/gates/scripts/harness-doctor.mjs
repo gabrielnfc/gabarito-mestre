@@ -519,24 +519,48 @@ try { aviso = await import('./aviso-update.mjs'); } catch (e) {
 
 // ───────────────────────────────────────── refs de origem (GM-27 T6, REQ-SEG-2, #83)
 
-/** Import dinâmico, como o de cima: cópia parcial sem `loop-refs.mjs` não cai; o item vira "não conferido", nunca "presente". */
+/** Import dinâmico, como o de cima: cópia parcial sem `loop-refs.mjs` não cai; o item vira "não conferido", nunca "presente". `null` = ausente (ERR_MODULE_NOT_FOUND); `false` = existe e não carregou. */
 let refsDoLoop = null;
-try { refsDoLoop = await import('./loop-refs.mjs'); } catch { /* sem o módulo: não conferido */ }
+try { refsDoLoop = await import('./loop-refs.mjs'); } catch (e) { refsDoLoop = e?.code === 'ERR_MODULE_NOT_FOUND' ? null : false; }
 
 const REF_ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
 /** O motivo de `lerConfigOrigin` com a ref presente e o arquivo fora dela; a igualdade com a cópia do cartão e com a lib é testada. */
 const MOTIVO_SEM_CONFIG_NA_ORIGEM = 'harness.config.json ausente em origin/HEAD';
+const MOTIVO_SEM_ORIGEM = 'sem refs/remotes/origin/HEAD';
+const PREFIXO_CONFIG_INVALIDA = 'harness.config.json de origin/HEAD inválido';
 export const AVISO_SEM_CONFIG_NA_ORIGEM = `harness.config.json ausente em ${REF_ORIGIN_HEAD}: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; leve o arquivo à branch padrão do remoto`;
+/** Os textos abaixo são os do cartão (`cartao-sessao.mjs`); `refs-camadas-concordam` e `doctor-refs-texto-igual-ao-cartao` prendem a igualdade. */
+export const AVISO_CONFIG_INVALIDA_NA_ORIGEM = `harness.config.json de ${REF_ORIGIN_HEAD} está ilegível ou não é um objeto JSON: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; corrija o arquivo na branch padrão do remoto`;
+export const avisoSemRemoto = (comando) => `${REF_ORIGIN_HEAD} ausente e o repositório não tem o remoto origin: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; adicione o remoto (git remote add origin <url>) e rode: ${comando}`;
+export const NAO_CONFERIDO_GIT = 'não conferido: o git não leu as refs de origem';
+export const NAO_CONFERIDO_SEM_FERRAMENTA = 'não conferido: ferramenta de refs ausente nesta cópia';
+export const NAO_CONFERIDO_FERRAMENTA_FALHOU = 'não conferido: a ferramenta de refs não carregou';
 
-/** Ausente ⇒ o que fica desligado e `loop.mjs refs preparar`; ref sem a config ⇒ outro texto, sem o comando que não repara; git que falha ⇒ não conferido. */
-function detectarRefsDeOrigem(ix) {
-  const existe = refExiste(ix.root, REF_ORIGIN_HEAD);
-  if (existe === 'erro') return { found: true, evidence: 'não conferido: o git não respondeu sobre as refs de origem' };
-  if (existe === 'nao') {
-    if (refsDoLoop === null) return { found: true, evidence: 'não conferido: ferramenta de refs ausente nesta cópia' };
-    return { found: false, evidence: refsDoLoop.avisoSemOriginHead(refsDoLoop.comandoRefsPreparar()) };
+/** O repositório tem o remoto `origin`? `true`/`false`, ou `null` se o git não respondeu (travou ou falhou). Prazo curto, sem GIT_DIR e afins herdados (como a leitura da ref). */
+function temRemotoOrigin(root) {
+  try {
+    return execFileSync('git', ['remote'], { cwd: root, env: envGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).split('\n').includes('origin');
+  } catch {
+    return null;
   }
-  return lerConfigOrigin(ix.root).motivo === MOTIVO_SEM_CONFIG_NA_ORIGEM ? { found: false, evidence: AVISO_SEM_CONFIG_NA_ORIGEM } : { found: true, evidence: 'presente' };
+}
+
+/**
+ * Uma leitura só, `lerConfigOrigin` (lib/config.mjs, fonte única), e uma saída para cada motivo dela: ref ausente (com o remoto: o comando que repara; sem ele: o remoto
+ * que falta), arquivo ausente na ref, config inválida na ref. Motivo que o git não leu, e qualquer motivo desconhecido, é "não conferido": nunca "presente".
+ */
+function detectarRefsDeOrigem(ix) {
+  const o = lerConfigOrigin(ix.root);
+  if (o.fonte === 'origin') return { found: true, evidence: 'presente' };
+  if (o.motivo === MOTIVO_SEM_ORIGEM) {
+    if (refsDoLoop === null) return { found: true, evidence: NAO_CONFERIDO_SEM_FERRAMENTA };
+    if (refsDoLoop === false) return { found: true, evidence: NAO_CONFERIDO_FERRAMENTA_FALHOU };
+    const comando = refsDoLoop.comandoRefsPreparar();
+    return { found: false, evidence: temRemotoOrigin(ix.root) === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };
+  }
+  if (o.motivo === MOTIVO_SEM_CONFIG_NA_ORIGEM) return { found: false, evidence: AVISO_SEM_CONFIG_NA_ORIGEM };
+  if (o.invalida === true && typeof o.motivo === 'string' && o.motivo.startsWith(PREFIXO_CONFIG_INVALIDA)) return { found: false, evidence: AVISO_CONFIG_INVALIDA_NA_ORIGEM };
+  return { found: true, evidence: NAO_CONFERIDO_GIT };
 }
 
 /** Quantas outras instalações o item lista na evidência. */
