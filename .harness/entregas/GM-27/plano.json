@@ -1,0 +1,832 @@
+{
+ "entrega": "GM-27",
+ "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+ "tasks": [
+  {
+   "id": "T1",
+   "titulo": "Guarda: lista fechada por papel",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/guarda.ts",
+    "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "plugins/gabarito-mestre/gates/src/aneis.ts",
+    "plugins/gabarito-mestre/gates/dist/aneis.js",
+    "plugins/gabarito-mestre/gates/test/guarda-sombra.test.mjs",
+    "plugins/gabarito-mestre/gates/test/guarda-vaga.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-contexto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
+    "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
+    "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t1.json"
+   ],
+   "reqs": [
+    "REQ-SEG-1"
+   ],
+   "descricao": "A guarda nega a subagent todo comando dos scripts de estado que não esteja na lista do papel dele; leitura por lista fechada passa; abrir outro claude para retomar é negado a subagent e perguntado ao orquestrador.",
+   "aceite": [
+    "Um caso por comando e por papel, pelo dist/guarda.js real, com caminho absoluto, cd, interpretador e Monitor.",
+    "sombra.mjs registrar negado a todo subagent.",
+    "Ler, conferir sintaxe e pôr no git os scripts passa pela lista fechada de leitura, com 2 arquivos no mesmo comando; fora dela é execução.",
+    "A leitura olha o pipeline que cita o script; com redirecionamento para arquivo, substituição ou grupo, o comando inteiro. Todo caso da decisão q1 está no corpus.",
+    "segmentar devolve o mesmo de hoje.",
+    "Implementador grava mutações só de dentro da worktree da própria task; um caso de corpus por papel, com caminho absoluto, cd e interpretador.",
+    "Comando inventado nasce negado.",
+    "Toda forma que a 2.7.2 nega segue negada, salvo as 3 formas de citação, um caso cada.",
+    "Papel só com o prefixo do plugin; sem prefixo, desconhecido ou ausente, só leitura.",
+    "aprendizados --exportar negado a subagent."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-comandos.test.mjs test/guarda-sombra.test.mjs test/guarda-vaga.test.mjs test/loop-contexto.test.mjs test/costura-camadas.test.mjs test/autonomia-tabela.test.ts test/autonomia-guarda.test.ts test/corpus-guarda.test.ts test/git-leitores.test.mjs test/anel-worktree.test.mjs test/fumaca-loop.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t1.json"
+  },
+  {
+   "id": "T2",
+   "titulo": "Guarda: flag antes e leitura de remoto",
+   "deps": [
+    "T1"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+    "plugins/gabarito-mestre/gates/dist/classificar-alvo.js",
+    "plugins/gabarito-mestre/gates/src/aneis.ts",
+    "plugins/gabarito-mestre/gates/dist/aneis.js",
+    "plugins/gabarito-mestre/gates/test/classificar-publicar.test.ts",
+    "plugins/gabarito-mestre/gates/test/autonomia-tabela.test.ts",
+    "plugins/gabarito-mestre/gates/test/autonomia-guarda.test.ts",
+    "plugins/gabarito-mestre/gates/test/corpus-guarda.test.ts",
+    "plugins/gabarito-mestre/hooks/test/corpus/guarda-integridade.jsonl",
+    "plugins/gabarito-mestre/hooks/test/corpus/guarda-bash.jsonl",
+    "plugins/gabarito-mestre/hooks/test/guarda-corpus-e2e.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t2.json"
+   ],
+   "reqs": [
+    "REQ-SEG-1",
+    "REQ-GRD-1"
+   ],
+   "descricao": "O subcomando de vercel e gh é achado com flag antes dele, e a leitura de remoto do git deixa de perguntar.",
+   "aceite": [
+    "vercel --scope t promote x e gh -R o/r pr merge 1 recebem o mesmo veredito da forma sem a flag.",
+    "git remote, remote -v e remote get-url passam nos 2 papéis; add, set-url, remove, set-head e fetch por caminho não.",
+    "A mensagem da pergunta cita o comando do CLI que resolve."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/classificar-publicar.test.ts test/autonomia-tabela.test.ts test/autonomia-guarda.test.ts test/corpus-guarda.test.ts ../hooks/test/guarda-corpus-e2e.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t2.json"
+  },
+  {
+   "id": "T3",
+   "titulo": "Posse nos comandos do dono",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+    "plugins/gabarito-mestre/gates/scripts/emenda-dono.mjs",
+    "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+    "plugins/gabarito-mestre/gates/test/responder.test.mjs",
+    "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/aprovar-spec.test.mjs",
+    "plugins/gabarito-mestre/gates/test/emenda-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t3.json"
+   ],
+   "reqs": [
+    "REQ-SEG-1"
+   ],
+   "descricao": "Os 5 hooks de comando humano recusam, antes de ler o repositório, a sessão de vaga sem posse.",
+   "aceite": [
+    "Cópia com token e sem posse: block, diário com os mesmos bytes, nos 5 hooks.",
+    "Sem token e na dona, nada muda."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/responder.test.mjs test/comando-dono.test.mjs test/aprovar-spec.test.mjs test/emenda-dono.test.mjs test/liberar-teto.test.mjs test/fumaca-e3.test.mjs test/fumaca-e4.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/fumaca-loop.test.mjs test/sessao-recusada.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t3.json"
+  },
+  {
+   "id": "T4",
+   "titulo": "Contratos da 2.8.0: eventos",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/tipos.ts",
+    "plugins/gabarito-mestre/gates/src/formas.ts",
+    "plugins/gabarito-mestre/gates/dist/formas.js",
+    "plugins/gabarito-mestre/gates/src/origem.ts",
+    "plugins/gabarito-mestre/gates/dist/origem.js",
+    "plugins/gabarito-mestre/gates/src/pouso.ts",
+    "plugins/gabarito-mestre/gates/dist/pouso.js",
+    "plugins/gabarito-mestre/gates/test/formas.test.ts",
+    "plugins/gabarito-mestre/gates/test/origem.test.ts",
+    "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+    "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-lng.test.ts",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm31.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm31/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t4.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-ESP-1",
+    "REQ-GAT-1",
+    "REQ-GRD-3",
+    "REQ-GRD-5"
+   ],
+   "descricao": "Tipos, formas e origem dos eventos novos e o campo dono da task.iniciada.",
+   "aceite": [
+    "Cada tipo novo tem caso de campo ausente, extra e fora do limite.",
+    "Nenhum evento novo conta como progresso.",
+    "task.iniciada antiga segue válida."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/formas.test.ts test/origem.test.ts test/pouso.test.ts test/perguntas.test.ts test/painel.test.ts test/painel-lng.test.ts test/fumaca-gm31.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t4.json"
+  },
+  {
+   "id": "T36",
+   "titulo": "Ações novas e o texto da skill",
+   "deps": [
+    "T4"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/tipos.ts",
+    "plugins/gabarito-mestre/gates/src/fila.ts",
+    "plugins/gabarito-mestre/gates/dist/fila.js",
+    "plugins/gabarito-mestre/gates/test/fila.test.ts",
+    "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skill-loop-gm15.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t36.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-ESP-1"
+   ],
+   "descricao": "AcaoLoop ganha continuar e assumir, esperar ganha dois motivos, e a skill ensina cada um com o comando.",
+   "aceite": [
+    "Com item na fila, continuar e assumir vão em junto, como retomar.",
+    "A skill ensina toda ação do núcleo sem passar de 80 linhas e 20.945 bytes.",
+    "O texto cortado da skill está em fila-e-vaga.md."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t36.json"
+  },
+  {
+   "id": "T5",
+   "titulo": "CLI: ligação e refs preparar",
+   "deps": [
+    "T3",
+    "T4"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-refs.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-refs.test.mjs",
+    "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-vaga-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/abrir-workspaces.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t5.json"
+   ],
+   "reqs": [
+    "REQ-SEG-2"
+   ],
+   "descricao": "O loop.mjs passa a despachar os comandos novos para módulos próprios; refs preparar cria só a ref de origem que falta, e abrir acusa a falta.",
+   "aceite": [
+    "Sem origin/HEAD, abrir avisa com o comando exato; refs preparar cria e a 2ª vez não muda nada.",
+    "Ref existente nunca é movida.",
+    "Módulo ainda vazio responde nao_implementado, rc 1, sem gravar."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-refs.test.mjs test/comando-dono.test.mjs test/loop-cli-5.test.mjs test/loop-vaga-cli.test.mjs test/abrir-workspaces.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t5.json"
+  },
+  {
+   "id": "T6",
+   "titulo": "Refs ausentes: cartão e doctor",
+   "deps": [
+    "T5",
+    "T36"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+    "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-camada-guarda.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-autonomia.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t6.json"
+   ],
+   "reqs": [
+    "REQ-SEG-2"
+   ],
+   "descricao": "Cartão e doctor dizem que a ref de origem falta, o que fica desligado e o comando que repara.",
+   "aceite": [
+    "Sem origin/HEAD: 1 linha no cartão e 1 item no doctor, com refs preparar.",
+    "Com a ref, nenhum texto novo."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/cartao-sessao.test.mjs test/harness-doctor-camada-guarda.test.mjs test/harness-doctor-autonomia.test.mjs test/sessao-recusada.test.mjs test/harness-doctor-loop.test.mjs test/harness-doctor-110.test.mjs test/harness-doctor-nivel.test.mjs test/harness-doctor-aviso-update.test.mjs test/harness-doctor-fluxo.test.mjs test/cartao-aviso-update.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t6.json"
+  },
+  {
+   "id": "T7",
+   "titulo": "Núcleo: dona da task e espera",
+   "deps": [
+    "T36"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/loop.ts",
+    "plugins/gabarito-mestre/gates/dist/loop.js",
+    "plugins/gabarito-mestre/gates/test/loop.test.ts",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t7.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-DNO-2",
+    "REQ-ESP-1"
+   ],
+   "descricao": "proximaAcao recebe a situação da dona de cada task e as esperas declaradas e devolve continuar, assumir, esperar dono_vivo ou esperar declarada; sem o sinal, age como hoje.",
+   "aceite": [
+    "Dona viva em outra sessão: esperar dono_vivo, nunca retomar nem parar.",
+    "Executor orquestrador só é órfão com a dona morta.",
+    "Evento antigo, sem dono: assumir.",
+    "Com várias tasks em voo, a alheia nunca esconde a minha, nas duas ordens.",
+    "Duas esperas valem juntas, cada uma na sua task.",
+    "Sem o sinal, os casos atuais passam sem mudar.",
+    "No limite de contexto, task de outra dona viva não impede o pouso; a do executor orquestrador, sim."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t7.json"
+  },
+  {
+   "id": "T8",
+   "titulo": "CLI: iniciar grava a dona",
+   "deps": [
+    "T1",
+    "T5",
+    "T36"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/_loop-cli-helpers.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-2.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+    "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/serial-com-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes-fora-harness.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm14/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e3/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e4/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-contexto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/anel-worktree.test.mjs",
+    "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/avaliar-e3.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/avaliar-e4.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/avaliar-e5.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/semear-teto.sh",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t8.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-DNO-2"
+   ],
+   "descricao": "iniciar exige sessão e grava dono na task.iniciada; nenhuma recusa nova e nenhuma mudança no proxima. O resto são fixtures.",
+   "aceite": [
+    "task.iniciada traz sessao, pid, inicio e o hash da conta, lidos do comando real.",
+    "Sem sessão: sessao_ausente e nada gravado.",
+    "O teste_afetado passa com e sem CLAUDE_CODE_SESSION_ID no ambiente.",
+    "Processo ilegível: pid e inicio nulos juntos.",
+    "iniciar chama o ponto de aviso de loop-dono.mjs, vazio nesta task.",
+    "A entrega não parece publicada por causa da sessão."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-dono.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/mutacoes-fora-harness.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e4.test.mjs test/fumaca-e5.test.mjs test/fumaca-loop.test.mjs test/loop-contexto.test.mjs test/anel-worktree.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-fila.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/costura-mod-contexto.test.mjs test/painel-medir.test.mjs && env -u CLAUDE_CODE_SESSION_ID node --experimental-strip-types --test test/loop-dono.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/mutacoes-fora-harness.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e4.test.mjs test/fumaca-e5.test.mjs test/fumaca-loop.test.mjs test/loop-contexto.test.mjs test/anel-worktree.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-fila.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/costura-mod-contexto.test.mjs test/painel-medir.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t8.json"
+  },
+  {
+   "id": "T38",
+   "titulo": "Leitura única de processos e sessões",
+   "deps": [
+    "T1",
+    "T5"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/vaga.ts",
+    "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+    "plugins/gabarito-mestre/gates/test/agentes-claude.test.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "plugins/gabarito-mestre/gates/test/vaga.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-vaga-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/guarda-vaga.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t38.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1"
+   ],
+   "descricao": "Um ps só dá a tabela de processos, e lib/agentes.mjs lê claude agents por conta, sem descartar sessão sem id.",
+   "aceite": [
+    "1 ps por leitura, para qualquer número de donas.",
+    "Sessão de terminal, sem id, aparece e casa por pid ou sessionId.",
+    "Conta ilegível é dita por conta, nunca lista vazia.",
+    "iTermServer-3.7.7 não é tomado por claude.",
+    "Com ps -p travado e ps -A respondendo, a guarda aceita a dona e nega a cópia."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/agentes-claude.test.mjs test/vaga.test.mjs test/loop-vaga-cli.test.mjs test/guarda-vaga.test.mjs test/sessao-recusada.test.mjs test/cartao-sessao.test.mjs test/costura-camadas.test.mjs test/fumaca-gm31.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t38.json"
+  },
+  {
+   "id": "T33",
+   "titulo": "CLI: assumir e recusas da dona",
+   "deps": [
+    "T7",
+    "T8",
+    "T38"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-aprendizado.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-contexto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-fila.test.mjs",
+    "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/_loop-cli-helpers.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-2.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+    "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/serial-com-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/stop-fila.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fixtures/gm27/ps-ilegivel/ps",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t33.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-DNO-2"
+   ],
+   "descricao": "proxima recebe a situação das donas; comando sobre task em voo de outra dona viva recusa dono_vivo; assumir exige prova de morte.",
+   "aceite": [
+    "T1 em voo da sessão A viva e proxima na B: 0 eventos e esperar dono_vivo.",
+    "T1 concluída por A viva: B recebe o revisor no proxima e o iniciar aceita.",
+    "A morta: retomar, e a dona nova é B.",
+    "Outra conta, conta não consultável ou sessão sem id viva: assumir recusa.",
+    "Dona depois de /clear: continuar com o ponteiro.",
+    "O teste_afetado passa também com a dona ilegível, como na CI."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-dono.test.mjs test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/painel-medir.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/sessao-recusada.test.mjs test/loop-vaga-cli.test.mjs test/painel-pouso.test.mjs && env -u CLAUDE_CODE_SESSION_ID PATH=\"$PWD/test/fixtures/gm27/ps-ilegivel:$PATH\" node --experimental-strip-types --test test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/painel-pouso.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t33.json"
+  },
+  {
+   "id": "T35",
+   "titulo": "Painel recebe a dona",
+   "deps": [
+    "T33"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/painel.ts",
+    "plugins/gabarito-mestre/gates/dist/painel.js",
+    "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "plugins/gabarito-mestre/gates/test/painel.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/painel-costura.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t35.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-DNO-2"
+   ],
+   "descricao": "O painel passa donos e agora ao núcleo, como proxima, Stop e mod.",
+   "aceite": [
+    "Task de dona viva ou do executor orquestrador, com a retomada gasta e 31 min: sem trava nao_conseguiu.",
+    "Leitura que falha: sem trava e com aviso."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-cli.test.mjs test/painel-costura.test.mjs test/painel-golden.test.ts test/painel-pouso.test.mjs test/fumaca-e4.test.mjs test/fumaca-gm14.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t35.json"
+  },
+  {
+   "id": "T9",
+   "titulo": "Stop só age pela dona",
+   "deps": [
+    "T33"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/stop.ts",
+    "plugins/gabarito-mestre/gates/dist/stop.js",
+    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/stop-fila.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t9.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-DNO-2"
+   ],
+   "descricao": "O Stop só avisa, sem block, sem contar e sem gravar nada, quando há task em voo de outra dona viva e nenhuma é minha, mesmo com ação livre.",
+   "aceite": [
+    "4 Stops de uma sessão auxiliar, com T2 livre: diário, contador e estado da fila com os mesmos bytes.",
+    "Sem nada em voo, o mesmo block e o mesmo contador de hoje.",
+    "1 ps por Stop."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/stop-loop.test.mjs test/stop-fila.test.mjs test/fumaca-loop.test.mjs test/sessao-recusada.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/serial-com-cli.test.mjs test/liberar-teto.test.mjs test/aceite-gm15.test.mjs test/entrega-encerrada-cli.test.mjs test/costura-camadas.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t9.json"
+  },
+  {
+   "id": "T10",
+   "titulo": "Mod só age pela dona",
+   "deps": [
+    "T33"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+    "plugins/gabarito-mestre/gates/src/pouso.ts",
+    "plugins/gabarito-mestre/gates/dist/pouso.js",
+    "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+    "plugins/gabarito-mestre/gates/test/costura-mod-contexto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t10.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1",
+    "REQ-DNO-2"
+   ],
+   "descricao": "A ponte devolve a situação da dona de cada task em voo; recuperarOrfas, desfazerNegados e recomecarLoop só gravam pela dona.",
+   "aceite": [
+    "Mod de sessão que não é dona, com task em voo: 0 task.reaberta e 0 loop.parar em 4 turnos.",
+    "Executor orquestrador não vira nao_conseguiu.",
+    "Ponte que falha não reabre."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/pouso.test.ts test/costura-mod-contexto.test.mjs test/fumaca-loop.test.mjs test/painel-pouso.test.mjs test/avisos-cli.test.mjs test/loop-cli-5.test.mjs test/sessao-recusada.test.mjs test/conversa-pontos.test.mjs test/fumaca-pouso.test.mjs test/painel-costura.test.mjs test/costura-camadas.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t10.json"
+  },
+  {
+   "id": "T11",
+   "titulo": "Gate: recurso restaurado",
+   "deps": [
+    "T5"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "plugins/gabarito-mestre/gates/lib/suites.mjs",
+    "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-task.test.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-restauro.test.mjs",
+    "plugins/gabarito-mestre/gates/test/lib.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t11.json"
+   ],
+   "reqs": [
+    "REQ-GAT-1"
+   ],
+   "descricao": "aplicarMutacao nasce exigindo o basal e classifica em 4 resultados. O gate restaura o recurso depois de cada mutação, marca o que não voltou como sujo na pasta de estado da máquina e restaura antes de medir; recurso limpar confere e tira a marca.",
+   "aceite": [
+    "Sem basal, ou com basal vermelho: basal_vermelho e a mutação não é aplicada.",
+    "Marca de gate vivo de outro processo não é restaurada nem tirada: recurso_em_uso.",
+    "Mutação viva num recurso: 0 depois do gate, também com teste que falha ou lança.",
+    "Restauro que falha: REPROVADO e recurso sujo, visto por outro clone.",
+    "Marca de outro projeto com o mesmo nome de recurso não vale.",
+    "recurso limpar só tira a marca com a conferência verde."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/gate-task.test.mjs test/gate-restauro.test.mjs test/lib.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/comando-dono.test.mjs test/loop-cli-5.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t11.json"
+  },
+  {
+   "id": "T12",
+   "titulo": "Plano: restauro e título conferidos",
+   "deps": [
+    "T11"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/plano.ts",
+    "plugins/gabarito-mestre/gates/dist/plano.js",
+    "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+    "plugins/gabarito-mestre/gates/test/plano.test.ts",
+    "plugins/gabarito-mestre/gates/test/plano-executavel.test.mjs",
+    "plugins/gabarito-mestre/reference/fluxo.md",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t12.json"
+   ],
+   "reqs": [
+    "REQ-GAT-1",
+    "REQ-MIU-1"
+   ],
+   "descricao": "plano-executavel chama validarPlano e recusa mutação em arquivo de banco sem restauro; a task aceita recursos.",
+   "aceite": [
+    "Título com 41 colunas recusado pelo plano-executavel com a mensagem do painel.",
+    "Arquivo que casa gates.restaurar sem comando, ou declarado de banco e sem restauro: recusa antes do abrir."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/plano.test.ts test/plano-executavel.test.mjs test/harness-doctor-loop.test.mjs test/onboarding.test.mjs test/skills-shell.test.mjs && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t12.json"
+  },
+  {
+   "id": "T13",
+   "titulo": "Gate: contagem e suíte guardada",
+   "deps": [
+    "T11"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-task.test.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-contagem.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fixtures/gm27/saidas.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t13.json"
+   ],
+   "reqs": [
+    "REQ-GAT-2"
+   ],
+   "descricao": "O gate conta Playwright e prefixo de monorepo, soma a cadeia e reaproveita suíte verde só quando ela declara recursos vazio.",
+   "aceite": [
+    "As 30 amostras da S5 com o resultado esperado por forma.",
+    "Playwright com falha reprova pela contagem.",
+    "Suíte sem recursos declarados roda sempre.",
+    "Dependência ou arquivo ignorado trocado: roda de novo.",
+    "Arquivo ignorado que a própria suíte escreveu não muda a chave dela."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/gate-task.test.mjs test/gate-contagem.test.mjs test/integrar-contagem-vitest.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t13.json"
+  },
+  {
+   "id": "T14",
+   "titulo": "Integrar com merge e mutações",
+   "deps": [
+    "T33",
+    "T13"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-integrar.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-2.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-fila.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes-fora-harness.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e3/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-task.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t14.json"
+   ],
+   "reqs": [
+    "REQ-GAT-3",
+    "REQ-GAT-4"
+   ],
+   "descricao": "integrar não faz rebase com a base ancestral, preserva merge quando precisa, compara o merge com o automático e recusa arquivo de mutações que divergiu da base.",
+   "aceite": [
+    "A T6 do PBI-4 reproduzida até task.integrada.",
+    "Commit fora do escopo ao lado do merge reprova.",
+    "Conflito resolvido só com um lado aparece ao revisor ou reprova.",
+    "iniciar revisor traz as mutações acrescentadas pelo CLI.",
+    "mutacoes_divergentes lista as que faltam ou mudaram e diz a saída: trazer a base, concluir e revisar de novo.",
+    "Base com 8 mutações e task com 5: recusa; task com 8 e base com 5 antigas: integra com 8; task que trouxe as 8 e acrescentou 1: integra com 9.",
+    "Arquivo de mutações fora do escopo da task: sem recusa, vale a árvore principal."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-integrar.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-fila.test.mjs test/mutacoes-fora-harness.test.mjs test/fumaca-e3.test.mjs test/gate-task.test.mjs test/integrar-contagem-vitest.test.mjs test/fumaca-e4.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/anel-worktree.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t14.json"
+  },
+  {
+   "id": "T15",
+   "titulo": "Mutar e gravar mutações pelo CLI",
+   "deps": [
+    "T1",
+    "T14"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-mutacoes.test.mjs",
+    "plugins/gabarito-mestre/agents/gabarito-revisor.md",
+    "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+    "plugins/gabarito-mestre/reference/prompts.md",
+    "plugins/gabarito-mestre/skills/gabarito-review/SKILL.md",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t15.json"
+   ],
+   "reqs": [
+    "REQ-GRD-4",
+    "REQ-GRD-5"
+   ],
+   "descricao": "mutar roda a mutação num espelho descartável com o código do gate; mutacoes grava o arquivo de mutações da task, só criando ou acrescentando.",
+   "aceite": [
+    "Teste que já falha sem a mutação, ou sem dependências: basal_vermelho, nunca morta.",
+    "Arquivo protegido mutado sem pergunta e worktree com os mesmos bytes.",
+    "mutacoes cria, acrescenta e grava evento; remover, ou mesmo nome com conteúdo diferente, recusa.",
+    "Caminho resolvido: link simbólico que sai da raiz recusa, sem gravar.",
+    "Implementador só na própria task não concluída; revisor negado."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-mutacoes.test.mjs test/guarda-comandos.test.mjs test/package.test.mjs test/skills-shell.test.mjs test/comando-dono.test.mjs test/loop-cli-5.test.mjs && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t15.json"
+  },
+  {
+   "id": "T16",
+   "titulo": "Pausa pelo CLI",
+   "deps": [
+    "T1",
+    "T10"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+    "plugins/gabarito-mestre/gates/lib/pausa.mjs",
+    "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+    "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+    "plugins/gabarito-mestre/hooks/hooks.json",
+    "plugins/gabarito-mestre/hooks/test/hooks-json.test.mjs",
+    "plugins/gabarito-mestre/commands/gabarito.md",
+    "plugins/gabarito-mestre/gates/src/guarda.ts",
+    "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+    "plugins/gabarito-mestre/gates/test/pausa.test.mjs",
+    "plugins/gabarito-mestre/gates/test/pausa-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/kill-switch.test.mjs",
+    "plugins/gabarito-mestre/gates/test/package.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t16.json"
+   ],
+   "reqs": [
+    "REQ-GRD-3",
+    "REQ-SEG-1"
+   ],
+   "descricao": "pausa.mjs pausar e retomar gravam motivo e autor orquestrador; o dono pausa pelo mod ou por hook de prompt; na pausa do orquestrador a Sombra roda.",
+   "aceite": [
+    "O CLI não desfaz pausa do dono, sem autor, ilegível ou antiga.",
+    "Pausa do dono barra tudo; na do orquestrador a Sombra abre e lê o brief.",
+    "retomar por hook recusa sessão -p."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/pausa.test.mjs test/pausa-dono.test.mjs test/kill-switch.test.mjs test/package.test.mjs test/guarda-comandos.test.mjs ../hooks/test/hooks-json.test.mjs test/skills-shell.test.mjs test/guarda-sombra.test.mjs test/guarda-vaga.test.mjs test/comando-dono.test.mjs test/emenda-dono.test.mjs test/liberar-teto.test.mjs test/responder.test.mjs test/aprovar-spec.test.mjs test/autonomia-processo.test.mjs test/guarda-adaptador-excecao.test.mjs test/fumaca-loop.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t16.json"
+  },
+  {
+   "id": "T17",
+   "titulo": "Espera declarada: CLI e Stop",
+   "deps": [
+    "T5",
+    "T9"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-espera.test.mjs",
+    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t17.json"
+   ],
+   "reqs": [
+    "REQ-ESP-1"
+   ],
+   "descricao": "loop.mjs esperar grava a espera com motivo e prazo de até 4 h; cada uma vale pela sua chave, vence sozinha, e o motivo renova 2 vezes na entrega.",
+   "aceite": [
+    "5 Stops com espera vigente: 0 loop.parar.",
+    "3ª renovação do mesmo motivo, em qualquer task ou ref, recusa e indica a Sombra; com a decisão dela, aceita 1 e grava renovacao 2 com decisao.",
+    "Espera de uma task não cala o Stop sobre as outras.",
+    "Vencida, o Stop volta a cobrar."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-espera.test.mjs test/stop-loop.test.mjs test/comando-dono.test.mjs test/loop-cli-5.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t17.json"
+  },
+  {
+   "id": "T18",
+   "titulo": "Painel: PAUSADO e AGUARDANDO",
+   "deps": [
+    "T16",
+    "T17",
+    "T35"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/painel.ts",
+    "plugins/gabarito-mestre/gates/dist/painel.js",
+    "plugins/gabarito-mestre/gates/src/painel-texto.ts",
+    "plugins/gabarito-mestre/gates/dist/painel-texto.js",
+    "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+    "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+    "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "plugins/gabarito-mestre/gates/test/painel.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-texto.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-esquadrao.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-blocos.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t18.json"
+   ],
+   "reqs": [
+    "REQ-GRD-3",
+    "REQ-ESP-1"
+   ],
+   "descricao": "O painel distingue PAUSADO, AGUARDANDO e PAROU, com quem pausou, o motivo e o prazo.",
+   "aceite": [
+    "Pausado nunca aparece como PAROU.",
+    "Espera vigente mostra motivo e hora; vencida some.",
+    "Sem pausa nem espera, os goldens não mudam."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-texto.test.ts test/painel-esquadrao.test.ts test/painel-blocos.test.ts test/painel-cli.test.mjs test/painel-golden.test.ts test/painel-executivo.test.ts test/painel-costura.test.mjs test/fumaca-e4.test.mjs test/fumaca-gm14.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t18.json"
+  },
+  {
+   "id": "T39",
+   "titulo": "Dona ilegível: o dono confirma",
+   "deps": [
+    "T3",
+    "T14",
+    "T18"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/fila.ts",
+    "plugins/gabarito-mestre/gates/dist/fila.js",
+    "plugins/gabarito-mestre/gates/src/depende.ts",
+    "plugins/gabarito-mestre/gates/dist/depende.js",
+    "plugins/gabarito-mestre/gates/src/painel.ts",
+    "plugins/gabarito-mestre/gates/dist/painel.js",
+    "plugins/gabarito-mestre/gates/src/tipos.ts",
+    "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "plugins/gabarito-mestre/gates/test/painel.test.ts",
+    "plugins/gabarito-mestre/skills/liberar/SKILL.md",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+    "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+    "plugins/gabarito-mestre/gates/test/fila.test.ts",
+    "plugins/gabarito-mestre/gates/test/depende.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop-fila.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t39.json"
+   ],
+   "reqs": [
+    "REQ-DNO-1"
+   ],
+   "descricao": "Task em voo com a dona gravada sem processo legível vira item do dono em só você decide, e o liberar digitado pelo dono a solta.",
+   "aceite": [
+    "Item com task, sessão, idade, as 2 opções e a recomendação, também com outra task livre.",
+    "painel.mjs estado mostra o item a outra sessão e não o mostra à dona.",
+    "Some depois de liberar e quando a dona volta e age.",
+    "liberar recusa dona com pid gravado, viva ou ilegível.",
+    "Subagent, CLI e ordem com --vaga não confirmam pelo dono; sessão -p recusa, e sem ler o argumento do processo também.",
+    "Volta ao destino da retomada, com a rodada mantida, nos 3 estados em voo.",
+    "Não grava loop.parar."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fila.test.ts test/depende.test.ts test/loop-fila.test.mjs test/loop-dono.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/costura-camadas.test.mjs test/painel.test.ts test/painel-golden.test.ts test/painel-medir.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/skills-shell.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/comando-dono.test.mjs && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t39.json"
+  },
+  {
+   "id": "T19",
+   "titulo": "Skill, versão 2.8.0, costura e fumaça",
+   "deps": [
+    "T2",
+    "T3",
+    "T6",
+    "T12",
+    "T15",
+    "T18",
+    "T39"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "plugins/gabarito-mestre/reference/adocao.md",
+    "plugins/gabarito-mestre/reference/AGENTS.md",
+    "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+    "plugins/gabarito-mestre/gates/package.json",
+    "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/backlog.md",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skill-loop-gm15.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/package.test.mjs",
+    "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm27.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm27/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json"
+   ],
+   "reqs": [
+    "REQ-SEG-1",
+    "REQ-SEG-2",
+    "REQ-DNO-1",
+    "REQ-GAT-1",
+    "REQ-GRD-3",
+    "REQ-ESP-1"
+   ],
+   "descricao": "Texto da skill, CHANGELOG, versão 2.8.0, prova de que as camadas concordam sobre a dona e a fumaça sem LLM.",
+   "aceite": [
+    "proxima, Stop, mod e painel concordam sobre a dona no mesmo diário.",
+    "Nenhum módulo loop-* responde nao_implementado.",
+    "Diário novo lido sem os tipos novos dá o mesmo estado."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm27.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json"
+  }
+ ]
+}
