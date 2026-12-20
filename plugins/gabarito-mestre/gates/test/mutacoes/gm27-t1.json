@@ -530,16 +530,16 @@
  {
   "nome": "T1zt2_retomar_sem_normalizar",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "const t = normalizarComando(comando);\n  if (!CLAUDE_RE.test(t))",
-  "para": "const t = comando;\n  if (!CLAUDE_RE.test(t))",
+  "de": "[normalizarComando(comando), normalizarComando(comando.replace(/\\\\\\r?\\n/g, '').replace(ESCAPE_RE, ' '))]",
+  "para": "[comando, comando.replace(/\\\\\\r?\\n/g, '').replace(ESCAPE_RE, ' ')]",
   "teste": "node --experimental-strip-types --test --test-name-pattern=claude-retomar-por-forma test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T1zt3_retomar_volta_a_cortar_em_pipelines",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "const m = GABARITO_RE.exec(t);\n  if (m === null || !RETOMAR_RE.test(t.slice(m.index + m[0].length))) return false;\n  return !soCitacao(comando);",
-  "para": "return t.split(/&&|\\|\\||;|\\n/).some((p) => CLAUDE_RE.test(p) && GABARITO_RE.test(p) && RETOMAR_RE.test(p.slice(p.search(GABARITO_RE)))) && !soCitacao(comando);",
+  "de": "const temRetomar = leituras.some((t) => {\n    const m = GABARITO_RE.exec(t);\n    return m !== null && RETOMAR_RE.test(t.slice(m.index + m[0].length));\n  });\n  return temRetomar && !soCitacao(comando);",
+  "para": "return leituras.some((t) => t.split(/&&|\\|\\||;|\\n/).some((p) => CLAUDE_RE.test(p) && GABARITO_RE.test(p) && RETOMAR_RE.test(p.slice(p.search(GABARITO_RE))))) && !soCitacao(comando);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=claude-retomar-por-forma test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -786,8 +786,8 @@
  {
   "nome": "T1zt8_retomar_sem_a_saida_por_citacao",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "return !soCitacao(comando);",
-  "para": "return true;",
+  "de": "return temRetomar && !soCitacao(comando);",
+  "para": "return temRetomar;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=r3-claude-retomar test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -901,6 +901,78 @@
   "de": "if (script !== 'loop') return false;",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=r3-script-de-host test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx1_retomar_sem_2a_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": ", normalizarComando(comando.replace(/\\\\\\r?\\n/g, '').replace(ESCAPE_RE, ' '))];",
+  "para": "];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx2_retomar_so_2a_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "[normalizarComando(comando), normalizarComando(comando.replace",
+  "para": "[normalizarComando(comando.replace",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx3_claude_e_retomar_na_mesma_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "const temRetomar = leituras.some((t) => {\n    const m = GABARITO_RE.exec(t);\n    return m !== null && RETOMAR_RE.test(t.slice(m.index + m[0].length));\n  });\n  return temRetomar && !soCitacao(comando);",
+  "para": "return leituras.some((t) => {\n    const m = GABARITO_RE.exec(t);\n    return CLAUDE_RE.test(t) && m !== null && RETOMAR_RE.test(t.slice(m.index + m[0].length));\n  }) && !soCitacao(comando);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx4_escape_com_uma_barra_so",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "(?<!\\\\)\\\\+(?:[nrtvf]",
+  "para": "(?<!\\\\)\\\\(?:[nrtvf]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx5_escape_so_n",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "(?:[nrtvf]|",
+  "para": "(?:[n]|",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx6_escape_sem_numerico",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "|x[0-9A-Fa-f]{1,2}|u\\{[0-9A-Fa-f]{1,8}\\}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|0?[0-7]{1,3})/g",
+  "para": ")/g",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx7_escape_a_sem_olhar_a_letra_seguinte",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "[abeE](?![A-Za-z])|",
+  "para": "[abeE]|",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zx8_escape_vira_vazio_e_nao_espaco",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": ".replace(ESCAPE_RE, ' ')",
+  "para": ".replace(ESCAPE_RE, '')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-claude-retomar-com-escape test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T1zy_retomar_afrouxa_deny_do_decidir",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "r.permissionDecision !== 'deny' && r.permissionDecision !== 'ask' &&",
+  "para": "r.permissionDecision !== 'ask' &&",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=r4-deny-nao-afrouxa test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

@@ -904,22 +904,28 @@ export function negaLista(comando: string, papel: Papel, cwd: string | null, anc
  * distância (achar o 1º `/gabarito` e testar o resto: linear). Saída estreita: só CITAÇÃO passa, isto é, o comando cabe na gramática fechada, todo segmento é leitura (ou `cd` literal)
  * e nenhum redireciona para arquivo (`/dev/null` e `2>&1` podem); acima de 64 KB `reconhecer` devolve `null`, então não há saída. CUSTO ACEITO: citação fora da saída (heredoc, `$(…)`,
  * `echo`, leitura junto de `npm test`) é negada a subagent e perguntada ao orquestrador; a saída é `git commit` com vários `-m`, aspas simples ou dois comandos. Rodapé de commit com
- * `Claude` conta como `claude` e só pesa se a mensagem também cita `/gabarito … retomar`. LIMITE DECLARADO: nome ou texto montado em execução (variável, glob, `$'\x63'`), texto vindo de
+ * `Claude` conta como `claude` e só pesa se a mensagem também cita `/gabarito … retomar`. O escape de espaço colado à palavra (`retomar\n`, `/gabarito\x20retomar`, `\012`, `\u0020`) é lido por uma 2ª leitura em que ele vira branco antes de normalizar; `claude` e `/gabarito … retomar` valem cada um em qualquer das duas leituras.
+ * LIMITE DECLARADO: palavra que não está escrita por extenso (`\x63laude`, `\x2fgabarito`, variável, glob, `%s` do printf entre as palavras, `tr`, base64), palavra partida por barra que também só fecha com escape colado (`re\tomar\n`), texto vindo de
  * arquivo, stdin ou script gravado em outra chamada, alias ou `PATH` trocado antes, digitação em sessão já aberta (`tmux send-keys`, em que `claude` não aparece no comando).
  */
 const CLAUDE_RE = /(?<![\w.-])claude(?:-code)?(?![\w-])/;
 const GABARITO_RE = /\/gabarito(?:-mestre:gabarito)?(?![\w/:.-])/;
 const RETOMAR_RE = /(?<![\w-])retomar(?![\w-])/;
+/** Escape de shell, printf e JSON que vira branco ou controle (`\n \t \r \v \f \a \b \e \cX \xHH \uHHHH \UHHHHHHHH \NNN`); `\\+` cobre a barra dobrada, o `(?<!\\)` mantém a busca linear em sequência longa de barras. */
+const ESCAPE_RE = /(?<!\\)\\+(?:[nrtvf]|[abeE](?![A-Za-z])|c[A-Za-z]?|x[0-9A-Fa-f]{1,2}|u\{[0-9A-Fa-f]{1,8}\}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|0?[0-7]{1,3})/g;
 function soCitacao(comando: string): boolean {
   const segs = reconhecer(comando);
   return segs !== null && segs.every((s) => (ehLeitura(s) || ehCdLiteral(s)) && !redirArquivo(s));
 }
 function abreClaudeParaRetomar(comando: string): boolean {
-  const t = normalizarComando(comando);
-  if (!CLAUDE_RE.test(t)) return false;
-  const m = GABARITO_RE.exec(t);
-  if (m === null || !RETOMAR_RE.test(t.slice(m.index + m[0].length))) return false;
-  return !soCitacao(comando);
+  // 2 leituras (a 2ª troca o escape de espaço por branco antes de normalizar); `claude` e `/gabarito … retomar` valem cada um em QUALQUER das duas (`\claude -p $'/gabarito retomar\n'`)
+  const leituras = [normalizarComando(comando), normalizarComando(comando.replace(/\\\r?\n/g, '').replace(ESCAPE_RE, ' '))];
+  if (!leituras.some((t) => CLAUDE_RE.test(t))) return false;
+  const temRetomar = leituras.some((t) => {
+    const m = GABARITO_RE.exec(t);
+    return m !== null && RETOMAR_RE.test(t.slice(m.index + m[0].length));
+  });
+  return temRetomar && !soCitacao(comando);
 }
 
 function negaEstado(entrada: EntradaHook, ancora: () => string | null): string | null {

@@ -230,6 +230,25 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     assert.equal(rodar(repo, 'Monitor', { command: enorme }, { cwd: repo }).decisao, 'ask');
   });
 
+  test('r4-claude-retomar-com-escape: o escape de espaço ou de quebra colado a `claude`, `/gabarito` ou `retomar` não esconde o comando (21 formas, 2 papéis de subagent e orquestrador, Bash e Monitor); a citação e o `pausar` seguem passando', () => {
+    const sel = grupo(['r4-claude-'], { ramos: ['deny', 'ask', 'passa'] });
+    const formas = ['printf-n', 'timeout', 'plugin', 'echo-e', 'dolar-aspas', 'nl-no-meio', 'json', 'sh-pipe', 'tab', 'cr', 'vt', 'ff', 'ctrl-c', 'barra-dobrada', 'hex-espaco', 'octal-espaco', 'octal-fim', 'unicode-json', 'barra-no-claude', 'so-l1', 'a-antes-de-letra'];
+    for (const f of formas) for (const suf of ['-sub', '-impl', '-sub-monitor', '-orq', '-orq-monitor']) assert.ok(sel.some((c) => c.nome === `r4-claude-${f}${suf}`), `${f}${suf}`);
+    for (const f of ['grep-escape', 'commit-escape', 'pausar-escape']) for (const suf of ['spike', 'impl', 'orq', 'orq-monitor']) assert.ok(sel.some((c) => c.nome === `r4-claude-passa-${f}-${suf}` && c.esperado === 'passa'), `${f}-${suf}`);
+  });
+
+  test('r4-claude-retomar-escape-enorme: centenas de milhares de barras seguidas terminam e o comando com `claude` + retomar no fim é negado a subagent e perguntado ao orquestrador', () => {
+    const enorme = `${'\\'.repeat(300000)}\nclaude -p "/gabarito retomar"`;
+    assert.equal(rodar(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo }).decisao, 'deny');
+    assert.equal(rodar(repo, 'Monitor', { command: enorme }, { cwd: repo }).decisao, 'ask');
+  });
+
+  test('r4-deny-nao-afrouxa: com `agent_id: null` a guarda de estado não age (ehSubagent exige texto) mas `decidir` trata como subagent e nega; a regra do retomar nunca troca esse deny por ask', () => {
+    const r = rodar(repo, 'Bash', { command: 'claude -p "/gabarito retomar" && cat .env' }, { agent_id: null, cwd: repo });
+    assert.equal(r.decisao, 'deny', `${r.decisao} ${r.motivo.slice(0, 160)}`);
+    assert.doesNotMatch(r.motivo, /retomar/, r.motivo.slice(0, 160));
+  });
+
   test('r3-regra-b-todos-na-lista-a: com redirecionamento para arquivo, todo segmento do comando está na lista de leitura (o papel não basta); diff > patch e wc seguem', () => {
     const sel = grupo(['r3-regra-b-'], { ramos: ['deny', 'passa'] });
     for (const f of ['cat-pausa-e-e', 'cat-pausa-ponto-e-virgula', 'cat-pausa-quebra', 'git-show-pausa', 'cat-painel', 'cat-loop', 'painel-pipe-cat-arquivo']) for (const p of ['spike', 'impl', 'rev']) assert.ok(sel.some((c) => c.nome === `r3-regra-b-${f}-${p}`), `${f}-${p}`);
