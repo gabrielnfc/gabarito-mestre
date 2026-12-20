@@ -491,6 +491,19 @@ Por mutação: grava o arquivo, roda o teste; no `finally`, regrava o arquivo **
 
 **`<projeto>`** = 12 dígitos do sha256 do commit raiz da linha principal (`rev-list --first-parent`, o último). É igual em todo clone e não depende da URL, que num clone local é um caminho. Clone raso não tem o commit raiz ⇒ `projeto_ilegivel`, e o gate com recurso reprova indicando `git fetch --unshallow`. A pasta de estado é por usuário, não por projeto (V `vaga.ts:43-51`): sem isto, um projeto rodaria o restauro do outro. Comando de marca de outro projeto nunca é executado.
 
+**Regras fechadas na leitura prévia (emenda 13):**
+- Nome do recurso: o campo `recurso` da mutação ou, sem ele, o da entrada de `gates.restaurar` que casa com o arquivo. Mutação com `restaurar` e sem nenhum dos dois ⇒ reprova antes de mutar, pedindo o recurso. A T12 usa a mesma regra.
+- Comando da mutação e da config ao mesmo tempo: vale o da mutação.
+- Padrão de arquivo: caminho relativo à raiz com `*` (não passa de `/`) e `**`. Duas entradas que casam com recursos diferentes, ou o mesmo recurso com `conferir` diferentes ⇒ config torta, reprova com o motivo. Uma função só, em lib/restauro.mjs, que a T12 reusa.
+- Prazo do restauro e da conferência: 600 s, constante única em lib/restauro.mjs, igual ao padrão de comando de entrega (`TIMEOUT_PADRAO_S`, entrega.ts:33). Não medido; declarar no cabeçalho.
+- Arquivo original: a marca guarda o caminho relativo, a raiz do clone e o sha256 dos bytes originais, nunca o conteúdo. O comando roda na raiz do clone da marca se o arquivo lá tem esse sha256; senão na do gate atual, se lá tiver; senão conta como arquivo sumido. Nunca roda com bytes diferentes.
+- `<projeto>`: commit raiz a partir de HEAD, com `rev-parse --is-shallow-repository` antes.
+- Marca criada de forma exclusiva; só é retirada por quem a criou, por quem a restaurou ou por `recurso limpar`, e só se os bytes ainda são os lidos. Fica até a repetição final verde do recurso.
+- A conferência da marca vem antes da 1ª suíte, quando a suíte ou a task declara o recurso.
+- `recurso_em_uso`: `avaliar` lança, e o `integrar` de hoje dá `gate_erro`, sem merge, com `recurso_em_uso`, o recurso e o pid no texto, nunca o caminho do clone. A task segue aprovada.
+- `recurso limpar`: lê a config da raiz do checkout em que roda. Sem marca ⇒ recusa `sem_marca`, rc 1, nada roda nem grava. Com conferência verde, grava `recurso.limpo` e depois tira a marca. Marca de gate vivo ⇒ `recurso_em_uso`.
+- A T11 aceita `recursos` da task em `avaliar`; a T14, que já muda o loop.mjs, passa a entregá-lo no `integrar`.
+
 **Vermelho:** `sem-basal-nao-aplica`, `basal-vermelho-nao-aplica` (o arquivo não chega a mudar), `quatro-resultados`, `tempo-zero-segue-alerta-no-gate`, `gate-igual-sem-restaurar`. Com banco falso em arquivo: `marca-de-gate-vivo-nao-se-toca` (B não restaura, e a marca de A fica depois que A morre), `sujo-de-outro-projeto-nao-vale` (mesmo nome de recurso: 0 comandos do outro e a marca dele intacta), `projeto-igual-entre-clones`, `clone-raso-reprova-com-recurso`, `restaura-depois-de-cada-mutacao`, `restaura-quando-o-teste-lanca`, `restauro-falho-marca-sujo`, `sujo-visto-por-outro-clone`, `sujo-restaura-antes`, `marca-nao-cita-o-clone-no-diario`, `limpar-so-com-conferencia`, `sem-restaurar-igual`, `cadeia-sql` (o caso da #80: 2 mutações do mesmo arquivo e o gate seguinte verde).
 **Falha:** marca ilegível conta como sujo. Gate morto no meio: a marca é gravada **antes** da mutação e tirada depois do restauro conferido.
 **Mutações:** T11a restauro fora do `finally`; T11b marca só depois da falha; T11c marca ilegível vira limpo; T11d sem repetição final; T11e `limpar` sem conferir; T11f chave só com o nome; T11g sem basal, aplica assim mesmo; T11h restaura com o dono da marca vivo.

@@ -494,6 +494,7 @@
     "plugins/gabarito-mestre/gates/test/gate-task.test.mjs",
     "plugins/gabarito-mestre/gates/test/gate-restauro.test.mjs",
     "plugins/gabarito-mestre/gates/test/lib.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-refs.test.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t11.json"
    ],
    "reqs": [
@@ -508,7 +509,7 @@
     "Marca de outro projeto com o mesmo nome de recurso não vale.",
     "recurso limpar só tira a marca com a conferência verde."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/gate-task.test.mjs test/gate-restauro.test.mjs test/lib.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/comando-dono.test.mjs test/loop-cli-5.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/gate-task.test.mjs test/gate-restauro.test.mjs test/lib.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/comando-dono.test.mjs test/loop-cli-5.test.mjs test/loop-refs.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t11.json"
   },
   {
