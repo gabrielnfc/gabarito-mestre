@@ -1,0 +1,114 @@
+[
+ {
+  "nome": "T2a_nao_pula_valor_de_scope",
+  "arquivo": "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+  "de": "['--scope', '-S', '--token', '-t',",
+  "para": "['-S', '--token', '-t',",
+  "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b_nao_pula_valor_de_R",
+  "arquivo": "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+  "de": "new Set(['-R', '--repo', '--hostname'])",
+  "para": "new Set(['--repo', '--hostname'])",
+  "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2c_get_url_vira_qualquer_subcomando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "  if (resto[0] !== 'get-url') return false;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2d_flag_antes_passa_a_publicar_calada_vercel",
+  "arquivo": "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+  "de": "if (formaFechadaVercel(s)) publicar = true;",
+  "para": "if (formaFechadaVercel({ ...s, args: s.args.filter((a, i, v) => (a.startsWith('-') ? a !== '--scope' : v[i - 1] !== '--scope')) })) publicar = true;",
+  "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2e_flag_antes_passa_a_publicar_calada_gh",
+  "arquivo": "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+  "de": "const resto = s.args.slice(2);",
+  "para": "const resto = s.args.filter((a) => a !== '-R' && a !== 'o/r').slice(2);",
+  "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2f_subagent_remote_segue_negado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "  if (sub === 'remote') return remotoLeitura(resto);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2g_orquestrador_remote_segue_pedindo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": " && !(g.sub === 'remote' && remotoLeitura(g.resto))",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2h_flag_desconhecida_nao_e_incerta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+  "de": "if (!a.includes('=') && !semValor.has(a)) incerto = true;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2i_get_url_aceita_2_flags",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "flags.length <= 1 && ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2j_get_url_aceita_nome_de_caminho",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": " && FETCH_REMOTO.test(nomes[0]);",
+  "para": ";",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2k_get_url_sem_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": " && nomes.length === 1",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2l_verbose_longo_fora",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "resto[0] === '-v' || resto[0] === '--verbose'",
+  "para": "resto[0] === '-v'",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2m_incerto_nao_procura_em_qualquer_posicao_gh",
+  "arquivo": "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+  "de": "return { pos, i: pos.findIndex((a, k) => a === 'pr' && pos[k + 1] === 'merge') };",
+  "para": "return { pos, i: pos[0] === 'pr' && pos[1] === 'merge' ? 0 : -1 };",
+  "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2n_incerto_nao_procura_rollback_vercel",
+  "arquivo": "plugins/gabarito-mestre/gates/src/classificar-alvo.ts",
+  "de": "(incerto ? pos.find((a) => a === 'promote' || a === 'rollback') : undefined) ?? pos[0] ?? ''",
+  "para": "pos[0] ?? ''",
+  "teste": "node --experimental-strip-types --test test/classificar-publicar.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

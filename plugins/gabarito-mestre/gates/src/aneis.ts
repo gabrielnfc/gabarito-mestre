@@ -597,8 +597,20 @@ function fetchSeguro(resto: string[]): boolean {
   }
   return pos.every((p, i) => (i === 0 ? FETCH_REMOTO.test(p) : FETCH_BRANCH.test(p) && !p.startsWith('refs/')));
 }
+// GM-27 T2 (REQ-GRD-1): `git remote` só lê em 3 formas exatas: sem resto, `-v`/`--verbose`, ou `get-url [--all|--push] <nome>` (nome simples de remoto).
+// Qualquer outro subcomando (add, set-url, remove, rename, set-head, prune, show, update…) ou flag segue pedindo.
+function remotoLeitura(resto: string[]): boolean {
+  if (resto.length === 0) return true;
+  if (resto.length === 1) return resto[0] === '-v' || resto[0] === '--verbose';
+  if (resto[0] !== 'get-url') return false;
+  const args = resto.slice(1);
+  const flags = args.filter((a) => a.startsWith('-'));
+  const nomes = args.filter((a) => !a.startsWith('-'));
+  return flags.length <= 1 && flags.every((a) => a === '--all' || a === '--push') && nomes.length === 1 && FETCH_REMOTO.test(nomes[0]);
+}
 // Leitura por forma (T24): `worktree` só com `list` em 1º; `hash-object` sem `-…w` e sem `--stdin-*` (o git abrevia, `--stdin-p` vale).
 function gitLeituraPorForma(sub: string, resto: string[]): boolean {
+  if (sub === 'remote') return remotoLeitura(resto);
   if (sub === 'worktree') return resto[0] === 'list';
   if (sub === 'hash-object') return !resto.some((a) => /^-[^-]*w|^--stdin-/.test(a));
   return false;
@@ -822,7 +834,7 @@ export function anelDeBash(segmentos: Segmento[], contexto: Contexto, cwd?: stri
         if (!(subagent ? pushPermitido(g.resto) : pushSemRefsRemotes(g.resto))) integridade ??= { anel: 'integridade', alvo: 'refs/remotes', escrita: true };
       } else if (g.resto.some((a) => GIT_OUTPUT.test(a))) {
         integridade ??= { anel: 'integridade', alvo: '.git', escrita: true };
-      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !gitLeituraPorForma(g.sub, g.resto) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !(g.sub === 'fetch' && g.dirs.length === 0 && fetchSeguro(g.resto))) {
+      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !gitLeituraPorForma(g.sub, g.resto) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !(g.sub === 'fetch' && g.dirs.length === 0 && fetchSeguro(g.resto)) && !(g.sub === 'remote' && remotoLeitura(g.resto))) {
         const alvo = g.sub === 'remote' || g.sub === 'config' ? '.git/config' : g.sub === 'fetch' || g.sub === 'pull' || g.sub === 'update-ref' || g.sub === 'symbolic-ref' ? 'refs/remotes' : '.git';
         integridade ??= { anel: 'integridade', alvo, escrita: true };
       }

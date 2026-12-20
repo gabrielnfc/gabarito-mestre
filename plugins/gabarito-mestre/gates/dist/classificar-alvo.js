@@ -264,6 +264,36 @@ function subSemFlags(args          , comValor             )           {
 
 const DOCKER_GRUPOS = new Set(['volume', 'container', 'image', 'network']);
 
+// GM-27 T2: o subcomando de vercel e gh vem depois de flags globais; o valor de uma flag de valor não é subcomando.
+// `incerto`: há flag fora das duas listas (valor ou booleana, não dá para saber): o chamador procura o subcomando perigoso em qualquer posição.
+const VERCEL_COM_VALOR = new Set(['--scope', '-S', '--token', '-t', '--cwd', '-A', '--local-config', '-Q', '--global-config']);
+const VERCEL_SEM_VALOR = new Set([...FLAGS_VERCEL_PUBLICAR, '--debug', '-d', '--no-color', '--help', '-h', '--version', '-v']);
+const GH_COM_VALOR = new Set(['-R', '--repo', '--hostname']);
+const GH_SEM_VALOR = new Set([...FLAGS_GH_MERGE, '--help', '-h']);
+function subcomandoDe(args          , comValor             , semValor             )                                      {
+  const pos           = [];
+  let incerto = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (comValor.has(a)) i++;
+    else if (a.startsWith('-')) {
+      if (!a.includes('=') && !semValor.has(a)) incerto = true;
+    } else if (a !== '') pos.push(a);
+  }
+  return { pos, incerto };
+}
+// vercel: o subcomando é o 1º posicional; com flag desconhecida, `promote`/`rollback` em qualquer posição vale como o subcomando.
+function subVercel(args          )         {
+  const { pos, incerto } = subcomandoDe(args, VERCEL_COM_VALOR, VERCEL_SEM_VALOR);
+  return (incerto ? pos.find((a) => a === 'promote' || a === 'rollback') : undefined) ?? pos[0] ?? '';
+}
+// gh: posição de `pr merge` nos posicionais (`pr` no índice devolvido), ou -1; com flag desconhecida, vale em qualquer posição.
+function ghPrMerge(args          )                               {
+  const { pos, incerto } = subcomandoDe(args, GH_COM_VALOR, GH_SEM_VALOR);
+  if (!incerto) return { pos, i: pos[0] === 'pr' && pos[1] === 'merge' ? 0 : -1 };
+  return { pos, i: pos.findIndex((a, k) => a === 'pr' && pos[k + 1] === 'merge') };
+}
+
 function positionaisDe(args          )           {
   return args.filter((a) => a !== '' && !a.startsWith('-'));
 }
@@ -327,8 +357,9 @@ function classificarSegmento(s          , cfg                     , ctx         
   let publicar = false;
   const branchesProd = cfg.ambientes.prod?.branches ?? [];
 
+  const gh = s.cmd === 'gh' ? ghPrMerge(s.args) : { pos: []            , i: -1 };
   if (s.cmd === 'vercel' || s.cmd === 'vc') {
-    const sub = pos[0] ?? '';
+    const sub = subVercel(s.args);
     const alvoProd =
       s.args.some((a) => a === '--prod' || a === '--production' || a === '--target=production' || a === '--prod=true') ||
       valorDe(s.args, ['--target', '--environment'], []) === 'production' ||
@@ -401,9 +432,9 @@ function classificarSegmento(s          , cfg                     , ctx         
         }
       }
     }
-  } else if (s.cmd === 'gh' && pos[0] === 'pr' && pos[1] === 'merge') {
+  } else if (s.cmd === 'gh' && gh.i >= 0) {
     p.acao = 'escrita';
-    const n = /(\d+)\s*$/.exec(pos[2] ?? '')?.[1];
+    const n = /(\d+)\s*$/.exec(gh.pos[gh.i + 2] ?? '')?.[1];
     const alvo = n ? `pr#${n}` : 'pr';
     if (ctx.branchAtual !== null && branchesProd.includes(ctx.branchAtual)) {
       candidatos.push({ ambiente: 'prod', alvo });

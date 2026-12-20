@@ -146,3 +146,38 @@ describe('autonomia do orquestrador', () => {
     assert.equal(lerAutonomia(f('lista.json', '[true]')), false);
   });
 });
+
+// GM-27 T2 (REQ-GRD-1): leitura de remoto não pergunta; escrita segue; a mensagem diz o comando que resolve.
+describe('git remote: leitura passa, escrita segue (GM-27 T2)', () => {
+  const faixa = (c: string, sub: boolean) => decidir(bash(c, sub), null, CTX).faixa;
+  const PAPEIS: Array<[boolean, string]> = [[false, 'orquestrador'], [true, 'subagent']];
+
+  test('remote-leitura-passa', () => {
+    for (const c of ['git remote', 'git remote -v', 'git remote --verbose', 'git remote get-url origin', 'git remote get-url --all origin', 'git remote get-url --push origin', 'git remote get-url up_stream.2']) {
+      for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), 'silencio', `${c} (${papel})`);
+    }
+    // junto de fetch comum: o orquestrador passa o comando inteiro; ao subagent o fetch segue negado
+    assert.equal(faixa('git remote -v; git fetch origin', false), 'silencio');
+    assert.equal(faixa('git remote -v; git fetch origin', true), 'deny');
+  });
+
+  test('remote-escrita-segue: add, set-url, remove, rename, set-head, prune, show, update e formas fora da leitura', () => {
+    const fora = [
+      'git remote add x y', 'git remote set-url origin y', 'git remote remove origin', 'git remote rm origin', 'git remote rename origin o2',
+      'git remote set-head origin main', 'git remote prune origin', 'git remote show origin', 'git remote update', 'git remote set-branches origin x',
+      // leitura só nas formas exatas: resto desconhecido, nome que não é de remoto, flags somadas, subcomando de escrita junto de -v
+      'git remote get-url', 'git remote get-url a b', 'git remote get-url ../x', 'git remote get-url https://h/r.git', 'git remote get-url --foo origin',
+      'git remote get-url --all --push origin', 'git remote -v show', 'git remote -v origin', 'git remote -v -v', 'git remote --foo', 'git remote -v add x y',
+      'git remote get-url origin; git remote add x y',
+    ];
+    for (const c of fora) for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), sub ? 'deny' : 'ask', `${c} (${papel})`);
+  });
+
+  test('fetch-por-caminho-pergunta: fetch de caminho, URL ou refspec segue perguntando', () => {
+    for (const c of ['git fetch /tmp/x', 'git fetch ../x main', 'git fetch ssh://h/r.git', 'git fetch origin main:x', 'git fetch origin +main']) {
+      assert.equal(faixa(c, false), 'ask', c);
+      assert.equal(faixa(c, true), 'deny', c);
+    }
+    assert.equal(faixa('git -C ../x fetch origin', false), 'ask');
+  });
+});
