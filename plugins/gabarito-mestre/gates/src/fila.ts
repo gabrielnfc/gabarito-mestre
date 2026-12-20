@@ -633,7 +633,7 @@ const VENCE_A_FILA = (base: AcaoLoop): boolean => {
 /**
  * Põe a fila na ação do `proxima`, na ordem: (1) o que vence a fila segue; (2) sem item do orquestrador ou da Sombra (fora a mensagem) segue a base;
  * (3) todos aguardando a Sombra: a base, ou `esperar sombra` se ela concluiria, pararia ou esperaria por fila ou emenda; (4) senão `resolver`, com a
- * base em `junto` quando ela é despachar (sem `implementador` se `suspender`), retomar ou `parar contexto_base_alto`.
+ * base em `junto` quando ela é despachar (sem `implementador` se `suspender`), retomar, continuar, assumir ou `parar contexto_base_alto`.
  * O item do dono nunca entra aqui: a suspensão cai sozinha quando o responsável vira o dono.
  */
 export function comFila(base: AcaoLoop, fila: ItemFila[], suspender: boolean): AcaoLoop {
@@ -650,7 +650,7 @@ export function comFila(base: AcaoLoop, fila: ItemFila[], suspender: boolean): A
   if (base.tipo === 'despachar') {
     const livres = suspender ? base.itens.filter((i) => i.papel !== 'implementador') : base.itens;
     junto = livres.length > 0 ? { ...base, itens: livres } : null;
-  } else if (base.tipo === 'retomar' || (base.tipo === 'parar' && motivo === 'contexto_base_alto')) junto = base;
+  } else if (base.tipo === 'retomar' || base.tipo === 'continuar' || base.tipo === 'assumir' || (base.tipo === 'parar' && motivo === 'contexto_base_alto')) junto = base;
   return { tipo: 'resolver', itens, junto };
 }
 

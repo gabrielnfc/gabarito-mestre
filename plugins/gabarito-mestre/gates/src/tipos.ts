@@ -232,6 +232,10 @@ export type AcaoLoop =
   /** GM-15 T12/T13 (REQ-AUT-1): reabertura única de task em voo cujo agente morreu (`loop.mjs reabrir`, `task.reaberta {origem: retomada}`). */
   | { tipo: 'retomar'; task: string }
   | { tipo: 'concluir' }
+  /** GM-27 T36 (REQ-DNO-1): task em voo que é desta sessão (depois do `/clear`) ou do orquestrador executor: segue sem reabrir; `ponteiro` diz onde ela está. */
+  | { tipo: 'continuar'; task: string; ponteiro: string }
+  /** GM-27 T36 (REQ-DNO-1): task em voo sem dona gravada (evento antigo): `loop.mjs assumir <task>` grava a dona, se a regra deixar. */
+  | { tipo: 'assumir'; task: string }
   /** GM-31 T1 (REQ-FIL-1): itens da fila do orquestrador e da Sombra para tratar neste turno; `junto` é a ação que o `proxima` daria sem a fila. */
   | { tipo: 'resolver'; itens: ItemFila[]; junto: AcaoLoop | null };
 
