@@ -17,7 +17,8 @@
     "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
     "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
     "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t1.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t1.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t6.json"
    ],
    "reqs": [
     "REQ-SEG-1"
