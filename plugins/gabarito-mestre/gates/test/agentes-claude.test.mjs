@@ -31,6 +31,7 @@ test('sessao-sem-id-aparece: a entrada de terminal, sem id, fica na lista e casa
   const l = await lerConta({ rodar, conta: '/c1', cwd: '/x', env: { CLAUDE_CONFIG_DIR: '/c1' } });
   assert.equal(l.ok, true);
   assert.equal(l.sessoes.length, 3, 'as 3 entradas que são objeto ficam: a sem id, a com id e a de id que não é texto');
+  assert.equal(l.descartadas, 4, 'null, 5, "x" e [] não são entrada: a lista diz quantas saíram');
   assert.equal('id' in l.sessoes[0], false, 'sem id, sem chave id');
   assert.deepEqual(l.sessoes[0], { name: 'terminal', cwd: '/x/clone', state: 'idle', pid: 11, sessionId: 'sess-terminal' });
   assert.equal('id' in l.sessoes[2], false, 'id que não é texto não vira id');
@@ -77,7 +78,22 @@ test('uma-leitura-por-conta: 1 chamada por conta, com o prazo de 2 s, a pasta e 
   assert.equal(c2[0].timeoutMs, 500, 'o prazo pode ser trocado por quem chama');
 });
 
-test('contas-conhecidas: a da sessão e a de cada vaga registrada, sem repetir (pelo caminho real)', () => {
+test('entrada-torta-e-dita: entrada que não é objeto ou com pid fora da forma é contada em `descartadas`; lista não vazia sem nenhuma legível é ok false', async () => {
+  const { rodar } = rodarFalso({
+    '/misto': ok([SEM_ID, null, 5, 'x']), '/pidtexto': ok([COM_ID, { ...SEM_ID, pid: '123' }]), '/pidzero': ok([{ ...SEM_ID, pid: 0 }, { ...SEM_ID, pid: -4 }, { ...SEM_ID, pid: 1.5 }]),
+    '/so-tortas': ok([null, 5, 'x']), '/vazia': ok([]), '/limpa': ok([SEM_ID, COM_ID]),
+  });
+  const ls = await lerContas({ rodar, contas: ['/misto', '/pidtexto', '/pidzero', '/so-tortas', '/vazia', '/limpa'].map((conta) => ({ conta, cwd: '/x', env: { CLAUDE_CONFIG_DIR: conta } })) });
+  const por = Object.fromEntries(ls.map((l) => [l.conta, l]));
+  assert.deepEqual([por['/misto'].ok, por['/misto'].descartadas, por['/misto'].sessoes.length], [true, 3, 1]);
+  assert.deepEqual([por['/pidtexto'].ok, por['/pidtexto'].descartadas, por['/pidtexto'].sessoes.map((x) => x.id)], [true, 1, ['abc12345']], 'pid "123" não vira sessão parada: sai da lista e é contado');
+  assert.deepEqual([por['/pidzero'].ok, por['/pidzero'].motivo, por['/pidzero'].descartadas], [false, 'entradas', 3], 'pid 0, negativo e fracionário também não se leem');
+  assert.deepEqual([por['/so-tortas'].ok, por['/so-tortas'].motivo, por['/so-tortas'].sessoes], [false, 'entradas', []], 'lista com entrada e nenhuma legível nunca vira "nenhuma sessão"');
+  assert.deepEqual([por['/vazia'].ok, por['/vazia'].descartadas], [true, 0], 'lista vazia de verdade segue ok');
+  assert.deepEqual([por['/limpa'].ok, por['/limpa'].descartadas], [true, 0]);
+});
+
+function ambienteDeContas() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'gm27-t38-')));
   const estado = join(base, 'estado');
   const sessao = join(base, 'conta-sessao');
@@ -86,13 +102,43 @@ test('contas-conhecidas: a da sessão e a de cada vaga registrada, sem repetir (
   for (const d of [estado, sessao, outra]) mkdirSync(d, { recursive: true });
   symlinkSync(sessao, apelido);
   const reg = (nome, conta, raiz) => V.criarExclusivo(V.arqRegistro(estado, nome), { apelido: nome, raiz, conta, recursos: [], mcp: null, em: 1 });
+  const deps = { env: { GABARITO_ESTADO_DIR: estado, CLAUDE_CONFIG_DIR: sessao }, c: { raiz: '/x/regente' } };
+  return { base, estado, sessao, outra, apelido, reg, deps };
+}
+
+test('contas-conhecidas: a da sessão e a de cada vaga registrada, sem repetir (pelo caminho real)', () => {
+  const { base, estado, sessao, outra, apelido, reg, deps } = ambienteDeContas();
   assert.equal(reg('vaga-a', outra, '/x/clone-a'), true);
   assert.equal(reg('vaga-b', apelido, '/x/clone-b'), true, 'a mesma conta da sessão, por um atalho');
   assert.equal(reg('vaga-c', outra, '/x/clone-c'), true, 'a mesma conta da vaga a');
-  const deps = { env: { GABARITO_ESTADO_DIR: estado, CLAUDE_CONFIG_DIR: sessao }, c: { raiz: '/x/regente' } };
-  assert.deepEqual(contasConhecidas(deps).map((c) => [c.conta, c.raiz]), [[sessao, '/x/regente'], [outra, '/x/clone-a']]);
-  // sem vaga registrada: só a da sessão; registro ilegível não derruba
-  writeFileSync(V.arqRegistro(estado, 'vaga-d'), 'não é json');
-  assert.equal(contasConhecidas(deps).length, 2);
-  assert.deepEqual(contasConhecidas({ env: { GABARITO_ESTADO_DIR: join(base, 'nao-existe'), CLAUDE_CONFIG_DIR: sessao }, c: { raiz: '/x/regente' } }).map((c) => c.conta), [sessao]);
+  const r = contasConhecidas(deps);
+  assert.deepEqual(r.contas.map((c) => [c.conta, c.raiz]), [[sessao, '/x/regente'], [outra, '/x/clone-a']]);
+  assert.deepEqual(r.ilegiveis, [], 'todas se leram');
+  // sem vaga registrada, ou sem a pasta de estado: só a da sessão, e a lista está completa
+  const semPasta = contasConhecidas({ env: { GABARITO_ESTADO_DIR: join(base, 'nao-existe'), CLAUDE_CONFIG_DIR: sessao }, c: { raiz: '/x/regente' } });
+  assert.deepEqual(semPasta.contas.map((c) => c.conta), [sessao]);
+  assert.deepEqual(semPasta.ilegiveis, []);
+  void estado;
+});
+
+test('conta-ilegivel-e-dita (vaga registrada): registro torto, sem conta ou sem raiz aparece em `ilegiveis`, nunca some; pasta de estado que não se lista também', () => {
+  const { base, estado, sessao, outra, reg, deps } = ambienteDeContas();
+  assert.equal(reg('vaga-boa', outra, '/x/clone-a'), true);
+  writeFileSync(V.arqRegistro(estado, 'vaga-json'), 'não é json');
+  assert.equal(V.criarExclusivo(V.arqRegistro(estado, 'vaga-semconta'), { apelido: 'vaga-semconta', raiz: '/x/c', recursos: [], mcp: null, em: 1 }), true);
+  assert.equal(V.criarExclusivo(V.arqRegistro(estado, 'vaga-contarel'), { apelido: 'vaga-contarel', raiz: '/x/c', conta: 'relativa', recursos: [], mcp: null, em: 1 }), true);
+  assert.equal(V.criarExclusivo(V.arqRegistro(estado, 'vaga-semraiz'), { apelido: 'vaga-semraiz', conta: outra, recursos: [], mcp: null, em: 1 }), true);
+  assert.equal(V.criarExclusivo(V.arqRegistro(estado, 'vaga-nula'), null), true);
+  const r = contasConhecidas(deps);
+  assert.deepEqual(r.contas.map((c) => c.conta), [sessao, outra], 'a boa e a da sessão seguem na lista');
+  assert.deepEqual(r.ilegiveis.map((x) => [x.apelido, x.motivo]).sort(), [['vaga-contarel', 'registro'], ['vaga-json', 'registro'], ['vaga-nula', 'registro'], ['vaga-semconta', 'registro'], ['vaga-semraiz', 'registro']], 'cada registro que não se leu é dito, com o apelido');
+  // a pasta de estado é um arquivo: não se lista, e isso é dito (diferente de não existir)
+  const arquivo = join(base, 'estado-arquivo');
+  writeFileSync(arquivo, 'x');
+  const p = contasConhecidas({ env: { GABARITO_ESTADO_DIR: arquivo, CLAUDE_CONFIG_DIR: sessao }, c: { raiz: '/x/regente' } });
+  assert.deepEqual(p.contas.map((c) => c.conta), [sessao]);
+  assert.deepEqual(p.ilegiveis, [{ apelido: null, motivo: 'pasta' }]);
+  // sem onde guardar estado (sem HOME nem GABARITO_ESTADO_DIR): também não se sabe quais vagas existem
+  const sem = contasConhecidas({ env: { CLAUDE_CONFIG_DIR: sessao }, c: { raiz: '/x/regente' } });
+  assert.deepEqual(sem.ilegiveis, [{ apelido: null, motivo: 'pasta' }]);
 });

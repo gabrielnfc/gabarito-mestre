@@ -2,8 +2,8 @@
  {
   "nome": "T38a_descarta_sem_id",
   "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
-  "de": "lista.filter(ehObj).map(normalizar)",
-  "para": "lista.filter(ehObj).filter((e) => typeof e.id === 'string').map(normalizar)",
+  "de": "sessoes: lidas.map(normalizar)",
+  "para": "sessoes: lidas.filter((e) => typeof e.id === 'string').map(normalizar)",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"sessao-sem-id-aparece\" test/agentes-claude.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -66,7 +66,7 @@
  {
   "nome": "T38h_tabela_vazia_vale",
   "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
-  "de": "return tabela.size === 0 ? null : tabela;",
+  "de": "return tabela.has(process.pid) ? tabela : null;",
   "para": "return tabela;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"tabela-ilegivel\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -76,7 +76,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
   "de": "const dela = todasAsSessoes.find(",
   "para": "const dela = agentes.find(",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sessao-sem-id-aparece \\\\(abrir\\\\)\" test/vaga.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sessao-sem-id-aparece \\(abrir\\)\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -84,7 +84,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
   "de": "const agentes = await listarSessoes(deps, reg, { todas: true }); // sessão de terminal (sem `id`) viva",
   "para": "const agentes = await listarSessoes(deps, reg, {}); // sessão de terminal (sem `id`) viva",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sessao-sem-id-aparece \\\\(assumir\\\\)\" test/vaga.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sessao-sem-id-aparece \\(assumir\\)\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -133,6 +133,118 @@
   "de": "if (vistas.has(k)) return;",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"contas-conhecidas\" test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38h2_tabela_cortada_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "return tabela.has(process.pid) ? tabela : null;",
+  "para": "return tabela.size === 0 ? null : tabela;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"tabela-cortada-nao-prova-morte\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38r_tabela_velha_na_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "const id = identidade(atual, { sessao, pid, inicio }, tabelaDeProcessos);",
+  "para": "const id = identidade(atual, { sessao, pid, inicio }, tabela);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"rival-nasce-depois-da-foto \\(posse\\)\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38s_tabela_velha_na_regente",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "if (identidade(rg, { sessao, pid, inicio }, tabelaDeProcessos) === 'outra') return null;",
+  "para": "if (identidade(rg, { sessao, pid, inicio }, tabela) === 'outra') return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"rival-nasce-depois-da-foto \\(regente\\)\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38t_ancestral_ilegivel_pulado",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "if (e.ilegivel === true) return null; //",
+  "para": "if (false) return null; //",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"ancestral-ilegivel-nao-e-pulado\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38t2_ancestral_ilegivel_na_situacao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "if (e.ilegivel === true) return null; //",
+  "para": "if (false) return null; //",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"ancestral-ilegivel-nao-e-pulado \\(situacaoDaVaga\\)\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38u_listarSessoes_sem_filtro_de_id",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "return todas ? l.sessoes : l.sessoes.filter((e) => typeof e.id === 'string');",
+  "para": "return l.sessoes;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"so-listarSessoes-filtra-por-id \\(fechar\\)\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38u2_listarSessoes_sem_filtro_de_id_recuperar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "return todas ? l.sessoes : l.sessoes.filter((e) => typeof e.id === 'string');",
+  "para": "return l.sessoes;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"so-listarSessoes-filtra-por-id \\(recuperar\\)\" test/vaga.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38v_registro_ilegivel_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "else ilegiveis.push({ apelido, motivo: 'registro' });",
+  "para": "else { /* some */ }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"conta-ilegivel-e-dita \\(vaga registrada\\)\" test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38w_pasta_ilegivel_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "e?.code === 'ENOENT' ? [] : [{ apelido: null, motivo: 'pasta' }]",
+  "para": "[]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"conta-ilegivel-e-dita \\(vaga registrada\\)\" test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38w2_estado_sem_lugar_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "catch { return { contas, ilegiveis: [{ apelido: null, motivo: 'pasta' }] }; }",
+  "para": "catch { return { contas, ilegiveis: [] }; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"conta-ilegivel-e-dita \\(vaga registrada\\)\" test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38x_entradas_descartadas_caladas",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "const descartadas = lista.length - lidas.length;",
+  "para": "const descartadas = 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"entrada-torta-e-dita\" test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38y_lista_so_de_tortas_vira_ok",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "if (lista.length > 0 && lidas.length === 0) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"entrada-torta-e-dita\" test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38z_pid_texto_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "(Number.isInteger(e.pid) && e.pid > 0)",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"entrada-torta-e-dita\" test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T38aa_outra_conversa_retoma",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+  "de": "if (atual.sessao !== registro.sessao) return 'outra';",
+  "para": "/* sem a conferência da conversa */",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"identidade: o mesmo processo\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

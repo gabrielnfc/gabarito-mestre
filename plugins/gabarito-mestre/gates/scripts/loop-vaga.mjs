@@ -13,7 +13,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, closeSync, lstatSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { lerConta } from '../lib/agentes.mjs';
 import { dirConfigClaude, ehConfigPadrao } from '../lib/config-claude.mjs';
@@ -130,25 +130,34 @@ async function listarSessoes(deps, reg, { todas = false } = {}) {
   return todas ? l.sessoes : l.sessoes.filter((e) => typeof e.id === 'string');
 }
 
-/** As contas que a leitura de sessões consulta: a da sessão e a de cada vaga registrada, sem repetir (pelo caminho real). */
+/**
+ * As contas que a leitura de sessões consulta: a da sessão e a de cada vaga registrada, sem repetir (pelo caminho real).
+ * `{ contas, ilegiveis }`: vaga registrada que não se lê (arquivo torto, sem `conta` ou `raiz` em caminho absoluto) e pasta de estado que não se lista
+ * entram em `ilegiveis` (`{ apelido, motivo }`), nunca somem: com `ilegiveis` não vazio a lista de contas NÃO está completa, e quem exige "toda conta conhecida foi lida" recusa.
+ * Pasta de estado que não existe é lista vazia de vagas (não há vaga registrada), não ilegível.
+ */
 export function contasConhecidas(deps) {
   const vistas = new Set();
-  const out = [];
+  const contas = [];
+  const ilegiveis = [];
   const poe = (conta, raiz) => {
-    if (typeof conta !== 'string') return;
     const k = real(conta);
     if (vistas.has(k)) return;
     vistas.add(k);
-    out.push({ conta, raiz });
+    contas.push({ conta, raiz });
   };
   poe(dirConfigClaude(deps.env).dir, deps.c.raiz);
   let dir;
-  try { dir = dirDeEstado(deps.env); } catch { return out; }
+  try { dir = dirDeEstado(deps.env); } catch { return { contas, ilegiveis: [{ apelido: null, motivo: 'pasta' }] }; }
+  try { readdirSync(dir); } catch (e) { return { contas, ilegiveis: e?.code === 'ENOENT' ? [] : [{ apelido: null, motivo: 'pasta' }] }; }
   for (const apelido of apelidosRegistrados(dir)) {
     const l = lerArquivo(arqRegistro(dir, apelido));
-    if (l.ok && l.valor !== null && typeof l.valor === 'object') poe(l.valor.conta, l.valor.raiz);
+    const v = l.ok ? l.valor : null;
+    const ok = v !== null && typeof v === 'object' && typeof v.conta === 'string' && v.conta.startsWith('/') && typeof v.raiz === 'string' && v.raiz.startsWith('/');
+    if (ok) poe(v.conta, v.raiz);
+    else ilegiveis.push({ apelido, motivo: 'registro' });
   }
-  return out;
+  return { contas, ilegiveis };
 }
 
 /**

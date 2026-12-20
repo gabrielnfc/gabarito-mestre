@@ -9,6 +9,9 @@ export const PRAZO_AGENTES_MS = 2000;
 
 const ehObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
+/** A entrada serve se é objeto e o `pid`, quando vem, é inteiro positivo: `pid: "123"` não é lido como parada. */
+const legivel = (e) => ehObj(e) && (e.pid === undefined || e.pid === null || (Number.isInteger(e.pid) && e.pid > 0));
+
 /** A entrada do `claude agents` em forma fixa: `id` só se vier texto, `pid` só se for inteiro positivo, o resto vazio. */
 function normalizar(e) {
   return {
@@ -21,14 +24,20 @@ function normalizar(e) {
   };
 }
 
-/** Lê as sessões de UMA conta. `ok: false` (com `motivo`) se o comando saiu com erro, estourou o prazo ou a saída não é uma lista. */
+/**
+ * Lê as sessões de UMA conta. `ok: false` (com `motivo`) se o comando saiu com erro, estourou o prazo, a saída não é uma lista, ou a lista não vazia não tem nenhuma entrada legível.
+ * `descartadas` conta as entradas que não se leem (não é objeto, ou `pid` fora da forma): quem decide por "nenhuma sessão" olha o número.
+ */
 export async function lerConta({ rodar, conta, cwd, env, prazoMs = PRAZO_AGENTES_MS }) {
   const r = await rodar('claude', ['agents', '--json', '--all'], { cwd, env, timeoutMs: prazoMs });
   if (r.rc !== 0) return { conta, ok: false, motivo: 'rc', sessoes: [] };
   let lista;
   try { lista = JSON.parse(r.stdout); } catch { lista = null; }
   if (!Array.isArray(lista)) return { conta, ok: false, motivo: 'forma', sessoes: [] };
-  return { conta, ok: true, sessoes: lista.filter(ehObj).map(normalizar) };
+  const lidas = lista.filter(legivel);
+  const descartadas = lista.length - lidas.length;
+  if (lista.length > 0 && lidas.length === 0) return { conta, ok: false, motivo: 'entradas', sessoes: [], descartadas };
+  return { conta, ok: true, sessoes: lidas.map(normalizar), descartadas };
 }
 
 /** Uma leitura por conta (`contas`: `[{ conta, cwd, env }]`), em série, na ordem dada. */

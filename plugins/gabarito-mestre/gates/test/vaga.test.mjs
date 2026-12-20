@@ -2190,3 +2190,189 @@ test('conta-ilegivel-e-dita (vaga listar): claude agents que falha ou devolve li
     assert.notEqual(bom.vagas[0].estado, 'desconhecido');
   });
 });
+
+// ── GM-27 T38 r1: a tabela que julga a morte vem DEPOIS do registro que ela julga; linha torta na cadeia; tabela cortada; só `listarSessoes` filtra por `id` ──────
+
+/**
+ * `ps` falso, só no PATH deste processo, durante `fn`. Na 1ª chamada (a foto): responde com a tabela SEM a linha de `rival`, e só então liga `stage` em `destino`
+ * (o rival nasce e grava depois da foto, antes de a foto voltar). Da 2ª em diante responde com a tabela de verdade, onde o rival aparece vivo.
+ */
+function comFotoSemRival({ rival, stage, destino }, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'gm27-foto-'));
+  writeFileSync(join(dir, 'rival'), String(rival));
+  writeFileSync(join(dir, 'stage'), readFileSync(stage));
+  chmodSync(join(dir, 'stage'), 0o600);
+  writeFileSync(join(dir, 'destino'), destino);
+  writeFileSync(join(dir, 'ps'), `#!/bin/sh
+D="${dir}"
+echo "$*" >> "$D/log"
+if [ ! -f "$D/foto" ]; then
+  : > "$D/foto"
+  S=$(/bin/ps "$@" | awk -v R="$(cat "$D/rival")" '$1 != R')
+  ln "$D/stage" "$(cat "$D/destino")" 2>/dev/null
+  printf '%s\\n' "$S"
+  exit 0
+fi
+exec /bin/ps "$@"
+`);
+  chmodSync(join(dir, 'ps'), 0o755);
+  const antes = process.env.PATH;
+  process.env.PATH = `${dir}:${antes}`;
+  try { return fn(() => readFileSync(join(dir, 'log'), 'utf8').split('\n').filter(Boolean)); } finally { process.env.PATH = antes; }
+}
+
+async function rivalVivo(a) {
+  const p = dorminhoco(a);
+  const inicio = await esperarAte(() => V.inicioDoProcesso(p.pid));
+  return { pid: p.pid, inicio, proc: p };
+}
+
+test('rival-nasce-depois-da-foto (posse): a outra sessão da mesma conversa grava a posse enquanto a tabela é lida; a viva não perde a vaga', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const rival = await rivalVivo(a);
+    registroDireto(a);
+    const { token } = reservar(a, { regente: regenteDe(a, R) });
+    const stage = join(a.base, 'stage-posse.json');
+    const posseRival = { token, id: 'conv-001', sessao: 'conv-001-aaaa', pid: rival.pid, inicio: rival.inicio };
+    writeFileSync(stage, JSON.stringify(posseRival), { mode: 0o600 });
+    const env = { GABARITO_ESTADO_DIR: a.estado, GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token };
+    const alvo = V.arqPosse(a.estado, 'vaga-a', token);
+    const r = comFotoSemRival({ rival: rival.pid, stage, destino: alvo }, (chamadas) => {
+      const out = V.tomarOuRenovarPosse({ env, sessao: 'conv-001-aaaa', origem: 'resume', pid: process.pid });
+      assert.deepEqual(chamadas().filter((l) => l === PS_TABELA).length >= 2, true, 'a foto e a leitura depois do registro: pelo menos 2 tabelas');
+      return out;
+    });
+    assert.deepEqual(r, { posse: 'recusada', motivo: 'copia' }, 'o rival está vivo: quem chegou depois da foto é cópia');
+    assert.deepEqual(V.lerPosseDoToken(a.estado, 'vaga-a', token), { ...posseRival }, 'a posse segue sendo a do rival vivo');
+    // controle: com o rival morto a mesma conversa retoma (a prova não é vazia)
+    rival.proc.kill('SIGKILL');
+    await new Promise((x) => (rival.proc.exitCode !== null || rival.proc.signalCode !== null ? x() : rival.proc.on('exit', x)));
+    const depois = V.tomarOuRenovarPosse({ env, sessao: 'conv-001-aaaa', origem: 'resume', pid: process.pid });
+    assert.deepEqual(depois, { posse: 'minha' });
+    assert.equal(V.lerPosseDoToken(a.estado, 'vaga-a', token).pid, process.pid);
+  });
+});
+
+test('rival-nasce-depois-da-foto (regente): a regente da mesma conversa grava a reserva enquanto a tabela é lida; a viva não perde a regência', async () => {
+  await caso(async (a) => {
+    const morto = dorminhoco(a);
+    const inicioMorto = await esperarAte(() => V.inicioDoProcesso(morto.pid));
+    morto.kill('SIGKILL');
+    await new Promise((x) => (morto.exitCode !== null || morto.signalCode !== null ? x() : morto.on('exit', x)));
+    const rival = await rivalVivo(a);
+    registroDireto(a);
+    const base = { sessao: 'conv-777', entrega: 'GM-99', repo: a.regRaiz, conta: a.conta };
+    const { reserva } = reservar(a, { regente: { ...base, pid: morto.pid, inicio: inicioMorto } });
+    const stage = join(a.base, 'stage-reserva.json');
+    const regenteRival = { ...base, pid: rival.pid, inicio: rival.inicio };
+    writeFileSync(stage, JSON.stringify({ ...reserva, regente: regenteRival }), { mode: 0o600 });
+    const alvo = join(a.estado, 'vaga-a.reserva.2.json');
+    assert.equal(existsSync(alvo), false);
+    const n = comFotoSemRival({ rival: rival.pid, stage, destino: alvo }, () => V.renovarRegente({ env: a.estadoEnv, sessao: 'conv-777', pid: process.pid }));
+    assert.equal(n, 0, 'o rival está vivo: a regência não é tomada');
+    const v = V.lerReserva(a.estado, 'vaga-a');
+    assert.equal(v.n, 2, 'nenhuma geração nova');
+    assert.deepEqual(v.reserva.regente, regenteRival);
+    // controle: rival morto, a mesma conversa retoma a regência
+    rival.proc.kill('SIGKILL');
+    await new Promise((x) => (rival.proc.exitCode !== null || rival.proc.signalCode !== null ? x() : rival.proc.on('exit', x)));
+    assert.equal(V.renovarRegente({ env: a.estadoEnv, sessao: 'conv-777', pid: process.pid }), 1);
+    assert.equal(V.lerReserva(a.estado, 'vaga-a').reserva.regente.pid, process.pid);
+  });
+});
+
+/** Um `ps` falso que responde `linhas` (mais a linha do próprio processo, se `proprio`), só no PATH deste processo, durante `fn`. */
+function comTabelaFalsa(linhas, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'gm27-tab-'));
+  writeFileSync(join(dir, 'saida'), `${linhas.join('\n')}\n`);
+  writeFileSync(join(dir, 'ps'), `#!/bin/sh\ncat "${join(dir, 'saida')}"\n`);
+  chmodSync(join(dir, 'ps'), 0o755);
+  const antes = process.env.PATH;
+  process.env.PATH = `${dir}:${antes}`;
+  try { return fn(); } finally { process.env.PATH = antes; }
+}
+const LS = 'Mon Jan  1 00:00:00 2001';
+const lin = (pid, ppid, comm) => `${pid} ${ppid} ${LS}${comm === undefined ? '' : ` ${comm}`}`;
+const torta = (pid, ppid) => `${pid} ${ppid} lixo-no-lugar-do-inicio`;
+
+test('ancestral-ilegivel-nao-e-pulado: a linha torta antes do 1º claude da cadeia dá null, e a cópia nunca vira dona', () => {
+  const eu = process.pid;
+  const dona = 5001;
+  const filho = 5002;
+  const boa = [lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), lin(filho, dona, 'claude-r1'), lin(eu, filho, 'node')];
+  assert.deepEqual(comTabelaFalsa(boa, () => V.processoDaSessao({}))?.pid, filho, 'controle: com todas as linhas boas, o claude mais próximo é o filho');
+  // torta a linha do filho `claude`: não sobe até a dona (5001)
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(filho, dona), lin(eu, filho, 'node')], () => V.processoDaSessao({})), null, 'filho torto');
+  // torta a linha da própria dona, que é o 1º claude
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), torta(dona, 1), lin(eu, dona, 'node')], () => V.processoDaSessao({})), null, 'dona torta');
+  // torta a linha do próprio processo
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(eu, dona)], () => V.processoDaSessao({})), null, 'o próprio processo torto');
+  // torta ACIMA do 1º claude achado: não atrapalha
+  assert.deepEqual(comTabelaFalsa([torta(1, 0), lin(dona, 1, 'launchd'), torta(4999, dona), lin(filho, 4999, 'claude'), lin(eu, filho, 'node')], () => V.processoDaSessao({}))?.pid, filho, 'torta acima da dona não atrapalha');
+  // CLAUDE_PID herdado não destrava a cadeia torta
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(filho, dona), lin(eu, filho, 'node')], () => V.processoDaSessao({ CLAUDE_PID: String(dona) })), null, 'CLAUDE_PID não vale com ancestral torto');
+});
+
+test('ancestral-ilegivel-nao-e-pulado (situacaoDaVaga): com o filho torto a situação é ilegivel e não pode trabalhar; com a linha boa é cópia', async () => {
+  await caso(async (a) => {
+    const eu = process.pid;
+    const dona = 5001;
+    const filho = 5002;
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    const { token } = reservar(a, { regente: regenteDe(a, R) });
+    const inicioDona = LS.replace(/\s+/g, ' ');
+    assert.equal(V.criarExclusivo(V.arqPosse(a.estado, 'vaga-a', token), { token, id: 'dona0001', sessao: 'dona0001-aaaa', pid: dona, inicio: inicioDona }), true);
+    const env = { GABARITO_ESTADO_DIR: a.estado, GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token };
+    const boa = [lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), lin(filho, dona, 'claude-r1'), lin(eu, filho, 'node')];
+    assert.equal(comTabelaFalsa(boa, () => V.situacaoDaVaga({ env })), 'copia');
+    assert.equal(comTabelaFalsa(boa, () => V.podeTrabalhar(env)), false);
+    const torto = [lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(filho, dona), lin(eu, filho, 'node')];
+    assert.equal(comTabelaFalsa(torto, () => V.situacaoDaVaga({ env })), 'ilegivel', 'a cópia nunca vira dona');
+    assert.equal(comTabelaFalsa(torto, () => V.podeTrabalhar(env)), false);
+  });
+});
+
+test('tabela-cortada-nao-prova-morte: ps com rc 0 sem o próprio processo (saída cortada) é tabela ilegível, e ninguém é dado como morto', () => {
+  const cortada = [lin(1, 0, 'launchd'), lin(5001, 1, 'claude')];
+  assert.equal(comTabelaFalsa(cortada, () => V.tabelaDeProcessos()), null);
+  assert.equal(comTabelaFalsa(cortada, () => V.processoMorto({ pid: 4242, inicio: 'x' })), false, 'o pid some de uma tabela cortada: continua vivo para quem decide');
+  assert.deepEqual(comTabelaFalsa(cortada, () => V.lerProcesso(4242)), { estado: 'ilegivel' });
+  assert.equal(comTabelaFalsa(cortada, () => V.inicioDoProcesso(5001)), null);
+  // inteira (traz o próprio processo): o pid ausente é morto de verdade
+  const inteira = [...cortada, lin(process.pid, 5001, 'node')];
+  assert.notEqual(comTabelaFalsa(inteira, () => V.tabelaDeProcessos()), null);
+  assert.equal(comTabelaFalsa(inteira, () => V.processoMorto({ pid: 4242, inicio: 'x' })), true);
+});
+
+test('so-listarSessoes-filtra-por-id (fechar): a sessão sem id, de mesmo nome e cwd, não conta como da abertura: fechar para só a que tem id', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), ids: [] });
+    const d1 = dorminhoco(a);
+    const d2 = dorminhoco(a);
+    semear(a, [
+      { id: 'eeee5555', sessionId: 'eeee5555-x', name: 'GM-99 validação', cwd: a.clone, pid: d1.pid, startedAt: 1 },
+      { sessionId: 'terminal-sem-id', name: 'GM-99 validação', cwd: a.clone, pid: d2.pid, startedAt: 1 },
+    ]);
+    assert.equal(sessoesFalsas(a)[1].id, undefined);
+    const ok = await fecharVaga(a, R);
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    assert.deepEqual(stopCalls(a).map((x) => x.argv), [['stop', 'eeee5555']], 'nunca `claude stop undefined`');
+  });
+});
+
+test('so-listarSessoes-filtra-por-id (recuperar): a sessão viva sem id, de mesmo nome e cwd, não segura a recuperação da abertura vencida', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), prazoEm: -1000 });
+    const d = dorminhoco(a);
+    semear(a, [{ sessionId: 'terminal-sem-id', name: 'GM-99 validação', cwd: a.clone, pid: d.pid, startedAt: 1 }]);
+    const ok = await cmdSessao(a, R, 'recuperar');
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    assert.deepEqual(vigente(a).reserva, { livre: true });
+  });
+});

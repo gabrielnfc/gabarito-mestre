@@ -249,7 +249,7 @@ const LINHA_PS_RE = /^\s*(\d+)\s+(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2
 
 /**
  * UM `ps -A -o pid=,ppid=,lstart=,comm=` (com `LC_ALL=C` e `TZ=UTC`) dá a tabela inteira: quem precisa do início de N processos recebe a tabela pronta e não roda mais `ps`.
- * `ps` que estoura, sai com erro, ou devolve linha que não se lê inteira ⇒ `null` (ilegível): da tabela nula ninguém é dado como morto.
+ * `ps` que estoura, sai com erro, devolve linha que não se lê inteira ou não traz o próprio processo (saída cortada) ⇒ `null` (ilegível): da tabela nula ninguém é dado como morto.
  */
 export function tabelaDeProcessos()                  {
   let saida        ;
@@ -270,7 +270,7 @@ export function tabelaDeProcessos()                  {
     if (p === null) return null;
     tabela.set(Number(p[1]), { ppid: Number(p[2]), inicio: '', comm: '', ilegivel: true });
   }
-  return tabela.size === 0 ? null : tabela;
+  return tabela.has(process.pid) ? tabela : null; // `ps ... | head` com rc 0 dá tabela cortada: sem o próprio processo ela é incompleta, e dela ninguém é dado como morto
 }
 
 /** Lê o processo na tabela (a de `tabelaDeProcessos()` se não vier uma): `vivo` com o início, `morto` (a tabela foi lida e não o tem) ou `ilegivel`. Quem não consegue ler conta como vivo. */
@@ -327,20 +327,26 @@ export function processoDaSessao(env     , tabela                  = tabelaDePro
     atual = (tabela.get(atual)                    ).ppid;
     if (atual <= 1) break;
   }
-  let pid = cadeia.find((p) => nomeDoClaude((tabela.get(p)                    ).comm)) ?? null;
+  let pid                = null;
+  for (const p of cadeia) {
+    const e = tabela.get(p)                                     ;
+    if (e.ilegivel === true) return null; // linha torta antes do 1º `claude`: não se sabe quem é, e subir até o `claude` de cima faria a cópia passar por dona
+    if (nomeDoClaude(e.comm)) { pid = p; break; }
+  }
   if (pid === null) {
     const v = env.CLAUDE_PID;
     if (typeof v === 'string' && /^[1-9]\d{0,9}$/.test(v) && cadeia.includes(Number(v))) pid = Number(v);
   }
-  const e = pid === null ? undefined : tabela.get(pid);
-  return pid === null || e === undefined || e.ilegivel === true ? null : { pid, inicio: e.inicio };
+  return pid === null ? null : { pid, inicio: (tabela.get(pid)                      ).inicio }; // pid vem da cadeia (toda ela lida, sem linha torta): está na tabela
 }
 
-/** `mesma` (o mesmo processo), `retomada` (mesma conversa, o processo antigo morreu) ou `outra`. A tabela de identidade é a única definição. */
-export function identidade(registro                                                 , atual                                                  , tabela                  )                                 {
+/** `mesma` (o mesmo processo), `retomada` (mesma conversa, o processo antigo morreu) ou `outra`. A tabela de identidade é a única definição. `tabela` pronta, ou uma função que a lê (só chamada se a morte decide). */
+export function identidade(registro                                                 , atual                                                  , tabela                                            )                                 {
   const mesmoProcesso = atual.pid === registro.pid && atual.inicio === registro.inicio;
   if (mesmoProcesso) return 'mesma';
-  return atual.sessao === registro.sessao && processoMorto(registro, tabela) ? 'retomada' : 'outra';
+  if (atual.sessao !== registro.sessao) return 'outra';
+  // quem grava depois da foto não está nela: a tabela que julga a morte é lida DEPOIS do registro (função), nunca antes
+  return processoMorto(registro, typeof tabela === 'function' ? tabela() : tabela) ? 'retomada' : 'outra';
 }
 
 // ── posse ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -438,7 +444,7 @@ export function tomarOuRenovarPosse({ env, sessao, origem, pid }                
     atual = lerPosseDoToken(c.dir, c.apelido, c.token);
     if (atual === null || atual === 'ilegivel') return { posse: 'recusada', motivo: 'posse_ilegivel' };
   }
-  const id = identidade(atual, { sessao, pid, inicio }, tabela);
+  const id = identidade(atual, { sessao, pid, inicio }, tabelaDeProcessos);
   if (id === 'outra') return { posse: 'recusada', motivo: 'copia' };
   substituir(arq, { ...nova, id: atual.id });
   const depois = lerPosseDoToken(c.dir, c.apelido, c.token);
@@ -472,7 +478,7 @@ export function renovarRegente({ env, sessao, pid }                             
     const r = mudarReserva(apelido, env, (atual) => {
       if (!ocupada(atual)) return null;
       const rg = atual.regente;
-      if (identidade(rg, { sessao, pid, inicio }, tabela) === 'outra') return null;
+      if (identidade(rg, { sessao, pid, inicio }, tabelaDeProcessos) === 'outra') return null;
       if (rg.sessao === sessao && rg.pid === pid && rg.inicio === inicio) return null;
       return { ...atual, regente: { ...rg, sessao, pid, inicio } };
     });
