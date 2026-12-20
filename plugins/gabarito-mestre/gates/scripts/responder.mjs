@@ -10,6 +10,7 @@
  *   stdin ausente, não JSON ou não objeto ... block
  *   `command_name` diferente do comando ..... sai 0 calado, sem efeito
  *   `agent_id` presente (subagent) ........... block
+ *   sessão de vaga sem posse (a cópia) ...... block (GM-27 T3, REQ-SEG-1: `podeTrabalhar`; sem token nada muda)
  *   `command_args` não texto, vazio ou acima de 2000 caracteres ... block (o teto vale antes de qualquer regex)
  *   id `herdar:<hex>` ........................ block: a herança não é respondida por este comando (nunca aceita)
  *   args = `<id> <n>` (separadores: espaço, tab, quebra de linha; as pontas são aparadas, então "3:4  2\n" = "3:4 2") ⇒ resposta por botão
@@ -60,6 +61,14 @@ const OPCAO_RE = /^[1-9][0-9]{0,8}$/;
 const SPEC_MAX = 4 * 1024 * 1024;
 
 const bloquear = (reason, prefixo = 'Resposta recusada') => ({ decision: 'block', reason: `${prefixo}: ${reason}` });
+
+/** GM-27 T3 (REQ-SEG-1): sessão de vaga sem posse (a cópia) não grava. Sem token `true`, sem tocar o disco; com token, `vaga.js` que não carrega ou que lança nega. */
+async function podeTrabalharNaVaga() {
+  const t = process.env.GABARITO_VAGA_TOKEN;
+  if (typeof t !== 'string' || t === '') return true;
+  try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
+}
+const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
 const ehObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 const ausente = (e) => e?.code === 'ENOENT' || e?.code === 'ENOTDIR';
@@ -283,6 +292,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     if (!ehObj(o)) return bloquear('stdin do hook não é um objeto JSON; nada foi gravado');
     if (o.command_name !== COMANDO) return null;
     if (Object.hasOwn(o, 'agent_id')) return bloquear('pedido de subagent (agent_id presente): só o dono responde, digitando o comando; nada foi gravado');
+    if (!(await podeTrabalharNaVaga())) return bloquear(SEM_POSSE);
     const args = o.command_args;
     if (typeof args !== 'string') return bloquear(`argumento ${JSON.stringify(args ?? null)} inválido (uso: /${COMANDO} <pergunta> <n>); nada foi gravado`);
     if (args.length > ARGS_MAX) return bloquear(`argumento com ${args.length} caracteres, acima do limite de ${ARGS_MAX}; nada foi gravado`);

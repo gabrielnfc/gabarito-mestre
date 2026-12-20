@@ -17,6 +17,7 @@
  *   stdin ausente, não JSON ou não objeto ... block
  *   `command_name` que não é de nenhum dos 5 ... sai 0 calado
  *   `agent_id` presente (subagent) ........... block
+ *   sessão de vaga sem posse (a cópia) ...... block (GM-27 T3, REQ-SEG-1: `podeTrabalhar`; sem token nada muda)
  *   argumento fora da forma do comando ....... block (vazio, espaço a mais, caminho, metacaractere, texto grande demais)
  *   a função com ok:false .................... block com `erro` e `mensagem`
  *   a função com ok:true ..................... sai 0 com `systemMessage`; só com o evento gravado e relido
@@ -49,6 +50,14 @@ const ARGS_MAX = 2000;
 const MOTIVO_MAX = 1000;
 
 const bloquear = (nome, reason) => ({ decision: 'block', reason: `Comando ${nome} recusado: ${reason}` });
+
+/** GM-27 T3 (REQ-SEG-1): sessão de vaga sem posse (a cópia) não grava. Sem token `true`, sem tocar o disco; com token, `vaga.js` que não carrega ou que lança nega. */
+async function podeTrabalharNaVaga() {
+  const t = process.env.GABARITO_VAGA_TOKEN;
+  if (typeof t !== 'string' || t === '') return true;
+  try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
+}
+const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
 
 /**
  * REQ-ENT-1 (c): a ÚNICA gravação de `entrega.reaberta`. Fora de `ESPEC` de propósito: nenhum argumento do CLI chega aqui, só o hook do comando que o dono
@@ -180,6 +189,7 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     if (comando === null || !COMANDOS.includes(comando)) return null;
     nome = `/${PREFIXO}${comando}`;
     if (Object.hasOwn(o, 'agent_id')) return bloquear(nome, 'pedido de subagent (agent_id presente): só o dono decide, digitando o comando; nada foi gravado');
+    if (!(await podeTrabalharNaVaga())) return bloquear(nome, SEM_POSSE);
     const args = o.command_args;
     if (typeof args !== 'string' || args.length > ARGS_MAX) return bloquear(nome, `argumento ausente ou grande demais (uso: ${USO[comando]}); nada foi gravado`);
     const sessao = typeof o.session_id === 'string' && SESSAO_RE.test(o.session_id) ? o.session_id : SESSAO_PADRAO;

@@ -10,6 +10,7 @@
  *   stdin ausente, não JSON ou não objeto ... block (não dá para saber que o comando não é o nosso)
  *   `command_name` diferente do comando ..... sai 0 calado, sem efeito (outro comando não é problema deste hook)
  *   `agent_id` presente (subagent) ........... block
+ *   sessão de vaga sem posse (a cópia) ...... block (GM-27 T3, REQ-SEG-1: `podeTrabalhar`; sem token nada muda)
  *   `command_args` fora de `^(aprovar|rejeitar) [1-9][0-9]{0,8}$` ... block (sem `trim`: " aprovar 3", "Aprovar 3", "aprovar 03", "aprovar 3;x")
  *   `julgarEmendaDono` com ok:false .......... block com `erro` e `mensagem`, nada gravado (inclui `plano_ausente`: comando explícito do dono não vira silêncio)
  *   `julgarEmendaDono` com ok:true ........... sai 0 com `systemMessage`; só com o evento gravado e relido fechando a proposta com origem `dono`
@@ -30,6 +31,14 @@ const SESSAO_PADRAO = 'dono';
 
 const bloquear = (reason) => ({ decision: 'block', reason: `Emenda recusada: ${reason}` });
 
+/** GM-27 T3 (REQ-SEG-1): sessão de vaga sem posse (a cópia) não grava. Sem token `true`, sem tocar o disco; com token, `vaga.js` que não carrega ou que lança nega. */
+async function podeTrabalharNaVaga() {
+  const t = process.env.GABARITO_VAGA_TOKEN;
+  if (typeof t !== 'string' || t === '') return true;
+  try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
+}
+const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
+
 /** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. */
 export async function decidir(texto, cwdProcesso = process.cwd()) {
   try {
@@ -39,6 +48,7 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     if (o === null || typeof o !== 'object' || Array.isArray(o)) return bloquear('stdin do hook não é um objeto JSON; nada foi gravado');
     if (o.command_name !== COMANDO) return null;
     if (Object.hasOwn(o, 'agent_id')) return bloquear('pedido de subagent (agent_id presente): só o dono julga, digitando o comando; nada foi gravado');
+    if (!(await podeTrabalharNaVaga())) return bloquear(SEM_POSSE);
     const m = typeof o.command_args === 'string' ? ARGS_RE.exec(o.command_args) : null;
     if (m === null) {
       return bloquear(`argumento ${JSON.stringify(o.command_args)} inválido (uso: /${COMANDO} aprovar|rejeitar <seq>, seq inteiro >= 1 com até 9 dígitos); nada foi gravado`);
