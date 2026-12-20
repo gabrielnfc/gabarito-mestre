@@ -339,10 +339,24 @@ function depLiberada(estados                           , dep        )          {
 /** Estados com agente em voo (a task só sai deles por evento: `task.concluida`, veredito, `reaberta` ou `bloqueada`). */
 export const EM_VOO                        = ['implementando', 'corrigindo', 'em_revisao'];
 
+/** GM-27 T7 (REQ-ESP-1): o prazo máximo de uma espera, contado do `ts` do evento que a declarou; o CLI recusa acima disso e o núcleo não a lê. */
+const ESPERA_MAX_MS = 4 * 60 * 60 * 1000;
+/** Instante de um texto no formato do diário (ISO 8601 com fuso), ou `NaN`: toda comparação de tempo deste módulo é por instante, nunca por texto. */
+const instante = (v         )         => (typeof v === 'string' && TS_RE.test(v) ? Date.parse(v) : Number.NaN);
+/** Declaração de espera que o núcleo lê: forma válida e `ate` até 4 h depois do `ts` do evento. A torta é ignorada sozinha. */
+function esperaLegivel(e        )          {
+  if (e.tipo !== 'espera.declarada' || formaInvalida('espera.declarada', e.dados) !== null) return false;
+  const ate = instante(e.dados.ate);
+  const ts = instante(e.ts);
+  return Number.isFinite(ate) && Number.isFinite(ts) && ate - ts <= ESPERA_MAX_MS;
+}
+
 /**
  * GM-23 T5 (REQ-TETO-4, N4): task ÓRFÃ = em voo (`EM_VOO`) com a retomada gasta (REQ-AUT-1: 1 vez por task; só a origem `retomada` gasta, o dono, a Sombra e o `task.bloqueada` não).
  * A regra ÚNICA de `proximaAcao` (decide `retomar` ou `nao_conseguiu`) e de `liberarTeto` (aceita a órfã, recusa a em voo sem retomada gasta): lida só do diário, que não sabe dos agentes vivos.
  * Puro; diário que não ordena ou task que não projeta ⇒ `false` (quem recusa o diário inválido é a borda).
+ * GM-27 T7 (REQ-ESP-1, devolução parcial): a retomada de um voo que teve uma `espera.declarada` legível (da task, ou da entrega sem `task`) também não gasta, no máximo 1 por voo
+ * (o voo começa no `task.iniciada` da task). A regra não depende de `agora`: perdoa a espera já vencida e, por isso, também quem morreu por outro motivo durante a espera.
  */
 export function orfaComRetomadaGasta(eventos          , task        )          {
   const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
@@ -352,17 +366,111 @@ export function orfaComRetomadaGasta(eventos          , task        )          {
   // GM-26 T5 (REQ-POU-1, #92): `despacho.negado {task}` (o despacho barrado depois do `iniciar`; o agente nunca existiu) PERDOA a próxima retomada da task: a `task.reaberta` continua
   // gravada (a 2.7.0 lê o estado certo), só não gasta a vez. Em ordem do diário: cada negado soma 1 perdão e a retomada seguinte o consome.
   let perdoadas = 0;
+  let esperaNoVoo = false;
   let gasta = false;
   for (const e of ord.eventos) {
+    if (e.tipo === 'espera.declarada') {
+      if ((e.dados?.task === undefined || e.dados.task === task) && esperaLegivel(e)) esperaNoVoo = true;
+      continue;
+    }
     if (e.dados?.task !== task) continue;
-    if (e.tipo === 'despacho.negado') perdoadas += 1;
+    if (e.tipo === 'task.iniciada') esperaNoVoo = false;
+    else if (e.tipo === 'despacho.negado') perdoadas += 1;
     else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {
       if (perdoadas > 0) { perdoadas -= 1; continue; }
+      if (esperaNoVoo) { esperaNoVoo = false; continue; }
       gasta = true;
     }
   }
   return gasta;
 }
+
+// ───────────────────────────────────────────────────────────── GM-27 T7 (REQ-DNO-1, REQ-DNO-2, REQ-ESP-1): a dona da task em voo e a espera declarada
+
+/** Situação da dona de uma task em voo, vista por quem pergunta (a sessão que roda `proxima`, o Stop ou o mod); quem calcula é o CLI (T33), o núcleo só confia no sinal. */
+                                                                                      
+export const SITUACOES_DA_DONA                          = Object.freeze(['minha', 'minha_de_antes', 'viva', 'morta', 'sem_dono']);
+/**
+ * Sinais da dona: `donos` (task ⇒ situação) e `agora` (ISO 8601 com fuso; compara-se por instante). Sem `donos`, nada muda: o núcleo age como antes da 2.8.0.
+ * Moram aqui, e não em `Sinais`, para que o fecho de `loop.ts` não ganhe módulo novo (o mod carrega `dist/loop.js`).
+ */
+                                                                                    
+/** `{sessao, pid, inicio, config}` gravado em `task.iniciada` e `task.assumida` (forma de `formas.ts`). */
+                                                                                                       
+
+/**
+ * Situação da task em `donos`. `donos` ausente (`undefined`) é o único "sem o sinal" ⇒ `undefined`. Presente: chave ausente, valor desconhecido, nulo ou de outro tipo,
+ * e `donos` que não é objeto contam como `viva` (D6: na dúvida a dona está viva). Só propriedade própria: `constructor` e afins não são dona.
+ */
+export function situacaoDaDona(donos         , task        )                           {
+  if (donos === undefined) return undefined;
+  if (donos === null || typeof donos !== 'object' || Array.isArray(donos) || !Object.hasOwn(donos, task)) return 'viva';
+  const v = (donos                           )[task];
+  return typeof v === 'string' && (SITUACOES_DA_DONA                     ).includes(v) ? (v                ) : 'viva';
+}
+
+/** A task está em voo e a dona é outra sessão e vive: ninguém a reabre, conclui nem para por ela. `situacao` é o que `situacaoDaDona` devolve; `undefined` (sem o sinal) nunca prende. */
+export function presaPorOutra(estado            , situacao         )          {
+  if (!EM_VOO.includes(estado) || situacao === undefined) return false;
+  return !(typeof situacao === 'string' && (SITUACOES_DA_DONA                     ).includes(situacao)) || situacao === 'viva';
+}
+
+/**
+ * Há task em voo `viva` e nenhuma em voo é `minha` ou `minha_de_antes` (definição literal: `viva` + `morta` também conta; o efeito, no Stop, é só avisar).
+ * `donos` ausente, nada em voo ou diário que não ordena ou não projeta ⇒ `false`.
+ */
+export function soAlheia(plano       , eventos          , donos         )          {
+  if (donos === undefined) return false;
+  const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
+  const proj = ord.ok ? projetar(plano, ord.eventos) : null;
+  if (proj === null) return false;
+  const situacoes = plano.tasks
+    .filter((t) => EM_VOO.includes(proj.estados.get(t.id)?.estado              ))
+    .map((t) => situacaoDaDona(donos, t.id));
+  return situacoes.includes('viva') && !situacoes.some((x) => x === 'minha' || x === 'minha_de_antes');
+}
+
+/** A dona de `task`: o `dono` do ÚLTIMO `task.iniciada` ou `task.assumida` dela, na ordem do tempo (`ordenar`), nunca da posição na lista. Sem `dono` nesse evento ⇒ `null`: nunca herda a do voo anterior. */
+export function donaDaTask(eventos          , task        )                    {
+  const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
+  if (!ord.ok) return null;
+  let ultimo                    ;
+  for (const e of ord.eventos) if ((e.tipo === 'task.iniciada' || e.tipo === 'task.assumida') && e.dados?.task === task) ultimo = e;
+  const d = ultimo?.dados?.dono                                              ;
+  return d !== null && typeof d === 'object' && typeof d.sessao === 'string' ? (d                         ) : null;
+}
+
+/** O executor vem do ÚLTIMO `task.iniciada` da task: `task.assumida` não o traz, e o de um voo anterior não vale. */
+function executorOrquestrador(eventosOrdenados          , task        )          {
+  let orquestrador = false;
+  for (const e of eventosOrdenados) if (e.tipo === 'task.iniciada' && e.dados?.task === task) orquestrador = e.dados.executor === 'orquestrador';
+  return orquestrador;
+}
+
+                                                                                                           
+/**
+ * As esperas declaradas que valem em `agora`, em CONJUNTO: cada chave (motivo, task ou nenhuma) vale pela última declaração legível dela; sai por `espera.encerrada` da mesma
+ * chave ou por prazo vencido (`ate` <= `agora`, por instante), e nunca mexe nas outras chaves. A espera de uma sessão que morreu vale até vencer (o evento não guarda quem declarou).
+ * `agora` ausente ou fora do formato ⇒ nenhuma; diário que não ordena ⇒ nenhuma; declaração torta ou com `ate` além de 4 h do `ts` do evento é ignorada sozinha.
+ */
+export function esperasVigentes(eventos          , agora         )                  {
+  const t0 = instante(agora);
+  const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
+  if (!Number.isFinite(t0) || !ord.ok) return [];
+  const porChave = new Map                       ();
+  for (const e of ord.eventos) {
+    if (e.tipo !== 'espera.declarada' && e.tipo !== 'espera.encerrada') continue;
+    const chave = `${String(e.dados?.motivo)}\u0000${typeof e.dados?.task === 'string' ? e.dados.task : ''}`;
+    if (e.tipo === 'espera.encerrada') {
+      if (formaInvalida(e.tipo, e.dados) === null) porChave.delete(chave);
+    } else if (esperaLegivel(e)) {
+      const { motivo, ref, ate, renovacao, task } = e.dados                                                                                  ;
+      porChave.set(chave, task === undefined ? { motivo, ref, ate, renovacao } : { motivo, ref, ate, renovacao, task });
+    }
+  }
+  return [...porChave.values()].filter((v) => instante(v.ate) > t0);
+}
+
 const SEM_RESTO                        = ['integrada', 'no_teto', 'adiada', 'cortada'];
 /** REQ-ENT-2: terminal que sai do alvo, do `parar teto_rodadas`, do `nao_conseguiu` e do `concluir`. */
 const FORA                        = ['adiada', 'cortada'];
@@ -389,7 +497,7 @@ export function foraPermitido(plano       , eventos          , task        )    
   return dependentes.length > 0 ? { ok: false, motivo: 'dependentes', dependentes } : { ok: true };
 }
 
-export function proximaAcao(planoInteiro       , eventos          , sinais                                      )           {
+export function proximaAcao(planoInteiro       , eventos          , sinais                                                     )           {
   // (1)
   const ord = ordenar(eventos);
   const proj = ord.ok ? projetar(planoInteiro, ord.eventos) : null;
@@ -429,11 +537,39 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
   const ids = plano.tasks.map((t) => t.id);
   const { congeladas, abertas } = congelamento(planoInteiro, ord.eventos);
   // REQ-AUT-1: a retomada é de 1 vez por task, contada no diário inteiro; só a origem `retomada` gasta (o dono, a Sombra e o bloqueio não): a regra é `orfaComRetomadaGasta`, a mesma do `/liberar`.
-  const orfa = ()                     => ids.find((id) => EM_VOO.includes(est(id).estado));
-  const retomavel = ()                       => {
-    const id = orfa();
-    return id !== undefined && !orfaComRetomadaGasta(ord.eventos, id) ? { tipo: 'retomar', task: id } : undefined;
+  // GM-27 T7 (REQ-DNO-1, REQ-DNO-2, REQ-ESP-1): a task em voo passa por UM passo, calculado por `passoDe` com a dona (`donos`), o executor, os agentes vivos e as esperas. Os passos andam em 4 grupos,
+  // cada um na ordem do plano: 1 `continuar` ou `retomar`; 2 `assumir`; 3 `esperar` (`dono_vivo`, `espera_declarada`); 4 `nao_conseguiu`. Sem `donos` nada muda: só a primeira task em voo entra (o `ids.find` de antes)
+  // e ela é tratada como `minha` com agente. `vivos` é um número só, sem task: não diz de qual task é o agente (limite declarado).
+  const donos = sinais.donos;
+  const esperas = esperasVigentes(ord.eventos, sinais.agora);
+  const esperaDaEntrega = esperas.some((e) => e.task === undefined);
+  const coberta = (id        )          => esperas.some((e) => e.task === id);
+                                                                                                                                               
+  const passoDe = (id        )        => {
+    const situacao = situacaoDaDona(donos, id) ?? 'minha';
+    if (situacao === 'viva') return 'dono_vivo'; // também coberta por espera e com a retomada gasta: nunca retomar nem parar (S:214)
+    if (coberta(id)) return 'coberta';
+    if (situacao === 'sem_dono') return sinais.vivos > 0 ? 'agentes_vivos' : 'assumir';
+    // REQ-DNO-2: o executor orquestrador só é órfão com a dona morta; a minha, ou a minha de antes do /clear, segue por `continuar`, mesmo com a retomada gasta
+    if (donos !== undefined && (situacao === 'minha' || situacao === 'minha_de_antes')) {
+      if (executorOrquestrador(ord.eventos, id)) return 'continuar';
+      if (situacao === 'minha_de_antes' && sinais.vivos > 0) return 'continuar';
+    }
+    if (sinais.vivos > 0) return 'agentes_vivos';
+    const gastaAqui = orfaComRetomadaGasta(ord.eventos, id);
+    if (esperaDaEntrega) return gastaAqui ? 'entrega_gasta' : 'entrega_retomar';
+    return gastaAqui ? 'gasta' : 'retomar';
   };
+  const passos = ()                                 => {
+    const emVoo = ids.filter((id) => EM_VOO.includes(est(id).estado));
+    return (donos === undefined ? emVoo.slice(0, 1) : emVoo).map((id) => ({ id, passo: passoDe(id) }));
+  };
+  const andar = (p                              )           => (p.passo === 'continuar' ? { tipo: 'continuar', task: p.id, ponteiro: `.harness/worktrees/${p.id}` } : { tipo: 'retomar', task: p.id });
+  const grupo1 = (ps                                )                       => {
+    const p = ps.find((x) => x.passo === 'continuar' || x.passo === 'retomar');
+    return p === undefined ? undefined : andar(p);
+  };
+  const esperaDeclarada = (ps                                , ...quais         )                       => (ps.some((x) => quais.includes(x.passo)) ? { tipo: 'esperar', motivo: 'espera_declarada' } : undefined);
   // GM-23 T5 (REQ-TETO-4, S17): task cujo ÚLTIMO evento de task é `task.bloqueada` (a regra de segurança barrou o agente) não é redespachada: o `parar bloqueio_guarda` vence o despacho das outras.
   const ultimoDeTask = new Map                ();
   for (const e of ord.eventos) if (TIPOS_DE_TASK.includes(e.tipo) && typeof e.dados?.task === 'string') ultimoDeTask.set(e.dados.task          , e.tipo);
@@ -456,8 +592,13 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
     if (pendente && sinais.vivos > 0) return { tipo: 'esperar', motivo: 'pouso_pendente' };
     if (sinais.vivos > 0) return { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' };
     // (5b) Sem agente vivo, task em voo não é fronteira (REQ-POU-1 exige `review.veredito`): o agente morreu. Não pousa.
-    const emVoo = orfa();
-    if (emVoo !== undefined) return retomavel() ?? { tipo: 'parar', motivo: 'nao_conseguiu', task: emVoo };
+    // GM-27 T7: a mesma varredura. Pousar perderia o trabalho da minha (`continuar`, `retomar`), uma espera declarada a segura e a minha gasta é `nao_conseguiu` (nunca a alheia);
+    // sobrando só `viva` e `sem_dono`, o trabalho não é desta conversa: segue ao pouso (5d).
+    const varridas = passos();
+    const andarOuEsperar = grupo1(varridas) ?? esperaDeclarada(varridas, 'coberta', 'entrega_retomar', 'entrega_gasta');
+    if (andarOuEsperar !== undefined) return andarOuEsperar;
+    const gastaNoLimite = varridas.find((x) => x.passo === 'gasta');
+    if (gastaNoLimite !== undefined) return { tipo: 'parar', motivo: 'nao_conseguiu', task: gastaNoLimite.id };
     // (5d) Pousar só se resta trabalho que não espera um teto: task fora de {integrada, no_teto} e sem ancestral em `no_teto`.
     // Sem resto, o loop conclui (8) ou para no teto (9) antes de qualquer pouso.
     if (plano.tasks.some((t) => !SEM_RESTO.includes(est(t.id).estado) && !ancestrais(plano, t.id).some((a) => de(estados, a) === 'no_teto'))) {
@@ -487,7 +628,10 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
     .map((t) => ({ task: t.id, papel: 'implementador'          }));
   const itens = [...correcoes, ...revisores, ...novas];
   if (itens.length > 0) {
-    return capacidade >= 1 ? despachar(itens) : { tipo: 'esperar', motivo: 'sem slot livre' };
+    if (capacidade >= 1) return despachar(itens);
+    // GM-27 T7: sem slot, `continuar` não gasta slot e sai quando a task o admite; `retomar` e `assumir` esperam, como hoje
+    const seguir = passos().find((x) => x.passo === 'continuar');
+    return seguir === undefined ? { tipo: 'esperar', motivo: 'sem slot livre' } : andar(seguir);
   }
 
   // (8) Tudo integrado: com proposta aberta a spec está em disputa, então nem `concluir` nem entrega (REQ-EME-2).
@@ -499,15 +643,23 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
   }
 
   // (9)
-  if (sinais.vivos > 0) return { tipo: 'esperar', motivo: 'agentes vivos' };
-  // REQ-AUT-1: a task que o agente deixou morta é reaberta (1 vez) antes de qualquer parar, inclusive o do teto de outra.
-  const reabrir = retomavel();
-  if (reabrir !== undefined) return reabrir;
+  // GM-27 T7: com `vivos` > 0 `continuar` ainda sai (a minha executora, a minha de antes); a espera por agente vive só quando alguma task é minha, morta ou sem dona, ou quando nada está em voo.
+  const emVoo9 = passos();
+  const seguir9 = grupo1(emVoo9);
+  if (seguir9 !== undefined) return seguir9;
+  if (emVoo9.length === 0 ? sinais.vivos > 0 : emVoo9.some((x) => x.passo === 'agentes_vivos')) return { tipo: 'esperar', motivo: 'agentes vivos' };
+  const assumir = emVoo9.find((x) => x.passo === 'assumir');
+  if (assumir !== undefined) return { tipo: 'assumir', task: assumir.id };
+  if (emVoo9.some((x) => x.passo === 'dono_vivo')) return { tipo: 'esperar', motivo: 'dono_vivo' };
+  const esperando = esperaDeclarada(emVoo9, 'coberta', 'entrega_retomar');
+  if (esperando !== undefined) return esperando;
   const noLimite = ids.find((id) => est(id).estado === 'no_teto');
   if (noLimite !== undefined) return { tipo: 'parar', motivo: 'teto_rodadas', task: noLimite };
-  // Task em voo sem agente vivo morreu, congelada ou não: a emenda não a explica.
-  const morta = orfa();
-  if (morta !== undefined) return { tipo: 'parar', motivo: 'nao_conseguiu', task: morta };
+  // Task em voo sem agente vivo morreu, congelada ou não: a emenda não a explica. Só chega aqui a que gastou a retomada (passo 4).
+  const morta = emVoo9.find((x) => x.passo === 'gasta');
+  if (morta !== undefined) return { tipo: 'parar', motivo: 'nao_conseguiu', task: morta.id };
+  const esperaFinal = esperaDeclarada(emVoo9, 'entrega_gasta');
+  if (esperaFinal !== undefined) return esperaFinal;
   // Só espera o dono quando TUDO que falta está congelado; uma task fora do congelamento que ninguém despacha está presa.
   const faltam = ids.filter((id) => est(id).estado !== 'integrada' && !FORA.includes(est(id).estado));
   // REQ-HIG-1 D: nada mais a fazer além da task inválida (que não anda sozinha): para nomeando a task. Só aqui, depois de espera, retomada, teto e emenda.
