@@ -517,6 +517,28 @@ try { aviso = await import('./aviso-update.mjs'); } catch (e) {
   if (e?.code !== 'ERR_MODULE_NOT_FOUND') avisoErro = String(e?.code ?? e?.name ?? 'Error').slice(0, 60).replace(/[^\w .:-]/g, '?');
 }
 
+// ───────────────────────────────────────── refs de origem (GM-27 T6, REQ-SEG-2, #83)
+
+/** Import dinâmico, como o de cima: cópia parcial sem `loop-refs.mjs` não cai; o item vira "não conferido", nunca "presente". */
+let refsDoLoop = null;
+try { refsDoLoop = await import('./loop-refs.mjs'); } catch { /* sem o módulo: não conferido */ }
+
+const REF_ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
+/** O motivo de `lerConfigOrigin` com a ref presente e o arquivo fora dela; a igualdade com a cópia do cartão e com a lib é testada. */
+const MOTIVO_SEM_CONFIG_NA_ORIGEM = 'harness.config.json ausente em origin/HEAD';
+export const AVISO_SEM_CONFIG_NA_ORIGEM = `harness.config.json ausente em ${REF_ORIGIN_HEAD}: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; leve o arquivo à branch padrão do remoto`;
+
+/** Ausente ⇒ o que fica desligado e `loop.mjs refs preparar`; ref sem a config ⇒ outro texto, sem o comando que não repara; git que falha ⇒ não conferido. */
+function detectarRefsDeOrigem(ix) {
+  const existe = refExiste(ix.root, REF_ORIGIN_HEAD);
+  if (existe === 'erro') return { found: true, evidence: 'não conferido: o git não respondeu sobre as refs de origem' };
+  if (existe === 'nao') {
+    if (refsDoLoop === null) return { found: true, evidence: 'não conferido: ferramenta de refs ausente nesta cópia' };
+    return { found: false, evidence: refsDoLoop.avisoSemOriginHead(refsDoLoop.comandoRefsPreparar()) };
+  }
+  return lerConfigOrigin(ix.root).motivo === MOTIVO_SEM_CONFIG_NA_ORIGEM ? { found: false, evidence: AVISO_SEM_CONFIG_NA_ORIGEM } : { found: true, evidence: 'presente' };
+}
+
 /** Quantas outras instalações o item lista na evidência. */
 const MAX_OUTRAS_INSTALACOES = 3;
 
@@ -1236,6 +1258,15 @@ export const CHECKS = [
         ? { found: false, evidence: 'guarda.* da árvore ≠ origin/HEAD — vale a do origin' }
         : { found: true, evidence: g.fonte === 'origin' ? 'iguais' : 'sem origin/HEAD (config local; permitidos ignorado)' };
     },
+  },
+  {
+    id: 'refs-origem',
+    rule: 'REQ-SEG-2',
+    level: 'warn',
+    kind: 'scan',
+    label: 'refs de origem presentes (origin/HEAD com a config)',
+    fix: 'sem origin/HEAD a autonomia, os permitidos e a Sombra ficam desligados em silêncio: a evidência diz o comando que cria a ref que falta — é aviso: não muda o nível nem quebra o CI',
+    detect: (ix) => detectarRefsDeOrigem(ix),
   },
   {
     id: 'chaves-mortas',

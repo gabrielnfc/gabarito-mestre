@@ -1,0 +1,82 @@
+[
+ {
+  "nome": "T6a_cartao_linha_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (typeof ctx.refsOrigem === 'string') L.push(",
+  "para": "if (false) L.push(",
+  "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6b_cartao_mesma_mensagem_para_ref_e_arquivo_ausentes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "? AVISO_SEM_CONFIG_NA_ORIGEM : null;",
+  "para": "? refsDoLoop.avisoSemOriginHead(refsDoLoop.comandoRefsPreparar()) : null;",
+  "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6c_cartao_arquivo_ausente_na_ref_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "? AVISO_SEM_CONFIG_NA_ORIGEM : null;",
+  "para": "? null : null;",
+  "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6d_cartao_git_que_falha_vira_presente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (e?.status !== 1) return 'não conferido: o git não respondeu sobre as refs de origem';",
+  "para": "if (e?.status !== 1) return null;",
+  "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6e_cartao_ref_ausente_nao_acusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (!existe) return refsDoLoop === null",
+  "para": "if (!existe) return true ? null : refsDoLoop === null",
+  "teste": "node --experimental-strip-types --test test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6f_doctor_item_nao_acusa_ref_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "return { found: false, evidence: refsDoLoop.avisoSemOriginHead(refsDoLoop.comandoRefsPreparar()) };",
+  "para": "return { found: true, evidence: refsDoLoop.avisoSemOriginHead(refsDoLoop.comandoRefsPreparar()) };",
+  "teste": "node --experimental-strip-types --test test/harness-doctor-camada-guarda.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6g_doctor_mesma_mensagem_para_ref_e_arquivo_ausentes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "{ found: false, evidence: AVISO_SEM_CONFIG_NA_ORIGEM } : { found: true, evidence: 'presente' };",
+  "para": "{ found: false, evidence: refsDoLoop.avisoSemOriginHead(refsDoLoop.comandoRefsPreparar()) } : { found: true, evidence: 'presente' };",
+  "teste": "node --experimental-strip-types --test test/harness-doctor-camada-guarda.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6h_doctor_git_que_falha_vira_presente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "if (existe === 'erro') return { found: true, evidence: 'não conferido: o git não respondeu sobre as refs de origem' };",
+  "para": "if (existe === 'erro') return { found: true, evidence: 'presente' };",
+  "teste": "node --experimental-strip-types --test test/harness-doctor-camada-guarda.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6i_doctor_sem_a_ferramenta_de_refs_acusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "if (refsDoLoop === null) return { found: true, evidence: 'não conferido: ferramenta de refs ausente nesta cópia' };",
+  "para": "if (refsDoLoop === null) return { found: true, evidence: 'presente' };",
+  "teste": "node --experimental-strip-types --test test/harness-doctor-camada-guarda.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6j_doctor_arquivo_ausente_na_ref_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "{ found: false, evidence: AVISO_SEM_CONFIG_NA_ORIGEM } : { found: true, evidence: 'presente' };",
+  "para": "{ found: true, evidence: 'presente' } : { found: true, evidence: 'presente' };",
+  "teste": "node --experimental-strip-types --test test/harness-doctor-camada-guarda.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

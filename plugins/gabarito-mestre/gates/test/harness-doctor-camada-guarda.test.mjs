@@ -2,12 +2,13 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, symlinkSync, utimesSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, symlinkSync, utimesSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import * as doctor from '../scripts/harness-doctor.mjs';
 import * as onboarding from '../scripts/onboarding-config.mjs';
+import { lerConfigOrigin } from '../lib/config.mjs';
 const DENY_GUARDA = onboarding.DENY_GUARDA ?? [];
 import { repo, agents, SCRIPT, git, repoComGit, AGORA, horasAtras, hb, CFG_GUARDA, camada, arq, repoComOrigin, ARQ_DIARIO, heartbeatLocal } from './_doctor-helpers.mjs';
 
@@ -362,5 +363,121 @@ describe('T6 doctor — camada de guarda (REQ-INF-2)', () => {
       writeFileSync(join(fora, 'GM-7/events.s1.jsonl'), `${hb(horasAtras(1))}\n`);
       assert.equal(camada(c).diario, null, 'entregas symlink');
     });
+  });
+});
+
+describe('GM-27 T6 doctor — refs de origem (REQ-SEG-2, #83)', () => {
+  const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
+  const item = (out) => out.resultados.find((r) => r.id === 'refs-origem');
+  const base = () => ({ 'AGENTS.md': agents(1), 'harness.config.json': JSON.stringify({}) });
+  /** Remoto LOCAL (bare) com `main`; `origin/HEAD` ligado a ele. O commit leva (ou não) o harness.config.json. */
+  function comARef(dir, { configNaRef }) {
+    const bare = mkdtempSync(join(tmpdir(), 'doctor-refs-bare-'));
+    git(bare, 'init', '-q', '--bare', '-b', 'main');
+    git(dir, 'remote', 'add', 'origin', bare);
+    if (configNaRef) {
+      git(dir, 'add', 'harness.config.json');
+      git(dir, 'commit', '-q', '-m', 'chore: config');
+    }
+    git(dir, 'push', '-q', 'origin', 'main');
+    git(dir, 'fetch', '-q', 'origin');
+    git(dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+  }
+
+  test('doctor-sem-origin-head: sem a ref, 1 item de aviso diz o que fica desligado e o comando exato, e vai aos avisos', async () => {
+    const { avisoSemOriginHead, comandoRefsPreparar } = await import('../scripts/loop-refs.mjs');
+    const out = doctor.run(repoComGit(base()));
+    const r = item(out);
+    assert.equal(r.found, false);
+    assert.equal(r.level, 'warn');
+    assert.equal(r.evidence, avisoSemOriginHead(comandoRefsPreparar()));
+    for (const parte of [ORIGIN_HEAD, 'autonomia', 'permitidos', 'Sombra', 'loop.mjs refs preparar']) assert.ok(r.evidence.includes(parte), parte);
+    assert.equal(r.evidence.includes('\n'), false, 'uma linha');
+    assert.deepEqual(out.avisos.filter((a) => a.startsWith('refs-origem: ')), [`refs-origem: ${r.evidence}`]);
+    // no CLI real, o texto sai na saída humana, 1 vez
+    const dir = repoComGit(base());
+    const cli = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
+    assert.equal(cli.stdout.split('refs preparar').length - 1, 1, cli.stdout);
+    // symref pendurado (a branch padrão não existe aqui) é a mesma ausência
+    const pendurado = repoComGit(base());
+    git(pendurado, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+    assert.equal(item(doctor.run(pendurado)).found, false);
+  });
+
+  test('doctor-sem-origin-head: o item não nivela nem entra nas 8 novas da 1.1.0, e o texto não muda com o nível', () => {
+    assert.equal(doctor.NOVAS_1_1_0.includes('refs-origem'), false);
+    const c = doctor.CHECKS.find((x) => x.id === 'refs-origem');
+    assert.equal(c.level, 'warn');
+    assert.equal(typeof c.fix, 'string');
+    assert.equal(/node |\.mjs/.test(`${c.fix}${c.label}`), false, 'fix e label não mandam colar comando; só a evidência cita o comando');
+    // aviso não entra na conta do nível: o item ausente não muda o que o doctor mede
+    const dir = repoComGit(base());
+    const semOrigem = doctor.run(dir);
+    assert.equal(item(semOrigem).found, false, 'premissa: o aviso está aceso');
+    comARef(dir, { configNaRef: true });
+    const comOrigem = doctor.run(dir);
+    assert.equal(item(comOrigem).found, true, 'premissa: o aviso apagou');
+    assert.equal(semOrigem.alcancado, comOrigem.alcancado);
+    assert.deepEqual(semOrigem.novasFaltando, comOrigem.novasFaltando);
+  });
+
+  test('com-a-ref-nada-muda: com origin/HEAD e a config nela, o item passa e nenhum aviso novo aparece', () => {
+    const dir = repoComOrigin({ origem: {} });
+    const out = doctor.run(dir);
+    assert.equal(item(out).found, true);
+    assert.equal(item(out).evidence.includes('refs preparar'), false);
+    assert.equal(out.avisos.some((a) => a.startsWith('refs-origem: ')), false);
+    assert.equal(JSON.stringify(out).includes('refs preparar'), false, 'nenhum texto novo em lugar nenhum');
+  });
+
+  test('config-ausente-na-ref-e-outro-aviso: a ref existe sem o arquivo: outro texto, sem o comando que não repara', async () => {
+    const { AVISO_SEM_CONFIG_NA_ORIGEM } = await import('../scripts/cartao-sessao.mjs');
+    const dir = repoComGit(base());
+    comARef(dir, { configNaRef: false });
+    const out = doctor.run(dir);
+    const r = item(out);
+    assert.equal(r.found, false);
+    assert.equal(r.evidence, AVISO_SEM_CONFIG_NA_ORIGEM, 'o doctor e o cartão dizem a mesma frase');
+    assert.equal(r.evidence.includes('refs preparar'), false);
+    const sem = item(doctor.run(repoComGit(base()))).evidence;
+    assert.notEqual(r.evidence, sem);
+    // com o arquivo na ref, o aviso some
+    const ok = repoComGit(base());
+    comARef(ok, { configNaRef: true });
+    assert.equal(item(doctor.run(ok)).found, true);
+  });
+
+  test('doctor-git-falha-nao-conferido: git que não responde nunca vira "presente" nem acusa a ref ausente', () => {
+    const semGit = repo(base());
+    const r = item(doctor.run(semGit));
+    assert.equal(r.found, true, 'não é aviso: o aviso afirmaria o que não se leu');
+    assert.match(r.evidence, /^não conferido/);
+    assert.equal(r.evidence.includes('refs preparar'), false);
+    // o git some do PATH: o doctor roda como processo, o git falha por ENOENT
+    const dir = repoComGit(base());
+    const vazio = mkdtempSync(join(tmpdir(), 'doctor-sem-git-'));
+    const cli = spawnSync(process.execPath, [SCRIPT, '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: vazio } });
+    const saida = JSON.parse(cli.stdout);
+    assert.match(item(saida).evidence, /^não conferido/);
+    assert.equal(item(saida).found, true);
+  });
+
+  test('doctor-refs-copia-sem-loop-refs: cópia do doctor sem a ferramenta de refs diz "não conferido", nunca acusa nem diz presente', () => {
+    const plug = mkdtempSync(join(tmpdir(), 'doctor-sem-refs-'));
+    mkdirSync(join(plug, 'scripts'), { recursive: true });
+    mkdirSync(join(plug, 'lib'), { recursive: true });
+    for (const f of ['harness-doctor.mjs', 'versionamento-check.mjs', 'db-template.mjs']) copyFileSync(join(dirname(SCRIPT), f), join(plug, 'scripts', f));
+    for (const f of ['cli', 'config', 'git', 'datas']) copyFileSync(join(dirname(SCRIPT), '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
+    const r = spawnSync(process.execPath, [join(plug, 'scripts', 'harness-doctor.mjs'), '--json'], { cwd: repoComGit(base()), encoding: 'utf8', timeout: 20000 });
+    const i = item(JSON.parse(r.stdout));
+    assert.equal(i.found, true);
+    assert.equal(i.evidence, 'não conferido: ferramenta de refs ausente nesta cópia');
+  });
+
+  test('doctor-refs-texto-igual-ao-cartao: o motivo da lib é o que o doctor compara', async () => {
+    const { MOTIVO_SEM_CONFIG_NA_ORIGEM } = await import('../scripts/cartao-sessao.mjs');
+    const dir = repoComGit(base());
+    comARef(dir, { configNaRef: false });
+    assert.equal(lerConfigOrigin(dir).motivo, MOTIVO_SEM_CONFIG_NA_ORIGEM);
   });
 });
