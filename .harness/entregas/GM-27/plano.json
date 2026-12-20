@@ -57,7 +57,10 @@
     "plugins/gabarito-mestre/hooks/test/corpus/guarda-integridade.jsonl",
     "plugins/gabarito-mestre/hooks/test/corpus/guarda-bash.jsonl",
     "plugins/gabarito-mestre/hooks/test/guarda-corpus-e2e.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t2.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t2.json",
+    "plugins/gabarito-mestre/gates/src/decidir.ts",
+    "plugins/gabarito-mestre/gates/dist/decidir.js",
+    "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs"
    ],
    "reqs": [
     "REQ-SEG-1",
