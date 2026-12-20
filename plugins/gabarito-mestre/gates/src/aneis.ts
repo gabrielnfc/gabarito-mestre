@@ -970,7 +970,7 @@ export function reconhecer(src: string): SegG[] | null {
           if (d === '$' || d === '`') return null;
           if (d === '\\') {
             const e = src[i + 1];
-            if (e === undefined || e === '"' || e === '$' || e === '`' || e === '\\' || e === '\n') return null;
+            if (e === '"' || e === '$' || e === '`' || e === '\\' || e === '\n') return null;
             v += d + e;
             i += 2;
           } else {

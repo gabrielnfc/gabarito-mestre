@@ -255,7 +255,7 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
   });
 
   test('resto-do-pipeline-do-papel: painel estado | jq passa; | bash, leitura | jq e redirecionamento do papel para arquivo são negados', () => {
-    for (const n of ['papel-pipeline-jq', 'papel-pipeline-bash', 'papel-pipeline-leitura-jq', 'papel-pipeline-redireciona']) confere(casos.find((c) => c.nome === n));
+    for (const n of ['papel-pipeline-jq', 'papel-pipeline-bash', 'papel-pipeline-tee', 'papel-pipeline-leitura-jq', 'papel-pipeline-redireciona']) confere(casos.find((c) => c.nome === n));
   });
 
   test('mensagem-do-commit-longo: heredoc com a citação é negado e a recusa diz a saída (vários -m, sem heredoc nem $(…))', () => {
@@ -346,14 +346,18 @@ describe('segmentar e pipelinesDe', () => {
 
   test('reconhecer: separa por | && || ; e quebra de linha, e devolve nome, argumentos sem aspas, redirecionamentos e o separador', () => {
     const e = reconhecer('a x | b "y z" && d || e ; f\ng');
+    assert.ok(e !== null);
     assert.deepEqual(e.map((s) => s.nome), ['a', 'b', 'd', 'e', 'f', 'g']);
     assert.deepEqual(e.map((s) => s.sep), ['|', '&&', '||', ';', '\n', 'fim']);
     assert.deepEqual(e[1].args, ['y z']);
+    assert.ok(reconhecer("cat 'a b' \"c\\|d\" e'f' >> g 2>&1") !== null);
     assert.deepEqual(reconhecer("cat 'a b' \"c\\|d\" e'f' >> g 2>&1").map((s) => [s.args, s.redirs]), [[['a b', 'c\\|d', 'ef'], [{ op: '>>', alvo: 'g' }, { op: '2>&1', alvo: null }]]]);
+    assert.ok(reconhecer('cat x 2> y 1>/dev/null') !== null);
     assert.deepEqual(reconhecer('cat x 2> y 1>/dev/null')[0].redirs, [{ op: '2>', alvo: 'y' }, { op: '1>', alvo: '/dev/null' }]);
     assert.equal(reconhecer('\n\n  cat x ;\n\n')[0].sep, 'fim');
     assert.equal(reconhecer('X=1')[0].atribuicao, true);
     assert.equal(reconhecer('X=1 cat')[0].atribuicao, false);
+    assert.equal(reconhecer('X=1 > y')[0].atribuicao, false);
     assert.equal(reconhecer('git show HEAD~1 a~b')[0].args.length, 3);
   });
 

@@ -551,3 +551,8 @@
 {"nome":"alcance-cd-redireciona","tool":"Bash","command":"cd scripts > x.txt && cat loop.mjs > y.txt","papel":"spike","cwd":"{R}","esperado":"deny"}
 {"nome":"claude-palavra-parecida-depois","tool":"Bash","command":"claude -p \"/gabarito retomarx\"","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"claude-palavra-parecida-antes","tool":"Bash","command":"claude -p \"/gabarito noretomar\"","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"cita-rg-zip","tool":"Bash","command":"rg -z \"loop.mjs fila\" scripts","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"cita-rg-search-zip","tool":"Bash","command":"rg --search-zip \"loop.mjs fila\" scripts","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-nome-com-caminho-fora-do-citante","tool":"Bash","command":"cat scripts/loop.mjs ; ./echo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"papel-consulta-arg-com-espaco-em-aspas","tool":"Bash","command":"node scripts/loop.mjs fila listar \"a b\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"papel-consulta-arg-com-cifrao-em-aspas-simples","tool":"Bash","command":"node scripts/loop.mjs fila listar '$X'","papel":"spike","cwd":"{R}","esperado":"deny"}
