@@ -163,7 +163,28 @@ describe('refs preparar', () => {
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(r.j.comparado, false);
     assert.deepEqual(r.j.criadas, []);
+    assert.match(r.j.aviso.join(' '), /não respondeu/);
     assert.equal(refsDe(amb.dir), antes);
+  });
+
+  test('refs-rede-falha-nada-muda: com a ref presente e o remoto sem branch padrão (vazio), diz que não comparou; sem remoto nenhum também', () => {
+    const { amb } = ambienteComRemoto();
+    assert.equal(preparar(amb).rc, 0);
+    const antes = refsDe(amb.dir);
+    const vazio = join(novoTmp('refs-vazio2-'), 'vazio.git');
+    g(amb.dir, 'init', '-q', '--bare', '-b', 'main', vazio);
+    g(amb.dir, 'remote', 'set-url', 'origin', vazio);
+    const r = preparar(amb);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.comparado, false);
+    assert.match(r.j.aviso.join(' '), /não informou a branch padrão/);
+    const solto = ambiente(); // sem remoto algum, mas com a ref (como um clone cujo origin foi trocado de nome)
+    g(solto.dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    g(solto.dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+    const sem = solto.cli(['refs', 'preparar']);
+    assert.equal(sem.rc, 0, sem.out + sem.err);
+    assert.equal(sem.j.comparado, false, 'sem remoto e com a ref: nada a comparar, nada a criar');
+    assert.equal(sem.j.ja_existia, true);
   });
 
   test('refs-rede-falha-nada-muda: a busca que falha depois do ls-remote não liga o symref (módulo com git falso)', async () => {
@@ -183,6 +204,7 @@ describe('refs preparar', () => {
       assert.equal(e.message.includes('senha'), false, 'o texto de erro do git não entra na mensagem');
       return true;
     });
+    assert.ok(chamadas.includes('fetch --no-tags origin refs/heads/main:refs/remotes/origin/main'), `a busca é sem "+" (nunca força): ${JSON.stringify(chamadas)}`);
     assert.equal(chamadas.some((c) => c.startsWith('symbolic-ref') && !c.includes('-q')), false, 'não ligou o symref');
   });
 
@@ -191,13 +213,13 @@ describe('refs preparar', () => {
       const a = args.slice(2);
       if (a[0] === 'symbolic-ref' && a[1] === '-q') return { rc: 1, stdout: '', stderr: '' };
       if (a[0] === 'symbolic-ref') return { rc: 1, stdout: '', stderr: '' };
-      if (a[0] === 'rev-parse') return { rc: a[3] === 'refs/remotes/origin/main' && this_fetched ? 0 : 1, stdout: '', stderr: '' };
+      if (a[0] === 'rev-parse') return { rc: a[3] === 'refs/remotes/origin/main' && buscou ? 0 : 1, stdout: '', stderr: '' };
       if (a[0] === 'remote') return { rc: 0, stdout: 'x\n', stderr: '' };
       if (a[0] === 'ls-remote') return { rc: 0, stdout: 'ref: refs/heads/main\tHEAD\nabc\tHEAD\n', stderr: '' };
-      if (a[0] === 'fetch') { this_fetched = true; return { rc: 0, stdout: '', stderr: '' }; }
+      if (a[0] === 'fetch') { buscou = true; return { rc: 0, stdout: '', stderr: '' }; }
       return { rc: 0, stdout: '', stderr: '' };
     };
-    let this_fetched = false;
+    let buscou = false;
     await assert.rejects(refs({ raizDe: () => '/x', Falha, rodar, env: {} }, ['preparar'], {}), (e) => {
       assert.equal(e.erro, 'refs_nao_preparadas');
       assert.deepEqual(e.extra.criadas, ['refs/remotes/origin/main']);
@@ -237,7 +259,7 @@ describe('refs preparar', () => {
   test('ramo-padrao: só ramo seguro vira refspec e symref (`..`, `--`, `.lock`, barra e `@{` recusados)', () => {
     assert.equal(ramoPadraoDe('ref: refs/heads/main\tHEAD\nabc\tHEAD\n'), 'main');
     assert.equal(ramoPadraoDe('ref: refs/heads/enabler/GM-27-x\tHEAD\n'), 'enabler/GM-27-x');
-    for (const ruim of ['--upload-pack=x', 'a..b', 'a//b', '/a', 'a/', 'a.lock', 'a/.b', 'a@{1}', 'a b', '']) {
+    for (const ruim of ['--upload-pack=x', 'a..b', 'a//b', '/a', 'a/', 'a.', 'a.lock', 'a/b.lock/c', 'a/.b', 'a@{1}', 'a b', '']) {
       assert.equal(ramoValido(ruim), false, ruim);
       assert.equal(ramoPadraoDe(`ref: refs/heads/${ruim}\tHEAD\n`), null, ruim);
     }

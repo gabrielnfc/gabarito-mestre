@@ -157,7 +157,8 @@ test('cli-nao-grava-entrega-reaberta: nenhum subcomando do loop.mjs, com nenhuma
   // a entrega encerrada recusa a maioria; o que importa é que, em nenhum caso, o evento aparece. Roda cada subcomando com cada flag do ESPEC.
   // GM-31 T7 (P19): `fila`, `vaga` e `sessao` entram na varredura com o subcomando primeiro; o `claude` falso na frente do PATH garante que nada abre sessão real.
   const falso = ambienteComClaudeFalso();
-  for (const nome of ['fila', 'vaga', 'sessao']) assert.ok(Object.hasOwn(ESPEC_DO_CLI, nome), `${nome} está em ESPEC`);
+  // GM-27 T5 (varredura-do-espec): os 6 comandos novos também estão na varredura (todos respondem sem gravar `entrega.reaberta`).
+  for (const nome of ['fila', 'vaga', 'sessao', 'refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar']) assert.ok(Object.hasOwn(ESPEC_DO_CLI, nome), `${nome} está em ESPEC`);
   for (const [nome, spec] of Object.entries(ESPEC_DO_CLI)) {
     const flags = spec.flags.flatMap((f) => [`--${f}`, f === 'entrega' ? 'GM-10' : f === 'origem' ? 'sombra' : 'T1']);
     const pos = spec.subs !== undefined ? [spec.subs[0], 'vaga-a'] : spec.pos > 0 ? ['T1', 'T2'].slice(0, spec.pos) : [];
@@ -576,6 +577,8 @@ test('cli-nao-grava-encerrada-dono: nenhum subcomando do ESPEC, com nenhuma flag
   const todosEventos = () => ['GM-10', 'GM-15'].flatMap((id) => diario.ler(join(amb.dir, '.harness', 'entregas', id)));
   const doDono = () => todosEventos().filter((e) => e.tipo === 'entrega.encerrada' && e.dados?.via === 'dono');
   assert.equal(Object.hasOwn(ESPEC_DO_CLI, 'encerrar'), false);
+  // GM-27 T5 (varredura-do-espec): os 6 comandos novos entram na varredura abaixo.
+  for (const nome of ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar']) assert.ok(Object.hasOwn(ESPEC_DO_CLI, nome), `${nome} está em ESPEC`);
   for (const entrega of ['GM-10', 'GM-15']) {
     for (const [nome, spec] of Object.entries(ESPEC_DO_CLI)) {
       const flags = spec.flags.flatMap((f) => [`--${f}`, f === 'entrega' ? entrega : f === 'origem' ? 'dono' : f === 'via' ? 'dono' : f === 'pr' ? '5' : 'T1']);

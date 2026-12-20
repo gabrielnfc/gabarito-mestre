@@ -1096,6 +1096,11 @@ describe('GM-15 T6: adiar, cortar e reabrir (a Sombra, com fonte; o dono só pel
     assert.ok(cmds.includes('adiar') && cmds.includes('cortar') && cmds.includes('reabrir') && cmds.includes('liberar'));
     // GM-31 T7 (P19): `fila`, `vaga` e `sessao` também estão na varredura (com o subcomando primeiro), com o `claude` falso em primeiro no PATH: nenhuma sessão real
     for (const nome of ['fila', 'vaga', 'sessao']) assert.ok(cmds.includes(nome), `${nome} está em ESPEC`);
+    // GM-27 T5 (varredura-do-espec): os 6 comandos novos estão na varredura; nenhum aceita `--origem` (rc 2), então nenhum grava evento de origem dono
+    for (const nome of ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar']) {
+      assert.ok(cmds.includes(nome), `${nome} está em ESPEC`);
+      assert.equal(ESPEC_DO_CLI[nome].flags.includes('origem'), false, `${nome} não aceita --origem`);
+    }
     const falsoDir = mkdtempSync(join(tmpdir(), 'cli5-falso-'));
     const falso = { PATH: `${join(AQUI, 'fixtures', 'gm31')}:${process.env.PATH}`, FAKE_CLAUDE_DIR: falsoDir, GABARITO_ESTADO_DIR: join(falsoDir, 'estado') };
     assert.equal(falso.PATH.split(':').map((d) => join(d, 'claude')).find((p) => existsSync(p)), join(AQUI, 'fixtures', 'gm31', 'claude'), 'o primeiro claude do PATH é o falso');

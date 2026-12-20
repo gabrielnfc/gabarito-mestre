@@ -22,10 +22,13 @@ const RAMO_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const uso = (Falha, msg) => new Falha('uso', msg, {}, 2);
 const naoPreparou = (Falha, motivo) => new Falha('refs_nao_preparadas', `${motivo}; nenhuma ref foi criada ou alterada`, { criadas: [] });
 
-/** Nome de branch seguro para virar refspec e symref: sem `..`, `//`, `@{`, `.lock`, barra ou ponto nas pontas. */
+/**
+ * Nome de branch seguro para virar refspec e symref. O alfabeto (`RAMO_RE`) já recusa o que não é letra, dígito, `.`, `_`, `/` ou `-`, e o começo por `-` ou `/` (o que cobre `@{`, espaço e `--flag`);
+ * sobram as formas que o alfabeto aceita e o git não: `..`, `//`, barra ou ponto no fim, e componente que começa por `.` ou termina em `.lock`.
+ */
 export function ramoValido(ramo) {
-  return typeof ramo === 'string' && RAMO_RE.test(ramo) && !ramo.includes('..') && !ramo.includes('//') && !ramo.includes('@{')
-    && !ramo.endsWith('/') && !ramo.endsWith('.') && !ramo.endsWith('.lock') && !ramo.split('/').some((p) => p.startsWith('.') || p.endsWith('.lock'));
+  return typeof ramo === 'string' && RAMO_RE.test(ramo) && !ramo.includes('..') && !ramo.includes('//')
+    && !ramo.endsWith('/') && !ramo.endsWith('.') && !ramo.split('/').some((p) => p.startsWith('.') || p.endsWith('.lock'));
 }
 
 /** `ref: refs/heads/<ramo>\tHEAD` da saída de `ls-remote --symref`; `null` se o remoto não diz (ou diz algo fora da forma). */
