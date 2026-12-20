@@ -31,6 +31,23 @@ process.stdout.write(JSON.stringify({ pid: process.pid, inicio, rc: r.status, ou
   return { rc: x.rc, j, pid: x.pid, inicio: x.inicio };
 }
 
+/** Roda o `iniciar` numa cópia dos scripts cujo `loop-dono.mjs` troca `avisosDoIniciar` pelo texto dado: o `loop.mjs` o junta sem ser tocado. */
+function iniciarComAvisosDoIniciar(novaFuncao) {
+  const copia = novoTmp('gates-copia-');
+  const gates = join(AQUI, '..');
+  cpSync(join(gates, 'scripts'), join(copia, 'scripts'), { recursive: true });
+  for (const d of ['dist', 'lib']) symlinkSync(join(gates, d), join(copia, d));
+  cpSync(join(gates, 'package.json'), join(copia, 'package.json'));
+  const arq = join(copia, 'scripts', 'loop-dono.mjs');
+  const texto = readFileSync(arq, 'utf8');
+  const original = 'export function avisosDoIniciar(_c, _task, _papel) { return []; }';
+  assert.ok(texto.includes(original), 'o ponto de aviso mudou de forma');
+  writeFileSync(arq, texto.replace(original, novaFuncao));
+  const amb = ambiente();
+  amb.cli(['abrir', 'T1']);
+  return spawnSync(process.execPath, [join(copia, 'scripts', 'loop.mjs'), 'iniciar', 'T1', 'implementador'], { cwd: amb.dir, encoding: 'utf8', env: amb.env });
+}
+
 describe('iniciar grava a dona (T8)', () => {
   test('iniciar-grava-a-dona: sessao, pid, inicio e config pelo comando real; o evento segue na sessão loop', () => {
     const amb = ambiente();
@@ -55,9 +72,18 @@ describe('iniciar grava a dona (T8)', () => {
 
   test('iniciar-grava-a-dona: os 3 papéis gravam a dona', () => {
     const amb = ambiente();
-    amb.aprovar('T1');
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    amb.commitNaWt('T1', 'src/t1.txt');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    // o ciclo reprovado: o achado MAJOR abre a pendência de aprendizado, que `fechar` encerra antes da correção
+    mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), '- MAJOR a.txt:1 achado\n');
+    assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']).rc, 0);
+    amb.fechar();
+    const c = amb.cli(['iniciar', 'T1', 'correcao']);
+    assert.equal(c.rc, 0, c.out + c.err);
     const iniciadas = amb.eventos().filter((x) => x.tipo === 'task.iniciada');
-    assert.deepEqual(iniciadas.map((x) => x.dados.papel), ['implementador', 'revisor']);
+    assert.deepEqual(iniciadas.map((x) => x.dados.papel), ['implementador', 'revisor', 'correcao']);
     for (const x of iniciadas) assert.equal(x.dados.dono.sessao, 'S1', x.dados.papel);
   });
 
@@ -113,6 +139,19 @@ describe('iniciar grava a dona (T8)', () => {
     assert.notEqual(amb2.eventos().find((x) => x.tipo === 'task.iniciada').dados.dono.config, dono.config);
   });
 
+  test('dono-config-pelo-caminho-real: a pasta de config dada por link tem o mesmo hash da pasta real', () => {
+    const amb = ambiente();
+    const real = novoTmp('conta-real-');
+    const link = join(novoTmp('conta-link-'), 'conta');
+    symlinkSync(real, link);
+    assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
+    const r = amb.cli(['iniciar', 'T1', 'implementador'], { extra: { CLAUDE_CONFIG_DIR: link } });
+    assert.equal(r.rc, 0, r.out + r.err);
+    const { dono } = amb.eventos().find((x) => x.tipo === 'task.iniciada').dados;
+    assert.equal(dono.config, hashDaConta(real));
+    assert.notEqual(dono.config, createHash('sha256').update(link).digest('hex').slice(0, 12), 'o hash do link é outro: o do caminho real é que vale');
+  });
+
   test('publicada-nao-muda: com a sessão só no ambiente, o iniciar recusa a entrega publicada como sem ela, e o evento segue em loop', () => {
     const PR = ['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 7, estado: 'mergeado', branch: 'enabler/GM-10-loop' } }];
     for (const sessao of ['S1', undefined]) {
@@ -155,22 +194,19 @@ describe('iniciar grava a dona (T8)', () => {
     const limpo = amb.cli(['iniciar', 'T1', 'implementador']);
     assert.equal(limpo.rc, 0, limpo.out + limpo.err);
     assert.equal(limpo.j.aviso, undefined, 'o ponto de aviso vazio não deixa aviso');
-    // cópia dos scripts cujo `avisosDoIniciar` devolve 1 aviso: o `loop.mjs` o junta sem ser tocado
-    const copia = novoTmp('gates-copia-');
-    const gates = join(AQUI, '..');
-    cpSync(join(gates, 'scripts'), join(copia, 'scripts'), { recursive: true });
-    for (const d of ['dist', 'lib']) symlinkSync(join(gates, d), join(copia, d));
-    cpSync(join(gates, 'package.json'), join(copia, 'package.json'));
-    const arq = join(copia, 'scripts', 'loop-dono.mjs');
-    const texto = readFileSync(arq, 'utf8');
-    const original = 'export function avisosDoIniciar(_c, _task, _papel) { return []; }';
-    assert.ok(texto.includes(original), 'o ponto de aviso mudou de forma');
-    writeFileSync(arq, texto.replace(original, "export function avisosDoIniciar(_c, task, papel) { return [`aviso do ponto ${task} ${papel}`]; }"));
-    const amb2 = ambiente();
-    amb2.cli(['abrir', 'T1']);
-    const r = spawnSync(process.execPath, [join(copia, 'scripts', 'loop.mjs'), 'iniciar', 'T1', 'implementador'], { cwd: amb2.dir, encoding: 'utf8', env: amb2.env });
+    const r = iniciarComAvisosDoIniciar("export function avisosDoIniciar(_c, task, papel) { return [`aviso do ponto ${task} ${papel}`]; }");
     const j = JSON.parse(r.stdout.trim());
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(j.aviso.includes('aviso do ponto T1 implementador'), JSON.stringify(j));
+    assert.ok(j.aviso?.includes('aviso do ponto T1 implementador'), JSON.stringify(j));
+  });
+
+  test('iniciar-aviso-que-lanca-nao-vaza: o ponto de aviso que lança não derruba o iniciar nem leva o texto da exceção (caminho) para a saída; entra 1 aviso fixo', () => {
+    const segredo = '/Users/alguem/conta-secreta/clone';
+    const r = iniciarComAvisosDoIniciar(`export function avisosDoIniciar() { throw new Error('falhou em ${segredo}'); }`);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!r.stdout.includes(segredo) && !r.stderr.includes(segredo), 'o texto da exceção saiu');
+    const j = JSON.parse(r.stdout.trim());
+    assert.ok(j.aviso.some((a) => /aviso do iniciar indispon/.test(a)), JSON.stringify(j));
+    assert.equal(j.erro, undefined);
   });
 });

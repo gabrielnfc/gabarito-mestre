@@ -389,6 +389,58 @@ describe('REQ-POU-1: iniciar confere o pouso e o limite antes de gravar', () => 
     assert.equal((ok.j.aviso ?? []).some((a) => /iniciar sem --sessao/.test(a)), false);
   });
 
+  /**
+ * Entrega PUBLICADA (PR mergeado e plano sem task aberta: a T1 integrada) e religada pelo dono na sessão SDONO (`dono.resposta` depois do merge). O `/clear` trocou o id: a sessão que segue
+ * (S2) não é a ligada. Para uma sessão explícita não ligada a entrega está publicada; sem `--sessao` (`loop` ⇒ qualquer sessão ligada) não.
+ */
+  const publicadaEReligada = (amb) => {
+    amb.aprovar('T1');
+    ok(amb, ['integrar', 'T1']);
+    const t = Date.now() + 5_000;
+    const w = (sessao, tipo, dados, ts) => assert.equal(diario.append(amb.entregas, sessao, { ts: new Date(ts).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo, dados }).ok, true);
+    w('SPR', ...PR(7, 'mergeado'), t);
+    w('SDONO', 'fato.medido', { chave: 'branch', fonte: 'git', valor: { nome: 'enabler/GM-10-loop' } }, t + 1);
+    w('SDONO', 'dono.resposta', { pergunta: `SDONO:${diario.ler(amb.entregas).find((e) => e.sessao === 'SDONO').seq}`, opcao: 1, rotulo: 'GM-10' }, t + 2);
+  };
+
+  test('iniciar-sucessora-do-clear-passa: entrega publicada e religada, o /clear trocou o id (CLAUDE_CODE_SESSION_ID novo): iniciar não é recusado por publicada e lê o contexto da sucessora; sessão explícita não ligada segue recusada', () => {
+    const amb = plano1();
+    publicadaEReligada(amb);
+    const controle = amb.cli(['parar', 'nao_conseguiu', '--sessao', 'S2']);
+    assert.equal(controle.j?.erro, 'entrega_publicada', `controle: a publicação vale para a sessão explícita não ligada: ${controle.out}${controle.err}`);
+    assert.equal(amb.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S2']).j?.erro, 'entrega_publicada', 'a autoria segue com c.sessao (M4): a sessão explícita é a do recusarSePublicada');
+    gravarContexto(amb, 'S2', { tokens: 250_000, janela: M });
+    const alto = amb.cli(['iniciar', 'T1', 'implementador'], { extra: { CLAUDE_CODE_SESSION_ID: 'S2' } });
+    assert.equal(alto.j?.erro, 'contexto_acima_do_limite', `passou pela publicada e leu a leitura da sucessora (S2): ${alto.out}${alto.err}`);
+    gravarContexto(amb, 'S2', { tokens: 20_000, janela: M });
+    const baixo = amb.cli(['iniciar', 'T1', 'implementador'], { extra: { CLAUDE_CODE_SESSION_ID: 'S2' } });
+    assert.equal(baixo.j?.erro, 'worktree_ausente', `a T1 está integrada (sem worktree): só o que vem depois recusa, nem a publicação nem o contexto: ${baixo.out}${baixo.err}`);
+  });
+});
+
+describe('REQ-POU-1: o comando decidido', () => {
+  test('decidido-grava: `conversa.decidida` na sessão da flag, com o texto (1 linha) ou {nada: true}; canário, tamanho e uso recusam sem gravar', () => {
+    const amb = plano1();
+    const t = amb.cli(['decidido', '--texto', 'usar a fila X\ne não a Y', '--sessao', 'S1']);
+    assert.equal(t.rc, 0, t.out + t.err);
+    assert.equal(t.j.sessao, 'S1');
+    const n = amb.cli(['decidido', '--nada', '--sessao', 'S1']);
+    assert.equal(n.rc, 0, n.out + n.err);
+    const eventos = amb.eventos().filter((e) => e.tipo === 'conversa.decidida');
+    assert.deepEqual(eventos.map((e) => [e.sessao, e.dados]), [['S1', { texto: 'usar a fila X e não a Y' }], ['S1', { nada: true }]]);
+    const antes = bytesDoDiario(amb);
+    const token = `ghp_${'A1b2C3d4E5'.repeat(4).slice(0, 36)}`;
+    assert.equal(amb.cli(['decidido', '--texto', `chave ${token}`, '--sessao', 'S1']).j.erro, 'segredo_na_proposta');
+    const longo = amb.cli(['decidido', '--texto', 'x'.repeat(1001), '--sessao', 'S1']);
+    assert.equal(longo.rc, 1, longo.out + longo.err);
+    assert.equal(amb.cli(['decidido', '--texto', '   ', '--sessao', 'S1']).j.erro, 'argumento_invalido');
+    assert.deepEqual(bytesDoDiario(amb), antes, 'nada gravado');
+    // uso: um dos dois, nunca nenhum nem os dois (rc 2)
+    assert.equal(amb.cli(['decidido', '--sessao', 'S1']).rc, 2);
+    assert.equal(amb.cli(['decidido', '--texto', 'a', '--nada', '--sessao', 'S1']).rc, 2);
+    assert.equal(amb.cli(['decidido', 'extra', '--nada', '--sessao', 'S1']).rc, 2);
+  });
+
   test('decidido-usa-a-sessao-do-ambiente: sem --sessao grava na CLAUDE_CODE_SESSION_ID; a flag vence o ambiente', () => {
     const amb = plano1();
     assert.equal(amb.cli(['decidido', '--nada'], { extra: { CLAUDE_CODE_SESSION_ID: 'S9' } }).rc, 0);

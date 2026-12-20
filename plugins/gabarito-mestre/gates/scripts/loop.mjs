@@ -2612,7 +2612,10 @@ async function executar(argv, cwd) {
         const ocupada = [...coberturaDoOrquestrador(ord.ok ? ord.eventos : [])].find(([t]) => t !== task);
         if (ocupada !== undefined) throw new Falha('executor_ocupado', `a task ${ocupada[0]} já está com o orquestrador nesta entrega (1 por vez); nada foi gravado`, { task: ocupada[0] });
       };
-      const avisos = [...avisoPouso, ...aviso, ...loopDono.avisosDoIniciar(c, task, forma.papel)];
+      // o ponto de aviso é de outro módulo: se lançar, o texto original (pode citar caminho de clone ou de conta) fica fora; entra 1 aviso fixo e o iniciar segue
+      let doPonto;
+      try { doPonto = loopDono.avisosDoIniciar(c, task, forma.papel); } catch { doPonto = ['aviso do iniciar indisponível: erro inesperado no ponto de aviso (o texto original fica fora da saída)']; }
+      const avisos = [...avisoPouso, ...aviso, ...doPonto];
       return { evento: gravar(c, plano, 'task.iniciada', dados, umPorVez), ...(avisos.length > 0 ? { aviso: avisos } : {}) };
     }
     case 'concluir': {
