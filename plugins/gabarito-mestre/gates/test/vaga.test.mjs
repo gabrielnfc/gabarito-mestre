@@ -2083,10 +2083,10 @@ test('tabela-ilegivel: ps que estoura, sai com erro ou devolve linha sem pid ⇒
     });
   }
   // 2 linhas boas e 1 com pid mas o resto torto: o pid torto é ilegível (nunca morto), os outros seguem lidos
-  rodando(`printf '%s\\n' '  10     1 Sat Dec 19 10:00:00 2026 /sbin/launchd' '  11    10 ?? ?? comm' '  12    10 Sat Dec  5 09:01:02 2026 /x/Claude Helper'`, () => {
+  rodando(`printf '%s\\n' '  10     1 Sat Dec 19 10:00:00 2026 /sbin/launchd' '  11    10 ?? ?? comm' '  12    10 Sat Dec  5 09:01:02 2026 /x/Claude Helper' '${process.pid}    10 Sat Dec  5 09:01:02 2026 node'`, () => {
     const t = V.tabelaDeProcessos();
-    assert.notEqual(t, null);
-    assert.equal(t.size, 3);
+    assert.notEqual(t, null, 'a tabela traz o próprio processo: está inteira');
+    assert.equal(t.size, 4);
     assert.deepEqual(V.lerProcesso(10, t), { estado: 'vivo', inicio: 'Sat Dec 19 10:00:00 2026' });
     assert.deepEqual(V.lerProcesso(11, t), { estado: 'ilegivel' });
     assert.deepEqual(V.lerProcesso(12, t), { estado: 'vivo', inicio: 'Sat Dec 5 09:01:02 2026' }, 'espaços do início normalizados; nome com espaço');
