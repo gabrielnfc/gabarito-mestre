@@ -39,8 +39,9 @@ function decidirConteudo(entrada: EntradaHook, config: ConfigGuarda | null, cont
   const subagent = entrada?.agent_id !== undefined && entrada?.agent_id !== '';
   const dados = dadosDe(c);
 
-  // GM-27 T2 (REQ-GRD-1): a pergunta de config do git diz o comando do CLI que resolve o caso comum; só o texto muda.
-  const alvoMsg = c.alvo === '.git/config' ? `${c.alvo} (para preparar a ref de origem, use o comando do CLI: loop.mjs refs preparar)` : c.alvo;
+  // GM-27 T2 (REQ-GRD-1, emenda 10): a pergunta de `.git/config` e de `refs/remotes` diz o comando do CLI que prepara a ref de origem, em forma
+  // condicional (não diz que ele substitui a operação pedida); só o texto muda, nenhum veredito.
+  const alvoMsg = c.alvo === '.git/config' || c.alvo === 'refs/remotes' ? `${c.alvo} (para preparar a ref de origem, use o comando do CLI: loop.mjs refs preparar)` : c.alvo;
   const barrar = (rotulo: string): Decisao =>
     subagent
       ? {

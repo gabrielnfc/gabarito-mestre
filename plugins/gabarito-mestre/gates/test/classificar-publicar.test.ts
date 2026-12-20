@@ -417,6 +417,35 @@ describe('flag antes do subcomando (GM-27 T2)', () => {
         assert.equal(d.classificacao.publicar, false, cmd);
       }
     }
+    // r1: flag de `gh pr merge` (ou qualquer fora das globais) ANTES do `merge` consome o argumento seguinte; o `pr` e o `merge` ficam longe um do outro
+    for (const cmd of [
+      'gh pr -b x merge 1', 'gh pr --body x merge 1', 'gh pr -t x merge 1', 'gh pr --subject x merge 1', 'gh pr --match-head-commit abc merge 1',
+      'gh pr --admin 5 merge', 'gh pr --squash 5 merge', 'gh pr -d 5 merge', 'gh pr --merge 5 merge', 'gh pr --rebase 5 merge', 'gh pr --auto 5 merge', 'gh pr --delete-branch 5 merge',
+      'gh --squash 5 pr merge', 'gh --admin pr merge 1', 'gh pr a b c merge 1 --foo',
+    ]) {
+      for (const sub of [false, true]) {
+        const d = ver(cmd, sub);
+        assert.equal(d.faixa, sub ? 'deny' : 'ask', `${cmd} (${sub ? 'subagent' : 'orquestrador'})`);
+        assert.equal(d.classificacao.ambiente, 'prod', cmd);
+        assert.equal(d.classificacao.publicar, false, cmd);
+      }
+    }
+    // o número do PR é o que vem depois do `merge`, onde quer que ele esteja
+    assert.equal(classificar(entrada('gh pr -b x merge 7', false), CFG, ctx('main')).alvo, 'pr#7');
+    assert.equal(classificar(entrada('gh -R o/r pr merge 1', false), CFG, ctx('main')).alvo, 'pr#1');
+    assert.equal(classificar(entrada('gh pr merge 1', false), CFG, ctx('main')).alvo, 'pr#1');
+    // flag com `=` leva o valor junto e não deixa o subcomando incerto: sem `pr merge` colados, nada a declarar
+    assert.equal(ver('gh pr --foo=b list merge', false).faixa, 'silencio');
+    assert.equal(ver('vercel --foo=b logs promote', false).faixa, 'silencio');
+    assert.equal(ver('vercel --foo b logs promote', false).faixa, 'ask', 'sem `=` o valor é incerto: promote em qualquer posição vale');
+    // flag de valor conhecida consome o valor também no meio: o valor nunca é o subcomando
+    assert.equal(ver('vercel -S promote ls', false).classificacao.ambiente !== 'prod', true);
+    assert.equal(ver('gh --hostname pr merge 1', false).faixa, 'silencio');
+    // `gh pr merge` com as flags de merge DEPOIS dele segue a forma de sempre
+    assert.equal(ver('gh pr merge 1 --squash', false).faixa, 'ask');
+    assert.equal(classificar(entrada('gh pr merge 1 --squash', false), CFG, ctx('main')).alvo, 'pr#1');
+    // sem `merge` depois do `pr`, flag de merge sozinha não declara nada
+    for (const cmd of ['gh pr view 1 --squash', 'gh pr --squash 5 view', 'gh pr list --admin', 'gh merge --squash pr']) assert.equal(ver(cmd, false).faixa, 'silencio', cmd);
     // o pior só vale com o subcomando perigoso: flag desconhecida num comando de leitura segue sem pergunta
     assert.equal(ver('vercel --foo ls', false).faixa, 'silencio');
     assert.equal(ver('gh --nova pr view 1', false).faixa, 'silencio');

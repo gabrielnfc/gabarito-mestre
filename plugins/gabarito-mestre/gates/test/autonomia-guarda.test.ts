@@ -161,6 +161,51 @@ describe('git remote: leitura passa, escrita segue (GM-27 T2)', () => {
     assert.equal(faixa('git remote -v; git fetch origin', true), 'deny');
   });
 
+  // Fim de comando de verdade (r1): o segmento é inteiro e a leitura segue sem pergunta, nos 2 papéis.
+  test('remote-leitura-passa: redirecionamento de saída, pipe, ;, &&, ||, & sozinho, comentário, quebra de linha e subshell fechado seguem passando', () => {
+    for (const f of ['git remote', 'git remote -v', 'git remote --verbose', 'git remote get-url origin']) {
+      for (const fim of ['2>&1', '2>/dev/null', '>/dev/null', '>&2', '| head', '|& head', '; echo ok', '&& echo ok', '|| echo ok', '&', '# add x y', '\necho ok']) {
+        for (const [sub, papel] of PAPEIS) assert.equal(faixa(`${f} ${fim}`, sub), 'silencio', `${f} ${fim} (${papel})`);
+      }
+    }
+    for (const c of ['(git remote -v)', 'cd /repo && (git remote -v)', '{ git remote -v; }', 'echo $(git remote -v)']) {
+      for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), 'silencio', `${c} (${papel})`);
+    }
+  });
+
+  // r1 (BLOCKER): o lexer corta o segmento em `&>`, `&>>`, `<&`, crase e `(`; o shell entrega o resto ao mesmo comando.
+  // Toda forma liberada, com cada corte no meio, nos 2 papéis: o que o lexer não leu inteiro mantém a pergunta (orquestrador) ou o deny (subagent).
+  const FORMAS_LIDAS = ['git remote', 'git remote -v', 'git remote --verbose', 'git remote get-url origin', 'git remote get-url --all origin', 'git remote get-url --push origin'];
+  const CORTES = [
+    '&>/dev/null add x y', '&>>/dev/null add x y', '&> /dev/null add x y', '<&0 add x y', '<&- set-url origin y', '<&3 remove origin', '`echo add x y`', '&>/dev/null', '<&0', '(echo add)',
+  ];
+  test('remote-escrita-segue: cada forma de leitura com cada corte do lexer no meio (&>, &>>, <&, crase, parêntese) pergunta', () => {
+    for (const f of FORMAS_LIDAS) {
+      for (const k of CORTES) for (const [sub, papel] of PAPEIS) assert.equal(faixa(`${f} ${k}`, sub), sub ? 'deny' : 'ask', `${f} ${k} (${papel})`);
+    }
+    // o corte no meio do comando, antes de outro segmento que é só leitura, também pergunta; o segmento seguinte inteiro segue passando
+    for (const [sub, papel] of PAPEIS) {
+      assert.equal(faixa('git remote -v &>/dev/null; echo ok', sub), sub ? 'deny' : 'ask', papel);
+      assert.equal(faixa('echo ok; git remote -v', sub), 'silencio', papel);
+    }
+  });
+
+  // r1: a mesma regra vale para o fetch simples do orquestrador (também deixa de perguntar). `worktree list` e `hash-object` ficam como na T24.
+  test('forma-liberada-corte-no-meio: o fetch simples também pergunta com o corte', () => {
+    for (const k of ['&>/dev/null main:x', '<&0 main:x', '`echo main:x`', '&>>/dev/null +main:refs/remotes/origin/main']) {
+      assert.equal(faixa(`git fetch origin ${k}`, false), 'ask', `fetch ${k}`);
+      assert.equal(faixa(`git fetch origin ${k}`, true), 'deny', `fetch ${k}`);
+    }
+    assert.equal(faixa('git fetch origin main', false), 'silencio');
+    assert.equal(faixa('git fetch origin main 2>&1 | head', false), 'silencio');
+  });
+
+  test('remote-leitura-no-teto: comando acima de 64 KB com a escrita depois do corte pergunta, nos 2 papéis', () => {
+    for (const c of [`git remote -v${' '.repeat(TETO_COMANDO + 8)} add x y`, `git remote -v &>/dev/null${' '.repeat(TETO_COMANDO + 8)} add x y`]) {
+      for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), sub ? 'deny' : 'ask', papel);
+    }
+  });
+
   test('remote-escrita-segue: add, set-url, remove, rename, set-head, prune, show, update e formas fora da leitura', () => {
     const fora = [
       'git remote add x y', 'git remote set-url origin y', 'git remote remove origin', 'git remote rm origin', 'git remote rename origin o2',
@@ -181,17 +226,32 @@ describe('git remote: leitura passa, escrita segue (GM-27 T2)', () => {
     assert.equal(faixa('git -C ../x fetch origin', false), 'ask');
   });
 
-  test('mensagem-cita-o-comando: a pergunta de .git/config diz o comando do CLI que resolve; o veredito não muda', () => {
-    for (const c of ['git remote add x y', 'git remote set-url origin y', 'git -c remote.origin.url=x status']) {
-      for (const [sub, papel] of PAPEIS) {
-        const d = decidir(bash(c, sub), null, CTX);
-        assert.match(d.motivo ?? '', /loop\.mjs refs preparar/, `${c} (${papel})`);
-        assert.equal(d.faixa, sub ? 'deny' : 'ask', `${c} (${papel})`);
+  test('mensagem-cita-o-comando: a pergunta de .git/config e de refs/remotes diz o comando do CLI, em forma condicional; o veredito não muda', () => {
+    const TEXTO = '(para preparar a ref de origem, use o comando do CLI: loop.mjs refs preparar)';
+    const casos: Array<[string, string[]]> = [
+      ['.git/config', ['git remote add x y', 'git remote set-url origin y', 'git remote remove origin', 'git remote set-head origin main', 'git config user.name x', 'git -c remote.origin.url=x status', 'git -c core.hooksPath=x status']],
+      // REQ-GRD-1, emenda 10: fetch por caminho ou refspec e os outros comandos com esse alvo
+      ['refs/remotes', ['git fetch /tmp/x main', 'git fetch ../x', 'git fetch origin main:x', 'git update-ref HEAD x', 'git pull origin main', 'git symbolic-ref HEAD refs/heads/x', 'git branch -d -r origin/x']],
+    ];
+    for (const [alvo, cmds] of casos) {
+      for (const c of cmds) {
+        for (const [sub, papel] of PAPEIS) {
+          const d = decidir(bash(c, sub), null, CTX);
+          assert.equal(d.classificacao.alvo, alvo, `${c} (${papel})`);
+          assert.ok((d.motivo ?? '').includes(TEXTO), `${c} (${papel})`);
+          assert.equal(d.faixa, sub ? 'deny' : 'ask', `${c} (${papel})`);
+        }
       }
     }
-    // só a mensagem de .git/config: as outras perguntas de integridade e de segredo não ganham o comando
-    for (const c of ['git update-ref HEAD x', 'cat .env']) {
-      for (const [sub, papel] of PAPEIS) assert.doesNotMatch(decidir(bash(c, sub), null, CTX).motivo ?? '', /refs preparar/, `${c} (${papel})`);
+    // o texto condicional não diz que o comando substitui a operação pedida
+    assert.doesNotMatch(decidir(bash('git fetch /tmp/x main'), null, CTX).motivo ?? '', /no lugar|em vez de|substitui/);
+    // as outras perguntas (segredo, outro alvo de integridade) não ganham o comando
+    for (const c of ['cat .env', 'git log --output=x']) {
+      for (const [sub, papel] of PAPEIS) {
+        const d = decidir(bash(c, sub), null, CTX);
+        assert.ok(d.classificacao.anel !== null, `${c} (${papel})`);
+        assert.doesNotMatch(d.motivo ?? '', /refs preparar/, `${c} (${papel})`);
+      }
     }
   });
 });

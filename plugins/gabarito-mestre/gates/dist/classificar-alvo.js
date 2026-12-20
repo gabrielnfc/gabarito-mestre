@@ -15,7 +15,9 @@
  * Limites declarados (sem tokenizador completo): `xargs`, `timeout`, `exec`, `rsync`, `find -delete`, `perl -i`,
  * `curl -o` (escrita por flag de saída), expansão de chaves (`{.env,x}`), heredoc (o corpo vira segmentos),
  * indireção (`X=rm; $X`, `base64 | sh`, `eval`), caminho com espaço em argumento de Bash, substituição fora de
- * aspas duplas além de um nível, `cd` dentro de subshell (vale para o resto do comando), `$(pwd)` fora de aspas.
+ * aspas duplas além de um nível (inclui `vercel --scope $(…) promote x` e crase no lugar do valor), corte do lexer em `&>`, `&>>`, `<&`
+ * e crase (`vercel &>/dev/null promote x`, `gh &>/dev/null pr merge 1`, `git &>/dev/null push`: o resto vira outro segmento; só as formas de `git`
+ * que deixam de perguntar por leitura nova conferem `segmentoCortado`: `remote` e o fetch simples; `worktree list` e `hash-object` seguem como na T24), `cd` dentro de subshell (vale para o resto do comando), `$(pwd)` fora de aspas.
  * `git`: duas listas por papel (Q16). Subagent: fora da lista permitida de Q14 ⇒ `deny`. Orquestrador: só `remote`, `fetch` (salvo o
  * fetch simples acima), `pull`, `update-ref`, `symbolic-ref`, `config`, `-c remote.*|url.*|core.hooksPath`, `push` a `refs/remotes/*` e alvo em `.git/**`.
  *
@@ -269,7 +271,8 @@ const DOCKER_GRUPOS = new Set(['volume', 'container', 'image', 'network']);
 const VERCEL_COM_VALOR = new Set(['--scope', '-S', '--token', '-t', '--cwd', '-A', '--local-config', '-Q', '--global-config']);
 const VERCEL_SEM_VALOR = new Set([...FLAGS_VERCEL_PUBLICAR, '--debug', '-d', '--no-color', '--help', '-h', '--version', '-v']);
 const GH_COM_VALOR = new Set(['-R', '--repo', '--hostname']);
-const GH_SEM_VALOR = new Set([...FLAGS_GH_MERGE, '--help', '-h']);
+// Globais do gh sem valor. As flags de `pr merge` (FLAGS_GH_MERGE) NÃO são globais: antes do `merge` o gh consome o argumento seguinte como valor delas.
+const GH_SEM_VALOR = new Set(['--help', '-h']);
 function subcomandoDe(args          , comValor             , semValor             )                                      {
   const pos           = [];
   let incerto = false;
@@ -287,11 +290,13 @@ function subVercel(args          )         {
   const { pos, incerto } = subcomandoDe(args, VERCEL_COM_VALOR, VERCEL_SEM_VALOR);
   return (incerto ? pos.find((a) => a === 'promote' || a === 'rollback') : undefined) ?? pos[0] ?? '';
 }
-// gh: posição de `pr merge` nos posicionais (`pr` no índice devolvido), ou -1; com flag desconhecida, vale em qualquer posição.
-function ghPrMerge(args          )                               {
+// gh: `i` é a posição de `pr` nos posicionais e `m` a de `merge` (-1 se não há). Com flag fora das globais antes do `merge`, o valor dela
+// fica entre os dois: basta `pr` seguido de `merge` em qualquer distância.
+function ghPrMerge(args          )                                          {
   const { pos, incerto } = subcomandoDe(args, GH_COM_VALOR, GH_SEM_VALOR);
-  if (!incerto) return { pos, i: pos[0] === 'pr' && pos[1] === 'merge' ? 0 : -1 };
-  return { pos, i: pos.findIndex((a, k) => a === 'pr' && pos[k + 1] === 'merge') };
+  if (!incerto) return pos[0] === 'pr' && pos[1] === 'merge' ? { pos, i: 0, m: 1 } : { pos, i: -1, m: -1 };
+  const i = pos.findIndex((a, k) => a === 'pr' && pos.indexOf('merge', k + 1) > k);
+  return { pos, i, m: i < 0 ? -1 : pos.indexOf('merge', i + 1) };
 }
 
 function positionaisDe(args          )           {
@@ -357,7 +362,7 @@ function classificarSegmento(s          , cfg                     , ctx         
   let publicar = false;
   const branchesProd = cfg.ambientes.prod?.branches ?? [];
 
-  const gh = s.cmd === 'gh' ? ghPrMerge(s.args) : { pos: []            , i: -1 };
+  const gh = s.cmd === 'gh' ? ghPrMerge(s.args) : { pos: []            , i: -1, m: -1 };
   if (s.cmd === 'vercel' || s.cmd === 'vc') {
     const sub = subVercel(s.args);
     const alvoProd =
@@ -434,7 +439,7 @@ function classificarSegmento(s          , cfg                     , ctx         
     }
   } else if (s.cmd === 'gh' && gh.i >= 0) {
     p.acao = 'escrita';
-    const n = /(\d+)\s*$/.exec(gh.pos[gh.i + 2] ?? '')?.[1];
+    const n = /(\d+)\s*$/.exec(gh.pos[gh.m + 1] ?? '')?.[1];
     const alvo = n ? `pr#${n}` : 'pr';
     if (ctx.branchAtual !== null && branchesProd.includes(ctx.branchAtual)) {
       candidatos.push({ ambiente: 'prod', alvo });
