@@ -385,10 +385,13 @@ test('estado-com-barra-invertida: `scripts\\loop.mjs decidido` e as irmãs são 
     assert.match(prox.motivo, /fora da lista do papel/);
     await segue('node scripts\\loop.mjs fila listar');
     await segue('node scripts\\loop.mjs vaga listar');
-    for (const command of ['node scripts\\loop.mjs fila listar', 'node scripts\\loop.mjs vaga listar']) {
+    // a consulta com a barra do caminho para a direita passa pela lista; com a barra invertida o shell cola `scriptsloop.mjs` (não é o script), e a lista, na dúvida, nega
+    for (const command of ['node scripts/loop.mjs fila listar', 'node scripts/loop.mjs vaga listar']) {
       const r = await guardar(cen, S, undefined, 'Bash', { command }, { extra: sub });
       assert.doesNotMatch(r.motivo, /fora da lista do papel/, command);
     }
+    const inv = await guardar(cen, S, undefined, 'Bash', { command: 'node scripts\\loop.mjs fila listar' }, { extra: sub });
+    assert.match(inv.motivo, /fora da lista do papel/);
     // o orquestrador (sem agent_id) segue com qualquer das formas
     const orq = await guardar(cen, S, undefined, 'Bash', { command: 'node scripts\\loop.mjs decidido' });
     assert.doesNotMatch(orq.motivo, ESTADO);
