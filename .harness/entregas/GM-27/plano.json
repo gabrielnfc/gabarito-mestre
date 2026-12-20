@@ -219,6 +219,7 @@
     "plugins/gabarito-mestre/gates/test/harness-doctor-camada-guarda.test.mjs",
     "plugins/gabarito-mestre/gates/test/harness-doctor-autonomia.test.mjs",
     "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/lib/config.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t6.json"
    ],
    "reqs": [
