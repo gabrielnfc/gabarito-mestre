@@ -7,13 +7,14 @@
  */
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, symlinkSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { montar, rodar } from './_adaptador-helpers.mjs';
+import { montar, rodar, CONFIG } from './_adaptador-helpers.mjs';
 import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
-import { segmentar, pipelinesDe } from '../dist/aneis.js';
+import { segmentar, reconhecer } from '../dist/aneis.js';
 import { comandoDeEstado } from '../dist/guarda.js';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -39,6 +40,7 @@ const DENY_DA_GUARDA = /fora da lista do papel|registro da conversa|só pelo orq
 let repo;
 let WT;
 let WT2;
+let WTL;
 const resultados = new Map();
 const sub = (cwd) => ({ cwd, ...PAPEIS.spike });
 
@@ -49,9 +51,12 @@ before(() => {
   mkdirSync(WT, { recursive: true });
   mkdirSync(join(WT, 'plugins', 'x'), { recursive: true });
   mkdirSync(WT2, { recursive: true });
+  // `.harness/worktrees/T9` é um link para o checkout principal: a pasta existe, mas não é a worktree da task
+  WTL = join(repo, '.harness', 'worktrees', 'T9');
+  symlinkSync(repo, WTL);
 });
 
-const subst = (s) => s.replaceAll('{WT2}', WT2).replaceAll('{WT}', WT).replaceAll('{R}', repo);
+const subst = (s) => s.replaceAll('{WTL}', WTL).replaceAll('{WT2}', WT2).replaceAll('{WT}', WT).replaceAll('{R}', repo);
 function rodarCaso(c) {
   if (!resultados.has(c.nome)) {
     const extra = { ...PAPEIS[c.papel], cwd: subst(c.cwd) };
@@ -110,12 +115,12 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
 
   test('leitura-por-item: cada item da lista passa, com 2 arquivos no mesmo comando', () => {
     const sel = grupo(['leitura-'], { ramos: ['passa'] });
-    for (const item of ['git-add', 'git-diff', 'git-log', 'git-show', 'git-grep', 'git-status', 'git-commit', 'node-check', 'cat', 'head', 'tail', 'wc', 'nl', 'ls', 'diff', 'cmp', 'grep', 'rg', 'sed-faixa']) assert.ok(sel.some((c) => c.nome === `leitura-${item}`), item);
+    for (const item of ['git-add', 'git-diff', 'git-log', 'git-show', 'git-status', 'git-commit', 'node-check', 'cat', 'head', 'tail', 'wc', 'nl', 'ls', 'diff', 'cmp', 'grep', 'rg', 'sed-faixa']) assert.ok(sel.some((c) => c.nome === `leitura-${item}`), item);
   });
 
   test('fora-da-leitura-por-item: o resto do git, echo, printf, tee, cp, mv, xargs, shell e prefixos são execução', () => {
     const sel = grupo(['fora-', 'veto-'], { ramos: ['deny'] });
-    for (const item of ['git-rebase', 'git-bisect', 'git-submodule', 'git-difftool', 'echo', 'printf', 'tee', 'cp', 'mv', 'xargs', 'sh', 'bash-c', 'nice', 'env', 'atribuicao']) assert.ok(sel.some((c) => c.nome === `fora-${item}`), item);
+    for (const item of ['git-grep', 'egrep', 'fgrep', 'node-c', 'git-rebase', 'git-bisect', 'git-submodule', 'git-difftool', 'echo', 'printf', 'tee', 'cp', 'mv', 'xargs', 'sh', 'bash-c', 'nice', 'env', 'atribuicao']) assert.ok(sel.some((c) => c.nome === `fora-${item}`), item);
   });
 
   test('leitura-nao-vence-o-piso: a leitura que cita o comando de estado segue negada', () => {
@@ -187,7 +192,72 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
 
   test('abrir-claude-para-retomar: deny a subagent (todas as formas), ask ao orquestrador; outra coisa do claude segue', () => {
     const sel = grupo(['claude-', 'orq-claude-'], { ramos: ['deny', 'passa', 'ask'] });
-    assert.equal(sel.filter((c) => c.esperado === 'ask').length, 2);
+    assert.equal(sel.filter((c) => c.esperado === 'ask' && c.nome.startsWith('orq-claude-')).length, 2);
+  });
+
+  test('claude-retomar-por-forma: prefixo, pacote, pipe, here-string e aspas no nome, negados a subagent (2 papéis) e perguntados ao orquestrador, por Bash e por Monitor', () => {
+    const sel = grupo(['claude-forma-'], { ramos: ['deny', 'ask'] });
+    for (const f of ['timeout', 'exec', 'npx', 'pipe', 'here-string', 'env', 'aspas-no-nome', 'com-flag-no-meio', 'codigo']) {
+      for (const suf of ['-sub', '-impl', '-orq', '-orq-monitor']) assert.ok(sel.some((c) => c.nome === `claude-forma-${f}${suf}`), `${f}${suf}`);
+    }
+    assert.ok(sel.some((c) => c.nome === 'claude-forma-sub-monitor' && c.tool === 'Monitor' && c.esperado === 'deny'));
+    assert.ok(sel.filter((c) => c.tool === 'Monitor' && c.esperado === 'ask').length >= 9);
+    confere(casos.find((c) => c.nome === 'claude-outro-pipeline'));
+    confere(casos.find((c) => c.nome === 'claude-dot-claude-nao-e-claude'));
+    confere(casos.find((c) => c.nome === 'claude-sem-retomar-orq'));
+  });
+
+  test('claude-retomar-com-autonomia: ligada (trabalha e publica) o orquestrador ainda é perguntado, por Bash e por Monitor; sem a autonomia, também', () => {
+    const cfg = { ...CONFIG, guarda: { ...CONFIG.guarda, autonomia: 'orquestrador' }, entrega: { autonomia: true } };
+    const comandos = ['claude -p "/gabarito retomar"', 'echo "/gabarito retomar" | claude -p', 'timeout 5 claude "/gabarito retomar"'];
+    const arquivo = ['gabarito', 'autonomia.json'].join('-'); // o interruptor do dono: o nome não aparece inteiro no fonte
+    for (const origem of [cfg, { ...cfg, entrega: {} }, CONFIG]) {
+      const r2 = montar({ origem });
+      const home = mkdtempSync(join(tmpdir(), 'gm-aut-home-'));
+      mkdirSync(join(home, '.claude'), { recursive: true });
+      writeFileSync(join(home, '.claude', arquivo), JSON.stringify({ orquestrador: true }));
+      for (const tool of ['Bash', 'Monitor']) {
+        for (const command of comandos) {
+          const r = rodar(r2, tool, { command }, {}, { env: { HOME: home } });
+          assert.equal(r.decisao, 'ask', `${tool} ${command} ${JSON.stringify(origem.guarda.autonomia)}`);
+          assert.match(r.motivo, /retomar/);
+        }
+      }
+      // o que não abre o claude para retomar segue calado com a autonomia ligada
+      assert.notEqual(rodar(r2, 'Bash', { command: 'claude --version' }, {}, { env: { HOME: home } }).decisao, 'ask');
+    }
+  });
+
+  test('gramatica-fechada-nega-cada-construcao: junto da citação, cada ataque do review r1 e cada construção fora da gramática é negado, com a mensagem da lista (ou do piso)', () => {
+    const sel = grupo(['gram-'], { ramos: ['deny', 'passa'] });
+    assert.ok(sel.filter((c) => c.esperado === 'deny').length >= 45);
+    for (const c of sel.filter((x) => x.esperado === 'deny' && !x.nome.startsWith('gram-commit'))) assert.match(rodarCaso(c).motivo, /fora da lista do papel|registro da conversa/, c.nome);
+  });
+
+  test('cd-so-literal-existente-no-topo: grupo, falso &&, pipe, nome que não existe, pushd, ||, ;, cd fora do topo, dois cd e link para o principal deixam o diretório desconhecido', () => {
+    const sel = grupo(['mutacoes-cd-', 'papel-implementador-cd-'], { ramos: ['deny', 'passa'] });
+    for (const f of ['em-grupo', 'depois-de-falso', 'no-pipe', 'que-nao-existe', 'que-nao-existe-e-e', 'ou', 'e-e-ou', 'ponto-e-virgula', 'nao-e-o-primeiro', 'link-para-o-principal']) assert.ok(sel.some((c) => c.nome === `mutacoes-cd-${f}` && c.esperado === 'deny'), f);
+    for (const n of ['mutacoes-pushd', 'mutacoes-dois-cd', 'papel-implementador-cd-e-e-encadeado', 'papel-implementador-cd-no-cwd-da-worktree']) confere(casos.find((c) => c.nome === n));
+  });
+
+  test('resto-do-pipeline-do-papel: painel estado | jq passa; | bash, leitura | jq e redirecionamento do papel para arquivo são negados', () => {
+    for (const n of ['papel-pipeline-jq', 'papel-pipeline-bash', 'papel-pipeline-leitura-jq', 'papel-pipeline-redireciona']) confere(casos.find((c) => c.nome === n));
+  });
+
+  test('mensagem-do-commit-longo: heredoc com a citação é negado e a recusa diz a saída (vários -m, sem heredoc nem $(…))', () => {
+    const r = rodarCaso(casos.find((c) => c.nome === 'gram-commit-heredoc'));
+    assert.equal(r.decisao, 'deny');
+    assert.match(r.motivo, /vários `-m`/);
+    assert.match(r.motivo, /heredoc/);
+    confere(casos.find((c) => c.nome === 'gram-commit-varios-m'));
+  });
+
+  test('piso-no-grupo: a citação dentro de grupo ou chaves cai no piso (a gramática não a reconhece)', () => {
+    for (const n of ['piso-grupo-grep', 'piso-grupo-grep-chaves']) {
+      const c = casos.find((x) => x.nome === n);
+      confere(c);
+      assert.match(rodarCaso(c).motivo, /registro da conversa/, n);
+    }
   });
 
   test('mensagem-da-lista-orienta: o que fazer (consulta, o dono do comando, `node --test` para a cópia do CLI) e a que papel cada coisa cabe', () => {
@@ -260,29 +330,27 @@ describe('segmentar e pipelinesDe', () => {
     assert.equal(sha, '60099db4b75c9feee7a6aefe01b20470d9e1fbee68942a47a51c8c9bbb21ed6d');
   });
 
-  test('pipelinesDe separa por | e |&, e fecha o pipeline em &&, ||, ;, & e quebra de linha', () => {
-    const e = pipelinesDe('a x | b y |& c z && d || e ; f & g\nh');
-    assert.deepEqual(e.pipelines.map((p) => p.segs.map((s) => s.palavras[0])), [['a', 'b', 'c'], ['d'], ['e'], ['f'], ['g'], ['h']]);
-    assert.deepEqual(e.pipelines.flatMap((p) => p.segs.map((s) => s.sep)), ['|', '|&', '&&', '||', ';', '&', '\n', 'fim']);
-    assert.equal(e.inteiro, false);
+  test('reconhecer: separa por | && || ; e quebra de linha, e devolve nome, argumentos sem aspas, redirecionamentos e o separador', () => {
+    const e = reconhecer('a x | b "y z" && d || e ; f\ng');
+    assert.deepEqual(e.map((s) => s.nome), ['a', 'b', 'd', 'e', 'f', 'g']);
+    assert.deepEqual(e.map((s) => s.sep), ['|', '&&', '||', ';', '\n', 'fim']);
+    assert.deepEqual(e[1].args, ['y z']);
+    assert.deepEqual(reconhecer("cat 'a b' \"c\\|d\" e'f' >> g 2>&1").map((s) => [s.args, s.redirs]), [[['a b', 'c\\|d', 'ef'], [{ op: '>>', alvo: 'g' }, { op: '2>&1', alvo: null }]]]);
+    assert.deepEqual(reconhecer('cat x 2> y 1>/dev/null')[0].redirs, [{ op: '2>', alvo: 'y' }, { op: '1>', alvo: '/dev/null' }]);
+    assert.equal(reconhecer('\n\n  cat x ;\n\n')[0].sep, 'fim');
+    assert.equal(reconhecer('X=1')[0].atribuicao, true);
+    assert.equal(reconhecer('X=1 cat')[0].atribuicao, false);
+    assert.equal(reconhecer('git show HEAD~1 a~b')[0].args.length, 3);
   });
 
-  test('pipelinesDe: redireciona para arquivo (>, >>, >& x, &> x), mas não 2>&1 nem /dev/null', () => {
-    const sim = ['cat x > y', 'cat x >> y', 'cat x >& y', 'cat x &> y', 'cat x 2> y'];
-    for (const c of sim) assert.equal(pipelinesDe(c).pipelines[0].redirArquivo, true, c);
-    const nao = ['cat x 2>&1', 'cat x 2>/dev/null', 'cat x > /dev/null', 'cat x >&2'];
-    for (const c of nao) assert.equal(pipelinesDe(c).pipelines[0].redirArquivo, false, c);
-    assert.equal(pipelinesDe('cat x &> y').pipelines.length, 1);
-    assert.equal(pipelinesDe('cat x &> y && wc -l y').pipelines.length, 2);
-  });
-
-  test('pipelinesDe: grupo, subshell, crase, $( ), heredoc, aspas abertas e acima do teto são o comando inteiro; o resto separa', () => {
-    for (const c of ['(cat x) | y', 'cat `x`', 'cat $(x)', 'cat <<E\nx\nE', 'cat "x', 'f() { x; }', 'diff <(x) y']) assert.equal(pipelinesDe(c).inteiro, true, c);
-    assert.equal(pipelinesDe('cat "x').aspasAbertas, true);
-    assert.equal(pipelinesDe('cat "x"').aspasAbertas, false);
-    assert.equal(pipelinesDe('a'.repeat(70000)).inteiro, true);
-    assert.equal(pipelinesDe('cat x | y && z').inteiro, false);
-    assert.deepEqual(pipelinesDe('cat "$(x)" "`y`"').extras, ['x', 'y']);
+  test('reconhecer: cada construção fora da gramática devolve null', () => {
+    const fora = [
+      'cat $X', 'cat "$X"', 'cat `x`', 'cat "`x`"', 'cat $(x)', '(cat x)', 'cat x)', '{ cat x; }', 'cat {a,b}', 'cat [a]', 'cat *.x', 'cat ?', 'cat x # c', 'cat x#y', 'cat !x', 'cat \\x', 'cat "\\"', 'cat "a\\$b"', 'cat "a\\\\b"',
+      'cat <x', 'cat <<E\nx\nE', 'cat <<< x', 'cat x &', 'cat x |& y', 'cat &> x', 'cat >& x', 'cat x >| y', 'cat x &&\n y', 'cat x ||\n y', 'cat x |\n y', 'cat x ; ; y', 'cat x && && y', ';cat x', '&& cat x', 'cat "x', "cat 'x",
+      'cat é', 'cat x\r', '2> y cat x', 'cat > y x', 'cat 2>y x', 'cat x>y', 'cat x 2>&3', 'cat x >&1', 'cat x >&2x', 'cat x 12> y', 'cat ~', 'cat =x', 'cat ~x', "'cat' x", '"cat" x', 'cat x;;y', 'cat\x00x', '',
+    ];
+    for (const c of fora) assert.equal(reconhecer(c), null, JSON.stringify(c));
+    assert.equal(reconhecer('a'.repeat(70000)), null);
   });
 
   test('comandoDeEstado segue como na 2.7.2 (o piso não mudou)', () => {

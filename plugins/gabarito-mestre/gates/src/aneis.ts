@@ -35,9 +35,7 @@ export type Segmento = {
 };
 
 type Tok = { t: string; e: string; op?: '>' | '<' };
-/** Separador que FECHA um segmento (T1, REQ-SEG-1): só `pipelinesDe` o lê; `segmentar` ignora. */
-export type Sep = '\n' | ';' | '&&' | '||' | '&' | '|' | '|&' | '&>' | '(' | ')' | '`' | 'fim';
-type Bruto = { cru: string; toks: Tok[]; sep?: Sep; redirArq?: boolean };
+type Bruto = { cru: string; toks: Tok[] };
 
 const NEUTRO = '\u0000';
 const SUBST = '\u0001';
@@ -172,7 +170,7 @@ const LE_COMO_DADO = new Set([
   'base64', 'shasum', 'sha256sum', 'md5sum', 'nl', 'fold', 'column', 'echo', 'printf',
 ]);
 
-function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: boolean; heredoc: boolean; aspasAbertas: boolean } } {
+function lexar(src: string): { segs: Bruto[]; extras: string[] } {
   const segs: Bruto[] = [];
   const extras: string[] = [];
   let toks: Tok[] = [];
@@ -185,10 +183,6 @@ function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: b
   const pendentes: Heredoc[] = [];
   const semTerminador = new Set<string>();
   let linhaIni = 0;
-  // Só para `pipelinesDe`: não mudam o que `segmentar` devolve.
-  let marcaRedir = false;
-  let grupo = false;
-  let heredoc = false;
 
   const fimPalavra = () => {
     if (palavra) toks.push({ t: cur, e: curE });
@@ -196,11 +190,10 @@ function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: b
     curE = '';
     palavra = false;
   };
-  const fimSegmento = (fim: number, proximo: number, sep: Sep = 'fim') => {
+  const fimSegmento = (fim: number, proximo: number) => {
     fimPalavra();
     const cru = src.slice(ini, fim).trim();
-    if (toks.length) segs.push({ cru, toks, sep, redirArq: marcaRedir });
-    marcaRedir = false;
+    if (toks.length) segs.push({ cru, toks });
     toks = [];
     ini = proximo;
   };
@@ -262,12 +255,12 @@ function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: b
     if (c === '#' && !palavra) {
       let j = src.indexOf('\n', i);
       if (j < 0) j = n;
-      fimSegmento(i, j, '\n');
+      fimSegmento(i, j);
       i = j - 1;
       continue;
     }
     if (c === '\n' && pendentes.length) {
-      fimSegmento(i, i + 1, '\n');
+      fimSegmento(i, i + 1);
       // O corpo só é dado se todo comando da linha o lê como dado; senão segue lexado como comando.
       const dado = segs.slice(linhaIni).every((b) => montar(b, 3).every((m) => m.cmd === '' || LE_COMO_DADO.has(m.cmd)));
       let fim = i;
@@ -289,27 +282,22 @@ function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: b
       continue;
     }
     if (c === '\n' || c === ';' || c === '(' || c === ')' || c === '`') {
-      if (c === '(' || c === ')' || c === '`') grupo = true;
-      fimSegmento(i, i + 1, c);
+      fimSegmento(i, i + 1);
       if (c === '\n') linhaIni = segs.length;
       continue;
     }
     if (c === '&') {
       if (src[i + 1] === '&') {
-        fimSegmento(i, i + 2, '&&');
+        fimSegmento(i, i + 2);
         i++;
-      } else if (src[i + 1] === '>') {
-        // `&> arquivo`: redireciona o segmento anterior; o alvo cai no segmento seguinte, que leva a marca.
-        fimSegmento(i, i + 1, '&>');
-        marcaRedir = true;
-      } else fimSegmento(i, i + 1, '&');
+      } else fimSegmento(i, i + 1);
       continue;
     }
     if (c === '|') {
       if (src[i + 1] === '|' || src[i + 1] === '&') {
-        fimSegmento(i, i + 2, src[i + 1] === '|' ? '||' : '|&');
+        fimSegmento(i, i + 2);
         i++;
-      } else fimSegmento(i, i + 1, '|');
+      } else fimSegmento(i, i + 1);
       continue;
     }
     if (c === '>' || c === '<') {
@@ -323,9 +311,7 @@ function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: b
       if (c === '>' && src[j + 1] === '&') {
         // `2>&1`: duplicação de descritor, não é arquivo.
         j++;
-        const aposE = j;
         while (j + 1 < n && /[\d-]/.test(src[j + 1])) j++;
-        if (j === aposE) marcaRedir = true; // `>& arquivo`
         i = j;
         continue;
       }
@@ -334,7 +320,6 @@ function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: b
       if (c === '<' && j - i === 1) {
         const d = lerDelimitador(src, j + 1);
         if (d && pendentes.length < MAX_HEREDOCS) {
-          heredoc = true;
           pendentes.push(d.h);
           toks.push({ t: '', e: '' });
           j = d.fim - 1;
@@ -351,8 +336,8 @@ function lexar(src: string): { segs: Bruto[]; extras: string[]; info: { grupo: b
     curE += c;
     palavra = true;
   }
-  fimSegmento(n, n, 'fim');
-  return { segs, extras, info: { grupo, heredoc, aspasAbertas: aspas !== '' } };
+  fimSegmento(n, n);
+  return { segs, extras };
 }
 
 const SUDO_VALOR = new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T', '-U']);
@@ -455,82 +440,6 @@ export function segmentar(comando: string, profundidade = 0): Segmento[] {
   for (const b of segs) for (const s of montar(b, profundidade)) out.push(s);
   if (profundidade < 3) for (const e of extras) for (const s of segmentar(e, profundidade + 1)) out.push(s);
   return out;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Estrutura do comando (GM-27 T1, REQ-SEG-1): quem separa o quê, para a lista fechada por papel da guarda.
-
-export type SegEst = {
-  cru: string;
-  /** Palavras do segmento, sem redirecionamento e SEM tirar prefixo (`env`, `sudo`…): a 1ª é o que o shell executa. */
-  palavras: string[];
-  /** O que `montar` entendeu (mais de um só em `bash -c`). */
-  montados: Segmento[];
-  /** Separador que fecha este segmento. */
-  sep: Sep;
-  /** Redireciona a saída para arquivo (`>`, `>>`, `>& x`, `&> x`); `2>&1` e `/dev/null` não contam. */
-  redirArquivo: boolean;
-};
-export type PipelineEst = { segs: SegEst[]; redirArquivo: boolean };
-export type Estrutura = {
-  pipelines: PipelineEst[];
-  /** Texto de cada `$(…)` ou crase dentro de aspas duplas. */
-  extras: string[];
-  /** Subshell, grupo, função, heredoc, aspas abertas, crase ou `$(` fora de aspas, ou comando acima do teto: não dá para separar os pipelines (laço e `if` ficam fora de qualquer lista: a palavra de controle não é comando). */
-  inteiro: boolean;
-  /** Aspas sem fechar: a guarda pode ter lido o comando de outro jeito que o shell. */
-  aspasAbertas: boolean;
-};
-
-function palavrasDe(b: Bruto): string[] {
-  const w: string[] = [];
-  for (let i = 0; i < b.toks.length; i++) {
-    const k = b.toks[i];
-    if (k.op) {
-      if (b.toks[i + 1] && b.toks[i + 1].op === undefined) i++;
-      continue;
-    }
-    w.push(k.t);
-  }
-  return w;
-}
-
-/** Mesmo `lexar` de `segmentar`, com o separador, o redirecionamento e a marca de grupo. Nunca lança por entrada ruim: o que não separa vira `inteiro`. */
-export function pipelinesDe(comando: string): Estrutura {
-  if (comando.length > TETO_COMANDO) return { pipelines: [], extras: [], inteiro: true, aspasAbertas: false };
-  const { segs, extras, info } = lexar(comando);
-  let inteiro = info.grupo || info.heredoc || info.aspasAbertas;
-  const planos: SegEst[] = [];
-  for (let k = 0; k < segs.length; k++) {
-    const b = segs[k];
-    const palavras = palavrasDe(b);
-    const montados = montar(b, 0);
-    let redirArquivo = b.redirArq === true || montados.some((m) => m.saidas.some((s) => s !== '/dev/null'));
-    let sep: Sep = b.sep ?? 'fim';
-    if (sep === '&>') {
-      // `cmd &> arquivo`: o segmento seguinte é só o redirecionamento.
-      const prox = segs[k + 1];
-      if (prox === undefined || palavrasDe(prox).length > 0) inteiro = true;
-      else {
-        redirArquivo = true;
-        sep = prox.sep ?? 'fim';
-        k++;
-      }
-    }
-    planos.push({ cru: b.cru, palavras, montados, sep, redirArquivo });
-  }
-  const pipelines: PipelineEst[] = [];
-  let atual: SegEst[] = [];
-  const fechar = () => {
-    if (atual.length) pipelines.push({ segs: atual, redirArquivo: atual.some((s) => s.redirArquivo) });
-    atual = [];
-  };
-  for (const s of planos) {
-    atual.push(s);
-    if (s.sep !== '|' && s.sep !== '|&') fechar();
-  }
-  fechar();
-  return { pipelines, extras, inteiro, aspasAbertas: info.aspasAbertas };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -979,4 +888,190 @@ export function anelDeBash(segmentos: Segmento[], contexto: Contexto, cwd?: stri
     for (const p of leituras) if (anelDeCaminho(p, contexto, atual) === 'segredo') return { anel: 'segredo', alvo: p, escrita: false };
   }
   return integridade;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Gramática fechada de comando (GM-27 T1, REQ-SEG-1): o que está fora dela nasce negado, em vez de a guarda interpretar shell.
+
+export type SepG = '&&' | '||' | ';' | '|' | '\n' | 'fim';
+export type RedirG = { op: string; /** `null` = duplicação de descritor (`2>&1`). */ alvo: string | null };
+export type SegG = {
+  /** Texto do segmento (sem o separador), com os redirecionamentos. */
+  cru: string;
+  /** 1ª palavra, só com caracteres nus (sem aspas). */
+  nome: string;
+  /** Palavras depois do nome, sem aspas (valor literal). */
+  args: string[];
+  redirs: RedirG[];
+  /** `NOME=valor` nu, sozinho no segmento. */
+  atribuicao: boolean;
+  /** Separador que fecha o segmento. */
+  sep: SepG;
+};
+
+const NU_RE = /[A-Za-z0-9_./:@+,=-]/;
+const ALNUM_RE = /[A-Za-z0-9]/;
+const ATRIB_RE = /^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:@+,=-]*$/;
+
+/**
+ * Reconhece o comando inteiro na gramática da guarda, ou devolve `null` (fora dela). Gramática (decisão da Sombra, GM-27 T1):
+ *   comando  = segmento { sep segmento } [ ';' ], com quebras de linha sobrando no começo e no fim; sep = `&&` `||` `;` `|` ou quebra(s) de linha
+ *   segmento = nome { branco palavra } { branco redir }, ou atribuição `NOME=valor` nua, sozinha
+ *   palavra  = trechos colados: nu (`[A-Za-z0-9_./:@+,=-]`, `~` só depois de letra ou número, nunca começando por `=`), aspas simples, ou aspas duplas
+ *              sem `$`, crase nem barra invertida que escape (`"`, `$`, crase, `\`, quebra)
+ *   redir    = (`>` `>>` `1>` `1>>` `2>` `2>>`) palavra, ou `2>&1`, `1>&2`, `>&2`; só no fim do segmento, com branco antes
+ * Fora dela, negado: `$` fora de aspas simples, crase, parênteses, chaves, colchetes, `*` `?`, `#` `!` nus, barra invertida nua, `<`, heredoc, `&` de segundo plano,
+ * `|&`, `&>`, `>& arquivo`, `>|`, redirecionamento antes ou no meio dos argumentos, quebra logo depois de `&&` `||` `|`, segmento vazio, aspas abertas,
+ * caractere fora do ASCII fora das aspas, comando acima do teto. Nunca lança.
+ */
+export function reconhecer(src: string): SegG[] | null {
+  if (src.length > TETO_COMANDO) return null;
+  const n = src.length;
+  let i = 0;
+  const branco = (c: string | undefined): boolean => c === ' ' || c === '\t';
+  const pulaBrancos = (): void => {
+    while (i < n && branco(src[i])) i++;
+  };
+  const pulaTudo = (): void => {
+    while (i < n && (branco(src[i]) || src[i] === '\n')) i++;
+  };
+
+  /** Uma palavra; `null` se começar por algo fora da gramática ou não houver palavra. `nu` = sem nenhuma aspa. */
+  const palavra = (): { v: string; nu: boolean } | null => {
+    let v = '';
+    let nu = true;
+    const ini = i;
+    while (i < n) {
+      const c = src[i];
+      if (NU_RE.test(c)) {
+        if (c === '=' && i === ini) return null;
+        v += c;
+        i++;
+      } else if (c === '~') {
+        if (i === ini || !ALNUM_RE.test(src[i - 1])) return null;
+        v += c;
+        i++;
+      } else if (c === "'") {
+        const f = src.indexOf("'", i + 1);
+        if (f < 0) return null;
+        v += src.slice(i + 1, f);
+        nu = false;
+        i = f + 1;
+      } else if (c === '"') {
+        nu = false;
+        i++;
+        for (;;) {
+          if (i >= n) return null;
+          const d = src[i];
+          if (d === '"') {
+            i++;
+            break;
+          }
+          if (d === '$' || d === '`') return null;
+          if (d === '\\') {
+            const e = src[i + 1];
+            if (e === undefined || e === '"' || e === '$' || e === '`' || e === '\\' || e === '\n') return null;
+            v += d + e;
+            i += 2;
+          } else {
+            v += d;
+            i++;
+          }
+        }
+      } else if (branco(c) || c === '\n' || c === ';' || c === '&' || c === '|' || c === '>') {
+        break;
+      } else {
+        return null;
+      }
+    }
+    return i === ini ? null : { v, nu };
+  };
+
+  const segs: SegG[] = [];
+  pulaTudo();
+  if (i >= n) return null;
+  for (;;) {
+    const ini = i;
+    const w = palavra();
+    if (w === null || !w.nu) return null;
+    const seg: SegG = { cru: '', nome: w.v, args: [], redirs: [], atribuicao: false, sep: 'fim' };
+    let emRedir = false;
+    for (;;) {
+      pulaBrancos();
+      const c = src[i];
+      if (i >= n || c === '\n' || c === ';' || c === '&' || c === '|') break;
+      if (c === '<') return null;
+      // `>` e `1>`/`2>` só com branco antes (a palavra anterior não pode colar o `>`)
+      const ant = src[i - 1];
+      const dig = (c === '1' || c === '2') && src[i + 1] === '>';
+      if (c === '>' || dig) {
+        if (!branco(ant)) return null;
+        emRedir = true;
+        const resto = src.slice(i);
+        const dup = /^(?:2>&1|1>&2|>&2)(?=[ \t\n;&|]|$)/.exec(resto);
+        if (dup) {
+          seg.redirs.push({ op: dup[0], alvo: null });
+          i += dup[0].length;
+          continue;
+        }
+        let k = i + (dig ? 1 : 0);
+        const op = src[k + 1] === '>' ? '>>' : '>';
+        k += op.length;
+        if (src[k] === '&' || src[k] === '|' || src[k] === '>') return null;
+        i = k;
+        pulaBrancos();
+        const alvo = palavra();
+        if (alvo === null) return null;
+        seg.redirs.push({ op: (dig ? c : '') + op, alvo: alvo.v });
+        continue;
+      }
+      if (emRedir) return null;
+      const a = palavra();
+      if (a === null) return null;
+      seg.args.push(a.v);
+    }
+    seg.cru = src.slice(ini, i).trim();
+    seg.atribuicao = seg.args.length === 0 && seg.redirs.length === 0 && ATRIB_RE.test(seg.nome);
+    segs.push(seg);
+    // separador
+    const c = src[i];
+    if (i >= n) {
+      seg.sep = 'fim';
+      break;
+    }
+    if (c === '&') {
+      if (src[i + 1] !== '&') return null;
+      seg.sep = '&&';
+      i += 2;
+    } else if (c === '|') {
+      if (src[i + 1] === '&') return null;
+      if (src[i + 1] === '|') {
+        seg.sep = '||';
+        i += 2;
+      } else {
+        seg.sep = '|';
+        i++;
+      }
+    } else if (c === ';') {
+      seg.sep = ';';
+      i++;
+      pulaTudo();
+      if (i >= n) {
+        seg.sep = 'fim';
+        break;
+      }
+      continue;
+    } else {
+      seg.sep = '\n';
+      pulaTudo();
+      if (i >= n) {
+        seg.sep = 'fim';
+        break;
+      }
+      continue;
+    }
+    pulaBrancos(); // depois de `&&`, `||` e `|` a quebra de linha não vale
+    if (i >= n || src[i] === '\n') return null;
+  }
+  return segs;
 }

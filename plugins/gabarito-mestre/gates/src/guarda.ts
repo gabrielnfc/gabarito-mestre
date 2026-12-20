@@ -16,7 +16,7 @@ import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, ope
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pipelinesDe, segmentar, TETO_COMANDO, type SegEst } from './aneis.ts';
+import { reconhecer, TETO_COMANDO, type SegG } from './aneis.ts';
 import { precisaContexto } from './classificar-alvo.ts';
 import { decidir, type NivelAutonomia } from './decidir.ts';
 import { append, dirEntrega, lerEstrito } from './diario.ts';
@@ -680,16 +680,17 @@ export function comandoDeEstado(comando: string): boolean {
 // lista fechada por papel (GM-27 T1, REQ-SEG-1)
 
 /**
- * Subagent só roda dos scripts de estado o que a lista do papel diz; tudo fora dela nasce negado. Ordem, para cada segmento que cita um script coberto:
- * 1) o piso da 2.7.2 (`comandoDeEstado` e a menção ao script de entrega) nega, e só as 3 formas de citação saem dele; 2) o segmento está na lista fechada de
- * LEITURA (`cat`, `git add`…): passa, e a leitura nunca vence o piso; 3) o token logo depois do script está na lista do papel: passa. Senão, nega.
- * Alcance da leitura (decisão da Sombra, q1): o pipeline que cita (`|`, `|&`), todo ele na lista; o que vem separado por `&&`, `||`, `;`, `&` ou quebra de linha é
- * julgado à parte. Vale o comando inteiro, com todos os segmentos na lista, quando o pipeline que cita redireciona para arquivo, ou há subshell, grupo, função,
- * heredoc ou aspas abertas (a guarda não separa os pipelines); aspas abertas com citação são negadas direto. Substituição (`$(…)`, crase, `<(…)`) nunca está na lista:
- * um token que expande reprova o segmento, então o pipeline ou o comando inteiro que a traz com a citação é negado; palavra de controle (`for`, `if`, `{`) não é comando e reprova o segmento.
- * LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em outra chamada, alias ou `PATH` trocado antes continuam fora da guarda.
+ * Subagent só roda dos scripts de estado o que a lista do papel diz; tudo fora dela nasce negado. Vale para toda ferramenta com `command` cujo texto CRU INTEIRO cita
+ * um script coberto (nunca só os segmentos: um comentário falso esconderia a citação). Ordem:
+ * 1) o piso da 2.7.2 (`comandoDeEstado` e a menção ao script de entrega) nega, e só as 3 formas de citação saem dele;
+ * 2) o comando cabe na GRAMÁTICA FECHADA de `aneis.ts` (`reconhecer`), com 1ª palavra numa lista de nomes sem caminho: o que está fora dela (`$`, crase, parênteses,
+ *    chaves, glob, `#`, heredoc, `&`, redirecionamento no meio…) é negado, em vez de a guarda interpretar shell;
+ * 3) por pipeline (`|`): o segmento que cita está na lista de LEITURA (`cat`, `git add`…) ou passa pelo papel (`loop.mjs fila listar`…). Com leitura, o pipeline inteiro
+ *    precisa estar na lista; com papel, o resto do pipeline só precisa do nome em A ou B (`painel estado | jq .`). Se o pipeline que cita redireciona para algo que não
+ *    seja `/dev/null`, todos os segmentos do comando precisam estar na lista (`cd <literal>` é neutro).
+ * A leitura nunca vence o piso. LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
  */
-const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor e `mutacoes` do implementador, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`';
+const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor e `mutacoes` do implementador, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
 const MSG_RETOMAR = 'abrir outro claude para retomar (/gabarito retomar) só pelo orquestrador, com a confirmação do dono';
 const NOMES_COBERTOS = ['pausa-dono', 'comando-dono', 'aprovar-spec', 'emenda-dono', 'liberar-teto', 'uso-subagent', 'cartao-sessao', 'painel-medir', 'stop-loop', 'responder', 'relogio', 'painel', 'pausa', 'sombra', 'loop'];
 const COBERTO_RE = new RegExp(`(?<![\\w-])(?:${NOMES_COBERTOS.join('|')})\\.mjs(?![\\w-]|\\.\\w)`);
@@ -701,42 +702,52 @@ function citaCoberto(texto: string): boolean {
 }
 
 const SEGURO_RE = /^[A-Za-z0-9._/:@=+,-]+$/;
+/** Nomes que o piso trata como interpretador: com a citação, o comando não é uma das 3 formas. */
 const INTERPRETES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'node', 'nodejs', 'bun', 'deno', 'python', 'python2', 'python3', 'perl', 'ruby', 'php', 'lua', 'osascript', 'eval', 'exec', 'source', '.', 'xargs', 'env', 'awk', 'gawk', 'nice', 'timeout', 'sudo', 'npx', 'tsx']);
-/** Algum token expande (`$`, substituição, crase)? `$` no fim do token é literal (âncora de regex no padrão do `grep`). */
-const temCifrao = (exp: string[], fimOk = false): boolean => exp.some((a) => (fimOk && a.endsWith('$') ? a.slice(0, -1) : a).match(/[$`\u0001]/) !== null);
+/** A: leitura (com os limites de `ehLeitura`). B: vizinhos que não mudam o estado do shell. Nome novo entra por emenda, com caso no corpus. */
+const NOMES_A = new Set(['git', 'node', 'cat', 'head', 'tail', 'wc', 'nl', 'ls', 'diff', 'cmp', 'grep', 'rg', 'sed']);
+const NOMES_B = new Set(['cd', 'pwd', 'echo', 'true', 'false', 'node', 'npm', 'git', 'mkdir', 'sleep', 'jq', 'sort', 'uniq', 'cut', 'tr']);
 
 const baseDe = (t: string): string => t.slice(t.lastIndexOf('/') + 1);
-/** O segmento é UM comando e o que o shell executa é o próprio primeiro token: sem atribuição, `env`, `sudo`, `nice`… na frente. */
-const semPrefixo = (s: SegEst): boolean => s.montados.length === 1 && s.palavras.length > 0 && s.montados[0].cmd === baseDe(s.palavras[0]);
+const nomeDoScript = (t: string): string | null => {
+  const b = normalizarComando(t.replace(/\\/g, '/'));
+  const m = COBERTO_BASE_RE.exec(baseDe(b));
+  return m ? m[1] : null;
+};
+/** O nome (sem caminho) está em A ou B, ou é o próprio script coberto executado direto. */
+const nomeOk = (s: SegG): boolean => NOMES_A.has(s.nome) || NOMES_B.has(s.nome) || nomeDoScript(s.nome) !== null;
+/** Texto do segmento como o shell o lê (sem aspas): a citação escondida por `lo"o"p.mjs` aparece aqui. */
+const textoDe = (s: SegG): string => [s.nome, ...s.args, ...s.redirs.map((r) => r.alvo ?? '')].join(' ');
+const citaSeg = (s: SegG): boolean => citaCoberto(s.cru) || citaCoberto(textoDe(s));
+const redirArquivo = (s: SegG): boolean => s.redirs.some((r) => r.alvo !== null && r.alvo !== '/dev/null');
 
 /** As 3 formas de citação que saem do piso (cada uma, isolada): `git commit -m <texto>`, `ls <caminho>` + quebra de linha, `grep`/`rg` sem `--pre`. */
-function formaDeCitacao(s: SegEst): boolean {
-  if (!semPrefixo(s)) return false;
-  const m = s.montados[0];
-  if (m.cmd === 'git') return m.args.length === 3 && m.args[0] === 'commit' && m.args[1] === '-m';
-  if (m.cmd === 'ls') return m.args.length === 1;
-  if (m.cmd === 'grep' || m.cmd === 'egrep' || m.cmd === 'fgrep' || m.cmd === 'rg') return !m.args.some((a) => a.startsWith('--pre') || a.startsWith('--hostname-bin') || (m.cmd === 'rg' && (a === '--search-zip' || /^-[a-zA-Z]*z/.test(a))));
+function formaDeCitacao(s: SegG): boolean {
+  if (s.atribuicao) return false;
+  if (s.nome === 'git') return s.args.length === 3 && s.args[0] === 'commit' && s.args[1] === '-m';
+  if (s.nome === 'ls') return s.args.length === 1;
+  if (s.nome === 'grep' || s.nome === 'rg') return !flagDeLeituraProibida(s);
   return false;
 }
+const flagDeLeituraProibida = (s: SegG): boolean => s.args.some((a) => a.startsWith('--pre') || a.startsWith('--hostname-bin') || (s.nome === 'rg' && (a === '--search-zip' || /^-[a-zA-Z]*z/.test(a))));
 
-/** `true` = o piso nega. A leitura de citação só vale com o comando inteiro simples: sem `|`, `<`, `>`, `$`, crase, `&` de segundo plano nem shell ou interpretador em segmento nenhum. */
+/** `true` = o piso nega. A leitura de citação só vale com o comando inteiro simples: sem `|`, `<`, `>`, `$`, `&` de segundo plano, fora da gramática, nem interpretador em segmento nenhum. */
 function pisoNega(comando: string): boolean {
   if (!comandoDeEstado(comando)) return false;
   if (/[|<>$]/.test(comando) || comando.replace(/&&/g, '').includes('&')) return true;
-  const est = pipelinesDe(comando);
-  if (est.inteiro || est.extras.length > 0) return true;
-  const todos = est.pipelines.flatMap((p) => p.segs);
-  if (todos.some((t) => t.montados.some((m) => INTERPRETES.has(m.cmd)) || INTERPRETES.has(baseDe(t.palavras[0] ?? '')))) return true;
-  const resto = todos.filter((t) => !formaDeCitacao(t)).map((t) => t.cru).join('\n');
-  return todos.every((t) => !formaDeCitacao(t)) || comandoDeEstado(resto);
+  const segs = reconhecer(comando);
+  if (segs === null) return true;
+  if (segs.some((t) => !t.atribuicao && (!nomeOk(t) || INTERPRETES.has(baseDe(t.nome))))) return true;
+  const resto = segs.filter((t) => !formaDeCitacao(t)).map((t) => t.cru).join('\n');
+  return segs.every((t) => !formaDeCitacao(t)) || comandoDeEstado(resto);
 }
 
-const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status', 'grep']);
+const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status']);
 const GIT_LITERAL_RE = /^[^$*?[\]{}`\u0001~-][^$*?[\]{}`\u0001]*$/;
 
-/** Flag de `git` que chama programa (`--ext-diff`, `--textconv`, `-O`/`--open-files-in-pager`) ou escreve arquivo (`--output`); o git aceita prefixo único de opção longa, então o prefixo conta. */
+/** Flag de `git` que chama programa (`--ext-diff`, `--textconv`, `-O`) ou escreve arquivo (`--output`); o git aceita prefixo único de opção longa, então o prefixo conta. */
 function flagGitProibida(a: string): boolean {
-  if (/^-O/.test(a)) return true; // `git grep -O<comando>` abre cada arquivo num programa
+  if (/^-O/.test(a)) return true;
   if (!a.startsWith('--') || a === '--') return false;
   const f = a.split('=')[0];
   return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f) || '--open-files-in-pager'.startsWith(f));
@@ -744,25 +755,20 @@ function flagGitProibida(a: string): boolean {
 
 const SED_FAIXA_RE = /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/;
 
-/** O segmento (sem prefixo, sem atribuição) está na lista fechada de leitura? */
-function ehLeitura(s: SegEst): boolean {
-  if (!semPrefixo(s)) return false;
-  const m = s.montados[0];
-  const exp = m.exp;
-  const args = m.args;
-  switch (m.cmd) {
+/** O segmento está na lista fechada de leitura? (Os redirecionamentos são julgados pelo pipeline, não aqui.) */
+function ehLeitura(s: SegG): boolean {
+  if (s.atribuicao) return false;
+  const args = s.args;
+  switch (s.nome) {
     case 'cat': case 'head': case 'tail': case 'wc': case 'nl': case 'ls': case 'diff': case 'cmp':
-      return !temCifrao(exp);
-    case 'grep': case 'egrep': case 'fgrep': case 'rg':
-      return !temCifrao(exp, true) && !args.some((a) => a.startsWith('--pre') || a.startsWith('--hostname-bin') || (m.cmd === 'rg' && (a === '--search-zip' || /^-[a-zA-Z]*z/.test(a))));
-    case 'sed': {
-      if (args[0] !== '-n' || args.length < 2 || !SED_FAIXA_RE.test(args[1])) return false;
-      return !temCifrao(exp.slice(2)) && args.slice(2).every((a) => !a.startsWith('-'));
-    }
+      return true;
+    case 'grep': case 'rg':
+      return !flagDeLeituraProibida(s);
+    case 'sed':
+      return args[0] === '-n' && args.length >= 2 && SED_FAIXA_RE.test(args[1]) && args.slice(2).every((a) => !a.startsWith('-'));
     case 'node':
-      return (args[0] === '--check' || args[0] === '-c') && !temCifrao(exp) && args.slice(1).every((a) => !a.startsWith('-'));
+      return args[0] === '--check' && args.slice(1).every((a) => !a.startsWith('-'));
     case 'git': {
-      if (temCifrao(exp)) return false;
       let i = 0;
       if (args[0] === '-C') {
         if (args.length < 3 || !GIT_LITERAL_RE.test(args[1])) return false;
@@ -782,12 +788,6 @@ function ehLeitura(s: SegEst): boolean {
 type Papel = 'revisor' | 'implementador' | 'outro';
 const papelDe = (e: EntradaHook): Papel => (e.agent_type === 'gabarito-mestre:gabarito-revisor' ? 'revisor' : e.agent_type === 'gabarito-mestre:gabarito-implementador' ? 'implementador' : 'outro');
 
-const nomeDoScript = (t: string): string | null => {
-  const b = normalizarComando(t.replace(/\\/g, '/'));
-  const m = COBERTO_BASE_RE.exec(baseDe(b));
-  return m ? m[1] : null;
-};
-
 const realOu = (c: string): string => {
   try {
     return realpathSync(c);
@@ -806,18 +806,16 @@ function worktreeDaTask(cwd: string | null, ancoraDe: () => string | null, taref
 }
 
 /** O segmento cita um script coberto e o token logo depois dele está na lista do papel? */
-function papelPermite(s: SegEst, papel: Papel, cwd: string | null, ancora: () => string | null): boolean {
-  if (!semPrefixo(s)) return false;
-  const m = s.montados[0];
-  if (m.saidas.some((x) => x !== '/dev/null')) return false;
+function papelPermite(s: SegG, papel: Papel, cwd: string | null, ancora: () => string | null): boolean {
+  if (s.atribuicao || redirArquivo(s)) return false;
   let script: string | null;
   let resto: string[];
-  if (m.cmd === 'node') {
-    script = m.args.length > 0 ? nomeDoScript(m.args[0]) : null;
-    resto = m.args.slice(1);
+  if (s.nome === 'node') {
+    script = s.args.length > 0 ? nomeDoScript(s.args[0]) : null;
+    resto = s.args.slice(1);
   } else {
-    script = nomeDoScript(s.palavras[0]);
-    resto = m.args;
+    script = nomeDoScript(s.nome);
+    resto = s.args;
   }
   if (script === null || resto.some((a) => nomeDoScript(a) !== null || !SEGURO_RE.test(a))) return false;
   const [sub, ...mais] = resto;
@@ -831,49 +829,81 @@ function papelPermite(s: SegEst, papel: Papel, cwd: string | null, ancora: () =>
   return false;
 }
 
-/** Diretório corrente de cada segmento, seguindo `cd` literal (como o anel: `$`, `~` ou `cd` sem alvo perdem o rastro). */
-function cwdsDe(segs: SegEst[], inicial: string | null): Array<string | null> {
+const ehDir = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Diretório corrente de cada segmento. Só se segue UM `cd` literal e existente, que seja o 1º segmento e esteja ligado por `&&` ao que vem depois; o que vem
+ * ligado por `&&` ou `|` continua nele, e um `;`, `||` ou quebra de linha (o `cd` pode ter falhado) ou qualquer outro `cd` deixam o diretório DESCONHECIDO (`null`).
+ */
+function cwdsDe(segs: SegG[], inicial: string | null): Array<string | null> {
   const out: Array<string | null> = [];
   let atual = inicial;
-  for (const s of segs) {
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
     out.push(atual);
-    const m = s.montados.length === 1 ? s.montados[0] : null;
-    if (m !== null && m.cmd === 'cd') {
-      const d = m.args.find((a) => !a.startsWith('-'));
-      if (d === undefined || temCifrao([d]) || d.startsWith('~')) atual = null;
-      else if (d.startsWith('/')) atual = posix.normalize(d);
-      else atual = atual === null ? null : posix.resolve(atual, d);
+    if (s.nome === 'cd') {
+      const d = s.args.length === 1 && !s.args[0].startsWith('-') ? s.args[0] : null;
+      const alvo = d === null ? null : d.startsWith('/') ? posix.normalize(d) : atual === null ? null : posix.resolve(atual, d);
+      atual = i === 0 && s.sep === '&&' && alvo !== null && ehDir(alvo) ? alvo : null;
+    } else if (s.sep !== '&&' && s.sep !== '|') {
+      atual = null;
     }
   }
   return out;
 }
 
 /** `cd <caminho literal>` solto: neutro na leitura do comando inteiro. */
-const ehCdLiteral = (s: SegEst): boolean => s.montados.length === 1 && s.montados[0].cmd === 'cd' && s.palavras[0] === 'cd' && s.montados[0].args.length === 1 && !temCifrao(s.montados[0].exp) && !/[*?[\]{}~]/.test(s.montados[0].args[0]);
+const ehCdLiteral = (s: SegG): boolean => s.nome === 'cd' && s.args.length === 1 && s.redirs.length === 0;
 
 function negaLista(comando: string, papel: Papel, cwd: string | null, ancora: () => string | null): string | null {
-  if (comando.length > TETO_COMANDO) return citaCoberto(comando) ? MSG_PAPEL : null;
-  const est = pipelinesDe(comando);
-  if (est.aspasAbertas && citaCoberto(comando)) return MSG_PAPEL;
-  const todos = est.pipelines.flatMap((p) => p.segs);
-  if (!todos.some((t) => citaCoberto(t.cru)) && !(est.inteiro && citaCoberto(comando))) return null;
-  const cwds = cwdsDe(todos, cwd);
-  const ok = (t: SegEst): boolean => ehLeitura(t) || (citaCoberto(t.cru) && papelPermite(t, papel, cwds[todos.indexOf(t)], ancora));
-  const inteiroTodo = (): boolean => todos.every((t) => ok(t) || ehCdLiteral(t));
-  if (est.inteiro) return todos.length > 0 && inteiroTodo() ? null : MSG_PAPEL;
-  for (const p of est.pipelines) {
-    if (!p.segs.some((t) => citaCoberto(t.cru))) continue;
-    if (p.redirArquivo) return inteiroTodo() ? null : MSG_PAPEL;
-    if (!p.segs.every(ok)) return MSG_PAPEL;
+  if (!citaCoberto(comando)) return null;
+  if (comando.length > TETO_COMANDO) return MSG_PAPEL;
+  const segs = reconhecer(comando);
+  if (segs === null) return MSG_PAPEL;
+  const cita = segs.map(citaSeg);
+  const ultima = cita.lastIndexOf(true);
+  if (ultima < 0) return MSG_PAPEL;
+  for (let i = 0; i < segs.length; i++) {
+    if (segs[i].atribuicao ? i <= ultima : !nomeOk(segs[i])) return MSG_PAPEL;
+  }
+  const cwds = cwdsDe(segs, cwd);
+  const ok = (i: number): boolean => ehLeitura(segs[i]) || (cita[i] && papelPermite(segs[i], papel, cwds[i], ancora));
+  const pipelines: number[][] = [];
+  let atual: number[] = [];
+  segs.forEach((s, i) => {
+    atual.push(i);
+    if (s.sep !== '|') {
+      pipelines.push(atual);
+      atual = [];
+    }
+  });
+  if (atual.length) pipelines.push(atual);
+  for (const p of pipelines) {
+    const citando = p.filter((i) => cita[i]);
+    if (citando.length === 0) continue;
+    if (!citando.every(ok)) return MSG_PAPEL;
+    if (citando.some((i) => ehLeitura(segs[i])) && !p.every(ok)) return MSG_PAPEL;
+    if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s, i) => ok(i) || ehCdLiteral(s))) return MSG_PAPEL;
   }
   return null;
 }
 
-/** `claude` com `/gabarito retomar` (ou `/gabarito-mestre:gabarito retomar`): abre outra sessão para digitar comando do dono. */
-const RETOMAR_RE = /\/gabarito(?:-mestre:gabarito)?\s+retomar(?![\w-])/i;
+/**
+ * `claude` (ou o pacote `@anthropic-ai/claude-code`) e `/gabarito … retomar` no mesmo pipeline: abre outra sessão para digitar o comando do dono. Vale com prefixo
+ * (`timeout`, `exec`, `npx`, caminho), pipe (`echo … | claude`) e here-string; aspas e barra invertida saem antes (`normalizarComando`). O pipeline é o que fica entre `;`, `&&`, `||` e quebra de linha.
+ */
+const CLAUDE_RE = /(?<![\w.-])claude(?:-code)?(?![\w-])/;
+const RETOMAR_RE = /\/gabarito(?:-mestre:gabarito)?[^\n]*?(?<![\w-])retomar(?![\w-])/;
 function abreClaudeParaRetomar(comando: string): boolean {
-  if (comando.length > TETO_COMANDO) return /claude/i.test(comando) && /gabarito[^\n]*retomar/i.test(comando);
-  return segmentar(comando).some((s) => s.cmd.toLowerCase() === 'claude' && RETOMAR_RE.test(s.args.join(' ')));
+  const t = normalizarComando(comando);
+  if (comando.length > TETO_COMANDO) return CLAUDE_RE.test(t) && RETOMAR_RE.test(t);
+  return t.split(/&&|\|\||;|\n/).some((p) => CLAUDE_RE.test(p) && RETOMAR_RE.test(p));
 }
 
 function negaEstado(entrada: EntradaHook, ancora: () => string | null): string | null {
@@ -986,6 +1016,15 @@ async function principal(): Promise<void> {
     return;
   }
   if (!classificavel(entrada.tool_name)) {
+    // GM-27 T1: `Monitor` (e toda ferramenta com `command` fora das classificáveis) roda shell: abrir outro `claude` para retomar pergunta ao orquestrador também aqui
+    const cmdMon = (entrada.tool_input as Record<string, unknown>).command;
+    if (typeof cmdMon === 'string' && abreClaudeParaRetomar(cmdMon)) {
+      const ask = saidaDe({ permissionDecision: 'ask', motivo: MSG_RETOMAR } as Decisao, []);
+      if (ask !== null) {
+        emitir(ask);
+        return;
+      }
+    }
     jaEscreveu = true; // decisão final: silêncio
     return;
   }

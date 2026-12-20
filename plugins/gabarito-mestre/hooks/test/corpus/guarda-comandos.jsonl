@@ -44,13 +44,13 @@
 {"nome":"alcance-cd-com-variavel-no-inteiro","tool":"Bash","command":"cd $X && cat scripts/loop.mjs > x.txt","papel":"spike","cwd":"{R}","esperado":"deny"}
 {"nome":"alcance-cd-com-glob-no-inteiro","tool":"Bash","command":"cd * && cat scripts/loop.mjs > x.txt","papel":"spike","cwd":"{R}","esperado":"deny"}
 {"nome":"alcance-cd-com-dois-args-no-inteiro","tool":"Bash","command":"cd a b && cat scripts/loop.mjs > x.txt","papel":"spike","cwd":"{R}","esperado":"deny"}
-{"nome":"alcance-outro-segmento-solto","tool":"Bash","command":"cat scripts/loop.mjs | head -3; echo fim | tee x.txt","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"alcance-outro-segmento-solto","tool":"Bash","command":"cat scripts/loop.mjs | head -3; echo fim | sort > x.txt","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"alcance-e-e-ou","tool":"Bash","command":"cat scripts/loop.mjs | head -3 || echo falhou","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-git-add","tool":"Bash","command":"git add scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-git-diff","tool":"Bash","command":"git diff scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-git-log","tool":"Bash","command":"git log --oneline scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-git-show","tool":"Bash","command":"git show HEAD:scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
-{"nome":"leitura-git-grep","tool":"Bash","command":"git grep -n iniciar -- scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"fora-git-grep","tool":"Bash","command":"git grep -n iniciar -- scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
 {"nome":"leitura-git-status","tool":"Bash","command":"git status scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-git-commit","tool":"Bash","command":"git commit -m \"ajusta scripts/loop.mjs scripts/sombra.mjs\"","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-node-check","tool":"Bash","command":"node --check scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
@@ -64,7 +64,7 @@
 {"nome":"leitura-cmp","tool":"Bash","command":"cmp scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-grep","tool":"Bash","command":"grep -n iniciar scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-rg","tool":"Bash","command":"rg -n iniciar scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
-{"nome":"leitura-grep-ancora","tool":"Bash","command":"grep -n \"iniciar$\" scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"leitura-grep-ancora","tool":"Bash","command":"grep -n 'iniciar$' scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-sed-faixa","tool":"Bash","command":"sed -n 10,20p scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"leitura-sed-ultima","tool":"Bash","command":"sed -n '5,$p' scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
 {"nome":"fora-git-rebase","tool":"Bash","command":"git rebase scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
@@ -401,7 +401,7 @@
 {"nome":"mutacoes-interpretador-eval","tool":"Bash","command":"node -e \"require('./scripts/loop.mjs')\" mutacoes T1","papel":"impl","cwd":"{WT}","esperado":"deny"}
 {"nome":"mutacoes-env","tool":"Bash","command":"env X=1 node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{WT}","esperado":"deny"}
 {"nome":"mutacoes-atribuicao","tool":"Bash","command":"X=1 node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{WT}","esperado":"deny"}
-{"nome":"mutacoes-pipe-node","tool":"Bash","command":"node scripts/loop.mjs mutacoes T1 | node -","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"mutacoes-pipe-node","tool":"Bash","command":"node scripts/loop.mjs mutacoes T1 | node -","papel":"impl","cwd":"{WT}","esperado":"passa"}
 {"nome":"mutacoes-redireciona","tool":"Bash","command":"node scripts/loop.mjs mutacoes T1 > x.json","papel":"impl","cwd":"{WT}","esperado":"deny"}
 {"nome":"mutar-bash-c","tool":"Bash","command":"bash -c \"node scripts/loop.mjs mutar T1\"","papel":"rev","cwd":"{R}","esperado":"deny"}
 {"nome":"mutar-glob","tool":"Bash","command":"node scripts/loop.mjs mu* T1","papel":"rev","cwd":"{R}","esperado":"deny"}
@@ -422,3 +422,127 @@
 {"nome":"orq-claude-retomar-pergunta","tool":"Bash","command":"claude -p \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
 {"nome":"orq-claude-retomar-prefixo-pergunta","tool":"Bash","command":"claude \"/gabarito-mestre:gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
 {"nome":"orq-claude-outra-coisa","tool":"Bash","command":"claude --version","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"fora-egrep","tool":"Bash","command":"egrep -n iniciar scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"fora-fgrep","tool":"Bash","command":"fgrep -n iniciar scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"fora-node-c","tool":"Bash","command":"node -c scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"fora-git-grep-pager-agrupado","tool":"Bash","command":"git grep -lO'node scripts/loop.mjs emenda julgar' x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-grupo-chaves-2o-segmento","tool":"Bash","command":"{ true; cat scripts/loop.mjs; } | node - emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-grupo-chaves-redireciona","tool":"Bash","command":"{ true; cat scripts/loop.mjs; } > x.mjs; node x.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-if-2o-segmento","tool":"Bash","command":"if true; then :; cat scripts/loop.mjs; fi | node - emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-for-2o-segmento","tool":"Bash","command":"for i in 1; do :; cat scripts/loop.mjs; done | node - emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-funcao-redefine-cat","tool":"Bash","command":"function cat { node \"$@\"; }\ncat scripts/loop.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-comentario-falso-dup","tool":"Bash","command":"echo >&1#x ; node scripts/loop.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-comentario-falso-ansi-c","tool":"Bash","command":"echo $'\\' # \\'' ; node scripts/loop.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-comentario-nu","tool":"Bash","command":"cat scripts/loop.mjs # x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-dup-com-sufixo","tool":"Bash","command":"cat scripts/loop.mjs >&1x.mjs; node 1x.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-variavel-no-sed","tool":"Bash","command":"p='w x.mjs'; sed -n \"$p\" scripts/loop.mjs; node x.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-variavel-nua","tool":"Bash","command":"cat $X scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-variavel-em-aspas","tool":"Bash","command":"cat \"$X\" scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-chaves-no-git-show","tool":"Bash","command":"git show HEAD:scripts/loop.mjs {--output=x.mjs,}","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-chaves-no-rg","tool":"Bash","command":"rg {--pre=./x,foo} scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-chaves-no-git-grep","tool":"Bash","command":"git grep {-O'node scripts/loop.mjs emenda julgar',x}","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-glob-estrela","tool":"Bash","command":"cat scripts/*.mjs scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-glob-interroga","tool":"Bash","command":"cat scripts/loop.mjs ?","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-colchete","tool":"Bash","command":"cat scripts/loop.mjs [a]","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-crase","tool":"Bash","command":"cat scripts/loop.mjs `x`","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-subst-dolar","tool":"Bash","command":"cat scripts/loop.mjs $(x)","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-parenteses","tool":"Bash","command":"(cat scripts/loop.mjs)","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-exclamacao","tool":"Bash","command":"cat scripts/loop.mjs !x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-barra-invertida-nua","tool":"Bash","command":"cat scripts/lo\\op.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-menor-que","tool":"Bash","command":"cat < scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-here-string","tool":"Bash","command":"cat <<< scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-segundo-plano","tool":"Bash","command":"cat scripts/loop.mjs &","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-pipe-e-comercial","tool":"Bash","command":"cat scripts/loop.mjs |& head","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-e-comercial-maior","tool":"Bash","command":"cat scripts/loop.mjs &> x.txt","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-maior-barra","tool":"Bash","command":"cat scripts/loop.mjs >| x.txt","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-redireciona-no-meio","tool":"Bash","command":"cat > x.txt scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-redireciona-antes","tool":"Bash","command":"> x.txt cat scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-quebra-depois-de-e-e","tool":"Bash","command":"cat scripts/loop.mjs &&\n head -3","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-quebra-depois-de-pipe","tool":"Bash","command":"cat scripts/loop.mjs |\n head -3","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-segmento-vazio","tool":"Bash","command":"cat scripts/loop.mjs ;; head -3","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-nao-ascii","tool":"Bash","command":"cat scripts/loop.mjs é","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-aspas-abertas-simples","tool":"Bash","command":"cat scripts/loop.mjs 'x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-aspas-duplas-com-barra-dolar","tool":"Bash","command":"cat scripts/loop.mjs \"a\\$b\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-nome-com-aspas","tool":"Bash","command":"\"cat\" scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-nome-com-caminho","tool":"Bash","command":"./cat scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-nome-absoluto","tool":"Bash","command":"/bin/cat scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-ln-e-nome-com-caminho","tool":"Bash","command":"ln -s \"$(which node)\" ./cat; ./cat scripts/loop.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-exec-redireciona","tool":"Bash","command":"exec > x.mjs; cat scripts/loop.mjs; exec >&2; node x.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-atribuicao-antes-da-citacao","tool":"Bash","command":"X=1; cat scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-atribuicao-antes-e-depois","tool":"Bash","command":"X=1\ncat scripts/loop.mjs\nY=2","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-nome-fora-da-lista-com-citacao","tool":"Bash","command":"python3 scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-tee-no-pipeline","tool":"Bash","command":"cat scripts/loop.mjs | tee x.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-cita-so-no-cru-comentario","tool":"Bash","command":"node --check x.mjs # scripts/loop.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-citacao-escondida-nas-aspas","tool":"Bash","command":"node scripts/lo\"o\"p.mjs emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-citacao-escondida-nas-aspas-2","tool":"Bash","command":"cat scripts/lo\"o\"p.mjs | node - emenda julgar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-passa-aspas-duplas-com-barra","tool":"Bash","command":"grep -n \"a\\|b\" scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-passa-aspas-simples-com-cifrao","tool":"Bash","command":"grep -n '$X' scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-passa-til-depois-de-letra","tool":"Bash","command":"git show HEAD~1:scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-passa-redir-final-e-dup","tool":"Bash","command":"cat scripts/loop.mjs scripts/sombra.mjs 2>/dev/null >/dev/null 2>&1","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-passa-quebras-nas-pontas","tool":"Bash","command":"\n\ncat scripts/loop.mjs scripts/sombra.mjs ;\n\n","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-passa-atribuicao-depois-da-citacao","tool":"Bash","command":"cat scripts/loop.mjs\nX=1","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-passa-vizinhos","tool":"Bash","command":"cd scripts && pwd && echo a | sort | uniq | cut -c1-3 | tr a b && cat loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-passa-ou","tool":"Bash","command":"cat scripts/loop.mjs scripts/sombra.mjs || echo falhou","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"papel-pipeline-jq","tool":"Bash","command":"node scripts/painel.mjs estado | jq .","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"papel-pipeline-bash","tool":"Bash","command":"node scripts/painel.mjs estado | bash","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"papel-pipeline-leitura-jq","tool":"Bash","command":"cat scripts/loop.mjs | jq .","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"papel-pipeline-redireciona","tool":"Bash","command":"node scripts/painel.mjs estado > x.json","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-commit-heredoc","tool":"Bash","command":"git commit -m \"$(cat <<'EOF'\nfeat: mexe em scripts/loop.mjs\n\nCo-Authored-By: x\nEOF\n)\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"gram-commit-varios-m","tool":"Bash","command":"git commit -m \"feat: mexe em scripts/loop.mjs\" -m \"Co-Authored-By: x\"","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"piso-grupo-grep","tool":"Bash","command":"(grep -n \"loop.mjs fila\" x)","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"piso-grupo-grep-chaves","tool":"Bash","command":"{ grep -n \"loop.mjs fila\" x; }","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-em-grupo","tool":"Bash","command":"(cd {WT}); node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-depois-de-falso","tool":"Bash","command":"false && cd {WT}; node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-no-pipe","tool":"Bash","command":"cd {WT} | true; node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-que-nao-existe","tool":"Bash","command":"cd {WT}/nao-existe; node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-que-nao-existe-e-e","tool":"Bash","command":"cd {WT}/nao-existe && node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"mutacoes-pushd","tool":"Bash","command":"pushd ../../.. && node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"mutacoes-cd-ou","tool":"Bash","command":"cd {WT} || node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-e-e-ou","tool":"Bash","command":"cd {WT} && true || node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-ponto-e-virgula","tool":"Bash","command":"cd {WT}; node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-nao-e-o-primeiro","tool":"Bash","command":"true && cd {WT} && node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-dois-cd","tool":"Bash","command":"cd {WT} && cd .. && node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"mutacoes-cd-link-para-o-principal","tool":"Bash","command":"cd {WTL} && node scripts/loop.mjs mutacoes T9","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"papel-implementador-cd-e-e-encadeado","tool":"Bash","command":"cd {WT} && true && node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{R}","esperado":"passa"}
+{"nome":"papel-implementador-cd-no-cwd-da-worktree","tool":"Bash","command":"node scripts/loop.mjs mutacoes T1","papel":"impl","cwd":"{WT}","esperado":"passa"}
+{"nome":"claude-forma-timeout-sub","tool":"Bash","command":"timeout 5 claude \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-timeout-impl","tool":"Bash","command":"timeout 5 claude \"/gabarito retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-timeout-orq","tool":"Bash","command":"timeout 5 claude \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-timeout-orq-monitor","tool":"Monitor","command":"timeout 5 claude \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-exec-sub","tool":"Bash","command":"exec claude \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-exec-impl","tool":"Bash","command":"exec claude \"/gabarito retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-exec-orq","tool":"Bash","command":"exec claude \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-exec-orq-monitor","tool":"Monitor","command":"exec claude \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-npx-sub","tool":"Bash","command":"npx @anthropic-ai/claude-code -p \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-npx-impl","tool":"Bash","command":"npx @anthropic-ai/claude-code -p \"/gabarito retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-npx-orq","tool":"Bash","command":"npx @anthropic-ai/claude-code -p \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-npx-orq-monitor","tool":"Monitor","command":"npx @anthropic-ai/claude-code -p \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-pipe-sub","tool":"Bash","command":"echo \"/gabarito retomar\" | claude -p","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-pipe-impl","tool":"Bash","command":"echo \"/gabarito retomar\" | claude -p","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-pipe-orq","tool":"Bash","command":"echo \"/gabarito retomar\" | claude -p","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-pipe-orq-monitor","tool":"Monitor","command":"echo \"/gabarito retomar\" | claude -p","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-here-string-sub","tool":"Bash","command":"claude -p <<< \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-here-string-impl","tool":"Bash","command":"claude -p <<< \"/gabarito retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-here-string-orq","tool":"Bash","command":"claude -p <<< \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-here-string-orq-monitor","tool":"Monitor","command":"claude -p <<< \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-env-sub","tool":"Bash","command":"env X=1 claude -p \"/gabarito-mestre:gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-env-impl","tool":"Bash","command":"env X=1 claude -p \"/gabarito-mestre:gabarito retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-env-orq","tool":"Bash","command":"env X=1 claude -p \"/gabarito-mestre:gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-env-orq-monitor","tool":"Monitor","command":"env X=1 claude -p \"/gabarito-mestre:gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-aspas-no-nome-sub","tool":"Bash","command":"cl\"au\"de -p \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-aspas-no-nome-impl","tool":"Bash","command":"cl\"au\"de -p \"/gabarito retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-aspas-no-nome-orq","tool":"Bash","command":"cl\"au\"de -p \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-aspas-no-nome-orq-monitor","tool":"Monitor","command":"cl\"au\"de -p \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-com-flag-no-meio-sub","tool":"Bash","command":"claude -p \"/gabarito --x retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-com-flag-no-meio-impl","tool":"Bash","command":"claude -p \"/gabarito --x retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-com-flag-no-meio-orq","tool":"Bash","command":"claude -p \"/gabarito --x retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-com-flag-no-meio-orq-monitor","tool":"Monitor","command":"claude -p \"/gabarito --x retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-codigo-sub","tool":"Bash","command":"claude-code \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-codigo-impl","tool":"Bash","command":"claude-code \"/gabarito retomar\"","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-forma-codigo-orq","tool":"Bash","command":"claude-code \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-codigo-orq-monitor","tool":"Monitor","command":"claude-code \"/gabarito retomar\"","papel":"orq","cwd":"{R}","esperado":"ask"}
+{"nome":"claude-forma-sub-monitor","tool":"Monitor","command":"echo \"/gabarito retomar\" | claude -p","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"claude-outro-pipeline","tool":"Bash","command":"claude -p x ; echo \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"claude-dot-claude-nao-e-claude","tool":"Bash","command":"echo .claude \"/gabarito retomar\"","papel":"spike","cwd":"{R}","esperado":"passa"}
+{"nome":"claude-sem-retomar-orq","tool":"Bash","command":"claude -p \"/gabarito pausar\" | cat","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"gram-dolar-fim-em-aspas-duplas","tool":"Bash","command":"grep -n \"iniciar$\" scripts/loop.mjs scripts/sombra.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
