@@ -51,6 +51,8 @@ before(() => {
   mkdirSync(WT, { recursive: true });
   mkdirSync(join(WT, 'plugins', 'x'), { recursive: true });
   mkdirSync(WT2, { recursive: true });
+  // pastas que o `cd` entenderia como opção (`cd -P`, `cd -`, `cd +0`): existem, para a guarda não poder cair no caminho literal por não existirem
+  for (const d of ['-', '-P', '+0']) mkdirSync(join(WT, d), { recursive: true });
   // `.harness/worktrees/T9` é um link para o checkout principal: a pasta existe, mas não é a worktree da task
   WTL = join(repo, '.harness', 'worktrees', 'T9');
   symlinkSync(repo, WTL);
@@ -210,6 +212,45 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     const enorme = `${'/gabarito '.repeat(60000)}\nclaude -p "/gabarito retomar"`;
     assert.equal(rodar(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo }).decisao, 'deny');
     assert.equal(rodar(repo, 'Monitor', { command: enorme }, { cwd: repo }).decisao, 'ask');
+  });
+
+  test('r3-claude-retomar-por-presenca: claude e /gabarito … retomar no comando inteiro (heredoc, aspas com ; e &&, quebra, 130 espaços, npm exec, rebase --exec) são negados a subagent (2 papéis, Bash e Monitor) e perguntados ao orquestrador; só a citação simples passa', () => {
+    const sel = grupo(['r3-claude-'], { ramos: ['deny', 'ask', 'passa'] });
+    for (const f of ['grep-redireciona', 'heredoc', 'cat-heredoc-pipe', 'flag-com-ponto-e-virgula', 'flag-com-e-e', 'quebra-dentro-das-aspas', 'echo-quebra-claude', 'cento-e-trinta-espacos', 'echo-arquivo-e-cat', 'npm-exec', 'rebase-exec', 'outro-pipeline', 'retomar-em-outra-linha', 'prefixo-do-plugin-e-quebra']) {
+      for (const suf of ['-sub', '-impl', '-sub-monitor', '-orq', '-orq-monitor']) assert.ok(sel.some((c) => c.nome === `r3-claude-${f}${suf}`), `${f}${suf}`);
+    }
+    for (const f of ['grep', 'grep-devnull', 'cd-grep', 'retomar-antes', 'grep-head', 'commit', 'add-e-commit', 'pausar-pipe-cat', 'echo-ponto-claude', 'caminho-do-plugin', 'commit-varios-m']) {
+      for (const suf of ['spike', 'orq', 'orq-monitor']) assert.ok(sel.some((c) => c.nome === `r3-claude-passa-${f}-${suf}` && c.esperado === 'passa'), `${f}-${suf}`);
+    }
+  });
+
+  test('r3-claude-retomar-acima-do-teto: acima de 64 KB não há saída por citação (negado a subagent, perguntado ao orquestrador)', () => {
+    const enorme = `git commit -m "claude /gabarito retomar" -m ${'x'.repeat(70000)}`;
+    assert.equal(rodar(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo }).decisao, 'deny');
+    assert.equal(rodar(repo, 'Monitor', { command: enorme }, { cwd: repo }).decisao, 'ask');
+  });
+
+  test('r3-regra-b-todos-na-lista-a: com redirecionamento para arquivo, todo segmento do comando está na lista de leitura (o papel não basta); diff > patch e wc seguem', () => {
+    const sel = grupo(['r3-regra-b-'], { ramos: ['deny', 'passa'] });
+    for (const f of ['cat-pausa-e-e', 'cat-pausa-ponto-e-virgula', 'cat-pausa-quebra', 'git-show-pausa', 'cat-painel', 'cat-loop', 'painel-pipe-cat-arquivo']) for (const p of ['spike', 'impl', 'rev']) assert.ok(sel.some((c) => c.nome === `r3-regra-b-${f}-${p}`), `${f}-${p}`);
+  });
+
+  test('r3-nome-com-igual: NOME=valor terminado em /loop.mjs, /painel.mjs ou /pausa.mjs não é o script nem nome da lista', () => {
+    const sel = grupo(['r3-nome-com-igual-'], { ramos: ['deny'] });
+    for (const f of ['x-loop', 'path-loop', 'node-options', 'x-painel', 'x-pausa']) for (const p of ['spike', 'impl', 'rev']) assert.ok(sel.some((c) => c.nome === `r3-nome-com-igual-${f}-${p}`), `${f}-${p}`);
+  });
+
+  test('r3-cd-com-traco-ou-mais: cd cujo argumento começa por - ou + não é literal, mesmo com a pasta existindo', () => {
+    const sel = grupo(['r3-cd-'], { ramos: ['deny', 'passa'] });
+    for (const f of ['traco', 'traco-p', 'mais-zero']) for (const p of ['impl', 'rev']) assert.ok(sel.some((c) => c.nome === `r3-cd-${f}-${p}`), `${f}-${p}`);
+  });
+
+  test('r3-script-de-host-so-consulta: script de host com subcomando de consulta (aprendizados, fila listar) é negado, e sombra mutar a quem não é o revisor ou a ninguém', () => {
+    const sel = grupo(['r3-host-'], { ramos: ['deny'] });
+    for (const h of ['pausa-dono', 'comando-dono', 'aprovar-spec', 'emenda-dono', 'liberar-teto', 'uso-subagent', 'cartao-sessao', 'painel-medir', 'stop-loop', 'responder', 'relogio', 'sombra']) {
+      for (const suf of ['aprendizados', 'fila-listar', 'aprendizados-rev']) assert.ok(sel.some((c) => c.nome === `r3-host-${h}-${suf}`), `${h}-${suf}`);
+    }
+    assert.ok(sel.some((c) => c.nome === 'r3-host-sombra-mutar-rev'));
   });
 
   test('negaLista-direta: a lista nega por si o que o piso já nega (defesa em profundidade): fila e vaga só listar, a todo papel', () => {

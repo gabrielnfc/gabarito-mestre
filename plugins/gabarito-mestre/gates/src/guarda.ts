@@ -714,8 +714,10 @@ const nomeDoScript = (t: string): string | null => {
   const m = COBERTO_BASE_RE.exec(baseDe(b));
   return m ? m[1] : null;
 };
+/** Na posição do NOME do comando: `X=/loop.mjs aprendizados` atribui `X` e executa `aprendizados`; um nome com `=` nunca é o script nem um nome da lista. */
+const scriptNoNome = (t: string): string | null => (t.includes('=') ? null : nomeDoScript(t));
 /** O nome (sem caminho) está em A ou B, ou é o próprio script coberto executado direto. */
-const nomeOk = (s: SegG): boolean => NOMES_A.has(s.nome) || NOMES_B.has(s.nome) || nomeDoScript(s.nome) !== null;
+const nomeOk = (s: SegG): boolean => NOMES_A.has(s.nome) || NOMES_B.has(s.nome) || scriptNoNome(s.nome) !== null;
 const citaSeg = (s: SegG): boolean => citaCoberto(s.cru);
 const redirArquivo = (s: SegG): boolean => s.redirs.some((r) => r.alvo !== null && r.alvo !== '/dev/null');
 
@@ -739,6 +741,9 @@ function pisoNega(comando: string): boolean {
   const resto = segs.filter((t) => !formaDeCitacao(t)).map((t) => t.cru).join('\n');
   return segs.every((t) => !formaDeCitacao(t)) || comandoDeEstado(resto);
 }
+
+/** `cd -`, `cd -P`, `cd +0`: o shell entende opção ou pilha de diretórios, não um caminho; fora do literal. */
+const ehOpcaoDeCd = (a: string): boolean => a.startsWith('-') || a.startsWith('+');
 
 const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status']);
 const GIT_LITERAL_RE = /^[^$*?[\]{}`\u0001~-][^$*?[\]{}`\u0001]*$/;
@@ -805,14 +810,14 @@ function worktreeDaTask(cwd: string | null, ancoraDe: () => string | null, taref
 
 /** O segmento cita um script coberto e o token logo depois dele está na lista do papel? */
 function papelPermite(s: SegG, papel: Papel, cwd: string | null, ancora: () => string | null): boolean {
-  if (s.atribuicao || redirArquivo(s)) return false;
+  // atribuição e redirecionamento para arquivo não chegam aqui como permitidos: a regra b de `negaLista` (todos os segmentos na lista de leitura) e `scriptNoNome` os negam
   let script: string | null;
   let resto: string[];
   if (s.nome === 'node') {
     script = s.args.length > 0 ? nomeDoScript(s.args[0]) : null;
     resto = s.args.slice(1);
   } else {
-    script = nomeDoScript(s.nome);
+    script = scriptNoNome(s.nome);
     resto = s.args;
   }
   if (script === null || resto.some((a) => nomeDoScript(a) !== null || !SEGURO_RE.test(a))) return false;
@@ -846,7 +851,7 @@ function cwdsDe(segs: SegG[], inicial: string | null): Array<string | null> {
     const s = segs[i];
     out.push(atual);
     if (s.nome === 'cd') {
-      const d = s.args.length === 1 ? s.args[0] : null;
+      const d = s.args.length === 1 && !ehOpcaoDeCd(s.args[0]) ? s.args[0] : null;
       const alvo = d === null ? null : d.startsWith('/') ? posix.normalize(d) : atual === null ? null : posix.resolve(atual, d);
       atual = i === 0 && s.sep === '&&' && alvo !== null && ehDir(alvo) ? alvo : null;
     } else if (s.sep !== '&&' && s.sep !== '|') {
@@ -857,7 +862,7 @@ function cwdsDe(segs: SegG[], inicial: string | null): Array<string | null> {
 }
 
 /** `cd <caminho literal>` solto: neutro na leitura do comando inteiro. */
-const ehCdLiteral = (s: SegG): boolean => s.nome === 'cd' && s.args.length === 1 && s.redirs.length === 0;
+const ehCdLiteral = (s: SegG): boolean => s.nome === 'cd' && s.args.length === 1 && !ehOpcaoDeCd(s.args[0]) && s.redirs.length === 0;
 
 export function negaLista(comando: string, papel: Papel, cwd: string | null, ancora: () => string | null): string | null {
   if (!citaCoberto(comando)) return null;
@@ -885,20 +890,36 @@ export function negaLista(comando: string, papel: Papel, cwd: string | null, anc
     if (citando.length === 0) continue;
     if (!citando.every(ok)) return MSG_PAPEL;
     if (citando.some((i) => ehLeitura(segs[i])) && !p.every(ok)) return MSG_PAPEL;
-    if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s, i) => ok(i) || ehCdLiteral(s))) return MSG_PAPEL;
+    // a regra b exige a lista de LEITURA em todos os segmentos (`cd <literal>` é neutro), nunca o papel: o redirecionamento pode sobrescrever o script que o papel libera
+    // (sobrescrever em uma chamada e rodar em outra segue no limite declarado)
+    if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s) => ehLeitura(s) || ehCdLiteral(s))) return MSG_PAPEL;
   }
   return null;
 }
 
 /**
- * `claude` (ou o pacote `@anthropic-ai/claude-code`) e `/gabarito … retomar` no mesmo pipeline: abre outra sessão para digitar o comando do dono. Vale com prefixo
- * (`timeout`, `exec`, `npx`, caminho), pipe (`echo … | claude`) e here-string; aspas e barra invertida saem antes (`normalizarComando`). O pipeline é o que fica entre `;`, `&&`, `||` e quebra de linha.
+ * `claude` (ou o pacote `@anthropic-ai/claude-code`) e `/gabarito … retomar` no comando INTEIRO: abre outra sessão para digitar o comando do dono. Vale por PRESENÇA, sem cortar o comando
+ * (cortar em `;`, `&&`, `||` e quebra de linha cortaria dentro de aspas e de heredoc): `claude` em qualquer posição (prefixo, caminho, pipe, aspas e barra invertida saem antes em
+ * `normalizarComando`), `/gabarito` (ou `/gabarito-mestre:gabarito`) com fronteira à direita e a palavra `retomar` em qualquer ponto DEPOIS dele, quebra de linha incluída, sem teto de
+ * distância (achar o 1º `/gabarito` e testar o resto: linear). Saída estreita: só CITAÇÃO passa, isto é, o comando cabe na gramática fechada, todo segmento é leitura (ou `cd` literal)
+ * e nenhum redireciona para arquivo (`/dev/null` e `2>&1` podem); acima de 64 KB `reconhecer` devolve `null`, então não há saída. CUSTO ACEITO: citação fora da saída (heredoc, `$(…)`,
+ * `echo`, leitura junto de `npm test`) é negada a subagent e perguntada ao orquestrador; a saída é `git commit` com vários `-m`, aspas simples ou dois comandos. Rodapé de commit com
+ * `Claude` conta como `claude` e só pesa se a mensagem também cita `/gabarito … retomar`. LIMITE DECLARADO: nome ou texto montado em execução (variável, glob, `$'\x63'`), texto vindo de
+ * arquivo, stdin ou script gravado em outra chamada, alias ou `PATH` trocado antes, digitação em sessão já aberta (`tmux send-keys`, em que `claude` não aparece no comando).
  */
 const CLAUDE_RE = /(?<![\w.-])claude(?:-code)?(?![\w-])/;
-const RETOMAR_RE = /\/gabarito[^\n]{0,120}?(?<![\w-])retomar(?![\w-])/;
+const GABARITO_RE = /\/gabarito(?:-mestre:gabarito)?(?![\w/:.-])/;
+const RETOMAR_RE = /(?<![\w-])retomar(?![\w-])/;
+function soCitacao(comando: string): boolean {
+  const segs = reconhecer(comando);
+  return segs !== null && segs.every((s) => (ehLeitura(s) || ehCdLiteral(s)) && !redirArquivo(s));
+}
 function abreClaudeParaRetomar(comando: string): boolean {
   const t = normalizarComando(comando);
-  return t.split(/&&|\|\||;|\n/).some((p) => CLAUDE_RE.test(p) && RETOMAR_RE.test(p));
+  if (!CLAUDE_RE.test(t)) return false;
+  const m = GABARITO_RE.exec(t);
+  if (m === null || !RETOMAR_RE.test(t.slice(m.index + m[0].length))) return false;
+  return !soCitacao(comando);
 }
 
 function negaEstado(entrada: EntradaHook, ancora: () => string | null): string | null {
