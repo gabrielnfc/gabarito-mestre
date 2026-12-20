@@ -67,7 +67,7 @@
   "nome": "T8i_aviso_do_ponto_lanca_vaza",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "} catch { doPonto = ['aviso do iniciar",
-  "para": "} catch (e) { throw e; } doPonto = ['aviso do iniciar",
+  "para": "} catch (e) { throw e; } if (false) { doPonto = ['aviso do iniciar",
   "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
