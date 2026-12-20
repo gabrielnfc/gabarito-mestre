@@ -258,7 +258,7 @@ Os 22 casos entram no corpus. Custo aceito: `git diff scripts/loop.mjs > d.patch
 
 - A forma que publica calada não alarga: `--scope` e `-R` seguem fora dela (V `classificar-alvo.ts:46-49`).
 - `git remote -v; git fetch origin` passa inteiro para o orquestrador; para subagent, `fetch` segue negado.
-- A mensagem de `.git/config` passa a citar `loop.mjs refs preparar`.
+- A mensagem de `.git/config` e de `refs/remotes` passa a citar `loop.mjs refs preparar`, na forma condicional "para preparar a ref de origem". Ela não diz que o comando substitui a operação pedida (emenda 10).
 
 **Vermelho:** `flag-antes-mesmo-veredito` (cada forma com e sem a flag, 2 papéis), `flag-desconhecida-conservadora`, `flag-antes-nao-publica-calada`, `remote-leitura-passa`, `remote-escrita-segue` (`add`, `set-url`, `remove`, `rename`, `set-head`, `prune`, `show`, `update`), `fetch-por-caminho-pergunta`, `mensagem-cita-o-comando`. `TOTAL_CORPUS` sobe com os casos novos.
 **Falha:** forma não reconhecida mantém a pergunta.
