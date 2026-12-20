@@ -848,6 +848,8 @@ test('hook-do-dono-na-dona-grava: a dona passa pela posse nos 5 hooks e o libera
     for (const h of HOOKS_DO_DONO.slice(0, 4)) {
       const j = await rodarHook(D, cen, token, h, amb);
       assert.doesNotMatch(String(j?.reason ?? ''), POSSE_NEGADA, `${h[0]}: a dona não é recusada por posse`);
+      // a recusa que sobra (se houver) é a da regra de antes: a mesma entrada sem token dá a mesma saída
+      assert.deepEqual(j, await rodarHook(cen.claude(`claude-sem-${h[0]}`), cen, undefined, h, amb), `${h[0]}: a dona e a sessão sem token dão a mesma saída`);
     }
     const j = await rodarHook(D, cen, token, HOOKS_DO_DONO[4], amb);
     assert.notEqual(j?.decision, 'block', JSON.stringify(j));
@@ -855,7 +857,7 @@ test('hook-do-dono-na-dona-grava: a dona passa pela posse nos 5 hooks e o libera
   });
 });
 
-test('sem-token-igual: sem GABARITO_VAGA_TOKEN os 5 hooks seguem a regra de antes, mesmo com `podeTrabalhar` que lança', async () => {
+test('sem-token-igual: sem GABARITO_VAGA_TOKEN (ausente, vazio ou só de espaços) os 5 hooks seguem a regra de antes, mesmo com `podeTrabalhar` que lança', async () => {
   await casoVaga(async (cen) => {
     const S = cen.claude('claude-solta');
     const scripts = join(cen.base, 'copia', 'scripts');
@@ -863,14 +865,16 @@ test('sem-token-igual: sem GABARITO_VAGA_TOKEN os 5 hooks seguem a regra de ante
     cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
     cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
     quebrarPodeTrabalhar(join(cen.base, 'copia', 'dist', 'vaga.js'));
-    const amb = repo({ semear: ATE_O_TETO('T1') });
-    for (const h of HOOKS_DO_DONO.slice(0, 4)) {
-      const j = await rodarHook(S, cen, undefined, h, amb, { scripts });
-      assert.doesNotMatch(String(j?.reason ?? ''), POSSE_NEGADA, `${h[0]}: sem token a posse não é consultada`);
+    for (const token of [undefined, '', '   ']) {
+      const amb = repo({ semear: ATE_O_TETO('T1') });
+      for (const h of HOOKS_DO_DONO.slice(0, 4)) {
+        const j = await rodarHook(S, cen, token, h, amb, { scripts });
+        assert.doesNotMatch(String(j?.reason ?? ''), POSSE_NEGADA, `${h[0]} (token ${JSON.stringify(token)}): sem token a posse não é consultada`);
+      }
+      const j = await rodarHook(S, cen, token, HOOKS_DO_DONO[4], amb, { scripts });
+      assert.notEqual(j?.decision, 'block', `token ${JSON.stringify(token)}: ${JSON.stringify(j)}`);
+      assert.equal(donos(amb).length, 1, `token ${JSON.stringify(token)}: o liberar grava como antes`);
     }
-    const j = await rodarHook(S, cen, undefined, HOOKS_DO_DONO[4], amb, { scripts });
-    assert.notEqual(j?.decision, 'block', JSON.stringify(j));
-    assert.equal(donos(amb).length, 1, 'sem token o liberar grava como antes');
   });
 });
 
@@ -884,6 +888,27 @@ test('vaga-que-lanca-com-token: block nos 5 hooks e nada gravado', async () => {
     cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
     cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
     quebrarPodeTrabalhar(join(cen.base, 'copia', 'dist', 'vaga.js'));
+    const amb = repo({ semear: ATE_O_TETO('T1') });
+    const antes = amb.bytes();
+    for (const h of HOOKS_DO_DONO) {
+      const j = await rodarHook(S, cen, token, h, amb, { scripts });
+      assert.equal(j?.decision, 'block', `${h[0]}: ${JSON.stringify(j)}`);
+      assert.match(String(j.reason), POSSE_NEGADA, h[0]);
+      assert.deepEqual(amb.bytes(), antes, `${h[0]}: diário intacto`);
+    }
+  });
+});
+
+test('vaga-que-nao-carrega-com-token: sem dist/vaga.js na cópia, os 5 hooks dão block, rc 0 e o diário com os mesmos bytes', async () => {
+  await casoVaga(async (cen) => {
+    const token = cen.reservar();
+    const S = cen.claude('claude-dona');
+    cen.dona(token, S);
+    const scripts = join(cen.base, 'copia', 'scripts');
+    cpSync(join(GATES, 'scripts'), scripts, { recursive: true });
+    cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
+    cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
+    rmSync(join(cen.base, 'copia', 'dist', 'vaga.js'));
     const amb = repo({ semear: ATE_O_TETO('T1') });
     const antes = amb.bytes();
     for (const h of HOOKS_DO_DONO) {

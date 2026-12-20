@@ -37,7 +37,7 @@ const bloquear = (reason) => ({ decision: 'block', reason: `Liberação recusada
 /** GM-27 T3 (REQ-SEG-1): sessão de vaga sem posse (a cópia) não grava. Sem token `true`, sem tocar o disco; com token, `vaga.js` que não carrega ou que lança nega. */
 async function podeTrabalharNaVaga() {
   const t = process.env.GABARITO_VAGA_TOKEN;
-  if (typeof t !== 'string' || t === '') return true;
+  if (typeof t !== 'string' || t.trim() === '') return true;
   try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
 }
 const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';

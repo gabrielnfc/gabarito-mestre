@@ -48,10 +48,154 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T3g_aprovar_spec_sem_token_consulta_a_posse",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
-  "de": "  if (typeof t !== 'string' || t === '') return true;\n",
+  "nome": "T3g_responder_sem_token_consulta_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "  if (typeof t !== 'string' || t.trim() === '') return true;\n",
   "para": "",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3h_responder_token_vazio_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "typeof t !== 'string' || t.trim() === ''",
+  "para": "typeof t !== 'string'",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3i_responder_token_de_espacos_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "t.trim() === ''",
+  "para": "t === ''",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3f_comando-dono_vaga_que_lanca_libera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "process.env) === true; } catch { return false; }",
+  "para": "process.env) === true; } catch { return true; }",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3g_comando-dono_sem_token_consulta_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "  if (typeof t !== 'string' || t.trim() === '') return true;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3h_comando-dono_token_vazio_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "typeof t !== 'string' || t.trim() === ''",
+  "para": "typeof t !== 'string'",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3i_comando-dono_token_de_espacos_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "t.trim() === ''",
+  "para": "t === ''",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3f_aprovar-spec_vaga_que_lanca_libera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+  "de": "process.env) === true; } catch { return false; }",
+  "para": "process.env) === true; } catch { return true; }",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3g_aprovar-spec_sem_token_consulta_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+  "de": "  if (typeof t !== 'string' || t.trim() === '') return true;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3h_aprovar-spec_token_vazio_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+  "de": "typeof t !== 'string' || t.trim() === ''",
+  "para": "typeof t !== 'string'",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3i_aprovar-spec_token_de_espacos_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+  "de": "t.trim() === ''",
+  "para": "t === ''",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3f_emenda-dono_vaga_que_lanca_libera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/emenda-dono.mjs",
+  "de": "process.env) === true; } catch { return false; }",
+  "para": "process.env) === true; } catch { return true; }",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3g_emenda-dono_sem_token_consulta_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/emenda-dono.mjs",
+  "de": "  if (typeof t !== 'string' || t.trim() === '') return true;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3h_emenda-dono_token_vazio_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/emenda-dono.mjs",
+  "de": "typeof t !== 'string' || t.trim() === ''",
+  "para": "typeof t !== 'string'",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3i_emenda-dono_token_de_espacos_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/emenda-dono.mjs",
+  "de": "t.trim() === ''",
+  "para": "t === ''",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3f_liberar-teto_vaga_que_lanca_libera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "process.env) === true; } catch { return false; }",
+  "para": "process.env) === true; } catch { return true; }",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3g_liberar-teto_sem_token_consulta_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "  if (typeof t !== 'string' || t.trim() === '') return true;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3h_liberar-teto_token_vazio_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "typeof t !== 'string' || t.trim() === ''",
+  "para": "typeof t !== 'string'",
+  "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T3i_liberar-teto_token_de_espacos_segue_para_a_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "t.trim() === ''",
+  "para": "t === ''",
   "teste": "node --experimental-strip-types --test test/liberar-teto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
