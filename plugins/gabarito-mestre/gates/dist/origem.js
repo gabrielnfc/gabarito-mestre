@@ -28,10 +28,16 @@ const AUTOMATICOS                      = new Set([
   'despacho.negado', 'contexto.base_alta',
   // GM-31 T1: a operação, a Sombra e o contexto do subagent que falham ou estouram são medidos pelo CLI e pelo hook; ninguém os escreve à mão.
   'operacao.falhou', 'sombra.falhou', 'subagent.contexto',
+  // GM-27 T4: a medição de cada mutação sai do gate e do `mutar`, sem ninguém escrever à mão.
+  'mutacao.medida',
 ]);
 
 /** GM-31 T1: os tipos de fila e vaga cujo registro diz `orquestrador`. */
-const ORQUESTRADOR_GM31                      = new Set(['duvida.aberta', 'fila.resolvida', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada']);
+const ORQUESTRADOR_GM31                      = new Set([
+  'duvida.aberta', 'fila.resolvida', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
+  // GM-27 T4 (REQ-GRD-3): a pausa do orquestrador é tipo novo (o `loop.pausa` segue do dono); a dona assumida, a espera, as mutações e o recurso limpo saem do CLI do orquestrador
+  'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'recurso.limpo',
+]);
 
 /** Tabela fechada de origem; `dono.mensagem` e tipo fora dela ⇒ `null` (não aparecem). */
 export function origemDe(ev        )                {

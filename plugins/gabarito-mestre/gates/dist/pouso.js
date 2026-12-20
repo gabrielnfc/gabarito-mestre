@@ -187,7 +187,9 @@ export function tasksDoNegado(plano         , eventos         , negados         
  */
 const SEM_PROGRESSO                    = ['custo.medicao', 'loop.parar', 'dono.mensagem', 'aprendizado', 'aprendizado.nada', 'fato.medido', 'nota', 'dono.resposta', 'diario.recusa', 'conversa.decidida', 'despacho.negado', 'contexto.base_alta',
   // GM-31 T1: a fila, a vaga e o pico do subagent são registro (`duvida.aberta`, `fila.consultada`, `operacao.falhou`, `sombra.falhou`, `subagent.contexto`, `vaga.*`); `fila.resolvida` e `duvida.recategorizada` fecham e movem item: são progresso
-  'duvida.aberta', 'fila.consultada', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada'];
+  'duvida.aberta', 'fila.consultada', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
+  // GM-27 T4 (REQ-ESP-1): nenhum tipo da 2.8.0 é progresso; declarar e encerrar espera em ciclo não zera o `sem_progresso`
+  'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo'];
 
 /** Quantos eventos de progresso o diário tem; muda quando algo novo acontece. Não-lista ⇒ -1 (constante: conta como encalhe). */
 export function marcaDeProgresso(eventos         )         {

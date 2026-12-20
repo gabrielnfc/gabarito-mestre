@@ -1187,3 +1187,131 @@ test('dir-de-estado: GABARITO_ESTADO_DIR, senão XDG_STATE_HOME, senão HOME', (
   assert.throws(() => dirDeEstado({ GABARITO_ESTADO_DIR: 'rel/x' }), /absolut/);
   assert.equal(dirDeEstado({ XDG_STATE_HOME: 'rel', HOME: '/h' }), '/h/.local/state/gabarito-mestre/vagas');
 });
+
+// ── GM-27 T4 (REQ-DNO-1, REQ-ESP-1, REQ-GAT-1, REQ-GRD-3, REQ-GRD-5): contratos da 2.8.0 ─────────────────────────────────────────
+// Mutações prescritas (test/mutacoes/gm27-t4.json): T4a `ate` ausente aceito, T4b `renovacao` 3 aceita ⇒ `formas-gm27-recusa`; T4c e T4d estão em origem.test.ts e pouso.test.ts.
+
+const DONO = { sessao: 'S1', pid: 4242, inicio: 'Sat Dec 19 10:00:00 2026', config: 'a1b2c3d4e5f6' };
+const ATE = '2026-12-19T14:00:00.000Z';
+const TIPOS_GM27 = ['task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo'];
+const BONS27: Record<string, Record<string, unknown>[]> = {
+  'task.assumida': [{ task: 'T3', dono: DONO, prova: 'processo_morto' }, { task: 'T3', dono: { ...DONO, pid: null, inicio: null }, prova: 'sem_dono' }],
+  'espera.declarada': [
+    { motivo: 'recurso', ref: 'banco de teste ocupado', ate: ATE, renovacao: 0 },
+    { motivo: 'suite_longa', ref: 'r'.repeat(200), ate: ATE, renovacao: 1, task: 'T3' },
+    { motivo: 'coordenacao', ref: 'x', ate: ATE, renovacao: 2, task: 'T3', decisao: H },
+    { motivo: 'dependencia', ref: 'x', ate: ATE, renovacao: 2, decisao: H },
+  ],
+  'espera.encerrada': [{ motivo: 'recurso' }, { motivo: 'dependencia', task: 'T3' }],
+  'pausa.declarada': [{ estado: 'pausado', motivo: 'm'.repeat(300) }, { estado: 'retomado', motivo: 'voltei' }],
+  'mutacoes.gravadas': [{ task: 'T4', sha256: H, total: 4, acrescentadas: 4 }, { task: 'T4', sha256: H, total: 4, acrescentadas: 0 }],
+  'mutacao.medida': ['morta', 'viva', 'basal_vermelho', 'nao_provada'].map((resultado) => ({ task: 'T4', nome: 'T4a_aceita_ate_ausente', resultado })),
+  'recurso.limpo': [{ recurso: 'banco-de-teste' }],
+};
+
+test('formas-gm27-aceita: cada tipo novo aceita as formas válidas, na leitura e na gravação, e o `dono` da task.iniciada', () => {
+  assert.deepEqual(Object.keys(BONS27).sort(), [...TIPOS_GM27].sort());
+  for (const tipo of TIPOS_GM27) {
+    assert.ok(TIPOS_EVENTO.includes(tipo as never), `${tipo} entra em TIPOS_EVENTO`);
+    for (const dados of BONS27[tipo]) { ok(tipo, dados); assert.equal(formaNaGravacao(tipo, dados), null, `${tipo} na gravação`); }
+  }
+  ok('task.iniciada', { task: 'T1', papel: 'implementador', dono: DONO });
+  ok('task.iniciada', { task: 'T1', papel: 'implementador', dono: { ...DONO, pid: null, inicio: null }, executor: 'orquestrador', motivo: 'm' });
+  assert.equal(formaNaGravacao('task.iniciada', { task: 'T1', papel: 'implementador', dono: DONO }), null);
+});
+
+test('formas-gm27-recusa: por tipo, dados ausente ou corrompido, campo ausente, campo extra e valor fora do limite', () => {
+  const opcionais: Record<string, string[]> = { 'espera.declarada': ['task', 'decisao'], 'espera.encerrada': ['task'] };
+  for (const tipo of TIPOS_GM27) {
+    assert.match(formaInvalida(tipo, undefined) as string, /dados ausente/, tipo);
+    for (const x of [null, 'x', 7, []]) assert.match(formaInvalida(tipo, x) as string, /corrompido/, tipo);
+    const base = BONS27[tipo][0];
+    for (const k of Object.keys(base).filter((c) => !(opcionais[tipo] ?? []).includes(c))) {
+      const { [k]: _fora, ...sem } = base;
+      ruim(tipo, sem, new RegExp(k));
+      ruim(tipo, { ...base, [k]: undefined }, new RegExp(k));
+    }
+    for (const extra of ['token', 'caminho', 'conta', 'raiz', 'origem']) ruim(tipo, { ...base, [extra]: 'x' }, new RegExp(extra));
+  }
+  // task.iniciada.dono: forma fechada, sessão, pid, início e config
+  const iniciada = (dono: unknown) => ({ task: 'T1', papel: 'implementador', dono });
+  for (const k of ['sessao', 'pid', 'inicio', 'config']) { const { [k]: _fora, ...sem } = DONO as Record<string, unknown>; ruim('task.iniciada', iniciada(sem), new RegExp(k)); }
+  for (const extra of ['conta', 'caminho', 'token']) ruim('task.iniciada', iniciada({ ...DONO, [extra]: 'x' }), new RegExp(extra));
+  for (const d of [null, 'S1', 7, [], []]) ruim('task.iniciada', iniciada(d), /dono/);
+  for (const sessao of ['', 'a b', 'a/b', 7, null, 'x'.repeat(129)]) ruim('task.iniciada', iniciada({ ...DONO, sessao }), /sessao/);
+  for (const pid of [0, -1, 1.5, '4242', NaN, Infinity]) ruim('task.iniciada', iniciada({ ...DONO, pid }), /pid/);
+  for (const inicio of ['', '  ', 'a\nb', 7, 'x'.repeat(65)]) ruim('task.iniciada', iniciada({ ...DONO, inicio }), /inicio/);
+  // a conta nunca entra: `config` só os 12 primeiros dígitos do sha256, nunca um caminho
+  for (const config of ['', '/Users/x/.claude', 'A1B2C3D4E5F6', 'a1b2c3d4e5f', 'a1b2c3d4e5f67', 'g1b2c3d4e5f6', 7, null]) ruim('task.iniciada', iniciada({ ...DONO, config }), /config/);
+  // task.assumida
+  const a = BONS27['task.assumida'][0];
+  for (const prova of ['', 'morto', 'dono', 7, null]) ruim('task.assumida', { ...a, prova }, /prova/);
+  for (const task of ['', 'T 3', 'a/b', 7]) ruim('task.assumida', { ...a, task }, /task/);
+  ruim('task.assumida', { ...a, dono: { ...DONO, pid: 0 } }, /pid/);
+  ruim('task.assumida', { ...a, dono: { ...DONO, config: '/x' } }, /config/);
+  // espera.declarada
+  const e = BONS27['espera.declarada'][0];
+  for (const motivo of ['', 'outro', 'Recurso', 7, null]) ruim('espera.declarada', { ...e, motivo }, /motivo/);
+  for (const motivo of ['recurso', 'dependencia', 'coordenacao', 'suite_longa']) ok('espera.declarada', { ...e, motivo });
+  for (const ref of ['', '  ', 'a\nb', 'r'.repeat(201), 7, null]) ruim('espera.declarada', { ...e, ref }, /ref/);
+  for (const ate of ['', 'amanhã', '2026-12-19', '2026-12-19T14:00:00', '2026-13-19T14:00:00Z', 7, null]) ruim('espera.declarada', { ...e, ate }, /ate/);
+  for (const renovacao of [-1, 3, 4, 1.5, '1', null, NaN]) ruim('espera.declarada', { ...e, renovacao }, /renovacao/);
+  for (const task of ['', 'T 3', 7, null]) ruim('espera.declarada', { ...e, task }, /task/);
+  for (const decisao of ['', 'abc', 'A'.repeat(64), 7, null]) ruim('espera.declarada', { ...e, renovacao: 2, decisao }, /decisao/);
+  // espera.encerrada
+  for (const motivo of ['', 'outro', 7, null]) ruim('espera.encerrada', { motivo }, /motivo/);
+  for (const task of ['', 'T 3', 7, null]) ruim('espera.encerrada', { motivo: 'recurso', task }, /task/);
+  // pausa.declarada
+  for (const estado of ['', 'pausa', 'Pausado', 7, null]) ruim('pausa.declarada', { estado, motivo: 'm' }, /estado/);
+  for (const motivo of ['', '  ', 'a\nb', 'm'.repeat(301), 7, null]) ruim('pausa.declarada', { estado: 'pausado', motivo }, /motivo/);
+  // mutacoes.gravadas
+  const g = BONS27['mutacoes.gravadas'][0];
+  for (const sha256 of ['', 'abc', 'A'.repeat(64), 7]) ruim('mutacoes.gravadas', { ...g, sha256 }, /sha256/);
+  for (const total of [0, -1, 1.5, '4', null]) ruim('mutacoes.gravadas', { ...g, total }, /total/);
+  for (const acrescentadas of [-1, 1.5, '4', null, 5]) ruim('mutacoes.gravadas', { ...g, acrescentadas }, /acrescentadas/);
+  // mutacao.medida
+  const m = BONS27['mutacao.medida'][0];
+  for (const resultado of ['', 'vivo', 'Morta', 'ok', 7, null]) ruim('mutacao.medida', { ...m, resultado }, /resultado/);
+  for (const nome of ['', '  ', 'a\nb', 'n'.repeat(121), 7, null]) ruim('mutacao.medida', { ...m, nome }, /nome/);
+  // recurso.limpo
+  for (const recurso of ['', '  ', 'a\nb', 'r'.repeat(201), 7, null]) ruim('recurso.limpo', { recurso }, /recurso/);
+});
+
+test('dono-com-pid-nulo-exige-inicio-nulo: pid e início nulos juntos, nunca um sem o outro (task.iniciada e task.assumida)', () => {
+  const dadosDe: Record<string, (dono: unknown) => Record<string, unknown>> = {
+    'task.iniciada': (dono) => ({ task: 'T1', papel: 'implementador', dono }),
+    'task.assumida': (dono) => ({ task: 'T1', dono, prova: 'sem_dono' }),
+  };
+  for (const [tipo, montar] of Object.entries(dadosDe)) {
+    ok(tipo, montar(DONO));
+    ok(tipo, montar({ ...DONO, pid: null, inicio: null }));
+    ruim(tipo, montar({ ...DONO, pid: null }), /pid.*inicio|inicio.*pid/);
+    ruim(tipo, montar({ ...DONO, inicio: null }), /pid.*inicio|inicio.*pid/);
+  }
+  // com pid e início nulos a sessão e a config seguem exigidas
+  ruim('task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'S1', pid: null, inicio: null } }, /config/);
+});
+
+test('decisao-so-com-renovacao-2: `decisao` (a decisão da Sombra que liberou mais uma espera) só vale com renovacao 2; com 0, 1 ou ausente é recusada', () => {
+  const e = { motivo: 'recurso', ref: 'x', ate: ATE };
+  ok('espera.declarada', { ...e, renovacao: 2, decisao: H });
+  ok('espera.declarada', { ...e, renovacao: 2 });
+  for (const renovacao of [0, 1]) ruim('espera.declarada', { ...e, renovacao, decisao: H }, /decisao/);
+  ruim('espera.declarada', { ...e, decisao: H }, /renovacao/);
+  ruim('espera.declarada', { ...e, renovacao: 1, decisao: undefined, task: 'T 3' }, /task/);
+});
+
+test('iniciada-antiga-segue-valida: task.iniciada sem `dono` (diário da 2.7.2), e a 2.7.2 aceita o `dono` como campo a mais', () => {
+  for (const d of [
+    { task: 'T1', papel: 'implementador' }, { task: 'T1', papel: 'revisor', sha: 'a'.repeat(40) }, { task: 'T1', papel: 'correcao', modelo: 'opus' },
+    { task: 'T1', papel: 'implementador', executor: 'orquestrador', motivo: 'm' }, { task: 'T1', papel: 'implementador', dono: undefined },
+  ]) { ok('task.iniciada', d); }
+  // dados que não são objeto seguem aceitos, como hoje (nenhum evento antigo passa a ser recusado)
+  for (const d of [undefined, null, 'x', 7]) assert.equal(formaInvalida('task.iniciada', d), null);
+  assert.equal(formaNaGravacao('task.iniciada', { task: 'T1', papel: 'implementador' }), null);
+});
+
+test('plano-recursos-e-tipo: TaskPlano ganha `recursos?: string[]` (só tipo, a T11 valida o conteúdo)', () => {
+  const fonte = readFileSync(new URL('../src/tipos.ts', import.meta.url), 'utf8');
+  assert.match(fonte, /export type TaskPlano = \{[^}]*\brecursos\?: string\[\]/);
+});

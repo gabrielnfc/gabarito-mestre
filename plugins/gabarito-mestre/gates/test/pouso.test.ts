@@ -1322,3 +1322,36 @@ test('ponte-dir-devolve-contexto (REQ-TOK-1): a config contexto de origin/HEAD v
   assert.equal(q.avisosContexto.length, 1);
   assert.match(q.avisosContexto[0], /inválid/);
 });
+
+// GM-27 T4 (REQ-ESP-1, REQ-GRD-3, REQ-GRD-5): nenhum tipo novo da 2.8.0 é progresso: declarar e encerrar espera em ciclo não zera o `sem_progresso`. Um caso por tipo.
+// Mutação T4d: `espera.encerrada` sai de SEM_PROGRESSO ⇒ `nenhum-tipo-novo-e-progresso`.
+test('nenhum-tipo-novo-e-progresso', async () => {
+  const { TIPOS_DE_PROGRESSO } = await import('../src/loop.ts');
+  const { linhasDeProgresso } = await import('../src/fila.ts');
+  const DONO = { sessao: 'S1', pid: 4242, inicio: 'Sat Dec 19 10:00:00 2026', config: 'a1b2c3d4e5f6' };
+  const H64 = 'a'.repeat(64);
+  const NOVOS: Record<string, Record<string, unknown>> = {
+    'task.assumida': { task: 'T1', dono: DONO, prova: 'processo_morto' },
+    'espera.declarada': { motivo: 'recurso', ref: 'banco', ate: '2026-12-19T14:00:00.000Z', renovacao: 0 },
+    'espera.encerrada': { motivo: 'recurso' },
+    'pausa.declarada': { estado: 'pausado', motivo: 'm' },
+    'mutacoes.gravadas': { task: 'T1', sha256: H64, total: 2, acrescentadas: 2 },
+    'mutacao.medida': { task: 'T1', nome: 'T1a', resultado: 'morta' },
+    'recurso.limpo': { recurso: 'banco' },
+  };
+  const parar: [TipoEvento, Record<string, unknown>] = ['loop.parar', { motivo: 'teto_rodadas' }];
+  for (const [tipo, dados] of Object.entries(NOVOS)) {
+    const e: [TipoEvento, Record<string, unknown>] = [tipo as TipoEvento, dados];
+    assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), e)), 2, `${tipo} não soma à marca`);
+    assert.equal(jaParou(diario(ini('a'), parar, e)), true, `${tipo} depois do parar não o desfaz`);
+    assert.ok(!TIPOS_DE_PROGRESSO.includes(tipo), `${tipo} fora de TIPOS_DE_PROGRESSO`);
+    assert.ok(!TIPOS_DE_TASK.includes(tipo), `${tipo} fora de TIPOS_DE_TASK`);
+    assert.equal(linhasDeProgresso(diario(ini('a'), con('a'), e)), linhasDeProgresso(diario(ini('a'), con('a'))), `${tipo} não soma às linhas de progresso`);
+  }
+  // declarar e encerrar em ciclo, vezes sem conta, nunca anda a marca
+  const ciclo: [TipoEvento, Record<string, unknown>][] = [];
+  for (let i = 0; i < 5; i++) ciclo.push(['espera.declarada', NOVOS['espera.declarada']], ['espera.encerrada', NOVOS['espera.encerrada']]);
+  assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), ...ciclo)), 2);
+  // todos os 7 estão cobertos, nenhum esquecido
+  assert.deepEqual(Object.keys(NOVOS).sort(), TIPOS_EVENTO.filter((t) => /^(task\.assumida|espera\.|pausa\.declarada|mutacoes\.|mutacao\.|recurso\.)/.test(t)).sort());
+});

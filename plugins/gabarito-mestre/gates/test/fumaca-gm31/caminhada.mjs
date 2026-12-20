@@ -49,6 +49,8 @@ const CAPACIDADE = { hostname: 'host-teste', slots_max: 4, rss_pico_mb: 500, tmp
 const RESPOSTA = { resposta: 'usar a biblioteca A', texto: 'a spec sustenta a biblioteca A', pergunta_enviesada: false, fontes: ['docs/spec.md:3'] };
 /** Os tipos de evento que a 2.7.1 não conhece (a volta para ela): o estado por task não pode depender deles. */
 export const TIPOS_NOVOS = ['duvida.aberta', 'duvida.recategorizada', 'fila.consultada', 'fila.resolvida', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada'];
+/** GM-27 T4: os 7 tipos que a 2.7.2 não conhece (a dona assumida, a espera, a pausa do orquestrador, as mutações e o recurso); fora da conta dos "50 da 2.7.1". */
+export const TIPOS_2_8_0 = ['task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo'];
 
 function primeiroNoPath(nome, path) {
   for (const d of path.split(':')) {
@@ -224,7 +226,8 @@ export async function caminhar() {
       o.fila.reunido = {
         tipos: [...new Set(todos.map((e) => e.tipo))].filter((t) => TIPOS_NOVOS.includes(t)).sort(),
         // tipo de TIPOS_EVENTO que nem a lista dos novos nem os 50 da 2.7.1 cobrem: tipo novo sem caso derruba o teste
-        antigos: TIPOS_EVENTO.filter((t) => !TIPOS_NOVOS.includes(t)).length,
+        antigos: TIPOS_EVENTO.filter((t) => !TIPOS_NOVOS.includes(t) && !TIPOS_2_8_0.includes(t)).length,
+        todos2_8_0: TIPOS_2_8_0.every((t) => TIPOS_EVENTO.includes(t)),
         nEventos: [semNovos.length, todos.length],
         comOsNovos: estados(todos), semOsNovos: estados(semNovos),
       };
