@@ -26,9 +26,10 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { append, ler, dirEntrega, projetar } from '../dist/diario.js';
 import * as V from '../dist/vaga.js';
+import { lerConfigOrigin } from '../lib/config.mjs';
 import {
   montarCartao, inferirPbi, interpretarEntrada, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
-  LIMITE_CONTEXTO, cortarCartao, montarContexto,
+  LIMITE_CONTEXTO, cortarCartao, montarContexto, AVISO_SEM_CONFIG_NA_ORIGEM, MOTIVO_SEM_CONFIG_NA_ORIGEM,
 } from '../scripts/cartao-sessao.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1404,5 +1405,101 @@ describe('sessão de vaga no cartão (GM-31 T5, REQ-SES-1)', () => {
       assert.match(t.ctx.split('\n')[0], /^GABARITO/, JSON.stringify(torta));
     }
     assert.equal(vigente().n, 3);
+  });
+});
+
+// ────────────────────────────────────────────────────────────── GM-27 T6 (REQ-SEG-2, #83): refs de origem no cartão
+
+describe('GM-27 T6 · refs de origem no cartão', () => {
+  const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
+  const linhasDe = (dir) => montarCartao(coletar(dir, pluginFalso(), opts()));
+  const dasRefs = (linhas) => linhas.filter((l) => l.startsWith('Refs: '));
+  /** Remoto LOCAL (bare) com `main`, ligado como `origin` de `dir`; nada é buscado. */
+  function ligarRemoto(dir) {
+    const base = mkdtempSync(join(tmpdir(), 'cartao-remoto-'));
+    const semente = join(base, 'semente');
+    mkdirSync(semente);
+    git(semente, 'init', '-q', '-b', 'main');
+    writeFileSync(join(semente, 'a.txt'), 'x\n');
+    git(semente, 'add', '-A');
+    git(semente, 'commit', '-q', '-m', 'chore: semente');
+    const bare = join(base, 'remoto.git');
+    git(base, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(semente, 'push', '-q', bare, 'main');
+    git(dir, 'remote', 'add', 'origin', bare);
+  }
+  /** `origin/HEAD` ligado a `origin/main`, cujo commit tem (ou não) o harness.config.json. */
+  function comARef(dir, { configNaRef }) {
+    ligarRemoto(dir);
+    if (configNaRef) {
+      git(dir, 'add', 'harness.config.json');
+      git(dir, 'commit', '-q', '-m', 'chore: config');
+    }
+    git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+  }
+
+  test('cartao-sem-origin-head: sem a ref, 1 linha diz o que fica desligado e o comando exato; o comando repara e a linha some', async () => {
+    const { avisoSemOriginHead, comandoRefsPreparar } = await import('../scripts/loop-refs.mjs');
+    const dir = repoGit();
+    const refs = dasRefs(linhasDe(dir));
+    assert.equal(refs.length, 1, refs.join('\n'));
+    assert.equal(refs[0], `Refs: ${avisoSemOriginHead(comandoRefsPreparar())}`);
+    for (const parte of [ORIGIN_HEAD, 'autonomia', 'permitidos', 'Sombra', 'loop.mjs refs preparar']) assert.ok(refs[0].includes(parte), parte);
+    // o CLI real do cartão imprime a mesma linha, 1 vez
+    const cli = spawnSync(process.execPath, [SCRIPT, '--root', dir, '--plugin-root', pluginFalso()], { encoding: 'utf8' });
+    assert.equal(cli.stdout.split('\n').filter((l) => l.startsWith('Refs: ')).length, 1, cli.stdout);
+    // o comando que a linha manda rodar repara o repositório temporário (com remoto local) e a linha some
+    ligarRemoto(dir);
+    const comando = refs[0].split('rode: ')[1];
+    const rodou = spawnSync('/bin/sh', ['-c', comando], { cwd: dir, encoding: 'utf8' });
+    assert.equal(rodou.status, 0, `${comando}\n${rodou.stdout}${rodou.stderr}`);
+    const depois = dasRefs(linhasDe(dir));
+    assert.equal(depois.some((l) => l.includes('refs preparar')), false, 'depois do reparo o aviso que mandou rodá-lo some');
+    // a ref veio do remoto, que não tem a config deste repositório: sobra o outro defeito, dito como outro
+    assert.deepEqual(depois, [`Refs: ${AVISO_SEM_CONFIG_NA_ORIGEM}`]);
+  });
+
+  test('cartao-sem-origin-head: symref pendurado (a branch não existe aqui) também é ausente', () => {
+    const dir = repoGit();
+    git(dir, 'symbolic-ref', ORIGIN_HEAD, 'refs/remotes/origin/main');
+    assert.equal(dasRefs(linhasDe(dir)).length, 1);
+  });
+
+  test('com-a-ref-nada-muda: com origin/HEAD e a config nela, o cartão não ganha linha nenhuma sobre refs', () => {
+    const dir = repoGit();
+    const antes = linhasDe(dir).filter((l) => !l.startsWith('Refs: '));
+    comARef(dir, { configNaRef: true });
+    const linhas = linhasDe(dir);
+    assert.deepEqual(dasRefs(linhas), []);
+    assert.equal(linhas.some((l) => l.includes('refs preparar') || l.includes(ORIGIN_HEAD)), false);
+    assert.equal(linhas.length, antes.length, 'o mesmo número de linhas de antes da linha nova');
+  });
+
+  test('config-ausente-na-ref-e-outro-aviso: a ref existe e o arquivo não está nela: outra linha, sem o comando que não repara', () => {
+    const dir = repoGit();
+    comARef(dir, { configNaRef: false });
+    const refs = dasRefs(linhasDe(dir));
+    assert.equal(refs.length, 1, refs.join('\n'));
+    assert.ok(refs[0].includes('harness.config.json ausente em refs/remotes/origin/HEAD'), refs[0]);
+    assert.equal(refs[0].includes('refs preparar'), false, 'refs preparar não cria o arquivo');
+    for (const parte of ['autonomia', 'permitidos', 'Sombra']) assert.ok(refs[0].includes(parte), parte);
+    // outra mensagem que a da ref ausente
+    assert.notEqual(refs[0], dasRefs(linhasDe(repoGit()))[0]);
+    assert.equal(refs[0], `Refs: ${AVISO_SEM_CONFIG_NA_ORIGEM}`);
+  });
+
+  test('motivo-igual-ao-da-lib: o texto que o cartão compara é o que lib/config.mjs devolve quando a ref existe sem o arquivo', () => {
+    const dir = repoGit();
+    comARef(dir, { configNaRef: false });
+    assert.equal(lerConfigOrigin(dir).motivo, MOTIVO_SEM_CONFIG_NA_ORIGEM);
+  });
+
+  test('cartao-git-falha-nao-conferido: git que não responde nunca vira "presente" nem "ausente"', () => {
+    const dir = repo({ 'harness.config.json': CONFIG() });
+    const refs = dasRefs(linhasDe(dir));
+    assert.equal(refs.length, 1, refs.join('\n'));
+    assert.match(refs[0], /^Refs: não conferido/);
+    assert.equal(refs[0].includes('refs preparar'), false);
   });
 });

@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { dirConfigClaude } from '../lib/config-claude.mjs';
-import { lerJson, lerGuarda, idPadraoDe } from '../lib/config.mjs';
+import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
@@ -209,6 +209,33 @@ export function temOnboarding(raiz) {
 let avaliarUpdate = null;
 try { avaliarUpdate = (await import('./aviso-update.mjs')).avaliarUpdate; } catch { /* sem o módulo: sem aviso */ }
 
+// Import dinâmico, como o de cima: cópia parcial de `scripts/` sem `loop-refs.mjs` ainda gera o cartão; a linha de refs diz "não conferido", nunca "presente".
+let refsDoLoop = null;
+try { refsDoLoop = await import('./loop-refs.mjs'); } catch { /* sem o módulo: a linha de refs diz que não conferiu */ }
+
+const REF_ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
+/** O motivo que `lerConfigOrigin` (lib/config.mjs) dá quando a ref existe e o arquivo não está nela; teste fixa o texto dos dois lados. */
+export const MOTIVO_SEM_CONFIG_NA_ORIGEM = 'harness.config.json ausente em origin/HEAD';
+/** Ref de origem presente e `harness.config.json` fora dela: outro defeito que o da ref ausente, e `refs preparar` não o repara. Mesmo texto no doctor (teste de igualdade). */
+export const AVISO_SEM_CONFIG_NA_ORIGEM = `harness.config.json ausente em ${REF_ORIGIN_HEAD}: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; leve o arquivo à branch padrão do remoto`;
+
+/**
+ * GM-27 T6 (REQ-SEG-2): o texto da linha `Refs:` do cartão, ou `null` se está tudo no lugar. Falha de git ⇒ "não conferido", nunca "presente".
+ * Existência exata da ref (`show-ref --verify`: 1 = não há, qualquer outra saída = o git não leu); só com ela, o motivo da leitura da config.
+ */
+export function textoDeRefsOrigem(raiz) {
+  let existe;
+  try {
+    execFileSync('git', ['show-ref', '--verify', '--quiet', REF_ORIGIN_HEAD], { cwd: raiz, stdio: 'ignore', timeout: 15_000 });
+    existe = true;
+  } catch (e) {
+    if (e?.status !== 1) return 'não conferido: o git não respondeu sobre as refs de origem';
+    existe = false;
+  }
+  if (!existe) return refsDoLoop === null ? 'não conferido: loop-refs.mjs ausente nesta cópia' : refsDoLoop.avisoSemOriginHead(refsDoLoop.comandoRefsPreparar());
+  return lerConfigOrigin(raiz).motivo === MOTIVO_SEM_CONFIG_NA_ORIGEM ? AVISO_SEM_CONFIG_NA_ORIGEM : null;
+}
+
 export function coletar(cwd, pluginRoot, opts = {}) {
   const agora = opts.agora ? Date.parse(opts.agora) : Date.now();
   const root = resolverRaiz(cwd);
@@ -301,6 +328,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
     ...base,
     config,
     orquestracaoAusente,
+    refsOrigem: textoDeRefsOrigem(root),
     branch,
     sha,
     pbi: inf?.pbi ?? null,
@@ -381,6 +409,8 @@ export function montarCartao(ctx) {
 
   // Sem `orquestracao` na config o cartão não fica mudo: diz que está em defaults (mesma frase de capacidade.mjs).
   if (ctx.orquestracaoAusente) L.push('Config: defaults (orquestracao ausente) — gabarito-instalar (trocar orquestracao)');
+
+  if (typeof ctx.refsOrigem === 'string') L.push(`Refs: ${ctx.refsOrigem}`);
 
   if (ctx.avisosLedger?.length) L.push(`Avisos: ${ctx.avisosLedger.slice(0, 3).join(' · ')}${ctx.avisosLedger.length > 3 ? ` +${ctx.avisosLedger.length - 3}` : ''}`);
 
