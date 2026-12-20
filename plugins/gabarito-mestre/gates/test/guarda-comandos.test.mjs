@@ -399,9 +399,9 @@ describe('segmentar e pipelinesDe', () => {
   test('segmentar-igual: a saída de segmentar para todo o corpus da guarda é a de antes da T1', () => {
     const cmds = [];
     for (const f of ['guarda-bash', 'guarda-mcp', 'guarda-caminho', 'guarda-integridade']) for (const l of linhas(`${f}.jsonl`)) if (typeof l.input?.command === 'string') cmds.push(l.input.command);
-    assert.equal(cmds.length, 397);
+    assert.equal(cmds.length, 401);
     const sha = createHash('sha256').update(JSON.stringify(cmds.map((c) => segmentar(c)))).digest('hex');
-    assert.equal(sha, 'faed7deac96b99c788704addf7180bb7d4346007bc70a4d9e960fb3a6f07ebf8');
+    assert.equal(sha, '9d22eb61f8aeac4af46662e292e903c1717639de2bca00050ea476896b7b93a0');
   });
 
   test('reconhecer: separa por | && || ; e quebra de linha, e devolve nome, argumentos sem aspas, redirecionamentos e o separador', () => {

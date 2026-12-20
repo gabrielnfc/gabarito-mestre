@@ -16,8 +16,13 @@
  * `curl -o` (escrita por flag de saída), expansão de chaves (`{.env,x}`), heredoc (o corpo vira segmentos),
  * indireção (`X=rm; $X`, `base64 | sh`, `eval`), caminho com espaço em argumento de Bash, substituição fora de
  * aspas duplas além de um nível (inclui `vercel --scope $(…) promote x` e crase no lugar do valor), corte do lexer em `&>`, `&>>`, `<&`
- * e crase (`vercel &>/dev/null promote x`, `gh &>/dev/null pr merge 1`, `git &>/dev/null push`: o resto vira outro segmento; só as formas de `git`
- * que deixam de perguntar por leitura nova conferem `segmentoCortado`: `remote` e o fetch simples; `worktree list` e `hash-object` seguem como na T24), `cd` dentro de subshell (vale para o resto do comando), `$(pwd)` fora de aspas.
+ * e crase (`vercel &>/dev/null promote x`, `gh &>/dev/null pr merge 1`, `git &>/dev/null push`: o resto vira outro segmento), `cd` dentro de subshell (vale para o resto do comando), `$(pwd)` fora de aspas.
+ * GM-27 T2: o silêncio de `git remote` (leitura) e do fetch simples não depende desses cortes: só vale com o comando inteiro na gramática fechada `reconhecer` (aneis.ts), `git` sem
+ * atribuição nem opção global antes do subcomando, e todo outro segmento sendo `git` ou um leitor da lista (`LEITORES_AO_LADO`). Forma fora disso mantém a pergunta. Custo declarado:
+ * perguntam agora, onde antes passavam, `git fetch origin &>/dev/null`, `git remote -v &`, `git remote -v # c`, `git remote -v |& head`, `(git remote -v)`, `git fetch origin && npm test`,
+ * `git --no-pager fetch origin`, `GIT_X=y git fetch origin` e o fetch simples colado a qualquer segmento que não seja `git` nem leitor (`xargs`, `sh`, `env`, `sed`, `awk`, `tee`, `find`…).
+ * Flag desconhecida antes do subcomando de `vercel`/`gh`: `promote`/`rollback`/`pr … merge` valem em qualquer argumento, valor de flag conhecida incluso; custo declarado: perguntam também
+ * `gh pr list --search merge`, `gh pr comment 1 --body merge`, `gh pr list --label merge`, `vercel logs x --since promote` (valor igual ao subcomando; sem como saber se a flag leva valor).
  * `git`: duas listas por papel (Q16). Subagent: fora da lista permitida de Q14 ⇒ `deny`. Orquestrador: só `remote`, `fetch` (salvo o
  * fetch simples acima), `pull`, `update-ref`, `symbolic-ref`, `config`, `-c remote.*|url.*|core.hooksPath`, `push` a `refs/remotes/*` e alvo em `.git/**`.
  *
@@ -273,30 +278,39 @@ const VERCEL_SEM_VALOR = new Set([...FLAGS_VERCEL_PUBLICAR, '--debug', '-d', '--
 const GH_COM_VALOR = new Set(['-R', '--repo', '--hostname']);
 // Globais do gh sem valor. As flags de `pr merge` (FLAGS_GH_MERGE) NÃO são globais: antes do `merge` o gh consome o argumento seguinte como valor delas.
 const GH_SEM_VALOR = new Set(['--help', '-h']);
-function subcomandoDe(args: string[], comValor: Set<string>, semValor: Set<string>): { pos: string[]; incerto: boolean } {
+// `pos` pula o valor das flags das listas; `todos` não pula nada (é o `positionaisDe` da base). Flag desconhecida (`incerto`) ⇒ o chamador usa `todos`:
+// o `-R` depois de uma flag que não conhecemos pode ser o valor dela, e o `merge` seguinte então é o subcomando (r2).
+function subcomandoDe(args: string[], comValor: Set<string>, semValor: Set<string>): { pos: string[]; todos: string[]; incerto: boolean } {
   const pos: string[] = [];
+  const todos: string[] = [];
   let incerto = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (comValor.has(a)) i++;
-    else if (a.startsWith('-')) {
+    if (comValor.has(a)) {
+      const v = args[i + 1];
+      if (v !== undefined && v !== '') todos.push(v);
+      i++;
+    } else if (a.startsWith('-')) {
       if (!a.includes('=') && !semValor.has(a)) incerto = true;
-    } else if (a !== '') pos.push(a);
+    } else if (a !== '') {
+      pos.push(a);
+      todos.push(a);
+    }
   }
-  return { pos, incerto };
+  return { pos, todos, incerto };
 }
-// vercel: o subcomando é o 1º posicional; com flag desconhecida, `promote`/`rollback` em qualquer posição vale como o subcomando.
+// vercel: o subcomando é o 1º posicional; com flag desconhecida, `promote`/`rollback` em qualquer argumento (valor de flag conhecida incluso) vale como o subcomando.
 function subVercel(args: string[]): string {
-  const { pos, incerto } = subcomandoDe(args, VERCEL_COM_VALOR, VERCEL_SEM_VALOR);
-  return (incerto ? pos.find((a) => a === 'promote' || a === 'rollback') : undefined) ?? pos[0] ?? '';
+  const { pos, todos, incerto } = subcomandoDe(args, VERCEL_COM_VALOR, VERCEL_SEM_VALOR);
+  return incerto ? (todos.find((a) => a === 'promote' || a === 'rollback') ?? todos[0] ?? '') : (pos[0] ?? '');
 }
 // gh: `i` é a posição de `pr` nos posicionais e `m` a de `merge` (-1 se não há). Com flag fora das globais antes do `merge`, o valor dela
-// fica entre os dois: basta `pr` seguido de `merge` em qualquer distância.
+// fica entre os dois: basta `pr` seguido de `merge` em qualquer distância, e sem pular o valor de flag conhecida.
 function ghPrMerge(args: string[]): { pos: string[]; i: number; m: number } {
-  const { pos, incerto } = subcomandoDe(args, GH_COM_VALOR, GH_SEM_VALOR);
+  const { pos, todos, incerto } = subcomandoDe(args, GH_COM_VALOR, GH_SEM_VALOR);
   if (!incerto) return pos[0] === 'pr' && pos[1] === 'merge' ? { pos, i: 0, m: 1 } : { pos, i: -1, m: -1 };
-  const i = pos.findIndex((a, k) => a === 'pr' && pos.indexOf('merge', k + 1) > k);
-  return { pos, i, m: i < 0 ? -1 : pos.indexOf('merge', i + 1) };
+  const i = todos.findIndex((a, k) => a === 'pr' && todos.indexOf('merge', k + 1) > k);
+  return { pos: todos, i, m: i < 0 ? -1 : todos.indexOf('merge', i + 1) };
 }
 
 function positionaisDe(args: string[]): string[] {
@@ -524,7 +538,7 @@ function classificarBash(entrada: EntradaHook, cfg: ConfigGuarda | null, ctx: Co
   const subagent = entrada?.agent_id !== undefined && entrada?.agent_id !== '';
   const estado = { cdPerdido: false };
   // Kill switch (REQ-POU-2): só o anel de caminho protege `.harness/PAUSAR`; citar o caminho num texto não é alvo.
-  const anel = anelDeBash(segmentos, ctx, cwd, subagent, estado);
+  const anel = anelDeBash(segmentos, ctx, cwd, subagent, estado, comando);
   const comEstado = estado.cdPerdido ? { ...base, cdPerdido: true } : base;
   if (anel) return { ...comEstado, ambiente: 'desconhecido', acao: anel.escrita ? 'escrita' : 'leitura', alvo: reduzirAlvo(anel.alvo), anel: anel.anel, publicar: false };
   return comEstado;

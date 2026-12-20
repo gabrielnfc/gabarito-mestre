@@ -35,19 +35,11 @@ export type Segmento = {
 };
 
 type Tok = { t: string; e: string; op?: '>' | '<' };
-type Bruto = { cru: string; toks: Tok[]; cortado?: boolean };
+type Bruto = { cru: string; toks: Tok[] };
 
 const NEUTRO = '\u0000';
 const SUBST = '\u0001';
 export const TETO_COMANDO = 65536;
-
-// GM-27 T2 (REQ-SEG-1): segmento que o lexer cortou onde o shell NÃO corta o comando: `&>`, `&>>` e `<&` (redirecionamento: o resto da linha
-// segue sendo argumento), crase e `(` (substituição ou construção que o lexer não modela). O resto vira outro segmento e o que veio antes
-// parece inteiro (o `remote` de `git remote &>/dev/null add x y` chega aqui sem o `add x y`). Forma que deixa de perguntar só vale se o segmento
-// NÃO foi cortado assim. São fins de verdade: fim do comando, `\n`, `;`, `&&`, `||`, `|`, `|&`, `&` sozinho, `#` e `)`.
-// Fica fora do objeto (WeakSet) para a saída de `segmentar` seguir byte a byte a de antes.
-const CORTADOS = new WeakSet<Segmento>();
-export const segmentoCortado = (s: Segmento): boolean => CORTADOS.has(s);
 
 type Heredoc = { delim: string; citado: boolean; tabs: boolean };
 
@@ -198,11 +190,10 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
     curE = '';
     palavra = false;
   };
-  const fimSegmento = (fim: number, proximo: number, cortado = false) => {
+  const fimSegmento = (fim: number, proximo: number) => {
     fimPalavra();
     const cru = src.slice(ini, fim).trim();
-    // Redirecionamento sem alvo no fim do segmento (`<` e depois `&`): o corte caiu no meio dele.
-    if (toks.length) segs.push({ cru, toks, cortado: cortado || toks[toks.length - 1].op !== undefined });
+    if (toks.length) segs.push({ cru, toks });
     toks = [];
     ini = proximo;
   };
@@ -291,7 +282,7 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
       continue;
     }
     if (c === '\n' || c === ';' || c === '(' || c === ')' || c === '`') {
-      fimSegmento(i, i + 1, c === '(' || c === '`');
+      fimSegmento(i, i + 1);
       if (c === '\n') linhaIni = segs.length;
       continue;
     }
@@ -299,7 +290,7 @@ function lexar(src: string): { segs: Bruto[]; extras: string[] } {
       if (src[i + 1] === '&') {
         fimSegmento(i, i + 2);
         i++;
-      } else fimSegmento(i, i + 1, src[i + 1] === '>');
+      } else fimSegmento(i, i + 1);
       continue;
     }
     if (c === '|') {
@@ -359,11 +350,6 @@ const CONTROLE = new Set(['then', 'do', 'else', 'elif', 'while', 'until', 'if', 
 
 function base(cmd: string): string {
   return cmd.slice(cmd.lastIndexOf('/') + 1);
-}
-
-function marcar(s: Segmento, b: Bruto): Segmento {
-  if (b.cortado) CORTADOS.add(s);
-  return s;
 }
 
 function montar(b: Bruto, profundidade: number): Segmento[] {
@@ -428,7 +414,7 @@ function montar(b: Bruto, profundidade: number): Segmento[] {
       runner = true;
     } else break;
   }
-  if (p >= w.length) return atribs.length || saidas.length || entradas.length ? [marcar({ cru: b.cru, cmd: '', args: [], exp: [], atribs, saidas, entradas }, b)] : [];
+  if (p >= w.length) return atribs.length || saidas.length || entradas.length ? [{ cru: b.cru, cmd: '', args: [], exp: [], atribs, saidas, entradas }] : [];
 
   let primeiro = w[p];
   if (runner) {
@@ -444,7 +430,7 @@ function montar(b: Bruto, profundidade: number): Segmento[] {
     const k = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
     if (k >= 0 && typeof args[k + 1] === 'string') return segmentar(args[k + 1], profundidade + 1);
   }
-  return [marcar({ cru: b.cru, cmd, args, exp, atribs, saidas, entradas }, b)];
+  return [{ cru: b.cru, cmd, args, exp, atribs, saidas, entradas }];
 }
 
 export function segmentar(comando: string, profundidade = 0): Segmento[] {
@@ -610,6 +596,16 @@ function fetchSeguro(resto: string[]): boolean {
     } else pos.push(a);
   }
   return pos.every((p, i) => (i === 0 ? FETCH_REMOTO.test(p) : FETCH_BRANCH.test(p) && !p.startsWith('refs/')));
+}
+// GM-27 T2 (REQ-SEG-1, REQ-GRD-1, r2): o silêncio da leitura de remoto e do fetch simples só vale com o comando INTEIRO na gramática fechada de `reconhecer`
+// (T1) e todo segmento seu sendo `git` ou um leitor da lista: nenhum corte do lexer, comentário, descritor colado, substituição ou continuação de linha chega aqui,
+// e nenhum executor (`xargs`, `sh`, `env`, `nice`, `timeout`, `find`, `sed`, `awk`…) leva o `git` de outro segmento ao que ele não leria. A lista é curta de
+// propósito: o que não está nela pergunta, o que custa o silêncio de `git fetch origin && npm test`.
+const LEITORES_AO_LADO = new Set(['git', 'cd', 'echo', 'printf', 'cat', 'head', 'tail', 'grep', 'wc', 'uniq', 'cut', 'tr', 'ls', 'pwd', 'true', 'false', 'date', 'sleep']);
+function soGitELeitores(comando: string): boolean {
+  const segs = reconhecer(comando);
+  // `/usr/bin/git fetch` segue o `base` do lexer (o comando efetivo é o nome sem o caminho), como na base.
+  return segs !== null && segs.every((x) => LEITORES_AO_LADO.has(x.nome.slice(x.nome.lastIndexOf('/') + 1)));
 }
 // GM-27 T2 (REQ-GRD-1): `git remote` só lê em 3 formas exatas: sem resto, `-v`/`--verbose`, ou `get-url [--all|--push] <nome>` (nome simples de remoto).
 // Qualquer outro subcomando (add, set-url, remove, rename, set-head, prune, show, update…) ou flag segue pedindo.
@@ -797,7 +793,9 @@ function leitorSimples(s: Segmento): boolean {
  * Procura o anel em todos os segmentos. Segredo vence integridade; dentro do mesmo anel vale o primeiro achado.
  * Retorna `null` se nenhum segmento toca um caminho de anel. `cwd` é o diretório da chamada; `cd` muda o corrente.
  */
-export function anelDeBash(segmentos: Segmento[], contexto: Contexto, cwd?: string | null, subagent = true, estado?: { cdPerdido: boolean }): AchadoAnel | null {
+export function anelDeBash(segmentos: Segmento[], contexto: Contexto, cwd?: string | null, subagent = true, estado?: { cdPerdido: boolean }, comando?: string): AchadoAnel | null {
+  // Sem o texto do comando não há como conferir a gramática: nenhuma forma nova deixa de perguntar.
+  const formaFechada = comando !== undefined && soGitELeitores(comando);
   let integridade: AchadoAnel | null = null;
   let atual: string | null = cwd ?? null;
   // `cd a;` em cadeia faz o caminho crescer e cada `resolve` custar o tamanho dele: acima do limite, para de seguir o `cd`.
@@ -844,14 +842,15 @@ export function anelDeBash(segmentos: Segmento[], contexto: Contexto, cwd?: stri
       const aliasShell = g.configs.some((c) => /^alias\.[^=]*=\s*!/i.test(c));
       const rebaseExec = g.sub === 'rebase' && g.resto.some((a) => /^--exec(=|$)|^-[a-zA-Z]*x/.test(a));
       if ((aliasShell || rebaseExec) && (MARCA_REFS.test(s.cru) || MARCA_INTERRUPTOR.test(s.cru) || (subagent && aliasShell))) integridade ??= { anel: 'integridade', alvo: 'refs/remotes', escrita: true };
-      // Forma que deixa de perguntar (fetch simples, leitura de remoto) só vale com o segmento inteiro (`segmentoCortado`). `worktree list` e `hash-object`
-      // (T24) seguem como antes: o corte nelas é limite declarado, como a substituição `$(echo -w)` (git-leitores.test.mjs).
-      const inteiro = !segmentoCortado(s);
+      // Forma que deixa de perguntar por leitura nova (fetch simples, leitura de remoto) só vale dentro da gramática fechada (`soGitELeitores`): o comando
+      // inteiro é lido por `reconhecer`, nenhum outro segmento é fora de `git` e dos leitores (a atribuição `VAR=x git …` já cai aí: a 1ª palavra é `VAR=x`), e
+      // aqui nenhuma opção global (`-c`, `-C`, `-p`, `--git-dir`…) vem entre `git` e o subcomando. Fora disso a pergunta fica, sem lista de cortes do lexer. `worktree list` e `hash-object` (T24) seguem como antes.
+      const lido = formaFechada && s.args[0] === g.sub;
       if (g.sub === 'push') {
         if (!(subagent ? pushPermitido(g.resto) : pushSemRefsRemotes(g.resto))) integridade ??= { anel: 'integridade', alvo: 'refs/remotes', escrita: true };
       } else if (g.resto.some((a) => GIT_OUTPUT.test(a))) {
         integridade ??= { anel: 'integridade', alvo: '.git', escrita: true };
-      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !(gitLeituraPorForma(g.sub, g.resto) && (inteiro || g.sub !== 'remote')) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !(inteiro && g.sub === 'fetch' && g.dirs.length === 0 && fetchSeguro(g.resto)) && !(inteiro && g.sub === 'remote' && remotoLeitura(g.resto))) {
+      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !(gitLeituraPorForma(g.sub, g.resto) && (lido || g.sub !== 'remote')) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !(lido && g.sub === 'fetch' && fetchSeguro(g.resto)) && !(lido && g.sub === 'remote' && remotoLeitura(g.resto))) {
         const alvo = g.sub === 'remote' || g.sub === 'config' ? '.git/config' : g.sub === 'fetch' || g.sub === 'pull' || g.sub === 'update-ref' || g.sub === 'symbolic-ref' ? 'refs/remotes' : '.git';
         integridade ??= { anel: 'integridade', alvo, escrita: true };
       }

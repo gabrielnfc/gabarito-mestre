@@ -455,6 +455,44 @@ describe('flag antes do subcomando (GM-27 T2)', () => {
     assert.equal(ver('gh --repo pr merge 1', false).faixa, 'silencio');
   });
 
+  // r2 MAJOR: com flag desconhecida antes, o valor de uma flag conhecida também conta: o `-R` pode ser o valor dela e o `merge` não some.
+  test('flag-desconhecida-conservadora: depois de flag desconhecida, o subcomando perigoso vale em todos os argumentos, sem pular valor de flag conhecida (r2)', () => {
+    for (const cmd of [
+      'gh pr -b -R merge 1', 'gh pr -t --repo merge 1', 'gh --foo -R pr merge 1', 'gh -b --hostname pr merge 1', 'gh --foo --repo o/r pr merge 1', 'gh pr --foo --hostname merge 1',
+      'vercel --foo --scope promote x', 'vercel --foo -S promote x', 'vercel --foo --token promote x', 'vercel --foo -t rollback', 'vercel --foo --cwd promote x', 'vercel --foo -A rollback',
+      'vercel --foo --local-config promote x', 'vercel --foo -Q promote x', 'vercel --foo --global-config rollback', 'vc --foo --scope promote x',
+    ]) {
+      for (const sub of [false, true]) {
+        const d = ver(cmd, sub);
+        assert.equal(d.faixa, sub ? 'deny' : 'ask', `${cmd} (${sub ? 'subagent' : 'orquestrador'})`);
+        assert.equal(d.classificacao.ambiente, 'prod', cmd);
+        assert.equal(d.classificacao.publicar, false, cmd);
+      }
+    }
+    // o número do PR segue sendo o que vem depois do `merge`
+    assert.equal(classificar(entrada('gh pr -b -R merge 7', false), CFG, ctx('main')).alvo, 'pr#7');
+    // valor vazio de flag conhecida não vira subcomando: a ação é a de sem a flag
+    const vazio = classificar(entrada("vercel --foo --scope '' logs --prod", false), CFG, ctx('main'));
+    const sem = classificar(entrada('vercel --foo logs --prod', false), CFG, ctx('main'));
+    assert.equal(vazio.acao, sem.acao);
+    assert.equal(vazio.ambiente, 'prod');
+    // sem flag desconhecida, o valor da flag conhecida segue pulado (vale o controle do teste anterior): aqui o `merge` é só valor
+    assert.equal(ver('gh --repo merge pr view 1', false).faixa, 'silencio');
+  });
+
+  // r2 MINOR: a flag de valor de CADA uma das listas é pulada: o valor `promote` de uma delas nunca é o subcomando. Tirar qualquer uma da lista torna a flag
+  // desconhecida e o `promote` do valor passaria a valer (prod): o teste cai.
+  test('flag-antes-mesmo-veredito: o valor de cada flag da lista nunca é o subcomando (um caso por flag)', () => {
+    for (const f of ['--scope', '-S', '--token', '-t', '--cwd', '-A', '--local-config', '-Q', '--global-config']) {
+      for (const sub of [false, true]) {
+        const d = ver(`vercel ${f} promote ls`, sub);
+        assert.equal(d.classificacao.ambiente === 'prod', false, `vercel ${f} promote ls (${sub ? 'subagent' : 'orquestrador'})`);
+        assert.equal(d.faixa, 'silencio', `vercel ${f} promote ls (${sub ? 'subagent' : 'orquestrador'})`);
+      }
+    }
+    for (const f of ['-R', '--repo', '--hostname']) assert.equal(ver(`gh ${f} merge pr view 1`, false).faixa, 'silencio', `gh ${f}`);
+  });
+
   test('flag-antes-nao-publica-calada: --scope e -R seguem fora da forma que publica calada, mesmo com autonomia', () => {
     for (const cmd of ['vercel --scope t promote x', 'vercel -S t promote x', 'vercel --scope t --prod', 'gh -R o/r pr merge 1', 'gh --repo o/r pr merge 1', 'gh --hostname h pr merge 1']) {
       assert.equal(classificar(entrada(cmd, false), CFG, ctx('main')).publicar, false, cmd);

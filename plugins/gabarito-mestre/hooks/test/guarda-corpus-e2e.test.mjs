@@ -49,6 +49,8 @@ const CASOS = [
   // GM-27 T2 (REQ-GRD-1, REQ-SEG-1): leitura de remoto e flag antes do subcomando, pelo hook real
   'remote-leitura-v-orq',
   'remote-get-url-sub',
+  'remote-descritor-colado-orq',
+  'remote-xargs-sub',
   'flag-antes-vercel-scope-promote-orq',
   'flag-antes-vercel-scope-promote-sub',
 ];
@@ -95,7 +97,7 @@ function eventos(repo) {
 }
 
 describe('corpus ponta a ponta (dist/guarda.js real)', () => {
-  assert.equal(CASOS.length, 28);
+  assert.equal(CASOS.length, 30);
   for (const nome of CASOS) {
     test(nome, () => {
       const c = todos.find((x) => x.nome === nome);

@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decidir } from '../src/decidir.ts';
 import { lerAutonomia } from '../src/guarda.ts';
-import { TETO_COMANDO } from '../src/aneis.ts';
+import { TETO_COMANDO, reconhecer } from '../src/aneis.ts';
 import type { Contexto, EntradaHook } from '../src/tipos.ts';
 
 const CTX: Contexto = { branchAtual: 'feat/GM-1-x', refLinkado: null, remoteUrl: 'git@github.com:org/app.git', raiz: '/repo', pluginRoot: '/plugin' };
@@ -161,15 +161,116 @@ describe('git remote: leitura passa, escrita segue (GM-27 T2)', () => {
     assert.equal(faixa('git remote -v; git fetch origin', true), 'deny');
   });
 
-  // Fim de comando de verdade (r1): o segmento é inteiro e a leitura segue sem pergunta, nos 2 papéis.
-  test('remote-leitura-passa: redirecionamento de saída, pipe, ;, &&, ||, & sozinho, comentário, quebra de linha e subshell fechado seguem passando', () => {
+  // r2: a leitura só deixa de perguntar com o comando INTEIRO na gramática fechada (`reconhecer`): os fins que ela lê seguem passando, nos 2 papéis.
+  test('remote-leitura-passa: redirecionamento de saída, pipe, ;, &&, || e quebra de linha seguem passando', () => {
     for (const f of ['git remote', 'git remote -v', 'git remote --verbose', 'git remote get-url origin']) {
-      for (const fim of ['2>&1', '2>/dev/null', '>/dev/null', '>&2', '| head', '|& head', '; echo ok', '&& echo ok', '|| echo ok', '&', '# add x y', '\necho ok']) {
+      for (const fim of ['2>&1', '2>/dev/null', '>/dev/null', '>&2', '| head', '; echo ok', '&& echo ok', '|| echo ok', '\necho ok']) {
         for (const [sub, papel] of PAPEIS) assert.equal(faixa(`${f} ${fim}`, sub), 'silencio', `${f} ${fim} (${papel})`);
       }
     }
-    for (const c of ['(git remote -v)', 'cd /repo && (git remote -v)', '{ git remote -v; }', 'echo $(git remote -v)']) {
+  });
+
+  // r2 (custo declarado no cabeçalho de classificar-alvo.ts): o que a gramática não lê mantém a pergunta, mesmo quando o lexer antigo o lia inteiro.
+  test('remote-leitura-passa: o que a gramática fechada não lê pergunta (&, comentário, |&, subshell, chave, substituição, &>)', () => {
+    for (const f of ['git remote -v', 'git remote get-url origin']) {
+      for (const fim of ['&', '# add x y', '|& head', '&>/dev/null', '&>>/dev/null', '2>&1x']) {
+        for (const [sub, papel] of PAPEIS) assert.equal(faixa(`${f} ${fim}`, sub), sub ? 'deny' : 'ask', `${f} ${fim} (${papel})`);
+      }
+    }
+    for (const c of ['(git remote -v)', 'cd /repo && (git remote -v)', '{ git remote -v; }', 'echo $(git remote -v)', 'git remote -v | { head; }']) {
+      for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), sub ? 'deny' : 'ask', `${c} (${papel})`);
+    }
+  });
+
+  // r2 BLOCKER: `>&` + dígitos zerava a palavra e o `#` colado virava comentário; o `&` + quebra + `>` o bash junta em `&>`. A lista de cortes
+  // não fecha a classe; a gramática fechada sim. Toda forma liberada com cada uma delas pergunta, nos 2 papéis, e no fetch simples também.
+  const COLADOS = [
+    '>&1#f add x y', '>&1#f set-url origin y', '>&2#f set-url origin y', '2>&1#f add x y', '>>&1#f add x y', '>&-#f remove origin', '1>&2#f add x y',
+    '&\\\n>/dev/null add x y', '&\\\n>>/dev/null add x y', '>&1\\\n add x y', '#f add x y', '\\ add x y', '>/dev/null#f add x y',
+  ];
+  test('remote-escrita-segue: `>&1#f`, `&` + continuação e a classe inteira de formas coladas perguntam (r2)', () => {
+    for (const f of FORMAS_LIDAS) {
+      for (const k of COLADOS) for (const [sub, papel] of PAPEIS) assert.equal(faixa(`${f} ${k}`, sub), sub ? 'deny' : 'ask', `${f} ${k} (${papel})`);
+    }
+    for (const k of ['>&1#f main:x', '2>&1#f main:x', '&\\\n>/dev/null main:x', '>&-#f +main:refs/remotes/origin/main']) {
+      assert.equal(faixa(`git fetch origin ${k}`, false), 'ask', `fetch ${k}`);
+      assert.equal(faixa(`git fetch origin ${k}`, true), 'deny', `fetch ${k}`);
+    }
+  });
+
+  // r2: a ligação: o silêncio da leitura de remoto e do fetch simples EXIGE `reconhecer(comando) !== null`, para toda forma, com ou sem corte.
+  test('leitura-de-remoto-so-na-gramatica: silêncio ⇒ reconhecer lê o comando inteiro (ligação com a gramática da T1)', () => {
+    const bases = ['git remote -v', 'git remote get-url origin', 'git remote', 'git fetch origin main'];
+    const sufixos = ['', ' 2>&1', ' > /dev/null', ' | head', '; echo ok', ' &', ' # c', ' | { head; }', ' &>/dev/null', ' $(echo)', ' `echo`', ' "a', " 'a", ' *', ' ?', ' <f', ' <<E\nx\nE', ' {a,b}', ' !x', ' \\', ' é', ' >&2#f', '\n(echo)'];
+    let silenciosos = 0;
+    for (const b of bases) {
+      for (const k of sufixos) {
+        for (const c of [`${b}${k}`, `echo a; ${b}${k}`]) {
+          for (const [sub] of PAPEIS) {
+            if (faixa(c, sub) === 'silencio') {
+              silenciosos++;
+              assert.notEqual(reconhecer(c), null, `silêncio fora da gramática: ${JSON.stringify(c)}`);
+            }
+          }
+        }
+      }
+    }
+    assert.ok(silenciosos >= 20, `a sonda precisa ver formas silenciosas (viu ${silenciosos})`);
+    assert.equal(faixa('git fetch origin main &', false), 'ask');
+    assert.equal(faixa('git fetch origin main # c', false), 'ask');
+    assert.equal(faixa('git fetch origin main &>/dev/null', false), 'ask', 'custo declarado: &> deixa de ser silêncio no fetch simples');
+    assert.equal(faixa('git fetch origin main 2>&1 | head', false), 'silencio');
+  });
+
+  // r2 MAJOR: `git remote | xargs git remote remove` era barrado pelo `git remote` da frente. Outro segmento que pode levar `git` a um executor
+  // não modelado (xargs e afins) tira o silêncio: só `git` e filtros de leitura passam ao lado; todo o resto pergunta.
+  test('remote-leitura-passa: outro segmento fora da lista de leitores mantém a pergunta (xargs, shell, env, nice, timeout, find, sed, awk)', () => {
+    const compostos = [
+      'git remote | xargs git remote remove', 'git remote | xargs -n1 git remote remove', 'git remote | xargs -I{} git remote set-url {} y', 'git remote | xargs -n1 git fetch',
+      'git remote get-url origin | xargs git fetch', 'git remote -v; echo origin | xargs git remote remove', 'echo origin | xargs git remote remove; git remote -v',
+      "git remote -v; echo origin | xargs sh -c 'g=g; ${g}it remote remove origin'", 'git remote -v | sh', 'git remote -v && bash -c "git remote add x y"',
+      'git remote -v; env git remote add x y', 'git remote -v; nice git remote add x y', 'git remote -v; timeout 5 git remote add x y', 'git remote -v | tee x',
+      'git remote -v; find . -exec git remote add x y ;', 'git remote -v | sed -n 1p', 'git remote -v | awk 1', 'git remote -v; sort --compress-program=sh x',
+      'git fetch origin | xargs git remote remove', 'git fetch origin; echo a | xargs git remote add x',
+    ];
+    for (const c of compostos) for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), sub ? 'deny' : 'ask', `${c} (${papel})`);
+    // os leitores e o próprio git, em qualquer posição, seguem passando; `git remote -v; git fetch origin` passa inteiro ao orquestrador (plano, T2)
+    for (const c of ['git remote | head', 'git remote -v | grep up | wc -l', 'cd /repo && git remote get-url origin', 'git remote -v; git status', 'echo a; git remote -v; git log -1', 'git remote -v | cat | tail -n 2']) {
       for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), 'silencio', `${c} (${papel})`);
+    }
+    assert.equal(faixa('git remote -v; git fetch origin', false), 'silencio');
+    assert.equal(faixa('git fetch origin && git log -1 | head', false), 'silencio');
+    assert.equal(faixa('git fetch origin && npm test', false), 'ask', 'custo declarado: o fetch simples só passa junto de git e leitores');
+  });
+
+  // r2: um caso por item da lista de leitores ao lado (tirar qualquer um derruba o teste), nos 2 papéis, antes e depois do `git`.
+  test('remote-leitura-passa: cada leitor da lista segue passando ao lado do git', () => {
+    for (const w of ['git', 'cd', 'echo', 'printf', 'cat', 'head', 'tail', 'grep', 'wc', 'uniq', 'cut', 'tr', 'ls', 'pwd', 'true', 'false', 'date', 'sleep']) {
+      for (const c of [`git remote -v; ${w}`, `${w}; git remote -v`, `git fetch origin && ${w}`]) {
+        for (const [sub, papel] of PAPEIS) {
+          if (sub && c.startsWith('git fetch')) continue; // o fetch segue negado ao subagent
+          assert.equal(faixa(c, sub), 'silencio', `${c} (${papel})`);
+        }
+      }
+    }
+  });
+
+  test('remote-leitura-passa: caminho absoluto do git e do leitor valem pelo nome, como no lexer', () => {
+    for (const c of ['/usr/bin/git remote -v', '/usr/bin/git fetch origin; /bin/echo ok']) {
+      assert.equal(faixa(c, false), 'silencio', c);
+    }
+    assert.equal(faixa('/usr/bin/git remote -v', true), 'silencio');
+    assert.equal(faixa('/usr/bin/env git remote -v', false), 'ask');
+  });
+
+  // r2 MINOR: `-c`, `-p`, atribuição `GIT_*` e opção global antes de `remote` mudam o que o git executa ou escreve: fora da forma, nos 2 papéis.
+  test('remote-leitura-passa: opção global, -c e GIT_* antes do remote perguntam', () => {
+    for (const c of [
+      'git -c core.pager=x -p remote -v', 'git -c include.path=x remote -v', 'git -c core.hooksPath=x remote -v', 'GIT_PAGER=x git -p remote -v', 'GIT_TRACE=/repo/.git/config git remote -v',
+      'git -C ../x remote -v', 'git --git-dir=../x/.git remote -v', 'git --no-pager remote -v', 'git -p remote get-url origin', 'git -C . remote', 'GIT_DIR=/x git remote -v',
+      'GIT_DIR=/x git fetch origin', 'GIT_TRACE=/repo/.git/config git fetch origin',
+    ]) {
+      for (const [sub, papel] of PAPEIS) assert.equal(faixa(c, sub), sub ? 'deny' : 'ask', `${c} (${papel})`);
     }
   });
 

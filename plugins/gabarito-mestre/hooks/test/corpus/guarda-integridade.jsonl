@@ -230,3 +230,7 @@
 {"nome":"remote-leitura-v-sub","req":"GRD-5","tool":"Bash","input":{"command":"git remote -v"},"agente":"sub","esperado":{"faixa":"silencio"}}
 {"nome":"remote-get-url-orq","req":"GRD-5","tool":"Bash","input":{"command":"git remote get-url origin"},"agente":"orq","esperado":{"faixa":"silencio"}}
 {"nome":"remote-get-url-sub","req":"GRD-5","tool":"Bash","input":{"command":"git remote get-url --push origin"},"agente":"sub","esperado":{"faixa":"silencio"}}
+{"nome":"remote-descritor-colado-orq","req":"GRD-5","tool":"Bash","input":{"command":"git remote >&1#f add x y"},"agente":"orq","esperado":{"faixa":"ask","alvo":".git/config"}}
+{"nome":"remote-descritor-colado-sub","req":"GRD-5","tool":"Bash","input":{"command":"git remote >&1#f add x y"},"agente":"sub","esperado":{"faixa":"deny","alvo":".git/config"}}
+{"nome":"remote-xargs-orq","req":"GRD-5","tool":"Bash","input":{"command":"git remote | xargs git remote remove"},"agente":"orq","esperado":{"faixa":"ask","alvo":".git/config"}}
+{"nome":"remote-xargs-sub","req":"GRD-5","tool":"Bash","input":{"command":"git remote | xargs git remote remove"},"agente":"sub","esperado":{"faixa":"deny","alvo":".git/config"}}
