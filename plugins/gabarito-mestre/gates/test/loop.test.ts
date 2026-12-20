@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { achadosDeReview, CHAVES_DE_EVENTO, donaDaTask, esperasVigentes, presaPorOutra, situacaoDaDona, soAlheia, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, orfaComRetomadaGasta, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, tasksIntegradas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
+import { achadosDeReview, CHAVES_DE_EVENTO, donaDaTask, esperasVigentes, presaPorOutra, SITUACOES_DA_DONA, situacaoDaDona, soAlheia, estadoDe, freioDaLiberacao, liberaTetoDeOrigin, orfaComRetomadaGasta, progressoMedido, foraPermitido, ordenar, podeIntegrar, proximaAcao as proximaAcaoNucleo, sombraDecideOTeto, tasksCongeladas, tasksIntegradas, vigenciaDaSombra, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK, TRANSICOES } from '../src/loop.ts';
 import { fecharPendencias } from './_adaptador-helpers.mjs';
 import * as diarioFs from '../src/diario.ts';
 import { projetarEmendas, reqsCongelados, SESSAO_EMENDAS } from '../src/emenda.ts';
@@ -2817,6 +2817,12 @@ test('sem-sinal-igual-a-hoje: donos ausente não muda nada; presente e torto con
   assert.equal(situacaoDaDona({ T1: 'morta' }, 'T1'), 'morta');
   assert.equal(situacaoDaDona(null as never, 'T1'), 'viva');
   assert.equal(situacaoDaDona({}, 'constructor'), 'viva');
+  // só propriedade própria, objeto simples: herança, vetor e função não dão a dona
+  assert.equal(situacaoDaDona(Object.create({ T1: 'minha' }), 'T1'), 'viva');
+  assert.equal(situacaoDaDona(['minha'], '0'), 'viva');
+  assert.equal(situacaoDaDona(Object.assign(() => 0, { T1: 'minha' }), 'T1'), 'viva');
+  assert.equal(situacaoDaDona('minha', '0'), 'viva');
+  for (const sit of SITUACOES_DA_DONA) assert.equal(situacaoDaDona({ T1: sit }, 'T1'), sit);
   // donos cita task fora de voo ou fora do plano: ignorar
   assert.deepEqual(proximaAcao(P1, diario(...aprovada('T1')), sg({ T1: 'viva', T9: 'viva' })), { tipo: 'integrar', tasks: ['T1'] });
 });
@@ -2826,7 +2832,8 @@ test('dona-e-a-ultima-por-ordem: o último task.iniciada ou task.assumida por te
   const c = ev(2, '2026-11-03T00:00:09.000Z', 'sA', 'task.iniciada', { task: 'T1', papel: 'revisor' }); // sem dono: sem_dono, não herda
   assert.equal(donaDaTask([a, b], 'T1')?.sessao, 'sB');
   assert.equal(donaDaTask([b, a], 'T1')?.sessao, 'sB', 'fora de ordem na lista: ainda a mais nova por tempo');
-  assert.equal(donaDaTask([c, b, a], 'T1'), null, 'o último task.iniciada não tem dono: ninguém herda a do voo anterior');
+  assert.equal(donaDaTask([a, b, c], 'T1'), null, 'o último task.iniciada não tem dono: ninguém herda a do voo anterior');
+  assert.equal(donaDaTask([c, b, a], 'T1'), null, 'fora de ordem na sessão: o diário não ordena');
   const antiga = ev(1, '2026-11-03T00:00:02.000Z', 'sB', 'task.assumida', { task: 'T1', dono: { ...DONA, sessao: 'sB' }, prova: 'sem_dono' });
   const nova = ev(1, '2026-11-03T00:00:08.000Z', 'sA', 'task.iniciada', { task: 'T1', papel: 'implementador', dono: { ...DONA, sessao: 'sA' } });
   assert.equal(donaDaTask([nova, antiga], 'T1')?.sessao, 'sA', 'assumida antiga antes de um iniciada novo');
@@ -2863,11 +2870,23 @@ test('duas-esperas-valem-juntas, uma-vence-a-outra-segue e encerrar-uma-mantem-a
   assert.equal(esperasVigentes(diario(espera(ATE_OK, 'T1')), undefined).length, 0);
   assert.equal(esperasVigentes(diario(espera(ATE_OK, 'T1')), 'ontem').length, 0);
   assert.equal(esperasVigentes(diario(espera(ATE_OK, 'T1')), 12 as never).length, 0);
+  for (const agoraTorta of ['2026-11-03', '2026-11-03T01:00:00', 'Tue, 03 Nov 2026 01:00:00 GMT', '2026-11-03 01:00:00Z']) assert.equal(esperasVigentes(diario(espera(ATE_OK, 'T1')), agoraTorta).length, 0, `agora fora do formato: ${agoraTorta}`);
   // torta é ignorada sozinha, a última válida segue; mais de 4 h do ts do evento: sem espera
   const torta = diario(espera(ATE_OK, 'T1'), ['espera.declarada', { motivo: 'recurso', ref: 'x', ate: 'amanhã', renovacao: 0, task: 'T1' }], espera(ATE_OK, 'T2', 'dependencia'));
   assert.deepEqual(esperasVigentes(torta, AGORA).map((e) => e.task), ['T1', 'T2']);
   assert.equal(esperasVigentes(diario(espera('2026-11-03T04:00:01Z', 'T1')), AGORA).length, 0, 'ate além de 4 h do ts');
   assert.equal(esperasVigentes(diario(espera('2026-11-03T04:00:00Z', 'T1')), AGORA).length, 1, '4 h exatas valem');
+  // forma inválida (motivo fora da lista, renovação 3, chave extra) é ignorada sozinha; encerrada torta não encerra
+  for (const dados of [{ motivo: 'xyz', ref: 'x', ate: ATE_OK, renovacao: 0, task: 'T1' }, { motivo: 'recurso', ref: 'x', ate: ATE_OK, renovacao: 3, task: 'T1' }, { motivo: 'recurso', ref: 'x', ate: ATE_OK, renovacao: 0, task: 'T1', extra: 1 }]) {
+    assert.equal(esperasVigentes(diario(['espera.declarada', dados]), AGORA).length, 0, JSON.stringify(dados));
+    assert.equal(orfaComRetomadaGasta(diario(ini('T1'), ['espera.declarada', dados], retomada('T1'), ini('T1')), 'T1'), true, `não perdoa: ${JSON.stringify(dados)}`);
+  }
+  assert.equal(esperasVigentes(diario(espera(ATE_OK, 'T1'), ['espera.encerrada', { motivo: 'recurso', task: 'T1', extra: 1 }]), AGORA).length, 1);
+  // argumento que não é lista: nenhuma espera, nenhuma dona, nada só alheia
+  assert.deepEqual(esperasVigentes(null as never, AGORA), []);
+  assert.equal(donaDaTask(null as never, 'T1'), null);
+  assert.equal(soAlheia(P2, null as never, {}), false);
+  assert.equal(orfaComRetomadaGasta(null as never, 'T1'), false);
   const fora = [ev(2, '2026-11-03T00:00:01.000Z', 's', ...espera(ATE_OK)), ev(2, '2026-11-03T00:00:00.000Z', 's', ...espera(ATE_OK))];
   assert.equal(esperasVigentes(fora, AGORA).length, 0, 'diário que não ordena: nenhuma');
   // espera sobre task fora de voo não segura revisor, correção nem integrar

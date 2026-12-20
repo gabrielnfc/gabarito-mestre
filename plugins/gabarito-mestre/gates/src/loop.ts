@@ -417,10 +417,9 @@ export function presaPorOutra(estado: EstadoTask, situacao: unknown): boolean {
 
 /**
  * Há task em voo `viva` e nenhuma em voo é `minha` ou `minha_de_antes` (definição literal: `viva` + `morta` também conta; o efeito, no Stop, é só avisar).
- * `donos` ausente, nada em voo ou diário que não ordena ou não projeta ⇒ `false`.
+ * `donos` ausente (nenhuma situação), nada em voo ou diário que não ordena ou não projeta ⇒ `false`.
  */
 export function soAlheia(plano: Plano, eventos: Evento[], donos: unknown): boolean {
-  if (donos === undefined) return false;
   const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false as const };
   const proj = ord.ok ? projetar(plano, ord.eventos) : null;
   if (proj === null) return false;
@@ -454,9 +453,9 @@ export type EsperaVigente = { motivo: string; ref: string; ate: string; renovaca
  * `agora` ausente ou fora do formato ⇒ nenhuma; diário que não ordena ⇒ nenhuma; declaração torta ou com `ate` além de 4 h do `ts` do evento é ignorada sozinha.
  */
 export function esperasVigentes(eventos: Evento[], agora: unknown): EsperaVigente[] {
-  const t0 = instante(agora);
+  const t0 = instante(agora); // `agora` fora do formato é `NaN`: nenhuma comparação com ele é verdadeira, então nenhuma espera vale
   const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false as const };
-  if (!Number.isFinite(t0) || !ord.ok) return [];
+  if (!ord.ok) return [];
   const porChave = new Map<string, EsperaVigente>();
   for (const e of ord.eventos) {
     if (e.tipo !== 'espera.declarada' && e.tipo !== 'espera.encerrada') continue;
