@@ -3,6 +3,18 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.7.3] — 2026-12-20
+
+Painel mais rápido com a máquina ocupada.
+
+### Corrige
+
+- **Painel** (`gates/scripts/painel.mjs`): o estado rodava 1 `git log` por entrega e por worktree só para datar o `plano.json` (102 de 111 chamadas do git) e passava dos 5 s que o mod espera com a máquina ocupada. A data agora só é consultada quando as versões do `plano.json` diferem entre worktrees, o único caso em que ela desempata. Medido com carga 34: 4,7 a 5,6 s antes, 1,0 a 1,4 s depois.
+
+### Para quem já usa
+
+- Nada muda de uso. Com versões iguais do plano em todas as árvores, `linhas[].origem` aponta para a árvore atual; nenhum consumidor lê esse campo.
+
 ## [2.7.2] — 2026-12-19
 
 Fila do orquestrador, sessão aberta uma vez só e aviso de implementador grande (GM-31). O `proxima` passa a pôr na fila o que hoje se perdia (dúvida técnica, emenda, teto de rodadas, operação que falhou), a Sombra trata o que é dela, e `sessao abrir` vira o único caminho para abrir uma sessão auxiliar.
