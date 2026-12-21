@@ -1344,8 +1344,14 @@ test('gate-nao-herda-a-vaga: a suíte rodada pelo gate dentro de uma vaga não v
 test('rodarShell-prazo: com prazoS o processo e os filhos morrem e o resultado diz prazo; sem prazoS o resultado é o de antes (sem o campo)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'gate-prazo-'));
   const t0 = Date.now();
-  const r = await rodarShell('lento', 'sleep 30 & wait', dir, { prazoS: 0.3 });
+  const r = await rodarShell('lento', `sleep 30 & echo $! > ${join(dir, 'filho.pid')}; wait`, dir, { prazoS: 0.3 });
   assert.equal(r.prazo, true);
+  const filho = Number(readFileSync(join(dir, 'filho.pid'), 'utf8'));
+  let vivo = true;
+  for (let i = 0; i < 40 && vivo; i++) {
+    try { process.kill(filho, 0); await new Promise((ok) => setTimeout(ok, 50)); } catch { vivo = false; }
+  }
+  assert.equal(vivo, false, 'o filho do comando morreu junto (grupo de processos)');
   assert.equal(r.rc, -1);
   assert.ok(Date.now() - t0 < 5000, `o prazo cortou em ${Date.now() - t0} ms`);
   const normal = await rodarShell('rapido', 'echo oi', dir);

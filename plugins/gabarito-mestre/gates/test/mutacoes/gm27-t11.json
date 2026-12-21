@@ -1,0 +1,298 @@
+[
+ {
+  "nome": "T11a_restauro_fora_do_finally",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "  } finally {\n    await desfazer();\n  }",
+  "para": "  }\n  await desfazer();",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11b_marca_so_depois_da_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "if (criarMarca(arq, marca)) return { ok: true, arq, impressao: impressao(arq) };",
+  "para": "if (true) return { ok: true, arq, impressao: impressao(arq) };",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c_marca_ilegivel_vira_limpo",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "? { estado: 'ok', marca: l.valor, impressao: antes } : { estado: 'ilegivel', impressao: antes };",
+  "para": "? { estado: 'ok', marca: l.valor, impressao: antes } : { estado: 'ausente' };",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c2_json_torto_vira_limpo",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "return l.motivo === 'ausente' ? { estado: 'ausente' } : { estado: 'ilegivel', impressao: antes };",
+  "para": "return { estado: 'ausente' };",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11d_sem_repeticao_final",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "const r = await rodar(`${par.nome} repetição final`, par.teste, par.cwd);",
+  "para": "const r = { rc: 0 };",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e_limpar_sem_conferir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+  "de": "if (r.rc !== 0) throw new deps.Falha('conferencia_falhou'",
+  "para": "if (false) throw new deps.Falha('conferencia_falhou'",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e2_limpar_sem_conferir_declarado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+  "de": "if (entrada === undefined) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11f_chave_so_com_o_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "join(dir, `${projeto}.${recurso.toLowerCase()}.json`)",
+  "para": "join(dir, `${recurso.toLowerCase()}.json`)",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11g_sem_basal_aplica_assim_mesmo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "if (basal === null || typeof basal !== 'object' || basal.rc !== 0 || !(typeof basal.ms === 'number' && basal.ms >= 0)) return { resultado: 'basal_vermelho' };",
+  "para": "if (false) return { resultado: 'basal_vermelho' };",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11g2_basal_sem_ms_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "|| !(typeof basal.ms === 'number' && basal.ms >= 0)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11h_restaura_com_dono_vivo",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "if (donoDaMarca(l.marca, eu) === 'vivo') throw recursoEmUso(recurso, l.marca.pid);",
+  "para": "if (false) throw recursoEmUso(recurso, l.marca.pid);",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11i_asterisco_passa_de_barra",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "else if (ch === '*') re += '[^/]*';",
+  "para": "else if (ch === '*') re += '.*';",
+  "teste": "node --experimental-strip-types --test test/lib.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11j_comando_da_config_vence",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "const comando = m.restaurar ?? entrada?.comando ?? doRecurso?.comando;",
+  "para": "const comando = entrada?.comando ?? m.restaurar ?? doRecurso?.comando;",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11k_prazo_60",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "export const PRAZO_RESTAURO_S = 600;",
+  "para": "export const PRAZO_RESTAURO_S = 60;",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11l_retira_sem_conferir_bytes",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "if (agora !== impressaoLida) return false;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11m_raiz_do_gate_primeiro",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "[marca.raiz, raizAtual].find((r) => bytesOriginais(r, marca))",
+  "para": "[raizAtual, marca.raiz].find((r) => bytesOriginais(r, marca))",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11m2_bytes_nao_conferidos",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "return sha256(readFileSync(join(raiz, marca.arquivo))) === marca.sha256;",
+  "para": "readFileSync(join(raiz, marca.arquivo)); return true;",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11n_limpar_sem_marca_roda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+  "de": "if (l.estado === 'ausente') throw new deps.Falha('sem_marca'",
+  "para": "if (false) throw new deps.Falha('sem_marca'",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11o_limpar_com_gate_vivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+  "de": "if (l.estado === 'ok' && donoDaMarca(l.marca, euMesmo() ?? { pid: -1, inicio: '' }) === 'vivo') {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11p_limpar_tira_antes_do_evento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+  "de": "const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });\n  retirarMarca(arq, l.impressao);",
+  "para": "retirarMarca(arq, l.impressao);\n  const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r_sem_checar_clone_raso",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "if (git('rev-parse', '--is-shallow-repository') !== 'false') return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11s_repeticao_unica_por_recurso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "sessao.pares.set(chave,",
+  "para": "sessao.pares.set('unico',",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11t_marca_nao_acompanha_o_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "} else if (sessao.dados.arquivo !== rel) {",
+  "para": "} else if (false) {",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11u_marca_minha_vira_viva",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "if (marca.pid === eu.pid && marca.inicio === eu.inicio) return 'meu';",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v_config_torta_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "if (recursos.length > 1) return { erro:",
+  "para": "if (false) return { erro:",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11w_recurso_declarado_ignorado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "for (const r of declarados) {",
+  "para": "for (const r of []) {",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11x_regrava_de_novo_antes_do_restauro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "    if (!restaurar) return;\n    restauro.feito = true;",
+  "para": "    if (!restaurar) return;\n    restauro.feito = true;\n    writeFileSync(alvo, orig.replace(m.de, () => m.para));",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11y_marca_nao_conferida_antes_do_basal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "if (rr.recurso && !(await prepararMarca(rr.recurso))) continue;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11z_limiar_do_tempo_zero",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "r.ms < piso ? 'nao_provada'",
+  "para": "r.ms < 0 ? 'nao_provada'",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11aa_raiz_do_projeto_e_a_primeira",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": ".split('\\n').filter(Boolean).pop();",
+  "para": ".split('\\n').filter(Boolean)[0];",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ab_prazo_nao_chega_ao_restauro",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "r = await rodar(`${que} ${recurso}`, cmd, cwd, { prazoS });",
+  "para": "r = await rodar(`${que} ${recurso}`, cmd, cwd);",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ac_filhos_nao_morrem_no_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "try { process.kill(-p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch { /* já saiu */ } }",
+  "para": "try { p.kill('SIGKILL'); } catch { /* já saiu */ }",
+  "teste": "node --experimental-strip-types --test test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ad_falha_ao_regravar_roda_o_restauro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "      Object.assign(restauro, { ok: false, motivo: 'o arquivo original não foi regravado; o restauro não rodou com bytes diferentes' });\n      return;",
+  "para": "      Object.assign(restauro, { ok: false, motivo: 'x' });",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ae_recursos_da_suite_perdidos",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/suites.mjs",
+  "de": "...(o.recursos === undefined ? {} : { recursos: o.recursos })",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/lib.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11af_recurso_torto_da_suite_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/suites.mjs",
+  "de": "else if (!recursosOk) erros.push(",
+  "para": "else if (false) erros.push(",
+  "teste": "node --experimental-strip-types --test test/lib.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ag_exige_recurso_com_restaurar",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "return m.restaurar !== undefined ? { erro:",
+  "para": "return false ? { erro:",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ah_nome_do_recurso_aceita_barra",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/suites.mjs",
+  "de": "[A-Za-z0-9][A-Za-z0-9._:-]{0,63}",
+  "para": "[A-Za-z0-9/][A-Za-z0-9._:/-]{0,63}",
+  "teste": "node --experimental-strip-types --test test/lib.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
