@@ -34,12 +34,12 @@ Se o CLI recusar com `dono_vivo`, outra sessão a prendeu depois do `proxima`: e
 `assumir <task> --sessao <id>` grava você como a dona de uma task em voo cujo evento não traz dona. Cada recusa não grava nada, e `assumir` recusado não volta em laço: o Stop cobra 1 vez. A saída de cada uma:
 - `dono_vivo`: a dona está viva; espere, sem tocar na task.
 - `dona_ilegivel`: o processo da dona não pôde ser lido, e ele conta como vivo; nenhuma outra sessão a solta. Dois casos:
-  - Dona gravada sem processo (`pid` nulo): volte à sessão dela (`--resume`), ou o dono, e só ele, confirma que ela acabou com `/gabarito-mestre:liberar <task>`.
+  - Dona gravada sem processo (`pid` nulo): só ela a tira daí. Volte à sessão dela (`--resume`), ou peça ao dono.
   - `pid` gravado e a leitura falhou agora: repita o `assumir` depois. `liberar` recusa nesse caso; não o use.
 - `sessao_viva_no_checkout`: há outra sessão viva neste checkout; feche a outra sessão e repita.
 - `conta_nao_consultavel`: a conta da dona, ou alguma conta conhecida, não deu para consultar; `vaga registrar` a partir da outra conta, para ela ficar consultável, e repita.
 
-Sem nenhuma dessas saídas, `esperar --motivo coordenacao --ref <x> --ate <hora>` declara a espera (até 4 h): ela não conta como parada e vence sozinha. Esperas do núcleo: `dono_vivo` (a dona da task está viva) e `espera_declarada`; nas duas siga outra task livre ou pare o turno.
+Sem nenhuma dessas saídas, espere a dona ou peça ao dono: nada se grava para declarar a espera. Espera do núcleo: `dono_vivo` (a dona da task está viva); siga outra task livre ou pare o turno.
 
 ## Vaga e sessão
 

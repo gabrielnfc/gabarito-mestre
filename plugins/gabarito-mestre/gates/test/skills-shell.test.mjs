@@ -516,7 +516,8 @@ test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o com
   for (const r of RECUSAS_DO_ASSUMIR) assert.ok(ass.includes(`\`${r}\``), `o \`assumir\` da skill não cita a recusa ${r}`);
   assert.match(ass, /nada grava, não repita no mesmo turno/);
   assert.match(ass, /`fila-e-vaga\.md`/);
-  assert.match(ass, /sem ela, `esperar --motivo coordenacao`/);
+  assert.match(ass, /sem ela, espere a dona ou peça ao dono\./);
+  assert.doesNotMatch(ass, /esperar --motivo|coordenacao/, 'a 2.8.0 não tem o comando de declarar espera');
   const anexo = anexoDaSkill();
   const TITULO = '## `assumir` e `continuar`: a saída de cada recusa';
   assert.ok(anexo.includes(TITULO), 'o anexo não tem a seção da saída das recusas');
@@ -530,7 +531,10 @@ test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o com
     conta_nao_consultavel: /`conta_nao_consultavel`: .*`vaga registrar`/,
   };
   for (const [r, re] of Object.entries(saidas)) assert.match(sec, re, `o anexo não diz a saída de ${r}`);
-  assert.match(sec, /`esperar --motivo coordenacao --ref <x> --ate <hora>`/);
+  assert.doesNotMatch(sec, /gabarito-mestre:liberar <task>/, 'o `liberar` de dona ilegível é da 2.8.1: a saída não o anuncia');
+  assert.match(sec, /`dona_ilegivel`[^\n]*\n[^\n]*só ela a tira daí\. Volte à sessão dela \(`--resume`\), ou peça ao dono\./);
+  assert.match(sec, /Sem nenhuma dessas saídas, espere a dona ou peça ao dono: nada se grava para declarar a espera\./);
+  assert.doesNotMatch(sec, /esperar --motivo|coordenacao|--ate/, 'a 2.8.0 não tem o comando de declarar espera');
   assert.match(sec, /`assumir` recusado não volta em laço/);
 });
 
@@ -571,13 +575,14 @@ test('skill-continuar-orquestrador: executor orquestrador segue o ponteiro, term
   assert.doesNotMatch(l, /veredito/);
 });
 
-// T36 r1: `dona_ilegivel` tem 2 casos; `liberar` só vale com `pid` nulo (REQ-DNO-1, T39).
-test('anexo-dona-ilegivel-pid-nulo: dona gravada sem processo volta à sessão com --resume ou o dono digita liberar', () => {
+// T36 r1: `dona_ilegivel` tem 2 casos. GM-27 T19: na 2.8.0 o `liberar` de dona ilegível não existe (é da 2.8.1, T39): a dona sem processo só sai pela própria dona ou pelo dono (REQ-DNO-1).
+test('anexo-dona-ilegivel-pid-nulo: dona gravada sem processo volta à sessão com --resume ou pede ao dono, e nunca anuncia o liberar', () => {
   const l = secaoDasSaidas().split('\n').find((x) => x.startsWith('  - Dona gravada sem processo'));
   assert.ok(l !== undefined, 'o anexo não trata o `pid` nulo');
   assert.match(l, /\(`pid` nulo\)/);
   assert.match(l, /`--resume`/);
-  assert.match(l, /`\/gabarito-mestre:liberar <task>`/);
+  assert.match(l, /ou peça ao dono/);
+  assert.doesNotMatch(l, /liberar/);
 });
 
 test('anexo-dona-ilegivel-pid-gravado: com pid gravado e leitura que falhou agora, repete o assumir depois e nunca liberar', () => {
@@ -598,14 +603,14 @@ test('skill-guarda-as-regras-de-parada: o teto só o dono libera, nunca reabra c
   assert.match(bloq, /Em `corrigindo` não há `sugestao`: escale ao dono\./);
 });
 
-test('anexo-esperas-e-plano: plano_nao_executavel diz qual config vale e coordenacao leva --ref e --ate', () => {
+test('anexo-esperas-e-plano: plano_nao_executavel diz qual config vale e a espera sem saída é esperar a dona ou pedir ao dono (a declaração é da 2.8.1)', () => {
   const anexo = anexoDaSkill();
   const plano = anexo.split('\n').find((x) => x.startsWith('- `esperar{plano_nao_executavel}`'));
   assert.ok(plano !== undefined, 'o anexo perdeu o plano_nao_executavel');
   assert.match(plano, /\(config: a que está no commit, a worktree nasce dele\)/);
   assert.match(plano, /mostre o `aviso` ao dono e pare o turno/);
   assert.doesNotMatch(plano, /corrija o plano ou a config/);
-  assert.match(secaoDasSaidas(), /`esperar --motivo coordenacao --ref <x> --ate <hora>` declara a espera/);
+  assert.match(secaoDasSaidas(), /espere a dona ou peça ao dono: nada se grava para declarar a espera/);
 });
 
 test('skill-no-limite-de-bytes: a skill segue em 80 linhas e 20.945 bytes com as ações novas, e o texto que saiu dela está no anexo', () => {
