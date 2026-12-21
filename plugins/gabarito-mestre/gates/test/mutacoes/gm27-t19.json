@@ -160,6 +160,14 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T19h1_dona_ilegivel_volta_a_oferecer_o_liberar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "só a própria dona a tira daí: volte à sessão dela (\\`--resume\\`); se não souber qual é, peça ao dono que a retome",
+  "para": "ninguém a solta aqui; volte à sessão dela (\\`--resume\\`), ou o dono, e só ele, confirma que ela acabou com /gabarito-mestre:liberar ${task}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-dona-ilegivel-recusa\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T19g2_plugin_json_em_outra_versao",
   "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
   "de": "\"version\": \"2.8.0\"",

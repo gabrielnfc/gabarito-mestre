@@ -953,14 +953,15 @@ describe('assumir (T33)', () => {
     await assumiu(b, B2, 'sem_dono');
   });
 
-  test('assumir-dona-ilegivel-recusa: a dona gravada sem processo (pid nulo) conta como viva: dona_ilegivel com a saída do --resume e do liberar só pelo dono, e o proxima espera', async () => {
+  test('assumir-dona-ilegivel-recusa: a dona gravada sem processo (pid nulo) conta como viva: dona_ilegivel com a saída do --resume (sem sugerir o liberar), e o proxima espera', async () => {
     const a = montar({ plano: UMA });
     const B = a.pai('claude-b');
     ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
     a.amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: SEM_PROCESSO('SX', { config: hashDaConta(a.conta) }) }]]);
     const r = await recusado(a, B, 'dona_ilegivel', 'pid nulo');
     assert.match(r.j.mensagem, /--resume/);
-    assert.match(r.j.mensagem, /\/gabarito-mestre:liberar T1/);
+    assert.match(r.j.mensagem, /só a própria dona a tira daí: volte à sessão dela \(`--resume`\); se não souber qual é, peça ao dono que a retome/);
+    assert.doesNotMatch(r.j.mensagem, /liberar/);
     assert.deepEqual((await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).j.acao, { tipo: 'esperar', motivo: 'dono_vivo' });
   });
 

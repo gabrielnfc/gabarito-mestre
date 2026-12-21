@@ -166,7 +166,7 @@ function recusa(deps, erro, msg, extra = {}) { return new deps.Falha(erro, `${ms
 function recusaDaDona(deps, task, l) {
   if (l.ilegivel === undefined) return recusa(deps, 'dono_vivo', `a dona de ${task} está viva: espere, sem tocar na task`, { task });
   if (l.ilegivel === 'pid_nulo') {
-    return recusa(deps, 'dona_ilegivel', `a dona de ${task} foi gravada sem processo legível e conta como viva: ninguém a solta aqui; volte à sessão dela (\`--resume\`), ou o dono, e só ele, confirma que ela acabou com /gabarito-mestre:liberar ${task}`, { task });
+    return recusa(deps, 'dona_ilegivel', `a dona de ${task} foi gravada sem processo legível e conta como viva: só a própria dona a tira daí: volte à sessão dela (\`--resume\`); se não souber qual é, peça ao dono que a retome`, { task });
   }
   return recusa(deps, 'dona_ilegivel', `o processo da dona de ${task} não pôde ser lido agora e conta como vivo: repita o assumir depois; liberar recusa nesse caso, não o use`, { task });
 }
