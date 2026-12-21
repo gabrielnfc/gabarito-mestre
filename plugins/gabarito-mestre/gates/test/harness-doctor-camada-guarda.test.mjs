@@ -526,18 +526,24 @@ exec "${real}" "$@"
     assert.equal(i.found, true);
   });
 
-  test('doctor-leitura-do-git-falhou: com a ref e a config no lugar, git que falha ou trava em cada chamada diz "não conferido", nunca "ausente" nem "presente"', () => {
-    for (const onde of ['refs-origem', 'ls-tree', 'show-origem']) {
+  test('doctor-leitura-do-git-falhou: com a ref e a config no lugar, git que falha em cada chamada diz "não conferido", nunca "ausente" nem "presente"', () => {
+    for (const onde of ['refs-origem', 'show-origem', 'show-origem,ls-tree']) {
       const dir = repoComGit(base());
       comARef(dir, { configNaRef: true });
       assert.equal(doctorCli(dir).item.evidence, 'presente', `${onde}: controle, sem a falha a mesma ref passa`);
-      for (const modo of ['falha', 'trava']) {
-        const { item: i, ms } = doctorCli(dir, comFalso(onde, modo));
-        assert.equal(i.found, true, `${onde} ${modo}: não é aviso: o aviso afirmaria o que não se leu`);
-        assert.equal(i.evidence, NAO_CONFERIDO_GIT, `${onde} ${modo}`);
-        assert.ok(ms < 15_000, `${onde} ${modo}: o doctor levou ${ms} ms com o git travado`);
-      }
+      const { item: i } = doctorCli(dir, comFalso(onde, 'falha'));
+      assert.equal(i.found, true, `${onde}: não é aviso: o aviso afirmaria o que não se leu`);
+      assert.equal(i.evidence, NAO_CONFERIDO_GIT, onde);
     }
+  });
+
+  test('doctor-git-travado-responde-no-prazo-curto: com o git travado, o item diz "não conferido" em segundos e a leitura da ref nem é chamada, mesmo com a ref lendo bem', () => {
+    const dir = repoComGit(base());
+    comARef(dir, { configNaRef: true });
+    const { item: i, ms } = doctorCli(dir, comFalso('remote', 'trava'));
+    assert.equal(i.found, true, 'não é aviso: o aviso afirmaria o que não se leu');
+    assert.equal(i.evidence, NAO_CONFERIDO_GIT);
+    assert.ok(ms < 15_000, `o doctor levou ${ms} ms com o git travado`);
   });
 
   test('doctor-refs-copia-sem-loop-refs: cópia do doctor sem a ferramenta de refs diz "ausente nesta cópia"; com o módulo que lança, "não carregou"; nunca acusa nem diz presente', () => {

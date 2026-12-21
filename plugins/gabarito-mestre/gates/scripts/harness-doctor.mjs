@@ -550,13 +550,16 @@ function temRemotoOrigin(root) {
  * que falta), arquivo ausente na ref, config inválida na ref. Motivo que o git não leu, e qualquer motivo desconhecido, é "não conferido": nunca "presente".
  */
 function detectarRefsDeOrigem(ix) {
+  // Sonda curta: só mede se o git responde (não interpreta a ref, que tem fonte única na lib). Git travado: "não conferido", sem chamar a leitura.
+  const remoto = temRemotoOrigin(ix.root);
+  if (remoto === null) return { found: true, evidence: NAO_CONFERIDO_GIT };
   const o = lerConfigOrigin(ix.root);
   if (o.fonte === 'origin') return { found: true, evidence: 'presente' };
   if (o.motivo === MOTIVO_SEM_ORIGEM) {
     if (refsDoLoop === null) return { found: true, evidence: NAO_CONFERIDO_SEM_FERRAMENTA };
     if (refsDoLoop === false) return { found: true, evidence: NAO_CONFERIDO_FERRAMENTA_FALHOU };
     const comando = refsDoLoop.comandoRefsPreparar();
-    return { found: false, evidence: temRemotoOrigin(ix.root) === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };
+    return { found: false, evidence: remoto === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };
   }
   if (o.motivo === MOTIVO_SEM_CONFIG_NA_ORIGEM) return { found: false, evidence: AVISO_SEM_CONFIG_NA_ORIGEM };
   if (o.invalida === true && typeof o.motivo === 'string' && o.motivo.startsWith(PREFIXO_CONFIG_INVALIDA)) return { found: false, evidence: AVISO_CONFIG_INVALIDA_NA_ORIGEM };

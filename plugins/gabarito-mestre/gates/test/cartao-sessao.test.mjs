@@ -1465,15 +1465,18 @@ esac
 case ",$GATE_ONDE," in
   *",$sub,"*) if [ "$GATE_MODO" = trava ]; then exec sleep 120; fi; exit 128;;
 esac
+if [ -n "$GATE_ATRASO" ]; then
+  if [ -z "$GATE_UMA_VEZ" ]; then sleep "$GATE_ATRASO"; elif [ ! -e "$GATE_UMA_VEZ" ]; then : > "$GATE_UMA_VEZ"; sleep "$GATE_ATRASO"; fi
+fi
 exec "${real}" "$@"
 `);
     chmodSync(join(dir, 'git'), 0o755);
     return dir;
   })();
   /** Roda `fn` com o git de mentira: `onde` falha (`modo` 'falha') ou trava ('trava'). Restaura o ambiente. */
-  function comGitFalso(onde, modo, fn) {
-    const ant = { PATH: process.env.PATH, GATE_ONDE: process.env.GATE_ONDE, GATE_MODO: process.env.GATE_MODO };
-    Object.assign(process.env, { PATH: `${FALSO}:${ant.PATH}`, GATE_ONDE: onde, GATE_MODO: modo });
+  function comGitFalso(onde, modo, fn, extra = {}) {
+    const ant = { PATH: process.env.PATH, GATE_ONDE: process.env.GATE_ONDE, GATE_MODO: process.env.GATE_MODO, GATE_ATRASO: process.env.GATE_ATRASO, GATE_UMA_VEZ: process.env.GATE_UMA_VEZ };
+    Object.assign(process.env, { PATH: `${FALSO}:${ant.PATH}`, GATE_ONDE: onde, GATE_MODO: modo, ...extra });
     try {
       return fn();
     } finally {
@@ -1561,45 +1564,52 @@ exec "${real}" "$@"
     assert.notEqual(AVISO_CONFIG_INVALIDA_NA_ORIGEM, AVISO_SEM_CONFIG_NA_ORIGEM);
   });
 
-  test('leitura-do-git-falhou-nao-e-ausencia: com a ref e a config no lugar, git que falha ou trava em cada chamada diz "não conferido", nunca "ausente" nem calado', () => {
-    for (const onde of ['refs-origem', 'ls-tree', 'show-origem']) {
+  test('leitura-do-git-falhou-nao-e-ausencia: com a ref e a config no lugar, git que falha em cada chamada diz "não conferido", nunca "ausente" nem calado', () => {
+    // `ls-tree` só roda depois da falha do `show`: sozinho, a falha dele não muda a leitura (as 2 chamadas da base); com o `show`, a listagem falha também
+    for (const [onde, motivo] of [['refs-origem', MOTIVO_ORIGIN_REFS_NAO_LIDAS], ['show-origem', MOTIVO_ORIGIN_CONFIG_NAO_LIDA], ['show-origem,ls-tree', MOTIVO_ORIGIN_CONFIG_NAO_LIDA]]) {
       const dir = repoGit();
       comARef(dir, { configNaRef: true });
       assert.deepEqual(dasRefs(linhasDe(dir)), [], `${onde}: controle, sem a falha a mesma ref passa calada`);
-      for (const modo of ['falha', 'trava']) {
-        const t0 = Date.now();
-        const linhas = comGitFalso(onde, modo, () => linhasDe(dir));
-        assert.deepEqual(dasRefs(linhas), [`Refs: ${NAO_CONFERIDO_GIT}`], `${onde} ${modo}`);
-        assert.ok(Date.now() - t0 < 12_000, `${onde} ${modo}: o cartão não espera o git travado além do prazo`);
-        // a lib: motivo próprio da falha, sem invalidar a config e sem se confundir com as duas ausências
-        const lido = comGitFalso(onde, modo, () => lerConfigOrigin(dir));
-        assert.deepEqual(lido, NENHUMA(false, onde === 'refs-origem' ? MOTIVO_ORIGIN_REFS_NAO_LIDAS : MOTIVO_ORIGIN_CONFIG_NAO_LIDA), `${onde} ${modo}`);
-      }
+      assert.deepEqual(dasRefs(comGitFalso(onde, 'falha', () => linhasDe(dir))), [`Refs: ${NAO_CONFERIDO_GIT}`], onde);
+      // a lib: motivo próprio da falha, sem invalidar a config e sem se confundir com as duas ausências
+      assert.deepEqual(comGitFalso(onde, 'falha', () => lerConfigOrigin(dir)), NENHUMA(false, motivo), onde);
+    }
+    const dir = repoGit();
+    comARef(dir, { configNaRef: true });
+    assert.equal(comGitFalso('ls-tree', 'falha', () => lerConfigOrigin(dir)).fonte, 'origin', 'a listagem só entra depois da falha do show');
+  });
+
+  test('git-lento-que-responde-le-como-a-base: com 1 s e 4 s por chamada de git, cfg, fonte e invalida são os mesmos do git rápido (sem prazo na leitura)', () => {
+    const dir = repoGit();
+    comARef(dir, { configNaRef: true });
+    const base = lerConfigOrigin(dir);
+    assert.equal(base.fonte, 'origin');
+    assert.notDeepEqual(base.cfg, null);
+    for (const atraso of ['1', '4']) {
+      const lido = comGitFalso('', 'falha', () => lerConfigOrigin(dir), { GATE_ATRASO: atraso, GATE_UMA_VEZ: '' });
+      assert.deepEqual(lido, base, `${atraso} s por chamada`);
     }
   });
 
-  test('git-travado-uma-vez-nao-repete-o-prazo: o git que estourou o prazo não faz a leitura seguinte do mesmo repositório esperar de novo, e outro repositório lê normal', () => {
-    const outro = repoGit();
-    comARef(outro, { configNaRef: true });
-    for (const [onde, motivo] of [['refs-origem', MOTIVO_ORIGIN_REFS_NAO_LIDAS], ['ls-tree', MOTIVO_ORIGIN_CONFIG_NAO_LIDA], ['show-origem', MOTIVO_ORIGIN_CONFIG_NAO_LIDA]]) {
-      const dir = repoGit();
-      comARef(dir, { configNaRef: true });
-      const t0 = Date.now();
-      assert.deepEqual(comGitFalso(onde, 'trava', () => lerConfigOrigin(dir)), NENHUMA(false, motivo), onde);
-      const primeira = Date.now() - t0;
-      assert.ok(primeira >= 2500 && primeira < 6000, `${onde}: a 1ª leitura espera o prazo total, não menos nem muito mais (${primeira} ms)`);
-      // o doctor lê a ref várias vezes: com o git ainda travado, as seguintes voltam na hora, com o mesmo motivo
-      const t1 = Date.now();
-      for (let i = 0; i < 5; i++) assert.deepEqual(comGitFalso(onde, 'trava', () => lerConfigOrigin(dir)), NENHUMA(false, motivo), onde);
-      assert.ok(Date.now() - t1 < 1500, `${onde}: 5 leituras seguintes levaram ${Date.now() - t1} ms`);
-      // outro repositório não herda a quarentena
-      assert.equal(lerConfigOrigin(outro).fonte, 'origin');
-    }
-    // falha que não é prazo estourado (rc 128) não põe ninguém em quarentena: a leitura seguinte, sem a falha, lê
+  test('git-lento-so-na-primeira-chamada: a 1ª e a 2ª leitura são iguais às do git rápido; um atraso não vira "nenhuma" nas seguintes', () => {
     const dir = repoGit();
     comARef(dir, { configNaRef: true });
-    assert.equal(comGitFalso('refs-origem', 'falha', () => lerConfigOrigin(dir)).motivo, MOTIVO_ORIGIN_REFS_NAO_LIDAS);
-    assert.equal(lerConfigOrigin(dir).fonte, 'origin');
+    const base = lerConfigOrigin(dir);
+    const marca = join(mkdtempSync(join(tmpdir(), 'git-uma-vez-')), 'ja-atrasou');
+    const primeira = comGitFalso('', 'falha', () => lerConfigOrigin(dir), { GATE_ATRASO: '4', GATE_UMA_VEZ: marca });
+    assert.ok(existsSync(marca), 'premissa: o git falso atrasou a 1ª chamada');
+    const segunda = comGitFalso('', 'falha', () => lerConfigOrigin(dir), { GATE_ATRASO: '4', GATE_UMA_VEZ: marca });
+    assert.deepEqual(primeira, base, '1ª leitura');
+    assert.deepEqual(segunda, base, '2ª leitura');
+  });
+
+  test('git-travado-responde-no-prazo-curto: com o git travado, a linha do cartão diz "não conferido" em segundos e a leitura da ref nem é chamada, mesmo com a ref lendo bem', () => {
+    const dir = repoGit();
+    comARef(dir, { configNaRef: true });
+    const t0 = Date.now();
+    const linhas = comGitFalso('remote', 'trava', () => dasRefs(linhasDe(dir)));
+    assert.deepEqual(linhas, [`Refs: ${NAO_CONFERIDO_GIT}`]);
+    assert.ok(Date.now() - t0 < 8000, `a linha levou ${Date.now() - t0} ms`);
   });
 
   test('origin-um-motivo-por-caso: cada resultado de lerConfigOrigin tem motivo próprio, cfg, fonte e invalida fixos, em qualquer idioma do git', async () => {
@@ -1785,10 +1795,8 @@ exec "${real}" "$@"
   test('hook-com-git-travado: em cada chamada da leitura da ref, o session-card.sh termina com folga, com o resto do cartão e o doctor rodando sem cache', { skip: instalado ? false : 'cópia instalada: sem hooks/ do plugin' }, async () => {
     const bin = falso();
     const casos = [
-      ['refs-origem', dirComARef(), /^Refs: não conferido/m],
-      ['ls-tree', dirComARef(), /^Refs: não conferido/m],
-      ['show-origem', dirComARef(), /^Refs: não conferido/m],
-      ['remote', repoGit(), /^Refs: .*ausente.*refs preparar$/m],
+      ['remote', dirComARef(), /^Refs: não conferido/m],
+      ['remote', repoGit(), /^Refs: não conferido/m],
     ];
     for (const [onde, dir] of casos) assert.equal(existsSync(join(dir, '.harness', 'doctor-cache.json')), false, `${onde}: premissa, sem cache do doctor`);
     const rodadas = await Promise.all(casos.map(([onde, dir]) => hookInteiro(dir, onde, bin)));

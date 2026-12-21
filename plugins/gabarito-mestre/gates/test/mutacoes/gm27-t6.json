@@ -50,7 +50,7 @@
  {
   "nome": "T6g_cartao_sem_remoto_diz_o_mesmo_que_com_remoto",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
-  "de": "return temRemotoOrigin(raiz) === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando);",
+  "de": "return remoto === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando);",
   "para": "return refsDoLoop.avisoSemOriginHead(comando);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"cartao-sem-remoto\" test/cartao-sessao.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -98,8 +98,8 @@
  {
   "nome": "T6m_doctor_item_nao_acusa_ref_ausente",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
-  "de": "return { found: false, evidence: temRemotoOrigin(ix.root) === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };",
-  "para": "return { found: true, evidence: temRemotoOrigin(ix.root) === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };",
+  "de": "return { found: false, evidence: remoto === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };",
+  "para": "return { found: true, evidence: remoto === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-sem-origin-head\" test/harness-doctor-camada-guarda.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -154,7 +154,7 @@
  {
   "nome": "T6t_doctor_sem_remoto_diz_o_mesmo_que_com_remoto",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
-  "de": "evidence: temRemotoOrigin(ix.root) === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };",
+  "de": "evidence: remoto === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando) };",
   "para": "evidence: refsDoLoop.avisoSemOriginHead(comando) };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-sem-remoto\" test/harness-doctor-camada-guarda.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -170,15 +170,15 @@
  {
   "nome": "T6v_lib_leitura_do_arquivo_que_falhou_vira_arquivo_ausente",
   "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-  "de": "return naoLida(MOTIVO_ORIGIN_CONFIG_NAO_LIDA, e);",
-  "para": "return { raw: null, invalida: false, motivo: 'harness.config.json ausente em origin/HEAD' };",
+  "de": "return { raw: null, invalida: false, motivo: MOTIVO_ORIGIN_CONFIG_NAO_LIDA };\n  }",
+  "para": "return { raw: null, invalida: false, motivo: 'harness.config.json ausente em origin/HEAD' };\n  }",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"leitura-do-git-falhou-nao-e-ausencia\" test/cartao-sessao.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T6w_lib_leitura_das_refs_que_falhou_vira_ref_ausente",
   "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-  "de": "return naoLida(MOTIVO_ORIGIN_REFS_NAO_LIDAS, e);",
+  "de": "return { raw: null, invalida: false, motivo: MOTIVO_ORIGIN_REFS_NAO_LIDAS };",
   "para": "return { raw: null, invalida: false, motivo: 'sem refs/remotes/origin/HEAD' };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"leitura-do-git-falhou-nao-e-ausencia\" test/cartao-sessao.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -192,34 +192,10 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T6y_lib_prazo_total_estoura",
-  "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-  "de": "const PRAZO_ORIGIN_MS = 3000;",
-  "para": "const PRAZO_ORIGIN_MS = 9000;",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-uma-vez\" test/cartao-sessao.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
-  "nome": "T6z_lib_git_travado_nao_entra_em_quarentena",
-  "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-  "de": "if (e?.code === 'ETIMEDOUT') GIT_TRAVADO.set(",
-  "para": "if (false) GIT_TRAVADO.set(",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-uma-vez\" test/cartao-sessao.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
-  "nome": "T6aa_lib_qualquer_falha_entra_em_quarentena",
-  "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-  "de": "if (e?.code === 'ETIMEDOUT') GIT_TRAVADO.set(",
-  "para": "if (true) GIT_TRAVADO.set(",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-uma-vez\" test/cartao-sessao.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
   "nome": "T6ab_lib_leitura_que_falhou_invalida_a_config",
   "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-  "de": "    return { raw: null, invalida: false, motivo };\n  };",
-  "para": "    return { raw: null, invalida: true, motivo };\n  };",
+  "de": "return { raw: null, invalida: false, motivo: MOTIVO_ORIGIN_REFS_NAO_LIDAS };",
+  "para": "return { raw: null, invalida: true, motivo: MOTIVO_ORIGIN_REFS_NAO_LIDAS };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"leitura-do-git-falhou-nao-e-ausencia\" test/cartao-sessao.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -229,6 +205,38 @@
   "de": "timeout: 2000 }).split('\\n').includes('origin');",
   "para": "timeout: 100000 }).split('\\n').includes('origin');",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"hook-com-git-travado\" test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6y_lib_prazo_na_leitura_muda_cfg_com_git_lento",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+  "de": "stdio: ['ignore', 'pipe', 'ignore'],\n  });",
+  "para": "stdio: ['ignore', 'pipe', 'ignore'],\n    timeout: 3000,\n  });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-lento-que-responde\" test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6z_lib_prazo_na_leitura_muda_a_1a_leitura_com_atraso_so_na_1a",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+  "de": "stdio: ['ignore', 'pipe', 'ignore'],\n  });",
+  "para": "stdio: ['ignore', 'pipe', 'ignore'],\n    timeout: 1500,\n  });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-lento-so-na-primeira\" test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6aa_cartao_git_travado_segue_para_a_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (remoto === null) return NAO_CONFERIDO_GIT;",
+  "para": "if (false) return NAO_CONFERIDO_GIT;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-responde-no-prazo-curto\" test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6ad_doctor_git_travado_segue_para_a_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "if (remoto === null) return { found: true, evidence: NAO_CONFERIDO_GIT };",
+  "para": "if (false) return { found: true, evidence: NAO_CONFERIDO_GIT };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-git-travado-responde-no-prazo-curto\" test/harness-doctor-camada-guarda.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
