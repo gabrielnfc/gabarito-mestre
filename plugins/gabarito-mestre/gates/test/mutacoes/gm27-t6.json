@@ -28,7 +28,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
   "de": "  return NAO_CONFERIDO_GIT;\n}",
   "para": "  return null;\n}",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"cartao-git-falha-nao-conferido\" test/cartao-sessao.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"leitura-do-git-falhou-nao-e-ausencia\" test/cartao-sessao.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -124,7 +124,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
   "de": "  return { found: true, evidence: NAO_CONFERIDO_GIT };",
   "para": "  return { found: true, evidence: 'presente' };",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-git-falha-nao-conferido\" test/harness-doctor-camada-guarda.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-leitura-do-git-falhou\" test/harness-doctor-camada-guarda.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
