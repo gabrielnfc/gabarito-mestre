@@ -954,6 +954,68 @@ describe('assumir (T33)', () => {
     assert.deepEqual(assumidas.map((e) => e.dados.dono.sessao).sort(), ['SB', 'SR', 'SR']);
   });
 
+  /** O `assumir` em processo, com a `gravar` do teste no lugar da do CLI: `entre(candidato)` roda DEPOIS da conferência (`antes`) e ANTES do append, onde outra sessão pode gravar. */
+  function assumirEmProcesso(a, entre, { tsDoCandidato } = {}) {
+    const entregas = a.amb.entregas;
+    const c = { raiz: a.amb.dir, cwd: a.amb.dir, entrega: 'GM-10', dirEntrega: entregas, sessao: 'loop', sessaoDoContexto: 'SB' };
+    const gravar = (c2, _plano, tipo, dados, antes) => {
+      const lidos = diario.ler(c2.dirEntrega);
+      const candidato = { ts: tsDoCandidato ?? new Date().toISOString(), tipo, dados };
+      if (antes !== undefined) antes(candidato, diario.ler(c2.dirEntrega));
+      entre(candidato, lidos);
+      const r = diario.append(c2.dirEntrega, c2.sessao, { ts: candidato.ts, autor: 't@t', sessao: c2.sessao, agente: 'orquestrador', tipo, dados });
+      assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+      return { tipo, ...dados };
+    };
+    const deps = {
+      cwd: a.amb.dir, flags: {}, Falha: class Falha extends Error { constructor(erro, mensagem, extra = {}, rc = 1) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } },
+      gravar, gravarSemPlano: () => { throw new Error('não grava sem plano'); }, lerDiarioEstrito: (dir) => diario.ler(dir), contexto: () => c,
+      carregarPlano: () => UMA, raizDe: () => a.amb.dir, rodar: rodarProcesso, agora: Date.now, env: a.env('SB'),
+    };
+    return dono.assumir(deps, ['T1'], {});
+  }
+  const assumidas = (a) => diario.ler(a.amb.entregas).filter((e) => e.tipo === 'task.assumida');
+
+  test('assumir-releitura-na-trava: outra sessão VIVA assume entre a leitura e o append: a conferência de dentro vê a nova dona e recusa dono_vivo, sem gravar', async () => {
+    const a = montar({ plano: UMA });
+    const C = a.pai('claude-c');
+    a.amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'SX', pid: 999999, inicio: 'Mon Jan  1 00:00:00 2024', config: hashDaConta(a.conta) } }]]); // a dona morta
+    const tsFuturo = (n) => new Date(Date.now() + n).toISOString();
+    // a corrida: C (viva, com processo legível) assume depois de B ter lido a dona morta e ANTES da conferência de dentro: `conferir` roda depois dela
+    const gravar = (c2, _plano, tipo, dados, antes) => {
+      const r0 = diario.append(a.amb.entregas, 'SC', { ts: tsFuturo(5000), autor: 't@t', sessao: 'SC', agente: 'orquestrador', tipo: 'task.assumida', dados: { task: 'T1', dono: { sessao: 'SC', pid: C.pid, inicio: C.inicio, config: hashDaConta(a.conta) }, prova: 'processo_morto' } });
+      assert.ok(r0.ok && r0.gravado === 'evento', JSON.stringify(r0));
+      if (antes !== undefined) antes({ ts: tsFuturo(6000), tipo, dados }, diario.ler(c2.dirEntrega));
+      const r = diario.append(c2.dirEntrega, c2.sessao, { ts: tsFuturo(6000), autor: 't@t', sessao: c2.sessao, agente: 'orquestrador', tipo, dados });
+      return { tipo, ...dados, r };
+    };
+    const c = { raiz: a.amb.dir, cwd: a.amb.dir, entrega: 'GM-10', dirEntrega: a.amb.entregas, sessao: 'loop', sessaoDoContexto: 'SB' };
+    const deps = {
+      cwd: a.amb.dir, flags: {}, Falha: class Falha extends Error { constructor(erro, mensagem, extra = {}, rc = 1) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } },
+      gravar, gravarSemPlano: () => { throw new Error('não grava sem plano'); }, lerDiarioEstrito: (dir) => diario.ler(dir), contexto: () => c,
+      carregarPlano: () => UMA, raizDe: () => a.amb.dir, rodar: rodarProcesso, agora: Date.now, env: a.env('SB'),
+    };
+    await assert.rejects(dono.assumir(deps, ['T1'], {}), (e) => { assert.equal(e.erro, 'dono_vivo'); assert.match(e.message, /mudou antes de gravar/); return true; });
+    assert.deepEqual(assumidas(a).map((e) => e.dados.dono.sessao), ['SC'], 'só o evento da sessão viva: o desta não foi gravado');
+    assert.equal(donaDaTask(diario.ler(a.amb.entregas), 'T1').sessao, 'SC', 'a dona segue a viva');
+  });
+
+  test('dois-assumir-ts-invertido: a outra sessão grava com ts MAIOR antes do append desta (fica depois por ordem e já se deu por vencedora): esta não se dá por dona e não devolve nada', async () => {
+    const a = montar({ plano: UMA });
+    a.amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'SX', pid: 999999, inicio: 'Mon Jan  1 00:00:00 2024', config: hashDaConta(a.conta) } }]]);
+    const t1 = new Date(Date.now() + 10000).toISOString();
+    const t2 = new Date(Date.now() + 20000).toISOString();
+    const rival = { sessao: 'SR', pid: null, inicio: null, config: hashDaConta(a.conta) };
+    await assert.rejects(
+      assumirEmProcesso(a, () => {
+        const r = diario.append(a.amb.entregas, 'SR', { ts: t2, autor: 't@t', sessao: 'SR', agente: 'orquestrador', tipo: 'task.assumida', dados: { task: 'T1', dono: rival, prova: 'processo_morto' } });
+        assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+      }, { tsDoCandidato: t1 }),
+      (e) => { assert.equal(e.erro, 'dono_vivo'); assert.match(e.message, /ao mesmo tempo/); return true; });
+    assert.equal(donaDaTask(diario.ler(a.amb.entregas), 'T1').sessao, 'SR', 'a dona por ordem é a rival, a que se deu por vencedora');
+    assert.deepEqual(assumidas(a).map((e) => e.dados.dono.sessao).sort(), ['SB', 'SR'], 'nenhum evento a mais: esta não devolve a dona por cima da rival');
+  });
+
   test('dois-assumir-um-ganha: dois processos de verdade juntos: um rc 0 e o outro dono_vivo, e a dona final é a do que ganhou', async () => {
     for (let rodada = 0; rodada < 3; rodada += 1) {
       const a = montar({ plano: UMA });

@@ -249,5 +249,8 @@ export async function assumir(deps, pos, _flags) {
     }
     throw new Falha('dono_vivo', `outra sessão assumiu ${task} antes desta: a dona é ela; espere, sem tocar na task`, { task });
   }
+  // o `ts` sai ANTES da conferência e o append vem depois: outra sessão pode gravar com `ts` maior ANTES do meu append e ficar depois de mim na ordem. Ela já se deu por vencedora (leu antes de mim) e a
+  // dona por ordem (a última) é ela: eu não me dou por dona e não devolvo nada (o devolver seria por cima dela)
+  if (depois.at(-1) !== vencedora) throw new Falha('dono_vivo', `outra sessão assumiu ${task} ao mesmo tempo que esta: a dona é a última por ordem; espere, sem tocar na task`, { task });
   return { evento, task, entrega: c.entrega, dono: { sessao: dono.sessao }, prova };
 }

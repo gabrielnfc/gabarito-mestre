@@ -270,5 +270,21 @@
   "para": "para ela ficar consultável, e repita (ou declare esperar --motivo coordenacao)`",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-1-descartadas\" test/loop-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33w_assumir_sem_a_releitura_da_trava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "if (r === undefined || (r.situacao !== 'morta' && r.situacao !== 'sem_dono')) throw recusa(",
+  "para": "if (false) throw recusa(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-releitura-na-trava\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33x_ts_invertido_ganha_quem_leu_primeiro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "if (depois.at(-1) !== vencedora) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dois-assumir-ts-invertido\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
