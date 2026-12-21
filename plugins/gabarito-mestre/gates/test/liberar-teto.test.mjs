@@ -15,6 +15,11 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { randomBytes } from 'node:crypto';
+import { cpSync, rmSync } from 'node:fs';
+import * as V from '../dist/vaga.js';
 import * as diario from '../dist/diario.js';
 import { jaParou } from '../dist/pouso.js';
 import { estadoDe, ordenar, TIPOS_DE_TASK } from '../dist/loop.js';
@@ -86,8 +91,12 @@ function hook(entrada, { cwd, env = {} } = {}) {
   try { j = r.stdout.trim() === '' ? null : JSON.parse(r.stdout); } catch { /* fica null */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
 }
+// GM-27 T33 (muda asserção): a conversa que orquestra é a do dono (`S-dono`, a do hook do `/liberar`) e é a dona das tasks em voo: a dona de outra sessão viva não é solta por esta via (a confirmação do dono é a T39)
+const SESSAO_DA_DONA = 'S-dono';
+const DONA = { sessao: SESSAO_DA_DONA, pid: null, inicio: null, config: 'a'.repeat(12) };
 const loop = (dir, ...args) => {
-  const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8' });
+  // GM-27 T8 (REQ-DNO-1): `iniciar` exige a sessão da dona
+  const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: SESSAO_DA_DONA } });
   let j = null;
   try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
@@ -154,9 +163,9 @@ test('liberar-em-voo-sem-retomada-gasta-recusa (MT4-c): implementando, em_revisa
 
 // GM-23 T5 (REQ-TETO-4, S6, N4): a órfã (em voo, retomada gasta) sai por `/liberar`, ao MESMO destino da retomada, e o `proxima` real despacha o papel certo
 const ORFA = {
-  implementando: { eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador' }]], estado: 'pendente', papel: 'implementador' },
-  em_revisao: { eventos: [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'revisor' }]], estado: 'concluida', papel: 'revisor' },
-  corrigindo: { eventos: [...IMPL('T1'), REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'correcao' }]], estado: 'reprovada', papel: 'correcao' },
+  implementando: { eventos: [['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }]], estado: 'pendente', papel: 'implementador' },
+  em_revisao: { eventos: [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA }]], estado: 'concluida', papel: 'revisor' },
+  corrigindo: { eventos: [...IMPL('T1'), REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'correcao', dono: DONA }]], estado: 'reprovada', papel: 'correcao' },
 };
 const estadoDoDiario = (amb, task = 'T1') => {
   const o = ordenar(amb.eventos());
@@ -706,4 +715,211 @@ test('gabarito-loop: o teto manda o dono digitar o comando exato', () => {
   const t = lerPlugin('skills', 'gabarito-loop', 'SKILL.md');
   assert.match(t, /\/gabarito-mestre:liberar <task>/);
   assert.match(t, /só o dono libera/i);
+});
+
+// ── GM-27 T3 (REQ-SEG-1): os 5 hooks do dono recusam a sessão de vaga sem posse ───────────────────────────────────────────────────────────
+// Sessão real nunca: dona e cópia são processos node com nome `claude-*` (link para o node), com teto de vida; o hook roda como filho delas, pelo script real e com stdin.
+const SERVIDOR = `
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+const ttl = setTimeout(() => process.exit(0), 100000);
+const rl = createInterface({ input: process.stdin });
+rl.on('close', () => process.exit(0));
+rl.on('line', (l) => {
+  const req = JSON.parse(l);
+  const p = spawn(req.cmd, req.args, { env: req.env, cwd: req.cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  let out = ''; let err = '';
+  p.stdout.on('data', (d) => { out += d; });
+  p.stderr.on('data', (d) => { err += d; });
+  p.on('close', (rc) => process.stdout.write(JSON.stringify({ rid: req.rid, rc, out, err: err.slice(0, 3000) }) + '\\n'));
+  p.stdin.end(req.input ?? '');
+});
+void ttl;
+`;
+
+class Claude {
+  constructor(cen, nome) {
+    const link = join(cen.bin, nome);
+    if (!existsSync(link)) symlinkSync(process.execPath, link);
+    this.p = spawn(link, [cen.servidor], { stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH } });
+    this.pid = this.p.pid;
+    this.pendentes = new Map();
+    this.n = 0;
+    this.saiu = new Promise((ok) => this.p.on('exit', ok));
+    createInterface({ input: this.p.stdout }).on('line', (l) => { const r = JSON.parse(l); this.pendentes.get(r.rid)?.(r); this.pendentes.delete(r.rid); });
+    cen.sessoes.push(this);
+  }
+
+  exec({ args, env, input, cwd }) {
+    const rid = ++this.n;
+    return new Promise((ok, falha) => {
+      const t = setTimeout(() => falha(new Error(`sessão sem resposta: ${args.join(' ').slice(0, 120)}`)), 60000);
+      this.pendentes.set(rid, (x) => { clearTimeout(t); ok(x); });
+      this.p.stdin.write(`${JSON.stringify({ rid, cmd: process.execPath, args, env, input, cwd })}\n`);
+    });
+  }
+}
+
+const HOOKS_DO_DONO = [
+  ['responder', 'responder', 'S1:1 1'],
+  ['comando-dono', 'reabrir-entrega', 'GM-10'],
+  ['aprovar-spec', 'aprovar', ''],
+  ['emenda-dono', 'emenda', 'aprovar 3'],
+  ['liberar-teto', 'liberar', 'T1'],
+];
+
+function cenarioVaga() {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'gm27-t3-')));
+  const cen = { base, estado: join(base, 'estado'), bin: join(base, 'bin'), home: join(base, 'home'), servidor: join(base, 'servidor.mjs'), sessoes: [] };
+  for (const d of [cen.estado, cen.bin, cen.home]) mkdirSync(d, { recursive: true });
+  writeFileSync(cen.servidor, SERVIDOR);
+  cen.claude = (nome) => new Claude(cen, nome);
+  cen.env = (token) => ({
+    PATH: process.env.PATH, HOME: cen.home, TMPDIR: base, GABARITO_ESTADO_DIR: cen.estado, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+    ...(token === undefined ? {} : { GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token }),
+  });
+  cen.reservar = () => {
+    const token = randomBytes(24).toString('hex');
+    const r = V.mudarReserva('vaga-a', { GABARITO_ESTADO_DIR: cen.estado }, () => ({
+      token, nome: 'GM-99 validação', entrega: 'GM-99', em: Date.now(), prazo: Date.now() + 600000, tentativas: 1, ids: [],
+      regente: { sessao: 'regente-1', pid: process.pid, inicio: V.inicioDoProcesso(process.pid), entrega: 'GM-99', repo: cen.base, conta: cen.base },
+    }));
+    assert.equal(r.ok && r.mudou, true);
+    return token;
+  };
+  cen.dona = (token, S) => {
+    const r = V.tomarOuRenovarPosse({ env: cen.env(token), sessao: 'dona1111-aaaa', origem: 'startup', pid: S.pid });
+    assert.equal(r.posse, 'minha', JSON.stringify(r));
+  };
+  cen.limpar = async () => { for (const s of cen.sessoes) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* já saiu */ } } await Promise.all(cen.sessoes.map((s) => s.saiu)); };
+  return cen;
+}
+
+async function casoVaga(fn) {
+  const cen = cenarioVaga();
+  try { await fn(cen); } finally { await cen.limpar(); }
+}
+
+async function rodarHook(S, cen, token, [arq, comando, args], amb, { scripts = join(GATES, 'scripts') } = {}) {
+  const r = await S.exec({
+    args: [join(scripts, `${arq}.mjs`)], cwd: amb.dir, env: cen.env(token),
+    input: JSON.stringify({ session_id: 'S-dono', cwd: amb.dir, hook_event_name: 'UserPromptExpansion', command_name: `gabarito-mestre:${comando}`, command_args: args, command_source: 'plugin' }),
+  });
+  assert.equal(r.rc, 0, r.err);
+  return r.out.trim() === '' ? null : JSON.parse(r.out);
+}
+/** A cópia do `dist` carrega, mas `podeTrabalhar` lança: o que a posse não consegue ler nunca libera. */
+function quebrarPodeTrabalhar(arq) {
+  const fonte = readFileSync(arq, 'utf8');
+  const re = /export function podeTrabalhar\([^)]*\)\s*\{/;
+  assert.equal(fonte.match(re)?.length, 1, 'âncora única no dist');
+  writeFileSync(arq, fonte.replace(re, (m) => `${m}\n    throw new Error('quebrado');`));
+}
+const POSSE_NEGADA = /sessão de vaga sem posse/;
+
+test('hook-do-dono-nega-copia: nos 5 hooks, a cópia, a sessão sem posse e a posse ilegível recebem block e o diário fica com os mesmos bytes', async () => {
+  await casoVaga(async (cen) => {
+    const token = cen.reservar();
+    const D = cen.claude('claude-dona');
+    const C = cen.claude('claude-copia');
+    const amb = repo({ semear: ATE_O_TETO('T1') });
+    const antes = amb.bytes();
+    const quando = {
+      'sem posse': () => {},
+      copia: () => cen.dona(token, D),
+      'posse ilegível': () => { for (const n of readdirSync(cen.estado)) if (/\.posse\./.test(n)) writeFileSync(join(cen.estado, n), '{não é json'); },
+    };
+    for (const [nome, prepara] of Object.entries(quando)) {
+      prepara();
+      for (const h of HOOKS_DO_DONO) {
+        const j = await rodarHook(C, cen, token, h, amb);
+        assert.equal(j?.decision, 'block', `${nome}/${h[0]}: ${JSON.stringify(j)}`);
+        assert.match(String(j.reason), POSSE_NEGADA, `${nome}/${h[0]}`);
+        assert.doesNotMatch(String(j.reason), new RegExp(token), `${nome}/${h[0]}: o token nunca aparece`);
+        assert.deepEqual(amb.bytes(), antes, `${nome}/${h[0]}: diário intacto`);
+      }
+    }
+    assert.equal(donos(amb).length, 0);
+  });
+});
+
+test('hook-do-dono-na-dona-grava: a dona passa pela posse nos 5 hooks e o liberar grava 1 evento dono', async () => {
+  await casoVaga(async (cen) => {
+    const token = cen.reservar();
+    const D = cen.claude('claude-dona');
+    cen.dona(token, D);
+    const amb = repo({ semear: ATE_O_TETO('T1') });
+    for (const h of HOOKS_DO_DONO.slice(0, 4)) {
+      const j = await rodarHook(D, cen, token, h, amb);
+      assert.doesNotMatch(String(j?.reason ?? ''), POSSE_NEGADA, `${h[0]}: a dona não é recusada por posse`);
+      // a recusa que sobra (se houver) é a da regra de antes: a mesma entrada sem token dá a mesma saída
+      assert.deepEqual(j, await rodarHook(cen.claude(`claude-sem-${h[0]}`), cen, undefined, h, amb), `${h[0]}: a dona e a sessão sem token dão a mesma saída`);
+    }
+    const j = await rodarHook(D, cen, token, HOOKS_DO_DONO[4], amb);
+    assert.notEqual(j?.decision, 'block', JSON.stringify(j));
+    assert.equal(donos(amb).length, 1, 'a dona grava');
+  });
+});
+
+test('sem-token-igual: sem GABARITO_VAGA_TOKEN (ausente, vazio ou só de espaços) os 5 hooks seguem a regra de antes, mesmo com `podeTrabalhar` que lança', async () => {
+  await casoVaga(async (cen) => {
+    const S = cen.claude('claude-solta');
+    const scripts = join(cen.base, 'copia', 'scripts');
+    cpSync(join(GATES, 'scripts'), scripts, { recursive: true });
+    cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
+    cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
+    quebrarPodeTrabalhar(join(cen.base, 'copia', 'dist', 'vaga.js'));
+    for (const token of [undefined, '', '   ']) {
+      const amb = repo({ semear: ATE_O_TETO('T1') });
+      for (const h of HOOKS_DO_DONO.slice(0, 4)) {
+        const j = await rodarHook(S, cen, token, h, amb, { scripts });
+        assert.doesNotMatch(String(j?.reason ?? ''), POSSE_NEGADA, `${h[0]} (token ${JSON.stringify(token)}): sem token a posse não é consultada`);
+      }
+      const j = await rodarHook(S, cen, token, HOOKS_DO_DONO[4], amb, { scripts });
+      assert.notEqual(j?.decision, 'block', `token ${JSON.stringify(token)}: ${JSON.stringify(j)}`);
+      assert.equal(donos(amb).length, 1, `token ${JSON.stringify(token)}: o liberar grava como antes`);
+    }
+  });
+});
+
+test('vaga-que-lanca-com-token: block nos 5 hooks e nada gravado', async () => {
+  await casoVaga(async (cen) => {
+    const token = cen.reservar();
+    const S = cen.claude('claude-dona');
+    cen.dona(token, S);
+    const scripts = join(cen.base, 'copia', 'scripts');
+    cpSync(join(GATES, 'scripts'), scripts, { recursive: true });
+    cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
+    cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
+    quebrarPodeTrabalhar(join(cen.base, 'copia', 'dist', 'vaga.js'));
+    const amb = repo({ semear: ATE_O_TETO('T1') });
+    const antes = amb.bytes();
+    for (const h of HOOKS_DO_DONO) {
+      const j = await rodarHook(S, cen, token, h, amb, { scripts });
+      assert.equal(j?.decision, 'block', `${h[0]}: ${JSON.stringify(j)}`);
+      assert.match(String(j.reason), POSSE_NEGADA, h[0]);
+      assert.deepEqual(amb.bytes(), antes, `${h[0]}: diário intacto`);
+    }
+  });
+});
+
+test('vaga-que-nao-carrega-com-token: sem dist/vaga.js na cópia, os 5 hooks dão block, rc 0 e o diário com os mesmos bytes', async () => {
+  await casoVaga(async (cen) => {
+    const token = cen.reservar();
+    const S = cen.claude('claude-dona');
+    cen.dona(token, S);
+    const scripts = join(cen.base, 'copia', 'scripts');
+    cpSync(join(GATES, 'scripts'), scripts, { recursive: true });
+    cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
+    cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
+    rmSync(join(cen.base, 'copia', 'dist', 'vaga.js'));
+    const amb = repo({ semear: ATE_O_TETO('T1') });
+    const antes = amb.bytes();
+    for (const h of HOOKS_DO_DONO) {
+      const j = await rodarHook(S, cen, token, h, amb, { scripts });
+      assert.equal(j?.decision, 'block', `${h[0]}: ${JSON.stringify(j)}`);
+      assert.match(String(j.reason), POSSE_NEGADA, h[0]);
+      assert.deepEqual(amb.bytes(), antes, `${h[0]}: diário intacto`);
+    }
+  });
 });

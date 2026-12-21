@@ -1,0 +1,5 @@
+#!/bin/sh
+# GM-27 T33: o `ps` que não se lê (a CI sem permissão para a tabela): sai com rc 2 e um texto em stderr.
+# Com rc 1 e saída vazia o `lerProcesso` entenderia "morto" (vaga.ts), e não "ilegível": o rc 2 é o que prova a tabela nula.
+echo "ps: nao foi possivel ler a tabela de processos (fixture ps-ilegivel)" >&2
+exit 2

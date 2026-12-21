@@ -1,0 +1,82 @@
+[
+ {
+  "nome": "T8a_sem_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": ", dono: loopDono.donoDaSessao(c.sessaoDoContexto) };",
+  "para": " };",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8b_grava_o_caminho_da_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "config: createHash('sha256').update(pasta).digest('hex').slice(0, 12) };",
+  "para": "config: pasta };",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8c_pid_sem_inicio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "inicio: proc?.inicio ?? null, config:",
+  "para": "inicio: null, config:",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8d_autoria_vira_a_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "sessao: flags.sessao ?? 'loop', sessaoDoContexto };",
+  "para": "sessao: sessaoDoContexto ?? 'loop', sessaoDoContexto };",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8e_sem_sessao_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (c.sessaoDoContexto === undefined) throw new Falha('sessao_ausente', 'iniciar grava a dona",
+  "para": "if (false) throw new Falha('sessao_ausente', 'iniciar grava a dona",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8f_ponto_de_aviso_nao_chamado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "try { doPonto = loopDono.avisosDoIniciar(c, task, forma.papel); }",
+  "para": "try { doPonto = []; }",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8g_ilegivel_grava_pid_do_filho",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "pid: proc?.pid ?? null,",
+  "para": "pid: proc?.pid ?? process.pid,",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8h_publicada_com_a_sessao_do_ambiente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (COMANDOS_VEDADOS_EM_PUBLICADA.has(cmd)) recusarSePublicada(c);",
+  "para": "if (COMANDOS_VEDADOS_EM_PUBLICADA.has(cmd)) recusarSePublicada({ ...c, sessao: c.sessaoDoContexto ?? c.sessao });",
+  "teste": "node --experimental-strip-types --test test/loop-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8i_aviso_do_ponto_lanca_vaza",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "} catch { doPonto = ['aviso do iniciar",
+  "para": "} catch (e) { throw e; } if (false) { doPonto = ['aviso do iniciar",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8j_config_pelo_caminho_resolvido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "try { pasta = realpathSync(pasta); } catch",
+  "para": "try { pasta = resolve(pasta); } catch",
+  "teste": "node --experimental-strip-types --test test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

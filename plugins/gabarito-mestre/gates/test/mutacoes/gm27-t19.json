@@ -1,0 +1,178 @@
+[
+ {
+  "nome": "T19a1_dona_viva_nao_manda_esperar",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "if (situacao === 'viva') return 'dono_vivo';",
+  "para": "if (situacao === 'viva' && false) return 'dono_vivo';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19a2_ponte_do_mod_sem_a_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/pouso.js",
+  "de": "sessao: typeof e.sessao === 'string' && e.sessao !== '' ? e.sessao : undefined, env: process.env });",
+  "para": "sessao: undefined, env: process.env });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19a3_painel_sem_as_donas",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "if (entrada.donos === undefined) return {};",
+  "para": "return {};",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19a4_stop_cobra_a_sessao_auxiliar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(",
+  "para": "if (false) return avisoSoAlheia(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona|fumaca-gm27-auxiliar\" test/costura-camadas.test.mjs test/fumaca-gm27.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19a5_sem_dono_vira_dona_viva",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "if (dona === null) return { situacao: 'sem_dono' };",
+  "para": "if (dona === null) return { situacao: 'viva' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19a6_assumir_grava_sempre_a_prova_sem_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "const prova = l.situacao === 'morta' ? 'processo_morto' : 'sem_dono';",
+  "para": "const prova = 'sem_dono';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"fumaca-gm27-assumir\" test/fumaca-gm27.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19b1_mutar_de_todo_papel",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (sub === 'mutar') return papel === 'revisor';",
+  "para": "if (sub === 'mutar') return true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-no-comando\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19b2_mutacoes_de_fora_da_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (sub === 'mutacoes') return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0]);",
+  "para": "if (sub === 'mutacoes') return papel === 'implementador';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-no-comando\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19b3_cli_nao_aceita_o_de_do_mutacoes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "mutacoes: { pos: 1, flags: ['entrega', 'sessao', 'de'] },",
+  "para": "mutacoes: { pos: 1, flags: ['entrega', 'sessao'] },",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-no-comando\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19b4_assumir_liberado_a_subagent",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (sub === 'aprendizados') return",
+  "para": "if (sub === 'aprendizados' || sub === 'assumir') return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-no-comando\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19c1_assumida_conta_como_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "'aprendizado', 'aprendizado.nada'];",
+  "para": "'aprendizado', 'aprendizado.nada', 'task.assumida'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"diario-novo-estado-igual\" test/fumaca-gm27.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19c2_espera_encerrada_conta_como_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "'aprendizado', 'aprendizado.nada'];",
+  "para": "'aprendizado', 'aprendizado.nada', 'espera.encerrada'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"diario-novo-estado-igual\" test/fumaca-gm27.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19d1_esperar_deixa_de_ser_modulo_vazio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "return vazio(deps, 'esperar');",
+  "para": "return {};",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"modulos-da-2-8-0-preenchidos\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19d2_recurso_volta_a_ser_modulo_vazio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+  "de": "export async function recurso(deps, pos, _flags) {",
+  "para": "export async function recurso(deps, pos, _flags) {\n  throw new deps.Falha('nao_implementado', 'ainda nao', {}, 1);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"modulos-da-2-8-0-preenchidos\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19e1_gate_nao_restaura_o_recurso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "if (!restaurar) return;",
+  "para": "return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"fumaca-gm27-integra-e-restaura\" test/fumaca-gm27.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19f1_skill_volta_a_ensinar_o_esperar",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "sem ela, espere a dona ou peça ao dono.",
+  "para": "sem ela, `esperar --motivo coordenacao`.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-diz-a-saida-da-recusa|texto-da-2-8-0\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19f2_anexo_volta_a_anunciar_o_liberar_da_dona_ilegivel",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "Volte à sessão dela (`--resume`), ou peça ao dono.",
+  "para": "Volte à sessão dela (`--resume`), ou o dono confirma com `/gabarito-mestre:liberar <task>`: dona_ilegivel.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"anexo-dona-ilegivel-pid-nulo|texto-da-2-8-0|skill-diz-a-saida-da-recusa\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19f3_changelog_nao_diz_que_o_resto_e_da_2_8_1",
+  "arquivo": "CHANGELOG.md",
+  "de": "o resto da lista chegam na 2.8.1.",
+  "para": "o resto da lista já está nesta versão.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-0\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19f4_readme_manda_rodar_o_mutar",
+  "arquivo": "README.md",
+  "de": "Detalhe e limites: `CHANGELOG.md` [2.8.0].",
+  "para": "Rode `node scripts/loop.mjs mutar T1` para mutar.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-0\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19g1_versao_volta_a_2_7_2",
+  "arquivo": "plugins/gabarito-mestre/gates/package.json",
+  "de": "\"version\": \"2.8.0\"",
+  "para": "\"version\": \"2.7.2\"",
+  "teste": "node --experimental-strip-types --test test/package.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19h1_dona_ilegivel_volta_a_oferecer_o_liberar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "só a própria dona a tira daí: volte à sessão dela (\\`--resume\\`); se não souber qual é, peça ao dono que a retome",
+  "para": "ninguém a solta aqui; volte à sessão dela (\\`--resume\\`), ou o dono, e só ele, confirma que ela acabou com /gabarito-mestre:liberar ${task}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-dona-ilegivel-recusa\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19g2_plugin_json_em_outra_versao",
+  "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+  "de": "\"version\": \"2.8.0\"",
+  "para": "\"version\": \"2.8.1\"",
+  "teste": "node --experimental-strip-types --test test/package.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

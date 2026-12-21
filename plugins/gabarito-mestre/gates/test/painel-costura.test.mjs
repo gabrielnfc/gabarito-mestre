@@ -15,7 +15,7 @@ import { join, dirname } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as diario from '../dist/diario.js';
-import { renderPainel } from '../dist/painel.js';
+import { acaoDoLoopDoPainel, renderPainel } from '../dist/painel.js';
 import {
   caminhoDoTranscript, chaveMod, classeDaFalha, comandoParaPrompt, faixaCortada, faixaDe, inserirComTeto, interpretarSaida, linhasDaPane, montarPedido, PACOTES_FABRICA,
   prefsValidas, PREFS_PADRAO, TETO_TRANSCRIPTS, textoDaFalha, textoDoAviso, umaLinha, USO_GABARITO,
@@ -690,4 +690,64 @@ describe('costura T18: CLI real em toda fase', { timeout: 180_000 }, () => {
     assert.deepEqual([depois.trilha.marcas[5], depois.trilha.progresso, depois.fontesFalhas], ['●', 'pedido de revisão #7 aberto', []]);
     assert.match(rodar(repo, 'texto'), /revisar e aceitar o pedido de revisão #7/);
   });
+});
+
+// ─── GM-27 T35 (P9): o painel e o `proxima` leem a mesma dona no mesmo diário, pelos dois CLIs reais ───
+describe('T35: painel-igual-ao-proxima (CLI real do painel e do loop, o mesmo diário)', () => {
+  const DONA = { sessao: 'sA', pid: null, inicio: null, config: '0123456789ab' };
+  const montar = (dono) => {
+    const base = novoTmp('painel dona costura ');
+    const repo = join(base, 'repo');
+    mkdirSync(repo);
+    g(repo, 'init', '-q', '-b', 'feat/GM-12-costura');
+    g(repo, 'config', 'user.email', 't@t'); g(repo, 'config', 'user.name', 't'); g(repo, 'config', 'commit.gpgsign', 'false');
+    writeFileSync(join(repo, 'README.md'), 'x\n');
+    g(repo, 'add', '-A');
+    g(repo, 'commit', '-q', '-m', 'chore: base');
+    const dir = join(repo, '.harness', 'entregas', 'GM-12');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'plano.json'), JSON.stringify({ entrega: 'GM-12', tasks: [{ id: 'T1', titulo: 'Primeira', deps: [], arquivos: ['src/t1.txt'] }] }));
+    let seq = 0;
+    for (const [tipo, dados] of [['task.iniciada', { task: 'T1', papel: 'implementador', ...(dono === null ? {} : { dono }) }], ['task.reaberta', { task: 'T1', origem: 'retomada' }],
+      ['task.iniciada', { task: 'T1', papel: 'implementador', ...(dono === null ? {} : { dono }) }]]) {
+      seq += 1;
+      const r = diario.append(dir, 'loop', { ts: new Date(Date.UTC(2026, 10, 9, 12, 0, seq)).toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados });
+      assert.ok(r.ok, `preparo: ${tipo}: ${JSON.stringify(r)}`);
+    }
+    return repo;
+  };
+  const proxima = (repo, sessao) => {
+    const r = spawnSync(process.execPath, [LOOP, 'proxima', '--sessao', sessao], { cwd: repo, encoding: 'utf8', timeout: 60_000 });
+    return JSON.parse(r.stdout.split('\n').filter(Boolean)[0]);
+  };
+  const painel = (repo, sessao) => {
+    const r = spawnSync(process.execPath, [CLI, 'estado', '--sessao', sessao], { cwd: repo, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout.split('\n').filter(Boolean)[0]);
+  };
+  const casos = [
+    ['dona viva (outra sessão)', DONA, 'sB', { tipo: 'esperar', motivo: 'dono_vivo' }, false],
+    ['dona minha, retomada gasta', DONA, 'sA', { tipo: 'parar', motivo: 'nao_conseguiu' }, true],
+    ['sem dono no evento', null, 'sB', { tipo: 'assumir' }, false],
+  ];
+  for (const [nome, dono, sessao, acao, travado] of casos) {
+    test(`painel-igual-ao-proxima: ${nome}`, () => {
+      const repo = montar(dono);
+      const p = proxima(repo, sessao);
+      const a = p.acao ?? p;
+      for (const [k, v] of Object.entries(acao)) assert.equal(a[k], v, `${k} de ${JSON.stringify(p)}`);
+      const e = painel(repo, sessao);
+      assert.equal(JSON.stringify(e.estado).includes('parado há'), travado, JSON.stringify(e.estado.depende));
+      // a ação do loop que o painel vê (a do dist, o que o CLI importa) é a do `proxima`: mesmo tipo e mesmo motivo, no mesmo diário
+      const lido = diario.lerEstrito(join(repo, '.harness', 'entregas', 'GM-12'));
+      assert.equal(lido.ok, true);
+      const plano = JSON.parse(readFileSync(join(repo, '.harness', 'entregas', 'GM-12', 'plano.json'), 'utf8'));
+      const donos = { T1: { 'dona viva (outra sessão)': 'viva', 'dona minha, retomada gasta': 'minha', 'sem dono no evento': 'sem_dono' }[nome] };
+      const vista = acaoDoLoopDoPainel(plano, lido.eventos, { donos, agoraMs: Date.now() }, false);
+      assert.equal(vista.tipo, a.tipo, `${nome}: o tipo`);
+      assert.equal(vista.motivo, a.motivo, `${nome}: o motivo`);
+      // o painel trava se e só se o `proxima` manda parar
+      assert.equal(JSON.stringify(e.estado).includes('parado há'), a.tipo === 'parar');
+    });
+  }
 });

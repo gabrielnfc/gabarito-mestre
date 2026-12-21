@@ -597,8 +597,56 @@ function fetchSeguro(resto          )          {
   }
   return pos.every((p, i) => (i === 0 ? FETCH_REMOTO.test(p) : FETCH_BRANCH.test(p) && !p.startsWith('refs/')));
 }
+// GM-27 T2 (REQ-SEG-1, REQ-GRD-1, r3): dois silêncios, duas regras.
+// FETCH SIMPLES (orquestrador; decisão do dono, 2026-11-12, README.md:229): vale com o comando INTEIRO na gramática fechada de `reconhecer` (T1) e nada mais;
+// `git fetch origin && npm test`, `&& node x.mjs`, `&& gh pr checks` e `| sort` seguem calados, como na base. Custo declarado: forma que a gramática não lê
+// (`$?`, `"$PWD"`, `@{u}`, chaves, `&`, `#`, comando acima do teto…) pergunta.
+// LEITURA DE REMOTO: além da gramática, todo OUTRO segmento do comando é um leitor da lista ou um `git` de subcomando de lista fechada (leitores sem execução,
+// `fetch` simples, `remote` de leitura) com o subcomando como 1º argumento (nenhuma opção global antes: `-c`, `-C`, `-p`…) e sem flag que execute ou grave.
+// Nenhum executor (`xargs`, `sh`, `env`, `nice`, `timeout`, `find`, `sed`, `awk`; `git rebase -x`, `bisect run`, `submodule foreach`, alias `!`) leva o `git`
+// ao que ele não leria. O leitor vale pelo nome nu ou em /bin e /usr/bin: `./cat` e `/tmp/x/tail` perguntam.
+const LEITORES_AO_LADO = new Set(['cd', 'echo', 'printf', 'cat', 'head', 'tail', 'grep', 'wc', 'uniq', 'cut', 'tr', 'ls', 'pwd', 'true', 'false', 'date', 'sleep']);
+const GIT_LEITORES_AO_LADO = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'merge-base', 'ls-files', 'ls-tree', 'cat-file', 'rev-list', 'show-ref', 'for-each-ref', 'describe', 'diff-tree', 'shortlog', 'name-rev']);
+// Flags que executam ou gravam nos leitores acima. O git aceita abreviação de opção longa (`--ext-d`, `--textc`): vale o prefixo de 3 ou mais letras.
+const GIT_FLAGS_QUE_EXECUTAM = ['--output', '--ext-diff', '--textconv', '--open-files-in-pager', '--exec', '--upload-pack', '--receive-pack', '--git-dir', '--work-tree'];
+function flagQueExecuta(a        )          {
+  if (/^-O/.test(a)) return true;
+  if (!a.startsWith('--')) return false;
+  const nome = a.split('=')[0];
+  return nome.length >= 3 && GIT_FLAGS_QUE_EXECUTAM.some((f) => f.startsWith(nome));
+}
+function nomeAoLado(nome        )                {
+  const i = nome.lastIndexOf('/');
+  if (i < 0) return nome;
+  const dir = nome.slice(0, i);
+  return dir === '/bin' || dir === '/usr/bin' ? nome.slice(i + 1) : null;
+}
+function ladoSoLe(segs        )          {
+  return segs.every((x) => {
+    const nome = nomeAoLado(x.nome);
+    if (nome === null) return false;
+    if (nome !== 'git') return LEITORES_AO_LADO.has(nome);
+    const sub = x.args[0];
+    const resto = x.args.slice(1);
+    if (sub === 'remote') return remotoLeitura(resto);
+    if (sub === 'fetch') return fetchSeguro(resto);
+    return sub !== undefined && GIT_LEITORES_AO_LADO.has(sub) && !resto.some(flagQueExecuta);
+  });
+}
+// GM-27 T2 (REQ-GRD-1): `git remote` só lê em 3 formas exatas: sem resto, `-v`/`--verbose`, ou `get-url [--all|--push] <nome>` (nome simples de remoto).
+// Qualquer outro subcomando (add, set-url, remove, rename, set-head, prune, show, update…) ou flag segue pedindo.
+function remotoLeitura(resto          )          {
+  if (resto.length === 0) return true;
+  if (resto.length === 1) return resto[0] === '-v' || resto[0] === '--verbose';
+  if (resto[0] !== 'get-url') return false;
+  const args = resto.slice(1);
+  const flags = args.filter((a) => a.startsWith('-'));
+  const nomes = args.filter((a) => !a.startsWith('-'));
+  return flags.length <= 1 && flags.every((a) => a === '--all' || a === '--push') && nomes.length === 1 && FETCH_REMOTO.test(nomes[0]);
+}
 // Leitura por forma (T24): `worktree` só com `list` em 1º; `hash-object` sem `-…w` e sem `--stdin-*` (o git abrevia, `--stdin-p` vale).
 function gitLeituraPorForma(sub        , resto          )          {
+  if (sub === 'remote') return remotoLeitura(resto);
   if (sub === 'worktree') return resto[0] === 'list';
   if (sub === 'hash-object') return !resto.some((a) => /^-[^-]*w|^--stdin-/.test(a));
   return false;
@@ -771,7 +819,11 @@ function leitorSimples(s          )          {
  * Procura o anel em todos os segmentos. Segredo vence integridade; dentro do mesmo anel vale o primeiro achado.
  * Retorna `null` se nenhum segmento toca um caminho de anel. `cwd` é o diretório da chamada; `cd` muda o corrente.
  */
-export function anelDeBash(segmentos            , contexto          , cwd                , subagent = true, estado                         )                    {
+export function anelDeBash(segmentos            , contexto          , cwd                , subagent = true, estado                         , comando         )                    {
+  // Sem o texto do comando não há como conferir a gramática: nenhuma forma nova deixa de perguntar.
+  const segsG = comando === undefined ? null : reconhecer(comando);
+  const gramatica = segsG !== null;
+  const ladoLeitor = segsG !== null && ladoSoLe(segsG);
   let integridade                    = null;
   let atual                = cwd ?? null;
   // `cd a;` em cadeia faz o caminho crescer e cada `resolve` custar o tamanho dele: acima do limite, para de seguir o `cd`.
@@ -818,11 +870,17 @@ export function anelDeBash(segmentos            , contexto          , cwd       
       const aliasShell = g.configs.some((c) => /^alias\.[^=]*=\s*!/i.test(c));
       const rebaseExec = g.sub === 'rebase' && g.resto.some((a) => /^--exec(=|$)|^-[a-zA-Z]*x/.test(a));
       if ((aliasShell || rebaseExec) && (MARCA_REFS.test(s.cru) || MARCA_INTERRUPTOR.test(s.cru) || (subagent && aliasShell))) integridade ??= { anel: 'integridade', alvo: 'refs/remotes', escrita: true };
+      // Forma que deixa de perguntar por leitura nova só vale dentro da gramática fechada (`reconhecer` lê o comando inteiro). O fetch simples exige só ela e que
+      // nenhuma opção global de caminho (`-C`) venha antes, como na base. A leitura de remoto exige também `ladoSoLe` (todo outro segmento é leitor ou `git` de
+      // lista fechada, cada um com o subcomando como 1º argumento: `-c`, `-p`, `--git-dir` antes de `remote` perguntam, e o segmento atual é um desses). Sem lista de cortes
+      // do lexer. `worktree list` e `hash-object` (T24) seguem como antes.
+      const lido = ladoLeitor;
+      const fetchLido = gramatica && g.dirs.length === 0 && g.sub === 'fetch' && fetchSeguro(g.resto);
       if (g.sub === 'push') {
         if (!(subagent ? pushPermitido(g.resto) : pushSemRefsRemotes(g.resto))) integridade ??= { anel: 'integridade', alvo: 'refs/remotes', escrita: true };
       } else if (g.resto.some((a) => GIT_OUTPUT.test(a))) {
         integridade ??= { anel: 'integridade', alvo: '.git', escrita: true };
-      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !gitLeituraPorForma(g.sub, g.resto) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !(g.sub === 'fetch' && g.dirs.length === 0 && fetchSeguro(g.resto))) {
+      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !(gitLeituraPorForma(g.sub, g.resto) && (lido || g.sub !== 'remote')) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !fetchLido && !(lido && g.sub === 'remote' && remotoLeitura(g.resto))) {
         const alvo = g.sub === 'remote' || g.sub === 'config' ? '.git/config' : g.sub === 'fetch' || g.sub === 'pull' || g.sub === 'update-ref' || g.sub === 'symbolic-ref' ? 'refs/remotes' : '.git';
         integridade ??= { anel: 'integridade', alvo, escrita: true };
       }
@@ -888,4 +946,185 @@ export function anelDeBash(segmentos            , contexto          , cwd       
     for (const p of leituras) if (anelDeCaminho(p, contexto, atual) === 'segredo') return { anel: 'segredo', alvo: p, escrita: false };
   }
   return integridade;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Gramática fechada de comando (GM-27 T1, REQ-SEG-1): o que está fora dela nasce negado, em vez de a guarda interpretar shell.
+
+                                                          
+                                                                                                           
+                    
+                                                                       
+              
+                                                       
+               
+                                                            
+                 
+                   
+                                              
+                      
+                                        
+            
+  
+
+const NU_RE = /[A-Za-z0-9_./:@+,=-]/;
+const ALNUM_RE = /[A-Za-z0-9]/;
+const ATRIB_RE = /^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:@+,=-]*$/;
+
+/**
+ * Reconhece o comando inteiro na gramática da guarda, ou devolve `null` (fora dela). Gramática (decisão da Sombra, GM-27 T1):
+ *   comando  = segmento { sep segmento } [ ';' ], com quebras de linha sobrando no começo e no fim; sep = `&&` `||` `;` `|` ou quebra(s) de linha
+ *   segmento = nome { branco palavra } { branco redir }, ou atribuição `NOME=valor` nua, sozinha
+ *   palavra  = trechos colados: nu (`[A-Za-z0-9_./:@+,=-]`, `~` só depois de letra ou número, nunca começando por `=`), aspas simples, ou aspas duplas
+ *              sem `$`, crase nem barra invertida que escape (`"`, `$`, crase, `\`, quebra)
+ *   redir    = (`>` `>>` `1>` `1>>` `2>` `2>>`) palavra, ou `2>&1`, `1>&2`, `>&2`; só no fim do segmento, com branco antes
+ * Fora dela, negado: `$` fora de aspas simples, crase, parênteses, chaves, colchetes, `*` `?`, `#` `!` nus, barra invertida nua, `<`, heredoc, `&` de segundo plano,
+ * `|&`, `&>`, `>& arquivo`, `>|`, redirecionamento antes ou no meio dos argumentos, quebra logo depois de `&&` `||` `|`, segmento vazio, aspas abertas,
+ * caractere fora do ASCII fora das aspas, comando acima do teto. Nunca lança.
+ */
+export function reconhecer(src        )                {
+  if (src.length > TETO_COMANDO) return null;
+  const n = src.length;
+  let i = 0;
+  const branco = (c                    )          => c === ' ' || c === '\t';
+  const pulaBrancos = ()       => {
+    while (i < n && branco(src[i])) i++;
+  };
+  const pulaTudo = ()       => {
+    while (i < n && (branco(src[i]) || src[i] === '\n')) i++;
+  };
+
+  /** Uma palavra; `null` se começar por algo fora da gramática ou não houver palavra. `nu` = sem nenhuma aspa. */
+  const palavra = ()                                    => {
+    let v = '';
+    let nu = true;
+    const ini = i;
+    while (i < n) {
+      const c = src[i];
+      if (NU_RE.test(c)) {
+        if (c === '=' && i === ini) return null;
+        v += c;
+        i++;
+      } else if (c === '~') {
+        if (i === ini || !ALNUM_RE.test(src[i - 1])) return null;
+        v += c;
+        i++;
+      } else if (c === "'") {
+        const f = src.indexOf("'", i + 1);
+        if (f < 0) return null;
+        v += src.slice(i + 1, f);
+        nu = false;
+        i = f + 1;
+      } else if (c === '"') {
+        nu = false;
+        i++;
+        for (;;) {
+          if (i >= n) return null;
+          const d = src[i];
+          if (d === '"') {
+            i++;
+            break;
+          }
+          if (d === '$' || d === '`') return null;
+          if (d === '\\') {
+            const e = src[i + 1];
+            if (e === '"' || e === '$' || e === '`' || e === '\\' || e === '\n') return null;
+            v += d + e;
+            i += 2;
+          } else {
+            v += d;
+            i++;
+          }
+        }
+      } else if (branco(c) || c === '\n' || c === ';' || c === '&' || c === '|' || c === '>') {
+        break;
+      } else {
+        return null;
+      }
+    }
+    return i === ini ? null : { v, nu };
+  };
+
+  const segs         = [];
+  pulaTudo();
+  if (i >= n) return null;
+  for (;;) {
+    const ini = i;
+    const w = palavra();
+    if (w === null || !w.nu) return null;
+    const seg       = { cru: '', nome: w.v, args: [], redirs: [], atribuicao: false, sep: 'fim' };
+    let emRedir = false;
+    for (;;) {
+      pulaBrancos();
+      const c = src[i];
+      if (i >= n || c === '\n' || c === ';' || c === '&' || c === '|') break;
+      // `>` e `1>`/`2>` só com branco antes (a palavra anterior não pode colar o `>`)
+      const ant = src[i - 1];
+      const dig = (c === '1' || c === '2') && src[i + 1] === '>';
+      if (c === '>' || dig) {
+        if (!branco(ant)) return null;
+        emRedir = true;
+        const dup = /^(?:2>&1|1>&2|>&2)/.exec(src.slice(i));
+        if (dup) {
+          seg.redirs.push({ op: dup[0], alvo: null });
+          i += dup[0].length;
+          continue;
+        }
+        let k = i + (dig ? 1 : 0);
+        const op = src[k + 1] === '>' ? '>>' : '>';
+        k += op.length;
+        i = k;
+        pulaBrancos();
+        const alvo = palavra();
+        if (alvo === null) return null;
+        seg.redirs.push({ op: (dig ? c : '') + op, alvo: alvo.v });
+        continue;
+      }
+      if (emRedir) return null;
+      const a = palavra();
+      if (a === null) return null;
+      seg.args.push(a.v);
+    }
+    seg.cru = src.slice(ini, i).trim();
+    seg.atribuicao = seg.args.length === 0 && seg.redirs.length === 0 && ATRIB_RE.test(seg.nome);
+    segs.push(seg);
+    // separador
+    const c = src[i];
+    if (i >= n) {
+      seg.sep = 'fim';
+      break;
+    }
+    if (c === '&') {
+      if (src[i + 1] !== '&') return null;
+      seg.sep = '&&';
+      i += 2;
+    } else if (c === '|') {
+      if (src[i + 1] === '|') {
+        seg.sep = '||';
+        i += 2;
+      } else {
+        seg.sep = '|';
+        i++;
+      }
+    } else if (c === ';') {
+      seg.sep = ';';
+      i++;
+      pulaTudo();
+      if (i >= n) {
+        seg.sep = 'fim';
+        break;
+      }
+      continue;
+    } else {
+      seg.sep = '\n';
+      pulaTudo();
+      if (i >= n) {
+        seg.sep = 'fim';
+        break;
+      }
+      continue;
+    }
+    pulaBrancos(); // depois de `&&`, `||` e `|` a quebra de linha não vale: a próxima palavra falha em `\n` e no fim
+  }
+  return segs;
 }

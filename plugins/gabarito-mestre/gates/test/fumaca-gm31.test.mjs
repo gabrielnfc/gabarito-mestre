@@ -76,6 +76,7 @@ test('diario-novo-estado-igual: o diário da fumaça, com e sem os tipos novos, 
   assert.deepEqual(r.tipos, [...TIPOS_NOVOS].sort(), 'o diário reunido tem os 12, cada um ao menos uma vez');
   assert.equal(r.antigos, 50, 'TIPOS_EVENTO tem os 50 da 2.7.1 e os 12 desta lista: tipo novo sem caso derruba este teste');
   assert.ok(r.nEventos[1] - r.nEventos[0] === 12 && r.nEventos[0] > 0, `só os tipos novos diferem: ${r.nEventos}`);
+  assert.equal(r.todos2_8_0, true, 'os 7 tipos da 2.8.0 estão em TIPOS_EVENTO e fora da conta dos 50');
   assert.equal(r.comOsNovos, r.semOsNovos);
   assert.match(r.semOsNovos, /"T3",\{"estado":"pendente"/);
   assert.match(r.semOsNovos, /"T1",\{"estado":"integrada"/);

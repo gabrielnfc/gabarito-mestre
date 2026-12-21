@@ -13,15 +13,16 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, closeSync, lstatSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
+import { lerConta } from '../lib/agentes.mjs';
 import { dirConfigClaude, ehConfigPadrao } from '../lib/config-claude.mjs';
 import { dirEntrega, recusaCanario } from '../dist/diario.js';
 import { APELIDO_RE } from '../dist/formas.js';
 import { tasksEmVoo } from '../dist/pouso.js';
 import {
   ABERTURAS_POR_HORA, TENTATIVAS_MAX, apelidosRegistrados, arqAberturas, arqPosse, arqRegistro, arqSettings, criarExclusivo, dirDeEstado, esperarMorte, estadoDaVaga,
-  garantirPasta, idsAnteriores, identidade, inicioDoProcesso, lerArquivo, lerPosseDoToken, lerReserva, mudarReserva, ocupada, podeTrabalhar, processoDaSessao, processoMorto, semVaga,
+  garantirPasta, idsAnteriores, identidade, inicioDoProcesso, lerArquivo, lerPosseDoToken, lerReserva, mudarReserva, ocupada, podeTrabalhar, processoDaSessao, processoMorto, semVaga, tabelaDeProcessos,
 } from '../dist/vaga.js';
 
 const ENTREGA_RE = /^[A-Z]+-\d+$/;
@@ -118,18 +119,45 @@ function lerRegistro(deps, dir, apelido) {
   return r;
 }
 
-/** Uma só consulta: `claude agents --json --all`, a única leitura do módulo. Viva = tem `pid`. Ilegível lança. */
-async function listarSessoes(deps, reg) {
+/**
+ * Uma só consulta por conta: `lerConta` de `lib/agentes.mjs`, a única leitura de `claude agents --json --all`. Viva = tem `pid`. Ilegível lança.
+ * Por padrão devolve só as entradas com `id` (quem abre, fecha ou nomeia precisa dele); `{ todas: true }` devolve também as de terminal, sem `id`.
+ */
+async function listarSessoes(deps, reg, { todas = false } = {}) {
   const env = reg === undefined ? semVaga(deps.env) : envDoFilho(deps, reg);
-  const r = await deps.rodar('claude', ['agents', '--json', '--all'], { cwd: reg === undefined ? deps.c.raiz : reg.raiz, env });
-  if (r.rc !== 0) throw new deps.Falha('agents_ilegivel', 'não consegui ler a lista de sessões (claude agents): nada foi feito');
-  let lista;
-  try { lista = JSON.parse(r.stdout); } catch { lista = null; }
-  if (!Array.isArray(lista)) throw new deps.Falha('agents_ilegivel', 'a lista de sessões (claude agents) veio ilegível: nada foi feito');
-  return lista.filter((e) => e !== null && typeof e === 'object' && typeof e.id === 'string').map((e) => ({
-    id: e.id, name: typeof e.name === 'string' ? e.name : '', cwd: typeof e.cwd === 'string' ? e.cwd : '', state: typeof e.state === 'string' ? e.state : '',
-    ...(Number.isInteger(e.pid) && e.pid > 0 ? { pid: e.pid } : {}), ...(typeof e.sessionId === 'string' ? { sessionId: e.sessionId } : {}),
-  }));
+  const l = await lerConta({ rodar: deps.rodar, conta: reg === undefined ? dirConfigClaude(deps.env).dir : reg.conta, cwd: reg === undefined ? deps.c.raiz : reg.raiz, env });
+  if (!l.ok) throw new deps.Falha('agents_ilegivel', l.motivo === 'rc' ? 'não consegui ler a lista de sessões (claude agents): nada foi feito' : 'a lista de sessões (claude agents) veio ilegível: nada foi feito');
+  return todas ? l.sessoes : l.sessoes.filter((e) => typeof e.id === 'string');
+}
+
+/**
+ * As contas que a leitura de sessões consulta: a da sessão e a de cada vaga registrada, sem repetir (pelo caminho real).
+ * `{ contas, ilegiveis }`: vaga registrada que não se lê (arquivo torto, sem `conta` ou `raiz` em caminho absoluto) e pasta de estado que não se lista
+ * entram em `ilegiveis` (`{ apelido, motivo }`), nunca somem: com `ilegiveis` não vazio a lista de contas NÃO está completa, e quem exige "toda conta conhecida foi lida" recusa.
+ * Pasta de estado que não existe é lista vazia de vagas (não há vaga registrada), não ilegível.
+ */
+export function contasConhecidas(deps) {
+  const vistas = new Set();
+  const contas = [];
+  const ilegiveis = [];
+  const poe = (conta, raiz) => {
+    const k = real(conta);
+    if (vistas.has(k)) return;
+    vistas.add(k);
+    contas.push({ conta, raiz });
+  };
+  poe(dirConfigClaude(deps.env).dir, deps.c.raiz);
+  let dir;
+  try { dir = dirDeEstado(deps.env); } catch { return { contas, ilegiveis: [{ apelido: null, motivo: 'pasta' }] }; }
+  try { readdirSync(dir); } catch (e) { return { contas, ilegiveis: e?.code === 'ENOENT' ? [] : [{ apelido: null, motivo: 'pasta' }] }; }
+  for (const apelido of apelidosRegistrados(dir)) {
+    const l = lerArquivo(arqRegistro(dir, apelido));
+    const v = l.ok ? l.valor : null;
+    const ok = v !== null && typeof v === 'object' && typeof v.conta === 'string' && v.conta.startsWith('/') && typeof v.raiz === 'string' && v.raiz.startsWith('/');
+    if (ok) poe(v.conta, v.raiz);
+    else ilegiveis.push({ apelido, motivo: 'registro' });
+  }
+  return { contas, ilegiveis };
 }
 
 /**
@@ -204,13 +232,14 @@ async function listar(deps) {
   if (apelidos.length > 0) {
     try { agentes = await listarSessoes(deps); } catch (e) { aviso = e?.mensagem ?? e?.message ?? 'lista de sessões ilegível'; }
   }
+  const tabela = apelidos.length > 0 ? tabelaDeProcessos() : null; // 1 `ps` para todas as donas
   const vagas = apelidos.map((apelido) => {
     const l = lerArquivo(arqRegistro(dir, apelido));
     const reg = l.ok ? l.valor : null;
     const v = lerReserva(dir, apelido);
     const r = v !== null && v !== 'ilegivel' && ocupada(v.reserva) ? v.reserva : null;
     return {
-      apelido, estado: agentes === null ? 'desconhecido' : estadoDaVaga(apelido, agentes, { env: deps.env, agora: deps.agora() }),
+      apelido, estado: agentes === null ? 'desconhecido' : estadoDaVaga(apelido, agentes, { env: deps.env, agora: deps.agora(), tabela }),
       recursos: Array.isArray(reg?.recursos) ? reg.recursos : [], mcp: typeof reg?.mcp === 'string',
       ...(r === null ? {} : { nome: r.nome, entrega: r.entrega, tentativas: r.tentativas }),
     };
@@ -337,13 +366,15 @@ async function abrir(deps, apelido, flags) {
   if (real(conta) !== real(reg.conta)) throw new Falha('vaga_outra_conta', 'a vaga é de outra conta do Claude: nesta versão a vaga é sempre da conta da regente');
   conferirPermissoes(deps, reg);
   conferirMcp(deps, reg);
-  const agentes = await listarSessoes(deps, reg);
+  const todasAsSessoes = await listarSessoes(deps, reg, { todas: true });
+  const agentes = todasAsSessoes.filter((a) => typeof a.id === 'string'); // abrir, nome e cópias pedem `id`; só o processo da regente enxerga a sessão de terminal
   const sessaoRegente = env.CLAUDE_CODE_SESSION_ID;
   if (typeof sessaoRegente !== 'string' || !SESSAO_RE.test(sessaoRegente)) throw new Falha('sessao_ausente', 'a regente é a sessão do ambiente (CLAUDE_CODE_SESSION_ID) e ela não está definida');
-  let proc = processoDaSessao(env);
+  const tabela = tabelaDeProcessos();
+  let proc = processoDaSessao(env, tabela);
   if (proc === null) {
-    const dela = agentes.find((a) => a.sessionId === sessaoRegente && viva(a));
-    const inicio = dela === undefined ? null : inicioDoProcesso(dela.pid);
+    const dela = todasAsSessoes.find((a) => a.sessionId === sessaoRegente && viva(a));
+    const inicio = dela === undefined ? null : inicioDoProcesso(dela.pid, tabela);
     proc = dela !== undefined && inicio !== null ? { pid: dela.pid, inicio } : null;
   }
   if (proc === null) throw new Falha('regente_sem_processo', 'não achei o processo da regente (nem pelo ambiente, nem em claude agents): a vaga não abre sem saber quem é a dona dela');
@@ -544,10 +575,11 @@ async function fechar(deps, apelido) {
   }
 
   const processos = [];
+  const tabelaDosProcessos = tabelaDeProcessos();
   if (posse !== null) processos.push({ pid: posse.pid, inicio: posse.inicio });
   for (const e of entradas.filter(viva)) {
     if (posse !== null && e.pid === posse.pid) continue;
-    const inicio = inicioDoProcesso(e.pid);
+    const inicio = inicioDoProcesso(e.pid, tabelaDosProcessos);
     if (inicio === null) throw new Falha('sessao_ainda_viva', 'não deu para ler o processo da sessão: a vaga segue ocupada; repetir o comando é seguro');
     processos.push({ pid: e.pid, inicio });
   }
@@ -583,7 +615,7 @@ async function assumir(deps, apelido) {
   const proc = processoDaSessao(env);
   if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao) || proc === null) throw new Falha('regente_sem_processo', 'não achei a sessão e o processo de quem pede: nada foi assumido');
   const atual = { sessao, pid: proc.pid, inicio: proc.inicio, entrega: c.entrega, repo: real(c.raiz), conta: dirConfigClaude(env).dir };
-  const agentes = await listarSessoes(deps, reg);
+  const agentes = await listarSessoes(deps, reg, { todas: true }); // sessão de terminal (sem `id`) viva também prova a regente viva
   if (!regenteMorta(reserva.regente, agentes)) throw new Falha('regente_viva', 'a regente da vaga não está comprovadamente morta (o processo existe, ou não deu para ler, ou a sessão dela segue viva): nada mudou');
   if (!mesmaOrigem(reserva.regente, atual)) throw new Falha('outra_origem', `a vaga é da entrega ${reserva.regente.entrega}: repita o comando na branch dela, na mesma conta e no mesmo repositório`);
   const nova = { sessao, pid: proc.pid, inicio: proc.inicio, entrega: reserva.regente.entrega, repo: reserva.regente.repo, conta: reserva.regente.conta };

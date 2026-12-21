@@ -208,7 +208,7 @@ export function promptDoLoop(entrega) {
  * Devolve o instantâneo que o `SessionStart` mostra agora (mesmas opções do cartão: aprendizados D de `instantaneo`, REQ-APR-3).
  */
 export function pousar(deps, pos, flags) {
-  const { c, plano, gravar, Falha, conversaSuja } = deps;
+  const { c, plano, gravar, Falha, conversaSuja, seguramOPouso } = deps;
   if (pos.length !== 0) throw new Falha('uso', 'pousar não tem posicionais; nada foi gravado', {}, 2);
   const { x, aviso } = lerX(process.env.GABARITO_POUSO_X);
   let lidos = null;
@@ -221,8 +221,10 @@ export function pousar(deps, pos, flags) {
       const codigo = voo.motivo === 'plano ilegível' ? 'plano_ilegivel' : 'diario_ilegivel';
       throw new Falha(codigo, `${voo.motivo}; nada foi gravado`);
     }
-    if (voo.tasks.length > 0) {
-      throw new Falha('task_em_voo', `task em voo: ${voo.tasks.join(', ')} (implementando, corrigindo ou em revisão); pouse depois que ela sair de voo; nada foi gravado`);
+    // GM-27 T33 (REQ-DNO-1): a task em voo de OUTRA dona viva e a sem dona não seguram o pouso (o trabalho delas não está nesta conversa); a regra é a da T7, injetada pelo `loop.mjs`
+    const seguram = typeof seguramOPouso === 'function' ? seguramOPouso(eventos, voo.tasks) : voo.tasks;
+    if (seguram.length > 0) {
+      throw new Falha('task_em_voo', `task em voo: ${seguram.join(', ')} (implementando, corrigindo ou em revisão); pouse depois que ela sair de voo; nada foi gravado`);
     }
     // GM-26 T5 r1 (MAJOR 2, REQ-POU-1): conversa suja (sem base) sem `conversa.decidida` da sessão: o pouso espera o registro, como o `proxima` (`antes: decidido`). Sem sessão, não há como saber.
     if (typeof conversaSuja === 'function' && conversaSuja(eventos) === true) {

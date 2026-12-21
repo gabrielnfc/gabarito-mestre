@@ -739,6 +739,8 @@ describe('T13 doctor — aprendizado sem destino, onboarding não detectado, sem
 
 /** Comando para o usuário colar: script do gate, flag de config ou `node `. Nenhum fix/label/evidência de item que não passou pode ter. */
 const COMANDO_PARA_COLAR = /capacidade\.mjs|onboarding-config\.mjs|--set|node |\.mjs/;
+/** GM-27 T6 (REQ-SEG-2): a 2ª e última exceção. Só a EVIDÊNCIA do item `refs-origem` cita o comando que cria a ref que falta; o label e o fix dele seguem sem comando. */
+const EXCECAO_REFS = /^refs-origem: [^\n]*\bloop\.mjs refs preparar$/;
 const semClaude = (cmd, args, opts) => (cmd === 'claude' ? { rc: 0, stdout: 'No MCP servers configured.\n', stderr: '', motivo: null } : rodarReal(cmd, args, opts));
 
 /** Onboarding REAL (detectar → perguntas no default → gravar, sem `claude` de verdade) num repo de teste e doctor --json pela borda.
@@ -782,7 +784,12 @@ describe('FX3 doctor — nenhum comando para colar depois do onboarding', () => 
     const { out, cfg } = onboardingEDoctor();
     const pendentes = out.resultados.filter((r) => !r.found);
     assert.ok(pendentes.length > 0, 'premissa: ainda há itens que faltam');
-    for (const r of pendentes) for (const t of textos(r)) assert.doesNotMatch(t, COMANDO_PARA_COLAR, `${r.id}: ${t}`);
+    for (const r of pendentes) {
+      for (const t of textos(r)) {
+        if (r.id === 'refs-origem' && t === r.evidence) assert.match(`${r.id}: ${t}`, EXCECAO_REFS, `${r.id}: ${t}`);
+        else assert.doesNotMatch(t, COMANDO_PARA_COLAR, `${r.id}: ${t}`);
+      }
+    }
     const par = out.resultados.find((r) => r.id === 'paralelismo-calibrado');
     assert.equal(par.found, true, JSON.stringify(par));
     assert.match(par.evidence, new RegExp(`calibrado ${new Date().toISOString().slice(0, 10)}`));
@@ -848,12 +855,15 @@ describe('FX3 doctor — nenhum comando para colar depois do onboarding', () => 
     const varre = (out, rotulo) => {
       for (const r of out.resultados.filter((x) => x.level === 'warn' && !x.found)) {
         for (const t of [r.evidence, r.fix, r.label].filter((x) => typeof x === 'string')) {
-          if (COMANDO_PARA_COLAR.test(t)) assert.match(`${r.id}: ${t}`, EXCECAO_APRENDIZADO, `${rotulo}: ${r.id}: ${t}`);
+          // a exceção das refs vale só para a evidência do próprio item: label e fix dele, ou qualquer outro item, seguem sob a regra
+          if (r.id === 'refs-origem' && t === r.evidence) assert.match(`${r.id}: ${t}`, EXCECAO_REFS, `${rotulo}: ${r.id}: ${t}`);
+          else if (COMANDO_PARA_COLAR.test(t)) assert.match(`${r.id}: ${t}`, EXCECAO_APRENDIZADO, `${rotulo}: ${r.id}: ${t}`);
           vistos += 1;
         }
       }
       for (const a of out.avisos) {
-        if (COMANDO_PARA_COLAR.test(a)) assert.match(a, EXCECAO_APRENDIZADO, `${rotulo}: aviso: ${a}`);
+        if (a.startsWith('refs-origem: ')) assert.match(a, EXCECAO_REFS, `${rotulo}: aviso: ${a}`);
+        else if (COMANDO_PARA_COLAR.test(a)) assert.match(a, EXCECAO_APRENDIZADO, `${rotulo}: aviso: ${a}`);
         vistos += 1;
       }
     };
@@ -869,6 +879,12 @@ describe('FX3 doctor — nenhum comando para colar depois do onboarding', () => 
     // o planejamento da exceção: o comando do aprendizado EXISTE no aviso de pendência real (senão a exceção seria letra morta)
     assert.match('aprendizado-sem-destino: feche com: loop.mjs aprendizado nada', EXCECAO_APRENDIZADO);
     assert.doesNotMatch('modelo-resolvido: rode node x.mjs', EXCECAO_APRENDIZADO);
+    // a 2ª exceção (T6): o item das refs EXISTE com o comando no estado sem origem (senão seria letra morta) e é só dele
+    assert.ok(o.avisos.some((a) => EXCECAO_REFS.test(a)), 'premissa: o estado sem origin/HEAD produz o aviso das refs com o comando');
+    assert.match('refs-origem: refs/remotes/origin/HEAD ausente: x; rode: node /a/loop.mjs refs preparar', EXCECAO_REFS);
+    assert.doesNotMatch('modelo-resolvido: rode node /a/loop.mjs refs preparar', EXCECAO_REFS);
+    assert.doesNotMatch('refs-origem: rode node x.mjs', EXCECAO_REFS);
+    assert.doesNotMatch('refs-origem: rode node /a/loop.mjs refs preparar e depois node y.mjs', EXCECAO_REFS);
   });
 });
 

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { stopPodeBloquear, chaveDaAcao } from '../dist/stop.js';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
-import { CAPACIDADE_PADRAO, CONFIG_PADRAO, SCRIPT as LOOP, ambiente, comOrigin, escreve, grava, gravarBase, gravarContexto, planoDe, relogioDe } from './_loop-cli-helpers.mjs';
+import { APROVA_E, CAPACIDADE_PADRAO, CONFIG_PADRAO, IMPL_E, INTEGRA_E, REPROVA_E, SCRIPT as LOOP, ambiente, comOrigin, escreve, grava, gravarBase, gravarContexto, planoDe, relogioDe } from './_loop-cli-helpers.mjs';
 
 const STOP = join(new URL('..', import.meta.url).pathname, 'scripts', 'stop-loop.mjs');
 const M = 1_000_000;
@@ -427,4 +427,62 @@ test('stop-depois-do-parar-com-pouso-possivel-nao-pede-o-item (MINOR r1 :719, vi
   gravarBase(amb, 'S1', 60_000, M);
   assert.equal(proxima(amb).acao.tipo, 'pousar');
   calado(stopDe(amb), 'o pouso vence a fila também depois do parar');
+});
+
+// ───────────────────────────────────────────────────────────── GM-27 T9 (REQ-DNO-1, REQ-DNO-2): o Stop só age pela dona
+const DONA = (sessao, extra = {}) => ({ sessao, pid: null, inicio: null, config: 'a'.repeat(12), ...extra });
+/** `task.iniciada` com a dona gravada: a sessão `A` (outra, viva por não ter processo legível), `S1` (a do Stop) ou um pid que não existe (morta). */
+const INICIADA = (task, dono, extra = {}) => ['task.iniciada', { task, papel: 'implementador', ...(dono === undefined ? {} : { dono }), ...extra }];
+const MORTA = DONA('B', { pid: 2_000_000_000, inicio: 'Mon Jan  1 00:00:00 2026' });
+
+test('stop-igual-ao-proxima: o Stop diz a ação que o proxima dá, para a dona de cada task em voo (sem dono, minha, executor orquestrador, alheia, morta)', () => {
+  const casos = [
+    ['sem dono', UM, [INICIADA('T1')], (p) => assert.deepEqual(p.acao, { tipo: 'assumir', task: 'T1' }), (s) => { bloqueia(s, /assumir T1/); }],
+    ['executor orquestrador da minha', UM, [INICIADA('T1', DONA('S1'), { executor: 'orquestrador', motivo: 'x' })], (p) => assert.equal(p.acao.tipo, 'continuar'), (s) => { bloqueia(s, /T1/); assert.match(s.j.reason, /\.harness\/worktrees\/T1/); }],
+    ['minha sem agente', UM, [INICIADA('T1', DONA('S1'))], (p) => assert.deepEqual(p.acao, { tipo: 'retomar', task: 'T1' }), (s) => avisa(s, /reabra a task T1/)],
+    ['só alheia viva', UM, [INICIADA('T1', DONA('A'))], (p) => assert.deepEqual(p.acao, { tipo: 'esperar', motivo: 'dono_vivo' }), (s) => { avisa(s, /outra sessão/); assert.doesNotMatch(s.j.systemMessage, /reabra|despache/); }],
+    ['alheia viva e T2 livre', DOIS, [INICIADA('T1', DONA('A'))], (p) => assert.deepEqual(p.acao.itens.map((i) => [i.task, i.papel]), [['T2', 'implementador']]), (s) => { avisa(s, /T2/); assert.doesNotMatch(s.j.systemMessage, /reabra/); }],
+    ['dona morta', UM, [INICIADA('T1', MORTA)], (p) => assert.deepEqual(p.acao, { tipo: 'retomar', task: 'T1' }), (s) => avisa(s, /reabra a task T1/)],
+  ];
+  for (const [nome, plano, eventos, doProxima, doStop] of casos) {
+    const amb = ambiente({ plano, ...SLOTS_4 });
+    amb.semear(eventos);
+    const p = proxima(amb);
+    doProxima(p);
+    try { doStop(stopDe(amb)); } catch (e) { e.message = `${nome}: ${e.message}`; throw e; }
+  }
+});
+
+const TIPOS_DE_ACAO = ['despachar', 'integrar', 'esperar', 'pousar', 'aprender', 'parar', 'retomar', 'concluir', 'continuar', 'assumir', 'resolver'];
+test('stop-conhece-toda-acao: um caso real por tipo de AcaoLoop; o proxima chega ao tipo e o Stop nunca dá 2 block iguais seguidos', () => {
+  const rel = relogioDe();
+  const casos = {
+    despachar: [UM, () => {}, [true, false, false]],
+    integrar: [UM, (a) => a.semear([...IMPL_E('T1'), APROVA_E('T1')]), [true, false, false]],
+    esperar: [UM, (a) => a.semear([INICIADA('T1', DONA('A'))]), [false, false, false]],
+    pousar: [DOIS, (a) => { a.aprovar('T1'); gravarContexto(a, 'S1', { tokens: 200_000, janela: M }); gravarBase(a, 'S1', 60_000, M); }, [false, false, false]],
+    aprender: [UM, (a) => { for (const [t, d] of [...IMPL_E('T1'), REPROVA_E('T1')]) escreve(a, 'loop', t, d, rel()); }, [true, false, false]],
+    parar: [UM, (a) => a.semear([['ci.resultado', { verde: false }], ['ci.resultado', { verde: false }]]), [false, false, false]],
+    retomar: [UM, (a) => a.semear([INICIADA('T1', DONA('S1'))]), [false, false, false]],
+    concluir: [UM, (a) => a.semear([...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1')]), [false, false, false]],
+    continuar: [UM, (a) => a.semear([INICIADA('T1', DONA('S1'), { executor: 'orquestrador', motivo: 'x' })]), [true, false, false]],
+    assumir: [UM, (a) => a.semear([INICIADA('T1')]), [true, false, false]],
+    resolver: [TRES, (a) => a.semear([TECNICA('T3')]), [true, false, false]],
+  };
+  assert.deepEqual(Object.keys(casos).sort(), [...TIPOS_DE_ACAO].sort(), 'um caso por tipo de AcaoLoop (src/tipos.ts)');
+  for (const tipo of TIPOS_DE_ACAO) {
+    const [plano, monta, blocos] = casos[tipo];
+    const amb = ambiente({ plano, ...SLOTS_4 });
+    monta(amb);
+    const p = proxima(amb);
+    assert.equal(p.acao.tipo, tipo, `${tipo}: o proxima deu ${JSON.stringify(p.acao)}`);
+    const dos = [0, 1, 2].map(() => stopDe(amb).j?.decision === 'block');
+    assert.deepEqual(dos, blocos, `${tipo}: block em cada um dos 3 Stops sem progresso`);
+  }
+  // a regra pura: assumir e continuar têm 1 block por ação, como despachar, integrar e resolver
+  for (const acao of [{ tipo: 'assumir', task: 'T1' }, { tipo: 'continuar', task: 'T1', ponteiro: '.harness/worktrees/T1' }]) {
+    assert.deepEqual(stopPodeBloquear(acao, {}), { tipo: 'block' });
+    assert.deepEqual(stopPodeBloquear(acao, { pendente: true, noTeto: true }), { tipo: 'block' }, `${acao.tipo}: a task já é desta conversa; o pouso e o teto não a calam`);
+    assert.deepEqual(stopPodeBloquear(acao, { anterior: { acao: chaveDaAcao(acao) } }), { tipo: 'aviso', motivo: 'ja_pedida' }, acao.tipo);
+  }
 });

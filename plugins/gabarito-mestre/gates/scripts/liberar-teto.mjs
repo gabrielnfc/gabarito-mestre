@@ -13,6 +13,7 @@
  *   stdin ausente, não JSON ou não objeto ... block (não dá para saber que o comando não é o nosso)
  *   `command_name` diferente do comando ..... sai 0 calado, sem efeito (outro comando não é problema deste hook)
  *   `agent_id` presente (subagent) ........... block
+ *   sessão de vaga sem posse (a cópia) ...... block (GM-27 T3, REQ-SEG-1: `podeTrabalhar`; sem token nada muda)
  *   `command_args` fora de ID_RE ............. block (vazio, espaço, caminho, metacaractere)
  *   `liberarTeto` com ok:false ............... block com `erro` e `mensagem`, nada gravado
  *   `liberarTeto` com ok:true ................ sai 0 com `systemMessage`; só com o evento gravado e relido (teto: `pendente`, rodada 0; órfã, GM-23 T5: o destino da retomada, rodada mantida, e o aviso do agente vivo)
@@ -33,6 +34,14 @@ const SESSAO_PADRAO = 'dono';
 
 const bloquear = (reason) => ({ decision: 'block', reason: `Liberação recusada: ${reason}` });
 
+/** GM-27 T3 (REQ-SEG-1): sessão de vaga sem posse (a cópia) não grava. Sem token `true`, sem tocar o disco; com token, `vaga.js` que não carrega ou que lança nega. */
+async function podeTrabalharNaVaga() {
+  const t = process.env.GABARITO_VAGA_TOKEN;
+  if (typeof t !== 'string' || t.trim() === '') return true;
+  try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
+}
+const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
+
 /** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. */
 export async function decidir(texto, cwdProcesso = process.cwd()) {
   try {
@@ -42,6 +51,7 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     if (o === null || typeof o !== 'object' || Array.isArray(o)) return bloquear('stdin do hook não é um objeto JSON; nada foi gravado');
     if (o.command_name !== COMANDO) return null;
     if (Object.hasOwn(o, 'agent_id')) return bloquear('pedido de subagent (agent_id presente): só o dono libera, digitando o comando; nada foi gravado');
+    if (!(await podeTrabalharNaVaga())) return bloquear(SEM_POSSE);
     const task = o.command_args;
     if (typeof task !== 'string' || !ID_RE.test(task)) {
       return bloquear(`argumento ${JSON.stringify(task)} não é um id de task (uso: /${COMANDO} <task>); nada foi gravado`);

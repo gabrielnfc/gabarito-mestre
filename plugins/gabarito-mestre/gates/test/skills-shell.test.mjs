@@ -475,6 +475,156 @@ test('skill-loop-resolver-remete-a-fila-e-vaga: o bullet `resolver` cita o arqui
   assert.match(t, /Recusa \(`libera_teto_desligado`.*`sombra_nao_liberou`\) nada grava: escale ao dono\. 2 abordagens novas/);
 });
 
+// GM-27 T36 (REQ-DNO-1, REQ-ESP-1): as ações novas do núcleo e as duas esperas novas, e a saída de cada recusa.
+const RECUSAS_DO_ASSUMIR = ['dono_vivo', 'dona_ilegivel', 'sessao_viva_no_checkout', 'conta_nao_consultavel'];
+const linhaDo = (t, inicio) => t.split('\n').find((l) => l.startsWith(inicio));
+/** O que saiu da skill para caber nos 20.945 bytes (T36): cada frase está no anexo e não está mais na skill. */
+const FRASES_QUE_SAIRAM = [
+  'Sem o plugin, o script é `tools/gabarito-gates/scripts/loop.mjs`.',
+  'o wakeup deve retomar o turno depois do `/clear` (ainda em verificação)',
+  '1 por vez, o painel mostra o desvio e o `registro.md` o lista.',
+  'Anote ao acontecer, antes de seguir o ciclo.',
+  '`--vivos` conta só agente lançado e não devolvido.',
+  '(config: a que está no commit, a worktree nasce dele)',
+  'sugira `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/capacidade.mjs" --calibrar` (é do dono)',
+];
+const anexoDaSkill = () => readFileSync(join(PLUGIN, 'skills/gabarito-loop/fila-e-vaga.md'), 'utf8');
+
+test('skill-continuar-e-assumir: a skill ensina `continuar` (segue pelo ponteiro, sem reabrir) e `assumir` (o comando inteiro), e as esperas dono_vivo e espera_declarada', () => {
+  const t = lerSkill();
+  const cont = linhaDo(t, '   - `continuar` (`task`, `ponteiro`):');
+  assert.ok(cont !== undefined, 'a skill não ensina o `continuar`');
+  assert.match(cont, /Não reabra\./);
+  assert.match(cont, /`ponteiro`/);
+  const ass = linhaDo(t, '   - `assumir` (`task`):');
+  assert.ok(ass !== undefined, 'a skill não ensina o `assumir`');
+  assert.match(ass, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs" assumir <task> --sessao <id>`/);
+  const esp = linhaDo(t, '   - `esperar`:');
+  assert.ok(esp !== undefined, 'a skill não ensina o `esperar`');
+  assert.match(esp, /`dono_vivo`/);
+  assert.match(esp, /`espera_declarada`/);
+  assert.match(esp, /não toque na task/);
+  // sem o comando que o `assumir` ensina, o exemplo sem sessão não passaria na regra geral
+  assert.deepEqual(exemplosSemSessao(t), []);
+});
+
+test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o comando recusa, e o anexo traz a saída de cada recusa do `assumir`', () => {
+  const t = lerSkill();
+  const cont = linhaDo(t, '   - `continuar` (`task`, `ponteiro`):');
+  assert.match(cont, /Recusa `dono_vivo`: .*espere/);
+  const ass = linhaDo(t, '   - `assumir` (`task`):');
+  for (const r of RECUSAS_DO_ASSUMIR) assert.ok(ass.includes(`\`${r}\``), `o \`assumir\` da skill não cita a recusa ${r}`);
+  assert.match(ass, /nada grava, não repita no mesmo turno/);
+  assert.match(ass, /`fila-e-vaga\.md`/);
+  assert.match(ass, /sem ela, espere a dona ou peça ao dono\./);
+  assert.doesNotMatch(ass, /esperar --motivo|coordenacao/, 'a 2.8.0 não tem o comando de declarar espera');
+  const anexo = anexoDaSkill();
+  const TITULO = '## `assumir` e `continuar`: a saída de cada recusa';
+  assert.ok(anexo.includes(TITULO), 'o anexo não tem a seção da saída das recusas');
+  const ini = anexo.indexOf(TITULO);
+  const fim = anexo.indexOf('\n## ', ini + 4);
+  const sec = anexo.slice(ini, fim < 0 ? undefined : fim);
+  const saidas = {
+    dono_vivo: /`dono_vivo`: .*a dona.*espere/,
+    dona_ilegivel: /`dona_ilegivel`: .*a solta/,
+    sessao_viva_no_checkout: /`sessao_viva_no_checkout`: .*feche a outra sessão/,
+    conta_nao_consultavel: /`conta_nao_consultavel`: .*`vaga registrar`/,
+  };
+  for (const [r, re] of Object.entries(saidas)) assert.match(sec, re, `o anexo não diz a saída de ${r}`);
+  assert.doesNotMatch(sec, /gabarito-mestre:liberar <task>/, 'o `liberar` de dona ilegível é da 2.8.1: a saída não o anuncia');
+  assert.match(sec, /`dona_ilegivel`[^\n]*\n[^\n]*só ela a tira daí\. Volte à sessão dela \(`--resume`\), ou peça ao dono\./);
+  assert.match(sec, /Sem nenhuma dessas saídas, espere a dona ou peça ao dono: nada se grava para declarar a espera\./);
+  assert.doesNotMatch(sec, /esperar --motivo|coordenacao|--ate/, 'a 2.8.0 não tem o comando de declarar espera');
+  assert.match(sec, /`assumir` recusado não volta em laço/);
+});
+
+/** A seção do anexo com a saída das recusas, de `continuar` e de `assumir`. */
+const secaoDasSaidas = () => {
+  const anexo = anexoDaSkill();
+  const ini = anexo.indexOf('## `assumir` e `continuar`: a saída de cada recusa');
+  const fim = anexo.indexOf('\n## ', ini + 4);
+  return anexo.slice(ini, fim < 0 ? undefined : fim);
+};
+const sentencaDe = (t, inicio) => { const i = t.indexOf(inicio); return i < 0 ? '' : t.slice(i, t.indexOf('. ', i) + 1); };
+
+// T36 r1: `continuar` sai também com o AGENTE vivo (depois do `/clear`); cada caso fecha de um jeito, na skill e no anexo.
+test('skill-continuar-agente-vivo: com agente vivo na task, não toca na worktree, espera o hand-back e fecha com o comando do papel (concluir ou veredito)', () => {
+  const cont = linhaDo(lerSkill(), '   - `continuar` (`task`, `ponteiro`):');
+  const viva = sentencaDe(cont, 'Agente vivo na task:');
+  assert.match(viva, /não toque na worktree, espere o hand-back e feche com o comando do papel/);
+  assert.match(viva, /`concluir <task>`/);
+  assert.match(viva, /`veredito`/);
+  assert.doesNotMatch(viva, /siga o `ponteiro`/, 'agente vivo nunca segue o ponteiro');
+  const sec = secaoDasSaidas();
+  const l = sec.split('\n').find((x) => x.startsWith('- Agente vivo na task'));
+  assert.ok(l !== undefined, 'o anexo não separa o caso do agente vivo');
+  assert.match(l, /não toque na worktree dele/);
+  assert.match(l, /Espere o hand-back/);
+  assert.match(l, /`concluir <task>` para implementador e correção/);
+  assert.match(l, /`veredito <task> APROVADO\|REPROVADO <rodada> <blocker> <major>` para revisor/);
+  assert.match(l, /em `em_revisao` o `concluir` é inválido/);
+});
+
+test('skill-continuar-orquestrador: executor orquestrador segue o ponteiro, termina e conclui', () => {
+  const cont = linhaDo(lerSkill(), '   - `continuar` (`task`, `ponteiro`):');
+  assert.match(cont, /Executor orquestrador: siga o `ponteiro`, termine e `concluir <task>`\./);
+  const sec = secaoDasSaidas();
+  const l = sec.split('\n').find((x) => x.startsWith('- Executor orquestrador'));
+  assert.ok(l !== undefined, 'o anexo não separa o caso do orquestrador');
+  assert.match(l, /siga o `ponteiro`, termine e rode `concluir <task>`/);
+  assert.doesNotMatch(l, /veredito/);
+});
+
+// T36 r1: `dona_ilegivel` tem 2 casos. GM-27 T19: na 2.8.0 o `liberar` de dona ilegível não existe (é da 2.8.1, T39): a dona sem processo só sai pela própria dona ou pelo dono (REQ-DNO-1).
+test('anexo-dona-ilegivel-pid-nulo: dona gravada sem processo volta à sessão com --resume ou pede ao dono, e nunca anuncia o liberar', () => {
+  const l = secaoDasSaidas().split('\n').find((x) => x.startsWith('  - Dona gravada sem processo'));
+  assert.ok(l !== undefined, 'o anexo não trata o `pid` nulo');
+  assert.match(l, /\(`pid` nulo\)/);
+  assert.match(l, /`--resume`/);
+  assert.match(l, /ou peça ao dono/);
+  assert.doesNotMatch(l, /liberar/);
+});
+
+test('anexo-dona-ilegivel-pid-gravado: com pid gravado e leitura que falhou agora, repete o assumir depois e nunca liberar', () => {
+  const l = secaoDasSaidas().split('\n').find((x) => x.startsWith('  - `pid` gravado'));
+  assert.ok(l !== undefined, 'o anexo não trata o `pid` gravado');
+  assert.match(l, /repita o `assumir` depois/);
+  assert.match(l, /`liberar` recusa nesse caso/);
+  assert.doesNotMatch(l, /`--resume`/);
+});
+
+// T36 r1: o que a base da skill tinha e saiu sem ponteiro volta, e o resto do anexo diz o sentido original.
+test('skill-guarda-as-regras-de-parada: o teto só o dono libera, nunca reabra com agente vivo e `corrigindo` sem `sugestao`', () => {
+  const t = lerSkill();
+  assert.match(t, /O teto de rodadas só o dono libera \(ou a Sombra, com o flag em origin e dentro dos freios acima\)\./);
+  const pausa = t.slice(t.indexOf('## Pausa'), t.indexOf('## Sem mod'));
+  assert.match(pausa, /por task em voo e só\nentão `proxima --vivos <n> --sessao <id>`\. Nunca reabra com agente vivo\./);
+  const bloq = linhaDo(t, '   - `parar{bloqueio_guarda}`');
+  assert.match(bloq, /Em `corrigindo` não há `sugestao`: escale ao dono\./);
+});
+
+test('anexo-esperas-e-plano: plano_nao_executavel diz qual config vale e a espera sem saída é esperar a dona ou pedir ao dono (a declaração é da 2.8.1)', () => {
+  const anexo = anexoDaSkill();
+  const plano = anexo.split('\n').find((x) => x.startsWith('- `esperar{plano_nao_executavel}`'));
+  assert.ok(plano !== undefined, 'o anexo perdeu o plano_nao_executavel');
+  assert.match(plano, /\(config: a que está no commit, a worktree nasce dele\)/);
+  assert.match(plano, /mostre o `aviso` ao dono e pare o turno/);
+  assert.doesNotMatch(plano, /corrija o plano ou a config/);
+  assert.match(secaoDasSaidas(), /espere a dona ou peça ao dono: nada se grava para declarar a espera/);
+});
+
+test('skill-no-limite-de-bytes: a skill segue em 80 linhas e 20.945 bytes com as ações novas, e o texto que saiu dela está no anexo', () => {
+  const t = lerSkill();
+  assert.ok(Buffer.byteLength(t) <= 20_945, `SKILL.md tem ${Buffer.byteLength(t)} bytes (limite 20.945)`);
+  assert.ok(t.split('\n').length <= 81, `SKILL.md tem ${t.split('\n').length - 1} linhas (limite 80)`);
+  const anexo = anexoDaSkill();
+  for (const frase of FRASES_QUE_SAIRAM) {
+    assert.ok(anexo.includes(frase), `o anexo perdeu: ${frase.slice(0, 60)}`);
+    assert.ok(!t.includes(frase), `a skill ainda carrega: ${frase.slice(0, 60)}`);
+  }
+  assert.match(t, /fila-e-vaga\.md/);
+});
+
 test('skill-loop-despacha-so-por-proxima-com-aprendizados: só os itens de proxima; aprendizados colados no brief com o limite declarado', () => {
   const t = lerSkill();
   assert.match(t, /Despache \*\*só\*\* os itens de `proxima`, nada de cabeça\./);
@@ -698,4 +848,59 @@ test('skill-motivos-da-oferta-batem-com-o-codigo: os motivos de `oferecer: false
   const a = lerAnexo();
   const sec = a.slice(a.indexOf('## Liberação do teto'), a.indexOf('## Vaga e sessão'));
   for (const m of [...doCodigo, 'libera_teto_desligado', 'sem_progresso_sem_abordagem', 'fora_do_teto', 'hash_invalido', 'sombra_nao_liberou']) assert.ok(sec.includes(`\`${m}\``), `anexo sem ${m}`);
+});
+
+// ── GM-27 T19: o texto da 2.8.0 não promete o que é da 2.8.1 ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** O que a 2.8.0 não entrega: mandar rodar `mutar`, `mutacoes`, `esperar` ou `pausa.mjs pausar`, anunciar PAUSADO ou AGUARDANDO, ou o `liberar` de dona ilegível. */
+const DA_2_8_1 = [
+  [/loop\.mjs"?\s+(mutar|mutacoes|esperar)\b/, 'comando do CLI da 2.8.1'],
+  [/\besperar --(motivo|encerrar)\b/, 'esperar --motivo'],
+  [/pausa\.mjs"?\s+pausar/, 'pausa.mjs pausar'],
+  [/\bPAUSADO\b|\bAGUARDANDO\b/, 'PAUSADO ou AGUARDANDO'],
+];
+const LIBERA_ILEGIVEL = /dona_ilegivel|dona ilegível|sem processo legível/;
+
+test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, reference e o CHANGELOG [2.8.0] não mandam rodar mutar, mutacoes, esperar nem pausa.mjs pausar, nem anunciam PAUSADO, AGUARDANDO ou o liberar de dona ilegível', () => {
+  const raiz = join(PLUGIN, '..', '..');
+  const arquivos = [...ARQUIVOS, join(raiz, 'README.md')];
+  assert.ok(arquivos.some((f) => f.endsWith(join('reference', 'AGENTS.md'))) && arquivos.some((f) => f.endsWith(join('gabarito-loop', 'fila-e-vaga.md'))) && arquivos.some((f) => f.endsWith('README.md')), 'a varredura leva AGENTS.md, o anexo e o README');
+  const achados = [];
+  for (const f of arquivos) {
+    readFileSync(f, 'utf8').split('\n').forEach((linha, i) => {
+      for (const [re, nome] of DA_2_8_1) if (re.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: ${nome}: ${linha.trim().slice(0, 120)}`);
+      if (LIBERA_ILEGIVEL.test(linha) && /gabarito-mestre:liberar/.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: liberar de dona ilegível: ${linha.trim().slice(0, 120)}`);
+    });
+  }
+  const log = readFileSync(join(raiz, 'CHANGELOG.md'), 'utf8');
+  const sec = log.slice(log.indexOf('## [2.8.0]'), log.indexOf('## [2.7.2]'));
+  assert.ok(sec.length > 500, 'o CHANGELOG não tem a [2.8.0]');
+  const antesDosLimites = sec.slice(0, sec.indexOf('### Limites declarados'));
+  assert.ok(antesDosLimites.length > 500 && sec.includes('### Limites declarados'), 'a [2.8.0] perdeu o Limites declarados');
+  for (const [re, nome] of DA_2_8_1) if (re.test(antesDosLimites)) achados.push(`CHANGELOG [2.8.0] (antes dos limites): ${nome}`);
+  const apresentacao = sec.slice(0, sec.indexOf('### Muda'));
+  assert.match(apresentacao, /chegam na 2\.8\.1\./, 'a apresentação diz que o resto chega na 2.8.1');
+  assert.doesNotMatch(antesDosLimites.slice(apresentacao.length), /`(mutar|mutacoes)`|\bpausa\b|espera declarada/, 'o que muda não cita o que é da 2.8.1');
+  assert.deepEqual(achados, [], `texto que promete o que é da 2.8.1:\n${achados.join('\n')}`);
+  // nos limites, cada bullet que cita o que falta diz que chega na 2.8.1
+  const limites = sec.slice(sec.indexOf('### Limites declarados')).split('\n').filter((l) => l.startsWith('- '));
+  const faltam = limites.filter((l) => /`mutar`|`mutacoes`|espera declarada|pausa/.test(l));
+  assert.equal(faltam.length, 1, 'um bullet diz o que a 2.8.1 traz');
+  assert.match(faltam[0], /A 2\.8\.1 traz o resto da lista: pausa, espera declarada, `mutar`, `mutacoes`, recursos da task no `integrar` e a saída para dona ilegível/);
+  assert.match(faltam[0], /só sai pela própria dona: volte à sessão dela \(`--resume`\) ou peça ao dono/);
+  assert.ok(limites.some((l) => /`\/clear` automático do mod falha em 2 casos/.test(l)), 'o limite do /clear automático');
+});
+
+test('texto-da-2-8-0-diz-onde-aparece: a frase do CHANGELOG sobre a `task.iniciada` sem `dono` vale no CLI real (proxima e Stop pedem `assumir`; o painel a conta em voo, sem trava): é o caso `sem dono no evento` de camadas-concordam-na-dona', () => {
+  const log = readFileSync(join(PLUGIN, '..', '..', 'CHANGELOG.md'), 'utf8');
+  const sec = log.slice(log.indexOf('## [2.8.0]'), log.indexOf('## [2.7.2]'));
+  assert.match(sec, /`task\.iniciada` antiga, sem `dono`, passa a pedir `assumir <task>`: o `proxima` e o Stop o pedem, o mod não reabre nem para por ela, e o painel a conta como em voo, sem trava\./);
+  assert.match(sec, /`iniciar` pede a sessão \(`--sessao` ou `CLAUDE_CODE_SESSION_ID`\); sem ela recusa `sessao_ausente` e nada é gravado\./);
+  assert.match(sec, /Subagent perde comandos/);
+  assert.match(sec, /`continuar` dá 1 `block` no Stop e nunca conta para o `loop\.parar`; `assumir` conta\./);
+  // as provas no CLI real: o caso da costura e os testes do Stop e do `iniciar`
+  const costura = readFileSync(join(PLUGIN, 'gates', 'test', 'costura-camadas.test.mjs'), 'utf8');
+  assert.match(costura, /nome: 'sem dono no evento \(a 2\.7\.2\)'/);
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'loop-dono.test.mjs'), 'utf8'), /iniciar-sem-sessao-recusa/);
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'stop-loop.test.mjs'), 'utf8'), /continuar/);
 });

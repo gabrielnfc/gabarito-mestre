@@ -185,15 +185,15 @@ function primeiroNoPath(nome, path) {
 
 /**
  * `ps` falso, na pasta `psdir` (só vale com ela na frente do PATH; o código passa só PATH ao `ps`, então a configuração vem de arquivos ao lado do script):
- * `sem_nomes` (os nomes saem trocados por `x`: nenhum ancestral parece `claude`), `falha` (um pid cuja leitura falha) e `log` (caminho onde registrar cada chamada).
+ * `sem_nomes` (os nomes saem trocados por `x`: nenhum ancestral parece `claude`), `falha` (a linha de um pid sai torta na tabela, mesmo que ele já tenha morrido: a leitura dele falha) e `log` (caminho onde registrar cada chamada).
  */
 function psFalso(a) {
   const p = join(a.psDir, 'ps');
   writeFileSync(p, `#!/bin/sh
 D=$(dirname "$0")
 if [ -f "$D/log" ]; then echo "$*" >> "$(cat "$D/log")"; fi
-if [ -f "$D/falha" ]; then F=$(cat "$D/falha"); case "$*" in *"-p $F"*) echo "ps: erro" >&2; exit 2;; esac; fi
-if [ -f "$D/sem_nomes" ]; then case "$*" in *"-A"*) /bin/ps "$@" | awk '{print $1, $2, "x"}'; exit 0;; esac; fi
+if [ -f "$D/falha" ]; then F=$(cat "$D/falha"); case "$*" in *"-A"*) /bin/ps "$@" | awk -v F="$F" '$1==F{v=1; print $1, $2, "??"; next} {print} END{if(!v) print F, 1, "??"}'; exit 0;; esac; fi
+if [ -f "$D/sem_nomes" ]; then case "$*" in *"-A"*) /bin/ps "$@" | awk '{print $1, $2, $3, $4, $5, $6, $7, "x"}'; exit 0;; esac; fi
 exec /bin/ps "$@"
 `, { mode: 0o755 });
 }
@@ -1969,4 +1969,410 @@ test('ps-travado-limite: o `ps` que trava vira ilegível em até 1,5 s por chama
   assert.ok(b.ms >= 1000 && b.ms < 2500, `processoDaSessao: ${b.ms} ms`);
   const c = comPsTravado(() => V.processoMorto({ pid: process.pid, inicio: 'x' }));
   assert.equal(c.r, false, 'processo que não se lê conta como vivo');
+});
+
+// ── GM-27 T38 (REQ-DNO-1): uma leitura de processos para qualquer número de donas ─────────────────────────────────────────────────
+
+/** Um `ps` falso que registra cada chamada em `log` e responde com o `ps` de verdade, só no PATH deste processo, durante `fn`. */
+function comPsContado(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'gm27-ps-'));
+  const log = join(dir, 'log');
+  writeFileSync(join(dir, 'ps'), `#!/bin/sh\necho "$*" >> "${log}"\nexec /bin/ps "$@"\n`);
+  chmodSync(join(dir, 'ps'), 0o755);
+  const antes = process.env.PATH;
+  process.env.PATH = `${dir}:${antes}`;
+  const chamadas = () => { try { return readFileSync(log, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+  try { return fn(chamadas); } finally { process.env.PATH = antes; }
+}
+
+const PS_TABELA = '-A -o pid=,ppid=,lstart=,comm=';
+
+test('um-ps-para-n-donas: a tabela é 1 `ps`; N donas lidas na tabela pronta não rodam nenhum outro; sem tabela, cada leitura é 1 `ps`, nunca `-p`', async () => {
+  const procs = Array.from({ length: 5 }, () => dorminhoco({ extras: [] }));
+  const inicios = [];
+  for (const p of procs) inicios.push(await esperarAte(() => V.inicioDoProcesso(p.pid)));
+  try {
+    comPsContado((chamadas) => {
+      const tabela = V.tabelaDeProcessos();
+      assert.deepEqual(chamadas(), [PS_TABELA], 'a tabela é UM ps, com o início na mesma saída');
+      procs.forEach((p, i) => {
+        const reg = { sessao: 'S1', pid: p.pid, inicio: inicios[i] };
+        assert.deepEqual(V.lerProcesso(p.pid, tabela), { estado: 'vivo', inicio: inicios[i] });
+        assert.equal(V.processoMorto(reg, tabela), false);
+        assert.equal(V.inicioDoProcesso(p.pid, tabela), inicios[i]);
+        assert.equal(V.identidade(reg, { sessao: 'S1', pid: p.pid + 100000, inicio: 'x' }, tabela), 'outra', 'dona viva: mesma conversa em outro processo é cópia');
+      });
+      assert.equal(chamadas().length, 1, '5 donas, 1 ps');
+      // sem tabela pronta: cada leitura é 1 `ps -A`; nunca `ps -p`
+      V.processoMorto({ pid: procs[0].pid, inicio: inicios[0] });
+      assert.equal(chamadas().length, 2);
+      assert.ok(chamadas().every((l) => l === PS_TABELA), chamadas().join(' | '));
+    });
+    // as 5 morrem: 1 leitura nova diz que as 5 estão mortas
+    for (const p of procs) p.kill('SIGKILL');
+    await Promise.all(procs.map((p) => new Promise((x) => (p.exitCode !== null || p.signalCode !== null ? x() : p.on('exit', x)))));
+    comPsContado((chamadas) => {
+      const tabela = V.tabelaDeProcessos();
+      procs.forEach((p, i) => assert.equal(V.processoMorto({ pid: p.pid, inicio: inicios[i] }, tabela), true));
+      assert.equal(chamadas().length, 1);
+    });
+  } finally {
+    for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* já saiu */ } }
+  }
+});
+
+test('um-ps-para-n-donas (vaga listar): 4 vagas com dona, 2 delas mortas, e a listagem roda 1 `ps` só', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const donas = [];
+    for (let i = 0; i < 4; i++) {
+      const apelido = `vaga-${i}`;
+      registroDireto(a, apelido);
+      const d = dorminhoco(a);
+      const inicio = await esperarAte(() => V.inicioDoProcesso(d.pid));
+      const { token } = reservar(a, { apelido, regente: regenteDe(a, R) });
+      assert.equal(V.criarExclusivo(V.arqPosse(a.estado, apelido, token), { token, id: `dona000${i}`, sessao: `dona-${i}`, pid: d.pid, inicio }), true);
+      donas.push(d);
+    }
+    for (const d of donas.slice(2)) { d.kill('SIGKILL'); await new Promise((x) => (d.exitCode !== null || d.signalCode !== null ? x() : d.on('exit', x))); }
+    const log = join(a.base, 'ps.log');
+    psCfg(a, 'log', log);
+    const r = await R.exec(a.env({}, { ps: true }), { op: 'vaga', c: a.c, pos: ['listar'], flags: {} });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.vagas.map((v) => [v.apelido, v.estado]), [['vaga-0', 'viva'], ['vaga-1', 'viva'], ['vaga-2', 'orfa'], ['vaga-3', 'orfa']]);
+    const linhas = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+    assert.deepEqual(linhas, [PS_TABELA], `4 donas, 1 ps: ${linhas.join(' | ')}`);
+  });
+});
+
+test('inicio-em-outro-idioma: a tabela sai com LC_ALL=C e TZ=UTC, igual com o ambiente em japonês ou em outro fuso', async () => {
+  const p = dorminhoco({ extras: [] });
+  try {
+    const base = await esperarAte(() => V.inicioDoProcesso(p.pid));
+    const cru = spawnSync('ps', ['-o', 'lstart=', '-p', String(p.pid)], { encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC' } }).stdout.trim().replace(/\s+/g, ' ');
+    assert.equal(base, cru);
+    const guardado = { TZ: process.env.TZ, LC_ALL: process.env.LC_ALL, LANG: process.env.LANG };
+    try {
+      for (const extra of [{ TZ: 'Asia/Tokyo', LC_ALL: 'ja_JP.UTF-8', LANG: 'ja_JP.UTF-8' }, { TZ: 'America/Sao_Paulo', LC_ALL: 'pt_BR.UTF-8', LANG: 'pt_BR.UTF-8' }]) {
+        Object.assign(process.env, extra);
+        assert.equal(V.tabelaDeProcessos()?.get(p.pid)?.inicio, base, JSON.stringify(extra));
+        assert.equal(V.inicioDoProcesso(p.pid), base, JSON.stringify(extra));
+      }
+    } finally {
+      for (const [k, v] of Object.entries(guardado)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+  } finally { p.kill('SIGKILL'); }
+});
+
+test('tabela-ilegivel: ps que estoura, sai com erro ou devolve linha sem pid ⇒ tabela nula, e ninguém é dado como morto; linha torta de 1 pid só torna esse pid ilegível', () => {
+  const rodando = (corpo, fn) => {
+    const dir = mkdtempSync(join(tmpdir(), 'gm27-ps-'));
+    writeFileSync(join(dir, 'ps'), `#!/bin/sh\n${corpo}\n`);
+    chmodSync(join(dir, 'ps'), 0o755);
+    const antes = process.env.PATH;
+    process.env.PATH = `${dir}:${antes}`;
+    try { return fn(); } finally { process.env.PATH = antes; }
+  };
+  const reg = { pid: process.pid, inicio: V.inicioDoProcesso(process.pid) };
+  for (const [nome, corpo] of [['rc 2 e erro', 'echo erro >&2; exit 2'], ['saída vazia', 'exit 0'], ['linha sem pid', 'echo "lixo qualquer"; exit 0'], ['linha sem pid entre linhas boas (com o próprio processo na tabela)', `printf '%s\\n' '  10     1 Sat Dec 19 10:00:00 2026 /sbin/launchd' '${process.pid}    10 Sat Dec  5 09:01:02 2026 node' 'lixo qualquer'`], ['trava', 'exec sleep 30']]) {
+    rodando(corpo, () => {
+      assert.equal(V.tabelaDeProcessos(), null, nome);
+      assert.equal(V.processoMorto(reg), false, `${nome}: não lido conta como vivo`);
+      assert.deepEqual(V.lerProcesso(process.pid), { estado: 'ilegivel' }, nome);
+      assert.equal(V.processoDaSessao({}), null, nome);
+    });
+  }
+  // 2 linhas boas e 1 com pid mas o resto torto: o pid torto é ilegível (nunca morto), os outros seguem lidos
+  rodando(`printf '%s\\n' '  10     1 Sat Dec 19 10:00:00 2026 /sbin/launchd' '  11    10 ?? ?? comm' '  12    10 Sat Dec  5 09:01:02 2026 /x/Claude Helper' '${process.pid}    10 Sat Dec  5 09:01:02 2026 node'`, () => {
+    const t = V.tabelaDeProcessos();
+    assert.notEqual(t, null, 'a tabela traz o próprio processo: está inteira');
+    assert.equal(t.size, 4);
+    assert.deepEqual(V.lerProcesso(10, t), { estado: 'vivo', inicio: 'Sat Dec 19 10:00:00 2026' });
+    assert.deepEqual(V.lerProcesso(11, t), { estado: 'ilegivel' });
+    assert.deepEqual(V.lerProcesso(12, t), { estado: 'vivo', inicio: 'Sat Dec 5 09:01:02 2026' }, 'espaços do início normalizados; nome com espaço');
+    assert.equal(t.get(12).comm, '/x/Claude Helper');
+    assert.deepEqual(V.lerProcesso(99, t), { estado: 'morto' });
+  });
+});
+
+test('iterm-nao-e-claude: iTermServer-3.7.7 não é nome de claude, nem na regra nem na busca da dona; claude, claude-* e a versão pura são', async () => {
+  for (const nome of ['iTermServer-3.7.7', '/Applications/iTerm.app/Contents/MacOS/iTermServer-3.7.7', 'foo-1.2.3', 'claudex', 'claude2', 'xclaude', '2.1.352-beta', '1.2']) assert.equal(V.nomeDoClaude(nome), false, nome);
+  for (const nome of ['claude', '/usr/local/bin/claude', 'claude-r1', 'claude s1', '2.1.352', '/home/u/.local/share/claude/versions/2.1.352']) assert.equal(V.nomeDoClaude(nome), true, nome);
+  await caso(async (a) => {
+    const I = new Sessao(a, 'iTermServer-3.7.7');
+    // dentro do Claude há um `claude` de verdade acima do teste: ele pode ser achado, mas nunca o processo com nome de iTerm
+    assert.notEqual((await I.exec(a.env(), { op: 'processo' })).proc?.pid, I.pid, 'processo com esse nome não é a sessão');
+    const C = new Sessao(a, 'claude-r1');
+    assert.equal((await C.exec(a.env(), { op: 'processo' })).proc.pid, C.pid, 'controle: com nome de claude a sessão é achada');
+  });
+});
+
+test('app-claude-nao-e-claude: Claude e Claude Helper (o app) não são claude: a caixa conta', async () => {
+  for (const nome of ['Claude', 'Claude Helper', 'CLAUDE', 'Claude-r1', '/Applications/Claude.app/Contents/MacOS/Claude', '/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper']) assert.equal(V.nomeDoClaude(nome), false, nome);
+  await caso(async (a) => {
+    for (const nome of ['Claude', 'Claude Helper']) {
+      const S = new Sessao(a, nome);
+      assert.notEqual((await S.exec(a.env(), { op: 'processo' })).proc?.pid, S.pid, `${nome}: o app não é a sessão`);
+    }
+    const C = new Sessao(a, 'claude-r1');
+    assert.equal((await C.exec(a.env(), { op: 'processo' })).proc.pid, C.pid, 'controle: com nome de claude a sessão é achada');
+  });
+});
+
+test('vaga-igual-depois-da-troca: dona, cópia e retomada dão o mesmo que antes, com 1 `ps` por consulta (nenhum `ps -p`)', async () => {
+  await caso(async (a) => {
+    const { A, token, sessao } = await dona(a);
+    const log = join(a.base, 'ps.log');
+    psCfg(a, 'log', log);
+    const env = a.env(comToken(token), { ps: true });
+    const conta = () => { try { return readFileSync(log, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+    const consulta = async (S, op) => { writeFileSync(log, ''); const r = await S.exec(env, op); const l = conta(); assert.ok(l.length >= 1 && l.every((x) => x === PS_TABELA), `${S.nome}: ${l.join(' | ')}`); return { r, ps: l.length }; };
+    const dela = await consulta(A, { op: 'situacao' });
+    // o runner de `situacao` consulta 2 vezes (situacaoDaVaga e podeTrabalhar): 1 `ps` por consulta
+    assert.deepEqual([dela.r.situacao, dela.r.pode, dela.ps], ['dona', true, 2]);
+    const C = new Sessao(a, 'claude-c1');
+    const copia = await consulta(C, { op: 'situacao', sessao });
+    assert.deepEqual([copia.r.situacao, copia.r.pode, copia.ps], ['copia', false, 2], 'mesma conversa com a dona viva: cópia, com 1 tabela por consulta');
+    await A.encerrar();
+    const E = new Sessao(a, 'claude-e1');
+    const retomada = await consulta(E, { op: 'situacao', sessao });
+    assert.deepEqual([retomada.r.situacao, retomada.r.pode, retomada.ps], ['retomada', false, 2], 'a retomada lê a tabela uma vez, não duas');
+    const outra = await consulta(E, { op: 'situacao', sessao: 'outra-conversa-9' });
+    assert.equal(outra.r.situacao, 'copia', 'outra conversa com a dona morta: não é retomada');
+  });
+});
+
+test('sessao-sem-id-aparece (abrir): a regente de terminal, sem id em `claude agents`, é achada pelo sessionId e dá o processo', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    psCfg(a, 'sem_nomes', '1');
+    const semNomes = { PATH: a.env({}, { ps: true }).PATH };
+    const d = dorminhoco(a);
+    await esperarAte(() => V.inicioDoProcesso(d.pid));
+    semear(a, [{ sessionId: 'regente-1', name: 'terminal', cwd: a.regRaiz, pid: d.pid, startedAt: 1 }]);
+    assert.equal(sessoesFalsas(a).at(-1).id, undefined, 'a entrada semeada não tem id');
+    const r = await abrirVaga(a, R, { env: semNomes });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(vigente(a).reserva.regente.pid, d.pid);
+  });
+});
+
+test('sessao-sem-id-aparece (assumir): a regente de terminal viva, sem id, segura a vaga', async () => {
+  await caso(async (a) => {
+    const { R } = await vagaAssumivel(a);
+    const Q = new Sessao(a, 'claude-q1');
+    await R.encerrar();
+    const d = dorminhoco(a);
+    await esperarAte(() => V.inicioDoProcesso(d.pid));
+    semear(a, [{ sessionId: 'regente-1', name: 'terminal', cwd: a.regRaiz, pid: d.pid, startedAt: 1 }]);
+    assert.equal((await cmdSessao(a, Q, 'assumir', { env: envQ(a) })).erro, 'regente_viva', 'a conversa dela está viva em outro processo, mesmo sem id');
+    writeFileSync(join(a.fake, 'sessoes.json'), '[]');
+    assert.equal((await cmdSessao(a, Q, 'assumir', { env: envQ(a) })).ok, true);
+  });
+});
+
+test('conta-ilegivel-e-dita (vaga listar): claude agents que falha ou devolve lixo vira aviso com estado desconhecido, nunca lista vazia que daria vaga livre ou órfã', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a, 'vaga-0');
+    reservar(a, { apelido: 'vaga-0', regente: regenteDe(a, R) });
+    for (const modo of ['rc1', 'lixo']) {
+      writeFileSync(join(a.fake, 'agents'), modo);
+      const r = await R.exec(a.env(), { op: 'vaga', c: a.c, pos: ['listar'], flags: {} });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.deepEqual(r.vagas.map((v) => v.estado), ['desconhecido'], modo);
+      assert.match(r.aviso, /claude agents/, modo);
+    }
+    writeFileSync(join(a.fake, 'agents'), 'ok');
+    const bom = await R.exec(a.env(), { op: 'vaga', c: a.c, pos: ['listar'], flags: {} });
+    assert.equal(bom.aviso, undefined);
+    assert.notEqual(bom.vagas[0].estado, 'desconhecido');
+  });
+});
+
+// ── GM-27 T38 r1: a tabela que julga a morte vem DEPOIS do registro que ela julga; linha torta na cadeia; tabela cortada; só `listarSessoes` filtra por `id` ──────
+
+/**
+ * `ps` falso, só no PATH deste processo, durante `fn`. Na 1ª chamada (a foto): responde com a tabela SEM a linha de `rival`, e só então liga `stage` em `destino`
+ * (o rival nasce e grava depois da foto, antes de a foto voltar). Da 2ª em diante responde com a tabela de verdade, onde o rival aparece vivo.
+ */
+function comFotoSemRival({ rival, stage, destino }, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'gm27-foto-'));
+  writeFileSync(join(dir, 'rival'), String(rival));
+  writeFileSync(join(dir, 'stage'), readFileSync(stage));
+  chmodSync(join(dir, 'stage'), 0o600);
+  writeFileSync(join(dir, 'destino'), destino);
+  writeFileSync(join(dir, 'ps'), `#!/bin/sh
+D="${dir}"
+echo "$*" >> "$D/log"
+if [ ! -f "$D/foto" ]; then
+  : > "$D/foto"
+  S=$(/bin/ps "$@" | awk -v R="$(cat "$D/rival")" '$1 != R')
+  ln "$D/stage" "$(cat "$D/destino")" 2>/dev/null
+  printf '%s\\n' "$S"
+  exit 0
+fi
+exec /bin/ps "$@"
+`);
+  chmodSync(join(dir, 'ps'), 0o755);
+  const antes = process.env.PATH;
+  process.env.PATH = `${dir}:${antes}`;
+  try { return fn(() => readFileSync(join(dir, 'log'), 'utf8').split('\n').filter(Boolean)); } finally { process.env.PATH = antes; }
+}
+
+async function rivalVivo(a) {
+  const p = dorminhoco(a);
+  const inicio = await esperarAte(() => V.inicioDoProcesso(p.pid));
+  return { pid: p.pid, inicio, proc: p };
+}
+
+test('rival-nasce-depois-da-foto (posse): a outra sessão da mesma conversa grava a posse enquanto a tabela é lida; a viva não perde a vaga', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const rival = await rivalVivo(a);
+    registroDireto(a);
+    const { token } = reservar(a, { regente: regenteDe(a, R) });
+    const stage = join(a.base, 'stage-posse.json');
+    const posseRival = { token, id: 'conv-001', sessao: 'conv-001-aaaa', pid: rival.pid, inicio: rival.inicio };
+    writeFileSync(stage, JSON.stringify(posseRival), { mode: 0o600 });
+    const env = { GABARITO_ESTADO_DIR: a.estado, GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token };
+    const alvo = V.arqPosse(a.estado, 'vaga-a', token);
+    const r = comFotoSemRival({ rival: rival.pid, stage, destino: alvo }, (chamadas) => {
+      const out = V.tomarOuRenovarPosse({ env, sessao: 'conv-001-aaaa', origem: 'resume', pid: process.pid });
+      assert.deepEqual(chamadas().filter((l) => l === PS_TABELA).length >= 2, true, 'a foto e a leitura depois do registro: pelo menos 2 tabelas');
+      return out;
+    });
+    assert.deepEqual(r, { posse: 'recusada', motivo: 'copia' }, 'o rival está vivo: quem chegou depois da foto é cópia');
+    assert.deepEqual(V.lerPosseDoToken(a.estado, 'vaga-a', token), { ...posseRival }, 'a posse segue sendo a do rival vivo');
+    // controle: com o rival morto a mesma conversa retoma (a prova não é vazia)
+    rival.proc.kill('SIGKILL');
+    await new Promise((x) => (rival.proc.exitCode !== null || rival.proc.signalCode !== null ? x() : rival.proc.on('exit', x)));
+    const depois = V.tomarOuRenovarPosse({ env, sessao: 'conv-001-aaaa', origem: 'resume', pid: process.pid });
+    assert.deepEqual(depois, { posse: 'minha' });
+    assert.equal(V.lerPosseDoToken(a.estado, 'vaga-a', token).pid, process.pid);
+  });
+});
+
+test('rival-nasce-depois-da-foto (regente): a regente da mesma conversa grava a reserva enquanto a tabela é lida; a viva não perde a regência', async () => {
+  await caso(async (a) => {
+    const morto = dorminhoco(a);
+    const inicioMorto = await esperarAte(() => V.inicioDoProcesso(morto.pid));
+    morto.kill('SIGKILL');
+    await new Promise((x) => (morto.exitCode !== null || morto.signalCode !== null ? x() : morto.on('exit', x)));
+    const rival = await rivalVivo(a);
+    registroDireto(a);
+    const base = { sessao: 'conv-777', entrega: 'GM-99', repo: a.regRaiz, conta: a.conta };
+    const { reserva } = reservar(a, { regente: { ...base, pid: morto.pid, inicio: inicioMorto } });
+    const stage = join(a.base, 'stage-reserva.json');
+    const regenteRival = { ...base, pid: rival.pid, inicio: rival.inicio };
+    writeFileSync(stage, JSON.stringify({ ...reserva, regente: regenteRival }), { mode: 0o600 });
+    const alvo = join(a.estado, 'vaga-a.reserva.2.json');
+    assert.equal(existsSync(alvo), false);
+    const n = comFotoSemRival({ rival: rival.pid, stage, destino: alvo }, () => V.renovarRegente({ env: a.estadoEnv, sessao: 'conv-777', pid: process.pid }));
+    assert.equal(n, 0, 'o rival está vivo: a regência não é tomada');
+    const v = V.lerReserva(a.estado, 'vaga-a');
+    assert.equal(v.n, 2, 'nenhuma geração nova');
+    assert.deepEqual(v.reserva.regente, regenteRival);
+    // controle: rival morto, a mesma conversa retoma a regência
+    rival.proc.kill('SIGKILL');
+    await new Promise((x) => (rival.proc.exitCode !== null || rival.proc.signalCode !== null ? x() : rival.proc.on('exit', x)));
+    assert.equal(V.renovarRegente({ env: a.estadoEnv, sessao: 'conv-777', pid: process.pid }), 1);
+    assert.equal(V.lerReserva(a.estado, 'vaga-a').reserva.regente.pid, process.pid);
+  });
+});
+
+/** Um `ps` falso que responde `linhas` (mais a linha do próprio processo, se `proprio`), só no PATH deste processo, durante `fn`. */
+function comTabelaFalsa(linhas, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'gm27-tab-'));
+  writeFileSync(join(dir, 'saida'), `${linhas.join('\n')}\n`);
+  writeFileSync(join(dir, 'ps'), `#!/bin/sh\ncat "${join(dir, 'saida')}"\n`);
+  chmodSync(join(dir, 'ps'), 0o755);
+  const antes = process.env.PATH;
+  process.env.PATH = `${dir}:${antes}`;
+  try { return fn(); } finally { process.env.PATH = antes; }
+}
+const LS = 'Mon Jan  1 00:00:00 2001';
+const lin = (pid, ppid, comm) => `${pid} ${ppid} ${LS}${comm === undefined ? '' : ` ${comm}`}`;
+const torta = (pid, ppid) => `${pid} ${ppid} lixo-no-lugar-do-inicio`;
+
+test('ancestral-ilegivel-nao-e-pulado: a linha torta antes do 1º claude da cadeia dá null, e a cópia nunca vira dona', () => {
+  const eu = process.pid;
+  const dona = 5001;
+  const filho = 5002;
+  const boa = [lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), lin(filho, dona, 'claude-r1'), lin(eu, filho, 'node')];
+  assert.deepEqual(comTabelaFalsa(boa, () => V.processoDaSessao({}))?.pid, filho, 'controle: com todas as linhas boas, o claude mais próximo é o filho');
+  // torta a linha do filho `claude`: não sobe até a dona (5001)
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(filho, dona), lin(eu, filho, 'node')], () => V.processoDaSessao({})), null, 'filho torto');
+  // torta a linha da própria dona, que é o 1º claude
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), torta(dona, 1), lin(eu, dona, 'node')], () => V.processoDaSessao({})), null, 'dona torta');
+  // torta a linha do próprio processo
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(eu, dona)], () => V.processoDaSessao({})), null, 'o próprio processo torto');
+  // torta ACIMA do 1º claude achado: não atrapalha
+  assert.deepEqual(comTabelaFalsa([torta(1, 0), lin(dona, 1, 'launchd'), torta(4999, dona), lin(filho, 4999, 'claude'), lin(eu, filho, 'node')], () => V.processoDaSessao({}))?.pid, filho, 'torta acima da dona não atrapalha');
+  // CLAUDE_PID herdado não destrava a cadeia torta
+  assert.equal(comTabelaFalsa([lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(filho, dona), lin(eu, filho, 'node')], () => V.processoDaSessao({ CLAUDE_PID: String(dona) })), null, 'CLAUDE_PID não vale com ancestral torto');
+});
+
+test('ancestral-ilegivel-nao-e-pulado (situacaoDaVaga): com o filho torto a situação é ilegivel e não pode trabalhar; com a linha boa é cópia', async () => {
+  await caso(async (a) => {
+    const eu = process.pid;
+    const dona = 5001;
+    const filho = 5002;
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    const { token } = reservar(a, { regente: regenteDe(a, R) });
+    const inicioDona = LS.replace(/\s+/g, ' ');
+    assert.equal(V.criarExclusivo(V.arqPosse(a.estado, 'vaga-a', token), { token, id: 'dona0001', sessao: 'dona0001-aaaa', pid: dona, inicio: inicioDona }), true);
+    const env = { GABARITO_ESTADO_DIR: a.estado, GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token };
+    const boa = [lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), lin(filho, dona, 'claude-r1'), lin(eu, filho, 'node')];
+    assert.equal(comTabelaFalsa(boa, () => V.situacaoDaVaga({ env })), 'copia');
+    assert.equal(comTabelaFalsa(boa, () => V.podeTrabalhar(env)), false);
+    const torto = [lin(1, 0, 'launchd'), lin(dona, 1, 'claude'), torta(filho, dona), lin(eu, filho, 'node')];
+    assert.equal(comTabelaFalsa(torto, () => V.situacaoDaVaga({ env })), 'ilegivel', 'a cópia nunca vira dona');
+    assert.equal(comTabelaFalsa(torto, () => V.podeTrabalhar(env)), false);
+  });
+});
+
+test('tabela-cortada-nao-prova-morte: ps com rc 0 sem o próprio processo (saída cortada) é tabela ilegível, e ninguém é dado como morto', () => {
+  const cortada = [lin(1, 0, 'launchd'), lin(5001, 1, 'claude')];
+  assert.equal(comTabelaFalsa(cortada, () => V.tabelaDeProcessos()), null);
+  assert.equal(comTabelaFalsa(cortada, () => V.processoMorto({ pid: 4242, inicio: 'x' })), false, 'o pid some de uma tabela cortada: continua vivo para quem decide');
+  assert.deepEqual(comTabelaFalsa(cortada, () => V.lerProcesso(4242)), { estado: 'ilegivel' });
+  assert.equal(comTabelaFalsa(cortada, () => V.inicioDoProcesso(5001)), null);
+  // inteira (traz o próprio processo): o pid ausente é morto de verdade
+  const inteira = [...cortada, lin(process.pid, 5001, 'node')];
+  assert.notEqual(comTabelaFalsa(inteira, () => V.tabelaDeProcessos()), null);
+  assert.equal(comTabelaFalsa(inteira, () => V.processoMorto({ pid: 4242, inicio: 'x' })), true);
+});
+
+test('so-listarSessoes-filtra-por-id (fechar): a sessão sem id, de mesmo nome e cwd, não conta como da abertura: fechar para só a que tem id', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), ids: [] });
+    const d1 = dorminhoco(a);
+    const d2 = dorminhoco(a);
+    semear(a, [
+      { id: 'eeee5555', sessionId: 'eeee5555-x', name: 'GM-99 validação', cwd: a.clone, pid: d1.pid, startedAt: 1 },
+      { sessionId: 'terminal-sem-id', name: 'GM-99 validação', cwd: a.clone, pid: d2.pid, startedAt: 1 },
+    ]);
+    assert.equal(sessoesFalsas(a)[1].id, undefined);
+    const ok = await fecharVaga(a, R);
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    assert.deepEqual(stopCalls(a).map((x) => x.argv), [['stop', 'eeee5555']], 'nunca `claude stop undefined`');
+  });
+});
+
+test('so-listarSessoes-filtra-por-id (recuperar): a sessão viva sem id, de mesmo nome e cwd, não segura a recuperação da abertura vencida', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    registroDireto(a);
+    reservar(a, { regente: regenteDe(a, R), prazoEm: -1000 });
+    const d = dorminhoco(a);
+    semear(a, [{ sessionId: 'terminal-sem-id', name: 'GM-99 validação', cwd: a.clone, pid: d.pid, startedAt: 1 }]);
+    const ok = await cmdSessao(a, R, 'recuperar');
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    assert.deepEqual(vigente(a).reserva, { livre: true });
+  });
 });

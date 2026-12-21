@@ -42,8 +42,8 @@
  {
   "nome": "T4d_mesma_sessao_com_dona_viva",
   "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
-  "de": "return atual.sessao === registro.sessao && processoMorto(registro) ? 'retomada' : 'outra';",
-  "para": "return atual.sessao === registro.sessao ? 'retomada' : 'outra';",
+  "de": "return processoMorto(registro, typeof tabela === 'function' ? tabela() : tabela) ? 'retomada' : 'outra';",
+  "para": "return 'retomada';",
   "teste": "node --experimental-strip-types --test test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -97,7 +97,7 @@
  },
  {
   "nome": "T4k_lista_sem_as_paradas",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
   "de": "['agents', '--json', '--all']",
   "para": "['agents', '--json']",
   "teste": "node --experimental-strip-types --test test/vaga.test.mjs",

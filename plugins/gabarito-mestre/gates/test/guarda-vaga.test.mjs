@@ -378,9 +378,20 @@ test('estado-com-barra-invertida: `scripts\\loop.mjs decidido` e as irmãs são 
     await segue('node scripts\\fumaca-loop.mjs decidido');
     await segue('node fumaca-loop.mjs decidido');
     await segue('node scripts/fumaca-loop.mjs fila resolver');
+    // GM-27 T1: `proxima` não é consulta (grava o estado da fila): o piso segue sem casar, e a lista do papel nega com a mensagem dela
     await segue('node scripts\\loop.mjs proxima');
+    const prox = await guardar(cen, S, undefined, 'Bash', { command: 'node scripts\\loop.mjs proxima' }, { extra: sub });
+    assert.equal(prox.decisao, 'deny');
+    assert.match(prox.motivo, /fora da lista do papel/);
     await segue('node scripts\\loop.mjs fila listar');
     await segue('node scripts\\loop.mjs vaga listar');
+    // a consulta com a barra do caminho para a direita passa pela lista; com a barra invertida o shell cola `scriptsloop.mjs` (não é o script), e a lista, na dúvida, nega
+    for (const command of ['node scripts/loop.mjs fila listar', 'node scripts/loop.mjs vaga listar']) {
+      const r = await guardar(cen, S, undefined, 'Bash', { command }, { extra: sub });
+      assert.doesNotMatch(r.motivo, /fora da lista do papel/, command);
+    }
+    const inv = await guardar(cen, S, undefined, 'Bash', { command: 'node scripts\\loop.mjs fila listar' }, { extra: sub });
+    assert.match(inv.motivo, /fora da lista do papel/);
     // o orquestrador (sem agent_id) segue com qualquer das formas
     const orq = await guardar(cen, S, undefined, 'Bash', { command: 'node scripts\\loop.mjs decidido' });
     assert.doesNotMatch(orq.motivo, ESTADO);
@@ -417,17 +428,20 @@ test('limites-declarados-do-estado: o comentário da regra cita as chaves, o xar
       'args=(fila resolver); node scripts/loop.mjs "${args[@]}"',
     ]) {
       const r = await guardar(cen, S, undefined, 'Bash', { command }, { extra: { agent_id: 'sub1' } });
-      assert.doesNotMatch(r.motivo, ESTADO, `${command}: o limite declarado: a regra não vê`);
+      assert.doesNotMatch(r.motivo, ESTADO, `${command}: o limite declarado: o piso (regex) não vê`);
+      // GM-27 T1: a lista fechada do papel NEGA essas 4 formas (subcomando fora da lista), com a mensagem dela
+      assert.equal(r.decisao, 'deny', `${command}: a lista do papel nega`);
+      assert.match(r.motivo, /fora da lista do papel/, command);
     }
   });
 });
 
-test('ps-travado-nega-antes-do-hook: com o `ps` travado a guarda da cópia e da dona nega bem antes dos 5 s do hook (no PreToolUse, tempo vencido não bloqueia)', async () => {
+test('ps-travado-nega-antes-do-hook: com todo `ps` travado a guarda da cópia e da dona nega bem antes dos 5 s do hook; com só `ps -p` travado a dona passa e a cópia segue negada (GM-27 T38)', async () => {
   await caso(async (cen) => {
     const { D, token } = await dona(cen);
     const C = cen.claude('claude-c1');
     const escreve = { file_path: join(cen.repo, 'x.txt'), content: 'x' };
-    // 'tudo': todo `ps` trava. 'so-p': a tabela (`ps -A`) responde e o início do processo (`ps -p`) trava: são as 2 chamadas em série da guarda.
+    // 'tudo': todo `ps` trava. 'so-p': a tabela (`ps -A`, que já traz o início) responde e `ps -p` trava: a guarda não chama mais `ps -p`.
     for (const [modo, corpo] of [['tudo', 'exec sleep 30'], ['so-p', 'case "$1" in -A) exec /bin/ps "$@";; *) exec sleep 30;; esac']]) {
       const bin = join(cen.base, `ps-${modo}`);
       mkdirSync(bin);
@@ -437,8 +451,12 @@ test('ps-travado-nega-antes-do-hook: com o `ps` travado a guarda da cópia e da 
         const t0 = Date.now();
         const r = await guardar(cen, S, token, 'Write', escreve, { env: { PATH: `${bin}:${process.env.PATH}` } });
         const ms = Date.now() - t0;
-        assert.equal(r.decisao, 'deny', `${modo} ${quem}: ${r.stdout.slice(0, 200)}`);
-        assert.match(r.motivo, SO_LEITURA, `${modo} ${quem}`);
+        if (modo === 'so-p' && quem === 'dona') {
+          assert.equal(r.decisao, undefined, `so-p dona: a tabela basta, a dona é aceita: ${r.stdout.slice(0, 200)}`);
+        } else {
+          assert.equal(r.decisao, 'deny', `${modo} ${quem}: ${r.stdout.slice(0, 200)}`);
+          assert.match(r.motivo, SO_LEITURA, `${modo} ${quem}`);
+        }
         assert.ok(ms < 4000, `${modo} ${quem}: o hook inteiro levou ${ms} ms (o do Claude Code vence em 5000)`);
       }
     }

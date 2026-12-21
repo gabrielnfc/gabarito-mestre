@@ -88,7 +88,15 @@ export type TipoEvento =
   | 'vaga.recuperada'
   | 'vaga.assumida'
   | 'vaga.aberta'
-  | 'vaga.fechada';
+  | 'vaga.fechada'
+  // GM-27 T4 (REQ-DNO-1, REQ-ESP-1, REQ-GRD-3, REQ-GRD-5, REQ-GAT-1): a dona assumida, a espera, a pausa do orquestrador, as mutações da task e o recurso limpo (nenhum conta como progresso)
+  | 'task.assumida'
+  | 'espera.declarada'
+  | 'espera.encerrada'
+  | 'pausa.declarada'
+  | 'mutacoes.gravadas'
+  | 'mutacao.medida'
+  | 'recurso.limpo';
 export type Fonte = 'origin' | 'local';
 export type AmbienteDecl = {
   hosts?: string[];
@@ -170,7 +178,8 @@ export type Janela = { dias: number[]; inicio: string; fim: string; fuso: string
 export type PoliticaPlano = { politica?: PoliticaEntrega; exige_prod: boolean; janela?: Janela };
 /** `titulo` (E4): ≤ 40 colunas, sem caractere de controle; só o painel o lê. */
 /** `descricao` e `aceite` (GM-31 T1, REQ-SOM-1): o que a task entrega e como se prova; a pergunta refeita à Sombra os leva. */
-export type TaskPlano = { id: string; deps: string[]; arquivos: string[]; reqs?: string[]; teste_afetado?: string; mutacoes?: string; titulo?: string; serial_com?: string[]; descricao?: string; aceite?: string[] };
+/** `recursos` (GM-27 T4, REQ-GAT-1): os recursos compartilhados (banco, fila) que a task usa; o gate marca e restaura. */
+export type TaskPlano = { id: string; deps: string[]; arquivos: string[]; reqs?: string[]; teste_afetado?: string; mutacoes?: string; titulo?: string; serial_com?: string[]; descricao?: string; aceite?: string[]; recursos?: string[] };
 export type Plano = { entrega: string; spec?: string; politica_entrega?: PoliticaPlano; tasks: TaskPlano[] };
 export type Sinais = {
   slots: number;
@@ -223,6 +232,10 @@ export type AcaoLoop =
   /** GM-15 T12/T13 (REQ-AUT-1): reabertura única de task em voo cujo agente morreu (`loop.mjs reabrir`, `task.reaberta {origem: retomada}`). */
   | { tipo: 'retomar'; task: string }
   | { tipo: 'concluir' }
+  /** GM-27 T36 (REQ-DNO-1): task em voo que é desta sessão (depois do `/clear`) ou do orquestrador executor: segue sem reabrir; `ponteiro` diz onde ela está. */
+  | { tipo: 'continuar'; task: string; ponteiro: string }
+  /** GM-27 T36 (REQ-DNO-1): task em voo sem dona gravada (evento antigo): `loop.mjs assumir <task>` grava a dona, se a regra deixar. */
+  | { tipo: 'assumir'; task: string }
   /** GM-31 T1 (REQ-FIL-1): itens da fila do orquestrador e da Sombra para tratar neste turno; `junto` é a ação que o `proxima` daria sem a fila. */
   | { tipo: 'resolver'; itens: ItemFila[]; junto: AcaoLoop | null };
 

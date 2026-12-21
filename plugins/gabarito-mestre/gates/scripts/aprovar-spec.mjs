@@ -10,6 +10,7 @@
  *   stdin ausente, não JSON ou não objeto ... block (não dá para saber que o comando não é o nosso)
  *   `command_name` diferente do comando ..... sai 0 calado, sem efeito (outro comando não é problema deste hook)
  *   `agent_id` presente (subagent) ........... block, qualquer valor
+ *   sessão de vaga sem posse (a cópia) ...... block (GM-27 T3, REQ-SEG-1: `podeTrabalhar`; sem token nada muda)
  *   `command_args` vazio ou só espaço ........ a entrega da branch do checkout da sessão (como antes da issue #41)
  *   `command_args` = 1 token `ENTREGA_RE` .... essa entrega (issue #41): plano e diário da raiz principal, spec do checkout onde a branch dela está
  *   `command_args` com outra forma ........... block: mais de um token, caminho ou id fora da forma nunca é ignorado em silêncio
@@ -34,6 +35,14 @@ const ENTREGA_RE = /^[A-Z]+-\d+$/;
 
 const bloquear = (reason) => ({ decision: 'block', reason: `Aprovação recusada: ${reason}` });
 
+/** GM-27 T3 (REQ-SEG-1): sessão de vaga sem posse (a cópia) não grava. Sem token `true`, sem tocar o disco; com token, `vaga.js` que não carrega ou que lança nega. */
+async function podeTrabalharNaVaga() {
+  const t = process.env.GABARITO_VAGA_TOKEN;
+  if (typeof t !== 'string' || t.trim() === '') return true;
+  try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
+}
+const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
+
 /** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. */
 export async function decidir(texto, cwdProcesso = process.cwd()) {
   try {
@@ -43,6 +52,7 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     if (o === null || typeof o !== 'object' || Array.isArray(o)) return bloquear('stdin do hook não é um objeto JSON; nada foi gravado');
     if (o.command_name !== COMANDO) return null;
     if (Object.hasOwn(o, 'agent_id')) return bloquear('pedido de subagent (agent_id presente): só o dono aprova a spec, digitando o comando; nada foi gravado');
+    if (!(await podeTrabalharNaVaga())) return bloquear(SEM_POSSE);
     const args = o.command_args;
     let entrega;
     if (args !== undefined && args !== null && (typeof args !== 'string' || args.trim() !== '')) {

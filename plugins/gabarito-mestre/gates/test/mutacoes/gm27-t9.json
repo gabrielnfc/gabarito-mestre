@@ -1,0 +1,90 @@
+[
+ {
+  "nome": "T9a_nao_passa_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "pousoPendente: pendente, donos: dona.donos, agora: agoraISO };",
+  "para": "pousoPendente: pendente };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-igual-ao-proxima:|stop-executor-orquestrador-nao-para|stop-com-minha-e-alheia-segue\" test/stop-fila.test.mjs test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9b_cala_sem_nada_em_voo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return",
+  "para": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true || Object.keys(dona.donos).length === 0) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-sem-nada-em-voo-igual\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9c_conta_na_auxiliar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "=== true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });",
+  "para": "=== true) { gravarContador(join(raiz, '.harness', 'stop-contador.json'), { entrega, linhas: 0, stops: 1 }); return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-auxiliar-nao-grava|stop-auxiliar-sem-livre\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9d_assumir_fora_da_regra_de_1_vez",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/stop.js",
+  "de": "const UMA_VEZ                    = ['assumir', 'continuar'];",
+  "para": "const UMA_VEZ                    = ['continuar'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-conhece-toda-acao\" test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9e_checagem_depois_do_marcar_turno",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });\n  // GM-31 T9 (REQ-FIL-1): todo Stop com o loop de pé soma 1 turno ao estado da fila, também quando só avisa; é o que faz a suspensão das tasks novas disparar em produção. Nunca derruba o hook.\n  marcarTurno(raizPrincipal(raiz), entrega);\n",
+  "para": "  marcarTurno(raizPrincipal(raiz), entrega);\n  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-auxiliar-nao-grava|stop-auxiliar-sem-livre\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9f_block_com_acao_livre_na_auxiliar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "  const tabela = dona.aviso.length > 0 ?",
+  "para": "  if (livre !== '') return { decision: 'block', reason: `Loop da entrega ${limpo(entrega)}:${livre}` };\n  const tabela = dona.aviso.length > 0 ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-auxiliar-nao-grava\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9g_continuar_fora_do_fluxo_de_block",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)",
+  "para": "['despachar', 'integrar', 'resolver', 'assumir'].includes(acao.tipo)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-executor-orquestrador-nao-para|stop-conhece-toda-acao\" test/stop-fila.test.mjs test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9h_sessao_nao_passa_a_dona",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "sessao: sessaoAtual ?? undefined, env: process.env });",
+  "para": "sessao: undefined, env: process.env });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-com-minha-e-alheia-segue|stop-executor-orquestrador-nao-para\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9i_ps_por_task",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "dona = loopDono.situacoesDasDonas({ plano, eventos, sessao: sessaoAtual ?? undefined, env: process.env });",
+  "para": "dona = loopDono.situacoesDasDonas({ plano, eventos, sessao: sessaoAtual ?? undefined, env: process.env, tabela: undefined }); loopDono.situacoesDasDonas({ plano, eventos, sessao: sessaoAtual ?? undefined, env: process.env });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-um-ps\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9j_continuar_volta_ao_contador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const contaParaParar = acao.tipo !== 'continuar';",
+  "para": "const contaParaParar = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-continuar-nunca-conta-para-parar\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9k_dona_ilegivel_vira_vazia_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "    return aviso(`Loop: a dona das tasks em voo não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`);",
+  "para": "    dona = { donos: {}, leituras: {}, aviso: [] };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-dona-ilegivel-avisa-sem-decidir\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

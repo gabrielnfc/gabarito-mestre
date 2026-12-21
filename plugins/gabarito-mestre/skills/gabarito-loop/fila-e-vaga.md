@@ -23,6 +23,24 @@ Item de `responsavel: dono` não é seu e só sai por resposta do dono. Dúvida 
 - Sem progresso medido (`exigeAbordagem: true`), só com uma abordagem nova (replanejar, dividir a task ou emenda proposta) que a Sombra escreve em `texto`: acrescente `--abordagem-nova "<1 linha, até 500 caracteres>"`.
 - O painel mostra "N decisões da Sombra desde a sua última resposta"; `painel.mjs texto --sombra` as lista com o comando de reverter.
 
+## `assumir` e `continuar`: a saída de cada recusa
+
+`continuar` não reabre nada: a task em voo é sua. Ele sai em dois casos, e cada um fecha de um jeito:
+- Agente vivo na task (a mesma sessão depois do `/clear`): não toque na worktree dele. Espere o hand-back e feche com o comando do papel: `concluir <task>` para implementador e correção, `veredito <task> APROVADO|REPROVADO <rodada> <blocker> <major>` para revisor (em `em_revisao` o `concluir` é inválido).
+- Executor orquestrador (a task é sua): siga o `ponteiro`, termine e rode `concluir <task>`.
+
+Se o CLI recusar com `dono_vivo`, outra sessão a prendeu depois do `proxima`: espere, o `proxima` seguinte diz.
+
+`assumir <task> --sessao <id>` grava você como a dona de uma task em voo cujo evento não traz dona. Cada recusa não grava nada, e `assumir` recusado não volta em laço: o Stop cobra 1 vez. A saída de cada uma:
+- `dono_vivo`: a dona está viva; espere, sem tocar na task.
+- `dona_ilegivel`: o processo da dona não pôde ser lido, e ele conta como vivo; nenhuma outra sessão a solta. Dois casos:
+  - Dona gravada sem processo (`pid` nulo): só ela a tira daí. Volte à sessão dela (`--resume`), ou peça ao dono.
+  - `pid` gravado e a leitura falhou agora: repita o `assumir` depois. `liberar` recusa nesse caso; não o use.
+- `sessao_viva_no_checkout`: há outra sessão viva neste checkout; feche a outra sessão e repita.
+- `conta_nao_consultavel`: a conta da dona, ou alguma conta conhecida, não deu para consultar; `vaga registrar` a partir da outra conta, para ela ficar consultável, e repita.
+
+Sem nenhuma dessas saídas, espere a dona ou peça ao dono: nada se grava para declarar a espera. Espera do núcleo: `dono_vivo` (a dona da task está viva); siga outra task livre ou pare o turno.
+
 ## Vaga e sessão
 
 Só pelo CLI: `vaga registrar|listar` e `sessao abrir|fechar|recuperar|assumir`. Nunca digite em terminal de outra sessão. Pasta sem confiança (`pasta_sem_confianca`) é do dono: ele abre a pasta uma vez e aceita a confiança, e você repete o `sessao abrir`.
@@ -40,3 +58,15 @@ Vaga presa:
 - Com o mod, a retomada (`/gabarito retomar`) já reabre a task em voo.
 - O Stop também não cobra despacho enquanto a task espera outra entrega.
 - Com dependente que não está fora, a recusa de `adiar` e `cortar` lista os dependentes; task fora sai do PRONTO e não segura o `concluir`.
+- Rode a entrega sob `/loop` dinâmico: o wakeup deve retomar o turno depois do `/clear` (ainda em verificação); sem ele ativo, peça ao dono, em 1 linha, que o inicie.
+- `--vivos` conta só agente lançado e não devolvido.
+- Sem o plugin, o script é `tools/gabarito-gates/scripts/loop.mjs`.
+- Task que o orquestrador faz no lugar do `Agent`: 1 por vez, o painel mostra o desvio e o `registro.md` o lista.
+- Anote ao acontecer, antes de seguir o ciclo.
+- `esperar{plano_nao_executavel}`: mostre o `aviso` ao dono e pare o turno até a correção (config: a que está no commit, a worktree nasce dele).
+- Slots: sem calibração, 1 slot e aviso; mostre o aviso e sugira `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/capacidade.mjs" --calibrar` (é do dono).
+- O Stop, o painel e o DEPENDE repetem o aviso do `/loop` até o sinal aparecer.
+- `abrir` é idempotente: worktree já aberta volta com `ja_aberta:true`.
+- Trava parcial não para o loop: o `lote` vai ao dono e a `acao` segue.
+- `parar{contexto_base_alto}`: nada fica gravado.
+- Sem o mod faltam só o pouso automático, a medição do orquestrador e o `/gabarito` do mod.

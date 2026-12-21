@@ -13,7 +13,7 @@ import { trilhaDe } from '../dist/trilha.js';
 import { estadoDe as estadoNucleo, ordenar as ordenarNucleo } from '../dist/loop.js';
 import { coberturaDoOrquestrador } from '../dist/painel-equipe.js';
 import * as diario from '../dist/diario.js';
-import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, CAPACIDADE_PADRAO } from './_loop-cli-helpers.mjs';
+import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, CAPACIDADE_PADRAO, semDono } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
   const PAINEL_CLI = join(AQUI, '..', 'scripts', 'painel.mjs');
@@ -1096,6 +1096,11 @@ describe('GM-15 T6: adiar, cortar e reabrir (a Sombra, com fonte; o dono só pel
     assert.ok(cmds.includes('adiar') && cmds.includes('cortar') && cmds.includes('reabrir') && cmds.includes('liberar'));
     // GM-31 T7 (P19): `fila`, `vaga` e `sessao` também estão na varredura (com o subcomando primeiro), com o `claude` falso em primeiro no PATH: nenhuma sessão real
     for (const nome of ['fila', 'vaga', 'sessao']) assert.ok(cmds.includes(nome), `${nome} está em ESPEC`);
+    // GM-27 T5 (varredura-do-espec): os 6 comandos novos estão na varredura; nenhum aceita `--origem` (rc 2), então nenhum grava evento de origem dono
+    for (const nome of ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar']) {
+      assert.ok(cmds.includes(nome), `${nome} está em ESPEC`);
+      assert.equal(ESPEC_DO_CLI[nome].flags.includes('origem'), false, `${nome} não aceita --origem`);
+    }
     const falsoDir = mkdtempSync(join(tmpdir(), 'cli5-falso-'));
     const falso = { PATH: `${join(AQUI, 'fixtures', 'gm31')}:${process.env.PATH}`, FAKE_CLAUDE_DIR: falsoDir, GABARITO_ESTADO_DIR: join(falsoDir, 'estado') };
     assert.equal(falso.PATH.split(':').map((d) => join(d, 'claude')).find((p) => existsSync(p)), join(AQUI, 'fixtures', 'gm31', 'claude'), 'o primeiro claude do PATH é o falso');
@@ -1471,7 +1476,7 @@ describe('GM-20 REQ-EXE-1: iniciar --executor orquestrador (D-G44, DT10 a DT12)'
     const amb = comWt('T1');
     assert.equal(amb.cli(exe('T1')).rc, 0);
     const e = amb.eventos().find((x) => x.tipo === 'task.iniciada');
-    assert.deepEqual(Object.keys(e.dados).sort().filter((k) => !['modelo', 'executor', 'motivo'].includes(k)), ['papel', 'task']);
+    assert.deepEqual(Object.keys(semDono(e.dados)).sort().filter((k) => !['modelo', 'executor', 'motivo'].includes(k)), ['papel', 'task']);
     assert.equal(estadoNucleo(ordenarNucleo(amb.eventos()).eventos.filter((x) => x.dados?.task === 'T1')).estado, 'implementando');
   });
 });

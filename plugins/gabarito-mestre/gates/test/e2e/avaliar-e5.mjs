@@ -24,7 +24,7 @@ const SPEC = `# GM-99: entrega de aceite da E5a\n\n${Array.from({ length: 3 }, (
 
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.email=aceite@example.invalid', '-c', 'user.name=Aceite GM-99', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const cli = (repo, plugin, script, args, input) => {
-  const r = spawnSync(process.execPath, [join(plugin, 'gates', 'scripts', script), ...args], { cwd: repo, encoding: 'utf8', input });
+  const r = spawnSync(process.execPath, [join(plugin, 'gates', 'scripts', script), ...args], { cwd: repo, encoding: 'utf8', input, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'S1' } });
   let j = null;
   try { j = JSON.parse(r.stdout.trim().split('\n').at(-1)); } catch { /* texto */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
