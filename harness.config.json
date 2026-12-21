@@ -63,5 +63,8 @@
   },
   "painel": {
     "local": "lateral"
+  },
+  "contexto": {
+    "max_tokens": 400000
   }
 }
