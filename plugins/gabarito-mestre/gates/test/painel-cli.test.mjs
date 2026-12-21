@@ -2019,3 +2019,64 @@ describe('fila do orquestrador no painel (GM-31 T11)', () => {
     assert.deepEqual([bytes(), existsSync(contexto) ? readdirSync(contexto) : null], antes);
   });
 });
+
+// ─── GM-27 T35 (REQ-DNO-1, REQ-DNO-2): o painel passa a dona e a hora ao núcleo ───
+// Mutações: T35a a trava longa sem `donos` (dist) · T35b a ação do loop sem `donos` (dist) · T35c a leitura que falha vira `minha` (scripts/painel.mjs)
+describe('T35: a dona de cada task em voo no painel (pelo estadoDoPainel real)', () => {
+  const DONA = { sessao: 'sA', pid: null, inicio: null, config: '0123456789ab' };
+  /** T1 em voo com a retomada já gasta; os eventos nascem às 12:00 e o relógio do teste é 15:00: 180 min parado. */
+  const gasta = (dono = DONA, extra = {}) => comEventos([
+    ['task.iniciada', { task: 'T1', papel: 'implementador', ...(dono === null ? {} : { dono }), ...extra }],
+    ['task.reaberta', { task: 'T1', origem: 'retomada' }],
+    ['task.iniciada', { task: 'T1', papel: 'implementador', ...(dono === null ? {} : { dono }), ...extra }],
+  ]);
+  const trava = (r) => JSON.stringify(r.estado).includes('parado há');
+  const aviso = (r, re) => r.avisos.some((a) => re.test(a));
+
+  test('trava-longa-com-dona-viva: dona de outra sessão (sem processo gravado ⇒ viva), retomada gasta e 180 min ⇒ sem trava; a própria dona vê a trava de sempre', () => {
+    const m = montar(gasta());
+    const alheia = estado(m, { sessao: 'sB' });
+    assert.equal(trava(alheia), false, JSON.stringify(alheia.estado.depende));
+    assert.equal(alheia.estado.parar, null);
+    const propria = estado(m, { sessao: 'sA' });
+    assert.equal(trava(propria), true, 'controle: a dona é a própria sessão, e a retomada gasta é nao_conseguiu');
+    assert.match(JSON.stringify(propria.estado), /parado há 179 min: sem próxima ação e sem agente vivo/);
+  });
+
+  test('trava-longa-com-executor: executor orquestrador e a dona é a própria sessão, retomada gasta e 180 min ⇒ sem trava; com a dona de outra sessão morta, a trava volta', () => {
+    const m = montar(gasta(DONA, { executor: 'orquestrador', motivo: 'negacao' }));
+    assert.equal(trava(estado(m, { sessao: 'sA' })), false, 'a dona minha: o executor orquestrador segue (continuar)');
+    // o processo que a dona gravou já acabou e a sessão que pergunta é outra: a dona está morta e a trava vale
+    const morto = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+    const pid = Number(morto.stdout);
+    assert.ok(Number.isInteger(pid) && pid > 0);
+    const m2 = montar(gasta({ sessao: 'sA', pid, inicio: 'Mon Dec 21 10:00:00 2026', config: '0123456789ab' }, { executor: 'orquestrador', motivo: 'negacao' }));
+    const r = estado(m2, { sessao: 'sB' });
+    assert.equal(trava(r), true, JSON.stringify(r.estado.depende));
+  });
+
+  test('trava-longa-da-dona-igual: sem dona gravada o painel pede `assumir` e não trava; a dona viva também não; a minha e a morta travam, como o núcleo do `proxima`', () => {
+    assert.equal(trava(estado(montar(gasta(null)), { sessao: 'sB' })), false, 'sem dono no evento ⇒ assumir, não trava');
+    assert.equal(trava(estado(montar(gasta()), { sessao: 'sB' })), false, 'viva');
+    assert.equal(trava(estado(montar(gasta()), { sessao: 'sA' })), true, 'minha');
+  });
+
+  test('painel-leitura-falha-sem-trava: a leitura das donas lança ⇒ toda task em voo conta como viva, sem trava e com aviso; nunca "minha"', () => {
+    const m = montar(gasta());
+    const r = estado(m, { sessao: 'sA', donas: () => { throw new Error('ps quebrou'); } });
+    assert.equal(trava(r), false, JSON.stringify(r.estado.depende));
+    assert.ok(aviso(r, /^dona da task não lida: ps quebrou/), JSON.stringify(r.avisos));
+    // controle: sem a falha a própria dona vê a trava
+    assert.equal(trava(estado(m, { sessao: 'sA' })), true);
+  });
+
+  test('painel-leitura-falha-sem-trava: a tabela de processos ilegível (`ps` rc 2) ⇒ a dona com processo gravado conta como viva, sem trava e com o aviso da leitura', () => {
+    const m = montar(gasta({ sessao: 'sA', pid: 4242, inicio: 'Mon Dec 21 10:00:00 2026', config: '0123456789ab' }));
+    const antes = process.env.PATH;
+    process.env.PATH = `${join(AQUI, 'fixtures', 'gm27', 'ps-ilegivel')}:${antes}`;
+    let r;
+    try { r = estado(m, { sessao: 'sB' }); } finally { process.env.PATH = antes; }
+    assert.equal(trava(r), false, JSON.stringify(r.estado.depende));
+    assert.ok(aviso(r, /^dona da task: a tabela de processos não pôde ser lida/), JSON.stringify(r.avisos));
+  });
+});
