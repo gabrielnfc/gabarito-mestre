@@ -42,8 +42,8 @@
  {
   "nome": "T2f_subagent_remote_segue_negado",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "  if (sub === 'remote') return remotoLeitura(resto);\n",
-  "para": "",
+  "de": "  if (sub === 'remote') return remotoLeitura(resto);\n  if (sub === 'worktree')",
+  "para": "  if (sub === 'worktree')",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -194,8 +194,8 @@
  {
   "nome": "T2ac_fetch_simples_ignora_a_gramatica",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "!(lido && g.sub === 'fetch'",
-  "para": "!(g.sub === 'fetch'",
+  "de": "const fetchLido = gramatica && ",
+  "para": "const fetchLido = ",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -210,40 +210,32 @@
  {
   "nome": "T2y_forma_fechada_ignorada",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "const lido = formaFechada && s.args[0] === g.sub;",
-  "para": "const lido = s.args[0] === g.sub;",
+  "de": "const lido = ladoLeitor;",
+  "para": "const lido = true;",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T2z_gramatica_aceita_o_que_nao_le",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "return segs !== null && segs.every(",
-  "para": "return (segs ?? []).every(",
+  "de": "const ladoLeitor = segsG !== null && ladoSoLe(segsG);",
+  "para": "const ladoLeitor = ladoSoLe(segsG ?? []);",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T2aa_outro_segmento_qualquer_passa",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "segs.every((x) => LEITORES_AO_LADO.has(x.nome.slice(x.nome.lastIndexOf('/') + 1)))",
-  "para": "segs.every(() => true)",
-  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
-  "nome": "T2ab_opcao_global_antes_do_subcomando",
-  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "const lido = formaFechada && s.args[0] === g.sub;",
-  "para": "const lido = formaFechada;",
+  "de": "if (nome !== 'git') return LEITORES_AO_LADO.has(nome);",
+  "para": "if (nome !== 'git') return true;",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T2ae_git_fora_da_lista_ao_lado",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "const LEITORES_AO_LADO = new Set(['git', ",
-  "para": "const LEITORES_AO_LADO = new Set([",
+  "de": "return sub !== undefined && GIT_LEITORES_AO_LADO.has(sub) && !resto.some(flagQueExecuta);",
+  "para": "return sub !== undefined && !resto.some(flagQueExecuta);",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -266,8 +258,8 @@
  {
   "nome": "T2ah_cd_fora_da_lista_ao_lado",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "['git', 'cd', 'echo'",
-  "para": "['git', 'echo'",
+  "de": "new Set(['cd', 'echo'",
+  "para": "new Set(['echo'",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -370,8 +362,48 @@
  {
   "nome": "T2au_nome_com_caminho_nao_vale",
   "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
-  "de": "LEITORES_AO_LADO.has(x.nome.slice(x.nome.lastIndexOf('/') + 1))",
-  "para": "LEITORES_AO_LADO.has(x.nome)",
+  "de": "return dir === '/bin' || dir === '/usr/bin' ? nome.slice(i + 1) : null;",
+  "para": "return nome.slice(i + 1);",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2av_flag_que_executa_ignorada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": " && !resto.some(flagQueExecuta)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2aw_flag_abreviada_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "nome.length >= 3 && GIT_FLAGS_QUE_EXECUTAM.some((f) => f.startsWith(nome))",
+  "para": "GIT_FLAGS_QUE_EXECUTAM.includes(nome)",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ax_leitor_do_git_tirado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "['status', 'log', 'diff', 'show', 'rev-parse'",
+  "para": "['log', 'diff', 'show', 'rev-parse'",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ay_fetch_exige_a_lista_ao_lado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "const fetchLido = gramatica && ",
+  "para": "const fetchLido = ladoLeitor && ",
+  "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2az_opcao_global_antes_do_subcomando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "    const sub = x.args[0];\n    const resto = x.args.slice(1);\n    if (sub === 'remote')",
+  "para": "    const { sub, resto } = lerGit(x.args);\n    if (sub === 'remote')",
   "teste": "node --experimental-strip-types --test test/autonomia-guarda.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }

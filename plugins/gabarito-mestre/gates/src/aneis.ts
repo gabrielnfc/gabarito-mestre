@@ -597,15 +597,41 @@ function fetchSeguro(resto: string[]): boolean {
   }
   return pos.every((p, i) => (i === 0 ? FETCH_REMOTO.test(p) : FETCH_BRANCH.test(p) && !p.startsWith('refs/')));
 }
-// GM-27 T2 (REQ-SEG-1, REQ-GRD-1, r2): o silêncio da leitura de remoto e do fetch simples só vale com o comando INTEIRO na gramática fechada de `reconhecer`
-// (T1) e todo segmento seu sendo `git` ou um leitor da lista: nenhum corte do lexer, comentário, descritor colado, substituição ou continuação de linha chega aqui,
-// e nenhum executor (`xargs`, `sh`, `env`, `nice`, `timeout`, `find`, `sed`, `awk`…) leva o `git` de outro segmento ao que ele não leria. A lista é curta de
-// propósito: o que não está nela pergunta, o que custa o silêncio de `git fetch origin && npm test`.
-const LEITORES_AO_LADO = new Set(['git', 'cd', 'echo', 'printf', 'cat', 'head', 'tail', 'grep', 'wc', 'uniq', 'cut', 'tr', 'ls', 'pwd', 'true', 'false', 'date', 'sleep']);
-function soGitELeitores(comando: string): boolean {
-  const segs = reconhecer(comando);
-  // `/usr/bin/git fetch` segue o `base` do lexer (o comando efetivo é o nome sem o caminho), como na base.
-  return segs !== null && segs.every((x) => LEITORES_AO_LADO.has(x.nome.slice(x.nome.lastIndexOf('/') + 1)));
+// GM-27 T2 (REQ-SEG-1, REQ-GRD-1, r3): dois silêncios, duas regras.
+// FETCH SIMPLES (orquestrador; decisão do dono, 2026-11-12, README.md:229): vale com o comando INTEIRO na gramática fechada de `reconhecer` (T1) e nada mais;
+// `git fetch origin && npm test`, `&& node x.mjs`, `&& gh pr checks` e `| sort` seguem calados, como na base. Custo declarado: forma que a gramática não lê
+// (`$?`, `"$PWD"`, `@{u}`, chaves, `&`, `#`, comando acima do teto…) pergunta.
+// LEITURA DE REMOTO: além da gramática, todo OUTRO segmento do comando é um leitor da lista ou um `git` de subcomando de lista fechada (leitores sem execução,
+// `fetch` simples, `remote` de leitura) com o subcomando como 1º argumento (nenhuma opção global antes: `-c`, `-C`, `-p`…) e sem flag que execute ou grave.
+// Nenhum executor (`xargs`, `sh`, `env`, `nice`, `timeout`, `find`, `sed`, `awk`; `git rebase -x`, `bisect run`, `submodule foreach`, alias `!`) leva o `git`
+// ao que ele não leria. O leitor vale pelo nome nu ou em /bin e /usr/bin: `./cat` e `/tmp/x/tail` perguntam.
+const LEITORES_AO_LADO = new Set(['cd', 'echo', 'printf', 'cat', 'head', 'tail', 'grep', 'wc', 'uniq', 'cut', 'tr', 'ls', 'pwd', 'true', 'false', 'date', 'sleep']);
+const GIT_LEITORES_AO_LADO = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'merge-base', 'ls-files', 'ls-tree', 'cat-file', 'rev-list', 'show-ref', 'for-each-ref', 'describe', 'diff-tree', 'shortlog', 'name-rev']);
+// Flags que executam ou gravam nos leitores acima. O git aceita abreviação de opção longa (`--ext-d`, `--textc`): vale o prefixo de 3 ou mais letras.
+const GIT_FLAGS_QUE_EXECUTAM = ['--output', '--ext-diff', '--textconv', '--open-files-in-pager', '--exec', '--upload-pack', '--receive-pack', '--git-dir', '--work-tree'];
+function flagQueExecuta(a: string): boolean {
+  if (/^-O/.test(a)) return true;
+  if (!a.startsWith('--')) return false;
+  const nome = a.split('=')[0];
+  return nome.length >= 3 && GIT_FLAGS_QUE_EXECUTAM.some((f) => f.startsWith(nome));
+}
+function nomeAoLado(nome: string): string | null {
+  const i = nome.lastIndexOf('/');
+  if (i < 0) return nome;
+  const dir = nome.slice(0, i);
+  return dir === '/bin' || dir === '/usr/bin' ? nome.slice(i + 1) : null;
+}
+function ladoSoLe(segs: SegG[]): boolean {
+  return segs.every((x) => {
+    const nome = nomeAoLado(x.nome);
+    if (nome === null) return false;
+    if (nome !== 'git') return LEITORES_AO_LADO.has(nome);
+    const sub = x.args[0];
+    const resto = x.args.slice(1);
+    if (sub === 'remote') return remotoLeitura(resto);
+    if (sub === 'fetch') return fetchSeguro(resto);
+    return sub !== undefined && GIT_LEITORES_AO_LADO.has(sub) && !resto.some(flagQueExecuta);
+  });
 }
 // GM-27 T2 (REQ-GRD-1): `git remote` só lê em 3 formas exatas: sem resto, `-v`/`--verbose`, ou `get-url [--all|--push] <nome>` (nome simples de remoto).
 // Qualquer outro subcomando (add, set-url, remove, rename, set-head, prune, show, update…) ou flag segue pedindo.
@@ -795,7 +821,9 @@ function leitorSimples(s: Segmento): boolean {
  */
 export function anelDeBash(segmentos: Segmento[], contexto: Contexto, cwd?: string | null, subagent = true, estado?: { cdPerdido: boolean }, comando?: string): AchadoAnel | null {
   // Sem o texto do comando não há como conferir a gramática: nenhuma forma nova deixa de perguntar.
-  const formaFechada = comando !== undefined && soGitELeitores(comando);
+  const segsG = comando === undefined ? null : reconhecer(comando);
+  const gramatica = segsG !== null;
+  const ladoLeitor = segsG !== null && ladoSoLe(segsG);
   let integridade: AchadoAnel | null = null;
   let atual: string | null = cwd ?? null;
   // `cd a;` em cadeia faz o caminho crescer e cada `resolve` custar o tamanho dele: acima do limite, para de seguir o `cd`.
@@ -842,15 +870,17 @@ export function anelDeBash(segmentos: Segmento[], contexto: Contexto, cwd?: stri
       const aliasShell = g.configs.some((c) => /^alias\.[^=]*=\s*!/i.test(c));
       const rebaseExec = g.sub === 'rebase' && g.resto.some((a) => /^--exec(=|$)|^-[a-zA-Z]*x/.test(a));
       if ((aliasShell || rebaseExec) && (MARCA_REFS.test(s.cru) || MARCA_INTERRUPTOR.test(s.cru) || (subagent && aliasShell))) integridade ??= { anel: 'integridade', alvo: 'refs/remotes', escrita: true };
-      // Forma que deixa de perguntar por leitura nova (fetch simples, leitura de remoto) só vale dentro da gramática fechada (`soGitELeitores`): o comando
-      // inteiro é lido por `reconhecer`, nenhum outro segmento é fora de `git` e dos leitores (a atribuição `VAR=x git …` já cai aí: a 1ª palavra é `VAR=x`), e
-      // aqui nenhuma opção global (`-c`, `-C`, `-p`, `--git-dir`…) vem entre `git` e o subcomando. Fora disso a pergunta fica, sem lista de cortes do lexer. `worktree list` e `hash-object` (T24) seguem como antes.
-      const lido = formaFechada && s.args[0] === g.sub;
+      // Forma que deixa de perguntar por leitura nova só vale dentro da gramática fechada (`reconhecer` lê o comando inteiro). O fetch simples exige só ela e que
+      // nenhuma opção global de caminho (`-C`) venha antes, como na base. A leitura de remoto exige também `ladoSoLe` (todo outro segmento é leitor ou `git` de
+      // lista fechada, cada um com o subcomando como 1º argumento: `-c`, `-p`, `--git-dir` antes de `remote` perguntam, e o segmento atual é um desses). Sem lista de cortes
+      // do lexer. `worktree list` e `hash-object` (T24) seguem como antes.
+      const lido = ladoLeitor;
+      const fetchLido = gramatica && g.dirs.length === 0 && g.sub === 'fetch' && fetchSeguro(g.resto);
       if (g.sub === 'push') {
         if (!(subagent ? pushPermitido(g.resto) : pushSemRefsRemotes(g.resto))) integridade ??= { anel: 'integridade', alvo: 'refs/remotes', escrita: true };
       } else if (g.resto.some((a) => GIT_OUTPUT.test(a))) {
         integridade ??= { anel: 'integridade', alvo: '.git', escrita: true };
-      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !(gitLeituraPorForma(g.sub, g.resto) && (lido || g.sub !== 'remote')) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !(lido && g.sub === 'fetch' && fetchSeguro(g.resto)) && !(lido && g.sub === 'remote' && remotoLeitura(g.resto))) {
+      } else if (subagent ? !GIT_PERMITIDOS.has(g.sub) && !(gitLeituraPorForma(g.sub, g.resto) && (lido || g.sub !== 'remote')) : GIT_PEDE_ORQUESTRADOR.has(g.sub) && !fetchLido && !(lido && g.sub === 'remote' && remotoLeitura(g.resto))) {
         const alvo = g.sub === 'remote' || g.sub === 'config' ? '.git/config' : g.sub === 'fetch' || g.sub === 'pull' || g.sub === 'update-ref' || g.sub === 'symbolic-ref' ? 'refs/remotes' : '.git';
         integridade ??= { anel: 'integridade', alvo, escrita: true };
       }

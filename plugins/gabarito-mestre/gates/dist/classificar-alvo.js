@@ -17,10 +17,12 @@
  * indireção (`X=rm; $X`, `base64 | sh`, `eval`), caminho com espaço em argumento de Bash, substituição fora de
  * aspas duplas além de um nível (inclui `vercel --scope $(…) promote x` e crase no lugar do valor), corte do lexer em `&>`, `&>>`, `<&`
  * e crase (`vercel &>/dev/null promote x`, `gh &>/dev/null pr merge 1`, `git &>/dev/null push`: o resto vira outro segmento), `cd` dentro de subshell (vale para o resto do comando), `$(pwd)` fora de aspas.
- * GM-27 T2: o silêncio de `git remote` (leitura) e do fetch simples não depende desses cortes: só vale com o comando inteiro na gramática fechada `reconhecer` (aneis.ts), `git` sem
- * atribuição nem opção global antes do subcomando, e todo outro segmento sendo `git` ou um leitor da lista (`LEITORES_AO_LADO`). Forma fora disso mantém a pergunta. Custo declarado:
- * perguntam agora, onde antes passavam, `git fetch origin &>/dev/null`, `git remote -v &`, `git remote -v # c`, `git remote -v |& head`, `(git remote -v)`, `git fetch origin && npm test`,
- * `git --no-pager fetch origin`, `GIT_X=y git fetch origin` e o fetch simples colado a qualquer segmento que não seja `git` nem leitor (`xargs`, `sh`, `env`, `sed`, `awk`, `tee`, `find`…).
+ * GM-27 T2: o silêncio de `git remote` (leitura) e do fetch simples não depende desses cortes: só vale com o comando inteiro na gramática fechada `reconhecer` (aneis.ts). A leitura de
+ * remoto exige também `git` sem atribuição nem opção global antes do subcomando e todo outro segmento sendo leitor da lista (`LEITORES_AO_LADO`, nome nu ou em /bin e /usr/bin) ou `git` de
+ * subcomando de lista fechada (`GIT_LEITORES_AO_LADO`, `fetch` simples, `remote` de leitura) sem flag que execute. Forma fora disso mantém a pergunta. Custo declarado: perguntam agora,
+ * onde antes passavam, `git fetch origin &>/dev/null`, `git fetch origin &`, `git fetch origin # c`, `git fetch origin; echo "rc=$?"`, `cd "$PWD" && git fetch origin`,
+ * `git fetch origin && git log HEAD..@{u}` (`$`, chaves, `&` e `#` ficam fora da gramática) e, só na leitura de remoto, o `git` ao lado que não seja leitor (`git remote | git rebase -x …`,
+ * `-c alias.*`, `submodule`, `bisect run`) ou executável local com nome de leitor (`./cat`). O fetch simples colado a `npm test`, `node x.mjs`, `gh pr checks`, `sort`, `xargs` ou `sh` segue calado, como na base.
  * Flag desconhecida antes do subcomando de `vercel`/`gh`: `promote`/`rollback`/`pr … merge` valem em qualquer argumento, valor de flag conhecida incluso; custo declarado: perguntam também
  * `gh pr list --search merge`, `gh pr comment 1 --body merge`, `gh pr list --label merge`, `vercel logs x --since promote` (valor igual ao subcomando; sem como saber se a flag leva valor).
  * `git`: duas listas por papel (Q16). Subagent: fora da lista permitida de Q14 ⇒ `deny`. Orquestrador: só `remote`, `fetch` (salvo o
