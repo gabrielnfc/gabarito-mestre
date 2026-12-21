@@ -355,7 +355,8 @@
    "deps": [
     "T7",
     "T8",
-    "T38"
+    "T38",
+    "T11"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/scripts/loop.mjs",
@@ -383,7 +384,8 @@
     "plugins/gabarito-mestre/gates/src/loop.ts",
     "plugins/gabarito-mestre/gates/dist/loop.js",
     "plugins/gabarito-mestre/gates/test/loop.test.ts",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t7.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t7.json",
+    "plugins/gabarito-mestre/gates/test/loop-refs.test.mjs"
    ],
    "reqs": [
     "REQ-DNO-1",
@@ -398,7 +400,7 @@
     "Dona depois de /clear: continuar com o ponteiro.",
     "O teste_afetado passa também com a dona ilegível, como na CI."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-dono.test.mjs test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/painel-medir.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/sessao-recusada.test.mjs test/loop-vaga-cli.test.mjs test/painel-pouso.test.mjs test/loop.test.ts && env -u CLAUDE_CODE_SESSION_ID PATH=\"$PWD/test/fixtures/gm27/ps-ilegivel:$PATH\" node --experimental-strip-types --test --test-skip-pattern='^(hook-do-dono-nega-copia|hook-do-dono-na-dona-grava|vaga-que-lanca-com-token|vaga-que-nao-carrega-com-token):' test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/painel-pouso.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-dono.test.mjs test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/painel-medir.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/sessao-recusada.test.mjs test/loop-vaga-cli.test.mjs test/painel-pouso.test.mjs test/loop.test.ts test/loop-refs.test.mjs && env -u CLAUDE_CODE_SESSION_ID PATH=\"$PWD/test/fixtures/gm27/ps-ilegivel:$PATH\" node --experimental-strip-types --test --test-skip-pattern='^(hook-do-dono-nega-copia|hook-do-dono-na-dona-grava|vaga-que-lanca-com-token|vaga-que-nao-carrega-com-token):' test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/painel-pouso.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t33.json"
   },
   {
