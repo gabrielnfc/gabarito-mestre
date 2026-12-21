@@ -25,11 +25,12 @@ const acaoDe = (amb, sessao = 'S1', o = {}) => {
 };
 const M = 1_000_000;
 /** Roda o comando e exige rc 0, mostrando a saída quando falha. */
-const reprovar = (amb, t) => {
+// GM-27 T33 (muda asserção): o veredito é da dona do revisor; depois do /clear essa conversa é a S2, e `o` a dá ao comando
+const reprovar = (amb, t, o) => {
   const wt = amb.wt(t);
   mkdirSync(join(wt, '.tmp-gabarito'), { recursive: true });
   writeFileSync(join(wt, '.tmp-gabarito', 'review-r1.md'), '- MAJOR a.txt:1 achado\n');
-  const r = ok(amb, ['veredito', t, 'REPROVADO', '1', '0', '1']);
+  const r = ok(amb, ['veredito', t, 'REPROVADO', '1', '0', '1'], o);
   amb.fechar(); // REQ-APR-2: o MAJOR abre pendência de aprendizado, que vence o despacho
   return r;
 };
@@ -307,7 +308,7 @@ describe('REQ-POU-1: conversa suja, base alta e aguardando', () => {
     assert.equal(rev.tipo, 'despachar');
     assert.deepEqual(rev.itens.map((i) => `${i.task} ${i.papel}`), ['T1 revisor'], 'a T3 nova ficou de fora');
     ok(amb, ['iniciar', 'T1', 'revisor', '--sessao', 'S2']);
-    reprovar(amb, 'T1');
+    reprovar(amb, 'T1', { extra: { CLAUDE_CODE_SESSION_ID: 'S2' } });
     const cor = acaoDe(amb, 'S2');
     assert.equal(cor.tipo, 'despachar');
     assert.deepEqual(cor.itens.map((i) => `${i.task} ${i.papel}`), ['T1 correcao']);
@@ -370,7 +371,7 @@ describe('REQ-POU-1: iniciar confere o pouso e o limite antes de gravar', () => 
     assert.match(barrado.j.mensagem ?? barrado.out, /suba contexto\.teto_janela_pct de 75 para pelo menos 90/);
     assert.match(barrado.j.mensagem, /limpe a conversa/);
     assert.equal(amb.cli(['iniciar', 'T1', 'revisor', '--sessao', 'S2']).rc, 0);
-    reprovar(amb, 'T1');
+    reprovar(amb, 'T1', { extra: { CLAUDE_CODE_SESSION_ID: 'S2' } });
     ok(amb, ['iniciar', 'T1', 'correcao', '--sessao', 'S2']);
   });
 

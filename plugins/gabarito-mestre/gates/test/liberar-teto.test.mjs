@@ -91,9 +91,12 @@ function hook(entrada, { cwd, env = {} } = {}) {
   try { j = r.stdout.trim() === '' ? null : JSON.parse(r.stdout); } catch { /* fica null */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
 }
+// GM-27 T33 (muda asserção): a conversa que orquestra é a do dono (`S-dono`, a do hook do `/liberar`) e é a dona das tasks em voo: a dona de outra sessão viva não é solta por esta via (a confirmação do dono é a T39)
+const SESSAO_DA_DONA = 'S-dono';
+const DONA = { sessao: SESSAO_DA_DONA, pid: null, inicio: null, config: 'a'.repeat(12) };
 const loop = (dir, ...args) => {
   // GM-27 T8 (REQ-DNO-1): `iniciar` exige a sessão da dona
-  const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'S1' } });
+  const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: SESSAO_DA_DONA } });
   let j = null;
   try { j = JSON.parse(r.stdout.trim()); } catch { /* fica null */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
@@ -160,9 +163,9 @@ test('liberar-em-voo-sem-retomada-gasta-recusa (MT4-c): implementando, em_revisa
 
 // GM-23 T5 (REQ-TETO-4, S6, N4): a órfã (em voo, retomada gasta) sai por `/liberar`, ao MESMO destino da retomada, e o `proxima` real despacha o papel certo
 const ORFA = {
-  implementando: { eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador' }]], estado: 'pendente', papel: 'implementador' },
-  em_revisao: { eventos: [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'revisor' }]], estado: 'concluida', papel: 'revisor' },
-  corrigindo: { eventos: [...IMPL('T1'), REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao' }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'correcao' }]], estado: 'reprovada', papel: 'correcao' },
+  implementando: { eventos: [['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }]], estado: 'pendente', papel: 'implementador' },
+  em_revisao: { eventos: [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA }]], estado: 'concluida', papel: 'revisor' },
+  corrigindo: { eventos: [...IMPL('T1'), REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'correcao', dono: DONA }]], estado: 'reprovada', papel: 'correcao' },
 };
 const estadoDoDiario = (amb, task = 'T1') => {
   const o = ordenar(amb.eventos());

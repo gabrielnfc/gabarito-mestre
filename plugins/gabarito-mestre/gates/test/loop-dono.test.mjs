@@ -1,12 +1,19 @@
 // GM-27 T8 (REQ-DNO-1, REQ-DNO-2): `iniciar` exige a sessão e grava a dona na `task.iniciada`, pelo comando real.
+// GM-27 T33 (REQ-DNO-1, REQ-DNO-2): `assumir` e as recusas da dona, com processos reais de nome `claude-*`, `claude` falso e `ps` filtrado (só os processos do teste contam como `claude`).
 // Sessão real nunca: a "sessão claude" é um processo node de nome `claude-*` (link para o node) que roda o CLI como filho.
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { AQUI, SCRIPT, ambiente, novoTmp, planoDe } from './_loop-cli-helpers.mjs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { AQUI, SCRIPT, ambiente, bytesDoDiario, g, novoTmp, planoDe, semEfeito } from './_loop-cli-helpers.mjs';
+import * as diario from '../dist/diario.js';
+import * as V from '../dist/vaga.js';
+import { donaDaTask } from '../dist/loop.js';
+import * as dono from '../scripts/loop-dono.mjs';
+import { rodarProcesso } from '../scripts/loop-vaga.mjs';
 
 const hashDaConta = (pasta) => createHash('sha256').update(realpathSync(pasta)).digest('hex').slice(0, 12);
 
@@ -208,5 +215,705 @@ describe('iniciar grava a dona (T8)', () => {
     const j = JSON.parse(r.stdout.trim());
     assert.ok(j.aviso.some((a) => /aviso do iniciar indispon/.test(a)), JSON.stringify(j));
     assert.equal(j.erro, undefined);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// GM-27 T33 (REQ-DNO-1, REQ-DNO-2): `assumir`, as recusas da dona e o `proxima` com a situação das donas
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** O "claude" falso: lista as sessões de UMA conta (`agents.<k>.json`, `k` = sha256 do CLAUDE_CONFIG_DIR); `modo.<k>` = rc1 | lixo. Registra cada chamada. Nunca abre sessão. */
+const CLAUDE_FALSO = `#!${process.execPath}
+import { appendFileSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const dir = process.env.FAKE_AGENTS_DIR;
+const k = createHash('sha256').update(process.env.CLAUDE_CONFIG_DIR ?? 'padrao').digest('hex').slice(0, 10);
+appendFileSync(dir + '/chamadas.jsonl', JSON.stringify({ argv: process.argv.slice(2), k, cwd: process.cwd() }) + '\\n');
+let modo = 'ok';
+try { modo = readFileSync(dir + '/modo.' + k, 'utf8').trim(); } catch { /* ok */ }
+if (modo === 'rc1') { process.stderr.write('erro\\n'); process.exit(1); }
+if (modo === 'lixo') { process.stdout.write('nao e json'); process.exit(0); }
+let lista = '[]';
+try { lista = readFileSync(dir + '/agents.' + k + '.json', 'utf8'); } catch { /* vazia */ }
+process.stdout.write(lista);
+`;
+
+/**
+ * O `ps` do teste: a mesma tabela do `ps` real, sem os processos `claude` que não são do teste (a máquina de quem roda tem os dela, e outros testes têm os deles).
+ * O `ps` do CLI roda com ambiente próprio (só PATH, LC_ALL e TZ): a pasta dos `claude` do teste vai escrita no script, não em variável.
+ */
+const psFiltrado = (permitido) => `#!/bin/sh
+REAL=/bin/ps
+[ -x "$REAL" ] || REAL=/usr/bin/ps
+case " $* " in
+  *" -A "*) "$REAL" "$@" | awk -v ok='${permitido}' '{ comm=""; for (i=8;i<=NF;i++) comm = comm (i>8?" ":"") $i; n=split(comm, p, "/"); base=p[n]; if ((base ~ /^claude([ -].*)?$/ || base ~ /^[0-9]+\\.[0-9]+\\.[0-9]+$/) && index(comm, ok) != 1) next; print }' ;;
+  *) exec "$REAL" "$@" ;;
+esac
+`;
+
+/** O servidor de um processo `claude-*`: roda `<bin> <script> <args>` como filho, um por linha de pedido, até o teto de vida. */
+const SERVIDOR_T33 = `
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+setTimeout(() => process.exit(0), 170000);
+const rl = createInterface({ input: process.stdin });
+rl.on('close', () => process.exit(0));
+rl.on('line', (l) => {
+  const req = JSON.parse(l);
+  const p = spawn(req.bin ?? process.execPath, [req.script, ...req.args], { cwd: req.cwd, env: req.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = ''; let err = '';
+  p.stdout.on('data', (d) => { out += d; });
+  p.stderr.on('data', (d) => { err += d; });
+  p.on('close', (rc) => process.stdout.write(JSON.stringify({ rid: req.rid, rc, out, err }) + '\\n'));
+});
+`;
+
+const todosOsPais = [];
+after(() => { for (const p of todosOsPais) { try { process.kill(p.pid, 'SIGKILL'); } catch { /* já saiu */ } } });
+
+class Pai {
+  constructor(a, nome) {
+    this.a = a;
+    this.link = join(a.claudes, nome);
+    if (!existsSync(this.link)) symlinkSync(process.execPath, this.link);
+    const servidor = join(a.base, 'servidor.mjs');
+    if (!existsSync(servidor)) writeFileSync(servidor, SERVIDOR_T33);
+    this.p = spawn(this.link, [servidor], { stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH } });
+    this.pid = this.p.pid;
+    this.pendentes = new Map();
+    this.n = 0;
+    createInterface({ input: this.p.stdout }).on('line', (l) => {
+      const r = JSON.parse(l);
+      this.pendentes.get(r.rid)?.(r);
+      this.pendentes.delete(r.rid);
+    });
+    todosOsPais.push(this);
+  }
+
+  /** O `inicio` como o `ps` o lê (a regra que grava a dona). */
+  get inicio() { return V.inicioDoProcesso(this.pid); }
+
+  async rodar(script, args, env, cwd, bin) {
+    const rid = ++this.n;
+    const r = await new Promise((ok, falha) => {
+      const t = setTimeout(() => falha(new Error(`sem resposta: ${args.join(' ').slice(0, 120)}`)), 90000);
+      this.pendentes.set(rid, (x) => { clearTimeout(t); ok(x); });
+      this.p.stdin.write(`${JSON.stringify({ rid, script, args, env, cwd, bin })}\n`);
+    });
+    let j = null;
+    try { j = JSON.parse(r.out.trim().split('\n').at(-1)); } catch { /* fica null */ }
+    return { rc: r.rc, j, out: r.out, err: r.err };
+  }
+
+  async matar() {
+    const saiu = new Promise((ok) => this.p.on('exit', ok));
+    this.p.kill('SIGKILL');
+    await saiu;
+  }
+}
+
+const chaveDaConta = (conta) => createHash('sha256').update(conta).digest('hex').slice(0, 10);
+
+/** Um repositório de entrega, a conta, a pasta de estado das vagas, o `claude` e o `ps` do teste. Sessão real nunca: o primeiro `claude` do PATH é o falso (conferido). */
+function montar(opcoes = {}) {
+  const amb = ambiente(opcoes);
+  const base = novoTmp('gm27-t33-');
+  const a = { amb, base, claudes: join(base, 'claudes'), fake: join(base, 'fake'), psdir: join(base, 'psdir'), estado: join(base, 'estado'), conta: join(base, 'conta'), home: join(base, 'home'), clone: join(base, 'clone') };
+  for (const d of [a.claudes, a.fake, a.psdir, a.conta, a.home, a.clone]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(a.fake, 'package.json'), '{"type":"module"}');
+  writeFileSync(join(a.fake, 'claude'), CLAUDE_FALSO, { mode: 0o755 });
+  writeFileSync(join(a.psdir, 'ps'), psFiltrado(a.claudes), { mode: 0o755 });
+  a.env = (sessao, extra = {}) => {
+    const PATH = `${a.psdir}:${a.fake}:${amb.env.PATH}`;
+    const primeiro = PATH.split(':').map((d) => join(d, 'claude')).find((f) => { try { return statSync(f).isFile(); } catch { return false; } });
+    assert.equal(primeiro, join(a.fake, 'claude'), 'o primeiro claude do PATH tem de ser o falso: sessão real nunca em teste');
+    const env = { ...amb.env, PATH, HOME: a.home, GABARITO_ESTADO_DIR: a.estado, FAKE_AGENTS_DIR: a.fake, CLAUDE_CONFIG_DIR: a.conta, ...extra };
+    if (sessao === undefined || sessao === null) delete env.CLAUDE_CODE_SESSION_ID;
+    else env.CLAUDE_CODE_SESSION_ID = sessao;
+    return env;
+  };
+  a.pai = (nome) => new Pai(a, nome);
+  a.cli = (pai, args, sessao = 'S1', extra = {}, bin) => pai.rodar(SCRIPT, args, a.env(sessao, extra), amb.dir, bin);
+  a.agentes = (conta, lista) => writeFileSync(join(a.fake, `agents.${chaveDaConta(conta)}.json`), JSON.stringify(lista));
+  a.modo = (conta, modo) => writeFileSync(join(a.fake, `modo.${chaveDaConta(conta)}`), modo);
+  a.chamadas = () => { try { return readFileSync(join(a.fake, 'chamadas.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  /** Uma vaga registrada na pasta de estado: a conta dela passa a ser conhecida. */
+  a.registrar = (conta, apelido = 'vaga-a') => {
+    mkdirSync(conta, { recursive: true });
+    V.garantirPasta(a.estado);
+    assert.equal(V.criarExclusivo(V.arqRegistro(a.estado, apelido), { apelido, raiz: a.clone, conta, recursos: [], mcp: null, em: Date.now() }), true);
+  };
+  return a;
+}
+
+const ok = (r, rotulo = '') => { assert.equal(r.rc, 0, `${rotulo} ${r.out}${r.err}`); return r.j; };
+const SEM_PROCESSO = (sessao, extra = {}) => ({ sessao, pid: null, inicio: null, config: 'a'.repeat(12), ...extra });
+/** Só a T1 livre de início e a T2 que depende dela: a task em voo de outra dona deixa o `proxima` sem outra ação livre. */
+const DUVIDA_TECNICA = ['anotar', '--tipo', 'duvida', '--texto', 'qual biblioteca de datas?', '--categoria', 'tecnica', '--task', 'T2', '--opcao', 'a', '--opcao', 'b'];
+const UMA = planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: ['T1'], arquivos: ['src/t2.txt'] }]);
+const donoDe = (amb, task = 'T1') => donaDaTask(amb.eventos(), task);
+/** A task em voo de A: `abrir` e `iniciar` pelo comando real, com a sessão dela. */
+async function iniciarComo(a, pai, sessao, task = 'T1', args = ['implementador']) {
+  ok(await a.cli(pai, ['abrir', task], sessao), `abrir ${task}`);
+  return ok(await a.cli(pai, ['iniciar', task, ...args], sessao), `iniciar ${task}`);
+}
+/** O evento sem dona da 2.7.2: a `task.iniciada` semeada sem o campo `dono`. */
+function semearSemDono(amb, task = 'T1') { amb.semear([['task.iniciada', { task, papel: 'implementador' }]]); }
+
+describe('situação da dona (T33)', () => {
+  const T = (linhas) => new Map(linhas.map(([pid, ppid, inicio, comm = 'claude-x']) => [pid, { ppid, inicio, comm }]));
+  const I1 = 'Mon Dec 21 01:17:47 2026';
+  const I2 = 'Mon Dec 21 02:00:00 2026';
+
+  test('situacao-da-dona-tabela: cada caso da leitura de uma dona (sessão, processo, tabela)', () => {
+    const d = (sessao, pid, inicio) => ({ sessao, pid, inicio, config: 'a'.repeat(12) });
+    const minha = { pid: 10, inicio: I1 };
+    const tab = T([[10, 1, I1], [20, 1, I1], [30, 1, I2]]);
+    const casos = [
+      ['sem dono no evento', null, 'S1', minha, tab, { situacao: 'sem_dono' }],
+      ['gravada sem processo, a mesma conversa', d('S1', null, null), 'S1', minha, tab, { situacao: 'minha', ilegivel: 'pid_nulo' }],
+      ['gravada sem processo, outra conversa conta como viva', d('S9', null, null), 'S1', minha, tab, { situacao: 'viva', ilegivel: 'pid_nulo' }],
+      ['o mesmo processo e a mesma conversa', d('S1', 10, I1), 'S1', minha, tab, { situacao: 'minha' }],
+      ['o mesmo processo em outra conversa (o /clear)', d('S0', 10, I1), 'S1', minha, tab, { situacao: 'minha_de_antes' }],
+      ['a mesma conversa, o processo antigo morreu (--resume)', d('S1', 99, I1), 'S1', minha, tab, { situacao: 'minha' }],
+      ['a mesma conversa, o processo antigo foi reaproveitado (início outro)', d('S1', 30, I1), 'S1', minha, tab, { situacao: 'minha' }],
+      ['outra conversa, o processo não existe', d('S9', 99, I1), 'S1', minha, tab, { situacao: 'morta' }],
+      ['outra conversa, o pid existe com outro início (os dois se leem)', d('S9', 30, I1), 'S1', minha, tab, { situacao: 'morta' }],
+      ['outra conversa, o processo vive com o mesmo início', d('S9', 20, I1), 'S1', minha, tab, { situacao: 'viva' }],
+      ['a mesma conversa em outro processo vivo', d('S1', 20, I1), 'S1', minha, tab, { situacao: 'viva' }],
+      ['a tabela não se leu: outra conversa conta como viva', d('S9', 99, I1), 'S1', minha, null, { situacao: 'viva', ilegivel: 'tabela' }],
+      ['a tabela não se leu: a mesma conversa segue minha', d('S1', 99, I1), 'S1', null, null, { situacao: 'minha', ilegivel: 'tabela' }],
+      ['a linha do pid está torta', d('S9', 20, I1), 'S1', minha, new Map([[20, { ppid: 1, inicio: '', comm: '', ilegivel: true }]]), { situacao: 'viva', ilegivel: 'linha' }],
+      ['início gravado fora da forma, o pid vive: nunca morta (D6)', d('S9', 30, 'ontem de manhã'), 'S1', minha, tab, { situacao: 'viva', ilegivel: 'inicio' }],
+      ['início gravado fora da forma, o pid não existe: morta (a prova é o pid)', d('S9', 99, 'ontem de manhã'), 'S1', minha, tab, { situacao: 'morta' }],
+      ['sem sessão, o mesmo processo é minha', d('S0', 10, I1), undefined, minha, tab, { situacao: 'minha' }],
+      ['sem sessão, outro processo vivo é viva', d('S0', 20, I1), undefined, minha, tab, { situacao: 'viva' }],
+    ];
+    for (const [nome, dona, sessao, proc, tabela, esperado] of casos) assert.deepEqual(dono.leituraDaDona(dona, sessao, proc, tabela), esperado, nome);
+  });
+});
+
+describe('recusas da dona e o proxima (T33)', () => {
+  test('dona-viva-nada-gravado: T1 em voo da sessão A viva, B roda proxima e cada comando da task: esperar dono_vivo e recusa dono_vivo, 0 bytes no diário', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    await iniciarComo(a, A, 'SA');
+    const antes = bytesDoDiario(a.amb);
+    const efeito = semEfeito(a.amb);
+    const p = ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB'), 'proxima');
+    assert.deepEqual(p.acao, { tipo: 'esperar', motivo: 'dono_vivo' });
+    for (const args of [['iniciar', 'T1', 'implementador'], ['concluir', 'T1'], ['bloqueio', 'T1', '--negacao', 'x'], ['veredito', 'T1', 'APROVADO', '1', '0', '0'], ['reabrir', 'T1'], ['parar', 'nao_conseguiu']]) {
+      const r = await a.cli(B, args, 'SB');
+      assert.equal(r.rc, 1, args.join(' '));
+      assert.equal(r.j.erro, 'dono_vivo', `${args.join(' ')}: ${r.out}`);
+      assert.match(r.j.mensagem, /nada foi gravado/);
+    }
+    assert.deepEqual(bytesDoDiario(a.amb), antes, 'nenhum byte do diário mudou');
+    assert.deepEqual(semEfeito(a.amb), efeito);
+    // a dona segue podendo: o mesmo comando da dona não recusa
+    assert.equal((await a.cli(A, ['reabrir', 'T1'], 'SA')).rc, 0);
+  });
+
+  test('iniciar-e-proxima-na-mesma-regra: A viva conclui T1; B recebe o revisor no proxima, o iniciar aceita, e o proxima seguinte avança', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    await iniciarComo(a, A, 'SA');
+    a.amb.commitNaWt('T1', 'src/t1.txt');
+    ok(await a.cli(A, ['concluir', 'T1'], 'SA'), 'concluir');
+    const p1 = ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB'), 'proxima');
+    assert.equal(p1.acao.tipo, 'despachar');
+    assert.ok(p1.acao.itens.some((i) => i.task === 'T1' && i.papel === 'revisor'), JSON.stringify(p1.acao));
+    ok(await a.cli(B, ['iniciar', 'T1', 'revisor'], 'SB'), 'iniciar revisor');
+    assert.equal(donoDe(a.amb).sessao, 'SB', 'a dona do voo novo é B');
+    const p2 = ok(await a.cli(B, ['proxima', '--vivos', '1'], 'SB'), 'proxima seguinte');
+    assert.notDeepEqual(p2.acao, p1.acao, 'o proxima seguinte avança');
+    assert.notEqual(p2.acao.motivo, 'dono_vivo');
+    // A, viva, vê agora a task de B: espera
+    const pa = ok(await a.cli(A, ['proxima', '--vivos', '0'], 'SA'), 'proxima de A');
+    assert.deepEqual(pa.acao, { tipo: 'esperar', motivo: 'dono_vivo' });
+  });
+
+  test('dona-morta-retoma-e-troca: o processo de A morre, B recebe retomar, reabre, inicia, e a dona nova é B', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    await iniciarComo(a, A, 'SA');
+    assert.deepEqual((await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).j.acao, { tipo: 'esperar', motivo: 'dono_vivo' }, 'controle: viva, B espera');
+    await A.matar();
+    const p = ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB'), 'proxima');
+    assert.deepEqual(p.acao, { tipo: 'retomar', task: 'T1' });
+    ok(await a.cli(B, ['reabrir', 'T1'], 'SB'), 'reabrir');
+    ok(await a.cli(B, ['iniciar', 'T1', 'implementador'], 'SB'), 'iniciar');
+    const d = donoDe(a.amb);
+    assert.equal(d.sessao, 'SB');
+    assert.equal(d.pid, B.pid);
+    assert.equal(d.inicio, B.inicio);
+  });
+
+  test('dona-depois-do-clear-continua: a mesma conversa com outro sessionId (o /clear) segue pelo ponteiro, sem reabrir', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    await iniciarComo(a, A, 'SA');
+    const antes = bytesDoDiario(a.amb);
+    const p = ok(await a.cli(A, ['proxima', '--vivos', '1'], 'SA2'), 'proxima depois do /clear');
+    assert.deepEqual(p.acao, { tipo: 'continuar', task: 'T1', ponteiro: '.harness/worktrees/T1' });
+    const sem = ok(await a.cli(A, ['proxima', '--vivos', '0'], 'SA2'), 'sem agente vivo');
+    assert.deepEqual(sem.acao, { tipo: 'retomar', task: 'T1' }, 'sem agente vivo e sem executor orquestrador a tabela manda retomar');
+    assert.deepEqual(bytesDoDiario(a.amb), antes, 'proxima não grava');
+    // o comando que o continuar manda (concluir) é aceito pela mesma dona, na outra conversa
+    a.amb.commitNaWt('T1', 'src/t1.txt');
+    ok(await a.cli(A, ['concluir', 'T1'], 'SA2'), 'concluir depois do /clear');
+  });
+
+  test('toda-acao-do-nucleo-e-aceita: o comando de cada ação que depende da dona (continuar, retomar, assumir, despachar) é aceito no mesmo diário', async () => {
+    // continuar: executor orquestrador, a mesma conversa depois do /clear ⇒ concluir
+    {
+      const a = montar({ plano: UMA });
+      const A = a.pai('claude-a');
+      await iniciarComo(a, A, 'SA', 'T1', ['implementador', '--executor', 'orquestrador', '--motivo', 'teste']);
+      const p = ok(await a.cli(A, ['proxima', '--vivos', '0'], 'SA2'), 'continuar');
+      assert.equal(p.acao.tipo, 'continuar');
+      a.amb.commitNaWt('T1', 'src/t1.txt');
+      ok(await a.cli(A, ['concluir', p.acao.task], 'SA2'), 'o comando do continuar');
+    }
+    // retomar: dona morta ⇒ reabrir
+    {
+      const a = montar({ plano: UMA });
+      const A = a.pai('claude-a');
+      const B = a.pai('claude-b');
+      await iniciarComo(a, A, 'SA');
+      await A.matar();
+      const p = ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB'), 'retomar');
+      assert.equal(p.acao.tipo, 'retomar');
+      ok(await a.cli(B, ['reabrir', p.acao.task], 'SB'), 'o comando do retomar');
+    }
+    // assumir: evento sem dono ⇒ assumir, e o proxima seguinte avança
+    {
+      const a = montar({ plano: UMA });
+      const B = a.pai('claude-b');
+      ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+      semearSemDono(a.amb);
+      const p = ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB'), 'assumir');
+      assert.deepEqual(p.acao, { tipo: 'assumir', task: 'T1' });
+      ok(await a.cli(B, ['assumir', p.acao.task], 'SB'), 'o comando do assumir');
+      assert.deepEqual((await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).j.acao, { tipo: 'retomar', task: 'T1' });
+    }
+    // despachar: o iniciar que o despacho manda é aceito (a task livre de uma entrega com outra em voo de outra dona)
+    {
+      const a = montar();
+      const A = a.pai('claude-a');
+      const B = a.pai('claude-b');
+      await iniciarComo(a, A, 'SA');
+      const p = ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB'), 'despachar');
+      // com T1 em voo de A só T3 está livre: o dono_vivo de T1 não cala o despacho de T3 (a espera é a última das ações)
+      assert.equal(p.acao.tipo, 'despachar', JSON.stringify(p.acao));
+      const item = p.acao.itens.find((i) => i.task === 'T3');
+      ok(await a.cli(B, ['abrir', item.task], 'SB'));
+      ok(await a.cli(B, ['iniciar', item.task, item.papel], 'SB'), 'o comando do despachar');
+    }
+  });
+
+  test('evento-sem-dono-pede-assumir: sem dono no evento, proxima pede assumir; reabrir e parar nao_conseguiu pedem assumir; concluir e veredito seguem', async () => {
+    const a = montar({ plano: UMA });
+    const B = a.pai('claude-b');
+    ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+    semearSemDono(a.amb);
+    const antes = bytesDoDiario(a.amb);
+    assert.deepEqual(ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).acao, { tipo: 'assumir', task: 'T1' });
+    for (const args of [['reabrir', 'T1'], ['parar', 'nao_conseguiu']]) {
+      const r = await a.cli(B, args, 'SB');
+      assert.equal(r.rc, 1, args.join(' '));
+      assert.equal(r.j.erro, 'sem_dono', r.out);
+      assert.match(r.j.mensagem, /assumir T1/);
+    }
+    assert.deepEqual(bytesDoDiario(a.amb), antes, 'nada gravado nas recusas');
+    // terminam o que já corria: concluir e, no revisor, o veredito
+    a.amb.commitNaWt('T1', 'src/t1.txt');
+    ok(await a.cli(B, ['concluir', 'T1'], 'SB'), 'concluir segue');
+    const sha = g(a.amb.wt('T1'), 'rev-parse', 'HEAD').trim();
+    a.amb.semear([['task.iniciada', { task: 'T1', papel: 'revisor', sha }]]);
+    ok(await a.cli(B, ['veredito', 'T1', 'APROVADO', '1', '0', '0'], 'SB'), 'veredito segue');
+  });
+
+  test('proxima-alheia-nao-anota-a-fila: só a task de outra dona viva em voo ⇒ o proxima desta sessão não anota os itens como vistos; o da dona anota', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    await iniciarComo(a, A, 'SA');
+    ok(await a.cli(A, DUVIDA_TECNICA, 'SA'));
+    const arq = join(a.amb.dir, '.harness', 'contexto', 'fila.GM-10.json');
+    const pb = ok(await a.cli(B, ['proxima', '--vivos', '0'], 'SB'), 'proxima de B');
+    assert.equal(pb.acao.tipo, 'resolver', `o item da fila vence a espera: ${JSON.stringify(pb.acao)}`);
+    assert.equal(existsSync(arq), false, 'a sessão que só vê a task alheia não anota a fila');
+    const pa = ok(await a.cli(A, ['proxima', '--vivos', '1'], 'SA'), 'proxima da dona');
+    assert.equal(pa.acao.tipo, 'resolver', JSON.stringify(pa.acao));
+    assert.equal(existsSync(arq), true, 'controle: a dona anota');
+  });
+
+  test('filho-p-nao-e-a-dona: um claude -p aberto no clone da dona, com outra task livre, não grava evento nem anota a fila, e a dona segue a mesma', async () => {
+    const a = montar();
+    const A = a.pai('claude-a');
+    await iniciarComo(a, A, 'SA');
+    ok(await a.cli(A, DUVIDA_TECNICA, 'SA'));
+    const filho = join(a.claudes, 'claude-p');
+    symlinkSync(process.execPath, filho);
+    const antes = bytesDoDiario(a.amb);
+    const arq = join(a.amb.dir, '.harness', 'contexto', 'fila.GM-10.json');
+    const p = await a.cli(A, ['proxima', '--vivos', '0'], 'SP', {}, filho);
+    assert.equal(p.rc, 0, p.out + p.err);
+    for (const args of [['iniciar', 'T1', 'implementador'], ['reabrir', 'T1'], ['concluir', 'T1'], ['parar', 'nao_conseguiu']]) {
+      const r = await a.cli(A, args, 'SP', {}, filho);
+      assert.equal(r.j?.erro, 'dono_vivo', `${args.join(' ')}: ${r.out}`);
+    }
+    assert.deepEqual(bytesDoDiario(a.amb), antes, 'o filho -p não grava evento nenhum');
+    assert.equal(existsSync(arq), false, 'o filho -p não anota a fila');
+    assert.equal(donoDe(a.amb).sessao, 'SA', 'a dona segue a mesma');
+    assert.equal(donoDe(a.amb).pid, A.pid);
+  });
+});
+
+describe('assumir (T33)', () => {
+  const VIVA = (pid, cwd, extra = {}) => ({ id: `s${pid}`, name: 'outra', cwd, state: 'idle', pid, sessionId: `sid-${pid}`, ...extra });
+  /** Uma `task.iniciada` sem dono e a worktree dela: o evento da 2.7.2, sem outra sessão no checkout. B é a sessão que assume. */
+  async function semDonoComB(a) {
+    const B = a.pai('claude-b');
+    ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+    semearSemDono(a.amb);
+    return B;
+  }
+  const recusado = async (a, B, erro, rotulo = '') => {
+    const antes = bytesDoDiario(a.amb);
+    const r = await a.cli(B, ['assumir', 'T1'], 'SB');
+    assert.equal(r.rc, 1, `${rotulo} ${r.out}`);
+    assert.equal(r.j.erro, erro, `${rotulo} ${r.out}`);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.deepEqual(bytesDoDiario(a.amb), antes, `${rotulo}: nada gravado`);
+    return r;
+  };
+  const assumiu = async (a, B, prova) => {
+    const r = await a.cli(B, ['assumir', 'T1'], 'SB');
+    assert.equal(r.rc, 0, r.out + r.err);
+    const e = a.amb.eventos().filter((x) => x.tipo === 'task.assumida').at(-1);
+    assert.deepEqual(Object.keys(e.dados).sort(), ['dono', 'prova', 'task']);
+    assert.equal(e.dados.prova, prova);
+    assert.equal(e.dados.dono.sessao, 'SB');
+    assert.equal(e.dados.dono.pid, B.pid);
+    assert.equal(e.dados.dono.inicio, B.inicio);
+    assert.equal(donoDe(a.amb).sessao, 'SB');
+    return e;
+  };
+
+  test('assumir-sem-dono-grava-a-dona: a task sem dona, sem outra sessão no checkout, é assumida (prova sem_dono) e o proxima seguinte vê a nova dona', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    await assumiu(a, B, 'sem_dono');
+    assert.deepEqual((await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).j.acao, { tipo: 'retomar', task: 'T1' });
+    // o claude falso foi consultado (uma vez por conta conhecida) e só com `agents --json --all`
+    assert.ok(a.chamadas().length >= 1);
+    assert.ok(a.chamadas().every((c) => c.argv.join(' ') === 'agents --json --all'));
+  });
+
+  test('assumir-dona-morta: a dona com processo morto é assumida com prova processo_morto', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    await iniciarComo(a, A, 'SA');
+    const r0 = await a.cli(B, ['assumir', 'T1'], 'SB');
+    assert.equal(r0.j.erro, 'dono_vivo', 'controle: com A viva, recusa');
+    await A.matar();
+    await assumiu(a, B, 'processo_morto');
+    assert.equal(donoDe(a.amb).config, hashDaConta(a.conta));
+  });
+
+  test('assumir-ja-e-a-dona: a dona (ou a mesma conversa depois do /clear) não assume de si mesma: nada gravado', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    await iniciarComo(a, A, 'SA');
+    for (const sessao of ['SA', 'SA2']) {
+      const antes = bytesDoDiario(a.amb);
+      const r = await a.cli(A, ['assumir', 'T1'], sessao);
+      assert.equal(r.j.erro, 'ja_e_a_dona', r.out);
+      assert.deepEqual(bytesDoDiario(a.amb), antes);
+    }
+  });
+
+  test('assumir-recusa-com-sessao-viva: outra sessão viva com cwd neste checkout recusa sessao_viva_no_checkout, também por link e com cwd vazio (a sessão que não prova ausência)', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    const outra = a.pai('claude-o');
+    const link = join(a.base, 'link-do-checkout');
+    symlinkSync(a.amb.dir, link);
+    for (const [rotulo, cwd] of [['cwd igual', a.amb.dir], ['cwd por link (f)', link], ['cwd vazio (g)', '']]) {
+      a.agentes(a.conta, [VIVA(outra.pid, cwd)]);
+      const r = await recusado(a, B, 'sessao_viva_no_checkout', rotulo);
+      assert.match(r.j.mensagem, /feche a outra sessão/);
+    }
+    // controle: a mesma sessão fora do checkout não recusa; parada (sem pid) não é viva
+    a.agentes(a.conta, [VIVA(outra.pid, join(a.base, 'longe')), VIVA(outra.pid + 1, a.amb.dir, { pid: undefined, state: 'done' })]);
+    await assumiu(a, B, 'sem_dono');
+  });
+
+  test('assumir-ve-sessao-sem-id: a sessão de terminal viva (sem id) neste checkout também recusa', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    const outra = a.pai('claude-o');
+    a.agentes(a.conta, [{ name: 'terminal', cwd: a.amb.dir, state: 'idle', pid: outra.pid, sessionId: 'sid-terminal' }]);
+    await recusado(a, B, 'sessao_viva_no_checkout');
+  });
+
+  test('assumir-a-propria-sessao-nao-e-outra (h): a lista que traz a própria sessão (pelo pid, ou pelo sessionId depois do /clear) não recusa', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    a.agentes(a.conta, [VIVA(B.pid, a.amb.dir, { sessionId: 'outro-id-depois-do-clear' })]);
+    await assumiu(a, B, 'sem_dono');
+    const a2 = montar({ plano: UMA });
+    const B2 = await semDonoComB(a2);
+    const pidQualquer = a2.pai('claude-q').pid;
+    a2.agentes(a2.conta, [VIVA(pidQualquer, a2.amb.dir, { sessionId: 'SB' })]);
+    await assumiu(a2, B2, 'sem_dono');
+  });
+
+  test('assumir-com-outra-conta: a dona e a sessão vizinha na outra conta (registrada como vaga): a lista da outra conta é lida e recusa; conta da dona fora das conhecidas recusa conta_nao_consultavel', async () => {
+    const a = montar({ plano: UMA });
+    const conta2 = join(a.base, 'conta2');
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    const vizinha = a.pai('claude-v');
+    mkdirSync(conta2, { recursive: true });
+    // A inicia a task na conta2: o evento guarda só o hash dela
+    ok(await a.cli(A, ['abrir', 'T1'], 'SA'));
+    ok(await a.cli(A, ['iniciar', 'T1', 'implementador'], 'SA', { CLAUDE_CONFIG_DIR: conta2 }));
+    assert.equal(donoDe(a.amb).config, hashDaConta(conta2));
+    await A.matar();
+    // a conta2 não é conhecida: não dá para saber quem mais vive nela
+    await recusado(a, B, 'conta_nao_consultavel', 'conta da dona desconhecida');
+    // registrada, a lista da outra conta é lida: a sessão vizinha viva neste checkout recusa; fora dele, assume
+    a.registrar(conta2);
+    a.agentes(a.conta, []);
+    a.agentes(conta2, [VIVA(vizinha.pid, a.amb.dir)]);
+    await recusado(a, B, 'sessao_viva_no_checkout', 'vizinha na outra conta');
+    assert.ok(a.chamadas().some((c) => c.k === chaveDaConta(conta2)), 'a conta2 foi consultada com o ambiente dela');
+    a.agentes(conta2, [VIVA(vizinha.pid, join(a.base, 'longe'))]);
+    await assumiu(a, B, 'processo_morto');
+  });
+
+  test('assumir-conta-sem-leitura: conta conhecida sem leitura (rc 1, saída que não é lista, entrada descartada) recusa conta_nao_consultavel, nunca vale como vazia (D1 e D2)', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    a.modo(a.conta, 'rc1');
+    await recusado(a, B, 'conta_nao_consultavel', 'rc 1');
+    a.modo(a.conta, 'lixo');
+    await recusado(a, B, 'conta_nao_consultavel', 'lixo');
+    a.modo(a.conta, 'ok');
+    // decisão 1: entrada descartada (pid em texto) com outra legível: a lista não foi lida inteira
+    a.agentes(a.conta, [{ name: 'x', cwd: join(a.base, 'longe'), state: 'idle', pid: '123' }, { name: 'y', cwd: join(a.base, 'longe'), state: 'idle' }]);
+    await recusado(a, B, 'conta_nao_consultavel', 'D1 descartadas > 0');
+    // decisão 1: toda entrada ilegível (ok: false, motivo entradas)
+    a.agentes(a.conta, [{ pid: 'x' }, 7]);
+    await recusado(a, B, 'conta_nao_consultavel', 'D1 ok:false por entradas');
+    // a outra conta (registrada) sem leitura: uma só conta falha e basta
+    const conta2 = join(a.base, 'conta2');
+    a.registrar(conta2);
+    a.agentes(a.conta, []);
+    a.modo(conta2, 'rc1');
+    await recusado(a, B, 'conta_nao_consultavel', 'outra conta sem leitura');
+    a.modo(conta2, 'ok');
+    await assumiu(a, B, 'sem_dono');
+  });
+
+  test('decisao-2-ilegiveis-recusa: registro de vaga torto ou pasta de estado que não se lista recusa conta_nao_consultavel; pasta que não existe (ENOENT) não recusa', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    assert.equal(existsSync(a.estado), false);
+    // ENOENT: lista vazia de vagas, a única conta é a da sessão
+    const a1 = await a.cli(B, ['assumir', 'T1'], 'SB');
+    assert.equal(a1.rc, 0, a1.out + a1.err);
+    // registro torto (arquivo que não se lê)
+    const b = montar({ plano: UMA });
+    const B2 = await semDonoComB(b);
+    mkdirSync(b.estado, { recursive: true });
+    writeFileSync(join(b.estado, 'vaga-torta.json'), '{ isto não é json');
+    await recusado(b, B2, 'conta_nao_consultavel', 'registro torto');
+    // pasta de estado que não se lista (é um arquivo, não pasta)
+    const c = montar({ plano: UMA });
+    const B3 = await semDonoComB(c);
+    writeFileSync(c.estado, 'sou arquivo');
+    await recusado(c, B3, 'conta_nao_consultavel', 'pasta ilegível');
+  });
+
+  test('assumir-3a-checagem: sem dono no evento, processo claude vivo que nenhuma conta lida explica recusa; Claude, Claude Helper, iTermServer-x.y.z e os auxiliares bg não contam (i)', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    // o que não é `claude` (a caixa exata) e os auxiliares: o `ps` do teste os mostra, e a checagem os ignora
+    const fora = [];
+    for (const nome of ['Claude', 'Claude Helper', 'iTermServer-3.7.7', 'claude-bg-spare', 'claude-bg-pty-host']) {
+      const link = join(a.claudes, nome);
+      symlinkSync(process.execPath, link);
+      const p = spawn(link, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+      todosOsPais.push(p);
+      fora.push(p);
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    const tabela = V.tabelaDeProcessos();
+    for (const p of fora) assert.ok(tabela.has(p.pid), `o ps do teste mostra o processo ${p.pid}`);
+    await assumiu(a, B, 'sem_dono');
+    // um claude vivo que a lista não traz: recusa. Explicado por uma conta lida, não
+    const b = montar({ plano: UMA });
+    const B2 = await semDonoComB(b);
+    const orfao = b.pai('claude-orfao');
+    await recusado(b, B2, 'conta_nao_consultavel', 'claude vivo sem explicação');
+    b.agentes(b.conta, [VIVA(orfao.pid, join(b.base, 'longe'))]);
+    await assumiu(b, B2, 'sem_dono');
+  });
+
+  test('assumir-dona-ilegivel-recusa: a dona que não se lê conta como viva: pid nulo, pid gravado sem tabela, linha torta e início fora da forma recusam dona_ilegivel, e o proxima espera', async () => {
+    const config = hashDaConta(realpathSync(novoTmp('conta-qualquer-')));
+    // pid nulo, outra conversa: o `--resume` ou o dono
+    {
+      const a = montar({ plano: UMA });
+      const B = a.pai('claude-b');
+      ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+      a.amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: SEM_PROCESSO('SX', { config }) }]]);
+      const r = await recusado(a, B, 'dona_ilegivel', 'pid nulo');
+      assert.match(r.j.mensagem, /--resume/);
+      assert.match(r.j.mensagem, /\/gabarito-mestre:liberar T1/);
+      assert.deepEqual((await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).j.acao, { tipo: 'esperar', motivo: 'dono_vivo' });
+    }
+    // pid gravado, processo vivo, início que não é um início: nunca morta (D3)
+    {
+      const a = montar({ plano: UMA });
+      const B = a.pai('claude-b');
+      const vivo = a.pai('claude-vivo');
+      ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+      a.amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'SX', pid: vivo.pid, inicio: 'ontem de manhã', config } }]]);
+      const r = await recusado(a, B, 'dona_ilegivel', 'D3 início fora da forma');
+      assert.match(r.j.mensagem, /repita o assumir depois/);
+      assert.match(r.j.mensagem, /liberar recusa nesse caso/);
+      assert.doesNotMatch(r.j.mensagem, /--resume/);
+      assert.deepEqual((await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).j.acao, { tipo: 'esperar', motivo: 'dono_vivo' });
+    }
+    // pid gravado e o `ps` que sai com rc 2 e texto em stderr (a fixture da CI): ilegível, não morta (e)
+    {
+      const a = montar({ plano: UMA });
+      const B = a.pai('claude-b');
+      ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+      const inicio = V.inicioDoProcesso(B.pid);
+      a.amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'SX', pid: 999999, inicio, config: hashDaConta(a.conta) } }]]);
+      const antes = bytesDoDiario(a.amb);
+      for (const [rotulo, fixtura] of [['rc 2 com texto', join(AQUI, 'fixtures', 'gm27', 'ps-ilegivel')]]) {
+        const env = a.env('SB');
+        env.PATH = `${fixtura}:${env.PATH}`;
+        const r = await B.rodar(SCRIPT, ['assumir', 'T1'], env, a.amb.dir);
+        assert.equal(r.j.erro, 'dona_ilegivel', `${rotulo} ${r.out}`);
+        const p = await B.rodar(SCRIPT, ['proxima', '--vivos', '0'], env, a.amb.dir);
+        assert.deepEqual(p.j.acao, { tipo: 'esperar', motivo: 'dono_vivo' });
+      }
+      assert.deepEqual(bytesDoDiario(a.amb), antes);
+      // controle: com o `ps` que lê, o mesmo evento (pid 999999 sem processo) é dona morta
+      const ok2 = await a.cli(B, ['assumir', 'T1'], 'SB');
+      assert.equal(ok2.rc, 0, ok2.out + ok2.err);
+    }
+  });
+
+  test('assumir-uso-nao-consulta-o-claude: a forma e a posse vêm antes do claude agents (uso, sessão ausente, task fora do plano e task fora de voo recusam com 0 chamadas)', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    const antes = bytesDoDiario(a.amb);
+    for (const [args, sessao, erro, rc] of [
+      [['assumir'], 'SB', 'uso', 2],
+      [['assumir', 'T1', 'T2'], 'SB', 'uso', 2],
+      [['assumir', 'T1'], null, 'sessao_ausente', 1],
+      [['assumir', 'T9'], 'SB', 'task_fora_do_plano', 1],
+      [['assumir', 'T2'], 'SB', 'nao_em_voo', 1],
+    ]) {
+      const r = await a.cli(B, args, sessao);
+      assert.equal(r.rc, rc, `${args.join(' ')} ${r.out}`);
+      assert.equal(r.j.erro, erro, `${args.join(' ')} ${r.out}`);
+    }
+    assert.deepEqual(a.chamadas(), [], 'nenhuma consulta ao claude agents');
+    assert.deepEqual(bytesDoDiario(a.amb), antes);
+  });
+
+  test('decisao-5-excecao-do-modulo-nao-vaza: o erro que o módulo lança com caminho e marcador vira `excecao` (rc 1), sem o texto, e nada é gravado', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    const copia = novoTmp('gates-copia-');
+    const gates = join(AQUI, '..');
+    cpSync(join(gates, 'scripts'), join(copia, 'scripts'), { recursive: true });
+    for (const d of ['dist', 'lib']) symlinkSync(join(gates, d), join(copia, d));
+    cpSync(join(gates, 'package.json'), join(copia, 'package.json'));
+    const arq = join(copia, 'scripts', 'loop-dono.mjs');
+    const texto = readFileSync(arq, 'utf8');
+    const original = 'await lerContas({ rodar: deps.rodar, contas })';
+    assert.ok(texto.includes(original), 'a leitura das contas mudou de forma');
+    const marcador = 'MARCADOR-QUE-NAO-PODE-SAIR';
+    writeFileSync(arq, texto.replace(original, `await (async () => { throw new Error('falhou em /Users/alguem/conta-secreta ${marcador}'); })()`));
+    const antes = bytesDoDiario(a.amb);
+    const r = await B.rodar(join(copia, 'scripts', 'loop.mjs'), ['assumir', 'T1'], a.env('SB'), a.amb.dir);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'excecao');
+    assert.ok(!r.out.includes(marcador) && !r.err.includes(marcador) && !r.out.includes('conta-secreta'), 'o texto da exceção saiu');
+    assert.deepEqual(bytesDoDiario(a.amb), antes);
+  });
+
+  test('dois-assumir-um-ganha: a releitura depois do append: quem perdeu desfaz o seu e recusa dono_vivo, e a dona é a primeira por ordem (em processo, com a corrida forçada)', async () => {
+    const a = montar({ plano: UMA });
+    const conta = a.conta;
+    const entregas = a.amb.entregas;
+    const dad = { task: 'T1', papel: 'implementador', dono: { sessao: 'SX', pid: 999999, inicio: 'Mon Jan  1 00:00:00 2024', config: hashDaConta(conta) } };
+    a.amb.semear([['task.iniciada', dad]]); // a dona morta
+    let ts = Date.now() + 10000;
+    const proximoTs = () => new Date(ts++).toISOString();
+    const rival = { sessao: 'SR', pid: null, inicio: null, config: hashDaConta(conta) };
+    const c = { raiz: a.amb.dir, cwd: a.amb.dir, entrega: 'GM-10', dirEntrega: entregas, sessao: 'loop', sessaoDoContexto: 'SB' };
+    const env = a.env('SB');
+    const gravar = (c2, _plano, tipo, dados, antes) => {
+      const lidos = diario.ler(c2.dirEntrega);
+      const minhas = lidos.filter((e) => e.sessao === c2.sessao).map((e) => e.seq);
+      const tsDoRival = proximoTs(); // o rival grava ANTES desta sessão: o ts dele vem primeiro
+      const candidato = { seq: (minhas.length ? Math.max(...minhas) : 0) + 1, ts: proximoTs(), sessao: c2.sessao, tipo, dados };
+      if (antes !== undefined) antes(candidato, lidos);
+      // a outra sessão grava ANTES do append desta, depois de ela ter conferido (a corrida)
+      if (dados.dono.sessao === 'SB' && !gravar.rival) {
+        gravar.rival = true;
+        const r = diario.append(entregas, 'SR', { ts: tsDoRival, autor: 't@t', sessao: 'SR', agente: 'orquestrador', tipo: 'task.assumida', dados: { task: 'T1', dono: rival, prova: 'processo_morto' } });
+        assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+      }
+      const r = diario.append(c2.dirEntrega, c2.sessao, { ts: candidato.ts, autor: 't@t', sessao: c2.sessao, agente: 'orquestrador', tipo, dados });
+      assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+      return { tipo, ...dados };
+    };
+    const deps = {
+      cwd: a.amb.dir, flags: {}, Falha: class Falha extends Error { constructor(erro, mensagem, extra = {}, rc = 1) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } },
+      gravar, gravarSemPlano: () => { throw new Error('não grava sem plano'); }, lerDiarioEstrito: (dir) => diario.ler(dir), contexto: () => c,
+      carregarPlano: () => UMA, raizDe: () => a.amb.dir, rodar: rodarProcesso, agora: Date.now, env,
+    };
+    await assert.rejects(dono.assumir(deps, ['T1'], {}), (e) => { assert.equal(e.erro, 'dono_vivo'); return true; });
+    const d = donaDaTask(diario.ler(entregas), 'T1');
+    assert.equal(d.sessao, 'SR', 'a primeira por ordem é a dona');
+    // 3 eventos de dona depois do semeado: o do rival, o desta sessão e o que devolve a dona ao rival
+    const assumidas = diario.ler(entregas).filter((e) => e.tipo === 'task.assumida');
+    assert.deepEqual(assumidas.map((e) => e.dados.dono.sessao).sort(), ['SB', 'SR', 'SR']);
+  });
+
+  test('dois-assumir-um-ganha: dois processos de verdade juntos: um rc 0 e o outro dono_vivo, e a dona final é a do que ganhou', async () => {
+    for (let rodada = 0; rodada < 3; rodada += 1) {
+      const a = montar({ plano: UMA });
+      const B = a.pai('claude-b');
+      const C = a.pai('claude-c');
+      ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+      semearSemDono(a.amb);
+      // cada um é "explicado" pela lista do outro: a 3ª checagem não os vê como sessão escondida
+      a.agentes(a.conta, [VIVA(B.pid, join(a.base, 'longe')), VIVA(C.pid, join(a.base, 'longe'))]);
+      const [rb, rc] = await Promise.all([a.cli(B, ['assumir', 'T1'], 'SB'), a.cli(C, ['assumir', 'T1'], 'SC')]);
+      const ganhou = [rb, rc].filter((r) => r.rc === 0);
+      const perdeu = [rb, rc].filter((r) => r.rc !== 0);
+      assert.equal(ganhou.length, 1, `rodada ${rodada}: ${rb.out}${rc.out}`);
+      assert.equal(perdeu[0].j.erro, 'dono_vivo', perdeu[0].out);
+      const vencedor = rb.rc === 0 ? 'SB' : 'SC';
+      assert.equal(donoDe(a.amb).sessao, vencedor, `rodada ${rodada}: a dona final é a que ganhou`);
+    }
   });
 });

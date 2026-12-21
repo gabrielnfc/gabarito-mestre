@@ -974,9 +974,11 @@ describe('registro: CLI grava registro.md determinístico (REQ-REG-1)', () => {
 // ─────────────────────────────────────────────────────────────── GM-13 T12: pousar sem mod (REQ-POU-3)
 
 describe('pousar: sem mod (GM-13 T12, REQ-POU-3)', () => {
-  const IMPL = ['task.iniciada', { task: 'T1', papel: 'implementador' }];
+  // GM-27 T33 (muda asserção): a task em voo desta conversa tem dona (a sessão S1 que os testes dão a todo comando, sem processo legível); a sem dona não segura o pouso
+  const DONA_S1 = { sessao: 'S1', pid: null, inicio: null, config: 'a'.repeat(12) };
+  const IMPL = ['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_S1 }];
   const CONCL = ['task.concluida', { task: 'T1', sha: 'b'.repeat(40) }];
-  const REVISOR = ['task.iniciada', { task: 'T1', papel: 'revisor' }];
+  const REVISOR = ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA_S1 }];
   const RETOMADA = 'Loop da entrega GM-10 em pouso: rode loop.mjs proxima e siga.';
   const pousos = (amb) => amb.eventos().filter((e) => e.tipo === 'sessao.pouso');
   const CARTAO = join(AQUI, '..', 'scripts', 'cartao-sessao.mjs');
@@ -1105,7 +1107,7 @@ describe('pousar: sem mod (GM-13 T12, REQ-POU-3)', () => {
 
   test('pousar-corrigindo-recusa: task em corrigindo (REPROVADO e correção iniciada) está em voo ⇒ task_em_voo citando T1, rc 1 e nada gravado', () => {
     const amb = ambiente();
-    amb.semear([IMPL, CONCL, REVISOR, ['review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 1, blocker: 1, major: 0 }], ['task.iniciada', { task: 'T1', papel: 'correcao' }]]);
+    amb.semear([IMPL, CONCL, REVISOR, ['review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 1, blocker: 1, major: 0 }], ['task.iniciada', { task: 'T1', papel: 'correcao', dono: DONA_S1 }]]);
     const antes = semEfeito(amb);
     const r = amb.cli(['pousar']);
     assert.equal(r.rc, 1, r.out + r.err);

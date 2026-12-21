@@ -90,7 +90,7 @@ import { comFila } from '../dist/fila.js';
 import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
-import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
+import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, soAlheia, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, leituraPropria, noTeto, pousoAceitoSemMod, X_NUNCA } from '../dist/pouso-pendente.js';
 import { lerContextoDeOrigin, textoBaseAlta } from '../dist/limite-contexto.js';
 import { contextoDaDecisao, lerX, pedidoDeClear } from '../dist/pouso.js';
@@ -1821,6 +1821,10 @@ function proxima(c, plano, flags) {
   if (!pol.ok) throw new Falha(pol.erro, pol.mensagem);
   const { sinais, aviso, slotsOrigem, ctx, agoraMs } = sinaisDe(c, cfg, eventos, flags);
   aviso.push(...avisoOrigin);
+  // GM-27 T33 (REQ-DNO-1, REQ-DNO-2): a situação da dona de cada task em voo, por UMA leitura da tabela de processos; o núcleo recebe `donos` e a hora, e as recusas dos comandos usam a mesma conta
+  const dona = loopDono.situacoesDasDonas({ plano, eventos, sessao: c.sessaoDoContexto, env: process.env });
+  aviso.push(...dona.aviso);
+  const sinaisDaDona = { donos: dona.donos, agora: new Date(agoraMs).toISOString() };
   if (cfg === null) aviso.push('harness.config.json ausente');
   // FIEL-14 e: a regra única (`pouso-pendente.ts`), a mesma que o painel passa a `dependeDe`.
   // GM-14 T53: com o mod medindo ESTA sessão, só a leitura dela decide (I1); sem mod fresco, o /clear do dono
@@ -1832,11 +1836,11 @@ function proxima(c, plano, flags) {
   // Adiamento NUNCA solta o pendente (r.9, C4): `adiado` implica pendente, então no teto nada novo despacha (nem revisor); só o `pousar` vira espera.
   // GM-23 review final r1 MAJOR-1 (emenda 9): a contenda `serial_com` e (GM-21 T3, REQ-MIG-1) a task com problema de plano saem ANTES do corte de slots
   // (`acaoDespachavel`, a regra única do Stop e do painel). O aviso diz por que a task não executável não foi despachada. O `proximaAcao` puro não muda.
-  const acaoNucleo = acaoDespachavel(plano, eventos, { ...sinais, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito }, leiturasOutras(c.raiz, plano), aviso,
+  const acaoNucleo = acaoDespachavel(plano, eventos, { ...sinais, ...sinaisDaDona, politica: pol.politica, pousoPendente: clear.pendente || clear.adiado || aceito }, leiturasOutras(c.raiz, plano), aviso,
     (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, aviso));
   const acaoDoPouso = (clear.adiado || aceito) && acaoNucleo.tipo === 'pousar' ? { tipo: 'esperar', motivo: clear.adiado ? 'pouso_adiado' : 'pouso_pendente' } : acaoNucleo;
   // A ação do núcleo sem a leitura no limite (`percent` nulo, sem pouso pendente): só a base alta em `parar` a pede (o pouso, mesmo o já gravado da conversa anterior, não resolve a base), para não esconder integrar, correção e revisão atrás do `pousar`.
-  const semTeto = () => acaoDespachavel(plano, eventos, { ...sinais, percent: null, politica: pol.politica, pousoPendente: false }, leiturasOutras(c.raiz, plano), [],
+  const semTeto = () => acaoDespachavel(plano, eventos, { ...sinais, ...sinaisDaDona, percent: null, politica: pol.politica, pousoPendente: false }, leiturasOutras(c.raiz, plano), [],
     (a) => tirarNaoExecutaveis(c, plano, eventos, cfg, a, []));
   // Base alta em `parar` com base >= limite: o pouso não resolve (a conversa seguinte repete a base) e o pouso da conversa anterior, já gravado, não esconde integrar, correção nem revisão (spec:142): vale a ação do núcleo, não a espera do pouso.
   const baseParada = ctx.baseAlta?.situacao === 'parar' && baseNoLimite(ctx.baseAlta);
@@ -1868,7 +1872,8 @@ function proxima(c, plano, flags) {
   const acaoSaida = acaoFinal.tipo === 'resolver'
     ? { ...acaoFinal, itens: acaoFinal.itens.map((i) => itemDeTeto(c, plano, eventos, cfgLote, i, aviso)), junto: despachoEnriquecido(acaoFinal.junto) }
     : despachoEnriquecido(acaoFinal);
-  const avisoDaFila = loopFila.registrarVistos(c, fila.itens, acaoSaida);
+  // GM-27 T33: com só a task de outra dona viva em voo, o `proxima` desta sessão não anota os itens como vistos: a anotação dela somada ao turno da dona suspenderia as tasks novas da dona
+  const avisoDaFila = soAlheia(plano, eventos, dona.donos) ? null : loopFila.registrarVistos(c, fila.itens, acaoSaida);
   if (avisoDaFila !== null) aviso.push(avisoDaFila);
   return { acao: acaoSaida, lote, sinais, slots_origem: slotsOrigem, ...(aviso.length ? { aviso } : {}) };
 }
@@ -2520,6 +2525,14 @@ async function comandoDeModulo(cmd, pos, flags, cwd) {
   }
 }
 
+/**
+ * GM-27 T33 (REQ-DNO-1, REQ-DNO-2): a recusa dos comandos sobre task em voo de outra dona viva (`dono_vivo`) e, em `reabrir` e `parar`, da task sem dona (`sem_dono`): a MESMA `presaPorOutra` do `proxima`.
+ * Roda ANTES de qualquer efeito (com o diário que o comando acabou de ler) e de novo DENTRO do `antes` do `gravar`, sobre o diário que ele leu: outra sessão pode ter assumido no meio.
+ */
+function conferirDona(c, plano, task, comando, eventos = lerDiarioEstrito(c.dirEntrega)) {
+  loopDono.conferirDona({ Falha, plano, eventos, task, sessao: c.sessaoDoContexto, env: process.env, comando });
+}
+
 async function executar(argv, cwd) {
   // GM-31 T7: a sessão que não é a dona da vaga (cópia, ainda sem posse, token que não vale) não grava estado por nenhum comando. 1ª linha: antes de `anotar` e de `lerArgs`.
   exigirPosse(process.env, Falha);
@@ -2535,7 +2548,15 @@ async function executar(argv, cwd) {
   const aprendizadoPronto = cmd === 'aprendizado' ? loopAprendizado.preparar(Falha, pos, flags) : undefined;
   const c = contexto(cwd, cmd === 'emenda' && forma.sub === 'propor' ? { ...flags, sessao: SESSAO_EMENDAS } : flags);
   if (COMANDOS_VEDADOS_EM_PUBLICADA.has(cmd)) recusarSePublicada(c);
-  if (cmd === 'parar') return { ...gravarSemPlano(c, 'loop.parar', { motivo: forma.motivo }) };
+  if (cmd === 'parar') {
+    // GM-27 T33: `nao_conseguiu` por task em voo de outra dona viva é da dona; sem dona, pede `assumir`. Sem plano ou com diário que não ordena, o `parar` segue como sempre (o diário inválido é outra parada).
+    if (forma.motivo === 'nao_conseguiu') {
+      let planoDaParada = null;
+      try { planoDaParada = carregarPlano(c); } catch (e) { if (!(e instanceof Falha && e.erro === 'plano_ausente')) throw e; }
+      if (planoDaParada !== null) loopDono.conferirParada({ Falha, plano: planoDaParada, eventos: lerDiarioEstrito(c.dirEntrega), sessao: c.sessaoDoContexto, env: process.env });
+    }
+    return { ...gravarSemPlano(c, 'loop.parar', { motivo: forma.motivo }) };
+  }
   // Tudo que só depende dos argumentos (diff, tamanho, canário, caminhos) é conferido antes de abrir o plano e o diário.
   let propostaPronta;
   if (cmd === 'emenda' && forma.sub === 'propor') propostaPronta = prepararProposta(cwd, flags);
@@ -2584,7 +2605,9 @@ async function executar(argv, cwd) {
       const shaDoCheckout = (_raiz, p) => shaDaSpec(checkoutDaSessao(c.cwd), p);
       // GM-26 T5 r1 (MAJOR 2): `conversaSuja` é a MESMA `contextoDaSessao` do `proxima`: o `pousar` sem mod recusa onde o `proxima` pede o `decidido` antes.
       const conversaSuja = (eventos) => contextoDaSessao(c.raiz, c.sessaoDoContexto, eventos).exigeDecidida;
-      return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto, conversaSuja }, pos, flags);
+      // GM-27 T33: o `pousar` ignora a task em voo de outra dona viva (e a sem dona), como o núcleo no limite de contexto: só `minha`, `minha_de_antes` e `morta` o seguram
+      const seguramOPouso = (eventos, tasks) => loopDono.seguramOPouso({ plano, eventos, sessao: c.sessaoDoContexto, env: process.env, tasks });
+      return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto, conversaSuja, seguramOPouso }, pos, flags);
     case 'abrir':
       try { return abrir(c, plano, task); } catch (e) { registrarFalha(c, 'abrir', task, e); throw e; }
     case 'fechar': tarefa(plano, task); return fechar(c, task);
@@ -2594,6 +2617,8 @@ async function executar(argv, cwd) {
       tarefa(plano, task);
       // GM-27 T8 (REQ-DNO-1): a task em voo tem dona. Sem sessão (flag ou CLAUDE_CODE_SESSION_ID) não há quem gravar: recusa ANTES de qualquer efeito. O evento segue na sessão `loop` (a autoria e o `recusarSePublicada` não mudam).
       if (c.sessaoDoContexto === undefined) throw new Falha('sessao_ausente', 'iniciar grava a dona da task: passe --sessao <id> (ou rode onde CLAUDE_CODE_SESSION_ID existe); nada foi gravado');
+      // GM-27 T33: task em voo de outra dona viva não é iniciada por esta sessão
+      conferirDona(c, plano, task, 'iniciar');
       // GM-26 T5 (REQ-POU-1, #91): pouso pendente, contexto acima do limite e base alta recusam ANTES de qualquer efeito (worktree, modelo, evento)
       const avisoPouso = barrarSePousoPendente(c, forma.papel);
       worktreeViva(c, task);
@@ -2607,6 +2632,7 @@ async function executar(argv, cwd) {
       const dados = { task, papel: forma.papel, ...(modelo !== undefined ? { modelo } : {}), ...(sha !== undefined ? { sha } : {}), ...(forma.executor !== undefined ? { executor: forma.executor, motivo: forma.motivo } : {}), dono: loopDono.donoDaSessao(c.sessaoDoContexto) };
       // GM-20 DT12: 1 por vez, por entrega. A regra é `coberturaDoOrquestrador` (a do painel), lida sobre o diário que o `gravar` acabou de ler.
       const umPorVez = (_candidato, lidos) => {
+        conferirDona(c, plano, task, 'iniciar', lidos);
         if (forma.executor === undefined) return;
         const ord = ordenar(lidos);
         const ocupada = [...coberturaDoOrquestrador(ord.ok ? ord.eventos : [])].find(([t]) => t !== task);
@@ -2620,11 +2646,13 @@ async function executar(argv, cwd) {
     }
     case 'concluir': {
       tarefa(plano, task);
+      conferirDona(c, plano, task, 'concluir');
       const wt = worktreeViva(c, task);
       const sha = git(wt, 'rev-parse', `refs/heads/${ramo(c, task)}`);
       // FIEL-8 b5 (e 4.i do P1, PROVISÓRIO): o sha do último task.concluida da task já foi entregue; sem commit novo não há o que revisar.
       // GM-23 T5 (REQ-TETO-3, S5): depois de `task.reaberta` do dono ou da Sombra (a liberação concede rodada nova) o mesmo sha volta ao revisor; a retomada não é liberação.
       const shaIgual = (_candidato, eventos) => {
+        conferirDona(c, plano, task, 'concluir', eventos);
         const ord = ordenar(eventos);
         const daTask = (ord.ok ? ord.eventos : []).filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task);
         const i = daTask.findLastIndex((e) => e.tipo === 'task.concluida');
@@ -2634,10 +2662,14 @@ async function executar(argv, cwd) {
       };
       return { evento: gravar(c, plano, 'task.concluida', { task, sha, ...(forma.motivo !== undefined ? { motivo: forma.motivo } : {}) }, shaIgual) };
     }
-    case 'bloqueio': tarefa(plano, task); return { evento: gravar(c, plano, 'task.bloqueada', { task, negacao: forma.negacao }) };
+    case 'bloqueio':
+      tarefa(plano, task);
+      conferirDona(c, plano, task, 'bloqueio');
+      return { evento: gravar(c, plano, 'task.bloqueada', { task, negacao: forma.negacao }, (_candidato, lidos) => conferirDona(c, plano, task, 'bloqueio', lidos)) };
     case 'ci': return { evento: gravar(c, plano, 'ci.resultado', { verde: forma.verde, ...(forma.alvo !== undefined ? { alvo: forma.alvo } : {}) }) };
     case 'veredito': {
       tarefa(plano, task);
+      conferirDona(c, plano, task, 'veredito');
       // REPROVADO sem achados no disco manda uma correção às cegas, e o /clear apaga o que o revisor disse: exige o arquivo.
       const wt = forma.veredito === 'REPROVADO' ? worktreeViva(c, task) : null;
       const exigirAchados = () => {
@@ -2650,7 +2682,8 @@ async function executar(argv, cwd) {
       // Emenda 12: o APROVADO COPIA o sha do último `iniciar revisor` (nunca recalcula do diário) e o HEAD da branch tem de ser ele.
       const aprovado = forma.veredito === 'APROVADO';
       const sha = aprovado ? ultimoDaTask(c, task, (e) => e.tipo === 'task.iniciada' && e.dados?.papel === 'revisor')?.dados?.sha : undefined;
-      const conferir = () => {
+      const conferir = (_candidato, lidos) => {
+        conferirDona(c, plano, task, 'veredito', lidos);
         exigirAchados();
         if (!aprovado || typeof sha !== 'string') return;
         let head = '';
@@ -2665,7 +2698,8 @@ async function executar(argv, cwd) {
     case 'reabrir':
       tarefa(plano, task);
       if (forma.sombra) return reabrirComoSombra(c, plano, task, forma.fonte);
-      return { evento: gravar(c, plano, 'task.reaberta', { task, origem: 'retomada' }) };
+      conferirDona(c, plano, task, 'reabrir');
+      return { evento: gravar(c, plano, 'task.reaberta', { task, origem: 'retomada' }, (_candidato, lidos) => conferirDona(c, plano, task, 'reabrir', lidos)) };
     case 'adiar': case 'cortar': return foraComoSombra(c, plano, forma);
     case 'liberar': return liberarComoSombra(c, plano, task, forma.hash, forma.abordagem);
     default: throw new Falha('uso', `comando desconhecido: ${cmd}`, {}, 2);
@@ -2743,6 +2777,13 @@ export function liberarTeto(cwd, task, sessao) {
         throw new Falha('nao_orfa', `task ${task} está em ${antes.estado} sem a retomada gasta: ainda cabe a retomada do loop, ou o agente está vivo. Só task no teto de rodadas ou órfã (em voo, com a retomada já gasta) se libera. Nada foi gravado`);
       }
       throw new Falha('nao_esta_no_teto', `task ${task} está em ${antes.estado}; só task no teto de rodadas ou órfã se libera. Nada foi gravado`);
+    }
+    // GM-27 T33 (REQ-DNO-1): a órfã cuja dona vive, ou conta como viva por não se ler, não é solta por esta via (a confirmação do dono para a dona sem processo legível é a T39)
+    if (orfa) {
+      const lida = loopDono.situacoesDasDonas({ plano, eventos: lerDiarioEstrito(c.dirEntrega), sessao, env: process.env, so: [task] }).leituras[task];
+      if (lida !== undefined && lida.situacao === 'viva') {
+        throw new Falha(lida.ilegivel === undefined ? 'dono_vivo' : 'dona_ilegivel', `a dona de ${task} ${lida.ilegivel === undefined ? 'está viva' : 'tem o processo sem leitura e conta como viva'}: liberar não a solta; espere, ou volte à sessão dela. Nada foi gravado`);
+      }
     }
     const destino = noTeto ? 'pendente' : TRANSICOES[antes.estado]['reaberta.retomada'];
     // Projeta o candidato NA ORDEM REAL (relógio de outra sessão pode pô-lo antes do teto): se a task não chegaria ao destino, recusa com 0 bytes.
