@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { EM_VOO, TIPOS_DE_TASK, donaDaTask, estadoDe, ordenar, presaPorOutra, situacaoDaDona } from '../dist/loop.js';
 import { lerProcesso, nomeDoClaude, processoDaSessao, semVaga, tabelaDeProcessos } from '../dist/vaga.js';
 import { lerContas } from '../lib/agentes.mjs';
@@ -152,8 +152,12 @@ function envDaConta(deps, reg) {
   return resto;
 }
 
-const mesmoCaminho = (a, b) => {
-  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+/** O `cwd` está NO checkout: é a raiz ou fica dentro dela (subpasta, `.harness/worktrees/<task>`): realpath dos dois e prefixo com separador (`/a/b` não contém `/a/bc`). */
+const noCheckoutDe = (cwd, raiz) => {
+  const a = real(cwd);
+  const b = real(raiz);
+  return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
 };
 
 function recusa(deps, erro, msg, extra = {}) { return new deps.Falha(erro, `${msg}; nada foi gravado`, extra); }
@@ -194,7 +198,7 @@ export async function assumir(deps, pos, _flags) {
 
   // as contas conhecidas e a conta da dona
   const conhecidas = contasConhecidas({ ...deps, c });
-  const naoConsultavel = (porque) => recusa(deps, 'conta_nao_consultavel', `${porque}: rode \`vaga registrar\` a partir da outra conta, para ela ficar consultável, e repita (ou declare \`esperar --motivo coordenacao --ref <x> --ate <hora>\`)`, { task });
+  const naoConsultavel = (porque) => recusa(deps, 'conta_nao_consultavel', `${porque}: rode \`vaga registrar\` a partir da outra conta, para ela ficar consultável, e repita`, { task });
   if (conhecidas.ilegiveis.length > 0) throw naoConsultavel('a lista de contas conhecidas não está completa (registro de vaga ou pasta de estado ilegível)');
   if (l.dona !== null && !conhecidas.contas.some((x) => hashDaPasta(x.conta) === l.dona.config)) throw naoConsultavel('a conta da dona não é uma das contas conhecidas');
   const proprio = dirConfigClaude(deps.env).dir;
@@ -206,7 +210,7 @@ export async function assumir(deps, pos, _flags) {
   const minha = (() => { try { return processoDaSessao(deps.env, tabela); } catch { return null; } })();
   const dela = (s) => (minha !== null && s.pid === minha.pid) || (typeof s.sessionId === 'string' && s.sessionId === sessao);
   // outra sessão viva neste checkout (ou sem `cwd` que se leia: não prova ausência)
-  const noCheckout = sessoesVivas.filter((s) => !dela(s) && (s.cwd === '' || mesmoCaminho(s.cwd, c.raiz)));
+  const noCheckout = sessoesVivas.filter((s) => !dela(s) && (s.cwd === '' || noCheckoutDe(s.cwd, c.raiz)));
   if (noCheckout.length > 0) throw recusa(deps, 'sessao_viva_no_checkout', `há outra sessão viva neste checkout: feche a outra sessão e repita`, { task });
   if (lidas.some((x) => !x.ok || (x.descartadas ?? 0) > 0)) throw naoConsultavel('alguma conta conhecida não deu para consultar (o claude agents falhou ou trouxe entrada ilegível)');
   // sem `dono` no evento não se sabe a conta: processo `claude` vivo que nenhuma conta lida explica é uma sessão que não se vê

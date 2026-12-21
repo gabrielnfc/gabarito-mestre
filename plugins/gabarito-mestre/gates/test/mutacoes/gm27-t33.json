@@ -246,5 +246,29 @@
   "para": ") return 'continuar';",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"minha-de-antes-com-despacho-negado\" test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33t_cwd_so_igual_ao_checkout",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);",
+  "para": "return a === b;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-recusa-sessao-em-subpasta-ou-worktree\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33u_prefixo_sem_separador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);",
+  "para": "return a === b || a.startsWith(b);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-recusa-sessao-em-subpasta-ou-worktree\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33v_recusa_sugere_esperar_coordenacao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "para ela ficar consultável, e repita`",
+  "para": "para ela ficar consultável, e repita (ou declare esperar --motivo coordenacao)`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-1-descartadas\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

@@ -676,6 +676,25 @@ describe('assumir (T33)', () => {
     await assumiu(a, B, 'sem_dono');
   });
 
+  test('assumir-recusa-sessao-em-subpasta-ou-worktree-do-checkout: o cwd dentro do checkout (subpasta, .harness/worktrees/<task>, por link) conta como no checkout; o vizinho de nome parecido e a pasta de fora não', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    const outra = a.pai('claude-o');
+    const sub = join(a.amb.dir, 'sub', 'fundo');
+    const wt = join(a.amb.dir, '.harness', 'worktrees', 'T9');
+    const viz = `${a.amb.dir}-vizinho`;
+    for (const d of [sub, wt, viz]) mkdirSync(d, { recursive: true });
+    const linkSub = join(a.base, 'link-da-subpasta');
+    symlinkSync(sub, linkSub);
+    for (const [rotulo, cwd] of [['subpasta', sub], ['worktree da task', wt], ['subpasta por link', linkSub], ['subpasta com barra no fim', `${sub}/`]]) {
+      a.agentes(a.conta, [VIVA(outra.pid, cwd)]);
+      await recusado(a, B, 'sessao_viva_no_checkout', rotulo);
+    }
+    // controle: o irmão de nome parecido (prefixo sem separador) e uma pasta de fora não são o checkout
+    a.agentes(a.conta, [VIVA(outra.pid, viz), VIVA(outra.pid + 1, a.base)]);
+    await assumiu(a, B, 'sem_dono');
+  });
+
   test('assumir-ve-sessao-sem-id: a sessão de terminal viva (sem id) neste checkout também recusa', async () => {
     const a = montar({ plano: UMA });
     const B = await semDonoComB(a);
@@ -752,7 +771,7 @@ describe('assumir (T33)', () => {
     a.agentes(a.conta, [{ name: 'x', cwd: a.amb.dir, state: 'idle', pid: '123' }, { name: 'y', cwd: longe, state: 'idle' }]);
     const r = await recusado(a, B, 'conta_nao_consultavel', 'D1 descartadas > 0');
     assert.match(r.j.mensagem, /`vaga registrar`/);
-    assert.match(r.j.mensagem, /esperar --motivo coordenacao/);
+    assert.doesNotMatch(r.j.mensagem, /esperar|coordenacao/, 'o esperar --motivo coordenacao só chega na 2.8.1: a recusa não o sugere');
     // ok: false por `entradas`: toda entrada é ilegível
     a.agentes(a.conta, [{ pid: 'x' }, 7]);
     await recusado(a, B, 'conta_nao_consultavel', 'D1 ok:false por entradas');
