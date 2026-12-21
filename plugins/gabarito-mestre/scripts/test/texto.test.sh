@@ -276,7 +276,7 @@ check "SKILL.md conformidade: fio condutor · contenda (R21) · Epic: PBIs" "gre
 echo "── pacote — versões, sem hooks em plugin.json, sem 77 testes, nomes da 1.0.1"
 v1=$(node -p "require('$P/.claude-plugin/plugin.json').version" 2>/dev/null)
 v3=$(node -p "require('$P/gates/package.json').version" 2>/dev/null)
-check "version plugin == gates == 2.7.2 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.7.2" ]' "versões divergem ou ≠ 2.7.2"
+check "version plugin == gates == 2.7.3 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.7.3" ]' "versões divergem ou ≠ 2.7.3"
 # GM-23 T12 (REQ-APV-1, M27): o CHANGELOG não tem `[Unreleased]` (o PR #44 o abria e derrubava o CI); a entrada da entrega entra na seção da versão, na T16
 check "CHANGELOG: sem seção [Unreleased]" '! grep -q "^## \\[Unreleased\\]" "$ROOT/CHANGELOG.md"' "CHANGELOG com seção [Unreleased]: a entrada entra na seção da versão"
 
