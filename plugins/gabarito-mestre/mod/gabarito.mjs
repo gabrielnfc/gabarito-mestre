@@ -482,10 +482,10 @@ async function lerDonos($, c, plano, eventos) {
   return null;
 }
 
-/** O mod só grava por uma task em voo se a dona é ele ou morreu. `donos` nulo (não se leu) nunca autoriza; task que não está em `donos` (fora de voo) não depende da dona. */
+/** O mod só grava por uma task em voo se a dona é ele ou morreu. `donos` nulo (não se leu) nunca autoriza; task em voo ausente de `donos` não foi lida e conta como viva (D6, como no núcleo): não grava. */
 function podeGravarPor(donos, task) {
   if (donos === null || donos === undefined) return false;
-  return !Object.hasOwn(donos, task) || DONA_QUE_AGE.includes(donos[task]);
+  return Object.hasOwn(donos, task) && DONA_QUE_AGE.includes(donos[task]);
 }
 
 /** O que o núcleo recebe da dona: a situação de cada task em voo e a hora (ISO) da MESMA leitura. Sem leitura (`null`), `{}`: toda task em voo conta como `viva` e nada é reaberto (D6). */

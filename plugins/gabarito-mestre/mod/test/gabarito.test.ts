@@ -6941,6 +6941,36 @@ test('mod-retomar-ponte-falha-nao-reabre: `/gabarito retomar` sem ler a dona nã
   expect(m.est.submits).toHaveLength(0)
   expect(r.text).toMatch(/quem é a dona das tasks em voo/)
 })
+// T10 r1: cada valor de DONA_QUE_AGE tem o seu caso por caminho que consulta `podeGravarPor` (retomar e desfazerNegados)
+for (const situacao of ['minha', 'minha_de_antes', 'morta']) {
+  test(`mod-retomar-reabre-a-dona-${situacao}: \`/gabarito retomar\` reabre a task cuja dona é ${situacao} e abre o turno`, async ($, on) => {
+    const { m, r } = await retomarCom($, on, { eventos: VOO, plano_json: PLANO5, agentes: [], donos: { a: situacao, b: 'viva', c: 'viva' } })
+    expect(m.grav.filter((g) => g.tipo === 'task.reaberta').map((g) => g.dados)).toEqual([{ task: 'a', origem: 'retomada' }])
+    expect(m.est.submits).toHaveLength(1)
+    expect(r.text).toMatch(/1 task\(s\) reaberta\(s\) \(a\)/)
+  })
+  test(`mod-negado-reabre-a-dona-${situacao}: a negação do Agent reabre a task cuja dona é ${situacao}`, async ($, on) => {
+    const m = mundo($, on, { eventos: DOIS_EM_VOO, plano_json: PLANO_ABC, donos: { a: 'viva', c: situacao } })
+    await m.inicio()
+    expect((await m.agent('gabarito-implementador')).deny).toBeTruthy()
+    await turnos(m, 1)
+    expect(reabertas(m).map((g) => g.dados.task)).toEqual(['c'])
+    expect(m.tipos()).toContain('despacho.negado')
+  })
+}
+test('mod-retomar-task-ausente-de-donos-nao-reabre: task em voo que a ponte não trouxe não é do mod (D6: ausente conta como viva)', async ($, on) => {
+  const { m, r } = await retomarCom($, on, { eventos: VOO, plano_json: PLANO5, agentes: [], donos: { a: 'minha', b: 'viva' } })
+  expect(m.grav.filter((g) => g.tipo === 'task.reaberta').map((g) => g.dados.task)).toEqual(['a'])
+  expect(r.text).toMatch(/Ficaram como estão b, c/)
+})
+test('mod-negado-task-ausente-de-donos-nao-reabre: a negação da task que a ponte não trouxe não a reabre nem grava despacho.negado', async ($, on) => {
+  const m = mundo($, on, { eventos: DOIS_EM_VOO, plano_json: PLANO_ABC, donos: { a: 'minha' } })
+  await m.inicio()
+  expect((await m.agent('gabarito-implementador')).deny).toBeTruthy()
+  await m.turno(); await m.clock.settle()
+  expect(reabertas(m).map((g) => g.dados.task)).not.toContain('c')
+  expect(m.tipos()).not.toContain('despacho.negado')
+})
 // a retomada já gasta ⇒ o núcleo manda `parar nao_conseguiu`; só a dona grava
 const GASTA = aposB(A_INI, ['task.reaberta', { task: 'a', origem: 'retomada' }], ['task.iniciada', { task: 'a', papel: 'implementador' }])
 test('mod-parar-do-nucleo-so-pela-dona: o `loop.parar` por task órfã é da dona', async ($, on) => {

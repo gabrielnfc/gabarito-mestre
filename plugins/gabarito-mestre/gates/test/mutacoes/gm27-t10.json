@@ -102,5 +102,37 @@
   "para": "  return { agora: new Date(ms).toISOString() };\n",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"esquece-de-outra-dona\" test/fumaca-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10n_sem_minha_de_antes_na_lista",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const DONA_QUE_AGE = ['minha', 'minha_de_antes', 'morta'];",
+  "para": "const DONA_QUE_AGE = ['minha', 'morta'];",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10o_sem_morta_na_lista",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const DONA_QUE_AGE = ['minha', 'minha_de_antes', 'morta'];",
+  "para": "const DONA_QUE_AGE = ['minha', 'minha_de_antes'];",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10p_sem_minha_na_lista",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const DONA_QUE_AGE = ['minha', 'minha_de_antes', 'morta'];",
+  "para": "const DONA_QUE_AGE = ['minha_de_antes', 'morta'];",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10q_task_ausente_de_donos_grava",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  return Object.hasOwn(donos, task) && DONA_QUE_AGE.includes(donos[task]);",
+  "para": "  return !Object.hasOwn(donos, task) || DONA_QUE_AGE.includes(donos[task]);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
  }
 ]
