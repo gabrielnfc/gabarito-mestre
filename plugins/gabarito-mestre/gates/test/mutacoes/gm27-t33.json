@@ -326,5 +326,29 @@
   "para": "  throw new deps.Falha('nao_implementado', 'assumir ainda nao', {}, 1);\n  const task = pos[0];\n  const c = deps.contexto();",
   "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33r2a_parar_sem_releitura_na_trava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "        conferirNaTrava = () => {\n          let lidos;\n          try { lidos = lerDiarioEstrito(c.dirEntrega); } catch (e) { if (e instanceof Falha) return; throw e; }\n          conferirParada(lidos);\n        };",
+  "para": "        conferirNaTrava = () => {};",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"releitura-na-trava-parar\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33r2b_assumir_sem_cwd_nao_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "(s.cwd === '' || noCheckoutDe(s.cwd, c.raiz))",
+  "para": "noCheckoutDe(s.cwd, c.raiz)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-sessao-viva-sem-cwd-recusa\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33r2c_liberar_sem_releitura_na_trava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (orfa) conferirDonaViva(eventos); // releitura de dentro do append: outra sessão pode ter assumido depois da 1ª leitura\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"releitura-na-trava-liberar\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

@@ -656,6 +656,24 @@ exit $rc
     });
   }
 
+  test('releitura-na-trava-parar: outra sessão viva assume T1 entre a leitura e a gravação: parar nao_conseguiu recusa dono_vivo e não grava loop.parar', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    const C = a.pai('claude-c');
+    await emVooDeAMorta(a, A);
+    const inj = injetarNoPs(a, 'task.assumida', { task: 'T1', dono: donaVivaDeC(a, C), prova: 'processo_morto' });
+    const antes = contar(a, 'loop.parar');
+    inj.armar();
+    const r = await a.cli(B, ['parar', 'nao_conseguiu'], 'SB');
+    assert.ok(inj.injetou(), 'a outra sessão gravou no meio do comando');
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'dono_vivo', r.out);
+    assert.equal(contar(a, 'loop.parar'), antes, 'loop.parar não foi gravado por cima da dona nova');
+    assert.equal(contar(a, 'task.assumida'), 1, 'o evento da outra sessão está no diário');
+    assert.equal(donoDe(a.amb).sessao, 'SC', 'a dona segue a outra sessão');
+  });
+
   test('releitura-na-trava-iniciar: a task que entra em voo de outra sessão no meio do iniciar recusa pela tabela (a 2ª conferência do iniciar não tem como disparar: nenhum estado em voo aceita task.iniciada)', async () => {
     const a = montar({ plano: UMA });
     const B = a.pai('claude-b');
@@ -751,6 +769,34 @@ describe('assumir (T33)', () => {
     // controle: a mesma sessão fora do checkout não recusa; parada (sem pid) não é viva
     a.agentes(a.conta, [VIVA(outra.pid, join(a.base, 'longe')), VIVA(outra.pid + 1, a.amb.dir, { pid: undefined, state: 'done' })]);
     await assumiu(a, B, 'sem_dono');
+  });
+
+  test('assumir-sessao-viva-sem-cwd-recusa: sessão viva com pid e sem cwd legível (cwd ausente ou vazio) conta como no checkout, mesmo com a dona morta e o `dono` no evento; o CLI roda de fora do checkout (r2 MAJOR 2)', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    const outra = a.pai('claude-o');
+    await iniciarComo(a, A, 'SA');
+    await A.matar();
+    // o CLI de B roda numa worktree ligada FORA do checkout: o cwd vazio, resolvido pelo realpath/resolve, cairia em pasta de fora e não recusaria sem a cláusula
+    const fora = join(a.base, 'fora-do-checkout');
+    g(a.amb.dir, 'worktree', 'add', '-q', '-b', 'wt-fora', fora);
+    const doFora = (args) => B.rodar(SCRIPT, [...args, '--entrega', 'GM-10'], a.env('SB'), fora);
+    for (const [rotulo, entrada] of [
+      ['cwd ausente', { name: 'outra', state: 'idle', pid: outra.pid, sessionId: 'sid-outra' }],
+      ['cwd vazio', { name: 'outra', state: 'idle', pid: outra.pid, sessionId: 'sid-outra', cwd: '' }],
+    ]) {
+      a.agentes(a.conta, [entrada]);
+      const antes = bytesDoDiario(a.amb);
+      const r = await doFora(['assumir', 'T1']);
+      assert.equal(r.rc, 1, `${rotulo} ${r.out}${r.err}`);
+      assert.equal(r.j.erro, 'sessao_viva_no_checkout', `${rotulo} ${r.out}`);
+      assert.deepEqual(bytesDoDiario(a.amb), antes, `${rotulo}: nada gravado`);
+    }
+    // controle: a mesma sessão com cwd fora do checkout não recusa por isso
+    a.agentes(a.conta, [{ name: 'outra', state: 'idle', pid: outra.pid, sessionId: 'sid-outra', cwd: join(a.base, 'longe') }]);
+    const r = await doFora(['assumir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
   });
 
   test('assumir-recusa-sessao-em-subpasta-ou-worktree-do-checkout: o cwd dentro do checkout (subpasta, .harness/worktrees/<task>, por link) conta como no checkout; o vizinho de nome parecido e a pasta de fora não', async () => {
@@ -1165,6 +1211,45 @@ describe('pousar e liberar com a dona (T33)', () => {
       assert.equal(r.j.erro, 'task_em_voo', r.out);
       assert.equal(pousos(a.amb).length, 0);
     }
+  });
+
+  test('releitura-na-trava-liberar: a órfã cuja dona morta é assumida por outra sessão viva entre a leitura e a gravação: liberar recusa dono_vivo e não grava task.reaberta do dono (r2, classe do MAJOR 1)', async () => {
+    const amb = ambiente();
+    const config = hashDaConta(novoTmp('conta-qualquer-'));
+    const morta = { sessao: 'SX', pid: 999999, inicio: 'Mon Jan  1 00:00:00 2024', config };
+    amb.semear([
+      ['task.iniciada', { task: 'T1', papel: 'implementador', dono: morta }],
+      ['task.reaberta', { task: 'T1', origem: 'retomada' }],
+      ['task.iniciada', { task: 'T1', papel: 'implementador', dono: morta }],
+    ]);
+    const vivo = montar().pai('claude-vivo');
+    const base = novoTmp('gm27-t33-lib-');
+    const real = spawnSync('sh', ['-c', 'command -v ps'], { encoding: 'utf8' }).stdout.trim();
+    const arma = join(base, 'armado');
+    const feito = join(base, 'feito');
+    const injeta = join(base, 'injeta.mjs');
+    writeFileSync(injeta, `import * as d from ${JSON.stringify(new URL('../dist/diario.js', import.meta.url).href)};
+const r = d.append(${JSON.stringify(amb.entregas)}, 'SC', { ts: new Date().toISOString(), autor: 't@t', sessao: 'SC', agente: 'orquestrador', tipo: 'task.assumida', dados: ${JSON.stringify({ task: 'T1', dono: { sessao: 'SC', pid: vivo.pid, inicio: vivo.inicio, config }, prova: 'processo_morto' })} });
+if (!r.ok) process.exit(3);
+`);
+    mkdirSync(join(base, 'bin'));
+    writeFileSync(join(base, 'bin', 'ps'), `#!/bin/sh
+"${real}" "$@"; rc=$?
+if [ -e "${arma}" ] && [ ! -e "${feito}" ]; then : > "${feito}"; "${process.execPath}" "${injeta}" >/dev/null 2>&1 || : > "${feito}.falhou"; fi
+exit $rc
+`, { mode: 0o755 });
+    const PATH = process.env.PATH;
+    const tipos = () => amb.eventos().filter((e) => e.tipo === 'task.reaberta' && e.dados?.origem === 'dono').length;
+    try {
+      process.env.PATH = `${join(base, 'bin')}:${PATH}`;
+      writeFileSync(arma, '');
+      const r = liberarTeto(amb.dir, 'T1', 'SH');
+      assert.ok(existsSync(feito) && !existsSync(`${feito}.falhou`), 'a outra sessão gravou no meio do comando');
+      assert.equal(r.ok, false, JSON.stringify(r));
+      assert.equal(r.erro, 'dono_vivo', JSON.stringify(r));
+    } finally { process.env.PATH = PATH; }
+    assert.equal(tipos(), 0, 'task.reaberta do dono não foi gravada por cima da dona nova');
+    assert.equal(amb.eventos().filter((e) => e.tipo === 'task.assumida').length, 1);
   });
 
   test('liberar-recusa-dona-ilegivel-ate-a-t39: a órfã cuja dona vive ou não se lê não é solta pelo /liberar; sem dona, dona morta ou a própria sessão, é', async () => {

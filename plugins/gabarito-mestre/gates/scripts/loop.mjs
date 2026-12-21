@@ -2550,13 +2550,23 @@ async function executar(argv, cwd) {
   if (COMANDOS_VEDADOS_EM_PUBLICADA.has(cmd)) recusarSePublicada(c);
   if (cmd === 'parar') {
     // GM-27 T33: `nao_conseguiu` por task em voo de outra dona viva é da dona; sem dona, pede `assumir`. Sem plano, com plano ou diário que não se leem, o `parar` segue como sempre (quem não lê não sabe de dona; o `parar` é o registro de que o loop parou).
+    let conferirNaTrava = () => {};
     if (forma.motivo === 'nao_conseguiu') {
       let planoDaParada = null;
       let eventosDaParada = null;
       try { planoDaParada = carregarPlano(c); eventosDaParada = lerDiarioEstrito(c.dirEntrega); } catch (e) { if (!(e instanceof Falha)) throw e; planoDaParada = null; }
-      if (planoDaParada !== null) loopDono.conferirParada({ Falha, plano: planoDaParada, eventos: eventosDaParada, sessao: c.sessaoDoContexto, env: process.env });
+      if (planoDaParada !== null) {
+        const conferirParada = (eventos) => loopDono.conferirParada({ Falha, plano: planoDaParada, eventos, sessao: c.sessaoDoContexto, env: process.env });
+        conferirParada(eventosDaParada);
+        // releitura de dentro do append: outra sessão pode ter assumido depois da 1ª leitura; diário que deixou de ler segue (como acima)
+        conferirNaTrava = () => {
+          let lidos;
+          try { lidos = lerDiarioEstrito(c.dirEntrega); } catch (e) { if (e instanceof Falha) return; throw e; }
+          conferirParada(lidos);
+        };
+      }
     }
-    return { ...gravarSemPlano(c, 'loop.parar', { motivo: forma.motivo }) };
+    return { ...gravarSemPlano(c, 'loop.parar', { motivo: forma.motivo }, conferirNaTrava) };
   }
   // Tudo que só depende dos argumentos (diff, tamanho, canário, caminhos) é conferido antes de abrir o plano e o diário.
   let propostaPronta;
@@ -2780,15 +2790,17 @@ export function liberarTeto(cwd, task, sessao) {
       throw new Falha('nao_esta_no_teto', `task ${task} está em ${antes.estado}; só task no teto de rodadas ou órfã se libera. Nada foi gravado`);
     }
     // GM-27 T33 (REQ-DNO-1): a órfã cuja dona vive, ou conta como viva por não se ler, não é solta por esta via (a confirmação do dono para a dona sem processo legível é a T39)
-    if (orfa) {
-      const lida = loopDono.situacoesDasDonas({ plano, eventos: lerDiarioEstrito(c.dirEntrega), sessao, env: process.env, so: [task] }).leituras[task];
+    const conferirDonaViva = (eventos) => {
+      const lida = loopDono.situacoesDasDonas({ plano, eventos, sessao, env: process.env, so: [task] }).leituras[task];
       if (lida !== undefined && lida.situacao === 'viva') {
         throw new Falha(lida.ilegivel === undefined ? 'dono_vivo' : 'dona_ilegivel', `a dona de ${task} ${lida.ilegivel === undefined ? 'está viva' : 'tem o processo sem leitura e conta como viva'}: liberar não a solta; espere, ou volte à sessão dela. Nada foi gravado`);
       }
-    }
+    };
+    if (orfa) conferirDonaViva(lerDiarioEstrito(c.dirEntrega));
     const destino = noTeto ? 'pendente' : TRANSICOES[antes.estado]['reaberta.retomada'];
     // Projeta o candidato NA ORDEM REAL (relógio de outra sessão pode pô-lo antes do teto): se a task não chegaria ao destino, recusa com 0 bytes.
     const projetar = (candidato, eventos) => {
+      if (orfa) conferirDonaViva(eventos); // releitura de dentro do append: outra sessão pode ter assumido depois da 1ª leitura
       const ord = ordenar([...eventos, candidato]);
       if (!ord.ok) throw new Falha('diario_invalido', `a liberação de ${task} deixaria o diário fora de ordem; nada foi gravado`);
       const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
@@ -3231,8 +3243,9 @@ function checkoutDaEntrega(raiz, entrega) {
 }
 
 /** `parar` é o registro de que o loop parou, inclusive por diário inválido: não confere o diário nem o plano, só grava. */
-function gravarSemPlano(c, tipo, dados) {
+function gravarSemPlano(c, tipo, dados, antes = () => {}) {
   if (TIPO_VEDADO_EM_PUBLICADA(tipo)) recusarSePublicada(c);
+  antes(); // última conferência antes de gravar (o `parar` relê a dona aqui, dentro do append)
   let autor = 'desconhecido';
   try { autor = git(c.raiz, 'config', 'user.email') || autor; } catch { /* nada */ }
   const r = diario.append(c.dirEntrega, c.sessao, { ts: new Date().toISOString(), autor, sessao: c.sessao, agente: 'orquestrador', tipo, dados });
