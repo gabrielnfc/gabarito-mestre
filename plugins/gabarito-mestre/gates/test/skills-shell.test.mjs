@@ -849,3 +849,58 @@ test('skill-motivos-da-oferta-batem-com-o-codigo: os motivos de `oferecer: false
   const sec = a.slice(a.indexOf('## Liberação do teto'), a.indexOf('## Vaga e sessão'));
   for (const m of [...doCodigo, 'libera_teto_desligado', 'sem_progresso_sem_abordagem', 'fora_do_teto', 'hash_invalido', 'sombra_nao_liberou']) assert.ok(sec.includes(`\`${m}\``), `anexo sem ${m}`);
 });
+
+// ── GM-27 T19: o texto da 2.8.0 não promete o que é da 2.8.1 ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** O que a 2.8.0 não entrega: mandar rodar `mutar`, `mutacoes`, `esperar` ou `pausa.mjs pausar`, anunciar PAUSADO ou AGUARDANDO, ou o `liberar` de dona ilegível. */
+const DA_2_8_1 = [
+  [/loop\.mjs"?\s+(mutar|mutacoes|esperar)\b/, 'comando do CLI da 2.8.1'],
+  [/\besperar --(motivo|encerrar)\b/, 'esperar --motivo'],
+  [/pausa\.mjs"?\s+pausar/, 'pausa.mjs pausar'],
+  [/\bPAUSADO\b|\bAGUARDANDO\b/, 'PAUSADO ou AGUARDANDO'],
+];
+const LIBERA_ILEGIVEL = /dona_ilegivel|dona ilegível|sem processo legível/;
+
+test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, reference e o CHANGELOG [2.8.0] não mandam rodar mutar, mutacoes, esperar nem pausa.mjs pausar, nem anunciam PAUSADO, AGUARDANDO ou o liberar de dona ilegível', () => {
+  const raiz = join(PLUGIN, '..', '..');
+  const arquivos = [...ARQUIVOS, join(raiz, 'README.md')];
+  assert.ok(arquivos.some((f) => f.endsWith(join('reference', 'AGENTS.md'))) && arquivos.some((f) => f.endsWith(join('gabarito-loop', 'fila-e-vaga.md'))) && arquivos.some((f) => f.endsWith('README.md')), 'a varredura leva AGENTS.md, o anexo e o README');
+  const achados = [];
+  for (const f of arquivos) {
+    readFileSync(f, 'utf8').split('\n').forEach((linha, i) => {
+      for (const [re, nome] of DA_2_8_1) if (re.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: ${nome}: ${linha.trim().slice(0, 120)}`);
+      if (LIBERA_ILEGIVEL.test(linha) && /gabarito-mestre:liberar/.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: liberar de dona ilegível: ${linha.trim().slice(0, 120)}`);
+    });
+  }
+  const log = readFileSync(join(raiz, 'CHANGELOG.md'), 'utf8');
+  const sec = log.slice(log.indexOf('## [2.8.0]'), log.indexOf('## [2.7.2]'));
+  assert.ok(sec.length > 500, 'o CHANGELOG não tem a [2.8.0]');
+  const antesDosLimites = sec.slice(0, sec.indexOf('### Limites declarados'));
+  assert.ok(antesDosLimites.length > 500 && sec.includes('### Limites declarados'), 'a [2.8.0] perdeu o Limites declarados');
+  for (const [re, nome] of DA_2_8_1) if (re.test(antesDosLimites)) achados.push(`CHANGELOG [2.8.0] (antes dos limites): ${nome}`);
+  const apresentacao = sec.slice(0, sec.indexOf('### Muda'));
+  assert.match(apresentacao, /chegam na 2\.8\.1\./, 'a apresentação diz que o resto chega na 2.8.1');
+  assert.doesNotMatch(antesDosLimites.slice(apresentacao.length), /`(mutar|mutacoes)`|\bpausa\b|espera declarada/, 'o que muda não cita o que é da 2.8.1');
+  assert.deepEqual(achados, [], `texto que promete o que é da 2.8.1:\n${achados.join('\n')}`);
+  // nos limites, cada bullet que cita o que falta diz que chega na 2.8.1
+  const limites = sec.slice(sec.indexOf('### Limites declarados')).split('\n').filter((l) => l.startsWith('- '));
+  const faltam = limites.filter((l) => /`mutar`|`mutacoes`|espera declarada|pausa/.test(l));
+  assert.equal(faltam.length, 1, 'um bullet diz o que a 2.8.1 traz');
+  assert.match(faltam[0], /A 2\.8\.1 traz o resto da lista: pausa, espera declarada, `mutar`, `mutacoes`, recursos da task no `integrar` e a saída para dona ilegível/);
+  assert.match(faltam[0], /só sai pela própria dona: volte à sessão dela \(`--resume`\) ou peça ao dono/);
+  assert.ok(limites.some((l) => /`\/clear` automático do mod falha em 2 casos/.test(l)), 'o limite do /clear automático');
+});
+
+test('texto-da-2-8-0-diz-onde-aparece: a frase do CHANGELOG sobre a `task.iniciada` sem `dono` vale no CLI real (proxima e Stop pedem `assumir`; o painel a conta em voo, sem trava): é o caso `sem dono no evento` de camadas-concordam-na-dona', () => {
+  const log = readFileSync(join(PLUGIN, '..', '..', 'CHANGELOG.md'), 'utf8');
+  const sec = log.slice(log.indexOf('## [2.8.0]'), log.indexOf('## [2.7.2]'));
+  assert.match(sec, /`task\.iniciada` antiga, sem `dono`, passa a pedir `assumir <task>`: o `proxima` e o Stop o pedem, o mod não reabre nem para por ela, e o painel a conta como em voo, sem trava\./);
+  assert.match(sec, /`iniciar` pede a sessão \(`--sessao` ou `CLAUDE_CODE_SESSION_ID`\); sem ela recusa `sessao_ausente` e nada é gravado\./);
+  assert.match(sec, /Subagent perde comandos/);
+  assert.match(sec, /`continuar` dá 1 `block` no Stop e nunca conta para o `loop\.parar`; `assumir` conta\./);
+  // as provas no CLI real: o caso da costura e os testes do Stop e do `iniciar`
+  const costura = readFileSync(join(PLUGIN, 'gates', 'test', 'costura-camadas.test.mjs'), 'utf8');
+  assert.match(costura, /nome: 'sem dono no evento \(a 2\.7\.2\)'/);
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'loop-dono.test.mjs'), 'utf8'), /iniciar-sem-sessao-recusa/);
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'stop-loop.test.mjs'), 'utf8'), /continuar/);
+});

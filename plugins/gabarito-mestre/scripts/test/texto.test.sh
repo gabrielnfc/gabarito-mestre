@@ -276,7 +276,7 @@ check "SKILL.md conformidade: fio condutor · contenda (R21) · Epic: PBIs" "gre
 echo "── pacote — versões, sem hooks em plugin.json, sem 77 testes, nomes da 1.0.1"
 v1=$(node -p "require('$P/.claude-plugin/plugin.json').version" 2>/dev/null)
 v3=$(node -p "require('$P/gates/package.json').version" 2>/dev/null)
-check "version plugin == gates == 2.7.2 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.7.2" ]' "versões divergem ou ≠ 2.7.2"
+check "version plugin == gates == 2.8.0 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.8.0" ]' "versões divergem ou ≠ 2.8.0"
 # GM-23 T12 (REQ-APV-1, M27): o CHANGELOG não tem `[Unreleased]` (o PR #44 o abria e derrubava o CI); a entrada da entrega entra na seção da versão, na T16
 check "CHANGELOG: sem seção [Unreleased]" '! grep -q "^## \\[Unreleased\\]" "$ROOT/CHANGELOG.md"' "CHANGELOG com seção [Unreleased]: a entrada entra na seção da versão"
 
@@ -321,6 +321,13 @@ D250=$(grep -E '^## \[2\.5\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //'
 RT250=$(date -j -f %Y-%m-%d "$D250" +%Y-%m-%d 2>/dev/null || date -d "$D250" +%Y-%m-%d 2>/dev/null)
 check "CHANGELOG: data da [2.5.0] é válida e não futura (achei '$D250')" '[ -n "'"$D250"'" ] && [ "'"$RT250"'" = "'"$D250"'" ] && ! [ "'"$D250"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
 check "CHANGELOG: [2.5.0] cita as issues #39 a #71 (#44 é PR e vai pelo número; a #39 pelo item 1; itens 2 a 5 pelas #68, #69, #70 e #71)" 'c250=$(sed -n "/^## \\[2\\.5\\.0\\]/,/^## \\[2\\.4\\.0\\]/p" "$ROOT/CHANGELOG.md"); r=0; for i in $(seq 39 71); do printf "%s" "$c250" | grep -qE "#$i([^0-9]|$)" || { echo "falta: #$i"; r=1; }; done; [ "${r:-0}" = 0 ]' "[2.5.0] sem citar alguma issue da entrega"
+# GM-27 T19 (REQ-VRS-1): a [2.8.0] é datada, vem acima da [2.7.2] e da [2.7.1], a data é válida e não futura; tem 'Muda', 'Para quem já usa', 'Volta' e 'Limites declarados' e diz o que fica para a 2.8.1
+check "CHANGELOG: [2.8.0] datada e ordem [2.8.0] > [2.7.2] > [2.7.1] (GM-27)" 'grep -qE "^## \\[2\\.8\\.0\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.8\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.7\\.2\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.7\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.8.0] ausente, sem data ou fora de ordem"
+D280=$(grep -E '^## \[2\.8\.0\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
+RT280=$(date -j -f %Y-%m-%d "$D280" +%Y-%m-%d 2>/dev/null || date -d "$D280" +%Y-%m-%d 2>/dev/null)
+check "CHANGELOG: data da [2.8.0] é válida e não futura (achei '$D280')" '[ -n "'"$D280"'" ] && [ "'"$RT280"'" = "'"$D280"'" ] && ! [ "'"$D280"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
+C280=$(sed -n '/^## \[2\.8\.0\]/,/^## \[2\.7\.2\]/p' "$ROOT/CHANGELOG.md")
+check "CHANGELOG: [2.8.0] tem 'Muda', 'Para quem já usa', 'Volta' e 'Limites declarados' e diz que o resto chega na 2.8.1" 'printf "%s" "$C280" | grep -q "^### Muda$" && printf "%s" "$C280" | grep -q "^### Para quem já usa$" && printf "%s" "$C280" | grep -q "^### Volta$" && printf "%s" "$C280" | grep -q "^### Limites declarados$" && printf "%s" "$C280" | grep -qF "2.8.1"' "seção [2.8.0] incompleta"
 # GM-31 T13 (REQ-VRS-1): a [2.7.2] é datada, vem acima da [2.7.1] e da [2.7.0], a data é válida e não futura; ela cita a chave `contexto.aviso_subagent` e a regra que substituiu a 3ª cláusula do REQ-STP-3
 check "CHANGELOG: [2.7.2] datada e ordem [2.7.2] > [2.7.1] > [2.7.0] (GM-31)" 'grep -qE "^## \\[2\\.7\\.2\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.7\\.2\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.7\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.7\\.0\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.7.2] ausente, sem data ou fora de ordem"
 D272=$(grep -E '^## \[2\.7\.2\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
