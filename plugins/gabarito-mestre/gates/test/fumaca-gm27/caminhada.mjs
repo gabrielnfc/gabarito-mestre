@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ordenar, estadosPorTask } from '../../dist/loop.js';
+import { ordenar, estadosPorTask, TIPOS_DE_PROGRESSO } from '../../dist/loop.js';
 import { inicioDoProcesso } from '../../dist/vaga.js';
 import { ambiente, novoTmp, planoDe } from '../_loop-cli-helpers.mjs';
 import { Pai, FAKE_BIN, TIPOS_2_8_0 } from '../fumaca-gm31/caminhada.mjs';
@@ -141,6 +141,8 @@ export async function caminhar() {
       tiposNovosNoDiario: [...new Set(eventos.map((e) => e.tipo).filter((t) => TIPOS_2_8_0.includes(t)))],
       comDono: eventos.filter((e) => e.tipo === 'task.iniciada' && e.dados.dono !== undefined).length,
       eventos: [eventos.length, semNovos.length],
+      progresso: [eventos.filter((e) => TIPOS_DE_PROGRESSO.includes(e.tipo)).length, semNovos.filter((e) => TIPOS_DE_PROGRESSO.includes(e.tipo)).length],
+      progressoNovos: TIPOS_2_8_0.filter((x) => TIPOS_DE_PROGRESSO.includes(x)),
       comOsNovos: estados(eventos),
       semOsNovos: estados(semNovos),
     };

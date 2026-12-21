@@ -671,7 +671,8 @@ test('camadas-concordam-no-comando: todo comando do `loop.mjs` que a skill ensin
       const r = spawnSync(process.execPath, [LOOP, cmd], { cwd: repo, encoding: 'utf8' });
       assert.doesNotMatch(r.stdout, /comando desconhecido/, `a skill ensina \`loop.mjs ${cmd}\`, que o CLI não tem`);
     }
-    const cabe = [...subs].filter((s) => s !== '' && (ESPEC_DO_CLI[cmd]?.subs ?? []).includes(s));
+    // o comando ensinado com TODOS os subcomandos que o CLI tem (a skill cita `fila listar` e manda `resolver` pelo item): a guarda decide cada um
+    const cabe = [...(ESPEC_DO_CLI[cmd]?.subs ?? [])];
     for (const sub of cabe.length > 0 ? cabe : ['']) {
       const comando = `node scripts/loop.mjs ${cmd}${sub === '' ? '' : ` ${sub}`}`;
       const orq = rodar(repo, 'Bash', { command: comando });
@@ -717,6 +718,14 @@ test('camadas-concordam-no-comando: todo comando do `loop.mjs` que a skill ensin
   assert.notEqual(mut(PAPEIS_DA_COSTURA.revisor), 'deny', 'o revisor roda `mutar`');
   for (const p of ['implementador', 'spike', 'sombra']) assert.equal(mut(PAPEIS_DA_COSTURA[p]), 'deny', `${p} não roda \`mutar\``);
   assert.equal(mut({ agent_id: 'a1', agent_type: 'gabarito-revisor' }), 'deny', 'sem o prefixo do plugin o papel não vale');
+  // `mutacoes` é do implementador, só de dentro da worktree da própria task
+  const wt = join(repo, '.harness', 'worktrees', 'T1');
+  mkdirSync(wt, { recursive: true });
+  const mutacoes = (papel, cwd, task = 'T1') => rodar(repo, 'Bash', { command: `node scripts/loop.mjs mutacoes ${task} --de x.json` }, { ...papel, cwd }).decisao;
+  assert.notEqual(mutacoes(PAPEIS_DA_COSTURA.implementador, wt), 'deny', 'o implementador roda `mutacoes` na worktree da task');
+  assert.equal(mutacoes(PAPEIS_DA_COSTURA.implementador, repo), 'deny', 'e não de fora da worktree');
+  assert.equal(mutacoes(PAPEIS_DA_COSTURA.implementador, wt, 'T2'), 'deny', 'nem de outra task');
+  for (const p of ['revisor', 'spike', 'sombra']) assert.equal(mutacoes(PAPEIS_DA_COSTURA[p], wt), 'deny', `${p} não roda \`mutacoes\``);
 });
 
 // ═══ Os módulos da 2.8.0: o que responde e o que ainda não (GM-27 T19; a 2.8.1 preenche `loop-mutacoes` e `loop-espera`) ═════════════════════════════════

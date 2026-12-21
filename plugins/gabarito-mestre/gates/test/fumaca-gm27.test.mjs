@@ -60,6 +60,10 @@ test('diario-novo-estado-igual: o diário real da caminhada, com e sem `task.ass
   assert.equal(d.comDono, 2, 'as 2 `task.iniciada` trazem a dona');
   assert.deepEqual(d.eventos, [6, 5], 'só a `task.assumida` sai');
   assert.equal(d.comOsNovos, d.semOsNovos);
+  // a conta de progresso (o que zera o `sem_progresso`) também não muda: nenhum dos 7 tipos novos é progresso
+  assert.deepEqual(d.progressoNovos, [], 'nenhum tipo da 2.8.0 conta como progresso');
+  assert.equal(d.progresso[0], d.progresso[1]);
+  assert.ok(d.progresso[0] > 0, 'a conta tem o que contar');
   assert.match(d.semOsNovos, /"T1",\{"estado":"integrada"/);
   assert.match(d.semOsNovos, /"T2",\{"estado":"pendente"/);
 });
