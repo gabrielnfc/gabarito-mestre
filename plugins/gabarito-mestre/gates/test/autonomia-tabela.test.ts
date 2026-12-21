@@ -231,7 +231,7 @@ describe('motivo e aviso de compatibilidade (REQ-PUB-3)', () => {
 
   test('motivo-igual-sem-autonomia: nível `nenhuma` devolve byte a byte o motivo de hoje', () => {
     assert.equal(rodar(bash('cat .env'), 'nenhuma').motivo, 'segredo em .env exige confirmação humana');
-    assert.equal(rodar(bash('git remote add x y'), 'nenhuma').motivo, 'integridade em .git/config exige confirmação humana');
+    assert.equal(rodar(bash('git remote add x y'), 'nenhuma').motivo, 'integridade em .git/config (para preparar a ref de origem, use o comando do CLI: loop.mjs refs preparar) exige confirmação humana');
     assert.equal(rodar(bash('git push origin main'), 'nenhuma').motivo, 'escrita em PRODUÇÃO em main exige confirmação humana');
     assert.equal(rodar(bash('psql -h db.prod.exemplo.com -c "select 1"'), 'nenhuma').motivo, 'leitura em PRODUÇÃO em db.prod.exemplo.com exige confirmação humana');
     assert.equal(rodar(bash(`echo ${'a'.repeat(TETO_COMANDO + 1)}`), 'nenhuma').motivo, 'comando acima de 64 KB: a guarda só lê o início e não consegue inspecionar o resto; reduza ou grave o script por Write');
@@ -239,7 +239,7 @@ describe('motivo e aviso de compatibilidade (REQ-PUB-3)', () => {
   });
 
   test('motivo-subagente-igual: o deny do subagente não ganha sufixo em nenhum nível', () => {
-    assert.equal(rodar(bash('git remote add x y'), 'publica', true).motivo, 'integridade em .git/config: só o orquestrador pode pedir; subagent não opera aqui');
+    assert.equal(rodar(bash('git remote add x y'), 'publica', true).motivo, 'integridade em .git/config (para preparar a ref de origem, use o comando do CLI: loop.mjs refs preparar): só o orquestrador pode pedir; subagent não opera aqui');
     for (const { l, c } of todos) {
       for (const nivel of NIVEIS) assert.equal((rodar(c, nivel, true).motivo ?? '').includes('autonomia (2.3.1)'), false, `${l.categoria} · ${rotulo(c)} · ${nivel}`);
     }

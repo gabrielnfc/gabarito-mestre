@@ -18,7 +18,7 @@
  */
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -35,8 +35,13 @@ after(() => { for (const d of raizes) rmSync(d, { recursive: true, force: true }
 function rodar(opcoes) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'fumaca-loop-')));
   raizes.push(tmp);
+  // GM-27 T10 (REQ-DNO-1): a identidade da sessão é o ancestral `claude` mais próximo. O cenário roda sob um processo de nome `claude-fumaca` (link para o node): a dona gravada no `iniciar` e a que a ponte do mod lê
+  // são sempre o MESMO processo, haja ou não um `claude` de verdade acima do teste (o dev roda dentro de um; o CI não).
+  mkdirSync(join(tmp, 'bin'));
+  const sessao = join(tmp, 'bin', 'claude-fumaca');
+  symlinkSync(process.execPath, sessao);
   return new Promise((resolve, reject) => {
-    const filho = spawn(process.execPath, [MOTOR, JSON.stringify({ ...opcoes, tmp })], {
+    const filho = spawn(sessao, [MOTOR, JSON.stringify({ ...opcoes, tmp })], {
       env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('NODE_TEST') && k !== 'NODE_OPTIONS')),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -317,6 +322,18 @@ describe('fumaça do loop sem LLM', { concurrency: 4 }, () => {
     assert.equal(r.submits, 0, `nenhum turno aberto${m}`);
     assert.notEqual(r.fim, 'concluir', `não conclui${m}`);
     assert.deepEqual(r.parar, [], `sem loop.parar${m}`);
+  });
+
+  // GM-27 T10 (REQ-DNO-1, P19): o mesmo cenário de `esquece-sempre`, com o mod numa conversa que não é a dona de T3 (a dona gravada no `iniciar` é a S1, sem processo legível, e a leitura
+  // da ponte real a dá como viva). O mod real, a ponte real e o CLI real: nenhuma reabertura, nenhum `loop.parar`, nenhum turno aberto.
+  test('esquece-de-outra-dona: o mod de outra conversa não reabre a órfã de T3 nem grava loop.parar, nos fins de turno', async () => {
+    const r = await rodar({ plano: planos('tres'), esquece: 'T3', esqueceSempre: true, modCopia: true, x: '50' });
+    const m = TRILHA(r);
+    assert.equal(r.reabertas, 0, `0 reabertas${m}`);
+    assert.deepEqual(r.parar, [], `sem loop.parar${m}`);
+    assert.equal(r.submits, 0, `nenhum turno aberto${m}`);
+    assert.notEqual(r.fim, 'concluir', `T3 segue de outra dona${m}`);
+    assert.equal(r.integradas, 2, `T3 nunca integra${m}`);
   });
 
   test('controle positivo: com tasksDoNegado devolvendo lista vazia o REPROVADO trava (retomar que ninguém faz)', async () => {

@@ -39,6 +39,9 @@ function decidirConteudo(entrada: EntradaHook, config: ConfigGuarda | null, cont
   const subagent = entrada?.agent_id !== undefined && entrada?.agent_id !== '';
   const dados = dadosDe(c);
 
+  // GM-27 T2 (REQ-GRD-1, emenda 10): a pergunta de `.git/config` e de `refs/remotes` diz o comando do CLI que prepara a ref de origem, em forma
+  // condicional (não diz que ele substitui a operação pedida); só o texto muda, nenhum veredito.
+  const alvoMsg = c.alvo === '.git/config' || c.alvo === 'refs/remotes' ? `${c.alvo} (para preparar a ref de origem, use o comando do CLI: loop.mjs refs preparar)` : c.alvo;
   const barrar = (rotulo: string): Decisao =>
     subagent
       ? {
@@ -47,7 +50,7 @@ function decidirConteudo(entrada: EntradaHook, config: ConfigGuarda | null, cont
           permissionDecision: 'deny',
           evento: { tipo: 'guarda.deny', dados },
           systemMessage: null,
-          motivo: `${rotulo} em ${c.alvo}: só o orquestrador pode pedir; subagent não opera aqui`,
+          motivo: `${rotulo} em ${alvoMsg}: só o orquestrador pode pedir; subagent não opera aqui`,
         }
       : {
           classificacao: c,
@@ -55,7 +58,7 @@ function decidirConteudo(entrada: EntradaHook, config: ConfigGuarda | null, cont
           permissionDecision: 'ask',
           evento: { tipo: 'guarda.ask', dados },
           systemMessage: null,
-          motivo: `${rotulo} em ${c.alvo} exige confirmação humana`,
+          motivo: `${rotulo} em ${alvoMsg} exige confirmação humana`,
         };
 
   // O anel vem antes do ambiente.

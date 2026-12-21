@@ -45,7 +45,7 @@ function ambiente(agora, extra = {}) {
     e[k] = v;
   }
   return {
-    ...e, TZ: 'UTC', LANG: 'C.UTF-8', FUMACA_AGORA: String(agora),
+    ...e, CLAUDE_CODE_SESSION_ID: 'S1', TZ: 'UTC', LANG: 'C.UTF-8', FUMACA_AGORA: String(agora),
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
     GABARITO_INSTALLED_PLUGINS: '/nao/existe.json',

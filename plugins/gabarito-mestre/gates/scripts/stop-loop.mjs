@@ -121,6 +121,19 @@ export function saidaParaAcao(acao, entrega) {
         ? ` Depois: o agente da task ${limpo(acao.junto.task)} morreu; reabra a task ${limpo(acao.junto.task)} (loop.mjs reabrir ${limpo(acao.junto.task)}) e despache de novo (com o mod, ele reabre no fim do turno).` : '';
       return { decision: 'block', reason: `Loop da entrega ${e} segue: trate a fila do orquestrador: ${lista.join(' | ')}${resto > 0 ? ` e mais ${resto}` : ''}.${junto}` };
     }
+    case 'assumir': {
+      // GM-27 T9 (REQ-DNO-1): task em voo sem dona gravada (evento antigo): ninguém a reabre sozinho; o comando grava a dona. 1 `block` por ação (`dist/stop.js`).
+      if (typeof acao.task !== 'string' || acao.task === '') return null;
+      const t = limpo(acao.task);
+      return { decision: 'block', reason: `Loop da entrega ${e} segue: a task ${t} está em voo e o evento dela não traz dona; assuma-a com \`loop.mjs assumir ${t}\` (a ação já diz se a regra deixa) e siga o loop.` };
+    }
+    case 'continuar': {
+      // GM-27 T9 (REQ-DNO-1, REQ-DNO-2): task em voo que é desta sessão (depois do /clear) ou do orquestrador executor: segue de onde está, sem reabrir. 1 `block` por ação.
+      if (typeof acao.task !== 'string' || acao.task === '') return null;
+      const t = limpo(acao.task);
+      const onde = typeof acao.ponteiro === 'string' && acao.ponteiro !== '' ? limpo(acao.ponteiro) : `.harness/worktrees/${t}`;
+      return { decision: 'block', reason: `Loop da entrega ${e} segue: a task ${t} é desta sessão e continua em ${onde}; siga nela, sem reabrir.` };
+    }
     case 'retomar': {
       // GM-15 T12: task em voo cujo agente morreu; 1 reabertura por task (a 2ª morte vira nao_conseguiu no núcleo).
       // Aviso, nunca block: quem reabre com o mod é ele, no FIM do turno (D1, REQ-LOOP-5); um block prenderia o turno e o mod nunca reabriria
@@ -615,6 +628,20 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   } catch (e) {
     return aviso(`Loop: scripts/loop.mjs ausente ou inválido (${curto(e?.code ?? e?.name ?? 'erro', 60)}); o contexto da conversa não foi conferido e nada foi decidido`);
   }
+  // GM-27 T9 (REQ-DNO-1, REQ-DNO-2): a situação da dona de cada task em voo, pela MESMA função do `proxima` (`situacoesDasDonas`, de `loop-dono.mjs`), com UM `ps` (limite de 1,5 s) para todas as donas.
+  // Import ou leitura que falha nunca vira "sem dona" calado: o Stop diz a causa e não decide.
+  let dona;
+  try {
+    const loopDono = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'loop-dono.mjs')).href);
+    dona = loopDono.situacoesDasDonas({ plano, eventos, sessao: sessaoAtual ?? undefined, env: process.env });
+  } catch (e) {
+    return aviso(`Loop: a dona das tasks em voo não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`);
+  }
+  if (typeof dl.mod.soAlheia !== 'function') return aviso('Loop: dist/loop.js sem soAlheia; nada decidido; rode node gates/scripts/build.mjs');
+  const agoraISO = new Date().toISOString();
+  // UMA regra: só há task em voo de outra dona viva e nenhuma é desta sessão (uma sessão auxiliar, como um `claude -p` aberto no clone da dona): o Stop só avisa, ANTES de `marcarTurno`
+  // (que soma 1 turno ao estado da fila e suspenderia as tasks novas da dona), sem contar `sem_progresso` e sem gravar nada. Sem nada em voo, ou com task desta sessão, segue como sempre.
+  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });
   // GM-31 T9 (REQ-FIL-1): todo Stop com o loop de pé soma 1 turno ao estado da fila, também quando só avisa; é o que faz a suspensão das tasks novas disparar em produção. Nunca derruba o hook.
   marcarTurno(raizPrincipal(raiz), entrega);
   try {
@@ -644,7 +671,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   let acao;
   let falhaAcao = null;
   // O Stop despacha 1 item por vez (a regra de sempre do Stop): 1 slot, 0 vivos.
-  const sinaisStop = { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: pendente };
+  const sinaisStop = { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: pendente, donos: dona.donos, agora: agoraISO };
   try {
     acao = dl.mod.proximaAcao(plano, eventos, sinaisStop);
   } catch (e) {
@@ -789,7 +816,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   // GM-15 T39 (MAJOR-1 do review final) + GM-31 T9: a task no teto que a SOMBRA decide (`sombra.libera_teto` ligado em origin e sem freio) não é parada do dono: ela vem como item `teto` da fila
   // (`resolver`), com o comando `sombra.mjs perguntar --task <T> --libera-teto`, sem "parou" e sem /liberar. Freio ou flag desligada ⇒ item do dono, e a parada de sempre (abaixo).
   if (acao.tipo === 'parar') return avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());
-  if (acao.tipo !== 'despachar' && acao.tipo !== 'integrar' && acao.tipo !== 'resolver') return saidaParaAcao(acao, entrega);
+  if (!['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)) return saidaParaAcao(acao, entrega);
 
   const saida = saidaParaAcao(acao, entrega);
   if (saida === null) return null;
@@ -813,7 +840,10 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   }
   const { anterior, causa: causaContador } = lerContador(caminho, entrega);
   const causa = [marcador.causa, causaContador].filter((c) => c !== null).join('; ') || null;
-  const stops = anterior !== null && anterior.linhas === linhas ? anterior.stops + 1 : 0;
+  // GM-27 T9 r1 (REQ-DNO-2): `continuar` (a dona é esta sessão, a task segue na worktree sem evento até concluir) leva 1 `block` e depois aviso, mas nunca conta para `loop.parar`:
+  // parar por `sem_progresso` quem está trabalhando seria parada falsa. O `assumir` segue contando (a saída de quando o assumir recusa).
+  const contaParaParar = acao.tipo !== 'continuar';
+  const stops = anterior !== null && anterior.linhas === linhas ? anterior.stops + (contaParaParar ? 1 : 0) : 0;
   // REQ-STP-2 (S1): 1 `block` por (ação, nº de eventos de progresso); depois, aviso. Dúvida aberta: aviso. O contador anda nos dois caminhos.
   const mesmaContagem = anterior !== null && anterior.linhas === linhas;
   const decisao = dst.mod.stopPodeBloquear(acao, {
@@ -856,6 +886,27 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
       : `Loop da entrega ${limpo(entrega)}: a ação já foi pedida e nada andou desde então; não bloqueio de novo: ${resto}`);
   }
   return causa === null ? saida : { ...saida, systemMessage: `Loop: ${causa}` };
+}
+
+/**
+ * GM-27 T9: o aviso de quem só tem, em voo, task de outra dona viva. Cita a ação livre que o núcleo daria (despachar ou integrar, com a contenda do `proxima`), que é de quem a tem: este Stop não a cobra.
+ * Nunca grava, nunca conta e nunca bloqueia. A leitura que falha só tira a ação do texto.
+ */
+function avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }) {
+  const emVoo = Object.keys(dona.leituras).filter((t) => dona.leituras[t].situacao === 'viva').slice(0, ITENS_NO_MOTIVO).map(limpo);
+  let livre = '';
+  try {
+    const sinais = { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: false, donos: dona.donos, agora: agoraISO };
+    let a = dl.mod.proximaAcao(plano, eventos, sinais);
+    if (a?.tipo === 'despachar' && dpc.ok) a = dpc.mod.acaoDespachavel(plano, eventos, sinais, loopMjs.leiturasOutras(raiz, plano), []);
+    if (a?.tipo === 'despachar' && Array.isArray(a.itens) && a.itens.length > 0) {
+      livre = ` Há ação livre, de quem tem a task em voo: despache ${a.itens.slice(0, ITENS_NO_MOTIVO).map((i) => `${limpo(i.task)} (${PAPEL[i.papel] ?? limpo(i.papel)})`).join(', ')}.`;
+    } else if (a?.tipo === 'integrar' && Array.isArray(a.tasks) && a.tasks.length > 0) {
+      livre = ` Há ação livre, de quem tem a task em voo: integre ${a.tasks.slice(0, ITENS_NO_MOTIVO).map(limpo).join(', ')}.`;
+    }
+  } catch { /* só tira a ação do texto */ }
+  const tabela = dona.aviso.length > 0 ? ' (a tabela de processos não pôde ser lida: toda dona com processo gravado conta como viva)' : '';
+  return aviso(`Loop da entrega ${limpo(entrega)}: a task ${emVoo.join(', ')} está em voo e a dona dela é outra sessão viva${tabela}; este Stop só avisa (não bloqueia, não conta e não grava nada).${livre}`);
 }
 
 /**

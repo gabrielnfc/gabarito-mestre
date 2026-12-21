@@ -32,6 +32,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { classificar } from '../src/classificar-alvo.ts';
+import { decidir } from '../src/decidir.ts';
 import type { ConfigGuarda, Contexto, EntradaHook } from '../src/tipos.ts';
 
 const CFG = {
@@ -366,5 +367,140 @@ describe('classificar-publicar-formas', () => {
   test('publicar-sem-config: false', () => {
     const e: EntradaHook = { tool_name: 'Bash', tool_input: { command: 'git push origin main' }, session_id: 's', cwd: '/repo' };
     assert.equal(classificar(e, null, ctx('main')).publicar, false);
+  });
+});
+
+// GM-27 T2 (REQ-SEG-1): o subcomando de vercel e gh é achado com flag antes dele; o valor da flag nunca vira o subcomando.
+describe('flag antes do subcomando (GM-27 T2)', () => {
+  const entrada = (comando: string, sub: boolean, branch = 'main'): EntradaHook => ({ tool_name: 'Bash', tool_input: { command: comando }, permission_mode: 'default', session_id: 's', cwd: '/repo', ...(sub ? { agent_id: 'a1' } : {}) });
+  const ver = (comando: string, sub: boolean, nivel?: 'nenhuma' | 'trabalha' | 'publica') => decidir(entrada(comando, sub), CFG, ctx('main'), nivel);
+  const PARES: Array<[string, string]> = [
+    ['vercel promote x', 'vercel --scope t promote x'],
+    ['vercel promote x', 'vercel -S t promote x'],
+    ['vercel promote x', 'vercel --token tk promote x'],
+    ['vercel promote x', 'vercel -t tk promote x'],
+    ['vercel promote x', 'vercel --cwd ../d promote x'],
+    ['vercel promote x', 'vercel -A cfg.json promote x'],
+    ['vercel promote x', 'vercel --local-config c.json promote x'],
+    ['vercel promote x', 'vercel -Q g promote x'],
+    ['vercel promote x', 'vercel --global-config g promote x'],
+    ['vercel rollback x', 'vercel --scope t rollback x'],
+    ['vercel rollback', 'vercel --scope t --token tk rollback'],
+    ['vc promote x', 'vc --scope t promote x'],
+    ['gh pr merge 1', 'gh -R o/r pr merge 1'],
+    ['gh pr merge 1', 'gh --repo o/r pr merge 1'],
+    ['gh pr merge 1', 'gh --hostname h.com pr merge 1'],
+    ['gh pr merge 1', 'gh -R o/r --hostname h.com pr merge 1'],
+  ];
+  test('flag-antes-mesmo-veredito: cada forma com e sem a flag, nos 2 papéis', () => {
+    for (const [sem, com] of PARES) {
+      for (const sub of [false, true]) {
+        const a = ver(sem, sub);
+        const b = ver(com, sub);
+        const rotulo = `${com} (${sub ? 'subagent' : 'orquestrador'})`;
+        assert.equal(b.faixa, sub ? 'deny' : 'ask', rotulo);
+        assert.equal(b.faixa, a.faixa, rotulo);
+        assert.equal(b.permissionDecision, a.permissionDecision, rotulo);
+        assert.equal(b.classificacao.ambiente, 'prod', rotulo);
+        assert.equal(b.classificacao.acao, a.classificacao.acao, rotulo);
+        assert.equal(b.classificacao.segmentosProd.length, 1, rotulo);
+      }
+    }
+  });
+
+  test('flag-desconhecida-conservadora: flag fora das listas antes do subcomando procura o subcomando em qualquer posição e trata como o pior', () => {
+    for (const cmd of ['vercel --foo promote x', 'vercel --foo bar promote x', 'vercel --foo rollback', 'vc --nova x rollback y', 'gh --nova pr merge 1', 'gh --nova v pr merge 1', 'gh -Ro/r pr merge 1', 'vercel -Sx promote x']) {
+      for (const sub of [false, true]) {
+        const d = ver(cmd, sub);
+        assert.equal(d.faixa, sub ? 'deny' : 'ask', `${cmd} (${sub ? 'subagent' : 'orquestrador'})`);
+        assert.equal(d.classificacao.ambiente, 'prod', cmd);
+        assert.equal(d.classificacao.publicar, false, cmd);
+      }
+    }
+    // r1: flag de `gh pr merge` (ou qualquer fora das globais) ANTES do `merge` consome o argumento seguinte; o `pr` e o `merge` ficam longe um do outro
+    for (const cmd of [
+      'gh pr -b x merge 1', 'gh pr --body x merge 1', 'gh pr -t x merge 1', 'gh pr --subject x merge 1', 'gh pr --match-head-commit abc merge 1',
+      'gh pr --admin 5 merge', 'gh pr --squash 5 merge', 'gh pr -d 5 merge', 'gh pr --merge 5 merge', 'gh pr --rebase 5 merge', 'gh pr --auto 5 merge', 'gh pr --delete-branch 5 merge',
+      'gh --squash 5 pr merge', 'gh --admin pr merge 1', 'gh pr a b c merge 1 --foo',
+    ]) {
+      for (const sub of [false, true]) {
+        const d = ver(cmd, sub);
+        assert.equal(d.faixa, sub ? 'deny' : 'ask', `${cmd} (${sub ? 'subagent' : 'orquestrador'})`);
+        assert.equal(d.classificacao.ambiente, 'prod', cmd);
+        assert.equal(d.classificacao.publicar, false, cmd);
+      }
+    }
+    // o número do PR é o que vem depois do `merge`, onde quer que ele esteja
+    assert.equal(classificar(entrada('gh pr -b x merge 7', false), CFG, ctx('main')).alvo, 'pr#7');
+    assert.equal(classificar(entrada('gh -R o/r pr merge 1', false), CFG, ctx('main')).alvo, 'pr#1');
+    assert.equal(classificar(entrada('gh pr merge 1', false), CFG, ctx('main')).alvo, 'pr#1');
+    // flag com `=` leva o valor junto e não deixa o subcomando incerto: sem `pr merge` colados, nada a declarar
+    assert.equal(ver('gh pr --foo=b list merge', false).faixa, 'silencio');
+    assert.equal(ver('vercel --foo=b logs promote', false).faixa, 'silencio');
+    assert.equal(ver('vercel --foo b logs promote', false).faixa, 'ask', 'sem `=` o valor é incerto: promote em qualquer posição vale');
+    // flag de valor conhecida consome o valor também no meio: o valor nunca é o subcomando
+    assert.equal(ver('vercel -S promote ls', false).classificacao.ambiente !== 'prod', true);
+    assert.equal(ver('gh --hostname pr merge 1', false).faixa, 'silencio');
+    // `gh pr merge` com as flags de merge DEPOIS dele segue a forma de sempre
+    assert.equal(ver('gh pr merge 1 --squash', false).faixa, 'ask');
+    assert.equal(classificar(entrada('gh pr merge 1 --squash', false), CFG, ctx('main')).alvo, 'pr#1');
+    // sem `merge` depois do `pr`, flag de merge sozinha não declara nada
+    for (const cmd of ['gh pr view 1 --squash', 'gh pr --squash 5 view', 'gh pr list --admin', 'gh merge --squash pr']) assert.equal(ver(cmd, false).faixa, 'silencio', cmd);
+    // o pior só vale com o subcomando perigoso: flag desconhecida num comando de leitura segue sem pergunta
+    assert.equal(ver('vercel --foo ls', false).faixa, 'silencio');
+    assert.equal(ver('gh --nova pr view 1', false).faixa, 'silencio');
+    // flag conhecida de valor não vira "desconhecida": o valor é pulado, e o subcomando de leitura segue leitura
+    assert.equal(ver('vercel --scope promote ls', false).classificacao.ambiente !== 'prod', true);
+    assert.equal(ver('gh -R pr merge 1', false).faixa, 'silencio', 'o valor de -R (aqui `pr`) nunca é o subcomando');
+    assert.equal(ver('gh --repo pr merge 1', false).faixa, 'silencio');
+  });
+
+  // r2 MAJOR: com flag desconhecida antes, o valor de uma flag conhecida também conta: o `-R` pode ser o valor dela e o `merge` não some.
+  test('flag-desconhecida-conservadora: depois de flag desconhecida, o subcomando perigoso vale em todos os argumentos, sem pular valor de flag conhecida (r2)', () => {
+    for (const cmd of [
+      'gh pr -b -R merge 1', 'gh pr -t --repo merge 1', 'gh --foo -R pr merge 1', 'gh -b --hostname pr merge 1', 'gh --foo --repo o/r pr merge 1', 'gh pr --foo --hostname merge 1',
+      'vercel --foo --scope promote x', 'vercel --foo -S promote x', 'vercel --foo --token promote x', 'vercel --foo -t rollback', 'vercel --foo --cwd promote x', 'vercel --foo -A rollback',
+      'vercel --foo --local-config promote x', 'vercel --foo -Q promote x', 'vercel --foo --global-config rollback', 'vc --foo --scope promote x',
+    ]) {
+      for (const sub of [false, true]) {
+        const d = ver(cmd, sub);
+        assert.equal(d.faixa, sub ? 'deny' : 'ask', `${cmd} (${sub ? 'subagent' : 'orquestrador'})`);
+        assert.equal(d.classificacao.ambiente, 'prod', cmd);
+        assert.equal(d.classificacao.publicar, false, cmd);
+      }
+    }
+    // o número do PR segue sendo o que vem depois do `merge`
+    assert.equal(classificar(entrada('gh pr -b -R merge 7', false), CFG, ctx('main')).alvo, 'pr#7');
+    // valor vazio de flag conhecida não vira subcomando: a ação é a de sem a flag
+    const vazio = classificar(entrada("vercel --foo --scope '' logs --prod", false), CFG, ctx('main'));
+    const sem = classificar(entrada('vercel --foo logs --prod', false), CFG, ctx('main'));
+    assert.equal(vazio.acao, sem.acao);
+    assert.equal(vazio.ambiente, 'prod');
+    // sem flag desconhecida, o valor da flag conhecida segue pulado (vale o controle do teste anterior): aqui o `merge` é só valor
+    assert.equal(ver('gh --repo merge pr view 1', false).faixa, 'silencio');
+  });
+
+  // r2 MINOR: a flag de valor de CADA uma das listas é pulada: o valor `promote` de uma delas nunca é o subcomando. Tirar qualquer uma da lista torna a flag
+  // desconhecida e o `promote` do valor passaria a valer (prod): o teste cai.
+  test('flag-antes-mesmo-veredito: o valor de cada flag da lista nunca é o subcomando (um caso por flag)', () => {
+    for (const f of ['--scope', '-S', '--token', '-t', '--cwd', '-A', '--local-config', '-Q', '--global-config']) {
+      for (const sub of [false, true]) {
+        const d = ver(`vercel ${f} promote ls`, sub);
+        assert.equal(d.classificacao.ambiente === 'prod', false, `vercel ${f} promote ls (${sub ? 'subagent' : 'orquestrador'})`);
+        assert.equal(d.faixa, 'silencio', `vercel ${f} promote ls (${sub ? 'subagent' : 'orquestrador'})`);
+      }
+    }
+    for (const f of ['-R', '--repo', '--hostname']) assert.equal(ver(`gh ${f} merge pr view 1`, false).faixa, 'silencio', `gh ${f}`);
+  });
+
+  test('flag-antes-nao-publica-calada: --scope e -R seguem fora da forma que publica calada, mesmo com autonomia', () => {
+    for (const cmd of ['vercel --scope t promote x', 'vercel -S t promote x', 'vercel --scope t --prod', 'gh -R o/r pr merge 1', 'gh --repo o/r pr merge 1', 'gh --hostname h pr merge 1']) {
+      assert.equal(classificar(entrada(cmd, false), CFG, ctx('main')).publicar, false, cmd);
+      const d = ver(cmd, false, 'publica');
+      assert.equal(d.faixa, 'ask', cmd);
+      assert.equal(d.permissionDecision, 'ask', cmd);
+    }
+    // controle: sem a flag, a forma fechada publica calada (a regra continua valendo)
+    for (const cmd of ['vercel promote x', 'gh pr merge 1']) assert.equal(ver(cmd, false, 'publica').faixa, 'silencio', cmd);
   });
 });

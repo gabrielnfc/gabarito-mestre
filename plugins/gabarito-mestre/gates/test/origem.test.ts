@@ -48,6 +48,8 @@ test('origem-tabela-cada-tipo', () => {
     'duvida.aberta': ORQ, 'duvida.recategorizada': SOMBRA, 'fila.consultada': null, 'fila.resolvida': ORQ,
     'operacao.falhou': AUTO, 'sombra.falhou': AUTO, 'subagent.contexto': AUTO,
     'vaga.registrada': ORQ, 'vaga.recuperada': ORQ, 'vaga.assumida': ORQ, 'vaga.aberta': ORQ, 'vaga.fechada': ORQ,
+    // GM-27 T4 (REQ-GRD-3): a pausa do orquestrador é tipo novo; o registro diz `orquestrador`, nunca `dono`
+    'task.assumida': ORQ, 'espera.declarada': ORQ, 'espera.encerrada': ORQ, 'pausa.declarada': ORQ, 'mutacoes.gravadas': ORQ, 'mutacao.medida': AUTO, 'recurso.limpo': ORQ,
   };
   assert.deepEqual(Object.keys(esperado).sort(), [...TIPOS_EVENTO].sort(), 'cada TipoEvento tem expectativa explícita');
   const dados: Record<string, Record<string, unknown>> = {
@@ -307,4 +309,20 @@ test('origem-encerrada-dono-voce', () => {
   assert.equal(enc('dono'), VOCE);
   for (const via of ['head', 'titulo', undefined]) assert.equal(enc(via), AUTO, String(via));
   assert.equal(origemDe({ ...ev('entrega.encerrada'), dados: null as unknown as Record<string, unknown> }), AUTO);
+});
+
+// GM-27 T4 (REQ-GRD-3): a pausa do orquestrador é tipo novo e nunca `(você)`; a espera, a assunção, as mutações e o recurso são gravados pelo CLI do orquestrador.
+test('origem-gm27', () => {
+  const TIPOS_ORQ = ['task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'recurso.limpo'];
+  for (const t of TIPOS_ORQ) assert.equal(origemDe(ev(t)), ORQ, t);
+  assert.equal(origemDe(ev('mutacao.medida')), AUTO);
+  // o valor vem do tipo: `origem: dono` ou `autor: dono` nos dados não muda nada, e nenhum tipo novo é `(você)`
+  for (const t of [...TIPOS_ORQ, 'mutacao.medida']) {
+    assert.notEqual(origemDe(ev(t, { origem: 'dono' })), VOCE, t);
+    assert.equal(origemDe(ev(t, { origem: 'dono', estado: 'pausado' })), origemDe(ev(t)), t);
+  }
+  // `loop.pausa` segue sendo do dono pelo painel; o tipo antigo não muda de tabela
+  assert.equal(origemDe(ev('loop.pausa')), null);
+  // vizinhos de prefixo continuam fora da tabela fechada
+  for (const t of ['task.assumir', 'espera', 'espera.outra', 'pausa', 'pausa.outra', 'mutacoes', 'mutacao', 'mutacao.outra', 'recurso', 'recurso.sujo']) assert.equal(origemDe(ev(t)), null, t);
 });

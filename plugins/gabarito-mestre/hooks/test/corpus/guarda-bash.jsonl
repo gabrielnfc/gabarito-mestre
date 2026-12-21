@@ -192,3 +192,7 @@
 {"nome":"r3-http-host-caminho-sub","req":"GRD-4","tool":"Bash","input":{"command":"http api.exemplo.com/x"},"agente":"sub","esperado":{"faixa":"deny","evento":"guarda.deny","ambiente":"prod"}}
 {"nome":"r3-xh-host-caminho-orq","req":"GRD-4","tool":"Bash","input":{"command":"xh api.exemplo.com/x"},"agente":"orq","esperado":{"faixa":"ask","evento":"guarda.ask","ambiente":"prod"}}
 {"nome":"r3-xh-host-caminho-sub","req":"GRD-4","tool":"Bash","input":{"command":"xh api.exemplo.com/x"},"agente":"sub","esperado":{"faixa":"deny","evento":"guarda.deny","ambiente":"prod"}}
+{"nome":"flag-antes-vercel-scope-promote-orq","req":"GRD-6","tool":"Bash","input":{"command":"vercel --scope t promote x"},"agente":"orq","esperado":{"faixa":"ask","evento":"guarda.ask","ambiente":"prod","acao":"escrita"}}
+{"nome":"flag-antes-vercel-scope-promote-sub","req":"GRD-6","tool":"Bash","input":{"command":"vercel --scope t promote x"},"agente":"sub","esperado":{"faixa":"deny","evento":"guarda.deny","ambiente":"prod","acao":"escrita"}}
+{"nome":"flag-antes-gh-repo-merge-orq","req":"GRD-6","tool":"Bash","input":{"command":"gh -R o/r pr merge 12"},"agente":"orq","contexto":{"branchAtual":"main"},"esperado":{"faixa":"ask","ambiente":"prod","acao":"escrita"}}
+{"nome":"flag-antes-gh-repo-merge-sub","req":"GRD-6","tool":"Bash","input":{"command":"gh -R o/r pr merge 12"},"agente":"sub","contexto":{"branchAtual":"main"},"esperado":{"faixa":"deny","ambiente":"prod","acao":"escrita"}}

@@ -45,7 +45,7 @@ function ambiente(agora) {
     e[k] = v;
   }
   return {
-    ...e, TZ: 'UTC', LANG: 'C.UTF-8', FUMACA_AGORA: String(agora),
+    ...e, CLAUDE_CODE_SESSION_ID: 'S1', TZ: 'UTC', LANG: 'C.UTF-8', FUMACA_AGORA: String(agora),
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
     GABARITO_CAP_HOSTNAME: 'host-fumaca', GABARITO_CAP_CORES: '8', GABARITO_CAP_LOAD1: '0', GABARITO_CAP_MEM_MB: '64000', GABARITO_CAP_DISCO_GB: '500', GABARITO_CAP_PESADOS: '0',
   };

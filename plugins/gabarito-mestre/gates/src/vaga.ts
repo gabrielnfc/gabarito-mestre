@@ -237,34 +237,58 @@ export function mudarReserva(apelido: string, env: Env, fn: (atual: Reserva | nu
 const envPs = (): Record<string, string> => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' });
 /**
  * Limite de cada `ps`. O hook PreToolUse vence em 5 s e, vencido, NÃO bloqueia a chamada: o `deny` da guarda tem de sair antes. No caminho da guarda
- * são até 2 `ps` em série (a tabela e o início do processo): 2 x 1500 = 3000 ms. `ps` que estoura vira `ilegivel`/`null`: nega, ou conta como vivo.
+ * é 1 `ps` só (a tabela, que já traz o início de todo processo): 1500 ms. `ps` que estoura vira `ilegivel`/`null`: nega, ou conta como vivo.
  */
 const PS_LIMITE_MS = 1500;
 const INICIO_RE = /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d \d{4}$/;
+const LINHA_PS_RE = /^\s*(\d+)\s+(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d\d:\d\d:\d\d\s+\d{4})(?:\s+(.*?))?\s*$/;
 
 export type EstadoProc = { estado: 'vivo'; inicio: string } | { estado: 'morto' } | { estado: 'ilegivel' };
+/** A tabela de processos: pid ⇒ pai, início (`lstart`, com os espaços normalizados) e `comm`. Linha com pid e pai mas o resto torto fica `ilegivel`: esse pid nunca é dado como morto. */
+export type TabelaPs = Map<number, { ppid: number; inicio: string; comm: string; ilegivel?: true }>;
 
-/** Lê o processo: `vivo` com o início, `morto` (o `ps` rodou e não o achou) ou `ilegivel`. Quem não consegue ler conta como vivo. */
-export function lerProcesso(pid: number): EstadoProc {
-  if (!Number.isInteger(pid) || pid <= 0) return { estado: 'ilegivel' };
+/**
+ * UM `ps -A -o pid=,ppid=,lstart=,comm=` (com `LC_ALL=C` e `TZ=UTC`) dá a tabela inteira: quem precisa do início de N processos recebe a tabela pronta e não roda mais `ps`.
+ * `ps` que estoura, sai com erro, devolve linha que não se lê inteira ou não traz o próprio processo (saída cortada) ⇒ `null` (ilegível): da tabela nula ninguém é dado como morto.
+ */
+export function tabelaDeProcessos(): TabelaPs | null {
+  let saida: string;
   try {
-    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: envPs(), timeout: PS_LIMITE_MS, stdio: ['ignore', 'pipe', 'pipe'] }).trim().replace(/\s+/g, ' ');
-    return INICIO_RE.test(out) ? { estado: 'vivo', inicio: out } : { estado: 'ilegivel' };
-  } catch (e) {
-    const x = e as { status?: number; stdout?: unknown; stderr?: unknown };
-    return x.status === 1 && String(x.stdout ?? '').trim() === '' && String(x.stderr ?? '').trim() === '' ? { estado: 'morto' } : { estado: 'ilegivel' };
+    saida = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,lstart=,comm='], { encoding: 'utf8', env: envPs(), timeout: PS_LIMITE_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    return null;
   }
+  const tabela: TabelaPs = new Map();
+  for (const linha of saida.split('\n')) {
+    if (linha.trim() === '') continue;
+    const m = LINHA_PS_RE.exec(linha);
+    if (m !== null && INICIO_RE.test((m[3] as string).replace(/\s+/g, ' '))) {
+      tabela.set(Number(m[1]), { ppid: Number(m[2]), inicio: (m[3] as string).replace(/\s+/g, ' '), comm: m[4] ?? '' });
+      continue;
+    }
+    const p = /^\s*(\d+)\s+(\d+)\s/.exec(linha);
+    if (p === null) return null;
+    tabela.set(Number(p[1]), { ppid: Number(p[2]), inicio: '', comm: '', ilegivel: true });
+  }
+  return tabela.has(process.pid) ? tabela : null; // `ps ... | head` com rc 0 dá tabela cortada: sem o próprio processo ela é incompleta, e dela ninguém é dado como morto
 }
 
-/** O início do processo (`ps -o lstart=`), ou `null` se ele não existe ou não deu para ler. */
-export function inicioDoProcesso(pid: number): string | null {
-  const p = lerProcesso(pid);
+/** Lê o processo na tabela (a de `tabelaDeProcessos()` se não vier uma): `vivo` com o início, `morto` (a tabela foi lida e não o tem) ou `ilegivel`. Quem não consegue ler conta como vivo. */
+export function lerProcesso(pid: number, tabela: TabelaPs | null = tabelaDeProcessos()): EstadoProc {
+  if (!Number.isInteger(pid) || pid <= 0 || tabela === null) return { estado: 'ilegivel' };
+  const e = tabela.get(pid);
+  return e === undefined ? { estado: 'morto' } : e.ilegivel === true ? { estado: 'ilegivel' } : { estado: 'vivo', inicio: e.inicio };
+}
+
+/** O início do processo, ou `null` se ele não existe ou não deu para ler. */
+export function inicioDoProcesso(pid: number, tabela: TabelaPs | null = tabelaDeProcessos()): string | null {
+  const p = lerProcesso(pid, tabela);
   return p.estado === 'vivo' ? p.inicio : null;
 }
 
-/** O processo do registro morreu: o `ps` rodou e não há o `pid`, ou há outro início. Não deu para ler ⇒ vivo. */
-export function processoMorto(registro: Proc): boolean {
-  const p = lerProcesso(registro.pid);
+/** O processo do registro morreu: a tabela foi lida e não há o `pid`, ou há outro início. Não deu para ler ⇒ vivo. */
+export function processoMorto(registro: Proc, tabela: TabelaPs | null = tabelaDeProcessos()): boolean {
+  const p = lerProcesso(registro.pid, tabela);
   return p.estado === 'morto' || (p.estado === 'vivo' && p.inicio !== registro.inicio);
 }
 
@@ -280,50 +304,49 @@ export async function esperarMorte(processo: Proc, prazoMs: number, passoMs = 10
   }
 }
 
-const nomeDoClaude = (comm: string): boolean => {
+/**
+ * O nome de um processo `claude`, com a caixa exata: `claude`, `claude` seguido de espaço ou hífen (`claude-r1`), ou um nome que é só a versão (`2.1.352`).
+ * `Claude`, `Claude Helper` (o app) e `iTermServer-3.7.7` não são.
+ */
+export const nomeDoClaude = (comm: string): boolean => {
   const base = comm.split('/').pop() ?? '';
-  return /^claude/i.test(base) || /\d+\.\d+\.\d+/.test(base);
+  return /^claude(?:[ -].*)?$/.test(base) || /^\d+\.\d+\.\d+$/.test(base);
 };
 
 /**
- * O processo da sessão: o ancestral MAIS PRÓXIMO cujo `comm` (só o nome do arquivo) começa com `claude` ou contém `N.N.N`.
+ * O processo da sessão: o ancestral MAIS PRÓXIMO cujo `comm` (só o nome do arquivo) é de `claude` (`nomeDoClaude`).
  * `CLAUDE_PID` só vale quando nenhum ancestral tem esse nome, e ainda assim só se for um ancestral: num `claude -p` aberto pelo Bash da dona,
- * a dona também é ancestral, e aceitar a variável herdada faria o filho passar por ela. Sem nenhum, `null`.
+ * a dona também é ancestral, e aceitar a variável herdada faria o filho passar por ela. Sem nenhum, `null`. A tabela vem pronta, ou é lida 1 vez.
  */
-export function processoDaSessao(env: Env): Proc | null {
-  let tabela: string;
-  try {
-    tabela = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', env: envPs(), timeout: PS_LIMITE_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch {
-    return null;
-  }
-  const filhos = new Map<number, { ppid: number; comm: string }>();
-  for (const linha of tabela.split('\n')) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*?)\s*$/.exec(linha);
-    if (m !== null) filhos.set(Number(m[1]), { ppid: Number(m[2]), comm: m[3] as string });
-  }
+export function processoDaSessao(env: Env, tabela: TabelaPs | null = tabelaDeProcessos()): Proc | null {
+  if (tabela === null) return null;
   const cadeia: number[] = [];
   let atual = process.pid;
-  for (let i = 0; i < 64 && filhos.has(atual) && !cadeia.includes(atual); i++) {
+  for (let i = 0; i < 64 && tabela.has(atual) && !cadeia.includes(atual); i++) {
     cadeia.push(atual);
-    atual = (filhos.get(atual) as { ppid: number }).ppid;
+    atual = (tabela.get(atual) as { ppid: number }).ppid;
     if (atual <= 1) break;
   }
-  let pid = cadeia.find((p) => nomeDoClaude((filhos.get(p) as { comm: string }).comm)) ?? null;
+  let pid: number | null = null;
+  for (const p of cadeia) {
+    const e = tabela.get(p) as { comm: string; ilegivel?: true };
+    if (e.ilegivel === true) return null; // linha torta antes do 1º `claude`: não se sabe quem é, e subir até o `claude` de cima faria a cópia passar por dona
+    if (nomeDoClaude(e.comm)) { pid = p; break; }
+  }
   if (pid === null) {
     const v = env.CLAUDE_PID;
     if (typeof v === 'string' && /^[1-9]\d{0,9}$/.test(v) && cadeia.includes(Number(v))) pid = Number(v);
   }
-  if (pid === null) return null;
-  const inicio = inicioDoProcesso(pid);
-  return inicio === null ? null : { pid, inicio };
+  return pid === null ? null : { pid, inicio: (tabela.get(pid) as { inicio: string }).inicio }; // pid vem da cadeia (toda ela lida, sem linha torta): está na tabela
 }
 
-/** `mesma` (o mesmo processo), `retomada` (mesma conversa, o processo antigo morreu) ou `outra`. A tabela de identidade é a única definição. */
-export function identidade(registro: { sessao: string; pid: number; inicio: string }, atual: { sessao?: string; pid: number; inicio: string }): 'mesma' | 'retomada' | 'outra' {
+/** `mesma` (o mesmo processo), `retomada` (mesma conversa, o processo antigo morreu) ou `outra`. A tabela de identidade é a única definição. `tabela` pronta, ou uma função que a lê (só chamada se a morte decide). */
+export function identidade(registro: { sessao: string; pid: number; inicio: string }, atual: { sessao?: string; pid: number; inicio: string }, tabela?: TabelaPs | null | (() => TabelaPs | null)): 'mesma' | 'retomada' | 'outra' {
   const mesmoProcesso = atual.pid === registro.pid && atual.inicio === registro.inicio;
   if (mesmoProcesso) return 'mesma';
-  return atual.sessao === registro.sessao && processoMorto(registro) ? 'retomada' : 'outra';
+  if (atual.sessao !== registro.sessao) return 'outra';
+  // quem grava depois da foto não está nela: a tabela que julga a morte é lida DEPOIS do registro (função), nunca antes
+  return processoMorto(registro, typeof tabela === 'function' ? tabela() : tabela) ? 'retomada' : 'outra';
 }
 
 // ── posse ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -382,9 +405,10 @@ export function situacaoDaVaga({ env, sessao }: { env: Env; sessao?: string }): 
   const posse = lerPosseDoToken(c.dir, c.apelido, c.token);
   if (posse === 'ilegivel') return 'ilegivel';
   if (posse === null) return 'sem_posse';
-  const atual = processoDaSessao(env);
+  const tabela = tabelaDeProcessos();
+  const atual = processoDaSessao(env, tabela);
   if (atual === null) return 'ilegivel';
-  const id = identidade(posse, { sessao, pid: atual.pid, inicio: atual.inicio });
+  const id = identidade(posse, { sessao, pid: atual.pid, inicio: atual.inicio }, tabela);
   return id === 'mesma' ? 'dona' : id === 'retomada' ? 'retomada' : 'copia';
 }
 
@@ -406,7 +430,8 @@ export function tomarOuRenovarPosse({ env, sessao, origem, pid }: { env: Env; se
   if (c === 'ilegivel') return { posse: 'recusada', motivo: 'vaga_ilegivel' };
   if (!tokenVigente(c)) return { posse: 'recusada', motivo: 'token_nao_vigente' };
   if (typeof sessao !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(sessao)) return { posse: 'recusada', motivo: 'sessao_ilegivel' };
-  const inicio = inicioDoProcesso(pid);
+  const tabela = tabelaDeProcessos();
+  const inicio = inicioDoProcesso(pid, tabela);
   if (inicio === null) return { posse: 'recusada', motivo: 'processo_ilegivel' };
   const arq = arqPosse(c.dir, c.apelido, c.token);
   const nova: Posse = { token: c.token, id: sessao.slice(0, 8), sessao, pid, inicio };
@@ -419,7 +444,7 @@ export function tomarOuRenovarPosse({ env, sessao, origem, pid }: { env: Env; se
     atual = lerPosseDoToken(c.dir, c.apelido, c.token);
     if (atual === null || atual === 'ilegivel') return { posse: 'recusada', motivo: 'posse_ilegivel' };
   }
-  const id = identidade(atual, { sessao, pid, inicio });
+  const id = identidade(atual, { sessao, pid, inicio }, tabelaDeProcessos);
   if (id === 'outra') return { posse: 'recusada', motivo: 'copia' };
   substituir(arq, { ...nova, id: atual.id });
   const depois = lerPosseDoToken(c.dir, c.apelido, c.token);
@@ -443,7 +468,8 @@ export function apelidosRegistrados(dir: string): string[] {
  * Lê as reservas pela mesma regra (`mudarReserva`), então não apaga os `ids` que o `abrir` grava ao mesmo tempo. Devolve quantas mudou.
  */
 export function renovarRegente({ env, sessao, pid }: { env: Env; sessao: string; pid: number }): number {
-  const inicio = inicioDoProcesso(pid);
+  const tabela = tabelaDeProcessos();
+  const inicio = inicioDoProcesso(pid, tabela);
   if (inicio === null || typeof sessao !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(sessao)) return 0;
   let dir: string;
   try { dir = dirDeEstado(env); } catch { return 0; }
@@ -452,7 +478,7 @@ export function renovarRegente({ env, sessao, pid }: { env: Env; sessao: string;
     const r = mudarReserva(apelido, env, (atual) => {
       if (!ocupada(atual)) return null;
       const rg = atual.regente;
-      if (identidade(rg, { sessao, pid, inicio }) === 'outra') return null;
+      if (identidade(rg, { sessao, pid, inicio }, tabelaDeProcessos) === 'outra') return null;
       if (rg.sessao === sessao && rg.pid === pid && rg.inicio === inicio) return null;
       return { ...atual, regente: { ...rg, sessao, pid, inicio } };
     });
@@ -462,7 +488,7 @@ export function renovarRegente({ env, sessao, pid }: { env: Env; sessao: string;
 }
 
 /** A leitura da reserva e da posse de uma vaga, para `vaga listar`: `livre`, `reservada`, `incerta`, `falhou`, `viva`, `parada`, `orfa` ou `ilegivel`. */
-export function estadoDaVaga(apelido: string, agentes: Sessao[], { env, agora = Date.now() }: { env: Env; agora?: number }): string {
+export function estadoDaVaga(apelido: string, agentes: Sessao[], { env, agora = Date.now(), tabela }: { env: Env; agora?: number; tabela?: TabelaPs | null }): string {
   let dir: string;
   try { dir = dirDeEstado(env); } catch { return 'ilegivel'; }
   const v = lerReserva(dir, apelido);
@@ -474,7 +500,7 @@ export function estadoDaVaga(apelido: string, agentes: Sessao[], { env, agora = 
   if (posse !== null) {
     const e = agentes.find((a) => a.id === posse.id);
     if (e !== undefined) return typeof e.pid === 'number' ? 'viva' : 'parada';
-    return processoMorto(posse) ? 'orfa' : 'viva';
+    return processoMorto(posse, tabela) ? 'orfa' : 'viva';
   }
   const deles = agentes.filter((a) => r.ids.includes(a.id) || a.name === r.nome);
   if (deles.some((a) => typeof a.pid === 'number')) return 'abrindo';

@@ -50,6 +50,7 @@ import { temOnboarding } from './cartao-sessao.mjs';
 import { carregarPlano, checkoutDaSessao, configDoLote, contexto, contextoDaSessao, filaDaRaiz, lerDiarioEstrito, lerSpec, lerSpecs, leiturasOutras, medicaoDoPouso } from './loop.mjs';
 import { decisaoDe, pausado, prepararLeitura } from './entrega.mjs';
 import { medir } from './painel-medir.mjs';
+import { situacoesDasDonas } from './loop-dono.mjs';
 import { SINAL_FRESCO_MS } from './stop-loop.mjs';
 
 /**
@@ -764,7 +765,7 @@ function semPlanoNaApresentacao(comPlano, semPlano, entrada) {
 
 /**
  * Monta o estado do painel. `opts`: `agentes` (objeto do stdin; ausente = sem `--agentes`, equipe só do diário), `pacote`, `entrega`, `agoraMs`
- * (um só `Date.now()` por execução), `env` (padrão `process.env`), `fuso`, `diario` (deps de `lerDiarioEstavel`), `preparar` (troca `prepararLeitura`, para contar chamadas) `projetar` (troca `projetarPainel`, para ler a entrada) e `projetoDeps` (troca o `git worktree list` da visão de projeto). Nunca lança: `{ok:true, estado, avisos}`
+ * (um só `Date.now()` por execução), `env` (padrão `process.env`), `fuso`, `diario` (deps de `lerDiarioEstavel`), `preparar` (troca `prepararLeitura`, para contar chamadas), `donas` (troca `situacoesDasDonas`, a leitura da dona de cada task em voo) `projetar` (troca `projetarPainel`, para ler a entrada) e `projetoDeps` (troca o `git worktree list` da visão de projeto). Nunca lança: `{ok:true, estado, avisos}`
  * ou `{ok:false, erro, mensagem}`.
  *
  * GM-14 T18 (REQ-GLB-1, FIEL-10 b/e): num repo git NUNCA devolve `sem_loop`/`plano_ausente`/`entrega_nao_inferida`. Sem plano ⇒ FASE pela trilha;
@@ -925,6 +926,20 @@ export function estadoDoPainel(cwd, opts = {}) {
         avisos.push(`fila do orquestrador não lida: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`);
       }
     }
+    // GM-27 T35 (REQ-DNO-1, REQ-DNO-2): a dona de cada task em voo, a MESMA conta do `proxima` e do Stop (`situacoesDasDonas`, por UMA leitura da tabela de processos). A leitura que falha
+    // não dá a dona por morta: toda task do plano conta como `viva` (D6) e sai um aviso; a trava longa só vem de dona que se leu. `opts.donas` troca a leitura (teste).
+    let donos;
+    const planoDonas = descartado ? planoDoDiario : plano;
+    if (planoDonas !== null && eventos !== null) {
+      try {
+        const lida = (opts.donas ?? situacoesDasDonas)({ plano: planoDonas, eventos, sessao: sessaoPouso ?? undefined, env });
+        donos = lida.donos;
+        for (const a of lida.aviso ?? []) avisos.push(`dona da task: ${a}`);
+      } catch (e) {
+        donos = Object.fromEntries((Array.isArray(planoDonas.tasks) ? planoDonas.tasks : []).map((t) => [t.id, 'viva']));
+        avisos.push(`dona da task não lida: ${String(e instanceof Error ? e.message : e).slice(0, 120)}; toda task em voo conta como de dona viva`);
+      }
+    }
     const entrada = {
       decisaoEntrega,
       pausado: c === null ? false : pausado(c),
@@ -944,6 +959,7 @@ export function estadoDoPainel(cwd, opts = {}) {
       specSha,
       configLote, // GM-15 T13: o lote do dono com a mesma leitura de origin que `loop.mjs proxima`
       ...(fila === undefined ? {} : { fila }),
+      ...(donos === undefined ? {} : { donos }),
       fatos,
       fontesFalhas: fontes,
       fora: raiz === null,

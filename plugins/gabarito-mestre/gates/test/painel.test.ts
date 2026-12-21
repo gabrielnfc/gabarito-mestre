@@ -1940,3 +1940,92 @@ test('painel-spec-divergente-desenhada: o "?" e o motivo aparecem no texto desen
     assert.ok(d.includes('?') && d.includes(MOTIVO), `dist ${comPlano ? 'com' : 'sem'} plano\n${d}`);
   }
 });
+
+// ---------------------------------------------------------------- GM-27 T35 (REQ-DNO-1, REQ-DNO-2): o painel passa a dona e a hora ao núcleo, como o `proxima`
+// Mutações: T35a a trava longa sem `donos` ⇒ trava-longa-com-dona-viva, trava-longa-com-executor, trava-longa-da-dona-igual · T35b a ação do loop sem `donos` ⇒ painel-igual-ao-proxima
+import { proximaAcao as proximaAcaoDoNucleo, SITUACOES_DA_DONA } from '../src/loop.ts';
+import type { SituacaoDona } from '../src/loop.ts';
+import { acaoDoLoopDoPainel, sinaisDaDonaDoPainel } from '../src/painel.ts';
+
+const DONA_T35 = { sessao: 'sA', pid: 4242, inicio: 'Mon Dec 21 10:00:00 2026', config: '0123456789ab' };
+/** T1 em voo com a retomada JÁ gasta (a 2.7.2 a daria por órfã sem saída: `nao_conseguiu`), o último evento no minuto 6 e o relógio 174 min depois. */
+const GASTA_T35 = (extra: Record<string, unknown> = {}): Item[] => [
+  ini(0, 'T1', 'implementador', { dono: DONA_T35, ...extra }), e(5, 'task.reaberta', { task: 'T1', origem: 'retomada' }), ini(6, 'T1', 'implementador', { dono: DONA_T35, ...extra }),
+];
+const temTrava = (s: EstadoPainel): boolean => motivos(s).some((m) => m.startsWith('parado há'));
+const traveDe = (itens: Item[], donos?: Record<string, SituacaoDona>, extra: Record<string, unknown> = {}): EstadoPainel =>
+  projNovo(P('T1'), D(itens), { ...(donos === undefined ? {} : { donos }), ...extra } as Partial<EntradaPainel>);
+
+test('trava-longa-com-dona-viva (REQ-DNO-1): a task em voo de outra dona viva, com a retomada gasta e 174 min, NÃO é trava; sem o sinal é a trava de sempre', () => {
+  const sem = traveDe(GASTA_T35());
+  assert.ok(temTrava(sem), `controle: sem donos o núcleo dá nao_conseguiu: ${JSON.stringify(motivos(sem))}`);
+  const viva = traveDe(GASTA_T35(), { T1: 'viva' });
+  assert.ok(!temTrava(viva), JSON.stringify(motivos(viva)));
+  assert.ok(!desenho(viva).includes('parado há'), 'o render também não desenha a trava');
+  // `donos` presente sem a chave da task conta como `viva` (D6: na dúvida a dona está viva)
+  assert.ok(!temTrava(traveDe(GASTA_T35(), {})), 'donos vazio: a task sem situação é viva');
+  // a espera da dona viva não vira trava em nenhum minuto depois
+  assert.ok(!temTrava(traveDe(GASTA_T35(), { T1: 'viva' }, { agoraMs: AGORA + 24 * 3_600_000 })), 'um dia depois, com a dona ainda viva');
+});
+
+test('trava-longa-com-executor (REQ-DNO-2): task do executor orquestrador, retomada gasta e 31 min: sem trava com a dona minha (ou a minha de antes); com a dona morta, a trava volta', () => {
+  const orq = GASTA_T35({ executor: 'orquestrador' });
+  const ultimo = T0 + 6 * 60_000;
+  const aos31 = { agoraMs: ultimo + TRAVA_LONGA_MS + 60_000 };
+  assert.ok(temTrava(traveDe(orq, undefined, aos31)), 'controle: sem donos a retomada gasta é nao_conseguiu, também com o executor');
+  for (const situacao of ['minha', 'minha_de_antes'] as const) {
+    const s = traveDe(orq, { T1: situacao }, aos31);
+    assert.ok(!temTrava(s), `${situacao}: ${JSON.stringify(motivos(s))}`);
+  }
+  const morta = traveDe(orq, { T1: 'morta' }, aos31);
+  assert.ok(temTrava(morta), 'a dona morta: o executor orquestrador só é órfão assim, e então é');
+  assert.ok(motivos(morta).includes('parado há 31 min: sem próxima ação e sem agente vivo'), JSON.stringify(motivos(morta)));
+});
+
+test('trava-longa-da-dona-igual (REQ-DNO-1): para cada situação da dona, e com ou sem executor, o painel tem trava se e só se o `proxima` do núcleo diz `parar`', () => {
+  assert.deepEqual([...SITUACOES_DA_DONA].sort(), ['minha', 'minha_de_antes', 'morta', 'sem_dono', 'viva'], 'a lista das situações que este teste cobre');
+  const esperado = (orquestrador: boolean): Record<SituacaoDona, boolean> => ({ minha: !orquestrador, minha_de_antes: !orquestrador, viva: false, morta: true, sem_dono: false });
+  for (const orquestrador of [false, true]) {
+    for (const situacao of SITUACOES_DA_DONA) {
+      const itens = GASTA_T35(orquestrador ? { executor: 'orquestrador' } : {});
+      const donos = { T1: situacao };
+      const nucleo = proximaAcaoDoNucleo(P('T1'), D(itens), { slots: 1, percent: null, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: true, ...sinaisDaDonaDoPainel({ donos, agoraMs: AGORA }) });
+      const trava = temTrava(traveDe(itens, donos));
+      assert.equal(trava, nucleo.tipo === 'parar', `${situacao}${orquestrador ? ' com executor' : ''}: painel ${trava}, núcleo ${nucleo.tipo}`);
+      assert.equal(trava, esperado(orquestrador)[situacao], `${situacao}${orquestrador ? ' com executor' : ''}: o que a regra manda`);
+    }
+  }
+});
+
+test('painel-igual-ao-proxima (REQ-DNO-1): a ação do loop do painel, no mesmo diário, é a do núcleo com a dona e a hora, para cada situação; a hora só vai com `donos`', () => {
+  const itens = GASTA_T35();
+  const ord = D(itens);
+  const neutros = { slots: 1, percent: null, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: true, pousoPendente: false };
+  for (const situacao of SITUACOES_DA_DONA) {
+    const donos = { T1: situacao };
+    const painel = acaoDoLoopDoPainel(P('T1'), ord, entrada({ donos, agoraMs: AGORA } as Partial<EntradaPainel>) as never, false);
+    const nucleo = proximaAcaoDoNucleo(P('T1'), ord, { ...neutros, slots: 1, donos, agora: new Date(AGORA).toISOString() });
+    assert.deepEqual(painel, nucleo, situacao);
+  }
+  // viva ⇒ espera a dona (nunca `nao_conseguiu`); sem o sinal, a 2.7.2: a retomada gasta para
+  assert.deepEqual(acaoDoLoopDoPainel(P('T1'), ord, entrada({ donos: { T1: 'viva' } } as Partial<EntradaPainel>) as never, false), { tipo: 'esperar', motivo: 'dono_vivo' });
+  assert.equal(acaoDoLoopDoPainel(P('T1'), ord, entrada() as never, false).tipo, 'parar');
+  // a hora (`agora`, ISO do relógio da entrada) vai junto de `donos`, e só com ele
+  assert.deepEqual(sinaisDaDonaDoPainel({ donos: { T1: 'viva' }, agoraMs: AGORA }), { donos: { T1: 'viva' }, agora: new Date(AGORA).toISOString() });
+  assert.deepEqual(sinaisDaDonaDoPainel({ agoraMs: AGORA }), {}, 'sem donos nenhum sinal');
+  assert.deepEqual(sinaisDaDonaDoPainel({ donos: {}, agoraMs: Number.NaN }), { donos: {} }, 'relógio ilegível: sem hora');
+});
+
+test('goldens-iguais (T35): com a dona saudável (minha) ou sem task em voo, o estado do painel é o mesmo de antes da T35, campo a campo, com e sem `donos`', () => {
+  const casos: [string, Item[], Record<string, SituacaoDona>][] = [
+    ['sem nada em voo', ciclo('T1', 0, 5), {}],
+    ['em voo, dona minha, retomada não gasta', [ini(0, 'T1', 'implementador', { dono: DONA_T35 })], { T1: 'minha' }],
+    ['em voo, dona minha de antes', [ini(0, 'T1', 'implementador', { dono: DONA_T35 })], { T1: 'minha_de_antes' }],
+  ];
+  for (const [nome, itens, donos] of casos) {
+    const antes = projNovo(P('T1'), D(itens));
+    const depois = projNovo(P('T1'), D(itens), { donos } as Partial<EntradaPainel>);
+    assert.deepEqual(depois, antes, nome);
+    assert.equal(desenho(depois), desenho(antes), `${nome}: o desenho`);
+  }
+});

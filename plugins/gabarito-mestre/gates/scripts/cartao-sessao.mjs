@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { dirConfigClaude } from '../lib/config-claude.mjs';
-import { lerJson, lerGuarda, idPadraoDe } from '../lib/config.mjs';
+import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
@@ -209,6 +209,61 @@ export function temOnboarding(raiz) {
 let avaliarUpdate = null;
 try { avaliarUpdate = (await import('./aviso-update.mjs')).avaliarUpdate; } catch { /* sem o módulo: sem aviso */ }
 
+// Import dinâmico, como o de cima: cópia parcial de `scripts/` sem `loop-refs.mjs` ainda gera o cartão; a linha de refs diz "não conferido", nunca "presente".
+// `refsDoLoop`: o módulo, ou `null` (ausente: ERR_MODULE_NOT_FOUND) ou `false` (existe e não carregou): os dois textos são distintos.
+let refsDoLoop = null;
+try { refsDoLoop = await import('./loop-refs.mjs'); } catch (e) { refsDoLoop = e?.code === 'ERR_MODULE_NOT_FOUND' ? null : false; }
+
+const REF_ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
+/** Os motivos de `lerConfigOrigin` que têm saída própria aqui; o teste `origin-um-motivo-por-caso` fixa o texto dos dois lados. */
+const MOTIVO_SEM_ORIGEM = 'sem refs/remotes/origin/HEAD';
+const PREFIXO_CONFIG_INVALIDA = 'harness.config.json de origin/HEAD inválido';
+/** O motivo que `lerConfigOrigin` (lib/config.mjs) dá quando a ref existe e o arquivo não está nela; teste fixa o texto dos dois lados. */
+export const MOTIVO_SEM_CONFIG_NA_ORIGEM = 'harness.config.json ausente em origin/HEAD';
+/** Ref de origem presente e `harness.config.json` fora dela: outro defeito que o da ref ausente, e `refs preparar` não o repara. Mesmo texto no doctor (teste de igualdade). */
+export const AVISO_SEM_CONFIG_NA_ORIGEM = `harness.config.json ausente em ${REF_ORIGIN_HEAD}: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; leve o arquivo à branch padrão do remoto`;
+/** A ref existe e o arquivo está nela, mas é JSON ilegível ou não é objeto: a config de origem não vale e o que depende dela fica desligado. Mesmo texto no doctor. */
+export const AVISO_CONFIG_INVALIDA_NA_ORIGEM = `harness.config.json de ${REF_ORIGIN_HEAD} está ilegível ou não é um objeto JSON: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; corrija o arquivo na branch padrão do remoto`;
+/** Sem o remoto origin `refs preparar` sai rc 1 e o aviso voltaria a cada sessão: a linha diz que falta o remoto e o que fazer. Mesmo texto no doctor. */
+export const avisoSemRemoto = (comando) => `${REF_ORIGIN_HEAD} ausente e o repositório não tem o remoto origin: a autonomia, os permitidos e a Sombra ficam desligados em silêncio; adicione o remoto (git remote add origin <url>) e rode: ${comando}`;
+/** O git não leu (falhou, travou ou não existe): nunca "presente", nunca "ausente". Mesmos textos no doctor. */
+export const NAO_CONFERIDO_GIT = 'não conferido: o git não leu as refs de origem';
+export const NAO_CONFERIDO_SEM_FERRAMENTA = 'não conferido: ferramenta de refs ausente nesta cópia';
+export const NAO_CONFERIDO_FERRAMENTA_FALHOU = 'não conferido: a ferramenta de refs não carregou';
+
+/** O repositório tem o remoto `origin`? `true`/`false`, ou `null` se o git não respondeu (travou ou falhou). Sem GIT_DIR e afins herdados (como a leitura da ref), e com prazo curto. */
+function temRemotoOrigin(raiz) {
+  const env = { ...process.env };
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE']) delete env[k];
+  try {
+    return execFileSync('git', ['remote'], { cwd: raiz, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).split('\n').includes('origin');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GM-27 T6 (REQ-SEG-2): o texto da linha `Refs:` do cartão, ou `null` se está tudo no lugar. Uma leitura só, `lerConfigOrigin` (lib/config.mjs, fonte única), e uma saída
+ * para cada motivo dela: ref ausente (com o remoto, ou sem ele), arquivo ausente na ref, config inválida na ref. Motivo que o git não leu, e qualquer motivo
+ * desconhecido, é "não conferido": nunca "presente" nem calado.
+ */
+export function textoDeRefsOrigem(raiz) {
+  // Sonda curta: só mede se o git responde (não interpreta a ref, que tem fonte única na lib). Git travado: "não conferido", sem chamar a leitura.
+  const remoto = temRemotoOrigin(raiz);
+  if (remoto === null) return NAO_CONFERIDO_GIT;
+  const o = lerConfigOrigin(raiz);
+  if (o.fonte === 'origin') return null;
+  if (o.motivo === MOTIVO_SEM_ORIGEM) {
+    if (refsDoLoop === null) return NAO_CONFERIDO_SEM_FERRAMENTA;
+    if (refsDoLoop === false) return NAO_CONFERIDO_FERRAMENTA_FALHOU;
+    const comando = refsDoLoop.comandoRefsPreparar();
+    return remoto === false ? avisoSemRemoto(comando) : refsDoLoop.avisoSemOriginHead(comando);
+  }
+  if (o.motivo === MOTIVO_SEM_CONFIG_NA_ORIGEM) return AVISO_SEM_CONFIG_NA_ORIGEM;
+  if (o.invalida === true && typeof o.motivo === 'string' && o.motivo.startsWith(PREFIXO_CONFIG_INVALIDA)) return AVISO_CONFIG_INVALIDA_NA_ORIGEM;
+  return NAO_CONFERIDO_GIT;
+}
+
 export function coletar(cwd, pluginRoot, opts = {}) {
   const agora = opts.agora ? Date.parse(opts.agora) : Date.now();
   const root = resolverRaiz(cwd);
@@ -301,6 +356,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
     ...base,
     config,
     orquestracaoAusente,
+    refsOrigem: textoDeRefsOrigem(root),
     branch,
     sha,
     pbi: inf?.pbi ?? null,
@@ -382,6 +438,8 @@ export function montarCartao(ctx) {
   // Sem `orquestracao` na config o cartão não fica mudo: diz que está em defaults (mesma frase de capacidade.mjs).
   if (ctx.orquestracaoAusente) L.push('Config: defaults (orquestracao ausente) — gabarito-instalar (trocar orquestracao)');
 
+  if (typeof ctx.refsOrigem === 'string') L.push(`Refs: ${ctx.refsOrigem}`);
+
   if (ctx.avisosLedger?.length) L.push(`Avisos: ${ctx.avisosLedger.slice(0, 3).join(' · ')}${ctx.avisosLedger.length > 3 ? ` +${ctx.avisosLedger.length - 3}` : ''}`);
 
   L.push('R21: despache, não implemente. Velocidade nunca compra concorrência.');
@@ -417,7 +475,7 @@ export const cortar = (texto, max) => {
 
 const MARCA_OMITIDAS = (n) => `... ${n} linha(s) do cartão omitida(s)`;
 /** Bloqueio ou ação pendente: o corte só chega nestas depois de esgotar as informativas. */
-const PENDENTE = /VENCIDO|\(b\) não|inválido|indisponível|sem onboarding|gabarito-instalar|\brode\b|^Avisos:|LER PRIMEIRO|BLOQUEAD|^Envelhecidos: (?!—)/;
+const PENDENTE = /^Refs:|VENCIDO|\(b\) não|inválido|indisponível|sem onboarding|gabarito-instalar|\brode\b|^Avisos:|LER PRIMEIRO|BLOQUEAD|^Envelhecidos: (?!—)/;
 
 /**
  * Cabe o cartão em `max` caracteres perdendo LINHAS INTEIRAS, nunca um pedaço de linha. Ordem de sacrifício:

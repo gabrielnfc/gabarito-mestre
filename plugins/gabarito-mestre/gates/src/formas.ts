@@ -25,6 +25,7 @@ export const TIPOS_EVENTO: readonly TipoEvento[] = Object.freeze([
   'conversa.decidida', 'despacho.negado', 'contexto.base_alta',
   'duvida.aberta', 'duvida.recategorizada', 'fila.consultada', 'fila.resolvida', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto',
   'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
+  'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo',
 ] as const satisfies readonly TipoEvento[]);
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
@@ -80,6 +81,13 @@ export const APELIDO_RE: RegExp = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const SOMBRA_TIPO_RE: RegExp = /(^|:)gabarito-sombra$/i;
 /** GM-31 T1: o julgamento de uma emenda que a Sombra registra no `decisao.sombra`; o comando sai deste campo, nunca do texto da resposta. */
 export const JULGAMENTOS: readonly string[] = Object.freeze(['aprovar', 'rejeitar']);
+/** GM-27 T4 (REQ-ESP-1): os motivos de uma espera declarada; fonte única para a forma, o núcleo e o CLI. */
+export const MOTIVOS_ESPERA: readonly string[] = Object.freeze(['recurso', 'dependencia', 'coordenacao', 'suite_longa']);
+/** GM-27 T4 (REQ-DNO-1, decisão 2 da Sombra): `dono.config` é o hash da pasta de config da conta (12 primeiros dígitos do sha256 do caminho real), nunca o caminho. */
+export const CONFIG_DONO_RE: RegExp = /^[0-9a-f]{12}$/;
+const PROVAS_ASSUNCAO: readonly string[] = ['processo_morto', 'sem_dono'];
+const ESTADOS_PAUSA: readonly string[] = ['pausado', 'retomado'];
+const RESULTADOS_MUTACAO: readonly string[] = ['morta', 'viva', 'basal_vermelho', 'nao_provada'];
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const MOTIVO_FORA_MAX = 160;
 const CONFIRMACAO_FONTE_RE = /^(.+):([1-9]\d{0,8})$/;
@@ -708,6 +716,65 @@ const taskReaberta: Regra = (o) => {
   return hash === undefined ? null : 'campo `hash` só na liberação da Sombra (`origem: sombra`)';
 };
 
+// ── GM-27 T4 (REQ-DNO-1, REQ-ESP-1, REQ-GAT-1, REQ-GRD-3, REQ-GRD-5): contratos da 2.8.0 ──────────────────────────────────────────
+
+/** Início do processo, como o `ps -o lstart=` o devolve (`Sat Dec 19 10:00:00 2026`): texto de 1 linha curto; quem lê o compara por igualdade. */
+const INICIO_MAX = 64;
+
+/**
+ * `dono {sessao, pid, inicio, config}` (task.iniciada e task.assumida): forma fechada. `pid` e `inicio` são os dois nulos ou os dois preenchidos
+ * (processo que não se lê grava os dois nulos). `config` é o hash de 12 dígitos: a conta e o caminho nunca entram no evento.
+ */
+function donoDaTask(o: Obj, nome = 'dono'): string | null {
+  const v = campo(o, nome);
+  if (v === undefined) return obrigatorio(nome);
+  if (!ehObjeto(v)) return `campo \`${nome}\` inválido: esperado {sessao, pid, inicio, config}`;
+  const pid = campo(v, 'pid');
+  const inicio = campo(v, 'inicio');
+  const erro = primeiro(
+    chaveExtra(v, ['sessao', 'pid', 'inicio', 'config'], `\`${nome}\` carrega só {sessao, pid, inicio, config}`),
+    exigirPadrao(v, 'sessao', SESSAO_RE, 'id de sessão (letras, dígitos, . _ -)'),
+    pid === undefined ? obrigatorio('pid') : pid === null || inteiroPositivo(pid) ? null : 'campo `pid` inválido: esperado inteiro ≥ 1 ou null',
+    inicio === undefined ? obrigatorio('inicio') : inicio === null ? null : textoLinha(v, 'inicio', INICIO_MAX),
+    exigirPadrao(v, 'config', CONFIG_DONO_RE, '12 dígitos hex minúsculos (hash da pasta de config)'),
+    (pid === null) === (inicio === null) ? null : 'campos `pid` e `inicio` nulos juntos: um sem o outro não vale',
+  );
+  return erro === null ? null : `${nome}: ${erro}`;
+}
+
+const taskObrigatoria = (o: Obj): string | null => exigirPadrao(o, 'task', TASK_ID_RE, 'id de task (ex. T3)');
+
+/**
+ * `espera.declarada {motivo, ref ≤200, ate, renovacao: 0 a 2, task?, decisao?}`. `decisao` (o hash da decisão da Sombra que liberou mais uma espera) só vale com
+ * `renovacao: 2`. O limite de 4 h e o prazo vencido são do CLI e do núcleo: precisam de relógio.
+ */
+const esperaDeclarada: Regra = (o) => {
+  const renovacao = campo(o, 'renovacao');
+  const decisao = campo(o, 'decisao');
+  return primeiro(
+    chaveExtra(o, ['motivo', 'ref', 'ate', 'renovacao', 'task', 'decisao'], '`espera.declarada` carrega só {motivo, ref, ate, renovacao, task?, decisao?}'),
+    exigirEnum(o, 'motivo', MOTIVOS_ESPERA), textoLinhaNovo(o, 'ref', 200), quando(o, 'ate'),
+    renovacao === undefined ? obrigatorio('renovacao') : typeof renovacao === 'number' && Number.isInteger(renovacao) && renovacao >= 0 && renovacao <= 2 ? null : 'campo `renovacao` inválido: esperado inteiro de 0 a 2',
+    taskDoItem(o),
+    decisao === undefined ? null : renovacao !== 2 ? 'campo `decisao` só com `renovacao` 2' : exigirPadrao(o, 'decisao', HASH_RE, 'sha256 em hex minúsculo (64)'),
+  );
+};
+
+const esperaEncerrada: Regra = (o) => primeiro(
+  chaveExtra(o, ['motivo', 'task'], '`espera.encerrada` carrega só {motivo, task?}'), exigirEnum(o, 'motivo', MOTIVOS_ESPERA), taskDoItem(o),
+);
+
+const mutacoesGravadas: Regra = (o) => {
+  const total = campo(o, 'total');
+  const acrescentadas = campo(o, 'acrescentadas');
+  return primeiro(
+    chaveExtra(o, ['task', 'sha256', 'total', 'acrescentadas'], '`mutacoes.gravadas` carrega só {task, sha256, total, acrescentadas}'),
+    taskObrigatoria(o), exigirSha256(o), inteiroPos(o, 'total'), inteiroNaoNegativo(o, 'acrescentadas'),
+    typeof total === 'number' && typeof acrescentadas === 'number' && acrescentadas > total ? 'campo `acrescentadas` inválido: maior que `total`' : null,
+  );
+};
+
+
 const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   ['sombra.consulta', (o) => primeiro(exigirHash(o), exigirReqOuTask(o))],
   ['decisao.sombra', decisaoSombra],
@@ -770,6 +837,14 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   ['vaga.aberta', vagaAberta],
   ['vaga.fechada', vagaFechada],
   ['task.herdada', taskHerdada],
+  // GM-27 T4: a dona assumida, a espera, a pausa do orquestrador, as mutações da task e o recurso limpo; forma fechada, nunca conta, caminho de clone nem token.
+  ['task.assumida', (o) => primeiro(chaveExtra(o, ['task', 'dono', 'prova'], '`task.assumida` carrega só {task, dono, prova}'), taskObrigatoria(o), donoDaTask(o), exigirEnum(o, 'prova', PROVAS_ASSUNCAO))],
+  ['espera.declarada', esperaDeclarada],
+  ['espera.encerrada', esperaEncerrada],
+  ['pausa.declarada', (o) => primeiro(chaveExtra(o, ['estado', 'motivo'], '`pausa.declarada` carrega só {estado, motivo}'), exigirEnum(o, 'estado', ESTADOS_PAUSA), textoLinhaNovo(o, 'motivo', 300))],
+  ['mutacoes.gravadas', mutacoesGravadas],
+  ['mutacao.medida', (o) => primeiro(chaveExtra(o, ['task', 'nome', 'resultado'], '`mutacao.medida` carrega só {task, nome, resultado}'), taskObrigatoria(o), textoLinhaNovo(o, 'nome', 120), exigirEnum(o, 'resultado', RESULTADOS_MUTACAO))],
+  ['recurso.limpo', (o) => primeiro(chaveExtra(o, ['recurso'], '`recurso.limpo` carrega só {recurso}'), textoLinhaNovo(o, 'recurso', 200))],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],
   ['pr.parcial', prParcial],
@@ -815,6 +890,8 @@ const REGRAS_OPCIONAIS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
         opcionalSha(o),
         // GM-20 REQ-EXE-1 (DT10): `executor` só `orquestrador` e, com ele, `motivo` texto de 1 linha não vazio; ausente = diário 2.2.2. A recusa de revisor e correção é do CLI.
         executorDaTask(o),
+        // GM-27 T4 (REQ-DNO-1): `dono` opcional; ausente = diário 2.7.2. Presente, forma fechada.
+        campo(o, 'dono') === undefined ? null : donoDaTask(o),
       );
     },
   ],

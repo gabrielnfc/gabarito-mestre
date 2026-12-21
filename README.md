@@ -176,6 +176,8 @@ Regra de `referencia.md §3.5`: **o orquestrador não lê saída bruta que um su
 
 **Limite do loop (2.7.1; a 2.7.2 acrescenta `contexto.aviso_subagent`, 250 mil tokens, para o implementador).** O loop pousa a conversa em `contexto.max_tokens` (padrão 200 mil tokens) ou em X % da janela (`GABARITO_POUSO_X`, padrão 50), o que vier primeiro; chaves, padrões e o peso medido dos conectores em `adocao.md §3`. Conversa suja registra o que decidiu (`loop.mjs decidido`) antes do `/clear`, e base alta para com o motivo. A config só vale a de `origin/HEAD`.
 
+**Dona da task (2.8.0).** `iniciar` grava quem é a dona de cada task em voo (sessão, processo e o hash da conta, nunca o caminho); `proxima`, o Stop, o mod e o painel leem a mesma dona. Uma sessão auxiliar no mesmo clone (um `claude -p`) só avisa: não reabre, não para e não grava. A dona que morreu se troca com `loop.mjs assumir <task>`; task em voo de dona sem processo legível só sai pela própria dona (`--resume`) ou pelo dono. Subagent só roda dos scripts de estado o que a lista do papel permite. O gate restaura o recurso que a mutação suja (`gates.restaurar`). Detalhe e limites: `CHANGELOG.md` [2.8.0].
+
 ---
 
 ## Atualizar de 1.0.x

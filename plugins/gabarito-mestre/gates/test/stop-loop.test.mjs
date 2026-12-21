@@ -6,11 +6,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, cpSync,
+  mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, cpSync, statSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { spawnSync, spawn } from 'node:child_process';
+import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { saidaParaAcao, textoTravaLonga } from '../scripts/stop-loop.mjs';
 import { TIPOS_DE_PROGRESSO } from '../dist/loop.js';
@@ -36,6 +36,8 @@ function repo(branch = 'wt/GM-10-8') {
 }
 
 const PLANO = { entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'] }] };
+/** GM-27 T9: a dona que o `iniciar` grava; `S1` é a sessão dos Stops destes testes (sem ela a task em voo é `sem_dono`: o Stop pede `assumir`, não `retomar`). */
+const DONO_S1 = { sessao: 'S1', pid: null, inicio: null, config: 'a'.repeat(12) };
 const entregaDir = (raiz, id = 'GM-10') => join(raiz, '.harness', 'entregas', id);
 const contadorDe = (raiz) => join(raiz, '.harness', 'stop-contador.json');
 
@@ -449,7 +451,7 @@ test('stop-retomar-avisa-com-reabra-a-task: a ação retomar manda reabrir a tas
 test('stop-retomar-deixa-o-turno-acabar: task em voo sem agente (1ª vez) ⇒ aviso em todo Stop, nenhum block, nada gravado, contador intocado', () => {
   const raiz = repo();
   plano(raiz);
-  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador' })]);
+  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONO_S1 })]);
   const antes = linhasDoDiario(raiz).length;
   for (let i = 0; i < 4; i += 1) avisa(stop(raiz), /reabra a task T1/);
   assert.equal(linhasDoDiario(raiz).length, antes);
@@ -463,7 +465,7 @@ test('stop-despachar-vazio-sai: sem itens não há o que mandar', () => {
 test('stop-parar-avisa-com-motivo-e-task-e-nao-grava', () => {
   const raiz = repo();
   plano(raiz);
-  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev('s', 2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), ev('s', 3, 'task.iniciada', { task: 'T1', papel: 'implementador' })]); // agente morreu 2x: a retomada única já foi usada (T12)
+  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONO_S1 }), ev('s', 2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), ev('s', 3, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONO_S1 })]); // agente morreu 2x: a retomada única já foi usada (T12)
   const antes = linhasDoDiario(raiz).length;
   const r = stop(raiz);
   avisa(r, /nao_conseguiu/);
@@ -2453,7 +2455,7 @@ test('t39-r1-stop-config-local-ligada-origin-desligada-nao-conta: sombra.libera_
 test('t39-r1-stop-nao-conseguiu-com-task-e-flag-ligada-nao-vira-pergunta-a-Sombra: só o teto_rodadas é decisão da Sombra', () => {
   const raiz = repo();
   plano(raiz);
-  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev('s', 2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), ev('s', 3, 'task.iniciada', { task: 'T1', papel: 'implementador' })]); // retomada já gasta ⇒ nao_conseguiu{task:T1}
+  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONO_S1 }), ev('s', 2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), ev('s', 3, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONO_S1 })]); // retomada já gasta ⇒ nao_conseguiu{task:T1}
   fecharPendenciasNoDiario(entregaDir(raiz), PLANO);
   comOrigin(raiz, { sombra: { libera_teto: true } });
   const r = stop(raiz);
@@ -3112,3 +3114,178 @@ test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra 
     assert.doesNotMatch(JSON.stringify(s.j ?? {}), /integr/i, `o Stop: ${JSON.stringify(s.j)}`);
   });
 }
+
+// ───────────────────────────────────────────────────────────── GM-27 T9 (REQ-DNO-1, REQ-DNO-2): o Stop só age pela dona
+const DONA = (sessao, extra = {}) => ({ sessao, pid: null, inicio: null, config: 'a'.repeat(12), ...extra });
+const INICIA = (sessao, seq, task, dono, extra = {}) => ev(sessao, seq, 'task.iniciada', { task, papel: 'implementador', ...(dono === undefined ? {} : { dono }), ...extra });
+const DOIS_T = { entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'] }, { id: 'T2', deps: [], arquivos: ['b.ts'] }] };
+const TRES_T = { entrega: 'GM-10', tasks: [...DOIS_T.tasks, { id: 'T3', deps: [], arquivos: ['c.ts'] }] };
+const arqFila = (raiz) => join(raiz, '.harness', 'contexto', 'fila.GM-10.json');
+/** Todo arquivo de `.harness` com os bytes: o que o Stop não pode mudar. */
+function foto(raiz) {
+  const fora = {};
+  const anda = (d) => {
+    for (const n of readdirSync(d).sort()) {
+      const c = join(d, n);
+      if (statSync(c).isDirectory()) anda(c);
+      else fora[c.slice(raiz.length)] = readFileSync(c, 'utf8');
+    }
+  };
+  if (existsSync(join(raiz, '.harness'))) anda(join(raiz, '.harness'));
+  return fora;
+}
+/** Semeia os dois estados que o Stop soma ou grava (a fila e o contador), com bytes que um Stop que os tocasse mudaria. */
+function semeiaEstado(raiz) {
+  mkdirSync(join(raiz, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(arqFila(raiz), JSON.stringify({ turno: 0, itens: { 'loop:1': 0 } }));
+  writeFileSync(contadorDe(raiz), JSON.stringify({ entrega: 'GM-10', linhas: 0, stops: 0 }));
+}
+const lstart = (pid) => execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC' } }).trim().replace(/\s+/g, ' ');
+
+test('stop-auxiliar-nao-grava: T1 de outra dona viva e T2 livre, 4 Stops de uma sessão auxiliar: diário, contador e estado da fila com os mesmos bytes, 0 block, e o aviso cita T2', () => {
+  const raiz = repo();
+  plano(raiz, DOIS_T);
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('A'))]);
+  semeiaEstado(raiz);
+  const antes = foto(raiz);
+  for (let i = 0; i < 4; i += 1) {
+    const r = stop(raiz);
+    avisa(r, /T2/);
+    assert.match(r.json.systemMessage, /T1/);
+    assert.match(r.json.systemMessage, /outra sessão/);
+  }
+  assert.deepEqual(foto(raiz), antes, 'nada em .harness mudou: diário, contador e fila');
+  assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 0);
+});
+
+test('stop-auxiliar-sem-livre: só a task de outra dona viva em voo: aviso sem ação, sem despache nem reabra, nada gravado', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('A'))]);
+  semeiaEstado(raiz);
+  const antes = foto(raiz);
+  for (let i = 0; i < 4; i += 1) {
+    const r = stop(raiz);
+    avisa(r, /T1/);
+    assert.doesNotMatch(r.json.systemMessage, /despache|reabra|integre|Gravei/);
+  }
+  assert.deepEqual(foto(raiz), antes);
+});
+
+test('stop-com-minha-e-alheia-segue: T1 de outra dona viva e T2 desta sessão em voo: o Stop segue como sempre (o turno da fila anda, a ação é a da T2)', () => {
+  const raiz = repo();
+  plano(raiz, DOIS_T);
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('A'))]);
+  diario(raiz, 'S1', [INICIA('S1', 1, 'T2', DONA('S1'))]);
+  semeiaEstado(raiz);
+  const r = stop(raiz);
+  avisa(r, /reabra a task T2/);
+  assert.doesNotMatch(r.json.systemMessage, /T1/, 'a alheia não é cobrada');
+  assert.equal(JSON.parse(readFileSync(arqFila(raiz), 'utf8')).turno, 1, 'marcarTurno rodou: a conversa tem task dela');
+});
+
+test('stop-sem-nada-em-voo-igual: T1 integrada, T2 e T3 prontas: o mesmo block, o mesmo contador, e sem_progresso no 4º Stop', () => {
+  const raiz = repo();
+  plano(raiz, TRES_T);
+  diario(raiz, 's', [ev('s', 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev('s', 2, 'task.concluida', { task: 'T1', sha: 'a'.repeat(40) }),
+    ev('s', 3, 'review.veredito', { task: 'T1', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }), ev('s', 4, 'task.integrada', { task: 'T1', sha: 'b'.repeat(40) })]);
+  bloqueia(stop(raiz), /despache T2 \(implementador\)/);
+  assert.equal(contador(raiz).stops, 0);
+  avisa(stop(raiz), /a ação já foi pedida/);
+  avisa(stop(raiz), /a ação já foi pedida/);
+  assert.equal(contador(raiz).stops, 2);
+  avisa(stop(raiz), /Gravei loop\.parar/);
+  assert.deepEqual(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').map((e) => [e.dados.motivo, e.dados.stops]), [['sem_progresso', 3]]);
+});
+
+test('stop-executor-orquestrador-nao-para: task do executor orquestrador, retomada gasta, dona esta sessão: o Stop manda seguir (1 block), nunca para; com a dona morta ela é órfã e para', () => {
+  const nasce = (dono) => {
+    const raiz = repo();
+    plano(raiz);
+    diario(raiz, 's', [INICIA('s', 1, 'T1', dono, { executor: 'orquestrador', motivo: 'a guarda barrou' }), ev('s', 2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), INICIA('s', 3, 'T1', dono, { executor: 'orquestrador', motivo: 'a guarda barrou' })]);
+    return raiz;
+  };
+  const minha = nasce(DONA('S1'));
+  const r1 = stop(minha);
+  bloqueia(r1, /T1/);
+  assert.match(r1.json.reason, /\.harness\/worktrees\/T1/);
+  assert.doesNotMatch(r1.json.reason, /nao_conseguiu|reabra/);
+  for (let i = 0; i < 2; i += 1) { const r = stop(minha); avisa(r, /a ação já foi pedida/); assert.doesNotMatch(r.json.systemMessage, /nao_conseguiu|parou/); }
+  assert.equal(linhasDoDiario(minha).filter((e) => e.tipo === 'loop.parar').length, 0);
+  const morta = nasce(DONA('B', { pid: 2_000_000_000, inicio: 'Mon Jan  1 00:00:00 2026' }));
+  avisa(stop(morta), /nao_conseguiu/);
+});
+
+test('stop-continuar-nunca-conta-para-parar: 8 Stops de quem executa a task do orquestrador (dona esta sessão): 1 block, depois só aviso; o contador não avança e nenhum loop.parar é gravado', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', [INICIA('s', 1, 'T1', DONA('S1'), { executor: 'orquestrador', motivo: 'a guarda barrou' }), ev('s', 2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), INICIA('s', 3, 'T1', DONA('S1'), { executor: 'orquestrador', motivo: 'a guarda barrou' })]);
+  bloqueia(stop(raiz), /T1/);
+  const base = contador(raiz).stops;
+  for (let i = 0; i < 7; i += 1) {
+    const r = stop(raiz);
+    avisa(r, /a ação já foi pedida/);
+    assert.doesNotMatch(r.json.systemMessage, /parou|sem_progresso/);
+    assert.equal(contador(raiz).stops, base, 'o contador não avança com `continuar`');
+  }
+  assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 0);
+});
+
+test('stop-assumir-segue-contando: task em voo sem dono: `assumir` leva 1 block e, sem progresso, o 4º Stop grava loop.parar (a saída de quando o assumir recusa)', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', [INICIA('s', 1, 'T1', undefined)]);
+  bloqueia(stop(raiz), /assumir/);
+  for (let i = 0; i < 2; i += 1) avisa(stop(raiz), /a ação já foi pedida/);
+  avisa(stop(raiz), /parou.*sem_progresso/);
+  assert.deepEqual(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').map((e) => [e.dados.motivo, e.dados.stops]), [['sem_progresso', 3]]);
+});
+
+test('stop-dona-ilegivel-avisa-sem-decidir: situacoesDasDonas que lança: o Stop avisa a causa, não bloqueia e não grava nada', () => {
+  const copia = mkdtempSync(join(tmpdir(), 'stop-dona-'));
+  for (const n of ['dist', 'lib', 'scripts', 'package.json']) cpSync(join(GATES, n), join(copia, 'gates', n), { recursive: true });
+  cpSync(join(GATES, '..', 'mod'), join(copia, 'mod'), { recursive: true, filter: (f) => !/[/\\](test|node_modules)$/.test(f) });
+  const dono = join(copia, 'gates', 'scripts', 'loop-dono.mjs');
+  const fonte = readFileSync(dono, 'utf8');
+  const assinatura = /export function situacoesDasDonas\(([^)]*)\)\s*\{/;
+  assert.match(fonte, assinatura);
+  writeFileSync(dono, fonte.replace(assinatura, (m) => `${m} throw Object.assign(new Error('donas quebradas'), { code: 'DONA_QUEBRADA' });`));
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', [INICIA('s', 1, 'T1', DONA('S1'))]);
+  semeiaEstado(raiz);
+  const antes = foto(raiz);
+  const r = stop(raiz, {}, { script: join(copia, 'gates', 'scripts', 'stop-loop.mjs') });
+  avisa(r, /a dona das tasks em voo não pôde ser lida \(DONA_QUEBRADA\); nada decidido/);
+  assert.deepEqual(foto(raiz), antes, 'nada é gravado');
+});
+
+test('stop-ps-travado-responde-no-prazo: o ps que não responde: o Stop sai bem antes dos 5 s do hook, a dona com processo conta como viva e o aviso diz que a tabela não foi lida', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('A', { pid: process.pid, inicio: lstart(process.pid) }))]);
+  semeiaEstado(raiz);
+  const antes = foto(raiz);
+  const bin = mkdtempSync(join(tmpdir(), 'stop-ps-'));
+  writeFileSync(join(bin, 'ps'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+  const t0 = Date.now();
+  const r = stop(raiz, {}, { env: { PATH: `${bin}:${process.env.PATH}` } });
+  const gasto = Date.now() - t0;
+  avisa(r, /não pôde ser lida/);
+  assert.match(r.json.systemMessage, /T1/);
+  assert.ok(gasto < 4000, `o Stop levou ${gasto} ms com o ps travado (o hook vence em 5000)`);
+  assert.deepEqual(foto(raiz), antes, 'dona tida como viva: o Stop não gravou nada');
+});
+
+test('stop-um-ps: com task em voo o Stop roda 1 ps só, qualquer que seja o número de tasks e de donas', () => {
+  const raiz = repo();
+  plano(raiz, TRES_T);
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('A', { pid: process.pid, inicio: lstart(process.pid) })), INICIA('A', 2, 'T2', DONA('A')), INICIA('A', 3, 'T3', DONA('S1'))]);
+  const bin = mkdtempSync(join(tmpdir(), 'stop-ps-'));
+  const log = join(bin, 'ps.log');
+  const real = execFileSync('which', ['ps'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'ps'), `#!/bin/sh\necho x >> '${log}'\nexec ${real} "$@"\n`, { mode: 0o755 });
+  writeFileSync(log, '');
+  stop(raiz, {}, { env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(readFileSync(log, 'utf8').split('\n').filter(Boolean).length, 1);
+});

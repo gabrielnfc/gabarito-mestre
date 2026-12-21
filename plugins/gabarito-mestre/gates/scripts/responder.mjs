@@ -10,6 +10,7 @@
  *   stdin ausente, não JSON ou não objeto ... block
  *   `command_name` diferente do comando ..... sai 0 calado, sem efeito
  *   `agent_id` presente (subagent) ........... block
+ *   sessão de vaga sem posse (a cópia) ...... block (GM-27 T3, REQ-SEG-1: `podeTrabalhar`; sem token nada muda)
  *   `command_args` não texto, vazio ou acima de 2000 caracteres ... block (o teto vale antes de qualquer regex)
  *   id `herdar:<hex>` ........................ block: a herança não é respondida por este comando (nunca aceita)
  *   args = `<id> <n>` (separadores: espaço, tab, quebra de linha; as pontas são aparadas, então "3:4  2\n" = "3:4 2") ⇒ resposta por botão
@@ -41,7 +42,6 @@ import * as diario from '../dist/diario.js';
 import { ID_PERGUNTA_RE } from '../dist/formas.js';
 import { adiamentoValido, impressaoDoLote, loteRecomendadas, perguntasAbertas, respostaValida } from '../dist/perguntas.js';
 import { lerX, pedidoDeClear, rotuloAdiamentoClear } from '../dist/pouso.js';
-import { medicaoDoPouso } from './loop.mjs';
 import { idDaBranch, trilhaDe } from '../dist/trilha.js';
 
 /** Falha com código: o despachante a devolve como `{ok:false, erro, ...}` e rc 1. */
@@ -60,6 +60,14 @@ const OPCAO_RE = /^[1-9][0-9]{0,8}$/;
 const SPEC_MAX = 4 * 1024 * 1024;
 
 const bloquear = (reason, prefixo = 'Resposta recusada') => ({ decision: 'block', reason: `${prefixo}: ${reason}` });
+
+/** GM-27 T3 (REQ-SEG-1): sessão de vaga sem posse (a cópia) não grava. Sem token `true`, sem tocar o disco; com token, `vaga.js` que não carrega ou que lança nega. */
+async function podeTrabalharNaVaga() {
+  const t = process.env.GABARITO_VAGA_TOKEN;
+  if (typeof t !== 'string' || t.trim() === '') return true;
+  try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
+}
+const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
 const ehObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 const ausente = (e) => e?.code === 'ENOENT' || e?.code === 'ENOTDIR';
@@ -228,7 +236,8 @@ function gravar(raiz, dir, sessao, tipo, dados) {
  * /clear em curso desta sessão (`pedidoDeClear` com a leitura própria de `medicaoDoPouso`, a mesma de `loop.mjs proxima`; rótulo com o contexto medido,
  * que a volta em +10 p.p. lê). Grava `{pergunta, rotulo}` (a forma própria do adiamento, formas.ts: sem `opcao`) e relê. `{ok, ...}` ou Falha.
  */
-function adiar(raiz, ctxHook, sessao, id) {
+async function adiar(raiz, ctxHook, sessao, id) {
+  const { medicaoDoPouso } = await import('./loop.mjs'); // depois da posse: loop.mjs puxa vaga.js, que pode faltar
   const x = lerX(process.env.GABARITO_POUSO_X).x;
   const medicao = medicaoDoPouso(raiz, ctxHook.sessao, x);
   const achadas = [];
@@ -283,6 +292,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     if (!ehObj(o)) return bloquear('stdin do hook não é um objeto JSON; nada foi gravado');
     if (o.command_name !== COMANDO) return null;
     if (Object.hasOwn(o, 'agent_id')) return bloquear('pedido de subagent (agent_id presente): só o dono responde, digitando o comando; nada foi gravado');
+    if (!(await podeTrabalharNaVaga())) return bloquear(SEM_POSSE);
     const args = o.command_args;
     if (typeof args !== 'string') return bloquear(`argumento ${JSON.stringify(args ?? null)} inválido (uso: /${COMANDO} <pergunta> <n>); nada foi gravado`);
     if (args.length > ARGS_MAX) return bloquear(`argumento com ${args.length} caracteres, acima do limite de ${ARGS_MAX}; nada foi gravado`);
@@ -299,7 +309,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       let raiz;
       try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
       const ctxHook = { sessao: sessaoStdin, cwd };
-      return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
+      return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
     if (/^herdar:/.test(id)) return bloquear('perguntas de herança não são respondidas por este comando; nada foi gravado');
     if (!ID_PERGUNTA_RE.test(id)) return bloquear(`pergunta ${JSON.stringify(id.slice(0, 60))} fora da forma <sessao>:<seq>; nada foi gravado`);

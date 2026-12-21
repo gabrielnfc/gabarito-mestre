@@ -73,7 +73,8 @@ export function caminhar() {
   mod.contexto('S2', { tokens: 40_000, janela: 200_000, aguardando: true });
   const p4 = proxima('S2').j;
   o.parcial = { arquivo: lerContexto(amb, 'S2.json'), acao: p4.acao, sinais: p4.sinais, itens: p4.acao.itens?.map((i) => i.task) };
-  o.abrirT2 = amb.cli(['abrir', 'T2']).rc;
+  const daS2 = { extra: { CLAUDE_CODE_SESSION_ID: 'S2' } }; // depois do /clear a dona é a S2, em todo comando
+  o.abrirT2 = amb.cli(['abrir', 'T2'], daS2).rc;
   const ini2 = amb.cli(['iniciar', 'T2', 'implementador', '--sessao', 'S2']);
   o.iniciarT2 = { rc: ini2.rc, erro: ini2.j?.erro };
 
@@ -83,7 +84,7 @@ export function caminhar() {
 
   // a task do turno termina: sem task em voo a fronteira volta a existir (o revisor ainda não iniciou)
   amb.commitNaWt('T2', 'src/t2.txt');
-  o.concluirT2 = amb.cli(['concluir', 'T2']).rc;
+  o.concluirT2 = amb.cli(['concluir', 'T2'], daS2).rc;
 
   // 6) limite: 149.999 segue, 150.000 pousa (sem `antes`: a base está em arquivo), `iniciar` recusa sem gravar
   mod.contexto('S2', { percent: 74.9995, tokens: 149_999, janela: 200_000 });
@@ -91,7 +92,7 @@ export function caminhar() {
   o.abaixo = { acao: abaixo.acao, x: abaixo.sinais.x, itens: abaixo.acao.itens?.map((i) => `${i.task}:${i.papel}`) };
   mod.contexto('S2', { percent: 75, tokens: 150_000, janela: 200_000 });
   o.noLimite = proxima('S2').j.acao;
-  o.abrirT3 = amb.cli(['abrir', 'T3']).rc;
+  o.abrirT3 = amb.cli(['abrir', 'T3'], daS2).rc;
   const antesDoIniciar = { diario: bytesDoDiario(amb), branches: amb.branches().join(',') };
   const ini3 = amb.cli(['iniciar', 'T3', 'implementador', '--sessao', 'S2']);
   o.iniciarT3 = { rc: ini3.rc, erro: ini3.j?.erro, intacto: JSON.stringify(bytesDoDiario(amb)) === JSON.stringify(antesDoIniciar.diario) && amb.branches().join(',') === antesDoIniciar.branches };

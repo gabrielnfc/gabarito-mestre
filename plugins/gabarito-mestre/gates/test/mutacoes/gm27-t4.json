@@ -1,0 +1,114 @@
+[
+ {
+  "nome": "T4a_aceita_ate_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "textoLinhaNovo(o, 'ref', 200), quando(o, 'ate'),",
+  "para": "textoLinhaNovo(o, 'ref', 200), campo(o, 'ate') === undefined ? null : quando(o, 'ate'),",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4b_aceita_renovacao_3",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "renovacao >= 0 && renovacao <= 2 ?",
+  "para": "renovacao >= 0 && renovacao <= 3 ?",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c_pausa_declarada_com_origem_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/origem.ts",
+  "de": "if (ORQUESTRADOR_GM31.has(tipo)) return ORQUESTRADOR;",
+  "para": "if (tipo === 'pausa.declarada') return VOCE;\n  if (ORQUESTRADOR_GM31.has(tipo)) return ORQUESTRADOR;",
+  "teste": "node --experimental-strip-types --test test/origem.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d_espera_encerrada_conta_como_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas'",
+  "para": "'pausa.declarada', 'mutacoes.gravadas'",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4e_pid_nulo_sem_inicio_nulo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "(pid === null) === (inicio === null) ? null :",
+  "para": "true ? null :",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4f_decisao_com_qualquer_renovacao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "renovacao !== 2 ? 'campo `decisao` só com `renovacao` 2' :",
+  "para": "false ? 'campo `decisao` só com `renovacao` 2' :",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4g_config_aceita_caminho",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "CONFIG_DONO_RE: RegExp = /^[0-9a-f]{12}$/;",
+  "para": "CONFIG_DONO_RE: RegExp = /^.+$/;",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4h_acrescentadas_acima_do_total",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "acrescentadas > total ?",
+  "para": "false ?",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4i_assumida_sem_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "taskObrigatoria(o), donoDaTask(o), exigirEnum(o, 'prova', PROVAS_ASSUNCAO)",
+  "para": "taskObrigatoria(o), exigirEnum(o, 'prova', PROVAS_ASSUNCAO)",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4j_iniciada_ignora_o_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "campo(o, 'dono') === undefined ? null : donoDaTask(o),",
+  "para": "null,",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4k_recurso_limpo_conta_como_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'mutacao.medida', 'recurso.limpo'];",
+  "para": "'mutacao.medida'];",
+  "teste": "node --experimental-strip-types --test test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4l_medida_com_origem_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/origem.ts",
+  "de": "  'mutacao.medida',\n]);",
+  "para": "]);",
+  "teste": "node --experimental-strip-types --test test/origem.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4m_taskplano_sem_recursos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/tipos.ts",
+  "de": "aceite?: string[]; recursos?: string[] };",
+  "para": "aceite?: string[] };",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4n_mutacao_medida_resultado_livre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "exigirEnum(o, 'resultado', RESULTADOS_MUTACAO)",
+  "para": "null",
+  "teste": "node --experimental-strip-types --test test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

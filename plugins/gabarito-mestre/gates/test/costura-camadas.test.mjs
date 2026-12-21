@@ -492,6 +492,16 @@ test('camadas-concordam-no-subcomando: para cada subcomando novo de `fila`, `vag
     }
   }
   assert.equal(vistos, 16, 'os 8 subcomandos, com a flag antes e depois');
+  // GM-27 T1 (REQ-SEG-1): a lista fechada do papel vale para TODO comando do CLI, não só as 3 famílias da GM-31: o que o CLI tem e não é consulta, a guarda nega
+  const negaOuLe = (command) => {
+    const r = rodar(repo, 'Bash', { command }, { agent_id: 'sub1' });
+    return r.decisao === 'deny' && /registro da conversa só pelo orquestrador|fora da lista do papel/.test(r.motivo);
+  };
+  for (const cmd of Object.keys(ESPEC_DO_CLI)) {
+    const consulta = cmd === 'aprendizados';
+    assert.equal(negaOuLe(`node scripts/loop.mjs ${cmd}`), !consulta, `${cmd}: ${consulta ? 'consulta segue' : 'a guarda nega a subagent'}`);
+  }
+  assert.equal(negaOuLe('node scripts/loop.mjs aprendizados --exportar'), true, 'aprendizados --exportar regrava o arquivo: negado');
 });
 
 // ═══ O item do dono: onde aparece e o que o texto diz (T13 r1, MAJOR) ════════════════════════════════════════════════════════════
@@ -532,4 +542,217 @@ test('fila-item-do-dono-onde-aparece: pelo `loop.mjs` real, a dúvida (custo e t
   const sec = log.slice(log.indexOf('## [2.7.2]'), log.indexOf('## [', log.indexOf('## [2.7.2]') + 5));
   assert.equal(sec.split(FRASE_CHANGELOG_ONDE).length - 1, 1, 'o CHANGELOG diz onde aparece o item do dono');
   assert.doesNotMatch(sec, /Item do dono vai ao `lote`|vai ao `lote`/, 'o CHANGELOG não põe a dúvida do dono no lote');
+});
+
+// ═══ A dona da task: proxima, Stop, ponte do mod e painel leem a mesma dona no mesmo diário (GM-27 T19, REQ-DNO-1, REQ-DNO-2; P9 da T8) ═══════════════════
+
+const PLANO_DUAS = { entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: [], arquivos: ['src/t2.txt'] }] };
+const PLANO_UMA = { entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }] };
+const dirDaEntrega = (cen) => join(cen.repo, '.harness', 'entregas', 'GM-10');
+/** A dona de uma task: o processo `claude-*` de verdade (pid e início como o `ps` os lê), com a sessão dele. */
+const donaDe = (proc, sessao) => ({ sessao, pid: proc.pid, inicio: V.inicioDoProcesso(proc.pid), config: '0123456789ab' });
+/** Semeia o diário com eventos de 2026-11-09 (velhos: o painel só aponta a trava longa, 30 min, depois deles); cada evento é de quem o grava de verdade (o orquestrador, sessão `loop`). */
+function semearDiario(cen, plano, lista) {
+  writeFileSync(join(dirDaEntrega(cen), 'plano.json'), JSON.stringify(plano));
+  lista.forEach(([tipo, dados], i) => {
+    const r = diario.append(dirDaEntrega(cen), 'loop', { ts: new Date(Date.UTC(2026, 10, 9, 12, 0, i + 1)).toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados });
+    assert.ok(r.ok, `semear ${tipo}: ${JSON.stringify(r)}`);
+  });
+}
+const SINAIS_DO_MOD = { slots: 1, percent: null, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: true };
+/** As quatro camadas, cada uma um programa real, todas filhas do processo `S` (a conversa que pergunta) e com a MESMA sessão. */
+async function quatroCamadas(cen, S, sessao, plano, vivos = 0) {
+  const env = cen.env();
+  const proxima = json((await S.exec({ args: [LOOP, 'proxima', '--sessao', sessao, '--vivos', String(vivos)], cwd: cen.repo, env })).out);
+  const stopR = await S.exec({ args: [STOP], cwd: cen.repo, env, input: JSON.stringify({ session_id: sessao, cwd: cen.repo, background_tasks: [] }) });
+  const stop = json(stopR.out) ?? {};
+  const ponte = json((await S.exec({ args: ['--input-type=module', '-e', codigoPonte(URL_DIARIO)], cwd: cen.repo, env, input: JSON.stringify({ op: 'donos', dir: dirDaEntrega(cen), cwd: cen.repo, sessao }) })).out);
+  const painelJ = json((await S.exec({ args: [PAINEL, 'estado', '--sessao', sessao], cwd: cen.repo, env })).out);
+  assert.equal(ponte?.ok, true, `ponte: ${JSON.stringify(ponte)}`);
+  const ord = nucleo.ordenar(diario.ler(dirDaEntrega(cen)));
+  // a ação que o mod tira da MESMA leitura da ponte: o núcleo com `donos` e a hora, como o `proxima` o chama
+  const doMod = nucleo.proximaAcao(plano, ord.eventos, { ...SINAIS_DO_MOD, vivos, donos: ponte.donos, agora: new Date().toISOString() });
+  return {
+    proxima: proxima.acao, stop: { ...stop, texto: `${stop.reason ?? ''}\n${stop.systemMessage ?? ''}` }, donos: ponte.donos, mod: doMod,
+    painel: { parado: JSON.stringify(painelJ?.estado ?? {}).includes('parado há'), parar: painelJ?.estado?.parar ?? null, ok: painelJ?.ok },
+  };
+}
+const forma = (a) => ({ tipo: a.tipo, ...(a.motivo === undefined ? {} : { motivo: a.motivo }), ...(a.task === undefined ? {} : { task: a.task }) });
+
+test('camadas-concordam-na-dona: no mesmo diário, `proxima`, Stop, a ponte do mod e o painel dão a mesma dona e a mesma ação, para cada situação da dona, com 2 processos reais e cada um recebendo a dona da sua task', async () => {
+  const casos = [
+    {
+      nome: 'misto: T1 de A (viva) e T2 minha, sem agente vivo', plano: PLANO_DUAS, quem: 'B', sessao: 'sB',
+      diario: ({ A, B }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }], ['task.iniciada', { task: 'T2', papel: 'implementador', dono: donaDe(B, 'sB') }]],
+      donos: { T1: 'viva', T2: 'minha' }, acao: { tipo: 'retomar', task: 'T2' }, parado: false,
+      stop: (s) => { assert.equal(s.decision, undefined, 'a retomada é do mod, no fim do turno: o Stop só avisa'); assert.match(s.systemMessage, /T2/); assert.doesNotMatch(s.texto, /T1/, 'a T1 de A não entra no que o Stop diz a B'); },
+    },
+    {
+      nome: 'misto na outra ordem: T1 minha e T2 de A (viva), sem agente vivo', plano: PLANO_DUAS, quem: 'B', sessao: 'sB',
+      diario: ({ A, B }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(B, 'sB') }], ['task.iniciada', { task: 'T2', papel: 'implementador', dono: donaDe(A, 'sA') }]],
+      donos: { T1: 'minha', T2: 'viva' }, acao: { tipo: 'retomar', task: 'T1' }, parado: false,
+      stop: (s) => { assert.equal(s.decision, undefined); assert.match(s.systemMessage, /T1/); assert.doesNotMatch(s.texto, /T2/); },
+    },
+    {
+      nome: 'depois do /clear: a mesma conversa em outro sessionId, com o agente vivo', plano: PLANO_UMA, quem: 'B', sessao: 'sNova', vivos: 1,
+      diario: ({ B }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(B, 'sAntes') }]],
+      donos: { T1: 'minha_de_antes' }, acao: { tipo: 'continuar', task: 'T1' }, parado: false,
+      stop: (s) => { assert.equal(s.decision, undefined, 'o Stop não conta o agente vivo (a ação dele é a retomada, do mod)'); assert.match(s.systemMessage, /T1/); },
+    },
+    {
+      nome: 'só alheia: T1 de A viva', plano: PLANO_UMA, quem: 'B', sessao: 'sB',
+      diario: ({ A }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }]],
+      donos: { T1: 'viva' }, acao: { tipo: 'esperar', motivo: 'dono_vivo' }, parado: false,
+      stop: (s) => { assert.equal(s.decision, undefined, 'o Stop de quem não é a dona nunca bloqueia'); assert.match(s.systemMessage, /a dona dela é outra sessão viva; este Stop só avisa/); },
+    },
+    {
+      nome: 'sem dono no evento (a 2.7.2)', plano: PLANO_UMA, quem: 'B', sessao: 'sB',
+      diario: () => [['task.iniciada', { task: 'T1', papel: 'implementador' }]],
+      donos: { T1: 'sem_dono' }, acao: { tipo: 'assumir', task: 'T1' }, parado: false,
+      stop: (s) => { assert.equal(s.decision, 'block'); assert.match(s.reason, /a task T1 está em voo e o evento dela não traz dona; assuma-a com `loop\.mjs assumir T1`/); },
+    },
+    {
+      nome: 'dona morta', plano: PLANO_UMA, quem: 'B', sessao: 'sB', matarA: true,
+      diario: ({ A }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }]],
+      donos: { T1: 'morta' }, acao: { tipo: 'retomar', task: 'T1' }, parado: false,
+      stop: (s) => { assert.equal(s.decision, undefined, 'a retomada é do mod, no fim do turno: o Stop só avisa'); assert.match(s.texto, /T1/); },
+    },
+    {
+      nome: 'órfã com a retomada gasta, vista pela própria dona', plano: PLANO_UMA, quem: 'A', sessao: 'sA',
+      diario: ({ A }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }]],
+      donos: { T1: 'minha' }, acao: { tipo: 'parar', motivo: 'nao_conseguiu', task: 'T1' }, parado: true,
+      stop: (s) => { assert.match(s.texto, /nao_conseguiu/); },
+    },
+    {
+      nome: 'órfã com a retomada gasta, vista por outra sessão viva', plano: PLANO_UMA, quem: 'B', sessao: 'sB',
+      diario: ({ A }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }]],
+      donos: { T1: 'viva' }, acao: { tipo: 'esperar', motivo: 'dono_vivo' }, parado: false,
+      stop: (s) => { assert.equal(s.decision, undefined); assert.match(s.systemMessage, /a dona dela é outra sessão viva/); },
+    },
+  ];
+  for (const c of casos) {
+    await caso(async (cen) => {
+      const A = cen.claude('claude-a');
+      const B = cen.claude('claude-b');
+      semearDiario(cen, c.plano, c.diario({ A, B }));
+      if (c.matarA) { process.kill(A.pid, 'SIGKILL'); await A.saiu; }
+      const r = await quatroCamadas(cen, c.quem === 'A' ? A : B, c.sessao, c.plano, c.vivos ?? 0);
+      assert.deepEqual(r.donos, c.donos, `${c.nome}: a ponte do mod lê a dona de cada task`);
+      assert.deepEqual(forma(r.proxima), c.acao, `${c.nome}: o proxima`);
+      assert.deepEqual(forma(r.mod), c.acao, `${c.nome}: o núcleo com as donas da ponte (o que o mod faz) dá a ação do proxima`);
+      c.stop(r.stop);
+      assert.equal(r.painel.ok, true, `${c.nome}: o painel responde`);
+      assert.equal(r.painel.parado, c.parado, `${c.nome}: o painel só mostra trava longa quando o proxima manda parar (${JSON.stringify(r.painel.parar)})`);
+      assert.equal(r.painel.parado, r.proxima.tipo === 'parar', `${c.nome}: painel e proxima concordam em parar`);
+    });
+  }
+});
+
+// ═══ O comando: o que a skill ensina, o que o CLI aceita e o que a guarda deixa cada papel rodar concordam (GM-27 T19, REQ-SEG-1; P9 da T1) ═══════════════════
+
+const textoDaSkill = () => ['SKILL.md', 'fila-e-vaga.md'].map((n) => readFileSync(join(PLUGIN, 'skills', 'gabarito-loop', n), 'utf8')).join('\n');
+const PAPEIS_DA_COSTURA = {
+  implementador: { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-implementador' },
+  revisor: { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-revisor' },
+  spike: { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-spike' },
+  sombra: { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-sombra' },
+};
+const DENY_DA_LISTA = /fora da lista do papel|registro da conversa|só pelo orquestrador/;
+
+test('camadas-concordam-no-comando: todo comando do `loop.mjs` que a skill ensina existe no CLI e passa na guarda do orquestrador; a subagent só passam as consultas da lista, e o que passa o CLI aceita (rc 0, ou `nao_implementado` rc 1 do módulo vazio da 2.8.0)', () => {
+  const texto = textoDaSkill();
+  const ensinados = new Map();
+  for (const m of texto.matchAll(/loop\.mjs"? ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?/g)) ensinados.set(m[1], new Set([...(ensinados.get(m[1]) ?? []), m[2] ?? '']));
+  for (const c of ['proxima', 'iniciar', 'assumir', 'reabrir', 'pousar', 'decidido', 'bloqueio', 'aprendizado', 'fila', 'liberar']) assert.ok(ensinados.has(c), `a leitura do texto não achou \`loop.mjs ${c}\`: ${[...ensinados.keys()]}`);
+  const repo = montar({ branch: 'feat/GM-99-x' });
+  for (const [cmd, subs] of ensinados) {
+    // `anotar` é despachado antes do ESPEC (`loop.mjs:2540`): o CLI o conhece mesmo assim, e o comando desconhecido é a recusa `uso` de outra mensagem
+    if (!Object.hasOwn(ESPEC_DO_CLI, cmd)) {
+      const r = spawnSync(process.execPath, [LOOP, cmd], { cwd: repo, encoding: 'utf8' });
+      assert.doesNotMatch(r.stdout, /comando desconhecido/, `a skill ensina \`loop.mjs ${cmd}\`, que o CLI não tem`);
+    }
+    // o comando ensinado com TODOS os subcomandos que o CLI tem (a skill cita `fila listar` e manda `resolver` pelo item): a guarda decide cada um
+    const cabe = [...(ESPEC_DO_CLI[cmd]?.subs ?? [])];
+    for (const sub of cabe.length > 0 ? cabe : ['']) {
+      const comando = `node scripts/loop.mjs ${cmd}${sub === '' ? '' : ` ${sub}`}`;
+      const orq = rodar(repo, 'Bash', { command: comando });
+      assert.doesNotMatch(orq.motivo, DENY_DA_LISTA, `${comando}: o orquestrador roda o que a skill ensina`);
+      assert.notEqual(orq.decisao, 'deny', `${comando}: ${orq.motivo.slice(0, 120)}`);
+      const permitido = cmd === 'aprendizados' || (['fila', 'vaga'].includes(cmd) && sub === 'listar');
+      for (const [papel, extra] of Object.entries(PAPEIS_DA_COSTURA)) {
+        const r = rodar(repo, 'Bash', { command: comando }, { ...extra, cwd: repo });
+        if (permitido) assert.notEqual(r.decisao, 'deny', `${comando} [${papel}]: consulta da lista: ${r.motivo.slice(0, 120)}`);
+        else {
+          // `mutar` é do revisor e `mutacoes` do implementador na própria worktree: nenhum deles roda de fora dela; o resto, de ninguém
+          const dele = (cmd === 'mutar' && papel === 'revisor');
+          if (!dele) { assert.equal(r.decisao, 'deny', `${comando} [${papel}] deveria ser negado`); assert.match(r.motivo, DENY_DA_LISTA, `${comando} [${papel}]`); }
+        }
+      }
+    }
+  }
+  // o que a guarda libera ao papel o CLI conhece: leitura aceita, e `mutar`/`mutacoes` respondem o módulo vazio, sem gravar
+  const estado = mkdtempSync(join(tmpdir(), 'gm27-t19c-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gm27-t19d-')));
+  const env = { ...process.env, PATH: `${FAKE_BIN}:${process.env.PATH}`, GABARITO_ESTADO_DIR: estado, FAKE_CLAUDE_DIR: mkdtempSync(join(tmpdir(), 'gm27-t19f-')), HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  delete env.GABARITO_VAGA_TOKEN;
+  delete env.GABARITO_VAGA;
+  const cli = (args, cwd = dir) => {
+    const r = spawnSync(process.execPath, [LOOP, ...args], { cwd, encoding: 'utf8', env });
+    let j = null;
+    try { j = JSON.parse(r.stdout.trim().split('\n').at(-1)); } catch { /* fica null */ }
+    return { rc: r.status, j };
+  };
+  for (const args of [['aprendizados'], ['fila', 'listar'], ['vaga', 'listar']]) {
+    const r = cli(args, repo);
+    assert.notEqual(r.j?.erro, 'uso', `${args.join(' ')}: a leitura que a guarda libera é uma forma que o CLI aceita`);
+    // `aprendizados` lê a árvore e responde; `fila listar` e `vaga listar` sem plano nem vaga dizem o que falta (rc 1), nunca `uso` (rc 2)
+    assert.ok(args[0] === 'aprendizados' ? r.rc === 0 : [0, 1].includes(r.rc), `${args.join(' ')}: ${JSON.stringify(r.j)}`);
+  }
+  for (const args of [['mutar', 'T1', 'nome'], ['mutacoes', 'T1', '--de', 'x.json']]) {
+    const r = cli(args);
+    assert.deepEqual([r.rc, r.j?.erro], [1, 'nao_implementado'], `${args.join(' ')}: a guarda libera o comando e o módulo vazio responde`);
+  }
+  assert.deepEqual(readdirSync(dir), [], 'nada foi gravado no diretório');
+  // os dois que a guarda libera por papel: o papel de fora não passa, e o prefixo `gabarito-mestre:` é o que concede
+  const mut = (papel) => rodar(repo, 'Bash', { command: 'node scripts/loop.mjs mutar T1 nome' }, { ...papel, cwd: repo }).decisao;
+  assert.notEqual(mut(PAPEIS_DA_COSTURA.revisor), 'deny', 'o revisor roda `mutar`');
+  for (const p of ['implementador', 'spike', 'sombra']) assert.equal(mut(PAPEIS_DA_COSTURA[p]), 'deny', `${p} não roda \`mutar\``);
+  assert.equal(mut({ agent_id: 'a1', agent_type: 'gabarito-revisor' }), 'deny', 'sem o prefixo do plugin o papel não vale');
+  // `mutacoes` é do implementador, só de dentro da worktree da própria task
+  const wt = join(repo, '.harness', 'worktrees', 'T1');
+  mkdirSync(wt, { recursive: true });
+  const mutacoes = (papel, cwd, task = 'T1') => rodar(repo, 'Bash', { command: `node scripts/loop.mjs mutacoes ${task} --de x.json` }, { ...papel, cwd }).decisao;
+  assert.notEqual(mutacoes(PAPEIS_DA_COSTURA.implementador, wt), 'deny', 'o implementador roda `mutacoes` na worktree da task');
+  assert.equal(mutacoes(PAPEIS_DA_COSTURA.implementador, repo), 'deny', 'e não de fora da worktree');
+  assert.equal(mutacoes(PAPEIS_DA_COSTURA.implementador, wt, 'T2'), 'deny', 'nem de outra task');
+  for (const p of ['revisor', 'spike', 'sombra']) assert.equal(mutacoes(PAPEIS_DA_COSTURA[p], wt), 'deny', `${p} não roda \`mutacoes\``);
+});
+
+// ═══ Os módulos da 2.8.0: o que responde e o que ainda não (GM-27 T19; a 2.8.1 preenche `loop-mutacoes` e `loop-espera`) ═════════════════════════════════
+
+test('modulos-da-2-8-0-preenchidos: `assumir` (loop-dono) e `recurso limpar` (loop-recurso) não respondem nao_implementado; `mutar`, `mutacoes` e `esperar` (módulos vazios da 2.8.1) respondem nao_implementado, rc 1, sem gravar', async () => {
+  const amb = ambiente({ plano: PLANO_UMA });
+  const antes = fotografia(amb.dir);
+  const ids = (args) => amb.cli(args, { extra: { CLAUDE_CODE_SESSION_ID: 'S1' } });
+  // preenchidos: respondem outra coisa (uma recusa do próprio comando), nunca o módulo vazio
+  const assumir = ids(['assumir', 'T1']);
+  assert.notEqual(assumir.j?.erro, 'nao_implementado', `assumir: ${assumir.out}`);
+  assert.ok(assumir.j?.erro !== undefined && assumir.rc === 1, `assumir de task que não está em voo é recusado pelo próprio comando: ${assumir.out}`);
+  const recurso = ids(['recurso', 'limpar', 'banco']);
+  assert.notEqual(recurso.j?.erro, 'nao_implementado', `recurso limpar: ${recurso.out}`);
+  assert.equal(recurso.j?.erro, 'sem_marca', `recurso limpar sem marca: ${recurso.out}`);
+  // vazios: o módulo responde que não existe, rc 1, e nada é lido nem gravado
+  const vazios = [['mutar', 'T1', 'nome'], ['mutacoes', 'T1', '--de', 'x.json'], ['esperar', '--motivo', 'coordenacao', '--ref', 'x', '--ate', '2026-12-21T20:00:00Z'], ['esperar', '--encerrar', 'coordenacao']];
+  for (const args of vazios) {
+    const r = ids(args);
+    assert.deepEqual([r.rc, r.j?.erro], [1, 'nao_implementado'], `${args.join(' ')}: ${r.out}${r.err}`);
+    assert.match(r.j.mensagem, /nada foi lido nem gravado/, args.join(' '));
+  }
+  // o módulo é o que responde, não o despacho: a função de cada um lança o mesmo (a 2.8.1 a troca sem tocar o `loop.mjs`)
+  const deps = { Falha: class extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.rc = rc; } } };
+  for (const [mod, fn] of [['loop-mutacoes', 'mutar'], ['loop-mutacoes', 'mutacoes'], ['loop-espera', 'esperar']]) {
+    const m = await import(pathToFileURL(join(GATES, 'scripts', `${mod}.mjs`)).href);
+    await assert.rejects(() => m[fn](deps, [], {}), (e) => e.erro === 'nao_implementado' && e.rc === 1, `${mod}.${fn}`);
+  }
+  assert.deepEqual(fotografia(amb.dir), antes, 'nenhum dos 6 comandos gravou nada em .harness');
 });

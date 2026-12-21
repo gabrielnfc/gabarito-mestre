@@ -25,11 +25,12 @@ const acaoDe = (amb, sessao = 'S1', o = {}) => {
 };
 const M = 1_000_000;
 /** Roda o comando e exige rc 0, mostrando a saída quando falha. */
-const reprovar = (amb, t) => {
+// GM-27 T33 (muda asserção): o veredito é da dona do revisor; depois do /clear essa conversa é a S2, e `o` a dá ao comando
+const reprovar = (amb, t, o) => {
   const wt = amb.wt(t);
   mkdirSync(join(wt, '.tmp-gabarito'), { recursive: true });
   writeFileSync(join(wt, '.tmp-gabarito', 'review-r1.md'), '- MAJOR a.txt:1 achado\n');
-  const r = ok(amb, ['veredito', t, 'REPROVADO', '1', '0', '1']);
+  const r = ok(amb, ['veredito', t, 'REPROVADO', '1', '0', '1'], o);
   amb.fechar(); // REQ-APR-2: o MAJOR abre pendência de aprendizado, que vence o despacho
   return r;
 };
@@ -295,9 +296,11 @@ describe('REQ-POU-1: conversa suja, base alta e aguardando', () => {
 
   test('base-alta-deixa-revisor-e-correcao: parado por base alta, o revisor e a correção seguem; task nova espera', () => {
     const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }]) });
-    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) ok(amb, a);
+    // a dona é a S1 pelo AMBIENTE (a autoria do evento segue em `loop`); o `proxima` e o `iniciar` depois do /clear são da S2
+    const daS1 = { extra: { CLAUDE_CODE_SESSION_ID: 'S1' } };
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) ok(amb, a, daS1);
     amb.commitNaWt('T1', 'src/t1.txt');
-    ok(amb, ['concluir', 'T1']);
+    ok(amb, ['concluir', 'T1'], daS1);
     baseAltaEm(amb, relogioDe(), [['S1'], ['S2']]);
     gravarContexto(amb, 'S2', { tokens: 140_000, janela: 200_000 });
     gravarBase(amb, 'S2', 140_000, 200_000);
@@ -305,7 +308,7 @@ describe('REQ-POU-1: conversa suja, base alta e aguardando', () => {
     assert.equal(rev.tipo, 'despachar');
     assert.deepEqual(rev.itens.map((i) => `${i.task} ${i.papel}`), ['T1 revisor'], 'a T3 nova ficou de fora');
     ok(amb, ['iniciar', 'T1', 'revisor', '--sessao', 'S2']);
-    reprovar(amb, 'T1');
+    reprovar(amb, 'T1', { extra: { CLAUDE_CODE_SESSION_ID: 'S2' } });
     const cor = acaoDe(amb, 'S2');
     assert.equal(cor.tipo, 'despachar');
     assert.deepEqual(cor.itens.map((i) => `${i.task} ${i.papel}`), ['T1 correcao']);
@@ -356,9 +359,10 @@ describe('REQ-POU-1: iniciar confere o pouso e o limite antes de gravar', () => 
 
   test('iniciar-base-alta-so-barra-implementador: parado por base alta, revisor e correção iniciam; implementador não, e a mensagem diz a saída', () => {
     const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }]) });
-    for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(amb, a);
+    const daS1 = { extra: { CLAUDE_CODE_SESSION_ID: 'S1' } };
+    for (const a of [['abrir', 'T1'], ['abrir', 'T3'], ['iniciar', 'T1', 'implementador']]) ok(amb, a, daS1);
     amb.commitNaWt('T1', 'src/t1.txt');
-    ok(amb, ['concluir', 'T1']);
+    ok(amb, ['concluir', 'T1'], daS1);
     grava(amb, relogioDe(), [['S1', 'contexto.base_alta', { base: 140_000, limite: 150_000, janela: 200_000 }], ['S2', 'contexto.base_alta', { base: 140_000, limite: 150_000, janela: 200_000 }]]);
     gravarContexto(amb, 'S2', { tokens: 140_000, janela: 200_000 });
     gravarBase(amb, 'S2', 140_000, 200_000);
@@ -367,19 +371,22 @@ describe('REQ-POU-1: iniciar confere o pouso e o limite antes de gravar', () => 
     assert.match(barrado.j.mensagem ?? barrado.out, /suba contexto\.teto_janela_pct de 75 para pelo menos 90/);
     assert.match(barrado.j.mensagem, /limpe a conversa/);
     assert.equal(amb.cli(['iniciar', 'T1', 'revisor', '--sessao', 'S2']).rc, 0);
-    reprovar(amb, 'T1');
+    reprovar(amb, 'T1', { extra: { CLAUDE_CODE_SESSION_ID: 'S2' } });
     ok(amb, ['iniciar', 'T1', 'correcao', '--sessao', 'S2']);
   });
 
-  test('iniciar-sem-sessao-avisa: sem --sessao nem CLAUDE_CODE_SESSION_ID vale só o pouso pelo diário, com aviso; com sessão não avisa', () => {
+  test('iniciar-sem-sessao-recusa: sem --sessao nem CLAUDE_CODE_SESSION_ID o iniciar recusa com sessao_ausente e nada é gravado; com sessão, sem aviso de contexto', () => {
     const amb = plano1();
     assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
-    const r = amb.cli(['iniciar', 'T1', 'implementador']);
-    assert.equal(r.rc, 0, r.out + r.err);
-    assert.ok(r.j.aviso.some((a) => /iniciar sem --sessao nem CLAUDE_CODE_SESSION_ID/.test(a)), JSON.stringify(r.j.aviso));
+    const antes = bytesDoDiario(amb);
+    const r = amb.cli(['iniciar', 'T1', 'implementador'], { extra: { CLAUDE_CODE_SESSION_ID: undefined } });
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'sessao_ausente');
+    assert.deepEqual(bytesDoDiario(amb), antes);
     const com = plano1();
     assert.equal(com.cli(['abrir', 'T1']).rc, 0);
     const ok = com.cli(['iniciar', 'T1', 'implementador', '--sessao', 'S1']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
     assert.equal((ok.j.aviso ?? []).some((a) => /iniciar sem --sessao/.test(a)), false);
   });
 
@@ -445,7 +452,7 @@ describe('REQ-POU-1: o comando decidido', () => {
   test('decidido-sem-sessao-recusa: sem flag e sem ambiente (ou ambiente fora da forma) ⇒ sessao_ausente, nada gravado', () => {
     const amb = plano1();
     const antes = bytesDoDiario(amb);
-    const r = amb.cli(['decidido', '--nada']);
+    const r = amb.cli(['decidido', '--nada'], { extra: { CLAUDE_CODE_SESSION_ID: undefined } });
     assert.equal(r.rc, 1);
     assert.equal(r.j.erro, 'sessao_ausente');
     assert.equal(amb.cli(['decidido', '--nada'], { extra: { CLAUDE_CODE_SESSION_ID: 'com espaço' } }).j.erro, 'sessao_ausente');
@@ -603,7 +610,7 @@ describe('r1 MAJOR 2: pousar em conversa suja exige o decidido antes', () => {
     assert.equal(baixa.cli(['pousar', '--sessao', 'S1']).j?.erro, 'decidido_pendente', 'a regra é a do `exigeDecidida` (a mesma do proxima): a conversa suja perde o que decidiu em qualquer altura');
     const semSessao = plano1();
     gravarContexto(semSessao, 'S1', { tokens: 400_000, janela: M });
-    assert.equal(semSessao.cli(['pousar']).rc, 0, 'sem sessão não há como saber se a conversa é suja');
+    assert.equal(semSessao.cli(['pousar'], { extra: { CLAUDE_CODE_SESSION_ID: undefined } }).rc, 0, 'sem sessão não há como saber se a conversa é suja');
     const semLeitura = plano1();
     assert.equal(semLeitura.cli(['pousar', '--sessao', 'S9']).rc, 0);
     const nada = plano1();

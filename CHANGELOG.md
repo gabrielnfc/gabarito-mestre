@@ -3,6 +3,43 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.8.0] — 2026-12-21
+
+Confiar (GM-27, recorte de 21/12): o subagent só roda o que a lista do papel permite, cada task em voo tem uma dona e só ela mexe nela, e o gate devolve limpo o recurso que a mutação suja. A pausa e a espera pelo CLI, o `mutar` e o `mutacoes` e o resto da lista chegam na 2.8.1.
+
+### Muda
+
+- **Guarda por papel** (REQ-SEG-1): subagent só roda dos scripts de estado o que a lista do papel diz (consultas como `loop.mjs aprendizados`, `fila listar` e `vaga listar`); comando vazio, nome desconhecido, `$` ou glob nega. Citar o comando em `git commit -m "<texto>"`, em `ls <caminho>` ou em `grep`/`rg` já não nega por engano. Flag antes do subcomando (`vercel --scope t promote x`, `gh -R o/r pr merge 1`) tem o mesmo veredito que sem a flag, e `git remote -v` e `get-url` são leitura.
+- **Posse nos comandos do dono** (REQ-SEG-1): `responder`, `comando-dono`, `aprovar-spec`, `emenda-dono` e `liberar-teto` recusam a cópia da conversa (sessão sem a posse da vaga); o diário não muda.
+- **Ref de origem** (REQ-SEG-2): `loop.mjs refs preparar` cria só a ref de origem que falta e nunca move uma que existe. O cartão da sessão, o doctor e o `abrir` avisam quando ela falta, com o comando.
+- **Dona da task** (REQ-DNO-1, REQ-DNO-2): `iniciar` grava em `task.iniciada` a dona (`dono`: sessão, `pid`, início e os 12 primeiros dígitos do sha256 da pasta de config, nunca o caminho). `proxima`, o Stop, o mod e o painel leem a mesma dona pela mesma regra: a sessão que não é a dona (um `claude -p` auxiliar no mesmo clone) só avisa, não reabre, não para e não grava; a dona segue pelo `continuar` depois do `/clear`. `loop.mjs assumir <task>` troca a dona quando ela morreu ou o evento não a traz, com a prova no diário (`task.assumida`).
+- **Recurso restaurado pelo gate** (REQ-GAT-1): `gates.restaurar` (arquivo, recurso, comando, conferir) e, na mutação, `recurso` e `restaurar`; o gate restaura o recurso depois de cada mutação e confere. Se não restaurar, marca o recurso como sujo na pasta de estado, e `loop.mjs recurso limpar <nome>` tira a marca depois da conferência. A mutação só se aplica com o teste basal verde.
+- **Skill `gabarito-loop`**: ensina `continuar` e `assumir` e a saída de cada recusa do `assumir` (`fila-e-vaga.md`); sem saída, espere a dona ou peça ao dono.
+
+### Para quem já usa
+
+- `task.iniciada` antiga, sem `dono`, passa a pedir `assumir <task>`: o `proxima` e o Stop o pedem, o mod não reabre nem para por ela, e o painel a conta como em voo, sem trava. Rode `assumir` na sessão que vai seguir a task.
+- `iniciar` pede a sessão (`--sessao` ou `CLAUDE_CODE_SESSION_ID`); sem ela recusa `sessao_ausente` e nada é gravado. Passe a sessão em todo comando.
+- Subagent perde comandos: o que não está na lista do papel é negado. Quem precisava do `loop.mjs` de dentro do agente passa a fazê-lo pelo orquestrador.
+- `continuar` dá 1 `block` no Stop e nunca conta para o `loop.parar`; `assumir` conta.
+- `gates.restaurar`, `recurso` e `restaurar` são chaves novas e opcionais: sem elas o gate é o de antes.
+
+### Volta
+
+- Voltar à 2.7.3 só sem task em voo e sem recurso sujo: a 2.7.3 não conhece `assumir`, não lê a marca de sujo e ignora `gates.restaurar`, `recurso` e `restaurar` (o banco volta a ficar mutante: tire as mutações de banco antes de voltar). Os tipos novos de evento são ignorados com aviso e o `dono` de `task.iniciada` também; o estado por task do diário novo é o mesmo sem eles.
+
+### Limites declarados
+
+- A 2.8.1 traz o resto da lista: pausa, espera declarada, `mutar`, `mutacoes`, recursos da task no `integrar` e a saída para dona ilegível. Na 2.8.0, task em voo com dona sem processo legível só sai pela própria dona: volte à sessão dela (`--resume`) ou peça ao dono.
+- O `/clear` automático do mod falha em 2 casos medidos (agente `waiting` contado como vivo, e a conta de tentativas que soma pousos que já limparam): está no backlog (MAJOR GM-27, pouso). Nesses casos peça o `/clear` à mão.
+- Evita acidente, não ataque do mesmo usuário. Nome de script montado por variável ou glob segue sem ser visto pela guarda.
+- Desktop não foi medido (MA-5): sem processo legível a dona conta como viva e só o mesmo `sessionId` a reconhece. Um `pid` legível que mude com a sessão viva daria falsa prova de morte; não medido.
+- Entre tasks, sem nada em voo, o Stop de uma sessão auxiliar ainda conta.
+- `assumir` sobre evento sem `dono` recusa quando há `claude` vivo de conta desconhecida, mesmo em outro projeto.
+- Projetos nascidos do mesmo modelo ou fork têm o mesmo commit raiz: se também derem o mesmo nome ao recurso, dividem a marca de sujo.
+- O nome do script é casado pelo arquivo: um `loop.mjs` do próprio projeto também é negado a subagent quando seguido de subcomando. `claude --bg --resume` sem o `--settings` da vaga continua parecendo sessão comum.
+- Restauro e conferência são comandos do projeto: o gate confere o código de saída e a repetição, não o conteúdo do banco. A trava de recurso entre gates simultâneos não é desta versão.
+
 ## [2.7.3] — 2026-12-20
 
 Painel mais rápido com a máquina ocupada.

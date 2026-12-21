@@ -1,0 +1,74 @@
+[
+ {
+  "nome": "T35a_trava_sem_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: 1,",
+  "para": "...SINAIS_NEUTROS, slots: 1,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trava-longa-\" test/painel.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35a_dist_trava_sem_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: 1,",
+  "para": "...SINAIS_NEUTROS, slots: 1,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trava-longa-|painel-leitura-falha\" test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35a_dist_costura_trava_sem_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: 1,",
+  "para": "...SINAIS_NEUTROS, slots: 1,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-igual-ao-proxima\" test/painel-costura.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35b_acao_sem_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: Math.max(",
+  "para": "...SINAIS_NEUTROS, slots: Math.max(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-igual-ao-proxima\" test/painel.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35b_dist_acao_sem_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: Math.max(",
+  "para": "...SINAIS_NEUTROS, slots: Math.max(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-igual-ao-proxima\" test/painel-costura.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35c_falha_vira_minha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "map((t) => [t.id, 'viva']))",
+  "para": "map((t) => [t.id, 'minha']))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-leitura-falha-sem-trava\" test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35d_entrada_sem_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "      ...(donos === undefined ? {} : { donos }),\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trava-longa-\" test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35e_sem_a_hora",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "{ donos: entrada.donos, ...(typeof entrada.agoraMs === 'number' && Number.isFinite(entrada.agoraMs) ? { agora: new Date(entrada.agoraMs).toISOString() } : {}) }",
+  "para": "{ donos: entrada.donos }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-igual-ao-proxima\" test/painel.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T35f_aviso_da_tabela_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "for (const a of lida.aviso ?? []) avisos.push(`dona da task: ${a}`);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-leitura-falha-sem-trava\" test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

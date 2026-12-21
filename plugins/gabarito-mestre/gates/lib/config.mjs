@@ -85,11 +85,17 @@ function paraGuarda(raw, { zerarPermitidos }) {
   return { config: { ambientes, permitidos }, branchPadrao };
 }
 
+/** GM-27 T6: o git não leu as refs (falhou, travou ou não há git). Nunca vira "ref ausente": quem lê diz "não conferido". */
+export const MOTIVO_ORIGIN_REFS_NAO_LIDAS = 'git não leu refs/remotes/origin/HEAD';
+/** GM-27 T6: a ref existe e o git não leu o arquivo dela (listagem ou blob falhou ou travou). Nunca vira "harness.config.json ausente". */
+export const MOTIVO_ORIGIN_CONFIG_NAO_LIDA = 'git não leu harness.config.json de origin/HEAD';
+
 /**
- * `harness.config.json` de `refs/remotes/origin/HEAD` parseado, ou `raw: null` com o `motivo` — duas chamadas de git: (1) objeto da ref por casamento
- * exato; (2) blob pelo SHA. Fonte única da resolução de `REF_ORIGIN` (D2): `lerGuarda` e `lerConfigOrigin` passam por aqui, nenhuma lê a ref por conta
+ * `harness.config.json` de `refs/remotes/origin/HEAD` parseado, ou `raw: null` com o `motivo` — 2 chamadas de git no sucesso: (1) objeto da ref por casamento
+ * exato; (2) blob pelo SHA; só se (2) falhar, (3) listagem do arquivo na árvore (ausência real = listagem sem o nome; nada lê o texto de erro do git). Fonte única da resolução de `REF_ORIGIN` (D2): `lerGuarda` e `lerConfigOrigin` passam por aqui, nenhuma lê a ref por conta
  * própria. Nunca lança. `raw` é o que o JSON for (objeto ou array): quem chama decide o que aceita.
- */
+ * GM-27 T6: git que falha ou trava tem motivo próprio (`MOTIVO_ORIGIN_*_NAO_LID*`), separado de ref ausente, de arquivo ausente na ref e de JSON inválido;
+ * `invalida` segue `false` nesse caso. */
 function lerRawOrigin(raiz) {
   // raiz que não é caminho: nunca cai no cwd do processo (o repo de quem roda não é o repo consultado)
   if (typeof raiz !== 'string') return { raw: null, invalida: false, motivo: 'sem refs/remotes/origin/HEAD' };
@@ -102,13 +108,20 @@ function lerRawOrigin(raiz) {
     if (linhas.length !== 1 || nome !== REF_ORIGIN || !/^[0-9a-f]{40,64}$/.test(objeto ?? '')) return { raw: null, invalida: false, motivo: 'sem refs/remotes/origin/HEAD' };
     sha = objeto;
   } catch {
-    return { raw: null, invalida: false, motivo: 'sem refs/remotes/origin/HEAD' };
+    return { raw: null, invalida: false, motivo: MOTIVO_ORIGIN_REFS_NAO_LIDAS };
   }
   let blob;
   try {
     blob = gitSeguro(['show', `${sha}:harness.config.json`], raiz);
   } catch {
-    return { raw: null, invalida: false, motivo: 'harness.config.json ausente em origin/HEAD' };
+    // só depois da falha do show: separa arquivo ausente (listagem sem o nome; nada lê o texto de erro do git) de leitura que falhou. No sucesso: 2 chamadas, como na base.
+    try {
+      const nomes = gitSeguro(['ls-tree', '-z', '--name-only', sha, '--', 'harness.config.json'], raiz).split('\0');
+      if (!nomes.includes('harness.config.json')) return { raw: null, invalida: false, motivo: 'harness.config.json ausente em origin/HEAD' };
+    } catch {
+      /* listagem também falhou: cai no motivo de leitura não feita */
+    }
+    return { raw: null, invalida: false, motivo: MOTIVO_ORIGIN_CONFIG_NAO_LIDA };
   }
   try {
     const raw = JSON.parse(blob);

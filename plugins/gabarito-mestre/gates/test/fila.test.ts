@@ -537,6 +537,24 @@ test('retomar-vai-em-junto: despachar (sem implementador se suspender, vazia vir
   assert.deepEqual(comFila({ tipo: 'concluir' }, fila, false), { tipo: 'resolver', itens: fila, junto: null });
 });
 
+test('continuar-e-assumir-vao-em-junto: com item na fila, continuar e assumir seguem em `junto` como retomar; as esperas novas e o resto não (GM-27 T36, REQ-DNO-1)', () => {
+  const fila = [itemFila()];
+  for (const suspender of [false, true]) {
+    const continuar: AcaoLoop = { tipo: 'continuar', task: 'T3', ponteiro: '.harness/worktrees/T3' };
+    assert.deepEqual(comFila(continuar, fila, suspender), { tipo: 'resolver', itens: fila, junto: continuar }, `continuar, suspender=${suspender}`);
+    const assumir: AcaoLoop = { tipo: 'assumir', task: 'T3' };
+    assert.deepEqual(comFila(assumir, fila, suspender), { tipo: 'resolver', itens: fila, junto: assumir }, `assumir, suspender=${suspender}`);
+  }
+  // a esperar das duas esperas novas não é ação para fazer junto
+  for (const motivo of ['dono_vivo', 'espera_declarada']) {
+    assert.deepEqual(comFila({ tipo: 'esperar', motivo }, fila, false), { tipo: 'resolver', itens: fila, junto: null }, `esperar ${motivo}`);
+  }
+  // sem item do orquestrador a base segue intacta
+  const continuar: AcaoLoop = { tipo: 'continuar', task: 'T3', ponteiro: 'p' };
+  assert.deepEqual(comFila(continuar, [], false), continuar);
+  assert.deepEqual(comFila({ tipo: 'assumir', task: 'T3' }, [], false), { tipo: 'assumir', task: 'T3' });
+});
+
 // ── progresso ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('linhas-de-progresso-conta-fechamento: fila.resolvida, recategorização e a decisão ou resposta que fecha uma duvida.aberta', () => {

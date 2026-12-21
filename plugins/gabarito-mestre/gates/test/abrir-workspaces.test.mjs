@@ -9,6 +9,16 @@ import { ambiente, g } from './_loop-cli-helpers.mjs';
 import { repoComGit, SCRIPT as DOCTOR } from './_doctor-helpers.mjs';
 import { workspacesForaDaWorktree } from '../scripts/harness-doctor.mjs';
 
+/**
+ * GM-27 T5 (REQ-SEG-2): `abrir` avisa quando falta a ref de origem. Estes testes provam o aviso de workspace e a ausência de aviso, então o ambiente nasce com a ref
+ * (apontando para o commit base, que tem o `harness.config.json`), e o aviso novo não entra na conta; o aviso da ref tem teste próprio em `loop-refs.test.mjs`.
+ */
+const comOrigem = (amb) => {
+  g(amb.dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  g(amb.dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+  return amb;
+};
+
 const pacote = (dir, workspaces) => {
   mkdirSync(join(dir, 'packages', 'contracts'), { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'raiz', private: true, workspaces }));
@@ -26,7 +36,7 @@ function comWorkspaces(dir, workspaces = ['packages/*']) {
 
 describe('REQ-WKT-1: abrir avisa pacote de workspace que resolve fora da worktree', () => {
   test('abrir-avisa-workspace-fora: aviso com o nome do pacote e o caminho; a worktree segue sem node_modules', () => {
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     comWorkspaces(amb.dir);
     const r = amb.cli(['abrir', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
@@ -38,10 +48,10 @@ describe('REQ-WKT-1: abrir avisa pacote de workspace que resolve fora da worktre
   });
 
   test('abrir-avisa-workspace-fora: `workspaces` em forma de objeto ({packages}) também avisa; pacote que não resolve em lugar nenhum não avisa', () => {
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     comWorkspaces(amb.dir, { packages: ['packages/contracts'] });
     assert.equal(amb.cli(['abrir', 'T1']).j.aviso?.length, 1);
-    const sem = ambiente();
+    const sem = comOrigem(ambiente());
     pacote(sem.dir, ['packages/*']); // sem node_modules: não resolve, não é "fora"
     const r = sem.cli(['abrir', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
@@ -49,7 +59,7 @@ describe('REQ-WKT-1: abrir avisa pacote de workspace que resolve fora da worktre
   });
 
   test('a checagem nunca lança: package.json ilegível ou workspaces torto ⇒ lista vazia', () => {
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     writeFileSync(join(amb.dir, 'package.json'), '{ não é json');
     assert.deepEqual(workspacesForaDaWorktree(amb.dir), []);
     writeFileSync(join(amb.dir, 'package.json'), JSON.stringify({ workspaces: 7 }));
@@ -57,7 +67,7 @@ describe('REQ-WKT-1: abrir avisa pacote de workspace que resolve fora da worktre
   });
 
   test('abrir-sem-workspaces-igual (regressão): repo sem workspaces não ganha a chave aviso', () => {
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     const r = amb.cli(['abrir', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.deepEqual(Object.keys(r.j).sort(), ['banco', 'base', 'branch', 'env', 'ok', 'task', 'tmpdir', 'worktree']);
@@ -75,7 +85,7 @@ function comNodeModulesNaWorktree(dir) {
 
 describe('REQ-WKT-1: o outro lado do critério "fora" (resolve DENTRO da worktree não avisa)', () => {
   test('worktree com node_modules próprio: abrir sem aviso e item do doctor sem achado', () => {
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     comNodeModulesNaWorktree(amb.dir);
     const r = amb.cli(['abrir', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
@@ -88,7 +98,7 @@ describe('REQ-WKT-1: o outro lado do critério "fora" (resolve DENTRO da worktre
   });
 
   test('realpath: worktree acessada por um caminho com symlink, resolvendo dentro dela ⇒ sem aviso', () => {
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     comNodeModulesNaWorktree(amb.dir);
     assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
     const atalho = join(amb.dir, 'atalho-wt');
@@ -103,7 +113,7 @@ describe('REQ-WKT-1: doctor, item workspaces-na-worktree', () => {
   const doItem = (j) => j.resultados.find((r) => r.id === 'workspaces-na-worktree');
 
   test('doctor-workspaces-na-worktree: worktree com pacote resolvendo fora ⇒ aviso que nomeia a worktree e o pacote', () => {
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     comWorkspaces(amb.dir);
     assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
     const j = rodar(amb.dir);
@@ -116,7 +126,7 @@ describe('REQ-WKT-1: doctor, item workspaces-na-worktree', () => {
     const j = rodar(repoComGit({ 'AGENTS.md': '# a\n' }));
     assert.equal(doItem(j).found, true);
     assert.ok(!j.avisos.some((x) => x.startsWith('workspaces-na-worktree')));
-    const amb = ambiente();
+    const amb = comOrigem(ambiente());
     comWorkspaces(amb.dir); // workspaces mas nenhuma worktree aberta
     assert.equal(doItem(rodar(amb.dir)).found, true);
   });

@@ -19,7 +19,7 @@ import { pedidoDeClear } from './pouso.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
                                                        
 import { estadoDe, estadosPorTask, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.js';
-                                            
+                                                          
 import { formaInvalida } from './formas.js';
 import { comProjetoAcima, renderBlocos, renderEsquadrao } from './painel-esquadrao.js';
 import { historicoDe } from './painel-texto.js';
@@ -1122,6 +1122,11 @@ function projetarLegado(plano       , eventos                 , entrada         
                            
                                                                                                                                                                         
                                   
+     
+                                                                                                                                                                               
+                                                                                                         
+     
+                                       
                                                                                                                                                 
                              
                            
@@ -1172,6 +1177,20 @@ export function filaDoPainel(fila         , depende               , abertas     
   } catch { return null; }
 }
 
+/**
+ * GM-27 T35 (REQ-DNO-1, REQ-DNO-2): os sinais da dona que o painel passa ao núcleo, como o `proxima`, o Stop e o mod: `donos` e a hora (`agora`, ISO a partir do relógio da entrada).
+ * Sem `donos` na entrada não há sinal nenhum (nem a hora): o núcleo age como antes da 2.8.0.
+ */
+export function sinaisDaDonaDoPainel(entrada                                                            )                                                           {
+  if (entrada.donos === undefined) return {};
+  return { donos: entrada.donos, ...(typeof entrada.agoraMs === 'number' && Number.isFinite(entrada.agoraMs) ? { agora: new Date(entrada.agoraMs).toISOString() } : {}) };
+}
+
+/** GM-27 T35: a ação do loop que o painel vê (a regra de `acaoDespachavel`, a mesma do `proxima`), com a dona de cada task em voo. */
+export function acaoDoLoopDoPainel(plano       , ord          , entrada             , pousoPendente         )           {
+  return acaoDespachavel(plano, ord, { ...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: Math.max(1, plano.tasks.length), podePousar: true, pousoPendente }, entrada.leiturasOutras, []);
+}
+
 /** GM-15 T19 (REQ-AUT-2 c): `parar` há mais que isto é trava longa (o mesmo limite do hook Stop, `stop-loop.mjs` `TRAVA_LONGA_MS`). */
 export const TRAVA_LONGA_MS = 30 * 60_000;
 
@@ -1181,7 +1200,7 @@ export const TRAVA_LONGA_MS = 30 * 60_000;
  * Início = o último evento de progresso (`TIPOS_DE_PROGRESSO`) ou o 1º `loop.parar` da sequência vigente, o mais novo: o mod regrava o `loop.parar` a cada
  * evento e o relógio não recomeça por isso. Puro; `null` até `TRAVA_LONGA_MS` inclusive.
  */
-function travaLonga(plano       , c         , entrada               , ocupado         , pousoPedido         )                                                                       {
+function travaLonga(plano       , c         , entrada             , ocupado         , pousoPedido         )                                                                       {
   const { ord } = c;
   if (ocupado || pousoPedido || entrada.pausado === true || ord === null || !c.valido || plano.tasks.length === 0) return null;
   let motivo                     = null;
@@ -1189,7 +1208,7 @@ function travaLonga(plano       , c         , entrada               , ocupado   
   if (c.parar !== null) motivo = c.parar.motivo;
   else {
     let a                                ;
-    try { a = proximaAcao(plano, ord, { ...SINAIS_NEUTROS, slots: 1, podePousar: true }); } catch { return null; }
+    try { a = proximaAcao(plano, ord, { ...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: 1, podePousar: true }); } catch { return null; }
     if (a.tipo !== 'parar') return null;
     motivo = ehMotivo(a.motivo) ? a.motivo : null;
     task = typeof a.task === 'string' && plano.tasks.some((t) => t.id === a.task) ? a.task : null;
@@ -1328,7 +1347,7 @@ function projetarNovo(plano              , eventos                 , entrada    
   if (comLoop && ord !== null) {
     try {
       // emenda 9: a task segurada por `serial_com` não é a próxima (`acaoDespachavel`, a mesma regra do `proxima` e do Stop)
-      acaoLoop = acaoDespachavel(p, ord, { ...SINAIS_NEUTROS, slots: Math.max(1, p.tasks.length), podePousar: true, pousoPendente: clear.pendente }, entrada.leiturasOutras, []);
+      acaoLoop = acaoDoLoopDoPainel(p, ord, entrada, clear.pendente);
     } catch { acaoLoop = null; }
   }
   const med = entrada.medicaoPouso;
