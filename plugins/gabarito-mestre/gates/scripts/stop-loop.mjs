@@ -840,7 +840,10 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   }
   const { anterior, causa: causaContador } = lerContador(caminho, entrega);
   const causa = [marcador.causa, causaContador].filter((c) => c !== null).join('; ') || null;
-  const stops = anterior !== null && anterior.linhas === linhas ? anterior.stops + 1 : 0;
+  // GM-27 T9 r1 (REQ-DNO-2): `continuar` (a dona é esta sessão, a task segue na worktree sem evento até concluir) leva 1 `block` e depois aviso, mas nunca conta para `loop.parar`:
+  // parar por `sem_progresso` quem está trabalhando seria parada falsa. O `assumir` segue contando (a saída de quando o assumir recusa).
+  const contaParaParar = acao.tipo !== 'continuar';
+  const stops = anterior !== null && anterior.linhas === linhas ? anterior.stops + (contaParaParar ? 1 : 0) : 0;
   // REQ-STP-2 (S1): 1 `block` por (ação, nº de eventos de progresso); depois, aviso. Dúvida aberta: aviso. O contador anda nos dois caminhos.
   const mesmaContagem = anterior !== null && anterior.linhas === linhas;
   const decisao = dst.mod.stopPodeBloquear(acao, {

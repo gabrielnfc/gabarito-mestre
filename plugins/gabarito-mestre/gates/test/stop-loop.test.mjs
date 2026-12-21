@@ -3216,6 +3216,50 @@ test('stop-executor-orquestrador-nao-para: task do executor orquestrador, retoma
   avisa(stop(morta), /nao_conseguiu/);
 });
 
+test('stop-continuar-nunca-conta-para-parar: 8 Stops de quem executa a task do orquestrador (dona esta sessão): 1 block, depois só aviso; o contador não avança e nenhum loop.parar é gravado', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', [INICIA('s', 1, 'T1', DONA('S1'), { executor: 'orquestrador', motivo: 'a guarda barrou' }), ev('s', 2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), INICIA('s', 3, 'T1', DONA('S1'), { executor: 'orquestrador', motivo: 'a guarda barrou' })]);
+  bloqueia(stop(raiz), /T1/);
+  const base = contador(raiz).stops;
+  for (let i = 0; i < 7; i += 1) {
+    const r = stop(raiz);
+    avisa(r, /a ação já foi pedida/);
+    assert.doesNotMatch(r.json.systemMessage, /parou|sem_progresso/);
+    assert.equal(contador(raiz).stops, base, 'o contador não avança com `continuar`');
+  }
+  assert.equal(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').length, 0);
+});
+
+test('stop-assumir-segue-contando: task em voo sem dono: `assumir` leva 1 block e, sem progresso, o 4º Stop grava loop.parar (a saída de quando o assumir recusa)', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', [INICIA('s', 1, 'T1', undefined)]);
+  bloqueia(stop(raiz), /assumir/);
+  for (let i = 0; i < 2; i += 1) avisa(stop(raiz), /a ação já foi pedida/);
+  avisa(stop(raiz), /parou.*sem_progresso/);
+  assert.deepEqual(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar').map((e) => [e.dados.motivo, e.dados.stops]), [['sem_progresso', 3]]);
+});
+
+test('stop-dona-ilegivel-avisa-sem-decidir: situacoesDasDonas que lança: o Stop avisa a causa, não bloqueia e não grava nada', () => {
+  const copia = mkdtempSync(join(tmpdir(), 'stop-dona-'));
+  for (const n of ['dist', 'lib', 'scripts', 'package.json']) cpSync(join(GATES, n), join(copia, 'gates', n), { recursive: true });
+  cpSync(join(GATES, '..', 'mod'), join(copia, 'mod'), { recursive: true, filter: (f) => !/[/\\](test|node_modules)$/.test(f) });
+  const dono = join(copia, 'gates', 'scripts', 'loop-dono.mjs');
+  const fonte = readFileSync(dono, 'utf8');
+  const assinatura = /export function situacoesDasDonas\(([^)]*)\)\s*\{/;
+  assert.match(fonte, assinatura);
+  writeFileSync(dono, fonte.replace(assinatura, (m) => `${m} throw Object.assign(new Error('donas quebradas'), { code: 'DONA_QUEBRADA' });`));
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 's', [INICIA('s', 1, 'T1', DONA('S1'))]);
+  semeiaEstado(raiz);
+  const antes = foto(raiz);
+  const r = stop(raiz, {}, { script: join(copia, 'gates', 'scripts', 'stop-loop.mjs') });
+  avisa(r, /a dona das tasks em voo não pôde ser lida \(DONA_QUEBRADA\); nada decidido/);
+  assert.deepEqual(foto(raiz), antes, 'nada é gravado');
+});
+
 test('stop-ps-travado-responde-no-prazo: o ps que não responde: o Stop sai bem antes dos 5 s do hook, a dona com processo conta como viva e o aviso diz que a tabela não foi lida', () => {
   const raiz = repo();
   plano(raiz);

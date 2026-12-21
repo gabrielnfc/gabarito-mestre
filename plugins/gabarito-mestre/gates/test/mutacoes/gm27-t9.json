@@ -70,5 +70,21 @@
   "para": "dona = loopDono.situacoesDasDonas({ plano, eventos, sessao: sessaoAtual ?? undefined, env: process.env, tabela: undefined }); loopDono.situacoesDasDonas({ plano, eventos, sessao: sessaoAtual ?? undefined, env: process.env });",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-um-ps\" test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9j_continuar_volta_ao_contador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const contaParaParar = acao.tipo !== 'continuar';",
+  "para": "const contaParaParar = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-continuar-nunca-conta-para-parar\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9k_dona_ilegivel_vira_vazia_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "    return aviso(`Loop: a dona das tasks em voo não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`);",
+  "para": "    dona = { donos: {}, leituras: {}, aviso: [] };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-dona-ilegivel-avisa-sem-decidir\" test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
