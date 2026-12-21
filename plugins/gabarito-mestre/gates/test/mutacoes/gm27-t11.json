@@ -294,5 +294,61 @@
   "para": "[A-Za-z0-9/][A-Za-z0-9._:/-]{0,63}",
   "teste": "node --experimental-strip-types --test test/lib.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ai_viva_nao_restaura",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "r = await rodar(m.nome, m.teste, cwd);",
+  "para": "r = await rodar(m.nome, m.teste, cwd); if (r.rc === 0) restaurar = undefined;",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11aj_ignora_retorno_de_retirarMarca",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "if (retirarMarca(arqMarca(dir, projeto, recurso), l.impressao)) return { ok: true, restaurado: true };",
+  "para": "retirarMarca(arqMarca(dir, projeto, recurso), l.impressao); return { ok: true, restaurado: true };",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ak_rc_3_vira_1",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "process.exit(3);",
+  "para": "process.exit(1);",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11al_pulo_de_recurso_sujo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "if (sessao?.sujo) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11am_marca_mudou_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+  "de": "if (impressao(arq) !== l.impressao) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11an_vaga_ausente_derruba_o_import",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "} catch { /* fica o motivo acima */ }",
+  "para": "} catch (e) { throw e; }",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11ao_sem_volta_na_marca_trocada",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "for (let volta = 0; volta < VOLTAS_DA_MARCA; volta++) {",
+  "para": "for (let volta = 0; volta < 1; volta++) {",
+  "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

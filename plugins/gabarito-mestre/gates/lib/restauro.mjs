@@ -20,6 +20,7 @@ import { RECURSO_RE } from './suites.mjs';
 export const PRAZO_RESTAURO_S = 600;
 export { RECURSO_RE };
 const SHA_RE = /^[0-9a-f]{64}$/;
+const VOLTAS_DA_MARCA = 3; // quantas vezes `prepararRecurso` relê a marca trocada durante o restauro
 
 let vaga = null;
 let erroVaga = 'dist/vaga.js ausente; rode node gates/scripts/build.mjs';
@@ -250,18 +251,24 @@ export const apontaLimpar = (recurso) => `depois de conferir o recurso à mão: 
 
 /**
  * Confere a marca do recurso ANTES de medir. Sem marca: `{ ok: true }`. Marca de gate vivo que não é este: lança `recursoEmUso` (não restaura, não tira, não mede).
- * Marca de gate morto, ou deixada por este mesmo processo numa chamada anterior: restaura e, conferido, tira (só se ainda é a que foi lida).
+ * Marca de gate morto, ou deixada por este mesmo processo numa chamada anterior: restaura e, conferido, tira (só se ainda é a que foi lida). Se outro gate trocou a marca durante
+ * o restauro, relê e decide de novo (viva: `recursoEmUso`; morta: restaura de novo), até 3 voltas. O comando de restauro roda pela foto, sem trava: a trava é do REQ-PAR-2 (spec:229).
  * Marca ilegível, restauro que falha ou arquivo original sumido: `{ ok: false, motivo }` (REPROVADO, a marca fica, 0 mutações).
  */
 export async function prepararRecurso({ recurso, projeto, dir, eu, raizAtual, rodar, prazoS = PRAZO_RESTAURO_S }) {
-  const l = lerMarca(dir, projeto, recurso);
-  if (l.estado === 'ausente') return { ok: true };
-  if (l.estado === 'ilegivel') return { ok: false, motivo: `a marca do recurso ${recurso} está ilegível e conta como suja; ${apontaLimpar(recurso)}` };
-  if (donoDaMarca(l.marca, eu) === 'vivo') throw recursoEmUso(recurso, l.marca.pid);
-  const r = await restaurarDaMarca({ marca: l.marca, raizAtual, rodar, prazoS });
-  if (!r.ok) return { ok: false, motivo: `${r.motivo}${r.sumido ? `; ${apontaLimpar(recurso)}` : ''}` };
-  retirarMarca(arqMarca(dir, projeto, recurso), l.impressao);
-  return { ok: true, restaurado: true };
+  let restaurado = false;
+  for (let volta = 0; volta < VOLTAS_DA_MARCA; volta++) {
+    const l = lerMarca(dir, projeto, recurso);
+    if (l.estado === 'ausente') return restaurado ? { ok: true, restaurado: true } : { ok: true };
+    if (l.estado === 'ilegivel') return { ok: false, motivo: `a marca do recurso ${recurso} está ilegível e conta como suja; ${apontaLimpar(recurso)}` };
+    if (donoDaMarca(l.marca, eu) === 'vivo') throw recursoEmUso(recurso, l.marca.pid);
+    const r = await restaurarDaMarca({ marca: l.marca, raizAtual, rodar, prazoS });
+    if (!r.ok) return { ok: false, motivo: `${r.motivo}${r.sumido ? `; ${apontaLimpar(recurso)}` : ''}` };
+    restaurado = true;
+    // `false` = outro gate trocou a marca durante o restauro (tomou o recurso): quem deu alguém como morto relê e decide de novo, nunca segue com a marca viva dele
+    if (retirarMarca(arqMarca(dir, projeto, recurso), l.impressao)) return { ok: true, restaurado: true };
+  }
+  return { ok: false, motivo: `o recurso ${recurso} está disputado: a marca mudou ${VOLTAS_DA_MARCA} vezes seguidas durante o restauro` };
 }
 
 /**

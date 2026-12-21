@@ -2,13 +2,14 @@
 // Nenhum teste toca a pasta de estado real: `GABARITO_ESTADO_DIR` aponta para uma pasta temporária em cada caso.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync, statSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { aplicarMutacao, avaliar, rodarShell } from '../scripts/gate-task.mjs';
-import { abrirMarca, arqMarca, euMesmo, impressao, projetoDe, retirarMarca, PRAZO_RESTAURO_S } from '../lib/restauro.mjs';
+import { abrirMarca, arqMarca, euMesmo, impressao, prepararRecurso, projetoDe, retirarMarca, PRAZO_RESTAURO_S } from '../lib/restauro.mjs';
 import { criarExclusivo, lerProcesso } from '../dist/vaga.js';
 import { contexto, integrarComGate } from '../scripts/loop.mjs';
 import { ambiente, planoDe } from './_loop-cli-helpers.mjs';
@@ -873,5 +874,226 @@ describe('recurso limpar (CLI real)', () => {
     } finally {
       chmodSync(c.a.pasta(), 0o700);
     }
+  });
+});
+
+const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
+const url = (rel) => pathToFileURL(join(GATES, rel)).href;
+
+describe('T11 correção r1', () => {
+  test('viva-num-recurso-restaura: mutação VIVA que suja o banco reprova por VIVA e deixa o banco LIMPO, sem marca (aceite 3)', async () => {
+    const a = amb();
+    const viva = `echo teste >> ${a.log}; if grep -q MUT src/a.txt; then echo SUJO > ${a.banco}; fi; true`;
+    const r = await a.gate({ mutacoes: [a.mut({ teste: viva })] });
+    assert.equal(r.reprova, 1, texto(r));
+    assert.match(texto(r), /mutação m1 VIVA/);
+    assert.equal(a.log_().match(/^restauro$/gm)?.length, 1, 'o restauro rodou depois da mutação viva');
+    assert.equal(a.banco_(), 'LIMPO\n');
+    assert.equal(readFileSync(join(a.dir, 'src/a.txt'), 'utf8'), 'ORIG\n');
+    assert.deepEqual(a.marcas(), []);
+  });
+
+  describe('prepararRecurso: retirarMarca falso', () => {
+    const base = (a, dono, extra = {}) => ({ recurso: 'banco', projeto: a.projeto(), dir: a.pasta(), eu: { pid: process.pid, inicio: 'eu' }, raizAtual: a.dir, ...extra, ...(dono ?? {}) });
+    const morta = () => ({ pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024' });
+
+    test('retirar-falso-com-marca-viva-lanca-em-uso: a marca morta trocada por marca viva durante o restauro não é tirada nem seguida', async () => {
+      const a = amb();
+      const dono = processoVivo();
+      const m = gravarMarca(a, morta());
+      let chamadas = 0;
+      const rodar = async (nome, cmd, cwd, o) => {
+        chamadas++;
+        renameSync(m.arq, `${m.arq}.velha`);
+        gravarMarca(a, { pid: dono.pid, inicio: dono.inicio });
+        return rodarShell(nome, cmd, cwd, o);
+      };
+      await assert.rejects(prepararRecurso({ ...base(a), rodar }), (e) => e.codigo === 'recurso_em_uso' && e.pid === dono.pid);
+      assert.equal(chamadas, 1, 'restaurou 1 vez; a marca viva nunca é restaurada');
+      assert.equal(JSON.parse(readFileSync(m.arq, 'utf8')).pid, dono.pid, 'a marca viva fica');
+    });
+
+    test('retirar-falso-com-outra-marca-morta-repete: lê de novo, restaura de novo e só então segue', async () => {
+      const a = amb();
+      const m = gravarMarca(a, morta());
+      let chamadas = 0;
+      const rodar = async (nome, cmd, cwd, o) => {
+        chamadas++;
+        if (chamadas === 1) { renameSync(m.arq, `${m.arq}.velha`); gravarMarca(a, { ...morta(), comando: `echo segunda >> ${a.log}` }); }
+        return rodarShell(nome, cmd, cwd, o);
+      };
+      const r = await prepararRecurso({ ...base(a), rodar });
+      assert.deepEqual(r, { ok: true, restaurado: true });
+      assert.equal(chamadas, 2);
+      assert.match(a.log_(), /segunda/, 'a 2ª marca restaurou com o comando dela');
+      assert.equal(existsSync(m.arq), false, 'a marca só sai depois do segundo restauro');
+    });
+
+    test('retirar-falso-sem-fim-nao-gira: marca nova a cada volta devolve motivo, nunca laço', async () => {
+      const a = amb();
+      const m = gravarMarca(a, morta());
+      let n = 0;
+      const rodar = async (nome, cmd, cwd, o) => { n++; renameSync(m.arq, `${m.arq}.v${n}`); gravarMarca(a, morta()); return rodarShell(nome, cmd, cwd, o); };
+      const r = await prepararRecurso({ ...base(a), rodar });
+      assert.equal(r.ok, false);
+      assert.match(r.motivo, /disputad/);
+      assert.equal(n, 3);
+    });
+  });
+
+  describe('corrida de 2 processos reais na marca MORTA', () => {
+    const filho = (dir) => {
+      const arq = join(dir, 'filho.mjs');
+      writeFileSync(arq, `
+import { prepararRecurso, abrirMarca, euMesmo, retirarMarca, lerMarca } from '${url('lib/restauro.mjs')}';
+import { rodarShell } from '${url('scripts/gate-task.mjs')}';
+import { readFileSync, writeFileSync } from 'node:fs';
+const [papel, pasta, projeto, raiz, saida, atraso, mede, checar] = process.argv.slice(2);
+const eu = euMesmo();
+const res = { papel, pid: process.pid };
+await new Promise((ok) => setTimeout(ok, Number(atraso)));
+try {
+  const a = { recurso: 'banco', projeto, dir: pasta, eu, raizAtual: raiz, rodar: rodarShell };
+  await prepararRecurso(a);
+  // quem volta de prepararRecurso segue para as suítes: com a marca de outro gate vivo no disco isso é o defeito (sem esperar o abrirMarca para pegá-lo)
+  const l = lerMarca(pasta, projeto, 'banco');
+  if (checar === '1' && l.estado === 'ok' && l.marca.pid !== process.pid) throw Object.assign(new Error('seguiu'), { codigo: 'seguiu_com_marca_viva', pid: l.marca.pid });
+  const ab = await abrirMarca({ ...a, dados: { comando: 'true', arquivo: 'src/a.txt', raiz, sha256: '0'.repeat(64) } });
+  if (!ab.ok) res.resultado = 'nao_abriu';
+  else {
+    res.resultado = 'mediu'; res.ini = Date.now();
+    await new Promise((ok) => setTimeout(ok, Number(mede)));
+    res.fim = Date.now();
+    res.marcaDeQuem = lerMarca(pasta, projeto, 'banco').marca?.pid;
+    retirarMarca(ab.arq, ab.impressao);
+  }
+} catch (e) { res.resultado = e.codigo ?? 'erro'; res.pidEmUso = e.pid; res.fim = Date.now(); }
+writeFileSync(saida, JSON.stringify(res));
+`);
+      return arq;
+    };
+    const roda = (a, script, papel, { atraso, mede, restauro, checar }) => new Promise((ok, falha) => {
+      const saida = join(a.t, `saida-${papel}.json`);
+      const p = spawn('node', [script, papel, a.pasta(), a.projeto(), a.dir, saida, String(atraso), String(mede), checar ? '1' : '0'], { stdio: 'ignore', env: { ...process.env, ATRASO_RESTAURO: String(restauro) } });
+      vivos.push(p);
+      p.on('error', falha);
+      p.on('exit', (rc) => (rc === 0 ? ok(JSON.parse(readFileSync(saida, 'utf8'))) : falha(new Error(`filho ${papel} rc ${rc}`))));
+    });
+    const comMorta = () => {
+      const a = amb();
+      gravarMarca(a, { pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024', comando: `sleep "$ATRASO_RESTAURO"; echo restauro >> ${a.log}` });
+      return { a, script: filho(a.t) };
+    };
+
+    test('corrida-marca-morta-o-lento-nao-segue: B leu a marca morta e demora no restauro; A toma a marca e mede; B recebe recurso_em_uso e nunca mede (3 de 3 voltas)', async () => {
+      for (let volta = 1; volta <= 3; volta++) {
+        const { a, script } = comMorta();
+        const [b, aa] = await Promise.all([
+          roda(a, script, 'B', { atraso: 0, mede: 0, restauro: 3, checar: true }),
+          roda(a, script, 'A', { atraso: 1500, mede: 3500, restauro: 0 }),
+        ]);
+        assert.equal(aa.resultado, 'mediu', `volta ${volta}: A mede`);
+        assert.equal(b.resultado, 'recurso_em_uso', `volta ${volta}: B recusa em vez de seguir`);
+        assert.equal(b.pidEmUso, aa.pid, `volta ${volta}: o pid citado é o de A`);
+        assert.equal(b.fim < aa.fim, true, `volta ${volta}: B recebeu a recusa enquanto A ainda media`);
+        assert.equal(aa.marcaDeQuem, aa.pid, `volta ${volta}: a marca de A ficou intacta durante a medição`);
+        assert.equal(a.log_().match(/^restauro$/gm)?.length, 2, `volta ${volta}: os dois leram a marca morta e restauraram (o caminho disputado foi exercido)`);
+        assert.deepEqual(a.marcas(), [], `volta ${volta}: nenhuma marca no fim`);
+      }
+    });
+
+    test('corrida-marca-morta-simultanea-so-um-mede: 2 processos na mesma marca morta, sem folga: exatamente um mede, o outro recusa e as medições não se sobrepõem (3 de 3 voltas)', async () => {
+      for (let volta = 1; volta <= 3; volta++) {
+        const { a, script } = comMorta();
+        const rs = await Promise.all([
+          roda(a, script, 'A', { atraso: 0, mede: 1500, restauro: 0 }),
+          roda(a, script, 'B', { atraso: 0, mede: 1500, restauro: 0 }),
+        ]);
+        const mediram = rs.filter((r) => r.resultado === 'mediu');
+        const recusaram = rs.filter((r) => r.resultado === 'recurso_em_uso');
+        assert.equal(mediram.length, 1, `volta ${volta}: ${JSON.stringify(rs)}`);
+        assert.equal(recusaram.length, 1, `volta ${volta}: ${JSON.stringify(rs)}`);
+        assert.equal(recusaram[0].pidEmUso, mediram[0].pid);
+        assert.equal(mediram[0].marcaDeQuem, mediram[0].pid);
+        assert.deepEqual(a.marcas(), []);
+      }
+    });
+  });
+
+  test('cli-recurso-em-uso-sai-com-rc-3: gate-task.mjs com marca de gate vivo imprime GATE RECURSO_EM_USO, sai com 3 e não cita o clone (R4)', () => {
+    const a = amb();
+    const dono = processoVivo();
+    gravarMarca(a, { pid: dono.pid, inicio: dono.inicio });
+    const mutf = join(a.t, 'mut.json');
+    writeFileSync(mutf, JSON.stringify([a.mut()]));
+    const r = spawnSync('node', [join(GATES, 'scripts/gate-task.mjs'), a.dir, a.base, '--card', 'GM-10', '--suite', conta(), '--mut', mutf], { encoding: 'utf8', env: { ...process.env, GABARITO_ESTADO_DIR: a.estado } });
+    assert.equal(r.status, 3, r.stdout + r.stderr);
+    assert.match(r.stdout, /^GATE RECURSO_EM_USO: recurso_em_uso: .*banco.*pid \d+/m);
+    assert.equal(r.stdout.includes(a.dir), false, 'nunca o caminho do clone');
+    assert.equal(a.log_().includes('restauro'), false);
+  });
+
+  test('mutacao-pula-recurso-sujo: o 1º restauro falha, a 2ª mutação do mesmo recurso nem roda e o aviso diz por quê (R1)', async () => {
+    const a = amb({ comando: 'exit 1' });
+    const r = await a.gate({ mutacoes: [a.mut(), a.mut({ nome: 'm2', para: 'MUT2' })] });
+    assert.match(texto(r), /mutação m2 não rodou: o recurso banco ficou sujo numa mutação anterior deste gate/);
+    assert.equal(a.log_().match(/^teste$/gm)?.length, 2, 'só o basal e a m1 rodaram o teste; a m2 não');
+    assert.equal(a.marcas().length, 1, 'a marca fica para recurso limpar');
+    assert.equal(r.mutacoes, 1);
+  });
+
+  test('sem-vaga-js-o-gate-sem-recurso-segue-e-com-recurso-diz-a-causa: dist/vaga.js ausente no gate e em recurso limpar, por script real (aprendizado 6)', () => {
+    const t = tmp('sem-vaga-');
+    for (const d of ['scripts', 'lib', 'dist']) mkdirSync(join(t, d));
+    for (const f of ['scripts/gate-task.mjs', 'scripts/loop-recurso.mjs']) copyFileSync(join(GATES, f), join(t, f));
+    for (const f of readdirSync(join(GATES, 'lib'))) copyFileSync(join(GATES, 'lib', f), join(t, 'lib', f));
+    for (const f of readdirSync(join(GATES, 'dist'))) if (f !== 'vaga.js' && f.endsWith('.js')) copyFileSync(join(GATES, 'dist', f), join(t, 'dist', f));
+    assert.equal(existsSync(join(t, 'dist/vaga.js')), false);
+    const gate = join(t, 'scripts/gate-task.mjs');
+
+    // sem recurso: o gate roda como sempre
+    const sem = repo();
+    commit(sem.dir, 'src/c.txt', 'c\n');
+    const r1 = spawnSync('node', [gate, sem.dir, sem.base, '--card', 'GM-10', '--suite', conta()], { encoding: 'utf8' });
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    assert.match(r1.stdout, /GATE VERDE/);
+
+    // com recurso: reprova dizendo a causa, nada é mutado
+    const a = amb();
+    const mutf = join(a.t, 'mut.json');
+    writeFileSync(mutf, JSON.stringify([a.mut()]));
+    const r2 = spawnSync('node', [gate, a.dir, a.base, '--card', 'GM-10', '--suite', conta(), '--mut', mutf], { encoding: 'utf8', env: { ...process.env, GABARITO_ESTADO_DIR: a.estado } });
+    assert.equal(r2.status, 1, r2.stdout + r2.stderr);
+    assert.match(r2.stdout, /dist\/vaga\.js ausente/);
+    assert.equal(a.log_().includes('teste'), false, 'nenhuma mutação rodou');
+    assert.equal(readFileSync(join(a.dir, 'src/a.txt'), 'utf8'), 'ORIG\n');
+
+    // recurso limpar: recusa com a causa, nada roda
+    const ent = join(t, 'limpar.mjs');
+    writeFileSync(ent, `
+import { recurso } from '${pathToFileURL(join(t, 'scripts/loop-recurso.mjs')).href}';
+import { execFileSync } from 'node:child_process';
+class Falha extends Error { constructor(erro, msg, extra, rc) { super(msg); this.erro = erro; this.rc = rc; } }
+const deps = { cwd: process.argv[2], env: process.env, Falha, flags: {}, rodar: async (c, args) => { try { return { rc: 0, stdout: execFileSync(c, args, { encoding: 'utf8' }) }; } catch { return { rc: 1, stdout: '' }; } }, contexto: () => { throw new Error('nada deveria rodar'); } };
+try { await recurso(deps, ['limpar', 'banco']); console.log('SEGUIU'); } catch (e) { console.log(JSON.stringify({ erro: e.erro, msg: e.message })); }
+`);
+    const r3 = spawnSync('node', [ent, a.dir], { encoding: 'utf8', env: { ...process.env, GABARITO_ESTADO_DIR: a.estado } });
+    const j = JSON.parse(r3.stdout.trim().split('\n').pop());
+    assert.equal(j.erro, 'estado_ilegivel', r3.stdout + r3.stderr);
+    assert.match(j.msg, /dist\/vaga\.js ausente/);
+  });
+
+  test('limpar-marca-mudou-recusa: a conferência troca a marca; rc 1, marca_mudou, 0 eventos e a marca nova fica (R2)', () => {
+    const t = tmp('limpar-mudou-');
+    const conferir = 'for f in "$GABARITO_ESTADO_DIR"/sujo/*.banco.json; do echo trocada > "$f"; done';
+    const e = ambiente({ config: { gates: { suites: ["echo '# pass 1'"], restaurar: [{ arquivo: 'src/*', recurso: 'banco', comando: 'true', conferir }] }, loop: { slots: 2 } } });
+    const estado = join(t, 'estado');
+    const a = { pasta: () => join(estado, 'sujo'), log: join(t, 'log.txt'), projeto: () => projetoDe(e.dir).projeto, dir: e.dir };
+    const m = gravarMarca(a, { pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024' });
+    const r = e.cli(['recurso', 'limpar', 'banco'], { cwd: e.dir, extra: { GABARITO_ESTADO_DIR: estado } });
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'marca_mudou');
+    assert.equal(e.tipos().includes('recurso.limpo'), false, '0 eventos');
+    assert.equal(readFileSync(m.arq, 'utf8').trim(), 'trocada', 'a marca nova fica');
   });
 });
