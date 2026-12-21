@@ -1,5 +1,5 @@
-/** Nome de recurso (banco, fila, arquivo de estado): a regra única, lida por `lib/restauro.mjs` e pelo `loop-vaga.mjs`. Este arquivo não importa nada: o Stop o carrega. */
-export const RECURSO_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+/** Nome de recurso (banco, fila, arquivo de estado): a regra única do gate e de `loop.mjs recurso limpar`, lida por `lib/restauro.mjs`: começa por letra ou dígito, sem `..`, sem barra nem controle. Este arquivo não importa nada: o Stop o carrega. */
+export const RECURSO_RE = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 /** Devolve { suites, erros }: entrada sem `cmd` string não vazio é erro, não suíte ignorada. */
 // Com --red, o resumo e o rc de partes diferentes de um comando composto se misturam: só comando simples.
