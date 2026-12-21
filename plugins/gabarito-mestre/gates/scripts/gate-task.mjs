@@ -19,7 +19,7 @@
  *   --mut    JSON [{nome, arquivo, de, para, teste, cwd?}]; `teste` roda na raiz da worktree
  *   --suite  comando de suíte; só é verde com rc 0 e ao menos 1 teste contado (`tests N`/`pass N`)
  *   --suite-sem-contagem  comando que não é node --test: verde só com rc 0, marcador relatado
- * Sai 0 verde, 1 reprovado (inclui argumento inválido), 2 uso (sem worktree/base).
+ * Sai 0 verde, 1 reprovado (inclui argumento inválido), 2 uso (sem worktree/base), 3 recurso em uso por outro gate (nem verde nem reprovado).
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, statSync } from 'node:fs';
@@ -29,6 +29,10 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { normalizarSuites } from '../lib/suites.mjs';
+import {
+  PRAZO_RESTAURO_S, RECURSO_RE, abrirMarca, apontaLimpar, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca, rodarRestauro, trocarMarca,
+} from '../lib/restauro.mjs';
+import { createHash } from 'node:crypto';
 
 // Padrões nomeados: a mensagem diz o tipo e a coluna, nunca o valor. Na URL com credencial, `"` não
 // entra nas classes (o `'` é legal na userinfo e continua acusando; emenda 2 da SEG-1): em JSON minificado (uma URL e um e-mail em campos vizinhos) o `:` e o `@` são de campos diferentes.
@@ -110,15 +114,25 @@ export function desviosDaTask(worktree) {
   return { desvios: lido.eventos.filter((e) => e?.tipo === 'desvio' && e.dados?.task === task).map((e) => e.dados) };
 }
 
-/** Roda `cmd` no bash com pipefail; nunca rejeita: falha ao iniciar ou morte por sinal vira rc -1. */
-export function rodarShell(nome, cmd, cwd) {
+/**
+ * Roda `cmd` no bash com pipefail; nunca rejeita: falha ao iniciar ou morte por sinal vira rc -1. Com `{ prazoS }`, o processo e os filhos dele (grupo próprio) morrem
+ * ao fim do prazo e o resultado sai com `prazo: true` e rc -1 (só o restauro e a conferência de recurso usam; as suítes seguem sem prazo, como hoje).
+ */
+export function rodarShell(nome, cmd, cwd, { prazoS } = {}) {
   return new Promise((ok) => {
     const t0 = performance.now();
     let out = '';
     let feito = false;
-    const fim = (rc, sinal) => { if (!feito) { feito = true; ok({ nome, rc, sinal, out, ms: performance.now() - t0 }); } };
+    let relogio = null;
+    const fim = (rc, sinal, prazo = false) => { if (!feito) { feito = true; clearTimeout(relogio); ok({ nome, rc, sinal, out, ms: performance.now() - t0, ...(prazo ? { prazo: true } : {}) }); } };
     // GM-31 T4: o gate pode rodar dentro de uma vaga; a suíte não herda o token (o CLI dos testes recusaria tudo)
-    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, env: semVaga(process.env), stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, env: semVaga(process.env), stdio: ['ignore', 'pipe', 'pipe'], detached: prazoS !== undefined });
+    if (prazoS !== undefined) {
+      relogio = setTimeout(() => {
+        try { process.kill(-p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch { /* já saiu */ } }
+        fim(-1, 'SIGKILL', true);
+      }, prazoS * 1000);
+    }
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { out += d; });
     p.on('error', (e) => { out += `erro ao iniciar: ${e.message}`; fim(-1); });
@@ -214,8 +228,55 @@ async function rodarEmOrdem(suites, exec) {
 export { normalizarSuites };
 
 /**
+ * A ÚNICA função que aplica uma mutação (o gate e `mutar`, T15). `basal` é `{ rc, ms }` do MESMO teste sem mutação; sem ele, ou com rc != 0, ms que não seja número >= 0,
+ * a mutação NÃO é aplicada (`basal_vermelho`) e o arquivo nem é lido. Quatro resultados: `basal_vermelho`, `viva` (rc 0), `nao_provada` (rc != 0 em menos de 25 % do tempo do
+ * basal, ou `minMs`) e `morta` (o resto, a única que conta como prova).
+ * `restaurar` = `{ recurso, comando, conferir?, cwd?, prazoS? }`: no `finally`, regrava o arquivo (bytes originais) e SÓ DEPOIS roda o restauro e a conferência. Falha ao regravar
+ * não roda o comando (bytes diferentes). O restauro volta em `restauro: { feito, ok, motivo? }`, nunca como quinto resultado; teste que lança sobe o erro com `.restauro`.
+ */
+export async function aplicarMutacao({ wt, m, basal, restaurar, rodar = rodarShell, minMs }) {
+  if (basal === null || typeof basal !== 'object' || basal.rc !== 0 || !(typeof basal.ms === 'number' && basal.ms >= 0)) return { resultado: 'basal_vermelho' };
+  const cwd = m.cwd ? resolve(wt, m.cwd) : wt;
+  const alvo = resolve(wt, m.arquivo);
+  const rel = relative(resolve(wt), alvo);
+  if (rel.startsWith('..') || isAbsolute(rel)) throw new Error(`mutação ${m.nome}: arquivo fora da worktree`);
+  const bytes = readFileSync(alvo);
+  const orig = bytes.toString('utf8');
+  const n = m.de ? orig.split(m.de).length - 1 : 0;
+  if (n !== 1 || m.de === m.para) throw new Error(`mutação ${m.nome}: o trecho "de" precisa aparecer 1 vez e "para" precisa alterar o código`);
+  const restauro = { feito: false, ok: true };
+  const desfazer = async () => {
+    try {
+      writeFileSync(alvo, bytes);
+    } catch {
+      Object.assign(restauro, { ok: false, motivo: 'o arquivo original não foi regravado; o restauro não rodou com bytes diferentes' });
+      return;
+    }
+    if (!restaurar) return;
+    restauro.feito = true;
+    const r = await rodarRestauro({ recurso: restaurar.recurso, comando: restaurar.comando, conferir: restaurar.conferir, cwd: restaurar.cwd ?? wt, rodar, prazoS: restaurar.prazoS });
+    Object.assign(restauro, r);
+  };
+  let r;
+  try {
+    writeFileSync(alvo, orig.replace(m.de, () => m.para));
+    r = await rodar(m.nome, m.teste, cwd);
+  } catch (e) {
+    try { e.restauro = restauro; } catch { /* erro congelado */ }
+    throw e;
+  } finally {
+    await desfazer();
+  }
+  const piso = minMs ?? FRACAO_ZERO * basal.ms;
+  const resultado = r.rc === 0 ? 'viva' : r.ms < piso ? 'nao_provada' : 'morta';
+  return { resultado, rc: r.rc, ms: r.ms, restauro };
+}
+
+/**
  * opts: { wt, base, card?, red?: string[], files?: string[], mutacoes?: [],
- *         suites?: (string|{nome,cmd,cwd?,semContagem?,serial?})[], proibidos?: string[] (regex), rodar?: fn }
+ *         suites?: (string|{nome,cmd,cwd?,semContagem?,serial?,recursos?})[], proibidos?: string[] (regex), rodar?: fn,
+ *         recursos?: string[] (da task), env?: ambiente que dá a pasta de estado das marcas, prazoRestauroS?: number }
+ * GM-27 T11: recurso em uso por gate vivo LANÇA `recurso_em_uso` (nem VERDE nem REPROVADO: a task segue aprovada).
  * Devolve { reprova, alertas, relato, suites, testes, mutacoes, semContagem } (os quatro últimos
  * contam o que rodou e provou: VERDE sem nenhum é impossível).
  */
@@ -339,6 +400,41 @@ export async function avaliar(opts) {
   const { suites, erros: errosSuites } = normalizarSuites(opts.suites ?? cfg.gates?.suites ?? [], red.size > 0);
   errosSuites.forEach((e) => falhar(e));
   if (!suites.length && !errosSuites.length) falhar('nenhuma suíte declarada (--suite, --suite-sem-contagem ou gates.suites): nada foi executado');
+
+  // 4c. GM-27 T11 (REQ-GAT-1): recurso restaurado. A config torta reprova com o motivo; recurso declarado pela task ou pela suíte tem a marca conferida ANTES da 1ª suíte
+  // (marca de gate morto: restaura antes de medir; de gate vivo: `recurso_em_uso`, o `avaliar` lança); o citado só na mutação é conferido antes do basal dela.
+  const env = opts.env ?? process.env;
+  const prazoS = opts.prazoRestauroS ?? PRAZO_RESTAURO_S;
+  const { entradas: restaurarCfg, erros: errosRestaurar } = normalizarRestaurar(cfg.gates?.restaurar);
+  errosRestaurar.forEach((e) => falhar(e));
+  if (opts.recursos !== undefined && (!Array.isArray(opts.recursos) || opts.recursos.some((r) => typeof r !== 'string' || !RECURSO_RE.test(r)))) falhar(`recursos da task deve ser uma lista de nomes na forma ${RECURSO_RE}`);
+  let ctxRec;
+  const contextoDoRecurso = () => {
+    if (ctxRec) return ctxRec;
+    const pj = projetoDe(wt);
+    if (pj.erro) return (ctxRec = { erro: `${pj.erro}: ${pj.motivo}` });
+    const pd = pastaDasMarcas(env);
+    if (pd.erro) return (ctxRec = { erro: pd.erro });
+    const eu = euMesmo();
+    if (eu === null) return (ctxRec = { erro: 'não consegui ler o início deste processo para gravar a marca' });
+    return (ctxRec = { projeto: pj.projeto, dir: pd.dir, eu });
+  };
+  const preparados = new Set();
+  const prepararMarca = async (recurso) => {
+    const k = recurso.toLowerCase();
+    if (preparados.has(k)) return true;
+    const c = contextoDoRecurso();
+    if (c.erro) { falhar(`recurso ${recurso}: ${c.erro}`); return false; }
+    const p = await prepararRecurso({ recurso, ...c, raizAtual: resolve(wt), rodar, prazoS });
+    if (!p.ok) { falhar(`recurso ${recurso}: ${p.motivo}`); return false; }
+    if (p.restaurado) ok(`recurso ${recurso} estava sujo e foi restaurado antes de medir`);
+    preparados.add(k);
+    return true;
+  };
+  const declarados = [...new Set([...(Array.isArray(opts.recursos) ? opts.recursos : []), ...suites.flatMap((x) => x.recursos ?? [])].filter((r) => typeof r === 'string' && RECURSO_RE.test(r)))];
+  for (const r of declarados) {
+    if (!(await prepararMarca(r))) return resultado();
+  }
   // GM-15 T34 (emenda 7 r.7, review r1 MAJOR-2): a suíte do mod (`mod-test.sh`, 37 s isolada e >= 120 s ao lado dos gates, medido) roda DEPOIS das demais, nunca junto: a disputa de CPU
   // era o que estourava o teto. GM-21 T5 (REQ-SUI-1): `serial: true` (e o `teste_afetado` do plano) roda sozinha depois das paralelas, na ordem declarada, antes da do mod.
   // As outras seguem em paralelo entre si; o resultado volta na ordem declarada. A medição A4 usa a mesma função.
@@ -377,12 +473,13 @@ export async function avaliar(opts) {
   // 5b. A4: nome em --red só vale se falha na base (medido em worktree detached temporária)
   if (red.size && suites.length) await medirBase({ red, suites, base, git, rodar, ok, falhar, alerta });
 
-  // 6. Mutações declaradas, em série na mesma árvore; restauração em finally
+  // 6. Mutações declaradas, em série na mesma árvore. `aplicarMutacao` regrava o arquivo e roda o restauro no `finally`; o recurso tem marca até a repetição final verde
   const mutacoes = opts.mutacoes ?? [];
   if (opts.mutacoes !== undefined && (!Array.isArray(opts.mutacoes) || !opts.mutacoes.length)) {
     falhar('mutações deve ser uma lista não vazia de objetos {nome, arquivo, de, para, teste}');
   } else if (mutacoes.length) {
     const basal = new Map();
+    const sessoes = new Map();
     for (const m of mutacoes) {
       const bem = m && typeof m === 'object' && ['nome', 'arquivo', 'de', 'para', 'teste'].every((k) => typeof m[k] === 'string')
         && m.nome && m.arquivo && m.de && m.teste.trim();
@@ -393,33 +490,74 @@ export async function avaliar(opts) {
       }
       const cwd = m.cwd ? resolve(wt, m.cwd) : wt;
       const chave = `${cwd}\0${m.teste}`;
+      const alvo = resolve(wt, m.arquivo);
+      const rel = relative(resolve(wt), alvo);
+      // nome do recurso: o da mutação ou o da entrada de gates.restaurar que casa com o arquivo; sem nenhum dos dois e com `restaurar`, reprova ANTES de mutar
+      const rr = errosRestaurar.length ? { erro: 'gates.restaurar está torta (veja a falha acima); nenhuma mutação roda sem o restauro' }
+        : resolverRecurso({ m, entradas: restaurarCfg, arquivo: rel });
+      if (rr.erro) { falhar(`mutação ${m.nome}: ${rr.erro}`); continue; }
+      if (rr.recurso && !(await prepararMarca(rr.recurso))) continue;
       if (!basal.has(chave)) {
         const r0 = await rodar(`${m.nome} sem mutação`, m.teste, cwd);
         basal.set(chave, { rc: r0.rc, ms: r0.ms });
         if (r0.rc !== 0) falhar(`teste da mutação ${m.nome} já falha sem mutação: morte seria falsa`);
       }
       if (basal.get(chave).rc !== 0) continue;
-      const alvo = resolve(wt, m.arquivo);
-      const rel = relative(resolve(wt), alvo);
       if (rel.startsWith('..') || isAbsolute(rel)) { falhar(`mutação ${m.nome}: arquivo fora da worktree (${m.arquivo})`); continue; }
       if (!existsSync(alvo)) { falhar(`mutação ${m.nome}: arquivo não existe (${m.arquivo})`); continue; }
-      const orig = readFileSync(alvo, 'utf8');
+      const origBytes = readFileSync(alvo);
+      const orig = origBytes.toString('utf8');
       const n = m.de ? orig.split(m.de).length - 1 : 0;
       if (n === 0) { falhar(`mutação ${m.nome}: trecho não encontrado`); continue; }
       if (n > 1) { falhar(`mutação ${m.nome}: trecho "de" aparece ${n} vezes em ${m.arquivo}; use um trecho único`); continue; }
       if (m.de === m.para) { falhar(`mutação ${m.nome}: "para" não altera o código`); continue; }
-      let r;
-      try {
-        writeFileSync(alvo, orig.replace(m.de, () => m.para));
-        r = await rodar(m.nome, m.teste, cwd);
-      } finally {
-        writeFileSync(alvo, orig);
+      let sessao;
+      if (rr.recurso) {
+        const k = rr.recurso.toLowerCase();
+        sessao = sessoes.get(k);
+        if (sessao?.sujo) { aviso(`mutação ${m.nome} não rodou: o recurso ${rr.recurso} ficou sujo numa mutação anterior deste gate`); continue; }
+        const c = contextoDoRecurso();
+        const dados = { comando: rr.comando, ...(rr.conferir === undefined ? {} : { conferir: rr.conferir }), arquivo: rel, raiz: resolve(wt), sha256: createHash('sha256').update(origBytes).digest('hex') };
+        if (!sessao) {
+          const a = await abrirMarca({ recurso: rr.recurso, ...c, raizAtual: resolve(wt), rodar, prazoS, dados });
+          if (!a.ok) { falhar(`mutação ${m.nome}: ${a.motivo}`); continue; }
+          sessao = { recurso: rr.recurso, arq: a.arq, impressao: a.impressao, dados, pares: new Map(), sujo: false };
+          sessoes.set(k, sessao);
+        } else if (sessao.dados.arquivo !== rel) {
+          // outro arquivo do mesmo recurso: a marca passa a descrever o que vai ser mutado agora
+          const nova = { projeto: c.projeto, recurso: sessao.recurso, ...dados, pid: c.eu.pid, inicio: c.eu.inicio, em: Date.now() };
+          if (!trocarMarca(sessao.arq, sessao.impressao, nova)) { falhar(`mutação ${m.nome}: a marca do recurso ${rr.recurso} foi trocada por outro gate; nada foi mutado`); continue; }
+          sessao.impressao = impressao(sessao.arq);
+          sessao.dados = dados;
+        }
+        sessao.pares.set(chave, { nome: m.nome, teste: m.teste, cwd });
       }
-      const seg = (r.ms / 1000).toFixed(2);
-      const minMs = opts.minMs ?? FRACAO_ZERO * basal.get(chave).ms;
-      if (r.rc === 0) falhar(`mutação ${m.nome} VIVA (${seg}s)`);
-      else if (r.ms < minMs) alerta(`mutação ${m.nome} falhou em ${seg}s (tempo ~zero): o teste provavelmente não rodou; morte não provada`);
+      const a = await aplicarMutacao({
+        wt, m, basal: basal.get(chave), rodar, minMs: opts.minMs,
+        restaurar: rr.recurso ? { recurso: rr.recurso, comando: rr.comando, conferir: rr.conferir, prazoS } : undefined,
+      });
+      if (a.resultado === 'basal_vermelho') { falhar(`mutação ${m.nome}: o teste sem mutação não tem medida válida (rc e tempo); nada foi mutado`); continue; }
+      if (sessao && !a.restauro.ok) {
+        sessao.sujo = true;
+        falhar(`mutação ${m.nome}: o restauro do recurso ${rr.recurso} falhou (${a.restauro.motivo}); recurso sujo, marca mantida; ${apontaLimpar(rr.recurso)}`);
+      }
+      const seg = (a.ms / 1000).toFixed(2);
+      if (a.resultado === 'viva') falhar(`mutação ${m.nome} VIVA (${seg}s)`);
+      else if (a.resultado === 'nao_provada') alerta(`mutação ${m.nome} falhou em ${seg}s (tempo ~zero): o teste provavelmente não rodou; morte não provada`);
       else { ok(`mutação ${m.nome} morta (${seg}s)`); nMortas++; }
+    }
+    // O recurso sai da marca só depois da repetição final verde, por par de teste e recurso; restauro que falhou deixa a marca
+    for (const sessao of sessoes.values()) {
+      if (sessao.sujo) continue;
+      let verde = true;
+      for (const par of sessao.pares.values()) {
+        const r = await rodar(`${par.nome} repetição final`, par.teste, par.cwd);
+        if (r.rc !== 0) { verde = false; falhar(`recurso ${sessao.recurso}: a repetição final do teste da mutação ${par.nome} falhou depois do restauro; recurso sujo, marca mantida; ${apontaLimpar(sessao.recurso)}`); }
+      }
+      if (!verde) continue;
+      let tirou = false;
+      try { tirou = retirarMarca(sessao.arq, sessao.impressao); } catch { falhar(`recurso ${sessao.recurso}: restaurado, mas a marca não saiu (a pasta de estado recusou); ${apontaLimpar(sessao.recurso)}`); continue; }
+      tirou ? ok(`recurso ${sessao.recurso} restaurado e conferido`) : aviso(`recurso ${sessao.recurso} restaurado; a marca foi trocada por outro gate e fica`);
     }
     limpo(status()).join('\n') !== limpo(posSuites).join('\n') ? falhar('mutação deixou árvore alterada') : ok('árvore restaurada após mutações');
   }
@@ -524,7 +662,13 @@ async function main(argv) {
   if (erros.length) {
     r = { reprova: erros.length, alertas: 0, relato: erros.map((e) => `FALHA  argumento: ${e}`) };
   } else {
-    r = await avaliar({ wt, base, ...opts });
+    try {
+      r = await avaliar({ wt, base, ...opts });
+    } catch (e) {
+      if (e?.codigo !== 'recurso_em_uso') throw e;
+      console.log(`GATE RECURSO_EM_USO: ${e.message}`);
+      process.exit(3);
+    }
   }
   const contagem = r.reprova ? '' : ` (${r.suites} suítes, ${r.testes} testes, ${r.mutacoes} mutações)${r.semContagem ? ` com ${r.semContagem} suíte(s) sem contagem` : ''}`;
   console.log(r.relato.join('\n'));
