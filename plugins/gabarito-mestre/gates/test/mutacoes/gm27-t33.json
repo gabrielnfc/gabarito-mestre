@@ -318,5 +318,13 @@
   "para": "() => {}",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"releitura-na-trava-reabrir\" test/loop-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33ad_assumir_volta_a_ser_modulo_vazio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  const task = pos[0];\n  const c = deps.contexto();",
+  "para": "  throw new deps.Falha('nao_implementado', 'assumir ainda nao', {}, 1);\n  const task = pos[0];\n  const c = deps.contexto();",
+  "teste": "node --experimental-strip-types --test test/loop-refs.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

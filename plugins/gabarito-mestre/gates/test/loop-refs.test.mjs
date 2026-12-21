@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { lerConfigOrigin } from '../lib/config.mjs';
 import { ESPEC_DO_CLI, Falha } from '../scripts/loop.mjs';
-import * as dono from '../scripts/loop-dono.mjs';
 import * as espera from '../scripts/loop-espera.mjs';
 import * as mutacoes from '../scripts/loop-mutacoes.mjs';
 import * as recurso from '../scripts/loop-recurso.mjs';
@@ -15,7 +14,8 @@ import { MOTIVO_SEM_ORIGIN_HEAD, ramoPadraoDe, ramoValido, refs } from '../scrip
 import { SCRIPT, ambiente, bytesDoDiario, g, novoTmp, semEfeito } from './_loop-cli-helpers.mjs';
 
 const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
-const COMANDOS_NOVOS = ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar'];
+// GM-27 T33: `assumir` saiu da lista dos módulos vazios (o corpo dele é provado pelo comando real em loop-dono.test.mjs); a forma e o texto de uso dele seguem conferidos abaixo, com asserção própria
+const COMANDOS_NOVOS = ['refs', 'mutar', 'mutacoes', 'recurso', 'esperar'];
 
 /** `git init`, identidade e um commit. */
 function repo(dir, ramo = 'main') {
@@ -528,8 +528,6 @@ describe('abrir avisa a ref de origem que falta', () => {
 
 describe('comandos novos ligados ao despacho', () => {
   const CASOS = [
-    ['assumir', 'T1', '--sessao', 's1'],
-    ['assumir', 'T1'],
     ['mutar', 'T1', 'nome'],
     ['mutar', 'T1', '--arquivo', 'm.json'],
     ['mutacoes', 'T1', '--de', 'm.json'],
@@ -554,13 +552,14 @@ describe('comandos novos ligados ao despacho', () => {
     }
   });
 
-  test('assumir-no-espec-nao-e-uso: `assumir <task> --sessao <id>` entra no ESPEC e responde nao_implementado, nunca uso (a T36 roda o comando da skill de verdade)', () => {
+  test('assumir-no-espec-nao-e-uso: `assumir <task> --sessao <id>` entra no ESPEC e chega ao corpo real (não é uso nem nao_implementado: o módulo deixou de ser vazio na T33)', () => {
     assert.deepEqual(ESPEC_DO_CLI.assumir, { pos: 1, flags: ['entrega', 'sessao'] });
     const amb = ambiente();
     const r = amb.cli(['assumir', 'T1', '--sessao', 's1']);
-    assert.equal(r.rc, 1);
-    assert.equal(r.j.erro, 'nao_implementado');
+    assert.notEqual(r.j.erro, 'nao_implementado', 'o corpo do assumir existe');
     assert.notEqual(r.j.erro, 'uso');
+    assert.equal(r.j.erro, 'nao_em_voo', 'T1 não está em voo neste diário: recusa do corpo real, sem gravar');
+    assert.equal(r.rc, 1);
     // a forma segue conferida: sem a task, ou com task a mais, é uso (rc 2)
     for (const args of [['assumir'], ['assumir', 'T1', 'T2'], ['assumir', 'T1', '--motivo', 'x']]) {
       const u = amb.cli(args);
@@ -572,7 +571,7 @@ describe('comandos novos ligados ao despacho', () => {
   test('modulo-vazio-recusa: a função de cada módulo lança nao_implementado (rc 1) sem tocar em gravar, no diário nem no plano', async () => {
     const intocavel = () => { throw new Error('um módulo vazio não grava nem lê'); };
     const deps = { Falha, gravar: intocavel, gravarSemPlano: intocavel, lerDiarioEstrito: intocavel, carregarPlano: intocavel, contexto: intocavel, raizDe: intocavel, rodar: intocavel, agora: intocavel, env: {} };
-    const funcoes = [['assumir', dono.assumir], ['mutar', mutacoes.mutar], ['mutacoes', mutacoes.mutacoes], ['esperar', espera.esperar]];
+    const funcoes = [['mutar', mutacoes.mutar], ['mutacoes', mutacoes.mutacoes], ['esperar', espera.esperar]];
     for (const [nome, fn] of funcoes) {
       await assert.rejects(fn(deps, [], {}), (e) => {
         assert.equal(e.erro, 'nao_implementado', nome);
@@ -612,7 +611,12 @@ describe('comandos novos ligados ao despacho', () => {
       assert.equal(r.rc, 2, `${nome}: flag desconhecida é uso`);
       assert.equal(r.j.erro, 'uso');
     }
+    // `assumir` (fora de COMANDOS_NOVOS desde a T33): flag desconhecida é uso e o texto de uso o cita
+    const u = amb.cli(['assumir', 'T1', '--flag-que-nao-existe', 'x']);
+    assert.equal(u.rc, 2, 'assumir: flag desconhecida é uso');
+    assert.equal(u.j.erro, 'uso');
     const lido = readFileSync(SCRIPT, 'utf8');
+    assert.ok(lido.includes('assumir'), 'assumir no texto de uso');
     for (const nome of COMANDOS_NOVOS) assert.ok(lido.includes(`${nome === 'refs' ? 'refs preparar' : nome === 'recurso' ? 'recurso limpar' : nome}`), `${nome} no texto de uso`);
   });
 });
