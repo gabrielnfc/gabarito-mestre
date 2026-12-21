@@ -198,7 +198,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 
 ### GM-27 (2.8.0) — Confiar e ver
 
-**Corte (2026-12-19):** a 2.8.0 (GM-27) entrega REQ-SEG-1 e 2, DNO-1 e 2, GAT-1 a 4, GRD-1, 3, 4 e 5, ESP-1 e, do MIU-1, a #84. A 2.8.1 (GM-32), logo depois, entrega REQ-DNO-3, GRD-2, REG-5, REL-1, CTX-1, SES-2 e 3, PNL-1 e 2 e o resto do MIU-1. Nenhum requisito sai. Onde esta spec citar a GM-27 para um requisito da 2.8.1, vale a GM-32.
+**Corte (2026-12-19; recorte 2026-12-21):** a 2.8.0 (GM-27) entrega REQ-SEG-1, salvo a recusa de sessão `-p` nos hooks do dono; REQ-SEG-2; REQ-DNO-1, salvo o último item (confirmação do dono para dona sem processo legível); REQ-DNO-2; REQ-GAT-1, salvo a recusa do `plano-executavel` e os `recursos` da task no `integrar`; REQ-GRD-1; e, do REQ-ESP-1, só a regra da espera no núcleo. A 2.8.1 (GM-32), logo depois, entrega o resto desses requisitos, REQ-GAT-2 a 4, GRD-3, 4 e 5, o comando, a renovação e o AGUARDANDO do REQ-ESP-1, a #84 do MIU-1, e REQ-DNO-3, GRD-2, REG-5, REL-1, CTX-1, SES-2 e 3, PNL-1 e 2 e o resto do MIU-1. Nenhum requisito sai. Onde esta spec citar a GM-27 para um requisito ou parte da 2.8.1, vale a GM-32. Até a 2.8.1, task em voo com dona sem processo legível só sai pela própria dona.
 
 **REQ-SEG-1** Comando que grava estado é só do orquestrador (F23). A guarda nega a subagent todo comando do CLI que grave plano, emenda, pausa, ordem, espera, trava, veredito ou liberação, por lista fechada do que cada papel **pode** rodar. O revisor pode `mutar`; o implementador pode `mutacoes`, só na própria task ainda não concluída (REQ-GRD-5); os demais, só leitura.
 - A regra vale para **execução**, não para citação do nome: `grep` ou leitura do script passa. Neste repo, o implementador roda a cópia do CLI em desenvolvimento só contra pasta temporária de teste, nunca contra o `.harness` real.
@@ -474,7 +474,7 @@ Cada entrega segue o processo atual: teste antes, review adversarial com mutaç�
 
 **Canário no projeto piloto**, uma vaga por vez e só entre entregas, porque evento novo não é lido por plugin antigo. Todas as sessões que leem a mesma entrega atualizam juntas.
 
-Cada medida só é cobrada a partir da versão que entrega o requisito: tokens na 2.7.1; vaga e fila na 2.7.2; dono vivo, banco e espera na GM-27; mensagem e pergunta na GM-32; config de banco e tempo de entrega na GM-28.
+Cada medida só é cobrada a partir da versão que entrega o requisito: tokens na 2.7.1; vaga e fila na 2.7.2; dono vivo e banco na GM-27; espera, mensagem e pergunta na GM-32; config de banco e tempo de entrega na GM-28.
 
 | Medida | Base | Aceite no canário |
 |---|---|---|
@@ -486,7 +486,7 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 | Tokens equivalentes por task integrada | Transcripts de 14 dias (F24, F30) | Cair, sem piorar review |
 | Sessões trabalhando na mesma vaga | Até 4 (F26) | 1 |
 | Item da fila do orquestrador sem tratamento por 2 turnos | Sem base | 0 |
-| Tempo com vaga livre e task pronta parada, nos dois executores | F31; separar espera legítima na GM-27 | Cair em relação à base |
+| Tempo com vaga livre e task pronta parada, nos dois executores | F31; separar espera legítima na GM-32 | Cair em relação à base |
 | Pergunta ao dono fora da D4 | Sem base; medir na GM-32 | 0 |
 | Tempo da 1ª task iniciada à entrega pronta | Diários das últimas 5 entregas publicadas | Menor que a base; sem percentual prometido |
 | Review reprovado e defeito achado depois | As mesmas 5 | Não pior que a base |

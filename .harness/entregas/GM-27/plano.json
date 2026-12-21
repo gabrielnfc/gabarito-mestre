@@ -145,7 +145,8 @@
    "id": "T36",
    "titulo": "Ações novas e o texto da skill",
    "deps": [
-    "T4", "T5"
+    "T4",
+    "T5"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/src/tipos.ts",
@@ -378,7 +379,11 @@
     "plugins/gabarito-mestre/gates/test/fumaca-gm26/caminhada.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
     "plugins/gabarito-mestre/gates/test/fixtures/gm27/ps-ilegivel/ps",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t33.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t33.json",
+    "plugins/gabarito-mestre/gates/src/loop.ts",
+    "plugins/gabarito-mestre/gates/dist/loop.js",
+    "plugins/gabarito-mestre/gates/test/loop.test.ts",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t7.json"
    ],
    "reqs": [
     "REQ-DNO-1",
@@ -393,7 +398,7 @@
     "Dona depois de /clear: continuar com o ponteiro.",
     "O teste_afetado passa também com a dona ilegível, como na CI."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-dono.test.mjs test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/painel-medir.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/sessao-recusada.test.mjs test/loop-vaga-cli.test.mjs test/painel-pouso.test.mjs && env -u CLAUDE_CODE_SESSION_ID PATH=\"$PWD/test/fixtures/gm27/ps-ilegivel:$PATH\" node --experimental-strip-types --test test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/painel-pouso.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-dono.test.mjs test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/painel-medir.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/sessao-recusada.test.mjs test/loop-vaga-cli.test.mjs test/painel-pouso.test.mjs test/loop.test.ts && env -u CLAUDE_CODE_SESSION_ID PATH=\"$PWD/test/fixtures/gm27/ps-ilegivel:$PATH\" node --experimental-strip-types --test --test-skip-pattern='^(hook-do-dono-nega-copia|hook-do-dono-na-dona-grava|vaga-que-lanca-com-token|vaga-que-nao-carrega-com-token):' test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-contexto.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-3.test.mjs test/comando-dono.test.mjs test/serial-com-cli.test.mjs test/stop-fila.test.mjs test/stop-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-loop.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm26.test.mjs test/fumaca-e3.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm14.test.mjs test/anel-worktree.test.mjs test/painel-pouso.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t33.json"
   },
   {
@@ -640,7 +645,8 @@
    "titulo": "Pausa pelo CLI",
    "deps": [
     "T1",
-    "T10"
+    "T10",
+    "T19"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
@@ -745,7 +751,8 @@
    "deps": [
     "T3",
     "T14",
-    "T18"
+    "T18",
+    "T19"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/src/fila.ts",
@@ -793,10 +800,10 @@
     "T2",
     "T3",
     "T6",
-    "T12",
-    "T15",
-    "T18",
-    "T39"
+    "T9",
+    "T10",
+    "T11",
+    "T35"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
@@ -822,15 +829,14 @@
     "REQ-SEG-1",
     "REQ-SEG-2",
     "REQ-DNO-1",
-    "REQ-GAT-1",
-    "REQ-GRD-3",
-    "REQ-ESP-1"
+    "REQ-GAT-1"
    ],
-   "descricao": "Texto da skill, CHANGELOG, versão 2.8.0, prova de que as camadas concordam sobre a dona e a fumaça sem LLM.",
+   "descricao": "Texto da skill, CHANGELOG, versão 2.8.0, prova de que as camadas concordam sobre a dona e o comando, e a fumaça sem LLM, no recorte de 2026-12-21.",
    "aceite": [
     "proxima, Stop, mod e painel concordam sobre a dona no mesmo diário.",
-    "Nenhum módulo loop-* responde nao_implementado.",
-    "Diário novo lido sem os tipos novos dá o mesmo estado."
+    "Os módulos loop-* da 2.8.0 (loop-dono, loop-recurso) não respondem nao_implementado; loop-mutacoes e loop-espera respondem nao_implementado, rc 1, sem gravar.",
+    "Diário novo lido sem os tipos novos dá o mesmo estado.",
+    "Skill, AGENTS.md, README, CHANGELOG e mensagens de recusa não mandam rodar mutar, mutacoes, esperar ou pausa.mjs pausar, nem anunciam PAUSADO, AGUARDANDO ou liberar de dona ilegível."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm27.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json"

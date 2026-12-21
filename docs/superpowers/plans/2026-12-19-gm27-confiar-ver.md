@@ -663,14 +663,14 @@ Mais `item-igual-na-fila-e-no-painel` (P9), `item-nao-aparece-para-a-dona` (roda
 **P19:** a skill `liberar` diz que task sem a retomada gasta é recusada (`nao_orfa`), frase fixada em `skills-shell.test.mjs:533`. Ganha a exceção da dona ilegível. `liberar-recusa-dona-ilegivel-ate-a-t39`, da T33, é trocado pelos testes daqui.
 **Falha:** diário que não ordena ⇒ sem item, e `liberar` recusa.
 
-### T19 Skill, versão 2.8.0, costura e fumaça
+### T19 Skill, versão 2.8.0, costura e fumaça (recorte de 2026-12-21, emenda 17)
 
-- **Costura:** `camadas-concordam-na-dona` (o mesmo diário e 2 processos reais por `proxima`, Stop, ponte do mod e painel; cada um recebe a dona da sua task: T33, T9, T10, T35), `espera-igual-nas-4-camadas`, `camadas-concordam-no-comando` (todo comando do `ESPEC_DO_CLI` que grava é negado a subagent), `nenhum-modulo-vazio`, `diario-novo-estado-igual`.
-- A costura da dona inclui o caso misto (T1 alheia e T2 minha) e 2 esperas vigentes.
-- **Fumaça sem LLM:** A inicia T1; B auxiliar roda `proxima` e Stop; A morre; B assume, conclui e integra com mutação de banco falso; pausa, espera e retomada no meio.
-- **CHANGELOG:** muda, para quem já usa (`iniciar` pede sessão; subagent perde comandos), volta, limites. Frase que diz onde algo aparece é conferida no CLI real.
-- `docs/backlog.md`: fecha as linhas 354, 375, 376 e 387; entra a MA-5; entra o que está em "Fica de fora". O item da D4 com a tabela do REQ-FIL-1 e o da #124 já estão lá.
-**Mutações:** T19a a T19c, uma por costura, em `dist`.
+- **Deps:** T2, T3, T6, T9, T10, T11, T35. **Reqs:** SEG-1, SEG-2, DNO-1, GAT-1. T12 a T18 e T39 vão para a GM-32 (2.8.1), onde entra a T40 "Costura e fumaça do resto da Confiar" (deps T12, T15, T39: `espera-igual-nas-4-camadas`, a costura da dona com 2 esperas, `nenhum-modulo-vazio`, recursos da task no `integrar`, fumaça com pausa, espera e liberar de dona ilegível).
+- **Costura:** `camadas-concordam-na-dona` (o mesmo diário e 2 processos reais por `proxima`, Stop, ponte do mod e painel; cada um recebe a dona da sua task: T33, T9, T10, T35), com o caso misto (T1 alheia e T2 minha); `camadas-concordam-no-comando`; `modulos-da-2-8-0-preenchidos`; `diario-novo-estado-igual`.
+- **Fumaça sem LLM:** A inicia T1; B auxiliar roda `proxima` e Stop; A morre; B assume, conclui e integra com mutação de banco falso, restaurada por `gates.restaurar` ou pelo `restaurar` da mutação (não pelos `recursos` da task, que entram no `integrar` na 2.8.1).
+- **CHANGELOG:** muda, para quem já usa (`iniciar` pede sessão; subagent perde comandos), volta e limites. Nos limites: o que chega na 2.8.1, e que task em voo com dona sem processo legível só sai pela própria dona. Issues #84, #89, #96, #117, #118, #119, #120 e #121 não fecham na 2.8.0; #80 e #106 só se a `cadeia-sql` da T11 as reproduz. Frase que diz onde algo aparece é conferida no CLI real.
+- `docs/backlog.md`: fecha só as linhas cujo item está entregue no recorte; entra a MA-5; entra o que está em "Fica de fora".
+**Mutações:** T19a (dona), T19b (comando), T19c (diário novo), em `dist`.
 
 ---
 
