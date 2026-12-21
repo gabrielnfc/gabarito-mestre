@@ -286,5 +286,37 @@
   "para": "if (false) throw",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"dois-assumir-ts-invertido\" test/loop-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33y_concluir_sem_a_releitura_de_dentro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "        conferirDona(c, plano, task, 'concluir', eventos);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"releitura-na-trava-concluir\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33z_bloqueio_sem_a_releitura_de_dentro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "(_candidato, lidos) => conferirDona(c, plano, task, 'bloqueio', lidos)",
+  "para": "() => {}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"releitura-na-trava-bloqueio\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33aa_veredito_sem_a_releitura_de_dentro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "        conferirDona(c, plano, task, 'veredito', lidos);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"releitura-na-trava-veredito\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33ab_reabrir_sem_a_releitura_de_dentro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "(_candidato, lidos) => conferirDona(c, plano, task, 'reabrir', lidos)",
+  "para": "() => {}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"releitura-na-trava-reabrir\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

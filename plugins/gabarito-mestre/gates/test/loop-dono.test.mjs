@@ -4,7 +4,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -592,6 +592,83 @@ describe('recusas da dona e o proxima (T33)', () => {
     assert.equal(existsSync(arq), false, 'o filho -p não anota a fila');
     assert.equal(donoDe(a.amb).sessao, 'SA', 'a dona segue a mesma');
     assert.equal(donoDe(a.amb).pid, A.pid);
+  });
+});
+
+describe('releitura de dentro do gravar (T33 r1)', () => {
+  /**
+   * O diário muda DEPOIS de o comando ler a dona e ANTES de o `gravar` ler o diário dele: o `ps` do CLI (1ª chamada depois de armado) roda o de verdade e então grava o evento de outra sessão, viva.
+   * É a corrida que a 2ª conferência (dentro do `antes` do `gravar`) existe para pegar: tirar essa conferência deixa o comando gravar por cima da dona nova.
+   */
+  function injetarNoPs(a, tipo, dados) {
+    const real = join(a.psdir, 'ps-filtrado');
+    renameSync(join(a.psdir, 'ps'), real);
+    const arma = join(a.base, 'ps-armado');
+    const feito = join(a.base, 'ps-feito');
+    const injeta = join(a.base, 'injeta.mjs');
+    writeFileSync(injeta, `import * as d from ${JSON.stringify(new URL('../dist/diario.js', import.meta.url).href)};
+const r = d.append(${JSON.stringify(a.amb.entregas)}, 'SC', { ts: new Date().toISOString(), autor: 't@t', sessao: 'SC', agente: 'orquestrador', tipo: ${JSON.stringify(tipo)}, dados: ${JSON.stringify(dados)} });
+if (!r.ok) process.exit(3);
+`);
+    writeFileSync(join(a.psdir, 'ps'), `#!/bin/sh
+"${real}" "$@"; rc=$?
+if [ -e "${arma}" ] && [ ! -e "${feito}" ]; then : > "${feito}"; "${process.execPath}" "${injeta}" >/dev/null 2>&1 || : > "${feito}.falhou"; fi
+exit $rc
+`, { mode: 0o755 });
+    return { armar: () => writeFileSync(arma, ''), injetou: () => existsSync(feito) && !existsSync(`${feito}.falhou`) };
+  }
+  const donaVivaDeC = (a, C) => ({ sessao: 'SC', pid: C.pid, inicio: C.inicio, config: hashDaConta(a.conta) });
+  const contar = (a, tipo) => a.amb.eventos().filter((e) => e.tipo === tipo).length;
+  /** T1 em voo da A, que morre: para B (sessão `SB`) a dona é morta e o comando segue; `fase` leva a task ao estado do comando. */
+  async function emVooDeAMorta(a, A, fase = 'implementando') {
+    await iniciarComo(a, A, 'SA');
+    if (fase !== 'implementando') {
+      a.amb.commitNaWt('T1', 'src/t1.txt');
+      ok(await a.cli(A, ['concluir', 'T1'], 'SA'), 'concluir de A');
+      ok(await a.cli(A, ['iniciar', 'T1', 'revisor'], 'SA'), 'revisor de A');
+    }
+    await A.matar();
+  }
+  const CASOS = [
+    { comando: 'concluir', fase: 'implementando', args: ['concluir', 'T1'], evento: 'task.concluida', prep: (a) => a.amb.commitNaWt('T1', 'src/t1.txt') },
+    { comando: 'bloqueio', fase: 'implementando', args: ['bloqueio', 'T1', '--negacao', 'x'], evento: 'task.bloqueada' },
+    { comando: 'veredito', fase: 'em_revisao', args: ['veredito', 'T1', 'APROVADO', '1', '0', '0'], evento: 'review.veredito' },
+    { comando: 'reabrir', fase: 'implementando', args: ['reabrir', 'T1'], evento: 'task.reaberta' },
+  ];
+  for (const caso of CASOS) {
+    test(`releitura-na-trava-${caso.comando}: outra sessão viva assume T1 entre a leitura e a gravação: ${caso.comando} recusa dono_vivo e não grava ${caso.evento}`, async () => {
+      const a = montar({ plano: UMA });
+      const A = a.pai('claude-a');
+      const B = a.pai('claude-b');
+      const C = a.pai('claude-c');
+      await emVooDeAMorta(a, A, caso.fase);
+      caso.prep?.(a);
+      const inj = injetarNoPs(a, 'task.assumida', { task: 'T1', dono: donaVivaDeC(a, C), prova: 'processo_morto' });
+      const antes = contar(a, caso.evento);
+      inj.armar();
+      const r = await a.cli(B, caso.args, 'SB');
+      assert.ok(inj.injetou(), 'a outra sessão gravou no meio do comando');
+      assert.equal(r.rc, 1, r.out + r.err);
+      assert.equal(r.j.erro, 'dono_vivo', r.out);
+      assert.equal(contar(a, caso.evento), antes, `${caso.evento} não foi gravado por cima da dona nova`);
+      assert.equal(contar(a, 'task.assumida'), 1, 'o evento da outra sessão está no diário');
+      assert.equal(donoDe(a.amb).sessao, 'SC', 'a dona segue a outra sessão');
+    });
+  }
+
+  test('releitura-na-trava-iniciar: a task que entra em voo de outra sessão no meio do iniciar recusa pela tabela (a 2ª conferência do iniciar não tem como disparar: nenhum estado em voo aceita task.iniciada)', async () => {
+    const a = montar({ plano: UMA });
+    const B = a.pai('claude-b');
+    const C = a.pai('claude-c');
+    ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
+    const inj = injetarNoPs(a, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: donaVivaDeC(a, C) });
+    inj.armar();
+    const r = await a.cli(B, ['iniciar', 'T1', 'implementador'], 'SB');
+    assert.ok(inj.injetou(), 'a outra sessão gravou no meio do comando');
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'transicao_invalida', r.out);
+    assert.equal(contar(a, 'task.iniciada'), 1, 'só a da outra sessão');
+    assert.equal(donoDe(a.amb).sessao, 'SC');
   });
 });
 
