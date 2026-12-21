@@ -516,6 +516,10 @@ describe('gate com recurso', () => {
     const a = amb();
     const clone = tmp('restauro-clone-');
     g(tmp('x-'), 'clone', '-q', a.dir, clone);
+    // o clone não herda o `config` local da origem: sem a identidade, o commit abaixo depende da global de quem roda (o runner do CI não tem)
+    g(clone, 'config', 'user.email', 't@t');
+    g(clone, 'config', 'user.name', 't');
+    g(clone, 'config', 'commit.gpgsign', 'false');
     assert.equal(projetoDe(clone).projeto, projetoDe(a.dir).projeto);
     assert.match(projetoDe(a.dir).projeto, /^[0-9a-f]{12}$/);
     const outro = tmp('restauro-outro-');

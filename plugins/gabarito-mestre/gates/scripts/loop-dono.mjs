@@ -17,7 +17,18 @@ import { contasConhecidas } from './loop-vaga.mjs';
 /** O início do processo como o `ps -o lstart=` o devolve (a mesma forma de `src/vaga.ts`): outro texto não é prova de que o horário não bate. */
 const INICIO_RE = /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d \d{4}$/;
 /** Os auxiliares do `claude` que não são sessão: ficam fora da 3ª checagem do `assumir`. */
-const AUXILIAR_RE = /bg-spare|bg-pty-host/;
+const AUXILIARES = ['bg-spare', 'bg-pty-host'];
+/** O `comm` do Linux (`/proc/<pid>/comm`) tem no máximo 15 caracteres: `claude-bg-pty-host` chega como `claude-bg-pty-h`. O macOS traz o caminho inteiro. */
+const COMM_CORTADO = 15;
+/** O pedaço mínimo do nome do auxiliar que o corte tem de deixar para valer (`bg-pty-`, `bg-spar`): menos que isso casaria nome qualquer. */
+const PEDACO_MINIMO = 7;
+/** O processo é auxiliar do `claude` (não é sessão): o nome inteiro traz o auxiliar, ou o nome tem os 15 caracteres do corte e termina num começo dele. */
+export const auxiliarDoClaude = (comm) => {
+  const nome = String(comm).split('/').pop() ?? '';
+  if (AUXILIARES.some((a) => nome.includes(a))) return true;
+  if (nome.length !== COMM_CORTADO) return false;
+  return AUXILIARES.some((a) => { for (let k = a.length - 1; k >= PEDACO_MINIMO; k--) if (nome.endsWith(a.slice(0, k))) return true; return false; });
+};
 
 /** Os 12 primeiros dígitos do sha256 do caminho real da pasta de config: o que o evento guarda no lugar da conta (nunca o caminho). */
 function hashDaPasta(pasta) {
@@ -218,8 +229,7 @@ export async function assumir(deps, pos, _flags) {
     if (tabela === null) throw naoConsultavel('a tabela de processos não pôde ser lida');
     const explicados = new Set([...sessoesVivas.map((s) => s.pid), ...(minha === null ? [] : [minha.pid])]);
     for (const [pid, e] of tabela) {
-      const nome = String(e.comm).split('/').pop() ?? '';
-      if (e.ilegivel === true || explicados.has(pid) || !nomeDoClaude(e.comm) || AUXILIAR_RE.test(nome)) continue;
+      if (e.ilegivel === true || explicados.has(pid) || !nomeDoClaude(e.comm) || auxiliarDoClaude(e.comm)) continue;
       throw naoConsultavel(`há processo claude vivo (pid ${pid}) que nenhuma conta consultada explica`);
     }
   }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { AQUI, SCRIPT, ambiente, bytesDoDiario, g, novoTmp, planoDe, semEfeito } from './_loop-cli-helpers.mjs';
 import * as diario from '../dist/diario.js';
@@ -242,12 +242,16 @@ process.stdout.write(lista);
 /**
  * O `ps` do teste: a mesma tabela do `ps` real, sem os processos `claude` que não são do teste (a máquina de quem roda tem os dela, e outros testes têm os deles).
  * O `ps` do CLI roda com ambiente próprio (só PATH, LC_ALL e TZ): a pasta dos `claude` do teste vai escrita no script, não em variável.
+ * Quem é do teste sai do `args` (o executável como foi aberto, com a pasta), não do `comm`: no macOS o `comm` traz o caminho, no Linux só o nome
+ * (o `/proc/<pid>/comm`), e filtrar pelo `comm` apagava do `ps` os próprios `claude` do teste no Linux.
  */
 const psFiltrado = (permitido) => `#!/bin/sh
 REAL=/bin/ps
 [ -x "$REAL" ] || REAL=/usr/bin/ps
 case " $* " in
-  *" -A "*) "$REAL" "$@" | awk -v ok='${permitido}' '{ comm=""; for (i=8;i<=NF;i++) comm = comm (i>8?" ":"") $i; n=split(comm, p, "/"); base=p[n]; if ((base ~ /^claude([ -].*)?$/ || base ~ /^[0-9]+\\.[0-9]+\\.[0-9]+$/) && index(comm, ok) != 1) next; print }' ;;
+  *" -A "*)
+    MEUS=" $("$REAL" -A -o pid=,args= | awk -v ok='${permitido}' '{ a=$0; sub(/^ *[0-9]+ +/, "", a); if (index(a, ok) == 1) printf "%s ", $1 }')"
+    "$REAL" "$@" | awk -v meus="$MEUS" '{ comm=""; for (i=8;i<=NF;i++) comm = comm (i>8?" ":"") $i; n=split(comm, p, "/"); base=p[n]; if ((base ~ /^claude([ -].*)?$/ || base ~ /^[0-9]+\\.[0-9]+\\.[0-9]+$/) && index(meus, " " $1 " ") == 0) next; print }' ;;
   *) exec "$REAL" "$@" ;;
 esac
 `;
@@ -361,6 +365,29 @@ async function iniciarComo(a, pai, sessao, task = 'T1', args = ['implementador']
 }
 /** O evento sem dona da 2.7.2: a `task.iniciada` semeada sem o campo `dono`. */
 function semearSemDono(amb, task = 'T1') { amb.semear([['task.iniciada', { task, papel: 'implementador' }]]); }
+
+describe('o ps do teste (T33)', () => {
+  test('ps-do-teste-mostra-os-claude-do-teste: o `claude` aberto da pasta do teste aparece e o de fora some, com o comm de caminho (macOS) ou só de nome (Linux)', async () => {
+    const a = montar({ plano: UMA });
+    const meu = a.pai('claude-meu');
+    const fora = novoTmp('gm27-t33-fora-');
+    const link = join(fora, 'claude-alheio');
+    symlinkSync(process.execPath, link);
+    const alheio = spawn(link, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    todosOsPais.push(alheio);
+    await new Promise((r) => setTimeout(r, 300));
+    const saida = execFileSync(join(a.psdir, 'ps'), ['-A', '-o', 'pid=,ppid=,lstart=,comm='], { encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC' } });
+    const pids = new Set(saida.split('\n').map((l) => Number(l.trim().split(/\s+/)[0])));
+    assert.ok(pids.has(meu.pid), `o claude do teste (${meu.pid}) some do ps do teste:\n${saida}`);
+    assert.equal(pids.has(alheio.pid), false, `o claude de fora (${alheio.pid}) aparece no ps do teste`);
+    assert.ok(pids.has(process.pid), 'o próprio processo do teste aparece');
+  });
+
+  test('auxiliar-com-comm-cortado: o auxiliar do claude conta também com o comm de 15 caracteres do Linux (claude-bg-pty-host ⇒ claude-bg-pty-h); o que não é auxiliar segue de fora', () => {
+    for (const n of ['claude-bg-spare', 'claude-bg-pty-host', '/x/y/claude-bg-pty-host', 'claude-bg-pty-h', '2.1.352-bg-pty-']) assert.equal(dono.auxiliarDoClaude(n), true, n);
+    for (const n of ['claude', 'claude-r1', '2.1.352', 'claude-bg-pty-x', 'claude-bg-ptyho', 'claude-bg-pty-hx', 'claude-bg-pty-', 'claude-xyz-bg-s', '/x/claude-bg-pty-h/claude']) assert.equal(dono.auxiliarDoClaude(n), false, n);
+  });
+});
 
 describe('situação da dona (T33)', () => {
   const T = (linhas) => new Map(linhas.map(([pid, ppid, inicio, comm = 'claude-x']) => [pid, { ppid, inicio, comm }]));
