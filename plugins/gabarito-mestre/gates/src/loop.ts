@@ -343,12 +343,12 @@ export const EM_VOO: readonly EstadoTask[] = ['implementando', 'corrigindo', 'em
 const ESPERA_MAX_MS = 4 * 60 * 60 * 1000;
 /** Instante de um texto no formato do diário (ISO 8601 com fuso), ou `NaN`: toda comparação de tempo deste módulo é por instante, nunca por texto. */
 const instante = (v: unknown): number => (typeof v === 'string' && TS_RE.test(v) ? Date.parse(v) : Number.NaN);
-/** Declaração de espera que o núcleo lê: forma válida e `ate` até 4 h depois do `ts` do evento. A torta é ignorada sozinha. */
+/** Declaração de espera que o núcleo lê: forma válida e `ate` depois do `ts` do evento e até 4 h dele. A torta é ignorada sozinha. */
 function esperaLegivel(e: Evento): boolean {
   if (e.tipo !== 'espera.declarada' || formaInvalida('espera.declarada', e.dados) !== null) return false;
   const ate = instante(e.dados.ate);
   const ts = instante(e.ts);
-  return Number.isFinite(ate) && Number.isFinite(ts) && ate - ts <= ESPERA_MAX_MS;
+  return Number.isFinite(ate) && Number.isFinite(ts) && ate > ts && ate - ts <= ESPERA_MAX_MS; // `ate` não maior que o `ts` do evento nunca foi vigente: não perdoa retomada
 }
 
 /**
@@ -543,11 +543,12 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   const esperas = esperasVigentes(ord.eventos, sinais.agora);
   const esperaDaEntrega = esperas.some((e) => e.task === undefined);
   const coberta = (id: string): boolean => esperas.some((e) => e.task === id);
-  type Passo = 'continuar' | 'retomar' | 'assumir' | 'dono_vivo' | 'agentes_vivos' | 'coberta' | 'entrega_retomar' | 'entrega_gasta' | 'gasta';
+  type Passo = 'continuar' | 'retomar' | 'assumir' | 'dono_vivo' | 'agentes_vivos' | 'coberta' | 'coberta_sem_dono' | 'entrega_retomar' | 'entrega_gasta' | 'gasta';
   const passoDe = (id: string): Passo => {
     const situacao = situacaoDaDona(donos, id) ?? 'minha';
     if (situacao === 'viva') return 'dono_vivo'; // também coberta por espera e com a retomada gasta: nunca retomar nem parar (S:214)
-    if (coberta(id)) return 'coberta';
+    // coberta por espera: a minha e a morta seguram o pouso no limite; a `sem_dono` não (a tabela do plano manda pousar), mas fora dele a espera a cobre igual
+    if (coberta(id)) return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';
     if (situacao === 'sem_dono') return sinais.vivos > 0 ? 'agentes_vivos' : 'assumir';
     // REQ-DNO-2: o executor orquestrador só é órfão com a dona morta; a minha, ou a minha de antes do /clear, segue por `continuar`, mesmo com a retomada gasta
     if (donos !== undefined && (situacao === 'minha' || situacao === 'minha_de_antes')) {
@@ -561,7 +562,9 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   };
   const passos = (): { id: string; passo: Passo }[] => {
     const emVoo = ids.filter((id) => EM_VOO.includes(est(id).estado));
-    return (donos === undefined ? emVoo.slice(0, 1) : emVoo).map((id) => ({ id, passo: passoDe(id) }));
+    // sem `donos`, só a primeira em voo entra, como antes; se a espera a cobre, as demais também entram (a coberta não esconde a órfã que vem depois)
+    const entram = donos === undefined && !(emVoo.length > 0 && coberta(emVoo[0] as string)) ? emVoo.slice(0, 1) : emVoo;
+    return entram.map((id) => ({ id, passo: passoDe(id) }));
   };
   const andar = (p: { id: string; passo: Passo }): AcaoLoop => (p.passo === 'continuar' ? { tipo: 'continuar', task: p.id, ponteiro: `.harness/worktrees/${p.id}` } : { tipo: 'retomar', task: p.id });
   const grupo1 = (ps: { id: string; passo: Passo }[]): AcaoLoop | undefined => {
@@ -650,7 +653,7 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   const assumir = emVoo9.find((x) => x.passo === 'assumir');
   if (assumir !== undefined) return { tipo: 'assumir', task: assumir.id };
   if (emVoo9.some((x) => x.passo === 'dono_vivo')) return { tipo: 'esperar', motivo: 'dono_vivo' };
-  const esperando = esperaDeclarada(emVoo9, 'coberta', 'entrega_retomar');
+  const esperando = esperaDeclarada(emVoo9, 'coberta', 'coberta_sem_dono', 'entrega_retomar');
   if (esperando !== undefined) return esperando;
   const noLimite = ids.find((id) => est(id).estado === 'no_teto');
   if (noLimite !== undefined) return { tipo: 'parar', motivo: 'teto_rodadas', task: noLimite };

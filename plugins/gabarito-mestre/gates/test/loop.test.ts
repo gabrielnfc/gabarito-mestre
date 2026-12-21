@@ -2980,3 +2980,72 @@ test('dona-gm27-no-dist: o que Stop e mod importam traz as regras novas, pelo me
   assert.deepEqual(dist.proximaAcao(P1, diario(iniD('T1')), sg({ T1: 'viva' })), esperarDV);
   assert.deepEqual(dist.proximaAcao(P1, diario(iniX('T1')), sg({ T1: 'minha' })), cont('T1'));
 });
+
+// ─────────────────────────────────────────────────────────────── GM-27 T7 r1: o que o review da rodada 1 achou sem teste
+const MORTA_COBERTA = (agora: string, no: Partial<Sinais>) => proximaAcao(P1, diario(iniD('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'morta' }, { ...no, agora }));
+test('espera-de-sessao-que-morreu-vale-ate-vencer: T1 morta e coberta espera antes do ate e retoma no vencimento, fora e dentro do limite', () => {
+  for (const no of [{}, { percent: 90 }]) {
+    const r = JSON.stringify(no);
+    assert.deepEqual(MORTA_COBERTA(AGORA, no), esperarED, `antes do ate ${r}`);
+    assert.deepEqual(MORTA_COBERTA('2026-11-03T01:59:59Z', no), esperarED, `um segundo antes ${r}`);
+    assert.deepEqual(MORTA_COBERTA(ATE_OK, no), retomar('T1'), `no instante do ate, vencida ${r}`);
+    assert.deepEqual(MORTA_COBERTA('2026-11-03T03:00:00Z', no), retomar('T1'), `depois do ate ${r}`);
+  }
+  // a minha coberta também espera
+  assert.deepEqual(proximaAcao(P1, diario(iniD('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'minha' }, { agora: AGORA })), esperarED);
+});
+test('grupo-1-retomar-e-continuar-na-ordem-do-plano: a primeira que admite, nos dois sentidos, fora e dentro do limite', () => {
+  for (const no of [{}, { percent: 90 }]) {
+    const r = JSON.stringify(no);
+    assert.deepEqual(proximaAcao(P2, diario(iniD('T1'), iniX('T2')), sg({ T1: 'minha', T2: 'minha' }, no)), retomar('T1'), `retomar T1 antes de continuar T2 ${r}`);
+    assert.deepEqual(proximaAcao(P2, diario(iniX('T1'), iniD('T2')), sg({ T1: 'minha', T2: 'minha' }, no)), cont('T1'), `continuar T1 antes de retomar T2 ${r}`);
+  }
+});
+test('coberta-por-espera-segura-assumir-e-continuar: sem_dono e executora minha cobertas esperam, e a espera da outra task não as cobre', () => {
+  const ag = { agora: AGORA };
+  assert.deepEqual(proximaAcao(P1, diario(iniD('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'sem_dono' }, ag)), esperarED, 'sem_dono coberta não assume');
+  assert.deepEqual(proximaAcao(P1, diario(iniD('T1')), sg({ T1: 'sem_dono' }, ag)), { tipo: 'assumir', task: 'T1' }, 'sem a espera, assume');
+  assert.deepEqual(proximaAcao(P1, diario(iniX('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'minha' }, ag)), esperarED, 'executora minha coberta não continua');
+  assert.deepEqual(proximaAcao(P1, diario(iniX('T1')), sg({ T1: 'minha' }, ag)), cont('T1'), 'sem a espera, continua');
+  // coberta e vencida volta a andar
+  assert.deepEqual(proximaAcao(P1, diario(iniD('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'sem_dono' }, { agora: ATE_OK })), { tipo: 'assumir', task: 'T1' });
+  assert.deepEqual(proximaAcao(P1, diario(iniX('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'minha' }, { agora: ATE_OK })), cont('T1'));
+});
+test('limite-com-sem_dono-coberta-pousa: so a minha, a minha de antes e a morta cobertas seguram o pouso; a sem_dono coberta nao', () => {
+  const no = { percent: 90, agora: AGORA };
+  assert.deepEqual(proximaAcao(P1, diario(iniD('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'sem_dono' }, no)), { tipo: 'pousar' });
+  assert.deepEqual(proximaAcao(P2, diario(iniD('T1'), iniD('T2'), espera(ATE_OK, 'T1')), sg({ T1: 'sem_dono', T2: 'viva' }, no)), { tipo: 'pousar' }, 'viva + sem_dono coberta');
+  assert.deepEqual(proximaAcao(P1, diario(iniX('T1'), espera(ATE_OK, 'T1')), sg({ T1: 'sem_dono' }, no)), { tipo: 'pousar' }, 'sem_dono com executor orquestrador coberta');
+  for (const sit of ['minha', 'minha_de_antes', 'morta'] as const) assert.deepEqual(proximaAcao(P1, diario(iniD('T1'), espera(ATE_OK, 'T1')), sg({ T1: sit }, no)), esperarED, `${sit} coberta segura o pouso`);
+  // a sem_dono coberta, com a minha órfã ao lado, não impede a minha de andar
+  assert.deepEqual(proximaAcao(P2, diario(iniD('T1'), iniD('T2'), espera(ATE_OK, 'T1')), sg({ T1: 'sem_dono', T2: 'morta' }, no)), retomar('T2'));
+});
+test('agora-sem-donos-nao-esconde-a-orfa: a primeira coberta, a segunda em voo e orfa anda; sem espera so a primeira entra', () => {
+  const sem = (s: Partial<Sinais> & { agora?: string }) => sg(undefined, s);
+  assert.deepEqual(proximaAcao(P2, diario(ini('T1'), ini('T2'), espera(ATE_OK, 'T1')), sem({ agora: AGORA })), retomar('T2'), 'T1 coberta, T2 órfã');
+  assert.deepEqual(proximaAcao(P2, diario(ini('T1'), ini('T2'), espera(ATE_OK, 'T1')), sem({ agora: AGORA, percent: 90 })), retomar('T2'), 'no limite');
+  assert.deepEqual(proximaAcao(P2, diario(ini('T1'), ini('T2'), espera(ATE_OK, 'T1')), sem({ agora: ATE_OK })), retomar('T1'), 'vencida: volta à primeira');
+  assert.deepEqual(proximaAcao(P2, diario(ini('T1'), ini('T2'), espera(ATE_OK, 'T2')), sem({ agora: AGORA })), retomar('T1'), 'a coberta é a segunda: a primeira anda');
+  assert.deepEqual(proximaAcao(P2, diario(ini('T1'), ini('T2')), sem({})), retomar('T1'), 'sem espera nem donos: como hoje, só a primeira');
+  assert.deepEqual(proximaAcao(P2, diario(ini('T1'), ini('T2'), espera(ATE_OK, 'T1')), sem({ agora: AGORA, vivos: 1 })), agentesVivos);
+});
+test('espera-com-ate-antes-do-ts-nao-perdoa: ate menor ou igual ao ts do evento nunca foi vigente e nao perdoa a retomada', () => {
+  // o diário põe o evento da posição i em 00:00:0i; a espera é o 2º evento (00:00:01)
+  const com = (ate: string) => diario(iniD('T1'), espera(ate, 'T1'), retomada('T1'), iniD('T1'));
+  assert.equal(orfaComRetomadaGasta(com('2026-11-03T00:00:00Z'), 'T1'), true, 'ate anterior ao ts');
+  assert.equal(orfaComRetomadaGasta(com('2026-11-03T00:00:01Z'), 'T1'), true, 'ate igual ao ts');
+  assert.equal(orfaComRetomadaGasta(com('2026-11-03T00:00:02Z'), 'T1'), false, 'ate logo depois do ts perdoa');
+  assert.equal(orfaComRetomadaGasta(com(ATE_OK), 'T1'), false);
+  // e nunca foi vigente: nem com `agora` antes do `ate`
+  assert.equal(esperasVigentes(diario(iniD('T1'), espera('2026-11-03T00:00:00Z', 'T1')), '2026-11-02T22:00:00Z').length, 0);
+  assert.equal(esperasVigentes(diario(iniD('T1'), espera('2026-11-03T00:00:02Z', 'T1')), '2026-11-02T22:00:00Z').length, 1);
+});
+test('dona-exige-sessao-no-dono: dono sem sessao, com sessao de outro tipo ou nulo nao e dona', () => {
+  const t = (dono: unknown) => [ev(1, '2026-11-03T00:00:01.000Z', 'sA', 'task.iniciada', { task: 'T1', papel: 'implementador', dono })];
+  assert.equal(donaDaTask(t({}), 'T1'), null);
+  assert.equal(donaDaTask(t({ pid: 1 }), 'T1'), null);
+  assert.equal(donaDaTask(t({ sessao: 7 }), 'T1'), null);
+  assert.equal(donaDaTask(t(null), 'T1'), null);
+  assert.equal(donaDaTask(t('S1'), 'T1'), null);
+  assert.equal(donaDaTask(t({ ...DONA }), 'T1')?.sessao, 'S1');
+});

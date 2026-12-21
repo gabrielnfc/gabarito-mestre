@@ -66,7 +66,7 @@
  {
   "nome": "T7h_volta_ao_ids_find",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "return (donos === undefined ? emVoo.slice(0, 1) : emVoo).map(",
+  "de": "return entram.map(",
   "para": "return emVoo.slice(0, 1).map(",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -146,7 +146,7 @@
  {
   "nome": "T7r_coberta_antes_da_viva",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "if (situacao === 'viva') return 'dono_vivo'; // também coberta por espera e com a retomada gasta: nunca retomar nem parar (S:214)\n    if (coberta(id)) return 'coberta';",
+  "de": "if (situacao === 'viva') return 'dono_vivo'; // também coberta por espera e com a retomada gasta: nunca retomar nem parar (S:214)\n    // coberta por espera: a minha e a morta seguram o pouso no limite; a `sem_dono` não (a tabela do plano manda pousar), mas fora dele a espera a cobre igual\n    if (coberta(id)) return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';",
   "para": "if (coberta(id)) return 'coberta';\n    if (situacao === 'viva') return 'dono_vivo';",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -266,7 +266,7 @@
  {
   "nome": "T7z8_espera_sem_coberta",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "esperaDeclarada(emVoo9, 'coberta', 'entrega_retomar')",
+  "de": "esperaDeclarada(emVoo9, 'coberta', 'coberta_sem_dono', 'entrega_retomar')",
   "para": "esperaDeclarada(emVoo9, 'entrega_retomar')",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -274,8 +274,8 @@
  {
   "nome": "T7z9_espera_sem_entrega_retomar",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "esperaDeclarada(emVoo9, 'coberta', 'entrega_retomar')",
-  "para": "esperaDeclarada(emVoo9, 'coberta')",
+  "de": "esperaDeclarada(emVoo9, 'coberta', 'coberta_sem_dono', 'entrega_retomar')",
+  "para": "esperaDeclarada(emVoo9, 'coberta', 'coberta_sem_dono')",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -430,5 +430,93 @@
   "para": "const d = (ultimo?.dados?.dono ?? ord.eventos.findLast((e) => e.tipo === 'task.iniciada' && e.dados?.task === task && e.dados?.dono)?.dados?.dono) as Record<string, unknown> | null | undefined;",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7zt_morta_coberta_retoma_no_meio_da_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (coberta(id)) return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';",
+  "para": "if (coberta(id) && situacao !== 'morta') return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';"
+ },
+ {
+  "nome": "T7zu_continuar_antes_de_retomar",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "const p = ps.find((x) => x.passo === 'continuar' || x.passo === 'retomar');",
+  "para": "const p = ps.find((x) => x.passo === 'continuar') ?? ps.find((x) => x.passo === 'retomar');"
+ },
+ {
+  "nome": "T7zv_retomar_antes_de_continuar",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "const p = ps.find((x) => x.passo === 'continuar' || x.passo === 'retomar');",
+  "para": "const p = ps.find((x) => x.passo === 'retomar') ?? ps.find((x) => x.passo === 'continuar');"
+ },
+ {
+  "nome": "T7zw_sem_dono_coberta_assume",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (coberta(id)) return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';",
+  "para": "if (coberta(id) && situacao !== 'sem_dono') return 'coberta';"
+ },
+ {
+  "nome": "T7zx_executora_coberta_continua",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "if (coberta(id)) return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';",
+  "para": "if (coberta(id) && !executorOrquestrador(ord.eventos, id)) return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';"
+ },
+ {
+  "nome": "T7zy_sem_dono_coberta_segura_o_pouso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "return situacao === 'sem_dono' ? 'coberta_sem_dono' : 'coberta';",
+  "para": "return 'coberta';"
+ },
+ {
+  "nome": "T7zz_sem_dono_coberta_nao_espera_fora_do_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "const esperando = esperaDeclarada(emVoo9, 'coberta', 'coberta_sem_dono', 'entrega_retomar');",
+  "para": "const esperando = esperaDeclarada(emVoo9, 'coberta', 'entrega_retomar');"
+ },
+ {
+  "nome": "T7zA_agora_sem_donos_esconde_a_orfa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "const entram = donos === undefined && !(emVoo.length > 0 && coberta(emVoo[0] as string)) ? emVoo.slice(0, 1) : emVoo;",
+  "para": "const entram = donos === undefined ? emVoo.slice(0, 1) : emVoo;"
+ },
+ {
+  "nome": "T7zB_ate_antes_do_ts_perdoa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "Number.isFinite(ts) && ate > ts && ate - ts <= ESPERA_MAX_MS;",
+  "para": "Number.isFinite(ts) && ate - ts <= ESPERA_MAX_MS;"
+ },
+ {
+  "nome": "T7zC_ate_igual_ao_ts_perdoa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "Number.isFinite(ts) && ate > ts && ate - ts <= ESPERA_MAX_MS;",
+  "para": "Number.isFinite(ts) && ate >= ts && ate - ts <= ESPERA_MAX_MS;"
+ },
+ {
+  "nome": "T7zD_dono_sem_sessao_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "teste": "node --experimental-strip-types --test test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates",
+  "de": "d !== null && typeof d === 'object' && typeof d.sessao === 'string' ? (d as",
+  "para": "d !== null && typeof d === 'object' ? (d as"
  }
 ]
