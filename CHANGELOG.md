@@ -26,7 +26,7 @@ Confiar (GM-27, recorte de 21/12): o subagent só roda o que a lista do papel pe
 
 ### Volta
 
-- Voltar à 2.7.2 só sem task em voo e sem recurso sujo: a 2.7.2 não conhece `assumir`, não lê a marca de sujo e ignora `gates.restaurar`, `recurso` e `restaurar` (o banco volta a ficar mutante: tire as mutações de banco antes de voltar). Os tipos novos de evento são ignorados com aviso e o `dono` de `task.iniciada` também; o estado por task do diário novo é o mesmo sem eles.
+- Voltar à 2.7.3 só sem task em voo e sem recurso sujo: a 2.7.3 não conhece `assumir`, não lê a marca de sujo e ignora `gates.restaurar`, `recurso` e `restaurar` (o banco volta a ficar mutante: tire as mutações de banco antes de voltar). Os tipos novos de evento são ignorados com aviso e o `dono` de `task.iniciada` também; o estado por task do diário novo é o mesmo sem eles.
 
 ### Limites declarados
 
@@ -39,6 +39,18 @@ Confiar (GM-27, recorte de 21/12): o subagent só roda o que a lista do papel pe
 - Projetos nascidos do mesmo modelo ou fork têm o mesmo commit raiz: se também derem o mesmo nome ao recurso, dividem a marca de sujo.
 - O nome do script é casado pelo arquivo: um `loop.mjs` do próprio projeto também é negado a subagent quando seguido de subcomando. `claude --bg --resume` sem o `--settings` da vaga continua parecendo sessão comum.
 - Restauro e conferência são comandos do projeto: o gate confere o código de saída e a repetição, não o conteúdo do banco. A trava de recurso entre gates simultâneos não é desta versão.
+
+## [2.7.3] — 2026-12-20
+
+Painel mais rápido com a máquina ocupada.
+
+### Corrige
+
+- **Painel** (`gates/scripts/painel.mjs`): o estado rodava 1 `git log` por entrega e por worktree só para datar o `plano.json` (102 de 111 chamadas do git) e passava dos 5 s que o mod espera com a máquina ocupada. A data agora só é consultada quando as versões do `plano.json` diferem entre worktrees, o único caso em que ela desempata. Medido com carga 34: 4,7 a 5,6 s antes, 1,0 a 1,4 s depois.
+
+### Para quem já usa
+
+- Nada muda de uso. Com versões iguais do plano em todas as árvores, `linhas[].origem` aponta para a árvore atual; nenhum consumidor lê esse campo.
 
 ## [2.7.2] — 2026-12-19
 

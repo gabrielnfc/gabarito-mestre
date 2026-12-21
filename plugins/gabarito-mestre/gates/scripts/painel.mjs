@@ -344,20 +344,39 @@ function lerArvoreDoProjeto(caminho, fl1, idRe, legados = [], avisos = []) {
     const dir = join(base, id);
     try { if (!lstatSync(dir).isDirectory()) continue; } catch { continue; }
     let plano = null;
-    let planoCommitMs = null;
+    let texto = null;
     if (existsFile(join(dir, 'plano.json'))) {
-      const texto = lerTextoSeguro(join(dir, 'plano.json'));
+      texto = lerTextoSeguro(join(dir, 'plano.json'));
       if (texto === null) plano = { ok: false, motivo: 'plano.json ilegível' };
       else {
         try { plano = { ok: true, bruto: JSON.parse(texto) }; } catch (e) { plano = { ok: false, motivo: `plano.json ilegível: ${String(e?.message ?? e).slice(0, 100)}` }; }
       }
-      planoCommitMs = commitMsDe(caminho, join('.harness', 'entregas', id, 'plano.json'));
     }
     const lido = lerEstrito(dir);
-    entregas.push({ id, plano, planoCommitMs, eventos: lido.ok ? lido.eventos : null });
+    entregas.push({ id, plano, planoTexto: texto, planoCommitMs: null, eventos: lido.ok ? lido.eventos : null });
   }
   return { caminho, cards, entregas };
 }
+
+/**
+ * Põe `planoCommitMs` só nas entregas cujo `plano.json` DIFERE entre as árvores (ou está ilegível em alguma): com a mesma versão em todas, a escolha de
+ * `escolherPlanoJson` dá o mesmo plano com ou sem data. Cada data custa 1 processo do git, e consultar todas eram entregas × worktrees por leitura
+ * (102 de 111 chamadas, 2026-12-20), o que passava do prazo de 5 s do mod com a máquina ocupada. Tira o `planoTexto`, que não vai ao núcleo.
+ */
+function datarPlanosDivergentes(arvores, commitMs) {
+  const porId = new Map();
+  for (const a of arvores) {
+    for (const e of a.entregas) {
+      if (e.plano !== null) porId.set(e.id, [...(porId.get(e.id) ?? []), { caminho: a.caminho, e }]);
+    }
+  }
+  for (const [id, lista] of porId) {
+    if (lista.length < 2 || lista.every(({ e }) => e.planoTexto !== null && e.planoTexto === lista[0].e.planoTexto)) continue;
+    for (const { caminho, e } of lista) e.planoCommitMs = commitMs(caminho, join('.harness', 'entregas', id, 'plano.json'));
+  }
+  for (const a of arvores) for (const e of a.entregas) delete e.planoTexto;
+}
+
 const existsFile = (c) => { try { return lstatSync(c).isFile(); } catch { return false; } };
 
 const ID_EPIC = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -394,7 +413,7 @@ function titulosDosEpics(arvores, fl2Bruto, avisos) {
 
 /**
  * Visão de projeto (REQ-ENT-2 emenda 4): lê TODAS as worktrees de `git worktree list` (a atual primeiro; falha do git ⇒ só a atual + aviso) e entrega a
- * `projetarProjeto` (núcleo puro, T31). Só LÊ. `deps.worktreeList(atual)` troca o `git` (testes).
+ * `projetarProjeto` (núcleo puro, T31). Só LÊ. `deps.worktreeList(atual)` e `deps.commitMs(caminho, rel)` trocam o `git` (testes).
  */
 export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }) {
   const fl1 = relativoSeguro(cfg?.fluxo?.mapeamento?.FL1);
@@ -420,6 +439,7 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
     const branch = branches.get(c) ?? null;
     return { ...lerArvoreDoProjeto(c, fl1, idRe, legados, avisosLeg), branch };
   });
+  datarPlanosDivergentes(arvores, deps.commitMs ?? commitMsDe);
   const avisos = [...(wt.aviso === null ? [] : [wt.aviso]), ...avisosLeg];
   // GM-16 T4: o que a config diz chega ao núcleo (que nunca lê config, D-G27). Ausente cai no padrão; ilegível avisa e cai no padrão, nunca "ok".
   let statusFl1 = cfg?.fluxo?.status?.FL1;
