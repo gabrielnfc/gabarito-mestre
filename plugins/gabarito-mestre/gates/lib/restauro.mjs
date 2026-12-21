@@ -15,10 +15,10 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { RECURSO_RE } from './suites.mjs';
 
 export const PRAZO_RESTAURO_S = 600;
-/** Mesma regra do nome de recurso do `loop-vaga.mjs`: sem barra, sem espaço, sem controle. */
-export const RECURSO_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+export { RECURSO_RE };
 const SHA_RE = /^[0-9a-f]{64}$/;
 
 let vaga = null;
@@ -149,15 +149,15 @@ export function impressao(arq) {
   }
 }
 
-/** `{ estado: 'ausente' }`, `{ estado: 'ilegivel' }` ou `{ estado: 'ok', marca, impressao }`. Marca ilegível conta como suja, nunca como limpa. */
+/** `{ estado: 'ausente' }`, `{ estado: 'ilegivel', impressao }` ou `{ estado: 'ok', marca, impressao }`. Marca ilegível conta como suja, nunca como limpa. */
 export function lerMarca(dir, projeto, recurso) {
   const v = usarVaga();
-  if (v.erro) return { estado: 'ilegivel' };
+  if (v.erro) return { estado: 'ilegivel', impressao: null };
   const arq = arqMarca(dir, projeto, recurso);
   const antes = impressao(arq);
   const l = v.vaga.lerArquivo(arq);
-  if (!l.ok) return { estado: l.motivo === 'ausente' ? 'ausente' : 'ilegivel' };
-  return marcaValida(l.valor, projeto, recurso) ? { estado: 'ok', marca: l.valor, impressao: antes } : { estado: 'ilegivel' };
+  if (!l.ok) return l.motivo === 'ausente' ? { estado: 'ausente' } : { estado: 'ilegivel', impressao: antes };
+  return marcaValida(l.valor, projeto, recurso) ? { estado: 'ok', marca: l.valor, impressao: antes } : { estado: 'ilegivel', impressao: antes };
 }
 
 /** `vivo` (outro gate vivo, ou que não deu para ler), `morto` (o `ps` rodou e não o achou, ou há outro início) ou `meu` (este processo). */

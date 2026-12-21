@@ -1,4 +1,5 @@
-import { RECURSO_RE } from './restauro.mjs';
+/** Nome de recurso (banco, fila, arquivo de estado): a regra única, lida por `lib/restauro.mjs` e pelo `loop-vaga.mjs`. Este arquivo não importa nada: o Stop o carrega. */
+export const RECURSO_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
 /** Devolve { suites, erros }: entrada sem `cmd` string não vazio é erro, não suíte ignorada. */
 // Com --red, o resumo e o rc de partes diferentes de um comando composto se misturam: só comando simples.

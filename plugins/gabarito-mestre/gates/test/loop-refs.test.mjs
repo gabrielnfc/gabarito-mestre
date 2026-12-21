@@ -533,11 +533,11 @@ describe('comandos novos ligados ao despacho', () => {
     ['mutar', 'T1', 'nome'],
     ['mutar', 'T1', '--arquivo', 'm.json'],
     ['mutacoes', 'T1', '--de', 'm.json'],
-    ['recurso', 'limpar', 'db'],
     ['esperar', '--motivo', 'ci', '--ref', 'r', '--ate', '12:00'],
     ['esperar', '--encerrar', 'ci', '--task', 'T1'],
   ];
 
+  // GM-27 T11: `recurso` saiu da lista de módulos vazios; o corpo dele tem testes em gate-restauro.test.mjs. Os outros 5 seguem vazios até a task deles.
   test('modulo-vazio-recusa: cada comando novo responde nao_implementado, rc 1, sem gravar nada (nem na entrega, nem na árvore)', () => {
     for (const branch of ['enabler/GM-10-loop', 'main']) {
       const amb = ambiente({ branch });
@@ -572,7 +572,7 @@ describe('comandos novos ligados ao despacho', () => {
   test('modulo-vazio-recusa: a função de cada módulo lança nao_implementado (rc 1) sem tocar em gravar, no diário nem no plano', async () => {
     const intocavel = () => { throw new Error('um módulo vazio não grava nem lê'); };
     const deps = { Falha, gravar: intocavel, gravarSemPlano: intocavel, lerDiarioEstrito: intocavel, carregarPlano: intocavel, contexto: intocavel, raizDe: intocavel, rodar: intocavel, agora: intocavel, env: {} };
-    const funcoes = [['assumir', dono.assumir], ['mutar', mutacoes.mutar], ['mutacoes', mutacoes.mutacoes], ['recurso', recurso.recurso], ['esperar', espera.esperar]];
+    const funcoes = [['assumir', dono.assumir], ['mutar', mutacoes.mutar], ['mutacoes', mutacoes.mutacoes], ['esperar', espera.esperar]];
     for (const [nome, fn] of funcoes) {
       await assert.rejects(fn(deps, [], {}), (e) => {
         assert.equal(e.erro, 'nao_implementado', nome);
