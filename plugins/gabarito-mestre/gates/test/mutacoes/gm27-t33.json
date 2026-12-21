@@ -178,8 +178,8 @@
  {
   "nome": "T33k_parar_sem_a_conferencia",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "      if (planoDaParada !== null) loopDono.conferirParada(",
-  "para": "      if (false) loopDono.conferirParada(",
+  "de": "      if (planoDaParada !== null) {",
+  "para": "      if (false) {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"dona-viva-nada-gravado|evento-sem-dono-pede-assumir\" test/loop-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
