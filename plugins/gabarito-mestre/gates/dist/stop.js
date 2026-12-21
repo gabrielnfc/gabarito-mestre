@@ -41,11 +41,19 @@ export function chaveDaAcao(acao            )         {
 }
 
 const EXIGE_DESPACHO                    = ['despachar', 'integrar', 'resolver'];
+/**
+ * GM-27 T9 (REQ-DNO-1, REQ-DNO-2): `assumir` e `continuar` também têm 1 `block` por ação (sem isso cairiam no `block` sem fim do `!EXIGE_DESPACHO`). Não abrem trabalho novo,
+ * então o pouso pendente e o teto de contexto não os calam: a task já é desta conversa (ou só espera o `assumir`), e o pouso só vem depois dela.
+ */
+const UMA_VEZ                    = ['assumir', 'continuar'];
 
 export function stopPodeBloquear(acao            , contexto                 = {})                {
   if (acao.tipo === 'aprendizado') {
     // REQ-STP-1 (S15): a pendência `dono` sozinha nunca bloqueia; basta uma não-dono nova.
     return Array.isArray(acao.novas) && acao.novas.some((t) => t !== 'dono') ? { tipo: 'block' } : { tipo: 'aviso', motivo: 'dono_so' };
+  }
+  if (UMA_VEZ.includes(acao.tipo)) {
+    return typeof contexto.anterior?.acao === 'string' && contexto.anterior.acao === chaveDaAcao(acao) ? { tipo: 'aviso', motivo: 'ja_pedida' } : { tipo: 'block' };
   }
   if (!EXIGE_DESPACHO.includes(acao.tipo)) return { tipo: 'block' };
   // REQ-STP-3: com pouso pendente ou no teto o Stop não pede despacho nenhum.
