@@ -464,6 +464,36 @@ async function avisarUmaVez($, texto) {
   await avisar($, /^gabarito:/.test(texto) ? texto : `gabarito: ${texto}`); // GM-31 T10: texto que já abre com o prefixo não ganha outro
 }
 
+/** As situações da dona com que o mod grava: a task é dele (`minha`, `minha_de_antes` depois do /clear) ou a dona morreu (`morta`). `viva`, `sem_dono` e task que o mod não leu não são dele (REQ-DNO-1). */
+const DONA_QUE_AGE = ['minha', 'minha_de_antes', 'morta'];
+const TEXTO_DONOS_FALHOU = 'não consegui ler quem é a dona das tasks em voo (a ponte falhou): o mod não reabre nem para por task nenhuma até ler. O loop segue pelo `proxima`.';
+
+/**
+ * GM-27 T10 (REQ-DNO-1, REQ-DNO-2): a situação da dona de cada task EM VOO (`task` ⇒ `minha`, `minha_de_antes`, `viva`, `morta` ou `sem_dono`), pela op `donos` da ponte (a `situacoesDasDonas` do `proxima`: a identidade é do ancestral `claude`
+ * do processo da ponte, nunca de `isInteractive`). Sem task em voo não há o que ler: `{}` sem processo. Ponte que falha, resposta fora da forma ou plano e diário que a regra não lê ⇒ `null` e 1 aviso: quem recebe `null` não grava.
+ */
+async function lerDonos($, c, plano, eventos) {
+  const voo = tasksEmVoo(plano, eventos);
+  if (voo.ok && voo.tasks.length === 0) return {};
+  const sessao = await sessaoDoMod($);
+  const r = await ponte($, { op: 'donos', dir: c.dir, cwd: c.cwd, ...(sessao !== null ? { sessao } : {}) });
+  if (r.ok === true && r.donos !== null && typeof r.donos === 'object' && !Array.isArray(r.donos)) return r.donos;
+  await avisarUmaVez($, TEXTO_DONOS_FALHOU);
+  return null;
+}
+
+/** O mod só grava por uma task em voo se a dona é ele ou morreu. `donos` nulo (não se leu) nunca autoriza; task que não está em `donos` (fora de voo) não depende da dona. */
+function podeGravarPor(donos, task) {
+  if (donos === null || donos === undefined) return false;
+  return !Object.hasOwn(donos, task) || DONA_QUE_AGE.includes(donos[task]);
+}
+
+/** O que o núcleo recebe da dona: a situação de cada task em voo e a hora (ISO) da MESMA leitura. Sem leitura (`null`), `{}`: toda task em voo conta como `viva` e nada é reaberto (D6). */
+function sinaisDaDona(m) {
+  const ms = Number.isFinite(m.agora) ? m.agora : Date.now();
+  return { donos: m.donos ?? {}, agora: new Date(ms).toISOString() };
+}
+
 /**
  * O que o núcleo pede, lido agora, sem tolerância. Qualquer dúvida (diário, plano, config ou teto ilegíveis) ⇒ `null` com aviso:
  * nunca pouso e nunca "tudo certo". Lista de agentes que falha conta como vivo (`vivosDe`); pausa que não se confirma conta como pausa.
@@ -485,7 +515,7 @@ async function lerMundo($, c, pre = null) {
   try { lista = await $.agent.list(); } catch { lista = null; }
   return {
     eventos: l.eventos, agora: agoraDe(l), plano: p.plano, slots: p.slots, tetoTokens: p.tetoTokens, tokens: t.tokens,
-    vivos: vivosDe(lista), pausado: await pausadoAgora($), consumida: a.consumida, marca: marcaDeProgresso(l.eventos),
+    vivos: vivosDe(lista), pausado: await pausadoAgora($), consumida: a.consumida, marca: marcaDeProgresso(l.eventos), donos: await lerDonos($, c, p.plano, l.eventos),
   };
 }
 
@@ -571,7 +601,7 @@ async function avaliar($, c) {
   try {
     r.acao = proximaAcao(m.plano, m.eventos, {
       slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos,
-      tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true,
+      tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, ...sinaisDaDona(m),
       // T59 (emenda 67, FIEL-14 f): depois do pouso desta fronteira, em X ou acima, o núcleo não prioriza o revisor (impasse com a task `concluida` à espera):
       // 0 vivos ⇒ `pousar`, com vivos ⇒ `esperar`. O mesmo sinal que o Stop e o `loop.mjs proxima` já passam.
       pousoPendente: r.pousoPendente,
@@ -584,7 +614,7 @@ async function avaliar($, c) {
   // Base alta repetida (`parar`): o que o núcleo faria SEM a leitura no limite (integrar, correção, revisão), para a regra do `loop.mjs` dizer se o pouso resolve (decidir). Só nesse caso; nenhum custo fora dele.
   if (d.baseAlta?.situacao === 'parar' && (r.acao.tipo === 'pousar' || r.acao.tipo === 'aprender' || r.pousoPendente)) {
     try {
-      r.semTeto = proximaAcao(m.plano, m.eventos, { slots: m.slots, percent: null, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: false });
+      r.semTeto = proximaAcao(m.plano, m.eventos, { slots: m.slots, percent: null, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: false, ...sinaisDaDona(m) });
     } catch { r.semTeto = null; }
   }
   // FIEL-2 b: o núcleo (loop.ts:269-302) já devolve `aprender` no lugar de `pousar` quando só a `dono` (conversa) está aberta. O mod não troca
@@ -595,7 +625,7 @@ async function avaliar($, c) {
   if (soDono && !m.consumida && percent !== null && percent >= x && !d.suja) { // conversa suja: com mensagem do dono aberta, o `aprender` vem antes do pouso (REQ-POU-1)
     try {
       pousariaSemDono = proximaAcao(m.plano, m.eventos.filter((e) => e?.tipo !== 'dono.mensagem'), {
-        slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: r.pousoPendente,
+        slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: r.pousoPendente, ...sinaisDaDona(m),
       }).tipo === 'pousar';
     } catch { /* sem resposta: não nega por isto */ }
   }
@@ -644,6 +674,7 @@ async function sombraDecideNoMod($, c, acao, m) {
 async function pararDoNucleo($, c, acao, m) {
   if (acao.motivo === 'diario_invalido') { await avisarDiario($, 'sequência de eventos fora da tabela de transições'); return; }
   if (jaParou(m.eventos)) return;
+  // GM-27 T10 (REQ-DNO-1): o `parar nao_conseguiu` (o órfão) chega aqui só pela ação do núcleo, que recebe `donos` e só a devolve para task `minha`, `minha_de_antes` ou `morta`; de outra dona viva, sem dona ou com a dona que não se leu (`donos` `{}`) o núcleo diz `esperar` ou `assumir`
   if (await sombraDecideNoMod($, c, acao, m)) return; // a pergunta à Sombra é ação permitida: o loop NÃO para (o Stop pede a pergunta)
   if (acao.motivo === 'nao_conseguiu') {
     // task em voo sem agente: o hand-back pode ainda não ter chegado; só para depois de N turnos sem evento novo
@@ -826,8 +857,11 @@ async function desfazerNegados($) {
   if (!Array.isArray(lista) || vivosDe(lista) > 0) return;
   const r = tasksDoNegado(p.plano, l.eventos, negados, 0, negadoAte);
   if (!r.ok) return; // plano ou diário ilegível para a regra: a negação FICA
+  // GM-27 T10 (REQ-DNO-1): só as tasks de que o mod é dona (ou cuja dona morreu); sem ler a dona a negação FICA
+  const donos = r.tasks.length === 0 ? {} : await lerDonos($, c, p.plano, l.eventos);
+  if (donos === null) return;
   negados = 0;
-  for (const task of r.tasks) {
+  for (const task of r.tasks.filter((t) => podeGravarPor(donos, t))) {
     // GM-26 T7 (REQ-POU-1): `despacho.negado` ANTES da `task.reaberta` que ele perdoa (com o `ts` depois, a retomada gasta e o loop para em `nao_conseguiu`): o agente dessa task nunca existiu.
     if (!(await gravar($, c, { agente: 'orquestrador', tipo: 'despacho.negado', dados: { task } }))) {
       await avisar($, `gabarito: não consegui gravar despacho.negado da task ${task}; o pouso não acontece. Rode reabrir ${task} pelo loop.mjs.`);
@@ -862,7 +896,7 @@ async function recuperarOrfas($) {
   let acao = null;
   try {
     acao = proximaAcao(m.plano, m.eventos, {
-      slots: m.slots, percent: null, x: await xAtual($), pausado: false, vivos: 0, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true,
+      slots: m.slots, percent: null, x: await xAtual($), pausado: false, vivos: 0, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, ...sinaisDaDona(m),
     });
   } catch {
     await avisarDiario($, 'o núcleo do loop falhou');
@@ -1039,13 +1073,20 @@ async function recomecarLoop($, c) {
   if (vivosDe(lista) > 0) return { abrir: false, texto: 'Agentes vivos terminam o que fazem; a notificação deles retoma o loop. Nada foi reaberto e nenhum turno foi aberto.' };
   const voo = tasksEmVoo(p.plano, l.eventos);
   if (!voo.ok) return { abrir: false, texto: `Não reabri nada nem abri turno: ${voo.motivo}. O loop não recomeça sozinho.` };
-  for (const task of voo.tasks) {
+  // GM-27 T10 (REQ-DNO-1): reabre só a task de que esta sessão é dona (ou cuja dona morreu); a de outra dona viva e a sem dona ficam como estão (o `proxima` diz o que fazer)
+  const donos = voo.tasks.length === 0 ? {} : await lerDonos($, c, p.plano, l.eventos);
+  if (donos === null) return { abrir: false, texto: `Não reabri nada nem abri turno: ${TEXTO_DONOS_FALHOU}` };
+  const minhas = voo.tasks.filter((t) => podeGravarPor(donos, t));
+  const alheias = voo.tasks.filter((t) => !minhas.includes(t));
+  for (const task of minhas) {
     if (!(await gravar($, c, { agente: 'orquestrador', tipo: 'task.reaberta', dados: { task, origem: 'retomada' } }))) {
       return { abrir: false, texto: `Não consegui gravar task.reaberta da task ${task}: parei sem abrir turno. Rode reabrir ${task} pelo loop.mjs.` };
     }
   }
-  const n = voo.tasks.length;
-  return { abrir: true, texto: n === 0 ? 'Nenhuma task em voo; abrindo o turno do loop.' : `${n} task(s) reaberta(s) (${voo.tasks.join(', ')}); abrindo o turno do loop.` };
+  const n = minhas.length;
+  const deOutra = alheias.length === 0 ? '' : ` Ficaram como estão ${alheias.join(', ')}: a dona é de outra sessão ou não há dona (veja o \`proxima\`).`;
+  if (n === 0 && alheias.length > 0) return { abrir: false, texto: `Não reabri nada nem abri turno.${deOutra}` };
+  return { abrir: true, texto: (n === 0 ? 'Nenhuma task em voo; abrindo o turno do loop.' : `${n} task(s) reaberta(s) (${minhas.join(', ')}); abrindo o turno do loop.`) + deOutra };
 }
 
 /** Agenda o `prompt.submit` fora do handler do comando (mesmo padrão do pouso, S7). `false` se não deu para agendar; falha do envio vai à tela. */

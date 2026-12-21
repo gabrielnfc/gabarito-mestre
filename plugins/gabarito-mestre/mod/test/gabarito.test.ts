@@ -111,6 +111,11 @@ type Opc = {
   agora?: number
   /** GM-14 T53: percent da sessão nova depois do /clear (padrão 5) */
   percentPosClear?: number | null
+  /**
+   * GM-27 T10 (REQ-DNO-1): o que a op `donos` da ponte devolve: a situação da dona de cada task (`minha`, `minha_de_antes`, `viva`, `morta`, `sem_dono`). Ausente ⇒ toda task do plano é `minha` (a regra de antes da 2.8.0);
+   * 'falha' ⇒ a ponte responde `ok:false`; 'lixo' ⇒ `ok:true` com `donos` fora da forma. Mutável por `est.donos` no meio do teste.
+   */
+  donos?: Record<string, string> | 'falha' | 'lixo'
   /** GM-26 T10 c2: o que o processo que roda a regra do `loop.mjs` (`/*gabarito:basealta*\/`) responde, dado o pedido que o mod mandou; 'falha' ⇒ o processo não sobe */
   regraBaseAlta?: 'falha' | ((q: any) => unknown)
 }
@@ -186,6 +191,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
     recusada: o.recusada === true,
+    donos: o.donos as Opc['donos'],
     semOnboarding: o.semOnboarding === true, // GM-15 T23: mutável, o config pode sumir com a sessão aberta
     msgs: [] as { sha256: string; chars: number }[], mensagemLibera: [] as (() => void)[],
     // GM-14 T20: local, medir, contexto, plano B e pacote (cada ponte guarda o que recebeu)
@@ -367,6 +373,12 @@ function mundo($: any, on: any, o: Opc = {}) {
         if (o.plano_json === 'falha') return ok(JSON.stringify({ ok: false, erro: 'plano.json inválido: x' }))
         const cfg = o.config ?? {}
         return ok(JSON.stringify({ ok: true, plano: o.plano_json ?? PLANO, slots: cfg.slots ?? 3, tetoTokens: cfg.tetoTokens ?? null }))
+      }
+      if (q.op === 'donos') {
+        if (est.donos === 'falha') return ok(JSON.stringify({ ok: false, erro: 'tabela de processos ilegível' }))
+        if (est.donos === 'lixo') return ok(JSON.stringify({ ok: true, donos: 'minha' }))
+        const plano = (o.plano_json ?? PLANO) as { tasks: { id: string }[] }
+        return ok(JSON.stringify({ ok: true, donos: est.donos ?? Object.fromEntries(plano.tasks.map((t) => [t.id, 'minha'])), aviso: [] }))
       }
       if (q.op === 'ler') return ok(JSON.stringify(o.lerFalha ? { ok: false, erro: o.lerErro ?? 'x' } : { ok: true, eventos: evs, ...(est.agoraMs !== null ? { agora: est.agoraMs } : {}) }))
       if (q.op === 'instantaneo') {
@@ -6752,4 +6764,194 @@ test('aviso-sem-prefixo-dobrado-integrar (MINOR GM-26): o texto da base alta rep
   expect(m.toasts.filter((t) => /^gabarito: a conversa seguinte repetiu a base alta/.test(t))).toHaveLength(1)
   expect(m.toasts.filter((t) => /^gabarito: contexto_base_alto: a conversa seguinte repetiu/.test(t))).toHaveLength(1)
   for (const t of m.toasts) expect(t).not.toMatch(/gabarito: gabarito:/)
+})
+
+// ---- GM-27 T10 (REQ-DNO-1, REQ-DNO-2): o mod só age pela dona da task em voo ----
+// (um `mundo` por teste: o runner não deixa registrar hook depois que o teste chamou `$`)
+const A_ORQ = aposB(['task.iniciada', { task: 'a', papel: 'implementador', executor: 'orquestrador' }])
+const donosPedidos = (m: ReturnType<typeof mundo>) => m.pedidos.filter((q) => q.op === 'donos')
+const turnos = async (m: ReturnType<typeof mundo>, n: number) => { for (let i = 0; i < n; i++) { await m.turno(); await m.clock.settle() } }
+const DOIS_EM_VOO = aposB(A_INI, ['task.iniciada', { task: 'c', papel: 'implementador' }])
+const PLANO_ABC = { entrega: 'PBI-7', tasks: ['a', 'b', 'c'].map((id) => ({ id, deps: [], arquivos: [`${id}.ts`] })) }
+
+test('mod-auxiliar-nao-reabre: a task em voo é de outra dona viva ⇒ em 4 turnos, 0 task.reaberta e 0 loop.parar, nenhum turno aberto', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, donos: { a: 'viva' }, percent: 10 })
+  await m.inicio()
+  await turnos(m, 4)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(0)
+  expect(m.tipos().filter((t) => t !== 'custo.medicao')).toEqual([])
+  expect(m.est.submits).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+  // a leitura da dona é da sessão do mod: a conversa (o `--resume` mantém o id) é o que a ponte compara
+  expect(donosPedidos(m).length).toBeGreaterThan(0)
+  expect(donosPedidos(m).every((q) => q.sessao === 'sess-1' && q.dir === DIR)).toBe(true)
+})
+test('mod-auxiliar-nao-reabre-negado: a negação do Agent não reabre task de outra dona viva (desfazerNegados)', async ($, on) => {
+  const m = mundo($, on, { eventos: aposB(A_INI), donos: { a: 'viva' } }) // contexto acima de X: o Agent é negado (o pouso vem), a negação conta
+  await m.inicio()
+  expect((await m.agent('gabarito-implementador')).deny).toBeTruthy()
+  await turnos(m, 4)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(m.tipos()).not.toContain('despacho.negado')
+  expect(parou(m)).toHaveLength(0)
+})
+test('mod-auxiliar-nao-reabre-sem-dono: task sem dono no evento (a 2.7.2) também não é reaberta pelo mod: `proxima` pede `assumir`', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, donos: { a: 'sem_dono' }, percent: 10 })
+  await m.inicio()
+  await turnos(m, 4)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(0)
+})
+for (const situacao of ['minha', 'minha_de_antes', 'morta']) {
+  test(`mod-dona-recupera (${situacao}): a dona reabre a órfã com origem retomada e abre o turno de recuperação`, async ($, on) => {
+    const m = mundo($, on, { eventos: EM_VOO, donos: { a: situacao }, percent: 10 })
+    await m.inicio()
+    await turnos(m, 1)
+    expect(reabertas(m)).toEqual([ORQ_RETOMADA])
+    expect(m.est.submits).toHaveLength(1)
+    expect(donosPedidos(m).length).toBeGreaterThan(0)
+  })
+}
+test('mod-dona-morta-assume-e-reabre: a dona morta (de outra sessão) é reaberta pelo mod uma vez; a dona nova nasce no `iniciar` seguinte (T33, dona-morta-retoma-e-troca)', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, donos: { a: 'morta' }, sessaoId: 'sess-B', percent: 10 })
+  await m.inicio()
+  await turnos(m, 1)
+  expect(reabertas(m)).toEqual([ORQ_RETOMADA])
+  expect(donosPedidos(m)[0].sessao).toBe('sess-B')
+  expect(parou(m)).toHaveLength(0)
+})
+test('mod-dona-recupera-negado: a negação do Agent reabre a task de que o mod é dona (a mais recente)', async ($, on) => {
+  const m = mundo($, on, { eventos: DOIS_EM_VOO, plano_json: PLANO_ABC, donos: { a: 'viva', c: 'minha' } })
+  await m.inicio()
+  expect((await m.agent('gabarito-implementador')).deny).toBeTruthy()
+  await turnos(m, 1)
+  expect(reabertas(m).map((g) => g.dados.task)).toEqual(['c'])
+  expect(m.tipos()).toContain('despacho.negado') // foi a negação quem reabriu c
+})
+test('mod-auxiliar-nao-reabre-a-negada-de-outra: a negação que cabe a uma task de outra dona viva nunca reabre essa task (a órfã minha segue pela recuperação, não pela negação)', async ($, on) => {
+  const m = mundo($, on, { eventos: DOIS_EM_VOO, plano_json: PLANO_ABC, donos: { a: 'minha', c: 'viva' } })
+  await m.inicio()
+  expect((await m.agent('gabarito-implementador')).deny).toBeTruthy()
+  await m.turno(); await m.clock.settle() // o fim do turno desfaz a negação: a mais recente é `c`, de outra dona viva
+  expect(reabertas(m)).toHaveLength(0)
+  expect(m.tipos()).not.toContain('despacho.negado')
+  await turnos(m, 3)
+  expect(reabertas(m).map((g) => g.dados.task)).not.toContain('c')
+})
+test('mod-executor-nao-para: executor orquestrador e dona `minha` não é órfã: 4 turnos sem task.reaberta, sem loop.parar e sem turno aberto', async ($, on) => {
+  const m = mundo($, on, { eventos: A_ORQ, donos: { a: 'minha' }, percent: 10 })
+  await m.inicio()
+  await turnos(m, 4)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(0)
+  expect(m.est.submits).toHaveLength(0)
+})
+test('mod-executor-nao-para-depois-do-clear: a mesma conversa depois do /clear (`minha_de_antes`) segue sem reabrir nem parar', async ($, on) => {
+  const m = mundo($, on, { eventos: A_ORQ, donos: { a: 'minha_de_antes' }, percent: 10 })
+  await m.inicio()
+  await turnos(m, 4)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(0)
+})
+test('mod-executor-nao-para-so-com-dona-viva: com a dona morta o executor orquestrador é órfão e a retomada vale', async ($, on) => {
+  const m = mundo($, on, { eventos: A_ORQ, donos: { a: 'morta' }, percent: 10 })
+  await m.inicio()
+  await turnos(m, 1)
+  expect(reabertas(m)).toEqual([ORQ_RETOMADA])
+})
+for (const donos of ['falha', 'lixo'] as const) {
+  test(`mod-ponte-falha-nao-reabre (${donos}): a ponte que não lê a dona ⇒ nada gravado em 4 turnos e 1 aviso só`, async ($, on) => {
+    const m = mundo($, on, { eventos: EM_VOO, donos, percent: 10 })
+    await m.inicio()
+    await turnos(m, 4)
+    expect(reabertas(m)).toHaveLength(0)
+    expect(parou(m)).toHaveLength(0)
+    expect(m.est.submits).toHaveLength(0)
+    expect(m.toasts.filter((t) => /quem é a dona das tasks em voo/.test(t))).toHaveLength(1)
+  })
+}
+test('mod-ponte-falha-nao-reabre-negado: a negação fica enquanto a dona não se lê; a ponte volta e a dona a desfaz', async ($, on) => {
+  const m = mundo($, on, { eventos: aposB(A_INI), donos: 'falha' })
+  await m.inicio()
+  expect((await m.agent('gabarito-implementador')).deny).toBeTruthy()
+  await turnos(m, 3)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(m.tipos()).not.toContain('despacho.negado')
+  m.est.donos = undefined
+  await turnos(m, 1)
+  expect(reabertas(m)).toEqual([ORQ_RETOMADA])
+  expect(m.tipos()).toContain('despacho.negado') // foi a negação que ficou, não uma órfã nova, quem reabriu
+})
+test('mod-sem-task-em-voo-nao-le-a-dona: sem task em voo a ponte de `donos` nem roda (nenhum `ps` à toa a cada turno)', async ($, on) => {
+  const m = mundo($, on, { eventos: aposB(), percent: 10 })
+  await m.inicio()
+  await turnos(m, 3)
+  expect(donosPedidos(m)).toHaveLength(0)
+})
+test('mod-ponte-que-sai-1-nao-reabre: o processo da ponte que sai com erro conta como "não li a dona"', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, ponteSai1: true, percent: 10 })
+  await m.inicio()
+  await turnos(m, 4)
+  expect(reabertas(m)).toHaveLength(0)
+})
+test('mod-nao-interativo-pode-ser-dona: o app desktop (isInteractive false) é a dona legítima e reabre a própria órfã', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, donos: { a: 'minha' }, interativo: false, percent: 10 })
+  await m.inicio(false)
+  await turnos(m, 1)
+  expect(reabertas(m)).toEqual([ORQ_RETOMADA])
+})
+test('mod-nao-interativo-sem-ser-dona-nao-reabre: o app desktop que não é a dona não reabre nem para por task de outra', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, donos: { a: 'viva' }, interativo: false, percent: 10 })
+  await m.inicio(false)
+  await turnos(m, 4)
+  expect(reabertas(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(0)
+})
+test('mod-pousa-com-task-de-outra: a task em voo de outra dona viva não segura o pouso (o trabalho dela não está aqui)', async ($, on) => {
+  const m = mundo($, on, { eventos: aposB(A_INI), donos: { a: 'viva' } })
+  await pousar(m)
+  expect(m.est.clears).toBe(1)
+  expect(m.tipos()).toContain('sessao.pouso')
+  expect(reabertas(m)).toHaveLength(0)
+})
+test('mod-pousa-com-task-minha-nao-pousa: controle de mod-pousa-com-task-de-outra: a task em voo da própria sessão segura o pouso', async ($, on) => {
+  const m = mundo($, on, { eventos: aposB(A_INI), donos: { a: 'minha' } })
+  await pousar(m)
+  expect(m.est.clears).toBe(0)
+  expect(m.tipos()).not.toContain('sessao.pouso')
+})
+test('mod-retomar-so-reabre-a-propria: `/gabarito retomar` reabre as tasks de que a sessão é dona (ou de dona morta) e deixa as de outra dona viva, dizendo quais', async ($, on) => {
+  const { m, r } = await retomarCom($, on, { eventos: VOO, plano_json: PLANO5, agentes: [], donos: { a: 'minha', b: 'viva', c: 'morta' } })
+  expect(m.grav.filter((g) => g.tipo === 'task.reaberta').map((g) => g.dados.task)).toEqual(['a', 'c'])
+  expect(m.est.submits).toHaveLength(1)
+  expect(r.text).toMatch(/2 task\(s\) reaberta\(s\) \(a, c\)/)
+  expect(r.text).toMatch(/Ficaram como estão b\b/)
+})
+test('mod-retomar-sem-dono-nao-reabre: a task sem dono no evento fica como está (assumir é do `proxima`)', async ($, on) => {
+  const { m, r } = await retomarCom($, on, { eventos: VOO, plano_json: PLANO5, agentes: [], donos: { a: 'sem_dono', b: 'viva', c: 'sem_dono' } })
+  expect(m.tipos()).not.toContain('task.reaberta')
+  expect(m.est.submits).toHaveLength(0)
+  expect(r.text).toMatch(/Não reabri nada nem abri turno/)
+  expect(r.text).toMatch(/Ficaram como estão a, b, c/)
+})
+test('mod-retomar-ponte-falha-nao-reabre: `/gabarito retomar` sem ler a dona não reabre nada e diz a causa', async ($, on) => {
+  const { m, r } = await retomarCom($, on, { eventos: VOO, plano_json: PLANO5, agentes: [], donos: 'falha' })
+  expect(m.tipos()).not.toContain('task.reaberta')
+  expect(m.est.submits).toHaveLength(0)
+  expect(r.text).toMatch(/quem é a dona das tasks em voo/)
+})
+// a retomada já gasta ⇒ o núcleo manda `parar nao_conseguiu`; só a dona grava
+const GASTA = aposB(A_INI, ['task.reaberta', { task: 'a', origem: 'retomada' }], ['task.iniciada', { task: 'a', papel: 'implementador' }])
+test('mod-parar-do-nucleo-so-pela-dona: o `loop.parar` por task órfã é da dona', async ($, on) => {
+  const m = mundo($, on, { eventos: GASTA, donos: { a: 'minha' }, percent: 10 })
+  await m.inicio()
+  await turnos(m, 1)
+  expect(parou(m).map((g) => g.dados)).toEqual([{ motivo: 'nao_conseguiu', task: 'a' }])
+})
+test('mod-parar-do-nucleo-so-pela-dona-alheia: de outra dona viva o mod não grava loop.parar', async ($, on) => {
+  const m = mundo($, on, { eventos: GASTA, donos: { a: 'viva' }, percent: 10 })
+  await m.inicio()
+  await turnos(m, 4)
+  expect(parou(m)).toHaveLength(0)
 })
