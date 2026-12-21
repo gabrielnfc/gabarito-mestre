@@ -825,7 +825,9 @@
     "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-gm27.test.mjs",
     "plugins/gabarito-mestre/gates/test/fumaca-gm27/caminhada.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json",
+    "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs"
    ],
    "reqs": [
     "REQ-SEG-1",
@@ -840,7 +842,7 @@
     "Diário novo lido sem os tipos novos dá o mesmo estado.",
     "Skill, AGENTS.md, README, CHANGELOG e mensagens de recusa não mandam rodar mutar, mutacoes, esperar ou pausa.mjs pausar, nem anunciam PAUSADO, AGUARDANDO ou liberar de dona ilegível."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm27.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm27.test.mjs test/loop-dono.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json"
   }
  ]
