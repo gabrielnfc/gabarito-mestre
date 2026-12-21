@@ -116,6 +116,9 @@ function modSemReabrir(dir) {
   return join(dir, 'mod/gabarito.mjs');
 }
 
+/** O que roda sob `claude-copia`: repassa o stdin ao comando de verdade, que então tem outro `claude` como ancestral. */
+const COPIA = "const { spawnSync } = require('node:child_process'); const r = spawnSync(process.argv[1], JSON.parse(process.argv[2]), { cwd: process.argv[3], input: require('node:fs').readFileSync(0, 'utf8'), encoding: 'utf8', env: process.env }); process.stdout.write(r.stdout ?? ''); process.exitCode = r.status ?? 1;";
+
 export async function caminhar(opcoes) {
   const o = { ordem: 'skill', vereditos: {}, x: '1', percent: 6, maxTurnos: 60, ...opcoes };
   const REPO = join(o.tmp, 'repo');
@@ -170,21 +173,31 @@ export async function caminhar(opcoes) {
 
   // ── host do mod ($ mínimo) ─────────────────────────────────────
   sessaoCorrente = 'S1';
+  // GM-27 T10 (REQ-DNO-1): `modCopia` põe o mod numa conversa que NÃO é a dona das tasks (o CLI segue na S1): ele não reabre nem para por task de outra dona
   const mundo = { sessao: 'S1', clears0: 0, percent: null, agentes: [], store: new Map(), clears: 0, submits: [], avisos: [], agendado: null, clearAgora: false, denies: [], relogioMs: 0 };
+  const copiaBin = () => {
+    const link = join(o.tmp, 'bin-copia', 'claude-copia');
+    if (!existsSync(link)) { mkdirSync(join(o.tmp, 'bin-copia'), { recursive: true }); symlinkSync(NODE, link); }
+    return link;
+  };
   const modArquivo = o.semReabrir ? modSemReabrir(join(o.tmp, 'mod-sem-reabrir')) : (o.mod ?? join(PLUGIN, 'mod/gabarito.mjs')); // `mod`: outro gabarito.mjs (validar a regra da T19 r2 antes de ela chegar)
   const { register } = await import(pathToFileURL(modArquivo).href);
   const H = {};
   register((ev, a, b) => { H[ev] = b ?? a; });
   const $ = {
     plugin: { root: PLUGIN },
-    session: { root: async () => REAL, repo: async () => ({ root: REAL }), id: async () => mundo.sessao, usage: async () => ({ context: mundo.percent === null ? {} : { percent: mundo.percent } }) },
+    session: { root: async () => REAL, repo: async () => ({ root: REAL }), id: async () => (o.modCopia === true ? 'S-copia' : mundo.sessao), usage: async () => ({ context: mundo.percent === null ? {} : { percent: mundo.percent } }) },
     env: { get: async (k) => (k === 'GABARITO_POUSO_X' ? o.x : undefined) },
     store: { get: async (k) => mundo.store.get(k), set: async (k, v) => { mundo.store.set(k, v); }, delete: async (k) => { mundo.store.delete(k); } },
     ui: { toast: async (t) => { mundo.avisos.push(t); trilha.push(`  mod aviso: ${t.slice(0, 150)}`); }, log: () => {} },
     process: { run: async (argv, op = {}) => {
       let args = argv.slice(1);
       if (mundo.relogioMs > 0) { writeFileSync(join(o.tmp, 'relogio.cjs'), 'const d = Date.now; Date.now = () => d() + Number(process.env.GAB_RELOGIO_MS);\n'); args = ['--require', join(o.tmp, 'relogio.cjs'), ...args]; }
-      const r = spawnSync(argv[0], args, { cwd: op.cwd, input: op.stdin, encoding: 'utf8', env: ambiente(mundo.relogioMs > 0 ? { GAB_RELOGIO_MS: String(mundo.relogioMs) } : {}) }); return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }; } },
+      const env = ambiente(mundo.relogioMs > 0 ? { GAB_RELOGIO_MS: String(mundo.relogioMs) } : {});
+      // `modCopia`: o filho do mod sobe sob OUTRO processo `claude-copia` (a dona de T3 é o `claude-fumaca`, vivo): a ponte lê a dona como de outra sessão
+      const r = o.modCopia === true ? spawnSync(copiaBin(), ['-e', COPIA, argv[0], JSON.stringify(args), op.cwd ?? process.cwd()], { input: op.stdin, encoding: 'utf8', env })
+        : spawnSync(argv[0], args, { cwd: op.cwd, input: op.stdin, encoding: 'utf8', env });
+      return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }; } },
     fs: { exists: async (p) => existsSync(p), write: async (p, t) => { writeFileSync(p, t); } },
     clock: { now: async () => Date.now(), after: (_ms, fn) => { mundo.agendado = fn; }, every: () => {} },
     command: { register: async () => {}, run: async ({ command }) => { if (command === 'clear') { mundo.clears++; mundo.percent = null; mundo.clearAgora = true; } } },

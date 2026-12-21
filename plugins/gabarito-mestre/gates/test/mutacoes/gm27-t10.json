@@ -1,0 +1,106 @@
+[
+ {
+  "nome": "T10a_ponte_sem_a_op_donos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "e.op === 'donos'",
+  "para": "e.op === 'donos_'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"ponte-donos\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10b_falha_da_ponte_vira_minha",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  await avisarUmaVez($, TEXTO_DONOS_FALHOU);\n  return null;\n",
+  "para": "  await avisarUmaVez($, TEXTO_DONOS_FALHOU);\n  return voo.ok ? Object.fromEntries(voo.tasks.map((t) => [t, 'minha'])) : null;\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10c_recomecar_loop_sem_checagem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  const minhas = voo.tasks.filter((t) => podeGravarPor(donos, t));\n",
+  "para": "  const minhas = voo.tasks;\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10d_desfazer_negados_sem_checagem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  for (const task of r.tasks.filter((t) => podeGravarPor(donos, t))) {\n",
+  "para": "  for (const task of r.tasks) {\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10e_desfazer_negados_sem_ler_a_dona_zera",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (donos === null) return;\n  negados = 0;\n",
+  "para": "  negados = 0;\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10f_nucleo_sem_os_sinais_da_dona",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  return { donos: m.donos ?? {}, agora: new Date(ms).toISOString() };\n",
+  "para": "  return { agora: new Date(ms).toISOString() };\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10g_dona_nao_lida_conta_como_minha_no_nucleo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "donos: m.donos ?? {},",
+  "para": "donos: m.donos ?? Object.fromEntries((tasksEmVoo(m.plano, m.eventos).tasks ?? []).map((t) => [t, 'minha'])),",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10h_viva_pode_gravar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const DONA_QUE_AGE = ['minha', 'minha_de_antes', 'morta'];",
+  "para": "const DONA_QUE_AGE = ['minha', 'minha_de_antes', 'morta', 'viva'];",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10i_sem_a_sessao_do_mod_na_ponte",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "{ op: 'donos', dir: c.dir, cwd: c.cwd, ...(sessao !== null ? { sessao } : {}) }",
+  "para": "{ op: 'donos', dir: c.dir, cwd: c.cwd }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10j_le_a_dona_sem_task_em_voo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (voo.ok && voo.tasks.length === 0) return {};\n",
+  "para": "",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10k_mundo_sem_donos",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "donos: await lerDonos($, c, p.plano, l.eventos),",
+  "para": "donos: null,",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T10l_ponte_ignora_a_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "sessao: typeof e.sessao === 'string' && e.sessao !== '' ? e.sessao : undefined",
+  "para": "sessao: undefined",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"ponte-donos\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T10m_fumaca_mod_sem_os_sinais_da_dona",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  return { donos: m.donos ?? {}, agora: new Date(ms).toISOString() };\n",
+  "para": "  return { agora: new Date(ms).toISOString() };\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"esquece-de-outra-dona\" test/fumaca-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
