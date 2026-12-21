@@ -41,7 +41,7 @@ const um = (s) => String(s).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').tri
  */
 export function casaPadrao(padrao, caminho) {
   if (typeof padrao !== 'string' || typeof caminho !== 'string' || padrao === '' || caminho === '') return false;
-  if (caminho.startsWith('/') || caminho.split('/').includes('..')) return false;
+  if (caminho.startsWith('/') || caminho.endsWith('/') || caminho.split('/').includes('..')) return false;
   let re = '';
   for (let i = 0; i < padrao.length; i++) {
     const ch = padrao[i];

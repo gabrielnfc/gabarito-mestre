@@ -28,6 +28,8 @@ import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { lerJson, lerGuarda, lerConfigOrigin, MODELOS_PADRAO, ORDEM_MODELO, PERFIS_MODELO, resolverModelo } from '../lib/config.mjs';
 import { raizPorFs, inferirPbi, PADROES } from '../lib/git.mjs';
 import { hojeISO, diasEntre } from '../lib/datas.mjs';
+import { casaPadrao, normalizarRestaurar, resolverRecurso, RECURSO_RE } from '../lib/restauro.mjs';
+import { normalizarSuites } from '../lib/suites.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 
@@ -631,5 +633,74 @@ describe('T4b perfis de modelo (E5a, Sombra r3): PERFIS_MODELO e resolverModelo'
   test('resolver-papel-desconhecido-lanca: papel fora da tabela não vira padrão calado', () => {
     assert.throws(() => resolverModelo({}, 'correcao'), /papel desconhecido/);
     assert.throws(() => resolverModelo({}, 'toString'), /papel desconhecido/);
+  });
+});
+
+// GM-27 T11 (REQ-GAT-1): a regra do padrão de arquivo e do nome do recurso é uma função só, que a T12 reusa.
+describe('lib/restauro (padrão, nome do recurso, config)', () => {
+  test('casa-padrao-asterisco-nao-passa-de-barra: `*` fica num nível, `**` atravessa, o resto é literal', () => {
+    assert.equal(casaPadrao('src/*.sql', 'src/a.sql'), true);
+    assert.equal(casaPadrao('src/*.sql', 'src/x/a.sql'), false);
+    assert.equal(casaPadrao('src/**', 'src/x/y/a.sql'), true);
+    assert.equal(casaPadrao('src/**/a.sql', 'src/a.sql'), true);
+    assert.equal(casaPadrao('src/**/a.sql', 'src/x/y/a.sql'), true);
+    assert.equal(casaPadrao('**/a.sql', 'a.sql'), true);
+    assert.equal(casaPadrao('a.sql', 'a.sql'), true);
+    assert.equal(casaPadrao('a.sql', 'aXsql'), false, 'o ponto é literal');
+    assert.equal(casaPadrao('src/a(1).sql', 'src/a(1).sql'), true, 'parênteses são literais');
+    assert.equal(casaPadrao('src/*', 'src/'), false);
+    assert.equal(casaPadrao('src/*', 'outro/src/a'), false, 'o padrão é ancorado na raiz');
+  });
+
+  test('casa-padrao-caminho-que-sai-da-raiz-nunca-casa: absoluto, com .. e vazio', () => {
+    assert.equal(casaPadrao('**', '/etc/passwd'), false);
+    assert.equal(casaPadrao('**', '../x'), false);
+    assert.equal(casaPadrao('**', 'a/../b'), false);
+    assert.equal(casaPadrao('**', ''), false);
+    assert.equal(casaPadrao('', 'a'), false);
+    assert.equal(casaPadrao(undefined, 'a'), false);
+  });
+
+  test('recurso-re-nome-do-recurso: letra ou dígito primeiro, sem .., sem barra, sem controle, até 64', () => {
+    for (const bom of ['banco', 'db:teste-1', 'a.b_c', 'A', '9x']) assert.match(bom, RECURSO_RE);
+    for (const ruim of ['', '.x', '..', 'a..b', 'a/b', 'a b', 'a\nb', 'a'.repeat(65), '-x', ':x']) assert.doesNotMatch(ruim, RECURSO_RE, JSON.stringify(ruim));
+  });
+
+  test('normalizar-restaurar-forma: entrada torta é erro com o motivo, ausente é lista vazia', () => {
+    assert.deepEqual(normalizarRestaurar(undefined), { entradas: [], erros: [] });
+    assert.equal(normalizarRestaurar('x').erros.length, 1);
+    const ok = { arquivo: 'a/*', recurso: 'banco', comando: 'true' };
+    assert.deepEqual(normalizarRestaurar([ok]).entradas, [{ ...ok, conferir: undefined }]);
+    for (const torta of [null, [], { ...ok, arquivo: '' }, { ...ok, arquivo: '/abs' }, { ...ok, arquivo: '../x' }, { ...ok, recurso: 'a/b' }, { ...ok, recurso: undefined }, { ...ok, comando: ' ' }, { ...ok, comando: 3 }, { ...ok, conferir: '' }, { ...ok, conferir: 1 }]) {
+      const r = normalizarRestaurar([torta]);
+      assert.equal(r.erros.length, 1, JSON.stringify(torta));
+      assert.deepEqual(r.entradas, []);
+    }
+    assert.equal(normalizarRestaurar([ok, { ...ok, arquivo: 'b/*', conferir: 'x' }]).erros.length, 1, 'mesmo recurso, conferir diferentes');
+    assert.equal(normalizarRestaurar([{ ...ok, conferir: 'x' }, { ...ok, arquivo: 'b/*', recurso: 'BANCO', conferir: 'x' }]).erros.length, 0);
+  });
+
+  test('resolver-recurso-regra-unica: recurso da mutação vale; senão o da entrada que casa; comando da mutação vence; sem nenhum dos dois com restaurar, pede o recurso', () => {
+    const entradas = [{ arquivo: 'db/*.sql', recurso: 'banco', comando: 'cfg', conferir: 'conf' }, { arquivo: 'q/**', recurso: 'fila', comando: 'fq' }];
+    assert.deepEqual(resolverRecurso({ m: {}, entradas, arquivo: 'db/a.sql' }), { recurso: 'banco', comando: 'cfg', conferir: 'conf' });
+    assert.deepEqual(resolverRecurso({ m: { restaurar: 'mut' }, entradas, arquivo: 'db/a.sql' }), { recurso: 'banco', comando: 'mut', conferir: 'conf' });
+    assert.deepEqual(resolverRecurso({ m: { recurso: 'fila' }, entradas, arquivo: 'db/a.sql' }), { recurso: 'fila', comando: 'cfg', conferir: undefined }, 'o recurso da mutação vale; o comando é o da entrada que casa o arquivo');
+    assert.deepEqual(resolverRecurso({ m: { recurso: 'fila' }, entradas, arquivo: 'x/y.txt' }), { recurso: 'fila', comando: 'fq', conferir: undefined }, 'sem entrada que case, o comando é o do recurso na config');
+    assert.deepEqual(resolverRecurso({ m: {}, entradas, arquivo: 'x/y.txt' }), { nenhum: true });
+    assert.match(resolverRecurso({ m: { restaurar: 'x' }, entradas, arquivo: 'x/y.txt' }).erro, /diga o recurso/);
+    assert.match(resolverRecurso({ m: { recurso: 'novo' }, entradas, arquivo: 'x/y.txt' }).erro, /não tem comando de restauro/);
+    assert.match(resolverRecurso({ m: { recurso: 'a/b', restaurar: 'x' }, entradas, arquivo: 'x/y.txt' }).erro, /fora da forma/);
+    assert.match(resolverRecurso({ m: { restaurar: '  ' }, entradas, arquivo: 'db/a.sql' }).erro, /restaurar deve ser comando/);
+    const duas = [...entradas, { arquivo: 'db/a.sql', recurso: 'outro', comando: 'x' }];
+    assert.match(resolverRecurso({ m: {}, entradas: duas, arquivo: 'db/a.sql' }).erro, /casa com entradas de recursos diferentes \(banco, outro\)/);
+    assert.equal(resolverRecurso({ m: {}, entradas: [{ ...entradas[0] }, { ...entradas[0], arquivo: 'db/a.sql' }], arquivo: 'db/a.sql' }).recurso, 'banco', 'duas entradas do MESMO recurso não são torta');
+  });
+
+  test('suites-recursos: `recursos` é lista de nomes (vazia vale e chega distinta de ausente); torta é erro', () => {
+    const { suites, erros } = normalizarSuites([{ cmd: 'a', recursos: [] }, { cmd: 'b', recursos: ['banco'] }, { cmd: 'c' }]);
+    assert.deepEqual(erros, []);
+    assert.deepEqual(suites.map((s) => s.recursos), [[], ['banco'], undefined]);
+    assert.equal(Object.hasOwn(suites[2], 'recursos'), false);
+    for (const torto of ['banco', [1], ['a/b'], [''], [null], {}]) assert.equal(normalizarSuites([{ cmd: 'a', recursos: torto }]).erros.length, 1, JSON.stringify(torto));
   });
 });

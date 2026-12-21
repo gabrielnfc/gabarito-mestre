@@ -1339,3 +1339,19 @@ test('gate-nao-herda-a-vaga: a suíte rodada pelo gate dentro de uma vaga não v
     }
   }
 });
+
+// GM-27 T11: prazo do restauro e da conferência. Só quem passa `{ prazoS }` tem prazo; as suítes seguem sem (como antes).
+test('rodarShell-prazo: com prazoS o processo e os filhos morrem e o resultado diz prazo; sem prazoS o resultado é o de antes (sem o campo)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-prazo-'));
+  const t0 = Date.now();
+  const r = await rodarShell('lento', 'sleep 30 & wait', dir, { prazoS: 0.3 });
+  assert.equal(r.prazo, true);
+  assert.equal(r.rc, -1);
+  assert.ok(Date.now() - t0 < 5000, `o prazo cortou em ${Date.now() - t0} ms`);
+  const normal = await rodarShell('rapido', 'echo oi', dir);
+  assert.equal(normal.rc, 0);
+  assert.equal(Object.hasOwn(normal, 'prazo'), false);
+  const dentro = await rodarShell('rapido', 'echo oi', dir, { prazoS: 30 });
+  assert.equal(dentro.rc, 0);
+  assert.equal(Object.hasOwn(dentro, 'prazo'), false);
+});
