@@ -56,7 +56,8 @@ export function leituraDaDona(dona, sessao, minha, tabela) {
   if (minha !== null && minha.pid === dona.pid && minha.inicio === dona.inicio) return { situacao: mesmaSessao || sessao === undefined ? 'minha' : 'minha_de_antes' };
   const p = lerProcesso(dona.pid, tabela);
   if (p.estado === 'ilegivel') return { situacao: mesmaSessao ? 'minha' : 'viva', ilegivel: tabela === null ? 'tabela' : 'linha' };
-  if (p.estado === 'vivo' && p.inicio === dona.inicio) return { situacao: 'viva' };
+  // a mesma conversa e o meu processo não se leu: não há como dizer que o processo vivo da dona é outro (o mesmo `sessionId` é minha, `--resume` o mantém)
+  if (p.estado === 'vivo' && p.inicio === dona.inicio) return minha === null && mesmaSessao ? { situacao: 'minha' } : { situacao: 'viva' };
   // o processo existe com outro início: só é prova de morte se o início gravado é um início que se lê
   if (p.estado === 'vivo' && !INICIO_RE.test(String(dona.inicio))) return { situacao: mesmaSessao ? 'minha' : 'viva', ilegivel: 'inicio' };
   return { situacao: mesmaSessao ? 'minha' : 'morta' };
@@ -64,10 +65,11 @@ export function leituraDaDona(dona, sessao, minha, tabela) {
 
 /**
  * A situação da dona de cada task em voo, por UMA leitura da tabela de processos: `{ donos, leituras, aviso }`. `donos` (task ⇒ situação) é o sinal que o núcleo recebe;
- * `leituras` (task ⇒ `{ estado, dona, situacao, ilegivel? }`) é o que as recusas e o `assumir` leem. Só task em voo tem dona: o resto não entra. `so` limita às tasks dadas.
+ * `leituras` (task ⇒ `{ estado, dona, situacao, ilegivel? }`) é o que as recusas e o `assumir` leem. Só task em voo tem dona: o resto não entra, salvo com `todas` (as recusas dos comandos leem também
+ * a task fora de voo, e quem decide que ela não é presa é `presaPorOutra`, a mesma do núcleo). `so` limita às tasks dadas.
  * Diário que não ordena não diz nada (`donos` vazio: o núcleo para por `diario_invalido` antes de olhar a dona). Nunca lança.
  */
-export function situacoesDasDonas({ plano, eventos, sessao, env = process.env, tabela, so }) {
+export function situacoesDasDonas({ plano, eventos, sessao, env = process.env, tabela, so, todas = false }) {
   const donos = {};
   const leituras = {};
   const aviso = [];
@@ -77,7 +79,7 @@ export function situacoesDasDonas({ plano, eventos, sessao, env = process.env, t
   for (const t of plano.tasks) {
     if (so !== undefined && !so.includes(t.id)) continue;
     const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === t.id));
-    if (!('invalido' in r) && EM_VOO.includes(r.estado)) emVoo.push({ id: t.id, estado: r.estado });
+    if (!('invalido' in r) && (todas || EM_VOO.includes(r.estado))) emVoo.push({ id: t.id, estado: r.estado });
   }
   if (emVoo.length === 0) return { donos, leituras, aviso };
   const lida = tabela === undefined ? tabelaDeProcessos() : tabela;
@@ -106,13 +108,13 @@ const textoDaDona = (l) => (l.ilegivel === undefined ? 'está viva' : 'tem o pro
  * Lança `Falha` ANTES de qualquer efeito; `eventos` é o diário lido por quem chama (relido dentro do `antes` do `gravar`).
  */
 export function conferirDona({ Falha, plano, eventos, task, sessao, env, comando, tabela }) {
-  const { leituras } = situacoesDasDonas({ plano, eventos, sessao, env, tabela, so: [task] });
+  const { leituras } = situacoesDasDonas({ plano, eventos, sessao, env, tabela, so: [task], todas: true });
   const l = leituras[task];
   if (l === undefined) return;
   if (presaPorOutra(l.estado, l.situacao)) {
     throw new Falha('dono_vivo', `a task ${task} está em voo e a dona dela ${textoDaDona(l)} em outra sessão: ${comando} não mexe nela; espere (o proxima diz quando ela termina); nada foi gravado`, { task });
   }
-  if (l.situacao === 'sem_dono' && PEDEM_ASSUMIR.has(comando)) {
+  if (EM_VOO.includes(l.estado) && l.situacao === 'sem_dono' && PEDEM_ASSUMIR.has(comando)) {
     throw new Falha('sem_dono', `a task ${task} está em voo e o evento dela não traz dona: rode \`loop.mjs assumir ${task} --sessao <id>\` antes de ${comando}; nada foi gravado`, { task });
   }
 }

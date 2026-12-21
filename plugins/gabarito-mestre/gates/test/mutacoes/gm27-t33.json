@@ -1,0 +1,242 @@
+[
+ {
+  "nome": "T33a_assumir_sem_prova",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (l.situacao === 'viva') throw recusaDaDona(deps, task, l);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-dona-morta|assumir-dona-ilegivel-recusa|decisao-3\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33b_ilegivel_vira_morta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (p.estado === 'ilegivel') return { situacao: mesmaSessao ? 'minha' : 'viva', ilegivel: tabela === null ? 'tabela' : 'linha' };",
+  "para": "  if (p.estado === 'ilegivel') return { situacao: mesmaSessao ? 'minha' : 'morta', ilegivel: tabela === null ? 'tabela' : 'linha' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-ps-ilegivel-e-viva|situacao-da-dona-tabela\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33c_reabrir_sem_checar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      conferirDona(c, plano, task, 'reabrir');\n      return { evento: gravar(c, plano, 'task.reaberta', { task, origem: 'retomada' }, (_candidato, lidos) => conferirDona(c, plano, task, 'reabrir', lidos)) };",
+  "para": "      return { evento: gravar(c, plano, 'task.reaberta', { task, origem: 'retomada' }) };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dona-viva-nada-gravado\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33d_recusa_tambem_em_concluida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "if (presaPorOutra(l.estado, l.situacao)) {\n    throw new Falha('dono_vivo', `a task ${task}",
+  "para": "if (l.situacao === 'viva') {\n    throw new Falha('dono_vivo', `a task ${task}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"iniciar-e-proxima-na-mesma-regra\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33e_conta_sem_leitura_vale_vazia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (lidas.some((x) => !x.ok || (x.descartadas ?? 0) > 0)) throw naoConsultavel(",
+  "para": "  if (lidas.some(() => false)) throw naoConsultavel(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-conta-sem-leitura|decisao-1\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33f_casa_por_id",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "(typeof s.sessionId === 'string' && s.sessionId === sessao)",
+  "para": "(typeof s.id === 'string' && s.id === sessao)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-a-propria-sessao\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33f2_filtra_por_id",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "filter((s) => typeof s.pid === 'number');",
+  "para": "filter((s) => typeof s.pid === 'number' && typeof s.id === 'string');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-ve-sessao-sem-id\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33g_ignora_a_3a_checagem",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (l.dona === null) {\n    if (tabela === null)",
+  "para": "  if (false) {\n    if (tabela === null)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-3a-checagem\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33h_anota_a_fila_em_soAlheia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "soAlheia(plano, eventos, dona.donos) ? null : loopFila.registrarVistos(c, fila.itens, acaoSaida)",
+  "para": "loopFila.registrarVistos(c, fila.itens, acaoSaida)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"proxima-alheia-nao-anota-a-fila|filho-p-nao-e-a-dona\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D1a_descartadas_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "!x.ok || (x.descartadas ?? 0) > 0",
+  "para": "!x.ok",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-1\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D1b_leitura_que_falha_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "!x.ok || (x.descartadas ?? 0) > 0",
+  "para": "(x.descartadas ?? 0) > 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-1|assumir-conta-sem-leitura\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D2a_ilegiveis_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (conhecidas.ilegiveis.length > 0) throw naoConsultavel(",
+  "para": "  if (false) throw naoConsultavel(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-2\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D2b_conta_da_dona_fora_das_conhecidas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (l.dona !== null && !conhecidas.contas.some((x) => hashDaPasta(x.conta) === l.dona.config)) throw",
+  "para": "  if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-com-outra-conta\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D2c_conversao_usa_a_raiz_da_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "    : { conta: x.conta, cwd: x.raiz, env: envDaConta(deps, x) }));",
+  "para": "    : { conta: x.conta, cwd: c.raiz, env: envDaConta(deps, x) }));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-com-outra-conta\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D3_inicio_fora_da_forma_vira_morta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "if (p.estado === 'vivo' && !INICIO_RE.test(String(dona.inicio))) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-3|situacao-da-dona-tabela\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D4a_pousar_nao_ignora_a_de_outra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "    return !(presaPorOutra(l.estado, donos[t]) || situacaoDaDona(donos, t) === 'sem_dono');",
+  "para": "    return true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-4\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D4b_pousar_nao_ignora_sem_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "|| situacaoDaDona(donos, t) === 'sem_dono');",
+  "para": "|| false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-4\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D4c_pousar_do_cli_sem_a_regra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "seguramOPouso(eventos, voo.tasks) : voo.tasks;",
+  "para": "voo.tasks : voo.tasks;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-4\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D5a_excecao_vaza",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    return await corpo(deps, pos, flags);\n  } catch (e) {\n    if (e instanceof Falha) throw e;\n",
+  "para": "    return await corpo(deps, pos, flags);\n  } catch (e) {\n    throw e;\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-5-excecao\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33D5b_forma_depois_de_consultar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (!plano.tasks.some((t) => t.id === task)) throw new Falha('task_fora_do_plano'",
+  "para": "  if (false) throw new Falha('task_fora_do_plano'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"decisao-5-posse\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33i_sem_dono_nao_pede_assumir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "const PEDEM_ASSUMIR = new Set(['reabrir', 'parar']);",
+  "para": "const PEDEM_ASSUMIR = new Set([]);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"evento-sem-dono-pede-assumir\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33j_concluir_pede_assumir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "const PEDEM_ASSUMIR = new Set(['reabrir', 'parar']);",
+  "para": "const PEDEM_ASSUMIR = new Set(['reabrir', 'parar', 'concluir', 'veredito']);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"evento-sem-dono-pede-assumir\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33k_parar_sem_a_conferencia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (planoDaParada !== null) loopDono.conferirParada(",
+  "para": "      if (false) loopDono.conferirParada(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dona-viva-nada-gravado|evento-sem-dono-pede-assumir\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33l_iniciar_sem_a_conferencia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      conferirDona(c, plano, task, 'iniciar');\n      // GM-26 T5",
+  "para": "      // GM-26 T5",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dona-viva-nada-gravado\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33m_liberar_solta_dona_viva",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (lida !== undefined && lida.situacao === 'viva') {",
+  "para": "      if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liberar-recusa-dona-ilegivel\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33n_perdedor_nao_relê",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  const vencedora = depois[antesDoAppend];",
+  "para": "  const vencedora = depois.at(-1);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dois-assumir-um-ganha\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33o_perdedor_nao_desfaz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "    if (vencedora !== undefined && vencedora.dados?.dono !== undefined) {",
+  "para": "    if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dois-assumir-um-ganha\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33p_a_propria_dona_assume",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "  if (l.situacao === 'minha' || l.situacao === 'minha_de_antes') throw recusa(",
+  "para": "  if (false) throw recusa(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"assumir-ja-e-a-dona\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33q_mesma_conversa_sem_meu_processo_e_viva",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "return minha === null && mesmaSessao ? { situacao: 'minha' } : { situacao: 'viva' };",
+  "para": "return { situacao: 'viva' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-da-dona-tabela\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33r_parar_exige_plano_legivel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "catch (e) { if (!(e instanceof Falha)) throw e; planoDaParada = null; }",
+  "para": "catch (e) { throw e; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"parar-sem-plano-legivel-segue\" test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

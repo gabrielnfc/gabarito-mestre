@@ -579,14 +579,17 @@ test('cli-nao-grava-encerrada-dono: nenhum subcomando do ESPEC, com nenhuma flag
   assert.equal(Object.hasOwn(ESPEC_DO_CLI, 'encerrar'), false);
   // GM-27 T5 (varredura-do-espec): os 6 comandos novos entram na varredura abaixo.
   for (const nome of ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar']) assert.ok(Object.hasOwn(ESPEC_DO_CLI, nome), `${nome} está em ESPEC`);
+  // GM-27 T33 (P19): `assumir` consulta `claude agents`; a varredura inteira roda com o `claude` falso na frente do PATH (sessão real nunca em teste)
+  const falso = ambienteComClaudeFalso();
   for (const entrega of ['GM-10', 'GM-15']) {
     for (const [nome, spec] of Object.entries(ESPEC_DO_CLI)) {
       const flags = spec.flags.flatMap((f) => [`--${f}`, f === 'entrega' ? entrega : f === 'origem' ? 'dono' : f === 'via' ? 'dono' : f === 'pr' ? '5' : 'T1']);
       const pos = spec.pos > 0 ? ['T1', 'T2'].slice(0, spec.pos) : [];
-      loop(amb.dir, nome, ...pos, ...flags);
-      loop(amb.dir, nome, ...pos, '--entrega', entrega);
+      loopFalso(falso, amb.dir, nome, ...pos, ...flags);
+      loopFalso(falso, amb.dir, nome, ...pos, '--entrega', entrega);
     }
   }
+  assert.equal(chamadasDoClaudeFalso(falso).some((l) => l.argv.includes('--bg')), false, 'nenhum caminho da varredura abriu sessão');
   for (const nome of ['encerrar', 'encerrar-entrega', 'encerrar_entrega', 'encerrada']) {
     for (const extra of [['GM-10', '5'], ['GM-10', '--pr', '5', '--via', 'dono']]) assert.notEqual(loop(amb.dir, nome, ...extra).rc, 0, nome);
   }

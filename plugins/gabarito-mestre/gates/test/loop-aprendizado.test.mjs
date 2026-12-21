@@ -50,6 +50,7 @@ function ambiente({ branch = 'enabler/GM-10-loop', plano = PLANO } = {}) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)/.test(k)) delete env[k];
   delete env.GABARITO_POUSO_X;
+  env.CLAUDE_CODE_SESSION_ID = 'S1'; // GM-27 T33: a sessão da conversa é a dona das tasks em voo que os testes semeiam (a do ambiente de quem roda não entra)
   let n = 0;
   const amb = {
     dir, entregas, arvore: join(dir, '.harness', 'entregas'),

@@ -2549,11 +2549,12 @@ async function executar(argv, cwd) {
   const c = contexto(cwd, cmd === 'emenda' && forma.sub === 'propor' ? { ...flags, sessao: SESSAO_EMENDAS } : flags);
   if (COMANDOS_VEDADOS_EM_PUBLICADA.has(cmd)) recusarSePublicada(c);
   if (cmd === 'parar') {
-    // GM-27 T33: `nao_conseguiu` por task em voo de outra dona viva é da dona; sem dona, pede `assumir`. Sem plano ou com diário que não ordena, o `parar` segue como sempre (o diário inválido é outra parada).
+    // GM-27 T33: `nao_conseguiu` por task em voo de outra dona viva é da dona; sem dona, pede `assumir`. Sem plano, com plano ou diário que não se leem, o `parar` segue como sempre (quem não lê não sabe de dona; o `parar` é o registro de que o loop parou).
     if (forma.motivo === 'nao_conseguiu') {
       let planoDaParada = null;
-      try { planoDaParada = carregarPlano(c); } catch (e) { if (!(e instanceof Falha && e.erro === 'plano_ausente')) throw e; }
-      if (planoDaParada !== null) loopDono.conferirParada({ Falha, plano: planoDaParada, eventos: lerDiarioEstrito(c.dirEntrega), sessao: c.sessaoDoContexto, env: process.env });
+      let eventosDaParada = null;
+      try { planoDaParada = carregarPlano(c); eventosDaParada = lerDiarioEstrito(c.dirEntrega); } catch (e) { if (!(e instanceof Falha)) throw e; planoDaParada = null; }
+      if (planoDaParada !== null) loopDono.conferirParada({ Falha, plano: planoDaParada, eventos: eventosDaParada, sessao: c.sessaoDoContexto, env: process.env });
     }
     return { ...gravarSemPlano(c, 'loop.parar', { motivo: forma.motivo }) };
   }
