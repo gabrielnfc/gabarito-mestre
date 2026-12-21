@@ -1792,7 +1792,7 @@ exec "${real}" "$@"
     p.stdin.end(JSON.stringify({ session_id: 's-travado', source: 'startup', hook_event_name: 'SessionStart', cwd: dir }));
   });
 
-  test('hook-com-git-travado: em cada chamada da leitura da ref, o session-card.sh termina com folga, com o resto do cartão e o doctor rodando sem cache', { skip: instalado ? false : 'cópia instalada: sem hooks/ do plugin' }, async () => {
+  test('hook-com-git-travado: com a sonda (git remote) travada, o session-card.sh termina com folga, com o resto do cartão e o doctor rodando sem cache', { skip: instalado ? false : 'cópia instalada: sem hooks/ do plugin' }, async () => {
     const bin = falso();
     const casos = [
       ['remote', dirComARef(), /^Refs: não conferido/m],

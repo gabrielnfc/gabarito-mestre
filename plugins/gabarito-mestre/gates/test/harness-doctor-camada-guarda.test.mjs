@@ -416,9 +416,11 @@ exec "${real}" "$@"
     return dir;
   })();
   /** O doctor como processo (o git de mentira e o ambiente valem só para ele): o item e quanto levou. */
-  function doctorCli(dir, env = {}, script = SCRIPT) {
+  function doctorCli(dir, env = {}, script = SCRIPT, limiteMs = 0) {
     const t0 = Date.now();
-    const r = spawnSync(process.execPath, [script, '--json'], { cwd: dir, encoding: 'utf8', timeout: 60_000, env: { ...process.env, ...env } });
+    const r = spawnSync(process.execPath, [script, '--json'], { cwd: dir, encoding: 'utf8', timeout: limiteMs ? limiteMs + 5_000 : 60_000, env: { ...process.env, ...env } });
+    // com limite, a asserção de tempo vem antes do parse: o doctor cortado não vira SyntaxError
+    if (limiteMs) assert.ok(Date.now() - t0 < limiteMs, `o doctor levou ${Date.now() - t0} ms (limite ${limiteMs} ms; saída ${r.stdout.length} bytes)`);
     return { item: item(JSON.parse(r.stdout)), ms: Date.now() - t0 };
   }
   const comFalso = (onde, modo) => ({ PATH: `${FALSO}:${process.env.PATH}`, GATE_ONDE: onde, GATE_MODO: modo });
@@ -540,7 +542,7 @@ exec "${real}" "$@"
   test('doctor-git-travado-responde-no-prazo-curto: com o git travado, o item diz "não conferido" em segundos e a leitura da ref nem é chamada, mesmo com a ref lendo bem', () => {
     const dir = repoComGit(base());
     comARef(dir, { configNaRef: true });
-    const { item: i, ms } = doctorCli(dir, comFalso('remote', 'trava'));
+    const { item: i, ms } = doctorCli(dir, comFalso('remote', 'trava'), SCRIPT, 15_000);
     assert.equal(i.found, true, 'não é aviso: o aviso afirmaria o que não se leu');
     assert.equal(i.evidence, NAO_CONFERIDO_GIT);
     assert.ok(ms < 15_000, `o doctor levou ${ms} ms com o git travado`);

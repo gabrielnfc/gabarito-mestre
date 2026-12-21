@@ -238,5 +238,13 @@
   "para": "if (false) return { found: true, evidence: NAO_CONFERIDO_GIT };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-git-travado-responde-no-prazo-curto\" test/harness-doctor-camada-guarda.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6ad_doctor_prazo_da_sonda_60s_morre_pela_assercao_de_tempo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).split('\\n').includes('origin');",
+  "para": "stdio: ['ignore', 'pipe', 'ignore'], timeout: 60000 }).split('\\n').includes('origin');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-git-travado\" test/harness-doctor-camada-guarda.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
