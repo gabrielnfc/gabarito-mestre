@@ -1355,3 +1355,98 @@ test('nenhum-tipo-novo-e-progresso', async () => {
   // todos os 7 estão cobertos, nenhum esquecido
   assert.deepEqual(Object.keys(NOVOS).sort(), TIPOS_EVENTO.filter((t) => /^(task\.assumida|espera\.|pausa\.declarada|mutacoes\.|mutacao\.|recurso\.)/.test(t)).sort());
 });
+
+// ---- GM-27 T10 (REQ-DNO-1, REQ-DNO-2): a op `donos` da ponte (node real, `situacoesDasDonas` real) ----
+import { spawn } from 'node:child_process';
+import { symlinkSync } from 'node:fs';
+import { inicioDoProcesso } from '../src/vaga.ts';
+{
+  const CONFIG = 'abcdef012345';
+  const PLANO_D = { entrega: 'PBI-7', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'] }, { id: 'T2', deps: [], arquivos: ['b.ts'] }] };
+  /** Pasta de entrega descartável com o plano; `grava` anexa um evento pela ponte real (o diário valida a forma). */
+  function entrega() {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), 'gm27-t10-donos-')));
+    const dir = join(d, '.harness', 'entregas', 'PBI-7');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'plano.json'), JSON.stringify(PLANO_D));
+    let n = 0;
+    const grava = (tipo: string, dados: Record<string, unknown>) => {
+      const ts = new Date(Date.UTC(2026, 11, 20, 12, 0, ++n)).toISOString();
+      const r = ponte({ op: 'append', dir, cwd: d, sessao: 'loop', ev: { agente: 'orquestrador', tipo, dados, ts } }, d);
+      assert.equal(r.ok, true, JSON.stringify(r));
+    };
+    const iniciar = (task: string, dono?: { sessao: string; pid: number | null; inicio: string | null }) => grava('task.iniciada', { task, papel: 'implementador', ...(dono === undefined ? {} : { dono: { ...dono, config: CONFIG } }) });
+    return { d, dir, grava, iniciar };
+  }
+  const donosDe = (e: { d: string; dir: string }, sessao?: string) => ponte({ op: 'donos', dir: e.dir, cwd: e.d, ...(sessao === undefined ? {} : { sessao }) }, e.d);
+  /** Um processo vivo que não é ancestral de ninguém: a dona de outra sessão. */
+  const viver = () => { const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); return p; };
+
+  test('ponte-donos-so-em-voo: sem task em voo a resposta é `{}`, e task integrada ou pendente não tem dona', () => {
+    const e = entrega();
+    assert.deepEqual(donosDe(e, 'S1'), { ok: true, donos: {}, aviso: [] });
+    e.iniciar('T1', { sessao: 'S1', pid: null, inicio: null });
+    assert.deepEqual(Object.keys(donosDe(e, 'S1').donos), ['T1'], 'só a task em voo entra');
+  });
+  test('ponte-donos-sessao-da-dona: a conversa da dona (pid nulo) é `minha`; outra conversa, ou sem conversa, é `viva` (na dúvida a dona vive); sem `dono` é `sem_dono`', () => {
+    const e = entrega();
+    e.iniciar('T1', { sessao: 'S1', pid: null, inicio: null });
+    e.iniciar('T2');
+    assert.deepEqual(donosDe(e, 'S1').donos, { T1: 'minha', T2: 'sem_dono' });
+    assert.deepEqual(donosDe(e, 'S2').donos, { T1: 'viva', T2: 'sem_dono' });
+    assert.deepEqual(donosDe(e).donos, { T1: 'viva', T2: 'sem_dono' });
+  });
+  test('ponte-donos-processo-vivo-e-morto: dona com processo vivo de outro início ou do mesmo é `viva`; processo que não existe mais é `morta`', async () => {
+    const e = entrega();
+    const vivo = viver();
+    try {
+      const inicio = inicioDoProcesso(vivo.pid as number);
+      assert.ok(inicio !== null, 'o ps leu o processo de teste');
+      e.iniciar('T1', { sessao: 'SA', pid: vivo.pid as number, inicio });
+      assert.deepEqual(donosDe(e, 'SB').donos, { T1: 'viva' });
+    } finally { vivo.kill(); }
+    await new Promise((r) => vivo.on('exit', r));
+    const morta = entrega();
+    morta.iniciar('T1', { sessao: 'SA', pid: vivo.pid as number, inicio: 'Sat Dec 20 12:00:00 2026' });
+    assert.deepEqual(donosDe(morta, 'SB').donos, { T1: 'morta' });
+    assert.deepEqual(donosDe(morta, 'SA').donos, { T1: 'minha' }, 'a conversa da dona não é dada como morta pelo processo dela');
+  });
+  test('ponte-donos-identidade-do-ancestral-claude: a ponte acha a sessão pelo ancestral `claude` (sem CLAUDE_PID): o mesmo processo em outra conversa é `minha_de_antes`', async () => {
+    const e = entrega();
+    const bin = join(e.d, 'bin');
+    mkdirSync(bin);
+    const link = join(bin, 'claude-t10');
+    symlinkSync(process.execPath, link);
+    const entrada = JSON.stringify({ op: 'donos', dir: e.dir, cwd: e.d, sessao: 'S2' });
+    const url = 'file://' + encodeURI(join(GATES, 'dist', 'diario.js'));
+    const programaBase = `const { spawnSync } = require('node:child_process');
+const r = spawnSync(${JSON.stringify(process.execPath)}, ['--input-type=module', '-e', ${JSON.stringify(codigoPonte(url))}], { input: ${JSON.stringify(entrada)}, encoding: 'utf8', cwd: ${JSON.stringify(e.d)}, env: { PATH: process.env.PATH } });
+process.stdout.write(r.stdout);`;
+    // o evento da dona precisa existir ANTES de a ponte ler: o pid só se conhece depois de nascer, então a sessão espera 1,5 s antes de rodar a ponte
+    const programa2 = programaBase.replace('const r = spawnSync', 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);\nconst r = spawnSync');
+    const p = spawn(link, ['-e', programa2], { stdio: ['ignore', 'pipe', 'inherit'], env: { PATH: process.env.PATH } });
+    let out = '';
+    p.stdout.on('data', (b) => { out += b; });
+    const inicio = inicioDoProcesso(p.pid as number);
+    assert.ok(inicio !== null, 'o ps leu a sessão de teste');
+    e.iniciar('T1', { sessao: 'S1', pid: p.pid as number, inicio });
+    await new Promise((r) => p.on('close', r));
+    assert.deepEqual(JSON.parse(out).donos, { T1: 'minha_de_antes' });
+  });
+  test('ponte-donos-falha-nao-inventa: plano ilegível, diário ilegível e módulo da dona ausente respondem `ok:false` (nunca `donos` vazio que pareça "sem dona")', () => {
+    const e = entrega();
+    e.iniciar('T1', { sessao: 'S1', pid: null, inicio: null });
+    writeFileSync(join(e.dir, 'plano.json'), '{}');
+    const semPlano = donosDe(e, 'S1');
+    assert.equal(semPlano.ok, false);
+    assert.match(semPlano.erro, /plano\.json inválido/);
+    writeFileSync(join(e.dir, 'plano.json'), JSON.stringify(PLANO_D));
+    const url = 'file://' + encodeURI(join(GATES, 'dist', 'diario.js'));
+    const r = spawnSync('node', ['--input-type=module', '-e', codigoPonte(url, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'file:///nao/existe/loop-dono.mjs')], { input: JSON.stringify({ op: 'donos', dir: e.dir, sessao: 'S1' }), encoding: 'utf8', cwd: e.d });
+    assert.equal(JSON.parse(r.stdout).ok, false, 'sem o módulo da dona não há leitura');
+    writeFileSync(join(e.dir, 'events.zz.jsonl'), 'lixo\n');
+    const torto = donosDe(e, 'S1');
+    assert.equal(torto.ok, false);
+    assert.match(torto.erro, /diário ilegível/);
+  });
+}

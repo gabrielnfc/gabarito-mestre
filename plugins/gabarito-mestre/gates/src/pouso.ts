@@ -335,6 +335,7 @@ const IMPORT_DINAMICO = 'import';
  * 2º fato, ou `dono.resposta` da sessão; fase de PR pelo último `fato.medido pr` do diário, sem `gh`); `{ok, raiz, identificada, entrega, dir, plano}` mais `contexto` (a `ConfigContexto` de `contexto.*` do harness.config.json de origin/HEAD, GM-26 T2; `avisosContexto` só quando há aviso: chave inválida ou config corrompida),
  * `identificada: false` quando a entrega não se identifica (sem `dir`: nem `_sem-id`), `ok: false` quando não deu para ler), `ler` (estrita: `lerEstrito`), `plano` (`plano.json` validado pela T1 e
  * `loop.slots`/`loop.tetoTokens` de `harness.config.json`; ilegível ou inválido ⇒ `ok: false`), `instantaneo`,
+ * `donos` (GM-27 T10, REQ-DNO-1: `{ok, donos, aviso}`, a situação da dona de cada task em voo pela `situacoesDasDonas` do `proxima`, lida em `scripts/loop-dono.mjs`; a identidade da sessão é o ancestral `claude` do processo, e `sessao` é o id da conversa; qualquer falha ⇒ `ok: false`),
  * `append` (`unicoPorAgente` não repete o par tipo+agente), `mensagem` (`dono.mensagem {sha256, chars}` na sessão `dono`; o texto
  * nunca é gravado nem ecoado no erro).
  */
@@ -347,6 +348,7 @@ export function codigoPonte(
   configUrl: string = diarioUrl.replace(/dist\/diario\.js$/, 'lib/config.mjs'),
   libGitUrl: string = diarioUrl.replace(/dist\/diario\.js$/, 'lib/git.mjs'),
   vagaUrl: string = diarioUrl.replace(/diario\.js$/, 'vaga.js'),
+  donoUrl: string = diarioUrl.replace(/dist\/diario\.js$/, 'scripts/loop-dono.mjs'),
 ): string {
   return [
     `import * as d from ${JSON.stringify(diarioUrl)};`,
@@ -414,6 +416,16 @@ export function codigoPonte(
     `  } else if (e.op === 'ler') {`,
     `    const l = d.lerEstrito(e.dir);`,
     `    out(l.ok ? { ok: true, eventos: l.eventos, agora: Date.now() } : { ok: false, erro: l.motivo });`,
+    // GM-27 T10 (REQ-DNO-1, REQ-DNO-2): a situação da dona de cada task em voo, pela MESMA `situacoesDasDonas` do `proxima` (T33), por UMA leitura da tabela de processos. A identidade da sessão vem do ancestral `claude` deste processo
+    // (`CLAUDE_PID` não chega ao filho do mod, GM-31 M2); `e.sessao` é o id da conversa, que dá `minha` ao `--resume`. Falha de qualquer parte (diário, plano, módulo) ⇒ `ok: false` e o mod não grava.
+    `  } else if (e.op === 'donos') {`,
+    `    const l = d.lerEstrito(e.dir);`,
+    `    if (!l.ok) throw new Error('diário ilegível: ' + l.motivo);`,
+    `    const vp = pl.validarPlano(JSON.parse(readFileSync(join(e.dir, 'plano.json'), 'utf8')));`,
+    `    if (!vp.ok) throw new Error('plano.json inválido: ' + vp.erro);`,
+    `    const dm = await ${IMPORT_DINAMICO}(${JSON.stringify(donoUrl)});`,
+    `    const r = dm.situacoesDasDonas({ plano: vp.plano, eventos: l.eventos, sessao: typeof e.sessao === 'string' && e.sessao !== '' ? e.sessao : undefined, env: process.env });`,
+    `    out({ ok: true, donos: r.donos, aviso: r.aviso });`,
     `  } else if (e.op === 'plano') {`,
     `    const v = pl.validarPlano(JSON.parse(readFileSync(join(e.dir, 'plano.json'), 'utf8')));`,
     `    if (!v.ok) throw new Error('plano.json inválido: ' + v.erro);`,
