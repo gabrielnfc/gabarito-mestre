@@ -446,6 +446,17 @@ function executorOrquestrador(eventosOrdenados          , task        )         
   return orquestrador;
 }
 
+/** GM-27 T33 (REQ-POU-1): `despacho.negado` DEPOIS do último `task.iniciada` da task: o agente dela nunca existiu, então agente vivo no diário é de outra task. */
+function despachoNegadoDepoisDoIniciar(eventosOrdenados          , task        )          {
+  let negado = false;
+  for (const e of eventosOrdenados) {
+    if (e.dados?.task !== task) continue;
+    if (e.tipo === 'task.iniciada') negado = false;
+    else if (e.tipo === 'despacho.negado') negado = true;
+  }
+  return negado;
+}
+
                                                                                                            
 /**
  * As esperas declaradas que valem em `agora`, em CONJUNTO: cada chave (motivo, task ou nenhuma) vale pela última declaração legível dela; sai por `espera.encerrada` da mesma
@@ -553,7 +564,8 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
     // REQ-DNO-2: o executor orquestrador só é órfão com a dona morta; a minha, ou a minha de antes do /clear, segue por `continuar`, mesmo com a retomada gasta
     if (donos !== undefined && (situacao === 'minha' || situacao === 'minha_de_antes')) {
       if (executorOrquestrador(ord.eventos, id)) return 'continuar';
-      if (situacao === 'minha_de_antes' && sinais.vivos > 0) return 'continuar';
+      // com o despacho negado depois do `iniciar` o agente vivo é de OUTRA task: espera (`agentes_vivos`) e, sem vivos, `retomar` perdoado (REQ-POU-1)
+      if (situacao === 'minha_de_antes' && sinais.vivos > 0 && !despachoNegadoDepoisDoIniciar(ord.eventos, id)) return 'continuar';
     }
     if (sinais.vivos > 0) return 'agentes_vivos';
     const gastaAqui = orfaComRetomadaGasta(ord.eventos, id);

@@ -377,6 +377,8 @@ export async function caminhar(opcoes) {
       if (a.tipo === 'pousar') return { encerra: 'pousar' };
       // GM-15 T12 (REQ-AUT-1): task em voo sem agente; com o mod, quem reabre é ele no fim do turno (D1, REQ-LOOP-5): o modelo encerra o turno
       if (a.tipo === 'retomar') return { encerra: `retomar ${a.task}` };
+      // GM-27 T33: `continuar` (a dona depois do /clear, com agente vivo): o modelo segue o ponteiro, não despacha de novo e encerra o turno à espera do agente; o mod reabre a negada no fim do turno
+      if (a.tipo === 'continuar') return { encerra: `continuar ${a.task}` };
     }
     return { fim: 'ciclo sem fim' };
   }

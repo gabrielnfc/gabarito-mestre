@@ -238,5 +238,13 @@
   "para": "catch (e) { throw e; }",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"parar-sem-plano-legivel-segue\" test/loop-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T33s_minha_de_antes_ignora_o_despacho_negado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": " && !despachoNegadoDepoisDoIniciar(ord.eventos, id)) return 'continuar';",
+  "para": ") return 'continuar';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"minha-de-antes-com-despacho-negado\" test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

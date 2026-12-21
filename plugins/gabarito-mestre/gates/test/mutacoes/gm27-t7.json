@@ -170,7 +170,7 @@
  {
   "nome": "T7u_minha_de_antes_sempre_continua",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "if (situacao === 'minha_de_antes' && sinais.vivos > 0) return 'continuar';",
+  "de": "if (situacao === 'minha_de_antes' && sinais.vivos > 0 && !despachoNegadoDepoisDoIniciar(ord.eventos, id)) return 'continuar';",
   "para": "if (situacao === 'minha_de_antes') return 'continuar';",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -178,7 +178,7 @@
  {
   "nome": "T7v_minha_continua_com_vivos",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "if (situacao === 'minha_de_antes' && sinais.vivos > 0) return 'continuar';",
+  "de": "if (situacao === 'minha_de_antes' && sinais.vivos > 0 && !despachoNegadoDepoisDoIniciar(ord.eventos, id)) return 'continuar';",
   "para": "if (sinais.vivos > 0) return 'continuar';",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"

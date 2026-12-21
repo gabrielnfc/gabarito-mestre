@@ -2693,6 +2693,20 @@ test('dona-matriz: o executor sai do task.iniciada, nunca de task.assumida nem d
   assert.deepEqual(proximaAcao(P1, diario(iniX('T1'), assumida('T1')), sg({ T1: 'minha' })), cont('T1'));
   assert.deepEqual(proximaAcao(P1, diario(iniD('T1'), assumida('T1')), sg({ T1: 'minha' })), retomar('T1'));
 });
+test('minha-de-antes-com-despacho-negado: o agente vivo e de outra task, entao a negada espera e depois retoma perdoada, nunca continua sem fim (GM-27 T33, REQ-POU-1)', () => {
+  const comNegado = diario(iniX('T1'), iniD('T2'), negado('T2'));
+  // com agente vivo de outra task: espera, nao `continuar T2`
+  assert.deepEqual(proximaAcao(P2, comNegado, sg({ T1: 'viva', T2: 'minha_de_antes' }, { vivos: 1 })), agentesVivos);
+  // sem vivos: retomar, e a retomada e perdoada (nao gasta)
+  assert.deepEqual(proximaAcao(P2, comNegado, sg({ T1: 'viva', T2: 'minha_de_antes' }, { vivos: 0 })), retomar('T2'));
+  assert.equal(orfaComRetomadaGasta(diario(iniD('T2'), negado('T2'), retomada('T2'), iniD('T2')), 'T2'), false);
+  // o negado de um voo anterior nao vale: depois do novo `iniciar` o agente e dela e continua
+  assert.deepEqual(proximaAcao(P2, diario(iniX('T1'), iniD('T2'), negado('T2'), retomada('T2'), iniD('T2')), sg({ T1: 'viva', T2: 'minha_de_antes' }, { vivos: 1 })), cont('T2'));
+  // o negado de OUTRA task nao mexe nesta
+  assert.deepEqual(proximaAcao(P2, diario(iniX('T1'), iniD('T2'), negado('T1')), sg({ T1: 'viva', T2: 'minha_de_antes' }, { vivos: 1 })), cont('T2'));
+  // executora do orquestrador segue por `continuar` mesmo com o negado (REQ-DNO-2)
+  assert.deepEqual(proximaAcao(P2, diario(iniD('T1'), iniX('T2'), negado('T2')), sg({ T1: 'viva', T2: 'minha_de_antes' }, { vivos: 1 })), cont('T2'));
+});
 test('dona-no-limite-de-contexto: a tabela do limite, task por task', () => {
   const no = { percent: 90 };
   const unico = (sit: Sit, exec: 'agente' | 'orq', esperado: unknown) =>
