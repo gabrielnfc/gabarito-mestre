@@ -613,6 +613,8 @@ type Calculo = {
   pausa: PausaDoPainel | null;
   /** GM-32 T18: as esperas declaradas que valem agora, pelo prazo mais próximo; vazio sem nenhuma. */
   esperas: EsperaDoPainel[];
+  /** GM-32 T18 r1: a pausa ou a espera escondeu o `loop.parar` antigo; a parada do núcleo, se houver, só aparece pela trava longa. */
+  semLoopParar: boolean;
   emVoo: string[];
   prod: { leituras: number; alteracoes: number };
 };
@@ -684,8 +686,8 @@ function pararVigente(ord: Evento[]): { ultimo: Evento; primeiro: Evento } | nul
   return { ultimo: ord[u], primeiro: ord[p] };
 }
 
-function calcularParar(c: { plano: Plano; entrada: EntradaPainel; fuso: string; lista: Evento[]; ord: Evento[] | null; valido: boolean; estados: Calculo['estados'] }): Calculo['parar'] {
-  const { plano, entrada, fuso, lista, ord, valido, estados } = c;
+function calcularParar(c: { plano: Plano; entrada: EntradaPainel; fuso: string; lista: Evento[]; ord: Evento[] | null; valido: boolean; estados: Calculo['estados']; semLoopParar?: boolean }): Calculo['parar'] {
+  const { plano, entrada, fuso, lista, ord, valido, estados, semLoopParar } = c;
   const agora = entrada.agoraMs;
   const horaDe = (ms: number | null): string => (ms === null ? '--:--' : horaLocal(ms, agora, fuso));
   const noTeto = plano.tasks.find((t) => estados.get(t.id)?.estado === 'no_teto')?.id ?? null;
@@ -699,7 +701,7 @@ function calcularParar(c: { plano: Plano; entrada: EntradaPainel; fuso: string; 
   // 1. diário não válido
   if (!valido) return montar('diario_invalido', 'computado:diario_invalido', horaDe(maiorTs(lista)), null);
   // 2. loop.parar vigente
-  const v = ord === null ? null : pararVigente(ord);
+  const v = ord === null || semLoopParar === true ? null : pararVigente(ord);
   if (v !== null) {
     const dados = ehObj(v.ultimo.dados) ? v.ultimo.dados : null;
     const motivo: MotivoParar = dados !== null && ehMotivo(dados.motivo) ? dados.motivo : 'diario_invalido';
@@ -832,24 +834,23 @@ function calcular(plano: Plano, eventos: Evento[] | null, entrada: EntradaPainel
   const valido = ord !== null && (planoInvalidoDe(entrada) !== null || conteudoValido(plano, lista));
   const estados = estadosDe(plano, ord);
   const base = { plano, entrada, fuso, lista, ord, valido, estados };
-  let parar = calcularParar(base);
-  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): pausa e espera valem mais que o `loop.parar` que veio antes delas. Só o `loop.parar` do diário (chave `parar:`) e só quando o PAROU que se
+  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): pausa e espera valem mais que o `loop.parar` que veio antes delas. Só o `loop.parar` do diário (passo 2 de `calcularParar`) e só quando o PAROU que se
   // mostraria (o 1º da sequência vigente, o da hora que ele traz) é anterior ao início da pausa ou da espera mais nova; sem instante legível ele fica (nunca por palpite).
   const p18 = pausaDoPainel(entrada);
   const e18 = esperasDoPainel(ord, entrada, fuso);
-  // A parada do NÚCLEO segue valendo (`travaLonga` e `proximaAcao` não leem a espera): esconder é só do evento antigo, nunca calar o que o núcleo ainda manda parar.
-  if (parar !== null && parar.chave.startsWith('parar:') && ord !== null) {
-    const v = pararVigente(ord);
-    const inicio = Math.max(...[p18?.inicioMs ?? Number.NaN, e18.inicioMs].filter((x) => Number.isFinite(x)), Number.NEGATIVE_INFINITY);
-    if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) parar = null;
-  }
+  // A parada do NÚCLEO segue valendo (a trava longa e `proximaAcao` não leem pausa nem espera): esconde-se só o evento antigo, nunca calar o que o núcleo ainda manda parar. O passo 1 (diário
+  // inválido) e o 3 (decisão de entrega) seguem: o `loop.parar` antigo é pulado, não o PAROU computado.
+  const v18 = ord === null ? null : pararVigente(ord);
+  const inicio18 = Math.max(...[p18?.inicioMs ?? Number.NaN, e18.inicioMs].filter((x) => Number.isFinite(x)), Number.NEGATIVE_INFINITY);
+  const semLoopParar = v18 !== null && Number.isFinite(inicio18) && msDe(v18.primeiro) < inicio18;
+  const parar = calcularParar({ ...base, semLoopParar });
   const emVoo = plano.tasks.filter((t) => EM_VOO.includes(estados.get(t.id)?.estado as EstadoTask)).map((t) => t.id);
   const { prod } = contarRodape(lista, ord, entrada.agoraMs, fuso);
   if (parar !== null) {
     parar.emVoo = emVoo;
     parar.alteracoes = prod.alteracoes;
   }
-  return { ...base, parar, pausa: p18?.pausa ?? null, esperas: e18.esperas, emVoo, prod };
+  return { ...base, parar, pausa: p18?.pausa ?? null, esperas: e18.esperas, semLoopParar, emVoo, prod };
 }
 
 /** REQ-ENT-2: `adiada`/`cortada` são terminais fora do alvo (o mesmo `FORA` do núcleo, loop.ts). */
@@ -1263,13 +1264,14 @@ export const TRAVA_LONGA_MS = 30 * 60_000;
 
 /**
  * GM-15 T19 (REQ-AUT-2 c): a trava longa. Trava = o PAROU do diário (`c.parar`) ou, sem ele, `proximaAcao` em `parar` (a mesma régua do Stop: slots 1, sem
- * agente vivo). Não é trava: diário inválido (o PAROU já diz), pouso pendente (o pedido de /clear diz), agente vivo, integração em segundo plano, pausa.
+ * agente vivo). Não é trava: diário inválido (o PAROU já diz), pouso pendente (o pedido de /clear diz), agente vivo, integração em segundo plano, pausa (exceto a que escondeu o `loop.parar` antigo: T18 r1, a parada do núcleo segue valendo).
  * Início = o último evento de progresso (`TIPOS_DE_PROGRESSO`) ou o 1º `loop.parar` da sequência vigente, o mais novo: o mod regrava o `loop.parar` a cada
  * evento e o relógio não recomeça por isso. Puro; `null` até `TRAVA_LONGA_MS` inclusive.
  */
 function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boolean, pousoPedido: boolean): { minutos: number; motivo: MotivoParar; task: string | null } | null {
   const { ord } = c;
-  if (ocupado || pousoPedido || entrada.pausado === true || ord === null || !c.valido || plano.tasks.length === 0) return null;
+  // A pausa só cala a trava quando ela não escondeu nada (T18 r1): com o `loop.parar` antigo escondido por ela, a parada do núcleo só aparece por aqui
+  if (ocupado || pousoPedido || (entrada.pausado === true && !c.semLoopParar) || ord === null || !c.valido || plano.tasks.length === 0) return null;
   let motivo: MotivoParar | null = null;
   let task: string | null = null;
   if (c.parar !== null) motivo = c.parar.motivo;

@@ -1963,6 +1963,72 @@ test('pausa-ilegivel-vira-pausado-do-dono (Falha de REQ-GRD-3): pausa que não s
   assert.ok(!/\n/.test(longo.pausa.motivo) && [...longo.pausa.motivo].length <= 60, longo.pausa.motivo);
 });
 
+test('pausa-nao-cala-a-parada-do-nucleo (REQ-GRD-3, REQ-ESP-1, T18 r1): cada parada que o núcleo manda (ci_vermelho, teto_rodadas, nao_conseguiu, bloqueio_guarda) segue no painel sob pausa do orquestrador, pausa do dono, espera e as duas juntas; o loop.parar antigo some', () => {
+  /** A trava longa ("parado há N min: <texto da parada>") com o texto da parada de `motivo`, no ATENÇÃO (com o PAROU na tela) ou no DEPENDE (sem ele). */
+  const temTrava = (s: EstadoPainel, motivo: MotivoParar): boolean => [...s.atencao, ...s.depende.map((i) => i.motivo)].some((x) => x.startsWith('parado há ') && x.includes(`min: ${TABELA_PARAR[motivo].texto.replace('<task>', 'T2')}`));
+  // o teto de rodadas com pendência de aprendizado aberta é `aprender` no núcleo; o que o painel mostra é o item "decidir a T2" do DEPENDE, que a pausa também não toca
+  const temTeto = (s: EstadoPainel): boolean => s.depende.some((i) => /^decidir a T2: .*limite de revisões/.test(i.motivo));
+  const paradas: [MotivoParar, Item[], Plano][] = [
+    ['ci_vermelho', [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), e(30, 'loop.parar', { motivo: 'ci_vermelho' })], P(...IDS)],
+    ['teto_rodadas', ANTES, P('T1', 'T2')], // com T3 a T6 por fazer o núcleo despacha e não manda parar
+    ['nao_conseguiu', [e(2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), e(30, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
+    ['bloqueio_guarda', [ini(1, 'T1'), e(2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), e(30, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
+  ];
+  const estados: [string, Partial<Entrada>, Item[]][] = [
+    ['pausa do orquestrador', daPausa('orquestrador', 'aguardando a Sombra'), []],
+    ['pausa do dono', daPausa('dono'), []],
+    ['espera', {}, [espera(100, 200)]],
+    ['pausa e espera', daPausa('dono'), [espera(100, 200)]],
+  ];
+  for (const [motivo, itens, plano] of paradas) {
+    const aparece = (x: EstadoPainel): boolean => temTrava(x, motivo) || (motivo === 'teto_rodadas' && temTeto(x));
+    assert.notEqual(proj(plano, itens).parar, null, `${motivo}: premissa, sem pausa nem espera o PAROU do loop.parar antigo aparece`);
+    for (const [nome, extra, esperas] of estados) {
+      const s = proj(plano, [...itens, ...esperas], extra);
+      assert.equal(s.parar, null, `${motivo} sob ${nome}: o loop.parar antigo some`);
+      assert.ok(aparece(s), `${motivo} sob ${nome}: a parada do núcleo segue no painel: ATENÇÃO ${s.atencao.join('|')} DEPENDE ${s.depende.map((i) => i.motivo).join('|')}`);
+      if (extra.pausado !== true) continue;
+      for (const preset of PRESETS_T18) assert.match(texto(s, { preset }), /^‖ PAUSADO/m, `${motivo} sob ${nome} (${preset}): o PAUSADO também`);
+    }
+  }
+  // a pausa não esconde a parada que o núcleo não manda mais: sem o CI vermelho (o verde veio depois) o `loop.parar` antigo some e nada fica
+  const curado = proj(P(...IDS), [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), e(12, 'ci.resultado', { verde: true, alvo: 'main' }), e(30, 'loop.parar', { motivo: 'ci_vermelho' })], daPausa('orquestrador'));
+  assert.equal(curado.parar, null);
+  assert.ok(!temTrava(curado, 'ci_vermelho'), 'núcleo sem parada: nada de trava');
+});
+
+test('pausa-so-esconde-o-loop-parar-antigo (REQ-GRD-3, T18 r1): o PAROU computado (diário inválido) e o da decisão de entrega seguem sob pausa e espera, mesmo com loop.parar antigo no diário', () => {
+  const antigo = e(30, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' });
+  // diário inválido (a task T9 não está no plano) + loop.parar antigo: o passo 1 vence, a pausa e a espera não o escondem
+  const invalido = [e(1, 'task.iniciada', { task: 'T9', papel: 'implementador' }), antigo];
+  assert.equal(proj(P(...IDS), invalido).parar?.motivo, 'diario_invalido', 'premissa: sem pausa o PAROU é o do diário inválido');
+  for (const [nome, extra, esperas] of [['pausa do dono', daPausa('dono'), []], ['pausa do orquestrador', daPausa('orquestrador'), []], ['espera', {}, [espera(160, 200)]]] as [string, Partial<Entrada>, Item[]][]) {
+    const s = proj(P(...IDS), [...invalido, ...esperas], extra);
+    assert.equal(s.parar?.motivo, 'diario_invalido', `diário inválido + loop.parar antigo sob ${nome}`);
+    assert.match(s.parar?.chave ?? '', /^computado:diario_invalido/);
+  }
+  // decisão de entrega `parar` + loop.parar antigo: o loop.parar some, a decisão de entrega aparece (o passo 3)
+  const decisao = { decisaoEntrega: { tipo: 'parar', motivo: 'janela_ausente' } } as unknown as Partial<Entrada>;
+  const itens = [...ciclo('T1', 1), antigo];
+  assert.equal(proj(P(...IDS), itens, decisao).parar?.motivo, 'teto_rodadas', 'premissa: sem pausa o loop.parar vem antes da decisão de entrega');
+  for (const [nome, extra, esperas] of [['pausa do dono', daPausa('dono'), []], ['pausa do orquestrador', daPausa('orquestrador'), []], ['espera', {}, [espera(160, 200)]]] as [string, Partial<Entrada>, Item[]][]) {
+    const s = proj(P(...IDS), [...itens, ...esperas], { ...decisao, ...extra });
+    assert.equal(s.parar?.motivo, 'janela_ausente', `decisão de entrega + loop.parar antigo sob ${nome}`);
+    assert.equal(s.parar?.chave, 'computado:entrega:janela_ausente', nome);
+  }
+});
+
+test('espera-mais-nova-decide (REQ-ESP-1, T18 r1): o início é o da espera vigente MAIS NOVA; um loop.parar entre duas esperas some', () => {
+  const entre = [...ciclo('T1', 1), e(120, 'loop.parar', { motivo: 'sem_progresso' })];
+  // a 1ª espera (t = 100) é anterior ao loop.parar (t = 120); a 2ª (t = 140) é posterior: o loop.parar é anterior à espera mais nova
+  assert.equal(proj(P(...IDS), [...entre, espera(100, 200)]).parar?.motivo, 'sem_progresso', 'só a espera mais antiga: o loop.parar é posterior a ela e fica');
+  for (const ordem of [[espera(100, 200, 'recurso', 'a'), espera(140, 210, 'dependencia', 'b')], [espera(140, 210, 'dependencia', 'b'), espera(100, 200, 'recurso', 'a')]]) {
+    const s = proj(P(...IDS), [...entre, ...ordem]);
+    assert.equal((s as unknown as { esperas: unknown[] }).esperas.length, 2);
+    assert.equal(s.parar, null, 'o loop.parar de t = 120 é anterior à espera mais nova (t = 140)');
+  }
+});
+
 test('aguardando-com-prazo (REQ-ESP-1): a espera vigente mostra motivo, ref e a hora do prazo, nos 2 presets; não é PAROU, não é pausa e não vai ao "depende de você"', () => {
   const s = proj(P(...IDS), [...ciclo('T1', 1), espera(160, 200)]);
   assert.deepEqual((s as unknown as { esperas: unknown }).esperas, [{ motivo: 'recurso', ref: 'banco:piloto4', ate: '15:20' }]);

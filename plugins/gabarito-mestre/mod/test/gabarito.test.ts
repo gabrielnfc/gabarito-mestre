@@ -7,6 +7,8 @@ import { arquivoSinalLoop, gravarSinalLoop, interpretarSinalLoop, sinalDoLoop } 
 import { botoesComNomes, chavePouso, colunasDosBotoes, faixaDe, faixaUmaLinha, avisoPaneEspera, botoesDoTopo, gravarContexto, indiceDoTopo, LIMITE_DESATUALIZADO_S } from '../painel.mjs'
 import { lerLeitura, pousoPendente, tentativasDoPouso } from '../../gates/dist/pouso-pendente.js'
 import { proximaAcao } from '../../gates/dist/loop.js'
+import { projetarPainel } from '../../gates/dist/painel.js'
+import { textoEspera, textoPausa } from '../../gates/dist/painel-texto.js'
 import { pousoDaFronteira } from '../../gates/dist/pouso.js'
 
 const RAIZ = '/repo'
@@ -4331,6 +4333,71 @@ test('aviso-nao-regride-botoes: PAROU + aviso e pergunta aberta + aviso mantêm 
   expect(fq.botoes.length).toBe(3) // GM-15 T35 (r.14): + "agora não"
   expect(fq.botoes).toEqual(botoesDoTopo(perg, '/repo'))
   expect(fq.texto).toContain(aviso)
+})
+// GM-32 T18 r1 (REQ-GRD-3, REQ-ESP-1, costura P9): a linha única do mod diz PAUSADO e AGUARDANDO com o texto do desenho inteiro, vindos do estado REAL da projeção (as duas camadas)
+const AGORA_T18 = Date.parse('2026-11-11T15:00:00Z')
+const minT18 = (m: number): string => new Date(AGORA_T18 - 180 * 60_000 + m * 60_000).toISOString()
+const evT18 = (seq: number, m: number, tipo: string, dados: unknown) => ({ seq, ts: minT18(m), autor: 't', sessao: 's1', agente: 'orquestrador', tipo, dados, hash_anterior: null })
+const estadoReal18 = (eventos: any[], extra: Record<string, any> = {}, tasks = ['T1', 'T2']): any => projetarPainel(
+  { entrega: 'GM-14', tasks: tasks.map((id) => ({ id, deps: [], arquivos: [] })) } as any, eventos as any,
+  {
+    decisaoEntrega: null, pausado: false, contexto: { percent: 40, tokens: null, window: null }, limites: { h5: null, d7: null }, x: 50, agentes: [],
+    pacote: { nome: 'Terra Média', lider: 'GANDALF', sabio: 'ELROND', nomes: ['ARAGORN', 'LEGOLAS', 'GIMLI', 'FRODO', 'SAM', 'MERRY', 'PIPPIN', 'BOROMIR'] },
+    notificacao: null, agoraMs: AGORA_T18, fuso: 'UTC', titulo: null, politica: { politica: 'continua', dias: null }, entregaId: 'GM-14', modeloSessao: null, specSha: null, tetoSombra: 26,
+    fatos: { branch: 'enabler/GM-14-clareza', idPadrao: '[A-Z]+-\\d+', specs: [], plano: { tasks }, ledger: false, gh: 'ok', ultimas: [], sessao: 's1' }, ...extra,
+  } as any,
+)
+const CICLO_T18 = (task: string, a: number) => [
+  evT18(a, a, 'task.iniciada', { task, papel: 'implementador' }), evT18(a + 1, a + 1, 'task.concluida', { task }), evT18(a + 2, a + 2, 'task.iniciada', { task, papel: 'revisor' }),
+  evT18(a + 3, a + 3, 'review.veredito', { task, veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }), evT18(a + 4, a + 4, 'task.integrada', { task }),
+]
+const PAUSA_T18 = (autor: string) => ({ pausado: true, pausa: { autor, motivo: 'esperando o CI', em: minT18(170) } })
+const ESPERA_T18 = (seq: number, m: number, ate: number, motivo = 'recurso', ref = 'banco:piloto4') => evT18(seq, m, 'espera.declarada', { motivo, ref, ate: minT18(ate), renovacao: 0 })
+
+test('faixa-uma-linha-diz-pausado-e-aguardando: do estado real, PAUSADO (autor) e AGUARDANDO (prazo) com o texto de textoPausa e textoEspera, na ordem do topo, antes do PAROU', () => {
+  const sem = estadoReal18(CICLO_T18('T1', 1))
+  expect(faixaUmaLinha(sem, { root: '/repo' })).toBe(null) // premissa: sem pausa nem espera a linha única é a de antes
+  const orq = estadoReal18(CICLO_T18('T1', 1), PAUSA_T18('orquestrador'))
+  const fo = faixaUmaLinha(orq, { root: '/repo' }) as any
+  expect(fo.texto).toBe(textoPausa(orq.pausa))
+  expect(fo.texto).toBe('‖ PAUSADO · orquestrador · esperando o CI · há 10 min')
+  expect(fo.cor).toBe('warning')
+  expect(fo.botoes).toEqual([])
+  const dono = estadoReal18(CICLO_T18('T1', 1), PAUSA_T18('dono'))
+  expect((faixaUmaLinha(dono, { root: '/repo' }) as any).texto).toBe('‖ PAUSADO · você · esperando o CI · há 10 min')
+  const esp = estadoReal18([...CICLO_T18('T1', 1), ESPERA_T18(20, 160, 200)])
+  const fe = faixaUmaLinha(esp, { root: '/repo' }) as any
+  expect(fe.texto).toBe(textoEspera(esp.esperas[0]))
+  expect(fe.texto).toBe('◷ AGUARDANDO · recurso · banco:piloto4 · até 15:20')
+  expect(fe.cor).toBe('warning')
+  // a ordem do topo: PAUSADO, AGUARDANDO, PAROU (o PAROU posterior à pausa e à espera fica, e dá a cor)
+  const tudo = estadoReal18([...CICLO_T18('T1', 1), ESPERA_T18(20, 160, 200), evT18(21, 175, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], PAUSA_T18('dono'))
+  const ft = faixaUmaLinha(tudo, { root: '/repo' }) as any
+  const [a, b, c] = [ft.texto.indexOf('‖ PAUSADO'), ft.texto.indexOf('◷ AGUARDANDO'), ft.texto.indexOf('■ PAROU')]
+  expect(a >= 0 && b > a && c > b).toBe(true)
+  expect(ft.cor).toBe('error')
+  expect(ft.botoes).toEqual(botoesDoTopo(tudo, '/repo'))
+  // com o aviso da Pane, ele vai por último
+  const aviso = avisoPaneEspera(RAZAO_110)
+  const fa = faixaUmaLinha(orq, { root: '/repo', aviso }) as any
+  expect(fa.texto).toBe(`${textoPausa(orq.pausa)} · ${aviso}`)
+})
+test('faixa-uma-linha-nao-cala-a-parada-do-nucleo: sob pausa ou espera o loop.parar antigo some, mas a parada que o núcleo manda (CI vermelho) segue na linha única, em erro', () => {
+  const ci = [...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(22, 30, 'loop.parar', { motivo: 'ci_vermelho' })]
+  expect(estadoReal18(ci).parar).not.toBe(null) // premissa: sem pausa o PAROU aparece
+  for (const [nome, eventos, extra] of [['pausa do orquestrador', ci, PAUSA_T18('orquestrador')], ['pausa do dono', ci, PAUSA_T18('dono')], ['espera', [...ci, ESPERA_T18(23, 100, 200)], {}]] as any[]) {
+    const s = estadoReal18(eventos, extra)
+    expect(s.parar).toBe(null)
+    const f = faixaUmaLinha(s, { root: '/repo' }) as any
+    expect(f.texto).toContain('parado há 150 min: CI vermelho 2× depois da última integração')
+    expect(f.cor).toBe('error')
+    if (extra.pausado === true) expect(f.texto.startsWith('‖ PAUSADO')).toBe(true)
+    else expect(f.texto.startsWith('◷ AGUARDANDO')).toBe(true)
+    void nome
+  }
+  // sem pausa nem espera a trava sozinha não entra na linha única (o desenho de antes)
+  const semParar = estadoReal18([...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' })])
+  expect(faixaUmaLinha(semParar, { root: '/repo' })).toBe(null)
 })
 test('colunas-dos-botoes: cada botão é espaço + "[ " + rótulo + " ]"', () => {
   expect(colunasDosBotoes([{ rotulo: '1 uma nova' }])).toBe(15)

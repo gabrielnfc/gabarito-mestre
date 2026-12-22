@@ -769,7 +769,7 @@ function semPlanoNaApresentacao(comPlano, semPlano, entrada) {
  * orquestrador é o que a guarda deixa a Sombra rodar. Chamada só com `pausado(c)` verdadeiro (o arquivo existe em alguma raiz). `autor` `orquestrador` só se TODA pausa existente é dele
  * e nenhum ponteiro de worktree ficou ilegível; o resto é do dono. Motivo e `em` são os da pausa que decide: a do dono, se há alguma; senão a primeira. Nunca lança (o que não se lê é do dono).
  */
-function pausaDoPainel(c) {
+export function pausaDoPainel(c) {
   const dono = { autor: 'dono', motivo: null, em: null };
   try {
     const { raizes, ilegivel } = raizesDePausa(raizPorFs(c.raiz), raizPorFs(c.cwd));

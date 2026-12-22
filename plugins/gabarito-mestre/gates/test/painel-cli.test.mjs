@@ -9,7 +9,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { raizSegura } from './_raiz-segura.mjs';
 import {
-  mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, appendFileSync, copyFileSync, existsSync, symlinkSync, statSync, renameSync, utimesSync,
+  mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, appendFileSync, copyFileSync, existsSync, symlinkSync, statSync, renameSync, utimesSync, chmodSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as diario from '../dist/diario.js';
 import { renderPainel } from '../dist/painel.js';
 import { paraTexto } from '../dist/painel-texto.js';
-import { estadoDoPainel, projetoDoRepo, lerArgs, lerCauda, lerDiarioEstavel, lerEntradaAgentes, main, sessaoDoMod } from '../scripts/painel.mjs';
+import { estadoDoPainel, pausaDoPainel, projetoDoRepo, lerArgs, lerCauda, lerDiarioEstavel, lerEntradaAgentes, main, sessaoDoMod } from '../scripts/painel.mjs';
 import { aprovarSpec } from '../scripts/loop.mjs';
 import { medir } from '../scripts/painel-medir.mjs';
 import { prepararLeitura as prepararLeituraReal } from '../scripts/entrega.mjs';
@@ -887,6 +887,21 @@ describe('spec, título, pausa, teto e política', { timeout: 60_000 }, () => {
     assert.equal(inv.pausa.autor, 'dono');
     assert.equal(inv.pausa.motivo, 'o dono pausou aqui');
     assert.equal(inv.depende.some(ehItemPausa), true);
+  });
+
+  test('pausa-ponteiro-ilegivel-e-do-dono-sem-motivo (pausaDoPainel): worktree cujo ponteiro não se lê (EACCES, não ENOENT) com PAUSAR do orquestrador ⇒ pausa do dono, sem motivo e sem instante (o que não se lê não herda o arquivo)', { skip: process.getuid?.() === 0 ? 'root lê qualquer arquivo' : false }, () => {
+    // pelo CLI inteiro esse estado nem chega aqui (sem ler o ponteiro o repositório vira `fora`); a regra é da função, que a guarda também usa
+    const base = novoTmp('painel pausa ilegivel ');
+    const wt = join(base, 'wt');
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(base, 'gitdir')}\n`);
+    pausarCom(wt, doOrq);
+    const c = { raiz: wt, cwd: wt };
+    assert.deepEqual(pausaDoPainel(c), { autor: 'orquestrador', motivo: 'esperando a Sombra', em: HA_10_MIN }, 'premissa: com o ponteiro legível a pausa é a do arquivo (gitdir sem commondir = não é worktree)');
+    chmodSync(join(wt, '.git'), 0o000);
+    try {
+      assert.deepEqual(pausaDoPainel(c), { autor: 'dono', motivo: null, em: null });
+    } finally { chmodSync(join(wt, '.git'), 0o644); }
   });
 
   test('aguardando-com-prazo (pelo CLI): a espera declarada no diário aparece com motivo, ref e a hora do prazo; vencida some; o PAROU anterior a ela não aparece', () => {

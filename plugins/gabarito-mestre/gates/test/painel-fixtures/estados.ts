@@ -303,8 +303,6 @@ function aguardando(): EstadoPainel {
 }
 
 export const EXTRAS: Record<NomeExtra, EstadoPainel> = {
-
-
   'sem-mod': semMod(),
   'sem-agente': semAgente(),
   'sem-task': semTask(),
