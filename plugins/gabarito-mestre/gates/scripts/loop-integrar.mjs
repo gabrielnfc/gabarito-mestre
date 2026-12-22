@@ -61,7 +61,7 @@ export function conferirDivergencia({ git, wt, entrega, task, base, revisado, no
   const detalhe = ilegivel ? 'não consegui comparar por nome (JSON ilegível)' : `faltam: ${faltam.join(', ') || 'nenhuma'}; mudaram: ${mudaram.join(', ') || 'nenhuma'}`;
   throw new Falha(
     'mutacoes_divergentes',
-    `${norm} mudou em ${base} depois do ancestral comum (${ancestral.slice(0, 12)}) e difere do commit revisado de ${task}; ${detalhe}. Nada foi integrado. Saída: na worktree, \`git merge -m "chore(${entrega}): traz a base da entrega" ${base}\` (o assunto padrão do git reprova no padrão de commit), depois \`concluir ${task} --motivo gate\` e revisor novo; copiar só as que faltam não basta, porque sem trazer a base o ancestral não anda`,
+    `${norm} mudou em ${base} depois do ancestral comum (${ancestral.slice(0, 12)}) e difere do commit revisado de ${task}; ${detalhe}. Nada foi integrado. Saída (pede o remoto origin com a base da entrega: task com merge lê origin/<base> e sem ele o integrar recusa com linha_principal_ilegivel): na worktree, \`git merge -m "chore(${entrega}): traz a base da entrega" ${base}\` (o assunto padrão do git reprova no padrão de commit), depois \`concluir ${task} --motivo gate\` e revisor novo; copiar só as que faltam não basta, porque sem trazer a base o ancestral não anda`,
     { merge: false, evento: false, faltam, mudaram },
   );
 }
@@ -131,6 +131,21 @@ export function conferirMerges({ git, ambienteGit, wt, base, revisado, linha, es
 /** A linha de relato de cada merge, para o `relato` do integrar e para o item do revisor. */
 export function relatoDosMerges(merges) {
   return merges.map((m) => `merge ${m.merge.slice(0, 12)}: ${m.arquivos.length === 0 ? 'igual ao automático' : `resolvido à mão em ${m.arquivos.join(', ')}${m.conflito.length > 0 ? ` (conflito: ${m.conflito.join(', ')})` : ''}`}`);
+}
+
+/**
+ * `git rebase --rebase-merges` refaz cada merge pelo automático e PERDE a emenda manual feita no commit de merge (rc 0, sem aviso). Merge decidido à mão (arquivo em `arquivos`)
+ * com a base fora da task ⇒ recusa antes do rebase; base já ancestral (sem rebase) o merge segue como foi revisado.
+ */
+export function recusarMergeAMaoSemBase({ merges, estrategia, task, base, Falha }) {
+  if (estrategia !== 'rebase-merges') return;
+  const aMao = merges.filter((m) => m.arquivos.length > 0);
+  if (aMao.length === 0) return;
+  throw new Falha(
+    'merge_a_mao_sem_base',
+    `${base} andou depois do merge de ${task} e o merge foi decidido à mão em ${aMao.map((m) => `${m.merge.slice(0, 12)} (${m.arquivos.join(', ')})`).join('; ')}: o rebase refaria o merge pelo automático e perderia essa resolução. Nada foi integrado. Saída: na worktree, traga a base de novo (\`git merge ${base}\`, com a resolução à mão outra vez se preciso), \`concluir ${task} --motivo gate\` e revisor novo`,
+    { merge: false, evento: false, merges: aMao.map((m) => ({ merge: m.merge, arquivos: m.arquivos })) },
+  );
 }
 
 /** Merge com arquivo decidido à mão fora do escopo reprova: resolver descartando o lado da linha principal não passa calado. */

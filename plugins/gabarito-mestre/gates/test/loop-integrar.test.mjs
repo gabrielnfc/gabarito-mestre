@@ -273,6 +273,91 @@ describe('integrar com merge na task (REQ-GAT-3)', () => {
     assert.equal(r.j.erro, 'merge_nao_conferivel');
     assert.ok(!amb.tipos().includes('task.integrada'));
   });
+
+  /** Merge sem conflito que leva um arquivo a mais (emenda manual) com esse arquivo DENTRO do escopo. */
+  function comEmendaManual() {
+    const amb = ambiente({ plano: planoT1(['src/t1.txt', 'src/escondido.txt']) });
+    const o = origem(amb);
+    o.avanca('docs/m.txt', 'da main\n');
+    abrirEIniciar(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const wt = amb.wt('T1');
+    g(wt, 'fetch', '-q', 'origin');
+    g(wt, 'merge', '-q', '--no-commit', '--no-ff', 'origin/main');
+    writeFileSync(join(wt, 'src/escondido.txt'), 'EVIL\n');
+    g(wt, 'add', 'src/escondido.txt');
+    g(wt, 'commit', '-q', '-m', MSG);
+    return amb;
+  }
+
+  test('merge-a-mao-com-base-andando-recusa: a emenda manual do merge, dentro do escopo, se perderia no rebase-merges ⇒ recusa antes do rebase e nada é integrado', () => {
+    const amb = comEmendaManual();
+    aprovarTask(amb);
+    naEntrega(amb, 'src/outra.txt', 'outra task\n');
+    const topo = amb.topo();
+    const topoTask = amb.topo('wt/GM-10-T1');
+    const r = amb.cli(['integrar', 'T1']);
+    assert.equal(r.rc, 1, r.out);
+    assert.equal(r.j.erro, 'merge_a_mao_sem_base');
+    assert.match(r.j.mensagem, /src\/escondido\.txt/);
+    assert.match(r.j.mensagem, /concluir T1 --motivo gate/);
+    assert.equal(r.j.merge, false);
+    assert.equal(amb.topo(), topo);
+    assert.equal(amb.topo('wt/GM-10-T1'), topoTask);
+    assert.ok(!amb.tipos().includes('task.integrada'));
+    assert.deepEqual(chamadas(amb, REBASE), [], 'recusou antes de mexer na branch');
+  });
+
+  test('merge-a-mao-com-base-parada-integra-e-preserva: sem a base andar não há rebase e a emenda manual chega inteira', () => {
+    const amb = comEmendaManual();
+    aprovarTask(amb);
+    const r = amb.cli(['integrar', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.deepEqual(chamadas(amb, REBASE), []);
+    assert.equal(g(amb.dir, 'show', 'HEAD:src/escondido.txt'), 'EVIL\n');
+  });
+
+  test('iniciar-revisor-fetch-falha-avisa: sem ler a linha principal o revisor não recebe merges, mas recebe o aviso de que não foram conferidos', () => {
+    const amb = ambiente({ plano: planoT1(['src/t1.txt']) });
+    const o = origem(amb);
+    o.avanca('docs/m.txt', 'da main\n');
+    abrirEIniciar(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    trazMain(amb.wt('T1'));
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    const r = amb.cli(['iniciar', 'T1', 'revisor'], { extra: { GIT_FALHAR: 'fetch' } });
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.merges, undefined);
+    assert.ok((r.j.aviso ?? []).some((l) => /merges da task não conferidos para o revisor \(linha_principal_ilegivel\)/.test(l)), r.out);
+  });
+
+  test('merge-na-propria-main-nao-entra-na-conta: merge resolvido à mão na linha principal, fora do escopo, e a task só o traz ⇒ integra', () => {
+    const amb = ambiente({ plano: planoT1(['src/t1.txt']) });
+    const o = origem(amb);
+    const clone = novoTmp('loop-clone-');
+    g(clone, 'clone', '-q', o.bare, '.');
+    for (const [k, v] of [['user.email', 't@t'], ['user.name', 't'], ['commit.gpgsign', 'false']]) g(clone, 'config', k, v);
+    g(clone, 'checkout', '-q', '-b', 'lado');
+    writeFileSync(join(clone, 'lado.txt'), 'lado\n');
+    g(clone, 'add', 'lado.txt');
+    g(clone, 'commit', '-q', '-m', 'chore: lado');
+    g(clone, 'checkout', '-q', 'main');
+    writeFileSync(join(clone, 'm2.txt'), 'm2\n');
+    g(clone, 'add', 'm2.txt');
+    g(clone, 'commit', '-q', '-m', 'chore: m2');
+    g(clone, 'merge', '-q', '--no-commit', '--no-ff', 'lado');
+    writeFileSync(join(clone, 'docs-extra.txt'), 'a mais, na main\n');
+    g(clone, 'add', 'docs-extra.txt');
+    g(clone, 'commit', '-q', '-m', 'chore: merge na main');
+    g(clone, 'push', '-q', 'origin', 'main');
+    abrirEIniciar(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    trazMain(amb.wt('T1'));
+    aprovarTask(amb);
+    const r = amb.cli(['integrar', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.ok(existsSync(join(amb.dir, 'docs-extra.txt')));
+  });
 });
 
 describe('integrar com o arquivo de mutações da base (REQ-GAT-4)', () => {
@@ -298,6 +383,7 @@ describe('integrar com o arquivo de mutações da base (REQ-GAT-4)', () => {
     assert.equal(r.j.erro, 'mutacoes_divergentes');
     assert.deepEqual(r.j.faltam, ['m6', 'm7', 'm8']);
     assert.deepEqual(r.j.mudaram, []);
+    assert.match(r.j.mensagem, /pede o remoto origin com a base da entrega/, 'a saída avisa que trazer a base exige o remoto origin');
     assert.equal(r.j.merge, false);
     assert.equal(amb.topo(), topo);
     assert.ok(!amb.tipos().includes('task.integrada'));

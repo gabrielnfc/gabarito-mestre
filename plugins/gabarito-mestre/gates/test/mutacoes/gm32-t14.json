@@ -190,5 +190,45 @@
   "para": "return 'rebase-merges';",
   "teste": "node --experimental-strip-types --test --test-name-pattern='sem-merge-igual|estrategiaDeRebase' test/loop-integrar.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14y_rebase_merges_perde_a_emenda_manual",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    loopIntegrar.recusarMergeAMaoSemBase({ merges, estrategia, task, base, Falha });\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-a-mao-com-base-andando-recusa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14z_recusa_merge_a_mao_tambem_sem_rebase",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "  if (estrategia !== 'rebase-merges') return;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-a-mao-com-base-parada|conflito-com-um-lado-aparece' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14za_aviso_do_revisor_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    saida.aviso.push(`merges da task não conferidos para o revisor (${e instanceof Falha ? e.erro : 'erro'}): o integrar confere de novo e recusa o que não passa`);",
+  "para": "    void e;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='iniciar-revisor-fetch-falha-avisa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14zb_merge_da_propria_main_entra_na_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "`refs/heads/${base}..${revisado}`, '--not', linha)",
+  "para": "`refs/heads/${base}..${revisado}`)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-na-propria-main-nao-entra-na-conta' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14zc_mensagem_sem_o_aviso_do_origin",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "Saída (pede o remoto origin com a base da entrega: task com merge lê origin/<base> e sem ele o integrar recusa com linha_principal_ilegivel): na worktree",
+  "para": "Saída: na worktree",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='base-8-task-5-recusa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
