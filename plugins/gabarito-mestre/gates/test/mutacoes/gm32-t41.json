@@ -1,0 +1,234 @@
+[
+ {
+  "nome": "T41a_pouso_conta_waiting_entregue",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (o.taskStatus === 'completed' || (id !== null && entregouDepoisDoRunning(id, eventos, vistos))) continue;",
+  "para": "if (false) continue;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern waiting-com-taskStatus-completed-nao-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41b_pouso_descarta_waiting_com_taskStatus_running",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (o !== null && s === 'waiting' && o.taskStatus !== 'running') {",
+  "para": "if (o !== null && s === 'waiting') {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern waiting-com-taskStatus-running-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41c_so_a_marca_taskStatus_vale_sem_hand_back",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (o.taskStatus === 'completed' || (id !== null && entregouDepoisDoRunning(id, eventos, vistos))) continue;",
+  "para": "if (o.taskStatus === 'completed') continue;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern waiting-com-hand-back-depois-do-running-nao-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41c2_so_o_hand_back_vale_sem_taskStatus",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (o.taskStatus === 'completed' || (id !== null && entregouDepoisDoRunning(id, eventos, vistos))) continue;",
+  "para": "if (id !== null && entregouDepoisDoRunning(id, eventos, vistos)) continue;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern waiting-com-taskStatus-completed-nao-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41c3_hand_back_vale_antes_do_ultimo_running",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "return (eventos as Evento[]).some((e) => e?.tipo === 'custo.medicao' && e.agente === `subagent:${id}` && tsDe(e) > corte);",
+  "para": "return (eventos as Evento[]).some((e) => e?.tipo === 'custo.medicao' && e.agente === `subagent:${id}` && tsDe(e) > Number.NEGATIVE_INFINITY);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern hand-back-antes-do-ultimo-running-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41c4_running_do_diario_nao_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (Number.isFinite(t) && t > ultimo) ultimo = t;\n  }\n  return ultimo;",
+  "para": "}\n  return ultimo;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern waiting-com-hand-back-depois-do-running-nao-conta|hand-back-antes-do-ultimo-running-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41g_lista_ausente_vira_0",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "export function vivosParaPouso(lista: unknown, eventos: unknown, vistos: ReadonlyMap<string, number> | undefined): number {\n  if (!Array.isArray(lista)) return 1;",
+  "para": "export function vivosParaPouso(lista: unknown, eventos: unknown, vistos: ReadonlyMap<string, number> | undefined): number {\n  if (!Array.isArray(lista)) return 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern lista-ausente-conta-1 test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41g2_status_desconhecido_vira_encerrado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "    if (typeof s === 'string' && ENCERRADO.has(s)) continue;\n    if (o !== null && s === 'waiting'",
+  "para": "    if (typeof s !== 'string' || ENCERRADO.has(s)) continue;\n    if (o !== null && s === 'waiting'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern lista-ausente-conta-1|entregue-volta-a-running-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41g3_running_nao_anota_na_memoria",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (typeof id === 'string' && id !== '' && status === 'running') vistos.set(",
+  "para": "if (typeof id === 'string' && id !== '' && status === 'waiting') vistos.set(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern entregue-volta-a-running-conta test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41e_capacidade_usa_vivosPouso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const capacidade = Math.max(0, sinais.slots - sinais.vivos);",
+  "para": "const capacidade = Math.max(0, sinais.slots - (sinais.vivosPouso ?? sinais.vivos));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern em-voo-com-waiting-entregue test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41e2_passoDe_usa_vivosPouso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "    if (sinais.vivos > 0) return 'agentes_vivos';\n    const gastaAqui",
+  "para": "    if ((sinais.vivosPouso ?? sinais.vivos) > 0) return 'agentes_vivos';\n    const gastaAqui",
+  "teste": "node --experimental-strip-types --test --test-name-pattern em-voo-com-waiting-entregue test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41e3_espera_9_usa_vivosPouso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (emVoo9.length === 0 ? sinais.vivos > 0 :",
+  "para": "if (emVoo9.length === 0 ? (sinais.vivosPouso ?? sinais.vivos) > 0 :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern em-voo-com-waiting-entregue test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41h_607_le_vivos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (vivosDoPouso > 0) return { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' };",
+  "para": "if (sinais.vivos > 0) return { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern primeiro-pouso-da-fronteira-com-waiting-entregue-pousa test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41j_606_le_vivos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (pendente && vivosDoPouso > 0) return { tipo: 'esperar', motivo: 'pouso_pendente' };",
+  "para": "if (pendente && sinais.vivos > 0) return { tipo: 'esperar', motivo: 'pouso_pendente' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern pouso-pendente-com-waiting-entregue-nao-espera test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41j2_sem_o_campo_vale_zero",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const vivosDoPouso = sinais.vivosPouso ?? sinais.vivos;",
+  "para": "const vivosDoPouso = sinais.vivosPouso ?? 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern primeiro-pouso-da-fronteira-com-waiting-entregue-pousa test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41f_limpeza_sem_confirmacao_zera_base_alta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "  if (limiteDoContexto({ tokens: l.tokens, janela: l.janela, percent: l.percent, base: l.base }, xPct, config).baseAlta !== null) return false;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern base-alta-nao-zera test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41f2_limpeza_ignora_o_x_da_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "return c.percent < xDe(c, { x: xPct, agoraMs: 0, sessaoAtual: null, leituras: [] });",
+  "para": "return c.percent < 101;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern base-alta-nao-zera test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41f3_limpa_de_qualquer_sessao_zera",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if (p !== null && retomaramDepoisDe(eventos, p).includes(e.sessao)) melhor = t;",
+  "para": "if (p !== null) melhor = t;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern limpa-de-outra-conversa-nao-zera test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41f4_limpa_sem_via_mod_zera",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if ((e.dados as Record<string, unknown> | null)?.via !== 'mod') continue;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern base-alta-nao-zera test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41f5_a_limpa_nao_zera",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if (t > corte) n += 1;",
+  "para": "n += 1;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern base-abaixo-de-x-zera-tentativas test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41f6_limpa_antes_do_pouso_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if (Number.isFinite(m) && m < t && (p === null || m >= p.ms)) p = { e: x, ms: m };",
+  "para": "if (Number.isFinite(m) && (p === null || m >= p.ms)) p = { e: x, ms: m };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern limpa-de-outra-conversa-nao-zera test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41f7_ultimoMs_zera_com_a_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "if (ultimo === null || t > ultimo) ultimo = t; // a espera entre dois pousos segue contando do último, zerado ou não\n    if (t > corte) n += 1;",
+  "para": "if (t > corte) { n += 1; if (ultimo === null || t > ultimo) ultimo = t; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern base-abaixo-de-x-zera-tentativas test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T41d_recomecarLoop_usa_a_regra_do_pouso",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (vivosDe(lista) > 0) return { abrir: false, texto: 'Agentes vivos terminam",
+  "para": "  if (vivosParaPouso(lista, l.eventos, runningVisto) > 0) return { abrir: false, texto: 'Agentes vivos terminam",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T41f8_mod_grava_limpa_sem_confirmar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (!limpezaConfirmada(leitura, xPct, config)) return;\n",
+  "para": "",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T41i_mod_nao_passa_vivosPouso_na_pousariaSemDono",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivosPouso: m.vivosPouso, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: r.pousoPendente, ...sinaisDaDona(m),",
+  "para": "tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: r.pousoPendente, ...sinaisDaDona(m),",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T41k_mod_nao_passa_vivosPouso_na_chamada_principal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: m.vivos, vivosPouso: m.vivosPouso, // GM-32 T41: só o pouso lê",
+  "para": "vivos: m.vivos, // GM-32 T41: só o pouso lê",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T41l_mod_nao_lembra_o_running",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  lembrarRunning(runningVisto, lista, agoraDe(l));\n  return {",
+  "para": "  return {",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T41m_pousarSeguro_espera_so_com_n_maior_que_0",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (t.ultimoMs !== null && r.agora - t.ultimoMs < ESPERA_ENTRE_TENTATIVAS_MS) return false;",
+  "para": "  if (t.n >= 1 && t.ultimoMs !== null && r.agora - t.ultimoMs < ESPERA_ENTRE_TENTATIVAS_MS) return false;",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T41n_mod_nao_anota_limpa_no_turno_interrompido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (base !== null) await registrarLimpeza($, uso, base);\n}",
+  "para": "  await registrarLimpeza($, uso, base ?? uso.tokens ?? 0);\n}",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

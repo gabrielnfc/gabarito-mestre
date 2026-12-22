@@ -117,7 +117,7 @@ function ultimoPouso(eventos          )                                   {
 
 /**
  * Tentativas do pouso desta fronteira (a do último `review.veredito`): `sessao.pouso` mais `sessao.pouso.tentativa` com `ts` depois dele, de QUALQUER sessão
- * (um laço de /clear não se desfaz por seq novo, por sessão nova nem por submit falho). `n` = quantas, `ultimoMs` = a mais recente (ou `null`).
+ * (um laço de /clear não se desfaz por seq novo, por sessão nova nem por submit falho). `n` = quantas (depois da última `sessao.limpa` confirmada, GM-32 T41), `ultimoMs` = a mais recente, zerada ou não (ou `null`).
  * GM-26 T2: com `sessao`, só os gravados POR ELA (o limite por sessão tem um pouso só; três conversas de planejamento em dias diferentes não tiram a quarta); não depende de `sessao.inicio`.
  */
 export function tentativasDoPouso(eventos                             , sessao         )                                         {
@@ -128,6 +128,8 @@ export function tentativasDoPouso(eventos                             , sessao  
     const t = msDe(e);
     if (Number.isFinite(t) && t > veredito) veredito = t;
   }
+  // GM-32 T41 (REQ-POU-1): a limpa confirmada pela base zera a contagem; só contam os pousos e tentativas DEPOIS dela
+  const corte = Math.max(veredito, ultimaLimpezaConfirmada(eventos));
   let n = 0;
   let ultimo                = null;
   for (const e of eventos) {
@@ -135,10 +137,45 @@ export function tentativasDoPouso(eventos                             , sessao  
     if (sessao !== undefined && e.sessao !== sessao) continue;
     const t = msDe(e);
     if (!Number.isFinite(t) || t <= veredito) continue;
-    n += 1;
-    if (ultimo === null || t > ultimo) ultimo = t;
+    if (ultimo === null || t > ultimo) ultimo = t; // a espera entre dois pousos segue contando do último, zerado ou não
+    if (t > corte) n += 1;
   }
   return { n, ultimoMs: ultimo };
+}
+
+/**
+ * GM-32 T41 (REQ-POU-1, spec :140-142): o `ts` da última `sessao.limpa {via: 'mod'}` CONFIRMADA, ou `-Infinity`. O mod a grava no `turn.complete` normal do 1º turno depois do /clear, só com a base medida abaixo do
+ * `x` de `pousoPendente` e sem base alta (`limpezaConfirmada`); aqui vale só a de uma sessão que RETOMOU depois do último `sessao.pouso` anterior a ela (`sessao.retomada` ou `sessao.inicio` que não é `clear`, de
+ * sessão diferente da que pousou: `retomaramDepoisDe`, a mesma regra de `sessoesDeRetomada`). A limpa de outra conversa do mesmo checkout, a da própria conversa que pousou e a de antes de qualquer pouso não valem.
+ */
+function ultimaLimpezaConfirmada(eventos          )         {
+  let melhor = Number.NEGATIVE_INFINITY;
+  for (const e of eventos) {
+    if (e?.tipo !== 'sessao.limpa' || typeof e.sessao !== 'string') continue;
+    if ((e.dados                                  )?.via !== 'mod') continue;
+    const t = msDe(e);
+    if (!Number.isFinite(t) || t <= melhor) continue;
+    let p                                   = null;
+    for (const x of eventos) {
+      if (x?.tipo !== 'sessao.pouso') continue;
+      const m = msDe(x);
+      if (Number.isFinite(m) && m < t && (p === null || m >= p.ms)) p = { e: x, ms: m };
+    }
+    if (p !== null && retomaramDepoisDe(eventos, p).includes(e.sessao)) melhor = t;
+  }
+  return melhor;
+}
+
+/**
+ * GM-32 T41 (REQ-POU-1): a conta de uma limpeza do /clear confirmada pela base, numa função só (o mod a chama antes de gravar `sessao.limpa`; é o MESMO `x` de `pousoPendente`, o de `comLimite`). `l` é a leitura da
+ * conversa nova com a `base` medida. Confirmada = base medida (tokens, janela e base presentes, fora de `aguardando`), SEM base alta (a folga até o limite chega) e a leitura abaixo do `x` que `comLimite` põe nela.
+ * O limite que a base alta sobe (de 50 % a 75 %) não confirma: uma conversa que o /clear não baixou segue contando as tentativas. Pura.
+ */
+export function limpezaConfirmada(l         , xPct        , config                )          {
+  if (l.aguardando === true || typeof l.base !== 'number' || typeof l.tokens !== 'number' || typeof l.janela !== 'number') return false;
+  if (limiteDoContexto({ tokens: l.tokens, janela: l.janela, percent: l.percent, base: l.base }, xPct, config).baseAlta !== null) return false;
+  const c = comLimite(l, xPct, config);
+  return c.percent < xDe(c, { x: xPct, agoraMs: 0, sessaoAtual: null, leituras: [] });
 }
 
 const origemDe = (e        )          => (e?.dados !== null && typeof e?.dados === 'object' ? (e.dados                           ).origem : undefined);
@@ -150,7 +187,12 @@ const origemDe = (e        )          => (e?.dados !== null && typeof e?.dados =
 export function sessoesDeRetomada(eventos                             )           {
   if (!Array.isArray(eventos)) return [];
   const p = ultimoPouso(eventos);
-  if (p === null || !Number.isFinite(p.ms)) return [];
+  return p === null ? [] : retomaramDepoisDe(eventos, p);
+}
+
+/** As sessões de `sessoesDeRetomada` para o pouso `p` dado (GM-32 T41: a limpa confirmada é julgada contra o pouso que a antecede, não contra o último). `ts` do pouso ilegível ⇒ nenhuma. */
+function retomaramDepoisDe(eventos          , p                           )           {
+  if (!Number.isFinite(p.ms)) return [];
   const ids           = [];
   for (const e of eventos) {
     const t = msDe(e);

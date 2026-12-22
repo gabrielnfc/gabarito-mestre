@@ -24,7 +24,7 @@ type Opc = {
   interativo?: boolean
   surfaces?: string[]
   plano?: boolean
-  agentes?: { id: string; status: string }[] | 'falha' | 'lixo'
+  agentes?: { id: string; status: string; taskStatus?: unknown }[] | 'falha' | 'lixo'
   eventos?: any[]
   lerFalha?: boolean
   lerErro?: string
@@ -7002,3 +7002,249 @@ test('mod-parar-do-nucleo-so-pela-dona-alheia: de outra dona viva o mod não gra
   await turnos(m, 4)
   expect(parou(m)).toHaveLength(0)
 })
+
+
+// ======================================================================================================================================
+// GM-32 T41 (REQ-POU-1, backlog 394): o pouso não espera o `waiting` que já entregou (`vivosParaPouso`) e as tentativas só zeram com a limpa confirmada pela base (`sessao.limpa`).
+// Mutações T41a a T41k: gates/test/mutacoes/gm32-t41.json. Os testes de :5213, :5233 e :5252 (tokens: false) seguem como estavam; a variante com tokens está em `laco-com-tokens-base-alta-para-em-sem-pouso`.
+// ======================================================================================================================================
+const ENTREGUE = { id: 'a1', status: 'waiting', taskStatus: 'completed' }
+const limpasDe = (m: ReturnType<typeof mundo>) => m.grav.filter((g) => g.tipo === 'sessao.limpa')
+
+test('pouso-limpa-com-subagente-entregue: waiting com taskStatus completed não prende o pouso; o mod e o núcleo reais pousam e o Agent da sessão nova passa', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [ENTREGUE], agora: BASE })
+  await pousar(m)
+  expect(m.est.clears).toBe(1)
+  expect(m.tipos().filter((t) => t === 'sessao.pouso')).toHaveLength(1)
+  expect(m.tipos()).toContain('sessao.retomada')
+  expect(parou(m)).toHaveLength(0)
+  await confirmar(m)
+  await libera(m) // correção (implementador) e revisor passam: o Agent não fica negado por `pousoPendente` nem por causa do waiting entregue
+})
+test('waiting-sem-marca-segura-o-pouso (mod): o mesmo agente `waiting` sem taskStatus nem hand-back (o caso de permissão) segura o pouso', async ($, on) => {
+  const c = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'waiting' }], agora: BASE })
+  await pousar(c)
+  expect(c.est.clears).toBe(0)
+})
+test('waiting-com-taskStatus-running-segura-o-pouso (mod): o waiting que segura o turno (taskStatus running) segura o pouso', async ($, on) => {
+  const r = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'waiting', taskStatus: 'running' }], agora: BASE })
+  await pousar(r)
+  expect(r.est.clears).toBe(0)
+})
+test('pouso-limpa-com-hand-back-depois-do-running: o mod vê o agente running, ele entrega (custo.medicao) e vai a waiting: pousa', async ($, on) => {
+  const o: Opc = { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'running' }], agora: BASE }
+  const m = mundo($, on, o)
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0) // running segura
+  m.add('subagent:a1', 'custo.medicao', { tokens: 10 }, 'sub-a1') // o hand-back, depois do running que o mod viu
+  o.agentes = [{ id: 'a1', status: 'waiting' }]
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(parou(m)).toHaveLength(0)
+})
+test('volta-a-waiting-sem-hand-back-novo-conta (mod): o agente entrega, acorda (running) e volta a waiting: o hand-back é de antes do último running e ele segura o pouso', async ($, on) => {
+  const o2: Opc = { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'running' }], agora: BASE }
+  const n = mundo($, on, o2)
+  await n.inicio()
+  await n.turno(); await n.clock.settle()
+  n.add('subagent:a1', 'custo.medicao', { tokens: 10 }, 'sub-a1')
+  o2.agentes = [{ id: 'a1', status: 'running' }] // acordou depois do hand-back
+  await n.turno(); await n.clock.settle()
+  o2.agentes = [{ id: 'a1', status: 'waiting' }] // volta a waiting; custo.medicao é único: sem hand-back novo
+  await n.turno(); await n.clock.settle()
+  expect(n.est.clears).toBe(0)
+  expect(n.tipos()).not.toContain('sessao.pouso')
+})
+test('primeiro-pouso-da-fronteira-com-waiting-entregue-pousa: sem sessao.pouso depois do veredito, waiting entregue com 61 %: o mod pousa na 1ª decisão (a espera de :607 lê vivosPouso)', async ($, on) => {
+  const m = mundo($, on, { eventos: INCIDENTE(600_000).slice(0, 3), percent: 61, agora: BASE, agentes: [ENTREGUE] })
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(m.tipos().filter((t) => t === 'sessao.pouso')).toHaveLength(1)
+  expect(parou(m)).toHaveLength(0)
+})
+test('pouso-com-dono-aberto-e-waiting-entregue: com a mensagem do dono aberta e um waiting entregue, o mod pousa e a pendência fica para a sessão nova (a 3ª chamada do núcleo lê vivosPouso)', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [ENTREGUE] })
+  await m.inicio()
+  await m.dono(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(m.tipos()).toContain('sessao.pouso')
+  expect(m.tipos()).not.toContain('aprendizado.nada')
+  expect(pendenciasAprendizado(PLANO, m.evs).map((x: any) => x.tipo)).toEqual(['dono'])
+  expect(parou(m)).toHaveLength(0)
+})
+test('retomar-com-waiting-entregue-nao-reabre: o comando retomar do mod conta o waiting entregue como vivo (recomecarLoop segue com vivosDe): nenhuma task reaberta, nenhum turno aberto', async ($, on) => {
+  const { m, r } = await retomarCom($, on, { agentes: [ENTREGUE], eventos: VOO, plano_json: PLANO5 })
+  expect(m.arquivos.has(ARQ)).toBe(false) // a pausa saiu
+  expect(m.tipos()).not.toContain('task.reaberta')
+  expect(m.est.submits).toHaveLength(0)
+  expect(r.text).toMatch(/Agentes vivos terminam/)
+})
+test('retomar-sem-agente-reabre (mod, controle): sem agente nenhum o mesmo estado reabre as tasks em voo', async ($, on) => {
+  const c = await retomarCom($, on, { agentes: [], eventos: VOO, plano_json: PLANO5 })
+  expect(c.m.tipos()).toContain('task.reaberta')
+})
+test('em-voo-com-waiting-entregue-segue-agentes-vivos: task em voo com waiting entregue abaixo de X: o mod espera, não reabre a task nem para por nao_conseguiu (nunca dois implementadores na mesma worktree)', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, percent: 10, agentes: [ENTREGUE], agora: BASE })
+  await m.inicio()
+  for (let i = 0; i < 6; i++) { await m.turno(); await m.clock.settle() }
+  expect(m.tipos()).not.toContain('task.reaberta')
+  expect(parou(m)).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+  expect(m.est.submits).toHaveLength(0)
+})
+
+// ---- Causa B: tentativas confirmadas pela base ----
+test('base-abaixo-de-x-zera-tentativas (mod): o 1º turno normal depois do /clear mede a base abaixo do limite e grava sessao.limpa {via mod} na sessão nova, uma vez', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  expect(m.est.clears).toBe(1)
+  expect(limpasDe(m)).toHaveLength(0) // o pouso e a retomada não bastam: ainda não há base
+  await confirmar(m)
+  expect(limpasDe(m)).toEqual([{ agente: 'orquestrador', tipo: 'sessao.limpa', dados: { via: 'mod' } }])
+  expect(m.evs.find((e: any) => e.tipo === 'sessao.limpa')?.sessao).toBe(m.est.sessaoId) // da sessão nova
+  expect(tentativasDoPouso(m.evs).n).toBe(0) // zerou
+  await confirmar(m)
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(1) // só o 1º turno mede a base
+})
+test('pouso-clear-conversa-nova-pouso-de-novo: pouso, /clear confirmado, a conversa cresce e pousa de novo, sem veredito entre eles: 5 pousos seguidos, nenhum para por sem_pouso', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await m.inicio()
+  for (let i = 1; i <= 5; i++) {
+    m.est.percent = 60
+    await m.turno(); await m.clock.settle() // pousa (a conversa nova cresceu e passaram 60 s do pouso anterior)
+    expect(m.est.clears).toBe(i)
+    await confirmar(m) // a conversa nova mede a base (5 %): confirma o /clear
+    await m.avancar(61_000)
+  }
+  expect(limpasDe(m)).toHaveLength(5)
+  expect(parou(m)).toHaveLength(0)
+  expect(tentativasDoPouso(m.evs).n).toBeLessThan(3)
+})
+test('base-alta-nao-zera (mod): /clear que deixa a conversa em 80 % (base acima do limite) não grava sessao.limpa', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, percentPosClear: 80, agora: BASE })
+  await pousar(m)
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(0)
+})
+test('base-alta-70-nao-zera (mod): 70 % (140 mil de 200 mil) está abaixo do limite que a base alta sobe (75 %), mas a folga não chega: base alta, também não confirma', async ($, on) => {
+  const n = mundo($, on, { percent: 60, eventos: B_FEITA, percentPosClear: 70, agora: BASE })
+  await pousar(n)
+  await confirmar(n)
+  expect(limpasDe(n)).toHaveLength(0)
+  expect(tentativasDoPouso(n.evs).n).toBeGreaterThanOrEqual(1) // a contagem não zerou (a base alta manda limpar uma vez, e conta)
+})
+test('laco-com-tokens-base-alta-para-em-sem-pouso: variante do R3-D3 com tokens: o /clear não baixa a conversa (clearNaoLimpa, sem base nova), 3 /clears e sem_pouso uma vez', async ($, on) => {
+  const m = mundo($, on, { clearNaoLimpa: true, agora: BASE })
+  await pousar(m)
+  await passos(m, 12)
+  for (let i = 0; i < 6; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
+  expect(m.est.clears).toBe(3)
+  expect(tentativas(m)).toEqual([2, 3])
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(1)
+  expect(parou(m)[0].dados).toEqual({ motivo: 'sem_pouso', causa: 'sem_confirmacao' })
+})
+test('laco-com-tokens-base-alta-80-nao-zera: o /clear deixa a conversa nova em 80 % (base medida acima do limite): nenhuma sessao.limpa, a contagem não zera e o laço para (a base alta repetida segura o 3º /clear)', async ($, on) => {
+  const m = mundo($, on, { percentPosClear: 80, agora: BASE })
+  await pousar(m)
+  await passos(m, 12)
+  for (let i = 0; i < 6; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
+  expect(m.est.clears).toBeLessThanOrEqual(3)
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(tentativasDoPouso(m.evs).n).toBeGreaterThanOrEqual(1)
+  const depois = m.est.clears
+  for (let i = 0; i < 4; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
+  expect(m.est.clears).toBe(depois) // parou: nenhum /clear a mais
+})
+test('limpa-de-outra-conversa-nao-zera (mod): a sessao.limpa de uma conversa que nunca retomou o pouso não zera; a contagem segue na tentativa 2', async ($, on) => {
+  const m = mundo($, on, { eventos: [...POUSOU_A(EVT(5, 'sessao.limpa', { via: 'mod' }, 300_000, 'sess-X'))], percent: 61, agora: BASE, sessaoId: 'sess-A', agentes: [] })
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(tentativas(m)).toEqual([2]) // n era 1: a limpa de sess-X não zerou
+})
+test('leitura-no-meio-do-turno-nao-zera: o `proxima` do orquestrador no meio do turno não grava sessao.limpa; só o fim normal do turno mede a base', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  await m.proxima() // meio do turno da conversa nova: leitura parcial (F42)
+  await m.clock.settle()
+  expect(limpasDe(m)).toHaveLength(0)
+  await m.fim()
+  await m.clock.settle()
+  expect(limpasDe(m)).toHaveLength(1)
+})
+test('turno-interrompido-nao-mede: Esc, erro e recusa não medem a base nem gravam sessao.limpa; vale o primeiro turno que termina normal', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  for (const extra of [{ isAborted: true }, { reason: 'error' }, { reason: 'refusal' }, { reason: 'desconhecido' }]) {
+    await m.proxima()
+    await m.fim(extra)
+    await m.clock.settle()
+    expect(limpasDe(m)).toHaveLength(0)
+  }
+  await m.turno(); await m.clock.settle()
+  expect(limpasDe(m)).toHaveLength(1)
+})
+test('limpa-sem-base-nao-zera (mod): a conversa nova cujo 1º turno não rodou o `proxima` é suja (sem base medida): o /clear não é confirmado e nenhuma sessao.limpa é gravada', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  await m.turno({ semProxima: true }); await m.clock.settle()
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(tentativasDoPouso(m.evs).n).toBe(1)
+})
+test('sessao-limpa-que-nao-grava-avisa-e-segue: o diário recusa sessao.limpa: o mod avisa uma vez e as tentativas contam como hoje', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE, appendFalha: ['sessao.limpa'] })
+  await pousar(m)
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(m.toasts.filter((t) => /sessao\.limpa/.test(t))).toHaveLength(1)
+  await confirmar(m)
+  expect(m.toasts.filter((t) => /sessao\.limpa/.test(t))).toHaveLength(1)
+  expect(tentativasDoPouso(m.evs).n).toBe(1)
+  expect(m.est.clears).toBe(1)
+})
+
+// ---- os 9 casos do diário (GM-31 e GM-27): 5 da causa A (waiting entregue) e 4 da causa B (/clear que deu certo não zerava), sem dado de conta ----
+const D9 = (seq: number, tipo: string, dados: Record<string, unknown>, atrasoMs: number, sessao: string, agente = 'o') => ({ ...EVT(seq, tipo, dados, atrasoMs, sessao), agente })
+const FRONTEIRA9 = [
+  D9(1, 'task.iniciada', { task: 'a', papel: 'implementador' }, 903_000, 'loop'), D9(2, 'task.concluida', { task: 'a', sha: 'x' }, 902_000, 'loop'),
+  D9(3, 'review.veredito', { task: 'a', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }, 901_000, 'loop'),
+]
+const P9 = (seq: number, sessao: string, atraso: number) => D9(seq, 'sessao.pouso', { percent: 61, x: 50 }, atraso, sessao)
+const T9 = (seq: number, sessao: string, atraso: number, n: number) => D9(seq, 'sessao.pouso.tentativa', { n }, atraso, sessao)
+const R9 = (seq: number, sessao: string, atraso: number) => D9(seq, 'sessao.retomada', { via: 'mod', chars: 10 }, atraso, sessao)
+const L9 = (seq: number, sessao: string, atraso: number) => D9(seq, 'sessao.limpa', { via: 'mod' }, atraso, sessao)
+const RODANDO9 = (seq: number, id: string, atraso: number) => D9(seq, 'fato.medido', { chave: 'agente', fonte: 'mod', valor: { id, papel: 'gabarito-implementador', estado: 'running' } }, atraso, 'sess-A')
+const HAND9 = (seq: number, id: string, atraso: number) => D9(seq, 'custo.medicao', { tokens: 10 }, atraso, `sub-${id}`, `subagent:${id}`)
+const CASOS_DO_DIARIO: [string, any[], any[], string][] = [
+  // causa A: o pouso (via dono ou 1º da fronteira) com agente `waiting` que já entregou
+  ['A1 GM-31 18/12: implementador waiting, hand-back depois do running do diário', [...FRONTEIRA9, RODANDO9(4, 'a3abde', 700_000), HAND9(5, 'a3abde', 650_000)], [{ id: 'a3abde', status: 'waiting' }], 'sess-A'],
+  ['A2 GM-27 21/12 05:38: implementador e revisor waiting, os dois entregaram', [...FRONTEIRA9, RODANDO9(4, 'a4081e', 700_000), RODANDO9(5, 'a7e527', 690_000), HAND9(6, 'a4081e', 650_000), HAND9(7, 'a7e527', 640_000)], [{ id: 'a4081e', status: 'waiting' }, { id: 'a7e527', status: 'waiting' }], 'sess-A'],
+  ['A3 GM-27 21/12 13:15: pousar do dono sem /clear e waiting entregue', [...FRONTEIRA9, RODANDO9(4, 'a4081e', 700_000), HAND9(5, 'a4081e', 650_000), D9(6, 'sessao.pouso', { percent: null, x: 50, via: 'dono' }, 600_000, 'loop')], [{ id: 'a4081e', status: 'waiting' }], 'sess-A'],
+  ['A4 sem running visto nem gravado (os 37 ids sem running): o hand-back vale', [...FRONTEIRA9, HAND9(4, 'b1c2d3', 650_000)], [{ id: 'b1c2d3', status: 'waiting' }], 'sess-A'],
+  ['A5 taskStatus completed (a API), sem hand-back no diário', [...FRONTEIRA9], [{ id: 'e5f6a7', status: 'waiting', taskStatus: 'completed' }], 'sess-A'],
+  // causa B: /clear que deu certo (retomada + base baixa) e a contagem seguia em 3
+  ['B1 três pousos, cada um confirmado pela conversa seguinte', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), R9(5, 'sess-B', 790_000), L9(6, 'sess-B', 780_000), P9(7, 'sess-B', 700_000), R9(8, 'sess-C', 690_000), L9(9, 'sess-C', 680_000), P9(10, 'sess-C', 600_000), R9(11, 'sess-D', 590_000), L9(12, 'sess-D', 580_000)], [], 'sess-D'],
+  ['B2 pouso e duas tentativas, a última confirmada', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), T9(5, 'sess-B', 700_000, 2), T9(6, 'sess-C', 600_000, 3), R9(7, 'sess-D', 590_000), L9(8, 'sess-D', 580_000)], [], 'sess-D'],
+  ['B3 pouso confirmado, depois pouso e tentativa confirmados', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), R9(5, 'sess-B', 790_000), L9(6, 'sess-B', 780_000), P9(7, 'sess-B', 700_000), T9(8, 'sess-C', 600_000, 2), R9(9, 'sess-D', 590_000), L9(10, 'sess-D', 580_000)], [], 'sess-D'],
+  ['B4 cinco pousos seguidos, cada um confirmado', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), R9(5, 'sess-B', 790_000), L9(6, 'sess-B', 780_000), P9(7, 'sess-B', 750_000), R9(8, 'sess-C', 740_000), L9(9, 'sess-C', 730_000), P9(10, 'sess-C', 700_000), R9(11, 'sess-D', 690_000), L9(12, 'sess-D', 680_000), P9(13, 'sess-D', 650_000), R9(14, 'sess-E', 640_000), L9(15, 'sess-E', 630_000)], [], 'sess-E'],
+]
+test('os-9-casos-do-diario: são 5 da causa A e 4 da causa B', () => {
+  expect(CASOS_DO_DIARIO).toHaveLength(9)
+  expect(CASOS_DO_DIARIO.filter(([nome]) => nome.startsWith('A'))).toHaveLength(5)
+  expect(CASOS_DO_DIARIO.filter(([nome]) => nome.startsWith('B'))).toHaveLength(4)
+})
+for (const [nome, eventos, agentes, sessaoId] of CASOS_DO_DIARIO) {
+  test(`os-9-casos-do-diario: ${nome}: o mod limpa e não grava loop.parar sem_pouso`, async ($, on) => {
+    const m = mundo($, on, { eventos, percent: 61, agora: BASE, sessaoId, agentes })
+    await m.inicio()
+    await m.turno(); await m.clock.settle()
+    expect(m.est.clears).toBe(1)
+    expect(parou(m)).toHaveLength(0)
+  })
+}

@@ -3063,3 +3063,49 @@ test('dona-exige-sessao-no-dono: dono sem sessao, com sessao de outro tipo ou nu
   assert.equal(donaDaTask(t('S1'), 'T1'), null);
   assert.equal(donaDaTask(t({ ...DONA }), 'T1')?.sessao, 'S1');
 });
+
+// ===================================================================================================================
+// GM-32 T41 (REQ-POU-1, backlog 394): `Sinais.vivosPouso` é lido SÓ nas duas esperas do bloco de pouso (loop.ts, `pouso_pendente` e `agentes vivos antes do pouso`).
+// `capacidade`, `passoDe` e o `esperar 'agentes vivos'` do (9) seguem com `vivos`: a task em voo com `waiting` entregue nunca vira `retomar` (D6: dois implementadores na mesma worktree).
+// Mutações T41d (mod), T41e, T41h, T41j: test/mutacoes/gm32-t41.json.
+// ===================================================================================================================
+{
+  const P2T = plano(['a'], ['b']);
+  const fronteiraGM32 = diario(...pronta('a')); // veredito de `a` e `a` integrada; `b` ainda por fazer: há o que pousar
+  const pendente = { pousoPendente: true } as unknown as Partial<Sinais>;
+  const antes = { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' };
+
+  test('primeiro-pouso-da-fronteira-com-waiting-entregue-pousa: `vivosPouso` 0 com `vivos` 1 pousa; sem o campo, ou com 1, espera como hoje (:607)', () => {
+    const s = (o: Partial<Sinais>) => sinais({ percent: 90, ...o });
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 1, vivosPouso: 0 })), { tipo: 'pousar' });
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 1 })), antes, 'sem o campo vale `vivos`: o Stop e o `proxima` não mudam');
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 1, vivosPouso: 1 })), antes);
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 0, vivosPouso: 1 })), antes, 'o campo manda quando vem');
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 2, vivosPouso: 0, podePousar: false })), { tipo: 'parar', motivo: 'sem_pouso' }, 'o pouso segue sujeito a `podePousar`');
+  });
+  test('pouso-pendente-com-waiting-entregue-nao-espera: a espera `pouso_pendente` (:606) também lê `vivosPouso`', () => {
+    const s = (o: Partial<Sinais>) => sinais({ percent: 90, ...pendente, ...o });
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 1 })), { tipo: 'esperar', motivo: 'pouso_pendente' });
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 1, vivosPouso: 1 })), { tipo: 'esperar', motivo: 'pouso_pendente' });
+    assert.deepEqual(proximaAcao(P2T, fronteiraGM32, s({ vivos: 1, vivosPouso: 0 })), { tipo: 'pousar' });
+  });
+  test('pouso-com-dono-aberto-e-waiting-entregue: com a mensagem do dono aberta o núcleo devolve `aprender` (o mod pousa com ela, herdada), não a espera por agente', () => {
+    const comDono = diario(...pronta('a'), mensagemDono());
+    const s = (o: Partial<Sinais>) => sinais({ percent: 90, ...o });
+    assert.equal(proximaAcaoNucleo(P2T, comDono, s({ vivos: 1, vivosPouso: 0 })).tipo, 'aprender');
+    assert.equal(proximaAcaoNucleo(P2T, comDono, s({ vivos: 0 })).tipo, 'aprender', 'o controle: com 0 vivos');
+    assert.deepEqual(proximaAcaoNucleo(P2T, comDono, s({ vivos: 1 })), antes, 'sem o campo espera');
+  });
+  test('em-voo-com-waiting-entregue-segue-agentes-vivos: capacidade, passoDe e o (9) seguem com `vivos`; nunca `retomar` nem despacho', () => {
+    const emVoo = diario(ini('a'));
+    // (9) e passoDe: abaixo do limite a task em voo espera o agente (`vivos`), não `retomar`
+    assert.deepEqual(proximaAcao(P2T, diario(ini('a'), ini('b')), sinais({ percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'esperar', motivo: 'agentes vivos' });
+    assert.deepEqual(proximaAcao(plano(['a']), emVoo, sinais({ percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'esperar', motivo: 'agentes vivos' });
+    assert.deepEqual(proximaAcao(plano(['a']), emVoo, sinais({ percent: 10, vivos: 0 })), { tipo: 'retomar', task: 'a' }, 'o controle: sem agente a task em voo é retomada');
+    // acima do limite o pouso passa por cima da espera, mas a task em voo nunca é reaberta (`passoDe` segue `agentes_vivos`)
+    assert.deepEqual(proximaAcao(plano(['a']), emVoo, sinais({ percent: 90, vivos: 1, vivosPouso: 0 })), { tipo: 'pousar' });
+    // capacidade: o slot do agente `waiting` segue ocupado
+    assert.deepEqual(proximaAcao(P2T, diario(ini('a')), sinais({ slots: 1, percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'esperar', motivo: 'sem slot livre' });
+    assert.deepEqual(proximaAcao(P2T, diario(ini('a')), sinais({ slots: 2, percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'despachar', itens: [{ task: 'b', papel: 'implementador' }] });
+  });
+}

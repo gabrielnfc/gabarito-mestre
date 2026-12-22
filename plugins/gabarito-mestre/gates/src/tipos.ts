@@ -192,6 +192,8 @@ export type Sinais = {
   x: number;
   pausado: boolean;
   vivos: number;
+  /** GM-32 T41 (REQ-POU-1): a conta de agentes vivos só do pouso (`vivosParaPouso`, sem o `waiting` que já entregou). Lida só nas duas esperas do bloco de pouso do núcleo; ausente ⇒ vale `vivos`. */
+  vivosPouso?: number;
   tokens: number | null;
   tetoTokens: number | null;
   podePousar: boolean;

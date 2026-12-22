@@ -92,6 +92,66 @@ export function vivosDe(lista: unknown): number {
   return n;
 }
 
+/**
+ * GM-32 T41 (REQ-POU-1, backlog 394, MA-6): a memória do mod, a cada leitura do `$.agent.list`: a hora (a da leitura do diário, a mesma base do `ts` dos eventos) em que cada `id` foi visto `running`.
+ * Só avança (`max`). Lista ilegível, item sem `id` texto ou hora ilegível não anotam nada. Pura além da própria memória.
+ */
+export function lembrarRunning(vistos: Map<string, number>, lista: unknown, agoraMs: number): void {
+  if (!Array.isArray(lista) || !Number.isFinite(agoraMs)) return;
+  for (const a of lista) {
+    if (a === null || typeof a !== 'object') continue;
+    const { id, status } = a as { id?: unknown; status?: unknown };
+    if (typeof id === 'string' && id !== '' && status === 'running') vistos.set(id, Math.max(vistos.get(id) ?? Number.NEGATIVE_INFINITY, agoraMs));
+  }
+}
+
+const tsDe = (e: unknown): number => (e !== null && typeof e === 'object' && typeof (e as { ts?: unknown }).ts === 'string' ? Date.parse((e as { ts: string }).ts) : Number.NaN);
+
+/** O último instante em que o `id` esteve `running`: o maior entre a memória do mod e o `fato.medido agente` do diário (`painel-medir`, que o grava só aberto). `-Infinity` sem nenhum. */
+function ultimoRunning(id: string, eventos: unknown, vistos: ReadonlyMap<string, number> | undefined): number {
+  let ultimo = vistos?.get(id);
+  ultimo = typeof ultimo === 'number' && Number.isFinite(ultimo) ? ultimo : Number.NEGATIVE_INFINITY;
+  if (!Array.isArray(eventos)) return ultimo;
+  for (const e of eventos as Evento[]) {
+    if (e?.tipo !== 'fato.medido') continue;
+    const d = e.dados as { chave?: unknown; valor?: { id?: unknown; estado?: unknown } | null } | null;
+    if (d === null || typeof d !== 'object' || d.chave !== 'agente' || d.valor === null || typeof d.valor !== 'object' || d.valor?.id !== id || d.valor?.estado !== 'running') continue;
+    const t = tsDe(e);
+    if (Number.isFinite(t) && t > ultimo) ultimo = t;
+  }
+  return ultimo;
+}
+
+/** O hand-back do `id` (`custo.medicao` com `agente: subagent:<id>`, `unicoPorAgente`) é posterior ao último `running` dele? Sem `running` visto nem gravado, qualquer hand-back de `ts` legível vale. */
+function entregouDepoisDoRunning(id: string, eventos: unknown, vistos: ReadonlyMap<string, number> | undefined): boolean {
+  if (!Array.isArray(eventos)) return false;
+  const corte = ultimoRunning(id, eventos, vistos);
+  return (eventos as Evento[]).some((e) => e?.tipo === 'custo.medicao' && e.agente === `subagent:${id}` && tsDe(e) > corte);
+}
+
+/**
+ * GM-32 T41: a conta de agentes vivos SÓ do pouso (as duas esperas do bloco de pouso do núcleo, `Sinais.vivosPouso`). É `vivosDe` menos o `waiting` que já entregou: o agente que devolveu o relatório e espera trabalho
+ * em segundo plano, que prendia o pouso por horas (9 de 33 pousos da GM-31 e GM-27). Entregou = `taskStatus === 'completed'` (a API) OU hand-back depois do último `running` dele (o diário); as duas marcas valem sempre.
+ * Não deixa de contar: `running`, `pending`, status desconhecido, `waiting` com `taskStatus: running` (segura o turno), `waiting` sem marca (o caso de permissão), `taskStatus` ausente, corrompido ou desconhecido, lista
+ * ausente ou corrompida (conta 1, como `vivosDe`). O agente que volta a `running` conta de novo na leitura seguinte. Pura, nunca lança.
+ * A conta que `capacidade`, `passoDe`, `:664` do núcleo, o painel, o `proxima --vivos`, `recomecarLoop` e `desfazerNegados` usam segue sendo `vivosDe` (D6: nunca dois implementadores na mesma worktree).
+ */
+export function vivosParaPouso(lista: unknown, eventos: unknown, vistos: ReadonlyMap<string, number> | undefined): number {
+  if (!Array.isArray(lista)) return 1;
+  let n = 0;
+  for (const a of lista) {
+    const o = a !== null && typeof a === 'object' ? (a as { id?: unknown; status?: unknown; taskStatus?: unknown }) : null;
+    const s = o?.status;
+    if (typeof s === 'string' && ENCERRADO.has(s)) continue;
+    if (o !== null && s === 'waiting' && o.taskStatus !== 'running') {
+      const id = typeof o.id === 'string' && o.id !== '' ? o.id : null;
+      if (o.taskStatus === 'completed' || (id !== null && entregouDepoisDoRunning(id, eventos, vistos))) continue;
+    }
+    n += 1;
+  }
+  return n;
+}
+
 export type AnaliseFronteira = { consumida: boolean; motivo: string | null };
 
 const sem = (motivo: string | null): AnaliseFronteira => ({ consumida: false, motivo });

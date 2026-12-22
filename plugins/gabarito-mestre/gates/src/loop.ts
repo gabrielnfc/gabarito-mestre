@@ -603,8 +603,10 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   const pendente = sinais.pousoPendente === true;
   if (pendente || (sinais.percent !== null && sinais.percent >= sinais.x)) {
     if (!pendente && revisores.length > 0 && capacidade >= 1) return despachar(revisores);
-    if (pendente && sinais.vivos > 0) return { tipo: 'esperar', motivo: 'pouso_pendente' };
-    if (sinais.vivos > 0) return { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' };
+    // GM-32 T41 (REQ-POU-1): só estas 2 esperas leem `vivosPouso` (o `waiting` que já entregou não prende o pouso); `capacidade`, `passoDe` e o `esperar 'agentes vivos'` do (9) seguem com `vivos`
+    const vivosDoPouso = sinais.vivosPouso ?? sinais.vivos;
+    if (pendente && vivosDoPouso > 0) return { tipo: 'esperar', motivo: 'pouso_pendente' };
+    if (vivosDoPouso > 0) return { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' };
     // (5b) Sem agente vivo, task em voo não é fronteira (REQ-POU-1 exige `review.veredito`): o agente morreu. Não pousa.
     // GM-27 T7: a mesma varredura. Pousar perderia o trabalho da minha (`continuar`, `retomar`), uma espera declarada a segura e a minha gasta é `nao_conseguiu` (nunca a alheia);
     // sobrando só `viva` e `sem_dono`, o trabalho não é desta conversa: segue ao pouso (5d).
