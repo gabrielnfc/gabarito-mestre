@@ -1,0 +1,210 @@
+[
+ {
+  "nome": "T18a_parou_vence_a_pausa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) { parar = null; pararOculto = true; }",
+  "para": "if (false) { parar = null; pararOculto = true; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausado-nunca-parou test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18a2_parou_vence_a_espera_no_cli",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) { parar = null; pararOculto = true; }",
+  "para": "if (false) { parar = null; pararOculto = true; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18b_toda_pausa_e_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "pausa: { autor: o.autor === 'orquestrador' ? 'orquestrador' : 'dono', motivo:",
+  "para": "pausa: { autor: 'dono', motivo:",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-orquestrador-nao-e-do-dono test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18b2_cli_toda_pausa_e_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "autor: autorDaPausa({ raizes, ilegivel }) ?? 'dono',",
+  "para": "autor: 'dono',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-orquestrador-nao-e-do-dono test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18c_espera_vencida_aparece",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "esperasVigentes(ord, new Date(entrada.agoraMs).toISOString())",
+  "para": "esperasVigentes(ord, '2000-01-01T00:00:00.000Z')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=vencida-some test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18c2_cli_espera_vencida_aparece",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "esperasVigentes(ord, new Date(entrada.agoraMs).toISOString())",
+  "para": "esperasVigentes(ord, '2000-01-01T00:00:00.000Z')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18d_pausa_do_orquestrador_vai_ao_depende",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (c.pausa !== null && c.pausa.autor === 'dono') itens.push(",
+  "para": "if (c.pausa !== null) itens.push(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-orquestrador-nao-e-do-dono test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18e_sem_autor_vira_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "pausa: { autor: o.autor === 'orquestrador' ? 'orquestrador' : 'dono', motivo:",
+  "para": "pausa: { autor: o.autor === 'dono' ? 'dono' : 'orquestrador', motivo:",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-ilegivel-vira-pausado-do-dono test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18f_parar_posterior_some",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "msDe(v.primeiro) < inicio",
+  "para": "msDe(v.primeiro) < Number.POSITIVE_INFINITY",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausado-nunca-parou test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18g_em_sem_forma_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "typeof o.em === 'string' && INSTANTE_RE.test(o.em) ? o.em : null",
+  "para": "typeof o.em === 'string' ? o.em : null",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausado-nunca-parou test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18h_aguardando_antes_do_pausado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "itensTopo.push({ texto: natural(t18)",
+  "para": "itensTopo.unshift({ texto: natural(t18)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18h2_legado_aguardando_antes_do_pausado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-texto.ts",
+  "de": "for (const t of textosDasEsperas(e)) linhas.push([seg(t, 'inactive')]);",
+  "para": "for (const t of textosDasEsperas(e)) linhas.unshift([seg(t, 'inactive')]);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=topo-pausado-e-aguardando test/painel-texto.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18i_orquestrador_diz_voce",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-texto.ts",
+  "de": "p.autor === 'orquestrador' ? 'orquestrador' : 'você'",
+  "para": "'você'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-orquestrador-nao-e-do-dono test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18j_trava_longa_ressuscita_o_parou",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "entrada.pausado === true || c.pararOculto || ord === null",
+  "para": "entrada.pausado === true || ord === null",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18k_uma_linha_ignora_a_pausa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "|| ehObj(e.pausa) ||",
+  "para": "||",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausado-nao-vira-uma-linha test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18k2_uma_linha_ignora_a_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "|| (Array.isArray(e.esperas) && e.esperas.length > 0);",
+  "para": ";",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausado-nao-vira-uma-linha test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18l_esperas_pelo_prazo_mais_longe",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "(a, b) => ate(a) - ate(b) ||",
+  "para": "(a, b) => ate(b) - ate(a) ||",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18m_prazo_em_utc",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "horaLocal(ate(v), entrada.agoraMs, fuso)",
+  "para": "horaLocal(ate(v), entrada.agoraMs, 'UTC')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18n_pausa_nula_sempre_no_estado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "...(c.pausa === null ? {} : { pausa: c.pausa }),",
+  "para": "pausa: c.pausa ?? undefined,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=goldens-iguais test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18o_esperas_vazias_sempre_no_estado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "...(c.esperas.length === 0 ? {} : { esperas: c.esperas }),",
+  "para": "esperas: c.esperas,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=goldens-iguais test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18p_entrega_encerrada_deixa_a_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (zera) delete (estado as { esperas?: unknown }).esperas;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=vencida-some test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18q_esperas_sem_teto_no_topo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-texto.ts",
+  "de": "export const ESPERAS_NO_TOPO = 3;",
+  "para": "export const ESPERAS_NO_TOPO = 99;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18r_cli_nao_le_a_pausa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "...(c !== null && pausado(c) ? { pausa: pausaDoPainel(c) } : {}),",
+  "para": "...({}),",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-orquestrador-nao-e-do-dono test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18s_cli_motivo_da_primeira_pausa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "lidas.find((x) => x.autor === 'dono') ?? lidas[0]",
+  "para": "lidas[0]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-orquestrador-nao-e-do-dono test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18t_cli_autor_da_primeira_pausa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "autor: autorDaPausa({ raizes, ilegivel }) ?? 'dono',",
+  "para": "autor: lidas[0].autor,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-orquestrador-nao-e-do-dono test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18u_pausa_na_altura_com_prioridade_baixa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "itensTopo.push({ texto: natural(textoPausa(pausaT, natural)), cor: 'warning', tipo: 'parou', peso: 0 });",
+  "para": "itensTopo.push({ texto: natural(textoPausa(pausaT, natural)), cor: 'warning', tipo: 'item', peso: 1 });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=altura-a-altura test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

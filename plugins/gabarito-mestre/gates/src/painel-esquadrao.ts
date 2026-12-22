@@ -19,7 +19,7 @@ import { ROTULO_FORA_DO_LOOP, rotuloAgente, rotuloFase } from './projeto.ts';
 import type { EstadoProjeto, LinhaProjeto } from './projeto.ts';
 import type { EstadoTask } from './loop.ts';
 import { colunas, cortar, limpar } from './painel-largura.ts';
-import { alturaValida, barra, blocoTopo, cortarLinha, cortarPorAltura } from './painel-texto.ts';
+import { alturaValida, barra, blocoTopo, cortarLinha, cortarPorAltura, pausaDoEstado, textoPausa, textosDasEsperas } from './painel-texto.ts';
 import type { LinhaMarcada } from './painel-texto.ts';
 import type { Acao, AgenteAgora, AgentePainel, CorTema, EstadoPainel, ItemRecente, Linha, OpcoesRender, QuemPainel, Segmento, TaskPainel } from './tipos.ts';
 
@@ -790,6 +790,10 @@ export function renderBlocos(e: EstadoPainel, o: OpcoesRender): Linha[] {
   // ───────── topo: PAROU, depois `◆ DEPENDE DE VOCÊ  N itens` com os itens recuados (REQ-DEP-1) ─────────
   type ItemTopo = { texto: string; cor?: CorTema; tipo: 'parou' | 'item' | 'proprio'; peso: number };
   const itensTopo: ItemTopo[] = [];
+  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): a ordem do topo é PAUSADO, AGUARDANDO, PAROU; as 3 são informação do topo (nunca cortadas antes do resto, nunca contam em `(+N)` como item do dono)
+  const pausaT = pausaDoEstado(e);
+  if (pausaT !== null) itensTopo.push({ texto: natural(textoPausa(pausaT, natural)), cor: 'warning', tipo: 'parou', peso: 0 });
+  for (const t18 of textosDasEsperas(e, natural)) itensTopo.push({ texto: natural(t18), cor: 'inactive', tipo: 'parou', peso: 0 });
   const p = e.parar;
   if (p !== null && typeof p === 'object') itensTopo.push({ texto: `■ PAROU ${horaDe(p.hora)} · ${natural(p.texto)}${botoes(p.acoes)}`, cor: 'error', tipo: 'parou', peso: 0 });
   const q = e.pergunta;

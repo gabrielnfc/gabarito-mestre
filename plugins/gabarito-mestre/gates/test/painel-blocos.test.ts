@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { projetarPainel, renderPainel, TABELA_PARAR } from '../src/painel.ts';
+import { dependeDeVoce, projetarPainel, renderPainel, TABELA_PARAR, umaLinhaDe } from '../src/painel.ts';
+import { ESTADOS as ESTADOS_T18, EXTRAS as EXTRAS_T18 } from './painel-fixtures/estados.ts';
 import { fraseHistorico, historicoDe, paraTexto } from '../src/painel-texto.ts';
 import { PAPEL_EXECUTIVO } from '../src/painel-executivo.ts';
 import { orcamentoDe } from '../src/orcamento.ts';
@@ -1867,4 +1868,283 @@ test('painel-fila-atencao-fica (MINOR da r2): só com o PAROU e 1 operação na 
   }
   assert.ok(alturas >= 3 * 10, `premissa: o ATENÇÃO aparece sem a fila em várias alturas (${alturas})`);
   assert.ok(vias(120)[0].roda(sem, 6).some(ehAtencao), 'premissa: o ATENÇÃO do review (altura 6) existe sem a fila');
+});
+
+// ---- GM-32 T18 (REQ-GRD-3, REQ-ESP-1): PAUSADO e AGUARDANDO no topo; só a pausa do dono vai a "depende de você". Mutações: test/mutacoes/gm32-t18.json (T18a a T18c) ----
+/** A pausa como o CLI a entrega à projeção (`lerPausa` da guarda: autor, motivo, `em`). `em` = 10 min antes de AGORA. */
+const PAUSA_EM = iso(170);
+const daPausa = (autor: unknown, motivo: unknown = 'esperando o CI', em: unknown = PAUSA_EM): Partial<Entrada> => ({ pausado: true, pausa: { autor, motivo, em } }) as unknown as Partial<Entrada>;
+const espera = (t: number, ate: number, motivo = 'recurso', ref = 'banco:piloto4', extra: Record<string, unknown> = {}) => e(t, 'espera.declarada', { motivo, ref, ate: iso(ate), renovacao: 0, ...extra });
+const ehPausado = (l: string): boolean => /^‖ PAUSADO/.test(l);
+const ehAguardando = (l: string): boolean => /^◷ AGUARDANDO/.test(l);
+const ehParou = (l: string): boolean => /PAROU/.test(l);
+/** O PAROU de T2 (teto) gravado em t = 30, muito antes da pausa (t = 170) e da espera (t = 160). */
+const ANTES = [...ciclo('T1', 1), ...noTeto('T2', 10), e(30, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' })];
+/** Progresso depois do PAROU o encerra; um `loop.parar` novo, em t = 175, é posterior à pausa e à espera. */
+const POSTERIOR = [...ANTES, ...ciclo('T3', 100), e(175, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' })];
+const PRESETS_T18 = ['esquadrao', 'executivo'] as const;
+
+test('pausado-nunca-parou (REQ-GRD-3): sob pausa o PAROU anterior a ela não aparece, o painel diz PAUSADO nos 2 presets; o PAROU posterior continua, depois do PAUSADO', () => {
+  assert.notEqual(proj(P(...IDS), ANTES).parar, null, 'premissa: sem pausa o PAROU de t = 30 aparece');
+  const s = proj(P(...IDS), ANTES, daPausa('dono'));
+  assert.equal(s.parar, null, 'o PAROU anterior à pausa some');
+  assert.deepEqual((s as unknown as { pausa: unknown }).pausa, { autor: 'dono', motivo: 'esperando o CI', idade: 'há 10 min' });
+  assert.equal(s.parado, true);
+  assert.equal(s.equipe.lider.narrativa, 'pausado, nada novo é despachado', 'a narrativa não diz "parado"');
+  for (const preset of PRESETS_T18) {
+    const l = cru(s, { preset });
+    assert.equal(l.filter(ehPausado).length, 1, `${preset}: 1 linha PAUSADO`);
+    assert.ok(!l.some(ehParou), `${preset}: nenhuma linha PAROU: ${l.join('|')}`);
+    assert.ok(!l.some((x) => /parado ·/.test(x)), `${preset}: nada de "parado"`);
+  }
+  // o PAROU gravado DEPOIS da pausa vale: aparece, abaixo do PAUSADO
+  const p = proj(P(...IDS), POSTERIOR, daPausa('dono'));
+  assert.notEqual(p.parar, null, 'posterior à pausa: continua');
+  for (const preset of PRESETS_T18) {
+    const l = cru(p, { preset });
+    assert.ok(l.findIndex(ehPausado) >= 0 && l.findIndex(ehParou) > l.findIndex(ehPausado), `${preset}: PAUSADO antes do PAROU: ${l.join('|')}`);
+  }
+  // sem como saber desde quando a pausa vale (`em` ilegível ou ausente) o PAROU fica: nunca esconde por palpite
+  for (const em of ['ontem', null, 42, '', '2099', '9']) {
+    const q = proj(P(...IDS), ANTES, daPausa('dono', 'esperando o CI', em));
+    assert.notEqual(q.parar, null, `em ${JSON.stringify(em)}: o PAROU não some sem saber a hora da pausa`);
+    assert.equal((q as unknown as { pausa: { idade: unknown } }).pausa.idade, null, `em ${JSON.stringify(em)}: sem idade`);
+  }
+  // o PAROU computado (diário inválido, decisão de entrega) não é "loop.parar anterior": a pausa não o esconde
+  const inval = proj(P(...IDS), [e(1, 'task.iniciada', { task: 'T9', papel: 'implementador' })], daPausa('dono'));
+  assert.equal(inval.parar?.motivo, 'diario_invalido');
+});
+
+test('pausa-do-orquestrador-nao-e-do-dono (REQ-GRD-3): só a pausa do dono, a sem autor e a que não se lê vão a "depende de você"; a do orquestrador é só PAUSADO', () => {
+  const ehPausaNoDepende = (s: EstadoPainel): boolean => s.depende.some((i) => i.motivo === 'loop pausado');
+  const itens = [...ciclo('T1', 1)];
+  const orq = proj(P(...IDS), itens, daPausa('orquestrador', 'aguardando a Sombra'));
+  assert.equal(ehPausaNoDepende(orq), false, 'a pausa do orquestrador fora de "depende de você"');
+  assert.equal((orq as unknown as { pausa: { autor: string } }).pausa.autor, 'orquestrador');
+  assert.ok(orq.depende.every((i) => i.nivel !== 'dono' || i.motivo === 'nada depende de você') || orq.depende.length === 0, JSON.stringify(orq.depende));
+  for (const preset of PRESETS_T18) {
+    const t = linhas(orq, { preset }).join('\n');
+    assert.match(t, /^‖ PAUSADO · orquestrador · aguardando a Sombra · há 10 min$/m, preset);
+    assert.doesNotMatch(t, /DEPENDE DE VOCÊ|retomar/, `${preset}: o orquestrador não pede nada ao dono`);
+  }
+  // do dono: item com o botão `retomar`, e o PAUSADO diz "você"
+  const dono = proj(P(...IDS), itens, daPausa('dono', 'pausado pelo dono'));
+  const item = dono.depende.find((i) => i.motivo === 'loop pausado');
+  assert.deepEqual(item?.acoes, [{ rotulo: 'retomar', comando: '/gabarito retomar' }]);
+  assert.equal(item?.nivel, 'dono');
+  for (const preset of PRESETS_T18) assert.match(linhas(dono, { preset }).join('\n'), /^‖ PAUSADO · você · pausado pelo dono · há 10 min$/m, preset);
+  // sem autor, autor que não é dos dois, pausa que não é objeto, ou nenhuma leitura: do dono
+  for (const extra of [daPausa(undefined), daPausa('Orquestrador'), daPausa(7), daPausa(null, null, null), { pausado: true }, { pausado: true, pausa: null }, { pausado: true, pausa: 'torta' }, { pausado: true, pausa: [] }] as Partial<Entrada>[]) {
+    const s = proj(P(...IDS), itens, extra);
+    assert.equal(ehPausaNoDepende(s), true, `do dono: ${JSON.stringify((extra as { pausa?: unknown }).pausa)}`);
+    assert.equal((s as unknown as { pausa: { autor: string } }).pausa.autor, 'dono');
+  }
+  // a mesma regra na projeção sem `fatos` (o legado, `dependeDeVoce`)
+  const legado = (extra: Partial<Entrada>) => dependeDeVoce(P(...IDS), D(itens), entrada({ ...extra, fatos: undefined }));
+  assert.equal(legado(daPausa('orquestrador')).some((i) => i.motivo === 'loop pausado'), false);
+  assert.equal(legado(daPausa('dono')).some((i) => i.motivo === 'loop pausado'), true);
+  assert.equal(legado({ pausado: true }).some((i) => i.motivo === 'loop pausado'), true);
+  // `pausa` sem `pausado`: a existência do arquivo é o que pausa; sem ela nada muda
+  const so = proj(P(...IDS), itens, { pausado: false, pausa: { autor: 'dono', motivo: 'x', em: PAUSA_EM } } as unknown as Partial<Entrada>);
+  assert.equal(Object.hasOwn(so, 'pausa'), false);
+  assert.equal(so.parado, false);
+});
+
+test('pausa-ilegivel-vira-pausado-do-dono (Falha de REQ-GRD-3): pausa que não se lê é PAUSADO, do dono, sem motivo inventado e sem idade', () => {
+  const s = proj(P(...IDS), [...ciclo('T1', 1)], { pausado: true });
+  assert.deepEqual((s as unknown as { pausa: unknown }).pausa, { autor: 'dono', motivo: null, idade: null });
+  for (const preset of PRESETS_T18) {
+    const l = linhas(s, { preset });
+    assert.ok(l.includes('‖ PAUSADO · você'), `${preset}: ${l.join('|')}`);
+  }
+  // motivo que não é texto, vazio, ou com controle e quebra de linha: sem motivo / numa linha só
+  for (const motivo of [42, '', '   ', {}, null]) assert.equal((proj(P(...IDS), [], daPausa('dono', motivo)) as unknown as { pausa: { motivo: unknown } }).pausa.motivo, null, JSON.stringify(motivo));
+  const longo = proj(P(...IDS), [], daPausa('orquestrador', `linha 1\nlinha 2 ${'x'.repeat(200)}`)) as unknown as { pausa: { motivo: string } };
+  assert.ok(!/\n/.test(longo.pausa.motivo) && [...longo.pausa.motivo].length <= 60, longo.pausa.motivo);
+});
+
+test('aguardando-com-prazo (REQ-ESP-1): a espera vigente mostra motivo, ref e a hora do prazo, nos 2 presets; não é PAROU, não é pausa e não vai ao "depende de você"', () => {
+  const s = proj(P(...IDS), [...ciclo('T1', 1), espera(160, 200)]);
+  assert.deepEqual((s as unknown as { esperas: unknown }).esperas, [{ motivo: 'recurso', ref: 'banco:piloto4', ate: '15:20' }]);
+  assert.equal(s.parado, false, 'espera não é parada');
+  assert.equal(s.parar, null);
+  assert.equal(Object.hasOwn(s, 'pausa'), false);
+  assert.ok(s.depende.every((i) => !/aguard|espera/i.test(i.motivo)));
+  for (const preset of PRESETS_T18) assert.match(linhas(s, { preset }).join('\n'), /^◷ AGUARDANDO · recurso · banco:piloto4 · até 15:20$/m, preset);
+  // a hora é a local do fuso, e `dd/mm hh:mm` quando o prazo cai em outro dia
+  const fuso = proj(P(...IDS), [...ciclo('T1', 1), espera(160, 200)], { fuso: 'America/Sao_Paulo' } as Partial<Entrada>);
+  assert.match(texto(fuso), /^◷ AGUARDANDO · recurso · banco:piloto4 · até 12:20$/m);
+  const amanha = proj(P(...IDS), [...ciclo('T1', 1), espera(700, 760)], { agoraMs: T0 + 710 * 60_000 });
+  assert.match(texto(amanha), /^◷ AGUARDANDO · recurso · banco:piloto4 · até 12\/11 00:40$/m, 'outro dia: com a data');
+  // os 4 motivos em palavras, e a task quando a espera é de uma
+  const rotulos: [string, string][] = [['recurso', 'recurso'], ['dependencia', 'dependência'], ['coordenacao', 'coordenação'], ['suite_longa', 'suíte longa']];
+  for (const [motivo, palavra] of rotulos) assert.match(texto(proj(P(...IDS), [espera(160, 200, motivo, 'x1')])), new RegExp(`^◷ AGUARDANDO · ${palavra} · x1 · até 15:20$`, 'm'), motivo);
+  assert.match(texto(proj(P(...IDS), [espera(160, 200, 'recurso', 'banco:piloto4', { task: 'T2' })])), /^◷ AGUARDANDO · recurso · banco:piloto4 \(T2\) · até 15:20$/m);
+  // várias vigentes: pelo prazo mais próximo, até 3 linhas e o resto numa linha de contagem
+  const varias = proj(P(...IDS), [espera(160, 230, 'recurso', 'c', { task: 'T5' }), espera(161, 190, 'recurso', 'a', { task: 'T1' }), espera(162, 200, 'recurso', 'b', { task: 'T2' }), espera(163, 210, 'recurso', 'd', { task: 'T3' }), espera(164, 220, 'recurso', 'e', { task: 'T4' })]);
+  const lv = linhas(varias).filter((x) => ehAguardando(x) || /^mais \d+ esperas?/.test(x));
+  assert.deepEqual(lv.map((x) => x.replace(/ · até.*/, '')), ['◷ AGUARDANDO · recurso · a (T1)', '◷ AGUARDANDO · recurso · b (T2)', '◷ AGUARDANDO · recurso · d (T3)', 'mais 2 esperas']);
+  // o PAROU anterior à espera não aparece enquanto ela vale; o posterior, sim
+  const comParar = proj(P(...IDS), [...ANTES, espera(160, 200)]);
+  assert.equal(comParar.parar, null, 'PAROU de t = 30 é anterior à espera de t = 160');
+  assert.ok(cru(comParar).some(ehAguardando) && !cru(comParar).some(ehParou));
+  // o PAROU escondido não volta pela porta dos fundos: a trava longa ("parado há N min") também não o ressuscita
+  assert.ok(proj(P(...IDS), ANTES).atencao.some((x) => /^parado há \d+ min/.test(x)), 'premissa: sem a espera a trava longa aparece');
+  assert.ok(!comParar.atencao.some((x) => /parado há/.test(x)), `a trava longa não ressuscita o PAROU escondido: ${comParar.atencao.join('|')}`);
+  assert.ok(!cru(comParar).some((x) => /parado há/.test(x)));
+  assert.notEqual(proj(P(...IDS), [...POSTERIOR, espera(160, 200)]).parar, null, 'PAROU de t = 175 é posterior: aparece');
+  // a ordem do topo: PAUSADO, AGUARDANDO, PAROU
+  const tudo = proj(P(...IDS), [...POSTERIOR, espera(160, 200)], daPausa('dono'));
+  for (const preset of PRESETS_T18) {
+    const l = cru(tudo, { preset });
+    const [a, b, c] = [l.findIndex(ehPausado), l.findIndex(ehAguardando), l.findIndex(ehParou)];
+    assert.ok(a >= 0 && b > a && c > b, `${preset}: PAUSADO ${a} < AGUARDANDO ${b} < PAROU ${c}`);
+  }
+});
+
+test('vencida-some (REQ-ESP-1): a espera vencida, encerrada ou torta não aparece; o PAROU que ela escondia volta quando ela vence', () => {
+  const itens = [...ANTES, espera(160, 200)];
+  const vigente = proj(P(...IDS), itens, { agoraMs: T0 + 199 * 60_000 });
+  assert.equal((vigente as unknown as { esperas: unknown[] }).esperas.length, 1);
+  assert.equal(vigente.parar, null);
+  for (const min of [200, 201, 400]) {
+    const s = proj(P(...IDS), itens, { agoraMs: T0 + min * 60_000 });
+    assert.equal(Object.hasOwn(s, 'esperas'), false, `agora = minuto ${min}: vencida (o prazo exato já venceu)`);
+    assert.ok(!cru(s).some(ehAguardando));
+    assert.notEqual(s.parar, null, `minuto ${min}: sem a espera o PAROU antigo volta`);
+    assert.ok(cru(s).some(ehParou));
+  }
+  const encerrada = proj(P(...IDS), [...itens, e(180, 'espera.encerrada', { motivo: 'recurso' })]);
+  assert.equal(Object.hasOwn(encerrada, 'esperas'), false);
+  assert.notEqual(encerrada.parar, null);
+  // encerrar outra chave não encerra esta
+  assert.equal((proj(P(...IDS), [...itens, e(180, 'espera.encerrada', { motivo: 'recurso', task: 'T2' })]) as unknown as { esperas: unknown[] }).esperas.length, 1);
+  // torta: prazo além de 4 h do evento, ou antes dele, ou motivo fora do conjunto: ignorada, sem AGUARDANDO
+  for (const torta of [espera(160, 160 + 241), espera(160, 150), espera(160, 200, 'banco'), e(160, 'espera.declarada', { motivo: 'recurso', ref: 'x', ate: 'amanhã', renovacao: 0 })]) {
+    const s = proj(P(...IDS), [...ciclo('T1', 1), torta]);
+    assert.equal(Object.hasOwn(s, 'esperas'), false, JSON.stringify(torta.dados));
+    assert.ok(!cru(s).some(ehAguardando));
+  }
+  // relógio ilegível: nenhuma espera (nunca "vigente" por falta de relógio)
+  assert.equal(Object.hasOwn(proj(P(...IDS), itens, { agoraMs: Number.NaN }), 'esperas'), false);
+  // a espera da entrega encerrada não fica no painel
+  const enc = proj(P(...IDS), [...ciclo('T1', 1), espera(160, 200)], { entregue: { id: 'GM-14', versao: null }, proxima: { tipo: 'nenhuma', texto: 'nenhuma próxima anotada', acoes: [] } } as unknown as Partial<Entrada>);
+  assert.equal(Object.hasOwn(enc, 'esperas'), false);
+});
+
+// altura a altura: as linhas novas (PAUSADO, AGUARDANDO) ficam no topo, que o orçamento corta por ordem; tiram lugar do resto só pela prioridade (P1 a P4 do aprendizado da T11)
+const tudoJunto = (comNovas: boolean): EstadoPainel => {
+  const base = [DEC(50, 'seguir com a T3'), e(176, 'loop.parar', { motivo: 'sem_progresso' })];
+  const extra = comNovas ? [espera(160, 200), espera(161, 210, 'dependencia', 'T9 integrar')] : [];
+  const s = roteiro(2, [...base, ...extra], comNovas ? daPausa('dono', 'esperando o CI') : {});
+  return { ...s, atencao: ['task em voo sem agente'] } as EstadoPainel;
+};
+const sobraT18 = (via: Via, s: EstadoPainel): string[] => via.roda(s, via.nome.startsWith('mod') ? 40 : 300);
+const semMais = (l: string): string => l.replace(/ \(\+\d+\)$/, '');
+const novaT18 = (l: string): boolean => ehPausado(l) || ehAguardando(l);
+const somaMais = (xs: string[]): number => maisN(xs).reduce((n, x) => n + Number(/\d+/.exec(x)?.[0] ?? 0), 0);
+/** Linha do topo (prioridade 1): PAROU, itens do DEPENDE e continuações; as linhas novas também. */
+const doTopo = (l: string): boolean => !SEP.test(l) && prioDe(l) === 1;
+/**
+ * As propriedades de UMA altura `n`: `a` = a saída com as linhas novas, `b` = a de sem elas em `n - k` (k = as novas que ficaram). P1 nunca passa de `n`; o PAUSADO fica em toda altura e o AGUARDANDO
+ * a partir de 2; P3a o que NÃO é do topo (cabeçalho, PLANO, agentes, ATENÇÃO, decisão, RECENTE) é igual à saída sem as novas em `n - k`; P3b o topo não ganha linha que a saída sem elas não teria;
+ * P3c o topo que cedeu (o item que não cabe inteiro sai inteiro) cede declarado, no `(+N)`, nunca em silêncio.
+ */
+function propriedadesT18(rotulo: string, n: number, a: string[], semEm: (m: number) => string[]): number {
+  const k = a.filter(novaT18).length;
+  const b = n - k >= 1 ? semEm(n - k) : [];
+  assert.ok(a.length <= n, `${rotulo}: P1 passou do orçamento: ${a.join('|')}`);
+  assert.ok(a.some(ehPausado), `${rotulo}: o PAUSADO fica em toda altura`);
+  if (n >= 2) assert.ok(a.some(ehAguardando), `${rotulo}: o AGUARDANDO fica a partir de 2 linhas`);
+  const fora = (xs: string[]): string[] => xs.filter((x) => !SEP.test(x) && !doTopo(x)).map(semMais).map(norm);
+  assert.deepEqual(fora(a), fora(b), `${rotulo}: P3a só as ${k} linhas novas tiraram lugar do que não é do topo`);
+  const topoA = a.filter((x) => doTopo(x) && !novaT18(x)).map(semMais).map(norm);
+  const topoB = b.filter(doTopo).map(semMais).map(norm);
+  for (const x of topoA) assert.ok(topoB.includes(x), `${rotulo}: P3b o topo ganhou "${x}"`);
+  if (topoB.some((x) => !topoA.includes(x))) assert.ok(somaMais(a) > somaMais(b), `${rotulo}: P3c o topo cedeu em silêncio (+N ${somaMais(a)} ≤ ${somaMais(b)})`);
+  return k;
+}
+
+test('altura-a-altura (REQ-GLB-1): com tudo na tela (PAUSADO, 2 AGUARDANDO, PAROU, DEPENDE, decisão da Sombra, ATENÇÃO, agentes, RECENTE), de 1 linha até sobrar, as linhas novas só tiram lugar pela prioridade e nada some quando há lugar', () => {
+  const com = tudoJunto(true);
+  const sem = tudoJunto(false);
+  let alturas = 0;
+  let comResto = 0;
+  for (const largura of [80, 120]) for (const via of vias(largura)) {
+    const cheio = sobraT18(via, com);
+    const semCheio = sobraT18(via, sem);
+    assert.equal(cheio.filter(novaT18).length, 3, `${via.nome}: premissa: PAUSADO e 2 AGUARDANDO na tela`);
+    assert.ok(cheio.some(ehParou) && temDecisao(cheio) && temAtencao(cheio) && nVivos(cheio) === 2 && cheio.some(ehRecente), `${via.nome}: premissa: o resto está todo na tela: ${cheio.join('|')}`);
+    for (let n = 1; n <= cheio.length + 2; n++) {
+      const a = via.roda(com, n);
+      propriedadesT18(`${via.nome} N=${n}`, n, a, (m) => via.roda(sem, m));
+      // com lugar sobrando nada some: toda linha de sem está em com
+      if (n >= cheio.length) for (const x of semCheio) assert.ok(a.map(semMais).map(norm).includes(norm(semMais(x))), `${via.nome} N=${n}: "${x}" sumiu com lugar de sobra`);
+      if (a.some((x) => !SEP.test(x) && !doTopo(x))) comResto++;
+      alturas++;
+    }
+  }
+  assert.ok(alturas >= 2 * 2 * 15, `premissa: muitas alturas provadas (${alturas})`);
+  assert.ok(comResto >= 2 * 2 * 8, `premissa: em muitas alturas há linha de fora do topo para o P3a provar (${comResto})`);
+});
+
+test('altura-a-altura [mod]: o mesmo em linhasDaFaixa (orçamento de orcamentoDe)', () => {
+  const com = tudoJunto(true);
+  const sem = tudoJunto(false);
+  const cheio = sobraT18(viaMod, com);
+  assert.equal(cheio.filter(novaT18).length, 3, `premissa: ${cheio.join('|')}`);
+  assert.ok(cheio.some(ehParou) && temDecisao(cheio) && temAtencao(cheio) && nVivos(cheio) === 2, `premissa: o resto está todo na tela: ${cheio.join('|')}`);
+  for (let n = 1; n <= cheio.length + 2; n++) propriedadesT18(`mod N=${n}`, n, viaMod.roda(com, n), (m) => viaMod.roda(sem, m));
+});
+
+test('pausado-nao-vira-uma-linha (REQ-GRD-3, REQ-ESP-1): sem entrega em curso, a pausa (até a do orquestrador, que não deixa item no "depende de você") e a espera mantêm o painel inteiro; sem elas é a linha única de antes', () => {
+  const semEntrega = { fatos: fatos({ branch: 'main', plano: null }) } as Partial<Entrada>;
+  const livre = proj(null, [], semEntrega);
+  assert.equal(livre.modo, 'projeto', 'premissa: sem plano nem trilha');
+  assert.notEqual(livre.umaLinha, null, 'premissa: sem nada a dizer, a linha única');
+  for (const [nome, extra] of [['pausa do orquestrador', daPausa('orquestrador', 'x')], ['pausa do dono', daPausa('dono')]] as const) {
+    const s = proj(null, [], { ...semEntrega, ...extra });
+    assert.equal(s.modo, 'projeto', nome);
+    assert.equal(s.umaLinha, null, nome);
+    for (const preset of PRESETS_T18) assert.ok(cru(s, { preset }).some(ehPausado), `${nome} ${preset}: ${cru(s, { preset }).join('|')}`);
+  }
+  // a mesma regra única sobre o estado projetado (painel.mjs usa `umaLinhaDe` sobre ele na entrega publicada)
+  const base = { modo: 'projeto' as const, parar: null, pergunta: null, depende: [], agora: { agentes: [] }, trilha: { ultimaConhecida: null } };
+  assert.notEqual(umaLinhaDe(base, undefined), null);
+  assert.equal(umaLinhaDe({ ...base, pausa: { autor: 'orquestrador', motivo: null, idade: null } }, undefined), null);
+  assert.equal(umaLinhaDe({ ...base, esperas: [{ motivo: 'recurso', ref: 'x', ate: '15:20' }] }, undefined), null);
+  assert.notEqual(umaLinhaDe({ ...base, esperas: [] }, undefined), null, 'sem espera nenhuma, a linha única');
+});
+
+test('fixtures-da-pausa-e-da-espera-espelham-a-projecao: os estados fixos PAUSADO e AGUARDANDO têm as chaves exatas que a projeção real produz, e desenham a linha do mesmo texto', () => {
+  const real = proj(P(...IDS), [...ciclo('T1', 1), espera(160, 200)], daPausa('orquestrador', 'esperando a Sombra')) as unknown as { pausa: object; esperas: object[] };
+  const fixoP = (EXTRAS_T18['pausado-orquestrador'] as unknown as { pausa: object }).pausa;
+  const fixoE = (EXTRAS_T18['aguardando'] as unknown as { esperas: object[] }).esperas;
+  assert.deepEqual(Object.keys(fixoP).sort(), Object.keys(real.pausa).sort());
+  assert.deepEqual(Object.keys(fixoE[0]).sort(), Object.keys(real.esperas[0]).sort());
+  assert.ok(cru(EXTRAS_T18['pausado-orquestrador'], { largura: 100 }).includes('‖ PAUSADO · orquestrador · esperando a Sombra · há 12 min'));
+  assert.ok(cru(EXTRAS_T18['aguardando'], { preset: 'executivo', largura: 100 }).includes('◷ AGUARDANDO · suíte longa · gates (T9) · até 15:30'));
+  assert.ok(!(ESTADOS_T18['pausado'].depende.length === 0), 'o fixo da pausa do dono segue com o item `loop pausado` (a pausa sem autor)');
+});
+
+test('goldens-iguais (REQ-GRD-3, REQ-ESP-1): sem pausa nem espera o estado não leva campo novo e o desenho é o de antes, byte a byte, nas larguras dos goldens e nos 2 presets', () => {
+  const itens = [...EXECUCAO, ...RECENTES.slice(-3), nota(50, 'pendencia', 'renovar o certificado')];
+  const sem = proj(P(...IDS), itens, { agentes: [vivo('T4 implementador'), vivo('T5 revisor')] });
+  assert.equal(Object.hasOwn(sem, 'pausa'), false);
+  assert.equal(Object.hasOwn(sem, 'esperas'), false);
+  // campos vazios explícitos (pausa nula, nenhuma espera) não mudam nada
+  const vazio = { ...sem, pausa: undefined, esperas: [] } as unknown as EstadoPainel;
+  for (const preset of PRESETS_T18) for (const largura of [44, 60, 72, 80, 120]) for (const orcamento of [undefined, 3, 7, 12]) {
+    const o = { preset, largura, ...(orcamento === undefined ? {} : { orcamento }) };
+    assert.deepEqual(cru(vazio, o), cru(sem, o), `${preset} ${largura} ${orcamento}`);
+  }
+  // uma entrega que nunca foi pausada nem esperou: o diário com `loop.pausa` antigo (comando do dono) não vira PAUSADO
+  const antigo = proj(P(...IDS), [...itens, e(60, 'loop.pausa', { estado: 'pausado' }), e(61, 'loop.pausa', { estado: 'retomado' })]);
+  assert.equal(Object.hasOwn(antigo, 'pausa'), false);
+  assert.ok(!cru(antigo).some(novaT18));
+  // os goldens do projeto: o estado fixo `em-voo-7-12` desenha o texto gravado (a leitura do arquivo, não do render)
+  for (const preset of PRESETS_T18) for (const largura of [44, 60, 72, 80]) {
+    const golden = readFileSync(new URL(`./painel-golden/${preset}-${largura}.txt`, import.meta.url), 'utf8');
+    assert.equal(`${paraTexto(renderPainel(ESTADOS_T18['em-voo-7-12'], { preset, tema: 'mono', narracao: true, largura }), 'mono')}\n`, golden, `${preset}-${largura}`);
+  }
 });

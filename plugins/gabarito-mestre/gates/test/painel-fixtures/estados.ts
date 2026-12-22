@@ -5,6 +5,7 @@
  */
 
 import { colunas } from '../../src/painel-largura.ts';
+import type { EstadoComTopo } from '../../src/painel-texto.ts';
 import type { Acao, AgentePainel, CorTema, EstadoPainel, EstadoTask, GlifoTask, MotivoParar, TaskPainel } from '../../src/tipos.ts';
 
 export const NOMES_ESTADOS = [
@@ -190,6 +191,7 @@ export const ESTADOS: Record<NomeEstado, EstadoPainel> = {
 
 export const NOMES_EXTRAS = [
   'sem-mod', 'sem-agente', 'sem-task', 'pct-so-tokens', 'eta-outro-dia', 'no-teto', 'titulos-hostis', 'numeros-corrompidos', 'historico-cheio', 'zeros',
+  'pausado-orquestrador', 'aguardando',
 ] as const;
 export type NomeExtra = (typeof NOMES_EXTRAS)[number];
 
@@ -282,7 +284,28 @@ function zeros(): EstadoPainel {
   return e;
 }
 
+/**
+ * GM-32 T18 (REQ-GRD-3): a pausa do ORQUESTRADOR como `projetarPainel` a produz: `pausa` com quem, motivo e idade, e nenhum item `loop pausado` em "depende de você".
+ * (O fixo `pausado` segue sendo a pausa sem autor, do dono, no formato de antes.)
+ */
+function pausadoOrquestrador(): EstadoPainel {
+  const e: EstadoComTopo = emVoo712();
+  e.pausa = { autor: 'orquestrador', motivo: 'esperando a Sombra', idade: 'há 12 min' };
+  e.parado = true;
+  e.equipe.lider.narrativa = 'pausado, nada novo é despachado';
+  return e;
+}
+
+/** GM-32 T18 (REQ-ESP-1): duas esperas declaradas vigentes, como `projetarPainel` as produz (pelo prazo mais próximo, prazo em hora local). */
+function aguardando(): EstadoPainel {
+  const e: EstadoComTopo = emVoo712();
+  e.esperas = [{ motivo: 'recurso', ref: 'banco:piloto4', ate: '15:20' }, { motivo: 'suite_longa', ref: 'gates', ate: '15:30', task: 'T9' }];
+  return e;
+}
+
 export const EXTRAS: Record<NomeExtra, EstadoPainel> = {
+  'pausado-orquestrador': pausadoOrquestrador(),
+  'aguardando': aguardando(),
   'sem-mod': semMod(),
   'sem-agente': semAgente(),
   'sem-task': semTask(),

@@ -192,6 +192,59 @@ function notificacaoDe(n         )                {
   return null;
 }
 
+// ───────────────────────────── PAUSADO e AGUARDANDO (GM-32 T18: REQ-GRD-3, REQ-ESP-1) ─────────────────────────────
+
+/** `estado.pausa`: quem pausou, o motivo e há quanto tempo; `idade` e `motivo` `null` = a pausa não os diz (arquivo sem eles ou ilegível). */
+                                                                                                            
+/** Um item de `estado.esperas`: a espera declarada que vale agora (`ate` já em hora local). */
+                                                                                         
+/** `estado` com os campos da T18; ausentes, o desenho é o de antes. */
+                                                                                                 
+
+/** Os 4 motivos de `espera.declarada` em palavras (`MOTIVOS_ESPERA`); motivo fora da tabela não se desenha. */
+export const MOTIVO_DA_ESPERA                                   = Object.freeze({ recurso: 'recurso', dependencia: 'dependência', coordenacao: 'coordenação', suite_longa: 'suíte longa' });
+/** Linhas AGUARDANDO no topo; o resto vira uma linha de contagem. */
+export const ESPERAS_NO_TOPO = 3;
+
+/** A pausa do estado, como o render a desenha; o que não é objeto ou não diz o autor certo é do dono. Sem `pausa` ⇒ `null` (o desenho de antes). */
+export function pausaDoEstado(e         )                       {
+  const p = ehObj(e) ? e.pausa : undefined;
+  if (!ehObj(p)) return null;
+  return { autor: p.autor === 'orquestrador' ? 'orquestrador' : 'dono', motivo: txt(p.motivo) ? limpar(p.motivo) : null, idade: txt(p.idade) ? limpar(p.idade) : null };
+}
+
+/** As esperas do estado em ordem, só as que dizem motivo (da tabela), `ref` e hora. */
+export function esperasDoEstado(e         )                   {
+  const xs = ehObj(e) && Array.isArray(e.esperas) ? e.esperas : [];
+  const saida                   = [];
+  for (const x of xs) {
+    if (!ehObj(x) || !txt(x.motivo) || !Object.hasOwn(MOTIVO_DA_ESPERA, x.motivo) || !txt(x.ref) || !txt(x.ate)) continue;
+    saida.push({ motivo: x.motivo, ref: limpar(x.ref), ate: limpar(x.ate), ...(txt(x.task) ? { task: limpar(x.task) } : {}) });
+  }
+  return saida;
+}
+
+/**
+ * A linha PAUSADO: `‖ PAUSADO · <quem> · <motivo> · <há quanto tempo>`; quem = `você` (a pausa do dono, a sem autor e a que não se lê) ou `orquestrador`.
+ * UMA função para o desenho legado (`blocoTopo`) e para o de 5 blocos (`renderBlocos`): `tx` é a limpeza do dado de cada um.
+ */
+export function textoPausa(p               , tx                        = limpar)         {
+  return ['‖ PAUSADO', p.autor === 'orquestrador' ? 'orquestrador' : 'você', ...(p.motivo === null ? [] : [tx(p.motivo)]), ...(p.idade === null ? [] : [tx(p.idade)])].filter((x) => x !== '').join(' · ');
+}
+
+/** A linha AGUARDANDO: `◷ AGUARDANDO · <motivo> · <ref>[ (<task>)] · até <hora>`. */
+export function textoEspera(x                , tx                        = limpar)         {
+  const ref = `${tx(x.ref)}${x.task === undefined ? '' : ` (${tx(x.task)})`}`;
+  return `◷ AGUARDANDO · ${MOTIVO_DA_ESPERA[x.motivo]} · ${ref} · até ${x.ate}`;
+}
+
+/** As linhas de espera que o topo escreve (até `ESPERAS_NO_TOPO`) e a contagem do que passou disso. */
+export function textosDasEsperas(e         , tx                        = limpar)           {
+  const xs = esperasDoEstado(e);
+  const mais = xs.length - ESPERAS_NO_TOPO;
+  return [...xs.slice(0, ESPERAS_NO_TOPO).map((x) => textoEspera(x, tx)), ...(mais > 0 ? [`mais ${mais} ${mais === 1 ? 'espera' : 'esperas'}`] : [])];
+}
+
 const RECUO = 2;
 
 /**
@@ -242,6 +295,9 @@ export function blocoTopo(e              , largura        )          {
   const w = Math.floor(largura);
   const linhas          = [];
   const parar = ehObj(e?.parar) ? (e.parar                                      ) : null;
+  const pausa = pausaDoEstado(e);
+  if (pausa !== null) linhas.push([seg(textoPausa(pausa), 'warning')]);
+  for (const t of textosDasEsperas(e)) linhas.push([seg(t, 'inactive')]);
   if (parar !== null) linhas.push(...blocoParar(parar, e.notificacao, w));
 
   // D-G12 (r.13): o "nada depende de você" do núcleo é a linha de situação, não item (nunca "1 item")

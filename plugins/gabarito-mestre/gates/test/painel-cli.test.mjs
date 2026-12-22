@@ -824,6 +824,86 @@ describe('spec, título, pausa, teto e política', { timeout: 60_000 }, () => {
     assert.ok(!estado(n).estado.depende.some((d) => d.motivo === 'loop pausado'), 'o principal não tem PAUSAR');
   });
 
+  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): o CLI lê `.harness/PAUSAR` com a MESMA leitura da guarda (`lerPausa`, `autorDaPausa`) e o diário com `esperasVigentes`. Mutações: gm32-t18.json
+  const pausarCom = (raiz, conteudo) => {
+    mkdirSync(join(raiz, '.harness'), { recursive: true });
+    writeFileSync(join(raiz, '.harness', 'PAUSAR'), typeof conteudo === 'string' ? conteudo : `${JSON.stringify(conteudo)}\n`);
+  };
+  const HA_10_MIN = '2026-11-09T14:50:00.000Z'; // AGORA = 15:00
+  const doOrq = { autor: 'orquestrador', motivo: 'esperando a Sombra', em: HA_10_MIN };
+  const ehItemPausa = (d) => d.motivo === 'loop pausado';
+
+  test('pausa-do-orquestrador-nao-e-do-dono (pelo CLI): o arquivo do CLI de pausa (autor orquestrador) vira PAUSADO com quem, motivo e idade e não vai a "depende de você"; o do dono, o sem autor, o vazio e o ilegível vão', () => {
+    const o = montar();
+    pausarCom(o.repo, doOrq);
+    const r = estado(o, { fuso: 'UTC' }).estado;
+    assert.deepEqual(r.pausa, { autor: 'orquestrador', motivo: 'esperando a Sombra', idade: 'há 10 min' });
+    assert.equal(r.depende.some(ehItemPausa), false);
+    assert.equal(r.parado, true);
+    for (const preset of ['esquadrao', 'executivo']) {
+      assert.match(paraTexto(renderPainel(r, { preset, tema: 'mono', narracao: true, largura: 100 }), 'mono'), /^‖ PAUSADO · orquestrador · esperando a Sombra · há 10 min$/m, preset);
+    }
+    for (const [nome, conteudo] of [['dono', { ...doOrq, autor: 'dono' }], ['sem autor', { motivo: 'x', em: HA_10_MIN }], ['vazio', ''], ['lixo', '{nao é json'], ['autor torto', { ...doOrq, autor: 'Orquestrador' }], ['sem motivo', { autor: 'orquestrador', em: HA_10_MIN }]]) {
+      const m = montar();
+      pausarCom(m.repo, conteudo);
+      const x = estado(m, { fuso: 'UTC' }).estado;
+      assert.equal(x.pausa.autor, 'dono', nome);
+      assert.equal(x.depende.some(ehItemPausa), true, nome);
+    }
+    // o arquivo vazio: PAUSADO do dono sem motivo e sem idade (nada inventado)
+    const v = montar();
+    pausarCom(v.repo, '');
+    assert.deepEqual(estado(v, { fuso: 'UTC' }).estado.pausa, { autor: 'dono', motivo: null, idade: null });
+    // sem PAUSAR: nenhum campo
+    assert.equal(Object.hasOwn(estado(montar(), { fuso: 'UTC' }).estado, 'pausa'), false);
+  });
+
+  test('pausa-do-orquestrador-nao-e-do-dono (worktree e principal): uma pausa do dono em qualquer das duas raízes faz a pausa ser do dono; as duas do orquestrador, dele (a regra da guarda)', () => {
+    const n = montar();
+    const wt = join(n.base, 'wt');
+    g(n.repo, 'worktree', 'add', '-q', '-b', 'wt/GM-12-9', wt);
+    pausarCom(wt, doOrq);
+    const so = estadoDoPainel(wt, { agoraMs: AGORA, fuso: 'UTC' });
+    assert.equal(so.ok, true, JSON.stringify(so));
+    assert.equal(so.estado.pausa.autor, 'orquestrador', 'só a da worktree, do orquestrador');
+    pausarCom(n.repo, { ...doOrq, autor: 'dono', motivo: 'pausado pelo dono' });
+    const dois = estadoDoPainel(wt, { agoraMs: AGORA, fuso: 'UTC' }).estado;
+    assert.equal(dois.pausa.autor, 'dono', 'o principal é do dono: basta uma');
+    assert.equal(dois.pausa.motivo, 'pausado pelo dono', 'o motivo é o da pausa que decide (a do dono)');
+    assert.equal(dois.depende.some(ehItemPausa), true);
+    const m = montar();
+    const w2 = join(m.base, 'wt2');
+    g(m.repo, 'worktree', 'add', '-q', '-b', 'wt/GM-12-8', w2);
+    pausarCom(w2, doOrq);
+    pausarCom(m.repo, doOrq);
+    assert.equal(estadoDoPainel(w2, { agoraMs: AGORA, fuso: 'UTC' }).estado.pausa.autor, 'orquestrador');
+    // a do dono na worktree e a do orquestrador no principal: do dono, com o motivo da do dono (a ordem das raízes não decide)
+    const k = montar();
+    const w3 = join(k.base, 'wt3');
+    g(k.repo, 'worktree', 'add', '-q', '-b', 'wt/GM-12-7', w3);
+    pausarCom(w3, { autor: 'dono', motivo: 'o dono pausou aqui', em: HA_10_MIN });
+    pausarCom(k.repo, doOrq);
+    const inv = estadoDoPainel(w3, { agoraMs: AGORA, fuso: 'UTC' }).estado;
+    assert.equal(inv.pausa.autor, 'dono');
+    assert.equal(inv.pausa.motivo, 'o dono pausou aqui');
+    assert.equal(inv.depende.some(ehItemPausa), true);
+  });
+
+  test('aguardando-com-prazo (pelo CLI): a espera declarada no diário aparece com motivo, ref e a hora do prazo; vencida some; o PAROU anterior a ela não aparece', () => {
+    const m = montar({ ...comEventos([...INTEGRAR('T1'), PARAR]) });
+    const comParar = estado(m, { fuso: 'UTC' }).estado;
+    assert.notEqual(comParar.parar, null, 'premissa: o PAROU do diário aparece sem a espera');
+    ev(m, 'espera.declarada', { motivo: 'recurso', ref: 'banco:piloto4', ate: '2026-11-09T15:30:00.000Z', renovacao: 0 });
+    const r = estado(m, { fuso: 'UTC' }).estado;
+    assert.deepEqual(r.esperas, [{ motivo: 'recurso', ref: 'banco:piloto4', ate: '15:30' }]);
+    assert.equal(r.parar, null, 'o PAROU é anterior à espera');
+    assert.equal(r.parado, false);
+    assert.match(paraTexto(renderPainel(r, { preset: 'esquadrao', tema: 'mono', narracao: true, largura: 100 }), 'mono'), /^◷ AGUARDANDO · recurso · banco:piloto4 · até 15:30$/m);
+    const depois = estadoDoPainel(m.repo, { agoraMs: Date.UTC(2026, 10, 9, 15, 30, 0), fuso: 'UTC' }).estado;
+    assert.equal(Object.hasOwn(depois, 'esperas'), false, 'o prazo exato já venceu');
+    assert.notEqual(depois.parar, null, 'vencida a espera, o PAROU volta');
+  });
+
   test('atencao-sombra-sem-registro: com `fatos` a ATENÇÃO conta consultas sem decisão (FIEL-10 c), com ou sem teto em origin; `sombra.teto` inválido é ignorado sem aviso (GM-15 T36, emenda 22 l.5)', () => {
     const m = montar({ origem: { sombra: { teto: 3 } } });
     for (let i = 0; i < 4; i++) ev(m, 'sombra.consulta', { pergunta_hash: `${i}`.repeat(64).slice(0, 64), task: 'T1' });
