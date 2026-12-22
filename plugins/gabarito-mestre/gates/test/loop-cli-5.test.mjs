@@ -1667,6 +1667,52 @@ describe('GM-21 T3: plano executável conferido antes do abrir e do proxima (REQ
     assert.equal(a.j.erro, 'plano_nao_executavel', a.out);
     assert.deepEqual(ladoDe(amb), { branches: '', worktrees: [] });
   });
+
+  // GM-32 T12 (REQ-GAT-1, r2 MAJOR): o `abrir` e o `proxima` passam a config do commit ao conferirExecutavel; a regra nova (restauro de banco, gates.banco torto) só vale se o CLI a entrega.
+  const comBanco = (extra, banco = ['src/*.db']) => {
+    const amb = comTask({ arquivos: ['src/a.db'], mutacoes: 'mut.json', ...extra }, { ...CONFIG_PADRAO, gates: { ...CONFIG_PADRAO.gates, banco } });
+    writeFileSync(join(amb.dir, 'mut.json'), JSON.stringify([{ ...MUT[0], arquivo: 'src/a.db' }]));
+    return amb;
+  };
+
+  test('abrir-recusa-mutacao-de-banco-sem-restauro: arquivo de gates.banco (config commitada) sem restauro ⇒ recusa mutacao_sem_restauro, nada criado; o proxima espera com o motivo; com restauro abre', () => {
+    const amb = comBanco({});
+    const r = amb.cli(['abrir', 'T1']);
+    recusou(amb, r, 'T1', 'mutacoes');
+    assert.deepEqual(r.j.problemas.map((p) => p.codigo), ['mutacao_sem_restauro'], r.out);
+    assert.match(r.j.mensagem, /src\/a\.db/);
+    const p = amb.cli(['proxima', '--vivos', '0']);
+    assert.equal(p.rc, 0, p.out + p.err);
+    assert.deepEqual(p.j.acao, { tipo: 'esperar', motivo: 'plano_nao_executavel' });
+    assert.ok(p.j.aviso.some((a) => a.includes('T1') && a.includes('src/a.db') && a.includes('não tem restauro')), JSON.stringify(p.j.aviso));
+    // com o restauro declarado na mutação o mesmo plano abre
+    writeFileSync(join(amb.dir, 'mut.json'), JSON.stringify([{ ...MUT[0], arquivo: 'src/a.db', recurso: 'banco-x', restaurar: 'echo restaurado' }]));
+    const ok = amb.cli(['abrir', 'T1']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+  });
+
+  test('abrir-recusa-gates-banco-torto: gates.banco que não é lista ⇒ recusa gates_banco_torto citando a config; nada criado; o proxima espera', () => {
+    const amb = comBanco({}, 'src/*.db');
+    const r = amb.cli(['abrir', 'T1']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'plano_nao_executavel', r.out);
+    assert.deepEqual(ladoDe(amb), { branches: '', worktrees: [] }, 'nenhuma worktree nem branch');
+    assert.ok(r.j.problemas.some((p) => p.task === null && p.campo === 'gates.banco' && p.codigo === 'gates_banco_torto'), JSON.stringify(r.j.problemas));
+    const p = amb.cli(['proxima', '--vivos', '0']);
+    assert.deepEqual(p.j.acao, { tipo: 'esperar', motivo: 'plano_nao_executavel' });
+    assert.ok(p.j.aviso.some((a) => a.includes('gates.banco')), JSON.stringify(p.j.aviso));
+  });
+
+  test('abrir-recusa-titulo-41-e-recursos-torto: título com 41 colunas e recursos fora da forma ⇒ plano_invalido (a leitura do plano) citando a task; nada criado', () => {
+    for (const [extra, texto] of [[{ titulo: 'x'.repeat(41) }, /`titulo` com 41 colunas, máximo 40/], [{ recursos: ['../x'] }, /task T1: `recursos`/]]) {
+      const amb = comTask(extra);
+      const r = amb.cli(['abrir', 'T1']);
+      assert.equal(r.rc, 1, r.out + r.err);
+      assert.equal(r.j.erro, 'plano_invalido', r.out);
+      assert.match(r.j.mensagem, texto);
+      assert.deepEqual(ladoDe(amb), { branches: '', worktrees: [] }, 'nenhuma worktree nem branch');
+    }
+  });
 });
 
 // GM-21 T5 (REQ-SUI-1, P9): o `loop.mjs integrar` real (sem `opcoes.avaliar` injetado) leva o `teste_afetado` do plano por `suitesDaTask` até o `avaliar`.

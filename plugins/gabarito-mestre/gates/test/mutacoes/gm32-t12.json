@@ -166,5 +166,29 @@
   "para": "return [...problemasDaLista(",
   "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12v_abrir_sem_banco_na_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: [task] });",
+  "para": "cfg: { ...configDoCommit(c.raiz), gates: { suites: configDoCommit(c.raiz).gates?.suites } }, cfgLocal: cfg ?? {}, tasks: [task] });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-mutacao-de-banco test/loop-cli-5.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12w_proxima_sem_banco_na_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: acao.itens",
+  "para": "cfg: { ...configDoCommit(c.raiz), gates: { suites: configDoCommit(c.raiz).gates?.suites } }, cfgLocal: cfg ?? {}, tasks: acao.itens",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-mutacao-de-banco test/loop-cli-5.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12x_abrir_sem_banco_torto_na_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: [task] });",
+  "para": "cfg: { ...configDoCommit(c.raiz), gates: { ...configDoCommit(c.raiz).gates, banco: undefined } }, cfgLocal: cfg ?? {}, tasks: [task] });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-gates-banco-torto test/loop-cli-5.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
