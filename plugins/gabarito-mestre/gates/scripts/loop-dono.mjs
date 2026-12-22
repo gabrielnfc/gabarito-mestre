@@ -22,12 +22,17 @@ const AUXILIARES = ['bg-spare', 'bg-pty-host'];
 const COMM_CORTADO = 15;
 /** O pedaço mínimo do nome do auxiliar que o corte tem de deixar para valer (`bg-pty-`, `bg-spar`): menos que isso casaria nome qualquer. */
 const PEDACO_MINIMO = 7;
-/** O processo é auxiliar do `claude` (não é sessão): o nome inteiro traz o auxiliar, ou o nome tem os 15 caracteres do corte e termina num começo dele. */
+/** A base do nome do binário: `claude` ou a versão (`2.1.352`, o nome do binário em `~/.local/share/claude/versions`). */
+const BASE_RE = /^(?:claude|\d+\.\d+\.\d+)$/;
+/**
+ * O processo é auxiliar do `claude` (não é sessão): o nome inteiro traz o auxiliar, ou o nome tem os 15 caracteres do corte e é exatamente `<base>-` mais o COMEÇO do auxiliar
+ * (`claude-bg-pty-h`, `2.1.352-bg-pty-`), com ao menos `PEDACO_MINIMO` caracteres dele. Um nome que só TERMINA num começo (`claude-xxbg-pty`, `claude-dbg-pty-`) não é auxiliar.
+ */
 export const auxiliarDoClaude = (comm) => {
   const nome = String(comm).split('/').pop() ?? '';
   if (AUXILIARES.some((a) => nome.includes(a))) return true;
   if (nome.length !== COMM_CORTADO) return false;
-  return AUXILIARES.some((a) => { for (let k = a.length - 1; k >= PEDACO_MINIMO; k--) if (nome.endsWith(a.slice(0, k))) return true; return false; });
+  return AUXILIARES.some((a) => { for (let k = a.length - 1; k >= PEDACO_MINIMO; k--) { const i = nome.length - k - 1; if (nome[i] === '-' && BASE_RE.test(nome.slice(0, i)) && nome.endsWith(a.slice(0, k))) return true; } return false; });
 };
 
 /** Os 12 primeiros dígitos do sha256 do caminho real da pasta de config: o que o evento guarda no lugar da conta (nunca o caminho). */
@@ -173,6 +178,9 @@ const noCheckoutDe = (cwd, raiz) => {
 
 function recusa(deps, erro, msg, extra = {}) { return new deps.Falha(erro, `${msg}; nada foi gravado`, extra); }
 
+/** A saída de quem vai esperar a dona: a espera declarada da T17 (`esperar --motivo coordenacao`), com a task como referência. */
+const oferecerEspera = (task) => `; se vai esperar a dona, declare: \`esperar --motivo coordenacao --ref ${task} --ate <HH:MM>\``;
+
 /** A forma de um id de sessão (a do `SESSAO_RE` do CLI): só ela vai a um comando que alguém copia. */
 const SESSAO_DA_DONA_RE = /^[A-Za-z0-9._-]{1,128}$/;
 /** ` (`claude --resume <id>`)` com a sessão da dona, ou vazio quando o id não tem a forma de uma sessão (ausente, torto): nunca texto do diário num comando. */
@@ -180,7 +188,7 @@ export const paraRetomar = (sessao) => (typeof sessao === 'string' && SESSAO_DA_
 
 /** A dona gravada, a leitura dela e as 3 razões de dúvida, em texto, para a recusa `dona_ilegivel`. */
 function recusaDaDona(deps, task, l) {
-  if (l.ilegivel === undefined) return recusa(deps, 'dono_vivo', `a dona de ${task} está viva: espere, sem tocar na task`, { task });
+  if (l.ilegivel === undefined) return recusa(deps, 'dono_vivo', `a dona de ${task} está viva: espere, sem tocar na task${oferecerEspera(task)}`, { task });
   if (l.ilegivel === 'pid_nulo') {
     return recusa(deps, 'dona_ilegivel', `a dona de ${task} foi gravada sem processo legível e conta como viva: só a própria dona a tira daí: volte à sessão dela com \`claude --resume ${SESSAO_DA_DONA_RE.test(String(l.dona?.sessao)) ? l.dona.sessao : '<id da sessão>'}\`; se a sessão acabou e você tem certeza, o dono digita \`/gabarito-mestre:liberar ${task}\` num terminal`, { task });
   }
@@ -228,6 +236,9 @@ export async function assumir(deps, pos, _flags) {
   // outra sessão viva neste checkout (ou sem `cwd` que se leia: não prova ausência)
   const noCheckout = sessoesVivas.filter((s) => !dela(s) && (s.cwd === '' || noCheckoutDe(s.cwd, c.raiz)));
   if (noCheckout.length > 0) throw recusa(deps, 'sessao_viva_no_checkout', `há outra sessão viva neste checkout: feche a outra sessão e repita`, { task });
+  // o `claude agents` que não respondeu não é conta desconhecida: ausente do PATH não se resolve repetindo; lento ou com erro, sim
+  if (lidas.some((x) => !x.ok && x.motivo === 'ausente')) throw recusa(deps, 'claude_ausente', 'o comando `claude` não está no PATH deste processo, e sem ele não se leem as sessões vivas: ponha o `claude` no PATH; repetir o assumir não resolve', { task });
+  if (lidas.some((x) => !x.ok && x.motivo === 'rc')) throw recusa(deps, 'agentes_sem_resposta', 'o `claude agents` não respondeu (passou de 2 s ou saiu com erro) em alguma conta: repita o assumir', { task });
   if (lidas.some((x) => !x.ok || (x.descartadas ?? 0) > 0)) throw naoConsultavel('alguma conta conhecida não deu para consultar (o claude agents falhou ou trouxe entrada ilegível)');
   // sem `dono` no evento não se sabe a conta: processo `claude` vivo que nenhuma conta lida explica é uma sessão que não se vê
   if (l.dona === null) {

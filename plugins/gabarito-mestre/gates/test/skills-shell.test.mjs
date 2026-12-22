@@ -476,7 +476,7 @@ test('skill-loop-resolver-remete-a-fila-e-vaga: o bullet `resolver` cita o arqui
 });
 
 // GM-27 T36 (REQ-DNO-1, REQ-ESP-1): as ações novas do núcleo e as duas esperas novas, e a saída de cada recusa.
-const RECUSAS_DO_ASSUMIR = ['dono_vivo', 'dona_ilegivel', 'sessao_viva_no_checkout', 'conta_nao_consultavel'];
+const RECUSAS_DO_ASSUMIR = ['dono_vivo', 'dona_ilegivel', 'sessao_viva_no_checkout', 'conta_nao_consultavel', 'agentes_sem_resposta', 'claude_ausente'];
 const linhaDo = (t, inicio) => t.split('\n').find((l) => l.startsWith(inicio));
 /** O que saiu da skill para caber nos 20.945 bytes (T36): cada frase está no anexo e não está mais na skill. */
 const FRASES_QUE_SAIRAM = [
@@ -516,8 +516,8 @@ test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o com
   for (const r of RECUSAS_DO_ASSUMIR) assert.ok(ass.includes(`\`${r}\``), `o \`assumir\` da skill não cita a recusa ${r}`);
   assert.match(ass, /nada grava, não repita no mesmo turno/);
   assert.match(ass, /`fila-e-vaga\.md`/);
-  assert.match(ass, /sem ela, espere a dona ou peça ao dono\./);
-  assert.doesNotMatch(ass, /esperar --motivo|coordenacao/, 'a 2.8.0 não tem o comando de declarar espera');
+  // GM-32 T42 (muda asserção): a espera declarada da T17 existe e a skill a oferece
+  assert.match(ass, /sem ela, `esperar --motivo coordenacao` ou peça ao dono\./);
   const anexo = anexoDaSkill();
   const TITULO = '## `assumir` e `continuar`: a saída de cada recusa';
   assert.ok(anexo.includes(TITULO), 'o anexo não tem a seção da saída das recusas');
@@ -529,13 +529,16 @@ test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o com
     dona_ilegivel: /`dona_ilegivel`: .*a solta/,
     sessao_viva_no_checkout: /`sessao_viva_no_checkout`: .*feche a outra sessão/,
     conta_nao_consultavel: /`conta_nao_consultavel`: .*`vaga registrar`/,
+    agentes_sem_resposta: /`agentes_sem_resposta`: .*passou de 2 s ou saiu com erro.*repita o `assumir` depois, sem `vaga registrar`/,
+    claude_ausente: /`claude_ausente`: .*não está no PATH.*repetir não resolve/,
   };
   for (const [r, re] of Object.entries(saidas)) assert.match(sec, re, `o anexo não diz a saída de ${r}`);
   // GM-32 T39 (muda asserção): a saída da dona sem processo agora anuncia o `liberar` do dono (era da 2.8.1) e o `--resume` com o id
   assert.match(sec, /gabarito-mestre:liberar <task>/, 'a saída de dona ilegível anuncia o liberar do dono (GM-32 T39)');
   assert.match(sec, /`dona_ilegivel`[^\n]*\n[^\n]*só ela a tira daí\. Volte à sessão dela \(`claude --resume <id>`: o id vem na recusa e no item `dona_ilegivel` de `fila listar`, que é do dono\), ou peça ao dono\. Se a sessão acabou, só o dono a solta, digitando `\/gabarito-mestre:liberar <task>` num terminal \(nunca em `claude -p`, nunca por você\)/);
-  assert.match(sec, /Sem nenhuma dessas saídas, espere a dona ou peça ao dono: nada se grava para declarar a espera\./);
-  assert.doesNotMatch(sec, /esperar --motivo|coordenacao|--ate/, 'a 2.8.0 não tem o comando de declarar espera');
+  // GM-32 T42 (muda asserção): a espera declarada (T17) é oferecida no `dono_vivo` e no fecho
+  assert.match(sec, /Sem nenhuma dessas saídas, espere a dona ou peça ao dono; a espera se declara com `esperar --motivo coordenacao` \(acima\)\./);
+  assert.match(sec, /`dono_vivo`: [^\n]*esperar --motivo coordenacao --ref <task> --ate <HH:MM>/);
   assert.match(sec, /`assumir` recusado não volta em laço/);
 });
 
@@ -623,7 +626,7 @@ test('anexo-esperas-e-plano: plano_nao_executavel diz qual config vale e a esper
   assert.match(plano, /\(config: a que está no commit, a worktree nasce dele\)/);
   assert.match(plano, /mostre o `aviso` ao dono e pare o turno/);
   assert.doesNotMatch(plano, /corrija o plano ou a config/);
-  assert.match(secaoDasSaidas(), /espere a dona ou peça ao dono: nada se grava para declarar a espera/);
+  assert.match(secaoDasSaidas(), /espere a dona ou peça ao dono; a espera se declara com `esperar --motivo coordenacao`/); // GM-32 T42 (muda asserção)
 });
 
 test('skill-no-limite-de-bytes: a skill segue em 80 linhas e 20.945 bytes com as ações novas, e o texto que saiu dela está no anexo', () => {
@@ -875,6 +878,8 @@ const DA_2_8_1 = [
 const LIBERA_ILEGIVEL = /dona_ilegivel|dona ilegível|sem processo legível/;
 /** GM-32 T39 (muda asserção): o `liberar` de dona ilegível chega na 2.8.1, e só estes 2 textos o anunciam; AGENTS.md, README e reference seguem sem prometê-lo. */
 const DO_LIBERAR_DA_T39 = [join('gabarito-loop', 'fila-e-vaga.md'), join('liberar', 'SKILL.md')];
+/** GM-32 T42 (muda asserção): a espera declarada (T17) chega na 2.8.1 e só a skill do loop e o anexo a oferecem, na recusa `dono_vivo`. */
+const DO_ESPERAR_DA_T42 = [join('gabarito-loop', 'fila-e-vaga.md'), join('gabarito-loop', 'SKILL.md')];
 
 test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, reference e o CHANGELOG [2.8.0] não mandam rodar mutar, mutacoes, esperar nem pausa.mjs pausar, nem anunciam PAUSADO, AGUARDANDO ou o liberar de dona ilegível', () => {
   const raiz = join(PLUGIN, '..', '..');
@@ -882,8 +887,11 @@ test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, refer
   assert.ok(arquivos.some((f) => f.endsWith(join('reference', 'AGENTS.md'))) && arquivos.some((f) => f.endsWith(join('gabarito-loop', 'fila-e-vaga.md'))) && arquivos.some((f) => f.endsWith('README.md')), 'a varredura leva AGENTS.md, o anexo e o README');
   const achados = [];
   for (const f of arquivos) {
+    const daT42 = DO_ESPERAR_DA_T42.some((a) => f.endsWith(a));
     readFileSync(f, 'utf8').split('\n').forEach((linha, i) => {
-      for (const [re, nome] of DA_2_8_1) if (re.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: ${nome}: ${linha.trim().slice(0, 120)}`);
+      // GM-32 T42 (muda asserção): nos 2 textos da skill, só a frase exata `esperar --motivo coordenacao` (com ou sem `--ref <task> --ate <HH:MM>`) sai da varredura: `mutar`, `mutacoes`, `pausa.mjs pausar` e outro `esperar` seguem barrados
+      const lida = daT42 ? linha.replace(/(loop\.mjs"? )?esperar --motivo coordenacao( --ref <task> --ate <HH:MM>)?/g, '') : linha;
+      for (const [re, nome] of DA_2_8_1) if (re.test(lida)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: ${nome}: ${linha.trim().slice(0, 120)}`);
       if (!DO_LIBERAR_DA_T39.some((a) => f.endsWith(a)) && LIBERA_ILEGIVEL.test(linha) && /gabarito-mestre:liberar/.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: liberar de dona ilegível: ${linha.trim().slice(0, 120)}`);
     });
   }

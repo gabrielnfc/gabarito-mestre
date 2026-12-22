@@ -223,7 +223,7 @@ describe('iniciar grava a dona (T8)', () => {
 // GM-27 T33 (REQ-DNO-1, REQ-DNO-2): `assumir`, as recusas da dona e o `proxima` com a situação das donas
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-/** O "claude" falso: lista as sessões de UMA conta (`agents.<k>.json`, `k` = sha256 do CLAUDE_CONFIG_DIR); `modo.<k>` = rc1 | lixo. Registra cada chamada. Nunca abre sessão. */
+/** O "claude" falso: lista as sessões de UMA conta (`agents.<k>.json`, `k` = sha256 do CLAUDE_CONFIG_DIR); `modo.<k>` = rc1 | lixo | lento (passa do prazo de 2 s). Registra cada chamada. Nunca abre sessão. */
 const CLAUDE_FALSO = `#!${process.execPath}
 import { appendFileSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -234,9 +234,11 @@ let modo = 'ok';
 try { modo = readFileSync(dir + '/modo.' + k, 'utf8').trim(); } catch { /* ok */ }
 if (modo === 'rc1') { process.stderr.write('erro\\n'); process.exit(1); }
 if (modo === 'lixo') { process.stdout.write('nao e json'); process.exit(0); }
+if (modo === 'lento') { setTimeout(() => process.exit(0), 30000); } else {
 let lista = '[]';
 try { lista = readFileSync(dir + '/agents.' + k + '.json', 'utf8'); } catch { /* vazia */ }
 process.stdout.write(lista);
+}
 `;
 
 /**
@@ -384,8 +386,23 @@ describe('o ps do teste (T33)', () => {
   });
 
   test('auxiliar-com-comm-cortado: o auxiliar do claude conta também com o comm de 15 caracteres do Linux (claude-bg-pty-host ⇒ claude-bg-pty-h); o que não é auxiliar segue de fora', () => {
-    for (const n of ['claude-bg-spare', 'claude-bg-pty-host', '/x/y/claude-bg-pty-host', 'claude-bg-pty-h', '2.1.352-bg-pty-']) assert.equal(dono.auxiliarDoClaude(n), true, n);
+    for (const n of ['claude-bg-spare', 'claude-bg-pty-host', '/x/y/claude-bg-pty-host', 'claude-bg-pty-h', '2.1.352-bg-pty-', '2.1.352-bg-spar', '/x/2.1.352-bg-pty-']) assert.equal(dono.auxiliarDoClaude(n), true, n);
     for (const n of ['claude', 'claude-r1', '2.1.352', 'claude-bg-pty-x', 'claude-bg-ptyho', 'claude-bg-pty-hx', 'claude-bg-pty-', 'claude-xyz-bg-s', '/x/claude-bg-pty-h/claude']) assert.equal(dono.auxiliarDoClaude(n), false, n);
+  });
+
+  test('auxiliar-so-o-comeco-do-nome: nome de 15 caracteres que só TERMINA num começo do auxiliar não é auxiliar; só o começo exato (claude-bg-pty-h, claude-bg-spare) é', () => {
+    // GM-32 T42 (review ci-linux): `claude-xxbg-pty`, `claude-xbg-spar` e `claude-dbg-pty-` terminam em bg-pty / bg-spar / bg-pty- mas não começam o nome do auxiliar
+    for (const n of ['claude-xxbg-pty', 'claude-xbg-spar', 'claude-dbg-pty-', 'claudebg-pty-ho', 'claude-bg-pty-x', 'claudexbg-pty-h', 'xxxxxxx-bg-pty-']) { assert.equal(n.length, 15, n); assert.equal(dono.auxiliarDoClaude(n), false, n); }
+    for (const n of ['claude-bg-pty-h', 'claude-bg-spare']) assert.equal(dono.auxiliarDoClaude(n), true, n);
+  });
+
+  test('auxiliar-fronteira-de-7-caracteres: o começo do auxiliar com 6 caracteres (2.1.3521-bg-pty) não conta; com 7 (2.1.352-bg-pty-) conta (PEDACO_MINIMO 7)', () => {
+    assert.equal('2.1.3521-bg-pty'.length, 15);
+    assert.equal(dono.auxiliarDoClaude('2.1.3521-bg-pty'), false, '6 caracteres do auxiliar: abaixo do mínimo');
+    assert.equal('2.1.352-bg-pty-'.length, 15);
+    assert.equal(dono.auxiliarDoClaude('2.1.352-bg-pty-'), true, '7 caracteres: no mínimo');
+    assert.equal(dono.auxiliarDoClaude('2.1.3521-bg-spa'), false);
+    assert.equal(dono.auxiliarDoClaude('2.1.352-bg-spar'), true);
   });
 });
 
@@ -899,7 +916,7 @@ describe('assumir (T33)', () => {
     const a = montar({ plano: UMA });
     const B = await semDonoComB(a);
     a.modo(a.conta, 'rc1');
-    await recusado(a, B, 'conta_nao_consultavel', 'rc 1');
+    await recusado(a, B, 'agentes_sem_resposta', 'rc 1'); // GM-32 T42 (muda asserção): o rc ≠ 0 não é conta desconhecida: manda repetir
     a.modo(a.conta, 'lixo');
     await recusado(a, B, 'conta_nao_consultavel', 'lixo');
     a.modo(a.conta, 'ok');
@@ -908,7 +925,7 @@ describe('assumir (T33)', () => {
     a.registrar(conta2);
     a.agentes(a.conta, []);
     a.modo(conta2, 'rc1');
-    await recusado(a, B, 'conta_nao_consultavel', 'outra conta sem leitura');
+    await recusado(a, B, 'agentes_sem_resposta', 'outra conta sem leitura'); // GM-32 T42 (muda asserção)
     a.modo(conta2, 'ok');
     await assumiu(a, B, 'sem_dono'); // controle: com a leitura de volta o assumir não recusa por conta
   });
@@ -921,18 +938,82 @@ describe('assumir (T33)', () => {
     a.agentes(a.conta, [{ name: 'x', cwd: a.amb.dir, state: 'idle', pid: '123' }, { name: 'y', cwd: longe, state: 'idle' }]);
     const r = await recusado(a, B, 'conta_nao_consultavel', 'D1 descartadas > 0');
     assert.match(r.j.mensagem, /`vaga registrar`/);
-    assert.doesNotMatch(r.j.mensagem, /esperar|coordenacao/, 'o esperar --motivo coordenacao só chega na 2.8.1: a recusa não o sugere');
+    assert.doesNotMatch(r.j.mensagem, /esperar|coordenacao/, 'GM-32 T42: conta que nenhuma leitura explica manda registrar a vaga, não esperar');
     // ok: false por `entradas`: toda entrada é ilegível
     a.agentes(a.conta, [{ pid: 'x' }, 7]);
     await recusado(a, B, 'conta_nao_consultavel', 'D1 ok:false por entradas');
     // ok: false por rc
     a.agentes(a.conta, []);
     a.modo(a.conta, 'rc1');
-    await recusado(a, B, 'conta_nao_consultavel', 'D1 ok:false por rc');
+    await recusado(a, B, 'agentes_sem_resposta', 'D1 ok:false por rc'); // GM-32 T42 (muda asserção)
     a.modo(a.conta, 'ok');
     // a lista inteira legível, sem sessão no checkout, deixa assumir (a morte da dona não dependeu de nenhuma leitura de conta)
     a.agentes(a.conta, [VIVA(B.pid, longe)]);
     await assumiu(a, B, 'sem_dono');
+  });
+
+  test('claude-agents-lento-manda-repetir: o `claude agents` acima do prazo (2 s) recusa agentes_sem_resposta, que manda repetir e não manda `vaga registrar`; nada gravado; o controle sem lentidão assume (T42a)', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    a.agentes(a.conta, []);
+    a.modo(a.conta, 'lento');
+    const t0 = Date.now();
+    const r = await recusado(a, B, 'agentes_sem_resposta', 'prazo vencido');
+    assert.ok(Date.now() - t0 < 20000, 'o prazo corta o claude agents: não espera os 30 s dele');
+    assert.match(r.j.mensagem, /repita o assumir/);
+    assert.doesNotMatch(r.j.mensagem, /vaga registrar/, 'a conta é conhecida: registrar vaga não resolve');
+    a.modo(a.conta, 'ok');
+    await assumiu(a, B, 'sem_dono');
+  });
+
+  test('claude-agents-com-erro-manda-repetir: o `claude agents` que sai com rc ≠ 0 recusa agentes_sem_resposta (repita), e a mensagem não cita `vaga registrar`', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    a.modo(a.conta, 'rc1');
+    const r = await recusado(a, B, 'agentes_sem_resposta', 'rc 1');
+    assert.match(r.j.mensagem, /repita o assumir/);
+    assert.doesNotMatch(r.j.mensagem, /vaga registrar|PATH/);
+  });
+
+  test('claude-ausente-do-path: com o PATH sem `claude` (spawn real, ENOENT) o assumir recusa claude_ausente, que não manda repetir; não vira agentes_sem_resposta nem conta_nao_consultavel (T42e)', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    const PATH = `${a.psdir}:/usr/bin:/bin`;
+    assert.equal(PATH.split(':').some((d) => existsSync(join(d, 'claude'))), false, 'o PATH do caso não pode ter nenhum claude');
+    const antes = bytesDoDiario(a.amb);
+    const r = await a.cli(B, ['assumir', 'T1'], 'SB', { PATH });
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'claude_ausente', r.out);
+    assert.match(r.j.mensagem, /não está no PATH/);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.doesNotMatch(r.j.mensagem, /repita o assumir/, 'claude_ausente não manda repetir');
+    assert.match(r.j.mensagem, /repetir o assumir não resolve/);
+    assert.doesNotMatch(r.j.mensagem, /vaga registrar/);
+    assert.deepEqual(bytesDoDiario(a.amb), antes, 'nada gravado');
+  });
+
+  test('conta-desconhecida-segue-conta-nao-consultavel: a conta da dona fora das conhecidas e a saída que não é lista seguem conta_nao_consultavel com `vaga registrar`, nunca agentes_sem_resposta nem claude_ausente', async () => {
+    const a = montar({ plano: UMA });
+    const B = await semDonoComB(a);
+    a.modo(a.conta, 'lixo');
+    const r = await recusado(a, B, 'conta_nao_consultavel', 'saída que não é lista');
+    assert.match(r.j.mensagem, /`vaga registrar`/);
+  });
+
+  test('dono-vivo-oferece-a-espera: a recusa dono_vivo (dona viva) oferece `esperar --motivo coordenacao --ref <task> --ate`, e o comando oferecido existe e declara a espera (T42d)', async () => {
+    const a = montar({ plano: UMA });
+    const A = a.pai('claude-a');
+    const B = a.pai('claude-b');
+    await iniciarComo(a, A, 'SA');
+    const antes = bytesDoDiario(a.amb);
+    const r = await a.cli(B, ['assumir', 'T1'], 'SB');
+    assert.equal(r.rc, 1, r.out);
+    assert.equal(r.j.erro, 'dono_vivo', r.out);
+    assert.match(r.j.mensagem, /esperar --motivo coordenacao --ref T1 --ate <HH:MM>/);
+    assert.deepEqual(bytesDoDiario(a.amb), antes, 'a recusa não grava');
+    // o comando oferecido existe: a mesma sessão que recusou declara a espera pela forma da mensagem
+    const e = await a.cli(B, ['esperar', '--motivo', 'coordenacao', '--ref', 'T1', '--ate', new Date(Date.now() + 3600000).toISOString()], 'SB');
+    assert.equal(e.rc, 0, e.out + e.err);
   });
 
   test('decisao-2-ilegiveis-recusa: registro de vaga torto ou pasta de estado que não se lista recusa conta_nao_consultavel; pasta que não existe (ENOENT) não recusa', async () => {
