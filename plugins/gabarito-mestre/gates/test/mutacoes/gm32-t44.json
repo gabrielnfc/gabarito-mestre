@@ -270,5 +270,13 @@
   "para": "if (k === 0 || dentro === 0 || dentro >= item.length - 1) return;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=altura-a-altura test/painel-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44q_parada_na_tela_devolve_linhas_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (orc !== undefined && !itensTopo.some((x) => x.tipo === 'parou')) {",
+  "para": "if (orc !== undefined) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=topo-item-inteiro test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
