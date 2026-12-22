@@ -8,6 +8,8 @@ import { mkdtempSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { stopPodeBloquear, chaveDaAcao } from '../dist/stop.js';
+import { comFila } from '../dist/fila.js';
+import { comFilaDoStop } from '../scripts/stop-loop.mjs';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
 import { APROVA_E, CAPACIDADE_PADRAO, CONFIG_PADRAO, IMPL_E, INTEGRA_E, REPROVA_E, SCRIPT as LOOP, ambiente, comOrigin, escreve, grava, gravarBase, gravarContexto, planoDe, relogioDe } from './_loop-cli-helpers.mjs';
 
@@ -497,6 +499,18 @@ test('stop-depois-do-parar-fala-so-do-item-novo-entre-dois (backlog X4, GM-32 T1
   assert.doesNotMatch(s.j.reason, /loop:1\b/, 'a dúvida de antes do parar não volta no texto do Stop');
   // 3+ voltas sobre o mesmo diário: o Stop não passa a cobrar a velha
   for (let i = 0; i < 3; i++) assert.doesNotMatch(stopDe(amb).out, /loop:1\b/);
+});
+
+test('stop-passa-a-suspensao-ao-comFila (backlog M2, GM-32 T17): o Stop põe a fila na ação pela MESMA `comFila` e com o `suspender` da fila: suspensa, o implementador sai do despacho em `junto` (sem ele, null); não suspensa, fica', () => {
+  const item = { id: 'loop:1', tipo: 'duvida', responsavel: 'orquestrador', etapa: 'perguntar', tasks: ['T3'], aguardando: false };
+  const misto = { tipo: 'despachar', itens: [{ task: 'T1', papel: 'implementador' }, { task: 'T2', papel: 'revisor' }] };
+  const soImpl = { tipo: 'despachar', itens: [{ task: 'T1', papel: 'implementador' }] };
+  const suspensa = comFilaDoStop(comFila, misto, { itens: [item], suspender: true });
+  assert.deepEqual([suspensa.tipo, suspensa.junto.itens.map((i) => i.papel)], ['resolver', ['revisor']], JSON.stringify(suspensa));
+  assert.equal(comFilaDoStop(comFila, soImpl, { itens: [item], suspender: true }).junto, null, 'só implementador e suspensa: nada junto');
+  const livre = comFilaDoStop(comFila, misto, { itens: [item], suspender: false });
+  assert.deepEqual(livre.junto.itens.map((i) => i.papel), ['implementador', 'revisor']);
+  assert.deepEqual(comFilaDoStop(comFila, misto, { itens: [], suspender: true }), misto, 'sem item a base segue inteira');
 });
 
 test('stop-suspensao-nao-pede-o-implementador (backlog M2, GM-32 T17): item visto em turno anterior sem tratamento e task livre: o proxima suspende o implementador e o block do Stop pede só os itens, nunca o despacho', () => {

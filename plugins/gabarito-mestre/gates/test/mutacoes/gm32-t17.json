@@ -240,14 +240,6 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T17ze_encerrar_sem_espera_grava",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
-  "de": "if (!vale(deps.lerDiarioEstrito(c.dirEntrega))) throw semEspera();",
-  "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-sem-espera-recusa test/loop-espera.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
   "nome": "T17zf_task_fora_do_plano_aceita",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
   "de": "if (!(plano?.tasks ?? []).some((t) => t.id === task)) throw",
@@ -274,9 +266,9 @@
  {
   "nome": "M2_stop_ignora_a_suspensao_das_tasks_novas",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "acao = dfila.mod.comFila(acao, fila.itens, fila.suspender);",
-  "para": "acao = dfila.mod.comFila(acao, fila.itens, false);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=stop-suspensao-nao-pede-o-implementador test/stop-fila.test.mjs",
+  "de": "return comFila(acao, fila.itens, fila.suspender);",
+  "para": "return comFila(acao, fila.itens, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=stop-passa-a-suspensao-ao-comFila test/stop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

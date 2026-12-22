@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { Falha } from '../scripts/loop.mjs';
 import * as espera from '../scripts/loop-espera.mjs';
 import { esperasVigentes } from '../dist/loop.js';
-import { CAPACIDADE_PADRAO, CONFIG_PADRAO, SCRIPT as LOOP, ambiente, bytesDoDiario, escreve, planoDe } from './_loop-cli-helpers.mjs';
+import { CAPACIDADE_PADRAO, CONFIG_PADRAO, ambiente, bytesDoDiario, escreve, planoDe } from './_loop-cli-helpers.mjs';
 
 const STOP = join(new URL('..', import.meta.url).pathname, 'scripts', 'stop-loop.mjs');
 const SOMBRA = join(new URL('..', import.meta.url).pathname, 'scripts', 'sombra.mjs');
@@ -294,7 +294,7 @@ describe('a conta do motivo e a Sombra', () => {
     assert.equal(ultima.renovacao, 2, 'o contrato da T4 segue de 0 a 2');
     assert.equal(ultima.decisao, p.hash);
     assert.equal(ultima.ref, 'd');
-    assert.equal(r.j.renovacao, 2);
+    assert.deepEqual([r.j.renovacao, r.j.decisao, r.j.evento.decisao], [2, p.hash, p.hash]);
     assert.equal(declaradas(amb).length, 4);
     // a decisão liberou UMA: a seguinte recusa de novo (a 4ª gravada tem `renovacao: 2`, mas a conta é de 4 declarações), com a pergunta da conta nova
     const de_novo = declarar(amb, 'coordenacao', { ref: 'e' });
@@ -690,6 +690,13 @@ describe('o diário e o CLI', () => {
     const b = declarar(amb, 'suite_longa', { ref: 'ci', task: 'T1' });
     assert.equal(a.rc + b.rc, 0);
     const [x, y] = amb.eventos().filter((e) => e.tipo === 'espera.declarada');
+    // a saída do comando diz o que gravou, campo a campo
+    assert.deepEqual([a.j.evento.tipo, a.j.evento.motivo, a.j.motivo, a.j.ref, a.j.ate, a.j.renovacao, a.j.entrega, 'task' in a.j, 'decisao' in a.j], ['espera.declarada', 'recurso', 'recurso', 'banco', x.dados.ate, 0, 'GM-10', false, false]);
+    assert.deepEqual([b.j.task, b.j.evento.task, b.j.ref, b.j.ate], ['T1', 'T1', 'ci', y.dados.ate]);
+    const e = encerrar(amb, 'recurso');
+    assert.deepEqual([e.rc, e.j.evento.tipo, e.j.motivo, e.j.entrega, 'task' in e.j], [0, 'espera.encerrada', 'recurso', 'GM-10', false]);
+    const et = encerrar(amb, 'suite_longa', 'T1');
+    assert.deepEqual([et.j.task, et.j.evento.task, et.j.motivo], ['T1', 'T1', 'suite_longa']);
     assert.deepEqual(Object.keys(x.dados).sort(), ['ate', 'motivo', 'ref', 'renovacao']);
     assert.deepEqual(Object.keys(y.dados).sort(), ['ate', 'motivo', 'ref', 'renovacao', 'task']);
     assert.deepEqual([x.dados.motivo, x.dados.ref, x.dados.renovacao, x.agente], ['recurso', 'banco', 0, 'orquestrador']);
@@ -713,4 +720,3 @@ test('loop-espera-chaves-de-deps: o corpo só usa as chaves de `deps` que o desp
   for (const k of usadas) assert.ok(['Falha', 'flags', 'env', 'agora'].includes(k), `chave de deps fora das 12: ${k}`);
 });
 
-void LOOP;

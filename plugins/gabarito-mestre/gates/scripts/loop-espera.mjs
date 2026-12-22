@@ -174,7 +174,7 @@ async function encerrar(deps, flags) {
   const plano = deps.carregarPlano(c);
   const vale = (eventos) => esperasVigentes(eventos, agoraISO(deps)).some((e) => e.motivo === motivo && e.task === task);
   const semEspera = () => recusa(Falha, 'sem_espera_vigente', `não há espera vigente do motivo ${motivo}${task === undefined ? ' na entrega' : ` na task ${task}`}: nada a encerrar`, { motivo, ...(task === undefined ? {} : { task }) });
-  if (!vale(deps.lerDiarioEstrito(c.dirEntrega))) throw semEspera();
+  // a conferência é uma só, DENTRO do `gravar`, sobre o diário que ele leu (estrito) e antes de gravar: uma 1ª leitura aqui seria redundante (mutação provada viva)
   const evento = deps.gravar(c, plano, 'espera.encerrada', dados, (_candidato, lidos) => { if (!vale(lidos)) throw semEspera(); });
   return { evento, entrega: c.entrega, ...dados };
 }
