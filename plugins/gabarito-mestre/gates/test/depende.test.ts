@@ -862,3 +862,69 @@ test('depende-emenda-task-rotulo: redação da Sombra rejeitada em âncora de ta
   const doReq = expandir([{ t: 'emenda.proposta', s: 'emendas', d: { ...semTask, req: 'REQ-DEP-1' } }, { t: 'emenda.rejeitada', s: 'sessao-j', d: { proposta_seq: 1, origem: 'sombra' } }]);
   assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, doReq, CFG_LIGADA)), ['decidir a redação da Sombra rejeitada (emenda 1, REQ-DEP-1): a Sombra não repropõe nessa âncora']);
 });
+
+// ── GM-32 T44 (REQ-DNO-1): o item da dona ilegível no lote do dono (o painel), a MESMA regra do item da fila ──────────────────────────────────
+// Mutações: gm32-t44.json (T44a o painel não passa a sessão · T44b o lote ignora a sessão · …)
+import { filaDe } from '../src/fila.ts';
+
+const DONA_SEM_PROCESSO = { sessao: 'SX', pid: null, inicio: null, config: 'a'.repeat(12) };
+const comDonaIlegivel = (dono: Record<string, unknown> = DONA_SEM_PROCESSO): C[] => [{ t: 'task.iniciada', d: { task: 'T1', papel: 'implementador', dono } }];
+const TEXTO_DA_DONA = 'T1: não dá para ler se a sessão que a iniciou ainda existe';
+const daDona = (xs: ItemDepende[]): ItemDepende[] => xs.filter((i) => i.motivo === TEXTO_DA_DONA);
+
+test('item-nao-aparece-para-a-dona (lote): a sessão da dona não o vê; outra sessão e a sem sessão conhecida o veem', () => {
+  const evs = expandir(comDonaIlegivel());
+  assert.equal(daDona(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: 'SX' })).length, 0, 'a dona');
+  assert.equal(daDona(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: 'S2' })).length, 1, 'outra sessão');
+  assert.equal(daDona(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: null })).length, 1, 'sem sessão conhecida');
+  // sessão fora da forma não é a da dona: mostra (nunca esconde por engano)
+  assert.equal(daDona(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: 42 as unknown as string })).length, 1, 'sessão torta');
+});
+
+test('painel-sem-sessao-mostra-o-item (lote): sessão `null` (o painel não a conhece) mostra; `sessao` ausente na config (o `proxima`, que tem a fila) não soma o item ao lote', () => {
+  const evs = expandir(comDonaIlegivel());
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: null })), [TEXTO_DA_DONA, 'no fim da entrega: levar next para main']);
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, evs, CFG_DESLIGADA)), ['no fim da entrega: levar next para main'], 'sem `sessao` o lote é o de antes');
+});
+
+test('item-igual-na-fila-e-no-painel (P9, lote): o texto é o do item da fila e o botão é o `liberar` da opção 2 dela; sem termo técnico; id inseguro não leva botão', () => {
+  const evs = expandir(comDonaIlegivel());
+  const [daFila] = filaDe(PLANO_LOTE, evs, { liberaTeto: false, julgaEmendas: false, vivos: 0, sessao: 'S2' }).filter((i) => i.tipo === 'dona_ilegivel');
+  const [painel] = daDona(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: 'S2' }));
+  assert.equal(painel.motivo, daFila.texto);
+  assert.equal(painel.nivel, 'dono');
+  assert.deepEqual(painel.acoes, [{ rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' }]);
+  assert.ok(daFila.opcoes?.[1].includes(painel.acoes[0].comando as string), 'o comando é o da 2ª opção da fila');
+  assert.doesNotMatch(painel.motivo, REGEX_TECNICA);
+  assert.doesNotMatch(painel.acoes[0].rotulo, REGEX_TECNICA);
+  // id fora de `TASK_SEGURA` (espaço, mais de 16 caracteres): o item vem sem botão, nunca com o comando montado
+  const longa = 'T-com-um-id-muito-comprido';
+  const plano: Plano = { entrega: 'GM-14', tasks: [{ id: longa, deps: [], arquivos: ['a'] }] };
+  const [semBotao] = loteDoDono(plano, expandir([{ t: 'task.iniciada', d: { task: longa, papel: 'implementador', dono: DONA_SEM_PROCESSO } }]), { ...CFG_DESLIGADA, sessao: 'S2' });
+  assert.equal(semBotao.motivo, `${longa}: não dá para ler se a sessão que a iniciou ainda existe`);
+  assert.deepEqual(semBotao.acoes, []);
+});
+
+test('item-so-com-pid-nulo e em voo (lote): dona com processo gravado, task fora de voo e task que não é do plano não geram o item; some quando a dona retoma', () => {
+  const sessao = { ...CFG_DESLIGADA, sessao: 'S2' };
+  assert.equal(daDona(loteDoDono(PLANO_LOTE, expandir(comDonaIlegivel({ ...DONA_SEM_PROCESSO, pid: 123, inicio: 'x' })), sessao)).length, 0, 'pid gravado');
+  assert.equal(daDona(loteDoDono(PLANO_LOTE, expandir([...comDonaIlegivel(), { t: 'task.reaberta', d: { task: 'T1', origem: 'retomada' } }]), sessao)).length, 0, 'a dona retomou: pendente');
+  const fora: C = { t: 'task.iniciada', d: { task: 'T9', papel: 'implementador', dono: DONA_SEM_PROCESSO } };
+  assert.equal(motivos(loteDoDono(PLANO_LOTE, expandir([fora]), sessao)).some((m) => m.startsWith('T9')), false, 'T9 não é do plano');
+});
+
+test('item-uma-por-task (lote): duas tasks em voo com a dona ilegível dão 2 itens, na ordem do plano', () => {
+  const evs = expandir([...comDonaIlegivel(), { t: 'task.iniciada', d: { task: 'T3', papel: 'implementador', dono: DONA_SEM_PROCESSO } }]);
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: 'S2' })).filter((m) => /não dá para ler/.test(m)), [TEXTO_DA_DONA, TEXTO_DA_DONA.replace('T1', 'T3')]);
+});
+
+test('ordem-do-item-no-lote: depois do teto e da emenda, antes do plugin atrás e do `next ⇒ main` do fim; o resto do lote segue igual com e sem o item', () => {
+  const resto = [...noTeto('T2'), emendaProposta(), evNovo()];
+  const com = loteDoDono(PLANO_LOTE, expandir([...comDonaIlegivel(), ...resto]), { ...CFG_DESLIGADA, sessao: 'S2' });
+  assert.deepEqual(motivos(com), [
+    'decidir a T2: chegou ao limite de revisões', 'decidir a emenda 1', TEXTO_DA_DONA, 'atualizar o plugin: o diário tem evento de uma versão mais nova', 'no fim da entrega: levar next para main',
+  ]);
+  // o lote sem o item (a dona olhando) é o da base: só o item sai
+  const sem = loteDoDono(PLANO_LOTE, expandir([...comDonaIlegivel(), ...resto]), { ...CFG_DESLIGADA, sessao: 'SX' });
+  assert.deepEqual(sem, com.filter((i) => i.motivo !== TEXTO_DA_DONA));
+});

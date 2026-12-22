@@ -935,12 +935,14 @@ export function estadoDoPainel(cwd, opts = {}) {
     const medicaoPouso = raiz === null || sessaoPouso === null ? undefined : medicaoDoPainel(raiz, sessaoPouso, x.x, eventos, agoraMs);
     const baseAlta = raiz === null || sessaoPouso === null ? null : baseAltaDoPainel(raiz, sessaoPouso, x.x, agoraMs);
     // GM-31 T11 (REQ-FIL-1): a fila do orquestrador é a MESMA conta do `proxima` e do Stop (`filaDaRaiz`, que só lê). Falhou ⇒ aviso e painel sem a linha, nunca "fila vazia".
-    const configLote = configDoLote(origin, config);
+    // GM-32 T44 (REQ-DNO-1): a sessão que o painel conhece (`--sessao`, senão o `session_id` do mod) vai à fila (`c.sessaoDoContexto`, a leitura de `fila listar`) e ao lote do dono (`configLote.sessao`):
+    // o item da dona ilegível não aparece para a própria dona e aparece para outra sessão e para o painel que não conhece a sua (`null`). O painel não lê o ambiente.
+    const configLote = { ...configDoLote(origin, config), sessao: sessaoPouso };
     let fila;
     if (c !== null && eventos !== null) {
       try {
         const vivos = agentes === null ? 0 : agentes.filter((a) => a.status === 'desconhecido' || STATUS_VIVO.has(a.status)).length;
-        fila = filaDaRaiz({ c, plano: descartado ? planoDoDiario : plano, eventos, cfgLote: configLote, vivos }).itens;
+        fila = filaDaRaiz({ c: { ...c, sessaoDoContexto: sessaoPouso ?? undefined }, plano: descartado ? planoDoDiario : plano, eventos, cfgLote: configLote, vivos }).itens;
       } catch (e) {
         avisos.push(`fila do orquestrador não lida: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`);
       }

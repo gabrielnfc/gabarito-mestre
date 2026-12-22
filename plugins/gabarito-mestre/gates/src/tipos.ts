@@ -320,7 +320,11 @@ export type EntradaPainel = {
 /** Botão do painel: `comando` null quando a ação é uma instrução ao dono, sem comando que a execute. (Não confundir com `AcaoFerramenta`.) */
 export type Acao = { rotulo: string; comando: string | null };
 /** GM-15 T13 (REQ-AUT-1): o que o lote do dono lê da config (Sombra de origin/HEAD; entrega de `lerConfigEntrega`). */
-export type ConfigLote = { liberaTeto: boolean; julgaEmendas: boolean; autonomiaEntrega: boolean; base: string; versaoPlugin?: string };
+/**
+ * GM-32 T44 (REQ-DNO-1): `sessao` = a conversa de quem olha o lote. `undefined` (o `proxima`, que já tem o item na fila) = o lote não soma o item da dona ilegível; `null` = o painel
+ * sem sessão conhecida: mostra; uma sessão = mostra, menos para a própria dona (o `liberar` que o item oferece poria 2 implementadores na mesma worktree).
+ */
+export type ConfigLote = { liberaTeto: boolean; julgaEmendas: boolean; autonomiaEntrega: boolean; base: string; versaoPlugin?: string; sessao?: string | null };
 export type ItemDepende = { nivel: 'parar' | 'dono'; motivo: string; acoes: Acao[] };
 export type GlifoTask = '✓' | '●' | '◐' | '○' | '✗';
 export type TaskPainel = { id: string; titulo?: string; estado: EstadoTask; glifo: GlifoTask; nome?: string; papel?: Papel; modelo?: string; desdeS?: number; deps: string[] };

@@ -1,0 +1,106 @@
+[
+ {
+  "nome": "T44a_painel_nao_passa_a_sessao_a_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "fila = filaDaRaiz({ c: { ...c, sessaoDoContexto: sessaoPouso ?? undefined }, plano",
+  "para": "fila = filaDaRaiz({ c, plano",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-nao-aparece-para-a-dona test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44a2_painel_nao_passa_a_sessao_ao_lote",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "const configLote = { ...configDoLote(origin, config), sessao: sessaoPouso };",
+  "para": "const configLote = configDoLote(origin, config);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=painel-sem-sessao-mostra-o-item test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44a3_painel_passa_sessao_nula_ao_lote",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "const configLote = { ...configDoLote(origin, config), sessao: sessaoPouso };",
+  "para": "const configLote = { ...configDoLote(origin, config), sessao: null };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-nao-aparece-para-a-dona test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44a4_painel_ignora_o_session_id_do_mod",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "const sessaoPouso = opts.sessao ?? sessaoMod;",
+  "para": "const sessaoPouso = opts.sessao ?? null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-nao-aparece-para-a-dona test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44b_lote_ignora_a_sessao_no_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/depende.js",
+  "de": "donaIlegivelDa(evs, id, sessaoDoLote) !== null",
+  "para": "donaIlegivelDa(evs, id, null) !== null",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-nao-aparece-para-a-dona test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44b2_lote_ignora_a_sessao_no_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/depende.ts",
+  "de": "donaIlegivelDa(evs, id, sessaoDoLote) !== null",
+  "para": "donaIlegivelDa(evs, id, null) !== null",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-nao-aparece-para-a-dona test/depende.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44c_lote_sem_sessao_soma_o_item_no_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/depende.ts",
+  "de": "const sessaoDoLote = c.sessao === undefined ? undefined :",
+  "para": "const sessaoDoLote = c.sessao === undefined ? null :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=painel-sem-sessao-mostra-o-item test/depende.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44c2_proxima_soma_o_item_ao_lote_no_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/depende.js",
+  "de": "const sessaoDoLote = c.sessao === undefined ? undefined :",
+  "para": "const sessaoDoLote = c.sessao === undefined ? null :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-do-proxima-sem-o-item test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44d_botao_para_id_inseguro",
+  "arquivo": "plugins/gabarito-mestre/gates/src/depende.ts",
+  "de": "TASK_SEGURA.test(id) ? [{ rotulo: `liberar a",
+  "para": "true ? [{ rotulo: `liberar a",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-igual-na-fila-e-no-painel test/depende.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44e_item_para_toda_task_no_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/depende.ts",
+  "de": "tasks.filter((id) => donaIlegivelDa(evs, id, sessaoDoLote) !== null)",
+  "para": "tasks.filter((id) => sessaoDoLote !== 'nunca')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-so-com-pid-nulo test/depende.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44e2_item_para_toda_task_no_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/depende.js",
+  "de": "tasks.filter((id) => donaIlegivelDa(evs, id, sessaoDoLote) !== null)",
+  "para": "tasks.filter((id) => sessaoDoLote !== 'nunca')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-igual-na-fila-e-no-painel test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44f_botao_com_rotulo_longo_parte_o_item_em_2_linhas",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/depende.js",
+  "de": "{ rotulo: `liberar a ${id}`, comando",
+  "para": "{ rotulo: `a sessão acabou e você tem certeza: liberar a ${id}`, comando",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=altura-a-altura test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44g_item_do_lote_depois_do_lembrete_da_virada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/depende.ts",
+  "de": "return [...teto, ...emendas, ...donasIlegiveis, ...redacoes, ...versao, ...main];",
+  "para": "return [...teto, ...emendas, ...redacoes, ...versao, ...main, ...donasIlegiveis];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=ordem-do-item-no-lote test/depende.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

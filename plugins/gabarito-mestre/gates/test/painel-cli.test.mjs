@@ -2175,3 +2175,147 @@ describe('T35: a dona de cada task em voo no painel (pelo estadoDoPainel real)',
     assert.ok(aviso(r, /^dona da task: a tabela de processos não pôde ser lida/), JSON.stringify(r.avisos));
   });
 });
+
+// ─── GM-32 T44 (REQ-DNO-1): o item da dona ilegível no painel, pelo adaptador real (`estadoDoPainel`, `painel.mjs`) e por `fila listar` ───
+// Mutações: gm32-t44.json (T44a o painel não passa a sessão à fila e ao lote · T44b o lote ignora a sessão)
+describe('T44: a dona ilegível no painel e em fila listar', () => {
+  const DONA = { sessao: 'sA', pid: null, inicio: null, config: '0123456789ab' };
+  const TEXTO = 'T1: não dá para ler se a sessão que a iniciou ainda existe';
+  const comDona = (extra = [], plano = {}) => montar({ plano, ...comEventos([['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }], ...extra]) });
+  const doItem = (r) => r.estado.depende.filter((i) => i.motivo === TEXTO);
+  const texto = (m, args = [], io = {}) => { const s = []; assert.equal(main(['texto', ...args], m.repo, IO({ saida: (t) => s.push(t), ...io })), 0); return s.join(''); };
+  const filaListar = (m, ...args) => {
+    const env = { ...process.env, CLAUDE_CODE_SESSION_ID: undefined };
+    const r = spawnSync(process.execPath, [LOOP, 'fila', 'listar', ...args], { cwd: m.repo, encoding: 'utf8', env, timeout: 60_000 });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(r.stdout.trim().split('\n').pop());
+  };
+  const daDona = (lista) => lista.filter((i) => i.tipo === 'dona_ilegivel');
+
+  test('item-nao-aparece-para-a-dona: --sessao da dona, ou o session_id do mod dela, não o vê; outra sessão o vê; o mesmo em fila listar', () => {
+    const m = comDona();
+    // a dona: nem no depende, nem na fila, nem no texto
+    for (const via of [{ sessao: 'sA' }, { agentes: { session_id: 'sA', sessao: {}, agentes: [] } }]) {
+      const r = estado(m, via);
+      assert.equal(doItem(r).length, 0, JSON.stringify(via));
+      assert.equal(Object.hasOwn(r.estado, 'fila'), false, 'a fila do painel da dona não tem o item');
+    }
+    assert.doesNotMatch(texto(m, ['--sessao', 'sA']), /não dá para ler/);
+    assert.equal(daDona(filaListar(m, '--sessao', 'sA').itens).length, 0, 'fila listar da dona');
+    // outra sessão: vê, nos 2 lugares
+    const outra = estado(m, { sessao: 'sB' });
+    assert.equal(doItem(outra).length, 1);
+    assert.deepEqual(outra.estado.fila, { orquestrador: 0, dono: 2 }); // a spec ainda sem aprovação (item do fixture) e o item da dona
+    assert.equal(daDona(filaListar(m, '--sessao', 'sB').itens).length, 1, 'fila listar de outra sessão');
+    assert.equal(doItem(estado(m, { agentes: { session_id: 'sB', sessao: {}, agentes: [] } })).length, 1, 'session_id do mod de outra sessão');
+  });
+
+  test('painel-sem-sessao-mostra-o-item: sem --sessao nem session_id do mod o painel o mostra, no estado e no texto; o ambiente não vale de sessão (o painel não o lê)', () => {
+    const m = comDona();
+    const sem = estado(m);
+    assert.equal(doItem(sem).length, 1);
+    assert.deepEqual(sem.estado.fila, { orquestrador: 0, dono: 2 }); // a spec ainda sem aprovação e o item da dona
+    assert.match(texto(m), /^ {2}T1: não dá para ler se a sessão que a iniciou ainda existe/m);
+    assert.match(texto(m), /^fila do orquestrador: 0 · só você decide: 2$/m);
+    // pelo CLI real, com o ambiente da dona: o painel não lê o ambiente, e `--sessao` é o que o diz
+    const viaCli = cli(m, ['estado'], { env: { CLAUDE_CODE_SESSION_ID: 'sA' } });
+    assert.equal(viaCli.rc, 0, viaCli.stderr);
+    assert.equal(doItem(viaCli.json).length, 1, 'sem --sessao, com o ambiente da dona');
+    assert.equal(doItem(cli(m, ['estado', '--sessao', 'sA']).json).length, 0, 'pelo CLI real, --sessao da dona');
+    assert.equal(doItem(cli(m, ['estado', '--sessao', 'sB']).json).length, 1, 'pelo CLI real, --sessao de outra');
+  });
+
+  test('item-igual-na-fila-e-no-painel (P9): o texto e as 2 opções do painel são os do item de `fila listar` (a mesma sessão), o comando é o da opção 2 e some junto quando a dona retoma', () => {
+    const m = comDona();
+    const [daFila] = daDona(filaListar(m, '--sessao', 'sB').itens);
+    const [noPainel] = doItem(estado(m, { sessao: 'sB' }));
+    assert.equal(noPainel.motivo, daFila.texto);
+    assert.equal(noPainel.nivel, 'dono');
+    assert.deepEqual(noPainel.acoes, [{ rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' }]);
+    assert.ok(daFila.opcoes[1].includes(noPainel.acoes[0].comando), 'o botão é o comando da opção 2 da fila');
+    assert.match(daFila.opcoes[0], /claude --resume sA/, 'a opção 1 (voltar à sessão) fica no item da fila, com o id');
+    // no texto, uma vez só
+    assert.equal(texto(m, ['--sessao', 'sB']).split(TEXTO).length - 1, 1);
+    // a dona retoma ⇒ nos dois lugares o item sai
+    ev(m, 'task.reaberta', { task: 'T1', origem: 'retomada' });
+    assert.equal(doItem(estado(m, { sessao: 'sB' })).length, 0, 'painel');
+    assert.equal(daDona(filaListar(m, '--sessao', 'sB').itens).length, 0, 'fila listar');
+  });
+
+  test('lote-do-proxima-sem-o-item: o `proxima` não soma o item ao lote (ele já está na fila, com a sessão de quem pergunta): nem para a dona, nem para outra sessão', () => {
+    const m = comDona();
+    for (const args of [[], ['--sessao', 'sA'], ['--sessao', 'sB']]) {
+      const env = { ...process.env, CLAUDE_CODE_SESSION_ID: undefined };
+      const r = spawnSync(process.execPath, [LOOP, 'proxima', ...args], { cwd: m.repo, encoding: 'utf8', env, timeout: 60_000 });
+      const j = JSON.parse(r.stdout.trim().split('\n').at(-1));
+      assert.equal(j.ok, true, r.stdout + r.stderr);
+      assert.equal(j.lote.some((i) => i.motivo === TEXTO), false, `proxima ${args.join(' ')}: ${JSON.stringify(j.lote)}`);
+    }
+    assert.equal(daDona(filaListar(m, '--sessao', 'sB').itens).length, 1, 'controle: o item está na fila');
+  });
+
+  test('item-nao-para-o-loop: com o item o PAROU do núcleo segue no estado e o painel só lê (nada gravado)', () => {
+    const m = comDona([PARAR]);
+    const antes = hashArvore(m.dir);
+    const r = estado(m, { sessao: 'sB' });
+    assert.equal(doItem(r).length, 1);
+    assert.notEqual(r.estado.parar, null, 'o PAROU do núcleo continua');
+    assert.equal(hashArvore(m.dir), antes);
+  });
+
+  // altura a altura (aprendizado: linha nova em painel com orçamento de altura): o item é do topo (prioridade 1) e a linha da fila é informativa (4,5); o resto do painel (cabeçalho, PLANO, agentes,
+  // ATENÇÃO, decisão da Sombra, RECENTE) só cede por prioridade e nunca em silêncio. Pelo estado do adaptador real, com a MESMA conta: a dona (sem o item) contra outra sessão (com ele).
+  const SEPARADOR = /^─+$/;
+  const ehRecente = (x) => /^(\d\d:\d\d|\?) [✓✗●○?] /.test(x);
+  const prioDe = (x) => {
+    if (/^(GABARITO|PLANO|FASE|última entrega)/.test(x)) return 2;
+    if (/^◆ DEPENDE DE VOCÊ|^EQUIPE {2,}|^\S+ {2}orquestra|^│ {1,1}(5h|7d|▸)|^│ {2}(5h|7d|▸)|^SEGUNDO PLANO|^segundo plano:|^CI ●|^ {2}[●○◐✓✗?] |^[●○◐✓✗?] T|^○ /.test(x)) return 6;
+    if (/^│ {2}ctx |^\S+ ctx |^[├└]─? [●○]|^ {2}\d+ agentes:|^EQUIPE · /.test(x)) return 3;
+    if (/^◆ ATENÇÃO|^ {11}\S/.test(x)) return 4;
+    if (ehRecente(x)) return 5;
+    return 1;
+  };
+  const semMais = (l) => l.replace(/ \(\+\d+\)$/, '');
+  const norm = (x) => x.replace(/^(◆ DEPENDE DE VOCÊ) {2}\d+ (item|itens)$/, '$1').replace(/[█░]+/g, '#').replace(/^(│ {2}|\S+ )ctx /, 'ctx ').replace(/^◆ (?!ATENÇÃO|DEPENDE)/, '  ');
+  const novaDaDona = (x) => /não dá para ler se a sessão|^fila do orquestrador:/.test(x);
+  const ehDoTopo = (x) => !SEPARADOR.test(x) && prioDe(x) === 1;
+  const desenho = (estadoDoPainelRetornado, preset, largura, n) => paraTexto(renderPainel(estadoDoPainelRetornado, { preset, tema: 'mono', narracao: true, largura, orcamento: n, local: 'acima' }), 'mono').split('\n').filter((l) => l !== '');
+  const DEC = ['decisao.sombra', { pergunta_hash: 'a'.repeat(64), task: 'T3', resposta: 'seguir com a T3', arquivo: 'sombra.md', pergunta_enviesada: false, fontes: ['spec:1'] }];
+
+  test('altura-a-altura: com o item, a decisão da Sombra, o ATENÇÃO, o agente vivo e o RECENTE na tela, de 1 linha até sobrar, as linhas novas só tiram lugar pela prioridade e nada some quando há lugar', () => {
+    const plano = { tasks: [{ id: 'T1', titulo: 'Primeira', deps: [], arquivos: ['a'] }, { id: 'T2', titulo: 'Segunda', deps: ['T1'], arquivos: ['b'] }, { id: 'T3', titulo: 'Terceira', deps: [], arquivos: ['c'] }, { id: 'T4', titulo: 'Quarta', deps: [], arquivos: ['d'] }] };
+    const m = comDona([...INTEGRAR('T3'), DEC, ['task.iniciada', { task: 'T4', papel: 'implementador' }]], plano);
+    const agentes = { sessao: {}, agentes: [{ id: 'aANON1', type: 't', description: 'T4 implementador', status: 'running', transcript: 'subagents/agent-aANON1.jsonl' }] };
+    const com = estado(m, { sessao: 'sB', agentes }).estado;
+    const sem = estado(m, { sessao: 'sA', agentes }).estado;
+    assert.equal(com.depende.filter((i) => i.motivo === TEXTO).length, 1, 'premissa: o item está no estado de outra sessão');
+    assert.equal(sem.depende.filter((i) => i.motivo === TEXTO).length, 0, 'premissa: e não no da dona');
+    let alturas = 0;
+    let comResto = 0;
+    for (const preset of ['esquadrao', 'executivo']) for (const largura of [80, 120]) {
+      const rotulo = `${preset} ${largura}`;
+      const cheio = desenho(com, preset, largura, 300);
+      const semCheio = desenho(sem, preset, largura, 300);
+      assert.ok(cheio.some((x) => /não dá para ler se a sessão/.test(x)), `${rotulo}: premissa: o item na tela: ${cheio.join('|')}`);
+      assert.ok(cheio.some((x) => /decidiu:/.test(x)) && cheio.some((x) => /sem agente trabalhando/.test(x)) && cheio.some(ehRecente) && cheio.some((x) => /^[├└]─? ● \S+ +T4 /.test(x) || /^● /.test(x)), `${rotulo}: premissa: o resto está todo na tela: ${cheio.join('|')}`);
+      for (let n = 1; n <= cheio.length + 2; n++) {
+        const a = desenho(com, preset, largura, n);
+        const k = a.filter(novaDaDona).length;
+        const b = n - k >= 1 ? desenho(sem, preset, largura, n - k) : [];
+        assert.ok(a.length <= n, `${rotulo} N=${n}: passou do orçamento: ${a.join('|')}`);
+        // P3a: o que não é do topo (cabeçalho, PLANO, agentes, ATENÇÃO, decisão, RECENTE) é o da saída sem o item em `n - k`: só as k linhas novas tiraram lugar, por prioridade
+        const fora = (xs) => xs.filter((x) => !SEPARADOR.test(x) && !ehDoTopo(x) && !novaDaDona(x)).map(semMais).map(norm);
+        assert.deepEqual(fora(a), fora(b), `${rotulo} N=${n}: só as ${k} linhas novas tiraram lugar do que não é do topo\nA=${a.join('|')}\nB=${b.join('|')}`);
+        // P3b: o topo não ganha linha que a saída sem o item não teria
+        const topoB = b.filter(ehDoTopo).map(semMais).map(norm);
+        for (const x of a.filter((y) => ehDoTopo(y) && !novaDaDona(y)).map(semMais).map(norm)) assert.ok(topoB.includes(x), `${rotulo} N=${n}: o topo ganhou "${x}"`);
+        // com lugar sobrando nada some: toda linha da saída sem o item está na saída com ele
+        if (n >= cheio.length) for (const x of semCheio) assert.ok(a.map(semMais).map(norm).includes(norm(semMais(x))), `${rotulo} N=${n}: "${x}" sumiu com lugar de sobra`);
+        if (a.some((x) => !SEPARADOR.test(x) && !ehDoTopo(x) && !novaDaDona(x))) comResto++;
+        alturas++;
+      }
+    }
+    assert.ok(alturas >= 4 * 15, `premissa: muitas alturas provadas (${alturas})`);
+    assert.ok(comResto >= 4 * 8, `premissa: em muitas alturas há linha de fora do topo para provar (${comResto})`);
+  });
+});
