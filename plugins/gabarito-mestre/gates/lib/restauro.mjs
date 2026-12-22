@@ -80,6 +80,22 @@ export function normalizarRestaurar(lista) {
 }
 
 /**
+ * GM-32 T12: valida `gates.banco`, a lista de padrões de arquivo que SÃO banco (mesma gramática de `casaPadrao`). Mutação em arquivo que casa exige restauro
+ * (da mutação ou de `gates.restaurar`) antes de abrir a task. `{ padroes, erros }`; `undefined` = não declarado (`[]` é declaração válida).
+ */
+export function normalizarBanco(lista) {
+  if (lista === undefined) return { padroes: [], erros: [] };
+  if (!Array.isArray(lista)) return { padroes: [], erros: ['gates.banco deve ser uma lista de padrões de arquivo'] };
+  const padroes = [];
+  const erros = [];
+  lista.forEach((p, i) => {
+    if (typeof p !== 'string' || p.trim() === '' || p.startsWith('/') || p.split('/').includes('..')) erros.push(`gates.banco[${i}]: padrão ausente, absoluto ou com ".." (relativo à raiz)`);
+    else padroes.push(p);
+  });
+  return { padroes, erros };
+}
+
+/**
  * O recurso, o comando e a conferência de uma mutação. `m.recurso` vale; sem ele, o da entrada que casa com o arquivo. Comando: o da mutação (`m.restaurar`), senão o da config.
  * `{ nenhum: true }` = a mutação não usa recurso. `{ erro }` = reprova antes de mutar. A T12 usa esta mesma regra.
  */

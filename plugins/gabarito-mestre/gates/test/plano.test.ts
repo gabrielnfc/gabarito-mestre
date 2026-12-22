@@ -582,3 +582,31 @@ test('plano-aceite-recusa: lista vazia, com mais de 20, item vazio, longo, fora 
     if (!r.ok) assert.match(r.erro, /aceite/);
   }
 });
+
+// ---- GM-32 T12 (REQ-GAT-1): `recursos` por task (nomes de recurso do gate), validado e preservado.
+
+test('recursos-preservados: a lista da task sai igual do validarPlano, na ordem, e [] é declaração', () => {
+  const r = validarPlano(plano({ ...t('a', [], ['x.ts']), recursos: ['banco', 'fila:1'] }));
+  assert.equal(r.ok, true);
+  if (r.ok) assert.deepEqual(r.plano.tasks[0].recursos, ['banco', 'fila:1']);
+  const vazio = validarPlano(plano({ ...t('a'), recursos: [] }));
+  assert.equal(vazio.ok, true);
+  if (vazio.ok) assert.deepEqual(vazio.plano.tasks[0].recursos, []);
+});
+
+test('plano-antigo-igual: sem recursos a task não ganha o campo e o resto sai como antes', () => {
+  const r = validarPlano(plano({ ...t('a', [], ['x.ts']), mutacoes: 'm.json', titulo: 'ok' }));
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal('recursos' in r.plano.tasks[0], false);
+    assert.deepEqual(r.plano.tasks[0], { id: 'a', deps: [], arquivos: ['x.ts'], mutacoes: 'm.json', titulo: 'ok' });
+  }
+});
+
+test('recursos-torto-recusa: não lista, item não texto, vazio, forma fora do nome de recurso, com ..', () => {
+  for (const recursos of ['banco', 3, [1], [''], ['a b'], ['../x'], ['a..b'], [' banco'], ['x'.repeat(65)], null]) {
+    const r = validarPlano(plano({ ...t('a'), recursos }));
+    assert.equal(r.ok, false, JSON.stringify(recursos));
+    if (!r.ok) assert.match(r.erro, /task a.*recursos/, JSON.stringify(recursos));
+  }
+});

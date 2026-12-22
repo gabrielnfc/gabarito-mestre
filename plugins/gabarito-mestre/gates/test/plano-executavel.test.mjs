@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, chmodSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conferirExecutavel, escopo, dentroDoEscopo } from '../scripts/plano-executavel.mjs';
+import { conferirExecutavel, escopo, dentroDoEscopo, problemasDeMutacoes } from '../scripts/plano-executavel.mjs';
 import { normalizarSuites } from '../scripts/gate-task.mjs';
 
 const raizNova = () => {
@@ -76,7 +76,8 @@ describe('conferirExecutavel (pura sobre o disco)', () => {
     assert.deepEqual(rot(['src/a.txt'], 'test/mutacoes/T1.json'), ['mutacoes_inexistente'], 'fora do escopo');
     assert.deepEqual(rot(['src/a.txt', 'test/mutaco'], 'test/mutacoes/T1.json'), ['mutacoes_inexistente'], 'prefixo sem barra');
     assert.deepEqual(rot(['src/a.txt', 'test/mutacoes'], 'test/mutacoes/T1.txt'), ['mutacoes_texto_livre'], 'só .json nasce com a task');
-    assert.deepEqual(rot(['src/a.txt', '..'], '../fora.json'), ['mutacoes_fora_da_raiz'], 'fora da raiz nunca');
+    // GM-32 T12: `..` em arquivos agora é recusa do validarPlano (teste arquivo-fora-da-raiz-recusa-no-plano); a mutação fora da raiz segue recusada sozinha
+    assert.deepEqual(rot(['src/a.txt'], '../fora.json'), ['mutacoes_fora_da_raiz'], 'fora da raiz nunca');
     // Existente no escopo: o conteúdo continua conferido.
     writeFileSync(join(raiz, 'test', 'm.json'), '[]');
     assert.deepEqual(rot(['src/a.txt', 'test/m.json'], 'test/m.json'), ['mutacoes_vazia']);
@@ -183,7 +184,8 @@ describe('conferirExecutavel (pura sobre o disco)', () => {
 
   test('conferir-ignora-integrada-e-fora: só as tasks não integradas nem fora são conferidas', () => {
     const raiz = raizNova();
-    const p = { entrega: 'GM-10', tasks: ['T1', 'T2', 'T3', 'T4'].map((id) => ({ id, deps: [], arquivos: ['src/a.txt'], mutacoes: 'texto livre' })) };
+    // GM-32 T12: arquivos distintos, o validarPlano recusa colisão sem dependência
+    const p = { entrega: 'GM-10', tasks: ['T1', 'T2', 'T3', 'T4'].map((id) => ({ id, deps: [], arquivos: [`src/${id}.txt`], mutacoes: 'texto livre' })) };
     const ev = (seq, tipo, dados) => ({ seq, ts: new Date(Date.UTC(2026, 1, 1, 0, 0, seq)).toISOString(), autor: 't', sessao: 'loop', agente: 'orquestrador', tipo, dados });
     const sha = 'a'.repeat(40);
     const eventos = [
@@ -212,4 +214,183 @@ test('escopo-colchete-literal: [slug] casa só o próprio nome', () => {
   assert.equal(dentroDoEscopo(esc, 'app/t/[id]/page.tsx'), true);
   assert.equal(dentroDoEscopo(esc, 'app/s/s/page.tsx'), false, 'a classe [slug] não casa a letra s');
   assert.equal(dentroDoEscopo(esc, 'app/t/i/page.tsx'), false);
+});
+
+// GM-32 T12 (REQ-GAT-1 #84, REQ-MIU-1): o plano passa pelo validarPlano e a mutação de banco exige restauro antes do abrir.
+describe('conferirExecutavel: título, recursos e restauro (GM-32 T12)', () => {
+  const planoDe = (...tasks) => ({ entrega: 'GM-10', tasks });
+  const BANCO = { nome: 'b1', arquivo: 'src/a.db', de: 'x', para: 'y', teste: 'npm test' };
+  const comMut = (raiz, lista, cfg, extra = {}) => {
+    writeFileSync(join(raiz, 'mut.json'), JSON.stringify(lista));
+    return conferirExecutavel({ raiz, plano: planoDe({ id: 'T1', deps: [], arquivos: ['src/a.txt', 'src/a.db', 'mut.json'], mutacoes: 'mut.json', ...extra }), eventos: [], cfg });
+  };
+  const cfg = (gates) => ({ gates: { suites: ['npm test'], ...gates } });
+  const REST = { arquivo: 'src/*.db', recurso: 'banco', comando: 'cp bak src/a.db' };
+
+  test('titulo-41-colunas-recusa: a recusa do validarPlano vira problema da task, com a mensagem dele; 40 passa', () => {
+    const raiz = raizNova();
+    const r = conferir(raiz, { titulo: 'x'.repeat(41) });
+    assert.equal(r.ok, false);
+    assert.equal(r.problemas.length, 1);
+    assert.equal(r.problemas[0].task, 'T1');
+    assert.equal(r.problemas[0].codigo, 'plano_invalido');
+    assert.match(r.problemas[0].motivo, /titulo.*41 colunas, máximo 40/);
+    assert.equal(r.porTask.T1.length, 1);
+    assert.equal(conferir(raiz, { titulo: 'x'.repeat(40) }).ok, true);
+    assert.equal(conferir(raiz, { titulo: '漢'.repeat(21) }).ok, false, 'coluna, não caractere');
+  });
+
+  test('titulo-41-colunas-so-da-task-conferida: task fora da conferência (tasks) ou integrada não trava as outras', () => {
+    const raiz = raizNova();
+    const dois = planoDe({ id: 'T1', deps: [], arquivos: ['src/a.txt'], titulo: 'x'.repeat(41) }, { id: 'T2', deps: [], arquivos: ['src/b.txt'] });
+    const so2 = conferirExecutavel({ raiz, plano: dois, eventos: [], cfg: CFG, tasks: ['T2'] });
+    assert.equal(so2.ok, true, motivos(so2).join(';'));
+    const ambas = conferirExecutavel({ raiz, plano: dois, eventos: [], cfg: CFG });
+    assert.equal(ambas.ok, false);
+    assert.deepEqual(Object.keys(ambas.porTask).sort(), ['T1', 'T2']);
+    assert.equal(ambas.porTask.T1.length, 1);
+    assert.deepEqual(ambas.porTask.T2, [], 'o erro é da T1: a T2 segue despachável');
+  });
+
+  test('plano-invalido-sem-task-vai-para-todas: ciclo ou id repetido não tem dona e vale para cada task conferida', () => {
+    const raiz = raizNova();
+    const ciclo = planoDe({ id: 'T1', deps: ['T2'], arquivos: ['src/a.txt'] }, { id: 'T2', deps: ['T1'], arquivos: ['src/b.txt'] });
+    const r = conferirExecutavel({ raiz, plano: ciclo, eventos: [], cfg: CFG });
+    assert.equal(r.ok, false);
+    assert.equal(r.problemas.length, 1);
+    assert.equal(r.problemas[0].task, null);
+    assert.match(r.problemas[0].motivo, /ciclo/);
+    assert.equal(r.porTask.T1.length, 1);
+    assert.equal(r.porTask.T2.length, 1);
+  });
+
+  test('arquivo-fora-da-raiz-recusa-no-plano: `..` em arquivos e colisão sem dependência são recusa do validarPlano, da task citada', () => {
+    const raiz = raizNova();
+    const r = conferir(raiz, { arquivos: ['src/a.txt', '..'] });
+    assert.deepEqual(r.problemas.map((p) => [p.task, p.codigo]), [['T1', 'plano_invalido']]);
+    assert.match(r.problemas[0].motivo, /caminho inválido/);
+  });
+
+  test('recursos-preservados-no-conferir: plano com recursos válidos passa; torto recusa pela task; plano antigo segue igual', () => {
+    const raiz = raizNova();
+    assert.equal(conferir(raiz, { recursos: ['banco'] }).ok, true);
+    assert.equal(conferir(raiz, {}).ok, true);
+    const r = conferir(raiz, { recursos: ['a b'] });
+    assert.equal(r.ok, false);
+    assert.match(r.problemas[0].motivo, /recursos/);
+  });
+
+  test('mutacao-de-banco-sem-restauro-recusa: arquivo de gates.banco sem restauro nenhum', () => {
+    const raiz = raizNova();
+    const r = comMut(raiz, [BANCO], cfg({ banco: ['src/*.db'] }));
+    assert.equal(r.ok, false);
+    assert.equal(r.problemas.length, 1);
+    assert.equal(r.problemas[0].codigo, 'mutacao_sem_restauro');
+    assert.equal(r.problemas[0].task, 'T1');
+    assert.equal(r.problemas[0].campo, 'mutacoes');
+    assert.match(r.problemas[0].motivo, /b1.*src\/a\.db.*restauro/);
+  });
+
+  test('banco-com-restauro-passa: entrada de gates.restaurar que casa, ou restaurar+recurso na própria mutação', () => {
+    const raiz = raizNova();
+    assert.deepEqual(comMut(raiz, [BANCO], cfg({ banco: ['src/*.db'], restaurar: [REST] })).problemas, []);
+    assert.deepEqual(comMut(raiz, [{ ...BANCO, recurso: 'banco', restaurar: 'cp bak src/a.db' }], cfg({ banco: ['src/*.db'] })).problemas, []);
+  });
+
+  test('banco-so-restaurar-sem-recurso-recusa: restaurar sem nome de recurso não vale como restauro', () => {
+    const r = comMut(raizNova(), [{ ...BANCO, restaurar: 'cp bak src/a.db' }], cfg({ banco: ['src/*.db'] }));
+    assert.equal(r.problemas.length, 1);
+    assert.equal(r.problemas[0].codigo, 'mutacao_sem_restauro');
+    assert.match(r.problemas[0].motivo, /recurso/);
+  });
+
+  test('banco-recurso-sem-comando-recusa: recurso nomeado e nenhum comando (nem na mutação nem na config)', () => {
+    const r = comMut(raizNova(), [{ ...BANCO, recurso: 'banco' }], cfg({ banco: ['src/*.db'] }));
+    assert.equal(r.problemas.length, 1);
+    assert.equal(r.problemas[0].codigo, 'mutacao_sem_restauro');
+    assert.match(r.problemas[0].motivo, /comando/);
+  });
+
+  test('arquivo-fora-de-banco-passa: sem gates.banco e sem entrada que case, a mutação segue sem restauro (plano antigo igual)', () => {
+    const raiz = raizNova();
+    assert.deepEqual(comMut(raiz, [BANCO], cfg({})).problemas, []);
+    assert.deepEqual(comMut(raiz, [BANCO], cfg({ banco: ['outro/*.db'] })).problemas, []);
+    assert.deepEqual(comMut(raiz, [BANCO], cfg({ restaurar: [{ ...REST, arquivo: 'outro/*.db' }] })).problemas, []);
+  });
+
+  test('restaurar-que-casa-sem-comando-recusa: entrada de gates.restaurar sem comando, no arquivo da mutação, recusa a mutação e a config', () => {
+    const torta = { arquivo: 'src/*.db', recurso: 'banco' };
+    const r = comMut(raizNova(), [BANCO], cfg({ restaurar: [torta] }));
+    assert.equal(r.ok, false);
+    const codigos = r.problemas.map((p) => p.codigo).sort();
+    assert.deepEqual(codigos, ['gates_restaurar_torto', 'mutacao_sem_restauro']);
+  });
+
+  test('gates-restaurar-torto-recusa: config torta é 1 problema da config, mesmo com 2 tasks, e entra em porTask de cada uma', () => {
+    const raiz = raizNova();
+    const dois = planoDe({ id: 'T1', deps: [], arquivos: ['src/a.txt'] }, { id: 'T2', deps: [], arquivos: ['src/b.txt'] });
+    for (const restaurar of ['texto', [3], [{ arquivo: '/abs', recurso: 'banco', comando: 'x' }], [{ arquivo: 'a', recurso: 'banco', comando: 'x', conferir: 'c' }, { arquivo: 'b', recurso: 'banco', comando: 'x', conferir: 'd' }]]) {
+      const r = conferirExecutavel({ raiz, plano: dois, eventos: [], cfg: cfg({ restaurar }) });
+      assert.equal(r.ok, false, JSON.stringify(restaurar));
+      assert.equal(r.problemas.length, 1, JSON.stringify(restaurar));
+      assert.equal(r.problemas[0].task, null);
+      assert.equal(r.problemas[0].codigo, 'gates_restaurar_torto');
+      assert.equal(r.problemas[0].campo, 'gates.restaurar');
+      assert.equal(r.porTask.T1.length, 1);
+      assert.equal(r.porTask.T2.length, 1);
+    }
+  });
+
+  test('gates-banco-torto-recusa: não lista, item vazio, absoluto ou com .., 1 problema da config', () => {
+    for (const banco of ['x', [3], [''], ['/abs/x.db'], ['../x.db']]) {
+      const r = conferir(raizNova(), {}, { cfg: cfg({ banco }) });
+      assert.equal(r.problemas.length, 1, JSON.stringify(banco));
+      assert.equal(r.problemas[0].codigo, 'gates_banco_torto');
+      assert.equal(r.problemas[0].campo, 'gates.banco');
+    }
+    assert.equal(conferir(raizNova(), {}, { cfg: cfg({ banco: [] }) }).ok, true, 'lista vazia é declaração válida');
+  });
+
+  test('banco-padrao-casa-como-o-gate: * não passa de /, ** passa; arquivo exato casa', () => {
+    const raiz = raizNova();
+    const unico = (banco, arquivo) => comMut(raiz, [{ ...BANCO, arquivo }], cfg({ banco }), { arquivos: ['src/a.txt', arquivo, 'mut.json'] }).problemas.map((p) => p.codigo);
+    assert.deepEqual(unico(['src/*.db'], 'src/a.db'), ['mutacao_sem_restauro']);
+    assert.deepEqual(unico(['src/*.db'], 'src/sub/a.db'), [], '* não passa de /');
+    assert.deepEqual(unico(['src/**/*.db'], 'src/sub/a.db'), ['mutacao_sem_restauro']);
+    assert.deepEqual(unico(['src/a.db'], 'src/a.db'), ['mutacao_sem_restauro']);
+  });
+
+  test('banco-arquivo-com-ponto-barra: ./src/a.db da mutação casa o padrão pelo caminho normalizado', () => {
+    const raiz = raizNova();
+    const r = comMut(raiz, [{ ...BANCO, arquivo: './src/a.db' }], cfg({ banco: ['src/*.db'] }));
+    assert.deepEqual(r.problemas.map((p) => p.codigo), ['mutacao_sem_restauro']);
+  });
+
+  test('banco-so-o-item-que-casa: dois itens, só o de banco recusa, e o motivo cita o nome dele', () => {
+    const r = comMut(raizNova(), [MUT_OK[0], BANCO], cfg({ banco: ['src/*.db'] }));
+    assert.equal(r.problemas.length, 1);
+    assert.match(r.problemas[0].motivo, /b1/);
+    assert.doesNotMatch(r.problemas[0].motivo, /m1/);
+  });
+
+  test('problemasDeMutacoes-exportada-aceita-a-lista-ja-lida: o JSON que nasce com a task (inexistente no disco) é conferido pela lista', () => {
+    const raiz = raizNova();
+    const t = { id: 'T1', mutacoes: 'nasce/agora.json' };
+    const dentro = () => true;
+    assert.equal(typeof problemasDeMutacoes, 'function');
+    assert.deepEqual(problemasDeMutacoes(raiz, t, dentro, { cfg: cfg({ banco: ['src/*.db'], restaurar: [REST] }), lista: [BANCO] }), []);
+    const r = problemasDeMutacoes(raiz, t, dentro, { cfg: cfg({ banco: ['src/*.db'] }), lista: [BANCO] });
+    assert.deepEqual(r.map((p) => p.codigo), ['mutacao_sem_restauro']);
+    assert.equal(r[0].task, 'T1');
+    assert.deepEqual(problemasDeMutacoes(raiz, t, dentro, { cfg: cfg({}), lista: [] }).map((p) => p.codigo), ['mutacoes_vazia']);
+    assert.deepEqual(problemasDeMutacoes(raiz, t, dentro, { cfg: cfg({}), lista: {} }).map((p) => p.codigo), ['mutacoes_vazia']);
+    const fora = problemasDeMutacoes(raiz, t, (a) => a !== 'src/a.db', { cfg: cfg({}), lista: [BANCO] });
+    assert.deepEqual(fora.map((p) => p.codigo), ['mutacoes_escopo']);
+    // sem a lista, lê do caminho como sempre
+    assert.deepEqual(problemasDeMutacoes(raiz, t, () => false).map((p) => p.codigo), ['mutacoes_inexistente']);
+  });
+
+  test('problemasDeMutacoes-sem-cfg-nao-lanca: sem config nenhuma regra de banco vale', () => {
+    assert.deepEqual(problemasDeMutacoes(raizNova(), { id: 'T1', mutacoes: 'x.json' }, () => true, { lista: [BANCO] }), []);
+  });
 });
