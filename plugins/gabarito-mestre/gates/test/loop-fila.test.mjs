@@ -2,7 +2,7 @@
 // o núcleo (`dist/fila.js`) já tem os testes dele. Aqui: `proxima` com `resolver`, `fila listar|resolver`, `anotar --categoria`, `operacao.falhou` e o estado dos turnos.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -861,6 +861,49 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     ok(limpo, ['abrir', 'T1']);
     ok(limpo, ['fechar', 'T1']);
     assert.deepEqual(resolvidas(limpo), []);
+  });
+
+  test('fechar-que-falha-de-novo-nao-resolve: depois de fechar_falhou, o fechar recusado por worktree_suja ou head_solto não grava fila.resolvida e o item segue; o que termina resolve (T43 r1)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    const wt = join(amb.dir, '.harness', 'worktrees', 'T1');
+    const sujo = join(wt, 'sujeira.txt');
+    writeFileSync(sujo, 'x\n');
+    assert.equal(amb.cli(['fechar', 'T1']).j.erro, 'worktree_suja');
+    assert.deepEqual(resolvidas(amb), []);
+    assert.equal(itensDeOperacao(amb).length, 1, 'o item segue com a worktree presa');
+    rmSync(sujo);
+    // HEAD solto: a worktree sai do ramo
+    g(wt, 'checkout', '--detach');
+    assert.equal(amb.cli(['fechar', 'T1']).j.erro, 'head_solto');
+    assert.deepEqual(resolvidas(amb), []);
+    assert.equal(itensDeOperacao(amb).length, 1);
+  });
+
+  test('abrir-falha-varias-vezes-resolve: com 3 falhas do abrir, o abrir que dá certo fecha o item (id da 1ª falha) pelo CLI (T43 r1)', () => {
+    const amb = ambiente();
+    for (let i = 0; i < 3; i++) assert.equal(amb.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    assert.equal(falhas(amb).length, 3);
+    const [aberto] = itensDeOperacao(amb);
+    assert.equal(itensDeOperacao(amb).length, 1, 'as 3 falhas são 1 item');
+    ok(amb, ['abrir', 'T1']);
+    const f = primeiro(resolvidas(amb), 'fila.resolvida');
+    assert.equal(resolvidas(amb).length, 1);
+    assert.equal(f.dados.item, aberto.id);
+    assert.deepEqual(itensDeOperacao(amb), []);
+  });
+
+  test('fechar-com-diario-ilegivel-mantem-o-resultado: o diário que não lê depois do fechar não troca o resultado nem o rc (T43 r1)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    const arq = join(amb.entregas, readdirSync(amb.entregas).find((n) => /^events\..*loop.*\.jsonl$/.test(n)));
+    appendFileSync(arq, 'isto nao e json\n');
+    const r = amb.cli(['fechar', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.erro, undefined);
+    assert.equal(existsSync(join(amb.dir, '.harness', 'worktrees', 'T1')), false, 'a worktree saiu');
   });
 
   test('abrir-e-fechar-com-entrega-publicada-nao-gravam: resolverOperacao nunca troca o resultado nem grava depois do encerramento (T43)', () => {
