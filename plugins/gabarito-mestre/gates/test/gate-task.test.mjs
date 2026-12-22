@@ -5,13 +5,14 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, cpSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, cpSync, readdirSync, existsSync, appendFileSync, utimesSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { avaliar, falhas, contagem, desviosDaTask, normalizarSuites, rodarShell } from '../scripts/gate-task.mjs';
 import { append } from '../dist/diario.js';
+import { chaveBase, PASTA_CACHE_SUITES } from '../lib/cache-suite.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../scripts/gate-task.mjs');
 const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
@@ -1360,4 +1361,349 @@ test('rodarShell-prazo: com prazoS o processo e os filhos morrem e o resultado d
   const dentro = await rodarShell('rapido', 'echo oi', dir, { prazoS: 30 });
   assert.equal(dentro.rc, 0);
   assert.equal(Object.hasOwn(dentro, 'prazo'), false);
+});
+
+// GM-32 T13 (REQ-GAT-2): a suíte verde fica guardada no checkout (`.harness/contexto/gate-suites/`) por árvore, comando, recursos e ambiente. Só a que declara `recursos: []` é reaproveitada.
+describe('gate-task: suíte guardada (GM-32 T13)', () => {
+  const SEM_RESUMO = 'saída sem resumo nenhum\n';
+  const COM_RESUMO = 'ℹ tests 3\nℹ pass 3\nℹ fail 0\n';
+  const AMB = { PATH: '/usr/bin:/bin', NODE_OPTIONS: '', CI: '', TZ: 'UTC', LANG: 'C', HOME: '/h' };
+  /** Repo com o `.gitignore` que o projeto tem: dependência, cobertura, arquivo local e a pasta do cache. */
+  const repoG = () => {
+    const r = repo();
+    commit(r.dir, '.gitignore', 'node_modules/\ncoverage/\nlocal.txt\n.harness/contexto/\n');
+    return r;
+  };
+  /** Suíte que conta as chamadas: devolve `out` com `rc`. */
+  const conta = (out = COM_RESUMO, rc = 0) => {
+    const c = { n: 0 };
+    const rodar = async (nome) => { c.n++; return { nome, rc, out, ms: 7 }; };
+    return { c, rodar };
+  };
+  const decl = (extra = {}) => ({ nome: 's', cmd: 'suite-um', recursos: [], ...extra });
+  const gate = (dir, base, rodar, suites = [decl()], extra = {}) => avaliar({ wt: dir, base, suites, rodar, env: AMB, ...extra });
+  const entradas = (dir) => { const d = join(dir, PASTA_CACHE_SUITES); return existsSync(d) ? readdirSync(d).filter((f) => f.endsWith('.json')).map((f) => join(d, f)) : []; };
+
+  test('guardada-recontada-sem-rodar: a saída guardada é recontada, não o veredito; 2ª vez não roda', async () => {
+    const { dir, base } = repoG();
+    const { c, rodar } = conta(SEM_RESUMO);
+    const r1 = await gate(dir, base, rodar);
+    assert.ok(r1.reprova > 0, texto(r1));
+    assert.match(texto(r1), /rc=0 sem prova/);
+    assert.equal(c.n, 1);
+    assert.equal(entradas(dir).length, 1, 'verde sem contagem fica guardado');
+    const r2 = await gate(dir, base, rodar);
+    assert.equal(c.n, 1, 'não rodou de novo');
+    assert.ok(r2.reprova > 0, 'a mesma saída, recontada, reprova do mesmo jeito');
+    // contagem "corrigida": a saída guardada passa a ter resumo contável; o gate recompõe o veredito sem rodar
+    const f = entradas(dir)[0];
+    const e = JSON.parse(readFileSync(f, 'utf8'));
+    writeFileSync(f, JSON.stringify({ ...e, out: COM_RESUMO }));
+    const r3 = await gate(dir, base, rodar);
+    assert.equal(c.n, 1, 'segue sem rodar');
+    assert.equal(r3.reprova, 0, texto(r3));
+    assert.equal(r3.testes, 3, 'o número vem da saída guardada');
+    assert.match(texto(r3), /AVISO +s: saída guardada de uma execução verde com a mesma árvore, o mesmo comando e o mesmo ambiente; não rodou de novo/);
+  });
+
+  test('sem-recursos-roda-sempre: sem declaração ou com recurso da suíte, a suíte roda toda vez e nada é guardado', async () => {
+    {
+      const { dir, base } = repoG();
+      const { c, rodar } = conta();
+      const suites = [{ nome: 's', cmd: 'suite-um' }];
+      await gate(dir, base, rodar, suites);
+      await gate(dir, base, rodar, suites);
+      assert.equal(c.n, 2, 'sem declaração: rodou as duas vezes');
+      assert.equal(entradas(dir).length, 0, 'sem declaração: nada guardado');
+    }
+    const { dir, base } = repoG();
+    const { c, rodar } = conta();
+    const estado = mkdtempSync(join(tmpdir(), 'gate-estado-'));
+    const comRecurso = [decl({ recursos: ['banco'] })];
+    await gate(dir, base, rodar, comRecurso, { env: { ...AMB, GABARITO_ESTADO_DIR: estado } });
+    await gate(dir, base, rodar, comRecurso, { env: { ...AMB, GABARITO_ESTADO_DIR: estado } });
+    assert.equal(c.n, 2, 'com recurso da suíte roda toda vez');
+    assert.equal(entradas(dir).length, 0);
+    const outra = conta();
+    await gate(dir, base, outra.rodar);
+    await gate(dir, base, outra.rodar);
+    assert.equal(outra.c.n, 1, 'controle: `recursos: []` explícito é reaproveitada');
+  });
+
+  test('recurso-da-task-roda-sempre: com `recursos` da task a suíte que declara [] também roda toda vez', async () => {
+    const { dir, base } = repoG();
+    const { c, rodar } = conta();
+    const estado = mkdtempSync(join(tmpdir(), 'gate-estado-'));
+    const env = { ...AMB, GABARITO_ESTADO_DIR: estado };
+    await gate(dir, base, rodar, [decl()], { env, recursos: ['banco'] });
+    await gate(dir, base, rodar, [decl()], { env, recursos: ['banco'] });
+    assert.equal(c.n, 2, 'rodou as duas vezes');
+    assert.equal(entradas(dir).length, 0, 'nada guardado');
+    await gate(dir, base, rodar, [decl()], { env, recursos: [] });
+    await gate(dir, base, rodar, [decl()], { env, recursos: [] });
+    assert.equal(c.n, 3, 'controle: `recursos: []` da task também guarda e reaproveita');
+  });
+
+  test('vermelha-nunca-guardada: rc diferente de 0 não grava entrada e roda de novo', async () => {
+    const { dir, base } = repoG();
+    const { c, rodar } = conta('ℹ tests 3\nℹ pass 2\nℹ fail 1\n', 1);
+    await gate(dir, base, rodar);
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 2);
+    assert.equal(entradas(dir).length, 0);
+    const lenta = async (nome) => { c.n++; return { nome, rc: 0, out: COM_RESUMO, ms: 7, sinal: 'SIGKILL' }; };
+    await gate(dir, base, lenta);
+    assert.equal(entradas(dir).length, 0, 'morte por sinal também não');
+    const prazo = async (nome) => { c.n++; return { nome, rc: 0, out: COM_RESUMO, ms: 7, prazo: true }; };
+    await gate(dir, base, prazo);
+    assert.equal(entradas(dir).length, 0, 'prazo estourado também não');
+  });
+
+  test('arvore-mudou-roda: outro commit, ou arquivo alterado na árvore, roda de novo', async () => {
+    const { dir, base } = repoG();
+    const { c, rodar } = conta();
+    await gate(dir, base, rodar);
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 1, 'controle: mesma árvore, não roda');
+    commit(dir, 'src/c.txt', 'c\n');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 2, 'commit novo');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 2, 'a nova árvore também fica guardada');
+    writeFileSync(join(dir, 'src/c.txt'), 'c alterado sem commit\n');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 3, 'arquivo rastreado alterado na árvore');
+    writeFileSync(join(dir, 'novo.txt'), 'x');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 4, 'arquivo novo não ignorado');
+  });
+
+  test('env-trocado-roda: PATH, NODE_OPTIONS, CI, TZ e LANG, um por um, mudam a chave; variável fora da lista não', async () => {
+    for (const [k, v] of [['PATH', '/outro/bin'], ['NODE_OPTIONS', '--max-old-space-size=64'], ['CI', 'true'], ['TZ', 'America/Sao_Paulo'], ['LANG', 'pt_BR.UTF-8']]) {
+      const { dir, base } = repoG();
+      const { c, rodar } = conta();
+      await avaliar({ wt: dir, base, suites: [decl()], rodar, env: AMB });
+      await avaliar({ wt: dir, base, suites: [decl()], rodar, env: AMB });
+      assert.equal(c.n, 1, `${k}: controle`);
+      await avaliar({ wt: dir, base, suites: [decl()], rodar, env: { ...AMB, [k]: v } });
+      assert.equal(c.n, 2, `${k}: trocada, roda de novo`);
+    }
+    const { dir, base } = repoG();
+    const { c, rodar } = conta();
+    await avaliar({ wt: dir, base, suites: [decl()], rodar, env: AMB });
+    await avaliar({ wt: dir, base, suites: [decl()], rodar, env: { ...AMB, HOME: '/outro', OUTRA: '1' } });
+    assert.equal(c.n, 1, 'HOME e outras variáveis não entram');
+  });
+
+  test('chave-por-campo: árvore, comando, cwd, recursos, versão do node e cada variável do ambiente mudam o hash', () => {
+    const b = { arvore: 'a'.repeat(40), cmd: 'npm test', cwd: undefined, recursos: [], node: 'v22.1.0', env: AMB };
+    const k0 = chaveBase(b);
+    assert.match(k0, /^[0-9a-f]{64}$/);
+    assert.equal(chaveBase({ ...b, env: { ...AMB, HOME: 'x' } }), k0, 'controle: HOME fora');
+    const outros = [
+      { arvore: 'b'.repeat(40) }, { cmd: 'npm run t' }, { cwd: 'pkg' }, { recursos: ['banco'] }, { node: 'v22.2.0' },
+      ...['PATH', 'NODE_OPTIONS', 'CI', 'TZ', 'LANG'].map((k) => ({ env: { ...AMB, [k]: `${AMB[k]}x` } })),
+      { env: (({ TZ, ...r }) => r)(AMB) },
+    ];
+    const vistos = new Set([k0]);
+    for (const o of outros) {
+      const k = chaveBase({ ...b, ...o });
+      assert.ok(!vistos.has(k), `mudou a chave: ${JSON.stringify(Object.keys(o))}`);
+      vistos.add(k);
+    }
+  });
+
+  test('comando-ou-cwd-trocado-roda: o mesmo repo com outro comando ou outra pasta de execução roda', async () => {
+    const { dir, base } = repoG();
+    const { c, rodar } = conta();
+    await gate(dir, base, rodar, [decl()]);
+    await gate(dir, base, rodar, [decl({ cmd: 'suite-dois' })]);
+    assert.equal(c.n, 2, 'comando');
+    await gate(dir, base, rodar, [decl({ cwd: 'src' })]);
+    assert.equal(c.n, 3, 'cwd');
+    await gate(dir, base, rodar, [decl({ cwd: 'src' })]);
+    assert.equal(c.n, 3, 'controle: o mesmo');
+  });
+
+  test('arquivo-ignorado-trocado-roda: arquivo ignorado que aparece, cresce ou muda de data roda de novo', async () => {
+    const { dir, base } = repoG();
+    const { c, rodar } = conta();
+    await gate(dir, base, rodar);
+    writeFileSync(join(dir, 'local.txt'), 'um');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 2, 'apareceu');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 2, 'controle');
+    appendFileSync(join(dir, 'local.txt'), 'dois');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 3, 'cresceu');
+    const t = new Date(Date.now() - 86400000);
+    utimesSync(join(dir, 'local.txt'), t, t);
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 4, 'data diferente');
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 4, 'controle');
+  });
+
+  test('dependencia-trocada-roda: manifesto de instalação (npm, pnpm), data da pasta e pasta nova roda de novo', async () => {
+    const { dir, base } = repoG();
+    mkdirSync(join(dir, 'node_modules/.pnpm'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules/.package-lock.json'), '{"a":1}');
+    writeFileSync(join(dir, 'node_modules/.modules.yaml'), 'a: 1\n');
+    writeFileSync(join(dir, 'node_modules/.pnpm/lock.yaml'), 'a: 1\n');
+    const { c, rodar } = conta();
+    await gate(dir, base, rodar);
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 1, 'controle');
+    let esperado = 1;
+    for (const f of ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.pnpm/lock.yaml']) {
+      appendFileSync(join(dir, f), ' ');
+      await gate(dir, base, rodar);
+      assert.equal(c.n, ++esperado, `${f} mudou no lugar (a data da pasta não muda)`);
+      await gate(dir, base, rodar);
+      assert.equal(c.n, esperado, `${f}: controle`);
+    }
+    mkdirSync(join(dir, 'node_modules/pacote-novo'));
+    await gate(dir, base, rodar);
+    assert.equal(c.n, ++esperado, 'pasta nova muda a data de node_modules');
+  });
+
+  test('suite-que-escreve-ignorado-e-reaproveitada: o que a própria suíte escreveu fora da árvore (coverage/) não muda a chave dela', async () => {
+    const { dir, base } = repoG();
+    const marca = join(mkdtempSync(join(tmpdir(), 'gate-vezes-')), 'vezes');
+    const cmd = `mkdir -p coverage && echo x >> coverage/lcov.info && echo r >> ${marca} && printf 'ℹ tests 3\\nℹ pass 3\\nℹ fail 0\\n'`;
+    const suites = [decl({ cmd })];
+    const vezes = () => (existsSync(marca) ? readFileSync(marca, 'utf8').split('\n').filter(Boolean).length : 0);
+    const r1 = await avaliar({ wt: dir, base, suites, env: AMB });
+    assert.equal(r1.reprova, 0, texto(r1));
+    assert.equal(vezes(), 1);
+    const e = JSON.parse(readFileSync(entradas(dir)[0], 'utf8'));
+    assert.deepEqual(e.escreveu, ['coverage/'], 'a entrada guarda a lista do que a suíte mudou');
+    const r2 = await avaliar({ wt: dir, base, suites, env: AMB });
+    assert.equal(r2.reprova, 0, texto(r2));
+    assert.equal(vezes(), 1, 'reaproveitada: a cobertura que ela mesma escreveu não mudou a chave');
+    assert.equal(r2.testes, 3);
+    assert.deepEqual(JSON.parse(readFileSync(entradas(dir)[0], 'utf8')).escreveu, ['coverage/'], 'o acerto não regrava a entrada: a lista do que a suíte escreveu segue');
+    writeFileSync(join(dir, 'local.txt'), 'outra coisa');
+    await avaliar({ wt: dir, base, suites, env: AMB });
+    assert.equal(vezes(), 2, 'mas outro ignorado que mudou roda de novo');
+  });
+
+  test('suite-que-mexe-no-manifesto-nao-e-guardada: manifesto de instalação alterado pela suíte nunca sai da chave', async () => {
+    const { dir, base } = repoG();
+    mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules/.package-lock.json'), '{}');
+    const marca = join(mkdtempSync(join(tmpdir(), 'gate-vezes-')), 'vezes');
+    const cmd = `echo '{"mudou":true}' >> node_modules/.package-lock.json && echo r >> ${marca} && printf 'ℹ tests 3\\nℹ pass 3\\nℹ fail 0\\n'`;
+    const suites = [decl({ cmd })];
+    const vezes = () => readFileSync(marca, 'utf8').split('\n').filter(Boolean).length;
+    await avaliar({ wt: dir, base, suites, env: AMB });
+    assert.equal(entradas(dir).length, 0, 'a suíte mudou o manifesto: não é guardada');
+    await avaliar({ wt: dir, base, suites, env: AMB });
+    assert.equal(vezes(), 2);
+  });
+
+  test('suite-que-suja-a-arvore-nao-e-guardada: arquivo novo não ignorado reprova e nada é guardado', async () => {
+    const { dir, base } = repoG();
+    const cmd = `echo x > sujou.txt && printf 'ℹ tests 3\\nℹ pass 3\\nℹ fail 0\\n'`;
+    const r = await avaliar({ wt: dir, base, suites: [decl({ cmd })], env: AMB });
+    assert.match(texto(r), /suíte alterou a árvore/);
+    assert.equal(entradas(dir).length, 0);
+  });
+
+  test('chave-nao-guarda-valor: no arquivo vão só os hashes; PATH, TZ e a versão do node não aparecem', async () => {
+    const { dir, base } = repoG();
+    const { rodar } = conta();
+    const env = { ...AMB, PATH: '/valor-unico-do-path/bin', TZ: 'Zona/Valor-Unico', NODE_OPTIONS: '--valor-unico-opcao', LANG: 'valor_unico.LANG' };
+    await avaliar({ wt: dir, base, suites: [decl({ cmd: 'comando-valor-unico' })], rodar, env });
+    const [f] = entradas(dir);
+    const txt = readFileSync(f, 'utf8');
+    for (const v of ['valor-unico-do-path', 'Zona/Valor-Unico', '--valor-unico-opcao', 'valor_unico.LANG', process.version, 'comando-valor-unico']) assert.ok(!txt.includes(v), `o arquivo não guarda ${v}`);
+    const e = JSON.parse(txt);
+    assert.match(e.ignorados, /^[0-9a-f]{64}$/);
+    assert.match(f, /[0-9a-f]{64}\.json$/);
+    assert.deepEqual(Object.keys(e).sort(), ['escreveu', 'ignorados', 'ms', 'out', 'rc', 'v']);
+  });
+
+  test('cache-ilegivel-roda: arquivo torto, de outra forma ou com rc diferente de 0 roda a suíte e é regravado', async () => {
+    const tortos = [
+      (e) => '{ não é json',
+      (e) => '[]',
+      (e) => JSON.stringify({ ...e, rc: 1 }),
+      (e) => JSON.stringify({ ...e, out: 7 }),
+      (e) => JSON.stringify({ ...e, ms: 'x' }),
+      (e) => JSON.stringify({ ...e, v: 2 }),
+      (e) => JSON.stringify({ ...e, escreveu: [1] }),
+      (e) => JSON.stringify({ ...e, escreveu: 'coverage/' }),
+      (e) => JSON.stringify({ ...e, escreveu: undefined }),
+      (e) => JSON.stringify({ ...e, ignorados: 'curto' }),
+      (e) => JSON.stringify({ ...e, ignorados: '0'.repeat(64) }),
+    ];
+    for (const [i, torce] of tortos.entries()) {
+      const { dir, base } = repoG();
+      const { c, rodar } = conta();
+      await gate(dir, base, rodar);
+      const [f] = entradas(dir);
+      writeFileSync(f, torce(JSON.parse(readFileSync(f, 'utf8'))));
+      let r;
+      await assert.doesNotReject(async () => { r = await gate(dir, base, rodar); }, `torto ${i}: o gate não cai`);
+      assert.equal(c.n, 2, `torto ${i}: roda`);
+      assert.equal(r.reprova, 0, `torto ${i}: ${texto(r)}`);
+      await gate(dir, base, rodar);
+      assert.equal(c.n, 2, `torto ${i}: regravado, a 3ª não roda`);
+    }
+  });
+
+  test('so-guarda-onde-o-git-ignora: sem .harness/contexto/ no .gitignore nada é gravado e a árvore não suja', async () => {
+    const { dir, base } = repo();
+    commit(dir, '.gitignore', 'node_modules/\n');
+    const { c, rodar } = conta();
+    const r1 = await gate(dir, base, rodar);
+    assert.equal(r1.reprova, 0, texto(r1));
+    assert.equal(entradas(dir).length, 0);
+    assert.equal(existsSync(join(dir, PASTA_CACHE_SUITES)), false, 'a pasta nem é criada');
+    const r2 = await gate(dir, base, rodar);
+    assert.equal(r2.reprova, 0, texto(r2));
+    assert.equal(c.n, 2);
+  });
+
+  test('guardada-so-a-que-declara: duas suítes, uma com [] e outra sem; só a primeira é pulada e a ordem do relato se mantém', async () => {
+    const { dir, base } = repoG();
+    const chamadas = [];
+    const rodar = async (nome) => { chamadas.push(nome); return { nome, rc: 0, out: COM_RESUMO, ms: 7 }; };
+    const suites = [decl({ nome: 'a' }), { nome: 'b', cmd: 'suite-b' }];
+    await gate(dir, base, rodar, suites);
+    const r2 = await gate(dir, base, rodar, suites);
+    assert.deepEqual(chamadas, ['a', 'b', 'b']);
+    const t = texto(r2);
+    assert.ok(t.indexOf('a verde: 3 teste(s)') >= 0 && t.indexOf('a verde') < t.indexOf('b verde'), t);
+    assert.equal(r2.testes, 6);
+  });
+
+  test('saida-grande-nao-e-guardada: acima do teto a entrada não é gravada', async () => {
+    const { dir, base } = repoG();
+    const { c, rodar } = conta(`${COM_RESUMO}${'x'.repeat(5 * 1024 * 1024)}\n`);
+    await gate(dir, base, rodar);
+    assert.equal(entradas(dir).length, 0);
+    await gate(dir, base, rodar);
+    assert.equal(c.n, 2);
+    const { dir: d2, base: b2 } = repoG();
+    const peq = conta(`${COM_RESUMO}${'x'.repeat(1024 * 1024)}\n`);
+    await gate(d2, b2, peq.rodar);
+    assert.equal(entradas(d2).length, 1, 'controle: 1 MB cabe');
+  });
+
+  test('cache-por-cli-real: o gate-task.mjs de verdade, com gates.suites da config, guarda e reaproveita', () => {
+    const { dir, base } = repoG();
+    const marca = join(mkdtempSync(join(tmpdir(), 'gate-vezes-')), 'vezes');
+    commit(dir, 'harness.config.json', JSON.stringify({ gates: { suites: [{ nome: 's', cmd: `echo r >> ${marca}; printf 'ℹ tests 3\\nℹ pass 3\\nℹ fail 0\\n'`, recursos: [] }] } }));
+    const roda = () => spawnSync(process.execPath, [CLI, dir, base], { encoding: 'utf8', env: { ...process.env, TMPDIR: mkdtempSync(join(tmpdir(), 'gate-cli-')) } });
+    const a = roda();
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    const b = roda();
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.equal(readFileSync(marca, 'utf8').split('\n').filter(Boolean).length, 1, 'a 2ª chamada do CLI não rodou a suíte');
+    assert.match(b.stdout, /saída guardada/);
+    assert.ok(statSync(join(dir, PASTA_CACHE_SUITES)).isDirectory());
+  });
 });

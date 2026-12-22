@@ -29,6 +29,7 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { normalizarSuites } from '../lib/suites.mjs';
+import { abrirCache, fotoDosIgnorados, guardar, procurar } from '../lib/cache-suite.mjs';
 import {
   PRAZO_RESTAURO_S, RECURSO_RE, abrirMarca, apontaLimpar, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca, rodarRestauro, trocarMarca,
 } from '../lib/restauro.mjs';
@@ -476,11 +477,24 @@ export async function avaliar(opts) {
   // GM-15 T34 (emenda 7 r.7, review r1 MAJOR-2): a suíte do mod (`mod-test.sh`, 37 s isolada e >= 120 s ao lado dos gates, medido) roda DEPOIS das demais, nunca junto: a disputa de CPU
   // era o que estourava o teto. GM-21 T5 (REQ-SUI-1): `serial: true` (e o `teste_afetado` do plano) roda sozinha depois das paralelas, na ordem declarada, antes da do mod.
   // As outras seguem em paralelo entre si; o resultado volta na ordem declarada. A medição A4 usa a mesma função.
-  const rs = await rodarEmOrdem(suites, (x) => rodar(x.nome, x.cmd, x.cwd ? resolve(wt, x.cwd) : wt));
+  // GM-32 T13 (REQ-GAT-2): só a suíte que declara `recursos: []` (e numa task sem recurso) pode ser reaproveitada; a saída guardada de uma execução verde é recontada abaixo, não o veredito
+  const taskSemRecurso = opts.recursos === undefined || (Array.isArray(opts.recursos) && opts.recursos.length === 0);
+  const guardavel = (x) => taskSemRecurso && Array.isArray(x.recursos) && x.recursos.length === 0;
+  const cache = suites.some(guardavel) ? abrirCache({ wt, env }) : null;
+  const guardadas = new Map();
+  for (const x of cache ? suites.filter(guardavel) : []) {
+    const e = procurar(cache, { cmd: x.cmd, cwd: x.cwd, recursos: [] });
+    if (e) guardadas.set(x, e);
+  }
+  const rs = await rodarEmOrdem(suites, async (x) => {
+    const e = guardadas.get(x);
+    return e ? { nome: x.nome, rc: 0, out: e.out, ms: e.ms, guardada: true } : rodar(x.nome, x.cmd, x.cwd ? resolve(wt, x.cwd) : wt);
+  });
   for (const [i, s] of rs.entries()) {
     const seg = (s.ms / 1000).toFixed(1);
     const { nomes, declaradas, node } = falhas(s.out);
     const c = contagem(s.out);
+    if (s.guardada) aviso(`${s.nome}: saída guardada de uma execução verde com a mesma árvore, o mesmo comando e o mesmo ambiente; não rodou de novo`);
     const novas = nomes.filter((n) => !red.has(n));
     const anormal = s.rc < 0 || s.rc > 128 || Boolean(s.sinal);
     if (s.rc === 0) {
@@ -507,6 +521,14 @@ export async function avaliar(opts) {
   const posSuites = status();
   const mudouSuites = limpo(posSuites).filter((l) => !limpo(inicial).includes(l));
   if (mudouSuites.length) falhar(`suíte alterou a árvore: ${lista(mudouSuites)}`);
+  if (cache && !mudouSuites.length) {
+    // guarda a que rodou verde: rc 0, sem morte por sinal nem prazo; o que a suíte escreveu em ignorados fica na entrada, fora da chave
+    let depois = null;
+    try { depois = fotoDosIgnorados(wt); } catch { /* sem foto, nada é guardado */ }
+    for (const [i, s] of rs.entries()) {
+      if (depois && guardavel(suites[i]) && !s.guardada && s.rc === 0 && !s.sinal && !s.prazo) guardar(cache, { cmd: suites[i].cmd, cwd: suites[i].cwd, recursos: [], out: s.out, ms: s.ms }, depois);
+    }
+  }
 
   // 5b. A4: nome em --red só vale se falha na base (medido em worktree detached temporária)
   if (red.size && suites.length) await medirBase({ red, suites, base, git, rodar, ok, falhar, alerta });
