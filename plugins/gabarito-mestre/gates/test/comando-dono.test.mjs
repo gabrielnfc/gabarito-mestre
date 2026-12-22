@@ -195,11 +195,15 @@ test('skills-do-dono-sem-invocacao-do-modelo: toda skill de comando do dono (der
   assert.ok(nomes.every((n) => typeof n === 'string'), `matcher fora do molde: ${JSON.stringify(cfg.UserPromptExpansion.map((g) => g.matcher))}`);
   for (const n of COMANDOS) assert.ok(nomes.includes(n), `${n} sem hook`);
   for (const n of nomes) {
-    const texto = readFileSync(join(PLUGIN, 'skills', n, 'SKILL.md'), 'utf8');
+    // GM-32 T16: `gabarito` é comando (commands/gabarito.md), não skill; do comando se exige o `disable-model-invocation`, e se dispensa só o `name:`
+    const skill = join(PLUGIN, 'skills', n, 'SKILL.md');
+    const ehComando = !existsSync(skill);
+    const texto = readFileSync(ehComando ? join(PLUGIN, 'commands', `${n}.md`) : skill, 'utf8');
     const cab = /^---\n([\s\S]*?)\n---/.exec(texto)?.[1] ?? '';
-    assert.match(cab, new RegExp(`^name: ${n}$`, 'm'), `${n}: name`);
+    if (!ehComando) assert.match(cab, new RegExp(`^name: ${n}$`, 'm'), `${n}: name`);
     assert.match(cab, /^disable-model-invocation: true$/m, `${n}: sem disable-model-invocation: true`);
   }
+  assert.ok(nomes.includes('gabarito'), 'o /gabarito (pausa do dono) tem hook');
 });
 
 test('gravacao-do-dono-fora-de-espec: nenhum subcomando do ESPEC é comando do dono, e o CLI não alcança a função de gravação', () => {
