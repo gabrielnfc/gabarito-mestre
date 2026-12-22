@@ -101,7 +101,8 @@ export function versaoDoGitServe(texto) {
  */
 export function conferirMerges({ git, ambienteGit, wt, base, revisado, linha, escopoEfetivo, Falha }) {
   const nada = { merge: false, evento: false };
-  const lidos = git(wt, 'rev-list', '--min-parents=2', '--parents', `refs/heads/${base}..${revisado}`, '--not', linha).split('\n').filter(Boolean);
+  // `linha` nula ⇒ TODOS os merges de base..revisado, os da própria linha principal também (é o que o `--rebase-merges` reescreve).
+  const lidos = git(wt, 'rev-list', '--min-parents=2', '--parents', `refs/heads/${base}..${revisado}`, ...(linha ? ['--not', linha] : [])).split('\n').filter(Boolean);
   const merges = [];
   if (lidos.length > 0) {
     const v = spawnSync('git', ['--version'], { encoding: 'utf8', env: ambienteGit() });
@@ -137,13 +138,13 @@ export function relatoDosMerges(merges) {
  * `git rebase --rebase-merges` refaz cada merge pelo automático e PERDE a emenda manual feita no commit de merge (rc 0, sem aviso). Merge decidido à mão (arquivo em `arquivos`)
  * com a base fora da task ⇒ recusa antes do rebase; base já ancestral (sem rebase) o merge segue como foi revisado.
  */
-export function recusarMergeAMaoSemBase({ merges, estrategia, task, base, Falha }) {
+export function recusarMergeAMaoSemBase({ merges, estrategia, entrega, task, base, Falha }) {
   if (estrategia !== 'rebase-merges') return;
   const aMao = merges.filter((m) => m.arquivos.length > 0);
   if (aMao.length === 0) return;
   throw new Falha(
     'merge_a_mao_sem_base',
-    `${base} andou depois do merge de ${task} e o merge foi decidido à mão em ${aMao.map((m) => `${m.merge.slice(0, 12)} (${m.arquivos.join(', ')})`).join('; ')}: o rebase refaria o merge pelo automático e perderia essa resolução. Nada foi integrado. Saída: na worktree, traga a base de novo (\`git merge ${base}\`, com a resolução à mão outra vez se preciso), \`concluir ${task} --motivo gate\` e revisor novo`,
+    `${base} andou depois do merge de ${task} e o merge foi decidido à mão em ${aMao.map((m) => `${m.merge.slice(0, 12)} (${m.arquivos.join(', ')})`).join('; ')}: o rebase refaria o merge pelo automático e perderia essa resolução. Nada foi integrado. Saída: na worktree, traga a base de novo (\`git merge -m "chore(${entrega}): traz a base da entrega" ${base}\`, com a resolução à mão outra vez se preciso; o assunto padrão do git reprova no padrão de commit), \`concluir ${task} --motivo gate\` e revisor novo`,
     { merge: false, evento: false, merges: aMao.map((m) => ({ merge: m.merge, arquivos: m.arquivos })) },
   );
 }

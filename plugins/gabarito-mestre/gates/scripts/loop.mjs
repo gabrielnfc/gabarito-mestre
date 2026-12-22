@@ -1284,7 +1284,9 @@ async function integrar(c, plano, task, opcoes = {}) {
     linhaPrincipal = loopIntegrar.lerLinhaPrincipal({ git, raiz: c.raiz, nome: nomeDaLinha, Falha }).ref;
     const merges = loopIntegrar.conferirMerges({ git, ambienteGit, wt, base, revisado, linha: linhaPrincipal, escopoEfetivo: escEfetivo, Falha });
     loopIntegrar.recusarMergeForaDoEscopo(merges, Falha);
-    loopIntegrar.recusarMergeAMaoSemBase({ merges, estrategia, task, base, Falha });
+    // O rebase refaz todo merge de base..revisado, também os da própria linha principal: a guarda confere esses (só ela; o escopo segue com os da task).
+    const reescritos = estrategia === 'rebase-merges' ? loopIntegrar.conferirMerges({ git, ambienteGit, wt, base, revisado, linha: null, escopoEfetivo: escEfetivo, Falha }) : merges;
+    loopIntegrar.recusarMergeAMaoSemBase({ merges: reescritos, estrategia, entrega: c.entrega, task, base, Falha });
     relatoMerges = loopIntegrar.relatoDosMerges(merges).map((l) => `aviso: ${l}`);
   }
   let alvo;

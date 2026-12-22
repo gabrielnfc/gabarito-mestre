@@ -301,6 +301,7 @@ describe('integrar com merge na task (REQ-GAT-3)', () => {
     assert.equal(r.j.erro, 'merge_a_mao_sem_base');
     assert.match(r.j.mensagem, /src\/escondido\.txt/);
     assert.match(r.j.mensagem, /concluir T1 --motivo gate/);
+    assert.match(r.j.mensagem, /git merge -m "chore\(GM-10\): traz a base da entrega" /, 'a saída leva o -m do padrão do gate');
     assert.equal(r.j.merge, false);
     assert.equal(amb.topo(), topo);
     assert.equal(amb.topo('wt/GM-10-T1'), topoTask);
@@ -331,7 +332,8 @@ describe('integrar com merge na task (REQ-GAT-3)', () => {
     assert.ok((r.j.aviso ?? []).some((l) => /merges da task não conferidos para o revisor \(linha_principal_ilegivel\)/.test(l)), r.out);
   });
 
-  test('merge-na-propria-main-nao-entra-na-conta: merge resolvido à mão na linha principal, fora do escopo, e a task só o traz ⇒ integra', () => {
+  /** A main ganha um merge (lado.txt) com a base parada; `aMao` leva um arquivo a mais, na main, fora do escopo da task. A task só traz a main. */
+  function comMergeNaMain(aMao) {
     const amb = ambiente({ plano: planoT1(['src/t1.txt']) });
     const o = origem(amb);
     const clone = novoTmp('loop-clone-');
@@ -346,17 +348,51 @@ describe('integrar com merge na task (REQ-GAT-3)', () => {
     g(clone, 'add', 'm2.txt');
     g(clone, 'commit', '-q', '-m', 'chore: m2');
     g(clone, 'merge', '-q', '--no-commit', '--no-ff', 'lado');
-    writeFileSync(join(clone, 'docs-extra.txt'), 'a mais, na main\n');
-    g(clone, 'add', 'docs-extra.txt');
+    if (aMao) {
+      writeFileSync(join(clone, 'docs-extra.txt'), 'a mais, na main\n');
+      g(clone, 'add', 'docs-extra.txt');
+    }
     g(clone, 'commit', '-q', '-m', 'chore: merge na main');
     g(clone, 'push', '-q', 'origin', 'main');
     abrirEIniciar(amb);
     amb.commitNaWt('T1', 'src/t1.txt');
     trazMain(amb.wt('T1'));
     aprovarTask(amb);
+    return amb;
+  }
+
+  test('merge-na-propria-main-nao-entra-na-conta: merge resolvido à mão na linha principal, fora do escopo, e a task só o traz ⇒ integra', () => {
+    const amb = comMergeNaMain(true);
     const r = amb.cli(['integrar', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.ok(existsSync(join(amb.dir, 'docs-extra.txt')));
+  });
+
+  test('merge-a-mao-na-propria-main-com-base-andando-recusa: o rebase-merges refaria o merge da main pelo automático e perderia a resolução ⇒ recusa antes do rebase, nada integrado, topos intactos', () => {
+    const amb = comMergeNaMain(true);
+    naEntrega(amb, 'src/outra.txt', 'outra task\n');
+    const topo = amb.topo();
+    const topoTask = amb.topo('wt/GM-10-T1');
+    const r = amb.cli(['integrar', 'T1']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'merge_a_mao_sem_base');
+    assert.match(r.j.mensagem, /docs-extra\.txt/);
+    assert.equal(r.j.merge, false);
+    assert.equal(amb.topo(), topo, 'a branch da entrega não andou');
+    assert.equal(amb.topo('wt/GM-10-T1'), topoTask, 'a branch da task não foi reescrita');
+    assert.ok(!amb.tipos().includes('task.integrada'));
+    assert.deepEqual(chamadas(amb, REBASE), [], 'recusou antes de mexer na branch');
+  });
+
+  test('merge-automatico-da-main-com-base-andando-integra: o merge da main igual ao automático sobrevive ao rebase-merges (controle)', () => {
+    const amb = comMergeNaMain(false);
+    naEntrega(amb, 'src/outra.txt', 'outra task\n');
+    const r = amb.cli(['integrar', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(chamadas(amb, REBASE).length, 1, 'rebeaseou de fato');
+    assert.equal(g(amb.dir, 'show', 'HEAD:lado.txt'), 'lado\n');
+    assert.equal(g(amb.dir, 'show', 'HEAD:src/outra.txt'), 'outra task\n');
+    assert.ok(amb.tipos().includes('task.integrada'));
   });
 });
 

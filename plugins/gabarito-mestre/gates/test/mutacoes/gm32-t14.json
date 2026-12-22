@@ -194,7 +194,7 @@
  {
   "nome": "T14y_rebase_merges_perde_a_emenda_manual",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "    loopIntegrar.recusarMergeAMaoSemBase({ merges, estrategia, task, base, Falha });\n",
+  "de": "    loopIntegrar.recusarMergeAMaoSemBase({ merges: reescritos, estrategia, entrega: c.entrega, task, base, Falha });\n",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern='merge-a-mao-com-base-andando-recusa' test/loop-integrar.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -218,7 +218,7 @@
  {
   "nome": "T14zb_merge_da_propria_main_entra_na_conta",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
-  "de": "`refs/heads/${base}..${revisado}`, '--not', linha)",
+  "de": "`refs/heads/${base}..${revisado}`, ...(linha ? ['--not', linha] : []))",
   "para": "`refs/heads/${base}..${revisado}`)",
   "teste": "node --experimental-strip-types --test --test-name-pattern='merge-na-propria-main-nao-entra-na-conta' test/loop-integrar.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -229,6 +229,30 @@
   "de": "Saída (pede o remoto origin com a base da entrega: task com merge lê origin/<base> e sem ele o integrar recusa com linha_principal_ilegivel): na worktree",
   "para": "Saída: na worktree",
   "teste": "node --experimental-strip-types --test --test-name-pattern='base-8-task-5-recusa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14zd_guarda_olha_so_os_merges_da_task",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "linha: null, escopoEfetivo: escEfetivo",
+  "para": "linha: linhaPrincipal, escopoEfetivo: escEfetivo",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-a-mao-na-propria-main-com-base-andando-recusa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14ze_saida_sem_o_m_do_padrao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "git merge -m \"chore(${entrega}): traz a base da entrega\" ${base}\\`, com a resolução",
+  "para": "git merge ${base}\\`, com a resolução",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-a-mao-com-base-andando-recusa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14zf_guarda_recusa_merge_automatico_da_main",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "const aMao = merges.filter((m) => m.arquivos.length > 0);",
+  "para": "const aMao = merges.filter(() => true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-automatico-da-main-com-base-andando-integra' test/loop-integrar.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
