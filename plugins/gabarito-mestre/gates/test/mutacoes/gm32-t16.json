@@ -316,7 +316,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
   "de": "{ entrega: o.entrega, sessao: o.sessao ?? SESSAO_PADRAO, tipo, dados }",
   "para": "{ entrega: undefined, sessao: o.sessao ?? SESSAO_PADRAO, tipo, dados }",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-pausa-e-retoma-a-propria test/pausa.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-sessao-do-diario test/pausa.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
