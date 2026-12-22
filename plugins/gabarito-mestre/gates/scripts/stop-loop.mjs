@@ -166,14 +166,6 @@ export function saidaParaAcao(acao, entrega) {
   }
 }
 
-/**
- * GM-32 T17 (backlog, mutação M2): a fila entra na ação do Stop pela MESMA `comFila` do `proxima`, com a suspensão das tasks novas (`fila.suspender`: item visto em turno anterior sem tratamento).
- * O texto do `block` só lista os itens (o despacho em `junto` não é dito), então a suspensão só aparece na ação: por isso a passagem do `suspender` é uma função com teste próprio.
- */
-export function comFilaDoStop(comFila, acao, fila) {
-  return comFila(acao, fila.itens, fila.suspender);
-}
-
 /** GM-15 T39: a Sombra decide o teto desta task? A MESMA `sombraDecideOTeto` do núcleo (dist/loop.js) com `sombra.libera_teto` lido só de origin/HEAD (`liberaTetoDeOrigin`). Nunca lança. */
 function sombraDecideTeto(nucleo, plano, eventos, task, raiz) {
   try {
@@ -773,7 +765,8 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   if (falhaAcao !== null) return falhaAcao;
   if (falhaLimite !== null) return falhaLimite;
   // GM-31 T9: a fila entra pela MESMA `comFila` do `proxima`, depois do núcleo e do contexto: o que vence a fila segue, o resto vira `resolver` com os itens e o despacho em `junto`.
-  acao = comFilaDoStop(dfila.mod.comFila, acao, fila);
+  // GM-32 T17 (backlog M2, equivalente): `fila.suspender` só tira o implementador do `junto` despachar, e nem o texto nem a chave do Stop dizem esse `junto` (stop-fila.test.mjs `stop-ignora-o-despacho-de-junto`).
+  acao = dfila.mod.comFila(acao, fila.itens, fila.suspender);
   if (posParar) {
     // Depois do `loop.parar` só o item aberto depois dele fala: a ação de antes da parada (integrar, despachar) não volta. O pouso que o `proxima` dá (e a espera) segue calado: o item volta depois dele.
     const novos = itensDepoisDoParar.filter((i) => !i.aguardando);

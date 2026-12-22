@@ -5,7 +5,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { Falha } from '../scripts/loop.mjs';
@@ -662,6 +663,70 @@ describe('o Stop com espera declarada', () => {
     emVoo(entrega, 'T1');
     assert.equal(declarar(entrega, 'suite_longa').rc, 0);
     calado(stopDe(entrega), 'espera da entrega');
+  });
+
+  // A espera da ENTREGA cala o que bloqueia e conta (despachar, integrar, resolver, assumir, continuar); nunca a PARADA do núcleo. O Stop só vê estas (o que `proximaAcao` dá com os sinais do Stop):
+  // ci_vermelho, bloqueio_guarda, teto_rodadas e nao_conseguiu (cada uma abaixo, com o aviso IGUAL com e sem a espera). Não chegam ao ponto da espera: diario_invalido e sem_pouso (o Stop devolve antes, :704 e o ramo do pouso
+  // pendente) e teto_tokens e janela_ausente (o Stop passa `tokens: null` e não passa `politica`: o núcleo nunca as dá ao Stop).
+  const rev = (v, r) => ['review.veredito', { task: 'T1', veredito: v, rodada: r, major: 1, blocker: 0 }];
+  const PARADAS = {
+    ci_vermelho: { re: /parou: CI vermelho duas vezes \[ci_vermelho\]/, eventos: [['ci.resultado', { verde: false }], ['ci.resultado', { verde: false }]] },
+    bloqueio_guarda: { re: /parou: a regra de segurança barrou o agente.*\[bloqueio_guarda\] \(task T1\)/, eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.bloqueada', { task: 'T1', negacao: 'a guarda barrou' }]] },
+    teto_rodadas: {
+      re: /parou: teto de rodadas de review \[teto_rodadas\] \(task T1\)/,
+      eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.concluida', { task: 'T1', sha: 'a'.repeat(40) }], ['task.iniciada', { task: 'T1', papel: 'revisor' }], rev('REPROVADO', 1),
+        ['task.iniciada', { task: 'T1', papel: 'correcao' }], ['task.concluida', { task: 'T1', sha: 'b'.repeat(40) }], ['task.iniciada', { task: 'T1', papel: 'revisor' }], rev('REPROVADO', 2)],
+    },
+    nao_conseguiu: { re: /parou: sem próxima ação e sem agente vivo \[nao_conseguiu\]/, eventos: [['task.fora', { task: 'T1', como: 'cortada', motivo: 'x', origem: 'dono' }]] },
+  };
+  const avisoDe = (s) => { assert.equal(s.j?.decision, undefined, `parada nunca é block: ${s.out}`); return String(s.j?.systemMessage ?? '').replace(/há \d+ min/g, 'há N min'); };
+
+  test('espera-da-entrega-nao-cala-a-parada: com espera da entrega vigente o Stop diz cada parada do núcleo (ci_vermelho, bloqueio_guarda, teto_rodadas, nao_conseguiu), com o MESMO aviso de sem a espera, trava longa inclusive', () => {
+    for (const [motivo, { re, eventos }] of Object.entries(PARADAS)) {
+      const sem = ambiente({ plano: UM, ...SLOTS_4 });
+      sem.semear(eventos);
+      assert.deepEqual([proxima(sem).acao.tipo, proxima(sem).acao.motivo], ['parar', motivo], `fixture: o núcleo para por ${motivo}`);
+      const avisoSem = avisoDe(stopDe(sem));
+      assert.match(avisoSem, re, `controle ${motivo}: sem a espera o Stop diz a parada`);
+      const com = ambiente({ plano: UM, ...SLOTS_4 });
+      com.semear(eventos);
+      assert.equal(declarar(com, 'recurso').rc, 0);
+      assert.equal(vigentes(com).length, 1);
+      assert.equal(proxima(com).acao.motivo, motivo, 'a espera não muda o núcleo');
+      const avisoCom = avisoDe(stopDe(com));
+      assert.match(avisoCom, re, `${motivo}: a espera da entrega não cala a parada`);
+      assert.equal(avisoCom, avisoSem, `${motivo}: o aviso é o mesmo com e sem a espera`);
+      if (motivo === 'ci_vermelho') assert.match(avisoCom, /Parado há N min: CI vermelho duas vezes\. Para destravar/, 'a trava longa (avisoParar) segue dita com a espera da entrega');
+    }
+  });
+
+  /** Cópia do plugin com `dist/loop.js` cuja `esperasVigentes` EXPORTADA lança (as chamadas internas do núcleo seguem na original): o Stop real roda sobre ela. */
+  const stopComEsperasQueLanca = () => {
+    const gates = new URL('..', import.meta.url).pathname;
+    const copia = mkdtempSync(join(tmpdir(), 'stop-espera-plugin-'));
+    for (const n of ['dist', 'lib', 'scripts', 'package.json']) cpSync(join(gates, n), join(copia, 'gates', n), { recursive: true });
+    cpSync(join(gates, '..', 'mod'), join(copia, 'mod'), { recursive: true, filter: (f) => !/[/\\](test|node_modules)$/.test(f) });
+    const arq = join(copia, 'gates', 'dist', 'loop.js');
+    const fonte = readFileSync(arq, 'utf8');
+    assert.ok(fonte.includes('esperasVigentes('), 'o trecho a trocar existe');
+    writeFileSync(arq, `${fonte.replaceAll('esperasVigentes(', 'esperasVigentesDoNucleo(').replace('export function esperasVigentesDoNucleo(', 'function esperasVigentesDoNucleo(')}\nexport function esperasVigentes() { throw new RangeError('leitura quebrada'); }\n`);
+    return join(copia, 'gates', 'scripts', 'stop-loop.mjs');
+  };
+  const stopCom = (amb, script) => {
+    const r = spawnSync(process.execPath, [script], { cwd: amb.dir, input: JSON.stringify({ session_id: 'S1', cwd: amb.dir, background_tasks: [] }), encoding: 'utf8', env: { ...amb.env, CLAUDE_PROJECT_DIR: amb.dir } });
+    assert.equal(r.status, 0, r.stderr);
+    return { j: r.stdout.trim() === '' ? null : JSON.parse(r.stdout), out: r.stdout };
+  };
+
+  test('espera-ilegivel-nao-cala-o-stop: a leitura das esperas que lança não vira silêncio: o Stop segue cobrando o despacho e contando, como sem a espera (a cópia sem o defeito, no mesmo diário, cala)', () => {
+    const script = stopComEsperasQueLanca();
+    const amb = ambiente({ plano: DOIS, ...SLOTS_4 });
+    assert.equal(declarar(amb, 'recurso', { ref: 'banco' }).rc, 0);
+    const defeituoso = stopCom(amb, script);
+    bloqueia(defeituoso, /despache/);
+    calado(stopDe(amb), 'controle: o Stop de sempre sobre o mesmo diário cala, a espera vale');
+    for (let i = 0; i < 4; i++) stopCom(amb, script);
+    assert.equal(paradas(amb), 1, 'a leitura quebrada não segura o sem_progresso');
   });
 
   test('pausa-externa-vira-retomar: a task devolvida por pausa externa com espera declarada é `retomar`, e a retomada não é gasta; sem a espera, a mesma sequência é `nao_conseguiu`', () => {

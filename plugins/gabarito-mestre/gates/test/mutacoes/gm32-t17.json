@@ -264,11 +264,27 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "M2_stop_ignora_a_suspensao_das_tasks_novas",
+  "nome": "R1_espera_da_entrega_pula_o_avisoParar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "return comFila(acao, fila.itens, fila.suspender);",
-  "para": "return comFila(acao, fila.itens, false);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=stop-passa-a-suspensao-ao-comFila test/stop-fila.test.mjs",
+  "de": "if (acao.tipo === 'parar') return avisoParar(",
+  "para": "if (acao.tipo === 'parar' && !esperaDaEntrega) return avisoParar(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-nao-cala-a-parada test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "R1b_espera_da_entrega_cala_a_parada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());",
+  "para": "return esperaDaEntrega ? null : avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-nao-cala-a-parada test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "R3_leitura_que_lanca_cala_o_stop",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "catch { esperaDaEntrega = false; }",
+  "para": "catch { esperaDaEntrega = true; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-ilegivel-nao-cala-o-stop test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
