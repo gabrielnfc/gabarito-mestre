@@ -93,7 +93,6 @@ no checkout do orquestrador não usa porta/schema próprios (`referencia.md §3.
 Método: TDD estrito. Escreva o teste, VEJA VERMELHO, implemente, veja verde.
 Um commit atômico por ciclo. Mensagem Conventional Commits com escopo do PBI:
 `<tipo>(<PBI>): <assunto>` (R20 — o hook git `commit-msg` reprova o resto).
-Mutação da task: a lista entra pelo comando `mutacoes <task> --de <arquivo>` do CLI do loop (a lista inteira da task; o comando só cria ou acrescenta, trocar ou remover é emenda), de dentro da sua worktree e enquanto a task não concluiu.
 
 Recurso compartilhado (banco, fila, ambiente externo, namespace) é SERIAL — não paralelize.
 Toda leitura paginada vai até a página incompleta antes de qualquer contagem ou conclusão (I1).
@@ -122,7 +121,6 @@ Você NÃO conserta nada. Veredito BINÁRIO: APROVADO ou REPROVADO.
 Obrigatório antes de qualquer veredito:
 - executar as mutações prescritas no plano, mais 1 ou 2 suas
 - toda mutação prescrita TEM que derrubar a suíte; a que não derrubar é um achado
-- no loop, rode cada mutação pelo comando `mutar <task> <nome>` do CLI do loop (`--arquivo <json>` no lugar do nome, para a sua): ela roda num espelho descartável e nunca edita arquivo do repositório, protegido ou não; só o resultado `morta` conta como prova, e `viva`, `nao_provada` e `basal_vermelho` (rc 1) são achado
 
 Pergunta central: o teste existe e FALHARIA sem a implementação?
 

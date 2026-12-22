@@ -398,5 +398,53 @@
   "para": "if (!a.restauro.ok && retirarMarca(marca.arq, marca.impressao) !== undefined) throw new Falha('restauro_falhou'",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-restauro-que-falha-mantem-a-marca test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15av_basal_antes_da_marca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "    let marca;\n    if (rr.recurso !== undefined) {",
+  "para": "    let marca;\n    await basalDe(m, cwd);\n    if (rr.recurso !== undefined) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-recurso-em-uso-nao-roda-o-basal test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aw_basal_vermelho_deixa_a_marca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (marca !== undefined && b.rc !== 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-basal-vermelho-com-recurso-tira-a-marca test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ax_link_relativo_escapa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (dentroDe(esp, queda)) continue;",
+  "para": "if (!isAbsolute(alvo)) continue;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-link-relativo-para-a-worktree-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ay_cwd_fora_do_espelho_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (!dentroDe(esp, cwd)) throw new Falha('mutacoes_invalidas', `mutação ${m.nome}: cwd fora",
+  "para": "if (false) throw new Falha('mutacoes_invalidas', `mutação ${m.nome}: cwd fora",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-cwd-fora-do-espelho-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15az_tmp_gabarito_vai_ao_espelho",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "p !== '' && p !== '.tmp-gabarito/'",
+  "para": "p !== '' && p !== 'x/'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-com-node-modules-da-worktree test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ba_releitura_nao_confere_os_itens",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "|| nova.some((n) => !noArquivo.some((a) => estavel(a) === estavel(n)))",
+  "para": "|| false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura-item-sobrescrito-por-outra-chamada test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

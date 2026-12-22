@@ -5,7 +5,7 @@
  * Só para teste, `deps.rodarTeste` troca o executor da mutação e do basal (o padrão é o do gate, `rodarShell`).
  *
  * `mutar`: roda a mutação num ESPELHO descartável (worktree destacada, 0700, no sha do último `task.concluida`) e nunca escreve na worktree da task. O espelho recebe os arquivos ignorados da worktree da task
- * (`node_modules`, `.env`) por clonagem do sistema de arquivos, mantendo os links relativos; link absoluto que aponta para a worktree recusa (`espelho_compartilhado`). O basal (o mesmo teste sem mutação) roda antes;
+ * (`node_modules`, `.env`) por clonagem do sistema de arquivos, mantendo os links relativos; link (absoluto, ou relativo que sai do espelho) que cai na worktree recusa (`espelho_compartilhado`). O basal (o mesmo teste sem mutação) roda antes;
  * vermelho ⇒ `basal_vermelho`, com a saída em arquivo. `aplicarMutacao` (gate-task.mjs) é quem aplica e restaura; só `morta` conta como prova, o resto sai com rc 1. Mutação de banco sem restauro recusa
  * antes de aplicar, pela mesma `problemasDeMutacoes` do `integrar`. Limite declarado: a marca do recurso guarda o espelho como raiz do restauro; se este processo morrer no meio, o espelho já não existe e o
  * `loop.mjs recurso limpar` é a saída.
@@ -13,7 +13,8 @@
  * `mutacoes`: recebe a lista INTEIRA que a task passa a ter; só cria ou acrescenta (item a menos, ou mesmo nome com conteúdo diferente, é emenda: `mutacoes_so_acrescenta`). Grava no caminho do plano, na worktree da task se o arquivo
  * está no escopo, senão na raiz principal, com o caminho resolvido pasta por pasta (link que sai da raiz recusa). Grava `mutacoes.gravadas {task, sha256, total, acrescentadas}` DEPOIS do arquivo; repetir depois de evento
  * que falhou grava só o evento. Nenhuma recusa grava, e quem falha no evento diz que o arquivo já mudou.
- * Limite declarado: sem trava entre a leitura e a gravação do arquivo; duas chamadas simultâneas sobre a mesma task podem passar juntas pela conferência (o evento confere de novo o diário e o arquivo).
+ * Limite declarado: sem trava entre a leitura e a gravação do arquivo; duas chamadas simultâneas sobre a mesma task podem passar juntas pela conferência. Depois de gravar, a releitura confere que todo item desta chamada está no arquivo
+ * (senão `arquivo_mudou`, sem evento) e o evento confere de novo o diário e o arquivo; o que outra chamada sobrescrever DEPOIS do evento desta não é visto aqui (o orquestrador serializa os comandos da mesma task).
  */
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -130,8 +131,11 @@ async function ignoradosDa(deps, wt) {
   return r.stdout.split('\0').filter((p) => p !== '' && p !== '.tmp-gabarito/').map((p) => p.replace(/\/$/, ''));
 }
 
-/** Link absoluto que aponta para dentro da worktree: o espelho o seguiria de volta ao código da worktree. Devolve o caminho relativo do link, ou `null`. */
-function linkParaAWorktree(wt, wtReal, rel) {
+/**
+ * Link dos ignorados que, visto de DENTRO do espelho, cai na worktree da task (o espelho o seguiria de volta ao código dela). Vale para o link absoluto e para o relativo que sobe até a raiz e desce à worktree:
+ * o que conta é onde o link cai a partir do espelho, não a forma do texto. O relativo que fica dentro do espelho (monorepo) vale. Devolve o caminho relativo do link, ou `null`.
+ */
+function linkParaAWorktree(wt, wtReal, esp, rel) {
   const pilha = [join(wt, rel)];
   while (pilha.length > 0) {
     const p = pilha.pop();
@@ -140,10 +144,11 @@ function linkParaAWorktree(wt, wtReal, rel) {
     if (st.isSymbolicLink()) {
       let alvo;
       try { alvo = readlinkSync(p); } catch { continue; }
-      if (!isAbsolute(alvo)) continue;
-      let real = alvo;
-      try { real = realpathSync(alvo); } catch { /* alvo que não existe: vale o texto */ }
-      if ([wt, wtReal].some((r) => dentroDe(r, alvo) || dentroDe(r, real))) return relative(wt, p);
+      const queda = resolve(join(esp, dirname(relative(wt, p))), alvo);
+      if (dentroDe(esp, queda)) continue;
+      let real = queda;
+      try { real = realpathSync(queda); } catch { /* alvo que não existe: vale o texto */ }
+      if ([wt, wtReal].some((r) => dentroDe(r, queda) || dentroDe(r, real))) return relative(wt, p);
     } else if (st.isDirectory()) {
       for (const d of readdirSync(p)) pilha.push(join(p, d));
     }
@@ -157,8 +162,8 @@ async function copiarAmbiente(deps, wt, esp) {
   const ignorados = await ignoradosDa(deps, wt);
   const wtReal = realpathSync(wt);
   for (const rel of ignorados) {
-    const link = linkParaAWorktree(wt, wtReal, rel);
-    if (link !== null) throw new Falha('espelho_compartilhado', 'um link absoluto dos arquivos ignorados da worktree aponta para dentro dela: o teste voltaria ao código da worktree; nada foi aplicado', { link });
+    const link = linkParaAWorktree(wt, wtReal, esp, rel);
+    if (link !== null) throw new Falha('espelho_compartilhado', 'um link dos arquivos ignorados da worktree cai dentro dela: o teste voltaria ao código da worktree; nada foi aplicado', { link });
   }
   for (const rel of ignorados) {
     const dst = join(esp, rel);
@@ -276,15 +281,20 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
     if (eu === null) throw new Falha('estado_ilegivel', 'não consegui ler o início deste processo para gravar a marca do recurso');
     return (ctxRec = { projeto: pj.projeto, dir: pd.dir, eu });
   };
-  for (const m of itens) {
+  const cwdDe = (m) => {
     const cwd = m.cwd ? resolve(esp, m.cwd) : esp;
     if (!dentroDe(esp, cwd)) throw new Falha('mutacoes_invalidas', `mutação ${m.nome}: cwd fora do espelho; nada foi aplicado`);
+    return cwd;
+  };
+  for (const m of itens) cwdDe(m); // nenhum comando roda com um cwd fora do espelho, nem o basal da mutação que vem antes
+  for (const m of itens) {
+    const cwd = cwdDe(m);
     const arquivo = normalizarCaminho(m.arquivo);
     const rr = resolverRecurso({ m, entradas, arquivo });
     if (rr.erro !== undefined) throw new Falha('mutacoes_invalidas', `mutação ${m.nome}: ${rr.erro}; nada foi aplicado`);
-    const b = await basalDe(m, cwd);
+    // a mesma ordem do gate (gate-task.mjs): a marca do recurso é conferida ANTES de qualquer execução que o toque, o basal inclusive
     let marca;
-    if (rr.recurso !== undefined && b.rc === 0) {
+    if (rr.recurso !== undefined) {
       const ctx = contextoDoRecurso();
       try {
         const prep = await prepararRecurso({ recurso: rr.recurso, ...ctx, raizAtual: esp, rodar: rodarTeste, prazoS: PRAZO_RESTAURO_S });
@@ -298,6 +308,8 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
         throw e;
       }
     }
+    const b = await basalDe(m, cwd);
+    if (marca !== undefined && b.rc !== 0) { retirarMarca(marca.arq, marca.impressao); marca = undefined; }
     let a;
     try {
       a = await aplicarMutacao({
@@ -406,8 +418,12 @@ export async function mutacoes(deps, pos, flags) {
     writeFileSync(tmp, `${JSON.stringify(lista, null, 2)}\n`);
     renameSync(tmp, destino);
   }
+  deps.aposGravarArquivo?.(destino); // só para teste: o que outra chamada faria entre a gravação e a releitura
   const agoraBytes = readFileSync(destino);
-  const total = JSON.parse(agoraBytes.toString('utf8')).length;
+  let noArquivo;
+  try { noArquivo = JSON.parse(agoraBytes.toString('utf8')); } catch { noArquivo = null; }
+  if (!Array.isArray(noArquivo) || nova.some((n) => !noArquivo.some((a) => estavel(a) === estavel(n)))) throw new Falha('arquivo_mudou', `o arquivo ${t.mutacoes} mudou depois da gravação e já não traz todos os itens desta chamada; nada foi registrado, repita o comando`);
+  const total = noArquivo.length;
   const hash = sha256(agoraBytes);
   const ultimo = ultimoDaTask(Falha, eventos, task, 'mutacoes.gravadas');
   if (ultimo !== undefined && ultimo.dados.sha256 === hash) return { task, arquivo: t.mutacoes, total, acrescentadas: 0, sha256: hash, evento: null, igual: true };

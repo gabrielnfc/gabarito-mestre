@@ -27,8 +27,7 @@ Review **adversarial**: veredito **binário** com achados `BLOCKER / MAJOR / MIN
 3. **Execute as mutações:**
    - as **prescritas no plano/spec** para esta task (`referencia.md §9.4`): cada uma **tem** que derrubar a suíte; a que não derrubar é achado MAJOR ("verde mentindo", §9.5);
    - **mais 1 ou 2 suas**, escolhidas pelo risco do diff (ex.: remover filtro de tenant · trocar 404 por 403 · inverter ordem upload↔hash · tratar página cheia como censo);
-   - método, no loop: o comando `mutar <task> <nome>` do CLI do loop (`${CLAUDE_PLUGIN_ROOT}/gates/scripts/loop.mjs`, chamado com `node`; `--arquivo <json>` no lugar do nome, para a sua) roda a mutação num espelho descartável e nunca edita arquivo do repositório, protegido ou não. **Só `morta` conta como prova**: `viva`, `nao_provada` e `basal_vermelho` saem com rc 1 e são achado. Confira com `git diff --stat` que a worktree não mudou.
-   - sem o loop (não há entrega nem CLI): aplique a mutação com `Edit`, rode a suíte, registre, **reverta** (`git checkout -- <arquivo>` ou `git stash`) e confira com `git diff --stat`.
+   - método: aplique a mutação com `Edit`, rode a suíte, registre o resultado, **reverta** (`git checkout -- <arquivo>` ou `git stash`). Nunca deixe mutação no worktree — confira com `git diff --stat` ao fim.
 
 4. **Procure por padrão** (lista do prompt de papel): I1 leitura paginada como censo · I2 introspecção como prova de ausência · I3 resposta sem read-back · I4 leitura vazia que apaga · filtro que alarga · R10 tenant furado · I11 ambiguidade virando terminal · R8 idempotência delegada · migration sem plano de volta · claim de relatório não conferida no código (R18).
 

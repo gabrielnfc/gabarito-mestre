@@ -120,8 +120,11 @@ describe('mutar: a mutação roda num espelho descartável', () => {
 
   test('mutar-com-node-modules-da-worktree: o espelho recebe os arquivos ignorados da worktree da task (node_modules e .env) e o teste que depende deles passa no basal', () => {
     const amb = montar({
-      mutacoes: [mut({ teste: `${ESPERA} node -e "if (require('dep-x') !== 'ok') process.exit(1)" && test -f .env && grep -q ORIG src/t1.txt` })],
+      gitignore: '.harness/entregas/\n.harness/worktrees/\nnode_modules\n.env\n.tmp-gabarito/\n',
+      mutacoes: [mut({ teste: `${ESPERA} node -e "if (require('dep-x') !== 'ok') process.exit(1)" && test -f .env && test ! -e .tmp-gabarito && grep -q ORIG src/t1.txt` })],
       ignorados: (wt) => {
+        mkdirSync(join(wt, '.tmp-gabarito'), { recursive: true }); // o relatório do revisor: ignorado pelo git, nunca vai ao espelho
+        writeFileSync(join(wt, '.tmp-gabarito', 'review-r1.md'), 'relatorio\n');
         mkdirSync(join(wt, 'node_modules', 'dep-x'), { recursive: true });
         writeFileSync(join(wt, 'node_modules', 'dep-x', 'index.js'), "module.exports = 'ok';\n");
         writeFileSync(join(wt, '.env'), 'SEGREDO=valor-que-nunca-sai\n');
@@ -172,6 +175,35 @@ describe('mutar: a mutação roda num espelho descartável', () => {
     assert.deepEqual([r.rc, r.j.erro], [1, 'espelho_compartilhado'], r.out);
     assert.equal(existsSync(marca), false, 'nenhum teste rodou');
     assert.deepEqual(sobras(amb), SEM_SOBRAS);
+  });
+
+  test('mutar-link-relativo-para-a-worktree-recusa: link relativo que sobe até a raiz e desce à worktree cai no código dela: recusa com espelho_compartilhado, sem rodar nada', () => {
+    const marca = join(novoTmp('mutar-marca-'), 'rodou');
+    const amb = montar({
+      arquivos: { 'packages/lib/index.js': 'module.exports = "ORIG";\n' },
+      ignorados: (wt) => {
+        mkdirSync(join(wt, 'node_modules'), { recursive: true });
+        symlinkSync(`${'../'.repeat(40)}${join(wt, 'packages', 'lib').slice(1)}`, join(wt, 'node_modules', 'lib'));
+      },
+      mutacoes: [mut({ teste: `touch '${marca}'; ${TESTE}` })],
+    });
+    const r = mutar(amb, 'm1');
+    assert.deepEqual([r.rc, r.j.erro], [1, 'espelho_compartilhado'], r.out);
+    assert.equal(existsSync(marca), false, 'nenhum teste rodou');
+    assert.deepEqual(sobras(amb), SEM_SOBRAS);
+  });
+
+  test('mutar-cwd-fora-do-espelho-recusa: cwd absoluto (a worktree) ou ../.. recusa com mutacoes_invalidas e nenhum comando roda, nem o basal', () => {
+    for (const cwd of [null, '../..', '..']) {
+      const marca = join(novoTmp('mutar-marca-'), 'rodou');
+      const amb = montar({ mutacoes: [mut({ teste: `touch '${marca}'; ${TESTE}` })] });
+      const fora = cwd ?? amb.wt('T1');
+      const r = amb.cli(['mutar', 'T1', '--arquivo', arquivoDe(amb, 'cwd.json', [mut({ nome: 'p1', cwd: fora, teste: `touch '${marca}'; ${TESTE}` })])]);
+      assert.deepEqual([r.rc, r.j.erro], [1, 'mutacoes_invalidas'], `${fora}: ${r.out}`);
+      assert.match(r.j.mensagem, /cwd fora do espelho/);
+      assert.equal(existsSync(marca), false, `${fora}: nenhum comando rodou`);
+      assert.deepEqual(sobras(amb), SEM_SOBRAS);
+    }
   });
 
   test('mutar-tempo-zero-nao-prova: o teste que falha em tempo ~zero (frente ao basal) sai nao_provada, rc 1, nunca morta', () => {
@@ -295,6 +327,27 @@ describe('mutar: o recurso (banco) é restaurado', () => {
     assert.deepEqual(sobras(amb), SEM_SOBRAS);
   });
 
+  test('mutar-recurso-em-uso-nao-roda-o-basal: a marca viva de outro gate no banco recusa com recurso_em_uso ANTES de qualquer comando do teste (a ordem do gate: marca, depois o basal)', async () => {
+    const marcador = join(novoTmp('mutar-basal-'), 'tocou-o-banco');
+    const { amb, estado } = comBanco(() => 'true', { mutacoes: [mut({ arquivo: 'src/db.dat', teste: `touch '${marcador}'; ${ESPERA} grep -q ORIG src/db.dat` })] });
+    const R = await import('../lib/restauro.mjs');
+    const pd = R.pastaDasMarcas({ ...process.env, GABARITO_ESTADO_DIR: estado });
+    const a = await R.abrirMarca({ recurso: 'banco', projeto: R.projetoDe(amb.dir).projeto, dir: pd.dir, eu: R.euMesmo(), raizAtual: amb.dir, rodar: async () => ({ rc: 0 }), prazoS: 5, dados: { comando: 'true', arquivo: 'src/db.dat', raiz: amb.dir, sha256: 'a'.repeat(64) } });
+    assert.equal(a.ok, true, JSON.stringify(a));
+    const r = amb.cli(['mutar', 'T1', 'm1'], { extra: { GABARITO_ESTADO_DIR: estado } });
+    assert.deepEqual([r.rc, r.j.erro], [1, 'recurso_em_uso'], r.out);
+    assert.equal(existsSync(marcador), false, 'o basal não rodou sobre o recurso em uso');
+    assert.equal(readdirSync(join(estado, 'sujo')).length, 1, 'a marca do outro gate segue');
+    assert.deepEqual(sobras(amb), SEM_SOBRAS);
+  });
+
+  test('mutar-basal-vermelho-com-recurso-tira-a-marca: basal vermelho no banco sai basal_vermelho e a marca que abriu antes do basal sai (nada de recurso sujo)', () => {
+    const { estado, cli } = comBanco(() => 'true', { mutacoes: [mut({ arquivo: 'src/db.dat', teste: 'exit 1' })] });
+    const r = cli(['mutar', 'T1', 'm1']);
+    assert.deepEqual([r.rc, r.j.erro], [1, 'basal_vermelho'], r.out);
+    assert.deepEqual(existsSync(join(estado, 'sujo')) ? readdirSync(join(estado, 'sujo')) : [], [], 'a marca saiu');
+  });
+
   test('mutar-restauro-que-falha-mantem-a-marca: restauro com rc diferente de zero recusa (restauro_falhou), mantém a marca e aponta recurso limpar', () => {
     const { estado, cli } = comBanco(() => 'exit 1');
     const r = cli(['mutar', 'T1', 'm1']);
@@ -309,7 +362,7 @@ describe('mutar: o executor é do teste de módulo', () => {
     cwd: amb.dir, flags: {}, Falha, gravar: () => { throw new Error('mutar não grava'); }, gravarSemPlano: () => { throw new Error('mutar não grava'); },
     lerDiarioEstrito, contexto: (e = {}) => contexto(amb.dir, e), carregarPlano, raizDe: () => amb.dir, rodar: rodarProcesso, agora: Date.now, env: { ...amb.env }, ...extra,
   });
-  const comTmpDoTeste = async (amb, fn) => { const antes = process.env.TMPDIR; process.env.TMPDIR = amb.tmpSistema; try { return await fn(); } finally { process.env.TMPDIR = antes; } };
+  const comTmpDoTeste = async (amb, fn) => { const antes = process.env.TMPDIR; process.env.TMPDIR = amb.tmpSistema; try { return await fn(); } finally { if (antes === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = antes; } };
 
   test('mutar-descarta-quando-lanca: o teste que lança (ou o executor que quebra) não deixa espelho, e a worktree da task segue com os mesmos bytes', async () => {
     const amb = montar();
@@ -618,6 +671,14 @@ describe('mutacoes: gravar as mutações da task, só criando ou acrescentando',
       assert.deepEqual(gravados, []);
     });
 
+    test('releitura-item-sobrescrito-por-outra-chamada: outra chamada sobrescreve o arquivo entre a gravação e a releitura (os itens desta somem) ⇒ arquivo_mudou, nenhum evento', async () => {
+      const amb = emImpl();
+      const { gravar, gravados } = falso(amb, () => {});
+      const deps = { ...depsDe(amb, gravar), aposGravarArquivo: (destino) => writeFileSync(destino, json([mut({ nome: 'de-outra-chamada' })])) };
+      await assert.rejects(() => modulo.mutacoes(deps, ['T1'], deps.flags), (e) => e.erro === 'arquivo_mudou' && /já não traz todos os itens/.test(e.message));
+      assert.deepEqual(gravados, [], 'nenhum evento diz que os itens estão lá');
+    });
+
     test('releitura-sem-mudanca-grava: sem nada mudando, o evento sai pelo gravar com os dados da conta', async () => {
       const amb = emImpl();
       const { gravar, gravados } = falso(amb, () => {});
@@ -629,7 +690,7 @@ describe('mutacoes: gravar as mutações da task, só criando ou acrescentando',
 });
 
 describe('o revisor vê o que entrou por comando', () => {
-  test('revisor-ve-a-diferenca: o `iniciar <task> revisor` devolve {total, acrescentadas} do último mutacoes.gravadas, mesmo com o arquivo de mutações fora do diff', () => {
+  test('revisor-ve-a-diferenca: o `iniciar <task> revisor` devolve {total, acrescentadas} do último mutacoes.gravadas', () => {
     const amb = montar({ mutacoes: null, concluir: false });
     const f1 = arquivoDe(amb, 'um.json', [mut()]);
     const f2 = arquivoDe(amb, 'dois.json', [mut(), mut2()]);
