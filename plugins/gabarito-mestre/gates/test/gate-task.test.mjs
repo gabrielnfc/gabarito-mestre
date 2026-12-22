@@ -1746,3 +1746,70 @@ describe('gate-task: suíte guardada (GM-32 T13)', () => {
     assert.ok(statSync(join(dir, PASTA_CACHE_SUITES)).isDirectory());
   });
 });
+
+describe('gate-task: linha principal (GM-32 T14, REQ-GAT-3)', () => {
+  const SEG = 'tok = ghp_' + 'a'.repeat(30) + '\n';
+  /** A task fez 1 commit próprio e trouxe a linha principal (que tem commit fora do padrão, arquivo fora do escopo e segredo) por 1 merge. */
+  function comMerge() {
+    const { dir, base } = repo();
+    g(dir, 'checkout', '-q', '-b', 'linha', base);
+    commit(dir, 'src/m.txt', SEG, 'main avanca sem padrao');
+    g(dir, 'checkout', '-q', 'wt/GM-10-3');
+    commit(dir, 'src/b.txt', 'b\n');
+    g(dir, 'merge', '-q', '-m', 'chore(GM-10): traz a base da entrega', 'linha');
+    return { dir, base };
+  }
+  const files = ['src/b.txt'];
+
+  test('linha-principal-tira-o-que-ela-alcanca-do-padrao-do-escopo-e-do-segredo: com a linha o merge passa; sem ela o mesmo diff reprova nos três', async () => {
+    const { dir, base } = comMerge();
+    const com = await avaliar({ wt: dir, base, files, linhaPrincipal: 'linha', ...verde });
+    assert.equal(com.reprova, 0, texto(com));
+    assert.match(texto(com), /2 commit\(s\) no padrão/);
+    assert.match(texto(com), /1 arquivo\(s\) dentro do escopo/);
+    assert.match(texto(com), /sem segredo no diff/);
+    const sem = await avaliar({ wt: dir, base, files, ...verde });
+    assert.match(texto(sem), /commit fora do padrão: main avanca sem padrao/);
+    assert.match(texto(sem), /fora do escopo: src\/m\.txt/);
+    assert.match(texto(sem), /possível segredo/);
+  });
+
+  test('linha-principal-copia-por-rebase: a cópia de um commit da linha (mesmo patch, outro sha, como o rebase --rebase-merges deixa) sai como o original', async () => {
+    const { dir, base } = repo();
+    g(dir, 'checkout', '-q', '-b', 'linha', base);
+    commit(dir, 'src/m.txt', SEG, 'main avanca sem padrao');
+    g(dir, 'checkout', '-q', 'wt/GM-10-3');
+    commit(dir, 'src/b.txt', 'b\n');
+    g(dir, 'cherry-pick', '--allow-empty', '-x', 'linha');
+    g(dir, 'commit', '-q', '--amend', '-m', 'main avanca sem padrao');
+    assert.notEqual(g(dir, 'rev-parse', 'HEAD').trim(), g(dir, 'rev-parse', 'linha').trim(), 'é cópia, não o mesmo commit');
+    const r = await avaliar({ wt: dir, base, files, linhaPrincipal: 'linha', ...verde });
+    assert.equal(r.reprova, 0, texto(r));
+    assert.match(texto(r), /1 commit\(s\) no padrão/);
+    assert.match(texto(r), /1 arquivo\(s\) dentro do escopo/);
+    assert.match(texto(r), /sem segredo no diff/);
+  });
+
+  test('linha-principal-padrao-de-commit: só o commit da linha sai; o commit próprio fora do padrão ao lado do merge reprova', async () => {
+    const { dir, base } = comMerge();
+    commit(dir, 'src/b.txt', 'b2\n', 'sem padrao nenhum');
+    const r = await avaliar({ wt: dir, base, files, linhaPrincipal: 'linha', ...verde });
+    assert.match(texto(r), /commit fora do padrão: sem padrao nenhum$/m);
+    assert.doesNotMatch(texto(r), /main avanca sem padrao/);
+  });
+
+  test('linha-principal-escopo: o arquivo fora do escopo de um commit próprio ao lado do merge reprova, e o da linha não entra na lista', async () => {
+    const { dir, base } = comMerge();
+    commit(dir, 'src/z.txt', 'z\n');
+    const r = await avaliar({ wt: dir, base, files, linhaPrincipal: 'linha', ...verde });
+    assert.match(texto(r), /fora do escopo: src\/z\.txt$/m);
+    assert.doesNotMatch(texto(r), /src\/m\.txt/);
+  });
+
+  test('linha-principal-segredo: o segredo de um commit próprio ao lado do merge reprova mesmo com a linha', async () => {
+    const { dir, base } = comMerge();
+    commit(dir, 'src/b.txt', SEG, 'feat(GM-10): segredo meu');
+    const r = await avaliar({ wt: dir, base, files, linhaPrincipal: 'linha', ...verde });
+    assert.match(texto(r), /possível segredo.*src\/b\.txt/);
+  });
+});

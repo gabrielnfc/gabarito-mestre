@@ -314,7 +314,7 @@ export async function aplicarMutacao({ wt, m, basal, restaurar, rodar = rodarShe
 /**
  * opts: { wt, base, card?, red?: string[], files?: string[], mutacoes?: [],
  *         suites?: (string|{nome,cmd,cwd?,semContagem?,serial?,recursos?})[], proibidos?: string[] (regex), rodar?: fn,
- *         recursos?: string[] (da task), env?: ambiente que dá a pasta de estado das marcas, prazoRestauroS?: number }
+ *         linhaPrincipal?: string (ref cujos commits saem do padrão, do escopo e da varredura; só task com merge), recursos?: string[] (da task), env?: ambiente que dá a pasta de estado das marcas, prazoRestauroS?: number }
  * GM-27 T11: recurso em uso por gate vivo LANÇA `recurso_em_uso` (nem VERDE nem REPROVADO: a task segue aprovada).
  * Devolve { reprova, alertas, relato, suites, testes, mutacoes, semContagem } (os quatro últimos
  * contam o que rodou e provou: VERDE sem nenhum é impossível).
@@ -381,7 +381,10 @@ export async function avaliar(opts) {
   if (ignorados.length) aviso(`${ignorados.length} ignorado(s) na worktree: ${ignorados.map((l) => l.slice(3)).join(', ')}`);
 
   // 2. Conventional Commits com o card
-  const commits = git('log', '--format=%s', `${base}..HEAD`).trim().split('\n').filter(Boolean);
+  // GM-32 T14 (REQ-GAT-3): numa task com merge, o que a linha principal alcança sai do padrão de commit, do escopo e da varredura de segredo (o merge em si é conferido pelo CLI com `merge-tree`).
+  // `--cherry-pick --right-only` tira também a CÓPIA que o `rebase --rebase-merges` faz de um commit da linha (mesmo patch, outro sha): o rebase de um merge não preserva o commit da main.
+  const faixa = opts.linhaPrincipal === undefined ? [`${base}..HEAD`] : ['--cherry-pick', '--right-only', `${opts.linhaPrincipal}...HEAD`, `^${base}`];
+  const commits = git('log', '--format=%s', ...faixa).trim().split('\n').filter(Boolean);
   const c = esc(card);
   const padrao = new RegExp(`^(feat|fix|enabler|debt|spike|task|perf|refactor)\\(${c}\\): |^(docs|test|chore|ci|build)(\\(${c}\\))?: `);
   const ruins = commits.filter((s) => !padrao.test(s));
@@ -389,7 +392,9 @@ export async function avaliar(opts) {
   ruins.length ? falhar(`commit fora do padrão: ${ruins.join(' | ')}`) : commits.length && ok(`${commits.length} commit(s) no padrão`);
 
   // 3. Escopo: `dir/` é prefixo; sem barra final é arquivo exato. --no-renames: os dois lados contam.
-  const arquivos = git('diff', '--name-only', '--no-renames', `${base}..HEAD`).trim().split('\n').filter(Boolean);
+  const arquivos = [...new Set((opts.linhaPrincipal === undefined
+    ? git('diff', '--name-only', '--no-renames', `${base}..HEAD`)
+    : git('log', '--no-merges', '--name-only', '--no-renames', '--format=', ...faixa)).trim().split('\n').filter(Boolean))];
   if (opts.files === undefined) {
     aviso('escopo não verificado: sem --files');
   } else if (!Array.isArray(opts.files) || !opts.files.length || opts.files.some((p) => typeof p !== 'string' || !p.trim())) {
@@ -406,7 +411,7 @@ export async function avaliar(opts) {
   const doTeste = (f) => /(^|\/)test(s)?\//.test(f) || /\.test\.[mc]?[jt]s$/.test(f);
   const adicionadas = [];
   let atual = '';
-  for (const l of git('diff', '-U0', `${base}..HEAD`).split('\n')) {
+  for (const l of (opts.linhaPrincipal === undefined ? git('diff', '-U0', `${base}..HEAD`) : git('log', '-p', '-U0', '--no-merges', '--no-renames', '--format=', ...faixa)).split('\n')) {
     if (l.startsWith('+++ ')) atual = l.slice(4).replace(/^b\//, '');
     else if (l.startsWith('+')) adicionadas.push({ f: atual, l: l.slice(1) });
   }

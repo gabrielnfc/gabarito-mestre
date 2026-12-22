@@ -1,0 +1,194 @@
+[
+ {
+  "nome": "T14a_rebase_com_base_ancestral",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "  if (ancestral) return 'nenhum';\n",
+  "para": "  void ancestral;\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='base-ancestral-sem-rebase|estrategiaDeRebase' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14b_sem_rebase_merges",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "...(estrategia === 'rebase-merges' ? ['--rebase-merges'] : [])",
+  "para": "...[]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='rebase-merges-preserva' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14c_pula_a_comparacao_do_merge",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const merges = loopIntegrar.conferirMerges({ git, ambienteGit, wt, base, revisado, linha: linhaPrincipal, escopoEfetivo: escEfetivo, Falha });",
+  "para": "const merges = [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='conflito-fora-do-escopo-reprova|merge-com-arquivo-a-mais|conflito-com-um-lado-aparece' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14d_linha_principal_e_a_branch_da_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "linhaPrincipal = loopIntegrar.lerLinhaPrincipal({ git, raiz: c.raiz, nome: nomeDaLinha, Falha }).ref;",
+  "para": "linhaPrincipal = `refs/heads/${base}`;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='task-com-merge-ate-integrada|fetch-falha-nao-integra' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14e_divergencia_vira_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "  throw new Falha(\n    'mutacoes_divergentes',",
+  "para": "  return new Falha(\n    'mutacoes_divergentes',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='base-8-task-5-recusa|divergente-lista-faltam-e-mudaram' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14f_compara_so_base_e_revisado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "if (daBase === doAncestral || daBase === doRevisado) return;",
+  "para": "if (daBase === doRevisado) return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='task-8-base-5-antiga-integra' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14g_usa_o_sha_do_abrir_no_lugar_do_ancestral_comum",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "ancestral = git(wt, 'merge-base', `refs/heads/${base}`, revisado);",
+  "para": "ancestral = git(wt, 'config', '--get', `branch.wt/${entrega}-${task}.gabaritoBaseSha`);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='task-trouxe-8-e-acrescentou-1-integra-9' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14h_recusa_tambem_fora_do_escopo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "if (!noEscopo || norm === null) return;",
+  "para": "if (norm === null) return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='divergente-fora-do-escopo-nao-recusa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14i_lista_so_as_que_faltam",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "else if (!isDeepStrictEqual(par, it)) mudaram.push(nome);",
+  "para": "else if (false) mudaram.push(nome);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='divergente-lista-faltam-e-mudaram|diferencaDeListas' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14j_integrar_nao_passa_os_recursos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "suites: suitesDaTask(wt, t), recursos: t.recursos, linhaPrincipal });",
+  "para": "suites: suitesDaTask(wt, t), linhaPrincipal });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='integrar-passa-os-recursos-da-task' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14k_pula_a_conferencia_do_banco",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "loopIntegrar.conferirBanco({ raiz: c.raiz, t, dentro:",
+  "para": "void ({ raiz: c.raiz, t, dentro:",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='mutacao-de-banco-nascida-na-task-recusa-no-integrar' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14l_sem_o_fetch_da_linha_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "git(raiz, 'fetch', '--no-tags', '--quiet', 'origin', `+refs/heads/${nome}:${ref}`);",
+  "para": "void nome;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='fetch-falha-nao-integra' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14m_versao_minima_do_git_baixa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "Number(m[2]) >= 38",
+  "para": "Number(m[2]) >= 37",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='versaoDoGitServe' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14n_merge_sem_a_diferenca_do_automatico",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "const arquivos = [...new Set([...emConflito, ...diferentes])].sort();",
+  "para": "const arquivos = [...new Set([...emConflito])].sort();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-com-arquivo-a-mais' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14o_merge_sem_a_lista_de_conflito",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "conflito: emConflito.sort(),",
+  "para": "conflito: [],",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='conflito-com-um-lado-aparece' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14p_merge_de_3_pais_segue",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "if (pais.length !== 2) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='merge-de-3-pais-recusa' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14q_gate_padrao_de_commit_sem_a_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "const commits = git('log', '--format=%s', ...faixa)",
+  "para": "const commits = git('log', '--format=%s', `${base}..HEAD`)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='linha-principal-tira-o-que-ela|linha-principal-copia|linha-principal-padrao' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14r_gate_escopo_sem_a_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": ": git('log', '--no-merges', '--name-only', '--no-renames', '--format=', ...faixa)).trim()",
+  "para": ": git('diff', '--name-only', '--no-renames', `${base}..HEAD`)).trim()",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='linha-principal-tira-o-que-ela|linha-principal-copia|linha-principal-escopo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14s_gate_segredo_sem_a_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "git('log', '-p', '-U0', '--no-merges', '--no-renames', '--format=', ...faixa)).split",
+  "para": "git('diff', '-U0', `${base}..HEAD`)).split",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='linha-principal-tira-o-que-ela|linha-principal-copia|linha-principal-segredo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14t_gate_sem_cherry_pick_a_copia_do_rebase_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "['--cherry-pick', '--right-only', ",
+  "para": "['--right-only', ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='linha-principal-copia' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14u_revisor_com_acrescentadas_trocada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "acrescentadas: gravada.dados.acrescentadas }",
+  "para": "acrescentadas: gravada.dados.total }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='iniciar-revisor-traz-mutacoes' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14v_revisor_sem_os_merges",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "saida.merges = merges.map((m) => ({ merge: m.merge, arquivos: m.arquivos, conflito: m.conflito, fora_do_escopo: m.fora }));",
+  "para": "saida.merges = [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='conflito-com-um-lado-aparece|conflito-fora-do-escopo-reprova' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14w_busca_a_linha_mesmo_sem_merge",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "  if (comMerge) {\n",
+  "para": "  if (true) {\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='sem-merge-igual' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T14x_sem_merge_usa_rebase_merges",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-integrar.mjs",
+  "de": "return merge ? 'rebase-merges' : 'rebase';",
+  "para": "return 'rebase-merges';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='sem-merge-igual|estrategiaDeRebase' test/loop-integrar.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
