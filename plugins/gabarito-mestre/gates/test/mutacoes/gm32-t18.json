@@ -106,8 +106,8 @@
   {
     "nome": "T18j_espera_cala_a_parada_do_nucleo",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "if (ocupado || pousoPedido || ord === null || !c.valido || plano.tasks.length === 0) return null;",
-    "para": "if (ocupado || pousoPedido || c.esperas.length > 0 || ord === null || !c.valido || plano.tasks.length === 0) return null;",
+    "de": "if ((ocupado && !escondida) || pousoPedido || ord === null || !c.valido || plano.tasks.length === 0) return null;",
+    "para": "if ((ocupado && !escondida) || pousoPedido || c.esperas.length > 0 || ord === null || !c.valido || plano.tasks.length === 0) return null;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-blocos.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -316,6 +316,30 @@
     "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
     "de": "if (escondida) return {",
     "para": "if (escondida && idade > TRAVA_LONGA_MS) return {",
+    "teste": "bash scripts/test/mod-test.sh",
+    "cwd": "plugins/gabarito-mestre"
+  },
+  {
+    "nome": "T18c2a_ocupado_antes_da_parada_escondida",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if ((ocupado && !escondida) || pousoPedido",
+    "para": "if (ocupado || pousoPedido",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=com-agente-vivo test/painel-blocos.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T18c2b_ocupado_nunca_cala_a_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if ((ocupado && !escondida) || pousoPedido",
+    "para": "if (pousoPedido",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=com-agente-vivo test/painel-blocos.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T18c2c_faixa_do_mod_ocupado_antes_da_parada_escondida",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "if ((ocupado && !escondida) || pousoPedido",
+    "para": "if (ocupado || pousoPedido",
     "teste": "bash scripts/test/mod-test.sh",
     "cwd": "plugins/gabarito-mestre"
   }

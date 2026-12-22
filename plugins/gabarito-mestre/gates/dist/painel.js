@@ -1272,7 +1272,8 @@ function travaLonga(plano       , c         , entrada             , ocupado     
   const { ord } = c;
   // GM-32 T18 r2: quando a pausa ou a espera escondeu o `loop.parar` (e com ele o PAROU) a parada do núcleo aparece em qualquer idade do `loop.parar`, sem esperar a trava longa; o resto vale o limiar de sempre
   const escondida = c.semLoopParar;
-  if (ocupado || pousoPedido || ord === null || !c.valido || plano.tasks.length === 0) return null;
+  // GM-32 T18 c2r1: com a parada escondida, agente vivo de outra task ou integração em 2º plano (`ocupado`) não a cala: a parada do núcleo vale; sem nada escondido o `ocupado` cala a trava, como sempre
+  if ((ocupado && !escondida) || pousoPedido || ord === null || !c.valido || plano.tasks.length === 0) return null;
   let motivo                     = null;
   let task                = null;
   if (c.parar !== null) motivo = c.parar.motivo;

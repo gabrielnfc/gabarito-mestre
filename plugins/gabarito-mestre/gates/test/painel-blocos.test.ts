@@ -13,6 +13,7 @@ import { fraseHistorico, historicoDe, paraTexto } from '../src/painel-texto.ts';
 import { PAPEL_EXECUTIVO } from '../src/painel-executivo.ts';
 import { orcamentoDe } from '../src/orcamento.ts';
 import { renderBlocos, renderEsquadrao } from '../src/painel-esquadrao.ts';
+import { integrandoDe } from '../src/painel-equipe.ts';
 import { linhaTecnica } from '../src/origem.ts';
 import { filaDe } from '../src/fila.ts';
 import { linhasDaFaixa } from '../../mod/painel.mjs';
@@ -2030,6 +2031,48 @@ test('pausa-nao-cala-a-parada-do-nucleo-em-nenhuma-idade (REQ-GRD-3, REQ-ESP-1, 
   assert.ok(temTrava(proj(ci[2], ci[1], daPausa('orquestrador')), 'ci_vermelho', 30), '30 min');
   const ci31 = paradas(149)[0];
   assert.ok(temTrava(proj(ci31[2], ci31[1], daPausa('orquestrador')), 'ci_vermelho', 31), '31 min');
+});
+
+test('pausa-nao-cala-a-parada-do-nucleo-com-agente-vivo (REQ-GRD-3, REQ-ESP-1, T18 c2r1): agente vivo de outra task ou integração em 2º plano não cala a parada do núcleo sob pausa do orquestrador, pausa do dono e espera; sem nada escondido o `ocupado` segue calando a trava', () => {
+  const temTrava = (s: EstadoPainel, motivo: MotivoParar): boolean => [...s.atencao, ...s.depende.map((i) => i.motivo)].some((x) => /^parado há \d+ min: /.test(x) && x.includes(TABELA_PARAR[motivo].texto.replace('<task>', 'T1')));
+  const umaTrava = (s: EstadoPainel): boolean => [...s.atencao, ...s.depende.map((i) => i.motivo)].some((x) => /^parado há \d+ min: /.test(x));
+  const ocupacoes: [string, Partial<Entrada>][] = [
+    ['agente vivo de T2', { agentes: [vivo('T2 implementador')] }],
+    ['integração de T2 em 2º plano', { segundoPlano: [{ id: 'bg', dono: 'orquestrador', texto: 'integrar T2', desde: AGORA - 60_000 }] }],
+    ['agente vivo e integração', { agentes: [vivo('T2 implementador')], segundoPlano: [{ id: 'bg', dono: 'orquestrador', texto: 'integrar T2', desde: AGORA - 60_000 }] }],
+  ];
+  // o loop.parar é de t = 165 (15 min antes de AGORA = 180): abaixo da trava longa; T2 está em voo
+  // `tp` = minuto do loop.parar, `ti` = minuto em que T2 entra em voo; o controle usa o loop.parar velho (t = 20, 160 min: além da trava longa), onde só o `ocupado` o cala
+  const paradas = (tp: number, ti: number): [MotivoParar, Item[]][] => [
+    ['bloqueio_guarda', [ini(1, 'T1'), e(2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), ini(ti, 'T2'), e(tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })]],
+    ['ci_vermelho', [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), ini(ti, 'T2'), e(tp, 'loop.parar', { motivo: 'ci_vermelho' })]],
+    // sem task em voo: o núcleo só diz `nao_conseguiu` quando nada está em curso, e o ocupado é o agente (ou a integração) que não é de task do plano
+    ['nao_conseguiu', [e(2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), e(tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })]],
+  ];
+  const estados: [string, Partial<Entrada>, Item[]][] = [
+    ['pausa do orquestrador', daPausa('orquestrador', 'aguardando a Sombra'), []],
+    ['pausa do dono', daPausa('dono'), []],
+    ['espera', {}, [espera(170, 200)]],
+  ];
+  for (const [nomeO, ocup] of ocupacoes) {
+    if (nomeO.includes('integração')) assert.deepEqual(integrandoDe((ocup as { segundoPlano?: unknown }).segundoPlano), ['T2'], 'premissa: o painel lê a integração');
+    for (const [motivo, itens] of paradas(165, 100)) {
+      const planoP = motivo === 'nao_conseguiu' ? P('T1') : P('T1', 'T2');
+      // controle: sem nada escondido o `ocupado` cala a trava (como na base) e o PAROU é o que fica
+      const velho = paradas(20, 10).find(([m]) => m === motivo)![1];
+      assert.ok(umaTrava(proj(planoP, velho)), `${motivo}: premissa, sem ocupado e com o loop.parar velho a trava longa aparece`);
+      const livre = proj(planoP, velho, ocup);
+      assert.ok(!temTrava(livre, motivo), `${motivo} com ${nomeO}, sem pausa nem espera: o ocupado segue calando a trava`);
+      assert.equal(umaTrava(livre), false, `${motivo} com ${nomeO}: sem trava`);
+      for (const [nome, extra, esperas] of estados) {
+        const onde = `${motivo} com ${nomeO} sob ${nome}`;
+        const s = proj(planoP, [...itens, ...esperas], { ...extra, ...ocup });
+        assert.equal(s.parar, null, `${onde}: o loop.parar antigo some`);
+        assert.ok(temTrava(s, motivo), `${onde}: a parada do núcleo segue: ATENÇÃO ${s.atencao.join('|')} DEPENDE ${s.depende.map((i) => i.motivo).join('|')}`);
+        for (const preset of PRESETS_T18) assert.ok(!/PAROU/.test(texto(s, { preset })), `${onde} (${preset}): sem o rótulo PAROU`);
+      }
+    }
+  }
 });
 
 test('pausa-so-esconde-o-loop-parar-antigo (REQ-GRD-3, T18 r1): o PAROU computado (diário inválido) e o da decisão de entrega seguem sob pausa e espera, mesmo com loop.parar antigo no diário', () => {

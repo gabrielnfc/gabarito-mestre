@@ -4421,6 +4421,33 @@ test('faixa-uma-linha-nao-cala-a-parada-do-nucleo-em-nenhuma-idade: cada parada 
     }
   }
 })
+test('faixa-uma-linha-nao-cala-a-parada-do-nucleo-com-agente-vivo: agente vivo de outra task ou integração em 2º plano não cala a parada do núcleo sob pausa do orquestrador, pausa do dono e espera; sem nada escondido o ocupado segue calando a trava', () => {
+  const vivoT18 = [{ id: 'a-T2', type: 'general-purpose', description: 'T2 implementador', status: 'running', uso: null }]
+  const bgT18 = [{ id: 'bg', dono: 'orquestrador', texto: 'integrar T2', desde: AGORA_T18 - 60_000 }]
+  const ocupacoes: [string, Record<string, any>][] = [['agente vivo de T2', { agentes: vivoT18 }], ['integração de T2 em 2º plano', { segundoPlano: bgT18 }], ['agente vivo e integração', { agentes: vivoT18, segundoPlano: bgT18 }]]
+  const paradas = (tp: number, ti: number): [string, string, any[], string[]][] => [
+    ['bloqueio_guarda', 'uma regra de segurança barrou o agente desta tarefa', [evT18(1, 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), evT18(2, 2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), evT18(3, ti, 'task.iniciada', { task: 'T2', papel: 'implementador' }), evT18(4, tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1', 'T2']],
+    ['ci_vermelho', 'CI vermelho 2× depois da última integração', [...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(22, ti, 'task.iniciada', { task: 'T2', papel: 'implementador' }), evT18(23, tp, 'loop.parar', { motivo: 'ci_vermelho' })], ['T1', 'T2']],
+    ['nao_conseguiu', 'sem próxima ação e sem agente vivo', [evT18(1, 2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), evT18(2, tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1']],
+  ]
+  for (const [nomeO, ocup] of ocupacoes) {
+    for (const [motivo, texto, eventos, tasks] of paradas(165, 100)) {
+      // controle: sem nada escondido o ocupado cala a trava (a linha única segue sendo o PAROU)
+      // controle: sem nada escondido a linha única é o PAROU do loop.parar, com ou sem agente vivo (o ocupado e a trava longa são do painel, testados nos gates)
+      const livre = faixaUmaLinha(estadoReal18(eventos, ocup, tasks), { root: '/repo' }) as any
+      expect(livre.texto, `${motivo} com ${nomeO}, sem pausa nem espera`).toContain('PAROU')
+      for (const [nome, ev, extra] of [['pausa do orquestrador', eventos, PAUSA_T18('orquestrador')], ['pausa do dono', eventos, PAUSA_T18('dono')], ['espera', [...eventos, ESPERA_T18(30, 170, 200)], {}]] as any[]) {
+        const onde = `${motivo} com ${nomeO} sob ${nome}`
+        const s = estadoReal18(ev, { ...extra, ...ocup }, tasks)
+        const f = faixaUmaLinha(s, { root: '/repo' }) as any
+        expect(s.parar, onde).toBe(null)
+        expect(f?.texto, onde).toContain(`parado há 15 min: ${texto}`)
+        expect(f.texto, onde).not.toContain('PAROU')
+        expect(f.cor, onde).toBe('error')
+      }
+    }
+  }
+})
 test('colunas-dos-botoes: cada botão é espaço + "[ " + rótulo + " ]"', () => {
   expect(colunasDosBotoes([{ rotulo: '1 uma nova' }])).toBe(15)
   expect(colunasDosBotoes([{ rotulo: '1 uma nova' }, { rotulo: '2 conversa avulsa' }])).toBe(15 + 22)
