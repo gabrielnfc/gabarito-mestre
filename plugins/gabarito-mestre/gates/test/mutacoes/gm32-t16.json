@@ -368,10 +368,10 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T16ar_sessao_p_ve_o_texto_como_opcao",
+  "nome": "T16ar_sessao_p_so_ve_antes_do_1o_texto",
   "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
-  "de": "if (a === '--' || a === '-' || !a.startsWith('-')) return false;",
-  "para": "if (a === '--' || a === '-' || !a.startsWith('-')) { i++; continue; }",
+  "de": ".filter((x) => x !== '').some(ehPrint)",
+  "para": ".filter((x) => x !== '').filter((x, i, l) => !l.slice(0, i).some((y) => !y.startsWith('-'))).some(ehPrint)",
   "teste": "node --experimental-strip-types --test --test-name-pattern=hook-texto-com-p-no-pedido test/pausa-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -384,19 +384,19 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T16at_sessao_p_sem_opcao_de_lista",
+  "nome": "T16at_sessao_p_ignora_o_depois_de_x_igual_v",
   "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
-  "de": "const DE_LISTA = new Set(['--add-dir', ",
-  "para": "const DE_LISTA = new Set([",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=argumentosTemP test/pausa-dono.test.mjs",
+  "de": ".filter((x) => x !== '').some(ehPrint)",
+  "para": ".filter((x) => x !== '').filter((x, i, l) => !l.slice(0, i).some((y) => y.includes('='))).some(ehPrint)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-texto-com-p-no-pedido test/pausa-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T16au_sessao_p_sem_opcao_sem_valor",
+  "nome": "T16au_sessao_p_sem_print_igual",
   "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
-  "de": "const SEM_VALOR = new Set(['-c', ",
-  "para": "const SEM_VALOR = new Set([",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=argumentosTemP test/pausa-dono.test.mjs",
+  "de": " || t.startsWith('--print=')",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-texto-com-p-no-pedido test/pausa-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -432,27 +432,27 @@
   "cwd": "plugins/gabarito-mestre/hooks"
  },
  {
-  "nome": "T16az_sessao_p_aridade_incerta_le",
+  "nome": "T16az_sessao_p_argv_ilegivel_le_como_interativa",
   "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
-  "de": "if (t.slice(i).some(ehPrint)) return null;",
-  "para": "if (false) return null;",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=aridade test/pausa-dono.test.mjs",
+  "de": "if (typeof args !== 'string' || args.trim() === '') return null;",
+  "para": "if (typeof args !== 'string' || args.trim() === '') return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=vazio test/pausa-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T16ba_sessao_p_debug_sem_valor",
+  "nome": "T16ba_sessao_p_janela_curta_do_argv",
   "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
-  "de": "'--verbose', '--dangerously-skip-permissions'",
-  "para": "'--verbose', '--debug', '--dangerously-skip-permissions'",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=aridade test/pausa-dono.test.mjs",
+  "de": ".filter((x) => x !== '').some(ehPrint)",
+  "para": ".filter((x) => x !== '').slice(0, 3).some(ehPrint)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-texto-com-p-no-pedido test/pausa-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T16bb_sessao_p_sem_opcao_de_1_valor",
-  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
-  "de": "new Set(['--model', ",
-  "para": "new Set([",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=exato test/pausa-dono.test.mjs",
+  "nome": "T16bb_pausa_ignora_o_claude_project_dir",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/pausa.mjs",
+  "de": "const raizSessao = raizPorFs(projeto) ?? raizCwd;",
+  "para": "const raizSessao = raizCwd;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-sessao-num-repo-e-cwd-em-outro test/pausa-dono.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {

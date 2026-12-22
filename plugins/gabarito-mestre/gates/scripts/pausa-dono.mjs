@@ -12,7 +12,7 @@
  *   `command_args` diferente de `pausar` e `retomar` (aparado) ... sai 0 calado (`painel …` e o resto são do mod e do texto do comando)
  *   `agent_id` presente (subagent) ........... block, qualquer valor
  *   sessão de vaga sem posse (a cópia) ...... block
- *   sessão `-p` ou que não se lê ............. block, indicando o mod e a sessão interativa (`lib/sessao-p.mjs`: só as opções antes do 1º texto)
+ *   sessão `-p` ou que não se lê ............. block, indicando o mod e a sessão interativa (`lib/sessao-p.mjs`: `-p`/`--print` em qualquer posição do argv)
  *   principal da worktree ilegível .......... block, nada gravado nem removido
  *   `pausar` .... cria (ou, sobre a do orquestrador, troca por) `{autor: "dono", motivo, em}`; sobre a do dono não reescreve. Relê: não confirmou ⇒ block
  *   `retomar` ... remove a de TODA raiz, qualquer autor (o dono desfaz o que for); relê: continua ⇒ block
