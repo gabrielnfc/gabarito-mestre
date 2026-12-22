@@ -287,6 +287,13 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     for (const papel of ['outro', 'revisor', 'implementador']) assert.equal(negaLista('node scripts/pausa.mjs', papel, null, () => null), null, `${papel} sem verbo`);
   });
 
+  test('pausa-glob-esconde-o-script (GM-32 T16 r1): glob, `?`, classe e chave na posição do script (nome ou 1º argumento de node) que casam com script coberto são negados a subagent; fora da posição e o orquestrador passam', () => {
+    const sel = grupo(['pausa-glob-'], { ramos: ['deny', 'passa'] });
+    for (const p of ['impl', 'rev', 'spike', 'sombra']) for (const f of ['estrela', 'interrogacao', 'classe', 'chave', 'direto', 'cd']) assert.ok(sel.some((c) => c.nome === `pausa-glob-${f}-${p}` && c.esperado === 'deny'), `${f} ${p}`);
+    for (const p of ['impl', 'rev']) for (const f of ['teste-glob', 'ls-glob']) assert.ok(sel.some((c) => c.nome === `pausa-glob-so-posicao-${f}-${p}` && c.esperado === 'passa'), `${f} ${p}`);
+    assert.ok(sel.some((c) => c.nome === 'pausa-glob-orq-passa' && c.esperado === 'passa'));
+  });
+
   test('negaLista-direta: a lista nega por si o que o piso já nega (defesa em profundidade): fila e vaga só listar, a todo papel', () => {
     const nega = (c, papel = 'outro') => negaLista(c, papel, null, () => null);
     for (const papel of ['outro', 'revisor', 'implementador']) {

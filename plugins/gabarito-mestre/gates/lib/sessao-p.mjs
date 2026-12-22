@@ -6,21 +6,25 @@
  * por isso só as OPÇÕES antes do 1º texto valem. Um pedido cujo texto contenha ` -p ` não é `-p`. `--print` não foi medido: tratado igual (H).
  *
  * Não deu para ler (sem processo `claude` na cadeia, `ps` falhou ou estourou, linha vazia) ⇒ `erro`, e quem chama RECUSA e indica o mod.
- * LIMITE DECLARADO: opção que o claude acrescentar e que leve valor é lida como "pula 1 texto": se o pedido vier logo depois dela e contiver ` -p `,
- * a sessão interativa é recusada a mais (nunca o contrário); executável com espaço no caminho só sai inteiro quando o `comm` o traz (macOS).
+ * GRAMÁTICA FECHADA: só se lê por inteiro o que se reconhece (opção sem valor, de 1 valor exato, de lista, ou `--x=v`). Opção de valor livre
+ * (`--system-prompt`, `--append-system-prompt`, `--settings`, `--agents`, `--debug`/`-d` com filtro opcional) ou DESCONHECIDA tem aridade incerta (o `ps` junta o argv com
+ * espaço): se um `-p`/`--print` vem depois dela, não sabemos se é opção ou texto ⇒ `null` (não leu ⇒ quem chama recusa). Isso também recusa a sessão interativa
+ * cujo pedido cita ` -p ` depois de uma dessas opções. Executável com espaço no caminho só sai inteiro quando o `comm` o traz (macOS).
  */
 import { execFileSync } from 'node:child_process';
 import { processoDaSessao, tabelaDeProcessos } from '../dist/vaga.js';
 
 /** Opções sem valor: o texto que vem depois é o pedido. */
-const SEM_VALOR = new Set(['-c', '--continue', '--verbose', '--debug', '--dangerously-skip-permissions', '--ide', '--strict-mcp-config', '--bg', '--fork-session', '--no-session-persistence', '--include-partial-messages', '-h', '--help', '-v', '--version']);
+const SEM_VALOR = new Set(['-c', '--continue', '--verbose', '--dangerously-skip-permissions', '--ide', '--strict-mcp-config', '--bg', '--fork-session', '--no-session-persistence', '--include-partial-messages', '-h', '--help', '-v', '--version']);
+/** Opções de exatamente 1 valor (uma palavra): pula 1 texto, e só 1. Tudo que não está aqui, nem em SEM_VALOR/DE_LISTA, é de aridade incerta. */
+const DE_1_VALOR = new Set(['--model', '--permission-mode', '--output-format', '--input-format', '--max-turns', '--session-id', '--fallback-model', '--effort', '--max-budget-usd', '--permission-prompt-tool']);
 /** Opções de lista (o commander engole todo texto até a próxima opção). */
 const DE_LISTA = new Set(['--add-dir', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--mcp-config', '--tools', '--plugin-dir']);
 
 const ehPrint = (t) => t === '-p' || t === '--print' || t.startsWith('--print=') || /^-[A-Za-z]+$/.test(t) && t.includes('p');
 
 /**
- * `true` se `-p`/`--print` está entre as opções antes do 1º texto; `false` se não; `null` se `args` não é uma linha de comando legível.
+ * `true` se `-p`/`--print` está entre as opções antes do 1º texto; `false` se não; `null` se `args` não é legível OU se um `-p`/`--print` vem depois de opção de aridade incerta.
  * `comm`: o nome do executável como o `ps` o diz (no macOS, o caminho inteiro); tira o executável pelo prefixo exato quando casa, senão pelo 1º token.
  */
 export function argumentosTemP(args, comm = '') {
@@ -39,7 +43,12 @@ export function argumentosTemP(args, comm = '') {
       while (i < t.length && !t[i].startsWith('-')) i++;
       continue;
     }
-    if (i < t.length && !t[i].startsWith('-')) i++; // valor provável da opção
+    if (DE_1_VALOR.has(a)) {
+      if (i < t.length && !t[i].startsWith('-')) i++;
+      continue;
+    }
+    if (t.slice(i).some(ehPrint)) return null; // aridade incerta: o -p seguinte pode ser valor ou opção
+    return false;
   }
   return false;
 }

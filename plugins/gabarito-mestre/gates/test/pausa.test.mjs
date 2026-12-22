@@ -368,6 +368,22 @@ describe('pausa.mjs pausar e retomar (REQ-GRD-3)', () => {
     }
   });
 
+  test('cli-escrita-que-nao-aparece-e-rc-1: a gravação some depois do wx ⇒ nao_confirmou, não "já pausado pelo null"', () => {
+    const { repo } = cenarioV();
+    const dir = mkdtempSync(join(tmpdir(), 'gm-t16-pre-'));
+    const pre = join(dir, 'some.mjs');
+    writeFileSync(pre, `import fs from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst w = fs.writeFileSync;\nfs.writeFileSync = (p, ...a) => { w(p, ...a); if (String(p).endsWith('PAUSAR')) fs.unlinkSync(p); };\nsyncBuiltinESMExports();\n`);
+    const env = { ...process.env };
+    delete env.CLAUDE_PROJECT_DIR;
+    const r = spawnSync(process.execPath, ['--import', pre, CLI, 'pausar', '--motivo', 'x'], { cwd: repo, env, encoding: 'utf8' });
+    const json = JSON.parse(r.stdout);
+    assert.equal(r.status, 1, r.stdout);
+    assert.equal(json.erro, 'nao_confirmou');
+    assert.equal(json.pausado, false);
+    assert.match(json.mensagem, /não apareceu/);
+    assert.equal(existsSync(arquivoDa(repo)), false);
+  });
+
   test('cli-retirada-que-nao-se-confirma-e-rc-1: o arquivo da pausa não sai ⇒ "continua pausado"', { skip: process.getuid?.() === 0 }, () => {
     const { repo } = cenarioV();
     grava(repo, JSON.stringify({ autor: 'orquestrador', motivo: 'm', em }));

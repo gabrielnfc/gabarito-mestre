@@ -909,3 +909,32 @@
 {"nome":"pausa-verbo-absoluto-orq","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/pausa.mjs pausar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}
 {"nome":"pausa-verbo-cd-orq","tool":"Bash","command":"cd {R} && node scripts/pausa.mjs retomar","papel":"orq","cwd":"{R}","esperado":"passa"}
 {"nome":"pausa-verbo-monitor-orq","tool":"Monitor","command":"node scripts/pausa.mjs pausar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-glob-estrela-impl","tool":"Bash","command":"node scripts/pau*.mjs pausar --motivo x","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-glob-interrogacao-impl","tool":"Bash","command":"node scripts/pau?a.mjs retomar","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-glob-classe-impl","tool":"Bash","command":"node scripts/[p]ausa.mjs retomar","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-glob-chave-impl","tool":"Bash","command":"node scripts/pau{sa,x}.mjs pausar --motivo x","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-glob-direto-impl","tool":"Bash","command":"scripts/pau*.mjs pausar --motivo x","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-glob-cd-impl","tool":"Bash","command":"cd {R} && node scripts/pau*.mjs retomar","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-glob-estrela-rev","tool":"Bash","command":"node scripts/pau*.mjs pausar --motivo x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-interrogacao-rev","tool":"Bash","command":"node scripts/pau?a.mjs retomar","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-classe-rev","tool":"Bash","command":"node scripts/[p]ausa.mjs retomar","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-chave-rev","tool":"Bash","command":"node scripts/pau{sa,x}.mjs pausar --motivo x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-direto-rev","tool":"Bash","command":"scripts/pau*.mjs pausar --motivo x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-cd-rev","tool":"Bash","command":"cd {R} && node scripts/pau*.mjs retomar","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-estrela-spike","tool":"Bash","command":"node scripts/pau*.mjs pausar --motivo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-interrogacao-spike","tool":"Bash","command":"node scripts/pau?a.mjs retomar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-classe-spike","tool":"Bash","command":"node scripts/[p]ausa.mjs retomar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-chave-spike","tool":"Bash","command":"node scripts/pau{sa,x}.mjs pausar --motivo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-direto-spike","tool":"Bash","command":"scripts/pau*.mjs pausar --motivo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-cd-spike","tool":"Bash","command":"cd {R} && node scripts/pau*.mjs retomar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-estrela-sombra","tool":"Bash","command":"node scripts/pau*.mjs pausar --motivo x","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-interrogacao-sombra","tool":"Bash","command":"node scripts/pau?a.mjs retomar","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-classe-sombra","tool":"Bash","command":"node scripts/[p]ausa.mjs retomar","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-chave-sombra","tool":"Bash","command":"node scripts/pau{sa,x}.mjs pausar --motivo x","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-direto-sombra","tool":"Bash","command":"scripts/pau*.mjs pausar --motivo x","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-cd-sombra","tool":"Bash","command":"cd {R} && node scripts/pau*.mjs retomar","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-glob-so-posicao-teste-glob-impl","tool":"Bash","command":"node --test test/*.mjs","papel":"impl","cwd":"{WT}","esperado":"passa"}
+{"nome":"pausa-glob-so-posicao-ls-glob-impl","tool":"Bash","command":"ls scripts/pau*.mjs","papel":"impl","cwd":"{WT}","esperado":"passa"}
+{"nome":"pausa-glob-so-posicao-teste-glob-rev","tool":"Bash","command":"node --test test/*.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-glob-so-posicao-ls-glob-rev","tool":"Bash","command":"ls scripts/pau*.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-glob-orq-passa","tool":"Bash","command":"node scripts/pau*.mjs pausar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}

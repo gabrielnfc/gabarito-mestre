@@ -974,11 +974,46 @@ function abreClaudeParaRetomar(comando: string): boolean {
   return temRetomar && !soCitacao(comando);
 }
 
+/**
+ * O glob esconde a citação (`node scripts/pau*.mjs pausar`, `scripts/lo?p.mjs`): o nome do script não aparece por extenso e `citaCoberto` não o vê. Nega-se o glob (ou `{`) NA POSIÇÃO do script
+ * (o nome do comando, ou o 1º argumento de `node` que não é opção) cujo nome-base, lido como padrão, casa com algum script coberto. `ls scripts/pau*.mjs` e `node --test test/*.mjs` não são a posição do script.
+ */
+function globEscondeScript(comando: string): boolean {
+  for (const seg of comando.split(/[;&|\n]/)) {
+    const t = seg.trim().split(/\s+/).filter((x) => x !== '');
+    let i = 0;
+    while (i < t.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(t[i])) i++;
+    if (i >= t.length) continue;
+    let alvo = t[i];
+    if (/^(?:node|nodejs)$/.test(baseDe(alvo))) {
+      let j = i + 1;
+      let semScript = false;
+      while (j < t.length && t[j].startsWith('-')) {
+        if (/^(?:--test(?:-.*)?|--check|-c|--eval|-e|--print|-p)$/.test(t[j])) semScript = true; // modo em que os argumentos não são o script (`--test test/*.mjs`)
+        j++;
+      }
+      if (semScript || j >= t.length) continue;
+      alvo = t[j];
+    }
+    const base = baseDe(alvo);
+    if (!/[*?[{]/.test(base) || /["'\\]/.test(base)) continue;
+    let re: RegExp;
+    try {
+      re = new RegExp(`^${base.replace(/[.+^$()|\\]/g, '\\$&').replace(/\[!/g, '[^').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\{([^}]*)\}/g, (_m, g: string) => `(?:${g.split(',').join('|')})`)}$`);
+    } catch {
+      return true; // padrão que não se lê: nega
+    }
+    if (NOMES_COBERTOS.some((n) => re.test(`${n}.mjs`))) return true;
+  }
+  return false;
+}
+
 function negaEstado(entrada: EntradaHook, ancora: () => string | null): string | null {
   if (!ehSubagent(entrada)) return null;
   const comando = (entrada.tool_input as Record<string, unknown>).command;
   if (typeof comando !== 'string') return null;
   if (pisoNega(comando)) return MSG_ESTADO;
+  if (globEscondeScript(comando)) return MSG_PAPEL;
   if (abreClaudeParaRetomar(comando)) return MSG_RETOMAR;
   return negaLista(comando, papelDe(entrada), typeof entrada.cwd === 'string' && entrada.cwd.startsWith('/') ? entrada.cwd : null, ancora);
 }

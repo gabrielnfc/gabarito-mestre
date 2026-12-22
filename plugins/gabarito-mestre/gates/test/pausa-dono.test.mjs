@@ -39,14 +39,30 @@ describe('argumentosTemP: só as opções antes do 1º texto', () => {
   });
   test('valor de opção não é o 1º texto: --model opus -p', () => {
     assert.equal(tem('claude --model opus -p x'), true);
-    assert.equal(tem('claude --settings /tmp/a.json --print'), true);
+    assert.equal(tem('claude --permission-mode plan --print'), true);
     assert.equal(tem('claude --add-dir /a /b -p'), true, 'opção de lista: o valor vai até a próxima opção');
     assert.equal(tem('claude --allowedTools Bash Read --print x'), true);
     assert.equal(tem('claude --model=opus -p'), true);
   });
-  test('opção desconhecida com valor: pula 1 valor, e só 1', () => {
-    assert.equal(tem('claude --nova-opcao valor -p x'), true);
-    assert.equal(tem('claude --nova-opcao valor texto -p'), false, 'depois do valor, o 1º texto fecha as opções');
+  test('opção de 1 valor exato: pula 1 valor, e só 1', () => {
+    assert.equal(tem('claude --model opus -p x'), true);
+    assert.equal(tem('claude --model opus texto -p'), false, 'depois do valor, o 1º texto fecha as opções');
+    for (const o of ['--model', '--permission-mode', '--output-format', '--input-format', '--max-turns', '--session-id', '--fallback-model', '--effort', '--max-budget-usd', '--permission-prompt-tool']) {
+      assert.equal(tem(`claude ${o} v -p x`), true, o);
+      assert.equal(tem(`claude ${o} v pedido -p`), false, o);
+    }
+  });
+  test('aridade incerta: -p/--print depois de opção de valor livre ou desconhecida ⇒ null (não leu, recusa); sem -p depois, false', () => {
+    for (const a of ['claude --append-system-prompt be brief -p x', 'claude --system-prompt a b -p x', 'claude --settings {"a": 1} -p x', 'claude --debug api -p x',
+      'claude --agents {"a": 1} --print x', 'claude -d api -p x', 'claude --nova-opcao valor -p x', 'claude --nova-opcao valor texto -p', 'claude --append-system-prompt be brief --print',
+      'claude --verbose --system-prompt a b -p x', 'claude --debug -p', 'claude --settings /tmp/a.json --print']) {
+      assert.equal(tem(a), null, a);
+    }
+    for (const a of ['claude --append-system-prompt be brief pedido', 'claude --debug api pedido', 'claude --system-prompt a b', 'claude --nova-opcao valor texto', 'claude --settings /tmp/a.json oi']) {
+      assert.equal(tem(a), false, a);
+    }
+    assert.equal(tem('claude -p --system-prompt a b'), true, '-p antes da opção incerta vale');
+    assert.equal(tem('claude --system-prompt=a -p'), true, '--x=v tem aridade conhecida');
   });
   test('o caminho do executável com espaço sai pelo comm (macOS traz o caminho inteiro)', () => {
     const comm = '/Users/Fulano de Tal/.local/share/claude/versions/2.1.352';
@@ -55,7 +71,7 @@ describe('argumentosTemP: só as opções antes do 1º texto', () => {
     assert.equal(tem(`${comm}`, comm), false);
   });
   test('cada opção sem valor deixa o texto seguinte ser o pedido, e cada opção de lista leva o valor até a próxima opção', () => {
-    for (const o of ['-c', '--continue', '--verbose', '--debug', '--dangerously-skip-permissions', '--ide', '--strict-mcp-config', '--bg', '--fork-session', '--no-session-persistence', '--include-partial-messages', '-h', '--help', '-v', '--version']) {
+    for (const o of ['-c', '--continue', '--verbose', '--dangerously-skip-permissions', '--ide', '--strict-mcp-config', '--bg', '--fork-session', '--no-session-persistence', '--include-partial-messages', '-h', '--help', '-v', '--version']) {
       assert.equal(tem(`claude ${o} pedido -p`), false, `${o}: o texto depois dela é o pedido`);
       assert.equal(tem(`claude ${o} -p`), true, `${o}: -p logo depois`);
     }
@@ -113,6 +129,8 @@ function rodarHook(a, entrada, { modo = 'interativa', cwd = a.repo, env = {} } =
     'texto-com-p': [join(a.pai, 'runner.cjs'), 'pedido', 'com', '-p', 'dentro', '--print'],
     p: ['-p', `require(${JSON.stringify(join(a.pai, 'runner.cjs'))})`],
     print: ['--print', `require(${JSON.stringify(join(a.pai, 'runner.cjs'))})`],
+    'valor-livre-antes-de-p': ['--require', join(a.pai, 'runner.cjs'), '-p', '0'],
+    'desconhecida-antes-de-print': ['-r', join(a.pai, 'runner.cjs'), '--print', '0'],
     'opcao-antes-de-p': ['--max-old-space-size=256', '-p', `require(${JSON.stringify(join(a.pai, 'runner.cjs'))})`],
   }[modo];
   const r = spawnSync(join(a.bin, 'claude'), args, {
@@ -194,6 +212,21 @@ describe('pausa-dono.mjs: o hook do dono', () => {
     assert.deepEqual(eventosLoop(a), []);
   });
 
+  test('hook-retoma-as-duas-raizes: PAUSAR no principal e na worktree somem, a sessão na worktree', () => {
+    const a = ambiente();
+    const wt = join(a.pai, 'wt');
+    git(a.repo, 'worktree', 'add', '-q', '-b', 'wt/GM-9-1', wt);
+    for (const raiz of [a.repo, wt]) {
+      mkdirSync(join(raiz, '.harness'), { recursive: true });
+      writeFileSync(join(raiz, '.harness', 'PAUSAR'), JSON.stringify({ autor: 'dono', motivo: 'm', em }));
+    }
+    const r = rodarHook(a, entradaDe(a, 'retomar', { cwd: wt }), { cwd: wt, env: { CLAUDE_PROJECT_DIR: wt } });
+    assert.equal(r.json?.decision, undefined, r.stdout);
+    assert.match(r.json.systemMessage, /[Rr]etomado/);
+    assert.equal(existsSync(join(a.repo, '.harness', 'PAUSAR')), false, 'a do principal');
+    assert.equal(existsSync(join(wt, '.harness', 'PAUSAR')), false, 'a da worktree');
+  });
+
   test('hook-retomar-sem-pausa: diz que não estava pausado e não grava', () => {
     const a = ambiente();
     const r = rodarHook(a, entradaDe(a, 'retomar'));
@@ -202,7 +235,7 @@ describe('pausa-dono.mjs: o hook do dono', () => {
   });
 
   test('hook-recusa-p: sessão -p (-p e --print, com opção antes) não pausa nem retoma, e nada é gravado', () => {
-    for (const modo of ['p', 'print', 'opcao-antes-de-p']) {
+    for (const modo of ['p', 'print', 'opcao-antes-de-p', 'valor-livre-antes-de-p', 'desconhecida-antes-de-print']) {
       for (const verbo of ['pausar', 'retomar']) {
         const a = ambiente();
         if (verbo === 'retomar') writeFileSync(arquivo(a), JSON.stringify({ autor: 'dono', motivo: 'm', em }));

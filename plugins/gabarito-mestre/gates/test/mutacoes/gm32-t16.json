@@ -430,5 +430,61 @@
   "para": "\"matcher\": \"^gabarito-mestre:gabarito-x$\"",
   "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-dono-onfailure-block test/hooks-json.test.mjs",
   "cwd": "plugins/gabarito-mestre/hooks"
+ },
+ {
+  "nome": "T16az_sessao_p_aridade_incerta_le",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "if (t.slice(i).some(ehPrint)) return null;",
+  "para": "if (false) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aridade test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ba_sessao_p_debug_sem_valor",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "'--verbose', '--dangerously-skip-permissions'",
+  "para": "'--verbose', '--debug', '--dangerously-skip-permissions'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aridade test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16bb_sessao_p_sem_opcao_de_1_valor",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "new Set(['--model', ",
+  "para": "new Set([",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=exato test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16bc_cli_pausar_sem_conferir_que_apareceu",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "if (!existePausar(e.alvo)) recusar(",
+  "para": "if (false) recusar(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-escrita-que-nao-aparece test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16bd_hook_retoma_so_a_1a_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "const falhas = lib.removerPausas(e.existentes);",
+  "para": "const falhas = lib.removerPausas(e.existentes.slice(0, 1));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-retoma-as-duas-raizes test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16be_guarda_glob_esconde_o_script",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (globEscondeScript(comando)) return MSG_PAPEL;",
+  "para": "if (false) return MSG_PAPEL;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-glob-esconde test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16bf_guarda_glob_nega_fora_da_posicao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (semScript || j >= t.length) continue;",
+  "para": "if (j >= t.length) continue;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-glob-esconde test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
