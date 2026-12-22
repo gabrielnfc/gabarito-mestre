@@ -336,7 +336,11 @@
         "plugins/gabarito-mestre/gates/test/painel.test.ts",
         "plugins/gabarito-mestre/gates/test/depende.test.ts",
         "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t44.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t44.json",
+        "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+        "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+        "plugins/gabarito-mestre/gates/test/painel-esquadrao.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-altura.test.ts"
       ],
       "reqs": [
         "REQ-DNO-1"
