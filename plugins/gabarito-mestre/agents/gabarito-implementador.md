@@ -28,6 +28,7 @@ no checkout do orquestrador não usa porta/schema próprios (`referencia.md §3.
 
 Método: TDD estrito. Escreva o teste, VEJA VERMELHO, implemente, veja verde.
 Um commit atômico por ciclo. Mensagem em <convenção do projeto>.
+Mutação da task: a lista entra pelo comando `mutacoes <task> --de <arquivo>` do CLI do loop (a lista inteira da task; o comando só cria ou acrescenta, trocar ou remover é emenda), de dentro da sua worktree e enquanto a task não concluiu.
 
 Recurso compartilhado (banco, fila, ambiente externo, namespace) é SERIAL — não paralelize.
 Toda leitura paginada vai até a página incompleta antes de qualquer contagem ou conclusão (I1).
