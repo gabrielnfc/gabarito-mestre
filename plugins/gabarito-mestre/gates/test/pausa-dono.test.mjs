@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { git } from './_adaptador-helpers.mjs';
-import { argumentosTemP } from '../lib/sessao-p.mjs';
+import { argumentosTemP, sessaoComP } from '../lib/sessao-p.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(AQUI, '..', 'scripts', 'pausa-dono.mjs');
@@ -83,7 +83,7 @@ require('node:fs').writeFileSync(process.env.HOOK_SAIDA, JSON.stringify({ status
 `;
 
 /** Pasta de trabalho com o `claude` falso (link para o node), o runner e o repositório. */
-function ambiente({ sombraDoPs = false } = {}) {
+function ambiente({ sombraDoPs = false, psFalhaNaTabela = false, psSemClaude = false } = {}) {
   const pai = realpathSync(mkdtempSync(join(tmpdir(), 'gm-pdono-')));
   const bin = join(pai, 'bin');
   mkdirSync(bin);
@@ -92,6 +92,13 @@ function ambiente({ sombraDoPs = false } = {}) {
   if (sombraDoPs) {
     const real = spawnSync('which', ['ps'], { encoding: 'utf8' }).stdout.trim();
     writeFileSync(join(bin, 'ps'), `#!/bin/sh\nfor a in "$@"; do case "$a" in args=*|*args=*) exit 1;; esac; done\nexec ${real} "$@"\n`);
+    chmodSync(join(bin, 'ps'), 0o755);
+  }
+  if (psFalhaNaTabela || psSemClaude) {
+    const real = spawnSync('which', ['ps'], { encoding: 'utf8' }).stdout.trim();
+    // tabela (`-A`): falha, ou sai sem nenhum nome de claude (nem o caminho versionado); o resto do `ps` é o real
+    const tabela = psFalhaNaTabela ? 'exit 1' : `${real} "$@" | sed -E 's/claude/xclaude/g; s/[0-9]+\\.[0-9]+\\.[0-9]+$/vx/'; exit 0`;
+    writeFileSync(join(bin, 'ps'), `#!/bin/sh\nfor a in "$@"; do case "$a" in -A) ${tabela};; esac; done\nexec ${real} "$@"\n`);
     chmodSync(join(bin, 'ps'), 0o755);
   }
   const repo = join(pai, 'repo');
@@ -258,6 +265,28 @@ describe('pausa-dono.mjs: o hook do dono', () => {
       bloqueado(r, /mod/);
       assert.equal(existsSync(arquivo(a)), false);
     }
+  });
+
+  test('hook-sem-processo-claude-recusa: tabela do ps ilegível, ou sem ancestral claude e sem CLAUDE_PID ⇒ block, indica o mod, nada gravado', () => {
+    for (const [nome, opcoes] of [['ps-falha-ao-listar', { psFalhaNaTabela: true }], ['sem-ancestral-claude', { psSemClaude: true }]]) {
+      for (const verbo of ['pausar', 'retomar']) {
+        const a = ambiente(opcoes);
+        if (verbo === 'retomar') writeFileSync(arquivo(a), JSON.stringify({ autor: 'dono', motivo: 'm', em }));
+        const antes = existsSync(arquivo(a)) ? readFileSync(arquivo(a), 'utf8') : null;
+        const r = rodarHook(a, entradaDe(a, verbo), { env: { CLAUDE_PID: '' } });
+        bloqueado(r, /mod/);
+        assert.match(r.json.reason, /não achei o processo claude/, `${nome} ${verbo}`);
+        assert.equal(existsSync(arquivo(a)) ? readFileSync(arquivo(a), 'utf8') : null, antes, `${nome} ${verbo}`);
+        assert.deepEqual(eventosLoop(a), [], `${nome} ${verbo}`);
+      }
+    }
+  });
+
+  test('sessaoComP: sem processo da sessão (deps.processo => null) devolve {erro}, nunca {p: false}', () => {
+    const s = sessaoComP({}, { tabela: new Map(), processo: () => null });
+    assert.equal(typeof s.erro, 'string');
+    assert.match(s.erro, /não achei o processo claude/);
+    assert.equal(Object.hasOwn(s, 'p'), false);
   });
 
   test('hook-recusa-subagent: agent_id presente ⇒ block, qualquer valor, nada gravado', () => {

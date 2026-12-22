@@ -486,5 +486,13 @@
   "para": "if (j >= t.length) continue;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-glob-esconde test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16bg_sessao_p_sem_processo_vira_interativa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "return { erro: 'não achei o processo claude desta sessão' };",
+  "para": "return { p: false };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"hook-sem-processo-claude-recusa|sem processo da sessão\" test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

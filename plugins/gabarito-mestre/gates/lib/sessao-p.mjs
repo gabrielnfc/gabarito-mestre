@@ -8,7 +8,8 @@
  * REGRA CONSERVADORA (emenda 2): qualquer token igual a `-p` ou `--print`, ou que comece por `--print=` (ou `-` com letras agrupadas que tragam `p`),
  * em QUALQUER posição do argv ⇒ sessão `-p` ⇒ quem chama RECUSA e indica o mod. Argv ilegível (vazio, não texto, sem processo `claude`, `ps` falhou
  * ou estourou) ⇒ `erro`, e quem chama também recusa. FALSO POSITIVO DECLARADO: pedido digitado com ` -p ` como palavra solta é recusado; o dono usa o
- * mod ou reescreve o pedido. Executável com espaço no caminho só sai inteiro quando o `comm` o traz (macOS).
+ * mod ou reescreve o pedido. Também recusam a mais (mesmo lado seguro): `-p` agrupado com letra que não é opção (`-xp`) e, no Linux, um único
+ * argumento com quebra de linha seguida de `-p` (o `ps` o separa em tokens). Executável com espaço no caminho só sai inteiro quando o `comm` o traz (macOS).
  */
 import { execFileSync } from 'node:child_process';
 import { processoDaSessao, tabelaDeProcessos } from '../dist/vaga.js';
