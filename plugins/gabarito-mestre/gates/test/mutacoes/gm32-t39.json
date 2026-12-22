@@ -278,5 +278,21 @@
   "para": "liberar não a solta; espere, ou volte à sessão dela. Nada foi gravado",
   "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-recusa-pid-gravado test/liberar-teto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39z_import_que_falha_vira_interativa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "    return { erro: `lib/sessao-p.mjs não carregou (${e instanceof Error ? e.message : String(e)})` };",
+  "para": "    return () => ({ p: false });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-real-sessao-p-quebrada test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39z2_funcao_que_lanca_vira_interativa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "catch (e) { return { erro: `leitura do processo falhou (${e instanceof Error ? e.message : String(e)})` }; } };",
+  "para": "catch (e) { return { p: false }; } };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-real-sessao-p-quebrada test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

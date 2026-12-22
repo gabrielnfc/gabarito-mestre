@@ -1239,3 +1239,33 @@ test('hook-real-ps-ilegivel-recusa: o ps que não se lê ⇒ sessao_nao_lida e n
     } finally { cen.env = original; }
   });
 });
+
+// A leitura do `-p` que não existe ou que lança: o hook real (cópia de scripts, lib e dist, com o `lib/sessao-p.mjs` trocado) numa sessão interativa. O módulo que falta, o módulo que lança
+// ao carregar e o módulo que carrega mas cuja função lança são 3 casos diferentes; nos 3 a dona sem processo legível NÃO se confirma (sessao_nao_lida, 0 bytes) e o teto, que não lê o `-p`, libera.
+const SESSAO_P_QUEBRADA = {
+  ausente: (arq) => rmSync(arq),
+  'lanca-ao-carregar': (arq) => writeFileSync(arq, "throw new Error('quebrado ao carregar');\nexport function sessaoComP() { return { p: false }; }\n"),
+  'funcao-lanca': (arq) => writeFileSync(arq, "export function sessaoComP() { throw new Error('quebrada ao chamar'); }\n"),
+};
+for (const [caso, quebrar] of Object.entries(SESSAO_P_QUEBRADA)) {
+  test(`hook-real-sessao-p-quebrada-recusa (${caso}): lib/sessao-p.mjs ${caso} ⇒ sessao_nao_lida, nada gravado, e o teto no mesmo ambiente libera`, async () => {
+    await casoVaga(async (cen) => {
+      const S = cen.claude('claude-interativa');
+      const scripts = join(cen.base, 'copia', 'scripts');
+      cpSync(join(GATES, 'scripts'), scripts, { recursive: true });
+      cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
+      cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
+      quebrar(join(cen.base, 'copia', 'lib', 'sessao-p.mjs'));
+      const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+      const antes = amb.bytes();
+      const j = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], amb, { scripts });
+      recusado(j, 'sessao_nao_lida');
+      assert.deepEqual(amb.bytes(), antes);
+      semDonoNovo(amb);
+      const teto = repo({ semear: ATE_O_TETO('T1') });
+      const k = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], teto, { scripts });
+      assert.notEqual(k?.decision, 'block', JSON.stringify(k));
+      assert.equal(donos(teto).length, 1);
+    });
+  });
+}
