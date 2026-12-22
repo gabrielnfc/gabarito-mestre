@@ -1356,6 +1356,29 @@ test('nenhum-tipo-novo-e-progresso', async () => {
   assert.deepEqual(Object.keys(NOVOS).sort(), TIPOS_EVENTO.filter((t) => /^(task\.assumida|espera\.|pausa\.declarada|mutacoes\.|mutacao\.|recurso\.)/.test(t)).sort());
 });
 
+// GM-32 T20: os 4 tipos da 2.8.1 são registro e estado, nunca progresso: a `sessao.limpa` que o mod grava a cada /clear confirmado e o aviso da sessão não zeram o `sem_progresso`.
+test('nenhum-tipo-da-2-8-1-e-progresso', async () => {
+  const { TIPOS_DE_PROGRESSO } = await import('../src/loop.ts');
+  const { linhasDeProgresso } = await import('../src/fila.ts');
+  const NOVOS: Record<string, Record<string, unknown>> = {
+    'pergunta.dono': { categoria: 'regra_negocio', sessao: 'S1' },
+    'recibo.gravado': { papel: 'implementador', arquivo: 'relatorios/T1-implementador-r1.md', resultado: 'entregue', blocker: 0, major: 0 },
+    'aviso.sessao': { apelido: 'vaga-a', chave: 'ociosa' },
+    'sessao.limpa': { via: 'mod' },
+  };
+  const parar: [TipoEvento, Record<string, unknown>] = ['loop.parar', { motivo: 'teto_rodadas' }];
+  for (const [tipo, dados] of Object.entries(NOVOS)) {
+    const e: [TipoEvento, Record<string, unknown>] = [tipo as TipoEvento, dados];
+    assert.ok(TIPOS_EVENTO.includes(tipo as TipoEvento), `${tipo} em TIPOS_EVENTO`);
+    assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), e)), 2, `${tipo} não soma à marca`);
+    assert.equal(jaParou(diario(ini('a'), parar, e)), true, `${tipo} depois do parar não o desfaz`);
+    assert.ok(!TIPOS_DE_PROGRESSO.includes(tipo), `${tipo} fora de TIPOS_DE_PROGRESSO`);
+    assert.ok(!TIPOS_DE_TASK.includes(tipo), `${tipo} fora de TIPOS_DE_TASK`);
+    assert.equal(linhasDeProgresso(diario(ini('a'), con('a'), e)), linhasDeProgresso(diario(ini('a'), con('a'))), `${tipo} não soma às linhas de progresso`);
+  }
+  assert.deepEqual(Object.keys(NOVOS).sort(), ['aviso.sessao', 'pergunta.dono', 'recibo.gravado', 'sessao.limpa']);
+});
+
 // ---- GM-27 T10 (REQ-DNO-1, REQ-DNO-2): a op `donos` da ponte (node real, `situacoesDasDonas` real) ----
 import { spawn } from 'node:child_process';
 import { symlinkSync } from 'node:fs';

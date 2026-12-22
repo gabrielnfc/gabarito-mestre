@@ -96,7 +96,12 @@ export type TipoEvento =
   | 'pausa.declarada'
   | 'mutacoes.gravadas'
   | 'mutacao.medida'
-  | 'recurso.limpo';
+  | 'recurso.limpo'
+  // GM-32 T20 (REQ-GRD-2, REQ-REG-5, REQ-REL-1, REQ-CTX-1): a pergunta ao dono, o recibo gravado, o aviso da sessão e a limpeza confirmada pelo mod
+  | 'pergunta.dono'
+  | 'recibo.gravado'
+  | 'aviso.sessao'
+  | 'sessao.limpa';
 export type Fonte = 'origin' | 'local';
 export type AmbienteDecl = {
   hosts?: string[];
