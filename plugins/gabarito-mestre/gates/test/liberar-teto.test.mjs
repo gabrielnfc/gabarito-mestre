@@ -1131,16 +1131,18 @@ test('liberar-orfa-com-dona-sem-processo: a órfã cuja dona não tem processo u
   assert.equal(estadoDaTaskNoDiario(amb).estado, 'pendente');
 });
 
-test('liberar-ilegivel-rele-antes-de-gravar: a dona mudou entre a leitura e a gravação (outra sessão assumiu com processo gravado) ⇒ dona_mudou e nada é gravado por cima', async () => {
-  const amb = repo({ semear: ILEGIVEL().implementando.eventos });
-  const leitura = () => {
-    amb.semear([['task.assumida', { task: 'T1', dono: GRAVADA, prova: 'processo_morto' }]], 'S-nova');
-    return INTERATIVA;
+test('liberar-ilegivel-rele-antes-de-gravar: a dona mudou entre a leitura e a gravação ⇒ dona_mudou e nada é gravado por cima (3 jeitos: assumiu com processo gravado, assumiu sem processo em outra sessão do diário, a mesma dona recomeçou)', async () => {
+  const jeitos = {
+    'assumiu com processo gravado (a dona deixa de ser ilegível)': (amb) => amb.semear([['task.assumida', { task: 'T1', dono: GRAVADA, prova: 'processo_morto' }]], 'S-nova'),
+    'assumiu sem processo, em outra sessão do diário (mesmo seq, outra sessao)': (amb) => amb.semear([['task.assumida', { task: 'T1', dono: { ...ANTIGA, sessao: 'S-outra' }, prova: 'processo_morto' }]], 'S-nova'),
+    'a dona recomeçou o voo na mesma sessão do diário (outro seq)': (amb) => amb.semear([['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: ANTIGA }]]),
   };
-  const r = await liberarComo(amb, leitura);
-  recusado(r, 'dona_mudou');
-  semDonoNovo(amb);
-  assert.equal(amb.eventos().filter((e) => e.tipo === 'task.assumida').length, 1, 'só a assumida de quem entrou no meio');
+  for (const [nome, muda] of Object.entries(jeitos)) {
+    const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+    const r = await liberarComo(amb, () => { muda(amb); return INTERATIVA; });
+    recusado(r, 'dona_mudou');
+    assert.equal(donos(amb).length, 0, `${nome}: nada do dono gravado por cima`);
+  }
 });
 
 test('liberar-ilegivel-diario-ruim: diário ilegível ou que não ordena recusa e não grava; sem diário sem item', async () => {
