@@ -86,7 +86,7 @@ import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
 import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
-import { comFila } from '../dist/fila.js';
+import { comFila, donaIlegivelDa } from '../dist/fila.js';
 import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
@@ -2826,6 +2826,23 @@ function arquivarAchados(c, task) {
 }
 
 /**
+ * GM-32 T39: o caso da dona sem processo legível só vale na sessão interativa (REQ-SEG-1: o `-p` não confirma pelo dono). `sessaoP` é o resultado do hook (`{p:boolean}` ou `{erro}`) ou uma função que o dá
+ * (o hook só a chama aqui, no caso novo: o teto e a órfã não pagam o `ps`). Só `{p:false}` passa: `{p:true}` ⇒ `sessao_p`; qualquer outra coisa (ausente, `{erro}`, torta, função que lança) ⇒ `sessao_nao_lida`.
+ */
+function exigirSessaoInterativa(sessaoP, task) {
+  let leitura;
+  try { leitura = typeof sessaoP === 'function' ? sessaoP() : sessaoP; } catch { leitura = undefined; }
+  const objeto = leitura !== null && typeof leitura === 'object';
+  if (objeto && leitura.p === true) {
+    throw new Falha('sessao_p', `esta sessão é \`claude -p\` (sem terminal): confirmar que a dona de ${task} acabou é do dono, digitando /gabarito-mestre:liberar ${task} num terminal (sessão interativa). Nada foi gravado`);
+  }
+  if (!objeto || leitura.p !== false) {
+    const porque = objeto && typeof leitura.erro === 'string' ? ` (${leitura.erro.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 120)})` : '';
+    throw new Falha('sessao_nao_lida', `não consegui ler se esta sessão é interativa${porque}: digite /gabarito-mestre:liberar ${task} num terminal, ou repita depois. Nada foi gravado`);
+  }
+}
+
+/**
  * REQ-LOOP-2: a ÚNICA gravação de `task.reaberta {origem:"dono"}`. Fora de `ESPEC` de propósito: nenhum argumento do CLI chega aqui,
  * só o hook `UserPromptExpansion` (`liberar-teto.mjs`), disparado pelo comando que o dono digita. Aceita `no_teto` e, desde a GM-23 T5 (REQ-TETO-4, S6, N4),
  * a ÓRFÃ: task em voo com a retomada gasta (`orfaComRetomadaGasta`, a MESMA regra do `proximaAcao`, lida só do diário: o hook não sabe dos agentes vivos).
@@ -2833,8 +2850,13 @@ function arquivarAchados(c, task) {
  * Destino: do teto, `pendente`; da órfã, o MESMO da retomada (`implementando ⇒ pendente`, `em_revisao ⇒ concluida`, `corrigindo ⇒ reprovada`, rodada mantida).
  * Nunca lança: `{ok:true, task, estado, orfa}` só com o evento gravado E relido (um evento a mais para a task, no estado de destino);
  * qualquer outra coisa é `{ok:false, erro, mensagem}` com 0 eventos novos pela via normal. Sem lock (limite do `gravar`).
+ *
+ * GM-32 T39 (REQ-DNO-1): o TERCEIRO caso, e só ele: task em voo cuja dona o diário grava com `pid` NULO e que não é a sessão de quem digita (`donaIlegivelDa`, a MESMA regra do item da fila).
+ * Só o dono, digitando, o confirma (a dona sem processo legível conta como viva para todo o resto). Exige a leitura de que esta sessão NÃO é `claude -p` (`sessaoP`, o resultado do hook, ou uma função que o dá;
+ * só `{p:false}` passa: `-p` ⇒ `sessao_p`; ausente, `{erro}` ou torta ⇒ `sessao_nao_lida`). Dona com `pid` gravado não entra aqui (viva ou ilegível agora, recusa como antes). Relê a dona de dentro do append:
+ * outra sessão que a tomou no meio ⇒ `dona_mudou`. Destino: o da retomada, rodada mantida. O teto e a órfã com a retomada gasta não olham o `sessaoP`.
  */
-export function liberarTeto(cwd, task, sessao) {
+export function liberarTeto(cwd, task, sessao, sessaoP) {
   try {
     if (typeof task !== 'string' || !ID_RE.test(task)) throw new Falha('id_invalido', `task ${JSON.stringify(task)} fora da forma ${ID_RE}`);
     if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) throw new Falha('argumento_invalido', `sessão fora da forma ${SESSAO_RE}`);
@@ -2844,25 +2866,35 @@ export function liberarTeto(cwd, task, sessao) {
     tarefa(plano, task);
     const antes = estadoDaTask(c, task);
     const noTeto = antes.estado === 'no_teto';
-    const orfa = !noTeto && orfaComRetomadaGasta(lerDiarioEstrito(c.dirEntrega), task);
-    if (!noTeto && !orfa) {
+    const ilegivel = noTeto ? null : donaIlegivelDa(lerDiarioEstrito(c.dirEntrega), task, sessao);
+    const orfa = !noTeto && ilegivel === null && orfaComRetomadaGasta(lerDiarioEstrito(c.dirEntrega), task);
+    if (!noTeto && !orfa && ilegivel === null) {
       if (EM_VOO.includes(antes.estado)) {
         throw new Falha('nao_orfa', `task ${task} está em ${antes.estado} sem a retomada gasta: ainda cabe a retomada do loop, ou o agente está vivo. Só task no teto de rodadas ou órfã (em voo, com a retomada já gasta) se libera. Nada foi gravado`);
       }
       throw new Falha('nao_esta_no_teto', `task ${task} está em ${antes.estado}; só task no teto de rodadas ou órfã se libera. Nada foi gravado`);
     }
-    // GM-27 T33 (REQ-DNO-1): a órfã cuja dona vive, ou conta como viva por não se ler, não é solta por esta via (a confirmação do dono para a dona sem processo legível é a T39)
+    // GM-27 T33 (REQ-DNO-1): a órfã cuja dona vive, ou conta como viva por não se ler (com o processo gravado), não é solta por esta via; sem processo gravado é o caso do dono (GM-32 T39, `ilegivel`)
     const conferirDonaViva = (eventos) => {
       const lida = loopDono.situacoesDasDonas({ plano, eventos, sessao, env: process.env, so: [task] }).leituras[task];
       if (lida !== undefined && lida.situacao === 'viva') {
-        throw new Falha(lida.ilegivel === undefined ? 'dono_vivo' : 'dona_ilegivel', `a dona de ${task} ${lida.ilegivel === undefined ? 'está viva' : 'tem o processo sem leitura e conta como viva'}: liberar não a solta; espere, ou volte à sessão dela. Nada foi gravado`);
+        throw new Falha(lida.ilegivel === undefined ? 'dono_vivo' : 'dona_ilegivel', `a dona de ${task} ${lida.ilegivel === undefined ? 'está viva' : 'tem o processo sem leitura e conta como viva'}: liberar não a solta; espere, ou volte à sessão dela${loopDono.paraRetomar(lida.dona?.sessao)}. Nada foi gravado`);
       }
     };
     if (orfa) conferirDonaViva(lerDiarioEstrito(c.dirEntrega));
+    if (ilegivel !== null) exigirSessaoInterativa(sessaoP, task);
+    // a dona de dentro do append, pela MESMA regra: a que tomou a task no meio (ou voltou e agiu) tira o caso, e nada é gravado por cima dela
+    const conferirDonaIlegivel = (eventos) => {
+      const agora = donaIlegivelDa(eventos, task, sessao);
+      if (agora === null || agora.evento.sessao !== ilegivel.evento.sessao || agora.evento.seq !== ilegivel.evento.seq) {
+        throw new Falha('dona_mudou', `a dona de ${task} mudou (ou a task saiu de voo) depois da leitura: o caso da dona sem processo legível não vale mais; rode o comando de novo se ainda couber. Nada foi gravado`);
+      }
+    };
     const destino = noTeto ? 'pendente' : TRANSICOES[antes.estado]['reaberta.retomada'];
     // Projeta o candidato NA ORDEM REAL (relógio de outra sessão pode pô-lo antes do teto): se a task não chegaria ao destino, recusa com 0 bytes.
     const projetar = (candidato, eventos) => {
       if (orfa) conferirDonaViva(eventos); // releitura de dentro do append: outra sessão pode ter assumido depois da 1ª leitura
+      if (ilegivel !== null) conferirDonaIlegivel(eventos);
       const ord = ordenar([...eventos, candidato]);
       if (!ord.ok) throw new Falha('diario_invalido', `a liberação de ${task} deixaria o diário fora de ordem; nada foi gravado`);
       const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
@@ -2877,7 +2909,7 @@ export function liberarTeto(cwd, task, sessao) {
     if (depois.donos !== antes.donos + 1 || depois.estado !== destino) {
       throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task em ${destino} (estado ${depois.estado}, liberações ${antes.donos} → ${depois.donos}); confira o diário`);
     }
-    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa };
+    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa, ...(ilegivel !== null ? { dona_ilegivel: true, dona: ilegivel.sessao } : {}) };
   } catch (e) {
     if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message };
     return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e) };

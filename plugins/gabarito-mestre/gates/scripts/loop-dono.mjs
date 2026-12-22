@@ -173,11 +173,16 @@ const noCheckoutDe = (cwd, raiz) => {
 
 function recusa(deps, erro, msg, extra = {}) { return new deps.Falha(erro, `${msg}; nada foi gravado`, extra); }
 
+/** A forma de um id de sessão (a do `SESSAO_RE` do CLI): só ela vai a um comando que alguém copia. */
+const SESSAO_DA_DONA_RE = /^[A-Za-z0-9._-]{1,128}$/;
+/** ` (`claude --resume <id>`)` com a sessão da dona, ou vazio quando o id não tem a forma de uma sessão (ausente, torto): nunca texto do diário num comando. */
+export const paraRetomar = (sessao) => (typeof sessao === 'string' && SESSAO_DA_DONA_RE.test(sessao) ? ` (\`claude --resume ${sessao}\`)` : '');
+
 /** A dona gravada, a leitura dela e as 3 razões de dúvida, em texto, para a recusa `dona_ilegivel`. */
 function recusaDaDona(deps, task, l) {
   if (l.ilegivel === undefined) return recusa(deps, 'dono_vivo', `a dona de ${task} está viva: espere, sem tocar na task`, { task });
   if (l.ilegivel === 'pid_nulo') {
-    return recusa(deps, 'dona_ilegivel', `a dona de ${task} foi gravada sem processo legível e conta como viva: só a própria dona a tira daí: volte à sessão dela (\`--resume\`); se não souber qual é, peça ao dono que a retome`, { task });
+    return recusa(deps, 'dona_ilegivel', `a dona de ${task} foi gravada sem processo legível e conta como viva: só a própria dona a tira daí: volte à sessão dela com \`claude --resume ${SESSAO_DA_DONA_RE.test(String(l.dona?.sessao)) ? l.dona.sessao : '<id da sessão>'}\`; se a sessão acabou e você tem certeza, o dono digita \`/gabarito-mestre:liberar ${task}\` num terminal`, { task });
   }
   return recusa(deps, 'dona_ilegivel', `o processo da dona de ${task} não pôde ser lido agora e conta como vivo: repita o assumir depois; liberar recusa nesse caso, não o use`, { task });
 }

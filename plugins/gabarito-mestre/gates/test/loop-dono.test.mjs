@@ -980,15 +980,15 @@ describe('assumir (T33)', () => {
     await assumiu(b, B2, 'sem_dono');
   });
 
-  test('assumir-dona-ilegivel-recusa: a dona gravada sem processo (pid nulo) conta como viva: dona_ilegivel com a saída do --resume (sem sugerir o liberar), e o proxima espera', async () => {
+  // GM-32 T39 (muda asserção, backlog 407): com o pid nulo a recusa cita a sessão da dona no `claude --resume <id>` e, para a sessão que acabou, o `/liberar` que o dono digita (a T33 o negava: a confirmação nasce aqui)
+  test('assumir-dona-ilegivel-recusa (T39n): a dona gravada sem processo (pid nulo) conta como viva: dona_ilegivel com `claude --resume <id da dona>` e o /liberar do dono, e o proxima espera', async () => {
     const a = montar({ plano: UMA });
     const B = a.pai('claude-b');
     ok(await a.cli(B, ['abrir', 'T1'], 'SB'));
     a.amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: SEM_PROCESSO('SX', { config: hashDaConta(a.conta) }) }]]);
     const r = await recusado(a, B, 'dona_ilegivel', 'pid nulo');
-    assert.match(r.j.mensagem, /--resume/);
-    assert.match(r.j.mensagem, /só a própria dona a tira daí: volte à sessão dela \(`--resume`\); se não souber qual é, peça ao dono que a retome/);
-    assert.doesNotMatch(r.j.mensagem, /liberar/);
+    assert.match(r.j.mensagem, /só a própria dona a tira daí: volte à sessão dela com `claude --resume SX`/);
+    assert.match(r.j.mensagem, /se a sessão acabou e você tem certeza, o dono digita `\/gabarito-mestre:liberar T1` num terminal/);
     assert.deepEqual((await a.cli(B, ['proxima', '--vivos', '0'], 'SB')).j.acao, { tipo: 'esperar', motivo: 'dono_vivo' });
   });
 
@@ -1280,7 +1280,9 @@ exit $rc
     assert.equal(amb.eventos().filter((e) => e.tipo === 'task.assumida').length, 1);
   });
 
-  test('liberar-recusa-dona-ilegivel-ate-a-t39: a órfã cuja dona vive ou não se lê não é solta pelo /liberar; sem dona, dona morta ou a própria sessão, é', async () => {
+  // GM-32 T39 (muda asserção, troca o `liberar-recusa-dona-ilegivel-ate-a-t39` da T33): a dona SEM processo (pid nulo) de outra conversa agora é o caso do dono (confirmação e `-p`, testados em liberar-teto.test.mjs);
+  // sem a leitura do `-p` (chamada sem o resultado do hook) a recusa é sessao_nao_lida, nunca a liberação. O resto da T33 segue: a dona viva com processo legível recusa; sem dona, dona morta e a própria sessão soltam.
+  test('liberar-recusa-dona-ilegivel-sem-a-leitura-do-p: a órfã cuja dona vive (processo legível) recusa dono_vivo com o --resume; a sem processo recusa sem a leitura do -p; sem dona, dona morta ou a própria sessão, solta', async () => {
     const orfa = (amb, dona) => amb.semear([
       ['task.iniciada', { task: 'T1', papel: 'implementador', dono: dona }],
       ['task.reaberta', { task: 'T1', origem: 'retomada' }],
@@ -1292,24 +1294,29 @@ exit $rc
       ['task.iniciada', { task: 'T1', papel: 'implementador' }],
     ]);
     const config = hashDaConta(novoTmp('conta-qualquer-'));
-    // pid nulo, outra conversa: dona_ilegivel, nada gravado
+    // pid nulo, outra conversa, sem a leitura do -p: recusa e nada gravado; com `{p:false}` solta (o caso do dono)
     {
       const amb = ambiente();
       orfa(amb, SEM_PROCESSO('SX', { config }));
       const antes = bytesDoDiario(amb);
       const r = liberarTeto(amb.dir, 'T1', 'SH');
       assert.equal(r.ok, false);
-      assert.equal(r.erro, 'dona_ilegivel', JSON.stringify(r));
+      assert.equal(r.erro, 'sessao_nao_lida', JSON.stringify(r));
       assert.deepEqual(bytesDoDiario(amb), antes);
+      const livre = liberarTeto(amb.dir, 'T1', 'SH', { p: false });
+      assert.equal(livre.ok, true, JSON.stringify(livre));
+      assert.equal(livre.dona_ilegivel, true);
+      assert.equal(livre.orfa, false);
     }
-    // dona viva com o processo legível: dono_vivo
+    // dona viva com o processo legível: dono_vivo, e a mensagem manda voltar a ela
     {
       const amb = ambiente();
       const vivo = montar().pai('claude-vivo');
       orfa(amb, { sessao: 'SX', pid: vivo.pid, inicio: vivo.inicio, config });
       const antes = bytesDoDiario(amb);
-      const r = liberarTeto(amb.dir, 'T1', 'SH');
+      const r = liberarTeto(amb.dir, 'T1', 'SH', { p: false });
       assert.equal(r.erro, 'dono_vivo', JSON.stringify(r));
+      assert.match(r.mensagem, /claude --resume SX/);
       assert.deepEqual(bytesDoDiario(amb), antes);
     }
     // controles: sem dona, dona morta e a própria sessão soltam
