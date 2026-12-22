@@ -1270,8 +1270,9 @@ export const TRAVA_LONGA_MS = 30 * 60_000;
  */
 function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boolean, pousoPedido: boolean): { minutos: number; motivo: MotivoParar; task: string | null } | null {
   const { ord } = c;
-  // A pausa só cala a trava quando ela não escondeu nada (T18 r1): com o `loop.parar` antigo escondido por ela, a parada do núcleo só aparece por aqui
-  if (ocupado || pousoPedido || (entrada.pausado === true && !c.semLoopParar) || ord === null || !c.valido || plano.tasks.length === 0) return null;
+  // GM-32 T18 r2: quando a pausa ou a espera escondeu o `loop.parar` (e com ele o PAROU) a parada do núcleo aparece em qualquer idade do `loop.parar`, sem esperar a trava longa; o resto vale o limiar de sempre
+  const escondida = c.semLoopParar;
+  if (ocupado || pousoPedido || ord === null || !c.valido || plano.tasks.length === 0) return null;
   let motivo: MotivoParar | null = null;
   let task: string | null = null;
   if (c.parar !== null) motivo = c.parar.motivo;
@@ -1293,7 +1294,9 @@ function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boo
   const v = pararVigente(ord);
   if (v !== null && msDe(v.primeiro) > inicio) inicio = msDe(v.primeiro);
   const idade = entrada.agoraMs - inicio;
-  if (!Number.isFinite(idade) || idade <= TRAVA_LONGA_MS) return null;
+  if (escondida) return { minutos: Number.isFinite(idade) ? Math.max(0, Math.floor(idade / 60_000)) : 0, motivo, task };
+  // sem nada escondido a pausa segue calando a trava (o PAROU, se houver, já está na tela)
+  if (entrada.pausado === true || !Number.isFinite(idade) || idade <= TRAVA_LONGA_MS) return null;
   return { minutos: Math.floor(idade / 60_000), motivo, task };
 }
 

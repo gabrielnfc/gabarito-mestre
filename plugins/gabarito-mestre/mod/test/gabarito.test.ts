@@ -4399,6 +4399,28 @@ test('faixa-uma-linha-nao-cala-a-parada-do-nucleo: sob pausa ou espera o loop.pa
   const semParar = estadoReal18([...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' })])
   expect(faixaUmaLinha(semParar, { root: '/repo' })).toBe(null)
 })
+test('faixa-uma-linha-nao-cala-a-parada-do-nucleo-em-nenhuma-idade: cada parada do núcleo sob pausa do orquestrador, pausa do dono e espera, com o loop.parar a 11, 30, 31 e 150 min: a linha única a diz, sem o rótulo PAROU, em erro', () => {
+  const paradas = (m: number): [string, string, any[], string[]][] => [
+    ['ci_vermelho', 'CI vermelho 2× depois da última integração', [...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(22, m, 'loop.parar', { motivo: 'ci_vermelho' })], ['T1', 'T2']],
+    ['nao_conseguiu', 'sem próxima ação e sem agente vivo', [evT18(1, 2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), evT18(2, m, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1']],
+    ['bloqueio_guarda', 'uma regra de segurança barrou o agente desta tarefa', [evT18(1, 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), evT18(2, 2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), evT18(3, m, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1']],
+  ]
+  for (const m of [169, 150, 149, 30]) {
+    const min = 180 - m
+    for (const [motivo, texto, eventos, tasks] of paradas(m)) {
+      expect(estadoReal18(eventos, {}, tasks).parar).not.toBe(null) // premissa: sem pausa nem espera o PAROU aparece
+      for (const [nome, ev, extra] of [['pausa do orquestrador', eventos, PAUSA_T18('orquestrador')], ['pausa do dono', eventos, PAUSA_T18('dono')], ['espera', [...eventos, ESPERA_T18(30, 170, 200)], {}]] as any[]) {
+        const s = estadoReal18(ev, extra, tasks)
+        const f = faixaUmaLinha(s, { root: '/repo' }) as any
+        const onde = `${motivo} sob ${nome} com o loop.parar há ${min} min`
+        expect(s.parar, onde).toBe(null)
+        expect(f.texto, onde).toContain(`parado há ${min} min: ${texto}`)
+        expect(f.texto, onde).not.toContain('PAROU')
+        expect(f.cor, onde).toBe('error')
+      }
+    }
+  }
+})
 test('colunas-dos-botoes: cada botão é espaço + "[ " + rótulo + " ]"', () => {
   expect(colunasDosBotoes([{ rotulo: '1 uma nova' }])).toBe(15)
   expect(colunasDosBotoes([{ rotulo: '1 uma nova' }, { rotulo: '2 conversa avulsa' }])).toBe(15 + 22)

@@ -1997,6 +1997,41 @@ test('pausa-nao-cala-a-parada-do-nucleo (REQ-GRD-3, REQ-ESP-1, T18 r1): cada par
   assert.ok(!temTrava(curado, 'ci_vermelho'), 'núcleo sem parada: nada de trava');
 });
 
+test('pausa-nao-cala-a-parada-do-nucleo-em-nenhuma-idade (REQ-GRD-3, REQ-ESP-1, T18 r2): cada parada do núcleo sob cada estado que esconde, com o loop.parar a 11, 30, 31 e 150 min: aparece sem o rótulo PAROU, dos dois lados do limiar de 30 min', () => {
+  const temTrava = (s: EstadoPainel, motivo: MotivoParar, min: number): boolean => [...s.atencao, ...s.depende.map((i) => i.motivo)].includes(`parado há ${min} min: ${TABELA_PARAR[motivo].texto.replace('<task>', 'T2')}`);
+  const temTeto = (s: EstadoPainel): boolean => s.depende.some((i) => /^decidir a T2: .*limite de revisões/.test(i.motivo));
+  // o `loop.parar` é o último evento do diário antes da pausa (t = 170) e da espera (t = 170); AGORA é t = 180
+  const paradas = (tp: number): [MotivoParar, Item[], Plano][] => [
+    ['ci_vermelho', [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), e(tp, 'loop.parar', { motivo: 'ci_vermelho' })], P(...IDS)],
+    ['teto_rodadas', [...ciclo('T1', 1), ...noTeto('T2', 10), e(tp, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' })], P('T1', 'T2')],
+    ['nao_conseguiu', [e(2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), e(tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
+    ['bloqueio_guarda', [ini(1, 'T1'), e(2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), e(tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
+  ];
+  const estados: [string, Partial<Entrada>, Item[]][] = [
+    ['pausa do orquestrador', daPausa('orquestrador', 'aguardando a Sombra'), []],
+    ['pausa do dono', daPausa('dono'), []],
+    ['espera', {}, [espera(170, 200)]],
+  ];
+  for (const tp of [169, 150, 149, 30]) {
+    const min = 180 - tp;
+    for (const [motivo, itens, plano] of paradas(tp)) {
+      assert.notEqual(proj(plano, itens).parar, null, `${motivo}: premissa, sem pausa nem espera o PAROU aparece`);
+      for (const [nome, extra, esperas] of estados) {
+        const s = proj(plano, [...itens, ...esperas], extra);
+        const onde = `${motivo} sob ${nome} com o loop.parar há ${min} min`;
+        assert.equal(s.parar, null, `${onde}: o loop.parar antigo some`);
+        assert.ok(temTrava(s, motivo, min) || (motivo === 'teto_rodadas' && temTeto(s)), `${onde}: a parada do núcleo segue: ATENÇÃO ${s.atencao.join('|')} DEPENDE ${s.depende.map((i) => i.motivo).join('|')}`);
+        for (const preset of PRESETS_T18) assert.ok(!/PAROU/.test(texto(s, { preset })), `${onde} (${preset}): sem o rótulo PAROU`);
+      }
+    }
+  }
+  // os dois lados do limiar de 30 min: 30 min (t = 150, ainda dentro da janela) e 31 min (t = 149) têm a mesma linha sob a pausa
+  const ci = paradas(150)[0];
+  assert.ok(temTrava(proj(ci[2], ci[1], daPausa('orquestrador')), 'ci_vermelho', 30), '30 min');
+  const ci31 = paradas(149)[0];
+  assert.ok(temTrava(proj(ci31[2], ci31[1], daPausa('orquestrador')), 'ci_vermelho', 31), '31 min');
+});
+
 test('pausa-so-esconde-o-loop-parar-antigo (REQ-GRD-3, T18 r1): o PAROU computado (diário inválido) e o da decisão de entrega seguem sob pausa e espera, mesmo com loop.parar antigo no diário', () => {
   const antigo = e(30, 'loop.parar', { motivo: 'teto_rodadas', task: 'T2' });
   // diário inválido (a task T9 não está no plano) + loop.parar antigo: o passo 1 vence, a pausa e a espera não o escondem
