@@ -243,7 +243,8 @@
       "titulo": "Painel: PAUSADO e AGUARDANDO",
       "deps": [
         "T16",
-        "T17"
+        "T17",
+        "T41"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/src/painel.ts",
