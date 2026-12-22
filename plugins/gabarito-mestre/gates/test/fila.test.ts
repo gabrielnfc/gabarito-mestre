@@ -744,3 +744,122 @@ test('fechar-falhou-alternativa: integrar com motivo fechar_falhou oferece `fech
   // sem task não há o que fechar
   assert.deepEqual(alt('loop.mjs integrar', undefined, 'fechar_falhou: x')?.[0], 'integrar');
 });
+
+// ── GM-32 T39 (REQ-DNO-1): a dona ilegível é item do dono ─────────────────────────────────────────────────────────────────────────
+
+const SEM_PROCESSO = (sessao: string): Dados => ({ sessao, pid: null, inicio: null, config: 'a'.repeat(12) });
+const COM_PROCESSO = (sessao: string): Dados => ({ sessao, pid: 4242, inicio: 'Mon Jan  1 00:00:00 2024', config: 'a'.repeat(12) });
+const iniciar = (task: string, dono?: Dados, papel = 'implementador', sessao = 'loop'): Lin => [sessao, 'task.iniciada', { task, papel, ...(dono === undefined ? {} : { dono }) }];
+const donaIlegivel = (...extra: Lin[]): Evento[] => diario(ini(), iniciar('T3', SEM_PROCESSO('dona-1')), ...extra);
+
+test('item-completo (T39f): texto, sessão, idade, as 2 opções e a recomendação; do dono, sem comando, e segura só a task', () => {
+  const evs = diario(
+    ini(),
+    iniciar('T3', SEM_PROCESSO('dona-1')),
+    ['dona-1', 'sessao.inicio', {}],
+    ['dona-1', 'sessao.inicio', {}],
+    ['outra', 'sessao.inicio', {}],
+  );
+  const itens = doTipo(filaDe(plano(), evs, ctx({ sessao: 'outra' })), 'dona_ilegivel');
+  assert.equal(itens.length, 1);
+  const [i] = itens;
+  assert.equal(i.id, id(evs, 1), 'o id é o do evento que gravou a dona');
+  assert.equal(i.responsavel, 'dono');
+  assert.deepEqual(i.tasks, ['T3']);
+  assert.equal(i.texto, 'T3: não dá para ler se a sessão que a iniciou ainda existe');
+  assert.equal(i.sessao, 'dona-1');
+  assert.equal(i.desde, evs[3].ts, 'a idade conta do último evento da dona (sessao igual), não do iniciar nem de outra sessão');
+  assert.deepEqual([i.etapa, i.comando, i.aguardando], ['responder', null, false]);
+  assert.equal(i.fecha, 'a task sair de voo: o dono libera, ou a dona volta e retoma ou conclui');
+  assert.deepEqual(i.opcoes, [
+    'A sessão ainda existe: voltar a ela com `claude --resume dona-1`',
+    'A sessão acabou, e você tem certeza: `/gabarito-mestre:liberar T3`',
+  ]);
+  assert.equal(i.recomendada, 0, 'a opção 1 é a recomendada');
+});
+
+test('item-sem-outro-evento-da-dona-conta-do-iniciar: sem evento da sessão dela, a idade é a do iniciar', () => {
+  const evs = donaIlegivel();
+  const [i] = doTipo(filaDe(plano(), evs, ctx({ sessao: 'outra' })), 'dona_ilegivel');
+  assert.equal(i.desde, evs[1].ts);
+});
+
+test('item-com-sessao-de-forma-estranha: a sessão fora da forma nunca entra no comando que o dono copia', () => {
+  const evs = diario(ini(), iniciar('T3', SEM_PROCESSO('x; rm -rf /')));
+  const [i] = doTipo(filaDe(plano(), evs, ctx({ sessao: 'outra' })), 'dona_ilegivel');
+  assert.equal(i.sessao, undefined);
+  assert.doesNotMatch(JSON.stringify(i), /rm -rf/);
+  assert.match(String(i.opcoes?.[0]), /voltar à sessão que a iniciou/);
+  assert.match(String(i.opcoes?.[1]), /liberar T3/);
+});
+
+test('item-com-outra-task-livre (T39e): T5 livre e T4 pendente não escondem o item; ele não depende do esperar dono_vivo', () => {
+  const evs = diario(ini(), iniciar('T3', SEM_PROCESSO('dona-1')));
+  const fila = filaDe(plano(), evs, ctx({ sessao: 'outra' }));
+  assert.deepEqual(doTipo(fila, 'dona_ilegivel').map((i) => i.tasks), [['T3']], 'T4 depende de T3 e T5 está livre: o item aparece mesmo assim');
+});
+
+test('item-so-com-pid-nulo (T39a): dona com pid gravado, sem dona e task fora de voo não geram o item', () => {
+  const dele = (evs: Evento[]): ItemFila[] => doTipo(filaDe(plano(), evs, ctx({ sessao: 'outra' })), 'dona_ilegivel');
+  assert.equal(dele(diario(ini(), iniciar('T3', COM_PROCESSO('dona-1')))).length, 0, 'pid gravado');
+  assert.equal(dele(diario(ini(), iniciar('T3'))).length, 0, 'evento sem dona');
+  assert.equal(dele(diario(ini())).length, 0, 'task pendente');
+  assert.equal(dele(diario(ini(), ...aprovada('T3'))).length, 0, 'task aprovada');
+  assert.equal(dele(diario(ini(), iniciar('T3', { ...SEM_PROCESSO('dona-1'), pid: undefined }))).length, 0, 'pid ausente não é pid nulo');
+});
+
+test('item-nao-aparece-para-a-dona: a sessão da dona não o vê; outra sessão e a sem sessão o veem', () => {
+  const evs = donaIlegivel();
+  const quem = (sessao: string | null): number => doTipo(filaDe(plano(), evs, ctx({ sessao })), 'dona_ilegivel').length;
+  assert.equal(quem('dona-1'), 0, 'a própria dona');
+  assert.equal(quem('outra'), 1, 'outra sessão');
+  assert.equal(quem(null), 1, 'sem sessão conhecida: mostra');
+});
+
+test('item-em-voo-nos-3-estados: implementando, em_revisao e corrigindo geram o item', () => {
+  const dono = SEM_PROCESSO('dona-1');
+  const estados: Record<string, Lin[]> = {
+    implementando: [iniciar('T3', dono)],
+    em_revisao: [iniciar('T3'), ['loop', 'task.concluida', { task: 'T3', sha: 'abc' }], iniciar('T3', dono, 'revisor')],
+    corrigindo: [iniciar('T3'), ['loop', 'task.concluida', { task: 'T3', sha: 'abc' }], ['loop', 'review.veredito', { task: 'T3', veredito: 'REPROVADO', rodada: 1, major: 1, blocker: 0 }], iniciar('T3', dono, 'correcao')],
+  };
+  for (const [estado, lins] of Object.entries(estados)) {
+    const itens = doTipo(filaDe(plano(), diario(ini(), ...lins), ctx({ sessao: 'outra' })), 'dona_ilegivel');
+    assert.equal(itens.length, 1, estado);
+  }
+});
+
+test('item-some-depois-de-liberar (T39g): o dono liberou e a task saiu de voo; a leitura é do estado, não do evento da dona', () => {
+  const evs = donaIlegivel(['dono', 'task.reaberta', { task: 'T3', origem: 'dono' }]);
+  assert.deepEqual(doTipo(filaDe(plano(), evs, ctx({ sessao: 'outra' })), 'dona_ilegivel'), []);
+});
+
+test('item-some-quando-a-dona-age (T39g): a dona voltou e retomou, ou outra sessão assumiu com processo legível', () => {
+  const retomou = donaIlegivel(['dona-1', 'task.reaberta', { task: 'T3', origem: 'retomada' }]);
+  assert.deepEqual(doTipo(filaDe(plano(), retomou, ctx({ sessao: 'outra' })), 'dona_ilegivel'), [], 'retomou: pendente');
+  const reiniciou = donaIlegivel(['dona-1', 'task.reaberta', { task: 'T3', origem: 'retomada' }], iniciar('T3', COM_PROCESSO('dona-1'), 'implementador', 'dona-1'));
+  assert.deepEqual(doTipo(filaDe(plano(), reiniciou, ctx({ sessao: 'outra' })), 'dona_ilegivel'), [], 'a dona nova tem processo legível');
+  const assumiu = donaIlegivel(['s2', 'task.assumida', { task: 'T3', dono: COM_PROCESSO('s2'), prova: 'processo_morto' }]);
+  assert.deepEqual(doTipo(filaDe(plano(), assumiu, ctx({ sessao: 'outra' })), 'dona_ilegivel'), [], 'assumida por quem se lê');
+  const concluiu = donaIlegivel(['dona-1', 'task.concluida', { task: 'T3', sha: 'abc' }], iniciar('T3', COM_PROCESSO('dona-1'), 'revisor', 'dona-1'));
+  assert.deepEqual(doTipo(filaDe(plano(), concluiu, ctx({ sessao: 'outra' })), 'dona_ilegivel'), [], 'concluiu e o revisor tem processo legível');
+});
+
+test('item-da-ultima-dona: a dona de um voo anterior não vale; a assumida sem processo vira o item dela', () => {
+  const evs = diario(ini(), iniciar('T3', SEM_PROCESSO('dona-1')), ['s2', 'task.assumida', { task: 'T3', dono: SEM_PROCESSO('s2'), prova: 'processo_morto' }]);
+  const [i] = doTipo(filaDe(plano(), evs, ctx({ sessao: 'dona-1' })), 'dona_ilegivel');
+  assert.equal(i.sessao, 's2');
+  assert.equal(i.id, id(evs, 2));
+});
+
+test('item-uma-por-task: duas tasks em voo com dona ilegível geram 2 itens, e o diário que não ordena gera nenhum', () => {
+  const evs = diario(ini(), iniciar('T3', SEM_PROCESSO('dona-1')), iniciar('T5', SEM_PROCESSO('dona-2')));
+  assert.deepEqual(doTipo(filaDe(plano(), evs, ctx({ sessao: 'outra' })), 'dona_ilegivel').map((i) => i.tasks[0]), ['T3', 'T5']);
+  const quebrado = [evs[1], { ...evs[1] }];
+  assert.deepEqual(doTipo(filaDe(plano(), quebrado, ctx({ sessao: 'outra' })), 'dona_ilegivel'), []);
+});
+
+test('item-nao-segura-nada-fora-dele: nenhuma task fica em `seguradas` (só dúvida e operação seguram)', () => {
+  const evs = donaIlegivel();
+  assert.deepEqual([...seguradas(evs).porDuvida, ...seguradas(evs).porOperacao], []);
+});

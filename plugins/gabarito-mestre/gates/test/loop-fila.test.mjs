@@ -981,3 +981,68 @@ describe('proxima-avisa-task-grande: o pico de contexto do implementador (REQ-TO
     assert.deepEqual((proxima(ambiente()).aviso ?? []).filter((a) => /pico/.test(a)), []);
   });
 });
+
+// ── GM-32 T39 (REQ-DNO-1): a dona ilegível na fila, pelo CLI real ───────────────────────────────────────────────────────────────────────────
+describe('dona ilegível: o item do dono em `fila listar`', () => {
+  const DONA_SEM_PROCESSO = { sessao: 'SX', pid: null, inicio: null, config: 'a'.repeat(12) };
+  const comDona = (extra = []) => {
+    const amb = ambiente();
+    amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_SEM_PROCESSO }], ...extra]);
+    return amb;
+  };
+  const daDona = (lista) => lista.filter((i) => i.tipo === 'dona_ilegivel');
+
+  test('fila-listar-traz-o-item-da-dona-ilegivel: texto, sessão, idade, as 2 opções e a recomendação; do dono, sem comando', () => {
+    const amb = comDona();
+    const [i, ...resto] = daDona(listar(amb).itens);
+    assert.equal(resto.length, 0);
+    assert.equal(i.id, idDe(amb, 'task.iniciada'));
+    assert.deepEqual([i.responsavel, i.tasks, i.etapa, i.comando, i.sessao, i.recomendada], ['dono', ['T1'], 'responder', null, 'SX', 0]);
+    assert.equal(i.texto, 'T1: não dá para ler se a sessão que a iniciou ainda existe');
+    assert.equal(i.desde, amb.eventos().find((e) => e.tipo === 'task.iniciada').ts);
+    assert.deepEqual(i.opcoes, ['A sessão ainda existe: voltar a ela com `claude --resume SX`', 'A sessão acabou, e você tem certeza: `/gabarito-mestre:liberar T1`']);
+  });
+
+  test('item-nao-aparece-para-a-dona: --sessao SX (e o ambiente de SX) não o vê; outra sessão e a sem sessão conhecida o veem', () => {
+    const amb = comDona();
+    assert.equal(daDona(ok(amb, ['fila', 'listar', '--sessao', 'SX']).j.itens).length, 0, '--sessao da dona');
+    assert.equal(daDona(ok(amb, ['fila', 'listar'], { extra: { CLAUDE_CODE_SESSION_ID: 'SX' } }).j.itens).length, 0, 'ambiente da dona');
+    assert.equal(daDona(ok(amb, ['fila', 'listar', '--sessao', 'S2']).j.itens).length, 1, 'outra sessão');
+    assert.equal(daDona(ok(amb, ['fila', 'listar'], { extra: { CLAUDE_CODE_SESSION_ID: undefined } }).j.itens).length, 1, 'sem sessão conhecida');
+  });
+
+  test('item-com-outra-task-livre: a T3 livre despacha, e o item da T1 está na fila ao lado, sem depender de esperar dono_vivo', () => {
+    const amb = comDona();
+    const p = proxima(amb);
+    assert.equal(p.acao.tipo, 'despachar', JSON.stringify(p.acao));
+    assert.deepEqual(tarefasDe(p.acao), ['T3:implementador']);
+    assert.equal(daDona(listar(amb).itens).length, 1);
+  });
+
+  test('item-nao-para-o-loop: fila listar e proxima não gravam loop.parar nem nada no diário', () => {
+    const amb = comDona();
+    const antes = bytesDoDiario(amb);
+    listar(amb);
+    proxima(amb);
+    proxima(amb, '--sessao', 'SX');
+    assert.deepEqual(amb.tipos().filter((t) => t === 'loop.parar'), []);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
+  test('fila-resolver-recusa-o-item: o item é do dono; o orquestrador não o resolve, e nada é gravado', () => {
+    const amb = comDona();
+    const antes = bytesDoDiario(amb);
+    const id = daDona(listar(amb).itens)[0].id;
+    const r = amb.cli(['fila', 'resolver', id, '--resultado', 'a sessão acabou']);
+    assert.equal(r.j?.ok, false, r.out);
+    assert.equal(r.j.erro, 'item_do_dono');
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
+  test('item-some-quando-a-dona-age: a retomada devolve a task a pendente e o item sai da fila (CLI real)', () => {
+    const amb = comDona();
+    assert.equal(daDona(listar(amb).itens).length, 1);
+    amb.semear([['task.reaberta', { task: 'T1', origem: 'retomada' }]]);
+    assert.equal(daDona(listar(amb).itens).length, 0);
+  });
+});

@@ -8,14 +8,14 @@
  */
 import { daAncora, fecharJulgamentos, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS } from './emenda.ts';
 import { ehRespostaDeAdiamento, formaInvalida, ITEM_RE } from './formas.ts';
-import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.ts';
+import { donaDaTask, estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.ts';
 // Namespace: um `dist/loop.js` sem a lista de progresso não pode derrubar a carga do núcleo; o Stop precisa chegar à própria checagem (`stop-loop.test.mjs`).
 import * as loop from './loop.ts';
 import { pendenciasAprendizado } from './pendencias.ts';
 import type { AcaoLoop, Evento, Plano } from './tipos.ts';
 
-/** Tipo do item: dúvida (técnica ou do dono), emenda proposta, teto de rodadas, operação que falhou ou mensagem do dono ainda sem aprendizado. */
-export type TipoDeItem = 'duvida' | 'emenda' | 'teto' | 'operacao' | 'mensagem';
+/** Tipo do item: dúvida (técnica ou do dono), emenda proposta, teto de rodadas, operação que falhou, mensagem do dono ainda sem aprendizado ou dona de task em voo que não se lê (GM-32 T39). */
+export type TipoDeItem = 'duvida' | 'emenda' | 'teto' | 'operacao' | 'mensagem' | 'dona_ilegivel';
 /** Quem trata o item agora (o responsável efetivo, não o do tipo): nunca `orquestrador` quando a Sombra falhou 2 vezes. */
 export type ResponsavelDoItem = 'orquestrador' | 'sombra' | 'dono';
 /** Em que passo o item está: o `comando` exato dele é o do passo. */
@@ -44,6 +44,10 @@ export type ItemFila = {
   opcoes?: string[];
   motivo?: string;
   liberacao?: unknown;
+  /** `dona_ilegivel`: a conversa da dona (só quando tem a forma de um id de sessão: nunca vai ao comando do dono sem isso). */
+  sessao?: string;
+  /** `dona_ilegivel`: o índice da opção que o orquestrador recomenda ao dono (`opcoes`). */
+  recomendada?: number;
 };
 
 /**
@@ -559,6 +563,69 @@ function itensDeTeto(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
   return saida;
 }
 
+// ── dona ilegível (GM-32 T39, REQ-DNO-1) ──────────────────────────────────────────────────────────────────────────────────────
+
+/** A forma de um id de sessão (a de `SESSAO_RE` do CLI): só ela vai ao `claude --resume <id>` que o dono copia. */
+const SESSAO_DA_DONA_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+/** A dona de uma task em voo que o diário grava sem processo (`pid: null`) e que não é a sessão de quem pergunta. */
+export type DonaIlegivel = { task: string; estado: string; sessao: string; evento: Evento; pos: number; desde: string };
+
+/**
+ * A dona ilegível de `task` em `evs` (já ordenados): task em voo (`EM_VOO`), a dona do ÚLTIMO `task.iniciada` ou `task.assumida` com `pid` EXATAMENTE nulo (`pid` ausente é outra coisa: foi gravado)
+ * e uma sessão que não é a dela (`sessao` nula, a que não se conhece, vê o item). A idade (`desde`) é a do último evento da conversa dela (`sessao` do evento igual) ou, sem outro, a do evento da dona.
+ * A MESMA regra do item da fila e do `liberar`: quem a muda muda os dois.
+ */
+function donaIlegivelNa(evs: Evento[], task: string, sessao: string | null): DonaIlegivel | null {
+  const r = estadoDe(evs.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && dd(e).task === task));
+  if ('invalido' in r || !loop.EM_VOO.includes(r.estado)) return null;
+  const dona = donaDaTask(evs, task);
+  if (dona === null || dona.pid !== null) return null;
+  if (sessao !== null && dona.sessao === sessao) return null;
+  let pos = -1;
+  evs.forEach((e, i) => { if ((e.tipo === 'task.iniciada' || e.tipo === 'task.assumida') && dd(e).task === task) pos = i; });
+  if (pos < 0) return null;
+  const dela = evs.filter((e) => e.sessao === dona.sessao).at(-1);
+  return { task, estado: r.estado, sessao: dona.sessao, evento: evs[pos], pos, desde: (dela ?? evs[pos]).ts };
+}
+
+/** `donaIlegivelNa` sobre o diário cru: diário que não ordena ou que lança ⇒ `null` (sem item, e o `liberar` recusa). */
+export function donaIlegivelDa(eventos: Evento[], task: string, sessao: string | null): DonaIlegivel | null {
+  try {
+    const evs = ordenado(eventos);
+    return evs === null ? null : donaIlegivelNa(evs, task, sessao);
+  } catch { return null; }
+}
+
+function itensDeDonaIlegivel(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
+  const saida: Pronto[] = [];
+  for (const t of plano?.tasks ?? []) {
+    const d = donaIlegivelNa(v.evs, t.id, ctx.sessao);
+    if (d === null) continue;
+    const valida = SESSAO_DA_DONA_RE.test(d.sessao);
+    saida.push({
+      pos: d.pos,
+      item: {
+        ...cabeca(d.evento, 'dona_ilegivel', 'a task sair de voo: o dono libera, ou a dona volta e retoma ou conclui'),
+        desde: d.desde,
+        tasks: [t.id],
+        texto: `${t.id}: não dá para ler se a sessão que a iniciou ainda existe`,
+        responsavel: 'dono',
+        aguardando: false,
+        etapa: 'responder',
+        comando: null,
+        ...(valida ? { sessao: d.sessao } : {}),
+        opcoes: [
+          valida ? `A sessão ainda existe: voltar a ela com \`claude --resume ${d.sessao}\`` : 'A sessão ainda existe: voltar à sessão que a iniciou (`claude --resume`, com o id dela)',
+          `A sessão acabou, e você tem certeza: \`/gabarito-mestre:liberar ${t.id}\``,
+        ],
+        recomendada: 0,
+      },
+    });
+  }
+  return saida;
+}
+
 // ── mensagem do dono ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function itensDeMensagem(plano: Plano, v: Visao): Pronto[] {
@@ -588,7 +655,7 @@ export function filaDe(plano: Plano, eventos: Evento[], ctx: ContextoDaFila): It
     const v = visaoDe(evs);
     const c = { ...CTX_VAZIO, ...(ehObj(ctx) ? ctx : {}) };
     const p = ehObj(plano) && Array.isArray(plano.tasks) ? plano : PLANO_VAZIO;
-    const todos = [...itensDeDuvida(v, c), ...itensDeEmenda(p, v, c), ...itensDeTeto(p, v, c), ...itensDeOperacao(v), ...itensDeMensagem(p, v)];
+    const todos = [...itensDeDuvida(v, c), ...itensDeEmenda(p, v, c), ...itensDeTeto(p, v, c), ...itensDeOperacao(v), ...itensDeMensagem(p, v), ...itensDeDonaIlegivel(p, v, c)];
     return todos.sort((a, b) => a.pos - b.pos).map((x) => x.item);
   } catch { return []; }
 }
