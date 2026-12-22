@@ -556,11 +556,13 @@ const semMarcacao = (s        )         => s.replace(/`+|\*\*|__/g, '').replace(
  * (`node`, palavra que é tipo de evento) ⇒ "…". `reticencia` (descrição de despacho, FIEL-3 b): token técnico ⇒ "…". ID de entrega (`GM-14`)
  * não é técnico e nunca passa por `nomeNatural` (DP-4).
  */
-function natural(v         , modo                        = 'nome')         {
+function natural(v         , modo                        = 'nome', poupaFlag = false)         {
   const base = semMarcacao(limpar(typeof v === 'string' ? v : '')).replace(EMOJI, '');
   const saida           = [];
   for (const tok of base.split(/\s+/)) {
     if (tok === '') continue;
+    // GM-32 T44 (emenda 4): a instrução copiável de uma ação sem comando (`claude --resume <id>`) guarda o `--flag`; os demais casos seguem iguais
+    if (poupaFlag && FLAG_LONGA.test(tok)) { saida.push(tok); continue; }
     if (!linhaTecnica(tok)) { saida.push(tok); continue; }
     if (modo === 'reticencia') { saida.push('…'); continue; }
     const tag = /\d+\.\d+\.\d+/.test(tok) ? tagNatural(tok) : null;
@@ -570,6 +572,8 @@ function natural(v         , modo                        = 'nome')         {
   return saida.join(' ').replace(/…(\s+…)+/g, '…');
 }
 
+/** Token `--flag` (só letras minúsculas e hífen): o que `natural(…, …, true)` não normaliza. */
+const FLAG_LONGA = /^--[a-z][a-z-]*$/;
 /** ID de entrega (DP-4): cru só no formato `GM-14` (`^[A-Z]+-\d+$`); qualquer outro (`true_force`) vai por `nomeNatural`. */
 const ID_ENTREGA = /^[A-Z]+-\d+$/;
 /** Quebra `texto` em linhas de até `w` colunas nos espaços; continuações com recuo de 4; palavra maior que a linha é partida (nunca reticência). */
@@ -676,8 +680,9 @@ function botoes(acoes         )         {
   if (!Array.isArray(acoes)) return '';
   return (acoes          ).map((a) => {
     if (a === null || typeof a !== 'object' || typeof a.rotulo !== 'string' || a.rotulo.trim() === '') return '';
-    const r = natural(a.rotulo);
-    return typeof a.comando === 'string' && a.comando !== '' ? ` [${r}]` : ` · ${r}`;
+    const temComando = typeof a.comando === 'string' && a.comando !== '';
+    const r = natural(a.rotulo, 'nome', !temComando);
+    return temComando ? ` [${r}]` : ` · ${r}`;
   }).join('');
 }
 
@@ -1220,6 +1225,21 @@ export function renderBlocos(e              , o              )          {
 
   // corte por orçamento (REQ-GLB-1): `orcamento`, senão `altura`; sem os dois, sem corte
   const orc = alturaValida(o.orcamento) ?? alturaValida(o.altura);
+  // GM-32 T44 (emenda 4): item de "só você decide" que não cabe INTEIRO não aparece em parte nem gasta linhas do topo: as linhas dele saem de `ls` e o corte refaz,
+  // o cabeçalho e os itens que cabem ficam, e o item entra no `(+N)` (o 1º item segue a regra D15 de `truncada`).
+  if (orc !== undefined) {
+    for (let again = true; again;) {
+      again = false;
+      const c0 = cortarComReserva(ls, orc, reserva, daDecisao);
+      const in0 = new Set(c0.linhas);
+      itensLinhas.forEach((item, k) => {
+        const dentro = item.filter((l) => in0.has(l)).length;
+        if (k === 0 || dentro === 0 || dentro === item.length) return;
+        for (let i = ls.length - 1; i >= 0; i--) if (item.includes(ls[i].l)) ls.splice(i, 1);
+        again = true;
+      });
+    }
+  }
   let cortado                                            = orc === undefined ? { linhas: [...ls].sort((x, y) => x.ordem - y.ordem).map((x) => x.l), cortadasTopo: 0 } : cortarComReserva(ls, orc, reserva, daDecisao);
   // Linha-resumo (T42, emenda 37): só quando há reserva da Sombra, ela NÃO coube e compactar o AGORA (agentes) em 1 linha a faz caber.
   if (orc !== undefined && reserva !== null && !cortado.linhas.includes(reserva) && nVivos >= 1 && agoraAgentes.length >= 2) {

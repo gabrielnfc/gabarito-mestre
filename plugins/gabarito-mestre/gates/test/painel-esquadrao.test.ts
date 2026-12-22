@@ -834,3 +834,55 @@ test('esq-base-alta-uma-linha: a base alta em `parar` entra no ATENÇÃO como 1 
   assert.equal(estadoT9({ percent: 10, x: 20 }, 10).atencao.some((a) => /base de/.test(a)), false);
   assert.equal(estadoT9({ percent: 10, x: 20 }, 10, { baseAlta: '' }).atencao.some((a) => /contexto:/.test(a)), false);
 });
+
+// ---------- GM-32 T44 (emenda 4): item de "só você decide" de várias linhas no corte por altura ----------
+
+const MOTIVO_DONA = 'a T1 está com a dona ilegível: a sessão sA parou há 2 h e não dá para ler se a sessão ainda trabalha nela';
+const comItemDaDona = (extra: Record<string, unknown> = {}): EstadoPainel => {
+  const e = estadoT9(null, 30, extra);
+  e.depende = [
+    { motivo: 'spec aguardando aprovação', acoes: [{ rotulo: 'aprovar a spec', comando: '/x' }] },
+    { motivo: MOTIVO_DONA, acoes: [{ rotulo: 'voltar à sessão sA: claude --resume sA (recomendado)', comando: null }, { rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' }] },
+  ] as unknown as EstadoPainel['depende'];
+  return e;
+};
+const orcado = (e: EstadoPainel, largura: number, n: number): string[] => LINHAS(renderPainel(e, { preset: 'esquadrao', tema: 'mono', narracao: true, largura, orcamento: n, local: 'acima' }));
+const PARTES_DONA = ['dona ilegível', 'claude --resume sA', '(recomendado)', '[liberar a T1]'];
+
+test('esq-item-nao-cabe-inteiro-nao-gasta-o-topo: o item de várias linhas que não cabe inteiro nunca aparece em parte nem tira o cabeçalho; vai ao (+N) (80 e 120 colunas, N = 1..10)', () => {
+  let escondido = 0;
+  let inteiro = 0;
+  for (const w of [80, 120]) for (let n = 1; n <= 10; n++) {
+    const ls = orcado(comItemDaDona(), w, n);
+    const txt = ls.join('\n');
+    assert.ok(ls.length <= n, `${w}/${n}: passou do orçamento: ${ls.join('|')}`);
+    const quantas = PARTES_DONA.filter((p) => txt.includes(p)).length;
+    assert.ok(quantas === 0 || quantas === PARTES_DONA.length, `${w}/${n}: item em parte (${quantas} de ${PARTES_DONA.length}): ${ls.join('|')}`);
+    if (quantas === 0) {
+      escondido++;
+      assert.match(ls.filter((l) => /spec aguardando aprovação/.test(l))[0] ?? '', / \(\+1\)$/, `${w}/${n}: o item escondido entra no (+N): ${ls.join('|')}`);
+      if (n >= 2) assert.ok(ls[0].startsWith('GABARITO · GM-12'), `${w}/${n}: o cabeçalho fica quando o item não cabe: ${ls.join('|')}`);
+    } else inteiro++;
+  }
+  assert.ok(escondido >= 2 * 2 && inteiro >= 2 * 4, `premissa: alturas com o item fora (${escondido}) e dentro (${inteiro})`);
+  // o 1º item sozinho maior que o orçamento segue a regra D15 (fica o que cabe, termina em "…"): não é tirado
+  const e1 = comItemDaDona();
+  e1.depende = [{ motivo: MOTIVO_DONA, acoes: [{ rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' }] }] as unknown as EstadoPainel['depende'];
+  const um = orcado(e1, 80, 1);
+  assert.equal(um.length, 1, um.join('|'));
+  assert.match(um[0], /dona ilegível.*…$/, um[0]);
+  // com lugar de sobra o item sai inteiro e sem (+N)
+  const todo = orcado(comItemDaDona(), 80, 40).join('\n');
+  assert.ok(PARTES_DONA.every((p) => todo.includes(p)) && !/\(\+\d+\)/.test(todo), todo);
+});
+
+test('esq-rotulo-sem-comando-guarda-a-flag: a instrução `claude --resume <id>` da ação sem comando sai copiável; o rótulo de ação COM comando e o texto do item seguem normalizados', () => {
+  const ls = orcado(comItemDaDona(), 200, 40);
+  assert.ok(ls.some((l) => l.includes('· voltar à sessão sA: claude --resume sA (recomendado)')), ls.join('|'));
+  const e = comItemDaDona();
+  e.depende = [{ motivo: 'confira o --resume aqui', acoes: [{ rotulo: 'rodar claude --resume sA', comando: '/x' }, { rotulo: 'só ver --resume sB', comando: null }] }] as unknown as EstadoPainel['depende'];
+  const t = orcado(e, 200, 40).join('\n');
+  assert.match(t, /confira o resume aqui/, 'o motivo segue normalizado');
+  assert.match(t, /\[rodar claude resume sA\]/, 'o botão com comando segue normalizado');
+  assert.match(t, /· só ver --resume sB/, 'a instrução sem comando guarda a flag');
+});

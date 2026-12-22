@@ -214,5 +214,61 @@
   "para": "{ rotulo: `a sessão acabou e você tem certeza: liberar a ${d.task}`, comando",
   "teste": "node --experimental-strip-types --test --test-name-pattern=item-igual-na-fila-e-no-painel test/painel-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44n_item_parcial_fica_na_tela_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (k === 0 || dentro === 0 || dentro === item.length) return;",
+  "para": "if (true) return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=esq-item-nao-cabe-inteiro test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44o_o_1o_item_tambem_sai_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (k === 0 || dentro === 0 || dentro === item.length) return;",
+  "para": "if (dentro === 0 || dentro === item.length) return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=esq-item-nao-cabe-inteiro test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44p_item_sem_a_ultima_linha_fica_em_parte_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (k === 0 || dentro === 0 || dentro === item.length) return;",
+  "para": "if (k === 0 || dentro === 0 || dentro >= item.length - 1) return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=esq-item-nao-cabe-inteiro test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44q_flag_normalizada_no_rotulo_sem_comando_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (poupaFlag && FLAG_LONGA.test(tok))",
+  "para": "if (false && FLAG_LONGA.test(tok))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=esq-rotulo-sem-comando test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44r_flag_guardada_tambem_com_comando_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "natural(a.rotulo, 'nome', !temComando)",
+  "para": "natural(a.rotulo, 'nome', true)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=esq-rotulo-sem-comando test/painel-esquadrao.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44n_item_parcial_fica_na_tela_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "if (k === 0 || dentro === 0 || dentro === item.length) return;",
+  "para": "if (true) return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=altura-a-altura test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44p_item_sem_a_ultima_linha_fica_em_parte_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "if (k === 0 || dentro === 0 || dentro === item.length) return;",
+  "para": "if (k === 0 || dentro === 0 || dentro >= item.length - 1) return;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=altura-a-altura test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

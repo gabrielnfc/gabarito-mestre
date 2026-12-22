@@ -354,3 +354,30 @@ test('marca-outra-branch-nao-muda-a-altura: o PBI marcado ocupa a mesma linha; o
   assert.equal(depois.length, antes.length);
   assert.ok(depois.length <= 25);
 });
+
+// GM-32 T44 (emenda 4): o item de "só você decide" de várias linhas, nos dois presets e nas duas larguras
+test('alt-item-longo-nao-gasta-o-topo: item de 2 a 4 linhas que não cabe inteiro sai todo para o (+N) e o cabeçalho (GABARITO) fica, nos dois presets, a 80 e 120 colunas, N=2 e N=3', () => {
+  const e = clone(ESTADOS['em-voo-7-12']);
+  e.modo = 'entrega';
+  e.depende = [
+    { motivo: 'spec aguardando aprovação', acoes: [{ rotulo: 'aprovar a spec', comando: '/x' }] },
+    { motivo: 'a T1 está com a dona ilegível: a sessão sA parou há 2 h e não dá para ler se a sessão ainda trabalha nela', acoes: [{ rotulo: 'voltar à sessão sA: claude --resume sA (recomendado)', comando: null }, { rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' }] },
+  ] as unknown as EstadoPainel['depende'];
+  const desenho = (preset: Preset, largura: number, n: number): string[] => renderPainel(e, { preset, tema: 'mono', narracao: true, largura, orcamento: n, local: 'acima' }).map(TEXTO);
+  let provadas = 0;
+  for (const preset of PRESETS) for (const largura of [80, 120]) for (const n of [2, 3]) {
+    const ls = desenho(preset, largura, n);
+    const txt = ls.join('\n');
+    const cabe = txt.includes('dona ilegível');
+    assert.ok(ls.length <= n, `${preset} ${largura} N=${n}: passou do orçamento`);
+    if (cabe) { // coube inteiro: nada em parte
+      for (const p of ['claude --resume sA', '(recomendado)', '[liberar a T1]']) assert.ok(txt.includes(p), `${preset} ${largura} N=${n}: item em parte, falta "${p}": ${ls.join('|')}`);
+    } else {
+      assert.ok(ls[0].startsWith('GABARITO · GM-12'), `${preset} ${largura} N=${n}: o cabeçalho sumiu: ${ls.join('|')}`);
+      assert.match(ls[1], /spec aguardando aprovação.* \(\+1\)$/, `${preset} ${largura} N=${n}: o item que ficou de fora é contado: ${ls.join('|')}`);
+      assert.ok(!/resume|recomendado|liberar a T1/.test(txt), `${preset} ${largura} N=${n}: resto do item na tela: ${ls.join('|')}`);
+      provadas++;
+    }
+  }
+  assert.ok(provadas >= 2 * 2 + 2, `premissa: casos em que o item não cabe (${provadas})`);
+});
