@@ -1046,3 +1046,17 @@ describe('dona ilegível: o item do dono em `fila listar`', () => {
     assert.equal(daDona(listar(amb).itens).length, 0);
   });
 });
+
+test('texto-diz-onde-aparece-a-dona-ilegivel (GM-32 T39): a frase do anexo e da skill liberar (item `dona_ilegivel` de `fila listar`, do dono) vale no CLI real, uma vez por tipo e por responsável', () => {
+  const plugin = join(AQUI, '..', '..');
+  const anexo = readFileSync(join(plugin, 'skills', 'gabarito-loop', 'fila-e-vaga.md'), 'utf8');
+  const skill = readFileSync(join(plugin, 'skills', 'liberar', 'SKILL.md'), 'utf8');
+  assert.match(anexo, /o id vem na recusa e no item `dona_ilegivel` de `fila listar`, que é do dono/);
+  assert.match(skill, /o item `dona_ilegivel` de `fila listar`/);
+  const amb = ambiente();
+  amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'SX', pid: null, inicio: null, config: 'a'.repeat(12) } }]]);
+  const itens = listar(amb).itens.filter((i) => i.tipo === 'dona_ilegivel');
+  assert.deepEqual(itens.map((i) => [i.tipo, i.responsavel]), [['dona_ilegivel', 'dono']]);
+  // a recusa do assumir (a outra ponta da frase: "o id vem na recusa") traz o mesmo id da sessão que o item
+  assert.equal(itens[0].sessao, 'SX');
+});

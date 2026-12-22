@@ -34,7 +34,7 @@ Se o CLI recusar com `dono_vivo`, outra sessão a prendeu depois do `proxima`: e
 `assumir <task> --sessao <id>` grava você como a dona de uma task em voo cujo evento não traz dona. Cada recusa não grava nada, e `assumir` recusado não volta em laço: o Stop cobra 1 vez. A saída de cada uma:
 - `dono_vivo`: a dona está viva; espere, sem tocar na task.
 - `dona_ilegivel`: o processo da dona não pôde ser lido, e ele conta como vivo; nenhuma outra sessão a solta. Dois casos:
-  - Dona gravada sem processo (`pid` nulo): só ela a tira daí. Volte à sessão dela (`--resume`), ou peça ao dono.
+  - Dona gravada sem processo (`pid` nulo): só ela a tira daí. Volte à sessão dela (`claude --resume <id>`: o id vem na recusa e no item `dona_ilegivel` de `fila listar`, que é do dono), ou peça ao dono. Se a sessão acabou, só o dono a solta, digitando `/gabarito-mestre:liberar <task>` num terminal (nunca em `claude -p`, nunca por você); ele encerra a sessão antiga e os agentes dela.
   - `pid` gravado e a leitura falhou agora: repita o `assumir` depois. `liberar` recusa nesse caso; não o use.
 - `sessao_viva_no_checkout`: há outra sessão viva neste checkout; feche a outra sessão e repita.
 - `conta_nao_consultavel`: a conta da dona, ou alguma conta conhecida, não deu para consultar; `vaga registrar` a partir da outra conta, para ela ficar consultável, e repita.

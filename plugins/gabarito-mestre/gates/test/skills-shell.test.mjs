@@ -531,8 +531,9 @@ test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o com
     conta_nao_consultavel: /`conta_nao_consultavel`: .*`vaga registrar`/,
   };
   for (const [r, re] of Object.entries(saidas)) assert.match(sec, re, `o anexo não diz a saída de ${r}`);
-  assert.doesNotMatch(sec, /gabarito-mestre:liberar <task>/, 'o `liberar` de dona ilegível é da 2.8.1: a saída não o anuncia');
-  assert.match(sec, /`dona_ilegivel`[^\n]*\n[^\n]*só ela a tira daí\. Volte à sessão dela \(`--resume`\), ou peça ao dono\./);
+  // GM-32 T39 (muda asserção): a saída da dona sem processo agora anuncia o `liberar` do dono (era da 2.8.1) e o `--resume` com o id
+  assert.match(sec, /gabarito-mestre:liberar <task>/, 'a saída de dona ilegível anuncia o liberar do dono (GM-32 T39)');
+  assert.match(sec, /`dona_ilegivel`[^\n]*\n[^\n]*só ela a tira daí\. Volte à sessão dela \(`claude --resume <id>`: o id vem na recusa e no item `dona_ilegivel` de `fila listar`, que é do dono\), ou peça ao dono\. Se a sessão acabou, só o dono a solta, digitando `\/gabarito-mestre:liberar <task>` num terminal \(nunca em `claude -p`, nunca por você\)/);
   assert.match(sec, /Sem nenhuma dessas saídas, espere a dona ou peça ao dono: nada se grava para declarar a espera\./);
   assert.doesNotMatch(sec, /esperar --motivo|coordenacao|--ate/, 'a 2.8.0 não tem o comando de declarar espera');
   assert.match(sec, /`assumir` recusado não volta em laço/);
@@ -575,14 +576,26 @@ test('skill-continuar-orquestrador: executor orquestrador segue o ponteiro, term
   assert.doesNotMatch(l, /veredito/);
 });
 
-// T36 r1: `dona_ilegivel` tem 2 casos. GM-27 T19: na 2.8.0 o `liberar` de dona ilegível não existe (é da 2.8.1, T39): a dona sem processo só sai pela própria dona ou pelo dono (REQ-DNO-1).
-test('anexo-dona-ilegivel-pid-nulo: dona gravada sem processo volta à sessão com --resume ou pede ao dono, e nunca anuncia o liberar', () => {
+// T36 r1: `dona_ilegivel` tem 2 casos. GM-32 T39 (muda asserção; era GM-27 T19, em que o `liberar` de dona ilegível não existia): a dona sem processo sai pela própria dona (`--resume`) ou pelo dono, que a confirma com o `liberar` (REQ-DNO-1).
+test('anexo-dona-ilegivel-pid-nulo: dona gravada sem processo volta à sessão com --resume <id> ou pede ao dono, e anuncia o liberar do dono (num terminal, nunca em -p)', () => {
   const l = secaoDasSaidas().split('\n').find((x) => x.startsWith('  - Dona gravada sem processo'));
   assert.ok(l !== undefined, 'o anexo não trata o `pid` nulo');
   assert.match(l, /\(`pid` nulo\)/);
-  assert.match(l, /`--resume`/);
+  assert.match(l, /`claude --resume <id>`/);
   assert.match(l, /ou peça ao dono/);
-  assert.doesNotMatch(l, /liberar/);
+  assert.match(l, /`\/gabarito-mestre:liberar <task>` num terminal \(nunca em `claude -p`, nunca por você\)/);
+  assert.match(l, /ele encerra a sessão antiga e os agentes dela/);
+});
+
+// GM-32 T39: o texto do `liberar` (a skill) diz o caso novo, e a frase sobre onde o item aparece vale no CLI real (loop-fila.test.mjs: `fila-listar-traz-o-item-da-dona-ilegivel` e `texto-diz-onde-aparece-a-dona-ilegivel`)
+test('skill-liberar-diz-a-dona-sem-processo: o corpo e a descrição citam o caso, o terminal, o fim do -p e a recusa do pid gravado', () => {
+  const t = readFileSync(join(PLUGIN, 'skills', 'liberar', 'SKILL.md'), 'utf8');
+  assert.match(t, /^description: .*cuja dona não tem processo legível .*Só o humano digita, num terminal/m);
+  assert.match(t, /item `dona_ilegivel` de `fila listar`/);
+  assert.match(t, /nunca em `claude -p`/);
+  assert.match(t, /Dona com `pid` gravado, viva ou que não se leu agora, é sempre recusada\./);
+  assert.match(t, /encerre a sessão antiga e os agentes dela/);
+  assert.match(t, /Task em voo sem a retomada gasta é recusada \(`nao_orfa`\)/, 'a frase da T33 segue, com a exceção');
 });
 
 test('anexo-dona-ilegivel-pid-gravado: com pid gravado e leitura que falhou agora, repete o assumir depois e nunca liberar', () => {
@@ -860,6 +873,8 @@ const DA_2_8_1 = [
   [/\bPAUSADO\b|\bAGUARDANDO\b/, 'PAUSADO ou AGUARDANDO'],
 ];
 const LIBERA_ILEGIVEL = /dona_ilegivel|dona ilegível|sem processo legível/;
+/** GM-32 T39 (muda asserção): o `liberar` de dona ilegível chega na 2.8.1, e só estes 2 textos o anunciam; AGENTS.md, README e reference seguem sem prometê-lo. */
+const DO_LIBERAR_DA_T39 = [join('gabarito-loop', 'fila-e-vaga.md'), join('liberar', 'SKILL.md')];
 
 test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, reference e o CHANGELOG [2.8.0] não mandam rodar mutar, mutacoes, esperar nem pausa.mjs pausar, nem anunciam PAUSADO, AGUARDANDO ou o liberar de dona ilegível', () => {
   const raiz = join(PLUGIN, '..', '..');
@@ -869,7 +884,7 @@ test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, refer
   for (const f of arquivos) {
     readFileSync(f, 'utf8').split('\n').forEach((linha, i) => {
       for (const [re, nome] of DA_2_8_1) if (re.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: ${nome}: ${linha.trim().slice(0, 120)}`);
-      if (LIBERA_ILEGIVEL.test(linha) && /gabarito-mestre:liberar/.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: liberar de dona ilegível: ${linha.trim().slice(0, 120)}`);
+      if (!DO_LIBERAR_DA_T39.some((a) => f.endsWith(a)) && LIBERA_ILEGIVEL.test(linha) && /gabarito-mestre:liberar/.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: liberar de dona ilegível: ${linha.trim().slice(0, 120)}`);
     });
   }
   const log = readFileSync(join(raiz, 'CHANGELOG.md'), 'utf8');

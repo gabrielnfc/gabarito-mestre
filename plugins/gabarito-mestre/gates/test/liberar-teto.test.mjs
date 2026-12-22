@@ -1182,8 +1182,9 @@ test('cli-nao-confirma-pelo-dono (T39c): varre o ESPEC; nenhum comando com --ori
   };
   for (const nome of comOrigem) {
     const r = loop(amb.dir, ...pedido[nome]);
-    assert.notEqual(r.rc, 0, `${nome} --origem dono: ${r.out}`);
+    assert.equal(r.rc, 2, `${nome} --origem dono é uso (rc 2): ${r.out}`);
     assert.equal(r.j?.ok, false, nome);
+    assert.equal(r.j?.erro, 'uso', nome);
     assert.deepEqual(amb.bytes(), antes, `${nome}: nada gravado`);
   }
   // o `liberar` da Sombra não solta a dona: a task em voo não está no teto, e a dona não é dela

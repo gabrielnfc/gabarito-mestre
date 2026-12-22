@@ -914,7 +914,14 @@ function avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, 
     }
   } catch { /* só tira a ação do texto */ }
   const tabela = dona.aviso.length > 0 ? ' (a tabela de processos não pôde ser lida: toda dona com processo gravado conta como viva)' : '';
-  return aviso(`Loop da entrega ${limpo(entrega)}: a task ${emVoo.join(', ')} está em voo e a dona dela é outra sessão viva${tabela}; este Stop só avisa (não bloqueia, não conta e não grava nada).${livre}`);
+  // GM-32 T39 (REQ-DNO-1, backlog 407): a dona gravada SEM processo (pid nulo) não se lê nunca: o aviso manda voltar à sessão dela com o id e, se ela acabou, diz o que o dono digita. Com pid gravado segue como antes.
+  const semProcesso = Object.keys(dona.leituras).filter((t) => dona.leituras[t].situacao === 'viva' && dona.leituras[t].dona?.pid === null).slice(0, ITENS_NO_MOTIVO).map((t) => {
+    const sessaoDela = dona.leituras[t].dona.sessao;
+    const volta = SESSAO_RE.test(String(sessaoDela)) ? `volte à sessão dela com \`claude --resume ${sessaoDela}\`` : 'volte à sessão dela (o id dela não tem a forma de uma sessão)';
+    return `${limpo(t)}: a dona não tem processo legível: ${volta}; se ela acabou e há certeza, o dono digita \`/gabarito-mestre:liberar ${limpo(t)}\` num terminal.`;
+  });
+  const ilegivel = semProcesso.length > 0 ? ` ${semProcesso.join(' ')}` : '';
+  return aviso(`Loop da entrega ${limpo(entrega)}: a task ${emVoo.join(', ')} está em voo e a dona dela é outra sessão viva${tabela}; este Stop só avisa (não bloqueia, não conta e não grava nada).${livre}${ilegivel}`);
 }
 
 /**
