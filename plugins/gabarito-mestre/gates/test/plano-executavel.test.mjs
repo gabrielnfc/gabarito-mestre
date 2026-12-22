@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { conferirExecutavel, escopo, dentroDoEscopo, problemasDeMutacoes } from '../scripts/plano-executavel.mjs';
 import { normalizarSuites } from '../scripts/gate-task.mjs';
+import { RECURSO_RE } from '../lib/suites.mjs';
+import { validarPlano } from '../dist/plano.js';
 
 const raizNova = () => {
   const r = mkdtempSync(join(tmpdir(), 'plano-exec-'));
@@ -269,6 +271,13 @@ describe('conferirExecutavel: título, recursos e restauro (GM-32 T12)', () => {
     const r = conferir(raiz, { arquivos: ['src/a.txt', '..'] });
     assert.deepEqual(r.problemas.map((p) => [p.task, p.codigo]), [['T1', 'plano_invalido']]);
     assert.match(r.problemas[0].motivo, /caminho inválido/);
+  });
+
+  test('recursos-forma-igual-ao-gate: o validarPlano aceita e recusa o mesmo que RECURSO_RE do gate (a regra existe nos 2 lugares)', () => {
+    for (const nome of ['banco', 'fila:1', 'a.b_c-d', 'A', '0x', 'x'.repeat(64), 'x'.repeat(65), '', ' a', 'a b', 'a..b', '.a', '-a', '_a', 'a/b', '../x', 'ç']) {
+      const ok = validarPlano({ entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['a'], recursos: [nome] }] }).ok;
+      assert.equal(ok, RECURSO_RE.test(nome), JSON.stringify(nome));
+    }
   });
 
   test('recursos-preservados-no-conferir: plano com recursos válidos passa; torto recusa pela task; plano antigo segue igual', () => {

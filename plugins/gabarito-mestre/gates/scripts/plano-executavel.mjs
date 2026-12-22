@@ -142,15 +142,12 @@ export function conferirExecutavel({ raiz, plano, eventos, cfg, cfgLocal, tasks 
   const problemas = [...daConfig];
   const porTask = {};
   // GM-32 T12 (#84): o plano passa pelo validarPlano (título de 41 colunas, recursos, ciclo): a recusa é problema da task que ela cita, ou de todas se não cita nenhuma.
-  // Recusa de task que não é conferida (integrada, fora ou não pedida) não trava as outras.
   // `teste_afetado` e `mutacoes` têm diagnóstico próprio abaixo (código e motivo mais precisos): saem da cópia, para a recusa não sair 2 vezes.
   const semProprios = { ...plano, tasks: plano.tasks.map((t) => (t !== null && typeof t === 'object' ? Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'teste_afetado' && k !== 'mutacoes')) : t)) };
   const valido = validarPlano(semProprios);
-  let doPlano = null;
-  if (!valido.ok) {
-    const dona = /^task ([^:]+):/.exec(valido.erro)?.[1] ?? null;
-    if (dona === null || conferidas.some((t) => t.id === dona)) doPlano = { task: dona, campo: 'plano', codigo: 'plano_invalido', motivo: valido.erro };
-  }
+  // Recusa de task que não é conferida nunca chega a `proprios`: só `t.id` de task conferida a recolhe, então ela não trava as outras.
+  const dona = valido.ok ? null : (/^task ([^:]+):/.exec(valido.erro)?.[1] ?? null);
+  const doPlano = valido.ok ? null : { task: dona, campo: 'plano', codigo: 'plano_invalido', motivo: valido.erro };
   if (doPlano !== null && doPlano.task === null) problemas.push(doPlano); // a da task entra com os problemas dela, no laço
   for (const t of conferidas) {
     const esc = escopo(raiz, escopoDaTask(plano, emendas, t.id));
