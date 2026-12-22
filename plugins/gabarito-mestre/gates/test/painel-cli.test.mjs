@@ -2225,17 +2225,32 @@ describe('T44: a dona ilegível no painel e em fila listar', () => {
     assert.equal(doItem(cli(m, ['estado', '--sessao', 'sB']).json).length, 1, 'pelo CLI real, --sessao de outra');
   });
 
-  test('item-igual-na-fila-e-no-painel (P9): o texto e as 2 opções do painel são os do item de `fila listar` (a mesma sessão), o comando é o da opção 2 e some junto quando a dona retoma', () => {
+  test('item-igual-na-fila-e-no-painel (P9): o texto, a sessão da dona, a idade e as 2 opções na ordem de `fila listar` (a mesma sessão): a 1ª recomendada (voltar à sessão, instrução sem comando), a 2ª o `liberar`; some junto quando a dona retoma', () => {
     const m = comDona();
     const [daFila] = daDona(filaListar(m, '--sessao', 'sB').itens);
     const [noPainel] = doItem(estado(m, { sessao: 'sB' }));
     assert.equal(noPainel.motivo, daFila.texto);
     assert.equal(noPainel.nivel, 'dono');
-    assert.deepEqual(noPainel.acoes, [{ rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' }]);
-    assert.ok(daFila.opcoes[1].includes(noPainel.acoes[0].comando), 'o botão é o comando da opção 2 da fila');
-    assert.match(daFila.opcoes[0], /claude --resume sA/, 'a opção 1 (voltar à sessão) fica no item da fila, com o id');
-    // no texto, uma vez só
-    assert.equal(texto(m, ['--sessao', 'sB']).split(TEXTO).length - 1, 1);
+    assert.equal(noPainel.acoes.length, daFila.opcoes.length, 'as 2 opções da fila');
+    assert.equal(daFila.recomendada, 0, 'premissa: a fila recomenda a opção 1');
+    // opção 1 (recomendada primeiro): a sessão da dona, a idade (`desde` da fila) e `claude --resume <id>`, como instrução (sem comando)
+    assert.equal(daFila.sessao, 'sA');
+    assert.equal(noPainel.acoes[0].comando, null);
+    assert.ok(daFila.opcoes[0].includes('claude --resume sA'), 'a opção 1 da fila');
+    assert.ok(noPainel.acoes[0].rotulo.includes('claude --resume sA'), noPainel.acoes[0].rotulo);
+    assert.ok(noPainel.acoes[0].rotulo.includes('sessão sA'), noPainel.acoes[0].rotulo);
+    assert.match(daFila.desde, /^\d{4}-\d\d-\d\dT/, 'premissa: a idade da fila é um instante');
+    assert.ok(noPainel.acoes[0].rotulo.includes(daFila.desde), `a idade (desde ${daFila.desde}): ${noPainel.acoes[0].rotulo}`);
+    assert.match(noPainel.acoes[0].rotulo, /recomendado/);
+    // opção 2: o botão `liberar`, o comando da opção 2 da fila
+    assert.deepEqual(noPainel.acoes[1], { rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' });
+    assert.ok(daFila.opcoes[1].includes(noPainel.acoes[1].comando), 'o botão é o comando da opção 2 da fila');
+    // no texto, uma vez só, com a sessão, a idade e a recomendação (o `--` do comando é marca técnica que o texto do painel não leva: o comando exato está em `acoes`) e o botão da opção 2 depois
+    const t = texto(m, ['--sessao', 'sB']);
+    assert.equal(t.split(TEXTO).length - 1, 1);
+    const linha = t.split('\n').filter((x) => /^ {2}T1: |^ {4}\S/.test(x)).join(' ').replace(/\s+/g, ' ');
+    assert.match(linha, /voltar à sessão sA .*recomendado\).*\[liberar a T1\]/);
+    assert.ok(linha.includes(daFila.desde), `a idade no texto: ${linha}`);
     // a dona retoma ⇒ nos dois lugares o item sai
     ev(m, 'task.reaberta', { task: 'T1', origem: 'retomada' });
     assert.equal(doItem(estado(m, { sessao: 'sB' })).length, 0, 'painel');
@@ -2277,7 +2292,11 @@ describe('T44: a dona ilegível no painel e em fila listar', () => {
   };
   const semMais = (l) => l.replace(/ \(\+\d+\)$/, '');
   const norm = (x) => x.replace(/^(◆ DEPENDE DE VOCÊ) {2}\d+ (item|itens)$/, '$1').replace(/[█░]+/g, '#').replace(/^(│ {2}|\S+ )ctx /, 'ctx ').replace(/^◆ (?!ATENÇÃO|DEPENDE)/, '  ');
-  const novaDaDona = (x) => /não dá para ler se a sessão|^fila do orquestrador:/.test(x);
+  // a linha nova é a do item (pode quebrar em linhas de continuação com 4 espaços de recuo, sem o texto do item) e a da fila; a continuação só é nova logo depois da linha do item ou de outra continuação dela
+  const ehNova = (x) => /não dá para ler se a sessão|^fila do orquestrador:/.test(x);
+  const marcarNovas = (xs) => { let dentro = false; return xs.map((x) => { dentro = ehNova(x) ? /não dá para ler se a sessão/.test(x) : dentro && /^ {4}\S/.test(x); return dentro || ehNova(x); }); };
+  const novasDe = (xs) => xs.filter((_, i) => marcarNovas(xs)[i]);
+  const semNovas = (xs) => xs.filter((_, i) => !marcarNovas(xs)[i]);
   const ehDoTopo = (x) => !SEPARADOR.test(x) && prioDe(x) === 1;
   const desenho = (estadoDoPainelRetornado, preset, largura, n) => paraTexto(renderPainel(estadoDoPainelRetornado, { preset, tema: 'mono', narracao: true, largura, orcamento: n, local: 'acima' }), 'mono').split('\n').filter((l) => l !== '');
   const DEC = ['decisao.sombra', { pergunta_hash: 'a'.repeat(64), task: 'T3', resposta: 'seguir com a T3', arquivo: 'sombra.md', pergunta_enviesada: false, fontes: ['spec:1'] }];
@@ -2300,18 +2319,18 @@ describe('T44: a dona ilegível no painel e em fila listar', () => {
       assert.ok(cheio.some((x) => /decidiu:/.test(x)) && cheio.some((x) => /sem agente trabalhando/.test(x)) && cheio.some(ehRecente) && cheio.some((x) => /^[├└]─? ● \S+ +T4 /.test(x) || /^● /.test(x)), `${rotulo}: premissa: o resto está todo na tela: ${cheio.join('|')}`);
       for (let n = 1; n <= cheio.length + 2; n++) {
         const a = desenho(com, preset, largura, n);
-        const k = a.filter(novaDaDona).length;
+        const k = novasDe(a).length;
         const b = n - k >= 1 ? desenho(sem, preset, largura, n - k) : [];
         assert.ok(a.length <= n, `${rotulo} N=${n}: passou do orçamento: ${a.join('|')}`);
         // P3a: o que não é do topo (cabeçalho, PLANO, agentes, ATENÇÃO, decisão, RECENTE) é o da saída sem o item em `n - k`: só as k linhas novas tiraram lugar, por prioridade
-        const fora = (xs) => xs.filter((x) => !SEPARADOR.test(x) && !ehDoTopo(x) && !novaDaDona(x)).map(semMais).map(norm);
+        const fora = (xs) => semNovas(xs).filter((x) => !SEPARADOR.test(x) && !ehDoTopo(x)).map(semMais).map(norm);
         assert.deepEqual(fora(a), fora(b), `${rotulo} N=${n}: só as ${k} linhas novas tiraram lugar do que não é do topo\nA=${a.join('|')}\nB=${b.join('|')}`);
         // P3b: o topo não ganha linha que a saída sem o item não teria
         const topoB = b.filter(ehDoTopo).map(semMais).map(norm);
-        for (const x of a.filter((y) => ehDoTopo(y) && !novaDaDona(y)).map(semMais).map(norm)) assert.ok(topoB.includes(x), `${rotulo} N=${n}: o topo ganhou "${x}"`);
+        for (const x of semNovas(a).filter((y) => ehDoTopo(y)).map(semMais).map(norm)) assert.ok(topoB.includes(x), `${rotulo} N=${n}: o topo ganhou "${x}"`);
         // com lugar sobrando nada some: toda linha da saída sem o item está na saída com ele
         if (n >= cheio.length) for (const x of semCheio) assert.ok(a.map(semMais).map(norm).includes(norm(semMais(x))), `${rotulo} N=${n}: "${x}" sumiu com lugar de sobra`);
-        if (a.some((x) => !SEPARADOR.test(x) && !ehDoTopo(x) && !novaDaDona(x))) comResto++;
+        if (semNovas(a).some((x) => !SEPARADOR.test(x) && !ehDoTopo(x))) comResto++;
         alturas++;
       }
     }

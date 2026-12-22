@@ -887,22 +887,43 @@ test('painel-sem-sessao-mostra-o-item (lote): sessão `null` (o painel não a co
   assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, evs, CFG_DESLIGADA)), ['no fim da entrega: levar next para main'], 'sem `sessao` o lote é o de antes');
 });
 
-test('item-igual-na-fila-e-no-painel (P9, lote): o texto é o do item da fila e o botão é o `liberar` da opção 2 dela; sem termo técnico; id inseguro não leva botão', () => {
+test('item-igual-na-fila-e-no-painel (P9, lote): o texto, a sessão da dona, a idade e as 2 opções na ordem da fila (1ª recomendada, voltar com `claude --resume`, instrução sem comando; 2ª o `liberar`); id de task inseguro não leva botão', () => {
   const evs = expandir(comDonaIlegivel());
   const [daFila] = filaDe(PLANO_LOTE, evs, { liberaTeto: false, julgaEmendas: false, vivos: 0, sessao: 'S2' }).filter((i) => i.tipo === 'dona_ilegivel');
   const [painel] = daDona(loteDoDono(PLANO_LOTE, evs, { ...CFG_DESLIGADA, sessao: 'S2' }));
   assert.equal(painel.motivo, daFila.texto);
   assert.equal(painel.nivel, 'dono');
-  assert.deepEqual(painel.acoes, [{ rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' }]);
-  assert.ok(daFila.opcoes?.[1].includes(painel.acoes[0].comando as string), 'o comando é o da 2ª opção da fila');
+  assert.equal(painel.acoes.length, 2, 'as 2 opções da fila');
+  assert.equal(daFila.recomendada, 0, 'premissa: a fila recomenda a opção 1');
+  // opção 1 (recomendada): instrução, sem comando, com a sessão da dona, a idade (`desde`) e o `claude --resume <id>` da fila
+  assert.equal(painel.acoes[0].comando, null);
+  assert.ok(painel.acoes[0].rotulo.includes(`claude --resume ${daFila.sessao}`), painel.acoes[0].rotulo);
+  assert.ok(daFila.opcoes?.[0].includes(`claude --resume ${daFila.sessao}`), 'o mesmo comando da opção 1 da fila');
+  assert.equal(daFila.sessao, 'SX');
+  assert.ok(painel.acoes[0].rotulo.includes(`sessão ${daFila.sessao}`), 'a sessão da dona');
+  assert.ok(typeof daFila.desde === 'string' && painel.acoes[0].rotulo.includes(daFila.desde as string), `a idade (desde ${daFila.desde}): ${painel.acoes[0].rotulo}`);
+  assert.match(painel.acoes[0].rotulo, /recomendado/);
+  // opção 2: o botão `liberar`, o comando da 2ª opção da fila
+  assert.deepEqual(painel.acoes[1], { rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' });
+  assert.ok(daFila.opcoes?.[1].includes(painel.acoes[1].comando as string), 'o comando é o da 2ª opção da fila');
   assert.doesNotMatch(painel.motivo, REGEX_TECNICA);
-  assert.doesNotMatch(painel.acoes[0].rotulo, REGEX_TECNICA);
-  // id fora de `TASK_SEGURA` (espaço, mais de 16 caracteres): o item vem sem botão, nunca com o comando montado
+  assert.doesNotMatch(painel.acoes[1].rotulo, REGEX_TECNICA);
+  // sessão da dona fora da forma de id: nunca vai ao comando (a fila diz o mesmo)
+  const torta = { ...DONA_SEM_PROCESSO, sessao: 'x'.repeat(129) };
+  const evsTorta = expandir(comDonaIlegivel(torta));
+  const [filaTorta] = filaDe(PLANO_LOTE, evsTorta, { liberaTeto: false, julgaEmendas: false, vivos: 0, sessao: 'S2' }).filter((i) => i.tipo === 'dona_ilegivel');
+  const [painelTorto] = daDona(loteDoDono(PLANO_LOTE, evsTorta, { ...CFG_DESLIGADA, sessao: 'S2' }));
+  assert.equal(filaTorta.sessao, undefined, 'premissa: a fila não leva a sessão torta');
+  assert.equal(painelTorto.acoes[0].comando, null);
+  assert.ok(!painelTorto.acoes[0].rotulo.includes('x'.repeat(129)), painelTorto.acoes[0].rotulo);
+  assert.ok(painelTorto.acoes[0].rotulo.includes('claude --resume'), 'a instrução segue, sem o id');
+  // id fora de `TASK_SEGURA` (espaço, mais de 16 caracteres): o item vem sem o botão `liberar`, nunca com o comando montado; a instrução de voltar fica
   const longa = 'T-com-um-id-muito-comprido';
   const plano: Plano = { entrega: 'GM-14', tasks: [{ id: longa, deps: [], arquivos: ['a'] }] };
   const [semBotao] = loteDoDono(plano, expandir([{ t: 'task.iniciada', d: { task: longa, papel: 'implementador', dono: DONA_SEM_PROCESSO } }]), { ...CFG_DESLIGADA, sessao: 'S2' });
   assert.equal(semBotao.motivo, `${longa}: não dá para ler se a sessão que a iniciou ainda existe`);
-  assert.deepEqual(semBotao.acoes, []);
+  assert.equal(semBotao.acoes.length, 1);
+  assert.equal(semBotao.acoes[0].comando, null);
 });
 
 test('item-so-com-pid-nulo e em voo (lote): dona com processo gravado, task fora de voo e task que não é do plano não geram o item; some quando a dona retoma', () => {
