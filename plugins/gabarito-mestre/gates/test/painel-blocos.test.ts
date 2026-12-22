@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dependeDeVoce, projetarPainel, renderPainel, TABELA_PARAR, umaLinhaDe } from '../src/painel.ts';
-import { ESTADOS as ESTADOS_T18, EXTRAS as EXTRAS_T18 } from './painel-fixtures/estados.ts';
+import { ESTADOS as ESTADOS_T18, TOPO_T18 } from './painel-fixtures/estados.ts';
 import { fraseHistorico, historicoDe, paraTexto } from '../src/painel-texto.ts';
 import { PAPEL_EXECUTIVO } from '../src/painel-executivo.ts';
 import { orcamentoDe } from '../src/orcamento.ts';
@@ -1988,10 +1988,14 @@ test('aguardando-com-prazo (REQ-ESP-1): a espera vigente mostra motivo, ref e a 
   const comParar = proj(P(...IDS), [...ANTES, espera(160, 200)]);
   assert.equal(comParar.parar, null, 'PAROU de t = 30 é anterior à espera de t = 160');
   assert.ok(cru(comParar).some(ehAguardando) && !cru(comParar).some(ehParou));
-  // o PAROU escondido não volta pela porta dos fundos: a trava longa ("parado há N min") também não o ressuscita
-  assert.ok(proj(P(...IDS), ANTES).atencao.some((x) => /^parado há \d+ min/.test(x)), 'premissa: sem a espera a trava longa aparece');
-  assert.ok(!comParar.atencao.some((x) => /parado há/.test(x)), `a trava longa não ressuscita o PAROU escondido: ${comParar.atencao.join('|')}`);
-  assert.ok(!cru(comParar).some((x) => /parado há/.test(x)));
+  // a espera nunca cala a parada do NÚCLEO (T17): com o CI vermelho 2 vezes o núcleo manda parar; o `loop.parar` antigo some sob a espera, mas a trava longa ("parado há N min") segue no ATENÇÃO
+  const ciVermelho = [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), e(30, 'loop.parar', { motivo: 'ci_vermelho' })];
+  const trava = (s: EstadoPainel): boolean => s.atencao.some((x) => /^parado há \d+ min/.test(x)) || s.depende.some((i) => /^parado há \d+ min/.test(i.motivo)); // com o PAROU na tela a trava vai ao ATENÇÃO; sem ele, vira item do topo
+  assert.ok(trava(proj(P(...IDS), ciVermelho)), 'premissa: sem a espera a trava longa aparece');
+  // a declaração conta como progresso (T17): a espera é de t = 100, 80 min antes de AGORA, então a trava (> 30 min) ainda cabe
+  const comEspera = proj(P(...IDS), [...ciVermelho, espera(100, 200)]);
+  assert.equal(comEspera.parar, null, 'o loop.parar antigo some sob a espera');
+  assert.ok(trava(comEspera), `a espera não cala a parada do núcleo: ${comEspera.atencao.join('|')}`);
   assert.notEqual(proj(P(...IDS), [...POSTERIOR, espera(160, 200)]).parar, null, 'PAROU de t = 175 é posterior: aparece');
   // a ordem do topo: PAUSADO, AGUARDANDO, PAROU
   const tudo = proj(P(...IDS), [...POSTERIOR, espera(160, 200)], daPausa('dono'));
@@ -2118,12 +2122,12 @@ test('pausado-nao-vira-uma-linha (REQ-GRD-3, REQ-ESP-1): sem entrega em curso, a
 
 test('fixtures-da-pausa-e-da-espera-espelham-a-projecao: os estados fixos PAUSADO e AGUARDANDO têm as chaves exatas que a projeção real produz, e desenham a linha do mesmo texto', () => {
   const real = proj(P(...IDS), [...ciclo('T1', 1), espera(160, 200)], daPausa('orquestrador', 'esperando a Sombra')) as unknown as { pausa: object; esperas: object[] };
-  const fixoP = (EXTRAS_T18['pausado-orquestrador'] as unknown as { pausa: object }).pausa;
-  const fixoE = (EXTRAS_T18['aguardando'] as unknown as { esperas: object[] }).esperas;
+  const fixoP = (TOPO_T18['pausado-orquestrador'] as unknown as { pausa: object }).pausa;
+  const fixoE = (TOPO_T18['aguardando'] as unknown as { esperas: object[] }).esperas;
   assert.deepEqual(Object.keys(fixoP).sort(), Object.keys(real.pausa).sort());
   assert.deepEqual(Object.keys(fixoE[0]).sort(), Object.keys(real.esperas[0]).sort());
-  assert.ok(cru(EXTRAS_T18['pausado-orquestrador'], { largura: 100 }).includes('‖ PAUSADO · orquestrador · esperando a Sombra · há 12 min'));
-  assert.ok(cru(EXTRAS_T18['aguardando'], { preset: 'executivo', largura: 100 }).includes('◷ AGUARDANDO · suíte longa · gates (T9) · até 15:30'));
+  assert.ok(cru(TOPO_T18['pausado-orquestrador'], { largura: 100 }).includes('‖ PAUSADO · orquestrador · esperando a Sombra · há 12 min'));
+  assert.ok(cru(TOPO_T18['aguardando'], { preset: 'executivo', largura: 100 }).includes('◷ AGUARDANDO · suíte longa · gates (T9) · até 15:30'));
   assert.ok(!(ESTADOS_T18['pausado'].depende.length === 0), 'o fixo da pausa do dono segue com o item `loop pausado` (a pausa sem autor)');
 });
 

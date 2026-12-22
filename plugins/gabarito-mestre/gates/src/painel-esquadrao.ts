@@ -787,10 +787,10 @@ export function renderBlocos(e: EstadoPainel, o: OpcoesRender): Linha[] {
   const rotuloPreset = ludico ? `esquadrão${pacote !== '' ? ` · ${pacote}` : ''}` : 'executivo';
   por(2, larga && colunas(cab) + 1 + colunas(rotuloPreset) <= w ? alinhar([seg(cab)], [seg(rotuloPreset, 'inactive')], w) : [seg(cab)], 0);
 
-  // ───────── topo: PAROU, depois `◆ DEPENDE DE VOCÊ  N itens` com os itens recuados (REQ-DEP-1) ─────────
+  // ───────── topo: PAUSADO, AGUARDANDO, PAROU, depois `◆ DEPENDE DE VOCÊ  N itens` com os itens recuados (REQ-DEP-1) ─────────
   type ItemTopo = { texto: string; cor?: CorTema; tipo: 'parou' | 'item' | 'proprio'; peso: number };
   const itensTopo: ItemTopo[] = [];
-  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): a ordem do topo é PAUSADO, AGUARDANDO, PAROU; as 3 são informação do topo (nunca cortadas antes do resto, nunca contam em `(+N)` como item do dono)
+  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): a ordem do topo é PAUSADO, AGUARDANDO, PAROU; as 3 são topo (prioridade 1, como o PAROU): cortadas só por ordem, e a que não couber entra no `(+N)`
   const pausaT = pausaDoEstado(e);
   if (pausaT !== null) itensTopo.push({ texto: natural(textoPausa(pausaT, natural)), cor: 'warning', tipo: 'parou', peso: 0 });
   for (const t18 of textosDasEsperas(e, natural)) itensTopo.push({ texto: natural(t18), cor: 'inactive', tipo: 'parou', peso: 0 });

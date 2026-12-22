@@ -2,16 +2,16 @@
  {
   "nome": "T18a_parou_vence_a_pausa",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) { parar = null; pararOculto = true; }",
-  "para": "if (false) { parar = null; pararOculto = true; }",
+  "de": "if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) parar = null;",
+  "para": "if (false) parar = null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=pausado-nunca-parou test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T18a2_parou_vence_a_espera_no_cli",
   "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
-  "de": "if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) { parar = null; pararOculto = true; }",
-  "para": "if (false) { parar = null; pararOculto = true; }",
+  "de": "if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) parar = null;",
+  "para": "if (false) parar = null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -104,10 +104,10 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T18j_trava_longa_ressuscita_o_parou",
+  "nome": "T18j_espera_cala_a_parada_do_nucleo",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "entrada.pausado === true || c.pararOculto || ord === null",
-  "para": "entrada.pausado === true || ord === null",
+  "de": "entrada.pausado === true || ord === null",
+  "para": "entrada.pausado === true || c.esperas.length > 0 || ord === null",
   "teste": "node --experimental-strip-types --test --test-name-pattern=aguardando-com-prazo test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },

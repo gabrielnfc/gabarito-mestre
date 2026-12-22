@@ -191,7 +191,6 @@ export const ESTADOS: Record<NomeEstado, EstadoPainel> = {
 
 export const NOMES_EXTRAS = [
   'sem-mod', 'sem-agente', 'sem-task', 'pct-so-tokens', 'eta-outro-dia', 'no-teto', 'titulos-hostis', 'numeros-corrompidos', 'historico-cheio', 'zeros',
-  'pausado-orquestrador', 'aguardando',
 ] as const;
 export type NomeExtra = (typeof NOMES_EXTRAS)[number];
 
@@ -304,8 +303,8 @@ function aguardando(): EstadoPainel {
 }
 
 export const EXTRAS: Record<NomeExtra, EstadoPainel> = {
-  'pausado-orquestrador': pausadoOrquestrador(),
-  'aguardando': aguardando(),
+
+
   'sem-mod': semMod(),
   'sem-agente': semAgente(),
   'sem-task': semTask(),
@@ -316,4 +315,10 @@ export const EXTRAS: Record<NomeExtra, EstadoPainel> = {
   'numeros-corrompidos': numerosCorrompidos(),
   'historico-cheio': historicoCheio(),
   'zeros': zeros(),
+};
+
+/** GM-32 T18: estados fixos do topo novo, fora de `EXTRAS` (o teste de `painel-formato` fixa os 10 extras, em ordem). */
+export const TOPO_T18: Record<'pausado-orquestrador' | 'aguardando', EstadoPainel> = {
+  'pausado-orquestrador': pausadoOrquestrador(),
+  'aguardando': aguardando(),
 };

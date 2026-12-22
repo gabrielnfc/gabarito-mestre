@@ -609,8 +609,6 @@ type Calculo = {
   valido: boolean;
   estados: Map<string, { estado: EstadoTask; rodada: number; ultimo: Evento; modelo?: string }>;
   parar: NonNullable<EstadoPainel['parar']> | null;
-  /** GM-32 T18 (REQ-GRD-3, REQ-ESP-1): o `loop.parar` anterior à pausa ou à espera que vale foi escondido (a trava longa não o ressuscita). */
-  pararOculto: boolean;
   /** GM-32 T18: a pausa que vale (`entrada.pausado`) com quem, motivo e idade; `null` sem pausa. */
   pausa: PausaDoPainel | null;
   /** GM-32 T18: as esperas declaradas que valem agora, pelo prazo mais próximo; vazio sem nenhuma. */
@@ -839,11 +837,11 @@ function calcular(plano: Plano, eventos: Evento[] | null, entrada: EntradaPainel
   // mostraria (o 1º da sequência vigente, o da hora que ele traz) é anterior ao início da pausa ou da espera mais nova; sem instante legível ele fica (nunca por palpite).
   const p18 = pausaDoPainel(entrada);
   const e18 = esperasDoPainel(ord, entrada, fuso);
-  let pararOculto = false;
+  // A parada do NÚCLEO segue valendo (`travaLonga` e `proximaAcao` não leem a espera): esconder é só do evento antigo, nunca calar o que o núcleo ainda manda parar.
   if (parar !== null && parar.chave.startsWith('parar:') && ord !== null) {
     const v = pararVigente(ord);
     const inicio = Math.max(...[p18?.inicioMs ?? Number.NaN, e18.inicioMs].filter((x) => Number.isFinite(x)), Number.NEGATIVE_INFINITY);
-    if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) { parar = null; pararOculto = true; }
+    if (v !== null && Number.isFinite(inicio) && msDe(v.primeiro) < inicio) parar = null;
   }
   const emVoo = plano.tasks.filter((t) => EM_VOO.includes(estados.get(t.id)?.estado as EstadoTask)).map((t) => t.id);
   const { prod } = contarRodape(lista, ord, entrada.agoraMs, fuso);
@@ -851,7 +849,7 @@ function calcular(plano: Plano, eventos: Evento[] | null, entrada: EntradaPainel
     parar.emVoo = emVoo;
     parar.alteracoes = prod.alteracoes;
   }
-  return { ...base, parar, pararOculto, pausa: p18?.pausa ?? null, esperas: e18.esperas, emVoo, prod };
+  return { ...base, parar, pausa: p18?.pausa ?? null, esperas: e18.esperas, emVoo, prod };
 }
 
 /** REQ-ENT-2: `adiada`/`cortada` são terminais fora do alvo (o mesmo `FORA` do núcleo, loop.ts). */
@@ -1271,7 +1269,7 @@ export const TRAVA_LONGA_MS = 30 * 60_000;
  */
 function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boolean, pousoPedido: boolean): { minutos: number; motivo: MotivoParar; task: string | null } | null {
   const { ord } = c;
-  if (ocupado || pousoPedido || entrada.pausado === true || c.pararOculto || ord === null || !c.valido || plano.tasks.length === 0) return null;
+  if (ocupado || pousoPedido || entrada.pausado === true || ord === null || !c.valido || plano.tasks.length === 0) return null;
   let motivo: MotivoParar | null = null;
   let task: string | null = null;
   if (c.parar !== null) motivo = c.parar.motivo;

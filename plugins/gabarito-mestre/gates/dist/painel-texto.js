@@ -287,7 +287,8 @@ function blocoParar(p                                    , notificacao         ,
 }
 
 /**
- * Topo do painel, idêntico nos presets: PAROU (se houver), depois `◆ DEPENDE DE VOCÊ  N item(ns)` e os itens `dono`, ou `nada depende de você` (D-G12).
+ * Topo do painel, idêntico nos presets: PAUSADO e AGUARDANDO (GM-32 T18, só com `estado.pausa` e `estado.esperas`; sem eles o topo é o de antes), PAROU (se houver),
+ * depois `◆ DEPENDE DE VOCÊ  N item(ns)` e os itens `dono`, ou `nada depende de você` (D-G12).
  * Itens `nivel:'parar'` não se repetem (o bloco PAROU já os mostra); sem PAROU, um item `parar` solto é mostrado como os demais (nunca some). Nenhuma linha passa de `largura`.
  */
 export function blocoTopo(e              , largura        )          {
