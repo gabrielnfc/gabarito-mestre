@@ -294,5 +294,45 @@
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern='arvore-mudou-roda' test/gate-task.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z1_add_no_indice_real",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "git(wt, ['add', '-A', '--', '.'], { env });\n    const arvore = git(wt, ['write-tree'], { env }).trim();",
+  "para": "git(wt, ['add', '-A', '--', '.']);\n    const arvore = git(wt, ['write-tree']).trim();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='indice-real-intacto' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z2_ignora_assume_unchanged",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "filter((l) => /^[hS] /.test(l))",
+  "para": "filter((l) => /^[x] /.test(l))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='assume-unchanged-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z3_so_assume_unchanged_sem_skip_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "/^[hS] /",
+  "para": "/^[h] /",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='assume-unchanged-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z4_suite_sem_o_env_da_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "x.cwd ? resolve(wt, x.cwd) : wt, { env });",
+  "para": "x.cwd ? resolve(wt, x.cwd) : wt);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='mesmo-ambiente' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z5_rodarshell_ignora_o_env",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "env: semVaga(env ?? process.env)",
+  "para": "env: semVaga(process.env)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='rodarshell-usa-o-env-recebido' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

@@ -42,7 +42,11 @@ export function arvoreDe(wt) {
     if (existsSync(idx)) copyFileSync(idx, copia);
     const env = { ...process.env, GIT_INDEX_FILE: copia };
     git(wt, ['add', '-A', '--', '.'], { env });
-    return git(wt, ['write-tree'], { env }).trim();
+    const arvore = git(wt, ['write-tree'], { env }).trim();
+    // assume-unchanged (h) e skip-worktree (S): o git não relê o arquivo, então a árvore não vê a mudança; o conteúdo entra na chave
+    const sem = git(wt, ['ls-files', '-v', '-z']).split('\0').filter((l) => /^[hS] /.test(l)).map((l) => l.slice(2)).sort();
+    if (sem.length === 0) return arvore;
+    return sha(JSON.stringify([arvore, sem.map((p) => { try { return [p, sha(readFileSync(join(wt, p)))]; } catch { return [p, 'ausente']; } })]));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

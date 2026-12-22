@@ -119,7 +119,7 @@ export function desviosDaTask(worktree) {
  * Roda `cmd` no bash com pipefail; nunca rejeita: falha ao iniciar ou morte por sinal vira rc -1. Com `{ prazoS }`, o processo e os filhos dele (grupo próprio) morrem
  * ao fim do prazo e o resultado sai com `prazo: true` e rc -1 (só o restauro e a conferência de recurso usam; as suítes seguem sem prazo, como hoje).
  */
-export function rodarShell(nome, cmd, cwd, { prazoS } = {}) {
+export function rodarShell(nome, cmd, cwd, { prazoS, env } = {}) {
   return new Promise((ok) => {
     const t0 = performance.now();
     let out = '';
@@ -127,7 +127,7 @@ export function rodarShell(nome, cmd, cwd, { prazoS } = {}) {
     let relogio = null;
     const fim = (rc, sinal, prazo = false) => { if (!feito) { feito = true; clearTimeout(relogio); ok({ nome, rc, sinal, out, ms: performance.now() - t0, ...(prazo ? { prazo: true } : {}) }); } };
     // GM-31 T4: o gate pode rodar dentro de uma vaga; a suíte não herda o token (o CLI dos testes recusaria tudo)
-    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, env: semVaga(process.env), stdio: ['ignore', 'pipe', 'pipe'], detached: prazoS !== undefined });
+    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, env: semVaga(env ?? process.env), stdio: ['ignore', 'pipe', 'pipe'], detached: prazoS !== undefined });
     if (prazoS !== undefined) {
       relogio = setTimeout(() => {
         try { process.kill(-p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch { /* já saiu */ } }
@@ -488,7 +488,7 @@ export async function avaliar(opts) {
   }
   const rs = await rodarEmOrdem(suites, async (x) => {
     const e = guardadas.get(x);
-    return e ? { nome: x.nome, rc: 0, out: e.out, ms: e.ms, guardada: true } : rodar(x.nome, x.cmd, x.cwd ? resolve(wt, x.cwd) : wt);
+    return e ? { nome: x.nome, rc: 0, out: e.out, ms: e.ms, guardada: true } : rodar(x.nome, x.cmd, x.cwd ? resolve(wt, x.cwd) : wt, { env });
   });
   for (const [i, s] of rs.entries()) {
     const seg = (s.ms / 1000).toFixed(1);

@@ -1444,6 +1444,45 @@ describe('gate-task: suíte guardada (GM-32 T13)', () => {
     assert.equal(c.n, 3, 'controle: `recursos: []` da task também guarda e reaproveita');
   });
 
+  test('indice-real-intacto: o gate não mexe no índice do git (nem stage de arquivo novo, nem de alterado)', async () => {
+    const { dir, base } = repoG();
+    const { rodar } = conta();
+    writeFileSync(join(dir, 'wip.txt'), 'novo\n');
+    writeFileSync(join(dir, 'src/a.txt'), 'alterado\n');
+    const foto = () => [execFileSync('git', ['-C', dir, 'status', '--porcelain'], { encoding: 'utf8' }), execFileSync('git', ['-C', dir, 'ls-files', '--stage'], { encoding: 'utf8' })];
+    const antes = foto();
+    assert.match(antes[0], /\?\? wip\.txt/, 'controle: o arquivo novo não está no stage');
+    await gate(dir, base, rodar);
+    assert.deepEqual(foto(), antes, 'status e stage iguais depois do gate');
+  });
+
+  test('assume-unchanged-roda: arquivo rastreado marcado assume-unchanged ou skip-worktree e alterado roda de novo', async () => {
+    for (const flag of ['--assume-unchanged', '--skip-worktree']) {
+      const { dir, base } = repoG();
+      const { c, rodar } = conta();
+      execFileSync('git', ['-C', dir, 'update-index', flag, 'src/a.txt']);
+      await gate(dir, base, rodar);
+      await gate(dir, base, rodar);
+      assert.equal(c.n, 1, `${flag}: controle, mesma árvore não roda`);
+      writeFileSync(join(dir, 'src/a.txt'), 'mudou por baixo do git\n');
+      await gate(dir, base, rodar);
+      assert.equal(c.n, 2, `${flag}: o conteúdo mudou, roda de novo`);
+    }
+  });
+
+  test('suite-roda-com-o-mesmo-ambiente-da-chave: o ambiente da chave é o da suíte', async () => {
+    const { dir, base } = repoG();
+    const vistos = [];
+    const rodar = async (nome, _cmd, _cwd, o) => { vistos.push(o?.env); return { nome, rc: 0, out: COM_RESUMO, ms: 7 }; };
+    await gate(dir, base, rodar);
+    assert.equal(vistos[0], AMB, 'o rodar recebe o mesmo env que entrou na chave');
+  });
+
+  test('rodarshell-usa-o-env-recebido: a suíte roda com o env que entrou na chave', async () => {
+    const r = await rodarShell('n', 'printf "%s" "$FOO_T13"', tmpdir(), { env: { ...process.env, FOO_T13: 'valor-da-chave' } });
+    assert.equal(r.out, 'valor-da-chave');
+  });
+
   test('vermelha-nunca-guardada: rc diferente de 0 não grava entrada e roda de novo', async () => {
     const { dir, base } = repoG();
     const { c, rodar } = conta('ℹ tests 3\nℹ pass 2\nℹ fail 1\n', 1);
