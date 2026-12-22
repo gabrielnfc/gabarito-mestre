@@ -259,7 +259,9 @@
         "plugins/gabarito-mestre/gates/test/painel-blocos.test.ts",
         "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
         "plugins/gabarito-mestre/gates/test/painel-fixtures/estados.ts",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t18.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t18.json",
+        "plugins/gabarito-mestre/mod/painel.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts"
       ],
       "reqs": [
         "REQ-GRD-3",
