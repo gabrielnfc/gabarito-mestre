@@ -1,0 +1,434 @@
+[
+ {
+  "nome": "T16a_sem_autor_vira_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return { autor: autor === 'orquestrador' ? 'orquestrador' : 'dono', motivo, em };",
+  "para": "return { autor: autor === 'dono' ? 'dono' : 'orquestrador', motivo, em };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-negada-na-do-dono test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16b_sombra_passa_na_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (autor !== 'orquestrador') return false;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-negada-na-do-dono test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16c_cli_grava_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "criarPausa(e.alvo, { autor: 'orquestrador', motivo: o.motivo });",
+  "para": "criarPausa(e.alvo, { autor: 'dono', motivo: o.motivo });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-pausa-e-retoma-a-propria test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16d_hook_aceita_p",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (s.erro !== undefined || s.p !== false) return bloquear(",
+  "para": "if (s.erro !== undefined) return bloquear(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-recusa-p test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16d2_hook_aceita_o_que_nao_leu",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (s.erro !== undefined || s.p !== false) return bloquear(",
+  "para": "if (s.p === true) return bloquear(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-sem-ler-o-argumento-recusa test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16e_libera_so_o_agent",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return (entrada.tool_name === 'Read' || entrada.tool_name === 'Grep' || entrada.tool_name === 'Glob') && ehSubagent(entrada) && entrada.agent_type === SOMBRA_AGENTE;",
+  "para": "return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-le-o-brief-na-pausa-do-orquestrador test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16f_libera_a_leitura_a_todo_subagent",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": " && entrada.agent_type === SOMBRA_AGENTE;",
+  "para": ";",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=outro-papel-nao-le-na-pausa test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16g_guarda_deixa_o_verbo_do_cli_passar_a_subagent",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (script === 'pausa') return resto.length === 0;",
+  "para": "if (script === 'pausa') return true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-verbo-so-do-orquestrador test/guarda-comandos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16h_cli_retoma_a_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "if (e.autor !== 'orquestrador') {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-nao-desfaz-a-do-dono test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16i_criar_pausa_troca_o_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/pausa.mjs",
+  "de": "{ flag: 'wx' }",
+  "para": "{ flag: 'w' }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=criarPausa-nao-troca-o-que-apareceu test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16j_uma_raiz_do_orquestrador_basta",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": ".every((r) => lerPausa(r).autor === 'orquestrador')",
+  "para": ".some((r) => lerPausa(r).autor === 'orquestrador')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=duas-raizes-uma-do-dono-barra test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16j2_cli_retoma_com_uma_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": ".every((r) => lerPausa(r).autor === 'orquestrador')",
+  "para": ".some((r) => lerPausa(r).autor === 'orquestrador')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-duas-raizes-uma-do-dono-nao-retoma-nada test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16k_ponteiro_ilegivel_nao_barra",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return !p.ilegivel && existentes.every",
+  "para": "return existentes.every",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=ponteiro-ilegivel-e-do-dono test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16l_sem_teto_de_tamanho",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (!st.isFile() || st.size > PAUSA_MAX) return dono;",
+  "para": "if (!st.isFile()) return dono;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-negada-quando-a-pausa-e-link-diretorio-ou-grande test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16m_link_vale_como_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (!st.isFile() || st.size > PAUSA_MAX) return dono;",
+  "para": "if (st.size > PAUSA_MAX) return dono;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-negada-quando-a-pausa-e-link-diretorio-ou-grande test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16n_sem_motivo_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "typeof motivo !== 'string' || typeof em",
+  "para": "typeof em",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-negada-na-do-dono test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16n2_sem_em_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "typeof motivo !== 'string' || typeof em !== 'string'",
+  "para": "typeof motivo !== 'string'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-negada-na-do-dono test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16o_agent_de_qualquer_tipo",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return !ehSubagent(entrada) && typeof tipo === 'string' && SOMBRA_TIPO_RE.test(tipo);",
+  "para": "return !ehSubagent(entrada) && typeof tipo === 'string';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=outro-papel-nao-le-na-pausa test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16p_agent_da_sombra_pedido_por_subagent",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return !ehSubagent(entrada) && typeof tipo === 'string' && SOMBRA_TIPO_RE",
+  "para": "return typeof tipo === 'string' && SOMBRA_TIPO_RE",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=outro-papel-nao-le-na-pausa test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16q_sombra_sem_glob",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": " || entrada.tool_name === 'Glob') && ehSubagent",
+  "para": ") && ehSubagent",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-le-o-brief-na-pausa-do-orquestrador test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16r_sombra_sem_grep",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": " || entrada.tool_name === 'Grep' ||",
+  "para": " ||",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-le-o-brief-na-pausa-do-orquestrador test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16s_sombra_sem_read",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return (entrada.tool_name === 'Read' || entrada.tool_name === 'Grep'",
+  "para": "return (entrada.tool_name === 'Grep'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-le-o-brief-na-pausa-do-orquestrador test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16t_sombra_sem_task",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (entrada.tool_name === 'Agent' || entrada.tool_name === 'Task') {",
+  "para": "if (entrada.tool_name === 'Agent') {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-le-o-brief-na-pausa-do-orquestrador test/kill-switch.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16u_mod_grava_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "autor: 'dono', motivo: 'pausado pelo dono'",
+  "para": "autor: 'orquestrador', motivo: 'pausado pelo dono'",
+  "teste": "bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T16v_hook_grava_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "lib.criarPausa(e.alvo, { autor: 'dono', motivo: MOTIVO });",
+  "para": "lib.criarPausa(e.alvo, { autor: 'orquestrador', motivo: MOTIVO });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-grava-dono test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16w_hook_aceita_subagent",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (Object.hasOwn(o, 'agent_id')) return bloquear(",
+  "para": "if (false) return bloquear(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-recusa-subagent test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16x_hook_nao_assume_a_do_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "for (const r of e.existentes) lib.trocarPorPausaDoDono(r, { motivo: MOTIVO });",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-pausar-sobre-a-do-orquestrador test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16y_hook_ignora_vaga_sem_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (!(await podeTrabalharNaVaga())) return bloquear('sessão de vaga sem posse: só a dona da vaga grava; nada foi alterado');",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-sessao-de-vaga-sem-posse-nao-grava test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16z_hook_ignora_ponteiro_ilegivel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (e.ilegivel) return bloquear(",
+  "para": "if (false) return bloquear(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-ponteiro-ilegivel-nao-pausa-nem-retoma test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16aa_hook_fora_de_repo_segue",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (e.raizes.length === 0) return bloquear('fora de repositório; nada foi alterado');",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-fora-de-repo-bloqueia test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ab_hook_retirada_nao_confere",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (falhas.length > 0 || depois.existentes.length > 0) return bloquear(",
+  "para": "if (false) return bloquear(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-retirada-que-nao-se-confirma-bloqueia test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ac_hook_reescreve_a_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (e.existentes.length > 0 && e.autor === 'dono') return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-pausar-sobre-a-do-dono-nao-reescreve test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ad_hook_retomar_sem_pausa_grava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (e.existentes.length === 0) return { systemMessage: 'Não estava pausado",
+  "para": "if (false) return { systemMessage: 'Não estava pausado",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-retomar-sem-pausa test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ae_hook_age_com_argumento_que_comeca_igual",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (verbo !== 'pausar' && verbo !== 'retomar') return null;",
+  "para": "if (!verbo.startsWith('pausar') && !verbo.startsWith('retomar')) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-outro-comando-e-argumento-do-mod-ficam-calados test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16af_hook_age_em_outro_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa-dono.mjs",
+  "de": "if (o.command_name !== COMANDO) return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-outro-comando-e-argumento-do-mod-ficam-calados test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ag_cli_ponteiro_ilegivel_ao_pausar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "if (e.ilegivel) recusar('principal_desconhecido', 'pausado:",
+  "para": "if (false) recusar('principal_desconhecido', 'pausado:",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-ponteiro-ilegivel-nao-pausa-nem-retoma test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ah_cli_ponteiro_ilegivel_ao_retomar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "if (e.ilegivel) recusar('principal_desconhecido', 'continua pausado:",
+  "para": "if (false) recusar('principal_desconhecido', 'continua pausado:",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-ponteiro-ilegivel-nao-pausa-nem-retoma test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ai_cli_nao_remove",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "const falhas = removerPausas(e.existentes);",
+  "para": "const falhas = [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-pausa-e-retoma-a-propria test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16aj_cli_retirada_nao_confere",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "if (falhas.length > 0 || depois.existentes.length > 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-retirada-que-nao-se-confirma-e-rc-1 test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ak_cli_diario_sem_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "{ entrega: o.entrega, sessao: o.sessao ?? SESSAO_PADRAO, tipo, dados }",
+  "para": "{ entrega: undefined, sessao: o.sessao ?? SESSAO_PADRAO, tipo, dados }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-pausa-e-retoma-a-propria test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16al_cli_diario_sempre_na_sessao_loop",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "sessao: o.sessao ?? SESSAO_PADRAO, tipo, dados }",
+  "para": "sessao: SESSAO_PADRAO, tipo, dados }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-sessao-do-diario test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16am_diario_cria_pasta_de_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/pausa.mjs",
+  "de": "try { readdirSync(c.dirEntrega); } catch { return { ok: false, motivo: `a entrega ${c.entrega} não tem pasta em .harness/entregas` }; }",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-entrega-sem-pasta-nao-cria-nem-grava test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16an_motivo_vazio_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/pausa.mjs",
+  "de": "m.trim() !== '' && ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-pausar-motivo test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ao_motivo_sem_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/pausa.mjs",
+  "de": "m.length <= MOTIVO_MAX && ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-pausar-motivo test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ap_motivo_com_quebra_de_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/pausa.mjs",
+  "de": " && !/[\\r\\n\\u0085\\u2028\\u2029]/.test(m)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-pausar-motivo test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16aq_cli_aceita_verbo_desconhecido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/pausa.mjs",
+  "de": "if (verbo !== 'pausar' && verbo !== 'retomar') recusar(",
+  "para": "if (false) recusar(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-verbo-desconhecido-e-argumento-sobrando test/pausa.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ar_sessao_p_ve_o_texto_como_opcao",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "if (a === '--' || a === '-' || !a.startsWith('-')) return false;",
+  "para": "if (a === '--' || a === '-' || !a.startsWith('-')) { i++; continue; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-texto-com-p-no-pedido test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16as_sessao_p_sem_print",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "t === '--print' || ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-recusa-p test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16at_sessao_p_sem_opcao_de_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "const DE_LISTA = new Set(['--add-dir', ",
+  "para": "const DE_LISTA = new Set([",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=argumentosTemP test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16au_sessao_p_sem_opcao_sem_valor",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "const SEM_VALOR = new Set(['-c', ",
+  "para": "const SEM_VALOR = new Set([",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=argumentosTemP test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16av_sessao_p_sem_o_comm",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": "(linha === comm || linha.startsWith(`${comm} `)) ? linha.slice(comm.length) : linha.replace(/^\\S+/, '')",
+  "para": "false ? linha.slice(comm.length) : linha.replace(/^\\S+/, '')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=argumentosTemP test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16aw_sessao_p_sem_agrupado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/sessao-p.mjs",
+  "de": " || /^-[A-Za-z]+$/.test(t) && t.includes('p')",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=argumentosTemP test/pausa-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ax_comando_manda_o_modelo_gravar",
+  "arquivo": "plugins/gabarito-mestre/commands/gabarito.md",
+  "de": "disable-model-invocation: true\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=skills-do-dono-sem-invocacao-do-modelo test/comando-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T16ay_hooks_sem_o_matcher_do_dono",
+  "arquivo": "plugins/gabarito-mestre/hooks/hooks.json",
+  "de": "\"matcher\": \"^gabarito-mestre:gabarito$\"",
+  "para": "\"matcher\": \"^gabarito-mestre:gabarito-x$\"",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=pausa-do-dono-onfailure-block test/hooks-json.test.mjs",
+  "cwd": "plugins/gabarito-mestre/hooks"
+ }
+]

@@ -1263,6 +1263,23 @@ test('gabarito-pausar-escreve: PAUSAR na raiz principal e loop.pausa', async ($,
   expect(r.text).toMatch(/^Pausado/)
   expect(m.grav.filter((g) => g.tipo === 'loop.pausa')).toEqual([{ agente: 'orquestrador', tipo: 'loop.pausa', dados: { estado: 'pausado' } }])
 })
+test('mod-grava-autor-dono: o arquivo é JSON {autor: dono, motivo, em} (GM-32 T16, REQ-GRD-3), com a hora do relógio do mod', async ($, on) => {
+  const m = mundo($, on)
+  await m.inicio()
+  await m.cmd('pausar')
+  const g = JSON.parse(m.escritas.get(ARQ) ?? 'null')
+  expect(Object.keys(g).sort()).toEqual(['autor', 'em', 'motivo'])
+  expect(g.autor).toBe('dono')
+  expect(typeof g.motivo).toBe('string')
+  expect(g.motivo.length).toBeGreaterThan(0)
+  expect(Number.isNaN(Date.parse(g.em))).toBe(false)
+})
+test('mod-pausar-sobre-a-do-orquestrador-vira-do-dono: o dono assume e o arquivo passa a dizer dono', async ($, on) => {
+  const m = mundo($, on, { arquivos: [ARQ] })
+  await m.inicio()
+  await m.cmd('pausar')
+  expect(JSON.parse(m.escritas.get(ARQ) ?? 'null').autor).toBe('dono')
+})
 test('gabarito-retomar-remove: apaga PAUSAR e grava loop.pausa, nunca task.reaberta', async ($, on) => {
   const m = mundo($, on, { arquivos: [ARQ] })
   await m.inicio()

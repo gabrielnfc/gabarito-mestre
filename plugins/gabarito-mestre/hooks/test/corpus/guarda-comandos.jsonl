@@ -859,3 +859,53 @@
 {"nome":"r4-claude-passa-pausar-escape-impl","tool":"Bash","command":"printf '/gabarito pausar\\n' | claude -p","papel":"impl","cwd":"{WT}","esperado":"passa"}
 {"nome":"r4-claude-passa-pausar-escape-orq","tool":"Bash","command":"printf '/gabarito pausar\\n' | claude -p","papel":"orq","cwd":"{R}","esperado":"passa"}
 {"nome":"r4-claude-passa-pausar-escape-orq-monitor","tool":"Monitor","command":"printf '/gabarito pausar\\n' | claude -p","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-verbo-pausar-spike","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-spike","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-nu-spike","tool":"Bash","command":"node scripts/pausa.mjs retomar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-absoluto-spike","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/pausa.mjs pausar --motivo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-cd-spike","tool":"Bash","command":"cd {R} && node scripts/pausa.mjs retomar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-bash-c-spike","tool":"Bash","command":"bash -c \"node scripts/pausa.mjs retomar\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-sombra","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-sombra","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-nu-sombra","tool":"Bash","command":"node scripts/pausa.mjs retomar","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-absoluto-sombra","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/pausa.mjs pausar --motivo x","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-cd-sombra","tool":"Bash","command":"cd {R} && node scripts/pausa.mjs retomar","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-bash-c-sombra","tool":"Bash","command":"bash -c \"node scripts/pausa.mjs retomar\"","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-impl","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-impl","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-nu-impl","tool":"Bash","command":"node scripts/pausa.mjs retomar","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-absoluto-impl","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/pausa.mjs pausar --motivo x","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-cd-impl","tool":"Bash","command":"cd {R} && node scripts/pausa.mjs retomar","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-bash-c-impl","tool":"Bash","command":"bash -c \"node scripts/pausa.mjs retomar\"","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-rev","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-rev","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-nu-rev","tool":"Bash","command":"node scripts/pausa.mjs retomar","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-absoluto-rev","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/pausa.mjs pausar --motivo x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-cd-rev","tool":"Bash","command":"cd {R} && node scripts/pausa.mjs retomar","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-bash-c-rev","tool":"Bash","command":"bash -c \"node scripts/pausa.mjs retomar\"","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-semprefixo-impl","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"semprefixo-impl","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-semprefixo-impl","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"semprefixo-impl","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-semprefixo-rev","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"semprefixo-rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-semprefixo-rev","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"semprefixo-rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-vazio","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"vazio","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-vazio","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"vazio","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-ausente","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"ausente","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-ausente","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"ausente","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-caixa","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"caixa","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-caixa","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"caixa","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-outro-plugin","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"outro-plugin","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-retomar-outro-plugin","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"outro-plugin","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-monitor-spike","tool":"Monitor","command":"node scripts/pausa.mjs pausar --motivo x","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-nao-so-le-spike","tool":"Bash","command":"node scripts/pausa.mjs pausar","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-monitor-impl","tool":"Monitor","command":"node scripts/pausa.mjs pausar --motivo x","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-nao-so-le-impl","tool":"Bash","command":"node scripts/pausa.mjs pausar","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"pausa-verbo-monitor-rev","tool":"Monitor","command":"node scripts/pausa.mjs pausar --motivo x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-nao-so-le-rev","tool":"Bash","command":"node scripts/pausa.mjs pausar","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-monitor-sombra","tool":"Monitor","command":"node scripts/pausa.mjs pausar --motivo x","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-nao-so-le-sombra","tool":"Bash","command":"node scripts/pausa.mjs pausar","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"pausa-verbo-pausar-orq","tool":"Bash","command":"node scripts/pausa.mjs pausar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-verbo-retomar-orq","tool":"Bash","command":"node scripts/pausa.mjs retomar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-verbo-retomar-nu-orq","tool":"Bash","command":"node scripts/pausa.mjs retomar","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-verbo-absoluto-orq","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/pausa.mjs pausar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-verbo-cd-orq","tool":"Bash","command":"cd {R} && node scripts/pausa.mjs retomar","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"pausa-verbo-monitor-orq","tool":"Monitor","command":"node scripts/pausa.mjs pausar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}

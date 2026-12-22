@@ -54,6 +54,22 @@ describe('argumentosTemP: só as opções antes do 1º texto', () => {
     assert.equal(tem(`${comm} pedido -p`, comm), false);
     assert.equal(tem(`${comm}`, comm), false);
   });
+  test('cada opção sem valor deixa o texto seguinte ser o pedido, e cada opção de lista leva o valor até a próxima opção', () => {
+    for (const o of ['-c', '--continue', '--verbose', '--debug', '--dangerously-skip-permissions', '--ide', '--strict-mcp-config', '--bg', '--fork-session', '--no-session-persistence', '--include-partial-messages', '-h', '--help', '-v', '--version']) {
+      assert.equal(tem(`claude ${o} pedido -p`), false, `${o}: o texto depois dela é o pedido`);
+      assert.equal(tem(`claude ${o} -p`), true, `${o}: -p logo depois`);
+    }
+    for (const o of ['--add-dir', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--mcp-config', '--tools', '--plugin-dir']) {
+      assert.equal(tem(`claude ${o} a b -p`), true, `${o}: a lista vai até a próxima opção`);
+      assert.equal(tem(`claude ${o} a b pedido`), false, `${o}: sem -p`);
+    }
+  });
+  test('-p agrupado com outras letras (`-pc`) e só com uma barra; `--p…` que não é --print não conta', () => {
+    assert.equal(tem('claude -pc x'), true);
+    assert.equal(tem('claude -cp x'), true);
+    assert.equal(tem('claude --plugin-dir /x oi'), false);
+    assert.equal(tem('claude --permission-mode plan oi'), false);
+  });
   test('vazio, só espaços ou não texto: não deu para ler (null)', () => {
     for (const a of ['', '   ', undefined, null, 7]) assert.equal(tem(a), null, String(a));
   });
@@ -279,6 +295,26 @@ describe('pausa-dono.mjs: o hook do dono', () => {
     assert.equal(r.json?.decision, undefined, r.stdout);
     assert.equal(lerArquivo(a).autor, 'dono');
     assert.match(r.json.systemMessage, /diário/);
+  });
+
+  test('hook-fora-de-repo-bloqueia: cwd sem repositório ⇒ block e nada criado', () => {
+    const a = ambiente();
+    const fora = realpathSync(mkdtempSync(join(tmpdir(), 'gm-pdono-fora-')));
+    const r = rodarHook(a, entradaDe(a, 'pausar', { cwd: fora }), { cwd: fora, env: { CLAUDE_PROJECT_DIR: fora } });
+    bloqueado(r, /fora de repositório/);
+    assert.equal(existsSync(join(fora, '.harness')), false);
+  });
+
+  test('hook-retirada-que-nao-se-confirma-bloqueia: o arquivo não sai ⇒ block "continua pausado"', { skip: process.getuid?.() === 0 }, () => {
+    const a = ambiente();
+    writeFileSync(arquivo(a), JSON.stringify({ autor: 'dono', motivo: 'm', em }));
+    chmodSync(join(a.repo, '.harness'), 0o555);
+    try {
+      bloqueado(rodarHook(a, entradaDe(a, 'retomar')), /continua pausado/);
+      assert.equal(existsSync(arquivo(a)), true);
+    } finally {
+      chmodSync(join(a.repo, '.harness'), 0o755);
+    }
   });
 
   test('hook-sessao-de-vaga-sem-posse-nao-grava: token sem posse ⇒ block, nada gravado', () => {

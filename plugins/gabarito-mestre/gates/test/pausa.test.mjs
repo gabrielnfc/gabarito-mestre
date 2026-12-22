@@ -309,11 +309,13 @@ describe('pausa.mjs pausar e retomar (REQ-GRD-3)', () => {
       const r = cliV(wt, ['retomar', '--motivo', 'x']);
       assert.equal(r.rc, 1, r.stdout);
       assert.equal(r.json.ok, false);
+      assert.equal(r.json.erro, 'principal_desconhecido', 'a causa é o ponteiro, não o autor');
       assert.equal(r.json.pausado, true);
       assert.equal(existsSync(arquivoDa(repo)), true);
       const p = cliV(wt, ['pausar', '--motivo', 'x']);
       assert.equal(p.rc, 1, p.stdout);
       assert.equal(p.json.ok, false);
+      assert.equal(p.json.erro, 'principal_desconhecido');
       assert.equal(existsSync(arquivoDa(wt)), false);
     } finally {
       chmodSync(join(wt, '.git'), 0o644);
@@ -389,6 +391,51 @@ describe('pausa.mjs pausar e retomar (REQ-GRD-3)', () => {
     assert.equal(r.json.diario, false);
     assert.match(r.json.aviso, /diário/);
     assert.equal(cliV(repo, []).json.pausado, true);
+  });
+
+  test('criarPausa-nao-troca-o-que-apareceu: o arquivo criado no meio do caminho fica (wx), nos 4 formatos de fora', async () => {
+    const { criarPausa } = await import('../lib/pausa.mjs');
+    for (const [nome, texto] of Object.entries(FORMAS_DE_FORA)) {
+      const { repo } = cenarioV();
+      grava(repo, texto());
+      const antes = readFileSync(arquivoDa(repo));
+      assert.deepEqual(criarPausa(repo, { autor: 'orquestrador', motivo: 'x' }), { criado: false }, nome);
+      assert.deepEqual(readFileSync(arquivoDa(repo)), antes, nome);
+    }
+    const { repo } = cenarioV();
+    assert.deepEqual(criarPausa(repo, { autor: 'orquestrador', motivo: 'x', agora: () => em }), { criado: true });
+    assert.deepEqual(JSON.parse(readFileSync(arquivoDa(repo), 'utf8')), { autor: 'orquestrador', motivo: 'x', em });
+  });
+
+  test('cli-entrega-sem-pasta-nao-cria-nem-grava: --entrega GM-77 sem pasta ⇒ a pausa vale, o diário não, e a pasta não nasce', () => {
+    const { repo } = cenarioV();
+    const r = cliV(repo, ['pausar', '--motivo', 'x', '--entrega', 'GM-77']);
+    assert.equal(r.rc, 0, r.stdout);
+    assert.equal(r.json.diario, false);
+    assert.match(r.json.aviso, /GM-77/);
+    assert.equal(existsSync(join(repo, '.harness', 'entregas', 'GM-77')), false);
+    assert.equal(cliV(repo, []).json.pausado, true);
+  });
+
+  test('cli-sessao-do-diario: --sessao escolhe o arquivo do evento; sem ela é `loop`; forma inválida recusa sem gravar', () => {
+    const { repo } = cenarioV();
+    assert.equal(cliV(repo, ['pausar', '--motivo', 'x', '--entrega', 'GM-9', '--sessao', 's-9']).rc, 0);
+    assert.equal(existsSync(join(repo, '.harness', 'entregas', 'GM-9', 'events.s-9.jsonl')), true);
+    assert.equal(cliV(repo, ['retomar', '--entrega', 'GM-9']).rc, 0);
+    assert.equal(existsSync(join(repo, '.harness', 'entregas', 'GM-9', 'events.loop.jsonl')), true, 'sem --sessao: `loop`');
+    const ruim = cliV(repo, ['pausar', '--motivo', 'x', '--sessao', '../x']);
+    assert.equal(ruim.rc, 1);
+    assert.equal(existsSync(arquivoDa(repo)), false);
+    const ruimEntrega = cliV(repo, ['pausar', '--motivo', 'x', '--entrega', 'gm9']);
+    assert.equal(ruimEntrega.rc, 1);
+    assert.equal(ruimEntrega.json.erro, 'entrega_invalida');
+  });
+
+  test('cli-retomar-sem-motivo-grava-o-motivo-padrao: o diário diz quem retomou', () => {
+    const { repo } = cenarioV();
+    assert.equal(cliV(repo, ['pausar', '--motivo', 'x', '--entrega', 'GM-9']).rc, 0);
+    assert.equal(cliV(repo, ['retomar', '--entrega', 'GM-9']).rc, 0);
+    assert.equal(eventosPausa(repo)[1].dados.motivo, 'retomado pelo orquestrador');
   });
 
   test('cli-pausa-gravada-e-lida-pelo-leitor-da-guarda: o que o CLI grava o `lerPausa` do dist devolve como orquestrador', async () => {

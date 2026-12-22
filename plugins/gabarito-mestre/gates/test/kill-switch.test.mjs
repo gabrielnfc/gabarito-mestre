@@ -863,7 +863,7 @@ describe('pausa do orquestrador: a Sombra roda e lê (REQ-GRD-3)', () => {
     const formas = {
       'do dono': PAUSA_DONO, 'sem autor': JSON.stringify({ motivo: 'x', em: '2026-12-22T10:00:00.000Z' }), 'ilegível': '{"autor":', vazia: '',
       'formato antigo': 'pausado\n', 'autor em outra caixa': JSON.stringify({ autor: 'Orquestrador', motivo: 'x', em: 'e' }),
-      'sem motivo': JSON.stringify({ autor: 'orquestrador', em: 'e' }), 'lista': '[]', 'autor número': JSON.stringify({ autor: 1, motivo: 'x', em: 'e' }),
+      'sem motivo': JSON.stringify({ autor: 'orquestrador', em: 'e' }), 'sem em': JSON.stringify({ autor: 'orquestrador', motivo: 'm' }), 'lista': '[]', 'autor número': JSON.stringify({ autor: 1, motivo: 'x', em: 'e' }),
     };
     for (const [nome, texto] of Object.entries(formas)) {
       pausaCom(repo, texto);

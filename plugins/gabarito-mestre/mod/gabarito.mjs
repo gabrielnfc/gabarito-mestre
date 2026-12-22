@@ -1027,7 +1027,8 @@ async function comandoPausa($, acao) {
   try { arquivo = await pausar($); } catch { return { text: 'Falhou: não achei a raiz do repositório. Nada foi alterado.' }; }
   if (acao === 'pausar') {
     try {
-      await $.fs.write(arquivo, `pausado em ${new Date(await $.clock.now()).toISOString()}\n`);
+      // GM-32 T16 (REQ-GRD-3): o mod é o dono pausando; a guarda lê `{autor, motivo, em}` e só a pausa do orquestrador deixa a Sombra rodar
+      await $.fs.write(arquivo, `${JSON.stringify({ autor: 'dono', motivo: 'pausado pelo dono', em: new Date(await $.clock.now()).toISOString() })}\n`);
       if ((await $.fs.exists(arquivo)) !== true) throw new Error('não apareceu');
     } catch {
       return { text: `Falhou: não consegui gravar ${arquivo}. O loop NÃO está pausado.` };
