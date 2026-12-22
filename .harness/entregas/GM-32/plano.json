@@ -28,7 +28,7 @@
     "REQ-REL-1",
     "REQ-CTX-1"
    ],
-   "descricao": "Eventos pergunta.dono, recibo.gravado, aviso.sessao e sessao.limpa (o mod grava logo depois do /clear, antes do submit, para a T41) como tipos novos, nas três listas de tipos (formas.ts:16-28, origem.ts:39, pouso.ts:192) e na união de tipos.ts:94-99, com a forma fechada do recibo.",
+   "descricao": "Eventos pergunta.dono, recibo.gravado, aviso.sessao e sessao.limpa {via: mod} (a T41 a grava no turn.complete do 1º turno normal depois do /clear, quando a base do REQ-POU-1 fica abaixo do x do pouso: limpeza confirmada, não o comando /clear) como tipos novos, nas três listas de tipos (formas.ts:16-28, origem.ts:39, pouso.ts:192) e na união de tipos.ts:94-99, com a forma fechada do recibo.",
    "aceite": [
     "Cada tipo novo com campo ausente, extra e fora do limite.",
     "Recibo acima do teto só passa com BLOCKER ou MAJOR.",
@@ -370,12 +370,13 @@
    "reqs": [
     "REQ-POU-1"
    ],
-   "descricao": "MAJOR do pouso (backlog 394), sobre a MA-6 e a decisão da Sombra (.claude-tmp/gm32/sombra-t41-resp.json). Causa A: função própria do pouso, vivosParaPouso (pouso.ts), que não conta waiting com taskStatus completed OU com custo.medicao subagent:<id> depois do último running (mod/gabarito.mjs:990); as duas marcas valem sempre; running conta sempre; ausente, corrompido ou desconhecido conta vivo. Ela chega ao núcleo como sinal próprio (Sinais.vivosPouso, tipos.ts:184), lido só na regra pouso_pendente (loop.ts:606); vivosDe, o vivos do núcleo, recomecarLoop e desfazerNegados ficam como estão (D6). Causa B: tentativasDoPouso (pouso-pendente.ts:123) zera só com limpeza confirmada pela base do REQ-POU-1 (turn.complete do 1º turno normal depois do /clear, abaixo do limite; mod/gabarito.mjs:935-948), gravada como sessao.limpa (T20).",
+   "descricao": "MAJOR do pouso (backlog 394), sobre a MA-6, a decisão da Sombra (.claude-tmp/gm32/sombra-t41-resp.json) e a do dono na review r3. Causa A: função própria do pouso, vivosParaPouso (pouso.ts), que não conta waiting com taskStatus completed OU com custo.medicao subagent:<id> gravado depois do último running visto (memória do mod a cada leitura do $.agent.list, mais fato.medido agente do diário quando houver; sem running visto nem gravado, o hand-back vale); as duas marcas valem sempre; running conta sempre; ausente, corrompido ou desconhecido conta vivo. Ela chega ao núcleo como Sinais.vivosPouso (tipos.ts:184; ausente vale vivos), lido só nas duas esperas do bloco de pouso, loop.ts:606 e :607; capacidade, passoDe (loop.ts:563-570) e :664 seguem com vivos (D6); o mod a passa nas 3 chamadas do núcleo do avaliar (mod/gabarito.mjs:603, :617, :628); vivosDe, recomecarLoop e desfazerNegados ficam como estão. Causa B: tentativasDoPouso (pouso-pendente.ts:123) zera só com sessao.limpa (T20), gravada no turn.complete do 1º turno normal depois do /clear (mod/gabarito.mjs:935-948) quando a base fica abaixo do mesmo x que pousoPendente usa (comLimite); só zera a limpa de uma sessão que retomou depois daquele pouso (sessoesDeRetomada), nunca a de outra conversa.",
    "aceite": [
-    "waiting com taskStatus completed, ou com hand-back depois do último running, não conta para o pouso; com taskStatus running, sem marca, ausente ou ilegível conta.",
-    "Agente que volta a running depois de entregar volta a contar.",
-    "recomecarLoop, desfazerNegados e o vivos do núcleo seguem contando o waiting entregue: retomar-com-waiting-entregue-nao-reabre.",
-    "Limpeza sem base, base alta, leitura no meio do turno ou turno interrompido não zera; gabarito.test.ts:5213, :5233 e :5252 intactos.",
+    "waiting com taskStatus completed, ou com hand-back depois do último running visto, não conta para o pouso; com taskStatus running, sem marca, ausente ou ilegível conta.",
+    "Agente que volta a running depois de entregar volta a contar; voltando a waiting sem hand-back novo (custo.medicao é único por agente), conta.",
+    "1º pouso da fronteira (sem sessao.pouso depois do veredito) e pouso com mensagem do dono aberta, com waiting entregue: o mod pousa.",
+    "capacidade, passoDe e :664 seguem com vivos: retomar-com-waiting-entregue-nao-reabre e task em voo com waiting entregue continua agentes_vivos.",
+    "Limpeza sem base, base acima de x, leitura no meio do turno, turno interrompido ou limpa de outra conversa não zera; :5213, :5233 e :5252 intactos e uma variante com tokens do R3-D3 para em sem_pouso.",
     "Os 5 casos da causa A e os 4 da causa B, do diário: o mod limpa e não grava loop.parar sem_pouso."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/pouso.test.ts test/loop.test.ts test/painel-cli.test.mjs test/stop-loop.test.mjs test/painel-pouso.test.mjs test/fumaca-pouso.test.mjs test/costura-mod-contexto.test.mjs test/aceite-gm15.test.mjs test/avisos-cli.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
