@@ -638,7 +638,12 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     return aviso(`Loop: a dona das tasks em voo não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`);
   }
   if (typeof dl.mod.soAlheia !== 'function') return aviso('Loop: dist/loop.js sem soAlheia; nada decidido; rode node gates/scripts/build.mjs');
+  if (typeof dl.mod.esperasVigentes !== 'function') return aviso('Loop: dist/loop.js sem esperasVigentes; nada decidido; rode node gates/scripts/build.mjs');
   const agoraISO = new Date().toISOString();
+  // GM-32 T17 (REQ-ESP-1): espera declarada VIGENTE da ENTREGA (a sem `task`; a regra única `esperasVigentes` do núcleo, a mesma do `proxima`): o Stop não bloqueia nem conta. A espera de uma task não entra aqui:
+  // ela cobre só a task dela, no núcleo (`esperar espera_declarada`), e o resto do plano segue cobrado. Leitura que lança não cala o Stop: segue como sempre.
+  let esperaDaEntrega = false;
+  try { esperaDaEntrega = dl.mod.esperasVigentes(eventos, agoraISO).some((e) => e.task === undefined); } catch { esperaDaEntrega = false; }
   // UMA regra: só há task em voo de outra dona viva e nenhuma é desta sessão (uma sessão auxiliar, como um `claude -p` aberto no clone da dona): o Stop só avisa, ANTES de `marcarTurno`
   // (que soma 1 turno ao estado da fila e suspenderia as tasks novas da dona), sem contar `sem_progresso` e sem gravar nada. Sem nada em voo, ou com task desta sessão, segue como sempre.
   if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });
@@ -817,6 +822,8 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   // (`resolver`), com o comando `sombra.mjs perguntar --task <T> --libera-teto`, sem "parou" e sem /liberar. Freio ou flag desligada ⇒ item do dono, e a parada de sempre (abaixo).
   if (acao.tipo === 'parar') return avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());
   if (!['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)) return saidaParaAcao(acao, entrega);
+  // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
+  if (esperaDaEntrega) return null;
 
   const saida = saidaParaAcao(acao, entrega);
   if (saida === null) return null;

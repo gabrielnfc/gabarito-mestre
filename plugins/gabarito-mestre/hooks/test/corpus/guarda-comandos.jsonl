@@ -938,3 +938,62 @@
 {"nome":"pausa-glob-so-posicao-teste-glob-rev","tool":"Bash","command":"node --test test/*.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
 {"nome":"pausa-glob-so-posicao-ls-glob-rev","tool":"Bash","command":"ls scripts/pau*.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
 {"nome":"pausa-glob-orq-passa","tool":"Bash","command":"node scripts/pau*.mjs pausar --motivo x","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"esperar-declarar-spike","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-spike","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-sombra","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-sombra","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-impl","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-encerrar-impl","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-declarar-rev","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-rev","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-semprefixo-impl","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"semprefixo-impl","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-semprefixo-impl","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"semprefixo-impl","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-semprefixo-rev","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"semprefixo-rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-semprefixo-rev","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"semprefixo-rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-vazio","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"vazio","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-vazio","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"vazio","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-ausente","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"ausente","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-ausente","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"ausente","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-caixa","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"caixa","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-caixa","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"caixa","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-outro-plugin","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"outro-plugin","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-encerrar-outro-plugin","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"outro-plugin","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-absoluto-spike","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-cd-spike","tool":"Bash","command":"cd {R} && node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-bash-c-spike","tool":"Bash","command":"bash -c \"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-interpretador-spike","tool":"Bash","command":"node -e \"require('child_process').execSync('node scripts/loop.mjs esperar --encerrar recurso')\"","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-monitor-spike","tool":"Monitor","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-task-spike","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo suite_longa --ref ci --ate 2026-12-22T20:00:00Z --task T1","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-decisao-spike","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00 --decisao aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-glob-spike","tool":"Bash","command":"node scripts/loop.mjs espe* --motivo recurso --ref banco --ate 12:00","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-absoluto-sombra","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-cd-sombra","tool":"Bash","command":"cd {R} && node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-bash-c-sombra","tool":"Bash","command":"bash -c \"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00\"","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-interpretador-sombra","tool":"Bash","command":"node -e \"require('child_process').execSync('node scripts/loop.mjs esperar --encerrar recurso')\"","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-monitor-sombra","tool":"Monitor","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-task-sombra","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo suite_longa --ref ci --ate 2026-12-22T20:00:00Z --task T1","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-decisao-sombra","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00 --decisao aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-glob-sombra","tool":"Bash","command":"node scripts/loop.mjs espe* --motivo recurso --ref banco --ate 12:00","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-absoluto-impl","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-cd-impl","tool":"Bash","command":"cd {R} && node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-bash-c-impl","tool":"Bash","command":"bash -c \"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00\"","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-interpretador-impl","tool":"Bash","command":"node -e \"require('child_process').execSync('node scripts/loop.mjs esperar --encerrar recurso')\"","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-monitor-impl","tool":"Monitor","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-task-impl","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo suite_longa --ref ci --ate 2026-12-22T20:00:00Z --task T1","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-decisao-impl","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00 --decisao aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-glob-impl","tool":"Bash","command":"node scripts/loop.mjs espe* --motivo recurso --ref banco --ate 12:00","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"esperar-absoluto-rev","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-cd-rev","tool":"Bash","command":"cd {R} && node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-bash-c-rev","tool":"Bash","command":"bash -c \"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00\"","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-interpretador-rev","tool":"Bash","command":"node -e \"require('child_process').execSync('node scripts/loop.mjs esperar --encerrar recurso')\"","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-monitor-rev","tool":"Monitor","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-task-rev","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo suite_longa --ref ci --ate 2026-12-22T20:00:00Z --task T1","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-decisao-rev","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00 --decisao aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-glob-rev","tool":"Bash","command":"node scripts/loop.mjs espe* --motivo recurso --ref banco --ate 12:00","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"esperar-declarar-orq","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"esperar-encerrar-orq","tool":"Bash","command":"node scripts/loop.mjs esperar --encerrar recurso","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"esperar-absoluto-orq","tool":"Bash","command":"node {R}/plugins/gabarito-mestre/gates/scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"esperar-cd-orq","tool":"Bash","command":"cd {R} && node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"esperar-monitor-orq","tool":"Monitor","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"esperar-task-orq","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo suite_longa --ref ci --ate 2026-12-22T20:00:00Z --task T1","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"esperar-decisao-orq","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00 --decisao aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","papel":"orq","cwd":"{R}","esperado":"passa"}

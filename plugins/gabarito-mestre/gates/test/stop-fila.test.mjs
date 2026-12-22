@@ -486,3 +486,31 @@ test('stop-conhece-toda-acao: um caso real por tipo de AcaoLoop; o proxima chega
     assert.deepEqual(stopPodeBloquear(acao, { anterior: { acao: chaveDaAcao(acao) } }), { tipo: 'aviso', motivo: 'ja_pedida' }, acao.tipo);
   }
 });
+
+test('stop-depois-do-parar-fala-so-do-item-novo-entre-dois (backlog X4, GM-32 T17): dúvida técnica ANTES do loop.parar e outra DEPOIS: o Stop pede só o comando da de depois (a de antes segue na fila, sem ser cobrada)', () => {
+  const amb = ambiente({ plano: TRES, ...SLOTS_4 });
+  amb.semear([TECNICA('T3', 'qual biblioteca de datas?'), ['loop.parar', { motivo: 'sem_progresso', stops: 3 }], TECNICA('T3', 'qual formato de moeda?')]);
+  const fila = ok(amb, ['fila', 'listar']).j;
+  assert.deepEqual(fila.itens.map((i) => i.id).sort(), ['loop:1', 'loop:3'], `as duas dúvidas estão na fila: ${JSON.stringify(fila.itens)}`);
+  const s = stopDe(amb);
+  bloqueia(s, /sombra\.mjs perguntar --duvida loop:3/);
+  assert.doesNotMatch(s.j.reason, /loop:1\b/, 'a dúvida de antes do parar não volta no texto do Stop');
+  // 3+ voltas sobre o mesmo diário: o Stop não passa a cobrar a velha
+  for (let i = 0; i < 3; i++) assert.doesNotMatch(stopDe(amb).out, /loop:1\b/);
+});
+
+test('stop-suspensao-nao-pede-o-implementador (backlog M2, GM-32 T17): item visto em turno anterior sem tratamento e task livre: o proxima suspende o implementador e o block do Stop pede só os itens, nunca o despacho', () => {
+  const amb = ambiente({ plano: TRES, ...SLOTS_4 });
+  amb.semear([TECNICA('T3')]);
+  const antes = proxima(amb); // anota o item no turno 0: ainda não suspende
+  assert.deepEqual([antes.acao.tipo, antes.acao.junto?.itens?.some((i) => i.papel === 'implementador')], ['resolver', true], JSON.stringify(antes.acao));
+  stopDe(amb);
+  stopDe(amb); // o turno anda a cada Stop
+  amb.semear([FALHA('abrir T2', 'T2', 'worktree_falhou: x')]); // item novo: chave nova, o Stop volta a bloquear
+  const p = proxima(amb);
+  assert.equal(p.acao.tipo, 'resolver');
+  assert.equal(p.acao.junto?.itens?.some((i) => i.papel === 'implementador') ?? false, false, `suspensa: o proxima não oferece implementador: ${JSON.stringify(p.acao.junto)}`);
+  const s = stopDe(amb);
+  bloqueia(s, /fila resolver loop:\d+/);
+  assert.doesNotMatch(s.j.reason, /despache|implementador/i, 'o block pede os itens da fila, não o despacho de task nova');
+});

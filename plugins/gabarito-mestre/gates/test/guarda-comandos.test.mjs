@@ -294,6 +294,22 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     assert.ok(sel.some((c) => c.nome === 'pausa-glob-orq-passa' && c.esperado === 'passa'));
   });
 
+  test('esperar-so-do-orquestrador (GM-32 T17, REQ-SEG-1): `esperar` (declarar e encerrar) grava estado: subagent de qualquer papel é negado (direto, absoluto, cd, bash -c, interpretador, glob, Monitor, com --task e --decisao) e o orquestrador passa', () => {
+    const sel = grupo(['esperar-'], { ramos: ['deny', 'passa'] });
+    const papeis = ['spike', 'sombra', 'impl', 'rev', 'semprefixo-impl', 'semprefixo-rev', 'vazio', 'ausente', 'caixa', 'outro-plugin'];
+    for (const p of papeis) for (const f of ['declarar', 'encerrar']) assert.ok(sel.some((c) => c.nome === `esperar-${f}-${p}` && c.esperado === 'deny'), `${f} ${p}`);
+    for (const p of ['spike', 'sombra', 'impl', 'rev']) {
+      for (const f of ['absoluto', 'cd', 'bash-c', 'interpretador', 'monitor', 'task', 'decisao', 'glob']) assert.ok(sel.some((c) => c.nome === `esperar-${f}-${p}` && c.esperado === 'deny'), `${f} ${p}`);
+    }
+    for (const f of ['declarar', 'encerrar', 'absoluto', 'cd', 'monitor', 'task', 'decisao']) assert.ok(sel.some((c) => c.nome === `esperar-${f}-orq` && c.esperado === 'passa'), `orq ${f}`);
+    assert.equal(sel.filter((c) => c.esperado === 'passa').every((c) => c.papel === 'orq'), true, 'só o orquestrador passa');
+    assert.equal(sel.filter((c) => c.esperado === 'deny').every((c) => c.papel !== 'orq'), true);
+    // a lista também nega por si, a todo papel de subagent, e não julga o que não cita um script coberto
+    for (const papel of ['outro', 'revisor', 'implementador']) {
+      for (const c of ['node scripts/loop.mjs esperar --motivo recurso --ref x --ate 12:00', 'node scripts/loop.mjs esperar --encerrar recurso', 'node scripts/loop.mjs esperar']) assert.notEqual(negaLista(c, papel, null, () => null), null, `${papel} ${c}`);
+    }
+  });
+
   test('negaLista-direta: a lista nega por si o que o piso já nega (defesa em profundidade): fila e vaga só listar, a todo papel', () => {
     const nega = (c, papel = 'outro') => negaLista(c, papel, null, () => null);
     for (const papel of ['outro', 'revisor', 'implementador']) {

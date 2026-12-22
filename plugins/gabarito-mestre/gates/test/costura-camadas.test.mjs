@@ -730,7 +730,7 @@ test('camadas-concordam-no-comando: todo comando do `loop.mjs` que a skill ensin
 
 // ═══ Os módulos da 2.8.0: o que responde e o que ainda não (GM-27 T19; a 2.8.1 preenche `loop-mutacoes` e `loop-espera`) ═════════════════════════════════
 
-test('modulos-da-2-8-0-preenchidos: `assumir` (loop-dono) e `recurso limpar` (loop-recurso) não respondem nao_implementado; `mutar`, `mutacoes` e `esperar` (módulos vazios da 2.8.1) respondem nao_implementado, rc 1, sem gravar', async () => {
+test('modulos-da-2-8-0-preenchidos: `assumir` (loop-dono), `recurso limpar` (loop-recurso) e `esperar` (loop-espera, GM-32 T17) não respondem nao_implementado; `mutar` e `mutacoes` (módulos vazios da 2.8.1) respondem nao_implementado, rc 1, sem gravar', async () => {
   const amb = ambiente({ plano: PLANO_UMA });
   const antes = fotografia(amb.dir);
   const ids = (args) => amb.cli(args, { extra: { CLAUDE_CODE_SESSION_ID: 'S1' } });
@@ -742,7 +742,13 @@ test('modulos-da-2-8-0-preenchidos: `assumir` (loop-dono) e `recurso limpar` (lo
   assert.notEqual(recurso.j?.erro, 'nao_implementado', `recurso limpar: ${recurso.out}`);
   assert.equal(recurso.j?.erro, 'sem_marca', `recurso limpar sem marca: ${recurso.out}`);
   // vazios: o módulo responde que não existe, rc 1, e nada é lido nem gravado
-  const vazios = [['mutar', 'T1', 'nome'], ['mutacoes', 'T1', '--de', 'x.json'], ['esperar', '--motivo', 'coordenacao', '--ref', 'x', '--ate', '2026-12-21T20:00:00Z'], ['esperar', '--encerrar', 'coordenacao']];
+  // GM-32 T17: `esperar` saiu da lista dos módulos vazios: o corpo real recusa a forma (sem tocar no diário) e o nome da recusa é dele, nunca `nao_implementado`
+  const esperar = ids(['esperar', '--encerrar', 'coordenacao']);
+  assert.notEqual(esperar.j?.erro, 'nao_implementado', `esperar: ${esperar.out}`);
+  assert.deepEqual([esperar.rc, esperar.j?.erro], [1, 'sem_espera_vigente'], `esperar --encerrar sem espera: o corpo real responde com a recusa dele: ${esperar.out}`);
+  const declarar = ids(['esperar', '--motivo', 'coordenacao', '--ref', 'x', '--ate', '2020-12-21T20:00:00Z']);
+  assert.deepEqual([declarar.rc, declarar.j?.erro], [1, 'prazo_no_passado'], `esperar --ate no passado: ${declarar.out}`);
+  const vazios = [['mutar', 'T1', 'nome'], ['mutacoes', 'T1', '--de', 'x.json']];
   for (const args of vazios) {
     const r = ids(args);
     assert.deepEqual([r.rc, r.j?.erro], [1, 'nao_implementado'], `${args.join(' ')}: ${r.out}${r.err}`);
@@ -750,9 +756,12 @@ test('modulos-da-2-8-0-preenchidos: `assumir` (loop-dono) e `recurso limpar` (lo
   }
   // o módulo é o que responde, não o despacho: a função de cada um lança o mesmo (a 2.8.1 a troca sem tocar o `loop.mjs`)
   const deps = { Falha: class extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.rc = rc; } } };
-  for (const [mod, fn] of [['loop-mutacoes', 'mutar'], ['loop-mutacoes', 'mutacoes'], ['loop-espera', 'esperar']]) {
+  for (const [mod, fn] of [['loop-mutacoes', 'mutar'], ['loop-mutacoes', 'mutacoes']]) {
     const m = await import(pathToFileURL(join(GATES, 'scripts', `${mod}.mjs`)).href);
     await assert.rejects(() => m[fn](deps, [], {}), (e) => e.erro === 'nao_implementado' && e.rc === 1, `${mod}.${fn}`);
   }
-  assert.deepEqual(fotografia(amb.dir), antes, 'nenhum dos 6 comandos gravou nada em .harness');
+  // `esperar` (GM-32 T17): o corpo real, chamado sem flag, recusa por uso (rc 2) antes de ler qualquer coisa
+  const corpo = await import(pathToFileURL(join(GATES, 'scripts', 'loop-espera.mjs')).href);
+  await assert.rejects(() => corpo.esperar(deps, [], {}), (e) => e.erro === 'uso' && e.rc === 2, 'loop-espera.esperar sem flag');
+  assert.deepEqual(fotografia(amb.dir), antes, 'nenhum dos 6 comandos gravou nada em .harness (esperar recusou antes de gravar)');
 });
