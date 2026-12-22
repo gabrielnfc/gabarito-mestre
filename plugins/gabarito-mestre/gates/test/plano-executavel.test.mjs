@@ -399,6 +399,16 @@ describe('conferirExecutavel: título, recursos e restauro (GM-32 T12)', () => {
     assert.deepEqual(problemasDeMutacoes(raiz, t, () => false).map((p) => p.codigo), ['mutacoes_inexistente']);
   });
 
+  test('problemasDeMutacoes-com-lista-devolve-config-torta: gates.banco e gates.restaurar tortos não calam (T14/T15 só chamam esta função)', () => {
+    const raiz = raizNova();
+    const t = { id: 'T1', mutacoes: 'nasce/agora.json' };
+    const b = problemasDeMutacoes(raiz, t, () => true, { cfg: cfg({ banco: 'x' }), lista: [BANCO] });
+    assert.ok(b.some((p) => p.codigo === 'gates_banco_torto' && p.task === null && p.campo === 'gates.banco'), JSON.stringify(b));
+    const r = problemasDeMutacoes(raiz, t, () => true, { cfg: cfg({ restaurar: 'x' }), lista: [BANCO] });
+    assert.ok(r.some((p) => p.codigo === 'gates_restaurar_torto'), JSON.stringify(r));
+    assert.deepEqual(problemasDeMutacoes(raiz, t, () => true, { cfg: cfg({ banco: [] }), lista: [BANCO] }), []);
+  });
+
   test('problemasDeMutacoes-sem-cfg-nao-lanca: sem config nenhuma regra de banco vale', () => {
     assert.deepEqual(problemasDeMutacoes(raizNova(), { id: 'T1', mutacoes: 'x.json' }, () => true, { lista: [BANCO] }), []);
   });

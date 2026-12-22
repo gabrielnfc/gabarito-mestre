@@ -67,7 +67,8 @@ function problemaDeRestauro(cfg, it, nome, arquivo) {
  */
 export function problemasDeMutacoes(raiz, t, dentro, { cfg, lista: lida } = {}) {
   const p = (codigo, motivo) => ({ task: t.id, campo: 'mutacoes', codigo, motivo });
-  if (lida !== undefined) return problemasDaLista(p, lida, t.mutacoes, dentro, cfg);
+  // Com a lista já lida quem chama (T14/T15) só tem esta função: a config torta (`gates.restaurar`/`gates.banco`, `task: null`) sai aqui, não cala.
+  if (lida !== undefined) return [...(cfg === undefined ? [] : problemasDeRestauro(cfg)), ...problemasDaLista(p, lida, t.mutacoes, dentro, cfg)];
   const m = t.mutacoes;
   if (!texto(m)) return [p('mutacoes_tipo', `deve ser o caminho de um arquivo JSON (relativo à raiz), veio ${JSON.stringify(m)}`)];
   const arq = resolve(raiz, m);

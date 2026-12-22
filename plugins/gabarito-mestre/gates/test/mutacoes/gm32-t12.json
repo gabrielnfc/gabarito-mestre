@@ -98,7 +98,7 @@
  {
   "nome": "T12m_lista_lida_ignorada",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
-  "de": "if (lida !== undefined) return problemasDaLista(p, lida, t.mutacoes, dentro, cfg);",
+  "de": "if (lida !== undefined) return [...(cfg === undefined ? [] : problemasDeRestauro(cfg)), ...problemasDaLista(p, lida, t.mutacoes, dentro, cfg)];",
   "para": "",
   "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -146,8 +146,8 @@
  {
   "nome": "T12t_banco_nao_lista_vira_valido",
   "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
-  "de": "if (!Array.isArray(lista)) return { padroes: [], erros: ['gates.banco deve ser uma lista de padrões de arquivo'] };",
-  "para": "",
+  "de": "erros: ['gates.banco deve ser uma lista de padrões de arquivo'] };",
+  "para": "erros: [] };",
   "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -156,6 +156,14 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
   "de": "...(doPlano !== null && doPlano.task === t.id ? [doPlano] : []),\n      ...(t.mutacoes",
   "para": "...(doPlano !== null ? [doPlano] : []),\n      ...(t.mutacoes",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12u_lista_lida_cala_config_torta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "return [...(cfg === undefined ? [] : problemasDeRestauro(cfg)), ...problemasDaLista(",
+  "para": "return [...problemasDaLista(",
   "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
