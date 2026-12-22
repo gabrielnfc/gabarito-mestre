@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  comFila, deveGravarFalha, duvidasDoDono, falhasDaSombra, FALHAS_DA_SOMBRA_MAX, filaDe, linhasDeProgresso, perguntaDaDuvida, recategorizadaDe, seguradas,
+  comFila, deveGravarFalha, duvidasDoDono, falhasDaSombra, FALHAS_DA_SOMBRA_MAX, filaDe, linhasDeProgresso, operacaoAberta, perguntaDaDuvida, reancorarEmendas, recategorizadaDe, seguradas,
 } from '../src/fila.ts';
 import type { ContextoDaFila, ItemFila } from '../src/fila.ts';
 import { loteDoDono } from '../src/depende.ts';
@@ -266,6 +266,69 @@ test('deve-gravar-falha: só com consulta do item sem decisão nem sombra.falhou
   assert.equal(deveGravarFalha(diario(...base, consultada('s1:2', H1), falhou(H1), consultada('s1:2', H2)), 's1:2', H2), true, 'a falha de outro hash não vale');
   assert.equal(deveGravarFalha(diario(...base, consultada('s1:9', H1)), 's1:2', H1), false, 'consulta de outro item');
   assert.equal(deveGravarFalha(null as unknown as Evento[], 's1:2', H1), false);
+});
+
+test('deve-gravar-falha-consulta-depois-da-decisao: consulta A, decisão A, consulta A (o cache) não é pergunta aberta, nem para A nem para um hash novo (T43, backlog 381)', () => {
+  const base = [ini(), duvida('qual?', 'tecnica', 'T3')] as Lin[];
+  const cache = diario(...base, consultada('s1:2', H1), decisao(H1), consultada('s1:2', H1));
+  assert.equal(deveGravarFalha(cache, 's1:2', H1), false, 'o mesmo hash: a decisão anterior o respondeu');
+  assert.equal(deveGravarFalha(cache, 's1:2', H2), false, 'hash novo: cai na última consulta do item, que já tem decisão');
+  // 3 voltas: o cache repetido segue sem pergunta aberta
+  assert.equal(deveGravarFalha(diario(...base, consultada('s1:2', H1), decisao(H1), consultada('s1:2', H1), consultada('s1:2', H1)), 's1:2', H2), false);
+  // controle: sem a decisão a mesma sequência é pergunta aberta, e a decisão de OUTRO hash não responde
+  assert.equal(deveGravarFalha(diario(...base, consultada('s1:2', H1), consultada('s1:2', H1)), 's1:2', H1), true);
+  assert.equal(deveGravarFalha(diario(...base, consultada('s1:2', H1), decisao(H3), consultada('s1:2', H1)), 's1:2', H1), true, 'decisão de outro hash não conta');
+  // a pergunta nova (B) feita depois da decisão de A segue aberta quando ninguém a respondeu
+  assert.equal(deveGravarFalha(diario(...base, consultada('s1:2', H1), decisao(H1), consultada('s1:2', H2)), 's1:2', H2), true, 'B sem decisão: aberta');
+  // decisão ANTES da 1ª consulta do hash (posição menor) e consulta depois: é o cache; a decisão depois da consulta fecha como sempre
+  assert.equal(deveGravarFalha(diario(...base, consultada('s1:2', H1), decisao(H1)), 's1:2', H1), false);
+});
+
+test('operacao-aberta: o item da operação que falhou, por verbo e task; sai com a prova, com a fila.resolvida e com o dono; outra task, outro verbo e sombra perguntar não casam (T43, backlog 384)', () => {
+  const fechou = (item: string): Lin => ['s1', 'fila.resolvida', { item, resultado: 'feito' }];
+  const abre = diario(opFalhou('abrir T1', 'T1', 'worktree_falhou: x'), opFalhou('abrir T1', 'T1', 'banco_falhou: y'));
+  assert.deepEqual(operacaoAberta(abre, 'abrir', 'T1'), { id: 's1:1', motivo: 'banco_falhou: y' }, 'o id é o da 1ª falha; o motivo, o da última');
+  assert.equal(operacaoAberta(abre, 'integrar', 'T1'), null, 'outro verbo');
+  assert.equal(operacaoAberta(abre, 'abrir', 'T2'), null, 'outra task');
+  assert.equal(operacaoAberta(diario(opFalhou('sombra perguntar', 'T1')), 'abrir', 'T1'), null);
+  assert.equal(operacaoAberta(diario(opFalhou('abrir T1', 'T1'), fechou('s1:1')), 'abrir', 'T1'), null, 'fila.resolvida fecha');
+  assert.equal(operacaoAberta(diario(opFalhou('abrir T1', 'T1'), ['s1', 'task.iniciada', { task: 'T1', papel: 'implementador' }]), 'abrir', 'T1'), null, 'a prova da operação fecha');
+  assert.deepEqual(operacaoAberta(diario(opFalhou('integrar T1', 'T1', 'fechar_falhou: z')), 'integrar', 'T1'), { id: 's1:1', motivo: 'fechar_falhou: z' });
+  assert.equal(operacaoAberta('x' as unknown as Evento[], 'abrir', 'T1'), null);
+});
+
+test('reancorar-emenda-fora-da-spec: REQ fora da spec e proposta com task ⇒ --task; proposta sem task, REQ na spec, sem predicado verdadeiro e fora da emenda ficam como estavam (T43, #124)', () => {
+  const comTask = (req: string, task: string): Lin => ['emendas', 'emenda.proposta', { req, task, diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', arquivos: ['docs/x.md'] }];
+  const PERGUNTA = (flag: string): string => `sombra.mjs perguntar ${flag} --proposta 1 --pergunta "Julgar a emenda 1: aprovar ou rejeitar?"`;
+  const evs = diario(comTask('REQ-FIL-1', 'T3'));
+  const itens = filaDe(plano(), evs, ctx({ julgaEmendas: true }));
+  assert.equal(itens[0].comando, PERGUNTA('--req REQ-FIL-1'), 'controle: sem o predicado a saída é a de hoje');
+  const nova = reancorarEmendas(itens, evs, (req) => req === 'REQ-FIL-1');
+  assert.equal(nova[0].comando, PERGUNTA('--task T3'));
+  assert.deepEqual([nova[0].id, nova[0].tasks, nova[0].etapa, nova[0].responsavel], [itens[0].id, itens[0].tasks, itens[0].etapa, itens[0].responsavel], 'só o comando muda');
+  assert.equal(itens[0].comando, PERGUNTA('--req REQ-FIL-1'), 'a lista de entrada não muda');
+  // a REQ que a spec tem, o predicado que lança e o que devolve outra coisa que true: como estava
+  assert.equal(reancorarEmendas(itens, evs, () => false)[0].comando, PERGUNTA('--req REQ-FIL-1'));
+  assert.equal(reancorarEmendas(itens, evs, () => { throw new Error('spec ilegível'); })[0].comando, PERGUNTA('--req REQ-FIL-1'));
+  assert.equal(reancorarEmendas(itens, evs, (() => 'sim') as unknown as (r: string) => boolean)[0].comando, PERGUNTA('--req REQ-FIL-1'));
+  // proposta sem task: a saída é a de hoje
+  const semTask = diario(emendaProposta());
+  const itensSem = filaDe(plano(), semTask, ctx({ julgaEmendas: true }));
+  assert.equal(reancorarEmendas(itensSem, semTask, () => true)[0].comando, PERGUNTA('--req REQ-FIL-1'));
+  // âncora task: continua --task
+  const porTask = diario(['emendas', 'emenda.proposta', { task: 'T3', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', arquivos: ['docs/x.md'] }]);
+  assert.equal(reancorarEmendas(filaDe(plano(), porTask, ctx({ julgaEmendas: true })), porTask, () => true)[0].comando, PERGUNTA('--task T3'));
+  // a etapa registrar leva o perguntar nas alternativas: troca também
+  const consultada1: Lin = ['s1', 'fila.consultada', { item: 'emendas:1', pergunta_hash: H1 }];
+  const reg = diario(ini(), comTask('REQ-FIL-1', 'T3'), consultada1);
+  const itensReg = filaDe(plano(), reg, ctx({ julgaEmendas: true, sessao: 's1' }));
+  assert.equal(itensReg[0].etapa, 'registrar');
+  assert.deepEqual(itensReg[0].alternativas, [PERGUNTA('--req REQ-FIL-1')]);
+  assert.deepEqual(reancorarEmendas(itensReg, reg, () => true)[0].alternativas, [PERGUNTA('--task T3')]);
+  // item que não é de emenda e diário que não ordena: intactos
+  const duv = filaDe(plano(), diario(duvida('a?', 'regra_negocio')), ctx());
+  assert.deepEqual(reancorarEmendas(duv, diario(duvida('a?', 'regra_negocio')), () => true), duv);
+  assert.equal(reancorarEmendas(itens, null as unknown as Evento[], () => true), itens);
 });
 
 // ── as perguntas à Sombra têm hash próprio ──────────────────────────────────────────────────────────────────────────────────────

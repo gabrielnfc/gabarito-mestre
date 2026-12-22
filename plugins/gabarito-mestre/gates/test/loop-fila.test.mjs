@@ -236,6 +236,19 @@ describe('suspensão das tasks novas e estado dos turnos', () => {
     assert.equal(consultaAberta('nao-e-lista', item), false);
   });
 
+  test('consulta-aberta-depois-da-decisao-do-cache: consulta A, decisão A, consulta A de novo não é pergunta aberta, em item da Sombra fora do executar (T43, backlog 381)', () => {
+    const ev = (seq, tipo, dados) => ({ sessao: 'S9', seq, ts: `2099-01-01T00:00:0${seq}.000Z`, agente: 'orquestrador', tipo, dados });
+    const consulta = (seq, hash) => ev(seq, 'fila.consultada', { item: 'S9:1', pergunta_hash: hash });
+    const decisao = (seq, hash) => ev(seq, 'decisao.sombra', { pergunta_hash: hash, task: 'T3', resposta: 'sim, pela spec', arquivo: 'a.md', pergunta_enviesada: false, fontes: ['spec:1'] });
+    const item = { id: 'S9:1', responsavel: 'sombra', etapa: 'perguntar' };
+    assert.equal(consultaAberta([consulta(1, H('a'))], item), true, 'controle: a consulta sem decisão está aberta');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a'))], item), false, 'decidida');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a')), consulta(3, H('a'))], item), false, 'a consulta do cache, depois da decisão do mesmo hash');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a')), consulta(3, H('a')), consulta(4, H('a'))], item), false, 'repetida');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('b')), consulta(3, H('a'))], item), true, 'a decisão de outro hash não responde');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a')), consulta(3, H('b'))], item), true, 'a pergunta nova sem decisão segue aberta');
+  });
+
   test('consulta-aberta-com-decisao-a-executar: consulta gravada depois da decisão (o cache) não é pergunta em aberto; o item de teto segue suspendendo', () => {
     const SOMBRA = join(AQUI, '..', 'scripts', 'sombra.mjs');
     const amb = ambReq();
@@ -786,6 +799,79 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     ok(amb, ['integrar', 'T1']);
     assert.deepEqual(itensDeOperacao(amb), []);
     assert.notEqual(proxima(amb).acao.tipo, 'resolver');
+  });
+
+  const resolvidas = (amb) => amb.eventos().filter((e) => e.tipo === 'fila.resolvida');
+
+  test('repetir-abrir-com-sucesso-resolve: a falha do abrir vira item; o abrir que dá certo grava fila.resolvida do item e solta as tasks livres (T43, backlog 384)', () => {
+    const amb = ambiente();
+    assert.equal(amb.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    const [aberto] = itensDeOperacao(amb);
+    assert.equal(primeiro([aberto], 'item').tipo, 'operacao');
+    assert.equal(proxima(amb).acao.tipo, 'resolver', 'controle: com o item aberto o proxima o devolve');
+    marcarTurno(amb.dir, ENTREGA);
+    ok(amb, ['abrir', 'T1']);
+    const f = primeiro(resolvidas(amb), 'fila.resolvida');
+    assert.equal(resolvidas(amb).length, 1);
+    assert.deepEqual([f.dados.item, f.dados.resultado], [aberto.id, 'abrir T1 deu certo na repetição']);
+    assert.deepEqual(Object.keys(f.dados).sort(), ['item', 'resultado']);
+    assert.deepEqual(itensDeOperacao(amb), [], 'o item some');
+    const p = proxima(amb);
+    assert.notEqual(p.acao.tipo, 'resolver', 'nenhum item a resolver');
+    const plano = JSON.parse(readFileSync(join(amb.entregas, 'plano.json'), 'utf8'));
+    const fila = filaDaRaiz({ c: contexto(amb.dir, {}), plano, eventos: diario.ler(amb.entregas), cfgLote: { liberaTeto: false, julgaEmendas: false }, vivos: 0 });
+    assert.deepEqual([fila.itens.length, fila.suspender], [0, false], 'as tasks livres não ficam suspensas');
+  });
+
+  test('abrir-sem-falha-nao-grava-resolvida: o abrir que dá certo de primeira, e o de outra task, não resolvem item nenhum (T43)', () => {
+    const limpo = ambiente();
+    ok(limpo, ['abrir', 'T1']);
+    assert.deepEqual(resolvidas(limpo), []);
+    // a falha é do par abrir T1: o sucesso do abrir T2 não a fecha
+    const outro = ambiente();
+    assert.equal(outro.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    ok(outro, ['abrir', 'T2']);
+    assert.deepEqual(resolvidas(outro), []);
+    assert.equal(itensDeOperacao(outro).length, 1, 'o item do T1 segue');
+    // o abrir que falha de novo não resolve
+    assert.equal(outro.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    assert.deepEqual(resolvidas(outro), []);
+  });
+
+  test('repetir-fechar-resolve-o-integrar: integrar que falhou em fechar_falhou e o fechar que termina grava fila.resolvida; outro motivo de integrar não sai (T43, backlog 384)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    const [aberto] = itensDeOperacao(amb);
+    assert.ok(primeiro([aberto], 'item').alternativas.includes('fechar T1'));
+    ok(amb, ['fechar', 'T1']);
+    const f = primeiro(resolvidas(amb), 'fila.resolvida');
+    assert.deepEqual([f.dados.item, f.dados.resultado], [aberto.id, 'fechar T1 terminou o integrar que falhou em fechar_falhou']);
+    assert.deepEqual(itensDeOperacao(amb), []);
+    assert.notEqual(proxima(amb).acao.tipo, 'resolver');
+    // o integrar que falhou no merge segue na fila depois de um fechar: fechar não prova que integrou
+    const merge = ambiente();
+    merge.aprovar('T1');
+    assert.equal(merge.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'merge --ff-only' } }).j.erro, 'merge_falhou');
+    ok(merge, ['fechar', 'T1']);
+    assert.deepEqual(resolvidas(merge), []);
+    assert.equal(itensDeOperacao(merge).length, 1);
+    // fechar sem falha nenhuma não grava
+    const limpo = ambiente();
+    ok(limpo, ['abrir', 'T1']);
+    ok(limpo, ['fechar', 'T1']);
+    assert.deepEqual(resolvidas(limpo), []);
+  });
+
+  test('abrir-e-fechar-com-entrega-publicada-nao-gravam: resolverOperacao nunca troca o resultado nem grava depois do encerramento (T43)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    amb.semear([ENCERRADA]);
+    const antes = bytesDoDiario(amb);
+    ok(amb, ['fechar', 'T1']);
+    assert.deepEqual(resolvidas(amb), []);
+    assert.deepEqual(bytesDoDiario(amb), antes);
   });
 
   test('falha-ao-gravar-mantem-o-erro: o evento que não grava não troca o erro do integrar, e uma Falha fora da lista nem tenta', () => {

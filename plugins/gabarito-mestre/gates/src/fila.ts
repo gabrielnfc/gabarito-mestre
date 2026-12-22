@@ -260,6 +260,8 @@ export function deveGravarFalha(eventos: Evento[], item: string, hash: string): 
     const lista = v.consultas.get(item) ?? [];
     const c = [...lista].reverse().find((x) => x.hash === hash) ?? lista.at(-1);
     if (c === undefined) return false;
+    // a consulta gravada depois da decisão do mesmo hash (a resposta do cache) não é pergunta aberta: a decisão anterior a respondeu
+    if ((v.decisoes.get(c.hash) ?? []).some((p) => p < c.pos)) return false;
     const semDecisao = !(v.decisoes.get(c.hash) ?? []).some((p) => p > c.pos);
     const semFalha = !(v.falhou.get(c.hash) ?? []).some((p) => p > c.pos);
     return semDecisao && semFalha;
@@ -422,6 +424,20 @@ function alternativaDaOperacao(g: Grupo, motivo: string): string {
   return g.comando.verbo === 'integrar' && g.task !== null && motivo.startsWith('fechar_falhou') ? `fechar ${g.task}` : g.comando.texto;
 }
 
+/**
+ * A operação `abrir`/`integrar` da task que falhou e segue na fila: o id do item e o motivo da última falha, ou `null`. O CLI a usa quando a repetição dá certo (`abrir`) ou
+ * termina o que faltou (`fechar` depois de `fechar_falhou`) para gravar `fila.resolvida`: nenhum desses dois grava evento de task que feche o item.
+ */
+export function operacaoAberta(eventos: Evento[], verbo: 'abrir' | 'integrar', task: string): { id: string; motivo: string } | null {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return null;
+    const g = gruposAbertos(visaoDe(evs)).find((x) => x.comando.verbo === verbo && x.task === task && x.comando.arg === task);
+    if (g === undefined) return null;
+    return { id: idDe(g.falhas[0].e), motivo: texto(dd(g.falhas[g.falhas.length - 1].e).motivo) };
+  } catch { return null; }
+}
+
 function itensDeOperacao(v: Visao): Pronto[] {
   return gruposAbertos(v).map((g) => {
     const primeira = g.falhas[0];
@@ -454,6 +470,36 @@ function itensDeOperacao(v: Visao): Pronto[] {
 
 // ── emendas ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** O comando que pergunta à Sombra sobre a emenda: ancorado no REQ da proposta ou, quando o REQ não está na spec, na task dela. */
+function perguntaDeEmenda(seq: number, ancora: { req: string } | { task: string }): string {
+  const flag = 'req' in ancora ? `--req ${ancora.req}` : `--task ${ancora.task}`;
+  return `sombra.mjs perguntar ${flag} --proposta ${seq} --pergunta "Julgar a emenda ${seq}: aprovar ou rejeitar?"`;
+}
+
+/**
+ * #124: `sombra.mjs perguntar --req` recusa `req_fora_da_spec` quando a emenda é a que cria o REQ. Para a proposta que tem REQ E task e cujo REQ `foraDaSpec` diz que a spec não tem,
+ * o comando do item passa a `--task <task> --proposta <seq>`, o caminho que a Sombra aceita (a proposta é da mesma task). Proposta sem task, ou REQ que a spec tem, sai como estava.
+ * Só troca o comando de item de emenda; `foraDaSpec` que lança ou devolve outra coisa que `true` deixa o item intacto.
+ */
+export function reancorarEmendas(itens: ItemFila[], eventos: Evento[], foraDaSpec: (req: string) => boolean): ItemFila[] {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null || !itens.some((i) => i.tipo === 'emenda')) return itens;
+    const abertas = new Map(projetarEmendas(evs).abertas.map((p) => [p.seq, p]));
+    return itens.map((i) => {
+      const seq = i.tipo === 'emenda' && i.id.startsWith(`${SESSAO_EMENDAS}:`) ? Number(i.id.slice(SESSAO_EMENDAS.length + 1)) : NaN;
+      const p = abertas.get(seq);
+      if (p === undefined || p.req === undefined || p.task === undefined) return i;
+      let fora = false;
+      try { fora = foraDaSpec(p.req) === true; } catch { fora = false; }
+      if (!fora) return i;
+      const de = perguntaDeEmenda(seq, { req: p.req });
+      const para = perguntaDeEmenda(seq, { task: p.task });
+      return { ...i, ...(i.comando === null ? {} : { comando: i.comando.split(de).join(para) }), ...(i.alternativas === undefined ? {} : { alternativas: i.alternativas.map((a) => a.split(de).join(para)) }) };
+    });
+  } catch { return itens; }
+}
+
 function itensDeEmenda(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
   const saida: Pronto[] = [];
   for (const p of projetarEmendas(v.evs).abertas) {
@@ -469,8 +515,7 @@ function itensDeEmenda(plano: Plano, v: Visao, ctx: ContextoDaFila): Pronto[] {
       pos, item: { ...comum, responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo, ...extra },
     });
     if (ctx.julgaEmendas !== true) { saida.push(dono('julga_emendas_desligado')); continue; }
-    const ancora = p.req !== undefined ? `--req ${p.req}` : `--task ${p.task}`;
-    const perguntar = `sombra.mjs perguntar ${ancora} --proposta ${seq} --pergunta "Julgar a emenda ${seq}: aprovar ou rejeitar?"`;
+    const perguntar = perguntaDeEmenda(seq, p.req !== undefined ? { req: p.req } : { task: p.task as string });
     // sem a `fila.consultada` da emenda, só liga a decisão que cita a emenda E a julga: `fora_da_regra` com `emenda_seq` é a resposta de OUTRA pergunta
     const citam: Consulta[] = [];
     for (const [hash, r] of v.vig) if (dd(r.e).emenda_seq === seq) citam.push({ hash, pos: 0 });

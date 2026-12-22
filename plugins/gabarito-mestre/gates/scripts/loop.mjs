@@ -86,7 +86,7 @@ import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
 import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
-import { comFila, donaIlegivelDa } from '../dist/fila.js';
+import { comFila, donaIlegivelDa, operacaoAberta, reancorarEmendas } from '../dist/fila.js';
 import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
@@ -761,6 +761,20 @@ export function registrarFalha(c, comando, task, e) {
     if (diario.recusaCanario(motivo) !== null) motivo = e.erro;
     gravar(c, carregarPlano(c), 'operacao.falhou', { comando: comTask ? `${comando} ${task}` : comando, motivo, ...(comTask ? { task } : {}) });
   } catch { /* o erro original segue */ }
+}
+
+/**
+ * GM-32 T43 (backlog 384): a operação que falhou e deu certo na repetição sai da fila. `abrir` e `fechar` não gravam evento de task, então o sucesso grava `fila.resolvida` do item aberto pela
+ * falha (`verbo` e `task`); com `motivoInicial`, só o item cuja última falha começa por ele (o `fechar` só termina o `integrar` que falhou em `fechar_falhou`). Nunca troca o resultado da operação:
+ * diário que não lê ou não grava, e entrega publicada, ficam como estavam.
+ */
+function resolverOperacao(c, plano, verbo, task, resultado, motivoInicial) {
+  try {
+    if (entregaPublicada(c.raiz, c.entrega, c.sessao === 'loop' ? SESSAO_QUALQUER : c.sessao)) return;
+    const aberta = operacaoAberta(lerDiarioEstrito(c.dirEntrega), verbo, task);
+    if (aberta === null || (motivoInicial !== undefined && !aberta.motivo.startsWith(motivoInicial))) return;
+    gravar(c, plano, 'fila.resolvida', { item: aberta.id, resultado });
+  } catch { /* o resultado da operação segue */ }
 }
 
 // ─────────────────────────────────────────────────────────────── worktrees
@@ -1917,7 +1931,14 @@ function proxima(c, plano, flags) {
  * (item, suspensão e turno), sem anotar nada (quem anota é o `proxima`).
  */
 export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {
-  return loopFila.filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto: (task) => hashDaLiberacao(plano, eventos, task, c.raiz) });
+  const fila = loopFila.filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto: (task) => hashDaLiberacao(plano, eventos, task, c.raiz) });
+  return { ...fila, itens: reancorarEmendas(fila.itens, eventos, (req) => reqForaDaSpec(c, plano, req)) };
+}
+
+/** #124: o REQ não tem parágrafo na spec do plano (a regra da Sombra, `trechoDoReq`). Só com a spec legível: sem ela, ou com ela fora da raiz, o comando fica como estava. */
+function reqForaDaSpec(c, plano, req) {
+  const r = lerSpec(c.raiz, plano);
+  return r.ok && trechoDoReq(r.bytes.toString('utf8'), req) === null;
 }
 
 /** O item de teto leva a oferta da liberação e, quando ela exige abordagem nova, o comando de liberar ganha a flag; os outros itens passam como vieram. */
@@ -2653,9 +2674,19 @@ async function executar(argv, cwd) {
       // GM-27 T33: o `pousar` ignora a task em voo de outra dona viva (e a sem dona), como o núcleo no limite de contexto: só `minha`, `minha_de_antes` e `morta` o seguram
       const seguramOPouso = (eventos, tasks) => loopDono.seguramOPouso({ plano, eventos, sessao: c.sessaoDoContexto, env: process.env, tasks });
       return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto, conversaSuja, seguramOPouso }, pos, flags);
-    case 'abrir':
-      try { return abrir(c, plano, task); } catch (e) { registrarFalha(c, 'abrir', task, e); throw e; }
-    case 'fechar': tarefa(plano, task); return fechar(c, task);
+    case 'abrir': {
+      let aberto;
+      try { aberto = abrir(c, plano, task); } catch (e) { registrarFalha(c, 'abrir', task, e); throw e; }
+      resolverOperacao(c, plano, 'abrir', task, `abrir ${task} deu certo na repetição`);
+      return aberto;
+    }
+    case 'fechar': {
+      tarefa(plano, task);
+      const fechado = fechar(c, task);
+      // o `integrar` que merge-ou e falhou só em `fechar` termina aqui: o item que mandava repetir sai
+      resolverOperacao(c, plano, 'integrar', task, `fechar ${task} terminou o integrar que falhou em fechar_falhou`, 'fechar_falhou');
+      return fechado;
+    }
     case 'integrar':
       try { return await integrar(c, plano, task); } catch (e) { registrarFalha(c, 'integrar', task, e); throw e; }
     case 'iniciar': {

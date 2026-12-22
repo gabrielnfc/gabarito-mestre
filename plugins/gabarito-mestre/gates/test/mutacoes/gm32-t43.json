@@ -1,0 +1,146 @@
+[
+ {
+  "nome": "T43a_deveGravarFalha_ignora_a_decisao_anterior_do_hash",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "if ((v.decisoes.get(c.hash) ?? []).some((p) => p < c.pos)) return false;",
+  "para": "if (false) return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern deve-gravar-falha-consulta-depois-da-decisao test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43a2_consultaAberta_diz_aberta_a_pergunta_decidida",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "if ((v.decisoes.get(c.hash) ?? []).some((p) => p < c.pos)) return false;",
+  "para": "if (false) return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern consulta-aberta-depois-da-decisao-do-cache test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43a3_perguntar_grava_sombra_falhou_falso_depois_do_cache",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "if ((v.decisoes.get(c.hash) ?? []).some((p) => p < c.pos)) return false;",
+  "para": "if (false) return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern perguntar-depois-da-decisao-nao-grava-falha test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43b1_abrir_com_sucesso_nao_resolve",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "resolverOperacao(c, plano, 'abrir', task, `abrir ${task} deu certo na repetição`);",
+  "para": "void 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern repetir-abrir-com-sucesso-resolve test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43b2_fechar_com_sucesso_nao_resolve",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "resolverOperacao(c, plano, 'integrar', task, `fechar ${task} terminou o integrar que falhou em fechar_falhou`, 'fechar_falhou');",
+  "para": "void 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern repetir-fechar-resolve-o-integrar test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43b3_fechar_resolve_integrar_de_qualquer_motivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "(motivoInicial !== undefined && !aberta.motivo.startsWith(motivoInicial))",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern repetir-fechar-resolve-o-integrar test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43b4_operacaoAberta_ignora_o_verbo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "x.comando.verbo === verbo && x.task === task",
+  "para": "x.task === task",
+  "teste": "node --experimental-strip-types --test --test-name-pattern operacao-aberta test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43b5_operacaoAberta_ignora_a_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "x.task === task && x.comando.arg === task",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern operacao-aberta test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43b5b_abrir_de_outra_task_resolve_o_item_da_primeira",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "x.task === task && x.comando.arg === task",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern abrir-sem-falha-nao-grava-resolvida test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43b6_resolve_com_a_entrega_publicada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    if (entregaPublicada(c.raiz, c.entrega, c.sessao === 'loop' ? SESSAO_QUALQUER : c.sessao)) return;\n    const aberta = operacaoAberta(",
+  "para": "    const aberta = operacaoAberta(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern abrir-e-fechar-com-entrega-publicada test/loop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c1_reancora_sempre_que_ha_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "fora = foraDaSpec(p.req) === true;",
+  "para": "fora = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern reancorar-emenda-fora-da-spec test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c2_reancora_proposta_sem_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "p.req === undefined || p.task === undefined) return i;",
+  "para": "p.req === undefined) return i;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern reancorar-emenda-fora-da-spec test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c3_reancora_nao_troca_as_alternativas",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "alternativas: i.alternativas.map((a) => a.split(de).join(para))",
+  "para": "alternativas: i.alternativas",
+  "teste": "node --experimental-strip-types --test --test-name-pattern reancorar-emenda-fora-da-spec test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c4_reancora_nao_troca_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "comando: i.comando.split(de).join(para)",
+  "para": "comando: i.comando",
+  "teste": "node --experimental-strip-types --test --test-name-pattern reancorar-emenda-fora-da-spec test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c5_spec_ausente_vira_req_fora_da_spec",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return r.ok && trechoDoReq(r.bytes.toString('utf8'), req) === null;",
+  "para": "return !r.ok || trechoDoReq(r.bytes.toString('utf8'), req) === null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern emenda-com-req-na-spec-segue-por-req test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c6_req_na_spec_vira_fora_da_spec",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return r.ok && trechoDoReq(r.bytes.toString('utf8'), req) === null;",
+  "para": "return r.ok && trechoDoReq(r.bytes.toString('utf8'), req) !== null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern emenda-com-req-na-spec-segue-por-req test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c7_a_fila_da_raiz_nao_reancora",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return { ...fila, itens: reancorarEmendas(fila.itens, eventos, (req) => reqForaDaSpec(c, plano, req)) };",
+  "para": "return { ...fila, itens: fila.itens };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern emenda-que-cria-o-req-pergunta-por-task test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T43c8_predicado_truthy_nao_true_reancora",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "fora = foraDaSpec(p.req) === true;",
+  "para": "fora = foraDaSpec(p.req) as boolean;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern reancorar-emenda-fora-da-spec test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
