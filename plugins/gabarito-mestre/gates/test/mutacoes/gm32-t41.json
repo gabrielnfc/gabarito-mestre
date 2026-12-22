@@ -44,7 +44,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
   "de": "if (Number.isFinite(t) && t > ultimo) ultimo = t;\n  }\n  return ultimo;",
   "para": "}\n  return ultimo;",
-  "teste": "node --experimental-strip-types --test --test-name-pattern waiting-com-hand-back-depois-do-running-nao-conta|hand-back-antes-do-ultimo-running-conta test/pouso.test.ts",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'waiting-com-hand-back-depois-do-running-nao-conta|hand-back-antes-do-ultimo-running-conta' test/pouso.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -60,7 +60,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
   "de": "    if (typeof s === 'string' && ENCERRADO.has(s)) continue;\n    if (o !== null && s === 'waiting'",
   "para": "    if (typeof s !== 'string' || ENCERRADO.has(s)) continue;\n    if (o !== null && s === 'waiting'",
-  "teste": "node --experimental-strip-types --test --test-name-pattern lista-ausente-conta-1|entregue-volta-a-running-conta test/pouso.test.ts",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'lista-ausente-conta-1|entregue-volta-a-running-conta' test/pouso.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -164,7 +164,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
   "de": "if (Number.isFinite(m) && m < t && (p === null || m >= p.ms)) p = { e: x, ms: m };",
   "para": "if (Number.isFinite(m) && (p === null || m >= p.ms)) p = { e: x, ms: m };",
-  "teste": "node --experimental-strip-types --test --test-name-pattern limpa-de-outra-conversa-nao-zera test/pouso.test.ts",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'base-abaixo-de-x-zera-tentativas|limpa-de-outra-conversa-nao-zera' test/pouso.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {

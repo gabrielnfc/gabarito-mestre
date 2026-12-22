@@ -3104,6 +3104,9 @@ test('dona-exige-sessao-no-dono: dono sem sessao, com sessao de outro tipo ou nu
     assert.deepEqual(proximaAcao(plano(['a']), emVoo, sinais({ percent: 10, vivos: 0 })), { tipo: 'retomar', task: 'a' }, 'o controle: sem agente a task em voo é retomada');
     // acima do limite o pouso passa por cima da espera, mas a task em voo nunca é reaberta (`passoDe` segue `agentes_vivos`)
     assert.deepEqual(proximaAcao(plano(['a']), emVoo, sinais({ percent: 90, vivos: 1, vivosPouso: 0 })), { tipo: 'pousar' });
+    // (9) sem task em voo: a task no teto de rodadas só para depois de esperar os agentes vivos (`vivos`, não `vivosPouso`)
+    assert.deepEqual(proximaAcao(plano(['a']), diario(...noTeto('a')), sinais({ percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'esperar', motivo: 'agentes vivos' });
+    assert.equal(proximaAcao(plano(['a']), diario(...noTeto('a')), sinais({ percent: 10, vivos: 0, vivosPouso: 0 })).tipo, 'parar', 'o controle: sem agente a task no teto para');
     // capacidade: o slot do agente `waiting` segue ocupado
     assert.deepEqual(proximaAcao(P2T, diario(ini('a')), sinais({ slots: 1, percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'esperar', motivo: 'sem slot livre' });
     assert.deepEqual(proximaAcao(P2T, diario(ini('a')), sinais({ slots: 2, percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'despachar', itens: [{ task: 'b', papel: 'implementador' }] });

@@ -1606,6 +1606,7 @@ process.stdout.write(r.stdout);`;
     assert.equal(limpezaConfirmada(leituraComBase(111 * K), 50, CONTEXTO_PADRAO), false, 'folga de 39 mil: base alta');
     assert.equal(limpezaConfirmada(leituraComBase(140 * K), 50, CONTEXTO_PADRAO), false, '70 % da janela, x subido a 75 %: ainda base alta');
     assert.equal(limpezaConfirmada(leituraComBase(160 * K), 50, CONTEXTO_PADRAO), false, 'acima do limite');
+    assert.equal(limpezaConfirmada(leituraComBase(20 * K, { tokens: 190 * K }), 50, CONTEXTO_PADRAO), false, 'sem base alta, mas a leitura (95 %) está acima do x que comLimite põe nela');
     // sem base, sem tokens, medindo ou sem janela: nada foi medido
     const { base: _b, ...semBase } = leituraComBase(20 * K);
     assert.equal(limpezaConfirmada(semBase as Leitura, 50, CONTEXTO_PADRAO), false, 'sem base');
