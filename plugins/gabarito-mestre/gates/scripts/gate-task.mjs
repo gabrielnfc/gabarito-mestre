@@ -157,45 +157,83 @@ export function falhas(out) {
   return { nomes: [...nomes], declaradas: c.fail, node: c.node };
 }
 
-/** Soma de `ℹ|# <chave> N` na saída (node --test, spec ou TAP); null se nenhuma linha. */
+/** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. */
 function somar(out, chave) {
   let t = null;
   for (const m of out.matchAll(new RegExp(`^\\s*(?:ℹ|#) ${chave} (\\d+)`, 'gm'))) t = (t ?? 0) + Number(m[1]);
   return t;
 }
 
-/** Soma `campo` das linhas de resumo `Tests ...` (vitest) e `Tests: ...` (jest); null sem linha. `Test Files`/`Test Suites` não casam. */
-function somarResumo(out, campo) {
-  let t = null;
-  for (const m of out.matchAll(/^\s*Tests:?\s+(\d+ (?:failed|passed|skipped|todo)\b.*)$/gm)) {
-    const c = new RegExp(`(\\d+) ${campo}\\b`).exec(m[1]);
-    t = (t ?? 0) + (c ? Number(c[1]) : 0);
+const soma = (a, b) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+
+/** GM-32 T13 (REQ-GAT-2, S5): prefixo de monorepo do pnpm (`v/a test: `) e do turbo (`pkg:test: `); só script que começa por `test` (`Tests:` do jest não é prefixo). */
+const PREFIXO = /^\s*(?:[^\s:]+ test[\w:.-]*|[^\s:]+:test[\w:.-]*): /;
+/** Cabeçalho que a ferramenta imprime logo antes do `Tests` do resumo: `Test Files` (vitest) ou `Test Suites:` (jest). */
+const CABECALHO_RESUMO = /^\s*Test (?:Files|Suites:?)\s+\d/;
+const LINHA_TESTS = /^\s*Tests:?\s+\d+ (?:failed|passed|skipped|todo)\b.*$/;
+const PW_CABECALHO = /^\s*Running \d+ tests? using \d+ workers?\s*$/;
+const PW_RESUMO = /^\s*(\d+) (passed|failed|flaky|skipped)(?: \([^)]*\))?\s*$/;
+
+/** As linhas separadas por fluxo: cada prefixo de monorepo é um fluxo, sem o prefixo; o que não tem prefixo é um só. Linhas de pacotes diferentes se entrelaçam em `--stream`. */
+function porFluxo(out) {
+  const fluxos = new Map();
+  for (const l of out.split('\n')) {
+    const m = PREFIXO.exec(l);
+    const k = m ? m[0].trim() : '';
+    if (!fluxos.has(k)) fluxos.set(k, []);
+    fluxos.get(k).push(m ? l.slice(m[0].length) : l);
   }
-  return t;
+  return [...fluxos.values()];
+}
+
+/** Contagem de um fluxo: node/TAP (`ℹ|# tests|pass|fail N`), vitest/jest (resumo `Tests`) e Playwright (`N passed|failed|flaky|skipped` depois de `Running N tests using`). */
+function contarFluxo(linhas) {
+  const out = linhas.join('\n');
+  const nodeTests = somar(out, 'tests'); const nodePass = somar(out, 'pass'); const nodeFail = somar(out, 'fail');
+  const node = nodeTests !== null || nodePass !== null || nodeFail !== null;
+  // vitest/jest: com contagem node/TAP, uma linha `Tests ...` solta é texto de fixture; só vale a que vem logo depois do `Test Files`/`Test Suites:` da própria ferramenta
+  let total = null; let passou = null; let falhou = null;
+  linhas.forEach((l, i) => {
+    if (!LINHA_TESTS.test(l)) return;
+    const anterior = linhas.slice(0, i).reverse().find((x) => x.trim() !== '');
+    if (node && !(anterior !== undefined && CABECALHO_RESUMO.test(anterior))) return;
+    const t = /\((\d+)\)\s*$/.exec(l) ?? /(\d+) total\s*$/.exec(l);
+    total = (total ?? 0) + (t ? Number(t[1]) : 0);
+    passou = (passou ?? 0) + Number(/(\d+) passed\b/.exec(l)?.[1] ?? 0);
+    falhou = (falhou ?? 0) + Number(/(\d+) failed\b/.exec(l)?.[1] ?? 0);
+  });
+  // Playwright: só depois do cabeçalho `Running N tests using N workers`; "N passed" solto é texto
+  let pw = null;
+  const iRun = linhas.findIndex((l) => PW_CABECALHO.test(l));
+  for (const l of iRun >= 0 ? linhas.slice(iRun + 1) : []) {
+    const m = PW_RESUMO.exec(l);
+    if (!m) continue;
+    pw ??= { passed: 0, failed: 0, flaky: 0, skipped: 0 };
+    pw[m[2]] += Number(m[1]);
+  }
+  return {
+    tests: soma(soma(nodeTests, total), pw && pw.passed + pw.failed + pw.flaky + pw.skipped),
+    pass: soma(soma(nodePass, passou), pw && pw.passed + pw.flaky),
+    fail: soma(soma(nodeFail, falhou), pw && pw.failed),
+    node,
+  };
 }
 
 /**
  * Contagem da saída de uma suíte, sem cores ANSI: `{tests, pass, fail, node}` (null = sem resumo; `node` = leu node/TAP).
- * Lê `ℹ|# tests|pass|fail N` (node) e o resumo `Tests` do vitest (`N failed | N passed | N skipped (N)`) e do jest
- * (`N failed, N passed, N total`); cada parte é opcional e em qualquer ordem. Pulados e todo não são prova.
+ * Lê `ℹ|# tests|pass|fail N` (node), o resumo `Tests` do vitest (`N failed | N passed | N skipped (N)`) e do jest (`N failed, N passed, N total`),
+ * cada parte opcional e em qualquer ordem, e o do Playwright (`N passed`, `N failed`, `N flaky`, `N skipped`; flaky conta como passou). Tira o prefixo de
+ * monorepo, lê cada fluxo (pacote) sozinho e SOMA as cadeias mistas. Pulados e todo não são prova. Reporters sem resumo (json, junit, tap, github-actions do vitest) seguem sem contar.
  */
 export function contagem(saida) {
   const out = saida.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
-  const soma = (a, b) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
-  const nodeTests = somar(out, 'tests'); const nodePass = somar(out, 'pass'); const nodeFail = somar(out, 'fail');
-  const node = nodeTests !== null || nodePass !== null || nodeFail !== null;
-  // com contagem node/TAP, uma linha `Tests ...` na saída é texto de fixture, não resumo de vitest/jest
-  let total = null;
-  for (const m of node ? [] : out.matchAll(/^\s*Tests:?\s+\d+ (?:failed|passed|skipped|todo)\b.*$/gm)) {
-    const t = /\((\d+)\)\s*$/.exec(m[0]) ?? /(\d+) total\s*$/.exec(m[0]);
-    total = (total ?? 0) + (t ? Number(t[1]) : 0);
+  const r = { tests: null, pass: null, fail: null, node: false };
+  for (const linhas of porFluxo(out)) {
+    const c = contarFluxo(linhas);
+    r.tests = soma(r.tests, c.tests); r.pass = soma(r.pass, c.pass); r.fail = soma(r.fail, c.fail);
+    r.node ||= c.node;
   }
-  return {
-    tests: soma(nodeTests, total),
-    pass: soma(nodePass, node ? null : somarResumo(out, 'passed')),
-    fail: soma(nodeFail, node ? null : somarResumo(out, 'failed')),
-    node,
-  };
+  return r;
 }
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -451,7 +489,7 @@ export async function avaliar(opts) {
       else if (suites[i].semContagem) {
         ok(`${s.nome} verde sem contagem de testes, marcador declarado (${seg}s)`);
         nSuites++; nSemContagem++;
-      } else if (!n) falhar(`${s.nome} rc=0 sem prova: nenhum teste contado na saída (precisa de "tests N"/"pass N" com N>=1, ou --suite-sem-contagem) (${seg}s)`);
+      } else if (!n) falhar(`${s.nome} rc=0 sem prova: nenhum teste contado na saída (precisa de "tests N"/"pass N" com N>=1, ou --suite-sem-contagem). Reporter json, junit, tap e github-actions não trazem resumo: use um que traga (vitest: default, verbose, dot ou agent; Playwright: list, line, dot ou github; node: spec) (${seg}s)`);
       else { ok(`${s.nome} verde: ${n} teste(s) (${seg}s)`); nSuites++; nTestes += n; }
     } else if (!anormal && s.rc === 1 && !suites[i].semContagem && node && declaradas > 0 && nomes.length === declaradas && !novas.length) {
       ok(`${s.nome} só RED conhecido: ${nomes.length} (${seg}s)`);
