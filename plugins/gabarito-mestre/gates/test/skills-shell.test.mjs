@@ -122,6 +122,7 @@ import { promptDoLoop, PROMPT_LOOP_MAX } from '../scripts/loop-aprendizado.mjs';
 import { CONTEXTO_PADRAO } from '../dist/limite-contexto.js';
 import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
 import { MOTIVOS_ESPERA } from '../dist/formas.js';
+import { ESPERA_MAX_MS, RENOVACOES_MAX } from '../scripts/loop-espera.mjs';
 
 function repoComEntrega() {
   const dir = mkdtempSync(join(tmpdir(), 'skills-apr-'));
@@ -1015,4 +1016,26 @@ test('texto-da-2-8-1-mutar-e-mutacoes-nos-4-arquivos: o revisor (agents e refere
     assert.deepEqual([r.status, JSON.parse(r.stdout.trim().split('\n').at(-1)).erro], [1, 'fora_de_repo'], args.join(' '));
   }
   assert.deepEqual(readdirSync(dir), [], 'nada foi gravado');
+});
+
+// GM-32 T40 r1 (MAJOR do review): a regra do TMPDIR e a saída do veredito com a rodada errada são da skill; o corte de bytes não as tira.
+test('skill-loop-tmpdir-exportado-e-rodada-esperada: a skill manda o agente exportar o `TMPDIR` que o `abrir` devolveu em todo Bash de teste, e diz a saída da rodada errada, que o CLI real emite', () => {
+  const t = lerSkill();
+  assert.ok(t.includes('o `env.TMPDIR` que `abrir` devolveu (fora da worktree; o agente o exporta em todo Bash de teste, senão o `TMPDIR` próprio não vale)'), 'a skill perdeu a regra do TMPDIR');
+  assert.ok(t.includes('Rodada errada: `rodada esperada: N`.'), 'a skill perdeu a saída da rodada errada');
+  const cli = readFileSync(join(PLUGIN, 'gates', 'scripts', 'loop.mjs'), 'utf8');
+  assert.ok(cli.includes('rodada esperada: ${esperada.rodada + 1}'), 'o CLI real emite `rodada esperada: N`');
+});
+
+// GM-32 T40 r1 (MINOR do review): os números do CHANGELOG [2.8.1] e da skill são os do código; trocar 4 h ou 2 renovações no texto ou no código derruba o teste.
+test('texto-da-2-8-1-numeros-da-espera: o prazo máximo e as renovações do CHANGELOG [2.8.1] e da skill são os de ESPERA_MAX_MS e RENOVACOES_MAX', () => {
+  const horas = ESPERA_MAX_MS / 3_600_000;
+  assert.ok(Number.isInteger(horas), `ESPERA_MAX_MS ${ESPERA_MAX_MS} não é um número inteiro de horas`);
+  const sec = secaoDoChangelog('2.8.1', '2.8.0');
+  assert.ok(sec.includes(`no máximo ${horas} h`), `o CHANGELOG [2.8.1] diz o prazo máximo: no máximo ${horas} h`);
+  assert.deepEqual([...sec.matchAll(/no máximo (\d+) h/g)].map((m) => Number(m[1])), [horas], 'e nenhum outro prazo máximo');
+  assert.ok(sec.includes(`O mesmo motivo renova até ${RENOVACOES_MAX} vezes; a ${RENOVACOES_MAX + 1}ª renovação vai à Sombra`), 'o CHANGELOG [2.8.1] diz as renovações do código');
+  assert.ok(lerSkill().includes(`(até ${horas} h; \`--encerrar <m>\` a tira)`), 'a skill diz o mesmo prazo');
+  // o prazo do núcleo (dist) é o mesmo do CLI: 2 constantes, 1 número
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'dist', 'loop.js'), 'utf8'), new RegExp(`const ESPERA_MAX_MS = ${horas} \\* 60 \\* 60 \\* 1000;`));
 });

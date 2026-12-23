@@ -174,5 +174,61 @@
   "para": "**`viva` também conta**.",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-mutar-e-mutacoes-nos-4-arquivos\" test/skills-shell.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40t_changelog_prazo_8h",
+  "arquivo": "CHANGELOG.md",
+  "de": "no máximo 4 h",
+  "para": "no máximo 8 h",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40u_changelog_renova_5_vezes",
+  "arquivo": "CHANGELOG.md",
+  "de": "O mesmo motivo renova até 2 vezes",
+  "para": "O mesmo motivo renova até 5 vezes",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40v_codigo_prazo_8h",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "export const ESPERA_MAX_MS = 4 * 60",
+  "para": "export const ESPERA_MAX_MS = 8 * 60",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40w_codigo_renovacoes_3",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "export const RENOVACOES_MAX = 2;",
+  "para": "export const RENOVACOES_MAX = 3;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40x_skill_prazo_8h",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "(até 4 h; ",
+  "para": "(até 8 h; ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40y_skill_sem_o_export_do_tmpdir",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " (fora da worktree; o agente o exporta em todo Bash de teste, senão o `TMPDIR` próprio não vale)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-loop-tmpdir-exportado-e-rodada-esperada\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40z_skill_sem_a_rodada_esperada",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " Rodada errada: `rodada esperada: N`.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-loop-tmpdir-exportado-e-rodada-esperada\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
