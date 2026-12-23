@@ -876,6 +876,41 @@ test('esq-item-nao-cabe-inteiro-nao-gasta-o-topo: o item de várias linhas que n
   assert.ok(PARTES_DONA.every((p) => todo.includes(p)) && !/\(\+\d+\)/.test(todo), todo);
 });
 
+// GM-32 T44 ciclo 2 (emenda 4 (1), REQ-GLB-1): com PAUSADO, AGUARDANDO ou PAROU no topo e o item longo da dona, o corte devolve as linhas como no painel sem parada
+const PARADAS_T44: Array<[string, (e: EstadoPainel) => void]> = [
+  ['PAUSADO', (e) => { (e as unknown as Record<string, unknown>).pausa = { autor: 'dono', motivo: 'almoço', idade: '5 min' }; }],
+  ['AGUARDANDO', (e) => { (e as unknown as Record<string, unknown>).esperas = [{ motivo: 'recurso', ref: 'banco', ate: '13:00' }]; }],
+  ['PAROU', (e) => { (e as unknown as Record<string, unknown>).parar = { hora: '12:25', texto: 'T3 reprovada 2x', acoes: [] }; }],
+];
+
+test('esq-parada-no-topo-item-longo-altura-a-altura: PAUSADO, AGUARDANDO e PAROU com o item longo da dona, 80 e 120 colunas, N=1..9, nos 2 presets: cabeçalho e (+N) onde cabem, linhas <= N, item nunca pela metade, claude --resume copiável', () => {
+  let semItem = 0;
+  let comItem = 0;
+  for (const [nome, poe] of PARADAS_T44) for (const preset of ['esquadrao', 'executivo'] as const) for (const w of [80, 120]) for (let n = 1; n <= 9; n++) {
+    const e = comItemDaDona();
+    poe(e);
+    const ls = LINHAS(renderPainel(e, { preset, tema: 'mono', narracao: true, largura: w, orcamento: n, local: 'acima' }));
+    const txt = ls.join('\n');
+    const id = `${nome} ${preset} ${w}/N=${n}`;
+    assert.ok(ls.length <= n, `${id}: passou do orçamento (${ls.length}): ${ls.join('|')}`);
+    const quantas = PARTES_DONA.filter((p) => txt.includes(p)).length;
+    assert.ok(quantas === 0 || quantas === PARTES_DONA.length, `${id}: item em parte (${quantas} de ${PARTES_DONA.length}): ${ls.join('|')}`);
+    if (quantas === PARTES_DONA.length) {
+      comItem++;
+      assert.ok(txt.includes('claude --resume sA'), `${id}: a instrução sem comando sai copiável: ${ls.join('|')}`);
+    } else {
+      semItem++;
+      assert.ok(ls.some((l) => / \(\+\d+\)$/.test(l)), `${id}: o que ficou de fora entra no (+N): ${ls.join('|')}`);
+      // PAUSADO e AGUARDANDO: sobrando 3 linhas ou mais, o cabeçalho fica e o item que não coube devolve as linhas (não sobra lugar vazio)
+      if (nome !== 'PAROU' && n >= 3) {
+        assert.ok(ls[0].startsWith('GABARITO · GM-12'), `${id}: o cabeçalho fica: ${ls.join('|')}`);
+        assert.equal(ls.length, n, `${id}: o item que não coube devolve as linhas ao orçamento: ${ls.join('|')}`);
+      }
+    }
+  }
+  assert.ok(semItem >= 3 * 2 * 2 * 2 && comItem >= 3 * 2 * 2 * 2, `premissa: alturas com o item fora (${semItem}) e dentro (${comItem})`);
+});
+
 test('esq-rotulo-sem-comando-guarda-a-flag: a instrução `claude --resume <id>` da ação sem comando sai copiável; o rótulo de ação COM comando e o texto do item seguem normalizados', () => {
   const ls = orcado(comItemDaDona(), 200, 40);
   assert.ok(ls.some((l) => l.includes('· voltar à sessão sA: claude --resume sA (recomendado)')), ls.join('|'));

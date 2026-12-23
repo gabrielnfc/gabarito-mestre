@@ -272,10 +272,34 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T44q_parada_na_tela_devolve_linhas_src",
+  "nome": "T44s_parada_na_tela_devolve_linhas_src",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
-  "de": "if (orc !== undefined && !itensTopo.some((x) => x.tipo === 'parou')) {",
-  "para": "if (orc !== undefined) {",
+  "de": "!itensTopo.some((x) => x.tipo === 'parou' && x.cor === 'error')",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=topo-item-inteiro test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44u_AGUARDANDO_segura_o_corte_antigo_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "!itensTopo.some((x) => x.tipo === 'parou' && x.cor === 'error')",
+  "para": "!itensTopo.some((x) => x.tipo === 'parou' && (x.cor === 'error' || x.cor === 'inactive'))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-no-topo test/painel-esquadrao.test.ts test/painel-altura.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44v_PAUSADO_segura_o_corte_antigo_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "!itensTopo.some((x) => x.tipo === 'parou' && x.cor === 'error')",
+  "para": "!itensTopo.some((x) => x.tipo === 'parou' && (x.cor === 'error' || x.cor === 'warning'))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-no-topo test/painel-esquadrao.test.ts test/painel-altura.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T44w_guard_solto_so_PAROU_nao_segura_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "!itensTopo.some((x) => x.tipo === 'parou' && x.cor === 'error')",
+  "para": "!itensTopo.some((x) => x.tipo === 'parou' && x.cor === 'error' && false)",
   "teste": "node --experimental-strip-types --test --test-name-pattern=topo-item-inteiro test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }

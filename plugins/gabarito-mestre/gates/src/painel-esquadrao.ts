@@ -1227,8 +1227,8 @@ export function renderBlocos(e: EstadoPainel, o: OpcoesRender): Linha[] {
   const orc = alturaValida(o.orcamento) ?? alturaValida(o.altura);
   // GM-32 T44 (emenda 4): item de "só você decide" que não cabe INTEIRO não aparece em parte nem gasta linhas do topo: as linhas dele saem de `ls` e o corte refaz,
   // o cabeçalho e os itens que cabem ficam, e o item entra no `(+N)` (o 1º item segue a regra D15 de `truncada`).
-  // Com PAUSADO, AGUARDANDO ou PAROU na tela o topo de parada segue a regra antiga (o que sobra do item que não coube fica vazio): só o painel sem parada devolve as linhas ao orçamento (painel-blocos: topo-item-inteiro, altura-a-altura).
-  if (orc !== undefined && !itensTopo.some((x) => x.tipo === 'parou')) {
+  // Só com PAROU na tela o topo segue a regra antiga (o que sobra do item que não coube fica vazio: painel-blocos topo-item-inteiro e altura-a-altura); PAUSADO e AGUARDANDO devolvem as linhas ao orçamento como o painel sem parada.
+  if (orc !== undefined && !itensTopo.some((x) => x.tipo === 'parou' && x.cor === 'error')) {
     for (let again = true; again;) {
       again = false;
       const c0 = cortarComReserva(ls, orc, reserva, daDecisao);
