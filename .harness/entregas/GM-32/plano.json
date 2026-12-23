@@ -516,7 +516,7 @@
         "plugins/gabarito-mestre/gates/dist/painel.js",
         "plugins/gabarito-mestre/gates/test/painel-blocos.test.ts",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t45.json",
-        "plugins/gabarito-mestre/CHANGELOG.md"
+        "CHANGELOG.md"
       ],
       "reqs": [
         "REQ-GRD-3",
