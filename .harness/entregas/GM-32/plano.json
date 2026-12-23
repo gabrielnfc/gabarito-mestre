@@ -479,7 +479,11 @@
         "plugins/gabarito-mestre/scripts/test/texto.test.sh",
         "CHANGELOG.md",
         "README.md",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t40.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t40.json",
+        "plugins/gabarito-mestre/agents/gabarito-revisor.md",
+        "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+        "plugins/gabarito-mestre/reference/prompts.md",
+        "plugins/gabarito-mestre/skills/gabarito-review/SKILL.md"
       ],
       "reqs": [
         "REQ-GAT-1",
