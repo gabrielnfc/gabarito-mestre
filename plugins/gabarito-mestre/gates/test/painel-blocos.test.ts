@@ -2103,8 +2103,64 @@ test('espera-mais-nova-decide (REQ-ESP-1, T18 r1): o início é o da espera vige
   for (const ordem of [[espera(100, 200, 'recurso', 'a'), espera(140, 210, 'dependencia', 'b')], [espera(140, 210, 'dependencia', 'b'), espera(100, 200, 'recurso', 'a')]]) {
     const s = proj(P(...IDS), [...entre, ...ordem]);
     assert.equal((s as unknown as { esperas: unknown[] }).esperas.length, 2);
-    assert.equal(s.parar, null, 'o loop.parar de t = 120 é anterior à espera mais nova (t = 140)');
+    assert.equal(s.parar, null, 'o loop.parar de t = 120 é anterior à espera mais nova (t = 140): sem o rótulo PAROU');
+    // T45 (review final, achado 1): o sem_progresso é gravado só pelo Stop e o núcleo não o recomputa; calar o PAROU não pode calar a parada: ela segue no DEPENDE e no ATENÇÃO
+    assert.ok(temSemProgresso(s), `sem_progresso sob espera: ATENÇÃO ${s.atencao.join('|')} DEPENDE ${s.depende.map((i) => i.motivo).join('|')}`);
   }
+});
+
+/** T45: a trava longa do `sem_progresso` ("parado há N min: 3 paradas sem progresso") no ATENÇÃO ou no DEPENDE. */
+const temSemProgresso = (s: EstadoPainel, min?: number): boolean => [...s.atencao, ...s.depende.map((i) => i.motivo)].some((x) => (min === undefined ? /^parado há \d+ min: / : new RegExp(`^parado há ${min} min: `)).test(x) && x.includes(TABELA_PARAR.sem_progresso.texto));
+
+test('sem-progresso-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45): o loop.parar sem_progresso segue no DEPENDE e no ATENÇÃO sob espera e pausa do orquestrador, com AGUARDANDO e PAUSADO visíveis e sem PAROU; pausa do dono e progresso posterior o limpam', () => {
+  const parada = [...ciclo('T1', 1), e(120, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })];
+  assert.equal(proj(P(...IDS), parada).parar?.motivo, 'sem_progresso', 'premissa: sem nada o PAROU do loop.parar aparece');
+  // espera posterior: AGUARDANDO visível, a parada em depende de você e na atenção, sem PAROU (aceite 1)
+  const sob = proj(P(...IDS), [...parada, espera(140, 200)]);
+  assert.equal(sob.parar, null, 'espera: sem PAROU');
+  assert.ok(sob.atencao.some((x) => /^parado há 60 min: /.test(x) && x.includes('3 paradas sem progresso')), `ATENÇÃO ${sob.atencao.join('|')}`);
+  assert.ok(sob.depende.some((i) => i.nivel === 'parar' || /^parado há 60 min: /.test(i.motivo)), `DEPENDE ${sob.depende.map((i) => i.motivo).join('|')}`);
+  assert.ok(temSemProgresso(sob, 60), 'espera: 60 min desde o loop.parar');
+  for (const preset of PRESETS_T18) {
+    assert.match(texto(sob, { preset }), /^◷ AGUARDANDO · recurso/m, `espera (${preset}): AGUARDANDO segue`);
+    assert.ok(!/PAROU/.test(texto(sob, { preset })), `espera (${preset}): sem PAROU`);
+    assert.match(texto(sob, { preset }), /parado há 60 min/, `espera (${preset}): a parada aparece no texto`);
+  }
+  // pausa do orquestrador posterior: PAUSADO visível, nunca PAROU (aceite 2, ressalva da Sombra); a pausa dele não vai ao "depende de você" como pausa
+  const orq = proj(P(...IDS), parada, daPausa('orquestrador', 'aguardando a Sombra'));
+  assert.equal(orq.parar, null, 'pausa do orquestrador: sem PAROU');
+  assert.ok(temSemProgresso(orq, 60), `pausa do orquestrador: ATENÇÃO ${orq.atencao.join('|')} DEPENDE ${orq.depende.map((i) => i.motivo).join('|')}`);
+  assert.ok(!orq.depende.some((i) => i.motivo === 'loop pausado'), 'a pausa do orquestrador não é item do dono');
+  for (const preset of PRESETS_T18) {
+    assert.match(texto(orq, { preset }), /^‖ PAUSADO · orquestrador/m, `pausa do orquestrador (${preset}): PAUSADO segue`);
+    assert.ok(!/PAROU/.test(texto(orq, { preset })), `pausa do orquestrador (${preset}): sem PAROU`);
+  }
+  // as duas juntas (orquestrador e espera): a parada segue
+  assert.ok(temSemProgresso(proj(P(...IDS), [...parada, espera(140, 200)], daPausa('orquestrador'))), 'pausa do orquestrador e espera');
+  // pausa do dono posterior: o comportamento da T18, a parada some e o dono vê só o "loop pausado" (aceite 3); também com espera junto
+  for (const esperas of [[], [espera(140, 200)]]) {
+    const dono = proj(P(...IDS), [...parada, ...esperas], daPausa('dono'));
+    assert.equal(dono.parar, null, 'pausa do dono: sem PAROU');
+    assert.equal(temSemProgresso(dono), false, `pausa do dono (${esperas.length} espera): a parada some, como na T18: ${dono.atencao.join('|')} ${dono.depende.map((i) => i.motivo).join('|')}`);
+    assert.ok(dono.depende.some((i) => i.motivo === 'loop pausado'));
+  }
+  // pausa sem autor legível é do dono (falha fechada)
+  assert.equal(temSemProgresso(proj(P(...IDS), parada, daPausa(undefined))), false, 'pausa sem autor: do dono');
+  // progresso depois da parada a limpa, com e sem espera, e com a pausa do orquestrador (aceite 4)
+  const progressos: [string, Item[]][] = [
+    ['ciclo completo (task.concluida, review.veredito, task.integrada)', ciclo('T2', 122)],
+    ['task.concluida', [ini(122, 'T2'), con(124, 'T2')]],
+    ['review.veredito', [ini(122, 'T2'), con(123, 'T2'), ini(124, 'T2', 'revisor'), ver(127, 'T2', true)]],
+  ];
+  for (const [nome, prog] of progressos) {
+    for (const [onde, extra, esperas] of [['sem nada', {}, []], ['espera', {}, [espera(140, 200)]], ['pausa do orquestrador', daPausa('orquestrador'), []]] as [string, Partial<Entrada>, Item[]][]) {
+      const s = proj(P(...IDS), [...parada, ...prog, ...esperas], extra);
+      assert.equal(s.parar, null, `${nome} sob ${onde}: a parada foi limpa`);
+      assert.equal(temSemProgresso(s), false, `${nome} sob ${onde}: sem a trava de sem_progresso: ${s.atencao.join('|')} ${s.depende.map((i) => i.motivo).join('|')}`);
+    }
+  }
+  // o outro lado da hora: a parada é de agora há 5 min (dentro da janela de 30): sob espera ela aparece igual, sem esperar a trava longa
+  assert.ok(temSemProgresso(proj(P(...IDS), [...ciclo('T1', 1), e(165, 'loop.parar', { motivo: 'sem_progresso', stops: 3 }), espera(170, 200)]), 15), 'loop.parar há 15 min sob espera');
 });
 
 test('aguardando-com-prazo (REQ-ESP-1): a espera vigente mostra motivo, ref e a hora do prazo, nos 2 presets; não é PAROU, não é pausa e não vai ao "depende de você"', () => {

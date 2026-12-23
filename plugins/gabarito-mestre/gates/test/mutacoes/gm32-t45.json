@@ -1,0 +1,58 @@
+[
+ {
+  "nome": "T45a_sem_progresso_nao_segue",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (d === null || d.motivo !== 'sem_progresso') return null;",
+  "para": "return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45b_espera_esconde",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;",
+  "para": "const vig = escondida && c.pausa !== null ? pararVigente(ord) : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45c_pausa_do_orquestrador_esconde",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;",
+  "para": "const vig = escondida && c.pausa === null ? pararVigente(ord) : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45d_pausa_do_dono_deixa_de_esconder",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;",
+  "para": "const vig = escondida ? pararVigente(ord) : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45e_progresso_nao_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "    if (LIMPA_PARAR.has(ord[i].tipo)) return null;\n    if (ord[i].tipo === 'loop.parar') {",
+  "para": "    if (ord[i].tipo === 'loop.parar') {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45f_faixa_vira_PAROU",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const v = ord === null || semLoopParar === true ? null : pararVigente(ord);",
+  "para": "const v = ord === null ? null : pararVigente(ord);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45g_sem_linha_no_atencao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (trava.motivo === 'sem_progresso' && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

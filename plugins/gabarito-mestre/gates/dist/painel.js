@@ -1280,9 +1280,17 @@ function travaLonga(plano       , c         , entrada             , ocupado     
   else {
     let a                                ;
     try { a = proximaAcao(plano, ord, { ...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: 1, podePousar: true }); } catch { return null; }
-    if (a.tipo !== 'parar') return null;
-    motivo = ehMotivo(a.motivo) ? a.motivo : null;
-    task = typeof a.task === 'string' && plano.tasks.some((t) => t.id === a.task) ? a.task : null;
+    if (a.tipo === 'parar') {
+      motivo = ehMotivo(a.motivo) ? a.motivo : null;
+      task = typeof a.task === 'string' && plano.tasks.some((t) => t.id === a.task) ? a.task : null;
+    } else {
+      // GM-32 T45 (REQ-GRD-3, REQ-ESP-1; review final, achado 1): o `sem_progresso` só existe como `loop.parar` gravado pelo Stop, o núcleo não o recomputa. Escondido pela espera ou pela pausa
+      // do orquestrador, ele segue no DEPENDE e no ATENÇÃO (sem o rótulo PAROU) até a pausa do dono ou o progresso (o `pararVigente` já o dá por limpo). A pausa do dono o esconde, como na T18.
+      const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;
+      const d = vig !== null && ehObj(vig.ultimo.dados) ? vig.ultimo.dados : null;
+      if (d === null || d.motivo !== 'sem_progresso') return null;
+      motivo = 'sem_progresso';
+    }
   }
   if (motivo === null || motivo === 'diario_invalido') return null;
   // GM-15 T36 r1 (MAJOR-2): a Sombra decide o teto (regra única `sombraDecideOTeto`): esperar por ela não é trava do dono
@@ -1501,6 +1509,8 @@ function projetarNovo(plano              , eventos                 , entrada    
       depende = k >= 0
         ? depende.map((i, j) => (j === k ? { ...i, motivo: `${prefixo}${linha.texto}` } : i))
         : [{ nivel: 'dono', motivo: `${prefixo}${linha.texto}`, acoes: linha.acoes }, ...depende.filter((i) => i.motivo !== NADA)];
+      // GM-32 T45: o sem_progresso escondido do PAROU vai também ao ATENÇÃO (sem o PAROU, a linha de lá é a única que traz há quanto tempo)
+      if (trava.motivo === 'sem_progresso' && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;
     }
   }
 
