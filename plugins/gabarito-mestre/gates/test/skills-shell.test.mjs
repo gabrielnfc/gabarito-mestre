@@ -121,6 +121,7 @@ import * as diario from '../dist/diario.js';
 import { promptDoLoop, PROMPT_LOOP_MAX } from '../scripts/loop-aprendizado.mjs';
 import { CONTEXTO_PADRAO } from '../dist/limite-contexto.js';
 import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
+import { MOTIVOS_ESPERA } from '../dist/formas.js';
 
 function repoComEntrega() {
   const dir = mkdtempSync(join(tmpdir(), 'skills-apr-'));
@@ -980,6 +981,12 @@ test('texto-da-2-8-1-diz-onde-aparece: o que a skill do loop ensina de `esperar`
   const readme = readFileSync(join(RAIZ, 'README.md'), 'utf8');
   for (const forma of ['loop.mjs esperar --motivo <m> --ref <r> --ate <HH:MM|ISO>', 'pausa.mjs pausar --motivo <t>', 'loop.mjs mutar <task> <nome>', 'loop.mjs mutacoes <task> --de <arquivo>']) assert.ok(readme.includes(`\`${forma}\``), `o README cita \`${forma}\``);
   for (const forma of ['esperar --motivo <m> --ref <r> --ate <HH:MM|ISO>', 'mutar <task> (<nome> | --arquivo <json>)', 'mutacoes <task> --de <arquivo>']) assert.ok(uso.includes(forma), `a linha de uso do CLI traz ${forma}`);
+  // o "Muda" do CHANGELOG cita os comandos como o CLI os aceita: a lista de motivos da espera é a do código e as formas estão na linha de uso
+  assert.ok(sec.includes(`--motivo <${MOTIVOS_ESPERA.join('|')}> --ref <r> --ate <HH:MM|ISO> [--task <T>]`), 'o CHANGELOG lista os motivos da espera que o CLI aceita');
+  assert.ok(sec.includes('loop.mjs esperar --encerrar <motivo> [--task <T>]') && uso.includes('esperar --encerrar <motivo> [--task <T>]'));
+  assert.ok(sec.includes('loop.mjs mutar <task> (<nome> | --arquivo <json>)') && uso.includes('mutar <task> (<nome> | --arquivo <json>)'));
+  assert.ok(sec.includes('loop.mjs mutacoes <task> --de <arquivo>') && uso.includes('mutacoes <task> --de <arquivo>'));
+  assert.ok(sec.includes('pausa.mjs" pausar --motivo <t>`') && sec.includes('`/gabarito-mestre:liberar <task>`'));
   // a frase "onde aparece": a pausa e a espera no painel, provadas pela fumaça com os adaptadores reais
   assert.match(sec, /PAUSADO/);
   assert.match(sec, /AGUARDANDO/);
