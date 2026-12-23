@@ -587,8 +587,8 @@ async function quatroCamadas(cen, S, sessao, plano, vivos = 0) {
 }
 const forma = (a) => ({ tipo: a.tipo, ...(a.motivo === undefined ? {} : { motivo: a.motivo }), ...(a.task === undefined ? {} : { task: a.task }) });
 
-test('camadas-concordam-na-dona: no mesmo diário, `proxima`, Stop, a ponte do mod e o painel dão a mesma dona e a mesma ação, para cada situação da dona, com 2 processos reais e cada um recebendo a dona da sua task', async () => {
-  const casos = [
+/** Os casos da dona (GM-27 T19): cada um é 1 diário, 2 processos reais e a ação que as 4 camadas têm de dar. */
+const CASOS_DA_DONA = [
     {
       nome: 'misto: T1 de A (viva) e T2 minha, sem agente vivo', plano: PLANO_DUAS, quem: 'B', sessao: 'sB',
       diario: ({ A, B }) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono: donaDe(A, 'sA') }], ['task.iniciada', { task: 'T2', papel: 'implementador', dono: donaDe(B, 'sB') }]],
@@ -637,23 +637,35 @@ test('camadas-concordam-na-dona: no mesmo diário, `proxima`, Stop, a ponte do m
       donos: { T1: 'viva' }, acao: { tipo: 'esperar', motivo: 'dono_vivo' }, parado: false,
       stop: (s) => { assert.equal(s.decision, undefined); assert.match(s.systemMessage, /a dona dela é outra sessão viva/); },
     },
-  ];
-  for (const c of casos) {
-    await caso(async (cen) => {
-      const A = cen.claude('claude-a');
-      const B = cen.claude('claude-b');
-      semearDiario(cen, c.plano, c.diario({ A, B }));
-      if (c.matarA) { process.kill(A.pid, 'SIGKILL'); await A.saiu; }
-      const r = await quatroCamadas(cen, c.quem === 'A' ? A : B, c.sessao, c.plano, c.vivos ?? 0);
-      assert.deepEqual(r.donos, c.donos, `${c.nome}: a ponte do mod lê a dona de cada task`);
-      assert.deepEqual(forma(r.proxima), c.acao, `${c.nome}: o proxima`);
-      assert.deepEqual(forma(r.mod), c.acao, `${c.nome}: o núcleo com as donas da ponte (o que o mod faz) dá a ação do proxima`);
-      c.stop(r.stop);
-      assert.equal(r.painel.ok, true, `${c.nome}: o painel responde`);
-      assert.equal(r.painel.parado, c.parado, `${c.nome}: o painel só mostra trava longa quando o proxima manda parar (${JSON.stringify(r.painel.parar)})`);
-      assert.equal(r.painel.parado, r.proxima.tipo === 'parar', `${c.nome}: painel e proxima concordam em parar`);
-    });
-  }
+];
+
+async function verificarCasoDaDona(c) {
+  await caso(async (cen) => {
+    const A = cen.claude('claude-a');
+    const B = cen.claude('claude-b');
+    semearDiario(cen, c.plano, c.diario({ A, B }));
+    if (c.matarA) { process.kill(A.pid, 'SIGKILL'); await A.saiu; }
+    const r = await quatroCamadas(cen, c.quem === 'A' ? A : B, c.sessao, c.plano, c.vivos ?? 0);
+    assert.deepEqual(r.donos, c.donos, `${c.nome}: a ponte do mod lê a dona de cada task`);
+    assert.deepEqual(forma(r.proxima), c.acao, `${c.nome}: o proxima`);
+    assert.deepEqual(forma(r.mod), c.acao, `${c.nome}: o núcleo com as donas da ponte (o que o mod faz) dá a ação do proxima`);
+    c.stop(r.stop);
+    assert.equal(r.painel.ok, true, `${c.nome}: o painel responde`);
+    assert.equal(r.painel.parado, c.parado, `${c.nome}: o painel só mostra trava longa quando o proxima manda parar (${JSON.stringify(r.painel.parar)})`);
+    assert.equal(r.painel.parado, r.proxima.tipo === 'parar', `${c.nome}: painel e proxima concordam em parar`);
+  });
+}
+
+test('camadas-concordam-na-dona: no mesmo diário, `proxima`, Stop, a ponte do mod e o painel dão a mesma dona e a mesma ação, para cada situação da dona, com 2 processos reais e cada um recebendo a dona da sua task', async () => {
+  for (const c of CASOS_DA_DONA) await verificarCasoDaDona(c);
+});
+
+// GM-32 T40 (backlog 406): o caso mais estreito da dona viva. A mutação T19a1 (a dona viva não manda esperar) morria no 1º caso do teste acima, em 1 de 7,5 s, e o gate a contava como `nao_provada`;
+// aqui o teste inteiro é o caso que a prova, então o tempo do basal e o da morte são o mesmo.
+test('camadas-concordam-na-dona-viva: só a T1 de A, viva, em voo: a sessão B espera (`dono_vivo`) no `proxima` e no núcleo do mod, o Stop só avisa e o painel não mostra parada', async () => {
+  const c = CASOS_DA_DONA.find((x) => x.nome === 'só alheia: T1 de A viva');
+  assert.ok(c !== undefined, 'o caso existe');
+  await verificarCasoDaDona(c);
 });
 
 // ═══ A espera declarada: núcleo, Stop, mod e painel leem a mesma espera no mesmo diário (GM-32 T40, REQ-ESP-1; GM-27 T7 e T19, GM-32 T17 e T18) ═══════════════════
@@ -879,6 +891,24 @@ test('recursos-da-task-no-integrar: o `integrar` real restaura antes de medir o 
 // ═══ Nenhum módulo vazio (GM-32 T40, troca o `modulos-da-2-8-0-preenchidos` da GM-27 T19; a 2.8.1 preencheu `loop-mutacoes` e `loop-espera`) ═════════════════════════════════
 
 test('nenhum-modulo-vazio: nenhum comando do ESPEC, subcomando a subcomando, responde nao_implementado; `assumir` (loop-dono), `recurso limpar` (loop-recurso), `esperar` (loop-espera), `mutar` e `mutacoes` (loop-mutacoes) respondem com a recusa do corpo real, sem gravar', async () => {
+  // a varredura inteira: todo comando do ESPEC (e cada subcomando dele), com os posicionais e as flags obrigatórias de enchimento, num repositório descartável com o `claude` FALSO no PATH
+  const varrida = ambiente({ plano: PLANO_UMA });
+  const extra = { PATH: `${FAKE_BIN}:${varrida.env.PATH}`, FAKE_CLAUDE_DIR: mkdtempSync(join(tmpdir(), 'gm32-t40v-')), CLAUDE_CODE_SESSION_ID: 'S1' };
+  assert.equal(`${extra.PATH}`.split(':').find((d) => existsSync(join(d, 'claude'))), FAKE_BIN, 'sessão real nunca em teste');
+  const vistos = [];
+  for (const [cmd, spec] of Object.entries(ESPEC_DO_CLI)) {
+    for (const sub of spec.subs ?? [null]) {
+      const posicionais = Array.from({ length: spec.pos ?? 0 }, () => 'T1');
+      const obrigatorias = (spec.obrig ?? []).flatMap((f) => [`--${f}`, 'x']);
+      const r = varrida.cli([cmd, ...(sub === null ? [] : [sub]), ...posicionais, ...obrigatorias], { extra });
+      vistos.push(sub === null ? cmd : `${cmd} ${sub}`);
+      assert.doesNotMatch(r.out + r.err, /nao_implementado/, `${cmd}${sub === null ? '' : ` ${sub}`}: módulo vazio (${r.out.slice(0, 200)})`);
+      assert.notEqual(r.rc, null, `${cmd}: o comando terminou`);
+    }
+  }
+  assert.ok(vistos.length >= Object.keys(ESPEC_DO_CLI).length, 'a varredura passou por todo comando');
+  for (const c of ['assumir', 'mutar', 'mutacoes', 'esperar', 'refs preparar', 'recurso limpar']) assert.ok(vistos.includes(c), `a varredura leva ${c}`);
+  // as recusas de cada módulo, uma a uma (a varredura acima vem primeiro: um módulo vazio é achado nela, no comando dele)
   const amb = ambiente({ plano: PLANO_UMA });
   const antes = fotografia(amb.dir);
   const ids = (args) => amb.cli(args, { extra: { CLAUDE_CODE_SESSION_ID: 'S1' } });
@@ -911,21 +941,4 @@ test('nenhum-modulo-vazio: nenhum comando do ESPEC, subcomando a subcomando, res
   const corpo = await import(pathToFileURL(join(GATES, 'scripts', 'loop-espera.mjs')).href);
   await assert.rejects(() => corpo.esperar(deps, [], {}), (e) => e.erro === 'uso' && e.rc === 2, 'loop-espera.esperar sem flag');
   assert.deepEqual(fotografia(amb.dir), antes, 'nenhum dos 6 comandos gravou nada em .harness (esperar recusou antes de gravar)');
-  // a varredura inteira: todo comando do ESPEC (e cada subcomando dele), com os posicionais e as flags obrigatórias de enchimento, num repositório descartável com o `claude` FALSO no PATH
-  const varrida = ambiente({ plano: PLANO_UMA });
-  const extra = { PATH: `${FAKE_BIN}:${varrida.env.PATH}`, FAKE_CLAUDE_DIR: mkdtempSync(join(tmpdir(), 'gm32-t40v-')), CLAUDE_CODE_SESSION_ID: 'S1' };
-  assert.equal(`${extra.PATH}`.split(':').find((d) => existsSync(join(d, 'claude'))), FAKE_BIN, 'sessão real nunca em teste');
-  const vistos = [];
-  for (const [cmd, spec] of Object.entries(ESPEC_DO_CLI)) {
-    for (const sub of spec.subs ?? [null]) {
-      const posicionais = Array.from({ length: spec.pos ?? 0 }, () => 'T1');
-      const obrigatorias = (spec.obrig ?? []).flatMap((f) => [`--${f}`, 'x']);
-      const r = varrida.cli([cmd, ...(sub === null ? [] : [sub]), ...posicionais, ...obrigatorias], { extra });
-      vistos.push(sub === null ? cmd : `${cmd} ${sub}`);
-      assert.doesNotMatch(r.out + r.err, /nao_implementado/, `${cmd}${sub === null ? '' : ` ${sub}`}: módulo vazio (${r.out.slice(0, 200)})`);
-      assert.notEqual(r.rc, null, `${cmd}: o comando terminou`);
-    }
-  }
-  assert.ok(vistos.length >= Object.keys(ESPEC_DO_CLI).length, 'a varredura passou por todo comando');
-  for (const c of ['assumir', 'mutar', 'mutacoes', 'esperar', 'refs preparar', 'recurso limpar']) assert.ok(vistos.includes(c), `a varredura leva ${c}`);
 });

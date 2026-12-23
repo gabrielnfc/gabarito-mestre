@@ -976,6 +976,10 @@ test('texto-da-2-8-1-diz-onde-aparece: o que a skill do loop ensina de `esperar`
     for (const [, nome, arquivo] of refs) { assert.ok(testeExiste(nome, arquivo), `${l.slice(0, 8)}: o teste ${nome} não existe em ${arquivo}`); citados += 1; }
   }
   assert.ok(citados >= 14, `${citados} testes citados`);
+  // o README cita as mesmas formas da linha de uso do CLI
+  const readme = readFileSync(join(RAIZ, 'README.md'), 'utf8');
+  for (const forma of ['loop.mjs esperar --motivo <m> --ref <r> --ate <HH:MM|ISO>', 'pausa.mjs pausar --motivo <t>', 'loop.mjs mutar <task> <nome>', 'loop.mjs mutacoes <task> --de <arquivo>']) assert.ok(readme.includes(`\`${forma}\``), `o README cita \`${forma}\``);
+  for (const forma of ['esperar --motivo <m> --ref <r> --ate <HH:MM|ISO>', 'mutar <task> (<nome> | --arquivo <json>)', 'mutacoes <task> --de <arquivo>']) assert.ok(uso.includes(forma), `a linha de uso do CLI traz ${forma}`);
   // a frase "onde aparece": a pausa e a espera no painel, provadas pela fumaça com os adaptadores reais
   assert.match(sec, /PAUSADO/);
   assert.match(sec, /AGUARDANDO/);
