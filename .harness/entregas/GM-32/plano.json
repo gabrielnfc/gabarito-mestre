@@ -340,7 +340,8 @@
         "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
         "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
         "plugins/gabarito-mestre/gates/test/painel-esquadrao.test.ts",
-        "plugins/gabarito-mestre/gates/test/painel-altura.test.ts", "plugins/gabarito-mestre/gates/test/fumaca-e4/caminhada.mjs"
+        "plugins/gabarito-mestre/gates/test/painel-altura.test.ts",
+        "plugins/gabarito-mestre/gates/test/fumaca-e4/caminhada.mjs"
       ],
       "reqs": [
         "REQ-DNO-1"
@@ -502,6 +503,36 @@
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/costura-camadas.test.mjs test/costura-mod-contexto.test.mjs test/fumaca-gm32.test.mjs test/fumaca-gm27.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/fumaca-loop.test.mjs test/package.test.mjs test/harness-doctor-loop.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t40.json"
+    },
+    {
+      "id": "T45",
+      "titulo": "Painel: sem_progresso sob espera",
+      "deps": [
+        "T18",
+        "T40"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/test/painel-blocos.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t45.json",
+        "plugins/gabarito-mestre/CHANGELOG.md"
+      ],
+      "reqs": [
+        "REQ-GRD-3",
+        "REQ-ESP-1"
+      ],
+      "descricao": "Review final GM-32 achado 1 (MAJOR), decisão do dono 23/12: o loop.parar sem_progresso (gravado só pelo Stop, o núcleo não o recomputa) não some do painel sob espera declarada nem sob pausa do orquestrador (painel.ts:704 e :845); só a pausa do dono ou progresso posterior (task.concluida, review.veredito, task.integrada depois da parada) o limpam. CHANGELOG [2.8.1] passa a dizer também que a espera da entrega sem task em voo não segura a ação livre (achado 2, MINOR).",
+      "aceite": [
+        "Com loop.parar sem_progresso e espera.declarada posterior, o painel mostra a parada em depende de você e na atenção, e AGUARDANDO segue visível.",
+        "Idem com pausa do orquestrador posterior (PAUSADO segue visível).",
+        "Pausa do dono posterior: comportamento da T18 mantido.",
+        "Progresso depois da parada a limpa, com ou sem espera.",
+        "espera-mais-nova-decide (painel-blocos.test.ts:2099) deixa de fixar o sumiço; goldens sem pausa nem espera não mudam.",
+        "CHANGELOG [2.8.1] cita o caso da espera da entrega sem task em voo."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-texto.test.ts test/painel-blocos.test.ts test/painel-golden.test.ts test/painel-executivo.test.ts test/painel-costura.test.mjs test/depende.test.ts test/costura-camadas.test.mjs && node scripts/build.mjs --check",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t45.json"
     }
   ]
 }
