@@ -1263,11 +1263,12 @@ export function acaoDoLoopDoPainel(plano: Plano, ord: Evento[], entrada: Entrada
 export const TRAVA_LONGA_MS = 30 * 60_000;
 
 /**
- * GM-32 T45 r1 e r2: os motivos de `loop.parar` que o PAINEL não recalcula, porque chama `proximaAcao` com `SINAIS_NEUTROS` (sem tokens, teto nem política): só existem como evento gravado
- * (Stop: sem_progresso; fim da entrega: rollback, smoke; mod: sem_pouso, teto_tokens; `loop.mjs parar` depois do `proxima`: janela_ausente). `diario_invalido` é à parte (o PAROU de diário inválido tem outro caminho).
- * Escondidos pela espera ou pela pausa do orquestrador, seguem no DEPENDE e no ATENÇÃO. Os recalculáveis (ci_vermelho, teto_rodadas, nao_conseguiu, bloqueio_guarda...) ficam de fora: o núcleo os manda de novo.
+ * GM-32 T45 c2r1 (falha segura): sob espera ou pausa do orquestrador, todo `loop.parar` vigente (sem progresso depois) segue no DEPENDE e no ATENÇÃO, qualquer motivo. Só some o que o painel PROVA curado:
+ * a ação que ele recalcula (`proximaAcao` com `SINAIS_NEUTROS`) não é `parar` E o motivo está nesta lista, a dos motivos cuja cura o painel enxerga por inteiro com sinais neutros.
+ * Medido (sonda T45c2): `ci_vermelho` é o (4) do núcleo, antes de tudo que difere dos sinais reais (tokens, política, contexto, pouso): não ser `parar` é a cura. Fora, por medida: `teto_rodadas` (a pendência de
+ * aprendizado, `aprender`, vem antes e não é cura), `bloqueio_guarda` (`integrar` outra task vem antes), `nao_conseguiu` (ramo de contexto, loop.ts:616), `sem_pouso`, `teto_tokens` e `janela_ausente` (sinais zerados).
  */
-const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];
+const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho'];
 
 /**
  * GM-15 T19 (REQ-AUT-2 c): a trava longa. Trava = o PAROU do diário (`c.parar`) ou, sem ele, `proximaAcao` em `parar` (a mesma régua do Stop: slots 1, sem
@@ -1275,7 +1276,7 @@ const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 
  * Início = o último evento de progresso (`TIPOS_DE_PROGRESSO`) ou o 1º `loop.parar` da sequência vigente, o mais novo: o mod regrava o `loop.parar` a cada
  * evento e o relógio não recomeça por isso. Puro; `null` até `TRAVA_LONGA_MS` inclusive.
  */
-function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boolean, pousoPedido: boolean): { minutos: number; motivo: MotivoParar; task: string | null } | null {
+function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boolean, pousoPedido: boolean): { minutos: number; motivo: MotivoParar; task: string | null; soGravada: boolean } | null {
   const { ord } = c;
   // GM-32 T18 r2: quando a pausa ou a espera escondeu o `loop.parar` (e com ele o PAROU) a parada do núcleo aparece em qualquer idade do `loop.parar`, sem esperar a trava longa; o resto vale o limiar de sempre
   const escondida = c.semLoopParar;
@@ -1283,6 +1284,7 @@ function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boo
   if ((ocupado && !escondida) || pousoPedido || ord === null || !c.valido || plano.tasks.length === 0) return null;
   let motivo: MotivoParar | null = null;
   let task: string | null = null;
+  let soGravada = false;
   if (c.parar !== null) motivo = c.parar.motivo;
   else {
     let a: ReturnType<typeof proximaAcao>;
@@ -1291,12 +1293,14 @@ function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boo
       motivo = ehMotivo(a.motivo) ? a.motivo : null;
       task = typeof a.task === 'string' && plano.tasks.some((t) => t.id === a.task) ? a.task : null;
     } else {
-      // GM-32 T45 (REQ-GRD-3, REQ-ESP-1; review final, achado 1): o `sem_progresso` só existe como `loop.parar` gravado pelo Stop, o núcleo não o recomputa. Escondido pela espera ou pela pausa
-      // do orquestrador, ele segue no DEPENDE e no ATENÇÃO (sem o rótulo PAROU) até a pausa do dono ou o progresso (o `pararVigente` já o dá por limpo). A pausa do dono o esconde, como na T18.
+      // GM-32 T45 (REQ-GRD-3, REQ-ESP-1) c2r1: o painel não recalcula o `loop.parar` gravado (sinais neutros); escondido pela espera ou pela pausa do orquestrador ele segue no DEPENDE e no ATENÇÃO (sem o rótulo PAROU)
+      // até a pausa do dono, o progresso (o `pararVigente` já o dá por limpo) ou a cura que o painel vê (`CURA_VISTA_PELO_PAINEL`). A pausa do dono o esconde, como na T18.
       const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;
       const d = vig !== null && ehObj(vig.ultimo.dados) ? vig.ultimo.dados : null;
-      if (d === null || typeof d.motivo !== 'string' || !SO_POR_EVENTO.includes(d.motivo)) return null;
-      motivo = d.motivo as MotivoParar;
+      if (d === null || (typeof d.motivo === 'string' && CURA_VISTA_PELO_PAINEL.includes(d.motivo))) return null;
+      motivo = ehMotivo(d.motivo) ? d.motivo : null;
+      task = typeof d.task === 'string' && plano.tasks.some((t) => t.id === d.task) ? d.task : null;
+      soGravada = true;
     }
   }
   if (motivo === null || motivo === 'diario_invalido') return null;
@@ -1310,10 +1314,10 @@ function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boo
   const v = pararVigente(ord);
   if (v !== null && msDe(v.primeiro) > inicio) inicio = msDe(v.primeiro);
   const idade = entrada.agoraMs - inicio;
-  if (escondida) return { minutos: Number.isFinite(idade) ? Math.max(0, Math.floor(idade / 60_000)) : 0, motivo, task };
+  if (escondida) return { minutos: Number.isFinite(idade) ? Math.max(0, Math.floor(idade / 60_000)) : 0, motivo, task, soGravada };
   // sem nada escondido a pausa segue calando a trava (o PAROU, se houver, já está na tela)
   if (entrada.pausado === true || !Number.isFinite(idade) || idade <= TRAVA_LONGA_MS) return null;
-  return { minutos: Math.floor(idade / 60_000), motivo, task };
+  return { minutos: Math.floor(idade / 60_000), motivo, task, soGravada };
 }
 
 /** FIEL-13 b: limite de "desatualizado" (180 s provisório = 3 × o relógio do mod, até o valor do S15). */
@@ -1516,8 +1520,8 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
       depende = k >= 0
         ? depende.map((i, j) => (j === k ? { ...i, motivo: `${prefixo}${linha.texto}` } : i))
         : [{ nivel: 'dono', motivo: `${prefixo}${linha.texto}`, acoes: linha.acoes }, ...depende.filter((i) => i.motivo !== NADA)];
-      // GM-32 T45: o sem_progresso escondido do PAROU vai também ao ATENÇÃO (sem o PAROU, a linha de lá é a única que traz há quanto tempo)
-      if (SO_POR_EVENTO.includes(trava.motivo) && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;
+      // GM-32 T45: o `loop.parar` gravado escondido do PAROU vai também ao ATENÇÃO (sem o PAROU, a linha de lá é a única que traz há quanto tempo)
+      if (trava.soGravada && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;
     }
   }
 

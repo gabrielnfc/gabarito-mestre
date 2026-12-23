@@ -2164,9 +2164,9 @@ test('sem-progresso-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45): o loop.parar
   assert.ok(temSemProgresso(proj(P(...IDS), [...ciclo('T1', 1), e(165, 'loop.parar', { motivo: 'sem_progresso', stops: 3 }), espera(170, 200)]), 15), 'loop.parar há 15 min sob espera');
 });
 
-test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1 e r2): rollback, smoke, sem_pouso, teto_tokens e janela_ausente (como o sem_progresso, o painel não os recalcula: só existem gravados) seguem no DEPENDE e no ATENÇÃO sob espera e pausa do orquestrador; só a escondida da lista vai ao ATENÇÃO', () => {
-  const trava = (s: EstadoPainel, motivo: MotivoParar, onde: string[]): boolean => onde.some((x) => /^parado há 60 min: /.test(x) && x.includes(TABELA_PARAR[motivo].texto));
-  for (const motivo of ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'] as MotivoParar[]) {
+test('parada-gravada-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 c2r1): todo loop.parar gravado (todo motivo, menos ci_vermelho e diario_invalido) segue no DEPENDE e no ATENÇÃO sob espera e pausa do orquestrador; a parada que o núcleo manda de novo fica só no DEPENDE', () => {
+  const trava = (s: EstadoPainel, motivo: MotivoParar, onde: string[]): boolean => onde.some((x) => /^parado há 60 min: /.test(x) && x.includes(TABELA_PARAR[motivo].texto.split(' em <task>')[0]));
+  for (const motivo of MOTIVOS_PARAR.filter((m) => m !== 'ci_vermelho' && m !== 'diario_invalido')) {
     const parada = [...ciclo('T1', 1), e(120, 'loop.parar', { motivo })];
     assert.equal(proj(P(...IDS), parada).parar?.motivo, motivo, `${motivo}: premissa, sem nada o PAROU aparece`);
     const cenarios: [string, Partial<Entrada>, Item[], RegExp][] = [
@@ -2190,7 +2190,7 @@ test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1 e r2
     const dono = proj(P(...IDS), parada, daPausa('dono'));
     assert.equal(trava(dono, motivo, [...dono.atencao, ...dono.depende.map((i) => i.motivo)]), false, `${motivo} sob pausa do dono: some`);
   }
-  // só a escondida da lista vai ao ATENÇÃO: a parada que o núcleo manda de novo (recalculável) escondida fica só no DEPENDE, sem duplicar
+  // a parada que o núcleo manda de novo (o painel a recalcula) escondida fica só no DEPENDE, sem duplicar o ATENÇÃO
   const recalculaveis: [MotivoParar, Item[], Plano][] = [
     ['ci_vermelho', [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), e(30, 'loop.parar', { motivo: 'ci_vermelho' })], P(...IDS)],
     ['nao_conseguiu', [e(2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), e(30, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
@@ -2206,22 +2206,48 @@ test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1 e r2
   }
 });
 
-test('particao-dos-motivos-de-parar (REQ-GRD-3, REQ-ESP-1, T45 r2): cada motivo de loop.parar é gravado (segue sob espera e pausa do orquestrador), recalculável (o núcleo o manda de novo: só no DEPENDE) ou diario_invalido (à parte); a partição cobre MOTIVOS_PARAR', () => {
-  const GRAVADOS: MotivoParar[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];
-  const RECALCULAVEIS: MotivoParar[] = ['ci_vermelho', 'teto_rodadas', 'nao_conseguiu', 'bloqueio_guarda'];
-  assert.deepEqual([...GRAVADOS, ...RECALCULAVEIS, 'diario_invalido'].sort(), [...MOTIVOS_PARAR].sort(), 'motivo novo no enum pede classe');
-  const sob = (motivo: MotivoParar): EstadoPainel[] => {
-    const parada = [...ciclo('T1', 1), e(120, 'loop.parar', { motivo })];
-    return [proj(P(...IDS), [...parada, espera(140, 200)]), proj(P(...IDS), parada, daPausa('orquestrador', 'aguardando a Sombra'))];
+test('particao-dos-motivos-de-parar (REQ-GRD-3, REQ-ESP-1, T45 c2r1): todo motivo fora da lista positiva (CURA_VISTA_PELO_PAINEL) segue visível sob espera e pausa do orquestrador; os da lista só somem quando o painel os vê curados; o ramo de contexto do nao_conseguiu segue visível; o último loop.parar da sequência é o que vale', () => {
+  const POSITIVA: MotivoParar[] = ['ci_vermelho'];
+  const sob = (motivo: MotivoParar, itens: Item[] = ciclo('T1', 1), plano: Plano = P(...IDS)): EstadoPainel[] => {
+    const parada = [...itens, e(120, 'loop.parar', { motivo })];
+    return [proj(plano, [...parada, espera(140, 200)]), proj(plano, parada, daPausa('orquestrador', 'aguardando a Sombra'))];
   };
-  for (const motivo of GRAVADOS) {
+  const rot = (motivo: MotivoParar): string => TABELA_PARAR[motivo].texto.split(' em <task>')[0];
+  const trava = (s: EstadoPainel, motivo: MotivoParar): boolean => s.depende.some((i) => /^parado há \d+ min: /.test(i.motivo) && i.motivo.includes(rot(motivo)));
+  for (const motivo of MOTIVOS_PARAR.filter((m) => !POSITIVA.includes(m) && m !== 'diario_invalido')) {
     for (const s of sob(motivo)) {
       assert.equal(s.parar, null, `${motivo}: sem PAROU`);
-      assert.ok(s.depende.some((i) => /^parado há 60 min: /.test(i.motivo) && i.motivo.includes(TABELA_PARAR[motivo].texto)), `${motivo}: no DEPENDE`);
+      assert.ok(trava(s, motivo), `${motivo}: no DEPENDE (fora da lista positiva, visível)`);
+      assert.ok(s.atencao.some((x) => /^parado há \d+ min: /.test(x) && x.includes(rot(motivo))), `${motivo}: no ATENÇÃO`);
     }
   }
   // o diario_invalido gravado sobre diário válido não vira linha de trava (o PAROU de diário inválido é outro caminho)
   for (const s of sob('diario_invalido')) assert.deepEqual([...s.atencao, ...s.depende.map((i) => i.motivo)].filter((x) => /^parado há /.test(x)), [], 'diario_invalido: nenhuma linha de trava');
+  // lista positiva: ci_vermelho some só com a cura que o painel vê (o núcleo deixa de mandar parar); sem a cura o núcleo manda parar e a parada segue
+  const vermelhos = [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' })];
+  for (const s of sob('ci_vermelho', vermelhos)) assert.ok(trava(s, 'ci_vermelho'), `ci_vermelho sem cura: segue (o núcleo manda parar): ${s.depende.map((i) => i.motivo).join('|')}`);
+  for (const s of sob('ci_vermelho', [...vermelhos, e(12, 'ci.resultado', { verde: true, alvo: 'main' })])) {
+    assert.equal(s.parar, null);
+    assert.equal(trava(s, 'ci_vermelho'), false, 'ci_vermelho com a cura vista pelo painel: some');
+    assert.deepEqual(s.atencao.filter((x) => /^parado há /.test(x)), []);
+  }
+  // o ramo de contexto do nao_conseguiu (loop.ts:616, task minha em voo com a retomada gasta e contexto >= x): o painel não o recalcula (percent nulo) e ele segue visível
+  const gasta = [e(1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), e(2, 'task.reaberta', { task: 'T1', origem: 'retomada' }), e(3, 'task.iniciada', { task: 'T1', papel: 'implementador' }), e(120, 'loop.parar', { motivo: 'nao_conseguiu', task: 'T1' })];
+  for (const [nome, extra, esperas] of [['espera de T2', {}, [espera(140, 200, 'recurso', 'r', { task: 'T2' })]], ['pausa do orquestrador', daPausa('orquestrador'), []], ['pausa do orquestrador e contexto 80', { ...daPausa('orquestrador'), contexto: { percent: 80, tokens: null, window: null } }, []]] as [string, Partial<Entrada>, Item[]][]) {
+    const s = proj(P('T1', 'T2'), [...gasta, ...esperas], extra);
+    assert.equal(s.parar, null, `nao_conseguiu (contexto) sob ${nome}: sem PAROU`);
+    assert.ok(trava(s, 'nao_conseguiu'), `nao_conseguiu (contexto) sob ${nome}: segue no DEPENDE: ${s.depende.map((i) => i.motivo).join('|')}`);
+    assert.ok(s.atencao.some((x) => /^parado há \d+ min: /.test(x) && x.includes(rot('nao_conseguiu'))), `nao_conseguiu (contexto) sob ${nome}: no ATENÇÃO`);
+  }
+  // a task do loop.parar gravado vai à linha (o botão de liberar o teto é o dela)
+  for (const s of [proj(P(...IDS), [...ciclo('T1', 1), e(120, 'loop.parar', { motivo: 'teto_rodadas', task: 'T3' }), espera(140, 200)])]) {
+    assert.ok(s.depende.some((i) => /^parado há \d+ min: /.test(i.motivo) && i.acoes.some((a) => a.comando === '/gabarito-mestre:liberar T3')), `teto gravado com task T3: ${JSON.stringify(s.depende)}`);
+  }
+  // o mod regrava o loop.parar a cada evento: vale o ÚLTIMO da sequência vigente (o 1º só dá a hora)
+  const seq = (primeiro: MotivoParar, ultimo: MotivoParar): EstadoPainel => proj(P(...IDS), [...vermelhos, e(12, 'ci.resultado', { verde: true, alvo: 'main' }), e(100, 'loop.parar', { motivo: primeiro }), e(110, 'loop.parar', { motivo: ultimo }), espera(140, 200)]);
+  assert.ok(trava(seq('ci_vermelho', 'sem_progresso'), 'sem_progresso'), 'o último (sem_progresso) vale: visível, mesmo com o 1º curado');
+  assert.equal(trava(seq('sem_progresso', 'ci_vermelho'), 'sem_progresso'), false, 'o último (ci_vermelho curado) vale: some, mesmo com o 1º visível');
+  assert.deepEqual(seq('sem_progresso', 'ci_vermelho').depende.filter((i) => /^parado há /.test(i.motivo)), [], 'o último curado: nenhuma linha de trava');
 });
 
 test('aguardando-com-prazo (REQ-ESP-1): a espera vigente mostra motivo, ref e a hora do prazo, nos 2 presets; não é PAROU, não é pausa e não vai ao "depende de você"', () => {
