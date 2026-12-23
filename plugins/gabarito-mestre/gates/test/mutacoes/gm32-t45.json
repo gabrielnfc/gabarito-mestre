@@ -58,32 +58,48 @@
  {
   "nome": "T45h_rollback_fora_da_lista",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
-  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'smoke', 'sem_pouso'];",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
   "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T45h_smoke_fora_da_lista",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
-  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'sem_pouso'];",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
   "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T45h_sem_pouso_fora_da_lista",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
-  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke'];",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'teto_tokens', 'janela_ausente'];",
   "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T45h_sem_progresso_fora_da_lista",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
-  "para": "const SO_POR_EVENTO: readonly string[] = ['rollback', 'smoke', 'sem_pouso'];",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_teto_tokens_fora_da_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'janela_ausente'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_janela_ausente_fora_da_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens'];",
   "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },

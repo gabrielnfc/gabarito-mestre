@@ -15,6 +15,7 @@ import { orcamentoDe } from '../src/orcamento.ts';
 import { renderBlocos, renderEsquadrao } from '../src/painel-esquadrao.ts';
 import { integrandoDe } from '../src/painel-equipe.ts';
 import { linhaTecnica } from '../src/origem.ts';
+import { MOTIVOS_PARAR } from '../src/formas.ts';
 import { filaDe } from '../src/fila.ts';
 import { linhasDaFaixa } from '../../mod/painel.mjs';
 import { colunas } from '../src/painel-largura.ts';
@@ -2163,9 +2164,9 @@ test('sem-progresso-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45): o loop.parar
   assert.ok(temSemProgresso(proj(P(...IDS), [...ciclo('T1', 1), e(165, 'loop.parar', { motivo: 'sem_progresso', stops: 3 }), espera(170, 200)]), 15), 'loop.parar há 15 min sob espera');
 });
 
-test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1): rollback, smoke e sem_pouso (como o sem_progresso, só existem gravados) seguem no DEPENDE e no ATENÇÃO sob espera e pausa do orquestrador; só a escondida da lista vai ao ATENÇÃO', () => {
+test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1 e r2): rollback, smoke, sem_pouso, teto_tokens e janela_ausente (como o sem_progresso, o painel não os recalcula: só existem gravados) seguem no DEPENDE e no ATENÇÃO sob espera e pausa do orquestrador; só a escondida da lista vai ao ATENÇÃO', () => {
   const trava = (s: EstadoPainel, motivo: MotivoParar, onde: string[]): boolean => onde.some((x) => /^parado há 60 min: /.test(x) && x.includes(TABELA_PARAR[motivo].texto));
-  for (const motivo of ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'] as MotivoParar[]) {
+  for (const motivo of ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'] as MotivoParar[]) {
     const parada = [...ciclo('T1', 1), e(120, 'loop.parar', { motivo })];
     assert.equal(proj(P(...IDS), parada).parar?.motivo, motivo, `${motivo}: premissa, sem nada o PAROU aparece`);
     const cenarios: [string, Partial<Entrada>, Item[], RegExp][] = [
@@ -2193,6 +2194,8 @@ test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1): ro
   const recalculaveis: [MotivoParar, Item[], Plano][] = [
     ['ci_vermelho', [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), e(30, 'loop.parar', { motivo: 'ci_vermelho' })], P(...IDS)],
     ['nao_conseguiu', [e(2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), e(30, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
+    ['bloqueio_guarda', [ini(1, 'T1'), e(2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), e(30, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
+    // teto_rodadas: a T18 (pausa-nao-cala-a-parada-do-nucleo) já o prova pelo texto próprio do teto
   ];
   for (const [motivo, itens, plano] of recalculaveis) {
     for (const [nome, extra, esperas] of [['pausa do orquestrador', daPausa('orquestrador'), []], ['espera', {}, [espera(100, 200)]]] as [string, Partial<Entrada>, Item[]][]) {
@@ -2201,6 +2204,24 @@ test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1): ro
       assert.deepEqual(s.atencao.filter((x) => x.startsWith('parado há ')), [], `${motivo} sob ${nome}: a parada recalculável escondida não vai ao ATENÇÃO: ${s.atencao.join('|')}`);
     }
   }
+});
+
+test('particao-dos-motivos-de-parar (REQ-GRD-3, REQ-ESP-1, T45 r2): cada motivo de loop.parar é gravado (segue sob espera e pausa do orquestrador), recalculável (o núcleo o manda de novo: só no DEPENDE) ou diario_invalido (à parte); a partição cobre MOTIVOS_PARAR', () => {
+  const GRAVADOS: MotivoParar[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];
+  const RECALCULAVEIS: MotivoParar[] = ['ci_vermelho', 'teto_rodadas', 'nao_conseguiu', 'bloqueio_guarda'];
+  assert.deepEqual([...GRAVADOS, ...RECALCULAVEIS, 'diario_invalido'].sort(), [...MOTIVOS_PARAR].sort(), 'motivo novo no enum pede classe');
+  const sob = (motivo: MotivoParar): EstadoPainel[] => {
+    const parada = [...ciclo('T1', 1), e(120, 'loop.parar', { motivo })];
+    return [proj(P(...IDS), [...parada, espera(140, 200)]), proj(P(...IDS), parada, daPausa('orquestrador', 'aguardando a Sombra'))];
+  };
+  for (const motivo of GRAVADOS) {
+    for (const s of sob(motivo)) {
+      assert.equal(s.parar, null, `${motivo}: sem PAROU`);
+      assert.ok(s.depende.some((i) => /^parado há 60 min: /.test(i.motivo) && i.motivo.includes(TABELA_PARAR[motivo].texto)), `${motivo}: no DEPENDE`);
+    }
+  }
+  // o diario_invalido gravado sobre diário válido não vira linha de trava (o PAROU de diário inválido é outro caminho)
+  for (const s of sob('diario_invalido')) assert.deepEqual([...s.atencao, ...s.depende.map((i) => i.motivo)].filter((x) => /^parado há /.test(x)), [], 'diario_invalido: nenhuma linha de trava');
 });
 
 test('aguardando-com-prazo (REQ-ESP-1): a espera vigente mostra motivo, ref e a hora do prazo, nos 2 presets; não é PAROU, não é pausa e não vai ao "depende de você"', () => {

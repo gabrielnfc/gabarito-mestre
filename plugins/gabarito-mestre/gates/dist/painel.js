@@ -1263,10 +1263,11 @@ export function acaoDoLoopDoPainel(plano       , ord          , entrada         
 export const TRAVA_LONGA_MS = 30 * 60_000;
 
 /**
- * GM-32 T45 r1: os motivos de `loop.parar` que só existem como evento gravado (Stop: sem_progresso; fim da entrega: rollback, smoke; mod: sem_pouso); o núcleo não os recalcula.
+ * GM-32 T45 r1 e r2: os motivos de `loop.parar` que o PAINEL não recalcula, porque chama `proximaAcao` com `SINAIS_NEUTROS` (sem tokens, teto nem política): só existem como evento gravado
+ * (Stop: sem_progresso; fim da entrega: rollback, smoke; mod: sem_pouso, teto_tokens; `loop.mjs parar` depois do `proxima`: janela_ausente). `diario_invalido` é à parte (o PAROU de diário inválido tem outro caminho).
  * Escondidos pela espera ou pela pausa do orquestrador, seguem no DEPENDE e no ATENÇÃO. Os recalculáveis (ci_vermelho, teto_rodadas, nao_conseguiu, bloqueio_guarda...) ficam de fora: o núcleo os manda de novo.
  */
-const SO_POR_EVENTO                    = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];
+const SO_POR_EVENTO                    = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'teto_tokens', 'janela_ausente'];
 
 /**
  * GM-15 T19 (REQ-AUT-2 c): a trava longa. Trava = o PAROU do diário (`c.parar`) ou, sem ele, `proximaAcao` em `parar` (a mesma régua do Stop: slots 1, sem
