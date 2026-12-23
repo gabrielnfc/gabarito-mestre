@@ -60,7 +60,7 @@ test('regex-pega-o-que-deve-e-poupa-o-legitimo', () => {
 
 // ---- Costura (P9): o comando da skill roda de verdade no shell, com a raiz do plugin com espaço no caminho.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const FONTES = ['skills/gabarito-loop/SKILL.md', 'skills/gabarito-conformidade/SKILL.md', 'commands/gabarito.md'];
@@ -120,6 +120,7 @@ import { writeFileSync } from 'node:fs';
 import * as diario from '../dist/diario.js';
 import { promptDoLoop, PROMPT_LOOP_MAX } from '../scripts/loop-aprendizado.mjs';
 import { CONTEXTO_PADRAO } from '../dist/limite-contexto.js';
+import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
 
 function repoComEntrega() {
   const dir = mkdtempSync(join(tmpdir(), 'skills-apr-'));
@@ -516,8 +517,8 @@ test('skill-diz-a-saida-da-recusa: cada ação nova diz o que fazer quando o com
   for (const r of RECUSAS_DO_ASSUMIR) assert.ok(ass.includes(`\`${r}\``), `o \`assumir\` da skill não cita a recusa ${r}`);
   assert.match(ass, /nada grava, não repita no mesmo turno/);
   assert.match(ass, /`fila-e-vaga\.md`/);
-  // GM-32 T42 (muda asserção): a espera declarada da T17 existe e a skill a oferece
-  assert.match(ass, /sem ela, `esperar --motivo coordenacao` ou peça ao dono\./);
+  // GM-32 T42 (muda asserção): a espera declarada da T17 existe e a skill a oferece; GM-32 T40 (muda asserção, backlog 455): com a forma inteira (--ref e --ate), a que o CLI aceita
+  assert.match(ass, /sem ela, `esperar --motivo coordenacao --ref <task> --ate <HH:MM>` ou peça ao dono\./);
   const anexo = anexoDaSkill();
   const TITULO = '## `assumir` e `continuar`: a saída de cada recusa';
   assert.ok(anexo.includes(TITULO), 'o anexo não tem a seção da saída das recusas');
@@ -866,41 +867,29 @@ test('skill-motivos-da-oferta-batem-com-o-codigo: os motivos de `oferecer: false
   for (const m of [...doCodigo, 'libera_teto_desligado', 'sem_progresso_sem_abordagem', 'fora_do_teto', 'hash_invalido', 'sombra_nao_liberou']) assert.ok(sec.includes(`\`${m}\``), `anexo sem ${m}`);
 });
 
-// ── GM-27 T19: o texto da 2.8.0 não promete o que é da 2.8.1 ─────────────────────────────────────────────────────────────────────────────────────────────────
+// ── GM-27 T19 e GM-32 T40: o CHANGELOG [2.8.0] não promete o que era da 2.8.1; o texto da 2.8.1 diz o que o CLI faz ─────────────────────────────────────────────────────────
 
-/** O que a 2.8.0 não entrega: mandar rodar `mutar`, `mutacoes`, `esperar` ou `pausa.mjs pausar`, anunciar PAUSADO ou AGUARDANDO, ou o `liberar` de dona ilegível. */
+/** O que a 2.8.0 não entregava: mandar rodar `mutar`, `mutacoes`, `esperar` ou `pausa.mjs pausar`, ou anunciar PAUSADO ou AGUARDANDO. Com a 2.8.1 (T40, backlog 404) a skill, o anexo, o AGENTS.md, o README e a reference passam a dizê-lo; a varredura vale só para a seção publicada [2.8.0] do CHANGELOG. */
 const DA_2_8_1 = [
   [/loop\.mjs"?\s+(mutar|mutacoes|esperar)\b/, 'comando do CLI da 2.8.1'],
   [/\besperar --(motivo|encerrar)\b/, 'esperar --motivo'],
   [/pausa\.mjs"?\s+pausar/, 'pausa.mjs pausar'],
   [/\bPAUSADO\b|\bAGUARDANDO\b/, 'PAUSADO ou AGUARDANDO'],
 ];
-const LIBERA_ILEGIVEL = /dona_ilegivel|dona ilegível|sem processo legível/;
-/** GM-32 T39 (muda asserção): o `liberar` de dona ilegível chega na 2.8.1, e só estes 2 textos o anunciam; AGENTS.md, README e reference seguem sem prometê-lo. */
-const DO_LIBERAR_DA_T39 = [join('gabarito-loop', 'fila-e-vaga.md'), join('liberar', 'SKILL.md')];
-/** GM-32 T42 (muda asserção): a espera declarada (T17) chega na 2.8.1 e só a skill do loop e o anexo a oferecem, na recusa `dono_vivo`. */
-const DO_ESPERAR_DA_T42 = [join('gabarito-loop', 'fila-e-vaga.md'), join('gabarito-loop', 'SKILL.md')];
+const RAIZ = join(PLUGIN, '..', '..');
+const secaoDoChangelog = (versao, proxima) => {
+  const log = readFileSync(join(RAIZ, 'CHANGELOG.md'), 'utf8');
+  const ini = log.indexOf(`## [${versao}]`);
+  assert.ok(ini >= 0, `o CHANGELOG não tem a [${versao}]`);
+  return log.slice(ini, log.indexOf(`## [${proxima}]`, ini + 5));
+};
 
-test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, reference e o CHANGELOG [2.8.0] não mandam rodar mutar, mutacoes, esperar nem pausa.mjs pausar, nem anunciam PAUSADO, AGUARDANDO ou o liberar de dona ilegível', () => {
-  const raiz = join(PLUGIN, '..', '..');
-  const arquivos = [...ARQUIVOS, join(raiz, 'README.md')];
-  assert.ok(arquivos.some((f) => f.endsWith(join('reference', 'AGENTS.md'))) && arquivos.some((f) => f.endsWith(join('gabarito-loop', 'fila-e-vaga.md'))) && arquivos.some((f) => f.endsWith('README.md')), 'a varredura leva AGENTS.md, o anexo e o README');
-  const achados = [];
-  for (const f of arquivos) {
-    const daT42 = DO_ESPERAR_DA_T42.some((a) => f.endsWith(a));
-    readFileSync(f, 'utf8').split('\n').forEach((linha, i) => {
-      // GM-32 T42 (muda asserção): nos 2 textos da skill, só a frase exata `esperar --motivo coordenacao` (com ou sem `--ref <task> --ate <HH:MM>`) sai da varredura: `mutar`, `mutacoes`, `pausa.mjs pausar` e outro `esperar` seguem barrados
-      const lida = daT42 ? linha.replace(/(loop\.mjs"? )?esperar --motivo coordenacao( --ref <task> --ate <HH:MM>)?/g, '') : linha;
-      for (const [re, nome] of DA_2_8_1) if (re.test(lida)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: ${nome}: ${linha.trim().slice(0, 120)}`);
-      if (!DO_LIBERAR_DA_T39.some((a) => f.endsWith(a)) && LIBERA_ILEGIVEL.test(linha) && /gabarito-mestre:liberar/.test(linha)) achados.push(`${relative(PLUGIN, f)}:${i + 1}: liberar de dona ilegível: ${linha.trim().slice(0, 120)}`);
-    });
-  }
-  const log = readFileSync(join(raiz, 'CHANGELOG.md'), 'utf8');
-  const sec = log.slice(log.indexOf('## [2.8.0]'), log.indexOf('## [2.7.2]'));
+test('texto-da-2-8-0-nao-promete-a-2-8-1: o CHANGELOG [2.8.0], já publicado, não manda rodar mutar, mutacoes, esperar nem pausa.mjs pausar, nem anuncia PAUSADO ou AGUARDANDO antes dos limites, e os limites dizem que a 2.8.1 traz o resto', () => {
+  const sec = secaoDoChangelog('2.8.0', '2.7.3');
   assert.ok(sec.length > 500, 'o CHANGELOG não tem a [2.8.0]');
   const antesDosLimites = sec.slice(0, sec.indexOf('### Limites declarados'));
   assert.ok(antesDosLimites.length > 500 && sec.includes('### Limites declarados'), 'a [2.8.0] perdeu o Limites declarados');
-  for (const [re, nome] of DA_2_8_1) if (re.test(antesDosLimites)) achados.push(`CHANGELOG [2.8.0] (antes dos limites): ${nome}`);
+  const achados = DA_2_8_1.filter(([re]) => re.test(antesDosLimites)).map(([, nome]) => `CHANGELOG [2.8.0] (antes dos limites): ${nome}`);
   const apresentacao = sec.slice(0, sec.indexOf('### Muda'));
   assert.match(apresentacao, /chegam na 2\.8\.1\./, 'a apresentação diz que o resto chega na 2.8.1');
   assert.doesNotMatch(antesDosLimites.slice(apresentacao.length), /`(mutar|mutacoes)`|\bpausa\b|espera declarada/, 'o que muda não cita o que é da 2.8.1');
@@ -914,16 +903,105 @@ test('texto-da-2-8-0-nao-promete-a-2-8-1: skill, anexo, AGENTS.md, README, refer
   assert.ok(limites.some((l) => /`\/clear` automático do mod falha em 2 casos/.test(l)), 'o limite do /clear automático');
 });
 
+/** Os nomes de teste de um arquivo de `gates/test`, até os dois-pontos (a forma `test('nome: descrição', …)` que a suíte usa), com o arquivo que os guarda. */
+const testeExiste = (nome, arquivo) => {
+  const f = join(PLUGIN, 'gates', 'test', arquivo);
+  assert.ok(existsSync(f), `${arquivo} não existe`);
+  return new RegExp(`(?:^|\\s)test\\((?:'|\`)${nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?::|'|\`)`, 'm').test(readFileSync(f, 'utf8'));
+};
+
 test('texto-da-2-8-0-diz-onde-aparece: a frase do CHANGELOG sobre a `task.iniciada` sem `dono` vale no CLI real (proxima e Stop pedem `assumir`; o painel a conta em voo, sem trava): é o caso `sem dono no evento` de camadas-concordam-na-dona', () => {
-  const log = readFileSync(join(PLUGIN, '..', '..', 'CHANGELOG.md'), 'utf8');
-  const sec = log.slice(log.indexOf('## [2.8.0]'), log.indexOf('## [2.7.2]'));
+  const sec = secaoDoChangelog('2.8.0', '2.7.3');
   assert.match(sec, /`task\.iniciada` antiga, sem `dono`, passa a pedir `assumir <task>`: o `proxima` e o Stop o pedem, o mod não reabre nem para por ela, e o painel a conta como em voo, sem trava\./);
   assert.match(sec, /`iniciar` pede a sessão \(`--sessao` ou `CLAUDE_CODE_SESSION_ID`\); sem ela recusa `sessao_ausente` e nada é gravado\./);
   assert.match(sec, /Subagent perde comandos/);
   assert.match(sec, /`continuar` dá 1 `block` no Stop e nunca conta para o `loop\.parar`; `assumir` conta\./);
-  // as provas no CLI real: o caso da costura e os testes do Stop e do `iniciar`
+  // as provas no CLI real, pelo nome exato do teste (GM-32 T40, backlog 405: `/continuar/` casava qualquer coisa)
   const costura = readFileSync(join(PLUGIN, 'gates', 'test', 'costura-camadas.test.mjs'), 'utf8');
   assert.match(costura, /nome: 'sem dono no evento \(a 2\.7\.2\)'/);
-  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'loop-dono.test.mjs'), 'utf8'), /iniciar-sem-sessao-recusa/);
-  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'stop-loop.test.mjs'), 'utf8'), /continuar/);
+  assert.ok(testeExiste('iniciar-sem-sessao-recusa', 'loop-dono.test.mjs'), 'o teste do `iniciar` sem sessão');
+  assert.ok(testeExiste('stop-continuar-nunca-conta-para-parar', 'stop-loop.test.mjs'), 'o teste do Stop: `continuar` dá 1 block e não conta');
+  assert.ok(testeExiste('camadas-concordam-na-dona', 'costura-camadas.test.mjs'), 'a costura da dona');
+});
+
+/** A linha de uso que o CLI imprime (rc 2) quando chamado sem comando: o que a skill e os agentes citam tem de estar nela, palavra por palavra. */
+function usoDoCli() {
+  const r = spawnSync(process.execPath, [join(PLUGIN, 'gates', 'scripts', 'loop.mjs')], { cwd: tmpdir(), encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  return JSON.parse(r.stdout.trim().split('\n').at(-1)).mensagem;
+}
+
+test('texto-da-2-8-1-diz-onde-aparece: o que a skill do loop ensina de `esperar` e de `pausa.mjs` é o que o CLI real aceita (a linha de uso, as flags do ESPEC e o `pausar`/`retomar` rodados), e cada issue do CHANGELOG [2.8.1] cita o teste que a reproduz, pelo nome exato', () => {
+  const uso = usoDoCli();
+  const skill = lerSkill();
+  // `esperar`: a declaração e o encerramento que a skill mostra estão na linha de uso do CLI, e toda flag que ela cita está no ESPEC
+  const declarar = '`loop.mjs" esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>]` (até 4 h; `--encerrar <m>` a tira)';
+  assert.ok(skill.includes(declarar), 'a skill ensina a declarar e a encerrar a espera');
+  assert.ok(uso.includes('esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>]'), 'a linha de uso do CLI tem a mesma forma');
+  assert.ok(uso.includes('esperar --encerrar <motivo> [--task <T>]'), 'e o encerramento (a skill o abrevia com `<m>`)');
+  const flagsDeEsperar = new Set(ESPEC_DO_CLI.esperar.flags);
+  const flagsCitadas = [...`${declarar} esperar --motivo coordenacao --ref <task> --ate <HH:MM>`.matchAll(/--([a-z]+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(flagsCitadas)].sort(), ['ate', 'encerrar', 'motivo', 'ref', 'task']);
+  for (const f of flagsCitadas) assert.ok(flagsDeEsperar.has(f), `o ESPEC não tem --${f} em esperar`);
+  assert.ok(skill.includes('sem ela, `esperar --motivo coordenacao --ref <task> --ate <HH:MM>` ou peça ao dono.'), 'a recusa do `assumir` oferece a forma inteira (backlog 455)');
+  // `pausa.mjs`: o que a skill diz rodado de verdade, num repositório descartável
+  assert.ok(skill.includes('`node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/pausa.mjs" pausar --motivo <t>` (a Sombra segue lendo) e `pausa.mjs" retomar`; a pausa do dono o CLI não desfaz.'), 'a skill ensina a pausa pelo CLI');
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'gm32-t40-skill-')));
+  const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  assert.equal(git('init', '-q', '-b', 'main').status, 0);
+  const pausa = (...args) => { const r = spawnSync(process.execPath, [join(PLUGIN, 'gates', 'scripts', 'pausa.mjs'), ...args], { cwd: repo, encoding: 'utf8' }); return { rc: r.status, j: JSON.parse(r.stdout.trim().split('\n').at(-1)) }; };
+  assert.equal(pausa('pausar').rc, 1, 'sem `--motivo` o `pausar` recusa: a skill o cita');
+  const p = pausa('pausar', '--motivo', 'teste da skill');
+  assert.deepEqual([p.rc, p.j.autor], [0, 'orquestrador']);
+  assert.equal(JSON.parse(readFileSync(join(repo, '.harness', 'PAUSAR'), 'utf8')).autor, 'orquestrador');
+  const retomou = pausa('retomar');
+  assert.deepEqual([retomou.rc, retomou.j.pausado, existsSync(join(repo, '.harness', 'PAUSAR'))], [0, false, false], 'o `retomar` tira a pausa do orquestrador');
+  writeFileSync(join(repo, '.harness', 'PAUSAR'), JSON.stringify({ autor: 'dono', motivo: 'x', em: new Date().toISOString() }));
+  assert.equal(pausa('retomar').j.erro, 'pausa_do_dono', 'a pausa do dono o CLI não desfaz');
+  rmSync(join(repo, '.harness', 'PAUSAR'));
+  const livre = pausa('retomar');
+  assert.deepEqual([livre.rc, livre.j.pausado], [0, false], 'sem pausa o `retomar` só confirma que não há');
+  // o CHANGELOG [2.8.1]: cada issue que fecha cita o teste que a reproduz, e o teste existe com esse nome no arquivo citado
+  const sec = secaoDoChangelog('2.8.1', '2.8.0');
+  const iniFecha = sec.indexOf('### Issues que fecham');
+  assert.ok(iniFecha >= 0, 'o CHANGELOG [2.8.1] tem a seção "Issues que fecham"');
+  const fimFecha = sec.indexOf('\n### ', iniFecha + 5);
+  const fecha = sec.slice(iniFecha, fimFecha < 0 ? undefined : fimFecha);
+  const linhas = fecha.split('\n').filter((l) => /^- #\d+/.test(l));
+  assert.deepEqual(linhas.map((l) => Number(/^- #(\d+)/.exec(l)[1])), [80, 84, 89, 96, 106, 117, 118, 119, 120, 121], 'as 10 issues da 2.8.1, na ordem, nenhuma a mais');
+  let citados = 0;
+  for (const l of linhas) {
+    const refs = [...l.matchAll(/`([a-z0-9-]+)` \(`([A-Za-z0-9._-]+\.test\.(?:mjs|ts))`\)/g)];
+    assert.ok(refs.length >= 1, `${l.slice(0, 60)}: cita ao menos 1 teste, no formato \`nome\` (\`arquivo\`)`);
+    for (const [, nome, arquivo] of refs) { assert.ok(testeExiste(nome, arquivo), `${l.slice(0, 8)}: o teste ${nome} não existe em ${arquivo}`); citados += 1; }
+  }
+  assert.ok(citados >= 14, `${citados} testes citados`);
+  // a frase "onde aparece": a pausa e a espera no painel, provadas pela fumaça com os adaptadores reais
+  assert.match(sec, /PAUSADO/);
+  assert.match(sec, /AGUARDANDO/);
+  for (const nome of ['fumaca-gm32-pausa', 'fumaca-gm32-espera', 'espera-igual-nas-4-camadas']) assert.ok(sec.includes(`\`${nome}\``), `o CHANGELOG cita ${nome}`);
+});
+
+test('texto-da-2-8-1-mutar-e-mutacoes-nos-4-arquivos: o revisor (agents e reference/prompts.md) e a skill de review ensinam o `mutar` e o implementador (agents e reference/prompts.md) ensina o `mutacoes`, na forma da linha de uso do CLI: só `morta` conta como prova e o `mutacoes` só cria ou acrescenta, da própria worktree e antes de concluir (E6, REQ-GRD-4, REQ-GRD-5, REQ-SEG-1)', () => {
+  const uso = usoDoCli();
+  assert.ok(uso.includes('mutar <task> (<nome> | --arquivo <json>)'), 'a linha de uso do CLI traz o `mutar`');
+  assert.ok(uso.includes('mutacoes <task> --de <arquivo>'), 'e o `mutacoes`');
+  const ler = (...p) => readFileSync(join(PLUGIN, ...p), 'utf8');
+  const MUTAR = 'no loop, rode cada mutação pelo comando `mutar <task> <nome>` do CLI do loop (`--arquivo <json>` no lugar do nome, para a sua): ela roda num espelho descartável e nunca edita arquivo do repositório, protegido ou não; só o resultado `morta` conta como prova, e `viva`, `nao_provada` e `basal_vermelho` (rc 1) são achado';
+  const MUTACOES = 'Mutação da task: a lista entra pelo comando `mutacoes <task> --de <arquivo>` do CLI do loop (a lista inteira da task; o comando só cria ou acrescenta, trocar ou remover é emenda), de dentro da sua worktree e enquanto a task não concluiu.';
+  const prompts = ler('reference', 'prompts.md');
+  assert.ok(ler('agents', 'gabarito-revisor.md').includes(MUTAR), 'agents/gabarito-revisor.md');
+  assert.ok(ler('agents', 'gabarito-implementador.md').includes(MUTACOES), 'agents/gabarito-implementador.md');
+  assert.equal(prompts.split(MUTAR).length - 1, 1, 'reference/prompts.md: o revisor, 1 vez');
+  assert.equal(prompts.split(MUTACOES).length - 1, 1, 'reference/prompts.md: o implementador, 1 vez');
+  const review = ler('skills', 'gabarito-review', 'SKILL.md');
+  assert.match(review, /método, no loop: o comando `mutar <task> <nome>` do CLI do loop \(`\$\{CLAUDE_PLUGIN_ROOT\}\/gates\/scripts\/loop\.mjs`, chamado com `node`; `--arquivo <json>` no lugar do nome, para a sua\) roda a mutação num espelho descartável e nunca edita arquivo do repositório, protegido ou não\. \*\*Só `morta` conta como prova\*\*: `viva`, `nao_provada` e `basal_vermelho` saem com rc 1 e são achado\./);
+  assert.match(review, /sem o loop \(não há entrega nem CLI\): aplique a mutação com `Edit`/, 'sem entrega a skill segue com o Edit');
+  // a promessa vale no CLI real: fora de repositório os dois recusam por `fora_de_repo` (rc 1), nunca por módulo vazio, e não gravam
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gm32-t40-4arq-')));
+  for (const args of [['mutar', 'T1', 'nome'], ['mutacoes', 'T1', '--de', 'x.json']]) {
+    const r = spawnSync(process.execPath, [join(PLUGIN, 'gates', 'scripts', 'loop.mjs'), ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CEILING_DIRECTORIES: dirname(dir) } });
+    assert.deepEqual([r.status, JSON.parse(r.stdout.trim().split('\n').at(-1)).erro], [1, 'fora_de_repo'], args.join(' '));
+  }
+  assert.deepEqual(readdirSync(dir), [], 'nada foi gravado');
 });
