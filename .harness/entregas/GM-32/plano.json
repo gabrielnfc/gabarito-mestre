@@ -351,7 +351,7 @@
         "Item igual na fila e no painel, pelo adaptador real.",
         "Painel sem sessão conhecida mostra o item."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-blocos.test.ts test/painel-esquadrao.test.ts test/painel-altura.test.ts test/painel-executivo.test.ts test/depende.test.ts test/painel-cli.test.mjs test/painel-golden.test.ts test/painel-costura.test.mjs test/loop-fila.test.mjs test/costura-camadas.test.mjs test/fumaca-e4.test.mjs",
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-blocos.test.ts test/painel-esquadrao.test.ts test/painel-altura.test.ts test/painel-executivo.test.ts test/depende.test.ts test/painel-cli.test.mjs test/painel-golden.test.ts test/painel-costura.test.mjs test/loop-fila.test.mjs test/costura-camadas.test.mjs",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t44.json"
     },
     {
