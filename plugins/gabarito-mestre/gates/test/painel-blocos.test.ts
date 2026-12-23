@@ -2163,6 +2163,46 @@ test('sem-progresso-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45): o loop.parar
   assert.ok(temSemProgresso(proj(P(...IDS), [...ciclo('T1', 1), e(165, 'loop.parar', { motivo: 'sem_progresso', stops: 3 }), espera(170, 200)]), 15), 'loop.parar há 15 min sob espera');
 });
 
+test('parada-so-por-evento-sob-espera-e-pausa (REQ-GRD-3, REQ-ESP-1, T45 r1): rollback, smoke e sem_pouso (como o sem_progresso, só existem gravados) seguem no DEPENDE e no ATENÇÃO sob espera e pausa do orquestrador; só a escondida da lista vai ao ATENÇÃO', () => {
+  const trava = (s: EstadoPainel, motivo: MotivoParar, onde: string[]): boolean => onde.some((x) => /^parado há 60 min: /.test(x) && x.includes(TABELA_PARAR[motivo].texto));
+  for (const motivo of ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'] as MotivoParar[]) {
+    const parada = [...ciclo('T1', 1), e(120, 'loop.parar', { motivo })];
+    assert.equal(proj(P(...IDS), parada).parar?.motivo, motivo, `${motivo}: premissa, sem nada o PAROU aparece`);
+    const cenarios: [string, Partial<Entrada>, Item[], RegExp][] = [
+      ['espera', {}, [espera(140, 200)], /^◷ AGUARDANDO · recurso/m],
+      ['pausa do orquestrador', daPausa('orquestrador', 'aguardando a Sombra'), [], /^‖ PAUSADO · orquestrador/m],
+    ];
+    for (const [nome, extra, esperas, faixa] of cenarios) {
+      const s = proj(P(...IDS), [...parada, ...esperas], extra);
+      assert.equal(s.parar, null, `${motivo} sob ${nome}: sem o rótulo PAROU`);
+      assert.ok(trava(s, motivo, s.atencao), `${motivo} sob ${nome}: no ATENÇÃO: ${s.atencao.join('|')}`);
+      assert.ok(trava(s, motivo, s.depende.map((i) => i.motivo)), `${motivo} sob ${nome}: no DEPENDE: ${s.depende.map((i) => i.motivo).join('|')}`);
+      for (const preset of PRESETS_T18) {
+        assert.match(texto(s, { preset }), faixa, `${motivo} sob ${nome} (${preset}): a faixa do topo segue`);
+        assert.ok(!/PAROU/.test(texto(s, { preset })), `${motivo} sob ${nome} (${preset}): sem PAROU`);
+      }
+      // progresso depois da parada a limpa
+      const limpa = proj(P(...IDS), [...parada, ...ciclo('T2', 122), ...esperas], extra);
+      assert.equal(trava(limpa, motivo, [...limpa.atencao, ...limpa.depende.map((i) => i.motivo)]), false, `${motivo} sob ${nome}: progresso limpa`);
+    }
+    // pausa do dono: o comportamento da T18, a parada some
+    const dono = proj(P(...IDS), parada, daPausa('dono'));
+    assert.equal(trava(dono, motivo, [...dono.atencao, ...dono.depende.map((i) => i.motivo)]), false, `${motivo} sob pausa do dono: some`);
+  }
+  // só a escondida da lista vai ao ATENÇÃO: a parada que o núcleo manda de novo (recalculável) escondida fica só no DEPENDE, sem duplicar
+  const recalculaveis: [MotivoParar, Item[], Plano][] = [
+    ['ci_vermelho', [...ciclo('T1', 1), e(10, 'ci.resultado', { verde: false, alvo: 'main' }), e(11, 'ci.resultado', { verde: false, alvo: 'main' }), e(30, 'loop.parar', { motivo: 'ci_vermelho' })], P(...IDS)],
+    ['nao_conseguiu', [e(2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), e(30, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], P('T1')],
+  ];
+  for (const [motivo, itens, plano] of recalculaveis) {
+    for (const [nome, extra, esperas] of [['pausa do orquestrador', daPausa('orquestrador'), []], ['espera', {}, [espera(100, 200)]]] as [string, Partial<Entrada>, Item[]][]) {
+      const s = proj(plano, [...itens, ...esperas], extra);
+      assert.ok(s.depende.some((i) => i.motivo.startsWith('parado há ') && i.motivo.includes(TABELA_PARAR[motivo].texto)), `${motivo} sob ${nome}: premissa, a parada do núcleo segue no DEPENDE`);
+      assert.deepEqual(s.atencao.filter((x) => x.startsWith('parado há ')), [], `${motivo} sob ${nome}: a parada recalculável escondida não vai ao ATENÇÃO: ${s.atencao.join('|')}`);
+    }
+  }
+});
+
 test('aguardando-com-prazo (REQ-ESP-1): a espera vigente mostra motivo, ref e a hora do prazo, nos 2 presets; não é PAROU, não é pausa e não vai ao "depende de você"', () => {
   const s = proj(P(...IDS), [...ciclo('T1', 1), espera(160, 200)]);
   assert.deepEqual((s as unknown as { esperas: unknown }).esperas, [{ motivo: 'recurso', ref: 'banco:piloto4', ate: '15:20' }]);

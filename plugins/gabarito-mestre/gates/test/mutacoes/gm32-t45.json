@@ -2,7 +2,7 @@
  {
   "nome": "T45a_sem_progresso_nao_segue",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "if (d === null || d.motivo !== 'sem_progresso') return null;",
+  "de": "if (d === null || typeof d.motivo !== 'string' || !SO_POR_EVENTO.includes(d.motivo)) return null;",
   "para": "return null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -50,9 +50,49 @@
  {
   "nome": "T45g_sem_linha_no_atencao",
   "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-  "de": "if (trava.motivo === 'sem_progresso' && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;",
+  "de": "if (SO_POR_EVENTO.includes(trava.motivo) && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_rollback_fora_da_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'smoke', 'sem_pouso'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_smoke_fora_da_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'sem_pouso'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_sem_pouso_fora_da_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_sem_progresso_fora_da_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const SO_POR_EVENTO: readonly string[] = ['sem_progresso', 'rollback', 'smoke', 'sem_pouso'];",
+  "para": "const SO_POR_EVENTO: readonly string[] = ['rollback', 'smoke', 'sem_pouso'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45i_recalculavel_escondida_vai_ao_atencao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (SO_POR_EVENTO.includes(trava.motivo) && c.semLoopParar) travaNoParou",
+  "para": "if (SO_POR_EVENTO.includes(trava.motivo) || c.semLoopParar) travaNoParou",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-so-por-evento test/painel-blocos.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
