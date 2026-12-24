@@ -5,7 +5,8 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { escopoDaTask, projetarEmendas } from '../dist/emenda.js';
 import { estadosPorTask, ordenar } from '../dist/loop.js';
-import { normalizarCaminho } from '../dist/plano.js';
+import { normalizarCaminho, validarPlano } from '../dist/plano.js';
+import { casaPadrao, normalizarBanco, normalizarRestaurar, resolverRecurso } from '../lib/restauro.mjs';
 import { normalizarSuites } from './gate-task.mjs';
 
 /** Diretório vira `dir/`; arquivo fica exato. O gate trata `dir` sem barra como arquivo, e `dir` como arquivo reprovaria o que está dentro. */
@@ -33,8 +34,41 @@ function problemasDeSuites(cfg) {
   return [];
 }
 
-function problemasDeMutacoes(raiz, t, dentro) {
+/** GM-32 T12 (REQ-GAT-1): `gates.restaurar` e `gates.banco` tortos são problema da config, 1 por motivo (nunca por task). */
+function problemasDeRestauro(cfg) {
+  const p = (campo, codigo, motivo) => ({ task: null, campo, codigo, motivo });
+  return [
+    ...normalizarRestaurar(cfg?.gates?.restaurar).erros.map((e) => p('gates.restaurar', 'gates_restaurar_torto', e)),
+    ...normalizarBanco(cfg?.gates?.banco).erros.map((e) => p('gates.banco', 'gates_banco_torto', e)),
+  ];
+}
+
+/**
+ * Mutação em arquivo de banco sem restauro: o gate reprovaria antes de mutar, então o plano não é executável. Mesma regra do gate (`resolverRecurso`): o recurso e o comando
+ * vêm da mutação ou da entrada de `gates.restaurar` que casa. Banco = casa um padrão de `gates.banco` OU uma entrada de `gates.restaurar` (mesmo torta: sem comando ela
+ * não restaura, e o arquivo continua sendo banco). `cfg` ausente: nenhuma regra de banco vale.
+ */
+function problemaDeRestauro(cfg, it, nome, arquivo) {
+  const p = (motivo) => ({ codigo: 'mutacao_sem_restauro', motivo: `item ${nome}: ${arquivo} ${motivo}` });
+  const lista = cfg?.gates?.restaurar;
+  const { entradas } = normalizarRestaurar(lista);
+  const r = resolverRecurso({ m: it, entradas, arquivo });
+  if (r.erro !== undefined) return p(`sem restauro válido: ${r.erro}`);
+  if (r.nenhum !== true) return null;
+  const { padroes } = normalizarBanco(cfg?.gates?.banco);
+  const brutas = Array.isArray(lista) ? lista.filter((e) => e !== null && typeof e === 'object' && typeof e.arquivo === 'string') : [];
+  const banco = padroes.some((x) => casaPadrao(x, arquivo)) || brutas.some((e) => casaPadrao(e.arquivo, arquivo));
+  return banco ? p('é arquivo de banco (gates.banco ou gates.restaurar) e a mutação não tem restauro: declare recurso e restaurar na mutação, ou uma entrada em gates.restaurar que case') : null;
+}
+
+/**
+ * Problemas do campo `mutacoes` de uma task. `lista`, quando vem, é o JSON já lido (do `git show` do commit revisado, que o `integrar` e o `mutar` leem): o caminho não
+ * é aberto, e é assim que o JSON que nasce com a task, ainda ausente da árvore, é conferido. `cfg` é a config do commit (restauro e banco).
+ */
+export function problemasDeMutacoes(raiz, t, dentro, { cfg, lista: lida } = {}) {
   const p = (codigo, motivo) => ({ task: t.id, campo: 'mutacoes', codigo, motivo });
+  // Com a lista já lida quem chama (T14/T15) só tem esta função: a config torta (`gates.restaurar`/`gates.banco`, `task: null`) sai aqui, não cala.
+  if (lida !== undefined) return [...(cfg === undefined ? [] : problemasDeRestauro(cfg)), ...problemasDaLista(p, lida, t.mutacoes, dentro, cfg)];
   const m = t.mutacoes;
   if (!texto(m)) return [p('mutacoes_tipo', `deve ser o caminho de um arquivo JSON (relativo à raiz), veio ${JSON.stringify(m)}`)];
   const arq = resolve(raiz, m);
@@ -55,6 +89,10 @@ function problemasDeMutacoes(raiz, t, dentro) {
   } catch (e) {
     return [p('mutacoes_json', `"${m}" não é JSON válido (${String(e.message).split('\n')[0]})`)];
   }
+  return problemasDaLista(p, lista, m, dentro, cfg);
+}
+
+function problemasDaLista(p, lista, m, dentro, cfg) {
   if (!Array.isArray(lista) || lista.length === 0) return [p('mutacoes_vazia', `"${m}": esperado lista não vazia de {nome, arquivo, de, para, teste, cwd?}`)];
   const ps = [];
   lista.forEach((it, i) => {
@@ -66,6 +104,10 @@ function problemasDeMutacoes(raiz, t, dentro) {
     if (texto(it.arquivo)) {
       const a = normalizarCaminho(it.arquivo);
       if (a === null || !dentro(a)) ps.push(p('mutacoes_escopo', `item ${nome}: arquivo ${it.arquivo} está fora do escopo da task (arquivos do plano.json e emendas aplicadas): o gate reprovaria`));
+      else {
+        const r = problemaDeRestauro(cfg, it, nome, a);
+        if (r !== null) ps.push(p(r.codigo, r.motivo));
+      }
     }
   });
   return ps;
@@ -97,18 +139,28 @@ export function conferirExecutavel({ raiz, plano, eventos, cfg, cfgLocal, tasks 
   if (daConfig.length > 0 && cfgLocal !== undefined && problemasDeSuites(cfgLocal).length === 0) {
     for (const d of daConfig) d.motivo = `gates.suites está no working tree mas não no commit: a worktree da task nasce do commit; commite harness.config.json e repita (${d.motivo})`;
   }
+  daConfig.push(...problemasDeRestauro(cfg));
   const problemas = [...daConfig];
   const porTask = {};
+  // GM-32 T12 (#84): o plano passa pelo validarPlano (título de 41 colunas, recursos, ciclo): a recusa é problema da task que ela cita, ou de todas se não cita nenhuma.
+  // `teste_afetado` e `mutacoes` têm diagnóstico próprio abaixo (código e motivo mais precisos): saem da cópia, para a recusa não sair 2 vezes.
+  const semProprios = { ...plano, tasks: plano.tasks.map((t) => (t !== null && typeof t === 'object' ? Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'teste_afetado' && k !== 'mutacoes')) : t)) };
+  const valido = validarPlano(semProprios);
+  // Recusa de task que não é conferida nunca chega a `proprios`: só `t.id` de task conferida a recolhe, então ela não trava as outras.
+  const dona = valido.ok ? null : (/^task ([^:]+):/.exec(valido.erro)?.[1] ?? null);
+  const doPlano = valido.ok ? null : { task: dona, campo: 'plano', codigo: 'plano_invalido', motivo: valido.erro };
+  if (doPlano !== null && doPlano.task === null) problemas.push(doPlano); // a da task entra com os problemas dela, no laço
   for (const t of conferidas) {
     const esc = escopo(raiz, escopoDaTask(plano, emendas, t.id));
     // Entrada que não existe na raiz (pasta que a task ainda vai criar) casa exato OU por prefixo `entrada/`: o gate roda na worktree, onde ela já existe.
     const dentro = (a) => dentroDoEscopo(esc, a);
     const proprios = [
-      ...(t.mutacoes !== undefined ? problemasDeMutacoes(raiz, t, dentro) : []),
+      ...(doPlano !== null && doPlano.task === t.id ? [doPlano] : []),
+      ...(t.mutacoes !== undefined ? problemasDeMutacoes(raiz, t, dentro, { cfg }) : []),
       ...(t.teste_afetado !== undefined ? problemasDeTesteAfetado(raiz, t) : []),
     ];
     problemas.push(...proprios);
-    porTask[t.id] = [...proprios, ...daConfig];
+    porTask[t.id] = [...proprios, ...(doPlano !== null && doPlano.task === null ? [doPlano] : []), ...daConfig];
   }
   return { ok: problemas.length === 0, problemas, porTask };
 }

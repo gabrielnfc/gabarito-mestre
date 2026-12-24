@@ -1,0 +1,58 @@
+[
+ {
+  "nome": "T47a_sem_marca_do_processo",
+  "de": "  if (recargaDaVersao === v.instalada) return;\n",
+  "para": "\n",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47b_marca_por_id_da_conversa",
+  "de": "  if (recargaDaVersao === v.instalada) return;\n",
+  "para": "  if (recargaDaVersao === `${v.instalada}:${await sessaoDoMod($)}`) return;\n",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47c_marca_nao_gravada_antes_do_reload",
+  "de": "  recargaDaVersao = v.instalada;\n",
+  "para": "\n",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47d_grava_nota_no_diario",
+  "de": "  await avisar($, `gabarito: plugin recarregado (",
+  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'plugin recarregado' } });\n  await avisar($, `gabarito: plugin recarregado (",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47g_sem_releitura_da_versao",
+  "de": " || depois === null || depois.instalada !== v.instalada)",
+  "para": ")",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47e_sem_dono_recarrega",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "para": "if (!agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47f_sem_nao_agendado_recarrega",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "para": "if (dono && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

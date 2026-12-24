@@ -38,6 +38,7 @@ import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
 import { estadoDe, ordenar, proximaAcao, TIPOS_DE_TASK } from '../dist/loop.js';
 import { decisoesDaSombra, entregueDe, etapasDasAnteriores, fechamentoDasAnteriores, projetarPainel, renderPainel, ritmoDasAnteriores, umaLinhaDe } from '../dist/painel.js';
 import { handbacksDoDiario, validarPacote, validarStdinAgentes, usoDoTranscript } from '../dist/painel-equipe.js';
+import { autorDaPausa, existePausar, lerPausa, raizesDePausa, raizPorFs } from '../dist/guarda.js';
 import { fusoValido } from '../dist/painel-hora.js';
 import { paraTexto } from '../dist/painel-texto.js';
 import { lerX } from '../dist/pouso.js';
@@ -764,6 +765,24 @@ function semPlanoNaApresentacao(comPlano, semPlano, entrada) {
 }
 
 /**
+ * GM-32 T18 (REQ-GRD-3): o que `.harness/PAUSAR` diz, com as MESMAS funções da guarda (`raizesDePausa`, `existePausar`, `lerPausa`, `autorDaPausa`): o que o painel chama de pausa do
+ * orquestrador é o que a guarda deixa a Sombra rodar. Chamada só com `pausado(c)` verdadeiro (o arquivo existe em alguma raiz). `autor` `orquestrador` só se TODA pausa existente é dele
+ * e nenhum ponteiro de worktree ficou ilegível; o resto é do dono. Motivo e `em` são os da pausa que decide: a do dono, se há alguma; senão a primeira. Nunca lança (o que não se lê é do dono).
+ */
+export function pausaDoPainel(c) {
+  const dono = { autor: 'dono', motivo: null, em: null };
+  try {
+    const { raizes, ilegivel } = raizesDePausa(raizPorFs(c.raiz), raizPorFs(c.cwd));
+    const lidas = raizes.filter(existePausar).map(lerPausa);
+    if (ilegivel || lidas.length === 0) return dono;
+    const decide = lidas.find((x) => x.autor === 'dono') ?? lidas[0];
+    return { autor: autorDaPausa({ raizes, ilegivel }) ?? 'dono', motivo: decide.motivo, em: decide.em };
+  } catch {
+    return dono;
+  }
+}
+
+/**
  * Monta o estado do painel. `opts`: `agentes` (objeto do stdin; ausente = sem `--agentes`, equipe só do diário), `pacote`, `entrega`, `agoraMs`
  * (um só `Date.now()` por execução), `env` (padrão `process.env`), `fuso`, `diario` (deps de `lerDiarioEstavel`), `preparar` (troca `prepararLeitura`, para contar chamadas), `donas` (troca `situacoesDasDonas`, a leitura da dona de cada task em voo) `projetar` (troca `projetarPainel`, para ler a entrada) e `projetoDeps` (troca o `git worktree list` da visão de projeto). Nunca lança: `{ok:true, estado, avisos}`
  * ou `{ok:false, erro, mensagem}`.
@@ -916,12 +935,14 @@ export function estadoDoPainel(cwd, opts = {}) {
     const medicaoPouso = raiz === null || sessaoPouso === null ? undefined : medicaoDoPainel(raiz, sessaoPouso, x.x, eventos, agoraMs);
     const baseAlta = raiz === null || sessaoPouso === null ? null : baseAltaDoPainel(raiz, sessaoPouso, x.x, agoraMs);
     // GM-31 T11 (REQ-FIL-1): a fila do orquestrador é a MESMA conta do `proxima` e do Stop (`filaDaRaiz`, que só lê). Falhou ⇒ aviso e painel sem a linha, nunca "fila vazia".
-    const configLote = configDoLote(origin, config);
+    // GM-32 T44 (REQ-DNO-1): a sessão que o painel conhece (`--sessao`, senão o `session_id` do mod) vai à fila (`c.sessaoDoContexto`, a leitura de `fila listar`) e ao lote do dono (`configLote.sessao`):
+    // o item da dona ilegível não aparece para a própria dona e aparece para outra sessão e para o painel que não conhece a sua (`null`). O painel não lê o ambiente.
+    const configLote = { ...configDoLote(origin, config), sessao: sessaoPouso };
     let fila;
     if (c !== null && eventos !== null) {
       try {
         const vivos = agentes === null ? 0 : agentes.filter((a) => a.status === 'desconhecido' || STATUS_VIVO.has(a.status)).length;
-        fila = filaDaRaiz({ c, plano: descartado ? planoDoDiario : plano, eventos, cfgLote: configLote, vivos }).itens;
+        fila = filaDaRaiz({ c: { ...c, sessaoDoContexto: sessaoPouso ?? undefined }, plano: descartado ? planoDoDiario : plano, eventos, cfgLote: configLote, vivos }).itens;
       } catch (e) {
         avisos.push(`fila do orquestrador não lida: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`);
       }
@@ -943,6 +964,7 @@ export function estadoDoPainel(cwd, opts = {}) {
     const entrada = {
       decisaoEntrega,
       pausado: c === null ? false : pausado(c),
+      ...(c !== null && pausado(c) ? { pausa: pausaDoPainel(c) } : {}), // GM-32 T18 (REQ-GRD-3): quem pausou, o motivo e desde quando
       contexto: { percent: numero(sessao.percent), tokens: numero(sessao.tokens), window: numero(sessao.window) },
       limites: { h5: numero(sessao.h5), d7: numero(sessao.d7) },
       x: x.x,

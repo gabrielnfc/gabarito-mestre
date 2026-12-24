@@ -30,6 +30,8 @@ const AUTOMATICOS: ReadonlySet<string> = new Set([
   'operacao.falhou', 'sombra.falhou', 'subagent.contexto',
   // GM-27 T4: a medição de cada mutação sai do gate e do `mutar`, sem ninguém escrever à mão.
   'mutacao.medida',
+  // GM-32 T20: o aviso da sessão e a limpeza confirmada saem do mod, sem ninguém escrever à mão
+  'aviso.sessao', 'sessao.limpa',
 ]);
 
 /** GM-31 T1: os tipos de fila e vaga cujo registro diz `orquestrador`. */
@@ -37,6 +39,8 @@ const ORQUESTRADOR_GM31: ReadonlySet<string> = new Set([
   'duvida.aberta', 'fila.resolvida', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
   // GM-27 T4 (REQ-GRD-3): a pausa do orquestrador é tipo novo (o `loop.pausa` segue do dono); a dona assumida, a espera, as mutações e o recurso limpo saem do CLI do orquestrador
   'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'recurso.limpo',
+  // GM-32 T20: a pergunta ao dono e o recibo saem do CLI do orquestrador
+  'pergunta.dono', 'recibo.gravado',
 ]);
 
 /** Tabela fechada de origem; `dono.mensagem` e tipo fora dela ⇒ `null` (não aparecem). */

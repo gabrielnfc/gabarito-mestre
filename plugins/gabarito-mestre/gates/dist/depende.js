@@ -11,7 +11,8 @@
  */
 import { projetarEmendas, rotuloDaAncora } from './emenda.js';
 import { ehRespostaDeAdiamento, formaInvalida, ID_PERGUNTA_RE, TIPOS_EVENTO } from './formas.js';
-import { filaDe } from './fila.js';
+import { donaIlegivelDa, filaDe } from './fila.js';
+                                              
 import { AGORA_NAO_TETO } from './pouso.js';
 import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK } from './loop.js';
 import { cmp } from './diario-puro.js';
@@ -57,6 +58,20 @@ const itemTeto = (id        , freio         )              => {
 const itemEmenda = (seq        )              => item(`decidir a emenda ${seq}`, [
   { rotulo: 'aprovar', comando: `/gabarito-mestre:emenda aprovar ${seq}` }, { rotulo: 'rejeitar', comando: `/gabarito-mestre:emenda rejeitar ${seq}` },
 ]);
+
+/** A forma de um id de sessão que vai ao `claude --resume <id>` (a mesma do item da fila, `SESSAO_DA_DONA_RE`). */
+const SESSAO_DA_DONA = /^[A-Za-z0-9._-]{1,128}$/;
+/**
+ * GM-32 T44 (REQ-DNO-1; r1 MAJOR): a dona ilegível de `task` no lote e no painel, com os campos do item da fila (`itensDeDonaIlegivel`): o texto é o mesmo, a opção 1 (recomendada, voltar à sessão com
+ * `claude --resume <id>`, a sessão e a idade da dona, que é o `desde` do item) é instrução (`comando: null`) e a opção 2 é o botão `liberar`, só para id de task seguro (como o do teto). A ordem é a da fila.
+ */
+const itemDonaIlegivel = (d              )              => {
+  const valida = SESSAO_DA_DONA.test(d.sessao);
+  const idade = typeof d.desde === 'string' && d.desde !== '' ? ` (última atividade dela em ${d.desde})` : '';
+  const voltar       = { rotulo: valida ? `voltar à sessão ${d.sessao}${idade}: claude --resume ${d.sessao} (recomendado)` : `voltar à sessão que a iniciou${idade}: claude --resume, com o id dela (recomendado)`, comando: null };
+  return item(`${d.task}: não dá para ler se a sessão que a iniciou ainda existe`,
+    [voltar, ...(TASK_SEGURA.test(d.task) ? [{ rotulo: `liberar a ${d.task}`, comando: `/gabarito-mestre:liberar ${d.task}` }] : [])]);
+};
 
 const copia = (i             )              => ({ nivel: i.nivel, motivo: i.motivo, acoes: (Array.isArray(i.acoes) ? i.acoes : []).map((a) => ({ ...a })) });
 
@@ -384,6 +399,10 @@ export function loteDoDono(plano              , eventos          , cfg          
     ? filaDe((plano ?? { entrega: '', tasks: [] })         , evs, { liberaTeto: c.liberaTeto === true, julgaEmendas: true, vivos: 0, sessao: null })
       .filter((i) => i.tipo === 'emenda' && i.responsavel === 'dono').map((i) => itemEmenda(Number(i.id.slice(i.id.indexOf(':') + 1))))
     : projetarEmendas(evs).abertas.map((p) => itemEmenda(p.seq));
+  // GM-32 T44 (REQ-DNO-1): a dona ilegível de uma task em voo, a regra do item da fila (`donaIlegivelDa`) e a sessão de quem olha (`cfg.sessao`: ausente = não pergunta; `null` = não se conhece, mostra;
+  // a sessão da dona não o vê). Só o painel passa a sessão; o `proxima` já traz o item na fila.
+  const sessaoDoLote = c.sessao === undefined ? undefined : typeof c.sessao === 'string' ? c.sessao : null;
+  const donasIlegiveis = sessaoDoLote === undefined ? [] : tasks.flatMap((id) => { const d = donaIlegivelDa(evs, id, sessaoDoLote); return d === null ? [] : [itemDonaIlegivel(d)]; });
   // GM-15 T34 (backlog T26 MINOR-1, REQ-EME-3 B; review r1 MAJOR-3 e r2 MAJOR-1): a redação da Sombra (`emenda.proposta` com `origem: sombra`) REJEITADA (por quem não é o dono) vai
   // ao dono; a Sombra não repropõe na âncora. Fonte: emenda de âncora de REQ-EME-3 B ("proposta com origem sombra rejeitada vai ao dono"), D-G10 ("não há 3ª proposta do orquestrador"),
   // emenda 15 r.10 e emenda 16 r.15. O item é do DONO e SÓ sai por decisão dele ou pelo fim da entrega: (a) ele mesmo rejeitou (`emenda.rejeitada` origem dono) ou (c) a entrega foi
@@ -396,7 +415,7 @@ export function loteDoDono(plano              , eventos          , cfg          
     .map((p) => item(`decidir a redação da Sombra rejeitada (emenda ${p.seq}, ${rotuloDaAncora(p)}): a Sombra não repropõe nessa âncora`));
   const versao = evs.some((e) => !CONHECIDOS.has(e.tipo)) ? [item(motivoPluginAtras(typeof c.versaoPlugin === 'string' ? c.versaoPlugin : undefined), [{ rotulo: 'atualizar', comando: '/plugin' }])] : [];
   const main = lembreteDaVirada(tasks.length, evs, c);
-  return [...teto, ...emendas, ...redacoes, ...versao, ...main];
+  return [...teto, ...emendas, ...donasIlegiveis, ...redacoes, ...versao, ...main];
 }
 
 /**

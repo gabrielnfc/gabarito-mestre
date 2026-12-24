@@ -1,0 +1,450 @@
+[
+ {
+  "nome": "T15a_pula_o_basal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const r = await rodarTeste(`${m.nome} sem mutação`, m.teste, cwd);",
+  "para": "const r = { rc: 0, ms: 0, out: '' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-basal-vermelho-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15b_basal_vermelho_vira_morta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "basal: { rc: b.rc, ms: b.ms }, rodar: rodarTeste,\n",
+  "para": "basal: { rc: 0, ms: 0 }, rodar: rodarTeste,\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-basal-vermelho-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15c_muta_na_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "wt: esp, m, basal",
+  "para": "wt: join(c.raiz, '.harness', 'worktrees', task), m, basal",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-workflow-sem-tocar-a-worktree test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15d_aceita_troca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const trocadas = atual.filter((a) => nova.some((n) => n?.nome === a?.nome && estavel(n) !== estavel(a))).map((a) => a?.nome);",
+  "para": "const trocadas = [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-trocar-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15e_aceita_outra_task",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "await conferirOutraTask(deps, c.raiz, task);",
+  "para": "/* sem conferir a worktree */",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-de-outra-task-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15f_pula_o_restauro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "restaurar: rr.recurso === undefined ? undefined :",
+  "para": "restaurar: true ? undefined :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-restaura-o-recurso test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15g_grava_sem_resolver_o_link",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const destino = resolverCaminho(Falha, raizReal, noEscopo ? wt : c.raiz, norm);",
+  "para": "const destino = join(noEscopo ? wt : c.raiz, norm);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-link-para-fora-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15h_nao_grava_o_evento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "evento = deps.gravar(c, plano, 'mutacoes.gravadas', dados, antes);",
+  "para": "evento = { tipo: 'mutacoes.gravadas', ...dados };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-grava-evento test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15i_mutar_banco_sem_restauro_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "conferirLista(deps, c.raiz, t, escopoDe(plano, eventos, c.raiz, task), cfg, itens, 'aplicado');",
+  "para": "/* sem conferir */",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-banco-sem-restauro-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15j_mutacoes_banco_sem_restauro_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "conferirLista(deps, c.raiz, t, escopoDe(plano, eventos, c.raiz, task), cfg, nova, 'gravado');",
+  "para": "/* sem conferir */",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-banco-sem-restauro-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15k_espelho_no_head_da_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "['worktree', 'add', '--detach', esp, sha]",
+  "para": "['worktree', 'add', '--detach', esp, 'HEAD']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-espelho-no-sha-da-conclusao test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15l_sem_copiar_o_ambiente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (existsSync(wt)) await copiarAmbiente(deps, wt, esp);",
+  "para": "/* sem ambiente */",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-com-node-modules-da-worktree test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15m_link_vira_copia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "? [['-cRp'], ['-Rp']] : [['-a', '--reflink=auto'], ['-a']];",
+  "para": "? [['-cRLp'], ['-RLp']] : [['-a', '-L', '--reflink=auto'], ['-a', '-L']];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-link-relativo-ve-a-mutacao test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15n_aceita_link_absoluto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (link !== null) throw new Falha('espelho_compartilhado'",
+  "para": "if (false) throw new Falha('espelho_compartilhado'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-link-absoluto-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15o_imprime_o_ignorado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const dst = join(esp, rel);",
+  "para": "const dst = join(esp, rel); process.stdout.write(`${rel}\\n`);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-nao-imprime-ignorado test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15p_saida_do_basal_vazia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "writeFileSync(log, r.out ?? '', { mode: 0o600 });",
+  "para": "writeFileSync(log, '', { mode: 0o600 });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-basal-vermelho-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15q_saida_do_basal_aberta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "{ mode: 0o600 }",
+  "para": "{ mode: 0o644 }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-basal-vermelho-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15r_so_basal_vermelho_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const ruim = resultados.find((r) => r.resultado !== 'morta');",
+  "para": "const ruim = resultados.find((r) => r.resultado === 'basal_vermelho');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-viva-sai-com-rc-1 test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15s_so_a_primeira_decide",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const ruim = resultados.find((r) => r.resultado !== 'morta');",
+  "para": "const ruim = resultados.slice(0, 1).find((r) => r.resultado !== 'morta');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-uma-viva-entre-mortas-sai-viva test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15t_tempo_zero_vira_morta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "basal: { rc: b.rc, ms: b.ms }, rodar: rodarTeste,\n",
+  "para": "basal: { rc: b.rc, ms: b.ms }, rodar: rodarTeste, minMs: 0,\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-tempo-zero-nao-prova test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15u_espelho_fica_quando_lanca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const aviso = await descartar(deps, c.raiz, tmp);",
+  "para": "const aviso = erro === undefined ? await descartar(deps, c.raiz, tmp) : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-descarta-quando-lanca test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15v_sem_conclusao_segue",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (typeof sha !== 'string' || !SHA_COMMIT_RE.test(sha)) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-sem-conclusao-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15w_concluida_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const FECHADAS = ['concluida', 'em_revisao', 'aprovada', 'integrada'];",
+  "para": "const FECHADAS = ['em_revisao', 'aprovada', 'integrada'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-concluida-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15w_em_revisao_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const FECHADAS = ['concluida', 'em_revisao', 'aprovada', 'integrada'];",
+  "para": "const FECHADAS = ['concluida', 'aprovada', 'integrada'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-em_revisao-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15w_aprovada_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const FECHADAS = ['concluida', 'em_revisao', 'aprovada', 'integrada'];",
+  "para": "const FECHADAS = ['concluida', 'em_revisao', 'integrada'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-aprovada-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15w_integrada_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const FECHADAS = ['concluida', 'em_revisao', 'aprovada', 'integrada'];",
+  "para": "const FECHADAS = ['concluida', 'em_revisao', 'aprovada'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-integrada-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15x_aberta_tambem_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const FECHADAS = ['concluida', 'em_revisao', 'aprovada', 'integrada'];",
+  "para": "const FECHADAS = ['concluida', 'em_revisao', 'aprovada', 'integrada', 'pendente', 'implementando', 'corrigindo'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-estados-abertos-passam test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15y_ordem_das_chaves_e_troca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "estavel(n) !== estavel(a)",
+  "para": "JSON.stringify(n) !== JSON.stringify(a)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-mesmo-conteudo-nao-conta test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z_acrescentadas_e_o_total",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "Math.max(0, total - (ultimo?.dados?.total ?? 0))",
+  "para": "total",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-acrescenta test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aa_repetir_grava_outro_evento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (ultimo !== undefined && ultimo.dados.sha256 === hash) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-acrescenta test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ab_igual_pelo_total_e_nao_pelo_sha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "ultimo.dados.sha256 === hash) return",
+  "para": "ultimo.dados.total === total) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-evento-com-sha-diferente-grava test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ac_sem_evento_anterior_conta_zero",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "(ultimo?.dados?.total ?? 0)",
+  "para": "(ultimo?.dados?.total ?? total)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-evento-perdido-sem-evento-anterior test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ad_remover_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const removidas = atual.filter((a) => !nova.some((n) => n?.nome === a?.nome)).map((a) => a?.nome);",
+  "para": "const removidas = [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-remover-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ae_grava_sempre_na_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "resolverCaminho(Falha, raizReal, noEscopo ? wt : c.raiz, norm)",
+  "para": "resolverCaminho(Falha, raizReal, wt, norm)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-fora-do-escopo-grava-na-raiz test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15af_sem_worktree_segue",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (noEscopo && !existsSync(wt)) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-worktree-ausente-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ag_sem_campo_segue",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (t.mutacoes === undefined) throw new Falha('sem_campo_mutacoes'",
+  "para": "if (false) throw new Falha('sem_campo_mutacoes'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-sem-campo-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ah_nome_repetido_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (repetido !== undefined) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-formato-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ai_releitura_sem_fechada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const antes = (_candidato, lidos) => {\n    fechada(lidos);",
+  "para": "const antes = (_candidato, lidos) => {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura-task-fechou test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aj_releitura_sem_diario",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (agora?.dados?.sha256 !== ultimo?.dados?.sha256 || agora?.dados?.total !== ultimo?.dados?.total) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura-outra-gravacao-entrou test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ak_releitura_sem_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (lido !== hash) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura-arquivo-mudou test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15al_evento_sem_aviso_de_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "{ ...e.extra, arquivo_mudou: true }",
+  "para": "{ ...e.extra }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-repete-e-grava-evento-perdido test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15am_mortas_conta_as_erradas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "resultados.filter((r) => r.resultado === 'morta').length",
+  "para": "resultados.filter((r) => r.resultado !== 'morta').length",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-morta-pelo-cli test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15an_sem_sha_na_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "const base = { task, sha, resultados,",
+  "para": "const base = { task, resultados,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-morta-pelo-cli test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ao_sem_rc_na_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "...(a.rc === undefined ? {} : { rc: a.rc }), ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-morta-pelo-cli test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ap_nome_inexistente_segue",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (item === undefined) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-propria-do-revisor test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aq_uso_nao_confere",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (pos.length !== (comArquivo ? 1 : 2)) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-uso test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ar_config_torta_vira_vazia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "catch { throw new Falha('config_ilegivel', 'harness.config.json não é JSON; nada foi gravado'); }",
+  "para": "catch { return {}; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=config test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15as_config_ausente_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (existe.rc !== 0) return {};",
+  "para": "if (existe.rc !== 0) throw new Falha('config_ilegivel', 'x');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-config-ausente-nao-e-ilegivel test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15at_link_dentro_da_raiz_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (!dentroDe(raizReal, real)) throw new Falha('caminho_fora_da_raiz', `o caminho ${rel} passa por um link simbólico",
+  "para": "if (true) throw new Falha('caminho_fora_da_raiz', `o caminho ${rel} passa por um link simbólico",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-link-para-fora-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15au_restauro_falho_apaga_a_marca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (!a.restauro.ok) throw new Falha('restauro_falhou'",
+  "para": "if (!a.restauro.ok && retirarMarca(marca.arq, marca.impressao) !== undefined) throw new Falha('restauro_falhou'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-restauro-que-falha-mantem-a-marca test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15av_basal_antes_da_marca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "    let marca;\n    if (rr.recurso !== undefined) {",
+  "para": "    let marca;\n    await basalDe(m, cwd);\n    if (rr.recurso !== undefined) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-recurso-em-uso-nao-roda-o-basal test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aw_basal_vermelho_deixa_a_marca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (marca !== undefined && b.rc !== 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-basal-vermelho-com-recurso-tira-a-marca test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ax_link_relativo_escapa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (dentroDe(esp, queda)) continue;",
+  "para": "if (!isAbsolute(alvo)) continue;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-link-relativo-para-a-worktree-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ay_cwd_fora_do_espelho_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "if (!dentroDe(esp, cwd)) throw new Falha('mutacoes_invalidas', `mutação ${m.nome}: cwd fora",
+  "para": "if (false) throw new Falha('mutacoes_invalidas', `mutação ${m.nome}: cwd fora",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-cwd-fora-do-espelho-recusa test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15az_tmp_gabarito_vai_ao_espelho",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "p !== '' && p !== '.tmp-gabarito/'",
+  "para": "p !== '' && p !== 'x/'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-com-node-modules-da-worktree test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ba_releitura_nao_confere_os_itens",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+  "de": "|| nova.some((n) => !noArquivo.some((a) => estavel(a) === estavel(n)))",
+  "para": "|| false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura-item-sobrescrito-por-outra-chamada test/loop-mutacoes.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

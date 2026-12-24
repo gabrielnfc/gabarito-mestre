@@ -4,7 +4,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
   "de": "if (situacao === 'viva') return 'dono_vivo';",
   "para": "if (situacao === 'viva' && false) return 'dono_vivo';",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona\" test/costura-camadas.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona-viva\" test/costura-camadas.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -98,9 +98,9 @@
  {
   "nome": "T19d1_esperar_deixa_de_ser_modulo_vazio",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
-  "de": "return vazio(deps, 'esperar');",
-  "para": "return {};",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"modulos-da-2-8-0-preenchidos\" test/costura-camadas.test.mjs",
+  "de": "export async function esperar(deps, pos, flags) {\n  const { Falha } = deps;",
+  "para": "export async function esperar(deps, pos, flags) {\n  const { Falha } = deps;\n  throw new Falha('nao_implementado', 'ainda nao', {}, 1);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"nenhum-modulo-vazio\" test/costura-camadas.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -108,7 +108,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
   "de": "export async function recurso(deps, pos, _flags) {",
   "para": "export async function recurso(deps, pos, _flags) {\n  throw new deps.Falha('nao_implementado', 'ainda nao', {}, 1);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"modulos-da-2-8-0-preenchidos\" test/costura-camadas.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"nenhum-modulo-vazio\" test/costura-camadas.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -144,17 +144,17 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T19f4_readme_manda_rodar_o_mutar",
+  "nome": "T19f4_readme_cita_o_mutacoes_sem_o_arquivo",
   "arquivo": "README.md",
-  "de": "Detalhe e limites: `CHANGELOG.md` [2.8.0].",
-  "para": "Rode `node scripts/loop.mjs mutar T1` para mutar.",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-0\" test/skills-shell.test.mjs",
+  "de": "`loop.mjs mutacoes <task> --de <arquivo>`",
+  "para": "`loop.mjs mutacoes <task>`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-diz-onde-aparece\" test/skills-shell.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T19g1_versao_volta_a_2_7_2",
   "arquivo": "plugins/gabarito-mestre/gates/package.json",
-  "de": "\"version\": \"2.8.0\"",
+  "de": "\"version\": \"2.8.1\"",
   "para": "\"version\": \"2.7.2\"",
   "teste": "node --experimental-strip-types --test test/package.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -170,8 +170,8 @@
  {
   "nome": "T19g2_plugin_json_em_outra_versao",
   "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
-  "de": "\"version\": \"2.8.0\"",
-  "para": "\"version\": \"2.8.1\"",
+  "de": "\"version\": \"2.8.1\"",
+  "para": "\"version\": \"2.8.0\"",
   "teste": "node --experimental-strip-types --test test/package.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }

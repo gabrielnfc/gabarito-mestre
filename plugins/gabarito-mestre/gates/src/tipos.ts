@@ -96,7 +96,12 @@ export type TipoEvento =
   | 'pausa.declarada'
   | 'mutacoes.gravadas'
   | 'mutacao.medida'
-  | 'recurso.limpo';
+  | 'recurso.limpo'
+  // GM-32 T20 (REQ-GRD-2, REQ-REG-5, REQ-REL-1, REQ-CTX-1): a pergunta ao dono, o recibo gravado, o aviso da sessão e a limpeza confirmada pelo mod
+  | 'pergunta.dono'
+  | 'recibo.gravado'
+  | 'aviso.sessao'
+  | 'sessao.limpa';
 export type Fonte = 'origin' | 'local';
 export type AmbienteDecl = {
   hosts?: string[];
@@ -187,6 +192,8 @@ export type Sinais = {
   x: number;
   pausado: boolean;
   vivos: number;
+  /** GM-32 T41 (REQ-POU-1): a conta de agentes vivos só do pouso (`vivosParaPouso`, sem o `waiting` que já entregou). Lida só nas duas esperas do bloco de pouso do núcleo; ausente ⇒ vale `vivos`. */
+  vivosPouso?: number;
   tokens: number | null;
   tetoTokens: number | null;
   podePousar: boolean;
@@ -313,7 +320,11 @@ export type EntradaPainel = {
 /** Botão do painel: `comando` null quando a ação é uma instrução ao dono, sem comando que a execute. (Não confundir com `AcaoFerramenta`.) */
 export type Acao = { rotulo: string; comando: string | null };
 /** GM-15 T13 (REQ-AUT-1): o que o lote do dono lê da config (Sombra de origin/HEAD; entrega de `lerConfigEntrega`). */
-export type ConfigLote = { liberaTeto: boolean; julgaEmendas: boolean; autonomiaEntrega: boolean; base: string; versaoPlugin?: string };
+/**
+ * GM-32 T44 (REQ-DNO-1): `sessao` = a conversa de quem olha o lote. `undefined` (o `proxima`, que já tem o item na fila) = o lote não soma o item da dona ilegível; `null` = o painel
+ * sem sessão conhecida: mostra; uma sessão = mostra, menos para a própria dona (o `liberar` que o item oferece poria 2 implementadores na mesma worktree).
+ */
+export type ConfigLote = { liberaTeto: boolean; julgaEmendas: boolean; autonomiaEntrega: boolean; base: string; versaoPlugin?: string; sessao?: string | null };
 export type ItemDepende = { nivel: 'parar' | 'dono'; motivo: string; acoes: Acao[] };
 export type GlifoTask = '✓' | '●' | '◐' | '○' | '✗';
 export type TaskPainel = { id: string; titulo?: string; estado: EstadoTask; glifo: GlifoTask; nome?: string; papel?: Papel; modelo?: string; desdeS?: number; deps: string[] };

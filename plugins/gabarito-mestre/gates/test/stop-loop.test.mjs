@@ -3289,3 +3289,40 @@ test('stop-um-ps: com task em voo o Stop roda 1 ps só, qualquer que seja o núm
   stop(raiz, {}, { env: { PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(readFileSync(log, 'utf8').split('\n').filter(Boolean).length, 1);
 });
+
+// ── GM-32 T39 (REQ-DNO-1, backlog 407): a dona sem processo legível no aviso do Stop ──────────────────────────────────────────────────────────
+test('stop-dona-sem-processo-cita-a-sessao-e-o-liberar (T39o): o aviso manda `claude --resume <id da dona>` e, para a sessão que acabou, o /liberar do dono; só avisa, nunca bloqueia, nunca grava loop.parar', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('SX'))]);
+  const antes = linhasDoDiario(raiz).length;
+  // 8 Stops da sessão S1 (mais que o limite de sem_progresso): sempre aviso, sem block, sem loop.parar
+  for (let i = 0; i < 8; i++) {
+    const r = stop(raiz);
+    avisa(r, /a dona dela é outra sessão viva/);
+    assert.match(r.json.systemMessage, /T1: a dona não tem processo legível: volte à sessão dela com `claude --resume SX`/);
+    assert.match(r.json.systemMessage, /se ela acabou e há certeza, o dono digita `\/gabarito-mestre:liberar T1` num terminal/);
+  }
+  assert.equal(linhasDoDiario(raiz).length, antes, 'o Stop não gravou nada no diário');
+  assert.deepEqual(linhasDoDiario(raiz).filter((e) => e.tipo === 'loop.parar'), []);
+});
+
+test('stop-dona-com-processo-gravado-nao-cita-o-liberar: a dona com pid gravado e a tabela que não se lê segue com o aviso de antes, sem --resume nem liberar', () => {
+  const raiz = repo();
+  plano(raiz);
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('SX', { pid: process.pid, inicio: 'Mon Jan  1 00:00:00 2024' }))]);
+  const r = stop(raiz);
+  avisa(r, /a dona dela é outra sessão viva/);
+  assert.doesNotMatch(r.json.systemMessage, /--resume|liberar/);
+});
+
+test('stop-dona-sem-processo-com-sessao-fora-da-forma: o id que não tem a forma de sessão nunca entra no comando', () => {
+  const raiz = repo();
+  plano(raiz);
+  // o diário real recusa o id torto; o Stop lê o arquivo como está, então a prova é por arquivo montado à mão
+  diario(raiz, 'A', [INICIA('A', 1, 'T1', DONA('x y'))]);
+  const r = stop(raiz);
+  avisa(r, /a dona dela é outra sessão viva/);
+  assert.doesNotMatch(r.json.systemMessage, /--resume x|claude --resume/);
+  assert.match(r.json.systemMessage, /volte à sessão dela \(o id dela não tem a forma de uma sessão\)/);
+});

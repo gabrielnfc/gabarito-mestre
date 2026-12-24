@@ -1,0 +1,290 @@
+[
+ {
+  "nome": "T17a_sem_teto_de_4h",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (alvo - agoraMs > ESPERA_MAX_MS) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-acima-de-4h-recusa test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17b_conta_so_a_da_entrega_sem_somar_tasks",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "e.dados?.motivo === motivo && formaInvalida(e.tipo, e.dados) === null);",
+  "para": "e.dados?.motivo === motivo && e.dados?.task === undefined && formaInvalida(e.tipo, e.dados) === null);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=renovacao-soma-por-motivo test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17c_espera_vencida_cala_o_stop",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "dl.mod.esperasVigentes(eventos, agoraISO).some((e) => e.task === undefined)",
+  "para": "dl.mod.esperasVigentes(eventos, '2000-01-01T00:00:00.000Z').some((e) => e.task === undefined)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-vence-e-volta-a-cobrar test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17d_conta_por_ref",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "const conta = contaDaDeclaracao(Falha, c, eventos, motivo, decisao);",
+  "para": "const conta = contaDaDeclaracao(Falha, c, eventos.filter((e) => e.tipo !== 'espera.declarada' || e.dados?.ref === ref), motivo, decisao);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=trocar-o-ref-nao-renova test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17e_encerrar_zera_a_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "const declaracoes = declaracoesDoMotivo(ord.eventos, motivo);",
+  "para": "const declaracoes = declaracoesDoMotivo(ord.eventos.slice(ord.eventos.findLastIndex((e) => e.tipo === 'espera.encerrada' && e.dados?.motivo === motivo) + 1), motivo);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-e-declarar-conta test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17f_espera_de_task_cala_o_stop",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "dl.mod.esperasVigentes(eventos, agoraISO).some((e) => e.task === undefined)",
+  "para": "dl.mod.esperasVigentes(eventos, agoraISO).some(() => true)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-de-uma-task-nao-cala-as-outras test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17g_decisao_reutilizada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (declaracoes.some((e) => e.dados.decisao === decisao)) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-usada-recusa test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17h_grava_renovacao_3",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "return { renovacao: RENOVACOES_MAX, decisao };",
+  "para": "return { renovacao: RENOVACOES_MAX + 1, decisao };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-libera-uma test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17i_prazo_no_passado_aceito",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (alvo - agoraMs < FOLGA_MS) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prazo-no-passado-recusa test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17j_task_fora_de_voo_aceita",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (!EM_VOO.includes(r.estado)) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=task-so-em-voo test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17k_conta_pelo_campo_renovacao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "const n = declaracoes.length;",
+  "para": "const n = declaracoes.reduce((m, e) => Math.max(m, e.dados.renovacao + 1), 0);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-libera-uma test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17l_recusa_sem_o_comando_da_sombra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "{ motivo, declaracoes, comando });",
+  "para": "{ motivo, declaracoes });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=terceira-renovacao-vai-a-sombra test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17m_pergunta_sem_a_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "já foi declarada ${declaracoes} vezes nesta entrega (a regra",
+  "para": "já foi declarada várias vezes nesta entrega (a regra",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=terceira-renovacao-vai-a-sombra test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17n_decisao_de_outra_pergunta_serve",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (decisao !== esperado) throw invalida(",
+  "para": "if (false) throw invalida(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-que-nao-vale test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17o_fora_da_regra_libera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (d.fora_da_regra === true) throw invalida(",
+  "para": "if (false) throw invalida(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-que-nao-vale test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17p_decisao_sem_consulta_basta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (!consulta) throw invalida(",
+  "para": "if (false) throw invalida(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-sem-consulta-recusa test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17q_decisao_sem_registro_basta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (d === undefined) throw invalida(",
+  "para": "if (false) throw invalida(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-que-nao-vale test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17r_decisao_sem_precisar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (decisao !== undefined) throw recusa(Falha, 'decisao_desnecessaria'",
+  "para": "if (false) throw recusa(Falha, 'decisao_desnecessaria'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=decisao-que-nao-vale test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17s_releitura_ignora_a_renovacao_nova",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (agora.renovacao !== dados.renovacao || agora.decisao !== dados.decisao) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura-conta-mudou test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17t_nao_rele_antes_de_gravar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "const agora = contaDaDeclaracao(Falha, c, lidos, motivo, decisao);",
+  "para": "const agora = { renovacao: dados.renovacao, decisao: dados.decisao };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura- test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17u_encerrar_nao_rele",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "(_candidato, lidos) => { if (!vale(lidos)) throw semEspera(); }",
+  "para": "(_candidato, _lidos) => {}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=releitura-encerrou test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17v_hora_que_passou_fica_no_passado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (d.getTime() <= agoraMs) d.setDate(d.getDate() + 1);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hora-que-ja-passou-e-de-amanha test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17w_progresso_zera_a_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "const declaracoes = declaracoesDoMotivo(ord.eventos, motivo);",
+  "para": "const declaracoes = declaracoesDoMotivo(ord.eventos.slice(ord.eventos.findLastIndex((e) => TIPOS_DE_TASK.includes(e.tipo)) + 1), motivo);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=progresso-nao-zera test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17x_stop_com_espera_ainda_grava_o_contador",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return null;",
+  "para": "if (esperaDaEntrega) { gravarContador(join(raiz, '.harness', 'stop-contador.json'), { entrega, linhas: 0, stops: 0 }); return null; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-5-stops-nao-para test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17y_stop_espera_nao_cala_despachar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return null;",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'despachar') return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-o-stop test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17z_stop_espera_nao_cala_integrar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return null;",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'integrar') return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-o-stop test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17za_stop_espera_nao_cala_resolver",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return null;",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'resolver') return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-o-stop test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17zb_stop_espera_nao_cala_continuar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return null;",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'continuar') return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-continuar-e-assumir test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17zc_stop_espera_nao_cala_assumir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return null;",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'assumir') return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-continuar-e-assumir test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17zd_encerrar_ignora_a_task_da_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "e.motivo === motivo && e.task === task);",
+  "para": "e.motivo === motivo);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-sem-espera-recusa test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17zf_task_fora_do_plano_aceita",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "if (!(plano?.tasks ?? []).some((t) => t.id === task)) throw",
+  "para": "if (false) throw",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=task-so-em-voo test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17zg_esperar_aceita_decisao_no_encerrar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "['motivo', 'ref', 'ate', 'decisao'].find((k) => flags[k] !== undefined)",
+  "para": "['motivo', 'ref', 'ate'].find((k) => flags[k] !== undefined)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=argumentos-da-espera test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "X4_stop_fala_dos_itens_de_antes_do_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "doOrquestrador(i) && abertosDepois.has(i.id));",
+  "para": "doOrquestrador(i));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=stop-depois-do-parar-fala-so-do-item-novo-entre-dois test/stop-fila.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "R1_espera_da_entrega_pula_o_avisoParar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (acao.tipo === 'parar') return avisoParar(",
+  "para": "if (acao.tipo === 'parar' && !esperaDaEntrega) return avisoParar(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-nao-cala-a-parada test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "R1b_espera_da_entrega_cala_a_parada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());",
+  "para": "return esperaDaEntrega ? null : avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-nao-cala-a-parada test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "R3_leitura_que_lanca_cala_o_stop",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "catch { esperaDaEntrega = false; }",
+  "para": "catch { esperaDaEntrega = true; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-ilegivel-nao-cala-o-stop test/loop-espera.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

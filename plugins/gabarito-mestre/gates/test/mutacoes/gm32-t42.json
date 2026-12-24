@@ -1,0 +1,178 @@
+[
+ {
+  "nome": "T42a_lento_ou_erro_vira_conta_nao_consultavel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "x.motivo === 'rc')) throw recusa(deps, 'agentes_sem_resposta'",
+  "para": "false)) throw recusa(deps, 'agentes_sem_resposta'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-agents- test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42a2_toda_leitura_sem_ok_vira_agentes_sem_resposta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "x.motivo === 'rc')) throw recusa(deps, 'agentes_sem_resposta'",
+  "para": "true)) throw recusa(deps, 'agentes_sem_resposta'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=conta-desconhecida-segue test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42b_pedaco_minimo_6",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "const PEDACO_MINIMO = 7;",
+  "para": "const PEDACO_MINIMO = 6;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=auxiliar-fronteira test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42b2_pedaco_minimo_8",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "const PEDACO_MINIMO = 7;",
+  "para": "const PEDACO_MINIMO = 8;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=auxiliar-com-comm-cortado test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42c_aceita_qualquer_prefixo_de_15",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "if (nome[i] === '-' && BASE_RE.test(nome.slice(0, i)) && nome.endsWith(a.slice(0, k))) return true;",
+  "para": "if (nome.endsWith(a.slice(0, k))) return true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=auxiliar-so-o-comeco test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42c2_sem_o_hifen_da_base",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "if (nome[i] === '-' && BASE_RE",
+  "para": "if (BASE_RE",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=auxiliar-so-o-comeco test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42c3_qualquer_base",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "&& BASE_RE.test(nome.slice(0, i)) &&",
+  "para": "&&",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=auxiliar-so-o-comeco test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42c4_base_so_claude",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "const BASE_RE = /^(?:claude|\\d+\\.\\d+\\.\\d+)$/;",
+  "para": "const BASE_RE = /^(?:claude)$/;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=auxiliar-com-comm-cortado test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42d_dono_vivo_nao_oferece_a_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "está viva: espere, sem tocar na task${oferecerEspera(task)}`, { task });",
+  "para": "está viva: espere, sem tocar na task`, { task });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=dono-vivo-oferece test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42d2_espera_com_outro_motivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "declare: \\`esperar --motivo coordenacao --ref",
+  "para": "declare: \\`esperar --motivo recurso --ref",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=dono-vivo-oferece test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42e_claude_ausente_vira_repita",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "? 'ausente' : 'rc'",
+  "para": "? 'rc' : 'rc'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-ausente-do-path test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42e2_stderr_sem_ancora",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "const SPAWN_ENOENT_RE = /^spawn \\S+ ENOENT$/;",
+  "para": "const SPAWN_ENOENT_RE = /ENOENT/;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-ausente-e-dito test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42e3_ausente_sem_conferir_o_rc",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "r.rc === -1 && SPAWN_ENOENT_RE",
+  "para": "SPAWN_ENOENT_RE",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-ausente-e-dito test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42e4_prazo_vira_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "r.rc === -1 && SPAWN_ENOENT_RE.test(String(r.stderr ?? ''))",
+  "para": "r.rc === -1",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-ausente-spawn-real test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42f_assumir_nao_separa_o_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "x.motivo === 'ausente')) throw recusa(deps, 'claude_ausente'",
+  "para": "false)) throw recusa(deps, 'claude_ausente'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-ausente-do-path test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42g_agentes_sem_resposta_manda_registrar_vaga",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "em alguma conta: repita o assumir'",
+  "para": "em alguma conta: rode `vaga registrar` e repita o assumir'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-agents- test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42g2_claude_ausente_manda_repetir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "repetir o assumir não resolve'",
+  "para": "repita o assumir depois'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=claude-ausente-do-path test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42h_skill_sem_a_espera_declarada",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "sem ela, `esperar --motivo coordenacao` ou peça ao dono.",
+  "para": "sem ela, espere a dona ou peça ao dono.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=skill-diz-a-saida-da-recusa test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42h2_skill_sem_as_recusas_novas",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "`conta_nao_consultavel`, `agentes_sem_resposta`, `claude_ausente`): nada grava",
+  "para": "`conta_nao_consultavel`): nada grava",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=skill-diz-a-saida-da-recusa test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42i_anexo_sem_agentes_sem_resposta",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "repita o `assumir` depois, sem `vaga registrar`.",
+  "para": "rode `vaga registrar` e repita.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=skill-diz-a-saida-da-recusa test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42i2_anexo_manda_repetir_o_claude_ausente",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "repetir não resolve.",
+  "para": "repita o `assumir`.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=skill-diz-a-saida-da-recusa test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T42i3_anexo_dono_vivo_sem_o_comando",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "esperar --motivo coordenacao --ref <task> --ate <HH:MM>` (até 4 h;",
+  "para": "esperar` (até 4 h;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=skill-diz-a-saida-da-recusa test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

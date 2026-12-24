@@ -109,7 +109,7 @@ describe('hooks.json — registro dos hooks (T16)', () => {
   });
   test('emenda-user-prompt-expansion-onfailure-block: matcher ancorado, node, timeout 10, onFailure block; liberar intacto', () => {
     const grupos = cfg.UserPromptExpansion;
-    assert.deepEqual(grupos.map((g) => g.matcher), ['^gabarito-mestre:liberar$', '^gabarito-mestre:emenda$', '^gabarito-mestre:aprovar$', '^gabarito-mestre:responder$', '^gabarito-mestre:reabrir-entrega$', '^gabarito-mestre:adiar$', '^gabarito-mestre:cortar$', '^gabarito-mestre:reabrir$', '^gabarito-mestre:encerrar$']);
+    assert.deepEqual(grupos.map((g) => g.matcher), ['^gabarito-mestre:liberar$', '^gabarito-mestre:emenda$', '^gabarito-mestre:aprovar$', '^gabarito-mestre:responder$', '^gabarito-mestre:reabrir-entrega$', '^gabarito-mestre:adiar$', '^gabarito-mestre:cortar$', '^gabarito-mestre:reabrir$', '^gabarito-mestre:encerrar$', '^gabarito-mestre:gabarito$']);
     const g = grupos[1];
     assert.equal(g.hooks.length, 1);
     assert.equal(g.hooks[0].type, 'command');
@@ -159,9 +159,23 @@ describe('hooks.json — registro dos hooks (T16)', () => {
     // `reabrir` não pega `reabrir-entrega` (e vice-versa): cada comando cai em exatamente 1 grupo
     for (const n of COMANDOS_DO_DONO) assert.equal(cfg.UserPromptExpansion.filter((g) => new RegExp(g.matcher).test(`gabarito-mestre:${n}`)).length, 1, n);
   });
+  test('pausa-do-dono-onfailure-block (GM-32 T16): `/gabarito` tem matcher ancorado, node, timeout 10, onFailure block e o script existe', () => {
+    const g = cfg.UserPromptExpansion.filter((x) => x.matcher === '^gabarito-mestre:gabarito$');
+    assert.equal(g.length, 1);
+    assert.equal(g[0].hooks.length, 1);
+    assert.equal(g[0].hooks[0].type, 'command');
+    assert.equal(g[0].hooks[0].command, 'node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/pausa-dono.mjs"');
+    assert.equal(g[0].hooks[0].timeout, 10);
+    assert.equal(g[0].hooks[0].onFailure, 'block');
+    assert.ok(existsSync(join(PLUGIN, 'gates', 'scripts', 'pausa-dono.mjs')));
+    const re = new RegExp(g[0].matcher);
+    assert.equal(re.test('gabarito-mestre:gabarito'), true);
+    for (const n of ['gabarito-mestre:gabarito-doctor', 'gabarito-mestre:gabarito ', 'x:gabarito-mestre:gabarito', 'gabarito', 'gabarito-mestre:gabaritoX']) assert.equal(re.test(n), false, n);
+    for (const n of ['gabarito-mestre:gabarito-loop', 'gabarito-mestre:gabarito-doctor', 'gabarito-mestre:liberar']) assert.equal(cfg.UserPromptExpansion.filter((x) => new RegExp(x.matcher).test(n) && /pausa-dono/.test(x.hooks[0].command)).length, 0, n);
+  });
   test('hooks-json-aprovar-onfailure-block: matcher ancorado, node, timeout 10, onFailure block; liberar e emenda intactos (E4 T1)', () => {
     const grupos = cfg.UserPromptExpansion;
-    assert.equal(grupos.length, 4 + COMANDOS_DO_DONO.length);
+    assert.equal(grupos.length, 4 + COMANDOS_DO_DONO.length + 1, 'os 4 primeiros, os 5 do dono e o /gabarito da pausa (GM-32 T16)');
     const g = grupos[2];
     assert.equal(g.matcher, '^gabarito-mestre:aprovar$');
     assert.equal(g.hooks.length, 1);

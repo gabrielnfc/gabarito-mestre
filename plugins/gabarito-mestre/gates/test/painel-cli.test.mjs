@@ -9,7 +9,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { raizSegura } from './_raiz-segura.mjs';
 import {
-  mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, appendFileSync, copyFileSync, existsSync, symlinkSync, statSync, renameSync, utimesSync,
+  mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, appendFileSync, copyFileSync, existsSync, symlinkSync, statSync, renameSync, utimesSync, chmodSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as diario from '../dist/diario.js';
 import { renderPainel } from '../dist/painel.js';
 import { paraTexto } from '../dist/painel-texto.js';
-import { estadoDoPainel, projetoDoRepo, lerArgs, lerCauda, lerDiarioEstavel, lerEntradaAgentes, main, sessaoDoMod } from '../scripts/painel.mjs';
+import { estadoDoPainel, pausaDoPainel, projetoDoRepo, lerArgs, lerCauda, lerDiarioEstavel, lerEntradaAgentes, main, sessaoDoMod } from '../scripts/painel.mjs';
 import { aprovarSpec } from '../scripts/loop.mjs';
 import { medir } from '../scripts/painel-medir.mjs';
 import { prepararLeitura as prepararLeituraReal } from '../scripts/entrega.mjs';
@@ -822,6 +822,101 @@ describe('spec, título, pausa, teto e política', { timeout: 60_000 }, () => {
     assert.equal(rw.ok, true, JSON.stringify(rw));
     assert.ok(rw.estado.depende.some((d) => d.motivo === 'loop pausado'));
     assert.ok(!estado(n).estado.depende.some((d) => d.motivo === 'loop pausado'), 'o principal não tem PAUSAR');
+  });
+
+  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): o CLI lê `.harness/PAUSAR` com a MESMA leitura da guarda (`lerPausa`, `autorDaPausa`) e o diário com `esperasVigentes`. Mutações: gm32-t18.json
+  const pausarCom = (raiz, conteudo) => {
+    mkdirSync(join(raiz, '.harness'), { recursive: true });
+    writeFileSync(join(raiz, '.harness', 'PAUSAR'), typeof conteudo === 'string' ? conteudo : `${JSON.stringify(conteudo)}\n`);
+  };
+  const HA_10_MIN = '2026-11-09T14:50:00.000Z'; // AGORA = 15:00
+  const doOrq = { autor: 'orquestrador', motivo: 'esperando a Sombra', em: HA_10_MIN };
+  const ehItemPausa = (d) => d.motivo === 'loop pausado';
+
+  test('pausa-do-orquestrador-nao-e-do-dono (pelo CLI): o arquivo do CLI de pausa (autor orquestrador) vira PAUSADO com quem, motivo e idade e não vai a "depende de você"; o do dono, o sem autor, o vazio e o ilegível vão', () => {
+    const o = montar();
+    pausarCom(o.repo, doOrq);
+    const r = estado(o, { fuso: 'UTC' }).estado;
+    assert.deepEqual(r.pausa, { autor: 'orquestrador', motivo: 'esperando a Sombra', idade: 'há 10 min' });
+    assert.equal(r.depende.some(ehItemPausa), false);
+    assert.equal(r.parado, true);
+    for (const preset of ['esquadrao', 'executivo']) {
+      assert.match(paraTexto(renderPainel(r, { preset, tema: 'mono', narracao: true, largura: 100 }), 'mono'), /^‖ PAUSADO · orquestrador · esperando a Sombra · há 10 min$/m, preset);
+    }
+    for (const [nome, conteudo] of [['dono', { ...doOrq, autor: 'dono' }], ['sem autor', { motivo: 'x', em: HA_10_MIN }], ['vazio', ''], ['lixo', '{nao é json'], ['autor torto', { ...doOrq, autor: 'Orquestrador' }], ['sem motivo', { autor: 'orquestrador', em: HA_10_MIN }]]) {
+      const m = montar();
+      pausarCom(m.repo, conteudo);
+      const x = estado(m, { fuso: 'UTC' }).estado;
+      assert.equal(x.pausa.autor, 'dono', nome);
+      assert.equal(x.depende.some(ehItemPausa), true, nome);
+    }
+    // o arquivo vazio: PAUSADO do dono sem motivo e sem idade (nada inventado)
+    const v = montar();
+    pausarCom(v.repo, '');
+    assert.deepEqual(estado(v, { fuso: 'UTC' }).estado.pausa, { autor: 'dono', motivo: null, idade: null });
+    // sem PAUSAR: nenhum campo
+    assert.equal(Object.hasOwn(estado(montar(), { fuso: 'UTC' }).estado, 'pausa'), false);
+  });
+
+  test('pausa-do-orquestrador-nao-e-do-dono (worktree e principal): uma pausa do dono em qualquer das duas raízes faz a pausa ser do dono; as duas do orquestrador, dele (a regra da guarda)', () => {
+    const n = montar();
+    const wt = join(n.base, 'wt');
+    g(n.repo, 'worktree', 'add', '-q', '-b', 'wt/GM-12-9', wt);
+    pausarCom(wt, doOrq);
+    const so = estadoDoPainel(wt, { agoraMs: AGORA, fuso: 'UTC' });
+    assert.equal(so.ok, true, JSON.stringify(so));
+    assert.equal(so.estado.pausa.autor, 'orquestrador', 'só a da worktree, do orquestrador');
+    pausarCom(n.repo, { ...doOrq, autor: 'dono', motivo: 'pausado pelo dono' });
+    const dois = estadoDoPainel(wt, { agoraMs: AGORA, fuso: 'UTC' }).estado;
+    assert.equal(dois.pausa.autor, 'dono', 'o principal é do dono: basta uma');
+    assert.equal(dois.pausa.motivo, 'pausado pelo dono', 'o motivo é o da pausa que decide (a do dono)');
+    assert.equal(dois.depende.some(ehItemPausa), true);
+    const m = montar();
+    const w2 = join(m.base, 'wt2');
+    g(m.repo, 'worktree', 'add', '-q', '-b', 'wt/GM-12-8', w2);
+    pausarCom(w2, doOrq);
+    pausarCom(m.repo, doOrq);
+    assert.equal(estadoDoPainel(w2, { agoraMs: AGORA, fuso: 'UTC' }).estado.pausa.autor, 'orquestrador');
+    // a do dono na worktree e a do orquestrador no principal: do dono, com o motivo da do dono (a ordem das raízes não decide)
+    const k = montar();
+    const w3 = join(k.base, 'wt3');
+    g(k.repo, 'worktree', 'add', '-q', '-b', 'wt/GM-12-7', w3);
+    pausarCom(w3, { autor: 'dono', motivo: 'o dono pausou aqui', em: HA_10_MIN });
+    pausarCom(k.repo, doOrq);
+    const inv = estadoDoPainel(w3, { agoraMs: AGORA, fuso: 'UTC' }).estado;
+    assert.equal(inv.pausa.autor, 'dono');
+    assert.equal(inv.pausa.motivo, 'o dono pausou aqui');
+    assert.equal(inv.depende.some(ehItemPausa), true);
+  });
+
+  test('pausa-ponteiro-ilegivel-e-do-dono-sem-motivo (pausaDoPainel): worktree cujo ponteiro não se lê (EACCES, não ENOENT) com PAUSAR do orquestrador ⇒ pausa do dono, sem motivo e sem instante (o que não se lê não herda o arquivo)', { skip: process.getuid?.() === 0 ? 'root lê qualquer arquivo' : false }, () => {
+    // pelo CLI inteiro esse estado nem chega aqui (sem ler o ponteiro o repositório vira `fora`); a regra é da função, que a guarda também usa
+    const base = novoTmp('painel pausa ilegivel ');
+    const wt = join(base, 'wt');
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(base, 'gitdir')}\n`);
+    pausarCom(wt, doOrq);
+    const c = { raiz: wt, cwd: wt };
+    assert.deepEqual(pausaDoPainel(c), { autor: 'orquestrador', motivo: 'esperando a Sombra', em: HA_10_MIN }, 'premissa: com o ponteiro legível a pausa é a do arquivo (gitdir sem commondir = não é worktree)');
+    chmodSync(join(wt, '.git'), 0o000);
+    try {
+      assert.deepEqual(pausaDoPainel(c), { autor: 'dono', motivo: null, em: null });
+    } finally { chmodSync(join(wt, '.git'), 0o644); }
+  });
+
+  test('aguardando-com-prazo (pelo CLI): a espera declarada no diário aparece com motivo, ref e a hora do prazo; vencida some; o PAROU anterior a ela não aparece', () => {
+    const m = montar({ ...comEventos([...INTEGRAR('T1'), PARAR]) });
+    const comParar = estado(m, { fuso: 'UTC' }).estado;
+    assert.notEqual(comParar.parar, null, 'premissa: o PAROU do diário aparece sem a espera');
+    ev(m, 'espera.declarada', { motivo: 'recurso', ref: 'banco:piloto4', ate: '2026-11-09T15:30:00.000Z', renovacao: 0 });
+    const r = estado(m, { fuso: 'UTC' }).estado;
+    assert.deepEqual(r.esperas, [{ motivo: 'recurso', ref: 'banco:piloto4', ate: '15:30' }]);
+    assert.equal(r.parar, null, 'o PAROU é anterior à espera');
+    assert.equal(r.parado, false);
+    assert.match(paraTexto(renderPainel(r, { preset: 'esquadrao', tema: 'mono', narracao: true, largura: 100 }), 'mono'), /^◷ AGUARDANDO · recurso · banco:piloto4 · até 15:30$/m);
+    const depois = estadoDoPainel(m.repo, { agoraMs: Date.UTC(2026, 10, 9, 15, 30, 0), fuso: 'UTC' }).estado;
+    assert.equal(Object.hasOwn(depois, 'esperas'), false, 'o prazo exato já venceu');
+    assert.notEqual(depois.parar, null, 'vencida a espera, o PAROU volta');
   });
 
   test('atencao-sombra-sem-registro: com `fatos` a ATENÇÃO conta consultas sem decisão (FIEL-10 c), com ou sem teto em origin; `sombra.teto` inválido é ignorado sem aviso (GM-15 T36, emenda 22 l.5)', () => {
@@ -2078,5 +2173,168 @@ describe('T35: a dona de cada task em voo no painel (pelo estadoDoPainel real)',
     try { r = estado(m, { sessao: 'sB' }); } finally { process.env.PATH = antes; }
     assert.equal(trava(r), false, JSON.stringify(r.estado.depende));
     assert.ok(aviso(r, /^dona da task: a tabela de processos não pôde ser lida/), JSON.stringify(r.avisos));
+  });
+});
+
+// ─── GM-32 T44 (REQ-DNO-1): o item da dona ilegível no painel, pelo adaptador real (`estadoDoPainel`, `painel.mjs`) e por `fila listar` ───
+// Mutações: gm32-t44.json (T44a o painel não passa a sessão à fila e ao lote · T44b o lote ignora a sessão)
+describe('T44: a dona ilegível no painel e em fila listar', () => {
+  const DONA = { sessao: 'sA', pid: null, inicio: null, config: '0123456789ab' };
+  const TEXTO = 'T1: não dá para ler se a sessão que a iniciou ainda existe';
+  const comDona = (extra = [], plano = {}) => montar({ plano, ...comEventos([['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }], ...extra]) });
+  const doItem = (r) => r.estado.depende.filter((i) => i.motivo === TEXTO);
+  const texto = (m, args = [], io = {}) => { const s = []; assert.equal(main(['texto', ...args], m.repo, IO({ saida: (t) => s.push(t), ...io })), 0); return s.join(''); };
+  const filaListar = (m, ...args) => {
+    const env = { ...process.env, CLAUDE_CODE_SESSION_ID: undefined };
+    const r = spawnSync(process.execPath, [LOOP, 'fila', 'listar', ...args], { cwd: m.repo, encoding: 'utf8', env, timeout: 60_000 });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(r.stdout.trim().split('\n').pop());
+  };
+  const daDona = (lista) => lista.filter((i) => i.tipo === 'dona_ilegivel');
+
+  test('item-nao-aparece-para-a-dona: --sessao da dona, ou o session_id do mod dela, não o vê; outra sessão o vê; o mesmo em fila listar', () => {
+    const m = comDona();
+    // a dona: nem no depende, nem na fila, nem no texto
+    for (const via of [{ sessao: 'sA' }, { agentes: { session_id: 'sA', sessao: {}, agentes: [] } }]) {
+      const r = estado(m, via);
+      assert.equal(doItem(r).length, 0, JSON.stringify(via));
+      assert.equal(Object.hasOwn(r.estado, 'fila'), false, 'a fila do painel da dona não tem o item');
+    }
+    assert.doesNotMatch(texto(m, ['--sessao', 'sA']), /não dá para ler/);
+    assert.equal(daDona(filaListar(m, '--sessao', 'sA').itens).length, 0, 'fila listar da dona');
+    // outra sessão: vê, nos 2 lugares
+    const outra = estado(m, { sessao: 'sB' });
+    assert.equal(doItem(outra).length, 1);
+    assert.deepEqual(outra.estado.fila, { orquestrador: 0, dono: 2 }); // a spec ainda sem aprovação (item do fixture) e o item da dona
+    assert.equal(daDona(filaListar(m, '--sessao', 'sB').itens).length, 1, 'fila listar de outra sessão');
+    assert.equal(doItem(estado(m, { agentes: { session_id: 'sB', sessao: {}, agentes: [] } })).length, 1, 'session_id do mod de outra sessão');
+  });
+
+  test('painel-sem-sessao-mostra-o-item: sem --sessao nem session_id do mod o painel o mostra, no estado e no texto; o ambiente não vale de sessão (o painel não o lê)', () => {
+    const m = comDona();
+    const sem = estado(m);
+    assert.equal(doItem(sem).length, 1);
+    assert.deepEqual(sem.estado.fila, { orquestrador: 0, dono: 2 }); // a spec ainda sem aprovação e o item da dona
+    assert.match(texto(m), /^ {2}T1: não dá para ler se a sessão que a iniciou ainda existe/m);
+    assert.match(texto(m), /^fila do orquestrador: 0 · só você decide: 2$/m);
+    // pelo CLI real, com o ambiente da dona: o painel não lê o ambiente, e `--sessao` é o que o diz
+    const viaCli = cli(m, ['estado'], { env: { CLAUDE_CODE_SESSION_ID: 'sA' } });
+    assert.equal(viaCli.rc, 0, viaCli.stderr);
+    assert.equal(doItem(viaCli.json).length, 1, 'sem --sessao, com o ambiente da dona');
+    assert.equal(doItem(cli(m, ['estado', '--sessao', 'sA']).json).length, 0, 'pelo CLI real, --sessao da dona');
+    assert.equal(doItem(cli(m, ['estado', '--sessao', 'sB']).json).length, 1, 'pelo CLI real, --sessao de outra');
+  });
+
+  test('item-igual-na-fila-e-no-painel (P9): o texto, a sessão da dona, a idade e as 2 opções na ordem de `fila listar` (a mesma sessão): a 1ª recomendada (voltar à sessão, instrução sem comando), a 2ª o `liberar`; some junto quando a dona retoma', () => {
+    const m = comDona();
+    const [daFila] = daDona(filaListar(m, '--sessao', 'sB').itens);
+    const [noPainel] = doItem(estado(m, { sessao: 'sB' }));
+    assert.equal(noPainel.motivo, daFila.texto);
+    assert.equal(noPainel.nivel, 'dono');
+    assert.equal(noPainel.acoes.length, daFila.opcoes.length, 'as 2 opções da fila');
+    assert.equal(daFila.recomendada, 0, 'premissa: a fila recomenda a opção 1');
+    // opção 1 (recomendada primeiro): a sessão da dona, a idade (`desde` da fila) e `claude --resume <id>`, como instrução (sem comando)
+    assert.equal(daFila.sessao, 'sA');
+    assert.equal(noPainel.acoes[0].comando, null);
+    assert.ok(daFila.opcoes[0].includes('claude --resume sA'), 'a opção 1 da fila');
+    assert.ok(noPainel.acoes[0].rotulo.includes('claude --resume sA'), noPainel.acoes[0].rotulo);
+    assert.ok(noPainel.acoes[0].rotulo.includes('sessão sA'), noPainel.acoes[0].rotulo);
+    assert.match(daFila.desde, /^\d{4}-\d\d-\d\dT/, 'premissa: a idade da fila é um instante');
+    assert.ok(noPainel.acoes[0].rotulo.includes(daFila.desde), `a idade (desde ${daFila.desde}): ${noPainel.acoes[0].rotulo}`);
+    assert.match(noPainel.acoes[0].rotulo, /recomendado/);
+    // opção 2: o botão `liberar`, o comando da opção 2 da fila
+    assert.deepEqual(noPainel.acoes[1], { rotulo: 'liberar a T1', comando: '/gabarito-mestre:liberar T1' });
+    assert.ok(daFila.opcoes[1].includes(noPainel.acoes[1].comando), 'o botão é o comando da opção 2 da fila');
+    // no texto, uma vez só, com a sessão, a idade e a recomendação (o `--` do comando é marca técnica que o texto do painel não leva: o comando exato está em `acoes`) e o botão da opção 2 depois
+    const t = texto(m, ['--sessao', 'sB']);
+    assert.equal(t.split(TEXTO).length - 1, 1);
+    const linha = t.split('\n').filter((x) => /^ {2}T1: |^ {4}\S/.test(x)).join(' ').replace(/\s+/g, ' ');
+    assert.match(linha, /voltar à sessão sA .*recomendado\).*\[liberar a T1\]/);
+    assert.ok(linha.includes(daFila.desde), `a idade no texto: ${linha}`);
+    // a dona retoma ⇒ nos dois lugares o item sai
+    ev(m, 'task.reaberta', { task: 'T1', origem: 'retomada' });
+    assert.equal(doItem(estado(m, { sessao: 'sB' })).length, 0, 'painel');
+    assert.equal(daDona(filaListar(m, '--sessao', 'sB').itens).length, 0, 'fila listar');
+  });
+
+  test('lote-do-proxima-sem-o-item: o `proxima` não soma o item ao lote (ele já está na fila, com a sessão de quem pergunta): nem para a dona, nem para outra sessão', () => {
+    const m = comDona();
+    for (const args of [[], ['--sessao', 'sA'], ['--sessao', 'sB']]) {
+      const env = { ...process.env, CLAUDE_CODE_SESSION_ID: undefined };
+      const r = spawnSync(process.execPath, [LOOP, 'proxima', ...args], { cwd: m.repo, encoding: 'utf8', env, timeout: 60_000 });
+      const j = JSON.parse(r.stdout.trim().split('\n').at(-1));
+      assert.equal(j.ok, true, r.stdout + r.stderr);
+      assert.equal(j.lote.some((i) => i.motivo === TEXTO), false, `proxima ${args.join(' ')}: ${JSON.stringify(j.lote)}`);
+    }
+    assert.equal(daDona(filaListar(m, '--sessao', 'sB').itens).length, 1, 'controle: o item está na fila');
+  });
+
+  test('item-nao-para-o-loop: com o item o PAROU do núcleo segue no estado e o painel só lê (nada gravado)', () => {
+    const m = comDona([PARAR]);
+    const antes = hashArvore(m.dir);
+    const r = estado(m, { sessao: 'sB' });
+    assert.equal(doItem(r).length, 1);
+    assert.notEqual(r.estado.parar, null, 'o PAROU do núcleo continua');
+    assert.equal(hashArvore(m.dir), antes);
+  });
+
+  // altura a altura (aprendizado: linha nova em painel com orçamento de altura): o item é do topo (prioridade 1) e a linha da fila é informativa (4,5); o resto do painel (cabeçalho, PLANO, agentes,
+  // ATENÇÃO, decisão da Sombra, RECENTE) só cede por prioridade e nunca em silêncio. Pelo estado do adaptador real, com a MESMA conta: a dona (sem o item) contra outra sessão (com ele).
+  const SEPARADOR = /^─+$/;
+  const ehRecente = (x) => /^(\d\d:\d\d|\?) [✓✗●○?] /.test(x);
+  const prioDe = (x) => {
+    if (/^(GABARITO|PLANO|FASE|última entrega)/.test(x)) return 2;
+    if (/^◆ DEPENDE DE VOCÊ|^EQUIPE {2,}|^\S+ {2}orquestra|^│ {1,1}(5h|7d|▸)|^│ {2}(5h|7d|▸)|^SEGUNDO PLANO|^segundo plano:|^CI ●|^ {2}[●○◐✓✗?] |^[●○◐✓✗?] T|^○ /.test(x)) return 6;
+    if (/^│ {2}ctx |^\S+ ctx |^[├└]─? [●○]|^ {2}\d+ agentes:|^EQUIPE · /.test(x)) return 3;
+    if (/^◆ ATENÇÃO|^ {11}\S/.test(x)) return 4;
+    if (ehRecente(x)) return 5;
+    return 1;
+  };
+  const semMais = (l) => l.replace(/ \(\+\d+\)$/, '');
+  const norm = (x) => x.replace(/^(◆ DEPENDE DE VOCÊ) {2}\d+ (item|itens)$/, '$1').replace(/[█░]+/g, '#').replace(/^(│ {2}|\S+ )ctx /, 'ctx ').replace(/^◆ (?!ATENÇÃO|DEPENDE)/, '  ');
+  // a linha nova é a do item (pode quebrar em linhas de continuação com 4 espaços de recuo, sem o texto do item) e a da fila; a continuação só é nova logo depois da linha do item ou de outra continuação dela
+  const ehNova = (x) => /não dá para ler se a sessão|^fila do orquestrador:/.test(x);
+  const marcarNovas = (xs) => { let dentro = false; return xs.map((x) => { dentro = ehNova(x) ? /não dá para ler se a sessão/.test(x) : dentro && /^ {4}\S/.test(x); return dentro || ehNova(x); }); };
+  const novasDe = (xs) => xs.filter((_, i) => marcarNovas(xs)[i]);
+  const semNovas = (xs) => xs.filter((_, i) => !marcarNovas(xs)[i]);
+  const ehDoTopo = (x) => !SEPARADOR.test(x) && prioDe(x) === 1;
+  const desenho = (estadoDoPainelRetornado, preset, largura, n) => paraTexto(renderPainel(estadoDoPainelRetornado, { preset, tema: 'mono', narracao: true, largura, orcamento: n, local: 'acima' }), 'mono').split('\n').filter((l) => l !== '');
+  const DEC = ['decisao.sombra', { pergunta_hash: 'a'.repeat(64), task: 'T3', resposta: 'seguir com a T3', arquivo: 'sombra.md', pergunta_enviesada: false, fontes: ['spec:1'] }];
+
+  test('altura-a-altura: com o item, a decisão da Sombra, o ATENÇÃO, o agente vivo e o RECENTE na tela, de 1 linha até sobrar, as linhas novas só tiram lugar pela prioridade e nada some quando há lugar', () => {
+    const plano = { tasks: [{ id: 'T1', titulo: 'Primeira', deps: [], arquivos: ['a'] }, { id: 'T2', titulo: 'Segunda', deps: ['T1'], arquivos: ['b'] }, { id: 'T3', titulo: 'Terceira', deps: [], arquivos: ['c'] }, { id: 'T4', titulo: 'Quarta', deps: [], arquivos: ['d'] }] };
+    const m = comDona([...INTEGRAR('T3'), DEC, ['task.iniciada', { task: 'T4', papel: 'implementador' }]], plano);
+    const agentes = { sessao: {}, agentes: [{ id: 'aANON1', type: 't', description: 'T4 implementador', status: 'running', transcript: 'subagents/agent-aANON1.jsonl' }] };
+    const com = estado(m, { sessao: 'sB', agentes }).estado;
+    const sem = estado(m, { sessao: 'sA', agentes }).estado;
+    assert.equal(com.depende.filter((i) => i.motivo === TEXTO).length, 1, 'premissa: o item está no estado de outra sessão');
+    assert.equal(sem.depende.filter((i) => i.motivo === TEXTO).length, 0, 'premissa: e não no da dona');
+    let alturas = 0;
+    let comResto = 0;
+    for (const preset of ['esquadrao', 'executivo']) for (const largura of [80, 120]) {
+      const rotulo = `${preset} ${largura}`;
+      const cheio = desenho(com, preset, largura, 300);
+      const semCheio = desenho(sem, preset, largura, 300);
+      assert.ok(cheio.some((x) => /não dá para ler se a sessão/.test(x)), `${rotulo}: premissa: o item na tela: ${cheio.join('|')}`);
+      assert.ok(cheio.some((x) => /decidiu:/.test(x)) && cheio.some((x) => /sem agente trabalhando/.test(x)) && cheio.some(ehRecente) && cheio.some((x) => /^[├└]─? ● \S+ +T4 /.test(x) || /^● /.test(x)), `${rotulo}: premissa: o resto está todo na tela: ${cheio.join('|')}`);
+      for (let n = 1; n <= cheio.length + 2; n++) {
+        const a = desenho(com, preset, largura, n);
+        const k = novasDe(a).length;
+        const b = n - k >= 1 ? desenho(sem, preset, largura, n - k) : [];
+        assert.ok(a.length <= n, `${rotulo} N=${n}: passou do orçamento: ${a.join('|')}`);
+        // P3a: o que não é do topo (cabeçalho, PLANO, agentes, ATENÇÃO, decisão, RECENTE) é o da saída sem o item em `n - k`: só as k linhas novas tiraram lugar, por prioridade
+        const fora = (xs) => semNovas(xs).filter((x) => !SEPARADOR.test(x) && !ehDoTopo(x)).map(semMais).map(norm);
+        assert.deepEqual(fora(a), fora(b), `${rotulo} N=${n}: só as ${k} linhas novas tiraram lugar do que não é do topo\nA=${a.join('|')}\nB=${b.join('|')}`);
+        // P3b: o topo não ganha linha que a saída sem o item não teria
+        const topoB = b.filter(ehDoTopo).map(semMais).map(norm);
+        for (const x of semNovas(a).filter((y) => ehDoTopo(y)).map(semMais).map(norm)) assert.ok(topoB.includes(x), `${rotulo} N=${n}: o topo ganhou "${x}"`);
+        // com lugar sobrando nada some: toda linha da saída sem o item está na saída com ele
+        if (n >= cheio.length) for (const x of semCheio) assert.ok(a.map(semMais).map(norm).includes(norm(semMais(x))), `${rotulo} N=${n}: "${x}" sumiu com lugar de sobra`);
+        if (semNovas(a).some((x) => !SEPARADOR.test(x) && !ehDoTopo(x))) comResto++;
+        alturas++;
+      }
+    }
+    assert.ok(alturas >= 4 * 15, `premissa: muitas alturas provadas (${alturas})`);
+    assert.ok(comResto >= 4 * 8, `premissa: em muitas alturas há linha de fora do topo para provar (${comResto})`);
   });
 });

@@ -638,7 +638,12 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     return aviso(`Loop: a dona das tasks em voo não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`);
   }
   if (typeof dl.mod.soAlheia !== 'function') return aviso('Loop: dist/loop.js sem soAlheia; nada decidido; rode node gates/scripts/build.mjs');
+  if (typeof dl.mod.esperasVigentes !== 'function') return aviso('Loop: dist/loop.js sem esperasVigentes; nada decidido; rode node gates/scripts/build.mjs');
   const agoraISO = new Date().toISOString();
+  // GM-32 T17 (REQ-ESP-1): espera declarada VIGENTE da ENTREGA (a sem `task`; a regra única `esperasVigentes` do núcleo, a mesma do `proxima`): o Stop não bloqueia nem conta. A espera de uma task não entra aqui:
+  // ela cobre só a task dela, no núcleo (`esperar espera_declarada`), e o resto do plano segue cobrado. Leitura que lança não cala o Stop: segue como sempre.
+  let esperaDaEntrega = false;
+  try { esperaDaEntrega = dl.mod.esperasVigentes(eventos, agoraISO).some((e) => e.task === undefined); } catch { esperaDaEntrega = false; }
   // UMA regra: só há task em voo de outra dona viva e nenhuma é desta sessão (uma sessão auxiliar, como um `claude -p` aberto no clone da dona): o Stop só avisa, ANTES de `marcarTurno`
   // (que soma 1 turno ao estado da fila e suspenderia as tasks novas da dona), sem contar `sem_progresso` e sem gravar nada. Sem nada em voo, ou com task desta sessão, segue como sempre.
   if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });
@@ -760,6 +765,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   if (falhaAcao !== null) return falhaAcao;
   if (falhaLimite !== null) return falhaLimite;
   // GM-31 T9: a fila entra pela MESMA `comFila` do `proxima`, depois do núcleo e do contexto: o que vence a fila segue, o resto vira `resolver` com os itens e o despacho em `junto`.
+  // GM-32 T17 (backlog M2, equivalente): `fila.suspender` só tira o implementador do `junto` despachar, e nem o texto nem a chave do Stop dizem esse `junto` (stop-fila.test.mjs `stop-ignora-o-despacho-de-junto`).
   acao = dfila.mod.comFila(acao, fila.itens, fila.suspender);
   if (posParar) {
     // Depois do `loop.parar` só o item aberto depois dele fala: a ação de antes da parada (integrar, despachar) não volta. O pouso que o `proxima` dá (e a espera) segue calado: o item volta depois dele.
@@ -817,6 +823,8 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   // (`resolver`), com o comando `sombra.mjs perguntar --task <T> --libera-teto`, sem "parou" e sem /liberar. Freio ou flag desligada ⇒ item do dono, e a parada de sempre (abaixo).
   if (acao.tipo === 'parar') return avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());
   if (!['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)) return saidaParaAcao(acao, entrega);
+  // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
+  if (esperaDaEntrega) return null;
 
   const saida = saidaParaAcao(acao, entrega);
   if (saida === null) return null;
@@ -906,7 +914,14 @@ function avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, 
     }
   } catch { /* só tira a ação do texto */ }
   const tabela = dona.aviso.length > 0 ? ' (a tabela de processos não pôde ser lida: toda dona com processo gravado conta como viva)' : '';
-  return aviso(`Loop da entrega ${limpo(entrega)}: a task ${emVoo.join(', ')} está em voo e a dona dela é outra sessão viva${tabela}; este Stop só avisa (não bloqueia, não conta e não grava nada).${livre}`);
+  // GM-32 T39 (REQ-DNO-1, backlog 407): a dona gravada SEM processo (pid nulo) não se lê nunca: o aviso manda voltar à sessão dela com o id e, se ela acabou, diz o que o dono digita. Com pid gravado segue como antes.
+  const semProcesso = Object.keys(dona.leituras).filter((t) => dona.leituras[t].situacao === 'viva' && dona.leituras[t].dona?.pid === null).slice(0, ITENS_NO_MOTIVO).map((t) => {
+    const sessaoDela = dona.leituras[t].dona.sessao;
+    const volta = SESSAO_RE.test(String(sessaoDela)) ? `volte à sessão dela com \`claude --resume ${sessaoDela}\`` : 'volte à sessão dela (o id dela não tem a forma de uma sessão)';
+    return `${limpo(t)}: a dona não tem processo legível: ${volta}; se ela acabou e há certeza, o dono digita \`/gabarito-mestre:liberar ${limpo(t)}\` num terminal.`;
+  });
+  const ilegivel = semProcesso.length > 0 ? ` ${semProcesso.join(' ')}` : '';
+  return aviso(`Loop da entrega ${limpo(entrega)}: a task ${emVoo.join(', ')} está em voo e a dona dela é outra sessão viva${tabela}; este Stop só avisa (não bloqueia, não conta e não grava nada).${livre}${ilegivel}`);
 }
 
 /**

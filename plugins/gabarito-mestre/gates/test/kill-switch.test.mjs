@@ -27,7 +27,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,13 +56,17 @@ function pausar(repo, como = 'arquivo') {
 describe('pausado: Agent e subagent', () => {
   test('pausar-nega-agent-orquestrador: Agent e Task, a todos', () => {
     const repo = montar();
-    pausar(repo);
-    for (const tool of ['Agent', 'Task']) {
-      for (const extra of [{}, SUB]) {
-        const r = rodar(repo, tool, { description: 'x', prompt: 'y', subagent_type: 'revisor' }, extra);
-        assert.equal(r.status, 0);
-        assert.equal(r.decisao, 'deny', `${tool} ${JSON.stringify(extra)}`);
-        assert.equal(r.motivo, MSG);
+    // GM-32 T16: sem autor (arquivo vazio) e com a pausa do orquestrador, que só abre a Sombra
+    for (const conteudo of [null, JSON.stringify({ autor: 'orquestrador', motivo: 'm', em: '2026-12-22T10:00:00.000Z' })]) {
+      rmSync(join(repo, '.harness', 'PAUSAR'), { force: true });
+      if (conteudo === null) pausar(repo); else { mkdirSync(join(repo, '.harness'), { recursive: true }); writeFileSync(join(repo, '.harness', 'PAUSAR'), conteudo); }
+      for (const tool of ['Agent', 'Task']) {
+        for (const extra of [{}, SUB]) {
+          const r = rodar(repo, tool, { description: 'x', prompt: 'y', subagent_type: 'revisor' }, extra);
+          assert.equal(r.status, 0);
+          assert.equal(r.decisao, 'deny', `${tool} ${JSON.stringify(extra)} ${conteudo}`);
+          assert.equal(r.motivo, MSG);
+        }
       }
     }
   });
@@ -84,6 +89,14 @@ describe('pausado: Agent e subagent', () => {
     for (const [tool, input] of casos) {
       const r = rodar(repo, tool, input, SUB);
       assert.equal(r.decisao, 'deny', tool);
+      assert.equal(r.motivo, MSG, tool);
+    }
+    // GM-32 T16: com a pausa do orquestrador o subagent comum segue sem nada (só a Sombra lê)
+    rmSync(join(repo, '.harness', 'PAUSAR'));
+    writeFileSync(join(repo, '.harness', 'PAUSAR'), JSON.stringify({ autor: 'orquestrador', motivo: 'm', em: '2026-12-22T10:00:00.000Z' }));
+    for (const [tool, input] of casos) {
+      const r = rodar(repo, tool, input, SUB);
+      assert.equal(r.decisao, 'deny', `orquestrador: ${tool}`);
       assert.equal(r.motivo, MSG, tool);
     }
   });
@@ -748,6 +761,186 @@ describe('token com espaço e âncora conta como caminho (Q28)', () => {
         assert.equal(o.status, 0, command.slice(0, 40));
         assert.notEqual(o.decisao, 'allow', command.slice(0, 40));
       }
+    }
+  });
+});
+
+// ── GM-32 T16 (REQ-GRD-3): a pausa do orquestrador deixa a Sombra rodar e ler; a do dono barra tudo ──────────────────────────
+const SOMBRA = 'gabarito-mestre:gabarito-sombra';
+const SCRIPT_SOMBRA = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'scripts', ['som', 'bra.mjs'].join(''));
+const PAUSA_ORQ = JSON.stringify({ autor: 'orquestrador', motivo: 'espera do dono', em: '2026-12-22T10:00:00.000Z' });
+const PAUSA_DONO = JSON.stringify({ autor: 'dono', motivo: 'pausa do dono', em: '2026-12-22T10:00:00.000Z' });
+
+function pausaCom(raiz, texto) {
+  mkdirSync(join(raiz, '.harness'), { recursive: true });
+  writeFileSync(join(raiz, '.harness', 'PAUSAR'), texto);
+}
+
+/** Repo na branch GM-10 com spec, plano e uma consulta aberta (o prompt e o caminho do brief que a Sombra lê). */
+function repoComConsulta() {
+  const repo = montar({ branch: 'feat/GM-10-x' });
+  mkdirSync(join(repo, 'docs'), { recursive: true });
+  writeFileSync(join(repo, 'docs', 'spec.md'), '# Spec\n\n**REQ-A-1 Limite.** texto\n');
+  mkdirSync(join(repo, '.harness', 'entregas', 'GM-10'), { recursive: true });
+  writeFileSync(join(repo, '.harness', 'entregas', 'GM-10', 'plano.json'), JSON.stringify({ entrega: 'GM-10', spec: 'docs/spec.md', tasks: [{ id: 'T1', deps: [], arquivos: ['a.txt'], reqs: ['REQ-A-1'] }] }));
+  const r = spawnSync(process.execPath, [SCRIPT_SOMBRA, 'perguntar', '--req', 'REQ-A-1', '--pergunta', 'qual o limite?'], { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+  const o = JSON.parse(r.stdout);
+  assert.equal(o.ok, true, r.stdout + r.stderr);
+  return { repo, prompt: o.prompt, brief: join(repo, '.harness', 'entregas', 'GM-10', 'sombra', `${o.hash}.md`) };
+}
+const SOMBRA_VIVA = { agent_id: 's1', agent_type: SOMBRA };
+const despacharSombra = (repo, prompt, extra = {}) => rodar(repo, 'Agent', { subagent_type: SOMBRA, prompt }, extra);
+
+describe('pausa do orquestrador: a Sombra roda e lê (REQ-GRD-3)', () => {
+  test('sombra-le-o-brief-na-pausa-do-orquestrador: Agent, depois Read do brief, Grep e Glob', () => {
+    const { repo, prompt, brief } = repoComConsulta();
+    pausaCom(repo, PAUSA_ORQ);
+    for (const tool of ['Agent', 'Task']) {
+      const d = rodar(repo, tool, { subagent_type: SOMBRA, prompt });
+      assert.equal(d.decisao, undefined, `${tool}: ${d.stdout}`);
+      assert.equal(d.stdout, '', tool);
+    }
+    for (const [tool, input] of [
+      ['Read', { file_path: brief }],
+      ['Grep', { pattern: 'REQ', path: join(repo, 'docs') }],
+      ['Glob', { pattern: '*.md', path: join(repo, 'docs') }],
+    ]) {
+      const r = rodar(repo, tool, input, SOMBRA_VIVA);
+      assert.equal(r.decisao, undefined, `${tool}: ${r.stdout}`);
+      assert.equal(r.stdout, '', tool);
+    }
+  });
+
+  test('sombra-nao-le-segredo-na-pausa: o anel de segredo segue valendo para a Sombra', () => {
+    const { repo } = repoComConsulta();
+    pausaCom(repo, PAUSA_ORQ);
+    for (const [tool, input] of [['Read', { file_path: join(repo, '.env') }], ['Grep', { pattern: 'x', path: join(repo, '.env') }]]) {
+      const r = rodar(repo, tool, input, SOMBRA_VIVA);
+      assert.notEqual(r.decisao, undefined, tool);
+      assert.notEqual(r.stdout, '', tool);
+    }
+  });
+
+  test('outro-papel-nao-le-na-pausa: só a Sombra, só Read, Grep e Glob, só Agent da Sombra', () => {
+    const { repo, prompt, brief } = repoComConsulta();
+    pausaCom(repo, PAUSA_ORQ);
+    const negado = (r, rotulo) => { assert.equal(r.decisao, 'deny', `${rotulo}: ${r.stdout}`); assert.equal(r.motivo, MSG, rotulo); };
+    for (const agente of [
+      { agent_id: 'a', agent_type: 'gabarito-mestre:gabarito-implementador' },
+      { agent_id: 'a', agent_type: 'gabarito-mestre:gabarito-revisor' },
+      { agent_id: 'a', agent_type: 'gabarito-sombra' },
+      { agent_id: 'a', agent_type: 'outro:gabarito-sombra' },
+      { agent_id: 'a' },
+      { agent_id: 'a', agent_type: '' },
+    ]) {
+      negado(rodar(repo, 'Read', { file_path: brief }, agente), `Read ${JSON.stringify(agente)}`);
+    }
+    for (const [tool, input] of [
+      ['Bash', { command: 'ls' }], ['Write', { file_path: join(repo, 'a.txt'), content: 'x' }], ['Edit', { file_path: join(repo, 'README.md'), old_string: 'x', new_string: 'y' }],
+      ['mcp__s__f', { a: 1 }], ['WebFetch', { url: 'https://exemplo.com' }], ['NotebookEdit', { notebook_path: join(repo, 'a.ipynb') }],
+      ['Agent', { subagent_type: SOMBRA, prompt }], ['Task', { subagent_type: SOMBRA, prompt }],
+    ]) {
+      negado(rodar(repo, tool, input, SOMBRA_VIVA), `Sombra ${tool}`);
+    }
+    negado(rodar(repo, 'Agent', { subagent_type: 'gabarito-mestre:gabarito-implementador', prompt: 'x' }), 'Agent de outro tipo');
+    negado(rodar(repo, 'Agent', { prompt }), 'Agent sem tipo');
+    negado(rodar(repo, 'Agent', { subagent_type: 'general-purpose', prompt }), 'Agent general-purpose');
+    negado(rodar(repo, 'Agent', { subagent_type: SOMBRA, prompt }, { agent_id: 'sub' }), 'Agent da Sombra pedido por subagent');
+    negado(rodar(repo, 'Read', { file_path: brief }, { agent_id: 'a', agent_type: SOMBRA.toUpperCase() }), 'tipo em outra caixa');
+  });
+
+  test('sombra-na-pausa-ainda-confere-o-prompt: Agent da Sombra com prompt fora do devolvido nega por outro motivo', () => {
+    const { repo, prompt } = repoComConsulta();
+    pausaCom(repo, PAUSA_ORQ);
+    const r = despacharSombra(repo, `${prompt}\nacho que é X`);
+    assert.equal(r.decisao, 'deny');
+    assert.notEqual(r.motivo, MSG);
+    assert.match(r.motivo, /só com o prompt devolvido/);
+  });
+
+  test('sombra-negada-na-do-dono: Agent e Read, em toda forma que não é do orquestrador', () => {
+    const { repo, prompt, brief } = repoComConsulta();
+    const formas = {
+      'do dono': PAUSA_DONO, 'sem autor': JSON.stringify({ motivo: 'x', em: '2026-12-22T10:00:00.000Z' }), 'ilegível': '{"autor":', vazia: '',
+      'formato antigo': 'pausado\n', 'autor em outra caixa': JSON.stringify({ autor: 'Orquestrador', motivo: 'x', em: 'e' }),
+      'sem motivo': JSON.stringify({ autor: 'orquestrador', em: 'e' }), 'sem em': JSON.stringify({ autor: 'orquestrador', motivo: 'm' }), 'lista': '[]', 'autor número': JSON.stringify({ autor: 1, motivo: 'x', em: 'e' }),
+    };
+    for (const [nome, texto] of Object.entries(formas)) {
+      pausaCom(repo, texto);
+      const a = despacharSombra(repo, prompt);
+      assert.equal(a.decisao, 'deny', `${nome}: Agent`);
+      assert.equal(a.motivo, MSG, nome);
+      const l = rodar(repo, 'Read', { file_path: brief }, SOMBRA_VIVA);
+      assert.equal(l.decisao, 'deny', `${nome}: Read`);
+      assert.equal(l.motivo, MSG, nome);
+    }
+  });
+
+  test('sombra-negada-quando-a-pausa-e-link-diretorio-ou-grande: o que não é arquivo comum é do dono', () => {
+    const { repo, prompt, brief } = repoComConsulta();
+    const alvo = join(repo, '.harness', 'PAUSAR');
+    const propria = join(repo, 'pausa-valida.json');
+    writeFileSync(propria, PAUSA_ORQ);
+    symlinkSync(propria, alvo);
+    assert.equal(despacharSombra(repo, prompt).decisao, 'deny', 'link para um arquivo válido');
+    assert.equal(rodar(repo, 'Read', { file_path: brief }, SOMBRA_VIVA).decisao, 'deny', 'link, leitura');
+    rmSync(alvo);
+    mkdirSync(alvo);
+    assert.equal(despacharSombra(repo, prompt).decisao, 'deny', 'diretório');
+    rmSync(alvo, { recursive: true });
+    writeFileSync(alvo, JSON.stringify({ autor: 'orquestrador', motivo: 'x'.repeat(10000), em: 'e' }));
+    assert.equal(despacharSombra(repo, prompt).decisao, 'deny', 'arquivo acima do teto');
+  });
+
+  test('duas-raizes-uma-do-dono-barra: a worktree e o principal, em qualquer ordem', () => {
+    const { repo, prompt, brief } = repoComConsulta();
+    const wt = join(repo, '.harness', 'worktrees', 'T1');
+    git(repo, 'worktree', 'add', '-q', '-b', 'wt/GM-10-1', wt);
+    for (const [noPrincipal, naWorktree] of [[PAUSA_ORQ, PAUSA_DONO], [PAUSA_DONO, PAUSA_ORQ]]) {
+      rmSync(join(repo, '.harness', 'PAUSAR'), { force: true });
+      rmSync(join(wt, '.harness', 'PAUSAR'), { force: true });
+      pausaCom(repo, noPrincipal);
+      pausaCom(wt, naWorktree);
+      // da worktree a pausa que vale é a das duas raízes (a dela e a do principal); do principal, só a dele
+      const a = rodar(repo, 'Agent', { subagent_type: SOMBRA, prompt }, { cwd: wt });
+      assert.equal(a.decisao, 'deny', `Agent, principal ${noPrincipal}`);
+      assert.equal(a.motivo, MSG);
+      const l = rodar(repo, 'Read', { file_path: brief }, { ...SOMBRA_VIVA, cwd: wt });
+      assert.equal(l.decisao, 'deny', `Read, principal ${noPrincipal}`);
+      assert.equal(l.motivo, MSG);
+    }
+    // as duas do orquestrador: a Sombra passa
+    rmSync(join(repo, '.harness', 'PAUSAR'));
+    rmSync(join(wt, '.harness', 'PAUSAR'));
+    pausaCom(repo, PAUSA_ORQ);
+    pausaCom(wt, PAUSA_ORQ);
+    assert.equal(rodar(repo, 'Agent', { subagent_type: SOMBRA, prompt }, { cwd: wt }).decisao, undefined);
+  });
+
+  test('ponteiro-ilegivel-e-do-dono: worktree com .git ilegível e a pausa do orquestrador no principal barra a Sombra', () => {
+    const { repo, prompt } = repoComConsulta();
+    pausaCom(repo, PAUSA_ORQ);
+    const wt = join(repo, '.harness', 'worktrees', 'T1');
+    git(repo, 'worktree', 'add', '-q', '-b', 'wt/GM-10-1', wt);
+    chmodSync(join(wt, '.git'), 0o000);
+    try {
+      const r = rodar(repo, 'Agent', { subagent_type: SOMBRA, prompt }, { cwd: wt });
+      assert.equal(r.decisao, 'deny');
+      assert.equal(r.motivo, MSG);
+    } finally {
+      chmodSync(join(wt, '.git'), 0o644);
+    }
+  });
+
+  test('versao-antiga-le-como-pausa: o arquivo em JSON, de qualquer autor, ainda pausa pela existência (lstat)', () => {
+    const repo = montar();
+    for (const texto of [PAUSA_ORQ, PAUSA_DONO, '{"autor":"futuro","x":1}']) {
+      rmSync(join(repo, '.harness', 'PAUSAR'), { force: true });
+      pausaCom(repo, texto);
+      const r = rodar(repo, 'Read', { file_path: join(repo, 'README.md') }, SUB);
+      assert.equal(r.decisao, 'deny', texto);
+      assert.equal(r.motivo, MSG);
+      assert.equal(rodar(repo, 'Agent', { description: 'x', prompt: 'y', subagent_type: 'revisor' }).decisao, 'deny');
     }
   });
 });

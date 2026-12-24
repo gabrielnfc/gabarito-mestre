@@ -50,6 +50,8 @@ test('origem-tabela-cada-tipo', () => {
     'vaga.registrada': ORQ, 'vaga.recuperada': ORQ, 'vaga.assumida': ORQ, 'vaga.aberta': ORQ, 'vaga.fechada': ORQ,
     // GM-27 T4 (REQ-GRD-3): a pausa do orquestrador é tipo novo; o registro diz `orquestrador`, nunca `dono`
     'task.assumida': ORQ, 'espera.declarada': ORQ, 'espera.encerrada': ORQ, 'pausa.declarada': ORQ, 'mutacoes.gravadas': ORQ, 'mutacao.medida': AUTO, 'recurso.limpo': ORQ,
+    // GM-32 T20: a pergunta ao dono e o recibo saem do CLI do orquestrador; o aviso da sessão e a limpeza confirmada saem do mod, sem ninguém escrever à mão
+    'pergunta.dono': ORQ, 'recibo.gravado': ORQ, 'aviso.sessao': AUTO, 'sessao.limpa': AUTO,
   };
   assert.deepEqual(Object.keys(esperado).sort(), [...TIPOS_EVENTO].sort(), 'cada TipoEvento tem expectativa explícita');
   const dados: Record<string, Record<string, unknown>> = {
@@ -325,4 +327,14 @@ test('origem-gm27', () => {
   assert.equal(origemDe(ev('loop.pausa')), null);
   // vizinhos de prefixo continuam fora da tabela fechada
   for (const t of ['task.assumir', 'espera', 'espera.outra', 'pausa', 'pausa.outra', 'mutacoes', 'mutacao', 'mutacao.outra', 'recurso', 'recurso.sujo']) assert.equal(origemDe(ev(t)), null, t);
+});
+
+// GM-32 T20: os 4 tipos novos têm origem fixa pelo tipo (nunca `(você)`, mesmo com `origem: dono` nos dados) e os vizinhos de prefixo ficam fora da tabela.
+test('origem-gm32', () => {
+  const ESPERADA: Record<string, string> = { 'pergunta.dono': ORQ, 'recibo.gravado': ORQ, 'aviso.sessao': AUTO, 'sessao.limpa': AUTO };
+  for (const [t, origem] of Object.entries(ESPERADA)) {
+    assert.equal(origemDe(ev(t)), origem, t);
+    assert.equal(origemDe(ev(t, { origem: 'dono', via: 'dono' })), origem, `${t} com origem nos dados`);
+  }
+  for (const t of ['pergunta', 'pergunta.outra', 'recibo', 'recibo.outro', 'aviso', 'aviso.outro', 'sessao.limpa.x', 'sessao.limpar']) assert.equal(origemDe(ev(t)), null, t);
 });

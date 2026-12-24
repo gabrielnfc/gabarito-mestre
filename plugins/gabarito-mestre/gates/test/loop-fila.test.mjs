@@ -2,7 +2,7 @@
 // o núcleo (`dist/fila.js`) já tem os testes dele. Aqui: `proxima` com `resolver`, `fila listar|resolver`, `anotar --categoria`, `operacao.falhou` e o estado dos turnos.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -234,6 +234,19 @@ describe('suspensão das tasks novas e estado dos turnos', () => {
     const torto = [consulta, { sessao: 'S9', seq: 1, ts: '2099-01-01T00:00:01.000Z', agente: 'orquestrador', tipo: 'nota', dados: { texto: 'seq fora de ordem' } }];
     assert.equal(consultaAberta(torto, item), false);
     assert.equal(consultaAberta('nao-e-lista', item), false);
+  });
+
+  test('consulta-aberta-depois-da-decisao-do-cache: consulta A, decisão A, consulta A de novo não é pergunta aberta, em item da Sombra fora do executar (T43, backlog 381)', () => {
+    const ev = (seq, tipo, dados) => ({ sessao: 'S9', seq, ts: `2099-01-01T00:00:0${seq}.000Z`, agente: 'orquestrador', tipo, dados });
+    const consulta = (seq, hash) => ev(seq, 'fila.consultada', { item: 'S9:1', pergunta_hash: hash });
+    const decisao = (seq, hash) => ev(seq, 'decisao.sombra', { pergunta_hash: hash, task: 'T3', resposta: 'sim, pela spec', arquivo: 'a.md', pergunta_enviesada: false, fontes: ['spec:1'] });
+    const item = { id: 'S9:1', responsavel: 'sombra', etapa: 'perguntar' };
+    assert.equal(consultaAberta([consulta(1, H('a'))], item), true, 'controle: a consulta sem decisão está aberta');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a'))], item), false, 'decidida');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a')), consulta(3, H('a'))], item), false, 'a consulta do cache, depois da decisão do mesmo hash');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a')), consulta(3, H('a')), consulta(4, H('a'))], item), false, 'repetida');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('b')), consulta(3, H('a'))], item), true, 'a decisão de outro hash não responde');
+    assert.equal(consultaAberta([consulta(1, H('a')), decisao(2, H('a')), consulta(3, H('b'))], item), true, 'a pergunta nova sem decisão segue aberta');
   });
 
   test('consulta-aberta-com-decisao-a-executar: consulta gravada depois da decisão (o cache) não é pergunta em aberto; o item de teto segue suspendendo', () => {
@@ -788,6 +801,122 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     assert.notEqual(proxima(amb).acao.tipo, 'resolver');
   });
 
+  const resolvidas = (amb) => amb.eventos().filter((e) => e.tipo === 'fila.resolvida');
+
+  test('repetir-abrir-com-sucesso-resolve: a falha do abrir vira item; o abrir que dá certo grava fila.resolvida do item e solta as tasks livres (T43, backlog 384)', () => {
+    const amb = ambiente();
+    assert.equal(amb.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    const [aberto] = itensDeOperacao(amb);
+    assert.equal(primeiro([aberto], 'item').tipo, 'operacao');
+    assert.equal(proxima(amb).acao.tipo, 'resolver', 'controle: com o item aberto o proxima o devolve');
+    marcarTurno(amb.dir, ENTREGA);
+    ok(amb, ['abrir', 'T1']);
+    const f = primeiro(resolvidas(amb), 'fila.resolvida');
+    assert.equal(resolvidas(amb).length, 1);
+    assert.deepEqual([f.dados.item, f.dados.resultado], [aberto.id, 'abrir T1 deu certo na repetição']);
+    assert.deepEqual(Object.keys(f.dados).sort(), ['item', 'resultado']);
+    assert.deepEqual(itensDeOperacao(amb), [], 'o item some');
+    const p = proxima(amb);
+    assert.notEqual(p.acao.tipo, 'resolver', 'nenhum item a resolver');
+    const plano = JSON.parse(readFileSync(join(amb.entregas, 'plano.json'), 'utf8'));
+    const fila = filaDaRaiz({ c: contexto(amb.dir, {}), plano, eventos: diario.ler(amb.entregas), cfgLote: { liberaTeto: false, julgaEmendas: false }, vivos: 0 });
+    assert.deepEqual([fila.itens.length, fila.suspender], [0, false], 'as tasks livres não ficam suspensas');
+  });
+
+  test('abrir-sem-falha-nao-grava-resolvida: o abrir que dá certo de primeira, e o de outra task, não resolvem item nenhum (T43)', () => {
+    const limpo = ambiente();
+    ok(limpo, ['abrir', 'T1']);
+    assert.deepEqual(resolvidas(limpo), []);
+    // a falha é do par abrir T1: o sucesso do abrir T2 não a fecha
+    const outro = ambiente();
+    assert.equal(outro.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    ok(outro, ['abrir', 'T2']);
+    assert.deepEqual(resolvidas(outro), []);
+    assert.equal(itensDeOperacao(outro).length, 1, 'o item do T1 segue');
+    // o abrir que falha de novo não resolve
+    assert.equal(outro.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    assert.deepEqual(resolvidas(outro), []);
+  });
+
+  test('repetir-fechar-resolve-o-integrar: integrar que falhou em fechar_falhou e o fechar que termina grava fila.resolvida; outro motivo de integrar não sai (T43, backlog 384)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    const [aberto] = itensDeOperacao(amb);
+    assert.ok(primeiro([aberto], 'item').alternativas.includes('fechar T1'));
+    ok(amb, ['fechar', 'T1']);
+    const f = primeiro(resolvidas(amb), 'fila.resolvida');
+    assert.deepEqual([f.dados.item, f.dados.resultado], [aberto.id, 'fechar T1 terminou o integrar que falhou em fechar_falhou']);
+    assert.deepEqual(itensDeOperacao(amb), []);
+    assert.notEqual(proxima(amb).acao.tipo, 'resolver');
+    // o integrar que falhou no merge segue na fila depois de um fechar: fechar não prova que integrou
+    const merge = ambiente();
+    merge.aprovar('T1');
+    assert.equal(merge.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'merge --ff-only' } }).j.erro, 'merge_falhou');
+    ok(merge, ['fechar', 'T1']);
+    assert.deepEqual(resolvidas(merge), []);
+    assert.equal(itensDeOperacao(merge).length, 1);
+    // fechar sem falha nenhuma não grava
+    const limpo = ambiente();
+    ok(limpo, ['abrir', 'T1']);
+    ok(limpo, ['fechar', 'T1']);
+    assert.deepEqual(resolvidas(limpo), []);
+  });
+
+  test('fechar-que-falha-de-novo-nao-resolve: depois de fechar_falhou, o fechar recusado por worktree_suja ou head_solto não grava fila.resolvida e o item segue; o que termina resolve (T43 r1)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    const wt = join(amb.dir, '.harness', 'worktrees', 'T1');
+    const sujo = join(wt, 'sujeira.txt');
+    writeFileSync(sujo, 'x\n');
+    assert.equal(amb.cli(['fechar', 'T1']).j.erro, 'worktree_suja');
+    assert.deepEqual(resolvidas(amb), []);
+    assert.equal(itensDeOperacao(amb).length, 1, 'o item segue com a worktree presa');
+    rmSync(sujo);
+    // HEAD solto: a worktree sai do ramo
+    g(wt, 'checkout', '--detach');
+    assert.equal(amb.cli(['fechar', 'T1']).j.erro, 'head_solto');
+    assert.deepEqual(resolvidas(amb), []);
+    assert.equal(itensDeOperacao(amb).length, 1);
+  });
+
+  test('abrir-falha-varias-vezes-resolve: com 3 falhas do abrir, o abrir que dá certo fecha o item (id da 1ª falha) pelo CLI (T43 r1)', () => {
+    const amb = ambiente();
+    for (let i = 0; i < 3; i++) assert.equal(amb.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree add' } }).j.erro, 'worktree_falhou');
+    assert.equal(falhas(amb).length, 3);
+    const [aberto] = itensDeOperacao(amb);
+    assert.equal(itensDeOperacao(amb).length, 1, 'as 3 falhas são 1 item');
+    ok(amb, ['abrir', 'T1']);
+    const f = primeiro(resolvidas(amb), 'fila.resolvida');
+    assert.equal(resolvidas(amb).length, 1);
+    assert.equal(f.dados.item, aberto.id);
+    assert.deepEqual(itensDeOperacao(amb), []);
+  });
+
+  test('fechar-com-diario-ilegivel-mantem-o-resultado: o diário que não lê depois do fechar não troca o resultado nem o rc (T43 r1)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    const arq = join(amb.entregas, readdirSync(amb.entregas).find((n) => /^events\..*loop.*\.jsonl$/.test(n)));
+    appendFileSync(arq, 'isto nao e json\n');
+    const r = amb.cli(['fechar', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.erro, undefined);
+    assert.equal(existsSync(join(amb.dir, '.harness', 'worktrees', 'T1')), false, 'a worktree saiu');
+  });
+
+  test('abrir-e-fechar-com-entrega-publicada-nao-gravam: resolverOperacao nunca troca o resultado nem grava depois do encerramento (T43)', () => {
+    const amb = ambiente();
+    amb.aprovar('T1');
+    assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
+    amb.semear([ENCERRADA]);
+    const antes = bytesDoDiario(amb);
+    ok(amb, ['fechar', 'T1']);
+    assert.deepEqual(resolvidas(amb), []);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
   test('falha-ao-gravar-mantem-o-erro: o evento que não grava não troca o erro do integrar, e uma Falha fora da lista nem tenta', () => {
     const amb = ambiente();
     amb.aprovar('T1');
@@ -980,4 +1109,83 @@ describe('proxima-avisa-task-grande: o pico de contexto do implementador (REQ-TO
     assert.deepEqual((proxima(amb).aviso ?? []).filter((a) => /pico/.test(a)), []);
     assert.deepEqual((proxima(ambiente()).aviso ?? []).filter((a) => /pico/.test(a)), []);
   });
+});
+
+// ── GM-32 T39 (REQ-DNO-1): a dona ilegível na fila, pelo CLI real ───────────────────────────────────────────────────────────────────────────
+describe('dona ilegível: o item do dono em `fila listar`', () => {
+  const DONA_SEM_PROCESSO = { sessao: 'SX', pid: null, inicio: null, config: 'a'.repeat(12) };
+  const comDona = (extra = []) => {
+    const amb = ambiente();
+    amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_SEM_PROCESSO }], ...extra]);
+    return amb;
+  };
+  const daDona = (lista) => lista.filter((i) => i.tipo === 'dona_ilegivel');
+
+  test('fila-listar-traz-o-item-da-dona-ilegivel: texto, sessão, idade, as 2 opções e a recomendação; do dono, sem comando', () => {
+    const amb = comDona();
+    const [i, ...resto] = daDona(listar(amb).itens);
+    assert.equal(resto.length, 0);
+    assert.equal(i.id, idDe(amb, 'task.iniciada'));
+    assert.deepEqual([i.responsavel, i.tasks, i.etapa, i.comando, i.sessao, i.recomendada], ['dono', ['T1'], 'responder', null, 'SX', 0]);
+    assert.equal(i.texto, 'T1: não dá para ler se a sessão que a iniciou ainda existe');
+    assert.equal(i.desde, amb.eventos().find((e) => e.tipo === 'task.iniciada').ts);
+    assert.deepEqual(i.opcoes, ['A sessão ainda existe: voltar a ela com `claude --resume SX`', 'A sessão acabou, e você tem certeza: `/gabarito-mestre:liberar T1`']);
+  });
+
+  test('item-nao-aparece-para-a-dona: --sessao SX (e o ambiente de SX) não o vê; outra sessão e a sem sessão conhecida o veem', () => {
+    const amb = comDona();
+    assert.equal(daDona(ok(amb, ['fila', 'listar', '--sessao', 'SX']).j.itens).length, 0, '--sessao da dona');
+    assert.equal(daDona(ok(amb, ['fila', 'listar'], { extra: { CLAUDE_CODE_SESSION_ID: 'SX' } }).j.itens).length, 0, 'ambiente da dona');
+    assert.equal(daDona(ok(amb, ['fila', 'listar', '--sessao', 'S2']).j.itens).length, 1, 'outra sessão');
+    assert.equal(daDona(ok(amb, ['fila', 'listar'], { extra: { CLAUDE_CODE_SESSION_ID: undefined } }).j.itens).length, 1, 'sem sessão conhecida');
+  });
+
+  test('item-com-outra-task-livre: a T3 livre despacha, e o item da T1 está na fila ao lado, sem depender de esperar dono_vivo', () => {
+    const amb = comDona();
+    const p = proxima(amb);
+    assert.equal(p.acao.tipo, 'despachar', JSON.stringify(p.acao));
+    assert.deepEqual(tarefasDe(p.acao), ['T3:implementador']);
+    assert.equal(daDona(listar(amb).itens).length, 1);
+  });
+
+  test('item-nao-para-o-loop: fila listar e proxima não gravam loop.parar nem nada no diário', () => {
+    const amb = comDona();
+    const antes = bytesDoDiario(amb);
+    listar(amb);
+    proxima(amb);
+    proxima(amb, '--sessao', 'SX');
+    assert.deepEqual(amb.tipos().filter((t) => t === 'loop.parar'), []);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
+  test('fila-resolver-recusa-o-item: o item é do dono; o orquestrador não o resolve, e nada é gravado', () => {
+    const amb = comDona();
+    const antes = bytesDoDiario(amb);
+    const id = daDona(listar(amb).itens)[0].id;
+    const r = amb.cli(['fila', 'resolver', id, '--resultado', 'a sessão acabou']);
+    assert.equal(r.j?.ok, false, r.out);
+    assert.equal(r.j.erro, 'item_do_dono');
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
+  test('item-some-quando-a-dona-age: a retomada devolve a task a pendente e o item sai da fila (CLI real)', () => {
+    const amb = comDona();
+    assert.equal(daDona(listar(amb).itens).length, 1);
+    amb.semear([['task.reaberta', { task: 'T1', origem: 'retomada' }]]);
+    assert.equal(daDona(listar(amb).itens).length, 0);
+  });
+});
+
+test('texto-diz-onde-aparece-a-dona-ilegivel (GM-32 T39): a frase do anexo e da skill liberar (item `dona_ilegivel` de `fila listar`, do dono) vale no CLI real, uma vez por tipo e por responsável', () => {
+  const plugin = join(AQUI, '..', '..');
+  const anexo = readFileSync(join(plugin, 'skills', 'gabarito-loop', 'fila-e-vaga.md'), 'utf8');
+  const skill = readFileSync(join(plugin, 'skills', 'liberar', 'SKILL.md'), 'utf8');
+  assert.match(anexo, /o id vem na recusa e no item `dona_ilegivel` de `fila listar`, que é do dono/);
+  assert.match(skill, /o item `dona_ilegivel` de `fila listar`/);
+  const amb = ambiente();
+  amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'SX', pid: null, inicio: null, config: 'a'.repeat(12) } }]]);
+  const itens = listar(amb).itens.filter((i) => i.tipo === 'dona_ilegivel');
+  assert.deepEqual(itens.map((i) => [i.tipo, i.responsavel]), [['dona_ilegivel', 'dono']]);
+  // a recusa do assumir (a outra ponta da frase: "o id vem na recusa") traz o mesmo id da sessão que o item
+  assert.equal(itens[0].sessao, 'SX');
 });

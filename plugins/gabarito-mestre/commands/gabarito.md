@@ -2,6 +2,7 @@
 description: Pausa ou retoma o loop do plano sem o mod (`pausar` ou `retomar`)
 argument-hint: pausar|retomar
 allowed-tools: Read, Bash(node:*)
+disable-model-invocation: true
 ---
 
 Caminho **sem mod** do kill switch (com o mod, `/gabarito pausar|retomar` faz o mesmo e grava `loop.pausa` no diário).
@@ -14,38 +15,34 @@ Uso sem o mod:
 O painel precisa do mod; sem ele não há o painel.
 ```
 
-A pausa é o arquivo `.harness/PAUSAR` na raiz do checkout principal. Com ele, a guarda nega `Agent` a todos e toda
+A pausa é o arquivo `.harness/PAUSAR` na raiz do checkout principal (JSON `{autor, motivo, em}`). Com ele, a guarda nega `Agent` a todos e toda
 ferramenta a subagent ("pausado"). Uma ferramenta já em curso termina; a pausa vale do próximo despacho em diante.
+Na pausa do **orquestrador** (a que ele grava pelo CLI de pausa, autor `orquestrador`) a Sombra ainda roda e lê o brief; na do **dono** nada roda.
 
-**Não calcule raiz nem use caminho relativo.** O estado vem de um CLI só de leitura, que usa as mesmas funções da guarda:
+**Quem grava o arquivo é o hook deste comando, antes deste texto** (autor `dono`; recusa sessão `-p`): você não escreve nem remove nada. Escrever ou remover
+`.harness/PAUSAR` pelo modelo, fora do CLI, cai no anel de integridade da guarda, que responde `ask`; aqui nem é preciso. O que o hook fez está na linha
+dele ("Pausado" ou "Retomado"); hook que recusou (`-p`, subagent, ponteiro ilegível) bloqueia o comando e este texto nem chega.
+
+**Não calcule raiz nem use caminho relativo.** O estado vem do CLI, que usa as mesmas funções da guarda e sem argumento só lê:
 `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/pausa.mjs"`. Ele imprime `{pausado, ilegivel, alvo, existentes}` (`alvo`: checkout principal
-onde gravar; `existentes`: raízes onde o arquivo existe) e sai 0, ou 2 fora de repositório ("Fora de repositório: nada alterado", pare). Outro rc,
+onde o arquivo vale; `existentes`: raízes onde o arquivo existe) e sai 0, ou 2 fora de repositório ("Fora de repositório: nada alterado", pare). Outro rc,
 ou saída que não é esse JSON: "Não sei o estado: nada alterado", e pare. Limite: o CLI parte do cwd, não da raiz da sessão.
 **Se `alvo` não é o repositório desta sessão, pare e diga.** Sessão aberta em worktree com `cd` ao principal: a pausa gravada na raiz da sessão não aparece aqui; a guarda
-nega e o usuário vê "pausado" na negação. Caminho com `'` quebra o comando literal: cai em "não está pausado" pela reconsulta.
+nega e o usuário vê "pausado" na negação.
 
-**Antes de agir, avise o usuário:** escrever ou remover `.harness/PAUSAR` pelo modelo cai no anel de integridade da guarda, que
-responde `ask`. A pergunta é esperada e é a barreira, não um erro: o usuário confirma se foi ele quem pediu. Negada, nada muda.
-
-Consulte o CLI antes de agir. `ilegivel:true`, ou `alvo` nulo com `pausado:false`: nada de gravar nem remover ("não sei").
-- `pausar`: `pausado:true`: "Já pausado em <existentes>", pare. `ilegivel:true`: "Pausado: principal desconhecido", pare. `pausado:false`
-  e `alvo` definido: grave com caminho absoluto entre aspas simples, `mkdir -p '<alvo>/.harness' && printf 'pausado\n' > '<alvo>/.harness/PAUSAR'`.
-- `retomar`: `pausado:false`: "Não estava pausado", pare. `ilegivel:true`: "Continua pausado: ponteiro da worktree ilegível", sem remover, com a
-  causa. Senão remova **cada** raiz de `existentes`: `rm '<raiz>/.harness/PAUSAR'` (se for diretório o `rm` falha: a reconsulta diz "continua pausado").
+A reconsulta decide o que você relata: reconsulte o CLI antes de relatar, sempre com o caminho absoluto de `alvo` (o arquivo é `<alvo>/.harness/PAUSAR`). `ilegivel:true`, ou `alvo` nulo com `pausado:false`: "não sei", sem mais nada.
+- `pausar`: "Pausado" só com `pausado:true` e `alvo` em `existentes`. `pausado:false`: "não está pausado" (o hook falhou: diga e pare).
+- `retomar`: "Retomado" só com `pausado:false`. `pausado:true`: "Continua pausado" e a causa; nada de remover pelo modelo.
   Remover o arquivo **não recomeça nada**: task em voo continua em voo, e o `proxima` pula uma task `implementando`, `corrigindo`
   ou `em_revisao` sem agente (devolve a seguinte, ou `parar nao_conseguiu`). Quem recomeça é a retomada, assim:
   - **Com o mod**, `/gabarito retomar` faz tudo: com 0 agentes vivos reabre cada task em voo (`task.reaberta`, origem `retomada`),
     grava `loop.pausa` e abre o turno do loop sem ninguém digitar. Com agentes vivos não reabre nada: eles terminam e a notificação
     retoma. Diário, plano ou lista de agentes ilegíveis: não reabre e diz a causa.
-  - **Sem o mod**, é você quem reabre. Depois de remover o arquivo, com 0 agentes seus vivos, leia o diário
+  - **Sem o mod**, é você quem reabre. Depois de o hook remover o arquivo, com 0 agentes seus vivos, leia o diário
     (`.harness/entregas/<id>/events.*.jsonl`) e chame, para cada task em voo,
     `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/loop.mjs" reabrir <task>` (grava `task.reaberta`, origem `retomada`); só então
     `loop.mjs proxima --vivos 0 --sessao <id>` (o id do cartão do `SessionStart`) e siga o ciclo da skill `gabarito-loop`. Com agente vivo, **não reabra**: dois implementadores na
     mesma worktree não existem; espere o hand-back. Diário ilegível: não reabra e diga a causa.
-
-Depois, **reconsulte o CLI** e relate só o que ele mostra, sempre com o caminho absoluto: o `rc` do `printf` e do `rm` nunca decide o relato.
-"Pausado" só com `alvo` em `existentes`; "retomado" só com `pausado:false`. Comando negado (`ask` recusado): a reconsulta diz "não está pausado"
-ou "continua pausado". Reconsulta que falha: "não sei".
 
 ## O que só o mod entende (não passa por este comando)
 

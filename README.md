@@ -178,6 +178,8 @@ Regra de `referencia.md §3.5`: **o orquestrador não lê saída bruta que um su
 
 **Dona da task (2.8.0).** `iniciar` grava quem é a dona de cada task em voo (sessão, processo e o hash da conta, nunca o caminho); `proxima`, o Stop, o mod e o painel leem a mesma dona. Uma sessão auxiliar no mesmo clone (um `claude -p`) só avisa: não reabre, não para e não grava. A dona que morreu se troca com `loop.mjs assumir <task>`; task em voo de dona sem processo legível só sai pela própria dona (`--resume`) ou pelo dono. Subagent só roda dos scripts de estado o que a lista do papel permite. O gate restaura o recurso que a mutação suja (`gates.restaurar`). Detalhe e limites: `CHANGELOG.md` [2.8.0].
 
+**Pausa, espera, mutação e dona sem processo (2.8.1).** `pausa.mjs pausar --motivo <t>` e `retomar` pausam o loop com o autor `orquestrador` (a Sombra segue lendo; a pausa do dono o CLI não desfaz), e `loop.mjs esperar --motivo <m> --ref <r> --ate <HH:MM|ISO>` declara uma espera de até 4 h que não é parada: o painel mostra `PAUSADO` e `AGUARDANDO`. O revisor muta pelo CLI num espelho descartável (`loop.mjs mutar <task> <nome>`) e o implementador grava as mutações da task (`loop.mjs mutacoes <task> --de <arquivo>`). O `integrar` aceita task com merge e leva os `recursos` da task ao gate. A dona sem processo legível sai pelo dono, com `/gabarito-mestre:liberar <task>`. Detalhe, issues que fecham e limites: `CHANGELOG.md` [2.8.1].
+
 ---
 
 ## Atualizar de 1.0.x

@@ -46,8 +46,8 @@ describe('ehRepoDoPlugin — cópia instalada sob um pai com marketplace.json al
 });
 
 describe('gates/package.json 1.1.0', () => {
-  test('version é 2.8.0 (GM-27, REQ-VRS-1; tag e release só o dono publica, next ⇒ main)', () => {
-    assert.equal(pkg.version, '2.8.0');
+  test('version é 2.8.1 (GM-32, REQ-VRS-1; tag e release só o dono publica, next ⇒ main)', () => {
+    assert.equal(pkg.version, '2.8.1');
   });
   test('versao-formato: plugin.json e gates dizem a mesma versão SemVer, com no máximo o sufixo alpha.N', { skip: noPlugin }, () => {
     for (const v of [ler(PLUGIN_JSON).version, pkg.version]) assert.match(v, /^\d+\.\d+\.\d+(-alpha\.\d+)?$/, `versão fora do formato: ${v}`);
@@ -162,6 +162,16 @@ describe('gates/package.json 1.1.0', () => {
     assert.match(t, /se `alvo` não é o repositório desta sessão, pare e diga/i);
     assert.match(t, /reconsult/);
     assert.equal(existsSync(join(GATES, 'scripts', 'pausa.mjs')), true);
+  });
+  test('gabarito-comando-nao-grava-pelo-modelo (GM-32 T16): quem grava é o hook do dono; o texto não manda o modelo escrever nem remover o arquivo, e só o dono o invoca', { skip: fora }, () => {
+    const t = readFileSync(join(RAIZ, 'plugins', 'gabarito-mestre', 'commands', 'gabarito.md'), 'utf8');
+    assert.match(t, /^disable-model-invocation: true$/m);
+    assert.match(t, /Quem grava o arquivo é o hook deste comando/);
+    assert.match(t, /autor `dono`; recusa sessão `-p`/);
+    assert.doesNotMatch(t, /printf '/, 'o modelo não grava o arquivo');
+    assert.doesNotMatch(t, /\brm '/, 'o modelo não remove o arquivo');
+    assert.doesNotMatch(t, /grave com caminho absoluto/);
+    assert.equal(existsSync(join(GATES, 'scripts', 'pausa-dono.mjs')), true);
   });
   test('marketplace-name: na virada o catálogo se chama gabarito-mestre (quem atualiza usa gabarito-mestre@gabarito-mestre)', { skip: noMkt }, () => {
     assert.equal(ler(MKT_JSON).name, 'gabarito-mestre');

@@ -1,0 +1,122 @@
+[
+ {
+  "nome": "T45b_espera_esconde",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;",
+  "para": "const vig = escondida && c.pausa !== null ? pararVigente(ord) : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45c_pausa_do_orquestrador_esconde",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;",
+  "para": "const vig = escondida && c.pausa === null ? pararVigente(ord) : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45d_pausa_do_dono_deixa_de_esconder",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;",
+  "para": "const vig = escondida ? pararVigente(ord) : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45e_progresso_nao_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "    if (LIMPA_PARAR.has(ord[i].tipo)) return null;\n    if (ord[i].tipo === 'loop.parar') {",
+  "para": "    if (ord[i].tipo === 'loop.parar') {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45f_faixa_vira_PAROU",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "const v = ord === null || semLoopParar === true ? null : pararVigente(ord);",
+  "para": "const v = ord === null ? null : pararVigente(ord);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sem-progresso-sob-espera test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45g_sem_linha_no_atencao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "de": "if (trava.soGravada && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45a_tudo_gravado_some",
+  "de": "if (d === null || (typeof d.motivo === 'string' && CURA_VISTA_PELO_PAINEL.includes(d.motivo))) return null;",
+  "para": "return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_motivo_fora_da_lista_some",
+  "de": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho'];",
+  "para": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho', 'nao_conseguiu'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_lista_aceita_motivo_nao_provado_teto_rodadas",
+  "de": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho'];",
+  "para": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho', 'teto_rodadas'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_lista_aceita_motivo_nao_provado_bloqueio_guarda",
+  "de": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho'];",
+  "para": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho', 'bloqueio_guarda'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_lista_aceita_motivo_nao_provado_sem_progresso",
+  "de": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho'];",
+  "para": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho', 'sem_progresso'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45h_lista_vazia_ci_curado_segue",
+  "de": "const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho'];",
+  "para": "const CURA_VISTA_PELO_PAINEL: readonly string[] = [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45j_vig_ultimo_vira_primeiro",
+  "de": "const d = vig !== null && ehObj(vig.ultimo.dados) ? vig.ultimo.dados : null;",
+  "para": "const d = vig !== null && ehObj(vig.primeiro.dados) ? vig.primeiro.dados : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45i_nucleo_parar_escondida_vai_ao_atencao",
+  "de": "if (trava.soGravada && c.semLoopParar) travaNoParou",
+  "para": "if (trava.soGravada || c.semLoopParar) travaNoParou",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-gravada test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T45k_gravada_perde_a_task",
+  "de": "task = typeof d.task === 'string' && plano.tasks.some((t) => t.id === d.task) ? d.task : null;\n      soGravada = true;",
+  "para": "soGravada = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=particao-dos-motivos test/painel-blocos.test.ts",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

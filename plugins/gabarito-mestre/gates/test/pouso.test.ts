@@ -10,10 +10,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { montarRepo } from './fumaca-loop/caminhada.mjs';
 import {
   analisarFronteira, CABECALHO, codigoPonte, marcaDeProgresso, dadosMedicao, ehMensagemDoDono, ehRevisor, INSTANTANEO_MAX, jaParou, lerX, negaDespacho, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
-  citarTeto, linhaDoTeto, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe,
+  citarTeto, linhaDoTeto, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../src/pouso.ts';
 import { contextoDaDecisao, pousoDaFronteira, situacaoDaBaseAlta, VOLTA_DO_CLEAR_PP } from '../src/pouso.ts';
-import { comLimite, lerLeitura, noTeto, pousoPendente, tentativasDoPouso, X_NUNCA, type Leitura, type Medicao } from '../src/pouso-pendente.ts';
+import { comLimite, lerLeitura, limpezaConfirmada, noTeto, pousoPendente, sessoesDeRetomada, tentativasDoPouso, X_NUNCA, type Leitura, type Medicao } from '../src/pouso-pendente.ts';
 import { CONTEXTO_PADRAO } from '../src/limite-contexto.ts';
 import { TIPOS_EVENTO } from '../src/formas.ts';
 import { TIPOS_DE_TASK } from '../src/loop.ts';
@@ -1356,6 +1356,29 @@ test('nenhum-tipo-novo-e-progresso', async () => {
   assert.deepEqual(Object.keys(NOVOS).sort(), TIPOS_EVENTO.filter((t) => /^(task\.assumida|espera\.|pausa\.declarada|mutacoes\.|mutacao\.|recurso\.)/.test(t)).sort());
 });
 
+// GM-32 T20: os 4 tipos da 2.8.1 são registro e estado, nunca progresso: a `sessao.limpa` que o mod grava a cada /clear confirmado e o aviso da sessão não zeram o `sem_progresso`.
+test('nenhum-tipo-da-2-8-1-e-progresso', async () => {
+  const { TIPOS_DE_PROGRESSO } = await import('../src/loop.ts');
+  const { linhasDeProgresso } = await import('../src/fila.ts');
+  const NOVOS: Record<string, Record<string, unknown>> = {
+    'pergunta.dono': { categoria: 'regra_negocio', sessao: 'S1' },
+    'recibo.gravado': { papel: 'implementador', arquivo: 'relatorios/T1-implementador-r1.md', resultado: 'entregue', blocker: 0, major: 0 },
+    'aviso.sessao': { apelido: 'vaga-a', chave: 'ociosa' },
+    'sessao.limpa': { via: 'mod' },
+  };
+  const parar: [TipoEvento, Record<string, unknown>] = ['loop.parar', { motivo: 'teto_rodadas' }];
+  for (const [tipo, dados] of Object.entries(NOVOS)) {
+    const e: [TipoEvento, Record<string, unknown>] = [tipo as TipoEvento, dados];
+    assert.ok(TIPOS_EVENTO.includes(tipo as TipoEvento), `${tipo} em TIPOS_EVENTO`);
+    assert.equal(marcaDeProgresso(diario(ini('a'), con('a'), e)), 2, `${tipo} não soma à marca`);
+    assert.equal(jaParou(diario(ini('a'), parar, e)), true, `${tipo} depois do parar não o desfaz`);
+    assert.ok(!TIPOS_DE_PROGRESSO.includes(tipo), `${tipo} fora de TIPOS_DE_PROGRESSO`);
+    assert.ok(!TIPOS_DE_TASK.includes(tipo), `${tipo} fora de TIPOS_DE_TASK`);
+    assert.equal(linhasDeProgresso(diario(ini('a'), con('a'), e)), linhasDeProgresso(diario(ini('a'), con('a'))), `${tipo} não soma às linhas de progresso`);
+  }
+  assert.deepEqual(Object.keys(NOVOS).sort(), ['aviso.sessao', 'pergunta.dono', 'recibo.gravado', 'sessao.limpa']);
+});
+
 // ---- GM-27 T10 (REQ-DNO-1, REQ-DNO-2): a op `donos` da ponte (node real, `situacoesDasDonas` real) ----
 import { spawn } from 'node:child_process';
 import { symlinkSync } from 'node:fs';
@@ -1448,5 +1471,164 @@ process.stdout.write(r.stdout);`;
     const torto = donosDe(e, 'S1');
     assert.equal(torto.ok, false);
     assert.match(torto.erro, /diário ilegível/);
+  });
+}
+
+// ================= GM-32 T41 (REQ-POU-1, backlog 394): `waiting` entregue e tentativas confirmadas =================
+// Mutações T41a a T41i: test/mutacoes/gm32-t41.json. A regra do pouso é a de `vivosParaPouso`; o `vivos` do núcleo, a conta do painel e o `proxima --vivos` seguem com `vivosDe`.
+{
+  const T0 = Date.parse('2026-12-22T12:00:00.000Z');
+  const em = (s: number): string => new Date(T0 + s * 1000).toISOString();
+  const handback = (id: string, s: number, seq: number): Evento => ({ ...evT('custo.medicao', { tokens: 10 }, `sub-${id}`, seq, em(s)), agente: `subagent:${id}` });
+  const rodando = (id: string, s: number, seq: number): Evento =>
+    evT('fato.medido', { chave: 'agente', fonte: 'mod', valor: { id, papel: 'implementador', estado: 'running' } }, 'mod', seq, em(s));
+  const vistos = (o: Record<string, number> = {}): Map<string, number> => new Map(Object.entries(o).map(([k, s]) => [k, T0 + s * 1000]));
+  const w = (o: Record<string, unknown> = {}) => ({ id: 'a1', status: 'waiting', ...o });
+
+  test('waiting-com-taskStatus-completed-nao-conta: o agente que terminou o turno e espera trabalho em segundo plano não segura o pouso', () => {
+    assert.equal(vivosParaPouso([w({ taskStatus: 'completed' })], [], vistos()), 0);
+    assert.equal(vivosDe([w({ taskStatus: 'completed' })]), 1, 'o `vivos` do núcleo, do painel e do proxima não muda');
+    assert.equal(vivosParaPouso([w({ taskStatus: 'completed' }), w({ id: 'a2', taskStatus: 'completed' })], [], vistos()), 0, 'cada um julgado por si');
+    assert.equal(vivosParaPouso([w({ taskStatus: 'completed' }), w({ id: 'a2' })], [], vistos()), 1, 'o outro, sem marca, conta');
+  });
+  test('waiting-com-hand-back-depois-do-running-nao-conta: custo.medicao do id depois do último running (da memória do mod ou do diário)', () => {
+    assert.equal(vivosParaPouso([w()], [handback('a1', 20, 1)], vistos({ a1: 10 })), 0, 'running da memória do mod');
+    assert.equal(vivosParaPouso([w()], [rodando('a1', 10, 1), handback('a1', 20, 2)], vistos()), 0, 'running do fato.medido do diário');
+    assert.equal(vivosParaPouso([w()], [handback('a1', 20, 1)], vistos({ a1: 20 })), 1, 'running no mesmo instante: o hand-back não é depois');
+    assert.equal(vivosParaPouso([w()], [handback('a2', 20, 1)], vistos({ a1: 10 })), 1, 'hand-back de outro id não vale');
+    const dele = { ...handback('a1', 20, 1), agente: 'orquestrador' };
+    assert.equal(vivosParaPouso([w()], [dele], vistos({ a1: 10 })), 1, 'custo.medicao do orquestrador não é hand-back');
+    assert.equal(vivosParaPouso([w()], [{ ...handback('a1', 20, 1), ts: 'ontem' }], vistos({ a1: 10 })), 1, 'ts ilegível não vale');
+    assert.equal(vivosParaPouso([w()], [{ ...evT('fato.medido', { chave: 'outro', valor: { id: 'a1', estado: 'running' } }, 'mod', 1, em(30)) }, handback('a1', 20, 2)], vistos({ a1: 10 })), 0, 'fato de outra chave não é running');
+  });
+  test('waiting-com-taskStatus-running-conta: quem segura o turno vive, mesmo com hand-back antigo', () => {
+    assert.equal(vivosParaPouso([w({ taskStatus: 'running' })], [], vistos()), 1);
+    assert.equal(vivosParaPouso([w({ taskStatus: 'running' })], [handback('a1', 20, 1)], vistos({ a1: 10 })), 1);
+    for (const taskStatus of ['pending', 'paused', 'failed', 'killed']) assert.equal(vivosParaPouso([w({ taskStatus })], [], vistos()), 1, taskStatus);
+  });
+  test('waiting-sem-marca-conta: o caso de permissão, sem taskStatus e sem hand-back, e o dado ilegível, contam como vivos', () => {
+    assert.equal(vivosParaPouso([w()], [], vistos()), 1);
+    assert.equal(vivosParaPouso([w()], [], vistos({ a1: 10 })), 1, 'visto running e sem hand-back');
+    for (const taskStatus of [7, null, '', 'terminado', {}, ['completed']]) assert.equal(vivosParaPouso([w({ taskStatus })], [], vistos()), 1, JSON.stringify(taskStatus));
+    assert.equal(vivosParaPouso([{ status: 'waiting', taskStatus: 'completed', id: 7 }], [], vistos()), 0, 'id ilegível mas a marca própria vale');
+    assert.equal(vivosParaPouso([{ status: 'waiting', id: 7 }], [handback('7', 20, 1)], vistos()), 1, 'sem id texto não há hand-back a casar');
+    assert.equal(vivosParaPouso([w()], 'lixo' as unknown as Evento[], vistos({ a1: 10 })), 1, 'diário ilegível: sem hand-back');
+  });
+  test('hand-back-antes-do-ultimo-running-conta: o agente que acordou depois de entregar volta a contar', () => {
+    assert.equal(vivosParaPouso([w()], [handback('a1', 20, 1)], vistos({ a1: 30 })), 1, 'running visto pelo mod depois');
+    assert.equal(vivosParaPouso([w()], [handback('a1', 20, 1), rodando('a1', 30, 2)], vistos()), 1, 'running do diário depois');
+    assert.equal(vivosParaPouso([w()], [rodando('a1', 30, 1), handback('a1', 20, 2)], vistos()), 1, 'vale o instante, nunca a posição na lista');
+    assert.equal(vivosParaPouso([w({ taskStatus: 'completed' })], [handback('a1', 20, 1)], vistos({ a1: 30 })), 0, 'a marca taskStatus vale sozinha');
+  });
+  test('entregue-volta-a-running-conta: running conta sempre, com taskStatus completed ou hand-back', () => {
+    assert.equal(vivosParaPouso([{ id: 'a1', status: 'running', taskStatus: 'completed' }], [handback('a1', 20, 1)], vistos({ a1: 10 })), 1);
+    assert.equal(vivosParaPouso([{ id: 'a1', status: 'pending', taskStatus: 'completed' }], [], vistos()), 1);
+    assert.equal(vivosParaPouso([{ id: 'a1', status: 'dormindo', taskStatus: 'completed' }], [], vistos()), 1, 'status desconhecido conta');
+    for (const s of ['idle', 'completed', 'failed', 'killed']) assert.equal(vivosParaPouso([{ id: 'a1', status: s }], [], vistos()), 0, s);
+    const m = vistos();
+    lembrarRunning(m, [{ id: 'a1', status: 'running' }, { id: 'a2', status: 'waiting' }, { id: 7, status: 'running' }, null, 'x'], T0 + 50_000);
+    assert.deepEqual([...m], [['a1', T0 + 50_000]], 'só o running com id texto fica na memória');
+    lembrarRunning(m, [{ id: 'a1', status: 'running' }], T0 + 40_000);
+    assert.equal(m.get('a1'), T0 + 50_000, 'a memória só avança');
+    lembrarRunning(m, 'lixo', T0 + 90_000); lembrarRunning(m, [{ id: 'a3', status: 'running' }], Number.NaN);
+    assert.deepEqual([...m.keys()], ['a1'], 'lista ilegível ou hora ilegível não anota');
+  });
+  test('volta-a-waiting-sem-hand-back-novo-conta: custo.medicao é único por agente; quem foi a running e voltou a waiting depois do hand-back conta', () => {
+    const m = vistos({ a1: 10 });
+    const ev = [handback('a1', 20, 1)];
+    assert.equal(vivosParaPouso([w()], ev, m), 0, 'entregou');
+    lembrarRunning(m, [{ id: 'a1', status: 'running' }], T0 + 30_000); // acordou
+    assert.equal(vivosParaPouso([{ id: 'a1', status: 'running' }], ev, m), 1);
+    assert.equal(vivosParaPouso([w()], ev, m), 1, 'voltou a waiting e o hand-back é o mesmo, de antes');
+    assert.equal(vivosParaPouso([w({ taskStatus: 'completed' })], ev, m), 0, 'salvo taskStatus completed');
+  });
+  test('sem-running-visto-hand-back-vale: sem running na memória nem no diário, qualquer hand-back do id basta', () => {
+    assert.equal(vivosParaPouso([w()], [handback('a1', 1, 1)], vistos()), 0);
+    assert.equal(vivosParaPouso([w()], [handback('a1', 1, 1)], undefined), 0, 'sem memória (mod recarregado)');
+    assert.equal(vivosParaPouso([w()], [], undefined), 1);
+  });
+  test('lista-ausente-conta-1: lista ausente, corrompida ou com item ilegível conta, como o vivosDe', () => {
+    for (const l of [null, undefined, {}, 'running', 7]) assert.equal(vivosParaPouso(l, [], vistos()), 1, String(l));
+    assert.equal(vivosParaPouso([], [], vistos()), 0);
+    assert.equal(vivosParaPouso([null, 7, { id: 'a1' }], [], vistos()), 3);
+    assert.equal(vivosParaPouso([{ id: 'a1', status: 'completed' }, 7], [], vistos()), 1);
+  });
+
+  test('painel-e-proxima-mesma-conta-com-waiting-entregue: a regra do pouso não entra na fila: o painel (estadoDoVivo) e o `proxima --vivos` (o núcleo sem `vivosPouso`) contam o waiting entregue como hoje', async () => {
+    const { estadoDoVivo } = await import('../src/painel-equipe.ts');
+    const { proximaAcao } = await import('../src/loop.ts');
+    const entregue = w({ taskStatus: 'completed' });
+    assert.equal(vivosParaPouso([entregue], [], vistos()), 0, 'a conta do pouso');
+    assert.equal(estadoDoVivo(entregue, new Set()), 'ativo', 'o painel segue contando o waiting como ativo (REQ-FIL-1)');
+    assert.equal(estadoDoVivo(w(), new Set()), 'ativo');
+    assert.equal(vivosDe([entregue]), 1, 'o `vivos` que o proxima, o Stop e o painel leem');
+    // `proxima --vivos 1` (sem `vivosPouso`): a fronteira acima de X espera o agente, como antes da T41
+    const evs: Evento[] = [
+      evT('task.iniciada', { task: 'a', papel: 'implementador' }, 'o', 1), evT('task.concluida', { task: 'a', sha: 'abc' }, 'o', 2),
+      evT('review.veredito', { task: 'a', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }, 'o', 3), evT('task.integrada', { task: 'a', sha: 'def' }, 'o', 4),
+    ];
+    const plano = { entrega: 'GM-32', tasks: [{ id: 'a', deps: [], arquivos: ['a.ts'] }, { id: 'b', deps: [], arquivos: ['b.ts'] }] };
+    const sinais = { slots: 3, percent: 90, x: 50, pausado: false, vivos: 1, tokens: null, tetoTokens: null, podePousar: true };
+    assert.deepEqual(proximaAcao(plano, evs, sinais), { tipo: 'esperar', motivo: 'agentes vivos antes do pouso' });
+  });
+
+  // ---- Causa B: tentativas confirmadas pela base (REQ-POU-1, spec :140-142) ----
+  const pouso = (sessao: string, s: number, seq: number): Evento => evT('sessao.pouso', { percent: 60, x: 50 }, sessao, seq, em(s));
+  const tentativa = (sessao: string, s: number, seq: number, n = 2): Evento => evT('sessao.pouso.tentativa', { n }, sessao, seq, em(s));
+  const retomada = (sessao: string, s: number, seq: number): Evento => evT('sessao.retomada', { via: 'mod', chars: 10 }, sessao, seq, em(s));
+  const limpa = (sessao: string, s: number, seq: number, via = 'mod'): Evento => evT('sessao.limpa', { via }, sessao, seq, em(s));
+  const veredito = (s: number, seq: number): Evento => evT('review.veredito', { task: 'a', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }, 'orq', seq, em(s));
+  const leituraComBase = (base: number, o: Partial<Leitura> = {}): Leitura => ({ sessao: 'sB', percent: 0, fonte: 'mod', emMs: T0, tokens: base, janela: 200 * K, base, ...o });
+
+  test('base-abaixo-de-x-zera-tentativas: a limpa de quem retomou depois do pouso, com a base abaixo do mesmo x do pousoPendente, zera; o pouso seguinte conta de novo', () => {
+    assert.equal(limpezaConfirmada(leituraComBase(20 * K), 50, CONTEXTO_PADRAO), true);
+    assert.equal(limpezaConfirmada(leituraComBase(110 * K), 50, CONTEXTO_PADRAO), true, 'a folga de 40 mil exata ainda é base');
+    const antes = [veredito(0, 1), pouso('sA', 10, 2), retomada('sB', 12, 3)];
+    assert.deepEqual(tentativasDoPouso(antes), { n: 1, ultimoMs: T0 + 10_000 });
+    const confirmada = [...antes, limpa('sB', 20, 4)];
+    assert.deepEqual(tentativasDoPouso(confirmada), { n: 0, ultimoMs: T0 + 10_000 }, 'a limpa confirmada zera a contagem; a hora do último pouso segue (a espera de 60 s entre pousos)');
+    // pouso, /clear confirmado, conversa nova e pouso de novo, sem veredito entre eles: a contagem recomeça de 1, não chega em 3
+    const denovo = [...confirmada, pouso('sB', 30, 5), retomada('sC', 32, 6)];
+    assert.deepEqual(tentativasDoPouso(denovo), { n: 1, ultimoMs: T0 + 30_000 });
+    const repete = [...denovo, limpa('sC', 40, 7), pouso('sC', 50, 8), tentativa('sD', 60, 9), retomada('sD', 61, 10)];
+    assert.deepEqual(tentativasDoPouso(repete), { n: 2, ultimoMs: T0 + 60_000 }, 'a 3ª conversa, depois de 2 limpas confirmadas, está na 2ª tentativa e não esgota as 3');
+    // a tentativa também é zerada
+    const comTentativa = [...antes, tentativa('sB', 15, 4), limpa('sB', 20, 5)];
+    assert.equal(tentativasDoPouso(comTentativa).n, 0);
+    // por sessão: a contagem da própria conversa também recomeça depois da limpa
+    assert.deepEqual(tentativasDoPouso([...antes, limpa('sB', 20, 4), pouso('sB', 30, 5)], 'sB'), { n: 1, ultimoMs: T0 + 30_000 });
+    assert.deepEqual(tentativasDoPouso(confirmada, 'sA'), { n: 0, ultimoMs: T0 + 10_000 });
+    // o veredito continua zerando
+    assert.equal(tentativasDoPouso([...antes, veredito(15, 4)]).n, 0);
+  });
+  test('base-alta-nao-zera: sem a limpa gravada as tentativas seguem; o limite que a base alta sobe não confirma /clear', () => {
+    // a regra da confirmação: base alta (a folga até o limite não chega) nunca é limpeza, mesmo com a leitura abaixo do limite que a base sobe (70 % < 75 %)
+    assert.equal(limpezaConfirmada(leituraComBase(111 * K), 50, CONTEXTO_PADRAO), false, 'folga de 39 mil: base alta');
+    assert.equal(limpezaConfirmada(leituraComBase(140 * K), 50, CONTEXTO_PADRAO), false, '70 % da janela, x subido a 75 %: ainda base alta');
+    assert.equal(limpezaConfirmada(leituraComBase(160 * K), 50, CONTEXTO_PADRAO), false, 'acima do limite');
+    assert.equal(limpezaConfirmada(leituraComBase(20 * K, { tokens: 190 * K }), 50, CONTEXTO_PADRAO), false, 'sem base alta, mas a leitura (95 %) está acima do x que comLimite põe nela');
+    // sem base, sem tokens, medindo ou sem janela: nada foi medido
+    const { base: _b, ...semBase } = leituraComBase(20 * K);
+    assert.equal(limpezaConfirmada(semBase as Leitura, 50, CONTEXTO_PADRAO), false, 'sem base');
+    assert.equal(limpezaConfirmada(leituraComBase(20 * K, { aguardando: true }), 50, CONTEXTO_PADRAO), false, 'medindo');
+    assert.equal(limpezaConfirmada(leituraComBase(20 * K, { tokens: undefined }), 50, CONTEXTO_PADRAO), false, 'sem tokens: só a porcentagem');
+    assert.equal(limpezaConfirmada(leituraComBase(20 * K, { janela: undefined }), 50, CONTEXTO_PADRAO), false, 'sem janela');
+    // o diário sem `sessao.limpa` (ou com ela de via que não é do mod): conta como hoje
+    const antes = [veredito(0, 1), pouso('sA', 10, 2), retomada('sB', 12, 3), tentativa('sB', 15, 4)];
+    assert.equal(tentativasDoPouso(antes).n, 2);
+    assert.equal(tentativasDoPouso([...antes, limpa('sB', 20, 5, 'dono')]).n, 2, 'via que não é `mod` não confirma');
+  });
+  test('limpa-de-outra-conversa-nao-zera: só zera a limpa de sessão que retomou depois do pouso; nunca a de outra conversa, a do próprio pouso ou a de antes dele', () => {
+    const base = [veredito(0, 1), pouso('sA', 10, 2)];
+    const n = (...extra: Evento[]) => tentativasDoPouso([...base, ...extra]).n;
+    assert.equal(n(limpa('sX', 20, 3)), 1, 'sX nunca retomou: é outra conversa no mesmo checkout');
+    assert.equal(n(limpa('sA', 20, 3)), 1, 'a conversa que pousou não confirmou nada');
+    assert.equal(n(retomada('sB', 12, 3), limpa('sX', 20, 4)), 1, 'a retomada é de sB, a limpa é de sX');
+    assert.equal(n(evT('sessao.inicio', { origem: 'clear' }, 'sB', 3, em(12)), limpa('sB', 20, 4)), 1, 'início por /clear não é retomada (o mod grava a retomada depois)');
+    assert.equal(n(retomada('sB', 12, 3), limpa('sB', 20, 4)), 0, 'o controle: sB retomou');
+    assert.equal(n(evT('sessao.inicio', { origem: 'resume' }, 'sB', 3, em(12)), limpa('sB', 20, 4)), 0, 'início que não é clear é retomada');
+    assert.equal(tentativasDoPouso([veredito(0, 1), retomada('sB', 5, 2), limpa('sB', 8, 3), pouso('sA', 10, 4)]).n, 1, 'retomada e limpa de antes do pouso não valem para ele');
+    assert.equal(tentativasDoPouso([...base, retomada('sB', 12, 3), limpa('sB', 20, 4), limpa('sB', 25, 5, 'dono')]).n, 0, 'uma limpa válida basta');
+    assert.deepEqual(sessoesDeRetomada([...base, retomada('sB', 12, 3), limpa('sB', 20, 4)]), ['sB'], 'a regra das sessões de retomada não mudou');
   });
 }

@@ -49,6 +49,8 @@ const CONTROLE_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 /** GM-23 T9 (REQ-PLN-2): `<ENTREGA>:<task>`, as formas de `ENTREGA_RE` e `ID_RE` de loop.mjs (vira nome de pasta: sem barra, sem ponto). */
 const SERIAL_COM_RE = /^([A-Z]+-\d+):([A-Za-z0-9][A-Za-z0-9_-]{0,31})$/;
 
+/** A forma de nome de recurso do gate (`RECURSO_RE`, lib/suites.mjs): o núcleo em TS não importa o `.mjs`, então a regra se repete aqui; o teste `recursos-torto-recusa` fixa as duas pontas. */
+const RECURSO_RE = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const POLITICAS: readonly unknown[] = ['continua', 'janela', 'sob_demanda'];
 
@@ -156,6 +158,13 @@ function validar(bruto: unknown): ResultadoPlano {
         if (n > ACEITE_ITEM_MAX) return recusa(`task ${t.id}: \`aceite\` com item de ${n} caracteres, máximo ${ACEITE_ITEM_MAX}`);
       }
     }
+    // GM-32 T12 (REQ-GAT-1): `recursos` (banco, fila) que a task suja; o gate marca e restaura. `[]` é declaração e passa; lista torta recusa, nunca vira "sem recurso"
+    let recursos: string[] | undefined;
+    if (t.recursos !== undefined) {
+      const r = t.recursos;
+      if (!Array.isArray(r) || !r.every((x) => typeof x === 'string' && RECURSO_RE.test(x))) return recusa(`task ${t.id}: \`recursos\` deve ser lista de nomes na forma ${RECURSO_RE}`);
+      recursos = [...(r as string[])];
+    }
     let serial_com: string[] | undefined;
     if (t.serial_com !== undefined) {
       const sc = t.serial_com;
@@ -174,6 +183,7 @@ function validar(bruto: unknown): ResultadoPlano {
     if (t.descricao !== undefined) nova.descricao = t.descricao;
     if (t.aceite !== undefined) nova.aceite = [...(t.aceite as string[])];
     if (serial_com !== undefined) nova.serial_com = serial_com;
+    if (recursos !== undefined) nova.recursos = recursos;
     tasks.set(t.id, nova);
   }
 
