@@ -70,7 +70,7 @@ describe('REQ-WKT-1: abrir avisa pacote de workspace que resolve fora da worktre
     const amb = comOrigem(ambiente());
     const r = amb.cli(['abrir', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
-    assert.deepEqual(Object.keys(r.j).sort(), ['banco', 'base', 'branch', 'env', 'ok', 'task', 'tmpdir', 'worktree']);
+    assert.deepEqual(Object.keys(r.j).sort(), ['banco', 'base', 'bloqueia', 'branch', 'env', 'ok', 'proxima', 'relatorio', 'resultado', 'sha', 'task', 'tmpdir', 'worktree']);
   });
 });
 
