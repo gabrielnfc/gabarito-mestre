@@ -1250,24 +1250,21 @@ async function livreParaRecarregar($, c) {
   } catch { return false; }
 }
 
-/** No fim normal de turno: versão instalada ≠ carregada, livre, interativo ⇒ UM `reload-plugins` por versão instalada EM CADA SESSÃO (GM-32 T47). O `$.store` é da máquina (todas as sessões o leem), então a marca leva o id da sessão: a de uma não cala a outra, e a falha numa não cala as demais. Uma chave por sessão (`recarga:<sessão>`, valor com a versão): gravar troca a marca da versão anterior da MESMA sessão, o store não cresce por versão e nunca toca a marca de outra sessão. Gravada ANTES do reload: lançar nunca repete. Sem id de sessão legível ⇒ não recarrega e não grava (falha segura). */
+// GM-32 T47 (r1): a marca da recarga é do PROCESSO, não da conversa nem do store. O id da conversa troca no /clear dentro do mesmo processo e a versão carregada (`$.plugin.root`) é a do processo; o módulo vive através do reload e do /clear (spike :7). Duas sessões = dois processos = duas instâncias do módulo, cada uma com a sua marca; o `$.store` (da máquina) não guarda marca: nada cresce e a de uma nunca cala a outra.
+let recargaDaVersao = null; // versão instalada para a qual ESTE processo já pediu o reload (ou tentou)
+
+/** No fim normal de turno: versão instalada ≠ carregada, livre, interativo ⇒ UM `reload-plugins` por versão instalada POR PROCESSO (GM-32 T47). Marcada ANTES do reload: lançar nunca repete. Falha em uma sessão não cala as outras (marca em memória). */
 async function recarregarPlugin($) {
   if (!interativo) return;
   const v = await versaoNova($);
   if (v === null) return;
-  const sessao = await sessaoDoMod($);
-  if (sessao === null) return;
-  const chave = `recarga:${sessao}`;
+  if (recargaDaVersao === v.instalada) return;
   let c = null;
   try {
-    const marca = await $.store.get(chave);
-    if (marca !== null && typeof marca === 'object' && marca.versao === v.instalada) return;
     c = (await loopAtivo($)).c;
     if (!(await livreParaRecarregar($, c))) return;
-    await $.store.set(chave, { estado: 'feito', versao: v.instalada, de: v.carregada, desde: await $.clock.now() });
-    const lido = await $.store.get(chave);
-    if (lido === null || typeof lido !== 'object' || lido.estado !== 'feito' || lido.versao !== v.instalada) return; // marca que não gravou: sem ela o reload repetiria
   } catch { return; }
+  recargaDaVersao = v.instalada;
   let retorno;
   try {
     retorno = await $.command.run({ command: 'reload-plugins' });
@@ -1281,7 +1278,6 @@ async function recarregarPlugin($) {
     await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar o recarregamento. Se o painel seguir atrás, digite /reload-plugins.`);
     return;
   }
-  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: `plugin recarregado ${v.carregada} → ${v.instalada} (reload-plugins pelo mod)` } });
   await avisar($, `gabarito: plugin recarregado (${v.carregada} → ${v.instalada}). O código do próprio mod só muda numa sessão nova.`);
 }
 

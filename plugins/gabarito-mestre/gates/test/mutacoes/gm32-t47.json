@@ -1,33 +1,41 @@
 [
  {
-  "nome": "T47a_chave_sem_sessao_so_versao",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "const chave = `recarga:${sessao}`;",
-  "para": "const chave = `recarga:${v.instalada}`;",
-  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
-  "cwd": "plugins/gabarito-mestre"
- },
- {
-  "nome": "T47b_marca_de_outra_sessao_cala",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "const chave = `recarga:${sessao}`;",
-  "para": "const chave = 'recarga';",
-  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
-  "cwd": "plugins/gabarito-mestre"
- },
- {
-  "nome": "T47c_sem_id_grava_e_recarrega",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  if (sessao === null) return;\n",
+  "nome": "T47a_sem_marca_do_processo",
+  "de": "  if (recargaDaVersao === v.instalada) return;\n",
   "para": "\n",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
-  "nome": "T47d_tipo_da_nota_abre_pergunta",
+  "nome": "T47b_marca_por_id_da_conversa",
+  "de": "  if (recargaDaVersao === v.instalada) return;\n",
+  "para": "  if (recargaDaVersao === `${v.instalada}:${await sessaoDoMod($)}`) return;\n",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "dados: { tipo: 'desvio', texto: `plugin recarregado",
-  "para": "dados: { tipo: 'assunto', texto: `plugin recarregado",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47c_marca_nao_gravada_antes_do_reload",
+  "de": "  recargaDaVersao = v.instalada;\n",
+  "para": "\n",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47d_grava_nota_no_diario",
+  "de": "  await avisar($, `gabarito: plugin recarregado (",
+  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'plugin recarregado' } });\n  await avisar($, `gabarito: plugin recarregado (",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47g_sem_releitura_da_versao",
+  "de": " || depois === null || depois.instalada !== v.instalada)",
+  "para": ")",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -44,14 +52,6 @@
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "de": "if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
   "para": "if (dono && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
-  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
-  "cwd": "plugins/gabarito-mestre"
- },
- {
-  "nome": "T47g_marca_ignora_a_versao",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "marca.versao === v.instalada) return;",
-  "para": "true) return;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  }
