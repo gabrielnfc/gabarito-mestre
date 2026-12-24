@@ -1,0 +1,202 @@
+[
+  {
+    "nome": "T22a_aceita_tecnica",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": ".filter((c) => c !== 'tecnica')",
+    "para": ".filter((c) => c !== 'nada')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern categoria-tecnica-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22b_hash_sem_fora_da_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "d?.fora_da_regra === true && typeof d.pergunta_hash",
+    "para": "typeof d.pergunta_hash",
+    "teste": "node --experimental-strip-types --test --test-name-pattern hash-sem-fora-da-regra-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22b2_hash_nao_conferido_no_diario",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "[...fora].find((x) => x.startsWith(m[1]))",
+    "para": "[...fora, m[1]].find((x) => x.startsWith(m[1]))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern hash-sem-fora-da-regra-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22b3_hash_com_menos_de_8_digitos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "/^sombra:([0-9a-f]{8})$/",
+    "para": "/^sombra:([0-9a-f]{1,8})$/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern hash-sem-fora-da-regra-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22c_barra_a_conversa_do_dono",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (doDono.length > 0 && Math.max",
+    "para": "if (false && Math.max",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_de_qualquer_sessao",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "e.sessao === sessao && TURNO_DO_LOOP.includes(e.tipo)",
+    "para": "TURNO_DO_LOOP.includes(e.tipo)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_task_iniciada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_task_concluida",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_review_veredito",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'task.concluida', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_task_integrada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_task_reaberta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_ci_resultado",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_loop_parar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'sessao.pouso', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_sessao_pouso",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.retomada'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22f_turno_sem_sessao_retomada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];",
+    "para": "= ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso'];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22e_loop_sem_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (!existsSync(join(dir, 'plano.json'))) return principal",
+    "para": "if (false) return principal",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-loop-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22e2_sem_onboarding_conta_como_loop",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (raizSessao === null || !onboarding) return",
+    "para": "if (raizSessao === null) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-loop-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22d_nega_sem_o_comando",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "Dúvida técnica é da Sombra: ${comandoDaSombra(perguntas)}",
+    "para": "Dúvida técnica é da Sombra.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-categoria-nega-com-o-comando test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22d2_aspas_do_comando",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "t.replace(/'/g, `'\\\\''`)",
+    "para": "t",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-categoria-nega-com-o-comando test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22g_passou_nao_grava",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "for (const dados of r.gravar) append(",
+    "para": "for (const dados of []) append(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern passou-grava test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22g2_grava_o_hash_curto",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "gravar.push({ pergunta_hash: hash, sessao })",
+    "para": "gravar.push({ pergunta_hash: m[1], sessao })",
+    "teste": "node --experimental-strip-types --test --test-name-pattern passou-grava test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22h_diario_ilegivel_nega",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (!lido.ok || sessao === null) return { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL };",
+    "para": "if (!lido.ok || sessao === null) return { tipo: 'nega', motivo: 'ilegivel' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern diario-ilegivel-passa-e-avisa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22h2_ilegivel_passa_calado",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (r.aviso !== undefined) emitir(",
+    "para": "if (false) emitir(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern diario-ilegivel-passa-e-avisa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22i_so_a_primeira_pergunta_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "else semMotivo = true;",
+    "para": "else { }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern pergunta-com-uma-sem-motivo-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22m_qualquer_header_serve",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "CATEGORIAS_DO_DONO.includes(header)",
+    "para": "header !== ''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-categoria-nega-com-o-comando test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

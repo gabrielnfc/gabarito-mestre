@@ -20,6 +20,7 @@ import { reconhecer, TETO_COMANDO, type SegG } from './aneis.ts';
 import { precisaContexto } from './classificar-alvo.ts';
 import { decidir, type NivelAutonomia } from './decidir.ts';
 import { append, dirEntrega, lerEstrito } from './diario.ts';
+import { CATEGORIAS, formaInvalida } from './formas.ts';
 import { validarPlano } from './plano.ts';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.ts';
 import { encerramentoDe, trilhaDe } from './trilha.ts';
@@ -1086,6 +1087,72 @@ function negaSombra(entrada: EntradaHook, raizSessao: string | null): string | n
   return consultasAbertas(lido.eventos).includes(hash) ? null : MSG_SEM_CONSULTA;
 }
 
+// ── GM-33 T22 (REQ-REG-5, D4): pergunta ao dono com motivo ────────────────────────────────────────────────────────────────
+/**
+ * Com loop ativo, `AskUserQuestion` só passa se o `header` de CADA pergunta traz uma categoria do dono (D4: `CATEGORIAS` menos `tecnica`, mais
+ * `dona_ilegivel`, REQ-DNO-1) ou `sombra:<8 do hash>` de uma `decisao.sombra` com `fora_da_regra`. Senão `deny` com o `sombra.mjs perguntar`
+ * montado (a dúvida técnica é da Sombra). Passa sem motivo: sem loop (sem `plano.json` da entrega da branch), conversa iniciada pelo dono (o
+ * último `dono.mensagem` é mais novo que o último evento de turno do loop desta sessão) e diário ilegível (calar o dono é pior: passa e avisa).
+ * Cada pergunta que passa com motivo grava 1 `pergunta.dono {categoria | pergunta_hash, sessao}`.
+ * LIMITES: o motivo vai no `header` sem corte (o limite de tamanho do `header` na ferramenta não foi medido, MA-2); só esse canal é barrado
+ * (pergunta em texto livre não é); o `--req` do comando é do orquestrador, a guarda não o sabe.
+ */
+const CATEGORIAS_DO_DONO: readonly string[] = [...CATEGORIAS.filter((c) => c !== 'tecnica'), 'dona_ilegivel'];
+const HASH_SOMBRA_RE = /^sombra:([0-9a-f]{8})$/;
+/** Eventos que só um turno do loop grava: depois deles, a conversa já não é a que o dono abriu. */
+const TURNO_DO_LOOP: readonly string[] = ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada'];
+const AVISO_PERGUNTA_ILEGIVEL = 'GABARITO: diário ilegível; a pergunta ao dono passou sem conferir o motivo (calar o dono é pior)';
+
+type ResultadoPergunta = { tipo: 'passa'; aviso?: string; gravar?: Array<Record<string, string>> } | { tipo: 'nega'; motivo: string };
+
+const aspasSimples = (t: string): string => `'${t.replace(/'/g, `'\\''`)}'`;
+
+function comandoDaSombra(perguntas: unknown[]): string {
+  const q = perguntas.find((p) => typeof (p as { question?: unknown } | null)?.question === 'string') as { question: string } | undefined;
+  const texto = (q?.question ?? '<a dúvida>').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return `node "\${CLAUDE_PLUGIN_ROOT}/gates/scripts/sombra.mjs" perguntar --req <REQ-ID da regra em dúvida> --pergunta ${aspasSimples(texto)}`;
+}
+
+function negaPergunta(entrada: EntradaHook, raizSessao: string | null, idPadrao: string, onboarding: boolean, branch: string | null): ResultadoPergunta {
+  if (raizSessao === null || !onboarding) return { tipo: 'passa' };
+  const id = idDaEntrega(branch, idPadrao);
+  if (id === null) return { tipo: 'passa' };
+  const principal = raizPrincipal(raizSessao);
+  const dir = dirEntrega(typeof principal === 'string' ? principal : raizSessao, id);
+  if (!existsSync(join(dir, 'plano.json'))) return principal === ILEGIVEL ? { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL } : { tipo: 'passa' };
+  const sessao = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
+  const lido = lerEstrito(dir);
+  if (!lido.ok || sessao === null) return { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL };
+  const q = (entrada.tool_input as Record<string, unknown>).questions;
+  const perguntas: unknown[] = Array.isArray(q) ? q : [];
+  const fora = new Set<string>();
+  for (const e of lido.eventos) {
+    const d = e.dados as Record<string, unknown> | null;
+    if (e.tipo === 'decisao.sombra' && formaInvalida(e.tipo, e.dados) === null && d?.fora_da_regra === true && typeof d.pergunta_hash === 'string') fora.add(d.pergunta_hash);
+  }
+  const gravar: Array<Record<string, string>> = [];
+  let semMotivo = perguntas.length === 0;
+  for (const p of perguntas) {
+    const h = (p as { header?: unknown } | null)?.header;
+    const header = typeof h === 'string' ? h.trim() : '';
+    if (CATEGORIAS_DO_DONO.includes(header)) {
+      gravar.push({ categoria: header, sessao });
+      continue;
+    }
+    const m = HASH_SOMBRA_RE.exec(header);
+    const hash = m === null ? undefined : [...fora].find((x) => x.startsWith(m[1]));
+    if (hash !== undefined) gravar.push({ pergunta_hash: hash, sessao });
+    else semMotivo = true;
+  }
+  if (!semMotivo) return { tipo: 'passa', gravar };
+  // conversa do dono: o último `dono.mensagem` é mais novo que o último evento de turno do loop desta sessão
+  const ts = (e: { ts?: unknown }): number => (typeof e.ts === 'string' ? Date.parse(e.ts) : Number.NaN);
+  const doDono = lido.eventos.filter((e) => e.tipo === 'dono.mensagem').map(ts).filter((n) => !Number.isNaN(n));
+  const doLoop = lido.eventos.filter((e) => e.sessao === sessao && TURNO_DO_LOOP.includes(e.tipo)).map(ts).filter((n) => !Number.isNaN(n));
+  if (doDono.length > 0 && Math.max(...doDono) > (doLoop.length > 0 ? Math.max(...doLoop) : Number.NEGATIVE_INFINITY)) return { tipo: 'passa', gravar };
+  return { tipo: 'nega', motivo: `pergunta ao dono sem motivo (REQ-REG-5, D4): com loop ativo o \`header\` de cada pergunta traz a categoria do dono (${CATEGORIAS_DO_DONO.join(', ')}) ou sombra:<8 do hash> de uma decisão da Sombra com fora_da_regra. Dúvida técnica é da Sombra: ${comandoDaSombra(perguntas)}` };
+}
+
 const negar = (motivo: string): Buffer => Buffer.from(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motivo } })}\n`);
 
 /** Sem pausa, o matcher `.*` entrega toda ferramenta; só estas têm classificação. O resto sai em silêncio, sem classificar. */
@@ -1156,6 +1223,28 @@ async function principal(): Promise<void> {
   const negado = negaEntrega(entrada) ?? negaEstado(entrada, () => ancoraDaSessao(process.env.CLAUDE_PROJECT_DIR) ?? raizSessao) ?? negaSombra(entrada, raizSessao);
   if (negado !== null) {
     emitir(negar(negado));
+    return;
+  }
+  if (entrada.tool_name === 'AskUserQuestion') {
+    const g = raizSessao === null ? null : lerGuarda(raizSessao);
+    const idPadrao = g?.idPadrao ?? ID_PADRAO;
+    const branch = raizSessao === null ? null : linhaDe(git(raizSessao, ['symbolic-ref', '--short', 'HEAD']));
+    const r = negaPergunta(entrada, raizSessao, idPadrao, g?.onboarding === true, branch);
+    if (r.tipo === 'nega') {
+      emitir(negar(r.motivo));
+      return;
+    }
+    if (r.gravar !== undefined && r.gravar.length > 0 && raizSessao !== null) {
+      try {
+        const sessao = String(entrada.session_id);
+        const dir = dirDeEvento(raizSessao, idDaEntrega(branch, idPadrao), sessao);
+        const autor = linhaDe(git(raizSessao, ['config', 'user.email'])) ?? 'desconhecido';
+        const agente = ehSubagent(entrada) ? `subagent:${entrada.agent_id}` : 'orquestrador';
+        if (diarioGravavel(dir)) for (const dados of r.gravar) append(dir, sessao, { ts: new Date().toISOString(), autor, sessao, agente, tipo: 'pergunta.dono', dados });
+      } catch { /* diário doente: a pergunta já passou */ }
+    }
+    if (r.aviso !== undefined) emitir(Buffer.from(`${JSON.stringify({ systemMessage: r.aviso })}\n`));
+    else jaEscreveu = true; // decisão final: silêncio
     return;
   }
   if (!classificavel(entrada.tool_name)) {
