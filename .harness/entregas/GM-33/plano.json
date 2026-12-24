@@ -1,0 +1,326 @@
+{
+  "entrega": "GM-33",
+  "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+  "tasks": [
+    {
+      "id": "T23",
+      "titulo": "Recibo no CLI e nos papéis",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
+        "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
+        "plugins/gabarito-mestre/gates/test/loop-recibo.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+        "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+        "plugins/gabarito-mestre/agents/gabarito-revisor.md",
+        "plugins/gabarito-mestre/agents/gabarito-sombra.md",
+        "plugins/gabarito-mestre/agents/gabarito-spike.md",
+        "plugins/gabarito-mestre/reference/prompts.md",
+        "plugins/gabarito-mestre/gates/src/formas.ts",
+        "plugins/gabarito-mestre/gates/dist/formas.js",
+        "plugins/gabarito-mestre/gates/test/formas.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t23.json"
+      ],
+      "reqs": [
+        "REQ-CTX-1"
+      ],
+      "descricao": "O papel grava relatório e recibo em .tmp-gabarito da worktree e valida com recibo --de, liberado aos 2 papéis com prefixo (papelDe, guarda.ts:838); concluir e veredito copiam para a entrega e acusam o ausente; recibo --mensagem gera a mensagem de até 400 caracteres, só do orquestrador.",
+      "aceite": [
+        "Pela guarda real: gravar em .tmp-gabarito e rodar recibo --de passa; gravar em .harness/entregas é negado.",
+        "Duas ações na mesma linha recusam.",
+        "BLOCKER e MAJOR nunca são cortados.",
+        "Revisor sem sha no recibo é acusado.",
+        "O texto do mutar e do mutacoes aparece 1 vez cada em reference/prompts.md (skills-shell.test.mjs:1004-1008), e a linha DISPATCH de prompts.md não muda (texto.test.sh B2 a compara com reference/referencia.md, fora do escopo).",
+        "Backlog 423-425: formas.ts:803 ganha o caso acima do limite do texto do achado (300) e do arquivo (200); gm33-t23.json tem a mutação de aviso.sessao em TIPOS_EVENTO; a T23 decide o recibo de revisor sem sha (formas.ts:828) e o teste fixa a escolha.",
+        "concluir e veredito copiam para a entrega e acusam o ausente pelo CLI real (loop-cli.test.mjs), com o diário relido; loop-recibo.test.mjs cobre só a forma e o corte. P9: sem gravar falso (loop.mjs:688 não exporta gravar)."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-recibo.test.mjs test/guarda-comandos.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/comando-dono.test.mjs test/costura-camadas.test.mjs test/pouso.test.ts test/skills-shell.test.mjs test/sombra-cli.test.mjs test/formas.test.ts && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t23.json"
+    },
+    {
+      "id": "T22",
+      "titulo": "Pergunta ao dono com motivo",
+      "deps": [
+        "T23"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/gates/test/guarda-pergunta.test.mjs",
+        "plugins/gabarito-mestre/gates/test/guarda-adaptador.test.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t22.json"
+      ],
+      "reqs": [
+        "REQ-REG-5"
+      ],
+      "descricao": "Com loop ativo, a guarda só deixa AskUserQuestion com categoria do dono da D4 ou hash de Sombra fora da regra; senão devolve o comando da Sombra pronto. Depende da MA-2 e da emenda que põe a dona ilegível na D4 (backlog 413).",
+      "aceite": [
+        "Sem categoria e com loop: deny com o comando.",
+        "Conversa iniciada pelo dono: passa.",
+        "Cada pergunta que passa grava pergunta.dono com a categoria."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-pergunta.test.mjs test/guarda-adaptador.test.mjs test/guarda-comandos.test.mjs test/skills-shell.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t22.json"
+    },
+    {
+      "id": "T24",
+      "titulo": "Mod: troca o retorno por recibo",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t24.json"
+      ],
+      "reqs": [
+        "REQ-CTX-1"
+      ],
+      "descricao": "Em agent.report o mod grava o texto inteiro no arquivo da entrega e entrega só o recibo. O recibo válido é o da forma da 2.8.1 (reciboInvalido, gates/src/formas.ts:821), sem esperar a T23. Depende da MA-3.",
+      "aceite": [
+        "Texto original no arquivo e ausente do que o principal recebe.",
+        "Falha ao gravar: o texto inteiro segue."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/costura-mod-contexto.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t24.json"
+    },
+    {
+      "id": "T25",
+      "titulo": "Relógio sem modelo",
+      "deps": [
+        "T24"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+        "plugins/gabarito-mestre/gates/test/relogio.test.mjs",
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t25.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "A cada minuto o mod roda um script que lê diário, prazos e sessões (lib/agentes.mjs da 2.8.1, por conta) e só abre turno com ação nova; vários avisos viram um; com o relógio ativo o mod grava armado no sinal do loop (arquivoSinalLoop mod/gabarito.mjs:91, publicarSinalLoop :136), que o Stop (sinalArmado, stop-loop.mjs:455) e o painel (loopDaSessao, painel.mjs:711) já leem. Espera e pausa calam só a ociosidade, nunca a parada do núcleo. Depende da MA-4.",
+      "aceite": [
+        "60 voltas sem mudança: 0 turnos.",
+        "Espera, teste em curso e agente vivo não são ociosidade.",
+        "Aviso nativo de ociosidade, quando houver, dispensa a mensagem; sem ele vale o relógio.",
+        "Relógio parado aparece no próximo cartão.",
+        "A consulta de sessões usa a conta de cada vaga: 2 vagas em 2 contas, 2 leituras, cada uma com a sua.",
+        "Agente vivo é o vivosDe do núcleo, sem a regra do pouso da GM-32: waiting entregue conta como vivo e segura a ociosidade; sessão em waiting por permissão nunca recebe mensagem.",
+        "Com o relógio ativo, o Stop e o painel reais não pedem o /loop; parado, voltam a pedir.",
+        "parada-do-nucleo-fura-a-espera: sob espera declarada e sob pausa do orquestrador, cada loop.parar gravado (sem_progresso, rollback, smoke, sem_pouso, um caso por motivo) e a parada aberta abrem turno ou aviso na volta seguinte.",
+        "Mutação T25f: a espera ou a pausa cala também a parada do núcleo, e parada-do-nucleo-fura-a-espera cai."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio.test.mjs test/cartao-sessao.test.mjs test/avisos-cli.test.mjs test/stop-loop.test.mjs test/painel-cli.test.mjs test/painel-pouso.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t25.json"
+    },
+    {
+      "id": "T26",
+      "titulo": "Ver a sessão e nome previsível",
+      "deps": [
+        "T23"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+        "plugins/gabarito-mestre/gates/lib/terminal.mjs",
+        "plugins/gabarito-mestre/gates/test/terminal.test.mjs",
+        "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
+        "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
+        "plugins/gabarito-mestre/gates/test/loop-vaga-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/vaga.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t26.json"
+      ],
+      "reqs": [
+        "REQ-SES-2",
+        "REQ-SES-3"
+      ],
+      "descricao": "sessao mostrar abre a aba na janela da regente só em terminal com medição (MA-1); nos outros imprime o comando. Nome previsível por nomeDaSessao (loop-vaga.mjs:278). Sessão da própria vaga em failed sai vaga_ocupada, não nome_em_uso (loop-vaga.mjs:385, backlog 391).",
+      "aceite": [
+        "Terminal sem medição, janela não achada ou regente em --bg: 0 abas e o comando impresso.",
+        "1 tentativa por pedido, com prazo.",
+        "Parar usa sempre o id; vaga reaproveitada abre outra sessão, com o nome da entrega nova.",
+        "Nome em uso por sessão de fora recusa; sessão da própria vaga em failed dá vaga_ocupada.",
+        "Sessão fora do registro nunca recebe ordem; fechar a aba não encerra a sessão; nome com e-mail, token ou nome de pessoa da config recusa.",
+        "Corpus: sessao mostrar passa ao orquestrador e é negado a subagent.",
+        "Vaga reaproveitada e vaga_ocupada conferidas pelo CLI real (loop-vaga-cli.test.mjs), com o diário relido. P9: sem gravar falso (loop.mjs:688 não exporta gravar)."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-comandos.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs test/terminal.test.mjs test/loop-vaga-cli.test.mjs test/vaga.test.mjs test/guarda-vaga.test.mjs test/loop-cli.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t26.json"
+    },
+    {
+      "id": "T31",
+      "titulo": "PR só pelo título não publica",
+      "deps": [
+        "T23"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/trilha.ts",
+        "plugins/gabarito-mestre/gates/dist/trilha.js",
+        "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+        "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+        "plugins/gabarito-mestre/gates/test/trilha.test.ts",
+        "plugins/gabarito-mestre/gates/test/encerramento.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-medir.test.mjs",
+        "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/entrega-encerrada-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/aceite-gm15.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t31.json"
+      ],
+      "reqs": [
+        "REQ-MIU-1"
+      ],
+      "descricao": "PR casado só pelo título (prs, trilha.ts:106; podeEncerrar, :241; casaTitulo, painel-medir.mjs:356) vira aviso; reabrir-entrega aceita entrega dada como publicada sem entrega.encerrada (hoje recusa entrega_nao_encerrada, comando-dono.mjs:76). Fica na 2.8.2 porque o falso publicada trava o loop (iniciar e parar recusam entrega_publicada).",
+      "aceite": [
+        "PR de planejamento com o id no título não publica.",
+        "reabrir-entrega funciona no caso da #97.",
+        "loop-cli-5.test.mjs:408-420 invertido: com as tasks cortadas, o PR via titulo (branch docs/GM-10-plano) não publica e parar não recusa entrega_publicada; o controle passa a ser o PR da branch da entrega.",
+        "reabrir-entrega e parar sem entrega_publicada conferidos pelo CLI real (loop-cli-5.test.mjs, entrega-encerrada-cli.test.mjs), com o diário relido. P9: sem gravar falso (loop.mjs:688 não exporta gravar)."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/trilha.test.ts test/encerramento.test.ts test/painel-medir.test.mjs test/comando-dono.test.mjs test/entrega-encerrada-cli.test.mjs test/aceite-gm15.test.mjs test/loop-cli-5.test.mjs test/painel.test.ts test/formas.test.ts",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t31.json"
+    },
+    {
+      "id": "T30",
+      "titulo": "Sessão auxiliar sem a pergunta b",
+      "deps": [
+        "T25"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/perguntas.ts",
+        "plugins/gabarito-mestre/gates/dist/perguntas.js",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t30.json"
+      ],
+      "reqs": [
+        "REQ-MIU-1"
+      ],
+      "descricao": "#99 (comentário): a marca de sessão auxiliar (GABARITO_SESSAO_AUXILIAR=1, hoje 0 ocorrências, ou -p quando o SessionStart o mostrar; H) é gravada em sessao.inicio.dados.auxiliar por cartao-sessao.mjs (:764, único escritor de sessao.inicio) e lida por perguntas.ts (:141) no diário. painel.ts (:1406) e responder.mjs (:196) passam o mesmo ctx e não mudam.",
+      "aceite": [
+        "Sessão auxiliar: 0 perguntas b, pelo painel e pelo responder.",
+        "sessao.inicio sem a marca: a pergunta b de hoje (sem-a-chave-igual).",
+        "Marca torta ou de outra sessão não cala a pergunta b."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/perguntas.test.ts test/cartao-sessao.test.mjs ../hooks/test/sessao.test.mjs test/responder.test.mjs test/painel.test.ts",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t30.json"
+    },
+    {
+      "id": "T37",
+      "titulo": "Saída do CLI em forma fixa",
+      "deps": [
+        "T26",
+        "T31"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+        "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+        "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+        "plugins/gabarito-mestre/gates/test/saida-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+        "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/entrega-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t37.json"
+      ],
+      "reqs": [
+        "REQ-CTX-1"
+      ],
+      "descricao": "Toda saída dos três CLIs (main do loop.mjs:3397 e do sombra.mjs:784, e o do script de entrega) ganha recibo {resultado, sha, bloqueia, proxima, relatorio}; os campos atuais ficam, e o relato longo do gate vai a arquivo. O liberar não muda (a ligação da T48 foi para a 2.8.3, GM-34 teto).",
+      "aceite": [
+        "Um caso por comando, no sucesso e na recusa, com os 5 campos.",
+        "Nenhum campo atual some.",
+        "Gate reprovado: a saída aponta o arquivo e traz 1 linha por falha.",
+        "Recibo de cada comando conferido pelo CLI real (saida-cli.test.mjs roda a cópia de scripts/, lib/ e dist/, padrão loop-dono.test.mjs:46), com o diário relido. P9: sem gravar falso (loop.mjs:688 não exporta gravar)."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/saida-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/sombra-cli.test.mjs test/entrega-cli.test.mjs test/costura-camadas.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t37.json"
+    },
+    {
+      "id": "T47",
+      "titulo": "Guarda sem falso positivo no subagent",
+      "deps": [
+        "T22",
+        "T26"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
+        "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
+        "plugins/gabarito-mestre/gates/test/guarda-sombra.test.mjs",
+        "plugins/gabarito-mestre/gates/test/guarda-falso-positivo.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t47.json"
+      ],
+      "reqs": [
+        "REQ-SEG-1"
+      ],
+      "descricao": "Task 0 (MA-5): repassa pelo dist/guarda.js real cada guarda.deny de subagent dos diários da GM-27 à GM-33 e os casos do plano, e classifica: (a) mutar e mutacoes do papel certo negados; (b) texto com a palavra entrega negado (entrega.mjs, guarda.ts:650); (c) leitura que cita script coberto negada (negaLista, :913; insumo: grep <padrão> scripts/loop.mjs | head e grep ... stop-loop.mjs | cut negados a revisor). Corrige a classe medida; o piso fica e a correção não abre escrita nem execução: cada nome admitido traz o par passa/nega por flag de escrita e de execução. Sob REQ-SEG-1 (spec :205, citação passa, execução nega), sem REQ novo; os comentários falso positivo aceito de guarda.ts:652 e :712 saem.",
+      "aceite": [
+        "Uma linha por classe medida na MA-5, com os casos reais; cada caso vira 1 linha do corpus: o que passa e o vizinho perigoso que segue negado.",
+        "Revisor roda loop.mjs mutar e implementador loop.mjs mutacoes na própria worktree pelas formas que a skill e os agents ensinam: passam; o papel trocado e a outra worktree seguem negados.",
+        "Texto com a palavra entrega (caminho .harness/entregas, prosa, grep) passa; rodar ou citar entrega.mjs segue negado a subagent.",
+        "Leitura só de consulta (grep, sed -n, cat, head, ls) que cita script coberto passa, também em pipeline com cut, sort, uniq ou head; o piso (comandoDeEstado, escrita, interpretador) segue negando.",
+        "Vizinhos que seguem negados, 1 caso cada: sort -o <coberto>, sort --output=, sort --compress-program=sh, uniq IN OUT (2º posicional), sed -i, sed com w, W ou e e a flag w do s///, tee.",
+        "Se a classe (a) admitir ${CLAUDE_PLUGIN_ROOT}: CLAUDE_PLUGIN_ROOT=/x na mesma linha, outra variável ($HOME, $X) e a variável fora da posição do caminho seguem negadas.",
+        "Corpus: loop.mjs liberar <task> negado a implementador, revisor, spike e Sombra (papelPermite false, guarda.ts:877); o caso com --origem orquestrador|automatica vai ao rascunho da 2.8.3.",
+        "Os comentários falso positivo aceito de guarda.ts:652 e :712 saem; o texto novo diz a regra da spec :205 (citação passa, execução nega) e só o limite declarado que fica.",
+        "Mutações: T47a volta a negar o caso medido; T47b o vizinho perigoso passa; T47c sort -o passa; T47d a atribuição da variável passa; T47e outra variável passa. Cada uma derruba um caso do corpus."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-falso-positivo.test.mjs test/guarda-comandos.test.mjs test/guarda-sombra.test.mjs test/guarda-pergunta.test.mjs test/guarda-vaga.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs test/costura-camadas.test.mjs test/kill-switch.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t47.json"
+    },
+    {
+      "id": "T32",
+      "titulo": "Versão 2.8.2, costura e fumaça",
+      "deps": [
+        "T30",
+        "T37",
+        "T47"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "README.md",
+        "docs/backlog.md",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skill-loop-gm15.test.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm33.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json"
+      ],
+      "reqs": [
+        "REQ-REL-1",
+        "REQ-CTX-1",
+        "REQ-REG-5"
+      ],
+      "descricao": "Texto, versão 2.8.2 e prova de que relógio e fila leem o mesmo estado das sessões. Fecha só a #97 (MIU-1, T31). Parcial: #99 (sessão auxiliar; fica REG-3 e REG-4). A #132 foi para a 2.8.3 (GM-34 teto, REQ-TET-1 e 2): o CHANGELOG da 2.8.2 não a cita. O adiado para a 2.9.x vai ao CHANGELOG como adiado, nunca como fechado. O backlog ganha: gm27-t1.json e gm32-t16.json citam guarda.ts e podem ter de velho depois da T47.",
+      "aceite": [
+        "Versão 2.8.2 em plugin.json e gates/package.json.",
+        "O mesmo claude agents falso dá o mesmo estado no relógio e na fila (camadas-concordam-na-sessao; o painel geral entra na 2.9.x).",
+        "CHANGELOG da 2.8.2 confere com o CLI real; tabela issue ⇒ teste: #97 pr-de-planejamento-nao-publica; parcial #99 auxiliar-sem-pergunta; o adiado para a 2.9.x listado com o REQ; a #132 não aparece no CHANGELOG da 2.8.2.",
+        "Com o relógio ativo, a skill não pede o /loop; sem ele, pede como hoje. A skill não ensina liberar --origem orquestrador nem --origem automatica (2.8.3).",
+        "texto-da-2-8-2-diz-onde-aparece casa o nome exato de cada teste citado, recusa issue adiada ou parcial dada como fechada e recusa #132 no CHANGELOG da 2.8.2."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm33.test.mjs test/fumaca-gm32.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json"
+    }
+  ]
+}
