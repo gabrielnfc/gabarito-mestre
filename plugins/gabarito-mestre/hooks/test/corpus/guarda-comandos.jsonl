@@ -1429,3 +1429,17 @@
 {"nome":"t47-curto-primeiro-filtro-1","tool":"Bash","command":"grep -n x scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
 {"nome":"t47-curto-primeiro-filtro-2","tool":"Bash","command":"grep -n x scripts/loop.mjs | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
 {"nome":"t47-curto-primeiro-filtro-3","tool":"Bash","command":"sort scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-1","tool":"Bash","command":"git grep -h . x > scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-2","tool":"Bash","command":"git ls-files x > scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-3","tool":"Bash","command":"git grep -h . x >> scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-4","tool":"Bash","command":"git ls-files x >> scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-5","tool":"Bash","command":"git -C . grep -h . x > scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-6","tool":"Bash","command":"git -C . ls-files x > scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-7","tool":"Bash","command":"git grep x | cat > scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-8","tool":"Bash","command":"git grep x a; cat y > scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-9","tool":"Bash","command":"git ls-files x; cat y >> scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-10","tool":"Bash","command":"git grep -h . x 2>/dev/null","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-redirecionamento-nega-11","tool":"Bash","command":"git ls-files x 2>/dev/null | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-redirecionamento-nega-12","tool":"Bash","command":"git grep x a 2>&1; cat y > /dev/null","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-redirecionamento-nega-13","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -k -o x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-redirecionamento-nega-14","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -t -o x","papel":"rev","cwd":"{R}","esperado":"deny"}

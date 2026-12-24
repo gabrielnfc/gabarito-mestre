@@ -230,5 +230,13 @@
     "para": "(?:env|ENV)",
     "teste": "node --experimental-strip-types --test --test-name-pattern leitura-com-interpretador-nega test/guarda-falso-positivo.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47ad_git_grep_e_ls_files_voltam_a_regra_b",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "(ehLeitura(s) && !ehGitDeBusca(s)) || ehCdLiteral(s)",
+    "para": "ehLeitura(s) || ehCdLiteral(s)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern git-redirecionamento-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

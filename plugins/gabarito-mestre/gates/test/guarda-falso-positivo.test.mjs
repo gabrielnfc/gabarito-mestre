@@ -152,6 +152,12 @@ describe('leitura que cita script coberto (classe (c))', () => {
     grupo('curto-primeiro-filtro', { ramos: ['passa', 'deny'], min: 3 });
   });
 
+  test('git-redirecionamento-nega: git grep e git ls-files (também com -C) não contam como leitura quando o pipeline que cita redireciona para arquivo; com /dev/null passam; sort -k e -t com argumento inválido negam', () => {
+    const sel = grupo('git-redirecionamento', { ramos: ['passa', 'deny'], min: 14 });
+    for (const forma of ['git grep -h . x >', 'git ls-files x >', ' >> ', 'git -C . grep', 'git -C . ls-files', 'git grep x | cat >', 'git grep x a; cat y >', 'sort -k -o x', 'sort -t -o x']) assert.ok(sel.some((c) => c.esperado === 'deny' && c.command.includes(forma)), forma);
+    assert.ok(sel.some((c) => c.esperado === 'passa' && c.command.includes('2>/dev/null')));
+  });
+
   test('curto-entrega-cita-passa: 2 controles e, por último, a leitura que cita o script de entrega (mutação T47l)', () => {
     grupo('curto-entrega', { ramos: ['passa'], min: 4 });
   });
