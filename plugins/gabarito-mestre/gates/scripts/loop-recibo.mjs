@@ -65,7 +65,7 @@ function doReciboLido(obj) {
   return {
     resultado: umaLinha(obj.resultado, RESULTADO_MAX),
     sha: typeof obj.sha === 'string' ? obj.sha : null, // `reciboInvalido` já conferiu a forma (40 ou 64 hex): o do recibo lido segue como veio
-    bloqueia: obj.bloqueia.map((a) => umaLinha(`${a.nivel} ${a.texto} (${a.arquivo})`, LINHA_MAX)),
+    bloqueia: obj.bloqueia.map((a) => `${a.nivel} ${a.texto} (${a.arquivo})`), // BLOCKER e MAJOR nunca cortados (REQ-CTX-1): a forma já limita texto (300) e arquivo (200) a 1 linha
     bloqueia_total: obj.bloqueia.length,
     proxima: umaLinha(obj.proxima, PROXIMA_MAX),
     relatorio: umaLinha(obj.relatorio, LINHA_MAX),

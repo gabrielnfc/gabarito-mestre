@@ -274,7 +274,7 @@
   {
     "nome": "T37ai_recibo_bloqueia_vira_numero",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
-    "de": "bloqueia: obj.bloqueia.map((a) => umaLinha(`${a.nivel} ${a.texto} (${a.arquivo})`, LINHA_MAX)),",
+    "de": "bloqueia: obj.bloqueia.map((a) => `${a.nivel} ${a.texto} (${a.arquivo})`),",
     "para": "bloqueia: obj.bloqueia.length,",
     "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -341,6 +341,14 @@
     "de": "case 'ci': return { evento: gravar(c, plano, 'ci.resultado', { verde: forma.verde, ...(forma.alvo !== undefined ? { alvo: forma.alvo } : {}) }) };",
     "para": "case 'ci': return { bloqueia: 0, evento: gravar(c, plano, 'ci.resultado', { verde: forma.verde, ...(forma.alvo !== undefined ? { alvo: forma.alvo } : {}) }) };",
     "teste": "node --experimental-strip-types --test --test-name-pattern comando-ci test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37ar_recibo_lido_corta_o_achado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "bloqueia: obj.bloqueia.map((a) => `${a.nivel} ${a.texto} (${a.arquivo})`),",
+    "para": "bloqueia: obj.bloqueia.map((a) => umaLinha(`${a.nivel} ${a.texto} (${a.arquivo})`, LINHA_MAX)),",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-bloqueia-inteiro test/loop-recibo.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

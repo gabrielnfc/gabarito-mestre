@@ -95,6 +95,16 @@ describe('recibo --de: valida e devolve o texto', () => {
     assert.equal(sem.j.erro, 'recibo_invalido');
   });
 
+  test('recibo-bloqueia-inteiro: a linha de cada BLOCKER e MAJOR em `bloqueia` (texto 300, arquivo 200) vai inteira, com o arquivo, com e sem --mensagem', () => {
+    const achados = [ACHADO('BLOCKER', 'b'.repeat(300), 'a'.repeat(200)), ACHADO('MAJOR', 'm'.repeat(300), 'c'.repeat(200))];
+    for (const args of [[], ['--mensagem']]) {
+      const { r } = comRecibo({ ...RECIBO, bloqueia: achados }, args);
+      assert.equal(r.rc, 0, r.out);
+      assert.deepEqual(r.j.bloqueia, achados.map((a) => `${a.nivel} ${a.texto} (${a.arquivo})`), `bloqueia inteiro ${args.join(' ')}`);
+      for (const l of r.j.bloqueia) assert.ok(!l.includes('…') && l.endsWith(')'), 'sem corte e com o arquivo');
+    }
+  });
+
   test('recibo-teto-do-texto: o teto de 1.200 conta o texto devolvido, com os rótulos; só BLOCKER e MAJOR passam dele', () => {
     const cheio = { ...RECIBO, faltou: Array.from({ length: 5 }, () => 'f'.repeat(200)), proxima: 'p'.repeat(60) };
     // 1.200 de conteúdo cabe na forma, mas o texto devolvido leva os rótulos: o CLI recusa o que passa do teto no texto
