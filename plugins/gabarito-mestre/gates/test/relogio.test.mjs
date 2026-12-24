@@ -1017,7 +1017,7 @@ const LINHAS = [
     voltar(m) { ev(m, 'sessao.inicio', { origem: 'clear' }, Date.now()); },
   },
   {
-    nome: 'integrar no teto de contexto (o Stop avisa que a fila fica para depois)', causa: 'teto', reabre: false,
+    nome: 'integrar pronta no teto de contexto (o núcleo diz `pousar`, outra ação que a dita)', causa: 'teto', reabre: false,
     antes(m) {
       const e = seq(m);
       e('task.iniciada', { task: 'T1', papel: 'implementador' }); e('task.concluida', { task: 'T1', sha: 'a'.repeat(40) });

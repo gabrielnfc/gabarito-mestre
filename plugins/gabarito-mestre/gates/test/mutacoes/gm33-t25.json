@@ -498,8 +498,8 @@
  {
   "nome": "T25n_tabela_espera_da_entrega_guarda_a_chave",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "return sai(null, acao, true, 'espera_entrega');",
-  "para": "return sai(null, acao, true, 'teto');",
+  "de": "causaPendente = esperaDaEntrega ? 'espera_entrega' : undefined;",
+  "para": "causaPendente = esperaDaEntrega ? 'teto' : undefined;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -524,14 +524,6 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao, true, 'pouso_pendente');",
   "para": "aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao, true, 'sem_saida');",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
-  "nome": "T25n_tabela_fila_no_teto_esquece",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "? 'pouso_pendente' : 'teto');",
-  "para": "? 'pouso_pendente' : 'sem_saida');",
   "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

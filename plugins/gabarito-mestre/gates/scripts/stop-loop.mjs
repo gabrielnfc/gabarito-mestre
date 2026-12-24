@@ -740,8 +740,10 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
       // "Depois" é a ordem do diário (`ordenar`), nunca o relógio: o `id` do item é o do evento que o abriu.
       const abertosDepois = new Set(ord.eventos.slice(iParar + 1).map((e) => `${e.sessao}:${e.seq}`));
       itensDepoisDoParar = fila.itens.filter((i) => doOrquestrador(i) && abertosDepois.has(i.id));
-      if (!sombraDevia && itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao), 'apos_parar');
-      posParar = !sombraDevia; // só o item novo fala: a ação anterior à parada (integrar, despachar) não volta
+      causaPendente = 'apos_parar';
+      if (!sombraDevia && itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao));
+      posParar = !sombraDevia;
+      causaPendente = undefined; // só o item novo fala: a ação anterior à parada (integrar, despachar) não volta
     }
   }
   if (falhaAcao !== null) return sai(falhaAcao);
@@ -806,7 +808,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   if (acao.tipo === 'parar') return { ...sai(null, acao, false), parar: true, ord, TIPOS_DE_PROGRESSO }; // quem fala (e grava o aviso da trava) é o `decidir`
   if (!['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)) return sai(saidaParaAcao(acao, entrega), acao, false);
   // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
-  if (esperaDaEntrega) return sai(null, acao, true, 'espera_entrega');
+  causaPendente = esperaDaEntrega ? 'espera_entrega' : undefined;
+  if (esperaDaEntrega) return sai(null, acao);
 
   const saida = saidaParaAcao(acao, entrega);
   if (saida === null) return sai(null, acao, true, 'sem_saida');

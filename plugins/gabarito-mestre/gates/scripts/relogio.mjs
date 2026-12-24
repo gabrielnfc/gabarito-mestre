@@ -92,7 +92,10 @@ const pendenciasDaChave = (p) => {
   const outras = p.filter((x) => x?.tipo !== 'dono');
   return outras.length > 0 ? outras : p;
 };
-const detalheDaAcao = (a) => hash([a.tipo, a.motivo ?? '', JSON.stringify(a.itens ?? a.tasks ?? a.task ?? pendenciasDaChave(a.pendencias) ?? '')]);
+const detalheDaAcao = (acao) => {
+  const a = { ...acao, pendencias: pendenciasDaChave(acao.pendencias) };
+  return hash([a.tipo, a.motivo ?? '', JSON.stringify(a.itens ?? a.tasks ?? a.task ?? a.pendencias ?? '')]);
+};
 
 /**
  * A decisão de UMA volta. Pura: tudo que ela lê vem em `f`.
