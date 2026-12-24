@@ -300,7 +300,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
   "de": "if (pausa || vivos > 0) {",
   "para": "if (false) {",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-calculada test/relogio.test.mjs",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
