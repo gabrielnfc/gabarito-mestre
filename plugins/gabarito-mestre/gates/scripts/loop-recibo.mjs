@@ -161,3 +161,90 @@ export function entregarRelatorio(args) {
     return { aviso };
   }
 }
+
+// ─────────────────────────────────────────────────────────────── GM-33 T37: o recibo na saída dos três CLIs
+
+const CAMPOS_DO_RECIBO = ['resultado', 'sha', 'bloqueia', 'proxima', 'relatorio'];
+const SHA_RE = /^[0-9a-f]{40}$/;
+const LINHA_MAX = 200;
+const PROXIMA_MAX = 300;
+const RESULTADO_MAX = 60;
+
+/** A 1ª linha com texto, sem controle, até `max` caracteres (o corte vira `…`). Uma linha só: o dono lê o recibo sem rolar. */
+export function umaLinha(texto, max = LINHA_MAX) {
+  const linha = String(texto ?? '').split('\n').map((l) => l.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()).find((l) => l !== '') ?? '';
+  const cs = Array.from(linha);
+  return cs.length <= max ? linha : `${cs.slice(0, max - 1).join('')}…`;
+}
+
+/** A linha por falha do gate reprovado: só as `FALHA` do relato, a 1ª linha de cada (o relato inteiro vai ao arquivo). */
+export const falhasDoGate = (relato) => (Array.isArray(relato) ? relato : []).filter((l) => typeof l === 'string' && l.startsWith('FALHA ')).map((l) => umaLinha(l, LINHA_MAX));
+
+/**
+ * O relato inteiro do gate reprovado em arquivo da entrega (`relatorios/<task>-gate.txt`, o último reprovado de cada task): a saída do `integrar` leva só 1 linha por falha.
+ * Devolve `{ relatorio }` (caminho relativo à pasta da entrega) ou `{ aviso }`; nunca lança e nunca troca o motivo da recusa.
+ */
+export function gravarRelatoDoGate(c, task, relato) {
+  try {
+    const nome = `${String(task).replace(/[^A-Za-z0-9._-]/g, '_')}-gate.txt`;
+    const dir = join(c.dirEntrega, 'relatorios');
+    mkdirSync(dir, { recursive: true });
+    if (!lstatSync(dir).isDirectory()) return { aviso: 'relatorios/ da entrega não é pasta comum: o relato do gate não foi gravado' };
+    const destino = join(dir, nome);
+    const tmp = `${destino}.tmp-${process.pid}`;
+    try { writeFileSync(tmp, `${(Array.isArray(relato) ? relato : []).join('\n')}\n`, { mode: 0o600 }); renameSync(tmp, destino); } catch (e) { try { rmSync(tmp, { force: true }); } catch { /* o aviso diz */ } throw e; }
+    return { relatorio: `relatorios/${nome}` };
+  } catch (e) {
+    return { aviso: `o relato do gate não foi gravado em arquivo (${e?.code ?? primeiraLinha(e?.message)}): ele segue no campo relato` };
+  }
+}
+
+/** O próximo passo de um sucesso, numa linha. `proximo` do próprio comando vence; senão a tabela do comando. */
+function proximaDoSucesso(cli, argv, saida) {
+  if (typeof saida.proximo === 'string' && saida.proximo.trim() !== '') return umaLinha(saida.proximo, PROXIMA_MAX);
+  const [cmd, ...resto] = argv;
+  const pos = resto.filter((a) => !String(a).startsWith('--'));
+  if (cli === 'sombra') return cmd === 'perguntar' ? 'despachar a Sombra (Agent) com o prompt devolvido' : 'loop.mjs proxima';
+  if (cli === 'entrega') {
+    if (cmd === 'decidir') return saida.decisao?.tipo === 'subir' ? 'executar a entrega (entrega executar)' : `a decisão é ${umaLinha(saida.decisao?.tipo, 40)}: loop.mjs proxima`;
+    return 'conferir a entrega no ambiente e rodar loop.mjs proxima';
+  }
+  const task = pos[0] ?? '<task>';
+  if (cmd === 'proxima') {
+    const a = saida.acao;
+    if (a?.tipo === 'despachar' && Array.isArray(a.itens)) return umaLinha(`despachar ${a.itens.map((i) => `${i?.task} ${i?.papel}`).join(', ')}`, PROXIMA_MAX);
+    return umaLinha(`ação ${a?.tipo ?? 'desconhecida'}: faça o que a acao pede`, PROXIMA_MAX);
+  }
+  if (cmd === 'abrir') return `iniciar ${task} implementador`;
+  if (cmd === 'iniciar') return pos[1] === 'revisor' ? `o revisor devolve o recibo; depois veredito ${task} <APROVADO|REPROVADO> <rodada> <blocker> <major>` : `o ${pos[1] ?? 'papel'} commita e devolve o recibo; depois concluir ${task}`;
+  if (cmd === 'concluir') return `iniciar ${task} revisor`;
+  if (cmd === 'veredito') return pos[1] === 'APROVADO' ? `integrar ${task}` : `loop.mjs proxima: o núcleo diz se vem o aprendizado ou a correção de ${task}`;
+  return 'loop.mjs proxima';
+}
+
+/**
+ * O recibo na saída do CLI (REQ-CTX-1): `{resultado, sha, bloqueia, proxima, relatorio}` junto dos campos de sempre. Nenhum campo atual some nem troca de valor:
+ * o que já existe com o mesmo nome (`relatorio` do concluir, `bloqueia` do gate) vale. `cli`: `loop`, `sombra` ou `entrega`; `argv`: os argumentos do comando;
+ * `sha`: o commit que o CLI conhece e a saída não traz (a entrega). Nunca lança: a saída sem recibo é melhor que nenhuma.
+ */
+export function comRecibo(saida, { cli, argv = [], sha } = {}) {
+  try {
+    const ok = saida.ok === true;
+    const doEvento = typeof saida.evento?.sha === 'string' ? saida.evento.sha : undefined;
+    const shaAchado = [saida.sha, doEvento, sha].find((s) => typeof s === 'string' && SHA_RE.test(s));
+    const recibo = {
+      resultado: ok ? 'ok' : umaLinha(`recusado: ${saida.erro ?? 'erro'}`, RESULTADO_MAX),
+      sha: shaAchado ?? null,
+      bloqueia: ok ? [] : [umaLinha(`${saida.erro ?? 'erro'}: ${umaLinha(saida.mensagem, LINHA_MAX)}`, LINHA_MAX)],
+      proxima: ok ? proximaDoSucesso(cli, argv, saida)
+        : typeof saida.proximo === 'string' && saida.proximo.trim() !== '' ? umaLinha(saida.proximo, PROXIMA_MAX)
+        : umaLinha(`resolva "${saida.erro ?? 'erro'}" como a mensagem diz e repita o comando`, PROXIMA_MAX),
+      relatorio: cli === 'sombra' && typeof saida.brief === 'string' ? saida.brief : null,
+    };
+    const dono = { ...saida };
+    for (const k of CAMPOS_DO_RECIBO) if (!Object.hasOwn(dono, k)) dono[k] = recibo[k];
+    return dono;
+  } catch {
+    return saida;
+  }
+}

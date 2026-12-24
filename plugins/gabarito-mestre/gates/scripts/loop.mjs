@@ -1340,7 +1340,13 @@ async function integrar(c, plano, task, opcoes = {}) {
     }
     relatoVerde = [...relatoMerges, ...r.relato.filter((l) => /^(desvio|aviso): /.test(l))];
     if (r.reprova > 0) {
-      throw new Falha('gate_reprovado', `gate reprovado (${r.reprova}); sem merge nem evento`, { ...nada, relato: r.relato });
+      // GM-33 T37 (REQ-CTX-1): o relato inteiro vai a arquivo da entrega e `bloqueia` leva 1 linha por falha; `relato` fica como estava (nenhum campo some)
+      const arquivoDoGate = loopRecibo.gravarRelatoDoGate(c, task, r.relato);
+      const falhas = loopRecibo.falhasDoGate(r.relato);
+      throw new Falha('gate_reprovado', `gate reprovado (${r.reprova}); sem merge nem evento`, {
+        ...nada, relato: r.relato, ...(falhas.length > 0 ? { bloqueia: falhas } : {}),
+        ...(arquivoDoGate.relatorio !== undefined ? { relatorio: arquivoDoGate.relatorio } : {}), ...(arquivoDoGate.aviso !== undefined ? { aviso: [arquivoDoGate.aviso] } : {}),
+      });
     }
     // `task.integrada.mutacoes` (E4): o que o gate mediu. `mortas < total` só com ALERTA de tempo ~zero (a mutação VIVA reprova antes). A forma é conferida
     // AQUI, antes do merge: depois dele, o dado torto viraria "merge ENTROU, evento NÃO gravado".
@@ -1385,7 +1391,7 @@ async function integrar(c, plano, task, opcoes = {}) {
     const causa = e instanceof Falha ? `${e.erro}: ${e.message}` : String(e.message ?? e);
     throw new Falha('fechar_falhou', `o merge entrou e o evento task.integrada foi gravado, mas fechar falhou (${causa})`, { merge: true, evento: true, causa: e.erro });
   }
-  return { task, branch, base, merge: true, evento: true, fechada: true, banco: fechada.banco, ignorados_removidos: fechada.ignorados_removidos, mutacoes: mutacoesMedidas, relato: relatoVerde };
+  return { task, branch, base, merge: true, sha: alvo, evento: true, fechada: true, banco: fechada.banco, ignorados_removidos: fechada.ignorados_removidos, mutacoes: mutacoesMedidas, relato: relatoVerde };
 }
 
 /**
@@ -1448,7 +1454,7 @@ function integrarJaNaBase(c, plano, ord, task, branch, base, alvo) {
     const causa = e instanceof Falha ? `${e.erro}: ${e.message}` : String(e.message ?? e);
     throw new Falha('fechar_falhou', `${task} já estava na base e o evento task.integrada foi gravado, mas fechar falhou (${causa})`, { merge: false, evento: true, causa: e.erro });
   }
-  return { task, branch, base, merge: false, ja_na_base: true, evento: true, fechada: true, banco: fechada.banco, ignorados_removidos: fechada.ignorados_removidos, relato: [aviso] };
+  return { task, branch, base, merge: false, sha: alvo, ja_na_base: true, evento: true, fechada: true, banco: fechada.banco, ignorados_removidos: fechada.ignorados_removidos, relato: [aviso] };
 }
 
 // ─────────────────────────────────────────────────────────────── proxima
@@ -3432,7 +3438,8 @@ export async function main(argv, cwd = process.cwd()) {
       rc = 1;
     }
   }
-  process.stdout.write(`${JSON.stringify(saida)}\n`);
+  // GM-33 T37 (REQ-CTX-1): toda saída leva o recibo {resultado, sha, bloqueia, proxima, relatorio} junto dos campos de sempre
+  process.stdout.write(`${JSON.stringify(loopRecibo.comRecibo(saida, { cli: 'loop', argv }))}\n`);
   return rc;
 }
 

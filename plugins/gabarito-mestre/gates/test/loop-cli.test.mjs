@@ -1500,7 +1500,7 @@ describe('relatório e recibo do papel (T23)', () => {
     assert.equal(r.j.evento.tipo, 'task.concluida');
     assert.ok(r.j.aviso.some((a) => /relatório ausente/.test(a) && /relatorio-implementador-r1\.md/.test(a)), JSON.stringify(r.j.aviso));
     assert.ok(r.j.aviso.some((a) => /recibo ausente/.test(a) && /recibo-implementador-r1\.json/.test(a)), JSON.stringify(r.j.aviso));
-    assert.equal(r.j.relatorio, undefined);
+    assert.equal(r.j.relatorio, null, 'nenhum relatório foi copiado: o recibo diz null'); // GM-33 T37: antes, campo ausente
     assert.equal(amb.tipos().at(-1), 'task.concluida');
     assert.deepEqual(recibosDoDiario(amb), []);
     assert.ok(!existsSync(join(amb.entregas, 'relatorios')), 'nada foi copiado');
@@ -1555,7 +1555,7 @@ describe('relatório e recibo do papel (T23)', () => {
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(amb.tipos().at(-1), 'task.concluida');
     assert.ok(r.j.aviso.some((a) => /falhou|não é pasta/.test(a)), JSON.stringify(r.j.aviso));
-    assert.equal(r.j.relatorio, undefined);
+    assert.equal(r.j.relatorio, null, 'nenhum relatório foi copiado: o recibo diz null'); // GM-33 T37: antes, campo ausente
   });
 
   /** Leva a T1 até o revisor em voo; devolve o sha que o revisor recebeu. */
