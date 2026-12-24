@@ -158,5 +158,21 @@
   "para": ") {",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46u_escopo_estranho_ignorado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "      else doUsuario.push(null);\n",
+  "para": "",
+  "teste": "node --test test/mod-versoes-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T46v_projectpath_sem_realpath",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "real(e.projectPath) === minha",
+  "para": "e.projectPath === cwd",
+  "teste": "node --test test/mod-versoes-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

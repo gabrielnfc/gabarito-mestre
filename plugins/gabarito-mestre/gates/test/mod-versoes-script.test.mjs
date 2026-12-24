@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCRIPT_VERSOES } from '../../mod/gabarito.mjs';
@@ -11,15 +11,17 @@ import { SCRIPT_VERSOES } from '../../mod/gabarito.mjs';
 const ent = (scope, cache, v, projectPath) => ({ scope, installPath: join(cache, v), version: v, ...(projectPath === undefined ? {} : { projectPath }) });
 
 /** Monta cache (2.8.0 e 2.8.1), registro e roda o script; `raiz` = a 2.8.0 que a sessão carregou. */
-function rodar(entradas, { ilegivel = false, semPlugin = false } = {}) {
+function rodar(entradas, { ilegivel = false, semPlugin = false, cwdPorLink = false } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'gm32-t46-')));
   const cache = join(base, 'cache'), proj = join(base, 'proj'), outro = join(base, 'outro'), cfg = join(base, 'cfg');
-  mkdirSync(proj); mkdirSync(outro); mkdirSync(join(cfg, 'plugins'), { recursive: true });
+  mkdirSync(proj); mkdirSync(outro);
+  mkdirSync(join(cfg, 'plugins'), { recursive: true });
+  const link = join(base, 'link-proj'); symlinkSync(proj, link); // mesmo diretorio, string diferente
   for (const v of ['2.8.0', '2.8.1']) { mkdirSync(join(cache, v, '.claude-plugin'), { recursive: true }); writeFileSync(join(cache, v, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: v })); }
   const arq = join(cfg, 'plugins', 'installed_plugins.json');
   if (ilegivel) writeFileSync(arq, '{ nao e json');
-  else if (!semPlugin) writeFileSync(arq, JSON.stringify({ version: 2, plugins: { 'gabarito-mestre@gm': entradas(cache, proj, outro) } }));
-  const r = spawnSync('node', ['-e', SCRIPT_VERSOES], { input: JSON.stringify({ raiz: join(cache, '2.8.0'), cwd: proj }), env: { ...process.env, CLAUDE_CONFIG_DIR: cfg }, encoding: 'utf8' });
+  else if (!semPlugin) writeFileSync(arq, JSON.stringify({ version: 2, plugins: { 'gabarito-mestre@gm': entradas(cache, proj, outro, link) } }));
+  const r = spawnSync('node', ['-e', SCRIPT_VERSOES], { input: JSON.stringify({ raiz: join(cache, '2.8.0'), cwd: cwdPorLink ? link : proj }), env: { ...process.env, CLAUDE_CONFIG_DIR: cfg }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
@@ -44,6 +46,16 @@ test('recarga-registro-ilegivel: arquivo ilegivel ou sem a entrada => instalada 
 test('recarga-registro-ambiguo: duas entradas user ou escopo estranho => instalada nula', () => {
   assert.equal(rodar((c) => [ent('user', c, '2.8.1'), ent('user', c, '2.8.0')]).instalada, null);
   assert.equal(rodar((c) => [ent('local', c, '2.8.1')]).instalada, null);
+});
+test('recarga-registro-escopo-estranho-junto-de-user: local deste repo 2.8.0 + user 2.8.1, ou escopo desconhecido + user 2.8.1 => instalada nula', () => {
+  assert.equal(rodar((c, p) => [ent('local', c, '2.8.0', p), ent('user', c, '2.8.1')]).instalada, null);
+  assert.equal(rodar((c, p) => [ent('user', c, '2.8.1'), ent('local', c, '2.8.0', p)]).instalada, null);
+  assert.equal(rodar((c) => [ent('managed', c, '2.8.0'), ent('user', c, '2.8.1')]).instalada, null);
+});
+test('recarga-registro-realpath: projectPath por symlink do cwd (e o cwd por symlink do projectPath) casam; symlink para outro repo nao', () => {
+  assert.equal(rodar((c, p, o, l) => [ent('user', c, '2.8.0'), ent('project', c, '2.8.1', l)]).instalada, '2.8.1');
+  assert.equal(rodar((c, p) => [ent('user', c, '2.8.0'), ent('project', c, '2.8.1', p)], { cwdPorLink: true }).instalada, '2.8.1');
+  assert.equal(rodar((c, p, o) => [ent('user', c, '2.8.0'), ent('project', c, '2.8.1', o)], { cwdPorLink: true }).instalada, '2.8.0');
 });
 test('recarga-registro-so-outro-repo: so project de outro repo => instalada nula', () => {
   assert.equal(rodar((c, p, o) => [ent('project', c, '2.8.1', o)]).instalada, null);
