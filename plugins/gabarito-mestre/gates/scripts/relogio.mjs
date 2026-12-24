@@ -8,7 +8,9 @@
  * Regras (`decidirVolta`, pura):
  *   - Parada do núcleo (`loop.parar` aberto no diário, ou `parar` do núcleo) FURA a espera, a pausa, o agente vivo e o teste em curso: cada parada é 1 chave e abre turno na volta seguinte.
  *   - A AÇÃO vem da MESMA função do Stop (`situacaoDoStop`, de stop-loop.mjs, sem efeito colateral: não grava `loop.parar`, contador nem turno da fila). Ação que o Stop cala (espera declarada da entrega, pouso pendente,
- *     task em voo de outra dona viva, contenda `serial_com`, teto de contexto, base alta) o relógio não abre, e a chave dela segue PRESENTE (o que já foi dito não reabre quando a leitura que a calou muda).
+ *     task em voo de outra dona viva, contenda `serial_com`, teto de contexto, base alta) o relógio não abre. A memória do que já foi dito EXPIRA (REPETE_ACAO_MS): ação ainda pendente, não calada, com a sessão ociosa, volta a
+ *     abrir turno depois do prazo; nenhum silêncio é permanente e nenhuma repetição vira laço (no máximo 1 turno por chave por prazo). Sob a leitura do contexto (CAUSAS_DE_CONTEXTO: teto, base alta, conversa suja, pouso
+ *     pendente), que oscila, a chave dita segue guardada enquanto calada; sob a espera da entrega, a task de outra dona, a contenda e o resto, é esquecida (acabou o silêncio, a ação volta a ser dita). A memória é POR sessão da regente.
  *     A parada (`parar` do núcleo, `loop.parar` aberto) nunca é calada, nem com task de outra dona viva ou aprendizado pendente: fura espera, pausa e agente vivo. O aprendizado pendente (não-`dono`) é a ação `aprender` do núcleo
  *     e abre turno; só a pendência `dono` deixa valer a ação normal (a regra do núcleo, loop.ts 4c). Entrega publicada e sessão de vaga sem posse não têm ação (as saídas do Stop antes dela).
  *   - Ação do núcleo (despachar, integrar, resolver, pousar...) só vale com OCIOSIDADE: sem pausa, sem agente vivo (`vivosDe` do núcleo, sem a regra do pouso:
@@ -41,8 +43,13 @@ export const INTERVALO_MS = 60_000;
 export const JANELA_AVISO_MS = 5 * 60_000;
 export const SEM_PROGRESSO_MAX = 3;
 export const REPETE_ESCALAR_MS = 15 * 60_000;
+/** Quanto tempo uma chave dita vale: depois disto a mesma ação, ainda pendente, volta a ser dita. Acima de 1 h (60 voltas de 1 min sem mudança abrem 0 turnos) e longe de um laço: no máximo 12 turnos por dia por chave. */
+export const REPETE_ACAO_MS = 2 * 3600_000;
+/** As causas de silêncio que vêm da LEITURA do contexto (`causa` de `situacaoDoStop`): a leitura oscila entre fresca e velha, então a chave dita fica guardada enquanto calada. Qualquer outra causa definida esquece a chave. */
+export const CAUSAS_DE_CONTEXTO = new Set(['teto', 'base_alta', 'conversa_suja', 'pouso_pendente']);
 const ARQUIVO_ESTADO = ARQUIVO_RELOGIO;
 const CHAVES_MAX = 200;
+const SESSOES_MAX = 8;
 const ACOES_CALADAS = new Set(['esperar', 'concluir']);
 
 const ehObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -52,22 +59,40 @@ const ate = (s, n = 160) => String(s).replace(/[\r\n\t]+/g, ' ').slice(0, n);
 /** Estado anterior em forma fixa; qualquer defeito vira estado vazio (a volta recomeça, nunca lança). */
 export function estadoInicial(bruto) {
   const o = ehObj(bruto) ? bruto : {};
-  const notificadas = Array.isArray(o.notificadas) ? o.notificadas.filter((k) => typeof k === 'string').slice(-CHAVES_MAX) : [];
+  const memoria = (m) => {
+    const x = ehObj(m) ? m : {};
+    const notificadas = Array.isArray(x.notificadas) ? x.notificadas.filter((k) => typeof k === 'string').slice(-CHAVES_MAX) : [];
+    // `ditas`: quando cada chave foi dita (ms). Estado de uma versão anterior não a tem: a chave sem hora vale como dita na volta que a lê (decidirVolta), e expira como as outras.
+    const ditas = {};
+    if (ehObj(x.ditas)) for (const [k, v] of Object.entries(x.ditas)) if (notificadas.includes(k) && Number.isFinite(v)) ditas[k] = v;
+    return { notificadas, ditas };
+  };
+  const { notificadas, ditas } = memoria(o);
+  const outras = {};
+  if (ehObj(o.outras)) for (const [s, m] of Object.entries(o.outras).slice(-SESSOES_MAX)) outras[s] = memoria(m);
+  const sessao = typeof o.sessao === 'string' ? o.sessao : undefined; // ausente: estado de antes da memória por sessão (vale para a sessão que o lê)
   const avisos = {};
   if (ehObj(o.avisos)) {
     for (const [k, v] of Object.entries(o.avisos)) {
       if (ehObj(v) && typeof v.chave === 'string' && Number.isSafeInteger(v.n) && Number.isFinite(v.ultimoMs)) avisos[k] = { chave: v.chave, n: v.n, ultimoMs: v.ultimoMs, escalado: v.escalado === true };
     }
   }
-  return { notificadas, avisos };
+  return { notificadas, ditas, sessao, outras, avisos };
 }
 
-/** O que uma ação do núcleo diz em uma linha (sem o texto livre do plano). */
+/** O que uma ação do núcleo diz em uma linha (sem o texto livre do plano). Item da fila (`resolver`) não tem `task`: tem `id` e `tasks`. */
 function linhaDaAcao(id, a) {
-  const alvo = Array.isArray(a.itens) ? a.itens.map((i) => `${i?.task ?? '?'}${i?.papel ? ` (${i.papel})` : ''}`).join(', ') : Array.isArray(a.tasks) ? a.tasks.join(', ') : typeof a.task === 'string' ? a.task : '';
+  const doItem = (i) => i?.task ?? i?.id ?? (Array.isArray(i?.tasks) && i.tasks.length > 0 ? i.tasks.join('+') : '?');
+  const alvo = Array.isArray(a.itens) ? a.itens.map((i) => `${doItem(i)}${i?.papel ? ` (${i.papel})` : ''}`).join(', ') : Array.isArray(a.tasks) ? a.tasks.join(', ') : typeof a.task === 'string' ? a.task : '';
   return `${id}: ${a.tipo}${a.motivo ? ` ${a.motivo}` : ''}${alvo ? ` ${alvo}` : ''}`;
 }
-const detalheDaAcao = (a) => hash([a.tipo, a.motivo ?? '', JSON.stringify(a.itens ?? a.tasks ?? a.task ?? a.pendencias ?? '')]);
+/** As pendências que identificam a ação `aprender`: a do `dono` (cada mensagem do dono abre uma) não entra quando há outra, ou cada mensagem abriria outro turno com a mesma linha. */
+const pendenciasDaChave = (p) => {
+  if (!Array.isArray(p)) return p;
+  const outras = p.filter((x) => x?.tipo !== 'dono');
+  return outras.length > 0 ? outras : p;
+};
+const detalheDaAcao = (a) => hash([a.tipo, a.motivo ?? '', JSON.stringify(a.itens ?? a.tasks ?? a.task ?? pendenciasDaChave(a.pendencias) ?? '')]);
 
 /**
  * A decisão de UMA volta. Pura: tudo que ela lê vem em `f`.
@@ -75,8 +100,17 @@ const detalheDaAcao = (a) => hash([a.tipo, a.motivo ?? '', JSON.stringify(a.iten
  * `estado`: o da volta anterior (`estadoInicial`). Devolve `{abrir, chave, linhas, avisos, escalar, estado}`.
  */
 export function decidirVolta(f, estadoAnterior) {
-  const ant = estadoInicial(estadoAnterior);
+  const todo = estadoInicial(estadoAnterior);
   const agoraMs = f.agoraMs;
+  // A memória do que já foi dito é DA sessão da regente que roda a volta: sessão nova ouve de novo, e a auxiliar não consome a parada da dona. Estado sem `sessao` (versão anterior) vale para quem o lê.
+  // `ant` é o estado anterior VISTO por esta sessão (as chaves e as horas dela); `todo` é o gravado, com as outras sessões.
+  const sid = typeof f.propria === 'string' && f.propria !== '' ? f.propria : '-';
+  const mem = todo.sessao === undefined || todo.sessao === sid ? { notificadas: todo.notificadas, ditas: todo.ditas } : (todo.outras[sid] ?? { notificadas: [], ditas: {} });
+  const ant = { ...todo, notificadas: mem.notificadas, ditas: mem.ditas };
+  // Chave sem hora (estado antigo) vale como dita agora; hora no futuro (relógio que andou para trás) já venceu: nenhum silêncio é permanente.
+  const ditaEm = (k) => mem.ditas[k] ?? agoraMs;
+  const vigente = (k) => { const idade = agoraMs - ditaEm(k); return idade >= 0 && idade < REPETE_ACAO_MS; };
+  const dasNotificadas = mem.notificadas.filter(vigente);
   const parou = []; // furam espera, pausa, agente vivo e teste
   const acoes = []; // só com ociosidade
   const muda = []; // ações que o Stop cala: só as chaves, para o que já foi dito não ser esquecido
@@ -88,10 +122,11 @@ export function decidirVolta(f, estadoAnterior) {
     }
     const a = e.acao;
     if (!ehObj(a) || typeof a.tipo !== 'string') continue;
-    // Ação calada pelo Stop: segue PRESENTE (a chave dita não é esquecida e não reabre quando a leitura que a calou muda), mas nunca abre turno nem aviso.
-    // A ação calada pode ser OUTRA que a que abriu (no teto o Stop diz `pousar`; na leitura velha, `despachar`): enquanto a entrega está calada, nada do que já foi dito dela é esquecido.
+    // Ação calada pelo Stop: nunca abre turno nem aviso. Calada pela LEITURA do contexto (teto, base alta, conversa suja, pouso pendente), que oscila, ela segue PRESENTE: a chave dita não reabre quando a leitura que a calou
+    // muda (a ação calada pode ser OUTRA que a que abriu: no teto o Stop diz `pousar`; na leitura velha, `despachar`). Calada por outra causa (espera da entrega, dona alheia, contenda...), a chave é esquecida: acabou o silêncio,
+    // a ação volta a ser dita. Causa ausente (quem monta o fato sem ela) guarda, como antes. Em qualquer caso a chave guardada expira (`vigente`).
     if (e.calada === true) {
-      muda.push(`acao:${e.id}:${a.tipo}:${detalheDaAcao(a)}`, ...ant.notificadas.filter((k) => k.startsWith(`acao:${e.id}:`)));
+      if (e.causa === undefined || CAUSAS_DE_CONTEXTO.has(e.causa)) muda.push(`acao:${e.id}:${a.tipo}:${detalheDaAcao(a)}`, ...ant.notificadas.filter((k) => k.startsWith(`acao:${e.id}:`)));
       continue;
     }
     if (a.tipo === 'parar') {
@@ -103,7 +138,7 @@ export function decidirVolta(f, estadoAnterior) {
   const ocioso = f.pausa !== true && !(f.vivos > 0) && f.testeEmCurso !== true;
   const valem = ocioso ? [...parou, ...acoes] : parou;
   const presentes = new Set([...parou.map((c) => c.chave), ...acoes.map((c) => c.chave), ...muda]);
-  const jaDitas = new Set(ant.notificadas.filter((k) => presentes.has(k)));
+  const jaDitas = new Set(dasNotificadas.filter((k) => presentes.has(k)));
   const novas = valem.filter((c) => !jaDitas.has(c.chave));
   const abrir = novas.length > 0;
   const chave = abrir ? hash(novas.map((c) => c.chave).sort()) : null;
@@ -145,13 +180,21 @@ export function decidirVolta(f, estadoAnterior) {
       }
     }
   }
+  // a memória desta sessão volta ao estado; a da sessão anterior (se mudou) vai para `outras`, e a mais antiga sai quando passam de SESSOES_MAX
+  const notificadas = [...jaDitas, ...novas.map((c) => c.chave)].slice(-CHAVES_MAX);
+  const ditas = {};
+  for (const k of notificadas) ditas[k] = jaDitas.has(k) ? ditaEm(k) : agoraMs;
+  const outras = { ...todo.outras };
+  delete outras[sid];
+  if (todo.sessao !== undefined && todo.sessao !== sid) { delete outras[todo.sessao]; outras[todo.sessao] = { notificadas: todo.notificadas, ditas: todo.ditas }; }
+  const guardadas = Object.fromEntries(Object.entries(outras).slice(-SESSOES_MAX));
   return {
     abrir,
     chave,
     linhas: novas.map((c) => c.linha),
     avisos,
     escalar,
-    estado: { notificadas: [...jaDitas, ...novas.map((c) => c.chave)].slice(-CHAVES_MAX), avisos: avisosNovos },
+    estado: { notificadas, ditas, sessao: sid, outras: guardadas, avisos: avisosNovos },
   };
 }
 
@@ -234,6 +277,7 @@ export async function lerFatos(raiz, { agoraMs = Date.now(), agentes = [], propr
     if (l.ok) {
       let acao = null;
       let calada = false;
+      let causa;
       try {
         const v = validarPlano(JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8')));
         if (v.ok) {
@@ -242,9 +286,10 @@ export async function lerFatos(raiz, { agoraMs = Date.now(), agentes = [], propr
           const s = await situacaoDoStop({ raiz, entrega: pbi, dir, plano: v.plano, sessaoAtual: sessaoDoHook(propria) }, {}, { paraRelogio: true });
           acao = s.acao ?? null;
           calada = s.calada === true;
+          causa = s.causa;
         }
       } catch { acao = null; }
-      entregas.push({ id: pbi, acao, calada, parada: paradaAberta(l.eventos) });
+      entregas.push({ id: pbi, acao, calada, causa, parada: paradaAberta(l.eventos) });
     }
   }
   let sessoes = [];

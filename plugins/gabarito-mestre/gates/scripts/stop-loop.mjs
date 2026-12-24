@@ -545,7 +545,8 @@ export async function carregarPodeTrabalhar(ambiente) {
  */
 export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   const { raiz, entrega, dir, plano, sessaoAtual } = p;
-  const sai = (saida, acao = null, calada = true) => ({ fim: true, saida, acao, calada });
+  // `causa`: por que a ação está calada. Só o relógio a lê: a memória do que já foi dito só sobrevive ao silêncio quando a causa é a leitura do contexto (que oscila); ver CAUSAS_DE_CONTEXTO em relogio.mjs.
+  const sai = (saida, acao = null, calada = true, causa = undefined) => ({ fim: true, saida, acao, calada, ...(causa === undefined ? {} : { causa }) });
   const dl = await carregar('loop');
   if (!dl.ok) return sai(dl.aviso);
   const dd = await carregar('diario');
@@ -618,9 +619,9 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     if (opcoes.paraRelogio === true) {
       let a = null;
       try { a = dl.mod.proximaAcao(plano, eventos, { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: false, donos: dona.donos, agora: agoraISO }); } catch { a = null; }
-      return sai(null, a, !(a?.tipo === 'parar' && a.motivo !== 'sem_pouso'));
+      return sai(null, a, !(a?.tipo === 'parar' && a.motivo !== 'sem_pouso'), 'dona_alheia');
     }
-    return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }));
+    return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }), null, true, 'dona_alheia');
   }
   // GM-31 T9 (REQ-FIL-1): todo Stop com o loop de pé soma 1 turno ao estado da fila, também quando só avisa; é o que faz a suspensão das tasks novas disparar em produção. Nunca derruba o hook.
   if (opcoes.marcarTurno === true) marcarTurno(raizPrincipal(raiz), entrega);
@@ -737,7 +738,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
       // "Depois" é a ordem do diário (`ordenar`), nunca o relógio: o `id` do item é o do evento que o abriu.
       const abertosDepois = new Set(ord.eventos.slice(iParar + 1).map((e) => `${e.sessao}:${e.seq}`));
       itensDepoisDoParar = fila.itens.filter((i) => doOrquestrador(i) && abertosDepois.has(i.id));
-      if (!sombraDevia && itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao));
+      if (!sombraDevia && itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao), 'apos_parar');
       posParar = !sombraDevia; // só o item novo fala: a ação anterior à parada (integrar, despachar) não volta
     }
   }
@@ -749,7 +750,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   if (posParar) {
     // Depois do `loop.parar` só o item aberto depois dele fala: a ação de antes da parada (integrar, despachar) não volta. O pouso que o `proxima` dá (e a espera) segue calado: o item volta depois dele.
     const novos = itensDepoisDoParar.filter((i) => !i.aguardando);
-    if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));
+    if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao), 'apos_parar');
     acao = { tipo: 'resolver', itens: novos, junto: null };
   }
   ctx.p.acao = acao;
@@ -761,12 +762,12 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     // GM-23 T2 (D-P13): pouso só aceito sem mod não é pedido de /clear medido; o Stop espera (sem block, sem loop.parar) e não manda o dono limpar; antes, sem o wakeup armado, manda ligar o loop
     if (!modAtivo && !armado) {
       ctx.p.falouLoop = true;
-      return sai(aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente; ligar o loop automático (um /loop sem intervalo, com a tarefa de seguir o loop da entrega) antes de limpar a conversa, porque sem ele nada retoma depois (nada novo é despachado antes)`), acao);
+      return sai(aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente; ligar o loop automático (um /loop sem intervalo, com a tarefa de seguir o loop da entrega) antes de limpar a conversa, porque sem ele nada retoma depois (nada novo é despachado antes)`), acao, true, 'pouso_pendente');
     }
-    if (soAceito) return sai(aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente sem o mod; aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao);
+    if (soAceito) return sai(aviso(`Loop da entrega ${limpo(entrega)}: pouso pendente sem o mod; aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao, true, 'pouso_pendente');
     return sai(aviso(modAtivo
       ? `Loop da entrega ${limpo(entrega)}: aguardando o pouso do mod (a conversa precisa ser limpa e medida; nada novo é despachado antes)`
-      : `Loop da entrega ${limpo(entrega)}: pouso pendente; digite /clear para retomar em conversa limpa (nada novo é despachado antes). ${COMO_LIGAR_O_MOD}`), acao);
+      : `Loop da entrega ${limpo(entrega)}: pouso pendente; digite /clear para retomar em conversa limpa (nada novo é despachado antes). ${COMO_LIGAR_O_MOD}`), acao, true, 'pouso_pendente');
   }
   const avisoBaseAlta = async () => {
     const dlc = await carregar('limite-contexto');
@@ -781,7 +782,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     const itens = loopMjs.itensComBaseAlta(acao.itens); // a MESMA regra do `proxima` (loop.mjs, uma função só)
     // Base < limite com a leitura no limite: o `proxima` diz `pousar` (a conversa nova nasce abaixo do limite), então o Stop segue para o aviso do teto, não para a parada (`loopMjs.baseNoLimite`, a mesma regra).
     const pousaEmVezDeParar = itens.length === 0 && noTeto && !loopMjs.baseNoLimite(ctxSessao.baseAlta);
-    if (itens.length === 0 && !pousaEmVezDeParar) return sai(await avisoBaseAlta(), acao);
+    if (itens.length === 0 && !pousaEmVezDeParar) return sai(await avisoBaseAlta(), acao, true, 'base_alta');
     if (!pousaEmVezDeParar) { acao = { ...acao, itens }; ctx.p.acao = acao; }
   }
   // GM-26 T8 (REQ-POU-1): conversa suja (sem base medida) no limite e sem `conversa.decidida`: o mod só pousa depois do registro, então "aguardando o pouso do mod" seria falso. O comando é o do `pousar`.
@@ -789,24 +790,24 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   if (ctxSessao.exigeDecidida) {
     const semRevisor = acao.tipo === 'pousar' || (acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor'));
     if (noTeto && semRevisor) {
-      return sai(aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto numa conversa suja (sem base medida): antes do pouso, registre o que ela decidiu e ainda não está em arquivo: \`loop.mjs decidido --texto <o que a conversa decidiu>\` (ou \`loop.mjs decidido --nada\`, se não há o que guardar); só depois a conversa é limpa (nada novo é despachado antes)`), acao);
+      return sai(aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto numa conversa suja (sem base medida): antes do pouso, registre o que ela decidiu e ainda não está em arquivo: \`loop.mjs decidido --texto <o que a conversa decidiu>\` (ou \`loop.mjs decidido --nada\`, se não há o que guardar); só depois a conversa é limpa (nada novo é despachado antes)`), acao, true, 'conversa_suja');
     }
   }
   // T53 (52 b): no teto de contexto o Stop também não pede despacho novo (revisor segue valendo: ele fecha a fronteira que o pouso espera)
   // Base alta em `parar` com base >= limite: o pouso não resolve, então a correção que já corre segue (a regra do `iniciar` e do `proxima`, `baseNoLimite`).
   const baseAltaSegue = ctxSessao.baseAlta?.situacao === 'parar' && loopMjs.baseNoLimite(ctxSessao.baseAlta);
   if (noTeto && !baseAltaSegue && (acao.tipo === 'pousar' || (acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')))) {
-    return sai(aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto, aguardando o pouso do mod (nada novo é despachado antes)`), acao);
+    return sai(aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto, aguardando o pouso do mod (nada novo é despachado antes)`), acao, true, 'teto');
   }
   // GM-15 T39 (MAJOR-1 do review final) + GM-31 T9: a task no teto que a SOMBRA decide (`sombra.libera_teto` ligado em origin e sem freio) não é parada do dono: ela vem como item `teto` da fila
   // (`resolver`), com o comando `sombra.mjs perguntar --task <T> --libera-teto`, sem "parou" e sem /liberar. Freio ou flag desligada ⇒ item do dono, e a parada de sempre (abaixo).
   if (acao.tipo === 'parar') return { ...sai(null, acao, false), parar: true, ord, TIPOS_DE_PROGRESSO }; // quem fala (e grava o aviso da trava) é o `decidir`
   if (!['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)) return sai(saidaParaAcao(acao, entrega), acao, false);
   // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
-  if (esperaDaEntrega) return sai(null, acao);
+  if (esperaDaEntrega) return sai(null, acao, true, 'espera_entrega');
 
   const saida = saidaParaAcao(acao, entrega);
-  if (saida === null) return sai(null, acao);
+  if (saida === null) return sai(null, acao, true, 'sem_saida');
 
   // REQ-STP-3 (#45): com pouso pendente ou contexto no teto o Stop não pede a Sombra (o mod nega o `Agent`); aviso, sem contador (a conversa precisa de /clear, não de despacho).
   const semProgressoSoAviso = (d) => d.tipo === 'aviso' && (d.motivo === 'pouso_pendente' || d.motivo === 'no_teto');
@@ -814,7 +815,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   if (semProgressoSoAviso(decisaoDoPouso)) {
     return sai(aviso(decisaoDoPouso.motivo === 'pouso_pendente'
       ? `Loop da entrega ${limpo(entrega)}: pouso pendente; a fila do orquestrador e da Sombra fica para depois do /clear (nada novo é despachado antes)`
-      : `Loop da entrega ${limpo(entrega)}: contexto no teto, aguardando o pouso do mod; a fila do orquestrador e da Sombra fica para depois (nada novo é despachado antes)`), acao);
+      : `Loop da entrega ${limpo(entrega)}: contexto no teto, aguardando o pouso do mod; a fila do orquestrador e da Sombra fica para depois (nada novo é despachado antes)`), acao, true, decisaoDoPouso.motivo === 'pouso_pendente' ? 'pouso_pendente' : 'teto');
   }
   return { fim: false, dl, dd, dst, eventos, ord, acao, saida, fila, pendente, noTeto, baseAltaSegue, sessaoAtual };
 

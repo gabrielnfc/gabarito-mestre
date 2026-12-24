@@ -18,7 +18,8 @@ import { situacaoDoStop } from '../scripts/stop-loop.mjs';
 import { validarPlano } from '../dist/plano.js';
 import { gravarSinalLoop, sinalComRelogio, sinalDoLoop } from '../../mod/gabarito.mjs';
 import {
-  INTERVALO_MS, JANELA_AVISO_MS, PARADO_MS, REPETE_ESCALAR_MS, SEM_PROGRESSO_MAX, decidirVolta, envDaConta, lerFatos, relogioParado, sessoesPorConta, testeEmCurso,
+  CAUSAS_DE_CONTEXTO, INTERVALO_MS, JANELA_AVISO_MS, PARADO_MS, REPETE_ACAO_MS, REPETE_ESCALAR_MS, SEM_PROGRESSO_MAX, decidirVolta, envDaConta, estadoInicial, lerFatos, relogioParado, sessoesPorConta, testeEmCurso,
+  volta as voltaDoRelogio,
 } from '../scripts/relogio.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -813,4 +814,254 @@ test('decidirVolta-acao-calada-mantem-a-chave(T25 c3 r1, X puro): a ação calad
   const r2 = decidirVolta(fatos({ entregas: [{ id: 'GM-12', acao: POUSAR, calada: true, parada: null }] }), r1.estado);
   assert.equal(r2.estado.notificadas.filter((k) => k.startsWith('acao:GM-1:')).length, 0, 'a chave de GM-1 (sem presença) é esquecida; a de GM-12 não');
   assert.equal(r2.estado.notificadas.filter((k) => k.startsWith('acao:GM-12:')).length, 1, 'a de GM-12 segue dita');
+});
+
+// ─────────────────────────────────────────────────────────────── ciclo 4: a memória expira, por sessão, e a tabela causa por causa
+
+test('memoria-expira (T25 c4): a chave dita vale REPETE_ACAO_MS; 6 voltas sem mudança dentro do prazo abrem 0; vencida, abre 1 vez e a repetição não vira laço', () => {
+  const r1 = decidirVolta(fatos(), null);
+  assert.equal(r1.abrir, true);
+  const dentro = voltas(6, fatos(), r1.estado, (i) => ({ agoraMs: T0 + (i + 1) * INTERVALO_MS }));
+  assert.equal(dentro.filter((r) => r.abrir).length, 0, '6 voltas sem mudança dentro do prazo: nenhuma abre');
+  assert.equal(decidirVolta(fatos({ agoraMs: T0 + REPETE_ACAO_MS - 1 }), r1.estado).abrir, false, '1 ms antes do prazo ainda cala');
+  const venceu = decidirVolta(fatos({ agoraMs: T0 + REPETE_ACAO_MS }), r1.estado);
+  assert.equal(venceu.abrir, true, 'no prazo a ação ainda pendente volta a ser dita');
+  assert.match(venceu.linhas.join('\n'), /despachar .*T1/);
+  const depois = voltas(6, fatos(), venceu.estado, (i) => ({ agoraMs: T0 + REPETE_ACAO_MS + (i + 1) * INTERVALO_MS }));
+  assert.equal(depois.filter((r) => r.abrir).length, 0, 'e em seguida volta a calar: 1 turno por prazo');
+  // a parada aberta também: nenhum silêncio é permanente
+  const parada = fatos({ entregas: [{ id: ENTREGA, acao: null, parada: { motivo: 'smoke', id: 'loop:7' } }] });
+  const p1 = decidirVolta(parada, null);
+  assert.equal(p1.abrir, true);
+  assert.equal(decidirVolta({ ...parada, agoraMs: T0 + REPETE_ACAO_MS - 1 }, p1.estado).abrir, false);
+  assert.equal(decidirVolta({ ...parada, agoraMs: T0 + REPETE_ACAO_MS }, p1.estado).abrir, true);
+  // sob ocupação a chave segue expirando: ao ficar ociosa depois do prazo, a ação é dita
+  const r2 = decidirVolta(fatos({ pausa: true, agoraMs: T0 + INTERVALO_MS }), r1.estado);
+  assert.equal(r2.abrir, false);
+  assert.equal(decidirVolta(fatos({ agoraMs: T0 + REPETE_ACAO_MS + INTERVALO_MS }), r2.estado).abrir, true);
+});
+
+test('estado-sem-hora-da-chave (T25 c4): o estado de uma versão anterior (sem a hora, sem a sessão) é lido sem quebrar e não cala nada para sempre', () => {
+  const r1 = decidirVolta(fatos(), null);
+  const chave = r1.estado.notificadas[0];
+  const antigo = { notificadas: [chave], avisos: {} };
+  assert.deepEqual(estadoInicial(antigo).ditas, {}, 'sem hora');
+  const r2 = decidirVolta(fatos({ agoraMs: T0 + 5 * INTERVALO_MS }), antigo);
+  assert.equal(r2.abrir, false, 'a chave sem hora vale como dita na volta que a lê: não reabre agora');
+  assert.equal(r2.estado.ditas[chave], T0 + 5 * INTERVALO_MS, 'e passa a ter a hora');
+  assert.equal(decidirVolta(fatos({ agoraMs: T0 + 5 * INTERVALO_MS + REPETE_ACAO_MS - 1 }), r2.estado).abrir, false);
+  assert.equal(decidirVolta(fatos({ agoraMs: T0 + 5 * INTERVALO_MS + REPETE_ACAO_MS }), r2.estado).abrir, true, 'e expira como as outras');
+  for (const [lixo, abre] of [[{ notificadas: ['x'], ditas: 'texto' }, true], [{ notificadas: [1, null, chave], ditas: { [chave]: 'b' }, outras: 3, sessao: 7 }, false], [{ notificadas: [chave], ditas: { [chave]: Number.NaN }, outras: { s: 1 } }, false], ['texto', true], [[], true], [7, true]]) {
+    let r;
+    assert.doesNotThrow(() => { r = decidirVolta(fatos(), lixo); }, JSON.stringify(lixo));
+    assert.equal(r.abrir, abre, `estado defeituoso ${JSON.stringify(lixo).slice(0, 50)}`);
+  }
+  // hora no futuro (o relógio de parede andou para trás) já venceu
+  const futuro = { notificadas: [chave], ditas: { [chave]: T0 + 10 * REPETE_ACAO_MS }, sessao: 'regente', outras: {}, avisos: {} };
+  assert.equal(decidirVolta(fatos(), futuro).abrir, true);
+});
+
+test('estado-sem-hora-da-chave-cli-real (T25 c4): o relogio.json de antes (só `notificadas`) é lido pelo script real: não quebra, não reabre na hora e, vencido o prazo, abre', async () => {
+  const m = repoComVolta();
+  assert.equal(volta(m, { stdin: { propria: 'S1' } }).abrir, true);
+  const arq = join(m.repo, '.harness', 'contexto', 'relogio.json');
+  const gravado = JSON.parse(readFileSync(arq, 'utf8'));
+  assert.ok(gravado.notificadas.length === 1 && typeof gravado.ditas[gravado.notificadas[0]] === 'number' && gravado.sessao === 'S1');
+  writeFileSync(arq, `${JSON.stringify({ ativo: true, em: gravado.em, notificadas: gravado.notificadas, avisos: {} })}\n`); // como gravava a versão anterior
+  assert.equal(volta(m, { stdin: { propria: 'S1' } }).abrir, false, 'lido sem quebrar e sem repetir');
+  const t = Date.now();
+  const r = await voltaDoRelogio(m.repo, { agoraMs: t + REPETE_ACAO_MS + INTERVALO_MS, propria: 'S1', contas: [], env: ambiente(m) });
+  assert.equal(r.abrir, true, 'o prazo vence: a chave sem hora não cala para sempre');
+});
+
+test('memoria-por-sessao (T25 c4, Z3 e Z5): sessão nova da regente ouve de novo; a auxiliar não consome a parada da dona; a que volta não repete', () => {
+  const S1 = fatos({ propria: 'S1' });
+  const a1 = decidirVolta(S1, null);
+  assert.equal(a1.abrir, true);
+  const b1 = decidirVolta({ ...fatos({ propria: 'S2' }), agoraMs: T0 + INTERVALO_MS }, a1.estado);
+  assert.equal(b1.abrir, true, 'conversa nova (outra sessão) com a mesma ação: ouve de novo');
+  assert.equal(decidirVolta({ ...S1, agoraMs: T0 + 2 * INTERVALO_MS }, b1.estado).abrir, false, 'a S1 que volta já ouviu');
+  assert.equal(decidirVolta({ ...fatos({ propria: 'S2' }), agoraMs: T0 + 3 * INTERVALO_MS }, b1.estado).abrir, false, 'e a S2 também');
+  // Z5: a parada que a auxiliar ouviu primeiro ainda é dita à dona
+  const pr = (p) => fatos({ propria: p, entregas: [{ id: ENTREGA, acao: null, parada: { motivo: 'ci_vermelho', id: 'loop:3' } }] });
+  const aux = decidirVolta(pr('aux'), null);
+  assert.equal(aux.abrir, true);
+  const dona = decidirVolta({ ...pr('dona'), agoraMs: T0 + INTERVALO_MS }, aux.estado);
+  assert.equal(dona.abrir, true, 'a dona ouve a parada, mesmo depois da auxiliar');
+  assert.equal(decidirVolta({ ...pr('aux'), agoraMs: T0 + 2 * INTERVALO_MS }, dona.estado).abrir, false);
+  assert.equal(decidirVolta({ ...pr('dona'), agoraMs: T0 + 3 * INTERVALO_MS }, dona.estado).abrir, false);
+  // a lista de sessões lembradas é limitada
+  let estado = null;
+  for (let i = 0; i < 20; i++) estado = decidirVolta({ ...fatos({ propria: `S${i}` }), agoraMs: T0 + i * INTERVALO_MS }, estado).estado;
+  assert.ok(Object.keys(estado.outras).length <= 8, 'no máximo 8 sessões lembradas');
+});
+
+test('chave-de-aprender-sem-dono (T25 c4, Z6): a pendência `dono` não entra na chave quando há outra; com só `dono` a mensagem nova segue mudando a chave', () => {
+  const rev = { sessao: 'S', seq: 3, tipo: 'review' };
+  const dono = (seq) => ({ sessao: 'S', seq, tipo: 'dono' });
+  const com = (pendencias) => fatos({ entregas: [{ id: ENTREGA, acao: { tipo: 'aprender', pendencias }, parada: null }] });
+  const r1 = decidirVolta(com([rev, dono(5)]), null);
+  assert.equal(r1.abrir, true);
+  assert.equal(decidirVolta({ ...com([rev, dono(5), dono(9)]), agoraMs: T0 + INTERVALO_MS }, r1.estado).abrir, false, 'mensagem nova do dono com aprendizado aberto: a mesma linha, sem outro turno');
+  assert.equal(decidirVolta({ ...com([dono(5), dono(9), rev]), agoraMs: T0 + INTERVALO_MS }, r1.estado).abrir, false);
+  const outra = decidirVolta({ ...com([{ ...rev, seq: 11 }, dono(5)]), agoraMs: T0 + INTERVALO_MS }, r1.estado);
+  assert.equal(outra.abrir, true, 'pendência nova que não é do dono: outra chave');
+  const s1 = decidirVolta(com([dono(5)]), null);
+  assert.equal(decidirVolta({ ...com([dono(5), dono(9)]), agoraMs: T0 + INTERVALO_MS }, s1.estado).abrir, true, 'só `dono`: a regra de antes');
+});
+
+test('linha-de-resolver-diz-o-id-do-item (T25 c4): o item da fila não tem `task`, tem `id` e `tasks`; a linha não sai com `?`', () => {
+  const acao = { tipo: 'resolver', itens: [{ id: 'it-7', tasks: ['T2'] }, { id: 'it-8', tasks: [] }], junto: null };
+  const r = decidirVolta(fatos({ entregas: [{ id: ENTREGA, acao, parada: null }] }), null);
+  assert.equal(r.abrir, true);
+  assert.match(r.linhas.join('\n'), /GM-12: resolver it-7, it-8/);
+  assert.doesNotMatch(r.linhas.join('\n'), /\?/);
+});
+
+// os retornos de situacaoDoStop que a revisão da c3 achou sem caso (RV2 e RV3): pelos dois scripts reais, no mesmo diário
+
+test('relogio-e-stop-mesma-acao-item-depois-do-parar (T25 c4, RV2): `loop.parar` já dito e item da fila aberto DEPOIS dele: o Stop fala e o relógio abre a ação `resolver`', () => {
+  const m = repoComVolta();
+  const e = seq(m);
+  e('loop.parar', { motivo: 'sem_progresso', stops: 3 });
+  e('duvida.aberta', { texto: 'q', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T2' });
+  const r = osDois(m);
+  assert.equal(r.stopCobra, true, 'o Stop cobra o item novo');
+  assert.equal(r.abre, true, `o relógio abre onde o Stop cobra (${r.linhas})`);
+  assert.match(r.linhas, /resolver/);
+});
+
+test('relogio-e-stop-mesma-acao-base-alta (T25 c4, RV3): base alta repetida e só implementador: o Stop só avisa (parado por base alta) e o relógio não abre', () => {
+  const m = repoComVolta();
+  baseAlta(m);
+  const r = osDois(m);
+  assert.equal(r.stopCobra, false);
+  assert.match(r.stop.systemMessage ?? '', /base alta/);
+  assert.equal(r.abre, false, `o relógio não abre o despacho que a base alta segura (${r.linhas})`);
+});
+
+const BA = { base: 140000, limite: 150000, janela: 200000 };
+function baseAlta(m) {
+  ev(m, 'contexto.base_alta', BA, Date.now() - 20_000, 'S0');
+  ev(m, 'contexto.base_alta', BA, Date.now() - 19_000, 'S1');
+  contexto(m, { percent: 70, tokens: 140000, janela: 200000 });
+  gravarBase(m, 140000);
+}
+function contexto(m, o = {}, sess = 'S1') {
+  mkdirSync(join(m.repo, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(m.repo, '.harness', 'contexto', `${sess}.json`), JSON.stringify({ percent: 90, fonte: 'mod', em: new Date().toISOString(), ...o }));
+}
+function gravarBase(m, tokens, sess = 'S1', em = new Date().toISOString()) {
+  mkdirSync(join(m.repo, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(m.repo, '.harness', 'contexto', `base.${sess}.json`), JSON.stringify({ tokens, janela: 200000, em }));
+}
+
+// A TABELA (prova central): para cada causa de silêncio, pelos dois scripts reais no mesmo diário, a ação é dita, calada e volta;
+// o que volta de uma causa que oscila (a leitura do contexto) não reabre dentro do prazo, e o que volta de uma causa que acabou (espera, dona, contenda) é dito de novo.
+// Em todas: 6 voltas sem mudança abrem no máximo 1 vez, e vencido o prazo a ação pendente abre 1 vez e cala de novo. O relógio de parede entra por `agoraMs` (o prazo não se espera).
+const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+const stopDiz = (s) => s.decision === 'block' || /reabra a task|despach/.test(s.systemMessage ?? '');
+function viva() {
+  const filho = spawn('sleep', ['60'], { stdio: 'ignore' });
+  const inicio = execFileSync('ps', ['-o', 'lstart=', '-p', String(filho.pid)], { encoding: 'utf8' }).trim().replace(/\s+/g, ' ');
+  return { filho, dono: { sessao: 'outra-sessao', pid: filho.pid, inicio, config: 'a'.repeat(12) } };
+}
+const LINHAS = [
+  {
+    nome: 'espera da entrega vencida', causa: 'espera_entrega', reabre: true,
+    calar(m, x) { x.ate = Date.now() + 5000; esperaDaEntrega(m, new Date(x.ate).toISOString()); },
+    async voltar(m, x) { await dorme(Math.max(0, x.ate - Date.now()) + 300); },
+  },
+  {
+    nome: 'espera da entrega encerrada', causa: 'espera_entrega', reabre: true,
+    calar(m) { esperaDaEntrega(m, emHoras(1)); },
+    voltar(m) { ev(m, 'espera.encerrada', { motivo: 'suite_longa' }, Date.now()); },
+  },
+  {
+    nome: 'task em voo de outra dona viva', causa: 'dona_alheia', reabre: true,
+    calar(m, x) { x.v = viva(); ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: x.v.dono }, Date.now() - 5000); },
+    async voltar(m, x) {
+      x.v.filho.kill();
+      for (let i = 0; i < 50 && spawnSync('ps', ['-p', String(x.v.filho.pid)]).status === 0; i++) await dorme(100);
+      ev(m, 'task.reaberta', { task: 'T1', origem: 'retomada' }, Date.now());
+    },
+    fim(x) { x.v?.filho.kill(); },
+  },
+  {
+    nome: 'contenda serial_com', causa: 'sem_saida', reabre: true,
+    calar(m) {
+      const tasks = [{ id: 'T1', titulo: 'Um', deps: [], arquivos: ['a.txt'], serial_com: ['GM-11:T5'] }, { id: 'T2', titulo: 'Dois', deps: ['T1'], arquivos: ['b.txt'] }];
+      writeFileSync(join(m.dir, 'plano.json'), JSON.stringify({ entrega: ENTREGA, tasks }));
+      const outra = join(m.repo, '.harness', 'entregas', 'GM-11');
+      mkdirSync(outra, { recursive: true });
+      writeFileSync(join(outra, 'plano.json'), JSON.stringify({ entrega: 'GM-11', tasks: [{ id: 'T5', titulo: 'Cinco', deps: [], arquivos: ['e.txt'] }] }));
+      const r = diario.append(outra, 'loop', { ts: new Date(Date.now() - 8000).toISOString(), autor: 't@t.test', sessao: 'loop', agente: 'orquestrador', tipo: 'task.iniciada', dados: { task: 'T5', papel: 'implementador' } });
+      assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+    },
+    voltar(m) {
+      writeFileSync(join(m.dir, 'plano.json'), JSON.stringify({ entrega: ENTREGA, tasks: [{ id: 'T1', titulo: 'Um', deps: [], arquivos: ['a.txt'] }, { id: 'T2', titulo: 'Dois', deps: ['T1'], arquivos: ['b.txt'] }] }));
+    },
+  },
+  {
+    nome: 'pouso pendente', causa: 'pouso_pendente', reabre: false,
+    calar(m) { ev(m, 'sessao.pouso', { percent: null }, Date.now() - 4000); },
+    voltar(m) { ev(m, 'sessao.inicio', { origem: 'clear' }, Date.now()); },
+  },
+  {
+    nome: 'pouso pendente com o loop armado', causa: 'pouso_pendente', reabre: false,
+    calar(m) { gravarSinal(m, 'S1', { session_crons: [] }, true); ev(m, 'sessao.pouso', { percent: null }, Date.now() - 4000); },
+    voltar(m) { ev(m, 'sessao.inicio', { origem: 'clear' }, Date.now()); },
+  },
+  {
+    nome: 'item da fila no teto de contexto', causa: 'teto', reabre: false,
+    antes(m) { ev(m, 'duvida.aberta', { texto: 'q', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T2' }, Date.now() - 5000); },
+    calar(m) { contexto(m, { percent: 90 }); },
+    voltar(m) { contexto(m, { percent: 5 }); },
+  },
+  {
+    nome: 'teto de contexto', causa: 'teto', reabre: false,
+    calar(m) { contexto(m, { percent: 90 }); },
+    voltar(m) { contexto(m, { percent: 5 }); },
+  },
+  {
+    nome: 'base alta', causa: 'base_alta', reabre: false,
+    calar(m) { baseAlta(m); },
+    voltar(m) { contexto(m, { percent: 70, tokens: 140000, janela: 200000, em: new Date(Date.now() - 180_000).toISOString() }); gravarBase(m, 140000, 'S1', new Date(Date.now() - 180_000).toISOString()); },
+  },
+  {
+    nome: 'conversa suja no teto', causa: 'conversa_suja', reabre: false,
+    calar(m) { contexto(m, { percent: 90, tokens: 180000, janela: 200000 }); },
+    voltar(m) { contexto(m, { percent: 5, tokens: 10000, janela: 200000 }); },
+  },
+];
+
+test('tabela-causa-por-causa-pelos-dois-scripts (T25 c4): dita, calada, volta, vencida e encerrada, por causa de silêncio; nenhum silêncio é permanente e 6 voltas sem mudança abrem no máximo 1 vez', async () => {
+  const ouvidas = new Set();
+  for (const l of LINHAS) {
+    const m = repoComVolta();
+    const x = {};
+    const t0 = Date.now();
+    let k = 0;
+    const v = async (extra = 0) => (await voltaDoRelogio(m.repo, { agoraMs: t0 + (k++) * INTERVALO_MS + extra, propria: 'S1', contas: [], env: ambiente(m) })).abrir;
+    try {
+      l.antes?.(m);
+      assert.equal(await v(), true, `${l.nome}: dita (a ação pronta)`);
+      await l.calar(m, x);
+      const calada = stopReal(m, 'S1');
+      assert.equal(calada.decision === 'block', false, `${l.nome}: o Stop também cala (${JSON.stringify(calada).slice(0, 160)})`);
+      assert.deepEqual([await v(), await v()], [false, false], `${l.nome}: calada, o relógio não abre`);
+      await l.voltar(m, x);
+      assert.ok(stopDiz(stopReal(m, 'S1')), `${l.nome}: voltou: o Stop diz a ação de novo`);
+      const seis = [];
+      for (let i = 0; i < 6; i++) seis.push(await v());
+      assert.deepEqual(seis, l.reabre ? [true, false, false, false, false, false] : [false, false, false, false, false, false], `${l.nome}: ${l.reabre ? 'a causa acabou: a ação é dita de novo 1 vez' : 'a causa oscila: o que já foi dito não reabre'}; 6 voltas abrem no máximo 1 vez`);
+      const venceu = [];
+      for (let i = 0; i < 3; i++) venceu.push(await v(REPETE_ACAO_MS + 120_000));
+      assert.deepEqual(venceu, [true, false, false], `${l.nome}: vencido o prazo, a ação pendente abre 1 vez e cala de novo`);
+      ouvidas.add(l.causa);
+    } finally { l.fim?.(x); }
+  }
+  assert.ok(['espera_entrega', 'dona_alheia', 'sem_saida'].every((c) => ouvidas.has(c) && !CAUSAS_DE_CONTEXTO.has(c)), 'as causas que acabam');
+  assert.deepEqual([...CAUSAS_DE_CONTEXTO].sort(), ['base_alta', 'conversa_suja', 'pouso_pendente', 'teto'], 'e as da leitura do contexto');
+  assert.ok([...CAUSAS_DE_CONTEXTO].every((c) => ouvidas.has(c)), 'cada causa de contexto tem linha na tabela');
 });

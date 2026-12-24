@@ -494,5 +494,213 @@
   "para": ");",
   "teste": "node --experimental-strip-types --test --test-name-pattern=calada test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_espera_da_entrega_guarda_a_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(null, acao, true, 'espera_entrega');",
+  "para": "return sai(null, acao, true, 'teto');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_dona_alheia_guarda_a_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "a.motivo !== 'sem_pouso'), 'dona_alheia');",
+  "para": "a.motivo !== 'sem_pouso'), 'teto');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_contenda_guarda_a_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(null, acao, true, 'sem_saida');",
+  "para": "return sai(null, acao, true, 'teto');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_pouso_pendente_sem_loop_esquece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "porque sem ele nada retoma depois (nada novo é despachado antes)`), acao, true, 'pouso_pendente');",
+  "para": "porque sem ele nada retoma depois (nada novo é despachado antes)`), acao, true, 'sem_saida');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_pouso_pendente_armado_esquece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao, true, 'pouso_pendente');",
+  "para": "aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao, true, 'sem_saida');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_fila_no_teto_esquece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "? 'pouso_pendente' : 'teto');",
+  "para": "? 'pouso_pendente' : 'sem_saida');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_teto_esquece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "aguardando o pouso do mod (nada novo é despachado antes)`), acao, true, 'teto');",
+  "para": "aguardando o pouso do mod (nada novo é despachado antes)`), acao, true, 'sem_saida');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_base_alta_esquece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(await avisoBaseAlta(), acao, true, 'base_alta');",
+  "para": "return sai(await avisoBaseAlta(), acao, true, 'sem_saida');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_tabela_conversa_suja_esquece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "acao, true, 'conversa_suja');",
+  "para": "acao, true, 'sem_saida');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_RV2_item_depois_do_parar_nao_e_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "  if (posParar) {",
+  "para": "  if (posParar && opcoes.paraRelogio !== true) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-depois-do-parar test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_RV3_base_alta_deixa_de_ser_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(await avisoBaseAlta(), acao, true, 'base_alta');",
+  "para": "return sai(await avisoBaseAlta(), acao, false, 'base_alta');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=relogio-e-stop-mesma-acao-base-alta test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_causa_nao_chega_ao_relogio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "          causa = s.causa;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_causa_qualquer_guarda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "e.causa === undefined || CAUSAS_DE_CONTEXTO.has(e.causa)",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_causa_qualquer_esquece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "e.causa === undefined || CAUSAS_DE_CONTEXTO.has(e.causa)",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=calada test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_prazo_nunca_vence",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "idade >= 0 && idade < REPETE_ACAO_MS",
+  "para": "idade >= 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_prazo_vence_so_depois",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "idade < REPETE_ACAO_MS",
+  "para": "idade <= REPETE_ACAO_MS",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_hora_no_futuro_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "idade >= 0 && ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_chave_sem_hora_vale_como_antiga",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "mem.ditas[k] ?? agoraMs",
+  "para": "mem.ditas[k] ?? 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_hora_regrava_a_cada_volta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "ditas[k] = jaDitas.has(k) ? ditaEm(k) : agoraMs;",
+  "para": "ditas[k] = agoraMs;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_hora_nao_numerica_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "notificadas.includes(k) && Number.isFinite(v)",
+  "para": "notificadas.includes(k)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_prazo_curto_demais",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "export const REPETE_ACAO_MS = 2 * 3600_000;",
+  "para": "export const REPETE_ACAO_MS = 600_000;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sessenta-voltas test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_memoria_de_uma_sessao_so",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const sid = typeof f.propria === 'string' && f.propria !== '' ? f.propria : '-';",
+  "para": "const sid = '-';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_sessao_anterior_nao_e_lembrada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "outras[todo.sessao] = { notificadas: todo.notificadas, ditas: todo.ditas };",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_sessoes_lembradas_sem_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "Object.entries(outras).slice(-SESSOES_MAX)",
+  "para": "Object.entries(outras)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_aprender_chave_com_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const outras = p.filter((x) => x?.tipo !== 'dono');",
+  "para": "const outras = p;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25n_resolver_sem_id_do_item",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "i?.task ?? i?.id ??",
+  "para": "i?.task ??",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='memoria-expira|estado-sem-hora-da-chave|memoria-por-sessao|chave-de-aprender|linha-de-resolver' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
