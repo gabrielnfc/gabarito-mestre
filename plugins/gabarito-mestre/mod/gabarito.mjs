@@ -25,6 +25,7 @@ import {
   pedidoDeClear, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../gates/dist/pouso.js';
 import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, limpezaConfirmada, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
+import { reciboInvalido, RECIBO_TETO } from '../gates/dist/formas.js'; // GM-33 T24 (REQ-CTX-1): a forma do recibo da 2.8.1 (`reciboInvalido`), válida sem esperar a T23
 import { limiteDoContexto, lerContextoDeOrigin } from '../gates/dist/limite-contexto.js'; // GM-26 T7: a regra do limite em tokens e a config `contexto` (a mesma do CLI, do Stop e do painel)
 import { comandoPainel, iniciarPainel, lerBaseDaSessao, marcarAguardando, publicarBase, publicarLeitura, registrarPainel, turnoDoPainel, USO_GABARITO } from './painel.mjs'; // E4 T10: Pane, faixa, atualização e aviso do PAROU (nada do pouso depende dele)
 import { comandoChat, registrarChat } from './chat.mjs'; // GM-14 T5: linha de ferramenta em linguagem natural (`ToolGroup`) e `/gabarito chat cru|natural`
@@ -1281,6 +1282,84 @@ async function recarregarPlugin($) {
   await avisar($, `gabarito: plugin recarregado (${v.carregada} → ${v.instalada}). O código do próprio mod só muda numa sessão nova.`);
 }
 
+// ─────────────────────────────────────────────────────────────── GM-33 T24 (REQ-CTX-1, MA-3): o retorno do agente vira recibo
+// Em `agent.report` (o hook `PostToolUse` não serve em segundo plano: 0 de 6, S10) o texto INTEIRO vai para `<entrega>/relatorios/<agente>.md`; o principal recebe só o recibo.
+// A troca só acontece DEPOIS de gravar e reler; falha, segredo no texto ou agente fora do loop ⇒ o texto original segue, intacto.
+const ID_AGENTE = /^[A-Za-z0-9._-]{1,128}$/;
+// os mesmos canários do diário (gates/src/diario.ts, CANARIO): texto com segredo nunca vai para arquivo da entrega
+const SEGREDO_NO_TEXTO = [/ghp_[A-Za-z0-9]{20,}/, /gho_[A-Za-z0-9]{20,}/, /\bgh[sur]_[A-Za-z0-9]{20,}/, /github_pat_[A-Za-z0-9_]{40,}/, /\bAKIA[A-Z0-9]{12,}/, /\bASIA[A-Z0-9]{12,}/, /-----BEGIN/,
+  /\bsk-(?:ant|proj|svcacct|admin)-[A-Za-z0-9_-]{32,}/, /\bsk-[A-Za-z0-9]{16,}/, /xox[bp]-[A-Za-z0-9-]{10,}/, /:\/\/[^/\s]+:[^@\s]+@/, /Bearer\s+[A-Za-z0-9._-]{16,}/, /eyJ[\w-]{20,}\.eyJ[\w-]{20,}/];
+export const temSegredo = (t) => SEGREDO_NO_TEXTO.some((re) => re.test(t));
+
+/** Grava `texto` em `<dir>/relatorios/<nome>[-n].md` (cria, nunca sobrescreve), relê e confere; imprime `{ok, arquivo}`. */
+export const SCRIPT_RELATORIO = `/*gabarito:relatorio*/
+const fs = require('node:fs'), path = require('node:path');
+const { dir, nome, texto } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const sai = (o) => { process.stdout.write(JSON.stringify(o) + '\\n'); process.exit(0); };
+if (typeof dir !== 'string' || typeof texto !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(nome) || !path.isAbsolute(dir) || !dir.includes(path.join('.harness', 'entregas') + path.sep)) sai({ ok: false });
+const pasta = path.join(dir, 'relatorios');
+fs.mkdirSync(pasta, { recursive: true });
+for (let n = 1; n <= 99; n++) {
+  const arq = path.join(pasta, n === 1 ? nome + '.md' : nome + '-' + n + '.md');
+  let fd;
+  try { fd = fs.openSync(arq, 'wx'); } catch (e) { if (e && e.code === 'EEXIST') continue; sai({ ok: false }); }
+  try { fs.writeSync(fd, texto); } finally { fs.closeSync(fd); }
+  sai({ ok: fs.readFileSync(arq, 'utf8') === texto, arquivo: arq });
+}
+sai({ ok: false });`;
+
+const linhaDeAchado = (l) => /\b(BLOCKER|MAJOR)\b/.test(l);
+/** O recibo que o texto traz: o texto inteiro como objeto JSON, ou o ÚLTIMO bloco ```json válido. `{recibo: null}` quando não há. */
+function reciboDoTexto(texto) {
+  const t = texto.trim();
+  const tenta = (s) => { try { const o = JSON.parse(s); return o !== null && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; } };
+  const inteiro = tenta(t);
+  if (inteiro !== null) return { recibo: inteiro, inteiro: true };
+  const blocos = [...t.matchAll(/```(?:json)?\s*\n([\s\S]*?)\n```/g)];
+  for (let i = blocos.length - 1; i >= 0; i--) { const o = tenta(blocos[i][1]); if (o !== null && reciboInvalido(o) === null) return { recibo: o, inteiro: false }; }
+  return { recibo: null, inteiro: false };
+}
+/** O recibo válido no texto fixo: resultado, sha, o que bloqueia, próxima ação e os caminhos. */
+export function textoDoRecibo(r, arquivo) {
+  const achados = r.bloqueia.map((a) => `- ${a.nivel}: ${a.texto} (${a.arquivo})`);
+  return ['Recibo do agente:', `resultado: ${r.resultado}`, `sha: ${r.sha}`, `bloqueia:${achados.length === 0 ? ' nada' : `\n${achados.join('\n')}`}`, `proxima: ${r.proxima}`,
+    `relatorio: ${r.relatorio}`, `faltou: ${r.faltou.length === 0 ? 'nada' : r.faltou.join('; ')}`, `texto inteiro do retorno: ${arquivo}`].join('\n');
+}
+/** Sem recibo válido: o 1º parágrafo (cortado), as linhas BLOCKER e MAJOR INTEIRAS e o caminho do texto inteiro. */
+export function reciboMontado(texto, arquivo) {
+  const achados = texto.split('\n').filter(linhaDeAchado);
+  const primeiro = texto.trim().split(/\n\s*\n/)[0] ?? '';
+  const corte = Math.max(200, RECIBO_TETO - 300);
+  const resumo = primeiro.length > corte ? `${primeiro.slice(0, corte)}…` : primeiro;
+  return ['Recibo montado (o agente não entregou recibo válido):', resumo, ...(achados.length === 0 ? [] : ['Achados:', ...achados]), `texto inteiro do retorno: ${arquivo}`].join('\n');
+}
+
+/** O caminho do arquivo gravado e relido, ou `null` (a ponte não iniciou, saiu ≠ 0, falou fora da forma ou a releitura não confere). */
+async function gravarRelatorio($, c, agentId, texto) {
+  try {
+    const r = await $.process.run(['node', '-e', SCRIPT_RELATORIO], { stdin: JSON.stringify({ dir: c.dir, nome: agentId, texto }), timeoutMs: 4000 });
+    if (r.exitCode !== 0) return null;
+    const o = JSON.parse(r.stdout);
+    return o?.ok === true && typeof o.arquivo === 'string' ? o.arquivo : null;
+  } catch { return null; }
+}
+
+/** `{ text }` com o recibo no lugar do retorno, ou `null` (nada a trocar: o texto original segue). Total: nunca lança. */
+async function trocarPorRecibo($, e, texto) {
+  try {
+    if (typeof texto !== 'string' || texto.trim() === '' || typeof e?.agentId !== 'string' || !ID_AGENTE.test(e.agentId)) return null;
+    const { c } = await loopAtivo($);
+    if (c === null) return null; // agente fora do loop: intacto
+    const { recibo, inteiro } = reciboDoTexto(texto);
+    const valido = recibo !== null && reciboInvalido(recibo) === null;
+    if (valido && inteiro) return null; // o retorno já é o recibo válido: passa intacto
+    if (temSegredo(texto)) return null; // segredo nunca vai para arquivo da entrega
+    const arquivo = await gravarRelatorio($, c, e.agentId, texto);
+    if (arquivo === null) return null; // só troca depois de gravar e reler
+    return { text: valido ? textoDoRecibo(recibo, arquivo) : reciboMontado(texto, arquivo) };
+  } catch { return null; }
+}
+
 export const register = (on) => {
   registrarPainel(on);
   registrarChat(on);
@@ -1402,6 +1481,15 @@ export const register = (on) => {
       }
     } catch { /* o mod não prende a sessão */ }
     return next(e);
+  });
+
+  // GM-33 T24 (REQ-CTX-1): o texto inteiro do agente vai para o arquivo da entrega e o principal recebe o recibo
+  on('agent.report', async ($, e, next) => {
+    const r = await next(e);
+    try {
+      const troca = await trocarPorRecibo($, e, typeof r?.text === 'string' ? r.text : e?.text);
+      return troca === null ? r : { ...r, text: troca.text };
+    } catch { return r; }
   });
 
   on('command.run', { command: 'gabarito' }, async ($, e) => {

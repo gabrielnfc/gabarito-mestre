@@ -1,0 +1,90 @@
+[
+ {
+  "nome": "T24a_troca_antes_de_gravar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    const arquivo = await gravarRelatorio($, c, e.agentId, texto);\n",
+  "para": "    const arquivo = gravarRelatorio($, c, e.agentId, texto);\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24b_engole_a_falha_ok_falso",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    return o?.ok === true && typeof o.arquivo === 'string' ? o.arquivo : null;",
+  "para": "    return typeof o?.arquivo === 'string' ? o.arquivo : null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24b_engole_a_falha_saida_diferente_de_zero",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (r.exitCode !== 0) return null;\n    const o = JSON.parse(r.stdout);\n    return o?.ok",
+  "para": "    const o = JSON.parse(r.stdout);\n    return o?.ok",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24c_segredo_vai_ao_arquivo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (temSegredo(texto)) return null; // segredo nunca vai para arquivo da entrega\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24d_agente_fora_do_loop_e_trocado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    const { c } = await loopAtivo($);\n    if (c === null) return null; // agente fora do loop: intacto",
+  "para": "    const { c } = await lerContexto($);\n    if (c === null) return null; // agente fora do loop: intacto",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24e_recibo_valido_e_regravado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (valido && inteiro) return null; // o retorno já é o recibo válido: passa intacto\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24f_major_cortado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  const achados = texto.split('\\n').filter(linhaDeAchado);",
+  "para": "  const achados = texto.split('\\n').filter(linhaDeAchado).map((l) => l.slice(0, 200));",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24g_id_de_agente_nao_conferido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": " || typeof e?.agentId !== 'string' || !ID_AGENTE.test(e.agentId)) return null;",
+  "para": " || typeof e?.agentId !== 'string') return null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24h_texto_vazio_e_gravado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (typeof texto !== 'string' || texto.trim() === '' ||",
+  "para": "    if (typeof texto !== 'string' ||",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24i_arquivo_leva_texto_cortado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "stdin: JSON.stringify({ dir: c.dir, nome: agentId, texto }),",
+  "para": "stdin: JSON.stringify({ dir: c.dir, nome: agentId, texto: texto.slice(0, 100) }),",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24j_principal_recebe_o_texto_inteiro",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    return { text: valido ? textoDoRecibo(recibo, arquivo) : reciboMontado(texto, arquivo) };",
+  "para": "    return { text: valido ? textoDoRecibo(recibo, arquivo) : texto };",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]
