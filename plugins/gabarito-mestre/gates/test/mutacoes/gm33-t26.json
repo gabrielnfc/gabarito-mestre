@@ -58,16 +58,16 @@
   {
     "nome": "T26f_email_no_nome_passa",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-    "de": "if (EMAIL_RE.test(nome) || palavras(nome).some((p) => proibidas.has(p)))",
-    "para": "if (palavras(nome).some((p) => proibidas.has(p)))",
+    "de": "EMAIL_RE.test(nome.normalize('NFKC')) || palavras(nome)",
+    "para": "palavras(nome)",
     "teste": "node --experimental-strip-types --test --test-name-pattern nome-com-dado-pessoal-recusa test/vaga.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T26f2_pessoa_da_config_no_nome_passa",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-    "de": "if (EMAIL_RE.test(nome) || palavras(nome).some((p) => proibidas.has(p)))",
-    "para": "if (EMAIL_RE.test(nome))",
+    "de": " || palavras(nome).some((p) => proibidas.has(p)) || longas.some((p) => colado.includes(p))) throw",
+    "para": ") throw",
     "teste": "node --experimental-strip-types --test --test-name-pattern nome-com-dado-pessoal-recusa test/vaga.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
