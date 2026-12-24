@@ -76,7 +76,8 @@
       "arquivos": [
         "plugins/gabarito-mestre/mod/gabarito.mjs",
         "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t24.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t24.json",
+        "plugins/gabarito-mestre/gates/test/mod-relatorio-script.test.mjs"
       ],
       "reqs": [
         "REQ-CTX-1"
@@ -86,7 +87,7 @@
         "Texto original no arquivo e ausente do que o principal recebe.",
         "Falha ao gravar: o texto inteiro segue."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/costura-mod-contexto.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/costura-mod-contexto.test.mjs && node --test test/mod-relatorio-script.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t24.json"
     },
     {
