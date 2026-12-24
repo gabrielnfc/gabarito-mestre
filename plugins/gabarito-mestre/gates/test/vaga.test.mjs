@@ -57,6 +57,12 @@ async function modoRunner() {
       return l !== null && l !== 'ilegivel' && v.ocupada(l.reserva) && v.lerPosseDoToken(process.env.GABARITO_ESTADO_DIR, 'vaga-a', l.reserva.token) !== null;
     };
     const rodar = async (cmd, args, o) => {
+      // GM-33 T26: o `osascript` NUNCA roda de verdade (abriria aba na tela do dono): o runner só registra a chamada e responde `cfg.osascript` (ou nunca responde, com `osascriptPendura`)
+      if (cmd === 'osascript') {
+        appendFileSync(join(process.env.FAKE_CLAUDE_DIR, 'osascript.jsonl'), `${JSON.stringify({ args, timeoutMs: o?.timeoutMs ?? null })}\n`);
+        if (cfg.osascriptPendura === true) return await new Promise(() => { /* nunca responde */ });
+        return cfg.osascript ?? { rc: 0, stdout: 'ok\n', stderr: '' };
+      }
       if (args[0] === 'agents' && abriuBg && falhas > 0 && (cfg.agentsFalha.quando !== 'confirmar' || (posseGravada() && ++comPosse === 2))) { falhas--; return { rc: 1, stdout: '', stderr: 'erro' }; }
       if (args.includes('--bg')) abriuBg = true;
       const r = await lv.rodarProcesso(cmd, args, cfg.timeoutBg === undefined ? o : { ...o, timeoutMs: cfg.timeoutBg });
@@ -77,7 +83,7 @@ async function modoRunner() {
         if (cfg.encherTeto !== undefined && ++leituras === 2) appendFileSync(join(process.env.GABARITO_ESTADO_DIR, 'aberturas.jsonl'), `${Array.from({ length: cfg.encherTeto }, () => JSON.stringify({ em: Date.now() })).join('\n')}\n`);
         if (cfg.trocarNoAgora !== undefined && ++leituras === 2) v.mudarReserva(cfg.trocarNoAgora.apelido, process.env, () => cfg.trocarNoAgora.reserva);
         if (cfg.barreira !== undefined && ++leituras === 2) while (Date.now() < cfg.barreira) { /* espera todos chegarem */ } return Date.now(); },
-      prazoMorte: cfg.prazoMorte, esperaPosse: cfg.esperaPosse, passo: cfg.passo,
+      prazoMorte: cfg.prazoMorte, esperaPosse: cfg.esperaPosse, passo: cfg.passo, prazoAba: cfg.prazoAba, nomesDePessoa: cfg.pessoas ?? [],
     };
     switch (op.op) {
       case 'vaga': out = await lv.vaga(deps, op.pos, op.flags ?? {}); break;
@@ -2375,4 +2381,251 @@ test('so-listarSessoes-filtra-por-id (recuperar): a sessão viva sem id, de mesm
     assert.equal(ok.ok, true, JSON.stringify(ok));
     assert.deepEqual(vigente(a).reserva, { livre: true });
   });
+});
+
+// ── GM-33 T26 (REQ-SES-2, REQ-SES-3): ver a sessão, nome previsível, nome da vaga em failed ─────────────────────────────────────────────
+// O `osascript` nunca roda: o runner o registra em `osascript.jsonl` e responde por `cfg` (ver `modoRunner`). MA-1 não foi feita: nenhum teste abre aba ou janela.
+
+const UUID_ITERM = '5A3C9E2B-1D4F-4B6A-9C8E-7F0A1B2C3D4E';
+const ITERM = { TERM_PROGRAM: 'iTerm.app', ITERM_SESSION_ID: `w0t1p0:${UUID_ITERM}` };
+const mostrarVaga = (a, R, { env, cfg, apelido = 'vaga-a', flags } = {}) => R.exec(a.env(env), { op: 'sessao', c: a.c, pos: ['mostrar', apelido], flags, cfg });
+const osascripts = (a) => lerLinhas(join(a.fake, 'osascript.jsonl'));
+const lv = await import(urlDe(join(GATES, 'scripts/loop-vaga.mjs')));
+
+async function vagaAberta(a, R, opcoes) {
+  await registrarVaga(a, R);
+  const aberta = await abrirVaga(a, R, opcoes);
+  assert.equal(aberta.ok, true, JSON.stringify(aberta));
+  return aberta;
+}
+
+test('mostrar-iterm-abre-a-aba: iTerm com a janela da regente ⇒ 1 chamada ao osascript, mirada no UUID, com claude attach do id da vaga; nada é gravado e a sessão segue viva', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R);
+    const antesEventos = eventos(a).length;
+    const reservaAntes = JSON.stringify(vigente(a));
+    const r = await mostrarVaga(a, R, { env: ITERM });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual([r.apelido, r.nome, r.id, r.aba, r.comando], ['vaga-a', 'GM-99 validação', aberta.id, true, `claude attach ${aberta.id}`]);
+    assert.equal(r.aviso, undefined);
+    assert.equal(osascripts(a).length, 1);
+    const script = osascripts(a)[0].args.join('\n');
+    assert.ok(script.includes(UUID_ITERM) && script.includes(`claude attach ${aberta.id}`));
+    assert.equal(eventos(a).length, antesEventos, 'mostrar não grava evento');
+    assert.equal(JSON.stringify(vigente(a)), reservaAntes, 'nem muda a reserva: o estado nunca depende da aba');
+    assert.equal(stopCalls(a).length, 0, 'fechar a aba (ou abri-la) não encerra a sessão');
+    assert.notEqual(sessoesFalsas(a).find((s) => s.id === aberta.id).parada, true);
+    assert.deepEqual(todasAsChamadas(a).map(tipoDaChamada).filter((t) => t !== 'agents'), ['bg'], 'o claude só foi chamado para listar (e abrir a vaga antes)');
+  });
+});
+
+test('mostrar-sem-medicao-imprime: Terminal.app, VS Code, Cursor e terminal desconhecido imprimem o comando e dizem que não deu para mirar a janela; 0 osascript', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R);
+    for (const env of [{ TERM_PROGRAM: 'Apple_Terminal' }, { TERM_PROGRAM: 'vscode' }, { TERM_PROGRAM: 'vscode', CURSOR_TRACE_ID: 'x' }, {}]) {
+      const r = await mostrarVaga(a, R, { env });
+      assert.deepEqual([r.ok, r.aba, r.comando], [true, false, `claude attach ${aberta.id}`], JSON.stringify(env));
+      assert.match(r.aviso, /não deu para mirar a janela/);
+    }
+    assert.equal(osascripts(a).length, 0);
+  });
+});
+
+test('mostrar-regente-em-bg-imprime: a regente com `id` em claude agents (sessão --bg) imprime, mesmo com ITERM_SESSION_ID herdado; a de terminal (sem id) abre a aba', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R);
+    const d = dorminhoco(a);
+    semear(a, [{ id: 'rrrr9999', sessionId: 'regente-1', name: 'regencia orquestrador', cwd: a.regRaiz, pid: d.pid, startedAt: 1 }]);
+    const bg = await mostrarVaga(a, R, { env: ITERM });
+    assert.deepEqual([bg.ok, bg.aba, bg.comando], [true, false, `claude attach ${aberta.id}`], JSON.stringify(bg));
+    assert.equal(osascripts(a).length, 0);
+    // a mesma sessão, agora de terminal: sem `id` na lista
+    writeFileSync(join(a.fake, 'sessoes.json'), JSON.stringify([...sessoesFalsas(a).filter((s) => s.sessionId !== 'regente-1'), { sessionId: 'regente-1', name: 'regencia orquestrador', cwd: a.regRaiz, pid: d.pid, startedAt: 1 }]));
+    const term = await mostrarVaga(a, R, { env: ITERM });
+    assert.equal(term.aba, true, JSON.stringify(term));
+    assert.equal(osascripts(a).length, 1);
+  });
+});
+
+test('mostrar-janela-nao-achada-imprime: osascript sem achar a janela, com rc de erro ou sem responder no prazo ⇒ comando impresso e 1 tentativa por pedido (prazo vencido não repete)', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R);
+    for (const [cfg, esperado] of [[{ osascript: { rc: 0, stdout: 'janela_nao_achada\n', stderr: '' } }, 1], [{ osascript: { rc: 1, stdout: '', stderr: 'x' } }, 2], [{ osascriptPendura: true, prazoAba: 80 }, 3]]) {
+      const r = await mostrarVaga(a, R, { env: ITERM, cfg });
+      assert.deepEqual([r.ok, r.aba, r.comando], [true, false, `claude attach ${aberta.id}`], JSON.stringify(cfg));
+      assert.match(r.aviso, /não deu para mirar a janela/);
+      assert.equal(osascripts(a).length, esperado, '1 tentativa por pedido');
+    }
+    await new Promise((ok) => setTimeout(ok, 200));
+    assert.equal(osascripts(a).length, 3, 'o prazo vencido não repete depois');
+    assert.equal(osascripts(a)[2].timeoutMs, 80, 'o prazo vai ao processo');
+  });
+});
+
+test('mostrar-fora-do-registro-nao-e-minha: sessão da mesma entrega fora do registro aparece marcada, só com o comando; outra entrega não aparece; nenhuma recebe ordem nem aba', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R);
+    const d = dorminhoco(a);
+    semear(a, [
+      { id: 'fora1111', sessionId: 'fora1111-x', name: 'GM-99 outra coisa', cwd: '/outro/lugar', pid: d.pid, startedAt: 1 },
+      { id: 'fora2222', sessionId: 'fora2222-x', name: 'GM-77 de outra entrega', cwd: '/outro/lugar', pid: d.pid, startedAt: 1 },
+    ]);
+    const r = await mostrarVaga(a, R, { env: ITERM });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.fora_do_registro, [{ id: 'fora1111', nome: 'GM-99 outra coisa', nao_e_minha: true, comando: 'claude attach fora1111' }]);
+    assert.equal(r.id, aberta.id, 'a aba é da sessão do registro');
+    assert.equal(osascripts(a).length, 1);
+    assert.ok(!osascripts(a)[0].args.join('\n').includes('fora1111'), 'a de fora não ganha aba');
+    assert.equal(stopCalls(a).length, 0, 'sessão de fora nunca recebe ordem');
+    assert.deepEqual(todasAsChamadas(a).map(tipoDaChamada).filter((t) => t !== 'agents'), ['bg']);
+  });
+});
+
+test('mostrar-recusas: vaga livre, vaga sem sessão achada, flag e sessão de vaga sem posse; 0 osascript', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    assert.equal((await mostrarVaga(a, R, { env: ITERM })).erro, 'vaga_livre');
+    const { token } = reservar(a, { regente: regenteDe(a, R), ids: [] });
+    assert.equal((await mostrarVaga(a, R, { env: ITERM })).erro, 'sem_sessao');
+    const flag = await mostrarVaga(a, R, { env: ITERM, flags: { entrega: 'GM-99' } });
+    assert.deepEqual([flag.erro, flag.rc], ['uso', 2]);
+    const dentro = await mostrarVaga(a, R, { env: { ...ITERM, ...comToken(token) } });
+    assert.equal(dentro.erro, 'sessao_sem_posse', JSON.stringify(dentro));
+    assert.equal((await mostrarVaga(a, R, { env: ITERM, apelido: 'Nao Existe' })).erro, 'uso');
+    assert.equal(osascripts(a).length, 0);
+  });
+});
+
+test('mostrar-sessao-parada-nao-abre-aba: a sessão da vaga parada (sem pid) devolve o comando e o estado parada; 0 osascript', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R);
+    writeFileSync(join(a.fake, 'sessoes.json'), JSON.stringify(sessoesFalsas(a).map((s) => (s.id === aberta.id ? { ...s, parada: true } : s))));
+    const r = await mostrarVaga(a, R, { env: ITERM });
+    assert.deepEqual([r.ok, r.estado, r.aba, r.comando], [true, 'parada', false, `claude attach ${aberta.id}`], JSON.stringify(r));
+    assert.match(r.aviso, /parada/);
+    assert.equal(osascripts(a).length, 0);
+  });
+});
+
+test('parar-usa-o-id-nunca-o-nome:2 sessões com o mesmo nome (a do registro e uma de fora, viva) ⇒ fechar para só a do registro, pelo id', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R);
+    const d = dorminhoco(a);
+    semear(a, [{ id: 'gemea111', sessionId: 'gemea111-x', name: 'GM-99 validação', cwd: '/outro/lugar', pid: d.pid, startedAt: 1 }]);
+    const f = await fecharVaga(a, R);
+    assert.equal(f.ok, true, JSON.stringify(f));
+    assert.deepEqual(stopCalls(a).map((s) => s.argv), [['stop', aberta.id]], 'pelo id, nunca pelo nome');
+    assert.notEqual(sessoesFalsas(a).find((s) => s.id === 'gemea111').parada, true, 'a de mesmo nome fica');
+  });
+});
+
+test('nome-igual-nas-4-superficies: o --name do claude, a lista claude agents, o evento vaga.aberta e o que mostrar e vaga listar devolvem são o mesmo nome', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const aberta = await vagaAberta(a, R, { assunto: 'validação por rodadas' });
+    const nome = 'GM-99 validação por rodadas';
+    assert.equal(aberta.nome, nome);
+    const argv = bgCalls(a)[0].argv;
+    assert.equal(argv[argv.indexOf('--name') + 1], nome, 'o --name do claude');
+    assert.equal(sessoesFalsas(a).find((s) => s.id === aberta.id).name, nome, 'a lista claude agents');
+    assert.deepEqual(eventos(a).filter((e) => e.tipo === 'vaga.aberta').map((e) => e.dados.nome), [nome], 'o diário');
+    assert.equal((await mostrarVaga(a, R, { env: {} })).nome, nome, 'mostrar');
+    const listada = await R.exec(a.env(), { op: 'vaga', c: a.c, pos: ['listar'], flags: {} });
+    assert.deepEqual(listada.vagas.map((v) => v.nome), [nome], 'vaga listar');
+  });
+});
+
+test('vaga-reaproveitada-abre-outra: entrega nova na mesma vaga ⇒ outra sessão (id e nome novos), a antiga não é renomeada e nenhuma sessão viva de outro nome no mesmo cwd é parada', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    const primeira = await vagaAberta(a, R);
+    assert.equal((await fecharVaga(a, R)).ok, true);
+    const paradasDaPrimeira = stopCalls(a).length;
+    const d = dorminhoco(a);
+    semear(a, [{ id: 'vizi1111', sessionId: 'vizi1111-x', name: 'GM-50 vizinha', cwd: a.clone, pid: d.pid, startedAt: 1 }]);
+    const segunda = await abrirVaga(a, R, { entrega: 'GM-98', assunto: 'nova' });
+    assert.equal(segunda.ok, true, JSON.stringify(segunda));
+    assert.notEqual(segunda.id, primeira.id, 'outra sessão, não a antiga');
+    assert.equal(segunda.nome, 'GM-98 nova');
+    const todas = sessoesFalsas(a);
+    assert.equal(todas.find((s) => s.id === primeira.id).name, 'GM-99 validação', 'a antiga não é renomeada');
+    assert.equal(todas.find((s) => s.id === segunda.id).name, 'GM-98 nova');
+    assert.equal(bgCalls(a).length, 2, 'uma abertura por entrega');
+    assert.equal(stopCalls(a).length, paradasDaPrimeira, 'a vizinha de outro nome no mesmo cwd não é parada');
+    assert.deepEqual(eventos(a).filter((e) => e.tipo === 'vaga.aberta').map((e) => [e.dados.entrega, e.dados.nome, e.dados.id]), [['GM-99', 'GM-99 validação', primeira.id], ['GM-98', 'GM-98 nova', segunda.id]]);
+    assert.deepEqual(vigente(a).reserva.ids, [segunda.id], 'a reserva guarda só o id da sessão nova');
+  });
+});
+
+test('abrir-vaga-em-failed-e-vaga-ocupada: a sessão da própria vaga (nome e cwd dela) em failed, com a reserva ocupada ainda sem o id dela, sai vaga_ocupada, no prazo e vencida; sessão de fora segue nome_em_uso', async () => {
+  for (const vencida of [false, true]) {
+    await caso(async (a) => {
+      const R = new Sessao(a, 'claude-r1');
+      await registrarVaga(a, R);
+      const anterior = reservaAvulsa(a, R);
+      if (vencida) anterior.reserva.prazo = Date.now() - 1000;
+      semear(a, [falhada(a, 'fail1111')]);
+      const r = await abrirVaga(a, R, { cfg: { trocar: { quando: 'agents', apelido: 'vaga-a', reserva: anterior.reserva } } });
+      assert.equal(r.erro, 'vaga_ocupada', `vencida=${vencida} ${JSON.stringify(r)}`);
+      assert.equal(bgCalls(a).length, 0);
+      assert.equal(vigente(a).reserva.token, anterior.token, 'a reserva intacta');
+      assert.equal(vigente(a).reserva.tentativas, 1);
+    });
+  }
+  // a mesma lista com o failed em OUTRO cwd é sessão de fora: nome_em_uso, como antes
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const anterior = reservaAvulsa(a, R);
+    anterior.reserva.prazo = Date.now() - 1000;
+    semear(a, [{ ...falhada(a, 'fail2222'), cwd: '/outro/lugar' }]);
+    const r = await abrirVaga(a, R, { cfg: { trocar: { quando: 'agents', apelido: 'vaga-a', reserva: anterior.reserva } } });
+    assert.equal(r.erro, 'nome_em_uso', JSON.stringify(r));
+    assert.equal(bgCalls(a).length, 0);
+  });
+});
+
+test('nome-com-dado-pessoal-recusa: e-mail, token e nome de pessoa da config no assunto recusam antes de qualquer --bg e de qualquer reserva; assunto limpo passa', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    const casos = [
+      ['falar com ana@ex.com', 'dado_pessoal_no_assunto', undefined], ['x@y.com.br', 'dado_pessoal_no_assunto', undefined],
+      ['ghp_abcdefghijklmnopqrstuv', 'segredo_no_assunto', undefined], ['abcdefghijklmnopqrstuvwx1', 'segredo_no_assunto', undefined],
+      ['revisar com gabriel', 'dado_pessoal_no_assunto', ['Gabriel Nascimento']], ['NASCIMENTO fez', 'dado_pessoal_no_assunto', ['Gabriel Nascimento']], ['revisão do João', 'dado_pessoal_no_assunto', ['Joao Silva']],
+    ];
+    for (const [assunto, erro, pessoas] of casos) {
+      const r = await abrirVaga(a, R, { assunto, cfg: { pessoas } });
+      assert.equal(r.erro, erro, `${assunto} ${JSON.stringify(r)}`);
+      assert.equal(bgCalls(a).length, 0, assunto);
+      assert.equal(vigente(a), null, `${assunto}: sem reserva`);
+    }
+    assert.equal((await abrirVaga(a, R, { assunto: 'validação', cfg: { pessoas: ['Gabriel Nascimento'] } })).ok, true, 'o assunto limpo passa com a lista de pessoas');
+  });
+});
+
+test('nome-previsivel: regente `<guarda-chuva> orquestrador` e subagent `<entrega> <task> <papel>[ r<n>]` (r2 na 2ª rodada), até 40 caracteres, sem dado pessoal', () => {
+  class Falha extends Error { constructor(erro, mensagem) { super(mensagem); this.erro = erro; } }
+  const lanca = (fn) => { try { fn(); return null; } catch (e) { return e.erro; } };
+  assert.equal(lv.nomeDaRegente(Falha, 'regencia'), 'regencia orquestrador');
+  assert.equal(lv.nomeDoSubagent(Falha, 'GM-33', 'T26', 'implementador'), 'GM-33 T26 implementador');
+  assert.equal(lv.nomeDoSubagent(Falha, 'GM-33', 'T26', 'revisor', 1), 'GM-33 T26 revisor', 'a 1ª rodada não leva sufixo');
+  assert.equal(lv.nomeDoSubagent(Falha, 'GM-33', 'T26', 'revisor', 2), 'GM-33 T26 revisor r2');
+  assert.equal(lv.nomeDoSubagent(Falha, 'GM-33', 'T26', 'revisor', 3), 'GM-33 T26 revisor r3');
+  assert.equal(lanca(() => lv.nomeDaRegente(Falha, 'x'.repeat(40))), 'nome_longo');
+  assert.equal(lanca(() => lv.nomeDoSubagent(Falha, 'GM-33', 'T26', 'implementador-muito-longo-mesmo', 2)), 'nome_longo');
+  assert.equal(lanca(() => lv.nomeDoSubagent(Falha, 'gm33', 'T26', 'revisor')), 'uso');
+  assert.equal(lanca(() => lv.nomeDoSubagent(Falha, 'GM-33', 'T26', 'revisor', 0)), 'uso');
+  assert.equal(lanca(() => lv.nomeDoSubagent(Falha, 'GM-33', 'T26', 'a@b.co')), 'uso');
+  assert.equal(lanca(() => lv.nomeDaRegente(Falha, 'ana@ex.com')), 'uso');
+  assert.equal(lanca(() => lv.nomeDaRegente(Falha, 'ghp_abcdefghijklmnopqrstuv')), 'uso');
+  assert.equal(lv.nomeDaSessao(Falha, 'GM-33', 'validação por rodadas'), 'GM-33 validação por rodadas');
 });

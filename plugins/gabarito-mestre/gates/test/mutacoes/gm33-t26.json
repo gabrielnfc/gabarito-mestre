@@ -1,0 +1,106 @@
+[
+  {
+    "nome": "T26a_usa_a_janela_atual",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/terminal.mjs",
+    "de": "    '  return \"janela_nao_achada\"',",
+    "para": "    `  tell current window to create tab with default profile command \"${comando}\"`,\n    '  return \"ok\"',",
+    "teste": "node --experimental-strip-types --test --test-name-pattern nunca-a-janela-da-frente test/terminal.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26b_repete_depois_do_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/terminal.mjs",
+    "de": "new Promise((ok) => { timer = setTimeout(() => ok(null), prazoMs); }),",
+    "para": "new Promise((ok) => { timer = setTimeout(() => { rodar('osascript', ['-e', scriptDaAba(janela, comando)], { timeoutMs: prazoMs }); ok(null); }, prazoMs); }),",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prazo-vencido-nao-repete test/terminal.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26c_para_pelo_nome",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "['stop', e.id]",
+    "para": "['stop', e.name]",
+    "teste": "node --experimental-strip-types --test --test-name-pattern parar-usa-o-id-nunca-o-nome test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26d_reusa_a_sessao_da_entrega_anterior",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "const copias = lista.filter((a) => a.name === nome && mesmoCwd(a, reg) && viva(a) && a.id !== posse.id);",
+    "para": "const copias = lista.filter((a) => mesmoCwd(a, reg) && viva(a) && a.id !== posse.id);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern vaga-reaproveitada-abre-outra test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26e_failed_da_vaga_vira_nome_em_uso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (fora.every((a) => a.name === atual.nome && mesmoCwd(a, reg)))",
+    "para": "if (false && fora.every((a) => a.name === atual.nome && mesmoCwd(a, reg)))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern abrir-vaga-em-failed-e-vaga-ocupada test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26e2_failed_da_vaga_vira_nome_em_uso_pelo_cli",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (fora.every((a) => a.name === atual.nome && mesmoCwd(a, reg)))",
+    "para": "if (false && fora.every((a) => a.name === atual.nome && mesmoCwd(a, reg)))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern vaga-ocupada-em-failed-pelo-cli test/loop-vaga-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26e3_sessao_de_fora_vira_vaga_ocupada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (fora.every((a) => a.name === atual.nome && mesmoCwd(a, reg)))",
+    "para": "if (fora.every((a) => a.name === atual.nome))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern abrir-vaga-em-failed-e-vaga-ocupada test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26f_email_no_nome_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (EMAIL_RE.test(nome) || palavras(nome).some((p) => proibidas.has(p)))",
+    "para": "if (palavras(nome).some((p) => proibidas.has(p)))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern nome-com-dado-pessoal-recusa test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26f2_pessoa_da_config_no_nome_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (EMAIL_RE.test(nome) || palavras(nome).some((p) => proibidas.has(p)))",
+    "para": "if (EMAIL_RE.test(nome))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern nome-com-dado-pessoal-recusa test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26f3_token_no_nome_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (recusaCanario(nome) !== null || TOKEN_LONGO_RE.test(nome))",
+    "para": "if (recusaCanario(nome) !== null)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern nome-com-dado-pessoal-recusa test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26g_fora_do_registro_sem_a_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "nao_e_minha: true,",
+    "para": "nao_e_minha: false,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern mostrar-fora-do-registro-nao-e-minha test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26h_regente_em_bg_abre_aba",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "const bg = regente !== undefined && typeof regente.id === 'string';",
+    "para": "const bg = false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern mostrar-regente-em-bg-imprime test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26i_cli_sem_o_mostrar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "subs: ['abrir', 'mostrar', 'recuperar', 'fechar', 'assumir']",
+    "para": "subs: ['abrir', 'recuperar', 'fechar', 'assumir']",
+    "teste": "node --experimental-strip-types --test --test-name-pattern mostrar-pelo-cli test/loop-vaga-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

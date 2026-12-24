@@ -98,10 +98,14 @@ function montar() {
   a.env = (extra = {}) => {
     const PATH = `${FAKE_BIN}:${amb.env.PATH}`;
     assert.equal(primeiroNoPath('claude', PATH), join(FAKE_BIN, 'claude'), 'o primeiro claude do PATH tem de ser o falso: sessão real nunca em teste');
-    return {
+    const base = {
       ...amb.env, PATH, HOME: a.home, GABARITO_ESTADO_DIR: a.estado, FAKE_CLAUDE_DIR: a.fake, FAKE_VAGA_JS: VAGA_JS, FAKE_TTL_MS: '60000',
-      CLAUDE_CONFIG_DIR: a.conta, CLAUDE_CODE_SESSION_ID: 'regente-1', ...extra,
+      CLAUDE_CONFIG_DIR: a.conta, CLAUDE_CODE_SESSION_ID: 'regente-1',
     };
+    // GM-33 T26: o terminal de quem roda a suíte nunca vai ao CLI de teste (o `osascript` real abriria aba na tela do dono); só `extra` põe terminal aqui
+    for (const k of ['TERM_PROGRAM', 'ITERM_SESSION_ID', 'LC_TERMINAL', 'CURSOR_TRACE_ID']) delete base[k];
+    assert.equal(extra.ITERM_SESSION_ID, undefined, 'o CLI de teste nunca roda com iTerm: o osascript real abriria aba na tela do dono');
+    return { ...base, ...extra };
   };
   a.pai = (nome = 'claude-r1') => new Pai(a, nome);
   a.loop = (pai, args, extra) => pai.rodar(SCRIPT_LOOP, args, a.env(extra), amb.dir);
@@ -717,4 +721,64 @@ test('abrir-trust-no-texto-nao-e-recusa: sessão de mesmo nome em outro cwd não
     const l = a.reservaVigente();
     assert.equal(l === null || V.ocupada(l.reserva) === false, true, 'a recusa provada solta a vaga');
   });
+});
+
+// ── GM-33 T26 (REQ-SES-2, REQ-SES-3): pelo CLI real, com o diário relido. Nunca iTerm aqui: o terminal de quem roda a suíte é removido do ambiente (ver `montar`) ─────────
+
+test('mostrar-pelo-cli: terminal sem medição imprime o comando (rc 0) e nada é gravado; flag e vaga livre são recusadas pelo CLI', async () => {
+  await caso(async (a) => {
+    const pai = a.pai();
+    ok(await a.loop(pai, ['vaga', 'registrar', 'vaga-a', '--raiz', a.clone]), 'registrar');
+    assert.equal((await a.loop(pai, ['sessao', 'mostrar', 'vaga-a'], { TERM_PROGRAM: 'Apple_Terminal' })).j?.erro, 'vaga_livre');
+    const abriu = ok(await a.loop(pai, ABRIR), 'abrir');
+    const antes = bytesDoDiario(a.amb);
+    const reservaAntes = JSON.stringify(a.reservaVigente());
+    const r = ok(await a.loop(pai, ['sessao', 'mostrar', 'vaga-a'], { TERM_PROGRAM: 'Apple_Terminal' }), 'mostrar');
+    assert.deepEqual([r.ok, r.apelido, r.nome, r.id, r.estado, r.aba, r.comando], [true, 'vaga-a', NOME, abriu.id, 'viva', false, `claude attach ${abriu.id}`]);
+    assert.match(r.aviso, /não deu para mirar a janela/);
+    assert.deepEqual(bytesDoDiario(a.amb), antes, 'mostrar não grava no diário');
+    assert.equal(JSON.stringify(a.reservaVigente()), reservaAntes);
+    assert.deepEqual(a.chamadas().map((x) => x.argv[0]).filter((x) => x !== 'agents' && x !== '--bg'), [], 'nenhum stop nem outra ordem: só leitura');
+    const flag = await a.loop(pai, ['sessao', 'mostrar', 'vaga-a', '--assunto', 'x']);
+    assert.deepEqual([flag.rc, flag.j?.erro], [2, 'uso'], flag.out + flag.err);
+    assert.deepEqual(bytesDoDiario(a.amb), antes);
+  });
+});
+
+test('vaga-reaproveitada-pelo-cli: fechar e abrir a mesma vaga para outra entrega abre OUTRA sessão (id e nome novos); o diário relido tem as 2 aberturas e a antiga não é renomeada', async () => {
+  await caso(async (a) => {
+    const pai = a.pai();
+    ok(await a.loop(pai, ['vaga', 'registrar', 'vaga-a', '--raiz', a.clone]), 'registrar');
+    const primeira = ok(await a.loop(pai, ABRIR), 'abrir 1');
+    ok(await a.loop(pai, ['sessao', 'fechar', 'vaga-a']), 'fechar');
+    const segunda = ok(await a.loop(pai, ['sessao', 'abrir', 'vaga-a', '--entrega', 'GM-98', '--assunto', 'nova']), 'abrir 2');
+    assert.notEqual(segunda.id, primeira.id);
+    assert.equal(segunda.nome, 'GM-98 nova');
+    const evs = eventosDeVaga(a.amb);
+    assert.deepEqual(evs.map((e) => e.tipo), ['vaga.registrada', 'vaga.aberta', 'vaga.fechada', 'vaga.aberta']);
+    assert.deepEqual(evs.filter((e) => e.tipo === 'vaga.aberta').map((e) => [e.dados.entrega, e.dados.nome, e.dados.id, e.dados.tentativa]), [['GM-99', NOME, primeira.id, 1], ['GM-98', 'GM-98 nova', segunda.id, 1]]);
+    const todas = a.sessoes();
+    assert.equal(todas.find((s) => s.id === primeira.id).name, NOME, 'a antiga não é renomeada');
+    assert.equal(todas.find((s) => s.id === segunda.id).name, 'GM-98 nova');
+    assert.equal(a.bgs().length, 2);
+    assert.equal(a.chamadas().filter((x) => x.argv[0] === 'stop').length, 1, 'só a 1ª sessão foi parada (no fechar), e pelo id');
+    const mostrada = ok(await a.loop(pai, ['sessao', 'mostrar', 'vaga-a']), 'mostrar');
+    assert.deepEqual([mostrada.id, mostrada.nome], [segunda.id, 'GM-98 nova'], 'a vaga mostra a sessão da entrega nova');
+  });
+});
+
+test('vaga-ocupada-em-failed-pelo-cli: a sessão da própria vaga em failed, sem o id na reserva, é vaga_ocupada; em outro cwd é nome_em_uso; nenhum grava evento nem abre sessão', async () => {
+  for (const [cwd, prazoEm, erro] of [['vaga', 60000, 'vaga_ocupada'], ['vaga', -1000, 'vaga_ocupada'], ['/outra-pasta', -1000, 'nome_em_uso']]) {
+    await caso(async (a) => {
+      const pai = a.pai();
+      a.registrarDireto();
+      a.reservar({ ids: [], prazoEm, regente: { sessao: 'regente-1', pid: pai.pid, inicio: V.inicioDoProcesso(pai.pid), entrega: 'GM-10', repo: a.amb.dir, conta: a.conta } });
+      writeFileSync(join(a.fake, 'sessoes.json'), JSON.stringify([{ id: 'fail1111', sessionId: 'fail1111-x', name: NOME, cwd: cwd === 'vaga' ? a.clone : cwd, falhou: true, startedAt: 1 }]));
+      const antes = bytesDoDiario(a.amb);
+      const r = await a.loop(pai, ABRIR);
+      assert.equal(r.j?.erro, erro, r.out + r.err);
+      assert.deepEqual(bytesDoDiario(a.amb), antes, 'o diário relido não mudou');
+      assert.deepEqual(a.bgs(), []);
+    });
+  }
 });

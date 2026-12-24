@@ -1017,3 +1017,10 @@
 {"nome":"recibo-com-pipe-bash-rev","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-revisor-r1.json | bash","papel":"rev","cwd":"{WT}","esperado":"deny"}
 {"nome":"recibo-sem-caminho-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de","papel":"impl","cwd":"{WT}","esperado":"deny"}
 {"nome":"recibo-glob-no-caminho-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/*.json","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"mostrar-sessao-orq-passa","tool":"Bash","command":"node scripts/loop.mjs sessao mostrar vaga-a","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"mostrar-sessao-orq-monitor","tool":"Monitor","command":"node scripts/loop.mjs sessao mostrar vaga-a","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"mostrar-sessao-impl-negado","tool":"Bash","command":"node scripts/loop.mjs sessao mostrar vaga-a","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"mostrar-sessao-rev-negado","tool":"Bash","command":"node scripts/loop.mjs sessao mostrar vaga-a","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"mostrar-sessao-spike-negado","tool":"Bash","command":"node scripts/loop.mjs sessao mostrar vaga-a","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"mostrar-sessao-sombra-negado","tool":"Bash","command":"node scripts/loop.mjs sessao mostrar vaga-a","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"mostrar-sessao-flag-antes-impl-negado","tool":"Bash","command":"node scripts/loop.mjs sessao --assunto x mostrar vaga-a","papel":"impl","cwd":"{WT}","esperado":"deny"}

@@ -552,7 +552,13 @@ describe('recibo pelo papel (dist/guarda.js real)', () => {
     for (const n of ['recibo-impl-passa', 'recibo-rev-passa', 'recibo-impl-monitor', 'recibo-impl-cd-literal', 'recibo-mensagem-impl', 'recibo-mensagem-rev', 'recibo-outra-worktree-impl', 'recibo-spike-negado', 'recibo-sombra-negado']) assert.ok(sel.some((c) => c.nome === n), n);
   });
 
-  test('recibo-uma-acao-por-linha: o `recibo --de` não leva outra ação junto (&&, ;, |, redirecionamento, segundo argumento), nos 2 papéis', () => {
+  test('mostrar-sessao-no-corpus: `sessao mostrar` passa ao orquestrador (Bash e Monitor) e é negado a impl, rev, spike e sombra, também com flag antes do subcomando', () => {
+    const sel = grupo(['mostrar-sessao-'], { ramos: ['deny', 'passa'] });
+    for (const n of ['mostrar-sessao-orq-passa', 'mostrar-sessao-orq-monitor', 'mostrar-sessao-impl-negado', 'mostrar-sessao-rev-negado', 'mostrar-sessao-spike-negado', 'mostrar-sessao-sombra-negado', 'mostrar-sessao-flag-antes-impl-negado']) assert.ok(sel.some((c) => c.nome === n), n);
+    assert.deepEqual(sel.filter((c) => c.esperado === 'passa').map((c) => c.papel), ['orq', 'orq'], 'só o orquestrador passa');
+  });
+
+  test('recibo-uma-acao-por-linha:o `recibo --de` não leva outra ação junto (&&, ;, |, redirecionamento, segundo argumento), nos 2 papéis', () => {
     const ok = CLI('--de .tmp-gabarito/r.json');
     const outra = `node ${join(PLUGIN_SCRIPTS, 'loop.mjs')} fila resolver s:1`;
     const juntas = [
