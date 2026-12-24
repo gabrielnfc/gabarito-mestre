@@ -31,7 +31,7 @@ describe('recibo --de: valida e devolve o texto', () => {
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(r.j.ok, true);
     assert.match(r.j.texto, /^resultado: entregue\nsha: a{40}\nproxima: rodar o integrar da T3\nrelatorio: \.tmp-gabarito\/relatorio-implementador-r1\.md\nfaltou: a suíte não rodou$/);
-    assert.equal(r.j.bloqueia, 0);
+    assert.equal(r.j.bloqueia_total, 0);
     assert.deepEqual(arvore(amb), antes, 'nenhum evento, nenhum arquivo na entrega');
     assert.deepEqual(readdirSync(dir), ['recibo.json'], 'nada novo ao lado do recibo');
     // repetir dá o mesmo texto: não há efeito
@@ -85,7 +85,7 @@ describe('recibo --de: valida e devolve o texto', () => {
     const { r } = comRecibo(longo);
     assert.equal(r.rc, 0, r.out);
     for (const a of achados) assert.ok(r.j.texto.includes(`- ${a.nivel} ${a.texto} (${a.arquivo})`), `${a.nivel} inteiro no texto`);
-    assert.equal(r.j.bloqueia, 2);
+    assert.equal(r.j.bloqueia_total, 2);
     const m = comRecibo(longo, ['--mensagem']).r;
     assert.equal(m.rc, 0, m.out);
     for (const a of achados) assert.ok(m.j.mensagem.includes(`${a.nivel} ${a.texto} (${a.arquivo})`), `${a.nivel} inteiro na mensagem`);
