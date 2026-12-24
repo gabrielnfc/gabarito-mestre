@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { caminhar, TIPOS_NOVOS } from './fumaca-gm31/caminhada.mjs';
+import { estadosPorTask, ordenar } from '../dist/loop.js';
 
 const o = await caminhar();
 
@@ -74,11 +75,20 @@ test('diario-novo-estado-igual: o diário da fumaça, com e sem os tipos novos, 
   const r = f.reunido;
   assert.equal(TIPOS_NOVOS.length, 12, 'os 12 tipos que a 2.7.1 não conhece');
   assert.deepEqual(r.tipos, [...TIPOS_NOVOS].sort(), 'o diário reunido tem os 12, cada um ao menos uma vez');
-  assert.equal(r.antigos, 50, 'TIPOS_EVENTO tem os 50 da 2.7.1 e os 12 desta lista: tipo novo sem caso derruba este teste');
+  assert.equal(r.antigos, 51, 'TIPOS_EVENTO tem os 50 da 2.7.1, mais `dono.prompt` (GM-33 T22; caso no teste abaixo), fora os 12 desta lista: tipo novo sem caso derruba este teste');
   assert.ok(r.nEventos[1] - r.nEventos[0] === 12 && r.nEventos[0] > 0, `só os tipos novos diferem: ${r.nEventos}`);
   assert.equal(r.todos2_8_0, true, 'os 7 tipos da 2.8.0 estão em TIPOS_EVENTO e fora da conta dos 50');
   assert.equal(r.todos2_8_1, true, 'os 4 tipos da 2.8.1 estão em TIPOS_EVENTO e fora da conta dos 50');
   assert.equal(r.comOsNovos, r.semOsNovos);
   assert.match(r.semOsNovos, /"T3",\{"estado":"pendente"/);
   assert.match(r.semOsNovos, /"T1",\{"estado":"integrada"/);
+});
+
+test('diario-novo-estado-igual-dono-prompt: o diário com e sem a marca `dono.prompt` (hook prompt-dono.sh, GM-33 T22) dá o mesmo `estadosPorTask`', () => {
+  const ev = (seq, tipo, dados, sessao = 'loop', agente = 'orquestrador') => ({ seq, ts: `2026-12-24T09:0${seq}:00.000Z`, autor: 't@x', sessao, agente, tipo, dados, hash_anterior: null });
+  const base = [ev(1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), ev(2, 'task.concluida', { task: 'T1', sha: 'a'.repeat(40) })];
+  const marca = ev(1, 'dono.prompt', { sha256: 'a'.repeat(64), chars: 5 }, 's1', 'dono');
+  const estados = (evs) => { const ord = ordenar(evs); assert.equal(ord.ok, true); const r = estadosPorTask(['T1', 'T2'], ord.eventos); return JSON.stringify([...r.estados]); };
+  assert.equal(estados([...base, marca]), estados(base));
+  assert.match(estados(base), /"T1",\{"estado":"concluida"/);
 });
