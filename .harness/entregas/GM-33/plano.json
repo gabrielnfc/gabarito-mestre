@@ -137,7 +137,8 @@
         "Com o relógio ativo, o Stop e o painel reais não pedem o /loop; parado, voltam a pedir.",
         "parada-do-nucleo-fura-a-espera: sob espera declarada e sob pausa do orquestrador, cada loop.parar gravado (sem_progresso, rollback, smoke, sem_pouso, um caso por motivo) e a parada aberta abrem turno ou aviso na volta seguinte.",
         "Mutação T25f: a espera ou a pausa cala também a parada do núcleo, e parada-do-nucleo-fura-a-espera cai.",
-        "O relógio decide a ação pela MESMA função que o Stop usa, importada de stop-loop.mjs (extraída sem mudar o comportamento do Stop: nenhuma asserção existente dos testes do Stop muda) e sem efeito colateral: a volta não grava loop.parar, contador nem turno da fila. Um teste roda o Stop e o relógio reais no mesmo diário e compara, por caso: espera da entrega vigente e vencida, pouso pendente, task de outra dona viva, contenda serial_com, task pronta."
+        "O relógio decide a ação pela MESMA função que o Stop usa, importada de stop-loop.mjs (extraída sem mudar o comportamento do Stop: nenhuma asserção existente dos testes do Stop muda) e sem efeito colateral: a volta não grava loop.parar, contador nem turno da fila.",
+        "Um teste roda o Stop e o relógio reais no mesmo diário e compara, por caso: espera da entrega vigente e vencida, pouso pendente, task de outra dona viva, contenda serial_com, task pronta."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio.test.mjs test/cartao-sessao.test.mjs test/avisos-cli.test.mjs test/stop-loop.test.mjs test/painel-cli.test.mjs test/painel-pouso.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t25.json"
