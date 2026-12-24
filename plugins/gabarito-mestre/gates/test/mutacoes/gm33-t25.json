@@ -360,6 +360,14 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T25j_donos_sem_a_sessao_da_propria_regente_viram_silencio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "sessao: propria ?? undefined, env }).donos;",
+  "para": "env }).donos;",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T25i_sinais_sem_donos_dona_viva_e_retomada",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
   "de": "podePousar: false, donos, agora: new Date(agoraMs).toISOString() };",

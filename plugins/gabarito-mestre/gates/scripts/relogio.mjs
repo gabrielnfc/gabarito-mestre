@@ -7,7 +7,7 @@
  *
  * Regras (`decidirVolta`, pura):
  *   - Parada do núcleo (`loop.parar` aberto no diário, ou `parar` do núcleo) FURA a espera, a pausa, o agente vivo e o teste em curso: cada parada é 1 chave e abre turno na volta seguinte.
- *   - Ação do núcleo (despachar, integrar, resolver, pousar...) só vale com OCIOSIDADE: sem espera da entrega, sem pausa, sem agente vivo (`vivosDe` do núcleo, sem a regra do pouso:
+ *   - Ação do núcleo (despachar, integrar, resolver, pousar...) só vale com OCIOSIDADE: sem pausa (a espera declarada é do núcleo: cobre o que está em voo, e despachar/integrar com nada em voo seguem valendo, como no Stop), sem agente vivo (`vivosDe` do núcleo, sem a regra do pouso:
  *     `waiting` entregue conta como vivo) e sem teste em curso (recurso serial com marca viva). Espera e pausa calam só isto.
  *   - 1 turno por chave nova: o que já foi dito e segue igual não reabre (60 voltas sem mudança: 0 turnos). Vários avisos da mesma volta viram um turno só.
  *   - Sessão ociosa (`idle`) que não é a da regente, com ação pronta: 1 aviso por 5 min, 3 seguidos sem progresso, depois `escalar` (item para a fila do orquestrador). `waiting` (permissão) nunca recebe mensagem.
@@ -215,8 +215,8 @@ export async function lerFatos(raiz, { agoraMs = Date.now(), agentes = [], propr
       let acao = null;
       try {
         const plano = JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8'));
-        // os sinais inteiros como o Stop os monta (stop-loop.mjs): `agora` (sem ele `esperasVigentes` devolve [] e a espera declarada nunca vale) e `donos` (task com dona viva em outra sessão não é retomada)
-        const donos = situacoesDasDonas({ plano, eventos: l.eventos, env }).donos;
+        // os mesmos argumentos do Stop (stop-loop.mjs:636): `sessao` (a task da PRÓPRIA regente, com pid nulo ou processo antigo, não é dona viva de outra sessão), `eventos`, `env`; nos sinais, `agora` (sem ele `esperasVigentes` devolve [] e a espera declarada nunca vale) e `donos` (task com dona viva em outra sessão não é retomada)
+        const donos = situacoesDasDonas({ plano, eventos: l.eventos, sessao: propria ?? undefined, env }).donos;
         const sinais = { slots: 1, percent: null, x: 50, pausado: pausa, vivos, tokens: null, tetoTokens: null, podePousar: false, donos, agora: new Date(agoraMs).toISOString() };
         acao = proximaAcao(plano, l.eventos, sinais);
         // a pausa e o agente vivo vêm ANTES da parada no núcleo (`esperar` mascara `ci_vermelho`, `teto_rodadas`...): a parada se lê na mesma função, sem espera, e fura a espera

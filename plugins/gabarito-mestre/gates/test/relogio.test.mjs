@@ -494,3 +494,20 @@ test('relogio-ativo-nao-pede-o-loop (aceite 7): o argv real do mod grava `armado
   assert.deepEqual(sinalComRelogio({ session_crons: [{ recurring: false }] }, false), sinalDoLoop({ session_crons: [{ recurring: false }] }), 'sem relógio vale o /loop');
   assert.equal(sinalComRelogio({ session_crons: undefined }, true).estado, 'armado', 'o relógio vale mesmo sem session_crons legível');
 });
+
+test('dona-da-propria-sessao-cli-real (T25 c2 r1): task em voo cuja dona é a PRÓPRIA sessão (pid nulo; ou processo antigo morto, --resume) ⇒ o relógio diz a mesma ação que o Stop', () => {
+  for (const [nome, dona] of [
+    ['pid nulo', { sessao: 'S1', pid: null, inicio: null, config: 'a'.repeat(12) }],
+    ['--resume, processo antigo morto', { sessao: 'S1', pid: 2147483646, inicio: 'Thu Dec 24 09:00:00 2026', config: 'a'.repeat(12) }],
+  ]) {
+    const m = repoComVolta();
+    ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', executor: 'orquestrador', motivo: 'x', dono: dona }, Date.now() - 10_000);
+    const stop = stopReal(m, 'S1');
+    // o Stop (a regra de referência) cobra a task da própria sessão: segue nela
+    assert.equal(stop.decision, 'block', `${nome}: o Stop cobra a task da própria sessão`);
+    assert.match(stop.reason ?? '', /é desta sessão e continua/, `${nome}: o Stop diz que a task é desta sessão`);
+    const v = volta(m, { stdin: { propria: 'S1' } });
+    assert.equal(v.abrir, true, `${nome}: o relógio abre turno, como o Stop cobra (nunca silêncio: a órfã da regente seria esquecida)`);
+    assert.match(v.linhas.join('\n'), /GM-12: continuar T1/, `${nome}: e diz a ação que o Stop diz (continuar a task da própria sessão)`);
+  }
+});
