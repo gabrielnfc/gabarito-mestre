@@ -124,7 +124,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
     "de": "if (invalido !== null) throw new Falha('recibo_invalido', `${invalido}; nada foi gravado`);",
     "para": "",
-    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-uma-acao-por-linha test/loop-recibo.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-invalido-recusa test/loop-recibo.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {

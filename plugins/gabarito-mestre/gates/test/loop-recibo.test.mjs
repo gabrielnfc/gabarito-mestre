@@ -55,6 +55,17 @@ describe('recibo --de: valida e devolve o texto', () => {
     assert.match(comRecibo({ ...RECIBO, token: 'x' }).r.j.mensagem, /token/);
   });
 
+  test('recibo-invalido-recusa: o recibo válido passa e, em seguida, o recibo fora da forma recusa com rc 1 e a árvore intacta', () => {
+    const { amb, dir, r: valido } = comRecibo(RECIBO);
+    assert.equal(valido.rc, 0, valido.out + valido.err);
+    const antes = arvore(amb);
+    writeFileSync(join(dir, 'ruim.json'), JSON.stringify({ ...RECIBO, proxima: 'a\nb' }));
+    const r = amb.cli(['recibo', '--de', join(dir, 'ruim.json')], { cwd: dir });
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'recibo_invalido');
+    assert.deepEqual(arvore(amb), antes);
+  });
+
   test('recibo-ausente-ilegivel-e-link: arquivo ausente, não JSON e link recusam com o erro de cada um', () => {
     const amb = ambiente();
     const dir = novoTmp('recibo-');
