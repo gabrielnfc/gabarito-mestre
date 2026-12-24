@@ -744,7 +744,7 @@ export function comandoDeEstado(comando        )          {
  * `filtroOk`), `git grep` e `git ls-files` entram na leitura (sem `-O`, nem agrupado, nem `--open-files-in-pager`), e a gramática de LEITURA de `reconhecer` (`{ leitura: true }`) aceita o
  * glob nu em `cat`, `head`, `tail`, `wc`, `ls` e `grep` e, em aspas duplas, o `$` que não inicia expansão e `\"`, só quando todo segmento é leitura (`soLeitura`). LIMITE DECLARADO:
  * `export`, atribuição, `time`, `timeout`, `find`, `echo`, `$VAR`, `${…}`, `$(…)`, crase e heredoc junto da citação seguem negados (a MA-5 mediu 62 comandos só por eles); o redirecionamento de
- * uma leitura para arquivo, sem filtro no pipeline, segue como era (a regra b só olha o pipeline que cita). Outro LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
+ * uma leitura para arquivo, sem filtro no pipeline, segue como era (a regra b só olha o pipeline que cita), salvo `git grep` e `git ls-files`, que a regra b não aceita com redirecionamento para arquivo. Outro LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
  */
 const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor, `mutacoes` do implementador e `recibo --de` dos dois, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
 const MSG_RETOMAR = 'abrir outro claude para retomar (/gabarito retomar) só pelo orquestrador, com a confirmação do dono';
@@ -813,6 +813,13 @@ function flagGitProibida(a        , grep         )          {
   if (!a.startsWith('--') || a === '--') return false;
   const f = a.split('=')[0];
   return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f) || '--open-files-in-pager'.startsWith(f));
+}
+
+/** `git grep` ou `git ls-files`, com ou sem `-C <dir>`: os dois nomes que a T47 pôs na leitura. */
+function ehGitDeBusca(s      )          {
+  if (s.nome !== 'git') return false;
+  const sub = s.args[0] === '-C' ? s.args[2] : s.args[0];
+  return sub === 'grep' || sub === 'ls-files';
 }
 
 const SED_FAIXA_RE = /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/;
@@ -1072,7 +1079,8 @@ export function negaLista(comando        , papel       , cwd               , anc
     if (citando.some((i) => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i)) && !p.every(ok)) return MSG_PAPEL;
     // a regra b exige a lista de LEITURA em todos os segmentos (`cd <literal>` é neutro), nunca o papel: o redirecionamento pode sobrescrever o script que o papel libera
     // (sobrescrever em uma chamada e rodar em outra segue no limite declarado)
-    if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s) => ehLeitura(s) || ehCdLiteral(s))) return MSG_PAPEL;
+    // `git grep` e `git ls-files` (também com `git -C`) entraram na leitura só para citar: com redirecionamento para arquivo no pipeline que cita eles NÃO contam (T47, decisão da Sombra)
+    if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s) => (ehLeitura(s) && !ehGitDeBusca(s)) || ehCdLiteral(s))) return MSG_PAPEL;
   }
   return null;
 }
