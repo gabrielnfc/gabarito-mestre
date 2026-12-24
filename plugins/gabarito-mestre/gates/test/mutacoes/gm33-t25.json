@@ -332,7 +332,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "if (esperaDaEntrega) return sai(null, acao);",
   "para": "if (false) return sai(null, acao);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=mesma-acao-espera-da-entrega test/relogio.test.mjs",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -354,8 +354,8 @@
  {
   "nome": "T25k_dona_viva_de_outra_sessao_nao_cala",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return",
-  "para": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === 'nunca') return",
+  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) {",
+  "para": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === 'nunca') {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mesma-acao-dona-viva-de-outra-sessao test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -370,15 +370,15 @@
  {
   "nome": "T25k_relogio_ignora_o_calada_do_stop",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
-  "de": "acao = s.calada === true ? null : s.acao ?? null;",
-  "para": "acao = s.acao ?? null;",
+  "de": "calada = s.calada === true;",
+  "para": "calada = false;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mesma-acao test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T25k_relogio_nunca_tem_acao",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
-  "de": "acao = s.calada === true ? null : s.acao ?? null;",
+  "de": "acao = s.acao ?? null;",
   "para": "acao = null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mesma-acao-task-pronta test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -388,7 +388,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "return { ...sai(null, acao, false), parar: true",
   "para": "return { ...sai(null, acao, true), parar: true",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-calculada test/relogio.test.mjs",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -412,7 +412,87 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "pousoPendente: pendente, donos: dona.donos, agora: agoraISO };",
   "para": "pousoPendente: pendente, donos: dona.donos };",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=espera-declarada-gravada test/relogio.test.mjs",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_A1_aprender_e_acao_calada_no_relogio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const ACOES_CALADAS = new Set(['esperar', 'concluir']);",
+  "para": "const ACOES_CALADAS = new Set(['esperar', 'concluir', 'aprender']);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mesma-acao-aprendizado test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_A3_aprendizado_cala_a_saida_que_o_stop_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return { ...sai(null, acao, false), aprender: abertas, dst };",
+  "para": "return { ...sai(null, acao, true), aprender: abertas, dst };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=saida-que-cobra test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_A4_dono_trava_o_relogio_como_aprendizado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "abertas.length > 0 && opcoes.paraRelogio !== true)",
+  "para": "abertas.length > 0)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aprendizado-dono test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_K2_pendencia_nova_nao_reabre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "a.task ?? a.pendencias ?? ''",
+  "para": "a.task ?? ''",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mesma-acao-aprendizado test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_aprendizado_calado_depois_do_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const naoCala = (a) => a?.tipo === 'parar' || a?.tipo === 'aprender';",
+  "para": "const naoCala = (a) => a?.tipo === 'parar';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aprendizado-depois-do-parar test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_parar_ja_dito_vira_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(null, acao, !naoCala(acao));\n      posParar",
+  "para": "return sai(null, acao, false);\n      posParar",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parar-ja-dito test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_C2_parada_com_dona_alheia_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(null, a, !(a?.tipo === 'parar' && a.motivo !== 'sem_pouso'));",
+  "para": "return sai(null, a, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-com-dona-alheia test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_G1_entrega_publicada_ainda_age",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (entregaPublicada(raiz, pbi, sessaoDoHook(propria))) foraDoLoop = true;",
+  "para": "if (false) foraDoLoop = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=entrega-publicada test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_V_vaga_sem_posse_ainda_age",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "else if (!(await carregarPodeTrabalhar(env))(env)) foraDoLoop = true;",
+  "para": "else if (false) foraDoLoop = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=vaga-sem-posse test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25m_X_acao_calada_some_de_presentes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "...ant.notificadas.filter((k) => k.startsWith(`acao:${e.id}:`)));",
+  "para": ");",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=calada test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
