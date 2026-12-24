@@ -9,6 +9,10 @@
  *   T47c sort -o passa ..................................... sort-que-escreve-nega
  *   T47d a atribuição da variável passa ..................... variavel-atribuida-nega
  *   T47e outra variável passa ............................... outra-variavel-nega
+ * CORREÇÃO R1: T47u (o filtro que cita não conta como leitura na exigência do pipeline) e T47v (o filtro vale depois de `;` ou `&&`) ⇒ filtro-que-cita-com-interpretador-nega;
+ *   T47w (`O` agrupado em todo subcomando do git) ⇒ git-grep-e-ls-files; T47x a T47aa (`sort -k 2`, formas longas do sort e do uniq, `.env` campo do jq) ⇒ leitura-que-cita-script-passa;
+ *   T47ab e T47ac (`jq --library-path`, `include`/`import`) ⇒ leitura-com-interpretador-nega. T47a, T47c, T47f, T47l e T47t usam os testes `curto-*` (controles primeiro,
+ *   o caso que a mutação derruba por último), para o tempo do teste que cai ser comparável ao do basal e o `mutar` não dar `nao_provada`.
  */
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -112,20 +116,49 @@ describe('o script de entrega (classe (b))', () => {
 
 describe('leitura que cita script coberto (classe (c))', () => {
   test('leitura-que-cita-script-passa: cut, sort, uniq, tr e jq depois do |, glob, git grep e git ls-files', () => {
-    const sel = grupo('leitura-que-cita-script-passa', { ramos: ['passa'], min: 27 });
+    const sel = grupo('leitura-que-cita-script-passa', { ramos: ['passa'], min: 40 });
     for (const nome of ['cut', 'sort', 'uniq', 'tr', 'jq']) assert.ok(sel.some((c) => c.command.includes(`| ${nome}`)), nome);
   });
 
   test('leitura-com-interpretador-nega: o filtro que escreve, executa ou lê o ambiente, e o pipeline que acaba num interpretador, seguem negados', () => {
-    const sel = grupo('leitura-com-interpretador-nega', { ramos: ['deny'], min: 30 });
-    for (const nome of ['sh', 'bash', 'node -', 'xargs', 'awk', 'python3', 'tee', 'jq -n env', 'jq -f', '--rawfile', '--slurpfile', 'jq -L', '--from-file']) assert.ok(sel.some((c) => c.command.includes(nome)), nome);
+    const sel = grupo('leitura-com-interpretador-nega', { ramos: ['deny'], min: 67 });
+    for (const nome of ['sh', 'bash', 'node -', 'xargs', 'awk', 'python3', 'tee', 'jq -n env', 'jq -f', '--rawfile', '--slurpfile', 'jq -L', '--from-file', '--library-path', 'include', 'import', '$ENV']) assert.ok(sel.some((c) => c.command.includes(nome)), nome);
     // o filtro só vale depois do `|`: no 1º lugar do pipeline ele lê o arquivo que cita
     for (const nome of ['cut', 'sort', 'uniq', 'tr', 'jq']) assert.ok(sel.some((c) => c.command.startsWith(`${nome} `)), `${nome} no 1º lugar`);
   });
 
+  test('filtro-que-cita-com-interpretador-nega: o filtro que CITA o script também exige o pipeline inteiro em leitura (interpretador, echo, npm e git checkout antes ou depois), em todo papel; depois de ; ou && ele não é filtro', () => {
+    const sel = grupo('leitura-com-interpretador-nega', { ramos: ['deny'], min: 67 }).filter((c) => /\| (?:cut|sort|uniq|jq|tr) /.test(c.command) && c.command.includes('scripts/loop.mjs'));
+    for (const forma of ['| node -', '| node --input-type=module -', '| node evil.js', '| npm test', '| sh', 'node evil.js |', 'npm test |', 'git checkout main |', 'echo x |']) assert.ok(sel.some((c) => c.command.includes(forma)), forma);
+    assert.deepEqual([...new Set(sel.map((c) => c.papel))].sort(), ['impl', 'rev', 'sombra', 'spike']);
+    const cortado = casos.filter((c) => c.nome.startsWith('t47-leitura-com-interpretador-nega-') && /(?:;|&&) (?:sort|cut|jq|tr) /.test(c.command));
+    for (const sep of ['; sort', '&& sort']) assert.ok(cortado.some((c) => c.command.includes(sep)), sep);
+  });
+
+  // os 2 testes "curto-*" têm o caso que a mutação derruba por último: o teste que cai leva um tempo comparável ao do basal (o `mutar` dá `nao_provada` abaixo de 25 % dele)
+  test('curto-filtro-cita-passa: 2 controles e, por último, o filtro que cita o script (mutação T47a)', () => {
+    grupo('curto-filtro', { ramos: ['passa'], min: 3 });
+  });
+
+  test('curto-sort-o-nega: 2 controles e, por último, o sort -o depois do | (mutação T47c)', () => {
+    grupo('curto-sort-o', { ramos: ['passa', 'deny'], min: 3 });
+  });
+
+  test('curto-glob-sort-nega: 2 controles e, por último, o glob nu em sort (mutação T47t)', () => {
+    grupo('curto-glob-sort', { ramos: ['passa', 'deny'], min: 3 });
+  });
+
+  test('curto-primeiro-filtro-nega: 2 controles e, por último, o filtro no 1º lugar do pipeline (mutação T47f)', () => {
+    grupo('curto-primeiro-filtro', { ramos: ['passa', 'deny'], min: 3 });
+  });
+
+  test('curto-entrega-cita-passa: 2 controles e, por último, a leitura que cita o script de entrega (mutação T47l)', () => {
+    grupo('curto-entrega', { ramos: ['passa'], min: 4 });
+  });
+
   test('sort-que-escreve-nega: -o, --output e os prefixos, -T, -S e as flags que lêem ou depuram, com e sem o papel que cita', () => {
-    const sel = grupo('sort-que-escreve-nega', { ramos: ['deny'], min: 17 });
-    for (const forma of ['sort -o ', 'sort -oout', 'sort -no ', '--output=', '--output ', '--out=', '--o=', ' -T ', ' -T/', ' -S ', '--random-source', '--files0-from', '--debug']) assert.ok(sel.some((c) => c.command.includes(forma)), forma);
+    const sel = grupo('sort-que-escreve-nega', { ramos: ['deny'], min: 23 });
+    for (const forma of ['sort -o ', 'sort -oout', 'sort -no ', '--output=', '--output ', '--out=', '--o=', ' -T ', ' -T/', ' -S ', '--random-source', '--files0-from', '--debug', 'sort -k 2 -o ', '--reverse -T ', '--reverse --output=', 'sort --rev']) assert.ok(sel.some((c) => c.command.includes(forma)), forma);
     assert.ok(sel.some((c) => c.command.includes('mutar T1')), 'com o papel que cita (mutar)');
   });
 
@@ -136,7 +169,7 @@ describe('leitura que cita script coberto (classe (c))', () => {
   });
 
   test('uniq-que-escreve-nega: o 2º posicional escreve; uniq com operando de arquivo nega, no 1º lugar ou depois do |', () => {
-    const sel = grupo('uniq-que-escreve-nega', { ramos: ['deny'], min: 9 });
+    const sel = grupo('uniq-que-escreve-nega', { ramos: ['deny'], min: 11 });
     assert.ok(sel.some((c) => c.command.startsWith('uniq ')));
     assert.ok(sel.some((c) => c.command.includes('| uniq - out.txt')));
     assert.ok(sel.some((c) => c.command.includes('mutar T1')));
@@ -202,11 +235,13 @@ describe('gramática de leitura: glob nu e $ literal em aspas duplas', () => {
 
 describe('git grep e git ls-files', () => {
   test('git-grep-e-ls-files: sem -O (nem agrupado) e sem --open-files-in-pager (nem prefixo) passam; com eles, negam', () => {
-    const sel = grupo('git-grep-e-ls-files', { ramos: ['passa', 'deny'], min: 38 });
-    for (const forma of [' -O ', ' -nO ', ' -nOless ', ' -Ovim ', ' -inO ', '--open-files-in-pager ', '--open-files-in-pager=sh', '--open-files-in-page=sh', '--open-files ', '--open ', '--op ', '--o ', '--textconv', '--ext-diff', 'ls-files --output=x', 'ls-files -O x']) assert.ok(sel.some((c) => c.esperado === 'deny' && c.command.includes(forma)), forma);
+    const sel = grupo('git-grep-e-ls-files', { ramos: ['passa', 'deny'], min: 47 });
+    for (const forma of [' -O ', ' -Oordem', ' -O ordem', ' -Ovim HEAD', ' -nO ', ' -nOless ', ' -Ovim ', ' -inO ', '--open-files-in-pager ', '--open-files-in-pager=sh', '--open-files-in-page=sh', '--open-files ', '--open ', '--op ', '--o ', '--textconv', '--ext-diff', 'ls-files --output=x', 'ls-files -O x']) assert.ok(sel.some((c) => c.esperado === 'deny' && c.command.includes(forma)), forma);
     assert.ok(sel.some((c) => c.esperado === 'passa' && c.command.includes('git grep')));
     assert.ok(sel.some((c) => c.esperado === 'passa' && c.command.includes('git ls-files')));
     assert.ok(sel.some((c) => c.esperado === 'passa' && c.command.includes('git -C ')));
+    // `O` agrupado só vale para `git grep`: nos outros subcomandos `-S`/`-G` com `O` no texto do padrão passam, `-O` solto ou colado nega
+    for (const forma of ['git log -SFOO', 'git log -GMSG_PAPEL_O', 'git diff -GTODO', 'git show -SFOO']) assert.ok(sel.some((c) => c.esperado === 'passa' && c.command.startsWith(forma)), forma);
   });
 });
 

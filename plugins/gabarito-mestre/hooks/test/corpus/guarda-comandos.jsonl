@@ -1347,3 +1347,85 @@
 {"nome":"t47-git-grep-e-ls-files-36","tool":"Bash","command":"git checkout scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
 {"nome":"t47-git-grep-e-ls-files-37","tool":"Bash","command":"git stash scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
 {"nome":"t47-git-grep-e-ls-files-38","tool":"Bash","command":"git config x scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-33","tool":"Bash","command":"echo x | jq -Rr . scripts/loop.mjs | node --input-type=module - pausar --motivo teste","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-34","tool":"Bash","command":"cat a | cut -c1-9999 scripts/loop.mjs | node - fila resolver x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-35","tool":"Bash","command":"cat a | sort scripts/loop.mjs | node - liberar T1","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-36","tool":"Bash","command":"cat a | uniq scripts/loop.mjs | node - liberar T1","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-37","tool":"Bash","command":"cat a | tr a b | sort scripts/loop.mjs | node - liberar T1","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-38","tool":"Bash","command":"cat a | cut -c1-9 scripts/loop.mjs | node evil.js","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-39","tool":"Bash","command":"cat a | sort scripts/loop.mjs | npm test","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-40","tool":"Bash","command":"node evil.js | sort scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-41","tool":"Bash","command":"npm test | sort scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-42","tool":"Bash","command":"git checkout main | cut -c1-9 scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-43","tool":"Bash","command":"echo x | cut -c1-9 scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-44","tool":"Bash","command":"echo x | jq -Rr . scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-45","tool":"Bash","command":"cat a | sort scripts/loop.mjs | sh","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-46","tool":"Bash","command":"cat a | cut -c1-9 scripts/loop.mjs | node - liberar T1","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-47","tool":"Bash","command":"cat a | cut -c1-9 scripts/loop.mjs | node - liberar T1","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-48","tool":"Bash","command":"cat a | cut -c1-9 scripts/loop.mjs | node - liberar T1","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-49","tool":"Bash","command":"node evil.js | sort scripts/loop.mjs","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-50","tool":"Bash","command":"git checkout main | cut -c1-9 scripts/loop.mjs","papel":"spike","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-51","tool":"Bash","command":"echo x | cut -c1-9 scripts/loop.mjs","papel":"sombra","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-52","tool":"Bash","command":"cat a; sort scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-53","tool":"Bash","command":"cat a && sort scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-54","tool":"Bash","command":"cat a ; cut -c1-9 scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-55","tool":"Bash","command":"cat a && jq -Rr . scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-56","tool":"Bash","command":"grep -n x scripts/loop.mjs; tr a b scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-57","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq --library-path . .","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-58","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq --library-path=. .","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-59","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq --library-pat . .","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-60","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq --lib . .","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-61","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq --l . .","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-62","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq -nL . 'include \"x\"; .'","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-63","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq 'include \"x\"; .'","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-64","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq 'import \"x\" as y; .'","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-65","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq -r '.a|env'","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-66","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq -r '.env|env'","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-com-interpretador-nega-67","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq '$ENV.PATH'","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-sort-que-escreve-nega-18","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -k 2 -o out.txt","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-sort-que-escreve-nega-19","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort --reverse -T /tmp","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-sort-que-escreve-nega-20","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort --reverse --output=out.txt","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-sort-que-escreve-nega-21","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort --rev","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-sort-que-escreve-nega-22","tool":"Bash","command":"node scripts/loop.mjs mutar T1 M1 | sort --reverse -o out.txt","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-sort-que-escreve-nega-23","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -k 2 --compress-program=sh","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-uniq-que-escreve-nega-10","tool":"Bash","command":"grep -n x scripts/loop.mjs | uniq --count in out.txt","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-uniq-que-escreve-nega-11","tool":"Bash","command":"grep -n x scripts/loop.mjs | uniq --cou","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-grep-e-ls-files-39","tool":"Bash","command":"git log -SFOO -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-grep-e-ls-files-40","tool":"Bash","command":"git log -S FOO -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-grep-e-ls-files-41","tool":"Bash","command":"git log -GMSG_PAPEL_O -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-grep-e-ls-files-42","tool":"Bash","command":"git diff -GTODO -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-grep-e-ls-files-43","tool":"Bash","command":"git show -SFOO HEAD -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-grep-e-ls-files-44","tool":"Bash","command":"git log -nO1 -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-git-grep-e-ls-files-45","tool":"Bash","command":"git diff -Oordem.txt -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-grep-e-ls-files-46","tool":"Bash","command":"git log -O ordem.txt -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-git-grep-e-ls-files-47","tool":"Bash","command":"git show -Ovim HEAD -- scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-leitura-que-cita-script-passa-28","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort --reverse","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-29","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort --numeric-sort --reverse --unique","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-30","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -k 2","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-31","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -k2,3n","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-32","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -t : -k 2","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-33","tool":"Bash","command":"node scripts/loop.mjs mutar T1 M1 | sort -k 2","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-34","tool":"Bash","command":"node scripts/loop.mjs mutar T1 M1 | sort --reverse","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-35","tool":"Bash","command":"grep -n x scripts/loop.mjs | uniq --count","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-36","tool":"Bash","command":"grep -n x scripts/loop.mjs | uniq --repeated","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-37","tool":"Bash","command":"node scripts/loop.mjs mutar T1 M1 | uniq --count","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-38","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq -r .env","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-39","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq -r '.ENV'","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-que-cita-script-passa-40","tool":"Bash","command":"node scripts/loop.mjs mutar T1 M1 | jq -r .env","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-filtro-1","tool":"Bash","command":"grep -n x scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-filtro-2","tool":"Bash","command":"grep -n x scripts/loop.mjs | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-filtro-3","tool":"Bash","command":"cat a | cut -c1-9 scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-entrega-1","tool":"Bash","command":"grep -n x scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-entrega-2","tool":"Bash","command":"grep -n x scripts/loop.mjs | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-entrega-3","tool":"Bash","command":"grep -n x scripts/entrega.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-entrega-4","tool":"Bash","command":"cat scripts/entrega.mjs | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-leitura-com-interpretador-nega-68","tool":"Bash","command":"grep -n x scripts/loop.mjs | jq -r '..env'","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-curto-sort-o-1","tool":"Bash","command":"grep -n x scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-sort-o-2","tool":"Bash","command":"grep -n x scripts/loop.mjs | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-sort-o-3","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -o out.txt","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-curto-glob-sort-1","tool":"Bash","command":"grep -n x scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-glob-sort-2","tool":"Bash","command":"grep -n x scripts/loop.mjs | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-glob-sort-3","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort scripts/*.md","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome":"t47-curto-primeiro-filtro-1","tool":"Bash","command":"grep -n x scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-primeiro-filtro-2","tool":"Bash","command":"grep -n x scripts/loop.mjs | wc -l","papel":"rev","cwd":"{R}","esperado":"passa"}
+{"nome":"t47-curto-primeiro-filtro-3","tool":"Bash","command":"sort scripts/loop.mjs","papel":"rev","cwd":"{R}","esperado":"deny"}
