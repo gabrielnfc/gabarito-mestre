@@ -247,7 +247,8 @@
         "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
         "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
         "plugins/gabarito-mestre/gates/test/entrega-cli.test.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t37.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t37.json",
+        "plugins/gabarito-mestre/gates/test/loop-recibo.test.mjs"
       ],
       "reqs": [
         "REQ-CTX-1"
@@ -259,7 +260,7 @@
         "Gate reprovado: a saída aponta o arquivo e traz 1 linha por falha.",
         "Recibo de cada comando conferido pelo CLI real (saida-cli.test.mjs roda a cópia de scripts/, lib/ e dist/, padrão loop-dono.test.mjs:46), com o diário relido. P9: sem gravar falso (loop.mjs:688 não exporta gravar)."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/saida-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/sombra-cli.test.mjs test/entrega-cli.test.mjs test/costura-camadas.test.mjs",
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/saida-cli.test.mjs test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/sombra-cli.test.mjs test/entrega-cli.test.mjs test/costura-camadas.test.mjs test/loop-recibo.test.mjs",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t37.json"
     },
     {
