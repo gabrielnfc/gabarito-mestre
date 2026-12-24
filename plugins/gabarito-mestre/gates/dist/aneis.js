@@ -965,6 +965,10 @@ export function anelDeBash(segmentos            , contexto          , cwd       
                       
                                         
             
+                                                                                    
+              
+                                                                                               
+               
   
 
 const NU_RE = /[A-Za-z0-9_./:@+,=-]/;
@@ -981,9 +985,15 @@ const ATRIB_RE = /^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:@+,=-]*$/;
  * Fora dela, negado: `$` fora de aspas simples, crase, parênteses, chaves, colchetes, `*` `?`, `#` `!` nus, barra invertida nua, `<`, heredoc, `&` de segundo plano,
  * `|&`, `&>`, `>& arquivo`, `>|`, redirecionamento antes ou no meio dos argumentos, quebra logo depois de `&&` `||` `|`, segmento vazio, aspas abertas,
  * caractere fora do ASCII fora das aspas, comando acima do teto. Nunca lança.
+ *
+ * `{ leitura: true }` (GM-33 T47; só quem julga leitura o pede, a gramática padrão não muda): aceita `*` nu (marca `glob` no segmento) e, em aspas duplas, o `$` que não
+ * inicia expansão (logo antes do fim da aspa, de espaço, `|`, `)` ou `\`) e a aspa escapada `\"` (marca `aspas`). A gramática só registra a marca; quem pede decide onde ela vale.
  */
-export function reconhecer(src        )                {
+export function reconhecer(src        , opcoes                        = {})                {
   if (src.length > TETO_COMANDO) return null;
+  const larga = opcoes.leitura === true;
+  let vistoGlob = false;
+  let vistoAspas = false;
   const n = src.length;
   let i = 0;
   const branco = (c                    )          => c === ' ' || c === '\t';
@@ -1003,6 +1013,10 @@ export function reconhecer(src        )                {
       const c = src[i];
       if (NU_RE.test(c)) {
         if (c === '=' && i === ini) return null;
+        v += c;
+        i++;
+      } else if (larga && c === '*') {
+        vistoGlob = true;
         v += c;
         i++;
       } else if (c === '~') {
@@ -1025,9 +1039,21 @@ export function reconhecer(src        )                {
             i++;
             break;
           }
+          if (d === '$' && larga && ['"', ' ', '|', ')', '\\'].includes(src[i + 1])) {
+            vistoAspas = true;
+            v += d;
+            i++;
+            continue;
+          }
           if (d === '$' || d === '`') return null;
           if (d === '\\') {
             const e = src[i + 1];
+            if (larga && e === '"') {
+              vistoAspas = true;
+              v += e;
+              i += 2;
+              continue;
+            }
             if (e === '"' || e === '$' || e === '`' || e === '\\' || e === '\n') return null;
             v += d + e;
             i += 2;
@@ -1050,6 +1076,8 @@ export function reconhecer(src        )                {
   if (i >= n) return null;
   for (;;) {
     const ini = i;
+    vistoGlob = false;
+    vistoAspas = false;
     const w = palavra();
     if (w === null || !w.nu) return null;
     const seg       = { cru: '', nome: w.v, args: [], redirs: [], atribuicao: false, sep: 'fim' };
@@ -1087,6 +1115,8 @@ export function reconhecer(src        )                {
     }
     seg.cru = src.slice(ini, i).trim();
     seg.atribuicao = seg.args.length === 0 && seg.redirs.length === 0 && ATRIB_RE.test(seg.nome);
+    if (vistoGlob) seg.glob = true;
+    if (vistoAspas) seg.aspas = true;
     segs.push(seg);
     // separador
     const c = src[i];
