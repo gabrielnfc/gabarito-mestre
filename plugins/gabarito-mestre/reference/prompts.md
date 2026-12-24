@@ -107,6 +107,7 @@ Entregue um relatório de ATÉ 25 LINHAS:
 - achados e desvios do plano, com arquivo:linha
 - o que você NÃO conseguiu provar, e por quê
 Marque cada afirmação com (a) verificado / (b) presumido.
+Relatório e recibo: grave o relatório em `.tmp-gabarito/relatorio-implementador-r<n>.md` e o recibo em `.tmp-gabarito/recibo-implementador-r<n>.json` na sua worktree (`{resultado, sha, bloqueia, proxima, relatorio, faltou}`, `proxima` com UMA ação por linha), rode `recibo --de <o json>` do CLI do loop e devolva só o texto que ele imprime, no lugar do relatório de 25 linhas; `concluir` e `veredito` copiam os dois para a entrega e avisam o que faltar. `<n>` é a entrega da task: 1 no primeiro `concluir`, 2 no seguinte.
 ```
 
 ---
@@ -142,6 +143,7 @@ Procure, por padrão:
 Classifique cada achado: BLOCKER / MAJOR / MINOR, numerado, com arquivo:linha ou medição.
 Relatório de subagente é ALEGAÇÃO — confira no código, sempre.
 Achado que você não conseguir provar, marque como suspeita, não como achado.
+Relatório e recibo: grave o relatório em `.tmp-gabarito/relatorio-revisor-r<n>.md` e o recibo em `.tmp-gabarito/recibo-revisor-r<n>.json` na sua worktree (`{resultado, sha, bloqueia, proxima, relatorio, faltou}`, `proxima` com UMA ação por linha), rode `recibo --de <o json>` do CLI do loop e devolva só o texto que ele imprime, no lugar do relatório de 25 linhas; `concluir` e `veredito` copiam os dois para a entrega e avisam o que faltar. `<n>` é a rodada do veredito.
 ```
 
 ---
@@ -170,6 +172,7 @@ Entregue:
 - dado bruto resumido, com contagens
 - VEREDITO: CONFIRMADA / REFUTADA
 - o que a medição NÃO responde
+Na task do loop o spike é despachado como implementador e entrega o relatório e o recibo como ele (`recibo --de` do CLI do loop); fora do loop vale a entrega acima.
 ```
 
 ---

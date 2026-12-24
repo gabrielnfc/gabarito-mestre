@@ -1459,3 +1459,195 @@ describe('proxima', () => {
   });
 });
 
+// GM-33 T23 (REQ-CTX-1, P9): `concluir` e `veredito` copiam o relatório e o recibo do papel para a entrega e acusam o que falta. Tudo pelo CLI real (`amb.cli` roda `scripts/loop.mjs`
+// e o `gravar` verdadeiro), com o diário relido por `amb.eventos()`. Mutações: test/mutacoes/gm33-t23.json.
+describe('relatório e recibo do papel (T23)', () => {
+  const reciboDe = (sha, extra = {}) => ({ resultado: 'entregue', sha, bloqueia: [], proxima: 'rodar o integrar', relatorio: '.tmp-gabarito/relatorio.md', faltou: [], ...extra });
+  const gravaNaWt = (amb, t, nome, conteudo) => {
+    mkdirSync(join(amb.wt(t), '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(amb.wt(t), '.tmp-gabarito', nome), typeof conteudo === 'string' ? conteudo : JSON.stringify(conteudo));
+  };
+  const recibosDoDiario = (amb) => amb.eventos().filter((e) => e.tipo === 'recibo.gravado').map((e) => e.dados);
+  /** abrir → iniciar implementador → 1 commit; devolve o sha do commit. */
+  function implementar(amb, t = 'T1') {
+    for (const a of [['abrir', t], ['iniciar', t, 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    amb.commitNaWt(t, `src/${t.toLowerCase()}.txt`);
+    return amb.topo(`wt/GM-10-${t}`);
+  }
+
+  test('concluir-copia-o-relatorio: relatório e recibo vão para a entrega (bytes iguais), o diário ganha o recibo.gravado e nenhum aviso sai', () => {
+    const amb = ambiente();
+    const sha = implementar(amb);
+    gravaNaWt(amb, 'T1', 'relatorio-implementador-r1.md', '# T1\n- fiz tudo (a)\n');
+    gravaNaWt(amb, 'T1', 'recibo-implementador-r1.json', reciboDe(sha));
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.relatorio, 'relatorios/T1-implementador-r1.md');
+    assert.equal(r.j.aviso, undefined, JSON.stringify(r.j.aviso));
+    const dir = join(amb.entregas, 'relatorios');
+    assert.equal(readFileSync(join(dir, 'T1-implementador-r1.md'), 'utf8'), '# T1\n- fiz tudo (a)\n');
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'T1-implementador-r1.json'), 'utf8')), reciboDe(sha));
+    // o diário, relido do disco: a task concluída e depois o recibo
+    assert.deepEqual(amb.tipos().slice(-2), ['task.concluida', 'recibo.gravado']);
+    assert.deepEqual(recibosDoDiario(amb), [{ task: 'T1', papel: 'implementador', arquivo: 'relatorios/T1-implementador-r1.md', sha, resultado: 'entregue', blocker: 0, major: 0 }]);
+  });
+
+  test('concluir-acusa-sem-relatorio: sem os arquivos o concluir grava a task, avisa o que faltou (relatório e recibo) e não grava recibo nem pasta', () => {
+    const amb = ambiente();
+    implementar(amb);
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.evento.tipo, 'task.concluida');
+    assert.ok(r.j.aviso.some((a) => /relatório ausente/.test(a) && /relatorio-implementador-r1\.md/.test(a)), JSON.stringify(r.j.aviso));
+    assert.ok(r.j.aviso.some((a) => /recibo ausente/.test(a) && /recibo-implementador-r1\.json/.test(a)), JSON.stringify(r.j.aviso));
+    assert.equal(r.j.relatorio, undefined);
+    assert.equal(amb.tipos().at(-1), 'task.concluida');
+    assert.deepEqual(recibosDoDiario(amb), []);
+    assert.ok(!existsSync(join(amb.entregas, 'relatorios')), 'nada foi copiado');
+  });
+
+  test('concluir-aviso-por-causa: relatório vazio, link e recibo de forma errada avisam, cada um com a sua causa; a task é gravada sempre', () => {
+    const amb = ambiente();
+    const sha = implementar(amb);
+    gravaNaWt(amb, 'T1', 'relatorio-implementador-r1.md', '   \n');
+    gravaNaWt(amb, 'T1', 'recibo-implementador-r1.json', reciboDe(sha, { proxima: 'a\nb' }));
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.ok(r.j.aviso.some((a) => /relatório .*vazio/.test(a)), JSON.stringify(r.j.aviso));
+    assert.ok(r.j.aviso.some((a) => /recibo: campo `proxima`/.test(a)), JSON.stringify(r.j.aviso));
+    assert.deepEqual(recibosDoDiario(amb), [], 'sem relatório não há registro');
+    // relatório que é link para fora: não é arquivo comum, não é lido nem copiado
+    const amb2 = ambiente();
+    const sha2 = implementar(amb2);
+    const fora = join(novoTmp('fora-'), 'segredo.md');
+    writeFileSync(fora, 'SEGREDO');
+    mkdirSync(join(amb2.wt('T1'), '.tmp-gabarito'), { recursive: true });
+    symlinkSync(fora, join(amb2.wt('T1'), '.tmp-gabarito', 'relatorio-implementador-r1.md'));
+    gravaNaWt(amb2, 'T1', 'recibo-implementador-r1.json', reciboDe(sha2));
+    const r2 = amb2.cli(['concluir', 'T1']);
+    assert.equal(r2.rc, 0, r2.out + r2.err);
+    assert.ok(r2.j.aviso.some((a) => /não é arquivo comum/.test(a)), JSON.stringify(r2.j.aviso));
+    assert.ok(!existsSync(join(amb2.entregas, 'relatorios', 'T1-implementador-r1.md')), 'o alvo do link não foi copiado');
+    assert.ok(!JSON.stringify(readdirSync(join(amb2.entregas, 'relatorios')).map((n) => readFileSync(join(amb2.entregas, 'relatorios', n), 'utf8'))).includes('SEGREDO'));
+  });
+
+  test('concluir-recusado-nao-copia: concluir que a tabela recusa (sha igual) não copia nada nem grava recibo', () => {
+    const amb = ambiente();
+    const sha = implementar(amb);
+    gravaNaWt(amb, 'T1', 'relatorio-implementador-r1.md', 'x\n');
+    gravaNaWt(amb, 'T1', 'recibo-implementador-r1.json', reciboDe(sha));
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    const antes = amb.eventos().length;
+    gravaNaWt(amb, 'T1', 'relatorio-implementador-r2.md', 'segundo\n');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.notEqual(r.rc, 0, r.out);
+    assert.equal(amb.eventos().length, antes, 'nada gravado');
+    assert.deepEqual(readdirSync(join(amb.entregas, 'relatorios')).sort(), ['T1-implementador-r1.json', 'T1-implementador-r1.md']);
+  });
+
+  test('concluir-copia-falha-avisa: pasta relatorios que é arquivo ⇒ aviso com a causa, e o evento da task fica', () => {
+    const amb = ambiente();
+    const sha = implementar(amb);
+    gravaNaWt(amb, 'T1', 'relatorio-implementador-r1.md', 'x\n');
+    gravaNaWt(amb, 'T1', 'recibo-implementador-r1.json', reciboDe(sha));
+    writeFileSync(join(amb.entregas, 'relatorios'), 'sou um arquivo');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(amb.tipos().at(-1), 'task.concluida');
+    assert.ok(r.j.aviso.some((a) => /falhou|não é pasta/.test(a)), JSON.stringify(r.j.aviso));
+    assert.equal(r.j.relatorio, undefined);
+  });
+
+  /** Leva a T1 até o revisor em voo; devolve o sha que o revisor recebeu. */
+  function ateORevisor(amb) {
+    const sha = implementar(amb);
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    const r = amb.cli(['iniciar', 'T1', 'revisor']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    return sha;
+  }
+
+  test('veredito-copia-o-relatorio: APROVADO copia o relatório e o recibo do revisor e grava o recibo.gravado com o sha e o resultado', () => {
+    const amb = ambiente();
+    const sha = ateORevisor(amb);
+    gravaNaWt(amb, 'T1', 'relatorio-revisor-r1.md', '# review\nnada a apontar\n');
+    gravaNaWt(amb, 'T1', 'recibo-revisor-r1.json', reciboDe(sha, { resultado: 'APROVADO' }));
+    const r = amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.relatorio, 'relatorios/T1-revisor-r1.md');
+    assert.equal(r.j.aviso, undefined, JSON.stringify(r.j.aviso));
+    assert.equal(readFileSync(join(amb.entregas, 'relatorios', 'T1-revisor-r1.md'), 'utf8'), '# review\nnada a apontar\n');
+    assert.deepEqual(amb.tipos().slice(-2), ['review.veredito', 'recibo.gravado']);
+    assert.deepEqual(recibosDoDiario(amb).at(-1), { task: 'T1', papel: 'revisor', arquivo: 'relatorios/T1-revisor-r1.md', sha, resultado: 'APROVADO', blocker: 0, major: 0 });
+  });
+
+  test('veredito-acusa-sem-sha: recibo do revisor sem sha é acusado em `aviso` e o registro é gravado sem sha; sha que não é o do commit revisado também', () => {
+    const amb = ambiente();
+    const sha = ateORevisor(amb);
+    gravaNaWt(amb, 'T1', 'relatorio-revisor-r1.md', '# review\n');
+    const { sha: _s, ...semSha } = reciboDe(sha, { resultado: 'APROVADO' });
+    gravaNaWt(amb, 'T1', 'recibo-revisor-r1.json', semSha);
+    const r = amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.ok(r.j.aviso.some((a) => /recibo do revisor sem sha/.test(a)), JSON.stringify(r.j.aviso));
+    assert.equal(amb.tipos().at(-2), 'review.veredito', 'o veredito é gravado');
+    const g = recibosDoDiario(amb).at(-1);
+    assert.equal(g.papel, 'revisor');
+    assert.equal(Object.hasOwn(g, 'sha'), false, 'sem sha no registro');
+    // sha de outro commit
+    const amb2 = ambiente();
+    ateORevisor(amb2);
+    gravaNaWt(amb2, 'T1', 'relatorio-revisor-r1.md', '# review\n');
+    gravaNaWt(amb2, 'T1', 'recibo-revisor-r1.json', reciboDe('b'.repeat(40), { resultado: 'APROVADO' }));
+    const r2 = amb2.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+    assert.equal(r2.rc, 0, r2.out + r2.err);
+    assert.ok(r2.j.aviso.some((a) => /sha do recibo \(b{12}\) não é o do commit que o revisor recebeu/.test(a)), JSON.stringify(r2.j.aviso));
+  });
+
+  test('veredito-reprovado-conta-do-veredito: sem relatório o REPROVADO grava e acusa; com eles, na rodada seguinte, o recibo.gravado é o da rodada', () => {
+    const amb = ambiente();
+    const sha = ateORevisor(amb);
+    gravaNaWt(amb, 'T1', 'review-r1.md', '- MAJOR 1: falta teste (src/t1.txt:1)\n');
+    // sem relatório nem recibo: veredito grava, avisa
+    const sem = amb.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']);
+    assert.equal(sem.rc, 0, sem.out + sem.err);
+    assert.ok(sem.j.aviso.some((a) => /relatório ausente/.test(a) && /relatorio-revisor-r1\.md/.test(a)), JSON.stringify(sem.j.aviso));
+    assert.ok(sem.j.aviso.some((a) => /recibo ausente/.test(a)), JSON.stringify(sem.j.aviso));
+    assert.deepEqual(recibosDoDiario(amb), []);
+    // com os arquivos, na 2ª rodada
+    amb.fechar();
+    assert.equal(amb.cli(['iniciar', 'T1', 'correcao']).rc, 0);
+    amb.commitNaWt('T1', 'src/t1-b.txt');
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    const rev = amb.cli(['iniciar', 'T1', 'revisor']);
+    assert.equal(rev.rc, 0, rev.out + rev.err);
+    const sha2 = amb.topo('wt/GM-10-T1');
+    assert.notEqual(sha2, sha);
+    gravaNaWt(amb, 'T1', 'relatorio-revisor-r2.md', '# review 2\n');
+    gravaNaWt(amb, 'T1', 'recibo-revisor-r2.json', reciboDe(sha2, { resultado: 'APROVADO' }));
+    const ok = amb.cli(['veredito', 'T1', 'APROVADO', '2', '0', '0']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.equal(ok.j.relatorio, 'relatorios/T1-revisor-r2.md');
+    assert.equal(recibosDoDiario(amb).at(-1).arquivo, 'relatorios/T1-revisor-r2.md');
+  });
+
+  test('concluir-numera-a-entrega: o segundo concluir da task (depois da correção) lê e copia o r2', () => {
+    const amb = ambiente();
+    const sha = ateORevisor(amb);
+    gravaNaWt(amb, 'T1', 'review-r1.md', '- MAJOR 1: falta teste (src/t1.txt:1)\n');
+    assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']).rc, 0);
+    amb.fechar();
+    assert.equal(amb.cli(['iniciar', 'T1', 'correcao']).rc, 0);
+    amb.commitNaWt('T1', 'src/t1-b.txt');
+    const sha2 = amb.topo('wt/GM-10-T1');
+    gravaNaWt(amb, 'T1', 'relatorio-implementador-r1.md', 'primeira entrega\n');
+    gravaNaWt(amb, 'T1', 'relatorio-implementador-r2.md', 'correção\n');
+    gravaNaWt(amb, 'T1', 'recibo-implementador-r2.json', reciboDe(sha2));
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.relatorio, 'relatorios/T1-implementador-r2.md');
+    assert.equal(readFileSync(join(amb.entregas, 'relatorios', 'T1-implementador-r2.md'), 'utf8'), 'correção\n');
+    assert.notEqual(sha, sha2);
+  });
+});
+

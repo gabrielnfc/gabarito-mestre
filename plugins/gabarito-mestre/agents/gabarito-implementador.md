@@ -42,6 +42,7 @@ Entregue um relatório de ATÉ 25 LINHAS:
 - achados e desvios do plano, com arquivo:linha
 - o que você NÃO conseguiu provar, e por quê
 Marque cada afirmação com (a) verificado / (b) presumido.
+Relatório e recibo: grave o relatório em `.tmp-gabarito/relatorio-implementador-r<n>.md` e o recibo em `.tmp-gabarito/recibo-implementador-r<n>.json` na sua worktree (`{resultado, sha, bloqueia, proxima, relatorio, faltou}`, `proxima` com UMA ação por linha), rode `recibo --de <o json>` do CLI do loop e devolva só o texto que ele imprime, no lugar do relatório de 25 linhas; `concluir` e `veredito` copiam os dois para a entrega e avisam o que faltar. `<n>` é a entrega da task: 1 no primeiro `concluir`, 2 no seguinte.
 
 ---
 
