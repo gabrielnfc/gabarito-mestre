@@ -516,7 +516,8 @@
         "plugins/gabarito-mestre/gates/dist/painel.js",
         "plugins/gabarito-mestre/gates/test/painel-blocos.test.ts",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t45.json",
-        "CHANGELOG.md"
+        "CHANGELOG.md",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs"
       ],
       "reqs": [
         "REQ-GRD-3",
@@ -531,7 +532,7 @@
         "espera-mais-nova-decide (painel-blocos.test.ts:2099) deixa de fixar o sumiço; goldens sem pausa nem espera não mudam.",
         "CHANGELOG [2.8.1] cita o caso da espera da entrega sem task em voo."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-texto.test.ts test/painel-blocos.test.ts test/painel-golden.test.ts test/painel-executivo.test.ts test/painel-costura.test.mjs test/depende.test.ts test/costura-camadas.test.mjs && node scripts/build.mjs --check",
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-texto.test.ts test/painel-blocos.test.ts test/painel-golden.test.ts test/painel-executivo.test.ts test/painel-costura.test.mjs test/depende.test.ts test/costura-camadas.test.mjs && node --test --test-name-pattern=texto-da-2-8-1 test/skills-shell.test.mjs && node scripts/build.mjs --check",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t45.json"
     },
     {
