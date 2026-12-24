@@ -137,23 +137,23 @@ function prs(evs          , entrega               , idPadrao        , ignorar   
 
 /**
  * GM-33 T31 (#97, REQ-MIU-1): o maior PR mergeado casado SÓ pelo título (`via: 'titulo'`), que não publica sozinho; vira aviso com o comando `encerrar`. `null` quando
- * não há, quando algum PR por `head` já publica a entrega, quando o dono já encerrou (`entrega.encerrada` vigente) ou quando o PR é `pr.parcial` da entrega.
+ * não há, quando algum PR por `head` com a `base` da entrega (`main` por omissão) já publica, quando o dono já encerrou (`entrega.encerrada` vigente) ou quando o PR é `pr.parcial` da entrega.
  */
-export function prSoPeloTitulo(eventos          , entrega        )                {
+export function prSoPeloTitulo(eventos          , entrega        , base = 'main')                {
   const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
   if (!ord.ok || encerramentoDe(ord.eventos, entrega).encerrada) return null;
   const parciais = new Set        ();
   let titulo                = null;
-  const porNumero = new Map                                          ();
+  const porNumero = new Map                                                         ();
   for (const e of ord.eventos) {
     const d = obj(e.dados);
     if (e.tipo === 'pr.parcial' && d.entrega === entrega && Number.isInteger(d.pr)) parciais.add(d.pr          );
     const v = fatoMedido(e, 'pr');
-    if (v && Number.isInteger(v.numero) && typeof v.estado === 'string') porNumero.set(v.numero          , { estado: v.estado, via: v.via });
+    if (v && Number.isInteger(v.numero) && typeof v.estado === 'string') porNumero.set(v.numero          , { estado: v.estado, via: v.via, base: v.base });
   }
-  for (const [numero, { estado, via }] of porNumero) {
+  for (const [numero, { estado, via, base: baseDoPr }] of porNumero) {
     if (estado !== 'mergeado' || parciais.has(numero)) continue;
-    if (via === 'head') return null;
+    if (via === 'head' && baseDoPr === base) return null; // só o PR por head com a base da entrega publica (como `podeEncerrar`); head de outra base não cala o aviso
     if (via === 'titulo' && (titulo === null || numero > titulo)) titulo = numero;
   }
   return titulo;

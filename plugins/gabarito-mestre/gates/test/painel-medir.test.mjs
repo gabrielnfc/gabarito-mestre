@@ -938,6 +938,19 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     assert.equal(medirEnc(d, { sessao: SID2 }).avisos, undefined, 'confirmado: sem aviso');
   });
 
+  test('titulo-aviso-com-head-na-next (#97, T31k): o PR por head na next não cala o aviso do PR só de título na main; o controle com head na main o cala', () => {
+    const d = repo('enabler/GM-13-dois-zero');
+    const headNext = { number: 70, state: 'MERGED', baseRefName: 'next', headRefName: 'enabler/GM-13-dois-zero', title: 'sem o id', mergedAt: '2026-11-12T08:00:00Z' };
+    const titulo = { number: 71, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-13): 2.0.1 (next → main)', mergedAt: '2026-11-13T08:00:00Z' };
+    const r = medirEnc(d, { extra: [headNext, titulo] });
+    assert.equal(r.ok, true, JSON.stringify(r.falhas));
+    assert.deepEqual(r.avisos, ['PR #71 da entrega GM-13 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-13 71']);
+    const d2 = repo('enabler/GM-13-dois-zero');
+    const r2 = medirEnc(d2, { extra: [{ ...headNext, baseRefName: 'main' }, titulo] });
+    assert.equal(r2.ok, true, JSON.stringify(r2.falhas));
+    assert.equal(r2.avisos, undefined, 'controle: head na main encerra e cala');
+  });
+
   test('encerra-por-head: PR mergeado na main com o head da entrega encerra com via head', () => {
     const d = repo('enabler/GM-20-x');
     const extra = [{ number: 31, state: 'MERGED', baseRefName: 'main', headRefName: 'enabler/GM-20-x', title: 'sem o id', mergedAt: '2026-11-16T08:00:00Z' }];

@@ -349,6 +349,15 @@ test('titulo-vira-aviso (#97): prSoPeloTitulo aponta o PR mergeado casado só pe
   assert.equal(prSoPeloTitulo(evs([prFato(10, 'mergeado', PLANEJAMENTO, T(40)), prFato(12, 'mergeado', PLANEJAMENTO, T(42))]), ID), 12, 'o de maior número');
 });
 
+test('titulo-aviso-so-cala-com-head-da-base (#97, T31k): PR por head com outra base (next) não cala o aviso do PR só de título na main; head na base da entrega cala', () => {
+  const headNext = prFato(70, 'mergeado', { base: 'next', via: 'head' }, T(40));
+  const tituloMain = prFato(71, 'mergeado', PLANEJAMENTO, T(41));
+  assert.equal(prSoPeloTitulo(evs([headNext, tituloMain]), ID), 71, 'head na next não publica: o aviso do #71 fica');
+  assert.equal(prSoPeloTitulo(evs([headNext, tituloMain]), ID, 'main'), 71, 'base explícita main');
+  assert.equal(prSoPeloTitulo(evs([prFato(70, 'mergeado', { base: 'main', via: 'head' }, T(40)), tituloMain]), ID), null, 'controle: head na main cala');
+  assert.equal(prSoPeloTitulo(evs([headNext, prFato(71, 'mergeado', { base: 'next', via: 'titulo' }, T(41))]), ID, 'next'), null, 'entrega com base next: o head na next cala');
+});
+
 test('encerrar-confirma (#97): o PR só de título confirmado em `encerrar` (entrega.encerrada via dono) publica', () => {
   const es = [prFato(10, 'mergeado', PLANEJAMENTO, T(40)), doDono(10, T(40), T(45))];
   assert.equal(entregaPublicada(diario(es), ID, SESSAO_QUALQUER), true);

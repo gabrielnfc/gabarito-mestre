@@ -82,8 +82,8 @@
   {
     "nome": "T31g_head_nao_cala_o_aviso",
     "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
-    "de": "if (via === 'head') return null;",
-    "para": "if (via === 'head') continue;",
+    "de": "if (via === 'head' && baseDoPr === base) return null;",
+    "para": "if (via === 'head' && baseDoPr === base) continue;",
     "teste": "node --experimental-strip-types --test --test-name-pattern titulo-vira-aviso test/encerramento.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -109,6 +109,22 @@
     "de": "if (!Number.isNaN(em)) reabertaMs",
     "para": "if (true) reabertaMs",
     "teste": "node --experimental-strip-types --test --test-name-pattern reaberta-com-em-ilegivel test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31k_head_de_outra_base_cala_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "if (via === 'head' && baseDoPr === base) return null;",
+    "para": "if (via === 'head') return null;",
+    "teste": "node --test --test-name-pattern aviso-so-pelo-titulo-head-na-next test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31k2_head_de_outra_base_cala_o_aviso_na_funcao",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (via === 'head' && baseDoPr === base) return null;",
+    "para": "if (via === 'head') return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern titulo-aviso-so-cala test/encerramento.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

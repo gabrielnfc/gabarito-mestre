@@ -2080,6 +2080,17 @@ test('aviso-so-pelo-titulo-nao-chega-com-head: o PR da branch da entrega encerra
   assert.deepEqual(avisosTitulo(d), []);
 });
 
+test('aviso-so-pelo-titulo-head-na-next (#97, T31k): PR por head na next (#70) não cala o aviso do PR só de título na main (#71) no `estado`; head na main cala', () => {
+  const headNext = { number: 70, state: 'MERGED', baseRefName: 'next', headRefName: 'enabler/GM-13-dois-zero', title: 'sem o id', mergedAt: '2026-11-12T08:00:00Z' };
+  const titulo = { number: 71, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-13): 2.0.1 (next → main)', mergedAt: '2026-11-13T08:00:00Z' };
+  const d = repoT31('enabler/GM-13-dois-zero');
+  assert.equal(painelT31(d, ['medir'], { GH_PRS_EXTRA: JSON.stringify([headNext, titulo]) }).ok, true);
+  assert.deepEqual(avisosTitulo(d), ['PR #71 da entrega GM-13 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-13 71']);
+  const c = repoT31('enabler/GM-13-dois-zero');
+  assert.equal(painelT31(c, ['medir'], { GH_PRS_EXTRA: JSON.stringify([{ ...headNext, baseRefName: 'main' }, titulo]) }).ok, true);
+  assert.deepEqual(avisosTitulo(c), [], 'controle: head na main cala');
+});
+
 test('aviso-so-pelo-titulo-nao-chega-com-plano-aberto: com task aberta o aviso próprio do plano aberto fala e o do título não repete', () => {
   const plano = { entrega: 'GM-13', tasks: ['T1', 'T2'].map((id) => ({ id, deps: [], arquivos: [`src/${id}.txt`], reqs: ['REQ-A-1'], titulo: `Task ${id}` })) };
   const d = repoT31('enabler/GM-13-dois-zero', plano);

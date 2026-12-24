@@ -32,9 +32,9 @@ import { isatty } from 'node:tty';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerConfigOrigin } from '../lib/config.mjs';
+import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin } from '../lib/config.mjs';
 import { dirEntrega, lerEstrito } from '../dist/diario.js';
-import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
+import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { estadoDe, ordenar, proximaAcao, TIPOS_DE_TASK } from '../dist/loop.js';
 import { decisoesDaSombra, entregueDe, etapasDasAnteriores, fechamentoDasAnteriores, projetarPainel, renderPainel, ritmoDasAnteriores, umaLinhaDe } from '../dist/painel.js';
 import { handbacksDoDiario, validarPacote, validarStdinAgentes, usoDoTranscript } from '../dist/painel-equipe.js';
@@ -863,7 +863,7 @@ export function estadoDoPainel(cwd, opts = {}) {
     }
     // GM-33 T31 r1 (#97, REQ-MIU-1, emenda 3): o PR casado só pelo título não publica e vira aviso AQUI (o mod descarta a saída do `medir`); com plano aberto o aviso acima já fala
     if (id !== null && eventos !== null && !(plano !== null && planoAberto(plano.tasks.map((t) => t.id), eventos))) {
-      const n = prSoPeloTitulo(eventos, id);
+      const n = prSoPeloTitulo(eventos, id, raiz === null ? 'main' : lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base); // a base da entrega, a mesma do `medir`
       if (n !== null) avisos.push(`PR #${n} da entrega ${id} casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar ${id} ${n}`.slice(0, 300));
     }
     const descartado = plano !== null && opts.entrega === undefined && eventos !== null && trilhaDe(fatos, eventos).identificada !== true;

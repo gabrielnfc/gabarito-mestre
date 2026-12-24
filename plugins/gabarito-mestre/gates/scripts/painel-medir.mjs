@@ -487,7 +487,7 @@ export function medir(cwd, opcoes = {}) {
         if (!alvo.dir.endsWith(alvo.id)) continue;
         const lido = lerEstrito(alvo.dir);
         if (!lido.ok) continue;
-        const n = prSoPeloTitulo(lido.eventos, alvo.id);
+        const n = prSoPeloTitulo(lido.eventos, alvo.id, baseEntrega);
         const planoDele = planoDaEntrega(alvo.dir);
         if (planoDele !== null && planoAberto(planoDele.tasks, lido.eventos)) continue; // plano aberto: o aviso próprio dele (painel.mjs estado) já fala, e o `medir` nunca o traz
         if (n !== null && encerrar.some((x) => x.alvo === alvo && x.pr.numero === n && x.pr.via === 'titulo')) {
