@@ -22,9 +22,9 @@ import { pendenciasAprendizado } from '../gates/dist/pendencias.js';
 import * as nucleo from '../gates/dist/loop.js'; // `nucleo.linhasDeProgresso`: a contagem única do Stop e do mod, com a fila (GM-31 T3; lida só em marcarPousoPendente)
 import {
   analisarFronteira, codigoPonte, contextoDaDecisao, dadosMedicao, ehMensagemDoDono, ehRevisor, jaParou, lerX, marcaDeProgresso, negaDespacho, pendenciasQueBarram, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
-  pedidoDeClear, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe,
+  pedidoDeClear, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../gates/dist/pouso.js';
-import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
+import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, limpezaConfirmada, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
 import { limiteDoContexto, lerContextoDeOrigin } from '../gates/dist/limite-contexto.js'; // GM-26 T7: a regra do limite em tokens e a config `contexto` (a mesma do CLI, do Stop e do painel)
 import { comandoPainel, iniciarPainel, lerBaseDaSessao, marcarAguardando, publicarBase, publicarLeitura, registrarPainel, turnoDoPainel, USO_GABARITO } from './painel.mjs'; // E4 T10: Pane, faixa, atualização e aviso do PAROU (nada do pouso depende dele)
 import { comandoChat, registrarChat } from './chat.mjs'; // GM-14 T5: linha de ferramenta em linguagem natural (`ToolGroup`) e `/gabarito chat cru|natural`
@@ -45,6 +45,10 @@ let recebidos = 0; // `prompt.submit` com `origin.kind === 'peer'`; `terminados 
 const TURNOS_ESPERA = 3; // alinhado a REQ-LOOP-5: o hand-back pode ainda não ter chegado
 
 const chaveDe = (dir) => `pouso:${dir}`;
+
+// GM-32 T41 (REQ-POU-1, MA-6): a hora (a do diário) em que cada agente foi visto `running` na última leitura do `$.agent.list`; a regra do pouso (`vivosParaPouso`) a lê junto do hand-back. Memória do módulo:
+// os ids de agente são únicos e nada daqui é gravado; num reload ela recomeça vazia, e o hand-back vale (sem `running` visto, qualquer hand-back do id basta).
+const runningVisto = new Map();
 
 // ─────────────────────────────────────────────────────────────── GM-26 T7 (REQ-TOK-1, REQ-POU-1): a conversa, a base e o limite em tokens
 // Estado da CONVERSA desta sessão (memória do módulo; recomeça num reload, que vale como retomada). Chaveado pelo id da sessão: outra sessão do repositório nunca o herda.
@@ -513,9 +517,10 @@ async function lerMundo($, c, pre = null) {
   }
   let lista = null;
   try { lista = await $.agent.list(); } catch { lista = null; }
+  lembrarRunning(runningVisto, lista, agoraDe(l));
   return {
     eventos: l.eventos, agora: agoraDe(l), plano: p.plano, slots: p.slots, tetoTokens: p.tetoTokens, tokens: t.tokens,
-    vivos: vivosDe(lista), pausado: await pausadoAgora($), consumida: a.consumida, marca: marcaDeProgresso(l.eventos), donos: await lerDonos($, c, p.plano, l.eventos),
+    vivos: vivosDe(lista), vivosPouso: vivosParaPouso(lista, l.eventos, runningVisto), pausado: await pausadoAgora($), consumida: a.consumida, marca: marcaDeProgresso(l.eventos), donos: await lerDonos($, c, p.plano, l.eventos),
   };
 }
 
@@ -600,7 +605,7 @@ async function avaliar($, c) {
   m.consumida = percent === null;
   try {
     r.acao = proximaAcao(m.plano, m.eventos, {
-      slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos,
+      slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, vivosPouso: m.vivosPouso, // GM-32 T41: só o pouso lê `vivosPouso` (o `waiting` que já entregou não o prende)
       tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, ...sinaisDaDona(m),
       // T59 (emenda 67, FIEL-14 f): depois do pouso desta fronteira, em X ou acima, o núcleo não prioriza o revisor (impasse com a task `concluida` à espera):
       // 0 vivos ⇒ `pousar`, com vivos ⇒ `esperar`. O mesmo sinal que o Stop e o `loop.mjs proxima` já passam.
@@ -614,7 +619,7 @@ async function avaliar($, c) {
   // Base alta repetida (`parar`): o que o núcleo faria SEM a leitura no limite (integrar, correção, revisão), para a regra do `loop.mjs` dizer se o pouso resolve (decidir). Só nesse caso; nenhum custo fora dele.
   if (d.baseAlta?.situacao === 'parar' && (r.acao.tipo === 'pousar' || r.acao.tipo === 'aprender' || r.pousoPendente)) {
     try {
-      r.semTeto = proximaAcao(m.plano, m.eventos, { slots: m.slots, percent: null, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: false, ...sinaisDaDona(m) });
+      r.semTeto = proximaAcao(m.plano, m.eventos, { slots: m.slots, percent: null, x, pausado: m.pausado, vivos: m.vivos, vivosPouso: m.vivosPouso, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: false, ...sinaisDaDona(m) });
     } catch { r.semTeto = null; }
   }
   // FIEL-2 b: o núcleo (loop.ts:269-302) já devolve `aprender` no lugar de `pousar` quando só a `dono` (conversa) está aberta. O mod não troca
@@ -625,7 +630,7 @@ async function avaliar($, c) {
   if (soDono && !m.consumida && percent !== null && percent >= x && !d.suja) { // conversa suja: com mensagem do dono aberta, o `aprender` vem antes do pouso (REQ-POU-1)
     try {
       pousariaSemDono = proximaAcao(m.plano, m.eventos.filter((e) => e?.tipo !== 'dono.mensagem'), {
-        slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: r.pousoPendente, ...sinaisDaDona(m),
+        slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, vivosPouso: m.vivosPouso, tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, pousoPendente: r.pousoPendente, ...sinaisDaDona(m),
       }).tipo === 'pousar';
     } catch { /* sem resposta: não nega por isto */ }
   }
@@ -728,7 +733,7 @@ async function pousarSeguro($, c, r) {
   // GM-26 T7: o pouso por conversa (suja ou base alta) conta SÓ os da própria sessão: três conversas de planejamento em dias diferentes não tiram a quarta
   const t = tentativasDoPouso(r.eventos, r.porSessao && r.sessao !== null ? r.sessao : undefined);
   if (t.n >= MAX_TENTATIVAS) { await pousoSemConfirmacao($, c, t.n); return false; } // depois do `loop.parar` o núcleo devolve `aprender` (pendência `parar`): não chega aqui de novo
-  if (t.n >= 1 && t.ultimoMs !== null && r.agora - t.ultimoMs < ESPERA_ENTRE_TENTATIVAS_MS) return false;
+  if (t.ultimoMs !== null && r.agora - t.ultimoMs < ESPERA_ENTRE_TENTATIVAS_MS) return false; // GM-32 T41: com a contagem zerada pela limpa confirmada (n = 0) a espera de 60 s entre dois pousos segue valendo
   return await iniciarPouso($, c, r.percent, r.x, t.n === 0 ? undefined : t.n + 1);
 }
 
@@ -854,6 +859,7 @@ async function desfazerNegados($) {
   if (l.ok !== true || p.ok !== true) return;
   let lista = null;
   try { lista = await $.agent.list(); } catch { return; }
+  lembrarRunning(runningVisto, lista, agoraDe(l));
   if (!Array.isArray(lista) || vivosDe(lista) > 0) return;
   const r = tasksDoNegado(p.plano, l.eventos, negados, 0, negadoAte);
   if (!r.ok) return; // plano ou diário ilegível para a regra: a negação FICA
@@ -948,6 +954,25 @@ async function fecharPrimeiroTurno($) {
   marcarAguardando(conversa.id, false);
   if (base === null) await publicarLeitura($); // sem base a leitura segue sem `aguardando`: quem a lê deixa de ver "medindo"
   if (base !== null) await registrarBaseAlta($, uso, base);
+  if (base !== null) await registrarLimpeza($, uso, base);
+}
+
+const TEXTO_LIMPA_NAO_GRAVOU = 'gabarito: a conversa nova mediu uma base abaixo do limite, mas não consegui gravar sessao.limpa; as tentativas do pouso seguem contando como antes.';
+
+/**
+ * GM-32 T41 (REQ-POU-1, spec :140-142): o /clear só está confirmado pela BASE, medida no fim normal do 1º turno depois dele (`fecharPrimeiroTurno`: Esc, erro e recusa não medem, e a leitura do meio do turno é parcial).
+ * Base abaixo do mesmo `x` que `pousoPendente` usa e sem base alta (`limpezaConfirmada`, `pouso-pendente.ts`) ⇒ grava `sessao.limpa {via: 'mod'}`, que zera as tentativas do pouso (`tentativasDoPouso`). Base alta não grava: o laço
+ * de /clear com a conversa ainda alta segue contando e para em `sem_pouso`. Não gravou: avisa e segue (as tentativas contam como antes).
+ */
+async function registrarLimpeza($, uso, base) {
+  const { c } = await loopAtivo($);
+  if (c === null) return;
+  const xPct = await xAtual($);
+  const config = await configDoContexto($, c.cwd, c.raiz);
+  const percent = uso.percent ?? Math.min(100, ((uso.tokens ?? 0) * 100) / (uso.janela ?? 1));
+  const leitura = { sessao: conversa.id ?? '', percent, fonte: 'mod', emMs: Date.now(), tokens: uso.tokens, janela: uso.janela, base };
+  if (!limpezaConfirmada(leitura, xPct, config)) return;
+  if (!(await gravar($, c, { agente: 'orquestrador', tipo: 'sessao.limpa', dados: { via: 'mod' } }))) await avisarUmaVez($, TEXTO_LIMPA_NAO_GRAVOU);
 }
 
 async function registrarBaseAlta($, uso, base) {
@@ -1027,7 +1052,8 @@ async function comandoPausa($, acao) {
   try { arquivo = await pausar($); } catch { return { text: 'Falhou: não achei a raiz do repositório. Nada foi alterado.' }; }
   if (acao === 'pausar') {
     try {
-      await $.fs.write(arquivo, `pausado em ${new Date(await $.clock.now()).toISOString()}\n`);
+      // GM-32 T16 (REQ-GRD-3): o mod é o dono pausando; a guarda lê `{autor, motivo, em}` e só a pausa do orquestrador deixa a Sombra rodar
+      await $.fs.write(arquivo, `${JSON.stringify({ autor: 'dono', motivo: 'pausado pelo dono', em: new Date(await $.clock.now()).toISOString() })}\n`);
       if ((await $.fs.exists(arquivo)) !== true) throw new Error('não apareceu');
     } catch {
       return { text: `Falhou: não consegui gravar ${arquivo}. O loop NÃO está pausado.` };
@@ -1070,6 +1096,7 @@ async function recomecarLoop($, c) {
   if (p.ok !== true || p.plano === null || typeof p.plano !== 'object') {
     return { abrir: false, texto: `Não reabri nada nem abri turno: plano ilegível (${typeof p.erro === 'string' ? p.erro : 'leitura falhou'}). O loop não recomeça sozinho.` };
   }
+  lembrarRunning(runningVisto, lista, agoraDe(l));
   if (vivosDe(lista) > 0) return { abrir: false, texto: 'Agentes vivos terminam o que fazem; a notificação deles retoma o loop. Nada foi reaberto e nenhum turno foi aberto.' };
   const voo = tasksEmVoo(p.plano, l.eventos);
   if (!voo.ok) return { abrir: false, texto: `Não reabri nada nem abri turno: ${voo.motivo}. O loop não recomeça sozinho.` };
@@ -1163,6 +1190,97 @@ async function negaPorPendencia($, c) {
   return barram.length > 0 ? textoPendencia(barram) : null;
 }
 
+// ─────────────────────────────────────────────────────────────── GM-32 T46 (REQ-POU-1, emenda 8): recarregar o plugin depois de um update
+// Depois de `claude plugin update` a sessão segue com o plugin ANTIGO até o dono digitar /reload-plugins. Medido (docs/aprendizados/gm32-spike-reload.md): `$.command.run({ command: 'reload-plugins' })` não lança,
+// recarrega skills, agents e hooks, e o mod segue vivo (estado do módulo mantido, store persiste). Limite medido: o código do PRÓPRIO mod não recarrega por ele (módulo "unchanged").
+// A versão carregada é a do `plugin.json` na raiz que a sessão carregou (`$.plugin.root`); a instalada, a do `installed_plugins.json` do Claude (a mesma pasta de cache da raiz carregada). Fora do cache (`--plugin-dir`) não há o que comparar.
+const VERSAO_RE = /^[0-9A-Za-z.+-]{1,40}$/;
+export const SCRIPT_VERSOES = `/*gabarito:versao*/
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const { raiz, cwd } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const ler = (d) => { try { const v = JSON.parse(fs.readFileSync(path.join(d, '.claude-plugin', 'plugin.json'), 'utf8')).version; return typeof v === 'string' ? v : null; } catch { return null; } };
+const real = (d) => { try { return fs.realpathSync(d); } catch { return null; } };
+let instalada = null;
+try {
+  const reg = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8')).plugins ?? {};
+  const minha = real(cwd), doProjeto = [], doUsuario = [];
+  for (const [k, lista] of Object.entries(reg)) {
+    if (!k.startsWith('gabarito-mestre@') || !Array.isArray(lista)) continue;
+    for (const e of lista) {
+      if (typeof e?.installPath !== 'string' || path.dirname(e.installPath) !== path.dirname(raiz)) continue;
+      if (e.scope === 'project') { if (minha !== null && typeof e.projectPath === 'string' && real(e.projectPath) === minha) doProjeto.push(e); }
+      else if (e.scope === 'user') doUsuario.push(e);
+      else doUsuario.push(null);
+    }
+  }
+  const vale = doProjeto.length > 0 ? doProjeto : doUsuario;
+  if (vale.length === 1 && vale[0] !== null) instalada = ler(vale[0].installPath) ?? (typeof vale[0].version === 'string' ? vale[0].version : null);
+} catch {}
+process.stdout.write(JSON.stringify({ carregada: ler(raiz), instalada }) + '\\n');`;
+
+/** `{ carregada, instalada }` quando as duas versões são legíveis e na forma; senão `null` (ponte muda, forma estranha, entrada ambígua). */
+async function lerVersoes($) {
+  try {
+    const r = await $.process.run(['node', '-e', SCRIPT_VERSOES], { stdin: JSON.stringify({ raiz: $.plugin.root, cwd: await $.session.root() }), timeoutMs: 3000 });
+    if (r.exitCode !== 0) return null;
+    const o = JSON.parse(r.stdout);
+    if (typeof o?.carregada !== 'string' || typeof o?.instalada !== 'string') return null;
+    if (!VERSAO_RE.test(o.carregada) || !VERSAO_RE.test(o.instalada)) return null;
+    return { carregada: o.carregada, instalada: o.instalada };
+  } catch { return null; }
+}
+
+/** As duas versões quando DIFERENTES; senão `null` (iguais ou ilegíveis: nunca recarrega). */
+async function versaoNova($) {
+  const o = await lerVersoes($);
+  return o === null || o.carregada === o.instalada ? null : o;
+}
+
+/** Livre para recarregar: nada em voo e nenhum pouso pendente. Sem entrega (sem loop) não há o que prender; dúvida de leitura (diário, plano, store, fs) ADIA. */
+async function livreParaRecarregar($, c) {
+  if (c === null) return true;
+  try {
+    if ((await $.store.get(chaveDe(c.dir))) !== undefined) return false; // pouso em andamento
+    if ((await $.fs.exists(`${c.raiz}/.harness/pouso-pendente.json`)) !== false) return false; // pouso pedido ao orquestrador e ainda não feito
+    const l = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
+    const p = await ponte($, { op: 'plano', dir: c.dir, raiz: c.raiz, cwd: c.cwd });
+    if (l.ok !== true || !Array.isArray(l.eventos) || p.ok !== true) return false;
+    const voo = tasksEmVoo(p.plano, l.eventos);
+    return voo.ok && voo.tasks.length === 0;
+  } catch { return false; }
+}
+
+// GM-32 T47 (r1): a marca da recarga é do PROCESSO, não da conversa nem do store. O id da conversa troca no /clear dentro do mesmo processo e a versão carregada (`$.plugin.root`) é a do processo; o módulo vive através do reload e do /clear (spike :7). Duas sessões = dois processos = duas instâncias do módulo, cada uma com a sua marca; o `$.store` (da máquina) não guarda marca: nada cresce e a de uma nunca cala a outra.
+let recargaDaVersao = null; // versão instalada para a qual ESTE processo já pediu o reload (ou tentou)
+
+/** No fim normal de turno: versão instalada ≠ carregada, livre, interativo ⇒ UM `reload-plugins` por versão instalada POR PROCESSO (GM-32 T47). Marcada ANTES do reload: lançar nunca repete. Falha em uma sessão não cala as outras (marca em memória). */
+async function recarregarPlugin($) {
+  if (!interativo) return;
+  const v = await versaoNova($);
+  if (v === null) return;
+  if (recargaDaVersao === v.instalada) return;
+  let c = null;
+  try {
+    c = (await loopAtivo($)).c;
+    if (!(await livreParaRecarregar($, c))) return;
+  } catch { return; }
+  recargaDaVersao = v.instalada;
+  let retorno;
+  try {
+    retorno = await $.command.run({ command: 'reload-plugins' });
+  } catch {
+    await avisar($, `gabarito: o plugin foi atualizado (${v.carregada} → ${v.instalada}) e a sessão não o recarregou sozinha. Digite /reload-plugins.`);
+    return;
+  }
+  // Confirmação (spike: o módulo do mod fica "unchanged", `$.plugin.root` não muda): o comando devolveu "Reloaded: N plugin" com N ≥ 1 E a instalada relida segue sendo a nova.
+  const depois = await lerVersoes($);
+  if (typeof retorno?.text !== 'string' || !/Reloaded: [1-9]\d* plugin/.test(retorno.text) || depois === null || depois.instalada !== v.instalada) {
+    await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar o recarregamento. Se o painel seguir atrás, digite /reload-plugins.`);
+    return;
+  }
+  await avisar($, `gabarito: plugin recarregado (${v.carregada} → ${v.instalada}). O código do próprio mod só muda numa sessão nova.`);
+}
+
 export const register = (on) => {
   registrarPainel(on);
   registrarChat(on);
@@ -1229,6 +1347,8 @@ export const register = (on) => {
         } finally {
           if (dono && !agendado) ocupado = false;
         }
+        // GM-32 T46: depois do pouso e da decisão do turno, com o fim NORMAL e sem pouso agendado, o plugin atualizado é recarregado (uma vez por versão em cada sessão)
+        if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);
       }
     } catch { /* falha do mod não derruba o turno */ }
     return r;

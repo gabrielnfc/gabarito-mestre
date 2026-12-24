@@ -92,6 +92,66 @@ export function vivosDe(lista         )         {
   return n;
 }
 
+/**
+ * GM-32 T41 (REQ-POU-1, backlog 394, MA-6): a memória do mod, a cada leitura do `$.agent.list`: a hora (a da leitura do diário, a mesma base do `ts` dos eventos) em que cada `id` foi visto `running`.
+ * Só avança (`max`). Lista ilegível, item sem `id` texto ou hora ilegível não anotam nada. Pura além da própria memória.
+ */
+export function lembrarRunning(vistos                     , lista         , agoraMs        )       {
+  if (!Array.isArray(lista) || !Number.isFinite(agoraMs)) return;
+  for (const a of lista) {
+    if (a === null || typeof a !== 'object') continue;
+    const { id, status } = a                                      ;
+    if (typeof id === 'string' && id !== '' && status === 'running') vistos.set(id, Math.max(vistos.get(id) ?? Number.NEGATIVE_INFINITY, agoraMs));
+  }
+}
+
+const tsDe = (e         )         => (e !== null && typeof e === 'object' && typeof (e                    ).ts === 'string' ? Date.parse((e                  ).ts) : Number.NaN);
+
+/** O último instante em que o `id` esteve `running`: o maior entre a memória do mod e o `fato.medido agente` do diário (`painel-medir`, que o grava só aberto). `-Infinity` sem nenhum. */
+function ultimoRunning(id        , eventos         , vistos                                         )         {
+  let ultimo = vistos?.get(id);
+  ultimo = typeof ultimo === 'number' && Number.isFinite(ultimo) ? ultimo : Number.NEGATIVE_INFINITY;
+  if (!Array.isArray(eventos)) return ultimo;
+  for (const e of eventos            ) {
+    if (e?.tipo !== 'fato.medido') continue;
+    const d = e.dados                                                                                 ;
+    if (d === null || typeof d !== 'object' || d.chave !== 'agente' || d.valor === null || typeof d.valor !== 'object' || d.valor?.id !== id || d.valor?.estado !== 'running') continue;
+    const t = tsDe(e);
+    if (Number.isFinite(t) && t > ultimo) ultimo = t;
+  }
+  return ultimo;
+}
+
+/** O hand-back do `id` (`custo.medicao` com `agente: subagent:<id>`, `unicoPorAgente`) é posterior ao último `running` dele? Sem `running` visto nem gravado, qualquer hand-back de `ts` legível vale. */
+function entregouDepoisDoRunning(id        , eventos         , vistos                                         )          {
+  if (!Array.isArray(eventos)) return false;
+  const corte = ultimoRunning(id, eventos, vistos);
+  return (eventos            ).some((e) => e?.tipo === 'custo.medicao' && e.agente === `subagent:${id}` && tsDe(e) > corte);
+}
+
+/**
+ * GM-32 T41: a conta de agentes vivos SÓ do pouso (as duas esperas do bloco de pouso do núcleo, `Sinais.vivosPouso`). É `vivosDe` menos o `waiting` que já entregou: o agente que devolveu o relatório e espera trabalho
+ * em segundo plano, que prendia o pouso por horas (9 de 33 pousos da GM-31 e GM-27). Entregou = `taskStatus === 'completed'` (a API) OU hand-back depois do último `running` dele (o diário); as duas marcas valem sempre.
+ * Não deixa de contar: `running`, `pending`, status desconhecido, `waiting` com `taskStatus: running` (segura o turno), `waiting` sem marca (o caso de permissão), `taskStatus` ausente, corrompido ou desconhecido, lista
+ * ausente ou corrompida (conta 1, como `vivosDe`). O agente que volta a `running` conta de novo na leitura seguinte. Pura, nunca lança.
+ * A conta que `capacidade`, `passoDe`, `:664` do núcleo, o painel, o `proxima --vivos`, `recomecarLoop` e `desfazerNegados` usam segue sendo `vivosDe` (D6: nunca dois implementadores na mesma worktree).
+ */
+export function vivosParaPouso(lista         , eventos         , vistos                                         )         {
+  if (!Array.isArray(lista)) return 1;
+  let n = 0;
+  for (const a of lista) {
+    const o = a !== null && typeof a === 'object' ? (a                                                            ) : null;
+    const s = o?.status;
+    if (typeof s === 'string' && ENCERRADO.has(s)) continue;
+    if (o !== null && s === 'waiting' && o.taskStatus !== 'running') {
+      const id = typeof o.id === 'string' && o.id !== '' ? o.id : null;
+      if (o.taskStatus === 'completed' || (id !== null && entregouDepoisDoRunning(id, eventos, vistos))) continue;
+    }
+    n += 1;
+  }
+  return n;
+}
+
                                                                              
 
 const sem = (motivo               )                   => ({ consumida: false, motivo });
@@ -189,7 +249,9 @@ const SEM_PROGRESSO                    = ['custo.medicao', 'loop.parar', 'dono.m
   // GM-31 T1: a fila, a vaga e o pico do subagent são registro (`duvida.aberta`, `fila.consultada`, `operacao.falhou`, `sombra.falhou`, `subagent.contexto`, `vaga.*`); `fila.resolvida` e `duvida.recategorizada` fecham e movem item: são progresso
   'duvida.aberta', 'fila.consultada', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto', 'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
   // GM-27 T4 (REQ-ESP-1): nenhum tipo da 2.8.0 é progresso; declarar e encerrar espera em ciclo não zera o `sem_progresso`
-  'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo'];
+  'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo',
+  // GM-32 T20: a pergunta ao dono, o recibo, o aviso da sessão e a limpeza confirmada são registro, nunca progresso
+  'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa'];
 
 /** Quantos eventos de progresso o diário tem; muda quando algo novo acontece. Não-lista ⇒ -1 (constante: conta como encalhe). */
 export function marcaDeProgresso(eventos         )         {

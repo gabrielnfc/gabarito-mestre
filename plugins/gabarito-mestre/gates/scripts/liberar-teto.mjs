@@ -16,7 +16,8 @@
  *   sessão de vaga sem posse (a cópia) ...... block (GM-27 T3, REQ-SEG-1: `podeTrabalhar`; sem token nada muda)
  *   `command_args` fora de ID_RE ............. block (vazio, espaço, caminho, metacaractere)
  *   `liberarTeto` com ok:false ............... block com `erro` e `mensagem`, nada gravado
- *   `liberarTeto` com ok:true ................ sai 0 com `systemMessage`; só com o evento gravado e relido (teto: `pendente`, rodada 0; órfã, GM-23 T5: o destino da retomada, rodada mantida, e o aviso do agente vivo)
+ *   `liberarTeto` com ok:true ................ sai 0 com `systemMessage`; só com o evento gravado e relido (teto: `pendente`, rodada 0; órfã, GM-23 T5: o destino da retomada, rodada mantida, e o aviso do agente vivo;
+ *                                              dona sem processo legível, GM-32 T39: o destino da retomada e a ordem de encerrar a sessão antiga e os agentes dela; só em sessão interativa, lida pelo `ps`)
  * Falha do próprio hook (exceção, `loop.mjs` ou `dist/` ausente) também vira block. Sai sempre 0: o bloqueio é o JSON, e
  * `onFailure: block` em hooks.json cobre crash e timeout.
  *
@@ -42,8 +43,22 @@ async function podeTrabalharNaVaga() {
 }
 const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
 
-/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. */
-export async function decidir(texto, cwdProcesso = process.cwd()) {
+/**
+ * GM-32 T39 (REQ-DNO-1): a leitura de que esta sessão é `claude -p`, como função que só se chama no caso da dona sem processo legível (o teto e a órfã não pagam o `ps`).
+ * `lib/sessao-p.mjs` que não carrega ou que lança vira `{erro}`, nunca `{p:false}`. `deps.sessaoP` (só o teste) a troca.
+ */
+async function leituraDoP(deps) {
+  if (Object.hasOwn(deps, 'sessaoP')) return deps.sessaoP;
+  try {
+    const { sessaoComP } = await import('../lib/sessao-p.mjs');
+    return () => { try { return sessaoComP(process.env); } catch (e) { return { erro: `leitura do processo falhou (${e instanceof Error ? e.message : String(e)})` }; } };
+  } catch (e) {
+    return { erro: `lib/sessao-p.mjs não carregou (${e instanceof Error ? e.message : String(e)})` };
+  }
+}
+
+/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. `deps.sessaoP`: só o teste. */
+export async function decidir(texto, cwdProcesso = process.cwd(), deps = {}) {
   try {
     if (texto === null || String(texto).trim() === '') return bloquear('stdin do hook ausente; nada foi gravado');
     let o;
@@ -59,8 +74,13 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     const sessao = typeof o.session_id === 'string' && SESSAO_RE.test(o.session_id) ? o.session_id : SESSAO_PADRAO;
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     const { liberarTeto } = await import('./loop.mjs');
-    const r = liberarTeto(cwd, task, sessao);
+    const r = liberarTeto(cwd, task, sessao, await leituraDoP(deps));
     if (r.ok === true) {
+      // GM-32 T39 (REQ-DNO-1): a dona sem processo legível, confirmada pelo dono. O diário não sabe da sessão antiga nem dos agentes dela: quem os encerra é o dono.
+      if (r.dona_ilegivel === true) {
+        const antiga = /^[A-Za-z0-9._-]{1,128}$/.test(String(r.dona)) ? ` (${r.dona})` : '';
+        return { systemMessage: `Task ${r.task} liberada pelo dono (entrega ${r.entrega}): a dona dela não tinha processo legível; volta a ${r.estado}, rodada mantida. Encerre a sessão antiga${antiga} e os agentes dela antes de seguir: o diário não sabe deles e um agente atrasado pode gravar por cima.` };
+      }
       // GM-23 T5 (REQ-TETO-4, N4): a órfã volta ao destino da retomada com a rodada mantida; o hook não sabe dos agentes vivos, então a mensagem passa ao dono a conferência deles.
       if (r.orfa === true) {
         return { systemMessage: `Task ${r.task} liberada da órfã pelo dono (entrega ${r.entrega}): volta a ${r.estado}, rodada mantida. Se ainda há agente desta task vivo, pare-o: o diário não sabe dos agentes e um agente atrasado pode gravar por cima.` };

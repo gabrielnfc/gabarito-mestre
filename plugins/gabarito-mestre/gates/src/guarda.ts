@@ -542,12 +542,58 @@ export function ancoraDaSessao(projeto: unknown): string | null {
 
 const pausado = (p: { raizes: string[]; ilegivel: boolean }): boolean => p.ilegivel || p.raizes.some(existePausar);
 
+/** GM-32 T16 (REQ-GRD-3): o conteúdo de `.harness/PAUSAR` e quem a pôs. `orquestrador` só com JSON de arquivo comum (não link) com os 3 campos; o resto é do dono. */
+export type AutorDaPausa = 'orquestrador' | 'dono';
+export type ConteudoDaPausa = { autor: AutorDaPausa; motivo: string | null; em: string | null };
+const PAUSA_MAX = 4096;
+
+/** Lê o arquivo da pausa de UMA raiz. Qualquer coisa que não seja JSON `{autor: 'orquestrador', motivo, em}` em arquivo comum de até 4 KB (ausente de autor, link, diretório, ilegível, formato antigo, grande) é do dono. */
+export function lerPausa(raiz: string): ConteudoDaPausa {
+  const dono: ConteudoDaPausa = { autor: 'dono', motivo: null, em: null };
+  try {
+    const caminho = join(raiz, '.harness', 'PAUSAR');
+    const st = lstatSync(caminho);
+    if (!st.isFile() || st.size > PAUSA_MAX) return dono;
+    const o = JSON.parse(readFileSync(caminho, 'utf8')) as unknown;
+    if (o === null || typeof o !== 'object' || Array.isArray(o)) return dono;
+    const { autor, motivo, em } = o as Record<string, unknown>;
+    if (typeof motivo !== 'string' || typeof em !== 'string') return dono;
+    return { autor: autor === 'orquestrador' ? 'orquestrador' : 'dono', motivo, em };
+  } catch {
+    return dono;
+  }
+}
+
+/**
+ * De quem é a pausa que vale: `orquestrador` só se TODA pausa existente nas raízes é dele e nenhum ponteiro ficou ilegível; uma do dono, ilegível
+ * ou que não se lê barra tudo. `null` = não há pausa.
+ */
+export function autorDaPausa(p: { raizes: string[]; ilegivel: boolean }): AutorDaPausa | null {
+  const existentes = p.raizes.filter(existePausar);
+  if (!p.ilegivel && existentes.length === 0) return null;
+  return !p.ilegivel && existentes.every((r) => lerPausa(r).autor === 'orquestrador') ? 'orquestrador' : 'dono';
+}
+
 /** A única ferramenta que o subagent ainda usa sob pausa: devolver o relatório (nome exato). */
 const HANDBACK = 'SubagentHandback';
+const SOMBRA_AGENTE = 'gabarito-mestre:gabarito-sombra';
 
 /** Sob pausa: `Agent`/`Task` a todos; qualquer ferramenta a subagent, salvo a de devolver o relatório. O orquestrador segue a guarda normal nas outras. */
 const negaPorPausa = (entrada: EntradaHook): boolean =>
   entrada.tool_name === 'Agent' || entrada.tool_name === 'Task' || (ehSubagent(entrada) && entrada.tool_name !== HANDBACK);
+
+/**
+ * Na pausa do orquestrador (e só nela) a Sombra roda e lê: o `Agent`/`Task` da Sombra pedido pelo orquestrador (o resto do despacho segue para `negaSombra`)
+ * e `Read`, `Grep` e `Glob` do subagent de tipo exato `gabarito-mestre:gabarito-sombra`, as 3 ferramentas dela. Nada mais passa, e os anéis de segredo valem.
+ */
+function sombraPassaNaPausa(entrada: EntradaHook, autor: AutorDaPausa | null): boolean {
+  if (autor !== 'orquestrador') return false;
+  if (entrada.tool_name === 'Agent' || entrada.tool_name === 'Task') {
+    const tipo = (entrada.tool_input as Record<string, unknown>).subagent_type;
+    return !ehSubagent(entrada) && typeof tipo === 'string' && SOMBRA_TIPO_RE.test(tipo);
+  }
+  return (entrada.tool_name === 'Read' || entrada.tool_name === 'Grep' || entrada.tool_name === 'Glob') && ehSubagent(entrada) && entrada.agent_type === SOMBRA_AGENTE;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // sessão de vaga sem posse só lê (GM-31 T5, REQ-SES-1)
@@ -928,11 +974,46 @@ function abreClaudeParaRetomar(comando: string): boolean {
   return temRetomar && !soCitacao(comando);
 }
 
+/**
+ * O glob esconde a citação (`node scripts/pau*.mjs pausar`, `scripts/lo?p.mjs`): o nome do script não aparece por extenso e `citaCoberto` não o vê. Nega-se o glob (ou `{`) NA POSIÇÃO do script
+ * (o nome do comando, ou o 1º argumento de `node` que não é opção) cujo nome-base, lido como padrão, casa com algum script coberto. `ls scripts/pau*.mjs` e `node --test test/*.mjs` não são a posição do script.
+ */
+function globEscondeScript(comando: string): boolean {
+  for (const seg of comando.split(/[;&|\n]/)) {
+    const t = seg.trim().split(/\s+/).filter((x) => x !== '');
+    let i = 0;
+    while (i < t.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(t[i])) i++;
+    if (i >= t.length) continue;
+    let alvo = t[i];
+    if (/^(?:node|nodejs)$/.test(baseDe(alvo))) {
+      let j = i + 1;
+      let semScript = false;
+      while (j < t.length && t[j].startsWith('-')) {
+        if (/^(?:--test(?:-.*)?|--check|-c|--eval|-e|--print|-p)$/.test(t[j])) semScript = true; // modo em que os argumentos não são o script (`--test test/*.mjs`)
+        j++;
+      }
+      if (semScript || j >= t.length) continue;
+      alvo = t[j];
+    }
+    const base = baseDe(alvo);
+    if (!/[*?[{]/.test(base) || /["'\\]/.test(base)) continue;
+    let re: RegExp;
+    try {
+      re = new RegExp(`^${base.replace(/[.+^$()|\\]/g, '\\$&').replace(/\[!/g, '[^').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\{([^}]*)\}/g, (_m, g: string) => `(?:${g.split(',').join('|')})`)}$`);
+    } catch {
+      return true; // padrão que não se lê: nega
+    }
+    if (NOMES_COBERTOS.some((n) => re.test(`${n}.mjs`))) return true;
+  }
+  return false;
+}
+
 function negaEstado(entrada: EntradaHook, ancora: () => string | null): string | null {
   if (!ehSubagent(entrada)) return null;
   const comando = (entrada.tool_input as Record<string, unknown>).command;
   if (typeof comando !== 'string') return null;
   if (pisoNega(comando)) return MSG_ESTADO;
+  if (globEscondeScript(comando)) return MSG_PAPEL;
   if (abreClaudeParaRetomar(comando)) return MSG_RETOMAR;
   return negaLista(comando, papelDe(entrada), typeof entrada.cwd === 'string' && entrada.cwd.startsWith('/') ? entrada.cwd : null, ancora);
 }
@@ -1021,7 +1102,7 @@ async function principal(): Promise<void> {
 
   // Kill switch: antes de classificar; só `lstat`, sem config, remoto nem diário (o deny não depende deles).
   const pausa = raizesDePausa(raizSessao, raizCwd);
-  if (negaPorPausa(entrada) && pausado(pausa)) {
+  if (negaPorPausa(entrada) && pausado(pausa) && !sombraPassaNaPausa(entrada, autorDaPausa(pausa))) {
     emitir(Buffer.from(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: MSG_PAUSA } })}\n`));
     // Sessão de vaga sem posse não deixa registro no repositório: a cópia não grava nada, nem o da pausa (a ordem, pausa antes da vaga, fica).
     if (await podeTrabalharNaVaga()) registrarPausa(entrada, raizSessao);

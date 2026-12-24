@@ -1606,3 +1606,87 @@ describe('GM-31 T8: libera e o agente', () => {
     assert.match(t, /"categoria_errada": false/u);
   });
 });
+
+// ───────────────────────────────────────────────────────────── GM-32 T43: consulta do cache e emenda que cria o REQ
+
+describe('GM-32 T43: a resposta do cache não é falha, e a emenda que cria o REQ pergunta por --task', () => {
+  const dosFalhou = (r) => dosTipo(r, 'sombra.falhou').length;
+  const EMENDA = ['--req', 'REQ-A-1', '--proposta', '1'];
+  const PROPOSTA_Z = { req: 'REQ-Z-1', task: 'T3', diff: 'NOVO REQ', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'regra_negocio' };
+
+  test('perguntar-depois-da-decisao-nao-grava-falha: pergunta A, decisão A, pergunta A (cache) e pergunta B nova não gravam sombra.falhou, nas 3 voltas (backlog 381)', () => {
+    const r = novoRepo();
+    proposta(r, 'REQ-A-1');
+    const a = perguntar(r.raiz, 'A emenda cabe?', EMENDA);
+    assert.equal(a.rc, 0, JSON.stringify(a.out));
+    const dec = registrar(r, a.out.hash, { ...BOA, julgamento: 'aprovar' });
+    assert.equal(dec.rc, 0, JSON.stringify(dec.out));
+    assert.equal(dosTipo(r, 'decisao.sombra').length, 1);
+    // a repetição do mesmo texto, 3 voltas: a consulta do cache vem depois da decisão
+    for (let i = 0; i < 3; i++) {
+      const c = perguntar(r.raiz, 'A emenda cabe?', EMENDA);
+      assert.equal(c.rc, 0, JSON.stringify(c.out));
+      assert.equal(c.out.hash, a.out.hash, 'o mesmo texto, o mesmo hash');
+      assert.equal(dosFalhou(r), 0, `volta ${i + 1}: a consulta depois da decisão não é pergunta aberta`);
+    }
+    const b = perguntar(r.raiz, 'Outra pergunta sobre a emenda?', EMENDA);
+    assert.equal(b.rc, 0, JSON.stringify(b.out));
+    assert.notEqual(b.out.hash, a.out.hash);
+    assert.equal(dosFalhou(r), 0, 'o hash novo não herda a consulta decidida como pergunta aberta');
+  });
+
+  test('perguntar-sem-decisao-grava-falha: controle: a pergunta A sem decisão e a repergunta B gravam 1 sombra.falhou (a regra que a correção não tira)', () => {
+    const r = novoRepo();
+    proposta(r, 'REQ-A-1');
+    assert.equal(perguntar(r.raiz, 'A emenda cabe?', EMENDA).rc, 0);
+    assert.equal(perguntar(r.raiz, 'Outra pergunta sobre a emenda?', EMENDA).rc, 0);
+    assert.equal(dosFalhou(r), 1);
+  });
+
+  test('emenda-que-cria-o-req-pergunta-por-task: o comando da fila usa --task e a Sombra o aceita; o --req da mesma proposta recusa req_fora_da_spec (#124)', async () => {
+    const { contexto, filaDaRaiz } = await import('../scripts/loop.mjs');
+    const r = novoRepo();
+    // T3 tem `reqs: [REQ-Z-1]` e a spec não tem REQ-Z-1: a emenda é a que cria o REQ
+    evento(r, 'emendas', 'emenda.proposta', PROPOSTA_Z);
+    const itemDaFila = () => {
+      const c = contexto(r.raiz, { entrega: 'GM-10' });
+      const plano = JSON.parse(readFileSync(join(r.dir, 'plano.json'), 'utf8'));
+      return filaDaRaiz({ c, plano, eventos: diario.ler(r.dir), cfgLote: { liberaTeto: false, julgaEmendas: true }, vivos: 0 }).itens.find((i) => i.tipo === 'emenda');
+    };
+    const item = itemDaFila();
+    assert.equal(item.comando, 'sombra.mjs perguntar --task T3 --proposta 1 --pergunta "Julgar a emenda 1: aprovar ou rejeitar?"');
+    // o comando montado roda como está, pela Sombra real
+    const ok = rodar(r.raiz, ['perguntar', '--task', 'T3', '--proposta', '1', '--pergunta', 'Julgar a emenda 1: aprovar ou rejeitar?', '--entrega', 'GM-10']);
+    assert.equal(ok.rc, 0, JSON.stringify(ok.out));
+    // controle: o --req antigo recusa, e é por isso que o comando muda
+    const velho = rodar(r.raiz, ['perguntar', '--req', 'REQ-Z-1', '--proposta', '1', '--pergunta', 'Julgar a emenda 1: aprovar ou rejeitar?', '--entrega', 'GM-10']);
+    assert.equal(velho.out.erro, 'req_fora_da_spec');
+    // com a consulta feita, a etapa registrar leva o mesmo --task na alternativa e nenhum --req
+    const depois = itemDaFila();
+    const textos = [depois.comando, ...(depois.alternativas ?? [])].filter((s) => typeof s === 'string');
+    assert.equal(depois.etapa, 'registrar');
+    assert.ok(textos.some((s) => s.includes('--task T3 --proposta 1')), textos.join(' | '));
+    assert.equal(textos.some((s) => s.includes('--req REQ-Z-1')), false);
+  });
+
+  test('emenda-com-req-na-spec-segue-por-req: REQ que a spec tem, proposta sem task e spec ausente deixam o --req de hoje (#124)', async () => {
+    const { contexto, filaDaRaiz } = await import('../scripts/loop.mjs');
+    const cmd = (r) => {
+      const c = contexto(r.raiz, { entrega: 'GM-10' });
+      const plano = JSON.parse(readFileSync(join(r.dir, 'plano.json'), 'utf8'));
+      return filaDaRaiz({ c, plano, eventos: diario.ler(r.dir), cfgLote: { liberaTeto: false, julgaEmendas: true }, vivos: 0 }).itens.find((i) => i.tipo === 'emenda').comando;
+    };
+    // REQ-A-1 está na spec, mesmo com task na proposta
+    const na = novoRepo();
+    evento(na, 'emendas', 'emenda.proposta', { ...PROPOSTA_Z, req: 'REQ-A-1', task: 'T1' });
+    assert.match(cmd(na), /perguntar --req REQ-A-1 --proposta 1 /);
+    // REQ fora da spec, mas a proposta não tem task
+    const sem = novoRepo({ plano: { ...PLANO, tasks: [{ id: 'T3', deps: [], arquivos: ['src/c.txt'], reqs: ['REQ-Z-1'] }] } });
+    evento(sem, 'emendas', 'emenda.proposta', { ...PROPOSTA_Z, task: undefined });
+    assert.match(cmd(sem), /perguntar --req REQ-Z-1 --proposta 1 /);
+    // spec ausente: sem como saber, a saída é a de hoje
+    const nada = novoRepo({ spec: null });
+    evento(nada, 'emendas', 'emenda.proposta', PROPOSTA_Z);
+    assert.match(cmd(nada), /perguntar --req REQ-Z-1 --proposta 1 /);
+  });
+});

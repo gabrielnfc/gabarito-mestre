@@ -24,6 +24,8 @@ import * as diario from '../dist/diario.js';
 import { jaParou } from '../dist/pouso.js';
 import { estadoDe, ordenar, TIPOS_DE_TASK } from '../dist/loop.js';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
+import { decidir } from '../scripts/liberar-teto.mjs';
+import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const GATES = join(AQUI, '..');
@@ -737,11 +739,22 @@ rl.on('line', (l) => {
 void ttl;
 `;
 
+// GM-32 T39 (backlog 392): estes testes sobem `claude` (node com nome de claude) e a posse lê o `ps` pelo PATH herdado. Com o shim `ps-ilegivel` no PATH (o CI sem permissão para a tabela) o block
+// é o certo (D6), e não o que estes testes provam: eles montam o PATH sem o shim. Sem o shim no PATH, é o mesmo PATH de antes.
+const SEM_SHIM = (caminho) => String(caminho ?? '').split(':').filter((d) => !/(^|\/)fixtures\/gm27\/ps-ilegivel\/?$/.test(d)).join(':');
+const PATH_REAL = SEM_SHIM(process.env.PATH);
+/** Roda `fn` (que lê o `ps` neste processo) com o PATH sem o shim, e devolve o PATH como estava. */
+const comPathReal = (fn) => {
+  const antes = process.env.PATH;
+  process.env.PATH = PATH_REAL;
+  try { return fn(); } finally { process.env.PATH = antes; }
+};
+
 class Claude {
-  constructor(cen, nome) {
+  constructor(cen, nome, extra = []) {
     const link = join(cen.bin, nome);
     if (!existsSync(link)) symlinkSync(process.execPath, link);
-    this.p = spawn(link, [cen.servidor], { stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH } });
+    this.p = spawn(link, [cen.servidor, ...extra], { stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: PATH_REAL } });
     this.pid = this.p.pid;
     this.pendentes = new Map();
     this.n = 0;
@@ -773,22 +786,22 @@ function cenarioVaga() {
   const cen = { base, estado: join(base, 'estado'), bin: join(base, 'bin'), home: join(base, 'home'), servidor: join(base, 'servidor.mjs'), sessoes: [] };
   for (const d of [cen.estado, cen.bin, cen.home]) mkdirSync(d, { recursive: true });
   writeFileSync(cen.servidor, SERVIDOR);
-  cen.claude = (nome) => new Claude(cen, nome);
+  cen.claude = (nome, extra) => new Claude(cen, nome, extra);
   cen.env = (token) => ({
-    PATH: process.env.PATH, HOME: cen.home, TMPDIR: base, GABARITO_ESTADO_DIR: cen.estado, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+    PATH: PATH_REAL, HOME: cen.home, TMPDIR: base, GABARITO_ESTADO_DIR: cen.estado, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
     ...(token === undefined ? {} : { GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token }),
   });
   cen.reservar = () => {
     const token = randomBytes(24).toString('hex');
     const r = V.mudarReserva('vaga-a', { GABARITO_ESTADO_DIR: cen.estado }, () => ({
       token, nome: 'GM-99 validação', entrega: 'GM-99', em: Date.now(), prazo: Date.now() + 600000, tentativas: 1, ids: [],
-      regente: { sessao: 'regente-1', pid: process.pid, inicio: V.inicioDoProcesso(process.pid), entrega: 'GM-99', repo: cen.base, conta: cen.base },
+      regente: { sessao: 'regente-1', pid: process.pid, inicio: comPathReal(() => V.inicioDoProcesso(process.pid)), entrega: 'GM-99', repo: cen.base, conta: cen.base },
     }));
     assert.equal(r.ok && r.mudou, true);
     return token;
   };
   cen.dona = (token, S) => {
-    const r = V.tomarOuRenovarPosse({ env: cen.env(token), sessao: 'dona1111-aaaa', origem: 'startup', pid: S.pid });
+    const r = comPathReal(() => V.tomarOuRenovarPosse({ env: cen.env(token), sessao: 'dona1111-aaaa', origem: 'startup', pid: S.pid }));
     assert.equal(r.posse, 'minha', JSON.stringify(r));
   };
   cen.limpar = async () => { for (const s of cen.sessoes) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* já saiu */ } } await Promise.all(cen.sessoes.map((s) => s.saiu)); };
@@ -923,3 +936,336 @@ test('vaga-que-nao-carrega-com-token: sem dist/vaga.js na cópia, os 5 hooks dã
     }
   });
 });
+
+// ── GM-32 T39 (REQ-DNO-1): a dona ilegível; o dono confirma pelo /liberar ─────────────────────────────────────────────────────────────────────
+// A dona gravada com `pid` nulo, e a sessão do dono (`S-dono`) não é ela (`S-antiga`). `decidir` é o hook real, com a leitura do `-p` injetada (`sessaoP`); os 3 testes do fim
+// sobem o hook por um processo `claude` de verdade e leem o `ps` de verdade.
+const ANTIGA = { sessao: 'S-antiga', pid: null, inicio: null, config: 'a'.repeat(12) };
+const GRAVADA = { sessao: 'S-antiga', pid: 4242, inicio: 'Mon Jan  1 00:00:00 2024', config: 'a'.repeat(12) };
+const ILEGIVEL = (dono = ANTIGA) => ({
+  implementando: { eventos: [['task.iniciada', { task: 'T1', papel: 'implementador', dono }]], estado: 'pendente', papel: 'implementador' },
+  em_revisao: { eventos: [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor', dono }]], estado: 'concluida', papel: 'revisor' },
+  corrigindo: { eventos: [...IMPL('T1'), REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao', dono }]], estado: 'reprovada', papel: 'correcao' },
+});
+const INTERATIVA = { p: false };
+const liberarComo = (amb, sessaoP, extra = {}) => decidir(JSON.stringify(stdinTui(amb.dir, extra)), amb.dir, { sessaoP });
+const itensDaDona = (amb) => loop(amb.dir, 'fila', 'listar').j.itens.filter((i) => i.tipo === 'dona_ilegivel');
+const semDonoNovo = (amb) => assert.equal(donos(amb).length, 0, 'nenhum task.reaberta do dono');
+const recusado = (r, erro) => {
+  assert.equal(r?.decision, 'block', JSON.stringify(r));
+  assert.match(String(r.reason), new RegExp(erro));
+};
+const estadoDaTaskNoDiario = (amb, task = 'T1') => {
+  const o = ordenar(amb.eventos());
+  return estadoDe(o.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
+};
+
+for (const [estado, c] of Object.entries(ILEGIVEL())) {
+  test(`liberar-ilegivel-volta-ao-destino (P9, T39l): ${estado} com a dona sem processo ⇒ 1 task.reaberta dono, a task vai a ${c.estado} (rodada mantida), o item some da fila e o proxima real despacha ${c.papel}`, async () => {
+    const amb = repo({ semear: c.eventos });
+    const antes = estadoDaTaskNoDiario(amb);
+    assert.equal(antes.estado, estado);
+    assert.equal(itensDaDona(amb).length, 1, 'antes do /liberar o item está na fila');
+    const r = await liberarComo(amb, INTERATIVA);
+    assert.notEqual(r?.decision, 'block', JSON.stringify(r));
+    assert.equal(donos(amb).length, 1);
+    assert.deepEqual(donos(amb)[0].dados, { task: 'T1', origem: 'dono' });
+    assert.equal(donos(amb)[0].sessao, 'S-dono');
+    const depois = estadoDaTaskNoDiario(amb);
+    assert.equal(depois.estado, c.estado);
+    assert.equal(depois.rodada, c.estado === 'pendente' ? 0 : antes.rodada, 'rodada mantida fora de pendente');
+    assert.match(String(r.systemMessage), new RegExp(`volta a ${c.estado}`));
+    assert.match(String(r.systemMessage), /rodada mantida/);
+    assert.equal(itensDaDona(amb).length, 0, 'item-some-depois-de-liberar: o item sai da fila pelo CLI real');
+    const p = loop(amb.dir, 'proxima', '--vivos', '0').j.acao;
+    assert.equal(p.tipo, 'despachar', JSON.stringify(p));
+    assert.deepEqual(p.itens.map((i) => [i.task, i.papel]), [['T1', c.papel]]);
+    assert.deepEqual(amb.eventos().filter((e) => e.tipo === 'loop.parar'), [], 'item-nao-para-o-loop: nada de loop.parar');
+  });
+}
+
+test('resposta-manda-encerrar (T39d): a mensagem diz que a dona não tinha processo legível, cita a sessão antiga e manda encerrá-la e aos agentes dela', async () => {
+  const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+  const r = await liberarComo(amb, INTERATIVA);
+  const m = String(r.systemMessage);
+  assert.match(m, /T1/);
+  assert.match(m, /não tinha processo legível/);
+  assert.match(m, /Encerre a sessão antiga \(S-antiga\)/);
+  assert.match(m, /e os agentes dela/);
+  assert.match(m, /agente atrasado pode gravar por cima/);
+  assert.doesNotMatch(m, /rodada 0\.|do teto de rodadas/);
+});
+
+test('liberar-so-com-pid-nulo (T39a): dona com pid gravado, sem dona e task fora de voo recusam; só o pid nulo libera', async () => {
+  const casos = {
+    'pid gravado': [[['task.iniciada', { task: 'T1', papel: 'implementador', dono: GRAVADA }]], /nao_orfa/],
+    'sem dona': [[['task.iniciada', { task: 'T1', papel: 'implementador' }]], /nao_orfa/],
+    pendente: [[], /nao_esta_no_teto/],
+  };
+  for (const [nome, [eventos, erro]] of Object.entries(casos)) {
+    const amb = repo({ semear: eventos });
+    const antes = amb.bytes();
+    recusado(await liberarComo(amb, INTERATIVA), erro);
+    assert.deepEqual(amb.bytes(), antes, `${nome}: diário intacto`);
+    semDonoNovo(amb);
+  }
+  const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+  assert.notEqual((await liberarComo(amb, INTERATIVA))?.decision, 'block');
+  assert.equal(donos(amb).length, 1);
+});
+
+test('liberar-pela-propria-dona-segue-a-regra-de-antes: a sessão da dona sem a retomada gasta não usa o caso novo (nao_orfa)', async () => {
+  const amb = repo({ semear: ILEGIVEL({ ...ANTIGA, sessao: 'S-dono' }).implementando.eventos });
+  const antes = amb.bytes();
+  recusado(await liberarComo(amb, INTERATIVA), 'nao_orfa');
+  assert.deepEqual(amb.bytes(), antes);
+});
+
+test('liberar-recusa-pid-gravado (T39b, 2 casos): a dona com pid gravado e processo vivo recusa dono_vivo; com o ps que não se lê, dona_ilegivel; as duas citam a sessão dela para o --resume', async () => {
+  await casoVaga(async (cen) => {
+    const S = cen.claude('claude-antiga');
+    const inicio = comPathReal(() => V.inicioDoProcesso(S.pid));
+    assert.match(String(inicio), /^[A-Z][a-z]{2} /, 'a fixture leu o início do processo vivo');
+    const viva = { sessao: 'S-antiga', pid: S.pid, inicio, config: 'a'.repeat(12) };
+    const orfa = (dono) => [['task.iniciada', { task: 'T1', papel: 'implementador', dono }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono }]];
+    // 1: viva e legível
+    {
+      const amb = repo({ semear: orfa(viva) });
+      const antes = amb.bytes();
+      const PATH = process.env.PATH;
+      process.env.PATH = PATH_REAL;
+      let r;
+      try { r = await liberarComo(amb, INTERATIVA); } finally { process.env.PATH = PATH; }
+      recusado(r, 'dono_vivo');
+      assert.match(String(r.reason), /claude --resume S-antiga/);
+      assert.deepEqual(amb.bytes(), antes);
+      semDonoNovo(amb);
+    }
+    // 2: o processo gravado, mas o ps não se lê agora: conta como viva, e liberar recusa (nunca passa por ilegível)
+    {
+      const amb = repo({ semear: orfa(viva) });
+      const antes = amb.bytes();
+      const PATH = process.env.PATH;
+      process.env.PATH = `${join(GATES, 'test', 'fixtures', 'gm27', 'ps-ilegivel')}:${PATH_REAL}`;
+      let r;
+      try { r = await liberarComo(amb, INTERATIVA); } finally { process.env.PATH = PATH; }
+      recusado(r, 'dona_ilegivel');
+      assert.match(String(r.reason), /claude --resume S-antiga/);
+      assert.deepEqual(amb.bytes(), antes);
+      semDonoNovo(amb);
+    }
+  });
+});
+
+test('liberar-subagent-recusado: agent_id presente recusa o caso da dona ilegível, e nada é gravado', async () => {
+  const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+  const antes = amb.bytes();
+  recusado(await liberarComo(amb, INTERATIVA, { agent_id: 'sub-1' }), 'subagent');
+  assert.deepEqual(amb.bytes(), antes);
+  semDonoNovo(amb);
+});
+
+test('liberar-ilegivel-recusa-p (T39j): sessão `-p` recusa sessao_p, manda digitar num terminal e não grava; o teto e a órfã seguem como hoje', async () => {
+  const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+  const antes = amb.bytes();
+  const r = await liberarComo(amb, { p: true });
+  recusado(r, 'sessao_p');
+  assert.match(String(r.reason), /terminal/);
+  assert.deepEqual(amb.bytes(), antes);
+  semDonoNovo(amb);
+});
+
+test('liberar-ilegivel-sem-leitura-recusa (T39k): sem o resultado do hook, com erro, malformado, que lança ou que devolve nada: sessao_nao_lida e 0 bytes', async () => {
+  const leituras = {
+    ausente: undefined,
+    nula: null,
+    erro: { erro: 'não consegui ler o argumento do processo claude' },
+    vazia: {},
+    'p texto': { p: 'false' },
+    'p indefinido': { p: undefined },
+    'p nulo': { p: null },
+    texto: 'false',
+    'thunk que lança': () => { throw new Error('ps estourou'); },
+    'thunk sem nada': () => undefined,
+    'thunk com erro': () => ({ erro: 'ps falhou' }),
+  };
+  for (const [nome, leitura] of Object.entries(leituras)) {
+    const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+    const antes = amb.bytes();
+    const r = await liberarComo(amb, leitura);
+    recusado(r, 'sessao_nao_lida');
+    assert.match(String(r.reason), /terminal/, nome);
+    assert.deepEqual(amb.bytes(), antes, `${nome}: diário intacto`);
+  }
+  // o thunk que dá `{p:false}` (o hook com a leitura feita) libera
+  const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+  assert.notEqual((await liberarComo(amb, () => INTERATIVA))?.decision, 'block');
+  assert.equal(donos(amb).length, 1);
+});
+
+test('liberar-do-teto-em-p-igual: o teto e a órfã com a retomada gasta liberam como antes, com `-p`, sem a leitura e com erro', async () => {
+  for (const leitura of [{ p: true }, undefined, { erro: 'x' }]) {
+    const teto = repo({ semear: ATE_O_TETO('T1') });
+    const r = await liberarComo(teto, leitura);
+    assert.notEqual(r?.decision, 'block', JSON.stringify(r));
+    assert.equal(donos(teto).length, 1, 'teto');
+    assert.match(String(r.systemMessage), /do teto de rodadas/);
+    const orfa = repo({ semear: ORFA.implementando.eventos });
+    const o = await liberarComo(orfa, leitura);
+    assert.notEqual(o?.decision, 'block', JSON.stringify(o));
+    assert.equal(donos(orfa).length, 1, 'órfã');
+    assert.match(String(o.systemMessage), /Se ainda há agente desta task vivo, pare-o/);
+  }
+});
+
+test('liberar-orfa-com-dona-sem-processo: a órfã cuja dona não tem processo usa o caso do dono (confirmação e `-p` valem), e não o da órfã', async () => {
+  const eventos = [['task.iniciada', { task: 'T1', papel: 'implementador', dono: ANTIGA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: ANTIGA }]];
+  const amb = repo({ semear: eventos });
+  const antes = amb.bytes();
+  recusado(await liberarComo(amb, { p: true }), 'sessao_p');
+  recusado(await liberarComo(amb, undefined), 'sessao_nao_lida');
+  assert.deepEqual(amb.bytes(), antes);
+  const r = await liberarComo(amb, INTERATIVA);
+  assert.notEqual(r?.decision, 'block', JSON.stringify(r));
+  assert.match(String(r.systemMessage), /Encerre a sessão antiga/);
+  assert.equal(estadoDaTaskNoDiario(amb).estado, 'pendente');
+});
+
+test('liberar-ilegivel-rele-antes-de-gravar: a dona mudou entre a leitura e a gravação ⇒ dona_mudou e nada é gravado por cima (3 jeitos: assumiu com processo gravado, assumiu sem processo em outra sessão do diário, a mesma dona recomeçou)', async () => {
+  const jeitos = {
+    'assumiu com processo gravado (a dona deixa de ser ilegível)': (amb) => amb.semear([['task.assumida', { task: 'T1', dono: GRAVADA, prova: 'processo_morto' }]], 'S-nova'),
+    'assumiu sem processo, em outra sessão do diário (mesmo seq, outra sessao)': (amb) => amb.semear([['task.assumida', { task: 'T1', dono: { ...ANTIGA, sessao: 'S-outra' }, prova: 'processo_morto' }]], 'S-nova'),
+    'a dona recomeçou o voo na mesma sessão do diário (outro seq)': (amb) => amb.semear([['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: ANTIGA }]]),
+  };
+  for (const [nome, muda] of Object.entries(jeitos)) {
+    const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+    const r = await liberarComo(amb, () => { muda(amb); return INTERATIVA; });
+    recusado(r, 'dona_mudou');
+    assert.equal(donos(amb).length, 0, `${nome}: nada do dono gravado por cima`);
+  }
+});
+
+test('liberar-ilegivel-diario-ruim: diário ilegível ou que não ordena recusa e não grava; sem diário sem item', async () => {
+  const torto = repo({ semear: ILEGIVEL().implementando.eventos });
+  const arq = join(torto.entregas, readdirSync(torto.entregas).find((n) => n.startsWith('events.')));
+  writeFileSync(arq, `${readFileSync(arq, 'utf8')}isto não é json\n`);
+  const antes = torto.bytes();
+  recusado(await liberarComo(torto, INTERATIVA), 'diario_ilegivel');
+  assert.deepEqual(torto.bytes(), antes);
+  const adiante = repo();
+  adiante.semear(ILEGIVEL().implementando.eventos, 'loop', () => Date.parse('2099-01-01T00:00:00Z'));
+  const bytes = adiante.bytes();
+  recusado(await liberarComo(adiante, INTERATIVA), 'relogio_do_diario');
+  assert.deepEqual(adiante.bytes(), bytes);
+  semDonoNovo(adiante);
+});
+
+test('liberar-com-vaga-recusa (T39m): a ordem com --vaga (ou qualquer coisa depois da task) não confirma pelo dono; o hook aceita só <task>', async () => {
+  for (const args of ['T1 --vaga', 'T1 --vaga reg-1', 'T1  --vaga', 'T1\t--vaga x', 'T1 T2', 'T1;', '--vaga T1', 'T1 --origem dono']) {
+    const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+    const antes = amb.bytes();
+    recusado(await liberarComo(amb, INTERATIVA, { command_args: args }), 'não é um id de task');
+    assert.deepEqual(amb.bytes(), antes, JSON.stringify(args));
+  }
+});
+
+test('cli-nao-confirma-pelo-dono (T39c): varre o ESPEC; nenhum comando com --origem aceita `dono`, na task com dona ilegível, e nada é gravado', () => {
+  const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+  const antes = amb.bytes();
+  const h = 'e'.repeat(64);
+  const comOrigem = Object.entries(ESPEC_DO_CLI).filter(([, e]) => e.flags.includes('origem')).map(([nome]) => nome).sort();
+  assert.deepEqual(comOrigem, ['adiar', 'cortar', 'emenda', 'liberar', 'reabrir'], 'comando novo com --origem entra aqui antes de entrar no CLI');
+  const pedido = {
+    reabrir: ['reabrir', 'T1', '--origem', 'dono'],
+    adiar: ['adiar', 'T1', '--motivo', 'x', '--origem', 'dono', '--fonte', 'f'],
+    cortar: ['cortar', 'T1', '--motivo', 'x', '--origem', 'dono', '--fonte', 'f'],
+    liberar: ['liberar', 'T1', '--origem', 'dono', '--hash', h],
+    emenda: ['emenda', 'propor', '--origem', 'dono', '--diff', 'd', '--fato', 'f', '--alternativa', 'a', '--evidencia', 'e', '--causa', 'tecnica', '--task', 'T1'],
+  };
+  for (const nome of comOrigem) {
+    const r = loop(amb.dir, ...pedido[nome]);
+    assert.equal(r.rc, 2, `${nome} --origem dono é uso (rc 2): ${r.out}`);
+    assert.equal(r.j?.ok, false, nome);
+    assert.equal(r.j?.erro, 'uso', nome);
+    assert.deepEqual(amb.bytes(), antes, `${nome}: nada gravado`);
+  }
+  // o `liberar` da Sombra não solta a dona: a task em voo não está no teto, e a dona não é dela
+  const s = loop(amb.dir, 'liberar', 'T1', '--origem', 'sombra', '--hash', h);
+  assert.equal(s.j?.ok, false, s.out);
+  assert.deepEqual(amb.bytes(), antes);
+  semDonoNovo(amb);
+});
+
+// Os 3 testes pelo processo de verdade: o hook roda como filho de um `claude` (node com nome de claude) e lê o `ps` de verdade. Ambiente sem CLAUDE_CODE_SESSION_ID nem CLAUDE_PID
+// (a fixture não os define): a leitura vem da cadeia de processos, nunca de uma variável.
+test('hook-real-sessao-interativa-libera: filho de um claude sem -p ⇒ a leitura do ps diz interativa e o liberar grava', async () => {
+  await casoVaga(async (cen) => {
+    const S = cen.claude('claude-interativa');
+    const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+    const j = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], amb);
+    assert.notEqual(j?.decision, 'block', JSON.stringify(j));
+    assert.match(String(j.systemMessage), /Encerre a sessão antiga/);
+    assert.equal(donos(amb).length, 1);
+  });
+});
+
+test('hook-real-sessao-p-recusa: filho de um claude com -p ⇒ sessao_p e nada gravado', async () => {
+  await casoVaga(async (cen) => {
+    const S = cen.claude('claude-print', ['-p']);
+    const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+    const antes = amb.bytes();
+    const j = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], amb);
+    recusado(j, 'sessao_p');
+    assert.deepEqual(amb.bytes(), antes);
+  });
+});
+
+test('hook-real-ps-ilegivel-recusa: o ps que não se lê ⇒ sessao_nao_lida e nada gravado (o teto, no mesmo ambiente, libera)', async () => {
+  await casoVaga(async (cen) => {
+    const S = cen.claude('claude-sem-ps');
+    const shim = join(GATES, 'test', 'fixtures', 'gm27', 'ps-ilegivel');
+    const original = cen.env;
+    cen.env = (token) => ({ ...original(token), PATH: `${shim}:${PATH_REAL}` });
+    try {
+      const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+      const antes = amb.bytes();
+      const j = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], amb);
+      recusado(j, 'sessao_nao_lida');
+      assert.deepEqual(amb.bytes(), antes);
+      const teto = repo({ semear: ATE_O_TETO('T1') });
+      const k = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], teto);
+      assert.notEqual(k?.decision, 'block', JSON.stringify(k));
+      assert.equal(donos(teto).length, 1);
+    } finally { cen.env = original; }
+  });
+});
+
+// A leitura do `-p` que não existe ou que lança: o hook real (cópia de scripts, lib e dist, com o `lib/sessao-p.mjs` trocado) numa sessão interativa. O módulo que falta, o módulo que lança
+// ao carregar e o módulo que carrega mas cuja função lança são 3 casos diferentes; nos 3 a dona sem processo legível NÃO se confirma (sessao_nao_lida, 0 bytes) e o teto, que não lê o `-p`, libera.
+const SESSAO_P_QUEBRADA = {
+  ausente: (arq) => rmSync(arq),
+  'lanca-ao-carregar': (arq) => writeFileSync(arq, "throw new Error('quebrado ao carregar');\nexport function sessaoComP() { return { p: false }; }\n"),
+  'funcao-lanca': (arq) => writeFileSync(arq, "export function sessaoComP() { throw new Error('quebrada ao chamar'); }\n"),
+};
+for (const [caso, quebrar] of Object.entries(SESSAO_P_QUEBRADA)) {
+  test(`hook-real-sessao-p-quebrada-recusa (${caso}): lib/sessao-p.mjs ${caso} ⇒ sessao_nao_lida, nada gravado, e o teto no mesmo ambiente libera`, async () => {
+    await casoVaga(async (cen) => {
+      const S = cen.claude('claude-interativa');
+      const scripts = join(cen.base, 'copia', 'scripts');
+      cpSync(join(GATES, 'scripts'), scripts, { recursive: true });
+      cpSync(join(GATES, 'lib'), join(cen.base, 'copia', 'lib'), { recursive: true });
+      cpSync(join(GATES, 'dist'), join(cen.base, 'copia', 'dist'), { recursive: true });
+      quebrar(join(cen.base, 'copia', 'lib', 'sessao-p.mjs'));
+      const amb = repo({ semear: ILEGIVEL().implementando.eventos });
+      const antes = amb.bytes();
+      const j = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], amb, { scripts });
+      recusado(j, 'sessao_nao_lida');
+      assert.deepEqual(amb.bytes(), antes);
+      semDonoNovo(amb);
+      const teto = repo({ semear: ATE_O_TETO('T1') });
+      const k = await rodarHook(S, cen, undefined, ['liberar-teto', 'liberar', 'T1'], teto, { scripts });
+      assert.notEqual(k?.decision, 'block', JSON.stringify(k));
+      assert.equal(donos(teto).length, 1);
+    });
+  });
+}

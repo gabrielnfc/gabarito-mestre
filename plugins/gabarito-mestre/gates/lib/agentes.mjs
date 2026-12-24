@@ -7,6 +7,9 @@
 
 export const PRAZO_AGENTES_MS = 2000;
 
+/** O stderr que `rodarProcesso` monta quando o spawn falha por falta do executável: a mensagem do `error`, inteira e só ela. */
+const SPAWN_ENOENT_RE = /^spawn \S+ ENOENT$/;
+
 const ehObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 /** A entrada serve se é objeto e o `pid`, quando vem, é inteiro positivo: `pid: "123"` não é lido como parada. */
@@ -25,12 +28,13 @@ function normalizar(e) {
 }
 
 /**
- * Lê as sessões de UMA conta. `ok: false` (com `motivo`) se o comando saiu com erro, estourou o prazo, a saída não é uma lista, ou a lista não vazia não tem nenhuma entrada legível.
+ * Lê as sessões de UMA conta. `ok: false` (com `motivo`: `ausente` se o `claude` não está no PATH, `rc` se saiu com erro ou estourou o prazo, `forma`, `entradas`) se o comando saiu com erro, estourou o prazo, a saída não é uma lista, ou a lista não vazia não tem nenhuma entrada legível.
  * `descartadas` conta as entradas que não se leem (não é objeto, ou `pid` fora da forma): quem decide por "nenhuma sessão" olha o número.
  */
 export async function lerConta({ rodar, conta, cwd, env, prazoMs = PRAZO_AGENTES_MS }) {
   const r = await rodar('claude', ['agents', '--json', '--all'], { cwd, env, timeoutMs: prazoMs });
-  if (r.rc !== 0) return { conta, ok: false, motivo: 'rc', sessoes: [] };
+  // `rodarProcesso` devolve rc -1 tanto no prazo vencido (SIGKILL) quanto no `error` do spawn: só o stderr do spawn (`spawn claude ENOENT`, sozinho) diz que o `claude` não está no PATH
+  if (r.rc !== 0) return { conta, ok: false, motivo: r.rc === -1 && SPAWN_ENOENT_RE.test(String(r.stderr ?? '')) ? 'ausente' : 'rc', sessoes: [] };
   let lista;
   try { lista = JSON.parse(r.stdout); } catch { lista = null; }
   if (!Array.isArray(lista)) return { conta, ok: false, motivo: 'forma', sessoes: [] };

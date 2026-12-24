@@ -1,0 +1,170 @@
+[
+ {
+  "nome": "T20a_recibo_aceita_2_acoes_na_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "textoLinhaNovo(recibo, 'proxima', RECIBO_PROXIMA_MAX), ",
+  "para": "exigirTexto(recibo, 'proxima'), ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern recibo-forma-fechada test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20b_recibo_aceita_sem_relatorio",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "textoLinhaNovo(recibo, 'relatorio', 200), listaDeLinhas",
+  "para": "campo(recibo, 'relatorio') === undefined ? null : textoLinhaNovo(recibo, 'relatorio', 200), listaDeLinhas",
+  "teste": "node --experimental-strip-types --test --test-name-pattern recibo-forma-fechada test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20c_teto_vira_1201",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "return total > RECIBO_TETO &&",
+  "para": "return total > RECIBO_TETO + 1 &&",
+  "teste": "node --experimental-strip-types --test --test-name-pattern recibo-teto-1200 test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20d_acima_do_teto_passa_sem_achado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "(bloqueia as unknown[]).length === 0 ?",
+  "para": "false ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern recibo-teto-1200 test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20e_pergunta_dono_aceita_categoria_e_hash",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "tem('categoria') === tem('pergunta_hash')",
+  "para": "!tem('categoria') && !tem('pergunta_hash')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm32-recusa test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20f_pergunta_dono_categoria_livre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "tem('categoria') ? exigirEnum(o, 'categoria', CATEGORIAS)",
+  "para": "tem('categoria') ? exigirTexto(o, 'categoria')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm32-recusa test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20g_sessao_limpa_aceita_qualquer_via",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "exigirEnum(o, 'via', ['mod'])",
+  "para": "exigirTexto(o, 'via')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm32-recusa test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20h_recibo_gravado_papel_livre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "taskDoItem(o), exigirEnum(o, 'papel', PAPEIS)",
+  "para": "taskDoItem(o), exigirTexto(o, 'papel')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm32-recusa test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20i_achado_aceita_minor",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "NIVEIS_ACHADO: readonly string[] = ['BLOCKER', 'MAJOR']",
+  "para": "NIVEIS_ACHADO: readonly string[] = ['BLOCKER', 'MAJOR', 'MINOR']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern recibo-forma-fechada test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20j_lista_formas_sem_sessao_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa',\n] as const",
+  "para": "'pergunta.dono', 'recibo.gravado', 'aviso.sessao',\n] as const",
+  "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm32-aceita test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20k_lista_formas_sem_pergunta_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+  "de": "'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa',\n] as const",
+  "para": "'recibo.gravado', 'aviso.sessao', 'sessao.limpa',\n] as const",
+  "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm32-aceita test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20l_uniao_sem_sessao_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/tipos.ts",
+  "de": "  | 'aviso.sessao'\n  | 'sessao.limpa';",
+  "para": "  | 'aviso.sessao';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern tipos-evento-cobre-a-uniao test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20m_uniao_sem_recibo_gravado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/tipos.ts",
+  "de": "  | 'recibo.gravado'\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern tipos-evento-cobre-a-uniao test/formas.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20n_origem_recibo_gravado_fora_da_tabela",
+  "arquivo": "plugins/gabarito-mestre/gates/src/origem.ts",
+  "de": "'pergunta.dono', 'recibo.gravado',\n]);",
+  "para": "'pergunta.dono',\n]);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern origem-gm32 test/origem.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20o_origem_pergunta_dono_fora_da_tabela",
+  "arquivo": "plugins/gabarito-mestre/gates/src/origem.ts",
+  "de": "'pergunta.dono', 'recibo.gravado',\n]);",
+  "para": "'recibo.gravado',\n]);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern origem-gm32 test/origem.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20p_origem_aviso_sessao_fora_da_tabela",
+  "arquivo": "plugins/gabarito-mestre/gates/src/origem.ts",
+  "de": "'aviso.sessao', 'sessao.limpa',\n]);",
+  "para": "'sessao.limpa',\n]);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern origem-gm32 test/origem.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20q_origem_sessao_limpa_fora_da_tabela",
+  "arquivo": "plugins/gabarito-mestre/gates/src/origem.ts",
+  "de": "'aviso.sessao', 'sessao.limpa',\n]);",
+  "para": "'aviso.sessao',\n]);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern origem-gm32 test/origem.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20r_pouso_sessao_limpa_vira_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'aviso.sessao', 'sessao.limpa'];",
+  "para": "'aviso.sessao'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern nenhum-tipo-da-2-8-1 test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20s_pouso_pergunta_dono_vira_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa'];",
+  "para": "'recibo.gravado', 'aviso.sessao', 'sessao.limpa'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern nenhum-tipo-da-2-8-1 test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20t_pouso_recibo_gravado_vira_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa'];",
+  "para": "'pergunta.dono', 'aviso.sessao', 'sessao.limpa'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern nenhum-tipo-da-2-8-1 test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T20u_pouso_aviso_sessao_vira_progresso",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa'];",
+  "para": "'pergunta.dono', 'recibo.gravado', 'sessao.limpa'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern nenhum-tipo-da-2-8-1 test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

@@ -80,13 +80,13 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
+import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
 import { PADROES } from '../lib/git.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
 import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
-import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
-import { comFila } from '../dist/fila.js';
+import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
+import { comFila, donaIlegivelDa, operacaoAberta, reancorarEmendas } from '../dist/fila.js';
 import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
@@ -109,6 +109,7 @@ import * as loopAprendizado from './loop-aprendizado.mjs';
 import * as loopFila from './loop-fila.mjs';
 import * as loopDono from './loop-dono.mjs';
 import * as loopEspera from './loop-espera.mjs';
+import * as loopIntegrar from './loop-integrar.mjs';
 import * as loopMutacoes from './loop-mutacoes.mjs';
 import { refs as comandoRefs, avisoSemOriginHead, comandoRefsPreparar, MOTIVO_SEM_ORIGIN_HEAD } from './loop-refs.mjs';
 import * as loopRecurso from './loop-recurso.mjs';
@@ -762,6 +763,20 @@ export function registrarFalha(c, comando, task, e) {
   } catch { /* o erro original segue */ }
 }
 
+/**
+ * GM-32 T43 (backlog 384): a operação que falhou e deu certo na repetição sai da fila. `abrir` e `fechar` não gravam evento de task, então o sucesso grava `fila.resolvida` do item aberto pela
+ * falha (`verbo` e `task`); com `motivoInicial`, só o item cuja última falha começa por ele (o `fechar` só termina o `integrar` que falhou em `fechar_falhou`). Nunca troca o resultado da operação:
+ * diário que não lê ou não grava, e entrega publicada, ficam como estavam.
+ */
+function resolverOperacao(c, plano, verbo, task, resultado, motivoInicial) {
+  try {
+    if (entregaPublicada(c.raiz, c.entrega, c.sessao === 'loop' ? SESSAO_QUALQUER : c.sessao)) return;
+    const aberta = operacaoAberta(lerDiarioEstrito(c.dirEntrega), verbo, task);
+    if (aberta === null || (motivoInicial !== undefined && !aberta.motivo.startsWith(motivoInicial))) return;
+    gravar(c, plano, 'fila.resolvida', { item: aberta.id, resultado });
+  } catch { /* o resultado da operação segue */ }
+}
+
 // ─────────────────────────────────────────────────────────────── worktrees
 
 const caminhoWt = (c, task) => join(c.raiz, '.harness', 'worktrees', task);
@@ -1086,13 +1101,18 @@ function fechar(c, task) {
  * último `task.concluida` no `iniciar revisor`). Fora do escopo (ex.: legado em `.harness/`, não rastreado) lê da árvore principal, como sempre.
  * `sha` ausente ⇒ árvore principal (nada foi concluído para ler).
  */
-function carregarMutacoes(c, plano, eventos, t, sha, wt) {
-  if (t.mutacoes === undefined) return undefined;
+function posicaoDasMutacoes(c, plano, eventos, t, wt) {
   const arq = resolve(c.raiz, t.mutacoes);
   const rel = relative(c.raiz, arq);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Falha('mutacoes_invalidas', `mutacoes "${t.mutacoes}" aponta para fora da raiz do repositório`);
   const norm = normalizarCaminho(rel);
   const noEscopo = norm !== null && dentroDoEscopo(escopo(wt ?? c.raiz, escopoDaTask(plano, projetarEmendas(eventos), t.id)), norm);
+  return { arq, norm, noEscopo };
+}
+
+function carregarMutacoes(c, plano, eventos, t, sha, wt) {
+  if (t.mutacoes === undefined) return undefined;
+  const { arq, norm, noEscopo } = posicaoDasMutacoes(c, plano, eventos, t, wt);
   let lista;
   try {
     if (noEscopo && typeof sha === 'string') {
@@ -1255,10 +1275,38 @@ async function integrar(c, plano, task, opcoes = {}) {
     throw new Falha('ancestral_indeterminado', `git merge-base --is-ancestor ${revisado.slice(0, 12)} ${base} saiu com ${naBase === null ? 'sinal ou erro' : `código ${naBase}`}: não sei se o commit aprovado já está na base; nada foi feito`, nada);
   }
   const mutacoes = carregarMutacoes(c, plano, eventos, t, revisado, wt);
+  const escEfetivo = escopo(wt, escopoDaTask(plano, projetarEmendas(eventos), task));
+  if (mutacoes !== undefined) {
+    // GM-32 T14 (REQ-GAT-1, REQ-GAT-4): antes de qualquer rebase e do gate, com o commit revisado: banco sem restauro que nasceu com a task e arquivo de mutações que divergiu da base.
+    let cfgDoCommit;
+    try { cfgDoCommit = JSON.parse(git(wt, 'show', `${revisado}:harness.config.json`)); } catch { cfgDoCommit = undefined; /* o gate reprova a config ilegível com a causa */ }
+    loopIntegrar.conferirBanco({ raiz: c.raiz, t, dentro: (a) => dentroDoEscopo(escEfetivo, a), cfg: cfgDoCommit, lista: mutacoes, Falha });
+    const { norm, noEscopo } = posicaoDasMutacoes(c, plano, eventos, t, wt);
+    loopIntegrar.conferirDivergencia({ git, wt, entrega: c.entrega, task, base, revisado, norm, noEscopo, Falha });
+  }
+  // GM-32 T14 (REQ-GAT-3): base ancestral da task ⇒ sem rebase; sem ser, e com merge na task ⇒ `--rebase-merges`; o resto, como antes.
+  const ancestralDaBase = ehAncestral(c.raiz, `refs/heads/${base}`, revisado);
+  if (ancestralDaBase !== 0 && ancestralDaBase !== 1) {
+    throw new Falha('ancestral_indeterminado', `git merge-base --is-ancestor ${base} ${revisado.slice(0, 12)} saiu com ${ancestralDaBase === null ? 'sinal ou erro' : `código ${ancestralDaBase}`}: não sei se a base já está na task; nada foi feito`, nada);
+  }
+  const comMerge = loopIntegrar.temMerge(git, wt, base, revisado);
+  const estrategia = loopIntegrar.estrategiaDeRebase({ ancestral: ancestralDaBase === 0, merge: comMerge });
+  let linhaPrincipal;
+  let relatoMerges = [];
+  if (comMerge) {
+    const nomeDaLinha = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base;
+    linhaPrincipal = loopIntegrar.lerLinhaPrincipal({ git, raiz: c.raiz, nome: nomeDaLinha, Falha }).ref;
+    const merges = loopIntegrar.conferirMerges({ git, ambienteGit, wt, base, revisado, linha: linhaPrincipal, escopoEfetivo: escEfetivo, Falha });
+    loopIntegrar.recusarMergeForaDoEscopo(merges, Falha);
+    // O rebase refaz todo merge de base..revisado, também os da própria linha principal: a guarda confere esses (só ela; o escopo segue com os da task).
+    const reescritos = estrategia === 'rebase-merges' ? loopIntegrar.conferirMerges({ git, ambienteGit, wt, base, revisado, linha: null, escopoEfetivo: escEfetivo, Falha }) : merges;
+    loopIntegrar.recusarMergeAMaoSemBase({ merges: reescritos, estrategia, entrega: c.entrega, task, base, Falha });
+    relatoMerges = loopIntegrar.relatoDosMerges(merges).map((l) => `aviso: ${l}`);
+  }
   let alvo;
   try {
     try {
-      git(wt, 'rebase', `refs/heads/${base}`);
+      if (estrategia !== 'nenhum') git(wt, 'rebase', ...(estrategia === 'rebase-merges' ? ['--rebase-merges'] : []), `refs/heads/${base}`);
     } catch (e) {
       const gitDir = (n) => resolve(wt, git(wt, 'rev-parse', '--git-path', n));
       const emCurso = ['rebase-merge', 'rebase-apply'].some((n) => existsSync(gitDir(n)));
@@ -1280,14 +1328,14 @@ async function integrar(c, plano, task, opcoes = {}) {
     process.env.TMPDIR = tmp;
     let r;
     try {
-      r = await (opcoes.avaliar ?? avaliar)({ wt, base: `refs/heads/${base}`, card: c.entrega, files: escopo(wt, escopoDaTask(plano, projetarEmendas(eventos), task)), mutacoes, suites: suitesDaTask(wt, t) });
+      r = await (opcoes.avaliar ?? avaliar)({ wt, base: `refs/heads/${base}`, card: c.entrega, files: escEfetivo, mutacoes, suites: suitesDaTask(wt, t), recursos: t.recursos, linhaPrincipal });
     } catch (e) {
       throw new Falha('gate_erro', `o gate falhou ao rodar: ${e.message}; sem merge nem evento`, nada);
     } finally {
       // `fechar` recalcula o nome a partir de `tmpdir()`: com o TMPDIR do gate ainda no ambiente, o nome sairia dentro do próprio.
       if (tmpAntes === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = tmpAntes;
     }
-    relatoVerde = r.relato.filter((l) => /^(desvio|aviso): /.test(l));
+    relatoVerde = [...relatoMerges, ...r.relato.filter((l) => /^(desvio|aviso): /.test(l))];
     if (r.reprova > 0) {
       throw new Falha('gate_reprovado', `gate reprovado (${r.reprova}); sem merge nem evento`, { ...nada, relato: r.relato });
     }
@@ -1883,7 +1931,14 @@ function proxima(c, plano, flags) {
  * (item, suspensão e turno), sem anotar nada (quem anota é o `proxima`).
  */
 export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {
-  return loopFila.filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto: (task) => hashDaLiberacao(plano, eventos, task, c.raiz) });
+  const fila = loopFila.filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto: (task) => hashDaLiberacao(plano, eventos, task, c.raiz) });
+  return { ...fila, itens: reancorarEmendas(fila.itens, eventos, (req) => reqForaDaSpec(c, plano, req)) };
+}
+
+/** #124: o REQ não tem parágrafo na spec do plano (a regra da Sombra, `trechoDoReq`). Só com a spec legível: sem ela, ou com ela fora da raiz, o comando fica como estava. */
+function reqForaDaSpec(c, plano, req) {
+  const r = lerSpec(c.raiz, plano);
+  return r.ok && trechoDoReq(r.bytes.toString('utf8'), req) === null;
 }
 
 /** O item de teto leva a oferta da liberação e, quando ela exige abordagem nova, o comando de liberar ganha a flag; os outros itens passam como vieram. */
@@ -2619,9 +2674,19 @@ async function executar(argv, cwd) {
       // GM-27 T33: o `pousar` ignora a task em voo de outra dona viva (e a sem dona), como o núcleo no limite de contexto: só `minha`, `minha_de_antes` e `morta` o seguram
       const seguramOPouso = (eventos, tasks) => loopDono.seguramOPouso({ plano, eventos, sessao: c.sessaoDoContexto, env: process.env, tasks });
       return loopAprendizado[cmd]({ c, plano, gravar, lerDiarioEstrito, Falha, git, shaDaSpec: shaDoCheckout, pronto: aprendizadoPronto, conversaSuja, seguramOPouso }, pos, flags);
-    case 'abrir':
-      try { return abrir(c, plano, task); } catch (e) { registrarFalha(c, 'abrir', task, e); throw e; }
-    case 'fechar': tarefa(plano, task); return fechar(c, task);
+    case 'abrir': {
+      let aberto;
+      try { aberto = abrir(c, plano, task); } catch (e) { registrarFalha(c, 'abrir', task, e); throw e; }
+      resolverOperacao(c, plano, 'abrir', task, `abrir ${task} deu certo na repetição`);
+      return aberto;
+    }
+    case 'fechar': {
+      tarefa(plano, task);
+      const fechado = fechar(c, task);
+      // o `integrar` que merge-ou e falhou só em `fechar` termina aqui: o item que mandava repetir sai
+      resolverOperacao(c, plano, 'integrar', task, `fechar ${task} terminou o integrar que falhou em fechar_falhou`, 'fechar_falhou');
+      return fechado;
+    }
     case 'integrar':
       try { return await integrar(c, plano, task); } catch (e) { registrarFalha(c, 'integrar', task, e); throw e; }
     case 'iniciar': {
@@ -2640,6 +2705,8 @@ async function executar(argv, cwd) {
       const sha = forma.papel === 'revisor' ? ultimoDaTask(c, task, (e) => e.tipo === 'task.concluida')?.dados?.sha : undefined;
       // GM-23 T7 (REQ-MUT-1, N5): o revisor recebe as mutações já conferidas, com a mesma regra do `integrar` (no escopo ⇒ do sha; fora ⇒ árvore principal).
       if (forma.papel === 'revisor') carregarMutacoes(c, plano, lerDiarioEstrito(c.dirEntrega), tarefa(plano, task), sha, worktreeViva(c, task));
+      // GM-32 T14: o revisor vê o que entrou por comando (último `mutacoes.gravadas`, T15) e o que o autor do merge decidiu à mão, mesmo com o arquivo fora do diff.
+      const doRevisor = forma.papel === 'revisor' ? paraORevisor(c, plano, task, sha) : { aviso: [] };
       const dados = { task, papel: forma.papel, ...(modelo !== undefined ? { modelo } : {}), ...(sha !== undefined ? { sha } : {}), ...(forma.executor !== undefined ? { executor: forma.executor, motivo: forma.motivo } : {}), dono: loopDono.donoDaSessao(c.sessaoDoContexto) };
       // GM-20 DT12: 1 por vez, por entrega. A regra é `coberturaDoOrquestrador` (a do painel), lida sobre o diário que o `gravar` acabou de ler.
       const umPorVez = (_candidato, lidos) => {
@@ -2652,8 +2719,8 @@ async function executar(argv, cwd) {
       // o ponto de aviso é de outro módulo: se lançar, o texto original (pode citar caminho de clone ou de conta) fica fora; entra 1 aviso fixo e o iniciar segue
       let doPonto;
       try { doPonto = loopDono.avisosDoIniciar(c, task, forma.papel); } catch { doPonto = ['aviso do iniciar indisponível: erro inesperado no ponto de aviso (o texto original fica fora da saída)']; }
-      const avisos = [...avisoPouso, ...aviso, ...doPonto];
-      return { evento: gravar(c, plano, 'task.iniciada', dados, umPorVez), ...(avisos.length > 0 ? { aviso: avisos } : {}) };
+      const avisos = [...avisoPouso, ...aviso, ...doPonto, ...doRevisor.aviso];
+      return { evento: gravar(c, plano, 'task.iniciada', dados, umPorVez), ...(doRevisor.mutacoes !== undefined ? { mutacoes: doRevisor.mutacoes } : {}), ...(doRevisor.merges !== undefined ? { merges: doRevisor.merges } : {}), ...(avisos.length > 0 ? { aviso: avisos } : {}) };
     }
     case 'concluir': {
       tarefa(plano, task);
@@ -2723,6 +2790,32 @@ function ultimoDaTask(c, task, filtro) {
   return (ord.ok ? ord.eventos : []).filter((e) => e.dados?.task === task && filtro(e)).at(-1);
 }
 
+/**
+ * GM-32 T14: o que o `iniciar <task> revisor` mostra além do evento. `mutacoes`: {total, acrescentadas} do último `mutacoes.gravadas` da task (ausente se nenhum comando gravou).
+ * `merges`: cada merge da task com os arquivos que o autor decidiu à mão (conflito ou diferente do automático). Não bloqueia: a linha principal que não se lê, ou o merge que não se confere,
+ * vira aviso; o `integrar` é quem recusa.
+ */
+function paraORevisor(c, plano, task, sha) {
+  const saida = { aviso: [] };
+  const gravada = ultimoDaTask(c, task, (e) => e.tipo === 'mutacoes.gravadas');
+  if (gravada !== undefined) saida.mutacoes = { total: gravada.dados.total, acrescentadas: gravada.dados.acrescentadas };
+  if (typeof sha !== 'string') return saida;
+  try {
+    const wt = worktreeViva(c, task);
+    const base = ramoDoPrincipal(c.raiz);
+    if (!loopIntegrar.temMerge(git, wt, base, sha)) return saida;
+    const eventos = lerDiarioEstrito(c.dirEntrega);
+    const nome = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base;
+    const linha = loopIntegrar.lerLinhaPrincipal({ git, raiz: c.raiz, nome, Falha }).ref;
+    const merges = loopIntegrar.conferirMerges({ git, ambienteGit, wt, base, revisado: sha, linha, escopoEfetivo: escopo(wt, escopoDaTask(plano, projetarEmendas(eventos), task)), Falha });
+    saida.merges = merges.map((m) => ({ merge: m.merge, arquivos: m.arquivos, conflito: m.conflito, fora_do_escopo: m.fora }));
+    saida.aviso.push(...loopIntegrar.relatoDosMerges(merges));
+  } catch (e) {
+    saida.aviso.push(`merges da task não conferidos para o revisor (${e instanceof Falha ? e.erro : 'erro'}): o integrar confere de novo e recusa o que não passa`);
+  }
+  return saida;
+}
+
 /** Estado da task segundo o núcleo, lendo o diário de forma estrita; diário que a tabela recusa ⇒ falha, nunca um estado inventado. */
 function estadoDaTask(c, task) {
   const eventos = lerDiarioEstrito(c.dirEntrega);
@@ -2764,6 +2857,23 @@ function arquivarAchados(c, task) {
 }
 
 /**
+ * GM-32 T39: o caso da dona sem processo legível só vale na sessão interativa (REQ-SEG-1: o `-p` não confirma pelo dono). `sessaoP` é o resultado do hook (`{p:boolean}` ou `{erro}`) ou uma função que o dá
+ * (o hook só a chama aqui, no caso novo: o teto e a órfã não pagam o `ps`). Só `{p:false}` passa: `{p:true}` ⇒ `sessao_p`; qualquer outra coisa (ausente, `{erro}`, torta, função que lança) ⇒ `sessao_nao_lida`.
+ */
+function exigirSessaoInterativa(sessaoP, task) {
+  let leitura;
+  try { leitura = typeof sessaoP === 'function' ? sessaoP() : sessaoP; } catch { leitura = undefined; }
+  const objeto = leitura !== null && typeof leitura === 'object';
+  if (objeto && leitura.p === true) {
+    throw new Falha('sessao_p', `esta sessão é \`claude -p\` (sem terminal): confirmar que a dona de ${task} acabou é do dono, digitando /gabarito-mestre:liberar ${task} num terminal (sessão interativa). Nada foi gravado`);
+  }
+  if (!objeto || leitura.p !== false) {
+    const porque = objeto && typeof leitura.erro === 'string' ? ` (${leitura.erro.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 120)})` : '';
+    throw new Falha('sessao_nao_lida', `não consegui ler se esta sessão é interativa${porque}: digite /gabarito-mestre:liberar ${task} num terminal, ou repita depois. Nada foi gravado`);
+  }
+}
+
+/**
  * REQ-LOOP-2: a ÚNICA gravação de `task.reaberta {origem:"dono"}`. Fora de `ESPEC` de propósito: nenhum argumento do CLI chega aqui,
  * só o hook `UserPromptExpansion` (`liberar-teto.mjs`), disparado pelo comando que o dono digita. Aceita `no_teto` e, desde a GM-23 T5 (REQ-TETO-4, S6, N4),
  * a ÓRFÃ: task em voo com a retomada gasta (`orfaComRetomadaGasta`, a MESMA regra do `proximaAcao`, lida só do diário: o hook não sabe dos agentes vivos).
@@ -2771,8 +2881,13 @@ function arquivarAchados(c, task) {
  * Destino: do teto, `pendente`; da órfã, o MESMO da retomada (`implementando ⇒ pendente`, `em_revisao ⇒ concluida`, `corrigindo ⇒ reprovada`, rodada mantida).
  * Nunca lança: `{ok:true, task, estado, orfa}` só com o evento gravado E relido (um evento a mais para a task, no estado de destino);
  * qualquer outra coisa é `{ok:false, erro, mensagem}` com 0 eventos novos pela via normal. Sem lock (limite do `gravar`).
+ *
+ * GM-32 T39 (REQ-DNO-1): o TERCEIRO caso, e só ele: task em voo cuja dona o diário grava com `pid` NULO e que não é a sessão de quem digita (`donaIlegivelDa`, a MESMA regra do item da fila).
+ * Só o dono, digitando, o confirma (a dona sem processo legível conta como viva para todo o resto). Exige a leitura de que esta sessão NÃO é `claude -p` (`sessaoP`, o resultado do hook, ou uma função que o dá;
+ * só `{p:false}` passa: `-p` ⇒ `sessao_p`; ausente, `{erro}` ou torta ⇒ `sessao_nao_lida`). Dona com `pid` gravado não entra aqui (viva ou ilegível agora, recusa como antes). Relê a dona de dentro do append:
+ * outra sessão que a tomou no meio ⇒ `dona_mudou`. Destino: o da retomada, rodada mantida. O teto e a órfã com a retomada gasta não olham o `sessaoP`.
  */
-export function liberarTeto(cwd, task, sessao) {
+export function liberarTeto(cwd, task, sessao, sessaoP) {
   try {
     if (typeof task !== 'string' || !ID_RE.test(task)) throw new Falha('id_invalido', `task ${JSON.stringify(task)} fora da forma ${ID_RE}`);
     if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) throw new Falha('argumento_invalido', `sessão fora da forma ${SESSAO_RE}`);
@@ -2782,25 +2897,35 @@ export function liberarTeto(cwd, task, sessao) {
     tarefa(plano, task);
     const antes = estadoDaTask(c, task);
     const noTeto = antes.estado === 'no_teto';
-    const orfa = !noTeto && orfaComRetomadaGasta(lerDiarioEstrito(c.dirEntrega), task);
-    if (!noTeto && !orfa) {
+    const ilegivel = noTeto ? null : donaIlegivelDa(lerDiarioEstrito(c.dirEntrega), task, sessao);
+    const orfa = !noTeto && ilegivel === null && orfaComRetomadaGasta(lerDiarioEstrito(c.dirEntrega), task);
+    if (!noTeto && !orfa && ilegivel === null) {
       if (EM_VOO.includes(antes.estado)) {
         throw new Falha('nao_orfa', `task ${task} está em ${antes.estado} sem a retomada gasta: ainda cabe a retomada do loop, ou o agente está vivo. Só task no teto de rodadas ou órfã (em voo, com a retomada já gasta) se libera. Nada foi gravado`);
       }
       throw new Falha('nao_esta_no_teto', `task ${task} está em ${antes.estado}; só task no teto de rodadas ou órfã se libera. Nada foi gravado`);
     }
-    // GM-27 T33 (REQ-DNO-1): a órfã cuja dona vive, ou conta como viva por não se ler, não é solta por esta via (a confirmação do dono para a dona sem processo legível é a T39)
+    // GM-27 T33 (REQ-DNO-1): a órfã cuja dona vive, ou conta como viva por não se ler (com o processo gravado), não é solta por esta via; sem processo gravado é o caso do dono (GM-32 T39, `ilegivel`)
     const conferirDonaViva = (eventos) => {
       const lida = loopDono.situacoesDasDonas({ plano, eventos, sessao, env: process.env, so: [task] }).leituras[task];
       if (lida !== undefined && lida.situacao === 'viva') {
-        throw new Falha(lida.ilegivel === undefined ? 'dono_vivo' : 'dona_ilegivel', `a dona de ${task} ${lida.ilegivel === undefined ? 'está viva' : 'tem o processo sem leitura e conta como viva'}: liberar não a solta; espere, ou volte à sessão dela. Nada foi gravado`);
+        throw new Falha(lida.ilegivel === undefined ? 'dono_vivo' : 'dona_ilegivel', `a dona de ${task} ${lida.ilegivel === undefined ? 'está viva' : 'tem o processo sem leitura e conta como viva'}: liberar não a solta; espere, ou volte à sessão dela${loopDono.paraRetomar(lida.dona?.sessao)}. Nada foi gravado`);
       }
     };
     if (orfa) conferirDonaViva(lerDiarioEstrito(c.dirEntrega));
+    if (ilegivel !== null) exigirSessaoInterativa(sessaoP, task);
+    // a dona de dentro do append, pela MESMA regra: a que tomou a task no meio (ou voltou e agiu) tira o caso, e nada é gravado por cima dela
+    const conferirDonaIlegivel = (eventos) => {
+      const agora = donaIlegivelDa(eventos, task, sessao);
+      if (agora === null || agora.evento.sessao !== ilegivel.evento.sessao || agora.evento.seq !== ilegivel.evento.seq) {
+        throw new Falha('dona_mudou', `a dona de ${task} mudou (ou a task saiu de voo) depois da leitura: o caso da dona sem processo legível não vale mais; rode o comando de novo se ainda couber. Nada foi gravado`);
+      }
+    };
     const destino = noTeto ? 'pendente' : TRANSICOES[antes.estado]['reaberta.retomada'];
     // Projeta o candidato NA ORDEM REAL (relógio de outra sessão pode pô-lo antes do teto): se a task não chegaria ao destino, recusa com 0 bytes.
     const projetar = (candidato, eventos) => {
       if (orfa) conferirDonaViva(eventos); // releitura de dentro do append: outra sessão pode ter assumido depois da 1ª leitura
+      if (ilegivel !== null) conferirDonaIlegivel(eventos);
       const ord = ordenar([...eventos, candidato]);
       if (!ord.ok) throw new Falha('diario_invalido', `a liberação de ${task} deixaria o diário fora de ordem; nada foi gravado`);
       const r = estadoDe(ord.eventos.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
@@ -2815,7 +2940,7 @@ export function liberarTeto(cwd, task, sessao) {
     if (depois.donos !== antes.donos + 1 || depois.estado !== destino) {
       throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task em ${destino} (estado ${depois.estado}, liberações ${antes.donos} → ${depois.donos}); confira o diário`);
     }
-    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa };
+    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa, ...(ilegivel !== null ? { dona_ilegivel: true, dona: ilegivel.sessao } : {}) };
   } catch (e) {
     if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message };
     return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e) };

@@ -3,11 +3,14 @@
 // que o CLI não entende (ou deixar de gravar um que ele pede), é aqui que cai.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { gravarContexto, gravarBase } from '../../mod/painel.mjs';
-import { ambiente, planoDe } from './_loop-cli-helpers.mjs';
+import { codigoPonte } from '../dist/pouso.js';
+import { ambiente, novoTmp, planoDe } from './_loop-cli-helpers.mjs';
+import { FAKE_BIN, Pai } from './fumaca-gm31/caminhada.mjs';
 
 const M = 1_000_000;
 const TRES = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: [], arquivos: ['src/t2.txt'] }, { id: 'T3', deps: [], arquivos: ['src/t3.txt'] }];
@@ -128,5 +131,57 @@ describe('o que o mod grava é o que o CLI lê', () => {
     const so = JSON.parse(gravarContexto({ sessao: 'S1', fonte: 'mod', emMs: 1, percent: 5, tokens: -3, janela: 0 }).stdin);
     assert.equal('tokens' in so, false, 'token inválido não vai');
     assert.equal('janela' in so, false, 'janela zero não vai');
+  });
+});
+
+// GM-32 T40 (backlog 395, review T33 r2 MINOR 1): Esc + /clear com agente vivo de outra task. O mod grava `despacho.negado` pela ponte (`op: 'append'`, o pedido que `desfazerNegados` faz) e o `proxima` REAL
+// lê o diário: a mesma conversa (o mesmo processo `claude`) em outra sessão depois do /clear é a dona `minha_de_antes`, e a regra do núcleo (`dist/loop.js`) decide entre `continuar` e `esperar agentes vivos`.
+describe('Esc e /clear com agente vivo: o que o mod grava é o que o `proxima` lê', () => {
+  const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const LOOP = join(GATES, 'scripts', 'loop.mjs');
+  const URL_DIARIO = pathToFileURL(join(GATES, 'dist', 'diario.js')).href;
+  const UMA_E_DEPENDENTE = [{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: ['T1'], arquivos: ['src/t2.txt'] }];
+
+  /** `negado`: quando o mod gravou o `despacho.negado` da T1: `depois` do `iniciar` (Agent negado), `antes` dele (de um despacho anterior) ou `nunca` (o Esc cortou o turno antes do mod gravar). */
+  async function cenario(negado, quem) {
+    const amb = ambiente({ plano: planoDe(UMA_E_DEPENDENTE) });
+    const base = novoTmp('gm32-t40e-');
+    const [estado, fake, conta, home, bin] = ['estado', 'fake', 'conta', 'home', 'bin'].map((n) => { const d = join(base, n); mkdirSync(d, { recursive: true }); return d; });
+    writeFileSync(join(fake, 'modo'), 'normal');
+    const PATH = `${FAKE_BIN}:${amb.env.PATH}`;
+    assert.equal(PATH.split(':').find((d) => existsSync(join(d, 'claude'))), FAKE_BIN, 'o primeiro claude do PATH é o falso: sessão real nunca em teste');
+    const env = (sessao) => ({ ...amb.env, PATH, HOME: home, GABARITO_ESTADO_DIR: estado, FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: conta, CLAUDE_PROJECT_DIR: amb.dir, CLAUDE_CODE_SESSION_ID: sessao });
+    const A = new Pai({ base, bin }, 'claude-a');
+    const cli = (sessao, args) => A.rodar(LOOP, args, env(sessao), amb.dir);
+    // o que o mod pede à ponte quando um `Agent` é negado (`gravar($, c, { agente: 'orquestrador', tipo: 'despacho.negado', dados: { task } })`), rodado como o host o roda
+    const modGrava = async () => A.rodar('--input-type=module', ['-e', codigoPonte(URL_DIARIO)], env('S1'), amb.dir, JSON.stringify({ op: 'append', dir: amb.entregas, cwd: amb.dir, sessao: 'S1', ev: { agente: 'orquestrador', tipo: 'despacho.negado', dados: { task: 'T1' } } }));
+    try {
+      if (negado === 'antes') assert.equal((await modGrava()).j?.ok, true);
+      assert.equal((await cli('S1', ['abrir', 'T1'])).rc, 0);
+      assert.equal((await cli('S1', ['iniciar', 'T1', 'implementador'])).rc, 0);
+      if (negado === 'depois') {
+        const g = await modGrava();
+        assert.equal(g.j?.ok, true, `o mod grava o despacho.negado: ${g.out}${g.err}`);
+      }
+      // /clear: a sessão muda, o processo é o mesmo
+      return await quem(cli, amb);
+    } finally {
+      await A.matar();
+    }
+  }
+  const acaoDe = async (cli, vivos) => (await cli('S2', ['proxima', '--sessao', 'S2', '--vivos', String(vivos)])).j.acao;
+
+  test('costura-esc-clear-vivos-de-outra-task: com o `despacho.negado` do mod depois do `iniciar`, `proxima --vivos 1` devolve `esperar` por agentes vivos; sem ele, ou com ele antes do `iniciar`, o agente vivo é o da task: `continuar`', async () => {
+    const depois = await cenario('depois', (cli) => acaoDe(cli, 1));
+    assert.deepEqual(depois, { tipo: 'esperar', motivo: 'agentes vivos' }, 'o agente vivo é de outra task: espera, não segue a T1');
+    const nunca = await cenario('nunca', (cli) => acaoDe(cli, 1));
+    assert.deepEqual([nunca.tipo, nunca.task], ['continuar', 'T1'], 'sem a negação o agente vivo é o da T1 (a regra `minha_de_antes`)');
+    const antes = await cenario('antes', (cli) => acaoDe(cli, 1));
+    assert.deepEqual([antes.tipo, antes.task], ['continuar', 'T1'], 'a negação de antes do `iniciar` não vale para ele');
+  });
+
+  test('costura-esc-clear-sem-vivos: com o `despacho.negado` do mod e 0 agentes vivos a T1 é retomada (o despacho negado nunca existiu como agente) pela dona `minha_de_antes`', async () => {
+    const r = await cenario('depois', (cli) => acaoDe(cli, 0));
+    assert.deepEqual(r, { tipo: 'retomar', task: 'T1' });
   });
 });

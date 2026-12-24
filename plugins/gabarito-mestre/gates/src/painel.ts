@@ -18,11 +18,12 @@ import { leituraPropria, noTeto, pousoPendente, xDe, type Medicao } from './pous
 import { pedidoDeClear } from './pouso.ts';
 import { encerramentoDe, trilhaDe } from './trilha.ts';
 import type { FatosTrilha, Trilha } from './trilha.ts';
-import { estadoDe, estadosPorTask, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.ts';
+import { esperasVigentes, estadoDe, estadosPorTask, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.ts';
 import type { EstadoTask, SituacaoDona } from './loop.ts';
 import { formaInvalida } from './formas.ts';
 import { comProjetoAcima, renderBlocos, renderEsquadrao } from './painel-esquadrao.ts';
 import { historicoDe } from './painel-texto.ts';
+import type { EsperaDoPainel, PausaDoPainel } from './painel-texto.ts';
 import { renderExecutivo } from './painel-executivo.ts';
 import { cortar } from './painel-largura.ts';
 import { chaveDoPar, higienizarDescricao, integrandoDe, nomesPorPapel, projetarEquipe, resolverAtivos, rotuloDoShell } from './painel-equipe.ts';
@@ -608,6 +609,12 @@ type Calculo = {
   valido: boolean;
   estados: Map<string, { estado: EstadoTask; rodada: number; ultimo: Evento; modelo?: string }>;
   parar: NonNullable<EstadoPainel['parar']> | null;
+  /** GM-32 T18: a pausa que vale (`entrada.pausado`) com quem, motivo e idade; `null` sem pausa. */
+  pausa: PausaDoPainel | null;
+  /** GM-32 T18: as esperas declaradas que valem agora, pelo prazo mais próximo; vazio sem nenhuma. */
+  esperas: EsperaDoPainel[];
+  /** GM-32 T18 r1: a pausa ou a espera escondeu o `loop.parar` antigo; a parada do núcleo, se houver, só aparece pela trava longa. */
+  semLoopParar: boolean;
   emVoo: string[];
   prod: { leituras: number; alteracoes: number };
 };
@@ -679,8 +686,8 @@ function pararVigente(ord: Evento[]): { ultimo: Evento; primeiro: Evento } | nul
   return { ultimo: ord[u], primeiro: ord[p] };
 }
 
-function calcularParar(c: { plano: Plano; entrada: EntradaPainel; fuso: string; lista: Evento[]; ord: Evento[] | null; valido: boolean; estados: Calculo['estados'] }): Calculo['parar'] {
-  const { plano, entrada, fuso, lista, ord, valido, estados } = c;
+function calcularParar(c: { plano: Plano; entrada: EntradaPainel; fuso: string; lista: Evento[]; ord: Evento[] | null; valido: boolean; estados: Calculo['estados']; semLoopParar?: boolean }): Calculo['parar'] {
+  const { plano, entrada, fuso, lista, ord, valido, estados, semLoopParar } = c;
   const agora = entrada.agoraMs;
   const horaDe = (ms: number | null): string => (ms === null ? '--:--' : horaLocal(ms, agora, fuso));
   const noTeto = plano.tasks.find((t) => estados.get(t.id)?.estado === 'no_teto')?.id ?? null;
@@ -694,7 +701,7 @@ function calcularParar(c: { plano: Plano; entrada: EntradaPainel; fuso: string; 
   // 1. diário não válido
   if (!valido) return montar('diario_invalido', 'computado:diario_invalido', horaDe(maiorTs(lista)), null);
   // 2. loop.parar vigente
-  const v = ord === null ? null : pararVigente(ord);
+  const v = ord === null || semLoopParar === true ? null : pararVigente(ord);
   if (v !== null) {
     const dados = ehObj(v.ultimo.dados) ? v.ultimo.dados : null;
     const motivo: MotivoParar = dados !== null && ehMotivo(dados.motivo) ? dados.motivo : 'diario_invalido';
@@ -775,6 +782,50 @@ function cortarMotivo(m: string): string {
   return cps.length <= 60 ? limpo : `${cps.slice(0, 59).join('')}…`;
 }
 
+/** `ts` no formato do diário (ISO 8601 com fuso): o único `em` de pausa que vira instante (`Date.parse` aceita muito mais, até `"1"`). */
+const INSTANTE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * GM-32 T18 (REQ-GRD-3): a pausa que vale, com quem a pôs, o motivo e há quanto tempo. `entrada.pausado` (a existência de `.harness/PAUSAR`) é o que pausa; `entrada.pausa` (o
+ * que o CLI leu do arquivo: `autor`, `motivo`, `em`) só descreve. Só `autor: 'orquestrador'` exato é dele; ausente, ilegível ou qualquer outro valor é do DONO (falha fechada: quem
+ * não se sabe quem pausou, só o dono retoma). `inicioMs` = o instante de `em`, ou `NaN` sem ele: sem saber desde quando vale, nada é escondido por ela.
+ */
+function pausaDoPainel(entrada: EntradaPainel): { pausa: PausaDoPainel; inicioMs: number } | null {
+  if (entrada.pausado !== true) return null;
+  const p = (entrada as EntradaPainel & { pausa?: unknown }).pausa;
+  const o: Record<string, unknown> = ehObj(p) ? p : {};
+  const motivo = typeof o.motivo === 'string' ? cortarMotivo(o.motivo) : '';
+  const em = typeof o.em === 'string' && INSTANTE_RE.test(o.em) ? o.em : null;
+  return {
+    pausa: { autor: o.autor === 'orquestrador' ? 'orquestrador' : 'dono', motivo: motivo === '' ? null : motivo, idade: idadeDe(em, entrada.agoraMs) },
+    inicioMs: em === null ? Number.NaN : Date.parse(em),
+  };
+}
+
+/**
+ * GM-32 T18 (REQ-ESP-1): as esperas declaradas que valem em `agoraMs` (`esperasVigentes` do núcleo, a MESMA regra do Stop e do `proxima`), pelo prazo mais próximo, com o prazo na hora local.
+ * `inicioMs` = o `ts` da declaração mais recente entre elas. Relógio ilegível ou diário que não ordena ⇒ nenhuma.
+ */
+function esperasDoPainel(ord: Evento[] | null, entrada: EntradaPainel, fuso: string): { esperas: EsperaDoPainel[]; inicioMs: number } {
+  const nenhuma = { esperas: [] as EsperaDoPainel[], inicioMs: Number.NaN };
+  if (ord === null || typeof entrada.agoraMs !== 'number' || !Number.isFinite(entrada.agoraMs)) return nenhuma;
+  let vigentes: ReturnType<typeof esperasVigentes>;
+  try { vigentes = esperasVigentes(ord, new Date(entrada.agoraMs).toISOString()); } catch { return nenhuma; }
+  if (vigentes.length === 0) return nenhuma;
+  const ate = (v: { ate: string }): number => Date.parse(v.ate);
+  const ordem = [...vigentes].sort((a, b) => ate(a) - ate(b) || a.motivo.localeCompare(b.motivo) || a.ref.localeCompare(b.ref) || (a.task ?? '').localeCompare(b.task ?? ''));
+  let inicioMs = Number.NEGATIVE_INFINITY;
+  for (const ev of ord) {
+    if (ev.tipo !== 'espera.declarada') continue;
+    const d = dadosDe(ev);
+    if (vigentes.some((v) => v.motivo === d.motivo && v.ref === d.ref && v.ate === d.ate && v.task === d.task) && msDe(ev) > inicioMs) inicioMs = msDe(ev);
+  }
+  return {
+    esperas: ordem.map((v) => ({ motivo: v.motivo, ref: v.ref, ate: horaLocal(ate(v), entrada.agoraMs, fuso), ...(v.task === undefined ? {} : { task: v.task }) })),
+    inicioMs: Number.isFinite(inicioMs) ? inicioMs : Number.NaN,
+  };
+}
+
 function calcular(plano: Plano, eventos: Evento[] | null, entrada: EntradaPainel): Calculo {
   const fuso = fusoValido(entrada.fuso);
   const lista: Evento[] = Array.isArray(eventos) ? eventos : [];
@@ -783,14 +834,23 @@ function calcular(plano: Plano, eventos: Evento[] | null, entrada: EntradaPainel
   const valido = ord !== null && (planoInvalidoDe(entrada) !== null || conteudoValido(plano, lista));
   const estados = estadosDe(plano, ord);
   const base = { plano, entrada, fuso, lista, ord, valido, estados };
-  const parar = calcularParar(base);
+  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): pausa e espera valem mais que o `loop.parar` que veio antes delas. Só o `loop.parar` do diário (passo 2 de `calcularParar`) e só quando o PAROU que se
+  // mostraria (o 1º da sequência vigente, o da hora que ele traz) é anterior ao início da pausa ou da espera mais nova; sem instante legível ele fica (nunca por palpite).
+  const p18 = pausaDoPainel(entrada);
+  const e18 = esperasDoPainel(ord, entrada, fuso);
+  // A parada do NÚCLEO segue valendo (a trava longa e `proximaAcao` não leem pausa nem espera): esconde-se só o evento antigo, nunca calar o que o núcleo ainda manda parar. O passo 1 (diário
+  // inválido) e o 3 (decisão de entrega) seguem: o `loop.parar` antigo é pulado, não o PAROU computado.
+  const v18 = ord === null ? null : pararVigente(ord);
+  const inicio18 = Math.max(...[p18?.inicioMs ?? Number.NaN, e18.inicioMs].filter((x) => Number.isFinite(x)), Number.NEGATIVE_INFINITY);
+  const semLoopParar = v18 !== null && Number.isFinite(inicio18) && msDe(v18.primeiro) < inicio18;
+  const parar = calcularParar({ ...base, semLoopParar });
   const emVoo = plano.tasks.filter((t) => EM_VOO.includes(estados.get(t.id)?.estado as EstadoTask)).map((t) => t.id);
   const { prod } = contarRodape(lista, ord, entrada.agoraMs, fuso);
   if (parar !== null) {
     parar.emVoo = emVoo;
     parar.alteracoes = prod.alteracoes;
   }
-  return { ...base, parar, emVoo, prod };
+  return { ...base, parar, pausa: p18?.pausa ?? null, esperas: e18.esperas, semLoopParar, emVoo, prod };
 }
 
 /** REQ-ENT-2: `adiada`/`cortada` são terminais fora do alvo (o mesmo `FORA` do núcleo, loop.ts). */
@@ -831,7 +891,8 @@ function montarDepende(c: Calculo): ItemDepende[] {
   // GM-15 T25 (REQ-HIG-1 D; aprendizado 585): reabertura gravada com origem inválida afeta só a task dela: "?" nomeando a task e a causa, nunca um número inventado.
   const CAUSA_DA_TASK: Record<string, string> = { 'origem inválida': 'origem inválida', 'de inválido': 'o campo de volta inválido' };
   for (const [id, causa] of tasksInvalidas(c.plano, lista)) itens.push({ nivel: 'dono', motivo: `depende de você: ? (${id}: a reabertura gravada tem ${CAUSA_DA_TASK[causa] ?? causa})`, acoes: [] });
-  if (entrada.pausado) itens.push({ nivel: 'dono', motivo: 'loop pausado', acoes: [{ rotulo: 'retomar', comando: '/gabarito retomar' }] });
+  // GM-32 T18 (REQ-GRD-3): só a pausa do dono (e a sem autor, e a que não se lê) pede algo ao dono; a do orquestrador é só o PAUSADO
+  if (c.pausa !== null && c.pausa.autor === 'dono') itens.push({ nivel: 'dono', motivo: 'loop pausado', acoes: [{ rotulo: 'retomar', comando: '/gabarito retomar' }] });
   if (ord !== null) {
     let devolvida = -1;
     let inicio = -1;
@@ -1093,6 +1154,9 @@ function projetarLegado(plano: Plano, eventos: Evento[] | null, entrada: Entrada
     equipe,
     parado: c.parar !== null || entrada.pausado === true,
     parar: c.parar,
+    // GM-32 T18: só com pausa ou espera valendo; sem elas o estado não leva o campo (o desenho é o de antes)
+    ...(c.pausa === null ? {} : { pausa: c.pausa }),
+    ...(c.esperas.length === 0 ? {} : { esperas: c.esperas }),
     depende: montarDepende(c),
     atencao: montarAtencao(c),
     historico: hist.itens,
@@ -1142,6 +1206,10 @@ export type EntradaNova = EntradaPainel & {
    * O painel só conta: os itens do orquestrador e da Sombra (N); o que é do dono já vem como pergunta aberta ou item do "depende de você" (M).
    */
   fila?: ItemFila[];
+  /**
+   * GM-32 T18 (REQ-GRD-3): o que o CLI leu de `.harness/PAUSAR` (`lerPausa` da guarda): `autor`, `motivo`, `em`. Só descreve a pausa que `pausado` já declarou; ausente, torto ou ilegível ⇒ PAUSADO do dono, sem motivo.
+   */
+  pausa?: { autor?: unknown; motivo?: unknown; em?: unknown } | null;
 };
 
 /**
@@ -1195,23 +1263,45 @@ export function acaoDoLoopDoPainel(plano: Plano, ord: Evento[], entrada: Entrada
 export const TRAVA_LONGA_MS = 30 * 60_000;
 
 /**
+ * GM-32 T45 c2r1 (falha segura): sob espera ou pausa do orquestrador, todo `loop.parar` vigente (sem progresso depois) segue no DEPENDE e no ATENÇÃO, qualquer motivo. Só some o que o painel PROVA curado:
+ * a ação que ele recalcula (`proximaAcao` com `SINAIS_NEUTROS`) não é `parar` E o motivo está nesta lista, a dos motivos cuja cura o painel enxerga por inteiro com sinais neutros.
+ * Medido (sonda T45c2): `ci_vermelho` é o (4) do núcleo, antes de tudo que difere dos sinais reais (tokens, política, contexto, pouso): não ser `parar` é a cura. Fora, por medida: `teto_rodadas` (a pendência de
+ * aprendizado, `aprender`, vem antes e não é cura), `bloqueio_guarda` (`integrar` outra task vem antes), `nao_conseguiu` (ramo de contexto, loop.ts:616), `sem_pouso`, `teto_tokens` e `janela_ausente` (sinais zerados).
+ */
+const CURA_VISTA_PELO_PAINEL: readonly string[] = ['ci_vermelho'];
+
+/**
  * GM-15 T19 (REQ-AUT-2 c): a trava longa. Trava = o PAROU do diário (`c.parar`) ou, sem ele, `proximaAcao` em `parar` (a mesma régua do Stop: slots 1, sem
- * agente vivo). Não é trava: diário inválido (o PAROU já diz), pouso pendente (o pedido de /clear diz), agente vivo, integração em segundo plano, pausa.
+ * agente vivo). Não é trava: diário inválido (o PAROU já diz), pouso pendente (o pedido de /clear diz), agente vivo, integração em segundo plano, pausa (exceto a que escondeu o `loop.parar` antigo: T18 r1, a parada do núcleo segue valendo).
  * Início = o último evento de progresso (`TIPOS_DE_PROGRESSO`) ou o 1º `loop.parar` da sequência vigente, o mais novo: o mod regrava o `loop.parar` a cada
  * evento e o relógio não recomeça por isso. Puro; `null` até `TRAVA_LONGA_MS` inclusive.
  */
-function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boolean, pousoPedido: boolean): { minutos: number; motivo: MotivoParar; task: string | null } | null {
+function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boolean, pousoPedido: boolean): { minutos: number; motivo: MotivoParar; task: string | null; soGravada: boolean } | null {
   const { ord } = c;
-  if (ocupado || pousoPedido || entrada.pausado === true || ord === null || !c.valido || plano.tasks.length === 0) return null;
+  // GM-32 T18 r2: quando a pausa ou a espera escondeu o `loop.parar` (e com ele o PAROU) a parada do núcleo aparece em qualquer idade do `loop.parar`, sem esperar a trava longa; o resto vale o limiar de sempre
+  const escondida = c.semLoopParar;
+  // GM-32 T18 c2r1: com a parada escondida, agente vivo de outra task ou integração em 2º plano (`ocupado`) não a cala: a parada do núcleo vale; sem nada escondido o `ocupado` cala a trava, como sempre
+  if ((ocupado && !escondida) || pousoPedido || ord === null || !c.valido || plano.tasks.length === 0) return null;
   let motivo: MotivoParar | null = null;
   let task: string | null = null;
+  let soGravada = false;
   if (c.parar !== null) motivo = c.parar.motivo;
   else {
     let a: ReturnType<typeof proximaAcao>;
     try { a = proximaAcao(plano, ord, { ...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: 1, podePousar: true }); } catch { return null; }
-    if (a.tipo !== 'parar') return null;
-    motivo = ehMotivo(a.motivo) ? a.motivo : null;
-    task = typeof a.task === 'string' && plano.tasks.some((t) => t.id === a.task) ? a.task : null;
+    if (a.tipo === 'parar') {
+      motivo = ehMotivo(a.motivo) ? a.motivo : null;
+      task = typeof a.task === 'string' && plano.tasks.some((t) => t.id === a.task) ? a.task : null;
+    } else {
+      // GM-32 T45 (REQ-GRD-3, REQ-ESP-1) c2r1: o painel não recalcula o `loop.parar` gravado (sinais neutros); escondido pela espera ou pela pausa do orquestrador ele segue no DEPENDE e no ATENÇÃO (sem o rótulo PAROU)
+      // até a pausa do dono, o progresso (o `pararVigente` já o dá por limpo) ou a cura que o painel vê (`CURA_VISTA_PELO_PAINEL`). A pausa do dono o esconde, como na T18.
+      const vig = escondida && c.pausa?.autor !== 'dono' ? pararVigente(ord) : null;
+      const d = vig !== null && ehObj(vig.ultimo.dados) ? vig.ultimo.dados : null;
+      if (d === null || (typeof d.motivo === 'string' && CURA_VISTA_PELO_PAINEL.includes(d.motivo))) return null;
+      motivo = ehMotivo(d.motivo) ? d.motivo : null;
+      task = typeof d.task === 'string' && plano.tasks.some((t) => t.id === d.task) ? d.task : null;
+      soGravada = true;
+    }
   }
   if (motivo === null || motivo === 'diario_invalido') return null;
   // GM-15 T36 r1 (MAJOR-2): a Sombra decide o teto (regra única `sombraDecideOTeto`): esperar por ela não é trava do dono
@@ -1224,8 +1314,10 @@ function travaLonga(plano: Plano, c: Calculo, entrada: EntradaNova, ocupado: boo
   const v = pararVigente(ord);
   if (v !== null && msDe(v.primeiro) > inicio) inicio = msDe(v.primeiro);
   const idade = entrada.agoraMs - inicio;
-  if (!Number.isFinite(idade) || idade <= TRAVA_LONGA_MS) return null;
-  return { minutos: Math.floor(idade / 60_000), motivo, task };
+  if (escondida) return { minutos: Number.isFinite(idade) ? Math.max(0, Math.floor(idade / 60_000)) : 0, motivo, task, soGravada };
+  // sem nada escondido a pausa segue calando a trava (o PAROU, se houver, já está na tela)
+  if (entrada.pausado === true || !Number.isFinite(idade) || idade <= TRAVA_LONGA_MS) return null;
+  return { minutos: Math.floor(idade / 60_000), motivo, task, soGravada };
 }
 
 /** FIEL-13 b: limite de "desatualizado" (180 s provisório = 3 × o relógio do mod, até o valor do S15). */
@@ -1295,10 +1387,11 @@ function recenteDe(ord: Evento[] | null, plano: Plano, entrada: EntradaPainel, n
  * do cálculo com o plano e o `modo` da apresentação: os campos são os mesmos (`estado.parar` é `c.parar`; `agora.agentes` é `agentes`).
  */
 export function umaLinhaDe(
-  e: { modo: EstadoPainel['modo']; parar: unknown; pergunta: unknown; depende: Array<{ motivo: string }>; agora: { agentes: unknown[] | null }; trilha: { ultimaConhecida: string | null }; entregue?: unknown },
+  e: { modo: EstadoPainel['modo']; parar: unknown; pergunta: unknown; depende: Array<{ motivo: string }>; agora: { agentes: unknown[] | null }; trilha: { ultimaConhecida: string | null }; entregue?: unknown; pausa?: unknown; esperas?: unknown },
   ultimaDaEntrada: unknown,
 ): { ultima: { id: string; estado: string | null } | null } | null {
-  const pendente = e.parar !== null || e.pergunta !== null || (e.agora.agentes?.length ?? 0) > 0 || e.depende.some((i) => i.motivo !== NADA);
+  // GM-32 T18: a pausa (a do orquestrador não deixa item no `depende`) e a espera declarada também são o que o painel tem a dizer
+  const pendente = e.parar !== null || e.pergunta !== null || (e.agora.agentes?.length ?? 0) > 0 || e.depende.some((i) => i.motivo !== NADA) || ehObj(e.pausa) || (Array.isArray(e.esperas) && e.esperas.length > 0);
   if (e.modo !== 'projeto' || pendente || ehObj(e.entregue)) return null; // GM-15 T8: com a entrega encerrada a linha é a de entregue
   const u = ehObj(ultimaDaEntrada) ? ultimaDaEntrada : null;
   const ultima = u !== null && typeof u.id === 'string' ? { id: u.id, estado: typeof u.estado === 'string' ? u.estado : null }
@@ -1427,6 +1520,8 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
       depende = k >= 0
         ? depende.map((i, j) => (j === k ? { ...i, motivo: `${prefixo}${linha.texto}` } : i))
         : [{ nivel: 'dono', motivo: `${prefixo}${linha.texto}`, acoes: linha.acoes }, ...depende.filter((i) => i.motivo !== NADA)];
+      // GM-32 T45: o `loop.parar` gravado escondido do PAROU vai também ao ATENÇÃO (sem o PAROU, a linha de lá é a única que traz há quanto tempo)
+      if (trava.soGravada && c.semLoopParar) travaNoParou = `${prefixo}${linha.texto}`;
     }
   }
 
@@ -1480,7 +1575,7 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
 
   // modo e "uma linha" (FIEL-10 e)
   const modo: EstadoPainel['modo'] = entrada.fora === true ? 'fora' : plano !== null || trilha.identificada ? 'entrega' : 'projeto';
-  const umaLinha = umaLinhaDe({ modo, parar: c.parar, pergunta, depende, agora: { agentes }, trilha, entregue }, entrada.ultima);
+  const umaLinha = umaLinhaDe({ modo, parar: c.parar, pergunta, depende, agora: { agentes }, trilha, entregue, pausa: c.pausa, esperas: c.esperas }, entrada.ultima);
 
   const pct = finitoNaoNeg(entrada.contexto?.percent);
   const textoParar = (motivo: string, task: string | null): string | null =>
@@ -1511,5 +1606,6 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
     desatualizadoS: desat,
     fontesFalhas: fontes,
   };
+  if (zera) delete (estado as { esperas?: unknown }).esperas; // GM-32 T18: a espera é da entrega; a encerrada não deixa nada no painel (a pausa é do loop, e fica)
   return estado;
 }

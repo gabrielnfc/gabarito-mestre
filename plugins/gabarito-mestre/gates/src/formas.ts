@@ -26,6 +26,8 @@ export const TIPOS_EVENTO: readonly TipoEvento[] = Object.freeze([
   'duvida.aberta', 'duvida.recategorizada', 'fila.consultada', 'fila.resolvida', 'operacao.falhou', 'sombra.falhou', 'subagent.contexto',
   'vaga.registrada', 'vaga.recuperada', 'vaga.assumida', 'vaga.aberta', 'vaga.fechada',
   'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo',
+  // GM-32 T20: a pergunta ao dono, o recibo gravado, o aviso da sessão e a limpeza confirmada pelo mod (tipos novos da 2.8.1)
+  'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa',
 ] as const satisfies readonly TipoEvento[]);
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
@@ -774,6 +776,68 @@ const mutacoesGravadas: Regra = (o) => {
   );
 };
 
+// ── GM-32 T20 (REQ-GRD-2, REQ-REG-5, REQ-REL-1, REQ-CTX-1): contratos da 2.8.1 ───────────────────────────────────────────────
+
+/** `pergunta.dono {categoria | pergunta_hash, sessao}`: exatamente uma das duas chaves de identidade da pergunta, mais a sessão que a fez. */
+const perguntaDono: Regra = (o) => {
+  const tem = (k: string): boolean => campo(o, k) !== undefined;
+  const identidade = tem('categoria') === tem('pergunta_hash')
+    ? 'exatamente um de `categoria` ou `pergunta_hash` é obrigatório'
+    : tem('categoria') ? exigirEnum(o, 'categoria', CATEGORIAS) : exigirHash(o);
+  return primeiro(chaveExtra(o, ['categoria', 'pergunta_hash', 'sessao'], '`pergunta.dono` carrega só {categoria | pergunta_hash, sessao}'), identidade, exigirPadrao(o, 'sessao', SESSAO_RE, 'id de sessão (A-Z, a-z, 0-9, ponto, _ e -, até 128)'));
+};
+
+/** `recibo.gravado {task?, papel, arquivo, sha?, resultado, blocker, major}`: o registro de que o agente entregou o relatório em arquivo. */
+const reciboGravado: Regra = (o) => primeiro(
+  chaveExtra(o, ['task', 'papel', 'arquivo', 'sha', 'resultado', 'blocker', 'major'], '`recibo.gravado` carrega só {task?, papel, arquivo, sha?, resultado, blocker, major}'),
+  taskDoItem(o), exigirEnum(o, 'papel', PAPEIS), textoLinhaNovo(o, 'arquivo', 200), opcionalSha(o), textoLinhaNovo(o, 'resultado', 60),
+  inteiroNaoNegativo(o, 'blocker'), inteiroNaoNegativo(o, 'major'),
+);
+
+const NIVEIS_ACHADO: readonly string[] = ['BLOCKER', 'MAJOR'];
+/** Teto do recibo (REQ-CTX-1): 1.200 caracteres no retorno de agente; o achado BLOCKER ou MAJOR nunca é cortado e fica fora da conta. */
+export const RECIBO_TETO = 1200;
+const RECIBO_ITEM_MAX = 200;
+const RECIBO_PROXIMA_MAX = 300;
+
+const achadoDoRecibo = (a: unknown): boolean => {
+  if (!ehObjeto(a) || Object.keys(a).some((k) => !['nivel', 'texto', 'arquivo'].includes(k))) return false;
+  const nivel = campo(a, 'nivel');
+  return typeof nivel === 'string' && NIVEIS_ACHADO.includes(nivel) && textoLinhaNovo(a, 'texto', 300) === null && textoLinhaNovo(a, 'arquivo', 200) === null;
+};
+const listaDeLinhas = (o: Obj, nome: string): string | null => {
+  const v = campo(o, nome);
+  if (v === undefined) return obrigatorio(nome);
+  const ruim = `campo \`${nome}\` inválido: esperado lista de textos de 1 linha, até ${RECIBO_ITEM_MAX} caracteres cada`;
+  if (!Array.isArray(v)) return ruim;
+  return v.every((x) => typeof x === 'string' && x.trim() !== '' && !temControleUnicode(x) && contar(x) <= RECIBO_ITEM_MAX) ? null : ruim;
+};
+
+/**
+ * Forma fechada do recibo (REQ-CTX-1): `{resultado, sha, bloqueia[], proxima, relatorio, faltou[]}`. `proxima` é UMA ação, numa linha só; `relatorio`
+ * é o caminho do arquivo com o detalhe; `faltou` diz o que não foi provado (vazio quando tudo foi). Acima de 1.200 caracteres (sem contar `bloqueia`)
+ * só passa com ao menos um achado BLOCKER ou MAJOR. Total: nunca lança; `null` = recibo válido.
+ */
+export function reciboInvalido(recibo: unknown): string | null {
+  try {
+    if (!ehObjeto(recibo)) return 'recibo corrompido: esperado objeto {resultado, sha, bloqueia, proxima, relatorio, faltou}';
+    const bloqueia = campo(recibo, 'bloqueia');
+    const bloqueiaErro = bloqueia === undefined ? obrigatorio('bloqueia')
+      : Array.isArray(bloqueia) && bloqueia.every(achadoDoRecibo) ? null
+      : 'campo `bloqueia` inválido: esperado lista de {nivel: BLOCKER | MAJOR, texto, arquivo}, 1 linha cada';
+    const motivo = primeiro(
+      chaveExtra(recibo, ['resultado', 'sha', 'bloqueia', 'proxima', 'relatorio', 'faltou'], '`recibo` carrega só {resultado, sha, bloqueia, proxima, relatorio, faltou}'),
+      textoLinhaNovo(recibo, 'resultado', 60), campo(recibo, 'sha') === undefined ? obrigatorio('sha') : opcionalSha(recibo), bloqueiaErro,
+      textoLinhaNovo(recibo, 'proxima', RECIBO_PROXIMA_MAX), textoLinhaNovo(recibo, 'relatorio', 200), listaDeLinhas(recibo, 'faltou'),
+    );
+    if (motivo !== null) return `recibo: ${motivo}`;
+    const total = ['resultado', 'sha', 'proxima', 'relatorio'].reduce((n, k) => n + contar(campo(recibo, k) as string), 0)
+      + (campo(recibo, 'faltou') as string[]).reduce((n, x) => n + contar(x), 0);
+    return total > RECIBO_TETO && (bloqueia as unknown[]).length === 0 ? `recibo: ${total} caracteres, máximo ${RECIBO_TETO} sem achado BLOCKER ou MAJOR em \`bloqueia\`` : null;
+  } catch (e) {
+    return `recibo corrompido (ilegível: ${e instanceof Error ? e.message : 'erro desconhecido'})`;
+  }
+}
 
 const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   ['sombra.consulta', (o) => primeiro(exigirHash(o), exigirReqOuTask(o))],
@@ -845,6 +909,11 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   ['mutacoes.gravadas', mutacoesGravadas],
   ['mutacao.medida', (o) => primeiro(chaveExtra(o, ['task', 'nome', 'resultado'], '`mutacao.medida` carrega só {task, nome, resultado}'), taskObrigatoria(o), textoLinhaNovo(o, 'nome', 120), exigirEnum(o, 'resultado', RESULTADOS_MUTACAO))],
   ['recurso.limpo', (o) => primeiro(chaveExtra(o, ['recurso'], '`recurso.limpo` carrega só {recurso}'), textoLinhaNovo(o, 'recurso', 200))],
+  // GM-32 T20: a pergunta ao dono, o recibo, o aviso da sessão e a limpeza confirmada pelo mod; forma fechada, nunca conta, caminho de clone nem token.
+  ['pergunta.dono', perguntaDono],
+  ['recibo.gravado', reciboGravado],
+  ['aviso.sessao', (o) => primeiro(chaveExtra(o, ['apelido', 'chave'], '`aviso.sessao` carrega só {apelido, chave}'), exigirApelido(o), textoLinhaNovo(o, 'chave', 120))],
+  ['sessao.limpa', (o) => primeiro(chaveExtra(o, ['via'], '`sessao.limpa` carrega só {via}'), exigirEnum(o, 'via', ['mod']))],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],
   ['pr.parcial', prParcial],

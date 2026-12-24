@@ -1,0 +1,338 @@
+[
+ {
+  "nome": "T13a_ignora_N_failed",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "fail: soma(soma(nodeFail, falhou), pw && pw.failed),",
+  "para": "fail: soma(nodeFail, falhou),",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='playwright-com-falha-reprova|playwright-cada-campo|amostras-da-s5' test/gate-contagem.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13b_guarda_com_recursos_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "const guardavel = (x) => taskSemRecurso && Array.isArray(x.recursos) && x.recursos.length === 0;",
+  "para": "const guardavel = (x) => taskSemRecurso && (x.recursos === undefined || (Array.isArray(x.recursos) && x.recursos.length === 0));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='sem-recursos-roda-sempre' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13b2_guarda_com_recurso_da_task",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "const taskSemRecurso = opts.recursos === undefined || (Array.isArray(opts.recursos) && opts.recursos.length === 0);",
+  "para": "const taskSemRecurso = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recurso-da-task-roda-sempre' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13c_chave_sem_a_arvore",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "['gate-suite-v1', arvore, cmd,",
+  "para": "['gate-suite-v1', '', cmd,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='arvore-mudou-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13d_cadeia_conta_so_o_primeiro_tests",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "tests: soma(soma(nodeTests, total), pw && pw.passed + pw.failed + pw.flaky + pw.skipped),",
+  "para": "tests: nodeTests ?? total ?? (pw && pw.passed + pw.failed + pw.flaky + pw.skipped),",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cadeia-soma-os-tres|amostras-da-s5' test/gate-contagem.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13d2_cadeia_conta_so_o_primeiro_pass",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "pass: soma(soma(nodePass, passou), pw && pw.passed + pw.flaky),",
+  "para": "pass: nodePass ?? passou ?? (pw && pw.passed + pw.flaky),",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cadeia-soma-os-tres|amostras-da-s5' test/gate-contagem.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13d3_cadeia_conta_so_o_primeiro_fail",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "fail: soma(soma(nodeFail, falhou), pw && pw.failed),",
+  "para": "fail: nodeFail ?? falhou ?? (pw && pw.failed),",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cadeia-soma-os-tres|amostras-da-s5' test/gate-contagem.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13d4_fluxos_so_o_primeiro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "r.tests = soma(r.tests, c.tests); r.pass = soma(r.pass, c.pass); r.fail = soma(r.fail, c.fail);",
+  "para": "r.tests = r.tests ?? c.tests; r.pass = r.pass ?? c.pass; r.fail = r.fail ?? c.fail;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='prefixo-entrelacado|amostras-da-s5' test/gate-contagem.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13e_chave_sem_os_ignorados",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "if (!ok || e.ignorados !== hashDosIgnorados(cache.antes, e.escreveu)) return null;",
+  "para": "if (!ok) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='arquivo-ignorado-trocado-roda|dependencia-trocada-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13f_o_que_a_suite_escreveu_entra_na_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "if (!ok || e.ignorados !== hashDosIgnorados(cache.antes, e.escreveu)) return null;",
+  "para": "if (!ok || e.ignorados !== hashDosIgnorados(cache.antes)) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='suite-que-escreve-ignorado-e-reaproveitada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13g_manifesto_sai_da_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "  for (const [p, v] of foto.manifestos) linhas.push(`m ${p} ${v}`);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='dependencia-trocada-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13h_guarda_vermelha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "s.rc === 0 && !s.sinal && !s.prazo) guardar(",
+  "para": "!s.sinal && !s.prazo) guardar(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='vermelha-nunca-guardada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13i_guarda_morta_por_sinal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "s.rc === 0 && !s.sinal && !s.prazo) guardar(",
+  "para": "s.rc === 0 && !s.prazo) guardar(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='vermelha-nunca-guardada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13j_guarda_com_prazo_estourado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "s.rc === 0 && !s.sinal && !s.prazo) guardar(",
+  "para": "s.rc === 0 && !s.sinal) guardar(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='vermelha-nunca-guardada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13k_guarda_acerto_de_novo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "!s.guardada && s.rc === 0",
+  "para": "s.rc === 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='suite-que-escreve-ignorado-e-reaproveitada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13l_guarda_com_manifesto_mudado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "    if (manifestoMudou(cache.antes, depois)) return false;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='suite-que-mexe-no-manifesto-nao-e-guardada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13m_guarda_com_arvore_suja",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "if (cache && !mudouSuites.length) {",
+  "para": "if (cache) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='suite-que-suja-a-arvore-nao-e-guardada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13n1_ambiente_sem_PATH",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "['PATH', 'NODE_OPTIONS', 'CI', 'TZ', 'LANG']",
+  "para": "['NODE_OPTIONS', 'CI', 'TZ', 'LANG']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='env-trocado-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13n2_ambiente_sem_NODE_OPTIONS",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "['PATH', 'NODE_OPTIONS', 'CI', 'TZ', 'LANG']",
+  "para": "['PATH', 'CI', 'TZ', 'LANG']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='env-trocado-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13n3_ambiente_sem_CI",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "['PATH', 'NODE_OPTIONS', 'CI', 'TZ', 'LANG']",
+  "para": "['PATH', 'NODE_OPTIONS', 'TZ', 'LANG']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='env-trocado-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13n4_ambiente_sem_TZ",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "['PATH', 'NODE_OPTIONS', 'CI', 'TZ', 'LANG']",
+  "para": "['PATH', 'NODE_OPTIONS', 'CI', 'LANG']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='env-trocado-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13n5_ambiente_sem_LANG",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "['PATH', 'NODE_OPTIONS', 'CI', 'TZ', 'LANG']",
+  "para": "['PATH', 'NODE_OPTIONS', 'CI', 'TZ']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='env-trocado-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13o_chave_sem_a_versao_do_node",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "cwd ?? '', [...(recursos ?? [])].sort(), node,",
+  "para": "cwd ?? '', [...(recursos ?? [])].sort(), '',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13p_chave_sem_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "['gate-suite-v1', arvore, cmd,",
+  "para": "['gate-suite-v1', arvore, '',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='comando-ou-cwd-trocado-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13q_chave_sem_o_cwd",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "cmd, cwd ?? '', [...",
+  "para": "cmd, '', [...",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='comando-ou-cwd-trocado-roda|chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13r_chave_sem_os_recursos",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "[...(recursos ?? [])].sort(), node,",
+  "para": "[], node,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='chave-por-campo' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13s_sem_aviso_de_saida_guardada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "if (s.guardada) aviso(",
+  "para": "if (false) aviso(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='guardada-recontada-sem-rodar' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13t_guarda_fora_de_pasta_nao_ignorada",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "    if (!pastaIgnorada(wt)) return null;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='so-guarda-onde-o-git-ignora' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13u_sem_teto_de_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "typeof out !== 'string' || Buffer.byteLength(out) > TETO_SAIDA_BYTES",
+  "para": "typeof out !== 'string'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='saida-grande-nao-e-guardada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13v_entrada_sem_v_igual_a_1",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "e.v === 1",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cache-ilegivel-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13v_entrada_sem_rc_igual_a_0",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "e.rc === 0",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cache-ilegivel-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13v_entrada_sem_out_texto",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "typeof e.out === 'string'",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cache-ilegivel-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13v_entrada_sem_ms_numero",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "typeof e.ms === 'number'",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cache-ilegivel-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13v_entrada_sem_escreveu_textos",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "e.escreveu?.every?.((p) => typeof p === 'string') === true",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='cache-ilegivel-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13w_foto_com_o_harness",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "filter((p) => p && !FORA.test(p))",
+  "para": "filter((p) => p)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='guardada-recontada-sem-rodar' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13x_escreveu_vazio",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "filter((p) => antes.itens.get(p) !== depois.itens.get(p)).sort()",
+  "para": "filter(() => false)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='suite-que-escreve-ignorado-e-reaproveitada' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13y_arvore_sem_o_que_mudou",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "git(wt, ['add', '-A', '--', '.'], { env });",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='arvore-mudou-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z1_add_no_indice_real",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "git(wt, ['add', '-A', '--', '.'], { env });\n    const arvore = git(wt, ['write-tree'], { env }).trim();",
+  "para": "git(wt, ['add', '-A', '--', '.']);\n    const arvore = git(wt, ['write-tree']).trim();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='indice-real-intacto' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z2_ignora_assume_unchanged",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "filter((l) => /^[hS] /.test(l))",
+  "para": "filter((l) => /^[x] /.test(l))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='assume-unchanged-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z3_so_assume_unchanged_sem_skip_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/cache-suite.mjs",
+  "de": "/^[hS] /",
+  "para": "/^[h] /",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='assume-unchanged-roda' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z4_suite_sem_o_env_da_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "x.cwd ? resolve(wt, x.cwd) : wt, { env });",
+  "para": "x.cwd ? resolve(wt, x.cwd) : wt);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='mesmo-ambiente' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13z5_rodarshell_ignora_o_env",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+  "de": "env: semVaga(env ?? process.env)",
+  "para": "env: semVaga(process.env)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='rodarshell-usa-o-env-recebido' test/gate-task.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

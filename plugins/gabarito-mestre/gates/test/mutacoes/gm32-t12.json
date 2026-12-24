@@ -1,0 +1,194 @@
+[
+ {
+  "nome": "T12a_nao_chama_validarPlano",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "const valido = validarPlano(semProprios);",
+  "para": "const valido = { ok: true };",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12b_recusa_da_task_vira_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "...(doPlano !== null && doPlano.task === t.id ? [doPlano] : []),\n      ...(t.mutacoes",
+  "para": "...(t.mutacoes",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12c_descarta_recursos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+  "de": "if (recursos !== undefined) nova.recursos = recursos;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recursos-preservados test/plano.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12d_recursos_sem_validar",
+  "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+  "de": "!Array.isArray(r) || !r.every((x) => typeof x === 'string' && RECURSO_RE.test(x))",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recursos-torto test/plano.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12e_forma_sem_ponto_ponto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+  "de": "/^(?!.*\\.\\.)[A-Za-z0-9]",
+  "para": "/^[A-Za-z0-9]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recursos-torto test/plano.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12f_recursos_no_dist_sem_validar",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/plano.js",
+  "de": "!Array.isArray(r) || !r.every((x) => typeof x === 'string' && RECURSO_RE.test(x))",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recursos-preservados-no-conferir test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12g_banco_ignora_gates_banco",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "const banco = padroes.some((x) => casaPadrao(x, arquivo)) || brutas.some(",
+  "para": "const banco = false || brutas.some(",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12h_banco_ignora_entrada_de_restaurar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "|| brutas.some((e) => casaPadrao(e.arquivo, arquivo));",
+  "para": "|| false;",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12i_erro_de_recurso_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "if (r.erro !== undefined) return p(",
+  "para": "if (false) return p(",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12j_nao_normaliza_arquivo_do_banco",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "problemaDeRestauro(cfg, it, nome, a);",
+  "para": "problemaDeRestauro(cfg, it, nome, it.arquivo);",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12k_restaurar_torto_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "...normalizarRestaurar(cfg?.gates?.restaurar).erros.map((e) => p('gates.restaurar', 'gates_restaurar_torto', e)),",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12l_banco_torto_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "...normalizarBanco(cfg?.gates?.banco).erros.map((e) => p('gates.banco', 'gates_banco_torto', e)),",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12m_lista_lida_ignorada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "if (lida !== undefined) return [...(cfg === undefined ? [] : problemasDeRestauro(cfg)), ...problemasDaLista(p, lida, t.mutacoes, dentro, cfg)];",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12n_cfg_nao_chega_na_mutacao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "problemasDeMutacoes(raiz, t, dentro, { cfg })",
+  "para": "problemasDeMutacoes(raiz, t, dentro)",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12p_plano_sem_dona_some_do_porTask",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "...(doPlano !== null && doPlano.task === null ? [doPlano] : []), ...daConfig];",
+  "para": "...daConfig];",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12q_plano_sem_dona_some_de_problemas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "if (doPlano !== null && doPlano.task === null) problemas.push(doPlano);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12r_diagnostico_duplicado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "k !== 'teste_afetado' && k !== 'mutacoes'",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12s_padrao_de_banco_sem_checar_forma",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "p.trim() === '' || p.startsWith('/') || p.split('/').includes('..')",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12t_banco_nao_lista_vira_valido",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+  "de": "erros: ['gates.banco deve ser uma lista de padrões de arquivo'] };",
+  "para": "erros: [] };",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12o_recusa_de_uma_task_vale_para_todas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "...(doPlano !== null && doPlano.task === t.id ? [doPlano] : []),\n      ...(t.mutacoes",
+  "para": "...(doPlano !== null ? [doPlano] : []),\n      ...(t.mutacoes",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12u_lista_lida_cala_config_torta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/plano-executavel.mjs",
+  "de": "return [...(cfg === undefined ? [] : problemasDeRestauro(cfg)), ...problemasDaLista(",
+  "para": "return [...problemasDaLista(",
+  "teste": "node --experimental-strip-types --test test/plano-executavel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12v_abrir_sem_banco_na_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: [task] });",
+  "para": "cfg: { ...configDoCommit(c.raiz), gates: { suites: configDoCommit(c.raiz).gates?.suites } }, cfgLocal: cfg ?? {}, tasks: [task] });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-mutacao-de-banco test/loop-cli-5.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12w_proxima_sem_banco_na_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: acao.itens",
+  "para": "cfg: { ...configDoCommit(c.raiz), gates: { suites: configDoCommit(c.raiz).gates?.suites } }, cfgLocal: cfg ?? {}, tasks: acao.itens",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-mutacao-de-banco test/loop-cli-5.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12x_abrir_sem_banco_torto_na_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: [task] });",
+  "para": "cfg: { ...configDoCommit(c.raiz), gates: { ...configDoCommit(c.raiz).gates, banco: undefined } }, cfgLocal: cfg ?? {}, tasks: [task] });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-gates-banco-torto test/loop-cli-5.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

@@ -790,3 +790,34 @@ test('topo-parar-L3-largura-minima (review T2b MINOR 2, R4): com largura ≤ 2 o
   assert.equal(ultima(estado('parou-teto'), 1), '…');
   assert.equal(ultima(estado('parou-teto'), 3), '  …');
 });
+
+// ---- GM-32 T18 (REQ-GRD-3, REQ-ESP-1): PAUSADO e AGUARDANDO no desenho legado (`blocoTopo`, a mesma função de texto do desenho de 5 blocos). Mutações: gm32-t18.json ----
+test('topo-pausado-e-aguardando: a ordem é PAUSADO, AGUARDANDO, PAROU e depois o DEPENDE; cada linha cabe em toda largura', () => {
+  const e = estado('parou-teto') as EstadoPainel & { pausa?: unknown; esperas?: unknown };
+  e.pausa = { autor: 'orquestrador', motivo: 'esperando o CI', idade: 'há 10 min' };
+  e.esperas = [{ motivo: 'recurso', ref: 'banco:piloto4', ate: '15:20' }, { motivo: 'suite_longa', ref: 'gates', ate: '15:30', task: 'T2' }];
+  const l = topo(e, 100);
+  assert.equal(l[0], '‖ PAUSADO · orquestrador · esperando o CI · há 10 min');
+  assert.equal(l[1], '◷ AGUARDANDO · recurso · banco:piloto4 · até 15:20');
+  assert.equal(l[2], '◷ AGUARDANDO · suíte longa · gates (T2) · até 15:30');
+  assert.match(l[3], /^■ PAROU /);
+  for (const w of [1, 10, 20, 44, 60, 100]) for (const x of blocoTopo(e, w)) assert.ok(colunas(x.map((s) => s.texto).join('')) <= w, `w=${w}: ${JSON.stringify(x)}`);
+  // sem os campos o topo é o de antes, byte a byte
+  const sem = estado('parou-teto');
+  assert.deepEqual(blocoTopo({ ...e, pausa: undefined, esperas: [] } as EstadoPainel, 80), blocoTopo(sem, 80));
+  // a pausa do dono diz "você"; autor torto é do dono; campo torto na espera tira só a linha dela
+  const dono = estado('vazio') as EstadoPainel & { pausa?: unknown; esperas?: unknown };
+  dono.pausa = { autor: 7, motivo: '', idade: null };
+  dono.esperas = [{ motivo: 'banco', ref: 'x', ate: '15:20' }, { motivo: 'recurso', ref: '', ate: '15:20' }, { motivo: 'recurso', ref: 'y' }, null, 'torta', { motivo: 'recurso', ref: 'ok', ate: '16:00' }];
+  assert.deepEqual(topo(dono, 80), ['‖ PAUSADO · você', '◷ AGUARDANDO · recurso · ok · até 16:00', 'nada depende de você']);
+  // mais de 3 esperas: 3 linhas e a contagem do resto
+  dono.esperas = [1, 2, 3, 4, 5].map((i) => ({ motivo: 'recurso', ref: `r${i}`, ate: '15:20' }));
+  assert.deepEqual(topo(dono, 80).filter((x) => /AGUARDANDO|^mais/.test(x)).map((x) => x.replace(/ · até.*/, '')), ['◷ AGUARDANDO · recurso · r1', '◷ AGUARDANDO · recurso · r2', '◷ AGUARDANDO · recurso · r3', 'mais 2 esperas']);
+});
+
+test('topo-pausado-limpa-o-dado: o motivo e a ref passam por `limpar` (sem escape de terminal, sem quebra de linha)', () => {
+  const e = estado('vazio') as EstadoPainel & { pausa?: unknown; esperas?: unknown };
+  e.pausa = { autor: 'dono', motivo: 'x\x1b[2Jy\nz', idade: 'há 1 min' };
+  e.esperas = [{ motivo: 'recurso', ref: 'a\x1b]0;t\x07b', ate: '15:20' }];
+  for (const l of topo(e, 80)) assert.doesNotMatch(l, /[\x1b\n\x07]/);
+});

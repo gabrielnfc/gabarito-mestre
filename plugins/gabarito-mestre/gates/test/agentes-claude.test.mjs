@@ -64,6 +64,28 @@ test('conta-ilegivel-e-dita: erro, prazo, texto e forma errada dão ok false por
   assert.equal(casar(ls, { pid: 22 }).length, 1);
 });
 
+test('claude-ausente-e-dito: o spawn que falha por ENOENT é `ausente`; prazo vencido (rc -1 sem texto de spawn), rc ≠ 0 e texto de spawn fora de rc -1 seguem `rc` (T42)', async () => {
+  const { rodar } = rodarFalso({
+    '/ausente': { rc: -1, stdout: '', stderr: 'spawn claude ENOENT' }, '/prazo': { rc: -1, stdout: '', stderr: '' },
+    '/prazo-com-texto': { rc: -1, stdout: '', stderr: 'carregando... spawn claude ENOENT' }, '/rc1': { rc: 1, stdout: '', stderr: 'spawn claude ENOENT' },
+  });
+  const ls = await lerContas({ rodar, contas: ['/ausente', '/prazo', '/prazo-com-texto', '/rc1'].map((conta) => ({ conta, cwd: '/x', env: { CLAUDE_CONFIG_DIR: conta } })) });
+  assert.deepEqual(ls.map((l) => [l.conta, l.ok, l.motivo, l.sessoes]), [['/ausente', false, 'ausente', []], ['/prazo', false, 'rc', []], ['/prazo-com-texto', false, 'rc', []], ['/rc1', false, 'rc', []]]);
+});
+
+test('claude-ausente-spawn-real: com o PATH sem `claude`, o `rodarProcesso` de verdade devolve rc -1 e a leitura diz `ausente`; com um `claude` lento, o prazo vencido diz `rc` (nunca `ausente`)', async () => {
+  const { rodarProcesso } = await import(pathToFileURL(join(GATES, 'scripts/loop-vaga.mjs')).href);
+  const vazia = mkdtempSync(join(tmpdir(), 'gm32-t42-vazia-'));
+  const sem = await lerConta({ rodar: rodarProcesso, conta: '/c', cwd: vazia, env: { PATH: vazia } });
+  assert.deepEqual([sem.ok, sem.motivo, sem.sessoes], [false, 'ausente', []]);
+  const lento = mkdtempSync(join(tmpdir(), 'gm32-t42-lento-'));
+  writeFileSync(join(lento, 'claude'), `#!${process.execPath}\nsetTimeout(() => {}, 30000);\n`, { mode: 0o755 });
+  const t0 = Date.now();
+  const l = await lerConta({ rodar: rodarProcesso, conta: '/c', cwd: lento, env: { PATH: lento }, prazoMs: 300 });
+  assert.deepEqual([l.ok, l.motivo], [false, 'rc']);
+  assert.ok(Date.now() - t0 < 10000, 'o prazo corta o processo');
+});
+
 test('uma-leitura-por-conta: 1 chamada por conta, com o prazo de 2 s, a pasta e o ambiente da conta', async () => {
   assert.equal(PRAZO_AGENTES_MS, 2000);
   const { rodar, chamadas } = rodarFalso({ '/c1': ok([]), '/c2': ok([]), '/c3': ok([]) });

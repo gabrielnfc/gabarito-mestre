@@ -25,6 +25,7 @@
  * (o hook não some em `acima`; nada a abre); `nomes`, `contexto` e `desatualizadoS` vão no stdin, mas o CLI só os desenha depois da T29/T35.
  */
 import { renderPainel } from '../gates/dist/painel.js';
+import { pausaDoEstado, textoPausa, textosDasEsperas } from '../gates/dist/painel-texto.js';
 import { colunas, cortar, limpar } from '../gates/dist/painel-largura.js';
 import { sortearPacote } from '../gates/dist/painel-equipe.js';
 import { lerX } from '../gates/dist/pouso.js';
@@ -485,8 +486,15 @@ export function avisoPaneEspera(reason) {
   return `painel lateral precisa de ${n === null ? 'mais' : n} colunas: /gabarito painel para abrir`;
 }
 
+/** A trava longa do estado ("parado há N min: <parada>"): o 1º item do ATENÇÃO ou do DEPENDE que a diz (a regra e o texto são do `painel.ts`); nenhuma ⇒ `null`. */
+function travaDoEstado(estado) {
+  const itens = [...(Array.isArray(estado.atencao) ? estado.atencao : []), ...(Array.isArray(estado.depende) ? estado.depende.map((i) => i?.motivo) : [])];
+  const t = itens.find((x) => typeof x === 'string' && /^parado há \d+ min: /.test(x));
+  return t === undefined ? null : t;
+}
+
 /**
- * Uma linha só (lateral com a Pane invisível, ou painel oculto): o PAROU, senão a pergunta aberta, e por último, só na lateral com a Pane que a
+ * Uma linha só (lateral com a Pane invisível, ou painel oculto): PAUSADO e AGUARDANDO (T18, o texto do desenho inteiro), o PAROU, senão a pergunta aberta, e por último, só na lateral com a Pane que a
  * plataforma não colocou, o aviso `opc.aviso` (REQ-GLB-1, emenda 44); o aviso vai no fim para o corte de largura tirá-lo primeiro. `{texto, cor, botoes}` | `null`.
  */
 export function faixaUmaLinha(estado, opc = {}) {
@@ -494,9 +502,18 @@ export function faixaUmaLinha(estado, opc = {}) {
   if (!ehObj(estado)) return aviso === null ? null : { texto: aviso, cor: 'warning', botoes: [] };
   const botoes = botoesDoTopo(estado, opc.root ?? null);
   const com = (texto) => (aviso === null ? texto : `${texto} · ${aviso}`);
-  if (ehObj(estado.parar)) return { texto: com(limpar(`■ PAROU ${estado.parar.hora} ${estado.parar.texto}`)), cor: 'error', botoes };
-  const q = perguntaDe(estado);
-  if (q !== null) return { texto: com(limpar(q.texto)), cor: 'warning', botoes };
+  // GM-32 T18 (REQ-GRD-3, REQ-ESP-1): a ordem do topo do painel (PAUSADO, AGUARDANDO, PAROU, pergunta), com o texto das MESMAS funções do desenho inteiro (`textoPausa`, `textosDasEsperas`);
+  // a pausa e a espera não calam o PAROU nem a pergunta: vão juntos na linha, e é a parada que dá a cor
+  const pausa = pausaDoEstado(estado);
+  const partes = [...(pausa === null ? [] : [textoPausa(pausa)]), ...textosDasEsperas(estado)];
+  const parou = ehObj(estado.parar);
+  if (parou) partes.push(limpar(`■ PAROU ${estado.parar.hora} ${estado.parar.texto}`));
+  // sob pausa ou espera o `loop.parar` antigo some e a parada que o núcleo ainda manda vira a trava longa ("parado há N min: ..."), no ATENÇÃO ou no DEPENDE: a linha única a diz
+  const trava = parou || partes.length === 0 ? null : travaDoEstado(estado);
+  if (trava !== null) partes.push(limpar(trava));
+  const q = parou ? null : perguntaDe(estado);
+  if (q !== null) partes.push(limpar(q.texto));
+  if (partes.length > 0) return { texto: com(partes.join(' · ')), cor: parou || trava !== null ? 'error' : 'warning', botoes };
   // GM-14 T56 (emenda 62, spec:47): só o aviso ⇒ sem botão do topo; o botão é de PAROU ou da pergunta, e o aviso sai inteiro
   return aviso === null ? null : { texto: aviso, cor: 'warning', botoes: [] };
 }

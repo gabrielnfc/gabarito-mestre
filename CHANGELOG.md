@@ -3,6 +3,62 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.8.1] — 2026-12-23
+
+Confiar, o resto (GM-32): a pausa e a espera pelo CLI, o `mutar` e o `mutacoes`, o `integrar` com merge e com os recursos da task, o gate que conta o Playwright, a saída para a dona sem processo legível e o pouso que limpa com subagente já entregue. "Ver" (REQ-DNO-3, GRD-2, REG-5, REL-1, CTX-1, SES-2 e 3, PNL-1 e 2 e o resto do MIU-1) chega na 2.8.2.
+
+### Muda
+
+- **Pausa pelo CLI** (REQ-GRD-3): `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/pausa.mjs" pausar --motivo <t>` e `pausa.mjs retomar`. O autor que o CLI grava é sempre `orquestrador`; `dono` só sai do mod e do hook de `/gabarito pausar` (sem o mod, `/gabarito-mestre:gabarito pausar`). Sob a pausa do orquestrador a Sombra segue lendo (`Agent`, `Read`, `Grep`, `Glob`) e nenhum outro papel roda; sob a do dono nada passa. O CLI nunca desfaz nem troca a pausa do dono: `pausar` diz "já pausado pelo dono" e `retomar` recusa `pausa_do_dono`. O painel mostra `PAUSADO` e a pausa do orquestrador não vai a "depende de você".
+- **Espera declarada** (REQ-ESP-1): `loop.mjs esperar --motivo <recurso|dependencia|coordenacao|suite_longa> --ref <r> --ate <HH:MM|ISO> [--task <T>]`, no máximo 4 h, e `loop.mjs esperar --encerrar <motivo> [--task <T>]`. Espera não é parada: o `proxima` devolve `esperar` com `espera_declarada`, o Stop cala e o painel mostra `AGUARDANDO` com o prazo; ela vence sozinha. O mesmo motivo renova até 2 vezes; a 3ª renovação vai à Sombra (`--decisao <hash>`). A espera da entrega, com nenhuma task em voo (T1 pendente ou concluída), não segura a ação livre: o `proxima` segue devolvendo `despachar` (implementador ou revisor), o Stop cala e o painel mostra `AGUARDANDO`. Nunca cala uma parada do dono: sob a espera ou a pausa do orquestrador o `loop.parar` vigente sai do rótulo `PAROU` (que fica em `AGUARDANDO` ou `PAUSADO`) mas segue em "depende de você" e no ATENÇÃO como "parado há N min", qualquer que seja o motivo; só some com progresso depois dele, com a pausa do dono ou quando o próprio painel vê a cura.
+- **`mutar` e `mutacoes`** (REQ-GRD-4, REQ-GRD-5): `loop.mjs mutar <task> (<nome> | --arquivo <json>)` roda a mutação num espelho descartável, no sha do último `task.concluida`, depois do teste basal e com o restauro de banco; só `morta` conta como prova (`viva`, `nao_provada` e `basal_vermelho` saem com rc 1). O revisor deixa de editar arquivo protegido (um workflow, por exemplo). `loop.mjs mutacoes <task> --de <arquivo>` grava a lista inteira da task; só cria ou acrescenta, e trocar ou remover é emenda. A guarda libera o `mutar` ao revisor e o `mutacoes` ao implementador, só da worktree da própria task; os agentes, o `reference/prompts.md` e a skill de review o ensinam.
+- **`integrar`** (REQ-GAT-1, REQ-GAT-3, REQ-GAT-4): task com merge da linha principal integra com `--rebase-merges` (ou sem rebase, se a base já é ancestral) e recusa o merge à mão que o rebase refaria; `mutacoes_divergentes` recusa quando a lista de mutações da base mudou e difere da revisada, e o revisor vê o que entrou por `mutacoes`; os `recursos` da task chegam ao gate, que restaura antes de medir o recurso que um gate morto deixou sujo (gate vivo: `recurso_em_uso`); mutação de banco que nasce com a task, sem restauro, recusa (`mutacao_sem_restauro`).
+- **Plano e gate** (REQ-GAT-1, REQ-GAT-2): `gates.banco` e `recursos` da task entram no `plano-executavel`, que também recusa título de task acima de 40 colunas; o gate conta o resumo do Playwright e a linha com prefixo de monorepo, soma a cadeia e guarda a suíte verde por árvore, comando, recursos e ambiente.
+- **Dona sem processo legível** (REQ-DNO-1): o item `dona_ilegivel` aparece em `loop.mjs fila listar` e no painel, do dono e nunca da própria dona; o dono digita `/gabarito-mestre:liberar <task>` e a task volta ao destino dela, e o aviso do Stop e as recusas citam a sessão da dona (`claude --resume <id>`). `assumir` separa `claude agents` lento ou com erro (`agentes_sem_resposta`: repita) de `claude` fora do PATH (`claude_ausente`), e a recusa `dono_vivo` oferece `esperar --motivo coordenacao`.
+- **Pouso** (backlog 394): o subagente `waiting` que já entregou não segura mais o `/clear` automático (vale `taskStatus: completed`, ou o hand-back depois do último `running`), e a conta de tentativas só zera com a limpeza confirmada pela base abaixo de `x` (evento novo `sessao.limpa`).
+- **Fila**: a consulta que já tem decisão do mesmo hash não conta como pergunta aberta; `abrir` e `fechar` refeitos resolvem a operação que falhou; emenda que cria o REQ pergunta à Sombra por `--task`, não por `--req`.
+- **Skill `gabarito-loop`**: ensina a declarar e encerrar a espera (com `--ref` e `--ate`) e a pausar e retomar pelo CLI.
+- **Recarga do plugin pelo mod** (REQ-POU-1): depois de um `claude plugin update`, o mod roda `reload-plugins` sozinho, uma vez por versão em cada processo (a marca é do processo, não da conversa: o `/clear` não refaz; duas sessões são dois processos, e a recarga de uma não cala a outra nem a falha numa cala as demais; o `$.store` não guarda marca), quando a sessão está interativa, sem task em voo e sem pouso pendente (a versão instalada é a da entrada do registro que vale para a sessão: a project deste repo, senão a user; ambígua ⇒ não recarrega; o aviso "recarregado" só sai se a releitura confirmar a versão nova; falha ⇒ aviso com `/reload-plugins`, sem repetir). Skills, agentes e hooks passam à versão nova sem o dono digitar o comando; o código do próprio mod só muda numa sessão nova (medido, `docs/aprendizados/gm32-spike-reload.md`).
+- Eventos novos, ignorados com aviso pela 2.8.0: `pergunta.dono`, `recibo.gravado`, `aviso.sessao` e `sessao.limpa`.
+
+### Para quem já usa
+
+- `gates.banco` (padrões de arquivo de banco) e `recursos` na task são chaves novas e opcionais: sem elas o `abrir` e o `integrar` se comportam como na 2.8.0. Com elas, mutação em arquivo de banco sem `restaurar` recusa já no `abrir`.
+- Subagent que precisava gravar mutações da task passa a usar `mutacoes`; o revisor roda `mutar` em vez de editar o arquivo.
+- `.harness/PAUSAR` sem autor, antigo ou ilegível continua sendo do dono: o CLI não o retoma. Para pausar de dentro do loop use `pausa.mjs pausar --motivo <t>`.
+- A espera vigente do dono ou do orquestrador mostra `AGUARDANDO`; ela nunca esconde uma parada do núcleo que pede o dono.
+
+### Issues que fecham
+
+Cada issue fecha só com o teste que a reproduz verde.
+
+- #80: a mutação suja o banco e o gate o devolve limpo, com 2 mutações do mesmo arquivo em seguida. Testes: `cadeia-sql` (`gate-restauro.test.mjs`) e `fumaca-gm27-integra-e-restaura` (`fumaca-gm27.test.mjs`).
+- #84: o `plano-executavel` recusa o título longo de task. Teste: `titulo-41-colunas-recusa` (`plano-executavel.test.mjs`).
+- #89: a espera declarada vale igual no `proxima`, no Stop, no mod e no painel, e vence sozinha. Testes: `espera-igual-nas-4-camadas` (`costura-camadas.test.mjs`) e `fumaca-gm32-espera` (`fumaca-gm32.test.mjs`).
+- #96: o gate conta o Playwright e soma a cadeia. Testes: `playwright-cada-campo` (`gate-contagem.test.mjs`) e `cadeia-soma-os-tres` (`gate-contagem.test.mjs`).
+- #106: o recurso que um gate morto deixou sujo é restaurado pelos `recursos` da task no `integrar`. Testes: `recursos-da-task-no-integrar` (`costura-camadas.test.mjs`) e `fumaca-gm32-recursos` (`fumaca-gm32.test.mjs`).
+- #117: a task com merge integra sem perder o commit da linha principal. Teste: `task-com-merge-ate-integrada` (`loop-integrar.test.mjs`).
+- #118: a pausa do orquestrador pelo CLI, com a Sombra lendo e o `PAUSADO` no painel, e a do dono que o CLI não desfaz. Testes: `fumaca-gm32-pausa` (`fumaca-gm32.test.mjs`) e `cli-pausar-nao-troca-o-autor-do-dono` (`pausa.test.mjs`).
+- #119: o revisor muta pelo CLI, num espelho, e a worktree não muda. Testes: `mutar-morta-pelo-cli` (`loop-mutacoes.test.mjs`) e `fumaca-gm32-mutar-workflow` (`fumaca-gm32.test.mjs`).
+- #120: o implementador grava as mutações da task pelo CLI, só criando ou acrescentando. Teste: `mutacoes-cria` (`loop-mutacoes.test.mjs`).
+- #121: o `integrar` recusa mutações que divergem da base e diz quais faltam ou mudaram. Teste: `divergente-lista-faltam-e-mudaram` (`loop-integrar.test.mjs`).
+- #124: a fila só monta `--req` quando a spec já tem o REQ; a emenda que o cria pergunta à Sombra por `--task` (T43). Teste: `reancorar-emenda-fora-da-spec` (`fila.test.ts`).
+
+### Volta
+
+- Voltar à 2.8.0 só sem task em voo, sem pausa do orquestrador, sem espera vigente e sem recurso sujo. Os eventos novos (`pergunta.dono`, `recibo.gravado`, `aviso.sessao`, `sessao.limpa`) são ignorados com aviso. A pausa nova é lida como pausa e só o dono a tira. A 2.8.0 lê `espera.declarada`, mas não tem `esperar --encerrar`: a espera vigente segura até vencer, por isso a volta exige "sem espera vigente". `gates.banco` e `recursos` da task voltam a ser ignorados no `abrir`, e o pouso volta a contar o subagente `waiting` que já entregou.
+
+### Limites declarados
+
+- O hand-back que o pouso lê não vê subagente que entregou fora do loop: o pouso pode limpar enquanto um subagente entregue ainda tem trabalho em 2º plano, e o 2º relatório chega a uma conversa limpa (o 1º já está no diário). O valor real de `taskStatus` ao vivo não foi medido; sem ele a marca do hand-back sustenta a regra.
+- `agentes_sem_resposta` manda repetir: com `claude agents` sempre lento o `assumir` nunca anda; o dono vê o comando e a causa.
+- Suspeita, não medida: a recusa de `-p`, `--print` e sessão de SDK nos hooks do dono (`/gabarito pausar|retomar`, `/gabarito-mestre:liberar`). Se o aplicativo desktop rodar como SDK, o dono no desktop não pausa pelo hook nem libera dona ilegível: a saída é o terminal (MA-5, sem medida).
+- Os hooks do dono `emenda`, `aprovar`, `responder` e `comando-dono` não recusam `-p` (da 2.8.0); fica para a MA-5.
+- O corte do nome do processo em 15 caracteres vale só para o Linux; no macOS o nome vem inteiro.
+- Sob o mesmo usuário do sistema, um `node -e` com o script do hook do dono e um JSON falso grava a mesma pausa: o núcleo não distingue (evita acidente, não ataque).
+- Restauro e conferência continuam sendo comandos do projeto: o gate confere o código de saída e a repetição, não o conteúdo do banco. A trava de recurso entre gates simultâneos (REQ-PAR-2) é da GM-29.
+- A costura e a fumaça rodam sem o `claude` real. Pausa e retomada sem clique, `mutar` de workflow pelo revisor real, pouso com subagente entregue e a medida da espera no projeto piloto são o aceite com sessão real, ainda por fazer.
+
 ## [2.8.0] — 2026-12-21
 
 Confiar (GM-27, recorte de 21/12): o subagent só roda o que a lista do papel permite, cada task em voo tem uma dona e só ela mexe nela, e o gate devolve limpo o recurso que a mutação suja. A pausa e a espera pelo CLI, o `mutar` e o `mutacoes` e o resto da lista chegam na 2.8.1.

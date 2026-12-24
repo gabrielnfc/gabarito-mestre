@@ -1,0 +1,332 @@
+[
+ {
+  "nome": "pw-cor",
+  "simulada": false,
+  "saida": "\n\u001b[2mRunning \u001b[22m3\u001b[2m tests using \u001b[22m1\u001b[2m worker\u001b[22m\n\n  \u001b[32m✓\u001b[39m  \u001b[2m1 \u001b[22mpw/ok.spec.js:1:47 › um\u001b[2m (1ms)\u001b[22m\n  \u001b[32m✓\u001b[39m  \u001b[2m2 \u001b[22mpw/ok.spec.js:1:83 › dois\u001b[2m (0ms)\u001b[22m\n  \u001b[32m-\u001b[39m  \u001b[2m3 \u001b[22m\u001b[36mpw/ok.spec.js:1:126 › tres\u001b[39m\n\n\u001b[33m  1 skipped\u001b[39m\n\u001b[32m  2 passed\u001b[39m\u001b[2m (208ms)\u001b[22m\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-falha",
+  "simulada": false,
+  "saida": "\nRunning 2 tests using 1 worker\n\n(node:55821) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  1 pw/ruim.spec.js:1:47 › um (1ms)\n  ✘  2 pw/ruim.spec.js:1:83 › ruim (1ms)\n\n\n  1) pw/ruim.spec.js:1:83 › ruim ───────────────────────────────────────────────────────────────────\n\n    Error: expect(received).toBe(expected) // Object.is equality\n\n    Expected: 2\n    Received: 1\n\n    > 1 | import {test,expect} from '@playwright/test'; test('um',()=>{expect(1).toBe(1)}); test('ruim',()=>{expect(1).toBe(2)});\n        |                                                                                                              ^\n      2 |\n        at /proj/pw/ruim.spec.js:1:110\n\n    Error Context: pw-out/ruim-ruim/error-context.md\n\n  1 failed\n    pw/ruim.spec.js:1:83 › ruim ────────────────────────────────────────────────────────────────────\n  1 passed (232ms)\n",
+  "esperado": {
+   "tests": 2,
+   "pass": 1,
+   "fail": 1,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-flaky",
+  "simulada": false,
+  "saida": "\nRunning 2 tests using 1 worker\n\n(node:55686) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  1 pw/flaky.spec.js:1:47 › um (1ms)\n  ✘  2 pw/flaky.spec.js:1:83 › flaky (1ms)\n(node:55687) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  3 pw/flaky.spec.js:1:83 › flaky (retry #1) (1ms)\n\n\n  1) pw/flaky.spec.js:1:83 › flaky ─────────────────────────────────────────────────────────────────\n\n    Error: expect(received).toBe(expected) // Object.is equality\n\n    Expected: 1\n    Received: 0\n\n    > 1 | import {test,expect} from '@playwright/test'; test('um',()=>{expect(1).toBe(1)}); test('flaky',({}, i)=>{expect(i.retry).toBe(1)});\n        |                                                                                                                          ^\n      2 |\n        at /proj/pw/flaky.spec.js:1:122\n\n    Error Context: pw-out/flaky-flaky/error-context.md\n\n  1 flaky\n    pw/flaky.spec.js:1:83 › flaky ──────────────────────────────────────────────────────────────────\n  1 passed (414ms)\n",
+  "esperado": {
+   "tests": 2,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-puro",
+  "simulada": false,
+  "saida": "\nRunning 3 tests using 1 worker\n\n(node:54597) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  1 pw/ok.spec.js:1:47 › um (1ms)\n  ✓  2 pw/ok.spec.js:1:83 › dois (0ms)\n  -  3 pw/ok.spec.js:1:126 › tres\n\n  1 skipped\n  2 passed (214ms)\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-rep-dot",
+  "simulada": false,
+  "saida": "\nRunning 3 tests using 1 worker\n(node:55214) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n··°\n  1 skipped\n  2 passed (215ms)\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-rep-github",
+  "simulada": false,
+  "saida": "\nRunning 3 tests using 1 worker\n\n(node:55676) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n\n[1/3] pw/ok.spec.js:1:47 › um\n[2/3] pw/ok.spec.js:1:83 › dois\n[3/3] pw/ok.spec.js:1:126 › tres\n  1 skipped\n  2 passed (207ms)\n::notice title=🎭 Playwright Run Summary::  1 skipped%0A  2 passed (207ms)\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-rep-json",
+  "simulada": false,
+  "saida": "{\n  \"config\": {\n    \"argv\": [\n      \"/usr/local/bin/node\",\n      \"/proj/node_modules/@playwright/test/cli.js\",\n      \"test\",\n      \"ok\",\n      \"--reporter=json\"\n    ],\n    \"configFile\": \"/proj/playwright.config.js\",\n    \"rootDir\": \"/proj/pw\",\n    \"failOnFlakyTests\": false,\n    \"forbidOnly\": false,\n    \"fullyParallel\": false,\n    \"globalSetup\": null,\n    \"globalTeardown\": null,\n    \"globalTimeout\": 0,\n    \"grep\": {},\n    \"grepInvert\": null,\n    \"maxFailures\": 0,\n    \"metadata\": {\n      \"actualWorkers\": 1\n    },\n    \"preserveOutput\": \"always\",\n    \"projects\": [\n      {\n        \"outputDir\": \"/proj/pw-out\",\n        \"repeatEach\": 1,\n        \"retries\": 0,\n        \"metadata\": {\n          \"actualWorkers\": 1\n        },\n        \"id\": \"\",\n        \"name\": \"\",\n        \"testDir\": \"/proj/pw\",\n        \"testIgnore\": [],\n        \"testMatch\": [\n          \"**/*.@(spec|test).?(c|m)[jt]s?(x)\"\n        ],\n        \"timeout\": 30000\n      }\n    ],\n    \"filteredProjects\": [\n      {\n        \"grep\": {},\n        \"grepInvert\": null,\n        \"outputDir\": \"/proj/pw-out\",\n        \"repeatEach\": 1,\n        \"retries\": 0,\n        \"metadata\": {\n          \"actualWorkers\": 1\n        },\n        \"name\": \"\",\n        \"testDir\": \"/proj/pw\",\n        \"snapshotDir\": \"/proj/pw\",\n        \"testIgnore\": [],\n        \"testMatch\": \"**/*.@(spec|test).?(c|m)[jt]s?(x)\",\n        \"timeout\": 30000,\n        \"use\": {},\n        \"dependencies\": [],\n        \"ignoreSnapshots\": false,\n        \"__projectId\": \"\"\n      }\n    ],\n    \"quiet\": false,\n    \"reporter\": [\n      [\n        \"json\"\n      ]\n    ],\n    \"reportSlowTests\": {\n      \"max\": 5,\n      \"threshold\": 300000\n    },\n    \"shard\": null,\n    \"tags\": [],\n    \"updateSnapshots\": \"default\",\n    \"updateSourceMethod\": \"patch\",\n    \"version\": \"1.64.1\",\n    \"workers\": 1,\n    \"webServer\": null\n  },\n  \"suites\": [\n    {\n      \"title\": \"ok.spec.js\",\n      \"file\": \"ok.spec.js\",\n      \"column\": 0,\n      \"line\": 0,\n      \"specs\": [\n        {\n          \"title\": \"um\",\n          \"ok\": true,\n          \"tags\": [],\n          \"tests\": [\n            {\n              \"timeout\": 30000,\n              \"annotations\": [],\n              \"expectedStatus\": \"passed\",\n              \"projectId\": \"\",\n              \"projectName\": \"\",\n              \"results\": [\n                {\n                  \"workerIndex\": 0,\n                  \"parallelIndex\": 0,\n                  \"status\": \"passed\",\n                  \"duration\": 2,\n                  \"errors\": [],\n                  \"stdout\": [],\n                  \"stderr\": [],\n                  \"retry\": 0,\n                  \"startTime\": \"2026-12-18T18:04:42.853Z\",\n                  \"annotations\": [],\n                  \"attachments\": []\n                }\n              ],\n              \"status\": \"expected\"\n            }\n          ],\n          \"id\": \"e22c2c56aa01e4b61de3-505bd94ce03264e6bdb3\",\n          \"file\": \"ok.spec.js\",\n          \"line\": 1,\n          \"column\": 47\n        },\n        {\n          \"title\": \"dois\",\n          \"ok\": true,\n          \"tags\": [],\n          \"tests\": [\n            {\n              \"timeout\": 30000,\n              \"annotations\": [],\n              \"expectedStatus\": \"passed\",\n              \"projectId\": \"\",\n              \"projectName\": \"\",\n              \"results\": [\n                {\n                  \"workerIndex\": 0,\n                  \"parallelIndex\": 0,\n                  \"status\": \"passed\",\n                  \"duration\": 0,\n                  \"errors\": [],\n                  \"stdout\": [],\n                  \"stderr\": [],\n                  \"retry\": 0,\n                  \"startTime\": \"2026-12-18T18:04:42.869Z\",\n                  \"annotations\": [],\n                  \"attachments\": []\n                }\n              ],\n              \"status\": \"expected\"\n            }\n          ],\n          \"id\": \"e22c2c56aa01e4b61de3-b07dfa92c6e303d83e26\",\n          \"file\": \"ok.spec.js\",\n          \"line\": 1,\n          \"column\": 83\n        },\n        {\n          \"title\": \"tres\",\n          \"ok\": true,\n          \"tags\": [],\n          \"tests\": [\n            {\n              \"timeout\": 30000,\n              \"annotations\": [\n                {\n                  \"type\": \"skip\",\n                  \"location\": {\n                    \"file\": \"/proj/pw/ok.spec.js\",\n                    \"line\": 1,\n                    \"column\": 126\n                  }\n                }\n              ],\n              \"expectedStatus\": \"skipped\",\n              \"projectId\": \"\",\n              \"projectName\": \"\",\n              \"results\": [\n                {\n                  \"workerIndex\": 0,\n                  \"parallelIndex\": 0,\n                  \"status\": \"skipped\",\n                  \"duration\": 0,\n                  \"errors\": [],\n                  \"stdout\": [],\n                  \"stderr\": [],\n                  \"retry\": 0,\n                  \"startTime\": \"2026-12-18T18:04:42.873Z\",\n                  \"annotations\": [\n                    {\n                      \"type\": \"skip\",\n                      \"location\": {\n                        \"file\": \"/proj/pw/ok.spec.js\",\n                        \"line\": 1,\n                        \"column\": 126\n                      }\n                    }\n                  ],\n                  \"attachments\": []\n                }\n              ],\n              \"status\": \"skipped\"\n            }\n          ],\n          \"id\": \"e22c2c56aa01e4b61de3-a92a3e940c29a0fb58c3\",\n          \"file\": \"ok.spec.js\",\n          \"line\": 1,\n          \"column\": 126\n        }\n      ]\n    }\n  ],\n  \"errors\": [],\n  \"stats\": {\n    \"startTime\": \"2026-12-18T18:04:42.663Z\",\n    \"duration\": 217.812,\n    \"expected\": 2,\n    \"skipped\": 1,\n    \"unexpected\": 0,\n    \"flaky\": 0\n  }\n}\n",
+  "esperado": {
+   "tests": null,
+   "pass": null,
+   "fail": null,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-rep-junit",
+  "simulada": false,
+  "saida": "<testsuites id=\"\" name=\"\" tests=\"3\" failures=\"0\" skipped=\"1\" errors=\"0\" time=\"0.21378699999999998\">\n<testsuite name=\"ok.spec.js\" timestamp=\"2026-12-18T18:04:43.129Z\" hostname=\"\" tests=\"3\" failures=\"0\" skipped=\"1\" time=\"0.002\" errors=\"0\">\n<testcase name=\"um\" classname=\"ok.spec.js\" time=\"0.002\">\n</testcase>\n<testcase name=\"dois\" classname=\"ok.spec.js\" time=\"0\">\n</testcase>\n<testcase name=\"tres\" classname=\"ok.spec.js\">\n<properties>\n<property name=\"skip\" value=\"\">\n</property>\n</properties>\n<skipped>\n</skipped>\n</testcase>\n</testsuite>\n</testsuites>\n",
+  "esperado": {
+   "tests": null,
+   "pass": null,
+   "fail": null,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-rep-line",
+  "simulada": false,
+  "saida": "\nRunning 3 tests using 1 worker\n\n(node:55206) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n\n[1/3] pw/ok.spec.js:1:47 › um\n[2/3] pw/ok.spec.js:1:83 › dois\n[3/3] pw/ok.spec.js:1:126 › tres\n  1 skipped\n  2 passed (209ms)\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "pw-rep-list",
+  "simulada": false,
+  "saida": "\nRunning 3 tests using 1 worker\n\n(node:55088) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  1 pw/ok.spec.js:1:47 › um (1ms)\n  ✓  2 pw/ok.spec.js:1:83 › dois (0ms)\n  -  3 pw/ok.spec.js:1:126 › tres\n\n  1 skipped\n  2 passed (208ms)\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-cor",
+  "simulada": false,
+  "saida": "\n\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv5.1.0 \u001b[39m\u001b[90m/proj/v/a\u001b[39m\n\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m2 passed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[33m1 skipped\u001b[39m\u001b[90m (3)\u001b[39m\n\u001b[2m   Start at \u001b[22m 15:04:38\n\u001b[2m   Duration \u001b[22m 68ms\u001b[2m (import 46%, transform 21%, worker 18%, tests 14%, environment 1%)\u001b[22m\n\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-pnpm-r",
+  "simulada": false,
+  "saida": "Scope: 2 of 3 workspace projects\nv/a test$ node ../../node_modules/vitest/vitest.mjs run\nv/b test$ node ../../node_modules/vitest/vitest.mjs run\nv/b test:  RUN  v5.1.0 /proj/v/b\nv/a test:  RUN  v5.1.0 /proj/v/a\nv/b test:  Test Files  1 passed (1)\nv/b test:       Tests  2 passed | 1 skipped (3)\nv/b test:    Start at  15:04:46\nv/b test:    Duration  71ms (import 45%, transform 23%, worker 18%, tests 13%, environment 1%)\nv/a test:  Test Files  1 passed (1)\nv/a test:       Tests  2 passed | 1 skipped (3)\nv/a test:    Start at  15:04:46\nv/a test:    Duration  72ms (import 44%, transform 24%, worker 18%, tests 13%, environment 1%)\nv/b test: Done\nv/a test: Done\n",
+  "esperado": {
+   "tests": 6,
+   "pass": 4,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-pnpm-stream",
+  "simulada": false,
+  "saida": "Scope: 2 of 3 workspace projects\nScope: all 3 workspace projects\nAlready up to date\n\nDone in 188ms using pnpm v11.5.1\n\n   ╭───────────────────────────────────────────────╮\n   │                                               │\n   │      Update available! 11.5.1 → 12.30.1.      │\n   │     Changelog: https://pnpm.io/v/12.30.1      │\n   │   To update, run: corepack use pnpm@12.30.1   │\n   │                                               │\n   ╰───────────────────────────────────────────────╯\n\nv/b test$ node ../../node_modules/vitest/vitest.mjs run\nv/a test$ node ../../node_modules/vitest/vitest.mjs run\nv/b test:  RUN  v5.1.0 /proj/v/b\nv/a test:  RUN  v5.1.0 /proj/v/a\nv/a test:  Test Files  1 passed (1)\nv/a test:       Tests  2 passed | 1 skipped (3)\nv/a test:    Start at  15:04:45\nv/a test:    Duration  65ms (import 45%, transform 24%, worker 17%, tests 13%, environment 1%)\nv/b test:  Test Files  1 passed (1)\nv/b test:       Tests  2 passed | 1 skipped (3)\nv/b test:    Start at  15:04:45\nv/b test:    Duration  71ms (transform 48%, import 31%, worker 11%, tests 9%, environment 1%)\nv/a test: Done\nv/b test: Done\n",
+  "esperado": {
+   "tests": 6,
+   "pass": 4,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-puro",
+  "simulada": false,
+  "saida": "\n RUN  v5.1.0 /proj/v/a\n\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:38\n   Duration  81ms (transform 48%, import 29%, worker 15%, tests 8%)\n\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-agent",
+  "simulada": false,
+  "saida": "\n RUN  v5.1.0 /proj/v/a\n\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:39\n   Duration  65ms (import 47%, transform 21%, worker 18%, tests 14%, environment 1%)\n\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-dot",
+  "simulada": false,
+  "saida": "\n RUN  v5.1.0 /proj/v/a\n\n··-\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:38\n   Duration  64ms (import 46%, transform 21%, worker 17%, tests 15%, environment 1%)\n\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-github-actions",
+  "simulada": false,
+  "saida": "",
+  "esperado": {
+   "tests": null,
+   "pass": null,
+   "fail": null,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-json",
+  "simulada": false,
+  "saida": "JSON report written to /proj/v/a/.vitest/json/output.json\n",
+  "esperado": {
+   "tests": null,
+   "pass": null,
+   "fail": null,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-junit",
+  "simulada": false,
+  "saida": "JUNIT report written to /proj/v/a/.vitest/junit/output.xml\n",
+  "esperado": {
+   "tests": null,
+   "pass": null,
+   "fail": null,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-minimal",
+  "simulada": false,
+  "saida": "\n RUN  v5.1.0 /proj/v/a\n\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:40\n   Duration  67ms (import 47%, transform 21%, worker 17%, tests 13%, environment 1%)\n\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-tap-flat",
+  "simulada": false,
+  "saida": "TAP version 13\n1..3\nok 1 - x.test.js > um # time=0.78ms\nok 2 - x.test.js > dois # time=0.08ms\nok 3 - x.test.js > tres # SKIP\n",
+  "esperado": {
+   "tests": null,
+   "pass": null,
+   "fail": null,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-tap",
+  "simulada": false,
+  "saida": "TAP version 13\n1..1\nok 1 - x.test.js # time=1.36ms {\n    1..3\n    ok 1 - um # time=0.71ms\n    ok 2 - dois # time=0.08ms\n    ok 3 - tres # SKIP\n}\n",
+  "esperado": {
+   "tests": null,
+   "pass": null,
+   "fail": null,
+   "node": false
+  }
+ },
+ {
+  "nome": "vitest-rep-verbose",
+  "simulada": false,
+  "saida": "\n RUN  v5.1.0 /proj/v/a\n\n ✓ x.test.js > um 1ms\n ✓ x.test.js > dois 0ms\n ↓ x.test.js > tres\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:38\n   Duration  66ms (import 46%, transform 22%, worker 18%, tests 14%, environment 1%)\n\n",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "SIM turbo pkg:test: vitest",
+  "simulada": true,
+  "saida": "@m/a:test: \n@m/a:test:  RUN  v5.1.0 /proj/v/a\n@m/a:test: \n@m/a:test: \n@m/a:test:  Test Files  1 passed (1)\n@m/a:test:       Tests  2 passed | 1 skipped (3)\n@m/a:test:    Start at  15:04:38\n@m/a:test:    Duration  81ms (transform 48%, import 29%, worker 15%, tests 8%)\n@m/a:test: \n@m/a:test: ",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "SIM turbo pkg:test: vitest cor",
+  "simulada": true,
+  "saida": "\u001b[35m@m/a:test: \u001b[0m\n\u001b[35m@m/a:test: \u001b[0m\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv5.1.0 \u001b[39m\u001b[90m/proj/v/a\u001b[39m\n\u001b[35m@m/a:test: \u001b[0m\n\u001b[35m@m/a:test: \u001b[0m\n\u001b[35m@m/a:test: \u001b[0m\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[35m@m/a:test: \u001b[0m\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m2 passed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[33m1 skipped\u001b[39m\u001b[90m (3)\u001b[39m\n\u001b[35m@m/a:test: \u001b[0m\u001b[2m   Start at \u001b[22m 15:04:38\n\u001b[35m@m/a:test: \u001b[0m\u001b[2m   Duration \u001b[22m 68ms\u001b[2m (import 46%, transform 21%, worker 18%, tests 14%, environment 1%)\u001b[22m\n\u001b[35m@m/a:test: \u001b[0m\n\u001b[35m@m/a:test: \u001b[0m",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "SIM turbo pkg:test: playwright",
+  "simulada": true,
+  "saida": "@m/a:test: \n@m/a:test: Running 3 tests using 1 worker\n@m/a:test: \n@m/a:test: (node:54597) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n@m/a:test: (Use `node --trace-warnings ...` to show where the warning was created)\n@m/a:test:   ✓  1 pw/ok.spec.js:1:47 › um (1ms)\n@m/a:test:   ✓  2 pw/ok.spec.js:1:83 › dois (0ms)\n@m/a:test:   -  3 pw/ok.spec.js:1:126 › tres\n@m/a:test: \n@m/a:test:   1 skipped\n@m/a:test:   2 passed (214ms)\n@m/a:test: ",
+  "esperado": {
+   "tests": 3,
+   "pass": 2,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "SIM turbo pkg:test: node",
+  "simulada": true,
+  "saida": "@m/a:test: ℹ tests 3\n@m/a:test: ℹ pass 3\n@m/a:test: ℹ fail 0",
+  "esperado": {
+   "tests": 3,
+   "pass": 3,
+   "fail": 0,
+   "node": true
+  }
+ },
+ {
+  "nome": "cadeia vitest+playwright",
+  "simulada": false,
+  "saida": "\n RUN  v5.1.0 /proj/v/a\n\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:38\n   Duration  81ms (transform 48%, import 29%, worker 15%, tests 8%)\n\n\nRunning 3 tests using 1 worker\n\n(node:54597) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  1 pw/ok.spec.js:1:47 › um (1ms)\n  ✓  2 pw/ok.spec.js:1:83 › dois (0ms)\n  -  3 pw/ok.spec.js:1:126 › tres\n\n  1 skipped\n  2 passed (214ms)\n",
+  "esperado": {
+   "tests": 6,
+   "pass": 4,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "cadeia playwright+vitest",
+  "simulada": false,
+  "saida": "\nRunning 3 tests using 1 worker\n\n(node:54597) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓  1 pw/ok.spec.js:1:47 › um (1ms)\n  ✓  2 pw/ok.spec.js:1:83 › dois (0ms)\n  -  3 pw/ok.spec.js:1:126 › tres\n\n  1 skipped\n  2 passed (214ms)\n\n RUN  v5.1.0 /proj/v/a\n\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:38\n   Duration  81ms (transform 48%, import 29%, worker 15%, tests 8%)\n\n",
+  "esperado": {
+   "tests": 6,
+   "pass": 4,
+   "fail": 0,
+   "node": false
+  }
+ },
+ {
+  "nome": "cadeia node(3)+vitest(2)",
+  "simulada": false,
+  "saida": "ℹ tests 3\nℹ pass 3\nℹ fail 0\n\n RUN  v5.1.0 /proj/v/a\n\n\n Test Files  1 passed (1)\n      Tests  2 passed | 1 skipped (3)\n   Start at  15:04:38\n   Duration  81ms (transform 48%, import 29%, worker 15%, tests 8%)\n\n",
+  "esperado": {
+   "tests": 6,
+   "pass": 5,
+   "fail": 0,
+   "node": true
+  }
+ }
+]

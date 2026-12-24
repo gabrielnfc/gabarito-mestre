@@ -8,6 +8,8 @@ import { mkdtempSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { stopPodeBloquear, chaveDaAcao } from '../dist/stop.js';
+import { comFila } from '../dist/fila.js';
+import { saidaParaAcao } from '../scripts/stop-loop.mjs';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
 import { APROVA_E, CAPACIDADE_PADRAO, CONFIG_PADRAO, IMPL_E, INTEGRA_E, REPROVA_E, SCRIPT as LOOP, ambiente, comOrigin, escreve, grava, gravarBase, gravarContexto, planoDe, relogioDe } from './_loop-cli-helpers.mjs';
 
@@ -485,4 +487,52 @@ test('stop-conhece-toda-acao: um caso real por tipo de AcaoLoop; o proxima chega
     assert.deepEqual(stopPodeBloquear(acao, { pendente: true, noTeto: true }), { tipo: 'block' }, `${acao.tipo}: a task já é desta conversa; o pouso e o teto não a calam`);
     assert.deepEqual(stopPodeBloquear(acao, { anterior: { acao: chaveDaAcao(acao) } }), { tipo: 'aviso', motivo: 'ja_pedida' }, acao.tipo);
   }
+});
+
+test('stop-depois-do-parar-fala-so-do-item-novo-entre-dois (backlog X4, GM-32 T17): dúvida técnica ANTES do loop.parar e outra DEPOIS: o Stop pede só o comando da de depois (a de antes segue na fila, sem ser cobrada)', () => {
+  const amb = ambiente({ plano: TRES, ...SLOTS_4 });
+  amb.semear([TECNICA('T3', 'qual biblioteca de datas?'), ['loop.parar', { motivo: 'sem_progresso', stops: 3 }], TECNICA('T3', 'qual formato de moeda?')]);
+  const fila = ok(amb, ['fila', 'listar']).j;
+  assert.deepEqual(fila.itens.map((i) => i.id).sort(), ['loop:1', 'loop:3'], `as duas dúvidas estão na fila: ${JSON.stringify(fila.itens)}`);
+  const s = stopDe(amb);
+  bloqueia(s, /sombra\.mjs perguntar --duvida loop:3/);
+  assert.doesNotMatch(s.j.reason, /loop:1\b/, 'a dúvida de antes do parar não volta no texto do Stop');
+  // 3+ voltas sobre o mesmo diário: o Stop não passa a cobrar a velha
+  for (let i = 0; i < 3; i++) assert.doesNotMatch(stopDe(amb).out, /loop:1\b/);
+});
+
+// Backlog M2 (GM-32 T17), mutação EQUIVALENTE: trocar `fila.suspender` por `false` na chamada de `comFila` do Stop (stop-loop.mjs, `acao = dfila.mod.comFila(acao, fila.itens, fila.suspender)`)
+// não muda nada que o Stop diga. A suspensão só tira o implementador do `junto` despachar; o texto (`saidaParaAcao`) e a chave (`chaveDaAcao`) só leem o `junto` retomar, e o resto do Stop só olha `acao.tipo`.
+// O caso que prova: com e sem suspensão a ação difere (controle, no `junto`) e a saída e a chave são IGUAIS, para cada forma de base com `junto`.
+test('stop-ignora-o-despacho-de-junto (backlog M2, equivalência): a suspensão muda o `junto` despachar e nada que o Stop diz: texto e chave iguais com e sem ela; o `junto` retomar, que o Stop diz, não depende dela', () => {
+  const item = { id: 'loop:1', tipo: 'duvida', responsavel: 'orquestrador', etapa: 'perguntar', tasks: ['T3'], aguardando: false, comando: 'sombra.mjs perguntar --duvida loop:1' };
+  const misto = { tipo: 'despachar', itens: [{ task: 'T1', papel: 'implementador' }, { task: 'T2', papel: 'revisor' }] };
+  const soImpl = { tipo: 'despachar', itens: [{ task: 'T1', papel: 'implementador' }] };
+  const retomar = { tipo: 'retomar', task: 'T2' };
+  for (const base of [misto, soImpl]) {
+    const susp = comFila(base, [item], true);
+    const livre = comFila(base, [item], false);
+    assert.notDeepEqual(susp.junto, livre.junto, 'controle: a suspensão muda o `junto` despachar');
+    assert.deepEqual(saidaParaAcao(susp, 'GM-10'), saidaParaAcao(livre, 'GM-10'), 'o texto do Stop é o mesmo');
+    assert.equal(chaveDaAcao(susp), chaveDaAcao(livre), 'a chave do Stop é a mesma');
+  }
+  const r = comFila(retomar, [item], true);
+  assert.deepEqual(r, comFila(retomar, [item], false), 'o `junto` retomar não depende da suspensão');
+  assert.match(saidaParaAcao(r, 'GM-10').reason, /reabra a task T2/);
+});
+
+test('stop-fila-com-task-livre-pede-so-os-itens (GM-32 T17): item visto em turno anterior sem tratamento e task livre: o block do Stop pede só os itens da fila, nunca o despacho (a suspensão em si não aparece no Stop: ver `stop-ignora-o-despacho-de-junto`)', () => {
+  const amb = ambiente({ plano: TRES, ...SLOTS_4 });
+  amb.semear([TECNICA('T3')]);
+  const antes = proxima(amb); // anota o item no turno 0: ainda não suspende
+  assert.deepEqual([antes.acao.tipo, antes.acao.junto?.itens?.some((i) => i.papel === 'implementador')], ['resolver', true], JSON.stringify(antes.acao));
+  stopDe(amb);
+  stopDe(amb); // o turno anda a cada Stop
+  amb.semear([FALHA('abrir T2', 'T2', 'worktree_falhou: x')]); // item novo: chave nova, o Stop volta a bloquear
+  const p = proxima(amb);
+  assert.equal(p.acao.tipo, 'resolver');
+  assert.equal(p.acao.junto?.itens?.some((i) => i.papel === 'implementador') ?? false, false, `suspensa: o proxima não oferece implementador: ${JSON.stringify(p.acao.junto)}`);
+  const s = stopDe(amb);
+  bloqueia(s, /fila resolver loop:\d+/);
+  assert.doesNotMatch(s.j.reason, /despache|implementador/i, 'o block pede os itens da fila, não o despacho de task nova');
 });

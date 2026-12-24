@@ -1,0 +1,234 @@
+[
+ {
+  "nome": "T40a_sem_a_regra_minha_de_antes",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "if (situacao === 'minha_de_antes' && sinais.vivos > 0 && !despachoNegadoDepoisDoIniciar(ord.eventos, id)) return 'continuar';",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"costura-esc-clear-vivos-de-outra-task\" test/costura-mod-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40a2_o_despacho_negado_nao_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "sinais.vivos > 0 && !despachoNegadoDepoisDoIniciar(ord.eventos, id)) return 'continuar';",
+  "para": "sinais.vivos > 0) return 'continuar';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"costura-esc-clear-vivos-de-outra-task\" test/costura-mod-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40a3_despacho_negado_de_antes_do_iniciar_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "if (e.tipo === 'task.iniciada') negado = false;\n    else if (e.tipo === 'despacho.negado') negado = true;",
+  "para": "if (e.tipo === 'despacho.negado') negado = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"costura-esc-clear-vivos-de-outra-task\" test/costura-mod-contexto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40b_painel_ignora_a_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "try { vigentes = esperasVigentes(ord, new Date(entrada.agoraMs).toISOString()); } catch { return nenhuma; }",
+  "para": "vigentes = [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"espera-igual-nas-4-camadas\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40b2_painel_mostra_so_a_1a_das_2_esperas",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "esperas: ordem.map((v) => ({",
+  "para": "esperas: ordem.slice(0, 1).map((v) => ({",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"espera-igual-nas-4-camadas|dona-com-2-esperas\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40c_julga_emendas_aceita_operacao_no_lote",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/depende.js",
+  "de": ".filter((i) => i.tipo === 'emenda' && i.responsavel === 'dono')",
+  "para": ".filter((i) => (i.tipo === 'emenda' || i.tipo === 'operacao') && i.responsavel === 'dono')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"fila-item-do-dono-onde-aparece\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40d_espera_vencida_continua_vigente",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "return [...porChave.values()].filter((v) => instante(v.ate) > t0);",
+  "para": "return [...porChave.values()].filter((v) => instante(v.ate) > 0);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"espera-igual-nas-4-camadas\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40e_encerrar_nao_solta_a_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+  "de": "if (formaInvalida(e.tipo, e.dados) === null) porChave.delete(chave);",
+  "para": "if (formaInvalida(e.tipo, e.dados) === null) porChave.get(chave);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dona-com-2-esperas\" test/costura-camadas.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40f_a_pausa_do_orquestrador_vai_ao_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "if (c.pausa !== null && c.pausa.autor === 'dono') itens.push(",
+  "para": "if (c.pausa !== null) itens.push(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"fumaca-gm32-pausa:\" test/fumaca-gm32.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40g_o_painel_chama_toda_pausa_de_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+  "de": "autor: o.autor === 'orquestrador' ? 'orquestrador' : 'dono',",
+  "para": "autor: 'orquestrador',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"fumaca-gm32-pausa-do-dono\" test/fumaca-gm32.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40h_plugin_json_volta_a_2_8_0",
+  "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+  "de": "\"version\": \"2.8.1\"",
+  "para": "\"version\": \"2.8.0\"",
+  "teste": "node --experimental-strip-types --test test/package.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40i_package_json_volta_a_2_8_0",
+  "arquivo": "plugins/gabarito-mestre/gates/package.json",
+  "de": "\"version\": \"2.8.1\"",
+  "para": "\"version\": \"2.8.0\"",
+  "teste": "node --experimental-strip-types --test test/package.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40j_skill_volta_a_esperar_sem_ref_e_ate",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "sem ela, `esperar --motivo coordenacao --ref <task> --ate <HH:MM>` ou peça ao dono.",
+  "para": "sem ela, `esperar --motivo coordenacao` ou peça ao dono.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-diz-a-saida-da-recusa|texto-da-2-8-1-diz-onde-aparece\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40k_skill_sem_o_motivo_do_pausar",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "pausa.mjs\" pausar --motivo <t>` (a Sombra segue lendo)",
+  "para": "pausa.mjs\" pausar` (a Sombra segue lendo)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-diz-onde-aparece\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40l_skill_sem_a_declaracao_da_espera",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "--ate <HH:MM|ISO> [--task <T>]` (até 4 h; `--encerrar <m>` a tira)",
+  "para": "--ate <HH:MM|ISO>` (até 4 h)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-diz-onde-aparece\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40m_changelog_cita_teste_que_nao_existe",
+  "arquivo": "CHANGELOG.md",
+  "de": "Testes: `espera-igual-nas-4-camadas` (`costura-camadas.test.mjs`)",
+  "para": "Testes: `espera-igual-nas-5-camadas` (`costura-camadas.test.mjs`)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-diz-onde-aparece\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40n_changelog_fecha_issue_a_mais",
+  "arquivo": "CHANGELOG.md",
+  "de": "- #121: o `integrar` recusa",
+  "para": "- #122: o `integrar` recusa",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-diz-onde-aparece\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40o_changelog_issue_sem_teste",
+  "arquivo": "CHANGELOG.md",
+  "de": "Teste: `mutacoes-cria` (`loop-mutacoes.test.mjs`).",
+  "para": "Teste: nenhum.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-diz-onde-aparece\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40p_revisor_conta_viva_como_prova",
+  "arquivo": "plugins/gabarito-mestre/agents/gabarito-revisor.md",
+  "de": "só o resultado `morta` conta como prova, e `viva`, `nao_provada` e `basal_vermelho` (rc 1) são achado",
+  "para": "o resultado `viva` também conta como prova",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-mutar-e-mutacoes-nos-4-arquivos\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40q_implementador_troca_e_remove_mutacao",
+  "arquivo": "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+  "de": "o comando só cria ou acrescenta, trocar ou remover é emenda",
+  "para": "o comando troca ou remove o que for preciso",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-mutar-e-mutacoes-nos-4-arquivos\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40r_prompts_implementador_sem_a_ressalva_de_concluir",
+  "arquivo": "plugins/gabarito-mestre/reference/prompts.md",
+  "de": "de dentro da sua worktree e enquanto a task não concluiu.",
+  "para": "de onde quiser.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-mutar-e-mutacoes-nos-4-arquivos\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40s_skill_de_review_so_com_edit",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-review/SKILL.md",
+  "de": "**Só `morta` conta como prova**: `viva`, `nao_provada` e `basal_vermelho` saem com rc 1 e são achado.",
+  "para": "**`viva` também conta**.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-mutar-e-mutacoes-nos-4-arquivos\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40t_changelog_prazo_8h",
+  "arquivo": "CHANGELOG.md",
+  "de": "no máximo 4 h",
+  "para": "no máximo 8 h",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40u_changelog_renova_5_vezes",
+  "arquivo": "CHANGELOG.md",
+  "de": "O mesmo motivo renova até 2 vezes",
+  "para": "O mesmo motivo renova até 5 vezes",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40v_codigo_prazo_8h",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "export const ESPERA_MAX_MS = 4 * 60",
+  "para": "export const ESPERA_MAX_MS = 8 * 60",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40w_codigo_renovacoes_3",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-espera.mjs",
+  "de": "export const RENOVACOES_MAX = 2;",
+  "para": "export const RENOVACOES_MAX = 3;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40x_skill_prazo_8h",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "(até 4 h; ",
+  "para": "(até 8 h; ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"texto-da-2-8-1-numeros-da-espera\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40y_skill_sem_o_export_do_tmpdir",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " (fora da worktree; o agente o exporta em todo Bash de teste, senão o `TMPDIR` próprio não vale)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-loop-tmpdir-exportado-e-rodada-esperada\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T40z_skill_sem_a_rodada_esperada",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " Rodada errada: `rodada esperada: N`.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"skill-loop-tmpdir-exportado-e-rodada-esperada\" test/skills-shell.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

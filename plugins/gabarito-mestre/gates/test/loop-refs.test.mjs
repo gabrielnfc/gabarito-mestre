@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { lerConfigOrigin } from '../lib/config.mjs';
 import { ESPEC_DO_CLI, Falha } from '../scripts/loop.mjs';
-import * as espera from '../scripts/loop-espera.mjs';
 import * as mutacoes from '../scripts/loop-mutacoes.mjs';
 import * as recurso from '../scripts/loop-recurso.mjs';
 import { MOTIVO_SEM_ORIGIN_HEAD, ramoPadraoDe, ramoValido, refs } from '../scripts/loop-refs.mjs';
@@ -527,25 +526,19 @@ describe('abrir avisa a ref de origem que falta', () => {
 });
 
 describe('comandos novos ligados ao despacho', () => {
-  const CASOS = [
-    ['mutar', 'T1', 'nome'],
-    ['mutar', 'T1', '--arquivo', 'm.json'],
-    ['mutacoes', 'T1', '--de', 'm.json'],
-    ['esperar', '--motivo', 'ci', '--ref', 'r', '--ate', '12:00'],
-    ['esperar', '--encerrar', 'ci', '--task', 'T1'],
-  ];
-
-  // GM-27 T11: `recurso` saiu da lista de módulos vazios; o corpo dele tem testes em gate-restauro.test.mjs. Os outros 5 seguem vazios até a task deles.
-  test('modulo-vazio-recusa: cada comando novo responde nao_implementado, rc 1, sem gravar nada (nem na entrega, nem na árvore)', () => {
+  // GM-27 T11: `recurso` saiu da lista de módulos vazios; o corpo dele tem testes em gate-restauro.test.mjs. GM-32 T17: `esperar` também saiu (loop-espera.test.mjs); GM-32 T15: `mutar` e `mutacoes` também (loop-mutacoes.test.mjs).
+  test('mutar-e-mutacoes-no-despacho-chegam-ao-corpo (GM-32 T15): cada comando ligado ao despacho responde com a recusa do corpo real (nunca nao_implementado, nunca uso), sem gravar, em branch de entrega (lê o diário) e fora dela (não acha a entrega)', () => {
     for (const branch of ['enabler/GM-10-loop', 'main']) {
       const amb = ambiente({ branch });
       const antes = bytesDoDiario(amb);
       const efeito = semEfeito(amb);
-      for (const args of CASOS) {
+      const esperado = branch === 'main' ? 'entrega_nao_inferida' : null;
+      for (const [args, daBranch] of [[['mutar', 'T1', 'nome'], 'sem_conclusao'], [['mutar', 'T1', '--arquivo', 'm.json'], 'sem_conclusao'], [['mutacoes', 'T1', '--de', 'm.json'], 'sem_campo_mutacoes']]) {
         const r = amb.cli(args);
         assert.equal(r.rc, 1, `${branch} ${args.join(' ')}: ${r.out}${r.err}`);
         assert.equal(r.j.ok, false);
-        assert.equal(r.j.erro, 'nao_implementado', args.join(' '));
+        assert.notEqual(r.j.erro, 'nao_implementado', args.join(' '));
+        assert.equal(r.j.erro, esperado ?? daBranch, `${branch} ${args.join(' ')}`);
       }
       assert.deepEqual(bytesDoDiario(amb), antes, 'nenhum byte do diário mudou');
       assert.deepEqual(semEfeito(amb), efeito);
@@ -568,15 +561,31 @@ describe('comandos novos ligados ao despacho', () => {
     }
   });
 
-  test('modulo-vazio-recusa: a função de cada módulo lança nao_implementado (rc 1) sem tocar em gravar, no diário nem no plano', async () => {
-    const intocavel = () => { throw new Error('um módulo vazio não grava nem lê'); };
+  test('esperar-no-despacho-chega-ao-corpo (GM-32 T17): `esperar` ligado ao despacho responde com a recusa do corpo real (nunca nao_implementado, nunca uso), sem gravar, em branch de entrega (lê o diário) e fora dela (não acha a entrega)', () => {
+    for (const branch of ['enabler/GM-10-loop', 'main']) {
+      const amb = ambiente({ branch });
+      const antes = bytesDoDiario(amb);
+      const efeito = semEfeito(amb);
+      const sem = amb.cli(['esperar', '--encerrar', 'recurso', '--task', 'T1']);
+      assert.deepEqual([sem.rc, sem.j.erro], [1, branch === 'main' ? 'entrega_nao_inferida' : 'sem_espera_vigente'], `${branch}: ${sem.out}`);
+      const longe = amb.cli(['esperar', '--motivo', 'recurso', '--ref', 'r', '--ate', '2020-01-01T00:00:00Z']);
+      assert.deepEqual([longe.rc, longe.j.erro], [1, 'prazo_no_passado'], `${branch}: ${longe.out}`);
+      const uso = amb.cli(['esperar', '--motivo', 'recurso']);
+      assert.deepEqual([uso.rc, uso.j.erro], [2, 'uso'], `${branch}: ${uso.out}`);
+      assert.deepEqual(bytesDoDiario(amb), antes, 'nenhum byte do diário mudou');
+      assert.deepEqual(semEfeito(amb), efeito);
+    }
+  });
+
+  test('modulo-corpo-recusa-a-forma: a função de `mutar` e de `mutacoes` recusa a forma por uso (rc 2), sem tocar em gravar, no diário nem no plano (GM-32 T15: o corpo deixou de lançar nao_implementado)', async () => {
+    const intocavel = () => { throw new Error('a recusa de forma não grava nem lê'); };
     const deps = { Falha, gravar: intocavel, gravarSemPlano: intocavel, lerDiarioEstrito: intocavel, carregarPlano: intocavel, contexto: intocavel, raizDe: intocavel, rodar: intocavel, agora: intocavel, env: {} };
-    const funcoes = [['mutar', mutacoes.mutar], ['mutacoes', mutacoes.mutacoes], ['esperar', espera.esperar]];
+    const funcoes = [['mutar', mutacoes.mutar], ['mutacoes', mutacoes.mutacoes]];
     for (const [nome, fn] of funcoes) {
       await assert.rejects(fn(deps, [], {}), (e) => {
-        assert.equal(e.erro, 'nao_implementado', nome);
-        assert.equal(e.rc, 1, nome);
-        assert.ok(e.message.startsWith(nome), `${nome}: ${e.message}`);
+        assert.equal(e.erro, 'uso', nome);
+        assert.equal(e.rc, 2, nome);
+        assert.ok(e.message.includes(nome), `${nome}: ${e.message}`);
         return true;
       });
     }

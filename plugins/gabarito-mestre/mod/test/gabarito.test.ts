@@ -7,6 +7,9 @@ import { arquivoSinalLoop, gravarSinalLoop, interpretarSinalLoop, sinalDoLoop } 
 import { botoesComNomes, chavePouso, colunasDosBotoes, faixaDe, faixaUmaLinha, avisoPaneEspera, botoesDoTopo, gravarContexto, indiceDoTopo, LIMITE_DESATUALIZADO_S } from '../painel.mjs'
 import { lerLeitura, pousoPendente, tentativasDoPouso } from '../../gates/dist/pouso-pendente.js'
 import { proximaAcao } from '../../gates/dist/loop.js'
+import { perguntasAbertas } from '../../gates/dist/perguntas.js'
+import { projetarPainel } from '../../gates/dist/painel.js'
+import { textoEspera, textoPausa } from '../../gates/dist/painel-texto.js'
 import { pousoDaFronteira } from '../../gates/dist/pouso.js'
 
 const RAIZ = '/repo'
@@ -24,13 +27,21 @@ type Opc = {
   interativo?: boolean
   surfaces?: string[]
   plano?: boolean
-  agentes?: { id: string; status: string }[] | 'falha' | 'lixo'
+  agentes?: { id: string; status: string; taskStatus?: unknown }[] | 'falha' | 'lixo'
   eventos?: any[]
   lerFalha?: boolean
   lerErro?: string
   instantaneo?: string | 'falha'
   appendFalha?: string[]
   clearFalha?: boolean
+  /** GM-32 T46: as versões que a ponte de versões devolve (carregada na sessão × instalada); ausente ou 'falha' ⇒ a ponte não responde */
+  versoes?: { carregada: unknown; instalada: unknown } | 'falha'
+  /** GM-32 T46: `command.run reload-plugins` lança */
+  reloadFalha?: boolean
+  /** GM-32 T46: o texto que `command.run reload-plugins` devolve (padrão: a forma medida no spike) */
+  reloadTexto?: string
+  /** GM-32 T46: depois do reload a versão instalada relida muda para esta */
+  instaladaDepois?: string
   submitFalha?: boolean
   submitPendente?: boolean
   storeInicial?: Record<string, unknown>
@@ -187,6 +198,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     // painel (T10)
     painel: { ...(o.painel ?? {}) } as PainelOpc, painelStdins: [] as any[], painelArgv: [] as string[][], painelInit: [] as any[], painelFlight: 0, painelLibera: [] as (() => void)[],
     surfaces: (o.surfaces ?? []) as string[], opens: [] as any[], panes: (o.panes ?? []) as any, openResult: (o.openResult ?? { isPlaced: true }) as any, notifies: [] as string[], fills: [] as any[], statuses: [] as (string | undefined)[],
+    reloads: 0, versoesLidas: 0, versoesStdin: [] as any[],
     origens: [] as any[], subStarts: [] as any[], logs: [] as string[], closes: [] as any[], registros: [] as any[], sessaoId: o.sessaoId ?? 'sess-1', ordem: [] as string[], notifyModo: (o.notify ?? 'ok') as string, rateLimits: (o.rateLimits === undefined ? [] : o.rateLimits) as any, fillIsFilled: o.fillIsFilled !== false,
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
@@ -308,6 +320,11 @@ function mundo($: any, on: any, o: Opc = {}) {
         if (o.origin === 'falha') return { deny: 'node não iniciou' }
         return cru0(`${JSON.stringify({ ok: true, origin: o.origin ?? { fonte: 'nenhuma', cfg: null } })}\n`)
       }
+      if (String(argv[2]).startsWith('/*gabarito:versao*/')) {
+        est.versoesLidas += 1; est.versoesStdin.push(q)
+        if (o.versoes === undefined || o.versoes === 'falha') return { deny: 'node não iniciou' }
+        return cru0(`${JSON.stringify({ ok: true, ...o.versoes })}\n`)
+      }
       if (String(argv[2]).startsWith('/*gabarito:base*/')) { est.bases.push(q); return cru0('') }
       if (String(argv[2]).startsWith('/*gabarito:lerbase*/')) {
         est.basesLidas += 1
@@ -414,6 +431,12 @@ function mundo($: any, on: any, o: Opc = {}) {
     return { deny: `process.run inesperado: ${argv.join(' ')}` }
   })
   on('command.run', (_: any, e: any) => {
+    if (e.command === 'reload-plugins') { // GM-32 T46: medido no spike (resultado.md): não lança e devolve o resumo
+      log.push('reload'); est.reloads += 1
+      if (o.reloadFalha) throw new Error('reload-plugins is not available in this mode')
+      if (o.instaladaDepois !== undefined && o.versoes !== undefined && o.versoes !== 'falha') o.versoes = { ...o.versoes, instalada: o.instaladaDepois }
+      return { text: o.reloadTexto ?? 'Reloaded: 1 plugin · 2 skills · 7 agents · 0 hooks' } // a carregada NÃO muda (spike: módulo do mod "unchanged")
+    }
     if (e.command !== 'clear') return { text: '' }
     log.push('clear'); est.clears += 1
     o.aoClear?.()
@@ -1262,6 +1285,23 @@ test('gabarito-pausar-escreve: PAUSAR na raiz principal e loop.pausa', async ($,
   expect(m.arquivos.has(ARQ)).toBe(true)
   expect(r.text).toMatch(/^Pausado/)
   expect(m.grav.filter((g) => g.tipo === 'loop.pausa')).toEqual([{ agente: 'orquestrador', tipo: 'loop.pausa', dados: { estado: 'pausado' } }])
+})
+test('mod-grava-autor-dono: o arquivo é JSON {autor: dono, motivo, em} (GM-32 T16, REQ-GRD-3), com a hora do relógio do mod', async ($, on) => {
+  const m = mundo($, on)
+  await m.inicio()
+  await m.cmd('pausar')
+  const g = JSON.parse(m.escritas.get(ARQ) ?? 'null')
+  expect(Object.keys(g).sort()).toEqual(['autor', 'em', 'motivo'])
+  expect(g.autor).toBe('dono')
+  expect(typeof g.motivo).toBe('string')
+  expect(g.motivo.length).toBeGreaterThan(0)
+  expect(Number.isNaN(Date.parse(g.em))).toBe(false)
+})
+test('mod-pausar-sobre-a-do-orquestrador-vira-do-dono: o dono assume e o arquivo passa a dizer dono', async ($, on) => {
+  const m = mundo($, on, { arquivos: [ARQ] })
+  await m.inicio()
+  await m.cmd('pausar')
+  expect(JSON.parse(m.escritas.get(ARQ) ?? 'null').autor).toBe('dono')
 })
 test('gabarito-retomar-remove: apaga PAUSAR e grava loop.pausa, nunca task.reaberta', async ($, on) => {
   const m = mundo($, on, { arquivos: [ARQ] })
@@ -4315,6 +4355,120 @@ test('aviso-nao-regride-botoes: PAROU + aviso e pergunta aberta + aviso mantêm 
   expect(fq.botoes).toEqual(botoesDoTopo(perg, '/repo'))
   expect(fq.texto).toContain(aviso)
 })
+// GM-32 T18 r1 (REQ-GRD-3, REQ-ESP-1, costura P9): a linha única do mod diz PAUSADO e AGUARDANDO com o texto do desenho inteiro, vindos do estado REAL da projeção (as duas camadas)
+const AGORA_T18 = Date.parse('2026-11-11T15:00:00Z')
+const minT18 = (m: number): string => new Date(AGORA_T18 - 180 * 60_000 + m * 60_000).toISOString()
+const evT18 = (seq: number, m: number, tipo: string, dados: unknown) => ({ seq, ts: minT18(m), autor: 't', sessao: 's1', agente: 'orquestrador', tipo, dados, hash_anterior: null })
+const estadoReal18 = (eventos: any[], extra: Record<string, any> = {}, tasks = ['T1', 'T2']): any => projetarPainel(
+  { entrega: 'GM-14', tasks: tasks.map((id) => ({ id, deps: [], arquivos: [] })) } as any, eventos as any,
+  {
+    decisaoEntrega: null, pausado: false, contexto: { percent: 40, tokens: null, window: null }, limites: { h5: null, d7: null }, x: 50, agentes: [],
+    pacote: { nome: 'Terra Média', lider: 'GANDALF', sabio: 'ELROND', nomes: ['ARAGORN', 'LEGOLAS', 'GIMLI', 'FRODO', 'SAM', 'MERRY', 'PIPPIN', 'BOROMIR'] },
+    notificacao: null, agoraMs: AGORA_T18, fuso: 'UTC', titulo: null, politica: { politica: 'continua', dias: null }, entregaId: 'GM-14', modeloSessao: null, specSha: null, tetoSombra: 26,
+    fatos: { branch: 'enabler/GM-14-clareza', idPadrao: '[A-Z]+-\\d+', specs: [], plano: { tasks }, ledger: false, gh: 'ok', ultimas: [], sessao: 's1' }, ...extra,
+  } as any,
+)
+const CICLO_T18 = (task: string, a: number) => [
+  evT18(a, a, 'task.iniciada', { task, papel: 'implementador' }), evT18(a + 1, a + 1, 'task.concluida', { task }), evT18(a + 2, a + 2, 'task.iniciada', { task, papel: 'revisor' }),
+  evT18(a + 3, a + 3, 'review.veredito', { task, veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }), evT18(a + 4, a + 4, 'task.integrada', { task }),
+]
+const PAUSA_T18 = (autor: string) => ({ pausado: true, pausa: { autor, motivo: 'esperando o CI', em: minT18(170) } })
+const ESPERA_T18 = (seq: number, m: number, ate: number, motivo = 'recurso', ref = 'banco:piloto4') => evT18(seq, m, 'espera.declarada', { motivo, ref, ate: minT18(ate), renovacao: 0 })
+
+test('faixa-uma-linha-diz-pausado-e-aguardando: do estado real, PAUSADO (autor) e AGUARDANDO (prazo) com o texto de textoPausa e textoEspera, na ordem do topo, antes do PAROU', () => {
+  const sem = estadoReal18(CICLO_T18('T1', 1))
+  expect(faixaUmaLinha(sem, { root: '/repo' })).toBe(null) // premissa: sem pausa nem espera a linha única é a de antes
+  const orq = estadoReal18(CICLO_T18('T1', 1), PAUSA_T18('orquestrador'))
+  const fo = faixaUmaLinha(orq, { root: '/repo' }) as any
+  expect(fo.texto).toBe(textoPausa(orq.pausa))
+  expect(fo.texto).toBe('‖ PAUSADO · orquestrador · esperando o CI · há 10 min')
+  expect(fo.cor).toBe('warning')
+  expect(fo.botoes).toEqual([])
+  const dono = estadoReal18(CICLO_T18('T1', 1), PAUSA_T18('dono'))
+  expect((faixaUmaLinha(dono, { root: '/repo' }) as any).texto).toBe('‖ PAUSADO · você · esperando o CI · há 10 min')
+  const esp = estadoReal18([...CICLO_T18('T1', 1), ESPERA_T18(20, 160, 200)])
+  const fe = faixaUmaLinha(esp, { root: '/repo' }) as any
+  expect(fe.texto).toBe(textoEspera(esp.esperas[0]))
+  expect(fe.texto).toBe('◷ AGUARDANDO · recurso · banco:piloto4 · até 15:20')
+  expect(fe.cor).toBe('warning')
+  // a ordem do topo: PAUSADO, AGUARDANDO, PAROU (o PAROU posterior à pausa e à espera fica, e dá a cor)
+  const tudo = estadoReal18([...CICLO_T18('T1', 1), ESPERA_T18(20, 160, 200), evT18(21, 175, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], PAUSA_T18('dono'))
+  const ft = faixaUmaLinha(tudo, { root: '/repo' }) as any
+  const [a, b, c] = [ft.texto.indexOf('‖ PAUSADO'), ft.texto.indexOf('◷ AGUARDANDO'), ft.texto.indexOf('■ PAROU')]
+  expect(a >= 0 && b > a && c > b).toBe(true)
+  expect(ft.cor).toBe('error')
+  expect(ft.botoes).toEqual(botoesDoTopo(tudo, '/repo'))
+  // com o aviso da Pane, ele vai por último
+  const aviso = avisoPaneEspera(RAZAO_110)
+  const fa = faixaUmaLinha(orq, { root: '/repo', aviso }) as any
+  expect(fa.texto).toBe(`${textoPausa(orq.pausa)} · ${aviso}`)
+})
+test('faixa-uma-linha-nao-cala-a-parada-do-nucleo: sob pausa ou espera o loop.parar antigo some, mas a parada que o núcleo manda (CI vermelho) segue na linha única, em erro', () => {
+  const ci = [...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(22, 30, 'loop.parar', { motivo: 'ci_vermelho' })]
+  expect(estadoReal18(ci).parar).not.toBe(null) // premissa: sem pausa o PAROU aparece
+  for (const [nome, eventos, extra] of [['pausa do orquestrador', ci, PAUSA_T18('orquestrador')], ['pausa do dono', ci, PAUSA_T18('dono')], ['espera', [...ci, ESPERA_T18(23, 100, 200)], {}]] as any[]) {
+    const s = estadoReal18(eventos, extra)
+    expect(s.parar).toBe(null)
+    const f = faixaUmaLinha(s, { root: '/repo' }) as any
+    expect(f.texto).toContain('parado há 150 min: CI vermelho 2× depois da última integração')
+    expect(f.cor).toBe('error')
+    if (extra.pausado === true) expect(f.texto.startsWith('‖ PAUSADO')).toBe(true)
+    else expect(f.texto.startsWith('◷ AGUARDANDO')).toBe(true)
+    void nome
+  }
+  // sem pausa nem espera a trava sozinha não entra na linha única (o desenho de antes)
+  const semParar = estadoReal18([...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' })])
+  expect(faixaUmaLinha(semParar, { root: '/repo' })).toBe(null)
+})
+test('faixa-uma-linha-nao-cala-a-parada-do-nucleo-em-nenhuma-idade: cada parada do núcleo sob pausa do orquestrador, pausa do dono e espera, com o loop.parar a 11, 30, 31 e 150 min: a linha única a diz, sem o rótulo PAROU, em erro', () => {
+  const paradas = (m: number): [string, string, any[], string[]][] => [
+    ['ci_vermelho', 'CI vermelho 2× depois da última integração', [...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(22, m, 'loop.parar', { motivo: 'ci_vermelho' })], ['T1', 'T2']],
+    ['nao_conseguiu', 'sem próxima ação e sem agente vivo', [evT18(1, 2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), evT18(2, m, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1']],
+    ['bloqueio_guarda', 'uma regra de segurança barrou o agente desta tarefa', [evT18(1, 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), evT18(2, 2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), evT18(3, m, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1']],
+  ]
+  for (const m of [169, 150, 149, 30]) {
+    const min = 180 - m
+    for (const [motivo, texto, eventos, tasks] of paradas(m)) {
+      expect(estadoReal18(eventos, {}, tasks).parar).not.toBe(null) // premissa: sem pausa nem espera o PAROU aparece
+      for (const [nome, ev, extra] of [['pausa do orquestrador', eventos, PAUSA_T18('orquestrador')], ['pausa do dono', eventos, PAUSA_T18('dono')], ['espera', [...eventos, ESPERA_T18(30, 170, 200)], {}]] as any[]) {
+        const s = estadoReal18(ev, extra, tasks)
+        const f = faixaUmaLinha(s, { root: '/repo' }) as any
+        const onde = `${motivo} sob ${nome} com o loop.parar há ${min} min`
+        expect(s.parar, onde).toBe(null)
+        expect(f.texto, onde).toContain(`parado há ${min} min: ${texto}`)
+        expect(f.texto, onde).not.toContain('PAROU')
+        expect(f.cor, onde).toBe('error')
+      }
+    }
+  }
+})
+test('faixa-uma-linha-nao-cala-a-parada-do-nucleo-com-agente-vivo: agente vivo de outra task ou integração em 2º plano não cala a parada do núcleo sob pausa do orquestrador, pausa do dono e espera; sem nada escondido o ocupado segue calando a trava', () => {
+  const vivoT18 = [{ id: 'a-T2', type: 'general-purpose', description: 'T2 implementador', status: 'running', uso: null }]
+  const bgT18 = [{ id: 'bg', dono: 'orquestrador', texto: 'integrar T2', desde: AGORA_T18 - 60_000 }]
+  const ocupacoes: [string, Record<string, any>][] = [['agente vivo de T2', { agentes: vivoT18 }], ['integração de T2 em 2º plano', { segundoPlano: bgT18 }], ['agente vivo e integração', { agentes: vivoT18, segundoPlano: bgT18 }]]
+  const paradas = (tp: number, ti: number): [string, string, any[], string[]][] => [
+    ['bloqueio_guarda', 'uma regra de segurança barrou o agente desta tarefa', [evT18(1, 1, 'task.iniciada', { task: 'T1', papel: 'implementador' }), evT18(2, 2, 'task.bloqueada', { task: 'T1', negacao: 'a guarda barrou o comando' }), evT18(3, ti, 'task.iniciada', { task: 'T2', papel: 'implementador' }), evT18(4, tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1', 'T2']],
+    ['ci_vermelho', 'CI vermelho 2× depois da última integração', [...CICLO_T18('T1', 1), evT18(20, 10, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(21, 11, 'ci.resultado', { verde: false, alvo: 'main' }), evT18(22, ti, 'task.iniciada', { task: 'T2', papel: 'implementador' }), evT18(23, tp, 'loop.parar', { motivo: 'ci_vermelho' })], ['T1', 'T2']],
+    ['nao_conseguiu', 'sem próxima ação e sem agente vivo', [evT18(1, 2, 'task.fora', { task: 'T1', como: 'cortada', motivo: 'm', origem: 'dono' }), evT18(2, tp, 'loop.parar', { motivo: 'sem_progresso', stops: 3 })], ['T1']],
+  ]
+  for (const [nomeO, ocup] of ocupacoes) {
+    for (const [motivo, texto, eventos, tasks] of paradas(165, 100)) {
+      // controle: sem nada escondido o ocupado cala a trava (a linha única segue sendo o PAROU)
+      // controle: sem nada escondido a linha única é o PAROU do loop.parar, com ou sem agente vivo (o ocupado e a trava longa são do painel, testados nos gates)
+      const livre = faixaUmaLinha(estadoReal18(eventos, ocup, tasks), { root: '/repo' }) as any
+      expect(livre.texto, `${motivo} com ${nomeO}, sem pausa nem espera`).toContain('PAROU')
+      for (const [nome, ev, extra] of [['pausa do orquestrador', eventos, PAUSA_T18('orquestrador')], ['pausa do dono', eventos, PAUSA_T18('dono')], ['espera', [...eventos, ESPERA_T18(30, 170, 200)], {}]] as any[]) {
+        const onde = `${motivo} com ${nomeO} sob ${nome}`
+        const s = estadoReal18(ev, { ...extra, ...ocup }, tasks)
+        const f = faixaUmaLinha(s, { root: '/repo' }) as any
+        expect(s.parar, onde).toBe(null)
+        expect(f?.texto, onde).toContain(`parado há 15 min: ${texto}`)
+        expect(f.texto, onde).not.toContain('PAROU')
+        expect(f.cor, onde).toBe('error')
+      }
+    }
+  }
+})
 test('colunas-dos-botoes: cada botão é espaço + "[ " + rótulo + " ]"', () => {
   expect(colunasDosBotoes([{ rotulo: '1 uma nova' }])).toBe(15)
   expect(colunasDosBotoes([{ rotulo: '1 uma nova' }, { rotulo: '2 conversa avulsa' }])).toBe(15 + 22)
@@ -6985,3 +7139,468 @@ test('mod-parar-do-nucleo-so-pela-dona-alheia: de outra dona viva o mod não gra
   await turnos(m, 4)
   expect(parou(m)).toHaveLength(0)
 })
+
+
+// ======================================================================================================================================
+// GM-32 T41 (REQ-POU-1, backlog 394): o pouso não espera o `waiting` que já entregou (`vivosParaPouso`) e as tentativas só zeram com a limpa confirmada pela base (`sessao.limpa`).
+// Mutações T41a a T41k: gates/test/mutacoes/gm32-t41.json. Os testes de :5213, :5233 e :5252 (tokens: false) seguem como estavam; a variante com tokens está em `laco-com-tokens-base-alta-para-em-sem-pouso`.
+// ======================================================================================================================================
+const ENTREGUE = { id: 'a1', status: 'waiting', taskStatus: 'completed' }
+const limpasDe = (m: ReturnType<typeof mundo>) => m.grav.filter((g) => g.tipo === 'sessao.limpa')
+
+test('pouso-limpa-com-subagente-entregue: waiting com taskStatus completed não prende o pouso; o mod e o núcleo reais pousam e o Agent da sessão nova passa', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [ENTREGUE], agora: BASE })
+  await pousar(m)
+  expect(m.est.clears).toBe(1)
+  expect(m.tipos().filter((t) => t === 'sessao.pouso')).toHaveLength(1)
+  expect(m.tipos()).toContain('sessao.retomada')
+  expect(parou(m)).toHaveLength(0)
+  await confirmar(m)
+  await libera(m) // correção (implementador) e revisor passam: o Agent não fica negado por `pousoPendente` nem por causa do waiting entregue
+})
+test('waiting-sem-marca-segura-o-pouso (mod): o mesmo agente `waiting` sem taskStatus nem hand-back (o caso de permissão) segura o pouso', async ($, on) => {
+  const c = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'waiting' }], agora: BASE })
+  await pousar(c)
+  expect(c.est.clears).toBe(0)
+})
+test('waiting-com-taskStatus-running-segura-o-pouso (mod): o waiting que segura o turno (taskStatus running) segura o pouso', async ($, on) => {
+  const r = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'waiting', taskStatus: 'running' }], agora: BASE })
+  await pousar(r)
+  expect(r.est.clears).toBe(0)
+})
+test('pouso-limpa-com-hand-back-depois-do-running: o mod vê o agente running, ele entrega (custo.medicao) e vai a waiting: pousa', async ($, on) => {
+  const o: Opc = { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'running' }], agora: BASE }
+  const m = mundo($, on, o)
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(0) // running segura
+  m.add('subagent:a1', 'custo.medicao', { tokens: 10 }, 'sub-a1') // o hand-back, depois do running que o mod viu
+  o.agentes = [{ id: 'a1', status: 'waiting' }]
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(parou(m)).toHaveLength(0)
+})
+test('volta-a-waiting-sem-hand-back-novo-conta (mod): o agente entrega, acorda (running) e volta a waiting: o hand-back é de antes do último running e ele segura o pouso', async ($, on) => {
+  const o2: Opc = { percent: 60, eventos: B_FEITA, agentes: [{ id: 'a1', status: 'running' }], agora: BASE }
+  const n = mundo($, on, o2)
+  await n.inicio()
+  await n.turno(); await n.clock.settle()
+  n.add('subagent:a1', 'custo.medicao', { tokens: 10 }, 'sub-a1')
+  o2.agentes = [{ id: 'a1', status: 'running' }] // acordou depois do hand-back
+  await n.turno(); await n.clock.settle()
+  o2.agentes = [{ id: 'a1', status: 'waiting' }] // volta a waiting; custo.medicao é único: sem hand-back novo
+  await n.turno(); await n.clock.settle()
+  expect(n.est.clears).toBe(0)
+  expect(n.tipos()).not.toContain('sessao.pouso')
+})
+test('primeiro-pouso-da-fronteira-com-waiting-entregue-pousa: sem sessao.pouso depois do veredito, waiting entregue com 61 %: o mod pousa na 1ª decisão (a espera de :607 lê vivosPouso)', async ($, on) => {
+  const m = mundo($, on, { eventos: INCIDENTE(600_000).slice(0, 3), percent: 61, agora: BASE, agentes: [ENTREGUE] })
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(m.tipos().filter((t) => t === 'sessao.pouso')).toHaveLength(1)
+  expect(parou(m)).toHaveLength(0)
+})
+test('pouso-com-dono-aberto-e-waiting-entregue: com a mensagem do dono aberta e um waiting entregue, o mod pousa e a pendência fica para a sessão nova (a 3ª chamada do núcleo lê vivosPouso)', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agentes: [ENTREGUE] })
+  await m.inicio()
+  await m.dono(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(m.tipos()).toContain('sessao.pouso')
+  expect(m.tipos()).not.toContain('aprendizado.nada')
+  expect(pendenciasAprendizado(PLANO, m.evs).map((x: any) => x.tipo)).toEqual(['dono'])
+  expect(parou(m)).toHaveLength(0)
+})
+test('retomar-com-waiting-entregue-nao-reabre: o comando retomar do mod conta o waiting entregue como vivo (recomecarLoop segue com vivosDe): nenhuma task reaberta, nenhum turno aberto', async ($, on) => {
+  const { m, r } = await retomarCom($, on, { agentes: [ENTREGUE], eventos: VOO, plano_json: PLANO5 })
+  expect(m.arquivos.has(ARQ)).toBe(false) // a pausa saiu
+  expect(m.tipos()).not.toContain('task.reaberta')
+  expect(m.est.submits).toHaveLength(0)
+  expect(r.text).toMatch(/Agentes vivos terminam/)
+})
+test('retomar-sem-agente-reabre (mod, controle): sem agente nenhum o mesmo estado reabre as tasks em voo', async ($, on) => {
+  const c = await retomarCom($, on, { agentes: [], eventos: VOO, plano_json: PLANO5 })
+  expect(c.m.tipos()).toContain('task.reaberta')
+})
+test('em-voo-com-waiting-entregue-segue-agentes-vivos: task em voo com waiting entregue abaixo de X: o mod espera, não reabre a task nem para por nao_conseguiu (nunca dois implementadores na mesma worktree)', async ($, on) => {
+  const m = mundo($, on, { eventos: EM_VOO, percent: 10, agentes: [ENTREGUE], agora: BASE })
+  await m.inicio()
+  for (let i = 0; i < 6; i++) { await m.turno(); await m.clock.settle() }
+  expect(m.tipos()).not.toContain('task.reaberta')
+  expect(parou(m)).toHaveLength(0)
+  expect(m.est.clears).toBe(0)
+  expect(m.est.submits).toHaveLength(0)
+})
+
+// ---- Causa B: tentativas confirmadas pela base ----
+test('base-abaixo-de-x-zera-tentativas (mod): o 1º turno normal depois do /clear mede a base abaixo do limite e grava sessao.limpa {via mod} na sessão nova, uma vez', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  expect(m.est.clears).toBe(1)
+  expect(limpasDe(m)).toHaveLength(0) // o pouso e a retomada não bastam: ainda não há base
+  await confirmar(m)
+  expect(limpasDe(m)).toEqual([{ agente: 'orquestrador', tipo: 'sessao.limpa', dados: { via: 'mod' } }])
+  expect(m.evs.find((e: any) => e.tipo === 'sessao.limpa')?.sessao).toBe(m.est.sessaoId) // da sessão nova
+  expect(tentativasDoPouso(m.evs).n).toBe(0) // zerou
+  await confirmar(m)
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(1) // só o 1º turno mede a base
+})
+test('pouso-clear-conversa-nova-pouso-de-novo: pouso, /clear confirmado, a conversa cresce e pousa de novo, sem veredito entre eles: 5 pousos seguidos, nenhum para por sem_pouso', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await m.inicio()
+  for (let i = 1; i <= 5; i++) {
+    m.est.percent = 60
+    await m.turno(); await m.clock.settle() // pousa (a conversa nova cresceu e passaram 60 s do pouso anterior)
+    expect(m.est.clears).toBe(i)
+    await confirmar(m) // a conversa nova mede a base (5 %): confirma o /clear
+    await m.avancar(61_000)
+  }
+  expect(limpasDe(m)).toHaveLength(5)
+  expect(parou(m)).toHaveLength(0)
+  expect(tentativasDoPouso(m.evs).n).toBeLessThan(3)
+})
+test('base-alta-nao-zera (mod): /clear que deixa a conversa em 80 % (base acima do limite) não grava sessao.limpa', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, percentPosClear: 80, agora: BASE })
+  await pousar(m)
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(0)
+})
+test('base-alta-70-nao-zera (mod): 70 % (140 mil de 200 mil) está abaixo do limite que a base alta sobe (75 %), mas a folga não chega: base alta, também não confirma', async ($, on) => {
+  const n = mundo($, on, { percent: 60, eventos: B_FEITA, percentPosClear: 70, agora: BASE })
+  await pousar(n)
+  await confirmar(n)
+  expect(limpasDe(n)).toHaveLength(0)
+  expect(tentativasDoPouso(n.evs).n).toBeGreaterThanOrEqual(1) // a contagem não zerou (a base alta manda limpar uma vez, e conta)
+})
+test('laco-com-tokens-base-alta-para-em-sem-pouso: variante do R3-D3 com tokens: o /clear não baixa a conversa (clearNaoLimpa, sem base nova), 3 /clears e sem_pouso uma vez', async ($, on) => {
+  const m = mundo($, on, { clearNaoLimpa: true, agora: BASE })
+  await pousar(m)
+  await passos(m, 12)
+  for (let i = 0; i < 6; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
+  expect(m.est.clears).toBe(3)
+  expect(tentativas(m)).toEqual([2, 3])
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(parou(m)).toHaveLength(1)
+  expect(parou(m)[0].dados).toEqual({ motivo: 'sem_pouso', causa: 'sem_confirmacao' })
+})
+test('laco-com-tokens-base-alta-80-nao-zera: o /clear deixa a conversa nova em 80 % (base medida acima do limite): nenhuma sessao.limpa, a contagem não zera e o laço para (a base alta repetida segura o 3º /clear)', async ($, on) => {
+  const m = mundo($, on, { percentPosClear: 80, agora: BASE })
+  await pousar(m)
+  await passos(m, 12)
+  for (let i = 0; i < 6; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
+  expect(m.est.clears).toBeLessThanOrEqual(3)
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(tentativasDoPouso(m.evs).n).toBeGreaterThanOrEqual(1)
+  const depois = m.est.clears
+  for (let i = 0; i < 4; i++) { await m.turno(); await m.clock.settle(); await m.avancar(61_000) }
+  expect(m.est.clears).toBe(depois) // parou: nenhum /clear a mais
+})
+test('limpa-de-outra-conversa-nao-zera (mod): a sessao.limpa de uma conversa que nunca retomou o pouso não zera; a contagem segue na tentativa 2', async ($, on) => {
+  const m = mundo($, on, { eventos: [...POUSOU_A(EVT(5, 'sessao.limpa', { via: 'mod' }, 300_000, 'sess-X'))], percent: 61, agora: BASE, sessaoId: 'sess-A', agentes: [] })
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(tentativas(m)).toEqual([2]) // n era 1: a limpa de sess-X não zerou
+})
+test('leitura-no-meio-do-turno-nao-zera: o `proxima` do orquestrador no meio do turno não grava sessao.limpa; só o fim normal do turno mede a base', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  await m.proxima() // meio do turno da conversa nova: leitura parcial (F42)
+  await m.clock.settle()
+  expect(limpasDe(m)).toHaveLength(0)
+  await m.fim()
+  await m.clock.settle()
+  expect(limpasDe(m)).toHaveLength(1)
+})
+test('turno-interrompido-nao-mede: Esc, erro e recusa não medem a base nem gravam sessao.limpa; vale o primeiro turno que termina normal', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  for (const extra of [{ isAborted: true }, { reason: 'error' }, { reason: 'refusal' }, { reason: 'desconhecido' }]) {
+    await m.proxima()
+    await m.fim(extra)
+    await m.clock.settle()
+    expect(limpasDe(m)).toHaveLength(0)
+  }
+  await m.turno(); await m.clock.settle()
+  expect(limpasDe(m)).toHaveLength(1)
+})
+test('limpa-sem-base-nao-zera (mod): a conversa nova cujo 1º turno não rodou o `proxima` é suja (sem base medida): o /clear não é confirmado e nenhuma sessao.limpa é gravada', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE })
+  await pousar(m)
+  await m.turno({ semProxima: true }); await m.clock.settle()
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(tentativasDoPouso(m.evs).n).toBe(1)
+})
+test('sessao-limpa-que-nao-grava-avisa-e-segue: o diário recusa sessao.limpa: o mod avisa uma vez e as tentativas contam como hoje', async ($, on) => {
+  const m = mundo($, on, { percent: 60, eventos: B_FEITA, agora: BASE, appendFalha: ['sessao.limpa'] })
+  await pousar(m)
+  await confirmar(m)
+  expect(limpasDe(m)).toHaveLength(0)
+  expect(m.toasts.filter((t) => /sessao\.limpa/.test(t))).toHaveLength(1)
+  await confirmar(m)
+  expect(m.toasts.filter((t) => /sessao\.limpa/.test(t))).toHaveLength(1)
+  expect(tentativasDoPouso(m.evs).n).toBe(1)
+  expect(m.est.clears).toBe(1)
+})
+
+// ---- os 9 casos do diário (GM-31 e GM-27): 5 da causa A (waiting entregue) e 4 da causa B (/clear que deu certo não zerava), sem dado de conta ----
+const D9 = (seq: number, tipo: string, dados: Record<string, unknown>, atrasoMs: number, sessao: string, agente = 'o') => ({ ...EVT(seq, tipo, dados, atrasoMs, sessao), agente })
+const FRONTEIRA9 = [
+  D9(1, 'task.iniciada', { task: 'a', papel: 'implementador' }, 903_000, 'loop'), D9(2, 'task.concluida', { task: 'a', sha: 'x' }, 902_000, 'loop'),
+  D9(3, 'review.veredito', { task: 'a', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }, 901_000, 'loop'),
+]
+const P9 = (seq: number, sessao: string, atraso: number) => D9(seq, 'sessao.pouso', { percent: 61, x: 50 }, atraso, sessao)
+const T9 = (seq: number, sessao: string, atraso: number, n: number) => D9(seq, 'sessao.pouso.tentativa', { n }, atraso, sessao)
+const R9 = (seq: number, sessao: string, atraso: number) => D9(seq, 'sessao.retomada', { via: 'mod', chars: 10 }, atraso, sessao)
+const L9 = (seq: number, sessao: string, atraso: number) => D9(seq, 'sessao.limpa', { via: 'mod' }, atraso, sessao)
+const RODANDO9 = (seq: number, id: string, atraso: number) => D9(seq, 'fato.medido', { chave: 'agente', fonte: 'mod', valor: { id, papel: 'gabarito-implementador', estado: 'running' } }, atraso, 'sess-A')
+const HAND9 = (seq: number, id: string, atraso: number) => D9(seq, 'custo.medicao', { tokens: 10 }, atraso, `sub-${id}`, `subagent:${id}`)
+const CASOS_DO_DIARIO: [string, any[], any[], string][] = [
+  // causa A: o pouso (via dono ou 1º da fronteira) com agente `waiting` que já entregou
+  ['A1 GM-31 18/12: implementador waiting, hand-back depois do running do diário', [...FRONTEIRA9, RODANDO9(4, 'a3abde', 700_000), HAND9(5, 'a3abde', 650_000)], [{ id: 'a3abde', status: 'waiting' }], 'sess-A'],
+  ['A2 GM-27 21/12 05:38: implementador e revisor waiting, os dois entregaram', [...FRONTEIRA9, RODANDO9(4, 'a4081e', 700_000), RODANDO9(5, 'a7e527', 690_000), HAND9(6, 'a4081e', 650_000), HAND9(7, 'a7e527', 640_000)], [{ id: 'a4081e', status: 'waiting' }, { id: 'a7e527', status: 'waiting' }], 'sess-A'],
+  ['A3 GM-27 21/12 13:15: pousar do dono sem /clear e waiting entregue', [...FRONTEIRA9, RODANDO9(4, 'a4081e', 700_000), HAND9(5, 'a4081e', 650_000), D9(6, 'sessao.pouso', { percent: null, x: 50, via: 'dono' }, 600_000, 'loop')], [{ id: 'a4081e', status: 'waiting' }], 'sess-A'],
+  ['A4 sem running visto nem gravado (os 37 ids sem running): o hand-back vale', [...FRONTEIRA9, HAND9(4, 'b1c2d3', 650_000)], [{ id: 'b1c2d3', status: 'waiting' }], 'sess-A'],
+  ['A5 taskStatus completed (a API), sem hand-back no diário', [...FRONTEIRA9], [{ id: 'e5f6a7', status: 'waiting', taskStatus: 'completed' }], 'sess-A'],
+  // causa B: /clear que deu certo (retomada + base baixa) e a contagem seguia em 3
+  ['B1 três pousos, cada um confirmado pela conversa seguinte', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), R9(5, 'sess-B', 790_000), L9(6, 'sess-B', 780_000), P9(7, 'sess-B', 700_000), R9(8, 'sess-C', 690_000), L9(9, 'sess-C', 680_000), P9(10, 'sess-C', 600_000), R9(11, 'sess-D', 590_000), L9(12, 'sess-D', 580_000)], [], 'sess-D'],
+  ['B2 pouso e duas tentativas, a última confirmada', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), T9(5, 'sess-B', 700_000, 2), T9(6, 'sess-C', 600_000, 3), R9(7, 'sess-D', 590_000), L9(8, 'sess-D', 580_000)], [], 'sess-D'],
+  ['B3 pouso confirmado, depois pouso e tentativa confirmados', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), R9(5, 'sess-B', 790_000), L9(6, 'sess-B', 780_000), P9(7, 'sess-B', 700_000), T9(8, 'sess-C', 600_000, 2), R9(9, 'sess-D', 590_000), L9(10, 'sess-D', 580_000)], [], 'sess-D'],
+  ['B4 cinco pousos seguidos, cada um confirmado', [...FRONTEIRA9, P9(4, 'sess-A', 800_000), R9(5, 'sess-B', 790_000), L9(6, 'sess-B', 780_000), P9(7, 'sess-B', 750_000), R9(8, 'sess-C', 740_000), L9(9, 'sess-C', 730_000), P9(10, 'sess-C', 700_000), R9(11, 'sess-D', 690_000), L9(12, 'sess-D', 680_000), P9(13, 'sess-D', 650_000), R9(14, 'sess-E', 640_000), L9(15, 'sess-E', 630_000)], [], 'sess-E'],
+]
+test('os-9-casos-do-diario: são 5 da causa A e 4 da causa B', () => {
+  expect(CASOS_DO_DIARIO).toHaveLength(9)
+  expect(CASOS_DO_DIARIO.filter(([nome]) => nome.startsWith('A'))).toHaveLength(5)
+  expect(CASOS_DO_DIARIO.filter(([nome]) => nome.startsWith('B'))).toHaveLength(4)
+})
+for (const [nome, eventos, agentes, sessaoId] of CASOS_DO_DIARIO) {
+  test(`os-9-casos-do-diario: ${nome}: o mod limpa e não grava loop.parar sem_pouso`, async ($, on) => {
+    const m = mundo($, on, { eventos, percent: 61, agora: BASE, sessaoId, agentes })
+    await m.inicio()
+    await m.turno(); await m.clock.settle()
+    expect(m.est.clears).toBe(1)
+    expect(parou(m)).toHaveLength(0)
+  })
+}
+
+
+// ---- GM-32 T46 (REQ-POU-1, emenda 8): o mod recarrega o plugin depois de um update ----
+const V_NOVA = { carregada: '2.8.0', instalada: '2.8.1' }
+const EM_VOO46 = [EV(1, 'task.iniciada', { task: 'a', papel: 'implementador' })]
+const notas46 = (m: ReturnType<typeof mundo>) => m.grav.filter((g) => g.tipo === 'nota')
+const livre46 = async ($: any, on: any, o: Opc = {}) => { const m = mundo($, on, { percent: 10, versoes: V_NOVA, ...o }); await m.inicio(); return m }
+
+test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 aviso com as duas versões, nenhum evento no diário, nada no store', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.grav).toHaveLength(0) // nenhum evento: toda nota vira âncora de pergunta ao dono (GM-32 T47 r1)
+  const avisos = m.toasts.filter((t) => t.includes('plugin recarregado'))
+  expect(avisos).toHaveLength(1)
+  expect(avisos[0]).toContain('2.8.0')
+  expect(avisos[0]).toContain('2.8.1')
+  expect(m.log.filter((l) => l.startsWith('store.set:recarga'))).toHaveLength(0) // a marca é do processo, não do store
+})
+
+test('recarga-mesma-versao: versão igual não chama reload nem grava', async ($, on) => {
+  const m = await livre46($, on, { versoes: { carregada: '2.8.1', instalada: '2.8.1' } })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+  expect(notas46(m)).toHaveLength(0)
+})
+
+test('recarga-uma-vez-por-versao: o 2º turno na mesma versão não repete (marca do processo)', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-marca-no-store: o store (da máquina) não guarda nem lê marca de recarga: marca de outro processo não cala e nada é gravado', async ($, on) => {
+  const m = await livre46($, on, { storeInicial: { 'recarga:sess-1': { estado: 'feito', versao: '2.8.1' }, 'recarga:2.8.1': { estado: 'feito', versao: '2.8.1' } } })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.log.filter((l) => l.startsWith('store.set:recarga') || l.startsWith('store.delete:recarga'))).toHaveLength(0)
+})
+
+test('recarga-outra-versao: a marca é por versão instalada; outra versão recarrega de novo', async ($, on) => {
+  const o: Opc = { percent: 10, versoes: V_NOVA }
+  const n = mundo($, on, o); await n.inicio()
+  await n.turno(); await n.clock.settle()
+  expect(n.est.reloads).toBe(1)
+  o.versoes = { carregada: '2.8.0', instalada: '2.8.2' }
+  await n.turno(); await n.clock.settle()
+  expect(n.est.reloads).toBe(2)
+  await n.turno(); await n.clock.settle()
+  expect(n.est.reloads).toBe(2)
+})
+
+test('recarga-adia-task-em-voo: com task em voo adia; livre, recarrega', async ($, on) => {
+  const m = await livre46($, on, { eventos: EM_VOO46 })
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+  m.add('orquestrador', 'task.concluida', { task: 'a', sha: 'x' })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-adia-diario-ilegivel: sem poder ler o diário o mod não presume livre', async ($, on) => {
+  const m = await livre46($, on, { lerFalha: true })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+test('recarga-adia-pouso-em-andamento: pouso gravado no store (pousando) adia; nunca no meio do pouso', async ($, on) => {
+  const m = await livre46($, on)
+  m.store.set(`pouso:${DIR}`, { estado: 'pousando', desde: 1 }) // depois do início: o `session.start` limpa a marca de uma sessão que morreu no pouso (GM-31 T10)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+test('recarga-adia-pouso-pendente: pouso-pendente.json na raiz adia', async ($, on) => {
+  const m = await livre46($, on, { arquivos: [`${RAIZ}/.harness/pouso-pendente.json`] })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+test('recarga-fora-de-p: sessão não interativa (-p) nunca recarrega', async ($, on) => {
+  const m = await livre46($, on, { interativo: false })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+  expect(m.est.versoesLidas).toBe(0)
+})
+
+test('recarga-falha-avisa-sem-repetir: command.run lança ⇒ aviso com /reload-plugins, sem evento e sem nova tentativa nessa versão', async ($, on) => {
+  const m = await livre46($, on, { reloadFalha: true })
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  const avisos = m.toasts.filter((t) => t.includes('/reload-plugins'))
+  expect(avisos).toHaveLength(1)
+  expect(avisos[0]).toContain('2.8.1')
+})
+
+const ILEGIVEIS46: [string, any][] = [
+  ['ponte sem resposta', 'falha'], ['instalada nula', { carregada: '2.8.0', instalada: null }], ['instalada vazia', { carregada: '2.8.0', instalada: '' }],
+  ['carregada número', { carregada: 7, instalada: '2.8.1' }], ['instalada com shell', { carregada: '2.8.0', instalada: '2.8.1; rm' }], ['carregada nula', { carregada: null, instalada: '2.8.1' }],
+]
+for (const [nome, versoes] of ILEGIVEIS46) {
+  test(`recarga-versao-ilegivel: ${nome} nunca recarrega`, async ($, on) => {
+    const m = await livre46($, on, { versoes })
+    await m.turno(); await m.clock.settle()
+    expect(m.est.reloads).toBe(0)
+    expect(m.est.versoesLidas).toBe(1) // a ponte foi lida e a forma recusou
+  })
+}
+
+test('recarga-sem-loop: sem entrega o reload roda e nenhum evento existe (só o aviso)', async ($, on) => {
+  const m = await livre46($, on, { plano: false })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.grav).toHaveLength(0)
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+})
+
+test('recarga-so-fim-normal: Esc e erro de API não recarregam', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno({ isAborted: true }); await m.clock.settle()
+  await m.turno({ reason: 'error' }); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+for (const [nome, extra] of [
+  ['texto sem "Reloaded"', { reloadTexto: 'ok' }], ['"Reloaded: 0 plugin"', { reloadTexto: 'Reloaded: 0 plugins · 0 skills' }], ['instalada relida mudou', { instaladaDepois: '2.8.2' }],
+] as [string, Opc][]) {
+  test(`recarga-releitura-nao-confirma: ${nome} ⇒ sem "recarregado", sem evento, aviso com /reload-plugins`, async ($, on) => {
+    const m = await livre46($, on, extra)
+    await m.turno(); await m.clock.settle()
+    expect(m.est.reloads).toBe(1)
+    expect(m.est.versoesLidas).toBe(2) // leitura antes e releitura depois
+    expect(m.grav).toHaveLength(0)
+    expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(0)
+    expect(m.toasts.filter((t) => t.includes('/reload-plugins'))).toHaveLength(1)
+  })
+}
+
+test('recarga-confirma-sem-depender-da-carregada: "Reloaded: 1 plugin" e a instalada segue a nova ⇒ recarregado, mesmo com a carregada velha', async ($, on) => {
+  const m = await livre46($, on, { reloadTexto: 'Reloaded: 12 plugins · 2 skills' })
+  await m.turno(); await m.clock.settle()
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+})
+
+test('recarga-passa-a-raiz-da-sessao: a ponte recebe a raiz do projeto da sessão', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.versoesStdin[0].cwd).toBe(RAIZ)
+})
+
+// ---- GM-32 T47 (r1): a marca da recarga é do PROCESSO (estado do módulo): o id da conversa troca no /clear sem reiniciar o processo ----
+test('recarga-por-processo-troca-de-id: 2 trocas de id da conversa (/clear, sem session.start) no mesmo processo ⇒ 1 reload só', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  m.est.sessaoId = 'sess-2'; await m.turno(); await m.clock.settle()
+  m.est.sessaoId = 'sess-3'; await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+})
+
+test('recarga-por-processo-id-novo-antes-do-1o-turno: a conversa muda antes do 1º turno recarregar ⇒ ainda 1 reload', async ($, on) => {
+  const m = await livre46($, on)
+  m.est.sessaoId = 'sess-2'; await m.turno(); await m.clock.settle()
+  m.est.sessaoId = 'sess-3'; await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-por-processo-sem-id-legivel: o id da conversa é irrelevante: sem id legível o processo ainda recarrega 1 vez', async ($, on) => {
+  const m = await livre46($, on, { sessaoIdFalha: true })
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-por-processo-store-nao-guarda: nenhuma chave de recarga no store, em nenhuma troca de id', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  m.est.sessaoId = 'sess-2'; await m.turno(); await m.clock.settle()
+  expect([...m.store.keys()].filter((k: string) => k.startsWith('recarga'))).toHaveLength(0)
+  expect(m.log.filter((l) => l.startsWith('store.set:recarga') || l.startsWith('store.delete:recarga'))).toHaveLength(0)
+})
+
+test('recarga-por-processo-falha-no-reload: o reload falha neste processo ⇒ avisa e não repete nem com a conversa trocada', async ($, on) => {
+  const m = await livre46($, on, { reloadFalha: true })
+  await m.turno(); await m.clock.settle()
+  m.est.sessaoId = 'sess-2'; await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.toasts.filter((t) => t.includes('/reload-plugins'))).toHaveLength(1)
+})
+
+test('recarga-sem-evento-no-diario: com loop ativo a recarga só avisa: nada é gravado e o diário não abre pergunta ao dono (ctx real: sessão da conversa)', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.grav).toHaveLength(0) // nota, fato, qualquer tipo: toda nota vira âncora de (b) com a sessão no ctx
+  const antes = perguntasAbertas(m.evs as any, { identificada: false } as any, { sessao: 'sess-1' }).length
+  expect(perguntasAbertas([...m.evs, ...m.grav] as any, { identificada: false } as any, { sessao: 'sess-1' })).toHaveLength(antes)
+})
+
+test('recarga-gatilho-pouso-agendado: o turno que agenda o pouso (/clear) não recarrega, mesmo livre', async ($, on) => {
+  const m = await livre46($, on, { percent: 61, eventos: B_FEITA, agora: BASE })
+  await m.turno() // sem settle: o pouso está agendado, ainda não começou (store vazio, nada em voo)
+  expect(m.est.reloads).toBe(0)
+  expect(m.est.versoesLidas).toBe(0)
+})
+
+test('recarga-gatilho-sem-dono: o turn.complete que não é o dono do turno (o do pouso segue ocupado) não recarrega', async ($, on) => {
+  const m = await livre46($, on, { percent: 61, eventos: B_FEITA, agora: BASE })
+  await m.turno() // 1º: dono, pouso agendado (ocupado fica até o pouso acabar)
+  await m.turno({ semProxima: true }) // 2º: sem dono
+  expect(m.est.reloads).toBe(0)
+  expect(m.est.versoesLidas).toBe(0)
+})
+

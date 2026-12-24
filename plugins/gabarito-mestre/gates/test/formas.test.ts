@@ -22,6 +22,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as FORMAS from '../src/formas.ts';
 import { APELIDO_RE, CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, ITEM_RE, JULGAMENTOS, MOTIVOS_PARAR, REQ_RE, SOMBRA_TIPO_RE, TIPOS_EVENTO, VIAS_ENCERRAMENTO, VIAS_PR } from '../src/formas.ts';
 import { dirDeEstado } from '../src/vaga.ts';
 
@@ -1314,4 +1315,110 @@ test('iniciada-antiga-segue-valida: task.iniciada sem `dono` (diário da 2.7.2),
 test('plano-recursos-e-tipo: TaskPlano ganha `recursos?: string[]` (só tipo, a T11 valida o conteúdo)', () => {
   const fonte = readFileSync(new URL('../src/tipos.ts', import.meta.url), 'utf8');
   assert.match(fonte, /export type TaskPlano = \{[^}]*\brecursos\?: string\[\]/);
+});
+
+// ── GM-32 T20 (REQ-GRD-2, REQ-REG-5, REQ-REL-1, REQ-CTX-1): contratos da 2.8.1 ─────────────────────────────────────────────────
+// Os casos abaixo têm as mutações prescritas em test/mutacoes/gm32-t20.json (T20a recibo aceita 2 ações na linha, T20b recibo sem `relatorio`, T20c a T20k nos casos).
+const TIPOS_GM32 = ['pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa'];
+const BONS32: Record<string, Record<string, unknown>[]> = {
+  'pergunta.dono': [{ categoria: 'regra_negocio', sessao: 'S1' }, { pergunta_hash: H, sessao: 'S1' }],
+  'recibo.gravado': [
+    { papel: 'implementador', arquivo: 'relatorios/T3-implementador-r1.md', resultado: 'entregue', blocker: 0, major: 0 },
+    { task: 'T3', papel: 'revisor', arquivo: 'relatorios/T3-revisor-r1.md', sha: 'a'.repeat(40), resultado: 'REPROVADO', blocker: 1, major: 2 },
+  ],
+  'aviso.sessao': [{ apelido: 'vaga-a', chave: 'ociosa' }],
+  'sessao.limpa': [{ via: 'mod' }],
+};
+
+test('formas-gm32-aceita: cada tipo novo aceita as formas válidas, na leitura e na gravação, e entra em TIPOS_EVENTO', () => {
+  assert.deepEqual(Object.keys(BONS32).sort(), [...TIPOS_GM32].sort());
+  for (const tipo of TIPOS_GM32) {
+    assert.ok(TIPOS_EVENTO.includes(tipo as never), `${tipo} entra em TIPOS_EVENTO`);
+    for (const dados of BONS32[tipo]) { ok(tipo, dados); assert.equal(formaNaGravacao(tipo, dados), null, `${tipo} na gravação`); }
+  }
+});
+
+test('formas-gm32-recusa: por tipo, dados ausente ou corrompido, campo ausente, campo extra e valor fora do limite', () => {
+  const obrigatorios: Record<string, string[]> = {
+    'pergunta.dono': ['sessao'], 'recibo.gravado': ['papel', 'arquivo', 'resultado', 'blocker', 'major'], 'aviso.sessao': ['apelido', 'chave'], 'sessao.limpa': ['via'],
+  };
+  for (const tipo of TIPOS_GM32) {
+    assert.match(formaInvalida(tipo, undefined) as string, /dados ausente/, tipo);
+    for (const x of [null, 'x', 7, []]) assert.match(formaInvalida(tipo, x) as string, /corrompido/, tipo);
+    const base = BONS32[tipo][BONS32[tipo].length - 1];
+    for (const k of obrigatorios[tipo]) {
+      const { [k]: _fora, ...sem } = base;
+      ruim(tipo, sem, new RegExp(k));
+      ruim(tipo, { ...base, [k]: undefined }, new RegExp(k));
+    }
+    for (const b of BONS32[tipo]) for (const extra of ['token', 'caminho', 'conta', 'raiz', 'origem']) ruim(tipo, { ...b, [extra]: 'x' }, new RegExp(extra));
+  }
+  // pergunta.dono: exatamente uma de categoria ou pergunta_hash, mais a sessão
+  const p = BONS32['pergunta.dono'];
+  ruim('pergunta.dono', { sessao: 'S1' }, /categoria|pergunta_hash/);
+  ruim('pergunta.dono', { ...p[0], pergunta_hash: H }, /categoria|pergunta_hash/);
+  ruim('pergunta.dono', { categoria: 'tecnica' }, /sessao/);
+  ruim('pergunta.dono', { pergunta_hash: H }, /sessao/);
+  for (const categoria of ['', 'Tecnica', 'outra', 7, null]) ruim('pergunta.dono', { ...p[0], categoria }, /categoria/);
+  for (const categoria of CATEGORIAS) ok('pergunta.dono', { categoria, sessao: 'S1' });
+  for (const pergunta_hash of ['', 'abc', 'A'.repeat(64), 'a'.repeat(63), 7, null]) ruim('pergunta.dono', { pergunta_hash, sessao: 'S1' }, /pergunta_hash/);
+  for (const sessao of ['', 'a b', 'a/b', 7, null, 'x'.repeat(129)]) { ruim('pergunta.dono', { ...p[0], sessao }, /sessao/); ruim('pergunta.dono', { ...p[1], sessao }, /sessao/); }
+  // recibo.gravado
+  const r = BONS32['recibo.gravado'][1];
+  for (const papel of ['', 'Revisor', 'sombra', 7, null]) ruim('recibo.gravado', { ...r, papel }, /papel/);
+  for (const papel of ['implementador', 'revisor', 'correcao']) ok('recibo.gravado', { ...r, papel });
+  for (const arquivo of ['', '  ', 'a\nb', 'a'.repeat(201), 7, null]) ruim('recibo.gravado', { ...r, arquivo }, /arquivo/);
+  for (const resultado of ['', '  ', 'a\nb', 'r'.repeat(61), 7, null]) ruim('recibo.gravado', { ...r, resultado }, /resultado/);
+  for (const sha of ['', 'abc', 'A'.repeat(40), 'a'.repeat(41), 7, null]) ruim('recibo.gravado', { ...r, sha }, /sha/);
+  ok('recibo.gravado', { ...r, sha: 'a'.repeat(64) });
+  for (const task of ['', 'T 3', 'a/b', 7, null]) ruim('recibo.gravado', { ...r, task }, /task/);
+  for (const k of ['blocker', 'major']) for (const v of [-1, 1.5, '1', null, NaN, Infinity]) ruim('recibo.gravado', { ...r, [k]: v }, new RegExp(k));
+  // aviso.sessao
+  const a = BONS32['aviso.sessao'][0];
+  for (const apelido of ['', '-a', 'A', 'a b', 'a'.repeat(33), 7, null]) ruim('aviso.sessao', { ...a, apelido }, /apelido/);
+  for (const chave of ['', '  ', 'a\nb', 'c'.repeat(121), 7, null]) ruim('aviso.sessao', { ...a, chave }, /chave/);
+  // sessao.limpa: só via 'mod'
+  for (const via of ['', 'dono', 'clear', 'MOD', 7, null]) ruim('sessao.limpa', { via }, /via/);
+});
+
+const RECIBO = { resultado: 'entregue', sha: 'a'.repeat(40), bloqueia: [], proxima: 'rodar o integrar da T3', relatorio: 'relatorios/T3-implementador-r1.md', faltou: ['a suíte não rodou'] };
+const ACHADO = { nivel: 'MAJOR', texto: 'o gate cai com 2 tasks', arquivo: 'loop.mjs:12' };
+test('recibo-forma-fechada: resultado, sha, bloqueia[], proxima (uma ação por linha), relatorio e faltou[]; campo extra, ausente e fora do limite recusados', () => {
+  assert.equal(FORMAS.reciboInvalido(RECIBO), null);
+  assert.equal(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [ACHADO], faltou: [] }), null);
+  for (const k of Object.keys(RECIBO)) { const { [k]: _f, ...sem } = RECIBO as Record<string, unknown>; assert.match(FORMAS.reciboInvalido(sem) as string, new RegExp(k), `sem ${k}`); }
+  for (const x of [undefined, null, 'x', 7, []]) assert.match(FORMAS.reciboInvalido(x) as string, /recibo/);
+  assert.match(FORMAS.reciboInvalido({ ...RECIBO, token: 'x' }) as string, /token/);
+  // proxima: uma ação por linha
+  for (const proxima of ['a\nb', 'a\r\nb', 'a\u2028b', '', '  ', 7, null, 'p'.repeat(301)]) assert.match(FORMAS.reciboInvalido({ ...RECIBO, proxima }) as string, /proxima/, JSON.stringify(proxima));
+  // relatorio: o caminho do arquivo é obrigatório
+  for (const relatorio of ['', '  ', 'a\nb', 7, null, 'r'.repeat(201)]) assert.match(FORMAS.reciboInvalido({ ...RECIBO, relatorio }) as string, /relatorio/);
+  for (const sha of ['', 'abc', 'A'.repeat(40), 7, null]) assert.match(FORMAS.reciboInvalido({ ...RECIBO, sha }) as string, /sha/);
+  for (const resultado of ['', 'a\nb', 7, null, 'r'.repeat(61)]) assert.match(FORMAS.reciboInvalido({ ...RECIBO, resultado }) as string, /resultado/);
+  // faltou[] e bloqueia[]: listas de itens de 1 linha; não-lista e item ruim recusados
+  for (const faltou of ['a', null, 7, [''], ['a\nb'], [7], ['f'.repeat(201)]]) assert.match(FORMAS.reciboInvalido({ ...RECIBO, faltou }) as string, /faltou/, JSON.stringify(faltou));
+  for (const bloqueia of ['a', null, 7, [{ ...ACHADO, nivel: 'MINOR' }], [{ ...ACHADO, nivel: 'blocker' }], [{ ...ACHADO, texto: 'a\nb' }], [{ ...ACHADO, texto: '' }], [{ ...ACHADO, arquivo: '' }], [{ ...ACHADO, extra: 1 }], [7], [{ texto: 't' }]]) {
+    assert.match(FORMAS.reciboInvalido({ ...RECIBO, bloqueia }) as string, /bloqueia/, JSON.stringify(bloqueia));
+  }
+  for (const nivel of ['BLOCKER', 'MAJOR']) assert.equal(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [{ ...ACHADO, nivel }] }), null, nivel);
+});
+
+test('recibo-teto-1200: acima do teto só passa com BLOCKER ou MAJOR; no teto passa sem achado', () => {
+  const tamanho = (rc: { resultado: string; sha: string; proxima: string; relatorio: string; faltou: string[] }) => [rc.resultado, rc.sha, rc.proxima, rc.relatorio, ...rc.faltou].join('').length;
+  const comTotal = (total: number) => {
+    const base = { ...RECIBO, faltou: [] as string[] };
+    let resto = total - tamanho(base);
+    const faltou: string[] = [];
+    while (resto > 0) { const n = Math.min(200, resto); faltou.push('f'.repeat(n)); resto -= n; }
+    return { ...base, faltou };
+  };
+  const noTeto = comTotal(1200);
+  assert.equal(tamanho(noTeto), 1200);
+  assert.equal(FORMAS.reciboInvalido(noTeto), null, 'exatamente 1200 passa');
+  const acima = comTotal(1201);
+  assert.equal(tamanho(acima), 1201);
+  assert.match(FORMAS.reciboInvalido(acima) as string, /1200|teto/, '1201 sem achado é recusado');
+  for (const nivel of ['BLOCKER', 'MAJOR']) assert.equal(FORMAS.reciboInvalido({ ...acima, bloqueia: [{ ...ACHADO, nivel }] }), null, `acima do teto com ${nivel}`);
+  // o achado nunca é cortado: o texto dele não entra na conta do teto
+  assert.equal(FORMAS.reciboInvalido({ ...noTeto, bloqueia: [{ ...ACHADO, texto: 't'.repeat(300), arquivo: 'a'.repeat(200) }] }), null);
 });

@@ -29,6 +29,7 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { normalizarSuites } from '../lib/suites.mjs';
+import { abrirCache, fotoDosIgnorados, guardar, procurar } from '../lib/cache-suite.mjs';
 import {
   PRAZO_RESTAURO_S, RECURSO_RE, abrirMarca, apontaLimpar, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca, rodarRestauro, trocarMarca,
 } from '../lib/restauro.mjs';
@@ -118,7 +119,7 @@ export function desviosDaTask(worktree) {
  * Roda `cmd` no bash com pipefail; nunca rejeita: falha ao iniciar ou morte por sinal vira rc -1. Com `{ prazoS }`, o processo e os filhos dele (grupo próprio) morrem
  * ao fim do prazo e o resultado sai com `prazo: true` e rc -1 (só o restauro e a conferência de recurso usam; as suítes seguem sem prazo, como hoje).
  */
-export function rodarShell(nome, cmd, cwd, { prazoS } = {}) {
+export function rodarShell(nome, cmd, cwd, { prazoS, env } = {}) {
   return new Promise((ok) => {
     const t0 = performance.now();
     let out = '';
@@ -126,7 +127,7 @@ export function rodarShell(nome, cmd, cwd, { prazoS } = {}) {
     let relogio = null;
     const fim = (rc, sinal, prazo = false) => { if (!feito) { feito = true; clearTimeout(relogio); ok({ nome, rc, sinal, out, ms: performance.now() - t0, ...(prazo ? { prazo: true } : {}) }); } };
     // GM-31 T4: o gate pode rodar dentro de uma vaga; a suíte não herda o token (o CLI dos testes recusaria tudo)
-    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, env: semVaga(process.env), stdio: ['ignore', 'pipe', 'pipe'], detached: prazoS !== undefined });
+    const p = spawn('bash', ['-o', 'pipefail', '-c', cmd], { cwd, env: semVaga(env ?? process.env), stdio: ['ignore', 'pipe', 'pipe'], detached: prazoS !== undefined });
     if (prazoS !== undefined) {
       relogio = setTimeout(() => {
         try { process.kill(-p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch { /* já saiu */ } }
@@ -157,45 +158,83 @@ export function falhas(out) {
   return { nomes: [...nomes], declaradas: c.fail, node: c.node };
 }
 
-/** Soma de `ℹ|# <chave> N` na saída (node --test, spec ou TAP); null se nenhuma linha. */
+/** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. */
 function somar(out, chave) {
   let t = null;
   for (const m of out.matchAll(new RegExp(`^\\s*(?:ℹ|#) ${chave} (\\d+)`, 'gm'))) t = (t ?? 0) + Number(m[1]);
   return t;
 }
 
-/** Soma `campo` das linhas de resumo `Tests ...` (vitest) e `Tests: ...` (jest); null sem linha. `Test Files`/`Test Suites` não casam. */
-function somarResumo(out, campo) {
-  let t = null;
-  for (const m of out.matchAll(/^\s*Tests:?\s+(\d+ (?:failed|passed|skipped|todo)\b.*)$/gm)) {
-    const c = new RegExp(`(\\d+) ${campo}\\b`).exec(m[1]);
-    t = (t ?? 0) + (c ? Number(c[1]) : 0);
+const soma = (a, b) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+
+/** GM-32 T13 (REQ-GAT-2, S5): prefixo de monorepo do pnpm (`v/a test: `) e do turbo (`pkg:test: `); só script que começa por `test` (`Tests:` do jest não é prefixo). */
+const PREFIXO = /^\s*(?:[^\s:]+ test[\w:.-]*|[^\s:]+:test[\w:.-]*): /;
+/** Cabeçalho que a ferramenta imprime logo antes do `Tests` do resumo: `Test Files` (vitest) ou `Test Suites:` (jest). */
+const CABECALHO_RESUMO = /^\s*Test (?:Files|Suites:?)\s+\d/;
+const LINHA_TESTS = /^\s*Tests:?\s+\d+ (?:failed|passed|skipped|todo)\b.*$/;
+const PW_CABECALHO = /^\s*Running \d+ tests? using \d+ workers?\s*$/;
+const PW_RESUMO = /^\s*(\d+) (passed|failed|flaky|skipped)(?: \([^)]*\))?\s*$/;
+
+/** As linhas separadas por fluxo: cada prefixo de monorepo é um fluxo, sem o prefixo; o que não tem prefixo é um só. Linhas de pacotes diferentes se entrelaçam em `--stream`. */
+function porFluxo(out) {
+  const fluxos = new Map();
+  for (const l of out.split('\n')) {
+    const m = PREFIXO.exec(l);
+    const k = m ? m[0].trim() : '';
+    if (!fluxos.has(k)) fluxos.set(k, []);
+    fluxos.get(k).push(m ? l.slice(m[0].length) : l);
   }
-  return t;
+  return [...fluxos.values()];
+}
+
+/** Contagem de um fluxo: node/TAP (`ℹ|# tests|pass|fail N`), vitest/jest (resumo `Tests`) e Playwright (`N passed|failed|flaky|skipped` depois de `Running N tests using`). */
+function contarFluxo(linhas) {
+  const out = linhas.join('\n');
+  const nodeTests = somar(out, 'tests'); const nodePass = somar(out, 'pass'); const nodeFail = somar(out, 'fail');
+  const node = nodeTests !== null || nodePass !== null || nodeFail !== null;
+  // vitest/jest: com contagem node/TAP, uma linha `Tests ...` solta é texto de fixture; só vale a que vem logo depois do `Test Files`/`Test Suites:` da própria ferramenta
+  let total = null; let passou = null; let falhou = null;
+  linhas.forEach((l, i) => {
+    if (!LINHA_TESTS.test(l)) return;
+    const anterior = linhas.slice(0, i).reverse().find((x) => x.trim() !== '');
+    if (node && !(anterior !== undefined && CABECALHO_RESUMO.test(anterior))) return;
+    const t = /\((\d+)\)\s*$/.exec(l) ?? /(\d+) total\s*$/.exec(l);
+    total = (total ?? 0) + (t ? Number(t[1]) : 0);
+    passou = (passou ?? 0) + Number(/(\d+) passed\b/.exec(l)?.[1] ?? 0);
+    falhou = (falhou ?? 0) + Number(/(\d+) failed\b/.exec(l)?.[1] ?? 0);
+  });
+  // Playwright: só depois do cabeçalho `Running N tests using N workers`; "N passed" solto é texto
+  let pw = null;
+  const iRun = linhas.findIndex((l) => PW_CABECALHO.test(l));
+  for (const l of iRun >= 0 ? linhas.slice(iRun + 1) : []) {
+    const m = PW_RESUMO.exec(l);
+    if (!m) continue;
+    pw ??= { passed: 0, failed: 0, flaky: 0, skipped: 0 };
+    pw[m[2]] += Number(m[1]);
+  }
+  return {
+    tests: soma(soma(nodeTests, total), pw && pw.passed + pw.failed + pw.flaky + pw.skipped),
+    pass: soma(soma(nodePass, passou), pw && pw.passed + pw.flaky),
+    fail: soma(soma(nodeFail, falhou), pw && pw.failed),
+    node,
+  };
 }
 
 /**
  * Contagem da saída de uma suíte, sem cores ANSI: `{tests, pass, fail, node}` (null = sem resumo; `node` = leu node/TAP).
- * Lê `ℹ|# tests|pass|fail N` (node) e o resumo `Tests` do vitest (`N failed | N passed | N skipped (N)`) e do jest
- * (`N failed, N passed, N total`); cada parte é opcional e em qualquer ordem. Pulados e todo não são prova.
+ * Lê `ℹ|# tests|pass|fail N` (node), o resumo `Tests` do vitest (`N failed | N passed | N skipped (N)`) e do jest (`N failed, N passed, N total`),
+ * cada parte opcional e em qualquer ordem, e o do Playwright (`N passed`, `N failed`, `N flaky`, `N skipped`; flaky conta como passou). Tira o prefixo de
+ * monorepo, lê cada fluxo (pacote) sozinho e SOMA as cadeias mistas. Pulados e todo não são prova. Reporters sem resumo (json, junit, tap, github-actions do vitest) seguem sem contar.
  */
 export function contagem(saida) {
   const out = saida.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
-  const soma = (a, b) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
-  const nodeTests = somar(out, 'tests'); const nodePass = somar(out, 'pass'); const nodeFail = somar(out, 'fail');
-  const node = nodeTests !== null || nodePass !== null || nodeFail !== null;
-  // com contagem node/TAP, uma linha `Tests ...` na saída é texto de fixture, não resumo de vitest/jest
-  let total = null;
-  for (const m of node ? [] : out.matchAll(/^\s*Tests:?\s+\d+ (?:failed|passed|skipped|todo)\b.*$/gm)) {
-    const t = /\((\d+)\)\s*$/.exec(m[0]) ?? /(\d+) total\s*$/.exec(m[0]);
-    total = (total ?? 0) + (t ? Number(t[1]) : 0);
+  const r = { tests: null, pass: null, fail: null, node: false };
+  for (const linhas of porFluxo(out)) {
+    const c = contarFluxo(linhas);
+    r.tests = soma(r.tests, c.tests); r.pass = soma(r.pass, c.pass); r.fail = soma(r.fail, c.fail);
+    r.node ||= c.node;
   }
-  return {
-    tests: soma(nodeTests, total),
-    pass: soma(nodePass, node ? null : somarResumo(out, 'passed')),
-    fail: soma(nodeFail, node ? null : somarResumo(out, 'failed')),
-    node,
-  };
+  return r;
 }
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -275,7 +314,7 @@ export async function aplicarMutacao({ wt, m, basal, restaurar, rodar = rodarShe
 /**
  * opts: { wt, base, card?, red?: string[], files?: string[], mutacoes?: [],
  *         suites?: (string|{nome,cmd,cwd?,semContagem?,serial?,recursos?})[], proibidos?: string[] (regex), rodar?: fn,
- *         recursos?: string[] (da task), env?: ambiente que dá a pasta de estado das marcas, prazoRestauroS?: number }
+ *         linhaPrincipal?: string (ref cujos commits saem do padrão, do escopo e da varredura; só task com merge), recursos?: string[] (da task), env?: ambiente que dá a pasta de estado das marcas, prazoRestauroS?: number }
  * GM-27 T11: recurso em uso por gate vivo LANÇA `recurso_em_uso` (nem VERDE nem REPROVADO: a task segue aprovada).
  * Devolve { reprova, alertas, relato, suites, testes, mutacoes, semContagem } (os quatro últimos
  * contam o que rodou e provou: VERDE sem nenhum é impossível).
@@ -342,7 +381,10 @@ export async function avaliar(opts) {
   if (ignorados.length) aviso(`${ignorados.length} ignorado(s) na worktree: ${ignorados.map((l) => l.slice(3)).join(', ')}`);
 
   // 2. Conventional Commits com o card
-  const commits = git('log', '--format=%s', `${base}..HEAD`).trim().split('\n').filter(Boolean);
+  // GM-32 T14 (REQ-GAT-3): numa task com merge, o que a linha principal alcança sai do padrão de commit, do escopo e da varredura de segredo (o merge em si é conferido pelo CLI com `merge-tree`).
+  // `--cherry-pick --right-only` tira também a CÓPIA que o `rebase --rebase-merges` faz de um commit da linha (mesmo patch, outro sha): o rebase de um merge não preserva o commit da main.
+  const faixa = opts.linhaPrincipal === undefined ? [`${base}..HEAD`] : ['--cherry-pick', '--right-only', `${opts.linhaPrincipal}...HEAD`, `^${base}`];
+  const commits = git('log', '--format=%s', ...faixa).trim().split('\n').filter(Boolean);
   const c = esc(card);
   const padrao = new RegExp(`^(feat|fix|enabler|debt|spike|task|perf|refactor)\\(${c}\\): |^(docs|test|chore|ci|build)(\\(${c}\\))?: `);
   const ruins = commits.filter((s) => !padrao.test(s));
@@ -350,7 +392,9 @@ export async function avaliar(opts) {
   ruins.length ? falhar(`commit fora do padrão: ${ruins.join(' | ')}`) : commits.length && ok(`${commits.length} commit(s) no padrão`);
 
   // 3. Escopo: `dir/` é prefixo; sem barra final é arquivo exato. --no-renames: os dois lados contam.
-  const arquivos = git('diff', '--name-only', '--no-renames', `${base}..HEAD`).trim().split('\n').filter(Boolean);
+  const arquivos = [...new Set((opts.linhaPrincipal === undefined
+    ? git('diff', '--name-only', '--no-renames', `${base}..HEAD`)
+    : git('log', '--no-merges', '--name-only', '--no-renames', '--format=', ...faixa)).trim().split('\n').filter(Boolean))];
   if (opts.files === undefined) {
     aviso('escopo não verificado: sem --files');
   } else if (!Array.isArray(opts.files) || !opts.files.length || opts.files.some((p) => typeof p !== 'string' || !p.trim())) {
@@ -367,7 +411,7 @@ export async function avaliar(opts) {
   const doTeste = (f) => /(^|\/)test(s)?\//.test(f) || /\.test\.[mc]?[jt]s$/.test(f);
   const adicionadas = [];
   let atual = '';
-  for (const l of git('diff', '-U0', `${base}..HEAD`).split('\n')) {
+  for (const l of (opts.linhaPrincipal === undefined ? git('diff', '-U0', `${base}..HEAD`) : git('log', '-p', '-U0', '--no-merges', '--no-renames', '--format=', ...faixa)).split('\n')) {
     if (l.startsWith('+++ ')) atual = l.slice(4).replace(/^b\//, '');
     else if (l.startsWith('+')) adicionadas.push({ f: atual, l: l.slice(1) });
   }
@@ -438,11 +482,24 @@ export async function avaliar(opts) {
   // GM-15 T34 (emenda 7 r.7, review r1 MAJOR-2): a suíte do mod (`mod-test.sh`, 37 s isolada e >= 120 s ao lado dos gates, medido) roda DEPOIS das demais, nunca junto: a disputa de CPU
   // era o que estourava o teto. GM-21 T5 (REQ-SUI-1): `serial: true` (e o `teste_afetado` do plano) roda sozinha depois das paralelas, na ordem declarada, antes da do mod.
   // As outras seguem em paralelo entre si; o resultado volta na ordem declarada. A medição A4 usa a mesma função.
-  const rs = await rodarEmOrdem(suites, (x) => rodar(x.nome, x.cmd, x.cwd ? resolve(wt, x.cwd) : wt));
+  // GM-32 T13 (REQ-GAT-2): só a suíte que declara `recursos: []` (e numa task sem recurso) pode ser reaproveitada; a saída guardada de uma execução verde é recontada abaixo, não o veredito
+  const taskSemRecurso = opts.recursos === undefined || (Array.isArray(opts.recursos) && opts.recursos.length === 0);
+  const guardavel = (x) => taskSemRecurso && Array.isArray(x.recursos) && x.recursos.length === 0;
+  const cache = suites.some(guardavel) ? abrirCache({ wt, env }) : null;
+  const guardadas = new Map();
+  for (const x of cache ? suites.filter(guardavel) : []) {
+    const e = procurar(cache, { cmd: x.cmd, cwd: x.cwd, recursos: [] });
+    if (e) guardadas.set(x, e);
+  }
+  const rs = await rodarEmOrdem(suites, async (x) => {
+    const e = guardadas.get(x);
+    return e ? { nome: x.nome, rc: 0, out: e.out, ms: e.ms, guardada: true } : rodar(x.nome, x.cmd, x.cwd ? resolve(wt, x.cwd) : wt, { env });
+  });
   for (const [i, s] of rs.entries()) {
     const seg = (s.ms / 1000).toFixed(1);
     const { nomes, declaradas, node } = falhas(s.out);
     const c = contagem(s.out);
+    if (s.guardada) aviso(`${s.nome}: saída guardada de uma execução verde com a mesma árvore, o mesmo comando e o mesmo ambiente; não rodou de novo`);
     const novas = nomes.filter((n) => !red.has(n));
     const anormal = s.rc < 0 || s.rc > 128 || Boolean(s.sinal);
     if (s.rc === 0) {
@@ -451,7 +508,7 @@ export async function avaliar(opts) {
       else if (suites[i].semContagem) {
         ok(`${s.nome} verde sem contagem de testes, marcador declarado (${seg}s)`);
         nSuites++; nSemContagem++;
-      } else if (!n) falhar(`${s.nome} rc=0 sem prova: nenhum teste contado na saída (precisa de "tests N"/"pass N" com N>=1, ou --suite-sem-contagem) (${seg}s)`);
+      } else if (!n) falhar(`${s.nome} rc=0 sem prova: nenhum teste contado na saída (precisa de "tests N"/"pass N" com N>=1, ou --suite-sem-contagem). Reporter json, junit, tap e github-actions não trazem resumo: use um que traga (vitest: default, verbose, dot ou agent; Playwright: list, line, dot ou github; node: spec) (${seg}s)`);
       else { ok(`${s.nome} verde: ${n} teste(s) (${seg}s)`); nSuites++; nTestes += n; }
     } else if (!anormal && s.rc === 1 && !suites[i].semContagem && node && declaradas > 0 && nomes.length === declaradas && !novas.length) {
       ok(`${s.nome} só RED conhecido: ${nomes.length} (${seg}s)`);
@@ -469,6 +526,14 @@ export async function avaliar(opts) {
   const posSuites = status();
   const mudouSuites = limpo(posSuites).filter((l) => !limpo(inicial).includes(l));
   if (mudouSuites.length) falhar(`suíte alterou a árvore: ${lista(mudouSuites)}`);
+  if (cache && !mudouSuites.length) {
+    // guarda a que rodou verde: rc 0, sem morte por sinal nem prazo; o que a suíte escreveu em ignorados fica na entrada, fora da chave
+    let depois = null;
+    try { depois = fotoDosIgnorados(wt); } catch { /* sem foto, nada é guardado */ }
+    for (const [i, s] of rs.entries()) {
+      if (depois && guardavel(suites[i]) && !s.guardada && s.rc === 0 && !s.sinal && !s.prazo) guardar(cache, { cmd: suites[i].cmd, cwd: suites[i].cwd, recursos: [], out: s.out, ms: s.ms }, depois);
+    }
+  }
 
   // 5b. A4: nome em --red só vale se falha na base (medido em worktree detached temporária)
   if (red.size && suites.length) await medirBase({ red, suites, base, git, rodar, ok, falhar, alerta });

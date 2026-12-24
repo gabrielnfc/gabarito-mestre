@@ -8,14 +8,14 @@
  */
 import { daAncora, fecharJulgamentos, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS } from './emenda.js';
 import { ehRespostaDeAdiamento, formaInvalida, ITEM_RE } from './formas.js';
-import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.js';
+import { donaDaTask, estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK, vigenciaDaSombra } from './loop.js';
 // Namespace: um `dist/loop.js` sem a lista de progresso não pode derrubar a carga do núcleo; o Stop precisa chegar à própria checagem (`stop-loop.test.mjs`).
 import * as loop from './loop.js';
 import { pendenciasAprendizado } from './pendencias.js';
                                                           
 
-/** Tipo do item: dúvida (técnica ou do dono), emenda proposta, teto de rodadas, operação que falhou ou mensagem do dono ainda sem aprendizado. */
-                                                                                
+/** Tipo do item: dúvida (técnica ou do dono), emenda proposta, teto de rodadas, operação que falhou, mensagem do dono ainda sem aprendizado ou dona de task em voo que não se lê (GM-32 T39). */
+                                                                                                  
 /** Quem trata o item agora (o responsável efetivo, não o do tipo): nunca `orquestrador` quando a Sombra falhou 2 vezes. */
                                                                    
 /** Em que passo o item está: o `comando` exato dele é o do passo. */
@@ -44,6 +44,10 @@ import { pendenciasAprendizado } from './pendencias.js';
                     
                   
                       
+                                                                                                                               
+                  
+                                                                                            
+                       
   
 
 /**
@@ -256,6 +260,8 @@ export function deveGravarFalha(eventos          , item        , hash        )  
     const lista = v.consultas.get(item) ?? [];
     const c = [...lista].reverse().find((x) => x.hash === hash) ?? lista.at(-1);
     if (c === undefined) return false;
+    // a consulta gravada depois da decisão do mesmo hash (a resposta do cache) não é pergunta aberta: a decisão anterior a respondeu
+    if ((v.decisoes.get(c.hash) ?? []).some((p) => p < c.pos)) return false;
     const semDecisao = !(v.decisoes.get(c.hash) ?? []).some((p) => p > c.pos);
     const semFalha = !(v.falhou.get(c.hash) ?? []).some((p) => p > c.pos);
     return semDecisao && semFalha;
@@ -418,6 +424,20 @@ function alternativaDaOperacao(g       , motivo        )         {
   return g.comando.verbo === 'integrar' && g.task !== null && motivo.startsWith('fechar_falhou') ? `fechar ${g.task}` : g.comando.texto;
 }
 
+/**
+ * A operação `abrir`/`integrar` da task que falhou e segue na fila: o id do item e o motivo da última falha, ou `null`. O CLI a usa quando a repetição dá certo (`abrir`) ou
+ * termina o que faltou (`fechar` depois de `fechar_falhou`) para gravar `fila.resolvida`: nenhum desses dois grava evento de task que feche o item.
+ */
+export function operacaoAberta(eventos          , verbo                      , task        )                                        {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null) return null;
+    const g = gruposAbertos(visaoDe(evs)).find((x) => x.comando.verbo === verbo && x.task === task && x.comando.arg === task);
+    if (g === undefined) return null;
+    return { id: idDe(g.falhas[0].e), motivo: texto(dd(g.falhas[g.falhas.length - 1].e).motivo) };
+  } catch { return null; }
+}
+
 function itensDeOperacao(v       )           {
   return gruposAbertos(v).map((g) => {
     const primeira = g.falhas[0];
@@ -450,6 +470,36 @@ function itensDeOperacao(v       )           {
 
 // ── emendas ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** O comando que pergunta à Sombra sobre a emenda: ancorado no REQ da proposta ou, quando o REQ não está na spec, na task dela. */
+function perguntaDeEmenda(seq        , ancora                                    )         {
+  const flag = 'req' in ancora ? `--req ${ancora.req}` : `--task ${ancora.task}`;
+  return `sombra.mjs perguntar ${flag} --proposta ${seq} --pergunta "Julgar a emenda ${seq}: aprovar ou rejeitar?"`;
+}
+
+/**
+ * #124: `sombra.mjs perguntar --req` recusa `req_fora_da_spec` quando a emenda é a que cria o REQ. Para a proposta que tem REQ E task e cujo REQ `foraDaSpec` diz que a spec não tem,
+ * o comando do item passa a `--task <task> --proposta <seq>`, o caminho que a Sombra aceita (a proposta é da mesma task). Proposta sem task, ou REQ que a spec tem, sai como estava.
+ * Só troca o comando de item de emenda; `foraDaSpec` que lança ou devolve outra coisa que `true` deixa o item intacto.
+ */
+export function reancorarEmendas(itens            , eventos          , foraDaSpec                          )             {
+  try {
+    const evs = ordenado(eventos);
+    if (evs === null || !itens.some((i) => i.tipo === 'emenda')) return itens;
+    const abertas = new Map(projetarEmendas(evs).abertas.map((p) => [p.seq, p]));
+    return itens.map((i) => {
+      const seq = i.tipo === 'emenda' && i.id.startsWith(`${SESSAO_EMENDAS}:`) ? Number(i.id.slice(SESSAO_EMENDAS.length + 1)) : NaN;
+      const p = abertas.get(seq);
+      if (p === undefined || p.req === undefined || p.task === undefined) return i;
+      let fora = false;
+      try { fora = foraDaSpec(p.req) === true; } catch { fora = false; }
+      if (!fora) return i;
+      const de = perguntaDeEmenda(seq, { req: p.req });
+      const para = perguntaDeEmenda(seq, { task: p.task });
+      return { ...i, ...(i.comando === null ? {} : { comando: i.comando.split(de).join(para) }), ...(i.alternativas === undefined ? {} : { alternativas: i.alternativas.map((a) => a.split(de).join(para)) }) };
+    });
+  } catch { return itens; }
+}
+
 function itensDeEmenda(plano       , v       , ctx                )           {
   const saida           = [];
   for (const p of projetarEmendas(v.evs).abertas) {
@@ -465,8 +515,7 @@ function itensDeEmenda(plano       , v       , ctx                )           {
       pos, item: { ...comum, responsavel: 'dono', aguardando: false, etapa: 'responder', comando: null, motivo, ...extra },
     });
     if (ctx.julgaEmendas !== true) { saida.push(dono('julga_emendas_desligado')); continue; }
-    const ancora = p.req !== undefined ? `--req ${p.req}` : `--task ${p.task}`;
-    const perguntar = `sombra.mjs perguntar ${ancora} --proposta ${seq} --pergunta "Julgar a emenda ${seq}: aprovar ou rejeitar?"`;
+    const perguntar = perguntaDeEmenda(seq, p.req !== undefined ? { req: p.req } : { task: p.task           });
     // sem a `fila.consultada` da emenda, só liga a decisão que cita a emenda E a julga: `fora_da_regra` com `emenda_seq` é a resposta de OUTRA pergunta
     const citam             = [];
     for (const [hash, r] of v.vig) if (dd(r.e).emenda_seq === seq) citam.push({ hash, pos: 0 });
@@ -559,6 +608,69 @@ function itensDeTeto(plano       , v       , ctx                )           {
   return saida;
 }
 
+// ── dona ilegível (GM-32 T39, REQ-DNO-1) ──────────────────────────────────────────────────────────────────────────────────────
+
+/** A forma de um id de sessão (a de `SESSAO_RE` do CLI): só ela vai ao `claude --resume <id>` que o dono copia. */
+const SESSAO_DA_DONA_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+/** A dona de uma task em voo que o diário grava sem processo (`pid: null`) e que não é a sessão de quem pergunta. */
+                                                                                                                        
+
+/**
+ * A dona ilegível de `task` em `evs` (já ordenados): task em voo (`EM_VOO`), a dona do ÚLTIMO `task.iniciada` ou `task.assumida` com `pid` EXATAMENTE nulo (`pid` ausente é outra coisa: foi gravado)
+ * e uma sessão que não é a dela (`sessao` nula, a que não se conhece, vê o item). A idade (`desde`) é a do último evento da conversa dela (`sessao` do evento igual) ou, sem outro, a do evento da dona.
+ * A MESMA regra do item da fila e do `liberar`: quem a muda muda os dois.
+ */
+function donaIlegivelNa(evs          , task        , sessao               )                      {
+  const r = estadoDe(evs.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && dd(e).task === task));
+  if ('invalido' in r || !loop.EM_VOO.includes(r.estado)) return null;
+  const dona = donaDaTask(evs, task);
+  if (dona === null || dona.pid !== null) return null;
+  if (sessao !== null && dona.sessao === sessao) return null;
+  let pos = -1;
+  evs.forEach((e, i) => { if ((e.tipo === 'task.iniciada' || e.tipo === 'task.assumida') && dd(e).task === task) pos = i; });
+  if (pos < 0) return null;
+  const dela = evs.filter((e) => e.sessao === dona.sessao).at(-1);
+  return { task, estado: r.estado, sessao: dona.sessao, evento: evs[pos], pos, desde: (dela ?? evs[pos]).ts };
+}
+
+/** `donaIlegivelNa` sobre o diário cru: diário que não ordena ou que lança ⇒ `null` (sem item, e o `liberar` recusa). */
+export function donaIlegivelDa(eventos          , task        , sessao               )                      {
+  try {
+    const evs = ordenado(eventos);
+    return evs === null ? null : donaIlegivelNa(evs, task, sessao);
+  } catch { return null; }
+}
+
+function itensDeDonaIlegivel(plano       , v       , ctx                )           {
+  const saida           = [];
+  for (const t of plano?.tasks ?? []) {
+    const d = donaIlegivelNa(v.evs, t.id, ctx.sessao);
+    if (d === null) continue;
+    const valida = SESSAO_DA_DONA_RE.test(d.sessao);
+    saida.push({
+      pos: d.pos,
+      item: {
+        ...cabeca(d.evento, 'dona_ilegivel', 'a task sair de voo: o dono libera, ou a dona volta e retoma ou conclui'),
+        desde: d.desde,
+        tasks: [t.id],
+        texto: `${t.id}: não dá para ler se a sessão que a iniciou ainda existe`,
+        responsavel: 'dono',
+        aguardando: false,
+        etapa: 'responder',
+        comando: null,
+        ...(valida ? { sessao: d.sessao } : {}),
+        opcoes: [
+          valida ? `A sessão ainda existe: voltar a ela com \`claude --resume ${d.sessao}\`` : 'A sessão ainda existe: voltar à sessão que a iniciou (`claude --resume`, com o id dela)',
+          `A sessão acabou, e você tem certeza: \`/gabarito-mestre:liberar ${t.id}\``,
+        ],
+        recomendada: 0,
+      },
+    });
+  }
+  return saida;
+}
+
 // ── mensagem do dono ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function itensDeMensagem(plano       , v       )           {
@@ -588,7 +700,7 @@ export function filaDe(plano       , eventos          , ctx                )    
     const v = visaoDe(evs);
     const c = { ...CTX_VAZIO, ...(ehObj(ctx) ? ctx : {}) };
     const p = ehObj(plano) && Array.isArray(plano.tasks) ? plano : PLANO_VAZIO;
-    const todos = [...itensDeDuvida(v, c), ...itensDeEmenda(p, v, c), ...itensDeTeto(p, v, c), ...itensDeOperacao(v), ...itensDeMensagem(p, v)];
+    const todos = [...itensDeDuvida(v, c), ...itensDeEmenda(p, v, c), ...itensDeTeto(p, v, c), ...itensDeOperacao(v), ...itensDeMensagem(p, v), ...itensDeDonaIlegivel(p, v, c)];
     return todos.sort((a, b) => a.pos - b.pos).map((x) => x.item);
   } catch { return []; }
 }

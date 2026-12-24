@@ -1,0 +1,298 @@
+[
+ {
+  "nome": "T39a_liberar_aceita_qualquer_dona",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "  if (dona === null || dona.pid !== null) return null;",
+  "para": "  if (dona === null) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-so-com-pid-nulo test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39a2_item_para_qualquer_dona",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "  if (dona === null || dona.pid !== null) return null;",
+  "para": "  if (dona === null) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-so-com-pid-nulo test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39b_ilegivel_momentanea_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (lida !== undefined && lida.situacao === 'viva') {",
+  "para": "      if (lida !== undefined && lida.situacao === 'viva' && lida.ilegivel === undefined) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-recusa-pid-gravado test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39c_comando_do_cli_aceita_origem_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    if (flags.origem !== 'sombra') throw new Falha('uso', `liberar só aceita --origem sombra",
+  "para": "    if (flags.origem !== 'sombra' && flags.origem !== 'dono') throw new Falha('uso', `liberar só aceita --origem sombra",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=cli-nao-confirma-pelo-dono test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39d_resposta_sem_o_aviso_de_encerrar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": " Encerre a sessão antiga${antiga} e os agentes dela antes de seguir: o diário não sabe deles e um agente atrasado pode gravar por cima.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=resposta-manda-encerrar test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39e_item_so_sem_outra_task_livre",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "    const d = donaIlegivelNa(v.evs, t.id, ctx.sessao);",
+  "para": "    const d = (plano?.tasks ?? []).some((o) => o.id !== t.id && estadoDe(v.evs.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && dd(e).task === o.id)).estado === 'pendente') ? null : donaIlegivelNa(v.evs, t.id, ctx.sessao);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-com-outra-task-livre test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39f_item_sem_a_opcao_1",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "          valida ? `A sessão ainda existe: voltar a ela com \\`claude --resume ${d.sessao}\\`` : 'A sessão ainda existe: voltar à sessão que a iniciou (`claude --resume`, com o id dela)',\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-completo test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39g_item_olha_o_evento_nao_o_estado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "  if ('invalido' in r || !loop.EM_VOO.includes(r.estado)) return null;",
+  "para": "  if ('invalido' in r) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-some test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39g2_item_olha_o_evento_no_cli",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "  if ('invalido' in r || !loop.EM_VOO.includes(r.estado)) return null;",
+  "para": "  if ('invalido' in r) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-ilegivel-volta-ao-destino test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39h_stop_sai_do_aviso_e_segue_a_contar_ate_gravar_loop_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(",
+  "para": "  if (false) return avisoSoAlheia(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=stop-dona-sem-processo-cita test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39j_liberar_nao_olha_o_p",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "  if (objeto && leitura.p === true) {",
+  "para": "  if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-ilegivel-recusa-p test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39k_sem_leitura_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "  if (!objeto || leitura.p !== false) {",
+  "para": "  if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-ilegivel-sem-leitura-recusa test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39k2_leitura_torta_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "  if (!objeto || leitura.p !== false) {",
+  "para": "  if (!objeto || leitura.p === undefined) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-ilegivel-sem-leitura-recusa test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39k3_funcao_de_leitura_nao_e_chamada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "  try { leitura = typeof sessaoP === 'function' ? sessaoP() : sessaoP; } catch { leitura = undefined; }",
+  "para": "  try { leitura = sessaoP; } catch { leitura = undefined; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-ilegivel-sem-leitura-recusa test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39l_volta_sempre_a_pendente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    const destino = noTeto ? 'pendente' : TRANSICOES[antes.estado]['reaberta.retomada'];",
+  "para": "    const destino = 'pendente';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-ilegivel-volta-ao-destino test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39m_hook_ignora_o_que_vem_depois_da_task",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "    const task = o.command_args;",
+  "para": "    const task = typeof o.command_args === 'string' ? o.command_args.split(/\\s+/)[0] : o.command_args;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-com-vaga-recusa test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39n_recusa_do_assumir_sem_a_sessao_da_dona",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+  "de": "${SESSAO_DA_DONA_RE.test(String(l.dona?.sessao)) ? l.dona.sessao : '<id da sessão>'}",
+  "para": "<id da sessão>",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=assumir-dona-ilegivel-recusa test/loop-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39o_aviso_do_stop_sem_a_sessao_da_dona",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "    const volta = SESSAO_RE.test(String(sessaoDela)) ?",
+  "para": "    const volta = false ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=stop-dona-sem-processo-cita test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39o2_aviso_do_stop_para_dona_com_pid_gravado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "dona.leituras[t].situacao === 'viva' && dona.leituras[t].dona?.pid === null).slice(0, ITENS_NO_MOTIVO).map((t) => {",
+  "para": "dona.leituras[t].situacao === 'viva').slice(0, ITENS_NO_MOTIVO).map((t) => {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=stop-dona-com-processo-gravado test/stop-loop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39p1_sem_releitura_da_dona_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (agora === null || agora.evento.sessao !== ilegivel.evento.sessao || agora.evento.seq !== ilegivel.evento.seq) {",
+  "para": "      if (agora !== null && (agora.evento.sessao !== ilegivel.evento.sessao || agora.evento.seq !== ilegivel.evento.seq)) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rele-antes test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39p2_releitura_ignora_a_sessao_do_evento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (agora === null || agora.evento.sessao !== ilegivel.evento.sessao || agora.evento.seq !== ilegivel.evento.seq) {",
+  "para": "      if (agora === null || agora.evento.seq !== ilegivel.evento.seq) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rele-antes test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39p3_releitura_ignora_o_seq",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (agora === null || agora.evento.sessao !== ilegivel.evento.sessao || agora.evento.seq !== ilegivel.evento.seq) {",
+  "para": "      if (agora === null || agora.evento.sessao !== ilegivel.evento.sessao) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rele-antes test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39p4_sem_releitura_de_dentro_do_append",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "      if (ilegivel !== null) conferirDonaIlegivel(eventos);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rele-antes test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39q_teto_e_orfa_tambem_exigem_a_leitura_do_p",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    if (ilegivel !== null) exigirSessaoInterativa(sessaoP, task);",
+  "para": "    exigirSessaoInterativa(sessaoP, task);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-do-teto-em-p-igual test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39r_a_propria_dona_ve_o_item",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "  if (sessao !== null && dona.sessao === sessao) return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-nao-aparece-para-a-dona test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39r2_a_propria_dona_libera_pelo_caso_novo",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/fila.js",
+  "de": "  if (sessao !== null && dona.sessao === sessao) return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-pela-propria-dona test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39s_idade_do_item_e_a_do_iniciar",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "        desde: d.desde,",
+  "para": "        desde: d.evento.ts,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-completo test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39s2_idade_do_item_e_a_do_primeiro_evento_da_dona",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "  const dela = evs.filter((e) => e.sessao === dona.sessao).at(-1);",
+  "para": "  const dela = evs.filter((e) => e.sessao === dona.sessao).at(0);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-completo test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39t_item_sem_recomendacao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "        recomendada: 0,",
+  "para": "        recomendada: 1,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-completo test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39u_item_do_orquestrador",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "        texto: `${t.id}: não dá para ler se a sessão que a iniciou ainda existe`,\n        responsavel: 'dono',",
+  "para": "        texto: `${t.id}: não dá para ler se a sessão que a iniciou ainda existe`,\n        responsavel: 'orquestrador',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-completo test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39v_id_de_sessao_torto_vai_ao_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/fila.ts",
+  "de": "    const valida = SESSAO_DA_DONA_RE.test(d.sessao);",
+  "para": "    const valida = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=item-com-sessao-de-forma-estranha test/fila.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39w_hook_nao_recusa_subagent",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "    if (Object.hasOwn(o, 'agent_id')) return bloquear(",
+  "para": "    if (false) return bloquear(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-subagent-recusado test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39x_hook_diz_sempre_interativa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "    return () => { try { return sessaoComP(process.env); }",
+  "para": "    return () => { try { return { p: false }; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-real-sessao-p-recusa test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39x2_hook_com_ps_ilegivel_diz_interativa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "    return () => { try { return sessaoComP(process.env); }",
+  "para": "    return () => { try { return { p: sessaoComP(process.env).p === true }; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-real-ps-ilegivel-recusa test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39y_recusa_da_dona_viva_sem_a_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "liberar não a solta; espere, ou volte à sessão dela${loopDono.paraRetomar(lida.dona?.sessao)}. Nada foi gravado",
+  "para": "liberar não a solta; espere, ou volte à sessão dela. Nada foi gravado",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-recusa-pid-gravado test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39z_import_que_falha_vira_interativa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "    return { erro: `lib/sessao-p.mjs não carregou (${e instanceof Error ? e.message : String(e)})` };",
+  "para": "    return () => ({ p: false });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-real-sessao-p-quebrada test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T39z2_funcao_que_lanca_vira_interativa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+  "de": "catch (e) { return { erro: `leitura do processo falhou (${e instanceof Error ? e.message : String(e)})` }; } };",
+  "para": "catch (e) { return { p: false }; } };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=hook-real-sessao-p-quebrada test/liberar-teto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
