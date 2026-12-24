@@ -363,3 +363,9 @@ test('reaberta-sem-encerrada-despublica (#97): entrega publicada por head sem en
   assert.equal(entregaPublicada(diario([merge, reaberta(T(50)), novo]), ID, SESSAO_QUALQUER), true, 'PR novo, mergeado depois');
   assert.equal(entregaPublicada(diario([reaberta(T(30)), merge]), ID, SESSAO_QUALQUER), true, 'reaberta anterior ao merge não vale');
 });
+
+test('reaberta-com-em-ilegivel-nao-revive (#97, r1 MINOR): uma 2ª entrega.reaberta com `em` ilegível não zera a anterior válida; o PR mergeado antes dela segue despublicado', () => {
+  const merge = prFato(10, 'mergeado', { base: 'main', via: 'head', mergeado_em: T(40) }, T(41));
+  const ilegivel: Ev = { tipo: 'entrega.reaberta', ts: T(55), dados: { entrega: ID, em: 'não é data' } };
+  assert.equal(entregaPublicada(diario([merge, reaberta(T(50)), ilegivel]), ID, SESSAO_QUALQUER), false);
+});

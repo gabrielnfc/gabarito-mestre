@@ -107,7 +107,11 @@ function ligadaPorResposta(evs          , re               , sessao         )   
 function prs(evs          , entrega               , idPadrao        , ignorar                                          , comTitulo = false)           {
   const por = new Map                ();
   let reabertaMs = NaN;
-  for (const e of evs) if (entrega !== null && e.tipo === 'entrega.reaberta' && obj(e.dados).entrega === entrega) reabertaMs = Math.max(reabertaMs || -Infinity, ms(obj(e.dados).em));
+  for (const e of evs) {
+    if (entrega === null || e.tipo !== 'entrega.reaberta' || obj(e.dados).entrega !== entrega) continue;
+    const em = ms(obj(e.dados).em);
+    if (!Number.isNaN(em)) reabertaMs = Math.max(reabertaMs || -Infinity, em); // `em` ilegível não zera a reaberta anterior (r1 MINOR)
+  }
   for (const e of evs) {
     const v = fatoMedido(e, 'pr');
     if (!v || !Number.isInteger(v.numero) || typeof v.estado !== 'string') continue;

@@ -1,6 +1,6 @@
 ---
 name: reabrir-entrega
-description: Comando do dono para reabrir uma entrega já encerrada (`/gabarito-mestre:reabrir-entrega <ID>`). Só o humano digita; o modelo não invoca. O evento é gravado por hook, antes deste texto.
+description: Comando do dono para reabrir uma entrega encerrada ou dada como publicada sem entrega.encerrada (`/gabarito-mestre:reabrir-entrega <ID>`). Só o humano digita; o modelo não invoca. O evento é gravado por hook, antes deste texto.
 disable-model-invocation: true
 argument-hint: <ID da entrega>
 allowed-tools: Read, Bash(node:*)
@@ -8,7 +8,7 @@ allowed-tools: Read, Bash(node:*)
 
 # reabrir-entrega
 
-O dono digitou `/gabarito-mestre:reabrir-entrega <ID>`. O hook `UserPromptExpansion` já tentou gravar `entrega.reaberta`: se foi recusado (entrega não encerrada, ID inválido, diário ilegível), o comando nem chegou aqui, e o motivo apareceu ao dono. **Não afirme que reabriu.** Quem diz o estado é o painel:
+O dono digitou `/gabarito-mestre:reabrir-entrega <ID>`. O hook `UserPromptExpansion` já tentou gravar `entrega.reaberta`: se foi recusado (entrega nem encerrada nem dada como publicada sem entrega.encerrada, ID inválido, diário ilegível), o comando nem chegou aqui, e o motivo apareceu ao dono. **Não afirme que reabriu.** Quem diz o estado é o painel:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/painel.mjs" estado

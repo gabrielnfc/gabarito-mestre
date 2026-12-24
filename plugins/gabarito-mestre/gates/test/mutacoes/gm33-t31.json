@@ -86,5 +86,29 @@
     "para": "if (via === 'head') continue;",
     "teste": "node --experimental-strip-types --test --test-name-pattern titulo-vira-aviso test/encerramento.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31h_aviso_nao_chega_ao_estado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "if (n !== null) avisos.push(`PR #${n} da entrega ${id} casado só pelo título",
+    "para": "if (false) avisos.push(`PR #${n} da entrega ${id} casado só pelo título",
+    "teste": "node --experimental-strip-types --test --test-name-pattern aviso-so-pelo-titulo-chega-ao-estado test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31i_aviso_do_estado_com_plano_aberto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "if (id !== null && eventos !== null && !(plano !== null && planoAberto(plano.tasks.map((t) => t.id), eventos))) {",
+    "para": "if (id !== null && eventos !== null) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern aviso-so-pelo-titulo-nao-chega-com-plano-aberto test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31j_reaberta_ilegivel_zera",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (!Number.isNaN(em)) reabertaMs",
+    "para": "if (true) reabertaMs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern reaberta-com-em-ilegivel test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
