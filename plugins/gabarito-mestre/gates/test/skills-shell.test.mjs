@@ -970,7 +970,7 @@ test('texto-da-2-8-1-diz-onde-aparece: o que a skill do loop ensina de `esperar`
   const fimFecha = sec.indexOf('\n### ', iniFecha + 5);
   const fecha = sec.slice(iniFecha, fimFecha < 0 ? undefined : fimFecha);
   const linhas = fecha.split('\n').filter((l) => /^- #\d+/.test(l));
-  assert.deepEqual(linhas.map((l) => Number(/^- #(\d+)/.exec(l)[1])), [80, 84, 89, 96, 106, 117, 118, 119, 120, 121], 'as 10 issues da 2.8.1, na ordem, nenhuma a mais');
+  assert.deepEqual(linhas.map((l) => Number(/^- #(\d+)/.exec(l)[1])), [80, 84, 89, 96, 106, 117, 118, 119, 120, 121, 124], 'as 11 issues da 2.8.1, na ordem, nenhuma a mais');
   let citados = 0;
   for (const l of linhas) {
     const refs = [...l.matchAll(/`([a-z0-9-]+)` \(`([A-Za-z0-9._-]+\.test\.(?:mjs|ts))`\)/g)];
