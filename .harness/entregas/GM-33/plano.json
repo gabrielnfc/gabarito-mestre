@@ -175,7 +175,10 @@
         "plugins/gabarito-mestre/gates/test/entrega-encerrada-cli.test.mjs",
         "plugins/gabarito-mestre/gates/test/aceite-gm15.test.mjs",
         "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t31.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t31.json",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/test/painel.test.ts",
+        "plugins/gabarito-mestre/skills/reabrir-entrega/SKILL.md"
       ],
       "reqs": [
         "REQ-MIU-1"
