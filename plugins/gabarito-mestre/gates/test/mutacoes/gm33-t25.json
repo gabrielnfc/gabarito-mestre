@@ -350,5 +350,21 @@
   "para": "if (false) return;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25i_sinais_sem_agora_espera_declarada_nunca_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "podePousar: false, donos, agora: new Date(agoraMs).toISOString() };",
+  "para": "podePousar: false, donos };",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25i_sinais_sem_donos_dona_viva_e_retomada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "podePousar: false, donos, agora: new Date(agoraMs).toISOString() };",
+  "para": "podePousar: false, agora: new Date(agoraMs).toISOString() };",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

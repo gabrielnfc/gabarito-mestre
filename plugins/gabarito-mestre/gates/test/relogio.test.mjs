@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { projetoDe, usarVaga } from '../lib/restauro.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { raizSegura } from './_raiz-segura.mjs';
 import * as diario from '../dist/diario.js';
@@ -317,6 +317,41 @@ test('parada-do-nucleo-fura-a-espera-cli-real (aceite): sob pausa real, cada loo
   ev(m, 'loop.parar', { motivo: 'sem_progresso' }, Date.now() - 6000);
   ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador' }, Date.now() - 3000);
   assert.doesNotMatch(volta(m).linhas.join('\n'), /parada/, 'task depois da parada ⇒ parada fechada');
+});
+
+const DONA_MORTA = { sessao: 'outra-sessao', pid: 2147483646, inicio: 'Thu Dec 24 09:00:00 2026', config: 'a'.repeat(12) };
+const emHoras = (h) => new Date(Date.now() + h * 3600_000).toISOString();
+
+test('espera-declarada-gravada-cli-real (T25 c2, aceite 2): espera.declarada GRAVADA no diário (da entrega e da task) cala a ação enquanto vale; passado o `ate`, abre', () => {
+  // a ação do núcleo é a `esperar espera_declarada` só com `agora` nos sinais: pelo CLI real, nunca à mão
+  for (const [nome, comTask] of [['entrega', false], ['task', true]]) {
+    const m = repoComVolta();
+    // a espera da entrega cobre a órfã (dona morta: retomaria); a da task cobre a task em voo
+    ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_MORTA }, Date.now() - 10_000);
+    const vivo = { motivo: 'suite_longa', ref: 'ci', ate: emHoras(1), renovacao: 0, ...(comTask ? { task: 'T1' } : {}) };
+    ev(m, 'espera.declarada', vivo, Date.now() - 9000);
+    assert.equal(volta(m).abrir, false, `${nome}: espera vigente ⇒ 0 turnos`);
+    assert.equal(volta(m).abrir, false, `${nome}: e na volta seguinte`);
+    // passou o `ate`: espera nova e já vencida (a vigente é a última por escopo)
+    const m2 = repoComVolta();
+    ev(m2, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_MORTA }, Date.now() - 30_000);
+    ev(m2, 'espera.declarada', { ...vivo, ate: new Date(Date.now() - 5000).toISOString() }, Date.now() - 20_000);
+    const v = volta(m2);
+    assert.equal(v.abrir, true, `${nome}: espera vencida ⇒ a ação abre`);
+    assert.match(v.linhas.join('\n'), /retomar T1/);
+  }
+});
+
+test('dona-viva-em-outra-sessao-cli-real (T25 c2): task em voo cuja dona é um processo vivo de outra sessão não é retomada pelo relógio (os `donos` vão ao núcleo, como no Stop)', () => {
+  const filho = spawn('sleep', ['30'], { stdio: 'ignore' });
+  try {
+    const inicio = execFileSync('ps', ['-o', 'lstart=', '-p', String(filho.pid)], { encoding: 'utf8' }).trim().replace(/\s+/g, ' ');
+    const m = repoComVolta();
+    ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'outra-sessao', pid: filho.pid, inicio, config: 'a'.repeat(12) } }, Date.now() - 10_000);
+    const v = volta(m);
+    assert.equal(v.abrir, false, 'dona viva ⇒ o núcleo espera (dono_vivo), nada de retomar');
+    assert.doesNotMatch(v.linhas.join('\n'), /retomar/);
+  } finally { filho.kill(); }
 });
 
 const VIVO = [{ id: 'ag1', status: 'running' }];

@@ -29,6 +29,7 @@ import { temOnboarding } from '../dist/guarda.js';
 import { TIPOS_DE_TASK, ordenar, proximaAcao } from '../dist/loop.js';
 import { vivosDe } from '../dist/pouso.js';
 import { contasConhecidas, rodarProcesso } from './loop-vaga.mjs';
+import { situacoesDasDonas } from './loop-dono.mjs';
 import { ARQUIVO_RELOGIO, PARADO_MS, relogioParado } from './cartao-sessao.mjs';
 
 export const INTERVALO_MS = 60_000;
@@ -214,7 +215,9 @@ export async function lerFatos(raiz, { agoraMs = Date.now(), agentes = [], propr
       let acao = null;
       try {
         const plano = JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8'));
-        const sinais = { slots: 1, percent: null, x: 50, pausado: pausa, vivos, tokens: null, tetoTokens: null, podePousar: false };
+        // os sinais inteiros como o Stop os monta (stop-loop.mjs): `agora` (sem ele `esperasVigentes` devolve [] e a espera declarada nunca vale) e `donos` (task com dona viva em outra sessão não é retomada)
+        const donos = situacoesDasDonas({ plano, eventos: l.eventos, env }).donos;
+        const sinais = { slots: 1, percent: null, x: 50, pausado: pausa, vivos, tokens: null, tetoTokens: null, podePousar: false, donos, agora: new Date(agoraMs).toISOString() };
         acao = proximaAcao(plano, l.eventos, sinais);
         // a pausa e o agente vivo vêm ANTES da parada no núcleo (`esperar` mascara `ci_vermelho`, `teto_rodadas`...): a parada se lê na mesma função, sem espera, e fura a espera
         if (pausa || vivos > 0) {
