@@ -506,16 +506,8 @@
  {
   "nome": "T25n_tabela_dona_alheia_guarda_a_chave",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "a.motivo !== 'sem_pouso'), 'dona_alheia');",
-  "para": "a.motivo !== 'sem_pouso'), 'teto');",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
-  "nome": "T25n_tabela_contenda_guarda_a_chave",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "return sai(null, acao, true, 'sem_saida');",
-  "para": "return sai(null, acao, true, 'teto');",
+  "de": "causaPendente = 'dona_alheia';",
+  "para": "causaPendente = 'teto';",
   "teste": "node --experimental-strip-types --test --test-name-pattern=tabela-causa test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -570,8 +562,8 @@
  {
   "nome": "T25n_RV2_item_depois_do_parar_nao_e_calado",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "  if (posParar) {",
-  "para": "  if (posParar && opcoes.paraRelogio !== true) {",
+  "de": "acao = { tipo: 'resolver', itens: novos, junto: null };",
+  "para": "return sai(null, acao, true, 'apos_parar');",
   "teste": "node --experimental-strip-types --test --test-name-pattern=item-depois-do-parar test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

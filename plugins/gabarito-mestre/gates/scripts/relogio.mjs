@@ -106,11 +106,10 @@ export function decidirVolta(f, estadoAnterior) {
   // `ant` é o estado anterior VISTO por esta sessão (as chaves e as horas dela); `todo` é o gravado, com as outras sessões.
   const sid = typeof f.propria === 'string' && f.propria !== '' ? f.propria : '-';
   const mem = todo.sessao === undefined || todo.sessao === sid ? { notificadas: todo.notificadas, ditas: todo.ditas } : (todo.outras[sid] ?? { notificadas: [], ditas: {} });
-  const ant = { ...todo, notificadas: mem.notificadas, ditas: mem.ditas };
   // Chave sem hora (estado antigo) vale como dita agora; hora no futuro (relógio que andou para trás) já venceu: nenhum silêncio é permanente.
   const ditaEm = (k) => mem.ditas[k] ?? agoraMs;
   const vigente = (k) => { const idade = agoraMs - ditaEm(k); return idade >= 0 && idade < REPETE_ACAO_MS; };
-  const dasNotificadas = mem.notificadas.filter(vigente);
+  const ant = { ...todo, notificadas: mem.notificadas.filter(vigente), ditas: mem.ditas }; // só as chaves que ainda valem
   const parou = []; // furam espera, pausa, agente vivo e teste
   const acoes = []; // só com ociosidade
   const muda = []; // ações que o Stop cala: só as chaves, para o que já foi dito não ser esquecido
@@ -138,7 +137,7 @@ export function decidirVolta(f, estadoAnterior) {
   const ocioso = f.pausa !== true && !(f.vivos > 0) && f.testeEmCurso !== true;
   const valem = ocioso ? [...parou, ...acoes] : parou;
   const presentes = new Set([...parou.map((c) => c.chave), ...acoes.map((c) => c.chave), ...muda]);
-  const jaDitas = new Set(dasNotificadas.filter((k) => presentes.has(k)));
+  const jaDitas = new Set(ant.notificadas.filter((k) => presentes.has(k)));
   const novas = valem.filter((c) => !jaDitas.has(c.chave));
   const abrir = novas.length > 0;
   const chave = abrir ? hash(novas.map((c) => c.chave).sort()) : null;

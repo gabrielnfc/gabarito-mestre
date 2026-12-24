@@ -824,6 +824,10 @@ test('memoria-expira (T25 c4): a chave dita vale REPETE_ACAO_MS; 6 voltas sem mu
   const dentro = voltas(6, fatos(), r1.estado, (i) => ({ agoraMs: T0 + (i + 1) * INTERVALO_MS }));
   assert.equal(dentro.filter((r) => r.abrir).length, 0, '6 voltas sem mudança dentro do prazo: nenhuma abre');
   assert.equal(decidirVolta(fatos({ agoraMs: T0 + REPETE_ACAO_MS - 1 }), r1.estado).abrir, false, '1 ms antes do prazo ainda cala');
+  // a hora é a de quando foi DITA: voltas no meio do prazo não a renovam
+  const meio = decidirVolta(fatos({ agoraMs: T0 + REPETE_ACAO_MS / 2 }), r1.estado);
+  assert.equal(meio.abrir, false);
+  assert.equal(decidirVolta(fatos({ agoraMs: T0 + REPETE_ACAO_MS }), meio.estado).abrir, true, 'voltas sem mudança não renovam a hora da chave');
   const venceu = decidirVolta(fatos({ agoraMs: T0 + REPETE_ACAO_MS }), r1.estado);
   assert.equal(venceu.abrir, true, 'no prazo a ação ainda pendente volta a ser dita');
   assert.match(venceu.linhas.join('\n'), /despachar .*T1/);
@@ -1013,14 +1017,18 @@ const LINHAS = [
     voltar(m) { ev(m, 'sessao.inicio', { origem: 'clear' }, Date.now()); },
   },
   {
-    nome: 'item da fila no teto de contexto', causa: 'teto', reabre: false,
-    antes(m) { ev(m, 'duvida.aberta', { texto: 'q', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T2' }, Date.now() - 5000); },
-    calar(m) { contexto(m, { percent: 90 }); },
+    nome: 'integrar no teto de contexto (o Stop avisa que a fila fica para depois)', causa: 'teto', reabre: false,
+    antes(m) {
+      const e = seq(m);
+      e('task.iniciada', { task: 'T1', papel: 'implementador' }); e('task.concluida', { task: 'T1', sha: 'a'.repeat(40) });
+      e('task.iniciada', { task: 'T1', papel: 'revisor' }); e('review.veredito', { task: 'T1', veredito: 'APROVADO', rodada: 1, blocker: 0, major: 0 });
+    },
+    calar(m) { ev(m, 'conversa.decidida', { nada: true }, Date.now() - 3000, 'S1'); contexto(m, { percent: 90, tokens: 180000, janela: 200000 }); }, // com a conversa já registrada (decidida) ela não é suja: o que cala é o teto
     voltar(m) { contexto(m, { percent: 5 }); },
   },
   {
     nome: 'teto de contexto', causa: 'teto', reabre: false,
-    calar(m) { contexto(m, { percent: 90 }); },
+    calar(m) { ev(m, 'conversa.decidida', { nada: true }, Date.now() - 3000, 'S1'); contexto(m, { percent: 90, tokens: 180000, janela: 200000 }); },
     voltar(m) { contexto(m, { percent: 5 }); },
   },
   {

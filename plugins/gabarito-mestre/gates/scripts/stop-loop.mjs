@@ -546,7 +546,8 @@ export async function carregarPodeTrabalhar(ambiente) {
 export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   const { raiz, entrega, dir, plano, sessaoAtual } = p;
   // `causa`: por que a ação está calada. Só o relógio a lê: a memória do que já foi dito só sobrevive ao silêncio quando a causa é a leitura do contexto (que oscila); ver CAUSAS_DE_CONTEXTO em relogio.mjs.
-  const sai = (saida, acao = null, calada = true, causa = undefined) => ({ fim: true, saida, acao, calada, ...(causa === undefined ? {} : { causa }) });
+  let causaPendente; // a causa do `sai` que não a diz no argumento (o retorno da task de outra dona só muda a calada)
+  const sai = (saida, acao = null, calada = true, causa = causaPendente) => ({ fim: true, saida, acao, calada, ...(causa === undefined ? {} : { causa }) });
   const dl = await carregar('loop');
   if (!dl.ok) return sai(dl.aviso);
   const dd = await carregar('diario');
@@ -619,7 +620,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     if (opcoes.paraRelogio === true) {
       let a = null;
       try { a = dl.mod.proximaAcao(plano, eventos, { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: false, donos: dona.donos, agora: agoraISO }); } catch { a = null; }
-      return sai(null, a, !(a?.tipo === 'parar' && a.motivo !== 'sem_pouso'), 'dona_alheia');
+      causaPendente = 'dona_alheia';
+      return sai(null, a, !(a?.tipo === 'parar' && a.motivo !== 'sem_pouso'));
     }
     return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }), null, true, 'dona_alheia');
   }
