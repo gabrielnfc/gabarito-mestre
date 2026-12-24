@@ -68,7 +68,8 @@
         "plugins/gabarito-mestre/gates/src/pouso.ts",
         "plugins/gabarito-mestre/gates/dist/pouso.js",
         "plugins/gabarito-mestre/gates/test/origem.test.ts",
-        "plugins/gabarito-mestre/gates/test/pouso.test.ts"
+        "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm31.test.mjs"
       ],
       "reqs": [
         "REQ-REG-5"
@@ -81,7 +82,7 @@
         "Sem o mod: o hook UserPromptSubmit (prompt humano) grava a marca do dono com a sessão de origem; a guarda abre a janela só na mesma sessão e só até o fim desse turno; turno aberto pelo mod ou pelo relógio não conta.",
         "dona_ilegivel está em CATEGORIAS (formas.ts) e a pergunta com ela grava pergunta.dono."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-pergunta.test.mjs test/guarda-adaptador.test.mjs test/guarda-comandos.test.mjs test/skills-shell.test.mjs test/formas.test.ts ../hooks/test/prompt-dono.test.mjs ../hooks/test/hooks-json.test.mjs test/origem.test.ts test/pouso.test.ts && bash ../scripts/test/texto.test.sh",
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-pergunta.test.mjs test/guarda-adaptador.test.mjs test/guarda-comandos.test.mjs test/skills-shell.test.mjs test/formas.test.ts ../hooks/test/prompt-dono.test.mjs ../hooks/test/hooks-json.test.mjs test/origem.test.ts test/pouso.test.ts test/fumaca-gm31.test.mjs && bash ../scripts/test/texto.test.sh",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t22.json"
     },
     {
