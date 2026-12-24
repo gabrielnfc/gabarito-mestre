@@ -337,8 +337,11 @@ describe('entrega só pelo orquestrador (C15, C16, C17)', () => {
     segue(repo, 'Bash', { command: 'node $X' });
   });
 
-  test('subagent-git-diff-entrega-mjs-nega-declarado (C17): falso positivo aceito', () => {
-    nega(montar(), 'Bash', { command: 'git diff -- gates/scripts/entrega.mjs' });
+  test('subagent-git-diff-entrega-mjs-passa (C17, GM-33 T47): a citação do script em leitura passa; ligada a arquivo ou a execução, nega', () => {
+    const repo = montar();
+    segue(repo, 'Bash', { command: 'git diff -- gates/scripts/entrega.mjs' });
+    nega(repo, 'Bash', { command: 'git diff -- gates/scripts/entrega.mjs > x.patch' });
+    nega(repo, 'Bash', { command: 'git diff -- gates/scripts/entrega.mjs | sh' });
   });
 
   test('subagent-read-entrega-mjs-segue: Read/Edit/Grep com o caminho não têm `command`', () => {

@@ -740,7 +740,11 @@ export function comandoDeEstado(comando        )          {
  * 3) por pipeline (`|`): o segmento que cita está na lista de LEITURA (`cat`, `git add`…) ou passa pelo papel (`loop.mjs fila listar`…). Com leitura, o pipeline inteiro
  *    precisa estar na lista; com papel, o resto do pipeline só precisa do nome em A ou B (`painel estado | jq .`). Se o pipeline que cita redireciona para algo que não
  *    seja `/dev/null`, todos os segmentos do comando precisam estar na lista (`cd <literal>` é neutro).
- * A leitura nunca vence o piso. LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
+ * A leitura nunca vence o piso. GM-33 T47 (REQ-SEG-1, spec :205, citação passa, execução nega): `cut`, `sort`, `uniq`, `tr` e `jq` passam como filtro depois do `|` (lista fechada em
+ * `filtroOk`), `git grep` e `git ls-files` entram na leitura (sem `-O`, nem agrupado, nem `--open-files-in-pager`), e a gramática de LEITURA de `reconhecer` (`{ leitura: true }`) aceita o
+ * glob nu em `cat`, `head`, `tail`, `wc`, `ls` e `grep` e, em aspas duplas, o `$` que não inicia expansão e `\"`, só quando todo segmento é leitura (`soLeitura`). LIMITE DECLARADO:
+ * `export`, atribuição, `time`, `timeout`, `find`, `echo`, `$VAR`, `${…}`, `$(…)`, crase e heredoc junto da citação seguem negados (a MA-5 mediu 62 comandos só por eles); o redirecionamento de
+ * uma leitura para arquivo, sem filtro no pipeline, segue como era (a regra b só olha o pipeline que cita). Outro LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
  */
 const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor, `mutacoes` do implementador e `recibo --de` dos dois, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
 const MSG_RETOMAR = 'abrir outro claude para retomar (/gabarito retomar) só pelo orquestrador, com a confirmação do dono';
