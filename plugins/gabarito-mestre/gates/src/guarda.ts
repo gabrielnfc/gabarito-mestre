@@ -736,7 +736,7 @@ export function comandoDeEstado(comando: string): boolean {
  *    seja `/dev/null`, todos os segmentos do comando precisam estar na lista (`cd <literal>` é neutro).
  * A leitura nunca vence o piso. LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
  */
-const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor e `mutacoes` do implementador, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
+const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor, `mutacoes` do implementador e `recibo --de` dos dois, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
 const MSG_RETOMAR = 'abrir outro claude para retomar (/gabarito retomar) só pelo orquestrador, com a confirmação do dono';
 const NOMES_COBERTOS = ['pausa-dono', 'comando-dono', 'aprovar-spec', 'emenda-dono', 'liberar-teto', 'uso-subagent', 'cartao-sessao', 'painel-medir', 'stop-loop', 'responder', 'relogio', 'painel', 'pausa', 'sombra', 'loop'];
 const COBERTO_RE = new RegExp(`(?<![\\w-])(?:${NOMES_COBERTOS.join('|')})\\.mjs(?![\\w-]|\\.\\w)`);
@@ -854,6 +854,45 @@ function worktreeDaTask(cwd: string | null, ancoraDe: () => string | null, taref
   return c === base || c.startsWith(`${base}/`);
 }
 
+/**
+ * GM-33 T23 (REQ-CTX-1): `loop recibo --de <json>` é do implementador e do revisor, só com o caminho DENTRO da worktree em que a chamada roda (o `cwd`, ou o de um `cd` literal antes):
+ * o caminho, normalizado e depois de seguir os links, fica sob `<raiz>/.harness/worktrees/<T>` com o `cwd` na mesma `<T>`. Forma única: `recibo --de <caminho>`; `--mensagem` (do orquestrador),
+ * `--de=…`, outro argumento e a falta do caminho não passam. O comando só lê e imprime: não grava nada.
+ */
+function reciboDaPropriaWorktree(cwd: string | null, ancoraDe: () => string | null, args: string[]): boolean {
+  if (args.length !== 2 || args[0] !== '--de') return false;
+  const ancora = ancoraDe();
+  if (cwd === null || ancora === null) return false;
+  const wts = `${realOu(ancora)}/.harness/worktrees`;
+  const c = realOu(cwd);
+  if (!c.startsWith(`${wts}/`)) return false;
+  const tarefa = c.slice(wts.length + 1).split('/')[0];
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tarefa)) return false;
+  const base = `${wts}/${tarefa}`;
+  const alvo = args[1].startsWith('/') ? posix.normalize(args[1]) : posix.resolve(c, args[1]);
+  const dentro = (p: string): boolean => p.startsWith(`${base}/`);
+  return dentro(alvo) && dentro(realDoMaisFundo(alvo));
+}
+
+/** `realpath` do caminho, mesmo que o arquivo ainda não exista: resolve os links do ancestral mais fundo que existe e põe o resto de volta. */
+function realDoMaisFundo(p: string): string {
+  let atual = p;
+  const resto: string[] = [];
+  while (atual !== '/' && atual !== '.') {
+    try {
+      return posix.join(realpathSync(atual), ...resto);
+    } catch {
+      try {
+        lstatSync(atual);
+        return '/?link-que-nao-resolve'; // existe e não resolve (link pendurado): o alvo dele pode aparecer depois, fora da worktree
+      } catch { /* não existe: sobe um nível */ }
+      resto.unshift(posix.basename(atual));
+      atual = posix.dirname(atual);
+    }
+  }
+  return p;
+}
+
 /** O segmento cita um script coberto e o token logo depois dele está na lista do papel? */
 function papelPermite(s: SegG, papel: Papel, cwd: string | null, ancora: () => string | null): boolean {
   // atribuição e redirecionamento para arquivo não chegam aqui como permitidos: a regra b de `negaLista` (todos os segmentos na lista de leitura) e `scriptNoNome` os negam
@@ -875,6 +914,7 @@ function papelPermite(s: SegG, papel: Papel, cwd: string | null, ancora: () => s
   if (sub === 'fila' || sub === 'vaga') return mais[0] === 'listar';
   if (sub === 'mutar') return papel === 'revisor';
   if (sub === 'mutacoes') return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0]);
+  if (sub === 'recibo') return papel !== 'outro' && reciboDaPropriaWorktree(cwd, ancora, mais);
   return false;
 }
 

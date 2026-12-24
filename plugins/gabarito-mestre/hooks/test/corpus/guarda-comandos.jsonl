@@ -997,3 +997,23 @@
 {"nome":"esperar-monitor-orq","tool":"Monitor","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00","papel":"orq","cwd":"{R}","esperado":"passa"}
 {"nome":"esperar-task-orq","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo suite_longa --ref ci --ate 2026-12-22T20:00:00Z --task T1","papel":"orq","cwd":"{R}","esperado":"passa"}
 {"nome":"esperar-decisao-orq","tool":"Bash","command":"node scripts/loop.mjs esperar --motivo recurso --ref banco --ate 12:00 --decisao aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"recibo-impl-passa","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json","papel":"impl","cwd":"{WT}","esperado":"passa"}
+{"nome":"recibo-rev-passa","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-revisor-r1.json","papel":"rev","cwd":"{WT}","esperado":"passa"}
+{"nome":"recibo-impl-monitor","tool":"Monitor","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json","papel":"impl","cwd":"{WT}","esperado":"passa"}
+{"nome":"recibo-impl-cd-literal","tool":"Bash","command":"cd {WT} && node /abs/scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json","papel":"impl","cwd":"{R}","esperado":"passa"}
+{"nome":"recibo-rev-caminho-absoluto","tool":"Bash","command":"node scripts/loop.mjs recibo --de {WT}/.tmp-gabarito/recibo-revisor-r1.json","papel":"rev","cwd":"{WT}","esperado":"passa"}
+{"nome":"recibo-mensagem-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json --mensagem","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-mensagem-rev","tool":"Bash","command":"node scripts/loop.mjs recibo --mensagem --de .tmp-gabarito/recibo-revisor-r1.json","papel":"rev","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-mensagem-orq","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json --mensagem","papel":"orq","cwd":"{R}","esperado":"passa"}
+{"nome":"recibo-outra-worktree-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de {WT2}/.tmp-gabarito/recibo-revisor-r1.json","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-cwd-de-outra-worktree-rev","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-revisor-r1.json","papel":"rev","cwd":"{WT2}/../T1/..","esperado":"deny"}
+{"nome":"recibo-no-checkout-principal-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json","papel":"impl","cwd":"{R}","esperado":"deny"}
+{"nome":"recibo-fora-da-worktree-rev","tool":"Bash","command":"node scripts/loop.mjs recibo --de /etc/hosts","papel":"rev","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-sobe-com-ponto-ponto-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de ../../../README.md","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-spike-negado","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json","papel":"spike","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-sombra-negado","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json","papel":"sombra","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-sem-prefixo-negado","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json","papel":"semprefixo-impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-duas-acoes-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-implementador-r1.json && node scripts/loop.mjs fila resolver s:1","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-com-pipe-bash-rev","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/recibo-revisor-r1.json | bash","papel":"rev","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-sem-caminho-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de","papel":"impl","cwd":"{WT}","esperado":"deny"}
+{"nome":"recibo-glob-no-caminho-impl","tool":"Bash","command":"node scripts/loop.mjs recibo --de .tmp-gabarito/*.json","papel":"impl","cwd":"{WT}","esperado":"deny"}
