@@ -819,7 +819,8 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     mkdirSync(dirDe(d, id), { recursive: true });
     writeFileSync(join(dirDe(d, id), 'plano.json'), JSON.stringify({ entrega: id, spec: `docs/superpowers/specs/${id}.md`, tasks: [] }));
   };
-  const prVirada = (numero, titulo, head = 'chore/GM-15-virada') => ({ number: numero, state: 'MERGED', baseRefName: 'main', headRefName: head, title: titulo, mergedAt: '2026-11-16T08:00:00Z' });
+  // #97 (GM-33 T31): o PR da virada sai da branch da entrega (via head); só pelo título não publica, e o `encerrar` do dono o confirma
+  const prVirada = (numero, titulo, head = 'enabler/GM-15-fluidez') => ({ number: numero, state: 'MERGED', baseRefName: 'main', headRefName: head, title: titulo, mergedAt: '2026-11-16T08:00:00Z' });
 
   test('virada-alpha-nao-encerra (GM-15 T34, r.13p): PR estilo #24 (base main, título com 2.1.0-alpha.2) grava o fato pr e NÃO grava entrega.encerrada', () => {
     const d = repo('enabler/GM-15-fluidez');
@@ -854,7 +855,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
   });
 
   test('guarda-usa-a-versao-alvo (GM-15 T34, MAJOR-1): fato pr de virada alpha SEM entrega.encerrada: publica só se a versão-alvo da spec é a própria pré-versão', () => {
-    const fatoAlpha = (d) => planta(d, 'GM-15', 'pr', { numero: 24, estado: 'mergeado', branch: 'chore/GM-15-virada', base: 'main', via: 'titulo', pre_versao: '2.1.0-alpha.2' }, '2026-11-16T08:00:00.000Z');
+    const fatoAlpha = (d) => planta(d, 'GM-15', 'pr', { numero: 24, estado: 'mergeado', branch: 'chore/GM-15-virada', base: 'main', via: 'head', pre_versao: '2.1.0-alpha.2' }, '2026-11-16T08:00:00.000Z');
     const d = repo('enabler/GM-15-fluidez');
     comVersaoAlvo(d, 'GM-15', '2.1.1');
     fatoAlpha(d);
@@ -873,7 +874,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
 
   test('virada-pre-versao-no-head-e-em-beta-rc (r.13p): o sufixo no head ou -beta/-rc também não encerra; título sem versão segue encerrando', () => {
     for (const [titulo, head] of [['enabler(GM-15): virada', 'release/GM-15-2.1.0-rc.1'], ['enabler(GM-15): virada 2.1.0-beta.3', 'chore/GM-15-virada']]) {
-      const d = repo('enabler/GM-15-fluidez');
+      const d = repo(head); // #97: a sessão está na branch do PR (via head), senão o título sozinho nunca encerraria e o caso não provaria a pré-versão
       assert.equal(medirEnc(d, { extra: [prVirada(24, titulo, head)] }).ok, true);
       assert.equal(encerradas(d, 'GM-15').length, 0, `${titulo} | ${head}`);
     }
@@ -893,17 +894,21 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     assert.equal(encerradas(d2, 'GM-15').length, 0);
   });
 
-  test('medir-encerra-entrega-de-outra-branch: sessão em enabler/GM-15-…, a GM-14 (última conhecida) encerra pelo #22; o #17 (base next) não', () => {
+  // #97 (GM-33 T31): a GM-14 (última conhecida, sem branch na sessão) só encerra por PR que a remedição por número mostra saído da branch dela (via head); o #22, só de título, vira aviso
+  const PR50_GM14 = { number: 50, state: 'MERGED', baseRefName: 'main', headRefName: 'enabler/GM-14-clareza', title: 'sem o id no título', mergedAt: '2026-11-15T12:00:00Z' }; // título sem o ID: a busca por título não o acha; só a remedição por número (ou o head da sessão) o dá como saído da branch da entrega
+  const PR60_GM13 = { number: 60, state: 'MERGED', baseRefName: 'main', headRefName: 'enabler/GM-13-dois-zero', title: 'sem o id no título', mergedAt: '2026-11-11T18:00:00Z' }; // a GM-13 por head (o #16 dela é só de título)
+  test('medir-encerra-entrega-de-outra-branch: sessão em enabler/GM-15-…, a GM-14 (última conhecida) encerra pelo #50 (via head); o #17 (base next) não e o #22 (só título) não', () => {
     const d = repo('enabler/GM-15-fluidez');
     planta(d, 'GM-14', 'branch', { nome: 'enabler/GM-14-clareza' }, '2026-11-15T10:00:00.000Z');
     planta(d, 'GM-14', 'pr', { numero: 17, estado: 'aberto', branch: 'enabler/GM-14-clareza' }, '2026-11-15T10:01:00.000Z');
-    // GM-15 T34 (r.13p): FIXTURE que declara a versão-alvo 2.1.0-alpha.1 para o #22 (alpha.1) encerrar. A spec REAL da GM-14 não tem linha `Versão:` (alvo null): no repo real o #22 NÃO encerra mais a GM-14.
+    planta(d, 'GM-14', 'pr', { numero: 50, estado: 'aberto', branch: 'enabler/GM-14-clareza' }, '2026-11-15T10:02:00.000Z');
+    // GM-15 T34 (r.13p): FIXTURE que declara a versão-alvo 2.1.0-alpha.1 para o #50 (alpha.1) encerrar. A spec REAL da GM-14 não tem linha `Versão:` (alvo null): no repo real o #50 NÃO encerra a GM-14.
     comVersaoAlvo(d, 'GM-14', '2.1.0-alpha.1');
-    const r = medirEnc(d);
+    const r = medirEnc(d, { extra: [PR50_GM14] });
     assert.equal(r.ok, true, JSON.stringify(r.falhas));
     const enc = encerradas(d, 'GM-14');
     assert.equal(enc.length, 1);
-    assert.deepEqual(enc[0].dados, { entrega: 'GM-14', pr: 22, via: 'titulo', mergeado_em: '2026-11-15T12:00:00Z' });
+    assert.deepEqual(enc[0].dados, { entrega: 'GM-14', pr: 50, via: 'head', mergeado_em: '2026-11-15T12:00:00Z' });
     assert.equal(enc[0].autor, 'painel');
     // o #17 foi remedido por número: mergeado na next, head da própria entrega, e NÃO encerrou
     const f17 = fatos(d, 'GM-14', 'pr').filter((e) => e.dados.valor.numero === 17).at(-1).dados.valor;
@@ -914,19 +919,23 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     assert.equal(lido.ok, true);
     const e = encerramentoDe(lido.eventos, 'GM-14');
     assert.equal(e.encerrada, true);
-    assert.deepEqual(e.primeira, { pr: 22, via: 'titulo', mergeado_em: '2026-11-15T12:00:00Z' });
+    assert.deepEqual(e.primeira, { pr: 50, via: 'head', mergeado_em: '2026-11-15T12:00:00Z' });
     assert.equal(entregaPublicada(d, 'GM-14', SESSAO_QUALQUER), true);
     assert.equal(entregaPublicada(d, 'GM-15', SESSAO_QUALQUER), false);
   });
 
-  test('titulo-sem-id-no-head-encerra: PR estilo #16 (ID só no título, head next, base main) encerra pelo adaptador, via titulo, com o fato pr gravado', () => {
+  test('titulo-sem-id-no-head-vira-aviso (#97, titulo-vira-aviso; inverte titulo-sem-id-no-head-encerra): PR estilo #16 (ID só no título, head next, base main) NÃO encerra; o fato pr via titulo é gravado e o `medir` avisa o comando `encerrar`', () => {
     const d = repo('enabler/GM-13-dois-zero');
     const r = medirEnc(d);
     assert.equal(r.ok, true, JSON.stringify(r.falhas));
-    const enc = encerradas(d, 'GM-13');
-    assert.equal(enc.length, 1);
-    assert.deepEqual(enc[0].dados, { entrega: 'GM-13', pr: 16, via: 'titulo', mergeado_em: '2026-11-11T18:00:00Z' });
+    assert.equal(encerradas(d, 'GM-13').length, 0);
     assert.deepEqual(fatos(d, 'GM-13', 'pr').at(-1).dados.valor, { numero: 16, estado: 'mergeado', branch: 'next', base: 'main', via: 'titulo', mergeado_em: '2026-11-11T18:00:00Z' }); // GM-23 T14 (N3)
+    assert.deepEqual(r.avisos, ['PR #16 da entrega GM-13 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-13 16']);
+    assert.equal(entregaPublicada(d, 'GM-13', SESSAO_QUALQUER), false);
+    // o dono confirma com `encerrar` (entrega.encerrada via dono): publica e o aviso some
+    assert.equal(append(dirDe(d, 'GM-13'), 'dono', { ts: '2026-11-16T09:30:00.000Z', autor: 'dono', sessao: 'dono', agente: 'orquestrador', tipo: 'entrega.encerrada', dados: { entrega: 'GM-13', pr: 16, via: 'dono', mergeado_em: '2026-11-11T18:00:00Z' } }).ok, true);
+    assert.equal(entregaPublicada(d, 'GM-13', SESSAO_QUALQUER), true);
+    assert.equal(medirEnc(d, { sessao: SID2 }).avisos, undefined, 'confirmado: sem aviso');
   });
 
   test('encerra-por-head: PR mergeado na main com o head da entrega encerra com via head', () => {
@@ -971,8 +980,9 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
   test('encerrada-em-dir-entrega-nunca-sem-id: em main (sem ID) a GM-14 encerra no diário da GM-14; _sem-id nunca recebe entrega.encerrada', () => {
     const d = repo('main');
     planta(d, 'GM-14', 'branch', { nome: 'enabler/GM-14-clareza' }, '2026-11-15T10:00:00.000Z');
+    planta(d, 'GM-14', 'pr', { numero: 50, estado: 'aberto', branch: 'enabler/GM-14-clareza' }, '2026-11-15T10:02:00.000Z'); // #97: a remedição por número o mostra saído da branch da entrega (via head)
     comVersaoAlvo(d, 'GM-14', '2.1.0-alpha.1'); // fixture com versão-alvo declarada (a spec real da GM-14 não tem `Versão:`; GM-15 T34 r.13p)
-    const r = medirEnc(d);
+    const r = medirEnc(d, { extra: [PR50_GM14] });
     assert.equal(r.ok, true, JSON.stringify(r.falhas));
     assert.equal(encerradas(d, 'GM-14').length, 1);
     assert.equal(encerradas(d, '_sem-id').length, 0);
@@ -981,7 +991,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
 
   test('mergeado-em-vem-do-gh: o mergeado_em gravado é o mergedAt da fixture, nunca o relógio local', () => {
     const d = repo('enabler/GM-13-dois-zero');
-    assert.equal(medirEnc(d, { agora: '2031-01-02T03:04:05Z' }).ok, true);
+    assert.equal(medirEnc(d, { agora: '2031-01-02T03:04:05Z', extra: [PR60_GM13] }).ok, true);
     assert.equal(encerradas(d, 'GM-13')[0].dados.mergeado_em, '2026-11-11T18:00:00Z');
     assert.notEqual(encerradas(d, 'GM-13')[0].dados.mergeado_em, '2031-01-02T03:04:05.000Z');
   });
@@ -1010,31 +1020,30 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
 
   test('medir-duas-sessoes-duplicata-tolerada: a 2ª sessão não duplica; se duas gravaram, a leitura vale a 1ª e um medir seguinte segue ok sem 3ª', () => {
     const d = repo('enabler/GM-13-dois-zero');
-    assert.equal(medirEnc(d, { sessao: SID }).ok, true);
-    assert.equal(medirEnc(d, { sessao: SID2 }).ok, true);
+    assert.equal(medirEnc(d, { sessao: SID, extra: [PR60_GM13] }).ok, true);
+    assert.equal(medirEnc(d, { sessao: SID2, extra: [PR60_GM13] }).ok, true);
     assert.equal(encerradas(d, 'GM-13').length, 1, 'a 2ª sessão leu o encerramento e não grava outro');
     // corrida real: a 2ª sessão leu o diário antes da 1ª gravar ⇒ 2 eventos; a projeção usa o 1º
-    const dados = { entrega: 'GM-13', pr: 16, via: 'titulo', mergeado_em: '2026-11-11T18:00:00Z' };
+    const dados = { entrega: 'GM-13', pr: 60, via: 'head', mergeado_em: '2026-11-11T18:00:00Z' };
     assert.equal(append(dirDe(d, 'GM-13'), 'sessao-3', { ts: '2026-11-16T09:00:01.000Z', autor: 'painel', sessao: 'sessao-3', agente: 'painel', tipo: 'entrega.encerrada', dados }).ok, true);
     assert.equal(encerradas(d, 'GM-13').length, 2);
     const e = encerramentoDe(lerEstrito(dirDe(d, 'GM-13')).eventos, 'GM-13');
     assert.equal(e.encerrada, true);
-    assert.equal(e.primeira.pr, 16);
-    assert.equal(medirEnc(d, { sessao: 'sessao-4' }).ok, true);
+    assert.equal(e.primeira.pr, 60);
+    assert.equal(medirEnc(d, { sessao: 'sessao-4', extra: [PR60_GM13] }).ok, true);
     assert.equal(encerradas(d, 'GM-13').length, 2, 'nenhum medir grava a 3ª');
   });
 
   test('reaberta-nao-reencerra-pelo-mesmo-pr / reaberta-reencerra-com-pr-novo: depois da reabertura, o #22 remedido não encerra; um PR novo mergeado depois encerra', () => {
-    const d = repo('main');
-    planta(d, 'GM-14', 'branch', { nome: 'enabler/GM-14-clareza' }, '2026-11-15T10:00:00.000Z');
+    const d = repo('enabler/GM-14-clareza'); // #97: a sessão na branch da entrega acha o #50 por head a cada medição (o título sozinho não encerra)
     comVersaoAlvo(d, 'GM-14', '2.1.0-alpha.1'); // fixture com versão-alvo declarada (a spec real da GM-14 não tem `Versão:`; GM-15 T34 r.13p)
-    assert.equal(medirEnc(d).ok, true);
+    assert.equal(medirEnc(d, { extra: [PR50_GM14] }).ok, true);
     assert.equal(encerradas(d, 'GM-14').length, 1);
     assert.equal(append(dirDe(d, 'GM-14'), 'dono', { ts: '2026-11-15T13:00:00.000Z', autor: 'dono', sessao: 'dono', agente: 'dono', tipo: 'entrega.reaberta', dados: { entrega: 'GM-14', em: '2026-11-15T13:00:00.000Z' } }).ok, true);
     assert.equal(encerramentoDe(lerEstrito(dirDe(d, 'GM-14')).eventos, 'GM-14').encerrada, false, 'reaberta');
-    assert.equal(medirEnc(d, { sessao: SID2 }).ok, true);
-    assert.equal(encerradas(d, 'GM-14').length, 1, 'o mesmo #22 não encerra de novo');
-    const extra = [{ number: 30, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-14): 2.1.0', mergedAt: '2026-11-16T08:00:00Z' }];
+    assert.equal(medirEnc(d, { sessao: SID2, extra: [PR50_GM14] }).ok, true);
+    assert.equal(encerradas(d, 'GM-14').length, 1, 'o mesmo #50 não encerra de novo');
+    const extra = [PR50_GM14, { number: 30, state: 'MERGED', baseRefName: 'main', headRefName: 'enabler/GM-14-clareza', title: 'release(GM-14): 2.1.0', mergedAt: '2026-11-16T08:00:00Z' }];
     assert.equal(medirEnc(d, { sessao: 'sessao-3', extra }).ok, true);
     assert.equal(encerradas(d, 'GM-14').length, 2);
     const e = encerramentoDe(lerEstrito(dirDe(d, 'GM-14')).eventos, 'GM-14');
@@ -1054,26 +1063,35 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     assert.equal(v?.via, undefined, 'sem via: o #16 não é da GM-1');
   });
 
-  test('titulo-cita-outra-entrega: o #40 "release(GM-31): corrige regressão da GM-30" encerra a GM-31 e NÃO a GM-30 (X5)', () => {
+  test('titulo-cita-outra-entrega: o #40 "release(GM-31): corrige regressão da GM-30" é da GM-31 (aviso, não encerra: #97) e NÃO da GM-30 (X5)', () => {
     const d = repo('enabler/GM-31-x');
     planta(d, 'GM-30', 'branch', { nome: 'enabler/GM-30-y' }, '2026-11-15T10:00:00.000Z');
     const extra = [{ number: 40, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-31): corrige regressão da GM-30', mergedAt: '2026-11-16T08:00:00Z' }];
     const r = medirEnc(d, { extra });
     assert.equal(r.ok, true, JSON.stringify(r.falhas));
-    assert.deepEqual(encerradas(d, 'GM-31').map((e) => e.dados.pr), [40]);
+    assert.equal(encerradas(d, 'GM-31').length, 0, '#97: só de título não encerra');
     assert.equal(encerradas(d, 'GM-30').length, 0);
+    assert.deepEqual(fatos(d, 'GM-31', 'pr').map((e) => [e.dados.valor.numero, e.dados.valor.via]), [[40, 'titulo']], 'o #40 é fato da GM-31');
+    assert.equal(fatos(d, 'GM-30', 'pr').some((e) => e.dados.valor.numero === 40), false, 'e nunca da GM-30');
+    assert.deepEqual(r.avisos, ['PR #40 da entrega GM-31 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-31 40']);
   });
 
-  test('titulo-ambiguo-sem-prefixo: dois IDs e nenhum prefixo não encerram ninguém; um único ID sem prefixo encerra', () => {
+  test('titulo-ambiguo-sem-prefixo: dois IDs e nenhum prefixo não casam ninguém (nem aviso); um único ID sem prefixo casa, e só vira aviso (#97: não encerra)', () => {
     const d = repo('enabler/GM-31-x');
     planta(d, 'GM-30', 'branch', { nome: 'enabler/GM-30-y' }, '2026-11-15T10:00:00.000Z');
     const extra = [{ number: 41, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'corrige a GM-30 e a GM-31', mergedAt: '2026-11-16T08:00:00Z' }];
-    assert.equal(medirEnc(d, { extra }).ok, true);
+    const r1 = medirEnc(d, { extra });
+    assert.equal(r1.ok, true);
     assert.equal(encerradas(d, 'GM-31').length + encerradas(d, 'GM-30').length, 0);
+    assert.equal(fatos(d, 'GM-31', 'pr').length + fatos(d, 'GM-30', 'pr').length, 0, 'ambíguo: o #41 não é fato de nenhuma');
+    assert.equal(r1.avisos, undefined);
     const d2 = repo('enabler/GM-32-x');
     const extra2 = [{ number: 42, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'entra a GM-32 na main', mergedAt: '2026-11-16T08:00:00Z' }];
-    assert.equal(medirEnc(d2, { extra: extra2 }).ok, true);
-    assert.deepEqual(encerradas(d2, 'GM-32').map((e) => e.dados.pr), [42]);
+    const r2 = medirEnc(d2, { extra: extra2 });
+    assert.equal(r2.ok, true);
+    assert.equal(encerradas(d2, 'GM-32').length, 0, '#97: só de título não encerra');
+    assert.deepEqual(fatos(d2, 'GM-32', 'pr').map((e) => [e.dados.valor.numero, e.dados.valor.via]), [[42, 'titulo']], 'o #42 casa a GM-32');
+    assert.deepEqual(r2.avisos, ['PR #42 da entrega GM-32 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-32 42']);
   });
 
   // ── GM-21 T1 (REQ-ENC-1, REQ-ENC-2; DT1, DT2): plano aberto não encerra, PR anterior à última integração não encerra ───────────────────────────
@@ -1081,6 +1099,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
   describe('GM-21 T1: plano aberto e PR posterior à integração', () => {
     const PLANO7 = { entrega: 'PBI-7', tasks: ['T1', 'T2'].map((id) => ({ id, deps: [], arquivos: [`src/${id}.txt`], reqs: ['REQ-A-1'], titulo: id })) };
     const PR10 = { number: 10, state: 'MERGED', baseRefName: 'main', headRefName: 'docs/PBI-7-plano', title: 'docs(PBI-7): plano', mergedAt: '2026-11-20T12:00:00Z' };
+    const PR10_HEAD = { ...PR10, headRefName: 'feat/PBI-7-loop' }; // #97: o mesmo PR saído da branch da sessão (via head)
     const grava7 = (d, tipo, dados, ts) => {
       const r = append(dirDe(d, 'PBI-7'), 'loop', { ts, autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados });
       assert.ok(r.ok && r.gravado === 'evento', `preparo ${tipo}: ${JSON.stringify(r)}`);
@@ -1116,9 +1135,16 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
       // controle (troca de valor): com T2 cortada o mesmo PR encerra
       const d2 = repo7();
       grava7(d2, 'task.fora', { task: 'T2', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }, '2026-11-19T11:00:00.000Z');
-      assert.equal(medir7(d2, [PR10]).ok, true);
+      assert.equal(medir7(d2, [PR10_HEAD]).ok, true);
       assert.deepEqual(encerradas(d2, 'PBI-7').map((e) => e.dados.pr), [10], 'encerra-com-task-fora');
       assert.equal(entregaPublicada(d2, 'PBI-7', SESSAO_QUALQUER), true);
+      // #97: com T2 cortada, o mesmo PR só por título não encerra; vira aviso com o comando
+      const d3 = repo7();
+      grava7(d3, 'task.fora', { task: 'T2', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }, '2026-11-19T11:00:00.000Z');
+      const r3 = medir7(d3, [PR10]);
+      assert.equal(encerradas(d3, 'PBI-7').length, 0);
+      assert.deepEqual(r3.avisos, ['PR #10 da entrega PBI-7 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar PBI-7 10']);
+      assert.equal(entregaPublicada(d3, 'PBI-7', SESSAO_QUALQUER), false);
     });
 
     test('encerra-nao-com-plano-aberto-head (ME1-c): PR com o head da entrega (sessão em feat/PBI-7-loop e em docs/PBI-7-plano) não encerra com T2 aberta', () => {
@@ -1144,7 +1170,7 @@ describe('medir: grava o encerramento da entrega (REQ-ENT-1 a, c)', () => {
     test('sem-aviso-quando-nao-e-o-plano: plano fechado (o PR encerra) e entrega sem plano.json não avisam', () => {
       const d = repo7();
       grava7(d, 'task.fora', { task: 'T2', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }, '2026-11-19T11:00:00.000Z');
-      assert.equal(medir7(d, [PR10]).avisos, undefined);
+      assert.equal(medir7(d, [PR10_HEAD]).avisos, undefined);
       const d2 = repo('feat/PBI-8-x');
       assert.equal(medir7(d2, [{ ...PR10, number: 13, headRefName: 'feat/PBI-8-x', title: 'feat(PBI-8): x' }]).avisos, undefined);
       assert.deepEqual(encerradas(d2, 'PBI-8').map((e) => e.dados.pr), [13], 'sem plano.json: a regra de hoje');
@@ -1209,13 +1235,15 @@ describe('medir: encerra pela base configurada da entrega (REQ-CRD-2)', () => {
     assert.ok(fatos(d, 'GM-30', 'pr').some((e) => e.dados.valor.numero === 32 && e.dados.valor.base === 'main'));
   });
 
-  test('base next, via título (head de outra branch): busca `--base next` e encerra; PR de título em main não', () => {
+  test('base next, via título (head de outra branch): busca `--base next` e casa o PR (só aviso, #97: não encerra); PR de título em main nem casa', () => {
     const d = repo('enabler/GM-30-outra'); baseNoHead(d, 'next');
     const log = join(mkdtempSync(join(tmpdir(), 'base log ')), 'gh.log');
     const gh = rodarB([pr(33, 'next', { headRefName: 'next', title: 'release(GM-30): x' }), pr(34, 'main', { headRefName: 'next', title: 'release(GM-30): y' })]);
     const r = medir(d, { rodar: (c, a, o) => { if (c === 'gh') appendFileSync(log, `${a.join(' ')}\n`); return gh(c, a, o); }, agentes: entrada([]), timeoutMs: 5000, agora: () => Date.parse('2026-11-24T09:00:00Z') });
     assert.equal(r.ok, true, JSON.stringify(r.falhas));
-    assert.deepEqual(encerradasB(d, 'GM-30').map((e) => e.dados.pr), [33]);
+    assert.equal(encerradasB(d, 'GM-30').length, 0, '#97: só de título não encerra');
+    assert.deepEqual(fatos(d, 'GM-30', 'pr').map((e) => [e.dados.valor.numero, e.dados.valor.via, e.dados.valor.base]), [[33, 'titulo', 'next']]);
+    assert.ok(r.avisos.includes('PR #33 da entrega GM-30 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-30 33'), JSON.stringify(r.avisos));
     const busca = readFileSync(log, 'utf8').split('\n').find((l) => l.includes('--search'));
     assert.match(busca, /--base next /);
   });
@@ -1240,14 +1268,15 @@ describe('medir: encerra pela base configurada da entrega (REQ-CRD-2)', () => {
     assert.equal(r2.falhas.some((f) => f.startsWith('gh_json_invalido')), false, 'a regra do `mergedAt` é da base da entrega, não de main');
   });
 
-  test('remedição por número (o diário dá o PR como aberto; a busca por título não o acha): base next casa por título e encerra; base main não', () => {
+  test('remedição por número (o diário dá o PR como aberto; a busca por título não o acha): base next casa por título (#97: só aviso, não encerra); base main não', () => {
     const semBusca = (extra) => { const gh = rodarB(extra); return (c, a, o) => (c === 'gh' && a.includes('--search') ? { status: 0, stdout: '[]', stderr: '' } : gh(c, a, o)); };
     const aberto = (d) => { const r = append(dirDe(d, 'GM-30'), 'antiga', { ts: '2026-11-22T00:00:00.000Z', autor: 'painel', sessao: 'antiga', agente: 'painel', tipo: 'fato.medido', dados: { chave: 'pr', fonte: 'gh', valor: { numero: 41, estado: 'aberto', branch: 'next' } } }); assert.equal(r.ok, true); };
     const viaNumero = (base) => ({ number: 41, state: 'MERGED', baseRefName: base, headRefName: 'next', title: 'release(GM-30): z', mergedAt: '2026-11-23T08:00:00Z' });
     const rodaEm = (d, extra) => medir(d, { rodar: semBusca(extra), agentes: entrada([]), timeoutMs: 5000, agora: () => Date.parse('2026-11-24T09:00:00Z') });
     const d = repo('enabler/GM-30-outra'); baseNoHead(d, 'next'); aberto(d);
     assert.equal(rodaEm(d, [viaNumero('next')]).ok, true);
-    assert.deepEqual(encerradasB(d, 'GM-30').map((e) => [e.dados.pr, e.dados.via]), [[41, 'titulo']]);
+    assert.equal(encerradasB(d, 'GM-30').length, 0, '#97: só de título não encerra');
+    assert.deepEqual(fatos(d, 'GM-30', 'pr').filter((e) => e.dados.valor.numero === 41).at(-1).dados.valor.via, 'titulo', 'a base next casa por título (fato via titulo)');
     const d2 = repo('enabler/GM-30-outra'); baseNoHead(d2, 'next'); aberto(d2);
     assert.equal(rodaEm(d2, [viaNumero('main')]).ok, true);
     assert.equal(encerradasB(d2, 'GM-30').length, 0);

@@ -1,0 +1,90 @@
+[
+  {
+    "nome": "T31a_titulo_publica",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (v.via !== undefined && v.via !== 'head' && !(v.via === 'titulo' && comTitulo)) { por.delete(v.numero as number); continue; }",
+    "para": "if (v.via !== undefined && v.via !== 'head' && v.via !== 'titulo') { por.delete(v.numero as number); continue; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern pr-de-planejamento-nao-publica test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31a2_titulo_publica_no_cli_real",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "if (v.via !== undefined && v.via !== 'head' && !(v.via === 'titulo' && comTitulo)) {",
+    "para": "if (v.via !== undefined && v.via !== 'head' && v.via !== 'titulo') {",
+    "teste": "node --test --test-name-pattern publicada-nao-com-plano-aberto test/loop-cli-5.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31a3_titulo_encerra_em_podeEncerrar",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (pr.via !== 'head' || idDaBranch(pr.branch ?? null, escapar(id)) !== id) return false;",
+    "para": "if ((pr.via !== 'head' && pr.via !== 'titulo') || (pr.via === 'head' && idDaBranch(pr.branch ?? null, escapar(id)) !== id)) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern titulo-sem-id-no-head-nao-encerra test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31a4_via_desconhecida_publica",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (v.via !== undefined && v.via !== 'head' && !(v.via === 'titulo' && comTitulo)) { por.delete(v.numero as number); continue; }",
+    "para": "if (v.via === 'titulo' && !comTitulo) { por.delete(v.numero as number); continue; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern via-desconhecida-nao-publica test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31b_reabrir_recusa_publicada_sem_encerrada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (!encerramentoDe(lido.eventos, id).encerrada && !entregaPublicada(c.raiz, id, SESSAO_QUALQUER)) {",
+    "para": "if (!encerramentoDe(lido.eventos, id).encerrada) {",
+    "teste": "node --test --test-name-pattern reabrir-sem-encerrada test/comando-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31c_reaberta_nao_despublica",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
+    "para": "if (false && v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
+    "teste": "node --experimental-strip-types --test --test-name-pattern reaberta-sem-encerrada-despublica test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31c2_reaberta_nao_despublica_no_cli_real",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "if (v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
+    "para": "if (false && v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
+    "teste": "node --test --test-name-pattern reabrir-sem-encerrada test/comando-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31d_titulo_sem_aviso_no_medir",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+    "de": "if (n !== null && encerrar.some(",
+    "para": "if (false && encerrar.some(",
+    "teste": "node --test --test-name-pattern titulo-sem-id-no-head-vira-aviso test/painel-medir.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31e_encerrada_do_dono_nao_conta_o_titulo_na_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "!corrompido && encerramentoDe(evs, candidato).encerrada);",
+    "para": "false);",
+    "teste": "node --test --test-name-pattern painel-encerrada-do-dono-com-plano-aberto test/entrega-encerrada-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31f_titulo_sempre_conta_na_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "!corrompido && encerramentoDe(evs, candidato).encerrada);",
+    "para": "true);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern titulo-sem-id-no-head-nao-encerra test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31g_head_nao_cala_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (via === 'head') return null;",
+    "para": "if (via === 'head') continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern titulo-vira-aviso test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

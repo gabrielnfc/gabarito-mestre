@@ -101,7 +101,8 @@ function texto(d, largura = 120) {
 }
 // GM-15 T34 (r.13p): a fixture deixou de usar o título literal do #22 ("release(GM-14): 2.1.0-alpha.1 (next → main)") para encerrar a GM-14: PR de virada de pré-versão não encerra
 // (a spec real da GM-14 não tem `Versão:`, alvo null). O PR que encerra aqui é o #30, a virada FINAL (título sem sufixo), somado ao `gh` de fixture por GH_PRS_EXTRA.
-const PR30 = { number: 30, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-14): 2.1.0 (next → main)', mergedAt: '2026-11-15T13:00:00Z' };
+// GM-33 T31 (#97): o #30 sai da branch da entrega (head com o ID, título sem ele: a busca por título não o acha; o head da sessão ou a remedição por número, sim) e encerra por `via: 'head'`; o título sozinho só avisa.
+const PR30 = { number: 30, state: 'MERGED', baseRefName: 'main', headRefName: 'enabler/GM-14-clareza', title: 'release: 2.1.0 (next → main)', mergedAt: '2026-11-15T13:00:00Z' };
 function medirCli(d) {
   const r = painel(d, ['medir'], { extraEnv: { GH_PRS_EXTRA: JSON.stringify([PR30]) } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -131,7 +132,7 @@ test('entregue-sai-do-alvo: GM-14 + gh com a virada final #30 ⇒ medir grava en
   const m = medirCli(d);
   assert.equal(m.ok, true, JSON.stringify(m));
   const enc = ler(dirDe(d, 'GM-14')).filter((e) => e.tipo === 'entrega.encerrada');
-  assert.deepEqual(enc.map((e) => e.dados), [{ entrega: 'GM-14', pr: 30, via: 'titulo', mergeado_em: '2026-11-15T13:00:00Z' }], 'o #22 (alpha.1) não encerra; o #30 (final) encerra');
+  assert.deepEqual(enc.map((e) => e.dados), [{ entrega: 'GM-14', pr: 30, via: 'head', mergeado_em: '2026-11-15T13:00:00Z' }], 'o #22 (alpha.1) não encerra; o #30 (final) encerra');
 
   const e = estado(d);
   // r1 MAJOR-3: o release medido (v2.1.0-alpha.1, o último do repo) não é amarrado ao #22 ⇒ sem versão; nunca "2.1.0" recortado
@@ -160,6 +161,7 @@ test('entregue-sai-do-alvo (sessão em outra branch): em main, a GM-14 encerrada
   const d = repo('main');
   diarioGm14(d);
   itensDaEntrega(d);
+  w(d, 'GM-14', 'loop', 'fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 30, estado: 'aberto', branch: 'enabler/GM-14-clareza' } }, '2026-11-15T12:50:00.000Z', 'painel'); // o diário o dá como aberto: a remedição por número o mostra saído da branch da GM-14 (#97)
   assert.equal(medirCli(d).ok, true);
   const e = estado(d);
   assert.deepEqual(e.entregue, { id: 'GM-14', versao: null }, 'sem release medido na GM-14 (foi para _sem-id): sem versão');
@@ -460,11 +462,42 @@ test('painel-encerrada-do-dono-com-plano-aberto (P9, r1 MAJOR-2): entrega.encerr
   dono(d);
   assert.equal(entregaPublicada(d, 'PBI-7', SESSAO_QUALQUER), true, 'a guarda dá publicada');
   const base = pbi7('feat/PBI-7-loop');
-  medirPbi7(base, [PR10_7]);
+  medirPbi7(base, [{ ...PR10_7, headRefName: 'feat/PBI-7-loop' }]); // #97: com o plano fechado só o PR saído da branch da entrega publica; o de título sozinho não
   w(base, 'PBI-7', 'loop', 'task.fora', { task: 'T2', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }, '2026-11-19T11:00:00.000Z');
   const e = estado(d);
   assert.deepEqual(campos(e), campos(estado(base)), 'igual à base (plano fechado, publicada)');
   assert.deepEqual([e.modo, e.trilha.identificada, e.pronto], ['projeto', false, null]);
+});
+
+// GM-33 T31 (#97, REQ-MIU-1; P9): o PR casado só pelo título, pelo CLI real (painel.mjs medir, loop.mjs parar, o diário relido do disco). MUTAÇÃO T31a: o título publica ⇒ cai.
+const PR31 = { number: 31, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-20): 2.2.0 (next → main)', mergedAt: '2026-11-15T13:00:00Z' };
+test('pr-de-planejamento-nao-publica (#97, P9): GM-20 com o PR #31 só de título (head next): o medir real não encerra e avisa o comando; o parar real não recusa entrega_publicada e grava; o #31 via head publica e o parar recusa', () => {
+  const loop = (d, ...args) => spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'loop.mjs'), ...args], { cwd: d, encoding: 'utf8', env: env({ CLAUDE_CODE_SESSION_ID: 'S-p9' }) });
+  const paradas = (d) => ler(dirDe(d, 'GM-20')).filter((x) => x.tipo === 'loop.parar');
+  const comPlano = (d) => { // plano com a única task cortada (plano fechado): o 2º fato da regra antiga de "publicada"
+    mkdirSync(dirDe(d, 'GM-20'), { recursive: true });
+    writeFileSync(join(dirDe(d, 'GM-20'), 'plano.json'), JSON.stringify({ entrega: 'GM-20', tasks: [{ id: 'T1', deps: [], arquivos: ['a.ts'] }] }));
+    w(d, 'GM-20', 'loop', 'task.fora', { task: 'T1', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }, '2026-11-15T09:00:00.000Z');
+  };
+  const d = repo('enabler/GM-20-x');
+  comPlano(d);
+  const r = painel(d, ['medir'], { extraEnv: { GH_PRS_EXTRA: JSON.stringify([PR31]) } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const m = JSON.parse(r.stdout);
+  assert.ok((m.avisos ?? []).includes('PR #31 da entrega GM-20 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-20 31'), r.stdout);
+  assert.equal(ler(dirDe(d, 'GM-20')).filter((e) => e.tipo === 'entrega.encerrada').length, 0, 'o título sozinho não encerra');
+  assert.equal(entregaPublicada(d, 'GM-20', SESSAO_QUALQUER), false);
+  const p = loop(d, 'parar', 'nao_conseguiu');
+  assert.doesNotMatch(p.stdout, /entrega_publicada/, p.stdout + p.stderr);
+  assert.equal(paradas(d).length, 1, 'o parar gravou, lido do disco');
+  // controle: o mesmo PR saído da branch da entrega (head) encerra e o parar passa a recusar
+  const d2 = repo('enabler/GM-20-x');
+  comPlano(d2);
+  const r2 = painel(d2, ['medir'], { extraEnv: { GH_PRS_EXTRA: JSON.stringify([{ ...PR31, headRefName: 'enabler/GM-20-x' }]) } });
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+  assert.equal(entregaPublicada(d2, 'GM-20', SESSAO_QUALQUER), true);
+  assert.match(loop(d2, 'parar', 'nao_conseguiu').stdout, /entrega_publicada/);
+  assert.equal(paradas(d2).length, 0);
 });
 
 // ME1-f (emenda 6): o `medir` emite o aviso, ou o aviso continua com plano fechado/encerrada ⇒ este teste cai.

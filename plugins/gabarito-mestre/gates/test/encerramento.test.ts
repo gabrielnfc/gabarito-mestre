@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encerramentoDe, podeEncerrar, trilhaDe } from '../src/trilha.ts';
+import { encerramentoDe, podeEncerrar, prSoPeloTitulo, trilhaDe } from '../src/trilha.ts';
 import type { FatosTrilha } from '../src/trilha.ts';
 import { entregaPublicada, SESSAO_QUALQUER } from '../src/guarda.ts';
 import { entregueDe } from '../src/painel.ts';
@@ -70,11 +70,11 @@ const trilhaComPr = (pr: Ev) => trilhaDe(fatos(), evs([
   { tipo: 'dono.resposta', ts: T(1), sessao: 'S1', dados: { pergunta: 'S1:1', rotulo: ID } }, pr,
 ]));
 
-test('titulo-sem-id-no-head-encerra: PR achado por título (head next) pode encerrar e vale na releitura da trilha', () => {
-  assert.equal(podeEncerrar([], ID, mergeado(16, T(5), { via: 'titulo', branch: 'next' })), true);
-  // releitura: o fato via titulo com head sem o ID conta para a fase PR; sem `via` o mesmo head é descartado (descarte só por head)
+test('titulo-sem-id-no-head-nao-encerra (#97 inverte titulo-sem-id-no-head-encerra): PR achado só por título (head next) não encerra e não vale na releitura da trilha', () => {
+  assert.equal(podeEncerrar([], ID, mergeado(16, T(5), { via: 'titulo', branch: 'next' })), false);
+  // releitura: o fato via titulo não conta para a fase PR; sem `via` o head de outra entrega é descartado (descarte só por head)
   const comVia = trilhaComPr(prFato(16, 'mergeado', { branch: 'next', base: 'main', via: 'titulo' }));
-  assert.equal(comVia.marcas[5], '✓');
+  assert.notEqual(comVia.marcas[5], '✓');
   const semVia = trilhaComPr(prFato(16, 'mergeado', { branch: 'next' }));
   assert.notEqual(semVia.marcas[5], '✓');
   const viaHead = trilhaComPr(prFato(16, 'mergeado', { branch: 'next', base: 'main', via: 'head' }));
@@ -176,7 +176,7 @@ test('encerrada-de-outra-entrega-nao-vale: o evento de GM-11 no diário de GM-10
   const outra: Ev = { tipo: 'entrega.encerrada', ts: T(4), dados: { entrega: 'GM-11', pr: 7, via: 'head', mergeado_em: T(3) } };
   assert.equal(entregaPublicada(diario([outra]), ID, null), false);
   // com PR mergeado + plano a regra antiga dá true; só o filtro de entrega faz a encerrada alheia não valer (a reaberta cobre a ausência de atalho)
-  assert.equal(entregaPublicada(diario([prFato(7, 'mergeado', { base: 'main', via: 'head' }, T(2)), outra, reaberta(T(5))]), ID, null), true, 'a de outra entrega não é atalho de encerrada nem reabre');
+  assert.equal(entregaPublicada(diario([prFato(7, 'mergeado', { base: 'main', via: 'head' }, T(2)), outra, { tipo: 'entrega.reaberta', ts: T(5), dados: { entrega: 'GM-11', em: T(5) } }]), ID, null), true, 'a de outra entrega não é atalho de encerrada nem reabre (#97: a reaberta de GM-10 sem encerrada já despublica; a de GM-11 não mexe em GM-10)');
 });
 
 test('reaberta-pr-mergeado-antes-nao-reencerra-em-encerramentoDe: encerrada pós-reabertura com mergeado_em anterior a ela não encerra', () => {
@@ -238,7 +238,7 @@ const PLANO_JSON = { entrega: ID, tasks: ['T1', 'T2'].map((id) => ({ id, deps: [
 
 test('encerra-nao-com-plano-aberto-titulo (ME1-a): plano com T2 aberta ⇒ PR por título não encerra; sem o 5º argumento, a regra de hoje', () => {
   const es = evs(integrada('T1', 0));
-  const pr = mergeado(10, T(30), { via: 'titulo', branch: 'docs/GM-10-plano' });
+  const pr = mergeado(10, T(30), { via: 'head', branch: 'docs/GM-10-plano' }); // #97: o título sozinho não encerra
   assert.equal(podeEncerrar(es, ID, pr, 'main', PLANO_T1_T2), false);
   assert.equal(podeEncerrar(es, ID, pr, 'main'), true, 'sem plano: regra de hoje');
   assert.equal(podeEncerrar(es, ID, pr, 'main', null), true, 'plano null: regra de hoje');
@@ -284,7 +284,7 @@ test('encerra-sem-integracao-igual (DT2 não se aplica): entrega sem task.integr
 });
 
 test('publicada-nao-com-plano-aberto (ME1-d, ME1-g): PR mergeado, plano.json com T2 aberta, sem entrega.encerrada ⇒ não publicada em nenhuma sessão', () => {
-  const merge = prFato(10, 'mergeado', { base: 'main', via: 'titulo', branch: 'docs/GM-10-plano' }, T(40));
+  const merge = prFato(10, 'mergeado', { base: 'main', via: 'head', branch: 'docs/GM-10-plano' }, T(40)); // #97: o título sozinho não publica; o PR do plano sai da branch da entrega
   const raiz = diario([...integrada('T1', 0), merge], PLANO_JSON);
   assert.equal(entregaPublicada(raiz, ID, SESSAO_QUALQUER), false);
   assert.equal(entregaPublicada(raiz, ID, 's2'), false);
@@ -300,14 +300,66 @@ test('publicada-nao-com-plano-aberto (ME1-d, ME1-g): PR mergeado, plano.json com
 
 test('publicada-encerrada-dono-igual (ME1-e): entrega.encerrada do dono com T2 aberta ⇒ publicada (o encerramento manda)', () => {
   const dono: Ev = { tipo: 'entrega.encerrada', ts: T(45), dados: { entrega: ID, pr: 10, via: 'dono', mergeado_em: T(40) } };
-  const merge = prFato(10, 'mergeado', { base: 'main', via: 'titulo', branch: 'docs/GM-10-plano' }, T(40));
+  const merge = prFato(10, 'mergeado', { base: 'main', via: 'head', branch: 'docs/GM-10-plano' }, T(40)); // #97: o título sozinho não publica; o PR do plano sai da branch da entrega
   const raiz = diario([...integrada('T1', 0), merge, dono], PLANO_JSON);
   assert.equal(entregaPublicada(raiz, ID, SESSAO_QUALQUER), true);
   assert.equal(entregaPublicada(raiz, ID, 's2'), true);
 });
 
 test('publicada-diario-que-nao-projeta (backlog m2): ciclo de task impossível + PR mergeado ⇒ a regra de hoje (publicada)', () => {
-  const merge = prFato(10, 'mergeado', { base: 'main', via: 'titulo', branch: 'docs/GM-10-plano' }, T(40));
+  const merge = prFato(10, 'mergeado', { base: 'main', via: 'head', branch: 'docs/GM-10-plano' }, T(40)); // #97: o título sozinho não publica; o PR do plano sai da branch da entrega
   const raiz = diario([{ tipo: 'task.integrada', ts: T(1), dados: { task: 'T1' } }, merge], PLANO_JSON);
   assert.equal(entregaPublicada(raiz, ID, SESSAO_QUALQUER), true);
+});
+
+// ── GM-33 T31 (REQ-MIU-1, #97): PR casado só pelo título nunca publica sozinho ─────────────────────────────────────────────────────────────────
+// MUTAÇÕES: T31a o título publica (prs/podeEncerrar) ⇒ pr-de-planejamento-nao-publica · T31b reabrir recusa entrega publicada sem encerrada ⇒ reabrir-sem-encerrada (comando-dono)
+const PLANEJAMENTO = { base: 'main', via: 'titulo', branch: 'docs/GM-10-plano' };
+
+test('pr-de-planejamento-nao-publica (#97): PR de planejamento com o ID no título, plano fechado, não publica em nenhuma sessão; o mesmo PR por head publica', () => {
+  const fechado: Ev[] = [...integrada('T1', 0), { tipo: 'task.fora', ts: T(10), dados: { task: 'T2', como: 'cortada' } }];
+  const titulo = diario([...fechado, prFato(10, 'mergeado', PLANEJAMENTO, T(40))], PLANO_JSON);
+  assert.equal(entregaPublicada(titulo, ID, SESSAO_QUALQUER), false);
+  assert.equal(entregaPublicada(titulo, ID, 's2'), false);
+  assert.equal(podeEncerrar(evs(fechado), ID, mergeado(10, T(40), PLANEJAMENTO), 'main', PLANO_T1_T2), false);
+  const head = diario([...fechado, prFato(10, 'mergeado', { ...PLANEJAMENTO, via: 'head' }, T(40))], PLANO_JSON);
+  assert.equal(entregaPublicada(head, ID, SESSAO_QUALQUER), true, 'controle: a branch da entrega publica');
+});
+
+test('via-desconhecida-nao-publica: via fora de head e titulo não publica nem encerra; sem via (fato legado) segue como hoje', () => {
+  for (const via of ['dono', 'x', '', 'HEAD']) {
+    assert.equal(podeEncerrar([], ID, mergeado(10, T(5), { via })), false, via);
+    assert.equal(entregaPublicada(diario([prFato(10, 'mergeado', { base: 'main', via }, T(40))]), ID, SESSAO_QUALQUER), false, `trilha: ${via}`);
+  }
+  assert.equal(entregaPublicada(diario([prFato(10, 'mergeado', { base: 'main' }, T(40))]), ID, SESSAO_QUALQUER), true, 'fato sem via: a regra de hoje');
+});
+
+test('head-segue-igual (#97): via head com a branch da entrega encerra e publica; com PR aberto depois, como hoje', () => {
+  assert.equal(podeEncerrar([], ID, mergeado(10, T(5))), true);
+  assert.equal(entregaPublicada(diario([prFato(10, 'mergeado', { base: 'main', via: 'head' }, T(40))]), ID, SESSAO_QUALQUER), true);
+  assert.equal(entregaPublicada(diario([prFato(10, 'mergeado', { base: 'main', via: 'head' }, T(40)), prFato(11, 'aberto', { base: 'main', via: 'head' }, T(50))]), ID, SESSAO_QUALQUER), false);
+});
+
+test('titulo-vira-aviso (#97): prSoPeloTitulo aponta o PR mergeado casado só pelo título; some com head, com encerrada do dono e com PR parcial', () => {
+  assert.equal(prSoPeloTitulo(evs([prFato(10, 'mergeado', PLANEJAMENTO, T(40))]), ID), 10);
+  assert.equal(prSoPeloTitulo(evs([prFato(10, 'aberto', PLANEJAMENTO, T(40))]), ID), null, 'aberto não avisa');
+  assert.equal(prSoPeloTitulo(evs([prFato(10, 'mergeado', PLANEJAMENTO, T(40)), prFato(11, 'mergeado', { base: 'main', via: 'head' }, T(41))]), ID), null, 'um PR por head já publica: nada a avisar');
+  assert.equal(prSoPeloTitulo(evs([prFato(10, 'mergeado', PLANEJAMENTO, T(40)), doDono(10, T(40), T(41))]), ID), null, 'o dono já confirmou');
+  assert.equal(prSoPeloTitulo(evs([prFato(10, 'mergeado', PLANEJAMENTO, T(40)), { tipo: 'pr.parcial', ts: T(41), dados: { entrega: ID, pr: 10 } }]), ID), null, 'parcial reconhecido');
+  assert.equal(prSoPeloTitulo(evs([prFato(10, 'mergeado', PLANEJAMENTO, T(40)), prFato(12, 'mergeado', PLANEJAMENTO, T(42))]), ID), 12, 'o de maior número');
+});
+
+test('encerrar-confirma (#97): o PR só de título confirmado em `encerrar` (entrega.encerrada via dono) publica', () => {
+  const es = [prFato(10, 'mergeado', PLANEJAMENTO, T(40)), doDono(10, T(40), T(45))];
+  assert.equal(entregaPublicada(diario(es), ID, SESSAO_QUALQUER), true);
+  assert.equal(encerramentoDe(evs(es), ID).primeira?.via, 'dono');
+});
+
+test('reaberta-sem-encerrada-despublica (#97): entrega publicada por head sem entrega.encerrada deixa de ser publicada com entrega.reaberta; PR mergeado depois publica de novo', () => {
+  const merge = prFato(10, 'mergeado', { base: 'main', via: 'head', mergeado_em: T(40) }, T(41));
+  assert.equal(entregaPublicada(diario([merge]), ID, SESSAO_QUALQUER), true, 'antes');
+  assert.equal(entregaPublicada(diario([merge, reaberta(T(50))]), ID, SESSAO_QUALQUER), false, 'reaberta depois do merge');
+  const novo = prFato(11, 'mergeado', { base: 'main', via: 'head', mergeado_em: T(60) }, T(61));
+  assert.equal(entregaPublicada(diario([merge, reaberta(T(50)), novo]), ID, SESSAO_QUALQUER), true, 'PR novo, mergeado depois');
+  assert.equal(entregaPublicada(diario([reaberta(T(30)), merge]), ID, SESSAO_QUALQUER), true, 'reaberta anterior ao merge não vale');
 });
