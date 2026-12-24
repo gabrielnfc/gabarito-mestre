@@ -358,6 +358,16 @@ test('titulo-aviso-so-cala-com-head-da-base (#97, T31k): PR por head com outra b
   assert.equal(prSoPeloTitulo(evs([headNext, prFato(71, 'mergeado', { base: 'next', via: 'titulo' }, T(41))]), ID, 'next'), null, 'entrega com base next: o head na next cala');
 });
 
+test('titulo-aviso-reaberta (#97, T31l): só o head que publica cala o aviso; o head mergeado antes da última reabertura (ou com `em` ilegível na mais nova, a anterior vale) não cala, o posterior cala', () => {
+  const head = prFato(70, 'mergeado', { base: 'main', via: 'head', branch: `feat/${ID}-x`, mergeado_em: T(40) }, T(41));
+  const titulo = prFato(72, 'mergeado', { base: 'main', via: 'titulo', mergeado_em: T(60) }, T(61));
+  assert.equal(prSoPeloTitulo(evs([head, titulo]), ID), null, 'controle sem reabertura: o head cala');
+  assert.equal(prSoPeloTitulo(evs([head, reaberta(T(50)), titulo]), ID), 72, 'head antes da reabertura: o aviso do #72 fica');
+  assert.equal(prSoPeloTitulo(evs([head, reaberta(T(50)), { tipo: 'entrega.reaberta', ts: T(51), dados: { entrega: ID, em: 'ilegivel' } }, titulo]), ID), 72, '`em` ilegível não zera a reabertura anterior');
+  const novo = prFato(73, 'mergeado', { base: 'main', via: 'head', branch: `feat/${ID}-x`, mergeado_em: T(55) }, T(56));
+  assert.equal(prSoPeloTitulo(evs([head, reaberta(T(50)), novo, titulo]), ID), null, 'head posterior à reabertura cala');
+});
+
 test('encerrar-confirma (#97): o PR só de título confirmado em `encerrar` (entrega.encerrada via dono) publica', () => {
   const es = [prFato(10, 'mergeado', PLANEJAMENTO, T(40)), doDono(10, T(40), T(45))];
   assert.equal(entregaPublicada(diario(es), ID, SESSAO_QUALQUER), true);

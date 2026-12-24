@@ -42,16 +42,16 @@
   {
     "nome": "T31c_reaberta_nao_despublica",
     "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
-    "de": "if (v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
-    "para": "if (false && v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
+    "de": "if (v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) {",
+    "para": "if (false && v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) {",
     "teste": "node --experimental-strip-types --test --test-name-pattern reaberta-sem-encerrada-despublica test/encerramento.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T31c2_reaberta_nao_despublica_no_cli_real",
     "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
-    "de": "if (v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
-    "para": "if (false && v.estado === 'mergeado' && !Number.isNaN(reabertaMs) &&",
+    "de": "if (v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) {",
+    "para": "if (false && v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) {",
     "teste": "node --test --test-name-pattern reabrir-sem-encerrada test/comando-dono.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -82,8 +82,8 @@
   {
     "nome": "T31g_head_nao_cala_o_aviso",
     "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
-    "de": "if (via === 'head' && baseDoPr === base) return null;",
-    "para": "if (via === 'head' && baseDoPr === base) continue;",
+    "de": "if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) return null;",
+    "para": "if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) continue;",
     "teste": "node --experimental-strip-types --test --test-name-pattern titulo-vira-aviso test/encerramento.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -114,17 +114,49 @@
   {
     "nome": "T31k_head_de_outra_base_cala_o_aviso",
     "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
-    "de": "if (via === 'head' && baseDoPr === base) return null;",
-    "para": "if (via === 'head') return null;",
+    "de": "if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) return null;",
+    "para": "if (v.via === 'head' && mergeadoAposReaberta(v, ts, reabertaMs)) return null;",
     "teste": "node --test --test-name-pattern aviso-so-pelo-titulo-head-na-next test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T31k2_head_de_outra_base_cala_o_aviso_na_funcao",
     "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
-    "de": "if (via === 'head' && baseDoPr === base) return null;",
-    "para": "if (via === 'head') return null;",
+    "de": "if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) return null;",
+    "para": "if (v.via === 'head' && mergeadoAposReaberta(v, ts, reabertaMs)) return null;",
     "teste": "node --experimental-strip-types --test --test-name-pattern titulo-aviso-so-cala test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31l_head_anterior_a_reabertura_cala_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) return null;",
+    "para": "if (v.via === 'head' && v.base === base) return null;",
+    "teste": "node --test --test-name-pattern aviso-so-pelo-titulo-head-antes-da-reabertura test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31l2_head_anterior_a_reabertura_cala_o_aviso_na_funcao",
+    "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
+    "de": "if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) return null;",
+    "para": "if (v.via === 'head' && v.base === base) return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern titulo-aviso-reaberta test/encerramento.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31m_estado_ignora_a_base_da_config",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "raiz === null ? 'main' : lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base);",
+    "para": "'main');",
+    "teste": "node --test --test-name-pattern aviso-so-pelo-titulo-base-da-config test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T31m2_medir_ignora_a_base_da_config",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+    "de": "const n = prSoPeloTitulo(lido.eventos, alvo.id, baseEntrega);",
+    "para": "const n = prSoPeloTitulo(lido.eventos, alvo.id);",
+    "teste": "node --test --test-name-pattern aviso-so-pelo-titulo-base-da-config test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

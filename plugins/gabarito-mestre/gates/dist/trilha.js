@@ -96,6 +96,22 @@ function ligadaPorResposta(evs          , re               , sessao         )   
   return null;
 }
 
+/** `em` (ms) da última `entrega.reaberta` válida da entrega (`em` ilegível não zera a anterior); `NaN` sem reabertura. A regra única de `prs()` e de `prSoPeloTitulo` (c2 r1 MAJOR). */
+function reabertaMsDe(evs          , entrega               )         {
+  let reabertaMs = NaN;
+  for (const e of evs) {
+    if (entrega === null || e.tipo !== 'entrega.reaberta' || obj(e.dados).entrega !== entrega) continue;
+    const em = ms(obj(e.dados).em);
+    if (!Number.isNaN(em)) reabertaMs = Math.max(reabertaMs || -Infinity, em); // `em` ilegível não zera a reaberta anterior (r1 MINOR)
+  }
+  return reabertaMs;
+}
+
+/** O PR mergeado (fato `v`, medido em `ts`) conta depois da última reabertura? Só o `mergeado_em` (ou o `ts` do fato sem ele) posterior a `reabertaMs` publica; sem reabertura, sempre. */
+function mergeadoAposReaberta(v                         , ts        , reabertaMs        )          {
+  return Number.isNaN(reabertaMs) || !((typeof v.mergeado_em === 'string' ? ms(v.mergeado_em) : ms(ts)) <= reabertaMs);
+}
+
                                                                                                                                      
 
 /**
@@ -106,18 +122,13 @@ function ligadaPorResposta(evs          , re               , sessao         )   
  */
 function prs(evs          , entrega               , idPadrao        , ignorar                                          , comTitulo = false)           {
   const por = new Map                ();
-  let reabertaMs = NaN;
-  for (const e of evs) {
-    if (entrega === null || e.tipo !== 'entrega.reaberta' || obj(e.dados).entrega !== entrega) continue;
-    const em = ms(obj(e.dados).em);
-    if (!Number.isNaN(em)) reabertaMs = Math.max(reabertaMs || -Infinity, em); // `em` ilegível não zera a reaberta anterior (r1 MINOR)
-  }
+  const reabertaMs = reabertaMsDe(evs, entrega);
   for (const e of evs) {
     const v = fatoMedido(e, 'pr');
     if (!v || !Number.isInteger(v.numero) || typeof v.estado !== 'string') continue;
     if (ignorar !== undefined && ignorar(v)) { por.delete(v.numero          ); continue; } // GM-23 T14: só o aviso de plano aberto ignora (a fase PR de `trilhaDe` não)
     if (v.via !== undefined && v.via !== 'head' && !(v.via === 'titulo' && comTitulo)) { por.delete(v.numero          ); continue; } // #97: título sozinho e `via` desconhecida não publicam
-    if (v.estado === 'mergeado' && !Number.isNaN(reabertaMs) && (typeof v.mergeado_em === 'string' ? ms(v.mergeado_em) : ms(e.ts)) <= reabertaMs) { por.delete(v.numero          ); continue; }
+    if (v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) { por.delete(v.numero          ); continue; }
     if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {
       por.delete(v.numero          ); // o PR "saiu" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)
       continue;
@@ -144,16 +155,19 @@ export function prSoPeloTitulo(eventos          , entrega        , base = 'main'
   if (!ord.ok || encerramentoDe(ord.eventos, entrega).encerrada) return null;
   const parciais = new Set        ();
   let titulo                = null;
-  const porNumero = new Map                                                         ();
+  const porNumero = new Map                                                    ();
+  const reabertaMs = reabertaMsDe(ord.eventos, entrega);
   for (const e of ord.eventos) {
     const d = obj(e.dados);
     if (e.tipo === 'pr.parcial' && d.entrega === entrega && Number.isInteger(d.pr)) parciais.add(d.pr          );
     const v = fatoMedido(e, 'pr');
-    if (v && Number.isInteger(v.numero) && typeof v.estado === 'string') porNumero.set(v.numero          , { estado: v.estado, via: v.via, base: v.base });
+    if (v && Number.isInteger(v.numero) && typeof v.estado === 'string') porNumero.set(v.numero          , { v, ts: e.ts });
   }
-  for (const [numero, { estado, via, base: baseDoPr }] of porNumero) {
-    if (estado !== 'mergeado' || parciais.has(numero)) continue;
-    if (via === 'head' && baseDoPr === base) return null; // só o PR por head com a base da entrega publica (como `podeEncerrar`); head de outra base não cala o aviso
+  for (const [numero, { v, ts }] of porNumero) {
+    if (v.estado !== 'mergeado' || parciais.has(numero)) continue;
+    // só o head que PUBLICA cala o aviso: a base da entrega (como `podeEncerrar`) e mergeado depois da última reabertura (a regra de `prs()`, `mergeadoAposReaberta`)
+    if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) return null;
+    const via = v.via;
     if (via === 'titulo' && (titulo === null || numero > titulo)) titulo = numero;
   }
   return titulo;
