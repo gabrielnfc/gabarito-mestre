@@ -37,6 +37,8 @@ type Opc = {
   versoes?: { carregada: unknown; instalada: unknown } | 'falha'
   /** GM-32 T46: `command.run reload-plugins` lança */
   reloadFalha?: boolean
+  /** GM-32 T46: o reload roda mas a versão carregada não muda (releitura não confirma) */
+  reloadSemEfeito?: boolean
   submitFalha?: boolean
   submitPendente?: boolean
   storeInicial?: Record<string, unknown>
@@ -193,7 +195,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     // painel (T10)
     painel: { ...(o.painel ?? {}) } as PainelOpc, painelStdins: [] as any[], painelArgv: [] as string[][], painelInit: [] as any[], painelFlight: 0, painelLibera: [] as (() => void)[],
     surfaces: (o.surfaces ?? []) as string[], opens: [] as any[], panes: (o.panes ?? []) as any, openResult: (o.openResult ?? { isPlaced: true }) as any, notifies: [] as string[], fills: [] as any[], statuses: [] as (string | undefined)[],
-    reloads: 0, versoesLidas: 0,
+    reloads: 0, versoesLidas: 0, versoesStdin: [] as any[],
     origens: [] as any[], subStarts: [] as any[], logs: [] as string[], closes: [] as any[], registros: [] as any[], sessaoId: o.sessaoId ?? 'sess-1', ordem: [] as string[], notifyModo: (o.notify ?? 'ok') as string, rateLimits: (o.rateLimits === undefined ? [] : o.rateLimits) as any, fillIsFilled: o.fillIsFilled !== false,
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
@@ -316,7 +318,7 @@ function mundo($: any, on: any, o: Opc = {}) {
         return cru0(`${JSON.stringify({ ok: true, origin: o.origin ?? { fonte: 'nenhuma', cfg: null } })}\n`)
       }
       if (String(argv[2]).startsWith('/*gabarito:versao*/')) {
-        est.versoesLidas += 1
+        est.versoesLidas += 1; est.versoesStdin.push(q)
         if (o.versoes === undefined || o.versoes === 'falha') return { deny: 'node não iniciou' }
         return cru0(`${JSON.stringify({ ok: true, ...o.versoes })}\n`)
       }
@@ -429,6 +431,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     if (e.command === 'reload-plugins') { // GM-32 T46: medido no spike (resultado.md): não lança e devolve o resumo
       log.push('reload'); est.reloads += 1
       if (o.reloadFalha) throw new Error('reload-plugins is not available in this mode')
+      if (!o.reloadSemEfeito && o.versoes !== undefined && o.versoes !== 'falha') o.versoes = { ...o.versoes, carregada: o.versoes.instalada } // a sessão passou a carregar a versão nova
       return { text: 'Reloaded: 1 plugin · 2 skills · 7 agents · 0 hooks' }
     }
     if (e.command !== 'clear') return { text: '' }
@@ -7485,7 +7488,7 @@ for (const [nome, versoes] of ILEGIVEIS46) {
     const m = await livre46($, on, { versoes })
     await m.turno(); await m.clock.settle()
     expect(m.est.reloads).toBe(0)
-    expect(m.est.versoesLidas).toBeGreaterThanOrEqual(0)
+    expect(m.est.versoesLidas).toBe(1) // a ponte foi lida e a forma recusou
   })
 }
 
@@ -7503,3 +7506,20 @@ test('recarga-so-fim-normal: Esc e erro de API não recarregam', async ($, on) =
   await m.turno({ reason: 'error' }); await m.clock.settle()
   expect(m.est.reloads).toBe(0)
 })
+
+test('recarga-releitura-nao-confirma: o reload roda mas a carregada não vira a nova ⇒ sem "recarregado", sem evento, aviso com /reload-plugins', async ($, on) => {
+  const m = await livre46($, on, { reloadSemEfeito: true })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.est.versoesLidas).toBe(2) // leitura antes e releitura depois
+  expect(notas46(m)).toHaveLength(0)
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(0)
+  expect(m.toasts.filter((t) => t.includes('/reload-plugins'))).toHaveLength(1)
+})
+
+test('recarga-passa-a-raiz-da-sessao: a ponte recebe a raiz do projeto da sessão', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.versoesStdin[0].cwd).toBe(RAIZ)
+})
+

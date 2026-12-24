@@ -1195,33 +1195,45 @@ async function negaPorPendencia($, c) {
 // recarrega skills, agents e hooks, e o mod segue vivo (estado do módulo mantido, store persiste). Limite medido: o código do PRÓPRIO mod não recarrega por ele (módulo "unchanged").
 // A versão carregada é a do `plugin.json` na raiz que a sessão carregou (`$.plugin.root`); a instalada, a do `installed_plugins.json` do Claude (a mesma pasta de cache da raiz carregada). Fora do cache (`--plugin-dir`) não há o que comparar.
 const VERSAO_RE = /^[0-9A-Za-z.+-]{1,40}$/;
-const SCRIPT_VERSOES = `/*gabarito:versao*/
+export const SCRIPT_VERSOES = `/*gabarito:versao*/
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const { raiz } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { raiz, cwd } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const ler = (d) => { try { const v = JSON.parse(fs.readFileSync(path.join(d, '.claude-plugin', 'plugin.json'), 'utf8')).version; return typeof v === 'string' ? v : null; } catch { return null; } };
+const real = (d) => { try { return fs.realpathSync(d); } catch { return null; } };
 let instalada = null;
 try {
   const reg = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8')).plugins ?? {};
+  const minha = real(cwd), doProjeto = [], doUsuario = [];
   for (const [k, lista] of Object.entries(reg)) {
     if (!k.startsWith('gabarito-mestre@') || !Array.isArray(lista)) continue;
     for (const e of lista) {
       if (typeof e?.installPath !== 'string' || path.dirname(e.installPath) !== path.dirname(raiz)) continue;
-      instalada = ler(e.installPath) ?? (typeof e.version === 'string' ? e.version : null);
+      if (e.scope === 'project') { if (minha !== null && typeof e.projectPath === 'string' && real(e.projectPath) === minha) doProjeto.push(e); }
+      else if (e.scope === 'user') doUsuario.push(e);
+      else doUsuario.push(null);
     }
   }
+  const vale = doProjeto.length > 0 ? doProjeto : doUsuario;
+  if (vale.length === 1 && vale[0] !== null) instalada = ler(vale[0].installPath) ?? (typeof vale[0].version === 'string' ? vale[0].version : null);
 } catch {}
 process.stdout.write(JSON.stringify({ carregada: ler(raiz), instalada }) + '\\n');`;
 
-/** `{ carregada, instalada }` quando as duas versões são legíveis e DIFERENTES; senão `null` (ponte muda, versão fora da forma ou iguais: nunca recarrega). */
-async function versaoNova($) {
+/** `{ carregada, instalada }` quando as duas versões são legíveis e na forma; senão `null` (ponte muda, forma estranha, entrada ambígua). */
+async function lerVersoes($) {
   try {
-    const r = await $.process.run(['node', '-e', SCRIPT_VERSOES], { stdin: JSON.stringify({ raiz: $.plugin.root }), timeoutMs: 3000 });
+    const r = await $.process.run(['node', '-e', SCRIPT_VERSOES], { stdin: JSON.stringify({ raiz: $.plugin.root, cwd: await $.session.root() }), timeoutMs: 3000 });
     if (r.exitCode !== 0) return null;
     const o = JSON.parse(r.stdout);
     if (typeof o?.carregada !== 'string' || typeof o?.instalada !== 'string') return null;
-    if (!VERSAO_RE.test(o.carregada) || !VERSAO_RE.test(o.instalada) || o.carregada === o.instalada) return null;
+    if (!VERSAO_RE.test(o.carregada) || !VERSAO_RE.test(o.instalada)) return null;
     return { carregada: o.carregada, instalada: o.instalada };
   } catch { return null; }
+}
+
+/** As duas versões quando DIFERENTES; senão `null` (iguais ou ilegíveis: nunca recarrega). */
+async function versaoNova($) {
+  const o = await lerVersoes($);
+  return o === null || o.carregada === o.instalada ? null : o;
 }
 
 /** Livre para recarregar: nada em voo e nenhum pouso pendente. Sem entrega (sem loop) não há o que prender; dúvida de leitura (diário, plano, store, fs) ADIA. */
@@ -1257,6 +1269,11 @@ async function recarregarPlugin($) {
     await $.command.run({ command: 'reload-plugins' });
   } catch {
     await avisar($, `gabarito: o plugin foi atualizado (${v.carregada} → ${v.instalada}) e a sessão não o recarregou sozinha. Digite /reload-plugins.`);
+    return;
+  }
+  const depois = await lerVersoes($); // read-back: só diz "recarregado" o que a releitura confirma (a carregada passou a ser B)
+  if (depois === null || depois.carregada !== v.instalada) {
+    await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar a versão carregada. Se o painel seguir atrás, digite /reload-plugins.`);
     return;
   }
   if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'assunto', texto: `plugin recarregado ${v.carregada} → ${v.instalada} (reload-plugins pelo mod)` } });

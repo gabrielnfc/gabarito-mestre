@@ -2,8 +2,8 @@
  {
   "nome": "T46a_versao_igual_dispara",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": " || o.carregada === o.instalada) return null;",
-  "para": ") return null;",
+  "de": " || o.carregada === o.instalada ? null : o;",
+  "para": " ? null : o;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -108,6 +108,38 @@
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "de": "  await avisar($, `gabarito: plugin recarregado (",
   "para": "  if (false) await avisar($, `gabarito: plugin recarregado (",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46o_filtro_project_sempre_pula",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "real(e.projectPath) === minha",
+  "para": "false",
+  "teste": "node --test test/mod-versoes-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T46p_sem_filtro_de_cache",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "|| path.dirname(e.installPath) !== path.dirname(raiz)) continue;",
+  "para": ") continue;",
+  "teste": "node --test test/mod-versoes-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T46q_project_de_qualquer_repo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "typeof e.projectPath === 'string' && real(e.projectPath) === minha",
+  "para": "true",
+  "teste": "node --test test/mod-versoes-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T46r_sem_releitura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "depois === null || depois.carregada !== v.instalada",
+  "para": "false",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  }
