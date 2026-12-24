@@ -302,5 +302,29 @@
     "para": "'dono.mensagem',",
     "teste": "node --experimental-strip-types --test --test-name-pattern marca-nao-e-progresso ../hooks/test/prompt-dono.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22w_trabalho_da_sessao_loop_nao_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "cwd": "plugins/gabarito-mestre/gates",
+    "de": "depois.push(...doLoop);",
+    "para": "void doLoop;",
+    "teste": "node --experimental-strip-types --test test/guarda-pergunta.test.mjs ../hooks/test/prompt-dono.test.mjs"
+  },
+  {
+    "nome": "T22w_trabalho_da_sessao_loop_sem_ordem_por_ts",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "cwd": "plugins/gabarito-mestre/gates",
+    "de": "e.sessao === SESSAO_DO_LOOP && String(",
+    "para": "e.sessao === SESSAO_DO_LOOP && true || String(",
+    "teste": "node --experimental-strip-types --test test/guarda-pergunta.test.mjs ../hooks/test/prompt-dono.test.mjs"
+  },
+  {
+    "nome": "T22w_qualquer_sessao_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "cwd": "plugins/gabarito-mestre/gates",
+    "de": "e.sessao === SESSAO_DO_LOOP &&",
+    "para": "true &&",
+    "teste": "node --experimental-strip-types --test test/guarda-pergunta.test.mjs ../hooks/test/prompt-dono.test.mjs"
   }
 ]

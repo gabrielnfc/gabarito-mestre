@@ -59,6 +59,24 @@ describe('prompt-dono.sh: a marca do dono sem o mod (T22)', () => {
     assert.equal(perguntar(repo).decisao, undefined, 'novo prompt humano, novo turno');
   });
 
+  test('prompt-dono-abre-o-turno: o trabalho do orquestrador gravado na sessão `loop` (CLI do loop, sombra.mjs) fecha a janela (T22 r1 MAJOR, sonda-1)', () => {
+    const repo = novo();
+    prompt(repo, 'continua');
+    assert.equal(perguntar(repo).decisao, undefined, 'turno aberto');
+    const dir = join(repo, '.harness', 'entregas', 'GM-10');
+    const ts = (ms) => new Date(Date.now() + ms).toISOString();
+    const h = 'b'.repeat(64);
+    const ev = (tipo, dados, ms) => append(dir, 'loop', { ts: ts(ms), autor: 't@exemplo.com', sessao: 'loop', agente: 'orquestrador', tipo, dados });
+    assert.equal(ev('task.iniciada', { task: 'T1' }, 1000).ok, true);
+    assert.equal(perguntar(repo).decisao, 'deny', 'task.iniciada na sessão loop');
+    const repo2 = novo();
+    prompt(repo2, 'continua');
+    const dir2 = join(repo2, '.harness', 'entregas', 'GM-10');
+    const ev2 = (tipo, dados, ms) => append(dir2, 'loop', { ts: ts(ms), autor: 't@exemplo.com', sessao: 'loop', agente: 'orquestrador', tipo, dados });
+    assert.equal(ev2('decisao.sombra', { pergunta_hash: h, req: 'REQ-A-1', resposta: 'r', arquivo: `sombra/${h}.md`, pergunta_enviesada: false, fontes: ['docs/spec.md:3'] }, 1000).ok, true);
+    assert.equal(perguntar(repo2).decisao, 'deny', 'decisao.sombra na sessão loop');
+  });
+
   test('prompt-dono-so-na-sessao: a marca leva a sessão de origem; outra sessão e a do mod não herdam a janela', () => {
     const repo = novo();
     prompt(repo, 'oi', 'sB');

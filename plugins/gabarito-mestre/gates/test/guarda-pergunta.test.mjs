@@ -171,7 +171,7 @@ describe('pergunta ao dono com motivo (REQ-REG-5)', () => {
     const repo = novo();
     msgDoDono(repo, '2026-12-24T10:00:00.000Z');
     assert.equal(pergunta(repo, ['Qual?']).decisao, undefined, 'só a mensagem do dono');
-    turnoDoLoop(repo, 's1', '2026-12-24T10:01:00.000Z');
+    turnoDoLoop(repo, 'loop', '2026-12-24T10:01:00.000Z');
     const depois = pergunta(repo, ['Qual?']);
     assert.equal(depois.decisao, 'deny', 'turno do loop depois da mensagem');
     msgDoDono(repo, '2026-12-24T10:02:00.000Z');
@@ -182,7 +182,7 @@ describe('pergunta ao dono com motivo (REQ-REG-5)', () => {
     for (const tipo of ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'sessao.pouso', 'sessao.retomada']) {
       const repo = novo();
       msgDoDono(repo, '2026-12-24T10:00:00.000Z');
-      try { turnoDoLoop(repo, 's1', '2026-12-24T10:01:00.000Z', tipo); } catch { /* forma do tipo: tentada abaixo */ }
+      try { turnoDoLoop(repo, 'loop', '2026-12-24T10:01:00.000Z', tipo); } catch { /* forma do tipo: tentada abaixo */ }
       const r = pergunta(repo, ['Qual?']);
       assert.equal(r.decisao, 'deny', tipo);
     }
@@ -208,7 +208,7 @@ describe('pergunta ao dono com motivo (REQ-REG-5)', () => {
     const repo = novo();
     msgDoDono(repo, '2026-12-24T10:00:00.000Z');
     const h = 'b'.repeat(64);
-    grava(repo, 's1', 'orquestrador', 'decisao.sombra', { pergunta_hash: h, req: 'REQ-A-1', resposta: 'r', arquivo: `sombra/${h}.md`, pergunta_enviesada: false, fontes: ['docs/spec.md:3'] }, '2026-12-24T10:05:00.000Z');
+    grava(repo, 'loop', 'orquestrador', 'decisao.sombra', { pergunta_hash: h, req: 'REQ-A-1', resposta: 'r', arquivo: `sombra/${h}.md`, pergunta_enviesada: false, fontes: ['docs/spec.md:3'] }, '2026-12-24T10:05:00.000Z');
     assert.equal(pergunta(repo, ['Qual?']).decisao, 'deny');
     const repo2 = novo();
     msgDoDono(repo2, '2026-12-24T10:00:00.000Z');
