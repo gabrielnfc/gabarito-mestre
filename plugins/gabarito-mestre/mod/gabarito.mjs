@@ -1296,9 +1296,14 @@ export const SCRIPT_RELATORIO = `/*gabarito:relatorio*/
 const fs = require('node:fs'), path = require('node:path');
 const { dir, nome, texto } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const sai = (o) => { process.stdout.write(JSON.stringify(o) + '\\n'); process.exit(0); };
-if (typeof dir !== 'string' || typeof texto !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(nome) || !path.isAbsolute(dir) || !dir.includes(path.join('.harness', 'entregas') + path.sep)) sai({ ok: false });
-const pasta = path.join(dir, 'relatorios');
+if (typeof dir !== 'string' || typeof texto !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(nome) || !path.isAbsolute(dir)) sai({ ok: false });
+let real; try { real = fs.realpathSync(dir); } catch { sai({ ok: false }); }
+const partes = real.split(path.sep);
+const i = partes.lastIndexOf('entregas');
+if (i < 1 || partes[i - 1] !== '.harness' || i === partes.length - 1) sai({ ok: false });
+const pasta = path.join(real, 'relatorios');
 fs.mkdirSync(pasta, { recursive: true });
+if (fs.realpathSync(pasta) !== pasta) sai({ ok: false });
 for (let n = 1; n <= 99; n++) {
   const arq = path.join(pasta, n === 1 ? nome + '.md' : nome + '-' + n + '.md');
   let fd;

@@ -86,5 +86,45 @@
   "para": "    return { text: valido ? textoDoRecibo(recibo, arquivo) : texto };",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24k_ponte_sem_releitura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  sai({ ok: fs.readFileSync(arq, 'utf8') === texto, arquivo: arq });",
+  "para": "  sai({ ok: true, arquivo: arq });",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24l_ponte_sobrescreve",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "fd = fs.openSync(arq, 'wx');",
+  "para": "fd = fs.openSync(arq, 'w');",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24m_ponte_sem_recusa_de_pasta_fora",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (i < 1 || partes[i - 1] !== '.harness' || i === partes.length - 1) sai({ ok: false });",
+  "para": "",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24n_ponte_sem_realpath_da_entrega",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "let real; try { real = fs.realpathSync(dir); }",
+  "para": "let real; try { real = dir; fs.statSync(real); }",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24o_ponte_aceita_link_em_relatorios",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (fs.realpathSync(pasta) !== pasta) sai({ ok: false });",
+  "para": "",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
