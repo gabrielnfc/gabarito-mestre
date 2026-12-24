@@ -562,6 +562,30 @@
       ],
       "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh && (cd gates && node --test test/mod-versoes-script.test.mjs)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t46.json"
+    },
+    {
+      "id": "T47",
+      "titulo": "Recarga do plugin por sessão",
+      "deps": [
+        "T46"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t47.json",
+        "CHANGELOG.md"
+      ],
+      "descricao": "Review final GM-32 rodada 2, MAJOR: a marca recarga:<versão> da T46 vai no $.store, compartilhado por todas as sessões da máquina (claude-code.d.ts:4879-4884): só a 1ª sessão recarrega, as outras ficam no plugin antigo sem aviso, a falha numa cala as demais e a marca não vence. A marca passa a ser da sessão (id da sessão na chave, ou estado do módulo da sessão), 1 vez por versão por sessão. MINORs da mesma review: o evento no diário não pode abrir a pergunta 'A conversa mudou de assunto' ao dono (tipo de nota fixado por teste); as condições dono e !agendado do gatilho ganham teste.",
+      "aceite": [
+        "Duas sessões com a versão antiga e o mesmo store: cada uma recarrega 1 vez; a marca de uma não cala a outra.",
+        "Falha do reload na sessão A: a sessão B ainda tenta e avisa.",
+        "Mesma sessão, mesma versão: nenhuma 2ª chamada.",
+        "O evento da recarga não abre pergunta ao dono (perguntasAbertas, trilha não identificada); teste fixa o tipo.",
+        "Gatilho: sem dono do turno ou com pouso agendado, nenhuma chamada (teste por condição).",
+        "CHANGELOG [2.8.1] diz 1 vez por versão em cada sessão."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh && (cd gates && node --test test/mod-versoes-script.test.mjs)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t47.json"
     }
   ]
 }
