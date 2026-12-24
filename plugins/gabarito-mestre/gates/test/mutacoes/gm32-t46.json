@@ -8,10 +8,10 @@
   "cwd": "plugins/gabarito-mestre"
  },
  {
-  "nome": "T46b_sem_marca_no_store_repete",
+  "nome": "T46b_sem_marca_do_modulo_repete",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "    if ((await $.store.get(chave)) !== undefined) return;\n",
-  "para": "    \n",
+  "de": "  if (recargaDaVersao === v.instalada) return;\n",
+  "para": "\n",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -56,10 +56,10 @@
   "cwd": "plugins/gabarito-mestre"
  },
  {
-  "nome": "T46h_marca_sem_a_versao",
+  "nome": "T46h_marca_do_modulo_sem_a_versao",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "const chave = `recarga:${v.instalada}`;",
-  "para": "const chave = 'recarga';",
+  "de": "  if (recargaDaVersao === v.instalada) return;\n",
+  "para": "  if (recargaDaVersao !== null) return;\n",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -96,10 +96,10 @@
   "cwd": "plugins/gabarito-mestre"
  },
  {
-  "nome": "T46m_sem_evento_no_diario",
+  "nome": "T46m_grava_evento_no_diario",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota'",
-  "para": "  if (false) await gravar($, c, { agente: 'orquestrador', tipo: 'nota'",
+  "de": "  await avisar($, `gabarito: plugin recarregado (",
+  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'plugin recarregado' } });\n  await avisar($, `gabarito: plugin recarregado (",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
