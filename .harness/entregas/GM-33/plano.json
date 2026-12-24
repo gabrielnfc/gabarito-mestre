@@ -285,6 +285,8 @@
       "arquivos": [
         "plugins/gabarito-mestre/gates/src/guarda.ts",
         "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/gates/src/aneis.ts",
+        "plugins/gabarito-mestre/gates/dist/aneis.js",
         "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
         "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
         "plugins/gabarito-mestre/gates/test/guarda-sombra.test.mjs",
@@ -298,10 +300,12 @@
       "aceite": [
         "Uma linha por classe medida na MA-5, com os casos reais; cada caso vira 1 linha do corpus: o que passa e o vizinho perigoso que segue negado.",
         "Revisor roda loop.mjs mutar e implementador loop.mjs mutacoes na própria worktree pelas formas que a skill e os agents ensinam: passam; o papel trocado e a outra worktree seguem negados.",
-        "Texto com a palavra entrega (caminho .harness/entregas, prosa, grep) passa; rodar ou citar entrega.mjs segue negado a subagent.",
+        "Texto com a palavra entrega passa. Leitura que cita entrega.mjs (grep, sed -n, cat, wc, git add) passa pela mesma lista de leitura; rodar entrega.mjs, em qualquer forma, e leitura ligada a shell ou a redirecionamento para arquivo seguem negados.",
+        "Só em comando inteiro de leitura: glob nu em argumento de cat, head, tail, wc, ls ou grep, e em aspas duplas o $ literal (fim da palavra) e a aspa escapada, passam. Com execução, escrita, rg, sort ou git, ou com $VAR, $( e crase, segue negado. A gramática padrão de reconhecer não muda.",
+        "git grep (sem -O e --open-files-in-pager) e git ls-files entram na lista de leitura.",
         "Leitura só de consulta (grep, sed -n, cat, head, ls) que cita script coberto passa, também em pipeline com cut, sort, uniq ou head; o piso (comandoDeEstado, escrita, interpretador) segue negando.",
         "Vizinhos que seguem negados, 1 caso cada: sort -o <coberto>, sort --output=, sort --compress-program=sh, uniq IN OUT (2º posicional), sed -i, sed com w, W ou e e a flag w do s///, tee.",
-        "Se a classe (a) admitir ${CLAUDE_PLUGIN_ROOT}: CLAUDE_PLUGIN_ROOT=/x na mesma linha, outra variável ($HOME, $X) e a variável fora da posição do caminho seguem negadas.",
+        "${CLAUDE_PLUGIN_ROOT}, atribuição, export, time e timeout antes do comando seguem negados (MA-5: a classe (a) foi refutada; a forma da skill já passa).",
         "Corpus: loop.mjs liberar <task> negado a implementador, revisor, spike e Sombra (papelPermite false, guarda.ts:877); o caso com --origem orquestrador|automatica vai ao rascunho da 2.8.3.",
         "Os comentários falso positivo aceito de guarda.ts:652 e :712 saem; o texto novo diz a regra da spec :205 (citação passa, execução nega) e só o limite declarado que fica.",
         "Mutações: T47a volta a negar o caso medido; T47b o vizinho perigoso passa; T47c sort -o passa; T47d a atribuição da variável passa; T47e outra variável passa. Cada uma derruba um caso do corpus."
