@@ -538,7 +538,10 @@
       "id": "T46",
       "titulo": "Mod recarrega plugin após update",
       "deps": [
-        "T41"
+        "T41",
+        "T18",
+        "T40",
+        "T45"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/mod/gabarito.mjs",
