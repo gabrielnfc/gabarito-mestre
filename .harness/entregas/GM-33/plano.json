@@ -138,7 +138,8 @@
         "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
         "plugins/gabarito-mestre/gates/test/loop-vaga-cli.test.mjs",
         "plugins/gabarito-mestre/gates/test/vaga.test.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t26.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t26.json",
+        "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs"
       ],
       "reqs": [
         "REQ-SES-2",
@@ -154,7 +155,7 @@
         "Corpus: sessao mostrar passa ao orquestrador e é negado a subagent.",
         "Vaga reaproveitada e vaga_ocupada conferidas pelo CLI real (loop-vaga-cli.test.mjs), com o diário relido. P9: sem gravar falso (loop.mjs:688 não exporta gravar)."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-comandos.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs test/terminal.test.mjs test/loop-vaga-cli.test.mjs test/vaga.test.mjs test/guarda-vaga.test.mjs test/loop-cli.test.mjs",
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-comandos.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs test/terminal.test.mjs test/loop-vaga-cli.test.mjs test/vaga.test.mjs test/guarda-vaga.test.mjs test/loop-cli.test.mjs && node --experimental-strip-types --test test/costura-camadas.test.mjs",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t26.json"
     },
     {
