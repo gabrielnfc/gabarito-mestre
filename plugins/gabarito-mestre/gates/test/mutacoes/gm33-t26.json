@@ -102,5 +102,21 @@
     "para": "subs: ['abrir', 'recuperar', 'fechar', 'assumir']",
     "teste": "node --experimental-strip-types --test --test-name-pattern mostrar-pelo-cli test/loop-vaga-cli.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26j_leitor_da_config_devolve_vazio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "  return [le('user.name'), le('user.email').split('@')[0]].filter((x) => x !== '');",
+    "para": "  return [];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern nome-de-pessoa-da-config-pelo-cli test/loop-vaga-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T26k_nome_colado_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": " || longas.some((p) => colado.includes(p))) throw",
+    "para": ") throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern nome-de-pessoa-da-config-pelo-cli test/loop-vaga-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

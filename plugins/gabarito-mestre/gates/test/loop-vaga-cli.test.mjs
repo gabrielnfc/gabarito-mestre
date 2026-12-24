@@ -550,6 +550,26 @@ test('assunto-com-segredo-recusa-antes-do-efeito: o nome da sessão vai ao event
   });
 });
 
+test('nome-de-pessoa-da-config-pelo-cli: o user.name e o início do e-mail do .gitconfig do HOME recusam no assunto, também colados, com @ largo e e-mail sem ponto; sem .gitconfig o assunto passa', async () => {
+  await caso(async (a) => {
+    const pai = a.pai();
+    a.registrarDireto();
+    const controle = ok(await a.loop(pai, ['sessao', 'abrir', 'vaga-a', '--entrega', 'GM-99', '--assunto', 'análise do plano']), 'controle sem .gitconfig');
+    assert.equal(controle.ok, true);
+    ok(await a.loop(pai, ['sessao', 'fechar', 'vaga-a']), 'fechar controle');
+    writeFileSync(join(a.home, '.gitconfig'), '[user]\n\tname = Gabriel Nascimento\n\temail = fulano.beltrano@example.com\n');
+    const antes = a.chamadas().length;
+    for (const assunto of ['revisar com Gabriel', 'NASCIMENTO fez', 'GabrielNascimento valida', 'gabrielzinho', 'falar com fulano', 'fulano.beltrano valida', 'x@localhost', 'ana＠ex.com', 'ana@ex.com']) {
+      const r = await a.loop(pai, ['sessao', 'abrir', 'vaga-a', '--entrega', 'GM-99', '--assunto', assunto]);
+      assert.equal(r.rc, 1, `${assunto}: ${r.out}${r.err}`);
+      assert.equal(r.j?.erro, 'dado_pessoal_no_assunto', `${assunto}: ${r.out}${r.err}`);
+    }
+    assert.equal(a.chamadas().length, antes, 'nenhuma recusa chegou ao claude');
+    const limpo = ok(await a.loop(pai, ['sessao', 'abrir', 'vaga-a', '--entrega', 'GM-99', '--assunto', 'análise das tarefas']), 'assunto limpo com .gitconfig');
+    assert.equal(limpo.ok, true);
+  });
+});
+
 test('vaga-nao-aceita-entrega: o evento de vaga vai sempre à entrega da branch da regente; --entrega em vaga é uso (rc 2) e nenhuma pasta nasce', async () => {
   await caso(async (a) => {
     const pai = a.pai();

@@ -277,14 +277,14 @@ function conferirMcp(deps, reg) {
   if (st.isSymbolicLink() || !st.isFile() || !real(reg.mcp).startsWith(real(reg.raiz) + sep)) throw new deps.Falha('mcp_fora_da_raiz', 'o arquivo de MCP da vaga não é mais um arquivo regular dentro da raiz');
 }
 
-const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*/; // com o @ largo (U+FF20) já normalizado; domínio sem ponto (fulano@localhost) também
 /** Sequência de 24 ou mais caracteres de token com letra E dígito (palavra comprida só de letras, como o assunto de 34 `x` do teste de limite, não é token). */
 const TOKEN_LONGO_RE = /(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{24,}/;
 const GUARDA_CHUVA_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const TASK_RE = /^T\d+$/;
 const PAPEL_RE = /^[a-z][a-z-]{1,39}$/;
 
-const semAcento = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const semAcento = (t) => t.normalize('NFKC').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const palavras = (t) => semAcento(t).split(/[^a-z0-9]+/).filter((p) => p.length >= 3);
 
 /** Nome e e-mail do `git config --global`: as pessoas da config da máquina. Sem git, sem config ou erro: lista vazia. */
@@ -303,7 +303,10 @@ function recusarDadoSensivel(Falha, nome, pessoas) {
   // o nome vai ao evento `vaga.aberta`: um canário que o diário recusaria só seria visto depois de a sessão abrir
   if (recusaCanario(nome) !== null || TOKEN_LONGO_RE.test(nome)) throw new Falha('segredo_no_assunto', 'o assunto casa o canário de segredo: nada foi aberto');
   const proibidas = new Set(pessoas.flatMap((p) => (typeof p === 'string' ? palavras(p) : [])));
-  if (EMAIL_RE.test(nome) || palavras(nome).some((p) => proibidas.has(p))) throw new Falha('dado_pessoal_no_assunto', 'o nome leva e-mail ou nome de pessoa: nada foi aberto; use só o assunto da entrega');
+  // nome colado ("GabrielNascimento valida"): palavra de 6 letras ou mais da pessoa dentro do nome sem separadores; as curtas ("ana") só como palavra inteira, para não recusar "análise"
+  const colado = semAcento(nome).replace(/[^a-z0-9]/g, '');
+  const longas = [...proibidas].filter((p) => p.length >= 6);
+  if (EMAIL_RE.test(nome.normalize('NFKC')) || palavras(nome).some((p) => proibidas.has(p)) || longas.some((p) => colado.includes(p))) throw new Falha('dado_pessoal_no_assunto', 'o nome leva e-mail ou nome de pessoa: nada foi aberto; use só o assunto da entrega');
 }
 
 function conferirTamanho(Falha, nome, quem) {

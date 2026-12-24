@@ -558,7 +558,7 @@ describe('recibo pelo papel (dist/guarda.js real)', () => {
     assert.deepEqual(sel.filter((c) => c.esperado === 'passa').map((c) => c.papel), ['orq', 'orq'], 'só o orquestrador passa');
   });
 
-  test('recibo-uma-acao-por-linha:o `recibo --de` não leva outra ação junto (&&, ;, |, redirecionamento, segundo argumento), nos 2 papéis', () => {
+  test('recibo-uma-acao-por-linha: o `recibo --de` não leva outra ação junto (&&, ;, |, redirecionamento, segundo argumento), nos 2 papéis', () => {
     const ok = CLI('--de .tmp-gabarito/r.json');
     const outra = `node ${join(PLUGIN_SCRIPTS, 'loop.mjs')} fila resolver s:1`;
     const juntas = [
