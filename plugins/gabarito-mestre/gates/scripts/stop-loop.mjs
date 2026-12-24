@@ -527,7 +527,7 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
  */
 const TEXTO_SEM_POSSE = 'Loop: esta sessão é de uma vaga e está sem posse (cópia, retomada ainda não confirmada ou vaga ilegível): o Stop não conta, não grava e não bloqueia por ela.';
 
-async function carregarPodeTrabalhar(ambiente) {
+export async function carregarPodeTrabalhar(ambiente) {
   const token = ambiente.GABARITO_VAGA_TOKEN;
   if (typeof token !== 'string' || token.trim() === '') return () => true;
   const dv = await carregar('vaga');
@@ -538,6 +538,8 @@ async function carregarPodeTrabalhar(ambiente) {
 /**
  * GM-33 T25 (REQ-REL-1): a ação que o Stop considera, e se ela está calada, SEM efeito colateral: a MESMA conta do `decidir` (contexto, pouso, donas, espera da entrega, núcleo com a contenda, limite do contexto, base alta, fila),
  * extraída para o relógio a importar em vez de recopiar. `p`: `{raiz, entrega, dir, plano, sessaoAtual}`. `opcoes.marcarTurno`: só o Stop o liga (soma 1 turno à fila, no ponto de sempre); sem ele nada se grava.
+ * `opcoes.paraRelogio`: só o relógio o liga (o Stop nunca): o que o Stop cobra por outro caminho (aprendizado pendente) não encerra aqui, e só a parada do núcleo fura a task de outra dona viva; ver os pontos marcados `paraRelogio`.
+ * `calada` nunca vale para uma saída em que o Stop cobra ou diz a ação por outro caminho (`aprender`, `parar`, `concluir`, `diario_invalido`): essas passam no relógio.
  * Devolve `{fim: true, saida, acao, calada}` (o Stop diz `saida` e termina; `acao` é a ação já calculada ou `null`; `calada`: a ação não é cobrada) ou `{fim: false, ...}` com o que falta para o contador do Stop.
  * Nada aqui grava `loop.parar`, contador, aviso ou turno: `avisoParar` e `avisoAprendizado` (que gravam) ficam com o `decidir`, que as chama pelo `parar` e `aprender` devolvidos.
  */
@@ -611,7 +613,15 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   try { esperaDaEntrega = dl.mod.esperasVigentes(eventos, agoraISO).some((e) => e.task === undefined); } catch { esperaDaEntrega = false; }
   // UMA regra: só há task em voo de outra dona viva e nenhuma é desta sessão (uma sessão auxiliar, como um `claude -p` aberto no clone da dona): o Stop só avisa, ANTES de `marcarTurno`
   // (que soma 1 turno ao estado da fila e suspenderia as tasks novas da dona), sem contar `sem_progresso` e sem gravar nada. Sem nada em voo, ou com task desta sessão, segue como sempre.
-  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }));
+  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) {
+    // GM-33 T25 r1 (C2), só para o relógio: a sessão dona tem o relógio dela, mas a parada do núcleo (`ci_vermelho`, `teto_tokens`...) nunca é calada. O Stop segue só avisando (a saída abaixo, sem mudança).
+    if (opcoes.paraRelogio === true) {
+      let a = null;
+      try { a = dl.mod.proximaAcao(plano, eventos, { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: false, donos: dona.donos, agora: agoraISO }); } catch { a = null; }
+      return sai(null, a, !(a?.tipo === 'parar' && a.motivo !== 'sem_pouso'));
+    }
+    return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }));
+  }
   // GM-31 T9 (REQ-FIL-1): todo Stop com o loop de pé soma 1 turno ao estado da fila, também quando só avisa; é o que faz a suspensão das tasks novas disparar em produção. Nunca derruba o hook.
   if (opcoes.marcarTurno === true) marcarTurno(raizPrincipal(raiz), entrega);
   try {
@@ -700,6 +710,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     return sai(aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));
   }
   const doOrquestrador = (i) => i?.tipo !== 'mensagem' && (i?.responsavel === 'orquestrador' || i?.responsavel === 'sombra');
+  // A parada (e o aprendizado, que o relógio vê pela ação do núcleo) nunca some no silêncio de "já dita" depois do `loop.parar`.
+  const naoCala = (a) => a?.tipo === 'parar' || a?.tipo === 'aprender';
   let posParar = false;
   let itensDepoisDoParar = [];
   // Pendência à parte: `parar` por ci_vermelho/teto_rodadas/nao_conseguiu vence o `aprender`, e o `loop.parar` do mod abre pendência `parar`.
@@ -712,7 +724,9 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     } catch (e) {
       return sai(aviso(`Loop: pendenciasAprendizado falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));
     }
-    if (Array.isArray(abertas) && abertas.length > 0) return { ...sai(null, acao, true), aprender: abertas, dst }; // quem fala (e grava o estado) é o `decidir`
+    // O Stop cobra o aprendizado (fala por outro caminho: `avisoAprendizado`), então NÃO é ação calada. Só o relógio segue adiante com a ação do núcleo (que já é a `aprender` com pendência não-`dono`, a `parar` que a vence
+    // e a ação normal com só `dono` aberto, loop.ts passo 4c) e as caladas de sempre, em vez de repetir a regra aqui.
+    if (Array.isArray(abertas) && abertas.length > 0 && opcoes.paraRelogio !== true) return { ...sai(null, acao, false), aprender: abertas, dst }; // quem fala (e grava o estado) é o `decidir`
     const iParar = ord.eventos.map((e) => e.tipo).lastIndexOf('loop.parar');
     if (iParar >= 0 && !ord.eventos.slice(iParar + 1).some((e) => TIPOS_DE_TASK.includes(e.tipo))) {
       // GM-15 T39 r1 (MAJOR-1): `loop.parar {teto_rodadas, task}` (ponte do mod que falhou, mod antigo) NÃO silencia o Stop quando a Sombra decide o teto dessa task: a pergunta à Sombra é ação permitida.
@@ -723,7 +737,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
       // "Depois" é a ordem do diário (`ordenar`), nunca o relógio: o `id` do item é o do evento que o abriu.
       const abertosDepois = new Set(ord.eventos.slice(iParar + 1).map((e) => `${e.sessao}:${e.seq}`));
       itensDepoisDoParar = fila.itens.filter((i) => doOrquestrador(i) && abertosDepois.has(i.id));
-      if (!sombraDevia && itensDepoisDoParar.length === 0) return sai(null, acao, acao?.tipo !== 'parar');
+      if (!sombraDevia && itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao));
       posParar = !sombraDevia; // só o item novo fala: a ação anterior à parada (integrar, despachar) não volta
     }
   }
@@ -735,7 +749,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   if (posParar) {
     // Depois do `loop.parar` só o item aberto depois dele fala: a ação de antes da parada (integrar, despachar) não volta. O pouso que o `proxima` dá (e a espera) segue calado: o item volta depois dele.
     const novos = itensDepoisDoParar.filter((i) => !i.aguardando);
-    if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, acao.tipo !== 'parar');
+    if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));
     acao = { tipo: 'resolver', itens: novos, junto: null };
   }
   ctx.p.acao = acao;

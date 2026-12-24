@@ -8,7 +8,9 @@
  * Regras (`decidirVolta`, pura):
  *   - Parada do núcleo (`loop.parar` aberto no diário, ou `parar` do núcleo) FURA a espera, a pausa, o agente vivo e o teste em curso: cada parada é 1 chave e abre turno na volta seguinte.
  *   - A AÇÃO vem da MESMA função do Stop (`situacaoDoStop`, de stop-loop.mjs, sem efeito colateral: não grava `loop.parar`, contador nem turno da fila). Ação que o Stop cala (espera declarada da entrega, pouso pendente,
- *     task em voo de outra dona viva, contenda `serial_com`, teto de contexto, base alta) o relógio não abre. A parada (`parar` do núcleo, `loop.parar` aberto) nunca é calada: fura espera, pausa e agente vivo.
+ *     task em voo de outra dona viva, contenda `serial_com`, teto de contexto, base alta) o relógio não abre, e a chave dela segue PRESENTE (o que já foi dito não reabre quando a leitura que a calou muda).
+ *     A parada (`parar` do núcleo, `loop.parar` aberto) nunca é calada, nem com task de outra dona viva ou aprendizado pendente: fura espera, pausa e agente vivo. O aprendizado pendente (não-`dono`) é a ação `aprender` do núcleo
+ *     e abre turno; só a pendência `dono` deixa valer a ação normal (a regra do núcleo, loop.ts 4c). Entrega publicada e sessão de vaga sem posse não têm ação (as saídas do Stop antes dela).
  *   - Ação do núcleo (despachar, integrar, resolver, pousar...) só vale com OCIOSIDADE: sem pausa, sem agente vivo (`vivosDe` do núcleo, sem a regra do pouso:
  *     `waiting` entregue conta como vivo) e sem teste em curso (recurso serial com marca viva). Espera e pausa calam só isto.
  *   - 1 turno por chave nova: o que já foi dito e segue igual não reabre (60 voltas sem mudança: 0 turnos). Vários avisos da mesma volta viram um turno só.
@@ -27,12 +29,12 @@ import { branchAtual, git, inferirPbi } from '../lib/git.mjs';
 import { estadoDaPausa } from '../lib/pausa.mjs';
 import { donoDaMarca, euMesmo, lerMarca, projetoDe, usarVaga } from '../lib/restauro.mjs';
 import { dirEntrega, lerEstrito } from '../dist/diario.js';
-import { temOnboarding } from '../dist/guarda.js';
+import { entregaPublicada, temOnboarding } from '../dist/guarda.js';
 import { TIPOS_DE_TASK, ordenar } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
 import { vivosDe } from '../dist/pouso.js';
 import { contasConhecidas, rodarProcesso } from './loop-vaga.mjs';
-import { situacaoDoStop, sessaoDoHook } from './stop-loop.mjs';
+import { carregarPodeTrabalhar, situacaoDoStop, sessaoDoHook } from './stop-loop.mjs';
 import { ARQUIVO_RELOGIO, PARADO_MS, relogioParado } from './cartao-sessao.mjs';
 
 export const INTERVALO_MS = 60_000;
@@ -65,7 +67,7 @@ function linhaDaAcao(id, a) {
   const alvo = Array.isArray(a.itens) ? a.itens.map((i) => `${i?.task ?? '?'}${i?.papel ? ` (${i.papel})` : ''}`).join(', ') : Array.isArray(a.tasks) ? a.tasks.join(', ') : typeof a.task === 'string' ? a.task : '';
   return `${id}: ${a.tipo}${a.motivo ? ` ${a.motivo}` : ''}${alvo ? ` ${alvo}` : ''}`;
 }
-const detalheDaAcao = (a) => hash([a.tipo, a.motivo ?? '', JSON.stringify(a.itens ?? a.tasks ?? a.task ?? '')]);
+const detalheDaAcao = (a) => hash([a.tipo, a.motivo ?? '', JSON.stringify(a.itens ?? a.tasks ?? a.task ?? a.pendencias ?? '')]);
 
 /**
  * A decisão de UMA volta. Pura: tudo que ela lê vem em `f`.
@@ -77,6 +79,7 @@ export function decidirVolta(f, estadoAnterior) {
   const agoraMs = f.agoraMs;
   const parou = []; // furam espera, pausa, agente vivo e teste
   const acoes = []; // só com ociosidade
+  const muda = []; // ações que o Stop cala: só as chaves, para o que já foi dito não ser esquecido
   for (const e of f.entregas ?? []) {
     const motivosDoDiario = new Set();
     if (e.parada) {
@@ -85,6 +88,12 @@ export function decidirVolta(f, estadoAnterior) {
     }
     const a = e.acao;
     if (!ehObj(a) || typeof a.tipo !== 'string') continue;
+    // Ação calada pelo Stop: segue PRESENTE (a chave dita não é esquecida e não reabre quando a leitura que a calou muda), mas nunca abre turno nem aviso.
+    // A ação calada pode ser OUTRA que a que abriu (no teto o Stop diz `pousar`; na leitura velha, `despachar`): enquanto a entrega está calada, nada do que já foi dito dela é esquecido.
+    if (e.calada === true) {
+      muda.push(`acao:${e.id}:${a.tipo}:${detalheDaAcao(a)}`, ...ant.notificadas.filter((k) => k.startsWith(`acao:${e.id}:`)));
+      continue;
+    }
     if (a.tipo === 'parar') {
       if (!motivosDoDiario.has(a.motivo)) parou.push({ chave: `parada:${e.id}:${a.motivo ?? '?'}:nucleo`, linha: linhaDaAcao(e.id, a) });
     } else if (!ACOES_CALADAS.has(a.tipo)) {
@@ -93,7 +102,7 @@ export function decidirVolta(f, estadoAnterior) {
   }
   const ocioso = f.pausa !== true && !(f.vivos > 0) && f.testeEmCurso !== true;
   const valem = ocioso ? [...parou, ...acoes] : parou;
-  const presentes = new Set([...parou, ...acoes].map((c) => c.chave));
+  const presentes = new Set([...parou.map((c) => c.chave), ...acoes.map((c) => c.chave), ...muda]);
   const jaDitas = new Set(ant.notificadas.filter((k) => presentes.has(k)));
   const novas = valem.filter((c) => !jaDitas.has(c.chave));
   const abrir = novas.length > 0;
@@ -211,21 +220,31 @@ export async function lerFatos(raiz, { agoraMs = Date.now(), agentes = [], propr
   try { pbi = inferirPbi(branchAtual(raiz))?.pbi ?? null; } catch { pbi = null; }
   const pausa = (() => { try { return estadoDaPausa(raiz, raiz).existentes.length > 0; } catch { return false; } })();
   const vivos = vivosDe(agentes);
+  // As duas saídas do Stop que vêm ANTES da ação, pelas MESMAS funções dele (G1, V): entrega publicada não é loop, e sessão de vaga sem posse não conta, não grava e não cobra. Falha ao conferir não abre nada.
+  let foraDoLoop = false;
   if (pbi !== null) {
+    try {
+      if (entregaPublicada(raiz, pbi, sessaoDoHook(propria))) foraDoLoop = true;
+      else if (!(await carregarPodeTrabalhar(env))(env)) foraDoLoop = true;
+    } catch { foraDoLoop = true; }
+  }
+  if (pbi !== null && !foraDoLoop) {
     const dir = dirEntrega(raiz, pbi);
     const l = lerEstrito(dir);
     if (l.ok) {
       let acao = null;
+      let calada = false;
       try {
         const v = validarPlano(JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8')));
         if (v.ok) {
           // a ação é a que o Stop considera: a MESMA função (`situacaoDoStop`, sem efeito colateral e sem pausa nem agente vivo: quem os pesa é a ociosidade da volta). Ação calada no Stop (espera da entrega,
-          // pouso pendente, task de outra dona viva, contenda, teto de contexto, base alta, aprendizado...) o relógio não abre; a parada (`parar`) nunca é calada.
-          const s = await situacaoDoStop({ raiz, entrega: pbi, dir, plano: v.plano, sessaoAtual: sessaoDoHook(propria) });
-          acao = s.calada === true ? null : s.acao ?? null;
+          // pouso pendente, contenda, teto de contexto, base alta...) o relógio não abre, mas a mantém como PRESENTE (não esquece o que já disse); a parada (`parar`) nunca é calada, e o aprendizado que o Stop cobra também não.
+          const s = await situacaoDoStop({ raiz, entrega: pbi, dir, plano: v.plano, sessaoAtual: sessaoDoHook(propria) }, {}, { paraRelogio: true });
+          acao = s.acao ?? null;
+          calada = s.calada === true;
         }
       } catch { acao = null; }
-      entregas.push({ id: pbi, acao, parada: paradaAberta(l.eventos) });
+      entregas.push({ id: pbi, acao, calada, parada: paradaAberta(l.eventos) });
     }
   }
   let sessoes = [];

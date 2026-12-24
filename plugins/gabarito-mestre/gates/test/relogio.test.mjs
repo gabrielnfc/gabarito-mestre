@@ -14,6 +14,8 @@ import { raizSegura } from './_raiz-segura.mjs';
 import * as diario from '../dist/diario.js';
 import { MOTIVO_LIGAR_LOOP } from '../dist/depende.js';
 import { estadoDoPainel } from '../scripts/painel.mjs';
+import { situacaoDoStop } from '../scripts/stop-loop.mjs';
+import { validarPlano } from '../dist/plano.js';
 import { gravarSinalLoop, sinalComRelogio, sinalDoLoop } from '../../mod/gabarito.mjs';
 import {
   INTERVALO_MS, JANELA_AVISO_MS, PARADO_MS, REPETE_ESCALAR_MS, SEM_PROGRESSO_MAX, decidirVolta, envDaConta, lerFatos, relogioParado, sessoesPorConta, testeEmCurso,
@@ -617,4 +619,198 @@ test('relogio-volta-sem-efeito-colateral (T25 c3): a volta não grava loop.parar
   assert.notDeepEqual(depois, antes, 'controle: o Stop real grava, então a comparação enxerga a gravação');
   assert.ok(Object.keys(depois).some((k) => /stop-contador\.json$/.test(k)), 'o contador é um dos que o Stop grava');
   assert.equal(JSON.parse(readFileSync(estadoDaFila, 'utf8')).turno, 8, 'e soma 1 turno à fila');
+});
+
+// ─────────────────────────────────────────────────────────────── ciclo 3 r1: aprendizado, parada, entrega publicada, vaga sem posse, ação calada que segue presente
+
+/** Eventos com o relógio andando de 300 ms em 300 ms: `e(tipo, dados)`. */
+const seq = (m) => { let t = Date.now() - 30_000; return (tipo, dados) => ev(m, tipo, dados, (t += 300)); };
+const reprovada = (e, rodada, papel = 'implementador') => {
+  e('task.iniciada', { task: 'T1', papel }); e('task.concluida', { task: 'T1', sha: 'a'.repeat(40) });
+  e('task.iniciada', { task: 'T1', papel: 'revisor' }); e('review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada, blocker: 0, major: 1 });
+};
+const ci2 = (e) => { e('ci.resultado', { verde: false }); e('ci.resultado', { verde: false }); };
+
+test('relogio-e-stop-mesma-acao-aprendizado (T25 c3 r1, A1 e K2): pendência de aprendizado aberta: o Stop cobra e o relógio abre `aprender`, também na 2ª reprovação', () => {
+  const m = repoComVolta();
+  const e = seq(m);
+  reprovada(e, 1);
+  const a1 = osDois(m);
+  assert.equal(a1.stopCobra, true, 'A1: o Stop cobra o aprendizado');
+  assert.equal(a1.abre, true, `A1: o relógio abre onde o Stop cobra (${a1.linhas})`);
+  assert.match(a1.linhas, /GM-12: aprender/);
+  // 2ª reprovação (teto de rodadas) com a pendência da 1ª ainda aberta: o núcleo diz `aprender`, o Stop cobra, e o relógio não pode ficar mudo (K2)
+  e('task.iniciada', { task: 'T1', papel: 'correcao' }); e('task.concluida', { task: 'T1', sha: 'b'.repeat(40) });
+  e('task.iniciada', { task: 'T1', papel: 'revisor' }); e('review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 2, blocker: 0, major: 1 });
+  const k2 = osDois(m);
+  assert.equal(k2.stopCobra, true, 'K2: o Stop cobra');
+  assert.equal(k2.abre, true, `K2: o relógio abre (${k2.linhas})`);
+  assert.match(k2.linhas, /GM-12: aprender/);
+});
+
+test('relogio-e-stop-mesma-acao-aprendizado-e-parada (T25 c3 r1, A3): a parada do núcleo passa MESMO com aprendizado pendente (o relógio diz `parar ci_vermelho`)', () => {
+  const m = repoComVolta();
+  const e = seq(m);
+  reprovada(e, 1);
+  ci2(e);
+  const v = volta(m, { stdin: { propria: 'S1' } });
+  assert.equal(v.abrir, true, 'a parada passa sempre');
+  assert.match(v.linhas.join('\n'), /parar ci_vermelho/);
+  assert.doesNotMatch(v.linhas.join('\n'), /aprender/, 'a parada vence o aprendizado (o núcleo, loop.ts 4/4c)');
+});
+
+test('relogio-e-stop-mesma-acao-aprendizado-dono (T25 c3 r1, A4): só pendência `dono` (mensagem do dono) NÃO trava o despacho (loop.ts 4c): o relógio abre a ação normal, e as caladas de sempre seguem valendo', () => {
+  const m = repoComVolta();
+  const e = seq(m);
+  e('dono.mensagem', { sha256: 'a'.repeat(64), chars: 10 });
+  const r = osDois(m);
+  assert.equal(r.abre, true, `a mensagem do dono não cala o relógio (${r.linhas})`);
+  assert.match(r.linhas, /despachar .*T1/);
+  assert.doesNotMatch(r.linhas, /aprender/, 'a ação é a normal: só `pousar` e `concluir` esperam a pendência `dono`');
+  // as caladas de sempre: a espera vigente da ENTREGA cala o relógio mesmo com a pendência `dono`
+  const c = repoComVolta();
+  const ec = seq(c);
+  ec('dono.mensagem', { sha256: 'a'.repeat(64), chars: 10 });
+  esperaDaEntrega(c, emHoras(1));
+  assert.equal(volta(c, { stdin: { propria: 'S1' } }).abrir, false, 'espera vigente da entrega: calada, também com a pendência `dono`');
+});
+
+test('relogio-e-stop-mesma-acao-aprendizado-depois-do-parar (T25 c3 r1): `loop.parar` já dito + pendência `parar` aberta: o Stop cobra o aprendizado e o relógio o abre (a parada dita não cala o aprendizado)', () => {
+  const m = repoComVolta();
+  const e = seq(m);
+  e('loop.parar', { motivo: 'smoke' });
+  const r = osDois(m);
+  assert.equal(r.stopCobra, true, 'o Stop cobra o aprendizado da parada');
+  assert.match(r.linhas, /GM-12: aprender/, 'o relógio também (além da parada aberta)');
+});
+
+test('relogio-e-stop-mesma-acao-parar-ja-dito (T25 c3 r1, return pós-`loop.parar`): `loop.parar` do Stop (sem_progresso, sem pendência) já dita e a ação é despachar: o Stop não cobra de novo e o relógio não abre o despacho', () => {
+  const m = repoComVolta();
+  const e = seq(m);
+  e('loop.parar', { motivo: 'sem_progresso', stops: 3 });
+  const r = osDois(m);
+  assert.equal(r.stopCobra, false, 'o Stop já disse a parada e só ela');
+  assert.doesNotMatch(r.linhas, /despachar/, 'o relógio diz a parada aberta, nunca o despacho que o Stop cala');
+});
+
+test('relogio-e-stop-mesma-acao-teto-de-contexto (T25 c3 r1, return do teto): contexto no teto com a leitura fresca: o Stop não cobra o despacho e o relógio não o abre', () => {
+  const m = repoComVolta();
+  mkdirSync(join(m.repo, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(m.repo, '.harness', 'contexto', 'S1.json'), JSON.stringify({ percent: 90, fonte: 'mod', em: new Date().toISOString() }));
+  const r = osDois(m);
+  assert.equal(r.stopCobra, false);
+  assert.match(r.stop.systemMessage ?? '', /contexto no teto/);
+  assert.equal(r.abre, false, `o relógio não abre despacho no teto (${r.linhas})`);
+});
+
+test('relogio-e-stop-mesma-acao-parada-com-dona-alheia (T25 c3 r1, C2): só task de outra dona viva + 2 CI vermelhos: o Stop só avisa e a parada do núcleo passa no relógio', () => {
+  const filho = spawn('sleep', ['30'], { stdio: 'ignore' });
+  try {
+    const inicio = execFileSync('ps', ['-o', 'lstart=', '-p', String(filho.pid)], { encoding: 'utf8' }).trim().replace(/\s+/g, ' ');
+    const dona = { sessao: 'outra-sessao', pid: filho.pid, inicio, config: 'a'.repeat(12) };
+    const m = repoComVolta();
+    ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: dona }, Date.now() - 10_000);
+    ciVermelhos(m);
+    const r = osDois(m);
+    assert.equal(r.stopCobra, false, 'o Stop só avisa (a dona dela é outra sessão viva)');
+    assert.match(r.stop.systemMessage ?? '', /dona dela é outra sessão viva/);
+    assert.equal(r.abre, true, `a parada do núcleo passa no relógio (${r.linhas})`);
+    assert.match(r.linhas, /parar ci_vermelho/);
+  } finally { filho.kill(); }
+});
+
+test('relogio-e-stop-mesma-acao-entrega-publicada (T25 c3 r1, G1): entrega encerrada com T1 pendente: o Stop é vazio e o relógio não abre (nem ação nem parada)', () => {
+  const m = repoComVolta();
+  const e = seq(m);
+  e('entrega.encerrada', { entrega: ENTREGA, pr: 7, via: 'dono', mergeado_em: '2026-12-20T00:00:00Z' });
+  const r = osDois(m);
+  assert.deepEqual(r.stop, {}, 'o Stop não é loop');
+  assert.equal(r.abre, false, `o relógio também não (${r.linhas})`);
+});
+
+test('relogio-e-stop-mesma-acao-vaga-sem-posse (T25 c3 r1, V): sessão de vaga sem posse (token inválido): o Stop só avisa e o relógio não abre; sem o token, abre', () => {
+  const m = repoComVolta();
+  const env = { ...ambiente(m), GABARITO_VAGA_TOKEN: 'x'.repeat(32) };
+  const stop = spawnSync(process.execPath, [STOP], { cwd: m.repo, input: JSON.stringify({ session_id: 'S1', cwd: m.repo, background_tasks: [] }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: m.repo }, timeout: 60_000 });
+  assert.equal(stop.status, 0, stop.stderr);
+  assert.match(JSON.parse(stop.stdout.trim()).systemMessage ?? '', /sem posse/, 'o Stop só avisa');
+  const r = spawnSync(process.execPath, [RELOGIO, 'volta'], { cwd: m.repo, input: JSON.stringify({ propria: 'S1' }), encoding: 'utf8', env, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout.trim()).abrir, false, 'sem posse o relógio não abre');
+  assert.equal(volta(m, { stdin: { propria: 'S1' } }).abrir, true, 'controle: sem o token a mesma ação abre');
+});
+
+test('acao-calada-segue-presente-sem-reabrir (T25 c3 r1, X): a leitura do contexto alternando velha e fresca (teto) abre UMA vez, nunca a cada volta', () => {
+  const m = repoComVolta();
+  mkdirSync(join(m.repo, '.harness', 'contexto'), { recursive: true });
+  const arq = join(m.repo, '.harness', 'contexto', 'S1.json');
+  const abriu = [];
+  for (let i = 0; i < 6; i++) {
+    const em = i % 2 === 0 ? new Date(Date.now() - 180_000).toISOString() : new Date().toISOString();
+    writeFileSync(arq, JSON.stringify({ percent: 90, fonte: 'mod', em }));
+    abriu.push(volta(m, { stdin: { propria: 'S1' } }).abrir);
+  }
+  assert.deepEqual(abriu, [true, false, false, false, false, false], 'abre na 1ª volta (leitura velha: sem teto) e nunca de novo');
+});
+
+test('situacaoDoStop-saida-que-cobra-nunca-e-calada (T25 c3 r1, A1 A3 A4 K2): a saída de aprendizado pendente (o Stop cobra por outro caminho) devolve a ação do núcleo e `calada: false`; no relógio (`paraRelogio`) a conta segue adiante, sem `aprender` do Stop', async () => {
+  const casos = [
+    ['A1 pendência de review', (e) => reprovada(e, 1), 'aprender'],
+    ['A3 pendência + 2 CI vermelhos', (e) => { reprovada(e, 1); ci2(e); }, 'parar'],
+    ['A4 só pendência `dono`', (e) => e('dono.mensagem', { sha256: 'a'.repeat(64), chars: 10 }), 'despachar'],
+    ['K2 2ª reprovação', (e) => { reprovada(e, 1); e('task.iniciada', { task: 'T1', papel: 'correcao' }); e('task.concluida', { task: 'T1', sha: 'b'.repeat(40) }); e('task.iniciada', { task: 'T1', papel: 'revisor' }); e('review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 2, blocker: 0, major: 1 }); }, 'aprender'],
+  ];
+  for (const [nome, prepara, tipo] of casos) {
+    const m = repoComVolta();
+    prepara(seq(m));
+    const p = { raiz: m.repo, entrega: ENTREGA, dir: m.dir, plano: validarPlano(JSON.parse(readFileSync(join(m.dir, 'plano.json'), 'utf8'))).plano, sessaoAtual: 'S1' };
+    const s = await situacaoDoStop(p, {}, {});
+    assert.equal(s.fim, true, nome);
+    assert.ok(Array.isArray(s.aprender) && s.aprender.length > 0, `${nome}: o Stop cobra o aprendizado`);
+    assert.equal(s.acao?.tipo, tipo, `${nome}: a ação é a do núcleo`);
+    assert.equal(s.calada, false, `${nome}: saída em que o Stop cobra não é calada`);
+    const r = await situacaoDoStop(p, {}, { paraRelogio: true });
+    assert.equal(r.aprender, undefined, `${nome}: o relógio não encerra no aprendizado do Stop`);
+    assert.equal(r.acao?.tipo, tipo,`${nome}: a ação do relógio é a mesma do núcleo`);
+    assert.notEqual(r.calada, true, `${nome}: e não calada`);
+  }
+});
+
+test('situacaoDoStop-soAlheia-so-a-parada-passa-no-relogio (T25 c3 r1, C2): task de outra dona viva: no Stop a saída é aviso calado; no relógio, só a parada do núcleo não é calada', async () => {
+  const filho = spawn('sleep', ['30'], { stdio: 'ignore' });
+  try {
+    const inicio = execFileSync('ps', ['-o', 'lstart=', '-p', String(filho.pid)], { encoding: 'utf8' }).trim().replace(/\s+/g, ' ');
+    for (const [nome, comCi] of [['sem CI', false], ['com 2 CI vermelhos', true]]) {
+      const m = repoComVolta();
+      ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'outra-sessao', pid: filho.pid, inicio, config: 'a'.repeat(12) } }, Date.now() - 10_000);
+      if (comCi) ciVermelhos(m);
+      const p = { raiz: m.repo, entrega: ENTREGA, dir: m.dir, plano: validarPlano(JSON.parse(readFileSync(join(m.dir, 'plano.json'), 'utf8'))).plano, sessaoAtual: 'S1' };
+      const s = await situacaoDoStop(p, {}, {});
+      assert.equal(s.calada, true, `${nome}: no Stop segue calada`);
+      assert.match(s.saida?.systemMessage ?? '', /dona dela é outra sessão viva/, `${nome}: e só avisa`);
+      const r = await situacaoDoStop(p, {}, { paraRelogio: true });
+      assert.equal(r.calada, !comCi, `${nome}: no relógio só a parada passa`);
+      assert.equal(r.acao?.tipo === 'parar', comCi, nome);
+    }
+  } finally { filho.kill(); }
+});
+
+test('decidirVolta-acao-calada-mantem-a-chave(T25 c3 r1, X puro): a ação calada pelo Stop não abre, mas a chave que já foi dita continua dita quando ela volta a valer; calada desde o início nunca abre', () => {
+  const POUSAR = { tipo: 'pousar' }; // o que o Stop diz no teto de contexto, no lugar do despacho
+  for (const [nome, acaoCalada] of [['a mesma ação', DESPACHAR], ['outra ação (o pouso do teto)', POUSAR]]) {
+    const calada = fatos({ entregas: [{ id: ENTREGA, acao: acaoCalada, calada: true, parada: null }] });
+    const r1 = decidirVolta(fatos(), null);
+    assert.equal(r1.abrir, true, nome);
+    const r2 = decidirVolta({ ...calada, agoraMs: T0 + 60_000 }, r1.estado);
+    assert.equal(r2.abrir, false, `${nome}: calada não abre`);
+    assert.deepEqual(r2.avisos, [], `${nome}: nem avisa as outras sessões`);
+    assert.ok(r2.estado.notificadas.some((k) => k === r1.estado.notificadas[0]), `${nome}: e a chave dita segue guardada`);
+    assert.equal(decidirVolta({ ...fatos(), agoraMs: T0 + 120_000 }, r2.estado).abrir, false, `${nome}: voltou a valer: já foi dita, não reabre`);
+    assert.equal(decidirVolta(calada, null).abrir, false, `${nome}: calada desde o início nunca abre`);
+  }
+  // o silêncio é POR entrega: o que se disse de outra entrega e já não está presente é esquecido como sempre
+  const r1 = decidirVolta(fatos({ entregas: [{ id: 'GM-1', acao: DESPACHAR, parada: null }, { id: 'GM-12', acao: DESPACHAR, parada: null }] }), null);
+  const r2 = decidirVolta(fatos({ entregas: [{ id: 'GM-12', acao: POUSAR, calada: true, parada: null }] }), r1.estado);
+  assert.equal(r2.estado.notificadas.filter((k) => k.startsWith('acao:GM-1:')).length, 0, 'a chave de GM-1 (sem presença) é esquecida; a de GM-12 não');
+  assert.equal(r2.estado.notificadas.filter((k) => k.startsWith('acao:GM-12:')).length, 1, 'a de GM-12 segue dita');
 });
