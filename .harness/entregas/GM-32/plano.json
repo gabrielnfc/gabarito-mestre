@@ -533,6 +533,30 @@
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel.test.ts test/painel-texto.test.ts test/painel-blocos.test.ts test/painel-golden.test.ts test/painel-executivo.test.ts test/painel-costura.test.mjs test/depende.test.ts test/costura-camadas.test.mjs && node scripts/build.mjs --check",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t45.json"
+    },
+    {
+      "id": "T46",
+      "titulo": "Mod recarrega plugin após update",
+      "deps": [
+        "T41"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t46.json",
+        "docs/aprendizados/gm32-spike-reload.md",
+        "CHANGELOG.md"
+      ],
+      "descricao": "Pedido do dono 23/12: depois de cada `claude plugin update` o dono precisa digitar /reload-plugins. Medido (spike .claude-tmp/gm32/spike-reload/resultado.md, 3/3): `$.command.run({ command: 'reload-plugins' })` não lança, recarrega skills/agents/hooks e o mod segue vivo (estado do módulo mantido, store persiste). O mod passa a rodar o reload sozinho: quando a versão instalada do plugin difere da carregada na sessão, sem task em voo nem pouso pendente e fora de `-p`, roda o comando 1 vez por versão, grava evento no diário e avisa; falha ⇒ aviso com o comando ao dono, sem repetir. Limite declarado: código do próprio mod não recarrega pelo reload (medido: módulo 'unchanged').",
+      "aceite": [
+        "Versão instalada nova, sem task em voo nem pouso pendente: 1 chamada de reload-plugins, 1 evento, 1 aviso.",
+        "Mesma versão: nenhuma chamada. Segunda vez na mesma versão: nenhuma chamada (store).",
+        "Task em voo ou pouso pendente: adia até ficar livre; nunca no meio do pouso.",
+        "command.run lança: aviso com o comando ao dono, sem nova tentativa nessa versão.",
+        "Medição do spike copiada em docs/aprendizados/gm32-spike-reload.md; CHANGELOG [2.8.1] diz o que muda e o limite."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t46.json"
     }
   ]
 }
