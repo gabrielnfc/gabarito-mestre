@@ -1133,7 +1133,7 @@ test('formas-gm31-recusa: por tipo, campo ausente, campo extra e valor fora do l
 });
 
 test('formas-gm31-listas: categorias, item, apelido e tipo da Sombra', () => {
-  assert.deepEqual([...CATEGORIAS], ['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou']);
+  assert.deepEqual([...CATEGORIAS], ['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou', 'dona_ilegivel']);
   assert.equal(Object.isFrozen(CATEGORIAS), true);
   for (const c of CATEGORIAS) ok('duvida.aberta', { texto: 't', categoria: c, opcoes: OPCOES, task: 'T3' });
   for (const i of ['s1:1', 'emendas:12', 'a.b_c-D:999999999999999', 'x'.repeat(128) + ':1']) assert.ok(ITEM_RE.test(i), i);

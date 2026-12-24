@@ -73,8 +73,8 @@ const ESTADOS_PR: readonly string[] = ['aberto', 'mergeado', 'fechado'];
 export const VIAS_PR: readonly string[] = ['head', 'titulo'];
 /** GM-18 (DS1): o `via` de `entrega.encerrada` acrescenta `dono` (comando humano); `fato.medido pr` segue só com `VIAS_PR`. */
 export const VIAS_ENCERRAMENTO: readonly string[] = [...VIAS_PR, 'dono'];
-/** GM-31 T1 (REQ-FIL-1, D4): as categorias de uma dúvida; `tecnica` vai à Sombra, o resto ao dono; as 2 últimas só o sistema as grava (teto esgotado, comando que falhou 2 vezes). */
-export const CATEGORIAS: readonly string[] = Object.freeze(['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou']);
+/** GM-31 T1 (REQ-FIL-1, D4): as categorias de uma dúvida; `tecnica` vai à Sombra, o resto ao dono; as 3 últimas só o sistema as grava (teto esgotado, comando que falhou 2 vezes, dona sem processo legível: GM-33 T22, D4). */
+export const CATEGORIAS: readonly string[] = Object.freeze(['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou', 'dona_ilegivel']);
 /** GM-31 T1: id de item da fila, `<sessao>:<seq>` (a dúvida é a do evento; a emenda é `emendas:<seq>`). */
 export const ITEM_RE: RegExp = /^[A-Za-z0-9._-]{1,128}:[1-9]\d{0,14}$/;
 /** GM-31 T1 (REQ-SES-1): apelido da vaga, vira nome de arquivo na pasta de estado: nunca caminho. */

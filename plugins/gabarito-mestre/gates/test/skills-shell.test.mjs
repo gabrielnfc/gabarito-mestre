@@ -791,7 +791,7 @@ test('skill-duvida-com-categoria: os 2 comandos de `anotar --tipo duvida` da ski
   assert.match(completos[0], /^anotar --tipo duvida --categoria regra_negocio --texto /);
   // o `item_do_dono` é do dono: a categoria é uma das que o CLI manda ao dono (não `tecnica`) e a lista existe no CLI
   const cli = readFileSync(join(PLUGIN, 'gates/src/formas.ts'), 'utf8');
-  assert.match(cli, /CATEGORIAS: readonly string\[\] = Object\.freeze\(\['tecnica', 'regra_negocio',/);
+  assert.match(cli, /CATEGORIAS: readonly string\[\] = Object\.freeze\(\['tecnica', 'regra_negocio',.*'comando_falhou', 'dona_ilegivel'\]\);/);
   // a regra genérica de `anotar` diz que a dúvida leva categoria, e que `tecnica` leva `--task`
   const geral = linhaDe(t, 'Sem plano e sem pedir licença');
   assert.ok(geral !== undefined);

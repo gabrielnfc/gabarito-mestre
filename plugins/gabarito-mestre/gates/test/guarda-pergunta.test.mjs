@@ -42,7 +42,10 @@ const grava = (repo, sessao, agente, tipo, dados, ts) => {
   const r = append(dirDe(repo), sessao, { ts, autor: 't@exemplo.com', sessao, agente, tipo, dados });
   assert.equal(r.ok, true, JSON.stringify(r));
 };
-const msgDoDono = (repo, ts) => grava(repo, 'dono', 'dono', 'dono.mensagem', { sha256: 'a'.repeat(64), chars: 5 }, ts);
+/** A marca do dono como o hook `prompt-dono.sh` a grava: na sessão de origem. `msgDoMod` é a do mod (sessão `dono`): não diz de que conversa veio. */
+const msgDoDono = (repo, ts, sessao = 's1') => grava(repo, sessao, 'dono', 'dono.mensagem', { sha256: 'a'.repeat(64), chars: 5 }, ts);
+const msgDoMod = (repo, ts) => grava(repo, 'dono', 'dono', 'dono.mensagem', { sha256: 'a'.repeat(64), chars: 5 }, ts);
+const custoDoTurno = (repo, sessao, ts, agente = 'orquestrador') => grava(repo, sessao, agente, 'custo.medicao', { input: 1, output: 1, cache_leitura: 0, cache_criacao: 0, modelo: 'm' }, ts);
 const turnoDoLoop = (repo, sessao, ts, tipo = 'task.iniciada') => grava(repo, sessao, 'orquestrador', tipo, tipo === 'task.reaberta' ? { task: 'T1', origem: 'retomada' } : { task: 'T1' }, ts);
 const sombraCli = (cwd, args) => {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8' });
@@ -106,8 +109,8 @@ describe('pergunta ao dono com motivo (REQ-REG-5)', () => {
       const r = pergunta(repo, [cat]);
       assert.equal(r.status, 0);
       assert.equal(r.decisao, undefined, r.stdout);
-      // `dona_ilegivel` ainda não está em CATEGORIAS (formas.ts, fora do escopo da T22): passa, e o diário recusa a forma ⇒ nada gravado
-      assert.deepEqual(gravadas(repo).map((e) => e.dados), cat === 'dona_ilegivel' ? [] : [{ categoria: cat, sessao: 's1' }]);
+      assert.deepEqual(gravadas(repo).map((e) => e.dados), [{ categoria: cat, sessao: 's1' }]);
+      assert.ok(!eventosDe(repo).some((f) => f.texto.includes('diario.recusa')), 'a forma do evento aceita a categoria (nada recusado)');
     });
   }
 
@@ -176,7 +179,7 @@ describe('pergunta ao dono com motivo (REQ-REG-5)', () => {
   });
 
   test('conversa-do-dono-passa: cada tipo de turno do loop desta sessão fecha a conversa; o de outra sessão não', () => {
-    for (const tipo of ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'loop.parar', 'sessao.pouso', 'sessao.retomada']) {
+    for (const tipo of ['task.iniciada', 'task.concluida', 'review.veredito', 'task.integrada', 'task.reaberta', 'ci.resultado', 'sessao.pouso', 'sessao.retomada']) {
       const repo = novo();
       msgDoDono(repo, '2026-12-24T10:00:00.000Z');
       try { turnoDoLoop(repo, 's1', '2026-12-24T10:01:00.000Z', tipo); } catch { /* forma do tipo: tentada abaixo */ }
@@ -187,6 +190,40 @@ describe('pergunta ao dono com motivo (REQ-REG-5)', () => {
     msgDoDono(repo, '2026-12-24T10:00:00.000Z');
     turnoDoLoop(repo, 'outra', '2026-12-24T10:01:00.000Z');
     assert.equal(pergunta(repo, ['Qual?']).decisao, undefined, 'turno de outra sessão não fecha esta conversa');
+  });
+
+  test('conversa-do-dono-passa: a janela é da sessão: marca do dono de outra sessão, ou a do mod (sessão `dono`), não abre (T22i, MAJOR 1 sonda-2)', () => {
+    const repo = novo();
+    turnoDoLoop(repo, 'sA', '2026-12-24T09:00:00.000Z');
+    msgDoDono(repo, '2026-12-24T10:00:00.000Z', 'sB');
+    assert.equal(pergunta(repo, ['Qual?'], { session_id: 'sA' }).decisao, 'deny', 'o dono falou na sB; a sA pergunta');
+    assert.equal(pergunta(repo, ['Qual?'], { session_id: 'sB' }).decisao, undefined, 'a sB é a conversa dele');
+    const repo2 = novo();
+    msgDoMod(repo2, '2026-12-24T10:00:00.000Z');
+    assert.equal(pergunta(repo2, ['Qual?']).decisao, 'deny', 'dono.mensagem do mod não tem sessão de origem');
+    assert.equal(pergunta(repo2, ['Qual?'], { session_id: 'dono' }).decisao, 'deny', 'uma sessão chamada `dono` não herda a marca do mod');
+  });
+
+  test('conversa-do-dono-passa: trabalho do loop da sessão fecha o turno, inclusive decisao.sombra; registro que não é trabalho não (T22j, MAJOR 1 sonda-1)', () => {
+    const repo = novo();
+    msgDoDono(repo, '2026-12-24T10:00:00.000Z');
+    const h = 'b'.repeat(64);
+    grava(repo, 's1', 'orquestrador', 'decisao.sombra', { pergunta_hash: h, req: 'REQ-A-1', resposta: 'r', arquivo: `sombra/${h}.md`, pergunta_enviesada: false, fontes: ['docs/spec.md:3'] }, '2026-12-24T10:05:00.000Z');
+    assert.equal(pergunta(repo, ['Qual?']).decisao, 'deny');
+    const repo2 = novo();
+    msgDoDono(repo2, '2026-12-24T10:00:00.000Z');
+    custoDoTurno(repo2, 's1', '2026-12-24T10:01:00.000Z', 'subagent:ag1');
+    assert.equal(pergunta(repo2, ['Qual?']).decisao, undefined, 'custo de subagent não é fim do turno do dono');
+  });
+
+  test('conversa-do-dono-passa: o fim do turno (custo.medicao do orquestrador) fecha a janela; turno do mod ou do relógio depois não conta (T22k)', () => {
+    const repo = novo();
+    msgDoDono(repo, '2026-12-24T10:00:00.000Z');
+    assert.equal(pergunta(repo, ['Qual?']).decisao, undefined, 'no turno do dono');
+    custoDoTurno(repo, 's1', '2026-12-24T10:01:00.000Z');
+    assert.equal(pergunta(repo, ['Qual?']).decisao, 'deny', 'o turno do dono acabou; este é de outro');
+    msgDoDono(repo, '2026-12-24T10:02:00.000Z');
+    assert.equal(pergunta(repo, ['Qual?']).decisao, undefined, 'novo prompt do dono');
   });
 
   test('conversa-do-dono-passa: sem mensagem do dono nada passa sem motivo (turno ou não)', () => {
