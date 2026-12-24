@@ -1,0 +1,170 @@
+[
+  {
+    "nome": "T23a_mensagem_corta_o_achado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "`${a.nivel} ${a.texto} (${a.arquivo})`).join(' ; ')",
+    "para": "`${a.nivel} ${a.texto.slice(0, 40)} (${a.arquivo})`).join(' ; ')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-nao-corta-major test/loop-recibo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23a2_texto_corta_o_achado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "linhas.push(`- ${a.nivel} ${a.texto} (${a.arquivo})`)",
+    "para": "linhas.push(`- ${a.nivel} ${a.texto.slice(0, 40)} (${a.arquivo})`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-nao-corta-major test/loop-recibo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23b_aviso_calado_no_concluir",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "...(r.aviso.length > 0 ? { aviso: r.aviso } : {})",
+    "para": "...({})",
+    "teste": "node --experimental-strip-types --test --test-name-pattern concluir-acusa-sem-relatorio test/loop-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23b2_revisor_sem_sha_nao_e_acusado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "if (papel === 'revisor' && (typeof objeto?.sha !== 'string' || objeto.sha === ''))",
+    "para": "if (false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern veredito-acusa-sem-sha test/loop-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23b3_sha_de_outro_commit_nao_e_acusado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "else if (typeof shaEsperado === 'string' && typeof objeto?.sha === 'string' && objeto.sha !== shaEsperado)",
+    "para": "else if (false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern veredito-acusa-sem-sha test/loop-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23c_recibo_liberado_a_todo_papel",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "papel !== 'outro' && reciboDaPropriaWorktree",
+    "para": "true && reciboDaPropriaWorktree",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-de-outra-worktree-negado test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23d_mensagem_liberada_a_subagent",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (args.length !== 2 || args[0] !== '--de') return false;",
+    "para": "if (args[0] !== '--de' || args.length < 2) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern papel-grava-e-valida-pela-guarda test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23e_concluir_nao_copia",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "if (textoValido) copiados.push(",
+    "para": "if (false) copiados.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern concluir-copia-o-relatorio test/loop-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23f_recibo_segue_link_para_fora_da_worktree",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": " && dentro(realDoMaisFundo(alvo));",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-de-outra-worktree-negado test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23g_recibo_de_qualquer_worktree",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const base = `${wts}/${tarefa}`;",
+    "para": "const base = wts;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-de-outra-worktree-negado test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23h_entrega_sempre_r1",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "(eventos) => eventos.filter((e) => e.tipo === 'task.concluida' && e.dados?.task === task).length",
+    "para": "() => 1",
+    "teste": "node --experimental-strip-types --test --test-name-pattern concluir-numera-a-entrega test/loop-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23i_rodada_do_veredito_sempre_r1",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "caminhoWt(c, task), 'revisor', () => forma.rodada,",
+    "para": "caminhoWt(c, task), 'revisor', () => 1,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern veredito-reprovado-conta-do-veredito test/loop-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23j_teto_do_texto_solto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "medido > RECIBO_TETO",
+    "para": "medido > 100000",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-teto-do-texto test/loop-recibo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23k_teto_da_mensagem_solto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "TETO_MENSAGEM - contar(fixo)",
+    "para": "TETO_MENSAGEM + 600 - contar(fixo)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern mensagem-ate-400 test/loop-recibo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23l_relatorio_que_e_link_e_copiado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "if (!st.isFile()) return { erro: 'não é arquivo comum (link, pasta ou outro tipo)' };",
+    "para": "if (st.isDirectory()) return { erro: 'não é arquivo comum (link, pasta ou outro tipo)' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern concluir-aviso-por-causa test/loop-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23m_recibo_invalido_passa_no_cli",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "if (invalido !== null) throw new Falha('recibo_invalido', `${invalido}; nada foi gravado`);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-uma-acao-por-linha test/loop-recibo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23n_recibo_grava_arquivo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "return { texto, caracteres: contar(texto), bloqueia: obj.bloqueia.length };",
+    "para": "writeFileSync(`${resolve(deps.cwd, flags.de)}.copia`, texto); return { texto, caracteres: contar(texto), bloqueia: obj.bloqueia.length };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-de-nao-grava test/loop-recibo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23o_aviso_sessao_fora_de_TIPOS_EVENTO",
+    "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+    "de": "'recibo.gravado', 'aviso.sessao', 'sessao.limpa',",
+    "para": "'recibo.gravado', 'sessao.limpa',",
+    "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm32-aceita test/formas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23p_texto_do_achado_sem_limite",
+    "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+    "de": "textoLinhaNovo(a, 'texto', 300)",
+    "para": "textoLinhaNovo(a, 'texto', 100000)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-achado-limites test/formas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23q_arquivo_do_achado_sem_limite",
+    "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+    "de": "textoLinhaNovo(a, 'arquivo', 200)",
+    "para": "textoLinhaNovo(a, 'arquivo', 100000)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-achado-limites test/formas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T23r_recibo_sem_sha_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+    "de": "campo(recibo, 'sha') === undefined ? obrigatorio('sha') : opcionalSha(recibo)",
+    "para": "opcionalSha(recibo)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-revisor-sem-sha-decisao test/formas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
