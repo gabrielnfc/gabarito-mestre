@@ -1018,7 +1018,6 @@ export function negaLista(comando        , papel       , cwd               , anc
   const ultima = cita.lastIndexOf(true);
   for (let i = 0; i < segs.length; i++) {
     if (segs[i].atribuicao ? i <= ultima : !nomeOk(segs[i])) return MSG_PAPEL;
-    if (FILTROS.has(segs[i].nome) && !filtroOk(segs[i])) return MSG_PAPEL; // `sort -o` e afins, em qualquer posição do comando que cita
   }
   const cwds = cwdsDe(segs, cwd);
   const ok = (i        )          => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i) || (cita[i] && papelPermite(segs[i], papel, cwds[i], ancora));
@@ -1035,6 +1034,8 @@ export function negaLista(comando        , papel       , cwd               , anc
   for (const p of pipelines) {
     const citando = p.filter((i) => cita[i]);
     if (citando.length === 0) continue;
+    // `sort -o`, `uniq IN OUT` e afins no pipeline que cita (com papel o resto do pipeline só pedia o nome em A ou B): a lista fechada do filtro vale em qualquer posição dele
+    if (p.some((i) => FILTROS.has(segs[i].nome) && !filtroOk(segs[i]))) return MSG_PAPEL;
     if (!citando.every(ok)) return MSG_PAPEL;
     if (citando.some((i) => ehLeitura(segs[i])) && !p.every(ok)) return MSG_PAPEL;
     // a regra b exige a lista de LEITURA em todos os segmentos (`cd <literal>` é neutro), nunca o papel: o redirecionamento pode sobrescrever o script que o papel libera
