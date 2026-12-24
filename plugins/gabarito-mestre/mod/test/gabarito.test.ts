@@ -33,6 +33,10 @@ type Opc = {
   instantaneo?: string | 'falha'
   appendFalha?: string[]
   clearFalha?: boolean
+  /** GM-32 T46: as versões que a ponte de versões devolve (carregada na sessão × instalada); ausente ou 'falha' ⇒ a ponte não responde */
+  versoes?: { carregada: unknown; instalada: unknown } | 'falha'
+  /** GM-32 T46: `command.run reload-plugins` lança */
+  reloadFalha?: boolean
   submitFalha?: boolean
   submitPendente?: boolean
   storeInicial?: Record<string, unknown>
@@ -189,6 +193,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     // painel (T10)
     painel: { ...(o.painel ?? {}) } as PainelOpc, painelStdins: [] as any[], painelArgv: [] as string[][], painelInit: [] as any[], painelFlight: 0, painelLibera: [] as (() => void)[],
     surfaces: (o.surfaces ?? []) as string[], opens: [] as any[], panes: (o.panes ?? []) as any, openResult: (o.openResult ?? { isPlaced: true }) as any, notifies: [] as string[], fills: [] as any[], statuses: [] as (string | undefined)[],
+    reloads: 0, versoesLidas: 0,
     origens: [] as any[], subStarts: [] as any[], logs: [] as string[], closes: [] as any[], registros: [] as any[], sessaoId: o.sessaoId ?? 'sess-1', ordem: [] as string[], notifyModo: (o.notify ?? 'ok') as string, rateLimits: (o.rateLimits === undefined ? [] : o.rateLimits) as any, fillIsFilled: o.fillIsFilled !== false,
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
@@ -310,6 +315,11 @@ function mundo($: any, on: any, o: Opc = {}) {
         if (o.origin === 'falha') return { deny: 'node não iniciou' }
         return cru0(`${JSON.stringify({ ok: true, origin: o.origin ?? { fonte: 'nenhuma', cfg: null } })}\n`)
       }
+      if (String(argv[2]).startsWith('/*gabarito:versao*/')) {
+        est.versoesLidas += 1
+        if (o.versoes === undefined || o.versoes === 'falha') return { deny: 'node não iniciou' }
+        return cru0(`${JSON.stringify({ ok: true, ...o.versoes })}\n`)
+      }
       if (String(argv[2]).startsWith('/*gabarito:base*/')) { est.bases.push(q); return cru0('') }
       if (String(argv[2]).startsWith('/*gabarito:lerbase*/')) {
         est.basesLidas += 1
@@ -416,6 +426,11 @@ function mundo($: any, on: any, o: Opc = {}) {
     return { deny: `process.run inesperado: ${argv.join(' ')}` }
   })
   on('command.run', (_: any, e: any) => {
+    if (e.command === 'reload-plugins') { // GM-32 T46: medido no spike (resultado.md): não lança e devolve o resumo
+      log.push('reload'); est.reloads += 1
+      if (o.reloadFalha) throw new Error('reload-plugins is not available in this mode')
+      return { text: 'Reloaded: 1 plugin · 2 skills · 7 agents · 0 hooks' }
+    }
     if (e.command !== 'clear') return { text: '' }
     log.push('clear'); est.clears += 1
     o.aoClear?.()
@@ -7364,3 +7379,127 @@ for (const [nome, eventos, agentes, sessaoId] of CASOS_DO_DIARIO) {
     expect(parou(m)).toHaveLength(0)
   })
 }
+
+
+// ---- GM-32 T46 (REQ-POU-1, emenda 8): o mod recarrega o plugin depois de um update ----
+const V_NOVA = { carregada: '2.8.0', instalada: '2.8.1' }
+const EM_VOO46 = [EV(1, 'task.iniciada', { task: 'a', papel: 'implementador' })]
+const notas46 = (m: ReturnType<typeof mundo>) => m.grav.filter((g) => g.tipo === 'nota')
+const livre46 = async ($: any, on: any, o: Opc = {}) => { const m = mundo($, on, { percent: 10, versoes: V_NOVA, ...o }); await m.inicio(); return m }
+
+test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 evento no diário, 1 aviso', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(notas46(m)).toHaveLength(1)
+  expect(notas46(m)[0].agente).toBe('orquestrador')
+  expect(notas46(m)[0].dados.texto).toContain('2.8.0')
+  expect(notas46(m)[0].dados.texto).toContain('2.8.1')
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+  expect(m.log.indexOf('store.set:recarga:2.8.1:feito')).toBeGreaterThan(-1)
+  expect(m.log.indexOf('store.set:recarga:2.8.1:feito')).toBeLessThan(m.log.indexOf('reload')) // a marca antes do comando: lançar nunca repete
+})
+
+test('recarga-mesma-versao: versão igual não chama reload nem grava', async ($, on) => {
+  const m = await livre46($, on, { versoes: { carregada: '2.8.1', instalada: '2.8.1' } })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+  expect(notas46(m)).toHaveLength(0)
+})
+
+test('recarga-uma-vez-por-versao: o 2º turno na mesma versão não repete (marca no store)', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(notas46(m)).toHaveLength(1)
+})
+
+test('recarga-marca-no-store: módulo recarregado (marca já no store) não repete', async ($, on) => {
+  const m = await livre46($, on, { storeInicial: { 'recarga:2.8.1': { estado: 'feito' } } })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+test('recarga-outra-versao: a marca é por versão instalada; outra versão recarrega de novo', async ($, on) => {
+  const n = await livre46($, on, { storeInicial: { 'recarga:2.8.1': { estado: 'feito' } }, versoes: { carregada: '2.8.0', instalada: '2.8.2' } })
+  await n.turno(); await n.clock.settle()
+  expect(n.est.reloads).toBe(1)
+})
+
+test('recarga-adia-task-em-voo: com task em voo adia; livre, recarrega', async ($, on) => {
+  const m = await livre46($, on, { eventos: EM_VOO46 })
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+  expect(m.log).not.toContain('store.set:recarga:2.8.1:feito') // adiada não gasta a marca
+  m.add('orquestrador', 'task.concluida', { task: 'a', sha: 'x' })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-adia-diario-ilegivel: sem poder ler o diário o mod não presume livre', async ($, on) => {
+  const m = await livre46($, on, { lerFalha: true })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+test('recarga-adia-pouso-em-andamento: pouso gravado no store (pousando) adia; nunca no meio do pouso', async ($, on) => {
+  const m = await livre46($, on)
+  m.store.set(`pouso:${DIR}`, { estado: 'pousando', desde: 1 }) // depois do início: o `session.start` limpa a marca de uma sessão que morreu no pouso (GM-31 T10)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+test('recarga-adia-pouso-pendente: pouso-pendente.json na raiz adia', async ($, on) => {
+  const m = await livre46($, on, { arquivos: [`${RAIZ}/.harness/pouso-pendente.json`] })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})
+
+test('recarga-fora-de-p: sessão não interativa (-p) nunca recarrega', async ($, on) => {
+  const m = await livre46($, on, { interativo: false })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+  expect(m.est.versoesLidas).toBe(0)
+})
+
+test('recarga-falha-avisa-sem-repetir: command.run lança ⇒ aviso com /reload-plugins, sem evento e sem nova tentativa nessa versão', async ($, on) => {
+  const m = await livre46($, on, { reloadFalha: true })
+  await m.turno(); await m.clock.settle()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(notas46(m)).toHaveLength(0)
+  const avisos = m.toasts.filter((t) => t.includes('/reload-plugins'))
+  expect(avisos).toHaveLength(1)
+  expect(avisos[0]).toContain('2.8.1')
+})
+
+const ILEGIVEIS46: [string, any][] = [
+  ['ponte sem resposta', 'falha'], ['instalada nula', { carregada: '2.8.0', instalada: null }], ['instalada vazia', { carregada: '2.8.0', instalada: '' }],
+  ['carregada número', { carregada: 7, instalada: '2.8.1' }], ['instalada com shell', { carregada: '2.8.0', instalada: '2.8.1; rm' }], ['carregada nula', { carregada: null, instalada: '2.8.1' }],
+]
+for (const [nome, versoes] of ILEGIVEIS46) {
+  test(`recarga-versao-ilegivel: ${nome} nunca recarrega`, async ($, on) => {
+    const m = await livre46($, on, { versoes })
+    await m.turno(); await m.clock.settle()
+    expect(m.est.reloads).toBe(0)
+    expect(m.est.versoesLidas).toBeGreaterThanOrEqual(0)
+  })
+}
+
+test('recarga-sem-loop: sem entrega o reload roda e o evento não existe (só o aviso)', async ($, on) => {
+  const m = await livre46($, on, { plano: false })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(notas46(m)).toHaveLength(0)
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+})
+
+test('recarga-so-fim-normal: Esc e erro de API não recarregam', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno({ isAborted: true }); await m.clock.settle()
+  await m.turno({ reason: 'error' }); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+})

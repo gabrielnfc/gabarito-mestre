@@ -1,0 +1,114 @@
+[
+ {
+  "nome": "T46a_versao_igual_dispara",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": " || o.carregada === o.instalada) return null;",
+  "para": ") return null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46b_sem_marca_no_store_repete",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if ((await $.store.get(chave)) !== undefined) return;\n",
+  "para": "    \n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46c_dispara_com_task_em_voo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    return voo.ok && voo.tasks.length === 0;",
+  "para": "    return true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46d_dispara_com_pouso_em_andamento",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if ((await $.store.get(chaveDe(c.dir))) !== undefined) return false; // pouso em andamento\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46e_dispara_com_pouso_pendente_json",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if ((await $.fs.exists(`${c.raiz}/.harness/pouso-pendente.json`)) !== false) return false; // pouso pedido ao orquestrador e ainda não feito\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46f_falha_repete",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  } catch {\n    await avisar($, `gabarito: o plugin foi atualizado (",
+  "para": "  } catch {\n    await $.store.delete(chave);\n    await avisar($, `gabarito: o plugin foi atualizado (",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46g_dispara_em_print",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (!interativo) return;\n  const v = await versaoNova($);",
+  "para": "  const v = await versaoNova($);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46h_marca_sem_a_versao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const chave = `recarga:${v.instalada}`;",
+  "para": "const chave = 'recarga';",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46i_dispara_em_esc_ou_erro",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "para": "if (dono && !agendado) await recarregarPlugin($);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46j_versao_instalada_sem_forma",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "!VERSAO_RE.test(o.carregada) || !VERSAO_RE.test(o.instalada)",
+  "para": "!VERSAO_RE.test(o.carregada)",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46k_diario_ilegivel_libera",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (l.ok !== true || !Array.isArray(l.eventos) || p.ok !== true) return false;",
+  "para": "    if (l.ok !== true || !Array.isArray(l.eventos) || p.ok !== true) return true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46l_falha_sem_aviso_do_comando",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "Digite /reload-plugins.`",
+  "para": "Reinicie a sessão.`",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46m_sem_evento_no_diario",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota'",
+  "para": "  if (false) await gravar($, c, { agente: 'orquestrador', tipo: 'nota'",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46n_sem_aviso_ao_dono",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  await avisar($, `gabarito: plugin recarregado (",
+  "para": "  if (false) await avisar($, `gabarito: plugin recarregado (",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

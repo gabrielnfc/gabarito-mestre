@@ -18,6 +18,7 @@ Confiar, o resto (GM-32): a pausa e a espera pelo CLI, o `mutar` e o `mutacoes`,
 - **Pouso** (backlog 394): o subagente `waiting` que já entregou não segura mais o `/clear` automático (vale `taskStatus: completed`, ou o hand-back depois do último `running`), e a conta de tentativas só zera com a limpeza confirmada pela base abaixo de `x` (evento novo `sessao.limpa`).
 - **Fila**: a consulta que já tem decisão do mesmo hash não conta como pergunta aberta; `abrir` e `fechar` refeitos resolvem a operação que falhou; emenda que cria o REQ pergunta à Sombra por `--task`, não por `--req`.
 - **Skill `gabarito-loop`**: ensina a declarar e encerrar a espera (com `--ref` e `--ate`) e a pausar e retomar pelo CLI.
+- **Recarga do plugin pelo mod** (REQ-POU-1): depois de um `claude plugin update`, o mod roda `reload-plugins` sozinho, uma vez por versão, quando a sessão está interativa, sem task em voo e sem pouso pendente (falha ⇒ aviso com `/reload-plugins`, sem repetir). Skills, agentes e hooks passam à versão nova sem o dono digitar o comando; o código do próprio mod só muda numa sessão nova (medido, `docs/aprendizados/gm32-spike-reload.md`).
 - Eventos novos, ignorados com aviso pela 2.8.0: `pergunta.dono`, `recibo.gravado`, `aviso.sessao` e `sessao.limpa`.
 
 ### Para quem já usa

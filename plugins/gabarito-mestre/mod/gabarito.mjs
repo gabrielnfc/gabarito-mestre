@@ -1190,6 +1190,79 @@ async function negaPorPendencia($, c) {
   return barram.length > 0 ? textoPendencia(barram) : null;
 }
 
+// ─────────────────────────────────────────────────────────────── GM-32 T46 (REQ-POU-1, emenda 8): recarregar o plugin depois de um update
+// Depois de `claude plugin update` a sessão segue com o plugin ANTIGO até o dono digitar /reload-plugins. Medido (docs/aprendizados/gm32-spike-reload.md): `$.command.run({ command: 'reload-plugins' })` não lança,
+// recarrega skills, agents e hooks, e o mod segue vivo (estado do módulo mantido, store persiste). Limite medido: o código do PRÓPRIO mod não recarrega por ele (módulo "unchanged").
+// A versão carregada é a do `plugin.json` na raiz que a sessão carregou (`$.plugin.root`); a instalada, a do `installed_plugins.json` do Claude (a mesma pasta de cache da raiz carregada). Fora do cache (`--plugin-dir`) não há o que comparar.
+const VERSAO_RE = /^[0-9A-Za-z.+-]{1,40}$/;
+const SCRIPT_VERSOES = `/*gabarito:versao*/
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const { raiz } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const ler = (d) => { try { const v = JSON.parse(fs.readFileSync(path.join(d, '.claude-plugin', 'plugin.json'), 'utf8')).version; return typeof v === 'string' ? v : null; } catch { return null; } };
+let instalada = null;
+try {
+  const reg = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8')).plugins ?? {};
+  for (const [k, lista] of Object.entries(reg)) {
+    if (!k.startsWith('gabarito-mestre@') || !Array.isArray(lista)) continue;
+    for (const e of lista) {
+      if (typeof e?.installPath !== 'string' || path.dirname(e.installPath) !== path.dirname(raiz)) continue;
+      instalada = ler(e.installPath) ?? (typeof e.version === 'string' ? e.version : null);
+    }
+  }
+} catch {}
+process.stdout.write(JSON.stringify({ carregada: ler(raiz), instalada }) + '\\n');`;
+
+/** `{ carregada, instalada }` quando as duas versões são legíveis e DIFERENTES; senão `null` (ponte muda, versão fora da forma ou iguais: nunca recarrega). */
+async function versaoNova($) {
+  try {
+    const r = await $.process.run(['node', '-e', SCRIPT_VERSOES], { stdin: JSON.stringify({ raiz: $.plugin.root }), timeoutMs: 3000 });
+    if (r.exitCode !== 0) return null;
+    const o = JSON.parse(r.stdout);
+    if (typeof o?.carregada !== 'string' || typeof o?.instalada !== 'string') return null;
+    if (!VERSAO_RE.test(o.carregada) || !VERSAO_RE.test(o.instalada) || o.carregada === o.instalada) return null;
+    return { carregada: o.carregada, instalada: o.instalada };
+  } catch { return null; }
+}
+
+/** Livre para recarregar: nada em voo e nenhum pouso pendente. Sem entrega (sem loop) não há o que prender; dúvida de leitura (diário, plano, store, fs) ADIA. */
+async function livreParaRecarregar($, c) {
+  if (c === null) return true;
+  try {
+    if ((await $.store.get(chaveDe(c.dir))) !== undefined) return false; // pouso em andamento
+    if ((await $.fs.exists(`${c.raiz}/.harness/pouso-pendente.json`)) !== false) return false; // pouso pedido ao orquestrador e ainda não feito
+    const l = await ponte($, { op: 'ler', dir: c.dir, cwd: c.cwd });
+    const p = await ponte($, { op: 'plano', dir: c.dir, raiz: c.raiz, cwd: c.cwd });
+    if (l.ok !== true || !Array.isArray(l.eventos) || p.ok !== true) return false;
+    const voo = tasksEmVoo(p.plano, l.eventos);
+    return voo.ok && voo.tasks.length === 0;
+  } catch { return false; }
+}
+
+/** No fim normal de turno: versão instalada ≠ carregada, livre, interativo ⇒ UM `reload-plugins` por versão instalada (marca no store, gravada ANTES: lançar nunca repete). */
+async function recarregarPlugin($) {
+  if (!interativo) return;
+  const v = await versaoNova($);
+  if (v === null) return;
+  const chave = `recarga:${v.instalada}`;
+  let c = null;
+  try {
+    if ((await $.store.get(chave)) !== undefined) return;
+    c = (await loopAtivo($)).c;
+    if (!(await livreParaRecarregar($, c))) return;
+    await $.store.set(chave, { estado: 'feito', de: v.carregada, desde: await $.clock.now() });
+    const lido = await $.store.get(chave);
+    if (lido === null || typeof lido !== 'object' || lido.estado !== 'feito') return; // marca que não gravou: sem ela o reload repetiria
+  } catch { return; }
+  try {
+    await $.command.run({ command: 'reload-plugins' });
+  } catch {
+    await avisar($, `gabarito: o plugin foi atualizado (${v.carregada} → ${v.instalada}) e a sessão não o recarregou sozinha. Digite /reload-plugins.`);
+    return;
+  }
+  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'assunto', texto: `plugin recarregado ${v.carregada} → ${v.instalada} (reload-plugins pelo mod)` } });
+  await avisar($, `gabarito: plugin recarregado (${v.carregada} → ${v.instalada}). O código do próprio mod só muda numa sessão nova.`);
+}
+
 export const register = (on) => {
   registrarPainel(on);
   registrarChat(on);
@@ -1256,6 +1329,8 @@ export const register = (on) => {
         } finally {
           if (dono && !agendado) ocupado = false;
         }
+        // GM-32 T46: depois do pouso e da decisão do turno, com o fim NORMAL e sem pouso agendado, o plugin atualizado é recarregado (uma vez por versão)
+        if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);
       }
     } catch { /* falha do mod não derruba o turno */ }
     return r;
