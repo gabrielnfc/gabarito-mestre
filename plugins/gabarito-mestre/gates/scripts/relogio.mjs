@@ -34,6 +34,7 @@ import { ARQUIVO_RELOGIO, PARADO_MS, relogioParado } from './cartao-sessao.mjs';
 export const INTERVALO_MS = 60_000;
 export const JANELA_AVISO_MS = 5 * 60_000;
 export const SEM_PROGRESSO_MAX = 3;
+export const REPETE_ESCALAR_MS = 15 * 60_000;
 const ARQUIVO_ESTADO = ARQUIVO_RELOGIO;
 const CHAVES_MAX = 200;
 const ACOES_CALADAS = new Set(['esperar', 'concluir']);
@@ -110,10 +111,16 @@ export function decidirVolta(f, estadoAnterior) {
         const k = `${l.conta}|${s.sessionId ?? s.id ?? s.pid}`;
         const a = ant.avisos[k];
         if (a !== undefined && a.chave === chaveDasAcoes) {
+          // o item da fila não abriu (a sessão segue ociosa com a mesma ação): o pedido se repete a cada REPETE_ESCALAR_MS, nunca a cada volta
+          if (a.escalado && agoraMs - a.ultimoMs >= REPETE_ESCALAR_MS) {
+            escalar.push({ conta: l.conta, sessionId: s.sessionId ?? s.id ?? null, pid: s.pid, avisos: a.n, linhas: prontas.map((c) => c.linha) });
+            avisosNovos[k] = { ...a, ultimoMs: agoraMs };
+            continue;
+          }
           if (a.escalado || agoraMs - a.ultimoMs < JANELA_AVISO_MS) { avisosNovos[k] = a; continue; }
           if (a.n >= SEM_PROGRESSO_MAX) {
             escalar.push({ conta: l.conta, sessionId: s.sessionId ?? s.id ?? null, pid: s.pid, avisos: a.n, linhas: prontas.map((c) => c.linha) });
-            avisosNovos[k] = { ...a, escalado: true };
+            avisosNovos[k] = { ...a, escalado: true, ultimoMs: agoraMs };
             continue;
           }
           avisos.push({ conta: l.conta, sessionId: s.sessionId ?? s.id ?? null, pid: s.pid, texto });
@@ -207,7 +214,13 @@ export async function lerFatos(raiz, { agoraMs = Date.now(), agentes = [], propr
       let acao = null;
       try {
         const plano = JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8'));
-        acao = proximaAcao(plano, l.eventos, { slots: 1, percent: null, x: 50, pausado: pausa, vivos, tokens: null, tetoTokens: null, podePousar: false });
+        const sinais = { slots: 1, percent: null, x: 50, pausado: pausa, vivos, tokens: null, tetoTokens: null, podePousar: false };
+        acao = proximaAcao(plano, l.eventos, sinais);
+        // a pausa e o agente vivo vêm ANTES da parada no núcleo (`esperar` mascara `ci_vermelho`, `teto_rodadas`...): a parada se lê na mesma função, sem espera, e fura a espera
+        if (pausa || vivos > 0) {
+          const livre = proximaAcao(plano, l.eventos, { ...sinais, pausado: false, vivos: 0 });
+          if (livre?.tipo === 'parar') acao = livre;
+        }
       } catch { acao = null; }
       entregas.push({ id: pbi, acao, parada: paradaAberta(l.eventos) });
     }

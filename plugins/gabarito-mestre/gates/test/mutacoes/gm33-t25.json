@@ -294,5 +294,61 @@
   "para": "donoDaMarca(l.marca, eu) !== 'meu'",
   "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25h_parada_do_nucleo_sumida_sob_pausa_e_agente_vivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (pausa || vivos > 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-calculada test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25h_parada_do_nucleo_sumida_sob_agente_vivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (pausa || vivos > 0) {",
+  "para": "if (pausa) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-calculada test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25h_so_o_ci_vermelho_fura_a_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (livre?.tipo === 'parar') acao = livre;",
+  "para": "if (livre?.tipo === 'parar' && livre.motivo === 'ci_vermelho') acao = livre;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=parada-calculada test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25h_escalar_nao_volta_a_pedir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (a.escalado && agoraMs - a.ultimoMs >= REPETE_ESCALAR_MS) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=escalar-volta-a-pedir test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25h_mod_aviso_sem_envio_some_em_silencio",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (r.ok !== true) semEnvio.push(",
+  "para": "if (false) semEnvio.push(",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25h_mod_escalar_sem_comando_exato",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "loop.mjs anotar --tipo pendencia --texto",
+  "para": "loop.mjs anotar --texto",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25h_mod_sem_trava_de_uma_volta_por_vez",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (relogioEmVolta) return;",
+  "para": "if (false) return;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
  }
 ]

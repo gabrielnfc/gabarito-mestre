@@ -203,12 +203,27 @@ export async function voltaDoRelogio($) {
     relogioAtivo = j.ativo === true;
     if (!relogioAtivo) return;
     if (propria !== null) await publicarSinalLoop($, { session_id: propria });
-    for (const a of Array.isArray(j.avisos) ? j.avisos : []) await enviarAvisoASessao($, a);
-    const linhas = [...(Array.isArray(j.linhas) ? j.linhas : []), ...(Array.isArray(j.escalar) ? j.escalar : []).map((s) => `sessão ${s?.sessionId ?? s?.pid ?? '?'} sem progresso depois de ${s?.avisos ?? SEM_PROGRESSO_DO_RELOGIO} avisos: abra item na fila do orquestrador`)];
+    // aviso que o envio direto não entregou (MA-4 pendente ou falha) nunca some: vai como texto pronto no turno da regente
+    const semEnvio = [];
+    for (const a of Array.isArray(j.avisos) ? j.avisos : []) {
+      const r = await enviarAvisoASessao($, a);
+      if (r.ok !== true) semEnvio.push(`avise a sessão ${seguro(a?.sessionId ?? a?.pid ?? '?')} (conta ${seguro(a?.conta ?? '?')}), ela está ociosa: ${seguro(a?.texto ?? '')}`);
+    }
+    const linhas = [...(Array.isArray(j.linhas) ? j.linhas : []), ...semEnvio, ...(Array.isArray(j.escalar) ? j.escalar : []).map((s) => linhaDoEscalar($, s))];
     if (j.abrir === true || linhas.length > 0) abrirTurno($, textoDoRelogio(linhas));
   } catch { /* o relógio nunca derruba o mod */ } finally { relogioEmVolta = false; }
 }
 const SEM_PROGRESSO_DO_RELOGIO = 3;
+/** Texto de uma linha, sem aspas simples nem quebra (vai dentro de um comando entre aspas simples). */
+const seguro = (x) => String(x).replace(/[\r\n\t']+/g, ' ').slice(0, 200);
+
+/** O escalar com o comando exato do item da fila (`loop.mjs anotar`); se o item não for aberto, o relógio volta a pedir. */
+function linhaDoEscalar($, s) {
+  const quem = String(s?.sessionId ?? s?.pid ?? '?').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64) || '?';
+  const n = Number.isSafeInteger(s?.avisos) ? s.avisos : SEM_PROGRESSO_DO_RELOGIO;
+  const texto = `sessão ${quem} sem progresso depois de ${n} avisos${Array.isArray(s?.linhas) ? `: ${s.linhas.map(seguro).join('; ')}` : ''}`;
+  return `sessão ${quem} sem progresso depois de ${n} avisos: abra o item na fila do orquestrador com: node ${$.plugin.root}/gates/scripts/loop.mjs anotar --tipo pendencia --texto '${texto}' (se o item não abrir, o relógio volta a pedir)`;
+}
 
 /** Liga o relógio uma só vez (idempotente) e agenda a 1ª volta já: o sinal `armado` nasce sem esperar o minuto. */
 export function garantirRelogioDoGabarito($) {

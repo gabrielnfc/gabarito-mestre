@@ -16,7 +16,7 @@ import { MOTIVO_LIGAR_LOOP } from '../dist/depende.js';
 import { estadoDoPainel } from '../scripts/painel.mjs';
 import { gravarSinalLoop, sinalComRelogio, sinalDoLoop } from '../../mod/gabarito.mjs';
 import {
-  INTERVALO_MS, JANELA_AVISO_MS, PARADO_MS, SEM_PROGRESSO_MAX, decidirVolta, envDaConta, lerFatos, relogioParado, sessoesPorConta, testeEmCurso,
+  INTERVALO_MS, JANELA_AVISO_MS, PARADO_MS, REPETE_ESCALAR_MS, SEM_PROGRESSO_MAX, decidirVolta, envDaConta, lerFatos, relogioParado, sessoesPorConta, testeEmCurso,
 } from '../scripts/relogio.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -115,10 +115,6 @@ test('parada-do-nucleo-fura-a-espera (aceite): cada parada do diário e a parada
       assert.equal(decidirVolta(fatos({ ...monta({ id: ENTREGA, acao, parada: { motivo, id: 'loop:9' } }), agoraMs: T0 + 120_000 }), r.estado).abrir, true, `${motivo} sob ${nome}: parada nova`);
     }
   }
-  for (const motivo of ['ci_vermelho', 'teto_rodadas', 'sem_pouso']) {
-    const r = decidirVolta(fatos({ pausa: true, vivos: 1, entregas: [{ id: ENTREGA, acao: { tipo: 'parar', motivo }, parada: null }] }), null);
-    assert.equal(r.abrir, true, `parar do núcleo ${motivo} fura pausa e agente vivo`);
-  }
   // a mesma parada vista no diário e no núcleo é uma só
   const dupla = decidirVolta(fatos({ entregas: [{ id: ENTREGA, acao: { tipo: 'parar', motivo: 'smoke' }, parada: { motivo: 'smoke', id: 'loop:7' } }] }), null);
   assert.equal(dupla.linhas.length, 1);
@@ -157,6 +153,14 @@ test('aviso-1-por-5-min-3-seguidos-depois-fila (aceite): 1 aviso, cala 5 min, re
   assert.deepEqual(escaladas, [15], 'depois dos 3, 1 item para a fila e nada mais');
   assert.equal(rs[15].escalar[0].avisos, 3);
   assert.deepEqual(rs[15].escalar[0].sessionId, 'ociosa');
+});
+
+test('escalar-volta-a-pedir (T25 r1): item da fila que ninguém abriu é pedido de novo a cada 15 min, nunca a cada volta; ação nova recomeça a conta', () => {
+  const f0 = fatos({ sessoes: [leitura('/c/a', [sessao({ sessionId: 'ociosa', pid: 1 })])] });
+  const rs = voltas(50, f0);
+  const escaladas = rs.map((r, i) => (r.escalar.length > 0 ? i : null)).filter((i) => i !== null);
+  assert.deepEqual(escaladas, [15, 30, 45], 'escala, e repete a cada 15 min enquanto a sessão segue ociosa com a mesma ação');
+  assert.equal(REPETE_ESCALAR_MS, 15 * INTERVALO_MS);
 });
 
 test('aviso-recomeca-com-acao-nova: a ação mudou ⇒ a conta de avisos da sessão recomeça', () => {
@@ -313,6 +317,41 @@ test('parada-do-nucleo-fura-a-espera-cli-real (aceite): sob pausa real, cada loo
   ev(m, 'loop.parar', { motivo: 'sem_progresso' }, Date.now() - 6000);
   ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador' }, Date.now() - 3000);
   assert.doesNotMatch(volta(m).linhas.join('\n'), /parada/, 'task depois da parada ⇒ parada fechada');
+});
+
+const VIVO = [{ id: 'ag1', status: 'running' }];
+const ciVermelhos = (m) => { ev(m, 'ci.resultado', { verde: false }, Date.now() - 9000); ev(m, 'ci.resultado', { verde: false }, Date.now() - 8000); };
+function noTeto(m) {
+  let t = Date.now() - 20_000;
+  const e = (tipo, dados) => ev(m, tipo, dados, (t += 500));
+  e('task.iniciada', { task: 'T1', papel: 'implementador' }); e('task.concluida', { task: 'T1', sha: 'a'.repeat(40) });
+  e('task.iniciada', { task: 'T1', papel: 'revisor' }); e('review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 1, blocker: 0, major: 1 });
+  e('task.iniciada', { task: 'T1', papel: 'correcao' }); e('task.concluida', { task: 'T1', sha: 'b'.repeat(40) });
+  e('task.iniciada', { task: 'T1', papel: 'revisor' }); e('review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 2, blocker: 0, major: 1 });
+  // as pendências de aprendizado das 2 reprovações (seq 4 e 8 da sessão `loop`) fechadas: senão o núcleo diz `aprender`, não a parada
+  for (const s of [4, 8]) ev(m, 'aprendizado.nada', { gatilho: { sessao: 'loop', seq: s }, motivo: 'teste' }, (t += 500), 'ap');
+}
+
+test('parada-calculada-pelo-nucleo-fura-pausa-e-agente-vivo-cli-real (T25 r1): ci_vermelho sob pausa real e sob agente vivo, teto_rodadas sob agente vivo, pelo diário, abrem turno; dita uma vez', () => {
+  const casos = [
+    ['ci_vermelho sob pausa', ciVermelhos, 'ci_vermelho', (m) => { pausar(m); return {}; }],
+    ['ci_vermelho sob agente vivo', ciVermelhos, 'ci_vermelho', () => ({ agentes: VIVO })],
+    ['teto_rodadas sob agente vivo', noTeto, 'teto_rodadas', () => ({ agentes: VIVO })],
+    ['teto_rodadas sob pausa', noTeto, 'teto_rodadas', (m) => { pausar(m); return {}; }],
+  ];
+  for (const [nome, prepara, motivo, preso] of casos) {
+    const m = repoComVolta();
+    const stdin = preso(m);
+    prepara(m);
+    const v = volta(m, { stdin });
+    assert.equal(v.abrir, true, nome);
+    assert.match(v.linhas.join('\n'), new RegExp(`parar ${motivo}`), nome);
+    assert.equal(volta(m, { stdin }).abrir, false, `${nome}: dita uma vez`);
+  }
+  // sem parada, a espera segue calando a ação (a parada só fura quando existe)
+  const m = repoComVolta();
+  pausar(m);
+  assert.equal(volta(m).abrir, false);
 });
 
 test('sessoes-por-conta-cli-real (aceite 5): 2 vagas em 2 contas ⇒ `claude agents` roda 2 vezes, cada uma com a sua conta, e a sessão ociosa de CADA conta é avisada', () => {
