@@ -806,8 +806,10 @@ const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status', 'grep', 'ls
 const GIT_LITERAL_RE = /^[^$*?[\]{}`\u0001~-][^$*?[\]{}`\u0001]*$/;
 
 /** Flag de `git` que chama programa (`--ext-diff`, `--textconv`, `-O`) ou escreve arquivo (`--output`); o git aceita prefixo único de opção longa, então o prefixo conta. */
-function flagGitProibida(a        )          {
-  if (/^-(?!-)[^=]*O/.test(a)) return true; // `-O` sozinho, colado ao pager (`-Ovim`) ou agrupado (`-nO`): chama programa
+function flagGitProibida(a        , grep         )          {
+  // `git grep`: `-O` sozinho, colado ao pager (`-Ovim`) ou agrupado (`-nO`) chama programa. Nos outros subcomandos `-O` é só a flag inicial (`-O<arquivo-de-ordem>`) e o `O` dentro do
+  // texto de `-SFOO` ou `-GTODO` é padrão de busca, não flag: o agrupado só vale para o grep
+  if (grep ? /^-(?!-)[^=]*O/.test(a) : /^-O/.test(a)) return true;
   if (!a.startsWith('--') || a === '--') return false;
   const f = a.split('=')[0];
   return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f) || '--open-files-in-pager'.startsWith(f));
@@ -838,7 +840,7 @@ function ehLeitura(s      )          {
       const resto = args.slice(i + 1);
       if (sub === 'commit') return resto.length >= 2 && resto.every((a, k) => (k % 2 === 0 ? a === '-m' : true));
       if (!GIT_LEITURA.has(sub)) return false;
-      return !resto.some(flagGitProibida);
+      return !resto.some((a) => flagGitProibida(a, sub === 'grep'));
     }
     default:
       return false;
@@ -963,23 +965,48 @@ const ehCdLiteral = (s      )          => s.nome === 'cd' && s.args.length === 1
 
 /**
  * Filtro de leitura depois do `|` (GM-33 T47, REQ-SEG-1): `cut`, `sort`, `uniq`, `tr` e `jq` só transformam o que recebem. Cada nome tem uma lista fechada do que não escreve nem executa;
- * o que fica fora dela nega, e redirecionar para arquivo nega em qualquer um. `sort`: só flags de ordem em grupo (`-nr`, `-u`, `-k2`, `-t:`), nunca `-o`, `--output`,
- * `--compress-program`, `-T` nem opção longa (o prefixo `--out` ou `--comp` também escreve ou executa). `uniq`: sem operando (o 2º posicional é o arquivo de saída). `jq`: sem `env`
- * (despeja o ambiente), `--rawfile`, `--slurpfile`, `-f` e `-L` (leem ou carregam arquivo à escolha).
+ * o que fica fora dela nega, e redirecionar para arquivo nega em qualquer um. `sort`: só flags de ordem em grupo (`-nr`, `-u`, `-k2`, `-t:`; `-k 2` e `-t :` com o argumento solto), as formas longas inócuas por EXTENSO (`--reverse`,
+ * `--numeric-sort`…) e nenhuma outra: nunca `-o`, `--output`, `--compress-program`, `-T`, nem opção longa abreviada (o prefixo `--out` ou `--comp` também escreve ou executa, e
+ * `--rev` fica negado: limite declarado, a lista é fechada). `uniq`: sem operando (o 2º posicional é o arquivo de saída), flags curtas e `--count`, `--repeated`, `--unique`,
+ * `--ignore-case`. `jq`: sem `env`/`ENV` como nome solto (despeja o ambiente; `.env` é campo e passa), `include`/`import`/`modulemeta` (carregam módulo), `--rawfile`, `--slurpfile`,
+ * `--from-file`, `--library-path` (nome inteiro ou prefixo), `-f` e `-L` (leem ou carregam arquivo à escolha).
  */
 const FILTROS = new Set(['cut', 'sort', 'uniq', 'tr', 'jq']);
 const SORT_FLAGS_RE = /^-(?:[nrufbdgMhVsz]+|k[0-9][0-9.,]*[nrbfdghMV]*|t[:,./])$/;
-const UNIQ_FLAGS_RE = /^-(?:[cdiu]+|[fsw][0-9]+)$/;
-const JQ_PROIBIDO_RE = /^--(?:rawfile|slurpfile|from-file)|^-[A-Za-z]*[fL]|(?<![\w])(?:env|ENV)(?![\w])/;
+const SORT_LONGAS = new Set(['--reverse', '--numeric-sort', '--general-numeric-sort', '--human-numeric-sort', '--month-sort', '--version-sort', '--unique', '--ignore-case', '--ignore-leading-blanks', '--dictionary-order', '--ignore-nonprinting', '--stable', '--zero-terminated']);
+const SORT_CHAVE_RE = /^[0-9][0-9.,]*[nrbfdghMV]*$/;
+const UNIQ_FLAGS_RE = /^(?:-(?:[cdiu]+|[fsw][0-9]+)|--(?:count|repeated|unique|ignore-case))$/;
+/** O nome inteiro, ou um prefixo de pelo menos 3 caracteres (`--l`), de uma opção longa do `jq` que carrega arquivo. */
+const jqLongaProibida = (a        )          => {
+  if (!a.startsWith('--')) return false;
+  const f = a.split('=')[0];
+  return f.length >= 3 && ['--rawfile', '--slurpfile', '--from-file', '--library-path'].some((n) => n.startsWith(f));
+};
+const JQ_PROIBIDO_RE = /^-[A-Za-z]*[fL]|(?<![\w]|(?<!\.)\.)(?:env|ENV|include|import|modulemeta)(?![\w])/;
+/** `sort`: só flags de ordem; `-k` e `-t` aceitam o argumento solto (`-k 2`, `-t :`). */
+function sortOk(args          )          {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith('-')) continue;
+    if (a === '-k') {
+      if (i + 1 >= args.length || !SORT_CHAVE_RE.test(args[i + 1])) return false;
+      i++;
+    } else if (a === '-t') {
+      if (i + 1 >= args.length || !/^[:,./]$/.test(args[i + 1])) return false;
+      i++;
+    } else if (!SORT_FLAGS_RE.test(a) && !SORT_LONGAS.has(a)) return false;
+  }
+  return true;
+}
 function filtroOk(s      )          {
   if (s.atribuicao || redirArquivo(s)) return false;
   switch (s.nome) {
     case 'sort':
-      return s.args.every((a) => !a.startsWith('-') || SORT_FLAGS_RE.test(a));
+      return sortOk(s.args);
     case 'uniq':
       return s.args.every((a) => UNIQ_FLAGS_RE.test(a));
     case 'jq':
-      return !s.args.some((a) => JQ_PROIBIDO_RE.test(a));
+      return !s.args.some((a) => JQ_PROIBIDO_RE.test(a) || jqLongaProibida(a));
     case 'cut':
     case 'tr':
       return true;
@@ -1041,7 +1068,8 @@ export function negaLista(comando        , papel       , cwd               , anc
     // `sort -o`, `uniq IN OUT` e afins no pipeline que cita (com papel o resto do pipeline só pedia o nome em A ou B): a lista fechada do filtro vale em qualquer posição dele
     if (p.some((i) => FILTROS.has(segs[i].nome) && !filtroOk(segs[i]))) return MSG_PAPEL;
     if (!citando.every(ok)) return MSG_PAPEL;
-    if (citando.some((i) => ehLeitura(segs[i])) && !p.every(ok)) return MSG_PAPEL;
+    // o filtro que cita conta como leitura: sem isso `cat a | cut x <script> | node -` pulava a exigência (o `ok` já o aceita ao lado de leitura, nunca de interpretador)
+    if (citando.some((i) => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i)) && !p.every(ok)) return MSG_PAPEL;
     // a regra b exige a lista de LEITURA em todos os segmentos (`cd <literal>` é neutro), nunca o papel: o redirecionamento pode sobrescrever o script que o papel libera
     // (sobrescrever em uma chamada e rodar em outra segue no limite declarado)
     if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s) => ehLeitura(s) || ehCdLiteral(s))) return MSG_PAPEL;
