@@ -1812,3 +1812,43 @@ exec "${real}" "$@"
     });
   });
 });
+
+describe('GM-33 T25 · o relógio parado aparece no próximo cartão (REQ-REL-1)', () => {
+  const grava = (dir, texto) => {
+    mkdirSync(join(dir, '.harness', 'contexto'), { recursive: true });
+    writeFileSync(join(dir, '.harness', 'contexto', 'relogio.json'), texto);
+  };
+  const emPara = (ms) => JSON.stringify({ ativo: true, em: new Date(Date.parse(AGORA) - ms).toISOString() });
+  const linhaRelogio = (dir) => montarCartao(coletar(dir, pluginFalso(), opts())).find((l) => l.startsWith('Relógio:'));
+
+  test('relogio-parado-no-cartao: relogio.json com a última volta há mais de 5 min ⇒ linha "Relógio: parado desde …"; recente, ausente ⇒ nenhuma linha', () => {
+    const dir = repoGit();
+    assert.equal(linhaRelogio(dir), undefined, 'o relógio nunca rodou aqui: o cartão fica como era');
+    grava(dir, emPara(60_000));
+    assert.equal(linhaRelogio(dir), undefined, 'volta de 1 min atrás: relógio vivo');
+    grava(dir, emPara(4 * 60_000));
+    assert.equal(linhaRelogio(dir), undefined);
+    grava(dir, emPara(6 * 60_000));
+    assert.match(linhaRelogio(dir), /^Relógio: parado desde .+; o Stop e o painel voltam a pedir o \/loop$/);
+    grava(dir, '{torto');
+    assert.match(linhaRelogio(dir), /^Relógio: parado \(estado ilegível\)/);
+  });
+
+  test('relogio-parado-no-cartao-hook: pelo hook SessionStart real a linha chega ao contexto da sessão', () => {
+    const dir = repoGit();
+    grava(dir, JSON.stringify({ ativo: true, em: new Date(Date.now() - 20 * 60_000).toISOString() }));
+    const r = spawnSync(process.execPath, [SCRIPT, '--root', dir, '--plugin-root', pluginFalso(), '--json'], { encoding: 'utf8', env: { ...process.env, GABARITO_AVISO_UPDATE: '0' }, timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Relógio: parado desde/);
+  });
+
+  test('relogio-parado-no-cartao-worktree: numa worktree o cartão lê o relogio.json da raiz principal (onde o mod grava)', () => {
+    const dir = repoGit();
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'chore: config'); // a worktree só vê o onboarding versionado
+    grava(dir, emPara(10 * 60_000));
+    const wt = join(dir, '..', `wt-${randomBytes(4).toString('hex')}`);
+    git(dir, 'worktree', 'add', '-q', '-b', 'wt/PBI-9-1', wt);
+    assert.match(montarCartao(coletar(wt, pluginFalso(), opts())).find((l) => l.startsWith('Relógio:')) ?? '', /parado desde/);
+  });
+});

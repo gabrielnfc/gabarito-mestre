@@ -27,6 +27,29 @@ import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
 
+/** GM-33 T25 (REQ-REL-1): o estado do relógio sem modelo (`.harness/contexto/relogio.json`, gravado a cada volta por `relogio.mjs`). Volta mais velha que isto = relógio parado. */
+export const PARADO_MS = 5 * 60_000;
+export const ARQUIVO_RELOGIO = 'relogio.json';
+
+/**
+ * O relógio parado para o cartão: `relogio.json` da raiz principal existe e a última volta tem mais de `PARADO_MS` (ou o arquivo está ilegível). Ausente ⇒ `null`
+ * (o relógio nunca rodou aqui: nada a dizer). Nunca lança.
+ */
+export function relogioParado(raizPrincipal, agoraMs) {
+  let bruto;
+  try { bruto = readFileSync(join(raizPrincipal, '.harness', 'contexto', ARQUIVO_RELOGIO), 'utf8'); } catch { return null; }
+  let o = null;
+  try { o = JSON.parse(bruto); } catch { return { parado: true, desde: null }; }
+  const em = o !== null && typeof o === 'object' && !Array.isArray(o) && typeof o.em === 'string' ? Date.parse(o.em) : Number.NaN;
+  if (!Number.isFinite(em)) return { parado: true, desde: null };
+  return agoraMs - em > PARADO_MS ? { parado: true, desde: new Date(em).toISOString() } : { parado: false, desde: null };
+}
+
+/** A raiz principal do checkout (onde o mod e o relógio gravam `.harness/contexto/`). */
+function raizPrincipalDe(root) {
+  try { return dirname(resolve(root, git(['rev-parse', '--git-common-dir'], root))); } catch { return root; }
+}
+
 export const MAX_LINHAS = 40;
 /**
  * Teto do que o hook injeta: cartão + instantâneo SOMADOS. Meta da visão (R28, item 12): contexto fixo ≤ 2.000 tokens
@@ -375,6 +398,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
     ledger: ledger ? { caminho: ledger.caminho, linhaLerPrimeiro: ledger.linhaLerPrimeiro } : null,
     versoes: { instalada, plugin },
     superpowers: estadoSuperpowers(installed),
+    relogio: relogioParado(raizPrincipalDe(root), agora),
   };
 }
 
@@ -439,6 +463,9 @@ export function montarCartao(ctx) {
   if (ctx.orquestracaoAusente) L.push('Config: defaults (orquestracao ausente) — gabarito-instalar (trocar orquestracao)');
 
   if (typeof ctx.refsOrigem === 'string') L.push(`Refs: ${ctx.refsOrigem}`);
+
+  // GM-33 T25: o relógio que parou não some em silêncio: o Stop e o painel voltam a pedir o /loop
+  if (ctx.relogio?.parado === true) L.push(`Relógio: parado${ctx.relogio.desde ? ` desde ${dataHoraLocal(Date.parse(ctx.relogio.desde))}` : ' (estado ilegível)'}; o Stop e o painel voltam a pedir o /loop`);
 
   if (ctx.avisosLedger?.length) L.push(`Avisos: ${ctx.avisosLedger.slice(0, 3).join(' · ')}${ctx.avisosLedger.length > 3 ? ` +${ctx.avisosLedger.length - 3}` : ''}`);
 

@@ -1,0 +1,422 @@
+/**
+ * GM-33 T25 (REQ-REL-1): o relógio sem modelo. `decidirVolta` (pura) e `relogio.mjs volta` (CLI real, com diário, pausa e `claude agents` montados no disco).
+ * Mutações: gates/test/mutacoes/gm33-t25.json (T25a a T25f).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { projetoDe, usarVaga } from '../lib/restauro.mjs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { raizSegura } from './_raiz-segura.mjs';
+import * as diario from '../dist/diario.js';
+import { MOTIVO_LIGAR_LOOP } from '../dist/depende.js';
+import { estadoDoPainel } from '../scripts/painel.mjs';
+import { gravarSinalLoop, sinalComRelogio, sinalDoLoop } from '../../mod/gabarito.mjs';
+import {
+  INTERVALO_MS, JANELA_AVISO_MS, PARADO_MS, SEM_PROGRESSO_MAX, decidirVolta, envDaConta, lerFatos, relogioParado, sessoesPorConta, testeEmCurso,
+} from '../scripts/relogio.mjs';
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const PLUGIN = join(AQUI, '..', '..');
+const RELOGIO = join(AQUI, '..', 'scripts', 'relogio.mjs');
+const PAINEL = join(AQUI, '..', 'scripts', 'painel.mjs');
+const STOP = join(AQUI, '..', 'scripts', 'stop-loop.mjs');
+const ENTREGA = 'GM-12';
+const T0 = Date.parse('2026-12-24T10:00:00Z');
+
+// ─────────────────────────────────────────────────────────────── a decisão pura
+
+const DESPACHAR = { tipo: 'despachar', itens: [{ task: 'T1', papel: 'implementador' }] };
+const fatos = (o = {}) => ({
+  agoraMs: T0, entregas: [{ id: ENTREGA, acao: DESPACHAR, parada: null }], pausa: false, vivos: 0, testeEmCurso: false, sessoes: [], propria: 'regente', nativo: false, ...o,
+});
+/** n voltas de 1 min, o estado de uma alimentando a seguinte; devolve as decisões. */
+function voltas(n, f0, estado0 = null, passo = (i) => ({ agoraMs: T0 + i * INTERVALO_MS })) {
+  const out = [];
+  let estado = estado0;
+  for (let i = 0; i < n; i++) {
+    const r = decidirVolta({ ...f0, ...passo(i) }, estado);
+    estado = r.estado;
+    out.push(r);
+  }
+  return out;
+}
+
+test('sessenta-voltas-sem-mudanca-0-turnos (aceite 1): a ação nova abre 1 turno; as 60 voltas seguintes, iguais, abrem 0', () => {
+  const rs = voltas(61, fatos());
+  assert.equal(rs[0].abrir, true);
+  assert.match(rs[0].linhas.join('\n'), /GM-12: despachar .*T1/);
+  assert.equal(rs.slice(1).filter((r) => r.abrir).length, 0, 'nenhuma das 60 voltas seguintes abre turno');
+  assert.ok(rs.slice(1).every((r) => r.chave === null && r.linhas.length === 0));
+});
+
+test('acao-nova-reabre: mudou a ação (outra task) ⇒ chave nova ⇒ 1 turno; voltar ao que já foi dito e mudou entre as duas diz de novo', () => {
+  const A = fatos();
+  const B = fatos({ entregas: [{ id: ENTREGA, acao: { tipo: 'integrar', tasks: ['T1'] }, parada: null }] });
+  const r1 = decidirVolta(A, null);
+  const r2 = decidirVolta({ ...B, agoraMs: T0 + 60_000 }, r1.estado);
+  assert.equal(r2.abrir, true);
+  assert.match(r2.linhas[0], /integrar T1/);
+  const r3 = decidirVolta({ ...A, agoraMs: T0 + 120_000 }, r2.estado);
+  assert.equal(r3.abrir, true, 'A voltou depois de B: é ação nova de novo');
+});
+
+test('varios-avisos-viram-um (aceite): duas entregas com ação e uma parada na mesma volta ⇒ 1 turno só, com as 3 linhas', () => {
+  const f = fatos({ entregas: [
+    { id: 'GM-1', acao: DESPACHAR, parada: null },
+    { id: 'GM-2', acao: { tipo: 'integrar', tasks: ['T9'] }, parada: null },
+    { id: 'GM-3', acao: null, parada: { motivo: 'smoke', id: 'loop:4' } },
+  ] });
+  const r = decidirVolta(f, null);
+  assert.equal(r.abrir, true);
+  assert.equal(r.linhas.length, 3);
+  assert.equal(typeof r.chave, 'string');
+});
+
+test('ociosidade (aceite 2): espera da entrega, pausa, agente vivo e teste em curso calam a ação; sai de cada um e ela abre UMA vez', () => {
+  const casos = [
+    ['espera', { entregas: [{ id: ENTREGA, acao: { tipo: 'esperar', motivo: 'espera_declarada' }, parada: null }] }, { entregas: [{ id: ENTREGA, acao: DESPACHAR, parada: null }] }],
+    ['pausa', { pausa: true }, { pausa: false }],
+    ['agente-vivo', { vivos: 1 }, { vivos: 0 }],
+    ['teste-em-curso', { testeEmCurso: true }, { testeEmCurso: false }],
+  ];
+  for (const [nome, preso, solto] of casos) {
+    const presos = voltas(5, fatos(preso));
+    assert.equal(presos.filter((r) => r.abrir).length, 0, `${nome}: calado enquanto preso`);
+    const livre = decidirVolta(fatos({ ...solto, agoraMs: T0 + 10 * 60_000 }), presos[4].estado);
+    assert.equal(livre.abrir, true, `${nome}: solto, a ação abre`);
+    assert.equal(decidirVolta(fatos({ ...solto, agoraMs: T0 + 11 * 60_000 }), livre.estado).abrir, false, `${nome}: e só uma vez`);
+  }
+});
+
+test('concluir-nao-abre: a ação `concluir` (entrega pronta para a decisão) não é ação nova do relógio', () => {
+  assert.equal(decidirVolta(fatos({ entregas: [{ id: ENTREGA, acao: { tipo: 'concluir' }, parada: null }] }), null).abrir, false);
+});
+
+test('parada-do-nucleo-fura-a-espera (aceite): cada parada do diário e a parada do núcleo abrem sob espera, pausa, agente vivo e teste em curso', () => {
+  const presos = [
+    ['espera', (e) => ({ entregas: [e] })],
+    ['pausa', (e) => ({ entregas: [e], pausa: true })],
+    ['vivo', (e) => ({ entregas: [e], vivos: 2 })],
+    ['teste', (e) => ({ entregas: [e], testeEmCurso: true })],
+  ];
+  for (const motivo of ['sem_progresso', 'rollback', 'smoke', 'sem_pouso', 'ci_vermelho']) {
+    for (const [nome, monta] of presos) {
+      const acao = nome === 'espera' ? { tipo: 'esperar', motivo: 'espera_declarada' } : DESPACHAR;
+      const r = decidirVolta(fatos(monta({ id: ENTREGA, acao, parada: { motivo, id: 'loop:7' } })), null);
+      assert.equal(r.abrir, true, `${motivo} sob ${nome}`);
+      assert.match(r.linhas.join('\n'), new RegExp(`parada ${motivo}`));
+      // a mesma parada aberta, na volta seguinte, já foi dita
+      assert.equal(decidirVolta(fatos({ ...monta({ id: ENTREGA, acao, parada: { motivo, id: 'loop:7' } }), agoraMs: T0 + 60_000 }), r.estado).abrir, false, `${motivo} sob ${nome}: 1 vez só`);
+      // outra parada (outro evento) abre de novo
+      assert.equal(decidirVolta(fatos({ ...monta({ id: ENTREGA, acao, parada: { motivo, id: 'loop:9' } }), agoraMs: T0 + 120_000 }), r.estado).abrir, true, `${motivo} sob ${nome}: parada nova`);
+    }
+  }
+  for (const motivo of ['ci_vermelho', 'teto_rodadas', 'sem_pouso']) {
+    const r = decidirVolta(fatos({ pausa: true, vivos: 1, entregas: [{ id: ENTREGA, acao: { tipo: 'parar', motivo }, parada: null }] }), null);
+    assert.equal(r.abrir, true, `parar do núcleo ${motivo} fura pausa e agente vivo`);
+  }
+  // a mesma parada vista no diário e no núcleo é uma só
+  const dupla = decidirVolta(fatos({ entregas: [{ id: ENTREGA, acao: { tipo: 'parar', motivo: 'smoke' }, parada: { motivo: 'smoke', id: 'loop:7' } }] }), null);
+  assert.equal(dupla.linhas.length, 1);
+});
+
+test('agente-vivo-nao-e-ociosidade-sob-parada-nenhuma: sem parada nem ação, nada abre mesmo ocioso', () => {
+  assert.equal(decidirVolta(fatos({ entregas: [{ id: ENTREGA, acao: null, parada: null }] }), null).abrir, false);
+});
+
+// ─────────────────────────────────────────────────────────────── avisos às sessões
+
+const sessao = (o) => ({ name: 'vaga', cwd: '/w', state: 'idle', pid: 100, sessionId: 'sess-1', ...o });
+const leitura = (conta, sessoes, ok = true) => ({ conta, ok, sessoes });
+
+test('waiting-nunca-recebe-mensagem (aceite): sessão em `waiting` (permissão) não recebe aviso; a ociosa recebe; a que trabalha e a sem pid também não', () => {
+  const f = fatos({ sessoes: [leitura('/c/a', [
+    sessao({ sessionId: 'ociosa', pid: 1 }),
+    sessao({ sessionId: 'espera-permissao', pid: 2, state: 'waiting' }),
+    sessao({ sessionId: 'trabalhando', pid: 3, state: 'working' }),
+    sessao({ sessionId: 'morta', pid: undefined }),
+    sessao({ sessionId: 'regente', pid: 5 }),
+  ])] });
+  const r = decidirVolta(f, null);
+  assert.deepEqual(r.avisos.map((a) => a.sessionId), ['ociosa'], 'só a ociosa; a regente segue pelo turno');
+  assert.match(r.avisos[0].texto, /ação pronta/);
+});
+
+test('aviso-1-por-5-min-3-seguidos-depois-fila (aceite): 1 aviso, cala 5 min, repete até 3, o 4º momento escala 1 vez e cala', () => {
+  const f0 = fatos({ sessoes: [leitura('/c/a', [sessao({ sessionId: 'ociosa', pid: 1 })])] });
+  const rs = voltas(21, f0);
+  const avisosEm = rs.map((r, i) => (r.avisos.length > 0 ? i : null)).filter((i) => i !== null);
+  assert.deepEqual(avisosEm, [0, 5, 10], '1 aviso por 5 min, no máximo 3 seguidos');
+  assert.equal(JANELA_AVISO_MS, 5 * INTERVALO_MS);
+  assert.equal(SEM_PROGRESSO_MAX, 3);
+  const escaladas = rs.map((r, i) => (r.escalar.length > 0 ? i : null)).filter((i) => i !== null);
+  assert.deepEqual(escaladas, [15], 'depois dos 3, 1 item para a fila e nada mais');
+  assert.equal(rs[15].escalar[0].avisos, 3);
+  assert.deepEqual(rs[15].escalar[0].sessionId, 'ociosa');
+});
+
+test('aviso-recomeca-com-acao-nova: a ação mudou ⇒ a conta de avisos da sessão recomeça', () => {
+  const f0 = fatos({ sessoes: [leitura('/c/a', [sessao({ sessionId: 'ociosa', pid: 1 })])] });
+  const rs = voltas(3, f0);
+  const outra = decidirVolta({ ...f0, entregas: [{ id: ENTREGA, acao: { tipo: 'integrar', tasks: ['T1'] }, parada: null }], agoraMs: T0 + 3 * 60_000 }, rs[2].estado);
+  assert.equal(outra.avisos.length, 1, 'ação nova avisa já, sem esperar os 5 min');
+});
+
+test('aviso-nativo-dispensa (aceite 3): com o aviso nativo, nenhuma mensagem à sessão; o turno da regente segue; sem ele vale o relógio', () => {
+  const f = fatos({ sessoes: [leitura('/c/a', [sessao({ sessionId: 'ociosa', pid: 1 })])] });
+  const com = decidirVolta({ ...f, nativo: true }, null);
+  assert.deepEqual(com.avisos, []);
+  assert.equal(com.abrir, true);
+  assert.equal(decidirVolta({ ...f, nativo: false }, null).avisos.length, 1);
+});
+
+test('aviso-so-com-ociosidade: sessão ociosa não é avisada sob pausa, agente vivo, teste em curso nem sem ação', () => {
+  const s = [leitura('/c/a', [sessao({ sessionId: 'ociosa', pid: 1 })])];
+  for (const preso of [{ pausa: true }, { vivos: 1 }, { testeEmCurso: true }, { entregas: [{ id: ENTREGA, acao: null, parada: null }] }]) {
+    assert.deepEqual(decidirVolta(fatos({ sessoes: s, ...preso }), null).avisos, [], JSON.stringify(preso));
+  }
+});
+
+test('conta-ilegivel-nao-avisa: conta que não leu (ok falso) não vira "nenhuma sessão" nem aviso', () => {
+  const r = decidirVolta(fatos({ sessoes: [leitura('/c/a', [], false), leitura('/c/b', [sessao({ sessionId: 'x', pid: 9 })], false)] }), null);
+  assert.deepEqual(r.avisos, []);
+});
+
+// ─────────────────────────────────────────────────────────────── a leitura dos fatos
+
+function fakeClaude(raizTmp) {
+  const bin = join(raizTmp, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const f = join(bin, 'claude');
+  writeFileSync(f, '#!/bin/sh\necho "$CLAUDE_CONFIG_DIR" >> "$LOG_CLAUDE"\ncat "$CLAUDE_CONFIG_DIR/agents.json"\n');
+  chmodSync(f, 0o755);
+  return bin;
+}
+function conta(raizTmp, nome, sessoes) {
+  const d = join(raizTmp, nome);
+  mkdirSync(d, { recursive: true });
+  writeFileSync(join(d, 'agents.json'), JSON.stringify(sessoes));
+  return d;
+}
+
+test('duas-contas-duas-leituras (aceite 5, função): 2 contas ⇒ 2 leituras, a 1ª com o ambiente da sessão e a 2ª com a SUA conta; conta que falha é ok:false', async () => {
+  const chamadas = [];
+  const rodar = async (cmd, args, { cwd, env }) => {
+    chamadas.push({ cmd, args, cwd, conta: env.CLAUDE_CONFIG_DIR });
+    return env.CLAUDE_CONFIG_DIR === '/c/b' ? { rc: 1, stdout: '', stderr: '' } : { rc: 0, stdout: JSON.stringify([{ name: 'x', cwd: '/w', state: 'idle', pid: 4, sessionId: 'a1' }]), stderr: '' };
+  };
+  const out = await sessoesPorConta({ rodar, env: { PATH: '/bin', CLAUDE_CONFIG_DIR: '/c/a', GABARITO_VAGA_TOKEN: 'segredo' }, contas: [{ conta: '/c/a', raiz: '/r/a' }, { conta: '/c/b', raiz: '/r/b' }] });
+  assert.equal(chamadas.length, 2);
+  assert.deepEqual(chamadas.map((c) => [c.cmd, c.args.join(' '), c.cwd, c.conta]), [['claude', 'agents --json --all', '/r/a', '/c/a'], ['claude', 'agents --json --all', '/r/b', '/c/b']]);
+  assert.deepEqual(out.map((l) => [l.conta, l.ok]), [['/c/a', true], ['/c/b', false]]);
+  // sessão na conta padrão (sem CLAUDE_CONFIG_DIR): a 1ª leitura não ganha a variável (ela muda a pasta do .claude.json), a da outra conta ganha a sua
+  const envs = [];
+  await sessoesPorConta({ rodar: async (_c, _a, { env }) => { envs.push(env.CLAUDE_CONFIG_DIR); return { rc: 0, stdout: '[]', stderr: '' }; }, env: { PATH: '/bin' }, contas: [{ conta: '/home/.claude', raiz: '/r/a' }, { conta: '/c/b', raiz: '/r/b' }] });
+  assert.deepEqual(envs, [undefined, '/c/b']);
+  assert.equal(envDaConta({ GABARITO_VAGA_TOKEN: 'x', A: '1' }, '/c/b', true).GABARITO_VAGA_TOKEN, undefined, 'sem a posse da vaga');
+  assert.equal(envDaConta({ A: '1' }, '/c/a', true).CLAUDE_CONFIG_DIR, undefined, 'a conta da própria sessão não ganha variável');
+});
+
+function repoComVolta({ comOnboarding = true, branch = `feat/${ENTREGA}-relogio` } = {}) {
+  const base = raizSegura(realpathSync(mkdtempSync(join(tmpdir(), 'relogio '))));
+  const repo = join(base, 'repo');
+  mkdirSync(repo);
+  const g = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  g('init', '-q', '-b', branch);
+  g('config', 'user.email', 't@t.test');
+  g('config', 'user.name', 't');
+  g('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(repo, 'README.md'), 'x\n');
+  if (comOnboarding) writeFileSync(join(repo, 'harness.config.json'), '{}\n');
+  g('add', '.');
+  g('commit', '-q', '-m', 'inicio');
+  const dir = join(repo, '.harness', 'entregas', ENTREGA);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'plano.json'), JSON.stringify({ entrega: ENTREGA, tasks: [{ id: 'T1', titulo: 'Um', deps: [], arquivos: ['a.txt'] }, { id: 'T2', titulo: 'Dois', deps: ['T1'], arquivos: ['b.txt'] }] }));
+  mkdirSync(join(base, 'estado'));
+  mkdirSync(join(base, 'home'));
+  return { base, repo, dir, estado: join(base, 'estado') };
+}
+function ev(m, tipo, dados, ms, sessao = 'loop') {
+  const r = diario.append(m.dir, sessao, { ts: new Date(ms).toISOString(), autor: 't@t.test', sessao, agente: 'orquestrador', tipo, dados });
+  assert.ok(r.ok && r.gravado === 'evento', `preparo: ${tipo} ${JSON.stringify(r)}`);
+}
+function ambiente(m, extra = {}) {
+  const env = { ...process.env, HOME: join(m.base, 'home'), GABARITO_ESTADO_DIR: m.estado, GABARITO_AVISO_UPDATE: '0', ...extra };
+  for (const k of ['GABARITO_VAGA_TOKEN', 'CLAUDE_PROJECT_DIR']) delete env[k];
+  return env;
+}
+function volta(m, { stdin = {}, env = {} } = {}) {
+  const r = spawnSync(process.execPath, [RELOGIO, 'volta'], { cwd: m.repo, input: JSON.stringify(stdin), encoding: 'utf8', env: ambiente(m, env), timeout: 60_000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const j = JSON.parse(r.stdout.trim());
+  assert.equal(j.ok, true, r.stdout);
+  return j;
+}
+const pausar = (m) => {
+  mkdirSync(join(m.repo, '.harness'), { recursive: true });
+  writeFileSync(join(m.repo, '.harness', 'PAUSAR'), JSON.stringify({ autor: 'orquestrador', motivo: 'teste', em: new Date().toISOString() }));
+};
+
+test('relogio-cli-real: o diário real vira a ação; a 2ª volta, igual, não abre; o estado fica em .harness/contexto/relogio.json', () => {
+  const m = repoComVolta();
+  const v1 = volta(m);
+  assert.equal(v1.abrir, true);
+  assert.match(v1.linhas.join('\n'), /GM-12: despachar .*T1/);
+  const arq = join(m.repo, '.harness', 'contexto', 'relogio.json');
+  assert.ok(existsSync(arq));
+  const g = JSON.parse(readFileSync(arq, 'utf8'));
+  assert.equal(g.ativo, true);
+  assert.ok(Date.now() - Date.parse(g.em) < 120_000);
+  assert.equal(volta(m).abrir, false, 'a mesma ação, na volta seguinte, não abre');
+  // a ação muda por evento real do diário ⇒ abre de novo
+  ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador' }, Date.now() - 5000);
+  ev(m, 'task.concluida', { task: 'T1', sha: 'a'.repeat(40) }, Date.now() - 4000);
+  const v3 = volta(m);
+  assert.equal(v3.abrir, true);
+  assert.doesNotMatch(v3.linhas.join('\n'), /despachar.*T1 \(implementador\)/);
+});
+
+test('relogio-cli-real-fora-de-entrega: numa branch sem entrega o relógio não inventa ação, mas segue ativo', () => {
+  const m = repoComVolta({ branch: 'main' });
+  const v = volta(m);
+  assert.equal(v.abrir, false);
+  assert.equal(v.ativo, true);
+  assert.deepEqual(v.linhas, []);
+});
+
+test('relogio-cli-real-sem-onboarding: sem onboarding o relógio não liga e nada é gravado em .harness/ (o mod volta a gravar o /loop)', () => {
+  const m = repoComVolta({ comOnboarding: false });
+  const v = volta(m);
+  assert.equal(v.ativo, false);
+  assert.equal(v.abrir, false);
+  assert.equal(existsSync(join(m.repo, '.harness', 'contexto')), false);
+});
+
+test('parada-do-nucleo-fura-a-espera-cli-real (aceite): sob pausa real, cada loop.parar gravado abre turno; parada com task depois já não está aberta', () => {
+  for (const motivo of ['sem_progresso', 'rollback', 'smoke', 'sem_pouso']) {
+    const m = repoComVolta();
+    pausar(m);
+    assert.equal(volta(m).abrir, false, `${motivo}: sob pausa a ação calada`);
+    ev(m, 'loop.parar', { motivo }, Date.now() - 3000);
+    const v = volta(m);
+    assert.equal(v.abrir, true, `${motivo}: a parada fura a pausa`);
+    assert.match(v.linhas.join('\n'), new RegExp(`parada ${motivo}`));
+    assert.equal(volta(m).abrir, false, `${motivo}: dita uma vez`);
+  }
+  const m = repoComVolta();
+  pausar(m);
+  ev(m, 'loop.parar', { motivo: 'sem_progresso' }, Date.now() - 6000);
+  ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador' }, Date.now() - 3000);
+  assert.doesNotMatch(volta(m).linhas.join('\n'), /parada/, 'task depois da parada ⇒ parada fechada');
+});
+
+test('sessoes-por-conta-cli-real (aceite 5): 2 vagas em 2 contas ⇒ `claude agents` roda 2 vezes, cada uma com a sua conta, e a sessão ociosa de CADA conta é avisada', () => {
+  const m = repoComVolta();
+  const contaA = conta(m.base, 'contaA', [{ name: 'regente', cwd: m.repo, state: 'idle', pid: 11, sessionId: 'regente-1' }, { name: 'a', cwd: '/w', state: 'idle', pid: 12, sessionId: 'a-1' }]);
+  const contaB = conta(m.base, 'contaB', [{ name: 'b', cwd: '/w', state: 'idle', pid: 13, sessionId: 'b-1' }, { name: 'b2', cwd: '/w', state: 'waiting', pid: 14, sessionId: 'b-2' }]);
+  writeFileSync(join(m.estado, 'vaga-b.json'), JSON.stringify({ apelido: 'vaga-b', raiz: m.repo, conta: contaB, recursos: [], mcp: null }));
+  const log = join(m.base, 'claude.log');
+  const v = volta(m, { stdin: { propria: 'regente-1' }, env: { PATH: `${fakeClaude(m.base)}:${process.env.PATH}`, LOG_CLAUDE: log, CLAUDE_CONFIG_DIR: contaA } });
+  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n').sort(), [contaA, contaB].sort(), '2 leituras, uma por conta');
+  assert.deepEqual(v.avisos.map((a) => [a.conta, a.sessionId]).sort(), [[contaA, 'a-1'], [contaB, 'b-1']].sort());
+});
+
+test('agente-vivo-e-o-vivosDe-do-nucleo (aceite 6): `waiting` entregue conta como vivo e segura a ociosidade; lista vazia ou só encerrados não', async () => {
+  const m = repoComVolta();
+  const entregue = [{ id: 'ag1', status: 'waiting', taskStatus: 'completed' }];
+  assert.equal((await lerFatos(m.repo, { agentes: entregue, contas: [] })).vivos, 1);
+  assert.equal((await lerFatos(m.repo, { agentes: [{ id: 'ag1', status: 'completed' }, { id: 'ag2', status: 'failed' }], contas: [] })).vivos, 0);
+  assert.equal((await lerFatos(m.repo, { agentes: [{ id: 'ag1', status: 'waiting' }], contas: [] })).vivos, 1);
+  // pelo CLI: o agente `waiting` entregue (stdin) segura a ação
+  assert.equal(volta(m, { stdin: { agentes: entregue } }).abrir, false);
+  assert.equal(volta(m, { stdin: { agentes: [] } }).abrir, true);
+});
+
+test('teste-em-curso-lido-da-marca-viva (aceite 2): marca de recurso serial de gate vivo para este projeto segura a ação; marca de morto, de outro projeto ou ilegível não', async () => {
+  const m = repoComVolta();
+  const env = ambiente(m);
+  assert.equal(testeEmCurso(m.repo, env), false, 'sem marcas');
+  const proj = projetoDe(m.repo).projeto;
+  assert.match(proj, /^[0-9a-f]{12}$/);
+  const sujo = join(m.estado, 'sujo');
+  mkdirSync(sujo, { recursive: true });
+  const inicioDe = (pid) => usarVaga().vaga.lerProcesso(pid).inicio;
+  const marca = (o) => ({ projeto: proj, recurso: 'banco', comando: 'x', arquivo: 'a', raiz: m.repo, sha256: 'a'.repeat(64), pid: process.ppid, inicio: inicioDe(process.ppid), ...o });
+  writeFileSync(join(sujo, `${proj}.banco.json`), '{torto');
+  assert.equal(testeEmCurso(m.repo, env), false, 'marca ilegível não é teste em curso');
+  writeFileSync(join(sujo, `${proj}.banco.json`), JSON.stringify(marca({ pid: 999999, inicio: 'nunca' })));
+  assert.equal(testeEmCurso(m.repo, env), false, 'marca de gate morto');
+  writeFileSync(join(sujo, `${proj}.banco.json`), JSON.stringify(marca({ inicio: 'outro início' })));
+  assert.equal(testeEmCurso(m.repo, env), false, 'pid reaproveitado (outro início)');
+  rmSync(join(sujo, `${proj}.banco.json`));
+  writeFileSync(join(sujo, 'aaaaaaaaaaaa.banco.json'), JSON.stringify(marca({ projeto: 'aaaaaaaaaaaa' })));
+  assert.equal(testeEmCurso(m.repo, env), false, 'marca de outro projeto');
+  writeFileSync(join(sujo, `${proj}.banco.json`), JSON.stringify(marca({})));
+  assert.equal(testeEmCurso(m.repo, env), true, 'marca de gate vivo');
+  // pelo CLI real: o gate vivo é este processo de teste (pai do CLI)
+  writeFileSync(join(sujo, `${proj}.banco.json`), JSON.stringify(marca({ pid: process.pid, inicio: inicioDe(process.pid) })));
+  assert.equal(volta(m).abrir, false, 'pelo CLI: o teste em curso segura a ação');
+  rmSync(join(sujo, `${proj}.banco.json`));
+  assert.equal(volta(m).abrir, true, 'sem a marca, a ação abre');
+});
+
+// ─────────────────────────────────────────────────────────────── relógio parado e o sinal do loop
+
+test('relogio-parado-aparece-no-proximo-cartao (aceite 4): ausente ⇒ nada; volta recente ⇒ não; velho (> 5 min) ou ilegível ⇒ parado, com a hora da última volta', () => {
+  const m = repoComVolta();
+  assert.equal(relogioParado(m.repo, T0), null, 'o relógio nunca rodou aqui: nada a dizer');
+  const arq = join(m.repo, '.harness', 'contexto', 'relogio.json');
+  mkdirSync(dirname(arq), { recursive: true });
+  writeFileSync(arq, JSON.stringify({ ativo: true, em: new Date(T0 - 4 * 60_000).toISOString() }));
+  assert.deepEqual(relogioParado(m.repo, T0), { parado: false, desde: null });
+  writeFileSync(arq, JSON.stringify({ ativo: true, em: new Date(T0 - PARADO_MS - 1000).toISOString() }));
+  assert.deepEqual(relogioParado(m.repo, T0), { parado: true, desde: new Date(T0 - PARADO_MS - 1000).toISOString() });
+  writeFileSync(arq, '{torto');
+  assert.deepEqual(relogioParado(m.repo, T0), { parado: true, desde: null });
+  writeFileSync(arq, JSON.stringify({ ativo: true, em: 'ontem' }));
+  assert.deepEqual(relogioParado(m.repo, T0), { parado: true, desde: null });
+});
+
+/** O gravador do mod pelo argv REAL (`node -e`), na raiz da sessão, como o `$.process.run` o roda. */
+function gravarSinal(m, sessao, e, relogioAtivo) {
+  const q = gravarSinalLoop({ pluginRoot: PLUGIN, ...sinalComRelogio(e, relogioAtivo), sessao, emMs: Date.now() });
+  assert.ok(q !== null);
+  const r = spawnSync(process.execPath, q.argv.slice(1), { cwd: m.repo, input: q.stdin, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+}
+const stopReal = (m, sessao) => {
+  const r = spawnSync(process.execPath, [STOP], { cwd: m.repo, input: JSON.stringify({ session_id: sessao, cwd: m.repo, background_tasks: [] }), encoding: 'utf8', env: ambiente(m, { CLAUDE_PROJECT_DIR: m.repo }), timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim() === '' ? {} : JSON.parse(r.stdout);
+};
+const painelPede = (m, sessao) => {
+  const r = spawnSync(process.execPath, [PAINEL, 'estado', '--sessao', sessao], { cwd: m.repo, encoding: 'utf8', env: ambiente(m), timeout: 60_000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return JSON.parse(r.stdout.trim()).estado.depende.some((i) => i.motivo === MOTIVO_LIGAR_LOOP);
+};
+
+test('relogio-ativo-nao-pede-o-loop (aceite 7): o argv real do mod grava `armado` com o relógio; o Stop e o painel reais não pedem o /loop; parado, voltam a pedir', () => {
+  assert.equal(typeof estadoDoPainel, 'function');
+  const m = repoComVolta();
+  const vazio = { session_crons: [] };
+  // o Stop pede 1 vez por sessão: a sessão S0 mostra o pedido sem relógio; S1 é a do relógio
+  gravarSinal(m, 'S0', vazio, false);
+  assert.match(stopReal(m, 'S0').systemMessage ?? '', /ligar o loop automático/, 'sem relógio e sem /loop: o Stop pede');
+  gravarSinal(m, 'S1', vazio, false);
+  assert.equal(painelPede(m, 'S1'), true, 'e o painel também');
+  gravarSinal(m, 'S1', vazio, true);
+  const sinal = JSON.parse(readFileSync(join(m.repo, '.harness', 'contexto', 'loop-dinamico.S1.json'), 'utf8'));
+  assert.equal(sinal.estado, 'armado');
+  assert.doesNotMatch(stopReal(m, 'S1').systemMessage ?? '', /ligar o loop automático/, 'relógio ativo: o Stop não pede');
+  assert.equal(painelPede(m, 'S1'), false, 'e o painel não pede');
+  gravarSinal(m, 'S1', vazio, false); // o relógio parou: volta a gravar o que os session_crons dizem
+  assert.match(stopReal(m, 'S1').systemMessage ?? '', /ligar o loop automático/, 'parado, o Stop volta a pedir');
+  assert.equal(painelPede(m, 'S1'), true);
+  assert.deepEqual(sinalComRelogio({ session_crons: [{ recurring: false }] }, false), sinalDoLoop({ session_crons: [{ recurring: false }] }), 'sem relógio vale o /loop');
+  assert.equal(sinalComRelogio({ session_crons: undefined }, true).estado, 'armado', 'o relógio vale mesmo sem session_crons legível');
+});

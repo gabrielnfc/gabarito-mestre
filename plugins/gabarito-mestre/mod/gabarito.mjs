@@ -139,9 +139,84 @@ async function publicarSinalLoop($, e) {
   try { cwd = await $.session.root(); } catch { return; }
   let emMs;
   try { emMs = Number(await $.clock.now()); } catch { emMs = Date.now(); }
-  const q = gravarSinalLoop({ pluginRoot: $.plugin.root, ...sinalDoLoop(e), sessao: e?.session_id, emMs });
+  const q = gravarSinalLoop({ pluginRoot: $.plugin.root, ...sinalComRelogio(e, relogioAtivo), sessao: e?.session_id, emMs });
   if (q === null) return;
   try { await $.process.run(q.argv, { cwd, stdin: q.stdin, timeoutMs: 5000 }); } catch { /* sem ponte: o sinal fica velho, o leitor trata como não conferível */ }
+}
+
+// ─────────────────────────────────────────────────────────────── GM-33 T25 (REQ-REL-1): o relógio sem modelo
+// A cada minuto o mod roda `gates/scripts/relogio.mjs volta` (nenhuma volta chama o modelo) e só abre turno da regente com AÇÃO NOVA (a regra e o estado são do script).
+// Com o relógio ativo o mod grava `armado` no sinal do loop da sessão (a cada volta e no Stop): o Stop (`sinalArmado`) e o painel (`loopDaSessao`) leem o mesmo arquivo e não pedem o /loop.
+// Relógio que falha ou para volta a gravar o que os `session_crons` dizem (o sinal `armado` vale 2 h para quem lê, mas o próximo Stop regrava).
+const INTERVALO_RELOGIO_MS = 60_000;
+let relogioAtivo = false; // a última volta do script respondeu ativa
+let relogio = null; // o `$.clock.every` do relógio (um só)
+let relogioEmVolta = false; // uma volta por vez: a anterior ainda no `node` não ganha outra em cima
+
+/** O sinal do loop com o relógio: ativo vale como `armado` (intervalo de 1 min); parado vale o que os `session_crons` do Stop dizem. Pura. */
+export const sinalComRelogio = (e, ativo) => (ativo === true ? { estado: 'armado', intervalo: 1, dinamico: 0 } : sinalDoLoop(e));
+
+// MA-4 (NÃO MEDIDA): como uma mensagem chega a OUTRA sessão sem turno da regente, e se o `notify_when_idle` do host é alcançável pelo mod. Até a medição os dois caminhos ficam fechados aqui, em duas funções pequenas
+// que recebem o mecanismo por parâmetro (nada de API inventada): sem ele, o aviso à sessão não sai (o relógio ainda abre o turno da regente) e o aviso nativo não existe (vale só o relógio).
+const ENVIO_ENTRE_SESSOES = null;
+const SONDA_DO_AVISO_NATIVO = null;
+
+/** Entrega `aviso` (`{conta, sessionId, pid, texto}`) a outra sessão pelo `envio` dado. Sem `envio` (MA-4 pendente) ⇒ `{ok:false, motivo:'ma4_pendente'}`. Total: nunca lança. */
+export async function enviarAvisoASessao($, aviso, envio = ENVIO_ENTRE_SESSOES) {
+  if (typeof envio !== 'function') return { ok: false, motivo: 'ma4_pendente' };
+  try {
+    await envio(aviso); // o motor recusa `$` passado a função que não é declarada neste arquivo: quem fecha a MA-4 declara a função aqui e a liga em ENVIO_ENTRE_SESSOES
+    return { ok: true };
+  } catch {
+    return { ok: false, motivo: 'envio_falhou' };
+  }
+}
+
+/** O host entrega o aviso nativo de ociosidade? Só `true` se a sonda diz `true`; sem sonda (MA-4 pendente) ou com erro ⇒ `false` (vale o relógio). */
+export function avisoNativoDisponivel(sonda = SONDA_DO_AVISO_NATIVO) {
+  if (typeof sonda !== 'function') return false;
+  try { return sonda() === true; } catch { return false; }
+}
+
+/** O texto do turno que o relógio abre: só as ações novas, e o caminho para o comando. */
+export function textoDoRelogio(linhas) {
+  return `gabarito (relógio): ação nova no loop:\n${linhas.map((l) => `- ${String(l).replace(/[\r\n]+/g, ' ')}`).join('\n')}\nSiga o loop da entrega (o Stop e o painel dizem o comando).`;
+}
+
+/** Uma volta: roda o script, publica o sinal, avisa as outras sessões e, com ação nova, abre UM turno. Total: nunca lança; falha do script desliga o relógio (o sinal volta aos `session_crons`). */
+export async function voltaDoRelogio($) {
+  if (relogioEmVolta) return;
+  relogioEmVolta = true;
+  try {
+    let cwd;
+    try { cwd = await $.session.root(); } catch { relogioAtivo = false; return; }
+    let propria = null;
+    try { const id = await $.session.id(); propria = typeof id === 'string' && id !== '' ? id : null; } catch { propria = null; }
+    let agentes = null; // lista que não se leu conta 1 vivo no núcleo (`vivosDe`): o relógio não abre ação sobre agente que não se conhece
+    try { agentes = await $.agent.list(); } catch { agentes = null; }
+    let j = null;
+    try {
+      const r = await $.process.run(['node', `${$.plugin.root}/gates/scripts/relogio.mjs`, 'volta'], { cwd, stdin: JSON.stringify({ agentes, propria, nativo: avisoNativoDisponivel() }), timeoutMs: 20000 });
+      if (r.exitCode === 0) j = JSON.parse(r.stdout);
+    } catch { j = null; }
+    if (j === null || typeof j !== 'object' || j.ok !== true) { relogioAtivo = false; return; }
+    relogioAtivo = j.ativo === true;
+    if (!relogioAtivo) return;
+    if (propria !== null) await publicarSinalLoop($, { session_id: propria });
+    for (const a of Array.isArray(j.avisos) ? j.avisos : []) await enviarAvisoASessao($, a);
+    const linhas = [...(Array.isArray(j.linhas) ? j.linhas : []), ...(Array.isArray(j.escalar) ? j.escalar : []).map((s) => `sessão ${s?.sessionId ?? s?.pid ?? '?'} sem progresso depois de ${s?.avisos ?? SEM_PROGRESSO_DO_RELOGIO} avisos: abra item na fila do orquestrador`)];
+    if (j.abrir === true || linhas.length > 0) abrirTurno($, textoDoRelogio(linhas));
+  } catch { /* o relógio nunca derruba o mod */ } finally { relogioEmVolta = false; }
+}
+const SEM_PROGRESSO_DO_RELOGIO = 3;
+
+/** Liga o relógio uma só vez (idempotente) e agenda a 1ª volta já: o sinal `armado` nasce sem esperar o minuto. */
+export function garantirRelogioDoGabarito($) {
+  if (relogio !== null) return;
+  try {
+    relogio = $.clock.every(INTERVALO_RELOGIO_MS, () => { voltaDoRelogio($).catch(() => {}); });
+    $.clock.after(0, () => { voltaDoRelogio($).catch(() => {}); });
+  } catch { relogio = null; }
 }
 
 /**
@@ -1384,6 +1459,7 @@ export const register = (on) => {
       novaConversa(await sessaoDoMod($), conversaNova);
     } catch { /* sem leitura: a conversa se resolve na 1a decisão */ }
     await iniciarPainel($, e);
+    if (interativo) garantirRelogioDoGabarito($); // GM-33 T25: o relógio sem modelo (um só, a cada minuto)
     try {
       await $.command.register({
         name: 'gabarito', description: 'Painel, pausa e retomada do loop', argumentHint: 'painel …|pausar|retomar', immediate: true,

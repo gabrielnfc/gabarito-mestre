@@ -1,0 +1,298 @@
+[
+ {
+  "nome": "T25a_agente_vivo_nao_segura_a_ociosidade",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const ocioso = f.pausa !== true && !(f.vivos > 0) && f.testeEmCurso !== true;",
+  "para": "const ocioso = f.pausa !== true && f.testeEmCurso !== true;",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25a_teste_em_curso_nao_segura_a_ociosidade",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const ocioso = f.pausa !== true && !(f.vivos > 0) && f.testeEmCurso !== true;",
+  "para": "const ocioso = f.pausa !== true && !(f.vivos > 0);",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25a_pausa_nao_segura_a_ociosidade",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const ocioso = f.pausa !== true && !(f.vivos > 0) && f.testeEmCurso !== true;",
+  "para": "const ocioso = !(f.vivos > 0) && f.testeEmCurso !== true;",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25a_waiting_entregue_deixa_de_contar_como_vivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const vivos = vivosDe(agentes);",
+  "para": "const vivos = vivosDe(Array.isArray(agentes) ? agentes.filter((a) => a?.taskStatus !== 'completed') : agentes);",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25a_espera_declarada_nao_cala_a_acao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "new Set(['esperar', 'concluir'])",
+  "para": "new Set(['concluir'])",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25a_concluir_abre_turno",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "new Set(['esperar', 'concluir'])",
+  "para": "new Set(['esperar'])",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25b_chave_repetida_reabre_o_turno",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const jaDitas = new Set(ant.notificadas.filter((k) => presentes.has(k)));",
+  "para": "const jaDitas = new Set();",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25b_chave_dita_nunca_volta_a_valer",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const jaDitas = new Set(ant.notificadas.filter((k) => presentes.has(k)));",
+  "para": "const jaDitas = new Set(ant.notificadas);",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25b_paradas_nao_viram_um_turno_so",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "    linhas: novas.map((c) => c.linha),",
+  "para": "    linhas: novas.slice(0, 1).map((c) => c.linha),",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25b_sem_onboarding_o_relogio_liga",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (!temOnboarding(raiz))",
+  "para": "if (false)",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25c_waiting_recebe_mensagem",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (!viva(s) || s.state !== 'idle') continue;",
+  "para": "if (!viva(s)) continue;",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25c_aviso_sem_janela_de_5_min",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (a.escalado || agoraMs - a.ultimoMs < JANELA_AVISO_MS) { avisosNovos[k] = a; continue; }",
+  "para": "if (a.escalado) { avisosNovos[k] = a; continue; }",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25c_escala_toda_volta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (a.escalado || agoraMs - a.ultimoMs < JANELA_AVISO_MS) { avisosNovos[k] = a; continue; }",
+  "para": "if (agoraMs - a.ultimoMs < JANELA_AVISO_MS) { avisosNovos[k] = a; continue; }",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25c_sem_teto_de_avisos_seguidos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (a.n >= SEM_PROGRESSO_MAX) {",
+  "para": "if (a.n >= 99) {",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25c_aviso_nativo_nao_dispensa_a_mensagem",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (chaveDasAcoes !== null && f.nativo !== true) {",
+  "para": "if (chaveDasAcoes !== null) {",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25d_relogio_parado_some_do_cartao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (ctx.relogio?.parado === true) L.push(",
+  "para": "if (false) L.push(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"GM-33 T25\" test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25d_relogio_recente_aparece_como_parado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "return agoraMs - em > PARADO_MS ?",
+  "para": "return agoraMs - em > 0 ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"GM-33 T25\" test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25d_cartao_le_so_a_raiz_da_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "relogio: relogioParado(raizPrincipalDe(root), agora),",
+  "para": "relogio: relogioParado(root, agora),",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"GM-33 T25\" test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25d_relogio_ativo_nao_arma_o_sinal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "(ativo === true ? { estado: 'armado', intervalo: 1, dinamico: 0 } : sinalDoLoop(e))",
+  "para": "(false ? { estado: 'armado', intervalo: 1, dinamico: 0 } : sinalDoLoop(e))",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25d_relogio_parado_continua_armado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "(ativo === true ? { estado: 'armado', intervalo: 1, dinamico: 0 } : sinalDoLoop(e))",
+  "para": "({ estado: 'armado', intervalo: 1, dinamico: 0 })",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25d_volta_nao_publica_o_sinal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (propria !== null) await publicarSinalLoop($, { session_id: propria });\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25d_relogio_fica_ativo_apos_resposta_inativa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "relogioAtivo = j.ativo === true;",
+  "para": "relogioAtivo = true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25d_mod_cria_um_relogio_por_abertura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (relogio !== null) return;\n  try {\n    relogio = $.clock.every(",
+  "para": "  try {\n    relogio = $.clock.every(",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25d_mod_liga_o_relogio_em_sessao_nao_interativa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (interativo) garantirRelogioDoGabarito($);",
+  "para": "garantirRelogioDoGabarito($);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25d_mod_abre_turno_so_se_abrir_ou_escalar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (j.abrir === true || linhas.length > 0) abrirTurno(",
+  "para": "if (linhas.length > 0 || true) abrirTurno(",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25d_mod_manda_aviso_sem_mecanismo_da_ma4",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (typeof envio !== 'function') return { ok: false, motivo: 'ma4_pendente' };\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25d_mod_aviso_nativo_sempre_existe",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "try { return sonda() === true; } catch { return false; }",
+  "para": "try { return sonda() === true; } catch { return true; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T25e_conta_unica_para_todas_as_leituras",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "return propria ? base : { ...base, CLAUDE_CONFIG_DIR: conta };",
+  "para": "return base;",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25e_so_a_primeira_conta_e_lida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "for (let i = 0; i < contas.length; i++) {",
+  "para": "for (let i = 0; i < Math.min(contas.length, 1); i++) {",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25e_conta_propria_ganha_variavel_de_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "env: envDaConta(env, c.conta, i === 0) }));",
+  "para": "env: envDaConta(env, c.conta, false) }));",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25e_posse_da_vaga_vaza_para_a_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "for (const k of ENV_DA_VAGA) delete base[k];",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25f_pausa_ou_agente_cala_a_parada_do_nucleo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const valem = ocioso ? [...parou, ...acoes] : parou;",
+  "para": "const valem = ocioso ? [...parou, ...acoes] : [];",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25f_espera_declarada_cala_a_parada_gravada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "    if (e.parada) {",
+  "para": "    if (e.parada && e.acao?.tipo !== 'esperar') {",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25f_pausa_cala_a_parada_do_nucleo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "    if (a.tipo === 'parar') {",
+  "para": "    if (a.tipo === 'parar' && f.pausa !== true) {",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25f_parada_dita_duas_vezes_quando_vem_do_diario_e_do_nucleo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (!motivosDoDiario.has(a.motivo))",
+  "para": "if (true)",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25f_parada_fechada_por_task_continua_aberta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": ".some((e) => TIPOS_DE_TASK.includes(e.tipo))",
+  "para": ".some(() => false)",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T25g_marca_de_gate_morto_conta_como_teste_em_curso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "donoDaMarca(l.marca, eu) === 'vivo'",
+  "para": "donoDaMarca(l.marca, eu) !== 'meu'",
+  "teste": "node --experimental-strip-types --test test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
