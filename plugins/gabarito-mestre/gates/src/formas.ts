@@ -28,6 +28,8 @@ export const TIPOS_EVENTO: readonly TipoEvento[] = Object.freeze([
   'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo',
   // GM-32 T20: a pergunta ao dono, o recibo gravado, o aviso da sessão e a limpeza confirmada pelo mod (tipos novos da 2.8.1)
   'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa',
+  // GM-33 T22: a marca do prompt do dono que o hook UserPromptSubmit grava (tipo próprio: dono.mensagem abre a pendência de aprendizado)
+  'dono.prompt',
 ] as const satisfies readonly TipoEvento[]);
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
@@ -374,7 +376,7 @@ const donoMensagem: Regra = (o) => {
   const chars = campo(o, 'chars');
   const charsErro = chars === undefined ? obrigatorio('chars') : typeof chars === 'number' && Number.isInteger(chars) && chars >= 0 ? null : 'campo `chars` inválido: esperado inteiro ≥ 0';
   const extra = Object.keys(o).find((k) => k !== 'sha256' && k !== 'chars');
-  return primeiro(exigirSha256(o), charsErro, extra === undefined ? null : `campo \`${extra}\` não permitido: \`dono.mensagem\` carrega só {sha256, chars}`);
+  return primeiro(exigirSha256(o), charsErro, extra === undefined ? null : `campo \`${extra}\` não permitido: \`dono.mensagem\` e \`dono.prompt\` carregam só {sha256, chars}`);
 };
 
 // ── GM-14 T1: fato.medido, nota, dono.resposta ────────────────────────────────────────────────────────────────────────────────
@@ -876,6 +878,8 @@ const REGRAS: ReadonlyMap<string, Regra> = new Map<string, Regra>([
   ['aprendizado', aprendizado],
   ['aprendizado.nada', aprendizadoNada],
   ['dono.mensagem', donoMensagem],
+  // GM-33 T22: a marca do hook `prompt-dono.sh` tem a mesma forma (só {sha256, chars}) e outro tipo
+  ['dono.prompt', donoMensagem],
   // GM-14: fato medido (forma exata por chave), anotação do orquestrador e resposta do dono por botão.
   ['fato.medido', fatoMedido],
   ['nota', nota],

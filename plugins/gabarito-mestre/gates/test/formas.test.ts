@@ -1441,3 +1441,19 @@ test('recibo-revisor-sem-sha-decisao: a forma do recibo EXIGE o sha (sem ele nã
   assert.equal(formaNaGravacao('recibo.gravado', gravado), null);
   assert.equal(formaInvalida('recibo.gravado', { ...gravado, sha: 'a'.repeat(40) }), null);
 });
+
+// ── GM-33 T22 (REQ-REG-5): a marca do prompt do dono que o hook `prompt-dono.sh` grava (mutação T22u: tipo fora de TIPOS_EVENTO; T22v: forma aceita o texto) ──
+test('formas-dono-prompt: `dono.prompt` entra em TIPOS_EVENTO, aceita só {sha256, chars} e nunca o texto do prompt', () => {
+  assert.ok(TIPOS_EVENTO.includes('dono.prompt' as never), 'entra em TIPOS_EVENTO');
+  const bom = { sha256: H, chars: 5 };
+  ok('dono.prompt', bom);
+  assert.equal(formaNaGravacao('dono.prompt', bom), null);
+  ok('dono.prompt', { ...bom, chars: 0 });
+  assert.match(formaInvalida('dono.prompt', undefined) as string, /dados ausente/);
+  for (const x of [null, 'x', 7, []]) assert.match(formaInvalida('dono.prompt', x) as string, /corrompido/);
+  ruim('dono.prompt', { chars: 5 }, /sha256/);
+  ruim('dono.prompt', { sha256: H }, /chars/);
+  for (const chars of [-1, 1.5, '5', null, NaN]) ruim('dono.prompt', { ...bom, chars }, /chars/);
+  for (const sha256 of ['', 'abc', 'A'.repeat(64), 7, null]) ruim('dono.prompt', { ...bom, sha256 }, /sha256/);
+  for (const extra of ['texto', 'prompt', 'sessao']) ruim('dono.prompt', { ...bom, [extra]: 'x' }, new RegExp(extra));
+});

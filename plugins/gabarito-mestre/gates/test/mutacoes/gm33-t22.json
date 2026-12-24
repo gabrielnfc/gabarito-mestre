@@ -270,5 +270,37 @@
     "para": "'comando_falhou']",
     "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm31-listas test/formas.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22s_relogio_abre_a_janela",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (PROMPT_DO_RELOGIO_RE.test(prompt))",
+    "para": "if (false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern relogio-nao-abre ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22t_marca_volta_a_dono_mensagem",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const TIPO_MARCA_DO_DONO = 'dono.prompt'",
+    "para": "const TIPO_MARCA_DO_DONO = 'dono.mensagem'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern marca-nao-abre-pendencia ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22u_tipo_novo_fora_de_formas",
+    "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+    "de": "['dono.prompt', donoMensagem]",
+    "para": "['dono.prompt', () => null]",
+    "teste": "node --experimental-strip-types --test --test-name-pattern formas-dono-prompt test/formas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22v_marca_conta_como_progresso",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/pouso.js",
+    "de": "'dono.mensagem', 'dono.prompt',",
+    "para": "'dono.mensagem',",
+    "teste": "node --experimental-strip-types --test --test-name-pattern marca-nao-e-progresso ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

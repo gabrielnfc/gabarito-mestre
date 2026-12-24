@@ -1094,16 +1094,23 @@ function negaSombra(entrada: EntradaHook, raizSessao: string | null): string | n
  * Com loop ativo, `AskUserQuestion` só passa se o `header` de CADA pergunta traz uma categoria do dono (D4: `CATEGORIAS` menos `tecnica`, mais
  * `dona_ilegivel`, REQ-DNO-1) ou `sombra:<8 do hash>` de uma `decisao.sombra` com `fora_da_regra`. Senão `deny` com o `sombra.mjs perguntar`
  * montado (a dúvida técnica é da Sombra). Passa sem motivo: sem loop (sem `plano.json` da entrega da branch), conversa iniciada pelo dono (o
- * último `dono.mensagem` é mais novo que o último evento de turno do loop desta sessão) e diário ilegível (calar o dono é pior: passa e avisa).
+ * última marca `dono.prompt` é mais novo que o último evento de turno do loop desta sessão) e diário ilegível (calar o dono é pior: passa e avisa).
  * Cada pergunta que passa com motivo grava 1 `pergunta.dono {categoria | pergunta_hash, sessao}`.
  * LIMITES: o motivo vai no `header` sem corte (o limite de tamanho do `header` na ferramenta não foi medido, MA-2); só esse canal é barrado
  * (pergunta em texto livre não é); o `--req` do comando é do orquestrador, a guarda não o sabe.
  */
 const CATEGORIAS_DO_DONO: readonly string[] = CATEGORIAS.filter((c) => c !== 'tecnica');
 const HASH_SOMBRA_RE = /^sombra:([0-9a-f]{8})$/;
-/** A marca do dono (hook `prompt-dono.sh`): `dono.mensagem` na sessão de origem. A do mod tem sessão `dono` e não diz de que conversa veio: não vale. */
+/** A marca do dono (hook `prompt-dono.sh`): `dono.prompt` na sessão de origem. A do mod tem sessão `dono` e não diz de que conversa veio: não vale. */
 const SESSAO_DO_MOD = 'dono';
-const ehMarcaDoDono = (e: { tipo?: unknown; agente?: unknown }): boolean => e.tipo === 'dono.mensagem' && e.agente === 'dono';
+const TIPO_MARCA_DO_DONO = 'dono.prompt'; // tipo próprio: `dono.mensagem` abre a pendência de aprendizado `dono` (pendencias.ts) e trocaria pousar/concluir por aprender
+const ehMarcaDoDono = (e: { tipo?: unknown; agente?: unknown }): boolean => e.tipo === TIPO_MARCA_DO_DONO && e.agente === 'dono';
+/**
+ * Prompt do relógio, não do dono: o `/loop` (com ou sem a barra) e a sentinela do wakeup dinâmico (`<<autonomous-loop-dynamic>>`). É o mesmo critério do mod
+ * (`ehMensagemDoDono`, `pouso.ts`: prompt com `command`, `/loop …`). O hook não recebe `command`; vê o texto do prompt. (b) a forma exata do tick no payload do
+ * `UserPromptSubmit` não foi medida sem janela: o transcrito mostra o `/loop …` guardado como o prompt do tick.
+ */
+const PROMPT_DO_RELOGIO_RE = /^\s*(?:\/?loop(?:\s|$)|<<autonomous-loop)/i;
 /**
  * A janela da conversa do dono é POR SESSÃO e vai da última marca do dono DESTA sessão até o fim do turno que o prompt humano abriu. O turno acaba no
  * primeiro `custo.medicao` do orquestrador (o mod o grava a cada `turn.complete`: o turno do mod ou do relógio que vem depois não é conversa do dono) ou
@@ -1136,16 +1143,17 @@ function comandoDaSombra(perguntas: unknown[]): string {
 const dirDoLoop = (raizSessao: string, principal: string | null | typeof ILEGIVEL, id: string): string => dirEntrega(typeof principal === 'string' ? principal : raizSessao, id);
 
 /**
- * REQ-GRD-3, REQ-REG-5 (GM-33 T22, `hooks/prompt-dono.sh`, UserPromptSubmit): grava a marca do dono, `dono.mensagem {sha256, chars}` na sessão de origem
+ * REQ-GRD-3, REQ-REG-5 (GM-33 T22, `hooks/prompt-dono.sh`, UserPromptSubmit): grava a marca do dono, `dono.prompt {sha256, chars}` na sessão de origem
  * (o texto do prompt NUNCA vai ao diário). Só com loop (plano da entrega da branch). Não é decisão: nunca escreve em stdout (a saída do UserPromptSubmit
  * entra no contexto) e nunca bloqueia; qualquer falha é aviso em stderr (fail-open: o prompt do dono passa, e a pergunta seguinte cai na regra geral).
- * Com o mod ligado ele também grava a sua (sessão `dono`, sem origem): são 2 `dono.mensagem` por prompt; a janela só lê a desta sessão e a pendência
+ * Com o mod ligado ele também grava a sua (sessão `dono`, sem origem): o mod grava `dono.mensagem` (sessão `dono`); a janela só lê a marca desta sessão e a pendência
  * de aprendizado `dono` só olha a última mensagem e não barra despacho (FIEL-2 b).
  */
 function registrarMarcaDoDono(payload: Record<string, unknown>): void {
   const prompt = payload.prompt;
   if (typeof prompt !== 'string' || prompt.trim() === '') return;
   if ([CABECALHO, PROMPT_RETOMADA, PROMPT_RECUPERACAO].some((p) => prompt.startsWith(p))) return; // prompt do mod, não do dono
+  if (PROMPT_DO_RELOGIO_RE.test(prompt)) return; // prompt do relógio (/loop, wakeup), não do dono
   const sessao = typeof payload.session_id === 'string' && SESSAO_RE.test(payload.session_id) && payload.session_id !== SESSAO_DO_MOD ? payload.session_id : null;
   if (sessao === null) return aviso('prompt-dono: session_id ausente ou fora do padrão; a marca do dono não foi gravada');
   const cwd = typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : process.cwd();
@@ -1160,7 +1168,7 @@ function registrarMarcaDoDono(payload: Record<string, unknown>): void {
   if (!diarioGravavel(dir)) return aviso('prompt-dono: diário indisponível; a marca do dono não foi gravada');
   const autor = linhaDe(git(raizSessao, ['config', 'user.email'])) ?? 'desconhecido';
   const dados = { sha256: createHash('sha256').update(prompt, 'utf8').digest('hex'), chars: prompt.length };
-  const res = append(dir, sessao, { ts: new Date().toISOString(), autor, sessao, agente: 'dono', tipo: 'dono.mensagem', dados });
+  const res = append(dir, sessao, { ts: new Date().toISOString(), autor, sessao, agente: 'dono', tipo: TIPO_MARCA_DO_DONO, dados });
   if (!res.ok) aviso(`prompt-dono: diário não gravou a marca do dono (${res.erro})`);
 }
 

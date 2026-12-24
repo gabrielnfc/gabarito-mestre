@@ -43,8 +43,8 @@ const grava = (repo, sessao, agente, tipo, dados, ts) => {
   assert.equal(r.ok, true, JSON.stringify(r));
 };
 /** A marca do dono como o hook `prompt-dono.sh` a grava: na sessão de origem. `msgDoMod` é a do mod (sessão `dono`): não diz de que conversa veio. */
-const msgDoDono = (repo, ts, sessao = 's1') => grava(repo, sessao, 'dono', 'dono.mensagem', { sha256: 'a'.repeat(64), chars: 5 }, ts);
-const msgDoMod = (repo, ts) => grava(repo, 'dono', 'dono', 'dono.mensagem', { sha256: 'a'.repeat(64), chars: 5 }, ts);
+const msgDoDono = (repo, ts, sessao = 's1') => grava(repo, sessao, 'dono', 'dono.prompt', { sha256: 'a'.repeat(64), chars: 5 }, ts);
+const msgDoMod = (repo, ts) => { grava(repo, 'dono', 'dono', 'dono.mensagem', { sha256: 'a'.repeat(64), chars: 5 }, ts); grava(repo, 'dono', 'dono', 'dono.prompt', { sha256: 'a'.repeat(64), chars: 5 }, ts); }; // o mod só grava dono.mensagem; o dono.prompt na sessão `dono` fixa que a guarda não o aceita (defesa)
 const custoDoTurno = (repo, sessao, ts, agente = 'orquestrador') => grava(repo, sessao, agente, 'custo.medicao', { input: 1, output: 1, cache_leitura: 0, cache_criacao: 0, modelo: 'm' }, ts);
 const turnoDoLoop = (repo, sessao, ts, tipo = 'task.iniciada') => grava(repo, sessao, 'orquestrador', tipo, tipo === 'task.reaberta' ? { task: 'T1', origem: 'retomada' } : { task: 'T1' }, ts);
 const sombraCli = (cwd, args) => {
@@ -167,7 +167,7 @@ describe('pergunta ao dono com motivo (REQ-REG-5)', () => {
     assert.deepEqual(gravadas(repo), []);
   });
 
-  test('conversa-do-dono-passa: dono.mensagem mais nova que o último turno do loop da sessão passa sem motivo; turno do loop depois nega', () => {
+  test('conversa-do-dono-passa: a marca do dono (dono.prompt) mais nova que o último turno do loop da sessão passa sem motivo; turno do loop depois nega', () => {
     const repo = novo();
     msgDoDono(repo, '2026-12-24T10:00:00.000Z');
     assert.equal(pergunta(repo, ['Qual?']).decisao, undefined, 'só a mensagem do dono');

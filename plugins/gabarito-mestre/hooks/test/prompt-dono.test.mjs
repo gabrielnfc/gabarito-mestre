@@ -7,6 +7,8 @@
  *  o texto do prompt NUNCA vai ao diário (só {sha256, chars}) ................ prompt-dono-nao-grava-o-texto ... T22n
  *  não bloqueia nem escreve em stdout; fail-open declarado .................... prompt-dono-nao-bloqueia ........ T22o
  *  prompt do mod (retomada) e sem loop não gravam ............................. prompt-dono-so-do-dono ........... T22p
+ *  prompt do relógio (/loop, sentinela do wakeup) não é o dono ................ prompt-dono-relogio-nao-abre ..... T22s
+ *  a marca é de tipo próprio e não abre a pendência de aprendizado `dono` ..... prompt-dono-marca-nao-abre-pendencia T22t
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,7 +40,9 @@ function prompt(repo, texto, sessao = 's1', { env = {}, extra = {} } = {}) {
 }
 const perguntar = (repo, sessao = 's1') => rodar(repo, 'AskUserQuestion', { questions: [{ question: 'Pode instalar?', header: 'Pode instalar?', options: [{ label: 'sim', description: 'sim' }, { label: 'não', description: 'não' }], multiSelect: false }] }, { session_id: sessao });
 const eventos = (repo) => eventosDe(repo).flatMap((f) => f.texto.split('\n').filter(Boolean).map((l) => JSON.parse(l)));
-const marcas = (repo) => eventos(repo).filter((e) => e.tipo === 'dono.mensagem');
+/** O tipo próprio da marca do hook: não é `dono.mensagem`, que abre a pendência de aprendizado `dono` (REQ-APR-2) e troca pousar por aprender. */
+const TIPO_MARCA = 'dono.prompt';
+const marcas = (repo) => eventos(repo).filter((e) => e.tipo === TIPO_MARCA);
 
 describe('prompt-dono.sh: a marca do dono sem o mod (T22)', () => {
   test('prompt-dono-abre-o-turno: com o mod desligado, o prompt humano abre a pergunta sem motivo (gabarito-instalar) naquele turno; fora dele nega', () => {
@@ -100,6 +104,55 @@ describe('prompt-dono.sh: a marca do dono sem o mod (T22)', () => {
     const doente = prompt(repo, 'oi');
     assert.equal(doente.status, 0);
     assert.equal(doente.stdout, '');
+  });
+
+  test('prompt-dono-relogio-nao-abre: o prompt do /loop (com e sem barra) e a sentinela do wakeup não gravam marca nem abrem a pergunta sem motivo; o humano com a palavra loop no meio grava', () => {
+    const repo = novo();
+    for (const texto of ['/loop siga o loop da entrega com a skill gabarito-loop', '/loop 5m confira o CI', '  /loop', 'loop siga a entrega', '<<autonomous-loop-dynamic>>']) {
+      const r = prompt(repo, texto);
+      assert.equal(r.status, 0, texto);
+      assert.deepEqual(marcas(repo), [], texto);
+      assert.equal(perguntar(repo).decisao, 'deny', texto);
+    }
+    for (const texto of ['siga o loop da entrega com a skill gabarito-loop', '/looping não é comando', 'o loop travou']) prompt(repo, texto);
+    assert.equal(marcas(repo).length, 3, 'o humano com a palavra no meio, ou comando de outro nome, é o dono');
+    assert.equal(perguntar(repo).decisao, undefined);
+  });
+
+  test('prompt-dono-marca-nao-abre-pendencia: depois do prompt humano o `proxima` real não devolve aprender por causa da marca; a mensagem do mod (dono.mensagem) segue abrindo (REQ-APR-2)', () => {
+    const repo = novo();
+    const proxima = () => JSON.parse(spawnSync(process.execPath, [join(PLUGIN, 'gates', 'scripts', 'loop.mjs'), 'proxima', '--vivos', '0'], { cwd: repo, encoding: 'utf8', env: cleanEnv({ CLAUDE_PROJECT_DIR: repo, CLAUDE_PLUGIN_ROOT: PLUGIN }) }).stdout).acao;
+    // T1 integrada e o aprendizado do fechamento fechado: a ação é `concluir`, e uma pendência `dono` aberta a trocaria por `aprender` (loop.ts, regra 8)
+    const dirE = join(repo, '.harness', 'entregas', 'GM-10');
+    const sem = (tipo, dados, n) => { const r = append(dirE, 'loop', { ts: `2026-12-24T09:0${n}:00.000Z`, autor: 't@exemplo.com', sessao: 'loop', agente: 'orquestrador', tipo, dados }); assert.equal(r.ok, true, JSON.stringify(r)); };
+    sem('task.iniciada', { task: 'T1', papel: 'implementador' }, 0);
+    sem('task.concluida', { task: 'T1', sha: 'a'.repeat(40) }, 1);
+    sem('review.veredito', { task: 'T1', veredito: 'APROVADO', rodada: 1, blocker: 0, major: 0 }, 2);
+    sem('task.integrada', { task: 'T1' }, 3);
+    sem('aprendizado.nada', { gatilho: { sessao: 'loop', seq: 4 }, motivo: 'nada a aprender neste fechamento' }, 4);
+    assert.equal(proxima().tipo, 'concluir', 'controle: sem marca');
+    prompt(repo, 'instala o gabarito neste repo');
+    assert.equal(marcas(repo).length, 1, 'a marca foi gravada');
+    assert.equal(eventos(repo).filter((e) => e.tipo === 'dono.mensagem').length, 0, 'e não é dono.mensagem');
+    assert.equal(proxima().tipo, 'concluir', 'a marca do hook não abre a pendência de aprendizado');
+    const g = append(join(repo, '.harness', 'entregas', 'GM-10'), 'dono', { ts: new Date(Date.now() + 2000).toISOString(), autor: 't@exemplo.com', sessao: 'dono', agente: 'dono', tipo: 'dono.mensagem', dados: { sha256: 'a'.repeat(64), chars: 5 } });
+    assert.equal(g.ok, true);
+    assert.equal(proxima().tipo, 'aprender', 'a mensagem do mod abre a pendência `dono`');
+  });
+
+  test('prompt-dono-marca-nao-e-progresso: a marca do hook não é trabalho do loop: depois de `loop.parar` o diário segue parado (jaParou) e a contagem de progresso não muda', async () => {
+    const { jaParou, marcaDeProgresso } = await import('../../gates/dist/pouso.js');
+    const repo = novo();
+    const dirE = join(repo, '.harness', 'entregas', 'GM-10');
+    const g = append(dirE, 'loop', { ts: '2026-12-24T09:00:00.000Z', autor: 't@exemplo.com', sessao: 'loop', agente: 'orquestrador', tipo: 'loop.parar', dados: { motivo: 'pausa_dono' } });
+    assert.equal(g.ok, true, JSON.stringify(g));
+    const antes = eventos(repo);
+    assert.equal(jaParou(antes), true, 'controle');
+    prompt(repo, 'oi');
+    const depois = eventos(repo);
+    assert.equal(marcas(repo).length, 1);
+    assert.equal(jaParou(depois), true, 'a marca do hook desfez a parada');
+    assert.equal(marcaDeProgresso(depois), marcaDeProgresso(antes), 'a marca do hook contou como progresso');
   });
 
   test('prompt-dono-so-do-dono: prompt do mod, vazio, sem loop e sem onboarding não gravam marca', () => {

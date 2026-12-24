@@ -38,7 +38,7 @@ test('origem-tabela-cada-tipo', () => {
     'emenda.proposta': null, 'spec.emendada': null, 'emenda.rejeitada': null,
     'entrega.inicio': AUTO, 'entrega.smoke': AUTO, 'entrega.rollback': AUTO, 'entrega.fim': AUTO, 'entrega.agendada': AUTO,
     'spec.aprovada': VOCE, 'spec.aplicada': ORQ, 'entrega.devolvida': AUTO,
-    'aprendizado': null, 'aprendizado.nada': null, 'dono.mensagem': null,
+    'aprendizado': null, 'aprendizado.nada': null, 'dono.mensagem': null, 'dono.prompt': null,
     'fato.medido': AUTO, 'nota': ORQ, 'dono.resposta': '(você respondeu: Sim)',
     'task.fora': VOCE, 'entrega.encerrada': AUTO, 'entrega.reaberta': VOCE, 'guarda.autonomia_usada': AUTO,
     'task.herdada': null, 'pr.parcial': VOCE, // GM-23 T14 (S11)
