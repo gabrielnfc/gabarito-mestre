@@ -1,0 +1,58 @@
+[
+ {
+  "nome": "T47a_chave_sem_sessao_so_versao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const chave = `recarga:${sessao}`;",
+  "para": "const chave = `recarga:${v.instalada}`;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47b_marca_de_outra_sessao_cala",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const chave = `recarga:${sessao}`;",
+  "para": "const chave = 'recarga';",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47c_sem_id_grava_e_recarrega",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (sessao === null) return;\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47d_tipo_da_nota_abre_pergunta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "dados: { tipo: 'desvio', texto: `plugin recarregado",
+  "para": "dados: { tipo: 'assunto', texto: `plugin recarregado",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47e_sem_dono_recarrega",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "para": "if (!agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47f_sem_nao_agendado_recarrega",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "para": "if (dono && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T47g_marca_ignora_a_versao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "marca.versao === v.instalada) return;",
+  "para": "true) return;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

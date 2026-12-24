@@ -1250,20 +1250,23 @@ async function livreParaRecarregar($, c) {
   } catch { return false; }
 }
 
-/** No fim normal de turno: versão instalada ≠ carregada, livre, interativo ⇒ UM `reload-plugins` por versão instalada (marca no store, gravada ANTES: lançar nunca repete). */
+/** No fim normal de turno: versão instalada ≠ carregada, livre, interativo ⇒ UM `reload-plugins` por versão instalada EM CADA SESSÃO (GM-32 T47). O `$.store` é da máquina (todas as sessões o leem), então a marca leva o id da sessão: a de uma não cala a outra, e a falha numa não cala as demais. Uma chave por sessão (`recarga:<sessão>`, valor com a versão): gravar troca a marca da versão anterior da MESMA sessão, o store não cresce por versão e nunca toca a marca de outra sessão. Gravada ANTES do reload: lançar nunca repete. Sem id de sessão legível ⇒ não recarrega e não grava (falha segura). */
 async function recarregarPlugin($) {
   if (!interativo) return;
   const v = await versaoNova($);
   if (v === null) return;
-  const chave = `recarga:${v.instalada}`;
+  const sessao = await sessaoDoMod($);
+  if (sessao === null) return;
+  const chave = `recarga:${sessao}`;
   let c = null;
   try {
-    if ((await $.store.get(chave)) !== undefined) return;
+    const marca = await $.store.get(chave);
+    if (marca !== null && typeof marca === 'object' && marca.versao === v.instalada) return;
     c = (await loopAtivo($)).c;
     if (!(await livreParaRecarregar($, c))) return;
-    await $.store.set(chave, { estado: 'feito', de: v.carregada, desde: await $.clock.now() });
+    await $.store.set(chave, { estado: 'feito', versao: v.instalada, de: v.carregada, desde: await $.clock.now() });
     const lido = await $.store.get(chave);
-    if (lido === null || typeof lido !== 'object' || lido.estado !== 'feito') return; // marca que não gravou: sem ela o reload repetiria
+    if (lido === null || typeof lido !== 'object' || lido.estado !== 'feito' || lido.versao !== v.instalada) return; // marca que não gravou: sem ela o reload repetiria
   } catch { return; }
   let retorno;
   try {
@@ -1278,7 +1281,7 @@ async function recarregarPlugin($) {
     await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar o recarregamento. Se o painel seguir atrás, digite /reload-plugins.`);
     return;
   }
-  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'assunto', texto: `plugin recarregado ${v.carregada} → ${v.instalada} (reload-plugins pelo mod)` } });
+  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: `plugin recarregado ${v.carregada} → ${v.instalada} (reload-plugins pelo mod)` } });
   await avisar($, `gabarito: plugin recarregado (${v.carregada} → ${v.instalada}). O código do próprio mod só muda numa sessão nova.`);
 }
 
@@ -1348,7 +1351,7 @@ export const register = (on) => {
         } finally {
           if (dono && !agendado) ocupado = false;
         }
-        // GM-32 T46: depois do pouso e da decisão do turno, com o fim NORMAL e sem pouso agendado, o plugin atualizado é recarregado (uma vez por versão)
+        // GM-32 T46: depois do pouso e da decisão do turno, com o fim NORMAL e sem pouso agendado, o plugin atualizado é recarregado (uma vez por versão em cada sessão)
         if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);
       }
     } catch { /* falha do mod não derruba o turno */ }

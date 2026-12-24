@@ -7,6 +7,7 @@ import { arquivoSinalLoop, gravarSinalLoop, interpretarSinalLoop, sinalDoLoop } 
 import { botoesComNomes, chavePouso, colunasDosBotoes, faixaDe, faixaUmaLinha, avisoPaneEspera, botoesDoTopo, gravarContexto, indiceDoTopo, LIMITE_DESATUALIZADO_S } from '../painel.mjs'
 import { lerLeitura, pousoPendente, tentativasDoPouso } from '../../gates/dist/pouso-pendente.js'
 import { proximaAcao } from '../../gates/dist/loop.js'
+import { perguntasAbertas } from '../../gates/dist/perguntas.js'
 import { projetarPainel } from '../../gates/dist/painel.js'
 import { textoEspera, textoPausa } from '../../gates/dist/painel-texto.js'
 import { pousoDaFronteira } from '../../gates/dist/pouso.js'
@@ -7401,8 +7402,8 @@ test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 even
   expect(notas46(m)[0].dados.texto).toContain('2.8.0')
   expect(notas46(m)[0].dados.texto).toContain('2.8.1')
   expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
-  expect(m.log.indexOf('store.set:recarga:2.8.1:feito')).toBeGreaterThan(-1)
-  expect(m.log.indexOf('store.set:recarga:2.8.1:feito')).toBeLessThan(m.log.indexOf('reload')) // a marca antes do comando: lançar nunca repete
+  expect(m.log.indexOf('store.set:recarga:sess-1:feito')).toBeGreaterThan(-1)
+  expect(m.log.indexOf('store.set:recarga:sess-1:feito')).toBeLessThan(m.log.indexOf('reload')) // a marca antes do comando: lançar nunca repete
 })
 
 test('recarga-mesma-versao: versão igual não chama reload nem grava', async ($, on) => {
@@ -7422,13 +7423,13 @@ test('recarga-uma-vez-por-versao: o 2º turno na mesma versão não repete (marc
 })
 
 test('recarga-marca-no-store: módulo recarregado (marca já no store) não repete', async ($, on) => {
-  const m = await livre46($, on, { storeInicial: { 'recarga:2.8.1': { estado: 'feito' } } })
+  const m = await livre46($, on, { storeInicial: { 'recarga:sess-1': { estado: 'feito', versao: '2.8.1' } } })
   await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(0)
 })
 
 test('recarga-outra-versao: a marca é por versão instalada; outra versão recarrega de novo', async ($, on) => {
-  const n = await livre46($, on, { storeInicial: { 'recarga:2.8.1': { estado: 'feito' } }, versoes: { carregada: '2.8.0', instalada: '2.8.2' } })
+  const n = await livre46($, on, { storeInicial: { 'recarga:sess-1': { estado: 'feito', versao: '2.8.1' } }, versoes: { carregada: '2.8.0', instalada: '2.8.2' } })
   await n.turno(); await n.clock.settle()
   expect(n.est.reloads).toBe(1)
 })
@@ -7438,7 +7439,7 @@ test('recarga-adia-task-em-voo: com task em voo adia; livre, recarrega', async (
   await m.turno(); await m.clock.settle()
   await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(0)
-  expect(m.log).not.toContain('store.set:recarga:2.8.1:feito') // adiada não gasta a marca
+  expect(m.log).not.toContain('store.set:recarga:sess-1:feito') // adiada não gasta a marca
   m.add('orquestrador', 'task.concluida', { task: 'a', sha: 'x' })
   await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(1)
@@ -7534,5 +7535,88 @@ test('recarga-passa-a-raiz-da-sessao: a ponte recebe a raiz do projeto da sessã
   const m = await livre46($, on)
   await m.turno(); await m.clock.settle()
   expect(m.est.versoesStdin[0].cwd).toBe(RAIZ)
+})
+
+// ---- GM-32 T47: a marca da recarga é DA SESSÃO (o $.store é da máquina: todas as sessões o leem) ----
+test('recarga-por-sessao-duas-sessoes: A e B com o mesmo store: cada uma recarrega 1 vez, a marca de A não é de B', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  await novaSessao(m, 'sess-B')
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(2)
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(2)
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(2) // cada uma a sua vez, depois nada
+  await novaSessao(m, 'sess-1')
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(2) // A volta: a marca dela segue valendo
+})
+
+test('recarga-por-sessao-marca-de-outra-sessao: marca de A no store não cala B', async ($, on) => {
+  const m = await livre46($, on, { storeInicial: { 'recarga:sess-A': { estado: 'feito', versao: '2.8.1' } } })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-por-sessao-falha-em-A: o reload de A falha; B ainda tenta e avisa', async ($, on) => {
+  const o: Opc = { percent: 10, versoes: V_NOVA, reloadFalha: true }
+  const m = mundo($, on, o); await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.toasts.filter((t) => t.includes('/reload-plugins'))).toHaveLength(1)
+  o.reloadFalha = false
+  await novaSessao(m, 'sess-B')
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(2)
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+})
+
+test('recarga-por-sessao-mesma-sessao-mesma-versao: a 2ª e a 3ª chamada não recarregam', async ($, on) => {
+  const m = await livre46($, on)
+  for (let i = 0; i < 3; i++) { await m.turno(); await m.clock.settle() }
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-por-sessao-sem-id: sem id de sessão legível não recarrega e não grava marca', async ($, on) => {
+  const m = await livre46($, on, { sessaoIdFalha: true })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(0)
+  expect(m.log.filter((l) => l.startsWith('store.set:recarga'))).toHaveLength(0)
+})
+
+test('recarga-por-sessao-troca-a-marca-da-versao-anterior: nova versão na mesma sessão recarrega e troca a marca (uma chave por sessão, sem acumular)', async ($, on) => {
+  const m = await livre46($, on, { storeInicial: { 'recarga:sess-1': { estado: 'feito', versao: '2.8.0' }, 'recarga:sess-A': { estado: 'feito', versao: '2.8.1' } } })
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+  expect(m.log.filter((l) => l.startsWith('store.delete:recarga'))).toHaveLength(0) // a marca de outra sessão nunca é apagada
+  await m.turno(); await m.clock.settle()
+  expect(m.est.reloads).toBe(1)
+})
+
+test('recarga-evento-nao-abre-pergunta: a nota da recarga é de tipo sem pergunta (desvio): perguntasAbertas devolve 0, trilha não identificada', async ($, on) => {
+  const m = await livre46($, on)
+  await m.turno(); await m.clock.settle()
+  const nota = notas46(m)[0]
+  expect(nota.dados.tipo).toBe('desvio')
+  const ev = { seq: 99, ts: '2026-11-03T01:00:00.000Z', autor: 'a', sessao: 's0', agente: nota.agente, tipo: nota.tipo, dados: nota.dados, hash_anterior: null }
+  expect(perguntasAbertas([ev] as any, { identificada: false } as any, {})).toHaveLength(0)
+  // controle: a mesma nota como `assunto` abriria a pergunta ao dono (é o que o tipo fixado evita)
+  expect(perguntasAbertas([{ ...ev, dados: { ...ev.dados, tipo: 'assunto' } }] as any, { identificada: false } as any, {})).toHaveLength(1)
+})
+
+test('recarga-gatilho-pouso-agendado: o turno que agenda o pouso (/clear) não recarrega, mesmo livre', async ($, on) => {
+  const m = await livre46($, on, { percent: 61, eventos: B_FEITA, agora: BASE })
+  await m.turno() // sem settle: o pouso está agendado, ainda não começou (store vazio, nada em voo)
+  expect(m.est.reloads).toBe(0)
+  expect(m.est.versoesLidas).toBe(0)
+})
+
+test('recarga-gatilho-sem-dono: o turn.complete que não é o dono do turno (o do pouso segue ocupado) não recarrega', async ($, on) => {
+  const m = await livre46($, on, { percent: 61, eventos: B_FEITA, agora: BASE })
+  await m.turno() // 1º: dono, pouso agendado (ocupado fica até o pouso acabar)
+  await m.turno({ semProxima: true }) // 2º: sem dono
+  expect(m.est.reloads).toBe(0)
+  expect(m.est.versoesLidas).toBe(0)
 })
 
