@@ -1422,3 +1422,22 @@ test('recibo-teto-1200: acima do teto só passa com BLOCKER ou MAJOR; no teto pa
   // o achado nunca é cortado: o texto dele não entra na conta do teto
   assert.equal(FORMAS.reciboInvalido({ ...noTeto, bloqueia: [{ ...ACHADO, texto: 't'.repeat(300), arquivo: 'a'.repeat(200) }] }), null);
 });
+
+// ── GM-33 T23 (REQ-CTX-1, backlog 423-425): limites do achado e a decisão do `sha` do revisor ──────────────────────────────────
+test('recibo-achado-limites: o texto do achado vai até 300 caracteres e o arquivo até 200; um a mais recusa', () => {
+  for (const nivel of ['BLOCKER', 'MAJOR']) {
+    assert.equal(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [{ nivel, texto: 't'.repeat(300), arquivo: 'a'.repeat(200) }] }), null, `${nivel} no limite`);
+    assert.match(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [{ nivel, texto: 't'.repeat(301), arquivo: 'a' }] }) as string, /bloqueia/, `${nivel} com texto de 301`);
+    assert.match(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [{ nivel, texto: 't', arquivo: 'a'.repeat(201) }] }) as string, /bloqueia/, `${nivel} com arquivo de 201`);
+  }
+});
+
+test('recibo-revisor-sem-sha-decisao: a forma do recibo EXIGE o sha (sem ele não é recibo); o `recibo.gravado` aceita o registro sem sha, porque o CLI copia o que o papel entregou e acusa o sha ausente em `aviso`', () => {
+  const { sha: _s, ...semSha } = RECIBO;
+  assert.match(FORMAS.reciboInvalido(semSha) as string, /sha/, 'recibo sem sha é recusado pela forma');
+  assert.match(FORMAS.reciboInvalido({ ...RECIBO, sha: null }) as string, /sha/, 'sha null também');
+  const gravado = { task: 'T3', papel: 'revisor', arquivo: 'relatorios/T3-revisor-r1.md', resultado: 'REPROVADO', blocker: 1, major: 2 };
+  assert.equal(formaInvalida('recibo.gravado', gravado), null, 'o registro de revisor sem sha é aceito (o aviso é do CLI)');
+  assert.equal(formaNaGravacao('recibo.gravado', gravado), null);
+  assert.equal(formaInvalida('recibo.gravado', { ...gravado, sha: 'a'.repeat(40) }), null);
+});
