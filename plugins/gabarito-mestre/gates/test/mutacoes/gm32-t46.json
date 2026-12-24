@@ -136,10 +136,26 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T46r_sem_releitura",
+  "nome": "T46r_aceita_texto_sem_reloaded",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "depois === null || depois.carregada !== v.instalada",
-  "para": "false",
+  "de": "typeof retorno?.text !== 'string' || !/Reloaded: [1-9]\\d* plugin/.test(retorno.text) || ",
+  "para": "",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46s_aceita_reloaded_zero",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "/Reloaded: [1-9]\\d* plugin/",
+  "para": "/Reloaded: \\d* plugin/",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T46t_sem_releitura_da_instalada",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": " || depois === null || depois.instalada !== v.instalada) {",
+  "para": ") {",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  }

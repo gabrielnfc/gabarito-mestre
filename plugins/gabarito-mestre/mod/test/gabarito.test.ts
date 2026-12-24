@@ -37,8 +37,10 @@ type Opc = {
   versoes?: { carregada: unknown; instalada: unknown } | 'falha'
   /** GM-32 T46: `command.run reload-plugins` lança */
   reloadFalha?: boolean
-  /** GM-32 T46: o reload roda mas a versão carregada não muda (releitura não confirma) */
-  reloadSemEfeito?: boolean
+  /** GM-32 T46: o texto que `command.run reload-plugins` devolve (padrão: a forma medida no spike) */
+  reloadTexto?: string
+  /** GM-32 T46: depois do reload a versão instalada relida muda para esta */
+  instaladaDepois?: string
   submitFalha?: boolean
   submitPendente?: boolean
   storeInicial?: Record<string, unknown>
@@ -431,8 +433,8 @@ function mundo($: any, on: any, o: Opc = {}) {
     if (e.command === 'reload-plugins') { // GM-32 T46: medido no spike (resultado.md): não lança e devolve o resumo
       log.push('reload'); est.reloads += 1
       if (o.reloadFalha) throw new Error('reload-plugins is not available in this mode')
-      if (!o.reloadSemEfeito && o.versoes !== undefined && o.versoes !== 'falha') o.versoes = { ...o.versoes, carregada: o.versoes.instalada } // a sessão passou a carregar a versão nova
-      return { text: 'Reloaded: 1 plugin · 2 skills · 7 agents · 0 hooks' }
+      if (o.instaladaDepois !== undefined && o.versoes !== undefined && o.versoes !== 'falha') o.versoes = { ...o.versoes, instalada: o.instaladaDepois }
+      return { text: o.reloadTexto ?? 'Reloaded: 1 plugin · 2 skills · 7 agents · 0 hooks' } // a carregada NÃO muda (spike: módulo do mod "unchanged")
     }
     if (e.command !== 'clear') return { text: '' }
     log.push('clear'); est.clears += 1
@@ -7507,14 +7509,25 @@ test('recarga-so-fim-normal: Esc e erro de API não recarregam', async ($, on) =
   expect(m.est.reloads).toBe(0)
 })
 
-test('recarga-releitura-nao-confirma: o reload roda mas a carregada não vira a nova ⇒ sem "recarregado", sem evento, aviso com /reload-plugins', async ($, on) => {
-  const m = await livre46($, on, { reloadSemEfeito: true })
+for (const [nome, extra] of [
+  ['texto sem "Reloaded"', { reloadTexto: 'ok' }], ['"Reloaded: 0 plugin"', { reloadTexto: 'Reloaded: 0 plugins · 0 skills' }], ['instalada relida mudou', { instaladaDepois: '2.8.2' }],
+] as [string, Opc][]) {
+  test(`recarga-releitura-nao-confirma: ${nome} ⇒ sem "recarregado", sem evento, aviso com /reload-plugins`, async ($, on) => {
+    const m = await livre46($, on, extra)
+    await m.turno(); await m.clock.settle()
+    expect(m.est.reloads).toBe(1)
+    expect(m.est.versoesLidas).toBe(2) // leitura antes e releitura depois
+    expect(notas46(m)).toHaveLength(0)
+    expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(0)
+    expect(m.toasts.filter((t) => t.includes('/reload-plugins'))).toHaveLength(1)
+  })
+}
+
+test('recarga-confirma-sem-depender-da-carregada: "Reloaded: 1 plugin" e a instalada segue a nova ⇒ recarregado, evento, mesmo com a carregada velha', async ($, on) => {
+  const m = await livre46($, on, { reloadTexto: 'Reloaded: 12 plugins · 2 skills' })
   await m.turno(); await m.clock.settle()
-  expect(m.est.reloads).toBe(1)
-  expect(m.est.versoesLidas).toBe(2) // leitura antes e releitura depois
-  expect(notas46(m)).toHaveLength(0)
-  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(0)
-  expect(m.toasts.filter((t) => t.includes('/reload-plugins'))).toHaveLength(1)
+  expect(notas46(m)).toHaveLength(1)
+  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
 })
 
 test('recarga-passa-a-raiz-da-sessao: a ponte recebe a raiz do projeto da sessão', async ($, on) => {

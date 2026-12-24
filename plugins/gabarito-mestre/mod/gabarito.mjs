@@ -1265,15 +1265,17 @@ async function recarregarPlugin($) {
     const lido = await $.store.get(chave);
     if (lido === null || typeof lido !== 'object' || lido.estado !== 'feito') return; // marca que não gravou: sem ela o reload repetiria
   } catch { return; }
+  let retorno;
   try {
-    await $.command.run({ command: 'reload-plugins' });
+    retorno = await $.command.run({ command: 'reload-plugins' });
   } catch {
     await avisar($, `gabarito: o plugin foi atualizado (${v.carregada} → ${v.instalada}) e a sessão não o recarregou sozinha. Digite /reload-plugins.`);
     return;
   }
-  const depois = await lerVersoes($); // read-back: só diz "recarregado" o que a releitura confirma (a carregada passou a ser B)
-  if (depois === null || depois.carregada !== v.instalada) {
-    await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar a versão carregada. Se o painel seguir atrás, digite /reload-plugins.`);
+  // Confirmação (spike: o módulo do mod fica "unchanged", `$.plugin.root` não muda): o comando devolveu "Reloaded: N plugin" com N ≥ 1 E a instalada relida segue sendo a nova.
+  const depois = await lerVersoes($);
+  if (typeof retorno?.text !== 'string' || !/Reloaded: [1-9]\d* plugin/.test(retorno.text) || depois === null || depois.instalada !== v.instalada) {
+    await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar o recarregamento. Se o painel seguir atrás, digite /reload-plugins.`);
     return;
   }
   if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'assunto', texto: `plugin recarregado ${v.carregada} → ${v.instalada} (reload-plugins pelo mod)` } });
