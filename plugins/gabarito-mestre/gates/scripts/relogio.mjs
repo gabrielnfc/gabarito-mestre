@@ -7,7 +7,9 @@
  *
  * Regras (`decidirVolta`, pura):
  *   - Parada do núcleo (`loop.parar` aberto no diário, ou `parar` do núcleo) FURA a espera, a pausa, o agente vivo e o teste em curso: cada parada é 1 chave e abre turno na volta seguinte.
- *   - Ação do núcleo (despachar, integrar, resolver, pousar...) só vale com OCIOSIDADE: sem pausa (a espera declarada é do núcleo: cobre o que está em voo, e despachar/integrar com nada em voo seguem valendo, como no Stop), sem agente vivo (`vivosDe` do núcleo, sem a regra do pouso:
+ *   - A AÇÃO vem da MESMA função do Stop (`situacaoDoStop`, de stop-loop.mjs, sem efeito colateral: não grava `loop.parar`, contador nem turno da fila). Ação que o Stop cala (espera declarada da entrega, pouso pendente,
+ *     task em voo de outra dona viva, contenda `serial_com`, teto de contexto, base alta) o relógio não abre. A parada (`parar` do núcleo, `loop.parar` aberto) nunca é calada: fura espera, pausa e agente vivo.
+ *   - Ação do núcleo (despachar, integrar, resolver, pousar...) só vale com OCIOSIDADE: sem pausa, sem agente vivo (`vivosDe` do núcleo, sem a regra do pouso:
  *     `waiting` entregue conta como vivo) e sem teste em curso (recurso serial com marca viva). Espera e pausa calam só isto.
  *   - 1 turno por chave nova: o que já foi dito e segue igual não reabre (60 voltas sem mudança: 0 turnos). Vários avisos da mesma volta viram um turno só.
  *   - Sessão ociosa (`idle`) que não é a da regente, com ação pronta: 1 aviso por 5 min, 3 seguidos sem progresso, depois `escalar` (item para a fila do orquestrador). `waiting` (permissão) nunca recebe mensagem.
@@ -26,10 +28,11 @@ import { estadoDaPausa } from '../lib/pausa.mjs';
 import { donoDaMarca, euMesmo, lerMarca, projetoDe, usarVaga } from '../lib/restauro.mjs';
 import { dirEntrega, lerEstrito } from '../dist/diario.js';
 import { temOnboarding } from '../dist/guarda.js';
-import { TIPOS_DE_TASK, ordenar, proximaAcao } from '../dist/loop.js';
+import { TIPOS_DE_TASK, ordenar } from '../dist/loop.js';
+import { validarPlano } from '../dist/plano.js';
 import { vivosDe } from '../dist/pouso.js';
 import { contasConhecidas, rodarProcesso } from './loop-vaga.mjs';
-import { situacoesDasDonas } from './loop-dono.mjs';
+import { situacaoDoStop, sessaoDoHook } from './stop-loop.mjs';
 import { ARQUIVO_RELOGIO, PARADO_MS, relogioParado } from './cartao-sessao.mjs';
 
 export const INTERVALO_MS = 60_000;
@@ -214,15 +217,12 @@ export async function lerFatos(raiz, { agoraMs = Date.now(), agentes = [], propr
     if (l.ok) {
       let acao = null;
       try {
-        const plano = JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8'));
-        // os mesmos argumentos do Stop (stop-loop.mjs:636): `sessao` (a task da PRÓPRIA regente, com pid nulo ou processo antigo, não é dona viva de outra sessão), `eventos`, `env`; nos sinais, `agora` (sem ele `esperasVigentes` devolve [] e a espera declarada nunca vale) e `donos` (task com dona viva em outra sessão não é retomada)
-        const donos = situacoesDasDonas({ plano, eventos: l.eventos, sessao: propria ?? undefined, env }).donos;
-        const sinais = { slots: 1, percent: null, x: 50, pausado: pausa, vivos, tokens: null, tetoTokens: null, podePousar: false, donos, agora: new Date(agoraMs).toISOString() };
-        acao = proximaAcao(plano, l.eventos, sinais);
-        // a pausa e o agente vivo vêm ANTES da parada no núcleo (`esperar` mascara `ci_vermelho`, `teto_rodadas`...): a parada se lê na mesma função, sem espera, e fura a espera
-        if (pausa || vivos > 0) {
-          const livre = proximaAcao(plano, l.eventos, { ...sinais, pausado: false, vivos: 0 });
-          if (livre?.tipo === 'parar') acao = livre;
+        const v = validarPlano(JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8')));
+        if (v.ok) {
+          // a ação é a que o Stop considera: a MESMA função (`situacaoDoStop`, sem efeito colateral e sem pausa nem agente vivo: quem os pesa é a ociosidade da volta). Ação calada no Stop (espera da entrega,
+          // pouso pendente, task de outra dona viva, contenda, teto de contexto, base alta, aprendizado...) o relógio não abre; a parada (`parar`) nunca é calada.
+          const s = await situacaoDoStop({ raiz, entrega: pbi, dir, plano: v.plano, sessaoAtual: sessaoDoHook(propria) });
+          acao = s.calada === true ? null : s.acao ?? null;
         }
       } catch { acao = null; }
       entregas.push({ id: pbi, acao, parada: paradaAberta(l.eventos) });

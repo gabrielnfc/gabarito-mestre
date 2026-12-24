@@ -48,6 +48,8 @@ import { temOnboarding } from './cartao-sessao.mjs';
 export const LIMITE_SEM_PROGRESSO = 3;
 const X_PADRAO = 50;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
+/** O id de sessão que o Stop aceita (a forma de `SESSAO_RE`), ou `null`: o relógio usa a MESMA regra para a sessão da regente. */
+export const sessaoDoHook = (id) => (typeof id === 'string' && SESSAO_RE.test(id) ? id : null);
 const SESSAO_DO_HOOK = 'stop-loop';
 const PLANO_MAX = 1024 * 1024;
 const STOPS_MAX = 1_000_000;
@@ -849,7 +851,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   if (temTrabalhoVivo(entrada.background_tasks)) return null;
   if (pausado(raiz)) return null;
 
-  const sessaoAtual = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
+  const sessaoAtual = sessaoDoHook(entrada.session_id);
   const s = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual }, ctx, { marcarTurno: true });
   if (s.fim) {
     if (s.parar === true) return avisoParar(raiz, sessaoAtual, entrega, s.acao, s.ord.ok ? s.ord.eventos : [], s.TIPOS_DE_PROGRESSO, Date.now());

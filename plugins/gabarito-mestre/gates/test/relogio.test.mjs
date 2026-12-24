@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { projetoDe, usarVaga } from '../lib/restauro.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -510,4 +510,105 @@ test('dona-da-propria-sessao-cli-real (T25 c2 r1): task em voo cuja dona é a PR
     assert.equal(v.abrir, true, `${nome}: o relógio abre turno, como o Stop cobra (nunca silêncio: a órfã da regente seria esquecida)`);
     assert.match(v.linhas.join('\n'), /GM-12: continuar T1/, `${nome}: e diz a ação que o Stop diz (continuar a task da própria sessão)`);
   }
+});
+
+// ─────────────────────────────────────────────────────────────── o relógio e o Stop leem a MESMA ação (T25 c3)
+
+/** Os dois scripts reais no MESMO diário: o Stop cobra a ação (`block`)? o relógio abre turno por ela? */
+function osDois(m, { sessao = 'S1', stdin = {} } = {}) {
+  const stop = stopReal(m, sessao);
+  const v = volta(m, { stdin: { propria: sessao, ...stdin } });
+  return { stopCobra: stop.decision === 'block', stop, abre: v.abrir, linhas: v.linhas.join('\n') };
+}
+const ORFA = (m) => ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_MORTA }, Date.now() - 10_000);
+const esperaDaEntrega = (m, ate) => ev(m, 'espera.declarada', { motivo: 'suite_longa', ref: 'ci', ate, renovacao: 0 }, Date.now() - 9000);
+
+test('relogio-e-stop-mesma-acao-espera-da-entrega (T25 c3): espera da ENTREGA vigente, com nada em voo e com T1 órfã: nem o Stop cobra nem o relógio abre; vencida, os dois agem', () => {
+  for (const [nome, prepara] of [['nada em voo', () => {}], ['T1 em voo sem dona viva', ORFA]]) {
+    const m = repoComVolta();
+    prepara(m);
+    esperaDaEntrega(m, emHoras(1));
+    const r = osDois(m);
+    assert.equal(r.stopCobra, false, `${nome}: o Stop não cobra sob a espera da entrega`);
+    assert.equal(r.abre, false, `${nome}: o relógio não abre onde o Stop cala (${r.linhas})`);
+    const v = repoComVolta();
+    prepara(v);
+    esperaDaEntrega(v, new Date(Date.now() - 5000).toISOString());
+    const s = osDois(v);
+    // a órfã é `retomar`: o Stop a DIZ (aviso "reabra a task T1", sem block); a task pronta é `despachar`: o Stop a cobra (block). Nos dois, a ação sai da fala do Stop.
+    assert.ok(s.stopCobra || /reabra a task T1/.test(s.stop.systemMessage ?? ''), `${nome}: vencida, o Stop diz a ação (${JSON.stringify(s.stop)})`);
+    assert.equal(s.abre, true, `${nome}: vencida, o relógio abre`);
+  }
+});
+
+test('relogio-e-stop-mesma-acao-pouso-pendente (T25 c3): pouso aceito sem o mod (nada novo é despachado antes): o Stop cala e o relógio não manda despachar', () => {
+  const m = repoComVolta();
+  ev(m, 'sessao.pouso', { percent: null }, Date.now() - 9000);
+  const r = osDois(m);
+  assert.equal(r.stopCobra, false, 'o Stop só espera a conversa ser limpa');
+  assert.match(r.stop.systemMessage ?? '', /pouso pendente/);
+  assert.equal(r.abre, false, `o relógio não abre despacho com o pouso pendente (${r.linhas})`);
+});
+
+test('relogio-e-stop-mesma-acao-dona-viva-de-outra-sessao (T25 c3): só há task em voo de outra dona viva: o Stop só avisa e o relógio não abre', () => {
+  const filho = spawn('sleep', ['30'], { stdio: 'ignore' });
+  try {
+    const inicio = execFileSync('ps', ['-o', 'lstart=', '-p', String(filho.pid)], { encoding: 'utf8' }).trim().replace(/\s+/g, ' ');
+    const m = repoComVolta();
+    ev(m, 'task.iniciada', { task: 'T1', papel: 'implementador', dono: { sessao: 'outra-sessao', pid: filho.pid, inicio, config: 'a'.repeat(12) } }, Date.now() - 10_000);
+    const r = osDois(m);
+    assert.equal(r.stopCobra, false);
+    assert.match(r.stop.systemMessage ?? '', /dona dela é outra sessão viva/);
+    assert.equal(r.abre, false, `o relógio não abre (${r.linhas})`);
+  } finally { filho.kill(); }
+});
+
+test('relogio-e-stop-mesma-acao-contenda-serial-com (T25 c3): task segurada por task em voo de OUTRA entrega não é despachável: o Stop não cobra e o relógio não abre; a task livre do mesmo plano, sim, nos dois', () => {
+  for (const [nome, livre] of [['só a segurada', false], ['com uma task livre', true]]) {
+    const m = repoComVolta();
+    const tasks = [{ id: 'T2', titulo: 'Dois', deps: [], arquivos: ['b.txt'], serial_com: ['GM-11:T5'] }, ...(livre ? [{ id: 'T3', titulo: 'Tres', deps: [], arquivos: ['c.txt'] }] : [])];
+    writeFileSync(join(m.dir, 'plano.json'), JSON.stringify({ entrega: ENTREGA, tasks }));
+    const outra = join(m.repo, '.harness', 'entregas', 'GM-11');
+    mkdirSync(outra, { recursive: true });
+    writeFileSync(join(outra, 'plano.json'), JSON.stringify({ entrega: 'GM-11', tasks: [{ id: 'T5', titulo: 'Cinco', deps: [], arquivos: ['e.txt'] }] }));
+    const r = diario.append(outra, 'loop', { ts: new Date(Date.now() - 8000).toISOString(), autor: 't@t.test', sessao: 'loop', agente: 'orquestrador', tipo: 'task.iniciada', dados: { task: 'T5', papel: 'implementador' } });
+    assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+    const d = osDois(m);
+    assert.equal(d.stopCobra, livre, `${nome}: o Stop cobra só quando há task livre`);
+    assert.equal(d.abre, livre, `${nome}: o relógio concorda com o Stop (${d.linhas})`);
+    if (livre) { assert.match(d.linhas, /T3/); assert.doesNotMatch(d.linhas, /T2/, 'a segurada não entra na ação'); }
+  }
+});
+
+test('relogio-e-stop-mesma-acao-task-pronta (T25 c3): task pronta para despachar: o Stop cobra e o relógio abre, com a mesma task', () => {
+  const m = repoComVolta();
+  const r = osDois(m);
+  assert.equal(r.stopCobra, true);
+  assert.match(r.stop.reason ?? '', /T1/);
+  assert.equal(r.abre, true);
+  assert.match(r.linhas, /T1/);
+});
+
+const lerTudo = (m) => {
+  const out = {};
+  const anda = (d, rel) => {
+    for (const n of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, n.name);
+      if (n.isDirectory()) anda(p, `${rel}${n.name}/`);
+      else if (n.name !== 'relogio.json') out[`${rel}${n.name}`] = readFileSync(p, 'utf8');
+    }
+  };
+  anda(join(m.repo, '.harness'), '');
+  return out;
+};
+
+test('relogio-volta-sem-efeito-colateral (T25 c3): a volta não grava loop.parar, stop-contador.json nem turno da fila; o Stop, sobre o mesmo diário, grava', () => {
+  const m = repoComVolta();
+  const antes = lerTudo(m);
+  for (let i = 0; i < 3; i++) volta(m, { stdin: { propria: 'S1' } });
+  assert.deepEqual(lerTudo(m), antes, 'depois de 3 voltas: nenhum arquivo de .harness mudou (fora o estado do próprio relógio)');
+  stopReal(m, 'S1');
+  const depois = lerTudo(m);
+  assert.notDeepEqual(depois, antes, 'controle: o Stop real grava, então a comparação enxerga a gravação');
+  assert.ok(Object.keys(depois).some((k) => /stop-contador\.json$/.test(k)), 'o contador é um dos que o Stop grava');
 });
