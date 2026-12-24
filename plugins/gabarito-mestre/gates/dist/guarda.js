@@ -651,9 +651,10 @@ async function negaVaga(entrada             )                         {
  * pela classificação). Ordem: entrega, registro da conversa, depois Sombra. "Passa" = segue o fluxo normal (`decidir`); esta guarda nunca devolve `allow`.
  *
  * LIMITES DECLARADOS. (1) Entrega: `agent_id` presente + qualquer ferramenta com `tool_input.command` em texto cujo valor, em caixa baixa e
- * sem `'`, `"`, `\` e `` ` ``, contém `entrega.mjs` ⇒ `deny`. Nome montado por glob, variável ou em tempo de execução (`entr*.mjs`, `$X`,
- * `'entrega'+'.mjs'`) não casa. Falso positivo aceito: subagent não cita `entrega.mjs` no shell; usa Read/Grep/Edit e `git add`/`git diff` do
- * diretório. (2) Sombra: `SendMessage` a um agente Sombra vivo e agente de outro tipo com o brief e a hipótese passam (a guarda não sabe o tipo
+ * sem `'`, `"`, `\` e `` ` ``, contém `entrega.mjs` ⇒ `deny`, salvo a CITAÇÃO (REQ-SEG-1, spec :205, citação passa, execução nega): o comando inteiro é
+ * leitura (`leituraPura`: `cat`, `grep`, `sed -n`, `wc`, `git add`…, filtro depois de `|`, sem redirecionar para arquivo) e passa. Rodar o script, em qualquer forma,
+ * e a leitura ligada a shell ou a arquivo seguem negados. Nome montado por glob, variável ou em tempo de execução (`entr*.mjs`, `$X`,
+ * `'entrega'+'.mjs'`) não casa. (2) Sombra: `SendMessage` a um agente Sombra vivo e agente de outro tipo com o brief e a hipótese passam (a guarda não sabe o tipo
  * do agente pelo id); `registrar` confia na transcrição do orquestrador (P1b D7-8). (3) Corrida: `registrar` entre o `perguntar` e o `Agent`
  * fecha a consulta e a guarda nega o despacho: lado seguro.
  */
@@ -694,7 +695,8 @@ function negaEntrega(entrada             )                {
   if (!ehSubagent(entrada)) return null;
   const comando = (entrada.tool_input                           ).command;
   if (typeof comando !== 'string') return null;
-  return normalizarComando(comando).includes('entrega.mjs') ? MSG_ENTREGA : null;
+  if (!normalizarComando(comando).includes('entrega.mjs')) return null;
+  return leituraPura(comando, true) ? null : MSG_ENTREGA;
 }
 
 /**
@@ -711,8 +713,9 @@ function negaEntrega(entrada             )                {
  * Limite declarado: nome montado por glob, variável ou em tempo de execução, e forma com algo entre `loop.mjs` e o subcomando (um
  * redirecionamento como `loop.mjs 2>/dev/null fila resolver`), não casam. Também não casam as chaves (`loop.mjs {fila,x} resolver`), o `xargs`
  * (`echo fila resolver | xargs node loop.mjs`) e os argumentos em lista (`set -- fila resolver; node loop.mjs "$@"`, `"${args[@]}"`): o
- * subcomando só aparece depois da expansão do shell, que a guarda não faz. Falso positivo aceito: subagent não cita esses comandos no shell.
- * `proxima`, `anotar` e a leitura não entram.
+ * subcomando só aparece depois da expansão do shell, que a guarda não faz. Citação (REQ-SEG-1, spec :205): `pisoNega` deixa passar as 3 formas de leitura e
+ * nega o resto; o que o piso nega fica negado a subagent (limite declarado: `export`, atribuição, `time`, `timeout`, `find`, `$VAR`, `$(…)` e heredoc junto
+ * da citação). `proxima`, `anotar` e a leitura não entram.
  */
 const COMANDO_DE_ESTADO_RE = /(?<![\w-])loop\.mjs\s+(?:decidido(?![\w-])|(?:fila|vaga|sessao)(?![\w.-])(?!\s+listar(?![\w-])))/;
 const PALAVRA_DE_ESTADO_RE = /(?<![\w-])(?:decidido(?![\w-])|(?:fila|vaga|sessao)(?![\w.-]))/;
@@ -794,15 +797,16 @@ function pisoNega(comando        )          {
 /** `cd -`, `cd -P`, `cd +0`: o shell entende opção ou pilha de diretórios, não um caminho; fora do literal. */
 const ehOpcaoDeCd = (a        )          => a.startsWith('-') || a.startsWith('+');
 
-const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status']);
+/** `grep` e `ls-files` só leem; `grep -O`/`--open-files-in-pager` chama programa e `flagGitProibida` o nega. */
+const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status', 'grep', 'ls-files']);
 const GIT_LITERAL_RE = /^[^$*?[\]{}`\u0001~-][^$*?[\]{}`\u0001]*$/;
 
 /** Flag de `git` que chama programa (`--ext-diff`, `--textconv`, `-O`) ou escreve arquivo (`--output`); o git aceita prefixo único de opção longa, então o prefixo conta. */
 function flagGitProibida(a        )          {
-  if (/^-O/.test(a)) return true;
+  if (/^-(?!-)[^=]*O/.test(a)) return true; // `-O` sozinho, colado ao pager (`-Ovim`) ou agrupado (`-nO`): chama programa
   if (!a.startsWith('--') || a === '--') return false;
   const f = a.split('=')[0];
-  return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f));
+  return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f) || '--open-files-in-pager'.startsWith(f));
 }
 
 const SED_FAIXA_RE = /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/;
@@ -953,17 +957,71 @@ function cwdsDe(segs        , inicial               )                       {
 /** `cd <caminho literal>` solto: neutro na leitura do comando inteiro. */
 const ehCdLiteral = (s      )          => s.nome === 'cd' && s.args.length === 1 && !ehOpcaoDeCd(s.args[0]) && s.redirs.length === 0;
 
+/**
+ * Filtro de leitura depois do `|` (GM-33 T47, REQ-SEG-1): `cut`, `sort`, `uniq`, `tr` e `jq` só transformam o que recebem. Cada nome tem uma lista fechada do que não escreve nem executa;
+ * o que fica fora dela nega, e redirecionar para arquivo nega em qualquer um. `sort`: só flags de ordem em grupo (`-nr`, `-u`, `-k2`, `-t:`), nunca `-o`, `--output`,
+ * `--compress-program`, `-T` nem opção longa (o prefixo `--out` ou `--comp` também escreve ou executa). `uniq`: sem operando (o 2º posicional é o arquivo de saída). `jq`: sem `env`
+ * (despeja o ambiente), `--rawfile`, `--slurpfile`, `-f` e `-L` (leem ou carregam arquivo à escolha).
+ */
+const FILTROS = new Set(['cut', 'sort', 'uniq', 'tr', 'jq']);
+const SORT_FLAGS_RE = /^-(?:[nrufbdgMhVsz]+|k[0-9][0-9.,]*[nrbfdghMV]*|t[:,./])$/;
+const UNIQ_FLAGS_RE = /^-(?:[cdiu]+|[fsw][0-9]+)$/;
+const JQ_PROIBIDO_RE = /^--(?:rawfile|slurpfile|from-file)|^-[A-Za-z]*[fL]|(?<![\w])(?:env|ENV)(?![\w])/;
+function filtroOk(s      )          {
+  if (s.atribuicao || redirArquivo(s)) return false;
+  switch (s.nome) {
+    case 'sort':
+      return s.args.every((a) => !a.startsWith('-') || SORT_FLAGS_RE.test(a));
+    case 'uniq':
+      return s.args.every((a) => UNIQ_FLAGS_RE.test(a));
+    case 'jq':
+      return !s.args.some((a) => JQ_PROIBIDO_RE.test(a));
+    case 'cut':
+    case 'tr':
+      return true;
+    default:
+      return false;
+  }
+}
+/** O segmento `i` é filtro permitido? Só depois de um `|` (o 1º segmento do pipeline é quem lê). */
+const ehFiltroDePipe = (segs        , i        )          => FILTROS.has(segs[i].nome) && i > 0 && segs[i - 1].sep === '|' && filtroOk(segs[i]);
+
+/** Glob nu (`*`) só vale em argumento destes nomes: o glob pode virar opção (arquivo chamado `-x`) e nenhum deles escreve nem executa por opção (`rg`, `sort`, `git` e `sed` ficam fora). */
+const NOMES_DE_GLOB = new Set(['cat', 'head', 'tail', 'wc', 'ls', 'grep']);
+
+/**
+ * O comando inteiro (gramática de leitura de `reconhecer`) é leitura? Todo segmento é a lista de leitura, `cd` literal ou filtro depois de `|`; nenhum redireciona para arquivo (`/dev/null` e
+ * `2>&1` podem); o glob só em `NOMES_DE_GLOB`. `semNode` tira `node --check` da lista (a citação do script de entrega não precisa dele).
+ */
+function soLeitura(segs        , semNode         )          {
+  return segs.every((s, i) => {
+    if (redirArquivo(s)) return false;
+    if (s.glob === true && !NOMES_DE_GLOB.has(s.nome)) return false;
+    if (ehCdLiteral(s)) return true;
+    if (FILTROS.has(s.nome)) return ehFiltroDePipe(segs, i);
+    if (semNode && s.nome === 'node') return false;
+    return ehLeitura(s);
+  });
+}
+function leituraPura(comando        , semNode         )          {
+  const segs = reconhecer(comando, { leitura: true });
+  return segs !== null && soLeitura(segs, semNode);
+}
+
 export function negaLista(comando        , papel       , cwd               , ancora                     )                {
   if (!citaCoberto(comando)) return null;
-  const segs = reconhecer(comando); // acima do teto também é `null`
+  const segs = reconhecer(comando, { leitura: true }); // acima do teto também é `null`
   if (segs === null) return MSG_PAPEL;
+  // glob nu e `$` ou `\"` em aspas duplas só valem com o comando INTEIRO em leitura; o papel nunca os recebe
+  if (segs.some((s) => s.glob === true || s.aspas === true) && !soLeitura(segs, false)) return MSG_PAPEL;
   const cita = segs.map(citaSeg);
   const ultima = cita.lastIndexOf(true);
   for (let i = 0; i < segs.length; i++) {
     if (segs[i].atribuicao ? i <= ultima : !nomeOk(segs[i])) return MSG_PAPEL;
+    if (FILTROS.has(segs[i].nome) && !filtroOk(segs[i])) return MSG_PAPEL; // `sort -o` e afins, em qualquer posição do comando que cita
   }
   const cwds = cwdsDe(segs, cwd);
-  const ok = (i        )          => ehLeitura(segs[i]) || (cita[i] && papelPermite(segs[i], papel, cwds[i], ancora));
+  const ok = (i        )          => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i) || (cita[i] && papelPermite(segs[i], papel, cwds[i], ancora));
   const pipelines             = [];
   let atual           = [];
   segs.forEach((s, i) => {
