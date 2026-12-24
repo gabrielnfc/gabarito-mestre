@@ -604,11 +604,17 @@ const lerTudo = (m) => {
 
 test('relogio-volta-sem-efeito-colateral (T25 c3): a volta não grava loop.parar, stop-contador.json nem turno da fila; o Stop, sobre o mesmo diário, grava', () => {
   const m = repoComVolta();
+  // o estado dos turnos da fila só é anotado onde já existe (`marcarTurno`): semeado, a volta que o somasse apareceria
+  mkdirSync(join(m.repo, '.harness', 'contexto'), { recursive: true });
+  const estadoDaFila = join(m.repo, '.harness', 'contexto', `fila.${ENTREGA}.json`);
+  writeFileSync(estadoDaFila, `${JSON.stringify({ turno: 7, itens: {} })}\n`);
   const antes = lerTudo(m);
   for (let i = 0; i < 3; i++) volta(m, { stdin: { propria: 'S1' } });
-  assert.deepEqual(lerTudo(m), antes, 'depois de 3 voltas: nenhum arquivo de .harness mudou (fora o estado do próprio relógio)');
+  assert.deepEqual(lerTudo(m), antes, 'depois de 3 voltas: nenhum arquivo de .harness mudou (nem loop.parar, nem contador, nem o turno da fila), fora o estado do próprio relógio');
+  assert.equal(JSON.parse(readFileSync(estadoDaFila, 'utf8')).turno, 7);
   stopReal(m, 'S1');
   const depois = lerTudo(m);
   assert.notDeepEqual(depois, antes, 'controle: o Stop real grava, então a comparação enxerga a gravação');
   assert.ok(Object.keys(depois).some((k) => /stop-contador\.json$/.test(k)), 'o contador é um dos que o Stop grava');
+  assert.equal(JSON.parse(readFileSync(estadoDaFila, 'utf8')).turno, 8, 'e soma 1 turno à fila');
 });
