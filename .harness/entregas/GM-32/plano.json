@@ -549,7 +549,8 @@
         "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t46.json",
         "docs/aprendizados/gm32-spike-reload.md",
-        "CHANGELOG.md"
+        "CHANGELOG.md",
+        "plugins/gabarito-mestre/gates/test/mod-versoes-script.test.mjs"
       ],
       "descricao": "Pedido do dono 23/12: depois de cada `claude plugin update` o dono precisa digitar /reload-plugins. Medido (spike .claude-tmp/gm32/spike-reload/resultado.md, 3/3): `$.command.run({ command: 'reload-plugins' })` não lança, recarrega skills/agents/hooks e o mod segue vivo (estado do módulo mantido, store persiste). O mod passa a rodar o reload sozinho: quando a versão instalada do plugin difere da carregada na sessão, sem task em voo nem pouso pendente e fora de `-p`, roda o comando 1 vez por versão, grava evento no diário e avisa; falha ⇒ aviso com o comando ao dono, sem repetir. Limite declarado: código do próprio mod não recarrega pelo reload (medido: módulo 'unchanged').",
       "aceite": [
@@ -559,7 +560,7 @@
         "command.run lança: aviso com o comando ao dono, sem nova tentativa nessa versão.",
         "Medição do spike copiada em docs/aprendizados/gm32-spike-reload.md; CHANGELOG [2.8.1] diz o que muda e o limite."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh",
+      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh && (cd gates && node --test test/mod-versoes-script.test.mjs)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t46.json"
     }
   ]
