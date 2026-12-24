@@ -57,6 +57,21 @@ export function mensagemDoRecibo(r) {
   return `${fixo}${prefixo}${proxima}${bloqueia}`;
 }
 
+/**
+ * Os campos da forma fixa (REQ-CTX-1) tirados do recibo LIDO, não do comando: `resultado`, `sha`, `proxima` e `relatorio` são os do papel e `bloqueia` é a lista de linhas dos achados.
+ * O `bloqueia` de antes era o NÚMERO de achados e passa a `bloqueia_total` (nenhum dado some, só troca de nome por colidir com o campo da forma).
+ */
+function doReciboLido(obj) {
+  return {
+    resultado: umaLinha(obj.resultado, RESULTADO_MAX),
+    sha: typeof obj.sha === 'string' ? obj.sha : null, // `reciboInvalido` já conferiu a forma (40 ou 64 hex): o do recibo lido segue como veio
+    bloqueia: obj.bloqueia.map((a) => umaLinha(`${a.nivel} ${a.texto} (${a.arquivo})`, LINHA_MAX)),
+    bloqueia_total: obj.bloqueia.length,
+    proxima: umaLinha(obj.proxima, PROXIMA_MAX),
+    relatorio: umaLinha(obj.relatorio, LINHA_MAX),
+  };
+}
+
 /** `loop.mjs recibo --de <json> [--mensagem]`. Só lê. */
 export async function recibo(deps, pos, flags) {
   const { Falha } = deps;
@@ -70,14 +85,14 @@ export async function recibo(deps, pos, flags) {
   if (invalido !== null) throw new Falha('recibo_invalido', `${invalido}; nada foi gravado`);
   if (flags.mensagem === true) {
     const mensagem = mensagemDoRecibo(obj);
-    return { mensagem, caracteres: contar(mensagem), bloqueia: obj.bloqueia.length };
+    return { mensagem, caracteres: contar(mensagem), ...doReciboLido(obj) };
   }
   const texto = textoDoRecibo(obj);
   const medido = contar(textoSemBloqueia(obj));
   if (obj.bloqueia.length === 0 && medido > RECIBO_TETO) {
     throw new Falha('recibo_acima_do_teto', `o texto do recibo tem ${medido} caracteres com os rótulos, máximo ${RECIBO_TETO} sem BLOCKER ou MAJOR em \`bloqueia\`: encurte \`proxima\` ou \`faltou\`; nada foi gravado`);
   }
-  return { texto, caracteres: contar(texto), bloqueia: obj.bloqueia.length };
+  return { texto, caracteres: contar(texto), ...doReciboLido(obj) };
 }
 
 const primeiraLinha = (s) => String(s).split('\n').find((l) => l.trim() !== '') ?? '';

@@ -254,5 +254,93 @@
     "para": "...nada, ...(falhas.length",
     "teste": "node --experimental-strip-types --test --test-name-pattern loop-gate-reprovado test/saida-cli.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37ag_recibo_texto_com_bloqueia_numero",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "return { texto, caracteres: contar(texto), ...doReciboLido(obj) };",
+    "para": "return { texto, caracteres: contar(texto), bloqueia: obj.bloqueia.length };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37ah_recibo_mensagem_com_bloqueia_numero",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "return { mensagem, caracteres: contar(mensagem), ...doReciboLido(obj) };",
+    "para": "return { mensagem, caracteres: contar(mensagem), bloqueia: obj.bloqueia.length };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37ai_recibo_bloqueia_vira_numero",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "bloqueia: obj.bloqueia.map((a) => umaLinha(`${a.nivel} ${a.texto} (${a.arquivo})`, LINHA_MAX)),",
+    "para": "bloqueia: obj.bloqueia.length,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37aj_recibo_sem_o_total_de_antes",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "    bloqueia_total: obj.bloqueia.length,\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37ak_recibo_resultado_ok",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "resultado: umaLinha(obj.resultado, RESULTADO_MAX),",
+    "para": "resultado: 'ok',",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37al_recibo_sha_nulo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "sha: typeof obj.sha === 'string' ? obj.sha : null,",
+    "para": "sha: null,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37am_recibo_proxima_generica",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "proxima: umaLinha(obj.proxima, PROXIMA_MAX),",
+    "para": "proxima: 'loop.mjs proxima',",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37an_recibo_relatorio_nulo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recibo.mjs",
+    "de": "relatorio: umaLinha(obj.relatorio, LINHA_MAX),",
+    "para": "relatorio: null,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern recibo-lido-vale test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37ao_uso_com_comando_sem_caso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "| recibo --de <json> [--mensagem]';",
+    "para": "| recibo --de <json> [--mensagem] | inventado --x <y>';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern uso-sem-caso test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37ap_uso_sem_um_comando_com_caso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "| refs preparar | assumir <task>",
+    "para": "| assumir <task>",
+    "teste": "node --experimental-strip-types --test --test-name-pattern uso-sem-caso test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T37aq_comando_com_campo_do_recibo_de_outro_tipo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "case 'ci': return { evento: gravar(c, plano, 'ci.resultado', { verde: forma.verde, ...(forma.alvo !== undefined ? { alvo: forma.alvo } : {}) }) };",
+    "para": "case 'ci': return { bloqueia: 0, evento: gravar(c, plano, 'ci.resultado', { verde: forma.verde, ...(forma.alvo !== undefined ? { alvo: forma.alvo } : {}) }) };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern comando-ci test/saida-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
