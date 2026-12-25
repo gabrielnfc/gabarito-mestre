@@ -2319,7 +2319,7 @@ test('orfa-retomar-do-nucleo-reabre: núcleo com `retomar` (órfã sem retomada)
   expect(m.est.submits).toHaveLength(1)
   expect(parou(m)).toHaveLength(0)
 })
-test('orfa-liberar-nao-zera-a-conta (GM-15 T12, REQ-AUT-1): a conta é a do núcleo, no diário inteiro; depois de liberar, a 2ª órfã para', async ($, on) => {
+test('orfa-liberar-nao-zera-a-conta (GM-15 T12, REQ-AUT-1; GM-34 T1, REQ-TET-2): a conta é a do núcleo, no diário inteiro; há concluida e veredito entre as mortes, que devolvem a vez, então a 2ª órfã é retomada de novo', async ($, on) => {
   const m = mundo($, on, { eventos: ORFA })
   await m.inicio()
   await recuperar(m)
@@ -2335,10 +2335,10 @@ test('orfa-liberar-nao-zera-a-conta (GM-15 T12, REQ-AUT-1): a conta é a do núc
   m.add('o', ...A_INI_DE_NOVO)
   fecharEm(m) // a pendência de aprendizado dos REPROVADOS (REQ-APR-2) vem antes da decisão sobre a órfã
   await recuperar(m)
-  expect(reabertas(m)).toHaveLength(1)
-  expect(m.est.submits).toHaveLength(1)
-  expect(parou(m)).toHaveLength(1)
-  expect(parou(m)[0].dados).toEqual({ motivo: 'nao_conseguiu', task: 'a' })
+  // GM-34 T1: o `task.concluida` e o `review.veredito` depois da 1ª retomada devolveram a vez: a órfã é reaberta de novo e o turno abre
+  expect(reabertas(m)).toHaveLength(2)
+  expect(m.est.submits).toHaveLength(2)
+  expect(parou(m)).toHaveLength(0)
 })
 test('orfa-nucleo-lanca-nao-reabre: proximaAcao que lança ⇒ não reabre, não abre turno, não grava parar; aviso de que o núcleo falhou', async ($, on) => {
   // `c` pendente sem `deps`: `t.deps.every` lança dentro de `proximaAcao`

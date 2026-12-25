@@ -884,8 +884,8 @@ async function desfazerNegados($) {
 /**
  * REQ-LOOP-5, task em voo sem agente (Q-T13F D1): `iniciar` sem `Agent` (um hand-back entrou entre os dois). No fim normal do turno, com
  * vivos = 0, sem hand-back a caminho, sem pausa e sem `parar`, pergunta ao núcleo (Q-T13G) e segue a resposta dele, sem conta própria:
- * - `retomar` ⇒ reabre a task que o núcleo nomeou (origem `retomada`) e abre um turno, sem pousar nele. GM-15 T12 (REQ-AUT-1): a retomada
- *   é de 1 vez por task, contada pelo núcleo no diário inteiro (`loop.ts` `retomadas`); `liberar` não a devolve.
+ * - `retomar` ⇒ reabre a task que o núcleo nomeou (origem `retomada`) e abre um turno, sem pousar nele. GM-15 T12 (REQ-AUT-1) e GM-34 T1 (REQ-TET-2): a retomada
+ *   é de 1 vez por trecho sem progresso, contada pelo núcleo no diário inteiro (`orfaComRetomadaGasta`): `task.concluida` sem motivo e `review.veredito` da task devolvem a vez; `liberar` não a devolve.
  * - `parar nao_conseguiu` de uma task em voo (a 2ª órfã) ⇒ grava `loop.parar {nao_conseguiu, task}` e avisa; nunca reabre de novo.
  * - `parar` com outro motivo ⇒ grava esse `parar` e não reabre nem abre turno.
  * Qualquer outra ação, leitura ruim ou `task.reaberta` que não grava: não reabre e devolve `false` (o núcleo decide, como antes).
@@ -915,7 +915,7 @@ async function recuperarOrfas($) {
     return true;
   }
   if (acao.tipo === 'parar' && voo.tasks.includes(acao.task)) {
-    // REQ-AUT-1: a retomada desta task já foi gasta (o núcleo conta); a 2ª vez em voo sem agente para, sem reabrir.
+    // REQ-AUT-1 e REQ-TET-2: a retomada deste trecho sem progresso já foi gasta (o núcleo conta); a 2ª morte no mesmo trecho para, sem reabrir.
     const gravou = await gravar($, c, { agente: 'orquestrador', tipo: 'loop.parar', dados: { motivo: 'nao_conseguiu', task: acao.task } });
     espera = null;
     await avisar($, gravou
