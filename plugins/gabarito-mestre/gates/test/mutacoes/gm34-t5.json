@@ -1,0 +1,66 @@
+[
+ {
+  "nome": "T5a_duvida_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "calada: dst.mod.stopPodeBloquear(acao, { duvidaAberta: duvida }).motivo === 'duvida_aberta',",
+  "para": "calada: false,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-duvida-aberta test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5b_espera_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (false) return sai(null, acao);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-espera-da-entrega test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5c_aprender_sai_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(saidaParaAcao(acao, entrega), acao, acao.tipo === 'esperar');",
+  "para": "return sai(saidaParaAcao(acao, entrega), acao, acao.tipo === 'esperar' || acao.tipo === 'aprender');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-que-cobra test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5d_funcao_soma_turno_a_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (opcoes.marcarTurno === true) marcarTurno(raizPrincipal(raiz), entrega);",
+  "para": "marcarTurno(raizPrincipal(raiz), entrega);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-sem-efeito test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5e_parar_com_dona_alheia_sai_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "a, a?.tipo !== 'parar');",
+  "para": "a, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-parada-com-dona-alheia test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5f_status_sai_de_state",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "{ status: e.status }",
+  "para": "{ status: e.state }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=agentes-leva-status test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5g_aprender_que_lanca_derruba",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "try { return await resto(); } catch { return sai(null, acao, false); }",
+  "para": "return await resto();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-aprender-lancar test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5h_ctx_do_stop_marcado_apos_aprender",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "{ aprendizado = abertas; cp = {}; }",
+  "para": "{ aprendizado = abertas; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-ctx-do-stop test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
