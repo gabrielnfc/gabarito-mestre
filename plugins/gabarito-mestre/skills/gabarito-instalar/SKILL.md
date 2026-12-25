@@ -13,7 +13,6 @@ Estas instruções são para você. Ao falar com o usuário, use frases curtas, 
 **Um comando por chamada.** Cada bloco `bash` é um comando simples. Não encadeie com `;`, `&&`, `||`, `if` nem `[ … ]`: composto não casa com as permissões. Decida em prosa, pelo exit e pelo stdout.
 
 ## Fluxo
-
 1. **Raiz e instalação.** `git rev-parse --show-toplevel` dá a raiz; use-a por extenso em todo comando (abaixo, `<raiz>`) e nunca `.`. Fora de repo git, a raiz é o diretório atual. Existe `tools/gabarito-gates/`, `harness.config.json` ou `AGENTS.md` (`test -e`, um por vez)? Então já há um harness anterior:
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.sh" "<raiz>" --atualizar
@@ -79,6 +78,7 @@ Estas instruções são para você. Ao falar com o usuário, use frases curtas, 
    ```
    Pergunte o `texto`, com os `rotulo` das `opcoes` (o padrão, ao lado da conversa, primeiro). Rode o mesmo comando com `--local lateral` ou `--local acima` no fim, conforme o `valor` escolhido, e mostre `frase`.
    3. **Auto-update do plugin**, só depois do painel: rode `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" autoupdate --root "<raiz>"`. Pergunte o `texto`, com `não, obrigado` (o `default`) em 1º e `sim` em 2º. "sim": rode o mesmo comando com `--sim` no fim e mostre `frase` e `comoVoltar`. Você não edita o `settings.json` do usuário: quem grava é o comando, com o `--sim`.
+   **6c. Janela de 1 milhão** (só na instalação e no `--atualizar`, nunca em `Trocar um item`; depois das ofertas, fora do teto; sem `AskUserQuestion` (headless), nenhuma): rode `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/onboarding.mjs" janela --root "<raiz>"`, que só lê; `oferecer:false` ou `ok:false`: pule, sem dizer nada. Senão mostre o `texto` e pergunte, com `não, obrigado` (o `default`) em 1º e `sim` em 2º. "sim": rode o mesmo comando com `--sim` no fim, mostre `frase` e `gitAdd`: os dois arquivos vão no mesmo commit, e quem commita é o usuário.
 7. **Doctor** (sempre, também depois de erro). Ele acha a raiz do git a partir do diretório atual, então não precisa de `cd`:
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/harness-doctor.mjs" --explain

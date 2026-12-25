@@ -177,6 +177,12 @@ function violacoesSkill(texto) {
   const linhaFoco = fluxo.split('\n').find((l) => /^\s*Pergunte o `texto`, com `/.test(l) && l.includes('--sim')) ?? '';
   if (!linhaFoco.includes('com `não, obrigado` (o `default`) em 1º e `sim` em 2º, para o Enter confirmar o padrão')) v.push('foco-ordem-padrao-fora-da-oferta');
   if (!/--local lateral` ou `--local acima`/.test(fluxo)) v.push('local-sem-valores');
+  // GM-34 T3 (REQ-TOK-1): a janela de 1M é da instalação e do --atualizar, depois do gravar, com prévia (sem --sim) antes do ok; nunca em `Trocar um item`
+  const linhaJanela = fluxo.split('\n').find((l) => l.includes('onboarding.mjs" janela --root')) ?? '';
+  if (!/só na instalação e no `--atualizar`, nunca em `Trocar um item`/.test(linhaJanela)) v.push('janela-sem-regra-da-instalacao');
+  if (trocar.includes('janela --root')) v.push('janela-no-trocar');
+  if (!(fluxo.indexOf('onboarding.mjs" janela --root') > fluxo.indexOf('onboarding.mjs" gravar'))) v.push('janela-antes-do-gravar');
+  if (!/rode o mesmo comando com `--sim` no fim, mostre `frase` e `gitAdd`/.test(linhaJanela)) v.push('janela-sem-sim');
   if (/\bR(19|2[01]|30)\b|como veio/.test(texto)) v.push(`r19-ou-como-veio: ${(/\bR(19|2[01]|30)\b|como veio/.exec(texto) ?? [''])[0]}`);
   v.push(...violacoesLocal(texto, 'SKILL'));
   if (!fechamento.includes(LIMITE)) v.push('fechamento-sem-limite');
@@ -664,6 +670,31 @@ test('skill-foco-casa-a-oferta-real', () => {
   assert.ok(violacoesSkill(planta(SKILL, ', para o Enter confirmar o padrão', '')).includes('foco-ordem-padrao-fora-da-oferta'), 'R6: sem a marca do padrão cai');
   assert.ok(violacoesSkill(planta(SKILL, 'com `não, obrigado` (o `default`) em 1º e `sim` em 2º', 'com `sim` em 1º e `não, obrigado` (o `default`) em 2º')).includes('foco-ordem-padrao-fora-da-oferta'), 'sim em 1º cai');
   assert.ok(violacoesSkill(planta(SKILL, 'com `não, obrigado` (o `default`) em 1º', 'com `sim` (o `default`) em 1º')).includes('foco-ordem-padrao-fora-da-oferta'), 'padrão "sim" cai');
+});
+
+test('skill-janela-so-na-instalacao', () => {
+  // GM-34 T3 (REQ-TOK-1): a janela de 1M é passo da instalação e do --atualizar; mostra a prévia (sem --sim) antes de gravar; nunca em `Trocar um item`
+  const fluxo = secao(SKILL, 'Fluxo');
+  const trocar = secao(SKILL, 'Trocar um item');
+  const iPrevia = fluxo.indexOf('onboarding.mjs" janela --root "<raiz>"`');
+  const iSim = fluxo.indexOf('`--sim` no fim', iPrevia);
+  assert.ok(iPrevia > fluxo.indexOf('onboarding.mjs" gravar'), 'a janela vem depois do gravar');
+  assert.ok(iPrevia >= 0 && iSim > iPrevia, 'a prévia (só lê) vem antes do --sim');
+  const linha = fluxo.split('\n').find((l) => l.includes('onboarding.mjs" janela --root')) ?? '';
+  assert.match(linha, /só na instalação e no `--atualizar`, nunca em `Trocar um item`/);
+  assert.match(linha, /sem `AskUserQuestion` \(headless\), nenhuma/);
+  assert.match(linha, /mostre o `texto`/);
+  assert.match(linha, /`gitAdd`/);
+  assert.equal(trocar.includes('janela --root'), false, 'o Trocar um item não roda a janela');
+  assert.equal(TROCAR.includes('janela --root'), false, 'nem o trocar.md');
+  assert.ok(SKILL.split('\n').length <= 141, 'no limite de linhas');
+  assert.deepEqual(violacoesSkill(SKILL), []);
+  // plantado: sem a regra da instalação, a janela no trocar, a janela antes do gravar e sem o --sim caem
+  assert.ok(violacoesSkill(planta(SKILL, 'só na instalação e no `--atualizar`, nunca em `Trocar um item`', 'sempre')).includes('janela-sem-regra-da-instalacao'));
+  assert.ok(violacoesSkill(planta(SKILL, '- `<item>` está nas `perguntas`:', '- rode `onboarding.mjs" janela --root` para `<item>` nas `perguntas`:')).includes('janela-no-trocar'));
+  const antes = SKILL.replace('onboarding.mjs" gravar', 'onboarding.mjs" GRAVAR').replace('onboarding.mjs" janela --root', 'onboarding.mjs" gravar --root').replace('onboarding.mjs" GRAVAR', 'onboarding.mjs" janela --root');
+  assert.ok(violacoesSkill(antes).includes('janela-antes-do-gravar'));
+  assert.ok(violacoesSkill(planta(SKILL, 'rode o mesmo comando com `--sim` no fim, mostre `frase` e `gitAdd`', 'rode o comando, mostre `frase` e `gitAdd`')).includes('janela-sem-sim'));
 });
 
 test('skill-ofertas-sem-headless', () => {

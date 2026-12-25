@@ -340,7 +340,7 @@ export function ehModeloDe1M(modelo) {
   const m = modelo.toLowerCase();
   if (m.includes('[1m]')) return true;
   if (m.includes('haiku')) return false;
-  const v = /(?:opus|sonnet)[-\s]?(\d+)(?:[-.](\d{1,2})(?!\d))?/.exec(m) ?? /claude-(\d+)(?:-(\d{1,2})(?!\d))?-(?:opus|sonnet)/.exec(m);
+  const v = /claude-(\d{1,2})(?:-(\d{1,2})(?!\d))?-(?:opus|sonnet)/.exec(m) ?? /(?:opus|sonnet)[-\s]?(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?/.exec(m);
   if (v === null) return true;
   const maior = Number(v[1]);
   const menor = v[2] === undefined ? 0 : Number(v[2]);
