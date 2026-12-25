@@ -137,7 +137,8 @@ describe('janela de 1M', () => {
       assert.equal(j.config.acao, 'nao_gravado', nome);
       assert.ok(typeof j.config.motivo === 'string' && j.config.motivo.length > 10, `${nome}: a saída diz o motivo`);
       if (nome === 'ignorado pelo git') {
-        assert.match(j.config.motivo, /ignorad/);
+        assert.match(j.config.motivo, /é ignorado pelo git: a janela de 1 milhão não iria para o repositório/);
+        assert.doesNotMatch(j.config.motivo, /não consegui conferir/, 'ignorado é um achado, não uma falha de leitura');
         assert.equal(lerObj(raiz, SETTINGS).autoCompactWindow, 1000000, 'a janela entra: o arquivo é local, mas não vale sozinha a 500 mil');
       } else {
         assert.equal(j.settings.acao, 'recusado', nome);
@@ -210,6 +211,9 @@ describe('janela de 1M', () => {
     assert.equal(j.gitAdd, `git add ${SETTINGS} ${CONFIG}`);
     assert.match(j.frase, /uma sem a outra não vale/);
     assert.match(j.frase, /mesmo commit/);
+    // siga a saída até o fim: o comando que ela manda rodar roda, e deixa os 2 arquivos juntos no índice
+    G(raiz, ['add', ...j.gitAdd.split(' ').slice(2)]);
+    assert.deepEqual(G(raiz, ['diff', '--cached', '--name-only']).trim().split('\n').sort(), [SETTINGS, CONFIG]);
   });
 
   test('janela-limpa-em-50-por-cento: com as 2 chaves em origin/HEAD, a leitura real dá 500 mil em 1M e 100 mil em 200 mil, como na 2.8.2', () => {
