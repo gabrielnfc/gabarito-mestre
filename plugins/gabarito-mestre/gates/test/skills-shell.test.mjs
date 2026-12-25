@@ -1295,10 +1295,12 @@ test('texto-da-2-8-2-sessao-p-nao-medido: o CHANGELOG e o backlog dizem que o `-
 test('texto-da-2-8-2-recibo-campos-e-tetos: o CHANGELOG diz que o campo que o comando já tinha vale, que o teto de 1.200 e a mensagem de 400 não contam `bloqueia` e que BLOCKER e MAJOR vão inteiros; o código real confere', async () => {
   const sec = secaoDoChangelog('2.8.2', '2.8.1');
   const forma = linhaCom(sec, /\*\*Saída do CLI em forma fixa\*\*/, 'Muda');
-  assert.match(forma, /o comando que já tinha um campo com um desses nomes mantém o dele \(o `bloqueia` de antes do comando `recibo` virou `bloqueia_total`\)/);
+  assert.match(forma, /o comando que já tinha um campo com um desses nomes mantém o dele \(no comando `recibo` o número de achados sai em `bloqueia_total`\)/);
   const rec = linhaCom(sec, /\*\*Recibo no lugar do retorno\*\*/, 'Muda');
-  assert.match(rec, /até 1\.200 caracteres sem contar o bloco `bloqueia`/);
+  assert.match(rec, /até 1\.200 caracteres quando não há BLOCKER nem MAJOR; com achado não há teto/);
+  assert.doesNotMatch(rec, /até 1\.200 caracteres sem contar/);
   assert.match(rec, /a de até 400 entre sessões, também sem contar o `bloqueia`/);
+  assert.match(rec, /BLOCKER e MAJOR vão por inteiro, nunca cortados\./);
   // o campo que o comando já tinha vale
   const s = comRecibo({ ok: true, bloqueia: 3, relatorio: 'x.md', extra: 1 }, { cli: 'loop', argv: ['proxima'] });
   assert.equal(s.bloqueia, 3);
@@ -1322,9 +1324,18 @@ test('texto-da-2-8-2-recibo-campos-e-tetos: o CHANGELOG diz que o campo que o co
   const sem = join(dir, 'sem.json');
   writeFileSync(sem, JSON.stringify({ resultado: 'APROVADO', sha, bloqueia: [], proxima: 'integrar', relatorio: 'relatorios/T1-revisor-r1.md', faltou: Array.from({ length: 7 }, (_, i) => `faltou ${i} ${'x'.repeat(190)}`) }));
   await assert.rejects(reciboDoCli({ Falha, cwd: dir }, [], { de: sem }), (e) => e.erro === 'recibo_invalido', 'sem achado, acima de 1.200 recusa');
+  // 1 achado e o resto (fora do bloqueia) acima de 1.200 passa: com achado não há teto; o mesmo recibo sem achado recusa
+  const um = join(dir, 'um.json');
+  writeFileSync(um, JSON.stringify({ resultado: 'REPROVADO', sha, bloqueia: [achado(1)], proxima: 'corrigir o achado', relatorio: 'relatorios/T1-revisor-r1.md', faltou: Array.from({ length: 7 }, (_, i) => `faltou ${i} ${'x'.repeat(190)}`) }));
+  const passa = await reciboDoCli({ Falha, cwd: dir }, [], { de: um });
+  assert.ok(passa.caracteres > 1200 + achado(1).texto.length, `com 1 achado o resto passa de 1.200 (${passa.caracteres})`);
+  const igual = join(dir, 'igual.json');
+  writeFileSync(igual, JSON.stringify({ ...JSON.parse(readFileSync(um, 'utf8')), bloqueia: [] }));
+  await assert.rejects(reciboDoCli({ Falha, cwd: dir }, [], { de: igual }), (e) => e.erro === 'recibo_invalido', 'o mesmo resto sem achado recusa');
 });
 
 test('texto-da-2-8-2-volta-a-2-8-1: o que a seção "Volta" diz do que é novo vale contra o código e, com a tag, contra a 2.8.1 (o tipo `dono.prompt` e a categoria `dona_ilegivel` não existem lá)', async (t) => {
+  // Sem a tag `gabarito-mestre--v2.8.1` no clone a comparação com a 2.8.1 sai como `skip`: os checkouts do job `gates` do ci.yml não trazem tags, então no CI só a parte contra o código vale.
   const volta = trechoDoChangelog(secaoDoChangelog('2.8.2', '2.8.1'), 'Volta');
   assert.match(volta, /O evento `dono\.prompt` é ignorado com aviso \(a 2\.8\.1 o lê como evento de versão mais nova e pede para atualizar o plugin\)/);
   assert.match(volta, /A categoria `dona_ilegivel` é nova: um `pergunta\.dono` com ela já gravado tem forma inválida para a 2\.8\.1, que não a conhece/);
@@ -1348,10 +1359,17 @@ test('texto-da-2-8-2-fumaca-sem-diario-a-mao: o cabeçalho da fumaça não prome
   assert.ok(chamadas[0].includes("tipo: 'fato.medido'"));
 });
 
-test('texto-da-2-8-2-ci-do-linux: o CHANGELOG diz que o CI (ubuntu e macos) roda os testes no PR e nos pushes para `main` e `next`, como o workflow', () => {
+test('texto-da-2-8-2-ci-do-linux: o CHANGELOG diz que o CI roda os testes de gates só no ubuntu (o macos cobre o instalador e os hooks), no PR e nos pushes para `main` e `next`, como o workflow', () => {
   const lim = trechoDoChangelog(secaoDoChangelog('2.8.2', '2.8.1'), 'Limites declarados');
-  assert.match(linhaCom(lim, /Linux/, 'Limites declarados'), /o CI \(ubuntu e macos\) os roda no PR e nos pushes para `main` e `next`/);
+  assert.match(linhaCom(lim, /Linux/, 'Limites declarados'), /o CI roda os testes de gates só no ubuntu \(o macos cobre o instalador e os hooks\), no PR e nos pushes para `main` e `next`/);
+  assert.doesNotMatch(linhaCom(lim, /Linux/, 'Limites declarados'), /o CI \(ubuntu e macos\) os roda/);
   const ci = readFileSync(join(RAIZ, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /\n {2}pull_request:\n {2}push:\n {4}branches: \[main, next\]/);
-  assert.match(ci, /os: \[ubuntu-latest, macos-latest\]/);
+  // o `runs-on` de cada job, lido do job (um job vai de `  <nome>:` ao próximo)
+  const jobs = Object.fromEntries(ci.split(/\n(?=  [a-z][a-z-]*:\n)/).slice(1).map((b) => [b.match(/^ {2}([a-z-]+):/)[1], b]));
+  const dosGates = Object.entries(jobs).filter(([, b]) => /run: cd plugins\/gabarito-mestre\/gates && npm test/.test(b));
+  assert.equal(dosGates.length, 1, 'um só job roda `npm test` de gates');
+  assert.match(dosGates[0][1], /runs-on: ubuntu-latest\n/, 'o job que roda os testes de gates é só ubuntu');
+  assert.doesNotMatch(dosGates[0][1], /macos/);
+  for (const nome of ['instalador', 'hooks']) assert.match(jobs[nome], /os: \[ubuntu-latest, macos-latest\]/, `o ${nome} roda no macos também`);
 });

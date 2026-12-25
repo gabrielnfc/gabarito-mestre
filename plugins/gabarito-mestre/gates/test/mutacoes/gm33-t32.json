@@ -68,7 +68,7 @@
     "arquivo": "CHANGELOG.md",
     "de": "A guarda ainda não barra o redirecionamento da saída de uma leitura",
     "para": "A guarda ainda nega o redirecionamento da saída de uma leitura",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-limite-do-redirecionamento\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -76,7 +76,7 @@
     "arquivo": "CHANGELOG.md",
     "de": "leitura ligada a shell ou a execução, `tee`, `sed -i`, `sort -o` e `cp`",
     "para": "leitura ligada a shell, a escrita ou a execução",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-limite-do-redirecionamento\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -84,7 +84,7 @@
     "arquivo": "docs/backlog.md",
     "de": "a guarda de subagent ainda não barra o redirecionamento da saída de uma leitura",
     "para": "a guarda de subagent ainda nega, por engano, o redirecionamento da saída de uma leitura",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-limite-do-redirecionamento\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -92,7 +92,7 @@
     "arquivo": "CHANGELOG.md",
     "de": "Cada pergunta que passa com motivo grava `pergunta.dono`",
     "para": "Cada pergunta que passa grava `pergunta.dono`",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-pergunta-dono-grava-so-com-motivo\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -100,7 +100,7 @@
     "arquivo": "CHANGELOG.md",
     "de": "a conversa do dono, o diário ilegível e o repositório sem plano passam sem gravar",
     "para": "a conversa do dono passa sem gravar",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-pergunta-dono-grava-so-com-motivo\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -108,7 +108,7 @@
     "arquivo": "CHANGELOG.md",
     "de": "de qualquer agente, também o que não é do loop, tem o texto inteiro",
     "para": "do agente do loop tem o texto inteiro",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-retorno-de-agente-com-loop-ativo\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -116,7 +116,7 @@
     "arquivo": "CHANGELOG.md",
     "de": "o texto inteiro fica em `.harness/entregas/<id>/relatorios/<id do agente>.md`",
     "para": "o texto inteiro fica na entrega",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-retorno-de-agente-com-loop-ativo\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -124,7 +124,7 @@
     "arquivo": "README.md",
     "de": "o retorno de qualquer agente vira recibo",
     "para": "o retorno do agente do loop vira recibo",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-retorno-de-agente-com-loop-ativo\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -213,6 +213,14 @@
     "de": "`titulo-vira-aviso` (`encerramento.test.ts`)",
     "para": "`titulo-vira-aviso-x` (`encerramento.test.ts`)",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32zb_recibo_vai_cortado",
+    "arquivo": "CHANGELOG.md",
+    "de": "BLOCKER e MAJOR vão por inteiro, nunca cortados.",
+    "para": "BLOCKER e MAJOR são cortados em 200 caracteres.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
