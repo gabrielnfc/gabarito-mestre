@@ -214,6 +214,28 @@ try { avaliarUpdate = (await import('./aviso-update.mjs')).avaliarUpdate; } catc
 let refsDoLoop = null;
 try { refsDoLoop = await import('./loop-refs.mjs'); } catch (e) { refsDoLoop = e?.code === 'ERR_MODULE_NOT_FOUND' ? null : false; }
 
+// GM-34 T6 (REQ-REL-1): a batida do relógio (a hora da última volta de quem fala), lida por `lib/relogio-batida.mjs`, dono único do caminho. Import dinâmico, como os de cima:
+// cópia sem a lib (ou sem o `dist/` que ela importa) gera o cartão igual, sem a linha.
+let relogioBatida = null;
+try { relogioBatida = await import('../lib/relogio-batida.mjs'); } catch { /* sem a lib: o cartão sai sem a linha do relógio */ }
+
+/** A batida mais velha que isto vale como relógio parado (a volta é de 1 min). */
+export const RELOGIO_PARADO_MS = 5 * 60_000;
+
+/**
+ * A linha do relógio de uma entrega: parado há mais de 5 min ⇒ 1 linha com a hora da última volta; recente ou nunca correu ⇒ `null`; batida ilegível ⇒ "não conferido".
+ * Nunca lança: sem a lib (`lib` nula) ou com falha, `null`. Pura em relação ao relógio: `agoraMs` entra por parâmetro.
+ */
+export function linhaDoRelogio(raiz, entrega, agoraMs, lib = relogioBatida) {
+  if (lib === null || typeof entrega !== 'string') return null;
+  try {
+    const b = lib.lerBatida(raiz, entrega);
+    if (b.estado === 'ilegivel') return `GABARITO: relógio não conferido (a batida da entrega ${entrega} está ilegível)`;
+    if (b.estado !== 'ok' || !(agoraMs - b.ms > RELOGIO_PARADO_MS)) return null;
+    return `GABARITO: relógio do loop parado desde ${dataHoraLocal(b.ms)} (entrega ${entrega})`;
+  } catch { return null; }
+}
+
 const REF_ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
 /** Os motivos de `lerConfigOrigin` que têm saída própria aqui; o teste `origin-um-motivo-por-caso` fixa o texto dos dois lados. */
 const MOTIVO_SEM_ORIGEM = 'sem refs/remotes/origin/HEAD';
@@ -478,6 +500,7 @@ export function montarCartao(ctx) {
   L.push(`Harness: instalado ${instalada ?? '?'} · ${segPlugin}${instalada && plugin && instalada !== plugin ? ' · rode instalar.sh --atualizar' : ''}`);
   L.push(`Plugins: superpowers ${ctx.superpowers}`);
   if (typeof ctx.avisoJanela === 'string') L.push(ctx.avisoJanela);
+  if (typeof ctx.avisoRelogio === 'string') L.push(ctx.avisoRelogio); // GM-34 T6: a batida do relógio da entrega (só no hook, que sabe se a entrega foi publicada)
 
   // Sem `orquestracao` na config o cartão não fica mudo: diz que está em defaults (mesma frase de capacidade.mjs).
   if (ctx.orquestracaoAusente) L.push('Config: defaults (orquestracao ausente) — gabarito-instalar (trocar orquestracao)');
@@ -704,6 +727,13 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
   try {
     ctx = coletar(cwd, pluginRoot, { agora, transcriptPath: entrada.transcriptPath, modelo: entrada.modelo });
     if (ctx.configInvalido) falhas.push('harness.config.json inválido — cartão mínimo');
+    // GM-34 T6 (REQ-REL-1): entrega publicada não tem relógio; sem a regra de "publicada" (dist ausente) não se afirma nada, e a linha não sai
+    if (ctx.semOnboarding !== true && typeof ctx.pbi === 'string') {
+      try {
+        const { entregaPublicada } = await import('../dist/guarda.js');
+        if (!entregaPublicada(ctx.root, ctx.pbi, entrada.sessionId)) ctx.avisoRelogio = linhaDoRelogio(ctx.root, ctx.pbi, ctx.agora);
+      } catch { /* sem a regra de publicada: sem a linha do relógio */ }
+    }
     linhas = montarCartao(ctx);
   } catch (e) {
     falhas.push(`cartão indisponível: ${String(e?.message ?? e).split('\n')[0]}`);
