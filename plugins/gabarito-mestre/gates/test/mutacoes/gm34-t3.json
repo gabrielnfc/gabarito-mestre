@@ -1,0 +1,122 @@
+[
+  {
+    "nome": "T3a_troca_max_tokens_existente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "if (maxAntes !== undefined) {\n    config = { acao: 'ja_existia' };",
+    "para": "if (false) {\n    config = { acao: 'ja_existia' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-valor-existente-fica\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3a2_troca_janela_existente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "atual !== null && Object.hasOwn(atual, 'autoCompactWindow') ? { igual: true }",
+    "para": "false ? { igual: true }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-valor-existente-fica\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b_grava_sem_sim",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+    "de": "(argv.includes('--sim') ? gravarJanela(raiz, { rodar: rodarReal }) : ofertaJanela(raiz))",
+    "para": "gravarJanela(raiz, { rodar: rodarReal })",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-so-le-sem-sim\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3c_grava_max_com_janela_recusada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "} else if (s.acao === 'recusado') {",
+    "para": "} else if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-ordem-segura\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3d_grava_max_com_janela_de_400000",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "else if (e.seguradores.length > 0) config =",
+    "para": "else if (false) config =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-valor-existente-fica\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3e_gravar_escreve_a_chave",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+    "de": "const { patches, perfil, naoDetectado } = configDasRespostas(itens, respostas, fatos.configExistente, hoje, { fuso, recalibrar: recalibrarPedido === true, trocar, conectores });",
+    "para": "const { patches, perfil, naoDetectado } = configDasRespostas(itens, respostas, fatos.configExistente, hoje, { fuso, recalibrar: recalibrarPedido === true, trocar, conectores });\n  patches.contexto = { ...(patches.contexto ?? {}), max_tokens: 500000 };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"gravar-nao-escreve-a-janela\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3f_cartao_olha_so_1_das_2",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "if (e.janelaGravada && maxNaOrigem) return null;",
+    "para": "if (e.janelaGravada || maxNaOrigem) return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-falta-chave-avisa\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3g_cartao_avisa_em_modelo_de_200_mil",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "if (typeof modelo !== 'string' || !ehModeloDe1M(modelo)) return null;",
+    "para": "if (typeof modelo !== 'string') return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-cala\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3h_ignora_model_settings_do_projeto",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (janelaBaixa(entrada.autoCompactWindow)) seguradores.push(",
+    "para": "if (false) seguradores.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-model-settings-segura\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3i_modelo_4_6_conta_como_1m",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "(maior === 4 && menor <= 6)",
+    "para": "(maior === 4 && menor <= 5)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-cala\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3j_ignora_o_gitignore",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "else if (ig === 'ignorado') config =",
+    "para": "else if (false) config =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-ordem-segura\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k_git_add_so_do_settings",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "escritos.push(SETTINGS_FILE, CONFIG_FILE);",
+    "para": "escritos.push(SETTINGS_FILE);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-manda-commitar-as-duas\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3l_cartao_ilegivel_vira_falta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "if (!e.ok) return `GABARITO: janela de 1M não conferida (${e.erros[0].arquivo}: ${e.erros[0].motivo})`;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-janela-ilegivel\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3m_skill_janela_tambem_no_trocar",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-instalar/SKILL.md",
+    "de": "só na instalação e no `--atualizar`, nunca em `Trocar um item`",
+    "para": "sempre",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-janela-so-na-instalacao\" test/onboarding-skill.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3n_adocao_sem_o_limite_da_variavel",
+    "arquivo": "plugins/gabarito-mestre/reference/adocao.md",
+    "de": "`CLAUDE_CODE_AUTO_COMPACT_WINDOW` vence o settings",
+    "para": "`CLAUDE_CODE_AUTO_COMPACT_WINDOW` ajuda o settings",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"adocao-explica-o-par-e-o-limite\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
