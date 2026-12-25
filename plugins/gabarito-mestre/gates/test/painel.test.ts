@@ -1368,6 +1368,26 @@ test('uma-linha-regra-unica: umaLinhaDe sobre o estado projetado == umaLinha da 
   assert.equal(umaLinhaDe({ ...livre, agora: { agentes: [{}] } } as unknown as EstadoPainel, null), null, 'agente trabalhando');
 });
 
+// GM-33 T30 r1 (emenda 18): `fatos.auxiliar` (a leitura da marca sobre TODOS os diários, feita por `painel.mjs`) só é repassado ao contexto da pergunta (b)
+test('auxiliar-no-painel-leva-ao-contexto: fatos.auxiliar booleano decide a pergunta (b); ausente ou torto, vale o último início do diário projetado', () => {
+  const fatos = { branch: 'feat/GM-12-x', idPadrao: '[A-Z]+-\\d+', specs: [], plano: null, ledger: false, gh: 'ok', ultimas: [], sessao: 's1' };
+  const entrada = (extra: Record<string, unknown> = {}) => ({
+    decisaoEntrega: null, pausado: false, contexto: { percent: null, tokens: null, window: null }, limites: { h5: null, d7: null }, x: 50, agentes: [],
+    pacote: { nome: 'Terra Média', lider: 'GANDALF', sabio: 'ELROND', nomes: ['ARAGORN', 'LEGOLAS'] }, notificacao: null, agoraMs: AGORA, fuso: 'UTC', titulo: null, politica: { politica: 'continua', dias: null },
+    entregaId: null, modeloSessao: null, specSha: null, fatos: { ...fatos, ...extra }, ultima: null,
+  }) as unknown as Parameters<typeof projetarPainel>[2];
+  const ev = (tipo: string, dados: unknown, seq: number): Evento => ({ seq, ts: iso(seq), autor: 't', sessao: 's1', agente: 'orquestrador', tipo, dados, hash_anterior: null } as unknown as Evento);
+  const medida = ev('fato.medido', { chave: 'branch', fonte: 'git', valor: { nome: 'feat/GM-12-x' } }, 2);
+  const plena = [ev('sessao.inicio', { origem: 'startup' }, 1), medida];
+  const marcada = [ev('sessao.inicio', { origem: 'startup', auxiliar: true }, 1), medida];
+  const gatilho = (eventos: Evento[], extra: Record<string, unknown> = {}) => projetarPainel(null, eventos, entrada(extra)).pergunta?.gatilho ?? null;
+  assert.equal(gatilho(plena), 'b', 'controle: sem marca a pergunta de hoje');
+  assert.equal(gatilho(plena, { auxiliar: true }), null, 'a marca está em outro diário: o painel não pergunta');
+  assert.equal(gatilho(marcada, { auxiliar: false }), 'b', 'o início mais recente, em outro diário, não é auxiliar: pergunta');
+  assert.equal(gatilho(marcada), null, 'sem o campo: a leitura de hoje, do diário projetado');
+  for (const torto of ['true', 1, null]) assert.equal(gatilho(plena, { auxiliar: torto }), 'b', `auxiliar torto ${JSON.stringify(torto)} é ignorado`);
+});
+
 // ---------------------------------------------------------------- T54: spec aceita emenda aplicada no texto (emenda 54)
 
 const SHA_C = 'c'.repeat(64);
