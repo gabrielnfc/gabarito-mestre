@@ -1039,3 +1039,76 @@ test('texto-da-2-8-1-numeros-da-espera: o prazo máximo e as renovações do CHA
   // o prazo do núcleo (dist) é o mesmo do CLI: 2 constantes, 1 número
   assert.match(readFileSync(join(PLUGIN, 'gates', 'dist', 'loop.js'), 'utf8'), new RegExp(`const ESPERA_MAX_MS = ${horas} \\* 60 \\* 60 \\* 1000;`));
 });
+
+// ── GM-33 T32: o CHANGELOG [2.8.2] diz onde cada coisa aparece e nunca dá por fechado o que ficou parcial ou adiado ─────────────────────────────────────────────────────────
+
+/** O trecho de `### <titulo>` até o próximo `### ` da seção do CHANGELOG (ou o fim dela). */
+const trechoDoChangelog = (sec, titulo) => {
+  const ini = sec.indexOf(`### ${titulo}\n`);
+  assert.ok(ini >= 0, `o CHANGELOG [2.8.2] tem a seção "### ${titulo}"`);
+  const fim = sec.indexOf('\n### ', ini + 5);
+  return sec.slice(ini, fim < 0 ? undefined : fim);
+};
+/** Como `testeExiste`, e aceita o nome seguido de ` (#issue…)`: vários testes da 2.8.2 levam a issue entre parênteses logo depois do nome. */
+const testeComNome = (nome, arquivo) => {
+  const f = join(PLUGIN, 'gates', 'test', arquivo);
+  assert.ok(existsSync(f), `${arquivo} não existe`);
+  return new RegExp(`(?:^|\\s)test\\((?:'|\`)${nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?::|'|\`| \\()`, 'm').test(readFileSync(f, 'utf8'));
+};
+/** Issues que a 2.8.2 deixa abertas, inteiras (adiadas) ou em parte (#99, que fica com REG-3 e REG-4): nunca aparecem como fechadas. A #132 nem aparece. */
+const ADIADAS_DA_2_8_2 = [75, 86, 99, 103, 105, 111, 114];
+
+test('texto-da-2-8-2-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.2] existe com o nome exato; só a #97 fecha; a #99 é parcial e as adiadas são adiadas; o relógio vai para a 2.8.3; a #132 não aparece; a skill pede o /loop e não cita o relógio nem ensina `liberar --origem orquestrador|automatica`', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  // cada `nome` (`arquivo`) do CHANGELOG [2.8.2] existe, com o nome exato, no arquivo citado
+  const refs = [...sec.matchAll(/`([a-z0-9-]+)` \(`([A-Za-z0-9._-]+\.test\.(?:mjs|ts))`\)/g)];
+  assert.ok(refs.length >= 12, `${refs.length} testes citados`);
+  for (const [, nome, arquivo] of refs) assert.ok(testeComNome(nome, arquivo), `o teste ${nome} não existe em ${arquivo}`);
+  // só a #97 fecha, com os 2 testes (a função e o CLI real)
+  const fecha = trechoDoChangelog(sec, 'Issues que fecham');
+  const linhas = fecha.split('\n').filter((l) => /^- #\d+/.test(l));
+  assert.deepEqual(linhas.map((l) => Number(/^- #(\d+)/.exec(l)[1])), [97], 'a 2.8.2 fecha só a #97');
+  assert.ok(linhas[0].includes('`pr-de-planejamento-nao-publica` (`encerramento.test.ts`)') && linhas[0].includes('`pr-de-planejamento-nao-publica` (`entrega-encerrada-cli.test.mjs`)'), 'a #97 cita o teste da função e o do CLI real');
+  // a #99 é parcial, com o teste da sessão auxiliar e o que fica (REG-3 e REG-4)
+  const parcial = trechoDoChangelog(sec, 'Parcial');
+  const linhasParcial = parcial.split('\n').filter((l) => /^- #\d+/.test(l));
+  assert.deepEqual(linhasParcial.map((l) => Number(/^- #(\d+)/.exec(l)[1])), [99], 'só a #99 é parcial');
+  assert.ok(linhasParcial[0].includes('`auxiliar-sem-pergunta` (`perguntas.test.ts`)') && /REQ-REG-3/.test(linhasParcial[0]) && /REQ-REG-4/.test(linhasParcial[0]), 'a #99 cita o teste e o que fica (REQ-REG-3 e REQ-REG-4)');
+  // o adiado: o relógio para a 2.8.3, o resto para a 2.9.x, cada um com o REQ
+  const adiado = trechoDoChangelog(sec, 'Adiado');
+  assert.match(adiado, /2\.8\.3[^\n]*REQ-REL-1/,'o relógio (REQ-REL-1) é adiado para a 2.8.3');
+  for (const req of ['REQ-GRD-2', 'REQ-PNL-1', 'REQ-DNO-3', 'REQ-PNL-2', 'REQ-REG-1', 'REQ-REG-3', 'REQ-REG-4', 'REQ-REG-8', 'REQ-REG-9', 'REQ-AMB-1']) assert.ok(adiado.includes(req), `o adiado cita ${req}`);
+  for (const n of [75, 86, 103, 105, 111, 114]) assert.match(adiado, new RegExp(`#${n}\\b`), `o adiado cita a #${n}`);
+  assert.match(adiado, /2\.9\.x/);
+  // nunca dado como fechado: nenhuma adiada ou parcial na lista que fecha, e nenhuma linha que a cite diz `fecha`
+  for (const n of ADIADAS_DA_2_8_2) assert.ok(!linhas.some((l) => l.startsWith(`- #${n}`)), `#${n} não fecha na 2.8.2`);
+  for (const l of sec.split('\n')) {
+    const cita = ADIADAS_DA_2_8_2.filter((n) => new RegExp(`#${n}\\b`).test(l));
+    if (cita.length === 0 || l.startsWith('### ')) continue;
+    assert.doesNotMatch(l, /\bfech(a|am|ada|adas|ado|ou)\b/i, `a linha dá por fechada a #${cita.join(', #')}: ${l.slice(0, 100)}`);
+    assert.match(l, /parcial|adiad|ficam?|segue aberta|2\.9\.x|2\.8\.3/i, `a linha da #${cita.join(', #')} não diz que fica aberta: ${l.slice(0, 100)}`);
+  }
+  // a #132 é da 2.8.3 e não aparece no CHANGELOG da 2.8.2
+  assert.doesNotMatch(sec, /#132\b/, 'o CHANGELOG [2.8.2] não cita a #132');
+  // a skill pede o /loop como hoje e não cita o relógio nem ensina o `liberar` com origem (2.8.3), nem a skill nem o anexo
+  const skill = lerSkill();
+  const anexo = readFileSync(join(PLUGIN, 'skills/gabarito-loop/fila-e-vaga.md'), 'utf8');
+  assert.match(skill, /Rode a entrega sob `\/loop` dinâmico \(sem intervalo\)/, 'a skill segue pedindo o /loop');
+  for (const [nome, t] of [['SKILL.md', skill], ['fila-e-vaga.md', anexo]]) {
+    assert.doesNotMatch(t, /rel[óo]gio|REQ-REL-1/i, `${nome} não cita o relógio`);
+    assert.doesNotMatch(t, /--origem (orquestrador|automatica)/, `${nome} não ensina \`--origem orquestrador\` nem \`--origem automatica\``);
+  }
+});
+
+test('texto-da-2-8-2-formas-do-cli: o que o CHANGELOG [2.8.2] diz de `recibo` e de `sessao mostrar` é a linha de uso do CLI real, e a fumaça da 2.8.2 tem os 4 casos que ele cita', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const uso = usoDoCli();
+  for (const forma of ['recibo --de <json> [--mensagem]', 'sessao mostrar|recuperar|fechar|assumir <apelido>']) {
+    assert.ok(uso.includes(forma), `a linha de uso do CLI traz ${forma}`);
+    assert.ok(sec.includes(forma.startsWith('sessao') ? '`loop.mjs sessao mostrar <apelido>`' :`\`loop.mjs ${forma}\``), `o CHANGELOG cita ${forma}`);
+  }
+  for (const nome of ['fumaca-gm33-espera', 'fumaca-gm33-recibo', 'fumaca-gm33-recibo-na-saida', 'fumaca-gm33-sessao-auxiliar']) {
+    assert.ok(sec.includes(`\`${nome}\` (\`fumaca-gm33.test.mjs\`)`), `o CHANGELOG cita ${nome}`);
+    assert.ok(testeExiste(nome, 'fumaca-gm33.test.mjs'), `${nome} existe`);
+  }
+});

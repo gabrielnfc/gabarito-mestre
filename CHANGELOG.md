@@ -3,6 +3,60 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.8.2] — 2026-12-24
+
+Ver, o que cabe (GM-33): o retorno do agente vira recibo e o resto do relatório vai para arquivo da entrega, a saída do CLI ganha uma forma fixa, a pergunta ao dono pede o motivo, o dono vê a sessão da vaga, a sessão auxiliar não recebe a pergunta (b), o PR de planejamento não publica a entrega e a guarda deixa de negar o que nunca foi execução. O relógio (REQ-REL-1) fica para a 2.8.3; o resto do "Ver" fica para a 2.9.x (seção "Adiado").
+
+### Muda
+
+- **Recibo no lugar do retorno** (REQ-CTX-1): `loop.mjs recibo --de <json> [--mensagem]` valida o recibo `{resultado, sha, bloqueia, proxima, relatorio, faltou}` que o implementador ou o revisor gravou em `.tmp-gabarito/` da própria worktree e imprime o texto que o papel devolve no lugar do relatório de 25 linhas (até 1.200 caracteres; `--mensagem` gera a de até 400 entre sessões, só do orquestrador). Não grava nada. BLOCKER e MAJOR nunca são cortados. `concluir` e `veredito` copiam `relatorio-<papel>-r<n>.md` e `recibo-<papel>-r<n>.json` para `.harness/entregas/<id>/relatorios/`, gravam `recibo.gravado` e avisam o que faltar (arquivo ausente, recibo inválido, revisor sem `sha`); a falta é aviso, nunca recusa. Com o mod, o retorno do agente do loop (`agent.report`) tem o texto inteiro gravado em `relatorios/` e o principal recebe o recibo e o caminho; se a gravação falha, tem segredo ou o agente não é do loop, o texto original segue intacto. Provas: `loop-ciclo-da-task` (`saida-cli.test.mjs`), `relatorio-grava-e-rele` (`mod-relatorio-script.test.mjs`) e `fumaca-gm33-recibo` (`fumaca-gm33.test.mjs`).
+- **Saída do CLI em forma fixa** (REQ-CTX-1): todo comando do `loop.mjs`, do `sombra.mjs` e do script de entrega, no sucesso e na recusa, traz `{resultado, sha, bloqueia, proxima, relatorio}` junto dos campos de sempre; nenhum campo de antes some. O gate reprovado do `integrar` grava o relato inteiro em `relatorios/<task>-gate.txt` e a saída traz 1 linha por falha em `bloqueia` (o `relato` fica como estava). Provas: `loop-gate-reprovado` (`saida-cli.test.mjs`) e `fumaca-gm33-recibo-na-saida` (`fumaca-gm33.test.mjs`).
+- **Pergunta ao dono com motivo** (REQ-REG-5): com loop ativo (a entrega da branch tem `plano.json`), a guarda só deixa o `AskUserQuestion` passar se o `header` traz a categoria do dono da D4 (agora com `dona_ilegivel`) ou `sombra:<8 do hash>` de uma decisão `fora_da_regra`; sem isso nega e devolve o `sombra.mjs perguntar` pronto. A conversa que o dono abriu passa sem motivo, na janela do turno dele, e a marca vem do hook novo `prompt-dono.sh` (`UserPromptSubmit`, com ou sem o mod; grava só `{sha256, chars}`, nunca o texto, e nunca bloqueia o prompt). Cada pergunta que passa grava `pergunta.dono`. Prova: `sem-categoria-nega-com-o-comando` (`guarda-pergunta.test.mjs`).
+- **Ver a sessão da vaga** (REQ-SES-2, REQ-SES-3): `loop.mjs sessao mostrar <apelido>` abre a aba do `claude attach` na janela da regente só no iTerm, que é o único terminal medido; nos outros terminais, com a regente em `--bg` ou sem achar a janela, imprime o comando. Uma tentativa por pedido, sem gravar nada, e sessão fora do registro aparece marcada, só com o comando. O nome da sessão é previsível (`<guarda-chuva> orquestrador`, `<entrega> <assunto>` e `<entrega> <task> <papel>`, com ` r<n>` da 2ª rodada em diante) e recusa e-mail, token e nome de pessoa da config; a vaga reaproveitada abre outra sessão; a sessão da própria vaga em `failed` sai `vaga_ocupada`, não `nome_em_uso`. Provas: `mostrar-pelo-cli` (`loop-vaga-cli.test.mjs`), `vaga-reaproveitada-pelo-cli` (`loop-vaga-cli.test.mjs`), `vaga-ocupada-em-failed-pelo-cli` (`loop-vaga-cli.test.mjs`) e `iterm-abre-1-aba` (`terminal.test.mjs`).
+- **PR de planejamento não publica** (REQ-MIU-1, #97): o PR casado só pelo título da entrega não encerra nem publica; vira aviso no `medir` e no `estado` do painel, com o comando `/gabarito-mestre:encerrar <ID> <n>` que o dono confirma. `/gabarito-mestre:reabrir-entrega` aceita a entrega dada como publicada sem `entrega.encerrada`, e reabrir despublica o PR mergeado antes da reabertura. Provas: ver "Issues que fecham".
+- **Sessão auxiliar** (REQ-MIU-1, #99, parcial): a sessão iniciada com `GABARITO_SESSAO_AUXILIAR=1` ganha `auxiliar: true` no `sessao.inicio` e não recebe nem aceita a pergunta (b), pelo painel e pelo `responder`, em qualquer diário (troca de branch, entrega encerrada). Sem a variável, ou com outro valor, a pergunta (b) é a de sempre. Provas: `auxiliar-atravessa-as-camadas` (`cartao-sessao.test.mjs`) e `fumaca-gm33-sessao-auxiliar` (`fumaca-gm33.test.mjs`).
+- **Guarda sem falso positivo no subagent** (REQ-SEG-1): o revisor roda `mutar` e o implementador roda `mutacoes` pelas formas que a skill ensina; leitura que cita o script do loop ou o de entrega passa, com filtro depois do pipe (`cut`, `sort`, `uniq`, `tr`, `jq`), glob nu e aspas, `git grep` e `git ls-files`; a palavra "entrega" em texto passa. Seguem negados: rodar o script de entrega em qualquer forma, `liberar` por subagent, papel trocado, outra worktree e leitura ligada a shell, a escrita ou a execução. Medido (MA-5): dos 297 bloqueios indevidos, 188 passam e 109 seguem negados. Provas: `mutar-do-revisor-passa` e `rodar-entrega-nega` (`guarda-falso-positivo.test.mjs`).
+- **Fumaça sem `claude` real**: `fumaca-gm33.test.mjs` roda os scripts reais num repositório descartável: `fumaca-gm33-espera` (`fumaca-gm33.test.mjs`), `fumaca-gm33-recibo` (`fumaca-gm33.test.mjs`), `fumaca-gm33-recibo-na-saida` (`fumaca-gm33.test.mjs`) e `fumaca-gm33-sessao-auxiliar` (`fumaca-gm33.test.mjs`).
+- Evento novo, ignorado com aviso pela 2.8.1: `dono.prompt` (a marca do prompt do dono; não conta como progresso do loop nem abre a pendência de aprendizado).
+
+### Para quem já usa
+
+- O agente que devolvia o relatório inteiro devolve o recibo: grave `.tmp-gabarito/relatorio-<papel>-r<n>.md` e `recibo-<papel>-r<n>.json` e valide com `recibo --de`. Os agentes e `reference/prompts.md` já pedem isso.
+- Com loop ativo, o `AskUserQuestion` sem categoria do dono é negado e a mensagem traz o comando da Sombra. Em repositório sem plano da entrega nada muda.
+- O hook `UserPromptSubmit` novo (`prompt-dono.sh`) vem no `hooks.json` do plugin; sem `node` ou sem a guarda ele só avisa em `stderr` e o prompt segue.
+- O PR de planejamento com o ID no título deixa de encerrar a entrega sozinho: o aviso diz o comando `encerrar` para confirmar quando o PR for mesmo o dela.
+
+### Issues que fecham
+
+Cada issue fecha só com o teste que a reproduz verde.
+
+- #97: o PR casado só pelo título (planejamento) não publica a entrega, e o `parar` não recusa `entrega_publicada`. Testes: `pr-de-planejamento-nao-publica` (`encerramento.test.ts`) e `pr-de-planejamento-nao-publica` (`entrega-encerrada-cli.test.mjs`).
+
+### Parcial
+
+- #99 (parcial): só a sessão auxiliar sem a pergunta (b) entra na 2.8.2. Teste: `auxiliar-sem-pergunta` (`perguntas.test.ts`). Ficam REQ-REG-3 e REQ-REG-4 (o caminho oficial do comando do dono), para a 2.9.x; a issue segue aberta.
+
+### Adiado
+
+Nada disso é dado como fechado; cada item entra numa entrega própria.
+
+- Adiado para a 2.8.3: o relógio (REQ-REL-1), com a retomada automática por ele. Até lá a retomada segue pelo `/loop` dinâmico, como na 2.8.1.
+- Adiado para a 2.9.x: o pedido de permissão visível (REQ-GRD-2; #111 e #114, em parte), o painel rápido (REQ-PNL-1; #105), o agente retomado e esquecido (REQ-DNO-3; #103), o painel de progresso geral (REQ-PNL-2) e, do REQ-MIU-1, a entrada da primeira coluna (#75) e o `herdar` (#86).
+- Adiado para a 2.9.x: o resto da regência (REQ-REG-1, REQ-REG-3, REQ-REG-4, REQ-REG-8, REQ-REG-9 e REQ-AMB-1), que fica nas issues #99 e #114.
+
+### Volta
+
+- Voltar à 2.8.1 só sem task em voo. O evento `dono.prompt` é ignorado com aviso, e sem ele a pergunta ao dono volta à regra de antes, sem o motivo. O recibo some da saída do CLI e os campos de antes ficam. `sessao.inicio.dados.auxiliar` passa a ser ignorado e a pergunta (b) volta à sessão auxiliar. O mod volta a entregar o texto inteiro do retorno do agente; o que já está em `relatorios/` fica no disco, sem uso. O PR só de título volta a publicar a entrega. A guarda volta a negar as leituras de antes. O `/loop` não muda: a 2.8.2 não traz o relógio.
+
+### Limites declarados
+
+- O que a guarda ainda nega por engano a subagent: o redirecionamento da saída para um script que a lista de leitura de antes já cobria segue negado. Fica para corrigir na próxima versão.
+- `claude -p` sem a variável `GABARITO_SESSAO_AUXILIAR=1` segue como sessão comum: o SessionStart não mostra o `-p`, então a marca é só a variável.
+- `sessao mostrar` abre a aba só no iTerm; os outros terminais não têm medição e recebem o comando impresso.
+- A fumaça roda sem o `claude` real. O aceite com sessão real (a conversa do dono sem motivo no turno dele, o retorno de agente chegando como recibo, a aba abrindo na janela certa) segue por fazer.
+- O hook `prompt-dono.sh` é fail-open: sem `node` ou sem a guarda a marca não grava, e a pergunta seguinte cai na regra geral, que pede o motivo.
+- Os testes que leem processo ou fazem clone ainda não rodaram no Linux: o CI só os roda no PR da entrega.
+
 ## [2.8.1] — 2026-12-23
 
 Confiar, o resto (GM-32): a pausa e a espera pelo CLI, o `mutar` e o `mutacoes`, o `integrar` com merge e com os recursos da task, o gate que conta o Playwright, a saída para a dona sem processo legível e o pouso que limpa com subagente já entregue. "Ver" (REQ-DNO-3, GRD-2, REG-5, REL-1, CTX-1, SES-2 e 3, PNL-1 e 2 e o resto do MIU-1) chega na 2.8.2.

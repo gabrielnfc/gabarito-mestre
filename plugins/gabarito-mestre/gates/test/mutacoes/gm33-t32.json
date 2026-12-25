@@ -1,0 +1,66 @@
+[
+  {
+    "nome": "T32a_changelog_cita_a_132",
+    "arquivo": "CHANGELOG.md",
+    "de": "O relógio (REQ-REL-1) fica para a 2.8.3;",
+    "para": "O relógio (REQ-REL-1) e a #132 ficam para a 2.8.3;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32b_99_dada_como_fechada",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #97: o PR casado só pelo título (planejamento)",
+    "para": "- #99: a sessão auxiliar sem a pergunta (b). Teste: `auxiliar-sem-pergunta` (`perguntas.test.ts`).\n- #97: o PR casado só pelo título (planejamento)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32c_versao_do_pacote_fica_na_2_8_1",
+    "arquivo": "plugins/gabarito-mestre/gates/package.json",
+    "de": "\"version\": \"2.8.2\"",
+    "para": "\"version\": \"2.8.1\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"version é 2.8.2\" test/package.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32d_changelog_cita_teste_que_nao_existe",
+    "arquivo": "CHANGELOG.md",
+    "de": "`mostrar-pelo-cli` (`loop-vaga-cli.test.mjs`)",
+    "para": "`mostrar-pelo-cli-x` (`loop-vaga-cli.test.mjs`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32e_skill_cita_o_relogio",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "## Dúvida, desvio e emenda",
+    "para": "## Dúvida, desvio e emenda\n\nCom o relógio ativo, não ligue o `/loop`.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32f_anexo_ensina_o_liberar_com_origem",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "de": "Só o `AskUserQuestion` é barrado:",
+    "para": "Só o `AskUserQuestion` é barrado (`liberar --origem automatica`):",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32g_changelog_sem_o_adiado_do_relogio",
+    "arquivo": "CHANGELOG.md",
+    "de": "- Adiado para a 2.8.3: o relógio (REQ-REL-1), com a retomada automática por ele.",
+    "para": "- Adiado para a 2.8.3: a retomada automática.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32h_changelog_sem_a_forma_do_recibo",
+    "arquivo": "CHANGELOG.md",
+    "de": "`loop.mjs recibo --de <json> [--mensagem]` valida",
+    "para": "`loop.mjs recibo --de <json>` valida",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-formas-do-cli\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

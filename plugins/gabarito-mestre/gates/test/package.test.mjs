@@ -46,8 +46,8 @@ describe('ehRepoDoPlugin — cópia instalada sob um pai com marketplace.json al
 });
 
 describe('gates/package.json 1.1.0', () => {
-  test('version é 2.8.1 (GM-32, REQ-VRS-1; tag e release só o dono publica, next ⇒ main)', () => {
-    assert.equal(pkg.version, '2.8.1');
+  test('version é 2.8.2 (GM-33, REQ-VRS-1; tag e release só o dono publica, next ⇒ main)', () => {
+    assert.equal(pkg.version, '2.8.2');
   });
   test('versao-formato: plugin.json e gates dizem a mesma versão SemVer, com no máximo o sufixo alpha.N', { skip: noPlugin }, () => {
     for (const v of [ler(PLUGIN_JSON).version, pkg.version]) assert.match(v, /^\d+\.\d+\.\d+(-alpha\.\d+)?$/, `versão fora do formato: ${v}`);
