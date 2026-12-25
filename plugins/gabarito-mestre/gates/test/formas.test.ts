@@ -1133,7 +1133,7 @@ test('formas-gm31-recusa: por tipo, campo ausente, campo extra e valor fora do l
 });
 
 test('formas-gm31-listas: categorias, item, apelido e tipo da Sombra', () => {
-  assert.deepEqual([...CATEGORIAS], ['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou']);
+  assert.deepEqual([...CATEGORIAS], ['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou', 'dona_ilegivel']);
   assert.equal(Object.isFrozen(CATEGORIAS), true);
   for (const c of CATEGORIAS) ok('duvida.aberta', { texto: 't', categoria: c, opcoes: OPCOES, task: 'T3' });
   for (const i of ['s1:1', 'emendas:12', 'a.b_c-D:999999999999999', 'x'.repeat(128) + ':1']) assert.ok(ITEM_RE.test(i), i);
@@ -1421,4 +1421,39 @@ test('recibo-teto-1200: acima do teto só passa com BLOCKER ou MAJOR; no teto pa
   for (const nivel of ['BLOCKER', 'MAJOR']) assert.equal(FORMAS.reciboInvalido({ ...acima, bloqueia: [{ ...ACHADO, nivel }] }), null, `acima do teto com ${nivel}`);
   // o achado nunca é cortado: o texto dele não entra na conta do teto
   assert.equal(FORMAS.reciboInvalido({ ...noTeto, bloqueia: [{ ...ACHADO, texto: 't'.repeat(300), arquivo: 'a'.repeat(200) }] }), null);
+});
+
+// ── GM-33 T23 (REQ-CTX-1, backlog 423-425): limites do achado e a decisão do `sha` do revisor ──────────────────────────────────
+test('recibo-achado-limites: o texto do achado vai até 300 caracteres e o arquivo até 200; um a mais recusa', () => {
+  for (const nivel of ['BLOCKER', 'MAJOR']) {
+    assert.equal(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [{ nivel, texto: 't'.repeat(300), arquivo: 'a'.repeat(200) }] }), null, `${nivel} no limite`);
+    assert.match(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [{ nivel, texto: 't'.repeat(301), arquivo: 'a' }] }) as string, /bloqueia/, `${nivel} com texto de 301`);
+    assert.match(FORMAS.reciboInvalido({ ...RECIBO, bloqueia: [{ nivel, texto: 't', arquivo: 'a'.repeat(201) }] }) as string, /bloqueia/, `${nivel} com arquivo de 201`);
+  }
+});
+
+test('recibo-revisor-sem-sha-decisao: a forma do recibo EXIGE o sha (sem ele não é recibo); o `recibo.gravado` aceita o registro sem sha, porque o CLI copia o que o papel entregou e acusa o sha ausente em `aviso`', () => {
+  const { sha: _s, ...semSha } = RECIBO;
+  assert.match(FORMAS.reciboInvalido(semSha) as string, /sha/, 'recibo sem sha é recusado pela forma');
+  assert.match(FORMAS.reciboInvalido({ ...RECIBO, sha: null }) as string, /sha/, 'sha null também');
+  const gravado = { task: 'T3', papel: 'revisor', arquivo: 'relatorios/T3-revisor-r1.md', resultado: 'REPROVADO', blocker: 1, major: 2 };
+  assert.equal(formaInvalida('recibo.gravado', gravado), null, 'o registro de revisor sem sha é aceito (o aviso é do CLI)');
+  assert.equal(formaNaGravacao('recibo.gravado', gravado), null);
+  assert.equal(formaInvalida('recibo.gravado', { ...gravado, sha: 'a'.repeat(40) }), null);
+});
+
+// ── GM-33 T22 (REQ-REG-5): a marca do prompt do dono que o hook `prompt-dono.sh` grava (mutação T22u: tipo fora de TIPOS_EVENTO; T22v: forma aceita o texto) ──
+test('formas-dono-prompt: `dono.prompt` entra em TIPOS_EVENTO, aceita só {sha256, chars} e nunca o texto do prompt', () => {
+  assert.ok(TIPOS_EVENTO.includes('dono.prompt' as never), 'entra em TIPOS_EVENTO');
+  const bom = { sha256: H, chars: 5 };
+  ok('dono.prompt', bom);
+  assert.equal(formaNaGravacao('dono.prompt', bom), null);
+  ok('dono.prompt', { ...bom, chars: 0 });
+  assert.match(formaInvalida('dono.prompt', undefined) as string, /dados ausente/);
+  for (const x of [null, 'x', 7, []]) assert.match(formaInvalida('dono.prompt', x) as string, /corrompido/);
+  ruim('dono.prompt', { chars: 5 }, /sha256/);
+  ruim('dono.prompt', { sha256: H }, /chars/);
+  for (const chars of [-1, 1.5, '5', null, NaN]) ruim('dono.prompt', { ...bom, chars }, /chars/);
+  for (const sha256 of ['', 'abc', 'A'.repeat(64), 7, null]) ruim('dono.prompt', { ...bom, sha256 }, /sha256/);
+  for (const extra of ['texto', 'prompt', 'sessao']) ruim('dono.prompt', { ...bom, [extra]: 'x' }, new RegExp(extra));
 });

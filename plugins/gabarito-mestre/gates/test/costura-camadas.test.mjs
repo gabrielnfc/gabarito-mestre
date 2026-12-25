@@ -449,7 +449,7 @@ test('camadas-concordam-no-subcomando: para cada subcomando novo de `fila`, `vag
   const estado = mkdtempSync(join(tmpdir(), 'gm31-t13s-'));
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gm31-t13r-')));
   const subs = [['fila', ESPEC_DO_CLI.fila.subs], ['vaga', ESPEC_DO_CLI.vaga.subs], ['sessao', ESPEC_DO_CLI.sessao.subs]];
-  assert.deepEqual(subs.map(([c, l]) => [c, [...l].sort()]), [['fila', ['listar', 'resolver']], ['vaga', ['listar', 'registrar']], ['sessao', ['abrir', 'assumir', 'fechar', 'recuperar']]], 'a lista de subcomandos do CLI é a da spec');
+  assert.deepEqual(subs.map(([c, l]) => [c, [...l].sort()]), [['fila', ['listar', 'resolver']], ['vaga', ['listar', 'registrar']], ['sessao', ['abrir', 'assumir', 'fechar', 'mostrar', 'recuperar']]], 'a lista de subcomandos do CLI é a da spec');
   const LEITURAS = new Set(['fila listar', 'vaga listar']);
   const escrita = (cmd, sub) => !LEITURAS.has(`${cmd} ${sub}`);
   const env = { ...process.env, PATH: `${FAKE_BIN}:${process.env.PATH}`, GABARITO_ESTADO_DIR: estado, FAKE_CLAUDE_DIR: mkdtempSync(join(tmpdir(), 'gm31-t13f-')), HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
@@ -467,7 +467,7 @@ test('camadas-concordam-no-subcomando: para cada subcomando novo de `fila`, `vag
     return r.decisao === 'deny' && /registro da conversa só pelo orquestrador/.test(r.motivo);
   };
   // argumentos mínimos por subcomando; a flag `--entrega` é de todos (ESPEC)
-  const ARGS = { 'fila listar': [], 'fila resolver': ['loop:1', '--resultado', 'x'], 'vaga listar': [], 'vaga registrar': ['vaga-a', '--raiz', dir], 'sessao abrir': ['vaga-a', '--entrega', 'GM-99', '--assunto', 'x'], 'sessao recuperar': ['vaga-a'], 'sessao fechar': ['vaga-a'], 'sessao assumir': ['vaga-a'] };
+  const ARGS = { 'fila listar': [], 'fila resolver': ['loop:1', '--resultado', 'x'], 'vaga listar': [], 'vaga registrar': ['vaga-a', '--raiz', dir], 'sessao abrir': ['vaga-a', '--entrega', 'GM-99', '--assunto', 'x'], 'sessao recuperar': ['vaga-a'], 'sessao fechar': ['vaga-a'], 'sessao assumir': ['vaga-a'], 'sessao mostrar': ['vaga-a'] };
   let vistos = 0;
   for (const [cmd, lista] of subs) {
     for (const sub of lista) {
@@ -492,7 +492,7 @@ test('camadas-concordam-no-subcomando: para cada subcomando novo de `fila`, `vag
       }
     }
   }
-  assert.equal(vistos, 16, 'os 8 subcomandos, com a flag antes e depois');
+  assert.equal(vistos, 18, 'os 9 subcomandos, com a flag antes e depois');
   // GM-27 T1 (REQ-SEG-1): a lista fechada do papel vale para TODO comando do CLI, não só as 3 famílias da GM-31: o que o CLI tem e não é consulta, a guarda nega
   const negaOuLe = (command) => {
     const r = rodar(repo, 'Bash', { command }, { agent_id: 'sub1' });

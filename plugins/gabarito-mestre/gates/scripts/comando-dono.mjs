@@ -72,8 +72,9 @@ export async function reabrirEntrega(cwd, id, sessao) {
     const c = contexto(cwd, { entrega: id, sessao });
     const lido = diario.lerEstrito(c.dirEntrega);
     if (!lido.ok) return { ok: false, erro: 'diario_invalido', mensagem: `o diário da entrega ${id} não está legível (ausente ou corrompido); nada foi gravado` };
-    if (!encerramentoDe(lido.eventos, id).encerrada) {
-      return { ok: false, erro: 'entrega_nao_encerrada', mensagem: `a entrega ${id} não está encerrada (sem entrega.encerrada vigente no diário): não há o que reabrir; nada foi gravado` };
+    // GM-33 T31 (#97): entrega dada como publicada sem `entrega.encerrada` (o PR da branch dela, mergeado) também se reabre; a releitura abaixo confere que deixou de estar publicada.
+    if (!encerramentoDe(lido.eventos, id).encerrada && !entregaPublicada(c.raiz, id, SESSAO_QUALQUER)) {
+      return { ok: false, erro: 'entrega_nao_encerrada', mensagem: `a entrega ${id} não está encerrada nem publicada (sem entrega.encerrada vigente nem PR da branch dela mergeado no diário): não há o que reabrir; nada foi gravado` };
     }
     const em = new Date().toISOString();
     let autor = 'desconhecido';

@@ -1422,7 +1422,9 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
   // trilha, perguntas e "depende de você" pelas funções únicas (T3, T12, T13)
   // GM-15 T36 (emenda 25 m.4): emenda aplicada e revertida pelo dono ⇒ a spec aparece com "?" e o motivo (REQ-ENT-2), nunca um ✓ que finja coerência; fora do DEPENDE
   const trilha = comSpecDivergente(trilhaDe(fatos, lista), lista);
-  const abertas = zera ? [] : perguntasAbertas(lista, trilha, { sessao: typeof fatos.sessao === 'string' ? fatos.sessao : null, ...(Array.isArray(fatos.ultimas) ? { ultimas: fatos.ultimas } : {}) })
+  // GM-33 T30 r1 (emenda 18): `fatos.auxiliar` é a leitura da marca de sessão auxiliar sobre TODOS os diários (feita por quem os leu); aqui só é repassada
+  const auxiliar = (fatos as FatosTrilha & { auxiliar?: unknown }).auxiliar;
+  const abertas = zera ? [] : perguntasAbertas(lista, trilha, { sessao: typeof fatos.sessao === 'string' ? fatos.sessao : null, ...(Array.isArray(fatos.ultimas) ? { ultimas: fatos.ultimas } : {}), ...(typeof auxiliar === 'boolean' ? { auxiliar } : {}) })
     .filter((q) => q.gatilho !== 'pendencia' && q.gatilho !== 'ideia'); // pendência (3) e ideia (4) são itens de `dependeDe`, com o botão "feito"/"visto"
   const primeira = abertas[0] ?? null;
   // GM-31 T11 (REQ-FIL-1): a pergunta da fila traz `desde`; a idade sai dele e do relógio da entrada. A que não vem da fila (sem `desde`) fica como era.

@@ -1422,7 +1422,11 @@ describe('E4 T7: entrega devolver', { concurrency: 4 }, () => {
     const motivo = 'revisão: "não deu" ç';
     const { rc, json } = devolver(m, motivo);
     assert.equal(rc, 0, JSON.stringify(json));
-    assert.deepEqual(json, { ok: true, gravado: true, evento: { tipo: 'entrega.devolvida', motivo } });
+    // GM-33 T37: o recibo vem junto; os campos de antes ficam como estavam
+    const { resultado, sha, bloqueia, proxima, relatorio, ...antigos } = json;
+    assert.deepEqual(antigos, { ok: true, gravado: true, evento: { tipo: 'entrega.devolvida', motivo } });
+    assert.deepEqual([resultado, sha, bloqueia, relatorio], ['ok', null, [], null]);
+    assert.equal(typeof proxima, 'string');
     const novos = eventos(m).slice(antes);
     assert.equal(novos.length, 1);
     assert.equal(novos[0].tipo, 'entrega.devolvida');
@@ -1609,7 +1613,10 @@ describe('E4 T7: entrega devolver', { concurrency: 4 }, () => {
     const h = hashHarness(m);
     const segunda = devolver(m, 'A');
     assert.equal(segunda.rc, 0);
-    assert.deepEqual(segunda.json, { ok: true, gravado: false });
+    const { resultado, sha, bloqueia, proxima, relatorio, ...antigos } = segunda.json; // GM-33 T37: o recibo vem junto
+    assert.deepEqual(antigos, { ok: true, gravado: false });
+    assert.deepEqual([resultado, sha, bloqueia, relatorio], ['ok', null, [], null]);
+    assert.equal(typeof proxima, 'string');
     assert.equal(hashHarness(m), h);
     assert.equal(eventos(m).length, n0 + 1);
     assert.equal(devolver(m, 'B').json.gravado, true);

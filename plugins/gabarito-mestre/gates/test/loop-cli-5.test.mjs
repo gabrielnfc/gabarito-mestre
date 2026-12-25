@@ -394,7 +394,7 @@ describe('entrega publicada: nada de sessao.*, guarda.*, task.* nem loop.parar (
     assert.equal(amb.eventos().length, antes);
   });
 
-  test('publicada-nao-com-plano-aberto (GM-21 T1, REQ-ENC-1, P9): PR do plano mergeado e T2 aberta ⇒ iniciar T2 não recusa com entrega_publicada e grava; plano fechado (T2 cortada) ⇒ recusa', () => {
+  test('publicada-nao-com-plano-aberto (GM-21 T1, REQ-ENC-1, P9): PR do plano mergeado e T2 aberta ⇒ iniciar T2 não recusa com entrega_publicada e grava; plano fechado (T2 cortada) ⇒ o PR via titulo não recusa (#97), o da branch da entrega recusa', () => {
     const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: [], arquivos: ['src/t2.txt'] }]) });
     // T1 integrada pelo ciclo real do loop; T2 só aberta (worktree), o PR do plano (#10, via titulo, base main) já mergeado depois da integração
     assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
@@ -413,10 +413,19 @@ describe('entrega publicada: nada de sessao.*, guarda.*, task.* nem loop.parar (
     assert.equal(r.rc, 0, r.out + r.err);
     assert.notEqual(r.j?.erro, 'entrega_publicada');
     assert.ok(amb.tipos().filter((t) => t === 'task.iniciada').length >= 2, 'a task.iniciada de T2 foi gravada');
-    // controle (troca de valor): com T2 cortada o mesmo PR publica e o loop recusa
+    // GM-33 T31 (#97, P9; inverte o controle): com as tasks cortadas o PR via titulo (branch docs/GM-10-plano) NÃO publica e o parar do CLI real não recusa e grava
+    const cortadas = [['task.fora', { task: 'T1', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }], ['task.fora', { task: 'T2', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }]];
     const amb2 = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: [], arquivos: ['src/t2.txt'] }]) });
-    amb2.semear([['task.fora', { task: 'T1', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }], ['task.fora', { task: 'T2', como: 'cortada', motivo: 'fora do corte', origem: 'dono' }], pr10]);
-    assert.equal(amb2.cli(['parar', 'nao_conseguiu']).j?.erro, 'entrega_publicada');
+    amb2.semear([...cortadas, pr10]);
+    const p2 = amb2.cli(['parar', 'nao_conseguiu']);
+    assert.notEqual(p2.j?.erro, 'entrega_publicada', p2.out + p2.err);
+    assert.equal(p2.rc, 0, p2.out + p2.err);
+    assert.equal(amb2.tipos().filter((t) => t === 'loop.parar').length, 1, 'o parar gravou: o diário relido do disco');
+    // controle (troca de valor): o PR saído da branch da entrega publica e o loop recusa, sem gravar
+    const amb3 = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: [], arquivos: ['src/t2.txt'] }]) });
+    amb3.semear([...cortadas, ['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 10, estado: 'mergeado', branch: 'enabler/GM-10-loop', base: 'main', via: 'head' } }]]);
+    assert.equal(amb3.cli(['parar', 'nao_conseguiu']).j?.erro, 'entrega_publicada');
+    assert.equal(amb3.tipos().filter((t) => t === 'loop.parar').length, 0, 'a recusa não grava');
   });
 
   test('identificada-continua-gravando (vizinho): sem PR medido, ou com PR aberto depois do mergeado, parar, iniciar e pousar gravam', () => {

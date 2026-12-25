@@ -1,0 +1,130 @@
+[
+ {
+  "nome": "T24a_troca_antes_de_gravar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    const arquivo = await gravarRelatorio($, c, e.agentId, texto);\n",
+  "para": "    const arquivo = gravarRelatorio($, c, e.agentId, texto);\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24b_engole_a_falha_ok_falso",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    return o?.ok === true && typeof o.arquivo === 'string' ? o.arquivo : null;",
+  "para": "    return typeof o?.arquivo === 'string' ? o.arquivo : null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24b_engole_a_falha_saida_diferente_de_zero",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (r.exitCode !== 0) return null;\n    const o = JSON.parse(r.stdout);\n    return o?.ok",
+  "para": "    const o = JSON.parse(r.stdout);\n    return o?.ok",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24c_segredo_vai_ao_arquivo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (temSegredo(texto)) return null; // segredo nunca vai para arquivo da entrega\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24d_agente_fora_do_loop_e_trocado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    const { c } = await loopAtivo($);\n    if (c === null) return null; // agente fora do loop: intacto",
+  "para": "    const { c } = await lerContexto($);\n    if (c === null) return null; // agente fora do loop: intacto",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24e_recibo_valido_e_regravado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (valido && inteiro) return null; // o retorno já é o recibo válido: passa intacto\n",
+  "para": "\n",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24f_major_cortado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  const achados = texto.split('\\n').filter(linhaDeAchado);",
+  "para": "  const achados = texto.split('\\n').filter(linhaDeAchado).map((l) => l.slice(0, 200));",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24g_id_de_agente_nao_conferido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": " || typeof e?.agentId !== 'string' || !ID_AGENTE.test(e.agentId)) return null;",
+  "para": " || typeof e?.agentId !== 'string') return null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24h_texto_vazio_e_gravado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    if (typeof texto !== 'string' || texto.trim() === '' ||",
+  "para": "    if (typeof texto !== 'string' ||",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24i_arquivo_leva_texto_cortado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "stdin: JSON.stringify({ dir: c.dir, nome: agentId, texto }),",
+  "para": "stdin: JSON.stringify({ dir: c.dir, nome: agentId, texto: texto.slice(0, 100) }),",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24j_principal_recebe_o_texto_inteiro",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "    return { text: valido ? textoDoRecibo(recibo, arquivo) : reciboMontado(texto, arquivo) };",
+  "para": "    return { text: valido ? textoDoRecibo(recibo, arquivo) : texto };",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T24k_ponte_sem_releitura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  sai({ ok: fs.readFileSync(arq, 'utf8') === texto, arquivo: arq });",
+  "para": "  sai({ ok: true, arquivo: arq });",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24l_ponte_sobrescreve",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "fd = fs.openSync(arq, 'wx');",
+  "para": "fd = fs.openSync(arq, 'w');",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24m_ponte_sem_recusa_de_pasta_fora",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (i < 1 || partes[i - 1] !== '.harness' || i === partes.length - 1) sai({ ok: false });",
+  "para": "",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24n_ponte_sem_realpath_da_entrega",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "let real; try { real = fs.realpathSync(dir); }",
+  "para": "let real; try { real = dir; fs.statSync(real); }",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T24o_ponte_aceita_link_em_relatorios",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (fs.realpathSync(pasta) !== pasta) sai({ ok: false });",
+  "para": "",
+  "teste": "node --test test/mod-relatorio-script.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

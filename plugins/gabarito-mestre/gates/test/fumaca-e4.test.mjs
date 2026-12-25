@@ -149,7 +149,7 @@ test('fumaca-devolver-sem-rodar-comando: hooks do dono + conclusão ⇒ decisão
   assert.deepEqual(o.proximaFim.j.acao, { tipo: 'concluir' });
   assert.deepEqual(o.decidir.j.decisao, { tipo: 'subir' });
   assert.equal(o.devolver.rc, 0, o.devolver.out);
-  assert.deepEqual(o.devolver.j, { ok: true, gravado: true, evento: { tipo: 'entrega.devolvida', motivo: 'quero revisar antes de subir' } });
+  assert.deepEqual(o.devolver.j, { ok: true, gravado: true, evento: { tipo: 'entrega.devolvida', motivo: 'quero revisar antes de subir' }, resultado: 'ok', sha: null, bloqueia: [], proxima: 'conferir a entrega no ambiente e rodar loop.mjs proxima', relatorio: null });
   assert.deepEqual(tipos('entrega.devolvida').map((x) => x.dados), [{ motivo: 'quero revisar antes de subir' }]);
   assert.deepEqual(o.rodou, [], 'devolver NUNCA roda deploy, smoke nem rollback');
   assert.equal(tipos('entrega.inicio').length, 0, 'nada subiu');

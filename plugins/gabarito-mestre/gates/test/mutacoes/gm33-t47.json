@@ -1,0 +1,242 @@
+[
+  {
+    "nome": "T47a_leitura_que_cita_script_volta_a_negar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "ehLeitura(segs[i]) || ehFiltroDePipe(segs, i) || (cita[i] && papelPermite(",
+    "para": "ehLeitura(segs[i]) || (cita[i] && papelPermite(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern curto-filtro-cita-passa test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47b_vizinho_perigoso_generico_passa_no_pipeline_do_papel",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (p.some((i) => FILTROS.has(segs[i].nome) && !filtroOk(segs[i]))) return MSG_PAPEL;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'sort-que-escreve-nega|sort-que-executa-nega|uniq-que-escreve-nega' test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47c_sort_o_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const SORT_FLAGS_RE = /^-(?:[nrufbdgMhVsz]+|",
+    "para": "const SORT_FLAGS_RE = /^-(?:[nrufbdgMhVszo]+|",
+    "teste": "node --experimental-strip-types --test --test-name-pattern curto-sort-o-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47d_atribuicao_da_variavel_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (segs[i].atribuicao ? i <= ultima : !nomeOk(segs[i])) return MSG_PAPEL;",
+    "para": "if (segs[i].atribuicao ? false : !nomeOk(segs[i])) return MSG_PAPEL;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern variavel-atribuida-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47e_outra_variavel_passa_em_aspas_duplas",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/aneis.js",
+    "de": "if (d === '$' && larga && ['\"', ' ', '|', ')', '\\\\'].includes(src[i + 1])) {",
+    "para": "if (d === '$' && larga) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern outra-variavel-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47f_filtro_vale_tambem_no_1o_lugar_do_pipeline",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "FILTROS.has(segs[i].nome) && i > 0 && segs[i - 1].sep === '|' && filtroOk(segs[i])",
+    "para": "FILTROS.has(segs[i].nome) && filtroOk(segs[i])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern curto-primeiro-filtro-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47g_uniq_com_operando_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return s.args.every((a) => UNIQ_FLAGS_RE.test(a));",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern uniq-que-escreve-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47h_jq_le_o_ambiente_e_arquivo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return !s.args.some((a) => JQ_PROIBIDO_RE.test(a) || jqLongaProibida(a));",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern leitura-com-interpretador-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47i_git_grep_com_o_agrupado_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (grep ? /^-(?!-)[^=]*O/.test(a) : /^-O/.test(a)) return true;",
+    "para": "if (/^-O/.test(a)) return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern git-grep-e-ls-files test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47j_git_grep_open_files_in_pager_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": " || '--open-files-in-pager'.startsWith(f));",
+    "para": ");",
+    "teste": "node --experimental-strip-types --test --test-name-pattern git-grep-e-ls-files test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47k_git_ls_files_volta_a_negar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "'status', 'grep', 'ls-files']);",
+    "para": "'status', 'grep']);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern git-grep-e-ls-files test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47l_citacao_do_script_de_entrega_volta_a_negar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return leituraPura(comando, true) ? null : MSG_ENTREGA;",
+    "para": "return MSG_ENTREGA;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern curto-entrega-cita-passa test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47m_node_check_do_script_de_entrega_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (semNode && s.nome === 'node') return false;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern rodar-entrega-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47n_leitura_do_script_de_entrega_com_redirecionamento_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    if (redirArquivo(s)) return false;\n    if (s.glob === true",
+    "para": "    if (s.glob === true",
+    "teste": "node --experimental-strip-types --test --test-name-pattern rodar-entrega-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47o_glob_vale_em_qualquer_nome",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (s.glob === true && !NOMES_DE_GLOB.has(s.nome)) return false;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern glob-e-aspas-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47p_glob_ou_aspas_valem_sem_o_comando_inteiro_em_leitura",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "s.aspas === true) && !soLeitura(segs, false)) return MSG_PAPEL;",
+    "para": "s.aspas === true) && false) return MSG_PAPEL;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern glob-e-aspas-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47q_aspa_escapada_abre_tambem_o_dolar_escapado",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/aneis.js",
+    "de": "if (larga && e === '\"') {",
+    "para": "if (larga && (e === '\"' || e === '$')) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern outra-variavel-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47r_gramatica_padrao_aceita_glob",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/aneis.js",
+    "de": "} else if (larga && c === '*') {",
+    "para": "} else if (c === '*') {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern gramatica-padrao-nao-muda test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47s_gramatica_padrao_aceita_dolar_de_fim",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/aneis.js",
+    "de": "if (d === '$' && larga && ['\"'",
+    "para": "if (d === '$' && ['\"'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern gramatica-padrao-nao-muda test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47t_glob_em_sort_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const NOMES_DE_GLOB = new Set(['cat', 'head', 'tail', 'wc', 'ls', 'grep']);",
+    "para": "const NOMES_DE_GLOB = new Set(['cat', 'head', 'tail', 'wc', 'ls', 'grep', 'sort', 'rg', 'sed', 'git']);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern curto-glob-sort-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47u_filtro_que_cita_nao_conta_como_leitura_na_exigencia_do_pipeline",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "citando.some((i) => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i)) && !p.every(ok)",
+    "para": "citando.some((i) => ehLeitura(segs[i])) && !p.every(ok)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern filtro-que-cita-com-interpretador-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47v_filtro_vale_depois_de_ponto_e_virgula_e_de_e_e",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "i > 0 && segs[i - 1].sep === '|' && filtroOk(segs[i])",
+    "para": "i > 0 && filtroOk(segs[i])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern filtro-que-cita-com-interpretador-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47w_o_agrupado_vale_em_todo_subcomando_do_git",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (grep ? /^-(?!-)[^=]*O/.test(a) : /^-O/.test(a)) return true;",
+    "para": "if (/^-(?!-)[^=]*O/.test(a)) return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern git-grep-e-ls-files test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47x_sort_k_com_argumento_solto_nega",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (a === '-k') {",
+    "para": "if (a === '-kk') {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern leitura-que-cita-script-passa test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47y_sort_forma_longa_inocua_nega",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "!SORT_FLAGS_RE.test(a) && !SORT_LONGAS.has(a)",
+    "para": "!SORT_FLAGS_RE.test(a)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern leitura-que-cita-script-passa test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47z_uniq_forma_longa_inocua_nega",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "|--(?:count|repeated|unique|ignore-case))$/;",
+    "para": "|--(?:xcount))$/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern leitura-que-cita-script-passa test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47aa_jq_campo_env_nega",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "(?<![\\w]|(?<!\\.)\\.)(?:env|ENV|include",
+    "para": "(?<![\\w])(?:env|ENV|include",
+    "teste": "node --experimental-strip-types --test --test-name-pattern leitura-que-cita-script-passa test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47ab_jq_library_path_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "JQ_PROIBIDO_RE.test(a) || jqLongaProibida(a)",
+    "para": "JQ_PROIBIDO_RE.test(a)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern leitura-com-interpretador-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47ac_jq_include_e_import_passam",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "(?:env|ENV|include|import|modulemeta)",
+    "para": "(?:env|ENV)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern leitura-com-interpretador-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T47ad_git_grep_e_ls_files_voltam_a_regra_b",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "(ehLeitura(s) && !ehGitDeBusca(s)) || ehCdLiteral(s)",
+    "para": "ehLeitura(s) || ehCdLiteral(s)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern git-redirecionamento-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

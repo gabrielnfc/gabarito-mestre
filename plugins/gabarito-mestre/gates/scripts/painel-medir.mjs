@@ -7,7 +7,8 @@
  *
  * GM-15 T4 (REQ-ENT-1 a, c): o `medir` grava também `entrega.encerrada` (a única coisa além de `fato.medido`; origem automática). O PR da entrega vem por
  * head (`--head`), por título (`--base main --state merged --search "<ID> in:title"`, `via: 'titulo'`) e por remedição por número (`gh pr view`) de todo PR
- * que o diário dá como `aberto`; `fato.medido pr` ganha `base` e `via`. Encerra quem `podeEncerrar` (trilha.ts), com `mergeado_em` = `mergedAt` do `gh`
+ * que o diário dá como `aberto`; `fato.medido pr` ganha `base` e `via`. GM-33 T31 (#97): o PR só de título (`via: 'titulo'`) não encerra, vira aviso com o comando `encerrar`.
+ * Encerra quem `podeEncerrar` (trilha.ts), com `mergeado_em` = `mergedAt` do `gh`
  * (nunca o relógio local), em `dirEntrega(raiz, id)` (nunca `_sem-id`). Mede também a "última entrega conhecida" sem encerramento (a do painel).
  *
  * Contratos (DP-1, DP-2, DP-3 da Sombra):
@@ -25,7 +26,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, readSync, renameSync,
 import { isatty } from 'node:tty';
 import { join } from 'node:path';
 import { append, dirEntrega, lerEstrito, padraoDeRecusa } from '../dist/diario.js';
-import { encerramentoDe, idDaBranch, podeEncerrar } from '../dist/trilha.js';
+import { encerramentoDe, idDaBranch, planoAberto, podeEncerrar, prSoPeloTitulo } from '../dist/trilha.js';
 import { validarPlano } from '../dist/plano.js';
 import { ehViradaDePreVersao, preVersoesDe, temOnboarding, versaoAlvo } from '../dist/guarda.js';
 import { podeTrabalhar } from '../dist/vaga.js';
@@ -480,6 +481,18 @@ export function medir(cwd, opcoes = {}) {
         if (!podeEncerrar(lido.eventos, alvo.id, pr, baseEntrega, plano)) continue; // a regra única, com a base da entrega (REQ-CRD-2)
         const dados = { entrega: alvo.id, pr: pr.numero, via: pr.via, mergeado_em: pr.mergeado_em, ...(pr.sha ? { sha: pr.sha } : {}) };
         gravar(alvo.dir, lido.eventos, [{ tipo: 'entrega.encerrada', dados, valor: dados }]);
+      }
+      // GM-33 T31 (#97, REQ-MIU-1): o PR casado só pelo título (e que não é virada de pré-versão) nunca encerra sozinho; vira aviso com o comando que o dono confirma (relido depois da gravação acima)
+      for (const alvo of alvos) {
+        if (!alvo.dir.endsWith(alvo.id)) continue;
+        const lido = lerEstrito(alvo.dir);
+        if (!lido.ok) continue;
+        const n = prSoPeloTitulo(lido.eventos, alvo.id, baseEntrega);
+        const planoDele = planoDaEntrega(alvo.dir);
+        if (planoDele !== null && planoAberto(planoDele.tasks, lido.eventos)) continue; // plano aberto: o aviso próprio dele (painel.mjs estado) já fala, e o `medir` nunca o traz
+        if (n !== null && encerrar.some((x) => x.alvo === alvo && x.pr.numero === n && x.pr.via === 'titulo')) {
+          avisosBase.push(`PR #${n} da entrega ${alvo.id} casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar ${alvo.id} ${n}`);
+        }
       }
     }
   } catch (e) {

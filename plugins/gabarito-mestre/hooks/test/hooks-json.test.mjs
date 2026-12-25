@@ -40,12 +40,15 @@ describe('hooks.json — registro dos hooks (T16)', () => {
     assert.deepEqual(cmds(g), ['bash "${CLAUDE_PLUGIN_ROOT}/hooks/session-card.sh"']);
     assert.equal(g.hooks[0].timeout, 30);
   });
-  test('UserPromptSubmit tem remind-orchestrator sem matcher e timeout 5', () => {
+  test('UserPromptSubmit tem remind-orchestrator (timeout 5) e prompt-dono (timeout 3, GM-33 T22), sem matcher', () => {
     assert.equal(cfg.UserPromptSubmit.length, 1);
     const g = cfg.UserPromptSubmit[0];
     assert.equal(g.matcher, undefined);
-    assert.deepEqual(cmds(g), ['bash "${CLAUDE_PLUGIN_ROOT}/hooks/remind-orchestrator.sh"']);
+    assert.deepEqual(cmds(g), ['bash "${CLAUDE_PLUGIN_ROOT}/hooks/remind-orchestrator.sh"', 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/prompt-dono.sh"']);
     assert.equal(g.hooks[0].timeout, 5);
+    assert.equal(g.hooks[1].timeout, 3);
+    assert.equal(g.hooks[1].shell, 'bash');
+    assert.equal(g.hooks[1].onFailure, undefined, 'o hook do prompt nunca bloqueia o prompt do dono');
   });
   test('SubagentStart tem regras-subagent sem matcher, shell bash e timeout 5; nenhum outro evento o usa (Q27)', () => {
     assert.equal(cfg.SubagentStart.length, 1);

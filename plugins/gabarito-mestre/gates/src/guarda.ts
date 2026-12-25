@@ -12,6 +12,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
@@ -20,7 +21,9 @@ import { reconhecer, TETO_COMANDO, type SegG } from './aneis.ts';
 import { precisaContexto } from './classificar-alvo.ts';
 import { decidir, type NivelAutonomia } from './decidir.ts';
 import { append, dirEntrega, lerEstrito } from './diario.ts';
+import { CATEGORIAS, formaInvalida } from './formas.ts';
 import { validarPlano } from './plano.ts';
+import { CABECALHO, marcaDeProgresso, PROMPT_RECUPERACAO, PROMPT_RETOMADA } from './pouso.ts';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.ts';
 import { encerramentoDe, trilhaDe } from './trilha.ts';
 import type { AmbienteDecl, ConfigGuarda, Contexto, Decisao, EntradaHook, TipoEvento } from './tipos.ts';
@@ -648,9 +651,10 @@ async function negaVaga(entrada: EntradaHook): Promise<string | null> {
  * pela classificação). Ordem: entrega, registro da conversa, depois Sombra. "Passa" = segue o fluxo normal (`decidir`); esta guarda nunca devolve `allow`.
  *
  * LIMITES DECLARADOS. (1) Entrega: `agent_id` presente + qualquer ferramenta com `tool_input.command` em texto cujo valor, em caixa baixa e
- * sem `'`, `"`, `\` e `` ` ``, contém `entrega.mjs` ⇒ `deny`. Nome montado por glob, variável ou em tempo de execução (`entr*.mjs`, `$X`,
- * `'entrega'+'.mjs'`) não casa. Falso positivo aceito: subagent não cita `entrega.mjs` no shell; usa Read/Grep/Edit e `git add`/`git diff` do
- * diretório. (2) Sombra: `SendMessage` a um agente Sombra vivo e agente de outro tipo com o brief e a hipótese passam (a guarda não sabe o tipo
+ * sem `'`, `"`, `\` e `` ` ``, contém `entrega.mjs` ⇒ `deny`, salvo a CITAÇÃO (REQ-SEG-1, spec :205, citação passa, execução nega): o comando inteiro é
+ * leitura (`leituraPura`: `cat`, `grep`, `sed -n`, `wc`, `git add`…, filtro depois de `|`, sem redirecionar para arquivo) e passa. Rodar o script, em qualquer forma,
+ * e a leitura ligada a shell ou a arquivo seguem negados. Nome montado por glob, variável ou em tempo de execução (`entr*.mjs`, `$X`,
+ * `'entrega'+'.mjs'`) não casa. (2) Sombra: `SendMessage` a um agente Sombra vivo e agente de outro tipo com o brief e a hipótese passam (a guarda não sabe o tipo
  * do agente pelo id); `registrar` confia na transcrição do orquestrador (P1b D7-8). (3) Corrida: `registrar` entre o `perguntar` e o `Agent`
  * fecha a consulta e a guarda nega o despacho: lado seguro.
  */
@@ -691,7 +695,8 @@ function negaEntrega(entrada: EntradaHook): string | null {
   if (!ehSubagent(entrada)) return null;
   const comando = (entrada.tool_input as Record<string, unknown>).command;
   if (typeof comando !== 'string') return null;
-  return normalizarComando(comando).includes('entrega.mjs') ? MSG_ENTREGA : null;
+  if (!normalizarComando(comando).includes('entrega.mjs')) return null;
+  return leituraPura(comando, true) ? null : MSG_ENTREGA;
 }
 
 /**
@@ -708,8 +713,9 @@ function negaEntrega(entrada: EntradaHook): string | null {
  * Limite declarado: nome montado por glob, variável ou em tempo de execução, e forma com algo entre `loop.mjs` e o subcomando (um
  * redirecionamento como `loop.mjs 2>/dev/null fila resolver`), não casam. Também não casam as chaves (`loop.mjs {fila,x} resolver`), o `xargs`
  * (`echo fila resolver | xargs node loop.mjs`) e os argumentos em lista (`set -- fila resolver; node loop.mjs "$@"`, `"${args[@]}"`): o
- * subcomando só aparece depois da expansão do shell, que a guarda não faz. Falso positivo aceito: subagent não cita esses comandos no shell.
- * `proxima`, `anotar` e a leitura não entram.
+ * subcomando só aparece depois da expansão do shell, que a guarda não faz. Citação (REQ-SEG-1, spec :205): `pisoNega` deixa passar as 3 formas de leitura e
+ * nega o resto; o que o piso nega fica negado a subagent (limite declarado: `export`, atribuição, `time`, `timeout`, `find`, `$VAR`, `$(…)` e heredoc junto
+ * da citação). `proxima`, `anotar` e a leitura não entram.
  */
 const COMANDO_DE_ESTADO_RE = /(?<![\w-])loop\.mjs\s+(?:decidido(?![\w-])|(?:fila|vaga|sessao)(?![\w.-])(?!\s+listar(?![\w-])))/;
 const PALAVRA_DE_ESTADO_RE = /(?<![\w-])(?:decidido(?![\w-])|(?:fila|vaga|sessao)(?![\w.-]))/;
@@ -734,9 +740,13 @@ export function comandoDeEstado(comando: string): boolean {
  * 3) por pipeline (`|`): o segmento que cita está na lista de LEITURA (`cat`, `git add`…) ou passa pelo papel (`loop.mjs fila listar`…). Com leitura, o pipeline inteiro
  *    precisa estar na lista; com papel, o resto do pipeline só precisa do nome em A ou B (`painel estado | jq .`). Se o pipeline que cita redireciona para algo que não
  *    seja `/dev/null`, todos os segmentos do comando precisam estar na lista (`cd <literal>` é neutro).
- * A leitura nunca vence o piso. LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
+ * A leitura nunca vence o piso. GM-33 T47 (REQ-SEG-1, spec :205, citação passa, execução nega): `cut`, `sort`, `uniq`, `tr` e `jq` passam como filtro depois do `|` (lista fechada em
+ * `filtroOk`), `git grep` e `git ls-files` entram na leitura (sem `-O`, nem agrupado, nem `--open-files-in-pager`), e a gramática de LEITURA de `reconhecer` (`{ leitura: true }`) aceita o
+ * glob nu em `cat`, `head`, `tail`, `wc`, `ls` e `grep` e, em aspas duplas, o `$` que não inicia expansão e `\"`, só quando todo segmento é leitura (`soLeitura`). LIMITE DECLARADO:
+ * `export`, atribuição, `time`, `timeout`, `find`, `echo`, `$VAR`, `${…}`, `$(…)`, crase e heredoc junto da citação seguem negados (a MA-5 mediu 62 comandos só por eles); o redirecionamento de
+ * uma leitura para arquivo, sem filtro no pipeline, segue como era (a regra b só olha o pipeline que cita), salvo `git grep` e `git ls-files`, que a regra b não aceita com redirecionamento para arquivo. Outro LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
  */
-const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor e `mutacoes` do implementador, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
+const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor, `mutacoes` do implementador e `recibo --de` dos dois, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
 const MSG_RETOMAR = 'abrir outro claude para retomar (/gabarito retomar) só pelo orquestrador, com a confirmação do dono';
 const NOMES_COBERTOS = ['pausa-dono', 'comando-dono', 'aprovar-spec', 'emenda-dono', 'liberar-teto', 'uso-subagent', 'cartao-sessao', 'painel-medir', 'stop-loop', 'responder', 'relogio', 'painel', 'pausa', 'sombra', 'loop'];
 const COBERTO_RE = new RegExp(`(?<![\\w-])(?:${NOMES_COBERTOS.join('|')})\\.mjs(?![\\w-]|\\.\\w)`);
@@ -791,15 +801,25 @@ function pisoNega(comando: string): boolean {
 /** `cd -`, `cd -P`, `cd +0`: o shell entende opção ou pilha de diretórios, não um caminho; fora do literal. */
 const ehOpcaoDeCd = (a: string): boolean => a.startsWith('-') || a.startsWith('+');
 
-const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status']);
+/** `grep` e `ls-files` só leem; `grep -O`/`--open-files-in-pager` chama programa e `flagGitProibida` o nega. */
+const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status', 'grep', 'ls-files']);
 const GIT_LITERAL_RE = /^[^$*?[\]{}`\u0001~-][^$*?[\]{}`\u0001]*$/;
 
 /** Flag de `git` que chama programa (`--ext-diff`, `--textconv`, `-O`) ou escreve arquivo (`--output`); o git aceita prefixo único de opção longa, então o prefixo conta. */
-function flagGitProibida(a: string): boolean {
-  if (/^-O/.test(a)) return true;
+function flagGitProibida(a: string, grep: boolean): boolean {
+  // `git grep`: `-O` sozinho, colado ao pager (`-Ovim`) ou agrupado (`-nO`) chama programa. Nos outros subcomandos `-O` é só a flag inicial (`-O<arquivo-de-ordem>`) e o `O` dentro do
+  // texto de `-SFOO` ou `-GTODO` é padrão de busca, não flag: o agrupado só vale para o grep
+  if (grep ? /^-(?!-)[^=]*O/.test(a) : /^-O/.test(a)) return true;
   if (!a.startsWith('--') || a === '--') return false;
   const f = a.split('=')[0];
-  return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f));
+  return f.length >= 3 && ('--ext-diff'.startsWith(f) || '--textconv'.startsWith(f) || '--output'.startsWith(f) || '--open-files-in-pager'.startsWith(f));
+}
+
+/** `git grep` ou `git ls-files`, com ou sem `-C <dir>`: os dois nomes que a T47 pôs na leitura. */
+function ehGitDeBusca(s: SegG): boolean {
+  if (s.nome !== 'git') return false;
+  const sub = s.args[0] === '-C' ? s.args[2] : s.args[0];
+  return sub === 'grep' || sub === 'ls-files';
 }
 
 const SED_FAIXA_RE = /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/;
@@ -827,7 +847,7 @@ function ehLeitura(s: SegG): boolean {
       const resto = args.slice(i + 1);
       if (sub === 'commit') return resto.length >= 2 && resto.every((a, k) => (k % 2 === 0 ? a === '-m' : true));
       if (!GIT_LEITURA.has(sub)) return false;
-      return !resto.some(flagGitProibida);
+      return !resto.some((a) => flagGitProibida(a, sub === 'grep'));
     }
     default:
       return false;
@@ -854,6 +874,45 @@ function worktreeDaTask(cwd: string | null, ancoraDe: () => string | null, taref
   return c === base || c.startsWith(`${base}/`);
 }
 
+/**
+ * GM-33 T23 (REQ-CTX-1): `loop recibo --de <json>` é do implementador e do revisor, só com o caminho DENTRO da worktree em que a chamada roda (o `cwd`, ou o de um `cd` literal antes):
+ * o caminho, normalizado e depois de seguir os links, fica sob `<raiz>/.harness/worktrees/<T>` com o `cwd` na mesma `<T>`. Forma única: `recibo --de <caminho>`; `--mensagem` (do orquestrador),
+ * `--de=…`, outro argumento e a falta do caminho não passam. O comando só lê e imprime: não grava nada.
+ */
+function reciboDaPropriaWorktree(cwd: string | null, ancoraDe: () => string | null, args: string[]): boolean {
+  if (args.length !== 2 || args[0] !== '--de') return false;
+  const ancora = ancoraDe();
+  if (cwd === null || ancora === null) return false;
+  const wts = `${realOu(ancora)}/.harness/worktrees`;
+  const c = realOu(cwd);
+  if (!c.startsWith(`${wts}/`)) return false;
+  const tarefa = c.slice(wts.length + 1).split('/')[0];
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tarefa)) return false;
+  const base = `${wts}/${tarefa}`;
+  const alvo = args[1].startsWith('/') ? posix.normalize(args[1]) : posix.resolve(c, args[1]);
+  const dentro = (p: string): boolean => p.startsWith(`${base}/`);
+  return dentro(alvo) && dentro(realDoMaisFundo(alvo));
+}
+
+/** `realpath` do caminho, mesmo que o arquivo ainda não exista: resolve os links do ancestral mais fundo que existe e põe o resto de volta. */
+function realDoMaisFundo(p: string): string {
+  let atual = p;
+  const resto: string[] = [];
+  while (atual !== '/' && atual !== '.') {
+    try {
+      return posix.join(realpathSync(atual), ...resto);
+    } catch {
+      try {
+        lstatSync(atual);
+        return '/?link-que-nao-resolve'; // existe e não resolve (link pendurado): o alvo dele pode aparecer depois, fora da worktree
+      } catch { /* não existe: sobe um nível */ }
+      resto.unshift(posix.basename(atual));
+      atual = posix.dirname(atual);
+    }
+  }
+  return p;
+}
+
 /** O segmento cita um script coberto e o token logo depois dele está na lista do papel? */
 function papelPermite(s: SegG, papel: Papel, cwd: string | null, ancora: () => string | null): boolean {
   // atribuição e redirecionamento para arquivo não chegam aqui como permitidos: a regra b de `negaLista` (todos os segmentos na lista de leitura) e `scriptNoNome` os negam
@@ -875,6 +934,7 @@ function papelPermite(s: SegG, papel: Papel, cwd: string | null, ancora: () => s
   if (sub === 'fila' || sub === 'vaga') return mais[0] === 'listar';
   if (sub === 'mutar') return papel === 'revisor';
   if (sub === 'mutacoes') return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0]);
+  if (sub === 'recibo') return papel !== 'outro' && reciboDaPropriaWorktree(cwd, ancora, mais);
   return false;
 }
 
@@ -910,17 +970,95 @@ function cwdsDe(segs: SegG[], inicial: string | null): Array<string | null> {
 /** `cd <caminho literal>` solto: neutro na leitura do comando inteiro. */
 const ehCdLiteral = (s: SegG): boolean => s.nome === 'cd' && s.args.length === 1 && !ehOpcaoDeCd(s.args[0]) && s.redirs.length === 0;
 
+/**
+ * Filtro de leitura depois do `|` (GM-33 T47, REQ-SEG-1): `cut`, `sort`, `uniq`, `tr` e `jq` só transformam o que recebem. Cada nome tem uma lista fechada do que não escreve nem executa;
+ * o que fica fora dela nega, e redirecionar para arquivo nega em qualquer um. `sort`: só flags de ordem em grupo (`-nr`, `-u`, `-k2`, `-t:`; `-k 2` e `-t :` com o argumento solto), as formas longas inócuas por EXTENSO (`--reverse`,
+ * `--numeric-sort`…) e nenhuma outra: nunca `-o`, `--output`, `--compress-program`, `-T`, nem opção longa abreviada (o prefixo `--out` ou `--comp` também escreve ou executa, e
+ * `--rev` fica negado: limite declarado, a lista é fechada). `uniq`: sem operando (o 2º posicional é o arquivo de saída), flags curtas e `--count`, `--repeated`, `--unique`,
+ * `--ignore-case`. `jq`: sem `env`/`ENV` como nome solto (despeja o ambiente; `.env` é campo e passa), `include`/`import`/`modulemeta` (carregam módulo), `--rawfile`, `--slurpfile`,
+ * `--from-file`, `--library-path` (nome inteiro ou prefixo), `-f` e `-L` (leem ou carregam arquivo à escolha).
+ */
+const FILTROS = new Set(['cut', 'sort', 'uniq', 'tr', 'jq']);
+const SORT_FLAGS_RE = /^-(?:[nrufbdgMhVsz]+|k[0-9][0-9.,]*[nrbfdghMV]*|t[:,./])$/;
+const SORT_LONGAS = new Set(['--reverse', '--numeric-sort', '--general-numeric-sort', '--human-numeric-sort', '--month-sort', '--version-sort', '--unique', '--ignore-case', '--ignore-leading-blanks', '--dictionary-order', '--ignore-nonprinting', '--stable', '--zero-terminated']);
+const SORT_CHAVE_RE = /^[0-9][0-9.,]*[nrbfdghMV]*$/;
+const UNIQ_FLAGS_RE = /^(?:-(?:[cdiu]+|[fsw][0-9]+)|--(?:count|repeated|unique|ignore-case))$/;
+/** O nome inteiro, ou um prefixo de pelo menos 3 caracteres (`--l`), de uma opção longa do `jq` que carrega arquivo. */
+const jqLongaProibida = (a: string): boolean => {
+  if (!a.startsWith('--')) return false;
+  const f = a.split('=')[0];
+  return f.length >= 3 && ['--rawfile', '--slurpfile', '--from-file', '--library-path'].some((n) => n.startsWith(f));
+};
+const JQ_PROIBIDO_RE = /^-[A-Za-z]*[fL]|(?<![\w]|(?<!\.)\.)(?:env|ENV|include|import|modulemeta)(?![\w])/;
+/** `sort`: só flags de ordem; `-k` e `-t` aceitam o argumento solto (`-k 2`, `-t :`). */
+function sortOk(args: string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith('-')) continue;
+    if (a === '-k') {
+      if (i + 1 >= args.length || !SORT_CHAVE_RE.test(args[i + 1])) return false;
+      i++;
+    } else if (a === '-t') {
+      if (i + 1 >= args.length || !/^[:,./]$/.test(args[i + 1])) return false;
+      i++;
+    } else if (!SORT_FLAGS_RE.test(a) && !SORT_LONGAS.has(a)) return false;
+  }
+  return true;
+}
+function filtroOk(s: SegG): boolean {
+  if (s.atribuicao || redirArquivo(s)) return false;
+  switch (s.nome) {
+    case 'sort':
+      return sortOk(s.args);
+    case 'uniq':
+      return s.args.every((a) => UNIQ_FLAGS_RE.test(a));
+    case 'jq':
+      return !s.args.some((a) => JQ_PROIBIDO_RE.test(a) || jqLongaProibida(a));
+    case 'cut':
+    case 'tr':
+      return true;
+    default:
+      return false;
+  }
+}
+/** O segmento `i` é filtro permitido? Só depois de um `|` (o 1º segmento do pipeline é quem lê). */
+const ehFiltroDePipe = (segs: SegG[], i: number): boolean => FILTROS.has(segs[i].nome) && i > 0 && segs[i - 1].sep === '|' && filtroOk(segs[i]);
+
+/** Glob nu (`*`) só vale em argumento destes nomes: o glob pode virar opção (arquivo chamado `-x`) e nenhum deles escreve nem executa por opção (`rg`, `sort`, `git` e `sed` ficam fora). */
+const NOMES_DE_GLOB = new Set(['cat', 'head', 'tail', 'wc', 'ls', 'grep']);
+
+/**
+ * O comando inteiro (gramática de leitura de `reconhecer`) é leitura? Todo segmento é a lista de leitura, `cd` literal ou filtro depois de `|`; nenhum redireciona para arquivo (`/dev/null` e
+ * `2>&1` podem); o glob só em `NOMES_DE_GLOB`. `semNode` tira `node --check` da lista (a citação do script de entrega não precisa dele).
+ */
+function soLeitura(segs: SegG[], semNode: boolean): boolean {
+  return segs.every((s, i) => {
+    if (redirArquivo(s)) return false;
+    if (s.glob === true && !NOMES_DE_GLOB.has(s.nome)) return false;
+    if (ehCdLiteral(s)) return true;
+    if (FILTROS.has(s.nome)) return ehFiltroDePipe(segs, i);
+    if (semNode && s.nome === 'node') return false;
+    return ehLeitura(s);
+  });
+}
+function leituraPura(comando: string, semNode: boolean): boolean {
+  const segs = reconhecer(comando, { leitura: true });
+  return segs !== null && soLeitura(segs, semNode);
+}
+
 export function negaLista(comando: string, papel: Papel, cwd: string | null, ancora: () => string | null): string | null {
   if (!citaCoberto(comando)) return null;
-  const segs = reconhecer(comando); // acima do teto também é `null`
+  const segs = reconhecer(comando, { leitura: true }); // acima do teto também é `null`
   if (segs === null) return MSG_PAPEL;
+  // glob nu e `$` ou `\"` em aspas duplas só valem com o comando INTEIRO em leitura; o papel nunca os recebe
+  if (segs.some((s) => s.glob === true || s.aspas === true) && !soLeitura(segs, false)) return MSG_PAPEL;
   const cita = segs.map(citaSeg);
   const ultima = cita.lastIndexOf(true);
   for (let i = 0; i < segs.length; i++) {
     if (segs[i].atribuicao ? i <= ultima : !nomeOk(segs[i])) return MSG_PAPEL;
   }
   const cwds = cwdsDe(segs, cwd);
-  const ok = (i: number): boolean => ehLeitura(segs[i]) || (cita[i] && papelPermite(segs[i], papel, cwds[i], ancora));
+  const ok = (i: number): boolean => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i) || (cita[i] && papelPermite(segs[i], papel, cwds[i], ancora));
   const pipelines: number[][] = [];
   let atual: number[] = [];
   segs.forEach((s, i) => {
@@ -934,11 +1072,15 @@ export function negaLista(comando: string, papel: Papel, cwd: string | null, anc
   for (const p of pipelines) {
     const citando = p.filter((i) => cita[i]);
     if (citando.length === 0) continue;
+    // `sort -o`, `uniq IN OUT` e afins no pipeline que cita (com papel o resto do pipeline só pedia o nome em A ou B): a lista fechada do filtro vale em qualquer posição dele
+    if (p.some((i) => FILTROS.has(segs[i].nome) && !filtroOk(segs[i]))) return MSG_PAPEL;
     if (!citando.every(ok)) return MSG_PAPEL;
-    if (citando.some((i) => ehLeitura(segs[i])) && !p.every(ok)) return MSG_PAPEL;
+    // o filtro que cita conta como leitura: sem isso `cat a | cut x <script> | node -` pulava a exigência (o `ok` já o aceita ao lado de leitura, nunca de interpretador)
+    if (citando.some((i) => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i)) && !p.every(ok)) return MSG_PAPEL;
     // a regra b exige a lista de LEITURA em todos os segmentos (`cd <literal>` é neutro), nunca o papel: o redirecionamento pode sobrescrever o script que o papel libera
     // (sobrescrever em uma chamada e rodar em outra segue no limite declarado)
-    if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s) => ehLeitura(s) || ehCdLiteral(s))) return MSG_PAPEL;
+    // `git grep` e `git ls-files` (também com `git -C`) entraram na leitura só para citar: com redirecionamento para arquivo no pipeline que cita eles NÃO contam (T47, decisão da Sombra)
+    if (p.some((i) => redirArquivo(segs[i])) && !segs.every((s) => (ehLeitura(s) && !ehGitDeBusca(s)) || ehCdLiteral(s))) return MSG_PAPEL;
   }
   return null;
 }
@@ -1046,6 +1188,131 @@ function negaSombra(entrada: EntradaHook, raizSessao: string | null): string | n
   return consultasAbertas(lido.eventos).includes(hash) ? null : MSG_SEM_CONSULTA;
 }
 
+// ── GM-33 T22 (REQ-REG-5, D4): pergunta ao dono com motivo ────────────────────────────────────────────────────────────────
+/**
+ * Com loop ativo, `AskUserQuestion` só passa se o `header` de CADA pergunta traz uma categoria do dono (D4: `CATEGORIAS` menos `tecnica`, mais
+ * `dona_ilegivel`, REQ-DNO-1) ou `sombra:<8 do hash>` de uma `decisao.sombra` com `fora_da_regra`. Senão `deny` com o `sombra.mjs perguntar`
+ * montado (a dúvida técnica é da Sombra). Passa sem motivo: sem loop (sem `plano.json` da entrega da branch), conversa iniciada pelo dono (o
+ * última marca `dono.prompt` desta sessão ainda sem fim de turno nem trabalho do loop depois dela, na sessão ou na `loop`) e diário ilegível (calar o dono é pior: passa e avisa).
+ * Cada pergunta que passa com motivo grava 1 `pergunta.dono {categoria | pergunta_hash, sessao}`.
+ * LIMITES: o motivo vai no `header` sem corte (o limite de tamanho do `header` na ferramenta não foi medido, MA-2); só esse canal é barrado
+ * (pergunta em texto livre não é); o `--req` do comando é do orquestrador, a guarda não o sabe.
+ */
+const CATEGORIAS_DO_DONO: readonly string[] = CATEGORIAS.filter((c) => c !== 'tecnica');
+const HASH_SOMBRA_RE = /^sombra:([0-9a-f]{8})$/;
+/** A marca do dono (hook `prompt-dono.sh`): `dono.prompt` na sessão de origem. A do mod tem sessão `dono` e não diz de que conversa veio: não vale. */
+const SESSAO_DO_MOD = 'dono';
+/** A sessão em que o CLI do loop e o `sombra.mjs` gravam o trabalho do orquestrador. */
+const SESSAO_DO_LOOP = 'loop';
+const TIPO_MARCA_DO_DONO = 'dono.prompt'; // tipo próprio: `dono.mensagem` abre a pendência de aprendizado `dono` (pendencias.ts) e trocaria pousar/concluir por aprender
+const ehMarcaDoDono = (e: { tipo?: unknown; agente?: unknown }): boolean => e.tipo === TIPO_MARCA_DO_DONO && e.agente === 'dono';
+/**
+ * Prompt do relógio, não do dono: o `/loop` (com ou sem a barra) e a sentinela do wakeup dinâmico (`<<autonomous-loop-dynamic>>`). É o mesmo critério do mod
+ * (`ehMensagemDoDono`, `pouso.ts`: prompt com `command`, `/loop …`). O hook não recebe `command`; vê o texto do prompt. (b) a forma exata do tick no payload do
+ * `UserPromptSubmit` não foi medida sem janela: o transcrito mostra o `/loop …` guardado como o prompt do tick.
+ */
+const PROMPT_DO_RELOGIO_RE = /^\s*(?:\/?loop(?:\s|$)|<<autonomous-loop)/i;
+/**
+ * A janela da conversa do dono é POR SESSÃO e vai da última marca do dono DESTA sessão até o fim do turno que o prompt humano abriu. O turno acaba no
+ * primeiro `custo.medicao` do orquestrador (o mod o grava a cada `turn.complete`: o turno do mod ou do relógio que vem depois não é conversa do dono) ou
+ * no primeiro evento de trabalho depois da marca, da sessão ou da sessão `loop` (onde o CLI do loop e o `sombra.mjs` gravam; ordem por `ts`, o `seq` é por sessão). "Trabalho" é o complemento do registro do núcleo (`marcaDeProgresso`, `pouso.ts`): nenhuma lista
+ * de tipos à mão. Sem o mod não há fim de turno medido; sobra o trabalho (e o próximo prompt do dono, que vira marca nova).
+ */
+function conversaDoDono(eventos: Array<{ sessao?: unknown; seq?: unknown; tipo?: unknown; agente?: unknown }>, sessao: string): boolean {
+  if (sessao === SESSAO_DO_MOD) return false;
+  const meus = eventos.filter((e) => e.sessao === sessao).sort((a, b) => Number(a.seq) - Number(b.seq));
+  let marca = -1;
+  meus.forEach((e, i) => { if (ehMarcaDoDono(e)) marca = i; });
+  if (marca < 0) return false;
+  const depois = meus.slice(marca + 1);
+  if (depois.some((e) => e.tipo === 'custo.medicao' && e.agente === 'orquestrador')) return false;
+  // o CLI do loop e o `sombra.mjs` gravam o trabalho do orquestrador na sessão `loop` (outro `seq`): vale o que veio depois da marca, por `ts`
+  const desde = String((meus[marca] as { ts?: unknown }).ts);
+  const doLoop = eventos.filter((e) => e.sessao === SESSAO_DO_LOOP && String((e as { ts?: unknown }).ts) > desde);
+  depois.push(...doLoop);
+  return marcaDeProgresso(depois) === 0;
+}
+const AVISO_PERGUNTA_ILEGIVEL = 'GABARITO: diário ilegível; a pergunta ao dono passou sem conferir o motivo (calar o dono é pior)';
+
+type ResultadoPergunta = { tipo: 'passa'; aviso?: string; gravar?: Array<Record<string, string>> } | { tipo: 'nega'; motivo: string };
+
+const aspasSimples = (t: string): string => `'${t.replace(/'/g, `'\\''`)}'`;
+
+function comandoDaSombra(perguntas: unknown[]): string {
+  const q = perguntas.find((p) => typeof (p as { question?: unknown } | null)?.question === 'string') as { question: string } | undefined;
+  const texto = (q?.question ?? '<a dúvida>').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return `node "\${CLAUDE_PLUGIN_ROOT}/gates/scripts/sombra.mjs" perguntar --req <REQ-ID da regra em dúvida> --pergunta ${aspasSimples(texto)}`;
+}
+
+/** O diário que a guarda LÊ para a pergunta e em que o hook do prompt GRAVA a marca: o da raiz principal (numa worktree, o do checkout principal). */
+const dirDoLoop = (raizSessao: string, principal: string | null | typeof ILEGIVEL, id: string): string => dirEntrega(typeof principal === 'string' ? principal : raizSessao, id);
+
+/**
+ * REQ-GRD-3, REQ-REG-5 (GM-33 T22, `hooks/prompt-dono.sh`, UserPromptSubmit): grava a marca do dono, `dono.prompt {sha256, chars}` na sessão de origem
+ * (o texto do prompt NUNCA vai ao diário). Só com loop (plano da entrega da branch). Não é decisão: nunca escreve em stdout (a saída do UserPromptSubmit
+ * entra no contexto) e nunca bloqueia; qualquer falha é aviso em stderr (fail-open: o prompt do dono passa, e a pergunta seguinte cai na regra geral).
+ * Com o mod ligado ele também grava a sua (sessão `dono`, sem origem): o mod grava `dono.mensagem` (sessão `dono`); a janela só lê a marca desta sessão e a pendência
+ * de aprendizado `dono` só olha a última mensagem e não barra despacho (FIEL-2 b).
+ */
+function registrarMarcaDoDono(payload: Record<string, unknown>): void {
+  const prompt = payload.prompt;
+  if (typeof prompt !== 'string' || prompt.trim() === '') return;
+  if ([CABECALHO, PROMPT_RETOMADA, PROMPT_RECUPERACAO].some((p) => prompt.startsWith(p))) return; // prompt do mod, não do dono
+  if (PROMPT_DO_RELOGIO_RE.test(prompt)) return; // prompt do relógio (/loop, wakeup), não do dono
+  const sessao = typeof payload.session_id === 'string' && SESSAO_RE.test(payload.session_id) && payload.session_id !== SESSAO_DO_MOD ? payload.session_id : null;
+  if (sessao === null) return aviso('prompt-dono: session_id ausente ou fora do padrão; a marca do dono não foi gravada');
+  const cwd = typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : process.cwd();
+  const raizSessao = raizPorFs(process.env.CLAUDE_PROJECT_DIR) ?? raizPorFs(cwd);
+  if (raizSessao === null) return;
+  const g = lerGuarda(raizSessao);
+  if (!g.onboarding) return;
+  const id = idDaEntrega(linhaDe(git(raizSessao, ['symbolic-ref', '--short', 'HEAD'])), g.idPadrao);
+  if (id === null) return;
+  const dir = dirDoLoop(raizSessao, raizPrincipal(raizSessao), id);
+  if (!existsSync(join(dir, 'plano.json'))) return;
+  if (!diarioGravavel(dir)) return aviso('prompt-dono: diário indisponível; a marca do dono não foi gravada');
+  const autor = linhaDe(git(raizSessao, ['config', 'user.email'])) ?? 'desconhecido';
+  const dados = { sha256: createHash('sha256').update(prompt, 'utf8').digest('hex'), chars: prompt.length };
+  const res = append(dir, sessao, { ts: new Date().toISOString(), autor, sessao, agente: 'dono', tipo: TIPO_MARCA_DO_DONO, dados });
+  if (!res.ok) aviso(`prompt-dono: diário não gravou a marca do dono (${res.erro})`);
+}
+
+function negaPergunta(entrada: EntradaHook, raizSessao: string | null, idPadrao: string, onboarding: boolean, branch: string | null): ResultadoPergunta {
+  if (raizSessao === null || !onboarding) return { tipo: 'passa' };
+  const id = idDaEntrega(branch, idPadrao);
+  if (id === null) return { tipo: 'passa' };
+  const principal = raizPrincipal(raizSessao);
+  const dir = dirDoLoop(raizSessao, principal, id);
+  if (!existsSync(join(dir, 'plano.json'))) return principal === ILEGIVEL ? { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL } : { tipo: 'passa' };
+  const sessao = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
+  const lido = lerEstrito(dir);
+  if (!lido.ok || sessao === null) return { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL };
+  const q = (entrada.tool_input as Record<string, unknown>).questions;
+  const perguntas: unknown[] = Array.isArray(q) ? q : [];
+  const fora = new Set<string>();
+  for (const e of lido.eventos) {
+    const d = e.dados as Record<string, unknown> | null;
+    if (e.tipo === 'decisao.sombra' && formaInvalida(e.tipo, e.dados) === null && d?.fora_da_regra === true && typeof d.pergunta_hash === 'string') fora.add(d.pergunta_hash);
+  }
+  const gravar: Array<Record<string, string>> = [];
+  let semMotivo = perguntas.length === 0;
+  for (const p of perguntas) {
+    const h = (p as { header?: unknown } | null)?.header;
+    const header = typeof h === 'string' ? h.trim() : '';
+    if (CATEGORIAS_DO_DONO.includes(header)) {
+      gravar.push({ categoria: header, sessao });
+      continue;
+    }
+    const m = HASH_SOMBRA_RE.exec(header);
+    const hash = m === null ? undefined : [...fora].find((x) => x.startsWith(m[1]));
+    if (hash !== undefined) gravar.push({ pergunta_hash: hash, sessao });
+    else semMotivo = true;
+  }
+  if (!semMotivo) return { tipo: 'passa', gravar };
+  if (conversaDoDono(lido.eventos, sessao)) return { tipo: 'passa', gravar };
+  return { tipo: 'nega', motivo: `pergunta ao dono sem motivo (REQ-REG-5, D4): com loop ativo o \`header\` de cada pergunta traz a categoria do dono (${CATEGORIAS_DO_DONO.join(', ')}) ou sombra:<8 do hash> de uma decisão da Sombra com fora_da_regra. Dúvida técnica é da Sombra: ${comandoDaSombra(perguntas)}` };
+}
+
 const negar = (motivo: string): Buffer => Buffer.from(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motivo } })}\n`);
 
 /** Sem pausa, o matcher `.*` entrega toda ferramenta; só estas têm classificação. O resto sai em silêncio, sem classificar. */
@@ -1088,6 +1355,11 @@ async function principal(): Promise<void> {
   } catch {
     return aviso('payload não é JSON');
   }
+  if (objeto(payload)?.hook_event_name === 'UserPromptSubmit') {
+    try { registrarMarcaDoDono(payload as Record<string, unknown>); } catch (e) { aviso(`prompt-dono: ${e instanceof Error ? e.message : String(e)}`); }
+    jaEscreveu = true; // não é decisão: silêncio em stdout
+    return;
+  }
   const entrada = objeto(payload) as EntradaHook | null;
   if (entrada === null) return aviso('payload não é um objeto');
   if (typeof entrada.tool_name !== 'string' || objeto(entrada.tool_input) === null) return aviso('payload sem tool_name ou tool_input');
@@ -1116,6 +1388,28 @@ async function principal(): Promise<void> {
   const negado = negaEntrega(entrada) ?? negaEstado(entrada, () => ancoraDaSessao(process.env.CLAUDE_PROJECT_DIR) ?? raizSessao) ?? negaSombra(entrada, raizSessao);
   if (negado !== null) {
     emitir(negar(negado));
+    return;
+  }
+  if (entrada.tool_name === 'AskUserQuestion') {
+    const g = raizSessao === null ? null : lerGuarda(raizSessao);
+    const idPadrao = g?.idPadrao ?? ID_PADRAO;
+    const branch = raizSessao === null ? null : linhaDe(git(raizSessao, ['symbolic-ref', '--short', 'HEAD']));
+    const r = negaPergunta(entrada, raizSessao, idPadrao, g?.onboarding === true, branch);
+    if (r.tipo === 'nega') {
+      emitir(negar(r.motivo));
+      return;
+    }
+    if (r.gravar !== undefined && r.gravar.length > 0 && raizSessao !== null) {
+      try {
+        const sessao = String(entrada.session_id);
+        const dir = dirDeEvento(raizSessao, idDaEntrega(branch, idPadrao), sessao);
+        const autor = linhaDe(git(raizSessao, ['config', 'user.email'])) ?? 'desconhecido';
+        const agente = ehSubagent(entrada) ? `subagent:${entrada.agent_id}` : 'orquestrador';
+        if (diarioGravavel(dir)) for (const dados of r.gravar) append(dir, sessao, { ts: new Date().toISOString(), autor, sessao, agente, tipo: 'pergunta.dono', dados });
+      } catch { /* diário doente: a pergunta já passou */ }
+    }
+    if (r.aviso !== undefined) emitir(Buffer.from(`${JSON.stringify({ systemMessage: r.aviso })}\n`));
+    else jaEscreveu = true; // decisão final: silêncio
     return;
   }
   if (!classificavel(entrada.tool_name)) {

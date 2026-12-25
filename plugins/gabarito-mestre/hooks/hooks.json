@@ -45,6 +45,12 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/remind-orchestrator.sh\"",
             "shell": "bash",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-dono.sh\"",
+            "shell": "bash",
+            "timeout": 3
           }
         ]
       }

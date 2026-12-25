@@ -44,6 +44,7 @@ import { decidirEntrega, lerConfigEntrega, politicaEfetiva, resolverBaseEntrega 
 import { ordenar, proximaAcao } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
 import { exigirPosse } from './loop-vaga.mjs';
+import { comRecibo } from './loop-recibo.mjs';
 
 const ENTREGA_RE = /^[A-Z]+-\d+$/;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -668,7 +669,10 @@ export async function main(argv, cwd = process.cwd()) {
   } catch (e) {
     saida = aSaida(e);
   }
-  process.stdout.write(`${JSON.stringify(saida)}\n`);
+  // GM-33 T37 (REQ-CTX-1): toda saída leva o recibo {resultado, sha, bloqueia, proxima, relatorio} junto dos campos de sempre; o `sha` do `executar` é o commit que subiu
+  let sha;
+  if (argv[0] === 'executar' && saida?.ok === true) { try { sha = git(cwd, 'rev-parse', 'HEAD'); } catch { /* sem sha: o recibo diz null */ } }
+  process.stdout.write(`${JSON.stringify(comRecibo(saida, { cli: 'entrega', argv, sha }))}\n`);
   return rcDe(saida);
 }
 

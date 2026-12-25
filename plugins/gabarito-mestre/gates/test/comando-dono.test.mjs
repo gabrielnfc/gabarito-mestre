@@ -803,3 +803,58 @@ test('releitura-recusa-diario-nao-publicado: um events.*.jsonl que é symlink ap
   assert.equal(r.erro, 'encerramento_sem_efeito');
   assert.match(r.mensagem, /foi gravado/);
 });
+
+// ── GM-33 T31 (REQ-MIU-1, #97; P9): PR só pelo título não publica, `encerrar` confirma, `reabrir-entrega` aceita publicada sem encerrada ─────────────────────
+// Tudo pelo CLI real (`loop.mjs parar`, o hook do dono) num repositório descartável; o diário é relido do disco depois de cada passo. MUTAÇÃO T31b: reabrir recusa publicada sem encerrada.
+const FORA = (t) => ['task.fora', { task: t, como: 'cortada', motivo: 'fora do corte', origem: 'dono' }];
+const PLANO_FECHADO = ['T1', 'T2', 'T3'].map(FORA);
+const FATO_PR = (valor) => ['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 10, estado: 'mergeado', branch: 'docs/GM-10-plano', base: 'main', mergeado_em: '2026-01-01T00:00:00.000Z', ...valor } }];
+const paradas = (amb) => amb.eventos().filter((e) => e.tipo === 'loop.parar');
+
+test('reabrir-sem-encerrada (#97, T31b, P9): entrega publicada pela branch da entrega, sem entrega.encerrada: parar recusa entrega_publicada; reabrir-entrega reabre e o parar volta a gravar', () => {
+  const amb = repo({ semear: [...PLANO_FECHADO, FATO_PR({ via: 'head' })] });
+  assert.equal(amb.publicada(), true);
+  assert.equal(encerramentoDe(amb.eventos(), 'GM-10').encerrada, false, 'sem entrega.encerrada no diário');
+  const recusa = loop(amb.dir, 'parar', 'nao_conseguiu');
+  assert.equal(recusa.j?.erro, 'entrega_publicada', recusa.out + recusa.err);
+  assert.equal(paradas(amb).length, 0, 'a recusa não grava');
+  const r = hook(stdinTui(amb.dir, 'reabrir-entrega', 'GM-10'));
+  assert.equal(r.rc, 0, r.err);
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.equal(doTipo(amb, 'entrega.reaberta').length, 1);
+  assert.equal(amb.publicada(), false, 'o diário relido: a reabertura despublicou');
+  const ok = loop(amb.dir, 'parar', 'nao_conseguiu');
+  assert.notEqual(ok.j?.erro, 'entrega_publicada', ok.out + ok.err);
+  assert.equal(paradas(amb).length, 1, 'o parar gravou, lido do disco');
+});
+
+test('reabrir-sem-encerrada-recusas (T31b): sem encerrada e sem publicada segue recusando entrega_nao_encerrada, 0 bytes; PR só de título não é publicada e nada há para reabrir', () => {
+  const sem = repo({ semear: PLANO_FECHADO });
+  const antes = sem.bytes();
+  bloqueou(hook(stdinTui(sem.dir, 'reabrir-entrega', 'GM-10')), /entrega_nao_encerrada/);
+  assert.deepEqual(sem.bytes(), antes);
+  const titulo = repo({ semear: [...PLANO_FECHADO, FATO_PR({ via: 'titulo' })] });
+  assert.equal(titulo.publicada(), false, 'o título sozinho não publica');
+  const b = titulo.bytes();
+  bloqueou(hook(stdinTui(titulo.dir, 'reabrir-entrega', 'GM-10')), /entrega_nao_encerrada/);
+  assert.deepEqual(titulo.bytes(), b);
+});
+
+test('pr-de-planejamento-nao-publica (#97, P9): PR via titulo da branch docs/GM-10-plano, plano fechado: o parar não recusa entrega_publicada; o mesmo PR via head recusa', () => {
+  const titulo = repo({ semear: [...PLANO_FECHADO, FATO_PR({ via: 'titulo' })] });
+  const r = loop(titulo.dir, 'parar', 'nao_conseguiu');
+  assert.notEqual(r.j?.erro, 'entrega_publicada', r.out + r.err);
+  assert.equal(paradas(titulo).length, 1);
+  const head = repo({ semear: [...PLANO_FECHADO, FATO_PR({ via: 'head' })] });
+  assert.equal(loop(head.dir, 'parar', 'nao_conseguiu').j?.erro, 'entrega_publicada', 'controle: a branch da entrega publica');
+});
+
+test('encerrar-confirma (#97): o PR só de título, confirmado em `encerrar` pelo dono, publica; o parar do CLI passa a recusar', () => {
+  const amb = repo({ semear: [...PLANO_FECHADO, FATO_PR({ via: 'titulo' })] });
+  assert.equal(amb.publicada(), false);
+  const r = encerrar(amb, 'GM-10 10', ghFalso());
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.equal(encerramentoDe(amb.eventos(), 'GM-10').primeira?.via, 'dono');
+  assert.equal(amb.publicada(), true, 'confirmado pelo dono');
+  assert.equal(loop(amb.dir, 'parar', 'nao_conseguiu').j?.erro, 'entrega_publicada');
+});
