@@ -2824,8 +2824,9 @@ async function executar(argv, cwd) {
         let head = '';
         try { head = git(c.raiz, 'rev-parse', `refs/heads/${ramo(c, task)}`); } catch { /* sem branch */ }
         if (head !== sha) {
-          // GM-34 T2 (REQ-TET-2): a saída em 3 comandos, nesta ordem; o revisor revê o commit novo, qualquer que seja o diff
-          throw new Falha('sha_diferente', `o HEAD de ${ramo(c, task)} (${head === '' ? 'ausente' : head.slice(0, 12)}) não é o sha ${sha.slice(0, 12)} que o revisor recebeu no iniciar: o APROVADO não vale para commit que ele não viu; nada foi gravado. Saída, nesta ordem: \`loop.mjs reabrir ${task}\`, \`loop.mjs concluir ${task} --motivo gate\` e \`loop.mjs iniciar ${task} revisor\` (o revisor revê o commit novo)`);
+          // GM-34 T2 (REQ-TET-2): a saída em 3 comandos, nesta ordem; o revisor revê o commit novo, qualquer que seja o diff. Só com a task em `em_revisao`: em `no_teto` o `concluir --motivo gate` é transição inválida (r1 MINOR).
+          const saida = estadoDaTask(c, task).estado === 'em_revisao' ? `. Saída, nesta ordem: \`loop.mjs reabrir ${task}\`, \`loop.mjs concluir ${task} --motivo gate\` e \`loop.mjs iniciar ${task} revisor\` (o revisor revê o commit novo)` : '';
+          throw new Falha('sha_diferente', `o HEAD de ${ramo(c, task)} (${head === '' ? 'ausente' : head.slice(0, 12)}) não é o sha ${sha.slice(0, 12)} que o revisor recebeu no iniciar: o APROVADO não vale para commit que ele não viu; nada foi gravado${saida}`);
         }
       };
       const dados = { task, veredito: forma.veredito, rodada: forma.rodada, blocker: forma.blocker, major: forma.major, ...(sha !== undefined ? { sha } : {}) };

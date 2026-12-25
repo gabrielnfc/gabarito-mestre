@@ -12,11 +12,11 @@ const SOMBRA = join(AQUI, '..', 'scripts', 'sombra.mjs');
 const PLUGIN = join(AQUI, '..', '..');
 const CFG = { sombra: { libera_teto: true, julga_emendas: true } };
 const BOA = { resposta: 'não libera', texto: 'a spec não sustenta outro ciclo', pergunta_enviesada: false, fontes: ['docs/spec.md:3'] };
-const REQ_DA = { T0: 'REQ-D-1', T1: 'REQ-A-1', T2: 'REQ-B-1', T3: 'REQ-C-1', T4: 'REQ-E-1', T5: 'REQ-B-1' };
+const REQ_DA = { T0: 'REQ-D-1', T1: 'REQ-A-1', T2: 'REQ-B-1', T3: 'REQ-C-1', T4: 'REQ-E-1', T5: 'REQ-B-1', T6: ['REQ-A-1', 'REQ-B-1'] };
 
 /** Repo temporário com só as tasks pedidas (T5 divide o REQ-B-1 com a T2); a config de origin é a dada (`null` = sem origin). */
 const ambNovo = (ids, cfg = CFG) => {
-  const plano = { entrega: 'GM-10', spec: 'docs/spec.md', tasks: ids.map((id) => ({ id, deps: [], arquivos: [`src/${id.toLowerCase()}.txt`], ...(REQ_DA[id] === undefined ? {} : { reqs: [REQ_DA[id]] }) })) };
+  const plano = { entrega: 'GM-10', spec: 'docs/spec.md', tasks: ids.map((id) => ({ id, deps: [], arquivos: [`src/${id.toLowerCase()}.txt`], ...(REQ_DA[id] === undefined ? {} : { reqs: [REQ_DA[id]].flat() }) })) };
   const amb = ambiente({ plano });
   mkdirSync(join(amb.dir, 'docs'), { recursive: true });
   writeFileSync(join(amb.dir, 'docs', 'spec.md'), '# Spec\n\n' + ['A', 'B', 'C', 'D', 'E'].map((x) => `**REQ-${x}-1** regra ${x}.\n`).join('\n'));
@@ -279,6 +279,53 @@ describe('recusa da Sombra diz a saída (REQ-TET-1)', () => {
     assert.deepEqual(est, { estado: 'pendente', rodada: 0 });
     assert.equal(amb.eventos().filter((e) => e.tipo === 'task.reaberta' && e.dados.origem === 'sombra').length, 1);
     assert.equal(amb.eventos().filter((e) => e.tipo === 'task.reaberta' && e.dados.origem === 'dono').length, 0, 'sem /liberar do dono');
+  });
+
+  test('recusa-teto-novo-volta-a-saida: recusa, emenda aprovada, Sombra libera, task volta ao teto (2 rodadas REPROVADAS) e é recusada de novo ⇒ a saída volta, em liberacao.saida e em 1 linha de aviso (a regra "1 vez" é por teto)', () => {
+    const amb = ambNovo(['T1']);
+    const ok = (args) => { const r = amb.cli(args); assert.equal(r.rc, 0, `${args.join(' ')}: ${r.out}${r.err}`); return r; };
+    const achado = (n) => { mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true }); writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', `review-r${n}.md`), `achado r${n}\n`); };
+    const chegarAoTeto = (a, b) => {
+      amb.commitNaWt('T1', 'src/t1.txt', a); ok(['concluir', 'T1']); ok(['iniciar', 'T1', 'revisor']);
+      achado(1); ok(['veredito', 'T1', 'REPROVADO', '1', '1', '0']); ok(['iniciar', 'T1', 'correcao']);
+      amb.commitNaWt('T1', 'src/t1.txt', b); ok(['concluir', 'T1']); ok(['iniciar', 'T1', 'revisor']);
+      achado(2); ok(['veredito', 'T1', 'REPROVADO', '2', '1', '0']);
+    };
+    ok(['abrir', 'T1']); ok(['iniciar', 'T1', 'implementador']);
+    chegarAoTeto('a\n', 'b\n');
+    amb.fechar();
+    recusar(amb, 'T1');
+    assert.equal(typeof ofertaDe(proxima(amb)).saida, 'string', 'controle: a 1ª recusa traz a saída');
+    ok(['emenda', 'julgar', String(propor(amb, 'T1', 'REQ-A-1')), 'aprovar']);
+    const h2 = decidir(amb, 'T1', { libera: true, texto: 'com a emenda a spec sustenta outro ciclo' });
+    ok(['liberar', 'T1', '--origem', 'sombra', '--hash', h2]);
+    // o 2º teto: a task volta a pendente, refaz as 2 rodadas e a Sombra recusa de novo
+    ok(['iniciar', 'T1', 'implementador']);
+    chegarAoTeto('c\n', 'd\n');
+    amb.fechar();
+    recusar(amb, 'T1', { texto: 'ainda não: teto novo' });
+    const j = proxima(amb);
+    assert.equal(j.acao.liberacao.oferecer, false, JSON.stringify(j.acao));
+    assert.match(j.acao.liberacao.saida, /emenda propor --req REQ-A-1 --task T1 --diff <arquivo>/);
+    assert.equal(linhasDeSaida(j, 'T1').length, 1, JSON.stringify(j.aviso));
+  });
+
+  test('recusa-varios-reqs: task com reqs [REQ-A-1, REQ-B-1] e 2 propostas rejeitadas no REQ-A-1 ⇒ a saída aponta o REQ-B-1, em que o orquestrador ainda redige, e o comando extraído do texto roda com rc 0', () => {
+    const amb = mundo(['T6']);
+    recusar(amb, 'T6');
+    assert.match(ofertaDe(proxima(amb)).saida, /--req REQ-A-1\b/, 'controle: o 1º REQ é o da saída');
+    julgar(amb, propor(amb, 'T6', 'REQ-A-1', { fato: 'fato 1' }), 'rejeitar');
+    julgar(amb, propor(amb, 'T6', 'REQ-A-1', { fato: 'fato 2' }), 'rejeitar');
+    const j = proxima(amb);
+    const saida = ofertaDe(j).saida;
+    assert.equal(typeof saida, 'string', JSON.stringify(j.acao));
+    assert.match(saida, /--req REQ-B-1\b/);
+    assert.doesNotMatch(saida, /--req REQ-A-1\b/);
+    assert.equal(linhasDeSaida(j, 'T6').length, 1, JSON.stringify(j.aviso));
+    // o comando do texto roda: --req e --task vêm da saída, o resto é a proposta de sempre
+    const [, req, task] = saida.match(/emenda propor --req (\S+) --task (\S+) --diff/);
+    const r = amb.cli(proporArgs(amb, { req, task }));
+    assert.equal(r.rc, 0, r.out + r.err);
   });
 
   test('recusa-nunca-libera: com sombra_recusou, antes da emenda aprovada, liberar --origem sombra recusa e o lote traz o /liberar do dono, como hoje', () => {

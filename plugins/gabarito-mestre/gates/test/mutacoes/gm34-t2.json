@@ -44,7 +44,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "\\`loop.mjs concluir ${task} --motivo gate\\` e ",
   "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=sha-diferente-saida-funciona test/loop-cli-3.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sha-diferente-saida-funciona --test-name-pattern=reprovado-so-com-minor test/loop-cli-3.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -125,6 +125,38 @@
   "de": " --task ${task} --diff <arquivo>",
   "para": " --diff <arquivo>",
   "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-diz-a-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2n_saida_do_sha_em_no_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "estadoDaTask(c, task).estado === 'em_revisao' ?",
+  "para": "true ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sha-diferente-no-teto-sem-saida test/loop-cli-3.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2o_saida_1_vez_para_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const reabre = evs.findLastIndex((e) => (e.tipo === 'review.veredito' || e.tipo === 'task.reaberta') && e.dados?.task === task);",
+  "para": "const reabre = -1;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-teto-novo-volta-a-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2o2_recusa_de_teto_velho_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "e.dados.fora_da_regra !== true && pos > reabre ?",
+  "para": "e.dados.fora_da_regra !== true ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-teto-novo-volta-a-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2p_so_o_1o_req",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const req = doTask.find(",
+  "para": "const req = doTask.slice(0, 1).find(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-varios-reqs test/recusa-emenda-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
