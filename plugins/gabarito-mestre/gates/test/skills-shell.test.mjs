@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { montar, rodar, eventosDe } from './_adaptador-helpers.mjs';
+import { montar, rodar, eventosDe, ENV_GIT } from './_adaptador-helpers.mjs';
 import { register as registrarMod } from '../../mod/gabarito.mjs';
 import { comRecibo, recibo as reciboDoCli } from '../scripts/loop-recibo.mjs';
 import { mostrarSessao, TERMINAIS_MEDIDOS } from '../lib/terminal.mjs';
@@ -1237,7 +1237,66 @@ test('texto-da-2-8-2-retorno-de-agente-com-loop-ativo: o CHANGELOG diz que, com 
   assert.equal(r3.text, texto, 'id de agente fora da forma: intacto');
 });
 
-test('texto-da-2-8-2-nomes-sem-chamador: o CHANGELOG diz que a abertura só aplica `<entrega> <assunto>` e que os nomes da regente e do subagent são função pronta sem ligação (e o backlog também); nenhum chamador no código, nas skills, nos agentes nem no mod', () => {
+test('sombra-pelo-recibo-registra: com o mod e loop ativo o JSON da Sombra chega ao principal como "Recibo montado" (cortado) e o `registrar` real o recusa; o arquivo de `relatorios/` tem o texto inteiro e, dele, o `registrar` aceita; a skill manda ler o arquivo e o CHANGELOG declara o limite', async () => {
+  const repo = montar({ branch: 'feat/GM-10-x' });
+  const entrega = join(repo, '.harness', 'entregas', 'GM-10');
+  mkdirSync(join(repo, 'docs'), { recursive: true });
+  writeFileSync(join(repo, 'docs', 'spec.md'), '# Spec\n\n**REQ-A-1 Limite.** o limite é 10\n');
+  mkdirSync(entrega, { recursive: true });
+  writeFileSync(join(entrega, 'plano.json'), JSON.stringify({ entrega: 'GM-10', spec: 'docs/spec.md', tasks: [{ id: 'T1', deps: [], arquivos: ['src/a.txt'], reqs: ['REQ-A-1'] }] }));
+  const SOMBRA = join(PLUGIN, 'gates', 'scripts', 'sombra.mjs');
+  const sombra = (...args) => {
+    const r = spawnSync(process.execPath, [SOMBRA, ...args, '--entrega', 'GM-10'], { cwd: repo, encoding: 'utf8', env: ENV_GIT });
+    const linhas = r.stdout.trim().split('\n');
+    assert.equal(linhas.length, 1, `uma linha de JSON: ${r.stdout} / ${r.stderr}`);
+    return { rc: r.status, out: JSON.parse(linhas[0]) };
+  };
+  // 2 consultas: a recusa e o aceite não dividem estado (a recusa de uma não pode preparar o aceite da outra)
+  const hashRecusa = sombra('perguntar', '--req', 'REQ-A-1', '--pergunta', 'Qual o limite, para a recusa?').out.hash;
+  const hashAceite = sombra('perguntar', '--req', 'REQ-A-1', '--pergunta', 'Qual o limite, para o aceite?').out.hash;
+  assert.match(hashRecusa, /^[0-9a-f]{64}$/);
+  assert.notEqual(hashRecusa, hashAceite);
+  // o que a Sombra devolve: 1 objeto JSON na ordem de campos de agents/gabarito-sombra.md, com mais de 1.200 caracteres
+  const devolvido = JSON.stringify({ resposta: `Limite é 10. ${'a'.repeat(600)}`, texto: `Limite é 10 conforme A1. ${'b'.repeat(900)}`, pergunta_enviesada: false, fontes: ['docs/spec.md:3'] }, null, 2);
+  assert.ok(devolvido.length > 1200, `o retorno tem ${devolvido.length} caracteres`);
+  const $de = {
+    plugin: { root: PLUGIN },
+    session: { root: async () => repo, id: async () => 'sx', repo: async () => repo },
+    fs: { exists: async (p) => existsSync(p) },
+    process: { run: async (argv, o) => { const r = spawnSync(argv[0], argv.slice(1), { cwd: o.cwd ?? repo, input: o.stdin, encoding: 'utf8', timeout: o.timeoutMs }); return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }; } },
+  };
+  const handlers = new Map();
+  registrarMod((...a) => { handlers.set(a[0], a.at(-1)); });
+  const recebido = (await handlers.get('agent.report')($de, { agentId: 'gabarito-sombra-1', text: devolvido }, async (e) => ({ text: e.text }))).text;
+  assert.match(recebido, /^Recibo montado/, 'o JSON da Sombra chega como recibo montado');
+  const linhaDoArquivo = recebido.split('\n').find((l) => l.startsWith('texto inteiro do retorno: '));
+  assert.ok(linhaDoArquivo, 'o recibo traz a linha `texto inteiro do retorno:`');
+  const arquivo = linhaDoArquivo.slice('texto inteiro do retorno: '.length);
+  assert.equal(arquivo, join(entrega, 'relatorios', 'gabarito-sombra-1.md'), 'o recibo traz o caminho do arquivo');
+  assert.equal(readFileSync(arquivo, 'utf8'), devolvido, 'o arquivo tem o texto igual ao original');
+  assert.ok(recebido.length < devolvido.length && !recebido.includes('b'.repeat(900)), 'o que o principal recebeu está cortado');
+  const resposta = (nome, conteudo) => { const arq = join(repo, nome); writeFileSync(arq, conteudo); return arq; };
+  // o texto que o principal recebeu, gravado como resposta.json: recusado
+  const recusa = sombra('registrar', hashRecusa, resposta('resposta-recibo.json', recebido));
+  assert.equal(recusa.out.erro, 'resposta_invalida', JSON.stringify(recusa.out));
+  assert.notEqual(recusa.rc, 0);
+  // o JSON lido do arquivo: aceito, e a decisão entra no diário
+  const aceite = sombra('registrar', hashAceite, resposta('resposta-arquivo.json', readFileSync(arquivo, 'utf8')));
+  assert.equal(aceite.rc, 0, JSON.stringify(aceite.out));
+  const eventos = readdirSync(entrega).filter((n) => /^events\..+\.jsonl$/.test(n)).flatMap((n) => readFileSync(join(entrega, n), 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l)));
+  const decisoes = eventos.filter((e) => e.tipo === 'decisao.sombra');
+  assert.equal(decisoes.length, 1, 'só a resposta lida do arquivo entra no diário');
+  assert.equal(decisoes[0].dados.pergunta_hash, hashAceite);
+  assert.equal(readFileSync(join(repo, decisoes[0].dados.arquivo), 'utf8').startsWith('Limite é 10 conforme A1.'), true, 'o texto inteiro da Sombra está no arquivo da decisão');
+  // a skill manda ler o arquivo antes do `registrar`; o CHANGELOG declara o limite
+  const skill = readFileSync(join(PLUGIN, 'skills', 'gabarito-loop', 'SKILL.md'), 'utf8');
+  assert.match(skill, /Recibo montado \(mod\): o JSON veio cortado; antes do `registrar`, leia o arquivo de `texto inteiro do retorno:` e copie dele o objeto inteiro, nunca complete de cabeça\./);
+  assert.ok(skill.indexOf('Recibo montado (mod)') > skill.indexOf('registrar <hash> <resposta.json>'), 'a instrução fica junto do `registrar` da Sombra');
+  const lim = linhaCom(trechoDoChangelog(secaoDoChangelog('2.8.2', '2.8.1'), 'Limites declarados'), /a resposta da Sombra também chega ao principal como recibo/, 'Limites declarados');
+  assert.ok(lim.includes('com o JSON cortado') && lim.includes('o `resposta.json` sai do arquivo em `relatorios/`') && lim.includes('`sombra-pelo-recibo-registra`'), lim);
+});
+
+test('texto-da-2-8-2-nomes-sem-chamador:o CHANGELOG diz que a abertura só aplica `<entrega> <assunto>` e que os nomes da regente e do subagent são função pronta sem ligação (e o backlog também); nenhum chamador no código, nas skills, nos agentes nem no mod', () => {
   const sec = secaoDoChangelog('2.8.2', '2.8.1');
   const ver = linhaCom(sec, /\*\*Ver a sessão da vaga\*\*/, 'Muda');
   assert.ok(ver.includes('O nome que a abertura aplica é `<entrega> <assunto>`'), 'só esse nome é aplicado');

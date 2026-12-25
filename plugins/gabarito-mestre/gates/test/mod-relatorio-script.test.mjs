@@ -67,3 +67,10 @@ test('relatorio-recusa-link-para-fora: relatorios como link para fora da entrega
   assert.deepEqual(rodar({ dir, nome: 'a', texto: 't' }), { ok: false });
   assert.equal(existsSync(join(fora, 'a.md')), false);
 });
+test('relatorio-recusa-entregas-sem-harness: <x>/entregas/GM-X sem a pasta .harness antes de entregas dá ok:false e não cria relatorios', () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'gm33-t50-')));
+  const dir = join(base, 'entregas', 'GM-X');
+  mkdirSync(dir, { recursive: true });
+  assert.deepEqual(rodar({ dir, nome: 'a', texto: 't' }), { ok: false });
+  assert.equal(existsSync(join(dir, 'relatorios')), false);
+});

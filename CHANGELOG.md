@@ -55,6 +55,7 @@ Nada disso é dado como fechado; cada item entra numa entrega própria.
 - `claude -p` sem a variável `GABARITO_SESSAO_AUXILIAR=1` segue como sessão comum: o SessionStart não mostra o `-p` (não medido), então a marca é só a variável.
 - `sessao mostrar` abre a aba só no iTerm; os outros terminais recebem o comando impresso. A medição por terminal não foi feita, nem a da aba na janela certa em sessão real.
 - Os nomes da regente e do subagent (REQ-SES-3) existem como função, sem ligação: a abertura só aplica `<entrega> <assunto>`. A ligação está no backlog, sem versão prometida.
+- Com o mod e loop ativo, a resposta da Sombra também chega ao principal como recibo, com o JSON cortado: o `resposta.json` sai do arquivo em `relatorios/`, como a skill do loop ensina. Prova: `sombra-pelo-recibo-registra` (`skills-shell.test.mjs`).
 - A fumaça roda sem o `claude` real. O aceite com sessão real (a conversa do dono sem motivo no turno dele, o retorno de agente chegando como recibo, a aba abrindo na janela certa) segue por fazer.
 - O hook `prompt-dono.sh` é fail-open: sem `node` ou sem a guarda a marca não grava, e a pergunta seguinte cai na regra geral, que pede o motivo.
 - Os testes que leem processo ou fazem clone não foram rodados no Linux nesta máquina: o CI roda os testes de gates só no ubuntu (o macos cobre o instalador e os hooks), no PR e nos pushes para `main` e `next`.
