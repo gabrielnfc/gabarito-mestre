@@ -139,13 +139,123 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t7.json"
     },
     {
+      "id": "T5",
+      "titulo": "Ação do Stop numa função sem efeito",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+        "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+        "plugins/gabarito-mestre/gates/test/situacao-do-stop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/agentes-claude.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t5.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "Só extração. situacaoDoStop sai de decidir em stop-loop.mjs como na T25 (branch wt/GM-33-T25), sem o campo causa: devolve a ação que o Stop considera e se ela está calada, sem gravar nada. Leva também a dúvida aberta do dono: despachar e integrar que stopPodeBloquear responde com duvida_aberta saem caladas. O próprio decidir passa a chamá-la, e o comportamento do Stop não muda. lib/agentes.mjs passa a levar status (idle, busy, waiting), hoje descartado: state é outro campo. Âncoras: 8 arquivos antigos em gates/test/mutacoes miram stop-loop.mjs (gm26-t8, gm27-t9, gm27-t19, gm31-t3, gm31-t5, gm31-t9, gm32-t17, gm32-t39). Confira cada de por Read ou Grep, porque a guarda barra shell que cite o script. O que deixar de casar entra no escopo por emenda.",
+      "aceite": [
+        "stop-igual: nenhuma asserção existente dos testes que leem stop-loop.mjs muda; a lista deles está no teste_afetado.",
+        "ancoras-antigas: o hand-back diz, para cada um dos 8 arquivos antigos de mutação, quantos de casam antes e depois; nenhum deixa de casar sem o arquivo entrar no escopo.",
+        "situacao-sem-efeito: para cada caso da tabela, diário, stop-contador.json, stop-avisos e estado da fila ficam iguais, byte a byte, também quando a função lança.",
+        "situacao-calada: espera da entrega, pouso pendente, pouso adiado, teto, base alta, conversa suja, contenda serial_com, task só de outra dona viva e depois do loop.parar saem caladas, 1 teste por caso.",
+        "situacao-duvida-aberta: dúvida do dono sem task cala despachar e integrar; não cala resolver, aprender nem parar; dúvida que cita task não cala o resto.",
+        "situacao-que-cobra: aprender com pendência que não é do dono, parar do núcleo, continuar, retomar, assumir, resolver e concluir nunca saem calados; só pendência dono deixa valer a ação normal.",
+        "situacao-parada-com-dona-alheia: só task de outra dona viva e 2 CI vermelhos: a parada do núcleo sai não calada, e o Stop segue só avisando.",
+        "agentes-leva-status: lerConta devolve status quando vem texto e omite a chave quando não vem; as asserções de hoje não mudam.",
+        "Mutações, no máximo 8, 1 teste nomeado cada: T5a a dúvida não cala; T5b a espera não cala; T5c o aprender sai calado; T5d a função soma turno à fila; T5e o parar com dona alheia sai calado; T5f status sai de state."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/situacao-do-stop.test.mjs test/agentes-claude.test.mjs test/stop-loop.test.mjs test/stop-fila.test.mjs test/loop-espera.test.mjs test/loop-contexto.test.mjs test/loop-cli-5.test.mjs test/serial-com-cli.test.mjs test/costura-camadas.test.mjs test/sessao-recusada.test.mjs test/fumaca-loop.test.mjs test/fumaca-gm27.test.mjs test/fumaca-gm32.test.mjs test/fumaca-gm33.test.mjs test/aceite-gm15.test.mjs test/entrega-encerrada-cli.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/skills-shell.test.mjs test/guarda-comandos.test.mjs test/loop-dono.test.mjs test/loop-vaga-cli.test.mjs ../hooks/test/hooks-json.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t5.json"
+    },
+    {
+      "id": "T8",
+      "titulo": "Relógio: dona, estado e fichas",
+      "deps": [
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+        "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+        "plugins/gabarito-mestre/gates/lib/relogio-batida.mjs",
+        "plugins/gabarito-mestre/gates/test/relogio.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t8.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "Desenho: .claude-tmp/gm34/relogio/desenho.md, seções 1 a 3 e 6. relogio.mjs volta recebe {agentes, propria, ocupada, fim: {ms, falhou}} e devolve {ok, ativo, fala, abrir, avisar, linhas}. Quem fala sai de dados.dono do último task.iniciada ou task.assumida, julgado por leituraDaDona; nunca de evento.sessao, que o CLI grava como loop. A ação vem de situacaoDoStop. A memória é 1 arquivo por turno aberto, criado com criarExclusivo e nunca alterado, com o estado do diário na chave. Parada tem a chave (progresso, motivo, task) e a mesma regra de prazo da ação. loop-dono.mjs só passa a exportar noCheckoutDe. lib/relogio-batida.mjs é o dono único do caminho e da leitura da hora da última volta, que só o cartão usa. Antes de codar a regra da outra sessão ocupada, leia a medição em .claude-tmp/gm34/relogio/medicao-status.md.",
+      "aceite": [
+        "relogio-propriedade: semente fixa, 1 a 4 sessões, contexto oscilante, falha, /clear e salto de relógio: no máximo 8 turnos por chave em 24 h e, por estado novo com ação e dona viva, pelo menos 1 turno em 2 voltas.",
+        "dona-pelo-cli-real: diário gravado por loop.mjs iniciar sem --sessao, auxiliar viva rodando a volta antes: só a dona abre; depois do /clear, com id novo e mesmo processo, ela segue abrindo e a auxiliar não.",
+        "sem-dona-cala: plano sem task iniciada, 2 sessões, 60 voltas: 0 turnos e 0 fichas; depois do iniciar de R pelo CLI real, só R abre.",
+        "dona-situacoes: dona morta, qualquer sessão abre e o total é 1; dona viva, viva sem pid gravado ou ps que falha, a outra sessão cala e devolve fala false.",
+        "outra-ocupada-cala: tudo integrado por R e R2 busy no mesmo checkout (raiz, subpasta ou worktree): 0 turnos em R, 0 fichas; R2 ociosa, em outro checkout ou sem cwd, R abre, e o texto manda conferir se outra sessão assumiu.",
+        "parada-regravada: 60 voltas com fim de turno que grava guarda.deny e outro loop.parar do mesmo motivo e task: 1 turno; motivo ou task diferente abre outro; o aprendizado que fecha a pendência abre só mais 1.",
+        "parada-fura: cada motivo de loop.parar e a parada calculada (ci_vermelho, teto_rodadas) abrem na volta seguinte sob espera, pausa do orquestrador e agente vivo; pausa do dono cala tudo e, retirada, abre.",
+        "stop-real-entre-as-voltas: com o Stop real no fim de cada turno, despachar sem progresso por 24 h grava sem_progresso e o vão máximo entre turnos é de 6 h; ação solta por fato de fora é vista nesse prazo. A linha da parada manda rodar o proxima.",
+        "ficha-prazos: a mesma tabela para ação e parada: 2 h até a 3ª ficha e 6 h depois; com falha, 5, 15, 60 e 120 min e depois 6 h, então parada com 4 falhas volta a ser dita; sem ficha, abre mesmo com o último turno falho.",
+        "estado-sobe: evento de progresso e espera vencida ou encerrada abrem de novo, 1 vez cada; dono.mensagem, fila.consultada, custo.medicao, guarda.deny, operacao.falhou e o ate passado de espera já encerrada não.",
+        "esgotou-avisa: a 3ª ficha da mesma chave devolve avisar true; a 2ª e a 4ª, false.",
+        "oscila-nao-reabre: script real, pouso adiado pelo dono e leitura de contexto alternando velha e fresca, 12 voltas, com despachar e com integrar: 1 turno.",
+        "calada-nao-grava: em cada linha da tabela que cala, a pasta de fichas fica igual; duas voltas simultâneas, em 2 processos, criam 1 ficha e só uma abre; hora no futuro cala.",
+        "relogio-e-stop-mesma-acao: os 2 scripts reais no mesmo diário: espera vigente e vencida, pouso pendente, teto, base alta, contenda, auxiliar, dúvida aberta, só pendência dono, aprendizado, continuar, retomar, task pronta.",
+        "concluir-acorda: tudo integrado abre turno; entrega encerrada, publicada ou devolvida ao dono cala; entrega.inicio depois da devolução volta a abrir.",
+        "propria-ocupada: status busy ou waiting da própria sessão cala sem ficha; idle, ausente ou leitura que falha segue; claude agents só roda quando a volta abriria, 1 vez.",
+        "falha-nao-vira-turno: diário ou plano ilegível cala; ficha que não se cria dá ok false; sem onboarding: ativo false e nada gravado em .harness/.",
+        "Mutações, no máximo 14, 1 teste nomeado cada: T8a dona pelo evento.sessao; T8b loop.parar soma na versão; T8c volta calada grava ficha; T8d parada sem a repetição de 6 h; T8e sem criação exclusiva; T8f a espera cala a parada.",
+        "Mais mutações: T8g esgotou sem avisar; T8h waiting não cala; T8i concluir cala; T8j auxiliar fala com a dona viva; T8k falha sempre em 5 min; T8l nunca abre; T8m sem dona, qualquer sessão abre; T8n outra ocupada não cala."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio.test.mjs test/situacao-do-stop.test.mjs test/stop-loop.test.mjs test/loop-dono.test.mjs test/entrypoint-guard.test.mjs test/package.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t8.json"
+    },
+    {
+      "id": "T6",
+      "titulo": "Relógio ligado ao mod, Stop e cartão",
+      "deps": [
+        "T1",
+        "T3",
+        "T8"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/relogio-ligacao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t6.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "Desenho: .claude-tmp/gm34/relogio/desenho.md, seções 2 e 3. O mod liga 1 clock.every de 60 s em sessão interativa, roda relogio.mjs volta e faz o que a saída manda; não decide nada. Passa agentes, sessão, se está em pouso ou fechando turno (ocupado) e o fim do último turno do principal. Grava armado no sinal do loop só quando a volta devolve ativo e fala: no Stop, quando muda e a cada 1 h. Em avisar, usa a tela e $.ui.notify, o caminho do PAROU. O cartão lê a batida por lib/relogio-batida.mjs, com import dinâmico. Da T25 aproveita sinalComRelogio, garantirRelogioDoGabarito e a trava de 1 volta por vez.",
+      "aceite": [
+        "relogio-liga-uma-vez: 2 session.start ⇒ 1 relógio e a 1ª volta já; sessão não interativa não liga; volta presa por mais de 60 s não ganha outra em cima.",
+        "relogio-abre-1-turno: abrir com 3 linhas ⇒ 1 prompt.submit com as 3; abrir false em 60 voltas ⇒ 0.",
+        "relogio-avisa: avisar ⇒ 1 aviso na tela e 1 notify, junto do turno; $.ui.notify que falha não derruba o turno.",
+        "relogio-passa-os-fatos: agentes (null se a lista falhou), sessão, ocupada durante o pouso e o fechamento do turno, e fim chegam ao stdin, com 1 asserção por campo.",
+        "relogio-fim-do-turno: fim normal e Esc dão falhou false; erro de API, recusa e prompt.submit recusado dão falhou true; turno de subagent não conta.",
+        "relogio-grava-armado: ativo e fala ⇒ armado no Stop, na mudança e a cada 1 h, nunca a cada volta; fala false, script que falha, sai com erro ou não é JSON devolve o sinal aos session_crons e não abre turno.",
+        "relogio-ativo-nao-pede-o-loop: o argv real do mod grava o sinal, e o Stop e o painel reais não pedem o /loop; com fala false ou parado, voltam a pedir.",
+        "relogio-parado-no-cartao: batida da entrega com mais de 5 min ⇒ 1 linha com a hora; recente, ausente ou entrega publicada ⇒ nada; ilegível ⇒ não conferido; cópia sem a lib ⇒ o cartão sai igual.",
+        "relogio-atravessa-as-camadas: a saída do script real, com task iniciada pelo CLI real, vira 1 turno no mod de teste; o turno que falha volta ao script e muda o prazo da ficha seguinte.",
+        "relogio-parada-no-fim-do-turno: com o fim de turno real do mod regravando loop.parar depois de guarda.deny, 60 voltas abrem 1 turno.",
+        "relogio-nunca-derruba: falha da volta não lança, não prende o turno e não mexe no pouso; os casos de pouso, retomada e sinal de hoje não mudam de asserção.",
+        "Mutações, no máximo 12, 1 teste nomeado cada: T6a abre com abrir false; T6b 1 turno por linha; T6c armado com fala false; T6d Esc vira falha; T6e ocupada sempre false; T6f sem a trava de volta; T6g o cartão cala a batida velha; T6h avisar sem notify."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio-ligacao.test.mjs test/relogio.test.mjs test/cartao-sessao.test.mjs test/cartao-entrega-branch.test.mjs test/cartao-aviso-update.test.mjs test/avisos-cli.test.mjs test/stop-loop.test.mjs test/painel-cli.test.mjs test/painel-pouso.test.mjs test/conversa-pontos.test.mjs test/sessao-recusada.test.mjs ../hooks/test/sessao.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t6.json"
+    },
+    {
       "id": "T4",
       "titulo": "Versão 2.8.3, costura e fumaça",
       "deps": [
         "T1",
         "T2",
         "T3",
-        "T7"
+        "T7",
+        "T5",
+        "T6",
+        "T8"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/scripts/loop.mjs",
@@ -162,15 +272,17 @@
         "plugins/gabarito-mestre/gates/test/package.test.mjs",
         "plugins/gabarito-mestre/gates/test/fumaca-gm34.test.mjs",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json",
+        "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md"
       ],
       "reqs": [
         "REQ-TET-1",
         "REQ-TET-2",
         "REQ-TOK-1",
-        "REQ-SEG-1"
+        "REQ-SEG-1",
+        "REQ-REL-1"
       ],
-      "descricao": "Versão, texto e os casos da #132 numa fumaça sem LLM. A SKILL.md do loop muda 2 trechos sem crescer: a retomada volta com progresso (hoje: nunca uma 2ª vez) e, no teto, siga a saída da recusa, em liberacao.saida ou no aviso, antes de escalar ao dono (hoje: escale ao dono). loop.mjs está nos arquivos só como alvo da mutação T4d. O harness.config.json deste repo não muda: contexto.max_tokens fica em 500000. CHANGELOG: #132 parcial, a parada por orcamento_estourado segue com o dono até o REQ-SOM-2 (#87).",
+      "descricao": "Versão, texto e os casos da #132 numa fumaça sem LLM. A SKILL.md do loop muda 2 trechos sem crescer: a retomada volta com progresso (hoje: nunca uma 2ª vez) e, no teto, siga a saída da recusa, em liberacao.saida ou no aviso, antes de escalar ao dono (hoje: escale ao dono). loop.mjs está nos arquivos só como alvo da mutação T4d. O harness.config.json deste repo não muda: contexto.max_tokens fica em 500000. CHANGELOG: #132 parcial, a parada por orcamento_estourado segue com o dono até o REQ-SOM-2 (#87). Relógio: a skill pede /loop só sem o mod; de/para em .claude-tmp/gm34/relogio/t4-acrescimo.json. Só entra se prompt.submit do relógio em terminal ocioso estiver medido.",
       "aceite": [
         "Versão 2.8.3 em plugin.json e gates/package.json; CHANGELOG com Muda, Para quem já usa (sem o --atualizar, a limpeza segue em 200 mil; com ele, 500 mil em janela de 1M), Volta e Limites.",
         "fumaca-gm34-revisor-de-sha-antigo (PBI-47 T4): retomada gasta antes do último concluir e HEAD novo; o teste segue o proxima e a saída do sha_diferente até o APROVADO, sem /liberar.",
@@ -178,9 +290,14 @@
         "volta-2-8-2: o dist da tag da 2.8.2 lê o diário das fumaças e o do recusa-emenda-cli sem diario_invalido.",
         "texto-da-2-8-3-diz-onde-aparece: casa o nome de cada teste citado e recusa a #132 ou a #87 dada como fechada; SKILL.md dentro dos limites de linhas e bytes.",
         "texto-guarda-redirecionamento: CHANGELOG 2.8.3 diz o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; backlog, o teste do limite e a mutação T32k mudam juntos; a seção 2.8.2 não muda.",
-        "Mutações: T4a o CHANGELOG dá a #132 como fechada; T4b a skill volta a proibir a 2ª retomada; T4c a skill perde a saída da recusa; T4d o sha_diferente de loop.mjs perde o concluir, e a fumaça do revisor cai."
+        "Mutações: T4a o CHANGELOG dá a #132 como fechada; T4b a skill volta a proibir a 2ª retomada; T4c a skill perde a saída da recusa; T4d o sha_diferente de loop.mjs perde o concluir, e a fumaça do revisor cai.",
+        "skill-loop-so-sem-o-mod: SKILL.md e fila-e-vaga.md só pedem /loop sem o mod, ou quando o Stop ou o painel pedir; a regra de nunca pedir /clear sem o wakeup segue; o anexo manda fechar a sessão antiga na troca; o caso da 2.8.2 que proíbe citar o relógio sai.",
+        "skill-entrega-diz-quem-acorda: a espera da CI usa gh run watch em segundo plano; a skill segue em 80 linhas e 20.945 bytes.",
+        "fumaca-gm34-relogio-na-entrega: tudo integrado e nenhum /loop armado: a volta real do relógio abre turno por concluir; com a entrega encerrada, cala.",
+        "O CHANGELOG diz que o relógio substitui o /loop com o mod ativo, que sem o mod nada muda, e o que ficou para a GM-28: mensagem entre sessões, leitura por conta de vaga e aviso nativo.",
+        "Mutações: T4e a skill volta a pedir /loop com o mod; T4f o CHANGELOG dá o aviso nativo como entregue."
       ],
-      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/fumaca-gm34.test.mjs test/fumaca-gm32.test.mjs test/recusa-emenda-cli.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/fumaca-gm34.test.mjs test/fumaca-gm32.test.mjs test/recusa-emenda-cli.test.mjs test/relogio.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json"
     }
   ]
