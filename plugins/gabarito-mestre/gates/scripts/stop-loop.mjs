@@ -860,7 +860,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   // GM-15 T39 (MAJOR-1 do review final) + GM-31 T9: a task no teto que a SOMBRA decide (`sombra.libera_teto` ligado em origin e sem freio) não é parada do dono: ela vem como item `teto` da fila
   // (`resolver`), com o comando `sombra.mjs perguntar --task <T> --libera-teto`, sem "parou" e sem /liberar. Freio ou flag desligada ⇒ item do dono, e a parada de sempre (abaixo).
   if (acao.tipo === 'parar') return { ...sai(null, acao, false), parar: true, ord, TIPOS_DE_PROGRESSO }; // quem fala (e grava o aviso da trava) é o `decidir`
-  if (!['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)) return sai(saidaParaAcao(acao, entrega), acao, false);
+  // `esperar` (espera de task, pouso adiado, contenda `serial_com`...) é a ação que o Stop cala; o resto (`aprender`, `pousar`, `retomar`...) ele diz por outro caminho.
+  if (!['despachar', 'integrar', 'resolver', 'assumir', 'continuar'].includes(acao.tipo)) return sai(saidaParaAcao(acao, entrega), acao, acao.tipo === 'esperar');
   // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
   if (esperaDaEntrega) return sai(null, acao);
 
