@@ -323,3 +323,84 @@ export const CHAVES_MORTAS = [
   'orquestracao.sempreSubagente',
   'orquestracao.paralelismo.modo',
 ];
+
+// ───────────────────────────────────────────────────────── janela de 1M (GM-34 T3, REQ-TOK-1)
+
+/** A janela de 1 milhão e o limite que ela comporta com a limpeza em 50 %: as duas chaves só valem juntas. */
+export const JANELA_1M = 1_000_000;
+export const MAX_TOKENS_1M = 500_000;
+export const ARQUIVOS_JANELA = Object.freeze({ projeto: '.claude/settings.json', local: '.claude/settings.local.json' });
+
+/**
+ * O modelo tem janela de 1 milhão? `[1m]` no nome vale. Haiku e Opus/Sonnet até a 4.6 sem `[1m]` não têm; o resto, inclusive o nome
+ * que não se reconhece (modelo novo), conta como de 1 milhão, para o aviso valer para modelo novo. Pura; nunca lança.
+ */
+export function ehModeloDe1M(modelo) {
+  if (typeof modelo !== 'string' || modelo.trim() === '') return false;
+  const m = modelo.toLowerCase();
+  if (m.includes('[1m]')) return true;
+  if (m.includes('haiku')) return false;
+  const v = /(?:opus|sonnet)[-\s]?(\d+)(?:[-.](\d{1,2})(?!\d))?/.exec(m) ?? /claude-(\d+)(?:-(\d{1,2})(?!\d))?-(?:opus|sonnet)/.exec(m);
+  if (v === null) return true;
+  const maior = Number(v[1]);
+  const menor = v[2] === undefined ? 0 : Number(v[2]);
+  return !(maior < 4 || (maior === 4 && menor <= 6));
+}
+
+const mesmoModelo = (a, b) => String(a).toLowerCase().replace('[1m]', '') === String(b).toLowerCase().replace('[1m]', '');
+const janelaBaixa = (v) => !(typeof v === 'number' && Number.isFinite(v) && v >= JANELA_1M);
+
+/**
+ * Estado da janela de 1M lido do PROJETO: `.claude/settings.json` e `.claude/settings.local.json` (o settings do usuário nunca é lido). Fonte única do
+ * comando `onboarding.mjs janela` e do cartão da sessão. A chave do topo vale pelo arquivo mais específico (local sobre projeto); a entrada
+ * `modelSettings.<modelo>` vence a do topo no mesmo arquivo, então QUALQUER entrada abaixo de 1000000 (ou `auto`) de modelo de 1M segura a janela.
+ * Com `modelo`, só a entrada desse modelo conta. Nunca lança.
+ * → `{ ok, erros: [{arquivo, motivo}], topo: {valor, arquivo}|null, doProjeto: valor|undefined, seguradores: [{arquivo, chave, valor, modelo?}], janelaGravada, vale }`.
+ * `janelaGravada` = a chave do topo existe em algum dos dois; `vale` = gravada em 1000000 ou mais e nada segura. `ok:false` (arquivo ilegível) ⇒ não se sabe.
+ */
+export function estadoDaJanela(raiz, { modelo = null } = {}) {
+  const erros = [];
+  const lidos = {};
+  for (const [onde, rel] of Object.entries(ARQUIVOS_JANELA)) {
+    const f = join(raiz, rel);
+    let texto;
+    try {
+      texto = readFileSync(f, 'utf8');
+    } catch (e) {
+      if (e?.code !== 'ENOENT') erros.push({ arquivo: rel, motivo: String(e?.message ?? e).split('\n')[0] });
+      continue;
+    }
+    try {
+      const obj = texto.trim() === '' ? {} : JSON.parse(texto);
+      if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('não é um objeto JSON');
+      lidos[onde] = obj;
+    } catch (e) {
+      erros.push({ arquivo: rel, motivo: String(e?.message ?? e).split('\n')[0] });
+    }
+  }
+  const tem = (o) => o !== undefined && Object.hasOwn(o, 'autoCompactWindow');
+  let topo = null;
+  if (tem(lidos.local)) topo = { valor: lidos.local.autoCompactWindow, arquivo: ARQUIVOS_JANELA.local };
+  else if (tem(lidos.projeto)) topo = { valor: lidos.projeto.autoCompactWindow, arquivo: ARQUIVOS_JANELA.projeto };
+  const seguradores = [];
+  if (topo !== null && janelaBaixa(topo.valor)) seguradores.push({ arquivo: topo.arquivo, chave: 'autoCompactWindow', valor: topo.valor });
+  for (const [onde, obj] of Object.entries(lidos)) {
+    const ms = obj.modelSettings;
+    if (ms === null || typeof ms !== 'object' || Array.isArray(ms)) continue;
+    for (const [nome, entrada] of Object.entries(ms)) {
+      if (entrada === null || typeof entrada !== 'object' || !Object.hasOwn(entrada, 'autoCompactWindow')) continue;
+      if (modelo !== null ? !mesmoModelo(nome, modelo) : !ehModeloDe1M(nome)) continue;
+      if (janelaBaixa(entrada.autoCompactWindow)) seguradores.push({ arquivo: ARQUIVOS_JANELA[onde], chave: `modelSettings.${nome}.autoCompactWindow`, valor: entrada.autoCompactWindow, modelo: nome });
+    }
+  }
+  const gravada = topo !== null;
+  return {
+    ok: erros.length === 0,
+    erros,
+    topo,
+    doProjeto: lidos.projeto?.autoCompactWindow,
+    seguradores,
+    janelaGravada: gravada,
+    vale: erros.length === 0 && gravada && seguradores.length === 0,
+  };
+}
