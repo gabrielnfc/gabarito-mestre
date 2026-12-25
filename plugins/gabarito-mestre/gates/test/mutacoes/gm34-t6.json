@@ -1,0 +1,98 @@
+[
+ {
+  "nome": "T6a_abre_com_abrir_false",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const texto = j.abrir === true ? textoDoRelogio(j.linhas) : null;",
+  "para": "const texto = textoDoRelogio(j.linhas);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6b_um_turno_por_linha",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (texto !== null) abrirTurnoDoRelogio($, texto);",
+  "para": "if (texto !== null) for (const l of j.linhas) abrirTurnoDoRelogio($, textoDoRelogio([l]));",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6c_armado_com_fala_false",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "relogioFala = j.ativo === true && j.fala === true;",
+  "para": "relogioFala = j.ativo === true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6d_esc_vira_falha",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "export const turnoFalhou = (e) => e?.isAborted !== true && (e?.reason === 'error' || e?.reason === 'refusal');",
+  "para": "export const turnoFalhou = (e) => e?.isAborted === true || e?.reason === 'error' || e?.reason === 'refusal';",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6e_ocupada_sempre_false",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "ocupada: ocupado || turnoEmCurso",
+  "para": "ocupada: false",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6f_sem_a_trava_de_volta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (relogioEmVolta) return;",
+  "para": "/* sem a trava */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6g_cartao_cala_a_batida_velha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (b.estado !== 'ok' || !(agoraMs - b.ms > RELOGIO_PARADO_MS)) return null;",
+  "para": "if (b.estado !== 'ok' || true) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^relogio-parado-no-cartao' test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6h_avisar_sem_notify",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "try { await $.ui.notify(texto); } catch { /* sem canal de aviso: a tela já mostrou */ }",
+  "para": "/* sem notify */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6i_armado_a_cada_volta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (armadoGravado !== null && armadoGravado.sessao === propria && agoraMs - armadoGravado.ms < ARMADO_RENOVA_MS) return;",
+  "para": "/* armado a cada volta */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6j_stop_sem_o_armado_do_relogio",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "async function publicarSinalLoop($, e, armado = relogioFala) {",
+  "para": "async function publicarSinalLoop($, e, armado = false) {",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6k_turno_de_subagent_fecha_o_turno_do_principal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "finally { if (e.agentId === undefined) turnoEmCurso = false; }",
+  "para": "finally { turnoEmCurso = false; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6l_comando_de_barra_abre_turno",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if ((e?.command === null || e?.command === undefined) && r !== null && typeof r === 'object' && r.drop === undefined) turnoEmCurso = true;",
+  "para": "if (r !== null && typeof r === 'object' && r.drop === undefined) turnoEmCurso = true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

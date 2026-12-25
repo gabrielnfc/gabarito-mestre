@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { pendenciasAprendizado } from '../../gates/dist/pendencias.js'
 import { CABECALHO, codigoPonte, PROMPT_RECUPERACAO, PROMPT_RETOMADA } from '../../gates/dist/pouso.js'
 import { validarStdinAgentes } from '../../gates/dist/painel-equipe.js'
-import { arquivoSinalLoop, gravarSinalLoop, interpretarSinalLoop, sinalDoLoop } from '../gabarito.mjs'
+import { arquivoSinalLoop, gravarSinalLoop, interpretarSinalLoop, sinalComRelogio, sinalDoLoop, textoDoRelogio, turnoFalhou } from '../gabarito.mjs'
 import { botoesComNomes, chavePouso, colunasDosBotoes, faixaDe, faixaUmaLinha, avisoPaneEspera, botoesDoTopo, gravarContexto, indiceDoTopo, LIMITE_DESATUALIZADO_S } from '../painel.mjs'
 import { lerLeitura, pousoPendente, tentativasDoPouso } from '../../gates/dist/pouso-pendente.js'
 import { proximaAcao } from '../../gates/dist/loop.js'
@@ -38,6 +38,8 @@ type Opc = {
   versoes?: { carregada: unknown; instalada: unknown } | 'falha'
   /** GM-33 T24: a ponte que grava o relatório do agente: 'falha' = sai 1; 'lanca' = nem inicia; 'relido-difere' = ok falso; 'pendente' = só termina em `est.relatorioLibera` */
   relatorio?: 'falha' | 'lanca' | 'relido-difere' | 'pendente'
+  /** GM-34 T6: o que `relogio.mjs volta` devolve (objeto, ou 'falha' = nem inicia, 'rc1' = sai 1, 'lixo' = saída que não é JSON, 'pendente' = só termina em `est.relogioLibera`); ausente = o mock nega o argv (o relógio fica inativo). Mutável por `est.relogioResposta`. */
+  relogioResposta?: Record<string, unknown> | 'falha' | 'rc1' | 'lixo' | 'pendente'
   /** GM-32 T46: `command.run reload-plugins` lança */
   reloadFalha?: boolean
   /** GM-32 T46: o texto que `command.run reload-plugins` devolve (padrão: a forma medida no spike) */
@@ -205,6 +207,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
     recusada: o.recusada === true,
+    relogioResposta: o.relogioResposta as Opc['relogioResposta'], relogios: [] as any[], relogioLibera: [] as (() => void)[], lerSegura: false, lerLibera: [] as (() => void)[], rootFalha: false, // GM-34 T6: o script do relógio (o que recebeu e a resposta) e a leitura do diário que o teste segura
     relatorios: [] as any[], relatorioLibera: [] as (() => void)[], // GM-33 T24: o que a ponte do relatório recebeu; e a liberação da ponte pendente
     donos: o.donos as Opc['donos'],
     semOnboarding: o.semOnboarding === true, // GM-15 T23: mutável, o config pode sumir com a sessão aberta
@@ -232,7 +235,7 @@ function mundo($: any, on: any, o: Opc = {}) {
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.attach', (_: any, e: any) => ({ clientId: e.clientId }))
   on('session.id', () => (o.sessaoIdFalha ? { deny: 'sem id' } : { value: est.sessaoId }))
-  on('session.root', () => ({ value: RAIZ }))
+  on('session.root', () => (est.rootFalha ? { deny: 'sem raiz' } : { value: RAIZ }))
   on('session.repo', () => ({ value: { root: PRINCIPAL, remote: null, internal: false } }))
   on('env.get', (_: any, e: any) => ({ value: e.name === 'GABARITO_POUSO_X' ? o.x : undefined }))
   on('session.usage', () => {
@@ -292,6 +295,16 @@ function mundo($: any, on: any, o: Opc = {}) {
     const argv: string[] = e.argv
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     const cru0 = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    // GM-34 T6: `relogio.mjs volta` (o relógio sem modelo): grava o que recebeu e responde o que o teste mandou
+    if (argv[0] === 'node' && String(argv[1]).endsWith('/gates/scripts/relogio.mjs') && argv[2] === 'volta') {
+      est.relogios.push({ argv, stdin: JSON.parse(e.init?.stdin ?? 'null'), cwd: e.init?.cwd, timeoutMs: e.init?.timeoutMs }); log.push('relogio')
+      const r = est.relogioResposta
+      if (r === undefined || r === 'falha') return { deny: 'node não iniciou' }
+      if (r === 'rc1') return cru0(`${JSON.stringify({ ok: false })}\n`, 1)
+      if (r === 'lixo') return cru0('não é json')
+      if (r === 'pendente') { await new Promise<void>((x) => { est.relogioLibera.push(x) }); return cru0(`${JSON.stringify({ ok: true, ativo: true, fala: true, abrir: false, avisar: false, linhas: [] })}\n`) }
+      return cru0(`${JSON.stringify(r)}\n`)
+    }
     // GM-14 T20: `onboarding.mjs painel [--local x]` (lê e grava `painel.local`)
     if (argv[0] === 'node' && String(argv[1]).endsWith('/gates/scripts/onboarding.mjs') && argv[2] === 'painel') {
       const i = argv.indexOf('--local')
@@ -407,6 +420,7 @@ function mundo($: any, on: any, o: Opc = {}) {
         const plano = (o.plano_json ?? PLANO) as { tasks: { id: string }[] }
         return ok(JSON.stringify({ ok: true, donos: est.donos ?? Object.fromEntries(plano.tasks.map((t) => [t.id, 'minha'])), aviso: [] }))
       }
+      if (q.op === 'ler' && est.lerSegura) await new Promise<void>((r) => { est.lerLibera.push(r) }) // GM-34 T6: a leitura do diário fica presa até o teste soltar (o fechamento do turno em curso)
       if (q.op === 'ler') return ok(JSON.stringify(o.lerFalha ? { ok: false, erro: o.lerErro ?? 'x' } : { ok: true, eventos: evs, ...(est.agoraMs !== null ? { agora: est.agoraMs } : {}) }))
       if (q.op === 'instantaneo') {
         log.push('instantaneo')
@@ -7735,4 +7749,412 @@ test('agente-fora-do-loop-intacto (id e texto): id fora da forma e texto vazio s
   expect((await m.relatar('   ')).text).toBe('   ')
   expect(RELATORIO(m)).toHaveLength(0)
 })
+
+// ─────────────────────────────────────────────────────────────── GM-34 T6 (REQ-REL-1): o mod liga o relógio sem modelo (quem decide é `relogio.mjs volta`, da T8)
+const QUIETA = { ok: true, ativo: true, fala: true, abrir: false, avisar: false, linhas: [] as string[] }
+/** abrir ⇒ turno com as linhas */
+const ABRE = (...linhas: string[]) => ({ ...QUIETA, abrir: true, linhas })
+const RELOGIOS = (m: ReturnType<typeof mundo>) => m.est.relogios as { argv: string[]; stdin: any; cwd: string; timeoutMs: number }[]
+const minuto = async (m: ReturnType<typeof mundo>, n = 1) => { for (let i = 0; i < n; i++) { await m.avancar(60_000); await drena(m) } }
+const armados = (m: ReturnType<typeof mundo>) => m.est.sinaisLoop.filter((s: any) => s.q.sinal.estado === 'armado')
+const sinaisDe = (m: ReturnType<typeof mundo>) => m.est.sinaisLoop.map((s: any) => s.q.sinal)
+const agoraDe = async (m: ReturnType<typeof mundo>) => Number(await m.clock.now())
+
+test('relogio-liga-uma-vez: 2 session.start ⇒ 1 relógio e a 1ª volta já; o relógio é de 60 s e a 2ª abertura não cria outro', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m)
+  expect(RELOGIOS(m)).toHaveLength(1) // a 1ª volta já, sem esperar o minuto
+  const q = RELOGIOS(m)[0]
+  expect(q.argv[0]).toBe('node')
+  expect(q.argv[1]).toMatch(/\/gates\/scripts\/relogio\.mjs$/)
+  expect(q.argv[2]).toBe('volta')
+  expect(q.cwd).toBe(RAIZ)
+  expect(q.timeoutMs).toBe(20000)
+  await arrancar(m) // a mesma sessão abre de novo: nem 2º relógio nem 2ª volta já
+  expect(RELOGIOS(m)).toHaveLength(1)
+  await minuto(m)
+  expect(RELOGIOS(m)).toHaveLength(2) // 1 volta por minuto: dois relógios dariam 3
+  await minuto(m)
+  expect(RELOGIOS(m)).toHaveLength(3)
+  await m.avancar(59_999); await drena(m)
+  expect(RELOGIOS(m)).toHaveLength(3) // o intervalo é de 60 s, nem 1 ms antes
+})
+test('relogio-liga-uma-vez (sessão não interativa): `-p` não liga o relógio: nem a volta já nem a do minuto', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: ABRE('GM-1: há ação pronta'), interativo: false })
+  await m.inicio(false); await drena(m)
+  await minuto(m, 5)
+  expect(RELOGIOS(m)).toHaveLength(0)
+  expect(m.est.submits).toHaveLength(0)
+})
+test('relogio-liga-uma-vez (volta presa): volta que segue no script por mais de 60 s não ganha outra em cima; solta, o minuto seguinte roda', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: 'pendente' })
+  await arrancar(m)
+  expect(RELOGIOS(m)).toHaveLength(1)
+  await minuto(m, 3)
+  expect(RELOGIOS(m)).toHaveLength(1)
+  m.est.relogioLibera.forEach((f) => f()); await drena(m)
+  m.est.relogioResposta = QUIETA
+  await minuto(m)
+  expect(RELOGIOS(m)).toHaveLength(2)
+})
+
+test('relogio-abre-1-turno: abrir com 3 linhas ⇒ 1 prompt.submit com as 3, uma por linha; abrir false em 60 voltas ⇒ 0 novos, mesmo com linhas na resposta', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: ABRE('GM-1: há ação pronta: despachar T1', 'segunda linha', 'terceira linha') })
+  await arrancar(m)
+  expect(m.est.submits).toHaveLength(1)
+  const t = m.est.submits[0]
+  expect(t).toContain('gabarito (relógio)')
+  expect(t.split('\n').filter((l) => l.startsWith('- '))).toEqual(['- GM-1: há ação pronta: despachar T1', '- segunda linha', '- terceira linha'])
+  m.est.relogioResposta = { ...QUIETA, abrir: false, linhas: ['GM-1: a mesma ação, ainda dentro do prazo'] }
+  await minuto(m, 60)
+  expect(RELOGIOS(m).length).toBeGreaterThanOrEqual(61)
+  expect(m.est.submits).toHaveLength(1)
+})
+test('relogio-abre-1-turno (texto): linha com quebra vira 1 linha; sem texto nenhum não há turno', () => {
+  expect(textoDoRelogio(['a\nb', 'c\r\nd'])).toBe('gabarito (relógio):\n- a b\n- c d')
+  expect(textoDoRelogio([])).toBeNull()
+  expect(textoDoRelogio(undefined)).toBeNull()
+  expect(textoDoRelogio(['', '  ', 7 as any, null as any])).toBeNull()
+  expect(textoDoRelogio(['x', 7 as any, ''])).toBe('gabarito (relógio):\n- x')
+})
+for (const [nome, resposta] of [
+  ['fala false', { ...ABRE('GM-1: x'), fala: false }],
+  ['ativo false', { ...ABRE('GM-1: x'), ativo: false }],
+  ['ok false', { ...ABRE('GM-1: x'), ok: false }],
+  ['abrir sem linhas', ABRE()],
+  ['abrir com linhas ausentes', { ...QUIETA, abrir: true, linhas: undefined }],
+  ['abrir com linhas que não são texto', { ...QUIETA, abrir: true, linhas: [7, null, ''] }],
+  ['abrir em texto, não booleano', { ...QUIETA, abrir: 'true', linhas: ['GM-1: x'] }],
+] as [string, any][]) {
+  test(`relogio-abre-1-turno (não abre: ${nome}): a resposta que não diz abrir true de quem fala não abre turno`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: resposta })
+    await arrancar(m)
+    await minuto(m, 2)
+    expect(RELOGIOS(m).length).toBeGreaterThanOrEqual(3)
+    expect(m.est.submits).toHaveLength(0)
+  })
+}
+
+test('relogio-avisa: avisar ⇒ 1 aviso na tela e 1 notify, junto do turno, com o mesmo texto e a 1ª linha', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: { ...ABRE('GM-1: há ação pronta: despachar T1. Rode `loop.mjs proxima`.', 'Antes de agir, confira.'), avisar: true } })
+  await arrancar(m)
+  expect(m.est.submits).toHaveLength(1)
+  const avisos = m.toasts.filter((t) => t.includes('3 turnos'))
+  expect(avisos).toHaveLength(1)
+  expect(avisos[0]).toContain('GM-1: há ação pronta: despachar T1')
+  expect(avisos[0]).not.toContain('Antes de agir') // só a 1ª linha
+  expect(m.est.notifies).toEqual([avisos[0]])
+})
+test('relogio-avisa (texto): a 1ª linha em texto (a vazia e a que não é texto ficam de fora), sem quebra, cortada em 300 caracteres', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: { ...ABRE('', 'GM-1: início\nsegue na outra linha ' + 'x'.repeat(400)), avisar: true } })
+  await arrancar(m)
+  const t = m.toasts.find((x) => x.includes('3 turnos'))!
+  expect(t).toContain('GM-1: início segue na outra linha ')
+  expect(t).not.toContain('\n')
+  const prefixo = 'gabarito: o relógio abriu 3 turnos para o mesmo estado e ele não andou. '
+  expect(t.startsWith(prefixo)).toBe(true)
+  expect(t.slice(prefixo.length)).toHaveLength(300)
+})
+test('relogio-avisa (sem avisar): o turno abre e a tela e o notify ficam quietos', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: ABRE('GM-1: há ação pronta') })
+  await arrancar(m)
+  expect(m.est.submits).toHaveLength(1)
+  expect(m.toasts.filter((t) => t.includes('3 turnos'))).toHaveLength(0)
+  expect(m.est.notifies).toHaveLength(0)
+})
+test('relogio-avisa (avisar não depende do turno): avisar true sem abrir ⇒ o aviso sai e nenhum turno abre', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: { ...QUIETA, avisar: true, linhas: ['GM-1: há ação pronta'] } })
+  await arrancar(m)
+  expect(m.est.submits).toHaveLength(0)
+  expect(m.toasts.filter((t) => t.includes('3 turnos'))).toHaveLength(1)
+  expect(m.est.notifies).toHaveLength(1)
+})
+for (const modo of ['rejeita', 'nao-enviou'] as const) {
+  test(`relogio-avisa (notify ${modo}): $.ui.notify que falha não derruba o turno: o turno abre, a tela avisa e a volta seguinte roda`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: { ...ABRE('GM-1: há ação pronta'), avisar: true }, notify: modo })
+    await arrancar(m)
+    expect(m.est.submits).toHaveLength(1)
+    expect(m.toasts.filter((t) => t.includes('3 turnos'))).toHaveLength(1)
+    expect(m.est.notifies).toHaveLength(1) // tentou
+    await minuto(m)
+    expect(RELOGIOS(m)).toHaveLength(2) // a volta não ficou presa
+  })
+}
+
+test('relogio-passa-os-fatos (agentes): a lista do $.agent.list vai ao stdin', async ($, on) => {
+  const lista = [{ id: 'ag1', status: 'waiting', taskStatus: 'completed' }]
+  const m = mundo($, on, { relogioResposta: QUIETA, agentes: lista })
+  await arrancar(m)
+  expect(RELOGIOS(m)[0].stdin.agentes).toEqual(lista)
+})
+test('relogio-passa-os-fatos (agentes, lista que falhou): vai null, que o script conta como 1 vivo', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, agentes: 'falha' })
+  await arrancar(m)
+  expect(RELOGIOS(m)).toHaveLength(1)
+  expect(RELOGIOS(m)[0].stdin.agentes).toBeNull()
+})
+test('relogio-passa-os-fatos (sessão): o id da sessão vai em `propria`, e o da conversa nova depois do /clear', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m)
+  expect(RELOGIOS(m)[0].stdin.propria).toBe('sess-1')
+  m.est.sessaoId = 'sess-2'
+  await minuto(m)
+  expect(RELOGIOS(m)[1].stdin.propria).toBe('sess-2')
+})
+test('relogio-passa-os-fatos (sessão, sem id): o id que o motor não deu vai null', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, sessaoIdFalha: true })
+  await arrancar(m)
+  expect(RELOGIOS(m)).toHaveLength(1)
+  expect(RELOGIOS(m)[0].stdin.propria).toBeNull()
+})
+test('relogio-passa-os-fatos (ocupada, turno em curso): false sem turno; true do prompt aceito ao turn.complete do principal; false depois', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
+  await arrancar(m)
+  expect(RELOGIOS(m)[0].stdin.ocupada).toBe(false)
+  await m.dono(); await drena(m)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(true)
+  await m.fim(); await drena(m)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(false)
+})
+test('relogio-passa-os-fatos (ocupada, mensagem repetida do dono): a mesma mensagem dentro de 120 s também abre turno', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
+  await arrancar(m)
+  await m.dono(); await drena(m)
+  await m.fim(); await drena(m)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(false)
+  await m.dono(); await drena(m) // o mesmo texto, 1 min depois: a janela de 120 s a trata como repetida
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(true)
+})
+test('relogio-passa-os-fatos (ocupada, hand-back de subagent): o hand-back abre turno do principal', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
+  await arrancar(m)
+  await m.peer(); await drena(m)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(true)
+})
+test('relogio-passa-os-fatos (ocupada, comando de barra): o comando que não vai ao modelo não abre turno', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
+  await arrancar(m)
+  await $.prompt.submit({ text: '/gabarito painel', origin: { kind: 'composer' }, command: 'gabarito', isMeta: false }); await drena(m)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(false)
+})
+test('relogio-passa-os-fatos (ocupada, prompt recusado): o prompt que o motor recusou não abre turno', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, percent: 10, submitFalha: true })
+  await arrancar(m)
+  expect((await m.dono()).drop).toBeDefined()
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(false)
+})
+test('relogio-passa-os-fatos (ocupada, o pouso): com o pouso em andamento e nenhum turno aberto, ocupada é true; terminado o pouso e o turno da retomada, false', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, submitPendente: true })
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(m.store.get(CHAVE)).toEqual(expect.objectContaining({ estado: 'retomando' }))
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(true)
+  m.est.liberar?.(); await drena(m)
+  await confirmar(m) // o turno da retomada termina: o pouso acabou e a sessão está abaixo de X
+  await minuto(m)
+  expect(m.store.has(CHAVE)).toBe(false)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(false)
+})
+test('relogio-passa-os-fatos (ocupada, o fechamento do turno): com a decisão do fim de turno em andamento (a leitura do diário presa) e nenhum prompt aberto, ocupada é true; solta, false', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
+  await arrancar(m)
+  m.est.lerSegura = true
+  const fechando = m.fim()
+  await drena(m)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(true)
+  m.est.lerSegura = false
+  m.est.lerLibera.forEach((f) => f())
+  await fechando; await drena(m)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(false)
+})
+
+for (const [nome, extra, falhou] of [
+  ['fim normal', {}, false],
+  ['Esc', { isAborted: true, reason: 'interrupted' }, false],
+  ['Esc que o motor chama de erro', { isAborted: true, reason: 'error' }, false],
+  ['erro de API', { reason: 'error' }, true],
+  ['recusa', { reason: 'refusal' }, true],
+  ['motivo desconhecido', { reason: 'xyz' }, false],
+] as [string, Record<string, unknown>, boolean][]) {
+  test(`relogio-fim-do-turno (${nome}): o fim do turno do principal vai ao script com a hora do fim e falhou ${falhou}`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
+    await arrancar(m)
+    expect(RELOGIOS(m)[0].stdin.fim).toBeNull() // nenhum turno ainda
+    const t = await agoraDe(m)
+    await m.fim(extra); await drena(m)
+    await minuto(m)
+    expect(RELOGIOS(m).at(-1)!.stdin.fim).toEqual({ ms: t, falhou })
+  })
+}
+test('relogio-fim-do-turno (prompt.submit recusado): o turno que o relógio abriu e o motor recusou vale como falha, com a hora da recusa; o prompt recusado não deixa turno em curso', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: ABRE('GM-1: há ação pronta'), submitFalha: true, percent: 10 })
+  await arrancar(m)
+  expect(m.est.submits).toHaveLength(1) // tentou
+  const t = await agoraDe(m)
+  m.est.relogioResposta = QUIETA
+  await minuto(m)
+  const v = RELOGIOS(m).at(-1)!.stdin
+  expect(v.fim).toEqual({ ms: t, falhou: true })
+  expect(v.ocupada).toBe(false)
+})
+test('relogio-fim-do-turno (turno de subagent não conta): o turn.complete de subagent não troca o fim do principal nem fecha o turno em curso dele', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
+  await arrancar(m)
+  const t = await agoraDe(m)
+  await m.fim(); await drena(m) // o principal acabou bem, em t
+  await minuto(m)
+  await m.dono(); await drena(m) // o principal abriu outro turno
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'ts1', reason: 'error', agentId: 'ag1' }); await drena(m)
+  await minuto(m)
+  const v = RELOGIOS(m).at(-1)!.stdin
+  expect(v.fim).toEqual({ ms: t, falhou: false })
+  expect(v.ocupada).toBe(true)
+})
+test('relogio-fim-do-turno (pura): só erro de API e recusa falham; Esc, fim normal e motivo desconhecido não', () => {
+  expect(turnoFalhou({ reason: 'error', isAborted: false })).toBe(true)
+  expect(turnoFalhou({ reason: 'refusal', isAborted: false })).toBe(true)
+  expect(turnoFalhou({ reason: 'error', isAborted: true })).toBe(false)
+  expect(turnoFalhou({ reason: 'answer', isAborted: false })).toBe(false)
+  expect(turnoFalhou({ reason: 'xyz', isAborted: false })).toBe(false)
+  expect(turnoFalhou(undefined)).toBe(false)
+})
+
+test('relogio-grava-armado: ativo e fala ⇒ armado ao ligar, e de novo só depois de 1 h; nunca a cada volta; o Stop grava armado também sem session_crons', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m)
+  expect(armados(m)).toHaveLength(1)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', sessao: 'sess-1', intervalo: 1, dinamico: 0 })
+  expect(m.est.sinaisLoop[0].init.cwd).toBe(RAIZ)
+  await minuto(m, 59) // 59 voltas, 59 min depois da gravação
+  expect(RELOGIOS(m)).toHaveLength(60)
+  expect(armados(m)).toHaveLength(1)
+  await minuto(m) // 60 min: a hora de renovar
+  expect(armados(m)).toHaveLength(2)
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [] }); await drena(m)
+  expect(armados(m)).toHaveLength(3)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', sessao: 'sess-1' })
+})
+test('relogio-grava-armado (a hora da renovação parte da última gravação, a do Stop também): armado no Stop adia a renovação', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m)
+  await minuto(m, 30)
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [] }); await drena(m)
+  expect(armados(m)).toHaveLength(2)
+  await minuto(m, 59) // 59 min depois do Stop
+  expect(armados(m)).toHaveLength(2)
+  await minuto(m)
+  expect(armados(m)).toHaveLength(3)
+})
+test('relogio-grava-armado (na mudança): relógio que deixa de falar e volta a falar grava armado na hora, sem esperar 1 h; sessão nova (/clear) também', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m)
+  expect(armados(m)).toHaveLength(1)
+  m.est.relogioResposta = { ...QUIETA, fala: false }
+  await minuto(m)
+  expect(armados(m)).toHaveLength(1)
+  m.est.relogioResposta = QUIETA
+  await minuto(m)
+  expect(armados(m)).toHaveLength(2) // voltou a falar: na hora
+  m.est.sessaoId = 'sess-2'
+  await minuto(m)
+  expect(armados(m)).toHaveLength(3)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', sessao: 'sess-2' })
+})
+test('relogio-grava-armado (fala false): o relógio ativo que não fala não grava armado, não abre turno, e o Stop devolve o sinal aos session_crons', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: { ...ABRE('GM-1: x'), fala: false } })
+  await arrancar(m)
+  await minuto(m, 2)
+  expect(armados(m)).toHaveLength(0)
+  expect(m.est.submits).toHaveLength(0)
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [] }); await drena(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'ausente', intervalo: 0, dinamico: 0 })
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [SINAL_ARMADO_WAKEUP] }); await drena(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', intervalo: 0, dinamico: 1 }) // o que o /loop disse, não o do relógio
+})
+for (const [nome, resposta] of [
+  ['script que não inicia', 'falha'],
+  ['script que sai com erro', 'rc1'],
+  ['saída que não é JSON', 'lixo'],
+  ['ok false', { ...ABRE('GM-1: x'), ok: false }],
+  ['saída JSON que não é objeto (null)', null],
+  ['saída JSON que não é objeto (número)', 7],
+  ['ativo false (sem onboarding)', { ...ABRE('GM-1: x'), ativo: false }],
+] as [string, any][]) {
+  test(`relogio-grava-armado (${nome}): o relógio que falhou ou parou devolve o sinal aos session_crons e não abre turno`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: QUIETA })
+    await arrancar(m)
+    expect(ultimoSinal(m)).toMatchObject({ estado: 'armado' })
+    m.est.relogioResposta = resposta
+    await minuto(m)
+    await $.classic.Stop({ session_id: 'sess-1', session_crons: [] }); await drena(m)
+    expect(ultimoSinal(m)).toMatchObject({ estado: 'ausente', sessao: 'sess-1' })
+    expect(m.est.submits).toHaveLength(0)
+    m.est.relogioResposta = QUIETA // volta a falar: armado na hora
+    await minuto(m)
+    expect(ultimoSinal(m)).toMatchObject({ estado: 'armado' })
+  })
+}
+test('relogio-grava-armado (sem Stop e sem relógio): sessão sem relógio ativo grava só o que o Stop diz', async ($, on) => {
+  const m = mundo($, on, {})
+  await arrancar(m)
+  expect(m.est.sinaisLoop).toHaveLength(0)
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [SINAL_ARMADO_INTERVALO] }); await drena(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', intervalo: 1, dinamico: 0 })
+  expect(sinalComRelogio({ session_crons: [] }, false)).toMatchObject({ estado: 'ausente' })
+  expect(sinalComRelogio({ session_crons: [] }, undefined)).toMatchObject({ estado: 'ausente' })
+  expect(sinalComRelogio({ session_crons: [] }, true)).toEqual({ estado: 'armado', intervalo: 1, dinamico: 0 })
+})
+
+test('relogio-nunca-derruba (raiz da sessão que falha): a volta que não acha a raiz não roda o script, não lança e desliga o armado; a raiz de volta, o relógio volta a falar', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: ABRE('GM-1: há ação pronta') })
+  await arrancar(m)
+  expect(armados(m)).toHaveLength(1)
+  expect(m.est.submits).toHaveLength(1)
+  m.est.rootFalha = true
+  await minuto(m, 2)
+  expect(RELOGIOS(m)).toHaveLength(1) // nenhuma volta nova: sem raiz não há onde rodar o script
+  expect(m.est.submits).toHaveLength(1)
+  m.est.rootFalha = false
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [] }); await drena(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'ausente' }) // o relógio não falava na última volta
+  await minuto(m)
+  expect(RELOGIOS(m)).toHaveLength(2)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado' })
+})
+test('relogio-nunca-derruba (script que não inicia): a volta que falha não lança, não prende o turno e não mexe no pouso: o pouso acontece como sem relógio', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: 'falha' })
+  await pousar(m)
+  expect(RELOGIOS(m).length).toBeGreaterThanOrEqual(1)
+  expect(m.est.clears).toBe(1)
+  expect(m.est.submits).toHaveLength(1) // a retomada do pouso, como sem relógio
+  expect(m.tipos()).toContain('sessao.pouso')
+})
+test('relogio-nunca-derruba (volta presa): a volta que não termina não segura o fim do turno nem o pouso', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: 'pendente' })
+  await pousar(m)
+  expect(RELOGIOS(m)).toHaveLength(1)
+  expect(m.est.clears).toBe(1)
+})
+for (const abre of [false, true]) {
+  test(`relogio-nunca-derruba (a volta não toca o pouso nem o diário${abre ? ', com turno aberto' : ''}): store do pouso, /clear e eventos gravados ficam como estavam`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: abre ? ABRE('GM-1: há ação pronta') : QUIETA, submitPendente: true })
+    await m.inicio()
+    await m.turno(); await m.clock.settle()
+    const antes = { store: JSON.stringify(m.store.get(CHAVE)), clears: m.est.clears, grav: m.grav.length, evs: m.evs.length }
+    await minuto(m, 3)
+    expect(RELOGIOS(m).length).toBeGreaterThanOrEqual(3)
+    expect({ store: JSON.stringify(m.store.get(CHAVE)), clears: m.est.clears, grav: m.grav.length, evs: m.evs.length }).toEqual(antes)
+  })
+}
 
