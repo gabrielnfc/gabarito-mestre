@@ -49,6 +49,13 @@ test('sessao-sem-id-aparece: a entrada de terminal, sem id, fica na lista e casa
   assert.equal(viva({ name: 'parada' }), false);
 });
 
+test('agentes-leva-status: lerConta devolve `status` (idle, busy, waiting) quando vem texto, em campo à parte de `state`, e omite a chave quando não vem ou não é texto', async () => {
+  const { rodar } = rodarFalso({ '/c1': ok([{ ...SEM_ID, status: 'busy' }, { ...COM_ID, status: 'idle' },{ pid: 33, name: 'a', cwd: '/x', state: 'waiting', status: 'waiting' }, { pid: 44, name: 'b', cwd: '/x', state: 'idle' }, { pid: 55, name: 'c', cwd: '/x', status: 7 }, { pid: 66, name: 'd', cwd: '/x', status: null }]) });
+  const l = await lerConta({ rodar, conta: '/c1', cwd: '/x', env: { CLAUDE_CONFIG_DIR: '/c1' } });
+  assert.deepEqual(l.sessoes.map((s) => [s.pid, s.state, 'status' in s ? s.status : '(sem)']), [[11, 'idle', 'busy'], [22, 'done', 'idle'], [33, 'waiting', 'waiting'], [44, 'idle', '(sem)'], [55, '', '(sem)'], [66, '', '(sem)']]);
+  assert.equal('status' in l.sessoes[3], false, 'sem texto a chave não existe (a forma de hoje não muda)');
+});
+
 test('conta-ilegivel-e-dita: erro, prazo, texto e forma errada dão ok false por conta, nunca lista vazia; lista vazia de verdade é ok true', async () => {
   const { rodar, chamadas } = rodarFalso({
     '/boa': ok([COM_ID]), '/rc1': { rc: 1, stdout: '', stderr: 'erro' }, '/prazo': { rc: -1, stdout: '', stderr: '' },
