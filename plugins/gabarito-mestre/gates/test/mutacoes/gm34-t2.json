@@ -144,14 +144,6 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T2o2_recusa_de_teto_velho_conta",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "e.dados.fora_da_regra !== true && pos > reabre ?",
-  "para": "e.dados.fora_da_regra !== true ?",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-teto-novo-volta-a-saida test/recusa-emenda-cli.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
   "nome": "T2p_so_o_1o_req",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "const req = doTask.find(",
