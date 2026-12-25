@@ -18,7 +18,7 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, symlinkSync, chmodSync, readdirSync, lstatSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, cpSync, symlinkSync, chmodSync, readdirSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir, hostname as osHostname } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -30,8 +30,9 @@ import { lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO
 import {
   montarCartao, inferirPbi, interpretarEntrada, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
   LIMITE_CONTEXTO, cortarCartao, montarContexto, AVISO_SEM_CONFIG_NA_ORIGEM, MOTIVO_SEM_CONFIG_NA_ORIGEM, AVISO_CONFIG_INVALIDA_NA_ORIGEM, avisoSemRemoto,
-  NAO_CONFERIDO_GIT, NAO_CONFERIDO_SEM_FERRAMENTA, NAO_CONFERIDO_FERRAMENTA_FALHOU, linhaDaJanela,
+  NAO_CONFERIDO_GIT, NAO_CONFERIDO_SEM_FERRAMENTA, NAO_CONFERIDO_FERRAMENTA_FALHOU, linhaDaJanela, linhaDoRelogio, RELOGIO_PARADO_MS,
 } from '../scripts/cartao-sessao.mjs';
+import { arquivoDaBatida, gravarBatida } from '../lib/relogio-batida.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, '..', 'scripts', 'cartao-sessao.mjs');
@@ -2157,5 +2158,97 @@ describe('janela de 1M no cartão (GM-34 T3)', () => {
   test('cartao-sem-1m-nao-avisa:modelo sem janela de 1M não recebe a linha, mesmo com as 2 chaves ausentes', () => {
     assert.ok(linhaDaJanela(repoComOrigem(), M1, {}), 'controle: modelo de 1M recebe');
     for (const m of ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-1-20250805']) assert.equal(linhaDaJanela(repoComOrigem(), m, {}), null, m);
+  });
+});
+
+describe('relogio parado no cartão (GM-34 T6, REQ-REL-1)', () => {
+  const MS = Date.parse(AGORA);
+  const MINUTO = 60_000;
+  const HORA_MS = 60 * MINUTO;
+  const PBI = 'PBI-123';
+  const horaLocal = (ms) => {
+    const d = new Date(ms);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  };
+  /** O hook real do cartão (`--hook`) sobre `dir`, com o script dado: o texto que a sessão recebe. */
+  const hookRelogio = (dir, script = SCRIPT) => {
+    const e = { ...process.env, GABARITO_INSTALLED_PLUGINS: '/nao/existe.json', GABARITO_AVISO_UPDATE: '0' };
+    delete e.CLAUDE_PROJECT_DIR;
+    const r = spawnSync(process.execPath, [script, '--hook', '--root', dir, '--plugin-root', pluginFalso(), '--agora', AGORA], { cwd: dir, input: JSON.stringify({ session_id: 's-rel', source: 'startup' }), encoding: 'utf8', env: e, timeout: 15000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  };
+  const doRelogio = (ctx) => ctx.split('\n').filter((l) => /^GABARITO: relógio/.test(l));
+  const comBatida = (atrasoMs, branch = 'feat/PBI-123-x') => {
+    const dir = repoGit({ ...CACHE_123 }, branch);
+    gravarBatida(dir, PBI, MS - atrasoMs);
+    return dir;
+  };
+  const ESCRITA = (dir, texto) => { mkdirSync(dirname(arquivoDaBatida(dir, PBI)), { recursive: true }); writeFileSync(arquivoDaBatida(dir, PBI), texto); };
+
+  test('relogio-parado-no-cartao: batida da entrega com mais de 5 min ⇒ 1 linha com a hora da última volta, e só 1', () => {
+    const ctx = hookRelogio(comBatida(6 * MINUTO));
+    assert.deepEqual(doRelogio(ctx), [`GABARITO: relógio do loop parado desde ${horaLocal(MS - 6 * MINUTO)} (entrega ${PBI})`]);
+    assert.match(ctx, /^Branch: /m, 'o resto do cartão segue');
+  });
+  test('relogio-parado-no-cartao (limite): 5 min exatos ainda não é parado; 1 ms a mais é', () => {
+    assert.equal(RELOGIO_PARADO_MS, 5 * MINUTO);
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(5 * MINUTO))), []);
+    assert.equal(doRelogio(hookRelogio(comBatida(5 * MINUTO + 1))).length, 1);
+  });
+  test('relogio-parado-no-cartao (recente, ausente ou do futuro): batida de 1 min, entrega sem batida e batida adiante da hora do cartão não dão linha', () => {
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(MINUTO))), []);
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(-HORA_MS))), []);
+    assert.deepEqual(doRelogio(hookRelogio(repoGit({ ...CACHE_123 }))), [], 'o relógio nunca correu aqui');
+  });
+  test('relogio-parado-no-cartao (entrega publicada): batida velha de entrega encerrada não dá linha', () => {
+    const dir = comBatida(2 * HORA_MS);
+    assert.equal(doRelogio(hookRelogio(dir)).length, 1, 'controle: a mesma batida, entrega em andamento');
+    append(dirEntrega(dir, PBI), 's-enc', { ts: '2026-09-24T11:00:00.000Z', autor: 'a@b.dev', sessao: 's-enc', agente: 'orquestrador', tipo: 'entrega.encerrada', dados: { entrega: PBI, pr: 5, via: 'head', mergeado_em: '2026-09-24T10:59:00.000Z' } });
+    assert.deepEqual(doRelogio(hookRelogio(dir)), []);
+  });
+  test('relogio-parado-no-cartao (ilegível): batida que não se lê vira "não conferido", nunca parado nem em dia', () => {
+    for (const texto of ['{nao-json', '[]', JSON.stringify({ em: 'ontem' }), JSON.stringify({})]) {
+      const dir = repoGit({ ...CACHE_123 });
+      ESCRITA(dir, texto);
+      assert.deepEqual(doRelogio(hookRelogio(dir)), [`GABARITO: relógio não conferido (a batida da entrega ${PBI} está ilegível)`], texto);
+    }
+  });
+  test('relogio-parado-no-cartao (sem entrega ou sem onboarding): branch fora do padrão e repo sem onboarding não leem a batida', () => {
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(HORA_MS, 'main'))), []);
+    const dir = repo({});
+    git(dir, 'init', '-q');
+    git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'chore: init');
+    git(dir, 'checkout', '-q', '-b', 'feat/PBI-123-x');
+    gravarBatida(dir, PBI, MS - HORA_MS);
+    assert.deepEqual(hookRelogio(dir).split('\n').filter((l) => /relógio/.test(l)), []);
+  });
+  test('relogio-parado-no-cartao (cópia sem a lib): a cópia do cartão sem lib/relogio-batida.mjs sai com o mesmo cartão e sem a linha, mesmo com batida velha', () => {
+    const gates = join(here, '..');
+    const copia = mkdtempSync(join(tmpdir(), 'cartao-sem-lib-'));
+    cpSync(gates, copia, { recursive: true, filter: (src) => !/[\\/](node_modules|test|src)([\\/]|$)/.test(src.slice(gates.length)) && !src.endsWith('relogio-batida.mjs') });
+    assert.equal(existsSync(join(copia, 'lib', 'relogio-batida.mjs')), false, 'preparo: a cópia não tem a lib');
+    assert.ok(existsSync(join(copia, 'scripts', 'cartao-sessao.mjs')));
+    const dir = comBatida(HORA_MS);
+    const original = hookRelogio(dir);
+    const copiado = hookRelogio(dir, join(copia, 'scripts', 'cartao-sessao.mjs'));
+    assert.equal(doRelogio(original).length, 1, 'controle: o original tem a linha');
+    assert.deepEqual(doRelogio(copiado), []);
+    const cartao = (ctx) => ctx.split('\n').filter((l) => /^(GABARITO ·|Modelo:|Branch:|PBI:|Em voo:|Doctor:|Envelhecidos:|Ledger:|Harness:|Plugins:|R21)/.test(l));
+    assert.deepEqual(cartao(copiado), cartao(original));
+  });
+  test('relogio-parado-no-cartao (pura): linhaDoRelogio sem lib, sem entrega ou com lib que lança devolve null; cada estado da lib tem a sua saída', () => {
+    const lib = (r) => ({ lerBatida: () => r });
+    assert.equal(linhaDoRelogio('/r', PBI, MS, null), null);
+    assert.equal(linhaDoRelogio('/r', null, MS, lib({ estado: 'ok', ms: 0 })), null);
+    assert.equal(linhaDoRelogio('/r', 7, MS, lib({ estado: 'ok', ms: 0 })), null);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, { lerBatida: () => { throw new Error('x'); } }), null);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ausente' })), null);
+    assert.match(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ilegivel' })), /não conferido/);
+    assert.match(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ok', ms: MS - 6 * MINUTO })), /parado desde/);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ok', ms: MS - 5 * MINUTO })), null);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ok', ms: Number.NaN })), null);
   });
 });
