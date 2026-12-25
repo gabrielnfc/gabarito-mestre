@@ -1947,3 +1947,115 @@ exec "${real}" "$@"
     });
   });
 });
+
+// ─────────────────────────────────────────────── GM-34 T3 (REQ-TOK-1): a janela de 1M no cartão da sessão
+describe('janela de 1M no cartão (GM-34 T3)', () => {
+  const ORIGIN_HEAD_REF = 'refs/remotes/origin/HEAD';
+  const M1 = 'claude-opus-5-6';
+  /** Repo onboarded com remoto: `contextoNaOrigem` (ou nada) vai para origin/HEAD; `extras` ficam só na árvore local. */
+  function repoComOrigem({ contextoNaOrigem, configNaOrigem, extras = {} } = {}) {
+    const dir = repoGit();
+    const cfg = JSON.parse(CONFIG());
+    if (contextoNaOrigem !== undefined) cfg.contexto = contextoNaOrigem;
+    writeFileSync(join(dir, 'harness.config.json'), configNaOrigem ?? JSON.stringify(cfg));
+    git(dir, 'add', 'harness.config.json');
+    git(dir, 'commit', '-q', '-m', 'chore: config');
+    const base = mkdtempSync(join(tmpdir(), 'janela-remoto-'));
+    const bare = join(base, 'remoto.git');
+    git(base, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(dir, 'remote', 'add', 'origin', bare);
+    git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(dir, 'symbolic-ref', ORIGIN_HEAD_REF, 'refs/remotes/origin/main');
+    if (configNaOrigem !== undefined) writeFileSync(join(dir, 'harness.config.json'), JSON.stringify(cfg));
+    for (const [c, t] of Object.entries(extras)) {
+      mkdirSync(dirname(join(dir, c)), { recursive: true });
+      writeFileSync(join(dir, c), typeof t === 'string' ? t : JSON.stringify(t));
+    }
+    return dir;
+  }
+  const hookJanela = (dir, entrada, env = {}) => {
+    const e = { ...process.env, GABARITO_INSTALLED_PLUGINS: '/nao/existe.json', GABARITO_AVISO_UPDATE: '0' };
+    delete e.CLAUDE_CODE_DISABLE_1M_CONTEXT;
+    Object.assign(e, env);
+    const r = spawnSync(process.execPath, [SCRIPT, '--hook', '--root', dir, '--plugin-root', pluginFalso(), '--agora', AGORA], { cwd: dir, input: JSON.stringify(entrada), encoding: 'utf8', env: e, timeout: 15000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  };
+  const linhaJanela = (ctx) => ctx.split('\n').find((l) => /^GABARITO: janela de 1M/.test(l));
+  const SO_JANELA = { '.claude/settings.json': { autoCompactWindow: 1000000 } };
+
+  test('cartao-falta-chave-avisa: modelo de 1M e falta uma das 2: 1 linha com a que falta e o comando --atualizar; gravada aqui e ausente em origin/HEAD, vale depois do merge', () => {
+    const entrada = { session_id: 'sj1', source: 'startup', model: M1 };
+    // faltam as duas
+    const a = linhaJanela(hookJanela(repoComOrigem(), entrada));
+    assert.ok(a, 'há a linha');
+    assert.match(a, /autoCompactWindow/);
+    assert.match(a, /contexto\.max_tokens/);
+    assert.match(a, /gabarito-instalar --atualizar/);
+    // falta só o max_tokens
+    const b = linhaJanela(hookJanela(repoComOrigem({ extras: SO_JANELA }), entrada));
+    assert.match(b, /contexto\.max_tokens/);
+    assert.doesNotMatch(b, /autoCompactWindow/);
+    assert.match(b, /--atualizar/);
+    // falta só a janela
+    const c = linhaJanela(hookJanela(repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 } }), entrada));
+    assert.match(c, /autoCompactWindow/);
+    assert.doesNotMatch(c, /contexto\.max_tokens/);
+    assert.match(c, /--atualizar/);
+    // [1m] no nome vale, mesmo em Sonnet 4.6
+    assert.ok(linhaJanela(hookJanela(repoComOrigem(), { ...entrada, model: 'claude-sonnet-4-6[1m]' })));
+    // gravada aqui (árvore local), ausente em origin/HEAD: vale depois do merge
+    const dir = repoComOrigem({ extras: SO_JANELA });
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: { max_tokens: 500000 } }));
+    const d = linhaJanela(hookJanela(dir, entrada));
+    assert.match(d, /gravad[oa] aqui/);
+    assert.match(d, /depois do merge/);
+    assert.doesNotMatch(d, /--atualizar/);
+  });
+
+  test('cartao-diz-o-que-segura: janela presa por valor menor no topo ou no modelSettings do projeto: a linha diz o arquivo e a chave, e não manda rodar --atualizar', () => {
+    const entrada = { session_id: 'sj2', source: 'startup', model: M1 };
+    const casos = [
+      [{ '.claude/settings.json': { modelSettings: { [M1]: { autoCompactWindow: 400000 } } } }, '.claude/settings.json', `modelSettings.${M1}.autoCompactWindow`],
+      [{ '.claude/settings.local.json': { autoCompactWindow: 400000 } }, '.claude/settings.local.json', 'autoCompactWindow'],
+      [{ '.claude/settings.json': { autoCompactWindow: 1000000, modelSettings: { [M1]: { autoCompactWindow: 'auto' } } } }, '.claude/settings.json', `modelSettings.${M1}.autoCompactWindow`],
+    ];
+    for (const [extras, arquivo, chave] of casos) {
+      const l = linhaJanela(hookJanela(repoComOrigem({ extras }), entrada));
+      assert.ok(l, JSON.stringify(extras));
+      assert.ok(l.includes(arquivo), l);
+      assert.ok(l.includes(chave), l);
+      assert.doesNotMatch(l, /--atualizar/);
+    }
+    // entrada de OUTRO modelo não segura este
+    const outro = linhaJanela(hookJanela(repoComOrigem({ extras: { '.claude/settings.json': { modelSettings: { 'claude-haiku-4-5': { autoCompactWindow: 100000 } } } } }), entrada));
+    assert.match(outro, /--atualizar/, 'a entrada de outro modelo não segura; falta tudo e o comando vale');
+  });
+
+  test('cartao-cala: as 2 presentes com qualquer valor; modelo sem 1M; CLAUDE_CODE_DISABLE_1M_CONTEXT; modelo ausente; sem onboarding', () => {
+    const entrada = { session_id: 'sj3', source: 'startup', model: M1 };
+    const dois = () => repoComOrigem({ contextoNaOrigem: { max_tokens: 123 }, extras: { '.claude/settings.json': { autoCompactWindow: 400000 } } });
+    assert.equal(linhaJanela(hookJanela(dois(), entrada)), undefined, 'as 2 presentes, com qualquer valor');
+    for (const m of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'claude-sonnet-4-5-20250929', 'claude-opus-4-1-20250805', 'claude-3-5-sonnet-20241022']) {
+      assert.equal(linhaJanela(hookJanela(repoComOrigem(), { ...entrada, model: m })), undefined, `modelo sem 1M: ${m}`);
+    }
+    assert.equal(linhaJanela(hookJanela(repoComOrigem(), entrada, { CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' })), undefined, 'CLAUDE_CODE_DISABLE_1M_CONTEXT');
+    const { model: _sem, ...semModelo } = entrada;
+    assert.equal(linhaJanela(hookJanela(repoComOrigem(), semModelo)), undefined, 'modelo ausente na entrada');
+    assert.equal(linhaJanela(hookJanela(repoComOrigem(), { ...entrada, model: 7 })), undefined, 'modelo que não é texto');
+    assert.equal(linhaJanela(hookJanela(repo(), entrada)), undefined, 'sem onboarding');
+    // o mesmo repo sem as chaves avisa: o silêncio acima vem da regra, não do cenário
+    assert.ok(linhaJanela(hookJanela(repoComOrigem(), entrada)));
+  });
+
+  test('cartao-janela-ilegivel: settings ou origin que não se lê: a linha diz não conferido e o cartão não lança', () => {
+    const entrada = { session_id: 'sj4', source: 'startup', model: M1 };
+    const a = linhaJanela(hookJanela(repoComOrigem({ extras: { '.claude/settings.json': '{ nao é json' } }), entrada));
+    assert.match(a, /não conferid/);
+    assert.ok(a.includes('.claude/settings.json'), a);
+    const b = linhaJanela(hookJanela(repoComOrigem({ configNaOrigem: '{ nao é json' }), entrada));
+    assert.match(b, /não conferid/);
+    assert.doesNotMatch(b, /--atualizar/);
+    assert.doesNotThrow(() => coletar(repoComOrigem(), pluginFalso(), opts({ modelo: { x: 1 } })));
+  });
+});

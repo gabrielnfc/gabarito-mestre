@@ -12,7 +12,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { lerConfigOrigin } from '../lib/config.mjs';
-import { lerContextoDeOrigin, limiteDoContexto } from '../dist/limite-contexto.js';
+import { CONTEXTO_PADRAO, lerContextoDeOrigin, limiteDoContexto } from '../dist/limite-contexto.js';
 import { coletarFatos, itensDaPrevia, gravar, rodarReal } from '../scripts/onboarding.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -265,6 +265,12 @@ describe('janela de 1M', () => {
       assert.equal(existsSync(join(raiz, SETTINGS)), false, `${nome}: não cria o settings do projeto`);
       assert.equal(lerObj(raiz, CONFIG).contexto?.max_tokens, undefined, `${nome}: não grava max_tokens`);
     }
+  });
+
+  test('adocao-explica-o-par-e-o-limite: o padrão do código segue em 200 mil e adocao.md diz o par e que CLAUDE_CODE_AUTO_COMPACT_WINDOW vence o settings', () => {
+    assert.equal(CONTEXTO_PADRAO.max_tokens, 200000);
+    const adocao = readFileSync(join(AQUI, '..', '..', 'reference', 'adocao.md'), 'utf8');
+    for (const t of ['autoCompactWindow: 1000000', 'contexto.max_tokens: 500000', 'só valem juntas', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'vence o settings', 'janela --sim'.replace('janela --sim', 'onboarding.mjs janela')]) assert.ok(adocao.includes(t), `adocao.md diz: ${t}`);
   });
 
   test('settings-do-usuario-intacto: nenhum comando lê nem escreve o settings do usuário', () => {

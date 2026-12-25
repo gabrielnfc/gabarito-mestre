@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { dirConfigClaude } from '../lib/config-claude.mjs';
-import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe } from '../lib/config.mjs';
+import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe, estadoDaJanela, ehModeloDe1M, ARQUIVOS_JANELA } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
@@ -264,6 +264,40 @@ export function textoDeRefsOrigem(raiz) {
   return NAO_CONFERIDO_GIT;
 }
 
+/**
+ * GM-34 T3 (REQ-TOK-1): 1 linha quando o modelo da sessão é de 1 milhão e falta uma das 2 chaves (`autoCompactWindow` no settings do projeto,
+ * `contexto.max_tokens` em origin/HEAD), com a que falta e o comando; se um valor menor do projeto segura a janela, a linha diz o arquivo e a chave,
+ * sem o comando. Cala: as 2 presentes (qualquer valor), modelo sem 1 milhão, modelo ausente ou que não é texto, CLAUDE_CODE_DISABLE_1M_CONTEXT.
+ * Arquivo ou origin que não se lê ⇒ 'não conferida'. Nunca lança; o settings do usuário nunca é lido. → texto ou null.
+ */
+export function linhaDaJanela(raiz, modelo, env = process.env) {
+  try {
+    if (typeof modelo !== 'string' || !ehModeloDe1M(modelo)) return null;
+    const desligada = env?.CLAUDE_CODE_DISABLE_1M_CONTEXT;
+    if (typeof desligada === 'string' && desligada.trim() !== '' && !/^(0|false)$/i.test(desligada.trim())) return null;
+    const e = estadoDaJanela(raiz, { modelo });
+    if (!e.ok) return `GABARITO: janela de 1M não conferida (${e.erros[0].arquivo}: ${e.erros[0].motivo})`;
+    const origem = lerConfigOrigin(raiz);
+    if (origem.invalida === true) return `GABARITO: janela de 1M não conferida (${origem.motivo ?? 'origin/HEAD ilegível'})`;
+    const temMax = (cfg) => cfg !== null && typeof cfg === 'object' && cfg.contexto !== null && typeof cfg.contexto === 'object' && Object.hasOwn(cfg.contexto, 'max_tokens');
+    const maxNaOrigem = temMax(origem.cfg);
+    if (e.janelaGravada && maxNaOrigem) return null;
+    if (e.seguradores.length > 0) {
+      const s = e.seguradores.map((x) => `${x.arquivo} (${x.chave} = ${JSON.stringify(x.valor)})`).join(' e ');
+      return `GABARITO: janela de 1M presa por ${s}: a conversa não chega a 500 mil enquanto esse valor ficar; trocar é com quem é dono do arquivo`;
+    }
+    const maxLocal = temMax(lerJson(join(raiz, 'harness.config.json')));
+    const faltam = [];
+    if (!e.janelaGravada) faltam.push(`autoCompactWindow em ${ARQUIVOS_JANELA.projeto}`);
+    if (!maxNaOrigem && !maxLocal) faltam.push('contexto.max_tokens em harness.config.json');
+    const depoisDoMerge = !maxNaOrigem && maxLocal ? 'contexto.max_tokens gravado aqui só vale depois do merge em origin/HEAD' : null;
+    if (faltam.length === 0) return `GABARITO: janela de 1M: ${depoisDoMerge}`;
+    return `GABARITO: janela de 1M sem ${faltam.join(' e ')}${depoisDoMerge ? `; ${depoisDoMerge}` : ''}; rode gabarito-instalar --atualizar`;
+  } catch (err) {
+    return `GABARITO: janela de 1M não conferida (${String(err?.message ?? err).split('\n')[0]})`;
+  }
+}
+
 export function coletar(cwd, pluginRoot, opts = {}) {
   const agora = opts.agora ? Date.parse(opts.agora) : Date.now();
   const root = resolverRaiz(cwd);
@@ -375,6 +409,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
     ledger: ledger ? { caminho: ledger.caminho, linhaLerPrimeiro: ledger.linhaLerPrimeiro } : null,
     versoes: { instalada, plugin },
     superpowers: estadoSuperpowers(installed),
+    avisoJanela: linhaDaJanela(root, opts.modelo, process.env),
   };
 }
 
@@ -434,6 +469,7 @@ export function montarCartao(ctx) {
   const segPlugin = ctx.aviso ? textoAviso(ctx.aviso) : `plugin ${plugin ?? '?'}`;
   L.push(`Harness: instalado ${instalada ?? '?'} · ${segPlugin}${instalada && plugin && instalada !== plugin ? ' · rode instalar.sh --atualizar' : ''}`);
   L.push(`Plugins: superpowers ${ctx.superpowers}`);
+  if (typeof ctx.avisoJanela === 'string') L.push(ctx.avisoJanela);
 
   // Sem `orquestracao` na config o cartão não fica mudo: diz que está em defaults (mesma frase de capacidade.mjs).
   if (ctx.orquestracaoAusente) L.push('Config: defaults (orquestracao ausente) — gabarito-instalar (trocar orquestracao)');
@@ -456,14 +492,15 @@ const ORIGENS_DE_RETOMADA = new Set(['startup', 'resume', 'clear']);
 export function interpretarEntrada(texto) {
   try {
     const j = JSON.parse(texto);
-    if (!j || typeof j !== 'object' || Array.isArray(j)) return { sessionId: null, origem: 'desconhecida', transcriptPath: null };
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { sessionId: null, origem: 'desconhecida', transcriptPath: null, modelo: null };
     return {
       sessionId: typeof j.session_id === 'string' ? j.session_id : null,
       origem: ORIGENS.has(j.source) ? j.source : 'desconhecida',
       transcriptPath: typeof j.transcript_path === 'string' ? j.transcript_path : null,
+      modelo: typeof j.model === 'string' ? j.model : null,
     };
   } catch {
-    return { sessionId: null, origem: 'desconhecida', transcriptPath: null };
+    return { sessionId: null, origem: 'desconhecida', transcriptPath: null, modelo: null };
   }
 }
 
@@ -475,7 +512,7 @@ export const cortar = (texto, max) => {
 
 const MARCA_OMITIDAS = (n) => `... ${n} linha(s) do cartão omitida(s)`;
 /** Bloqueio ou ação pendente: o corte só chega nestas depois de esgotar as informativas. */
-const PENDENTE = /^Refs:|VENCIDO|\(b\) não|inválido|indisponível|sem onboarding|gabarito-instalar|\brode\b|^Avisos:|LER PRIMEIRO|BLOQUEAD|^Envelhecidos: (?!—)/;
+const PENDENTE = /^Refs:|VENCIDO|\(b\) não|inválido|indisponível|sem onboarding|gabarito-instalar|\brode\b|^GABARITO: janela|^Avisos:|LER PRIMEIRO|BLOQUEAD|^Envelhecidos: (?!—)/;
 
 /**
  * Cabe o cartão em `max` caracteres perdendo LINHAS INTEIRAS, nunca um pedaço de linha. Ordem de sacrifício:
@@ -657,7 +694,7 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
   let ctx;
   let linhas;
   try {
-    ctx = coletar(cwd, pluginRoot, { agora, transcriptPath: entrada.transcriptPath });
+    ctx = coletar(cwd, pluginRoot, { agora, transcriptPath: entrada.transcriptPath, modelo: entrada.modelo });
     if (ctx.configInvalido) falhas.push('harness.config.json inválido — cartão mínimo');
     linhas = montarCartao(ctx);
   } catch (e) {
