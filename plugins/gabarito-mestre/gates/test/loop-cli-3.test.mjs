@@ -1861,6 +1861,21 @@ describe('reentrega (concluir --motivo)', () => {
     assert.equal(estadoT(amb, 'T1').estado, 'no_teto');
   });
 
+  test('sha-diferente-em-concluida-sem-saida: APROVADO avulso com a task em concluida (reaberta depois do iniciar revisor) e HEAD novo recusa sha_diferente sem os 3 comandos: a saída vale só em em_revisao; nada gravado', () => {
+    const amb = ambiente();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt', 'a\n');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor'], ['reabrir', 'T1']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    assert.equal(estadoT(amb, 'T1').estado, 'concluida');
+    amb.commitNaWt('T1', 'src/t1.txt', 'sem revisão\n');
+    const antes = amb.eventos().length;
+    const r = recusa(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0'], 'sha_diferente', /HEAD/);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.doesNotMatch(r.j.mensagem, /Saída, nesta ordem|--motivo gate/, r.j.mensagem);
+    assert.equal(amb.eventos().length, antes, 'nada gravado');
+    assert.equal(estadoT(amb, 'T1').estado, 'concluida');
+  });
+
   // GM-34 T2 (REQ-TET-1, #132 item 2; P3 da Sombra, hash 27880bb5): REPROVADO só com MINOR na rodada 2 em diante cai em `reprovada`, que a cláusula 7 não corrige: o CLI recusa antes de gravar
   describe('reprovado só com MINOR (REQ-TET-1)', () => {
     const doisCiclos = (amb) => {
