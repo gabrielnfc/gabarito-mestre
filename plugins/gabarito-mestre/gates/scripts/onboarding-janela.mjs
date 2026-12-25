@@ -3,49 +3,39 @@
  *
  * São DUAS chaves, e só valem juntas: `autoCompactWindow: 1000000` no topo de `.claude/settings.json` do projeto e `contexto.max_tokens: 500000`
  * em `harness.config.json`. Com 500 mil e sem a janela, o Claude Code compacta perto de 367 mil, antes da limpeza; por isso a ordem é fixa:
- * o settings é gravado primeiro e o `max_tokens` só entra se a janela de 1 milhão vale (nada a segura em `settings.json` nem em
- * `settings.local.json`, topo ou `modelSettings`) e o settings vai para o git. Valor que já existe nunca é trocado.
- * Sem `--sim` só LÊ (`ofertaJanela`). O settings do USUÁRIO nunca é lido nem escrito. A escrita do settings é a mesma de `aplicarDenyGuarda`.
- * Limite declarado: a variável CLAUDE_CODE_AUTO_COMPACT_WINDOW vence o settings; este comando não a lê.
+ * o settings é gravado primeiro e o `max_tokens` só entra se a janela de 1 milhão vale PARA QUEM CLONA e o settings vai para o git.
+ * Quem decide isso é `estadoDaJanela` (lib/config.mjs), a mesma resposta que o cartão da sessão lê; este arquivo só a formata.
+ * Valor que já existe nunca é trocado. Sem `--sim` só LÊ (`ofertaJanela`). O settings do USUÁRIO nunca é lido nem escrito.
+ * A escrita do settings é a mesma de `aplicarDenyGuarda`. Limite declarado: a variável CLAUDE_CODE_AUTO_COMPACT_WINDOW vence o settings; este comando não a lê.
  */
 
-import { join, resolve } from 'node:path';
-import { estadoDaJanela, lerJson, ARQUIVOS_JANELA, JANELA_1M, MAX_TOKENS_1M } from '../lib/config.mjs';
+import { resolve } from 'node:path';
+import { estadoDaJanela, mil, ARQUIVOS_JANELA, JANELA_1M, MAX_TOKENS_1M } from '../lib/config.mjs';
 import { emendarSettingsProjeto, aplicar, ArquivoInvalido, SETTINGS_FILE, CONFIG_FILE } from './onboarding-config.mjs';
 import { Falha } from './onboarding-foco.mjs';
 
-const TIMEOUT_CHECK_IGNORE_MS = 5000;
 /** O que vale sem `max_tokens` gravado (`CONTEXTO_PADRAO`, limite-contexto.ts). */
 const LIMITE_PADRAO = 200_000;
-const mil = (n) => (Number.isInteger(n) && n >= 1000 && n % 1000 === 0 ? `${n / 1000} mil` : String(n));
 
 const PREVIA = `Para a conversa fluir numa janela de 1 milhão de tokens e só ser limpa em 50 % (${mil(MAX_TOKENS_1M)}), o harness grava 2 chaves, que só valem juntas: `
   + `\`autoCompactWindow: ${JANELA_1M}\` em ${SETTINGS_FILE} e \`contexto.max_tokens: ${MAX_TOKENS_1M}\` em ${CONFIG_FILE}. Valor que já existe não é trocado. `
-  + `A segunda só entra se a primeira vale, e os dois arquivos vão no mesmo commit.`;
+  + `A segunda só entra se a primeira vale para quem clona o repositório, e os dois arquivos vão no mesmo commit.`;
 
-const descreve = (s) => `${s.arquivo} (${s.chave} = ${typeof s.valor === 'number' ? `${mil(s.valor)} (${s.valor})` : JSON.stringify(s.valor)})`;
-const motivoDosSeguradores = (segs) => `a janela de 1 milhão não vale: ${segs.map(descreve).join(' e ')} segura${segs.length > 1 ? 'm' : ''} a janela abaixo de 1000000`;
-
-/** Config local: objeto, ou `Falha` se existe e não se lê. */
-function lerConfigLocal(raiz) {
-  const cfg = lerJson(join(raiz, CONFIG_FILE));
-  if (cfg === undefined || (cfg !== null && (typeof cfg !== 'object' || Array.isArray(cfg)))) throw new Falha('config_invalida', `${CONFIG_FILE} ilegível ou não é um objeto JSON; nada foi gravado`);
-  return cfg ?? {};
+/** Recusa antes de qualquer gravação: `harness.config.json` que o comando não sabe emendar. */
+function recusarConfig(e) {
+  if (e.config.recusa !== null) throw new Falha('config_invalida', `${e.config.recusa}; nada foi gravado`);
 }
-const maxTokensDe = (cfg) => (cfg.contexto !== null && typeof cfg.contexto === 'object' && Object.hasOwn(cfg.contexto, 'max_tokens') ? cfg.contexto.max_tokens : undefined);
 
 /** Só lê. → `{ oferecer, texto, arquivos, chaves, seguradores, motivo? }`; nada a gravar ⇒ `oferecer:false`. */
-export function ofertaJanela(raiz) {
+export function ofertaJanela(raiz, { rodar } = {}) {
   const base = resolve(raiz);
-  const cfg = lerConfigLocal(base);
-  const e = estadoDaJanela(base);
-  const max = maxTokensDe(cfg);
+  const e = estadoDaJanela(base, { rodar });
+  recusarConfig(e);
   const partes = [PREVIA];
-  if (!e.ok) partes.push(`Não consegui ler ${e.erros.map((x) => x.arquivo).join(' e ')}: ${e.erros[0].motivo}. A janela pode entrar, mas o max_tokens não.`);
-  else if (e.seguradores.length > 0) partes.push(`Atenção: ${motivoDosSeguradores(e.seguradores)}; por isso o max_tokens não entra e nada disso é trocado.`);
-  if (max !== undefined) partes.push(`${CONFIG_FILE} já tem contexto.max_tokens ${JSON.stringify(max)}: fica como está.`);
+  if (e.bloqueio !== null) partes.push(`Atenção: ${e.bloqueio.motivo}${e.bloqueio.tipo === 'ilegivel' ? '' : '; por isso o max_tokens não entra e nada disso é trocado'}.`);
+  if (e.config.max !== undefined) partes.push(`${CONFIG_FILE} já tem contexto.max_tokens ${JSON.stringify(e.config.max)}: fica como está.`);
   if (e.doProjeto !== undefined) partes.push(`${SETTINGS_FILE} já tem autoCompactWindow ${JSON.stringify(e.doProjeto)}: fica como está.`);
-  const algo = e.doProjeto === undefined || (max === undefined && e.ok && e.seguradores.length === 0);
+  const algo = e.gravaria.settings || e.gravaria.max;
   return {
     oferecer: algo,
     ...(algo ? {} : { motivo: 'nada_a_gravar' }),
@@ -56,13 +46,6 @@ export function ofertaJanela(raiz) {
   };
 }
 
-/** `rc` do `git check-ignore` em `SETTINGS_FILE`: `'ignorado' | 'nao_ignorado' | { erro }`. */
-function ignoradoPeloGit(base, rodar) {
-  const ig = rodar('git', ['-C', base, 'check-ignore', '-q', '--', SETTINGS_FILE], { timeoutMs: TIMEOUT_CHECK_IGNORE_MS });
-  if (!ig || ig.motivo || (ig.rc !== 0 && ig.rc !== 1)) return { erro: ig?.motivo ?? `código ${ig?.rc}` };
-  return ig.rc === 0 ? 'ignorado' : 'nao_ignorado';
-}
-
 /**
  * Só com o ok do dono (CLI `--sim`). `rodar(cmd, args, { timeoutMs })` → `{ rc, stdout, stderr, motivo }` é injetado.
  * → `{ ok, settings: {acao, motivo?}, config: {acao: 'gravado'|'ja_existia'|'nao_gravado', motivo?}, limpaEm, gitAdd, frase }`.
@@ -70,26 +53,23 @@ function ignoradoPeloGit(base, rodar) {
 export function gravarJanela(raiz, { rodar } = {}) {
   if (typeof rodar !== 'function') throw new Falha('sem_executor', 'gravarJanela exige o executor de processos (rodar); nada foi gravado');
   const base = resolve(raiz);
-  const cfg = lerConfigLocal(base);
-  const maxAntes = maxTokensDe(cfg);
+  const antes = estadoDaJanela(base, { rodar });
+  recusarConfig(antes);
+  const maxAntes = antes.config.max;
 
   // 1) o settings primeiro: a chave só entra se falta no arquivo do projeto; valor existente nunca é trocado
   const s = emendarSettingsProjeto(base, (atual) => (atual !== null && Object.hasOwn(atual, 'autoCompactWindow') ? { igual: true } : { alvo: { ...(atual ?? {}), autoCompactWindow: JANELA_1M } }));
   const settings = s.acao === 'recusado' ? { acao: 'recusado', motivo: s.motivo } : { acao: s.acao };
 
-  // 2) o max_tokens só entra com a janela valendo e o settings indo para o git
+  // 2) o max_tokens só entra se, lido de novo depois do settings, nada bloqueia (a mesma resposta que o cartão lê)
   let config;
   if (maxAntes !== undefined) {
     config = { acao: 'ja_existia' };
   } else if (s.acao === 'recusado') {
     config = { acao: 'nao_gravado', motivo: `${SETTINGS_FILE} não foi gravado (${s.motivo}); sem a janela de 1 milhão o max_tokens de ${mil(MAX_TOKENS_1M)} não vale` };
   } else {
-    const e = estadoDaJanela(base);
-    const ig = ignoradoPeloGit(base, rodar);
-    if (!e.ok) config = { acao: 'nao_gravado', motivo: `não consegui ler ${e.erros.map((x) => x.arquivo).join(' e ')} (${e.erros[0].motivo}); sem saber se a janela de 1 milhão vale, o max_tokens não entra` };
-    else if (e.seguradores.length > 0) config = { acao: 'nao_gravado', motivo: motivoDosSeguradores(e.seguradores) };
-    else if (ig === 'ignorado') config = { acao: 'nao_gravado', motivo: `${SETTINGS_FILE} é ignorado pelo git: a janela de 1 milhão não iria para o repositório, e o max_tokens de ${mil(MAX_TOKENS_1M)} ficaria sem ela` };
-    else if (ig !== 'nao_ignorado') config = { acao: 'nao_gravado', motivo: `não consegui conferir se ${SETTINGS_FILE} é ignorado pelo git (${ig.erro}); o max_tokens não entra` };
+    const meio = estadoDaJanela(base, { rodar });
+    if (meio.bloqueio !== null) config = { acao: 'nao_gravado', motivo: meio.bloqueio.motivo };
     else {
       try {
         aplicar(base, 'contexto', { max_tokens: MAX_TOKENS_1M });
@@ -101,29 +81,48 @@ export function gravarJanela(raiz, { rodar } = {}) {
     }
   }
 
-  // 3) o que resulta, lido de volta
-  const depois = estadoDaJanela(base);
+  // 3) o que resulta, lido de volta; nenhuma frase promete um limite que a janela não alcança
+  const depois = estadoDaJanela(base, { rodar });
   const max = maxAntes ?? (config.acao === 'gravado' ? MAX_TOKENS_1M : undefined);
-  let limpaEm = null;
-  if (depois.ok) limpaEm = depois.vale ? Math.min(max ?? LIMITE_PADRAO, JANELA_1M / 2) : (max ?? LIMITE_PADRAO);
+  const maxNum = max === undefined ? LIMITE_PADRAO : (Number.isFinite(max) ? max : null);
   const partes = [];
   if (settings.acao === 'recusado') partes.push(`Não gravei ${SETTINGS_FILE}: ${settings.motivo}.`);
-  else if (settings.acao === 'igual') partes.push(`${SETTINGS_FILE} já tinha a janela; nada mudou ali.`);
+  else if (settings.acao === 'igual') partes.push(`${SETTINGS_FILE} já tinha autoCompactWindow ${JSON.stringify(depois.doProjeto)}; nada mudou ali.`);
   else partes.push(`${SETTINGS_FILE} ${settings.acao === 'criado' ? 'criado' : 'atualizado'} com autoCompactWindow ${JANELA_1M}.`);
   if (config.acao === 'gravado') partes.push(`${CONFIG_FILE} ganhou contexto.max_tokens ${MAX_TOKENS_1M}.`);
   else if (config.acao === 'ja_existia') partes.push(`${CONFIG_FILE} já tinha contexto.max_tokens ${JSON.stringify(maxAntes)}: não mudei.`);
   else partes.push(`Não gravei contexto.max_tokens: ${config.motivo}.`);
-  if (limpaEm !== null) partes.push(`A conversa passa a ser limpa em ${mil(limpaEm)} tokens${depois.vale && max === undefined ? ' (o limite padrão)' : ''}.`);
-  else partes.push('Não sei em quantos tokens a conversa é limpa, porque não consegui ler o settings do projeto.');
-  if (maxAntes !== undefined && !depois.janelaGravada) partes.push('Atenção: o max_tokens está gravado e a janela de 1 milhão não: o Claude Code compacta perto de 367 mil, antes da limpeza.');
+  const motivoJaDito = config.acao === 'nao_gravado';
+  let limpaEm = null;
+  if (!depois.ok) partes.push('Não sei em quantos tokens a conversa é limpa, porque não consegui ler o settings do projeto.');
+  else if (maxNum === null) partes.push(`Não sei em quantos tokens a conversa é limpa: contexto.max_tokens ${JSON.stringify(max)} não é um número.`);
+  else if (depois.seguradores.length > 0) {
+    const valores = depois.seguradores.map((x) => x.valor);
+    const teto = valores.every(Number.isFinite) ? Math.min(...valores) : null;
+    if (!motivoJaDito) partes.push(`Atenção: ${depois.bloqueio.motivo}.`);
+    if (teto !== null && maxNum <= teto) {
+      limpaEm = maxNum;
+      partes.push(`A conversa passa a ser limpa em ${mil(limpaEm)} tokens${max === undefined ? ' (o limite padrão)' : ''}.`);
+    } else partes.push(`A conversa não chega a ser limpa em ${mil(maxNum)} tokens: o Claude Code compacta antes, na janela mais baixa.`);
+  } else if (depois.ignorado !== 'nao_ignorado') {
+    if (!motivoJaDito) partes.push(`Atenção: ${depois.bloqueio.motivo}.`);
+    partes.push(`Quem clona o repositório fica sem a janela de 1 milhão: ${max === undefined ? `a limpeza segue no limite padrão de ${mil(LIMITE_PADRAO)}` : `com contexto.max_tokens ${mil(maxNum)} o Claude Code compacta antes da limpeza`}.`);
+  } else if (!depois.janelaNoProjeto && max !== undefined) {
+    partes.push('Atenção: o max_tokens está gravado e a janela de 1 milhão não: o Claude Code compacta perto de 367 mil, antes da limpeza.');
+  } else {
+    limpaEm = depois.janelaNoProjeto ? Math.min(maxNum, JANELA_1M / 2) : maxNum;
+    partes.push(`A conversa passa a ser limpa em ${mil(limpaEm)} tokens${max === undefined ? ' (o limite padrão)' : ''}.`);
+  }
 
-  const escritos = [];
+  // 4) o git add que a saída entrega precisa funcionar: nunca com o settings ignorado
   const settingsEscrito = settings.acao === 'criado' || settings.acao === 'emendado';
   const configEscrita = config.acao === 'gravado';
-  const parCompleto = depois.vale && (maxAntes !== undefined || configEscrita);
+  const settingsIgnorado = depois.ignorado !== 'nao_ignorado';
+  const parCompleto = depois.vale && !settingsIgnorado && depois.janelaNoProjeto && depois.config.max !== undefined;
+  const escritos = [];
   if (parCompleto && (settingsEscrito || configEscrita)) escritos.push(SETTINGS_FILE, CONFIG_FILE);
   else {
-    if (settingsEscrito && config.motivo === undefined) escritos.push(SETTINGS_FILE);
+    if (settingsEscrito && config.motivo === undefined && !settingsIgnorado) escritos.push(SETTINGS_FILE);
     if (configEscrita) escritos.push(CONFIG_FILE);
   }
   const gitAdd = escritos.length > 0 ? `git add ${escritos.join(' ')}` : null;

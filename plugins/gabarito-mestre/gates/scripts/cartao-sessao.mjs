@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { dirConfigClaude } from '../lib/config-claude.mjs';
-import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe, estadoDaJanela, ehModeloDe1M, ARQUIVOS_JANELA } from '../lib/config.mjs';
+import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe, estadoDaJanela, ehModeloDe1M, ARQUIVOS_JANELA, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
@@ -275,20 +275,26 @@ export function linhaDaJanela(raiz, modelo, env = process.env) {
     if (typeof modelo !== 'string' || !ehModeloDe1M(modelo)) return null;
     const desligada = env?.CLAUDE_CODE_DISABLE_1M_CONTEXT;
     if (typeof desligada === 'string' && desligada.trim() !== '' && !/^(0|false)$/i.test(desligada.trim())) return null;
-    const e = estadoDaJanela(raiz, { modelo });
+    // a mesma resposta que o comando usa (estadoDaJanela): o cartão só formata, e só manda rodar --atualizar quando `gravaria` tem algo
+    const e = estadoDaJanela(raiz);
     if (!e.ok) return `GABARITO: janela de 1M não conferida (${e.erros[0].arquivo}: ${e.erros[0].motivo})`;
     const origem = lerConfigOrigin(raiz);
-    if (origem.invalida === true) return `GABARITO: janela de 1M não conferida (${origem.motivo ?? 'origin/HEAD ilegível'})`;
+    if (origem.invalida === true || origem.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origem.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) {
+      return `GABARITO: janela de 1M não conferida (${origem.motivo ?? 'origin/HEAD ilegível'})`;
+    }
     const temMax = (cfg) => cfg !== null && typeof cfg === 'object' && cfg.contexto !== null && typeof cfg.contexto === 'object' && Object.hasOwn(cfg.contexto, 'max_tokens');
     const maxNaOrigem = temMax(origem.cfg);
-    if (e.janelaGravada && maxNaOrigem) return null;
+    if (e.janelaNoProjeto && maxNaOrigem) return null;
+    if (e.config.recusa !== null) return `GABARITO: janela de 1M não conferida (${e.config.recusa})`;
     if (e.seguradores.length > 0) {
       const s = e.seguradores.map((x) => `${x.arquivo} (${x.chave} = ${JSON.stringify(x.valor)})`).join(' e ');
       return `GABARITO: janela de 1M presa por ${s}: a conversa não chega a 500 mil enquanto esse valor ficar; trocar é com quem é dono do arquivo`;
     }
-    const maxLocal = temMax(lerJson(join(raiz, 'harness.config.json')));
+    if (e.ignorado === 'ignorado') return `GABARITO: janela de 1M não chega a quem clona: ${ARQUIVOS_JANELA.projeto} é ignorado pelo git; tire-o do .gitignore para a janela e o contexto.max_tokens valerem`;
+    if (e.ignorado !== 'nao_ignorado') return `GABARITO: janela de 1M não conferida (não consegui conferir se ${ARQUIVOS_JANELA.projeto} é ignorado pelo git: ${e.ignorado.erro})`;
+    const maxLocal = e.config.max !== undefined;
     const faltam = [];
-    if (!e.janelaGravada) faltam.push(`autoCompactWindow em ${ARQUIVOS_JANELA.projeto}`);
+    if (!e.janelaNoProjeto) faltam.push(`autoCompactWindow em ${ARQUIVOS_JANELA.projeto}`);
     if (!maxNaOrigem && !maxLocal) faltam.push('contexto.max_tokens em harness.config.json');
     const depoisDoMerge = !maxNaOrigem && maxLocal ? 'contexto.max_tokens gravado aqui só vale depois do merge em origin/HEAD' : null;
     if (faltam.length === 0) return `GABARITO: janela de 1M: ${depoisDoMerge}`;
