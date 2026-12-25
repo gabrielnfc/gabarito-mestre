@@ -266,8 +266,8 @@ export function textoDeRefsOrigem(raiz) {
 
 /**
  * GM-34 T3 (REQ-TOK-1): 1 linha quando o modelo da sessão é de 1 milhão e falta uma das 2 chaves (`autoCompactWindow` no settings do projeto,
- * `contexto.max_tokens` em origin/HEAD), com a que falta e o comando; se um valor menor do projeto segura a janela, a linha diz o arquivo e a chave,
- * sem o comando. Cala: as 2 presentes (qualquer valor), modelo sem 1 milhão, modelo ausente ou que não é texto, CLAUDE_CODE_DISABLE_1M_CONTEXT.
+ * `contexto.max_tokens` em origin/HEAD), com a que falta e o comando; se um valor menor do projeto segura a janela, o git ignora um dos arquivos ou a escrita
+ * seria recusada, a linha diz o motivo e o que resulta (`resultado.frase`), sem o comando. Cala: as 2 presentes (qualquer valor), modelo sem 1 milhão, modelo ausente ou que não é texto, CLAUDE_CODE_DISABLE_1M_CONTEXT.
  * Arquivo ou origin que não se lê ⇒ 'não conferida'. Nunca lança; o settings do usuário nunca é lido. → texto ou null.
  */
 export function linhaDaJanela(raiz, modelo, env = process.env) {
@@ -275,29 +275,31 @@ export function linhaDaJanela(raiz, modelo, env = process.env) {
     if (typeof modelo !== 'string' || !ehModeloDe1M(modelo)) return null;
     const desligada = env?.CLAUDE_CODE_DISABLE_1M_CONTEXT;
     if (typeof desligada === 'string' && desligada.trim() !== '' && !/^(0|false)$/i.test(desligada.trim())) return null;
-    // a mesma resposta que o comando usa (estadoDaJanela): o cartão só formata, e só manda rodar --atualizar quando `gravaria` tem algo
-    const e = estadoDaJanela(raiz);
-    if (!e.ok) return `GABARITO: janela de 1M não conferida (${e.erros[0].arquivo}: ${e.erros[0].motivo})`;
     const origem = lerConfigOrigin(raiz);
     if (origem.invalida === true || origem.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origem.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) {
       return `GABARITO: janela de 1M não conferida (${origem.motivo ?? 'origin/HEAD ilegível'})`;
     }
-    const temMax = (cfg) => cfg !== null && typeof cfg === 'object' && cfg.contexto !== null && typeof cfg.contexto === 'object' && Object.hasOwn(cfg.contexto, 'max_tokens');
-    const maxNaOrigem = temMax(origem.cfg);
+    const contexto = origem.cfg?.contexto;
+    const maxNaOrigem = contexto !== null && typeof contexto === 'object' && Object.hasOwn(contexto, 'max_tokens');
+    // a mesma resposta que o comando usa (estadoDaJanela): o cartão só formata, e só manda rodar --atualizar quando nada bloqueia e o ensaio da escrita gravaria algo
+    const e = estadoDaJanela(raiz, { maxEmVigor: maxNaOrigem ? contexto.max_tokens : undefined });
+    if (!e.ok) return `GABARITO: janela de 1M não conferida (${e.erros[0].arquivo}: ${e.erros[0].motivo})`;
     if (e.janelaNoProjeto && maxNaOrigem) return null;
-    if (e.config.recusa !== null) return `GABARITO: janela de 1M não conferida (${e.config.recusa})`;
-    if (e.seguradores.length > 0) {
-      const s = e.seguradores.map((x) => `${x.arquivo} (${x.chave} = ${JSON.stringify(x.valor)})`).join(' e ');
-      return `GABARITO: janela de 1M presa por ${s}: a conversa não chega a 500 mil enquanto esse valor ficar; trocar é com quem é dono do arquivo`;
+    if (e.bloqueio !== null) {
+      const { tipo, motivo } = e.bloqueio;
+      if (tipo === 'ilegivel' || tipo === 'config') return `GABARITO: janela de 1M não conferida (${motivo})`;
+      if (tipo === 'seguradores') {
+        const s = e.seguradores.map((x) => `${x.arquivo} (${x.chave} = ${JSON.stringify(x.valor)})`).join(' e ');
+        return `GABARITO: janela de 1M presa por ${s}. ${e.resultado.frase} Trocar é com quem é dono do arquivo`;
+      }
+      return `GABARITO: janela de 1M ${tipo === 'ignorado' ? 'não chega a quem clona' : 'sem como gravar'}: ${motivo}. ${e.resultado.frase}`;
     }
-    if (e.ignorado === 'ignorado') return `GABARITO: janela de 1M não chega a quem clona: ${ARQUIVOS_JANELA.projeto} é ignorado pelo git; tire-o do .gitignore para a janela e o contexto.max_tokens valerem`;
-    if (e.ignorado !== 'nao_ignorado') return `GABARITO: janela de 1M não conferida (não consegui conferir se ${ARQUIVOS_JANELA.projeto} é ignorado pelo git: ${e.ignorado.erro})`;
     const maxLocal = e.config.max !== undefined;
     const faltam = [];
     if (!e.janelaNoProjeto) faltam.push(`autoCompactWindow em ${ARQUIVOS_JANELA.projeto}`);
     if (!maxNaOrigem && !maxLocal) faltam.push('contexto.max_tokens em harness.config.json');
     const depoisDoMerge = !maxNaOrigem && maxLocal ? 'contexto.max_tokens gravado aqui só vale depois do merge em origin/HEAD' : null;
-    if (faltam.length === 0) return `GABARITO: janela de 1M: ${depoisDoMerge}`;
+    if (!e.gravaria.settings && !e.gravaria.max) return `GABARITO: janela de 1M: ${depoisDoMerge}`;
     return `GABARITO: janela de 1M sem ${faltam.join(' e ')}${depoisDoMerge ? `; ${depoisDoMerge}` : ''}; rode gabarito-instalar --atualizar`;
   } catch (err) {
     return `GABARITO: janela de 1M não conferida (${String(err?.message ?? err).split('\n')[0]})`;

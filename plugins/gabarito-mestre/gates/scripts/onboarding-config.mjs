@@ -24,11 +24,11 @@
  * ainda as envia; o arquivo do usuário que já as tem não é tocado (R2).
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, lstatSync, accessSync, unlinkSync, constants as fsConstants } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { raizDoRepo } from '../lib/git.mjs';
-import { DENY_GUARDA, CHAVES_MORTAS } from '../lib/config.mjs';
+import { DENY_GUARDA, CHAVES_MORTAS, emendarJsonDoProjeto } from '../lib/config.mjs';
 
 export { raizDoRepo }; // API pública: antes definida aqui, agora vem de lib/git
 
@@ -158,21 +158,13 @@ export function aplicarSettings(root, patch, opts = {}) {
 /** A linha que o usuário cola à mão quando recusamos mexer no arquivo dele. */
 export const linhaDenyGuarda = () => `"permissions": { "deny": ${JSON.stringify(DENY_GUARDA)} }`;
 
-const lstatOuNull = (caminho) => {
-  try {
-    return lstatSync(caminho);
-  } catch {
-    return null;
-  }
-};
-
 /**
  * 2ª camada da guarda: une `DENY_GUARDA` ao `permissions.deny` de `.claude/settings.json`.
  * → { acao: 'criado' | 'emendado' | 'igual' | 'recusado', motivo?, novas?: string[], linha?: string }.
  * Nunca lança. Em dúvida recusa e não toca (R2); a escrita é tmp + rename na mesma pasta.
  */
 export function aplicarDenyGuarda(root, { dryRun = false } = {}) {
-  const r = emendarSettingsProjeto(root, (atual) => {
+  const r = emendarJsonDoProjeto(root, SETTINGS_FILE, (atual) => {
     if (atual === null) return { alvo: { permissions: { deny: [...DENY_GUARDA] } }, novas: [...DENY_GUARDA] };
     if (atual.permissions !== undefined && !ehObjeto(atual.permissions)) return { recusa: '`permissions` em settings.json não é um objeto' };
     const deny = atual.permissions?.deny;
@@ -182,68 +174,6 @@ export function aplicarDenyGuarda(root, { dryRun = false } = {}) {
     return { alvo: { ...atual, permissions: { ...(atual.permissions ?? {}), deny: [...(deny ?? []), ...novas] } }, novas };
   }, { dryRun });
   return r.acao === 'recusado' ? { ...r, linha: linhaDenyGuarda() } : r;
-}
-
-/**
- * A escrita de `.claude/settings.json` do PROJETO, num lugar só (GM-34 T3): a guarda (`aplicarDenyGuarda`) e a janela de 1M a usam.
- * `calcular(atual)` recebe o objeto lido (`null` com o arquivo ausente) e devolve `{ alvo, ...extra }` (o objeto novo), `{ igual: true, ...extra }`
- * (nada a mudar) ou `{ recusa: motivo }`. → `{ acao: 'criado' | 'emendado' | 'igual' | 'recusado', motivo?, ...extra, dryRun? }`.
- * Nunca lança. Em dúvida recusa e não toca (R2): symlink, não arquivo, sem escrita, não JSON puro, raiz que não é objeto. Escrita tmp + rename na mesma pasta.
- */
-export function emendarSettingsProjeto(root, calcular, { dryRun = false } = {}) {
-  const dir = join(root, '.claude');
-  const arquivo = join(root, SETTINGS_FILE);
-  const recusa = (motivo) => ({ acao: 'recusado', motivo });
-  const stDir = lstatOuNull(dir);
-  if (stDir && !stDir.isDirectory()) return recusa(stDir.isSymbolicLink() ? '.claude é um symlink' : '.claude não é um diretório');
-  const st = lstatOuNull(arquivo);
-  const tmp = `${arquivo}.tmp-${process.pid}`;
-  let indent = 2;
-  let fim = '\n';
-  let acao = 'criado';
-  let atual = null;
-  if (st) {
-    if (st.isSymbolicLink()) return recusa('settings.json é um symlink');
-    if (!st.isFile()) return recusa('settings.json não é um arquivo comum');
-    try {
-      accessSync(arquivo, fsConstants.W_OK);
-    } catch {
-      return recusa('settings.json sem permissão de escrita');
-    }
-    let texto;
-    try {
-      texto = readFileSync(arquivo, 'utf8');
-      atual = texto.trim() === '' ? {} : JSON.parse(texto);
-    } catch (e) {
-      return recusa(`settings.json não é JSON puro (inválido ou com comentário: ${String(e.message).split('\n')[0]})`);
-    }
-    if (!ehObjeto(atual)) return recusa('a raiz de settings.json não é um objeto');
-    const m = /^([ \t]+)"/m.exec(texto);
-    if (m) indent = m[1];
-    if (texto.length > 0 && !texto.endsWith('\n')) fim = '';
-    acao = 'emendado';
-  }
-  const { alvo, igual, recusa: motivo, ...extra } = calcular(atual);
-  if (motivo !== undefined) return recusa(motivo);
-  if (igual === true) return { acao: 'igual', ...extra };
-  if (dryRun) return { acao, ...extra, dryRun: true };
-  let criouTmp = false;
-  try {
-    if (!stDir) mkdirSync(dir, { recursive: true });
-    writeFileSync(tmp, `${JSON.stringify(alvo, null, indent)}${fim}`, { flag: 'wx', mode: st ? st.mode & 0o777 : 0o644 });
-    criouTmp = true;
-    renameSync(tmp, arquivo);
-  } catch (e) {
-    if (criouTmp) {
-      try {
-        unlinkSync(tmp); // só o .tmp que ESTA chamada criou
-      } catch {
-        /* já foi embora */
-      }
-    }
-    return recusa(`não consegui escrever (${e.code ?? e.message})`);
-  }
-  return { acao, ...extra };
 }
 
 function mainDenyGuarda(root, dryRun) {

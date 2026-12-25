@@ -2090,6 +2090,8 @@ describe('janela de 1M no cartão (GM-34 T3)', () => {
       ['claude-opus-5-6', { opus: { autoCompactWindow: 400000 } }, 'opus'],
       ['claude-opus-5-6-20261101', { 'claude-opus-5-6': { autoCompactWindow: 400000 } }, 'claude-opus-5-6'],
       ['us.anthropic.claude-opus-5-6-v1:0', { 'claude-opus-5-6': { autoCompactWindow: 400000 } }, 'claude-opus-5-6'],
+      ['claude-sonnet-4-6[1m]', { 'claude-sonnet-4-6': { autoCompactWindow: 400000 } }, 'claude-sonnet-4-6'],
+      ['claude-opus-4-6[1m]', { 'claude-opus-4-6': { autoCompactWindow: 'auto' } }, 'claude-opus-4-6'],
     ];
     for (const [sessao, modelSettings, chave] of casos) {
       const l = linhaDaJanela(repoComOrigem({ extras: { '.claude/settings.json': { modelSettings } } }), sessao, {});
@@ -2110,7 +2112,49 @@ describe('janela de 1M no cartão (GM-34 T3)', () => {
     assert.doesNotMatch(c, /--atualizar/);
   });
 
-  test('cartao-sem-1m-nao-avisa: modelo sem janela de 1M não recebe a linha, mesmo com as 2 chaves ausentes', () => {
+  test('cartao-resultado-usa-origin: o que resulta sai do max_tokens de origin/HEAD, não do gravado só aqui', () => {
+    const local400 = { '.claude/settings.local.json': { autoCompactWindow: 400000 } };
+    // origin/HEAD tem 500 mil: compacta antes, por causa do arquivo e da chave
+    const a = linhaDaJanela(repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 }, extras: local400 }), M1, {});
+    assert.match(a, /não chega a ser limpa em 500 mil tokens: .*por causa de \.claude\/settings\.local\.json \(autoCompactWindow/);
+    // só aqui: ainda vale o padrão de 200 mil
+    const dir = repoComOrigem({ extras: local400 });
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: { max_tokens: 500000 } }));
+    assert.match(linhaDaJanela(dir, M1, {}), /passa a ser limpa em 200 mil tokens \(o limite padrão\)/);
+  });
+
+  test('cartao-nao-conferida-com-origin-lida: origin/HEAD se lê, mas o settings local ou o check-ignore não: "não conferida", mesmo com as 2 chaves no projeto', () => {
+    const local = linhaDaJanela(repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 }, extras: { ...SO_JANELA, '.claude/settings.local.json': '{ nao é json' } }), M1, {});
+    assert.match(local ?? 'calou', /janela de 1M não conferida \(\.claude\/settings\.local\.json: /);
+    // índice corrompido: as refs e a config se leem, o check-ignore não
+    const dir = repoComOrigem();
+    writeFileSync(join(dir, '.git', 'index'), 'lixo');
+    assert.equal(lerConfigOrigin(dir).motivo, null, 'premissa: origin/HEAD se lê');
+    const l = linhaDaJanela(dir, M1, {});
+    assert.match(l, /janela de 1M não conferida \(não consegui conferir se .* é ignorado pelo git/);
+    assert.doesNotMatch(l, /--atualizar/);
+  });
+
+  test('cartao-so-manda-o-que-grava:settings ou .claude em symlink e arquivo sem escrita: o cartão diz o motivo do ensaio e não manda rodar --atualizar', () => {
+    const symlink = repoComOrigem({ extras: { 'real.json': {} } });
+    mkdirSync(join(symlink, '.claude'));
+    symlinkSync('../real.json', join(symlink, '.claude', 'settings.json'));
+    const pasta = repoComOrigem({ extras: { 'claude-real/settings.json': {} } });
+    symlinkSync('claude-real', join(pasta, '.claude'));
+    const casos = [[symlink, /settings\.json é um symlink/], [pasta, /\.claude é um symlink/]];
+    if (process.getuid?.() !== 0) {
+      const ro = repoComOrigem({ extras: { '.claude/settings.json': {} } });
+      chmodSync(join(ro, '.claude', 'settings.json'), 0o444);
+      casos.push([ro, /sem permissão de escrita/]);
+    }
+    for (const [dir, motivo] of casos) {
+      const l = linhaDaJanela(dir, M1, {});
+      assert.match(l, motivo);
+      assert.doesNotMatch(l, /--atualizar|não conferid/);
+    }
+  });
+
+  test('cartao-sem-1m-nao-avisa:modelo sem janela de 1M não recebe a linha, mesmo com as 2 chaves ausentes', () => {
     assert.ok(linhaDaJanela(repoComOrigem(), M1, {}), 'controle: modelo de 1M recebe');
     for (const m of ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-1-20250805']) assert.equal(linhaDaJanela(repoComOrigem(), m, {}), null, m);
   });
