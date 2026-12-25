@@ -2,15 +2,15 @@
   {
     "nome": "T30a_marca_nao_cala",
     "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
-    "de": "sessao !== null && !sessaoAuxiliar(evs, sessao)",
-    "para": "sessao !== null",
+    "de": "if (semEntrega && sessao !== null && !auxiliar) {",
+    "para": "if (semEntrega && sessao !== null) {",
     "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-sem-pergunta test/perguntas.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T30b_cala_sem_marca",
     "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
-    "de": "return obj(evs[i].dados).auxiliar === true;",
+    "de": "return marcas.length > 0 && marcas.every((m) => m);",
     "para": "return true;",
     "teste": "node --experimental-strip-types --test --test-name-pattern sem-a-chave-igual test/perguntas.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -18,24 +18,24 @@
   {
     "nome": "T30c_marca_torta_cala",
     "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
-    "de": "return obj(evs[i].dados).auxiliar === true;",
-    "para": "return Boolean(obj(evs[i].dados).auxiliar);",
+    "de": "marcas.push(obj(e.dados).auxiliar === true);",
+    "para": "marcas.push(Boolean(obj(e.dados).auxiliar));",
     "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-torta-nao-cala test/perguntas.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T30d_marca_de_outra_sessao_cala",
     "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
-    "de": "if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao) return",
-    "para": "if (evs[i].tipo === 'sessao.inicio') return",
+    "de": "if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao) return evs[i];",
+    "para": "if (evs[i].tipo === 'sessao.inicio') return evs[i];",
     "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-de-outra-sessao-nao-cala test/perguntas.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T30e_vale_o_primeiro_inicio",
+    "nome": "T30e_vale_o_primeiro_inicio_no_diario",
     "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
-    "de": "for (let i = evs.length - 1; i >= 0; i--) {\n    if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao)",
-    "para": "for (let i = 0; i < evs.length; i++) {\n    if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao)",
+    "de": "for (let i = evs.length - 1; i >= 0; i--) if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao) return evs[i];",
+    "para": "for (let i = 0; i < evs.length; i++) if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao) return evs[i];",
     "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-vale-o-ultimo-inicio-por-ordenar test/perguntas.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -66,17 +66,97 @@
   {
     "nome": "T30i_dist_a_marca_nao_cala_no_painel_e_no_responder",
     "arquivo": "plugins/gabarito-mestre/gates/dist/perguntas.js",
-    "de": "sessao !== null && !sessaoAuxiliar(evs, sessao)",
-    "para": "sessao !== null",
+    "de": "if (semEntrega && sessao !== null && !auxiliar) {",
+    "para": "if (semEntrega && sessao !== null) {",
     "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-atravessa-as-camadas test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T30j_dist_cala_sem_marca",
     "arquivo": "plugins/gabarito-mestre/gates/dist/perguntas.js",
-    "de": "return obj(evs[i].dados).auxiliar === true;",
+    "de": "return marcas.length > 0 && marcas.every((m) => m);",
     "para": "return true;",
     "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-atravessa-as-camadas test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30k_vale_o_primeiro_inicio_entre_diarios",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "if (marcas.length === 0 || ts > melhor) {",
+    "para": "if (marcas.length === 0 || ts < melhor) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-entre-diarios-vale-o-mais-recente test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30l_empate_entre_diarios_cala_com_um_so",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "return marcas.length > 0 && marcas.every((m) => m);",
+    "para": "return marcas.some((m) => m);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-entre-diarios-empate test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30m_ignora_o_contexto",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "typeof c.auxiliar === 'boolean' ? c.auxiliar : marcaEntre([evs], sessao)",
+    "para": "marcaEntre([evs], sessao)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-no-contexto test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30n_contexto_vale_sem_a_sessao_do_contexto",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "(typeof c.sessao === 'string' && c.sessao !== '' && typeof c.auxiliar",
+    "para": "(typeof c.auxiliar",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-no-contexto test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30o_leitor_do_painel_so_olha_o_diario_projetado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "sessaoAuxiliarEm([...ativ.diarios.map((x) => x.eventos), ...(ativ.semId === null ? [] : [ativ.semId]), ...(Array.isArray(eventos) ? [eventos] : [])], sessaoMod)",
+    "para": "sessaoAuxiliarEm(Array.isArray(eventos) ? [eventos] : [], sessaoMod)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-em-qualquer-diario-main-para-feat test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30p_painel_ignora_as_outras_entregas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "sessaoAuxiliarEm([...ativ.diarios.map((x) => x.eventos), ...(ativ.semId",
+    "para": "sessaoAuxiliarEm([...(ativ.semId",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-em-qualquer-diario-feat-8-para-feat-9 test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30q_leitor_do_responder_so_olha_o_diario_projetado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "sessaoAuxiliarEm([...deEntregas, ...lidos.map((l) => l.eventos)], sessao)",
+    "para": "sessaoAuxiliarEm([lidos[0].eventos], sessao)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-em-qualquer-diario-main-para-feat test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30r_responder_ignora_as_outras_entregas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "sessaoAuxiliarEm([...deEntregas, ...lidos.map((l) => l.eventos)], sessao)",
+    "para": "sessaoAuxiliarEm([...lidos.map((l) => l.eventos)], sessao)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-em-qualquer-diario-feat-8-para-feat-9 test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30s_marca_so_no_startup",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "process.env.GABARITO_SESSAO_AUXILIAR === '1' ? { auxiliar: true } : {}",
+    "para": "process.env.GABARITO_SESSAO_AUXILIAR === '1' && entrada.origem === 'startup' ? { auxiliar: true } : {}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-grava-em-toda-origem test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30t_painel_nao_leva_a_marca_ao_contexto",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "...(typeof auxiliar === 'boolean' ? { auxiliar } : {})",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-no-painel-leva-ao-contexto test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
