@@ -373,6 +373,98 @@ describe('recusa da Sombra diz a saída (REQ-TET-1)', () => {
     const j = proxima(amb);
     assert.match(JSON.stringify(j.lote), /\/gabarito-mestre:liberar T2/);
   });
+
+  // GM-34 T2, ciclo 2 r4 (achado de classe): cada filtro de `saidaDaRecusa` tem um caso com a vizinha que só ele separa (outra task com o mesmo evento, outro REQ, outro tipo de evento).
+  describe('filtros da saída: cada um separa a sua vizinha', () => {
+    /** Grava, depois de tudo o que o diário já tem, 1 evento na sessão `loop` com o relógio de agora; `fechar` acerta as pendências de aprendizado que ele abre. */
+    const depois = (amb, tipo, dados) => { escreve(amb, 'loop', tipo, dados, new Date().toISOString()); amb.fechar(); };
+    const vereditoAvulso = (task) => ['review.veredito', { task, veredito: 'REPROVADO', rodada: 3, blocker: 0, major: 1 }];
+
+    test('recusa-filtro-task-da-recusa: a recusa da T3 antes da emenda da T2 não é recusa da T2: a 1ª recusa da T2 depois da emenda traz a saída (e a T3 segue com a dela)', () => {
+      const amb = mundo(['T2', 'T3']);
+      recusar(amb, 'T3');
+      julgar(amb, propor(amb, 'T2', 'REQ-B-1'), 'aprovar');
+      recusar(amb, 'T2', { texto: 'ainda não: 1ª recusa da T2' });
+      const j = proxima(amb);
+      assert.equal(linhasDeSaida(j, 'T2').length, 1, JSON.stringify(j.aviso));
+      assert.equal(linhasDeSaida(j, 'T3').length, 1, JSON.stringify(j.aviso));
+    });
+
+    test('recusa-filtro-task-do-veredito: o veredito de outra task depois da emenda da T2 não abre teto novo para a T2: a 2ª recusa vai ao dono, sem saída', () => {
+      const amb = mundo(['T2', 'T3']);
+      recusar(amb, 'T2');
+      assert.equal(linhasDeSaida(proxima(amb), 'T2').length, 1, 'controle: a 1ª recusa traz a saída');
+      julgar(amb, propor(amb, 'T2', 'REQ-B-1'), 'aprovar');
+      depois(amb, ...vereditoAvulso('T3'));
+      recusar(amb, 'T2', { texto: 'ainda não: depois do veredito da T3' });
+      const j = proxima(amb);
+      assert.equal(linhasDeSaida(j, 'T2').length, 0, JSON.stringify(j.aviso));
+    });
+
+    test('recusa-filtro-tipo-do-veredito: veredito avulso da própria T2 (no teto) depois da emenda abre teto novo: a recusa seguinte traz a saída', () => {
+      const amb = mundo(['T2']);
+      recusar(amb, 'T2');
+      julgar(amb, propor(amb, 'T2', 'REQ-B-1'), 'aprovar');
+      depois(amb, ...vereditoAvulso('T2'));
+      recusar(amb, 'T2', { texto: 'ainda não: depois do veredito da T2' });
+      const j = proxima(amb);
+      assert.equal(linhasDeSaida(j, 'T2').length, 1, JSON.stringify(j.aviso));
+    });
+
+    test('recusa-filtro-tipo-da-reabertura: reabertura (retomada) da própria T2 no teto, depois da emenda, abre teto novo: a recusa seguinte traz a saída', () => {
+      const amb = mundo(['T2']);
+      recusar(amb, 'T2');
+      julgar(amb, propor(amb, 'T2', 'REQ-B-1'), 'aprovar');
+      depois(amb, 'task.reaberta', { task: 'T2', origem: 'retomada' });
+      recusar(amb, 'T2', { texto: 'ainda não: depois da reabertura da T2' });
+      const j = proxima(amb);
+      assert.equal(linhasDeSaida(j, 'T2').length, 1, JSON.stringify(j.aviso));
+    });
+
+    test('recusa-filtro-tipo-da-recusa: evento que não é decisao.sombra, com a task e libera false, antes da emenda, não é recusa: a 1ª recusa depois da emenda traz a saída', () => {
+      const amb = mundo(['T2']);
+      depois(amb, 'desvio', { task: 'T2', req: 'REQ-B-1', evidencia: 'e', arquivos: [], causa: 'tecnica', libera: false });
+      julgar(amb, propor(amb, 'T2', 'REQ-B-1'), 'aprovar');
+      recusar(amb, 'T2', { texto: 'ainda não: depois da emenda' });
+      const j = proxima(amb);
+      assert.equal(linhasDeSaida(j, 'T2').length, 1, JSON.stringify(j.aviso));
+    });
+
+    test('recusa-filtro-proposta-aberta-so-da-ancora: proposta aberta de outra task em outro REQ não tira a saída da T2; a de outra task no REQ da T2 tira', () => {
+      const outroReq = mundo(['T2', 'T4']);
+      recusar(outroReq, 'T2');
+      propor(outroReq, 'T4', 'REQ-E-1');
+      assert.equal(linhasDeSaida(proxima(outroReq), 'T2').length, 1, 'outro REQ: a saída fica');
+      const mesmoReq = mundo(['T2', 'T5']);
+      recusar(mesmoReq, 'T2');
+      propor(mesmoReq, 'T5', 'REQ-B-1');
+      const j = proxima(mesmoReq);
+      assert.equal(linhasDeSaida(j, 'T2').length, 0, `mesmo REQ: a emenda já vem: ${JSON.stringify(j.aviso)}`);
+    });
+
+    test('recusa-filtro-emenda-aprovada-so-da-ancora: emenda aprovada depois da recusa em outro REQ não conta (a saída fica); no REQ da T2, de outra task, conta (a 2ª recusa vai ao dono)', () => {
+      const outroReq = mundo(['T2', 'T4']);
+      recusar(outroReq, 'T2');
+      julgar(outroReq, propor(outroReq, 'T4', 'REQ-E-1'), 'aprovar');
+      assert.equal(linhasDeSaida(proxima(outroReq), 'T2').length, 1, 'outro REQ: a saída fica');
+      const mesmoReq = mundo(['T2', 'T5']);
+      recusar(mesmoReq, 'T2');
+      julgar(mesmoReq, propor(mesmoReq, 'T5', 'REQ-B-1'), 'aprovar');
+      recusar(mesmoReq, 'T2', { texto: 'ainda não: depois da emenda do REQ' });
+      const j = proxima(mesmoReq);
+      assert.equal(linhasDeSaida(j, 'T2').length, 0, `mesmo REQ: ${JSON.stringify(j.aviso)}`);
+    });
+
+    test('recusa-aviso-so-das-tasks-com-saida: com a T2 recusada e a T1 no teto sem recusa, o aviso traz 1 linha de task (a da T2), nunca "T1: null"', () => {
+      const amb = mundo(['T1', 'T2']);
+      recusar(amb, 'T2');
+      const j = proxima(amb);
+      const porTask = (j.aviso ?? []).filter((l) => /^T\d+: /.test(l));
+      assert.equal(porTask.length, 1, JSON.stringify(j.aviso));
+      assert.match(porTask[0], /^T2: .*emenda propor/);
+      assert.doesNotMatch(JSON.stringify(j.aviso), /null/);
+    });
+  });
 });
 
 describe('os textos dizem a mesma saída (REQ-TET-1)', () => {
