@@ -359,6 +359,36 @@
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm33.test.mjs test/fumaca-gm32.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json"
+    },
+    {
+      "id": "T50",
+      "titulo": "Sombra: registrar pelo arquivo inteiro",
+      "deps": [
+        "T24",
+        "T32"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "CHANGELOG.md",
+        "docs/backlog.md",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mod-relatorio-script.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t50.json"
+      ],
+      "reqs": [
+        "REQ-CTX-1"
+      ],
+      "descricao": "Com o mod e loop ativo, o retorno da Sombra chega ao principal como 'Recibo montado', com o JSON cortado, e o `registrar` o recusa. O texto inteiro já está em relatorios/<id do agente>.md. A skill passa a mandar ler esse arquivo e montar dele o resposta.json; o CHANGELOG [2.8.2] declara o limite. O mod não muda. Entra o caso que falta na ponte do relatório (MINOR 2 da review final); os MINOR 3, 4 e 5 vão ao backlog.",
+      "aceite": [
+        "Teste `sombra-pelo-recibo-registra` (skills-shell.test.mjs), pelo `agent.report` real do mod e pela ponte real: um JSON da Sombra com mais de 1.200 caracteres chega ao principal como 'Recibo montado', com o caminho do arquivo; o arquivo tem o texto igual ao original.",
+        "No mesmo teste, com uma consulta aberta por `sombra.mjs perguntar`: o texto que o principal recebeu é recusado com `resposta_invalida`; o JSON lido do arquivo é aceito (rc 0) e a decisão entra no diário.",
+        "O mesmo teste confere que a skill manda ler o arquivo de `texto inteiro do retorno:` antes do `registrar`, e que o CHANGELOG [2.8.2] declara o limite.",
+        "mod-relatorio-script.test.mjs: pasta `<x>/entregas/GM-X`, sem `.harness`, dá `{ok: false}` e não cria `relatorios`.",
+        "docs/backlog.md ganha 1 linha para cada um dos MINOR 3, 4 e 5 da review final, com origem, dono e gatilho.",
+        "mod/gabarito.mjs e a spec sem diff. As mutações de gm33-t24.json e gm33-t32.json seguem casando com os arquivos."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && node --test test/mod-relatorio-script.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t50.json"
     }
   ]
 }
