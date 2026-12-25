@@ -1,17 +1,18 @@
 /**
  * GM-34 T5 (REQ-REL-1): `situacaoDoStop`, a ação que o Stop considera e se ela está calada, extraída do `decidir` sem efeito colateral.
  * A função é chamada de verdade (módulo importado, `dist/` real, diário e arquivos em pasta temporária); o Stop inteiro segue provado por stop-loop.test.mjs e stop-fila.test.mjs.
- * Mutações: gates/test/mutacoes/gm34-t5.json (T5a a T5f).
+ * Mutações: gates/test/mutacoes/gm34-t5.json (T5a a T5h da entrega; T5i a T5zzb da correção r2: 1 por ramo de `situacaoDoStop` que devolve `calada`, tabela no relatório da rodada).
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 import { validarPlano } from '../dist/plano.js';
 import * as diario from '../dist/diario.js';
 import { situacaoDoStop } from '../scripts/stop-loop.mjs';
-import { CONFIG_PADRAO, ambiente, escreve, gravarBase, gravarContexto, planoDe } from './_loop-cli-helpers.mjs';
+import { CONFIG_PADRAO, ambiente, escreve, gravarBase, gravarContexto, novoTmp, planoDe } from './_loop-cli-helpers.mjs';
 
 for (const k of Object.keys(process.env)) if (k.startsWith('GABARITO_') || k === 'CLAUDE_PROJECT_DIR') delete process.env[k];
 process.env.CLAUDE_CODE_SESSION_ID = 'S1';
@@ -370,4 +371,202 @@ test('situacao-aprender-lancar-nao-derruba: com pendência aberta, o que lança 
   assert.equal(s.acao, null);
   assert.equal(s.aprender.length, 1);
   await assert.rejects(chama(cena([['loop.parar', { motivo: 'sem_progresso', stops: 3 }]])), TypeError, 'sem pendência a conta é a de sempre: lança');
+});
+
+// ───────────────────────────────────────────────────────────────────────────────── r2: a base alta no limite, e a classe de todo ramo que devolve `calada`
+
+const BA_LIMITE = { base: 170000, limite: 150000, janela: 200000 };
+const APROVA = (t = 'T1') => ['review.veredito', { task: t, veredito: 'APROVADO', rodada: 1, blocker: 0, major: 0 }];
+const INTEGRADA_T1 = () => [...IMPL(), APROVA(), ['task.integrada', { task: 'T1', sha: 'a'.repeat(40) }]];
+const PARAR_SEM_PROGRESSO = () => ['loop.parar', { motivo: 'sem_progresso', stops: 3 }];
+/** T1 integrada, a base alta repetida em 2 conversas (170 mil, com o limite em 150 mil) e T2 e T3 livres: o núcleo manda `despachar` só de implementador, e o contexto o troca por `parar contexto_base_alto`. */
+function baseAltaNoLimite(extra = []) {
+  const amb = cena([...INTEGRADA_T1(), ['S0', 'contexto.base_alta', BA_LIMITE], ['S1', 'contexto.base_alta', BA_LIMITE], ...extra], { plano: TRES, ...SLOTS_4 });
+  gravarContexto(amb, 'S1', { percent: 85, tokens: 170000, janela: 200000 });
+  gravarBase(amb, 'S1', 170000);
+  return amb;
+}
+
+test('situacao-calada-base-alta-no-limite: a base alta que JÁ está no limite (`parar contexto_base_alto`) sai calada, sem e com a espera da entrega, e o Stop diz o mesmo aviso de base alta; o vizinho `parar` do núcleo (CI vermelho) segue cobrado', async () => {
+  for (const [nome, extra] of [['sem espera', []], ['sob a espera vigente da entrega', [espera(emHoras(1))]]]) {
+    const s = await situacao(baseAltaNoLimite(extra));
+    assert.equal(s.fim, true, nome);
+    assert.deepEqual([s.acao?.tipo, s.acao?.motivo, s.calada], ['parar', 'contexto_base_alto', true], `${nome}: ${JSON.stringify(s.acao)}`);
+    assert.match(JSON.stringify(s.saida), /parado por base alta/, nome);
+  }
+  // a base abaixo do limite continua calada (o caso de situacao-calada-base-alta), e o `parar` do núcleo, em diário com base alta repetida, não cala
+  IGUAL(await situacao(baseAltaNoLimite(CI_VERMELHO())), 'parar', false);
+  assert.notEqual((await situacao(baseAltaNoLimite(CI_VERMELHO()))).acao.motivo, 'contexto_base_alto');
+});
+
+test('situacao-calada-base-alta-no-limite-depois-do-loop-parar: depois do `loop.parar` a base alta no limite segue calada, e o item novo da fila volta a falar (`resolver`, não calado)', async () => {
+  const s = await situacao(baseAltaNoLimite([PARAR_SEM_PROGRESSO()]));
+  assert.deepEqual([s.acao?.tipo, s.acao?.motivo, s.calada], ['parar', 'contexto_base_alto', true], JSON.stringify(s.acao));
+  const comItem = await situacao(baseAltaNoLimite([PARAR_SEM_PROGRESSO(), TECNICA('T3')]));
+  IGUAL(comItem, 'resolver', false);
+  // sob a espera da entrega o `resolver` do item novo sai calado como qualquer outro (a base alta não é cobrança do núcleo, então nada o cobra por ela)
+  IGUAL(await situacao(baseAltaNoLimite([PARAR_SEM_PROGRESSO(), TECNICA('T3'), espera(emHoras(1))])), 'resolver', true);
+});
+
+test('situacao-calada-parar-trocado-por-item: depois do `loop.parar`, o item novo da fila que troca a `parar` do núcleo ou o `aprender` por `resolver` leva a cobrança junto, também sob a espera da entrega; a ação que não era cobrada segue calada', async () => {
+  const sob = (...evs) => cena([...evs, TECNICA('T3')], { plano: TRES, ...SLOTS_4 });
+  // aprender: pendência do `loop.parar {smoke}` aberta
+  const aprender = await situacao(sob(['loop.parar', { motivo: 'smoke' }], espera(emHoras(1))));
+  IGUAL(aprender, 'resolver', false);
+  assert.ok(Array.isArray(aprender.aprender) && aprender.aprender.length > 0, 'o aprendizado segue pendente');
+  // parar do núcleo: 2 CI vermelhos e depois o `loop.parar`
+  const parar = await situacao(sob(...CI_VERMELHO(), PARAR_SEM_PROGRESSO(), espera(emHoras(1))));
+  IGUAL(parar, 'resolver', false);
+  // controle: a ação de antes era `despachar` (não cobrada): com a espera da entrega o `resolver` sai calado, como sempre
+  const despachar = await situacao(sob(PARAR_SEM_PROGRESSO(), espera(emHoras(1))));
+  IGUAL(despachar, 'resolver', true);
+  // e sem a espera, o `resolver` do núcleo despachável continua cobrado
+  IGUAL(await situacao(sob(PARAR_SEM_PROGRESSO())), 'resolver', false);
+});
+
+test('situacao-calada-loop-parar-sem-item-novo: o `loop.parar` já dito, sem item novo, cala o `despachar` e `integrar` mas nunca a `parar` do núcleo nem o `aprender`', async () => {
+  IGUAL(await situacao(cena([PARAR_SEM_PROGRESSO()])), 'despachar', true);
+  IGUAL(await situacao(cena([...IMPL(), APROVA(), PARAR_SEM_PROGRESSO()])), 'integrar', true);
+  IGUAL(await situacao(cena([...CI_VERMELHO(), PARAR_SEM_PROGRESSO()])), 'parar', false);
+  IGUAL(await situacao(cena([['loop.parar', { motivo: 'smoke' }]])), 'aprender', false);
+});
+
+// ───────────────────────────────────────────────────────────────────────────────── r2: a cópia dos gates com a falha que o diário válido nunca produz
+
+const GATES = fileURLToPath(new URL('..', import.meta.url));
+/** Os gates (e o mod, de onde o Stop lê o sinal do loop) em pasta temporária, sem os `omitir` e com os trechos `trocas` [arquivo, de, para] trocados (cada `de` aparece 1 vez). Devolve o `stop-loop.mjs` da cópia. */
+function copiaDosGates({ omitir = [], trocas = [] } = {}) {
+  const raiz = novoTmp('t5-copia-');
+  for (const sub of ['scripts', 'dist', 'lib']) cpSync(join(GATES, sub), join(raiz, 'gates', sub), { recursive: true, filter: (f) => !omitir.includes(f.slice(GATES.length)) });
+  cpSync(join(GATES, 'package.json'), join(raiz, 'gates', 'package.json'));
+  cpSync(join(GATES, '..', 'mod'), join(raiz, 'mod'), { recursive: true, filter: (f) => !/[/\\](test|node_modules)$/.test(f) });
+  for (const [arq, de, para] of trocas) {
+    const f = join(raiz, 'gates', arq);
+    const texto = readFileSync(f, 'utf8');
+    assert.equal(texto.split(de).length - 1, 1, `${arq}: o trecho a trocar aparece 1 vez: ${de}`);
+    writeFileSync(f, texto.replace(de, () => para));
+  }
+  return join(raiz, 'gates', 'scripts', 'stop-loop.mjs');
+}
+const situacaoDa = async (script, amb, ctx = {}) => (await import(pathToFileURL(script).href)).situacaoDoStop(entradaDe(amb), ctx, {});
+/** O sinal do loop armado desta sessão, como o mod o grava (`.harness/contexto/loop-dinamico.<sessao>.json`). */
+function armar(amb, sessao = 'S1') {
+  mkdirSync(join(amb.dir, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(join(amb.dir, '.harness', 'contexto', `loop-dinamico.${sessao}.json`), JSON.stringify({ estado: 'armado', intervalo: 0, dinamico: 1, sessao, em: new Date().toISOString() }));
+}
+// trocas que deixam o export de pé e tiram a função: `de` é o começo da declaração, `para` a troca seguida da declaração original com o nome dado
+const sem = (arq, nome, valor) => [arq, `export function ${nome}(`, `export const ${nome} = ${valor};\nfunction ${nome}Real(`];
+const lanca = (arq, nome, msg) => [arq, `export function ${nome}(`, `export function ${nome}() { throw new Error('${msg}'); }\nfunction ${nome}Real(`];
+
+// ───────────────────────────────────────────────────────────────────────────────── todo ramo de falha devolve calada=true e nenhuma ação (o Stop só avisa a causa)
+
+test('situacao-calada-falhas: cada falha de leitura ou de import que impede a conta devolve a saída de aviso, sem ação e calada; o Stop diz a causa e não decide', async () => {
+  const torta = () => { const amb = cena(); writeFileSync(join(amb.entregas, 'events.zz.jsonl'), '{torta\n'); return [undefined, amb]; };
+  const semDeps = { entrega: 'GM-10', tasks: [{ id: 'T1', arquivos: ['src/t1.txt'] }] }; // `proximaAcao` lança sem `deps`
+  const linhas = [
+    ['dist/loop.js ausente', () => [copiaDosGates({ omitir: ['dist/loop.js'] }), cena()], /dist\/loop\.js ausente/],
+    ['dist/diario.js ausente', () => [copiaDosGates({ omitir: ['dist/diario.js'] }), cena()], /dist\/diario\.js ausente/],
+    ['dist/stop.js ausente', () => [copiaDosGates({ omitir: ['dist/stop.js'] }), cena()], /dist\/stop\.js ausente/],
+    ['TIPOS_DE_PROGRESSO vazio', () => [copiaDosGates({ trocas: [['dist/loop.js', 'export const TIPOS_DE_PROGRESSO', 'export const TIPOS_DE_PROGRESSO = [];\nconst TIPOS_DE_PROGRESSO_REAL']] }), cena()], /sem TIPOS_DE_PROGRESSO/],
+    ['diário ilegível', torta, /diário da entrega GM-10 ilegível/],
+    ['dist/pouso-pendente.js ausente', () => [copiaDosGates({ omitir: ['dist/pouso-pendente.js'] }), cena()], /dist\/pouso-pendente\.js ausente/],
+    ['scripts/loop.mjs ausente', () => [copiaDosGates({ omitir: ['scripts/loop.mjs'] }), cena()], /scripts\/loop\.mjs ausente ou inválido/],
+    ['a dona das tasks lança', () => [copiaDosGates({ trocas: [lanca('scripts/loop-dono.mjs', 'situacoesDasDonas', 'injetado')] }), cena()], /dona das tasks em voo não pôde ser lida/],
+    ['soAlheia não é função', () => [copiaDosGates({ trocas: [sem('dist/loop.js', 'soAlheia', '1')] }), cena()], /sem soAlheia/],
+    ['esperasVigentes não é função', () => [copiaDosGates({ trocas: [sem('dist/loop.js', 'esperasVigentes', '1')] }), cena()], /sem esperasVigentes/],
+    ['a fila lança', () => [copiaDosGates({ trocas: [['scripts/loop.mjs', 'export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {', "export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {\n  throw new Error('injetado');"]] }), cena()], /a fila do orquestrador falhou/],
+    ['pendenciasAprendizado lança só no Stop', () => [copiaDosGates({ trocas: [['dist/pendencias.js', 'export function pendenciasAprendizado(', "export function pendenciasAprendizado(...a) { if (new Error().stack.split('\\n')[2].includes('stop-loop.mjs')) throw new Error('injetado'); return pendenciasAprendizadoReal(...a); }\nfunction pendenciasAprendizadoReal("]] }), cena()], /pendenciasAprendizado falhou/],
+    ['a conta no limite lança', () => {
+      const amb = cena([['S1', 'conversa.decidida', { nada: true }]]);
+      gravarContexto(amb, 'S1', { tokens: 250_000, janela: MILHAO, percent: 25 });
+      return [copiaDosGates({ trocas: [['scripts/loop.mjs', 'export function acaoDoContexto(acao, ctx, semTeto = () => acao) {', "export function acaoDoContexto(acao, ctx, semTeto = () => acao) {\n  throw new Error('injetado');"]] }), amb];
+    }, /a conta no limite de contexto falhou/],
+    ['proximaAcao lança', () => [undefined, cena()], /proximaAcao falhou/, semDeps],
+  ];
+  for (const [nome, monta, re, plano] of linhas) {
+    const [script, amb] = monta();
+    const s = plano === undefined ? await (script === undefined ? situacao(amb) : situacaoDa(script, amb)) : await situacaoDoStop({ raiz: amb.dir, entrega: 'GM-10', dir: amb.entregas, plano, sessaoAtual: 'S1' }, {}, {});
+    assert.equal(s.fim, true, `${nome}: o Stop só avisa`);
+    assert.equal(s.calada, true, `${nome}: calada (${JSON.stringify(s.saida)})`);
+    assert.equal(s.acao ?? null, null, `${nome}: sem ação`);
+    assert.match(JSON.stringify(s.saida), re, nome);
+  }
+});
+
+test('situacao-calada-sem-saida: a ação que o Stop não sabe dizer (`resolver` sem itens) sai calada, sem `block` nem aviso', async () => {
+  const script = copiaDosGates({ trocas: [['dist/fila.js', 'export function comFila(', 'export function comFila() { return { tipo: \'resolver\', itens: [], junto: null }; }\nfunction comFilaReal(']] });
+  const s = await situacaoDa(script, cena());
+  assert.equal(s.acao.tipo, 'resolver');
+  assert.equal(s.saida, null);
+  assert.equal(s.fim, true);
+  assert.equal(s.calada, true);
+});
+
+// ───────────────────────────────────────────────────────────────────────────────── o `loop.parar` seguido de pouso, espera ou item já tratado
+
+test('situacao-calada-loop-parar-pousar-ou-esperar: depois do `loop.parar` o item novo não troca o `pousar` do teto nem a espera do pouso adiado: a saída segue calada; sem teto, o mesmo item volta a falar', async () => {
+  const noTeto = cena([['S1', 'conversa.decidida', { nada: true }], PARAR_SEM_PROGRESSO(), TECNICA('T3')], { plano: TRES, ...SLOTS_4 });
+  gravarContexto(noTeto, 'S1', { tokens: 250_000, janela: MILHAO, percent: 25 });
+  IGUAL(await situacao(noTeto), 'pousar', true);
+  const adiada = adiado();
+  adiada.semear([PARAR_SEM_PROGRESSO(), TECNICA('T3')]);
+  gravarContexto(adiada, 'S1', { percent: 55 });
+  const e = await situacao(adiada);
+  assert.deepEqual([e.acao.tipo, e.acao.motivo, e.calada], ['esperar', 'pouso_adiado', true], JSON.stringify(e.acao));
+  const abaixo = cena([['S1', 'conversa.decidida', { nada: true }], PARAR_SEM_PROGRESSO(), TECNICA('T3')], { plano: TRES, ...SLOTS_4 });
+  gravarContexto(abaixo, 'S1', { tokens: 100_000, janela: MILHAO, percent: 10 });
+  IGUAL(await situacao(abaixo), 'resolver', false);
+});
+
+test('situacao-calada-loop-parar-item-ja-tratado: o item aberto depois do `loop.parar` que já está sendo tratado (aguardando a Sombra) não fala: a ação de antes segue calada, e a `parar` do núcleo segue cobrada', async () => {
+  const aguardando = { trocas: [['scripts/loop.mjs', 'export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {', 'export function filaDaRaiz(a) { const f = filaDaRaizReal(a); return { ...f, itens: f.itens.map((i) => ({ ...i, aguardando: true })) }; }\nfunction filaDaRaizReal({ c, plano, eventos, cfgLote, vivos }) {']] };
+  const script = copiaDosGates(aguardando);
+  IGUAL(await situacaoDa(script, cena([PARAR_SEM_PROGRESSO(), TECNICA('T3')], { plano: TRES, ...SLOTS_4 })), 'despachar', true);
+  IGUAL(await situacaoDa(script, cena([...CI_VERMELHO(), PARAR_SEM_PROGRESSO(), TECNICA('T3')], { plano: TRES, ...SLOTS_4 })), 'parar', false);
+  // o controle: sem o tratamento o mesmo item fala (`resolver`, cobrado)
+  IGUAL(await situacao(cena([PARAR_SEM_PROGRESSO(), TECNICA('T3')], { plano: TRES, ...SLOTS_4 })), 'resolver', false);
+});
+
+// ───────────────────────────────────────────────────────────────────────────────── `resolver` no teto ou com o pouso pendente: o Stop só avisa
+
+test('situacao-calada-resolver-sem-despacho: a pergunta técnica aberta com o pouso pendente sai calada (o Stop só avisa que o pouso vem antes); no teto, com a task em voo de agente morto, o `resolver` é cobrado (o pouso não vem); sem eles, a mesma pergunta é cobrada', async () => {
+  const cenaT = (extra = []) => cena([...extra, TECNICA('T3')], { plano: TRES, ...SLOTS_4 });
+  // no teto o núcleo diz `pousar` (e o pouso vence a fila): o `resolver` só chega aqui com a task em voo de agente morto (`retomar` + o item em `junto`), e o Stop o cobra (dist/stop.js, GM-31 T9 r1)
+  const teto = cenaT([['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_MORTA }]]);
+  gravarContexto(teto, 'S1', { percent: 55 });
+  IGUAL(await situacao(teto), 'resolver', false);
+  // pouso pedido e medido (a fronteira do veredito, o /clear pendente) com a task em voo de agente morto: o item da fila vem com o `retomar`, e o Stop só avisa que o /clear vem antes
+  const pendente = cenaT([...IMPL(), APROVA(), ['S0', 'sessao.pouso', { percent: 61, x: 50 }], ['task.iniciada', { task: 'T2', papel: 'implementador', dono: DONA_MORTA }]]);
+  gravarContexto(pendente, 'S1', { percent: 61 });
+  armar(pendente);
+  const p = await situacao(pendente);
+  assert.equal(p.acao.tipo, 'resolver', JSON.stringify(p.acao));
+  assert.equal(p.calada, true);
+  assert.match(JSON.stringify(p.saida), /pouso pendente; a fila do orquestrador e da Sombra fica para depois/);
+  IGUAL(await situacao(cenaT()), 'resolver', false);
+});
+
+// ───────────────────────────────────────────────────────────────────────────────── o pouso pendente, em cada um dos 4 avisos
+
+test('situacao-calada-pouso-ramos: cada aviso do pouso pendente (ligar o loop, aguardar a conversa limpa sem o mod, aguardar o pouso do mod, digitar /clear) sai calado', async () => {
+  const POUSO = ['S0', 'sessao.pouso', { percent: null, x: 50, via: 'dono' }];
+  const desligado = await situacao(cena([POUSO]));
+  IGUAL(desligado, 'parar', true, /ligar o loop automático/);
+  const semMod = cena([POUSO]);
+  armar(semMod);
+  IGUAL(await situacao(semMod), 'parar', true, /pouso pendente sem o mod; aguardando a conversa ser limpa/);
+  const medido = () => {
+    const amb = cena([...IMPL(), APROVA(), ['S0', 'sessao.pouso', { percent: 61, x: 50 }]]);
+    gravarContexto(amb, 'S1', { percent: 61 });
+    armar(amb);
+    return amb;
+  };
+  const comMod = await situacao(medido());
+  assert.equal(comMod.calada, true, JSON.stringify(comMod.acao));
+  assert.match(JSON.stringify(comMod.saida), /aguardando o pouso do mod \(a conversa precisa ser limpa e medida/);
+  // o mod que não está ativo (`jaParou` quebrado, o ramo que o diário real não alcança): armado manda digitar /clear
+  const script = copiaDosGates({ trocas: [lanca('dist/pouso.js', 'jaParou', 'jaParou quebrado')] });
+  const clear = await situacaoDa(script, medido());
+  assert.equal(clear.calada, true, JSON.stringify(clear.acao));
+  assert.match(JSON.stringify(clear.saida), /digite \/clear para retomar em conversa limpa/);
 });

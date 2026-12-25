@@ -146,7 +146,7 @@
  {
   "nome": "T9t_base_alta_no_limite_sem_aviso",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (acao.tipo === 'parar' && acao.motivo === 'contexto_base_alto') return sai(await avisoBaseAlta(), acao, false);",
+  "de": "if (baseAltaParada(acao)) return sai(await avisoBaseAlta(), acao, true);",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-igual-ao-proxima-base-alta|stop-fluxo-real-base-alta\" test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
