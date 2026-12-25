@@ -217,9 +217,7 @@
     {
       "id": "T30",
       "titulo": "Sessão auxiliar sem a pergunta b",
-      "deps": [
-        "T25"
-      ],
+      "deps": [],
       "arquivos": [
         "plugins/gabarito-mestre/gates/src/perguntas.ts",
         "plugins/gabarito-mestre/gates/dist/perguntas.js",
@@ -339,16 +337,15 @@
         "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json"
       ],
       "reqs": [
-        "REQ-REL-1",
         "REQ-CTX-1",
         "REQ-REG-5"
       ],
-      "descricao": "Texto, versão 2.8.2 e prova de que relógio e fila leem o mesmo estado das sessões. Fecha só a #97 (MIU-1, T31). Parcial: #99 (sessão auxiliar; fica REG-3 e REG-4). A #132 foi para a 2.8.3 (GM-34 teto, REQ-TET-1 e 2): o CHANGELOG da 2.8.2 não a cita. O adiado para a 2.9.x vai ao CHANGELOG como adiado, nunca como fechado. O backlog ganha: gm27-t1.json e gm32-t16.json citam guarda.ts e podem ter de velho depois da T47.",
+      "descricao": "Texto e versão 2.8.2. O relógio (T25, REQ-REL-1) foi adiado para a 2.8.3: o CHANGELOG o lista como adiado. Fecha só a #97 (MIU-1, T31). Parcial: #99 (sessão auxiliar; fica REG-3 e REG-4). A #132 foi para a 2.8.3 (GM-34 teto, REQ-TET-1 e 2): o CHANGELOG da 2.8.2 não a cita. O adiado para a 2.9.x vai ao CHANGELOG como adiado, nunca como fechado. O backlog ganha: gm27-t1.json e gm32-t16.json citam guarda.ts e podem ter de velho depois da T47.",
       "aceite": [
         "Versão 2.8.2 em plugin.json e gates/package.json.",
-        "O mesmo claude agents falso dá o mesmo estado no relógio e na fila (camadas-concordam-na-sessao; o painel geral entra na 2.9.x).",
-        "CHANGELOG da 2.8.2 confere com o CLI real; tabela issue ⇒ teste: #97 pr-de-planejamento-nao-publica; parcial #99 auxiliar-sem-pergunta; o adiado para a 2.9.x listado com o REQ; a #132 não aparece no CHANGELOG da 2.8.2.",
-        "Com o relógio ativo, a skill não pede o /loop; sem ele, pede como hoje. A skill não ensina liberar --origem orquestrador nem --origem automatica (2.8.3).",
+        "costura-camadas.test.mjs segue verde; camadas-concordam-na-sessao (relógio e fila) nasce com a T25, na 2.8.3.",
+        "CHANGELOG da 2.8.2 confere com o CLI real; tabela issue ⇒ teste: #97 pr-de-planejamento-nao-publica; parcial #99 auxiliar-sem-pergunta; o adiado para a 2.9.x listado com o REQ, e o relógio (REQ-REL-1) como adiado para a 2.8.3; a #132 não aparece no CHANGELOG da 2.8.2.",
+        "A skill pede o /loop como hoje e não cita o relógio. A skill não ensina liberar --origem orquestrador nem --origem automatica (2.8.3).",
         "texto-da-2-8-2-diz-onde-aparece casa o nome exato de cada teste citado, recusa issue adiada ou parcial dada como fechada e recusa #132 no CHANGELOG da 2.8.2."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/costura-camadas.test.mjs test/fumaca-gm33.test.mjs test/fumaca-gm32.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
