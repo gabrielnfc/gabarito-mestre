@@ -26,8 +26,8 @@
  {
   "nome": "T19a4_stop_cobra_a_sessao_auxiliar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(",
-  "para": "if (false) return avisoSoAlheia(",
+  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) {",
+  "para": "if (false) {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-na-dona|fumaca-gm27-auxiliar\" test/costura-camadas.test.mjs test/fumaca-gm27.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

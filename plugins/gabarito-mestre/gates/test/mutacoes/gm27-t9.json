@@ -10,16 +10,16 @@
  {
   "nome": "T9b_cala_sem_nada_em_voo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return",
-  "para": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true || Object.keys(dona.donos).length === 0) return",
+  "de": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) {",
+  "para": "if (dl.mod.soAlheia(plano, eventos, dona.donos) === true || Object.keys(dona.donos).length === 0) {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-sem-nada-em-voo-igual\" test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T9c_conta_na_auxiliar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "=== true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });",
-  "para": "=== true) { gravarContador(join(raiz, '.harness', 'stop-contador.json'), { entrega, linhas: 0, stops: 1 }); return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }); }",
+  "de": "return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }), a, a?.tipo !== 'parar');",
+  "para": "gravarContador(join(raiz, '.harness', 'stop-contador.json'), { entrega, linhas: 0, stops: 1 }); return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }), a, a?.tipo !== 'parar');",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-auxiliar-nao-grava|stop-auxiliar-sem-livre\" test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -34,8 +34,8 @@
  {
   "nome": "T9e_checagem_depois_do_marcar_turno",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });\n  // GM-31 T9 (REQ-FIL-1): todo Stop com o loop de pé soma 1 turno ao estado da fila, também quando só avisa; é o que faz a suspensão das tasks novas disparar em produção. Nunca derruba o hook.\n  marcarTurno(raizPrincipal(raiz), entrega);\n",
-  "para": "  marcarTurno(raizPrincipal(raiz), entrega);\n  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO });\n",
+  "de": "  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) {",
+  "para": "  if (opcoes.marcarTurno === true) marcarTurno(raizPrincipal(raiz), entrega);\n  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-auxiliar-nao-grava|stop-auxiliar-sem-livre\" test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -82,7 +82,7 @@
  {
   "nome": "T9k_dona_ilegivel_vira_vazia_calada",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "    return aviso(`Loop: a dona das tasks em voo não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`);",
+  "de": "    return sai(aviso(`Loop: a dona das tasks em voo não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`));",
   "para": "    dona = { donos: {}, leituras: {}, aviso: [] };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-dona-ilegivel-avisa-sem-decidir\" test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
