@@ -674,6 +674,141 @@ describe('cartão em duas vias — hook SessionStart (T7)', () => {
     assert.equal(es[1].dados.divergente, false);
     assert.deepEqual(es.map((e) => e.seq), [1, 2]);
   });
+  // GM-33 T30 (#99, REQ-MIU-1): a marca de sessão auxiliar. Medido: o SessionStart não traz campo que mostre `-p` (nenhuma fixture nem doc do repo o cita),
+  // então só a variável vale; limite declarado, `-p` fica fora.
+  const iniciosDe = (dir, pbi = 'PBI-123') => ler(dirDiario(dir, pbi)).filter((e) => e.tipo === 'sessao.inicio');
+  test('auxiliar-grava-so-com-a-marca-exata: GABARITO_SESSAO_AUXILIAR=1 grava dados.auxiliar true; sem a marca (ou qualquer outro valor) a linha é a de hoje, byte a byte', () => {
+    const dir = repoGit({ ...CACHE_123 });
+    assert.equal(hook(dir, { session_id: 'aux', source: 'startup' }, { env: { GABARITO_SESSAO_AUXILIAR: '1' } }).code, 0);
+    assert.deepEqual(iniciosDe(dir)[0].dados, { origem: 'startup', auxiliar: true });
+    for (const [i, valor] of ['0', 'true', '', ' 1', '1 ', 'sim', '11'].entries()) {
+      const d = repoGit({ ...CACHE_123 });
+      assert.equal(hook(d, { session_id: `s${i}`, source: 'startup' }, { env: { GABARITO_SESSAO_AUXILIAR: valor } }).code, 0);
+      assert.deepEqual(iniciosDe(d)[0].dados, { origem: 'startup' }, `valor ${JSON.stringify(valor)} não marca`);
+    }
+    // sem a variável: os bytes da linha são os de hoje (sem a chave auxiliar)
+    const sem = repoGit({ ...CACHE_123 });
+    const e = { GABARITO_SESSAO_AUXILIAR: undefined };
+    assert.equal(hook(sem, { session_id: 'plena', source: 'startup' }, { env: e }).code, 0);
+    const linha = readFileSync(join(dirDiario(sem), 'events.plena.jsonl'), 'utf8').split('\n')[0];
+    assert.ok(!linha.includes('auxiliar'), linha);
+    assert.deepEqual(JSON.parse(linha).dados, { origem: 'startup' });
+  });
+  test('auxiliar-grava-em-toda-origem: startup, resume, clear e compact gravam a marca; perdê-la no /clear reabriria a pergunta (b)', () => {
+    for (const origem of ['startup', 'resume', 'clear', 'compact']) {
+      const dir = repoGit({ ...CACHE_123 });
+      assert.equal(hook(dir, { session_id: `aux-${origem}`, source: origem }, { env: { GABARITO_SESSAO_AUXILIAR: '1' } }).code, 0, origem);
+      assert.deepEqual(iniciosDe(dir).map((e) => e.dados), [{ origem, auxiliar: true }], `origem ${origem}`);
+    }
+  });
+  test('auxiliar-atravessa-as-camadas: o cartão real grava a marca; painel e responder leem o mesmo diário e dão 0 perguntas (b); sem a marca, a pergunta de hoje', async () => {
+    const [{ projetarPainel }, { perguntasAbertas }, { trilhaDe }] = await Promise.all([import('../dist/painel.js'), import('../dist/perguntas.js'), import('../dist/trilha.js')]);
+    const RESPONDER = join(here, '..', 'scripts', 'responder.mjs');
+    const cenario = (env) => {
+      const dir = repoGit({}, 'main');
+      assert.equal(hook(dir, { session_id: 'conv', source: 'startup' }, { env }).code, 0);
+      const pasta = dirDiario(dir, null);
+      const r = append(pasta, 'conv', { ts: '2026-09-24T12:01:00.000Z', autor: 'a@b.dev', sessao: 'conv', agente: 'orquestrador', tipo: 'fato.medido', dados: { chave: 'branch', fonte: 'git', valor: { nome: 'main' } } });
+      assert.ok(r.ok, JSON.stringify(r));
+      const eventos = ler(pasta);
+      const fatos = { branch: 'main', idPadrao: '^[A-Z]+-\\d+$', specs: [], plano: null, ledger: false, gh: 'nunca', ultimas: [], sessao: 'conv' };
+      const painel = projetarPainel(null, eventos, {
+        decisaoEntrega: null, pausado: false, contexto: { percent: null, tokens: null, window: null }, limites: { h5: null, d7: null }, x: 50, agentes: [],
+        pacote: { nome: 'T', lider: 'A', sabio: 'B', nomes: ['C', 'D'] }, notificacao: null, agoraMs: Date.parse('2026-09-24T12:02:00Z'), fuso: 'UTC', titulo: null,
+        politica: { politica: 'continua', dias: null }, entregaId: null, modeloSessao: null, specSha: null, fatos,
+      });
+      const direta = perguntasAbertas(eventos, trilhaDe(fatos, eventos), { sessao: 'conv' }).filter((p) => p.gatilho === 'b');
+      const stdin = { session_id: 'conv', cwd: dir, hook_event_name: 'UserPromptExpansion', command_name: 'gabarito-mestre:responder', command_args: 'conv:3 1', command_source: 'plugin' };
+      const rr = spawnSync(process.execPath, [RESPONDER], { input: JSON.stringify(stdin), encoding: 'utf8', cwd: dir, timeout: 8000 });
+      return { painel, direta, resposta: rr.stdout.trim() === '' ? null : JSON.parse(rr.stdout), eventos };
+    };
+    const aux = cenario({ GABARITO_SESSAO_AUXILIAR: '1' });
+    assert.equal(aux.eventos.find((e) => e.tipo === 'sessao.inicio').dados.auxiliar, true);
+    assert.equal(aux.painel.pergunta, null, 'painel: 0 perguntas');
+    assert.deepEqual(aux.direta, [], 'núcleo: 0 perguntas (b)');
+    assert.equal(aux.resposta?.decision, 'block', `responder recusa: ${JSON.stringify(aux.resposta)}`);
+    assert.equal(aux.eventos.filter((e) => e.tipo === 'dono.resposta').length, 0);
+    const plena = cenario({ GABARITO_SESSAO_AUXILIAR: undefined });
+    assert.equal(plena.painel.pergunta?.gatilho, 'b', 'sem a marca, o painel pergunta como hoje');
+    assert.deepEqual(plena.direta.map((p) => p.id), ['conv:3']);
+    assert.notEqual(plena.resposta?.decision, 'block', JSON.stringify(plena.resposta));
+    assert.match(String(plena.resposta?.systemMessage), /Resposta registrada/);
+  });
+  // GM-33 T30 r1 (emenda 18, MAJOR): a marca vale para a SESSÃO, em qualquer diário. O cartão grava `sessao.inicio` na pasta do branch de então (ou em `_sem-id` com a
+  // entrega encerrada) e a âncora da (b) pode nascer em outra. Tudo pelos scripts reais: cartão, `painel.mjs estado`, `responder.mjs`.
+  const MARCA = { GABARITO_SESSAO_AUXILIAR: '1' };
+  const SEM_MARCA = { GABARITO_SESSAO_AUXILIAR: undefined };
+  const PAINEL = join(here, '..', 'scripts', 'painel.mjs');
+  const RESPONDER_SCRIPT = join(here, '..', 'scripts', 'responder.mjs');
+  const ancora = (dir, pbi, sessao) => {
+    const pasta = dirDiario(dir, pbi);
+    const r = append(pasta, sessao, { ts: '2026-09-24T12:01:00.000Z', autor: 'a@b.dev', sessao, agente: 'orquestrador', tipo: 'fato.medido', dados: { chave: 'branch', fonte: 'git', valor: { nome: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD') } } });
+    assert.ok(r.ok, JSON.stringify(r));
+    return `${sessao}:${ler(pasta).filter((e) => e.sessao === sessao && e.tipo === 'fato.medido').at(-1).seq}`;
+  };
+  const painelDe = (dir, sessao) => {
+    const r = spawnSync(process.execPath, [PAINEL, 'estado', '--agentes'], { cwd: dir, input: JSON.stringify({ session_id: sessao, sessao: {}, agentes: [] }), encoding: 'utf8', timeout: 20000 });
+    const j = JSON.parse(r.stdout);
+    assert.equal(j.ok, true, r.stdout + r.stderr);
+    return j.estado.pergunta;
+  };
+  const responderDe = (dir, sessao, id) => {
+    const stdin = { session_id: sessao, cwd: dir, hook_event_name: 'UserPromptExpansion', command_name: 'gabarito-mestre:responder', command_args: `${id} 1`, command_source: 'plugin' };
+    const r = spawnSync(process.execPath, [RESPONDER_SCRIPT], { input: JSON.stringify(stdin), encoding: 'utf8', cwd: dir, timeout: 20000 });
+    return r.stdout.trim() === '' ? null : JSON.parse(r.stdout);
+  };
+  const respostasDe = (dir) => [null, 'PBI-9', 'PBI-8'].flatMap((p) => ler(dirDiario(dir, p))).filter((e) => e.tipo === 'dono.resposta');
+  const comTrocaDe = (de, para, { encerrada = false } = {}) => (marca) => {
+    const dir = repoGit({}, de);
+    if (encerrada) {
+      const r = append(dirDiario(dir, 'PBI-9'), 'loop', { ts: '2026-09-24T10:00:00.000Z', autor: 'a@b.dev', sessao: 'loop', agente: 'orquestrador', tipo: 'entrega.encerrada', dados: { entrega: 'PBI-9', pr: 10, via: 'dono', mergeado_em: '2026-09-24T09:00:00.000Z' } });
+      assert.ok(r.ok, JSON.stringify(r));
+    }
+    assert.equal(hook(dir, { session_id: 'conv', source: 'startup' }, { env: marca }).code, 0);
+    if (para !== de) git(dir, 'checkout', '-q', ...(para === 'main' ? [] : ['-b']), para);
+    const id = ancora(dir, para === 'main' ? null : 'PBI-9', 'conv');
+    return { dir, id };
+  };
+  const CASOS = [
+    ['main-para-feat', comTrocaDe('main', 'feat/PBI-9-x'), true],
+    ['feat-para-main', comTrocaDe('feat/PBI-9-x', 'main'), true],
+    ['feat-8-para-feat-9', comTrocaDe('feat/PBI-8-x', 'feat/PBI-9-x'), true],
+    ['entrega-encerrada', comTrocaDe('feat/PBI-9-x', 'feat/PBI-9-x', { encerrada: true }), false],
+  ];
+  for (const [nome, cena, painelVe] of CASOS) {
+    test(`auxiliar-em-qualquer-diario-${nome}: com a marca, 0 perguntas (b) no painel e o responder não grava; sem a marca, a pergunta de hoje`, () => {
+      const aux = cena(MARCA);
+      if (painelVe) assert.equal(painelDe(aux.dir, 'conv'), null, 'painel: 0 perguntas');
+      assert.equal(responderDe(aux.dir, 'conv', aux.id)?.decision, 'block', 'responder recusa');
+      assert.equal(respostasDe(aux.dir).length, 0, 'nada gravado');
+      const plena = cena(SEM_MARCA);
+      if (painelVe) assert.equal(painelDe(plena.dir, 'conv')?.gatilho, 'b', 'sem a marca o painel pergunta como hoje');
+      const r = responderDe(plena.dir, 'conv', plena.id);
+      assert.notEqual(r?.decision, 'block', JSON.stringify(r));
+      assert.match(String(r?.systemMessage), /Resposta registrada/);
+      assert.equal(respostasDe(plena.dir).length, 1);
+    });
+  }
+  test('auxiliar-em-qualquer-diario-inicio-mais-recente: o último início da sessão, em OUTRO diário e sem a marca, reabre a pergunta; a marca de outra sessão em outro diário não cala', () => {
+    const dir = repoGit({}, 'main');
+    assert.equal(hook(dir, { session_id: 'conv', source: 'startup' }, { env: MARCA }).code, 0);
+    const id = ancora(dir, null, 'conv');
+    assert.equal(painelDe(dir, 'conv'), null, 'só a marca: cala');
+    git(dir, 'checkout', '-q', '-b', 'feat/PBI-9-x');
+    assert.equal(hook(dir, { session_id: 'conv', source: 'resume' }, { env: SEM_MARCA, args: ['--agora', '2026-09-24T12:30:00Z'] }).code, 0);
+    git(dir, 'checkout', '-q', 'main');
+    assert.equal(painelDe(dir, 'conv')?.id, id, 'o início mais recente (PBI-9, sem marca) vale: a pergunta (b) da âncora de _sem-id volta');
+    const r = responderDe(dir, 'conv', id);
+    assert.match(String(r?.systemMessage), /Resposta registrada/);
+    // marca de OUTRA sessão em outro diário não cala a conv
+    const outro = repoGit({}, 'main');
+    assert.equal(hook(outro, { session_id: 'conv', source: 'startup' }, { env: SEM_MARCA }).code, 0);
+    const idOutro = ancora(outro, null, 'conv');
+    git(outro, 'checkout', '-q', '-b', 'feat/PBI-9-x');
+    assert.equal(hook(outro, { session_id: 'outra', source: 'startup' }, { env: MARCA, args: ['--agora', '2026-09-24T12:30:00Z'] }).code, 0);
+    git(outro, 'checkout', '-q', 'main');
+    assert.equal(painelDe(outro, 'conv')?.id, idOutro, 'a marca da outra sessão não cala a conv');
+  });
   test('cartao-grava-heartbeat-fonte: com origin/HEAD resolvível a fonte é "origin" e a divergência é registrada', () => {
     const dir = repoGit({}, 'main');
     comOrigin(dir, true);

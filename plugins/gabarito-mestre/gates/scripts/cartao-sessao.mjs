@@ -761,7 +761,8 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
         const ts = new Date(ctx.agora).toISOString();
         const base = { ts, autor, sessao: entrada.sessionId, agente: 'orquestrador' };
         const eventosNovos = [
-          { ...base, tipo: 'sessao.inicio', dados: { origem: entrada.origem } },
+          // GM-33 T30 (#99, REQ-MIU-1): sessão auxiliar = `GABARITO_SESSAO_AUXILIAR=1` (valor exato); sem a marca a linha é a de sempre. `-p` não entra: o SessionStart não o mostra (não medido).
+          { ...base, tipo: 'sessao.inicio', dados: { origem: entrada.origem, ...(process.env.GABARITO_SESSAO_AUXILIAR === '1' ? { auxiliar: true } : {}) } },
           { ...base, tipo: 'guarda.heartbeat', dados: { fonte, divergente } },
         ];
         diarioOk = true;

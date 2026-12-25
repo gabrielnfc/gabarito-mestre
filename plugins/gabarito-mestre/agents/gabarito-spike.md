@@ -42,6 +42,7 @@ Entregue:
 - dado bruto resumido, com contagens
 - VEREDITO: CONFIRMADA / REFUTADA
 - o que a medição NÃO responde
+Na task do loop o spike é despachado como implementador e entrega o relatório e o recibo como ele (`recibo --de` do CLI do loop); fora do loop vale a entrega acima.
 
 Proibido: virar implementação · escrever fora do escopo da medição · criar fora da lista fechada · gravar config global ·
 deletar (R2) · tocar produção sem autorização nominal (R3) · burlar hooks · push, PR, merge (R1).

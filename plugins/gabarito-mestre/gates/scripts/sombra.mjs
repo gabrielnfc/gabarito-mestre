@@ -51,6 +51,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, reqsDaLiberacao } from './loop.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
+import { comRecibo } from './loop-recibo.mjs';
 import * as diario from '../dist/diario.js';
 import { daAncora, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora, SESSAO_EMENDAS } from '../dist/emenda.js';
 import { deveGravarFalha, FALHAS_DA_SOMBRA_MAX, falhasDaSombra, filaDe, perguntaDaDuvida, recategorizadaDe } from '../dist/fila.js';
@@ -795,7 +796,8 @@ export function main(argv, cwd = process.cwd()) {
       rc = 1;
     }
   }
-  process.stdout.write(`${JSON.stringify(saida)}\n`);
+  // GM-33 T37 (REQ-CTX-1): toda saída leva o recibo {resultado, sha, bloqueia, proxima, relatorio} junto dos campos de sempre
+  process.stdout.write(`${JSON.stringify(comRecibo(saida, { cli: 'sombra', argv }))}\n`);
   return rc;
 }
 

@@ -32,19 +32,20 @@ import { isatty } from 'node:tty';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerConfigOrigin } from '../lib/config.mjs';
+import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin } from '../lib/config.mjs';
 import { dirEntrega, lerEstrito } from '../dist/diario.js';
-import { lerConfigEntrega, politicaEfetiva } from '../dist/entrega.js';
+import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { estadoDe, ordenar, proximaAcao, TIPOS_DE_TASK } from '../dist/loop.js';
 import { decisoesDaSombra, entregueDe, etapasDasAnteriores, fechamentoDasAnteriores, projetarPainel, renderPainel, ritmoDasAnteriores, umaLinhaDe } from '../dist/painel.js';
 import { handbacksDoDiario, validarPacote, validarStdinAgentes, usoDoTranscript } from '../dist/painel-equipe.js';
 import { autorDaPausa, existePausar, lerPausa, raizesDePausa, raizPorFs } from '../dist/guarda.js';
+import { sessaoAuxiliarEm } from '../dist/perguntas.js';
 import { fusoValido } from '../dist/painel-hora.js';
 import { paraTexto } from '../dist/painel-texto.js';
 import { lerX } from '../dist/pouso.js';
 import { textoBaseAlta } from '../dist/limite-contexto.js';
 import { sessoesDeRetomada } from '../dist/pouso-pendente.js';
-import { avisoDePlanoAberto, encerramentoDe, idDaBranch, trilhaDe } from '../dist/trilha.js';
+import { avisoDePlanoAberto, encerramentoDe, idDaBranch, planoAberto, prSoPeloTitulo, trilhaDe } from '../dist/trilha.js';
 import { proximaEntrega } from '../dist/depende.js';
 import { branchesDe, cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
 import { temOnboarding } from './cartao-sessao.mjs';
@@ -619,7 +620,7 @@ function atividades(raiz, fontes) {
     nomes = readdirSync(base).filter((n) => !n.startsWith('_')).sort();
   } catch (e) {
     if (!ausenteFs(e)) fontes.push(FONTE.entregas);
-    return { ultimas: [], ultima: null, diarios: [], handbacks: {} };
+    return { ultimas: [], ultima: null, diarios: [], handbacks: {}, semId: null };
   }
   const ultimas = [];
   const diarios = [];
@@ -646,12 +647,14 @@ function atividades(raiz, fontes) {
   const semId = join(base, '_sem-id');
   let temSemId = false;
   try { temSemId = lstatSync(semId).isDirectory(); } catch (e) { if (!ausenteFs(e)) fontes.push(FONTE.diarioDe('_sem-id')); }
+  let eventosSemId = null;
   if (temSemId) {
     const lido = lerEstrito(semId);
-    if (lido.ok) handbacksDe(lido.eventos, handbacks);
+    if (lido.ok) { handbacksDe(lido.eventos, handbacks); eventosSemId = lido.eventos; }
     else fontes.push(FONTE.diarioDe('_sem-id'));
   }
-  return { ultimas, ultima: ultima === null ? null : { id: ultima.id, estado: estadoEmPalavras(ultima.dir, ultima.eventos) }, diarios, handbacks };
+  // `semId` (GM-33 T30 r1): os eventos do `_sem-id` para a marca de sessão auxiliar; fora de `diarios` para não entrar nas contas por entrega
+  return { ultimas, ultima: ultima === null ? null : { id: ultima.id, estado: estadoEmPalavras(ultima.dir, ultima.eventos) }, diarios, handbacks, semId: eventosSemId };
 }
 
 /** GM-20 REQ-FAN-1: acumula em `saida` o hand-back mais recente de cada id; a regra (o mais novo vale, `ts` ilegível vale `Infinity`) é `handbacksDoDiario` do núcleo, uma só. */
@@ -836,7 +839,7 @@ export function estadoDoPainel(cwd, opts = {}) {
     if (raiz !== null) {
       try { specs = lerSpecs(sessaoRaiz, idPadrao); } catch (e) { if (typeof e?.erro !== 'string') throw e; fontes.push(FONTE.specs); }
     }
-    const ativ = raiz === null ? { ultimas: [], ultima: null, diarios: [], handbacks: {} } : atividades(raiz, fontes);
+    const ativ = raiz === null ? { ultimas: [], ultima: null, diarios: [], handbacks: {}, semId: null } : atividades(raiz, fontes);
     // GM-15 T8 (REQ-ENT-1 d): a entrega encerrada que o painel mostra: a da branch (ou `--entrega`); sem ela, a última conhecida (a do "sem entrega em
     // curso · última"). A próxima: spec com PBI sem encerramento mais nova ⇒ ideias anotadas na entregue ⇒ nenhuma (regra de `proximaEntrega`).
     const daEntregue = id !== null ? { id, eventos } : ativ.ultima === null ? null : { id: ativ.ultima.id, eventos: ativ.diarios.find((x) => x.id === ativ.ultima.id)?.eventos ?? null };
@@ -845,9 +848,12 @@ export function estadoDoPainel(cwd, opts = {}) {
     const proxima = entregue === null ? null : proximaEntrega(specs, encerradas, daEntregue.eventos);
     const gh = raiz === null ? 'nunca' : ghDe(raiz, id !== null && c.dirEntrega.endsWith(id) ? id : '_sem-id', fontes);
     const sessaoMod = sessaoDoMod(opts.agentes);
+    // GM-33 T30 r1 (#99, emenda 18): a marca de sessão auxiliar vale para a sessão em QUALQUER diário; a leitura (já feita acima, sem ler mais nada do disco) é a função única de `perguntas.ts`
+    const auxiliar = sessaoMod === null ? undefined : sessaoAuxiliarEm([...ativ.diarios.map((x) => x.eventos), ...(ativ.semId === null ? [] : [ativ.semId]), ...(Array.isArray(eventos) ? [eventos] : [])], sessaoMod);
     const fatos = {
       branch, idPadrao, specs, plano: plano === null ? null : { tasks: plano.tasks.map((t) => t.id) },
       ledger: raiz !== null && id !== null && temLedger(raiz, id, origin.cfg?.fluxo?.ledgerDir), gh, ultimas: ativ.ultimas, sessao: sessaoMod,
+      ...(auxiliar === undefined ? {} : { auxiliar }),
     };
 
     // FIEL-1 b / spec:53: sem `--entrega`, o plano só entra na projeção quando a trilha liga a entrega (PR mergeado com a branch sozinha não liga:
@@ -860,6 +866,11 @@ export function estadoDoPainel(cwd, opts = {}) {
     if (plano !== null && id !== null && eventos !== null) {
       const av = avisoDePlanoAberto(eventos, id, idPadrao, { tasks: plano.tasks.map((t) => t.id) });
       if (av !== null) avisos.push(`PR #${av.pr} mergeado não encerra a ${id}: tasks abertas ${av.abertas.join(', ')}; se a entrega acabou, /gabarito-mestre:encerrar ${id} ${av.pr}`.slice(0, 300));
+    }
+    // GM-33 T31 r1 (#97, REQ-MIU-1, emenda 3): o PR casado só pelo título não publica e vira aviso AQUI (o mod descarta a saída do `medir`); com plano aberto o aviso acima já fala
+    if (id !== null && eventos !== null && !(plano !== null && planoAberto(plano.tasks.map((t) => t.id), eventos))) {
+      const n = prSoPeloTitulo(eventos, id, raiz === null ? 'main' : lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base); // a base da entrega, a mesma do `medir`
+      if (n !== null) avisos.push(`PR #${n} da entrega ${id} casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar ${id} ${n}`.slice(0, 300));
     }
     const descartado = plano !== null && opts.entrega === undefined && eventos !== null && trilhaDe(fatos, eventos).identificada !== true;
     if (descartado) plano = null;

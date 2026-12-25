@@ -55,6 +55,7 @@ export type TipoEvento =
   | 'aprendizado'
   | 'aprendizado.nada'
   | 'dono.mensagem'
+  | 'dono.prompt'
   // GM-14: fato medido, anotação do orquestrador e resposta do dono por botão
   | 'fato.medido'
   | 'nota'

@@ -34,8 +34,10 @@ import { ancoraDaPerguntaB, ancoraDaPerguntaC, rotuloCasaSpec } from './trilha.j
 /**
  * `sessao`: a sessão atual (o `session_id` do mod ou do hook); ausente ⇒ a do último `sessao.inicio`; nenhum ⇒ (b) não abre.
  * `ultimas`: pontos de atividade `{id, data}` das entregas (o mesmo id pode repetir); ausente ⇒ `trilha.ultimaConhecida`.
+ * `auxiliar` (GM-33 T30 r1, emenda 18): a leitura de `sessaoAuxiliarEm` sobre TODOS os diários, feita por quem os leu. Com `sessao` no contexto e `auxiliar` booleano, ele decide
+ * (o diário de quem chama já entra na leitura de quem o passa, então o início mais recente já foi escolhido); sem um dos dois, vale o último início DESTE diário.
  */
-                                                                                                     
+                                                                                                                         
 
 const OPCAO_MAX = 60;
 const NOVA = 'uma nova';
@@ -78,6 +80,36 @@ function sessaoAtual(evs          , ctx                   )                {
   if (typeof ctx.sessao === 'string' && ctx.sessao !== '') return ctx.sessao;
   for (let i = evs.length - 1; i >= 0; i--) if (evs[i].tipo === 'sessao.inicio') return evs[i].sessao;
   return null;
+}
+
+/** O último `sessao.inicio` DE `sessao` em `evs` (já em ordem, por `ordenar`; diário fora de ordem ⇒ a ordem do arquivo), ou `null`. */
+function ultimoInicio(evs          , sessao        )                {
+  for (let i = evs.length - 1; i >= 0; i--) if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao) return evs[i];
+  return null;
+}
+
+/**
+ * GM-33 T30 r1 (#99, REQ-MIU-1, emenda 18): a sessão é auxiliar quando o `sessao.inicio` MAIS RECENTE dela, entre TODOS os diários lidos, grava `dados.auxiliar === true`.
+ * Dentro de um diário vale o último (`ultimoInicio`); entre diários, o de maior `ts`. EMPATE de `ts` entre diários: só é auxiliar se todos os empatados forem auxiliares
+ * (na dúvida a pergunta (b) de hoje abre, nunca cala). Só o booleano `true`; marca de outra sessão, string, número ou objeto não conta. Sessão sem início ⇒ `false`.
+ * O hook grava a marca só com `GABARITO_SESSAO_AUXILIAR=1`. Função única: o painel e o responder passam o resultado em `ctx.auxiliar`.
+ */
+export function sessaoAuxiliarEm(diarios            , sessao        )          {
+  return marcaEntre(lista          (diarios).map(emOrdem), sessao);
+}
+
+/** `sessaoAuxiliarEm` sobre diários que já estão em ordem (`emOrdem`): quem já ordenou não ordena de novo. */
+function marcaEntre(ordenados            , sessao        )          {
+  let melhor = '';
+  let marcas            = [];
+  for (const d of ordenados) {
+    const e = ultimoInicio(d, sessao);
+    if (e === null) continue;
+    const ts = typeof e.ts === 'string' ? e.ts : '';
+    if (marcas.length === 0 || ts > melhor) { melhor = ts; marcas = []; }
+    if (ts === melhor) marcas.push(obj(e.dados).auxiliar === true);
+  }
+  return marcas.length > 0 && marcas.every((m) => m);
 }
 
 /** Perguntas abertas, a mais antiga (pela âncora) primeiro. */
@@ -133,7 +165,9 @@ export function perguntasAbertas(eventos          , trilha        , ctx         
   }
 
   const sessao = sessaoAtual(evs, c);
-  if (semEntrega && sessao !== null) {
+  // o contexto decide quando traz a leitura de todos os diários para a MESMA sessão; senão, o último início deste diário (quem chama sem contexto, como o stop-loop)
+  const auxiliar = sessao !== null && (typeof c.sessao === 'string' && c.sessao !== '' && typeof c.auxiliar === 'boolean' ? c.auxiliar : marcaEntre([evs], sessao));
+  if (semEntrega && sessao !== null && !auxiliar) {
     const idB = ancoraDaPerguntaB(evs, sessao);
     const ancora = idB === null ? undefined : evs.find((e) => idDe(e) === idB);
     if (ancora !== undefined) {

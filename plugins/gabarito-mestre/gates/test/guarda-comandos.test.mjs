@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { montar, rodar, CONFIG } from './_adaptador-helpers.mjs';
 import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
 import { segmentar, reconhecer } from '../dist/aneis.js';
@@ -19,6 +20,7 @@ import { comandoDeEstado, negaLista } from '../dist/guarda.js';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const CORPUS = join(AQUI, '..', '..', 'hooks', 'test', 'corpus');
+const PLUGIN_SCRIPTS = join(AQUI, '..', 'scripts');
 const linhas = (arq) => readFileSync(join(CORPUS, arq), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const casos = linhas('guarda-comandos.jsonl');
 
@@ -472,6 +474,105 @@ describe('segmentar e pipelinesDe', () => {
   test('comandoDeEstado segue como na 2.7.2 (o piso não mudou)', () => {
     for (const c of ['node scripts/loop.mjs decidido', 'node scripts/loop.mjs fila resolver', 'ls scripts/loop.mjs\nfila=1', 'git commit -m "loop.mjs vaga x"']) assert.equal(comandoDeEstado(c), true, c);
     for (const c of ['node scripts/loop.mjs proxima', 'node scripts/loop.mjs fila listar', 'node scripts/fumaca-loop.mjs decidido']) assert.equal(comandoDeEstado(c), false, c);
+  });
+});
+
+// ── GM-33 T23 (REQ-CTX-1): o papel grava o relatório e o recibo em `.tmp-gabarito/` da própria worktree e valida com `recibo --de` ──────────────────────────────────────────────
+// Worktrees registradas no git (a guarda trata `.harness/worktrees/<T>` não registrada como pasta qualquer). Mutações: test/mutacoes/gm33-t23.json (T23c a T23g).
+describe('recibo pelo papel (dist/guarda.js real)', () => {
+  let R;
+  let A;
+  let B;
+  const w = (cwd, tool, input, papel) => rodar(R, tool, input, { ...PAPEIS[papel], cwd });
+  const ehDeny = (r) => r.decisao === 'deny';
+  before(() => {
+    R = montar();
+    A = join(R, '.harness', 'worktrees', 'A1');
+    B = join(R, '.harness', 'worktrees', 'B1');
+    for (const [wt, ramo] of [[A, 'wt/A1'], [B, 'wt/B1']]) execFileSync('git', ['-C', R, 'worktree', 'add', '-q', '-b', ramo, wt]);
+    for (const wt of [A, B]) mkdirSync(join(wt, '.tmp-gabarito'), { recursive: true });
+  });
+  const CLI = (resto) => `node ${join(PLUGIN_SCRIPTS, 'loop.mjs')} recibo ${resto}`;
+
+  test('papel-grava-e-valida-pela-guarda: nos 2 papéis, Write do relatório, Write do recibo e Bash do `recibo --de` passam; Write em .harness/entregas e `recibo --mensagem` são negados', () => {
+    for (const papel of ['impl', 'rev']) {
+      const nome = papel === 'impl' ? 'implementador' : 'revisor';
+      for (const arq of [`relatorio-${nome}-r1.md`, `recibo-${nome}-r1.json`]) {
+        const r = w(A, 'Write', { file_path: join(A, '.tmp-gabarito', arq), content: 'x' }, papel);
+        assert.notEqual(r.decisao, 'deny', `${papel} Write ${arq}: ${r.motivo}`);
+      }
+      const rel = `.tmp-gabarito/recibo-${nome}-r1.json`;
+      for (const [cwd, alvo] of [[A, rel], [A, join(A, rel)], [join(A, '.tmp-gabarito'), `recibo-${nome}-r1.json`], [join(A, '.tmp-gabarito'), `../${rel}`]]) {
+        for (const tool of ['Bash', 'Monitor']) {
+          const r = w(cwd, tool, { command: CLI(`--de ${alvo}`) }, papel);
+          assert.doesNotMatch(r.motivo, DENY_DA_GUARDA, `${papel} ${tool} ${cwd} ${alvo}: ${r.motivo}`);
+          assert.notEqual(r.decisao, 'deny', `${papel} ${tool} ${alvo}`);
+        }
+      }
+      // gravar na entrega é do CLI: o papel é negado, por Write
+      for (const cwd of [R, A]) {
+        const r = w(cwd, 'Write', { file_path: join(R, '.harness', 'entregas', 'GM-1', 'relatorios', 'T1-impl-r1.md'), content: 'x' }, papel);
+        assert.equal(r.decisao, 'deny', `${papel} Write na entrega (cwd ${cwd})`);
+      }
+      // a mensagem é do orquestrador, em qualquer posição
+      for (const resto of ['--de .tmp-gabarito/r.json --mensagem', '--mensagem --de .tmp-gabarito/r.json', '--mensagem']) {
+        const r = w(A, 'Bash', { command: CLI(resto) }, papel);
+        assert.equal(r.decisao, 'deny', `${papel} recibo ${resto}`);
+        assert.match(r.motivo, DENY_DA_GUARDA);
+      }
+    }
+    // o orquestrador (sem agent_id) não sofre a lista
+    assert.doesNotMatch(rodar(R, 'Bash', { command: CLI('--de r.json --mensagem') }, { cwd: R }).motivo, DENY_DA_GUARDA);
+  });
+
+  test('recibo-de-outra-worktree-negado: o caminho de outra worktree, de fora, do checkout principal ou por link é negado nos 2 papéis; o outro papel, a Sombra e o spike nunca passam', () => {
+    symlinkSync(join(B, '.tmp-gabarito'), join(A, '.tmp-gabarito', 'elo'));
+    symlinkSync('/etc', join(A, '.tmp-gabarito', 'etc'));
+    const fora = [
+      [A, `${B}/.tmp-gabarito/recibo-revisor-r1.json`], [A, '../B1/.tmp-gabarito/r.json'], [A, '/etc/passwd'], [A, '../../../README.md'], [A, '.tmp-gabarito/../../B1/x.json'],
+      [A, '.tmp-gabarito/elo/r.json'], [A, '.tmp-gabarito/etc/passwd'], [R, '.tmp-gabarito/r.json'], [R, `${A}/.tmp-gabarito/r.json`], [join(R, '.harness'), 'worktrees/A1/.tmp-gabarito/r.json'],
+    ];
+    for (const papel of ['impl', 'rev']) {
+      for (const [cwd, alvo] of fora) {
+        const r = w(cwd, 'Bash', { command: CLI(`--de ${alvo}`) }, papel);
+        assert.equal(r.decisao, 'deny', `${papel} cwd ${cwd.replace(R, '{R}')} --de ${alvo.replace(R, '{R}')}`);
+        assert.match(r.motivo, DENY_DA_GUARDA);
+      }
+    }
+    for (const papel of ['spike', 'sombra', 'semprefixo-impl', 'semprefixo-rev', 'vazio', 'ausente', 'caixa', 'outro-plugin']) {
+      const r = w(A, 'Bash', { command: CLI('--de .tmp-gabarito/r.json') }, papel);
+      assert.equal(r.decisao, 'deny', papel);
+      assert.match(r.motivo, DENY_DA_GUARDA);
+    }
+  });
+
+  test('recibo-no-corpus: cada forma do corpus (passa e deny, por papel, worktree, caminho e Monitor) dá o veredito esperado', () => {
+    const sel = grupo(['recibo-'], { ramos: ['deny', 'passa'] });
+    assert.ok(sel.length >= 20, `${sel.length} casos`);
+    for (const n of ['recibo-impl-passa', 'recibo-rev-passa', 'recibo-impl-monitor', 'recibo-impl-cd-literal', 'recibo-mensagem-impl', 'recibo-mensagem-rev', 'recibo-outra-worktree-impl', 'recibo-spike-negado', 'recibo-sombra-negado']) assert.ok(sel.some((c) => c.nome === n), n);
+  });
+
+  test('mostrar-sessao-no-corpus: `sessao mostrar` passa ao orquestrador (Bash e Monitor) e é negado a impl, rev, spike e sombra, também com flag antes do subcomando', () => {
+    const sel = grupo(['mostrar-sessao-'], { ramos: ['deny', 'passa'] });
+    for (const n of ['mostrar-sessao-orq-passa', 'mostrar-sessao-orq-monitor', 'mostrar-sessao-impl-negado', 'mostrar-sessao-rev-negado', 'mostrar-sessao-spike-negado', 'mostrar-sessao-sombra-negado', 'mostrar-sessao-flag-antes-impl-negado']) assert.ok(sel.some((c) => c.nome === n), n);
+    assert.deepEqual(sel.filter((c) => c.esperado === 'passa').map((c) => c.papel), ['orq', 'orq'], 'só o orquestrador passa');
+  });
+
+  test('recibo-uma-acao-por-linha: o `recibo --de` não leva outra ação junto (&&, ;, |, redirecionamento, segundo argumento), nos 2 papéis', () => {
+    const ok = CLI('--de .tmp-gabarito/r.json');
+    const outra = `node ${join(PLUGIN_SCRIPTS, 'loop.mjs')} fila resolver s:1`;
+    const juntas = [
+      `${ok} && ${outra}`, `${ok} ; ${outra}`, `${ok}\n${outra}`, `${ok} || ${outra}`, `${outra} && ${ok}`, `${ok} | bash`, `${ok} > .tmp-gabarito/saida.txt`, `${ok} >> .tmp-gabarito/saida.txt`,
+      CLI('--de .tmp-gabarito/r.json .tmp-gabarito/s.json'), CLI('--de .tmp-gabarito/a.json --de .tmp-gabarito/b.json'), CLI('--de'), CLI('.tmp-gabarito/r.json'), CLI('--de=.tmp-gabarito/r.json'), CLI('--de .tmp-gabarito/*.json'),
+      CLI('--de $X/r.json'), CLI('--de "$(echo r)"'),
+    ];
+    for (const papel of ['impl', 'rev']) {
+      for (const command of juntas) {
+        const r = w(A, 'Bash', { command }, papel);
+        assert.equal(r.decisao, 'deny', `${papel} ${JSON.stringify(command)}`);
+      }
+      assert.notEqual(w(A, 'Bash', { command: ok }, papel).decisao, 'deny', 'a forma inteira passa');
+    }
   });
 });
 

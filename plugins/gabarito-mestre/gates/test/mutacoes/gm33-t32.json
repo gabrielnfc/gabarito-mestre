@@ -1,0 +1,234 @@
+[
+  {
+    "nome": "T32a_changelog_cita_a_132",
+    "arquivo": "CHANGELOG.md",
+    "de": "O relógio (REQ-REL-1) fica para a 2.8.3;",
+    "para": "O relógio (REQ-REL-1) e a #132 ficam para a 2.8.3;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32b_99_dada_como_fechada",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #97: o PR casado só pelo título (planejamento)",
+    "para": "- #99: a sessão auxiliar sem a pergunta (b). Teste: `auxiliar-sem-pergunta` (`perguntas.test.ts`).\n- #97: o PR casado só pelo título (planejamento)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32c_versao_do_pacote_fica_na_2_8_1",
+    "arquivo": "plugins/gabarito-mestre/gates/package.json",
+    "de": "\"version\": \"2.8.2\"",
+    "para": "\"version\": \"2.8.1\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"version é 2.8.2\" test/package.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32d_changelog_cita_teste_que_nao_existe",
+    "arquivo": "CHANGELOG.md",
+    "de": "`mostrar-pelo-cli` (`loop-vaga-cli.test.mjs`)",
+    "para": "`mostrar-pelo-cli-x` (`loop-vaga-cli.test.mjs`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32e_skill_cita_o_relogio",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "## Dúvida, desvio e emenda",
+    "para": "## Dúvida, desvio e emenda\n\nCom o relógio ativo, não ligue o `/loop`.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32f_anexo_ensina_o_liberar_com_origem",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "de": "Só o `AskUserQuestion` é barrado:",
+    "para": "Só o `AskUserQuestion` é barrado (`liberar --origem automatica`):",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32g_changelog_sem_o_adiado_do_relogio",
+    "arquivo": "CHANGELOG.md",
+    "de": "- Adiado para a 2.8.3: o relógio (REQ-REL-1), com a retomada automática por ele.",
+    "para": "- Adiado para a 2.8.3: a retomada automática.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32h_changelog_sem_a_forma_do_recibo",
+    "arquivo": "CHANGELOG.md",
+    "de": "`loop.mjs recibo --de <json> [--mensagem]` valida",
+    "para": "`loop.mjs recibo --de <json>` valida",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-formas-do-cli\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32i_redirecionamento_volta_a_dizer_negado",
+    "arquivo": "CHANGELOG.md",
+    "de": "A guarda ainda não barra o redirecionamento da saída de uma leitura",
+    "para": "A guarda ainda nega o redirecionamento da saída de uma leitura",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32j_leitura_ligada_a_escrita_segue_negada",
+    "arquivo": "CHANGELOG.md",
+    "de": "leitura ligada a shell ou a execução, `tee`, `sed -i`, `sort -o` e `cp`",
+    "para": "leitura ligada a shell, a escrita ou a execução",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32k_backlog_redirecionamento_invertido",
+    "arquivo": "docs/backlog.md",
+    "de": "a guarda de subagent ainda não barra o redirecionamento da saída de uma leitura",
+    "para": "a guarda de subagent ainda nega, por engano, o redirecionamento da saída de uma leitura",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32l_cada_pergunta_grava",
+    "arquivo": "CHANGELOG.md",
+    "de": "Cada pergunta que passa com motivo grava `pergunta.dono`",
+    "para": "Cada pergunta que passa grava `pergunta.dono`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32m_conversa_do_dono_grava",
+    "arquivo": "CHANGELOG.md",
+    "de": "a conversa do dono, o diário ilegível e o repositório sem plano passam sem gravar",
+    "para": "a conversa do dono passa sem gravar",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32n_retorno_so_do_agente_do_loop",
+    "arquivo": "CHANGELOG.md",
+    "de": "de qualquer agente, também o que não é do loop, tem o texto inteiro",
+    "para": "do agente do loop tem o texto inteiro",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32o_para_quem_ja_usa_sem_o_caminho",
+    "arquivo": "CHANGELOG.md",
+    "de": "o texto inteiro fica em `.harness/entregas/<id>/relatorios/<id do agente>.md`",
+    "para": "o texto inteiro fica na entrega",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32p_readme_sem_qualquer_agente",
+    "arquivo": "README.md",
+    "de": "o retorno de qualquer agente vira recibo",
+    "para": "o retorno do agente do loop vira recibo",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32q_nomes_previsiveis",
+    "arquivo": "CHANGELOG.md",
+    "de": "O nome que a abertura aplica é `<entrega> <assunto>`",
+    "para": "O nome da sessão é previsível: `<entrega> <assunto>`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-nomes-sem-chamador\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32r_backlog_sem_os_nomes",
+    "arquivo": "docs/backlog.md",
+    "de": "`nomeDaRegente` e `nomeDoSubagent` (`loop-vaga.mjs`)",
+    "para": "as funções de nome (`loop-vaga.mjs`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-nomes-sem-chamador\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32s_unico_terminal_medido",
+    "arquivo": "CHANGELOG.md",
+    "de": "o único terminal que o código aceita (a medição por terminal não foi feita e a aba na janela certa ainda não foi vista em sessão real)",
+    "para": "o único terminal medido",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-iterm-e-o-unico-aceito-e-nao-medido\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32t_limite_do_terminal_sem_a_medicao",
+    "arquivo": "CHANGELOG.md",
+    "de": " A medição por terminal não foi feita, nem a da aba na janela certa em sessão real.",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-iterm-e-o-unico-aceito-e-nao-medido\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32u_sessao_p_medido",
+    "arquivo": "CHANGELOG.md",
+    "de": "o SessionStart não mostra o `-p` (não medido), então",
+    "para": "o SessionStart não mostra o `-p`, então",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-sessao-p-nao-medido\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32v_campo_do_comando_nao_vale",
+    "arquivo": "CHANGELOG.md",
+    "de": "mantém o dele (no comando `recibo` o número de achados sai em `bloqueia_total`)",
+    "para": "mantém o dele",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32w_teto_conta_o_bloqueia",
+    "arquivo": "CHANGELOG.md",
+    "de": "até 1.200 caracteres quando não há BLOCKER nem MAJOR; com achado não há teto;",
+    "para": "até 1.200 caracteres;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32x_ci_so_no_pr",
+    "arquivo": "CHANGELOG.md",
+    "de": "o CI roda os testes de gates só no ubuntu (o macos cobre o instalador e os hooks), no PR e nos pushes para `main` e `next`",
+    "para": "o CI só os roda no PR da entrega",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32y_volta_sem_a_categoria_nova",
+    "arquivo": "CHANGELOG.md",
+    "de": "A categoria `dona_ilegivel` é nova: um `pergunta.dono` com ela já gravado tem forma inválida para a 2.8.1, que não a conhece. ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-volta-a-2-8-1\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32z_fumaca_volta_a_prometer",
+    "arquivo": "plugins/gabarito-mestre/gates/test/fumaca-gm33.test.mjs",
+    "de": "Só um passo grava evento à mão (o `fato.medido` da branch",
+    "para": "Nenhum passo monta o diário à mão (o `fato.medido` da branch",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-fumaca-sem-diario-a-mao\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32za_titulo_vira_aviso_inexistente",
+    "arquivo": "CHANGELOG.md",
+    "de": "`titulo-vira-aviso` (`encerramento.test.ts`)",
+    "para": "`titulo-vira-aviso-x` (`encerramento.test.ts`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32zb_recibo_vai_cortado",
+    "arquivo": "CHANGELOG.md",
+    "de": "BLOCKER e MAJOR vão por inteiro, nunca cortados.",
+    "para": "BLOCKER e MAJOR são cortados em 200 caracteres.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32z_volta_titulo_publica",
+    "arquivo": "CHANGELOG.md",
+    "de": "O PR só de título volta a publicar a entrega.",
+    "para": "O PR só de título segue sem publicar a entrega.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

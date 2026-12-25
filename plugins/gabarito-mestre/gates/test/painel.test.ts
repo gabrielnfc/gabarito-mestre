@@ -6,7 +6,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { raizSegura } from './_raiz-segura.mjs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -1366,6 +1368,26 @@ test('uma-linha-regra-unica: umaLinhaDe sobre o estado projetado == umaLinha da 
   assert.equal(umaLinhaDe({ ...livre, agora: { agentes: [{}] } } as unknown as EstadoPainel, null), null, 'agente trabalhando');
 });
 
+// GM-33 T30 r1 (emenda 18): `fatos.auxiliar` (a leitura da marca sobre TODOS os diários, feita por `painel.mjs`) só é repassado ao contexto da pergunta (b)
+test('auxiliar-no-painel-leva-ao-contexto: fatos.auxiliar booleano decide a pergunta (b); ausente ou torto, vale o último início do diário projetado', () => {
+  const fatos = { branch: 'feat/GM-12-x', idPadrao: '[A-Z]+-\\d+', specs: [], plano: null, ledger: false, gh: 'ok', ultimas: [], sessao: 's1' };
+  const entrada = (extra: Record<string, unknown> = {}) => ({
+    decisaoEntrega: null, pausado: false, contexto: { percent: null, tokens: null, window: null }, limites: { h5: null, d7: null }, x: 50, agentes: [],
+    pacote: { nome: 'Terra Média', lider: 'GANDALF', sabio: 'ELROND', nomes: ['ARAGORN', 'LEGOLAS'] }, notificacao: null, agoraMs: AGORA, fuso: 'UTC', titulo: null, politica: { politica: 'continua', dias: null },
+    entregaId: null, modeloSessao: null, specSha: null, fatos: { ...fatos, ...extra }, ultima: null,
+  }) as unknown as Parameters<typeof projetarPainel>[2];
+  const ev = (tipo: string, dados: unknown, seq: number): Evento => ({ seq, ts: iso(seq), autor: 't', sessao: 's1', agente: 'orquestrador', tipo, dados, hash_anterior: null } as unknown as Evento);
+  const medida = ev('fato.medido', { chave: 'branch', fonte: 'git', valor: { nome: 'feat/GM-12-x' } }, 2);
+  const plena = [ev('sessao.inicio', { origem: 'startup' }, 1), medida];
+  const marcada = [ev('sessao.inicio', { origem: 'startup', auxiliar: true }, 1), medida];
+  const gatilho = (eventos: Evento[], extra: Record<string, unknown> = {}) => projetarPainel(null, eventos, entrada(extra)).pergunta?.gatilho ?? null;
+  assert.equal(gatilho(plena), 'b', 'controle: sem marca a pergunta de hoje');
+  assert.equal(gatilho(plena, { auxiliar: true }), null, 'a marca está em outro diário: o painel não pergunta');
+  assert.equal(gatilho(marcada, { auxiliar: false }), 'b', 'o início mais recente, em outro diário, não é auxiliar: pergunta');
+  assert.equal(gatilho(marcada), null, 'sem o campo: a leitura de hoje, do diário projetado');
+  for (const torto of ['true', 1, null]) assert.equal(gatilho(plena, { auxiliar: torto }), 'b', `auxiliar torto ${JSON.stringify(torto)} é ignorado`);
+});
+
 // ---------------------------------------------------------------- T54: spec aceita emenda aplicada no texto (emenda 54)
 
 const SHA_C = 'c'.repeat(64);
@@ -2028,4 +2050,131 @@ test('goldens-iguais (T35): com a dona saudável (minha) ou sem task em voo, o e
     assert.deepEqual(depois, antes, nome);
     assert.equal(desenho(depois), desenho(antes), `${nome}: o desenho`);
   }
+});
+
+// ── GM-33 T31 r1 (#97, REQ-MIU-1, emenda 3): o aviso "casado só pelo título" sai no `painel.mjs estado` (o `medir` o traz, mas o mod descarta a saída dele) ───────────
+// MUTAÇÃO T31h: o `estado` não leva o aviso (prSoPeloTitulo) ⇒ `aviso-so-pelo-titulo-chega-ao-estado` cai.
+const PAINEL_MJS = join(AQUI, '..', 'scripts', 'painel.mjs');
+const GH_ENC = join(AQUI, 'fixtures', 'gh-encerramento');
+const GIT_ENV = { ...process.env, HOME: tmpdir(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+const gitT = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'user.useConfigOnly=true', ...a], { cwd, encoding: 'utf8', env: GIT_ENV }).trim();
+function repoT31(branch: string, plano?: { entrega: string }, config = '{}'): string {
+  const d = join(raizSegura(realpathSync(mkdtempSync(join(tmpdir(), 'painel t31 ')))), 'r');
+  mkdirSync(d, { recursive: true });
+  gitT(d, 'init', '-q', '-b', 'main');
+  writeFileSync(join(d, 'harness.config.json'), `${config}\n`);
+  gitT(d, 'add', 'harness.config.json');
+  gitT(d, 'commit', '-q', '-m', 'onboarding');
+  gitT(d, 'checkout', '-q', '-b', branch);
+  if (plano !== undefined) {
+    const dir = join(d, '.harness', 'entregas', plano.entrega);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'plano.json'), JSON.stringify(plano));
+    const ts = (m: number): string => new Date(Date.parse('2026-11-10T10:00:00.000Z') + m * 60_000).toISOString();
+    const evs: Array<[string, unknown]> = [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.concluida', { task: 'T1' }], ['task.iniciada', { task: 'T1', papel: 'revisor' }], ['review.veredito', { task: 'T1', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }], ['task.integrada', { task: 'T1' }]];
+    evs.forEach(([tipo, dados], i) => { const r = append(dir, 'loop', { ts: ts(i), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo: tipo as TipoEvento, dados }); assert.ok(r.ok, `preparo ${tipo}`); });
+  }
+  return d;
+}
+function painelT31(d: string, args: string[], extraEnv: Record<string, string> = {}) {
+  const e: Record<string, string | undefined> = { ...process.env, GIT_OPTIONAL_LOCKS: '0', PATH: `${GH_ENC}:${process.env.PATH}` };
+  for (const k of Object.keys(e)) if (k.startsWith('GABARITO_') || k === 'CLAUDE_PROJECT_DIR') delete e[k];
+  const r = spawnSync(process.execPath, [PAINEL_MJS, ...args, '--agentes'], { cwd: d, input: JSON.stringify({ session_id: 'sessao-1', agentes: [] }), encoding: 'utf8', env: { ...e, ...extraEnv }, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return JSON.parse(r.stdout);
+}
+const avisosTitulo = (d: string): string[] => (painelT31(d, ['estado']).avisos as string[]).filter((a) => /casado só pelo título/.test(a));
+const AVISO_16 = 'PR #16 da entrega GM-13 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-13 16';
+
+test('aviso-so-pelo-titulo-chega-ao-estado (#97, T31h): o #16 (ID só no título, head next) medido pelo `medir` aparece nos avisos do `estado`, em 2 leituras, sem o medir de novo', () => {
+  const d = repoT31('enabler/GM-13-dois-zero');
+  assert.equal(painelT31(d, ['medir']).ok, true);
+  assert.deepEqual(avisosTitulo(d), [AVISO_16], 'leitura 1');
+  assert.deepEqual(avisosTitulo(d), [AVISO_16], 'leitura 2: sem estado gasto');
+});
+
+test('aviso-so-pelo-titulo-nao-chega-com-head: o PR da branch da entrega encerra pelo head e o estado não traz o aviso', () => {
+  const d = repoT31('enabler/GM-13-dois-zero');
+  const head = [{ number: 31, state: 'MERGED', baseRefName: 'main', headRefName: 'enabler/GM-13-dois-zero', title: 'sem o id', mergedAt: '2026-11-12T08:00:00Z' }];
+  assert.equal(painelT31(d, ['medir'], { GH_PRS_EXTRA: JSON.stringify(head) }).ok, true);
+  assert.deepEqual(avisosTitulo(d), []);
+});
+
+test('aviso-so-pelo-titulo-head-na-next (#97, T31k): PR por head na next (#70) não cala o aviso do PR só de título na main (#71) no `estado`; head na main cala', () => {
+  const headNext = { number: 70, state: 'MERGED', baseRefName: 'next', headRefName: 'enabler/GM-13-dois-zero', title: 'sem o id', mergedAt: '2026-11-12T08:00:00Z' };
+  const titulo = { number: 71, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-13): 2.0.1 (next → main)', mergedAt: '2026-11-13T08:00:00Z' };
+  const d = repoT31('enabler/GM-13-dois-zero');
+  assert.equal(painelT31(d, ['medir'], { GH_PRS_EXTRA: JSON.stringify([headNext, titulo]) }).ok, true);
+  assert.deepEqual(avisosTitulo(d), ['PR #71 da entrega GM-13 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-13 71']);
+  const c = repoT31('enabler/GM-13-dois-zero');
+  assert.equal(painelT31(c, ['medir'], { GH_PRS_EXTRA: JSON.stringify([{ ...headNext, baseRefName: 'main' }, titulo]) }).ok, true);
+  assert.deepEqual(avisosTitulo(c), [], 'controle: head na main cala');
+});
+
+test('aviso-so-pelo-titulo-nao-chega-com-plano-aberto: com task aberta o aviso próprio do plano aberto fala e o do título não repete', () => {
+  const plano = { entrega: 'GM-13', tasks: ['T1', 'T2'].map((id) => ({ id, deps: [], arquivos: [`src/${id}.txt`], reqs: ['REQ-A-1'], titulo: `Task ${id}` })) };
+  const d = repoT31('enabler/GM-13-dois-zero', plano);
+  assert.equal(painelT31(d, ['medir']).ok, true);
+  const av = painelT31(d, ['estado']).avisos as string[];
+  assert.deepEqual(av.filter((a) => /casado só pelo título/.test(a)), []);
+  assert.equal(av.filter((a) => /mergeado não encerra a GM-13: tasks abertas T2/.test(a)).length, 1, 'o aviso do plano aberto existe (controle)');
+});
+
+// ── GM-33 T31 c2 r1 (#97, REQ-MIU-1): o head só cala o aviso se PUBLICA (a mesma regra de `prs()`: base da entrega e mergeado depois da última reabertura) ───────────
+// MUTAÇÃO T31l: o head mergeado ANTES da reabertura ainda cala o aviso ⇒ `aviso-so-pelo-titulo-head-antes-da-reabertura` cai. MUTAÇÃO T31m: o `estado` ignora a base da config ⇒ `aviso-so-pelo-titulo-base-da-config` cai.
+const HOOK_DONO = join(AQUI, '..', 'scripts', 'comando-dono.mjs');
+function reabrirT31(d: string, id: string): void {
+  const e: Record<string, string | undefined> = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', HOME: tmpdir() };
+  for (const k of Object.keys(e)) if (k.startsWith('GABARITO_') || k === 'CLAUDE_PROJECT_DIR') delete e[k];
+  const entrada = { session_id: 'S-dono', cwd: d, hook_event_name: 'UserPromptExpansion', command_name: 'gabarito-mestre:reabrir-entrega', command_args: id, command_source: 'plugin' };
+  const r = spawnSync(process.execPath, [HOOK_DONO], { input: JSON.stringify(entrada), encoding: 'utf8', cwd: d, env: e, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.notEqual(JSON.parse(r.stdout || '{}').decision, 'block', r.stdout);
+}
+const semearHead = (d: string, numero: number, base: string, mergeado_em: string): void => {
+  const dir = join(d, '.harness', 'entregas', 'GM-13');
+  mkdirSync(dir, { recursive: true });
+  const r = append(dir, 'loop', { ts: '2026-11-12T09:00:00.000Z', autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo: 'fato.medido' as TipoEvento, dados: { chave: 'pr', fonte: 'gh', valor: { numero, estado: 'mergeado', base, via: 'head', branch: 'enabler/GM-13-dois-zero', mergeado_em } } });
+  assert.ok(r.ok, 'preparo do head');
+};
+const HEAD70 = { number: 70, state: 'MERGED', baseRefName: 'main', headRefName: 'enabler/GM-13-dois-zero', title: 'sem o id', mergedAt: '2026-11-12T08:00:00Z' };
+const TITULO72 = { number: 72, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release(GM-13): 2.0.2 (next → main)', mergedAt: '2030-01-01T00:00:00Z' };
+const PLANO_T31 = { entrega: 'GM-13', tasks: [{ id: 'T1', deps: [], arquivos: ['src/T1.txt'], reqs: ['REQ-A-1'], titulo: 'Task T1' }] };
+const AVISO_72 = 'PR #72 da entrega GM-13 casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar GM-13 72';
+
+test('aviso-so-pelo-titulo-head-antes-da-reabertura (#97, T31l): o head #70 publicou, o dono reabriu, o #72 sobe só pelo título: o head anterior à reabertura não cala o aviso do #72 (com e sem entrega.encerrada); sem reabertura o head cala', () => {
+  for (const comEncerrada of [true, false]) {
+    const d = repoT31('enabler/GM-13-dois-zero', PLANO_T31);
+    if (comEncerrada) assert.equal(painelT31(d, ['medir'], { GH_PRS_EXTRA: JSON.stringify([HEAD70]) }).ok, true);
+    else semearHead(d, 70, 'main', '2026-11-12T08:00:00Z');
+    reabrirT31(d, 'GM-13');
+    assert.equal(painelT31(d, ['medir'], { GH_PRS_EXTRA: JSON.stringify([HEAD70, TITULO72]) }).ok, true);
+    assert.deepEqual(avisosTitulo(d), [AVISO_72], `${comEncerrada}: reaberta, o head antigo não publica nem cala o aviso do #72`);
+  }
+  const c = repoT31('enabler/GM-13-dois-zero', PLANO_T31); // controle: sem reabertura o head cala o #72
+  assert.equal(painelT31(c, ['medir'], { GH_PRS_EXTRA: JSON.stringify([HEAD70, TITULO72]) }).ok, true);
+  assert.deepEqual(avisosTitulo(c), [], 'controle sem reabertura');
+  const n = repoT31('enabler/GM-13-dois-zero', PLANO_T31); // head NOVO, depois da reabertura: publica e cala
+  semearHead(n, 70, 'main', '2026-11-12T08:00:00Z');
+  reabrirT31(n, 'GM-13');
+  assert.equal(painelT31(n, ['medir'], { GH_PRS_EXTRA: JSON.stringify([HEAD70, TITULO72, { ...HEAD70, number: 73, mergedAt: '2030-02-01T00:00:00Z' }]) }).ok, true);
+  assert.deepEqual(avisosTitulo(n), [], 'head posterior à reabertura cala');
+});
+
+test('aviso-so-pelo-titulo-base-da-config (#97, T31m): com entrega.base next na config, o head na next cala o aviso no `estado`; o head na main não', () => {
+  const cfg = JSON.stringify({ entrega: { base: 'next' } });
+  const titulo = { number: 71, state: 'MERGED', baseRefName: 'next', headRefName: 'dev', title: 'release(GM-13): x', mergedAt: '2026-11-13T08:00:00Z' };
+  const a = repoT31('enabler/GM-13-dois-zero', undefined, cfg);
+  semearHead(a, 70, 'next', '2026-11-12T08:00:00Z'); // o `medir` encerraria; o `estado` lê o diário como está
+  const doMedir = (m: { avisos?: string[] }): string[] => (m.avisos ?? []).filter((x) => /casado só pelo título/.test(x));
+  const ma = painelT31(a, ['medir'], { GH_PRS_EXTRA: JSON.stringify([titulo]) });
+  assert.equal(ma.ok, true);
+  assert.deepEqual(doMedir(ma), [], 'medir, head na next, base next: cala');
+  assert.deepEqual(avisosTitulo(a), [], 'estado, head na next, base next: cala');
+  const b = repoT31('enabler/GM-13-dois-zero', undefined, cfg);
+  semearHead(b, 70, 'main', '2026-11-12T08:00:00Z');
+  const mb = painelT31(b, ['medir'], { GH_PRS_EXTRA: JSON.stringify([titulo]) });
+  assert.equal(mb.ok, true);
+  assert.equal(doMedir(mb).length, 1, 'medir, head na main, base next: não cala');
+  assert.equal(avisosTitulo(b).length, 1, 'estado, head na main, base next: não cala');
 });

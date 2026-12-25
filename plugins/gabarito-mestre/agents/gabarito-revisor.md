@@ -38,6 +38,7 @@ Veredito REPROVADO: grave os achados (os mesmos que você relata) em `<worktree 
 de devolver; o orquestrador só registra o veredito com esse arquivo não vazio, e é por ele que a correção os recebe depois de um `/clear`. APROVADO não grava.
 Relatório de subagente é ALEGAÇÃO — confira no código, sempre.
 Achado que você não conseguir provar, marque como suspeita, não como achado.
+Relatório e recibo: grave o relatório em `.tmp-gabarito/relatorio-revisor-r<n>.md` e o recibo em `.tmp-gabarito/recibo-revisor-r<n>.json` na sua worktree (`{resultado, sha, bloqueia, proxima, relatorio, faltou}`, `proxima` com UMA ação por linha), rode `recibo --de <o json>` do CLI do loop e devolva só o texto que ele imprime, no lugar do relatório de 25 linhas; `concluir` e `veredito` copiam os dois para a entrega e avisam o que faltar. `<n>` é a rodada do veredito.
 
 Proibido: consertar código · aprovar sem rodar mutação · ser a mesma instância do implementador ·
 deletar qualquer coisa (R2) · tocar sistema de terceiro em produção (R3) · burlar hooks · push, PR, merge (R1).

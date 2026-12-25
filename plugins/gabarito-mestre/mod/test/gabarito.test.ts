@@ -36,6 +36,8 @@ type Opc = {
   clearFalha?: boolean
   /** GM-32 T46: as versões que a ponte de versões devolve (carregada na sessão × instalada); ausente ou 'falha' ⇒ a ponte não responde */
   versoes?: { carregada: unknown; instalada: unknown } | 'falha'
+  /** GM-33 T24: a ponte que grava o relatório do agente: 'falha' = sai 1; 'lanca' = nem inicia; 'relido-difere' = ok falso; 'pendente' = só termina em `est.relatorioLibera` */
+  relatorio?: 'falha' | 'lanca' | 'relido-difere' | 'pendente'
   /** GM-32 T46: `command.run reload-plugins` lança */
   reloadFalha?: boolean
   /** GM-32 T46: o texto que `command.run reload-plugins` devolve (padrão: a forma medida no spike) */
@@ -203,6 +205,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
     recusada: o.recusada === true,
+    relatorios: [] as any[], relatorioLibera: [] as (() => void)[], // GM-33 T24: o que a ponte do relatório recebeu; e a liberação da ponte pendente
     donos: o.donos as Opc['donos'],
     semOnboarding: o.semOnboarding === true, // GM-15 T23: mutável, o config pode sumir com a sessão aberta
     msgs: [] as { sha256: string; chars: number }[], mensagemLibera: [] as (() => void)[],
@@ -324,6 +327,13 @@ function mundo($: any, on: any, o: Opc = {}) {
         est.versoesLidas += 1; est.versoesStdin.push(q)
         if (o.versoes === undefined || o.versoes === 'falha') return { deny: 'node não iniciou' }
         return cru0(`${JSON.stringify({ ok: true, ...o.versoes })}\n`)
+      }
+      if (String(argv[2]).startsWith('/*gabarito:relatorio*/')) {
+        est.relatorios.push(q); log.push('relatorio')
+        if (o.relatorio === 'lanca') return { deny: 'node não iniciou' }
+        if (o.relatorio === 'pendente') await new Promise<void>((r) => { est.relatorioLibera.push(r) })
+        if (o.relatorio === 'falha') return cru0(`${JSON.stringify({ ok: true, arquivo: `${q.dir}/relatorios/${q.nome}.md` })}\n`, 1) // sai 1 mesmo falando ok: o código de saída manda
+        return cru0(`${JSON.stringify({ ok: o.relatorio !== 'relido-difere', arquivo: `${q.dir}/relatorios/${q.nome}.md` })}\n`)
       }
       if (String(argv[2]).startsWith('/*gabarito:base*/')) { est.bases.push(q); return cru0('') }
       if (String(argv[2]).startsWith('/*gabarito:lerbase*/')) {
@@ -454,6 +464,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     return { text: e.text }
   })
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
+  on('agent.report', (_: any, e: any) => ({ text: e.text })) // GM-33 T24: o retorno do agente como o motor o entrega sem mod
   on('tool.call', (_: any, e: any) => ({ result: typeof o.resultadoTool === 'function' ? o.resultadoTool(e) : (o.resultadoTool ?? {}) }))
 
   const clockReal = mock.clock(on)
@@ -471,6 +482,7 @@ function mundo($: any, on: any, o: Opc = {}) {
   /** GM-26 T7: o turno do loop roda `loop.mjs proxima` (o do `/loop` e o da retomada sempre rodam): o fim dele é o que mede a base. `semProxima` = turno de conversa comum. */
   const proxima = () => $.tool.call({ tool: 'Bash', command: 'node plugins/gabarito-mestre/gates/scripts/loop.mjs proxima --sessao x', description: 'proxima' })
   const turno = async (extra: Record<string, unknown> = {}) => { if (extra.semProxima !== true) await proxima(); const { semProxima: _, ...resto } = extra; return fim(resto) }
+  const relatar = (text: string, extra: Record<string, unknown> = {}) => $.agent.report({ agentId: 'ag1', status: 'completed', text, ...extra })
   const agent = (subagent_type?: string) => $.tool.call({ tool: 'Agent', description: 'd', prompt: 'p', subagent_type })
   const inicio = (interativo = o.interativo ?? true) => $.session.start({ cwd: RAIZ, surface: interativo ? 'terminal' : null, isInteractive: interativo })
   const cmd = (args: string) => $.command.run({ command: 'gabarito', args })
@@ -480,7 +492,7 @@ function mundo($: any, on: any, o: Opc = {}) {
   /** relógio do mock em ms absolutos / avança e dispara os timers (vigia de 30 s) */
   const relogio_ = (ms: number) => { clock.set(ms) }
   const avancar = async (ms: number) => { await clock.advance(ms); await clock.settle() }
-  return { relogio: relogio_, avancar, log, grav, toasts, escritas, pedidos, store, arquivos, est, clock, turno, fim, proxima, peer, agent, inicio, cmd, tipos, evs, add, dono }
+  return { relogio: relogio_, avancar, log, grav, toasts, escritas, pedidos, store, arquivos, est, clock, turno, fim, proxima, peer, agent, relatar, inicio, cmd, tipos, evs, add, dono }
 }
 
 const pousar = async (m: ReturnType<typeof mundo>) => { await m.inicio(); await m.turno(); await m.clock.settle() }
@@ -7602,5 +7614,125 @@ test('recarga-gatilho-sem-dono: o turn.complete que não é o dono do turno (o d
   await m.turno({ semProxima: true }) // 2º: sem dono
   expect(m.est.reloads).toBe(0)
   expect(m.est.versoesLidas).toBe(0)
+})
+
+// ─────────────────────────────────────────────────────────────── GM-33 T24 (REQ-CTX-1, MA-3): `agent.report` troca o retorno pelo recibo
+const SHA40 = 'a1b2c3d4e5'.repeat(4)
+const RECIBO_OK = { resultado: 'APROVADO', sha: SHA40, bloqueia: [], proxima: 'integrar T24', relatorio: '.tmp-gabarito/relatorio-revisor-r1.md', faltou: [] }
+const LONGO = `Resumo da revisão da T24: tudo conferido.\n\n${'detalhe do trabalho feito. '.repeat(120)}\nCOLA-DO-TEXTO-ORIGINAL-FIM`
+const RELATORIO = (m: ReturnType<typeof mundo>) => m.est.relatorios as { dir: string; nome: string; texto: string }[]
+
+test('troca-so-depois-de-gravar: o retorno só é trocado quando a ponte gravou e releu; até lá o principal não recebe nada', async ($, on) => {
+  const m = mundo($, on, { relatorio: 'pendente' })
+  await m.inicio()
+  let r: any = null
+  const p = m.relatar(LONGO).then((x: any) => { r = x })
+  await m.clock.settle()
+  expect(RELATORIO(m)).toHaveLength(1)
+  expect(r).toBeNull() // gravando: nada foi entregue ainda
+  m.est.relatorioLibera.forEach((f) => f())
+  await p
+  expect(r.text).toContain('texto inteiro do retorno: ')
+  expect(r.text).not.toContain('COLA-DO-TEXTO-ORIGINAL-FIM')
+})
+
+test('texto-original-no-arquivo-e-ausente-do-principal: a ponte recebe o texto inteiro, no arquivo da entrega, e o principal recebe o resumo e o caminho', async ($, on) => {
+  const m = mundo($, on)
+  await m.inicio()
+  const r = await m.relatar(LONGO)
+  expect(RELATORIO(m)).toEqual([{ dir: DIR, nome: 'ag1', texto: LONGO }])
+  expect(r.text).toContain('Resumo da revisão da T24: tudo conferido.')
+  expect(r.text).toContain(`${DIR}/relatorios/ag1.md`)
+  expect(r.text).not.toContain('COLA-DO-TEXTO-ORIGINAL-FIM')
+  expect(r.text.length).toBeLessThan(1200)
+})
+
+for (const modo of ['falha', 'lanca', 'relido-difere'] as const) {
+  test(`falha-ao-gravar-entrega-o-texto (${modo}): ponte que sai 1, que não inicia ou cuja releitura difere ⇒ o texto original, inteiro`, async ($, on) => {
+    const m = mundo($, on, { relatorio: modo })
+    await m.inicio()
+    const r = await m.relatar(LONGO)
+    expect(RELATORIO(m)).toHaveLength(1) // tentou gravar
+    expect(r.text).toBe(LONGO)
+  })
+}
+
+test('recibo-valido-passa-intacto: o retorno que já é um recibo válido (2.8.1) segue como está, sem gravar; recibo inválido não passa por válido', async ($, on) => {
+  const m = mundo($, on)
+  await m.inicio()
+  const texto = JSON.stringify(RECIBO_OK)
+  expect((await m.relatar(texto)).text).toBe(texto)
+  expect(RELATORIO(m)).toHaveLength(0)
+  // inválido (sem `faltou`): vira recibo montado, com o texto inteiro no arquivo
+  const { faltou: _, ...semFaltou } = RECIBO_OK
+  const ruim = JSON.stringify(semFaltou)
+  const r = await m.relatar(ruim)
+  expect(r.text).toContain('Recibo montado')
+  expect(RELATORIO(m)).toEqual([{ dir: DIR, nome: 'ag1', texto: ruim }])
+})
+
+test('recibo-do-agente-em-bloco: o recibo válido no fim de um texto longo é o que o principal recebe, com os campos fixos e o caminho do texto inteiro', async ($, on) => {
+  const m = mundo($, on)
+  await m.inicio()
+  const texto = `${LONGO}\n\n\`\`\`json\n${JSON.stringify({ ...RECIBO_OK, bloqueia: [{ nivel: 'MAJOR', texto: 'asserção ausente', arquivo: 'a.ts:3' }] })}\n\`\`\``
+  const r = await m.relatar(texto)
+  expect(r.text).toContain('resultado: APROVADO')
+  expect(r.text).toContain(`sha: ${SHA40}`)
+  expect(r.text).toContain('- MAJOR: asserção ausente (a.ts:3)')
+  expect(r.text).toContain('proxima: integrar T24')
+  expect(r.text).toContain(`texto inteiro do retorno: ${DIR}/relatorios/ag1.md`)
+  expect(r.text).not.toContain('COLA-DO-TEXTO-ORIGINAL-FIM')
+  expect(RELATORIO(m)[0].texto).toBe(texto)
+})
+
+test('major-inteiro: a linha BLOCKER ou MAJOR vai inteira ao principal, mesmo acima do corte do resumo; o resto não', async ($, on) => {
+  const m = mundo($, on)
+  await m.inicio()
+  const major = `MAJOR: ${'a asserção não prova o ramo negativo; '.repeat(30)}FIM-DO-MAJOR`
+  const blocker = 'BLOCKER: o hash não é conferido (gates/src/x.ts:9)'
+  const texto = `Veredito: REPROVADO\n\n${'enchimento. '.repeat(200)}\n${major}\nlinha qualquer COLA-DO-TEXTO-ORIGINAL-FIM\n${blocker}`
+  const r = await m.relatar(texto)
+  expect(r.text).toContain(major)
+  expect(r.text).toContain(blocker)
+  expect(r.text).not.toContain('COLA-DO-TEXTO-ORIGINAL-FIM')
+  expect(r.text).toContain('Veredito: REPROVADO')
+})
+
+const SEGREDOS: Record<string, string> = {
+  ghp: `ghp_${'a'.repeat(24)}`, gho: `gho_${'a'.repeat(24)}`, 'gh[sur]': `ghs_${'a'.repeat(24)}`, github_pat: `github_pat_${'a'.repeat(44)}`, AKIA: `AKIA${'A'.repeat(14)}`, ASIA: `ASIA${'A'.repeat(14)}`,
+  BEGIN: '-----BEGIN PRIVATE KEY-----', 'sk-prefixado': `sk-ant-${'b'.repeat(36)}`, sk: `sk-${'b'.repeat(20)}`, xox: `xoxb-${'1'.repeat(14)}`, 'url-credencial': 'https://u:senha@host.exemplo/x',
+  Bearer: `Bearer ${'c'.repeat(20)}`, jwt: `eyJ${'a'.repeat(24)}.eyJ${'b'.repeat(24)}`,
+}
+for (const [familia, segredo] of Object.entries(SEGREDOS)) {
+  test(`segredo-no-texto-nao-vai-ao-arquivo (${familia}): texto com segredo não é gravado e segue como veio`, async ($, on) => {
+    const m = mundo($, on)
+    await m.inicio()
+    const texto = `${LONGO}\ncredencial: ${segredo}\n`
+    const r = await m.relatar(texto)
+    expect(RELATORIO(m)).toHaveLength(0)
+    expect(r.text).toBe(texto)
+  })
+}
+
+test('agente-fora-do-loop-intacto: sem plano.json na entrega o retorno segue intacto e nada é gravado', async ($, on) => {
+  const m = mundo($, on, { plano: false })
+  await m.inicio()
+  expect((await m.relatar(LONGO)).text).toBe(LONGO)
+  expect(RELATORIO(m)).toHaveLength(0)
+})
+
+test('agente-fora-do-loop-intacto (sem entrega): repositório sem entrega identificada ⇒ intacto, nada gravado', async ($, on) => {
+  const m = mundo($, on, { identificada: false })
+  await m.inicio()
+  expect((await m.relatar(LONGO)).text).toBe(LONGO)
+  expect(RELATORIO(m)).toHaveLength(0)
+})
+
+test('agente-fora-do-loop-intacto (id e texto): id fora da forma e texto vazio seguem intactos, nada gravado', async ($, on) => {
+  const m = mundo($, on)
+  await m.inicio()
+  expect((await m.relatar(LONGO, { agentId: '../fora' })).text).toBe(LONGO)
+  expect((await m.relatar('   ')).text).toBe('   ')
+  expect(RELATORIO(m)).toHaveLength(0)
 })
 

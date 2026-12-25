@@ -730,6 +730,7 @@ test('japarou-apos-aprendizado-e-mensagem: aprendizado, aprendizado.nada e dono.
   assert.equal(jaParou(diario(ini('a'), parar, ['aprendizado.nada', { ...g, motivo: 'nada' }])), true);
   assert.equal(jaParou(diario(ini('a'), parar, ['aprendizado', { tipo: 'E', status: 'M', ...g, evidencia: { eventos: [{ sessao: 's9', seq: 1 }] }, regra: 'r', entra_em: ['instantaneo'] }])), true);
   assert.equal(jaParou(diario(ini('a'), parar, ['dono.mensagem', { sha256: 'a'.repeat(64), chars: 3 }])), true);
+  assert.equal(jaParou(diario(ini('a'), parar, ['dono.prompt', { sha256: 'a'.repeat(64), chars: 3 }])), true, 'a marca do hook prompt-dono.sh não reabre a parada (T22 c2)');
   assert.equal(jaParou(diario(ini('a'), parar, ['dono.mensagem', { sha256: 'a'.repeat(64), chars: 3 }], con('a'))), false);
 });
 test('marca-de-progresso-ignora-aprendizado-e-mensagem: não zeram a espera de nao_conseguiu', () => {

@@ -12,6 +12,10 @@ Item com `comando: null` traz `alternativas` e não se escolhe de cabeça:
 
 Item de `responsavel: dono` não é seu e só sai por resposta do dono. Dúvida e operação do dono não vêm em `itens[]` nem no `lote`: aparecem em `loop.mjs fila listar` e no painel; teto e emenda do dono saem também no `lote`. `esperar` com `motivo: fila` quer dizer isso: rode `fila listar`, leve ao dono e siga o que estiver livre. O registro diz `orquestrador` ou `Sombra`, nunca `dono`.
 
+## Pergunta ao dono (`AskUserQuestion`)
+
+Com loop ativo (a entrega da branch tem `plano.json`), a guarda só deixa o `AskUserQuestion` passar se o `header` de cada pergunta traz a categoria do dono da D4 (`regra_negocio`, `custo`, `credencial`, `producao`, `apagar_dado`, `fora_da_regra`, `teto_esgotado`, `comando_falhou`, `dona_ilegivel`) ou `sombra:<8 primeiros do hash>` de uma decisão da Sombra com `fora_da_regra`. Sem isso (e com `tecnica`), a guarda nega e devolve o `sombra.mjs perguntar` montado: rode-o, a dúvida é da Sombra. Conversa que o dono abriu passa sem categoria: a janela é desta sessão e vai do prompt humano dele (o hook `prompt-dono.sh` grava a marca, com ou sem o mod) até o fim do turno que ele abriu (o fim do turno medido pelo mod ou o primeiro trabalho do loop depois do prompt, gravado na sessão ou na sessão `loop`, onde o CLI do loop e o `sombra.mjs` gravam); turno do mod ou do `/loop` depois, ou conversa do dono em outra sessão, não abre. O diário ilegível também passa, com aviso. Cada pergunta que passa com motivo grava `pergunta.dono`, `dona_ilegivel` inclusive. Só o `AskUserQuestion` é barrado: pergunta em texto livre não é.
+
 ## `sombra_recusou`
 
 `sombra_recusou`: a Sombra já recusou a liberação desta task e nada mudou depois (nenhum veredito, reabertura nem emenda da task): só um fato novo reabre a pergunta; até lá a task é do dono.

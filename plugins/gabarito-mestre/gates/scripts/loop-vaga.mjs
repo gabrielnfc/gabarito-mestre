@@ -7,6 +7,7 @@
  *   loop.mjs vaga listar
  *   loop.mjs sessao abrir <apelido> --entrega <ID> --assunto <t>
  *   loop.mjs sessao recuperar|fechar|assumir <apelido>
+ *   loop.mjs sessao mostrar <apelido>        (GM-33 T26) abre a aba do `claude attach` na janela da regente (só iTerm) ou imprime o comando; não grava nada
  *
  * A regente é a sessão do AMBIENTE (`CLAUDE_CODE_SESSION_ID`); `--sessao` é recusado (rc 2): com a regente morta, a flag faria `fechar` pular as condições de `assumir`.
  * Token, caminho de clone e conta nunca entram em evento nem em mensagem de erro. A abertura só vale pelo ESTADO em `claude agents --json --all`: rc 0 e `id` impresso não provam nada.
@@ -17,6 +18,7 @@ import { appendFileSync, closeSync, lstatSync, openSync, readdirSync, readFileSy
 import { resolve, sep } from 'node:path';
 import { lerConta } from '../lib/agentes.mjs';
 import { dirConfigClaude, ehConfigPadrao } from '../lib/config-claude.mjs';
+import { comandoAttach, mostrarSessao } from '../lib/terminal.mjs';
 import { dirEntrega, recusaCanario } from '../dist/diario.js';
 import { APELIDO_RE } from '../dist/formas.js';
 import { tasksEmVoo } from '../dist/pouso.js';
@@ -275,13 +277,71 @@ function conferirMcp(deps, reg) {
   if (st.isSymbolicLink() || !st.isFile() || !real(reg.mcp).startsWith(real(reg.raiz) + sep)) throw new deps.Falha('mcp_fora_da_raiz', 'o arquivo de MCP da vaga não é mais um arquivo regular dentro da raiz');
 }
 
-function nomeDaSessao(Falha, entrega, assunto) {
+const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*/; // com o @ largo (U+FF20) já normalizado; domínio sem ponto (fulano@localhost) também
+/** Sequência de 24 ou mais caracteres de token com letra E dígito (palavra comprida só de letras, como o assunto de 34 `x` do teste de limite, não é token). */
+const TOKEN_LONGO_RE = /(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{24,}/;
+const GUARDA_CHUVA_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
+const TASK_RE = /^T\d+$/;
+const PAPEL_RE = /^[a-z][a-z-]{1,39}$/;
+
+const semAcento = (t) => t.normalize('NFKC').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const palavras = (t) => semAcento(t).split(/[^a-z0-9]+/).filter((p) => p.length >= 3);
+
+/** Nome e e-mail do `git config --global`: as pessoas da config da máquina. Sem git, sem config ou erro: lista vazia. */
+function nomesDePessoaDaConfig() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
+  const le = (chave) => { try { return execFileSync('git', ['config', '--global', '--get', chave], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim(); } catch { return ''; } };
+  return [le('user.name'), le('user.email').split('@')[0]].filter((x) => x !== '');
+}
+
+/**
+ * O nome vai ao `--name` do claude, ao evento, ao painel e à aba: nunca leva segredo, e-mail nem nome de pessoa (REQ-SES-3).
+ * `pessoas`: nomes (completos) de pessoas da config; cada palavra de 3 letras ou mais deles recusa a palavra igual no nome, sem acento e sem maiúscula.
+ */
+function recusarDadoSensivel(Falha, nome, pessoas) {
+  // o nome vai ao evento `vaga.aberta`: um canário que o diário recusaria só seria visto depois de a sessão abrir
+  if (recusaCanario(nome) !== null || TOKEN_LONGO_RE.test(nome)) throw new Falha('segredo_no_assunto', 'o assunto casa o canário de segredo: nada foi aberto');
+  const proibidas = new Set(pessoas.flatMap((p) => (typeof p === 'string' ? palavras(p) : [])));
+  // nome colado ("GabrielNascimento valida"): palavra de 6 letras ou mais da pessoa dentro do nome sem separadores; as curtas ("ana") só como palavra inteira, para não recusar "análise"
+  const colado = semAcento(nome).replace(/[^a-z0-9]/g, '');
+  const longas = [...proibidas].filter((p) => p.length >= 6);
+  if (EMAIL_RE.test(nome.normalize('NFKC')) || palavras(nome).some((p) => proibidas.has(p)) || longas.some((p) => colado.includes(p))) throw new Falha('dado_pessoal_no_assunto', 'o nome leva e-mail ou nome de pessoa: nada foi aberto; use só o assunto da entrega');
+}
+
+function conferirTamanho(Falha, nome, quem) {
+  if ([...nome].length > NOME_MAX) throw new Falha('nome_longo', `o nome "${quem}" passa de ${NOME_MAX} caracteres: encurte`);
+  return nome;
+}
+
+/** Sessão da vaga: `<entrega> <assunto curto>` (REQ-SES-3). */
+export function nomeDaSessao(Falha, entrega, assunto, pessoas = []) {
   if (typeof entrega !== 'string' || !ENTREGA_RE.test(entrega)) throw uso(Falha, 'sessao abrir exige --entrega <ID> (ex.: PBI-7)');
   if (typeof assunto !== 'string' || assunto.trim() === '' || assunto !== assunto.trim() || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(assunto)) throw uso(Falha, 'sessao abrir exige --assunto <texto> de uma linha, sem controle');
   const nome = `${entrega} ${assunto}`;
-  if ([...nome].length > NOME_MAX) throw new Falha('nome_longo', `o nome "<entrega> <assunto>" passa de ${NOME_MAX} caracteres: encurte o assunto`);
-  // o nome vai ao evento `vaga.aberta`: um canário que o diário recusaria só seria visto depois de a sessão abrir
-  if (recusaCanario(nome) !== null) throw new Falha('segredo_no_assunto', 'o assunto casa o canário de segredo: nada foi aberto');
+  conferirTamanho(Falha, nome, '<entrega> <assunto>');
+  recusarDadoSensivel(Falha, nome, pessoas);
+  return nome;
+}
+
+/** Regente: `<guarda-chuva> orquestrador`. */
+export function nomeDaRegente(Falha, guardaChuva, pessoas = []) {
+  if (typeof guardaChuva !== 'string' || !GUARDA_CHUVA_RE.test(guardaChuva)) throw uso(Falha, 'o guarda-chuva do nome da regente tem letras, dígitos e - (até 40)');
+  const nome = `${guardaChuva} orquestrador`;
+  conferirTamanho(Falha, nome, '<guarda-chuva> orquestrador');
+  recusarDadoSensivel(Falha, nome, pessoas);
+  return nome;
+}
+
+/** Subagent: `<entrega> <task> <papel>`, com ` r<n>` da 2ª rodada em diante (a 1ª não leva sufixo). */
+export function nomeDoSubagent(Falha, entrega, task, papel, rodada = 1, pessoas = []) {
+  if (typeof entrega !== 'string' || !ENTREGA_RE.test(entrega)) throw uso(Falha, 'o nome do subagent exige a entrega no formato GM-33');
+  if (typeof task !== 'string' || !TASK_RE.test(task)) throw uso(Falha, 'o nome do subagent exige a task no formato T26');
+  if (typeof papel !== 'string' || !PAPEL_RE.test(papel)) throw uso(Falha, 'o nome do subagent exige o papel em minúsculas (ex.: implementador)');
+  if (!Number.isInteger(rodada) || rodada < 1) throw uso(Falha, 'a rodada do nome do subagent é um inteiro a partir de 1');
+  const nome = `${entrega} ${task} ${papel}${rodada >= 2 ? ` r${rodada}` : ''}`;
+  conferirTamanho(Falha, nome, '<entrega> <task> <papel>');
+  recusarDadoSensivel(Falha, nome, pessoas);
   return nome;
 }
 
@@ -358,7 +418,7 @@ function escreverSettings(deps, dir, apelido, token) {
 async function abrir(deps, apelido, flags) {
   const { Falha, c, env } = deps;
   recusarSeDeVaga(deps);
-  const nome = nomeDaSessao(Falha, flags.entrega, flags.assunto);
+  const nome = nomeDaSessao(Falha, flags.entrega, flags.assunto, deps.nomesDePessoa ?? nomesDePessoaDaConfig());
   const entrega = flags.entrega;
   const dir = pasta(deps);
   const reg = lerRegistro(deps, dir, apelido);
@@ -409,7 +469,12 @@ async function abrir(deps, apelido, flags) {
     if (!vencida && !tentativaFalhou(atual, deles)) throw new Falha('vaga_ocupada', `a vaga ${apelido} está abrindo a sessão "${atual.nome}"`);
     if (identidade(atual.regente, { sessao: sessaoRegente, pid: proc.pid, inicio: proc.inicio }) === 'outra') throw new Falha('so_a_regente', `a vaga ${apelido} é de outra regente: quem a abriu é quem a repete`);
     if (atual.tentativas >= TENTATIVAS_MAX) throw new Falha('teto_de_tentativas', `a vaga ${apelido} já gastou as ${TENTATIVAS_MAX} tentativas: solte com sessao recuperar ou sessao fechar`);
-    if (nomeDeFora(atual.ids)) throw recusarNome();
+    if (nomeDeFora(atual.ids)) {
+      // a sessão da própria vaga (nome e cwd dela) que ainda não está nos `ids` da reserva não é "de fora": a abertura anterior ainda a confere (backlog 391)
+      const fora = agentes.filter((a) => a.name === nome && !atual.ids.includes(a.id));
+      if (fora.every((a) => a.name === atual.nome && mesmoCwd(a, reg))) throw new Falha('vaga_ocupada', `a vaga ${apelido} tem a sessão "${atual.nome}", que a abertura anterior ainda não guardou: espere ou use sessao recuperar`);
+      throw recusarNome();
+    }
     tentativa = atual.tentativas + 1;
     anterior = atual;
     return { ...nova, regente: atual.regente, tentativas: tentativa, ids: atual.ids, desde: atual.ids.length };
@@ -484,6 +549,43 @@ async function confirmar(deps, { apelido, reg, nome, entrega, tentativa, posse, 
   return {
     ok: true, apelido, nome, id: posse.id, tentativa, copias_paradas: copias.length - naoParadas.length,
     ...(naoParadas.length === 0 ? {} : { avisos: [`${naoParadas.length} cópia(s) não pararam: elas não trabalham (sem posse), mas pare pelo id`] }),
+  };
+}
+
+// ── sessao mostrar ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Ver a sessão da vaga (REQ-SES-2). Só lê: `claude agents` e, no iTerm com a janela da regente achada, 1 `osascript`. O estado nunca depende da aba. Sessão de fora do registro
+ * (mesma entrega, id que a reserva não conhece) sai marcada `nao_e_minha`, só com o comando: nunca ganha aba nem ordem. A regente em `--bg` é a que tem `id` na lista.
+ */
+async function mostrar(deps, apelido) {
+  const { Falha, env } = deps;
+  recusarSeDeVaga(deps);
+  const dir = pasta(deps);
+  const reg = lerRegistro(deps, dir, apelido);
+  const reserva = reservaOcupada(deps, dir, apelido);
+  const todas = await listarSessoes(deps, reg, { todas: true });
+  const agentes = todas.filter((a) => typeof a.id === 'string');
+  const posse = lerPosseDoToken(dir, apelido, reserva.token);
+  if (posse === 'ilegivel') throw new Falha('vaga_ilegivel', `a posse da vaga ${apelido} está ilegível: nada foi feito`);
+  const deles = posse !== null ? agentes.filter((a) => a.id === posse.id) : daAbertura(reserva, agentes, reg);
+  if (deles.length === 0) throw new Falha('sem_sessao', 'a vaga não tem sessão que eu consiga achar pelo id ou pelo nome: se ela morreu, use sessao recuperar');
+  if (deles.length > 1) throw new Falha('sessao_ambigua', 'há mais de uma sessão com o nome da vaga e nenhuma posse: pare cada uma pelo id e use sessao recuperar');
+  const alvo = deles[0];
+  if (!ID_RE.test(alvo.id)) throw new Falha('id_invalido', 'o id da sessão não tem a forma esperada: nada foi aberto');
+  const regente = todas.find((a) => a.sessionId === env.CLAUDE_CODE_SESSION_ID);
+  const bg = regente !== undefined && typeof regente.id === 'string';
+  const conhecidos = new Set([...reserva.ids, alvo.id]);
+  const fora = agentes
+    .filter((a) => !conhecidos.has(a.id) && ID_RE.test(a.id) && a.name.startsWith(`${reserva.entrega} `))
+    .slice(0, 5)
+    .map((a) => ({ id: a.id, nome: a.name, nao_e_minha: true, comando: comandoAttach(a.id) }));
+  const v = viva(alvo)
+    ? await mostrarSessao({ env, bg, id: alvo.id, rodar: deps.rodar, prazoMs: deps.prazoAba })
+    : { aba: false, comando: comandoAttach(alvo.id), aviso: 'a sessão está parada: o comando só serve se o claude a retomar' };
+  return {
+    ok: true, apelido, nome: reserva.nome, id: alvo.id, estado: viva(alvo) ? 'viva' : 'parada', aba: v.aba, comando: v.comando,
+    ...(v.aviso === undefined ? {} : { aviso: v.aviso }), ...(fora.length === 0 ? {} : { fora_do_registro: fora }),
   };
 }
 
@@ -653,8 +755,9 @@ export async function sessao(deps, pos, flags) {
     recusarSeDeVaga(deps); // a sessão de vaga é recusada pelo que ela é antes de o uso ser conferido
     throw uso(deps.Falha, `sessao ${typeof sub === 'string' ? sub : ''} não leva flag (--entrega e --assunto são só do abrir)`);
   }
+  if (sub === 'mostrar') return await mostrar(deps, apelidoDe(deps, pos));
   if (sub === 'recuperar') return await recuperar(deps, apelidoDe(deps, pos));
   if (sub === 'fechar') return await fechar(deps, apelidoDe(deps, pos));
   if (sub === 'assumir') return await assumir(deps, apelidoDe(deps, pos));
-  throw uso(deps.Falha, 'sessao espera `abrir <apelido> --entrega <ID> --assunto <t>`, `recuperar`, `fechar` ou `assumir <apelido>`');
+  throw uso(deps.Falha, 'sessao espera `abrir <apelido> --entrega <ID> --assunto <t>`, `mostrar`, `recuperar`, `fechar` ou `assumir <apelido>`');
 }

@@ -28,6 +28,8 @@ export const TIPOS_EVENTO                        = Object.freeze([
   'task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo',
   // GM-32 T20: a pergunta ao dono, o recibo gravado, o aviso da sessão e a limpeza confirmada pelo mod (tipos novos da 2.8.1)
   'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa',
+  // GM-33 T22: a marca do prompt do dono que o hook UserPromptSubmit grava (tipo próprio: dono.mensagem abre a pendência de aprendizado)
+  'dono.prompt',
 ]                                         );
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
@@ -73,8 +75,8 @@ const ESTADOS_PR                    = ['aberto', 'mergeado', 'fechado'];
 export const VIAS_PR                    = ['head', 'titulo'];
 /** GM-18 (DS1): o `via` de `entrega.encerrada` acrescenta `dono` (comando humano); `fato.medido pr` segue só com `VIAS_PR`. */
 export const VIAS_ENCERRAMENTO                    = [...VIAS_PR, 'dono'];
-/** GM-31 T1 (REQ-FIL-1, D4): as categorias de uma dúvida; `tecnica` vai à Sombra, o resto ao dono; as 2 últimas só o sistema as grava (teto esgotado, comando que falhou 2 vezes). */
-export const CATEGORIAS                    = Object.freeze(['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou']);
+/** GM-31 T1 (REQ-FIL-1, D4): as categorias de uma dúvida; `tecnica` vai à Sombra, o resto ao dono; as 3 últimas só o sistema as grava (teto esgotado, comando que falhou 2 vezes, dona sem processo legível: GM-33 T22, D4). */
+export const CATEGORIAS                    = Object.freeze(['tecnica', 'regra_negocio', 'custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou', 'dona_ilegivel']);
 /** GM-31 T1: id de item da fila, `<sessao>:<seq>` (a dúvida é a do evento; a emenda é `emendas:<seq>`). */
 export const ITEM_RE         = /^[A-Za-z0-9._-]{1,128}:[1-9]\d{0,14}$/;
 /** GM-31 T1 (REQ-SES-1): apelido da vaga, vira nome de arquivo na pasta de estado: nunca caminho. */
@@ -374,7 +376,7 @@ const donoMensagem        = (o) => {
   const chars = campo(o, 'chars');
   const charsErro = chars === undefined ? obrigatorio('chars') : typeof chars === 'number' && Number.isInteger(chars) && chars >= 0 ? null : 'campo `chars` inválido: esperado inteiro ≥ 0';
   const extra = Object.keys(o).find((k) => k !== 'sha256' && k !== 'chars');
-  return primeiro(exigirSha256(o), charsErro, extra === undefined ? null : `campo \`${extra}\` não permitido: \`dono.mensagem\` carrega só {sha256, chars}`);
+  return primeiro(exigirSha256(o), charsErro, extra === undefined ? null : `campo \`${extra}\` não permitido: \`dono.mensagem\` e \`dono.prompt\` carregam só {sha256, chars}`);
 };
 
 // ── GM-14 T1: fato.medido, nota, dono.resposta ────────────────────────────────────────────────────────────────────────────────
@@ -876,6 +878,8 @@ const REGRAS                             = new Map               ([
   ['aprendizado', aprendizado],
   ['aprendizado.nada', aprendizadoNada],
   ['dono.mensagem', donoMensagem],
+  // GM-33 T22: a marca do hook `prompt-dono.sh` tem a mesma forma (só {sha256, chars}) e outro tipo
+  ['dono.prompt', donoMensagem],
   // GM-14: fato medido (forma exata por chave), anotação do orquestrador e resposta do dono por botão.
   ['fato.medido', fatoMedido],
   ['nota', nota],

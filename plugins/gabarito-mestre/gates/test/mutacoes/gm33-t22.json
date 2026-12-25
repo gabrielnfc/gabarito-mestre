@@ -1,0 +1,330 @@
+[
+  {
+    "nome": "T22a_aceita_tecnica",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "CATEGORIAS.filter((c) => c !== 'tecnica')",
+    "para": "CATEGORIAS.filter((c) => c !== 'nada')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern categoria-tecnica-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22b_hash_sem_fora_da_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "d?.fora_da_regra === true && typeof d.pergunta_hash",
+    "para": "typeof d.pergunta_hash",
+    "teste": "node --experimental-strip-types --test --test-name-pattern hash-sem-fora-da-regra-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22b2_hash_nao_conferido_no_diario",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "[...fora].find((x) => x.startsWith(m[1]))",
+    "para": "[...fora, m[1]].find((x) => x.startsWith(m[1]))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern hash-sem-fora-da-regra-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22b3_hash_com_menos_de_8_digitos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "/^sombra:([0-9a-f]{8})$/",
+    "para": "/^sombra:([0-9a-f]{1,8})$/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern hash-sem-fora-da-regra-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22e_loop_sem_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (!existsSync(join(dir, 'plano.json'))) return principal",
+    "para": "if (false) return principal",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-loop-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22e2_sem_onboarding_conta_como_loop",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (raizSessao === null || !onboarding) return",
+    "para": "if (raizSessao === null) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-loop-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22d_nega_sem_o_comando",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "Dúvida técnica é da Sombra: ${comandoDaSombra(perguntas)}",
+    "para": "Dúvida técnica é da Sombra.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-categoria-nega-com-o-comando test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22d2_aspas_do_comando",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "t.replace(/'/g, `'\\\\''`)",
+    "para": "t",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-categoria-nega-com-o-comando test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22g_passou_nao_grava",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "for (const dados of r.gravar) append(",
+    "para": "for (const dados of []) append(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern passou-grava test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22g2_grava_o_hash_curto",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "gravar.push({ pergunta_hash: hash, sessao })",
+    "para": "gravar.push({ pergunta_hash: m[1], sessao })",
+    "teste": "node --experimental-strip-types --test --test-name-pattern passou-grava test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22h_diario_ilegivel_nega",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (!lido.ok || sessao === null) return { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL };",
+    "para": "if (!lido.ok || sessao === null) return { tipo: 'nega', motivo: 'ilegivel' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern diario-ilegivel-passa-e-avisa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22h2_ilegivel_passa_calado",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (r.aviso !== undefined) emitir(",
+    "para": "if (false) emitir(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern diario-ilegivel-passa-e-avisa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22i_so_a_primeira_pergunta_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "else semMotivo = true;",
+    "para": "else { }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern pergunta-com-uma-sem-motivo-nega test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22m_qualquer_header_serve",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "CATEGORIAS_DO_DONO.includes(header)",
+    "para": "header !== ''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-categoria-nega-com-o-comando test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22c_barra_a_conversa_do_dono",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return marcaDeProgresso(depois) === 0;",
+    "para": "return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22i_marca_de_outra_sessao_abre",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const meus = eventos.filter((e) => e.sessao === sessao)",
+    "para": "const meus = eventos.filter((e) => true)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22i_marca_do_mod_abre",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const meus = eventos.filter((e) => e.sessao === sessao)",
+    "para": "const meus = eventos.filter((e) => e.sessao === sessao || e.sessao === 'dono')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22i_sessao_dono_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (sessao === SESSAO_DO_MOD) return false;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22j_so_task_iniciada_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return marcaDeProgresso(depois) === 0;",
+    "para": "return !depois.some((e) => e.tipo === 'task.iniciada');",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22j_trabalho_nao_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return marcaDeProgresso(depois) === 0;",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22k_turno_do_relogio_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (depois.some((e) => e.tipo === 'custo.medicao' && e.agente === 'orquestrador')) return false;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22k_custo_de_subagent_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "e.tipo === 'custo.medicao' && e.agente === 'orquestrador'",
+    "para": "e.tipo === 'custo.medicao'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22k_marca_so_a_primeira",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "meus.forEach((e, i) => { if (ehMarcaDoDono(e)) marca = i; });",
+    "para": "meus.forEach((e, i) => { if (ehMarcaDoDono(e) && marca < 0) marca = i; });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern conversa-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22m_hook_nao_grava_a_sessao",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const res = append(dir, sessao, { ts: new Date().toISOString(), autor, sessao, agente: 'dono'",
+    "para": "const res = append(dir, 'dono', { ts: new Date().toISOString(), autor, sessao: 'dono', agente: 'dono'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22n_hook_grava_o_texto",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "chars: prompt.length };",
+    "para": "chars: prompt.length, texto: prompt };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22n_hook_grava_o_texto_cru",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "chars: prompt.length };",
+    "para": "chars: prompt.length }; appendFileSync(join(dir, \"texto.txt\"), prompt);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22o_hook_escreve_em_stdout",
+    "arquivo": "plugins/gabarito-mestre/hooks/prompt-dono.sh",
+    "de": "node \"$GUARDA\" >/dev/null || true",
+    "para": "echo '{}'; node \"$GUARDA\" >/dev/null || true",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22o_hook_sem_node_bloqueia",
+    "arquivo": "plugins/gabarito-mestre/hooks/prompt-dono.sh",
+    "de": "(fail-open declarado)\" >&2",
+    "para": "(fail-open declarado)\" >&2; exit 2",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22p_hook_grava_prompt_do_mod",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "].some((p) => prompt.startsWith(p))",
+    "para": "].some((p) => false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22p_hook_grava_sem_loop",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (!existsSync(join(dir, 'plano.json'))) return;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22p_hook_grava_sessao_ruim",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "payload.session_id !== SESSAO_DO_MOD ? payload.session_id : null",
+    "para": "true ? payload.session_id : null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22q_hook_nao_registrado",
+    "arquivo": "plugins/gabarito-mestre/hooks/hooks.json",
+    "de": "hooks/prompt-dono.sh",
+    "para": "hooks/remind-orchestrator.sh",
+    "teste": "node --experimental-strip-types --test --test-name-pattern UserPromptSubmit ../hooks/test/hooks-json.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22r_dona_ilegivel_fora_de_categorias",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/formas.js",
+    "de": "'comando_falhou', 'dona_ilegivel']",
+    "para": "'comando_falhou']",
+    "teste": "node --experimental-strip-types --test --test-name-pattern categoria-do-dono-passa test/guarda-pergunta.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22r_dona_ilegivel_fora_de_categorias_forma",
+    "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+    "de": "'comando_falhou', 'dona_ilegivel']",
+    "para": "'comando_falhou']",
+    "teste": "node --experimental-strip-types --test --test-name-pattern formas-gm31-listas test/formas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22s_relogio_abre_a_janela",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (PROMPT_DO_RELOGIO_RE.test(prompt))",
+    "para": "if (false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern relogio-nao-abre ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22t_marca_volta_a_dono_mensagem",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const TIPO_MARCA_DO_DONO = 'dono.prompt'",
+    "para": "const TIPO_MARCA_DO_DONO = 'dono.mensagem'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern marca-nao-abre-pendencia ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22u_tipo_novo_fora_de_formas",
+    "arquivo": "plugins/gabarito-mestre/gates/src/formas.ts",
+    "de": "['dono.prompt', donoMensagem]",
+    "para": "['dono.prompt', () => null]",
+    "teste": "node --experimental-strip-types --test --test-name-pattern formas-dono-prompt test/formas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22v_marca_conta_como_progresso",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/pouso.js",
+    "de": "'dono.mensagem', 'dono.prompt',",
+    "para": "'dono.mensagem',",
+    "teste": "node --experimental-strip-types --test --test-name-pattern marca-nao-e-progresso ../hooks/test/prompt-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T22w_trabalho_da_sessao_loop_nao_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "cwd": "plugins/gabarito-mestre/gates",
+    "de": "depois.push(...doLoop);",
+    "para": "void doLoop;",
+    "teste": "node --experimental-strip-types --test test/guarda-pergunta.test.mjs ../hooks/test/prompt-dono.test.mjs"
+  },
+  {
+    "nome": "T22w_trabalho_da_sessao_loop_sem_ordem_por_ts",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "cwd": "plugins/gabarito-mestre/gates",
+    "de": "e.sessao === SESSAO_DO_LOOP && String(",
+    "para": "e.sessao === SESSAO_DO_LOOP && true || String(",
+    "teste": "node --experimental-strip-types --test test/guarda-pergunta.test.mjs ../hooks/test/prompt-dono.test.mjs"
+  },
+  {
+    "nome": "T22w_qualquer_sessao_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "cwd": "plugins/gabarito-mestre/gates",
+    "de": "e.sessao === SESSAO_DO_LOOP &&",
+    "para": "true &&",
+    "teste": "node --experimental-strip-types --test test/guarda-pergunta.test.mjs ../hooks/test/prompt-dono.test.mjs"
+  }
+]

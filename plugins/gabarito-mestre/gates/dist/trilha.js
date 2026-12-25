@@ -96,19 +96,39 @@ function ligadaPorResposta(evs          , re               , sessao         )   
   return null;
 }
 
+/** `em` (ms) da última `entrega.reaberta` válida da entrega (`em` ilegível não zera a anterior); `NaN` sem reabertura. A regra única de `prs()` e de `prSoPeloTitulo` (c2 r1 MAJOR). */
+function reabertaMsDe(evs          , entrega               )         {
+  let reabertaMs = NaN;
+  for (const e of evs) {
+    if (entrega === null || e.tipo !== 'entrega.reaberta' || obj(e.dados).entrega !== entrega) continue;
+    const em = ms(obj(e.dados).em);
+    if (!Number.isNaN(em)) reabertaMs = Math.max(reabertaMs || -Infinity, em); // `em` ilegível não zera a reaberta anterior (r1 MINOR)
+  }
+  return reabertaMs;
+}
+
+/** O PR mergeado (fato `v`, medido em `ts`) conta depois da última reabertura? Só o `mergeado_em` (ou o `ts` do fato sem ele) posterior a `reabertaMs` publica; sem reabertura, sempre. */
+function mergeadoAposReaberta(v                         , ts        , reabertaMs        )          {
+  return Number.isNaN(reabertaMs) || !((typeof v.mergeado_em === 'string' ? ms(v.mergeado_em) : ms(ts)) <= reabertaMs);
+}
+
                                                                                                                                      
 
 /**
- * Último estado medido por número; "último PR" = maior número; `aberto` = maior número aberto. GM-15 (T3): o PR achado por `via: 'titulo'`
- * vale mesmo com head sem o ID; o descarte por head (head que não casa a entrega) vale só para `via: 'head'` ou fato sem `via`.
+ * Último estado medido por número; "último PR" = maior número; `aberto` = maior número aberto. GM-33 T31 (#97, REQ-MIU-1): o PR achado só por `via: 'titulo'`
+ * nunca publica sozinho (sai daqui, como a `via` desconhecida; só o aviso de plano aberto o conta, `comTitulo`); o descarte por head (head que não casa a entrega)
+ * vale para `via: 'head'` ou fato sem `via`. `entrega.reaberta` (a última) tira o PR mergeado até ela (`mergeado_em`, ou o `ts` do fato sem ele): reabrir despublica.
  * `entrega` ausente ⇒ sem descarte (só os testes antigos de `prs` não passam por `trilhaDe`).
  */
-function prs(evs          , entrega               , idPadrao        , ignorar                                          )           {
+function prs(evs          , entrega               , idPadrao        , ignorar                                          , comTitulo = false)           {
   const por = new Map                ();
+  const reabertaMs = reabertaMsDe(evs, entrega);
   for (const e of evs) {
     const v = fatoMedido(e, 'pr');
     if (!v || !Number.isInteger(v.numero) || typeof v.estado !== 'string') continue;
     if (ignorar !== undefined && ignorar(v)) { por.delete(v.numero          ); continue; } // GM-23 T14: só o aviso de plano aberto ignora (a fase PR de `trilhaDe` não)
+    if (v.via !== undefined && v.via !== 'head' && !(v.via === 'titulo' && comTitulo)) { por.delete(v.numero          ); continue; } // #97: título sozinho e `via` desconhecida não publicam
+    if (v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) { por.delete(v.numero          ); continue; }
     if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {
       por.delete(v.numero          ); // o PR "saiu" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)
       continue;
@@ -124,6 +144,33 @@ function prs(evs          , entrega               , idPadrao        , ignorar   
     if (estado === 'aberto' && (aberto === null || numero > aberto)) aberto = numero;
   }
   return { ultimo, aberto, mergeado, total: por.size };
+}
+
+/**
+ * GM-33 T31 (#97, REQ-MIU-1): o maior PR mergeado casado SÓ pelo título (`via: 'titulo'`), que não publica sozinho; vira aviso com o comando `encerrar`. `null` quando
+ * não há, quando algum PR por `head` com a `base` da entrega (`main` por omissão) já publica, quando o dono já encerrou (`entrega.encerrada` vigente) ou quando o PR é `pr.parcial` da entrega.
+ */
+export function prSoPeloTitulo(eventos          , entrega        , base = 'main')                {
+  const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
+  if (!ord.ok || encerramentoDe(ord.eventos, entrega).encerrada) return null;
+  const parciais = new Set        ();
+  let titulo                = null;
+  const porNumero = new Map                                                    ();
+  const reabertaMs = reabertaMsDe(ord.eventos, entrega);
+  for (const e of ord.eventos) {
+    const d = obj(e.dados);
+    if (e.tipo === 'pr.parcial' && d.entrega === entrega && Number.isInteger(d.pr)) parciais.add(d.pr          );
+    const v = fatoMedido(e, 'pr');
+    if (v && Number.isInteger(v.numero) && typeof v.estado === 'string') porNumero.set(v.numero          , { v, ts: e.ts });
+  }
+  for (const [numero, { v, ts }] of porNumero) {
+    if (v.estado !== 'mergeado' || parciais.has(numero)) continue;
+    // só o head que PUBLICA cala o aviso: a base da entrega (como `podeEncerrar`) e mergeado depois da última reabertura (a regra de `prs()`, `mergeadoAposReaberta`)
+    if (v.via === 'head' && v.base === base && mergeadoAposReaberta(v, ts, reabertaMs)) return null;
+    const via = v.via;
+    if (via === 'titulo' && (titulo === null || numero > titulo)) titulo = numero;
+  }
+  return titulo;
 }
 
 const escapar = (id        )         => id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
@@ -222,7 +269,7 @@ export function avisoDePlanoAberto(eventos          , entrega        , idPadrao 
   const p = prs(evs, entrega, idPadrao, (v) => {
     if (parciais.has(v.numero          )) return true;
     return proprias.size > 0 && typeof v.branch === 'string' && !proprias.has(v.branch) && ms(v.mergeado_em) < inicio;
-  });
+  }, true); // GM-33 T31: o aviso de plano aberto conta também o PR casado só pelo título (é o que ele avisa; não publica)
   if (p.mergeado === null) return null;
   return { pr: p.mergeado, abertas: tasksAbertas(plano.tasks, ord.eventos) };
 }
@@ -234,14 +281,13 @@ export function planoAberto(tasks          , eventos          )          {
 
 /**
  * GM-15 T3 (REQ-ENT-1 a, b, c): este PR pode encerrar a entrega `id`? PR com a `base` da entrega (GM-20 REQ-CRD-2: parâmetro, `main` por omissão; fato sem `base` nunca encerra), mergeado, head casando
- * o ID (`via: 'head'`) ou título casando (`via: 'titulo'`), que ainda não encerrou; depois de `entrega.reaberta`, só com `mergeado_em` posterior a `em`.
+ * o ID (`via: 'head'`; GM-33 T31 #97: a `via: 'titulo'` não encerra, vira aviso), que ainda não encerrou; depois de `entrega.reaberta`, só com `mergeado_em` posterior a `em`.
  * GM-21 T1: (DT1) com `plano` (as tasks do `plano.json`) e alguma aberta (`planoAberto`), nenhum PR encerra, por nenhuma `via`; sem `plano` (ou `null`), a regra de hoje.
  * (DT2) entrega com ao menos 1 `task.integrada`: só encerra o PR com `mergeado_em` >= o `ts` da última integração menos 5 min (margem de relógio).
  */
 export function podeEncerrar(eventos          , id        , pr          , base = 'main', plano                             = null)          {
   if (pr === null || typeof pr !== 'object' || pr.estado !== 'mergeado' || pr.base !== base || !Number.isInteger(pr.numero)) return false;
-  if (pr.via === 'head') { if (idDaBranch(pr.branch ?? null, escapar(id)) !== id) return false; }
-  else if (pr.via !== 'titulo') return false;
+  if (pr.via !== 'head' || idDaBranch(pr.branch ?? null, escapar(id)) !== id) return false; // GM-33 T31 (#97): só a branch da entrega encerra; o título sozinho vira aviso (`prSoPeloTitulo`)
   const enc = encerramentoDe(eventos, id);
   if (enc.encerrada || enc.prsQueEncerraram.includes(pr.numero)) return false;
   if (plano !== null && typeof plano === 'object' && planoAberto(plano.tasks, eventos)) return false;
@@ -350,7 +396,8 @@ export function trilhaDe(fatos             , eventos          )         {
   const plano = f.plano !== null && typeof f.plano === 'object' ? { tasks: lista        (f.plano.tasks) } : null;
   const segundo = doId.length >= 1 || plano !== null || f.ledger === true;
   const semFonte = daBranch !== candidato; // sem branch com o ID: nem plano.json nem `gh pr list --head` têm onde procurar
-  const pr = prs(evs, candidato, f.idPadrao);
+  // GM-33 T31 (#97): o PR só de título conta na fase PR só com `entrega.encerrada` vigente (o dono o confirmou em `encerrar`: a mesma regra de `entregaPublicada`)
+  const pr = prs(evs, candidato, f.idPadrao, undefined, !corrompido && encerramentoDe(evs, candidato).encerrada);
 
   // Fase PR: fonte falhou ⇒ `?`; senão último (maior número) mergeado e nenhum aberto.
   let celPr        ;

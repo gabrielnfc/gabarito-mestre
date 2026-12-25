@@ -168,7 +168,8 @@ for (const comSessao1 of [true, false]) {
   // (a.2) o MECANISMO da versão final: PR final SINTÉTICO de fixture (9001), declarado como tal no nome, no comentário e no `gh`
   test(`aceite-versao-final-sintetica-encerra: ${nome}, PR de versão final SINTÉTICO (fixture 9001) ⇒ 1 linha "GM-14 entregue", 0 item no DEPENDE, Stop mudo, próxima oferecida; o mesmo depois de dono.resposta posterior ao merge`, () => {
     const antes = fotoDoCheckout();
-    const d = replayGm14({ comSessao1 });
+    // #97 (GM-33 T31): o PR final sai da branch da entrega (a sessão está na dele, via head); só pelo título não encerraria
+    const d = replayGm14({ comSessao1, branch: 'chore/GM-14-virada-final-sintetica' });
 
     // controle: antes do `medir` a GM-14 está em aberto (o teste não passa por vacuidade)
     const aberta = estado(d);
@@ -178,7 +179,7 @@ for (const comSessao1 of [true, false]) {
     // o `medir` pelo CLI real, com o `gh` de fixture: só o PR final SINTÉTICO encerra; o #22 (alpha.1) e o #8 (mergeado de outra entrega) não
     const m = medir(d, FINAL);
     assert.equal(m.ok, true, JSON.stringify(m));
-    assert.deepEqual(encerradas(d).map((x) => x.dados), [{ entrega: 'GM-14', pr: 9001, via: 'titulo', mergeado_em: MERGE_FINAL }], 'c6: encerra pelo PR final sintético (9001), nunca pelo #22 (pré-versão) nem pelo #8');
+    assert.deepEqual(encerradas(d).map((x) => x.dados), [{ entrega: 'GM-14', pr: 9001, via: 'head', mergeado_em: MERGE_FINAL }], 'c6: encerra pelo PR final sintético (9001), nunca pelo #22 (pré-versão) nem pelo #8');
     // c10 (M27b): o #8 que o `events.sessao-1.jsonl` dá como `aberto` é REMEDIDO por número e vira mergeado (de outra entrega); sem o arquivo, nenhum fato do #8 existe
     const f8 = fato8(d);
     if (comSessao1) {

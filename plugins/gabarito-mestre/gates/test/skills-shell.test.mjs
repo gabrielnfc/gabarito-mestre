@@ -12,6 +12,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { montar, rodar, eventosDe, ENV_GIT } from './_adaptador-helpers.mjs';
+import { register as registrarMod } from '../../mod/gabarito.mjs';
+import { comRecibo, recibo as reciboDoCli } from '../scripts/loop-recibo.mjs';
+import { mostrarSessao, TERMINAIS_MEDIDOS } from '../lib/terminal.mjs';
 
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -791,7 +795,7 @@ test('skill-duvida-com-categoria: os 2 comandos de `anotar --tipo duvida` da ski
   assert.match(completos[0], /^anotar --tipo duvida --categoria regra_negocio --texto /);
   // o `item_do_dono` é do dono: a categoria é uma das que o CLI manda ao dono (não `tecnica`) e a lista existe no CLI
   const cli = readFileSync(join(PLUGIN, 'gates/src/formas.ts'), 'utf8');
-  assert.match(cli, /CATEGORIAS: readonly string\[\] = Object\.freeze\(\['tecnica', 'regra_negocio',/);
+  assert.match(cli, /CATEGORIAS: readonly string\[\] = Object\.freeze\(\['tecnica', 'regra_negocio',.*'comando_falhou', 'dona_ilegivel'\]\);/);
   // a regra genérica de `anotar` diz que a dúvida leva categoria, e que `tecnica` leva `--task`
   const geral = linhaDe(t, 'Sem plano e sem pedir licença');
   assert.ok(geral !== undefined);
@@ -1038,4 +1042,394 @@ test('texto-da-2-8-1-numeros-da-espera: o prazo máximo e as renovações do CHA
   assert.ok(lerSkill().includes(`(até ${horas} h; \`--encerrar <m>\` a tira)`), 'a skill diz o mesmo prazo');
   // o prazo do núcleo (dist) é o mesmo do CLI: 2 constantes, 1 número
   assert.match(readFileSync(join(PLUGIN, 'gates', 'dist', 'loop.js'), 'utf8'), new RegExp(`const ESPERA_MAX_MS = ${horas} \\* 60 \\* 60 \\* 1000;`));
+});
+
+// ── GM-33 T32: o CHANGELOG [2.8.2] diz onde cada coisa aparece e nunca dá por fechado o que ficou parcial ou adiado ─────────────────────────────────────────────────────────
+
+/** O trecho de `### <titulo>` até o próximo `### ` da seção do CHANGELOG (ou o fim dela). */
+const trechoDoChangelog = (sec, titulo) => {
+  const ini = sec.indexOf(`### ${titulo}\n`);
+  assert.ok(ini >= 0, `o CHANGELOG [2.8.2] tem a seção "### ${titulo}"`);
+  const fim = sec.indexOf('\n### ', ini + 5);
+  return sec.slice(ini, fim < 0 ? undefined : fim);
+};
+/** Como `testeExiste`, e aceita o nome seguido de ` (#issue…)`: vários testes da 2.8.2 levam a issue entre parênteses logo depois do nome. */
+const testeComNome = (nome, arquivo) => {
+  const f = join(PLUGIN, 'gates', 'test', arquivo);
+  assert.ok(existsSync(f), `${arquivo} não existe`);
+  return new RegExp(`(?:^|\\s)test\\((?:'|\`)${nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?::|'|\`| \\()`, 'm').test(readFileSync(f, 'utf8'));
+};
+/** Issues que a 2.8.2 deixa abertas, inteiras (adiadas) ou em parte (#99, que fica com REG-3 e REG-4): nunca aparecem como fechadas. A #132 nem aparece. */
+const ADIADAS_DA_2_8_2 = [75, 86, 99, 103, 105, 111, 114];
+
+test('texto-da-2-8-2-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.2] existe com o nome exato; só a #97 fecha; a #99 é parcial e as adiadas são adiadas; o relógio vai para a 2.8.3; a #132 não aparece; a skill pede o /loop e não cita o relógio nem ensina `liberar --origem orquestrador|automatica`', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  // cada `nome` (`arquivo`) do CHANGELOG [2.8.2] existe, com o nome exato, no arquivo citado
+  const refs = [...sec.matchAll(/`([a-z0-9-]+)` \(`([A-Za-z0-9._-]+\.test\.(?:mjs|ts))`\)/g)];
+  assert.ok(refs.length >= 12, `${refs.length} testes citados`);
+  for (const [, nome, arquivo] of refs) assert.ok(testeComNome(nome, arquivo), `o teste ${nome} não existe em ${arquivo}`);
+  // só a #97 fecha, com os 2 testes (a função e o CLI real)
+  const fecha = trechoDoChangelog(sec, 'Issues que fecham');
+  const linhas = fecha.split('\n').filter((l) => /^- #\d+/.test(l));
+  assert.deepEqual(linhas.map((l) => Number(/^- #(\d+)/.exec(l)[1])), [97], 'a 2.8.2 fecha só a #97');
+  assert.ok(linhas[0].includes('`pr-de-planejamento-nao-publica` (`encerramento.test.ts`)') && linhas[0].includes('`pr-de-planejamento-nao-publica` (`entrega-encerrada-cli.test.mjs`)'), 'a #97 cita o teste da função e o do CLI real');
+  // a #99 é parcial, com o teste da sessão auxiliar e o que fica (REG-3 e REG-4)
+  const parcial = trechoDoChangelog(sec, 'Parcial');
+  const linhasParcial = parcial.split('\n').filter((l) => /^- #\d+/.test(l));
+  assert.deepEqual(linhasParcial.map((l) => Number(/^- #(\d+)/.exec(l)[1])), [99], 'só a #99 é parcial');
+  assert.ok(linhasParcial[0].includes('`auxiliar-sem-pergunta` (`perguntas.test.ts`)') && /REQ-REG-3/.test(linhasParcial[0]) && /REQ-REG-4/.test(linhasParcial[0]), 'a #99 cita o teste e o que fica (REQ-REG-3 e REQ-REG-4)');
+  // o adiado: o relógio para a 2.8.3, o resto para a 2.9.x, cada um com o REQ
+  const adiado = trechoDoChangelog(sec, 'Adiado');
+  assert.match(adiado, /2\.8\.3[^\n]*REQ-REL-1/,'o relógio (REQ-REL-1) é adiado para a 2.8.3');
+  for (const req of ['REQ-GRD-2', 'REQ-PNL-1', 'REQ-DNO-3', 'REQ-PNL-2', 'REQ-REG-1', 'REQ-REG-3', 'REQ-REG-4', 'REQ-REG-8', 'REQ-REG-9', 'REQ-AMB-1']) assert.ok(adiado.includes(req), `o adiado cita ${req}`);
+  for (const n of [75, 86, 103, 105, 111, 114]) assert.match(adiado, new RegExp(`#${n}\\b`), `o adiado cita a #${n}`);
+  assert.match(adiado, /2\.9\.x/);
+  // nunca dado como fechado: nenhuma adiada ou parcial na lista que fecha, e nenhuma linha que a cite diz `fecha`
+  for (const n of ADIADAS_DA_2_8_2) assert.ok(!linhas.some((l) => l.startsWith(`- #${n}`)), `#${n} não fecha na 2.8.2`);
+  for (const l of sec.split('\n')) {
+    const cita = ADIADAS_DA_2_8_2.filter((n) => new RegExp(`#${n}\\b`).test(l));
+    if (cita.length === 0 || l.startsWith('### ')) continue;
+    assert.doesNotMatch(l, /\bfech(a|am|ada|adas|ado|ou)\b/i, `a linha dá por fechada a #${cita.join(', #')}: ${l.slice(0, 100)}`);
+    assert.match(l, /parcial|adiad|ficam?|segue aberta|2\.9\.x|2\.8\.3/i, `a linha da #${cita.join(', #')} não diz que fica aberta: ${l.slice(0, 100)}`);
+  }
+  // a #132 é da 2.8.3 e não aparece no CHANGELOG da 2.8.2
+  assert.doesNotMatch(sec, /#132\b/, 'o CHANGELOG [2.8.2] não cita a #132');
+  // a skill pede o /loop como hoje e não cita o relógio nem ensina o `liberar` com origem (2.8.3), nem a skill nem o anexo
+  const skill = lerSkill();
+  const anexo = readFileSync(join(PLUGIN, 'skills/gabarito-loop/fila-e-vaga.md'), 'utf8');
+  assert.match(skill, /Rode a entrega sob `\/loop` dinâmico \(sem intervalo\)/, 'a skill segue pedindo o /loop');
+  for (const [nome, t] of [['SKILL.md', skill], ['fila-e-vaga.md', anexo]]) {
+    assert.doesNotMatch(t, /rel[óo]gio|REQ-REL-1/i, `${nome} não cita o relógio`);
+    assert.doesNotMatch(t, /--origem (orquestrador|automatica)/, `${nome} não ensina \`--origem orquestrador\` nem \`--origem automatica\``);
+  }
+});
+
+test('texto-da-2-8-2-formas-do-cli: o que o CHANGELOG [2.8.2] diz de `recibo` e de `sessao mostrar` é a linha de uso do CLI real, e a fumaça da 2.8.2 tem os 4 casos que ele cita', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const uso = usoDoCli();
+  for (const forma of ['recibo --de <json> [--mensagem]', 'sessao mostrar|recuperar|fechar|assumir <apelido>']) {
+    assert.ok(uso.includes(forma), `a linha de uso do CLI traz ${forma}`);
+    assert.ok(sec.includes(forma.startsWith('sessao') ? '`loop.mjs sessao mostrar <apelido>`' :`\`loop.mjs ${forma}\``), `o CHANGELOG cita ${forma}`);
+  }
+  for (const nome of ['fumaca-gm33-espera', 'fumaca-gm33-recibo', 'fumaca-gm33-recibo-na-saida', 'fumaca-gm33-sessao-auxiliar']) {
+    assert.ok(sec.includes(`\`${nome}\` (\`fumaca-gm33.test.mjs\`)`), `o CHANGELOG cita ${nome}`);
+    assert.ok(testeExiste(nome, 'fumaca-gm33.test.mjs'), `${nome} existe`);
+  }
+});
+
+// ── GM-33 T32 r1: cada frase de COMPORTAMENTO do CHANGELOG [2.8.2] é lida e provada contra o código real (a guarda, o mod, os scripts, o terminal) ──────────────────────────────
+// O texto some se a frase mudar; o comportamento cai se o código mudar sem o texto (o furo do redirecionamento, por exemplo: no dia em que a guarda o barrar, o caso do furo cai e o limite sai do CHANGELOG).
+
+const IMPL_R1 = { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-implementador' };
+const backlogDaRaiz = () => readFileSync(join(RAIZ, 'docs', 'backlog.md'), 'utf8');
+const linhaCom = (txt, re, onde) => {
+  const l = txt.split('\n').find((x) => re.test(x));
+  assert.ok(l !== undefined, `${onde}: nenhuma linha casa ${re}`);
+  return l;
+};
+
+test('texto-da-2-8-2-limite-do-redirecionamento: o CHANGELOG e o backlog dizem que a guarda AINDA NÃO barra o redirecionamento da leitura para arquivo fora das áreas de integridade (a corrigir na próxima versão, sem receita) e que os 109 são negações a mais; a guarda real confere os dois lados', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const limites = trechoDoChangelog(sec, 'Limites declarados');
+  const furo = linhaCom(limites, /ainda não barra o redirecionamento/, 'Limites declarados');
+  assert.match(furo, /próxima versão/);
+  assert.match(furo, /áreas de integridade/);
+  assert.doesNotMatch(furo, /`(?:cat|head|tail|grep|git|sort|tee|sed)\b|>\s*\S/, 'sem receita nem exemplo de comando');
+  const cento = linhaCom(limites, /109 bloqueios indevidos/, 'Limites declarados');
+  assert.ok(cento !== furo, 'o furo e os 109 são linhas separadas');
+  assert.match(cento, /`export`.*`find`.*`echo`|`export`.*`echo`.*`find`/s);
+  assert.doesNotMatch(limites, /redirecionamento da saída para um script[^\n]*segue negado/, 'o texto invertido sumiu');
+  const muda = linhaCom(sec, /\*\*Guarda sem falso positivo no subagent\*\*/, 'Muda');
+  assert.doesNotMatch(muda, /leitura ligada a shell, a escrita ou a execução/, 'a leitura com redirecionamento não segue negada em geral');
+  assert.match(muda, /`tee`, `sed -i`, `sort -o` e `cp`/);
+  const bl = linhaCom(backlogDaRaiz(), /Limite GM-33 \(T47, MA-5\)/, 'backlog');
+  assert.match(bl, /ainda não barra o redirecionamento/);
+  assert.match(bl, /109/);
+  assert.doesNotMatch(bl, /ainda nega, por engano, o redirecionamento/);
+  // a guarda real, pelo hook (dist), com o papel implementador
+  const repo = montar();
+  const decide = (cmd) => rodar(repo, 'Bash', { command: cmd }, { ...IMPL_R1, cwd: repo });
+  const passa = (cmd) => { const r = decide(cmd); assert.notEqual(r.decisao, 'deny', `${cmd} => ${r.motivo.slice(0, 120)}`); };
+  const nega = (cmd) => { const r = decide(cmd); assert.equal(r.decisao, 'deny', `${cmd} deveria negar`); };
+  passa('cat scripts/loop.mjs > saida.txt'); // o furo declarado: este caso cai no dia em que a guarda o barrar
+  nega('cat scripts/loop.mjs > .harness/entregas/x.txt'); // dentro da área de integridade segue negado
+  nega('cat scripts/loop.mjs > tools/gabarito-gates/x.txt');
+  for (const c of ['grep -n x scripts/loop.mjs | tee saida.txt', 'sed -i s/a/b/ scripts/loop.mjs', 'grep -n x scripts/loop.mjs | sort -o saida.txt', 'cp scripts/loop.mjs saida.txt']) nega(c); // o que o CHANGELOG diz que segue negado
+  for (const c of ['export A=1; grep -n x scripts/loop.mjs', 'echo scripts/loop.mjs', 'find . -name loop.mjs', 'time grep -n x scripts/loop.mjs']) nega(c); // os que seguem negados por engano
+  passa('grep -n x scripts/loop.mjs | cut -c1-80'); // os 188 que passam
+  passa('wc -l scripts/entrega.mjs');
+  nega('node scripts/entrega.mjs decidir'); // rodar o script de entrega segue negado
+});
+
+test('texto-da-2-8-2-pergunta-dono-grava-so-com-motivo: o CHANGELOG diz que grava `pergunta.dono` a pergunta que passa COM motivo e que a conversa do dono, o diário ilegível e o repositório sem plano passam sem gravar; o hook real confere', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const l = linhaCom(sec, /\*\*Pergunta ao dono com motivo\*\*/, 'Muda');
+  assert.ok(l.includes('Cada pergunta que passa com motivo grava `pergunta.dono`'), 'grava só com motivo');
+  assert.doesNotMatch(l, /Cada pergunta que passa grava/);
+  assert.match(l, /a conversa do dono, o diário ilegível e o repositório sem plano passam sem gravar/);
+  assert.match(l, /só com loop ativo/, 'a marca do hook só com loop ativo');
+  const novo = ({ loop = true } = {}) => {
+    const repo = montar({ branch: 'feat/GM-10-x' });
+    if (loop) {
+      mkdirSync(join(repo, '.harness', 'entregas', 'GM-10'), { recursive: true });
+      writeFileSync(join(repo, '.harness', 'entregas', 'GM-10', 'plano.json'), JSON.stringify({ entrega: 'GM-10', tasks: [{ id: 'T1', deps: [], arquivos: ['a.txt'] }] }));
+    }
+    return repo;
+  };
+  const perguntar = (repo, header) => rodar(repo, 'AskUserQuestion', { questions: [{ question: 'Qual?', header, options: [{ label: 'a', description: 'a' }, { label: 'b', description: 'b' }], multiSelect: false }] }, { session_id: 's1' });
+  const gravadas = (repo) => eventosDe(repo).flatMap((f) => f.texto.split('\n').filter(Boolean).map((x) => JSON.parse(x))).filter((e) => e.tipo === 'pergunta.dono');
+  const comMotivo = novo();
+  assert.notEqual(perguntar(comMotivo, 'custo').decisao, 'deny');
+  assert.equal(gravadas(comMotivo).length, 1, 'a pergunta com motivo grava');
+  const semMotivo = novo();
+  assert.equal(perguntar(semMotivo, 'livre').decisao, 'deny', 'controle: sem motivo e sem a conversa do dono, nega');
+  assert.equal(gravadas(semMotivo).length, 0);
+  const conversa = novo();
+  const r = diario.append(join(conversa, '.harness', 'entregas', 'GM-10'), 's1', { ts: new Date().toISOString(), autor: 't@exemplo.com', sessao: 's1', agente: 'dono', tipo: 'dono.prompt', dados: { sha256: 'a'.repeat(64), chars: 5 } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.notEqual(perguntar(conversa, 'livre').decisao, 'deny', 'a conversa que o dono abriu passa sem motivo');
+  assert.equal(gravadas(conversa).length, 0, 'e passa sem gravar pergunta.dono');
+  const semPlano = novo({ loop: false });
+  assert.notEqual(perguntar(semPlano, 'livre').decisao, 'deny', 'sem plano nada muda');
+  assert.equal(gravadas(semPlano).length, 0, 'e nada grava');
+});
+
+test('texto-da-2-8-2-retorno-de-agente-com-loop-ativo: o CHANGELOG diz que, com loop ativo na entrega da branch, o retorno de QUALQUER agente vira recibo (também o que não é do loop) e onde está o texto inteiro; o `agent.report` real do mod troca o retorno de um agente qualquer e deixa intacto sem loop', async () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const rec = linhaCom(sec, /\*\*Recibo no lugar do retorno\*\*/, 'Muda');
+  assert.match(rec, /com loop ativo na entrega da branch \(a entrega tem `plano\.json`\), o retorno \(`agent\.report`\) de qualquer agente, também o que não é do loop/);
+  assert.match(rec, /sem loop ativo, se a gravação falha, se há segredo no texto ou se o retorno já é um recibo válido, o texto original segue intacto/);
+  assert.doesNotMatch(rec, /ou o agente não é do loop, o texto original/, 'o mod não confere se o agente é do loop');
+  const uso = trechoDoChangelog(sec, 'Para quem já usa');
+  assert.ok(uso.includes('`.harness/entregas/<id>/relatorios/<id do agente>.md`'), 'Para quem já usa diz onde está o texto inteiro');
+  assert.match(uso, /também o que não é do loop/);
+  assert.match(linhaCom(readFileSync(join(RAIZ, 'README.md'), 'utf8'), /Recibo, pergunta ao dono e sessão da vaga \(2\.8\.2\)/, 'README'), /com o mod e loop ativo na entrega da branch, o retorno de qualquer agente vira recibo/);
+  const montarRepo = (loop) => {
+    const repo = montar({ branch: 'feat/GM-10-x' });
+    if (loop) {
+      mkdirSync(join(repo, '.harness', 'entregas', 'GM-10'), { recursive: true });
+      writeFileSync(join(repo, '.harness', 'entregas', 'GM-10', 'plano.json'), JSON.stringify({ entrega: 'GM-10', tasks: [] }));
+    }
+    return repo;
+  };
+  const $de = (repo) => ({
+    plugin: { root: PLUGIN },
+    session: { root: async () => repo, id: async () => 'sx', repo: async () => repo },
+    fs: { exists: async (p) => existsSync(p) },
+    process: { run: async (argv, o) => { const r = spawnSync(argv[0], argv.slice(1), { cwd: o.cwd ?? repo, input: o.stdin, encoding: 'utf8', timeout: o.timeoutMs }); return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }; } },
+  });
+  const handlers = new Map();
+  registrarMod((...a) => { handlers.set(a[0], a.at(-1)); });
+  const relatar = handlers.get('agent.report');
+  const texto = 'Li os arquivos e nada mudou.\n\nSegundo parágrafo que só fica no arquivo.\nMAJOR x.js:3 quebra\n';
+  const com = montarRepo(true);
+  const r1 = await relatar($de(com), { agentId: 'Explore-1', text: texto }, async (e) => ({ text: e.text }));
+  assert.match(r1.text, /^Recibo montado/, 'o agente que nada tem do loop (um Explore) também vira recibo');
+  assert.ok(r1.text.includes('MAJOR x.js:3 quebra') && !r1.text.includes('Segundo parágrafo'), 'o recibo traz o 1º parágrafo e o MAJOR, não o resto');
+  const arq = join(com, '.harness', 'entregas', 'GM-10', 'relatorios', 'Explore-1.md');
+  assert.equal(readFileSync(arq, 'utf8'), texto, 'o texto inteiro está em relatorios/<id do agente>.md');
+  assert.ok(r1.text.includes(arq));
+  const sem = montarRepo(false);
+  const r2 = await relatar($de(sem), { agentId: 'Explore-1', text: texto }, async (e) => ({ text: e.text }));
+  assert.equal(r2.text, texto, 'sem loop ativo o texto segue intacto');
+  assert.ok(!existsSync(join(sem, '.harness', 'entregas')), 'e nada é gravado');
+  const r3 = await relatar($de(com), { agentId: '../fora', text: texto }, async (e) => ({ text: e.text }));
+  assert.equal(r3.text, texto, 'id de agente fora da forma: intacto');
+});
+
+test('sombra-pelo-recibo-registra: com o mod e loop ativo o JSON da Sombra chega ao principal como "Recibo montado" (cortado) e o `registrar` real o recusa; o arquivo de `relatorios/` tem o texto inteiro e, dele, o `registrar` aceita; a skill manda ler o arquivo e o CHANGELOG declara o limite', async () => {
+  const repo = montar({ branch: 'feat/GM-10-x' });
+  const entrega = join(repo, '.harness', 'entregas', 'GM-10');
+  mkdirSync(join(repo, 'docs'), { recursive: true });
+  writeFileSync(join(repo, 'docs', 'spec.md'), '# Spec\n\n**REQ-A-1 Limite.** o limite é 10\n');
+  mkdirSync(entrega, { recursive: true });
+  writeFileSync(join(entrega, 'plano.json'), JSON.stringify({ entrega: 'GM-10', spec: 'docs/spec.md', tasks: [{ id: 'T1', deps: [], arquivos: ['src/a.txt'], reqs: ['REQ-A-1'] }] }));
+  const SOMBRA = join(PLUGIN, 'gates', 'scripts', 'sombra.mjs');
+  const sombra = (...args) => {
+    const r = spawnSync(process.execPath, [SOMBRA, ...args, '--entrega', 'GM-10'], { cwd: repo, encoding: 'utf8', env: ENV_GIT });
+    const linhas = r.stdout.trim().split('\n');
+    assert.equal(linhas.length, 1, `uma linha de JSON: ${r.stdout} / ${r.stderr}`);
+    return { rc: r.status, out: JSON.parse(linhas[0]) };
+  };
+  // 2 consultas: a recusa e o aceite não dividem estado (a recusa de uma não pode preparar o aceite da outra)
+  const hashRecusa = sombra('perguntar', '--req', 'REQ-A-1', '--pergunta', 'Qual o limite, para a recusa?').out.hash;
+  const hashAceite = sombra('perguntar', '--req', 'REQ-A-1', '--pergunta', 'Qual o limite, para o aceite?').out.hash;
+  assert.match(hashRecusa, /^[0-9a-f]{64}$/);
+  assert.notEqual(hashRecusa, hashAceite);
+  // o que a Sombra devolve: 1 objeto JSON na ordem de campos de agents/gabarito-sombra.md, com mais de 1.200 caracteres
+  const devolvido = JSON.stringify({ resposta: `Limite é 10. ${'a'.repeat(600)}`, texto: `Limite é 10 conforme A1. ${'b'.repeat(900)}`, pergunta_enviesada: false, fontes: ['docs/spec.md:3'] }, null, 2);
+  assert.ok(devolvido.length > 1200, `o retorno tem ${devolvido.length} caracteres`);
+  const $de = {
+    plugin: { root: PLUGIN },
+    session: { root: async () => repo, id: async () => 'sx', repo: async () => repo },
+    fs: { exists: async (p) => existsSync(p) },
+    process: { run: async (argv, o) => { const r = spawnSync(argv[0], argv.slice(1), { cwd: o.cwd ?? repo, input: o.stdin, encoding: 'utf8', timeout: o.timeoutMs }); return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }; } },
+  };
+  const handlers = new Map();
+  registrarMod((...a) => { handlers.set(a[0], a.at(-1)); });
+  const recebido = (await handlers.get('agent.report')($de, { agentId: 'gabarito-sombra-1', text: devolvido }, async (e) => ({ text: e.text }))).text;
+  assert.match(recebido, /^Recibo montado/, 'o JSON da Sombra chega como recibo montado');
+  const linhaDoArquivo = recebido.split('\n').find((l) => l.startsWith('texto inteiro do retorno: '));
+  assert.ok(linhaDoArquivo, 'o recibo traz a linha `texto inteiro do retorno:`');
+  const arquivo = linhaDoArquivo.slice('texto inteiro do retorno: '.length);
+  assert.equal(arquivo, join(entrega, 'relatorios', 'gabarito-sombra-1.md'), 'o recibo traz o caminho do arquivo');
+  assert.equal(readFileSync(arquivo, 'utf8'), devolvido, 'o arquivo tem o texto igual ao original');
+  assert.ok(recebido.length < devolvido.length && !recebido.includes('b'.repeat(900)), 'o que o principal recebeu está cortado');
+  const resposta = (nome, conteudo) => { const arq = join(repo, nome); writeFileSync(arq, conteudo); return arq; };
+  // o texto que o principal recebeu, gravado como resposta.json: recusado
+  const recusa = sombra('registrar', hashRecusa, resposta('resposta-recibo.json', recebido));
+  assert.equal(recusa.out.erro, 'resposta_invalida', JSON.stringify(recusa.out));
+  assert.notEqual(recusa.rc, 0);
+  // o JSON lido do arquivo: aceito, e a decisão entra no diário
+  const aceite = sombra('registrar', hashAceite, resposta('resposta-arquivo.json', readFileSync(arquivo, 'utf8')));
+  assert.equal(aceite.rc, 0, JSON.stringify(aceite.out));
+  const eventos = readdirSync(entrega).filter((n) => /^events\..+\.jsonl$/.test(n)).flatMap((n) => readFileSync(join(entrega, n), 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l)));
+  const decisoes = eventos.filter((e) => e.tipo === 'decisao.sombra');
+  assert.equal(decisoes.length, 1, 'só a resposta lida do arquivo entra no diário');
+  assert.equal(decisoes[0].dados.pergunta_hash, hashAceite);
+  assert.equal(readFileSync(join(repo, decisoes[0].dados.arquivo), 'utf8').startsWith('Limite é 10 conforme A1.'), true, 'o texto inteiro da Sombra está no arquivo da decisão');
+  // a skill manda ler o arquivo antes do `registrar`; o CHANGELOG declara o limite
+  const skill = readFileSync(join(PLUGIN, 'skills', 'gabarito-loop', 'SKILL.md'), 'utf8');
+  assert.match(skill, /Recibo montado = JSON cortado: antes do `registrar` leia o arquivo de `texto inteiro do retorno:` e copie o objeto inteiro, não complete de cabeça\./);
+  assert.ok(skill.indexOf('Recibo montado = JSON cortado') > skill.indexOf('registrar <hash> <resposta.json>'), 'a instrução fica junto do `registrar` da Sombra');
+  const lim = linhaCom(trechoDoChangelog(secaoDoChangelog('2.8.2', '2.8.1'), 'Limites declarados'), /a resposta da Sombra também chega ao principal como recibo/, 'Limites declarados');
+  assert.ok(lim.includes('com o JSON cortado') && lim.includes('o `resposta.json` sai do arquivo em `relatorios/`') && lim.includes('`sombra-pelo-recibo-registra`'), lim);
+});
+
+test('texto-da-2-8-2-nomes-sem-chamador:o CHANGELOG diz que a abertura só aplica `<entrega> <assunto>` e que os nomes da regente e do subagent são função pronta sem ligação (e o backlog também); nenhum chamador no código, nas skills, nos agentes nem no mod', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const ver = linhaCom(sec, /\*\*Ver a sessão da vaga\*\*/, 'Muda');
+  assert.ok(ver.includes('O nome que a abertura aplica é `<entrega> <assunto>`'), 'só esse nome é aplicado');
+  assert.match(ver, /os nomes da regente \(`<guarda-chuva> orquestrador`\) e do subagent \(`<entrega> <task> <papel>`[^)]*\) existem como função pronta, ainda sem ligação/);
+  assert.doesNotMatch(ver, /O nome da sessão é previsível/);
+  assert.match(linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /nomes da regente e do subagent/, 'Limites declarados'), /sem ligação/);
+  const bl = linhaCom(backlogDaRaiz(), /nomeDaRegente/, 'backlog');
+  assert.ok(bl.includes('nomeDoSubagent') && /sem (chamador|ligação)/.test(bl) && bl.includes('REQ-SES-3'), 'o backlog lista as duas funções sem ligação');
+  // o código: só a definição, em nenhum outro arquivo do plugin
+  const arquivos = [];
+  const anda = (d) => { for (const n of readdirSync(d)) { if (n === 'node_modules' || n === 'test') continue; const p = join(d, n); if (statSync(p).isDirectory()) anda(p); else if (/\.(mjs|js|ts|md|sh|json)$/.test(n)) arquivos.push(p); } };
+  for (const d of ['gates/scripts', 'gates/lib', 'gates/src', 'gates/dist', 'mod', 'skills', 'agents', 'commands', 'reference', 'hooks', 'templates']) anda(join(PLUGIN, d));
+  const vaga = join(PLUGIN, 'gates', 'scripts', 'loop-vaga.mjs');
+  for (const f of arquivos) {
+    if (f === vaga) continue;
+    const t = readFileSync(f, 'utf8');
+    assert.ok(!t.includes('nomeDaRegente') && !t.includes('nomeDoSubagent'), `${relative(PLUGIN, f)} cita um dos nomes sem ligação`);
+  }
+  const src = readFileSync(vaga, 'utf8');
+  for (const nome of ['nomeDaRegente', 'nomeDoSubagent']) assert.equal(src.split(`${nome}(`).length - 1, 1, `${nome} só aparece na definição`);
+  assert.ok(src.split('nomeDaSessao(').length - 1 >= 2, 'nomeDaSessao tem definição e chamador (a abertura)');
+});
+
+test('texto-da-2-8-2-iterm-e-o-unico-aceito-e-nao-medido: o CHANGELOG diz que só o iTerm é aceito e que a medição por terminal e a aba na janela certa não foram vistas; o terminal real só abre aba no iTerm', async () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const ver = linhaCom(sec, /\*\*Ver a sessão da vaga\*\*/, 'Muda');
+  assert.match(ver, /só no iTerm, o único terminal que o código aceita \(a medição por terminal não foi feita e a aba na janela certa ainda não foi vista em sessão real\)/);
+  assert.doesNotMatch(sec, /único terminal medido/);
+  const lim = trechoDoChangelog(sec, 'Limites declarados');
+  assert.match(linhaCom(lim, /`sessao mostrar` abre a aba só no iTerm/, 'Limites declarados'), /A medição por terminal não foi feita, nem a da aba na janela certa em sessão real/);
+  assert.match(linhaCom(readFileSync(join(RAIZ, 'README.md'), 'utf8'), /Recibo, pergunta ao dono e sessão da vaga \(2\.8\.2\)/, 'README'), /abre a aba da vaga no iTerm \(nos outros terminais imprime o comando\)/);
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'lib', 'terminal.mjs'), 'utf8'), /MA-1, a medição por terminal, ainda não foi feita/, 'o código diz o mesmo');
+  assert.deepEqual(Object.entries(TERMINAIS_MEDIDOS).filter(([, v]) => v).map(([k]) => k), ['iterm'], 'só o iTerm é aceito');
+  const chamadas = [];
+  const rodarFalso = async (cmd) => { chamadas.push(cmd); return { rc: 0, stdout: 'ok\n', stderr: '' }; };
+  const uuid = '11111111-2222-3333-4444-555555555555';
+  const iterm = await mostrarSessao({ env: { TERM_PROGRAM: 'iTerm.app', ITERM_SESSION_ID: `w0t0p0:${uuid}` }, id: 'abc-1', rodar: rodarFalso });
+  assert.equal(iterm.aba, true);
+  assert.deepEqual(chamadas, ['osascript']);
+  for (const env of [{ TERM_PROGRAM: 'Apple_Terminal' }, { TERM_PROGRAM: 'vscode' }, { TERM_PROGRAM: 'vscode', CURSOR_TRACE_ID: 'x' }, {}]) {
+    const r = await mostrarSessao({ env, id: 'abc-1', rodar: rodarFalso });
+    assert.equal(r.aba, false, JSON.stringify(env));
+    assert.equal(r.comando, 'claude attach abc-1');
+  }
+  assert.equal(chamadas.length, 1, 'os outros terminais não chamam o osascript');
+});
+
+test('texto-da-2-8-2-sessao-p-nao-medido: o CHANGELOG e o backlog dizem que o `-p` no SessionStart é "não medido", como o código', () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  assert.match(linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /`claude -p` sem a variável/, 'Limites declarados'), /o SessionStart não mostra o `-p` \(não medido\)/);
+  assert.match(linhaCom(backlogDaRaiz(), /Limite GM-33 \(T30\)/, 'backlog'), /não mostra o `-p` \(não medido\)/);
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'scripts', 'cartao-sessao.mjs'), 'utf8'), /`-p` não entra: o SessionStart não o mostra \(não medido\)/);
+});
+
+test('texto-da-2-8-2-recibo-campos-e-tetos: o CHANGELOG diz que o campo que o comando já tinha vale, que o teto de 1.200 e a mensagem de 400 não contam `bloqueia` e que BLOCKER e MAJOR vão inteiros; o código real confere', async () => {
+  const sec = secaoDoChangelog('2.8.2', '2.8.1');
+  const forma = linhaCom(sec, /\*\*Saída do CLI em forma fixa\*\*/, 'Muda');
+  assert.match(forma, /o comando que já tinha um campo com um desses nomes mantém o dele \(no comando `recibo` o número de achados sai em `bloqueia_total`\)/);
+  const rec = linhaCom(sec, /\*\*Recibo no lugar do retorno\*\*/, 'Muda');
+  assert.match(rec, /até 1\.200 caracteres quando não há BLOCKER nem MAJOR; com achado não há teto/);
+  assert.doesNotMatch(rec, /até 1\.200 caracteres sem contar/);
+  assert.match(rec, /a de até 400 entre sessões, também sem contar o `bloqueia`/);
+  assert.match(rec, /BLOCKER e MAJOR vão por inteiro, nunca cortados\./);
+  // o campo que o comando já tinha vale
+  const s = comRecibo({ ok: true, bloqueia: 3, relatorio: 'x.md', extra: 1 }, { cli: 'loop', argv: ['proxima'] });
+  assert.equal(s.bloqueia, 3);
+  assert.equal(s.relatorio, 'x.md');
+  assert.equal(s.extra, 1);
+  assert.equal(s.resultado, 'ok');
+  // `recibo --de`: os 1.200 não contam o bloqueia, a mensagem de 400 também não, e o achado vai inteiro
+  const dir = mkdtempSync(join(tmpdir(), 'gm33-t32r1-'));
+  class Falha extends Error { constructor(erro, msg, extra, rc) { super(msg); this.erro = erro; this.rc = rc; } }
+  const sha = 'a'.repeat(40);
+  const achado = (n) => ({ nivel: n % 2 ? 'MAJOR' : 'BLOCKER', texto: `${'achado longo '.repeat(20)}#${n}`.slice(0, 280), arquivo: `a/b${n}.js:${n}` });
+  const com = join(dir, 'com.json');
+  writeFileSync(com, JSON.stringify({ resultado: 'REPROVADO', sha, bloqueia: [1, 2, 3, 4, 5, 6].map(achado), proxima: 'corrigir os achados da lista', relatorio: 'relatorios/T1-revisor-r1.md', faltou: [] }));
+  const o = await reciboDoCli({ Falha, cwd: dir }, [], { de: com });
+  assert.ok(o.caracteres > 1200, `o texto com 6 achados passa de 1.200 (${o.caracteres})`);
+  for (const n of [1, 2, 3, 4, 5, 6]) assert.ok(o.texto.includes(achado(n).texto), `o achado ${n} vai inteiro`);
+  const m = await reciboDoCli({ Falha, cwd: dir }, [], { de: com, mensagem: true });
+  assert.ok(m.caracteres > 400, 'a mensagem passa de 400 por causa do bloqueia');
+  assert.ok(m.mensagem.split(' | bloqueia: ')[0].length <= 400, 'e a parte sem o bloqueia cabe nos 400');
+  for (const n of [1, 2, 3, 4, 5, 6]) assert.ok(m.mensagem.includes(achado(n).texto), `o achado ${n} vai inteiro na mensagem`);
+  const sem = join(dir, 'sem.json');
+  writeFileSync(sem, JSON.stringify({ resultado: 'APROVADO', sha, bloqueia: [], proxima: 'integrar', relatorio: 'relatorios/T1-revisor-r1.md', faltou: Array.from({ length: 7 }, (_, i) => `faltou ${i} ${'x'.repeat(190)}`) }));
+  await assert.rejects(reciboDoCli({ Falha, cwd: dir }, [], { de: sem }), (e) => e.erro === 'recibo_invalido', 'sem achado, acima de 1.200 recusa');
+  // 1 achado e o resto (fora do bloqueia) acima de 1.200 passa: com achado não há teto; o mesmo recibo sem achado recusa
+  const um = join(dir, 'um.json');
+  writeFileSync(um, JSON.stringify({ resultado: 'REPROVADO', sha, bloqueia: [achado(1)], proxima: 'corrigir o achado', relatorio: 'relatorios/T1-revisor-r1.md', faltou: Array.from({ length: 7 }, (_, i) => `faltou ${i} ${'x'.repeat(190)}`) }));
+  const passa = await reciboDoCli({ Falha, cwd: dir }, [], { de: um });
+  assert.ok(passa.caracteres > 1200 + achado(1).texto.length, `com 1 achado o resto passa de 1.200 (${passa.caracteres})`);
+  const igual = join(dir, 'igual.json');
+  writeFileSync(igual, JSON.stringify({ ...JSON.parse(readFileSync(um, 'utf8')), bloqueia: [] }));
+  await assert.rejects(reciboDoCli({ Falha, cwd: dir }, [], { de: igual }), (e) => e.erro === 'recibo_invalido', 'o mesmo resto sem achado recusa');
+});
+
+test('texto-da-2-8-2-volta-a-2-8-1: o que a seção "Volta" diz do que é novo vale contra o código e, com a tag, contra a 2.8.1 (o tipo `dono.prompt` e a categoria `dona_ilegivel` não existem lá)', async (t) => {
+  // Sem a tag `gabarito-mestre--v2.8.1` no clone a comparação com a 2.8.1 sai como `skip`: os checkouts do job `gates` do ci.yml não trazem tags, então no CI só a parte contra o código vale.
+  const volta = trechoDoChangelog(secaoDoChangelog('2.8.2', '2.8.1'), 'Volta');
+  assert.match(volta, /O evento `dono\.prompt` é ignorado com aviso \(a 2\.8\.1 o lê como evento de versão mais nova e pede para atualizar o plugin\)/);
+  assert.match(volta, /A categoria `dona_ilegivel` é nova: um `pergunta\.dono` com ela já gravado tem forma inválida para a 2\.8\.1, que não a conhece/);
+  assert.match(volta, /`sessao\.inicio\.dados\.auxiliar` passa a ser ignorado/);
+  assert.match(volta, /O PR só de título volta a publicar a entrega\./);
+  const { CATEGORIAS, TIPOS_EVENTO } = await import('../dist/formas.js');
+  assert.ok(CATEGORIAS.includes('dona_ilegivel') && TIPOS_EVENTO.includes('dono.prompt'), 'a 2.8.2 tem os dois');
+  const antiga = spawnSync('git', ['show', 'gabarito-mestre--v2.8.1:plugins/gabarito-mestre/gates/src/formas.ts'], { cwd: RAIZ, encoding: 'utf8' });
+  if (antiga.status !== 0) return t.skip('a tag gabarito-mestre--v2.8.1 não existe neste clone');
+  assert.ok(!antiga.stdout.includes("'dono.prompt'") && !antiga.stdout.includes("'dona_ilegivel'"), 'a 2.8.1 não conhece nenhum dos dois');
+  const unico = spawnSync('git', ['show', 'gabarito-mestre--v2.8.1:plugins/gabarito-mestre/gates/src/depende.ts'], { cwd: RAIZ, encoding: 'utf8' });
+  assert.match(unico.stdout, /atualizar o plugin[^\n]*evento de uma versão mais nova/, 'o evento de tipo desconhecido vira o aviso de atualizar o plugin');
+});
+
+test('texto-da-2-8-2-fumaca-sem-diario-a-mao: o cabeçalho da fumaça não promete que nenhum passo grava o diário à mão, porque um passo grava `fato.medido` por `append`', () => {
+  const f = readFileSync(join(PLUGIN, 'gates', 'test', 'fumaca-gm33.test.mjs'), 'utf8');
+  const cab = f.slice(0, f.indexOf('*/'));
+  assert.doesNotMatch(cab, /Nenhum passo monta o diário à mão/);
+  assert.match(cab, /Só um passo grava evento à mão \(o `fato\.medido` da branch/);
+  const chamadas = f.split('\n').filter((l) => /\bappend\(/.test(l) && !/^\s*(import|\/\/|\*)/.test(l));
+  assert.equal(chamadas.length, 1, 'um só `append` à mão na fumaça');
+  assert.ok(chamadas[0].includes("tipo: 'fato.medido'"));
+});
+
+test('texto-da-2-8-2-ci-do-linux: o CHANGELOG diz que o CI roda os testes de gates só no ubuntu (o macos cobre o instalador e os hooks), no PR e nos pushes para `main` e `next`, como o workflow', () => {
+  const lim = trechoDoChangelog(secaoDoChangelog('2.8.2', '2.8.1'), 'Limites declarados');
+  assert.match(linhaCom(lim, /Linux/, 'Limites declarados'), /o CI roda os testes de gates só no ubuntu \(o macos cobre o instalador e os hooks\), no PR e nos pushes para `main` e `next`/);
+  assert.doesNotMatch(linhaCom(lim, /Linux/, 'Limites declarados'), /o CI \(ubuntu e macos\) os roda/);
+  const ci = readFileSync(join(RAIZ, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ci, /\n {2}pull_request:\n {2}push:\n {4}branches: \[main, next\]/);
+  // o `runs-on` de cada job, lido do job (um job vai de `  <nome>:` ao próximo)
+  const jobs = Object.fromEntries(ci.split(/\n(?=  [a-z][a-z-]*:\n)/).slice(1).map((b) => [b.match(/^ {2}([a-z-]+):/)[1], b]));
+  const dosGates = Object.entries(jobs).filter(([, b]) => /run: cd plugins\/gabarito-mestre\/gates && npm test/.test(b));
+  assert.equal(dosGates.length, 1, 'um só job roda `npm test` de gates');
+  assert.match(dosGates[0][1], /runs-on: ubuntu-latest\n/, 'o job que roda os testes de gates é só ubuntu');
+  assert.doesNotMatch(dosGates[0][1], /macos/);
+  for (const nome of ['instalador', 'hooks']) assert.match(jobs[nome], /os: \[ubuntu-latest, macos-latest\]/, `o ${nome} roda no macos também`);
 });

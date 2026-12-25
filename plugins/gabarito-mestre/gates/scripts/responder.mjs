@@ -40,7 +40,7 @@ import { lerConfig } from '../lib/config.mjs';
 import { PADROES } from '../lib/git.mjs';
 import * as diario from '../dist/diario.js';
 import { ID_PERGUNTA_RE } from '../dist/formas.js';
-import { adiamentoValido, impressaoDoLote, loteRecomendadas, perguntasAbertas, respostaValida } from '../dist/perguntas.js';
+import { adiamentoValido, impressaoDoLote, loteRecomendadas, perguntasAbertas, respostaValida, sessaoAuxiliarEm } from '../dist/perguntas.js';
 import { lerX, pedidoDeClear, rotuloAdiamentoClear } from '../dist/pouso.js';
 import { idDaBranch, trilhaDe } from '../dist/trilha.js';
 
@@ -130,23 +130,28 @@ function temLedger(raiz, id, ledgerDir) {
   try { return lstatSync(join(raiz, dir, `${id}.md`)).isFile(); } catch { return false; }
 }
 
-/** Pontos de atividade `{id, data}`: 1 por evento de cada entrega (pastas `_*` fora). Diário ilegível ⇒ lança. */
+/**
+ * Pontos de atividade `{id, data}`: 1 por evento de cada entrega (pastas `_*` fora). Diário ilegível ⇒ lança.
+ * `{pontos, diarios}`: `diarios` são os eventos de cada entrega lida (GM-33 T30 r1: a marca de sessão auxiliar vale em qualquer diário, sem reler o disco).
+ */
 function atividades(raiz) {
   const base = join(raiz, '.harness', 'entregas');
   let nomes;
   try {
     nomes = readdirSync(base).filter((n) => !n.startsWith('_')).sort();
   } catch (e) {
-    if (ausente(e)) return [];
+    if (ausente(e)) return { pontos: [], diarios: [] };
     throw new Falha('diario_ilegivel', `não consegui listar as entregas (${e.code ?? 'erro'})`);
   }
   const pontos = [];
+  const diarios = [];
   for (const id of nomes) {
     const lido = diario.lerEstrito(join(base, id));
     if (!lido.ok) {
       // pasta sem diário (nem `events.*`) é só pasta: lerEstrito lista vazia como ok; erro de verdade lança
       throw new Falha('diario_ilegivel', `o diário de ${id} não passa na leitura estrita (${lido.motivo})`);
     }
+    diarios.push(lido.eventos);
     const vistos = new Set();
     for (const e of lido.eventos) {
       if (typeof e?.ts !== 'string' || vistos.has(e.ts)) continue;
@@ -154,7 +159,7 @@ function atividades(raiz) {
       pontos.push({ id, data: e.ts });
     }
   }
-  return pontos;
+  return { pontos, diarios };
 }
 
 /** Diários onde a pergunta pode estar: o da entrega da branch (se a pasta existe) e `_sem-id`. */
@@ -177,9 +182,8 @@ function lerDiarios(raiz, ctxHook) {
   const idPadrao = typeof cfg?.fluxo?.idPadrao === 'string' ? cfg.fluxo.idPadrao : PADROES.idPadrao;
   let branch = null;
   try { branch = git(ctxHook.cwd, 'rev-parse', '--abbrev-ref', 'HEAD') || null; } catch { /* sem branch: só `_sem-id` */ }
-  const ultimas = atividades(raiz);
+  const { pontos: ultimas, diarios: deEntregas } = atividades(raiz);
   const specs = lerSpecs(raiz);
-  const ctx = { sessao: ctxHook.sessao, ultimas };
   const lidos = [];
   for (const d of diarios(raiz, branch, idPadrao)) {
     try { lstatSync(d.dir); } catch (e) { if (ausente(e)) continue; throw new Falha('diario_ilegivel', `não consegui abrir o diário de ${d.rotulo} (${e.code ?? 'erro'}); nada foi gravado`); } // ausente ≠ corrompido
@@ -192,10 +196,13 @@ function lerDiarios(raiz, ctxHook) {
       branch, idPadrao, specs, plano: idDir === null ? null : lerPlano(raiz, idDir), ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),
       gh: 'nunca', ultimas, sessao: ctxHook.sessao ?? null,
     };
-    const trilha = trilhaDe(fatos, lido.eventos);
-    lidos.push({ ...d, eventos: lido.eventos, abertas: perguntasAbertas(lido.eventos, trilha, ctx) });
+    lidos.push({ ...d, eventos: lido.eventos, fatos });
   }
-  return lidos;
+  // GM-33 T30 r1 (#99, emenda 18): a marca de sessão auxiliar vale para a sessão em QUALQUER diário (as entregas de `atividades` e `_sem-id`): a função única de `perguntas.ts`
+  const sessao = typeof ctxHook.sessao === 'string' ? ctxHook.sessao : null;
+  const auxiliar = sessao === null ? undefined : sessaoAuxiliarEm([...deEntregas, ...lidos.map((l) => l.eventos)], sessao);
+  const ctx = { sessao: ctxHook.sessao, ultimas, ...(auxiliar === undefined ? {} : { auxiliar }) };
+  return lidos.map(({ fatos, ...l }) => ({ ...l, abertas: perguntasAbertas(l.eventos, trilhaDe(fatos, l.eventos), ctx) }));
 }
 
 /** Procura a pergunta e valida a resposta. Devolve `{ok, ...}`; lança `Falha` quando uma fonte não lê. */
