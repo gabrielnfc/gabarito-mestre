@@ -1,6 +1,6 @@
 /**
  * Fumaça sem LLM da 2.8.2 (GM-33 T32, REQ-CTX-1, REQ-MIU-1, REQ-ESP-1): três caminhos do que a 2.8.2 entrega, pelos SCRIPTS REAIS (`loop.mjs`, `stop-loop.mjs`, `painel.mjs`, `cartao-sessao.mjs`, `responder.mjs`),
- * num repositório descartável e sem nenhuma sessão do `claude`. Nenhum passo monta o diário à mão: cada evento sai de um comando ou de um hook; o que se afirma vem da spec (REQ-*), não da saída.
+ * num repositório descartável e sem nenhuma sessão do `claude`. Só um passo grava evento à mão (o `fato.medido` da branch, no caso da sessão auxiliar, por `append`, para o painel ter o que ler): todo o resto sai de um comando ou de um hook. O que se afirma vem da spec (REQ-*), não da saída.
  *
  *   fumaca-gm33-espera           `esperar` cobre a task em voo: o `proxima`, o Stop e o painel concordam, sem esperar o relógio
  *   fumaca-gm33-recibo           o relatório e o recibo do papel vão para a entrega no `concluir` e no `veredito`; `recibo --de` imprime o texto; o ausente vira aviso, nunca recusa
