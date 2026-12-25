@@ -2319,12 +2319,12 @@ test('orfa-retomar-do-nucleo-reabre: núcleo com `retomar` (órfã sem retomada)
   expect(m.est.submits).toHaveLength(1)
   expect(parou(m)).toHaveLength(0)
 })
-test('orfa-liberar-nao-zera-a-conta (GM-15 T12, REQ-AUT-1; GM-34 T1, REQ-TET-2): a conta é a do núcleo, no diário inteiro; há concluida e veredito entre as mortes, que devolvem a vez, então a 2ª órfã é retomada de novo', async ($, on) => {
+test('orfa-progresso-devolve-a-vez (GM-15 T12, REQ-AUT-1; GM-34 T1, REQ-TET-2): a conta é a do núcleo, no diário inteiro; há concluida e veredito entre as mortes, que devolvem a vez, então a 2ª órfã é retomada de novo', async ($, on) => {
   const m = mundo($, on, { eventos: ORFA })
   await m.inicio()
   await recuperar(m)
   expect(reabertas(m)).toHaveLength(1)
-  // a chega ao teto e o dono a libera: a retomada já gasta continua gasta
+  // a chega ao teto e o dono a libera; antes da liberação há concluida e veredito depois da 1ª retomada, que devolvem a vez
   m.add('o', ...A_INI_DE_NOVO)
   m.add('o', ...A_CON)
   m.add('o', 'review.veredito', { task: 'a', veredito: 'REPROVADO', rodada: 1, major: 1, blocker: 0 })
