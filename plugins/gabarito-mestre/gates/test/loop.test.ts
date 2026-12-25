@@ -3149,6 +3149,22 @@ test('retomada-progresso-de-outra-task-nao-devolve: concluida e veredito de b n�
   assert.equal(orfaComRetomadaGasta(diario(...evs), 'a'), true);
   assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a'), ini('b'), con('b')), 'a'), true);
 });
+test('retomada-dono-e-bloqueada-nao-devolvem: com a retomada já gasta, o /liberar do dono e o bloqueio não devolvem a vez (só progresso devolve)', () => {
+  const gasta = (...evs: Par[]) => orfaComRetomadaGasta(diario(...evs), 'a');
+  assert.equal(gasta(ini('a'), retomada('a'), ini('a'), dono('a'), ini('a')), true, 'dono');
+  assert.deepEqual(sobreA(ini('a'), retomada('a'), ini('a'), dono('a'), ini('a')), PARAR_A, 'dono: segue parar nao_conseguiu');
+  assert.equal(gasta(ini('a'), retomada('a'), ini('a'), blq('a'), ini('a')), true, 'bloqueada');
+});
+test('retomada-sessoes-fora-de-ordem: retomada e concluida em sessões diferentes, com a lista fora de ordem, valem pela ordem do tempo, nos 2 sentidos', () => {
+  const E = (seq: number, seg: number, sessao: string, [tipo, dados]: [TipoEvento, Record<string, unknown>]) =>
+    ev(seq, new Date(Date.UTC(2026, 10, 3, 0, 0, seg)).toISOString(), sessao, tipo, dados);
+  // devolve: retomada (x) vem ANTES da concluída (y) no tempo; na lista a de y vem primeiro
+  const devolve = [E(1, 3, 'y', con('a')), E(2, 4, 'y', ini('a', 'revisor')), E(1, 0, 'x', ini('a')), E(2, 1, 'x', retomada('a')), E(3, 2, 'x', ini('a'))];
+  assert.equal(orfaComRetomadaGasta(devolve, 'a'), false, 'retomada, depois concluída');
+  // gasta: concluída (x) vem ANTES da retomada (y) no tempo; na lista a de y vem primeiro
+  const gasta = [E(1, 2, 'y', ini('a', 'revisor')), E(2, 3, 'y', retomada('a')), E(3, 4, 'y', ini('a', 'revisor')), E(1, 0, 'x', ini('a')), E(2, 1, 'x', con('a'))];
+  assert.equal(orfaComRetomadaGasta(gasta, 'a'), true, 'concluída, depois retomada');
+});
 test('retomada-perdoes-iguais: despacho.negado, espera.declarada, bloqueio, dono e Sombra não gastam, como hoje', () => {
   const gasta = (...evs: Par[]) => orfaComRetomadaGasta(diario(...evs), 'a');
   assert.equal(gasta(ini('a'), negado('a'), retomada('a'), ini('a')), false, 'negado');

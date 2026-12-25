@@ -54,5 +54,29 @@
     "para": "e.tipo === 'task.concluida') gasta = false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern retomada-reentrega-nao-devolve test/loop.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1f_dono_devolve_a_vez",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "    else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {",
+    "para": "    else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'dono') gasta = false;\n    else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-dono-e-bloqueada-nao-devolvem test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1g_bloqueada_devolve_a_vez",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "    else if (e.tipo === 'despacho.negado') perdoadas += 1;",
+    "para": "    else if (e.tipo === 'task.bloqueada') gasta = false;\n    else if (e.tipo === 'despacho.negado') perdoadas += 1;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-dono-e-bloqueada-nao-devolvem test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1h_ordem_da_lista_em_vez_da_do_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "  for (const e of ord.eventos) {\n    if (e.tipo === 'espera.declarada') {\n      if ((e.dados?.task === undefined || e.dados.task === task) && esperaLegivel(e)) esperaNoVoo = true;",
+    "para": "  for (const e of eventos) {\n    if (e.tipo === 'espera.declarada') {\n      if ((e.dados?.task === undefined || e.dados.task === task) && esperaLegivel(e)) esperaNoVoo = true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-sessoes-fora-de-ordem test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
