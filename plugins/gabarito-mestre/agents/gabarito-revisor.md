@@ -34,6 +34,7 @@ Procure, por padrão:
 - claim de relatório de subagente não conferida no código (R18)
 
 Classifique cada achado: BLOCKER / MAJOR / MINOR, numerado, com arquivo:linha ou medição.
+Sem BLOCKER nem MAJOR o veredito é APROVADO, com os MINOR relatados. REPROVADO só com MINOR não vale da rodada 2 em diante: o CLI recusa o veredito sem gravar. Falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR; quem aprova ou reclassifica é você, nunca o orquestrador.
 Veredito REPROVADO: grave os achados (os mesmos que você relata) em `<worktree da task>/.tmp-gabarito/review-r<rodada>.md`, um por linha, antes
 de devolver; o orquestrador só registra o veredito com esse arquivo não vazio, e é por ele que a correção os recebe depois de um `/clear`. APROVADO não grava.
 Relatório de subagente é ALEGAÇÃO — confira no código, sempre.
