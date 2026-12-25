@@ -131,7 +131,13 @@ async function modDeTeste(amb, sessao, { recusa = false, percent = 10 } = {}) {
       every: (ms, fn) => { e.timers.push({ at: e.now + ms, fn, passo: ms }); return {}; },
     },
     process: { run: rodar },
-    prompt: { submit: (a) => emitir('prompt.submit', a, async (x) => { if (!x.origin) e.submits.push(x.text); return e.recusa ? { drop: 'recusado' } : { text: x.text }; }) },
+    prompt: {
+      submit: (a) => emitir('prompt.submit', a, async (x) => {
+        if (!x.origin) e.submits.push(x.text);
+        if (e.recusa === 'nada') return null; // o motor que recusa sem dizer nada
+        return e.recusa ? { drop: 'recusado' } : { text: x.text };
+      }),
+    },
     ui: { toast: async (t) => { e.toasts.push(t); }, notify: async (t) => { e.notifies.push(t); return { isSent: true }; }, log: () => {} },
     store: { get: async (k) => e.store.get(k), set: async (k, v) => { e.store.set(k, v); }, delete: async (k) => { e.store.delete(k); } },
     fs: { exists: async (p) => existsSync(p), write: async (p, t) => writeFileSync(p, t) },
@@ -299,6 +305,23 @@ test('relogio-nunca-derruba (clock.now que lança): a hora vem do sistema, o arm
   assert.ok(Date.parse(sinal.em) >= antes - 1000 && Date.parse(sinal.em) <= Date.now() + 1000, sinal.em);
   assert.equal(m.submits.length, 1);
 });
+
+for (const [nome, recusa] of [['recusado com drop', true], ['recusado sem dizer nada (null)', 'nada']]) {
+  test(`relogio-fim-do-turno (prompt.submit ${nome}): o turno do relógio que o motor recusou vale como falha e não deixa turno em curso; o hook do prompt não lança`, async () => {
+    const amb = pronta();
+    como(R);
+    const m = await modDeTeste(amb, R, { recusa });
+    m.garantir();
+    await m.avancar(0);
+    assert.equal(m.submits.length, 1, 'tentou abrir o turno');
+    await m.avancar(MIN);
+    assert.deepEqual(m.voltas.at(-1).stdin.fim, { ms: m.voltas[0].em, falhou: true });
+    assert.equal(m.voltas.at(-1).stdin.ocupada, false);
+    // o hook do prompt devolve o que o motor devolveu, sem lançar
+    const r = await m.$.prompt.submit({ text: 'outro', origin: { kind: 'plugin' } });
+    assert.deepEqual(r, recusa === true ? { drop: 'recusado' } : null);
+  });
+}
 
 // ───────────────────────────────────────────────────────────────────────────────── relogio-parada-no-fim-do-turno
 
