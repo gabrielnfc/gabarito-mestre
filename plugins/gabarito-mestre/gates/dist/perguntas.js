@@ -80,6 +80,17 @@ function sessaoAtual(evs          , ctx                   )                {
   return null;
 }
 
+/**
+ * GM-33 T30 (#99, REQ-MIU-1): a sessão é auxiliar quando o ÚLTIMO `sessao.inicio` DELA (por `ordenar`, em `evs`) grava `dados.auxiliar === true`.
+ * Só o booleano `true`; marca de outra sessão, string, número ou objeto não conta. O hook grava a marca só com `GABARITO_SESSAO_AUXILIAR=1`.
+ */
+function sessaoAuxiliar(evs          , sessao        )          {
+  for (let i = evs.length - 1; i >= 0; i--) {
+    if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao) return obj(evs[i].dados).auxiliar === true;
+  }
+  return false;
+}
+
 /** Perguntas abertas, a mais antiga (pela âncora) primeiro. */
 export function perguntasAbertas(eventos          , trilha        , ctx                    = {})             {
   const t = obj(trilha)          ;
@@ -133,7 +144,7 @@ export function perguntasAbertas(eventos          , trilha        , ctx         
   }
 
   const sessao = sessaoAtual(evs, c);
-  if (semEntrega && sessao !== null) {
+  if (semEntrega && sessao !== null && !sessaoAuxiliar(evs, sessao)) {
     const idB = ancoraDaPerguntaB(evs, sessao);
     const ancora = idB === null ? undefined : evs.find((e) => idDe(e) === idB);
     if (ancora !== undefined) {

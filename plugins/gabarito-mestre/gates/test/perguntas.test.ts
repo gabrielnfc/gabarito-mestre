@@ -797,3 +797,50 @@ test('opcao-que-comeca-por-agora-nao-responde (review r1 MINOR-2): opção legí
   assert.deepEqual(perguntasAbertas(expandir([...base, adia('sessao-a:1')]), identificada()), []);
   assert.equal(respostaValida([], 'sessao-a:1', 1, expandir([...base, adia('sessao-a:1')])).erro, 'inexistente');
 });
+
+// ── GM-33 T30 (#99, REQ-MIU-1): sessão auxiliar não recebe a pergunta (b) ──────────────────────────────────────────────────
+
+const inicioAux = (s: string, auxiliar: unknown): Compacto => ({ t: 'sessao.inicio', d: { origem: 'startup', auxiliar }, s });
+const bDe = (evs: Evento[], sessao: string) => perguntasAbertas(evs, trilha(), { sessao }).filter((p) => p.gatilho === 'b').map((p) => p.id);
+
+test('auxiliar-sem-pergunta: sessao.inicio com auxiliar true cala a pergunta (b) da própria sessão', () => {
+  const evs = expandir([inicioAux('s1', true), branch('s1')]);
+  assert.deepEqual(bDe(evs, 's1'), []);
+  // sem `sessao` no contexto, a atual é a do último início: o mesmo silêncio
+  assert.deepEqual(perguntasAbertas(evs, trilha()), []);
+  // nota também é trabalho: continua calada
+  assert.deepEqual(bDe(expandir([inicioAux('s1', true), notaDe('desvio', 'x', 's1')]), 's1'), []);
+});
+
+test('sem-a-chave-igual: sessao.inicio sem a marca (ou com auxiliar false) mantém a pergunta (b) de hoje', () => {
+  assert.deepEqual(bDe(expandir([inicio('s1'), branch('s1')]), 's1'), ['s1:2']);
+  assert.deepEqual(bDe(expandir([inicioAux('s1', false), branch('s1')]), 's1'), ['s1:2']);
+});
+
+test('auxiliar-torta-nao-cala: só o booleano true cala; string, número, objeto, lista e nulo não', () => {
+  for (const torta of ['true', '1', 1, 0, {}, { auxiliar: true }, [true], null, 'sim']) {
+    assert.deepEqual(bDe(expandir([inicioAux('s1', torta), branch('s1')]), 's1'), ['s1:2'], `auxiliar ${JSON.stringify(torta)} não cala`);
+  }
+});
+
+test('auxiliar-de-outra-sessao-nao-cala: a marca da s2 não cala a (b) da s1, nem o contrário', () => {
+  const evs = expandir([inicio('s1'), inicioAux('s2', true), branch('s1'), branch('s2')]);
+  assert.deepEqual(bDe(evs, 's1'), ['s1:2']);
+  assert.deepEqual(bDe(evs, 's2'), []);
+  // o início auxiliar de OUTRA sessão posterior ao da s1 não vira a marca da s1
+  const depois = expandir([inicio('s1'), branch('s1'), inicioAux('s2', true)]);
+  assert.deepEqual(bDe(depois, 's1'), ['s1:2']);
+});
+
+test('auxiliar-vale-o-ultimo-inicio-por-ordenar: dois inícios da mesma sessão, vale o último por tempo, nos dois sentidos e fora de ordem no arquivo', () => {
+  const auxDepois = expandir([inicio('s1'), inicioAux('s1', true), branch('s1')]);
+  assert.deepEqual(bDe(auxDepois, 's1'), [], 'o último é auxiliar ⇒ cala');
+  const auxAntes = expandir([inicioAux('s1', true), inicio('s1'), branch('s1')]);
+  assert.deepEqual(bDe(auxAntes, 's1'), ['s1:3'], 'o último não é auxiliar ⇒ pergunta');
+  // o diário é lido por nome de arquivo (uma sessão por vez): os arquivos da s2 antes dos da s1 não mudam o último início da s1
+  const porArquivo = (evs: Evento[]) => [...evs.filter((e) => e.sessao === 's2'), ...evs.filter((e) => e.sessao === 's1')];
+  const aux2 = expandir([inicio('s1'), inicio('s2'), inicioAux('s1', true), inicio('s2'), branch('s1')]);
+  assert.deepEqual(bDe(porArquivo(aux2), 's1'), [], 'arquivos em outra ordem: o último início da s1 é auxiliar ⇒ cala');
+  const aux3 = expandir([inicioAux('s1', true), inicioAux('s2', true), inicio('s1'), branch('s1')]);
+  assert.deepEqual(bDe(porArquivo(aux3), 's1'), ['s1:3'], 'arquivos em outra ordem: o último início da s1 não é auxiliar ⇒ pergunta');
+});
