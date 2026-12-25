@@ -18,7 +18,7 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, symlinkSync, chmodSync, readdirSync, lstatSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, symlinkSync, chmodSync, readdirSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir, hostname as osHostname } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -30,7 +30,7 @@ import { lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO
 import {
   montarCartao, inferirPbi, interpretarEntrada, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
   LIMITE_CONTEXTO, cortarCartao, montarContexto, AVISO_SEM_CONFIG_NA_ORIGEM, MOTIVO_SEM_CONFIG_NA_ORIGEM, AVISO_CONFIG_INVALIDA_NA_ORIGEM, avisoSemRemoto,
-  NAO_CONFERIDO_GIT, NAO_CONFERIDO_SEM_FERRAMENTA, NAO_CONFERIDO_FERRAMENTA_FALHOU,
+  NAO_CONFERIDO_GIT, NAO_CONFERIDO_SEM_FERRAMENTA, NAO_CONFERIDO_FERRAMENTA_FALHOU, linhaDaJanela,
 } from '../scripts/cartao-sessao.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -2057,5 +2057,61 @@ describe('janela de 1M no cartão (GM-34 T3)', () => {
     assert.match(b, /não conferid/);
     assert.doesNotMatch(b, /--atualizar/);
     assert.doesNotThrow(() => coletar(repoComOrigem(), pluginFalso(), opts({ modelo: { x: 1 } })));
+  });
+
+  test('cartao-janela-ilegivel-origin: o git não leu as refs ou o arquivo de origin/HEAD: "não conferida", nunca "vale depois do merge"; ref ou arquivo ausente segue como falta', () => {
+    const comMaxLocal = () => {
+      const dir = repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 }, extras: SO_JANELA });
+      writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: { max_tokens: 500000 } }));
+      return dir;
+    };
+    // controle: o git lê tudo, as 2 chaves estão em origin/HEAD e no projeto: cala
+    assert.equal(linhaDaJanela(comMaxLocal(), M1, {}), null);
+    // as refs não se leem (a pasta .git quebrada): o git falha em tudo
+    const a = comMaxLocal();
+    writeFileSync(join(a, '.git', 'HEAD'), 'lixo\n');
+    assert.match(linhaDaJanela(a, M1, {}), /não conferid.*git não leu refs\/remotes\/origin\/HEAD/);
+    assert.doesNotMatch(linhaDaJanela(a, M1, {}), /depois do merge|--atualizar/);
+    // a ref existe e o blob do harness.config.json de origin/HEAD sumiu: o git não leu o arquivo
+    const b = comMaxLocal();
+    const sha = git(b, 'rev-parse', 'HEAD:harness.config.json');
+    rmSync(join(b, '.git', 'objects', sha.slice(0, 2), sha.slice(2)), { force: true });
+    assert.equal(lerConfigOrigin(b).motivo, MOTIVO_ORIGIN_CONFIG_NAO_LIDA, 'premissa: o motivo é o do arquivo não lido');
+    assert.match(linhaDaJanela(b, M1, {}), /não conferid.*git não leu harness\.config\.json de origin\/HEAD/);
+    assert.doesNotMatch(linhaDaJanela(b, M1, {}), /depois do merge|--atualizar/);
+    // ref ausente (sem origin) segue como falta
+    assert.match(linhaDaJanela(repoGit({ '.claude/settings.json': JSON.stringify({ autoCompactWindow: 1000000 }) }), M1, {}), /contexto\.max_tokens.*--atualizar/);
+    assert.equal(lerConfigOrigin(repoGit()).motivo.includes('sem refs/remotes/origin/HEAD'), true);
+  });
+
+  test('cartao-segura-qualquer-modelo-de-1m: o cartão usa o mesmo critério do comando: entrada de OUTRO modelo de 1M, por chave curta e por nome com data, segura e não manda rodar --atualizar', () => {
+    const casos = [
+      ['claude-opus-5-6', { 'claude-sonnet-5': { autoCompactWindow: 400000 } }, 'claude-sonnet-5'],
+      ['claude-opus-5-6', { opus: { autoCompactWindow: 400000 } }, 'opus'],
+      ['claude-opus-5-6-20261101', { 'claude-opus-5-6': { autoCompactWindow: 400000 } }, 'claude-opus-5-6'],
+      ['us.anthropic.claude-opus-5-6-v1:0', { 'claude-opus-5-6': { autoCompactWindow: 400000 } }, 'claude-opus-5-6'],
+    ];
+    for (const [sessao, modelSettings, chave] of casos) {
+      const l = linhaDaJanela(repoComOrigem({ extras: { '.claude/settings.json': { modelSettings } } }), sessao, {});
+      assert.ok(l && l.includes(`modelSettings.${chave}.autoCompactWindow`) && !/--atualizar/.test(l), `${sessao} / ${chave}: ${l}`);
+    }
+  });
+
+  test('cartao-settings-ignorado-diz: settings do projeto ignorado pelo git: a linha diz que é ignorado e não manda rodar --atualizar, que não gravaria nada que chegue a quem clona', () => {
+    const l = linhaDaJanela(repoComOrigem({ extras: { '.gitignore': '.claude/\n' } }), M1, {});
+    assert.match(l, /não chega a quem clona: .*é ignorado pelo git/);
+    assert.doesNotMatch(l, /não conferid|undefined/);
+    assert.doesNotMatch(l, /--atualizar/);
+    // contexto que não é objeto: o comando recusa, então o cartão não manda rodá-lo
+    const dir = repoComOrigem();
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: 7 }));
+    const c = linhaDaJanela(dir, M1, {});
+    assert.match(c, /não conferid/);
+    assert.doesNotMatch(c, /--atualizar/);
+  });
+
+  test('cartao-sem-1m-nao-avisa: modelo sem janela de 1M não recebe a linha, mesmo com as 2 chaves ausentes', () => {
+    assert.ok(linhaDaJanela(repoComOrigem(), M1, {}), 'controle: modelo de 1M recebe');
+    for (const m of ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-1-20250805']) assert.equal(linhaDaJanela(repoComOrigem(), m, {}), null, m);
   });
 });

@@ -33,9 +33,9 @@
   },
   {
     "nome": "T3d_grava_max_com_janela_de_400000",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "else if (e.seguradores.length > 0) config =",
-    "para": "else if (false) config =",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (seguradores.length > 0) bloqueio =",
+    "para": "else if (false) bloqueio =",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-valor-existente-fica\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -50,8 +50,8 @@
   {
     "nome": "T3f_cartao_olha_so_1_das_2",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
-    "de": "if (e.janelaGravada && maxNaOrigem) return null;",
-    "para": "if (e.janelaGravada || maxNaOrigem) return null;",
+    "de": "if (e.janelaNoProjeto && maxNaOrigem) return null;",
+    "para": "if (e.janelaNoProjeto || maxNaOrigem) return null;",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-falta-chave-avisa\" test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -60,7 +60,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
     "de": "if (typeof modelo !== 'string' || !ehModeloDe1M(modelo)) return null;",
     "para": "if (typeof modelo !== 'string') return null;",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-cala\" test/cartao-sessao.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-sem-1m-nao-avisa\" test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -81,9 +81,9 @@
   },
   {
     "nome": "T3j_ignora_o_gitignore",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "else if (ig === 'ignorado') config =",
-    "para": "else if (false) config =",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (ignorado === 'ignorado') bloqueio =",
+    "para": "else if (false) bloqueio =",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-ordem-segura\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -117,6 +117,78 @@
     "de": "`CLAUDE_CODE_AUTO_COMPACT_WINDOW` vence o settings",
     "para": "`CLAUDE_CODE_AUTO_COMPACT_WINDOW` ajuda o settings",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"adocao-explica-o-par-e-o-limite\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3o_topo_do_local_esconde_o_do_projeto",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (tem(obj) && janelaBaixa(obj.autoCompactWindow)) seguradores.push(",
+    "para": "if (tem(obj) && !(onde === 'projeto' && tem(lidos.local)) && janelaBaixa(obj.autoCompactWindow)) seguradores.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: projeto 400 mil e local 1M\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3p_so_o_modelo_da_sessao_segura",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "|| !ehModeloDe1M(nome)) continue;",
+    "para": "|| nome !== 'claude-opus-5-6') continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-segura-qualquer-modelo-de-1m\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q_sim_promete_limite_que_a_janela_nao_alcanca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "if (teto !== null && maxNum <= teto) {",
+    "para": "if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: topo 400 mil e max_tokens\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3r_git_add_com_settings_ignorado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "const settingsIgnorado = depois.ignorado !== 'nao_ignorado';",
+    "para": "const settingsIgnorado = false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings ignorado pelo git, janela a gravar\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3s_cartao_ignora_o_gitignore",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "if (e.ignorado === 'ignorado') return",
+    "para": "if (false) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-settings-ignorado-diz\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3t_cartao_refs_nao_lidas_vira_falta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "origem.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS",
+    "para": "false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-janela-ilegivel-origin\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3u_cartao_config_nao_lida_vira_falta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "origem.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA",
+    "para": "false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-janela-ilegivel-origin\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3v_contexto_que_nao_e_objeto_e_trocado",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (cfg !== null && cfg.contexto !== undefined && !ehObj(cfg.contexto)) config.recusa =",
+    "para": "else if (false) config.recusa =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: contexto que não é objeto\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3w_cartao_manda_atualizar_com_a_config_recusada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "if (e.config.recusa !== null) return",
+    "para": "if (false) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-settings-ignorado-diz\" test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
