@@ -1,0 +1,82 @@
+[
+  {
+    "nome": "T30a_marca_nao_cala",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "sessao !== null && !sessaoAuxiliar(evs, sessao)",
+    "para": "sessao !== null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-sem-pergunta test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30b_cala_sem_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "return obj(evs[i].dados).auxiliar === true;",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern sem-a-chave-igual test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30c_marca_torta_cala",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "return obj(evs[i].dados).auxiliar === true;",
+    "para": "return Boolean(obj(evs[i].dados).auxiliar);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-torta-nao-cala test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30d_marca_de_outra_sessao_cala",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao) return",
+    "para": "if (evs[i].tipo === 'sessao.inicio') return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-de-outra-sessao-nao-cala test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30e_vale_o_primeiro_inicio",
+    "arquivo": "plugins/gabarito-mestre/gates/src/perguntas.ts",
+    "de": "for (let i = evs.length - 1; i >= 0; i--) {\n    if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao)",
+    "para": "for (let i = 0; i < evs.length; i++) {\n    if (evs[i].tipo === 'sessao.inicio' && evs[i].sessao === sessao)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-vale-o-ultimo-inicio-por-ordenar test/perguntas.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30f_cartao_grava_sem_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "process.env.GABARITO_SESSAO_AUXILIAR === '1' ? { auxiliar: true } : {}",
+    "para": "true ? { auxiliar: true } : {}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-grava-so-com-a-marca-exata test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30g_cartao_aceita_valor_truthy",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "process.env.GABARITO_SESSAO_AUXILIAR === '1' ? { auxiliar: true } : {}",
+    "para": "process.env.GABARITO_SESSAO_AUXILIAR ? { auxiliar: true } : {}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-grava-so-com-a-marca-exata test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30h_cartao_nao_grava_a_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "=== '1' ? { auxiliar: true } : {}",
+    "para": "=== '1' ? {} : {}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-atravessa-as-camadas test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30i_dist_a_marca_nao_cala_no_painel_e_no_responder",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/perguntas.js",
+    "de": "sessao !== null && !sessaoAuxiliar(evs, sessao)",
+    "para": "sessao !== null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-atravessa-as-camadas test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T30j_dist_cala_sem_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/perguntas.js",
+    "de": "return obj(evs[i].dados).auxiliar === true;",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern auxiliar-atravessa-as-camadas test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
