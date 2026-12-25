@@ -1839,6 +1839,28 @@ describe('reentrega (concluir --motivo)', () => {
     recusa(amb2, ['veredito', 'T1', 'APROVADO', '1', '0', '0'], 'sha_diferente', /HEAD/);
   });
 
+  test('sha-diferente-no-teto-sem-saida: APROVADO avulso com a task em no_teto e HEAD novo recusa sha_diferente sem os 3 comandos (concluir --motivo gate seria transição inválida); nada gravado', () => {
+    const amb = ambiente();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt', 'a\n');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0);
+    mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), 'achado r1\n');
+    assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '1', '1', '0']).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt', 'b\n');
+    for (const a of [['iniciar', 'T1', 'correcao'], ['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r2.md'), 'achado r2\n');
+    assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '2', '1', '0']).rc, 0);
+    assert.equal(estadoT(amb, 'T1').estado, 'no_teto');
+    amb.commitNaWt('T1', 'src/t1.txt', 'sem revisão\n');
+    const antes = amb.eventos().length;
+    const r = recusa(amb, ['veredito', 'T1', 'APROVADO', '3', '0', '0'], 'sha_diferente', /HEAD/);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.doesNotMatch(r.j.mensagem, /loop\.mjs|Saída, nesta ordem|--motivo gate/, r.j.mensagem);
+    assert.equal(amb.eventos().length, antes, 'nada gravado');
+    assert.equal(estadoT(amb, 'T1').estado, 'no_teto');
+  });
+
   // GM-34 T2 (REQ-TET-1, #132 item 2; P3 da Sombra, hash 27880bb5): REPROVADO só com MINOR na rodada 2 em diante cai em `reprovada`, que a cláusula 7 não corrige: o CLI recusa antes de gravar
   describe('reprovado só com MINOR (REQ-TET-1)', () => {
     const doisCiclos = (amb) => {
