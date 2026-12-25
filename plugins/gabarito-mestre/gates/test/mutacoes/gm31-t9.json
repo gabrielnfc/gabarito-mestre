@@ -74,8 +74,8 @@
  {
   "nome": "T9j_item_novo_depois_do_parar_nao_fala",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (!sombraDevia && itensDepoisDoParar.length === 0) return null;",
-  "para": "if (!sombraDevia) return null;",
+  "de": "if (!sombraDevia && itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao));",
+  "para": "if (!sombraDevia) return sai(null, acao, !naoCala(acao));",
   "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -130,8 +130,8 @@
  {
   "nome": "T9r_pousar_sem_aviso_de_teto",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "(acao.tipo === 'pousar' || (acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')))) {\n    return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto",
-  "para": "(acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor'))) {\n    return aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto",
+  "de": "(acao.tipo === 'pousar' || (acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor')))) {\n    return sai(aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto",
+  "para": "(acao.tipo === 'despachar' && !acao.itens.some((i) => i?.papel === 'revisor'))) {\n    return sai(aviso(`Loop da entrega ${limpo(entrega)}: contexto no teto",
   "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -146,7 +146,7 @@
  {
   "nome": "T9t_base_alta_no_limite_sem_aviso",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (acao.tipo === 'parar' && acao.motivo === 'contexto_base_alto') return await avisoBaseAlta();",
+  "de": "if (acao.tipo === 'parar' && acao.motivo === 'contexto_base_alto') return sai(await avisoBaseAlta(), acao, false);",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-igual-ao-proxima-base-alta|stop-fluxo-real-base-alta\" test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -194,7 +194,7 @@
  {
   "nome": "T9y_fila_que_lanca_vira_fila_vazia",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "return aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);",
+  "de": "return sai(aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));",
   "para": "fila = { itens: [], suspender: false };",
   "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -202,7 +202,7 @@
  {
   "nome": "T9z_conta_no_limite_que_lanca_cala",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (falhaLimite !== null) return falhaLimite;",
+  "de": "if (falhaLimite !== null) return sai(falhaLimite);",
   "para": "",
   "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -218,8 +218,8 @@
  {
   "nome": "T9B_item_novo_do_dono_volta_depois_do_parar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return null;",
-  "para": "if (novos.length === 0) return null;",
+  "de": "if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));",
+  "para": "if (novos.length === 0) return sai(null, acao, !naoCala(acao));",
   "teste": "node --experimental-strip-types --test test/stop-fila.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }

@@ -74,8 +74,8 @@
  {
   "nome": "T39h_stop_sai_do_aviso_e_segue_a_contar_ate_gravar_loop_parar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) return avisoSoAlheia(",
-  "para": "  if (false) return avisoSoAlheia(",
+  "de": "  if (dl.mod.soAlheia(plano, eventos, dona.donos) === true) {",
+  "para": "  if (false) {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=stop-dona-sem-processo-cita test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
