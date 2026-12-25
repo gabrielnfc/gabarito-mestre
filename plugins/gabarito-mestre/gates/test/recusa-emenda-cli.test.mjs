@@ -281,7 +281,8 @@ describe('recusa da Sombra diz a saída (REQ-TET-1)', () => {
     assert.equal(amb.eventos().filter((e) => e.tipo === 'task.reaberta' && e.dados.origem === 'dono').length, 0, 'sem /liberar do dono');
   });
 
-  test('recusa-teto-novo-volta-a-saida: recusa, emenda aprovada, Sombra libera, task volta ao teto (2 rodadas REPROVADAS) e é recusada de novo ⇒ a saída volta, em liberacao.saida e em 1 linha de aviso (a regra "1 vez" é por teto)', () => {
+  /** recusa, emenda aprovada, Sombra libera, task volta ao teto (2 rodadas REPROVADAS); `emendaNoTetoNovo`: uma emenda da task é aprovada no 2º teto, antes da nova recusa. */
+  const tetoNovo = (emendaNoTetoNovo) => {
     const amb = ambNovo(['T1']);
     const ok = (args) => { const r = amb.cli(args); assert.equal(r.rc, 0, `${args.join(' ')}: ${r.out}${r.err}`); return r; };
     const achado = (n) => { mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true }); writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', `review-r${n}.md`), `achado r${n}\n`); };
@@ -303,11 +304,40 @@ describe('recusa da Sombra diz a saída (REQ-TET-1)', () => {
     ok(['iniciar', 'T1', 'implementador']);
     chegarAoTeto('c\n', 'd\n');
     amb.fechar();
+    if (emendaNoTetoNovo) ok(['emenda', 'julgar', String(propor(amb, 'T1', 'REQ-A-1', { fato: 'fato do teto novo' })), 'aprovar']);
     recusar(amb, 'T1', { texto: 'ainda não: teto novo' });
     const j = proxima(amb);
     assert.equal(j.acao.liberacao.oferecer, false, JSON.stringify(j.acao));
     assert.match(j.acao.liberacao.saida, /emenda propor --req REQ-A-1 --task T1 --diff <arquivo>/);
     assert.equal(linhasDeSaida(j, 'T1').length, 1, JSON.stringify(j.aviso));
+  };
+  test('recusa-teto-novo-volta-a-saida: recusa, emenda aprovada, Sombra libera, task volta ao teto (2 rodadas REPROVADAS) e é recusada de novo ⇒ a saída volta, em liberacao.saida e em 1 linha de aviso (a regra "1 vez" é por teto)', () => tetoNovo(false));
+  test('recusa-teto-novo-com-emenda-nova: no 2º teto a emenda da task é aprovada antes da nova recusa ⇒ a saída volta (a recusa do teto velho não conta contra a emenda do teto novo)', () => tetoNovo(true));
+
+  test('recusa-so-conta-recusa-de-verdade: decisão da Sombra com libera true, ou fora_da_regra, antes da emenda aprovada não é recusa: a recusa depois da emenda traz a saída', () => {
+    for (const nome of ['libera true', 'fora_da_regra']) {
+      const amb = mundo(['T2']);
+      const seq = propor(amb, 'T2', 'REQ-B-1');
+      // fora_da_regra cita a emenda que a cobre (a proposta aberta); libera true é a decisão da Sombra que ainda não foi executada
+      decidir(amb, 'T2', nome === 'libera true' ? { libera: true, texto: 'libera' } : { fora_da_regra: true, emenda_seq: seq, fontes: undefined, texto: 'sem fonte' });
+      julgar(amb, seq, 'aprovar');
+      recusar(amb, 'T2', { texto: 'ainda não: depois da emenda' });
+      const j = proxima(amb);
+      assert.equal(typeof ofertaDe(j).saida, 'string', `${nome}: ${JSON.stringify(j.acao)}`);
+      assert.equal(linhasDeSaida(j, 'T2').length, 1, nome);
+    }
+  });
+
+  test('recusa-sem-reqs-ancora-esgotada: task sem `reqs` com 2 propostas do orquestrador rejeitadas em task:<id> ⇒ sem saida nem aviso, e a task é do dono', () => {
+    const amb = mundo(['T9']);
+    recusar(amb, 'T9');
+    julgar(amb, propor(amb, 'T9', undefined, { fato: 'fato 1' }), 'rejeitar');
+    assert.equal(typeof ofertaDe(proxima(amb)).saida, 'string', 'controle: com 1 rejeição ele ainda propõe');
+    julgar(amb, propor(amb, 'T9', undefined, { fato: 'fato 2' }), 'rejeitar');
+    const j = proxima(amb);
+    assert.equal(ofertaDe(j).oferecer, false, JSON.stringify(j.acao));
+    assert.equal(ofertaDe(j).saida, undefined);
+    assert.equal(todas(j).length, 0, JSON.stringify(j.aviso));
   });
 
   test('recusa-varios-reqs: task com reqs [REQ-A-1, REQ-B-1] e 2 propostas rejeitadas no REQ-A-1 ⇒ a saída aponta o REQ-B-1, em que o orquestrador ainda redige, e o comando extraído do texto roda com rc 0', () => {

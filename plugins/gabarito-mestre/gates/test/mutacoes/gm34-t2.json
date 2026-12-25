@@ -158,5 +158,45 @@
   "para": "const saida = null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-diz-a-saida test/recusa-emenda-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2q_recusa_do_teto_velho_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "&& pos > reabre ? [pos] : []",
+  "para": "? [pos] : []",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-teto-novo-com-emenda-nova test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2r_decisao_que_libera_conta_como_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "e.dados.libera === false && e.dados.fora_da_regra !== true && pos > reabre",
+  "para": "e.dados.fora_da_regra !== true && pos > reabre",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-so-conta-recusa-de-verdade test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2s_fora_da_regra_conta_como_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "e.dados.fora_da_regra !== true && pos > reabre",
+  "para": "pos > reabre",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-so-conta-recusa-de-verdade test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2t_ancora_task_esgotada_ainda_da_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "quemRedigeNaAncora(est, `task:${task}`).quem !== 'orquestrador'",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-reqs-ancora-esgotada test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2u_task_com_reqs_nao_olha_o_req",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (doTask.length > 0 ? req === undefined :",
+  "para": "if (false ? req === undefined :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
