@@ -110,7 +110,8 @@
       "id": "T25",
       "titulo": "Relógio sem modelo",
       "deps": [
-        "T24"
+        "T24",
+        "T30"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
