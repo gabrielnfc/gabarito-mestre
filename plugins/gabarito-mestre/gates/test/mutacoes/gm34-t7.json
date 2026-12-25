@@ -1,0 +1,58 @@
+[
+  {
+    "nome": "T7a_sem_a_condicao_nova",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (p.some((i) => redirNodeRoda(segs[i]))) return MSG_PAPEL;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'redir-sobrescreve-script-nega|redir-copia-executavel-nega' test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7b_nome_sem_extensao_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "/^(?:\\.?|\\.[cm]?[jt]s)$/i",
+    "para": "/^(?:\\.|\\.[cm]?[jt]s)$/i",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'redir-copia-executavel-nega' test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7c_extensao_em_maiusculas_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "/^(?:\\.?|\\.[cm]?[jt]s)$/i",
+    "para": "/^(?:\\.?|\\.[cm]?[jt]s)$/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'redir-copia-executavel-nega' test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7d_so_o_segmento_que_cita_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (p.some((i) => redirNodeRoda(segs[i]))) return MSG_PAPEL;",
+    "para": "if (p.some((i) => cita[i] && redirNodeRoda(segs[i]))) return MSG_PAPEL;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'redir-copia-executavel-nega' test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7e_nega_todo_arquivo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "NODE_RODA_RE.test(posix.extname(r.alvo))",
+    "para": "true",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'redir-leitura-legitima-passa' test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7f_so_mjs_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "/^(?:\\.?|\\.[cm]?[jt]s)$/i",
+    "para": "/^\\.mjs$/i",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'redir-copia-executavel-nega' test/guarda-comandos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7g_git_grep_e_ls_files_voltam_a_regra_b",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "(ehLeitura(s) && !ehGitDeBusca(s)) || ehCdLiteral(s)",
+    "para": "ehLeitura(s) || ehCdLiteral(s)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern git-redirecionamento-nega test/guarda-falso-positivo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
