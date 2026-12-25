@@ -2,16 +2,17 @@
  * GM-34 T3 (REQ-TOK-1): `onboarding.mjs janela --root <d> [--sim]`. Grava as duas chaves que só valem juntas:
  * `autoCompactWindow: 1000000` em `.claude/settings.json` e `contexto.max_tokens: 500000` em `harness.config.json`.
  * Tudo em mkdtemp, com HOME, CLAUDE_CONFIG_DIR e git isolados: nenhum teste lê nem escreve o settings de quem roda.
- * Mutações: test/mutacoes/gm34-t3.json (T3a a T3e, T3h).
+ * Mutações: test/mutacoes/gm34-t3.json.
  */
-import { test, describe, after, before } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lerConfigOrigin } from '../lib/config.mjs';
+import { lerConfigOrigin, oQueResulta } from '../lib/config.mjs';
+import { ofertaJanela, gravarJanela as gravarNoProcesso } from '../scripts/onboarding-janela.mjs';
 import { linhaDaJanela } from '../scripts/cartao-sessao.mjs';
 import { CONTEXTO_PADRAO, lerContextoDeOrigin, limiteDoContexto } from '../dist/limite-contexto.js';
 import { coletarFatos, itensDaPrevia, gravar, rodarReal } from '../scripts/onboarding.mjs';
@@ -32,7 +33,9 @@ mkdirSync(join(HOME_FALSO, '.claude'), { recursive: true });
 const SENTINELA_USUARIO = JSON.stringify({ modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 400000 } } });
 writeFileSync(join(HOME_FALSO, '.claude', 'settings.json'), SENTINELA_USUARIO);
 const ENV = { ...process.env, HOME: HOME_FALSO, CLAUDE_CONFIG_DIR: join(HOME_FALSO, '.claude'), XDG_CONFIG_HOME: join(HOME_FALSO, 'xdg'), GIT_CONFIG_GLOBAL: join(HOME_FALSO, 'gitconfig-vazio'), GIT_CONFIG_NOSYSTEM: '1' };
-before(() => writeFileSync(ENV.GIT_CONFIG_GLOBAL, ''));
+writeFileSync(ENV.GIT_CONFIG_GLOBAL, '');
+// a tabela roda no processo do teste: o git e o HOME dela são os isolados
+for (const k of ['HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']) process.env[k] = ENV[k];
 
 const G = (dir, args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', env: ENV, stdio: ['ignore', 'pipe', 'pipe'] });
 const SETTINGS = '.claude/settings.json';
@@ -181,6 +184,7 @@ describe('janela de 1M', () => {
       [{ [SETTINGS]: { autoCompactWindow: 1000000, modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 'auto' } } } }, 'claude-opus-5-6', SETTINGS],
       [{ [LOCAL]: { modelSettings: { 'sonnet[1m]': { autoCompactWindow: 400000 } } } }, 'sonnet[1m]', LOCAL],
       [{ [LOCAL]: { autoCompactWindow: 400000 } }, null, LOCAL],
+      [{ [SETTINGS]: { modelSettings: { 'claude-sonnet-4-6': { autoCompactWindow: 'auto' } } } }, 'claude-sonnet-4-6', SETTINGS],
     ];
     for (const [arquivos, modelo, arquivo] of casos) {
       const raiz = repo({ [CONFIG]: CFG_BASE, ...arquivos });
@@ -195,8 +199,8 @@ describe('janela de 1M', () => {
         for (const [k, v] of Object.entries(antes)) if (k !== 'autoCompactWindow' || rel !== SETTINGS) assert.deepEqual(depois[k], v, `${rel}.${k} não é trocado`);
       }
     }
-    // modelo que não tem 1M (haiku, Sonnet 4.6 sem [1m]) não segura nada
-    const raiz = repo({ [CONFIG]: CFG_BASE, [SETTINGS]: { modelSettings: { 'claude-haiku-4-5': { autoCompactWindow: 100000 }, 'claude-sonnet-4-6': { autoCompactWindow: 'auto' } } } });
+    // modelo que nunca tem 1M (Haiku 4.5) não segura nada
+    const raiz = repo({ [CONFIG]: CFG_BASE, [SETTINGS]: { modelSettings: { 'claude-haiku-4-5': { autoCompactWindow: 100000 } } } });
     assert.equal(gravarJanela(raiz).config.acao, 'gravado');
     assert.equal(lerObj(raiz, CONFIG).contexto.max_tokens, 500000);
     // settings.local.json ilegível: não dá para saber, então max_tokens não entra
@@ -283,113 +287,253 @@ describe('janela de 1M', () => {
   });
 });
 
-// ───────────────────────────────────────────── a tabela: os 4 leitores respondem a mesma coisa (GM-34 T3, correção r1)
-// Prévia, `--sim`, cartão e git add leem a MESMA resposta (`estadoDaJanela`). Cada linha diz o que cada leitor deve dizer; as invariantes valem em todas,
-// contra um oráculo escrito aqui, que lê os arquivos por conta própria:
-//   I1 nenhum caso grava max_tokens sem a janela valer para quem clona (settings.json do projeto sozinho, nada segurando, não ignorado pelo git);
-//   I2 nenhuma saída promete "limpa em 500 mil" onde a janela não alcança;
-//   I3 o cartão só manda rodar --atualizar quando o comando gravaria algo;
-//   I4 o git add entregue funciona.
-describe('janela de 1M: a tabela de casos', () => {
-  const M = 'claude-opus-5-6';
-  const abaixo = (v) => !(typeof v === 'number' && v >= 1000000);
-  /** Oráculo: a janela vale para quem clona? Lê os arquivos sozinho, sem `estadoDaJanela`. */
-  function oraculo(raiz) {
-    const ler = (rel) => (existsSync(join(raiz, rel)) ? JSON.parse(readFileSync(join(raiz, rel), 'utf8')) : {});
-    const p = ler(SETTINGS);
-    const l = ler(LOCAL);
-    const segura = (o) => (Object.hasOwn(o, 'autoCompactWindow') && abaixo(o.autoCompactWindow))
-      || Object.entries(o.modelSettings ?? {}).some(([n, e]) => Object.hasOwn(e, 'autoCompactWindow') && abaixo(e.autoCompactWindow) && !/haiku|claude-(sonnet|opus)-4-[0-6]\b|claude-3/.test(n));
-    let ignorado = true;
-    try { G(raiz, ['check-ignore', '-q', '--', SETTINGS]); } catch { ignorado = false; }
-    return { clona: Object.hasOwn(p, 'autoCompactWindow') && !segura(p) && !ignorado, tudo: Object.hasOwn(p, 'autoCompactWindow') && !segura(p) && !segura(l) && !ignorado };
+// ───────────────────────────────────────────── a tabela: produto cartesiano, com oráculo próprio (GM-34 T3, correção r2)
+// Uma linha é uma combinação de 6 eixos: topo do settings.json, topo do settings.local.json, modelSettings, max_tokens, estado do arquivo e git.
+// O oráculo calcula o esperado a partir da COMBINAÇÃO, com os números da doc escritos à mão; nunca chama o código testado nem lê a saída dele.
+// Em toda combinação, para a prévia, o --sim e o cartão:
+//   I1 max_tokens só é gravado se a janela de 1M vale para quem clona;
+//   I2 o que cada saída diz que resulta é o que o oráculo diz: limpa em N, compacta antes ou não dá para garantir;
+//   I3 a prévia oferece, e o cartão manda rodar --atualizar, só quando o comando grava algo;
+//   I4 o git add entregue roda com rc 0, põe no índice só o que cita, e o max_tokens nunca vai sem a janela.
+const ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
+const EIXOS = {
+  topo: [undefined, 1000000, 400000, 200000, 'auto'],
+  local: [undefined, 1000000, 400000],
+  modelos: [undefined, ['claude-opus-5-6', 400000], ['claude-sonnet-4-6', 'auto'], ['claude-opus-4-6', 400000], ['claude-haiku-4-5', 100000]],
+  max: [undefined, 150000, 200000, 380000, 500000, 900000],
+  estado: ['normal', 'settings-symlink', 'pasta-symlink', 'settings-sem-escrita', 'pasta-sem-escrita', 'settings-ilegivel', 'config-symlink', 'config-sem-escrita'],
+  git: ['normal', 'ignorado', 'ignorado-rastreado', 'config-ignorada', 'sem-git'],
+};
+const PONTO = new Map([[undefined, 367000], ['auto', 367000], [1000000, 967000], [400000, 367000], [200000, 167000]]);
+
+function esperado({ topo, local, modelos, max, estado, git }) {
+  const daEntrada = modelos === undefined || modelos[0].includes('haiku') ? 1000000 : modelos[1];
+  const semSettings = estado === 'settings-ilegivel';
+  const recusaSettings = ['settings-symlink', 'pasta-symlink', 'settings-sem-escrita', 'settings-ilegivel'].includes(estado) || (estado === 'pasta-sem-escrita' && topo === undefined);
+  const segura = [topo ?? 1000000, local ?? 1000000, daEntrada].some((v) => v !== 1000000);
+  const gravaSettings = topo === undefined && !recusaSettings;
+  const gravaMax = max === undefined && !segura && !recusaSettings && (git === 'normal' || git === 'ignorado-rastreado') && !estado.startsWith('config-');
+  const responder = (janela, maximo, maxDuvidoso) => {
+    const limite = maximo === undefined ? 200000 : Math.min(maximo, 500000);
+    if (maxDuvidoso) return { tipo: 'incerto' };
+    const tipoEm = (ponto) => (ponto - limite >= 50000 ? 'limpa' : limite - ponto >= 50000 ? 'compacta' : 'incerto');
+    const pontos = [...(semSettings ? [] : [PONTO.get(janela), PONTO.get(daEntrada)]), PONTO.get(local ?? 1000000)];
+    if (git === 'ignorado' && estado !== 'pasta-symlink') pontos.push(367000); // quem clona fica sem o arquivo
+    const certo = tipoEm(Math.min(...pontos));
+    if (certo === 'compacta') return { tipo: 'compacta' };
+    if (semSettings) return { tipo: 'incerto' };
+    const talvezSem = estado === 'settings-symlink' || estado === 'pasta-symlink' || git === 'sem-git';
+    if (certo === 'limpa' && !(talvezSem && tipoEm(367000) !== 'limpa')) return { tipo: 'limpa', em: limite };
+    return { tipo: 'incerto' };
+  };
+  const maxFinal = gravaMax ? 500000 : git === 'config-ignorada' ? undefined : max;
+  return {
+    gravaSettings,
+    gravaMax,
+    depois: responder(gravaSettings ? 1000000 : topo, maxFinal, git === 'sem-git' && max !== undefined),
+    cartao: responder(topo, undefined, false), // sem origin/HEAD, vale o limite padrão, com o settings de hoje
+  };
+}
+
+const settingsDa = ({ topo, modelos }) => ({ a: 1, ...(topo === undefined ? {} : { autoCompactWindow: topo }), ...(modelos === undefined ? {} : { modelSettings: { [modelos[0]]: { autoCompactWindow: modelos[1] } } }) });
+function montarCombinacao(c, pasta = 'projeto') {
+  const raiz = join(novoDir(), pasta);
+  mkdirSync(raiz);
+  const escrever = (rel, t) => { mkdirSync(dirname(join(raiz, rel)), { recursive: true }); writeFileSync(join(raiz, rel), typeof t === 'string' ? t : `${JSON.stringify(t, null, 2)}\n`); };
+  if (c.git !== 'sem-git') G(raiz, ['init', '-q', '-b', 'main']);
+  const cfg = { ...CFG_BASE, contexto: { ...CFG_BASE.contexto, ...(c.max === undefined ? {} : { max_tokens: c.max }) } };
+  const pastaReal = c.estado === 'pasta-symlink' ? 'claude-real' : '.claude';
+  const temArquivo = c.topo !== undefined || c.modelos !== undefined || c.estado !== 'normal' || c.git === 'ignorado-rastreado';
+  if (c.estado === 'settings-symlink') { escrever('real.json', settingsDa(c)); mkdirSync(join(raiz, '.claude')); symlinkSync('../real.json', join(raiz, SETTINGS)); }
+  else if (c.estado === 'pasta-sem-escrita' && c.topo === undefined && c.modelos === undefined) mkdirSync(join(raiz, '.claude'));
+  else if (temArquivo) escrever(`${pastaReal}/settings.json`, c.estado === 'settings-ilegivel' ? '{ nao é json' : settingsDa(c));
+  if (c.local !== undefined) escrever(`${pastaReal}/settings.local.json`, { autoCompactWindow: c.local });
+  if (c.estado === 'pasta-symlink') symlinkSync('claude-real', join(raiz, '.claude'));
+  if (c.estado === 'config-symlink') { escrever('cfg-real.json', cfg); symlinkSync('cfg-real.json', join(raiz, CONFIG)); } else escrever(CONFIG, cfg);
+  if (c.git === 'ignorado-rastreado') { G(raiz, ['add', '-A']); G(raiz, ['commit', '-q', '-m', 'init']); }
+  if (c.git.startsWith('ignorado')) escrever('.gitignore', '.claude/\n');
+  if (c.git === 'config-ignorada') escrever('.gitignore', `${CONFIG}\n`);
+  if (c.estado === 'settings-sem-escrita') chmodSync(join(raiz, SETTINGS), 0o444);
+  if (c.estado === 'pasta-sem-escrita') chmodSync(join(raiz, '.claude'), 0o555);
+  if (c.estado === 'config-sem-escrita') chmodSync(join(raiz, CONFIG), 0o444);
+  return raiz;
+}
+/** Conteúdo dos arquivos que o comando pode tocar, pelo caminho (segue symlink): prova o que mudou. */
+const foto = (raiz) => JSON.stringify([SETTINGS, LOCAL, CONFIG, 'real.json', 'cfg-real.json', 'claude-real/settings.json'].map((f) => (existsSync(join(raiz, f)) ? readFileSync(join(raiz, f), 'utf8') : null)));
+const FRASES = [[/passa a ser limpa em (\d+) mil tokens/, 'limpa'], [/não chega a ser limpa em (\d+) mil tokens/, 'compacta'], [/Não dá para garantir/, 'incerto']];
+/** O que um TEXTO diz que resulta: exatamente uma das 3 respostas. */
+function oQueDiz(texto) {
+  const ditas = FRASES.map(([re, tipo]) => [re.exec(texto), tipo]).filter(([m]) => m !== null);
+  assert.equal(ditas.length, 1, `uma resposta, e só uma: ${texto}`);
+  const [m, tipo] = ditas[0];
+  return tipo === 'limpa' ? { tipo, em: Number(m[1]) * 1000 } : { tipo };
+}
+
+/** Roda prévia, cartão e --sim numa combinação e confere os 4 invariantes. → o que saiu, para as linhas nomeadas conferirem o texto. */
+function conferir(c, pasta) {
+  const nome = JSON.stringify(c);
+  const e = esperado(c);
+  const raiz = montarCombinacao(c, pasta);
+  try {
+    const antes = foto(raiz);
+    const cartao = linhaDaJanela(raiz, 'claude-opus-5-6', {});
+    const previa = ofertaJanela(raiz, { rodar: rodarReal });
+    assert.equal(foto(raiz), antes, `cartão e prévia não gravam: ${nome}`);
+    const j = gravarNoProcesso(raiz, { rodar: rodarReal });
+    const mudou = foto(raiz) !== antes;
+    const maxDepois = lerObj(raiz, CONFIG).contexto.max_tokens;
+    // I1
+    assert.equal(maxDepois, e.gravaMax ? 500000 : c.max, `I1 max_tokens: ${nome} ${j.frase}`);
+    assert.equal(j.settings.acao === 'criado' || j.settings.acao === 'emendado', e.gravaSettings, `settings: ${nome} ${j.frase}`);
+    // I2
+    assert.deepEqual(oQueDiz(j.frase), e.depois, `I2 --sim: ${nome} ${j.frase}`);
+    assert.deepEqual(oQueDiz(previa.texto), e.depois, `I2 prévia: ${nome} ${previa.texto}`);
+    assert.equal(j.limpaEm, e.depois.em ?? null, `I2 limpaEm: ${nome}`);
+    assert.ok(cartao, `o cartão tem a linha: ${nome}`);
+    if (FRASES.some(([re]) => re.test(cartao))) assert.deepEqual(oQueDiz(cartao), e.cartao, `I2 cartão: ${nome} ${cartao}`);
+    // I3
+    assert.equal(mudou, e.gravaSettings || e.gravaMax, `o comando grava o esperado: ${nome}`);
+    assert.equal(previa.oferecer, mudou, `I3 prévia: ${nome}`);
+    if (/--atualizar/.test(cartao)) assert.ok(mudou, `I3 cartão: ${nome} ${cartao}`);
+    if (e.gravaMax) assert.match(cartao, /--atualizar/, `o cartão manda rodar quando as duas entrariam: ${nome}`);
+    assert.doesNotMatch(cartao + previa.texto + j.frase, /undefined|\[object/, nome);
+    // I4
+    if (e.gravaMax) assert.ok(j.gitAdd !== null, `gravou o par e não entregou o git add: ${nome}`);
+    if (j.gitAdd !== null) {
+      const args = j.gitAdd.split(' ').slice(1);
+      const citados = args.filter((a) => a === SETTINGS || a === CONFIG);
+      const base = c.git === 'ignorado-rastreado' ? 'HEAD' : null;
+      assert.doesNotThrow(() => G(raiz, args), `I4 rc 0: ${nome} ${j.gitAdd}`);
+      const noIndice = G(raiz, ['diff', '--cached', '--name-only', ...(base ? [base] : [])]).trim().split('\n').filter(Boolean);
+      for (const f of noIndice) assert.ok(citados.includes(f), `I4 só o que cita: ${nome}`);
+      if (base === null) assert.deepEqual(noIndice.sort(), [...citados].sort(), `I4 o que cita entra: ${nome}`);
+      assert.ok(citados.includes(SETTINGS), `I4 nunca o max_tokens sem a janela: ${nome}`);
+      if (citados.includes(CONFIG)) assert.match(j.frase, /uma sem a outra não vale/);
+    }
+    return { cartao, previa, j };
+  } finally {
+    if (c.estado === 'pasta-sem-escrita') chmodSync(join(raiz, '.claude'), 0o755);
   }
-  const maxDe = (raiz) => (existsSync(join(raiz, CONFIG)) ? JSON.parse(readFileSync(join(raiz, CONFIG), 'utf8')).contexto?.max_tokens : undefined);
-  const ADD_PAR = `git add ${SETTINGS} ${CONFIG}`;
+}
+
+const BASE = { topo: undefined, local: undefined, modelos: undefined, max: undefined, estado: 'normal', git: 'normal' };
+const SO_ROOT_IGNORA = (c) => ROOT && c.estado.endsWith('sem-escrita');
+
+describe('janela de 1M: a tabela de casos', () => {
   const PRESA = (arquivo) => new RegExp(`presa por .*${arquivo.replace(/\./g, '\\.')}`);
-  const base = { cfg: {}, arq: {} };
-  /** esperado: `max` 'grava' | 'ja' | 'nao'; `cartao` regex da linha (null = cala); `semAtualizar` = a linha não manda rodar --atualizar. */
-  const TABELA = [
-    { nome: 'tudo ausente', ...base, max: 'grava', add: ADD_PAR, cartao: /autoCompactWindow em \.claude\/settings\.json e contexto\.max_tokens.*--atualizar/ },
-    { nome: 'projeto 400 mil e local 1M: o topo do local não esconde o do projeto', ...base, arq: { [SETTINGS]: { autoCompactWindow: 400000 }, [LOCAL]: { autoCompactWindow: 1000000 } }, max: 'nao', add: null, cartao: PRESA(SETTINGS), frase: [/400 mil/], fraseNao: [/já tinha a janela/, /limpa em 500 mil/] },
-    { nome: 'projeto 1M e local 400 mil', ...base, arq: { [SETTINGS]: { autoCompactWindow: 1000000 }, [LOCAL]: { autoCompactWindow: 400000 } }, max: 'nao', add: null, cartao: PRESA(LOCAL) },
-    { nome: 'só o local em 400 mil', ...base, arq: { [LOCAL]: { autoCompactWindow: 400000 } }, max: 'nao', add: null, cartao: PRESA(LOCAL) },
-    { nome: 'modelSettings de OUTRO modelo de 1M (sonnet-5) com a sessão em opus', ...base, arq: { [SETTINGS]: { modelSettings: { 'claude-sonnet-5': { autoCompactWindow: 400000 } } } }, max: 'nao', add: null, cartao: PRESA(SETTINGS), frase: [/claude-sonnet-5/] },
-    { nome: 'modelSettings pela chave opus, no local', ...base, arq: { [LOCAL]: { modelSettings: { opus: { autoCompactWindow: 400000 } } } }, max: 'nao', add: null, cartao: PRESA(LOCAL) },
-    { nome: 'modelSettings com data no nome da entrada', ...base, arq: { [SETTINGS]: { modelSettings: { 'claude-opus-5-6-20261101': { autoCompactWindow: 400000 } } } }, max: 'nao', add: null, cartao: PRESA(SETTINGS) },
-    { nome: 'topo 400 mil e max_tokens já gravado', ...base, cfg: { contexto: { max_tokens: 500000 } }, arq: { [SETTINGS]: { autoCompactWindow: 400000 } }, max: 'ja', add: null, cartao: PRESA(SETTINGS), frase: [/não chega a ser limpa em 500 mil/], fraseNao: [/passa a ser limpa em 500 mil/, /já tinha a janela/] },
-    { nome: 'modelSettings 400 mil e max_tokens já gravado', ...base, cfg: { contexto: { max_tokens: 500000 } }, arq: { [SETTINGS]: { autoCompactWindow: 1000000, modelSettings: { [M]: { autoCompactWindow: 400000 } } } }, max: 'ja', add: null, cartao: PRESA(SETTINGS), frase: [/não chega a ser limpa em 500 mil/, new RegExp(M)], fraseNao: [/passa a ser limpa em 500 mil/] },
-    { nome: 'settings ignorado pelo git e max_tokens já gravado', ...base, cfg: { contexto: { max_tokens: 500000 } }, ignora: true, arq: { [SETTINGS]: { autoCompactWindow: 1000000 } }, max: 'ja', add: null, cartao: /é ignorado pelo git/, frase: [/ignorado pelo git/], fraseNao: [/limpa em 500 mil/, /Coloque os dois arquivos/] },
-    { nome: 'settings ignorado pelo git, janela a gravar e max_tokens já gravado', ...base, cfg: { contexto: { max_tokens: 500000 } }, ignora: true, arq: {}, max: 'ja', add: null, frase: [/ignorado pelo git/], fraseNao: [/Coloque os dois arquivos/] },
-    { nome: 'settings ignorado pelo git e max_tokens ausente', ...base, ignora: true, arq: {}, max: 'nao', add: null, cartao: /é ignorado pelo git/, frase: [/ignorado pelo git/] },
-    { nome: 'contexto que não é objeto', ...base, cfg: { contexto: 7 }, arq: {}, max: 'recusa', add: null, cartao: /não conferida .*contexto/ },
-    { nome: 'janela já em 1M e max_tokens ausente', ...base, arq: { [SETTINGS]: { autoCompactWindow: 1000000 } }, max: 'grava', add: ADD_PAR },
-    { nome: 'as duas já gravadas', ...base, cfg: { contexto: { max_tokens: 500000 } }, arq: { [SETTINGS]: { autoCompactWindow: 1000000 } }, max: 'ja', add: null, cartao: /vale depois do merge/, semAtualizar: true, frase: [/limpa em 500 mil/] },
-    { nome: 'a pasta não é um repositório git', ...base, semGit: true, arq: {}, max: 'nao', add: null, cartao: /não conferid/ },
-    { nome: 'caminho com espaço', ...base, pasta: 'meu projeto com espaço', arq: {}, max: 'grava', add: ADD_PAR, cartao: /--atualizar/ },
+  const PAR = `git add ${SETTINGS} ${CONFIG}`;
+  /** Os casos citados nas reviews r1 e r2. `diz` = a resposta literal; `add`, `cartao`, `frase` e `fraseNao` conferem o texto. */
+  const NOMEADOS = [
+    { nome: 'tudo ausente', diz: 'limpa em 500 mil', add: PAR, cartao: /autoCompactWindow em \.claude\/settings\.json e contexto\.max_tokens.*--atualizar/ },
+    { nome: 'projeto 400 mil e local 1M: o topo do local não esconde o do projeto', c: { topo: 400000, local: 1000000 }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(SETTINGS), frase: /400 mil/ },
+    { nome: 'projeto 1M e local 400 mil', c: { topo: 1000000, local: 400000 }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(LOCAL) },
+    { nome: 'só o local em 400 mil', c: { local: 400000 }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(LOCAL) },
+    { nome: 'modelSettings de OUTRO modelo de 1M', c: { modelos: ['claude-sonnet-5', 400000] }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(SETTINGS), frase: /claude-sonnet-5/ },
+    { nome: 'modelSettings pela chave opus', c: { modelos: ['opus', 400000] }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(SETTINGS) },
+    { nome: 'modelSettings com data no nome da entrada', c: { modelos: ['claude-opus-5-6-20261101', 400000] }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(SETTINGS) },
+    { nome: 'modelSettings de Sonnet 4.6 casa com a sessão em [1m]', c: { modelos: ['claude-sonnet-4-6', 400000] }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(SETTINGS), frase: /claude-sonnet-4-6/ },
+    { nome: 'modelSettings de Opus 4.6 com a janela já em 1M', c: { topo: 1000000, modelos: ['claude-opus-4-6', 400000] }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(SETTINGS) },
+    { nome: 'modelSettings de Haiku 4.5 não segura', c: { modelos: ['claude-haiku-4-5', 100000] }, diz: 'limpa em 500 mil', add: PAR, cartao: /--atualizar/ },
+    { nome: 'topo 400 mil e max_tokens 500 mil', c: { topo: 400000, max: 500000 }, diz: 'não chega a ser limpa em 500 mil', add: null, cartao: PRESA(SETTINGS), frase: /por causa de \.claude\/settings\.json \(autoCompactWindow = 400 mil \(400000\)\)/, fraseNao: /já tinha a janela/ },
+    { nome: 'modelSettings 400 mil e max_tokens 500 mil', c: { topo: 1000000, modelos: ['claude-opus-5-6', 400000], max: 500000 }, diz: 'não chega a ser limpa em 500 mil', add: null, cartao: PRESA(SETTINGS), frase: /por causa de .*modelSettings\.claude-opus-5-6\.autoCompactWindow/ },
+    { nome: 'topo 400 mil e max_tokens 400 mil', c: { topo: 400000, max: 400000 }, diz: 'Não dá para garantir', add: null },
+    { nome: 'topo 400 mil e max_tokens 380 mil', c: { topo: 400000, max: 380000 }, diz: 'Não dá para garantir', add: null },
+    { nome: 'topo 400 mil e max_tokens 317 mil: folga de 50 mil exatos', c: { topo: 400000, max: 317000 }, diz: 'limpa em 317 mil', add: null },
+    { nome: 'topo 400 mil e max_tokens 318 mil: folga de 49 mil', c: { topo: 400000, max: 318000 }, diz: 'Não dá para garantir', add: null },
+    { nome: 'topo 400 mil e max_tokens 416 mil: passa por 49 mil', c: { topo: 400000, max: 416000 }, diz: 'Não dá para garantir', add: null },
+    { nome: 'topo 400 mil e max_tokens 417 mil: passa por 50 mil exatos', c: { topo: 400000, max: 417000 }, diz: 'não chega a ser limpa em 417 mil', add: null },
+    { nome: 'topo 200 mil sem max_tokens', c: { topo: 200000 }, diz: 'Não dá para garantir', add: null, cartao: PRESA(SETTINGS) },
+    { nome: 'topo auto sem max_tokens', c: { topo: 'auto' }, diz: 'limpa em 200 mil', add: null, cartao: PRESA(SETTINGS) },
+    { nome: 'settings symlink', c: { estado: 'settings-symlink' }, diz: 'limpa em 200 mil', add: null, cartao: /sem como gravar: .*settings\.json é um symlink/ },
+    { nome: 'settings symlink com as 2 chaves', c: { estado: 'settings-symlink', topo: 1000000, max: 500000 }, diz: 'Não dá para garantir', add: null },
+    { nome: '.claude symlink', c: { estado: 'pasta-symlink' }, diz: 'limpa em 200 mil', add: null, cartao: /sem como gravar: .*\.claude é um symlink/ },
+    { nome: 'settings sem escrita', c: { estado: 'settings-sem-escrita' }, diz: 'limpa em 200 mil', add: null, cartao: /sem como gravar: .*sem permissão de escrita/ },
+    { nome: 'settings sem escrita com as 2 já gravadas: não há o que gravar', c: { estado: 'settings-sem-escrita', topo: 1000000, max: 500000 }, diz: 'limpa em 500 mil', add: null, cartao: /só vale depois do merge/ },
+    { nome: 'settings ilegível e max_tokens 500 mil: ilegível não é ausente', c: { estado: 'settings-ilegivel', max: 500000 }, diz: 'Não dá para garantir', add: null, cartao: /não conferida/ },
+    { nome: 'modelSettings segura, a janela entra e o max_tokens já existe: só o settings', c: { modelos: ['claude-opus-5-6', 400000], max: 500000 }, diz: 'não chega a ser limpa em 500 mil', add: `git add ${SETTINGS}`, fraseNao: /Coloque os dois arquivos/ },
+    { nome: 'pasta .claude sem escrita', c: { estado: 'pasta-sem-escrita' }, diz: 'limpa em 200 mil', add: null, cartao: /sem como gravar: .*não consegui escrever \(EACCES\)/ },
+    { nome: 'harness.config.json symlink', c: { estado: 'config-symlink' }, diz: 'limpa em 200 mil', add: null, cartao: /sem como gravar: .*harness\.config\.json é um symlink/ },
+    { nome: 'settings ignorado e max_tokens 500 mil', c: { git: 'ignorado', topo: 1000000, max: 500000 }, diz: 'não chega a ser limpa em 500 mil', add: null, cartao: /é ignorado pelo git/, frase: /ignorado pelo git/, fraseNao: /Coloque os dois arquivos/ },
+    { nome: 'settings ignorado, janela a gravar e max_tokens 500 mil', c: { git: 'ignorado', max: 500000 }, diz: 'não chega a ser limpa em 500 mil', add: null, frase: /ignorado pelo git/, fraseNao: /Coloque os dois arquivos/ },
+    { nome: 'settings ignorado e max_tokens 200 mil: a limpeza vem antes', c: { git: 'ignorado', topo: 1000000, max: 200000 }, diz: 'limpa em 200 mil', add: null, fraseNao: /compacta/ },
+    { nome: 'settings ignorado e max_tokens ausente', c: { git: 'ignorado' }, diz: 'limpa em 200 mil', add: null, cartao: /é ignorado pelo git/ },
+    { nome: 'settings rastreado dentro de .claude ignorada', c: { git: 'ignorado-rastreado' }, diz: 'limpa em 500 mil', add: `git add -f ${SETTINGS} ${CONFIG}`, cartao: /--atualizar/ },
+    { nome: 'harness.config.json ignorado e max_tokens 500 mil: só o settings entra', c: { git: 'config-ignorada', max: 500000 }, diz: 'limpa em 200 mil', add: `git add ${SETTINGS}`, frase: /harness\.config\.json é ignorado pelo git/, fraseNao: /Coloque os dois arquivos/ },
+    { nome: 'harness.config.json ignorado: o max_tokens não entra', c: { git: 'config-ignorada' }, diz: 'limpa em 200 mil', add: null, cartao: /harness\.config\.json é ignorado pelo git/ },
+    { nome: 'janela já em 1M e max_tokens ausente', c: { topo: 1000000 }, diz: 'limpa em 500 mil', add: PAR, cartao: /--atualizar/ },
+    { nome: 'as duas já gravadas', c: { topo: 1000000, max: 500000 }, diz: 'limpa em 500 mil', add: null, cartao: /só vale depois do merge/ },
+    { nome: 'a pasta não é um repositório git', c: { git: 'sem-git' }, diz: 'limpa em 200 mil', add: null, cartao: /não conferid/ },
+    { nome: 'caminho com espaço', pasta: 'meu projeto com espaço', diz: 'limpa em 500 mil', add: PAR, cartao: /--atualizar/ },
   ];
-  for (const linha of TABELA) {
-    test(`tabela: ${linha.nome}`, () => {
-      const arquivos = { [CONFIG]: { ...CFG_BASE, ...linha.cfg }, ...(linha.ignora ? { '.gitignore': '.claude/\n' } : {}), ...linha.arq };
-      let raiz;
-      if (linha.semGit) {
-        raiz = join(novoDir(), 'sem-git');
-        for (const [c, t] of Object.entries(arquivos)) { mkdirSync(dirname(join(raiz, c)), { recursive: true }); writeFileSync(join(raiz, c), `${JSON.stringify(t)}\n`); }
-      } else if (linha.pasta) {
-        const pai = novoDir();
-        raiz = join(pai, linha.pasta);
-        mkdirSync(raiz);
-        G(raiz, ['init', '-q', '-b', 'main']);
-        for (const [c, t] of Object.entries(arquivos)) { mkdirSync(dirname(join(raiz, c)), { recursive: true }); writeFileSync(join(raiz, c), `${JSON.stringify(t)}\n`); }
-      } else raiz = repo(arquivos);
-
-      // os 3 leitores de antes da gravação: cartão e prévia só leem
-      const cartao = linhaDaJanela(raiz, M, {});
-      const antes = arvore(raiz);
-      const previa = cli(raiz);
-      assert.deepEqual(arvore(raiz), antes, 'a prévia não muda nenhum byte');
-      const maxAntes = maxDe(raiz);
-      const r = cli(raiz, '--sim');
-      const j = JSON.parse(r.stdout);
-      const depois = arvore(raiz);
-
-      if (linha.max === 'recusa') {
-        assert.equal(r.status, 1);
-        assert.equal(j.ok, false);
-        assert.match(j.motivo, /contexto/);
-        assert.deepEqual(depois, antes, 'recusa com motivo: nada é gravado');
-        assert.equal(JSON.parse(previa.stdout).ok, false, 'a prévia recusa com o mesmo motivo');
-      } else {
-        assert.equal(r.status, 0, r.stderr + r.stdout);
-        assert.equal(j.ok, true, JSON.stringify(j));
-        const gravouMax = maxAntes === undefined && maxDe(raiz) !== undefined;
-        assert.equal(gravouMax, linha.max === 'grava', `max_tokens: ${JSON.stringify(j)}`);
-        if (linha.max === 'ja') assert.equal(j.config.acao, 'ja_existia');
-        if (linha.max === 'nao') assert.equal(j.config.acao, 'nao_gravado');
-        // I1: o max_tokens só entra se a janela vale para quem clona
-        if (gravouMax) assert.equal(oraculo(raiz).tudo, true, 'I1: gravou max_tokens sem a janela valer para quem clona');
-        // I2: nenhuma frase promete 500 mil onde a janela não alcança
-        if (/limpa em 500 mil/.test(j.frase) && !/não chega/.test(j.frase)) assert.equal(oraculo(raiz).tudo, true, `I2: a frase promete 500 mil sem a janela valer: ${j.frase}`);
-        for (const re of linha.frase ?? []) assert.match(j.frase, re);
-        for (const re of linha.fraseNao ?? []) assert.doesNotMatch(j.frase, re);
-        // I4: o git add entregue funciona
-        assert.equal(j.gitAdd, linha.add, `git add: ${j.frase}`);
-        if (j.gitAdd !== null) {
-          G(raiz, ['add', ...j.gitAdd.split(' ').slice(2)]);
-          assert.deepEqual(G(raiz, ['diff', '--cached', '--name-only']).trim().split('\n').sort(), j.gitAdd.split(' ').slice(2).sort());
-        }
-        // a prévia oferece exatamente o que o comando gravaria
-        const p = JSON.parse(previa.stdout);
-        assert.equal(p.oferecer, JSON.stringify(depois) !== JSON.stringify(antes), 'a prévia só oferece o que o comando grava');
-      }
-
-      // o cartão
-      if (linha.cartao === undefined) return;
-      assert.ok(cartao, 'o cartão tem a linha');
-      assert.match(cartao, linha.cartao);
-      // I3: só manda rodar --atualizar quando o comando gravaria algo
-      if (/--atualizar/.test(cartao)) assert.notDeepEqual(depois, antes, 'I3: o cartão mandou rodar --atualizar e o comando não gravou nada');
-      if (linha.semAtualizar || linha.max === 'nao' || linha.max === 'ja') assert.doesNotMatch(cartao, /--atualizar/);
+  // o oráculo só conhece os valores dos eixos: os vizinhos da borda entram à mão
+  for (const n of NOMEADOS) {
+    test(`tabela: ${n.nome}`, (t) => {
+      const c = { ...BASE, ...n.c };
+      if (SO_ROOT_IGNORA(c)) return t.skip('root ignora permissão');
+      const { cartao, previa, j } = conferir(c, n.pasta);
+      assert.ok(j.frase.includes(n.diz), `${n.diz}: ${j.frase}`);
+      assert.ok(previa.texto.includes(n.diz), `prévia, ${n.diz}: ${previa.texto}`);
+      assert.equal(j.gitAdd, n.add, j.frase);
+      if (n.cartao) assert.match(cartao, n.cartao);
+      if (n.cartao && !/--atualizar/.test(String(n.cartao))) assert.doesNotMatch(cartao, /--atualizar/);
+      if (n.frase) assert.match(j.frase, n.frase);
+      if (n.fraseNao) assert.doesNotMatch(j.frase, n.fraseNao);
     });
   }
+
+  test('tabela: contexto que não é objeto é recusado sem gravar nada', () => {
+    const raiz = repo({ [CONFIG]: { ...CFG_BASE, contexto: 7 } });
+    const antes = arvore(raiz);
+    const r = cli(raiz, '--sim');
+    assert.equal(r.status, 1);
+    assert.match(JSON.parse(r.stdout).motivo, /contexto/);
+    assert.equal(prever(raiz).ok, false, 'a prévia recusa com o mesmo motivo');
+    assert.deepEqual(arvore(raiz), antes);
+    assert.match(linhaDaJanela(raiz, 'claude-opus-5-6', {}), /não conferida .*contexto/);
+  });
+
+  test('tabela-segurador-por-modelo: só o modelo que nunca tem 1M não segura', () => {
+    for (const [modelo, segura] of [['claude-haiku-4-5', false], ['claude-haiku-4-5-20251001', false], ['us.anthropic.claude-haiku-4-5-v1:0', false], ['haiku', false], ['claude-3-5-haiku-20241022', false], ['claude-3-opus-20240229', false],
+      ['claude-haiku-5', true], ['claude-haiku-4-6', true], ['claude-sonnet-4-6', true], ['claude-opus-4-6', true], ['claude-sonnet-4-5', true], ['sonnet', true], ['claude-haiku-4-5[1m]', true], ['modelo-novo', true]]) {
+      const raiz = repo({ [CONFIG]: CFG_BASE, [SETTINGS]: { modelSettings: { [modelo]: { autoCompactWindow: 400000 } } } });
+      assert.equal(ofertaJanela(raiz, { rodar: rodarReal }).seguradores.length, segura ? 1 : 0, modelo);
+      if (segura) assert.doesNotMatch(linhaDaJanela(raiz, 'claude-opus-5-6', {}), /--atualizar/, modelo);
+    }
+  });
+
+  test('resultado-puro: valor que não se reconhece, max_tokens inválido e leitura falha nunca viram promessa', () => {
+    const j = (valor, extra = {}) => ({ arquivo: SETTINGS, chave: 'autoCompactWindow', valor, ...extra });
+    assert.equal(oQueResulta({ max: 200000, janelas: [j('grande')] }).tipo, 'incerto');
+    assert.equal(oQueResulta({ max: 200000, janelas: [j(1000000), j(-5)] }).tipo, 'incerto');
+    // sem ler um dos arquivos, só a compactação certa se afirma
+    assert.equal(oQueResulta({ max: 200000, janelas: [j(1000000)], duvidas: ['não li'] }).tipo, 'incerto');
+    assert.equal(oQueResulta({ max: 500000, janelas: [j(400000)], duvidas: ['não li'] }).tipo, 'compacta');
+    // sem saber o max_tokens, nem isso
+    assert.equal(oQueResulta({ max: 500000, maxIncerto: 'não sei', janelas: [j(400000)] }).tipo, 'incerto');
+    // max_tokens inválido: o harness usa o padrão, como lerConfigContexto
+    for (const max of ['500000', 0, 1.5, null]) {
+      const r = oQueResulta({ max, janelas: [j(1000000)] });
+      assert.equal(r.em, limiteDoContexto({ tokens: 1, janela: 1000000, percent: null, base: null }, 50, lerContextoDeOrigin({ cfg: { contexto: { max_tokens: max } } }).config).tokens, JSON.stringify(max));
+      assert.match(r.frase, /limite padrão: .*inválido/);
+    }
+    assert.equal(oQueResulta({ max: 900000, janelas: [j(1000000)] }).em, 500000, 'acima de 50 % da janela, os 50 % vêm antes');
+    // a causa é a MENOR janela
+    assert.deepEqual(oQueResulta({ max: 500000, janelas: [j(400000), j(200000, { chave: 'x' }), j(1000000)] }).por, { arquivo: SETTINGS, chave: 'x', valor: 200000 });
+  });
+
+  // o produto inteiro dos 6 eixos tem 18000 combinações: amostra com semente fixa, e os casos nomeados acima ficam sempre
+  test('tabela-cartesiana: os 4 invariantes valem em toda combinação sorteada, e cada valor de cada eixo aparece', () => {
+    let s = 20261225;
+    const sorteio = (n) => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return Math.floor((s / 4294967296) * n); };
+    const combinacoes = [];
+    // todo par estado x git, e o resto sorteado
+    for (const estado of EIXOS.estado) for (const git of EIXOS.git) {
+      const c = { estado, git };
+      for (const eixo of ['topo', 'local', 'modelos', 'max']) c[eixo] = EIXOS[eixo][sorteio(EIXOS[eixo].length)];
+      combinacoes.push(c);
+    }
+    for (let i = 0; i < 20; i += 1) combinacoes.push({ ...BASE, topo: EIXOS.topo[sorteio(5)], local: EIXOS.local[sorteio(3)], modelos: EIXOS.modelos[sorteio(5)], max: EIXOS.max[sorteio(6)] });
+    for (const [eixo, valores] of Object.entries(EIXOS)) for (const v of valores) assert.ok(combinacoes.some((c) => c[eixo] === v), `${eixo} ${v} aparece`);
+    for (const c of combinacoes) if (!SO_ROOT_IGNORA(c)) conferir(c);
+  });
 });

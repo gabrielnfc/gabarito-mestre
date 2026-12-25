@@ -1,17 +1,25 @@
 [
   {
     "nome": "T3a_troca_max_tokens_existente",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "  if (contexto !== undefined && Object.hasOwn(contexto, 'max_tokens')) return { igual: true };\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: as duas já gravadas\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3a1_max_tokens_existente_dito_gravado",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "if (maxAntes !== undefined) {\n    config = { acao: 'ja_existia' };",
-    "para": "if (false) {\n    config = { acao: 'ja_existia' };",
+    "de": "if (antes.config.max !== undefined) config = { acao: 'ja_existia' };",
+    "para": "if (false) config = { acao: 'ja_existia' };",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-valor-existente-fica\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T3a2_troca_janela_existente",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "atual !== null && Object.hasOwn(atual, 'autoCompactWindow') ? { igual: true }",
-    "para": "false ? { igual: true }",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "  if (atual !== null && Object.hasOwn(atual, 'autoCompactWindow')) return { igual: true };\n",
+    "para": "",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-valor-existente-fica\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -25,9 +33,9 @@
   },
   {
     "nome": "T3c_grava_max_com_janela_recusada",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "} else if (s.acao === 'recusado') {",
-    "para": "} else if (false) {",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (ensaio.settings.acao === 'recusado' && ",
+    "para": "else if (false && ",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-ordem-segura\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -76,13 +84,13 @@
     "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
     "de": "(maior === 4 && menor <= 6)",
     "para": "(maior === 4 && menor <= 5)",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-cala\" test/cartao-sessao.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-sem-1m-nao-avisa\" test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T3j_ignora_o_gitignore",
     "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-    "de": "else if (ignorado === 'ignorado') bloqueio =",
+    "de": "else if (git.settings === 'ignorado') bloqueio =",
     "para": "else if (false) bloqueio =",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-ordem-segura\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -90,17 +98,41 @@
   {
     "nome": "T3k_git_add_so_do_settings",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "escritos.push(SETTINGS_FILE, CONFIG_FILE);",
-    "para": "escritos.push(SETTINGS_FILE);",
+    "de": "depois.projetoVale ? [SETTINGS_FILE, CONFIG_FILE] : [SETTINGS_FILE]",
+    "para": "[SETTINGS_FILE]",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"janela-manda-commitar-as-duas\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k2_git_add_do_par_com_a_janela_presa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "candidatos = depois.projetoVale ? ",
+    "para": "candidatos = true ? ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: modelSettings segura, a janela entra\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k3_git_add_com_o_max_tokens_barrado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "if (config.acao !== 'nao_gravado' && (gravouSettings",
+    "para": "if (true && (gravouSettings",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: só o local em 400 mil\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T3l_cartao_ilegivel_vira_falta",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "if (tipo === 'ilegivel' || tipo === 'config') return",
+    "para": "if (tipo === 'config') return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-nao-conferida-com-origin-lida\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3l2_cartao_cala_com_settings_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
     "de": "if (!e.ok) return `GABARITO: janela de 1M não conferida (${e.erros[0].arquivo}: ${e.erros[0].motivo})`;",
     "para": "",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-janela-ilegivel\" test/cartao-sessao.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-nao-conferida-com-origin-lida\" test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -123,39 +155,175 @@
     "nome": "T3o_topo_do_local_esconde_o_do_projeto",
     "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
     "de": "if (tem(obj) && janelaBaixa(obj.autoCompactWindow)) seguradores.push(",
-    "para": "if (tem(obj) && !(onde === 'projeto' && tem(lidos.local)) && janelaBaixa(obj.autoCompactWindow)) seguradores.push(",
+    "para": "if (tem(obj) && !(arquivo === SETTINGS && tem(lidos[LOCAL])) && janelaBaixa(obj.autoCompactWindow)) seguradores.push(",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: projeto 400 mil e local 1M\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T3p_so_o_modelo_da_sessao_segura",
     "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-    "de": "|| !ehModeloDe1M(nome)) continue;",
+    "de": "|| nuncaTem1M(nome)) continue;",
     "para": "|| nome !== 'claude-opus-5-6') continue;",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-segura-qualquer-modelo-de-1m\" test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T3q_sim_promete_limite_que_a_janela_nao_alcanca",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "if (teto !== null && maxNum <= teto) {",
+    "nome": "T3p2_entrada_da_4_6_nao_segura",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (!tem(entrada) || nuncaTem1M(nome)) continue;",
+    "para": "if (!tem(entrada) || !ehModeloDe1M(nome)) continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: modelSettings de Sonnet 4.6\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3p3_haiku_novo_nao_segura",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "(Number(v[1]) === 4 && Number(v[2] ?? 0) <= 5)",
+    "para": "Number(v[1]) >= 4",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela-segurador-por-modelo\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3p4_geracao_3_segura",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "  if (/claude-3(?!\\d)/.test(m)) return true;\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela-segurador-por-modelo\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q_promete_limite_que_a_janela_nao_alcanca",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (ponto > limite) {",
     "para": "if (true) {",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: topo 400 mil e max_tokens\" test/onboarding-janela.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: topo 400 mil e max_tokens 500 mil\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T3r_git_add_com_settings_ignorado",
+    "nome": "T3q2_compara_com_a_janela_e_nao_com_a_compactacao",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "const RESERVA_COMPACTACAO = 33_000;",
+    "para": "const RESERVA_COMPACTACAO = 0;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: topo 400 mil e max_tokens 318 mil\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q3_folga_de_50_mil_exatos",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (Math.abs(ponto - limite) < FOLGA_MINIMA)",
+    "para": "if (Math.abs(ponto - limite) <= FOLGA_MINIMA)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: topo 400 mil e max_tokens 317 mil\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q4_folga_so_para_um_lado",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "Math.abs(ponto - limite) < FOLGA_MINIMA",
+    "para": "ponto > limite && ponto - limite < FOLGA_MINIMA",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: topo 400 mil e max_tokens 416 mil\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q5_auto_nao_conta_como_400_mil",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "(v === undefined || v === 'auto' ? JANELA_AUTO",
+    "para": "(v === undefined ? JANELA_AUTO",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: topo auto sem max_tokens\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q6_max_tokens_incerto_vira_afirmacao",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "  if (maxIncerto !== undefined) return incerto(maxIncerto);\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"resultado-puro\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q7_leitura_falha_vira_promessa",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "  if (duvidas.length > 0) return incerto(duvidas[0]);\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"resultado-puro\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q8_valor_estranho_e_ignorado",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (conhecidas.length < janelas.length) return",
+    "para": "if (conhecidas.length === 0) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"resultado-puro\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q9_settings_ilegivel_conta_como_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "...(erros.some((x) => x.arquivo === SETTINGS) ? [] : [{ ...topo, valor: janela }])",
+    "para": "{ ...topo, valor: janela }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings ilegível\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q10_resultado_ignora_o_gitignore",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (git.settings === 'ignorado') janelas.push(",
+    "para": "if (false) janelas.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings ignorado e max_tokens 500 mil\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q11_resultado_ignora_o_symlink",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (symlink) janelas.push(",
+    "para": "else if (false) janelas.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings symlink com as 2 chaves\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q12_previa_diz_o_de_hoje",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "previsto: resulta(gravaria.settings ? JANELA_1M : doProjeto,",
+    "para": "previsto: resulta(doProjeto,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: tudo ausente\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3r_git_add_sem_conferir",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
-    "de": "const settingsIgnorado = depois.ignorado !== 'nao_ignorado';",
-    "para": "const settingsIgnorado = false;",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings ignorado pelo git, janela a gravar\" test/onboarding-janela.test.mjs",
+    "de": "if (git('add', '--dry-run', '--', rel)) arquivos.push(rel);",
+    "para": "if (true) arquivos.push(rel);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: harness.config.json ignorado e max_tokens 500 mil\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T3s_cartao_ignora_o_gitignore",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
-    "de": "if (e.ignorado === 'ignorado') return",
+    "nome": "T3r2_git_add_forca_o_nao_rastreado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "git('ls-files', '--error-unmatch', '--', rel) && ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: harness.config.json ignorado e max_tokens 500 mil\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3r3_rastreado_em_pasta_ignorada_sem_f",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "      forcar = true;\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings rastreado dentro de .claude ignorada\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3r4_git_add_vazio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+    "de": "if (!arquivos.includes(SETTINGS_FILE)) return",
     "para": "if (false) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings ignorado, janela a gravar\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3s_cartao_manda_atualizar_com_bloqueio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "if (e.bloqueio !== null) {",
+    "para": "if (e.bloqueio !== null && e.bloqueio.tipo !== 'ignorado') {",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-settings-ignorado-diz\" test/cartao-sessao.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -176,7 +344,7 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T3v_contexto_que_nao_e_objeto_e_trocado",
+    "nome": "T3v_contexto_que_nao_e_objeto_nao_recusa",
     "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
     "de": "else if (cfg !== null && cfg.contexto !== undefined && !ehObj(cfg.contexto)) config.recusa =",
     "para": "else if (false) config.recusa =",
@@ -184,11 +352,75 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T3w_cartao_manda_atualizar_com_a_config_recusada",
+    "nome": "T3w_cartao_config_recusada_sem_nao_conferida",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
-    "de": "if (e.config.recusa !== null) return",
-    "para": "if (false) return",
+    "de": "tipo === 'ilegivel' || tipo === 'config'",
+    "para": "tipo === 'ilegivel'",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-settings-ignorado-diz\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3x_cartao_usa_o_max_tokens_local",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "estadoDaJanela(raiz, { maxEmVigor: maxNaOrigem ? contexto.max_tokens : undefined })",
+    "para": "estadoDaJanela(raiz)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cartao-resultado-usa-origin\" test/cartao-sessao.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3y_gravaria_sem_o_ensaio",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "gravaria = { settings: grava(ensaio.settings),",
+    "para": "gravaria = { settings: !janelaNoProjeto,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: .claude symlink\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3y2_ensaio_nao_ve_a_pasta_sem_escrita",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "    accessSync(existsSync(dir) ? dir : root,",
+    "para": "    if (!dryRun) accessSync(existsSync(dir) ? dir : root,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: pasta .claude sem escrita\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3y3_nada_a_gravar_vira_bloqueio",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": " && !(janelaNoProjeto && config.max !== undefined)) bloqueio =",
+    "para": ") bloqueio =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: settings sem escrita com as 2\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3y4_config_sem_escrita_nao_bloqueia",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (ensaio.config.acao === 'recusado' && config.max === undefined) bloqueio =",
+    "para": "else if (false) bloqueio =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: harness.config.json symlink\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3z_config_ignorada_nao_bloqueia",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (git.config === 'ignorado') bloqueio =",
+    "para": "else if (false) bloqueio =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: harness.config.json ignorado: o max_tokens\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3z2_config_ignorada_promete_o_max_tokens",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "max: git.config === 'ignorado' ? undefined : maxLocal,",
+    "para": "max: maxLocal,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: harness.config.json ignorado e max_tokens 500 mil\" test/onboarding-janela.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3z3_git_sem_resposta_nao_bloqueia",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "else if (duvidaGit.settings ?? duvidaGit.config) bloqueio =",
+    "para": "else if (false) bloqueio =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"tabela: a pasta não é um repositório git\" test/onboarding-janela.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

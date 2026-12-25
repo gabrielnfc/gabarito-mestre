@@ -1,6 +1,6 @@
 /** Leitura de JSON e de harness.config.json. Zero dependência. */
-import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, lstatSync, accessSync, constants as fsConstants } from 'node:fs';
+import { join, dirname, basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { PADROES } from './git.mjs';
@@ -347,16 +347,31 @@ export function ehModeloDe1M(modelo) {
   return !(maior < 4 || (maior === 4 && menor <= 6));
 }
 
+/**
+ * Modelo que NUNCA tem janela de 1 milhão: Haiku até a 4.5 (a chave curta `haiku` é a 4.5) e a geração 3. A entrada dele em `modelSettings` não segura nada;
+ * a de qualquer outro modelo segura, porque Opus e Sonnet têm a variante `[1m]` e a entrada canônica casa com ela. Na dúvida, segura.
+ */
+function nuncaTem1M(modelo) {
+  const m = modelo.toLowerCase();
+  if (m.includes('[1m]')) return false;
+  if (/claude-3(?!\d)/.test(m)) return true;
+  if (!m.includes('haiku')) return false;
+  const v = /haiku-(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?/.exec(m);
+  return v === null || Number(v[1]) < 4 || (Number(v[1]) === 4 && Number(v[2] ?? 0) <= 5);
+}
+
 const janelaBaixa = (v) => !(typeof v === 'number' && Number.isFinite(v) && v >= JANELA_1M);
 const PRAZO_CHECK_IGNORE_MS = 3000;
 const ehObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const CONFIG_REL = 'harness.config.json';
 /** `500000` → `500 mil`; o resto, como vem. */
 export const mil = (n) => (Number.isInteger(n) && n >= 1000 && n % 1000 === 0 ? `${n / 1000} mil` : String(n));
-const descreveSegurador = (s) => `${s.arquivo} (${s.chave} = ${typeof s.valor === 'number' ? `${mil(s.valor)} (${s.valor})` : JSON.stringify(s.valor)})`;
+const descreveValor = (v) => (v === undefined ? 'ausente' : typeof v === 'number' ? `${mil(v)} (${v})` : JSON.stringify(v));
+const descreve = (s) => `${s.arquivo} (${s.chave} = ${descreveValor(s.valor)}${s.nota ? `; ${s.nota}` : ''})`;
 
-/** `'ignorado' | 'nao_ignorado' | { erro }`: o git ignora `.claude/settings.json`? `rodar(cmd, args, {timeoutMs})` → `{rc, motivo}` é opcional (o comando injeta o dele). */
-function ignoradoPeloGit(raiz, rodar) {
-  const args = ['-C', raiz, 'check-ignore', '-q', '--', ARQUIVOS_JANELA.projeto];
+/** `'ignorado' | 'nao_ignorado' | { erro }`: o git ignora `rel`? (arquivo rastreado nunca é ignorado). `rodar(cmd, args, {timeoutMs})` → `{rc, motivo}` é opcional (o comando injeta o dele). */
+function ignoradoPeloGit(raiz, rel, rodar) {
+  const args = ['-C', raiz, 'check-ignore', '-q', '--', rel];
   let rc;
   let motivo = null;
   if (typeof rodar === 'function') {
@@ -378,21 +393,154 @@ function ignoradoPeloGit(raiz, rodar) {
   return rc === 0 ? 'ignorado' : 'nao_ignorado';
 }
 
+const lstatOuNull = (caminho) => {
+  try {
+    return lstatSync(caminho);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A escrita de um JSON do PROJETO (`.claude/settings.json`, `harness.config.json`), num lugar só (GM-34 T3): a guarda (`aplicarDenyGuarda`) e a janela de 1M a usam.
+ * `calcular(atual)` recebe o objeto lido (`null` com o arquivo ausente) e devolve `{ alvo, ...extra }` (o objeto novo), `{ igual: true, ...extra }`
+ * (nada a mudar) ou `{ recusa: motivo }`. → `{ acao: 'criado' | 'emendado' | 'igual' | 'recusado', motivo?, ...extra, dryRun? }`.
+ * `dryRun` é o ENSAIO: as mesmas recusas, inclusive a de pasta sem escrita, sem gravar. Quem precisa saber se "gravaria algo" lê o ensaio, nunca uma cópia das condições.
+ * Nunca lança. Em dúvida recusa e não toca (R2): symlink, não arquivo, sem escrita, não JSON puro, raiz que não é objeto. Escrita tmp + rename na mesma pasta.
+ */
+export function emendarJsonDoProjeto(root, rel, calcular, { dryRun = false } = {}) {
+  const arquivo = join(root, rel);
+  const dir = dirname(arquivo);
+  const nome = basename(rel);
+  const recusa = (motivo) => ({ acao: 'recusado', motivo });
+  const stDir = dirname(rel) === '.' ? null : lstatOuNull(dir);
+  if (stDir && !stDir.isDirectory()) return recusa(stDir.isSymbolicLink() ? `${dirname(rel)} é um symlink` : `${dirname(rel)} não é um diretório`);
+  const st = lstatOuNull(arquivo);
+  const tmp = `${arquivo}.tmp-${process.pid}`;
+  let indent = 2;
+  let fim = '\n';
+  let acao = 'criado';
+  let atual = null;
+  if (st) {
+    if (st.isSymbolicLink()) return recusa(`${nome} é um symlink`);
+    if (!st.isFile()) return recusa(`${nome} não é um arquivo comum`);
+    try {
+      accessSync(arquivo, fsConstants.W_OK);
+    } catch {
+      return recusa(`${nome} sem permissão de escrita`);
+    }
+    let texto;
+    try {
+      texto = readFileSync(arquivo, 'utf8');
+      atual = texto.trim() === '' ? {} : JSON.parse(texto);
+    } catch (e) {
+      return recusa(`${nome} não é JSON puro (inválido ou com comentário: ${String(e.message).split('\n')[0]})`);
+    }
+    if (!ehObj(atual)) return recusa(`a raiz de ${nome} não é um objeto`);
+    const m = /^([ \t]+)"/m.exec(texto);
+    if (m) indent = m[1];
+    if (texto.length > 0 && !texto.endsWith('\n')) fim = '';
+    acao = 'emendado';
+  }
+  const { alvo, igual, recusa: motivo, ...extra } = calcular(atual);
+  if (motivo !== undefined) return recusa(motivo);
+  if (igual === true) return { acao: 'igual', ...extra };
+  let criouTmp = false;
+  try {
+    accessSync(existsSync(dir) ? dir : root, fsConstants.W_OK | fsConstants.X_OK);
+    if (dryRun) return { acao, ...extra, dryRun: true };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(tmp, `${JSON.stringify(alvo, null, indent)}${fim}`, { flag: 'wx', mode: st ? st.mode & 0o777 : 0o644 });
+    criouTmp = true;
+    renameSync(tmp, arquivo);
+  } catch (e) {
+    if (criouTmp) {
+      try {
+        unlinkSync(tmp); // só o .tmp que ESTA chamada criou
+      } catch {
+        /* já foi embora */
+      }
+    }
+    return recusa(`não consegui escrever (${e.code ?? e.message})`);
+  }
+  return { acao, ...extra };
+}
+
+/** As duas escritas da janela, pela mesma função da guarda; com `dryRun`, o ensaio delas. Valor que já existe nunca é trocado. */
+export const escreverJanela = (raiz, opts) => emendarJsonDoProjeto(raiz, ARQUIVOS_JANELA.projeto, (atual) => {
+  if (atual !== null && Object.hasOwn(atual, 'autoCompactWindow')) return { igual: true };
+  return { alvo: { ...(atual ?? {}), autoCompactWindow: JANELA_1M } };
+}, opts);
+export const escreverMaxTokens = (raiz, opts) => emendarJsonDoProjeto(raiz, CONFIG_REL, (atual) => {
+  const contexto = atual?.contexto;
+  if (contexto !== undefined && !ehObj(contexto)) return { recusa: '`contexto` em harness.config.json não é um objeto' };
+  if (contexto !== undefined && Object.hasOwn(contexto, 'max_tokens')) return { igual: true };
+  return { alvo: { ...(atual ?? {}), contexto: { ...(contexto ?? {}), max_tokens: MAX_TOKENS_1M } } };
+}, opts);
+
+/** O limite sem `max_tokens` válido (`CONTEXTO_PADRAO`, limite-contexto.ts). */
+const LIMITE_PADRAO = 200_000;
+/** Sem a chave, ou com `auto`, conta como 400 mil. O Claude Code compacta 33 mil antes do fim da janela: 1M perto de 967 mil, 400 mil perto de 367 mil (doc model-config). */
+const JANELA_AUTO = 400_000;
+const RESERVA_COMPACTACAO = 33_000;
+/** Os pontos de compactação são aproximados: mais perto que isto, para qualquer lado, não dá para garantir quem vem antes. */
+const FOLGA_MINIMA = 50_000;
+/** Tamanho em tokens de um valor de `autoCompactWindow`; null = valor que não se reconhece. */
+const tamanhoDaJanela = (v) => (v === undefined || v === 'auto' ? JANELA_AUTO : typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, JANELA_1M) : null);
+
+/**
+ * O QUE RESULTA, numa resposta só (GM-34 T3): a conversa é limpa em N, o Claude Code compacta antes, ou não dá para garantir. Prévia, `--sim` e cartão mostram `frase` como vem;
+ * nenhuma frase sobre o resultado é montada fora daqui. Compara o limite de limpeza com o ponto de compactação da MENOR janela que vale. Pura.
+ * `max` = o `contexto.max_tokens` em vigor (ausente ou inválido ⇒ 200 mil, como em `lerConfigContexto`); acima de 500 mil, os 50 % da janela vêm antes.
+ * `maxIncerto` = motivo pelo qual não se sabe se esse max vale. `janelas` = `[{arquivo, chave, valor, nota?, talvez?}]`; `talvez` = motivo pelo qual não se sabe se aquela vale.
+ * `duvidas` = o que não se conseguiu ler.
+ * → `{ tipo: 'limpa', em, frase } | { tipo: 'compacta', por: {arquivo, chave, valor}, frase } | { tipo: 'incerto', frase }`.
+ */
+export function oQueResulta({ max, maxIncerto, janelas, duvidas = [] }) {
+  const valido = Number.isInteger(max) && max >= 1;
+  const limite = valido ? Math.min(max, MAX_TOKENS_1M) : LIMITE_PADRAO;
+  const incerto = (motivo) => ({ tipo: 'incerto', frase: `Não dá para garantir em quantos tokens a conversa é limpa: ${motivo}.` });
+  const avaliar = (lista) => {
+    const pior = lista.reduce((a, b) => (tamanhoDaJanela(b.valor) < tamanhoDaJanela(a.valor) ? b : a));
+    const ponto = tamanhoDaJanela(pior.valor) - RESERVA_COMPACTACAO;
+    if (Math.abs(ponto - limite) < FOLGA_MINIMA) return incerto(`o limite de ${mil(limite)} fica perto demais do ponto em que o Claude Code compacta, por causa de ${descreve(pior)}`);
+    if (ponto > limite) {
+      let origem = '';
+      if (!valido) origem = max === undefined ? ' (o limite padrão)' : ` (o limite padrão: contexto.max_tokens ${JSON.stringify(max)} é inválido)`;
+      else if (max > limite) origem = ' (50 % da janela)';
+      return { tipo: 'limpa', em: limite, frase: `A conversa passa a ser limpa em ${mil(limite)} tokens${origem}.` };
+    }
+    const { arquivo, chave, valor } = pior;
+    return { tipo: 'compacta', por: { arquivo, chave, valor }, frase: `A conversa não chega a ser limpa em ${mil(limite)} tokens: o Claude Code compacta antes, por causa de ${descreve(pior)}.` };
+  };
+  if (maxIncerto !== undefined) return incerto(maxIncerto);
+  const conhecidas = janelas.filter((j) => tamanhoDaJanela(j.valor) !== null);
+  const certas = conhecidas.filter((j) => j.talvez === undefined);
+  const r = certas.length > 0 ? avaliar(certas) : null;
+  if (r?.tipo === 'compacta') return r; // o que falta saber só baixaria mais o ponto
+  if (duvidas.length > 0) return incerto(duvidas[0]);
+  if (conhecidas.length < janelas.length) return incerto(`não reconheço o valor de ${descreve(janelas.find((j) => tamanhoDaJanela(j.valor) === null))}`);
+  if (r.tipo === 'limpa' && avaliar(conhecidas).tipo !== 'limpa') return incerto(conhecidas.find((j) => j.talvez !== undefined).talvez);
+  return r;
+}
+
 /**
  * A resposta ÚNICA sobre a janela de 1M (GM-34 T3, REQ-TOK-1). A prévia e o `--sim` do comando `onboarding.mjs janela` e o cartão da sessão só formatam o que vem
  * daqui; nenhum decide por si se a janela vale. Lê `.claude/settings.json`, `.claude/settings.local.json` (o settings do usuário nunca é lido), o
- * `harness.config.json` local e o `git check-ignore` do settings. Nunca lança.
+ * `harness.config.json` local, o `git check-ignore` dos dois arquivos que o comando grava e o ENSAIO das duas escritas. Nunca lança.
  *
- * "Vale" é para QUEM CLONA: o `settings.json` do projeto sozinho, porque o local não vai para o git. Segura a janela, em qualquer dos 2 arquivos: o topo
- * `autoCompactWindow` abaixo de 1000000 (ou `auto`) e qualquer entrada `modelSettings.<modelo>` de modelo de 1M abaixo disso (a entrada do modelo vence o topo).
- * → `{ ok, erros, seguradores: [{arquivo, chave, valor, modelo?}], janelaNoProjeto, doProjeto, clonaVale, vale, ignorado, config: {max, recusa}, bloqueio, gravaria: {settings, max} }`.
- * `janelaNoProjeto` = o topo existe em settings.json (qualquer valor). `clonaVale` = a projeção de quem clona, com a janela que o comando gravaria se faltar.
- * `bloqueio` = por que o `max_tokens` NÃO entra (`{tipo: 'ilegivel'|'config'|'seguradores'|'ignorado', motivo}`), ou null. `gravaria` = o que o comando gravaria agora.
+ * Segura a janela, em qualquer dos 2 settings: o topo `autoCompactWindow` abaixo de 1000000 (ou `auto`) e qualquer entrada `modelSettings.<modelo>` abaixo disso, seja de que
+ * modelo for, salvo o que nunca tem 1M (`nuncaTem1M`). Settings ignorado pelo git não chega a quem clona: para ele a janela conta como ausente.
+ * → `{ ok, erros, seguradores: [{arquivo, chave, valor}], janelaNoProjeto, doProjeto, projetoVale, config: {max, recusa}, bloqueio, gravaria: {settings, max}, resultado, previsto }`.
+ * `janelaNoProjeto` = o topo existe em settings.json (qualquer valor). `projetoVale` = nada do settings.json do projeto segura (se o git o aceita, quem monta o `git add` confere).
+ * `bloqueio` = por que o `max_tokens` NÃO entra (`{tipo: 'ilegivel'|'config'|'seguradores'|'escrita'|'ignorado', motivo}`), ou null. `gravaria` = o que o comando gravaria agora.
+ * `resultado` = `oQueResulta` com o que está gravado (`maxEmVigor`, se passado, é o max_tokens que vale: o cartão passa o de origin/HEAD); `previsto` = com o que o comando gravaria.
  */
-export function estadoDaJanela(raiz, { rodar } = {}) {
+export function estadoDaJanela(raiz, { rodar, ...opts } = {}) {
+  const { projeto: SETTINGS, local: LOCAL } = ARQUIVOS_JANELA;
   const erros = [];
   const lidos = {};
-  for (const [onde, rel] of Object.entries(ARQUIVOS_JANELA)) {
+  for (const rel of [SETTINGS, LOCAL]) {
     let texto;
     try {
       texto = readFileSync(join(raiz, rel), 'utf8');
@@ -403,51 +551,75 @@ export function estadoDaJanela(raiz, { rodar } = {}) {
     try {
       const obj = texto.trim() === '' ? {} : JSON.parse(texto);
       if (!ehObj(obj)) throw new Error('não é um objeto JSON');
-      lidos[onde] = obj;
+      lidos[rel] = obj;
     } catch (e) {
       erros.push({ arquivo: rel, motivo: String(e?.message ?? e).split('\n')[0] });
     }
   }
-  const tem = (o) => o !== undefined && Object.hasOwn(o, 'autoCompactWindow');
+  const tem = (o) => ehObj(o) && Object.hasOwn(o, 'autoCompactWindow');
   const seguradores = [];
-  for (const [onde, obj] of Object.entries(lidos)) {
-    if (tem(obj) && janelaBaixa(obj.autoCompactWindow)) seguradores.push({ arquivo: ARQUIVOS_JANELA[onde], chave: 'autoCompactWindow', valor: obj.autoCompactWindow });
-    const ms = obj.modelSettings;
-    if (!ehObj(ms)) continue;
-    for (const [nome, entrada] of Object.entries(ms)) {
-      if (!ehObj(entrada) || !Object.hasOwn(entrada, 'autoCompactWindow') || !ehModeloDe1M(nome)) continue;
-      if (janelaBaixa(entrada.autoCompactWindow)) seguradores.push({ arquivo: ARQUIVOS_JANELA[onde], chave: `modelSettings.${nome}.autoCompactWindow`, valor: entrada.autoCompactWindow, modelo: nome });
+  for (const [arquivo, obj] of Object.entries(lidos)) {
+    if (tem(obj) && janelaBaixa(obj.autoCompactWindow)) seguradores.push({ arquivo, chave: 'autoCompactWindow', valor: obj.autoCompactWindow });
+    for (const [nome, entrada] of Object.entries(ehObj(obj.modelSettings) ? obj.modelSettings : {})) {
+      if (!tem(entrada) || nuncaTem1M(nome)) continue;
+      if (janelaBaixa(entrada.autoCompactWindow)) seguradores.push({ arquivo, chave: `modelSettings.${nome}.autoCompactWindow`, valor: entrada.autoCompactWindow });
     }
   }
   const ok = erros.length === 0;
-  const janelaNoProjeto = tem(lidos.projeto);
-  const clonaVale = ok && !seguradores.some((s) => s.arquivo === ARQUIVOS_JANELA.projeto);
+  const janelaNoProjeto = tem(lidos[SETTINGS]);
+  const doProjeto = lidos[SETTINGS]?.autoCompactWindow;
 
   // harness.config.json local: o max_tokens que existe, ou o motivo de o comando recusar mexer nele
-  const cfg = lerJson(join(raiz, 'harness.config.json'));
+  const cfg = lerJson(join(raiz, CONFIG_REL));
   const config = { max: undefined, recusa: null };
   if (cfg === undefined || (cfg !== null && !ehObj(cfg))) config.recusa = 'harness.config.json ilegível ou não é um objeto JSON';
   else if (cfg !== null && cfg.contexto !== undefined && !ehObj(cfg.contexto)) config.recusa = 'harness.config.json tem `contexto` que não é um objeto';
   else if (cfg?.contexto !== undefined && Object.hasOwn(cfg.contexto, 'max_tokens')) config.max = cfg.contexto.max_tokens;
 
-  const ignorado = ignoradoPeloGit(raiz, rodar);
+  const ensaio = { settings: escreverJanela(raiz, { dryRun: true }), config: escreverMaxTokens(raiz, { dryRun: true }) };
+  const git = { settings: ignoradoPeloGit(raiz, SETTINGS, rodar), config: ignoradoPeloGit(raiz, CONFIG_REL, rodar) };
+  const naoConferido = (rel, g) => (typeof g === 'object' ? `não consegui conferir se ${rel} é ignorado pelo git (${g.erro})` : undefined);
+  const duvidaGit = { settings: naoConferido(SETTINGS, git.settings), config: naoConferido(CONFIG_REL, git.config) };
+
   let bloqueio = null;
   if (!ok) bloqueio = { tipo: 'ilegivel', motivo: `não consegui ler ${erros.map((x) => x.arquivo).join(' e ')} (${erros[0].motivo}); sem saber se a janela de 1 milhão vale, o max_tokens não entra` };
   else if (config.recusa !== null) bloqueio = { tipo: 'config', motivo: `${config.recusa}; o max_tokens não entra` };
-  else if (seguradores.length > 0) bloqueio = { tipo: 'seguradores', motivo: `a janela de 1 milhão não vale: ${seguradores.map(descreveSegurador).join(' e ')} segura${seguradores.length > 1 ? 'm' : ''} a janela abaixo de 1000000` };
-  else if (ignorado === 'ignorado') bloqueio = { tipo: 'ignorado', motivo: `${ARQUIVOS_JANELA.projeto} é ignorado pelo git: a janela de 1 milhão não iria para o repositório, e o max_tokens de ${mil(MAX_TOKENS_1M)} ficaria sem ela` };
-  else if (ignorado !== 'nao_ignorado') bloqueio = { tipo: 'ilegivel', motivo: `não consegui conferir se ${ARQUIVOS_JANELA.projeto} é ignorado pelo git (${ignorado.erro}); o max_tokens não entra` };
+  else if (seguradores.length > 0) bloqueio = { tipo: 'seguradores', motivo: `a janela de 1 milhão não vale: ${seguradores.map(descreve).join(' e ')} segura${seguradores.length > 1 ? 'm' : ''} a janela abaixo de 1000000` };
+  else if (ensaio.settings.acao === 'recusado' && !(janelaNoProjeto && config.max !== undefined)) bloqueio = { tipo: 'escrita', motivo: `${SETTINGS} não pode ser gravado (${ensaio.settings.motivo}); sem a janela de 1 milhão garantida, o max_tokens não entra` };
+  else if (git.settings === 'ignorado') bloqueio = { tipo: 'ignorado', motivo: `${SETTINGS} é ignorado pelo git: a janela de 1 milhão não iria para o repositório, e o max_tokens de ${mil(MAX_TOKENS_1M)} ficaria sem ela` };
+  else if (git.config === 'ignorado') bloqueio = { tipo: 'ignorado', motivo: `${CONFIG_REL} é ignorado pelo git: o max_tokens só vale em origin/HEAD, e nunca chegaria lá` };
+  else if (duvidaGit.settings ?? duvidaGit.config) bloqueio = { tipo: 'ilegivel', motivo: `${duvidaGit.settings ?? duvidaGit.config}; o max_tokens não entra` };
+  else if (ensaio.config.acao === 'recusado' && config.max === undefined) bloqueio = { tipo: 'escrita', motivo: `${CONFIG_REL} não pode ser gravado (${ensaio.config.motivo}); o max_tokens não entra` };
+
+  const grava = (e) => e.acao === 'criado' || e.acao === 'emendado';
+  const gravaria = { settings: grava(ensaio.settings), max: bloqueio === null && grava(ensaio.config) };
+
+  // o que resulta: as janelas que valem aqui e para quem clona, e o max_tokens em vigor (o de um harness.config.json ignorado nunca chega a origin/HEAD, onde é lido)
+  const symlink = [dirname(SETTINGS), SETTINGS].find((rel) => lstatOuNull(join(raiz, rel))?.isSymbolicLink());
+  const duvidas = erros.map((x) => `não consegui ler ${x.arquivo} (${x.motivo})`);
+  const resulta = (janela, maxLocal) => {
+    const topo = { arquivo: SETTINGS, chave: 'autoCompactWindow' };
+    // empate: o valor escrito por alguém é a causa, antes da ausência; settings.json ilegível não conta como ausente
+    const janelas = [...seguradores, ...(erros.some((x) => x.arquivo === SETTINGS) ? [] : [{ ...topo, valor: janela }])];
+    if (git.settings === 'ignorado') janelas.push({ ...topo, valor: undefined, nota: 'para quem clona, porque o arquivo é ignorado pelo git' });
+    else if (symlink) janelas.push({ ...topo, valor: undefined, talvez: `${symlink} é um symlink, e quem clona pode ficar sem a janela` });
+    else if (duvidaGit.settings) janelas.push({ ...topo, valor: undefined, talvez: duvidaGit.settings });
+    if (Object.hasOwn(opts, 'maxEmVigor')) return oQueResulta({ max: opts.maxEmVigor, janelas, duvidas });
+    const maxIncerto = config.recusa ?? (maxLocal === undefined ? undefined : duvidaGit.config);
+    return oQueResulta({ max: git.config === 'ignorado' ? undefined : maxLocal, maxIncerto, janelas, duvidas });
+  };
   return {
     ok,
     erros,
     seguradores,
     janelaNoProjeto,
-    doProjeto: lidos.projeto?.autoCompactWindow,
-    clonaVale,
-    vale: clonaVale && seguradores.length === 0,
-    ignorado,
+    doProjeto,
+    projetoVale: !seguradores.some((s) => s.arquivo === SETTINGS),
     config,
     bloqueio,
-    gravaria: { settings: !janelaNoProjeto && !erros.some((x) => x.arquivo === ARQUIVOS_JANELA.projeto), max: bloqueio === null && config.max === undefined && clonaVale },
+    gravaria,
+    resultado: resulta(doProjeto, config.max),
+    previsto: resulta(gravaria.settings ? JANELA_1M : doProjeto, gravaria.max ? MAX_TOKENS_1M : config.max),
   };
 }
+
