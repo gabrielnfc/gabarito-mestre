@@ -593,14 +593,17 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
  * GM-34 T5 (REQ-REL-1): a ação que o Stop considera e se ela está calada, SEM efeito colateral: a MESMA conta que o `decidir` fazia (contexto, pouso, donas, espera da entrega, núcleo com a contenda, limite do contexto, base alta, fila, dúvida aberta),
  * extraída para o relógio a importar em vez de recopiar. `p`: `{raiz, entrega, dir, plano, sessaoAtual}`. `opcoes.marcarTurno`: só o Stop o liga (soma 1 turno à fila, no ponto de sempre); sem ele nada se grava.
  * Devolve `{fim: true, saida, acao, calada}` (o Stop diz `saida` e termina; `acao` é a ação já calculada ou `null`; `calada`: o Stop não a cobra) ou `{fim: false, ..., calada}` com o que falta para o contador do Stop.
- * `calada` nunca vale para o que o Stop cobra ou diz por outro caminho (`aprender`, `parar`, `concluir`, `diario_invalido`) nem para a parada do núcleo com task só de outra dona viva; a dúvida aberta do dono cala `despachar` e `integrar`.
+ * `calada` nunca vale para o que o Stop cobra ou diz por outro caminho (`aprender`, a `parar` do núcleo, `concluir`, `diario_invalido`) nem para a parada do núcleo com task só de outra dona viva; a dúvida aberta do dono cala `despachar` e `integrar`.
+ * A EXCEÇÃO é a `parar contexto_base_alto` (a base alta já no limite): o Stop só a diz e o agente não a resolve, então ela sai calada (linha 8 do desenho do relógio), com ou sem `loop.parar` antes dela.
+ * Depois do `loop.parar`, a `aprender` ou a `parar` do núcleo que um item novo da fila troca por `resolver` leva a cobrança junto: a saída nunca é calada.
  * `aprender` (as pendências abertas) vem junto de qualquer devolução calculada depois delas: é o que o Stop cobra, antes do resto. Nada aqui grava `loop.parar`, contador, aviso ou turno: `avisoParar` e `avisoAprendizado` (que gravam) ficam com o `decidir`.
  */
 export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   const { raiz, entrega, dir, plano, sessaoAtual } = p;
   let aprendizado; // as pendências abertas, quando há (a partir daí toda devolução as leva)
   let dst; // dist/stop.js, para o `decidir` falar o aprendizado
-  const sai = (saida, acao = null, calada = true) => ({ fim: true, saida, acao, calada, ...(aprendizado === undefined ? {} : { aprender: aprendizado, dst }) });
+  let cobrar = false; // a ação do núcleo que o Stop cobra foi trocada por item novo da fila (depois do `loop.parar`): daí em diante nenhuma saída é calada
+  const sai = (saida, acao = null, calada = true) => ({ fim: true, saida, acao, calada: calada && !cobrar, ...(aprendizado === undefined ? {} : { aprender: aprendizado, dst }) });
   const dl = await carregar('loop');
   if (!dl.ok) return sai(dl.aviso);
   const dd = await carregar('diario');
@@ -763,8 +766,9 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     return sai(aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));
   }
   const doOrquestrador = (i) => i?.tipo !== 'mensagem' && (i?.responsavel === 'orquestrador' || i?.responsavel === 'sombra');
-  // A parada (e o aprendizado, que o relógio vê pela ação do núcleo) nunca some no silêncio de "já dita" depois do `loop.parar`.
-  const naoCala = (a) => a?.tipo === 'parar' || a?.tipo === 'aprender';
+  // A parada do núcleo (e o aprendizado, que o relógio vê pela ação do núcleo) nunca some no silêncio de "já dita" depois do `loop.parar`. A `parar contexto_base_alto` não é dessas: o agente não a resolve, ela sai calada.
+  const baseAltaParada = (a) => a?.tipo === 'parar' && a.motivo === 'contexto_base_alto';
+  const naoCala = (a) => (a?.tipo === 'parar' && !baseAltaParada(a)) || a?.tipo === 'aprender';
   let posParar = false;
   let itensDepoisDoParar = [];
   // O `ctx.p` do Stop com aprendizado pendente é o de ANTES das contas abaixo (o Stop encerra no aprendizado): o que elas marcam vai para um objeto à parte.
@@ -809,6 +813,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     // Depois do `loop.parar` só o item aberto depois dele fala: a ação de antes da parada (integrar, despachar) não volta. O pouso que o `proxima` dá (e a espera) segue calado: o item volta depois dele.
     const novos = itensDepoisDoParar.filter((i) => !i.aguardando);
     if (novos.length === 0 || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));
+    cobrar = naoCala(acao); // o item novo troca a ação; a parada ou o aprendizado do núcleo que ela cobria segue cobrado
     acao = { tipo: 'resolver', itens: novos, junto: null };
   }
   cp.acao = acao;
@@ -833,7 +838,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     return aviso(`Loop da entrega ${limpo(entrega)}: parado por base alta, nenhuma task nova começa (revisão, correção e integração seguem): ${motivo}`);
   };
   // No limite o `acaoDoContexto` já deu a parada por base alta (a ação do `proxima`): o Stop só a diz, depois da fila (o item da Sombra vem antes do aviso, mais acima).
-  if (acao.tipo === 'parar' && acao.motivo === 'contexto_base_alto') return sai(await avisoBaseAlta(), acao, false);
+  // Sai calada (GM-34 T5, linha 8 do desenho do relógio): nada que o agente faça resolve a base, e o aviso é o mesmo da base alta que ainda não chegou ao limite (abaixo), que já sai calada.
+  if (baseAltaParada(acao)) return sai(await avisoBaseAlta(), acao, true);
   // GM-26 T8 (REQ-POU-1): base alta em `parar` (a conversa seguinte repetiu a base alta, sem task entre elas): só task nova espera; revisor e correção seguem (a regra de papéis do `proxima`).
   // Sem eles, o Stop avisa (nunca `block`: não há o que o agente faça agora) com o texto ÚNICO `textoBaseAlta`, o mesmo do `proxima` e do `iniciar`.
   if (acao.tipo === 'despachar' && ctxSessao.baseAlta?.situacao === 'parar') {
