@@ -218,21 +218,29 @@
     {
       "id": "T30",
       "titulo": "Sessão auxiliar sem a pergunta b",
-      "deps": [],
+      "deps": [
+        "T31"
+      ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/src/perguntas.ts",
         "plugins/gabarito-mestre/gates/dist/perguntas.js",
         "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
         "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
         "plugins/gabarito-mestre/gates/test/perguntas.test.ts",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t30.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t30.json",
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+        "plugins/gabarito-mestre/gates/test/painel.test.ts",
+        "plugins/gabarito-mestre/gates/test/responder.test.mjs"
       ],
       "reqs": [
         "REQ-MIU-1"
       ],
-      "descricao": "#99 (comentário): a marca de sessão auxiliar (GABARITO_SESSAO_AUXILIAR=1, hoje 0 ocorrências, ou -p quando o SessionStart o mostrar; H) é gravada em sessao.inicio.dados.auxiliar por cartao-sessao.mjs (:764, único escritor de sessao.inicio) e lida por perguntas.ts (:141) no diário. painel.ts (:1406) e responder.mjs (:196) passam o mesmo ctx e não mudam.",
+      "descricao": "#99 (comentário): a marca de sessão auxiliar (GABARITO_SESSAO_AUXILIAR=1, hoje 0 ocorrências, ou -p quando o SessionStart o mostrar; H) é gravada em sessao.inicio.dados.auxiliar por cartao-sessao.mjs (:764, único escritor de sessao.inicio) e lida por uma função só, em perguntas.ts, que vale o último sessao.inicio da sessão entre todos os diários (cada entrega e o _sem-id). painel.mjs, painel.ts e responder.mjs só levam essa leitura ao contexto da pergunta; nada mais muda neles.",
       "aceite": [
-        "Sessão auxiliar: 0 perguntas b, pelo painel e pelo responder.",
+        "Sessão auxiliar: 0 perguntas b, pelo painel e pelo responder, também quando o sessao.inicio e a âncora da pergunta estão em diários diferentes (troca de branch de main para feat, de feat para main e entre duas entregas; entrega encerrada).",
         "sessao.inicio sem a marca: a pergunta b de hoje (sem-a-chave-igual).",
         "Marca torta ou de outra sessão não cala a pergunta b."
       ],
