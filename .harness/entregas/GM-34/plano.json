@@ -112,7 +112,7 @@
     },
     {
       "id": "T7",
-      "titulo": "Guarda barra leitura redirecionada para arquivo que o node roda",
+      "titulo": "Guarda: leitura redirecionada a script",
       "deps": [],
       "arquivos": [
         "plugins/gabarito-mestre/gates/src/guarda.ts",
