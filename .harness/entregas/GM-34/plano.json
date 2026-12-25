@@ -111,12 +111,41 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t3.json"
     },
     {
+      "id": "T7",
+      "titulo": "Guarda barra leitura redirecionada para arquivo que o node roda",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
+        "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t7.json"
+      ],
+      "reqs": [
+        "REQ-SEG-1"
+      ],
+      "descricao": "Furo declarado na 2.8.2: subagent redireciona uma leitura que cita script coberto para fora das áreas de integridade e sobrescreve o script, ou cria uma cópia executável. Em negaLista (guarda.ts), 1 condição nova antes da regra b: no pipeline que cita, redirecionamento cujo alvo não é /dev/null e tem extensão que o node roda (.js, .mjs, .cjs, .ts, .mts, .cts, em qualquer caixa) ou nenhuma extensão nega com MSG_PAPEL. Todo script coberto termina em .mjs, então o alvo coberto já entra. A regra b fica como está. Texto, diff e log (.txt, .patch, .md, .json, .log) seguem passando: leitura passa (spec, REQ-SEG-1). O orquestrador não muda. Os comentários de LIMITE DECLARADO em guarda.ts passam a dizer isso. dist sai do build, nunca à mão. Medição: .claude-tmp/gm34/guarda/medicao.md.",
+      "aceite": [
+        "redir-sobrescreve-script-nega: cat, git show e ls com >, >> ou 2> para script coberto negam a implementador, revisor, spike e subagent sem tipo; também com aspas, outra caixa, cd literal antes e pelo Monitor.",
+        "redir-copia-executavel-nega: cat, grep e git show do script para .mjs, .js, .cjs, .ts, .mts, .cts, nome sem extensão e nome oculto negam; também quando quem redireciona é outro segmento do mesmo pipeline.",
+        "redir-leitura-legitima-passa: git diff para .patch, grep para .txt e .md, cat e git show para .txt, /dev/null, 2>&1 e o node --test de outro pipeline com saída em arquivo seguem passando.",
+        "redir-orquestrador-nao-muda: os mesmos comandos, sem agent_id, seguem com a decisão de hoje.",
+        "Nenhum caso que já está em guarda-comandos.jsonl muda de esperado (1445 em 33f60f54). Os casos novos usam o prefixo gm34-redir-, rodam pelo hook real, e o grupo exige deny e passa.",
+        "O corpus ganha 1 caso no grupo t47-git-redirecionamento-nega: git grep que cita o script com saída em .txt nega. Sem ele a mutação T47ad (gm33-t47.json) passa a sair viva, porque os casos de hoje miram scripts/loop.mjs.",
+        "O caso cat scripts/loop.mjs > saida.txt de texto-da-2-8-2-limite-do-redirecionamento segue passando: a T7 não toca skills-shell.test.mjs, CHANGELOG.md nem docs/backlog.md.",
+        "Mutações: T7a sem a condição nova; T7b nome sem extensão passa; T7c extensão em maiúsculas passa; T7d só o segmento que cita conta, não o pipeline; T7e nega todo arquivo, .txt e .patch incluídos; T7f só .mjs conta; T7g git grep e git ls-files voltam à regra b."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-comandos.test.mjs test/guarda-falso-positivo.test.mjs test/guarda-sombra.test.mjs test/loop-recibo.test.mjs test/skills-shell.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t7.json"
+    },
+    {
       "id": "T4",
       "titulo": "Versão 2.8.3, costura e fumaça",
       "deps": [
         "T1",
         "T2",
-        "T3"
+        "T3",
+        "T7"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/scripts/loop.mjs",
@@ -132,12 +161,14 @@
         "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
         "plugins/gabarito-mestre/gates/test/package.test.mjs",
         "plugins/gabarito-mestre/gates/test/fumaca-gm34.test.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json"
       ],
       "reqs": [
         "REQ-TET-1",
         "REQ-TET-2",
-        "REQ-TOK-1"
+        "REQ-TOK-1",
+        "REQ-SEG-1"
       ],
       "descricao": "Versão, texto e os casos da #132 numa fumaça sem LLM. A SKILL.md do loop muda 2 trechos sem crescer: a retomada volta com progresso (hoje: nunca uma 2ª vez) e, no teto, siga a saída da recusa, em liberacao.saida ou no aviso, antes de escalar ao dono (hoje: escale ao dono). loop.mjs está nos arquivos só como alvo da mutação T4d. O harness.config.json deste repo não muda: contexto.max_tokens fica em 500000. CHANGELOG: #132 parcial, a parada por orcamento_estourado segue com o dono até o REQ-SOM-2 (#87).",
       "aceite": [
@@ -146,6 +177,7 @@
         "fumaca-gm34-executor (PBI-108 T6): task do executor orquestrador com a dona viva dá continuar, mesmo com a retomada gasta (regressão da 2.8.0).",
         "volta-2-8-2: o dist da tag da 2.8.2 lê o diário das fumaças e o do recusa-emenda-cli sem diario_invalido.",
         "texto-da-2-8-3-diz-onde-aparece: casa o nome de cada teste citado e recusa a #132 ou a #87 dada como fechada; SKILL.md dentro dos limites de linhas e bytes.",
+        "texto-guarda-redirecionamento: CHANGELOG 2.8.3 diz o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; backlog, o teste do limite e a mutação T32k mudam juntos; a seção 2.8.2 não muda.",
         "Mutações: T4a o CHANGELOG dá a #132 como fechada; T4b a skill volta a proibir a 2ª retomada; T4c a skill perde a saída da recusa; T4d o sha_diferente de loop.mjs perde o concluir, e a fumaça do revisor cai."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/fumaca-gm34.test.mjs test/fumaca-gm32.test.mjs test/recusa-emenda-cli.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
