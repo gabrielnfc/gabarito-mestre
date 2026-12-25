@@ -296,6 +296,16 @@ test('situacao-que-cobra: aprender com pendência que não é do dono, parar do 
   }
 });
 
+test('situacao-que-cobra-diario-invalido: o diário que a `proximaAcao` recusa (task desconhecida) é `parar diario_invalido` dito pelo Stop, nunca calado, também sob a espera da entrega', async () => {
+  const s = await situacao(cena([['task.iniciada', { task: 'T9', papel: 'implementador' }]]));
+  IGUAL(s, 'parar', false);
+  assert.equal(s.acao.motivo, 'diario_invalido');
+  assert.equal(s.fim, true);
+  assert.match(JSON.stringify(s.saida), /diario_invalido/);
+  const sob = await situacao(cena([['task.iniciada', { task: 'T9', papel: 'implementador' }], espera(emHoras(1))]));
+  assert.equal(sob.calada, false);
+});
+
 test('situacao-que-cobra-aprender-dono: só a pendência `dono` (mensagem do dono) deixa valer a ação normal, com as caladas de sempre; a pendência de review a vence', async () => {
   const normal = await situacao(cena([DONO_MSG()]));
   IGUAL(normal, 'despachar', false);
@@ -351,11 +361,13 @@ test('situacao-ctx-do-stop-com-aprendizado: com pendência aberta o `ctx.p` do S
   assert.equal(ctxB.p.falouLoop, false, 'com pendência o Stop encerra antes do pouso: o aviso de ligar o loop segue pedido pelos avisos');
 });
 
-test('situacao-aprender-lancar-nao-derruba: com pendência aberta, o que lança na conta que o Stop nunca fazia (proximaAcao sem ação) devolve a pendência e a ação como não calada, em vez de lançar', async () => {
-  const amb = cena([['mod', 'loop.parar', { motivo: 'teto_rodadas', task: 'T1' }]]);
-  const semDeps = { entrega: 'GM-10', tasks: [{ id: 'T1', arquivos: ['src/t1.txt'] }] }; // `proximaAcao` lança sem `deps`
-  const s = await situacaoDoStop({ raiz: amb.dir, entrega: 'GM-10', dir: amb.entregas, plano: semDeps, sessaoAtual: 'S1' }, {}, {});
+test('situacao-aprender-lancar-nao-derruba: com pendência aberta, o que lança na conta que o Stop nunca fazia (`proximaAcao` sem ação depois do `loop.parar`) devolve a pendência e a ação como não calada, em vez de lançar; sem pendência o mesmo diário lança como sempre', async () => {
+  const semDeps = { entrega: 'GM-10', tasks: [{ id: 'T1', arquivos: ['src/t1.txt'] }] }; // `proximaAcao` lança sem `deps`: a ação fica indefinida
+  const chama = (amb) => situacaoDoStop({ raiz: amb.dir, entrega: 'GM-10', dir: amb.entregas, plano: semDeps, sessaoAtual: 'S1' }, {}, {});
+  const s = await chama(cena([DONO_MSG(), ['loop.parar', { motivo: 'sem_progresso', stops: 3 }]]));
   assert.equal(s.fim, true);
   assert.equal(s.calada, false);
-  assert.ok(Array.isArray(s.aprender) && s.aprender.length > 0, JSON.stringify(s));
+  assert.equal(s.acao, null);
+  assert.equal(s.aprender.length, 1);
+  await assert.rejects(chama(cena([['loop.parar', { motivo: 'sem_progresso', stops: 3 }]])), TypeError, 'sem pendência a conta é a de sempre: lança');
 });
