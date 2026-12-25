@@ -26,8 +26,8 @@
  {
   "nome": "T8d_import_quebrado_vira_neutro_calado",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "    return aviso(`Loop: scripts/loop.mjs ausente",
-  "para": "    ctxSessao = { percent: null, x: xTeto, exigeDecidida: false, baseAlta: null, leituras: [], config: null };\n    void aviso(`Loop: scripts/loop.mjs ausente",
+  "de": "    return sai(aviso(`Loop: scripts/loop.mjs ausente",
+  "para": "    ctxSessao = { percent: null, x: xTeto, exigeDecidida: false, baseAlta: null, leituras: [], config: null };\n    void sai(aviso(`Loop: scripts/loop.mjs ausente",
   "teste": "node --experimental-strip-types --test test/stop-loop.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
