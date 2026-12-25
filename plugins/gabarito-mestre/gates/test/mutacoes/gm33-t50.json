@@ -2,7 +2,7 @@
   {
     "nome": "T50a_skill_sem_ler_o_arquivo",
     "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
-    "de": " Recibo montado (mod): o JSON veio cortado; antes do `registrar`, leia o arquivo de `texto inteiro do retorno:` e copie dele o objeto inteiro, nunca complete de cabeça.",
+    "de": " Recibo montado = JSON cortado: antes do `registrar` leia o arquivo de `texto inteiro do retorno:` e copie o objeto inteiro, não complete de cabeça.",
     "para": "",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"sombra-pelo-recibo-registra\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -18,16 +18,16 @@
   {
     "nome": "T50f_skill_completa_de_cabeca",
     "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
-    "de": "copie dele o objeto inteiro, nunca complete de cabeça.",
-    "para": "copie dele o objeto inteiro.",
+    "de": "copie o objeto inteiro, não complete de cabeça.",
+    "para": "copie o objeto inteiro.",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"sombra-pelo-recibo-registra\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T50g_skill_manda_ler_depois_do_registrar",
     "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
-    "de": "antes do `registrar`, leia o arquivo de",
-    "para": "depois do `registrar`, leia o arquivo de",
+    "de": "antes do `registrar` leia o arquivo de",
+    "para": "depois do `registrar` leia o arquivo de",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"sombra-pelo-recibo-registra\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }

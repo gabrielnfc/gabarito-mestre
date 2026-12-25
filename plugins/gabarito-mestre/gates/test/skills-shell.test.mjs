@@ -1290,8 +1290,8 @@ test('sombra-pelo-recibo-registra: com o mod e loop ativo o JSON da Sombra chega
   assert.equal(readFileSync(join(repo, decisoes[0].dados.arquivo), 'utf8').startsWith('Limite é 10 conforme A1.'), true, 'o texto inteiro da Sombra está no arquivo da decisão');
   // a skill manda ler o arquivo antes do `registrar`; o CHANGELOG declara o limite
   const skill = readFileSync(join(PLUGIN, 'skills', 'gabarito-loop', 'SKILL.md'), 'utf8');
-  assert.match(skill, /Recibo montado \(mod\): o JSON veio cortado; antes do `registrar`, leia o arquivo de `texto inteiro do retorno:` e copie dele o objeto inteiro, nunca complete de cabeça\./);
-  assert.ok(skill.indexOf('Recibo montado (mod)') > skill.indexOf('registrar <hash> <resposta.json>'), 'a instrução fica junto do `registrar` da Sombra');
+  assert.match(skill, /Recibo montado = JSON cortado: antes do `registrar` leia o arquivo de `texto inteiro do retorno:` e copie o objeto inteiro, não complete de cabeça\./);
+  assert.ok(skill.indexOf('Recibo montado = JSON cortado') > skill.indexOf('registrar <hash> <resposta.json>'), 'a instrução fica junto do `registrar` da Sombra');
   const lim = linhaCom(trechoDoChangelog(secaoDoChangelog('2.8.2', '2.8.1'), 'Limites declarados'), /a resposta da Sombra também chega ao principal como recibo/, 'Limites declarados');
   assert.ok(lim.includes('com o JSON cortado') && lim.includes('o `resposta.json` sai do arquivo em `relatorios/`') && lim.includes('`sombra-pelo-recibo-registra`'), lim);
 });
