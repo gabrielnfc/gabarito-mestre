@@ -147,7 +147,13 @@
         "plugins/gabarito-mestre/gates/lib/agentes.mjs",
         "plugins/gabarito-mestre/gates/test/situacao-do-stop.test.mjs",
         "plugins/gabarito-mestre/gates/test/agentes-claude.test.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t5.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t5.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t9.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t9.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t17.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t39.json"
       ],
       "reqs": [
         "REQ-REL-1"
@@ -156,6 +162,7 @@
       "aceite": [
         "stop-igual: nenhuma asserção existente dos testes que leem stop-loop.mjs muda; a lista deles está no teste_afetado.",
         "ancoras-antigas: o hand-back diz, para cada um dos 8 arquivos antigos de mutação, quantos de casam antes e depois; nenhum deixa de casar sem o arquivo entrar no escopo.",
+        "ancoras-atualizadas: nos 6 arquivos antigos só mudam de e para das 21 mutações que a extração deslocou, com a mesma intenção; cada de casa 1 vez e cada mutação morre no teste que já citava.",
         "situacao-sem-efeito: para cada caso da tabela, diário, stop-contador.json, stop-avisos e estado da fila ficam iguais, byte a byte, também quando a função lança.",
         "situacao-calada: espera da entrega, pouso pendente, pouso adiado, teto, base alta, conversa suja, contenda serial_com, task só de outra dona viva e depois do loop.parar saem caladas, 1 teste por caso.",
         "situacao-duvida-aberta: dúvida do dono sem task cala despachar e integrar; não cala resolver, aprender nem parar; dúvida que cita task não cala o resto.",
