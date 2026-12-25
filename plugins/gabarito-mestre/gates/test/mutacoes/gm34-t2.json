@@ -1,0 +1,138 @@
+[
+ {
+  "nome": "T2a_aceita_0_e_0_na_r2",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "forma.rodada >= 2 && forma.blocker === 0 && forma.major === 0",
+  "para": "forma.rodada >= 99 && forma.blocker === 0 && forma.major === 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=reprovado-so-com-minor-na-r2-recusa test/loop-cli-3.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b_recusa_na_r1",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "forma.rodada >= 2 && forma.blocker === 0 && forma.major === 0",
+  "para": "forma.rodada >= 1 && forma.blocker === 0 && forma.major === 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=reprovado-so-com-minor-na-r1-aceita test/loop-cli-3.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b2_recusa_com_major",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "forma.rodada >= 2 && forma.blocker === 0 && forma.major === 0",
+  "para": "forma.rodada >= 2 && forma.blocker === 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=reprovado-so-com-minor-na-r2-recusa test/loop-cli-3.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b3_recusa_com_blocker",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "forma.rodada >= 2 && forma.blocker === 0 && forma.major === 0",
+  "para": "forma.rodada >= 2 && forma.major === 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=reprovado-so-com-minor-na-r1-aceita test/loop-cli-3.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2c_sha_diferente_grava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (head !== sha) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sha-diferente test/loop-cli-3.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2d_mensagem_perde_o_concluir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "\\`loop.mjs concluir ${task} --motivo gate\\` e ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=sha-diferente-saida-funciona test/loop-cli-3.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2e_saida_em_outro_freio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (freioDaLiberacao(plano, eventos, task).freio?.motivo !== 'sombra_recusou') return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2f_saida_com_julga_emendas_desligada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (cfgLote.liberaTeto !== true || cfgLote.julgaEmendas !== true) return null;",
+  "para": "if (cfgLote.liberaTeto !== true) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2f2_saida_com_libera_teto_desligada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (cfgLote.liberaTeto !== true || cfgLote.julgaEmendas !== true) return null;",
+  "para": "if (cfgLote.julgaEmendas !== true) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2g_aviso_so_no_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "  aviso.push(...avisosDaRecusa(plano, eventos, cfgLote)); // GM-34 T2",
+  "para": "  if (acao.tipo === 'parar') aviso.push(...avisosDaRecusa(plano, eventos, cfgLote)); // GM-34 T2",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-saida-em-qualquer-acao test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2h_saida_de_novo_depois_da_emenda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (recusas.some((pos) => aprovadas.some((j) => j.idx > pos))) return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2h2_emenda_de_outra_task_antes_da_recusa_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (recusas.some((pos) => aprovadas.some((j) => j.idx > pos))) return null;",
+  "para": "if (recusas.length > 0 && aprovadas.length > 0) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-req-compartilhado test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2i_saida_fora_do_teto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if ('invalido' in r || r.estado !== 'no_teto') return null;",
+  "para": "if ('invalido' in r) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-so-no-teto test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2j_saida_com_proposta_aberta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (est.invalido !== undefined || est.abertas.some((p) => daAncora(p, task, doTask))) return null;",
+  "para": "if (est.invalido !== undefined) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2k_saida_onde_o_orquestrador_nao_redige",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const req = doTask.find((q) => quemRedigeNaAncora(est, q).quem === 'orquestrador');",
+  "para": "const req = doTask[0];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-sem-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2l_saida_sem_o_task",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": " --task ${task} --diff <arquivo>",
+  "para": " --diff <arquivo>",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-diz-a-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2m_liberacao_sem_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const saida = saidaDaRecusa(plano, eventos, task, cfgLote);",
+  "para": "const saida = null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recusa-diz-a-saida test/recusa-emenda-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

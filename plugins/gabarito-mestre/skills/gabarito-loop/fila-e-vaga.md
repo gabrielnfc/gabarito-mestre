@@ -20,6 +20,8 @@ Com loop ativo (a entrega da branch tem `plano.json`), a guarda só deixa o `Ask
 
 `sombra_recusou`: a Sombra já recusou a liberação desta task e nada mudou depois (nenhum veredito, reabertura nem emenda da task): só um fato novo reabre a pergunta; até lá a task é do dono.
 
+Com `sombra.julga_emendas` ligada em `origin/HEAD` e nenhuma proposta aberta da task, a recusa traz a saída: `acao.liberacao.saida` e, em `aviso`, 1 linha `<task>: …` por task recusada, em qualquer ação. É o `emenda propor` com o `--req` e o `--task` da task; aprovada a emenda, a Sombra é perguntada de novo (outro hash) e a task volta sem `/liberar`. A saída vale 1 vez por teto e a recusa nunca libera: a task segue no `lote` do dono até lá. Sem a saída (flag desligada, proposta aberta, 2ª recusa, âncora que o orquestrador já não redige, outro freio), a task é do dono.
+
 ## Liberação do teto: o detalhe
 
 - Motivos de `acao.liberacao` com `oferecer: false`: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `sombra_falhou` (2 falhas da Sombra na pergunta), `fora_da_regra` (a Sombra não achou a regra na spec) e `orcamento_estourado`. Nesses a task está no `lote` do dono.
