@@ -170,25 +170,25 @@
   {
     "nome": "T32v_campo_do_comando_nao_vale",
     "arquivo": "CHANGELOG.md",
-    "de": "o comando que já tinha um campo com um desses nomes mantém o dele (o `bloqueia` de antes do comando `recibo` virou `bloqueia_total`)",
-    "para": "nenhum campo de antes some",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-recibo-campos-e-tetos\" test/skills-shell.test.mjs",
+    "de": "mantém o dele (no comando `recibo` o número de achados sai em `bloqueia_total`)",
+    "para": "mantém o dele",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T32w_teto_conta_o_bloqueia",
     "arquivo": "CHANGELOG.md",
-    "de": "até 1.200 caracteres sem contar o bloco `bloqueia`;",
+    "de": "até 1.200 caracteres quando não há BLOCKER nem MAJOR; com achado não há teto;",
     "para": "até 1.200 caracteres;",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-recibo-campos-e-tetos\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T32x_ci_so_no_pr",
     "arquivo": "CHANGELOG.md",
-    "de": "o CI (ubuntu e macos) os roda no PR e nos pushes para `main` e `next`",
+    "de": "o CI roda os testes de gates só no ubuntu (o macos cobre o instalador e os hooks), no PR e nos pushes para `main` e `next`",
     "para": "o CI só os roda no PR da entrega",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2-ci-do-linux\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -220,6 +220,14 @@
     "arquivo": "CHANGELOG.md",
     "de": "BLOCKER e MAJOR vão por inteiro, nunca cortados.",
     "para": "BLOCKER e MAJOR são cortados em 200 caracteres.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T32z_volta_titulo_publica",
+    "arquivo": "CHANGELOG.md",
+    "de": "O PR só de título volta a publicar a entrega.",
+    "para": "O PR só de título segue sem publicar a entrega.",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-2\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }

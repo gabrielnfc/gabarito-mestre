@@ -1340,6 +1340,7 @@ test('texto-da-2-8-2-volta-a-2-8-1: o que a seção "Volta" diz do que é novo v
   assert.match(volta, /O evento `dono\.prompt` é ignorado com aviso \(a 2\.8\.1 o lê como evento de versão mais nova e pede para atualizar o plugin\)/);
   assert.match(volta, /A categoria `dona_ilegivel` é nova: um `pergunta\.dono` com ela já gravado tem forma inválida para a 2\.8\.1, que não a conhece/);
   assert.match(volta, /`sessao\.inicio\.dados\.auxiliar` passa a ser ignorado/);
+  assert.match(volta, /O PR só de título volta a publicar a entrega\./);
   const { CATEGORIAS, TIPOS_EVENTO } = await import('../dist/formas.js');
   assert.ok(CATEGORIAS.includes('dona_ilegivel') && TIPOS_EVENTO.includes('dono.prompt'), 'a 2.8.2 tem os dois');
   const antiga = spawnSync('git', ['show', 'gabarito-mestre--v2.8.1:plugins/gabarito-mestre/gates/src/formas.ts'], { cwd: RAIZ, encoding: 'utf8' });
