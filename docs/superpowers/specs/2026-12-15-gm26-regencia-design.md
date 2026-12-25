@@ -193,6 +193,16 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 **REQ-SOM-1** Sombra sem beco (#79 #85 #100 #101). REQ em item de lista é reconhecido. `registrar` recusa liberação sem `libera` booleano, e o prompt diz que o campo é obrigatório. Liberação de teto não exige o texto do REQ. `abrir` avisa quando um REQ do plano não tem parágrafo na spec.
 - Recusa de `perguntar` por falta do REQ refaz a pergunta com o título, a descrição e o aceite da task, **sem** buscar os REQs, porque buscá-los de novo falharia igual. Se a segunda também falhar, o item vai ao dono uma vez, na categoria "comando falhou 2 vezes" da D4, e a oferta encerra. Descrição e aceite são campos opcionais da task no `plano.json` (`descricao` e `aceite`); sem eles, a pergunta leva o que o plano tem.
 
+**REQ-TET-1** Teto sem beco (#132, itens 1 e 2). O teto continua liberado só pela Sombra ou pelo dono; o orquestrador nunca libera.
+- **Recusa da Sombra.** Com `sombra.julga_emendas` ligada e nenhuma proposta aberta da task, o `proxima` traz a saída de cada task recusada, em qualquer ação: o comando para propor a emenda que a recusa pede. Vale 1 vez por teto. Aprovada a emenda, a Sombra é perguntada de novo. A recusa nunca libera, e a task segue no lote do dono até lá.
+- Sem saída, a task é do dono, como hoje: outro freio, `julga_emendas` desligada, ou âncora em que o orquestrador já não pode propor.
+- **Só MINOR.** REPROVADO sem BLOCKER nem MAJOR não vale da rodada 2 em diante: o CLI recusa sem gravar, e o revisor, nunca o orquestrador, aprova com os MINOR no backlog ou reclassifica o achado. A mensagem traz as duas saídas e lembra que falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR. Na rodada 1 segue aceito.
+- Dado teto com 1 BLOCKER, recusa da Sombra e nenhuma emenda, quando roda `proxima`, então `liberacao` traz `oferecer: false` e a saída. Dado a emenda aprovada e a Sombra com `libera: true`, então a task volta a `pendente` sem comando do dono.
+
+**REQ-TET-2** Retomada por progresso (#132, item 3). A retomada de task em voo sem agente vale 1 vez por trecho sem progresso, e não mais 1 vez na vida da task. Devolvem a vez o `review.veredito` da task e o `task.concluida` sem motivo; `task.iniciada` e a reentrega (`concluir --motivo`) não devolvem. Duas mortes sem progresso entre elas param o loop, como hoje. Os perdões existentes (despacho negado, espera declarada, bloqueio, dono e Sombra) não mudam.
+- Revisor que recebeu um sha diferente do HEAD da branch: o APROVADO continua recusado, e a recusa traz a saída em 3 comandos (`reabrir`, `concluir --motivo gate`, `iniciar revisor`). O revisor revê o commit novo, qualquer que seja o diff.
+- Dado revisor morto com a retomada gasta antes do último `task.concluida`, quando roda `proxima`, então vem `retomar`. Dado revisor morto 2 vezes sem progresso, então vem `parar nao_conseguiu`.
+
 **REQ-ONB-1** O planejamento fica no próprio repositório, sem pergunta (F39). O padrão é `fluxo.ferramenta: "arquivos"` com `mcp: null`, gravado como fato e mostrado na prévia.
 - Conector, da conta ou do `.mcp.json`, não prova que o projeto usa a ferramenta: nunca é adotado, nem vira pergunta ou padrão.
 - Ferramenta externa só entra por pedido do dono, com `trocar planejamento`, que lista "no próprio repositório" em primeiro e depois os conectores achados.
@@ -202,7 +212,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 
 ### GM-27 (2.8.0) — Confiar e ver
 
-**Corte (2026-12-19; recorte 2026-12-21; corte da 2.8.1 em 2026-12-22):** a 2.8.0 (GM-27) entrega REQ-SEG-1, salvo a recusa de sessão `-p` nos hooks do dono; REQ-SEG-2; REQ-DNO-1, salvo o último item (confirmação do dono para dona sem processo legível); REQ-DNO-2; REQ-GAT-1, salvo a recusa do `plano-executavel` e os `recursos` da task no `integrar`; REQ-GRD-1; e, do REQ-ESP-1, só a regra da espera no núcleo. A 2.8.1 (GM-32), logo depois, entrega o resto desses requisitos, REQ-GAT-2 a 4, GRD-3, 4 e 5, o comando, a renovação e o AGUARDANDO do REQ-ESP-1 e a #84 do MIU-1. A 2.8.2 (GM-33), depois da 2.8.1, entrega REQ-REG-5, CTX-1, SES-2 e 3 e, do MIU-1, a #97 e a sessão auxiliar da #99; também corrige os falsos positivos da guarda sob o REQ-SEG-1 (citação e leitura passam, execução nega). REQ-DNO-3, GRD-2, PNL-1 e 2 e as #75 e #86 do MIU-1 vão para uma entrega própria depois da 2.9.0. A #132 e o REQ-REL-1 (relógio) vão para a 2.8.3 (GM-34); até lá a retomada automática segue pelo `/loop`. Nenhum requisito sai. Onde esta spec citar a GM-27 para um requisito ou parte da 2.8.1, vale a GM-32; para os requisitos da 2.8.2, vale a GM-33. Até a 2.8.1, task em voo com dona sem processo legível só sai pela própria dona.
+**Corte (2026-12-19; recorte 2026-12-21; corte da 2.8.1 em 2026-12-22):** a 2.8.0 (GM-27) entrega REQ-SEG-1, salvo a recusa de sessão `-p` nos hooks do dono; REQ-SEG-2; REQ-DNO-1, salvo o último item (confirmação do dono para dona sem processo legível); REQ-DNO-2; REQ-GAT-1, salvo a recusa do `plano-executavel` e os `recursos` da task no `integrar`; REQ-GRD-1; e, do REQ-ESP-1, só a regra da espera no núcleo. A 2.8.1 (GM-32), logo depois, entrega o resto desses requisitos, REQ-GAT-2 a 4, GRD-3, 4 e 5, o comando, a renovação e o AGUARDANDO do REQ-ESP-1 e a #84 do MIU-1. A 2.8.2 (GM-33), depois da 2.8.1, entrega REQ-REG-5, CTX-1, SES-2 e 3 e, do MIU-1, a #97 e a sessão auxiliar da #99; também corrige os falsos positivos da guarda sob o REQ-SEG-1 (citação e leitura passam, execução nega). REQ-DNO-3, GRD-2, PNL-1 e 2 e as #75 e #86 do MIU-1 vão para uma entrega própria depois da 2.9.0. A 2.8.3 (GM-34), depois da 2.8.2, entrega o REQ-REL-1 (relógio), REQ-TET-1 e REQ-TET-2 (#132, em parte) e a mudança do REQ-TOK-1 de 2026-12-24; até lá a retomada automática segue pelo `/loop`. Nenhum requisito sai. Onde esta spec citar a GM-27 para um requisito ou parte da 2.8.1, vale a GM-32; para os requisitos da 2.8.2, vale a GM-33. Até a 2.8.1, task em voo com dona sem processo legível só sai pela própria dona.
 
 **REQ-SEG-1** Comando que grava estado é só do orquestrador (F23). A guarda nega a subagent todo comando do CLI que grave plano, emenda, pausa, ordem, espera, trava, veredito ou liberação, por lista fechada do que cada papel **pode** rodar. O revisor pode `mutar`; o implementador pode `mutacoes`, só na própria task ainda não concluída (REQ-GRD-5); os demais, só leitura.
 - A regra vale para **execução**, não para citação do nome: `grep` ou leitura do script passa. Neste repo, o implementador roda a cópia do CLI em desenvolvimento só contra pasta temporária de teste, nunca contra o `.harness` real.
@@ -326,7 +336,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 | Despachar | A orquestradora abre a task da filha e despacha em segundo plano | Adota a sessão da vaga ou abre uma pelo REQ-SES-1, com brief por ponteiros |
 | Vida | `$.agent.list` | Processo, estado em `claude agents --json` e último evento |
 | Contexto | Pouso da orquestradora | Pouso da própria sessão, que relê o diário |
-| Travou | Retomada, 1 vez | Escada abaixo; a regente nunca reabre task da filha |
+| Travou | Retomada, 1 vez por trecho sem progresso | Escada abaixo; a regente nunca reabre task da filha |
 | Entrega | Commit e veredito | `pronta {sha, veredito}` no diário |
 
 - `auto` (padrão) segue a D11: `sessao` para filha de 3 ou mais tasks ou com recurso próprio, até `regencia.max_sessoes` (padrão 3). `subagent` para filha de até 2 tasks sem recurso, e para o trabalho da própria regência: refinar e revisar a próxima spec, planejar, spike, review de entrega e conserto de CI.
@@ -472,7 +482,7 @@ A GM-26 não tem mais pergunta aberta que trave o plano. Na GM-31 não há medi�
 
 ## 8. Ordem, aceite e publicação
 
-Ordem: GM-26 → GM-31 → GM-27 → GM-32 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na GM-31 (2.7.2), antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
+Ordem: GM-26 → GM-31 → GM-27 → GM-32 → GM-33 → GM-34 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na GM-31 (2.7.2), antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
 
 Cada entrega segue o processo atual: teste antes, review adversarial com mutação, gate e veredito de entrega. Cada issue fecha com um teste que a reproduz.
 
@@ -497,7 +507,7 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 
 **Volta:** cada entrega é uma versão. Voltar o plugin exige entrega sem task em voo; tipo de evento novo é ignorado com aviso a partir da 2.7.1. Valor novo em tipo conhecido é recusado pela versão antiga (`loop.ts:148`), então origem nova entra sempre como **tipo novo** de evento.
 
-## 9. Cobertura das 47 issues
+## 9. Cobertura das issues
 
 | Requisito | Issues |
 |---|---|
@@ -508,6 +518,7 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 | REQ-GRD-1 a 5 | #94, #111, #119, #120 |
 | REQ-TOK-1, REQ-FIL-1, REQ-SES-1 a 3, REQ-REL-1, REQ-PNL-2, REQ-CAP-5, REQ-ONB-1 | Sem issue: pedidos do dono de 2026-12-17 e medições F24 a F31 |
 | REQ-SOM-1 e 2 | #79, #85, #87, #100 (libera), #101 |
+| REQ-TET-1 e 2 | #132 (parcial: a parada por orçamento fica com o REQ-SOM-2, #87) |
 | REQ-POU-1, REQ-PNL-1, REQ-MIU-1 | #91, #92 · #105 · #75, #84, #86, #97, #99 (sessão auxiliar) |
 | REQ-PAR-1 a 3 | #78, #88, #108, #112 |
 | REQ-ESP-1 e 2 | #89, #118 |
