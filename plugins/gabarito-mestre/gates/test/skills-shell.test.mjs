@@ -1771,7 +1771,7 @@ test('texto-da-2-8-4-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.4] ex
   assert.match(fonte('..', '..', '.github', 'workflows', 'ci.yml'), /bench-guarda\.mjs --n 20 --limite-excesso 240\b/, 'o ci.yml usa 240');
   assert.ok(gates.includes('o `ci.yml` usa 240 e não muda'));
   // nenhum evento novo no diário, como diz a Volta (a prova com a 2.8.3 real está em `volta-2-8-3`)
-  assert.match(sec, /- Nenhum evento novo no diário\./);
+  assert.match(sec, /- Nenhum evento novo nem campo novo no diário\.\n/);
   assert.doesNotMatch(sec, PRIVADO, 'a seção cita nome de projeto, caminho da máquina ou PBI');
 });
 
@@ -1954,9 +1954,9 @@ test('texto-da-2-8-4-limite-do-ci: a `volta-2-8-3` sai `skip` no CI (o job `gate
   assert.doesNotMatch(job, /fetch-tags|fetch-depth: 0|git fetch --tags/, 'o job `gates` passou a trazer as tags: tire o limite do CHANGELOG');
   const sec = sec284();
   const lim = linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /volta-2-8-3/, 'Limites declarados');
-  assert.match(lim, /A `volta-2-8-3` precisa da tag `gabarito-mestre--v2\.8\.3` no clone: o job `gates` do CI faz checkout sem tags \(`\.github\/workflows\/ci\.yml`\), então lá ela sai `skip` e a prova da volta roda só no clone local\./);
+  assert.match(lim, /A `volta-2-8-3` precisa da tag `gabarito-mestre--v2\.8\.3` no clone: o job `gates` do CI faz checkout sem tags \(`\.github\/workflows\/ci\.yml`\), então lá ela sai `skip`, e a prova da volta só roda no clone local\./);
   const volta = linhaCom(trechoDoChangelog(sec, 'Volta'), /volta-2-8-3/, 'Volta');
-  assert.match(volta, /\(`volta-2-8-3`, `fumaca-gm35\.test\.mjs`; só local, ver "Limites declarados"\)/);
+  assert.match(volta, /\(`volta-2-8-3`, `fumaca-gm35\.test\.mjs`, só no clone local: ver "Limites declarados"\)/);
   assert.match(fonte('gates', 'test', 'fumaca-gm35.test.mjs'), /Sem a tag no clone .* a `volta-2-8-3` sai como `skip`/, 'o cabeçalho da fumaça diz o skip');
   assert.match(fonte('gates', 'test', 'fumaca-gm35.test.mjs'), /return t\.skip\(/, 'sem a tag o teste não passa em silêncio');
 });
