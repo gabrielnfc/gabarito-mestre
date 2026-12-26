@@ -8039,7 +8039,7 @@ test('relogio-passa-os-fatos (ocupada, o fim que nunca chega): o início do turn
   await minuto(m, 130)
   expect(RELOGIOS(m).at(-1)!.stdin.ocupada).toBe(true) // limite aceito: o mod não inventa um prazo para o turno sem fim
 })
-test('relogio-passa-os-fatos (ocupada, turno de agente): o turn.start de subagent ou de teammate (agentId) não é o turno do principal', async ($, on) => {
+test('relogio-passa-os-fatos (ocupada, turno de agente):o turn.start de subagent ou de teammate (agentId) não é o turno do principal', async ($, on) => {
   const m = mundo($, on, { relogioResposta: QUIETA, percent: 10 })
   await arrancar(m)
   await m.comeca({ agentId: 'ag1' }); await drena(m)
@@ -8287,7 +8287,20 @@ test('relogio-grava-armado (o gravador que falha): rc 1 não conta como gravado,
   await minuto(m, 3)
   expect(m.est.sinaisLoop).toHaveLength(6) // devolvido: não repete
 })
-test('relogio-grava-armado (gravações que se cruzam): o Stop do mod grava o armado velho depois da devolução da volta; a volta seguinte, que ainda não fala, devolve de novo (no máximo 1 min)', async ($, on) => {
+test('relogio-grava-armado (o gravador que falha, e o Stop de outra sessão): a gravação não armada de OUTRA sessão não desmarca o armado desta; a devolução que falhou segue sendo tentada', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m)
+  m.est.relogioResposta = 'rc1'
+  m.est.sinalRc = 1
+  await minuto(m) // a devolução falha: o armado de sess-1 segue marcado
+  expect(m.est.sinaisLoop).toHaveLength(2)
+  m.est.sinalRc = 0
+  await $.classic.Stop({ session_id: 'outra', session_crons: [] }); await drena(m) // grava ausente para 'outra'
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'ausente', sessao: 'outra' })
+  await minuto(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel', sessao: 'sess-1' }) // a devolução de sess-1 continuou
+})
+test('relogio-grava-armado (gravações que se cruzam):o Stop do mod grava o armado velho depois da devolução da volta; a volta seguinte, que ainda não fala, devolve de novo (no máximo 1 min)', async ($, on) => {
   const m = mundo($, on, { relogioResposta: QUIETA })
   await arrancar(m)
   m.est.sinalSegura = true
