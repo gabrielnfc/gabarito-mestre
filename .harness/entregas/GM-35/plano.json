@@ -337,6 +337,55 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t9.json"
     },
     {
+      "id": "T12",
+      "titulo": "Painel: datas dos planos numa leitura",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-datas-plano.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t12.json"
+      ],
+      "reqs": [
+        "REQ-PNL-1"
+      ],
+      "descricao": "#105. datarPlanosDivergentes (scripts/painel.mjs:368) abre 1 git log por plano divergente e por worktree: 709 processos e 28,4 s no projeto piloto com 30 worktrees. As datas passam a vir de até 2 processos git por HEAD distinto (o HEAD já vem no worktree list), com o mapa em memória, e ficam guardadas em disco por sha do HEAD: a data só muda com commit. HEAD já guardado não abre processo. Armadilha medida em 2026-12-26: trocar por git log --name-only, ou casar pelo blob, dá data diferente de git log -1 em 32 de 336 planos do piloto, por causa de merge; a data tem de ser a mesma de hoje. Cache ausente, corrompido ou sem permissão de escrita: recalcula, sem erro e sem inventar data. Script e números: .claude-tmp/visao/medir-105.py e medir-105b.py.",
+      "aceite": [
+        "datas-1-leitura-por-head: 40 planos divergentes em 6 worktrees com 3 HEADs ⇒ no máximo 2 processos git por HEAD distinto para as datas, contados por um git de mentira.",
+        "datas-iguais-ao-git-log-1: história com merge (o mesmo plano mudado nos 2 lados, lado descartado e mesmo conteúdo nos 2 lados) ⇒ cada data igual à de git log -1 --format=%ct -- <plano>.",
+        "datas-guardadas-por-head: 2ª leitura com os mesmos HEADs ⇒ 0 processo git para datas; commit novo num HEAD ⇒ só ele é relido.",
+        "datas-cache-ruim: cache ausente, JSON inválido, forma errada ou pasta sem escrita ⇒ as mesmas datas, rc 0.",
+        "datas-teto-da-leitura: com as datas guardadas, painel.mjs estado abre no máximo 20 processos git ao todo.",
+        "Os casos de hoje de painel-datas-plano.test.mjs passam sem mudar asserção; sem git ou plano não versionado ⇒ null, como hoje.",
+        "Mutações: T12a volta a 1 processo por plano; T12b não guarda; T12c ignora o sha do HEAD; T12d pega o commit mais novo sem olhar o merge; T12e cache ruim vira data. Em painel-datas-plano.test.mjs."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-datas-plano.test.mjs test/painel-projeto.test.ts test/painel-cli.test.mjs test/painel-costura.test.mjs test/painel-medir.test.mjs test/painel-pouso.test.mjs test/card-desatualizado.test.mjs test/avisos-cli.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t12.json"
+    },
+    {
+      "id": "T13",
+      "titulo": "Painel abre mesmo com leitura falha",
+      "deps": [
+        "T6"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/painel.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t13.json"
+      ],
+      "reqs": [
+        "REQ-PNL-1"
+      ],
+      "descricao": "#105. uma() só chama abrirPainel com leitura ok (mod/painel.mjs, perto da linha 1220): se a 1ª leitura da sessão falha, o painel lateral nunca abre e o dono não vê nem o motivo. Na falha, com o painel na lateral, ainda não aberto, não fechado pelo dono e não listado, ele abre com o aviso da falha. Com leitura boa anterior, segue o último estado bom com a idade, como hoje. O prazo de 5 s não muda.",
+      "aceite": [
+        "painel-abre-na-falha: 1ª leitura por timeout ou erro ⇒ o painel lateral abre 1 vez e mostra o aviso da falha.",
+        "painel-fechado-fica-fechado: fechado pelo dono, oculto, noutro local ou já listado ⇒ a falha não o abre.",
+        "painel-falha-guarda-o-ultimo: leitura boa e depois falha ⇒ o último estado bom com a idade, sem abrir de novo.",
+        "Mutações (rodam mod-test.sh): T13a não abre na falha; T13b abre o fechado pelo dono; T13c abre a cada falha."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t13.json"
+    },
+    {
       "id": "T11",
       "titulo": "Versão 2.8.4 e fumaça",
       "deps": [
@@ -349,7 +398,9 @@
         "T7",
         "T8",
         "T9",
-        "T10"
+        "T10",
+        "T12",
+        "T13"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/.claude-plugin/plugin.json",
@@ -373,7 +424,8 @@
         "REQ-REL-1",
         "REQ-TET-2",
         "REQ-TET-3",
-        "REQ-SOM-2"
+        "REQ-SOM-2",
+        "REQ-PNL-1"
       ],
       "descricao": "Versão, texto e fumaça sem LLM. A fumaça roda os scripts reais num repositório descartável e reusa os helpers da fumaça da GM-34 por cópia do que precisar, sem mudar aquele arquivo. Backlog: saem as linhas 483 (gate), 505 (armadoGravado), 509, 510 e 511; entram os outros motivos do cartão que ainda dizem 'já tem dona', os tetos de parede de 2 s ou mais, e a ação replanejar e a marca tardio da #135. gm33-t32.json e gm34-t4.json mudam só a âncora da versão. dist/pouso.js está nos arquivos só como alvo da T11c.",
       "aceite": [
@@ -387,7 +439,8 @@
         "O CHANGELOG diz a #87 fechada, com o número medido, e que o freio novo pega 5 dos 17 estouros, contra 7 do anterior.",
         "volta-2-8-3: o loop.mjs da tag da 2.8.3 lê os diários das fumaças sem diario_invalido; sem a tag no clone, sai skip, e o CHANGELOG declara isso.",
         "Limites declarados: prompt do dono que começa com 'gabarito (relógio):' não conta como dele; até 60 s depois do 1º iniciar o Stop ainda pode pedir o /loop; sinal gravado pela 2.8.3 não é devolvido na recarga.",
-        "Mutações: T11a o CHANGELOG dá a #132 como fechada; T11b a versão volta a 2.8.3 em package.json; T11c PREFIXOS_DO_MOD do dist sem o relógio derruba a fumaça do relógio."
+        "Mutações: T11a o CHANGELOG dá a #132 como fechada; T11b a versão volta a 2.8.3 em package.json; T11c PREFIXOS_DO_MOD do dist sem o relógio derruba a fumaça do relógio.",
+        "changelog-painel: a [2.8.4] traz o REQ-PNL-1 (#105) com o antes e o depois medidos no projeto piloto, só leitura, e a linha dele sai de 'Adiado'."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fumaca-gm35.test.mjs test/fumaca-gm34.test.mjs test/package.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t11.json"
