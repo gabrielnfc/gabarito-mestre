@@ -13,6 +13,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { projetarProjeto, ehPrimeiraColuna } from '../src/projeto.ts';
 import type { ArvoreLida, EstadoProjeto, LinhaProjeto } from '../src/projeto.ts';
 import { validarPlano } from '../src/plano.ts';
@@ -226,6 +229,19 @@ test('sem-medicao-diario-ilegivel: diário ilegível com card adiante ⇒ sem me
   assert.equal(linha(r, 'PBI-1').texto, '33 % (1 de 3)');
 });
 
+test('sem-medicao-plano-sem-task: plano válido sem nenhuma task e card adiante segue "? sem task no plano", nunca "sem medição aqui (0 tasks)"', () => {
+  const p = projetarProjeto([arvore([card('PBI-1', 'Revisão e teste')], [entrega('PBI-1', 0, [])])], OPC);
+  assert.equal(linha(p, 'PBI-1').texto, '? sem task no plano');
+  assert.equal('semMedicao' in p.totais, false);
+});
+
+test('sem-medicao-so-sem-evento: a linha do card que só existe em outra worktree leva a marca da branch depois do texto, e o total a conta', () => {
+  const outra = arvore([card('PBI-1', 'Revisão e teste')], [entrega('PBI-1', 3, [])], { caminho: '/repo/wt', branch: 'feat-x' });
+  const p = projetarProjeto([arvore([], []), outra], OPC);
+  assert.equal(linha(p, 'PBI-1').texto, 'sem medição aqui (3 tasks) (só em feat-x)');
+  assert.equal(p.totais.semMedicao, 3);
+});
+
 // ── #164 aceite 5: a previsão ────────────────────────────────────────────────────────────────────────────────────
 
 test('previsao-sem-as-nao-medidas: a cena das 5 entregas da #164 ⇒ restantes 0, previsão medida sem tempo restante e previsao.semMedicao 3', () => {
@@ -403,6 +419,29 @@ test('invalida-sem-integrada-fica: sequência inválida cujo último evento não
   assert.ok(p.avisos.includes('PBI-9 T3: estado inválido no diário (task.concluida em pendente)'), p.avisos.join(' | '));
   assert.ok(p.avisos.some((x) => /^PBI-9 T2: estado inválido no diário \(task\.integrada em no_teto\)$/.test(x)), p.avisos.join(' | '));
   assert.equal(p.avisos.some((x) => /encerrar/.test(x)), false, 'sem comando do dono onde nada foi acertado');
+});
+
+test('integrada-antiga-conta: no plano .md a integrada antiga conta 1 vez, mesmo com task.herdada da mesma task', () => {
+  const md = { arquivo: 'PBI-6.md', texto: '---\nid: PBI-6\nstatus: Em execução\natualizadoEm: 2026-12-20\n---\n# PBI-6 titulo\nPlano: `docs/plans/p.md`\n', planoMd: '### Task 1: a\n### Task 2: b\n' };
+  const d = diario('sMd'); ateOTeto(d, '1'); d.ev('task.integrada', { task: '1' }); d.ev('task.herdada', { task: '1', motivo: 'antes' });
+  const p = projetarProjeto([arvore([md], [{ id: 'PBI-6', plano: null, eventos: d.evs }])], OPC);
+  assert.deepEqual(linha(p, 'PBI-6').tasks, { total: 2, integradas: 1, estimadas: 0, restantes: 1, fora: 0 });
+});
+
+test('leitura-so-no-projeto: nenhum outro chamador de validarPlano (src, scripts, gabarito.mjs do mod) passa a opção leitura', () => {
+  const aqui = dirname(fileURLToPath(import.meta.url));
+  const raizes = [join(aqui, '..', 'src'), join(aqui, '..', 'scripts'), join(aqui, '..', '..', 'mod')];
+  const achados: string[] = [];
+  const varrer = (dir: string): void => {
+    for (const nome of readdirSync(dir, { withFileTypes: true })) {
+      const caminho = join(dir, nome.name);
+      if (nome.isDirectory()) { if (nome.name !== 'node_modules' && nome.name !== 'test') varrer(caminho); continue; }
+      if (!/\.(ts|mjs|js)$/.test(nome.name)) continue;
+      if (/validarPlano\([^)]*leitura\s*:\s*true/.test(readFileSync(caminho, 'utf8'))) achados.push(caminho.split('/').slice(-2).join('/'));
+    }
+  };
+  for (const r of raizes) if (existsSync(r)) varrer(r);
+  assert.deepEqual(achados, ['src/projeto.ts'], `quem passa leitura: ${achados.join(', ')}`);
 });
 
 test('invalida-sem-integrada-fica: uma task com evento que não é de task.integrada no fim (papel inválido) segue restante, com aviso de hoje', () => {

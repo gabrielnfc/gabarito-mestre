@@ -1,0 +1,298 @@
+[
+  {
+    "nome": "T16c_leitura_tolera_ciclo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "      if (c) return recusa(`ciclo nas dependências: ${c.join(' -> ')}`);",
+    "para": "      if (c && !leitura) return recusa(`ciclo nas dependências: ${c.join(' -> ')}`);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16c2_leitura_tolera_caminho_invalido",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "      if (n === null) return recusa(`task ${t.id}: caminho inválido em \\`arquivos\\`: ${a}`);",
+    "para": "      if (n === null && !leitura) return recusa(`task ${t.id}: caminho inválido em \\`arquivos\\`: ${a}`);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16c3_leitura_tolera_controle_no_titulo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "      if (CONTROLE_RE.test(t.titulo)) return recusa(`task ${t.id}: \\`titulo\\` com caractere de controle`);",
+    "para": "      if (!leitura && CONTROLE_RE.test(t.titulo)) return recusa(`task ${t.id}: \\`titulo\\` com caractere de controle`);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16c4_leitura_tolera_titulo_vazio",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "      if (typeof t.titulo !== 'string' || t.titulo.trim() === '') return recusa(`task ${t.id}: \\`titulo\\` deve ser texto não vazio`);",
+    "para": "      if (!leitura && (typeof t.titulo !== 'string' || t.titulo.trim() === '')) return recusa(`task ${t.id}: \\`titulo\\` deve ser texto não vazio`);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16c5_leitura_tolera_dependencia_inexistente",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "    for (const d of t.deps) if (!tasks.has(d)) return recusa(`task ${t.id}: dependência inexistente: ${d}`);",
+    "para": "    for (const d of t.deps) if (!tasks.has(d) && !leitura) return recusa(`task ${t.id}: dependência inexistente: ${d}`);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16f_leitura_qualquer_valor_verdadeiro",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "return validar(bruto, opcoes?.leitura === true);",
+    "para": "return validar(bruto, Boolean(opcoes?.leitura));",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16f2_leitura_so_ausente_desliga",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "return validar(bruto, opcoes?.leitura === true);",
+    "para": "return validar(bruto, opcoes?.leitura !== undefined);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16g_avisos_sempre_na_forma",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "    ...(leitura ? { avisos } : {}),",
+    "para": "    ...{ avisos },",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16h_leitura_sem_avisos",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "    ...(leitura ? { avisos } : {}),",
+    "para": "    ...{},",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16i_limite_do_titulo_40",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "      if (cols > TITULO_MAX_COLUNAS) {",
+    "para": "      if (cols >= TITULO_MAX_COLUNAS) {",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16j_gravacao_tolera_titulo_longo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/plano.ts",
+    "de": "        if (!leitura) return recusa(msg);",
+    "para": "        if (false) return recusa(msg);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16e_titulo_longo_segue_fora_da_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "const v = validarPlano(comJson.plano.bruto, { leitura: true });",
+    "para": "const v = validarPlano(comJson.plano.bruto);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16k_titulo_longo_sem_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "for (const a of v.avisos ?? []) avisos.push(",
+    "para": "for (const a of []) avisos.push(",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16a_sem_medicao_vale_na_1a_coluna",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "&& !ehPrimeiraColuna(card.status, opcoes.statusFl1);",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16l_sem_medicao_vale_fora_do_FL1",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "card !== null && card.status !== null && ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1);",
+    "para": "card !== null && card.status !== null && !ehPrimeiraColuna(card.status, opcoes.statusFl1);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16m_sem_medicao_vale_sem_card",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "&& card !== null && card.status !== null && ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1);",
+    "para": "&& (card === null || (card.status !== null && ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1)));",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16n_sem_medicao_vale_sem_status",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "&& card !== null && card.status !== null && ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1);",
+    "para": "&& (card !== null && (card.status === null || (ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1))));",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16o_sem_medicao_vale_no_plano_md",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "const semMed = plano === 'json' && tasks !== null",
+    "para": "const semMed = tasks !== null",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16p_sem_medicao_vale_com_0_tasks",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "tasks !== null && tasks.total > 0 && !feito",
+    "para": "tasks !== null && !feito",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16q_sem_medicao_vale_na_entrega_feita",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "tasks.total > 0 && !feito",
+    "para": "tasks.total > 0",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16r_herdada_nao_mede",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "!eventos.some((ev) => TIPOS_DE_TASK.includes(ev.tipo) || ev.tipo === 'task.herdada')",
+    "para": "!eventos.some((ev) => TIPOS_DE_TASK.includes(ev.tipo))",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16r2_evento_de_task_nao_mede",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "!eventos.some((ev) => TIPOS_DE_TASK.includes(ev.tipo) || ev.tipo === 'task.herdada')",
+    "para": "!eventos.some((ev) => ev.tipo === 'task.herdada')",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16b_nao_medidas_ficam_em_restantes_da_linha",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "tasks = { ...tasks, restantes: 0, semMedicao: tasks.total };",
+    "para": "tasks = { ...tasks, semMedicao: tasks.total };",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16b2_nao_medidas_entram_nos_totais",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "if (l.tasks.semMedicao !== undefined) { semMedicao += l.tasks.semMedicao; continue; }",
+    "para": "if (l.tasks.semMedicao !== undefined) { semMedicao += l.tasks.semMedicao; }",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16s_sem_medicao_com_pct",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "const pct = tasks === null || semMed ? null : pctDe(",
+    "para": "const pct = tasks === null ? null : pctDe(",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16s2_sem_medicao_com_pct_estimado",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "const pctComEstimadas = tasks === null || semMed ? null : pctDe(",
+    "para": "const pctComEstimadas = tasks === null ? null : pctDe(",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16t_singular_da_task",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "${tasks.total === 1 ? 'task' : 'tasks'}",
+    "para": "tasks",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16u_total_sem_medicao_sempre",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "...(semMedicao > 0 ? { semMedicao } : {}), estimadas, restantes,",
+    "para": "...{ semMedicao }, estimadas, restantes,",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16v_previsao_sem_a_contagem",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "opcoes.fuso), ...(semMedicao > 0 ? { semMedicao } : {}) },",
+    "para": "opcoes.fuso) },",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16w_previsao_com_a_contagem_sempre",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "opcoes.fuso), ...(semMedicao > 0 ? { semMedicao } : {}) },",
+    "para": "opcoes.fuso), ...{ semMedicao } },",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16d_invalida_sem_integrada_conta_como_feita",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "if (doTask[doTask.length - 1]?.tipo === 'task.integrada') {",
+    "para": "if (true) {",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16x_qualquer_integrada_na_sequencia_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "if (doTask[doTask.length - 1]?.tipo === 'task.integrada') {",
+    "para": "if (doTask.some((ev) => ev.tipo === 'task.integrada')) {",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16y_so_a_primeira_posicao_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "if (doTask[doTask.length - 1]?.tipo === 'task.integrada') {",
+    "para": "if (doTask[0]?.tipo === 'task.integrada') {",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16z_integrada_antiga_sem_marcar_a_task",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "            integradas++; integradasIds.add(t);",
+    "para": "            integradas++;",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16aa_aviso_sem_o_comando_do_dono",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": " o dono acerta com /gabarito-mestre:encerrar ${id} <PR>`);",
+    "para": " o dono acerta`);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16ab_aviso_sem_a_causa",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "estado inválido no diário (${r.invalido}), mas acaba",
+    "para": "estado inválido no diário (), mas acaba",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T16ac_ordem_da_lista_e_nao_a_do_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "eventos.sort((a, b) => msDe(a) - msDe(b) || cmp(String(a.sessao), String(b.sessao)) || a.seq - b.seq);",
+    "para": "eventos.sort(() => 0);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
