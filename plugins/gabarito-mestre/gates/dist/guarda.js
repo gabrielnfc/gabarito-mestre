@@ -1156,6 +1156,27 @@ function globEscondeScript(comando        )          {
   return false;
 }
 
+/**
+ * GM-35 T15 (REQ-GRD-5, #154): a recusa do papel diz o que casou e a saída. O texto de hoje fica no começo e o complemento entra no fim, por este ponto só (`negaEstado` devolve `MSG_PAPEL` por 2 caminhos, o curinga
+ * e a lista); a decisão não muda. O nome é o do script que `citaCoberto` leu, nas mesmas 2 leituras (aspas e barra invertida apagadas; barra invertida como separador de caminho), cada um 1 vez, na ordem em que aparece.
+ * A recusa por curinga na posição do script não cita nome por extenso: diz o curinga. As outras recusas (estado, entrega, retomar) não passam por aqui.
+ */
+const COBERTO_NOME_RE = new RegExp(`(?<![\\w-])(${NOMES_COBERTOS.join('|')})\\.mjs(?![\\w-]|\\.\\w)`, 'g');
+function scriptsCitados(texto        )           {
+  const leituras = [normalizarComando(texto), normalizarComando(texto.replace(/\\\r?\n/g, '').replace(/\\/g, '/'))];
+  const nomes           = [];
+  for (const t of leituras) for (const m of t.matchAll(COBERTO_NOME_RE)) if (!nomes.includes(`${m[1]}.mjs`)) nomes.push(`${m[1]}.mjs`);
+  return nomes;
+}
+function complementoDoPapel(comando        )         {
+  if (globEscondeScript(comando)) return '. O curinga na posição do script casa com um script do loop: escreva o nome por extenso.';
+  return `. O comando cita ${scriptsCitados(comando).map((n) => `\`${n}\``).join(', ')}. Para gravar arquivo que cita script do CLI do loop, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.`;
+}
+function comCaminho(negado               , entrada             )                {
+  if (negado !== MSG_PAPEL) return negado;
+  return `${negado}${complementoDoPapel((entrada.tool_input                           ).command          )}`;
+}
+
 function negaEstado(entrada             , ancora                     )                {
   if (!ehSubagent(entrada)) return null;
   const comando = (entrada.tool_input                           ).command;
@@ -1391,7 +1412,7 @@ async function principal()                {
     emitir(negar(semPosse));
     return;
   }
-  const negado = negaEntrega(entrada) ?? negaEstado(entrada, () => ancoraDaSessao(process.env.CLAUDE_PROJECT_DIR) ?? raizSessao) ?? negaSombra(entrada, raizSessao);
+  const negado = negaEntrega(entrada) ?? comCaminho(negaEstado(entrada, () => ancoraDaSessao(process.env.CLAUDE_PROJECT_DIR) ?? raizSessao), entrada) ?? negaSombra(entrada, raizSessao);
   if (negado !== null) {
     emitir(negar(negado));
     return;
