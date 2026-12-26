@@ -1,0 +1,266 @@
+[
+ {
+  "nome": "T6a_nao_le_o_disco_na_1a_volta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (armadoGravado === null) await lerArmadoDaRecarga($, propria);",
+  "para": "if (false) await lerArmadoDaRecarga($, propria);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6t_le_o_disco_mesmo_com_o_armado_do_mod",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (armadoGravado === null) await lerArmadoDaRecarga($, propria);",
+  "para": "await lerArmadoDaRecarga($, propria);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6a2_recarga_do_argv_real_nao_devolve",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (armadoGravado === null) await lerArmadoDaRecarga($, propria);",
+  "para": "if (false) await lerArmadoDaRecarga($, propria);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6b_devolve_o_de_outra_sessao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "Array.isArray(o) || o.sessao !== sessao) return nc;",
+  "para": "Array.isArray(o)) return nc;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6c_le_a_cada_volta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (discoConhecido === propria) return;",
+  "para": "if (false) return;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6d_o_submit_falho_nao_marca_a_falha",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "fimDoTurno = { ms: await agoraDoMod($), falhou: true }; // GM-35 T6: o turno da retomada",
+  "para": "// GM-35 T6: o turno da retomada",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6d2_a_falha_da_retomada_vale_como_turno_bom",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "fimDoTurno = { ms: await agoraDoMod($), falhou: true }; // GM-35 T6: o turno da retomada",
+  "para": "fimDoTurno = { ms: await agoraDoMod($), falhou: false }; // GM-35 T6: o turno da retomada",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6d3_a_falha_da_retomada_sem_a_hora",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "fimDoTurno = { ms: await agoraDoMod($), falhou: true }; // GM-35 T6: o turno da retomada",
+  "para": "fimDoTurno = { ms: 0, falhou: true }; // GM-35 T6: o turno da retomada",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6e_devolve_tambem_o_armado_sem_origem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (s.estado === 'armado' && s.origem === ORIGEM_RELOGIO) armadoGravado",
+  "para": "if (s.estado === 'armado') armadoGravado",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6e2_devolve_tambem_o_armado_sem_origem_pelo_argv_real",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (s.estado === 'armado' && s.origem === ORIGEM_RELOGIO) armadoGravado",
+  "para": "if (s.estado === 'armado') armadoGravado",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6f_devolve_qualquer_estado_com_a_origem_do_relogio",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (s.estado === 'armado' && s.origem === ORIGEM_RELOGIO) armadoGravado",
+  "para": "if (s.origem === ORIGEM_RELOGIO) armadoGravado",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6g1_leitura_com_rc_conta_como_feita",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (r?.exitCode !== 0) return;\n    const j = JSON.parse(r.stdout);",
+  "para": "if (r?.exitCode !== 0) { discoConhecido = propria; return; }\n    const j = JSON.parse(r.stdout);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6g2_leitura_sem_ok_conta_como_feita",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (j?.ok !== true) return;",
+  "para": "if (j?.ok !== true) { discoConhecido = propria; return; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6g3_leitura_que_lanca_conta_como_feita",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "} catch { /* sem leitura: tenta na volta seguinte */ }",
+  "para": "} catch { discoConhecido = propria; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6h_o_gravador_nao_marca_o_disco_como_conhecido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "discoConhecido = e?.session_id; // gravou:",
+  "para": "// gravou:",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6h2_o_gravador_que_falha_marca_o_disco_como_conhecido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (r?.exitCode !== 0) return null; // o gravador que sai com erro",
+  "para": "discoConhecido = e?.session_id; if (r?.exitCode !== 0) return null; // o gravador que sai com erro",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6i_idade_do_armado_devolvido_vale_agora",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "ms: Number.NEGATIVE_INFINITY }",
+  "para": "ms: await agoraDoMod($) }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6j_leitura_fora_da_raiz_da_sessao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "{ cwd: await $.session.root(), stdin: q.stdin, timeoutMs: 5000 }",
+  "para": "{ cwd: '/', stdin: q.stdin, timeoutMs: 5000 }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6j2_leitura_sem_o_prazo_do_gravador",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "{ cwd: await $.session.root(), stdin: q.stdin, timeoutMs: 5000 }",
+  "para": "{ cwd: await $.session.root(), stdin: q.stdin, timeoutMs: 60000 }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6k_o_armado_do_relogio_sem_origem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "origem: armado === true ? ORIGEM_RELOGIO : undefined",
+  "para": "origem: undefined",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6k2_o_armado_do_relogio_sem_origem_pelo_argv_real",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "origem: armado === true ? ORIGEM_RELOGIO : undefined",
+  "para": "origem: undefined",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6l_o_sinal_do_stop_com_origem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "origem: armado === true ? ORIGEM_RELOGIO : undefined",
+  "para": "origem: ORIGEM_RELOGIO",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6m_gravar_perde_a_origem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "...(origem === undefined ? {} : { origem })",
+  "para": "...{}",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6n_gravar_aceita_qualquer_origem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (origem !== undefined && origem !== ORIGEM_RELOGIO) return null;",
+  "para": "",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6o_o_leitor_nao_devolve_a_origem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "...(typeof o.origem === 'string' ? { origem: o.origem } : {})",
+  "para": "...{}",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6p_o_leitor_devolve_a_origem_mesmo_sem_ela_ou_sem_ser_texto",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "...(typeof o.origem === 'string' ? { origem: o.origem } : {})",
+  "para": "origem: o.origem",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6q_sem_sessao_ainda_le",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return arquivo === null ? null : { argv: ['node', '-e', SCRIPT_LER_SINAL], stdin: JSON.stringify({ arquivo }) };",
+  "para": "return { argv: ['node', '-e', SCRIPT_LER_SINAL], stdin: JSON.stringify({ arquivo: arquivo ?? 'contexto/loop-dinamico.x.json' }) };",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6r_arquivo_ausente_vira_erro_de_leitura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "catch (e) { if (e.code !== 'ENOENT') process.exit(1); }",
+  "para": "catch (e) { process.exit(1); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6s_erro_de_leitura_vira_arquivo_ausente",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "catch (e) { if (e.code !== 'ENOENT') process.exit(1); }",
+  "para": "catch (e) { }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6u_o_leitor_le_do_cwd_e_nao_da_raiz_principal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "path.join(path.dirname(comum), '.harness', arquivo), 'utf8')",
+  "para": "path.join(process.cwd(), '.harness', arquivo), 'utf8')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6v_o_gravador_grava_no_cwd_e_nao_na_raiz_principal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const raiz = path.dirname(comum);",
+  "para": "const raiz = process.cwd();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6w_fora_de_repositorio_o_leitor_sai_com_erro",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.status !== 128) process.exit(1); }",
+  "para": "process.exit(1); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6x_qualquer_erro_do_git_vira_arquivo_ausente",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.status !== 128) process.exit(1); }",
+  "para": "}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

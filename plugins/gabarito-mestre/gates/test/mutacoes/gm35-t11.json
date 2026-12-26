@@ -1,0 +1,346 @@
+[
+  {
+    "nome": "T11a_changelog_da_a_132_como_fechada",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #132 (parcial): a 2.8.4 soma a reentrega por commit novo (REQ-TET-2), acima;",
+    "para": "- #132 (fechada): a 2.8.4 soma a reentrega por commit novo (REQ-TET-2), acima;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11b_versao_do_pacote_volta_a_2_8_3",
+    "arquivo": "plugins/gabarito-mestre/gates/package.json",
+    "de": "\"version\": \"2.8.4\"",
+    "para": "\"version\": \"2.8.3\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"version é 2.8.4\" test/package.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11c_prefixos_do_mod_sem_o_relogio",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/pouso.js",
+    "de": "PROMPT_RETOMADA, PROMPT_RECUPERACAO, PREFIXO_RELOGIO];",
+    "para": "PROMPT_RETOMADA, PROMPT_RECUPERACAO];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"fumaca-gm35-relogio-nao-e-dono\" test/fumaca-gm35.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11d_plugin_json_fica_na_2_8_3",
+    "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+    "de": "\"version\": \"2.8.4\"",
+    "para": "\"version\": \"2.8.3\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|versao-formato\" test/package.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11e_texto_test_sh_aceita_a_2_8_3",
+    "arquivo": "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "de": "[ \"$v1\" = \"2.8.4\" ]' \"versões divergem ou ≠ 2.8.4\"",
+    "para": "[ \"$v1\" = \"2.8.3\" ]' \"versões divergem ou ≠ 2.8.4\"",
+    "teste": "bash ../scripts/test/texto.test.sh",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11f_changelog_com_data_no_futuro",
+    "arquivo": "CHANGELOG.md",
+    "de": "## [2.8.4] — 2026-12-26",
+    "para": "## [2.8.4] — 2099-12-26",
+    "teste": "bash ../scripts/test/texto.test.sh",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11g_adiado_perde_a_165",
+    "arquivo": "CHANGELOG.md",
+    "de": "a #165 (REQ-MIU-1, o reload repetido do plugin); a abertura do painel",
+    "para": "a abertura do painel",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-adiado-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11h_adiado_da_o_orcamento_como_entregue",
+    "arquivo": "CHANGELOG.md",
+    "de": "o REQ-SOM-2 (#87, o orçamento pelo tamanho da task); o REQ-TET-3",
+    "para": "o REQ-SOM-2 (#87, o orçamento pelo tamanho da task, entregue); o REQ-TET-3",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-adiado-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11i_adiado_perde_a_regra_do_loop",
+    "arquivo": "CHANGELOG.md",
+    "de": "; e a regra única do Stop e do painel para não pedir o `/loop` antes da 1ª task (REQ-REL-1, o MINOR do review final da GM-34).",
+    "para": ".",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-adiado-loop\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11j_limite_do_loop_diz_que_o_relogio_assume",
+    "arquivo": "CHANGELOG.md",
+    "de": "e o Stop e o painel pedem o `/loop`, como na 2.8.3. A regra única",
+    "para": "e o Stop e o painel não pedem o `/loop`, como na 2.8.3. A regra única",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-adiado-loop\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11k_piloto_1a_leitura_com_outro_numero",
+    "arquivo": "CHANGELOG.md",
+    "de": "foi de 2,21 s para 1,22 s (sem datas guardadas)",
+    "para": "foi de 2,21 s para 0,22 s (sem datas guardadas)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel:\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11l_orcamento_das_datas_com_outro_numero",
+    "arquivo": "CHANGELOG.md",
+    "de": "As datas têm orçamento de 2,5 s por leitura",
+    "para": "As datas têm orçamento de 3 s por leitura",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel:\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11m_painel_diz_que_a_abertura_do_painel_entrou",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #105 (parcial): entra a consulta única das datas dos planos (REQ-PNL-1), acima; a abertura do painel quando a 1ª leitura falha fica para a 2.8.5, e a issue segue aberta.",
+    "para": "- #105 (parcial): entra a consulta única das datas dos planos (REQ-PNL-1), acima; a abertura do painel quando a 1ª leitura falha entra também, e a issue segue aberta.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-adiado-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11n_painel_real_com_outro_total_de_tasks",
+    "arquivo": "CHANGELOG.md",
+    "de": "tasks na conta de 536 para 459",
+    "para": "tasks na conta de 536 para 450",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11o_lote_com_outro_teto",
+    "arquivo": "CHANGELOG.md",
+    "de": "de 2 a 20 entregas distintas de uma PR de lote",
+    "para": "de 2 a 30 entregas distintas de uma PR de lote",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11p_painel_real_perde_o_comando_do_dono",
+    "arquivo": "CHANGELOG.md",
+    "de": "O agente não digita esse comando, e nenhum argumento do CLI do loop grava o evento.",
+    "para": "O agente digita esse comando.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11q_fora_da_entrega_perde_a_102",
+    "arquivo": "CHANGELOG.md",
+    "de": "- Fora desta entrega: o diário viajar com a branch (#102); o encerramento automático por PR de lote (a #97 segue valendo).",
+    "para": "- Fora desta entrega: o encerramento automático por PR de lote (a #97 segue valendo).",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11r_recusa_da_guarda_com_outra_frase",
+    "arquivo": "CHANGELOG.md",
+    "de": "entra por `loop.mjs mutacoes <task> --de <arquivo>`, da sua worktree\"; outro arquivo",
+    "para": "entra por `loop.mjs mutacoes <task>`, da sua worktree\"; outro arquivo",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-issues-novas\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11s_adiado_da_o_codigo_da_153_como_entregue",
+    "arquivo": "CHANGELOG.md",
+    "de": "o que a #153 pede no código (a suíte marcada como cedo rodar no `concluir` e o delta ao revisor)",
+    "para": "o que a #153 pede no código (a suíte marcada como cedo rodar no `concluir` e o delta ao revisor, entregue)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-issues-novas\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11t_limite_do_prefixo_com_outro_texto",
+    "arquivo": "CHANGELOG.md",
+    "de": "- Prompt do dono que começa exatamente por `gabarito (relógio):` não conta como dele",
+    "para": "- Prompt do dono que começa exatamente por `gabarito (relogio):` não conta como dele",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11u_limite_da_prova_com_outro_teto_de_arquivos",
+    "arquivo": "CHANGELOG.md",
+    "de": "a PR com 100 arquivos ou mais pode ser recusada por segurança",
+    "para": "a PR com 200 arquivos ou mais pode ser recusada por segurança",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11v_limite_do_git_promete_a_versao_antiga",
+    "arquivo": "CHANGELOG.md",
+    "de": "e o git anterior ao 2.31 é suspeita não medida: o painel não promete as versões antigas.",
+    "para": "e o git anterior ao 2.31 também funciona.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11w_limite_da_base_reescrita_some",
+    "arquivo": "CHANGELOG.md",
+    "de": "O repositório que reescreve a base depois do release tem o acerto sem diário e o lote recusados, porque o commit do merge sai da base (`pr_fora_da_base`, ou `pr_nao_conferido` se esse commit já não existe no git local). ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11x_limite_do_ps_da_regente_com_outro_custo",
+    "arquivo": "CHANGELOG.md",
+    "de": "gasta até 3 s por vaga (2 leituras de até 1,5 s)",
+    "para": "gasta até 1,5 s por vaga (2 leituras de até 1,5 s)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11y_limite_do_ci_sem_a_tag",
+    "arquivo": "CHANGELOG.md",
+    "de": "- A `volta-2-8-3` precisa da tag `gabarito-mestre--v2.8.3` no clone: o job `gates` do CI faz checkout sem tags",
+    "para": "- A `volta-2-8-3` roda no CI: o job `gates` do CI faz checkout sem tags",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limite-do-ci\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11z_backlog_tira_a_linha_do_stop_e_do_loop",
+    "arquivo": "docs/backlog.md",
+    "de": "| MINOR GM-34 (T5 x T8 x T4): com o mod e nenhuma task iniciada o relógio cala",
+    "para": "| MINOR GM-34 (T5 x T8 x T4, entregue): com o mod e nenhuma task iniciada o relógio cala",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11za_backlog_perde_a_linha_do_cartao",
+    "arquivo": "docs/backlog.md",
+    "de": "| MINOR GM-35 (T4 e a GM-31): os outros motivos de recusa do cartão da vaga",
+    "para": "| MINOR GM-35 (T4): os outros motivos de recusa do cartão da vaga",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zb_readme_da_a_2_8_5_como_entregue",
+    "arquivo": "README.md",
+    "de": "Ficam para a 2.8.5 o freio de custo pelo tamanho,",
+    "para": "Entraram na 2.8.4 o freio de custo pelo tamanho,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-readme|changelog-adiado-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zc_secao_2_8_3_reescrita",
+    "arquivo": "CHANGELOG.md",
+    "de": "Trabalho sem beco (GM-34): a limpeza em 50 % da janela de 1M",
+    "para": "Trabalho sem beco (GM-34): a limpeza em 60 % da janela de 1M",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zd_reload_volta_a_frase_antiga",
+    "arquivo": "CHANGELOG.md",
+    "de": "O código novo do mod entra no reload que troca a versão carregada do plugin instalado (medido no spike da #165, que segue para a 2.8.5, em cópia reduzida do mod, não no plugin inteiro) ou numa sessão nova: a recarga do relógio e o aviso novo do pouso valem a partir daí.",
+    "para": "O código do mod só muda numa sessão nova (medido na GM-32): a recarga do relógio e o aviso novo do pouso valem nas sessões abertas depois da atualização.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11ze_readme_promete_a_suite_sem_queda",
+    "arquivo": "README.md",
+    "de": "Os testes do gate que caíam por máquina, relógio de parede ou `ps` lento foram corrigidos, e os que ainda podem cair estão nos limites do CHANGELOG.",
+    "para": "O gate só reprova por defeito do que testa.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zf_painel_diz_que_a_entrega_nao_esta_parada",
+    "arquivo": "CHANGELOG.md",
+    "de": "é a entrega sem nenhum evento de task neste clone: o diário pode estar em outro clone, estar ilegível, ou nenhuma task ter começado.",
+    "para": "é a entrega cujo diário não está neste clone, e não uma entrega parada.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zg_limites_sem_o_lerguarda_custo",
+    "arquivo": "CHANGELOG.md",
+    "de": "`lerguarda-custo` (`lib.test.mjs`), com o maior de 20 medidas abaixo de 500 ms; ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zh_parcial_sem_pedir_o_diario",
+    "arquivo": "CHANGELOG.md",
+    "de": "`parcial` só vale com 1 e pede o diário",
+    "para": "`parcial` só vale com 1",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zi_limite_da_base_so_com_um_erro",
+    "arquivo": "CHANGELOG.md",
+    "de": "(`pr_fora_da_base`, ou `pr_nao_conferido` se esse commit já não existe no git local)",
+    "para": "(`pr_fora_da_base`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zj_limite_do_hook_sem_o_onboarding",
+    "arquivo": "CHANGELOG.md",
+    "de": " Com o onboarding feito e o `ps` travado, o hook leva ainda 33 a 37 s (a 2.8.3, 32 a 34 s), porque o `ps` de `capacidade.mjs` não tem limite; o número é o do backlog, não remedido.",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zk_orcamento_das_datas_sem_a_excecao",
+    "arquivo": "CHANGELOG.md",
+    "de": "; o plano que o histórico nunca teve não confere o orçamento (medido: 600 desses em 2 HEADs levaram 4,29 s, e o mod mata o `estado` aos 5 s)",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zl_volta_sem_a_condicao_do_card",
+    "arquivo": "CHANGELOG.md",
+    "de": "a dar 0 % para a entrega sem evento de task aqui (com o card adiante da 1ª coluna)",
+    "para": "a dar 0 % para a entrega sem diário aqui",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zm_readme_sem_a_condicao_do_card",
+    "arquivo": "README.md",
+    "de": " para a entrega sem evento de task neste clone e com o card adiante da 1ª coluna,",
+    "para": " para a entrega sem diário neste clone,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-readme\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zn_painel_nunca_diz_nao_feito",
+    "arquivo": "CHANGELOG.md",
+    "de": "o painel diz \"sem medição aqui\" onde antes dizia \"não feito\", nos casos abaixo.",
+    "para": "o painel diz \"não medido\", nunca \"não feito\".",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zo_pbis_so_o_dono_os_muda",
+    "arquivo": "CHANGELOG.md",
+    "de": "porque o acerto desta versão só grava com o `/gabarito-mestre:encerrar` do dono",
+    "para": "porque só o dono os muda, com `/gabarito-mestre:encerrar`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zp_backlog_sem_a_linha_do_aviso_do_mod",
+    "arquivo": "docs/backlog.md",
+    "de": "| MINOR GM-35 (T11 r1, #165): o aviso do mod",
+    "para": "| MINOR GM-35 (T11 r1, 165): o aviso do mod",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zq_backlog_sem_a_linha_do_lerguarda_custo",
+    "arquivo": "docs/backlog.md",
+    "de": "| MINOR GM-35 (T11 r1, REQ-GAT-5): `lerguarda-custo`",
+    "para": "| MINOR GM-35 (T11 r1, REQ-GAT-5): `lerguarda`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

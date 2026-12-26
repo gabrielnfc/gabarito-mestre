@@ -254,3 +254,74 @@ describe('motivo e aviso de compatibilidade (REQ-PUB-3)', () => {
     assert.equal(JSON.stringify(a.evento).includes('autonomia (2.3.1)'), false);
   });
 });
+
+// GM-35 T15 (REQ-GRD-5; #154): a recusa do subagent à lista de mutações diz o comando. Só o motivo muda: o veredito, a faixa e o evento são os de hoje.
+describe('recusa-mutacoes-diz-o-comando (decidir)', () => {
+  const LISTA = '/repo/.harness/entregas/GM-9/mutacoes-T1.json';
+  const BASE = ': só o orquestrador pode pedir; subagent não opera aqui';
+  const DICA = '. A lista é do implementador da task e entra por `loop.mjs mutacoes <task> --de <arquivo>`, da sua worktree';
+  const escreve = (file_path: string): Caso => ({ tool: 'Write', input: { file_path, content: '[]' } });
+
+  test('subagent em mutacoes*.json de .harness/entregas: deny, o texto de hoje no começo e a dica no fim, nos 3 níveis', () => {
+    for (const nivel of NIVEIS) {
+      for (const alvo of [
+        LISTA,
+        '/repo/.harness/entregas/mutacoes.json',
+        '/repo/.harness/entregas/GM-9/sub/MUTACOES-T2.JSON',
+        '/repo/.Harness/Entregas/GM-9/mutacoes-T3.json', // APFS não distingue a caixa, e a guarda também não
+        '/repo/.harness//entregas//GM-9/mutacoes-T1.json', // barra dobrada
+        '/repo/.harness/worktrees/T1/.harness/entregas/GM-9/mutacoes-T1.json', // a pasta da entrega dentro de uma worktree
+      ]) {
+        const d = rodar(escreve(alvo), nivel, true);
+        assert.equal(d.permissionDecision, 'deny', `${alvo} ${nivel}`);
+        assert.equal(d.faixa, 'deny');
+        assert.equal(d.evento?.tipo, 'guarda.deny');
+        assert.equal(d.motivo, `integridade em ${alvo}${BASE}${DICA}`, `${alvo} ${nivel}`);
+      }
+    }
+    // a edição e o redirecionamento chegam ao mesmo texto
+    assert.equal(rodar({ tool: 'Edit', input: { file_path: LISTA, old_string: 'a', new_string: 'b' } }, 'nenhuma', true).motivo, `integridade em ${LISTA}${BASE}${DICA}`);
+    assert.equal(rodar(bash(`echo '[]' > ${LISTA}`), 'nenhuma', true).motivo, `integridade em ${LISTA}${BASE}${DICA}`);
+  });
+
+  test('a dica só sai para o que é lista: outro arquivo de .harness, outra pasta, nome ou extensão diferentes ficam como hoje', () => {
+    for (const alvo of [
+      '/repo/.harness/entregas/GM-9/plano.json',
+      '/repo/.harness/entregas/GM-9/events.dono.jsonl',
+      '/repo/.harness/entregas/GM-9/minhas-mutacoes.json',
+      '/repo/.harness/entregas/GM-9/mutacoes-T1.txt',
+      '/repo/.harness/entregas/GM-9/mutacoes',
+      '/repo/.harness/mutacoes-T1.json',
+      '/repo/.harness/entregas-velhas/GM-9/mutacoes-T1.json',
+      '/repo/.harness/worktrees/T1/mutacoes-T1.json',
+      '/repo/.harness/worktrees/T1/entregas/mutacoes-T1.json', // `entregas` que não é filha direta de `.harness`
+      '/repo/.harness/entregas/GM-9/mutacoes-T1.json.bak',
+      '/repo/harness.config.json',
+    ]) {
+      const d = rodar(escreve(alvo), 'nenhuma', true);
+      assert.equal(d.permissionDecision, 'deny', alvo);
+      assert.equal(d.motivo, `integridade em ${alvo}${BASE}`, alvo);
+    }
+  });
+
+  test('a dica é só do anel de integridade: o segredo no mesmo caminho nega como hoje, sem dica', () => {
+    const alvo = '/home/u/.aws/.harness/entregas/GM-9/mutacoes-T1.json';
+    const d = rodar(escreve(alvo), 'nenhuma', true);
+    assert.equal(d.permissionDecision, 'deny');
+    assert.equal(d.classificacao.anel, 'segredo');
+    assert.equal(d.motivo, `segredo em ${alvo}${BASE}`);
+  });
+
+  test('o orquestrador segue perguntando, sem a dica, e a dica não vira permissão', () => {
+    for (const nivel of NIVEIS) {
+      const d = rodar(escreve(LISTA), nivel);
+      assert.equal(d.permissionDecision, 'ask', nivel);
+      assert.equal(d.faixa, 'ask');
+      assert.equal(d.motivo?.includes('mutacoes <task>'), false);
+      assert.equal(d.motivo?.startsWith(`integridade em ${LISTA} exige confirmação humana`), true);
+    }
+    const sub = rodar(escreve(LISTA), 'publica', true);
+    assert.notEqual(sub.permissionDecision, 'allow');
+    assert.equal(sub.systemMessage, null);
+  });
+});

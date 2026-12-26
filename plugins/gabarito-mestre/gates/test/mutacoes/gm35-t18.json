@@ -1,0 +1,274 @@
+[
+ {
+  "nome": "T18a_acerto_sem_conferir_os_arquivos_da_pr",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (semAEntrega.length > 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-a-entrega-na-pr: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18b_lote_grava_as_validas_quando_1_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (falhas.length > 0) return recusa(falhas);",
+  "para": "if (falhas.length > 99) return recusa(falhas);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-tudo-ou-nada: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18c_aceita_commit_fora_da_base",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "  if (!dentro) {",
+  "para": "  if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18d_aceita_pasta_sem_plano",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (!parcial && lerPlanoDaProva(c.dirEntrega).estado !== 'ausente') return",
+  "para": "if (!parcial) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-sem-plano-segue-recusado test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18e_o_acerto_grava_task_integrada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "    gravadas.push(a.id);",
+  "para": "    gravar(a.dir, sessao, { ts, autor, sessao, agente: 'orquestrador', tipo: 'task.integrada', dados: { task: 'T1' } });\n    gravadas.push(a.id);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-sem-diario-grava test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18f_pasta_sem_gravacao_nao_e_conferida_antes",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (naoGravaveis.length > 0) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-tudo-ou-nada-falha-no-meio test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18g_sem_a_simulacao_do_encerramento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (semEfeito.length > 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-conferencia-por-entrega test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18h_aceita_pr_de_outra_base",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (j.baseRefName !== base) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18i_pr_aberta_com_data_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (j.state !== 'MERGED' || j.mergedAt === null)",
+  "para": "if (j.mergedAt === null)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18j_merged_sem_data_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (j.state !== 'MERGED' || j.mergedAt === null)",
+  "para": "if (j.state !== 'MERGED')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18k_lista_curta_do_gh_nao_vai_ao_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": " || arquivosDoGh.length < j.changedFiles) {",
+  "para": ") {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-limite-de-100 test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18l_limite_de_100_vira_mais_de_100",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (j.changedFiles >= GH_LISTA_MAX",
+  "para": "if (j.changedFiles > GH_LISTA_MAX",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-limite-de-100 test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18m_lote_todo_pulado_ainda_chama_o_gh",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (alvos.length === 0) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-repete-sem-dano test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18n_encerrada_por_outro_pr_tambem_e_pulada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (antes.primeira.pr === pr) puladas.push(id);",
+  "para": "if (true) puladas.push(id);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-repete-sem-dano test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18o_git_sem_o_que_resta_do_orcamento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "const t = fatia(opcoes.gitMs ?? LIMITES_DA_PROVA.git_ms);",
+  "para": "const t = opcoes.gitMs ?? LIMITES_DA_PROVA.git_ms;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prova-orcamento-total test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18p_orcamento_esgotado_segue_chamando_o_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "git_ms);\n      if (t <= 0) return esgotado();",
+  "para": "git_ms);\n      if (false) return esgotado();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prova-orcamento-total test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18q_lote_aceita_id_repetido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "new Set(ids).size !== ids.length ||",
+  "para": "false ||",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-forma test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18r_lote_de_21",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "ids.length > LOTE_MAX ||",
+  "para": "ids.length > 99 ||",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-forma test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18s_parcial_com_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": " || (lote && m[3] === PARCIAL)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-forma test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18t_id_do_lote_fora_da_forma",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "!ids.every((x) => ENTREGA_RE.test(x)) ||",
+  "para": "false ||",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-forma test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18u_base_so_em_origin",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "`refs/remotes/origin/${base}`, `refs/heads/${base}`]",
+  "para": "`refs/remotes/origin/${base}`]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18v_base_so_local",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "[`refs/remotes/origin/${base}`, `refs/heads",
+  "para": "[`refs/heads",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base-origin test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18w_rebase_sem_o_intervalo_dos_commits",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": ", ...(commits > 1 ? [`${oid}~${commits}`] : [])]",
+  "para": "]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-a-entrega-na-pr-100-ou-mais test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18x_git_diff_que_nao_bate_com_o_total_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (nomes.length === changedFiles) return",
+  "para": "if (nomes.length > 0) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-limite-de-100 test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18y_git_diff_nao_soma_a_lista_do_gh",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "for (const n of g.arquivos) arquivos.add(n);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-a-entrega-na-pr-100-ou-mais test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18z_entrega_inexistente_do_lote_nao_conferida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (!existsSync(dir) || !statSync(dir).isDirectory()) { falhas.push",
+  "para": "if (false) { falhas.push",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-tudo-ou-nada: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18za_sha_do_gh_sem_forma_vai_ao_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": " || !OID_RE.test(oid)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base: test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18zb_plano_ilegivel_com_diario_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (plano.estado === 'ilegivel') {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-conferencia-por-entrega test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18zc_pasta_vazia_sem_plano_vale_no_lote",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (lido.eventos.length === 0 && plano.estado === 'ausente') {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=lote-conferencia-por-entrega test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18zd_o_herdar_nao_aponta_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-herdar.mjs",
+  "de": "o dono digita /gabarito-mestre:encerrar <entrega> <PR>",
+  "para": "o dono resolve",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=herdar-aponta-o-comando test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18ze_skill_com_outro_limite_do_lote",
+  "arquivo": "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+  "de": "de 2 a 20 entregas distintas",
+  "para": "de 2 a 21 entregas distintas",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=skill-encerrar-diz-as-2-formas test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18zf_orcamento_total_acima_do_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "total_ms: 6000",
+  "para": "total_ms: 9000",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prova-dentro-do-prazo-do-hook test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18zg_gh_sem_timeout",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "{ cwd, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: PROVA_SAIDA_MAX });\n}\nfunction gitPadrao",
+  "para": "{ cwd, encoding: 'utf8', killSignal: 'SIGKILL', maxBuffer: PROVA_SAIDA_MAX });\n}\nfunction gitPadrao",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prova-gh-travado test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T18zh_git_sem_timeout",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "return spawnSync('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs,",
+  "para": "return spawnSync('git', args, { cwd, encoding: 'utf8',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prova-git-travado test/encerrar-acerto.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

@@ -1,0 +1,162 @@
+[
+  {
+    "nome": "T3a_suite_falsa_ignora_o_sinal",
+    "arquivo": "plugins/gabarito-mestre/gates/test/capacidade.test.mjs",
+    "de": "if (sinal) {\n  // acaba quando o teste cria o arquivo-sinal",
+    "para": "if (false) {\n  // acaba quando o teste cria o arquivo-sinal",
+    "teste": "node --experimental-strip-types --test --test-name-pattern load.medido test/capacidade.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3a2_sinal_na_2a_leitura_nao_na_3a",
+    "arquivo": "plugins/gabarito-mestre/gates/test/capacidade.test.mjs",
+    "de": "if (i === 3) writeFileSync(sinal, '');",
+    "para": "if (i === 2) writeFileSync(sinal, '');",
+    "teste": "node --experimental-strip-types --test --test-name-pattern load.medido test/capacidade.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b4_cli_sem_a_flag_de_excesso_quebra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+    "de": "const excessoInvalido = limiteExcessoBruto !== null && (limiteExcessoBruto.trim()",
+    "para": "const excessoInvalido = (limiteExcessoBruto.trim()",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'cli: --limite continua recusando' test/bench-guarda.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b_cli_volta_a_recusar_excesso_negativo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+    "de": "const excessoInvalido = limiteExcessoBruto !== null && (limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso));",
+    "para": "const excessoInvalido = limiteExcessoBruto !== null && !(limiteExcesso > 0);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern limite-excesso test/bench-guarda.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b2_excesso_vazio_vira_zero",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+    "de": "(limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso))",
+    "para": "(Number.isNaN(limiteExcesso))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern limite-excesso test/bench-guarda.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b3_excesso_nao_numero_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+    "de": "(limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso))",
+    "para": "(limiteExcessoBruto.trim() === '')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern limite-excesso test/bench-guarda.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3c_append_pega_o_lock_antes_da_forma",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "para": "    const forma = (pegarLock(join(dir, `events.${sessao}.jsonl.lock`), opts?.agora ?? Date.now), formaInvalida(ev.tipo, ev.dados));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern append-forma-nao test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3c2_append_do_dist_pega_o_lock_antes_da_forma",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/diario.js",
+    "de": "    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "para": "    const forma = (pegarLock(join(dir, `events.${sessao}.jsonl.lock`), opts?.agora ?? Date.now), formaInvalida(ev.tipo, ev.dados));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern append-forma-lock-alheio-pelo-dist test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3d_menor_de_usa_a_maior",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_tempo-helpers.mjs",
+    "de": "  let menor = Infinity;\n  for (let i = 0; i < n; i++) {\n    const t0 = agora();\n    fn();\n    menor = Math.min(menor, agora() - t0);",
+    "para": "  let menor = -Infinity;\n  for (let i = 0; i < n; i++) {\n    const t0 = agora();\n    fn();\n    menor = Math.max(menor, agora() - t0);",
+    "teste": "node --experimental-strip-types --test test/tempo-helpers.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3d2_menor_de_aceita_n_zero",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_tempo-helpers.mjs",
+    "de": "if (!Number.isInteger(n) || n < 1) throw",
+    "para": "if (!Number.isInteger(n)) throw",
+    "teste": "node --experimental-strip-types --test test/tempo-helpers.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3d3_menor_de_aceita_n_fracionario",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_tempo-helpers.mjs",
+    "de": "if (!Number.isInteger(n) || n < 1) throw",
+    "para": "if (n < 1) throw",
+    "teste": "node --experimental-strip-types --test test/tempo-helpers.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3e_lock_que_nao_e_arquivo_regular_espera_como_os_outros",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "if (!st.isFile()) throw new Error('lock do diário não é arquivo regular');",
+    "para": "if (!st.isFile()) { dormir(LOCK_ESPERA_MS); continue; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'lock-symlink-pendente|lock-diretorio' test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3f_decisao_da_guarda_sai_depois_do_append",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "  const saida = saidaDe({ ...r, systemMessage: null }, mensagens);\n  if (saida !== null) emitir(saida);",
+    "para": "  const saida = saidaDe({ ...r, systemMessage: null }, mensagens);\n  if (gravar) { try { gravar(); } catch { /* mutação */ } }\n  if (saida !== null) emitir(saida);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern saida-antes-do-append test/guarda-adaptador-diario.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3g_lock_velho_nunca_e_quebrado",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "if (Math.abs(agora() - st.mtimeMs) > LOCK_MAX_IDADE_MS) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'diario-lock-orfao|lock-mtime-futuro' test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3h_lock_do_futuro_nao_e_quebrado",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "if (Math.abs(agora() - st.mtimeMs) > LOCK_MAX_IDADE_MS) {",
+    "para": "if (agora() - st.mtimeMs > LOCK_MAX_IDADE_MS) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern lock-mtime-futuro test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b5_excesso_zero_volta_a_ser_recusado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+    "de": "(limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso))",
+    "para": "(limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso) || limiteExcesso === 0)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern limite-excesso test/bench-guarda.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3i_lock_velho_so_quebra_depois_de_1500ms",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "if (Math.abs(agora() - st.mtimeMs) > LOCK_MAX_IDADE_MS) {",
+    "para": "if (Math.abs(agora() - st.mtimeMs) > LOCK_MAX_IDADE_MS && Date.now() > prazo - 1500) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'diario-lock-orfao|lock-mtime-futuro' test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3j_lock_que_nao_e_arquivo_regular_espera_1500ms_e_falha_igual",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "if (!st.isFile()) throw new Error('lock do diário não é arquivo regular');",
+    "para": "if (!st.isFile()) { dormir(1500); throw new Error('lock do diário não é arquivo regular'); }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'lock-symlink-pendente|lock-diretorio' test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k_forma_invalida_dorme_antes_de_decidir",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "para": "    dormir(1000);\n    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern append-forma-nao-toma-o-lock test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k2_forma_invalida_do_dist_dorme_antes_de_decidir",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/diario.js",
+    "de": "    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "para": "    dormir(1000);\n    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern append-forma-lock-alheio-pelo-dist test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

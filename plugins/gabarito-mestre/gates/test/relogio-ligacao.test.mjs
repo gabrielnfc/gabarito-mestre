@@ -6,11 +6,12 @@
  *   relogio-ativo-nao-pede-o-loop       o argv real do mod grava o sinal; o Stop e o painel reais não pedem o /loop; com fala false ou parado, voltam a pedir
  *   relogio-atravessa-as-camadas        a saída do script real, com task iniciada pelo CLI real, vira 1 turno no mod; o turno que falha volta ao script e muda o prazo da ficha seguinte
  *   relogio-parada-no-fim-do-turno      o fim de turno real do mod regrava `loop.parar` depois de `guarda.deny`: 60 voltas abrem 1 turno
- * Mutações: gates/test/mutacoes/gm34-t6.json.
+ *   recarga-stop-pede-o-loop            (GM-35 T6) o mod recarregado devolve o `armado` do relógio na 1ª volta que cala (argv real do leitor e do gravador): o Stop e o painel reais voltam a pedir o /loop; o `armado` de um /loop não é tocado
+ * Mutações: gates/test/mutacoes/gm34-t6.json e gm35-t6.json.
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -105,11 +106,11 @@ async function modDeTeste(amb, sessao, { recusa = false, percent = 10 } = {}) {
     return passo(0)(ev);
   };
   const rodar = async (argv, init = {}) => {
-    // o que o painel e as pontes de leitura do contexto fariam não é desta prova (e custa um `node` cada): só correm o relógio, a ponte do diário, o gravador do sinal e as leituras de origem e base
+    // o que o painel e as pontes de leitura do contexto fariam não é desta prova (e custa um `node` cada): só correm o relógio, a ponte do diário, o gravador e o leitor do sinal e as leituras de origem e base
     const marca = typeof argv[2] === 'string' ? /^\/\*gabarito:(\w+)\*\//.exec(argv[2])?.[1] : undefined;
     const ponte = argv.includes('--input-type=module');
     const relogio = String(argv[1]).endsWith('/gates/scripts/relogio.mjs');
-    if (!relogio && !ponte && !['loop', 'origem', 'lerbase'].includes(marca)) throw new Error('fora desta prova');
+    if (!relogio && !ponte && !['loop', 'lersinal', 'origem', 'lerbase'].includes(marca)) throw new Error('fora desta prova');
     if (relogio) e.voltas.push({ stdin: JSON.parse(init.stdin ?? 'null'), em: e.now });
     const [bin, ...resto] = argv;
     const r = spawnSync(bin === 'node' ? process.execPath : bin, relogio ? ['--import', pathToFileURL(ferr('hora-falsa.mjs')).href, ...resto] : resto, {
@@ -262,6 +263,147 @@ for (const [nome, resposta] of CALA) {
     });
   }
 }
+
+// ───────────────────────────────────────────────────────────────────────────────── recarga-stop-pede-o-loop (GM-35 T6)
+
+/** A mesma sessão numa instância NOVA do mod (a recarga) cujo relógio, o script real, o motor não deixa falar: a volta de `relogio.mjs` sai com rc 1. */
+async function modRecarregado(amb, s) {
+  const m = await modDeTeste(amb, s);
+  const rodar = m.$.process.run;
+  m.$.process.run = (argv, init) => (String(argv[1]).endsWith('/gates/scripts/relogio.mjs') ? SAIDA(1, '') : rodar(argv, init));
+  return m;
+}
+const arquivoDoSinal = (amb, s) => join(amb.dir, '.harness', 'contexto', `loop-dinamico.${s.id}.json`);
+
+test('recarga-stop-pede-o-loop: o relógio armou, o mod recarregou e a 1ª volta cala ⇒ o sinal volta na mesma volta, pelo argv real do mod, e o Stop e o painel reais voltam a pedir o /loop', async () => {
+  const amb = pronta();
+  como(R);
+  const antes = await modDeTeste(amb, R);
+  antes.garantir();
+  await antes.avancar(0);
+  assert.equal(sinalDe(amb, R)?.estado, 'armado');
+  assert.equal(sinalDe(amb, R)?.origem, 'relogio', 'o armado do relógio leva a origem');
+  assert.doesNotMatch(await stopReal(amb, R), PEDE, 'com o relógio falando o Stop real não pede o /loop');
+  assert.ok(!motivosDoPainel(amb, R).includes(MOTIVO_LIGAR_LOOP));
+
+  const depois = await modRecarregado(amb, R); // a recarga: as variáveis do módulo recomeçam, o arquivo fica
+  depois.garantir();
+  await depois.avancar(0);
+  assert.equal(sinalDe(amb, R)?.estado, 'nao_conferivel', 'a devolução saiu na 1ª volta, sem Stop do mod');
+  assert.equal(sinalDe(amb, R)?.origem, undefined);
+  assert.match(await stopReal(amb, R), PEDE, 'o 1º Stop real depois da recarga volta a pedir o /loop');
+  assert.ok(motivosDoPainel(amb, R).includes(MOTIVO_LIGAR_LOOP), 'o painel real também');
+  await depois.avancar(5 * MIN);
+  assert.equal(sinalDe(amb, R)?.estado, 'nao_conferivel');
+});
+
+test('recarga-stop-pede-o-loop (o /loop do dono): o armado de um /loop com intervalo, que o Stop do mod gravou sem origem, não é devolvido pela recarga: arquivo igual em bytes, e o Stop e o painel reais seguem sem pedir o /loop', async () => {
+  const amb = pronta();
+  como(R);
+  const antes = await modRecarregado(amb, R); // o relógio não fala: quem arma é o /loop do dono
+  antes.garantir();
+  await antes.avancar(0);
+  await antes.stopDoMod(R.id, [{ id: 'c1', schedule: '*/5 * * * *', recurring: true, prompt: '/loop 5m x' }]);
+  const gravado = readFileSync(arquivoDoSinal(amb, R), 'utf8');
+  const sinal = JSON.parse(gravado);
+  assert.equal(sinal.estado, 'armado');
+  assert.equal(sinal.intervalo, 1);
+  assert.equal(sinal.origem, undefined, 'o /loop não leva origem');
+  assert.doesNotMatch(await stopReal(amb, R), PEDE, 'o Stop real lê o /loop como armado');
+  assert.ok(!motivosDoPainel(amb, R).includes(MOTIVO_LIGAR_LOOP), 'o painel real também');
+
+  const depois = await modRecarregado(amb, R);
+  depois.garantir();
+  await depois.avancar(0);
+  await depois.avancar(5 * MIN);
+  assert.equal(readFileSync(arquivoDoSinal(amb, R), 'utf8'), gravado, 'a recarga não mexeu no arquivo do /loop');
+  assert.doesNotMatch(await stopReal(amb, R), PEDE);
+  assert.ok(!motivosDoPainel(amb, R).includes(MOTIVO_LIGAR_LOOP));
+});
+
+test('recarga-stop-pede-o-loop (leitor real): sem arquivo, com arquivo ilegível ou de outra sessão no conteúdo, a recarga não grava nada', async () => {
+  const OUTRA = `${JSON.stringify({ estado: 'armado', intervalo: 1, dinamico: 0, sessao: 'sX', em: new Date().toISOString(), origem: 'relogio' })}\n`;
+  for (const [nome, texto] of [['sem arquivo', null], ['ilegível', '{nao json'], ['de outra sessão', OUTRA]]) {
+    const amb = pronta();
+    como(R);
+    if (texto !== null) { mkdirSync(join(amb.dir, '.harness', 'contexto'), { recursive: true }); writeFileSync(arquivoDoSinal(amb, R), texto); }
+    const m = await modRecarregado(amb, R);
+    m.garantir();
+    await m.avancar(0);
+    await m.avancar(2 * MIN);
+    if (texto === null) assert.equal(existsSync(arquivoDoSinal(amb, R)), false, nome);
+    else assert.equal(readFileSync(arquivoDoSinal(amb, R), 'utf8'), texto, nome);
+  }
+});
+
+test('recarga-stop-pede-o-loop (saída do leitor real): arquivo ausente ⇒ rc 0 e texto null; arquivo lido ⇒ o texto, byte a byte; leitura que falha por outro motivo (o caminho é uma pasta) ⇒ rc 1; sessão fora do padrão ⇒ nenhum pedido', async () => {
+  const { lerSinalGravado } = await import(MOD_URL);
+  const amb = pronta();
+  const ler = (sessao) => { const q = lerSinalGravado({ sessao }); return spawnSync(process.execPath, q.argv.slice(1), { cwd: amb.dir, input: q.stdin, encoding: 'utf8', timeout: 30_000 }); };
+  const ausente = ler(R.id);
+  assert.equal(ausente.status, 0, ausente.stderr);
+  assert.deepEqual(JSON.parse(ausente.stdout), { ok: true, texto: null });
+  mkdirSync(join(amb.dir, '.harness', 'contexto'), { recursive: true });
+  writeFileSync(arquivoDoSinal(amb, R), '{"x":1}\n');
+  const lido = ler(R.id);
+  assert.equal(lido.status, 0, lido.stderr);
+  assert.deepEqual(JSON.parse(lido.stdout), { ok: true, texto: '{"x":1}\n' });
+  mkdirSync(arquivoDoSinal(amb, X));
+  const pasta = ler(X.id);
+  assert.notEqual(pasta.status, 0, 'EISDIR não é arquivo ausente');
+  assert.equal(lerSinalGravado({ sessao: '../x' }), null);
+  assert.equal(lerSinalGravado({ sessao: undefined }), null);
+});
+
+/** Uma worktree git de verdade do repo `amb` (a sessão do dono pode abrir ali): o sinal da sessão mora no checkout PRINCIPAL. */
+function worktreeDe(amb) {
+  const dir = join(novoTmp('relogio-lig-wt-'), 'wt');
+  const r = spawnSync('git', ['worktree', 'add', '-q', '-b', `wt-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, dir], { cwd: amb.dir, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+  return dir;
+}
+const rodarReal = (q, cwd) => spawnSync(process.execPath, q.argv.slice(1), { cwd, input: q.stdin, encoding: 'utf8', timeout: 30_000 });
+
+test('recarga-stop-pede-o-loop (caminho do sinal): o gravador e o leitor reais, a partir da raiz, de uma subpasta e de uma worktree git, escrevem e leem o MESMO arquivo, o da raiz principal; nada é criado no cwd', async () => {
+  const { lerSinalGravado, gravarSinalLoop } = await import(MOD_URL);
+  const amb = pronta();
+  const sub = join(amb.dir, 'src');
+  const wt = worktreeDe(amb);
+  const wtSub = join(wt, 'src');
+  mkdirSync(wtSub, { recursive: true });
+  for (const [nome, cwd] of [['raiz', amb.dir], ['subpasta', sub], ['worktree', wt], ['subpasta da worktree', wtSub]]) {
+    const sessao = `s-${nome.replace(/[^a-z]/g, '')}`;
+    const principal = join(amb.dir, '.harness', 'contexto', `loop-dinamico.${sessao}.json`);
+    // leitor primeiro: sem arquivo na raiz principal, ausente
+    const vazio = rodarReal(lerSinalGravado({ sessao }), cwd);
+    assert.equal(vazio.status, 0, `${nome}: ${vazio.stderr}`);
+    assert.deepEqual(JSON.parse(vazio.stdout), { ok: true, texto: null }, nome);
+    // gravador: o arquivo nasce na raiz principal
+    const g = gravarSinalLoop({ pluginRoot: PLUGIN, estado: 'armado', intervalo: 1, dinamico: 0, sessao, emMs: Date.parse('2026-12-26T10:00:00Z'), origem: 'relogio' });
+    const gr = rodarReal(g, cwd);
+    assert.equal(gr.status, 0, `${nome}: ${gr.stderr}`);
+    assert.equal(existsSync(principal), true, `${nome}: o sinal é gravado na raiz principal`);
+    assert.equal(JSON.parse(readFileSync(principal, 'utf8')).sessao, sessao, nome);
+    if (cwd !== amb.dir) assert.equal(existsSync(join(cwd, '.harness', 'contexto')), false, `${nome}: nada de .harness/contexto no cwd`);
+    // leitor de novo: lê o arquivo da raiz principal, byte a byte
+    const lido = rodarReal(lerSinalGravado({ sessao }), cwd);
+    assert.equal(lido.status, 0, `${nome}: ${lido.stderr}`);
+    assert.deepEqual(JSON.parse(lido.stdout), { ok: true, texto: readFileSync(principal, 'utf8') }, `${nome}: o leitor lê o arquivo da raiz principal`);
+  }
+});
+
+test('recarga-stop-pede-o-loop (sem repositório): pasta sem git ⇒ o leitor real sai rc 0 com texto null, como arquivo ausente; o gravador real não grava', async () => {
+  const { lerSinalGravado, gravarSinalLoop } = await import(MOD_URL);
+  const fora = novoTmp('relogio-lig-semgit-');
+  const lido = rodarReal(lerSinalGravado({ sessao: R.id }), fora);
+  assert.equal(lido.status, 0, lido.stderr);
+  assert.deepEqual(JSON.parse(lido.stdout), { ok: true, texto: null });
+  const gr = rodarReal(gravarSinalLoop({ pluginRoot: PLUGIN, estado: 'armado', intervalo: 1, dinamico: 0, sessao: R.id, emMs: Date.now(), origem: 'relogio' }), fora);
+  const semGit = spawnSync(process.execPath, lerSinalGravado({ sessao: R.id }).argv.slice(1), { cwd: fora, input: lerSinalGravado({ sessao: R.id }).stdin, encoding: 'utf8', timeout: 30_000, env: { ...process.env, PATH: '' } });
+  assert.notEqual(semGit.status, 0, 'o git que nem inicia não é pasta fora de repositório: é erro, rc 1');
+  assert.notEqual(gr.status, 0, 'sem repositório o gravador não grava');
+  assert.equal(existsSync(join(fora, '.harness')), false);
+});
 
 // ───────────────────────────────────────────────────────────────────────────────── relogio-atravessa-as-camadas
 

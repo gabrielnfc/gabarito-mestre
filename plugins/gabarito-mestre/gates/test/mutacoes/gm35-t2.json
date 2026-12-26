@@ -1,0 +1,58 @@
+[
+  {
+    "nome": "T2a_prazo_curto_volta_a_valer_para_o_git",
+    "arquivo": "plugins/gabarito-mestre/gates/test/painel-medir.test.mjs",
+    "de": "timeout: cmd === 'gh' ? timeoutMs : PRAZO_DO_GIT_MS,",
+    "para": "timeout: timeoutMs,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"gh-ausente-x-timeout\" test/painel-medir.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2b_a_copia_da_linha_espera_2_s",
+    "arquivo": "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "de": "[ ! -e \"${alvo}\" ] && cat \"${join(pronta, 'events.SC.jsonl')}\" > \"${tmp}\"",
+    "para": "[ ! -e \"${alvo}\" ] && sleep 2 && cat \"${join(pronta, 'events.SC.jsonl')}\" > \"${tmp}\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"releitura-na-trava-parar\" test/loop-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2c_a_injecao_nao_grava",
+    "arquivo": "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "de": "&& mv \"${tmp}\" \"${alvo}\"; then",
+    "para": "&& : ; then",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"injecao-sem-node\" test/loop-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2d_o_git_lento_deixa_de_ser_usado",
+    "arquivo": "plugins/gabarito-mestre/gates/test/painel-medir.test.mjs",
+    "de": "cmd === 'git' && atalho ? atalho : cmd, args",
+    "para": "cmd, args",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"gh-ausente-x-timeout-git-lento\" test/painel-medir.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2e_o_prazo_do_git_cai_para_300_ms",
+    "arquivo": "plugins/gabarito-mestre/gates/test/painel-medir.test.mjs",
+    "de": "const PRAZO_DO_GIT_MS = 5000;",
+    "para": "const PRAZO_DO_GIT_MS = 300;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"gh-ausente-x-timeout-git-lento\" test/painel-medir.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2f_a_injecao_regrava_o_diario_de_SC",
+    "arquivo": "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "de": "[ -e \"${arma}\" ] && [ ! -e \"${alvo}\" ] && cat",
+    "para": "[ -e \"${arma}\" ] && cat",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"injecao-sem-node\" test/loop-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2g_a_injecao_grava_sem_estar_armada",
+    "arquivo": "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "de": "if [ -e \"${arma}\" ] && [ ! -e \"${alvo}\"",
+    "para": "if [ ! -e \"${alvo}\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"injecao-sem-node\" test/loop-dono.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
