@@ -178,7 +178,7 @@
   {
     "nome": "T11w_limite_da_base_reescrita_some",
     "arquivo": "CHANGELOG.md",
-    "de": "O repositório que reescreve a base depois do release tem o acerto sem diário e o lote recusados, porque o commit do merge sai da base (`pr_fora_da_base`). ",
+    "de": "O repositório que reescreve a base depois do release tem o acerto sem diário e o lote recusados, porque o commit do merge sai da base (`pr_fora_da_base`, ou `pr_nao_conferido` se esse commit já não existe no git local). ",
     "para": "",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -229,6 +229,118 @@
     "de": "Trabalho sem beco (GM-34): a limpeza em 50 % da janela de 1M",
     "para": "Trabalho sem beco (GM-34): a limpeza em 60 % da janela de 1M",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zd_reload_volta_a_frase_antiga",
+    "arquivo": "CHANGELOG.md",
+    "de": "O código novo do mod entra no reload que troca a versão carregada do plugin instalado (medido no spike da #165, que segue para a 2.8.5, em cópia reduzida do mod, não no plugin inteiro) ou numa sessão nova: a recarga do relógio e o aviso novo do pouso valem a partir daí.",
+    "para": "O código do mod só muda numa sessão nova (medido na GM-32): a recarga do relógio e o aviso novo do pouso valem nas sessões abertas depois da atualização.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11ze_readme_promete_a_suite_sem_queda",
+    "arquivo": "README.md",
+    "de": "Os testes do gate que caíam por máquina, relógio de parede ou `ps` lento foram corrigidos, e os que ainda podem cair estão nos limites do CHANGELOG.",
+    "para": "O gate só reprova por defeito do que testa.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zf_painel_diz_que_a_entrega_nao_esta_parada",
+    "arquivo": "CHANGELOG.md",
+    "de": "é a entrega sem nenhum evento de task neste clone: o diário pode estar em outro clone, estar ilegível, ou nenhuma task ter começado.",
+    "para": "é a entrega cujo diário não está neste clone, e não uma entrega parada.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zg_limites_sem_o_lerguarda_custo",
+    "arquivo": "CHANGELOG.md",
+    "de": "`lerguarda-custo` (`lib.test.mjs`), com o maior de 20 medidas abaixo de 500 ms; ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zh_parcial_sem_pedir_o_diario",
+    "arquivo": "CHANGELOG.md",
+    "de": "`parcial` só vale com 1 e pede o diário",
+    "para": "`parcial` só vale com 1",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zi_limite_da_base_so_com_um_erro",
+    "arquivo": "CHANGELOG.md",
+    "de": "(`pr_fora_da_base`, ou `pr_nao_conferido` se esse commit já não existe no git local)",
+    "para": "(`pr_fora_da_base`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zj_limite_do_hook_sem_o_onboarding",
+    "arquivo": "CHANGELOG.md",
+    "de": " Com o onboarding feito e o `ps` travado, o hook leva ainda 33 a 37 s (a 2.8.3, 32 a 34 s), porque o `ps` de `capacidade.mjs` não tem limite; o número é o do backlog, não remedido.",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zk_orcamento_das_datas_sem_a_excecao",
+    "arquivo": "CHANGELOG.md",
+    "de": "; o plano que o histórico nunca teve não confere o orçamento (medido: 600 desses em 2 HEADs levaram 4,29 s, e o mod mata o `estado` aos 5 s)",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zl_volta_sem_a_condicao_do_card",
+    "arquivo": "CHANGELOG.md",
+    "de": "a dar 0 % para a entrega sem evento de task aqui (com o card adiante da 1ª coluna)",
+    "para": "a dar 0 % para a entrega sem diário aqui",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zm_readme_sem_a_condicao_do_card",
+    "arquivo": "README.md",
+    "de": " para a entrega sem evento de task neste clone e com o card adiante da 1ª coluna,",
+    "para": " para a entrega sem diário neste clone,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-readme\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zn_painel_nunca_diz_nao_feito",
+    "arquivo": "CHANGELOG.md",
+    "de": "o painel diz \"sem medição aqui\" onde antes dizia \"não feito\", nos casos abaixo.",
+    "para": "o painel diz \"não medido\", nunca \"não feito\".",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zo_pbis_so_o_dono_os_muda",
+    "arquivo": "CHANGELOG.md",
+    "de": "porque o acerto desta versão só grava com o `/gabarito-mestre:encerrar` do dono",
+    "para": "porque só o dono os muda, com `/gabarito-mestre:encerrar`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zp_backlog_sem_a_linha_do_aviso_do_mod",
+    "arquivo": "docs/backlog.md",
+    "de": "| MINOR GM-35 (T11 r1, #165): o aviso do mod",
+    "para": "| MINOR GM-35 (T11 r1, 165): o aviso do mod",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11zq_backlog_sem_a_linha_do_lerguarda_custo",
+    "arquivo": "docs/backlog.md",
+    "de": "| MINOR GM-35 (T11 r1, REQ-GAT-5): `lerguarda-custo`",
+    "para": "| MINOR GM-35 (T11 r1, REQ-GAT-5): `lerguarda`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

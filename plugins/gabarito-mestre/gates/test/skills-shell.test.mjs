@@ -1718,6 +1718,7 @@ test('skill-frases-do-corte-seguem-escritas: a regra do lote, o "não reabra o q
 
 import { createHash as hashDoTexto } from 'node:crypto';
 import { PREFIXO_RELOGIO } from '../dist/pouso.js';
+import { projetarProjeto } from '../dist/projeto.js';
 
 /** O corpo da seção [2.8.3] do CHANGELOG, como estava na tag gabarito-mestre--v2.8.3: a 2.8.4 não o reescreve. */
 const SHA256_DA_SECAO_2_8_3 = '25cbaf0863e4e925b605fbc8828dc3bf8a75cbe27c9b7fd4c1ef3b62dfe0744c';
@@ -1734,7 +1735,9 @@ const muda284 = (marca) => linhaCom(trechoDoChangelog(sec284(), 'Muda'), marca, 
 /** As 4 issues da 2.8.5 e os testes das tasks que foram para lá (T8, T9, T10, T13 e T14): nenhum texto da 2.8.4 os cita como prova. */
 const ISSUES_DA_2_8_5 = [87, 135, 165];
 const TESTES_DA_2_8_5 = ['assume-despachar', 'assume-ja-pedida', 'total-conta-a-vida', 'total-no-proxima', 'orcamento-solta-a-87', 'orcamento-pega-a-pbi-47', 'reload-nunca-para-tras', 'reload-1-vez-com-modulo-novo', 'painel-abre-na-falha', 'painel-fechado-fica-fechado'];
-const PRIVADO = /\/Users\/|\/home\/|gabs-dev|\bPBI-\d+|\bHorizon\b/;
+/** Caminho da máquina, usuário, número de PBI e nome de projeto: os dois nomes entram por pedaços, para este arquivo público não os escrever. */
+const NOMES_PRIVADOS = [['gabs', 'dev'].join('-'), ['Hori', 'zon'].join('')];
+const PRIVADO = new RegExp(`/Users/|/home/|${NOMES_PRIVADOS[0]}|\\bPBI-\\d+|\\b${NOMES_PRIVADOS[1]}\\b`);
 
 test('texto-da-2-8-4-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.4] existe com o nome exato; nenhuma issue fecha; a #132 é parcial e segue aberta; as fumaças novas estão citadas; a seção [2.8.3] não muda; as correções de teste não mudam o plugin e a frequência das quedas não foi medida', () => {
   const sec = sec284();
@@ -1764,8 +1767,26 @@ test('texto-da-2-8-4-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.4] ex
   // a seção [2.8.3] não muda
   assert.equal(hashDoTexto('sha256').update(secaoDoChangelog('2.8.3', '2.8.2')).digest('hex'), SHA256_DA_SECAO_2_8_3, 'a seção [2.8.3] do CHANGELOG foi reescrita');
   // as correções de teste não mudam o plugin de quem usa, e a frequência das quedas não foi medida
-  const gates = muda284(/\*\*Suíte de gates sem queda por máquina\*\*/);
-  assert.match(gates, /As correções de teste não mudam o plugin de quem usa, e a frequência das quedas depois delas não foi medida\./);
+  const gates = muda284(/\*\*Suíte de gates: as quedas por máquina conhecidas\*\*/);
+  assert.match(gates, /As correções de teste não mudam o plugin de quem usa, e a frequência das quedas depois delas não foi medida; as quedas que restam estão em "Limites declarados"\./);
+  // o código novo do mod: entra no reload que troca a versão (spike da #165, em cópia reduzida do mod) ou numa sessão nova; a frase de antes e o documento da GM-32, que não mediu isso, não voltam
+  const paraQuem = trechoDoChangelog(sec, 'Para quem já usa');
+  assert.match(paraQuem, /O código novo do mod entra no reload que troca a versão carregada do plugin instalado \(medido no spike da #165, que segue para a 2\.8\.5, em cópia reduzida do mod, não no plugin inteiro\) ou numa sessão nova: a recarga do relógio e o aviso novo do pouso valem a partir daí\./);
+  assert.doesNotMatch(paraQuem, /só muda numa sessão nova|medido na GM-32|gm32-spike-reload/, 'a frase de antes voltou: o reload troca o código do mod com o plugin instalado e a versão nova');
+  // nenhuma frase promete suíte sem queda: nem a de antes, nem a do README e da abertura
+  const readmeDaVersao = fonte('..', '..', 'README.md').split('\n').filter((x) => x.includes('(2.8.4)')).join('\n');
+  for (const [onde, texto] of [['Muda', trechoDoChangelog(sec, 'Muda')], ['abertura', sec.split('\n### ')[0]], ['README', readmeDaVersao]]) {
+    assert.doesNotMatch(texto, /sem queda por máquina|só reprova por defeito/, `${onde}: promete a suíte sem queda`);
+  }
+  assert.match(sec.split('\n### ')[0], /as quedas por máquina conhecidas da suíte de gates, corrigidas \(as que restam estão em "Limites declarados"\)/);
+  assert.match(readmeDaVersao, /os que ainda podem cair estão nos limites do CHANGELOG/);
+  // os tetos trocados são os dos 3 arquivos que a T3 mexeu, e as quedas que restam são as do backlog: cada nome existe onde o texto diz
+  assert.ok(gates.includes('os tetos de relógio de até 1,5 s de `diario.test.ts`, `robustez-guarda.test.ts` e `guarda-adaptador-diario.test.mjs`'));
+  const restam = linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /^- Quedas por máquina que a suíte de gates ainda pode ter/, 'Limites declarados');
+  for (const [nome, arq, achado] of [['lerguarda-custo', 'lib.test.mjs', /t\[19\] < 500/], ['abrir-teto-linha-de-quem-morreu', 'vaga.test.mjs', /abrir-teto-linha-de-quem-morreu/], ['releitura-na-trava-liberar', 'loop-dono.test.mjs', /releitura-na-trava-liberar/], ['o prazo de 300 ms', 'painel-medir.test.mjs', /300/], ['de 2 s ou mais de `diario.test.ts`', 'diario.test.ts', /o\.ms >= 2500 && o\.ms < 4500/], ['`guarda-adaptador-diario.test.mjs`', 'guarda-adaptador-diario.test.mjs', /fim < 4800/]]) {
+    assert.ok(restam.includes(nome), `o limite cita ${nome}`);
+    assert.match(fonte('gates', 'test', arq), achado, `${arq} não tem mais o que o limite diz: ${nome}`);
+  }
   assert.match(gates, /Dessas correções, o único arquivo de produto que muda é `gates\/scripts\/bench-guarda\.mjs`: `--limite-excesso` aceita número negativo/);
   assert.match(fonte('gates', 'scripts', 'bench-guarda.mjs'), /limiteExcessoBruto\.trim\(\) === '' \|\| Number\.isNaN\(limiteExcesso\)/, 'o código aceita o limite negativo');
   assert.match(fonte('..', '..', '.github', 'workflows', 'ci.yml'), /bench-guarda\.mjs --n 20 --limite-excesso 240\b/, 'o ci.yml usa 240');
@@ -1866,7 +1887,8 @@ test('changelog-painel-real: a [2.8.4] traz o REQ-PNL-3 (#164, #168, #169), com 
   const sec = sec284();
   const real = muda284(/\*\*Painel real\*\*/);
   assert.match(real, /\(REQ-PNL-3, #164, #168 e #169\)/);
-  assert.match(real, /o painel diz "não medido", nunca "não feito"/);
+  assert.match(real, /o painel diz "sem medição aqui" onde antes dizia "não feito", nos casos abaixo\./);
+  assert.doesNotMatch(real, /nunca "não feito"/, 'a frase absoluta voltou: a entrega com o card na 1ª coluna segue em 0 %');
   assert.match(real, /"sem medição aqui \(N tasks\)"/);
   assert.match(real, /entrega com card na 1ª coluna e sem evento segue em 0 %/);
   assert.match(real, /título acima de 40 colunas é lido pelo painel, com aviso; gravar ou executar o plano assim segue recusado \(#164\)/);
@@ -1874,7 +1896,7 @@ test('changelog-painel-real: a [2.8.4] traz o REQ-PNL-3 (#164, #168, #169), com 
   assert.match(real, /a CI sem registro no diário diz "CI não acompanhada por este painel", com 100 colunas ou mais, e só o `\?` abaixo disso \(#169\)/);
   assert.match(fonte('gates', 'src', 'plano.ts'), /const TITULO_MAX_COLUNAS = 40;/, 'o código: 40 colunas');
   // o antes e o depois do piloto, como o orquestrador mediu
-  for (const n of ['tasks na conta de 536 para 459', 'as 77 sem medição, que contavam como não feitas, saem ditas à parte', 'integradas de 336 para 339 (3 integradas por versão antiga do diário)', 'restantes de 167 para 87', 'percentual, com herdadas e estimadas, de 69 % para 81 %', 'PBIs feitos seguem 88 de 142, porque só o dono os muda, com `/gabarito-mestre:encerrar`']) assert.ok(real.includes(n), `o texto traz a medida "${n}"`);
+  for (const n of ['tasks na conta de 536 para 459', 'as 77 sem medição, que contavam como não feitas, saem ditas à parte', 'integradas de 336 para 339 (3 integradas por versão antiga do diário)', 'restantes de 167 para 87', 'percentual, com herdadas e estimadas, de 69 % para 81 %', 'PBIs feitos seguem 88 de 142, porque o acerto desta versão só grava com o `/gabarito-mestre:encerrar` do dono']) assert.ok(real.includes(n), `o texto traz a medida "${n}"`);
   assert.equal(536 - 77, 459, 'a conta do piloto fecha: 536 tasks menos as 77 sem medição');
   assert.equal(167 - 77 - 3, 87, 'a conta do piloto fecha: 167 restantes menos as 77 e as 3 integradas');
   // o comando do dono é o do código, e as duas formas novas valem contra ele
@@ -1884,7 +1906,9 @@ test('changelog-painel-real: a [2.8.4] traz o REQ-PNL-3 (#164, #168, #169), com 
   assert.ok(enc.includes(`\`${uso}\``), `o texto traz o uso do código: ${uso}`);
   const loteMax = Number(/const LOTE_MAX = (\d+);/.exec(dono)[1]);
   assert.ok(enc.includes(`de 2 a ${loteMax} entregas distintas`), 'o texto diz o teto do lote');
-  assert.match(enc, /O evento é o mesmo de hoje, `entrega\.encerrada` via dono, sem campo nem tipo novo: o acerto cria o diário, e as tasks saem como estimadas, nunca medidas\./);
+  assert.match(enc, /\(sem espaço na lista; `parcial` só vale com 1 e pede o diário\)/);
+  assert.match(dono, /if \(!parcial && lerPlanoDaProva\(c\.dirEntrega\)\.estado !== 'ausente'\) return await encerrarComProva/, 'o código: o acerto sem diário não vale com `parcial`');
+  assert.match(enc, /O evento é o mesmo de hoje, `entrega\.encerrada` via dono, sem campo nem tipo novo: o acerto cria o diário, e as tasks saem como estimadas, e não como medidas\./);
   assert.match(enc, /\(senão `pr_sem_a_entrega`\)/);
   assert.match(enc, /o `gh` diz MERGED na base da entrega; o commit do merge existe no git local e é ancestral da base; e a PR mudou o `plano\.json` da entrega ou ao menos 1 arquivo do plano dela/);
   assert.match(enc, /O `onboarding\.mjs herdar` segue recusando task do `plano\.json` e passa a dizer o comando do dono\./);
@@ -1896,8 +1920,23 @@ test('changelog-painel-real: a [2.8.4] traz o REQ-PNL-3 (#164, #168, #169), com 
   // a Volta diz o que volta, e a Para quem já usa diz quem digita
   const volta = trechoDoChangelog(sec, 'Volta');
   assert.match(volta, /o `encerrar` volta a recusar a pasta sem diário e a lista de entregas/);
+  assert.match(volta, /a dar 0 % para a entrega sem evento de task aqui \(com o card adiante da 1ª coluna\)/);
+  assert.doesNotMatch(volta, /0 % para a entrega sem diário/, 'a frase sem a condição do card voltou');
   const usa = trechoDoChangelog(sec, 'Para quem já usa');
   assert.match(usa, /O agente não digita esse comando, e nenhum argumento do CLI do loop grava o evento\./);
+  // o painel diz o que a regra do código diz: a falta de evento de task neste clone, e não "o diário está em outro clone"
+  assert.match(usa, /é a entrega sem nenhum evento de task neste clone: o diário pode estar em outro clone, estar ilegível, ou nenhuma task ter começado\./);
+  assert.doesNotMatch(usa, /e não uma entrega parada/, 'a frase falsa voltou: a entrega parada antes da 1ª task também sai sem medição');
+  assert.match(fonte('gates', 'src', 'projeto.ts'), /&& !eventos\.some\(\(ev\) => TIPOS_DE_TASK\.includes\(ev\.tipo\) \|\| ev\.tipo === 'task\.herdada'\)/, 'o código olha só a falta de evento de task');
+  // o caso local: diário deste clone, com evento que não é de task, nenhuma task iniciada e o card adiante da 1ª coluna ⇒ sem medição aqui
+  const cardLocal = { arquivo: 'PBI-1.md', texto: '---\nid: PBI-1\nstatus: Revisão e teste\natualizadoEm: 2026-12-20\n---\n# PBI-1 titulo\n', planoMd: null };
+  const planoLocal = { ok: true, bruto: { entrega: 'PBI-1', spec: 'docs/spec.md', tasks: [{ id: 'T1', titulo: 'Task 1', deps: [], arquivos: ['src/a.ts'] }] } };
+  const evLocal = { seq: 1, ts: '2026-12-26T10:00:00.000Z', autor: 'a@b', sessao: 's1', agente: 'orquestrador', tipo: 'ci.resultado', dados: { verde: true }, hash_anterior: null };
+  const opcPainel = { agoraMs: Date.parse('2026-12-26T15:00:00.000Z'), fuso: 'America/Sao_Paulo' };
+  const local = projetarProjeto([{ caminho: '/repo', cards: [cardLocal], entregas: [{ id: 'PBI-1', plano: planoLocal, eventos: [evLocal] }], branch: 'main' }], opcPainel);
+  assert.equal(local.linhas.find((x) => x.id === 'PBI-1').texto, 'sem medição aqui (1 task)', 'diário local com evento que não é de task');
+  const primeira = projetarProjeto([{ caminho: '/repo', cards: [{ ...cardLocal, texto: cardLocal.texto.replace('Revisão e teste', 'Preparado') }], entregas: [{ id: 'PBI-1', plano: planoLocal, eventos: [evLocal] }], branch: 'main' }], opcPainel);
+  assert.equal(primeira.linhas.find((x) => x.id === 'PBI-1').texto, '0 % (0 de 1)', 'o card na 1ª coluna segue em 0 %');
   assert.match(usa, /rode `git fetch` antes, para o commit do merge estar no clone/);
   for (const t of ['sem-medicao-card-adiante', 'integrada-antiga-conta', 'gravacao-segue-recusando']) assert.ok(real.includes(`\`${t}\``) && testeNoPlugin(t, 'painel-real.test.ts'), t);
   for (const t of ['acerto-sem-diario-grava', 'lote-tudo-ou-nada', 'volta-le-o-acerto']) assert.ok(enc.includes(`\`${t}\``) && testeNoPlugin(t, 'encerrar-acerto.test.mjs'), t);
@@ -1917,6 +1956,8 @@ test('texto-da-2-8-4-limites: os limites declarados valem contra o código: o pr
   assert.ok(p.includes('orçamento de 2,5 s das datas') && p.includes('"tempo esgotado sem guardar nenhuma data nova"'));
   assert.match(fonte('gates', 'scripts', 'painel.mjs'), /datas dos planos: tempo esgotado sem guardar nenhuma data nova/);
   assert.match(p, /Clone raso que vira completo pode manter a data antiga até o HEAD mudar\./);
+  assert.ok(p.includes('o plano que o histórico nunca teve não confere o orçamento (medido: 600 desses em 2 HEADs levaram 4,29 s, e o mod mata o `estado` aos 5 s)'), 'o orçamento de 2,5 s tem a exceção do backlog');
+  assert.ok(backlogDaRaiz().includes('600 planos nunca commitados em 2 HEADs a volta levou 4,29 s'), 'o número do limite é o da linha do backlog');
   assert.match(p, /A leitura do log usa `--diff-merges=first-parent`; foi medida só com o git 2\.54\.0 \(Apple Git-157\), e o git anterior ao 2\.31 é suspeita não medida: o painel não promete as versões antigas\./);
   assert.ok(fonte('gates', 'scripts', 'painel.mjs').includes("'--diff-merges=first-parent'"), 'o código usa a opção que o texto cita');
   assert.match(p, /Com a previsão medida, a estimada e as tasks sem medição, a linha da previsão pode perder a hora estimada para caber o aviso\./);
@@ -1929,7 +1970,8 @@ test('texto-da-2-8-4-limites: os limites declarados valem contra o código: o pr
   const e = l(/^- Encerrar com prova:/);
   assert.ok(e.includes(`a PR com ${gh} arquivos ou mais pode ser recusada por segurança (\`pr_nao_conferido\`), porque o \`gh\` lista só ${gh}`), 'o texto diz o teto de arquivos do gh');
   assert.ok(e.includes(`(${Number(prova[2]) / 1000} s por chamada, ${Number(prova[3]) / 1000} s no total)`), 'o texto diz os prazos do git e o total');
-  assert.match(e, /O repositório que reescreve a base depois do release tem o acerto sem diário e o lote recusados, porque o commit do merge sai da base \(`pr_fora_da_base`\)\./);
+  assert.match(e, /O repositório que reescreve a base depois do release tem o acerto sem diário e o lote recusados, porque o commit do merge sai da base \(`pr_fora_da_base`, ou `pr_nao_conferido` se esse commit já não existe no git local\)\./);
+  assert.match(dono, /erro: 'pr_nao_conferido'/, 'o código tem a recusa que o texto cita');
   assert.match(e, /A prova pede só 1 arquivo do plano na PR: arquivo comum a várias entregas prova todas, então confira os ids antes de digitar o lote\./);
   assert.match(dono, /\[\.\.\.a\.plano\]\.some\(\(f\) => prova\.arquivos\.has\(f\)\)/, 'o código pede só 1 arquivo do plano');
   assert.match(dono, /erro: 'pr_fora_da_base'/);
@@ -1938,6 +1980,8 @@ test('texto-da-2-8-4-limites: os limites declarados valem contra o código: o pr
   const r = l(/^- A regente com várias vagas/);
   assert.ok(r.includes(`gasta até ${(2 * Number(ps)) / 1000} s por vaga (2 leituras de até ${String(Number(ps) / 1000).replace('.', ',')} s)`), 'o texto diz o custo por vaga do código');
   assert.ok(r.includes('o hook de início, que tem 30 s, pode estourar com muitas vagas. A 2.8.3 gastava até 1,5 s por vaga.'));
+  assert.ok(r.includes('Com o onboarding feito e o `ps` travado, o hook leva ainda 33 a 37 s (a 2.8.3, 32 a 34 s), porque o `ps` de `capacidade.mjs` não tem limite; o número é o do backlog, não remedido.'));
+  assert.ok(!/timeout/.test(/execFileSync\('ps', \['-axo', 'pid,ppid,%cpu,rss'\], \{[^}]*\}/.exec(fonte('gates', 'scripts', 'capacidade.mjs'))?.[0] ?? 'timeout'), 'o `ps` de capacidade.mjs ganhou limite: tire o caso do CHANGELOG e do backlog');
   const hooks = JSON.parse(fonte('hooks', 'hooks.json')).hooks;
   const tempo = (evento, cmd) => hooks[evento].flatMap((x) => x.hooks).find((h) => h.command.includes(cmd)).timeout;
   assert.equal(tempo('SessionStart', 'session-card.sh'), 30, 'o hook de início tem 30 s');
@@ -1978,7 +2022,15 @@ test('texto-da-2-8-4-backlog: saem as linhas entregues (o gate, o `armadoGravado
   for (const re of novas) assert.equal(linhas.filter((x) => re.test(x)).length, 1, `a linha nova não está 1 vez no backlog: ${re}`);
   assert.ok(linhas.filter((x) => /^\| (MINOR )?(Spec )?GM-35 /.test(x) || /^\| GM-35 /.test(x)).length >= 40, 'as linhas do GM-35');
   for (const x of linhas.filter((y) => /GM-35/.test(y.split(' | ')[0] ?? ''))) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
-  assert.doesNotMatch(linhas.filter((x) => /GM-35/.test(x)).join('\n'), /\/Users\/|\/home\/|gabs-dev|\bPBI-\d+/, 'as linhas do GM-35 citam caminho da máquina ou PBI');
+  assert.doesNotMatch(linhas.filter((x) => /GM-35/.test(x)).join('\n'), new RegExp(`/Users/|/home/|${NOMES_PRIVADOS[0]}|\\bPBI-\\d+`), 'as linhas do GM-35 citam caminho da máquina ou PBI');
+  // as 2 linhas da correção r1: o aviso do mod que a #165 desmente (com a linha do código) e o teto de relógio que ficou
+  const aviso165 = linhas.filter((x) => /^\| MINOR GM-35 \(T11 r1, #165\)/.test(x));
+  assert.equal(aviso165.length, 1, 'a linha do aviso do mod, 1 vez');
+  assert.ok(aviso165[0].includes('`mod/gabarito.mjs:1437`') && aviso165[0].includes('medido em cópia reduzida do mod, não no plugin inteiro'));
+  assert.match(fonte('mod', 'gabarito.mjs').split('\n')[1436], /O código do próprio mod só muda numa sessão nova/, 'o aviso segue na linha 1437 do mod: tire a linha do backlog quando ele mudar');
+  const custo = linhas.filter((x) => /^\| MINOR GM-35 \(T11 r1, REQ-GAT-5\): `lerguarda-custo`/.test(x));
+  assert.equal(custo.length, 1, 'a linha do lerguarda-custo, 1 vez');
+  assert.match(fonte('gates', 'test', 'lib.test.mjs').split('\n')[349], /assert\.ok\(t\[19\] < 500/, 'o teto de 500 ms segue na linha 350 de lib.test.mjs');
   // o do cartão: o código ainda diz "já tem dona" para esses motivos
   const cartao = fonte('gates', 'scripts', 'cartao-sessao.mjs');
   assert.match(cartao, /: `sessão recusada: a vaga \$\{apelido\} já tem dona; encerre`;/);
@@ -1990,6 +2042,8 @@ test('texto-da-2-8-4-readme: o README diz a 2.8.4 em 1 parágrafo, com os parcia
   const p = linhaCom(readme, /^\*\*Firme: suíte estável, vaga, relógio, painel e guarda \(2\.8\.4\)\.\*\*/, 'README');
   assert.match(p, /Ficam para a 2\.8\.5 o freio de custo pelo tamanho, o total de reprovações à vista, o reload repetido do plugin, a abertura do painel quando a 1ª leitura falha e a regra única do `\/loop` antes da 1ª task\./);
   assert.match(p, /Detalhe, os parciais \(#132, #105, #153, #154\), o adiado e os limites: `CHANGELOG\.md` \[2\.8\.4\]\.$/);
+  assert.match(p, /diz "sem medição aqui" onde dava 0 % para a entrega sem evento de task neste clone e com o card adiante da 1ª coluna,/);
+  assert.doesNotMatch(p, /para a entrega sem diário neste clone/, 'a frase sem a condição do card voltou');
   assert.doesNotMatch(p, PRIVADO);
   assert.ok(readme.indexOf(p) > readme.indexOf('(2.8.3).**'), 'o parágrafo da 2.8.4 vem depois do da 2.8.3');
 });
