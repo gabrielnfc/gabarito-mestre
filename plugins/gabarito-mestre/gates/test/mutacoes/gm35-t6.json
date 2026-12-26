@@ -230,5 +230,37 @@
   "para": "catch (e) { }",
   "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6u_o_leitor_le_do_cwd_e_nao_da_raiz_principal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "path.join(path.dirname(comum), '.harness', arquivo), 'utf8')",
+  "para": "path.join(process.cwd(), '.harness', arquivo), 'utf8')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6v_o_gravador_grava_no_cwd_e_nao_na_raiz_principal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const raiz = path.dirname(comum);",
+  "para": "const raiz = process.cwd();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6w_fora_de_repositorio_o_leitor_sai_com_erro",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.status !== 128) process.exit(1); }",
+  "para": "process.exit(1); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6x_qualquer_erro_do_git_vira_arquivo_ausente",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.status !== 128) process.exit(1); }",
+  "para": "}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=recarga-stop-pede-o-loop test/relogio-ligacao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

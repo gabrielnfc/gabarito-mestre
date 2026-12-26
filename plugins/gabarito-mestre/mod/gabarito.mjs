@@ -140,12 +140,13 @@ export function gravarSinalLoop({ pluginRoot, estado, intervalo, dinamico, sessa
 const SCRIPT_LER_SINAL = `/*gabarito:lersinal*/
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
 const { arquivo } = JSON.parse(fs.readFileSync(0, 'utf8'));
-const comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
+let comum = null;
+try { comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { if (e.status !== 128) process.exit(1); } // 128 = fora de repositório: ali o gravador não grava, então não há sinal a ler (arquivo ausente)
 let texto = null;
-try { texto = fs.readFileSync(path.join(path.dirname(comum), '.harness', arquivo), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') process.exit(1); }
+if (comum !== null) { try { texto = fs.readFileSync(path.join(path.dirname(comum), '.harness', arquivo), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') process.exit(1); } }
 process.stdout.write(JSON.stringify({ ok: true, texto }) + '\\n');`;
 
-/** `{argv, stdin}` para `$.process.run` (cwd = a raiz da sessão): lê o arquivo do sinal da sessão na raiz PRINCIPAL; arquivo ausente ⇒ `{ok: true, texto: null}`, outro erro de leitura ⇒ rc 1. Sessão sem chave ⇒ `null`. */
+/** `{argv, stdin}` para `$.process.run` (cwd = a raiz da sessão): lê o arquivo do sinal da sessão na raiz PRINCIPAL; arquivo ausente ou pasta fora de repositório git ⇒ `{ok: true, texto: null}`, outro erro de leitura ou do git ⇒ rc 1. Sessão sem chave ⇒ `null`. */
 export function lerSinalGravado({ sessao } = {}) {
   const arquivo = arquivoSinalLoop(sessao);
   return arquivo === null ? null : { argv: ['node', '-e', SCRIPT_LER_SINAL], stdin: JSON.stringify({ arquivo }) };
