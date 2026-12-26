@@ -16,6 +16,7 @@
  * puro) e `temPlanoJson`; o `texto` desenha o projeto acima da entrega. Falha do `git worktree list` ⇒ só a árvore atual + aviso (stderr).
  *
  * `estado` e `texto` SÓ LEEM (D8). Nada de `decidirAgora`, lock, âncora, `append` ou `.harness/` criado: o painel pode rodar a cada 30 s, durante um deploy, com a janela fechada.
+ * Única escrita: o cache das datas dos planos (`gabarito-painel-datas.json`, GM-35 T12), dentro do diretório do git, por troca de arquivo; sem ele o painel recalcula.
  * A decisão de entrega vem de `prepararLeitura` + `decisaoDe` (entrega.mjs), só com o loop em `concluir`.
  *
  * LEITURA ESTÁVEL DO DIÁRIO (D-M2). O diário são vários `events.<sessao>.jsonl` de processos diferentes; lidos em sequência, uma linha em gravação
@@ -535,8 +536,9 @@ function lerArvoreDoProjeto(caminho, fl1, idRe, legados = [], avisos = []) {
 
 /**
  * Põe `planoCommitMs` só nas entregas cujo `plano.json` DIFERE entre as árvores (ou está ilegível em alguma): com a mesma versão em todas, a escolha de
- * `escolherPlanoJson` dá o mesmo plano com ou sem data. Cada data custa 1 processo do git, e consultar todas eram entregas × worktrees por leitura
- * (102 de 111 chamadas, 2026-12-20), o que passava do prazo de 5 s do mod com a máquina ocupada. Tira o `planoTexto`, que não vai ao núcleo.
+ * `escolherPlanoJson` dá o mesmo plano com ou sem data. `commitMs(caminho, rel)` vem de `projetoDoRepo`: por padrão, as datas de todos os planos de um HEAD saem de UM
+ * processo do git e ficam guardadas por sha (`datasPorHead`); antes eram entregas × worktrees processos por leitura (102 de 111 chamadas, 2026-12-20; 709 e 28,4 s no
+ * piloto, 2026-12-26). Tira o `planoTexto`, que não vai ao núcleo.
  */
 function datarPlanosDivergentes(arvores, commitMs) {
   const porId = new Map();
@@ -588,7 +590,8 @@ function titulosDosEpics(arvores, fl2Bruto, avisos) {
 
 /**
  * Visão de projeto (REQ-ENT-2 emenda 4): lê TODAS as worktrees de `git worktree list` (a atual primeiro; falha do git ⇒ só a atual + aviso) e entrega a
- * `projetarProjeto` (núcleo puro, T31). Só LÊ. `deps.worktreeList(atual)` e `deps.commitMs(caminho, rel)` trocam o `git` (testes).
+ * `projetarProjeto` (núcleo puro, T31). Só LÊ (a única escrita é o cache de datas, dentro do diretório do git). Testes trocam: `deps.worktreeList(atual)` (a lista),
+ * `deps.commitMs(caminho, rel)` (a data por plano, sem cache), `deps.git(cwd, args)` (o git das datas), `deps.cachePath` (arquivo do cache; `null` = sem cache) e `deps.cacheMax` (teto em bytes).
  */
 export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }) {
   const fl1 = relativoSeguro(cfg?.fluxo?.mapeamento?.FL1);
