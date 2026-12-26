@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { AQUI, SCRIPT, ambiente, bytesDoDiario, g, novoTmp, planoDe, semEfeito } from './_loop-cli-helpers.mjs';
+import { gitDoPath } from './_git-do-path.mjs';
 import * as diario from '../dist/diario.js';
 import * as V from '../dist/vaga.js';
 import { donaDaTask } from '../dist/loop.js';
@@ -1009,7 +1010,7 @@ describe('assumir (T33)', () => {
   test('claude-ausente-do-path: com o PATH sem `claude` (spawn real, ENOENT) o assumir recusa claude_ausente, que não manda repetir; não vira agentes_sem_resposta nem conta_nao_consultavel (T42e)', async () => {
     const a = montar({ plano: UMA });
     const B = await semDonoComB(a);
-    const PATH = `${a.psdir}:/usr/bin:/bin`;
+    const PATH = `${a.psdir}:${gitDoPath(join(a.base, 'git-do-path'))}:/usr/bin:/bin`; // a pasta nova só tem o `git` (o de /usr/bin pode estar parado)
     assert.equal(PATH.split(':').some((d) => existsSync(join(d, 'claude'))), false, 'o PATH do caso não pode ter nenhum claude');
     const antes = bytesDoDiario(a.amb);
     const r = await a.cli(B, ['assumir', 'T1'], 'SB', { PATH });
