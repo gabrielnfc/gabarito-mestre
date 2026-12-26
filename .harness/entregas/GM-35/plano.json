@@ -457,6 +457,138 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t13.json"
     },
     {
+      "id": "T16",
+      "titulo": "Painel: não medido não é não feito",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/projeto.ts",
+        "plugins/gabarito-mestre/gates/dist/projeto.js",
+        "plugins/gabarito-mestre/gates/src/plano.ts",
+        "plugins/gabarito-mestre/gates/dist/plano.js",
+        "plugins/gabarito-mestre/gates/test/painel-real.test.ts",
+        "plugins/gabarito-mestre/gates/test/projeto.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t16.json"
+      ],
+      "reqs": [
+        "REQ-PNL-3"
+      ],
+      "descricao": "#164 (aceites 1, 2, 5, 6) e #168, só na LEITURA do projeto (projetarProjeto). Reprodução vermelha pronta: .claude-tmp/gm35/painel/repro-nucleo.test.mjs (hoje 4 de 8, 50 %). (1) Sem medição: plano.json válido, nenhum evento de task nem task.herdada no diário unido (diário ilegível conta como nenhum), entrega não feita e card em coluna do FL1 que não é a 1ª (o mesmo predicado da linha 443) ⇒ texto 'sem medição aqui (N tasks)', pct nulo, tasks com restantes 0 e semMedicao N; fora de tasks, restantes e % dos totais; totais.semMedicao e previsao.semMedicao só quando maior que 0 (como herdadas: a forma de antes não muda). Sem card, card na 1ª coluna ou fora do FL1 ⇒ 0 %, como hoje. Entrega com ao menos 1 evento de task segue medida (limite declarado: diário pela metade). (2) Título longo: validarPlano ganha opções {leitura:true}, que tolera SÓ titulo acima de 40 colunas e devolve avisos; só projeto.ts usa. Quem grava ou executa o plano (loop.mjs, plano-executavel) segue estrito, sem mudar chamada. A linha conta as tasks, com aviso do título, e sai de 'sem plano' e da estimativa. (3) #168: se estadoDe recusa a sequência e o ÚLTIMO evento da task é task.integrada, conta como integrada, com aviso que diz a causa e o comando do dono (/gabarito-mestre:encerrar <entrega> <PR>). Sequência inválida que não acaba em integrada segue como hoje. loop.ts e TRANSICOES não mudam: a gravação segue recusando. Medido no piloto, só leitura: 13 linhas e 88 tasks cairiam em (1); 3 tasks em (3), com 3 causas (task.integrada em no_teto, iniciada.correcao em corrigindo, concluida.reentrega em no_teto).",
+      "aceite": [
+        "sem-medicao-card-adiante: card em 'Revisão e teste', plano válido de 3 tasks e 0 evento de task ⇒ texto 'sem medição aqui (3 tasks)', pct nulo, restantes 0; totais.tasks e totais.restantes não as contam e totais.semMedicao é 3.",
+        "sem-medicao-nao-regride: card em 'Preparado' (1ª coluna, também pela config), sem card, ou status fora do FL1 ⇒ '0 % (0 de N)' e N em restantes, como hoje; totais sem a chave semMedicao.",
+        "sem-medicao-so-sem-evento: card em revisão com 1 de 3 integradas ⇒ '33 % (1 de 3)' e 2 restantes; com 1 task.herdada ou 1 task.iniciada e nada mais ⇒ medido, como hoje.",
+        "sem-medicao-diario-ilegivel: diário ilegível com card adiante ⇒ sem medição, com o aviso de diário ilegível de hoje; nunca 0 %.",
+        "titulo-longo-le: plano com 1 título de 41 colunas e as 2 tasks integradas ⇒ '100 % (2 de 2)', semPlano falso, foraDaConta sem ele, 1 aviso com a task e '41 colunas'; a estimativa de 'sem plano' não o conta.",
+        "titulo-longo-so-na-leitura: validarPlano sem opções recusa o mesmo plano com a mensagem de hoje; com leitura, outro defeito (tasks não lista, ciclo, caminho inválido, título vazio ou com controle) segue recusado.",
+        "integrada-antiga-conta: sequência que acaba em task.integrada e que estadoDe recusa (no_teto, correção repetida, reentrega no teto) ⇒ integrada, fora de restantes, com aviso que traz a causa e '/gabarito-mestre:encerrar'.",
+        "invalida-sem-integrada-fica: sequência inválida cujo último evento não é task.integrada ⇒ restante e aviso 'estado inválido', como hoje.",
+        "gravacao-segue-recusando: estadoDe com task.integrada em no_teto devolve inválido; TRANSICOES igual à da base (o diff não toca loop.ts).",
+        "previsao-sem-as-nao-medidas: a cena das 5 entregas da #164 ⇒ restantes 0, previsão medida sem tempo restante e previsao.semMedicao 3; com 2 tasks de fato restantes, só elas entram no tempo.",
+        "Só mudam asserção os testes cuja cena cai numa das 3 regras; o relatório lista cada um. As fixtures projeto e adotado não têm linha que caia (medido).",
+        "Mutações, em painel-real.test.ts: T16a sem medição vale na 1ª coluna; T16b as não medidas ficam em restantes; T16c a leitura tolera qualquer defeito do plano; T16d inválida sem integrada conta como feita; T16e o título longo segue fora da conta."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-real.test.ts test/projeto.test.ts test/plano.test.ts test/plano-executavel.test.mjs test/painel-projeto.test.ts test/painel-cli.test.mjs test/onboarding-herdar.test.mjs test/onboarding-painel.test.mjs test/card-desatualizado.test.mjs test/aceite-gm16.test.mjs test/harness-doctor-loop.test.mjs test/loop-cli-5.test.mjs && node scripts/build.mjs --check && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t16.json"
+    },
+    {
+      "id": "T17",
+      "titulo": "Painel: sem medição e conta única",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+        "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+        "plugins/gabarito-mestre/gates/test/painel-conta.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-projeto.test.ts",
+        "plugins/gabarito-mestre/gates/test/painel-blocos.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t17.json"
+      ],
+      "reqs": [
+        "REQ-PNL-3"
+      ],
+      "descricao": "O desenho do que a T16 calcula, mais a #169. Corre em paralelo com a T16: o contrato é totais.semMedicao e totais.previsao.semMedicao (inteiros, só existem quando maiores que 0), lidos com inteiroNaoNeg; ausentes ⇒ o render de hoje, byte a byte. Os testes usam totais montados à mão. (1) O bloco PROJETO diz 'N tasks sem medição' (1 ⇒ '1 task sem medição'), inteiro ou ausente, nunca cortado por caractere; com 80 colunas ou mais aparece sempre, na linha da previsão se não couber na 1ª. A previsão diz que elas ficaram de fora. (2) #169.1: na variante mais curta do cabeçalho (linha 449), a fração passa a somar herdadas e estimadas, a mesma conta do percentual; o percentual não muda com a largura. Reproduzido com os números do dono: em 80 colunas sai '70% das tasks (327 de 515)'. (3) #169.2: sem ci.resultado no diário, o motivo do '?' da CI passa de 'CI sem execução' para 'CI não acompanhada por este painel'; 'CI pendente', verde e vermelho não mudam. A linha de cada PBI vem pronta do núcleo (campo texto).",
+      "aceite": [
+        "projeto-diz-sem-medicao: totais com semMedicao 88 ⇒ em 80, 100 e 140 colunas o bloco PROJETO traz '88 tasks sem medição' inteiro; em 72 e 60, inteiro ou ausente; com 1, o singular.",
+        "projeto-sem-a-chave-igual: totais sem semMedicao ⇒ as linhas de hoje, iguais em todas as larguras de 40 a 160 (comparação com a saída da base).",
+        "previsao-diz-o-que-ficou-de-fora: previsao.semMedicao 88 ⇒ a linha da previsão diz que 88 tasks sem medição não entram nela; sem a chave, a linha de hoje.",
+        "pct-e-fracao-da-mesma-conta: 327 medidas, 29 herdadas, 4 estimadas e 515 tasks ⇒ de 44 a 160 colunas, o número antes de 'de 515' mais os '+N' da linha dá o percentual mostrado (70 %); em 80 colunas, '(360 de 515)'.",
+        "painel-projeto.test.ts: no caso de 72 colunas da herdada (linha 1208) a fração passa a '13 de 15'; nenhuma outra asserção do arquivo muda.",
+        "ci-nao-acompanhada: sem ci.resultado ⇒ 'CI ● ? (CI não acompanhada por este painel)' com 100 colunas ou mais e só o '?' abaixo; pendente segue 'CI pendente'.",
+        "painel-blocos.test.ts: só as 4 asserções que citam 'CI sem execução' (linhas 1339, 1340, 1505, 1508) mudam de texto.",
+        "Nenhum 'CI sem execução' sobra em src, scripts, mod, skills e reference: git grep no relatório.",
+        "Mutações, em painel-conta.test.ts: T17a a variante curta volta a mostrar só as medidas; T17b 'sem medição' cortado por caractere; T17c a chave ausente desenha '0 tasks sem medição'; T17d a CI volta a 'sem execução'."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-conta.test.ts test/painel-projeto.test.ts test/painel-blocos.test.ts test/painel-esquadrao.test.ts test/painel-executivo.test.ts test/painel-golden.test.ts test/painel-altura.test.ts test/painel-lng.test.ts test/painel-cli.test.mjs test/painel-costura.test.mjs test/aceite-gm16.test.mjs test/fumaca-loop.test.mjs && node scripts/build.mjs --check && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t17.json"
+    },
+    {
+      "id": "T18",
+      "titulo": "Encerrar: acerto sem diário e lote",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+        "plugins/gabarito-mestre/gates/scripts/onboarding-herdar.mjs",
+        "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/encerrar-acerto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/comando-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t18.json"
+      ],
+      "reqs": [
+        "REQ-PNL-3"
+      ],
+      "descricao": "#164, aceites 3 e 4: o caminho oficial de acerto é o comando que só o dono digita, /gabarito-mestre:encerrar. Hoje ele recusa pasta sem diário e só aceita 1 entrega; o herdar recusa task do plano.json. Reprodução vermelha: .claude-tmp/gm35/painel/repro-cli.test.mjs. (1) Acerto: entrega com plano.json legível e sem nenhum events.*.jsonl passa a ser aceita; o comando cria o diário com o MESMO evento de hoje (entrega.encerrada, via dono; nenhum campo nem tipo novo: a 2.8.3 tem de ler). Com a entrega feita, o painel já dá as tasks sem registro como estimadas, nunca medidas. (2) Lote: <entrega>[,<entrega>…] <PR> [<versão>], de 2 a 20 ids distintos; 'parcial' só com 1. Tudo ou nada na conferência; entrega já encerrada pelo mesmo PR é pulada e dita; por outro PR, recusa tudo. (3) Prova, exigida no acerto sem diário e no lote: o gh diz MERGED, na base da entrega (a regra do medir, lerBaseDaEntrega); o commit do merge é ancestral da base no git local (ausente ⇒ pr_nao_conferido, pedindo git fetch); e a PR mudou o plano.json da entrega ou ao menos 1 caminho dos arquivos do plano dela (lista do gh; com 100 ou mais, git diff do commit do merge). Senão pr_sem_a_entrega, nada gravado. O caminho de hoje (1 entrega, com diário) não muda. (4) A recusa do herdar para task do plano.json passa a dizer o comando do dono; a decisão não muda. A SKILL.md diz as 2 formas novas e mantém a linha do painel que texto.test.sh confere. Pasta sem diário e sem plano.json segue recusada com a mensagem de hoje.",
+      "aceite": [
+        "acerto-sem-diario-grava: plano de 3 tasks, 0 diário, PR mesclada que mudou 1 arquivo do plano ⇒ entrega.encerrada via dono gravada e relida; painel.mjs estado dá a linha como feita com 3 estimadas e integradas 0.",
+        "acerto-exige-a-entrega-na-pr: PR mesclada que não toca o plano.json nem arquivo do plano ⇒ pr_sem_a_entrega, nenhum arquivo criado em .harness.",
+        "acerto-exige-o-merge-na-base: PR aberta, fechada sem merge, de outra base, ou commit do merge ausente ou fora da base local ⇒ recusa com o motivo próprio de cada caso, nada gravado.",
+        "acerto-so-o-dono: stdin com agent_id, sessão de vaga sem posse ou chamada pelo loop.mjs ⇒ recusa, como hoje; nenhum argumento de CLI grava o evento.",
+        "lote-encerra-as-5: 5 entregas com 100 % e 1 PR de lote que as contém ⇒ 5 eventos, 1 por diário, com o mesmo PR; a resposta lista as 5.",
+        "lote-tudo-ou-nada: 1 das 5 sem prova, inexistente ou com diário corrompido ⇒ nenhuma gravada e a resposta diz qual e por quê.",
+        "lote-repete-sem-dano: rodar de novo o mesmo lote ⇒ as já encerradas por esse PR saem como puladas, sem evento novo; encerrada por outro PR ⇒ recusa.",
+        "lote-forma: id repetido, 21 ids, vírgula solta, espaço na lista ou 'parcial' com lista ⇒ id_invalido com o uso novo.",
+        "comando-dono.test.mjs: só muda a asserção que confere o texto do uso; pasta sem diário e sem plano (linha 451) segue recusada com a mesma mensagem; os casos de 1 entrega com diário passam sem mudar.",
+        "herdar-aponta-o-comando: a recusa de task do plano.json traz '/gabarito-mestre:encerrar'; onboarding-herdar.test.mjs passa sem mudar asserção.",
+        "volta-le-o-acerto: o diário criado pelo acerto passa em lerEstrito e na forma de entrega.encerrada da 2.8.3 (sem campo novo: comparação das chaves do evento com as de um encerrar de hoje).",
+        "Mutações, em encerrar-acerto.test.mjs: T18a acerto sem conferir os arquivos da PR; T18b lote grava as válidas quando 1 falha; T18c aceita commit fora da base; T18d aceita pasta sem plano; T18e o acerto grava task.integrada."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/encerrar-acerto.test.mjs test/comando-dono.test.mjs test/entrega-encerrada-cli.test.mjs test/encerramento.test.ts test/onboarding-herdar.test.mjs test/painel-medir.test.mjs test/card-desatualizado.test.mjs test/liberar-teto.test.mjs ../hooks/test/hooks-json.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t18.json"
+    },
+    {
+      "id": "T19",
+      "titulo": "Fumaça do painel real, ponta a ponta",
+      "deps": [
+        "T16",
+        "T17",
+        "T18"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/test/fumaca-painel-real.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fixtures/painel-real/diario-antigo.jsonl",
+        "plugins/gabarito-mestre/gates/dist/projeto.js",
+        "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+        "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t19.json"
+      ],
+      "reqs": [
+        "REQ-PNL-3"
+      ],
+      "descricao": "A costura das T16, T17 e T18 pelos scripts reais, num repositório descartável, sem LLM e com gh falso. Parte de .claude-tmp/gm35/painel/repro-cli.test.mjs, que hoje cai em 5 de 8. Cena pequena: as 5 entregas da #164 (A sem diário, B com título de 41 colunas, C controle, D com integração no teto, E sem plano), mais F em 'Preparado' sem evento e 2 worktrees de outras branches. Cena grande: 150 entregas com plano e diário e 12 worktrees, gerada em memória, para medir o tempo de painel.mjs estado. O diário antigo é fixture gravada como a 2.8.2 gravava (as 3 sequências que a leitura de hoje recusa), lida sem edição. Não muda arquivo de produto: se a costura cair, o defeito volta para a task dona.",
+      "aceite": [
+        "fumaca-cena-da-164: painel.mjs estado dá B 2 de 2, C 3 de 3 e D 2 de 2 (7 integradas), A 'sem medição aqui (3 tasks)', E sem plano e F '0 % (0 de 4)'; totais: tasks 11, integradas 7, restantes 4 (só as de F), semMedicao 3.",
+        "fumaca-texto-80-e-120: painel.mjs texto em 80 e em 120 colunas traz '3 tasks sem medição', não traz '0 %' na linha de A, e o percentual bate com a fração nas duas larguras.",
+        "fumaca-acerto-do-dono: pelo hook real, /encerrar de A com a PR mesclada ⇒ A vira feita com 3 estimadas; totais.semMedicao some; nenhuma task de A sai como medida.",
+        "fumaca-lote: pelo hook real, B, C e D encerradas por 1 PR de lote ⇒ 3 feitas a mais no cabeçalho.",
+        "fumaca-gravacao-recusa: loop.mjs integrar de task em no_teto sem liberação ⇒ rc 1 nao_integravel, nenhum evento novo (passa hoje e tem de seguir).",
+        "fumaca-diario-antigo: a fixture gravada no formato da 2.8.2 é lida sem edição: as 3 tasks contam como integradas, com aviso; lerEstrito ok.",
+        "fumaca-tempo-de-leitura: 150 entregas e 12 worktrees ⇒ painel.mjs estado responde em menos de 5 s (menor de 3 medidas) e o relatório traz o número; a contagem de processos git vai no relatório.",
+        "fumaca-ci-nao-acompanhada: entrega sem ci.resultado ⇒ em 120 colunas o rodapé diz 'CI não acompanhada por este painel'.",
+        "so-alvo: dist/projeto.js, dist/painel-esquadrao.js e scripts/comando-dono.mjs entram só como alvo das mutações; o diff da T19 não muda nenhum dos três.",
+        "Mutações (no dist, a fumaça tem de cair): T19a projeto.js conta as não medidas como restantes; T19b painel-esquadrao.js some com 'sem medição'; T19c comando-dono.mjs grava o acerto sem prova."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fumaca-painel-real.test.mjs test/painel-real.test.ts test/painel-conta.test.ts test/encerrar-acerto.test.mjs && node scripts/build.mjs --check",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t19.json"
+    },
+    {
       "id": "T11",
       "titulo": "Versão 2.8.4 e fumaça",
       "deps": [
@@ -473,7 +605,11 @@
         "T12",
         "T13",
         "T14",
-        "T15"
+        "T15",
+        "T16",
+        "T17",
+        "T18",
+        "T19"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/.claude-plugin/plugin.json",
@@ -501,7 +637,8 @@
         "REQ-PNL-1",
         "REQ-MIU-1",
         "REQ-GRD-5",
-        "REQ-SEG-1"
+        "REQ-SEG-1",
+        "REQ-PNL-3"
       ],
       "descricao": "Versão, texto e fumaça sem LLM. A fumaça roda os scripts reais num repositório descartável e reusa os helpers da fumaça da GM-34 por cópia do que precisar, sem mudar aquele arquivo. Backlog: saem as linhas 483 (gate), 505 (armadoGravado), 509, 510 e 511; entram os outros motivos do cartão que ainda dizem 'já tem dona', os tetos de parede de 2 s ou mais, e a ação replanejar e a marca tardio da #135. gm33-t32.json e gm34-t4.json mudam só a âncora da versão. dist/pouso.js está nos arquivos só como alvo da T11c.",
       "aceite": [
@@ -517,7 +654,8 @@
         "Limites declarados: prompt do dono que começa com 'gabarito (relógio):' não conta como dele; até 60 s depois do 1º iniciar o Stop ainda pode pedir o /loop; sinal gravado pela 2.8.3 não é devolvido na recarga.",
         "Mutações: T11a o CHANGELOG dá a #132 como fechada; T11b a versão volta a 2.8.3 em package.json; T11c PREFIXOS_DO_MOD do dist sem o relógio derruba a fumaça do relógio.",
         "changelog-painel: a [2.8.4] traz o REQ-PNL-1 (#105) com o antes e o depois medidos no projeto piloto, só leitura, e a linha dele sai de 'Adiado'.",
-        "changelog-issues-novas: a [2.8.4] traz a #165 e as partes de texto da #154 e da #153, e diz o que ficou para depois das #150, #153, #154 e #164."
+        "changelog-issues-novas: a [2.8.4] traz a #165 e as partes de texto da #154 e da #153, e diz o que ficou para depois das #150, #153, #154 e #164.",
+        "changelog-painel-real: a [2.8.4] traz o REQ-PNL-3 (#164, #168, #169), com o antes e o depois medidos no piloto, o comando do dono para acertar entrega mesclada e a #102 como fora."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fumaca-gm35.test.mjs test/fumaca-gm34.test.mjs test/package.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t11.json"
