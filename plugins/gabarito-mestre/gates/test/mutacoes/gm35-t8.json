@@ -162,64 +162,64 @@
   {
     "nome": "T8r_pouso_pendente_ausente_vale",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
-    "para": "return e.pousoPendente !== true && e.noTeto === false && e.jaPedida === false;",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
+    "para": "return e.pousoPendente !== true && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8s_pouso_pendente_nao_tira_a_regra",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
-    "para": "return e.noTeto === false && e.jaPedida === false;",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
+    "para": "return e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8t_teto_ausente_vale",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
-    "para": "return e.pousoPendente === false && e.noTeto !== true && e.jaPedida === false;",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
+    "para": "return e.pousoPendente === false && e.noTeto !== true && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8u_teto_nao_tira_a_regra",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
-    "para": "return e.pousoPendente === false && e.jaPedida === false;",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
+    "para": "return e.pousoPendente === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8v_ja_pedida_ausente_vale",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
-    "para": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida !== true;",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
+    "para": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida !== true && e.duvidaAberta === false && e.baseAltaParada === false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8w_ja_pedida_nao_tira_a_regra",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
-    "para": "return e.pousoPendente === false && e.noTeto === false;",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;",
+    "para": "return e.pousoPendente === false && e.noTeto === false && e.duvidaAberta === false && e.baseAltaParada === false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8x_o_painel_nao_olha_o_teto",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "noTeto: alto, jaPedida: entrada.acaoJaPedida",
-    "para": "noTeto: false, jaPedida: entrada.acaoJaPedida",
+    "de": "noTeto: alto, jaPedida, duvidaAberta",
+    "para": "noTeto: false, jaPedida, duvidaAberta",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8z_o_painel_nao_passa_o_contador",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
-    "de": "jaPedida: entrada.acaoJaPedida }",
-    "para": "jaPedida: false }",
+    "de": "noTeto: alto, jaPedida, duvidaAberta",
+    "para": "noTeto: alto, jaPedida: false, duvidaAberta",
     "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -250,23 +250,23 @@
   {
     "nome": "T8zd_stop_sem_contador_pede_sempre",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": ": contadorDoPedido !== null && contadorDoPedido.linhas",
-    "para": ": contadorDoPedido.linhas",
+    "de": "return anterior !== null && anterior.linhas === linhas",
+    "para": "return anterior.linhas === linhas",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar|assume-ja-pedida' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8ze_stop_ja_pedida_ignora_a_contagem",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "contadorDoPedido.linhas === dl.mod.linhasDeProgresso(eventos) && contadorDoPedido.acao",
-    "para": "contadorDoPedido.acao",
+    "de": "anterior.linhas === linhas && anterior.acao",
+    "para": "anterior.acao",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8zf_stop_ja_pedida_ignora_a_acao",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": " && contadorDoPedido.acao === dst.mod.chaveDaAcao(acaoAgora);",
+    "de": " && anterior.acao === chaveDaAcao(acao);",
     "para": ";",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -274,8 +274,8 @@
   {
     "nome": "T8zg_stop_nunca_ja_pedida",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "pousoPendente: pousoPendenteDoProxima, noTeto, jaPedida })",
-    "para": "pousoPendente: pousoPendenteDoProxima, noTeto, jaPedida: false })",
+    "de": "jaPedida: jaPedidaPeloStop(acaoAgora),",
+    "para": "jaPedida: false,",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -290,8 +290,8 @@
   {
     "nome": "T8zi_stop_sem_o_diario",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "relogioVaiAssumir({ acao: acaoAgora, eventos, fila",
-    "para": "relogioVaiAssumir({ acao: acaoAgora, eventos: [], fila",
+    "de": "acao: acaoAgora, eventos, fila: fila.itens",
+    "para": "acao: acaoAgora, eventos: [], fila: fila.itens",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-depois-do-iniciar|assume-parado' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -306,9 +306,9 @@
   {
     "nome": "T8zl_stop_contador_ilegivel_vale_como_nunca_pedida",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "const jaPedida = contadorIlegivel !== null ? undefined\n        : contadorDoPedido !== null",
-    "para": "const jaPedida = contadorDoPedido !== null",
-    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
+    "de": "if (causa !== null) return undefined;",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida|assume-painel-real' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -316,6 +316,150 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
     "de": "&& p.relogioVaiAssumir?.() !== true\n",
     "para": "\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ea_espera_da_entrega_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "if (e.eventos.some((ev) => ev.tipo === 'espera.declarada' && !(ehObj(ev.dados) && typeof ev.dados.task === 'string'))) return false;",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop|assume-mesma-resposta' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8eb_espera_de_task_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "!(ehObj(ev.dados) && typeof ev.dados.task === 'string')",
+    "para": "true",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ec_declaracao_torta_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "!(ehObj(ev.dados) && typeof ev.dados.task === 'string')",
+    "para": "(ehObj(ev.dados) && typeof ev.dados.task !== 'string')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ed_duvida_so_do_dono_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": " && e.duvidaAberta === false",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ee_base_alta_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": " && e.baseAltaParada === false",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ef_o_painel_nao_passa_a_duvida",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "duvidaAberta: duvidaSoDoDono(eventos, entrada.fila)",
+    "para": "duvidaAberta: false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop|assume-mesma-resposta' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8eg_o_painel_nao_passa_a_base_alta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "baseAltaParada: typeof entrada.baseAlta === 'string'",
+    "para": "baseAltaParada: false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8eh_a_duvida_que_cita_task_tira_o_silencio",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": ".filter((i) => ehObj(i) && Array.isArray(i.tasks) && i.tasks.length > 0)",
+    "para": ".filter((i) => false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ei_so_a_duvida_conta_como_duvida",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "p.gatilho === 'd' && !comTask.has(p.id)",
+    "para": "!comTask.has(p.id)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ej_o_painel_compara_a_acao_dele_e_nao_a_do_stop",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "entrada.acaoJaPedida(acaoLoop.tipo === 'despachar' ? acaoDoLoopDoPainel(p, ord, entrada, clear.pendente, 1) : acaoLoop)",
+    "para": "entrada.acaoJaPedida(acaoLoop)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-painel-real|assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ek_o_painel_nao_le_o_contador_do_stop",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "acaoJaPedida: acaoJaPedidaPeloStop(sessaoRaiz ?? raiz, c.entrega, linhasDeProgresso(eventos), chaveDaAcao)",
+    "para": "acaoJaPedida: () => false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-painel-real|assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8el_o_painel_le_o_contador_de_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "sessaoRaiz ?? raiz, c.entrega, linhasDeProgresso",
+    "para": "sessaoRaiz ?? raiz, '_sem-id', linhasDeProgresso",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-painel-real' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8em_o_painel_ignora_a_contagem_de_progresso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "linhasDeProgresso(eventos), chaveDaAcao)",
+    "para": "0, chaveDaAcao)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-painel-real' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8en_o_painel_nunca_acha_a_acao_ja_pedida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "linhasDeProgresso(eventos), chaveDaAcao)",
+    "para": "linhasDeProgresso(eventos), () => 'x')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-painel-real|assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8eo_o_stop_nao_passa_a_duvida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "duvidaAberta: duvidaDoDono,",
+    "para": "duvidaAberta: false,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ep_o_stop_nao_passa_a_base_alta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "baseAltaParada: ctxSessao.baseAlta?.situacao === 'parar',",
+    "para": "baseAltaParada: false,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8eq_o_stop_nao_acha_a_duvida_so_do_dono",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "return dpc.ok && dpc.mod.duvidaSoDoDono(eventos, itensDaFila) === true;",
+    "para": "return dpc.ok && false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8er_o_stop_le_o_contador_depois_de_gravar_o_dele",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "try { jaPedidaPeloStop = acaoJaPedidaPeloStop(raiz, entrega, dl.mod.linhasDeProgresso(eventos), dst.mod.chaveDaAcao); }",
+    "para": "try { jaPedidaPeloStop = (a) => acaoJaPedidaPeloStop(raiz, entrega, dl.mod.linhasDeProgresso(eventos), dst.mod.chaveDaAcao)(a); }",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }

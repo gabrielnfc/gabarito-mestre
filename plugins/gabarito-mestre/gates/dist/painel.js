@@ -1180,10 +1180,11 @@ function projetarLegado(plano       , eventos                 , entrada         
                                            
                                                                                                                                               
      
-                                                                                                                                                                                                                                           
-                                                                                                  
+                                                                                                                                                                                                                                                       
+                                                                                                                                                                                                     
+                                                                                                                                          
      
-                         
+                                                         
                                                         
                                                                                                                                                                                          
                          
@@ -1270,26 +1271,47 @@ export function sinaisDaDonaDoPainel(entrada                                    
  *   5. `medicao` tem a leitura PRÓPRIA e fresca do mod (`leituraPropria`): sem ela não se sabe que o relógio existe nesta sessão;
  *   6. `pousoPendente` e `noTeto` são `false` (os dois sabidos): com pouso ou no teto o pedido é o de sempre;
  *   7. `jaPedida` é `false`: o Stop ainda não pediu essa ação sem progresso (o contador dele); já pedida e sem o relógio ter acordado ninguém, os dois pedem o `/loop`.
+ *   8. o diário não tem `espera.declarada` da ENTREGA (sem `task`), vigente ou vencida: sob a espera o Stop não bloqueia (nada acorda a sessão), e vencida o `proxima` diz despachar sem relógio que fale: os dois pedem. A espera de uma `task` cobre só ela.
+ *   9. `duvidaAberta` é `false`: a dúvida só do dono (sem task, `duvidaSoDoDono`) cala o bloqueio do Stop (ele só avisa); a resposta do dono chega num turno que nada garante.
+ *  10. `baseAltaParada` é `false`: com a base alta em `parar` e nenhum item que a corrija o Stop só avisa, sem bloquear.
+ * A regra vale só onde o Stop BLOQUEIA pela ação (é o `block` que mantém a sessão trabalhando até o `iniciar`, e depois dele o relógio): onde ele não bloqueia ninguém acorda a sessão e os dois pedem o `/loop`.
  * Limite: entre o `iniciar` e a 1ª volta do relógio que fala (até 60 s) a regra já não vale e o Stop ainda pode pedir o `/loop`. A leitura própria do mod nasce no fim do turno e a cada `proxima`:
  * no 1º Stop de uma sessão que não rodou `proxima` ela falta, e os dois pedem como antes.
  */
 export function relogioVaiAssumir(e   
-                                                                                                                                                  
+                                                                                                                                                                                                    
  )          {
   try {
     if (e?.acao?.tipo !== 'despachar') return false; // `e` ou `acao` que não é objeto: `tipo` não é `despachar` (null e Proxy hostil lançam: o catch devolve `false`)
     if (!Array.isArray(e.eventos) || !e.eventos.every(ehObj)) return false;
     if (e.eventos.some((ev) => ev.tipo === 'task.iniciada' || ev.tipo === 'task.assumida' || ev.tipo === 'loop.parar')) return false;
+    // espera da ENTREGA (sem `task`), vigente ou vencida: a declaração torta (sem `dados` objeto ou com `task` que não é texto) também, na dúvida pede
+    if (e.eventos.some((ev) => ev.tipo === 'espera.declarada' && !(ehObj(ev.dados) && typeof ev.dados.task === 'string'))) return false;
     if (!Array.isArray(e.fila) || !e.fila.every(ehObj)) return false;
     if (e.fila.some((i) => i.tipo !== 'mensagem' && (i.responsavel === 'orquestrador' || i.responsavel === 'sombra'))) return false;
     if (leituraPropria(e.medicao) === null) return false; // `medicao` torta lança em `leituraPropria`: o catch devolve `false`
-    return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;
+    return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false && e.duvidaAberta === false && e.baseAltaParada === false;
   } catch { return false; }
 }
 
-/** GM-27 T35: a ação do loop que o painel vê (a regra de `acaoDespachavel`, a mesma do `proxima`), com a dona de cada task em voo. */
-export function acaoDoLoopDoPainel(plano       , ord          , entrada             , pousoPendente         )           {
-  return acaoDespachavel(plano, ord, { ...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots: Math.max(1, plano.tasks.length), podePousar: true, pousoPendente }, entrada.leiturasOutras, []);
+/**
+ * GM-35 T8 (REQ-REL-1, MAJOR 2 da r1): há dúvida do dono aberta SEM task? É a regra única do Stop (`stop-loop.mjs`, `duvidaAberta`) e do painel: a `perguntasAbertas` de gatilho `d` cujo id nenhum item da fila
+ * (`tasks` não vazia) segura (a que cita task segura a task dela e não cala o resto). `eventos` que não é lista ou que lança ⇒ `false` (nunca esconde o bloqueio do Stop).
+ */
+export function duvidaSoDoDono(eventos         , fila         )          {
+  try {
+    if (!Array.isArray(eventos)) return false;
+    const comTask = new Set((Array.isArray(fila) ? fila : []).filter((i) => ehObj(i) && Array.isArray(i.tasks) && i.tasks.length > 0).map((i) => (i                    ).id));
+    return perguntasAbertas(eventos            , {}          , {}).some((p) => p.gatilho === 'd' && !comTask.has(p.id));
+  } catch { return false; }
+}
+
+/**
+ * GM-27 T35: a ação do loop que o painel vê (a regra de `acaoDespachavel`, a mesma do `proxima`), com a dona de cada task em voo.
+ * GM-35 T8: `slots` (padrão: todas as tasks, o que o painel mostra); o Stop despacha 1 item por vez (`slots: 1`), e é essa a ação cuja chave está no contador dele.
+ */
+export function acaoDoLoopDoPainel(plano       , ord          , entrada             , pousoPendente         , slots         = Math.max(1, plano.tasks.length))           {
+  return acaoDespachavel(plano, ord, { ...SINAIS_NEUTROS, ...sinaisDaDonaDoPainel(entrada), slots, podePousar: true, pousoPendente }, entrada.leiturasOutras, []);
 }
 
 /** GM-15 T19 (REQ-AUT-2 c): `parar` há mais que isto é trava longa (o mesmo limite do hook Stop, `stop-loop.mjs` `TRAVA_LONGA_MS`). */
@@ -1486,8 +1508,17 @@ function projetarNovo(plano              , eventos                 , entrada    
   const contextoAlto = comLoop && loopDinamico === 'armado' && alto && propria !== null && !clear.pendente && acaoLoop !== null && acaoLoop.tipo !== 'concluir'
     ? { percent: propria.percent, x: xDe(propria, med           ) } : null;
   // GM-35 T8 (REQ-REL-1): a MESMA regra do Stop (`relogioVaiAssumir`): com o mod, nenhuma task iniciada e a 1ª por despachar, o relógio acorda a sessão depois do `iniciar` e o painel não pede o /loop.
-  // O painel dá a fila, o diário, a medição e o pouso que já tem; fila ou diário não lidos e o contador do Stop (`acaoJaPedida`) não passado ⇒ pede, como antes.
-  const relogioAssume = relogioVaiAssumir({ acao: acaoLoop, eventos, fila: entrada.fila, medicao: med, pousoPendente: clear.pendente, noTeto: alto, jaPedida: entrada.acaoJaPedida });
+  // O painel dá a fila, o diário, a medição, o pouso e a base alta que já tem, e a função do contador do Stop (`acaoJaPedida`, a mesma que o Stop chama) com a ação do núcleo; fila ou diário não lidos e contador não passado ⇒ pede, como antes.
+  // A ação que o contador do Stop guarda é a do Stop (1 item por vez, `slots: 1`), não a do painel (todas as tasks): a chave da `despachar` é a dos itens.
+  let jaPedida                     ;
+  try {
+    jaPedida = typeof entrada.acaoJaPedida === 'function' && acaoLoop !== null && ord !== null
+      ? entrada.acaoJaPedida(acaoLoop.tipo === 'despachar' ? acaoDoLoopDoPainel(p, ord, entrada, clear.pendente, 1) : acaoLoop)
+      : undefined;
+  } catch { jaPedida = undefined; }
+  const relogioAssume = relogioVaiAssumir({
+    acao: acaoLoop, eventos, fila: entrada.fila, medicao: med, pousoPendente: clear.pendente, noTeto: alto, jaPedida, duvidaAberta: duvidaSoDoDono(eventos, entrada.fila), baseAltaParada: typeof entrada.baseAlta === 'string',
+  });
   const ligarLoop = comLoop && loopDesligado(loopDinamico) && (clear.pendente || alto || (acaoLoop !== null && ['despachar', 'integrar', 'pousar'].includes(acaoLoop.tipo))) && !relogioAssume;
   const extrasLoop = { loop: loopDinamico, contexto: contextoAlto, ligarLoop };
   // o pedido de /clear é da sessão, não da entrega: entra nos dois ramos (r1 MAJOR-2)

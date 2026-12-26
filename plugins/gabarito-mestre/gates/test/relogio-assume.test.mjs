@@ -4,8 +4,9 @@
  * e o diário, a fila e o contexto saem do `ambiente()` e do CLI de teste. Nenhuma sessão real do `claude`.
  *   assume-despachar · assume-sem-leitura · assume-resolver · assume-parado · assume-depois-do-iniciar · assume-pouso-ou-teto · assume-ja-pedida · assume-mesma-resposta
  *   assume-silencio-nao-consome-o-aviso · assume-fila-do-dono-nao-pede · assume-sem-onboarding-ou-armado
- * Limite que o teste declara: o painel real (`painel.mjs`) ainda não lê o contador do Stop (`stop-contador.json`) para passar `acaoJaPedida`; `painelDe` o lê aqui, por `projetar`, e é a única
- * peça que não é do produto. As mutações T8a a T8f e as da regra (uma por cláusula): `gates/test/mutacoes/gm35-t8.json`.
+ *   assume-painel-real · assume-so-se-o-stop-bloqueia
+ * Nenhuma peça é do teste: o painel real lê o contador do Stop do disco (`acaoJaPedidaPeloStop`, a MESMA função do Stop) e nenhum campo entra por `projetar`.
+ * As mutações T8a a T8f e as da regra (uma por cláusula): `gates/test/mutacoes/gm35-t8.json`.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MOTIVO_LIGAR_ANTES_DO_CLEAR, MOTIVO_LIGAR_LOOP } from '../dist/depende.js';
-import { projetarPainel } from '../dist/painel.js';
+import * as diario from '../dist/diario.js';
 import { estadoDoPainel } from '../scripts/painel.mjs';
 import { APROVA_E, CONFIG_PADRAO, IMPL_E, INTEGRA_E, ambiente, gravarContexto, planoDe } from './_loop-cli-helpers.mjs';
 
@@ -43,17 +44,9 @@ function stopDe(amb, sessao = 'S1') {
 }
 const pedeNoStop = (amb, sessao) => PEDE.test(stopDe(amb, sessao).texto);
 
-/** `acaoJaPedida` como o painel real passará a ler do contador do Stop (a única peça do teste que não é do produto): há `acao` no `stop-contador.json` ⇒ já pedida. */
-const jaPedidaDoContador = (amb) => {
-  const f = join(amb.dir, '.harness', 'stop-contador.json');
-  if (!existsSync(f)) return false;
-  try { return typeof JSON.parse(readFileSync(f, 'utf8')).acao === 'string'; } catch { return false; }
-};
-/** O painel REAL (`estadoDoPainel`) desta sessão: os motivos do "depende de você". */
+/** O painel REAL (`estadoDoPainel`) desta sessão: os motivos do "depende de você". Sem `projetar`: nenhum campo entra por fora do produto. */
 function painelDe(amb, sessao = 'S1') {
-  const r = estadoDoPainel(amb.dir, {
-    sessao, env: amb.env, agoraMs: Date.now(), projetar: (p, ev, entrada) => projetarPainel(p, ev, { ...entrada, acaoJaPedida: jaPedidaDoContador(amb) }),
-  });
+  const r = estadoDoPainel(amb.dir, { sessao, env: amb.env, agoraMs: Date.now() });
   assert.equal(r.ok, true, JSON.stringify(r));
   return r.estado.depende.map((i) => i.motivo);
 }
@@ -67,6 +60,23 @@ function osDois(amb, sessao = 'S1') {
 const avisosDoStop = (amb, sessao = 'S1') => join(amb.dir, '.harness', 'contexto', `stop-avisos.${sessao}.json`);
 const jaAvisouDoLoop = (amb, sessao = 'S1') => existsSync(avisosDoStop(amb, sessao)) && /"loop"/.test(readFileSync(avisosDoStop(amb, sessao), 'utf8')) && JSON.parse(readFileSync(avisosDoStop(amb, sessao), 'utf8')).loop?.length > 0;
 const T1_INTEGRADA = [...IMPL_E('T1'), APROVA_E('T1'), INTEGRA_E('T1')];
+const DUVIDA_SO_DO_DONO = ['nota', { tipo: 'duvida', texto: 'qual a regra do desconto?', opcoes: ['sim', 'não'] }]; // sem `task`: nenhuma task fica segura, o que anda espera o dono
+/** A base alta repetida (parar): `contexto.base_alta` das sessões S0 e S1 sem task entre elas, a leitura da S1 segue abaixo do teto. O Stop só avisa "parado por base alta", sem bloquear. */
+function baseAltaRepetida(amb) {
+  let t = Date.now() - 5000;
+  for (const s of ['S0', 'S1']) {
+    const r = diario.append(amb.entregas, s, { ts: new Date((t += 1000)).toISOString(), autor: 't@t', sessao: s, agente: 'orquestrador', tipo: 'contexto.base_alta', dados: { base: 140_000, limite: 150_000, janela: 200_000 } });
+    assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+  }
+}
+/** Uma `espera.declarada` no diário, no instante de agora (`vigente`: o prazo é daqui a 2 h) ou de 3 h atrás (`vencida`: o prazo passou há 1 h); com `task` ela cobre só a task. */
+function declararEspera(amb, { vigente, task } = {}) {
+  const agora = Date.now();
+  const ts = new Date(vigente ? agora : agora - 3 * 3_600_000).toISOString();
+  const ate = new Date(vigente ? agora + 2 * 3_600_000 : agora - 3_600_000).toISOString();
+  const r = diario.append(amb.entregas, 'loop', { ts, autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo: 'espera.declarada', dados: { motivo: 'recurso', ref: 'banco:db', ate, renovacao: 0, ...(task === undefined ? {} : { task }) } });
+  assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+}
 
 test('assume-despachar: onboarding, 1ª task por despachar, leitura própria fresca e sinal ausente ⇒ nem o Stop nem o painel pedem o /loop; o bloqueio do Stop pela ação segue', () => {
   const amb = cena();
@@ -199,8 +209,72 @@ test('assume-mesma-resposta: pelos scripts reais do Stop e do painel sobre o mes
     ['depois do iniciar', () => { const a = cena(); a.semear(T1_INTEGRADA); return a; }, true],
     ['teto', () => cena({ leitura: { percent: 62 } }), true],
     ['sem onboarding', () => cena({ onboarding: false }), false],
+    ['espera da entrega vigente', () => { const a = cena(); declararEspera(a, { vigente: true }); return a; }, true],
+    ['espera da entrega vencida', () => { const a = cena(); declararEspera(a, { vigente: false }); return a; }, true],
+    ['espera só de uma task', () => { const a = cena(); declararEspera(a, { vigente: true, task: 'T2' }); return a; }, false],
+    ['dúvida só do dono', () => { const a = cena(); a.semear([DUVIDA_SO_DO_DONO]); return a; }, true],
   ];
   for (const [nome, monta, pede] of cenas) assert.deepEqual(osDois(monta()), { stop: pede, painel: pede }, nome);
+});
+
+test('assume-painel-real: o painel lê do disco o contador do Stop pela mesma função do Stop; com o contador de outra entrega, de outra contagem, de outra ação, sem ação ou ilegível, o painel e o Stop respondem igual', () => {
+  const amb = cena();
+  amb.semear([['ci.resultado', { verde: true }]]); // 1 evento de progresso: a contagem do contador não é 0 (um painel que a ignorasse a deixaria passar)
+  stopDe(amb); // o 1º Stop bloqueia pela ação e grava o contador: a entrega, a contagem de progresso e a chave da ação
+  const arq = join(amb.dir, '.harness', 'stop-contador.json');
+  const real = JSON.parse(readFileSync(arq, 'utf8'));
+  assert.equal(typeof real.acao, 'string');
+  assert.ok(real.linhas > 0, JSON.stringify(real));
+  const respostas = () => { rmSync(avisosDoStop(amb), { force: true }); return osDois(amb); };
+  const com = (troca) => { writeFileSync(arq, JSON.stringify({ ...real, ...troca })); return respostas(); };
+  assert.deepEqual(com({}), { stop: true, painel: true }, 'o contador real: a ação já foi pedida');
+  assert.deepEqual(com({ entrega: `${real.entrega}-outra` }), { stop: false, painel: false }, 'contador de outra entrega: nunca pedida');
+  assert.deepEqual(com({ linhas: real.linhas + 1 }), { stop: false, painel: false }, 'outra contagem de progresso');
+  assert.deepEqual(com({ acao: `${real.acao}x` }), { stop: false, painel: false }, 'outra ação');
+  assert.deepEqual(com({ acao: undefined }), { stop: false, painel: false }, 'contador sem ação');
+  // contador que não se leu inteiro não é "nunca pedida": não se sabe, e os dois pedem o /loop como antes
+  for (const [nome, texto] of [['não é JSON', '{nao-json'], ['formato torto', JSON.stringify({ entrega: real.entrega, linhas: 'x', stops: 1 })], ['stops fora da faixa', JSON.stringify({ ...real, stops: -1 })]]) {
+    writeFileSync(arq, texto);
+    assert.deepEqual(respostas(), { stop: true, painel: true }, `contador corrompido (${nome})`);
+  }
+  rmSync(arq, { force: true });
+  mkdirSync(arq); // ler uma pasta como arquivo: EISDIR, "ilegível"
+  assert.deepEqual(respostas(), { stop: true, painel: true }, 'contador ilegível');
+  rmSync(arq, { recursive: true });
+  assert.deepEqual(respostas(), { stop: false, painel: false }, 'contador ausente: nunca pedida');
+});
+
+test('assume-so-se-o-stop-bloqueia: espera da entrega (vigente ou vencida) ou dúvida só do dono antes da 1ª task ⇒ os dois pedem o /loop, como na 2.8.3; a espera de uma task e a dúvida de uma task não tiram a regra', () => {
+  const vigente = cena();
+  declararEspera(vigente, { vigente: true });
+  assert.equal(vigente.cli(['proxima', '--sessao', 'S1', '--vivos', '0']).j.acao.tipo, 'despachar', 'o núcleo segue em despachar sob a espera da entrega');
+  assert.equal(pedeNoPainel(vigente), true, 'espera da entrega vigente: o painel pede');
+  const sv = stopDe(vigente);
+  assert.equal(sv.j?.decision, undefined, 'a espera vigente cala o bloqueio do Stop: nada acorda a sessão');
+  assert.match(sv.texto, PEDE, 'espera da entrega vigente: o Stop pede o /loop');
+  const vencida = cena();
+  declararEspera(vencida, { vigente: false });
+  assert.deepEqual(osDois(vencida), { stop: true, painel: true }, 'espera da entrega vencida: o Stop poderia voltar a bloquear, mas os dois pedem');
+  const duvida = cena();
+  duvida.semear([DUVIDA_SO_DO_DONO]);
+  assert.equal(pedeNoPainel(duvida), true, 'dúvida só do dono: o painel pede');
+  const sd = stopDe(duvida);
+  assert.equal(sd.j?.decision, undefined, 'a dúvida só do dono cala o bloqueio do Stop (aviso)');
+  assert.match(sd.texto, PEDE, 'dúvida só do dono: o Stop pede o /loop');
+  const baixa = cena();
+  baseAltaRepetida(baixa);
+  assert.equal(pedeNoPainel(baixa), true, 'base alta em parar: o painel pede');
+  const sb = stopDe(baixa);
+  assert.equal(sb.j?.decision, undefined, 'a base alta em parar não bloqueia: o Stop só avisa');
+  assert.match(sb.j.systemMessage, /parado por base alta/);
+  assert.match(sb.texto, PEDE, 'base alta em parar: o Stop pede o /loop');
+  const daTask = cena();
+  daTask.semear([DO_DONO('T2')]); // antes da espera: o diário é por ordem de instante e a espera nasce em "agora"
+  declararEspera(daTask, { vigente: true, task: 'T2' });
+  assert.equal(pedeNoPainel(daTask), false, 'espera e dúvida de uma task: o painel cala');
+  const st = stopDe(daTask);
+  assert.equal(st.j?.decision, 'block', 'o Stop segue bloqueando pela ação da T1');
+  assert.doesNotMatch(st.texto, PEDE, 'espera e dúvida de uma task: o Stop cala');
 });
 
 test('assume-silencio-nao-consome-o-aviso: o Stop calado pela regra não grava o aviso da sessão; o aviso de 1 vez só sai quando a regra deixa de valer', () => {
