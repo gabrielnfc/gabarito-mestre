@@ -40,6 +40,10 @@ type Opc = {
   relatorio?: 'falha' | 'lanca' | 'relido-difere' | 'pendente'
   /** GM-34 T6: o que `relogio.mjs volta` devolve (objeto, ou 'falha' = nem inicia, 'rc1' = sai 1, 'lixo' = saída que não é JSON, 'pendente' = só termina em `est.relogioLibera`); ausente = o mock nega o argv (o relógio fica inativo). Mutável por `est.relogioResposta`. */
   relogioResposta?: Record<string, unknown> | 'falha' | 'rc1' | 'lixo' | 'pendente' | 'presa'
+  /** GM-35 T6: os arquivos de sinal que já estão no disco quando o mod é carregado (chave = `contexto/loop-dinamico.<sessao>.json`, valor = o texto). O gravador do sinal os atualiza; o leitor da recarga os lê */
+  discoDeSinais?: Record<string, string>
+  /** GM-35 T6: como o leitor do sinal da recarga falha: 'lanca' = nem inicia, 'rc1' = sai 1, 'lixo' = saída que não é JSON, 'ok-false' = JSON sem `ok: true`. Mutável por `est.lerSinalModo` */
+  lerSinal?: 'lanca' | 'rc1' | 'lixo' | 'ok-false'
   /** GM-32 T46: `command.run reload-plugins` lança */
   reloadFalha?: boolean
   /** GM-32 T46: o texto que `command.run reload-plugins` devolve (padrão: a forma medida no spike) */
@@ -216,6 +220,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     msgs: [] as { sha256: string; chars: number }[], mensagemLibera: [] as (() => void)[],
     // GM-14 T20: local, medir, contexto, plano B e pacote (cada ponte guarda o que recebeu)
     local: (o.local ?? 'lateral') as string, locaisGravados: [] as string[], medirStdins: [] as any[], contextos: [] as any[], contextoInit: [] as any[], planosB: [] as any[], regrasBaseAlta: [] as any[], pacotesLidos: [] as any[], listagens: [] as any[], onboardings: [] as any[], sinaisLoop: [] as any[],
+    disco: new Map<string, string>(Object.entries(o.discoDeSinais ?? {})), lerSinais: [] as any[], lerSinalModo: o.lerSinal as Opc['lerSinal'], // GM-35 T6: o disco dos sinais e o que o leitor da recarga recebeu
   }
 
   // o diário em memória: tudo que o mod grava volta na próxima leitura, com seq e ts válidos para a T2
@@ -359,7 +364,18 @@ function mundo($: any, on: any, o: Opc = {}) {
       }
       if (String(argv[2]).startsWith('/*gabarito:loop*/')) {
         if (est.sinalSegura) await new Promise<void>((x) => { est.sinalLibera.push(x) }) // GM-34 T6: o gravador do sinal fica preso até o teste soltar
-        est.sinaisLoop.push({ q, init: e.init }); return cru0('', est.sinalRc)
+        est.sinaisLoop.push({ q, init: e.init })
+        if (est.sinalRc === 0) est.disco.set(q.arquivo, JSON.stringify(q.sinal)) // o gravador que sai com erro não gravou
+        return cru0('', est.sinalRc)
+      }
+      if (String(argv[2]).startsWith('/*gabarito:lersinal*/')) { // GM-35 T6: o leitor do sinal da própria sessão (a recarga do mod)
+        est.lerSinais.push({ q, init: e.init })
+        const modo = est.lerSinalModo
+        if (modo === 'lanca') return { deny: 'node não iniciou' }
+        if (modo === 'rc1') return cru0('', 1)
+        if (modo === 'lixo') return cru0('não é json')
+        if (modo === 'ok-false') return cru0(`${JSON.stringify({ ok: false })}\n`)
+        return cru0(`${JSON.stringify({ ok: true, texto: est.disco.get(q.arquivo) ?? null })}\n`)
       }
       if (String(argv[2]).startsWith('/*gabarito:contexto*/')) {
         if (o.contextoDemora) await new Promise<void>((r) => setTimeout(r, 30)) // GM-26 T7: a escrita do processo termina DEPOIS: quem não a espera segue antes de ela aparecer
@@ -8374,6 +8390,247 @@ test('relogio-grava-armado (sem Stop e sem relógio): sessão sem relógio ativo
   expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', intervalo: 1, dinamico: 0 })
   expect(sinalComRelogio({ session_crons: [] }, false)).toMatchObject({ estado: 'ausente' })
   expect(sinalComRelogio({ session_crons: [] }, undefined)).toMatchObject({ estado: 'ausente' })
+  expect(sinalComRelogio({ session_crons: [] }, true)).toEqual({ estado: 'armado', intervalo: 1, dinamico: 0 })
+})
+
+// ─────────────────────────────────────────────────────────────── GM-35 T6 (REQ-REL-1): a recarga do mod devolve o `armado` que o RELÓGIO deixou no disco (e só ele)
+const ARQ_SINAL = 'contexto/loop-dinamico.sess-1.json'
+/** o arquivo de sinal como o relógio o grava (com a origem); `extra` troca campos */
+const NO_DISCO = (extra: Record<string, unknown> = {}, sessao = 'sess-1') => JSON.stringify({ estado: 'armado', intervalo: 1, dinamico: 0, sessao, em: '2026-11-03T01:00:00.000Z', origem: 'relogio', ...extra })
+/** o mesmo arquivo como um `/loop` ou um mod antigo o grava: sem o campo da origem */
+const SEM_ORIGEM = (extra: Record<string, unknown> = {}) => { const { origem: _o, ...resto } = JSON.parse(NO_DISCO(extra)); return JSON.stringify(resto) }
+const CALADA = { ...QUIETA, fala: false }
+const noDisco = (m: ReturnType<typeof mundo>) => JSON.parse(m.est.disco.get(ARQ_SINAL)!)
+
+test('relogio-recarga-devolve-o-armado (nenhum Stop visto): armado com origem relogio da própria sessão, mod recém-carregado e a 1ª volta que cala ⇒ o sinal volta na mesma volta, a nao_conferivel, depois de 1 leitura', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() } })
+  await arrancar(m)
+  expect(RELOGIOS(m)).toHaveLength(1)
+  expect(m.est.lerSinais).toHaveLength(1)
+  expect(m.est.lerSinais[0].q.arquivo).toBe(ARQ_SINAL)
+  expect(m.est.lerSinais[0].init.cwd).toBe(RAIZ)
+  expect(m.est.lerSinais[0].init.timeoutMs).toBe(5000)
+  expect(m.est.sinaisLoop).toHaveLength(1) // antes de qualquer Stop e de qualquer 2ª volta
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel', sessao: 'sess-1', intervalo: 0, dinamico: 0 })
+  expect(noDisco(m)).toMatchObject({ estado: 'nao_conferivel' })
+  expect(noDisco(m)).not.toHaveProperty('origem')
+})
+for (const [nome, crons, esperado] of [
+  ['o /loop de wakeup do dono', [SINAL_ARMADO_WAKEUP], { estado: 'armado', intervalo: 0, dinamico: 1 }],
+  ['o /loop de intervalo do dono', [SINAL_ARMADO_INTERVALO], { estado: 'armado', intervalo: 1, dinamico: 0 }],
+  ['nenhum /loop (lista vazia)', [], { estado: 'ausente', intervalo: 0, dinamico: 0 }],
+] as [string, unknown[], Record<string, unknown>][]) {
+  test(`relogio-recarga-devolve-o-armado (Stop visto, ${nome}): a volta que cala devolve o que os session_crons do último Stop da mesma sessão diziam, e o sinal devolvido não leva origem`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() }, interativo: false })
+    await m.inicio(false) // sessão sem relógio: o Stop só guarda o que viu, sem gravar
+    await $.classic.Stop({ session_id: 'sess-1', session_crons: crons }); await drena(m)
+    expect(m.est.sinaisLoop).toHaveLength(0)
+    await m.inicio(true) // o relógio liga: a 1ª volta cala
+    await drena(m)
+    expect(RELOGIOS(m)).toHaveLength(1)
+    expect(m.est.lerSinais).toHaveLength(1)
+    expect(m.est.sinaisLoop).toHaveLength(1)
+    expect(ultimoSinal(m)).toMatchObject({ sessao: 'sess-1', ...esperado })
+    expect(noDisco(m)).not.toHaveProperty('origem')
+  })
+}
+test('relogio-recarga-devolve-o-armado (Stop de outra sessão): os session_crons de outra sessão não valem para a devolução da recarga', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() }, interativo: false })
+  await m.inicio(false)
+  await $.classic.Stop({ session_id: 'outra', session_crons: [SINAL_ARMADO_WAKEUP] }); await drena(m)
+  await m.inicio(true); await drena(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel', sessao: 'sess-1' })
+})
+for (const [nome, disco, discoDe] of [
+  ['armado de um /loop de intervalo (session_crons)', SEM_ORIGEM({ intervalo: 1, dinamico: 0 }), ARQ_SINAL],
+  ['armado de um /loop dinâmico (session_crons)', SEM_ORIGEM({ intervalo: 0, dinamico: 1 }), ARQ_SINAL],
+  ['armado sem origem', SEM_ORIGEM(), ARQ_SINAL],
+  ['armado com origem que não é a do relógio', NO_DISCO({ origem: 'dono' }), ARQ_SINAL],
+  ['armado com origem que não é texto', NO_DISCO({ origem: 1 }), ARQ_SINAL],
+  ['ausente com origem relogio', NO_DISCO({ estado: 'ausente', intervalo: 0, dinamico: 0 }), ARQ_SINAL],
+  ['nao_conferivel com origem relogio', NO_DISCO({ estado: 'nao_conferivel', intervalo: 0, dinamico: 0 }), ARQ_SINAL],
+  ['arquivo ilegível', '{nao json', ARQ_SINAL],
+  ['arquivo vazio', '', ARQ_SINAL],
+  ['armado do relógio, mas de outra sessão no conteúdo', NO_DISCO({}, 'sess-9'), ARQ_SINAL],
+  ['armado do relógio no arquivo de outra sessão (a desta não existe)', NO_DISCO({}, 'sess-2'), 'contexto/loop-dinamico.sess-2.json'],
+] as [string, string, string][]) {
+  test(`relogio-recarga-so-o-seu (${nome}): a volta que cala lê o arquivo e não grava nada: o arquivo fica igual em bytes`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [discoDe]: disco } })
+    await arrancar(m)
+    await minuto(m, 3)
+    expect(m.est.lerSinais).toHaveLength(1)
+    expect(m.est.sinaisLoop).toHaveLength(0)
+    expect(m.est.disco.get(discoDe)).toBe(disco)
+  })
+}
+test('relogio-recarga-so-o-seu (sem arquivo): nada no disco ⇒ 1 leitura e nenhuma gravação', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA })
+  await arrancar(m)
+  await minuto(m, 3)
+  expect(m.est.lerSinais).toHaveLength(1)
+  expect(m.est.sinaisLoop).toHaveLength(0)
+})
+test('relogio-recarga-le-1-vez: 10 voltas caladas ⇒ 1 leitura do sinal e 1 devolução (com armado do relógio no disco) ou nenhuma gravação (sem ele)', async ($, on) => {
+  const com = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() } })
+  await arrancar(com)
+  await minuto(com, 9)
+  expect(RELOGIOS(com)).toHaveLength(10)
+  expect(com.est.lerSinais).toHaveLength(1)
+  expect(com.est.sinaisLoop).toHaveLength(1)
+})
+test('relogio-recarga-le-1-vez (sem armado no disco): 10 voltas caladas ⇒ 1 leitura', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: SEM_ORIGEM() } })
+  await arrancar(m)
+  await minuto(m, 9)
+  expect(RELOGIOS(m)).toHaveLength(10)
+  expect(m.est.lerSinais).toHaveLength(1)
+  expect(m.est.sinaisLoop).toHaveLength(0)
+})
+test('relogio-recarga-le-1-vez (volta que fala antes): o relógio que fala grava armado como hoje e a volta que cala depois devolve sem ler o disco', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO({ em: '2026-11-02T01:00:00.000Z' }) } })
+  await arrancar(m)
+  expect(armados(m)).toHaveLength(1) // o armado do mod, gravado como hoje
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', sessao: 'sess-1', intervalo: 1, dinamico: 0 })
+  m.est.relogioResposta = CALADA
+  await minuto(m, 10)
+  expect(m.est.lerSinais).toHaveLength(0) // o que o mod gravou ele já sabe: nenhuma leitura
+  expect(m.est.sinaisLoop).toHaveLength(2) // armado e a devolução
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel', sessao: 'sess-1' })
+})
+test('relogio-recarga-le-1-vez (gravador que falha): o armado que o mod não conseguiu gravar não conta como gravado: a volta que cala lê o disco e devolve o que lá ficou', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO({ em: '2026-11-02T01:00:00.000Z' }) } })
+  m.est.sinalRc = 1
+  await arrancar(m)
+  expect(m.est.sinaisLoop).toHaveLength(1) // tentou gravar o armado
+  m.est.sinalRc = 0
+  m.est.relogioResposta = CALADA
+  await minuto(m)
+  expect(m.est.lerSinais).toHaveLength(1)
+  expect(noDisco(m)).toMatchObject({ estado: 'nao_conferivel' }) // o armado velho do disco foi devolvido
+})
+test('relogio-recarga-le-1-vez (a devolução que falhou e o relógio que volta a falar): o armado do disco segue marcado com idade desconhecida: o relógio que volta a falar grava armado na hora, sem esperar 1 h', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() } })
+  m.est.sinalRc = 1
+  await arrancar(m)
+  expect(m.est.sinaisLoop).toHaveLength(1) // a devolução tentou e o gravador falhou
+  m.est.sinalRc = 0
+  m.est.relogioResposta = QUIETA
+  await minuto(m)
+  expect(armados(m)).toHaveLength(1)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', origem: 'relogio' })
+  expect(noDisco(m)).toMatchObject({ estado: 'armado', origem: 'relogio' })
+  expect(m.est.lerSinais).toHaveLength(1)
+})
+test('relogio-recarga-le-1-vez (raiz que falha): sem a raiz da sessão a volta não roda nem lê; a raiz de volta, a leitura acontece e devolve', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() } })
+  m.est.rootFalha = true
+  await arrancar(m)
+  await minuto(m, 2)
+  expect(m.est.lerSinais).toHaveLength(0)
+  expect(m.est.sinaisLoop).toHaveLength(0)
+  m.est.rootFalha = false
+  await minuto(m)
+  expect(m.est.lerSinais).toHaveLength(1)
+  expect(m.est.lerSinais[0].init.cwd).toBe(RAIZ)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel' })
+})
+test('relogio-recarga-le-1-vez (sessão nova): depois do /clear a sessão nova lê o arquivo dela 1 vez; o armado da anterior fica como está', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO(), 'contexto/loop-dinamico.sess-2.json': NO_DISCO({}, 'sess-2') } })
+  await arrancar(m)
+  expect(m.est.lerSinais.map((l: any) => l.q.arquivo)).toEqual([ARQ_SINAL])
+  m.est.sessaoId = 'sess-2'
+  await minuto(m, 4)
+  expect(m.est.lerSinais.map((l: any) => l.q.arquivo)).toEqual([ARQ_SINAL, 'contexto/loop-dinamico.sess-2.json'])
+  expect(m.est.sinaisLoop.map((s: any) => s.q.sinal.sessao)).toEqual(['sess-1', 'sess-2'])
+  expect(JSON.parse(m.est.disco.get(ARQ_SINAL)!)).toMatchObject({ estado: 'nao_conferivel' })
+})
+test('relogio-recarga-le-1-vez (sem id de sessão): sem a sessão do mod não há arquivo para ler: nenhuma leitura, e a volta não derruba', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() }, sessaoIdFalha: true })
+  await arrancar(m)
+  await minuto(m, 3)
+  expect(RELOGIOS(m)).toHaveLength(4)
+  expect(m.est.lerSinais).toHaveLength(0)
+  expect(m.est.sinaisLoop).toHaveLength(0)
+})
+for (const modo of ['lanca', 'rc1', 'lixo', 'ok-false'] as const) {
+  test(`relogio-recarga-le-1-vez (falha, leitor ${modo}): a leitura que falha não derruba a volta, não grava nada, e é tentada na volta seguinte; lida, não se repete`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() }, lerSinal: modo })
+    await arrancar(m)
+    expect(RELOGIOS(m)).toHaveLength(1)
+    expect(m.est.lerSinais).toHaveLength(1)
+    expect(m.est.sinaisLoop).toHaveLength(0) // não leu: não devolve nada
+    await minuto(m)
+    expect(RELOGIOS(m)).toHaveLength(2) // a volta seguinte roda
+    expect(m.est.lerSinais).toHaveLength(2) // e tenta de novo
+    m.est.lerSinalModo = undefined
+    await minuto(m)
+    expect(m.est.lerSinais).toHaveLength(3)
+    expect(m.est.sinaisLoop).toHaveLength(1)
+    expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel', sessao: 'sess-1' })
+    await minuto(m, 5)
+    expect(m.est.lerSinais).toHaveLength(3) // lido: não se repete
+    expect(m.est.sinaisLoop).toHaveLength(1)
+  })
+}
+test('relogio-recarga-le-1-vez (a devolução que falha): o gravador que sai com erro deixa o armado marcado: a volta seguinte devolve de novo, sem ler outra vez', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() } })
+  m.est.sinalRc = 1
+  await arrancar(m)
+  expect(m.est.lerSinais).toHaveLength(1)
+  expect(m.est.sinaisLoop).toHaveLength(1) // tentou
+  expect(m.est.disco.get(ARQ_SINAL)).toBe(NO_DISCO()) // o gravador falhou: o disco segue com o armado do relógio
+  await minuto(m)
+  expect(m.est.lerSinais).toHaveLength(1)
+  expect(m.est.sinaisLoop).toHaveLength(2)
+  m.est.sinalRc = 0
+  await minuto(m)
+  expect(m.est.sinaisLoop).toHaveLength(3)
+  expect(noDisco(m)).toMatchObject({ estado: 'nao_conferivel' })
+  await minuto(m, 3)
+  expect(m.est.sinaisLoop).toHaveLength(3)
+  expect(m.est.lerSinais).toHaveLength(1)
+})
+test('relogio-recarga-le-1-vez (o relógio volta a falar depois da devolução): grava armado na hora, com origem, e a volta que cala devolve sem ler outra vez', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() } })
+  await arrancar(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel' })
+  m.est.relogioResposta = QUIETA
+  await minuto(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', origem: 'relogio' })
+  m.est.relogioResposta = CALADA
+  await minuto(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel' })
+  expect(m.est.lerSinais).toHaveLength(1)
+})
+
+test('sinal-com-origem (pura): gravarSinalLoop põe a origem relogio no sinal e só ela; sem origem o sinal não leva o campo', () => {
+  const ok = { pluginRoot: '/p', estado: 'armado', intervalo: 1, dinamico: 0, sessao: 's-1', emMs: 1_700_000_000_000 }
+  expect(JSON.parse(gravarSinalLoop({ ...ok, origem: 'relogio' })!.stdin).sinal).toEqual({ estado: 'armado', intervalo: 1, dinamico: 0, sessao: 's-1', em: new Date(ok.emMs).toISOString(), origem: 'relogio' })
+  const sem = JSON.parse(gravarSinalLoop(ok)!.stdin).sinal
+  expect(sem).toEqual({ estado: 'armado', intervalo: 1, dinamico: 0, sessao: 's-1', em: new Date(ok.emMs).toISOString() })
+  expect('origem' in sem).toBe(false)
+  for (const ruim of ['dono', '', 1, null, {}]) expect(gravarSinalLoop({ ...ok, origem: ruim as any })).toBeNull()
+})
+test('sinal-com-origem (leitor): interpretarSinalLoop devolve a origem só quando ela existe e é texto; o resto do sinal não muda', () => {
+  const base = { estado: 'armado', intervalo: 1, dinamico: 0, sessao: 's-1', em: 'x' }
+  expect(interpretarSinalLoop(JSON.stringify({ ...base, origem: 'relogio' }), 's-1')).toEqual({ ...base, origem: 'relogio' })
+  const sem = interpretarSinalLoop(JSON.stringify(base), 's-1')
+  expect(sem).toEqual(base)
+  expect('origem' in sem).toBe(false)
+  for (const ruim of [1, null, {}, true]) expect('origem' in interpretarSinalLoop(JSON.stringify({ ...base, origem: ruim }), 's-1')).toBe(false)
+  expect(interpretarSinalLoop(JSON.stringify({ ...base, origem: 'relogio' }), 's-2').estado).toBe('nao_conferivel')
+})
+test('sinal-com-origem: o armado que o relógio grava leva a origem (na volta e no Stop do mod); o do Stop com session_crons, não; sinalComRelogio não muda', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m)
+  expect(m.est.sinaisLoop[0].q.sinal).toMatchObject({ estado: 'armado', origem: 'relogio' }) // a volta
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [SINAL_ARMADO_INTERVALO] }); await drena(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', origem: 'relogio' }) // o Stop com o relógio falando
+  m.est.relogioResposta = CALADA
+  await minuto(m)
+  await $.classic.Stop({ session_id: 'sess-1', session_crons: [SINAL_ARMADO_INTERVALO] }); await drena(m)
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'armado', intervalo: 1, dinamico: 0 })
+  expect('origem' in ultimoSinal(m)).toBe(false) // o /loop do dono: sem origem
   expect(sinalComRelogio({ session_crons: [] }, true)).toEqual({ estado: 'armado', intervalo: 1, dinamico: 0 })
 })
 
