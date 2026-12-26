@@ -8,6 +8,14 @@
   "cwd": "plugins/gabarito-mestre"
  },
  {
+  "nome": "T6t_le_o_disco_mesmo_com_o_armado_do_mod",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (armadoGravado === null) await lerArmadoDaRecarga($, propria);",
+  "para": "await lerArmadoDaRecarga($, propria);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
   "nome": "T6a2_recarga_do_argv_real_nao_devolve",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "de": "if (armadoGravado === null) await lerArmadoDaRecarga($, propria);",

@@ -8534,6 +8534,28 @@ test('relogio-recarga-le-1-vez (raiz que falha): sem a raiz da sessão a volta n
   expect(m.est.lerSinais[0].init.cwd).toBe(RAIZ)
   expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel' })
 })
+test('relogio-recarga-le-1-vez (id de sessão fora do padrão): um id que não serve de nome de arquivo não vira leitura (nem de outro arquivo), e a volta não derruba', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO() }, sessaoId: '../fora' })
+  await arrancar(m)
+  await minuto(m, 2)
+  expect(RELOGIOS(m)).toHaveLength(3)
+  expect(m.est.lerSinais).toHaveLength(0)
+  expect(m.est.sinaisLoop).toHaveLength(0)
+})
+test('relogio-recarga-le-1-vez (o mod tem armado seu): com o armado do próprio mod ainda marcado (a devolução falhou) a volta que cala devolve sem ler o disco, mesmo que o último arquivo gravado seja de outra sessão', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await arrancar(m) // o armado do mod, gravado
+  m.est.relogioResposta = CALADA
+  m.est.sinalRc = 1
+  await minuto(m) // a devolução tenta e o gravador falha: o armado segue marcado
+  expect(m.est.sinaisLoop).toHaveLength(2)
+  m.est.sinalRc = 0
+  await $.classic.Stop({ session_id: 'outra', session_crons: [] }); await drena(m) // o último arquivo que o mod gravou é o de outra sessão
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'ausente', sessao: 'outra' })
+  await minuto(m)
+  expect(m.est.lerSinais).toHaveLength(0) // o mod sabe o que gravou: não lê
+  expect(ultimoSinal(m)).toMatchObject({ estado: 'nao_conferivel', sessao: 'sess-1' }) // devolveu o armado do mod
+})
 test('relogio-recarga-le-1-vez (sessão nova): depois do /clear a sessão nova lê o arquivo dela 1 vez; o armado da anterior fica como está', async ($, on) => {
   const m = mundo($, on, { relogioResposta: CALADA, discoDeSinais: { [ARQ_SINAL]: NO_DISCO(), 'contexto/loop-dinamico.sess-2.json': NO_DISCO({}, 'sess-2') } })
   await arrancar(m)
