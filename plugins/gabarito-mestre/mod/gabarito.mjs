@@ -507,9 +507,10 @@ async function executarPouso($, c, percent, x, tentativa) {
     } catch { /* cai abaixo */ }
     if (!enviado) {
       // REQ-POU-3: depois do /clear o contexto já está limpo e a fronteira consumida; o submit falho NÃO é `sem_pouso`. Sem `loop.parar`,
-      // `desistiu` intocado e nenhum segundo /clear; o wakeup do /loop ou a próxima mensagem do dono reabre o turno.
+      // `desistiu` intocado e nenhum segundo /clear; o relógio (ou o wakeup do /loop, sem relógio) ou a próxima mensagem do dono reabre o turno.
       try { await $.store.delete(chave); } catch { /* sessão seguinte reinicia o estado */ }
-      await avisar($, 'gabarito: retomada pelo contexto; o wakeup do /loop ou sua próxima mensagem reabre o turno');
+      fimDoTurno = { ms: await agoraDoMod($), falhou: true }; // GM-35 T6: o turno da retomada que o motor não abriu falhou, como o do relógio (abrirTurnoDoRelogio): a ficha seguinte sai no prazo curto
+      await avisar($, 'gabarito: retomada pelo contexto; o relógio ou sua próxima mensagem reabre o turno');
       return;
     }
     const gravou = await gravar($, c, { agente: 'orquestrador', tipo: 'sessao.retomada', dados: { via: 'mod', chars: texto.length } });
