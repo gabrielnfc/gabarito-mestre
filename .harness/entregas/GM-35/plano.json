@@ -570,7 +570,9 @@
         "plugins/gabarito-mestre/gates/dist/projeto.js",
         "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
         "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t19.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t19.json",
+        "plugins/gabarito-mestre/gates/dist/plano.js",
+        "plugins/gabarito-mestre/gates/scripts/onboarding-herdar.mjs"
       ],
       "reqs": [
         "REQ-PNL-3"
@@ -585,7 +587,7 @@
         "fumaca-diario-antigo: a fixture gravada no formato da 2.8.2 é lida sem edição: as 3 tasks contam como integradas, com aviso; lerEstrito ok.",
         "fumaca-tempo-de-leitura: 150 entregas e 12 worktrees ⇒ painel.mjs estado responde em menos de 5 s (menor de 3 medidas) e o relatório traz o número; a contagem de processos git vai no relatório.",
         "fumaca-ci-nao-acompanhada: entrega sem ci.resultado ⇒ em 120 colunas o rodapé diz 'CI não acompanhada por este painel'.",
-        "so-alvo: dist/projeto.js, dist/painel-esquadrao.js e scripts/comando-dono.mjs entram só como alvo das mutações; o diff da T19 não muda nenhum dos três.",
+        "so-alvo: dist/projeto.js, dist/painel-esquadrao.js, dist/plano.js, scripts/comando-dono.mjs e scripts/onboarding-herdar.mjs entram só como alvo das mutações; o diff da T19 não muda nenhum dos cinco.",
         "Mutações (no dist, a fumaça tem de cair): T19a projeto.js conta as não medidas como restantes; T19b painel-esquadrao.js some com 'sem medição'; T19c comando-dono.mjs grava o acerto sem prova."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fumaca-painel-real.test.mjs test/painel-real.test.ts test/painel-conta.test.ts test/encerrar-acerto.test.mjs && node scripts/build.mjs --check",
