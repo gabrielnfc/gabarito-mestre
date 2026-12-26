@@ -12,7 +12,7 @@ import { raizSegura } from './_raiz-segura.mjs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { decisoesDaSombra, dependeDeVoce, entregueDe, etaDe, projetarPainel, TABELA_PARAR, umaLinhaDe } from '../src/painel.ts';
+import { decisoesDaSombra, dependeDeVoce, entregueDe, etaDe, projetarPainel, relogioVaiAssumir, TABELA_PARAR, umaLinhaDe } from '../src/painel.ts';
 import { renderPainel } from '../src/painel.ts';
 import { append, duracoes, lerEstrito, mediana } from '../src/diario.ts';
 import { contarConsultas } from '../src/sombra.ts';
@@ -2177,4 +2177,154 @@ test('aviso-so-pelo-titulo-base-da-config (#97, T31m): com entrega.base next na 
   assert.equal(mb.ok, true);
   assert.equal(doMedir(mb).length, 1, 'medir, head na main, base next: não cala');
   assert.equal(avisosTitulo(b).length, 1, 'estado, head na main, base next: não cala');
+});
+
+// ---------------------------------------------------------------- GM-35 T8 (REQ-REL-1): `relogioVaiAssumir`, a regra única do Stop e do painel
+// Cada cláusula tem o caso que cai quando ela sai, com todas as outras valendo. Mutações: gates/test/mutacoes/gm35-t8.json.
+
+type EntradaAssume = Parameters<typeof relogioVaiAssumir>[0];
+/** Tudo vale: a ação é despachar, o diário não tem task nem parada, a fila foi lida e está sem item do orquestrador, a leitura própria é fresca, sem pouso, abaixo do teto, ainda não pedida. */
+const ASSUME_OK = (): Record<string, unknown> => ({ acao: { tipo: 'despachar', itens: [] }, eventos: D([e(0, 'ci.resultado', { verde: true })]), fila: [], medicao: med(20), pousoPendente: false, noTeto: false, jaPedida: false });
+const assume = (troca: Record<string, unknown>): boolean => relogioVaiAssumir({ ...ASSUME_OK(), ...troca } as EntradaAssume);
+
+test('assume-regra-vale: com todas as condições a regra vale; o diário sem task e sem parada, com outros eventos, não a tira', () => {
+  assert.equal(assume({}), true);
+  assert.equal(assume({ eventos: [] }), true, 'diário vazio');
+  assert.equal(assume({ eventos: D([e(0, 'guarda.ask' as TipoEvento, { alvo: 'x' }), e(1, 'ci.resultado', { verde: true }), e(2, 'aprendizado.nada', { motivo: 'm' })]) }), true);
+});
+
+test('assume-so-despachar: cada ação do núcleo que não é despachar tira a regra; ação ausente ou torta também', () => {
+  for (const tipo of ['integrar', 'resolver', 'aprender', 'parar', 'pousar', 'esperar', 'retomar', 'continuar', 'assumir', 'concluir']) {
+    assert.equal(assume({ acao: { tipo } }), false, tipo);
+  }
+  for (const acao of [null, undefined, 'despachar', 7, [], {}, { tipo: 1 }]) assert.equal(assume({ acao }), false, JSON.stringify(acao));
+});
+
+test('assume-sem-task-iniciada: task.iniciada ou task.assumida no diário tira a regra, de qualquer task e sessão; o diário ilegível também', () => {
+  assert.equal(assume({ eventos: D([ini(0, 'T1')]) }), false, 'task.iniciada');
+  assert.equal(assume({ eventos: D([e(0, 'ci.resultado', { verde: true }), ini(1, 'T9', 'revisor', {}), e(2, 'ci.resultado', { verde: true })]) }), false, 'task.iniciada de qualquer papel, no meio do diário');
+  assert.equal(assume({ eventos: D([e(0, 'task.assumida' as TipoEvento, { task: 'T1' }, 's2')]) }), false, 'task.assumida de outra sessão');
+  for (const eventos of [null, undefined, 'x', 7, {}, [null], [3], ['task.iniciada']]) assert.equal(assume({ eventos }), false, JSON.stringify(eventos));
+});
+
+test('assume-sem-loop-parar: um loop.parar no diário tira a regra, de qualquer motivo e sessão', () => {
+  assert.equal(assume({ eventos: D([parar(0)]) }), false);
+  assert.equal(assume({ eventos: D([parar(0, 'ci_vermelho', {}, 's7')]) }), false);
+  assert.equal(assume({ eventos: D([e(0, 'ci.resultado', { verde: true }), parar(1, 'teto_rodadas', { task: 'T1' })]) }), false);
+});
+
+test('assume-fila: item do orquestrador ou da Sombra tira a regra, também o que aguarda; mensagem e item do dono não; fila não lida pede', () => {
+  const item = (extra: Record<string, unknown>) => ({ id: 's:1', tipo: 'duvida', responsavel: 'orquestrador', tasks: [], ...extra });
+  assert.equal(assume({ fila: [item({})] }), false, 'orquestrador');
+  assert.equal(assume({ fila: [item({ responsavel: 'sombra' })] }), false, 'sombra');
+  assert.equal(assume({ fila: [item({ aguardando: true })] }), false, 'orquestrador que aguarda ainda é item da fila');
+  assert.equal(assume({ fila: [item({ responsavel: 'dono' }), item({})] }), false, 'um dono e um orquestrador');
+  assert.equal(assume({ fila: [item({ tipo: 'mensagem' })] }), true, 'mensagem não é item que espera (a regra do comFila)');
+  assert.equal(assume({ fila: [item({ responsavel: 'dono' })] }), true, 'a dúvida só do dono não tira: a resposta dele acorda a sessão');
+  assert.equal(assume({ fila: [] }), true);
+  for (const fila of [undefined, null, 'x', 7, {}, [null], [3], ['orquestrador']]) assert.equal(assume({ fila }), false, `fila não lida: ${JSON.stringify(fila)}`);
+});
+
+test('assume-leitura-propria: sem leitura própria fresca do mod a regra não vale; 120 s ainda é fresca', () => {
+  const com = (leitura: Record<string, unknown>, sessaoAtual: string | null = 'S1') => ({ x: 50, agoraMs: AGORA, sessaoAtual, leituras: [{ sessao: 'S1', percent: 20, fonte: 'mod', emMs: AGORA - 10_000, ...leitura }] });
+  assert.equal(assume({ medicao: com({}) }), true);
+  assert.equal(assume({ medicao: com({ emMs: AGORA - 120_000 }) }), true, 'no limite exato: 120 s');
+  assert.equal(assume({ medicao: com({ emMs: AGORA - 120_001 }) }), false, 'velha por 1 ms');
+  assert.equal(assume({ medicao: com({ fonte: 'status' }) }), false, 'fonte que não é o mod');
+  assert.equal(assume({ medicao: com({}, 'S9') }), false, 'a leitura é de outra sessão');
+  assert.equal(assume({ medicao: com({}, null) }), false, 'sessão desconhecida');
+  assert.equal(assume({ medicao: { x: 50, agoraMs: AGORA, sessaoAtual: 'S1', leituras: [] } }), false, 'sem leitura');
+  for (const medicao of [undefined, null, 'x', 7]) assert.equal(assume({ medicao }), false, JSON.stringify(medicao));
+});
+
+test('assume-pouso-ou-teto-regra: pouso pendente ou contexto no teto tira a regra; só `false` vale, ausente ou torto pede', () => {
+  assert.equal(assume({ pousoPendente: true }), false);
+  assert.equal(assume({ noTeto: true }), false);
+  assert.equal(assume({ pousoPendente: true, noTeto: true }), false);
+  for (const v of [undefined, null, 0, 'false']) {
+    assert.equal(assume({ pousoPendente: v }), false, `pousoPendente ${JSON.stringify(v)}`);
+    assert.equal(assume({ noTeto: v }), false, `noTeto ${JSON.stringify(v)}`);
+  }
+});
+
+test('assume-ja-pedida-regra: a ação já pedida sem progresso tira a regra; só `false` vale, ausente ou torto pede', () => {
+  assert.equal(assume({ jaPedida: true }), false);
+  for (const v of [undefined, null, 0, 'false']) assert.equal(assume({ jaPedida: v }), false, JSON.stringify(v));
+});
+
+/** O painel com o loop `ausente`, onboarding, nada iniciado e a cena de `ASSUME_OK`: `troca` muda o que o caso quer mudar. */
+const painelAssume = (troca: Record<string, unknown> = {}, itens: Item[] = []): EstadoPainel =>
+  projNovo(P('T1', 'T2'), D(itens), { agoraMs: AGORA, onboarding: true, loopDinamico: 'ausente', medicaoPouso: med(20), fila: [], acaoJaPedida: false, ...troca } as Partial<EntradaPainel>);
+/** Qualquer dos dois pedidos do painel: "ligar o loop automático" ou, com o pouso pendente, "ligar o loop automático antes de limpar a conversa". */
+/** O `loop.parar` com a pendência de aprendizado dele fechada: sem ela a ação do núcleo é `aprender`, não `despachar`. */
+const PARADA_FECHADA: Item[] = [parar(0, 'sem_progresso'), e(1, 'aprendizado.nada', { gatilho: { sessao: 's1', seq: 1 }, motivo: 'teste' }, 'ap')];
+const pedeLoop = (s: EstadoPainel): boolean => motivos(s).some((m) => m === MOTIVO_LIGAR_LOOP || m === MOTIVO_LIGAR_ANTES_DO_CLEAR);
+
+test('assume-despachar (painel): onboarding, 1ª task por despachar, leitura própria fresca e sinal ausente ⇒ o painel não pede o /loop; sem a regra ele pede', () => {
+  assert.equal(pedeLoop(painelAssume()), false, JSON.stringify(motivos(painelAssume())));
+  assert.ok(!desenho(painelAssume()).includes('ligar o loop automático'));
+  // controle: o sinal que já não está armado e a regra que não vale são o pedido de sempre
+  assert.equal(pedeLoop(painelAssume({ fila: undefined })), true, 'fila não lida');
+});
+
+test('assume-regra-no-painel: cada cláusula da regra tira o silêncio do painel (e o pedido do /loop volta)', () => {
+  const pede = (troca: Record<string, unknown>, itens: Item[] = []): boolean => pedeLoop(painelAssume(troca, itens));
+  assert.equal(pede({ medicaoPouso: undefined }), true, 'sem leitura');
+  assert.equal(pede({ medicaoPouso: med(20, 'S9') }), true, 'leitura de outra sessão');
+  assert.equal(pede({ medicaoPouso: { ...med(20), leituras: [{ sessao: 'S1', percent: 20, fonte: 'mod', emMs: AGORA - 121_000 }] } }), true, 'leitura velha');
+  assert.equal(pede({ fila: undefined }), true, 'fila não lida');
+  assert.equal(pede({ fila: [{ id: 's:1', tipo: 'duvida', responsavel: 'orquestrador', tasks: [] }] }), true, 'item do orquestrador');
+  assert.equal(pede({ fila: [{ id: 's:1', tipo: 'duvida', responsavel: 'sombra', tasks: [] }] }), true, 'item da Sombra');
+  assert.equal(pede({ fila: [{ id: 's:1', tipo: 'duvida', responsavel: 'dono', tasks: [] }] }), false, 'a dúvida só do dono não tira o silêncio');
+  assert.equal(pede({}, PARADA_FECHADA), true, 'loop.parar');
+  assert.equal(pede({ acaoJaPedida: true }), true, 'já pedida');
+  assert.equal(pede({ acaoJaPedida: undefined }), true, 'o contador do Stop não lido');
+  assert.equal(pede({ medicaoPouso: med(62) }), true, 'no teto');
+  assert.equal(pede({ pousoPendente: true }), true, 'pouso pendente do mod');
+  assert.equal(pede({}, [...FRONTEIRA, pouso(5, 'S1')]), true, 'pouso pendente no diário (e task iniciada)');
+  assert.equal(pede({}, FRONTEIRA), true, 'depois do iniciar');
+  assert.equal(pede({}, [e(0, 'task.assumida' as TipoEvento, { task: 'T1' })]), true, 'task.assumida');
+  assert.equal(pede({ loopDinamico: 'armado' }), false, 'armado: nenhum dos dois pede');
+});
+
+test('assume-resolver (painel): a dúvida técnica aberta antes da 1ª task vem como item do orquestrador na fila ⇒ o painel pede o /loop', () => {
+  const duvida = { id: 'loop:1', tipo: 'duvida', responsavel: 'orquestrador', tasks: [], texto: 'a coluna é nula?' };
+  assert.equal(pedeLoop(painelAssume({ fila: [duvida] })), true);
+  assert.equal(pedeLoop(painelAssume({ fila: [] })), false);
+});
+
+test('assume-parado (painel): loop.parar antes da 1ª task ⇒ o painel pede o /loop; sem ele, não', () => {
+  assert.equal(pedeLoop(painelAssume({}, PARADA_FECHADA)), true, 'a ação do núcleo segue despachar: a pendência de aprendizado da parada está fechada');
+  assert.equal(pedeLoop(painelAssume({}, [])), false);
+});
+
+test('assume-depois-do-iniciar (painel): task iniciada e sinal não armado ⇒ o painel pede o /loop (a ação segue despachar a T2)', () => {
+  const s = painelAssume({}, FRONTEIRA);
+  assert.equal(pedeLoop(s), true, JSON.stringify(motivos(s)));
+  assert.equal(pedeLoop(painelAssume({}, [])), false, 'controle: sem task iniciada ele cala');
+});
+
+test('assume-pouso-ou-teto (painel): pouso pendente ou contexto no teto ⇒ o painel segue como hoje (pede o /loop)', () => {
+  assert.equal(pedeLoop(painelAssume({ medicaoPouso: med(62) })), true);
+  assert.equal(pedeLoop(painelAssume({ pousoPendente: true })), true);
+});
+
+test('assume-ja-pedida (painel): a ação já pedida sem progresso ⇒ o painel pede o /loop; só `false` cala', () => {
+  assert.equal(pedeLoop(painelAssume({ acaoJaPedida: true })), true);
+  assert.equal(pedeLoop(painelAssume({ acaoJaPedida: undefined })), true);
+  assert.equal(pedeLoop(painelAssume({ acaoJaPedida: false })), false);
+});
+
+test('assume-sem-onboarding-integrar-pousar (painel): a regra só cala o despachar: com integrar ou pousar o painel segue pedindo o /loop, e com onboarding ausente não pede nunca', () => {
+  // T1 aprovada e não integrada: a ação é integrar (e há task iniciada); o pedido de sempre
+  assert.equal(pedeLoop(painelAssume({}, [ini(0, 'T1'), con(1, 'T1'), ini(2, 'T1', 'revisor'), ver(3, 'T1', true)])), true);
+  assert.equal(pedeLoop(painelAssume({ onboarding: false })), false);
+});
+
+test('assume-nunca-lanca: entrada que não é objeto ou com leitura que lança pede, nunca lança', () => {
+  for (const x of [undefined, null, 'x', 7, []]) assert.equal(relogioVaiAssumir(x as EntradaAssume), false, JSON.stringify(x));
+  const hostil = new Proxy({}, { get() { throw new Error('boom'); } });
+  assert.equal(assume({ eventos: hostil }), false);
+  assert.equal(assume({ fila: hostil }), false);
+  assert.equal(relogioVaiAssumir(hostil as EntradaAssume), false);
 });

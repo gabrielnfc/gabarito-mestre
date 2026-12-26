@@ -503,7 +503,8 @@ function acrescentarAvisos(saida, ctx) {
     msgs.push(`Loop da entrega ${limpo(p.entrega)}: contexto em ${Math.round(p.percent)} % (teto ${Number(p.x.toFixed(1))} %), é hora de limpar a conversa. Quem limpa é o mod (pouso automático), não o agente: nenhum comando seu é preciso.`);
   }
   const precisaDoLoop = p.pendente || p.noTeto || ['despachar', 'integrar', 'pousar', 'resolver'].includes(p.acao.tipo);
-  if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop
+  // GM-35 T8: a regra do relógio vem ANTES de `jaAvisou`, que grava: o silêncio nunca gasta o aviso de 1 vez por sessão (a conferência dela não grava nada)
+  if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop && !(typeof p.relogioVaiAssumir === 'function' && p.relogioVaiAssumir() === true)
     && !jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')) {
     msgs.push(`Loop da entrega ${limpo(p.entrega)}: ligar o loop automático (um /loop sem intervalo, com a tarefa de seguir o loop da entrega): sem o sinal dele nesta sessão nada retoma o trabalho depois do pouso.`);
   }
@@ -765,6 +766,19 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   } catch (e) {
     return sai(aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));
   }
+  // GM-35 T8 (REQ-REL-1): a regra ÚNICA `relogioVaiAssumir` (dist/painel.js, a mesma do painel; nenhuma cópia da condição aqui): o relógio acorda a sessão depois do `iniciar`, então com o mod, nenhuma task iniciada
+  // e a ação `despachar` o Stop não pede o /loop. `jaPedida` sai do contador de ANTES deste Stop (o `contarDoStop` o regrava depois): mesma contagem de progresso e a chave da mesma ação. Avaliada só em `acrescentarAvisos`
+  // (com a ação final de `ctx.p.acao`); `dist/painel.js` ausente, regra que falta ou que lança ⇒ `false`: pede o /loop, como antes.
+  const contadorDoPedido = lerContador(join(raiz, '.harness', 'stop-contador.json'), entrega).anterior;
+  ctx.p.relogioVaiAssumir = () => {
+    try {
+      if (!dpc.ok || typeof dpc.mod.relogioVaiAssumir !== 'function') return false;
+      const acaoAgora = ctx.p.acao;
+      const jaPedida = contadorDoPedido !== null && contadorDoPedido.linhas === dl.mod.linhasDeProgresso(eventos)
+        && typeof contadorDoPedido.acao === 'string' && contadorDoPedido.acao === dst.mod.chaveDaAcao(acaoAgora);
+      return dpc.mod.relogioVaiAssumir({ acao: acaoAgora, eventos, fila: fila.itens, medicao, pousoPendente: pousoPendenteDoProxima, noTeto, jaPedida }) === true;
+    } catch { return false; }
+  };
   const doOrquestrador = (i) => i?.tipo !== 'mensagem' && (i?.responsavel === 'orquestrador' || i?.responsavel === 'sombra');
   // A parada do núcleo (e o aprendizado, que o relógio vê pela ação do núcleo) nunca some no silêncio de "já dita" depois do `loop.parar`. A `parar contexto_base_alto` não é dessas: o agente não a resolve, ela sai calada.
   const baseAltaParada = (a) => a?.tipo === 'parar' && a.motivo === 'contexto_base_alto';
