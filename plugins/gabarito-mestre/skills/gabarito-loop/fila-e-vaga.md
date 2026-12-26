@@ -77,5 +77,8 @@ Vaga presa:
 - Sem o mod (ou com o relógio parado), o Stop, o painel e o DEPENDE repetem o aviso do `/loop` até o sinal aparecer.
 - `abrir` é idempotente: worktree já aberta volta com `ja_aberta:true`.
 - Trava parcial não para o loop: o `lote` vai ao dono e a `acao` segue.
+- `lote` igual ao da última mensagem ao dono: não o repita se nada mudou.
+- `parar{motivo}`: não reabra o que a regra manda escalar.
+- `esperar{contenda_externa}`: ao integrar na outra entrega a task que segura a sua, o `proxima` solta; o `aviso` diz qual entrega segura.
 - `parar{contexto_base_alto}`: nada fica gravado.
 - Sem o mod faltam só o pouso automático, a medição do orquestrador e o `/gabarito` do mod.
