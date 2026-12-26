@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GUARDA, CONFIG, git, montar, sessaoNova, rodarBruto, rodar, eventosDe } from './_adaptador-helpers.mjs';
@@ -71,20 +71,26 @@ describe('diário', () => {
     const dir = join(repo, '.harness', 'entregas', 'GM-9');
     mkdirSync(dir, { recursive: true });
     // lock fresco de outro dono: o append espera o lock envelhecer 2 s (ou desiste em 3 s); a decisão não pode esperar por isso
-    writeFileSync(join(dir, `events.${sessao}.jsonl.lock`), 'outro');
+    const lock = join(dir, `events.${sessao}.jsonl.lock`);
+    writeFileSync(lock, 'outro');
     const entrada = { tool_name: 'Bash', tool_input: { command: "psql -h db.prod.exemplo.com -c 'DROP TABLE t'" }, session_id: sessao, cwd: repo };
     const t0 = performance.now();
-    const { primeiroStdout, fim, status, stdout } = await new Promise((ok) => {
+    const { lockNoPrimeiroByte, fim, status, stdout } = await new Promise((ok) => {
       const p = spawn(process.execPath, [GUARDA], { cwd: repo, env: { ...process.env, CLAUDE_PROJECT_DIR: repo, HOME: mkdtempSync(join(tmpdir(), 'gm-home-')), TMPDIR: mkdtempSync(join(tmpdir(), 'gm-adapt-tmp-')) } });
-      let primeiro = null;
+      let lockLido;
       let out = '';
-      p.stdout.on('data', (d) => { primeiro ??= performance.now() - t0; out += d; });
-      p.on('close', (code) => ok({ primeiroStdout: primeiro, fim: performance.now() - t0, status: code, stdout: out }));
+      // a prova é a ORDEM, não quantos ms levou: quando chega o 1º byte da decisão, o lock alheio ainda é o de 'outro'.
+      // Se a guarda esperasse o append, ele já teria quebrado o lock velho e tomado/solto o dele (conteúdo outro ou ausente).
+      p.stdout.on('data', (d) => {
+        if (lockLido === undefined) lockLido = existsSync(lock) ? readFileSync(lock, 'utf8') : null;
+        out += d;
+      });
+      p.on('close', (code) => ok({ lockNoPrimeiroByte: lockLido, fim: performance.now() - t0, status: code, stdout: out }));
       p.stdin.end(JSON.stringify(entrada));
     });
     assert.equal(status, 0);
     assert.equal(JSON.parse(stdout).hookSpecificOutput.permissionDecision, 'ask');
-    assert.ok(primeiroStdout < 1500, `decisão levou ${primeiroStdout?.toFixed(0)} ms para sair`);
+    assert.equal(lockNoPrimeiroByte, 'outro', 'a decisão saiu depois de o append mexer no lock (esperou o diário)');
     assert.ok(fim > 1800, `o append deveria ter esperado o lock até envelhecer 2 s (${fim.toFixed(0)} ms): o teste não exercita o lock`);
     assert.ok(fim < 4800, `processo levou ${fim.toFixed(0)} ms, perto do timeout do hook`);
   });
