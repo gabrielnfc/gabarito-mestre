@@ -355,6 +355,56 @@ test('recarga-stop-pede-o-loop (saída do leitor real): arquivo ausente ⇒ rc 0
   assert.equal(lerSinalGravado({ sessao: undefined }), null);
 });
 
+/** Uma worktree git de verdade do repo `amb` (a sessão do dono pode abrir ali): o sinal da sessão mora no checkout PRINCIPAL. */
+function worktreeDe(amb) {
+  const dir = join(novoTmp('relogio-lig-wt-'), 'wt');
+  const r = spawnSync('git', ['worktree', 'add', '-q', '-b', `wt-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, dir], { cwd: amb.dir, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+  return dir;
+}
+const rodarReal = (q, cwd) => spawnSync(process.execPath, q.argv.slice(1), { cwd, input: q.stdin, encoding: 'utf8', timeout: 30_000 });
+
+test('recarga-stop-pede-o-loop (caminho do sinal): o gravador e o leitor reais, a partir da raiz, de uma subpasta e de uma worktree git, escrevem e leem o MESMO arquivo, o da raiz principal; nada é criado no cwd', async () => {
+  const { lerSinalGravado, gravarSinalLoop } = await import(MOD_URL);
+  const amb = pronta();
+  const sub = join(amb.dir, 'src');
+  const wt = worktreeDe(amb);
+  const wtSub = join(wt, 'src');
+  mkdirSync(wtSub, { recursive: true });
+  for (const [nome, cwd] of [['raiz', amb.dir], ['subpasta', sub], ['worktree', wt], ['subpasta da worktree', wtSub]]) {
+    const sessao = `s-${nome.replace(/[^a-z]/g, '')}`;
+    const principal = join(amb.dir, '.harness', 'contexto', `loop-dinamico.${sessao}.json`);
+    // leitor primeiro: sem arquivo na raiz principal, ausente
+    const vazio = rodarReal(lerSinalGravado({ sessao }), cwd);
+    assert.equal(vazio.status, 0, `${nome}: ${vazio.stderr}`);
+    assert.deepEqual(JSON.parse(vazio.stdout), { ok: true, texto: null }, nome);
+    // gravador: o arquivo nasce na raiz principal
+    const g = gravarSinalLoop({ pluginRoot: PLUGIN, estado: 'armado', intervalo: 1, dinamico: 0, sessao, emMs: Date.parse('2026-12-26T10:00:00Z'), origem: 'relogio' });
+    const gr = rodarReal(g, cwd);
+    assert.equal(gr.status, 0, `${nome}: ${gr.stderr}`);
+    assert.equal(existsSync(principal), true, `${nome}: o sinal é gravado na raiz principal`);
+    assert.equal(JSON.parse(readFileSync(principal, 'utf8')).sessao, sessao, nome);
+    if (cwd !== amb.dir) assert.equal(existsSync(join(cwd, '.harness', 'contexto')), false, `${nome}: nada de .harness/contexto no cwd`);
+    // leitor de novo: lê o arquivo da raiz principal, byte a byte
+    const lido = rodarReal(lerSinalGravado({ sessao }), cwd);
+    assert.equal(lido.status, 0, `${nome}: ${lido.stderr}`);
+    assert.deepEqual(JSON.parse(lido.stdout), { ok: true, texto: readFileSync(principal, 'utf8') }, `${nome}: o leitor lê o arquivo da raiz principal`);
+  }
+});
+
+test('recarga-stop-pede-o-loop (sem repositório): pasta sem git ⇒ o leitor real sai rc 0 com texto null, como arquivo ausente; o gravador real não grava', async () => {
+  const { lerSinalGravado, gravarSinalLoop } = await import(MOD_URL);
+  const fora = novoTmp('relogio-lig-semgit-');
+  const lido = rodarReal(lerSinalGravado({ sessao: R.id }), fora);
+  assert.equal(lido.status, 0, lido.stderr);
+  assert.deepEqual(JSON.parse(lido.stdout), { ok: true, texto: null });
+  const gr = rodarReal(gravarSinalLoop({ pluginRoot: PLUGIN, estado: 'armado', intervalo: 1, dinamico: 0, sessao: R.id, emMs: Date.now(), origem: 'relogio' }), fora);
+  const semGit = spawnSync(process.execPath, lerSinalGravado({ sessao: R.id }).argv.slice(1), { cwd: fora, input: lerSinalGravado({ sessao: R.id }).stdin, encoding: 'utf8', timeout: 30_000, env: { ...process.env, PATH: '' } });
+  assert.notEqual(semGit.status, 0, 'o git que nem inicia não é pasta fora de repositório: é erro, rc 1');
+  assert.notEqual(gr.status, 0, 'sem repositório o gravador não grava');
+  assert.equal(existsSync(join(fora, '.harness')), false);
+});
+
 // ───────────────────────────────────────────────────────────────────────────────── relogio-atravessa-as-camadas
 
 test('relogio-atravessa-as-camadas: a ação que o CLI real deixou vira 1 turno no mod, com a linha do script real; o turno que falha volta ao script e a ficha seguinte sai em 5 min, não em 2 h', async () => {
