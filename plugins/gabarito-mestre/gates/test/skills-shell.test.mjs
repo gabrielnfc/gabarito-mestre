@@ -1440,7 +1440,8 @@ test('texto-da-2-8-2-ci-do-linux: o CHANGELOG diz que o CI roda os testes de gat
 import { ambiente as ambienteCli, planoDe as planoCli } from './_loop-cli-helpers.mjs';
 import { JANELA_1M, MAX_TOKENS_1M } from '../lib/config.mjs';
 
-test('skill-retomar-volta-com-progresso: a skill manda reabrir 1 vez por trecho sem progresso e diz o que devolve a vez; o CLI real faz o que ela diz: o `concluir` sem `--motivo` devolve a vez, a reentrega não, e duas mortes sem progresso param em `nao_conseguiu`', () => {
+/** A linha do `retomar` na skill: só texto, sem CLI. O `mutar` conta como `nao_provada` a morte em menos de 25 % do tempo do basal (T4 r1): um teste só de texto cai tão rápido quanto o basal dele. */
+const textoDaRetomada = () => {
   const l = linhaDo(lerSkill(), '   - `retomar` (`task`):');
   assert.ok(l !== undefined, 'a skill não ensina o `retomar`');
   assert.match(l, /Reabra-a 1 vez por trecho sem progresso \(veredito ou `concluir` sem `--motivo` devolve a vez\), sem agente vivo nela:/);
@@ -1448,6 +1449,12 @@ test('skill-retomar-volta-com-progresso: a skill manda reabrir 1 vez por trecho 
   assert.doesNotMatch(l, /Nunca uma 2ª vez/, 'a 2.8.2 proibia a 2ª retomada; a 2.8.3 a devolve com o progresso');
   assert.match(l, /loop\.mjs" reabrir <task>/);
   assert.match(l, /nao_conseguiu/);
+};
+
+test('skill-retomar-texto-da-linha: a linha do `retomar` da skill diz 1 vez por trecho sem progresso, o que devolve a vez e as duas mortes sem progresso em `nao_conseguiu`; a frase da 2.8.2 (nunca uma 2ª vez) saiu', () => textoDaRetomada());
+
+test('skill-retomar-volta-com-progresso: a skill manda reabrir 1 vez por trecho sem progresso e diz o que devolve a vez; o CLI real faz o que ela diz: o `concluir` sem `--motivo` devolve a vez, a reentrega não, e duas mortes sem progresso param em `nao_conseguiu`', () => {
+  textoDaRetomada();
   const voo = () => {
     const amb = ambienteCli({ plano: planoCli([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]) }); // 1 task só: com outra livre o `proxima` despacha a outra
     const ok = (a) => { const r = amb.cli(a); assert.equal(r.rc, 0, `${a.join(' ')}: ${r.out}${r.err}`); return r.j; };
@@ -1577,7 +1584,8 @@ test('texto-da-2-8-3-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.3] ex
 // o corpo da seção [2.8.2] do CHANGELOG, como estava na tag gabarito-mestre--v2.8.2: a 2.8.3 não o reescreve (o furo do redirecionamento e os 109 seguem ali como histórico)
 const SHA256_DA_SECAO_2_8_2 = 'fb7094d236d43e0928ac56d6399e1704ebae76e8b3fccacd0705b91716fe9ede';
 
-test('texto-guarda-redirecionamento: o CHANGELOG [2.8.3] diz o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; o backlog diz o mesmo; a seção [2.8.2] não muda; a guarda real confere os dois lados', async () => {
+/** O que o CHANGELOG [2.8.3] e o backlog dizem da guarda: só texto, sem a guarda real (ver `textoDaRetomada`). */
+async function textoDaGuarda() {
   const { createHash } = await import('node:crypto');
   const sec = secaoDoChangelog('2.8.3', '2.8.2');
   const muda = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Guarda: leitura redirecionada para script\*\*/, 'Muda');
@@ -1597,6 +1605,12 @@ test('texto-guarda-redirecionamento: o CHANGELOG [2.8.3] diz o que a guarda pass
   const antiga = secaoDoChangelog('2.8.2', '2.8.1');
   assert.equal(createHash('sha256').update(antiga).digest('hex'), SHA256_DA_SECAO_2_8_2, 'a seção [2.8.2] do CHANGELOG foi reescrita');
   assert.match(antiga, /A guarda ainda não barra o redirecionamento da saída de uma leitura/, 'a 2.8.2 segue dizendo o furo, como histórico');
+}
+
+test('texto-guarda-texto-do-limite: o CHANGELOG [2.8.3] e o backlog dizem o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; a seção [2.8.2] não muda', () => textoDaGuarda());
+
+test('texto-guarda-redirecionamento: o CHANGELOG [2.8.3] diz o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; o backlog diz o mesmo; a seção [2.8.2] não muda; a guarda real confere os dois lados', async () => {
+  await textoDaGuarda();
   // a guarda real, pelo hook (dist), com o papel implementador e sem papel
   const repo = montar();
   const como = (papel) => (cmd) => rodar(repo, 'Bash', { command: cmd }, { ...papel, cwd: repo });
@@ -1605,4 +1619,97 @@ test('texto-guarda-redirecionamento: o CHANGELOG [2.8.3] diz o que a guarda pass
   for (const c of ['cat x.mjs > scripts/loop.mjs', 'cat scripts/loop.mjs > x.mjs', 'cat scripts/loop.mjs > x.MJS', 'cat scripts/loop.mjs > x']) assert.equal(sub(c).decisao, 'deny', `${c} deveria negar a subagent`);
   for (const c of ['cat scripts/loop.mjs > saida.txt', 'cat scripts/loop.mjs > saida.patch', 'cat scripts/loop.mjs > /dev/null', 'cat scripts/loop.mjs 2>&1', 'cat scripts/l*.mjs > x.mjs']) assert.notEqual(sub(c).decisao, 'deny', `${c} segue passando: ${sub(c).motivo?.slice(0, 100)}`);
   for (const c of ['cat x.mjs > scripts/loop.mjs', 'cat scripts/loop.mjs > x.mjs']) assert.notEqual(orq(c).decisao, 'deny', `${c}: o orquestrador não muda`);
+});
+
+// ── GM-34 T4 r1: os números do relógio são os do código, as frases cortadas da skill estão escritas em outro lugar, o CI não traz a tag ──────────────────────────────────────────────────────────────
+
+test('texto-da-2-8-3-numeros-do-relogio: os prazos e os 8 turnos em 24 h do CHANGELOG [2.8.3] são os do código, valem para o mesmo estado do diário e o estado novo recomeça a conta; 50 % e 2 h conferem', async () => {
+  const { fichaDevida, prazoDaFicha } = await import('../scripts/relogio.mjs');
+  const MIN = 60_000;
+  const HORA = 60 * MIN;
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const relogio = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Relógio sem modelo\*\*/, 'Muda');
+  // os prazos entre fichas, lidos do código
+  const sem = [1, 2, 3, 4, 5].map((n) => prazoDaFicha(n, false) / HORA);
+  const com = [1, 2, 3, 4, 5].map((n) => prazoDaFicha(n, true) / MIN);
+  assert.deepEqual(sem, [2, 2, 6, 6, 6], 'o código: 2 h depois das 2 primeiras fichas e 6 h daí em diante');
+  assert.deepEqual(com, [5, 15, 60, 120, 360], 'o código: 5, 15, 60 e 120 min com o turno que falhou, depois 6 h');
+  assert.ok(relogio.includes(`o mesmo estado volta a abrir um turno ${sem[0]} h depois, até a 3ª ficha, e a cada ${sem[2]} h daí em diante`), 'o CHANGELOG diz o espaço entre as fichas');
+  assert.ok(relogio.includes(`turno que falhou repete em ${com[0]}, ${com[1]}, ${com[2]} e ${com[3]} min, depois a cada ${com[4] / 60} h`), 'o CHANGELOG diz a escada do turno que falhou');
+  // a conta dos turnos em 24 h, minuto a minuto, para UM estado do diário: o pior caso é o turno que sempre falha
+  const turnosEm24h = (falhando) => {
+    const fichas = [];
+    for (let m = 0; m < 24 * 60; m++) {
+      const agora = Date.UTC(2026, 11, 25) + m * MIN;
+      const f = fichaDevida({ classe: 'acao', versao: 1 }, fichas, falhando ? { ms: agora, falhou: true } : undefined, agora);
+      if (f !== null) fichas.push({ classe: f.classe, versao: f.versao, n: f.n, em: agora });
+    }
+    return fichas.length;
+  };
+  const pior = turnosEm24h(true);
+  assert.equal(pior, 8, 'o código: no pior caso, 8 turnos em 24 h para o mesmo estado');
+  assert.ok(turnosEm24h(false) <= pior, 'sem falha cabem menos');
+  assert.ok(relogio.includes(`para o mesmo estado do diário, no máximo ${pior} turnos em 24 h por ação ou parada; estado novo recomeça a conta`), 'o CHANGELOG prende o número e a condição na mesma frase');
+  // estado novo recomeça a conta: a mesma classe, a versão seguinte, 1 minuto depois da 7ª ficha
+  const agora = Date.UTC(2026, 11, 25);
+  const velhas = [{ classe: 'acao', versao: 1, n: 7, em: agora }];
+  assert.equal(fichaDevida({ classe: 'acao', versao: 1 }, velhas, undefined, agora + MIN), null, 'o mesmo estado espera o prazo');
+  assert.deepEqual(fichaDevida({ classe: 'acao', versao: 2 }, velhas, undefined, agora + MIN), { classe: 'acao', versao: 2, n: 1 }, 'o estado novo abre a ficha 1');
+  // a 3ª ficha avisa o dono e a outra sessão ocupada cala até 2 h depois do último progresso: os testes que provam cada um existem
+  assert.ok(testeExiste('esgotou-avisa', 'relogio.test.mjs') && testeExiste('outra-ocupada-cala', 'relogio.test.mjs'));
+  assert.ok(relogio.includes('a 3ª ficha avisa o dono na tela e por notificação'));
+  assert.ok(linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /em `busy` cala o relógio/, 'Limites declarados').includes('até 2 h depois do último progresso'));
+  // a janela: 50 % é 500 mil em 1 milhão, e os 367 mil são os do comentário do código
+  assert.equal(MAX_TOKENS_1M / JANELA_1M, 0.5, 'o código: a limpeza é em 50 % da janela');
+  const janela = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Janela de 1 milhão/, 'Muda');
+  assert.ok(janela.includes('Janela de 1 milhão, limpeza em 50 %'));
+  assert.ok(readFileSync(join(PLUGIN, 'gates', 'scripts', 'onboarding-janela.mjs'), 'utf8').includes('compacta perto de 367 mil'), 'o código diz os 367 mil');
+  assert.ok(janela.includes('compacta perto de 367 mil'));
+});
+
+test('texto-da-2-8-3-recusa-da-sombra-diz-quando-vale: o CHANGELOG [2.8.3] diz que a saída da recusa vale 1 vez por teto e que sem ela a task é do dono, como o anexo', () => {
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const l = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Saídas do teto ditas pelo CLI\*\*/, 'Muda');
+  assert.ok(l.includes('a recusa não libera e a task segue no lote do dono até a emenda ser aprovada'));
+  assert.ok(l.includes('A saída vale 1 vez por teto; sem ela, a task é do dono.'), 'o CHANGELOG diz que a saída vale 1 vez por teto e que sem ela a task é do dono');
+  assert.match(anexoDaSkill(), /A saída vale 1 vez por teto e a recusa nunca libera/);
+});
+
+test('texto-da-2-8-3-limite-do-ci: a `volta-2-8-2` sai `skip` no CI (o job `gates` faz checkout sem tags): o CHANGELOG [2.8.3] diz que a prova é só local e o backlog traz o item', () => {
+  const ci = readFileSync(join(RAIZ, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const job = ci.split(/\n(?=  [a-z][a-z-]*:\n)/).find((b) => /^ {2}gates:/.test(b));
+  assert.ok(job !== undefined, 'o ci.yml tem o job `gates`');
+  assert.doesNotMatch(job, /fetch-tags|fetch-depth: 0|git fetch --tags/, 'o job `gates` passou a trazer as tags: tire o limite do CHANGELOG e do backlog');
+  assert.match(job, /actions\/checkout@/);
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const lim = linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /volta-2-8-2/, 'Limites declarados');
+  assert.match(lim, /`volta-2-8-2` precisa da tag `gabarito-mestre--v2\.8\.2` no clone/);
+  assert.match(lim, /o job `gates` do CI faz checkout sem tags \(`\.github\/workflows\/ci\.yml`\), então lá ela sai `skip` e a prova da volta roda só no clone local\./);
+  const volta = linhaCom(trechoDoChangelog(sec, 'Volta'), /volta-2-8-2/, 'Volta');
+  assert.match(volta, /\(`volta-2-8-2`, `fumaca-gm34\.test\.mjs`; só local, ver "Limites declarados"\)/);
+  const bl = linhaCom(backlogDaRaiz(), /`volta-2-8-2`.*sai `skip` no CI/, 'backlog');
+  assert.match(bl, /Buscar a tag no job \(`fetch-tags: true` no checkout\)/);
+  assert.match(bl, /\| GM-34, review T4 r1 — dono: Gabriel \| próxima mudança do `ci\.yml` \|$/);
+  // sem a tag o teste não passa em silêncio: o cabeçalho dele diz o skip
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'fumaca-gm34.test.mjs'), 'utf8'), /sem a tag/);
+});
+
+/** As frases que a skill perdeu no corte de bytes da T4 e onde cada uma está escrita hoje (git grep, T4 r1): 3 não tinham outra fonte e voltaram ao anexo; a 4ª está no `gabarito.md` dos comandos. */
+const FRASES_DO_CORTE_DA_T4 = [
+  '- `lote` igual ao da última mensagem ao dono: não o repita se nada mudou.',
+  '- `parar{motivo}`: não reabra o que a regra manda escalar.',
+  '- `esperar{contenda_externa}`: ao integrar na outra entrega a task que segura a sua, o `proxima` solta; o `aviso` diz qual entrega segura.',
+];
+
+test('skill-frases-do-corte-seguem-escritas: a regra do lote, o "não reabra o que a regra manda escalar" e a saída da `contenda_externa` estão no anexo `fila-e-vaga.md`, fora da skill; a lista dos estados em voo está nos comandos', () => {
+  const anexo = anexoDaSkill();
+  const sobra = anexo.slice(anexo.indexOf('## O que saiu da skill'));
+  for (const f of FRASES_DO_CORTE_DA_T4) assert.ok(sobra.split('\n').includes(f), `o anexo perdeu a linha: ${f}`);
+  const skill = lerSkill();
+  assert.ok(skill.includes('repasse os itens ao dono numa mensagem só'), 'a regra do lote que a skill guarda segue nela');
+  assert.ok(!skill.includes('não repita o lote'), 'e a frase cortada não voltou à skill: o limite de bytes vale');
+  // a 4ª frase cortada, a lista dos estados em voo do "Retomar": o comando `/gabarito` diz os mesmos estados
+  const cmd = readFileSync(join(PLUGIN, 'commands', 'gabarito.md'), 'utf8');
+  assert.match(cmd, /task em voo continua em voo, e o `proxima` pula uma task `implementando`, `corrigindo`/);
+  assert.ok(Buffer.byteLength(skill) <= 20_945 && skill.split('\n').length <= 81, 'SKILL.md dentro de 80 linhas e 20.945 bytes');
 });
