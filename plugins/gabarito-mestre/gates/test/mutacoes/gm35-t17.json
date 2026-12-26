@@ -1,0 +1,130 @@
+[
+ {
+  "nome": "T17a_variante_curta_so_as_medidas",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "das tasks (${somaFeitas} de ${ouInterroga(tt.tasks)})`,",
+  "para": "das tasks (${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)})`,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='pct-e-fracao-da-mesma-conta' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17b_sem_medicao_cortado_por_caractere",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "const l1 = colunas(l1Com) <= w ? l1Com : l1Base;",
+  "para": "const l1 = colunas(l1Com) <= w ? l1Com : l1Com.slice(0, w);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-sem-medicao-nunca-cortado-nem-some' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17c_chave_ausente_desenha_zero",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "const l1Com = semMed > 0 ? `${l1Base} · ${semMedTxt(semMed)}` : l1Base;",
+  "para": "const l1Com = semMed >= 0 ? `${l1Base} · ${semMedTxt(semMed)}` : l1Base;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-sem-a-chave-igual' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17d_ci_volta_a_sem_execucao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "'CI pendente' : 'CI não acompanhada por este painel')}`",
+  "para": "'CI pendente' : 'CI sem execução')}`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='ci-nao-acompanhada' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17e_singular_da_task_sem_medicao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "`${n} ${n === 1 ? 'task' : 'tasks'} sem medição`",
+  "para": "`${n} tasks sem medição`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-diz-sem-medicao' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17f_previsao_nao_diz_o_que_ficou_de_fora",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (prevFora > 0) sufixos.push(",
+  "para": "if (false && prevFora > 0) sufixos.push(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='previsao-diz-o-que-ficou-de-fora' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17g_previsao_repete_o_que_a_1a_linha_ja_diz",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (semMed > 0 && !semMedNaL1 && semMed !== prevFora)",
+  "para": "if (semMed > 0 && semMed !== prevFora)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-sem-medicao-vai-para-a-linha-da-previsao' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17h_sem_medicao_nunca_vai_para_a_previsao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "if (semMed > 0 && !semMedNaL1 && semMed !== prevFora)",
+  "para": "if (false && semMed > 0 && !semMedNaL1 && semMed !== prevFora)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-sem-medicao-vai-para-a-linha-da-previsao' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17i_variante_curta_do_cabecalho_estoura_a_largura",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "seg(colunas(comSemMed) <= w ? comSemMed : escolhida)",
+  "para": "seg(comSemMed)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-diz-sem-medicao' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17j_soma_sem_as_estimadas",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "as number) + herdadas + estimadas);",
+  "para": "as number) + herdadas);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='pct-e-fracao-so-herdadas-e-so-estimadas' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17k_soma_sem_as_herdadas",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "as number) + herdadas + estimadas);",
+  "para": "as number) + estimadas);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='pct-e-fracao-so-herdadas-e-so-estimadas' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17l_chave_lida_sem_o_inteiroNaoNeg",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "const semMed = inteiroNaoNeg((tt as { semMedicao?: unknown }).semMedicao) ?? 0;",
+  "para": "const semMed = Number((tt as { semMedicao?: unknown }).semMedicao || 0);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-sem-a-chave-valores-que-nao-contam' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17m_previsao_le_a_chave_sem_o_inteiroNaoNeg",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "const prevFora = inteiroNaoNeg((tt.previsao as { semMedicao?: unknown } | undefined)?.semMedicao) ?? 0;",
+  "para": "const prevFora = Number((tt.previsao as { semMedicao?: unknown } | undefined)?.semMedicao || 0);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='projeto-sem-a-chave-valores-que-nao-contam' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17n_singular_do_nao_entra_nela",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "não ${prevFora === 1 ? 'entra' : 'entram'} nela",
+  "para": "não entram nela",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='previsao-diz-o-que-ficou-de-fora' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17o_texto_cola_antes_de_soltar_o_parentese",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "const cabeu = [...vs2Lista, prevMedida].map(",
+  "para": "const cabeu = [prevMedida].map(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='previsao-com-estimada-cede-o-parentese-antes-do-texto' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T17p_ci_pendente_vira_nao_acompanhada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
+  "de": "?.pendente === true ? 'CI pendente' :",
+  "para": "?.pendente === true ? 'CI não acompanhada por este painel' :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='ci-nao-acompanhada' test/painel-conta.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

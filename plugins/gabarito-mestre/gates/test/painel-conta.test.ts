@@ -62,9 +62,11 @@ test('projeto-diz-sem-medicao: totais com semMedicao 88 ⇒ em 80, 100 e 140 col
     const b = bloco(linhas(projeto({ semMedicao: 88 }), w));
     assert.ok(!/sem medi/.test(b) || /88 tasks sem medição/.test(b), `${w}: ${b}`);
   }
-  // 72 e 60 cabem com folga: aparece de fato (o "ausente" é só para o que não cabe)
-  assert.match(topo(linhas(projeto({ semMedicao: 88 }), 72)), /88 tasks sem medição/);
-  assert.match(topo(linhas(projeto({ semMedicao: 88 }), 60)), /88 tasks sem medição/);
+  // com os números dos 80 colunas o texto não cabe em 72 e 60 e fica ausente; com o que cabe, aparece de fato (o "ausente" é só para o que não cabe)
+  assert.equal(prevLinha(linhas(projeto({ semMedicao: 88 }), 72)), '  previsão 18:40 (medida) · 88 tasks sem medição');
+  assert.match(bloco(linhas(projeto({ semMedicao: 1, tasks: 15, integradas: 2, herdadas: undefined, estimadas: 0, pct: 13, pctComEstimadas: 13, restantes: 13 }), 72)), /1 task sem medição/);
+  assert.match(topo(linhas(projeto({ semMedicao: 1 }), 60)), /^PROJETO 0\/2 PBIs · 70% · 18:40 medida · 1 task sem medição$/);
+  assert.match(topo(linhas(projeto({ semMedicao: 88 }), 59)), /^PROJETO 0\/2 PBIs · 70% · 18:40 medida$/, '59: não coube: ausente, nunca cortado');
   // singular
   for (const w of [60, 72, 80, 100, 140]) {
     const b = bloco(linhas(projeto({ semMedicao: 1 }), w));
@@ -88,11 +90,15 @@ test('projeto-sem-medicao-nunca-cortado-nem-some: de 80 a 160 colunas, com tudo 
 });
 
 test('projeto-sem-medicao-vai-para-a-linha-da-previsao-quando-nao-cabe: onde a 1ª linha não comporta, a linha da previsão traz o texto inteiro', () => {
-  // 80 colunas com a guarnição inteira: a 1ª linha já está no limite
-  const p = projeto({ semMedicao: 88, foraDaConta: 3, opcoes: 2, terminais: 4 });
+  // 80 colunas com "5 de outras branches" na 1ª linha (a variante mais curta já tem 79 colunas): o texto não cabe nela e vai para a da previsão
+  const p = projeto({ semMedicao: 88, deOutrasBranches: 5 });
   const ls = linhas(p, 80);
-  assert.ok(!/sem medição/.test(topo(ls)), `esperava a 1ª linha cheia: ${topo(ls)}`);
-  assert.match(prevLinha(ls) as string, /88 tasks sem medição/, ls.join('\n'));
+  assert.ok(colunas(topo(ls)) > 57 && !/sem medição/.test(topo(ls)), `esperava a 1ª linha cheia: ${topo(ls)}`);
+  assert.equal(prevLinha(ls), '  previsão 18:40 (medida) · 88 tasks sem medição', ls.join('\n'));
+  // em 160 colunas cabe na 1ª e a da previsão não repete
+  const larga = linhas(p, 160);
+  assert.match(topo(larga), / · 88 tasks sem medição$/);
+  assert.equal(prevLinha(larga), '  previsão 18:40 (medida)');
   // e onde cabe na 1ª, ela fica lá
   assert.match(topo(linhas(projeto({ semMedicao: 88 }), 140)), /88 tasks sem medição/);
 });
@@ -108,11 +114,12 @@ test('projeto-sem-a-chave-igual: totais sem semMedicao ⇒ as linhas de hoje, ig
     for (const w of LARGURAS) {
       const ls = linhas(projeto(t, prev), w);
       assert.ok(!/sem medi/.test(bloco(ls)), `${w}: sem a chave não há "sem medição": ${bloco(ls)}`);
-      h.update(`${w}\n${ls.join('\n')}\n`);
+      // a linha da CI muda de texto de propósito (ci-nao-acompanhada): o resto do painel é o da base
+      h.update(`${w}\n${ls.filter((l) => !/^CI ●/.test(l)).join('\n')}\n`);
     }
   }
   // sha256 da saída da base (HEAD d5035645) para as 3 variantes × 121 larguras
-  assert.equal(h.digest('hex'), 'a2caae131bb6ae2474d6d5e18dd6f1073decc8061de0a83ef56776f6530d6275');
+  assert.equal(h.digest('hex'), 'c17be262d2011b523efe7b7b01ede792587780db953c8b4d9d245950a673d55c');
 });
 
 test('projeto-sem-a-chave-valores-que-nao-contam: 0, negativo, NaN, texto, null, Infinity e objeto saem como a chave ausente', () => {
@@ -145,7 +152,7 @@ test('previsao-diz-o-que-ficou-de-fora: previsao.semMedicao 88 ⇒ a linha da pr
       const ls = linhas(projeto({ semMedicao: 88 }, prev), w);
       const pl = prevLinha(ls);
       if (pl === undefined) continue;
-      assert.ok(!/sem medi(?!ção)|não entr(?!am nela|a nela)/.test(pl), `${w}: ${pl}`);
+      assert.ok(!/sem medi(?!ção|da\))|não entr(?!am nela|a nela)/.test(pl), `${w}: ${pl}`);
       assert.ok(colunas(pl) <= w, `${w}: linha larga: ${pl}`);
       if (w >= 80) assert.match(pl, /88 tasks sem medição não entram nela/, `${w}: ${pl}`);
     }

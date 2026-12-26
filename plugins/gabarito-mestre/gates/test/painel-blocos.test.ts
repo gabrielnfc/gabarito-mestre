@@ -1336,8 +1336,8 @@ test('ausente-corrompido-zero-distintos: ausente e corrompido viram "?" (nunca 0
   for (const v of [null, Number.NaN, -1]) assert.match(agente(v), /^├─ ● \S+ · sonnet +T4 +ctx \? /m, `agente ${String(v)}`);
   assert.match(agente(0), /^├─ ● \S+ · sonnet +T4 +ctx ░{10} 0% +0 · /m);
   const rod = (v: unknown): string => cru({ ...base, rodape: { ...base.rodape, prod: { leituras: v, alteracoes: v }, ci: { verde: null, execucoesHoje: 0 } } } as EstadoPainel).join('\n');
-  assert.match(rod(Number.NaN), /^CI ● \? \(CI sem execução\) {3}PROD leu \? \(diário sem leitura\) · alterou \? \(diário sem leitura\) {3}política/m, 'g.9: cada "?" do rodapé diz por quê');
-  assert.match(rod(0), /^CI ● \? \(CI sem execução\) {3}PROD leu 0 · alterou 0/m);
+  assert.match(rod(Number.NaN), /^CI ● \? \(CI não acompanhada por este painel\) {3}PROD leu \? \(diário sem leitura\) · alterou \? \(diário sem leitura\) {3}política/m, 'g.9: cada "?" do rodapé diz por quê');
+  assert.match(rod(0), /^CI ● \? \(CI não acompanhada por este painel\) {3}PROD leu 0 · alterou 0/m);
   const pr = (v: unknown): string => cru({ ...base, pronto: { ...base.pronto!, integradas: v } } as EstadoPainel).join('\n');
   assert.match(pr(Number.NaN), /^PLANO {3}\? {2}\?\/8 tasks/m, 'sem número, "?" no lugar da barra');
   assert.match(pr(0), /^PLANO {3}▱+ {2}0% {2}0\/8 tasks/m);
@@ -1502,10 +1502,10 @@ test('interrogacao-com-motivo (g.9): a partir de 100 colunas todo "?" diz por qu
   assert.match(largo, /ctx \? \(sem medição\)/);
   assert.match(largo, /tok \? \(sem medição\)/);
   assert.match(largo, /7d \? \(sem medição\)/);
-  assert.match(largo, /^CI ● \? \(CI sem execução\) {3}PROD leu 0 · alterou 0/m);
+  assert.match(largo, /^CI ● \? \(CI não acompanhada por este painel\) {3}PROD leu 0 · alterou 0/m);
   assert.match(largo, /^PLANO .*3\/6 tasks.*$/m);
   const estreito = linhas(s, { largura: 99 }).join('\n');
-  assert.doesNotMatch(estreito, /sem medição|CI sem execução|n insuficiente|diário sem leitura|sem fonte/, '99 colunas: só o "?"');
+  assert.doesNotMatch(estreito, /sem medição|CI não acompanhada|n insuficiente|diário sem leitura|sem fonte/, '99 colunas: só o "?"');
   assert.match(estreito, /ctx \?/);
   // ETA sem base (menos de 3 integradas) diz por quê a partir de 100 colunas
   const eta = proj(P(...IDS), [...ciclo('T1', 0)], {});
