@@ -120,6 +120,14 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T8m2_item_que_aguarda_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "e.fila.some((i) => i.tipo !== 'mensagem' && (",
+    "para": "e.fila.some((i) => i.aguardando !== true && i.tipo !== 'mensagem' && (",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T8n_item_do_orquestrador_nao_tira_a_regra",
     "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
     "de": "(i.responsavel === 'orquestrador' || i.responsavel === 'sombra')",
