@@ -94,5 +94,37 @@
   "para": "if (false) return",
   "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-acerto-do-dono test/fumaca-painel-real.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19m_titulo_longo_volta_a_apagar_a_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/plano.js",
+  "de": "if (!leitura) return recusa(msg);",
+  "para": "if (true) return recusa(msg);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-cena-da-164 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19n_herdar_recusa_sem_dizer_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-herdar.mjs",
+  "de": "; para acertar entrega mesclada, o dono digita /gabarito-mestre:encerrar <entrega> <PR>)' };",
+  "para": ")' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-herdar test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19o_previsao_herda_as_nao_medidas",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
+  "de": "previsaoDoProjeto(linhas, diarios, restantes, opcoes.agoraMs",
+  "para": "previsaoDoProjeto(linhas, diarios, restantes + semMedicao, opcoes.agoraMs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-cena-da-164 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19p_fracao_curta_sem_herdadas_e_estimadas",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "(${somaFeitas} de ${ouInterroga(tt.tasks)})",
+  "para": "(${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)})",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-percentual-e-fracao test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
