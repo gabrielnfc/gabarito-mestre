@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GUARDA, CONFIG, git, montar, sessaoNova, rodarBruto, rodar, eventosDe } from './_adaptador-helpers.mjs';
@@ -73,6 +73,11 @@ describe('diário', () => {
     // lock fresco de outro dono: o append espera o lock envelhecer 2 s (ou desiste em 3 s); a decisão não pode esperar por isso
     const lock = join(dir, `events.${sessao}.jsonl.lock`);
     writeFileSync(lock, 'outro');
+    // mtime 0,8 s à frente: o lock só passa de 2 s de idade (e só é quebrado) 2,8 s depois de gravado, não 2 s. Se a guarda
+    // demorar a subir ou o pai demorar a ler o 1º byte, o lock de 'outro' continua lá; o append ainda espera (> 1,8 s) e quebra
+    // o lock antes de desistir (prazo de 3 s), então a mutação "decisão depois do append" continua vendo o lock quebrado.
+    const adiante = (Date.now() + 800) / 1000;
+    utimesSync(lock, adiante, adiante);
     const entrada = { tool_name: 'Bash', tool_input: { command: "psql -h db.prod.exemplo.com -c 'DROP TABLE t'" }, session_id: sessao, cwd: repo };
     const t0 = performance.now();
     const { lockNoPrimeiroByte, fim, status, stdout } = await new Promise((ok) => {

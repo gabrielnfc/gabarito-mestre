@@ -118,5 +118,45 @@
     "para": "if (agora() - st.mtimeMs > LOCK_MAX_IDADE_MS) {",
     "teste": "node --experimental-strip-types --test --test-name-pattern lock-mtime-futuro test/diario.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b5_excesso_zero_volta_a_ser_recusado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+    "de": "(limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso))",
+    "para": "(limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso) || limiteExcesso === 0)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern limite-excesso test/bench-guarda.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3i_lock_velho_so_quebra_depois_de_1500ms",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "if (Math.abs(agora() - st.mtimeMs) > LOCK_MAX_IDADE_MS) {",
+    "para": "if (Math.abs(agora() - st.mtimeMs) > LOCK_MAX_IDADE_MS && Date.now() > prazo - 1500) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'diario-lock-orfao|lock-mtime-futuro' test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3j_lock_que_nao_e_arquivo_regular_espera_1500ms_e_falha_igual",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "if (!st.isFile()) throw new Error('lock do diário não é arquivo regular');",
+    "para": "if (!st.isFile()) { dormir(1500); throw new Error('lock do diário não é arquivo regular'); }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'lock-symlink-pendente|lock-diretorio' test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k_forma_invalida_dorme_antes_de_decidir",
+    "arquivo": "plugins/gabarito-mestre/gates/src/diario.ts",
+    "de": "    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "para": "    dormir(1000);\n    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern append-forma-nao-toma-o-lock test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k2_forma_invalida_do_dist_dorme_antes_de_decidir",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/diario.js",
+    "de": "    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "para": "    dormir(1000);\n    const forma = formaInvalida(ev.tipo, ev.dados);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern append-forma-lock-alheio-pelo-dist test/diario.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
