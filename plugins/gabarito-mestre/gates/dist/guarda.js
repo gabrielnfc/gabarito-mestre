@@ -23,7 +23,7 @@ import { decidir,                     } from './decidir.js';
 import { append, dirEntrega, lerEstrito } from './diario.js';
 import { CATEGORIAS, formaInvalida } from './formas.js';
 import { validarPlano } from './plano.js';
-import { CABECALHO, marcaDeProgresso, PROMPT_RECUPERACAO, PROMPT_RETOMADA } from './pouso.js';
+import { marcaDeProgresso, PREFIXOS_DO_MOD } from './pouso.js';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
                                                                                                          
@@ -1263,7 +1263,7 @@ const dirDoLoop = (raizSessao        , principal                                
 function registrarMarcaDoDono(payload                         )       {
   const prompt = payload.prompt;
   if (typeof prompt !== 'string' || prompt.trim() === '') return;
-  if ([CABECALHO, PROMPT_RETOMADA, PROMPT_RECUPERACAO].some((p) => prompt.startsWith(p))) return; // prompt do mod, não do dono
+  if (PREFIXOS_DO_MOD.some((p) => prompt.startsWith(p))) return; // prompt do mod (pouso, retomada, turno do relógio), não do dono: a lista é a do núcleo
   if (PROMPT_DO_RELOGIO_RE.test(prompt)) return; // prompt do relógio (/loop, wakeup), não do dono
   const sessao = typeof payload.session_id === 'string' && SESSAO_RE.test(payload.session_id) && payload.session_id !== SESSAO_DO_MOD ? payload.session_id : null;
   if (sessao === null) return aviso('prompt-dono: session_id ausente ou fora do padrão; a marca do dono não foi gravada');
