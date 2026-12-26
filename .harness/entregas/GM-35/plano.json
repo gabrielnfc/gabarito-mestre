@@ -199,7 +199,8 @@
         "plugins/gabarito-mestre/gates/test/retomada-cli.test.mjs",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t7.json",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t7.json",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t1.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t1.json",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs"
       ],
       "reqs": [
         "REQ-TET-2"
@@ -213,7 +214,8 @@
         "retomada-cli-saida-do-sha-diferente: pelo CLI real, os 3 comandos da saída, e o revisor novo morre ⇒ proxima dá retomar.",
         "Mutações: T7a a reentrega nunca devolve; T7b devolve com o mesmo sha; T7c devolve com qualquer motivo. Em loop.test.ts, com --test-name-pattern 'retomada-reentrega'.",
         "ancoras-t7: só o `de` e o `para` da T7zi_perdao_atravessa_voo (gm27-t7.json), da T1a_iniciada_devolve_a_vez e da T1d_progresso_de_outra_task_devolve (gm34-t1.json) mudam, para o texto novo de orfaComRetomadaGasta; cada uma segue quebrando a mesma regra e morre no mesmo teste.",
-        "ancoras-t7-so-estas: Nenhuma outra mutação dos 2 arquivos muda."
+        "ancoras-t7-so-estas: Nenhuma outra mutação dos 2 arquivos muda.",
+        "skill-retomar-volta-com-progresso: em skills-shell.test.mjs só muda o motivo da reentrega final, de gate para sombra; a asserção (reentrega que não devolve a vez para em nao_conseguiu) fica. O caso gate com sha novo segue em retomada-cli-saida-do-sha-diferente."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/retomada-cli.test.mjs test/liberar-teto.test.mjs test/stop-loop.test.mjs test/loop-cli-3.test.mjs test/loop-dono.test.mjs test/loop-espera.test.mjs test/painel.test.ts test/fumaca-gm34.test.mjs && node scripts/build.mjs --check && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t7.json"
@@ -328,7 +330,8 @@
         "t36-orcamento-* em loop.test.ts e loop-cli-4.test.mjs mudam só os números; oferta, lote e recusa seguem iguais pelo CLI real.",
         "skill-orcamento-pelo-tamanho: a SKILL.md diz 4,5 vezes o esperado pelo tamanho, não diz mais 3×, e segue em 80 linhas e 20.945 bytes.",
         "Nenhum '3×' do orçamento sobra em src, scripts e skills: git grep no relatório.",
-        "Mutações: T9a sem a raiz (peso linear); T9b fator 3; T9c sem peso; T9d mediana de arquivos de todo o plano. Com --test-name-pattern 'orcamento-'."
+        "Mutações: T9a sem a raiz (peso linear); T9b fator 3; T9c sem peso; T9d mediana de arquivos de todo o plano. Com --test-name-pattern 'orcamento-'.",
+        "skill-retomada-excecao: a linha do retomar no SKILL.md diz que a reentrega gate com sha novo, que o último revisor não recebeu, também devolve a vez (REQ-TET-2); texto por texto, sem passar do limite de bytes da skill."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/loop-cli-4.test.mjs test/recusa-emenda-cli.test.mjs test/fila.test.ts test/depende.test.ts test/painel.test.ts test/costura-camadas.test.mjs test/stop-loop.test.mjs test/liberar-teto.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/fumaca-gm34.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t9.json"
