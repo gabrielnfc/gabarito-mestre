@@ -276,7 +276,7 @@ check "SKILL.md conformidade: fio condutor · contenda (R21) · Epic: PBIs" "gre
 echo "── pacote — versões, sem hooks em plugin.json, sem 77 testes, nomes da 1.0.1"
 v1=$(node -p "require('$P/.claude-plugin/plugin.json').version" 2>/dev/null)
 v3=$(node -p "require('$P/gates/package.json').version" 2>/dev/null)
-check "version plugin == gates == 2.8.3 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.8.3" ]' "versões divergem ou ≠ 2.8.3"
+check "version plugin == gates == 2.8.4 (achei '$v1' '$v3')" '[ "$v1" = "$v3" ] && [ "$v1" = "2.8.4" ]' "versões divergem ou ≠ 2.8.4"
 # GM-23 T12 (REQ-APV-1, M27): o CHANGELOG não tem `[Unreleased]` (o PR #44 o abria e derrubava o CI); a entrada da entrega entra na seção da versão, na T16
 check "CHANGELOG: sem seção [Unreleased]" '! grep -q "^## \\[Unreleased\\]" "$ROOT/CHANGELOG.md"' "CHANGELOG com seção [Unreleased]: a entrada entra na seção da versão"
 
@@ -328,6 +328,14 @@ RT280=$(date -j -f %Y-%m-%d "$D280" +%Y-%m-%d 2>/dev/null || date -d "$D280" +%Y
 check "CHANGELOG: data da [2.8.0] é válida e não futura (achei '$D280')" '[ -n "'"$D280"'" ] && [ "'"$RT280"'" = "'"$D280"'" ] && ! [ "'"$D280"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
 C280=$(sed -n '/^## \[2\.8\.0\]/,/^## \[2\.7\.2\]/p' "$ROOT/CHANGELOG.md")
 check "CHANGELOG: [2.8.0] tem 'Muda', 'Para quem já usa', 'Volta' e 'Limites declarados' e diz que o resto chega na 2.8.1" 'printf "%s" "$C280" | grep -q "^### Muda$" && printf "%s" "$C280" | grep -q "^### Para quem já usa$" && printf "%s" "$C280" | grep -q "^### Volta$" && printf "%s" "$C280" | grep -q "^### Limites declarados$" && printf "%s" "$C280" | grep -qF "2.8.1"' "seção [2.8.0] incompleta"
+# GM-35 T11 (REQ-VRS-1): a [2.8.4] é datada, vem acima da [2.8.3] e da [2.8.2], a data é válida e não futura; tem 'Muda', 'Para quem já usa', 'Volta', 'Limites declarados', 'Parcial' e 'Adiado'; não fecha issue nenhuma e traz a #132 como parcial
+check "CHANGELOG: [2.8.4] datada e ordem [2.8.4] > [2.8.3] > [2.8.2] (GM-35)" 'grep -qE "^## \\[2\\.8\\.4\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.8\\.4\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.8\\.3\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.8\\.2\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.8.4] ausente, sem data ou fora de ordem"
+D284=$(grep -E '^## \[2\.8\.4\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')
+RT284=$(date -j -f %Y-%m-%d "$D284" +%Y-%m-%d 2>/dev/null || date -d "$D284" +%Y-%m-%d 2>/dev/null)
+check "CHANGELOG: data da [2.8.4] é válida e não futura (achei '$D284')" '[ -n "'"$D284"'" ] && [ "'"$RT284"'" = "'"$D284"'" ] && ! [ "'"$D284"'" \> "'"$HOJE"'" ]' "data inválida ou futura"
+C284=$(sed -n '/^## \[2\.8\.4\]/,/^## \[2\.8\.3\]/p' "$ROOT/CHANGELOG.md")
+check "CHANGELOG: [2.8.4] tem 'Muda', 'Para quem já usa', 'Volta', 'Limites declarados', 'Parcial' e 'Adiado'" 'printf "%s" "$C284" | grep -q "^### Muda$" && printf "%s" "$C284" | grep -q "^### Para quem já usa$" && printf "%s" "$C284" | grep -q "^### Volta$" && printf "%s" "$C284" | grep -q "^### Limites declarados$" && printf "%s" "$C284" | grep -q "^### Parcial$" && printf "%s" "$C284" | grep -q "^### Adiado$"' "seção [2.8.4] incompleta"
+check "CHANGELOG: [2.8.4] não fecha issue (sem 'Issues que fecham') e traz a #132 como linha de 'Parcial'" '! printf "%s" "$C284" | grep -q "^### Issues que fecham$" && [ "$(printf "%s" "$C284" | sed -n "/^### Parcial$/,/^### Adiado$/p" | grep -c "^- #132")" -eq 1 ]' "[2.8.4] fecha issue ou a #132 não está só em 'Parcial'"
 # GM-34 T4 (REQ-VRS-1): a [2.8.3] é datada, vem acima da [2.8.2] e da [2.8.1], a data é válida e não futura; tem 'Muda', 'Para quem já usa', 'Volta', 'Limites declarados', 'Parcial' e 'Adiado'; não fecha issue nenhuma e traz a #132 como parcial
 check "CHANGELOG: [2.8.3] datada e ordem [2.8.3] > [2.8.2] > [2.8.1] (GM-34)" 'grep -qE "^## \\[2\\.8\\.3\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$ROOT/CHANGELOG.md" && a=$(grep -n "^## \\[2\\.8\\.3\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); b=$(grep -n "^## \\[2\\.8\\.2\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); c=$(grep -n "^## \\[2\\.8\\.1\\]" "$ROOT/CHANGELOG.md" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]' "[2.8.3] ausente, sem data ou fora de ordem"
 D283=$(grep -E '^## \[2\.8\.3\] — ' "$ROOT/CHANGELOG.md" | sed -E 's/.*— //')

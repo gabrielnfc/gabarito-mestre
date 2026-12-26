@@ -82,9 +82,9 @@
   {
     "nome": "T4k_plugin_json_fica_na_2_8_2",
     "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
-    "de": "\"version\": \"2.8.3\"",
+    "de": "\"version\": \"2.8.4\"",
     "para": "\"version\": \"2.8.2\"",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|version é 2.8.3\" test/package.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|version é 2.8.4\" test/package.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
