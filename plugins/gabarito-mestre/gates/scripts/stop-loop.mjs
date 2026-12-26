@@ -521,7 +521,9 @@ function acrescentarAvisos(saida, ctx) {
   }
   const precisaDoLoop = p.pendente || p.noTeto || ['despachar', 'integrar', 'pousar', 'resolver'].includes(p.acao.tipo);
   // GM-35 T8: a regra do relógio vem ANTES de `jaAvisou`, que grava: o silêncio nunca gasta o aviso de 1 vez por sessão (a conferência dela não grava nada)
-  if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop && p.relogioVaiAssumir?.() !== true
+  // e só vale se este Stop de fato BLOQUEIA (`decision: 'block'`): o que a regra não enumera (o contador que não grava e o Stop só avisa) também deixa a sessão sem quem a acorde
+  const relogioAssume = p.relogioVaiAssumir?.() === true && saida?.decision === 'block';
+  if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop && !relogioAssume
     && !jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')) {
     msgs.push(`Loop da entrega ${limpo(p.entrega)}: ligar o loop automático (um /loop sem intervalo, com a tarefa de seguir o loop da entrega): sem o sinal dele nesta sessão nada retoma o trabalho depois do pouso.`);
   }

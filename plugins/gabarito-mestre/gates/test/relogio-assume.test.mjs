@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MOTIVO_LIGAR_ANTES_DO_CLEAR, MOTIVO_LIGAR_LOOP } from '../dist/depende.js';
@@ -196,6 +196,20 @@ test('assume-ja-pedida (o contador): só vale a mesma contagem de progresso E a 
   rmSync(arq, { recursive: true });
   semAviso();
   assert.doesNotMatch(stopDe(amb).texto, PEDE, 'contador ausente: nunca pedida');
+});
+
+test('assume-so-se-o-stop-bloqueia (o Stop não bloqueia): com a regra valendo, mas o contador que não grava (o Stop só avisa, sem block), o Stop pede o /loop: só cala quem de fato bloqueia', { skip: process.getuid?.() === 0 ? 'como root a pasta somente leitura não nega a escrita' : false }, () => {
+  const amb = cena();
+  const h = join(amb.dir, '.harness');
+  chmodSync(h, 0o555); // nada se grava em `.harness` (contador, avisos): leitura segue
+  try {
+    const s = stopDe(amb);
+    assert.equal(s.j?.decision, undefined, 'sem contador o bloqueio não teria fim: o Stop não bloqueia');
+    assert.match(s.j?.systemMessage ?? '', /contador não grava/);
+    assert.match(s.texto, PEDE, 'e nada acorda a sessão: pede o /loop');
+  } finally {
+    chmodSync(h, 0o755);
+  }
 });
 
 test('assume-mesma-resposta: pelos scripts reais do Stop e do painel sobre o mesmo disco, nas cenas acima, os dois pedem ou os dois calam', () => {

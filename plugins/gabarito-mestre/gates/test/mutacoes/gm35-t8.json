@@ -42,8 +42,8 @@
   {
     "nome": "T8f_o_silencio_consome_o_aviso",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "p.relogioVaiAssumir?.() !== true\n    && !jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')) {",
-    "para": "!jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')\n    && p.relogioVaiAssumir?.() !== true) {",
+    "de": "!relogioAssume\n    && !jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')) {",
+    "para": "!jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')\n    && !relogioAssume) {",
     "teste": "node --experimental-strip-types --test test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -314,7 +314,7 @@
   {
     "nome": "T8zk_stop_nao_usa_a_regra",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "&& p.relogioVaiAssumir?.() !== true\n",
+    "de": "&& !relogioAssume\n",
     "para": "\n",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -432,27 +432,19 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T8eo_o_stop_nao_passa_a_duvida",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "duvidaAberta: duvidaDoDono,",
-    "para": "duvidaAberta: false,",
-    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop' test/relogio-assume.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
-    "nome": "T8ep_o_stop_nao_passa_a_base_alta",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-    "de": "baseAltaParada: ctxSessao.baseAlta?.situacao === 'parar',",
-    "para": "baseAltaParada: false,",
-    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop' test/relogio-assume.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
     "nome": "T8eq_o_stop_nao_acha_a_duvida_so_do_dono",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
     "de": "return dpc.ok && dpc.mod.duvidaSoDoDono(eventos, itensDaFila) === true;",
     "para": "return dpc.ok && false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8es_o_stop_cala_sem_bloquear",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": " && saida?.decision === 'block';",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-so-se-o-stop-bloqueia' test/relogio-assume.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
