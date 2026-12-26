@@ -18,7 +18,7 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, symlinkSync, chmodSync, readdirSync, lstatSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, realpathSync, copyFileSync, cpSync, symlinkSync, chmodSync, readdirSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir, hostname as osHostname } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -30,8 +30,9 @@ import { lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO
 import {
   montarCartao, inferirPbi, interpretarEntrada, coletar, lerLedger, lerFrontmatter, normalizarEstado, MAX_LINHAS, LINHA_SEM_ONBOARDING, DEFAULTS,
   LIMITE_CONTEXTO, cortarCartao, montarContexto, AVISO_SEM_CONFIG_NA_ORIGEM, MOTIVO_SEM_CONFIG_NA_ORIGEM, AVISO_CONFIG_INVALIDA_NA_ORIGEM, avisoSemRemoto,
-  NAO_CONFERIDO_GIT, NAO_CONFERIDO_SEM_FERRAMENTA, NAO_CONFERIDO_FERRAMENTA_FALHOU,
+  NAO_CONFERIDO_GIT, NAO_CONFERIDO_SEM_FERRAMENTA, NAO_CONFERIDO_FERRAMENTA_FALHOU, linhaDaJanela, linhaDoRelogio, RELOGIO_PARADO_MS,
 } from '../scripts/cartao-sessao.mjs';
+import { arquivoDaBatida, gravarBatida } from '../lib/relogio-batida.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, '..', 'scripts', 'cartao-sessao.mjs');
@@ -1945,5 +1946,309 @@ exec "${real}" "$@"
       assert.match(ctx, /^PBI: PBI-123/m, `${onde}: o resto do cartão segue presente`);
       assert.equal(existsSync(join(dir, '.harness', 'doctor-cache.json')), true, `${onde}: o doctor filho terminou e gravou o cache`);
     });
+  });
+});
+
+// ─────────────────────────────────────────────── GM-34 T3 (REQ-TOK-1): a janela de 1M no cartão da sessão
+describe('janela de 1M no cartão (GM-34 T3)', () => {
+  const ORIGIN_HEAD_REF = 'refs/remotes/origin/HEAD';
+  const M1 = 'claude-opus-5-6';
+  /** Repo onboarded com remoto: `contextoNaOrigem` (ou nada) vai para origin/HEAD; `extras` ficam só na árvore local. */
+  function repoComOrigem({ contextoNaOrigem, configNaOrigem, extras = {} } = {}) {
+    const dir = repoGit();
+    const cfg = JSON.parse(CONFIG());
+    if (contextoNaOrigem !== undefined) cfg.contexto = contextoNaOrigem;
+    writeFileSync(join(dir, 'harness.config.json'), configNaOrigem ?? JSON.stringify(cfg));
+    git(dir, 'add', 'harness.config.json');
+    git(dir, 'commit', '-q', '-m', 'chore: config');
+    const base = mkdtempSync(join(tmpdir(), 'janela-remoto-'));
+    const bare = join(base, 'remoto.git');
+    git(base, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(dir, 'remote', 'add', 'origin', bare);
+    git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(dir, 'symbolic-ref', ORIGIN_HEAD_REF, 'refs/remotes/origin/main');
+    if (configNaOrigem !== undefined) writeFileSync(join(dir, 'harness.config.json'), JSON.stringify(cfg));
+    for (const [c, t] of Object.entries(extras)) {
+      mkdirSync(dirname(join(dir, c)), { recursive: true });
+      writeFileSync(join(dir, c), typeof t === 'string' ? t : JSON.stringify(t));
+    }
+    return dir;
+  }
+  const hookJanela = (dir, entrada, env = {}) => {
+    const e = { ...process.env, GABARITO_INSTALLED_PLUGINS: '/nao/existe.json', GABARITO_AVISO_UPDATE: '0' };
+    delete e.CLAUDE_CODE_DISABLE_1M_CONTEXT;
+    Object.assign(e, env);
+    const r = spawnSync(process.execPath, [SCRIPT, '--hook', '--root', dir, '--plugin-root', pluginFalso(), '--agora', AGORA], { cwd: dir, input: JSON.stringify(entrada), encoding: 'utf8', env: e, timeout: 15000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  };
+  const linhaJanela = (ctx) => ctx.split('\n').find((l) => /^GABARITO: janela de 1M/.test(l));
+  const SO_JANELA = { '.claude/settings.json': { autoCompactWindow: 1000000 } };
+
+  test('cartao-falta-chave-avisa: modelo de 1M e falta uma das 2: 1 linha com a que falta e o comando --atualizar; gravada aqui e ausente em origin/HEAD, vale depois do merge', () => {
+    const entrada = { session_id: 'sj1', source: 'startup', model: M1 };
+    // faltam as duas
+    const a = linhaJanela(hookJanela(repoComOrigem(), entrada));
+    assert.ok(a, 'há a linha');
+    assert.match(a, /autoCompactWindow/);
+    assert.match(a, /contexto\.max_tokens/);
+    assert.match(a, /gabarito-instalar --atualizar/);
+    // falta só o max_tokens
+    const b = linhaJanela(hookJanela(repoComOrigem({ extras: SO_JANELA }), entrada));
+    assert.match(b, /contexto\.max_tokens/);
+    assert.doesNotMatch(b, /autoCompactWindow/);
+    assert.match(b, /--atualizar/);
+    // falta só a janela
+    const c = linhaJanela(hookJanela(repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 } }), entrada));
+    assert.match(c, /autoCompactWindow/);
+    assert.doesNotMatch(c, /contexto\.max_tokens/);
+    assert.match(c, /--atualizar/);
+    // [1m] no nome vale, mesmo em Sonnet 4.6
+    assert.ok(linhaJanela(hookJanela(repoComOrigem(), { ...entrada, model: 'claude-sonnet-4-6[1m]' })));
+    // gravada aqui (árvore local), ausente em origin/HEAD: vale depois do merge
+    const dir = repoComOrigem({ extras: SO_JANELA });
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: { max_tokens: 500000 } }));
+    const d = linhaJanela(hookJanela(dir, entrada));
+    assert.match(d, /gravad[oa] aqui/);
+    assert.match(d, /depois do merge/);
+    assert.doesNotMatch(d, /--atualizar/);
+  });
+
+  test('cartao-diz-o-que-segura: janela presa por valor menor no topo ou no modelSettings do projeto: a linha diz o arquivo e a chave, e não manda rodar --atualizar', () => {
+    const entrada = { session_id: 'sj2', source: 'startup', model: M1 };
+    const casos = [
+      [{ '.claude/settings.json': { modelSettings: { [M1]: { autoCompactWindow: 400000 } } } }, '.claude/settings.json', `modelSettings.${M1}.autoCompactWindow`],
+      [{ '.claude/settings.local.json': { autoCompactWindow: 400000 } }, '.claude/settings.local.json', 'autoCompactWindow'],
+      [{ '.claude/settings.json': { autoCompactWindow: 1000000, modelSettings: { [M1]: { autoCompactWindow: 'auto' } } } }, '.claude/settings.json', `modelSettings.${M1}.autoCompactWindow`],
+    ];
+    for (const [extras, arquivo, chave] of casos) {
+      const l = linhaJanela(hookJanela(repoComOrigem({ extras }), entrada));
+      assert.ok(l, JSON.stringify(extras));
+      assert.ok(l.includes(arquivo), l);
+      assert.ok(l.includes(chave), l);
+      assert.doesNotMatch(l, /--atualizar/);
+    }
+    // entrada de OUTRO modelo não segura este
+    const outro = linhaJanela(hookJanela(repoComOrigem({ extras: { '.claude/settings.json': { modelSettings: { 'claude-haiku-4-5': { autoCompactWindow: 100000 } } } } }), entrada));
+    assert.match(outro, /--atualizar/, 'a entrada de outro modelo não segura; falta tudo e o comando vale');
+  });
+
+  test('cartao-cala: as 2 presentes com qualquer valor; modelo sem 1M; CLAUDE_CODE_DISABLE_1M_CONTEXT; modelo ausente; sem onboarding', () => {
+    const entrada = { session_id: 'sj3', source: 'startup', model: M1 };
+    const dois = () => repoComOrigem({ contextoNaOrigem: { max_tokens: 123 }, extras: { '.claude/settings.json': { autoCompactWindow: 400000 } } });
+    assert.equal(linhaJanela(hookJanela(dois(), entrada)), undefined, 'as 2 presentes, com qualquer valor');
+    for (const m of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'claude-sonnet-4-5-20250929', 'claude-opus-4-1-20250805', 'claude-3-5-sonnet-20241022']) {
+      assert.equal(linhaJanela(hookJanela(repoComOrigem(), { ...entrada, model: m })), undefined, `modelo sem 1M: ${m}`);
+    }
+    assert.equal(linhaJanela(hookJanela(repoComOrigem(), entrada, { CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' })), undefined, 'CLAUDE_CODE_DISABLE_1M_CONTEXT');
+    const { model: _sem, ...semModelo } = entrada;
+    assert.equal(linhaJanela(hookJanela(repoComOrigem(), semModelo)), undefined, 'modelo ausente na entrada');
+    assert.equal(linhaJanela(hookJanela(repoComOrigem(), { ...entrada, model: 7 })), undefined, 'modelo que não é texto');
+    assert.equal(linhaJanela(hookJanela(repo(), entrada)), undefined, 'sem onboarding');
+    // o mesmo repo sem as chaves avisa: o silêncio acima vem da regra, não do cenário
+    assert.ok(linhaJanela(hookJanela(repoComOrigem(), entrada)));
+  });
+
+  test('cartao-janela-ilegivel: settings ou origin que não se lê: a linha diz não conferido e o cartão não lança', () => {
+    const entrada = { session_id: 'sj4', source: 'startup', model: M1 };
+    const a = linhaJanela(hookJanela(repoComOrigem({ extras: { '.claude/settings.json': '{ nao é json' } }), entrada));
+    assert.match(a, /não conferid/);
+    assert.ok(a.includes('.claude/settings.json'), a);
+    const b = linhaJanela(hookJanela(repoComOrigem({ configNaOrigem: '{ nao é json' }), entrada));
+    assert.match(b, /não conferid/);
+    assert.doesNotMatch(b, /--atualizar/);
+    assert.doesNotThrow(() => coletar(repoComOrigem(), pluginFalso(), opts({ modelo: { x: 1 } })));
+  });
+
+  test('cartao-janela-ilegivel-origin: o git não leu as refs ou o arquivo de origin/HEAD: "não conferida", nunca "vale depois do merge"; ref ou arquivo ausente segue como falta', () => {
+    const comMaxLocal = () => {
+      const dir = repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 }, extras: SO_JANELA });
+      writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: { max_tokens: 500000 } }));
+      return dir;
+    };
+    // controle: o git lê tudo, as 2 chaves estão em origin/HEAD e no projeto: cala
+    assert.equal(linhaDaJanela(comMaxLocal(), M1, {}), null);
+    // as refs não se leem (a pasta .git quebrada): o git falha em tudo
+    const a = comMaxLocal();
+    writeFileSync(join(a, '.git', 'HEAD'), 'lixo\n');
+    assert.match(linhaDaJanela(a, M1, {}), /não conferid.*git não leu refs\/remotes\/origin\/HEAD/);
+    assert.doesNotMatch(linhaDaJanela(a, M1, {}), /depois do merge|--atualizar/);
+    // a ref existe e o blob do harness.config.json de origin/HEAD sumiu: o git não leu o arquivo
+    const b = comMaxLocal();
+    const sha = git(b, 'rev-parse', 'HEAD:harness.config.json');
+    rmSync(join(b, '.git', 'objects', sha.slice(0, 2), sha.slice(2)), { force: true });
+    assert.equal(lerConfigOrigin(b).motivo, MOTIVO_ORIGIN_CONFIG_NAO_LIDA, 'premissa: o motivo é o do arquivo não lido');
+    assert.match(linhaDaJanela(b, M1, {}), /não conferid.*git não leu harness\.config\.json de origin\/HEAD/);
+    assert.doesNotMatch(linhaDaJanela(b, M1, {}), /depois do merge|--atualizar/);
+    // ref ausente (sem origin) segue como falta
+    assert.match(linhaDaJanela(repoGit({ '.claude/settings.json': JSON.stringify({ autoCompactWindow: 1000000 }) }), M1, {}), /contexto\.max_tokens.*--atualizar/);
+    assert.equal(lerConfigOrigin(repoGit()).motivo.includes('sem refs/remotes/origin/HEAD'), true);
+  });
+
+  test('cartao-segura-qualquer-modelo-de-1m: o cartão usa o mesmo critério do comando: entrada de OUTRO modelo de 1M, por chave curta e por nome com data, segura e não manda rodar --atualizar', () => {
+    const casos = [
+      ['claude-opus-5-6', { 'claude-sonnet-5': { autoCompactWindow: 400000 } }, 'claude-sonnet-5'],
+      ['claude-opus-5-6', { opus: { autoCompactWindow: 400000 } }, 'opus'],
+      ['claude-opus-5-6-20261101', { 'claude-opus-5-6': { autoCompactWindow: 400000 } }, 'claude-opus-5-6'],
+      ['us.anthropic.claude-opus-5-6-v1:0', { 'claude-opus-5-6': { autoCompactWindow: 400000 } }, 'claude-opus-5-6'],
+      ['claude-sonnet-4-6[1m]', { 'claude-sonnet-4-6': { autoCompactWindow: 400000 } }, 'claude-sonnet-4-6'],
+      ['claude-opus-4-6[1m]', { 'claude-opus-4-6': { autoCompactWindow: 'auto' } }, 'claude-opus-4-6'],
+    ];
+    for (const [sessao, modelSettings, chave] of casos) {
+      const l = linhaDaJanela(repoComOrigem({ extras: { '.claude/settings.json': { modelSettings } } }), sessao, {});
+      assert.ok(l && l.includes(`modelSettings.${chave}.autoCompactWindow`) && !/--atualizar/.test(l), `${sessao} / ${chave}: ${l}`);
+    }
+  });
+
+  test('cartao-settings-ignorado-diz: settings do projeto ignorado pelo git: a linha diz que é ignorado e não manda rodar --atualizar, que não gravaria nada que chegue a quem clona', () => {
+    const l = linhaDaJanela(repoComOrigem({ extras: { '.gitignore': '.claude/\n' } }), M1, {});
+    assert.match(l, /não chega a quem clona: .*é ignorado pelo git/);
+    assert.doesNotMatch(l, /não conferid|undefined/);
+    assert.doesNotMatch(l, /--atualizar/);
+    // contexto que não é objeto: o comando recusa, então o cartão não manda rodá-lo
+    const dir = repoComOrigem();
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: 7 }));
+    const c = linhaDaJanela(dir, M1, {});
+    assert.match(c, /não conferid/);
+    assert.doesNotMatch(c, /--atualizar/);
+  });
+
+  test('cartao-resultado-usa-origin: o que resulta sai do max_tokens de origin/HEAD, não do gravado só aqui', () => {
+    const local400 = { '.claude/settings.local.json': { autoCompactWindow: 400000 } };
+    // origin/HEAD tem 500 mil: compacta antes, por causa do arquivo e da chave
+    const a = linhaDaJanela(repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 }, extras: local400 }), M1, {});
+    assert.match(a, /não chega a ser limpa em 500 mil tokens: .*por causa de \.claude\/settings\.local\.json \(autoCompactWindow/);
+    // só aqui: ainda vale o padrão de 200 mil
+    const dir = repoComOrigem({ extras: local400 });
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ ...JSON.parse(CONFIG()), contexto: { max_tokens: 500000 } }));
+    assert.match(linhaDaJanela(dir, M1, {}), /passa a ser limpa em 200 mil tokens \(o limite padrão\)/);
+  });
+
+  test('cartao-nao-conferida-com-origin-lida: origin/HEAD se lê, mas o settings local ou o check-ignore não: "não conferida", mesmo com as 2 chaves no projeto', () => {
+    const local = linhaDaJanela(repoComOrigem({ contextoNaOrigem: { max_tokens: 500000 }, extras: { ...SO_JANELA, '.claude/settings.local.json': '{ nao é json' } }), M1, {});
+    assert.match(local ?? 'calou', /janela de 1M não conferida \(\.claude\/settings\.local\.json: /);
+    // índice corrompido: as refs e a config se leem, o check-ignore não
+    const dir = repoComOrigem();
+    writeFileSync(join(dir, '.git', 'index'), 'lixo');
+    assert.equal(lerConfigOrigin(dir).motivo, null, 'premissa: origin/HEAD se lê');
+    const l = linhaDaJanela(dir, M1, {});
+    assert.match(l, /janela de 1M não conferida \(não consegui conferir se .* é ignorado pelo git/);
+    assert.doesNotMatch(l, /--atualizar/);
+  });
+
+  test('cartao-so-manda-o-que-grava:settings ou .claude em symlink e arquivo sem escrita: o cartão diz o motivo do ensaio e não manda rodar --atualizar', () => {
+    const symlink = repoComOrigem({ extras: { 'real.json': {} } });
+    mkdirSync(join(symlink, '.claude'));
+    symlinkSync('../real.json', join(symlink, '.claude', 'settings.json'));
+    const pasta = repoComOrigem({ extras: { 'claude-real/settings.json': {} } });
+    symlinkSync('claude-real', join(pasta, '.claude'));
+    const casos = [[symlink, /settings\.json é um symlink/], [pasta, /\.claude é um symlink/]];
+    if (process.getuid?.() !== 0) {
+      const ro = repoComOrigem({ extras: { '.claude/settings.json': {} } });
+      chmodSync(join(ro, '.claude', 'settings.json'), 0o444);
+      casos.push([ro, /sem permissão de escrita/]);
+    }
+    for (const [dir, motivo] of casos) {
+      const l = linhaDaJanela(dir, M1, {});
+      assert.match(l, motivo);
+      assert.doesNotMatch(l, /--atualizar|não conferid/);
+    }
+  });
+
+  test('cartao-sem-1m-nao-avisa:modelo sem janela de 1M não recebe a linha, mesmo com as 2 chaves ausentes', () => {
+    assert.ok(linhaDaJanela(repoComOrigem(), M1, {}), 'controle: modelo de 1M recebe');
+    for (const m of ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-1-20250805']) assert.equal(linhaDaJanela(repoComOrigem(), m, {}), null, m);
+  });
+});
+
+describe('relogio parado no cartão (GM-34 T6, REQ-REL-1)', () => {
+  const MS = Date.parse(AGORA);
+  const MINUTO = 60_000;
+  const HORA_MS = 60 * MINUTO;
+  const PBI = 'PBI-123';
+  const horaLocal = (ms) => {
+    const d = new Date(ms);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  };
+  /** O hook real do cartão (`--hook`) sobre `dir`, com o script dado: o texto que a sessão recebe. */
+  const hookRelogio = (dir, script = SCRIPT) => {
+    const e = { ...process.env, GABARITO_INSTALLED_PLUGINS: '/nao/existe.json', GABARITO_AVISO_UPDATE: '0' };
+    delete e.CLAUDE_PROJECT_DIR;
+    const r = spawnSync(process.execPath, [script, '--hook', '--root', dir, '--plugin-root', pluginFalso(), '--agora', AGORA], { cwd: dir, input: JSON.stringify({ session_id: 's-rel', source: 'startup' }), encoding: 'utf8', env: e, timeout: 15000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  };
+  const doRelogio = (ctx) => ctx.split('\n').filter((l) => /^GABARITO: relógio/.test(l));
+  const comBatida = (atrasoMs, branch = 'feat/PBI-123-x') => {
+    const dir = repoGit({ ...CACHE_123 }, branch);
+    gravarBatida(dir, PBI, MS - atrasoMs);
+    return dir;
+  };
+  const ESCRITA = (dir, texto) => { mkdirSync(dirname(arquivoDaBatida(dir, PBI)), { recursive: true }); writeFileSync(arquivoDaBatida(dir, PBI), texto); };
+
+  test('relogio-parado-no-cartao: batida da entrega com mais de 5 min ⇒ 1 linha com a hora da última volta, e só 1', () => {
+    const ctx = hookRelogio(comBatida(6 * MINUTO));
+    assert.deepEqual(doRelogio(ctx), [`GABARITO: relógio do loop parado desde ${horaLocal(MS - 6 * MINUTO)} (entrega ${PBI})`]);
+    assert.match(ctx, /^Branch: /m, 'o resto do cartão segue');
+  });
+  test('relogio-parado-no-cartao (limite): 5 min exatos ainda não é parado; 1 ms a mais é', () => {
+    assert.equal(RELOGIO_PARADO_MS, 5 * MINUTO);
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(5 * MINUTO))), []);
+    assert.equal(doRelogio(hookRelogio(comBatida(5 * MINUTO + 1))).length, 1);
+  });
+  test('relogio-parado-no-cartao (recente, ausente ou do futuro): batida de 1 min, entrega sem batida e batida adiante da hora do cartão não dão linha', () => {
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(MINUTO))), []);
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(-HORA_MS))), []);
+    assert.deepEqual(doRelogio(hookRelogio(repoGit({ ...CACHE_123 }))), [], 'o relógio nunca correu aqui');
+  });
+  test('relogio-parado-no-cartao (entrega publicada): batida velha de entrega encerrada não dá linha', () => {
+    const dir = comBatida(2 * HORA_MS);
+    assert.equal(doRelogio(hookRelogio(dir)).length, 1, 'controle: a mesma batida, entrega em andamento');
+    append(dirEntrega(dir, PBI), 's-enc', { ts: '2026-09-24T11:00:00.000Z', autor: 'a@b.dev', sessao: 's-enc', agente: 'orquestrador', tipo: 'entrega.encerrada', dados: { entrega: PBI, pr: 5, via: 'head', mergeado_em: '2026-09-24T10:59:00.000Z' } });
+    assert.deepEqual(doRelogio(hookRelogio(dir)), []);
+  });
+  test('relogio-parado-no-cartao (ilegível): batida que não se lê vira "não conferido", nunca parado nem em dia', () => {
+    for (const texto of ['{nao-json', '[]', JSON.stringify({ em: 'ontem' }), JSON.stringify({})]) {
+      const dir = repoGit({ ...CACHE_123 });
+      ESCRITA(dir, texto);
+      assert.deepEqual(doRelogio(hookRelogio(dir)), [`GABARITO: relógio não conferido (a batida da entrega ${PBI} está ilegível)`], texto);
+    }
+  });
+  test('relogio-parado-no-cartao (sem entrega ou sem onboarding): branch fora do padrão e repo sem onboarding não leem a batida', () => {
+    assert.deepEqual(doRelogio(hookRelogio(comBatida(HORA_MS, 'main'))), []);
+    const dir = repo({});
+    git(dir, 'init', '-q');
+    git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'chore: init');
+    git(dir, 'checkout', '-q', '-b', 'feat/PBI-123-x');
+    gravarBatida(dir, PBI, MS - HORA_MS);
+    assert.deepEqual(hookRelogio(dir).split('\n').filter((l) => /relógio/.test(l)), []);
+  });
+  test('relogio-parado-no-cartao (cópia sem a lib): a cópia do cartão sem lib/relogio-batida.mjs sai com o mesmo cartão e sem a linha, mesmo com batida velha', () => {
+    const gates = join(here, '..');
+    const copia = mkdtempSync(join(tmpdir(), 'cartao-sem-lib-'));
+    cpSync(gates, copia, { recursive: true, filter: (src) => !/[\\/](node_modules|test|src)([\\/]|$)/.test(src.slice(gates.length)) && !src.endsWith('relogio-batida.mjs') });
+    assert.equal(existsSync(join(copia, 'lib', 'relogio-batida.mjs')), false, 'preparo: a cópia não tem a lib');
+    assert.ok(existsSync(join(copia, 'scripts', 'cartao-sessao.mjs')));
+    const dir = comBatida(HORA_MS);
+    const original = hookRelogio(dir);
+    const copiado = hookRelogio(dir, join(copia, 'scripts', 'cartao-sessao.mjs'));
+    assert.equal(doRelogio(original).length, 1, 'controle: o original tem a linha');
+    assert.deepEqual(doRelogio(copiado), []);
+    const cartao = (ctx) => ctx.split('\n').filter((l) => /^(GABARITO ·|Modelo:|Branch:|PBI:|Em voo:|Doctor:|Envelhecidos:|Ledger:|Harness:|Plugins:|R21)/.test(l));
+    assert.deepEqual(cartao(copiado), cartao(original));
+  });
+  test('relogio-parado-no-cartao (pura): linhaDoRelogio sem lib, sem entrega ou com lib que lança devolve null; cada estado da lib tem a sua saída', () => {
+    const lib = (r) => ({ lerBatida: () => r });
+    assert.equal(linhaDoRelogio('/r', PBI, MS, null), null);
+    assert.equal(linhaDoRelogio('/r', null, MS, lib({ estado: 'ok', ms: 0 })), null);
+    assert.equal(linhaDoRelogio('/r', 7, MS, lib({ estado: 'ok', ms: 0 })), null);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, { lerBatida: () => { throw new Error('x'); } }), null);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ausente' })), null);
+    assert.match(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ilegivel' })), /não conferido/);
+    assert.match(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ok', ms: MS - 6 * MINUTO })), /parado desde/);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ok', ms: MS - 5 * MINUTO })), null);
+    assert.equal(linhaDoRelogio('/r', PBI, MS, lib({ estado: 'ok', ms: Number.NaN })), null);
   });
 });

@@ -1,0 +1,226 @@
+[
+ {
+  "nome": "T6a_abre_com_abrir_false",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const texto = j.abrir === true ? textoDoRelogio(j.linhas) : null;",
+  "para": "const texto = textoDoRelogio(j.linhas);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6b_um_turno_por_linha",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (texto !== null) abrirTurnoDoRelogio($, texto);",
+  "para": "if (texto !== null) for (const l of j.linhas) abrirTurnoDoRelogio($, textoDoRelogio([l]));",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6c_armado_com_fala_false",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "relogioFala = j.ativo === true && j.fala === true;",
+  "para": "relogioFala = j.ativo === true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6d_esc_vira_falha",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "export const turnoFalhou = (e) => e?.isAborted !== true && (e?.reason === 'error' || e?.reason === 'refusal');",
+  "para": "export const turnoFalhou = (e) => e?.isAborted === true || e?.reason === 'error' || e?.reason === 'refusal';",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6e_ocupada_sempre_false",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "ocupada: ocupado || turnoEmCurso !== null",
+  "para": "ocupada: false",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6f_sem_a_trava_de_volta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (relogioEmVolta) return;",
+  "para": "/* sem a trava */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6g_cartao_cala_a_batida_velha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+  "de": "if (b.estado !== 'ok' || !(agoraMs - b.ms > RELOGIO_PARADO_MS)) return null;",
+  "para": "if (b.estado !== 'ok' || true) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^relogio-parado-no-cartao' test/cartao-sessao.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6h_avisar_sem_notify",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "try { await $.ui.notify(texto); } catch { /* sem canal de aviso: a tela já mostrou */ }",
+  "para": "/* sem notify */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6i_armado_a_cada_volta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (armadoGravado !== null && armadoGravado.sessao === propria && agoraMs - armadoGravado.ms < ARMADO_RENOVA_MS) return;",
+  "para": "/* armado a cada volta */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6j_stop_sem_o_armado_do_relogio",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "async function publicarSinalLoop($, e, armado = relogioFala) {",
+  "para": "async function publicarSinalLoop($, e, armado = false) {",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6k_turn_start_de_agente_marca_o_turno",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega",
+  "para": "if (e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6l_fim_de_outro_turno_fecha_o_turno",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (turnoEmCurso === e.turnId) turnoEmCurso = null;",
+  "para": "turnoEmCurso = null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6m_start_fora_de_ordem_reabre",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega",
+  "para": "if (e.agentId === undefined) turnoEmCurso = e.turnId;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6n_start_nao_substitui_turno_sem_fim",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega",
+  "para": "if (turnoEmCurso === null && e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6o_prompt_submit_marca_o_turno",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const seguir = () => next(e);",
+  "para": "const seguir = async () => { const r = await next(e); turnoEmCurso = 'prompt'; return r; };",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6p_volta_que_cala_nao_devolve_o_sinal",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "await publicarSinalLoop($, { session_id: propria, session_crons: vistos }, false);",
+  "para": "armadoGravado = null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6q_devolve_sem_olhar_os_crons_vistos",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const vistos = cronsVistos !== null && cronsVistos.sessao === propria ? cronsVistos.lista : undefined;",
+  "para": "const vistos = undefined;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6r_crons_de_outra_sessao_valem",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const vistos = cronsVistos !== null && cronsVistos.sessao === propria ? cronsVistos.lista : undefined;",
+  "para": "const vistos = cronsVistos !== null ? cronsVistos.lista : undefined;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6s_gravador_com_erro_vale_como_gravado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (r?.exitCode !== 0) return null;",
+  "para": "/* sem conferir o rc */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6t_devolve_sem_ter_gravado_armado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (armadoGravado === null) return;",
+  "para": "if (armadoGravado === null) { await publicarSinalLoop($, { session_id: propria, session_crons: undefined }, false); return; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6u_devolve_na_sessao_nova",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (propria === null || armadoGravado.sessao !== propria) { armadoGravado = null; return; }",
+  "para": "if (propria === null) { armadoGravado = null; return; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6v_sem_reconferir_antes_de_abrir",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (ocupado || turnoEmCurso !== null) return;",
+  "para": "/* sem reconferir */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6w_o_stop_nao_guarda_os_crons",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "cronsVistos = { sessao: e?.session_id, lista: e?.session_crons };",
+  "para": "/* sem guardar */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6x_gravacao_sem_armado_nao_desmarca",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "else if (armadoGravado !== null && armadoGravado.sessao === e?.session_id) armadoGravado = null;",
+  "para": "/* sem desmarcar */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6y_calar_nao_desliga_o_armado_do_stop",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "relogioFala = false; // o relógio parou de falar: o Stop também deixa de gravar armado",
+  "para": "/* sem desligar */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6z_o_fim_nao_marca_o_turno_fechado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.agentId === undefined) { if (turnoEmCurso === e.turnId) turnoEmCurso = null; turnoFechado = e.turnId; }",
+  "para": "if (e.agentId === undefined) { if (turnoEmCurso === e.turnId) turnoEmCurso = null; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6za_liga_o_relogio_a_cada_session_start",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (relogioLigado) return;",
+  "para": "  /* liga de novo */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6zc_gravacao_de_outra_sessao_desmarca_o_armado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "else if (armadoGravado !== null && armadoGravado.sessao === e?.session_id) armadoGravado = null;",
+  "para": "else if (armadoGravado !== null) armadoGravado = null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

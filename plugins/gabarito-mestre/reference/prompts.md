@@ -141,6 +141,7 @@ Procure, por padrão:
 - dispatch sem linha `slots=` no ledger · task com contenda que rodou em paralelo (R21)
 
 Classifique cada achado: BLOCKER / MAJOR / MINOR, numerado, com arquivo:linha ou medição.
+Sem BLOCKER nem MAJOR o veredito é APROVADO, com os MINOR relatados. REPROVADO só com MINOR não vale da rodada 2 em diante: o CLI recusa o veredito sem gravar. Falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR; quem aprova ou reclassifica é você, nunca o orquestrador.
 Relatório de subagente é ALEGAÇÃO — confira no código, sempre.
 Achado que você não conseguir provar, marque como suspeita, não como achado.
 Relatório e recibo: grave o relatório em `.tmp-gabarito/relatorio-revisor-r<n>.md` e o recibo em `.tmp-gabarito/recibo-revisor-r<n>.json` na sua worktree (`{resultado, sha, bloqueia, proxima, relatorio, faltou}`, `proxima` com UMA ação por linha), rode `recibo --de <o json>` do CLI do loop e devolva só o texto que ele imprime, no lugar do relatório de 25 linhas; `concluir` e `veredito` copiam os dois para a entrega e avisam o que faltar. `<n>` é a rodada do veredito.

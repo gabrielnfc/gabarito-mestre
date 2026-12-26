@@ -23,6 +23,7 @@
  *   node onboarding.mjs herdar --tasks --entrega <ID> --arquivo <lista.json> [--root <d>] [--gravar [--dry-run]]    (GM-21 T6 REQ-HER-2: `task.herdada` com origem conferida, tudo ou nada)
  *   node onboarding.mjs herdar --root <d> [--gravar --planos-legados <p> --terminais <A,B> [--dry-run]]    (GM-20 REQ-ADO-1/2: passo de adoção; `onboarding-herdar.mjs`)
  *   node onboarding.mjs foco --root <d> [--sim]         (GM-14 REQ-ONB-2 foco; `onboarding-foco.mjs`, T9)
+ *   node onboarding.mjs janela --root <d> [--sim]       (GM-34 T3 REQ-TOK-1 janela de 1M e max_tokens 500 mil; `onboarding-janela.mjs`)
  *   node onboarding.mjs painel --root <d> [--local lateral|acima]   (GM-14 REQ-ONB-2 local do painel; `onboarding-painel.mjs`, T21)
  *     A T1 só liga o despacho: { ok:false, erro:'nao_implementado', motivo }, exit 1, nada escrito.
  */
@@ -41,6 +42,7 @@ import { PERFIS_MODELO, resolverModelo } from '../lib/config.mjs';
 import { aplicarConfig, ArquivoInvalido, mergeDeep, diffChaves, escreverAtomico } from './onboarding-config.mjs';
 import { herdar, herdarTasks } from './onboarding-herdar.mjs';
 import { gravarFoco, ofertaFoco } from './onboarding-foco.mjs';
+import { gravarJanela, ofertaJanela } from './onboarding-janela.mjs';
 import { gravarLocal, ofertaLocal } from './onboarding-painel.mjs';
 import { ligarAutoupdate, ofertaAutoupdate } from './onboarding-autoupdate.mjs';
 import { explicarPrimeira, previaSimples } from '../lib/glossario.mjs';
@@ -1037,13 +1039,13 @@ export function gravar(raiz, caminhoRespostas, { rodar = rodarReal, hoje = hojeI
 
 function main(argv) {
   const sub = argv[0];
-  if (!['detectar', 'gravar', 'herdar', 'foco', 'painel', 'autoupdate'].includes(sub)) {
-    process.stderr.write('uso: onboarding.mjs detectar [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--recalibrar] [--trocar planejamento] | gravar --respostas <arquivo.json> [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--dry-run] [--trocar planejamento] | herdar --root <d> [--gravar --planos-legados <p> --terminais <A,B> [--dry-run]] | herdar --tasks --entrega <ID> --arquivo <lista.json> [--root <d>] [--gravar [--dry-run]] | foco --root <d> [--sim] | painel --root <d> [--local lateral|acima] | autoupdate --root <d> [--sim]\n');
+  if (!['detectar', 'gravar', 'herdar', 'foco', 'janela', 'painel', 'autoupdate'].includes(sub)) {
+    process.stderr.write('uso: onboarding.mjs detectar [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--recalibrar] [--trocar planejamento] | gravar --respostas <arquivo.json> [--root <d>] [--hoje AAAA-MM-DD] [--fuso <IANA>] [--dry-run] [--trocar planejamento] | herdar --root <d> [--gravar --planos-legados <p> --terminais <A,B> [--dry-run]] | herdar --tasks --entrega <ID> --arquivo <lista.json> [--root <d>] [--gravar [--dry-run]] | foco --root <d> [--sim] | janela --root <d> [--sim] | painel --root <d> [--local lateral|acima] | autoupdate --root <d> [--sim]\n');
     return 2;
   }
   const raiz = arg(argv, 'root', null) ?? raizDoRepo(process.cwd());
   const saida = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
-  if (sub === 'herdar' || sub === 'foco' || sub === 'painel' || sub === 'autoupdate') {
+  if (sub === 'herdar' || sub === 'foco' || sub === 'janela' || sub === 'painel' || sub === 'autoupdate') {
     // GM-14 T1: só o despacho (T8 herdar, T9 foco). Falha com código vira `{ok:false, erro, motivo}`, exit 1.
     try {
       const r = sub === 'herdar' && argv.includes('--tasks')
@@ -1052,6 +1054,8 @@ function main(argv) {
         ? herdar(raiz, { rodar: rodarReal, gravar: argv.includes('--gravar'), planosLegados: arg(argv, 'planos-legados', undefined), terminais: arg(argv, 'terminais', undefined), dryRun: argv.includes('--dry-run') })
         : sub === 'autoupdate'
           ? (argv.includes('--sim') ? ligarAutoupdate : ofertaAutoupdate)(raiz, { env: process.env, pluginRoot: join(dirname(fileURLToPath(import.meta.url)), '..', '..') })
+        : sub === 'janela'
+          ? (argv.includes('--sim') ? gravarJanela(raiz, { rodar: rodarReal }) : ofertaJanela(raiz))
         : sub === 'painel'
           ? (argv.includes('--local') ? gravarLocal(raiz, arg(argv, 'local', null)) : ofertaLocal(raiz))
           : argv.includes('--sim') ? gravarFoco(raiz, { rodar: rodarReal }) : ofertaFoco(raiz);

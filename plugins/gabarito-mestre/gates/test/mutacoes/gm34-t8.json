@@ -1,0 +1,130 @@
+[
+ {
+  "nome": "T8a_dona_pelo_sessao_do_evento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "return e === undefined ? null : donaDaTask(eventos, e.dados.task);",
+  "para": "return e === undefined ? null : { ...donaDaTask(eventos, e.dados.task), sessao: e.sessao, pid: null };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^dona-pelo-cli-real:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8b_loop_parar_soma_na_versao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const versao = linhasDeProgresso(f.eventos);",
+  "para": "const versao = linhasDeProgresso(f.eventos) + f.eventos.filter((e) => e.tipo === 'loop.parar').length;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^parada-regravada:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8c_volta_calada_grava_ficha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (dizer === null) return fala;",
+  "para": "if (dizer === null) { criarExclusivo(join(pastaDoRelogio(raiz), `${entrega}.acao.0.${agoraMs}.json`), {}); return fala; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^calada-nao-grava:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8d_parada_sem_a_repeticao_de_6h",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "return agoraMs - ultima.em < prazoDaFicha(ultima.n, falhou) ?",
+  "para": "return (classe !== 'acao' && ultima.n >= FICHA_DO_AVISO) || agoraMs - ultima.em < prazoDaFicha(ultima.n, falhou) ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^ficha-prazos:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8e_sem_criacao_exclusiva",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (!criou) return fala;",
+  "para": "void criou;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^duas-voltas-simultaneas:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8f_espera_cala_a_parada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "const parada = paradaAberta(f.eventos) ?? paradaCalculada(f);",
+  "para": "const parada = esperasVigentes(f.eventos, new Date(f.agoraMs).toISOString()).length > 0 ? null : paradaAberta(f.eventos) ?? paradaCalculada(f);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^parada-fura:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8g_esgotou_sem_avisar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "avisar: ficha.n === FICHA_DO_AVISO,",
+  "para": "avisar: false,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^esgotou-avisa:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8h_waiting_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "propria(s) && s.status === 'waiting'",
+  "para": "propria(s) && s.status === 'nunca'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^propria-ocupada:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8i_concluir_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "(f.acao.tipo === 'concluir' && devolvidaAoDono(f.eventos))",
+  "para": "f.acao.tipo === 'concluir'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^concluir-acorda:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8j_auxiliar_fala_com_a_dona_viva",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "return situacao !== 'viva' && situacao !== 'sem_dono';",
+  "para": "return situacao !== 'sem_dono';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^dona-situacoes:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8k_falha_sempre_em_5_min",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "FALHA_MS[n - 1] ?? REPETE_MS",
+  "para": "FALHA_MS[0]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^ficha-prazos:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8l_nunca_abre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (ultima === undefined) return { classe, versao, n: 1 };",
+  "para": "if (ultima === undefined) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^relogio-propriedade:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8m_sem_dona_qualquer_sessao_abre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "&& situacao !== 'sem_dono';",
+  "para": ";",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^sem-dona-cala:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8n_outra_ocupada_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "!propria(s) && s.status === 'busy'",
+  "para": "!propria(s) && s.status === 'nunca'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^outra-ocupada-cala:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8o_outra_ocupada_cala_sem_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": " && agoraMs - ultimoProgresso(eventos) < OUTRA_OCUPADA_MS;",
+  "para": ";",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^outra-ocupada-cala:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8p_busy_da_propria_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+  "de": "if (vivas.some((s) => propria(s) && s.status",
+  "para": "if (vivas.some((s) => propria(s) && s.status === 'busy') || vivas.some((s) => propria(s) && s.status",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='^propria-ocupada:' test/relogio.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

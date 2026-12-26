@@ -134,14 +134,128 @@ export function gravarSinalLoop({ pluginRoot, estado, intervalo, dinamico, sessa
   return { argv: ['node', '-e', SCRIPT_SINAL_LOOP], stdin: JSON.stringify({ url, arquivo, sinal: { estado, intervalo, dinamico, sessao, em: new Date(emMs).toISOString() } }) };
 }
 
-async function publicarSinalLoop($, e) {
+/** Grava o sinal da sessão `e.session_id`: `armado` quando o relógio fala (`ativo`), senão o que os `session_crons` do Stop dizem. Devolve o instante gravado (ms), ou `null` se não gravou. */
+async function publicarSinalLoop($, e, armado = relogioFala) {
   let cwd;
-  try { cwd = await $.session.root(); } catch { return; }
-  let emMs;
-  try { emMs = Number(await $.clock.now()); } catch { emMs = Date.now(); }
-  const q = gravarSinalLoop({ pluginRoot: $.plugin.root, ...sinalDoLoop(e), sessao: e?.session_id, emMs });
-  if (q === null) return;
-  try { await $.process.run(q.argv, { cwd, stdin: q.stdin, timeoutMs: 5000 }); } catch { /* sem ponte: o sinal fica velho, o leitor trata como não conferível */ }
+  try { cwd = await $.session.root(); } catch { return null; }
+  const emMs = await agoraDoMod($);
+  const q = gravarSinalLoop({ pluginRoot: $.plugin.root, ...sinalComRelogio(e, armado), sessao: e?.session_id, emMs });
+  if (q === null) return null;
+  let r;
+  try { r = await $.process.run(q.argv, { cwd, stdin: q.stdin, timeoutMs: 5000 }); } catch { return null; /* sem ponte: o sinal fica velho, o leitor trata como não conferível */ }
+  if (r?.exitCode !== 0) return null; // o gravador que sai com erro não gravou: nada fica marcado, e a volta seguinte tenta de novo (GM-34 T6, review r1)
+  // `armadoGravado` espelha o que o mod gravou no disco para a sessão: o armado marca (o Stop e a volta contam a hora do mesmo `armado`; a renovação de 1 h parte da última gravação); outro estado gravado o desmarca
+  if (armado === true) armadoGravado = { sessao: e.session_id, ms: emMs };
+  else if (armadoGravado !== null && armadoGravado.sessao === e?.session_id) armadoGravado = null;
+  return emMs;
+}
+
+/** O instante do relógio do mod (ms): o `$.clock.now()`, e o do sistema se ele falha. */
+async function agoraDoMod($) {
+  try { return Number(await $.clock.now()); } catch { return Date.now(); }
+}
+
+// ─────────────────────────────────────────────────────────────── GM-34 T6 (REQ-REL-1): o relógio sem modelo
+// A cada minuto o mod roda `gates/scripts/relogio.mjs volta` e faz o que a saída manda; QUEM DECIDE é o script (quem fala, o que dizer, o prazo entre turnos). O mod só entrega os fatos que só ele tem:
+// a lista de agentes, a sessão, se há turno em curso, pouso ou fechamento de turno (`ocupada`) e o fim do último turno do principal (`fim`). Nenhuma volta chama o modelo.
+// Com o relógio ativo e falando, o mod grava `armado` no sinal do loop da sessão (no Stop, quando muda e a cada 1 h, nunca a cada volta): o Stop (`sinalArmado`) e o painel (`loopDaSessao`) leem o mesmo
+// arquivo e não pedem o /loop. Relógio que cala, falha ou para devolve o sinal NA MESMA VOLTA, pelos últimos `session_crons` vistos (`calarRelogio`).
+const INTERVALO_RELOGIO_MS = 60_000;
+const ARMADO_RENOVA_MS = 60 * 60_000;
+let relogioLigado = false; // o `$.clock.every` do relógio já foi criado (um só)
+let relogioEmVolta = false; // uma volta por vez: a anterior ainda no `node` não ganha outra em cima
+let relogioFala = false; // a última volta respondeu ativo e fala: o Stop e a mudança gravam `armado`
+let armadoGravado = null; // { sessao, ms } do `armado` que o mod gravou no disco; `null` quando não há armado seu lá (devolvido, nunca gravado ou o gravador falhou): a próxima volta que fala conta como mudança
+let turnoEmCurso = null; // o `turnId` do turno do PRINCIPAL em curso: do `turn.start` (sem `agentId`) ao `turn.complete` do MESMO `turnId`. O prompt.submit não marca: só o turn.start prova que o prompt virou turno
+let turnoFechado = null; // o `turnId` do último turno do principal que acabou: o `turn.start` dele que chegue depois do fim (fora de ordem) não reabre nada
+let cronsVistos = null; // { sessao, lista } os `session_crons` do último Stop: o sinal que a volta devolve quando o relógio cala é o que eles diziam
+let fimDoTurno = null; // { ms, falhou } do último turno do PRINCIPAL; `null` vale como "não falhou"
+
+/** O sinal do loop com o relógio: falando vale como `armado` (intervalo de 1 min); senão vale o que os `session_crons` do Stop dizem. Pura. */
+export const sinalComRelogio = (e, armado) => (armado === true ? { estado: 'armado', intervalo: 1, dinamico: 0 } : sinalDoLoop(e));
+
+/** O fim do turno do principal: Esc e fim normal não falham; erro de API e recusa, sim. Motivo desconhecido vale como "não falhou". Pura. */
+export const turnoFalhou = (e) => e?.isAborted !== true && (e?.reason === 'error' || e?.reason === 'refusal');
+
+/** O texto do turno que o relógio abre: 1 linha por item, sem quebra dentro da linha. `null` sem nenhuma linha em texto. Pura. */
+export function textoDoRelogio(linhas) {
+  const l = (Array.isArray(linhas) ? linhas : []).filter((x) => typeof x === 'string' && x.trim() !== '').map((x) => `- ${x.replace(/[\r\n]+/g, ' ')}`);
+  return l.length === 0 ? null : `gabarito (relógio):\n${l.join('\n')}`;
+}
+
+/** Grava `armado` quando a volta fala e é hora: sessão nova, relógio que voltou a falar ou 1 h desde a última gravação. Nunca a cada volta. */
+async function armarSinalDoRelogio($, propria, agoraMs) {
+  if (armadoGravado !== null && armadoGravado.sessao === propria && agoraMs - armadoGravado.ms < ARMADO_RENOVA_MS) return;
+  await publicarSinalLoop($, { session_id: propria }, true);
+}
+
+/** O relógio parou de falar (falhou, passou do prazo, fala false ou ativo false): devolve o sinal NA HORA, sem esperar o Stop do mod, que grava num timer depois do evento Stop e depois do Stop real.
+ * Só quando há `armado` do mod no disco para a sessão. O sinal é o que os últimos `session_crons` vistos dizem (do Stop da MESMA sessão); nenhum visto ⇒ `nao_conferivel`, que o Stop e o painel leem como desligado.
+ * O gravador que falha deixa o `armado` marcado: a volta seguinte tenta de novo. Sessão que mudou (/clear): o armado antigo é de uma sessão que já foi, não há o que devolver na nova. */
+async function calarRelogio($, propria) {
+  relogioFala = false; // o relógio parou de falar: o Stop também deixa de gravar armado
+  if (armadoGravado === null) return;
+  if (propria === null || armadoGravado.sessao !== propria) { armadoGravado = null; return; }
+  const vistos = cronsVistos !== null && cronsVistos.sessao === propria ? cronsVistos.lista : undefined;
+  await publicarSinalLoop($, { session_id: propria, session_crons: vistos }, false);
+}
+
+/** Abre o turno do relógio fora da volta (a volta não espera o turno). Confere o turno em curso e o pouso de novo no último instante (o dono pode ter começado um turno, ou o pouso, durante a volta): ocupado ⇒ não abre,
+ * e a ficha que o script já criou fica como está, com o prazo dela valendo (o próximo turno do relógio é o da ficha seguinte). Recusado ou lançando ⇒ o fim do turno vale como falha, e a próxima ficha usa o prazo curto. */
+function abrirTurnoDoRelogio($, texto) {
+  try {
+    $.clock.after(0, () => {
+      if (ocupado || turnoEmCurso !== null) return;
+      Promise.resolve($.prompt.submit({ text: texto }))
+        .then((s) => { if (s === null || typeof s !== 'object' || s.drop !== undefined) throw new Error('recusado'); })
+        .catch(async () => { fimDoTurno = { ms: await agoraDoMod($), falhou: true }; });
+    });
+  } catch { /* sem relógio de timers: a próxima volta tenta de novo, pelo prazo da ficha */ }
+}
+
+/** O aviso do esgotamento (a 3ª ficha do mesmo estado): a tela e o `$.ui.notify`, como o PAROU. Falha de um não impede o outro. */
+async function avisarEsgotamento($, linhas) {
+  const primeira = (Array.isArray(linhas) ? linhas : []).find((x) => typeof x === 'string' && x.trim() !== '') ?? '';
+  const texto = `gabarito: o relógio abriu 3 turnos para o mesmo estado e ele não andou. ${primeira.replace(/[\r\n]+/g, ' ').slice(0, 300)}`;
+  await avisar($, texto);
+  try { await $.ui.notify(texto); } catch { /* sem canal de aviso: a tela já mostrou */ }
+}
+
+/** Uma volta: roda o script e faz o que ele manda. Total: nunca lança, nunca mexe no pouso e nunca prende o turno. */
+export async function voltaDoRelogio($) {
+  if (relogioEmVolta) return;
+  relogioEmVolta = true;
+  try {
+    const propria = await sessaoDoMod($);
+    let cwd;
+    try { cwd = await $.session.root(); } catch { await calarRelogio($, propria); return; }
+    let agentes = null; // a lista que não se leu vai `null`, e o script a conta como 1 vivo: o relógio não abre turno sobre agente que não se conhece
+    try { agentes = await $.agent.list(); } catch { agentes = null; }
+    let j = null;
+    try {
+      const r = await $.process.run(['node', `${$.plugin.root}/gates/scripts/relogio.mjs`, 'volta'], {
+        cwd, stdin: JSON.stringify({ agentes, propria, ocupada: ocupado || turnoEmCurso !== null, fim: fimDoTurno }), timeoutMs: 20000,
+      });
+      if (r.exitCode === 0) j = JSON.parse(r.stdout);
+    } catch { j = null; }
+    if (j === null || typeof j !== 'object' || j.ok !== true) { await calarRelogio($, propria); return; }
+    relogioFala = j.ativo === true && j.fala === true;
+    if (!relogioFala) { await calarRelogio($, propria); return; }
+    await armarSinalDoRelogio($, propria, await agoraDoMod($));
+    const texto = j.abrir === true ? textoDoRelogio(j.linhas) : null;
+    if (texto !== null) abrirTurnoDoRelogio($, texto);
+    if (j.avisar === true) await avisarEsgotamento($, j.linhas);
+  } catch { /* o relógio nunca derruba o mod */ } finally { relogioEmVolta = false; }
+}
+
+/** Liga o relógio uma só vez (idempotente) e agenda a 1ª volta já: o sinal `armado` nasce sem esperar o minuto. */
+export function garantirRelogioDoGabarito($) {
+  if (relogioLigado) return;
+  try {
+    $.clock.every(INTERVALO_RELOGIO_MS, () => { voltaDoRelogio($).catch(() => {}); });
+    relogioLigado = true;
+    $.clock.after(0, () => { voltaDoRelogio($).catch(() => {}); });
+  } catch { /* sem relógio de timers: o /loop segue valendo, e o próximo session.start tenta de novo */ }
 }
 
 /**
@@ -884,8 +998,8 @@ async function desfazerNegados($) {
 /**
  * REQ-LOOP-5, task em voo sem agente (Q-T13F D1): `iniciar` sem `Agent` (um hand-back entrou entre os dois). No fim normal do turno, com
  * vivos = 0, sem hand-back a caminho, sem pausa e sem `parar`, pergunta ao núcleo (Q-T13G) e segue a resposta dele, sem conta própria:
- * - `retomar` ⇒ reabre a task que o núcleo nomeou (origem `retomada`) e abre um turno, sem pousar nele. GM-15 T12 (REQ-AUT-1): a retomada
- *   é de 1 vez por task, contada pelo núcleo no diário inteiro (`loop.ts` `retomadas`); `liberar` não a devolve.
+ * - `retomar` ⇒ reabre a task que o núcleo nomeou (origem `retomada`) e abre um turno, sem pousar nele. GM-15 T12 (REQ-AUT-1) e GM-34 T1 (REQ-TET-2): a retomada
+ *   é de 1 vez por trecho sem progresso, contada pelo núcleo no diário inteiro (`orfaComRetomadaGasta`): `task.concluida` sem motivo e `review.veredito` da task devolvem a vez; `liberar` não a devolve.
  * - `parar nao_conseguiu` de uma task em voo (a 2ª órfã) ⇒ grava `loop.parar {nao_conseguiu, task}` e avisa; nunca reabre de novo.
  * - `parar` com outro motivo ⇒ grava esse `parar` e não reabre nem abre turno.
  * Qualquer outra ação, leitura ruim ou `task.reaberta` que não grava: não reabre e devolve `false` (o núcleo decide, como antes).
@@ -915,7 +1029,7 @@ async function recuperarOrfas($) {
     return true;
   }
   if (acao.tipo === 'parar' && voo.tasks.includes(acao.task)) {
-    // REQ-AUT-1: a retomada desta task já foi gasta (o núcleo conta); a 2ª vez em voo sem agente para, sem reabrir.
+    // REQ-AUT-1 e REQ-TET-2: a retomada deste trecho sem progresso já foi gasta (o núcleo conta); a 2ª morte no mesmo trecho para, sem reabrir.
     const gravou = await gravar($, c, { agente: 'orquestrador', tipo: 'loop.parar', dados: { motivo: 'nao_conseguiu', task: acao.task } });
     espera = null;
     await avisar($, gravou
@@ -1370,6 +1484,7 @@ export const register = (on) => {
   registrarChat(on);
   // REQ-POU-4: a cada Stop o mod publica se o loop automático está armado; agenda e volta (o Stop nunca espera o node).
   on('classic.Stop', { hook_event_name: 'Stop' }, async ($, e, next) => {
+    cronsVistos = { sessao: e?.session_id, lista: e?.session_crons }; // o que o Stop viu: é o que a volta devolve quando o relógio cala (GM-34 T6)
     if (interativo) { try { $.clock.after(0, () => { publicarSinalLoop($, e).catch(() => {}); }); } catch { /* sem relógio */ } }
     return next(e);
   });
@@ -1390,22 +1505,33 @@ export const register = (on) => {
       });
     } catch { /* sem comando: o caminho sem mod (/<plugin>:gabarito) segue valendo */ }
     try { await contexto($); } catch { /* sem leitura: a marca é conferida na próxima leitura identificada */ }
+    if (interativo) garantirRelogioDoGabarito($); // GM-34 T6 (REQ-REL-1): o relógio sem modelo, um só, a cada minuto; `-p` não tem sessão onde abrir turno
     return next(e);
   });
 
   // hand-back de subagent (S7): chega como `prompt.submit` de origem `peer`. Só contado, nunca alterado.
   on('prompt.submit', async ($, e, next) => {
     if (e?.origin?.kind === 'peer') recebidos += 1;
+    // GM-34 T6: o prompt NÃO marca o turno em curso (comando de barra que vai ao modelo, mensagem na fila e hand-back só viram turno no `turn.start`, que traz o `turnId`)
+    const seguir = () => next(e);
     if (ehMensagemDoDono(e)) {
       // a ponte custa 2 `node` (até 5 s cada): o prompt do dono nunca espera por ela
       const texto = e.text;
       let agora = 0;
       try { agora = Number(await $.clock.now()); } catch { agora = Date.now(); }
-      if (!primeiraDaJanela(texto, agora)) return next(e);
+      if (!primeiraDaJanela(texto, agora)) return seguir();
       marcarMensagem(texto, agora); // reserva já: a fila do motor pode repetir antes de a ponte (2 `node`) terminar
       try { $.clock.after(0, () => { registrarMensagemDoDono($, texto).catch(() => {}); }); } catch { avisarMensagem($, 'clock').catch(() => {}); }
     }
-    return next(e);
+    return seguir();
+  });
+
+  // GM-34 T6: o turno do principal em curso (`TurnStartInput`: `turnId`, e `agentId` só no turno de agente). O início repetido do mesmo turno não soma; o que chega depois do fim do próprio turno (fora de ordem) não reabre nada;
+  // o início do turno seguinte substitui um turno cujo fim se perdeu.
+  on('turn.start', async ($, e, next) => {
+    const r = await next(e);
+    if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega
+    return r;
   });
 
   on('turn.complete', async ($, e, next) => {
@@ -1414,6 +1540,8 @@ export const register = (on) => {
     try {
       if (e.agentId !== undefined) { terminados += 1; await medir($, e); }
       else {
+        // GM-34 T6: o fim do turno do principal (o do subagent não conta) vai ao relógio; o turno só deixa de estar em curso depois da decisão do fim de turno (`ocupado` a cobre depois disso)
+        fimDoTurno = { ms: await agoraDoMod($), falhou: turnoFalhou(e) };
         // um turn.complete decide por vez (`ocupado`); a medição não espera nem depende disso
         const dono = !ocupado;
         if (dono) ocupado = true;
@@ -1434,7 +1562,10 @@ export const register = (on) => {
         // GM-32 T46: depois do pouso e da decisão do turno, com o fim NORMAL e sem pouso agendado, o plugin atualizado é recarregado (uma vez por versão em cada sessão)
         if (dono && !agendado && e.reason === 'answer' && e.isAborted === false) await recarregarPlugin($);
       }
-    } catch { /* falha do mod não derruba o turno */ }
+    } catch { /* falha do mod não derruba o turno */ } finally {
+      // o fim fecha só o turno do MESMO `turnId`: o `turn.start` do turno seguinte pode ter chegado durante a decisão acima, e o fim repetido do turno anterior não o fecha
+      if (e.agentId === undefined) { if (turnoEmCurso === e.turnId) turnoEmCurso = null; turnoFechado = e.turnId; }
+    }
     return r;
   });
 

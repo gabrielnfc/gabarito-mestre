@@ -1,0 +1,311 @@
+{
+  "entrega": "GM-34",
+  "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+  "tasks": [
+    {
+      "id": "T1",
+      "titulo": "Retomada volta com progresso da task",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/retomada-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t1.json"
+      ],
+      "reqs": [
+        "REQ-TET-2"
+      ],
+      "descricao": "#132 (casos nao_conseguiu). Hoje orfaComRetomadaGasta (loop.ts:361) conta a retomada 1 vez na vida da task: 7 de 7 liberações de órfã pelo dono tinham a retomada gasta em outro voo. Passa a valer 1 por trecho sem progresso: review.veredito da task, ou task.concluida SEM motivo, devolve a vez. task.iniciada e a reentrega (concluir --motivo) não devolvem. Um dono só, a função; proximaAcao, liberarTeto e o mod já a leem. Sem evento novo, sem config, sem mudar TRANSICOES. No mod muda só o comentário e o texto que diz 1 vez por task.",
+      "aceite": [
+        "retomada-volta-depois-de-concluida e retomada-volta-depois-de-veredito: retomada gasta, depois task.concluida sem motivo ou review.veredito, nova morte sem agente: proxima dá retomar.",
+        "retomada-iniciada-nao-devolve e retomada-reentrega-nao-devolve: só task.iniciada, ou só concluir --motivo, entre as 2 mortes: segue parar nao_conseguiu (sem laço).",
+        "retomada-duas-mortes-no-mesmo-trecho: concluida, revisor morre, retomada, revisor morre: parar nao_conseguiu.",
+        "retomada-perdoes-iguais: despacho.negado, espera.declarada, bloqueio, dono e Sombra não gastam, como hoje.",
+        "liberar-orfa-com-retomada-devolvida: com a vez devolvida, o /liberar do dono recusa nao_orfa; com a vez gasta, libera como hoje.",
+        "retomada-cli-segue-o-proxima: pelo CLI real numa cópia de scripts, lib e dist, o teste só executa a ação que o proxima devolve; revisor morto com a retomada gasta antes do último concluir chega ao revisor de novo, com o diário relido.",
+        "O caso do mod orfa-liberar-nao-zera-a-conta (gabarito.test.ts:2322) se inverte, porque há concluida e veredito entre as mortes; orfa-reabre-1x-na-2a-grava-parar fica igual.",
+        "Mutações: T1a iniciada devolve a vez; T1b concluida não devolve (morre também em retomada-cli); T1c veredito não devolve; T1d progresso de outra task devolve; T1e a reentrega devolve."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/liberar-teto.test.mjs test/stop-loop.test.mjs test/costura-camadas.test.mjs test/loop-contexto.test.mjs test/painel.test.ts test/painel-cli.test.mjs test/painel-costura.test.mjs test/loop-espera.test.mjs test/loop-dono.test.mjs test/retomada-cli.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t1.json"
+    },
+    {
+      "id": "T2",
+      "titulo": "Saídas do teto ditas pelo CLI",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/recusa-emenda-cli.test.mjs",
+        "plugins/gabarito-mestre/agents/gabarito-revisor.md",
+        "plugins/gabarito-mestre/reference/prompts.md",
+        "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t2.json"
+      ],
+      "reqs": [
+        "REQ-TET-1",
+        "REQ-TET-2"
+      ],
+      "descricao": "#132, só na borda (loop.mjs) e no texto. Item 1: a emenda aprovada já derruba sombra_recusou hoje (loop.ts:851) e a Sombra é perguntada de novo; falta o CLI dizer. ofertaDeLiberacao (loop.mjs:1740) ganha o campo saida na recusa, e o proxima traz a mesma saída em aviso, 1 linha por task recusada, em qualquer ação (liberacao só existe para a primeira task no teto). Quem decide, a fila, o lote, o Stop, o painel e o mod não mudam: a task segue no lote do dono até a emenda ser aprovada. Item 2: REPROVADO só com MINOR na rodada 2 cai em reprovada, que a cláusula 7 não corrige (loop.ts:640) e o /liberar recusa: o veredito recusa antes de gravar (trava: P3). Item 3: sha_diferente traz os 3 comandos da saída.",
+      "aceite": [
+        "recusa-diz-a-saida: com sombra_recusou, julga_emendas ligada em origin e nenhuma proposta aberta da task (daAncora, a mesma de sombraRecusou), acao.liberacao traz saida com o emenda propor, --task e o --req da task; oferecer segue false.",
+        "recusa-sem-saida: julga_emendas desligada, proposta aberta, emenda da task já aprovada depois de uma recusa deste mesmo teto, âncora em que o orquestrador já não redige (quemRedigeNaAncora) ou outro freio: sem saida nem aviso, e a task é do dono, como hoje.",
+        "recusa-req-compartilhado: emenda de outra task no mesmo REQ, aprovada antes da recusa desta, não conta: a saída aparece 1 vez. recusa-so-no-teto: task recusada e depois adiada ou cortada não tem linha em aviso. O aviso de \"sem mediana\" sai no máximo 1 vez.",
+        "recusa-saida-com-outra-no-teto: T1 no teto por orcamento_estourado e T2 recusada pela Sombra: o parar cita a T1 e aviso traz 1 linha com a saída da T2, e nenhuma da T1. Com T2 e T3 recusadas, 2 linhas.",
+        "recusa-saida-em-qualquer-acao: T2 recusada e outra task andando: a linha da T2 sai em aviso também com despachar, integrar e esperar; o texto vem da mesma função que monta liberacao.saida.",
+        "recusa-emenda-cli-segue-o-proxima: pelo CLI real, recusa, emenda propor, emenda julgar pela Sombra, pergunta nova com outro hash e liberar --origem sombra; a task volta a pendente sem /liberar, com o diário relido.",
+        "recusa-nunca-libera: com sombra_recusou, antes da emenda aprovada, liberar --origem sombra recusa e o lote traz o /liberar do dono, como hoje.",
+        "reprovado-so-com-minor-na-r2-recusa: REPROVADO rodada 2 ou maior com 0 e 0 recusa reprovado_sem_grave, nada gravado; a mensagem diz: APROVADO com os MINOR no backlog, ou o revisor reclassifica o achado.",
+        "reprovado-so-com-minor-na-r1-aceita: rodada 1 com 0 e 0 segue aceita; rodada 2 com 1 MAJOR vai ao teto, como hoje.",
+        "sha-diferente-saida-funciona: a recusa traz, em ordem, reabrir, concluir --motivo gate e iniciar revisor; executados pelo CLI real, levam ao APROVADO no sha novo; o APROVADO nunca vale para commit que o revisor não viu.",
+        "revisor-diz-minor-aprova: agente revisor e prompts.md trazem a mesma frase: sem BLOCKER nem MAJOR o veredito é APROVADO, com os MINOR relatados.",
+        "fila-e-vaga.md mantém a frase de sombra_recusou (skills-shell.test.mjs a fixa) e ganha, depois dela, a saída pela emenda.",
+        "Mutações: T2a aceita 0 e 0 na rodada 2; T2b recusa na rodada 1; T2c sha_diferente vira aviso e grava; T2d a mensagem perde o concluir; T2e saida sai em outro freio; T2f saida sai com julga_emendas desligada; T2g o aviso olha só a task da ação; T2h saida sai de novo depois da emenda aprovada."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop-cli.test.mjs test/loop-cli-3.test.mjs test/loop-cli-4.test.mjs test/loop-recibo.test.mjs test/recusa-emenda-cli.test.mjs test/stop-loop.test.mjs test/loop-fila.test.mjs test/fumaca-loop.test.mjs test/aceite-gm15.test.mjs test/skills-shell.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t2.json"
+    },
+    {
+      "id": "T3",
+      "titulo": "Janela de 1M e limpeza em 50 %",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/lib/config.mjs",
+        "plugins/gabarito-mestre/gates/scripts/onboarding-janela.mjs",
+        "plugins/gabarito-mestre/gates/scripts/onboarding.mjs",
+        "plugins/gabarito-mestre/gates/scripts/onboarding-config.mjs",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-instalar/SKILL.md",
+        "plugins/gabarito-mestre/reference/adocao.md",
+        "plugins/gabarito-mestre/gates/test/onboarding-janela.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-config.test.mjs",
+        "plugins/gabarito-mestre/gates/test/onboarding-skill.test.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t3.json"
+      ],
+      "reqs": [
+        "REQ-TOK-1"
+      ],
+      "descricao": "Subcomando onboarding.mjs janela, no molde de foco: sem --sim só mostra a prévia; com --sim grava o que falta: autoCompactWindow 1000000 em .claude/settings.json e contexto.max_tokens 500000 em harness.config.json. As duas só valem juntas: 500 mil sem a janela de 1M cai na compactação perto de 367 mil. O padrão do código fica em 200 mil. A leitura das duas (estadoDaJanela) mora em lib/config.mjs; comando e cartão a importam. Ela lê o topo e o modelSettings de settings.json e settings.local.json do projeto, porque a entrada do modelo vence o topo no mesmo arquivo (doc). A escrita do settings reusa a de aplicarDenyGuarda. Roda só na instalação e no --atualizar; o gravar não muda. O cartão avisa quem só atualizou o plugin.",
+      "aceite": [
+        "janela-so-le-sem-sim: a prévia diz os 2 arquivos, as 2 chaves, os valores e que só valem juntas; nenhum byte muda. janela-grava-as-duas: com --sim grava as 2, mantém o resto e a ordem; na 2ª vez nada muda.",
+        "janela-ordem-segura: o settings é gravado primeiro; se ele recusa (symlink, comentário, não objeto, sem escrita) ou é ignorado pelo git, max_tokens não é gravado e a saída diz o motivo.",
+        "janela-valor-existente-fica: max_tokens já gravado não muda, só entra a janela, e a saída diz em quantos tokens limpa; autoCompactWindow menor que 1000000 não muda, max_tokens não entra, e a saída diz o que resulta.",
+        "janela-model-settings-segura: modelSettings do projeto (settings.json ou settings.local.json) com autoCompactWindow abaixo de 1000000, ou auto, em modelo de 1M: max_tokens não entra, nada é trocado, e a saída diz o modelo, o arquivo e o porquê. O mesmo vale para o topo do settings.local.json.",
+        "janela-manda-commitar-as-duas: a saída do --sim traz o git add pronto com .claude/settings.json e harness.config.json juntos, e diz que uma sem a outra não vale.",
+        "janela-limpa-em-50-por-cento: com as 2 chaves em origin/HEAD, a leitura real (lerContextoDeOrigin e limiteDoContexto) dá 500 mil em 1M e 100 mil em janela de 200 mil, como na 2.8.2; com GABARITO_POUSO_X 65, segue 500 mil em 1M.",
+        "gravar-nao-escreve-a-janela: gravar comum, com --trocar planejamento e com _recalibrar não tocam as 2 chaves; skill-janela-so-na-instalacao: a skill mostra a prévia antes do --sim, nunca em trocar, no limite de linhas.",
+        "cartao-falta-chave-avisa: modelo de 1M no SessionStart e falta qualquer das 2 (max_tokens lido de origin/HEAD): 1 linha com a que falta e o comando --atualizar; gravada aqui e ausente em origin/HEAD, a linha diz que vale depois do merge.",
+        "cartao-diz-o-que-segura: com a janela presa por valor menor no topo ou no modelSettings do projeto, a linha diz o arquivo e a chave que seguram e não manda rodar --atualizar.",
+        "cartao-cala: as 2 presentes, com qualquer valor; modelo sem 1M (Opus e Sonnet 4.6 sem [1m] ou mais antigos, Haiku 4.5); CLAUDE_CODE_DISABLE_1M_CONTEXT; modelo ausente na entrada; sem onboarding.",
+        "cartao-janela-ilegivel: settings ou origin que não se lê: a linha diz não conferido e o cartão não lança.",
+        "Os casos de hoje de aplicarDenyGuarda não mudam de asserção; o settings do usuário nunca é escrito; CONTEXTO_PADRAO segue em 200000 e adocao.md explica o par e o limite: CLAUDE_CODE_AUTO_COMPACT_WINDOW vence o settings.",
+        "Mutações: T3a troca valor existente; T3b grava sem --sim; T3c grava max_tokens com a janela recusada; T3d grava max_tokens com janela de 400000; T3e o gravar escreve a chave; T3f o cartão olha só 1 das 2; T3g avisa em modelo de 200 mil; T3h ignora o modelSettings do projeto."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/onboarding-janela.test.mjs test/onboarding.test.mjs test/onboarding-config.test.mjs test/onboarding-texto.test.mjs test/onboarding-skill.test.mjs test/onboarding-autoupdate.test.mjs test/onboarding-foco.test.mjs test/cartao-sessao.test.mjs test/cartao-entrega-branch.test.mjs test/limite-contexto.test.ts test/skills-shell.test.mjs test/harness-doctor-camada-guarda.test.mjs test/entrypoint-guard.test.mjs test/package.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t3.json"
+    },
+    {
+      "id": "T7",
+      "titulo": "Guarda: leitura redirecionada a script",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/hooks/test/corpus/guarda-comandos.jsonl",
+        "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t7.json"
+      ],
+      "reqs": [
+        "REQ-SEG-1"
+      ],
+      "descricao": "Furo declarado na 2.8.2: subagent redireciona uma leitura que cita script coberto para fora das áreas de integridade e sobrescreve o script, ou cria uma cópia executável. Em negaLista (guarda.ts), 1 condição nova antes da regra b: no pipeline que cita, redirecionamento cujo alvo não é /dev/null e tem extensão que o node roda (.js, .mjs, .cjs, .ts, .mts, .cts, em qualquer caixa) ou nenhuma extensão nega com MSG_PAPEL. Todo script coberto termina em .mjs, então o alvo coberto já entra. A regra b fica como está. Texto, diff e log (.txt, .patch, .md, .json, .log) seguem passando: leitura passa (spec, REQ-SEG-1). O orquestrador não muda. Os comentários de LIMITE DECLARADO em guarda.ts passam a dizer isso. dist sai do build, nunca à mão. Medição: .claude-tmp/gm34/guarda/medicao.md.",
+      "aceite": [
+        "redir-sobrescreve-script-nega: cat, git show e ls com >, >> ou 2> para script coberto negam a implementador, revisor, spike e subagent sem tipo; também com aspas, outra caixa, cd literal antes e pelo Monitor.",
+        "redir-copia-executavel-nega: cat, grep e git show do script para .mjs, .js, .cjs, .ts, .mts, .cts, nome sem extensão e nome oculto negam; também quando quem redireciona é outro segmento do mesmo pipeline.",
+        "redir-leitura-legitima-passa: git diff para .patch, grep para .txt e .md, cat e git show para .txt, /dev/null, 2>&1 e o node --test de outro pipeline com saída em arquivo seguem passando.",
+        "redir-orquestrador-nao-muda: os mesmos comandos, sem agent_id, seguem com a decisão de hoje.",
+        "Nenhum caso que já está em guarda-comandos.jsonl muda de esperado (1445 em 33f60f54). Os casos novos usam o prefixo gm34-redir-, rodam pelo hook real, e o grupo exige deny e passa.",
+        "O corpus ganha 1 caso no grupo t47-git-redirecionamento-nega: git grep que cita o script com saída em .txt nega. Sem ele a mutação T47ad (gm33-t47.json) passa a sair viva, porque os casos de hoje miram scripts/loop.mjs.",
+        "O caso cat scripts/loop.mjs > saida.txt de texto-da-2-8-2-limite-do-redirecionamento segue passando: a T7 não toca skills-shell.test.mjs, CHANGELOG.md nem docs/backlog.md.",
+        "Mutações: T7a sem a condição nova; T7b nome sem extensão passa; T7c extensão em maiúsculas passa; T7d só o segmento que cita conta, não o pipeline; T7e nega todo arquivo, .txt e .patch incluídos; T7f só .mjs conta; T7g git grep e git ls-files voltam à regra b."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-comandos.test.mjs test/guarda-falso-positivo.test.mjs test/guarda-sombra.test.mjs test/loop-recibo.test.mjs test/skills-shell.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t7.json"
+    },
+    {
+      "id": "T5",
+      "titulo": "Ação do Stop numa função sem efeito",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+        "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+        "plugins/gabarito-mestre/gates/test/situacao-do-stop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/agentes-claude.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t5.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm26-t8.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t9.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm31-t9.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t17.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t39.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "Só extração. situacaoDoStop sai de decidir em stop-loop.mjs como na T25 (branch wt/GM-33-T25), sem o campo causa: devolve a ação que o Stop considera e se ela está calada, sem gravar nada. Leva também a dúvida aberta do dono: despachar e integrar que stopPodeBloquear responde com duvida_aberta saem caladas. O próprio decidir passa a chamá-la, e o comportamento do Stop não muda. lib/agentes.mjs passa a levar status (idle, busy, waiting), hoje descartado: state é outro campo. Âncoras: 8 arquivos antigos em gates/test/mutacoes miram stop-loop.mjs (gm26-t8, gm27-t9, gm27-t19, gm31-t3, gm31-t5, gm31-t9, gm32-t17, gm32-t39). Confira cada de por Read ou Grep, porque a guarda barra shell que cite o script. O que deixar de casar entra no escopo por emenda.",
+      "aceite": [
+        "stop-igual: nenhuma asserção existente dos testes que leem stop-loop.mjs muda; a lista deles está no teste_afetado.",
+        "ancoras-antigas: o hand-back diz, para cada um dos 8 arquivos antigos de mutação, quantos de casam antes e depois; nenhum deixa de casar sem o arquivo entrar no escopo.",
+        "ancoras-atualizadas: nos 6 arquivos antigos só mudam de e para das 21 mutações que a extração deslocou, com a mesma intenção; cada de casa 1 vez e cada mutação morre no teste que já citava.",
+        "situacao-sem-efeito: para cada caso da tabela, diário, stop-contador.json, stop-avisos e estado da fila ficam iguais, byte a byte, também quando a função lança.",
+        "situacao-calada: espera da entrega, pouso pendente, pouso adiado, teto, base alta, conversa suja, contenda serial_com, task só de outra dona viva e depois do loop.parar saem caladas, 1 teste por caso.",
+        "situacao-duvida-aberta: dúvida do dono sem task cala despachar e integrar; não cala resolver, aprender nem parar; dúvida que cita task não cala o resto.",
+        "situacao-que-cobra: aprender com pendência que não é do dono, parar do núcleo, continuar, retomar, assumir, resolver e concluir nunca saem calados; só pendência dono deixa valer a ação normal.",
+        "situacao-parada-com-dona-alheia: só task de outra dona viva e 2 CI vermelhos: a parada do núcleo sai não calada, e o Stop segue só avisando.",
+        "agentes-leva-status: lerConta devolve status quando vem texto e omite a chave quando não vem; as asserções de hoje não mudam.",
+        "Mutações, no máximo 8, 1 teste nomeado cada: T5a a dúvida não cala; T5b a espera não cala; T5c o aprender sai calado; T5d a função soma turno à fila; T5e o parar com dona alheia sai calado; T5f status sai de state."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/situacao-do-stop.test.mjs test/agentes-claude.test.mjs test/stop-loop.test.mjs test/stop-fila.test.mjs test/loop-espera.test.mjs test/loop-contexto.test.mjs test/loop-cli-5.test.mjs test/serial-com-cli.test.mjs test/costura-camadas.test.mjs test/sessao-recusada.test.mjs test/fumaca-loop.test.mjs test/fumaca-gm27.test.mjs test/fumaca-gm32.test.mjs test/fumaca-gm33.test.mjs test/aceite-gm15.test.mjs test/entrega-encerrada-cli.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/skills-shell.test.mjs test/guarda-comandos.test.mjs test/loop-dono.test.mjs test/loop-vaga-cli.test.mjs ../hooks/test/hooks-json.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t5.json"
+    },
+    {
+      "id": "T8",
+      "titulo": "Relógio: dona, estado e fichas",
+      "deps": [
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+        "plugins/gabarito-mestre/gates/scripts/loop-dono.mjs",
+        "plugins/gabarito-mestre/gates/lib/relogio-batida.mjs",
+        "plugins/gabarito-mestre/gates/test/relogio.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t8.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "Desenho: .claude-tmp/gm34/relogio/desenho.md, seções 1 a 3 e 6. relogio.mjs volta recebe {agentes, propria, ocupada, fim: {ms, falhou}} e devolve {ok, ativo, fala, abrir, avisar, linhas}. Quem fala sai de dados.dono do último task.iniciada ou task.assumida, julgado por leituraDaDona; nunca de evento.sessao, que o CLI grava como loop. A ação vem de situacaoDoStop. A memória é 1 arquivo por turno aberto, criado com criarExclusivo e nunca alterado, com o estado do diário na chave. Parada tem a chave (progresso, motivo, task) e a mesma regra de prazo da ação. loop-dono.mjs só passa a exportar noCheckoutDe. lib/relogio-batida.mjs é o dono único do caminho e da leitura da hora da última volta, que só o cartão usa. Antes de codar a regra da outra sessão ocupada, leia a medição em .claude-tmp/gm34/relogio/medicao-status.md.",
+      "aceite": [
+        "relogio-propriedade: semente fixa, 1 a 4 sessões, contexto oscilante, falha, /clear, salto de relógio: no máximo 8 turnos por chave em 24 h e, por estado novo com ação, dona viva e nenhuma outra sessão ocupada, pelo menos 1 turno em 2 voltas.",
+        "dona-pelo-cli-real: diário gravado por loop.mjs iniciar sem --sessao, auxiliar viva rodando a volta antes: só a dona abre; depois do /clear, com id novo e mesmo processo, ela segue abrindo e a auxiliar não.",
+        "sem-dona-cala: plano sem task iniciada, 2 sessões, 60 voltas: 0 turnos e 0 fichas; depois do iniciar de R pelo CLI real, só R abre.",
+        "dona-situacoes: dona morta, qualquer sessão abre e o total é 1; dona viva, viva sem pid gravado ou ps que falha, a outra sessão cala e devolve fala false.",
+        "outra-ocupada-cala: tudo integrado por R e R2 busy no mesmo checkout (raiz, subpasta ou worktree): 0 turnos em R até 2 h do último progresso, e 1 depois, mesmo com R2 busy; R2 ociosa, em outro checkout ou sem cwd, R abre; o texto manda conferir se outra sessão assumiu.",
+        "parada-regravada: 60 voltas com fim de turno que grava guarda.deny e outro loop.parar do mesmo motivo e task: 1 turno; motivo ou task diferente abre outro; o aprendizado que fecha a pendência abre só mais 1.",
+        "parada-fura: cada motivo de loop.parar e a parada calculada (ci_vermelho, teto_rodadas) abrem na volta seguinte sob espera, pausa do orquestrador e agente vivo; pausa do dono cala tudo e, retirada, abre.",
+        "stop-real-entre-as-voltas: com o Stop real no fim de cada turno, despachar sem progresso por 24 h grava sem_progresso e o vão máximo entre turnos é de 6 h; ação solta por fato de fora é vista nesse prazo. A linha da parada manda rodar o proxima.",
+        "ficha-prazos: a mesma tabela para ação e parada: 2 h até a 3ª ficha e 6 h depois; com falha, 5, 15, 60 e 120 min e depois 6 h, então parada com 4 falhas volta a ser dita; sem ficha, abre mesmo com o último turno falho.",
+        "estado-sobe: evento de progresso e espera vencida ou encerrada abrem de novo, 1 vez cada; dono.mensagem, fila.consultada, custo.medicao, guarda.deny, operacao.falhou e o ate passado de espera já encerrada não.",
+        "esgotou-avisa: a 3ª ficha da mesma chave devolve avisar true; a 2ª e a 4ª, false.",
+        "oscila-nao-reabre: script real, pouso adiado pelo dono e leitura de contexto alternando velha e fresca, 12 voltas, com despachar e com integrar: 1 turno.",
+        "calada-nao-grava: em cada linha da tabela que cala, a pasta de fichas fica igual; duas voltas simultâneas, em 2 processos, criam 1 ficha e só uma abre; hora no futuro cala.",
+        "relogio-e-stop-mesma-acao: os 2 scripts reais no mesmo diário: espera vigente e vencida, pouso pendente, teto, base alta, contenda, auxiliar, dúvida aberta, só pendência dono, aprendizado, continuar, retomar, task pronta.",
+        "concluir-acorda: tudo integrado abre turno; entrega encerrada, publicada ou devolvida ao dono cala; entrega.inicio depois da devolução volta a abrir.",
+        "propria-ocupada: turno em curso (dito pelo mod) ou status waiting da própria sessão cala sem ficha; busy sem turno em curso, por shell em segundo plano, não cala; idle, ausente ou leitura que falha segue; claude agents só roda quando a volta abriria, 1 vez.",
+        "falha-nao-vira-turno: diário ou plano ilegível cala; ficha que não se cria dá ok false; sem onboarding: ativo false e nada gravado em .harness/.",
+        "Mutações, no máximo 14, 1 teste nomeado cada: T8a dona pelo evento.sessao; T8b loop.parar soma na versão; T8c volta calada grava ficha; T8d parada sem a repetição de 6 h; T8e sem criação exclusiva; T8f a espera cala a parada.",
+        "Mais mutações: T8g esgotou sem avisar; T8h waiting não cala; T8i concluir cala; T8j auxiliar fala com a dona viva; T8k falha sempre em 5 min; T8l nunca abre; T8m sem dona, qualquer sessão abre; T8n outra ocupada não cala."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio.test.mjs test/situacao-do-stop.test.mjs test/stop-loop.test.mjs test/loop-dono.test.mjs test/entrypoint-guard.test.mjs test/package.test.mjs && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t8.json"
+    },
+    {
+      "id": "T6",
+      "titulo": "Relógio ligado ao mod, Stop e cartão",
+      "deps": [
+        "T1",
+        "T3",
+        "T8"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/relogio-ligacao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t6.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "Desenho: .claude-tmp/gm34/relogio/desenho.md, seções 2 e 3. O mod liga 1 clock.every de 60 s em sessão interativa, roda relogio.mjs volta e faz o que a saída manda; não decide nada. Passa agentes, sessão, se está em pouso ou fechando turno (ocupado) e o fim do último turno do principal. Grava armado no sinal do loop só quando a volta devolve ativo e fala: no Stop, quando muda e a cada 1 h. Em avisar, usa a tela e $.ui.notify, o caminho do PAROU. O cartão lê a batida por lib/relogio-batida.mjs, com import dinâmico. Da T25 aproveita sinalComRelogio, garantirRelogioDoGabarito e a trava de 1 volta por vez.",
+      "aceite": [
+        "relogio-liga-uma-vez: 2 session.start ⇒ 1 relógio e a 1ª volta já; sessão não interativa não liga; volta presa por mais de 60 s não ganha outra em cima.",
+        "relogio-abre-1-turno: abrir com 3 linhas ⇒ 1 prompt.submit com as 3; abrir false em 60 voltas ⇒ 0.",
+        "relogio-avisa: avisar ⇒ 1 aviso na tela e 1 notify, junto do turno; $.ui.notify que falha não derruba o turno.",
+        "relogio-passa-os-fatos: agentes (null se a lista falhou), sessão, ocupada durante o turno em curso, o pouso e o fechamento do turno, e fim chegam ao stdin, com 1 asserção por campo.",
+        "relogio-fim-do-turno: fim normal e Esc dão falhou false; erro de API, recusa e prompt.submit recusado dão falhou true; turno de subagent não conta.",
+        "relogio-grava-armado: ativo e fala ⇒ armado no Stop, na mudança e a cada 1 h, nunca a cada volta; fala false, script que falha, sai com erro ou não é JSON devolve o sinal aos session_crons e não abre turno.",
+        "relogio-ativo-nao-pede-o-loop: o argv real do mod grava o sinal, e o Stop e o painel reais não pedem o /loop; com fala false ou parado, voltam a pedir.",
+        "relogio-parado-no-cartao: batida da entrega com mais de 5 min ⇒ 1 linha com a hora; recente, ausente ou entrega publicada ⇒ nada; ilegível ⇒ não conferido; cópia sem a lib ⇒ o cartão sai igual.",
+        "relogio-atravessa-as-camadas: a saída do script real, com task iniciada pelo CLI real, vira 1 turno no mod de teste; o turno que falha volta ao script e muda o prazo da ficha seguinte.",
+        "relogio-parada-no-fim-do-turno: com o fim de turno real do mod regravando loop.parar depois de guarda.deny, 60 voltas abrem 1 turno.",
+        "relogio-nunca-derruba: falha da volta não lança, não prende o turno e não mexe no pouso; os casos de pouso, retomada e sinal de hoje não mudam de asserção.",
+        "Mutações, no máximo 12, 1 teste nomeado cada: T6a abre com abrir false; T6b 1 turno por linha; T6c armado com fala false; T6d Esc vira falha; T6e ocupada sempre false; T6f sem a trava de volta; T6g o cartão cala a batida velha; T6h avisar sem notify."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio-ligacao.test.mjs test/relogio.test.mjs test/cartao-sessao.test.mjs test/cartao-entrega-branch.test.mjs test/cartao-aviso-update.test.mjs test/avisos-cli.test.mjs test/stop-loop.test.mjs test/painel-cli.test.mjs test/painel-pouso.test.mjs test/conversa-pontos.test.mjs test/sessao-recusada.test.mjs ../hooks/test/sessao.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t6.json"
+    },
+    {
+      "id": "T4",
+      "titulo": "Versão 2.8.3, costura e fumaça",
+      "deps": [
+        "T1",
+        "T2",
+        "T3",
+        "T7",
+        "T5",
+        "T6",
+        "T8"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "README.md",
+        "docs/backlog.md",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skill-loop-gm15.test.mjs",
+        "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm34.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json",
+        "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md"
+      ],
+      "reqs": [
+        "REQ-TET-1",
+        "REQ-TET-2",
+        "REQ-TOK-1",
+        "REQ-SEG-1",
+        "REQ-REL-1"
+      ],
+      "descricao": "Versão, texto e os casos da #132 numa fumaça sem LLM. A SKILL.md do loop muda 2 trechos sem crescer: a retomada volta com progresso (hoje: nunca uma 2ª vez) e, no teto, siga a saída da recusa, em liberacao.saida ou no aviso, antes de escalar ao dono (hoje: escale ao dono). loop.mjs está nos arquivos só como alvo da mutação T4d. O harness.config.json deste repo não muda: contexto.max_tokens fica em 500000. CHANGELOG: #132 parcial, a parada por orcamento_estourado segue com o dono até o REQ-SOM-2 (#87). Relógio: a skill pede /loop só sem o mod; de/para em .claude-tmp/gm34/relogio/t4-acrescimo.json. Só entra se prompt.submit do relógio em terminal ocioso estiver medido.",
+      "aceite": [
+        "Versão 2.8.3 em plugin.json e gates/package.json; CHANGELOG com Muda, Para quem já usa (sem o --atualizar, a limpeza segue em 200 mil; com ele, 500 mil em janela de 1M), Volta e Limites.",
+        "fumaca-gm34-revisor-de-sha-antigo (PBI-47 T4): retomada gasta antes do último concluir e HEAD novo; o teste segue o proxima e a saída do sha_diferente até o APROVADO, sem /liberar.",
+        "fumaca-gm34-executor (PBI-108 T6): task do executor orquestrador com a dona viva dá continuar, mesmo com a retomada gasta (regressão da 2.8.0).",
+        "volta-2-8-2: o dist da tag da 2.8.2 lê o diário das fumaças e o do recusa-emenda-cli sem diario_invalido.",
+        "texto-da-2-8-3-diz-onde-aparece: casa o nome de cada teste citado e recusa a #132 ou a #87 dada como fechada; SKILL.md dentro dos limites de linhas e bytes.",
+        "texto-guarda-redirecionamento: CHANGELOG 2.8.3 diz o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; backlog, o teste do limite e a mutação T32k mudam juntos; a seção 2.8.2 não muda.",
+        "Mutações: T4a o CHANGELOG dá a #132 como fechada; T4b a skill volta a proibir a 2ª retomada; T4c a skill perde a saída da recusa; T4d o sha_diferente de loop.mjs perde o concluir, e a fumaça do revisor cai.",
+        "skill-loop-so-sem-o-mod: SKILL.md e fila-e-vaga.md só pedem /loop sem o mod, ou quando o Stop ou o painel pedir; a regra de nunca pedir /clear sem o wakeup segue; o anexo manda fechar a sessão antiga na troca; o caso da 2.8.2 que proíbe citar o relógio sai.",
+        "skill-entrega-diz-quem-acorda: a espera da CI usa gh run watch em segundo plano; a skill segue em 80 linhas e 20.945 bytes.",
+        "fumaca-gm34-relogio-na-entrega: tudo integrado e nenhum /loop armado: a volta real do relógio abre turno por concluir; com a entrega encerrada, cala.",
+        "O CHANGELOG diz que o relógio substitui o /loop com o mod ativo, que sem o mod nada muda, e o que ficou para a GM-28: mensagem entre sessões, leitura por conta de vaga e aviso nativo.",
+        "Mutações: T4e a skill volta a pedir /loop com o mod; T4f o CHANGELOG dá o aviso nativo como entregue."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/harness-doctor-loop.test.mjs test/package.test.mjs test/fumaca-gm34.test.mjs test/fumaca-gm32.test.mjs test/recusa-emenda-cli.test.mjs test/relogio.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json"
+    }
+  ]
+}

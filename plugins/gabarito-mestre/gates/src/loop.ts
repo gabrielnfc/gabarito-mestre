@@ -352,7 +352,7 @@ function esperaLegivel(e: Evento): boolean {
 }
 
 /**
- * GM-23 T5 (REQ-TETO-4, N4): task ÓRFÃ = em voo (`EM_VOO`) com a retomada gasta (REQ-AUT-1: 1 vez por task; só a origem `retomada` gasta, o dono, a Sombra e o `task.bloqueada` não).
+ * GM-23 T5 (REQ-TETO-4, N4): task ÓRFÃ = em voo (`EM_VOO`) com a retomada gasta (REQ-AUT-1 e REQ-TET-2: 1 vez por trecho sem progresso; só a origem `retomada` gasta, o dono, a Sombra e o `task.bloqueada` não; o `review.veredito` e o `task.concluida` sem motivo da task devolvem a vez).
  * A regra ÚNICA de `proximaAcao` (decide `retomar` ou `nao_conseguiu`) e de `liberarTeto` (aceita a órfã, recusa a em voo sem retomada gasta): lida só do diário, que não sabe dos agentes vivos.
  * Puro; diário que não ordena ou task que não projeta ⇒ `false` (quem recusa o diário inválido é a borda).
  * GM-27 T7 (REQ-ESP-1, devolução parcial): a retomada de um voo que teve uma `espera.declarada` legível (da task, ou da entrega sem `task`) também não gasta, no máximo 1 por voo
@@ -375,6 +375,8 @@ export function orfaComRetomadaGasta(eventos: Evento[], task: string): boolean {
     }
     if (e.dados?.task !== task) continue;
     if (e.tipo === 'task.iniciada') esperaNoVoo = false;
+    // GM-34 T1 (REQ-TET-2, #132): progresso da task devolve a vez: `review.veredito` e `task.concluida` SEM motivo. `task.iniciada` e a reentrega (`concluida` com `motivo`) não devolvem.
+    else if (e.tipo === 'review.veredito' || (e.tipo === 'task.concluida' && e.dados?.motivo === undefined)) gasta = false;
     else if (e.tipo === 'despacho.negado') perdoadas += 1;
     else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {
       if (perdoadas > 0) { perdoadas -= 1; continue; }
@@ -546,7 +548,7 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
   const est = (id: string): EstadoRodada => estados.get(id) as EstadoRodada;
   const ids = plano.tasks.map((t) => t.id);
   const { congeladas, abertas } = congelamento(planoInteiro, ord.eventos);
-  // REQ-AUT-1: a retomada é de 1 vez por task, contada no diário inteiro; só a origem `retomada` gasta (o dono, a Sombra e o bloqueio não): a regra é `orfaComRetomadaGasta`, a mesma do `/liberar`.
+  // REQ-AUT-1 e REQ-TET-2: a retomada é de 1 vez por trecho sem progresso, contada no diário inteiro; só a origem `retomada` gasta (o dono, a Sombra e o bloqueio não): a regra é `orfaComRetomadaGasta`, a mesma do `/liberar`.
   // GM-27 T7 (REQ-DNO-1, REQ-DNO-2, REQ-ESP-1): a task em voo passa por UM passo, calculado por `passoDe` com a dona (`donos`), o executor, os agentes vivos e as esperas. Os passos andam em 4 grupos,
   // cada um na ordem do plano: 1 `continuar` ou `retomar`; 2 `assumir`; 3 `esperar` (`dono_vivo`, `espera_declarada`); 4 `nao_conseguiu`. Sem `donos` nada muda: só a primeira task em voo entra (o `ids.find` de antes)
   // e ela é tratada como `minha` com agente. `vivos` é um número só, sem task: não diz de qual task é o agente (limite declarado).

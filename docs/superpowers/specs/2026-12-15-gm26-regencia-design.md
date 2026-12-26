@@ -134,7 +134,11 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - O pouso segue na fronteira atual (REQ-POU-1). Passar do limite no meio de uma task não a interrompe.
 - O subagent não pousa. Task cujo implementador passa de 250 mil tokens gera aviso e entra na medição, para o plano seguinte cortar a task menor.
 - O prompt recorrente do `/loop` vira ponteiro de até 300 caracteres; o estado vem do `proxima`.
-- Aceite de publicação: a base sai dos transcripts já lidos (F24, F25), sem esperar entregas novas. Depois de publicar, comparar tokens por task integrada, limpezas por entrega e reprovação em review. Só então testar 150 ou 300 mil.
+- Aceite de publicação: a base sai dos transcripts já lidos (F24, F25), sem esperar entregas novas. Depois de publicar, comparar tokens por task integrada, limpezas por entrega e reprovação em review. Com 500 mil em janela de 1 milhão, repetir a comparação antes e depois.
+- **Janela de 1 milhão: a limpeza é sempre em 50 %, 500 mil** (decisão do dono, 2026-12-24; substitui a de 2026-12-21, 400 mil). O harness registra isso com duas chaves, que só valem juntas: `autoCompactWindow: 1000000` no topo de `.claude/settings.json` do projeto, para todo modelo, e `contexto.max_tokens: 500000` no `harness.config.json`. Com 500 mil e sem a janela, a conversa compactaria perto de 367 mil, antes da limpeza.
+- A instalação e a atualização gravam as duas, com prévia e só o que falta. Valor existente nunca é trocado, e a saída diz o que resulta. `max_tokens` só entra se a janela de 1 milhão vale, sem valor menor no topo nem no `modelSettings` do projeto, e se o settings vai para o git. O settings do usuário nunca é tocado, e trocar um item do onboarding não grava nenhuma das duas.
+- Quem só atualiza o plugin segue em 200 mil. O cartão da sessão avisa em 1 linha, com o comando, quando o modelo é de 1 milhão e falta uma das duas; se um valor menor do projeto segura a janela, a linha diz qual, no lugar do comando.
+- Dado as duas chaves em `origin/HEAD` e janela de 1 milhão, então pousa em 500 mil. Dado janela de 200 mil, então nada muda: 100 mil sem base, 150 mil com base de 107 mil. Dado `max_tokens` já gravado, então ele fica e só a janela entra.
 
 **REQ-POU-1** Pouso sem armadilha (#91 #92). `iniciar` recusa com pouso pendente, antes de gravar. Despacho negado depois do `iniciar` devolve o estado anterior sem gastar a retomada. O limite é o do REQ-TOK-1, em tokens.
 - **Base** é o contexto no fim (`turn.complete`) do primeiro turno depois de um `/clear` ou de início sem conversa anterior, que é o `session.start` com `context.tokens` ausente (F40), se nesse turno rodou `proxima`. Leitura no meio desse turno não serve: é parcial (F42). Medida em conversa suja não é base. Turno interrompido, com erro ou recusado não mede; vale o primeiro que terminar normal. Se nesse turno já houve despacho, a medida sai maior que a base real, o que é aceito: 43 de 99 conversas despacham no primeiro turno (F46), e um turno só de medida adiaria trabalho.
@@ -189,6 +193,16 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 **REQ-SOM-1** Sombra sem beco (#79 #85 #100 #101). REQ em item de lista é reconhecido. `registrar` recusa liberação sem `libera` booleano, e o prompt diz que o campo é obrigatório. Liberação de teto não exige o texto do REQ. `abrir` avisa quando um REQ do plano não tem parágrafo na spec.
 - Recusa de `perguntar` por falta do REQ refaz a pergunta com o título, a descrição e o aceite da task, **sem** buscar os REQs, porque buscá-los de novo falharia igual. Se a segunda também falhar, o item vai ao dono uma vez, na categoria "comando falhou 2 vezes" da D4, e a oferta encerra. Descrição e aceite são campos opcionais da task no `plano.json` (`descricao` e `aceite`); sem eles, a pergunta leva o que o plano tem.
 
+**REQ-TET-1** Teto sem beco (#132, itens 1 e 2). O teto continua liberado só pela Sombra ou pelo dono; o orquestrador nunca libera.
+- **Recusa da Sombra.** Com `sombra.julga_emendas` ligada e nenhuma proposta aberta da task, o `proxima` traz a saída de cada task recusada, em qualquer ação: o comando para propor a emenda que a recusa pede. Vale 1 vez por teto. Aprovada a emenda, a Sombra é perguntada de novo. A recusa nunca libera, e a task segue no lote do dono até lá.
+- Sem saída, a task é do dono, como hoje: outro freio, `julga_emendas` desligada, ou âncora em que o orquestrador já não pode propor.
+- **Só MINOR.** REPROVADO sem BLOCKER nem MAJOR não vale da rodada 2 em diante: o CLI recusa sem gravar, e o revisor, nunca o orquestrador, aprova com os MINOR no backlog ou reclassifica o achado. A mensagem traz as duas saídas e lembra que falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR. Na rodada 1 segue aceito.
+- Dado teto com 1 BLOCKER, recusa da Sombra e nenhuma emenda, quando roda `proxima`, então `liberacao` traz `oferecer: false` e a saída. Dado a emenda aprovada e a Sombra com `libera: true`, então a task volta a `pendente` sem comando do dono.
+
+**REQ-TET-2** Retomada por progresso (#132, item 3). A retomada de task em voo sem agente vale 1 vez por trecho sem progresso, e não mais 1 vez na vida da task. Devolvem a vez o `review.veredito` da task e o `task.concluida` sem motivo; `task.iniciada` e a reentrega (`concluir --motivo`) não devolvem. Duas mortes sem progresso entre elas param o loop, como hoje. Os perdões existentes (despacho negado, espera declarada, bloqueio, dono e Sombra) não mudam.
+- Revisor que recebeu um sha diferente do HEAD da branch: o APROVADO continua recusado, e a recusa traz a saída em 3 comandos (`reabrir`, `concluir --motivo gate`, `iniciar revisor`). O revisor revê o commit novo, qualquer que seja o diff.
+- Dado revisor morto com a retomada gasta antes do último `task.concluida`, quando roda `proxima`, então vem `retomar`. Dado revisor morto 2 vezes sem progresso, então vem `parar nao_conseguiu`.
+
 **REQ-ONB-1** O planejamento fica no próprio repositório, sem pergunta (F39). O padrão é `fluxo.ferramenta: "arquivos"` com `mcp: null`, gravado como fato e mostrado na prévia.
 - Conector, da conta ou do `.mcp.json`, não prova que o projeto usa a ferramenta: nunca é adotado, nem vira pergunta ou padrão.
 - Ferramenta externa só entra por pedido do dono, com `trocar planejamento`, que lista "no próprio repositório" em primeiro e depois os conectores achados.
@@ -198,7 +212,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 
 ### GM-27 (2.8.0) — Confiar e ver
 
-**Corte (2026-12-19; recorte 2026-12-21; corte da 2.8.1 em 2026-12-22):** a 2.8.0 (GM-27) entrega REQ-SEG-1, salvo a recusa de sessão `-p` nos hooks do dono; REQ-SEG-2; REQ-DNO-1, salvo o último item (confirmação do dono para dona sem processo legível); REQ-DNO-2; REQ-GAT-1, salvo a recusa do `plano-executavel` e os `recursos` da task no `integrar`; REQ-GRD-1; e, do REQ-ESP-1, só a regra da espera no núcleo. A 2.8.1 (GM-32), logo depois, entrega o resto desses requisitos, REQ-GAT-2 a 4, GRD-3, 4 e 5, o comando, a renovação e o AGUARDANDO do REQ-ESP-1 e a #84 do MIU-1. A 2.8.2 (GM-33), depois da 2.8.1, entrega REQ-REG-5, CTX-1, SES-2 e 3 e, do MIU-1, a #97 e a sessão auxiliar da #99; também corrige os falsos positivos da guarda sob o REQ-SEG-1 (citação e leitura passam, execução nega). REQ-DNO-3, GRD-2, PNL-1 e 2 e as #75 e #86 do MIU-1 vão para uma entrega própria depois da 2.9.0. A #132 e o REQ-REL-1 (relógio) vão para a 2.8.3 (GM-34); até lá a retomada automática segue pelo `/loop`. Nenhum requisito sai. Onde esta spec citar a GM-27 para um requisito ou parte da 2.8.1, vale a GM-32; para os requisitos da 2.8.2, vale a GM-33. Até a 2.8.1, task em voo com dona sem processo legível só sai pela própria dona.
+**Corte (2026-12-19; recorte 2026-12-21; corte da 2.8.1 em 2026-12-22):** a 2.8.0 (GM-27) entrega REQ-SEG-1, salvo a recusa de sessão `-p` nos hooks do dono; REQ-SEG-2; REQ-DNO-1, salvo o último item (confirmação do dono para dona sem processo legível); REQ-DNO-2; REQ-GAT-1, salvo a recusa do `plano-executavel` e os `recursos` da task no `integrar`; REQ-GRD-1; e, do REQ-ESP-1, só a regra da espera no núcleo. A 2.8.1 (GM-32), logo depois, entrega o resto desses requisitos, REQ-GAT-2 a 4, GRD-3, 4 e 5, o comando, a renovação e o AGUARDANDO do REQ-ESP-1 e a #84 do MIU-1. A 2.8.2 (GM-33), depois da 2.8.1, entrega REQ-REG-5, CTX-1, SES-2 e 3 e, do MIU-1, a #97 e a sessão auxiliar da #99; também corrige os falsos positivos da guarda sob o REQ-SEG-1 (citação e leitura passam, execução nega). REQ-DNO-3, GRD-2, PNL-1 e 2 e as #75 e #86 do MIU-1 vão para uma entrega própria depois da 2.9.0. A 2.8.3 (GM-34), depois da 2.8.2, entrega o REQ-REL-1 (relógio), salvo a consulta por conta de vaga, a mensagem entre sessões, o aviso nativo e a ida à fila da sessão em `waiting` por permissão, que vão para a GM-28; REQ-TET-1 e REQ-TET-2 (#132, em parte) e a mudança do REQ-TOK-1 de 2026-12-24; até lá a retomada automática segue pelo `/loop`. Nenhum requisito sai. Onde esta spec citar a GM-27 para um requisito ou parte da 2.8.1, vale a GM-32; para os requisitos da 2.8.2, vale a GM-33. Até a 2.8.1, task em voo com dona sem processo legível só sai pela própria dona.
 
 **REQ-SEG-1** Comando que grava estado é só do orquestrador (F23). A guarda nega a subagent todo comando do CLI que grave plano, emenda, pausa, ordem, espera, trava, veredito ou liberação, por lista fechada do que cada papel **pode** rodar. O revisor pode `mutar`; o implementador pode `mutacoes`, só na própria task ainda não concluída (REQ-GRD-5); os demais, só leitura.
 - A regra vale para **execução**, não para citação do nome: `grep` ou leitura do script passa. Neste repo, o implementador roda a cópia do CLI em desenvolvimento só contra pasta temporária de teste, nunca contra o `.harness` real.
@@ -266,10 +280,12 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 **REQ-REG-5** Perguntar ao dono exige motivo da D4. Com loop ativo, `AskUserQuestion` pede a categoria do dono ou o hash de uma Sombra `fora_da_regra`. Em `anotar --tipo duvida` vale o REQ-FIL-1: categoria técnica é aceita e vai à Sombra. Sem isso, a resposta é o comando da Sombra já montado. Conversa iniciada pelo dono não é barrada.
 
 **REQ-REL-1** Relógio sem modelo. O mod confere a cada minuto, em código, o diário, os prazos e `claude agents --json`. Só abre turno se houver ação. Substitui o despertador agendado do modelo enquanto o mod estiver ativo; sem o mod, o `/loop` atual continua.
-- Vários avisos viram um turno só, com ponteiros. Aviso repetido sem mudança no estado não abre outro.
-- Usa o aviso nativo de ociosidade (`notify_when_idle`) quando houver, e o relógio como rede.
-- A consulta usa a conta de cada vaga. Sessão do registro `idle` com ação pronta no diário dela recebe uma mensagem curta, no máximo uma a cada 5 min e 3 seguidas sem progresso; depois segue a escada do REQ-REG-3 ou, antes da GM-28, vai para a fila.
-- Espera declarada, teste em curso e agente vivo não são ociosidade. `waiting` por permissão vai à fila, nunca recebe mensagem.
+- Vários avisos viram um turno só, com ponteiros. Sem mudança no estado do diário, a mesma ação ou parada só se repete 2 h depois, até o 3º turno, e a cada 6 h daí em diante, enquanto durar. Turno que falhou repete em 5, 15, 60 e 120 min, depois a cada 6 h. São no máximo 8 turnos em 24 h por ação ou parada, contando os que falham. No 3º, o dono é avisado na tela e por notificação. Leitura de contexto que oscila e parada regravada com o mesmo motivo e task não são mudança de estado.
+- Só a dona da última task iniciada ou assumida é acordada, pelo processo gravado no evento, que o `/clear` não muda. Dona morta: qualquer sessão do checkout. Sem dona, ninguém: quem começa a entrega é um turno do dono. Outra sessão do mesmo checkout ocupada cala o relógio só até 2 h depois do último progresso da entrega: `busy` também é o que aparece com um shell em segundo plano, então não prova trabalho.
+- Espera declarada, teste em curso e agente vivo não são ociosidade. A parada do núcleo fura as três e a pausa do orquestrador; a pausa do dono cala tudo.
+- Tudo integrado também é ação: o relógio acorda a fase de entrega até ela ser publicada, encerrada ou devolvida ao dono.
+- **Na GM-28, com o REQ-REG-3:** a consulta pela conta de cada vaga, a mensagem curta à sessão do registro `idle` com ação pronta (no máximo uma a cada 5 min e 3 seguidas sem progresso, depois a escada) e o aviso nativo de ociosidade (`notify_when_idle`), com a medição MA-4 antes. Até lá, cada sessão de vaga é acordada pelo relógio do próprio mod. Aceites que vão junto: 2 vagas em 2 contas, 2 leituras, cada uma com a sua; aviso nativo dispensa a mensagem, e sem ele vale o relógio; sessão em `waiting` nunca recebe mensagem.
+- `waiting` por permissão nunca recebe mensagem nem turno do relógio. A ida dela à fila também passa à GM-28, pela escada do REQ-REG-3; até lá, quem mostra o pedido é a própria sessão.
 - Se o mod da regente cair, o cartão da próxima sessão diz desde quando o relógio está parado.
 
 **REQ-CTX-1** Recibo em vez de relato (F19). Retorno de agente, mensagem entre sessões e saída do CLI têm forma fixa: resultado, sha, o que bloqueia, próxima ação e caminho do relatório. Teto de 1.200 caracteres no retorno de agente e 400 na mensagem. O detalhe vai para arquivo da entrega.
@@ -322,13 +338,13 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 | Despachar | A orquestradora abre a task da filha e despacha em segundo plano | Adota a sessão da vaga ou abre uma pelo REQ-SES-1, com brief por ponteiros |
 | Vida | `$.agent.list` | Processo, estado em `claude agents --json` e último evento |
 | Contexto | Pouso da orquestradora | Pouso da própria sessão, que relê o diário |
-| Travou | Retomada, 1 vez | Escada abaixo; a regente nunca reabre task da filha |
+| Travou | Retomada, 1 vez por trecho sem progresso | Escada abaixo; a regente nunca reabre task da filha |
 | Entrega | Commit e veredito | `pronta {sha, veredito}` no diário |
 
 - `auto` (padrão) segue a D11: `sessao` para filha de 3 ou mais tasks ou com recurso próprio, até `regencia.max_sessoes` (padrão 3). `subagent` para filha de até 2 tasks sem recurso, e para o trabalho da própria regência: refinar e revisar a próxima spec, planejar, spike, review de entrega e conserto de CI.
 - A orquestradora conduz por subagent até `regencia.max_proprias` entregas ao mesmo tempo (padrão 1), para o contexto dela caber na coordenação.
 - **Escada da sessão muda.** Agente vivo, sessão `busy`, gate, suíte, trava e espera declarada contam como vida; o mod da filha publica esse batimento. Permissão pedida não entra na escada: vai direto a "só você decide". Sem nada disso a ação depende do estado. Sessão **ociosa com ação pronta** recebe a mensagem na próxima batida do relógio, cerca de 1 min (REQ-REL-1). Silêncio sem explicação por 15 min: (1) mensagem pedindo `proxima`, e a própria filha retoma o que for dela; (2) mais 15 min, Sombra; (3) `claude stop`, só em sessão que a regente abriu, o que gera a prova de morte e libera a retomada; (4) em sessão aberta pelo dono, item para ele.
-- **Relógio** (REQ-REL-1, estendido às filhas): a cada minuto, o mod da regente confere se algum diário mudou **ou se algum prazo venceu** (silêncio, espera, batimento de trava, delegação). Só então relê as filhas e abre um turno, se houver ação. Vale também entre contas, onde a mensagem pode não chegar.
+- **Relógio** (REQ-REL-1, estendido às filhas): a cada minuto, o mod da regente confere se algum diário mudou **ou se algum prazo venceu** (silêncio, espera, batimento de trava, delegação). Só então relê as filhas e abre um turno, se houver ação. Vale também entre contas, onde a mensagem pode não chegar. Entram aqui a consulta por conta de vaga, a mensagem à sessão ociosa, a ida à fila da sessão em `waiting` por permissão e o aviso nativo do REQ-REL-1, este depois da medição MA-4. Entra também a transferência da dona quando o dono troca de sessão.
 - Nada de sessão trava a fila dela, e nada dela trava sessão: todo despacho é em segundo plano, e cada retorno reabre `proxima`.
 - No pouso, ela espera só os subagents dela. As sessões continuam, e o que chegar fica no diário até a retomada.
 - Filha terminada: a sessão recebe a próxima entrega da fila, depois do pouso, ou é fechada. Nunca fica aberta sem dono de trabalho.
@@ -468,7 +484,7 @@ A GM-26 não tem mais pergunta aberta que trave o plano. Na GM-31 não há medi�
 
 ## 8. Ordem, aceite e publicação
 
-Ordem: GM-26 → GM-31 → GM-27 → GM-32 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na GM-31 (2.7.2), antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
+Ordem: GM-26 → GM-31 → GM-27 → GM-32 → GM-33 → GM-34 → GM-28 → GM-29. A GM-30 pode andar em paralelo, depois da GM-27. A GM-26 entrega primeiro gasto, pouso e onboarding (2.7.1); fila e sessão duplicada vêm na GM-31 (2.7.2), antes da GM-27. Primeiras da GM-27: REQ-SEG-1, REQ-DNO-1 e REQ-GAT-1. Custo aceito da ordem: o clique na config do banco só acaba na GM-28, e cada entrega simultânea precisa do próprio clone até a GM-28.
 
 Cada entrega segue o processo atual: teste antes, review adversarial com mutação, gate e veredito de entrega. Cada issue fecha com um teste que a reproduz.
 
@@ -493,7 +509,7 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 
 **Volta:** cada entrega é uma versão. Voltar o plugin exige entrega sem task em voo; tipo de evento novo é ignorado com aviso a partir da 2.7.1. Valor novo em tipo conhecido é recusado pela versão antiga (`loop.ts:148`), então origem nova entra sempre como **tipo novo** de evento.
 
-## 9. Cobertura das 47 issues
+## 9. Cobertura das issues
 
 | Requisito | Issues |
 |---|---|
@@ -504,6 +520,7 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 | REQ-GRD-1 a 5 | #94, #111, #119, #120 |
 | REQ-TOK-1, REQ-FIL-1, REQ-SES-1 a 3, REQ-REL-1, REQ-PNL-2, REQ-CAP-5, REQ-ONB-1 | Sem issue: pedidos do dono de 2026-12-17 e medições F24 a F31 |
 | REQ-SOM-1 e 2 | #79, #85, #87, #100 (libera), #101 |
+| REQ-TET-1 e 2 | #132 (parcial: a parada por orçamento fica com o REQ-SOM-2, #87) |
 | REQ-POU-1, REQ-PNL-1, REQ-MIU-1 | #91, #92 · #105 · #75, #84, #86, #97, #99 (sessão auxiliar) |
 | REQ-PAR-1 a 3 | #78, #88, #108, #112 |
 | REQ-ESP-1 e 2 | #89, #118 |

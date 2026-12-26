@@ -3112,3 +3112,65 @@ test('dona-exige-sessao-no-dono: dono sem sessao, com sessao de outro tipo ou nu
     assert.deepEqual(proximaAcao(P2T, diario(ini('a')), sinais({ slots: 2, percent: 10, vivos: 1, vivosPouso: 0 })), { tipo: 'despachar', itens: [{ task: 'b', papel: 'implementador' }] });
   });
 }
+
+// ---- GM-34 T1 (REQ-TET-2, #132 item 3): a retomada vale 1 vez por trecho sem progresso; progresso da task devolve a vez ----
+const RETOMAR_A = { tipo: 'retomar', task: 'a' };
+const PARAR_A = { tipo: 'parar', motivo: 'nao_conseguiu', task: 'a' };
+const sobreA = (...evs: Par[]) => proximaAcao(plano(['a']), diario(...evs), sinais());
+test('retomada-volta-depois-de-concluida: retomada gasta, task.concluida sem motivo, nova morte sem agente ⇒ retomar (e a função diz que não está gasta)', () => {
+  const evs = [ini('a'), retomada('a'), ini('a'), con('a'), ini('a', 'revisor')] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...evs), 'a'), false);
+  assert.deepEqual(sobreA(...evs), RETOMAR_A);
+});
+test('retomada-volta-depois-de-veredito: retomada gasta, review.veredito da task, nova morte sem agente ⇒ retomar', () => {
+  const evs = [ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ini('a', 'revisor'), ver('a', 'REPROVADO', 1, 1), ini('a', 'correcao')] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...evs), 'a'), false);
+  assert.deepEqual(sobreA(...evs), RETOMAR_A);
+});
+test('retomada-iniciada-nao-devolve: só task.iniciada entre as 2 mortes ⇒ segue parar nao_conseguiu (sem laço)', () => {
+  const evs = [ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ini('a', 'revisor')] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...evs), 'a'), true);
+  assert.deepEqual(sobreA(...evs), PARAR_A);
+  assert.deepEqual(sobreA(ini('a'), retomada('a'), ini('a')), PARAR_A);
+});
+test('retomada-reentrega-nao-devolve: só concluir --motivo (task.concluida com motivo) entre as 2 mortes ⇒ segue parar nao_conseguiu (sem laço)', () => {
+  const evs = [ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ree('a', 'gate'), ini('a', 'revisor')] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...evs), 'a'), true);
+  assert.deepEqual(sobreA(...evs), PARAR_A);
+  for (const m of MOTIVOS_R) assert.equal(orfaComRetomadaGasta(diario(ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ree('a', m), ini('a', 'revisor')), 'a'), true, m);
+});
+test('retomada-duas-mortes-no-mesmo-trecho: concluida, revisor morre, retomada, revisor morre ⇒ parar nao_conseguiu', () => {
+  assert.deepEqual(sobreA(ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ini('a', 'revisor')), PARAR_A);
+  // e com progresso antes da 1ª morte do trecho: a vez devolvida vale uma vez só
+  assert.deepEqual(sobreA(ini('a'), retomada('a'), ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ini('a', 'revisor')), PARAR_A);
+});
+test('retomada-progresso-de-outra-task-nao-devolve: concluida e veredito de b não devolvem a vez de a', () => {
+  const evs = [ini('a'), retomada('a'), ini('a'), ...aprovada('b')] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...evs), 'a'), true);
+  assert.equal(orfaComRetomadaGasta(diario(ini('a'), retomada('a'), ini('a'), ini('b'), con('b')), 'a'), true);
+});
+test('retomada-dono-e-bloqueada-nao-devolvem: com a retomada já gasta, o /liberar do dono e o bloqueio não devolvem a vez (só progresso devolve)', () => {
+  const gasta = (...evs: Par[]) => orfaComRetomadaGasta(diario(...evs), 'a');
+  assert.equal(gasta(ini('a'), retomada('a'), ini('a'), dono('a'), ini('a')), true, 'dono');
+  assert.deepEqual(sobreA(ini('a'), retomada('a'), ini('a'), dono('a'), ini('a')), PARAR_A, 'dono: segue parar nao_conseguiu');
+  assert.equal(gasta(ini('a'), retomada('a'), ini('a'), blq('a'), ini('a')), true, 'bloqueada');
+});
+test('retomada-sessoes-fora-de-ordem: retomada e concluida em sessões diferentes, com a lista fora de ordem, valem pela ordem do tempo, nos 2 sentidos', () => {
+  const E = (seq: number, seg: number, sessao: string, [tipo, dados]: [TipoEvento, Record<string, unknown>]) =>
+    ev(seq, new Date(Date.UTC(2026, 10, 3, 0, 0, seg)).toISOString(), sessao, tipo, dados);
+  // devolve: retomada (x) vem ANTES da concluída (y) no tempo; na lista a de y vem primeiro
+  const devolve = [E(1, 3, 'y', con('a')), E(2, 4, 'y', ini('a', 'revisor')), E(1, 0, 'x', ini('a')), E(2, 1, 'x', retomada('a')), E(3, 2, 'x', ini('a'))];
+  assert.equal(orfaComRetomadaGasta(devolve, 'a'), false, 'retomada, depois concluída');
+  // gasta: concluída (x) vem ANTES da retomada (y) no tempo; na lista a de y vem primeiro
+  const gasta = [E(1, 2, 'y', ini('a', 'revisor')), E(2, 3, 'y', retomada('a')), E(3, 4, 'y', ini('a', 'revisor')), E(1, 0, 'x', ini('a')), E(2, 1, 'x', con('a'))];
+  assert.equal(orfaComRetomadaGasta(gasta, 'a'), true, 'concluída, depois retomada');
+});
+test('retomada-perdoes-iguais: despacho.negado, espera.declarada, bloqueio, dono e Sombra não gastam, como hoje', () => {
+  const gasta = (...evs: Par[]) => orfaComRetomadaGasta(diario(...evs), 'a');
+  assert.equal(gasta(ini('a'), negado('a'), retomada('a'), ini('a')), false, 'negado');
+  assert.equal(gasta(ini('a'), espera(ATE_OK, 'a'), retomada('a'), ini('a')), false, 'espera');
+  assert.equal(gasta(ini('a'), blq('a'), ini('a')), false, 'bloqueio');
+  assert.equal(gasta(ini('a'), dono('a'), ini('a')), false, 'dono');
+  assert.equal(gasta(ini('a'), sombraLib('a'), ini('a')), false, 'sombra');
+  assert.equal(gasta(ini('a'), retomada('a'), ini('a')), true, 'controle: a retomada gasta');
+});

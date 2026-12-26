@@ -201,6 +201,24 @@ for (const [estado, c] of Object.entries(ORFA)) {
   });
 }
 
+// GM-34 T1 (REQ-TET-2): a vez devolvida pelo progresso da task tira a órfã de `orfa`: o `/liberar` recusa `nao_orfa`; com a vez gasta, libera como hoje
+test('liberar-orfa-com-retomada-devolvida: concluida ou veredito depois da retomada ⇒ nao_orfa e 0 bytes; sem progresso depois dela, libera', () => {
+  const devolvidas = {
+    'concluida depois da retomada': [['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA }], ...IMPL('T1').slice(-1), ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA }]],
+    'veredito depois da retomada': [...IMPL('T1'), ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA }], ['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.iniciada', { task: 'T1', papel: 'revisor', dono: DONA }], REPROVA('T1', 1), ['task.iniciada', { task: 'T1', papel: 'correcao', dono: DONA }]],
+  };
+  for (const [nome, eventos] of Object.entries(devolvidas)) {
+    const amb = repo({ semear: eventos });
+    const antes = amb.bytes();
+    bloqueou(hook(stdinTui(amb.dir)), /nao_orfa/);
+    assert.deepEqual(amb.bytes(), antes, `${nome}: diário intacto`);
+    assert.equal(donos(amb).length, 0, nome);
+  }
+  const gasta = repo({ semear: ORFA.em_revisao.eventos });
+  const r = hook(stdinTui(gasta.dir));
+  assert.equal(r.rc, 0, r.err);
+  assert.equal(donos(gasta).length, 1, 'vez gasta: libera como hoje');
+});
 test('liberar-orfa-nao-mexe-nos-achados: a órfã em corrigindo precisa dos achados da rodada reprovada; só o teto os arquiva', () => {
   const amb = repo({ semear: ORFA.corrigindo.eventos });
   mkdirSync(tmpDe(amb), { recursive: true });

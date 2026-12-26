@@ -744,7 +744,7 @@ export function comandoDeEstado(comando        )          {
  * `filtroOk`), `git grep` e `git ls-files` entram na leitura (sem `-O`, nem agrupado, nem `--open-files-in-pager`), e a gramática de LEITURA de `reconhecer` (`{ leitura: true }`) aceita o
  * glob nu em `cat`, `head`, `tail`, `wc`, `ls` e `grep` e, em aspas duplas, o `$` que não inicia expansão e `\"`, só quando todo segmento é leitura (`soLeitura`). LIMITE DECLARADO:
  * `export`, atribuição, `time`, `timeout`, `find`, `echo`, `$VAR`, `${…}`, `$(…)`, crase e heredoc junto da citação seguem negados (a MA-5 mediu 62 comandos só por eles); o redirecionamento de
- * uma leitura para arquivo, sem filtro no pipeline, segue como era (a regra b só olha o pipeline que cita), salvo `git grep` e `git ls-files`, que a regra b não aceita com redirecionamento para arquivo. Outro LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
+ * uma leitura para arquivo de texto (`.txt`, `.patch`, `.md`, `.json`, `.log`), sem filtro no pipeline, segue como era (a regra b só olha o pipeline que cita), salvo `git grep` e `git ls-files`, que a regra b não aceita com redirecionamento para arquivo. GM-34 T7: o alvo que o node roda (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`) ou sem extensão nega no pipeline que cita; o `.txt` com o script copiado dentro (renomeado em OUTRA chamada) segue fora. Outro LIMITE DECLARADO: copiar o script para outro nome e rodá-lo em OUTRA chamada, alias ou `PATH` trocado antes continuam fora da guarda.
  */
 const MSG_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor, `mutacoes` do implementador e `recibo --de` dos dois, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
 const MSG_RETOMAR = 'abrir outro claude para retomar (/gabarito retomar) só pelo orquestrador, com a confirmação do dono';
@@ -776,6 +776,10 @@ const scriptNoNome = (t        )                => (t.includes('=') ? null : nom
 const nomeOk = (s      )          => NOMES_A.has(s.nome) || NOMES_B.has(s.nome) || scriptNoNome(s.nome) !== null;
 const citaSeg = (s      )          => citaCoberto(s.cru);
 const redirArquivo = (s      )          => s.redirs.some((r) => r.alvo !== null && r.alvo !== '/dev/null');
+/** GM-34 T7 (REQ-SEG-1): extensão que o `node` roda (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, em qualquer caixa) ou nenhuma (nome sem extensão, nome oculto, `x.`): `.txt`, `.patch`, `.md`, `.json` e `.log` são texto, e leitura passa (spec :204). */
+const NODE_RODA_RE = /^(?:\.?|\.[cm]?[jt]s)$/i;
+/** Redireciona para arquivo (não `/dev/null`) que o node roda ou que não diz o que é: sobrescrever o script coberto ou criar a cópia executável prepara a execução. */
+const redirNodeRoda = (s      )          => s.redirs.some((r) => typeof r.alvo === 'string' && r.alvo !== '/dev/null' && NODE_RODA_RE.test(posix.extname(r.alvo)));
 
 /** As 3 formas de citação que saem do piso (cada uma, isolada): `git commit -m <texto>`, `ls <caminho>` + quebra de linha, `grep`/`rg` sem `--pre`. */
 function formaDeCitacao(s      )          {
@@ -1077,6 +1081,8 @@ export function negaLista(comando        , papel       , cwd               , anc
     if (!citando.every(ok)) return MSG_PAPEL;
     // o filtro que cita conta como leitura: sem isso `cat a | cut x <script> | node -` pulava a exigência (o `ok` já o aceita ao lado de leitura, nunca de interpretador)
     if (citando.some((i) => ehLeitura(segs[i]) || ehFiltroDePipe(segs, i)) && !p.every(ok)) return MSG_PAPEL;
+    // GM-34 T7: antes da regra b, que só olha se todo segmento é leitura e nunca o alvo: leitura que cita script coberto não grava em arquivo que o node roda (nem em nome sem extensão), em nenhum segmento do pipeline que cita
+    if (p.some((i) => redirNodeRoda(segs[i]))) return MSG_PAPEL;
     // a regra b exige a lista de LEITURA em todos os segmentos (`cd <literal>` é neutro), nunca o papel: o redirecionamento pode sobrescrever o script que o papel libera
     // (sobrescrever em uma chamada e rodar em outra segue no limite declarado)
     // `git grep` e `git ls-files` (também com `git -C`) entraram na leitura só para citar: com redirecionamento para arquivo no pipeline que cita eles NÃO contam (T47, decisão da Sombra)

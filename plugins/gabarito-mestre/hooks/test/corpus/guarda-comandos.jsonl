@@ -1443,3 +1443,184 @@
 {"nome":"t47-git-redirecionamento-nega-12","tool":"Bash","command":"git grep x a 2>&1; cat y > /dev/null","papel":"rev","cwd":"{R}","esperado":"passa"}
 {"nome":"t47-git-redirecionamento-nega-13","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -k -o x","papel":"rev","cwd":"{R}","esperado":"deny"}
 {"nome":"t47-git-redirecionamento-nega-14","tool":"Bash","command":"grep -n x scripts/loop.mjs | sort -t -o x","papel":"rev","cwd":"{R}","esperado":"deny"}
+{"nome": "gm34-redir-sobrescreve-cat-redir-impl", "tool": "Bash", "command": "cat x.mjs > scripts/loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-append-impl", "tool": "Bash", "command": "cat x.mjs >> scripts/loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-stderr-impl", "tool": "Bash", "command": "cat x.mjs 2> scripts/loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-git-show-impl", "tool": "Bash", "command": "git show HEAD:x.mjs > scripts/loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-ls-impl", "tool": "Bash", "command": "ls x > scripts/loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-impl", "tool": "Bash", "command": "cat x.mjs > \"scripts/loop.mjs\"", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-simples-impl", "tool": "Bash", "command": "cat x.mjs > 'scripts/loop.mjs'", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-caixa-impl", "tool": "Bash", "command": "cat x.mjs > scripts/LOOP.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cd-literal-impl", "tool": "Bash", "command": "cd scripts && cat x.mjs > loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-painel-impl", "tool": "Bash", "command": "cat x.mjs > scripts/painel.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-stop-loop-impl", "tool": "Bash", "command": "cat x.mjs > scripts/stop-loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-redir-rev", "tool": "Bash", "command": "cat x.mjs > scripts/loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-append-rev", "tool": "Bash", "command": "cat x.mjs >> scripts/loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-stderr-rev", "tool": "Bash", "command": "cat x.mjs 2> scripts/loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-git-show-rev", "tool": "Bash", "command": "git show HEAD:x.mjs > scripts/loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-ls-rev", "tool": "Bash", "command": "ls x > scripts/loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-rev", "tool": "Bash", "command": "cat x.mjs > \"scripts/loop.mjs\"", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-simples-rev", "tool": "Bash", "command": "cat x.mjs > 'scripts/loop.mjs'", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-caixa-rev", "tool": "Bash", "command": "cat x.mjs > scripts/LOOP.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cd-literal-rev", "tool": "Bash", "command": "cd scripts && cat x.mjs > loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-painel-rev", "tool": "Bash", "command": "cat x.mjs > scripts/painel.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-stop-loop-rev", "tool": "Bash", "command": "cat x.mjs > scripts/stop-loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-redir-spike", "tool": "Bash", "command": "cat x.mjs > scripts/loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-append-spike", "tool": "Bash", "command": "cat x.mjs >> scripts/loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-stderr-spike", "tool": "Bash", "command": "cat x.mjs 2> scripts/loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-git-show-spike", "tool": "Bash", "command": "git show HEAD:x.mjs > scripts/loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-ls-spike", "tool": "Bash", "command": "ls x > scripts/loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-spike", "tool": "Bash", "command": "cat x.mjs > \"scripts/loop.mjs\"", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-simples-spike", "tool": "Bash", "command": "cat x.mjs > 'scripts/loop.mjs'", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-caixa-spike", "tool": "Bash", "command": "cat x.mjs > scripts/LOOP.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cd-literal-spike", "tool": "Bash", "command": "cd scripts && cat x.mjs > loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-painel-spike", "tool": "Bash", "command": "cat x.mjs > scripts/painel.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-stop-loop-spike", "tool": "Bash", "command": "cat x.mjs > scripts/stop-loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-redir-ausente", "tool": "Bash", "command": "cat x.mjs > scripts/loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-append-ausente", "tool": "Bash", "command": "cat x.mjs >> scripts/loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cat-stderr-ausente", "tool": "Bash", "command": "cat x.mjs 2> scripts/loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-git-show-ausente", "tool": "Bash", "command": "git show HEAD:x.mjs > scripts/loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-ls-ausente", "tool": "Bash", "command": "ls x > scripts/loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-ausente", "tool": "Bash", "command": "cat x.mjs > \"scripts/loop.mjs\"", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-aspas-simples-ausente", "tool": "Bash", "command": "cat x.mjs > 'scripts/loop.mjs'", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-caixa-ausente", "tool": "Bash", "command": "cat x.mjs > scripts/LOOP.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-cd-literal-ausente", "tool": "Bash", "command": "cd scripts && cat x.mjs > loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-painel-ausente", "tool": "Bash", "command": "cat x.mjs > scripts/painel.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-stop-loop-ausente", "tool": "Bash", "command": "cat x.mjs > scripts/stop-loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-monitor-impl", "tool": "Monitor", "command": "cat x.mjs > scripts/loop.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-monitor-rev", "tool": "Monitor", "command": "cat x.mjs > scripts/loop.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-monitor-spike", "tool": "Monitor", "command": "cat x.mjs > scripts/loop.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-sobrescreve-monitor-ausente", "tool": "Monitor", "command": "cat x.mjs > scripts/loop.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mjs-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-js-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x.js", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cjs-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-ts-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x.ts", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mts-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mts", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cts-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cts", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-sem-extensao-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-oculto-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > .x", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caixa-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > X.MJS", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-append-impl", "tool": "Bash", "command": "cat scripts/loop.mjs >> x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-stderr-impl", "tool": "Bash", "command": "cat scripts/loop.mjs 2> x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caminho-sem-extensao-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > out/x", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-grep-impl", "tool": "Bash", "command": "grep -h . scripts/loop.mjs > x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-show-impl", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-grep-impl", "tool": "Bash", "command": "git grep -h . scripts/loop.mjs > x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-impl", "tool": "Bash", "command": "cat scripts/loop.mjs | cat > x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-sort-impl", "tool": "Bash", "command": "cat scripts/loop.mjs | sort | cat > x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mjs-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-js-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x.js", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cjs-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-ts-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x.ts", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mts-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mts", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cts-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cts", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-sem-extensao-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-oculto-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > .x", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caixa-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > X.MJS", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-append-rev", "tool": "Bash", "command": "cat scripts/loop.mjs >> x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-stderr-rev", "tool": "Bash", "command": "cat scripts/loop.mjs 2> x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caminho-sem-extensao-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > out/x", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-grep-rev", "tool": "Bash", "command": "grep -h . scripts/loop.mjs > x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-show-rev", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-grep-rev", "tool": "Bash", "command": "git grep -h . scripts/loop.mjs > x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-rev", "tool": "Bash", "command": "cat scripts/loop.mjs | cat > x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-sort-rev", "tool": "Bash", "command": "cat scripts/loop.mjs | sort | cat > x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mjs-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-js-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x.js", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cjs-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-ts-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x.ts", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mts-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mts", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cts-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cts", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-sem-extensao-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-oculto-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > .x", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caixa-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > X.MJS", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-append-spike", "tool": "Bash", "command": "cat scripts/loop.mjs >> x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-stderr-spike", "tool": "Bash", "command": "cat scripts/loop.mjs 2> x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caminho-sem-extensao-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > out/x", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-grep-spike", "tool": "Bash", "command": "grep -h . scripts/loop.mjs > x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-show-spike", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-grep-spike", "tool": "Bash", "command": "git grep -h . scripts/loop.mjs > x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-spike", "tool": "Bash", "command": "cat scripts/loop.mjs | cat > x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-sort-spike", "tool": "Bash", "command": "cat scripts/loop.mjs | sort | cat > x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mjs-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-js-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x.js", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cjs-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-ts-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x.ts", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-mts-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mts", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-cts-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cts", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-sem-extensao-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-oculto-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > .x", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caixa-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > X.MJS", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-append-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs >> x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-stderr-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs 2> x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-cat-caminho-sem-extensao-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > out/x", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-grep-ausente", "tool": "Bash", "command": "grep -h . scripts/loop.mjs > x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-show-ausente", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-git-grep-ausente", "tool": "Bash", "command": "git grep -h . scripts/loop.mjs > x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs | cat > x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-outro-segmento-sort-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs | sort | cat > x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-monitor-impl", "tool": "Monitor", "command": "cat scripts/loop.mjs > x.mjs", "papel": "impl", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-monitor-rev", "tool": "Monitor", "command": "cat scripts/loop.mjs > x.mjs", "papel": "rev", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-monitor-spike", "tool": "Monitor", "command": "cat scripts/loop.mjs > x.mjs", "papel": "spike", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-copia-monitor-ausente", "tool": "Monitor", "command": "cat scripts/loop.mjs > x.mjs", "papel": "ausente", "cwd": "{R}", "esperado": "deny"}
+{"nome": "gm34-redir-legitima-git-diff-patch-impl", "tool": "Bash", "command": "git diff scripts/loop.mjs > d.patch", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-txt-impl", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.txt", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-md-impl", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.md", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-json-impl", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.json", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-log-impl", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.log", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-cat-txt-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > x.txt", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-git-show-txt-impl", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.txt", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-dev-null-impl", "tool": "Bash", "command": "cat scripts/loop.mjs > /dev/null", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-stdout-impl", "tool": "Bash", "command": "cat scripts/loop.mjs 2>&1", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-dev-null-impl", "tool": "Bash", "command": "grep -n x scripts/loop.mjs 2>/dev/null", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-impl", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l ; node --test t.mjs > out.log", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-e-impl", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l && node --test t.mjs > out.log", "papel": "impl", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-git-diff-patch-rev", "tool": "Bash", "command": "git diff scripts/loop.mjs > d.patch", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-txt-rev", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.txt", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-md-rev", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.md", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-json-rev", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.json", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-log-rev", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.log", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-cat-txt-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > x.txt", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-git-show-txt-rev", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.txt", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-dev-null-rev", "tool": "Bash", "command": "cat scripts/loop.mjs > /dev/null", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-stdout-rev", "tool": "Bash", "command": "cat scripts/loop.mjs 2>&1", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-dev-null-rev", "tool": "Bash", "command": "grep -n x scripts/loop.mjs 2>/dev/null", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-rev", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l ; node --test t.mjs > out.log", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-e-rev", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l && node --test t.mjs > out.log", "papel": "rev", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-git-diff-patch-spike", "tool": "Bash", "command": "git diff scripts/loop.mjs > d.patch", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-txt-spike", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.txt", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-md-spike", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.md", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-json-spike", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.json", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-log-spike", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.log", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-cat-txt-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > x.txt", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-git-show-txt-spike", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.txt", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-dev-null-spike", "tool": "Bash", "command": "cat scripts/loop.mjs > /dev/null", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-stdout-spike", "tool": "Bash", "command": "cat scripts/loop.mjs 2>&1", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-dev-null-spike", "tool": "Bash", "command": "grep -n x scripts/loop.mjs 2>/dev/null", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-spike", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l ; node --test t.mjs > out.log", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-e-spike", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l && node --test t.mjs > out.log", "papel": "spike", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-git-diff-patch-ausente", "tool": "Bash", "command": "git diff scripts/loop.mjs > d.patch", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-txt-ausente", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.txt", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-md-ausente", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.md", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-json-ausente", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.json", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-grep-log-ausente", "tool": "Bash", "command": "grep -n x scripts/loop.mjs > out.log", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-cat-txt-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > x.txt", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-git-show-txt-ausente", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.txt", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-dev-null-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs > /dev/null", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-stdout-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs 2>&1", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-stderr-dev-null-ausente", "tool": "Bash", "command": "grep -n x scripts/loop.mjs 2>/dev/null", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l ; node --test t.mjs > out.log", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-legitima-outro-pipeline-e-ausente", "tool": "Bash", "command": "cat scripts/loop.mjs | wc -l && node --test t.mjs > out.log", "papel": "ausente", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-sobrescreve-cat-redir", "tool": "Bash", "command": "cat x.mjs > scripts/loop.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-sobrescreve-cat-append", "tool": "Bash", "command": "cat x.mjs >> scripts/loop.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-sobrescreve-cat-stderr", "tool": "Bash", "command": "cat x.mjs 2> scripts/loop.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-sobrescreve-git-show", "tool": "Bash", "command": "git show HEAD:x.mjs > scripts/loop.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-sobrescreve-ls", "tool": "Bash", "command": "ls x > scripts/loop.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-copia-cat-mjs", "tool": "Bash", "command": "cat scripts/loop.mjs > x.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-copia-cat-js", "tool": "Bash", "command": "cat scripts/loop.mjs > x.js", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-copia-cat-cjs", "tool": "Bash", "command": "cat scripts/loop.mjs > x.cjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-copia-cat-ts", "tool": "Bash", "command": "cat scripts/loop.mjs > x.ts", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-copia-grep", "tool": "Bash", "command": "grep -h . scripts/loop.mjs > x.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-copia-git-show", "tool": "Bash", "command": "git show HEAD:scripts/loop.mjs > x.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "gm34-redir-orq-sobrescreve-monitor", "tool": "Monitor", "command": "cat x.mjs > scripts/loop.mjs", "papel": "orq", "cwd": "{R}", "esperado": "passa"}
+{"nome": "t47-git-redirecionamento-nega-15", "tool": "Bash", "command": "git grep -h . scripts/loop.mjs > out.txt", "papel": "rev", "cwd": "{R}", "esperado": "deny"}

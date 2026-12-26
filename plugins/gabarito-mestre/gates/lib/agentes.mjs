@@ -22,6 +22,8 @@ function normalizar(e) {
     name: typeof e.name === 'string' ? e.name : '',
     cwd: typeof e.cwd === 'string' ? e.cwd : '',
     state: typeof e.state === 'string' ? e.state : '',
+    // GM-34 T5: `status` (idle, busy, waiting) é outro campo que `state`; só vem quando o `claude agents` o dá em texto.
+    ...(typeof e.status === 'string' ? { status: e.status } : {}),
     ...(Number.isInteger(e.pid) && e.pid > 0 ? { pid: e.pid } : {}),
     ...(typeof e.sessionId === 'string' ? { sessionId: e.sessionId } : {}),
   };
