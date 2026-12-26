@@ -24,8 +24,11 @@ const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PAINEL = join(GATES, 'scripts', 'painel.mjs');
 const HOOK = join(GATES, 'scripts', 'comando-dono.mjs');
 const LOOP = join(GATES, 'scripts', 'loop.mjs');
+const ONBOARDING = join(GATES, 'scripts', 'onboarding.mjs');
 const FIXTURE_ANTIGA = join(GATES, 'test', 'fixtures', 'painel-real', 'diario-antigo.jsonl');
 const MERGED_AT = '2026-12-20T10:00:00Z';
+/** sha256 da fixture gravada no formato da 2.8.2: mudou um byte, o teste cai (e o diário antigo deixa de ser o que a 2.8.2 gravou). */
+const SHA256_DA_FIXTURE = '63c9b1e2d3ff99280fa96608b3e4dbdd94f3f22922e57b63c32c093ae804d86a';
 
 const limpar = [];
 after(() => { for (const d of limpar) { try { chmodSync(d, 0o755); } catch { /* já se foi */ } rmSync(d, { recursive: true, force: true }); } });
@@ -145,6 +148,9 @@ test('fumaca-cena-da-164: painel.mjs estado dá B 2 de 2, C 3 de 3 e D 2 de 2 (7
   assert.equal(t.restantes, 4, 'restantes são só as 4 de F: as 3 de A não são "restantes"');
   assert.equal(t.semMedicao, 3);
   assert.equal(t.previsao.semMedicao, 3, 'a previsão diz as mesmas 3');
+  const prev = t.previsao.medida;
+  assert.ok(prev !== null && t.previsao.ritmoS > 0, `a previsão tem ritmo e hora medidos: ${JSON.stringify(t.previsao)}`);
+  assert.equal(prev.restanteS, t.previsao.ritmoS * 4, '#164-5: a previsão vale as 4 restantes de F, sem as 3 de A nem a integrada no teto de D');
   assert.ok(p.avisos.some((a) => /PBI-4 T2: estado inválido no diário \(task\.integrada em no_teto\)/.test(a)), `aviso do #168: ${JSON.stringify(p.avisos)}`);
   assert.ok(p.avisos.some((a) => /^PBI-2: task T1: `titulo` com 41 colunas/.test(a)), `aviso do título longo: ${JSON.stringify(p.avisos)}`);
 });
@@ -211,6 +217,54 @@ test('fumaca-acerto-do-dono: pelo hook real, /encerrar de A com a PR mesclada �
   assert.doesNotMatch(texto(repo, 120), /sem medição/, 'o painel não diz mais "sem medição"');
 });
 
+/** A cena com 10 herdadas FORA do plano em PBI-3 e A encerrada pelo hook real (PR mesclada que toca A): as parcelas medidas, herdadas e estimadas existem ao mesmo tempo. */
+function cenaComHerdadasEEstimadas() {
+  const repo = cena();
+  const h = gravador(repo, 'PBI-3', 'sH');
+  for (let i = 1; i <= 10; i++) h('task.herdada', { task: `H${i}`, origem: { tipo: 'pr', ref: '10' } });
+  const pr = squash(repo, arquivosDe('PBI-1', 2));
+  const r = encerrar(repo, 'PBI-1 10', ghFalso({ 10: prJson(10, pr) }));
+  assert.equal(r.rc, 0, r.err);
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  return repo;
+}
+
+test('fumaca-percentual-e-fracao (#169-1): com 7 medidas, 10 herdadas e 3 estimadas de 24, o cabeçalho de 80 colunas diz "83% das tasks (20 de 24)" e o de 120 "(7 de 24, +10 herdadas, +3 estimadas)"; a fração soma as parcelas em toda largura', () => {
+  const repo = cenaComHerdadasEEstimadas();
+  const { projeto: p } = estado(repo);
+  assert.equal(p.totais.tasks, 24, '11 do plano + 3 estimadas de A + 10 herdadas');
+  assert.equal(p.totais.integradas, 7);
+  assert.equal(p.totais.herdadas, 10);
+  assert.equal(p.totais.estimadas, 3);
+  assert.equal(p.totais.pctComEstimadas, 83);
+  const cab = {};
+  for (const largura of [80, 120]) {
+    const t = texto(repo, largura);
+    const m = /(\d+)% das tasks \((\d+) de (\d+)([^)]*)\)/.exec(t);
+    assert.ok(m, `${largura} col: cabeçalho sem "N% das tasks (a de b)":\n${t.split('\n').slice(0, 3).join('\n')}`);
+    const extras = [...m[4].matchAll(/\+(\d+)/g)].reduce((s, x) => s + Number(x[1]), 0);
+    assert.equal(Number(m[1]), Math.round(((Number(m[2]) + extras) / Number(m[3])) * 100), `${largura} col: o percentual não bate com a fração: ${m[0]}`);
+    assert.equal(Number(m[1]), 83, `${largura} col: o percentual é o mesmo em toda largura`);
+    assert.equal(Number(m[3]), 24);
+    cab[largura] = m[0];
+  }
+  assert.equal(cab[80], '83% das tasks (20 de 24)', '80 col: a variante mais curta soma herdadas e estimadas na fração');
+  assert.equal(cab[120], '83% das tasks (7 de 24, +10 herdadas, +3 estimadas)');
+});
+
+test('fumaca-herdar-recusa-e-diz-o-comando: onboarding.mjs herdar --tasks de task do plano.json de A ⇒ rc 1, nada gravado, e a recusa diz o comando do dono (/gabarito-mestre:encerrar <entrega> <PR>)', () => {
+  const repo = cena();
+  const lista = join(tmp('gm35-lista-'), 'lista.json');
+  writeFileSync(lista, JSON.stringify([1, 2, 3].map((n) => ({ task: `T${n}`, titulo: `Task ${n}`, origem: 'pr:10' }))));
+  const bytes = bytesDe(repo, 'PBI-1');
+  const gh = ghFalso({ 10: prJson(10, squash(repo, arquivosDe('PBI-1', 2))) });
+  const r = spawnSync(process.execPath, [ONBOARDING, 'herdar', '--tasks', '--entrega', 'PBI-1', '--arquivo', lista, '--root', repo, '--gravar'], { encoding: 'utf8', input: '', timeout: 60_000, env: envLimpo({ PATH: `${gh}:${process.env.PATH}` }) });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout + r.stderr, /está no plano\.json da entrega/);
+  assert.match(r.stdout + r.stderr, /\/gabarito-mestre:encerrar <entrega> <PR>/, 'a recusa diz o comando que o dono digita');
+  assert.deepEqual(bytesDe(repo, 'PBI-1'), bytes, 'recusa: nada gravado em A');
+});
+
 test('fumaca-lote: pelo hook real, B, C e D encerradas por 1 PR de lote ⇒ 3 feitas a mais no cabeçalho; uma entrega que a PR não toca derruba o lote inteiro', () => {
   const repo = cena();
   const antes = estado(repo).projeto;
@@ -253,7 +307,7 @@ test('fumaca-gravacao-recusa: loop.mjs integrar de task em no_teto sem liberaç�
 
 test('fumaca-diario-antigo: a fixture gravada no formato da 2.8.2 é lida sem edição: as 3 tasks contam como integradas, com aviso; lerEstrito ok', () => {
   const bruto = readFileSync(FIXTURE_ANTIGA);
-  assert.equal(createHash('sha256').update(bruto).digest('hex'), createHash('sha256').update(readFileSync(FIXTURE_ANTIGA)).digest('hex'));
+  assert.equal(createHash('sha256').update(bruto).digest('hex'), SHA256_DA_FIXTURE, 'a fixture é a gravada: nenhum byte editado');
   const repo = repoBase();
   card(repo, 'PBI-7', 'Em execução');
   plano(repo, 'PBI-7', 3);
