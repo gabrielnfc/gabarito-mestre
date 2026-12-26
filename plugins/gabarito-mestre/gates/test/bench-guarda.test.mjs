@@ -88,6 +88,24 @@ test('bench-piso-com-pico: com n=2 um pico no piso deixa o excesso negativo; só
   assert.equal(b.chamadas(), 2);
 });
 
+test('bench-limite-excesso-zero: limite 0 aprova excesso 0 e negativo, reprova excesso positivo (repete 1 vez)', () => {
+  const a = fonte([50, 50]);
+  assert.equal(decidir(a.medir, { limiteExcesso: 0 }).ok, true);
+  assert.equal(a.chamadas(), 1);
+  assert.equal(decidir(fonte([50, 10]).medir, { limiteExcesso: 0 }).ok, true);
+  const b = fonte([50, 51], [50, 51]);
+  const v = decidir(b.medir, { limiteExcesso: 0 });
+  assert.equal(v.ok, false);
+  assert.equal(b.chamadas(), 2);
+});
+
+test('cli: --limite-excesso 0 é aceito (o excesso medido decide: sai 0 ou 1, nunca 2 nem uso)', () => {
+  const r = roda('--n', '2', '--limite-excesso', '0');
+  assert.ok(r.status === 0 || r.status === 1, `saiu ${r.status}: ${r.stderr}`);
+  assert.doesNotMatch(r.stderr, /uso: bench-guarda\.mjs/);
+  assert.match(r.stdout, /limite excesso 0 ms: (ok|ESTOUROU)/);
+});
+
 test('cli: --limite-excesso estourado sai 1 e repete (limite -1000000 estoura sempre: com n=2 o excesso pode ser negativo, 0,001 não basta)', () => {
   const r = roda('--n', '2', '--limite-excesso', '-1000000');
   assert.equal(r.status, 1, r.stderr);
