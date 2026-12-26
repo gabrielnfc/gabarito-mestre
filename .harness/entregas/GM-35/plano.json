@@ -128,7 +128,8 @@
         "plugins/gabarito-mestre/mod/gabarito.mjs",
         "plugins/gabarito-mestre/hooks/test/prompt-dono.test.mjs",
         "plugins/gabarito-mestre/gates/test/pouso.test.ts",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t5.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t5.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t22.json"
       ],
       "reqs": [
         "REQ-REG-5",
@@ -141,6 +142,7 @@
         "O humano que cita 'gabarito (relógio)' no meio da frase grava a marca.",
         "mensagem-do-dono-sem-relogio: ehMensagemDoDono recusa o texto com o prefixo no começo e aceita com ele no meio.",
         "prefixo-num-lugar-so: git grep do literal em src, scripts, hooks e mod (fora de dist e de testes) acha 1 linha, em pouso.ts.",
+        "ancora-t22p: em gm33-t22.json, só o `de` e o `para` da T22p_hook_grava_prompt_do_mod mudam, para a lista única (PREFIXOS_DO_MOD.some); a mutação segue quebrando a mesma regra (o hook grava o prompt do mod como do dono) e morre no mesmo teste. Nenhuma outra mutação do arquivo muda.",
         "Mutações: T5a PREFIXOS_DO_MOD sem o do relógio, no dist (prompt-dono-relogio-do-mod-nao-abre); T5b o mod monta outro prefixo (o mesmo teste); T5c a lista casa em qualquer posição (o humano que cita)."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test ../hooks/test/prompt-dono.test.mjs test/pouso.test.ts test/guarda-pergunta.test.mjs test/fumaca-gm33.test.mjs test/relogio-ligacao.test.mjs test/conversa-pontos.test.mjs test/costura-mod-contexto.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && (cd .. && bash scripts/test/mod-test.sh)",
