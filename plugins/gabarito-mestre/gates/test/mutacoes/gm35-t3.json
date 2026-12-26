@@ -8,6 +8,22 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T3a2_sinal_na_2a_leitura_nao_na_3a",
+    "arquivo": "plugins/gabarito-mestre/gates/test/capacidade.test.mjs",
+    "de": "if (i === 3) writeFileSync(sinal, '');",
+    "para": "if (i === 2) writeFileSync(sinal, '');",
+    "teste": "node --experimental-strip-types --test --test-name-pattern load.medido test/capacidade.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b4_cli_sem_a_flag_de_excesso_quebra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+    "de": "const excessoInvalido = limiteExcessoBruto !== null && (limiteExcessoBruto.trim()",
+    "para": "const excessoInvalido = (limiteExcessoBruto.trim()",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'cli: --limite continua recusando' test/bench-guarda.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T3b_cli_volta_a_recusar_excesso_negativo",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
     "de": "const excessoInvalido = limiteExcessoBruto !== null && (limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso));",
@@ -52,6 +68,22 @@
     "arquivo": "plugins/gabarito-mestre/gates/test/_tempo-helpers.mjs",
     "de": "  let menor = Infinity;\n  for (let i = 0; i < n; i++) {\n    const t0 = agora();\n    fn();\n    menor = Math.min(menor, agora() - t0);",
     "para": "  let menor = -Infinity;\n  for (let i = 0; i < n; i++) {\n    const t0 = agora();\n    fn();\n    menor = Math.max(menor, agora() - t0);",
+    "teste": "node --experimental-strip-types --test test/tempo-helpers.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3d2_menor_de_aceita_n_zero",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_tempo-helpers.mjs",
+    "de": "if (!Number.isInteger(n) || n < 1) throw",
+    "para": "if (!Number.isInteger(n)) throw",
+    "teste": "node --experimental-strip-types --test test/tempo-helpers.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3d3_menor_de_aceita_n_fracionario",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_tempo-helpers.mjs",
+    "de": "if (!Number.isInteger(n) || n < 1) throw",
+    "para": "if (n < 1) throw",
     "teste": "node --experimental-strip-types --test test/tempo-helpers.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
