@@ -12,15 +12,15 @@
   "arquivo": "plugins/gabarito-mestre/gates/dist/decidir.js",
   "de": "ehListaDeMutacoes(c.alvo) ? DICA_MUTACOES : ''",
   "para": "ehListaDeMutacoes(c.alvo) ? '' : ''",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T15b_sem_o_nome_do_script",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "scriptsCitados(comando).map((n) => `\\`${n}\\``).join(', ')",
-  "para": "scriptsCitados(comando).map(() => 'o script').join(', ')",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "de": "${nomes.map((n) => `\\`${n}\\``).join(', ')}",
+  "para": "${nomes.map(() => 'o script').join(', ')}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script|recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -36,7 +36,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
   "de": "return `${negado}${complementoDoPapel(",
   "para": "return null; `${negado}${complementoDoPapel(",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-decisao-igual' test/guarda-sombra.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-decisao-igual:|recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -130,17 +130,17 @@
  {
   "nome": "T15n_sem_a_frase_do_curinga",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "if (globEscondeScript(comando)) return '. O curinga",
-  "para": "if (false) return '. O curinga",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga' test/guarda-sombra.test.mjs",
+  "de": "if (glob === null) return '';",
+  "para": "if (true) return '';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T15o_curinga_so_sem_nome_citado",
+  "nome": "T15o_nome_citado_vence_o_curinga",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "if (globEscondeScript(comando)) return '. O curinga",
-  "para": "if (globEscondeScript(comando) && scriptsCitados(comando).length === 0) return '. O curinga",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga' test/guarda-sombra.test.mjs",
+  "de": "if (nomes.length > 0) return `. O comando cita",
+  "para": "if (nomes.length > 0 && globNaPosicao(comando) === null) return `. O comando cita",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -164,23 +164,23 @@
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
   "de": "if (!nomes.includes(`${m[1]}.mjs`)) nomes.push(`${m[1]}.mjs`);",
   "para": "nomes.push(`${m[1]}.mjs`);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script|recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T15s_ordem_alfabetica",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "  return nomes;\n}\nfunction complementoDoPapel",
-  "para": "  return nomes.sort();\n}\nfunction complementoDoPapel",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "de": "  return nomes;\n}\nconst SAIDA_ESCRITA =",
+  "para": "  return nomes.sort();\n}\nconst SAIDA_ESCRITA =",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script|recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T15t_sem_a_saida_pela_escrita",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.",
-  "para": "use o heredoc.",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "de": "Para gravar arquivo que cita script do CLI do loop, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.",
+  "para": "Para gravar arquivo que cita script do CLI do loop, use o heredoc.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script|recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -188,15 +188,15 @@
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
   "de": "return `. O comando cita",
   "para": "return ` O comando cita",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script|recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T15y_sem_ponto_depois_do_texto_de_hoje_curinga",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "return '. O curinga",
-  "para": "return ' O curinga",
-  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga' test/guarda-sombra.test.mjs",
+  "de": "return `. ${frase}",
+  "para": "return ` ${frase}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -218,9 +218,65 @@
  {
   "nome": "T15w_brief_sem_a_saida_do_script",
   "arquivo": "plugins/gabarito-mestre/agents/gabarito-implementador.md",
-  "de": " Comando que cita o nome de um script do CLI do loop (`loop.mjs`, `painel.mjs` e outros) é recusado, heredoc incluído: grave esse arquivo pela ferramenta de escrita (Write ou Edit).",
+  "de": " Gravar por heredoc ou echo arquivo que cita o nome de um script do CLI do loop (`loop.mjs`, `painel.mjs` e outros) é recusado: grave esse arquivo pela ferramenta de escrita (Write ou Edit).",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern='brief-lint-antes' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z1_padrao_ilegivel_dito_como_casou",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "const frase = glob === 'casa' ?",
+  "para": "const frase = true ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-curinga-sem-nome-no-heredoc|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z2_curinga_do_heredoc_sem_a_saida_pela_escrita",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "${comando.includes('\\n') ? ` ${SAIDA_ESCRITA_SEM_NOME}` : ''}",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-curinga-sem-nome-no-heredoc|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z3_saida_pela_escrita_tambem_na_linha_unica",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "${comando.includes('\\n') ? ` ${SAIDA_ESCRITA_SEM_NOME}` : ''}",
+  "para": " ${SAIDA_ESCRITA_SEM_NOME}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-curinga-sem-nome-no-heredoc|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z5_dica_sem_dizer_de_quem_e_a_lista_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/decidir.js",
+  "de": "A lista é do implementador da task e entra por",
+  "para": "A lista entra por",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z5_dica_sem_dizer_de_quem_e_a_lista_src",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "A lista é do implementador da task e entra por",
+  "para": "A lista entra por",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z6_brief_com_a_frase_larga_demais",
+  "arquivo": "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+  "de": " Gravar por heredoc ou echo arquivo que cita",
+  "para": " Comando que cita",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='brief-lint-antes|recusa-decisao-igual:' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z7_curinga_do_heredoc_com_outra_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "Para gravar arquivo com essas linhas, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.",
+  "para": "Para gravar arquivo com essas linhas, use o heredoc.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-curinga-sem-nome-no-heredoc|recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

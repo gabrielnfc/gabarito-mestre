@@ -1126,7 +1126,7 @@ function abreClaudeParaRetomar(comando        )          {
  * O glob esconde a citação (`node scripts/pau*.mjs pausar`, `scripts/lo?p.mjs`): o nome do script não aparece por extenso e `citaCoberto` não o vê. Nega-se o glob (ou `{`) NA POSIÇÃO do script
  * (o nome do comando, ou o 1º argumento de `node` que não é opção) cujo nome-base, lido como padrão, casa com algum script coberto. `ls scripts/pau*.mjs` e `node --test test/*.mjs` não são a posição do script.
  */
-function globEscondeScript(comando        )          {
+function globNaPosicao(comando        )                             {
   for (const seg of comando.split(/[;&|\n]/)) {
     const t = seg.trim().split(/\s+/).filter((x) => x !== '');
     let i = 0;
@@ -1149,17 +1149,20 @@ function globEscondeScript(comando        )          {
     try {
       re = new RegExp(`^${base.replace(/[.+^$()|\\]/g, '\\$&').replace(/\[!/g, '[^').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\{([^}]*)\}/g, (_m, g        ) => `(?:${g.split(',').join('|')})`)}$`);
     } catch {
-      return true; // padrão que não se lê: nega
+      return 'ilegivel'; // padrão que não se lê: nega
     }
-    if (NOMES_COBERTOS.some((n) => re.test(`${n}.mjs`))) return true;
+    if (NOMES_COBERTOS.some((n) => re.test(`${n}.mjs`))) return 'casa';
   }
-  return false;
+  return null;
+}
+function globEscondeScript(comando        )          {
+  return globNaPosicao(comando) !== null;
 }
 
 /**
  * GM-35 T15 (REQ-GRD-5, #154): a recusa do papel diz o que casou e a saída. O texto de hoje fica no começo e o complemento entra no fim, por este ponto só (`negaEstado` devolve `MSG_PAPEL` por 2 caminhos, o curinga
  * e a lista); a decisão não muda. O nome é o do script que `citaCoberto` leu, nas mesmas 2 leituras (aspas e barra invertida apagadas; barra invertida como separador de caminho), cada um 1 vez, na ordem em que aparece.
- * A recusa por curinga na posição do script não cita nome por extenso: diz o curinga. As outras recusas (estado, entrega, retomar) não passam por aqui.
+ * A recusa por curinga na posição do script diz o curinga; se o comando também cita nome por extenso, diz os dois. As outras recusas (estado, entrega, retomar) não passam por aqui.
  */
 const COBERTO_NOME_RE = new RegExp(`(?<![\\w-])(${NOMES_COBERTOS.join('|')})\\.mjs(?![\\w-]|\\.\\w)`, 'g');
 function scriptsCitados(texto        )           {
@@ -1168,9 +1171,20 @@ function scriptsCitados(texto        )           {
   for (const t of leituras) for (const m of t.matchAll(COBERTO_NOME_RE)) if (!nomes.includes(`${m[1]}.mjs`)) nomes.push(`${m[1]}.mjs`);
   return nomes;
 }
+const SAIDA_ESCRITA = 'Para gravar arquivo que cita script do CLI do loop, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.';
+const SAIDA_ESCRITA_SEM_NOME = 'Para gravar arquivo com essas linhas, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.';
+/**
+ * Cada frase só diz o que é verdade do comando. Cita script por extenso ⇒ o nome e a saída pela escrita, SEMPRE, e nada sobre curinga: a linha `*` de um JSDoc ou de uma lista, `/**`, `**` e `[z-a]` são texto do arquivo
+ * e o que nega é o nome citado. Sem nome citado, o curinga na posição do script diz que casou; o padrão que não se lê (`[z-a]`) diz que não se lê, nunca que casou. Sem nome e com quebra de linha (é arquivo sendo gravado)
+ * a saída pela escrita vai junto; o curinga de uma linha só fica como sempre foi.
+ */
 function complementoDoPapel(comando        )         {
-  if (globEscondeScript(comando)) return '. O curinga na posição do script casa com um script do loop: escreva o nome por extenso.';
-  return `. O comando cita ${scriptsCitados(comando).map((n) => `\`${n}\``).join(', ')}. Para gravar arquivo que cita script do CLI do loop, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.`;
+  const nomes = scriptsCitados(comando);
+  if (nomes.length > 0) return `. O comando cita ${nomes.map((n) => `\`${n}\``).join(', ')}. ${SAIDA_ESCRITA}`;
+  const glob = globNaPosicao(comando);
+  if (glob === null) return '';
+  const frase = glob === 'casa' ? 'O curinga na posição do script casa com um script do loop: escreva o nome por extenso.' : 'O padrão na posição do script não se lê (colchete sem fechar ou intervalo invertido), e a guarda nega o que não lê.';
+  return `. ${frase}${comando.includes('\n') ? ` ${SAIDA_ESCRITA_SEM_NOME}` : ''}`;
 }
 function comCaminho(negado               , entrada             )                {
   if (negado !== MSG_PAPEL) return negado;
