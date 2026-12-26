@@ -170,7 +170,7 @@ function envDaConta(deps, reg) {
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 /** O `cwd` está NO checkout: é a raiz ou fica dentro dela (subpasta, `.harness/worktrees/<task>`): realpath dos dois e prefixo com separador (`/a/b` não contém `/a/bc`). */
-const noCheckoutDe = (cwd, raiz) => {
+export const noCheckoutDe = (cwd, raiz) => {
   const a = real(cwd);
   const b = real(raiz);
   return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);

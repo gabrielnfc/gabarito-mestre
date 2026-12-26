@@ -1803,6 +1803,134 @@ describe('reentrega (concluir --motivo)', () => {
     assert.equal(estadoT(amb, 'T1').estado, 'em_revisao');
   });
 
+  // GM-34 T2 (REQ-TET-2, #132 item 3): a recusa `sha_diferente` diz a saída em 3 comandos, e eles funcionam pelo CLI real
+  test('sha-diferente-saida-funciona: a recusa traz, em ordem, reabrir, concluir --motivo gate e iniciar revisor; executados pelo CLI real levam ao APROVADO no sha novo; o APROVADO nunca vale para commit que o revisor não viu', () => {
+    const amb = ambiente();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0);
+    const visto = amb.topo('wt/GM-10-T1');
+    amb.commitNaWt('T1', 'src/t1.txt', 'sem revisão\n');
+    const novo = amb.topo('wt/GM-10-T1');
+    assert.notEqual(novo, visto);
+    const r = recusa(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0'], 'sha_diferente', /HEAD/);
+    const comandos = [...r.j.mensagem.matchAll(/`loop\.mjs ([^`]+)`/g)].map((m) => m[1]);
+    assert.deepEqual(comandos, ['reabrir T1', 'concluir T1 --motivo gate', 'iniciar T1 revisor'], r.j.mensagem);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    for (const c of comandos) {
+      const x = amb.cli(c.split(' '));
+      assert.equal(x.rc, 0, `${c}: ${x.out}${x.err}`);
+    }
+    const inicio = amb.eventos().filter((e) => e.tipo === 'task.iniciada' && e.dados.papel === 'revisor').at(-1);
+    assert.equal(inicio.dados.sha, novo, 'o revisor recebe o commit novo');
+    assert.equal(estadoT(amb, 'T1').estado, 'em_revisao');
+    const ok = amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.equal(amb.eventos().filter((e) => e.tipo === 'review.veredito').at(-1).dados.sha, novo);
+    assert.equal(estadoT(amb, 'T1').estado, 'aprovada');
+    // o APROVADO nunca vale para commit que o revisor não viu: o caminho de volta recusa de novo
+    const amb2 = ambiente();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb2.cli(a).rc, 0);
+    amb2.commitNaWt('T1', 'src/t1.txt');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb2.cli(a).rc, 0);
+    amb2.commitNaWt('T1', 'src/t1.txt', 'sem revisão\n');
+    for (const c of ['reabrir T1', 'concluir T1 --motivo gate', 'iniciar T1 revisor']) assert.equal(amb2.cli(c.split(' ')).rc, 0, c);
+    amb2.commitNaWt('T1', 'src/t1.txt', 'outro sem revisão\n');
+    recusa(amb2, ['veredito', 'T1', 'APROVADO', '1', '0', '0'], 'sha_diferente', /HEAD/);
+  });
+
+  test('sha-diferente-no-teto-sem-saida: APROVADO avulso com a task em no_teto e HEAD novo recusa sha_diferente sem os 3 comandos (concluir --motivo gate seria transição inválida); nada gravado', () => {
+    const amb = ambiente();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt', 'a\n');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0);
+    mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), 'achado r1\n');
+    assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '1', '1', '0']).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt', 'b\n');
+    for (const a of [['iniciar', 'T1', 'correcao'], ['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r2.md'), 'achado r2\n');
+    assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '2', '1', '0']).rc, 0);
+    assert.equal(estadoT(amb, 'T1').estado, 'no_teto');
+    amb.commitNaWt('T1', 'src/t1.txt', 'sem revisão\n');
+    const antes = amb.eventos().length;
+    const r = recusa(amb, ['veredito', 'T1', 'APROVADO', '3', '0', '0'], 'sha_diferente', /HEAD/);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.doesNotMatch(r.j.mensagem, /loop\.mjs|Saída, nesta ordem|--motivo gate/, r.j.mensagem);
+    assert.equal(amb.eventos().length, antes, 'nada gravado');
+    assert.equal(estadoT(amb, 'T1').estado, 'no_teto');
+  });
+
+  test('sha-diferente-em-concluida-sem-saida: APROVADO avulso com a task em concluida (reaberta depois do iniciar revisor) e HEAD novo recusa sha_diferente sem os 3 comandos: a saída vale só em em_revisao; nada gravado', () => {
+    const amb = ambiente();
+    for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt', 'a\n');
+    for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor'], ['reabrir', 'T1']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+    assert.equal(estadoT(amb, 'T1').estado, 'concluida');
+    amb.commitNaWt('T1', 'src/t1.txt', 'sem revisão\n');
+    const antes = amb.eventos().length;
+    const r = recusa(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0'], 'sha_diferente', /HEAD/);
+    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.doesNotMatch(r.j.mensagem, /Saída, nesta ordem|--motivo gate/, r.j.mensagem);
+    assert.equal(amb.eventos().length, antes, 'nada gravado');
+    assert.equal(estadoT(amb, 'T1').estado, 'concluida');
+  });
+
+  // GM-34 T2 (REQ-TET-1, #132 item 2; P3 da Sombra, hash 27880bb5): REPROVADO só com MINOR na rodada 2 em diante cai em `reprovada`, que a cláusula 7 não corrige: o CLI recusa antes de gravar
+  describe('reprovado só com MINOR (REQ-TET-1)', () => {
+    const doisCiclos = (amb) => {
+      for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+      amb.commitNaWt('T1', 'src/t1.txt', 'a\n');
+      for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0);
+      mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true });
+      writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), 'achado r1\n');
+      assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']).rc, 0);
+      amb.commitNaWt('T1', 'src/t1.txt', 'b\n');
+      for (const a of [['iniciar', 'T1', 'correcao'], ['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+      writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r2.md'), 'achado r2\n');
+    };
+    test('reprovado-so-com-minor-na-r2-recusa: REPROVADO rodada 2 ou maior com 0 e 0 recusa reprovado_sem_grave, nada gravado; a mensagem diz as duas saídas, quem decide e que falta de prova não é MINOR', () => {
+      const amb = ambiente();
+      doisCiclos(amb);
+      const r = recusa(amb, ['veredito', 'T1', 'REPROVADO', '2', '0', '0'], 'reprovado_sem_grave');
+      const m = r.j.mensagem;
+      assert.match(m, /APROVADO com os MINOR no backlog/, 'saída 1');
+      assert.match(m, /o revisor reclassifica o achado/, 'saída 2');
+      assert.match(m, /nunca o orquestrador/, 'quem aprova ou reclassifica');
+      assert.match(m, /falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR/);
+      assert.match(m, /nada foi gravado/);
+      assert.equal(estadoT(amb, 'T1').estado, 'em_revisao');
+      assert.equal(vereditos(amb), 1, 'só o da rodada 1');
+      // no teto o veredito é avulso e a rodada declarada vale: 3 ou mais com 0 e 0 também recusa
+      assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '2', '1', '0']).rc, 0);
+      assert.equal(estadoT(amb, 'T1').estado, 'no_teto');
+      recusa(amb, ['veredito', 'T1', 'REPROVADO', '3', '0', '0'], 'reprovado_sem_grave');
+      // a recusa é só do REPROVADO sem grave: o APROVADO e o REPROVADO com achado seguem (a rodada 2 com 0 e 1 é a de sempre)
+      const amb2 = ambiente();
+      doisCiclos(amb2);
+      assert.equal(amb2.cli(['veredito', 'T1', 'REPROVADO', '2', '0', '1']).rc, 0);
+      assert.equal(estadoT(amb2, 'T1').estado, 'no_teto');
+      const amb3 = ambiente();
+      doisCiclos(amb3);
+      assert.equal(amb3.cli(['veredito', 'T1', 'APROVADO', '2', '0', '0']).rc, 0, 'APROVADO com os MINOR no backlog segue valendo');
+    });
+    test('reprovado-so-com-minor-na-r1-aceita: rodada 1 com 0 e 0 segue aceita; rodada 2 com 1 MAJOR vai ao teto, como hoje', () => {
+      const amb = ambiente();
+      for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0);
+      amb.commitNaWt('T1', 'src/t1.txt', 'a\n');
+      for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0);
+      mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true });
+      writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), 'achado r1\n');
+      const r = amb.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '0']);
+      assert.equal(r.rc, 0, r.out + r.err);
+      assert.equal(estadoT(amb, 'T1').estado, 'reprovada');
+      const amb2 = ambiente();
+      doisCiclos(amb2);
+      assert.equal(amb2.cli(['veredito', 'T1', 'REPROVADO', '2', '1', '0']).rc, 0);
+      assert.equal(estadoT(amb2, 'T1').estado, 'no_teto');
+    });
+  });
+
   test('veredito-aprovado-sem-sha-recusado-na-gravacao: iniciar revisor da 2.0.0 (sem sha) não recebe APROVADO (fail-closed)', () => {
     const amb = ambiente();
     assert.equal(amb.cli(['abrir', 'T1']).rc, 0);

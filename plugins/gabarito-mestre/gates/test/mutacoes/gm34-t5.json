@@ -1,0 +1,434 @@
+[
+ {
+  "nome": "T5a_duvida_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "calada: dst.mod.stopPodeBloquear(acao, { duvidaAberta: duvida }).motivo === 'duvida_aberta',",
+  "para": "calada: false,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-duvida-aberta test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5b_espera_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (false) return sai(null, acao);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-espera-da-entrega test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5c_aprender_sai_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(saidaParaAcao(acao, entrega), acao, acao.tipo === 'esperar');",
+  "para": "return sai(saidaParaAcao(acao, entrega), acao, acao.tipo === 'esperar' || acao.tipo === 'aprender');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-que-cobra test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5d_funcao_soma_turno_a_fila",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (opcoes.marcarTurno === true) marcarTurno(raizPrincipal(raiz), entrega);",
+  "para": "marcarTurno(raizPrincipal(raiz), entrega);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-sem-efeito test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5e_parar_com_dona_alheia_sai_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "a, a?.tipo !== 'parar');",
+  "para": "a, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-parada-com-dona-alheia test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5f_status_sai_de_state",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/agentes.mjs",
+  "de": "{ status: e.status }",
+  "para": "{ status: e.state }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=agentes-leva-status test/agentes-claude.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5g_aprender_que_lanca_derruba",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "try { return await resto(); } catch { return sai(null, acao, false); }",
+  "para": "return await resto();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-aprender-lancar test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5h_ctx_do_stop_marcado_apos_aprender",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "{ aprendizado = abertas; cp = {}; }",
+  "para": "{ aprendizado = abertas; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-ctx-do-stop test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5i_base_alta_no_limite_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (baseAltaParada(acao)) return sai(await avisoBaseAlta(), acao, true);",
+  "para": "if (baseAltaParada(acao)) return sai(await avisoBaseAlta(), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-base-alta-no-limite test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5j_base_alta_depois_do_parar_cobrada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const naoCala = (a) => (a?.tipo === 'parar' && !baseAltaParada(a)) || a?.tipo === 'aprender';",
+  "para": "const naoCala = (a) => a?.tipo === 'parar' || a?.tipo === 'aprender';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-base-alta-no-limite-depois-do-loop-parar test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5k_item_novo_perde_a_cobranca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "cobrar = naoCala(acao);",
+  "para": "cobrar = false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-parar-trocado-por-item test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5l_item_novo_cobra_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "cobrar = naoCala(acao);",
+  "para": "cobrar = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-parar-trocado-por-item test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5m_sai_ignora_a_cobranca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "acao, calada: calada && !cobrar,",
+  "para": "acao, calada,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-parar-trocado-por-item test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5n_aprender_deixa_de_ser_cobrado_no_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const naoCala = (a) => (a?.tipo === 'parar' && !baseAltaParada(a)) || a?.tipo === 'aprender';",
+  "para": "const naoCala = (a) => a?.tipo === 'parar' && !baseAltaParada(a);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-calada-parar-trocado-por-item|situacao-calada-loop-parar-sem-item-novo\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5o_toda_parar_vira_base_alta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const baseAltaParada = (a) => a?.tipo === 'parar' && a.motivo === 'contexto_base_alto';",
+  "para": "const baseAltaParada = (a) => a?.tipo === 'parar';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-calada-base-alta-no-limite|situacao-calada-loop-parar-sem-item-novo\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5p_parar_com_dona_alheia_nunca_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "a, a?.tipo !== 'parar');",
+  "para": "a, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-dona-alheia test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5q_falha_dist_loop_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!dl.ok) return sai(dl.aviso);",
+  "para": "if (!dl.ok) return sai(dl.aviso, null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5r_falha_dist_diario_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!dd.ok) return sai(dd.aviso);",
+  "para": "if (!dd.ok) return sai(dd.aviso, null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5s_falha_dist_stop_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!dstCarga.ok) return sai(dstCarga.aviso);",
+  "para": "if (!dstCarga.ok) return sai(dstCarga.aviso, null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5t_falha_tipos_de_progresso_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "sem TIPOS_DE_PROGRESSO ou linhasDeProgresso; nada decidido; rode node gates/scripts/build.mjs'));",
+  "para": "sem TIPOS_DE_PROGRESSO ou linhasDeProgresso; nada decidido; rode node gates/scripts/build.mjs'), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5u_falha_diario_ilegivel_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "ilegível: ${lido.erro}; nada decidido`));",
+  "para": "ilegível: ${lido.erro}; nada decidido`), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5v_falha_dist_pouso_pendente_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!dpp.ok) return sai(dpp.aviso);",
+  "para": "if (!dpp.ok) return sai(dpp.aviso, null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5w_falha_loop_mjs_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "o contexto da conversa não foi conferido e nada foi decidido`));",
+  "para": "o contexto da conversa não foi conferido e nada foi decidido`), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5x_falha_dona_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`));",
+  "para": "não pôde ser lida (${curto(e?.code ?? e?.name ?? 'erro', 60)}); nada decidido`), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5y_falha_soAlheia_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "sem soAlheia; nada decidido; rode node gates/scripts/build.mjs'));",
+  "para": "sem soAlheia; nada decidido; rode node gates/scripts/build.mjs'), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5z_falha_esperasVigentes_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "sem esperasVigentes; nada decidido; rode node gates/scripts/build.mjs'));",
+  "para": "sem esperasVigentes; nada decidido; rode node gates/scripts/build.mjs'), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5za_diario_invalido_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "acao.motivo === 'diario_invalido') return sai(saidaParaAcao(acao, entrega), acao, false);",
+  "para": "acao.motivo === 'diario_invalido') return sai(saidaParaAcao(acao, entrega), acao, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-que-cobra-diario-invalido test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zb_falha_fila_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));",
+  "para": "a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zc_falha_pendencias_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "pendenciasAprendizado falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));",
+  "para": "pendenciasAprendizado falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`), null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zd_loop_parar_sem_item_cala_tudo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao));",
+  "para": "itensDepoisDoParar.length === 0) return sai(null, acao, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-loop-parar-sem-item-novo test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5ze_loop_parar_sem_item_cobra_tudo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "itensDepoisDoParar.length === 0) return sai(null, acao, !naoCala(acao));",
+  "para": "itensDepoisDoParar.length === 0) return sai(null, acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-loop-parar-sem-item-novo test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zf_falha_proximaAcao_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (falhaAcao !== null) return sai(falhaAcao);",
+  "para": "if (falhaAcao !== null) return sai(falhaAcao, null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zg_falha_limite_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (falhaLimite !== null) return sai(falhaLimite);",
+  "para": "if (falhaLimite !== null) return sai(falhaLimite, null, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-falhas test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zh_pousar_ou_esperar_cobra_tudo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));",
+  "para": "acao.tipo === 'esperar') return sai(null, acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-calada-loop-parar-pousar-ou-esperar|situacao-calada-loop-parar-item-ja-tratado\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zi_pousar_ou_esperar_cala_a_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));",
+  "para": "acao.tipo === 'esperar') return sai(null, acao, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-calada-loop-parar-pousar-ou-esperar|situacao-calada-loop-parar-item-ja-tratado\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zj_item_ja_tratado_vira_resolver",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (novos.length === 0 || acao.tipo === 'pousar'",
+  "para": "if (acao.tipo === 'pousar'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-loop-parar-item-ja-tratado test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zk_pousar_vira_resolver_depois_do_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": " || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));",
+  "para": " || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-loop-parar-pousar-ou-esperar test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zl_esperar_vira_resolver_depois_do_parar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": " || acao.tipo === 'pousar' || acao.tipo === 'esperar') return sai(null, acao, !naoCala(acao));",
+  "para": " || acao.tipo === 'pousar') return sai(null, acao, !naoCala(acao));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-loop-parar-pousar-ou-esperar test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zm_concluir_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(avisoLiberacoes(eventos, entrega), acao, false);",
+  "para": "return sai(avisoLiberacoes(eventos, entrega), acao, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-que-cobra:\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zn_pouso_ligar_o_loop_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "porque sem ele nada retoma depois (nada novo é despachado antes)`), acao);",
+  "para": "porque sem ele nada retoma depois (nada novo é despachado antes)`), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-pouso-ramos test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zo_pouso_so_aceito_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao);",
+  "para": "aguardando a conversa ser limpa para retomar (nada novo é despachado antes)`), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-pouso-ramos test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zp_pouso_do_mod_ou_clear_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "(nada novo é despachado antes). ${COMO_LIGAR_O_MOD}`), acao);",
+  "para": "(nada novo é despachado antes). ${COMO_LIGAR_O_MOD}`), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-pouso-ramos test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zq_base_alta_despachar_sem_item_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(await avisoBaseAlta(), acao);",
+  "para": "return sai(await avisoBaseAlta(), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-calada-base-alta:\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zr_conversa_suja_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "só depois a conversa é limpa (nada novo é despachado antes)`), acao);",
+  "para": "só depois a conversa é limpa (nada novo é despachado antes)`), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-conversa-suja test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zs_teto_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "contexto no teto, aguardando o pouso do mod (nada novo é despachado antes)`), acao);",
+  "para": "contexto no teto, aguardando o pouso do mod (nada novo é despachado antes)`), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-teto test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zt_parar_do_nucleo_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return { ...sai(null, acao, false), parar: true",
+  "para": "return { ...sai(null, acao, true), parar: true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-que-cobra:\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zu_acao_que_o_stop_diz_cala_tudo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(saidaParaAcao(acao, entrega), acao, acao.tipo === 'esperar');",
+  "para": "return sai(saidaParaAcao(acao, entrega), acao, true);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-que-cobra:\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zv_esperar_nao_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return sai(saidaParaAcao(acao, entrega), acao, acao.tipo === 'esperar');",
+  "para": "return sai(saidaParaAcao(acao, entrega), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-contenda-serial-com test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zw_espera_da_entrega_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (esperaDaEntrega) return sai(null, acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-espera-da-entrega test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zx_sem_saida_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (saida === null) return sai(null, acao);",
+  "para": "if (saida === null) return sai(null, acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-sem-saida test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zy_pouso_pendente_da_fila_cobra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "contexto no teto, aguardando o pouso do mod; a fila do orquestrador e da Sombra fica para depois (nada novo é despachado antes)`), acao);",
+  "para": "contexto no teto, aguardando o pouso do mod; a fila do orquestrador e da Sombra fica para depois (nada novo é despachado antes)`), acao, false);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-calada-resolver-sem-despacho test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zza_aprender_que_lanca_cala",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "try { return await resto(); } catch { return sai(null, acao, false); }",
+  "para": "try { return await resto(); } catch { return sai(null, acao, true); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-aprender-lancar test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zzb_sai_cobra_por_padrao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const sai = (saida, acao = null, calada = true) =>",
+  "para": "const sai = (saida, acao = null, calada = false) =>",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"situacao-calada-falhas|situacao-calada-sem-saida|situacao-calada-espera-da-entrega\" test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5zz_duvida_cala_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "calada: dst.mod.stopPodeBloquear(acao, { duvidaAberta: duvida }).motivo === 'duvida_aberta',",
+  "para": "calada: true,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=situacao-acao-normal test/situacao-do-stop.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

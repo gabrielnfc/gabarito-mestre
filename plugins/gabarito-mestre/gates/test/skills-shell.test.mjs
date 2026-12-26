@@ -479,7 +479,7 @@ test('skill-loop-resolver-remete-a-fila-e-vaga: o bullet `resolver` cita o arqui
   const frase = '`sombra_recusou`: a Sombra já recusou a liberação desta task e nada mudou depois (nenhum veredito, reabertura nem emenda da task): só um fato novo reabre a pergunta; até lá a task é do dono.';
   assert.ok(anexo.includes(frase), 'a frase inteira foi para o arquivo da pasta');
   assert.ok(!t.includes('a Sombra já recusou a liberação desta task'), 'e saiu da skill');
-  assert.match(t, /Recusa \(`libera_teto_desligado`.*`sombra_nao_liberou`\) nada grava: escale ao dono\. 2 abordagens novas/);
+  assert.match(t, /Recusa \(`libera_teto_desligado`.*`sombra_nao_liberou`\) nada grava: siga a saída em `liberacao\.saida` ou no `aviso`, e só sem ela escale ao dono\. 2 abordagens novas/); // GM-34 T4: a recusa da Sombra no teto traz a saída (REQ-TET-1); antes dizia só "escale ao dono"
 });
 
 // GM-27 T36 (REQ-DNO-1, REQ-ESP-1): as ações novas do núcleo e as duas esperas novas, e a saída de cada recusa.
@@ -1062,7 +1062,7 @@ const testeComNome = (nome, arquivo) => {
 /** Issues que a 2.8.2 deixa abertas, inteiras (adiadas) ou em parte (#99, que fica com REG-3 e REG-4): nunca aparecem como fechadas. A #132 nem aparece. */
 const ADIADAS_DA_2_8_2 = [75, 86, 99, 103, 105, 111, 114];
 
-test('texto-da-2-8-2-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.2] existe com o nome exato; só a #97 fecha; a #99 é parcial e as adiadas são adiadas; o relógio vai para a 2.8.3; a #132 não aparece; a skill pede o /loop e não cita o relógio nem ensina `liberar --origem orquestrador|automatica`', () => {
+test('texto-da-2-8-2-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.2] existe com o nome exato; só a #97 fecha; a #99 é parcial e as adiadas são adiadas; o relógio vai para a 2.8.3; a #132 não aparece; a skill e o anexo não ensinam `liberar --origem orquestrador|automatica`', () => {
   const sec = secaoDoChangelog('2.8.2', '2.8.1');
   // cada `nome` (`arquivo`) do CHANGELOG [2.8.2] existe, com o nome exato, no arquivo citado
   const refs = [...sec.matchAll(/`([a-z0-9-]+)` \(`([A-Za-z0-9._-]+\.test\.(?:mjs|ts))`\)/g)];
@@ -1094,12 +1094,10 @@ test('texto-da-2-8-2-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.2] ex
   }
   // a #132 é da 2.8.3 e não aparece no CHANGELOG da 2.8.2
   assert.doesNotMatch(sec, /#132\b/, 'o CHANGELOG [2.8.2] não cita a #132');
-  // a skill pede o /loop como hoje e não cita o relógio nem ensina o `liberar` com origem (2.8.3), nem a skill nem o anexo
+  // a skill e o anexo não ensinam o `liberar` com origem. GM-34 T4: o caso que proibia citar o relógio saiu, porque a 2.8.3 o traz (`skill-loop-so-sem-o-mod` cobre o texto novo)
   const skill = lerSkill();
   const anexo = readFileSync(join(PLUGIN, 'skills/gabarito-loop/fila-e-vaga.md'), 'utf8');
-  assert.match(skill, /Rode a entrega sob `\/loop` dinâmico \(sem intervalo\)/, 'a skill segue pedindo o /loop');
   for (const [nome, t] of [['SKILL.md', skill], ['fila-e-vaga.md', anexo]]) {
-    assert.doesNotMatch(t, /rel[óo]gio|REQ-REL-1/i, `${nome} não cita o relógio`);
     assert.doesNotMatch(t, /--origem (orquestrador|automatica)/, `${nome} não ensina \`--origem orquestrador\` nem \`--origem automatica\``);
   }
 });
@@ -1118,7 +1116,7 @@ test('texto-da-2-8-2-formas-do-cli: o que o CHANGELOG [2.8.2] diz de `recibo` e 
 });
 
 // ── GM-33 T32 r1: cada frase de COMPORTAMENTO do CHANGELOG [2.8.2] é lida e provada contra o código real (a guarda, o mod, os scripts, o terminal) ──────────────────────────────
-// O texto some se a frase mudar; o comportamento cai se o código mudar sem o texto (o furo do redirecionamento, por exemplo: no dia em que a guarda o barrar, o caso do furo cai e o limite sai do CHANGELOG).
+// O texto some se a frase mudar; o comportamento cai se o código mudar sem o texto (o redirecionamento, por exemplo: a 2.8.3 passou a barrar o que o node roda e o backlog mudou junto; o caso do `.txt` é o limite que fica, e cai no dia em que a guarda o barrar).
 
 const IMPL_R1 = { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-implementador' };
 const backlogDaRaiz = () => readFileSync(join(RAIZ, 'docs', 'backlog.md'), 'utf8');
@@ -1128,7 +1126,7 @@ const linhaCom = (txt, re, onde) => {
   return l;
 };
 
-test('texto-da-2-8-2-limite-do-redirecionamento: o CHANGELOG e o backlog dizem que a guarda AINDA NÃO barra o redirecionamento da leitura para arquivo fora das áreas de integridade (a corrigir na próxima versão, sem receita) e que os 109 são negações a mais; a guarda real confere os dois lados', () => {
+test('texto-da-2-8-2-limite-do-redirecionamento: o CHANGELOG [2.8.2] diz que a guarda AINDA NÃO barra o redirecionamento da leitura para arquivo fora das áreas de integridade (a corrigir na próxima versão, sem receita) e que os 109 são negações a mais; o backlog diz, desde a 2.8.3, que ela passou a barrar o que o node roda e que os 109 seguem; a guarda real confere os dois lados', () => {
   const sec = secaoDoChangelog('2.8.2', '2.8.1');
   const limites = trechoDoChangelog(sec, 'Limites declarados');
   const furo = linhaCom(limites, /ainda não barra o redirecionamento/, 'Limites declarados');
@@ -1143,7 +1141,9 @@ test('texto-da-2-8-2-limite-do-redirecionamento: o CHANGELOG e o backlog dizem q
   assert.doesNotMatch(muda, /leitura ligada a shell, a escrita ou a execução/, 'a leitura com redirecionamento não segue negada em geral');
   assert.match(muda, /`tee`, `sed -i`, `sort -o` e `cp`/);
   const bl = linhaCom(backlogDaRaiz(), /Limite GM-33 \(T47, MA-5\)/, 'backlog');
-  assert.match(bl, /ainda não barra o redirecionamento/);
+  // GM-34 T4 (muda asserção): o furo fechou na 2.8.3 (T7), então o backlog diz que a guarda passou a barrar; o limite que fica e os 109 seguem nele
+  assert.match(bl, /a guarda de subagent passou a barrar o redirecionamento da saída de uma leitura/);
+  assert.doesNotMatch(bl, /ainda não barra o redirecionamento/, 'o furo não está mais aberto');
   assert.match(bl, /109/);
   assert.doesNotMatch(bl, /ainda nega, por engano, o redirecionamento/);
   // a guarda real, pelo hook (dist), com o papel implementador
@@ -1151,7 +1151,9 @@ test('texto-da-2-8-2-limite-do-redirecionamento: o CHANGELOG e o backlog dizem q
   const decide = (cmd) => rodar(repo, 'Bash', { command: cmd }, { ...IMPL_R1, cwd: repo });
   const passa = (cmd) => { const r = decide(cmd); assert.notEqual(r.decisao, 'deny', `${cmd} => ${r.motivo.slice(0, 120)}`); };
   const nega = (cmd) => { const r = decide(cmd); assert.equal(r.decisao, 'deny', `${cmd} deveria negar`); };
-  passa('cat scripts/loop.mjs > saida.txt'); // o furo declarado: este caso cai no dia em que a guarda o barrar
+  passa('cat scripts/loop.mjs > saida.txt'); // o limite que fica na 2.8.3: este caso cai no dia em que a guarda o barrar
+  nega('cat x.mjs > scripts/loop.mjs'); // o que a 2.8.3 barra (T7): sobrescrever o script
+  nega('cat scripts/loop.mjs > x.mjs'); // e criar a cópia que o node roda
   nega('cat scripts/loop.mjs > .harness/entregas/x.txt'); // dentro da área de integridade segue negado
   nega('cat scripts/loop.mjs > tools/gabarito-gates/x.txt');
   for (const c of ['grep -n x scripts/loop.mjs | tee saida.txt', 'sed -i s/a/b/ scripts/loop.mjs', 'grep -n x scripts/loop.mjs | sort -o saida.txt', 'cp scripts/loop.mjs saida.txt']) nega(c); // o que o CHANGELOG diz que segue negado
@@ -1432,4 +1434,282 @@ test('texto-da-2-8-2-ci-do-linux: o CHANGELOG diz que o CI roda os testes de gat
   assert.match(dosGates[0][1], /runs-on: ubuntu-latest\n/, 'o job que roda os testes de gates é só ubuntu');
   assert.doesNotMatch(dosGates[0][1], /macos/);
   for (const nome of ['instalador', 'hooks']) assert.match(jobs[nome], /os: \[ubuntu-latest, macos-latest\]/, `o ${nome} roda no macos também`);
+});
+
+// ── GM-34 T4: a skill diz quando pedir o /loop e como segue a retomada e o teto; o CHANGELOG [2.8.3] diz onde cada coisa aparece e nunca dá por fechado o que ficou parcial ou adiado ──────────────────────
+import { ambiente as ambienteCli, planoDe as planoCli } from './_loop-cli-helpers.mjs';
+import { JANELA_1M, MAX_TOKENS_1M } from '../lib/config.mjs';
+
+/** A linha do `retomar` na skill: só texto, sem CLI. O `mutar` conta como `nao_provada` a morte em menos de 25 % do tempo do basal (T4 r1): um teste só de texto cai tão rápido quanto o basal dele. */
+const textoDaRetomada = () => {
+  const l = linhaDo(lerSkill(), '   - `retomar` (`task`):');
+  assert.ok(l !== undefined, 'a skill não ensina o `retomar`');
+  assert.match(l, /Reabra-a 1 vez por trecho sem progresso \(veredito ou `concluir` sem `--motivo` devolve a vez\), sem agente vivo nela:/);
+  assert.match(l, /Duas mortes sem progresso: o núcleo devolve `parar nao_conseguiu` e você escala;/);
+  assert.doesNotMatch(l, /Nunca uma 2ª vez/, 'a 2.8.2 proibia a 2ª retomada; a 2.8.3 a devolve com o progresso');
+  assert.match(l, /loop\.mjs" reabrir <task>/);
+  assert.match(l, /nao_conseguiu/);
+};
+
+test('skill-retomar-texto-da-linha: a linha do `retomar` da skill diz 1 vez por trecho sem progresso, o que devolve a vez e as duas mortes sem progresso em `nao_conseguiu`; a frase da 2.8.2 (nunca uma 2ª vez) saiu', () => textoDaRetomada());
+
+test('skill-retomar-volta-com-progresso: a skill manda reabrir 1 vez por trecho sem progresso e diz o que devolve a vez; o CLI real faz o que ela diz: o `concluir` sem `--motivo` devolve a vez, a reentrega não, e duas mortes sem progresso param em `nao_conseguiu`', () => {
+  textoDaRetomada();
+  const voo = () => {
+    const amb = ambienteCli({ plano: planoCli([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]) }); // 1 task só: com outra livre o `proxima` despacha a outra
+    const ok = (a) => { const r = amb.cli(a); assert.equal(r.rc, 0, `${a.join(' ')}: ${r.out}${r.err}`); return r.j; };
+    return { amb, ok, acao: () => ok(['proxima', '--vivos', '0']).acao };
+  };
+  // sem progresso entre as duas mortes: a 2ª para
+  const a = voo();
+  a.ok(['abrir', 'T1']); a.ok(['iniciar', 'T1', 'implementador']);
+  assert.equal(a.acao().tipo, 'retomar', '1ª morte: retomar');
+  a.ok(['reabrir', 'T1']); a.ok(['iniciar', 'T1', 'implementador']);
+  const parou = a.acao();
+  assert.deepEqual([parou.tipo, parou.motivo, parou.task], ['parar', 'nao_conseguiu', 'T1'], '2ª morte sem progresso: parar');
+  // com o `concluir` sem `--motivo` entre elas: a vez volta
+  const b = voo();
+  b.ok(['abrir', 'T1']); b.ok(['iniciar', 'T1', 'implementador']);
+  b.ok(['reabrir', 'T1']); b.ok(['iniciar', 'T1', 'implementador']);
+  b.amb.commitNaWt('T1', 'src/t1.txt');
+  b.ok(['concluir', 'T1']); b.ok(['iniciar', 'T1', 'revisor']);
+  assert.equal(b.acao().tipo, 'retomar', 'o `concluir` sem `--motivo` devolveu a vez');
+  // a reentrega (`concluir --motivo`) não devolve: depois dela, a morte seguinte da retomada gasta para
+  b.ok(['reabrir', 'T1']);
+  b.amb.commitNaWt('T1', 'src/t1.txt', 'novo\n');
+  b.ok(['concluir', 'T1', '--motivo', 'gate']); b.ok(['iniciar', 'T1', 'revisor']);
+  const reentrega = b.acao();
+  assert.deepEqual([reentrega.tipo, reentrega.motivo], ['parar', 'nao_conseguiu'], 'a reentrega não devolve a vez');
+});
+
+test('skill-teto-segue-a-saida-da-recusa: no teto, a skill manda seguir a saída da recusa (`liberacao.saida` ou o `aviso`) e só sem ela escalar ao dono; o anexo diz os dois lugares da saída; o `liberar` do dono segue sendo só dele', () => {
+  const l = lerSkill().split('\n').find((x) => x.startsWith('   - `parar{motivo}`:'));
+  assert.ok(l !== undefined, 'a skill não ensina o `parar{motivo}`');
+  assert.match(l, /`sombra_nao_liberou`\) nada grava: siga a saída em `liberacao\.saida` ou no `aviso`, e só sem ela escale ao dono\./);
+  assert.doesNotMatch(l, /nada grava: escale ao dono/, 'a 2.8.2 escalava ao dono sem olhar a saída');
+  assert.match(l, /`\/gabarito-mestre:liberar <task>` \(recomeça em `pendente`\); você não o invoca\./, 'o liberar segue sendo do dono');
+  const anexo = anexoDaSkill();
+  assert.match(anexo, /`acao\.liberacao\.saida` e, em `aviso`, 1 linha `<task>: …` por task recusada/);
+  assert.ok(testeExiste('recusa-diz-a-saida', 'recusa-emenda-cli.test.mjs'), 'a saída que a skill manda seguir tem teste pelo CLI real');
+  assert.ok(testeExiste('recusa-nunca-libera', 'recusa-emenda-cli.test.mjs'));
+});
+
+const PEDE_LOOP = /`\/loop`/;
+const SO_SEM_O_MOD = /sem o mod|sem mod|stop ou (o )?painel/i;
+
+test('skill-loop-so-sem-o-mod: SKILL.md e fila-e-vaga.md só pedem /loop sem o mod, ou quando o Stop ou o painel pedir; a regra de nunca pedir /clear sem o wakeup segue; o anexo manda fechar a sessão antiga na troca; o caso da 2.8.2 que proibia citar o relógio saiu', () => {
+  const skill = lerSkill();
+  const anexo = anexoDaSkill();
+  assert.match(skill, /Com o mod, o relógio retoma: não arme `\/loop`, salvo se o Stop ou painel pedir\. Sem o mod, na 1ª mensagem peça ao dono para ligar o loop automático \(`\/loop` sem intervalo\)\./);
+  assert.doesNotMatch(skill, /Na 1ª mensagem da entrega, sem o `\/loop` dinâmico ativo, peça ao dono/, 'a frase da 2.8.2 pedia o /loop com o mod também');
+  for (const [nome, t] of [['SKILL.md', skill], ['fila-e-vaga.md', anexo]]) {
+    const linhas = t.split('\n').filter((x) => PEDE_LOOP.test(x));
+    assert.ok(linhas.length >= 2, `${nome}: ${linhas.length} linhas citam o /loop`);
+    for (const x of linhas) assert.match(x, SO_SEM_O_MOD, `${nome}: a linha pede o /loop sem dizer "sem o mod" nem "Stop ou painel": ${x.slice(0, 140)}`);
+  }
+  assert.match(skill, /sem o mod, arme o wakeup do `\/loop` com o `prompt_loop`/);
+  assert.match(skill, /Sem o mod, rode a entrega sob `\/loop` dinâmico \(sem intervalo\)\./);
+  assert.match(anexo, /- Sem o mod, rode a entrega sob `\/loop` dinâmico:/);
+  assert.match(anexo, /Sem o mod \(ou com o relógio parado\), o Stop, o painel e o DEPENDE repetem o aviso do `\/loop` até o sinal aparecer\./);
+  // a regra de nunca pedir /clear sem o wakeup segue nas 2 linhas que pedem o /clear ao dono
+  assert.equal(skill.split('Sem o wakeup do `/loop` armado, nunca peça `/clear`').length - 1, 2);
+  // o anexo manda fechar a sessão antiga na troca, e diz por quê: o relógio acorda quem iniciou a última task (a dona do diário, `dona-pelo-cli-real`)
+  assert.match(anexo, /- Trocou de sessão no mesmo checkout: feche a antiga\. O relógio acorda quem iniciou a última task\./);
+  assert.ok(testeExiste('dona-pelo-cli-real', 'relogio.test.mjs'));
+  // a skill agora cita o relógio, e o `liberar` com origem segue fora do texto
+  assert.match(skill, /o relógio retoma/);
+  for (const t of [skill, anexo]) assert.doesNotMatch(t, /--origem (orquestrador|automatica)/);
+  // o que o Stop e o painel fazem com o relógio falando é o que a skill diz
+  assert.ok(testeExiste('relogio-ativo-nao-pede-o-loop', 'relogio-ligacao.test.mjs'));
+});
+
+test('skill-entrega-diz-quem-acorda: a espera da CI do push usa `gh run watch <run>` em segundo plano e relê, e a skill segue em 80 linhas e 20.945 bytes', () => {
+  const skill = lerSkill();
+  const ent = skill.slice(skill.indexOf('## Entrega'), skill.indexOf('## Slots'));
+  assert.match(ent, /Run em curso \(`status` diferente de `completed`\) ⇒ `gh run watch <run>` em segundo plano e reler, nunca declarar; nenhum run ainda ⇒ esperar\./);
+  assert.doesNotMatch(ent, /⇒ esperar e reler/, 'a 2.8.2 pedia esperar sem dizer quem acorda');
+  assert.match(ent, /gh run rerun <run> --failed/, 'o `<run>` do watch é o mesmo do rerun');
+  assert.ok(Buffer.byteLength(skill) <= 20_945, `SKILL.md tem ${Buffer.byteLength(skill)} bytes (limite 20.945)`);
+  assert.ok(skill.split('\n').length <= 81, `SKILL.md tem ${skill.split('\n').length - 1} linhas (limite 80)`);
+});
+
+/** Os nomes de teste que o texto cita, no formato `a`, `b` e `c` (`arquivo.test.mjs`), com o arquivo de cada um. */
+const NOMES_CITADOS = /((?:`[a-z0-9-]+`(?:, | e ))*`[a-z0-9-]+`) \(`([A-Za-z0-9._-]+\.test\.(?:mjs|ts))`\)/g;
+const citados = (sec) => [...sec.matchAll(NOMES_CITADOS)].flatMap(([, nomes, arquivo]) => [...nomes.matchAll(/`([a-z0-9-]+)`/g)].map((m) => [m[1], arquivo]));
+const ABERTAS_NA_2_8_3 = [87, 132];
+
+test('texto-da-2-8-3-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.3] existe com o nome exato; nenhuma issue fecha; a #132 é parcial e a #87 segue com o dono; o que fica para a GM-28 é adiado; o relógio substitui o /loop com o mod e sem o mod nada muda; a janela diz o que muda para quem já usa', () => {
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const refs = citados(sec);
+  assert.ok(refs.length >= 30, `${refs.length} testes citados`);
+  for (const [nome, arquivo] of refs) assert.ok(testeComNome(nome, arquivo), `o teste ${nome} não existe em ${arquivo}`);
+  for (const nome of ['fumaca-gm34-revisor-de-sha-antigo', 'fumaca-gm34-executor', 'fumaca-gm34-relogio-na-entrega', 'volta-2-8-2']) assert.ok(refs.some(([n, a]) => n === nome && a === 'fumaca-gm34.test.mjs'), `o CHANGELOG cita ${nome}`);
+  // nenhuma issue fecha: não há "Issues que fecham"; a #132 é a única linha de "Parcial", e a #87 segue com o dono (REQ-SOM-2)
+  assert.doesNotMatch(sec, /### Issues que fecham/, 'a 2.8.3 não fecha issue');
+  const parcial = trechoDoChangelog(sec, 'Parcial');
+  assert.deepEqual(parcial.split('\n').filter((l) => /^- #\d+/.test(l)).map((l) => Number(/^- #(\d+)/.exec(l)[1])), [132], 'só a #132 é parcial');
+  const l132 = linhaCom(parcial, /^- #132/, 'Parcial');
+  assert.match(l132, /\(parcial\)/);
+  assert.match(l132, /a parada por `orcamento_estourado` segue com o dono até o REQ-SOM-2 \(#87\), e a issue segue aberta/);
+  for (const l of sec.split('\n')) {
+    const cita = ABERTAS_NA_2_8_3.filter((n) => new RegExp(`#${n}\\b`).test(l));
+    if (cita.length === 0 || l.startsWith('### ')) continue;
+    assert.doesNotMatch(l, /\bfech(a|am|ada|adas|ado|ou)\b/i, `a linha dá por fechada a #${cita.join(', #')}: ${l.slice(0, 100)}`);
+    assert.match(l, /parcial|segue|aberta/i, `a linha da #${cita.join(', #')} não diz que fica aberta: ${l.slice(0, 100)}`);
+  }
+  // o adiado: o que o relógio deixa para a GM-28 não é dado como entregue
+  const adiado = trechoDoChangelog(sec, 'Adiado');
+  const gm28 = linhaCom(adiado, /GM-28/, 'Adiado');
+  for (const parte of ['mensagem entre sessões', 'leitura por conta de vaga', 'aviso nativo']) assert.ok(gm28.includes(parte), `o adiado para a GM-28 cita "${parte}"`);
+  assert.doesNotMatch(gm28, /entregue|entregues|entra na 2\.8\.3|chega na 2\.8\.3/i, 'o que fica para a GM-28 não é dado como entregue');
+  // o relógio
+  const relogio = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Relógio sem modelo\*\*/, 'Muda');
+  assert.match(relogio, /O relógio substitui o `\/loop` com o mod ativo, e o Stop e o painel não pedem o `\/loop` enquanto ele fala\./);
+  assert.match(relogio, /Sem o mod nada muda: o `\/loop` segue como na 2\.8\.2\./);
+  // a janela: o que muda para quem já usa vale contra as constantes do código
+  const usa = trechoDoChangelog(sec, 'Para quem já usa');
+  const janela = linhaCom(usa, /gabarito-instalar --atualizar/, 'Para quem já usa');
+  assert.match(janela, /sem rodar `gabarito-instalar --atualizar`, a limpeza segue em 200 mil/);
+  assert.match(janela, /a limpeza fica em 500 mil em janela de 1M/);
+  assert.equal(CONTEXTO_PADRAO.max_tokens, 200_000, 'o padrão do código é 200 mil');
+  assert.equal(MAX_TOKENS_1M, 500_000);
+  assert.equal(JANELA_1M, 1_000_000);
+  assert.match(linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Janela de 1 milhão/, 'Muda'), /`autoCompactWindow: 1000000`.*`contexto\.max_tokens: 500000`/);
+  // nenhum evento novo, como diz a Volta (a prova com a 2.8.2 real está em `volta-2-8-2`)
+  assert.match(sec, /- Nenhum evento novo no diário\./);
+  // a skill segue nos limites
+  assert.ok(Buffer.byteLength(lerSkill()) <= 20_945 && lerSkill().split('\n').length <= 81, 'SKILL.md dentro de 80 linhas e 20.945 bytes');
+});
+
+// o corpo da seção [2.8.2] do CHANGELOG, como estava na tag gabarito-mestre--v2.8.2: a 2.8.3 não o reescreve (o furo do redirecionamento e os 109 seguem ali como histórico)
+const SHA256_DA_SECAO_2_8_2 = 'fb7094d236d43e0928ac56d6399e1704ebae76e8b3fccacd0705b91716fe9ede';
+
+/** O que o CHANGELOG [2.8.3] e o backlog dizem da guarda: só texto, sem a guarda real (ver `textoDaRetomada`). */
+async function textoDaGuarda() {
+  const { createHash } = await import('node:crypto');
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const muda = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Guarda: leitura redirecionada para script\*\*/, 'Muda');
+  assert.match(muda, /a guarda nega a subagent a leitura que cita um script coberto e redireciona a saída para um arquivo que o node roda \(`\.js`, `\.mjs`, `\.cjs`, `\.ts`, `\.mts` ou `\.cts`, em qualquer caixa\) ou para um nome sem extensão/);
+  assert.match(muda, /Seguem passando o redirecionamento para arquivo de texto \(`\.txt`, `\.patch`, por exemplo\), para `\/dev\/null` e `2>&1`, e o orquestrador não muda\./);
+  const limite = linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /cópia do script em arquivo de outra extensão/, 'Limites declarados');
+  assert.match(limite, /renomeada depois em outra chamada, e a cópia que não cita o nome do script/);
+  assert.match(limite, /Os 109 bloqueios indevidos do CHANGELOG \[2\.8\.2\] seguem como estavam\./);
+  assert.doesNotMatch(limite, /`(?:cat|head|tail|grep|git|sort|tee|sed)\b|>\s*\S/, 'sem receita nem exemplo de comando');
+  // o backlog diz o mesmo
+  const bl = linhaCom(backlogDaRaiz(), /Limite GM-33 \(T47, MA-5\)/, 'backlog');
+  assert.match(bl, /passou a barrar o redirecionamento da saída de uma leitura que cita script coberto para arquivo que o node roda \(`\.js`, `\.mjs`, `\.cjs`, `\.ts`, `\.mts`, `\.cts`\) ou sem extensão/);
+  assert.match(bl, /Seguem passando a cópia em arquivo de outra extensão \(`\.txt`, por exemplo\), renomeada depois em outra chamada, e a cópia que não cita o nome do script/);
+  assert.match(bl, /109 seguem negados por engano/);
+  assert.doesNotMatch(bl, /ainda não barra o redirecionamento/);
+  // a seção [2.8.2] não muda
+  const antiga = secaoDoChangelog('2.8.2', '2.8.1');
+  assert.equal(createHash('sha256').update(antiga).digest('hex'), SHA256_DA_SECAO_2_8_2, 'a seção [2.8.2] do CHANGELOG foi reescrita');
+  assert.match(antiga, /A guarda ainda não barra o redirecionamento da saída de uma leitura/, 'a 2.8.2 segue dizendo o furo, como histórico');
+}
+
+test('texto-guarda-texto-do-limite: o CHANGELOG [2.8.3] e o backlog dizem o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; a seção [2.8.2] não muda', () => textoDaGuarda());
+
+test('texto-guarda-redirecionamento: o CHANGELOG [2.8.3] diz o que a guarda passa a barrar e o limite que fica (cópia em .txt e cópia sem citar o nome), sem receita; o backlog diz o mesmo; a seção [2.8.2] não muda; a guarda real confere os dois lados', async () => {
+  await textoDaGuarda();
+  // a guarda real, pelo hook (dist), com o papel implementador e sem papel
+  const repo = montar();
+  const como = (papel) => (cmd) => rodar(repo, 'Bash', { command: cmd }, { ...papel, cwd: repo });
+  const sub = como(IMPL_R1);
+  const orq = como({});
+  for (const c of ['cat x.mjs > scripts/loop.mjs', 'cat scripts/loop.mjs > x.mjs', 'cat scripts/loop.mjs > x.MJS', 'cat scripts/loop.mjs > x']) assert.equal(sub(c).decisao, 'deny', `${c} deveria negar a subagent`);
+  for (const c of ['cat scripts/loop.mjs > saida.txt', 'cat scripts/loop.mjs > saida.patch', 'cat scripts/loop.mjs > /dev/null', 'cat scripts/loop.mjs 2>&1', 'cat scripts/l*.mjs > x.mjs']) assert.notEqual(sub(c).decisao, 'deny', `${c} segue passando: ${sub(c).motivo?.slice(0, 100)}`);
+  for (const c of ['cat x.mjs > scripts/loop.mjs', 'cat scripts/loop.mjs > x.mjs']) assert.notEqual(orq(c).decisao, 'deny', `${c}: o orquestrador não muda`);
+});
+
+// ── GM-34 T4 r1: os números do relógio são os do código, as frases cortadas da skill estão escritas em outro lugar, o CI não traz a tag ──────────────────────────────────────────────────────────────
+
+test('texto-da-2-8-3-numeros-do-relogio: os prazos e os 8 turnos em 24 h do CHANGELOG [2.8.3] são os do código, valem para o mesmo estado do diário e o estado novo recomeça a conta; 50 % e 2 h conferem', async () => {
+  const { fichaDevida, prazoDaFicha } = await import('../scripts/relogio.mjs');
+  const MIN = 60_000;
+  const HORA = 60 * MIN;
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const relogio = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Relógio sem modelo\*\*/, 'Muda');
+  // os prazos entre fichas, lidos do código
+  const sem = [1, 2, 3, 4, 5].map((n) => prazoDaFicha(n, false) / HORA);
+  const com = [1, 2, 3, 4, 5].map((n) => prazoDaFicha(n, true) / MIN);
+  assert.deepEqual(sem, [2, 2, 6, 6, 6], 'o código: 2 h depois das 2 primeiras fichas e 6 h daí em diante');
+  assert.deepEqual(com, [5, 15, 60, 120, 360], 'o código: 5, 15, 60 e 120 min com o turno que falhou, depois 6 h');
+  assert.ok(relogio.includes(`o mesmo estado volta a abrir um turno ${sem[0]} h depois, até a 3ª ficha, e a cada ${sem[2]} h daí em diante`), 'o CHANGELOG diz o espaço entre as fichas');
+  assert.ok(relogio.includes(`turno que falhou repete em ${com[0]}, ${com[1]}, ${com[2]} e ${com[3]} min, depois a cada ${com[4] / 60} h`), 'o CHANGELOG diz a escada do turno que falhou');
+  // a conta dos turnos em 24 h, minuto a minuto, para UM estado do diário: o pior caso é o turno que sempre falha
+  const turnosEm24h = (falhando) => {
+    const fichas = [];
+    for (let m = 0; m < 24 * 60; m++) {
+      const agora = Date.UTC(2026, 11, 25) + m * MIN;
+      const f = fichaDevida({ classe: 'acao', versao: 1 }, fichas, falhando ? { ms: agora, falhou: true } : undefined, agora);
+      if (f !== null) fichas.push({ classe: f.classe, versao: f.versao, n: f.n, em: agora });
+    }
+    return fichas.length;
+  };
+  const pior = turnosEm24h(true);
+  assert.equal(pior, 8, 'o código: no pior caso, 8 turnos em 24 h para o mesmo estado');
+  assert.ok(turnosEm24h(false) <= pior, 'sem falha cabem menos');
+  assert.ok(relogio.includes(`para o mesmo estado do diário, no máximo ${pior} turnos em 24 h por ação ou parada; estado novo recomeça a conta`), 'o CHANGELOG prende o número e a condição na mesma frase');
+  // estado novo recomeça a conta: a mesma classe, a versão seguinte, 1 minuto depois da 7ª ficha
+  const agora = Date.UTC(2026, 11, 25);
+  const velhas = [{ classe: 'acao', versao: 1, n: 7, em: agora }];
+  assert.equal(fichaDevida({ classe: 'acao', versao: 1 }, velhas, undefined, agora + MIN), null, 'o mesmo estado espera o prazo');
+  assert.deepEqual(fichaDevida({ classe: 'acao', versao: 2 }, velhas, undefined, agora + MIN), { classe: 'acao', versao: 2, n: 1 }, 'o estado novo abre a ficha 1');
+  // a 3ª ficha avisa o dono e a outra sessão ocupada cala até 2 h depois do último progresso: os testes que provam cada um existem
+  assert.ok(testeExiste('esgotou-avisa', 'relogio.test.mjs') && testeExiste('outra-ocupada-cala', 'relogio.test.mjs'));
+  assert.ok(relogio.includes('a 3ª ficha avisa o dono na tela e por notificação'));
+  assert.ok(linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /em `busy` cala o relógio/, 'Limites declarados').includes('até 2 h depois do último progresso'));
+  // a janela: 50 % é 500 mil em 1 milhão, e os 367 mil são os do comentário do código
+  assert.equal(MAX_TOKENS_1M / JANELA_1M, 0.5, 'o código: a limpeza é em 50 % da janela');
+  const janela = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Janela de 1 milhão/, 'Muda');
+  assert.ok(janela.includes('Janela de 1 milhão, limpeza em 50 %'));
+  assert.ok(readFileSync(join(PLUGIN, 'gates', 'scripts', 'onboarding-janela.mjs'), 'utf8').includes('compacta perto de 367 mil'), 'o código diz os 367 mil');
+  assert.ok(janela.includes('compacta perto de 367 mil'));
+});
+
+test('texto-da-2-8-3-recusa-da-sombra-diz-quando-vale: o CHANGELOG [2.8.3] diz que a saída da recusa vale 1 vez por teto e que sem ela a task é do dono, como o anexo', () => {
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const l = linhaCom(trechoDoChangelog(sec, 'Muda'), /\*\*Saídas do teto ditas pelo CLI\*\*/, 'Muda');
+  assert.ok(l.includes('a recusa não libera e a task segue no lote do dono até a emenda ser aprovada'));
+  assert.ok(l.includes('A saída vale 1 vez por teto; sem ela, a task é do dono.'), 'o CHANGELOG diz que a saída vale 1 vez por teto e que sem ela a task é do dono');
+  assert.match(anexoDaSkill(), /A saída vale 1 vez por teto e a recusa nunca libera/);
+});
+
+test('texto-da-2-8-3-limite-do-ci: a `volta-2-8-2` sai `skip` no CI (o job `gates` faz checkout sem tags): o CHANGELOG [2.8.3] diz que a prova é só local e o backlog traz o item', () => {
+  const ci = readFileSync(join(RAIZ, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const job = ci.split(/\n(?=  [a-z][a-z-]*:\n)/).find((b) => /^ {2}gates:/.test(b));
+  assert.ok(job !== undefined, 'o ci.yml tem o job `gates`');
+  assert.doesNotMatch(job, /fetch-tags|fetch-depth: 0|git fetch --tags/, 'o job `gates` passou a trazer as tags: tire o limite do CHANGELOG e do backlog');
+  assert.match(job, /actions\/checkout@/);
+  const sec = secaoDoChangelog('2.8.3', '2.8.2');
+  const lim = linhaCom(trechoDoChangelog(sec, 'Limites declarados'), /volta-2-8-2/, 'Limites declarados');
+  assert.match(lim, /`volta-2-8-2` precisa da tag `gabarito-mestre--v2\.8\.2` no clone/);
+  assert.match(lim, /o job `gates` do CI faz checkout sem tags \(`\.github\/workflows\/ci\.yml`\), então lá ela sai `skip` e a prova da volta roda só no clone local\./);
+  const volta = linhaCom(trechoDoChangelog(sec, 'Volta'), /volta-2-8-2/, 'Volta');
+  assert.match(volta, /\(`volta-2-8-2`, `fumaca-gm34\.test\.mjs`; só local, ver "Limites declarados"\)/);
+  const bl = linhaCom(backlogDaRaiz(), /`volta-2-8-2`.*sai `skip` no CI/, 'backlog');
+  assert.match(bl, /Buscar a tag no job \(`fetch-tags: true` no checkout\)/);
+  assert.match(bl, /\| GM-34, review T4 r1 — dono: Gabriel \| próxima mudança do `ci\.yml` \|$/);
+  // sem a tag o teste não passa em silêncio: o cabeçalho dele diz o skip
+  assert.match(readFileSync(join(PLUGIN, 'gates', 'test', 'fumaca-gm34.test.mjs'), 'utf8'), /sem a tag/);
+});
+
+/** As frases que a skill perdeu no corte de bytes da T4 e onde cada uma está escrita hoje (git grep, T4 r1): 3 não tinham outra fonte e voltaram ao anexo; a 4ª está no `gabarito.md` dos comandos. */
+const FRASES_DO_CORTE_DA_T4 = [
+  '- `lote` igual ao da última mensagem ao dono: não o repita se nada mudou.',
+  '- `parar{motivo}`: não reabra o que a regra manda escalar.',
+  '- `esperar{contenda_externa}`: ao integrar na outra entrega a task que segura a sua, o `proxima` solta; o `aviso` diz qual entrega segura.',
+];
+
+test('skill-frases-do-corte-seguem-escritas: a regra do lote, o "não reabra o que a regra manda escalar" e a saída da `contenda_externa` estão no anexo `fila-e-vaga.md`, fora da skill; a lista dos estados em voo está nos comandos', () => {
+  const anexo = anexoDaSkill();
+  const sobra = anexo.slice(anexo.indexOf('## O que saiu da skill'));
+  for (const f of FRASES_DO_CORTE_DA_T4) assert.ok(sobra.split('\n').includes(f), `o anexo perdeu a linha: ${f}`);
+  const skill = lerSkill();
+  assert.ok(skill.includes('repasse os itens ao dono numa mensagem só'), 'a regra do lote que a skill guarda segue nela');
+  assert.ok(!skill.includes('não repita o lote'), 'e a frase cortada não voltou à skill: o limite de bytes vale');
+  // a 4ª frase cortada, a lista dos estados em voo do "Retomar": o comando `/gabarito` diz os mesmos estados
+  const cmd = readFileSync(join(PLUGIN, 'commands', 'gabarito.md'), 'utf8');
+  assert.match(cmd, /task em voo continua em voo, e o `proxima` pula uma task `implementando`, `corrigindo`/);
+  assert.ok(Buffer.byteLength(skill) <= 20_945 && skill.split('\n').length <= 81, 'SKILL.md dentro de 80 linhas e 20.945 bytes');
 });

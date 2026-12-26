@@ -1,0 +1,234 @@
+[
+  {
+    "nome": "T4a_changelog_da_a_132_como_fechada",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #132 (parcial): entram a retomada por progresso e as saídas do teto com a Sombra, acima;",
+    "para": "- #132 (fechada): entram a retomada por progresso e as saídas do teto com a Sombra, acima;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4b_skill_volta_a_proibir_a_2a_retomada",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "Reabra-a 1 vez por trecho sem progresso (veredito ou `concluir` sem `--motivo` devolve a vez), sem agente vivo nela",
+    "para": "Reabra-a 1 vez (nunca uma 2ª vez), sem agente vivo nela",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-retomar-texto-da-linha\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4c_skill_perde_a_saida_da_recusa",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "siga a saída em `liberacao.saida` ou no `aviso`, e só sem ela escale ao dono",
+    "para": "escale ao dono",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-teto-segue-a-saida-da-recusa\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4d_sha_diferente_perde_o_concluir",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "\\`loop.mjs concluir ${task} --motivo gate\\` e ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"fumaca-gm34-revisor-de-sha-antigo\" test/fumaca-gm34.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4e_skill_volta_a_pedir_o_loop_com_o_mod",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "Com o mod, o relógio retoma: não arme `/loop`, salvo se o Stop ou painel pedir. Sem o mod, na 1ª mensagem peça ao dono",
+    "para": "Na 1ª mensagem da entrega, peça ao dono",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-loop-so-sem-o-mod\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4f_changelog_da_o_aviso_nativo_como_entregue",
+    "arquivo": "CHANGELOG.md",
+    "de": "a mensagem entre sessões (à sessão do registro `idle` com ação pronta), a leitura por conta de vaga e o aviso nativo de ociosidade.",
+    "para": "a mensagem entre sessões (à sessão do registro `idle` com ação pronta) e a leitura por conta de vaga; o aviso nativo de ociosidade foi entregue.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4g_changelog_da_a_87_como_fechada",
+    "arquivo": "CHANGELOG.md",
+    "de": "(#87), e a issue segue aberta",
+    "para": "(#87), e a issue fechou",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4h_changelog_perde_o_limite_da_copia_sem_o_nome",
+    "arquivo": "CHANGELOG.md",
+    "de": ", e a cópia que não cita o nome do script: a guarda lê o comando",
+    "para": ": a guarda lê o comando",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-guarda-texto-do-limite\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4i_anexo_perde_o_fechar_a_sessao_antiga",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "de": "Trocou de sessão no mesmo checkout: feche a antiga. O relógio acorda quem iniciou a última task.",
+    "para": "Trocou de sessão no mesmo checkout: o relógio acorda as duas.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-loop-so-sem-o-mod\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4j_skill_volta_a_esperar_a_ci_sem_dizer_quem_acorda",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "⇒ `gh run watch <run>` em segundo plano e reler, nunca declarar",
+    "para": "⇒ esperar e reler, nunca declarar",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-entrega-diz-quem-acorda\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4k_plugin_json_fica_na_2_8_2",
+    "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+    "de": "\"version\": \"2.8.3\"",
+    "para": "\"version\": \"2.8.2\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|version é 2.8.3\" test/package.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4l_changelog_diz_que_sem_o_mod_o_relogio_tambem_liga",
+    "arquivo": "CHANGELOG.md",
+    "de": "Sem o mod nada muda: o `/loop` segue como na 2.8.2.",
+    "para": "Sem o mod o relógio também liga.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4m_changelog_diz_que_a_limpeza_sobe_sem_o_atualizar",
+    "arquivo": "CHANGELOG.md",
+    "de": "sem rodar `gabarito-instalar --atualizar`, a limpeza segue em 200 mil",
+    "para": "sem rodar `gabarito-instalar --atualizar`, a limpeza passa a 500 mil",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4n_changelog_cita_teste_que_nao_existe",
+    "arquivo": "CHANGELOG.md",
+    "de": "`fumaca-gm34-executor` (`fumaca-gm34.test.mjs`)",
+    "para": "`fumaca-gm34-executor-x` (`fumaca-gm34.test.mjs`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4o_changelog_perde_o_nenhum_evento_novo",
+    "arquivo": "CHANGELOG.md",
+    "de": "- Nenhum evento novo no diário.\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4p_changelog_troca_8_turnos_por_80",
+    "arquivo": "CHANGELOG.md",
+    "de": "no máximo 8 turnos em 24 h por ação ou parada",
+    "para": "no máximo 80 turnos em 24 h por ação ou parada",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-numeros-do-relogio\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4q_changelog_tira_o_mesmo_estado_dos_8_turnos",
+    "arquivo": "CHANGELOG.md",
+    "de": "para o mesmo estado do diário, no máximo 8 turnos",
+    "para": "no máximo 8 turnos",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-numeros-do-relogio\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4r_changelog_tira_o_estado_novo_recomeca",
+    "arquivo": "CHANGELOG.md",
+    "de": "; estado novo recomeça a conta, e a 3ª ficha",
+    "para": ", e a 3ª ficha",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-numeros-do-relogio\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4s_changelog_troca_120_min_por_100",
+    "arquivo": "CHANGELOG.md",
+    "de": "5, 15, 60 e 120 min, depois a cada 6 h",
+    "para": "5, 15, 60 e 100 min, depois a cada 6 h",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-numeros-do-relogio\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4t_changelog_troca_2_h_por_3_h_da_outra_sessao",
+    "arquivo": "CHANGELOG.md",
+    "de": "cala o relógio até 2 h depois do último progresso",
+    "para": "cala o relógio até 3 h depois do último progresso",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-numeros-do-relogio\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4u_changelog_troca_50_por_40_da_janela",
+    "arquivo": "CHANGELOG.md",
+    "de": "Janela de 1 milhão, limpeza em 50 %",
+    "para": "Janela de 1 milhão, limpeza em 40 %",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-numeros-do-relogio\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4v_changelog_troca_367_mil",
+    "arquivo": "CHANGELOG.md",
+    "de": "compacta perto de 367 mil, antes da limpeza",
+    "para": "compacta perto de 300 mil, antes da limpeza",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-numeros-do-relogio\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4w_changelog_perde_a_saida_vale_1_vez_por_teto",
+    "arquivo": "CHANGELOG.md",
+    "de": "A saída vale 1 vez por teto; sem ela, a task é do dono. ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-recusa-da-sombra-diz-quando-vale\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4x_changelog_perde_o_skip_do_ci",
+    "arquivo": "CHANGELOG.md",
+    "de": "então lá ela sai `skip` e a prova da volta roda só no clone local.",
+    "para": "então lá ela roda como no clone.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-limite-do-ci\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4y_changelog_volta_nao_diz_que_e_so_local",
+    "arquivo": "CHANGELOG.md",
+    "de": "; só local, ver \"Limites declarados\")",
+    "para": ")",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-limite-do-ci\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4z_backlog_perde_o_item_do_ci",
+    "arquivo": "docs/backlog.md",
+    "de": "Buscar a tag no job (`fetch-tags: true` no checkout)",
+    "para": "Seguir sem a tag",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-3-limite-do-ci\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4za_anexo_perde_a_regra_do_lote",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "de": "- `lote` igual ao da última mensagem ao dono: não o repita se nada mudou.\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-frases-do-corte-seguem-escritas\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4zb_anexo_perde_o_nao_reabra_o_que_a_regra_manda_escalar",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "de": "- `parar{motivo}`: não reabra o que a regra manda escalar.\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-frases-do-corte-seguem-escritas\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4zc_anexo_perde_a_saida_da_contenda_externa",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "de": "ao integrar na outra entrega a task que segura a sua, o `proxima` solta; ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-frases-do-corte-seguem-escritas\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

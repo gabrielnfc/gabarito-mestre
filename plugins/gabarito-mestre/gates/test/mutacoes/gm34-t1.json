@@ -1,0 +1,82 @@
+[
+  {
+    "nome": "T1a_iniciada_devolve_a_vez",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "    if (e.tipo === 'task.iniciada') esperaNoVoo = false;\n    // GM-34 T1",
+    "para": "    if (e.tipo === 'task.iniciada') { esperaNoVoo = false; gasta = false; }\n    // GM-34 T1",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-iniciada-nao-devolve test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1b_concluida_nao_devolve",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "else if (e.tipo === 'review.veredito' || (e.tipo === 'task.concluida' && e.dados?.motivo === undefined)) gasta = false;",
+    "para": "else if (e.tipo === 'review.veredito') gasta = false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-volta-depois-de-concluida test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1b2_concluida_nao_devolve_no_cli_real",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "else if (e.tipo === 'review.veredito' || (e.tipo === 'task.concluida' && e.dados?.motivo === undefined))",
+    "para": "else if (e.tipo === 'review.veredito')",
+    "teste": "node --test --test-name-pattern retomada-cli-segue-o-proxima test/retomada-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1c_veredito_nao_devolve",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "else if (e.tipo === 'review.veredito' || (e.tipo === 'task.concluida' && e.dados?.motivo === undefined)) gasta = false;",
+    "para": "else if (e.tipo === 'task.concluida' && e.dados?.motivo === undefined) gasta = false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-volta-depois-de-veredito test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1c2_veredito_nao_devolve_no_liberar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "else if (e.tipo === 'review.veredito' || (e.tipo === 'task.concluida' && e.dados?.motivo === undefined))",
+    "para": "else if (e.tipo === 'task.concluida' && e.dados?.motivo === undefined)",
+    "teste": "node --test --test-name-pattern liberar-orfa-com-retomada-devolvida test/liberar-teto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1d_progresso_de_outra_task_devolve",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "    if (e.dados?.task !== task) continue;\n    if (e.tipo === 'task.iniciada') esperaNoVoo = false;",
+    "para": "    if (e.dados?.task !== task && e.tipo !== 'task.concluida') continue;\n    if (e.tipo === 'task.iniciada') esperaNoVoo = false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-progresso-de-outra-task-nao-devolve test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1e_reentrega_devolve",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "(e.tipo === 'task.concluida' && e.dados?.motivo === undefined)) gasta = false;",
+    "para": "e.tipo === 'task.concluida') gasta = false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-reentrega-nao-devolve test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1f_dono_devolve_a_vez",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "    else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {",
+    "para": "    else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'dono') gasta = false;\n    else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-dono-e-bloqueada-nao-devolvem test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1g_bloqueada_devolve_a_vez",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "    else if (e.tipo === 'despacho.negado') perdoadas += 1;",
+    "para": "    else if (e.tipo === 'task.bloqueada') gasta = false;\n    else if (e.tipo === 'despacho.negado') perdoadas += 1;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-dono-e-bloqueada-nao-devolvem test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1h_ordem_da_lista_em_vez_da_do_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "  for (const e of ord.eventos) {\n    if (e.tipo === 'espera.declarada') {\n      if ((e.dados?.task === undefined || e.dados.task === task) && esperaLegivel(e)) esperaNoVoo = true;",
+    "para": "  for (const e of eventos) {\n    if (e.tipo === 'espera.declarada') {\n      if ((e.dados?.task === undefined || e.dados.task === task) && esperaLegivel(e)) esperaNoVoo = true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern retomada-sessoes-fora-de-ordem test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

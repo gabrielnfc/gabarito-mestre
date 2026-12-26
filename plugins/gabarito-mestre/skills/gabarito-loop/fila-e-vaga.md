@@ -20,6 +20,8 @@ Com loop ativo (a entrega da branch tem `plano.json`), a guarda só deixa o `Ask
 
 `sombra_recusou`: a Sombra já recusou a liberação desta task e nada mudou depois (nenhum veredito, reabertura nem emenda da task): só um fato novo reabre a pergunta; até lá a task é do dono.
 
+Com `sombra.julga_emendas` ligada em `origin/HEAD` e nenhuma proposta aberta da task, a recusa traz a saída: `acao.liberacao.saida` e, em `aviso`, 1 linha `<task>: …` por task recusada, em qualquer ação. É o `emenda propor` com o `--req` e o `--task` da task; aprovada a emenda, a Sombra é perguntada de novo (outro hash) e a task volta sem `/liberar`. A saída vale 1 vez por teto e a recusa nunca libera: a task segue no `lote` do dono até lá. Sem a saída (flag desligada, proposta aberta, 2ª recusa, âncora que o orquestrador já não redige, outro freio), a task é do dono.
+
 ## Liberação do teto: o detalhe
 
 - Motivos de `acao.liberacao` com `oferecer: false`: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `sombra_falhou` (2 falhas da Sombra na pergunta), `fora_da_regra` (a Sombra não achou a regra na spec) e `orcamento_estourado`. Nesses a task está no `lote` do dono.
@@ -64,15 +66,19 @@ Vaga presa:
 - Com o mod, a retomada (`/gabarito retomar`) já reabre a task em voo.
 - O Stop também não cobra despacho enquanto a task espera outra entrega.
 - Com dependente que não está fora, a recusa de `adiar` e `cortar` lista os dependentes; task fora sai do PRONTO e não segura o `concluir`.
-- Rode a entrega sob `/loop` dinâmico: o wakeup deve retomar o turno depois do `/clear` (ainda em verificação); sem ele ativo, peça ao dono, em 1 linha, que o inicie.
+- Trocou de sessão no mesmo checkout: feche a antiga. O relógio acorda quem iniciou a última task.
+- Sem o mod, rode a entrega sob `/loop` dinâmico: o wakeup deve retomar o turno depois do `/clear` (ainda em verificação); sem ele ativo, peça ao dono, em 1 linha, que o inicie.
 - `--vivos` conta só agente lançado e não devolvido.
 - Sem o plugin, o script é `tools/gabarito-gates/scripts/loop.mjs`.
 - Task que o orquestrador faz no lugar do `Agent`: 1 por vez, o painel mostra o desvio e o `registro.md` o lista.
 - Anote ao acontecer, antes de seguir o ciclo.
 - `esperar{plano_nao_executavel}`: mostre o `aviso` ao dono e pare o turno até a correção (config: a que está no commit, a worktree nasce dele).
 - Slots: sem calibração, 1 slot e aviso; mostre o aviso e sugira `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/capacidade.mjs" --calibrar` (é do dono).
-- O Stop, o painel e o DEPENDE repetem o aviso do `/loop` até o sinal aparecer.
+- Sem o mod (ou com o relógio parado), o Stop, o painel e o DEPENDE repetem o aviso do `/loop` até o sinal aparecer.
 - `abrir` é idempotente: worktree já aberta volta com `ja_aberta:true`.
 - Trava parcial não para o loop: o `lote` vai ao dono e a `acao` segue.
+- `lote` igual ao da última mensagem ao dono: não o repita se nada mudou.
+- `parar{motivo}`: não reabra o que a regra manda escalar.
+- `esperar{contenda_externa}`: ao integrar na outra entrega a task que segura a sua, o `proxima` solta; o `aviso` diz qual entrega segura.
 - `parar{contexto_base_alto}`: nada fica gravado.
 - Sem o mod faltam só o pouso automático, a medição do orquestrador e o `/gabarito` do mod.

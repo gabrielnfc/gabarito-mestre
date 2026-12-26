@@ -186,48 +186,48 @@
  {
   "nome": "T17x_stop_com_espera_ainda_grava_o_contador",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (esperaDaEntrega) return null;",
-  "para": "if (esperaDaEntrega) { gravarContador(join(raiz, '.harness', 'stop-contador.json'), { entrega, linhas: 0, stops: 0 }); return null; }",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (esperaDaEntrega) { gravarContador(join(raiz, '.harness', 'stop-contador.json'), { entrega, linhas: 0, stops: 0 }); return sai(null, acao); }",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-5-stops-nao-para test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T17y_stop_espera_nao_cala_despachar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (esperaDaEntrega) return null;",
-  "para": "if (esperaDaEntrega && acao.tipo !== 'despachar') return null;",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'despachar') return sai(null, acao);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-o-stop test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T17z_stop_espera_nao_cala_integrar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (esperaDaEntrega) return null;",
-  "para": "if (esperaDaEntrega && acao.tipo !== 'integrar') return null;",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'integrar') return sai(null, acao);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-o-stop test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T17za_stop_espera_nao_cala_resolver",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (esperaDaEntrega) return null;",
-  "para": "if (esperaDaEntrega && acao.tipo !== 'resolver') return null;",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'resolver') return sai(null, acao);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-o-stop test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T17zb_stop_espera_nao_cala_continuar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (esperaDaEntrega) return null;",
-  "para": "if (esperaDaEntrega && acao.tipo !== 'continuar') return null;",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'continuar') return sai(null, acao);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-continuar-e-assumir test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T17zc_stop_espera_nao_cala_assumir",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (esperaDaEntrega) return null;",
-  "para": "if (esperaDaEntrega && acao.tipo !== 'assumir') return null;",
+  "de": "if (esperaDaEntrega) return sai(null, acao);",
+  "para": "if (esperaDaEntrega && acao.tipo !== 'assumir') return sai(null, acao);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-cala-continuar-e-assumir test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -266,16 +266,16 @@
  {
   "nome": "R1_espera_da_entrega_pula_o_avisoParar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (acao.tipo === 'parar') return avisoParar(",
-  "para": "if (acao.tipo === 'parar' && !esperaDaEntrega) return avisoParar(",
+  "de": "if (acao.tipo === 'parar') return { ...sai(null, acao, false), parar: true, ord, TIPOS_DE_PROGRESSO };",
+  "para": "if (acao.tipo === 'parar' && !esperaDaEntrega) return { ...sai(null, acao, false), parar: true, ord, TIPOS_DE_PROGRESSO };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-nao-cala-a-parada test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "R1b_espera_da_entrega_cala_a_parada",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "return avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());",
-  "para": "return esperaDaEntrega ? null : avisoParar(raiz, sessaoAtual, entrega, acao, ord.ok ? ord.eventos : [], TIPOS_DE_PROGRESSO, Date.now());",
+  "de": "if (acao.tipo === 'parar') return { ...sai(null, acao, false), parar: true, ord, TIPOS_DE_PROGRESSO };",
+  "para": "if (acao.tipo === 'parar') return esperaDaEntrega ? sai(null, acao, false) : { ...sai(null, acao, false), parar: true, ord, TIPOS_DE_PROGRESSO };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=espera-da-entrega-nao-cala-a-parada test/loop-espera.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

@@ -84,7 +84,7 @@ import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '.
 import { PADROES } from '../lib/git.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
-import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
+import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { comFila, donaIlegivelDa, operacaoAberta, reancorarEmendas } from '../dist/fila.js';
 import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
@@ -1733,6 +1733,41 @@ function avisosDeEmenda(plano, ord, est) {
 }
 
 /**
+ * GM-34 T2 (REQ-TET-1, #132 item 1): a saída da recusa da Sombra, num texto só, lido por `liberacao.saida` (`ofertaDeLiberacao`) e por `aviso` (`avisosDaRecusa`). Só com a task em `no_teto`,
+ * `libera_teto` e `julga_emendas` em origin (o lote da config), o freio `sombra_recusou` (não outro), nenhuma proposta aberta da task (`daAncora`, a mesma de `sombraRecusou`), uma âncora em que o
+ * orquestrador ainda redige (`quemRedigeNaAncora`) e nenhuma emenda da task aprovada depois de uma recusa deste teto (vale 1 vez por teto). Senão `null`: a task é do dono, como antes. Puro, nunca lança.
+ */
+function saidaDaRecusa(plano, eventos, task, cfgLote) {
+  try {
+    if (cfgLote.liberaTeto !== true || cfgLote.julgaEmendas !== true) return null;
+    const ord = ordenar(eventos);
+    if (!ord.ok) return null;
+    const evs = ord.eventos;
+    const r = estadoDe(evs.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task));
+    if ('invalido' in r || r.estado !== 'no_teto') return null;
+    if (freioDaLiberacao(plano, eventos, task).freio?.motivo !== 'sombra_recusou') return null;
+    const reqs = plano.tasks.find((t) => t.id === task)?.reqs;
+    const doTask = Array.isArray(reqs) ? reqs : [];
+    const est = projetarEmendas(eventos);
+    if (est.invalido !== undefined || est.abertas.some((p) => daAncora(p, task, doTask))) return null;
+    // 1 vez por teto: com uma emenda da task aprovada depois de uma recusa (posterior ao último veredito ou reabertura), a recusa de agora é a 2ª e vai ao dono
+    const reabre = evs.findLastIndex((e) => (e.tipo === 'review.veredito' || e.tipo === 'task.reaberta') && e.dados?.task === task);
+    const recusas = evs.flatMap((e, pos) => (e.tipo === 'decisao.sombra' && e.dados?.task === task && e.dados.libera === false && e.dados.fora_da_regra !== true && pos > reabre ? [pos] : []));
+    const aprovadas = julgamentosAprovados(evs, est).filter((j) => daAncora(j, task, doTask) && j.idx > reabre);
+    if (recusas.some((pos) => aprovadas.some((j) => j.idx > pos))) return null;
+    // a âncora é o REQ (a 1ª da task em que o orquestrador ainda redige) ou, em task sem `reqs`, `task:<id>`
+    const req = doTask.find((q) => quemRedigeNaAncora(est, q).quem === 'orquestrador');
+    if (doTask.length > 0 ? req === undefined : quemRedigeNaAncora(est, `task:${task}`).quem !== 'orquestrador') return null;
+    return `a Sombra recusou a liberação e pede a decisão e a emenda que faltam: proponha-a com \`loop.mjs emenda propor${req !== undefined ? ` --req ${req}` : ''} --task ${task} --diff <arquivo> --fato <t> --alternativa <t> --evidencia <t> --causa <c>\`; aprovada a emenda, a Sombra é perguntada de novo; a recusa nunca libera e a task segue no lote do dono até lá`;
+  } catch { return null; }
+}
+
+/** GM-34 T2: 1 linha em `aviso` por task recusada pela Sombra que tem saída, em qualquer ação do `proxima` (a `liberacao` só existe para a primeira task no teto). O texto é o de `saidaDaRecusa`. */
+function avisosDaRecusa(plano, eventos, cfgLote) {
+  return plano.tasks.flatMap((t) => { const saida = saidaDaRecusa(plano, eventos, t.id, cfgLote); return saida === null ? [] : [`${t.id}: ${saida}`]; });
+}
+
+/**
  * GM-15 T36: a oferta da liberação da task no teto, em `acao.liberacao` do `proxima` parar `teto_rodadas`: `{oferecer: true, dispensado, progresso, motivo, exigeAbordagem}` quando
  * a Sombra pode decidir (flag ligada em origin e nenhum freio); senão `{oferecer: false, motivo, resumo?}` (`libera_teto_desligado`, `abordagens_esgotadas`,
  * `sombra_recusou` (GM-23 T3) ou `orcamento_estourado`: a task vai ao lote do dono e o orquestrador NÃO faz a pergunta). Sem mediana das integradas não há freio por orçamento: `aviso`.
@@ -1740,9 +1775,13 @@ function avisosDeEmenda(plano, ord, est) {
 function ofertaDeLiberacao(c, plano, eventos, task, cfgLote, aviso) {
   if (cfgLote.liberaTeto !== true) return { oferecer: false, motivo: 'libera_teto_desligado' };
   const { freio, semMediana } = freioDaLiberacao(plano, eventos, task);
-  if (semMediana) aviso.push(`sem mediana de tasks integradas nesta entrega: sem freio por orçamento para ${task}`);
+  const semMedianaDita = `sem mediana de tasks integradas nesta entrega: sem freio por orçamento para ${task}`;
+  if (semMediana && !aviso.includes(semMedianaDita)) aviso.push(semMedianaDita);
   // r1 MAJOR-2: a decisão de QUEM decide é a regra única `sombraDecideOTeto` (a do lote e do painel); o `freio` só dá o motivo da recusa
-  if (!sombraDecideOTeto(plano, eventos, task, cfgLote.liberaTeto)) return { oferecer: false, motivo: freio?.motivo ?? 'libera_teto_desligado', ...(freio !== null ? { resumo: freio.resumo } : {}) };
+  if (!sombraDecideOTeto(plano, eventos, task, cfgLote.liberaTeto)) {
+    const saida = saidaDaRecusa(plano, eventos, task, cfgLote);
+    return { oferecer: false, motivo: freio?.motivo ?? 'libera_teto_desligado', ...(freio !== null ? { resumo: freio.resumo } : {}), ...(saida !== null ? { saida } : {}) };
+  }
   const pr = progressoDaTask(c.raiz, eventos, task);
   return { oferecer: true, dispensado: pr.dispensado, progresso: pr.progresso, motivo: pr.motivo, exigeAbordagem: !pr.dispensado && pr.progresso !== true };
 }
@@ -1916,6 +1955,7 @@ function proxima(c, plano, flags) {
   // GM-15 T13 (REQ-AUT-1): o que só o dono destrava sai em 1 lote, ao lado da ação (o loop segue no permitido); a Sombra só de origin, a entrega de `lerConfigEntrega`.
   const cfgLote = configDoLote(origin, ce);
   const lote = loteDoDono(plano, eventos, cfgLote);
+  aviso.push(...avisosDaRecusa(plano, eventos, cfgLote)); // GM-34 T2 (REQ-TET-1): a saída de cada task recusada pela Sombra, em qualquer ação
   // GM-31 T6 (REQ-FIL-1): a ação de hoje, já com pouso e contexto, passa por `comFila` no fim: pouso, integração, aprendizado e as paradas por regra vencem a fila; o adiamento do pouso
   // também (o dono pediu para o loop esperar, e o adiamento nunca solta o pendente). Com item do orquestrador ou da Sombra, `resolver {itens, junto}`.
   const fila = filaDaRaiz({ c, plano, eventos, cfgLote, vivos: sinais.vivos });
@@ -2760,6 +2800,11 @@ async function executar(argv, cwd) {
     case 'veredito': {
       tarefa(plano, task);
       conferirDona(c, plano, task, 'veredito');
+      // GM-34 T2 (REQ-TET-1, P3 da Sombra): REPROVADO sem BLOCKER nem MAJOR da rodada 2 em diante cai em `reprovada`, que a cláusula 7 não corrige e o `/liberar` recusa: recusa antes de gravar.
+      // Quem aprova ou reclassifica é o revisor, nunca o orquestrador; a rodada 1 segue aceita (a correção a recebe).
+      if (forma.veredito === 'REPROVADO' && forma.rodada >= 2 && forma.blocker === 0 && forma.major === 0) {
+        throw new Falha('reprovado_sem_grave', `REPROVADO só com MINOR não vale da rodada 2 em diante (rodada ${forma.rodada}, 0 BLOCKER e 0 MAJOR): a correção não o recebe e o /liberar o recusa. Quem decide é o revisor, nunca o orquestrador: ou aprova com APROVADO com os MINOR no backlog (sem BLOCKER nem MAJOR o veredito é APROVADO), ou o revisor reclassifica o achado como BLOCKER ou MAJOR (falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR) e o veredito sai com a contagem certa; nada foi gravado`);
+      }
       // REPROVADO sem achados no disco manda uma correção às cegas, e o /clear apaga o que o revisor disse: exige o arquivo.
       const wt = forma.veredito === 'REPROVADO' ? worktreeViva(c, task) : null;
       const exigirAchados = () => {
@@ -2779,7 +2824,9 @@ async function executar(argv, cwd) {
         let head = '';
         try { head = git(c.raiz, 'rev-parse', `refs/heads/${ramo(c, task)}`); } catch { /* sem branch */ }
         if (head !== sha) {
-          throw new Falha('sha_diferente', `o HEAD de ${ramo(c, task)} (${head === '' ? 'ausente' : head.slice(0, 12)}) não é o sha ${sha.slice(0, 12)} que o revisor recebeu no iniciar: o APROVADO não vale para commit que ele não viu; nada foi gravado`);
+          // GM-34 T2 (REQ-TET-2): a saída em 3 comandos, nesta ordem; o revisor revê o commit novo, qualquer que seja o diff. Só com a task em `em_revisao`: em `no_teto` o `concluir --motivo gate` é transição inválida (r1 MINOR).
+          const saida = estadoDaTask(c, task).estado === 'em_revisao' ? `. Saída, nesta ordem: \`loop.mjs reabrir ${task}\`, \`loop.mjs concluir ${task} --motivo gate\` e \`loop.mjs iniciar ${task} revisor\` (o revisor revê o commit novo)` : '';
+          throw new Falha('sha_diferente', `o HEAD de ${ramo(c, task)} (${head === '' ? 'ausente' : head.slice(0, 12)}) não é o sha ${sha.slice(0, 12)} que o revisor recebeu no iniciar: o APROVADO não vale para commit que ele não viu; nada foi gravado${saida}`);
         }
       };
       const dados = { task, veredito: forma.veredito, rodada: forma.rodada, blocker: forma.blocker, major: forma.major, ...(sha !== undefined ? { sha } : {}) };

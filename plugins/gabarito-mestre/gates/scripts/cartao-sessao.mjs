@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { arg, ehEntrypoint } from '../lib/cli.mjs';
 import { dirConfigClaude } from '../lib/config-claude.mjs';
-import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe } from '../lib/config.mjs';
+import { lerJson, lerGuarda, lerConfigOrigin, idPadraoDe, estadoDaJanela, ehModeloDe1M, ARQUIVOS_JANELA, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA } from '../lib/config.mjs';
 import { git, raizDoRepo, inferirPbi, PADROES } from '../lib/git.mjs';
 import { diasEntre } from '../lib/datas.mjs';
 import { medir, calcularSlots, lerCapacidade } from './capacidade.mjs';
@@ -214,6 +214,28 @@ try { avaliarUpdate = (await import('./aviso-update.mjs')).avaliarUpdate; } catc
 let refsDoLoop = null;
 try { refsDoLoop = await import('./loop-refs.mjs'); } catch (e) { refsDoLoop = e?.code === 'ERR_MODULE_NOT_FOUND' ? null : false; }
 
+// GM-34 T6 (REQ-REL-1): a batida do relógio (a hora da última volta de quem fala), lida por `lib/relogio-batida.mjs`, dono único do caminho. Import dinâmico, como os de cima:
+// cópia sem a lib (ou sem o `dist/` que ela importa) gera o cartão igual, sem a linha.
+let relogioBatida = null;
+try { relogioBatida = await import('../lib/relogio-batida.mjs'); } catch { /* sem a lib: o cartão sai sem a linha do relógio */ }
+
+/** A batida mais velha que isto vale como relógio parado (a volta é de 1 min). */
+export const RELOGIO_PARADO_MS = 5 * 60_000;
+
+/**
+ * A linha do relógio de uma entrega: parado há mais de 5 min ⇒ 1 linha com a hora da última volta; recente ou nunca correu ⇒ `null`; batida ilegível ⇒ "não conferido".
+ * Nunca lança: sem a lib (`lib` nula) ou com falha, `null`. Pura em relação ao relógio: `agoraMs` entra por parâmetro.
+ */
+export function linhaDoRelogio(raiz, entrega, agoraMs, lib = relogioBatida) {
+  if (lib === null || typeof entrega !== 'string') return null;
+  try {
+    const b = lib.lerBatida(raiz, entrega);
+    if (b.estado === 'ilegivel') return `GABARITO: relógio não conferido (a batida da entrega ${entrega} está ilegível)`;
+    if (b.estado !== 'ok' || !(agoraMs - b.ms > RELOGIO_PARADO_MS)) return null;
+    return `GABARITO: relógio do loop parado desde ${dataHoraLocal(b.ms)} (entrega ${entrega})`;
+  } catch { return null; }
+}
+
 const REF_ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
 /** Os motivos de `lerConfigOrigin` que têm saída própria aqui; o teste `origin-um-motivo-por-caso` fixa o texto dos dois lados. */
 const MOTIVO_SEM_ORIGEM = 'sem refs/remotes/origin/HEAD';
@@ -262,6 +284,48 @@ export function textoDeRefsOrigem(raiz) {
   if (o.motivo === MOTIVO_SEM_CONFIG_NA_ORIGEM) return AVISO_SEM_CONFIG_NA_ORIGEM;
   if (o.invalida === true && typeof o.motivo === 'string' && o.motivo.startsWith(PREFIXO_CONFIG_INVALIDA)) return AVISO_CONFIG_INVALIDA_NA_ORIGEM;
   return NAO_CONFERIDO_GIT;
+}
+
+/**
+ * GM-34 T3 (REQ-TOK-1): 1 linha quando o modelo da sessão é de 1 milhão e falta uma das 2 chaves (`autoCompactWindow` no settings do projeto,
+ * `contexto.max_tokens` em origin/HEAD), com a que falta e o comando; se um valor menor do projeto segura a janela, o git ignora um dos arquivos ou a escrita
+ * seria recusada, a linha diz o motivo e o que resulta (`resultado.frase`), sem o comando. Cala: as 2 presentes (qualquer valor), modelo sem 1 milhão, modelo ausente ou que não é texto, CLAUDE_CODE_DISABLE_1M_CONTEXT.
+ * Arquivo ou origin que não se lê ⇒ 'não conferida'. Nunca lança; o settings do usuário nunca é lido. → texto ou null.
+ */
+export function linhaDaJanela(raiz, modelo, env = process.env) {
+  try {
+    if (typeof modelo !== 'string' || !ehModeloDe1M(modelo)) return null;
+    const desligada = env?.CLAUDE_CODE_DISABLE_1M_CONTEXT;
+    if (typeof desligada === 'string' && desligada.trim() !== '' && !/^(0|false)$/i.test(desligada.trim())) return null;
+    const origem = lerConfigOrigin(raiz);
+    if (origem.invalida === true || origem.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origem.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) {
+      return `GABARITO: janela de 1M não conferida (${origem.motivo ?? 'origin/HEAD ilegível'})`;
+    }
+    const contexto = origem.cfg?.contexto;
+    const maxNaOrigem = contexto !== null && typeof contexto === 'object' && Object.hasOwn(contexto, 'max_tokens');
+    // a mesma resposta que o comando usa (estadoDaJanela): o cartão só formata, e só manda rodar --atualizar quando nada bloqueia e o ensaio da escrita gravaria algo
+    const e = estadoDaJanela(raiz, { maxEmVigor: maxNaOrigem ? contexto.max_tokens : undefined });
+    if (!e.ok) return `GABARITO: janela de 1M não conferida (${e.erros[0].arquivo}: ${e.erros[0].motivo})`;
+    if (e.janelaNoProjeto && maxNaOrigem) return null;
+    if (e.bloqueio !== null) {
+      const { tipo, motivo } = e.bloqueio;
+      if (tipo === 'ilegivel' || tipo === 'config') return `GABARITO: janela de 1M não conferida (${motivo})`;
+      if (tipo === 'seguradores') {
+        const s = e.seguradores.map((x) => `${x.arquivo} (${x.chave} = ${JSON.stringify(x.valor)})`).join(' e ');
+        return `GABARITO: janela de 1M presa por ${s}. ${e.resultado.frase} Trocar é com quem é dono do arquivo`;
+      }
+      return `GABARITO: janela de 1M ${tipo === 'ignorado' ? 'não chega a quem clona' : 'sem como gravar'}: ${motivo}. ${e.resultado.frase}`;
+    }
+    const maxLocal = e.config.max !== undefined;
+    const faltam = [];
+    if (!e.janelaNoProjeto) faltam.push(`autoCompactWindow em ${ARQUIVOS_JANELA.projeto}`);
+    if (!maxNaOrigem && !maxLocal) faltam.push('contexto.max_tokens em harness.config.json');
+    const depoisDoMerge = !maxNaOrigem && maxLocal ? 'contexto.max_tokens gravado aqui só vale depois do merge em origin/HEAD' : null;
+    if (!e.gravaria.settings && !e.gravaria.max) return `GABARITO: janela de 1M: ${depoisDoMerge}`;
+    return `GABARITO: janela de 1M sem ${faltam.join(' e ')}${depoisDoMerge ? `; ${depoisDoMerge}` : ''}; rode gabarito-instalar --atualizar`;
+  } catch (err) {
+    return `GABARITO: janela de 1M não conferida (${String(err?.message ?? err).split('\n')[0]})`;
+  }
 }
 
 export function coletar(cwd, pluginRoot, opts = {}) {
@@ -375,6 +439,7 @@ export function coletar(cwd, pluginRoot, opts = {}) {
     ledger: ledger ? { caminho: ledger.caminho, linhaLerPrimeiro: ledger.linhaLerPrimeiro } : null,
     versoes: { instalada, plugin },
     superpowers: estadoSuperpowers(installed),
+    avisoJanela: linhaDaJanela(root, opts.modelo, process.env),
   };
 }
 
@@ -434,6 +499,8 @@ export function montarCartao(ctx) {
   const segPlugin = ctx.aviso ? textoAviso(ctx.aviso) : `plugin ${plugin ?? '?'}`;
   L.push(`Harness: instalado ${instalada ?? '?'} · ${segPlugin}${instalada && plugin && instalada !== plugin ? ' · rode instalar.sh --atualizar' : ''}`);
   L.push(`Plugins: superpowers ${ctx.superpowers}`);
+  if (typeof ctx.avisoJanela === 'string') L.push(ctx.avisoJanela);
+  if (typeof ctx.avisoRelogio === 'string') L.push(ctx.avisoRelogio); // GM-34 T6: a batida do relógio da entrega (só no hook, que sabe se a entrega foi publicada)
 
   // Sem `orquestracao` na config o cartão não fica mudo: diz que está em defaults (mesma frase de capacidade.mjs).
   if (ctx.orquestracaoAusente) L.push('Config: defaults (orquestracao ausente) — gabarito-instalar (trocar orquestracao)');
@@ -456,14 +523,15 @@ const ORIGENS_DE_RETOMADA = new Set(['startup', 'resume', 'clear']);
 export function interpretarEntrada(texto) {
   try {
     const j = JSON.parse(texto);
-    if (!j || typeof j !== 'object' || Array.isArray(j)) return { sessionId: null, origem: 'desconhecida', transcriptPath: null };
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { sessionId: null, origem: 'desconhecida', transcriptPath: null, modelo: null };
     return {
       sessionId: typeof j.session_id === 'string' ? j.session_id : null,
       origem: ORIGENS.has(j.source) ? j.source : 'desconhecida',
       transcriptPath: typeof j.transcript_path === 'string' ? j.transcript_path : null,
+      modelo: typeof j.model === 'string' ? j.model : null,
     };
   } catch {
-    return { sessionId: null, origem: 'desconhecida', transcriptPath: null };
+    return { sessionId: null, origem: 'desconhecida', transcriptPath: null, modelo: null };
   }
 }
 
@@ -475,7 +543,7 @@ export const cortar = (texto, max) => {
 
 const MARCA_OMITIDAS = (n) => `... ${n} linha(s) do cartão omitida(s)`;
 /** Bloqueio ou ação pendente: o corte só chega nestas depois de esgotar as informativas. */
-const PENDENTE = /^Refs:|VENCIDO|\(b\) não|inválido|indisponível|sem onboarding|gabarito-instalar|\brode\b|^Avisos:|LER PRIMEIRO|BLOQUEAD|^Envelhecidos: (?!—)/;
+const PENDENTE = /^Refs:|VENCIDO|\(b\) não|inválido|indisponível|sem onboarding|gabarito-instalar|\brode\b|^GABARITO: janela|^Avisos:|LER PRIMEIRO|BLOQUEAD|^Envelhecidos: (?!—)/;
 
 /**
  * Cabe o cartão em `max` caracteres perdendo LINHAS INTEIRAS, nunca um pedaço de linha. Ordem de sacrifício:
@@ -657,8 +725,15 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
   let ctx;
   let linhas;
   try {
-    ctx = coletar(cwd, pluginRoot, { agora, transcriptPath: entrada.transcriptPath });
+    ctx = coletar(cwd, pluginRoot, { agora, transcriptPath: entrada.transcriptPath, modelo: entrada.modelo });
     if (ctx.configInvalido) falhas.push('harness.config.json inválido — cartão mínimo');
+    // GM-34 T6 (REQ-REL-1): entrega publicada não tem relógio; sem a regra de "publicada" (dist ausente) não se afirma nada, e a linha não sai
+    if (ctx.semOnboarding !== true && typeof ctx.pbi === 'string') {
+      try {
+        const { entregaPublicada } = await import('../dist/guarda.js');
+        if (!entregaPublicada(ctx.root, ctx.pbi, entrada.sessionId)) ctx.avisoRelogio = linhaDoRelogio(ctx.root, ctx.pbi, ctx.agora);
+      } catch { /* sem a regra de publicada: sem a linha do relógio */ }
+    }
     linhas = montarCartao(ctx);
   } catch (e) {
     falhas.push(`cartão indisponível: ${String(e?.message ?? e).split('\n')[0]}`);

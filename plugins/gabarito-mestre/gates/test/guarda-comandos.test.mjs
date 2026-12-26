@@ -574,6 +574,51 @@ describe('recibo pelo papel (dist/guarda.js real)', () => {
       assert.notEqual(w(A, 'Bash', { command: ok }, papel).decisao, 'deny', 'a forma inteira passa');
     }
   });
+
+  // GM-34 T7 (REQ-SEG-1): a leitura que cita script coberto e redireciona para arquivo que o node roda (ou sem extensão) nega; texto, diff e log seguem
+  const PAPEIS_T7 = ['impl', 'rev', 'spike', 'ausente'];
+  const porGrupo = (pref) => casos.filter((c) => c.nome.startsWith(pref));
+
+  test('redir-sobrescreve-script-nega: cat, git show e ls com >, >> ou 2> para script coberto negam a impl, rev, spike e subagent sem tipo; com aspas, outra caixa, cd literal e pelo Monitor', () => {
+    const sel = grupo(['gm34-redir-sobrescreve-'], { ramos: ['deny'] });
+    assert.ok(sel.every((c) => c.esperado === 'deny'));
+    for (const p of PAPEIS_T7) {
+      for (const f of ['cat-redir', 'cat-append', 'cat-stderr', 'git-show', 'ls', 'aspas', 'aspas-simples', 'caixa', 'cd-literal', 'monitor']) assert.ok(sel.some((c) => c.nome === `gm34-redir-sobrescreve-${f}-${p}`), `${f}-${p}`);
+    }
+    assert.ok(sel.some((c) => c.tool === 'Monitor'));
+    for (const c of sel) assert.match(rodarCaso(c).motivo, /fora da lista do papel/, c.nome);
+  });
+
+  test('redir-copia-executavel-nega: cat, grep e git show do script para .mjs, .js, .cjs, .ts, .mts, .cts, nome sem extensão e nome oculto negam; também quando outro segmento do pipeline redireciona', () => {
+    const sel = grupo(['gm34-redir-copia-'], { ramos: ['deny'] });
+    assert.ok(sel.every((c) => c.esperado === 'deny'));
+    for (const p of PAPEIS_T7) {
+      for (const f of ['cat-mjs', 'cat-js', 'cat-cjs', 'cat-ts', 'cat-mts', 'cat-cts', 'cat-sem-extensao', 'cat-oculto', 'cat-caixa', 'cat-append', 'cat-stderr', 'cat-caminho-sem-extensao', 'grep', 'git-show', 'git-grep', 'outro-segmento', 'outro-segmento-sort', 'monitor']) assert.ok(sel.some((c) => c.nome === `gm34-redir-copia-${f}-${p}`), `${f}-${p}`);
+    }
+    for (const c of sel) assert.match(rodarCaso(c).motivo, /fora da lista do papel/, c.nome);
+  });
+
+  test('redir-leitura-legitima-passa: git diff para .patch, grep para .txt, .md, .json e .log, cat e git show para .txt, /dev/null, 2>&1 e o node --test de outro pipeline com saída em arquivo seguem passando', () => {
+    const sel = grupo(['gm34-redir-legitima-'], { ramos: ['passa'] });
+    assert.ok(sel.every((c) => c.esperado === 'passa'));
+    for (const p of PAPEIS_T7) {
+      for (const f of ['git-diff-patch', 'grep-txt', 'grep-md', 'grep-json', 'grep-log', 'cat-txt', 'git-show-txt', 'dev-null', 'stderr-stdout', 'stderr-dev-null', 'outro-pipeline', 'outro-pipeline-e']) assert.ok(sel.some((c) => c.nome === `gm34-redir-legitima-${f}-${p}`), `${f}-${p}`);
+    }
+  });
+
+  test('redir-orquestrador-nao-muda: os mesmos comandos, sem agent_id, seguem passando (a guarda de papel só age com agent_id)', () => {
+    const sel = grupo(['gm34-redir-orq-'], { ramos: ['passa'] });
+    assert.ok(sel.length >= 11, `${sel.length} casos`);
+    assert.ok(sel.every((c) => c.papel === 'orq' && c.esperado === 'passa'));
+    assert.ok(sel.some((c) => c.tool === 'Monitor'));
+  });
+
+  test('redir-corpus-gm34: todo caso novo usa o prefixo gm34-redir-, roda pelo hook real, e o grupo tem deny e passa', () => {
+    const sel = porGrupo('gm34-redir-');
+    for (const v of ['deny', 'passa']) assert.ok(sel.some((c) => c.esperado === v), v);
+    for (const c of sel) assert.ok(Object.hasOwn(PAPEIS, c.papel), c.nome);
+    grupo(['gm34-redir-'], { ramos: ['deny', 'passa'] });
+  });
 });
 
 void sub;
