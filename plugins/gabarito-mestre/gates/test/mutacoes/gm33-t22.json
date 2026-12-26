@@ -226,8 +226,8 @@
   {
     "nome": "T22p_hook_grava_prompt_do_mod",
     "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-    "de": "].some((p) => prompt.startsWith(p))",
-    "para": "].some((p) => false)",
+    "de": "PREFIXOS_DO_MOD.some((p) => prompt.startsWith(p))",
+    "para": "PREFIXOS_DO_MOD.some((p) => false)",
     "teste": "node --experimental-strip-types --test --test-name-pattern prompt-dono- ../hooks/test/prompt-dono.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
