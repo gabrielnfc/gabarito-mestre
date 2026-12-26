@@ -1440,9 +1440,9 @@ describe('sessão de vaga no cartão (GM-31 T5, REQ-SES-1)', () => {
     const antes = arvore(dir);
     const casos = [
       ['sem session_id', {}, { source: 'startup' }],
-      ['sem GABARITO_PID_RAIZ', { GABARITO_PID_RAIZ: '' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
-      ['GABARITO_PID_RAIZ torto', { GABARITO_PID_RAIZ: 'abc' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
-      ['pid que não existe', { GABARITO_PID_RAIZ: '2147483000' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
+      ['sem GABARITO_PID_RAIZ', { GABARITO_PID_RAIZ: '' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }, true],
+      ['GABARITO_PID_RAIZ torto', { GABARITO_PID_RAIZ: 'abc' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }, true],
+      ['pid que não existe', { GABARITO_PID_RAIZ: '2147483000' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }, true],
       ['pasta de estado relativa', { GABARITO_ESTADO_DIR: 'rel/estado' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
       ['sem pasta de estado nem HOME', { GABARITO_ESTADO_DIR: '', HOME: '' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
       ['token que não é o vigente', { GABARITO_VAGA_TOKEN: novoToken() }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
@@ -1450,10 +1450,11 @@ describe('sessão de vaga no cartão (GM-31 T5, REQ-SES-1)', () => {
       ['sem apelido', { GABARITO_VAGA: '' }, { session_id: 'aaaa1111-bbbb', source: 'startup' }],
       ['resume sem posse', {}, { session_id: 'aaaa1111-bbbb', source: 'resume' }],
     ];
-    for (const [rotulo, extra, entrada] of casos) {
+    for (const [rotulo, extra, entrada, semProcesso] of casos) {
       const r = hook(dir, entrada, { ...base, ...extra });
       assert.equal(r.code, 0, `${rotulo}: ${r.stderr}`);
-      assert.match(r.ctx.split('\n')[0], /^sessão recusada: a vaga \S+ já tem dona; encerre$/, rotulo);
+      // GM-35 T4: sem o processo da sessão a vaga não foi tomada por ninguém, e a 1ª linha não fala em dona; os outros motivos ficam com a frase de sempre
+      assert.match(r.ctx.split('\n')[0], semProcesso === true ? /^sessão recusada: não deu para ler o processo desta sessão; a vaga \S+ não foi tomada; encerre$/ : /^sessão recusada: a vaga \S+ já tem dona; encerre$/, rotulo);
       assert.doesNotMatch(r.ctx, /PBI:|Branch:/, rotulo);
       assert.deepEqual(arvore(dir), antes, `${rotulo}: nada gravado`);
     }
