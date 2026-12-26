@@ -648,9 +648,8 @@ describe('releitura de dentro do gravar (T33 r1)', () => {
     const real = join(a.psdir, 'ps-filtrado');
     renameSync(join(a.psdir, 'ps'), real);
     const arma = join(a.base, 'ps-armado');
-    const tentou = join(a.base, 'ps-tentou');
     const feito = join(a.base, 'ps-feito');
-    // GM-35 T2: a linha do evento nasce ANTES, por append numa pasta à parte; o ps falso só a copia com cat para events.SC.jsonl (por temporário e rename: o leitor nunca vê meia linha).
+    // GM-35 T2: a linha do evento nasce ANTES, por append numa pasta à parte; o ps falso só a copia com cat para events.SC.jsonl (por temporário e rename), 1 vez: com events.SC.jsonl já no diário, não grava.
     // Subir um node dentro do ps passava dos 1,5 s que o produto dá ao ps (src/vaga.ts) sob carga. A sessão SC não tem evento antes da injeção: seq 1 e hash nulo servem.
     const pronta = join(a.base, 'injecao-pronta');
     const gerada = diario.append(pronta, 'SC', { ts: new Date().toISOString(), autor: 't@t', sessao: 'SC', agente: 'orquestrador', tipo, dados });
@@ -659,7 +658,7 @@ describe('releitura de dentro do gravar (T33 r1)', () => {
     const tmp = join(a.amb.entregas, '.injecao-SC.tmp');
     writeFileSync(join(a.psdir, 'ps'), `#!/bin/sh
 "${real}" "$@"; rc=$?
-if [ -e "${arma}" ] && [ ! -e "${tentou}" ]; then : > "${tentou}"; if [ ! -e "${alvo}" ] && cat "${join(pronta, 'events.SC.jsonl')}" > "${tmp}" && mv "${tmp}" "${alvo}"; then : > "${feito}"; fi; fi
+if [ -e "${arma}" ] && [ ! -e "${alvo}" ] && cat "${join(pronta, 'events.SC.jsonl')}" > "${tmp}" && mv "${tmp}" "${alvo}"; then : > "${feito}"; fi
 exit $rc
 `, { mode: 0o755 });
     return { armar: () => writeFileSync(arma, ''), injetou: () => existsSync(feito) };
@@ -697,8 +696,12 @@ exit $rc
     assert.equal(sc.length, 1);
     assert.deepEqual([sc[0].seq, sc[0].hash_anterior, sc[0].tipo, sc[0].agente, sc[0].dados.dono], [1, null, 'task.assumida', 'orquestrador', dono]);
     assert.deepEqual(diario.lerEstrito(a.amb.entregas).ok, true, 'o diário relido é válido');
+    // 1 vez: com o arquivo de SC já no diário, o ps falso não grava por cima (nem o conteúdo de outra marca)
+    const marca = readFileSync(arquivo, 'utf8').replace('"seq":1', '"seq":1,"marca":"x"');
+    assert.notEqual(marca, readFileSync(arquivo, 'utf8'), 'a marca mudou o arquivo');
+    writeFileSync(arquivo, marca);
     aoPs();
-    assert.equal(diario.ler(a.amb.entregas).filter((e) => e.sessao === 'SC').length, 1, 'a injeção corre 1 vez');
+    assert.equal(readFileSync(arquivo, 'utf8'), marca, 'a injeção não regrava o diário de SC');
   });
 
   const CASOS = [
