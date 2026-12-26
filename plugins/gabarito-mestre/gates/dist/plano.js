@@ -11,7 +11,8 @@ import { REQ_RE } from './formas.js';
 import { colunas } from './painel-largura.js';
                                                                           
 
-                                                                                      
+/** `avisos` só existe com `{ leitura: true }` (GM-35 T16): o que a leitura do painel tolerou. Sem a opção a forma é a de antes. */
+                                                                                                         
 
 const recusa = (erro        )                 => ({ ok: false, erro });
 const ehObjeto = (v         )                               => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -93,7 +94,8 @@ function validarPolitica(p         )                                            
   return { ok: true, politica: nova };
 }
 
-function validar(bruto         )                 {
+function validar(bruto         , leitura         )                 {
+  const avisos           = [];
   if (!ehObjeto(bruto)) return recusa('plano não é um objeto');
   const entrega = bruto.entrega;
   const lista = bruto.tasks;
@@ -139,7 +141,12 @@ function validar(bruto         )                 {
       if (typeof t.titulo !== 'string' || t.titulo.trim() === '') return recusa(`task ${t.id}: \`titulo\` deve ser texto não vazio`);
       if (CONTROLE_RE.test(t.titulo)) return recusa(`task ${t.id}: \`titulo\` com caractere de controle`);
       const cols = colunas(t.titulo); // a mesma medida do render (`painel-largura.ts`)
-      if (cols > TITULO_MAX_COLUNAS) return recusa(`task ${t.id}: \`titulo\` com ${cols} colunas, máximo ${TITULO_MAX_COLUNAS}`);
+      if (cols > TITULO_MAX_COLUNAS) {
+        const msg = `task ${t.id}: \`titulo\` com ${cols} colunas, máximo ${TITULO_MAX_COLUNAS}`;
+        // GM-35 T16 (#164): a LEITURA do painel tolera SÓ isto e avisa; quem grava ou executa o plano segue recusando
+        if (!leitura) return recusa(msg);
+        avisos.push(msg);
+      }
     }
     // GM-31 T8 (REQ-SOM-1): `descricao` (1 a 2.000 caracteres) e `aceite` (1 a 20 textos de até 300), opcionais; a pergunta refeita à Sombra os leva
     if (t.descricao !== undefined) {
@@ -245,6 +252,7 @@ function validar(bruto         )                 {
   return {
     ok: true,
     plano: { entrega, ...(spec !== undefined ? { spec } : {}), ...(politica_entrega !== undefined ? { politica_entrega } : {}), tasks: [...tasks.values()] },
+    ...(leitura ? { avisos } : {}),
   };
 }
 
@@ -270,9 +278,13 @@ export function temDependencia(plano       , a        , b        )          {
   return alcanca(b, a) || alcanca(a, b);
 }
 
-export function validarPlano(bruto         )                 {
+/**
+ * `opcoes.leitura` (só o booleano `true` liga; GM-35 T16, #164) é da visão de projeto do painel: tolera SÓ `titulo` acima de 40 colunas e devolve o
+ * que tolerou em `avisos`. Qualquer outro defeito segue recusado. `loop.mjs`, `plano-executavel` e quem grava chamam sem opções: a forma de antes.
+ */
+export function validarPlano(bruto         , opcoes                        )                 {
   try {
-    return validar(bruto);
+    return validar(bruto, opcoes?.leitura === true);
   } catch (e) {
     return recusa(`plano ilegível: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
   }
