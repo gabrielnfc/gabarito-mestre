@@ -3,7 +3,7 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
-## [2.8.3] — 2026-12-25
+## [2.8.3] — 2026-12-26
 
 Trabalho sem beco (GM-34): a limpeza em 50 % da janela de 1M, a retomada que volta com progresso, as saídas do teto ditas pelo CLI, a guarda que nega a leitura redirecionada para um script e o relógio sem modelo (REQ-REL-1). O que o relógio deixa para a GM-28 está em "Adiado".
 
