@@ -157,6 +157,37 @@ test('assume-ja-pedida (progresso): com progresso desde o pedido o contador reco
   assert.doesNotMatch(s.texto, PEDE, 'e a ação pedida antes do progresso não vale como já pedida');
 });
 
+test('assume-ja-pedida (o contador): só vale a mesma contagem de progresso E a chave da mesma ação; cada uma que difere deixa o Stop calar', () => {
+  const amb = cena();
+  stopDe(amb); // grava o contador do Stop (block): a ação e a contagem de agora
+  const arq = join(amb.dir, '.harness', 'stop-contador.json');
+  const real = JSON.parse(readFileSync(arq, 'utf8'));
+  assert.equal(typeof real.acao, 'string');
+  const com = (troca) => {
+    writeFileSync(arq, JSON.stringify({ ...real, ...troca }));
+    rmSync(avisosDoStop(amb), { force: true }); // o aviso é 1 vez por sessão: cada sonda parte de uma sessão que ainda não o ouviu
+    return stopDe(amb);
+  };
+  assert.match(com({}).texto, PEDE, 'controle: o contador real, igual, já pedida');
+  assert.doesNotMatch(com({ linhas: real.linhas + 1, stops: 1 }).texto, PEDE, 'outra contagem de progresso: ainda não pedida');
+  assert.doesNotMatch(com({ acao: `${real.acao}x`, stops: 1 }).texto, PEDE, 'outra ação: ainda não pedida');
+  assert.doesNotMatch(com({ acao: undefined, stops: 1 }).texto, PEDE, 'contador sem ação: ainda não pedida');
+  // contador que não se leu inteiro (corrompido ou ilegível) não é "nunca pedida": não se sabe, e o Stop pede o /loop como antes; ausente é "nunca pedida" (o 1º Stop de cada cena acima calou)
+  const semAviso = () => rmSync(avisosDoStop(amb), { force: true });
+  for (const [nome, texto] of [['não é JSON', '{nao-json'], ['formato torto', JSON.stringify({ entrega: 'GM-10', linhas: 'x', stops: 1 })]]) {
+    writeFileSync(arq, texto);
+    semAviso();
+    assert.match(stopDe(amb).texto, PEDE, `contador corrompido (${nome})`);
+  }
+  rmSync(arq, { force: true });
+  mkdirSync(arq); // ler uma pasta como arquivo: EISDIR, "ilegível"
+  semAviso();
+  assert.match(stopDe(amb).texto, PEDE, 'contador ilegível');
+  rmSync(arq, { recursive: true });
+  semAviso();
+  assert.doesNotMatch(stopDe(amb).texto, PEDE, 'contador ausente: nunca pedida');
+});
+
 test('assume-mesma-resposta: pelos scripts reais do Stop e do painel sobre o mesmo disco, nas cenas acima, os dois pedem ou os dois calam', () => {
   const cenas = [
     ['despachar', () => cena(), false],

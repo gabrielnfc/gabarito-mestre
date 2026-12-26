@@ -2185,6 +2185,8 @@ test('aviso-so-pelo-titulo-base-da-config (#97, T31m): com entrega.base next na 
 type EntradaAssume = Parameters<typeof relogioVaiAssumir>[0];
 /** Tudo vale: a ação é despachar, o diário não tem task nem parada, a fila foi lida e está sem item do orquestrador, a leitura própria é fresca, sem pouso, abaixo do teto, ainda não pedida. */
 const ASSUME_OK = (): Record<string, unknown> => ({ acao: { tipo: 'despachar', itens: [] }, eventos: D([e(0, 'ci.resultado', { verde: true })]), fila: [], medicao: med(20), pousoPendente: false, noTeto: false, jaPedida: false });
+/** Objeto que responde a `every` e `some` sem ser lista: só a checagem de lista o recusa. */
+const FALSA_LISTA = { every: () => true, some: () => false };
 const assume = (troca: Record<string, unknown>): boolean => relogioVaiAssumir({ ...ASSUME_OK(), ...troca } as EntradaAssume);
 
 test('assume-regra-vale: com todas as condições a regra vale; o diário sem task e sem parada, com outros eventos, não a tira', () => {
@@ -2204,7 +2206,7 @@ test('assume-sem-task-iniciada: task.iniciada ou task.assumida no diário tira a
   assert.equal(assume({ eventos: D([ini(0, 'T1')]) }), false, 'task.iniciada');
   assert.equal(assume({ eventos: D([e(0, 'ci.resultado', { verde: true }), ini(1, 'T9', 'revisor', {}), e(2, 'ci.resultado', { verde: true })]) }), false, 'task.iniciada de qualquer papel, no meio do diário');
   assert.equal(assume({ eventos: D([e(0, 'task.assumida' as TipoEvento, { task: 'T1' }, 's2')]) }), false, 'task.assumida de outra sessão');
-  for (const eventos of [null, undefined, 'x', 7, {}, [null], [3], ['task.iniciada']]) assert.equal(assume({ eventos }), false, JSON.stringify(eventos));
+  for (const eventos of [null, undefined, 'x', 7, {}, [null], [3], ['task.iniciada'], FALSA_LISTA]) assert.equal(assume({ eventos }), false, JSON.stringify(eventos));
 });
 
 test('assume-sem-loop-parar: um loop.parar no diário tira a regra, de qualquer motivo e sessão', () => {
@@ -2222,7 +2224,7 @@ test('assume-fila: item do orquestrador ou da Sombra tira a regra, também o que
   assert.equal(assume({ fila: [item({ tipo: 'mensagem' })] }), true, 'mensagem não é item que espera (a regra do comFila)');
   assert.equal(assume({ fila: [item({ responsavel: 'dono' })] }), true, 'a dúvida só do dono não tira: a resposta dele acorda a sessão');
   assert.equal(assume({ fila: [] }), true);
-  for (const fila of [undefined, null, 'x', 7, {}, [null], [3], ['orquestrador']]) assert.equal(assume({ fila }), false, `fila não lida: ${JSON.stringify(fila)}`);
+  for (const fila of [undefined, null, 'x', 7, {}, [null], [3], ['orquestrador'], FALSA_LISTA]) assert.equal(assume({ fila }), false, `fila não lida: ${JSON.stringify(fila)}`);
 });
 
 test('assume-leitura-propria: sem leitura própria fresca do mod a regra não vale; 120 s ainda é fresca', () => {

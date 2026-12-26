@@ -1,0 +1,314 @@
+[
+  {
+    "nome": "T8a_ignora_a_leitura_do_mod",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "if (leituraPropria(e.medicao) === null) return false;",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8b_vale_com_task_iniciada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "ev.tipo === 'task.iniciada' || ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8c_vale_com_resolver_ou_item_na_fila",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "if (e.fila.some((i) => i.tipo !== 'mensagem' && (i.responsavel === 'orquestrador' || i.responsavel === 'sombra'))) return false;",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8d_vale_com_loop_parar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": " || ev.tipo === 'loop.parar'",
+    "para": "",
+    "teste": "node --experimental-strip-types --test test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e_o_painel_nao_usa_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "(acaoLoop !== null && ['despachar', 'integrar', 'pousar'].includes(acaoLoop.tipo))) && !relogioAssume;",
+    "para": "(acaoLoop !== null && ['despachar', 'integrar', 'pousar'].includes(acaoLoop.tipo)));",
+    "teste": "node --experimental-strip-types --test test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f_o_silencio_consome_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "p.relogioVaiAssumir?.() !== true\n    && !jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')) {",
+    "para": "!jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')\n    && p.relogioVaiAssumir?.() !== true) {",
+    "teste": "node --experimental-strip-types --test test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8g_so_despachar_cai_para_qualquer_acao",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if (e?.acao?.tipo !== 'despachar') return false;",
+    "para": "if (false) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8h_diario_que_nao_e_lista_de_objetos_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if (!Array.isArray(e.eventos) || !e.eventos.every(ehObj)) return false;",
+    "para": "if (!Array.isArray(e.eventos)) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8h2_diario_nao_lista_com_every_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if (!Array.isArray(e.eventos) || ",
+    "para": "if (",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8i_task_iniciada_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "ev.tipo === 'task.iniciada' || ev.tipo === 'task.assumida' ||",
+    "para": "ev.tipo === 'task.assumida' ||",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8j_task_assumida_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "ev.tipo === 'task.assumida' || ev.tipo === 'loop.parar'",
+    "para": "ev.tipo === 'loop.parar'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8k_loop_parar_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "ev.tipo === 'task.assumida' || ev.tipo === 'loop.parar'",
+    "para": "ev.tipo === 'task.assumida'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8l_fila_nao_lida_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if (!Array.isArray(e.fila) || !e.fila.every(ehObj)) return false;",
+    "para": "if (!Array.isArray(e.fila)) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8l2_fila_nao_lista_com_every_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if (!Array.isArray(e.fila) || ",
+    "para": "if (",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8m_mensagem_conta_como_item_que_espera",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "e.fila.some((i) => i.tipo !== 'mensagem' && (",
+    "para": "e.fila.some((i) => (",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8n_item_do_orquestrador_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "(i.responsavel === 'orquestrador' || i.responsavel === 'sombra')",
+    "para": "(i.responsavel === 'sombra')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o_item_da_sombra_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "(i.responsavel === 'orquestrador' || i.responsavel === 'sombra')",
+    "para": "(i.responsavel === 'orquestrador')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8p_item_do_dono_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "(i.responsavel === 'orquestrador' || i.responsavel === 'sombra')",
+    "para": "(i.responsavel !== undefined)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q_sem_leitura_propria_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "if (leituraPropria(e.medicao) === null) return false;",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8r_pouso_pendente_ausente_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
+    "para": "return e.pousoPendente !== true && e.noTeto === false && e.jaPedida === false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8s_pouso_pendente_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
+    "para": "return e.noTeto === false && e.jaPedida === false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8t_teto_ausente_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
+    "para": "return e.pousoPendente === false && e.noTeto !== true && e.jaPedida === false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8u_teto_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
+    "para": "return e.pousoPendente === false && e.jaPedida === false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8v_ja_pedida_ausente_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
+    "para": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida !== true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8w_ja_pedida_nao_tira_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;",
+    "para": "return e.pousoPendente === false && e.noTeto === false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8x_o_painel_nao_olha_o_teto",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "noTeto: alto, jaPedida: entrada.acaoJaPedida",
+    "para": "noTeto: false, jaPedida: entrada.acaoJaPedida",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8z_o_painel_nao_passa_o_contador",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "jaPedida: entrada.acaoJaPedida }",
+    "para": "jaPedida: false }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8za_o_painel_nao_passa_a_fila",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "fila: entrada.fila, medicao: med,",
+    "para": "fila: [], medicao: med,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zb_o_painel_nao_passa_o_diario",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "acao: acaoLoop, eventos, fila: entrada.fila",
+    "para": "acao: acaoLoop, eventos: [], fila: entrada.fila",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zc_o_painel_nao_passa_a_medicao",
+    "arquivo": "plugins/gabarito-mestre/gates/src/painel.ts",
+    "de": "fila: entrada.fila, medicao: med,",
+    "para": "fila: entrada.fila, medicao: undefined,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern assume- test/painel.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zd_stop_sem_contador_pede_sempre",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": ": contadorDoPedido !== null && contadorDoPedido.linhas",
+    "para": ": contadorDoPedido.linhas",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar|assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8ze_stop_ja_pedida_ignora_a_contagem",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "contadorDoPedido.linhas === dl.mod.linhasDeProgresso(eventos) && contadorDoPedido.acao",
+    "para": "contadorDoPedido.acao",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zf_stop_ja_pedida_ignora_a_acao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": " && contadorDoPedido.acao === dst.mod.chaveDaAcao(acaoAgora);",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zg_stop_nunca_ja_pedida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "pousoPendente: pousoPendenteDoProxima, noTeto, jaPedida })",
+    "para": "pousoPendente: pousoPendenteDoProxima, noTeto, jaPedida: false })",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zh_stop_sem_leitura_do_mod",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "fila: fila.itens, medicao, pousoPendente",
+    "para": "fila: fila.itens, medicao: undefined, pousoPendente",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zi_stop_sem_o_diario",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "relogioVaiAssumir({ acao: acaoAgora, eventos, fila",
+    "para": "relogioVaiAssumir({ acao: acaoAgora, eventos: [], fila",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-depois-do-iniciar|assume-parado' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zj_stop_sem_a_fila",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "fila: fila.itens, medicao",
+    "para": "fila: undefined, medicao",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zl_stop_contador_ilegivel_vale_como_nunca_pedida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "const jaPedida = contadorIlegivel !== null ? undefined\n        : contadorDoPedido !== null",
+    "para": "const jaPedida = contadorDoPedido !== null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-ja-pedida' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8zk_stop_nao_usa_a_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "de": "&& p.relogioVaiAssumir?.() !== true\n",
+    "para": "\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern 'assume-despachar' test/relogio-assume.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

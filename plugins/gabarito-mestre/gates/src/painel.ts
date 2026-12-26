@@ -1270,17 +1270,19 @@ export function sinaisDaDonaDoPainel(entrada: { donos?: Record<string, SituacaoD
  *   5. `medicao` tem a leitura PRÓPRIA e fresca do mod (`leituraPropria`): sem ela não se sabe que o relógio existe nesta sessão;
  *   6. `pousoPendente` e `noTeto` são `false` (os dois sabidos): com pouso ou no teto o pedido é o de sempre;
  *   7. `jaPedida` é `false`: o Stop ainda não pediu essa ação sem progresso (o contador dele); já pedida e sem o relógio ter acordado ninguém, os dois pedem o `/loop`.
+ * Limite: entre o `iniciar` e a 1ª volta do relógio que fala (até 60 s) a regra já não vale e o Stop ainda pode pedir o `/loop`. A leitura própria do mod nasce no fim do turno e a cada `proxima`:
+ * no 1º Stop de uma sessão que não rodou `proxima` ela falta, e os dois pedem como antes.
  */
 export function relogioVaiAssumir(e: {
   acao?: unknown; eventos?: unknown; fila?: unknown; medicao?: Medicao | undefined; pousoPendente?: unknown; noTeto?: unknown; jaPedida?: unknown;
 }): boolean {
   try {
-    if (!ehObj(e) || !ehObj(e.acao) || e.acao.tipo !== 'despachar') return false;
+    if (e?.acao?.tipo !== 'despachar') return false; // `e` ou `acao` que não é objeto: `tipo` não é `despachar` (null e Proxy hostil lançam: o catch devolve `false`)
     if (!Array.isArray(e.eventos) || !e.eventos.every(ehObj)) return false;
     if (e.eventos.some((ev) => ev.tipo === 'task.iniciada' || ev.tipo === 'task.assumida' || ev.tipo === 'loop.parar')) return false;
     if (!Array.isArray(e.fila) || !e.fila.every(ehObj)) return false;
     if (e.fila.some((i) => i.tipo !== 'mensagem' && (i.responsavel === 'orquestrador' || i.responsavel === 'sombra'))) return false;
-    if (!ehObj(e.medicao) || leituraPropria(e.medicao as unknown as Medicao) === null) return false;
+    if (leituraPropria(e.medicao) === null) return false; // `medicao` torta lança em `leituraPropria`: o catch devolve `false`
     return e.pousoPendente === false && e.noTeto === false && e.jaPedida === false;
   } catch { return false; }
 }
@@ -1485,7 +1487,7 @@ function projetarNovo(plano: Plano | null, eventos: Evento[] | null, entrada: En
     ? { percent: propria.percent, x: xDe(propria, med as Medicao) } : null;
   // GM-35 T8 (REQ-REL-1): a MESMA regra do Stop (`relogioVaiAssumir`): com o mod, nenhuma task iniciada e a 1ª por despachar, o relógio acorda a sessão depois do `iniciar` e o painel não pede o /loop.
   // O painel dá a fila, o diário, a medição e o pouso que já tem; fila ou diário não lidos e o contador do Stop (`acaoJaPedida`) não passado ⇒ pede, como antes.
-  const relogioAssume = relogioVaiAssumir({ acao: acaoLoop, eventos, fila: entrada.fila, medicao: med, pousoPendente: clear.pendente || entrada.pousoPendente === true, noTeto: alto, jaPedida: entrada.acaoJaPedida });
+  const relogioAssume = relogioVaiAssumir({ acao: acaoLoop, eventos, fila: entrada.fila, medicao: med, pousoPendente: clear.pendente, noTeto: alto, jaPedida: entrada.acaoJaPedida });
   const ligarLoop = comLoop && loopDesligado(loopDinamico) && (clear.pendente || alto || (acaoLoop !== null && ['despachar', 'integrar', 'pousar'].includes(acaoLoop.tipo))) && !relogioAssume;
   const extrasLoop = { loop: loopDinamico, contexto: contextoAlto, ligarLoop };
   // o pedido de /clear é da sessão, não da entrega: entra nos dois ramos (r1 MAJOR-2)
