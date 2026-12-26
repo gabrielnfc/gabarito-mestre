@@ -23,6 +23,18 @@ function permitido(c               , config                     )          {
 const ROTULO_ACAO                         = { leitura: 'leitura', escrita: 'escrita', execucao: 'execução' };
 const ROTULO                         = { prod: 'PRODUÇÃO', homolog: 'HOMOLOG', desconhecido: 'ALVO NÃO VERIFICADO', teste: 'TESTE' };
 
+/**
+ * GM-35 T15 (REQ-GRD-5, #154): o alvo é uma lista de mutações da entrega: `mutacoes*.json` (sem caixa) em qualquer nível abaixo de `.harness/entregas/`. Só o motivo do `deny` ao subagent usa isto,
+ * para dizer o caminho que existe (`loop.mjs mutacoes`); a decisão nunca depende dele. Outro arquivo de `.harness`, o mesmo nome fora de `entregas` e `mutacoes` sem `.json` não contam.
+ */
+const NOME_DE_LISTA_RE = /^mutacoes.*\.json$/;
+export function ehListaDeMutacoes(alvo        )          {
+  const partes = alvo.toLowerCase().split('/').filter((p) => p !== '');
+  const i = partes.findIndex((p, k) => p === '.harness' && partes[k + 1] === 'entregas');
+  return i >= 0 && NOME_DE_LISTA_RE.test(partes.at(-1) ?? '');
+}
+const DICA_MUTACOES = '. A lista entra por `loop.mjs mutacoes <task> --de <arquivo>`, da sua worktree';
+
 function mensagemMostrar(c               )         {
   const verbo = c.acao === 'leitura' ? 'leu' : c.acao === 'escrita' ? 'escreveu em' : 'executou em';
   return `${verbo} ${ROTULO[c.ambiente]} · ${c.alvo} · permitido`;
@@ -50,7 +62,7 @@ function decidirConteudo(entrada             , config                     , cont
           permissionDecision: 'deny',
           evento: { tipo: 'guarda.deny', dados },
           systemMessage: null,
-          motivo: `${rotulo} em ${alvoMsg}: só o orquestrador pode pedir; subagent não opera aqui`,
+          motivo: `${rotulo} em ${alvoMsg}: só o orquestrador pode pedir; subagent não opera aqui${c.anel === 'integridade' && ehListaDeMutacoes(c.alvo) ? DICA_MUTACOES : ''}`,
         }
       : {
           classificacao: c,
