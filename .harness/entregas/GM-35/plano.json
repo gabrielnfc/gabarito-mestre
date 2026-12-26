@@ -1,0 +1,449 @@
+{
+  "entrega": "GM-35",
+  "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+  "tasks": [
+    {
+      "id": "T1",
+      "titulo": "Claude falso sem corrida",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/test/fixtures/gm31/claude",
+        "plugins/gabarito-mestre/gates/test/vaga.test.mjs",
+        "plugins/gabarito-mestre/gates/test/claude-falso.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t1.json",
+        "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs"
+      ],
+      "reqs": [
+        "REQ-GAT-5"
+      ],
+      "descricao": "Causa 1 do spike do gate. O falso abre a sessão (linha 81) e só depois grava sessoes.json (linha 87); a sessão lê o arquivo 1 vez (linha 28) e, se chega antes, nunca toma a posse. A sessão passa a esperar a entrada dela aparecer (consulta curta, dentro do teto de vida que já existe) e gravarSessoes grava por temporário e rename. FAKE_ATRASO_GRAVAR_MS atrasa a gravação, só para a prova. Em vaga.test.mjs: o teto do runner (linha 162) vai de 60 para 90 s, acima do prazo de 60 s do produto, e o relógio de abrir-failed (linha 773) sai: com esperaPosse de 20 s, o erro abertura_falhou já prova que não esperou o prazo (o prazo vencido dá outro erro). Nada do produto muda. Leia vaga.test.mjs por trecho (155 KB), nunca inteiro.",
+      "aceite": [
+        "falso-espera-a-entrada: com 300 ms entre abrir a sessão e gravar a entrada, a posse é tomada. O mesmo teste cai com o falso de antes; a queda vai no relatório.",
+        "falso-grava-por-troca: cada gravação de sessoes.json troca o arquivo inteiro (inode novo) e não deixa temporário.",
+        "falso-sem-entrada-nao-trava: sessão cuja entrada nunca aparece sai no teto de vida, sem posse e sem linha em hook.jsonl.",
+        "abrir-failed-conta-e-nao-prende: esperaPosse 20000 e erro abertura_falhou, sem asserção de relógio; as outras asserções não mudam.",
+        "fechar-espera-a-morte e nome-de-pessoa-da-config-pelo-cli passam com FAKE_ATRASO_GRAVAR_MS=300 no ambiente (rodada à mão, no relatório).",
+        "Mutações: T1a a sessão lê a entrada 1 vez só; T1b gravarSessoes volta a escrever direto. As duas em claude-falso.test.mjs.",
+        "loop-vaga-so-alvo: scripts/loop-vaga.mjs entra só como alvo da mutação que faz a abertura esperar o prazo com a falha já conhecida; o diff da T1 não o muda."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/claude-falso.test.mjs test/vaga.test.mjs test/loop-vaga-cli.test.mjs test/saida-cli.test.mjs test/comando-dono.test.mjs test/costura-camadas.test.mjs test/sombra-fila.test.mjs test/loop-cli-5.test.mjs test/fumaca-gm27.test.mjs test/fumaca-gm31.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t1.json"
+    },
+    {
+      "id": "T2",
+      "titulo": "Prazo curto e injeção no ps",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/test/painel-medir.test.mjs",
+        "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t2.json"
+      ],
+      "reqs": [
+        "REQ-GAT-5"
+      ],
+      "descricao": "Causas 2 e 3. (1) painel-medir: rodarCom aplica o prazo de 300 ms também ao git do medir; passa a aplicá-lo só ao gh, e o git fica com 5 s. Vale para as linhas 246, 267 e 1019. (2) loop-dono: injetarNoPs (linha 647) sobe um node dentro do ps falso, e o produto mata o ps em 1,5 s. A linha do evento passa a ser gerada antes, por append numa pasta à parte, e o ps falso só a copia com cat para events.SC.jsonl: a sessão SC não tem evento antes da injeção, então seq 1 e hash nulo servem. Conferir isso no passo 1. São 3 usos e 6 testes (690, 709, 726). O limite de 1,5 s do produto não muda.",
+      "aceite": [
+        "gh-ausente-x-timeout-git-lento: com um git que demora 0,4 s a mais, o medir com prazo de 300 ms grava branch e só o gh falha. O mesmo caso cai com o rodarCom de antes.",
+        "Os 7 modos de gh-ausente-x-timeout, os 3 motivos distintos e gh-falha-nada-gravado passam sem mudar asserção.",
+        "injecao-sem-node: o ps falso armado grava o evento com um PATH sem node, e o diário relido tem a linha de SC válida.",
+        "Os 6 testes releitura-na-trava-* passam sem mudar asserção sobre o produto.",
+        "No relatório: a queda de releitura-na-trava-parar com 2 s de atraso antes da injeção antiga.",
+        "Mutações: T2a o prazo curto volta a valer para o git (gh-ausente-x-timeout-git-lento); T2b a cópia da linha espera 2 s (releitura-na-trava-parar); T2c a injeção não grava (injecao-sem-node)."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-medir.test.mjs test/loop-dono.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t2.json"
+    },
+    {
+      "id": "T3",
+      "titulo": "Medidas sem relógio de parede",
+      "deps": [
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/bench-guarda.mjs",
+        "plugins/gabarito-mestre/gates/test/bench-guarda.test.mjs",
+        "plugins/gabarito-mestre/gates/test/capacidade.test.mjs",
+        "plugins/gabarito-mestre/gates/test/diario.test.ts",
+        "plugins/gabarito-mestre/gates/test/robustez-guarda.test.ts",
+        "plugins/gabarito-mestre/gates/test/guarda-adaptador-diario.test.mjs",
+        "plugins/gabarito-mestre/gates/test/_tempo-helpers.mjs",
+        "plugins/gabarito-mestre/gates/test/tempo-helpers.test.mjs",
+        "plugins/gabarito-mestre/gates/src/diario.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t3.json",
+        "plugins/gabarito-mestre/gates/dist/diario.js",
+        "plugins/gabarito-mestre/gates/dist/guarda.js"
+      ],
+      "reqs": [
+        "REQ-GAT-5"
+      ],
+      "descricao": "Causas 4 e 5 e os tetos de parede de até 1,5 s. (1) capacidade.test.mjs:546: a suíte falsa acaba por um sinal em arquivo que lerLoad cria na 3ª leitura, com teto de segurança, e não por 700 ms. (2) bench-guarda: --limite-excesso aceita número negativo, e o teste do CLI usa -1000000, que sempre estoura; o ci.yml usa 240 e não muda. (3) diario.test.ts, sem relógio: em 398 e 408 exigir o erro 'não é arquivo regular' (só ok false não basta: quem espera 3 s dá 'lock do diário ocupado'); em 945 e 968 o erro de forma e o lock intacto distinguem; em 194 e 431 o ok true prova a quebra do lock. (4) Onde o tempo É a regra (diario 121, 451, 1004 e 1050, robustez 58), menorDe(n, fn) mede n vezes e usa a menor, como robustez 63-70 já faz. (5) guarda-adaptador-diario.test.mjs:87 (1.500 ms): a prova passa a ser a ordem, com o lock ainda no disco quando sai o 1º byte da decisão. O teste do helper usa relógio injetado. Os tetos de 2 s ou mais ficam como estão. src/diario.ts está nos arquivos só como alvo de mutação.",
+      "aceite": [
+        "load-medido-com-ps-lento: com um ps que demora 0,8 s a mais, a mediana é 5; com a suíte falsa de 700 ms o mesmo caso dá 100.",
+        "bench-piso-com-pico: decidir com piso 50 e guarda 10 nas 2 medições dá ok com limite 0,001 (a queda de antes) e reprova com limite -1000000.",
+        "O teste do CLI com --limite-excesso -1000000 sai 1 e mede 2 vezes; --limite-excesso x sai 2 com o uso; --limite não muda.",
+        "Nenhum assert de relógio com teto de até 1,5 s sobra em diario.test.ts, robustez-guarda.test.ts e guarda-adaptador-diario.test.mjs sem menorDe: git grep no relatório, com as linhas.",
+        "Se o append passasse a esperar o lock, append-forma-nao-toma-o-lock cairia sem relógio: mutação T3c.",
+        "menor-de-ignora-pico: relógio injetado com 600 ms na 1ª amostra e 5 ms nas outras dá 5; todas em 600 dão 600.",
+        "lock-symlink-pendente e lock-diretorio exigem o erro 'não é arquivo regular'.",
+        "A decisão da guarda sai com o lock ainda no disco: se ela esperasse o append, o teste cairia sem depender de quantos ms levou.",
+        "Mutações: T3a a suíte falsa ignora o sinal; T3b o CLI volta a recusar negativo; T3c o append pega o lock antes da forma; T3d menorDe usa a maior; T3e lock que não é arquivo regular espera como os outros (src/diario.ts, lock-diretorio).",
+        "dist-so-alvo: dist/diario.js e dist/guarda.js entram só como alvo das mutações T3c2 e T3f, como src/diario.ts; o diff da T3 não muda nenhum dos três."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/bench-guarda.test.mjs test/capacidade.test.mjs test/diario.test.ts test/robustez-guarda.test.ts test/guarda-adaptador-diario.test.mjs test/tempo-helpers.test.mjs test/entrypoint-guard.test.mjs test/package.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t3.json"
+    },
+    {
+      "id": "T4",
+      "titulo": "ps lento no início da vaga",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/vaga.ts",
+        "plugins/gabarito-mestre/gates/dist/vaga.js",
+        "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+        "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/posse-ps-lento.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t4.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t38.json"
+      ],
+      "reqs": [
+        "REQ-SES-1"
+      ],
+      "descricao": "Defeito de produto do spike do gate. Se o ps do hook de início passa de 1,5 s, tomarOuRenovarPosse (vaga.ts:421) recusa processo_ilegivel sem repetir, e o cartão diz 'a vaga já tem dona' (cartao-sessao.mjs:681), o que é falso. A tabela nula é lida mais 1 vez, só nas funções do hook de início. A 2ª leitura dela, a que julga a morte da dona (vaga.ts:453), também repete 1 vez, e se seguir nula o motivo é processo_ilegivel, não copia. PS_LIMITE_MS e o caminho da guarda não mudam: ali o hook vence em 5 s; no início ele tem 30 s. O cartão ganha 1 frase própria para processo_ilegivel, que começa com 'sessão recusada:' e não fala em dona. Os outros motivos ficam com a frase de hoje. renovarRegente (vaga.ts:470) tem o mesmo defeito, calado: com o ps falho devolve 0 e a regente que fez /clear fica com a reserva antiga; usa a mesma leitura repetida, nas 2 leituras dela. Teste novo em arquivo próprio: vaga.test.mjs é da T1.",
+      "aceite": [
+        "posse-ps-lento-repete: ps que falha na 1ª chamada e responde na 2ª ⇒ posse minha, com 2 chamadas contadas no registro do ps falso.",
+        "posse-ps-travado-repete: ps que trava na 1ª chamada (sleep 30) e responde na 2ª ⇒ posse minha.",
+        "posse-ps-duas-falhas: ps que falha sempre ⇒ recusada com processo_ilegivel, 2 chamadas e nenhuma posse gravada.",
+        "posse-segunda-leitura: na retomada, falha só na leitura que julga a morte ⇒ repete e dá minha; se as 2 falham ⇒ processo_ilegivel, e a posse de antes fica igual em bytes.",
+        "posse-pid-ausente-nao-repete: tabela lida sem o pid ⇒ 1 chamada, processo_ilegivel.",
+        "guarda-nao-repete-o-ps: situacaoDaVaga com ps que falha faz 1 chamada e dá ilegivel.",
+        "cartao-diz-processo-ilegivel: pelo hook real, a 1ª linha diz que não deu para ler o processo e a vaga não foi tomada; não diz que há dona. Cópia segue com 'já tem dona'.",
+        "cartao-sessao.test.mjs: na lista de recusas (linha 1441), só os 3 casos de pid ausente, torto ou inexistente mudam de frase; as outras asserções não mudam.",
+        "regente-ps-lento-renova: ps que falha 1 vez ⇒ renovarRegente muda a reserva; que falha sempre ⇒ 0, reserva igual em bytes e sem lançar.",
+        "Mutações: T4a não repete a leitura; T4b repete sempre, até com a tabela lida; T4c a 2ª leitura nula volta a dar copia; T4d o cartão volta à frase única; T4e renovarRegente não repete. Todas em posse-ps-lento.test.mjs.",
+        "ancoras-t38: em gm27-t38.json, só o `de` e o `para` da T38r_tabela_velha_na_posse e da T38s_tabela_velha_na_regente mudam, para a leitura nova da tabela (tabelaDoInicio); cada uma segue quebrando a mesma regra (julgar com a tabela velha) e morre no mesmo teste. Nenhuma outra mutação do arquivo muda."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/posse-ps-lento.test.mjs test/cartao-sessao.test.mjs test/sessao-recusada.test.mjs test/costura-camadas.test.mjs test/guarda-vaga.test.mjs test/vaga.test.mjs test/liberar-teto.test.mjs test/sombra-fila.test.mjs test/painel-medir.test.mjs ../hooks/test/sessao.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t4.json"
+    },
+    {
+      "id": "T5",
+      "titulo": "Turno do relógio não é do dono",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/pouso.ts",
+        "plugins/gabarito-mestre/gates/dist/pouso.js",
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/hooks/test/prompt-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t5.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t22.json"
+      ],
+      "reqs": [
+        "REQ-REG-5",
+        "REQ-REL-1"
+      ],
+      "descricao": "Defeito medido em sessão real: o turno do relógio grava dono.prompt (3 de 3), e a guarda passa a ver conversa do dono. O texto nasce em mod/gabarito.mjs:183 e o filtro está em guarda.ts:1266. pouso.ts ganha PREFIXO_RELOGIO ('gabarito (relógio):') e exporta PREFIXOS_DO_MOD com ele dentro. O mod monta o texto com a constante, a guarda filtra pela lista, e ehMensagemDoDono, que já usa a lista, passa a recusar o mesmo texto. Um dono só para o prefixo, e nenhum import novo entre módulos do dist. O valor do prefixo não muda, então mod/test/gabarito.test.ts não muda.",
+      "aceite": [
+        "prompt-dono-relogio-do-mod-nao-abre: o texto que textoDoRelogio real devolve, pelo prompt-dono.sh real, não grava dono.prompt, e a AskUserQuestion sem motivo é negada pela guarda real.",
+        "prompt-dono-relogio-do-mod-fecha-nada: prompt humano, depois o turno do relógio ⇒ segue 1 marca só, a do humano.",
+        "O humano que cita 'gabarito (relógio)' no meio da frase grava a marca.",
+        "mensagem-do-dono-sem-relogio: ehMensagemDoDono recusa o texto com o prefixo no começo e aceita com ele no meio.",
+        "prefixo-num-lugar-so: git grep do literal em src, scripts, hooks e mod (fora de dist e de testes) acha 1 linha, em pouso.ts.",
+        "ancora-t22p: em gm33-t22.json, só o `de` e o `para` da T22p_hook_grava_prompt_do_mod mudam, para a lista única (PREFIXOS_DO_MOD.some); a mutação segue quebrando a mesma regra (o hook grava o prompt do mod como do dono) e morre no mesmo teste. Nenhuma outra mutação do arquivo muda.",
+        "Mutações: T5a PREFIXOS_DO_MOD sem o do relógio, no dist (prompt-dono-relogio-do-mod-nao-abre); T5b o mod monta outro prefixo (o mesmo teste); T5c a lista casa em qualquer posição (o humano que cita)."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test ../hooks/test/prompt-dono.test.mjs test/pouso.test.ts test/guarda-pergunta.test.mjs test/fumaca-gm33.test.mjs test/relogio-ligacao.test.mjs test/conversa-pontos.test.mjs test/costura-mod-contexto.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t5.json"
+    },
+    {
+      "id": "T6",
+      "titulo": "Relógio: recarga do mod e pouso",
+      "deps": [
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/relogio-ligacao.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t6.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "Dois MINOR do backlog. (1) armadoGravado (mod:168) se perde na recarga: se o relógio cala logo depois, o armado antigo fica no disco e o Stop e o painel não pedem o /loop por até 2 h. O disco não diz quem armou: um /loop com intervalo grava o mesmo {armado, 1, 0}. O sinal que o relógio grava ganha origem 'relogio', posta em gravarSinalLoop e devolvida por interpretarSinalLoop só quando existe; sinalComRelogio não muda (asserção estrita em gabarito.test.ts:8351). Na 1ª volta que cala depois de carregar, o mod lê o sinal da própria sessão e devolve só o armado com essa origem. Sinal antigo, sem origem, fica como está. Limite: com /loop e relógio ligados juntos vale o último que gravou, e a recarga pode perder o do /loop. (2) Suspeita lida: o prompt.submit da retomada do pouso que falha depois do /clear (mod:512) não marca o fim de turno como falha. Provar primeiro, com teste que cai; se cair, marcar fimDoTurno com falhou true e trocar 'o wakeup do /loop' por 'o relógio' no aviso (1 asserção, gabarito.test.ts:1193). Se não cair, sai do escopo e o backlog diz por quê. gabarito.test.ts tem 495 KB: ler só 190-700, 1186-1200, 5843-5885 e 8128-8351.",
+      "aceite": [
+        "relogio-recarga-devolve-o-armado: armado com origem relogio da própria sessão, mod recém-carregado e volta que cala ⇒ o sinal volta aos session_crons vistos, ou a nao_conferivel sem nenhum, na mesma volta.",
+        "relogio-recarga-so-o-seu: armado vindo de session_crons (com intervalo e dinâmico), armado sem origem, ausente, ilegível ou de outra sessão ⇒ arquivo igual em bytes.",
+        "relogio-recarga-le-1-vez: 10 voltas caladas ⇒ 1 leitura do sinal; volta que fala antes disso grava armado como hoje.",
+        "relogio-recarga-le-1-vez (falha): leitura que lança não derruba a volta e é tentada na seguinte.",
+        "pouso-submit-falho-marca-falha: submit que falha depois do /clear ⇒ a volta seguinte manda fim.falhou true ao script; 0 loop.parar e nenhum 2º /clear, como hoje.",
+        "submit-pos-clear-falha-sem-parar: só a frase do aviso muda.",
+        "recarga-stop-pede-o-loop: pelo argv real do mod, depois da devolução o Stop real volta a pedir o /loop (relogio-ligacao.test.mjs).",
+        "sinal-com-origem: o armado do relógio leva a origem; o do Stop com session_crons, não; o leitor de hoje do Stop e do painel lê os dois como armado.",
+        "Mutações (as do mod rodam mod-test.sh): T6a não lê o disco na 1ª volta; T6b devolve o de outra sessão; T6c lê a cada volta; T6d o submit falho não marca a falha; T6e devolve também o armado sem origem.",
+        "comentario-da-retomada: o comentário do mod sobre a reentrega (mod/gabarito.mjs, perto da linha 1002) diz a exceção do commit novo (REQ-TET-2); só texto."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio-ligacao.test.mjs test/relogio.test.mjs test/avisos-cli.test.mjs test/costura-mod-contexto.test.mjs test/painel-pouso.test.mjs test/fumaca-pouso.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t6.json"
+    },
+    {
+      "id": "T7",
+      "titulo": "Reentrega por sha não gasta a vez",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/retomada-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t7.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t7.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t1.json",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs"
+      ],
+      "reqs": [
+        "REQ-TET-2"
+      ],
+      "descricao": "MINOR do review final da GM-34. A saída do sha_diferente começa por reabrir, que gasta a retomada, e o concluir --motivo gate não a devolve: o revisor novo que morre 1 vez já para o loop. Em orfaComRetomadaGasta (loop.ts:361), a reentrega com motivo gate devolve a vez só se o sha dela é diferente do sha que o último iniciar do revisor recebeu, os dois gravados e em texto. Sem laço: cada volta exige um commit que o revisor não viu. Reentrega com o mesmo sha, sem sha, ou com outro motivo segue sem devolver, como o REQ-TET-2 diz hoje. Precisa da emenda E3 aplicada antes. Sem evento, origem ou transição nova. loop.test.ts tem 255 KB: ler 3090-3220 e 3 ou 4 helpers.",
+      "aceite": [
+        "retomada-reentrega-com-sha-novo-devolve: revisor com sha A, retomada, concluir --motivo gate com sha B, revisor com B que morre ⇒ retomar; morrendo de novo sem commit novo ⇒ parar nao_conseguiu.",
+        "retomada-reentrega-mesmo-sha-nao-devolve: concluir --motivo gate com o sha A, ou com um dos dois sem sha ⇒ parar nao_conseguiu.",
+        "retomada-reentrega-outro-motivo: motivos sombra e dono com sha novo não devolvem.",
+        "retomada-reentrega-nao-devolve e as outras retomada-* passam sem mudar asserção.",
+        "retomada-cli-saida-do-sha-diferente: pelo CLI real, os 3 comandos da saída, e o revisor novo morre ⇒ proxima dá retomar.",
+        "Mutações: T7a a reentrega nunca devolve; T7b devolve com o mesmo sha; T7c devolve com qualquer motivo. Em loop.test.ts, com --test-name-pattern 'retomada-reentrega'.",
+        "ancoras-t7: só o `de` e o `para` da T7zi_perdao_atravessa_voo (gm27-t7.json), da T1a_iniciada_devolve_a_vez e da T1d_progresso_de_outra_task_devolve (gm34-t1.json) mudam, para o texto novo de orfaComRetomadaGasta; cada uma segue quebrando a mesma regra e morre no mesmo teste.",
+        "ancoras-t7-so-estas: Nenhuma outra mutação dos 2 arquivos muda.",
+        "skill-retomar-volta-com-progresso: em skills-shell.test.mjs só muda o motivo da reentrega final, de gate para sombra; a asserção (reentrega que não devolve a vez para em nao_conseguiu) fica. O caso gate com sha novo segue em retomada-cli-saida-do-sha-diferente."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/retomada-cli.test.mjs test/liberar-teto.test.mjs test/stop-loop.test.mjs test/loop-cli-3.test.mjs test/loop-dono.test.mjs test/loop-espera.test.mjs test/painel.test.ts test/fumaca-gm34.test.mjs && node scripts/build.mjs --check && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t7.json"
+    },
+    {
+      "id": "T8",
+      "titulo": "Stop e painel: quando pedir o /loop",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+        "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+        "plugins/gabarito-mestre/gates/test/painel.test.ts",
+        "plugins/gabarito-mestre/gates/test/relogio-assume.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t8.json"
+      ],
+      "reqs": [
+        "REQ-REL-1"
+      ],
+      "descricao": "MINOR do review final da GM-34. Com o mod e nenhuma task iniciada o relógio cala (sem dona), e o Stop (stop-loop.mjs:508) e o painel (painel.ts:1455) pedem o /loop; depois do iniciar os dois acordam a mesma sessão. Uma regra só, relogioVaiAssumir, exportada por painel.ts, que o Stop já carrega. Ela vale quando TODAS as condições valem: a ação é despachar; não há task.iniciada nem task.assumida; não há loop.parar no diário; nenhum item da fila espera o orquestrador ou a Sombra; há leitura própria e fresca do mod; sem pouso pendente e fora do teto de contexto; o Stop ainda não pediu essa ação sem progresso (o contador dele). Valendo, nenhum dos dois pede o /loop, e nenhuma frase nova entra. Fora disso, os dois pedem como hoje: antes da 1ª task o relógio não acorda ninguém, então resolver e loop.parar precisam do /loop. O silêncio não consome o aviso de 1 vez por sessão do Stop. O painel usa a fila que já recebe; fila não lida ⇒ pede. Limite: entre o iniciar e a 1ª volta que fala (até 60 s) um Stop ainda pode pedir. A leitura do mod nasce no fim do turno e a cada proxima (mod/gabarito.mjs:1108): no 1º Stop de uma sessão que não rodou proxima ela falta, e os dois pedem como hoje.",
+      "aceite": [
+        "assume-despachar: onboarding, 1ª task por despachar, leitura própria fresca e sinal ausente ⇒ nem o Stop nem o painel pedem o /loop; o bloqueio do Stop pela ação segue.",
+        "assume-sem-leitura: a mesma cena sem leitura, com leitura velha ou de outra sessão ⇒ os dois pedem, como hoje.",
+        "assume-resolver: dúvida técnica aberta antes da 1ª task ⇒ os dois pedem.",
+        "assume-parado: loop.parar antes da 1ª task ⇒ os dois pedem, também com despachar como ação do núcleo.",
+        "assume-depois-do-iniciar: T1 iniciada e sinal não armado ⇒ os dois pedem; o Stop, 1 vez, mesmo tendo calado antes.",
+        "assume-pouso-ou-teto: pouso pendente ou contexto no teto ⇒ como hoje (clear-so-com-wakeup-contexto-alto e clear-so-com-wakeup-painel não mudam).",
+        "assume-mesma-resposta: pelos scripts reais do Stop e do painel sobre o mesmo disco, nas cenas acima, os dois pedem ou os dois calam (relogio-assume.test.mjs).",
+        "sem-loop-dinamico-avisa, sem-loop-dinamico-avisa-painel, sinal-nao-arma e sinal-armado-quieto não mudam de asserção.",
+        "assume-ja-pedida: a mesma ação já pedida 1 vez sem progresso ⇒ no Stop seguinte os dois pedem o /loop, antes do loop.parar.",
+        "Mutações, em relogio-assume.test.mjs: T8a ignora a leitura do mod; T8b vale com task iniciada; T8c vale com resolver ou item na fila; T8d vale com loop.parar; T8e o painel não usa a regra; T8f o silêncio consome o aviso da sessão."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio-assume.test.mjs test/stop-loop.test.mjs test/painel.test.ts test/depende.test.ts test/painel-cli.test.mjs test/painel-pouso.test.mjs test/avisos-cli.test.mjs test/situacao-do-stop.test.mjs test/stop-fila.test.mjs test/relogio-ligacao.test.mjs test/relogio.test.mjs test/conversa-pontos.test.mjs test/loop-espera.test.mjs test/loop-contexto.test.mjs test/costura-camadas.test.mjs test/sessao-recusada.test.mjs test/fumaca-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm34.test.mjs test/aceite-gm15.test.mjs test/skills-shell.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t8.json"
+    },
+    {
+      "id": "T10",
+      "titulo": "Total de reprovações à vista",
+      "deps": [
+        "T7",
+        "T8"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/depende.ts",
+        "plugins/gabarito-mestre/gates/dist/depende.js",
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+        "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+        "plugins/gabarito-mestre/gates/test/total-reprovacoes.test.mjs",
+        "plugins/gabarito-mestre/gates/test/aceite-gm15.test.mjs",
+        "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/depende.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t10.json"
+      ],
+      "reqs": [
+        "REQ-TET-3"
+      ],
+      "descricao": "#135, itens 1 e 3: mostrar o total. Não muda quem libera nem quando: a D-G17 segue valendo, sem limite numérico. reprovacoesDaTask (loop.ts) conta os review.veredito REPROVADO da task na vida inteira dela, na ordem do diário, só os dados fora de no_teto: ali o veredito é avulso e não conta rodada (loop.ts:157). Liberação, retomada e volta de fora não zeram. Diário que não ordena ⇒ sem total. O total só aparece se houve reprovação em ciclo anterior (a task voltou a pendente com rodada 0, saindo do teto ou de fora; liberar uma órfã mantém a rodada e não é ciclo novo): no 1º teto ele repetiria a rodada. Onde: proxima (acao.liberacao.reprovacoes, inclusive no item de teto do resolver, e no item de despachar da task liberada); lote do dono e DEPENDE (itemTeto, depende.ts:52), onde está o botão de liberar, então antes de aceitar; ATENÇÃO do painel (painel.ts:926), enquanto a task não é integrada nem sai; resposta do /liberar do dono e do liberar da Sombra; e o brief da Sombra, na seção 'Progresso medido' (sombra.mjs:311), fora do texto fixo da pergunta, para o hash não mudar. O replay da GM-14 tem a T8 com 4 reprovações e 1 liberação: aceite-gm15.test.mjs:272 muda de texto.",
+      "aceite": [
+        "total-conta-a-vida: R,R, liberação do dono, R,R ⇒ 4; com liberação da Sombra e com volta de fora no meio, o mesmo; retomada não muda.",
+        "total-ignora-avulso: REPROVADO gravado com a task já em no_teto não soma.",
+        "total-so-com-ciclo-anterior: no 1º teto nenhum lugar mostra o total, e as saídas de hoje ficam iguais; também com 1 reprovação e uma órfã liberada pelo dono.",
+        "total-no-proxima: pelo CLI real, no 2º teto liberacao traz reprovacoes 4 com oferecer true e com oferecer false; depois do liberar, o item de despachar traz 4.",
+        "total-no-lote-e-no-painel: o motivo do item diz 4 reprovações no total antes do freio, se houver; o PAROU e o botão não mudam; a ATENÇÃO mostra o total também depois de liberar, some com a task integrada e não faz surgir a linha 'loop segue em' (painel.ts:940).",
+        "total-no-liberar: a resposta do dono e a da Sombra dizem o total; a da órfã não muda.",
+        "total-no-brief-da-sombra: a seção de progresso traz o total; o hash da pergunta é o mesmo com e sem ele, e a decisão registrada antes segue valendo.",
+        "total-nao-freia: 6 ciclos com progresso seguem liberados pela Sombra (t36-sombra-libera-sem-limite-com-progresso), e loop-cli-4.test.mjs passa sem mudar.",
+        "aceite-gm15.test.mjs: só o texto da T8 ganha o total; nenhuma outra asserção muda.",
+        "Mutações, em total-reprovacoes.test.mjs: T10a conta o avulso; T10b a liberação zera; T10c mostra no 1º teto; T10d o lote perde o total; T10e o total entra na pergunta e muda o hash; T10f o liberar não diz o total."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/total-reprovacoes.test.mjs test/loop.test.ts test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/sombra-cli.test.mjs test/sombra-fila.test.mjs test/recusa-emenda-cli.test.mjs test/depende.test.ts test/fila.test.ts test/painel.test.ts test/painel-blocos.test.ts test/painel-executivo.test.ts test/painel-golden.test.ts test/painel-cli.test.mjs test/saida-cli.test.mjs test/aceite-gm15.test.mjs test/aceite-gm16.test.mjs test/fumaca-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm34.test.mjs test/stop-loop.test.mjs test/skills-shell.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t10.json"
+    },
+    {
+      "id": "T9",
+      "titulo": "Orçamento pelo tamanho da task",
+      "deps": [
+        "T10"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/tipos.ts",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+        "plugins/gabarito-mestre/gates/src/depende.ts",
+        "plugins/gabarito-mestre/gates/dist/depende.js",
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/recusa-emenda-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t9.json"
+      ],
+      "reqs": [
+        "REQ-SOM-2"
+      ],
+      "descricao": "#87. O dono aprovou em 2026-12-26 (D-G22), no lugar do 3× da D-G18 (2). Em freioDaLiberacao (loop.ts:871), o limite deixa de ser 3 vezes a mediana e passa a ser 4,5 × mediana do tempo das integradas × raiz(arquivos da task / mediana de arquivos das mesmas integradas). Arquivos vêm do plano, mínimo 1. É a F7 do spike sem as mutações: o núcleo é puro e não lê o arquivo de mutações, e nos mesmos diários a troca custa 2 normais barrados a mais em 94 (6 contra 4) e pega os mesmos 5 de 17. O tempo segue o de hoje: descontar espera, pausa ou silêncio não mudou nenhuma dessas contagens. O limite de tokens usa a mesma conta e segue sem produtor. O resumo diz gasto, mediana, arquivos e limite. O texto '3×' muda em tipos.ts:177, loop.mjs:31, liberar-teto.mjs:7, depende.ts:374 e na SKILL.md, que tem 9 bytes de folga até 20.945.",
+      "aceite": [
+        "orcamento-solta-a-87: mediana 5,1 min e 8 arquivos; task de 37,4 min e 29 arquivos ⇒ sem freio; com 3 vezes a mediana, a mesma cena freava.",
+        "orcamento-pega-a-pbi-47: mediana 24,7 min e 9 arquivos; task de 23 arquivos com 221 min ⇒ orcamento_estourado; com 152 min ⇒ sem freio.",
+        "orcamento-mesmo-tamanho: arquivos iguais ⇒ freia só acima de 4,5 vezes a mediana; no limite exato não freia.",
+        "orcamento-task-menor: task com 1/4 dos arquivos ⇒ limite pela metade; plano sem arquivos conta como 1.",
+        "orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nenhuma das 2 medianas; sem mediana segue sem freio e com aviso.",
+        "t36-orcamento-* em loop.test.ts e loop-cli-4.test.mjs mudam só os números; oferta, lote e recusa seguem iguais pelo CLI real.",
+        "skill-orcamento-pelo-tamanho: a SKILL.md diz 4,5 vezes o esperado pelo tamanho, não diz mais 3×, e segue em 80 linhas e 20.945 bytes.",
+        "Nenhum '3×' do orçamento sobra em src, scripts e skills: git grep no relatório.",
+        "Mutações: T9a sem a raiz (peso linear); T9b fator 3; T9c sem peso; T9d mediana de arquivos de todo o plano. Com --test-name-pattern 'orcamento-'.",
+        "skill-retomada-excecao: a linha do retomar no SKILL.md diz que a reentrega gate com sha novo, que o último revisor não recebeu, também devolve a vez (REQ-TET-2); texto por texto, sem passar do limite de bytes da skill."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/loop-cli-4.test.mjs test/recusa-emenda-cli.test.mjs test/fila.test.ts test/depende.test.ts test/painel.test.ts test/costura-camadas.test.mjs test/stop-loop.test.mjs test/liberar-teto.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/fumaca-gm34.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t9.json"
+    },
+    {
+      "id": "T12",
+      "titulo": "Painel: datas dos planos numa leitura",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-datas-plano.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t12.json"
+      ],
+      "reqs": [
+        "REQ-PNL-1"
+      ],
+      "descricao": "#105. datarPlanosDivergentes (scripts/painel.mjs:368) abre 1 git log por plano divergente e por worktree: 709 processos e 28,4 s no projeto piloto com 30 worktrees. As datas passam a vir de até 2 processos git por HEAD distinto (o HEAD já vem no worktree list), com o mapa em memória, e ficam guardadas em disco por sha do HEAD: a data só muda com commit. HEAD já guardado não abre processo. Armadilha medida em 2026-12-26: trocar por git log --name-only, ou casar pelo blob, dá data diferente de git log -1 em 32 de 336 planos do piloto, por causa de merge; a data tem de ser a mesma de hoje. Cache ausente, corrompido ou sem permissão de escrita: recalcula, sem erro e sem inventar data. Script e números: .claude-tmp/visao/medir-105.py e medir-105b.py.",
+      "aceite": [
+        "datas-1-leitura-por-head: 40 planos divergentes em 6 worktrees com 3 HEADs ⇒ no máximo 2 processos git por HEAD distinto para as datas, contados por um git de mentira.",
+        "datas-iguais-ao-git-log-1: história com merge (o mesmo plano mudado nos 2 lados, lado descartado e mesmo conteúdo nos 2 lados) ⇒ cada data igual à de git log -1 --format=%ct -- <plano>.",
+        "datas-guardadas-por-head: 2ª leitura com os mesmos HEADs ⇒ 0 processo git para datas; commit novo num HEAD ⇒ só ele é relido.",
+        "datas-cache-ruim: cache ausente, JSON inválido, forma errada ou pasta sem escrita ⇒ as mesmas datas, rc 0.",
+        "datas-teto-da-leitura: com as datas guardadas, painel.mjs estado abre no máximo 20 processos git ao todo.",
+        "Os casos de hoje de painel-datas-plano.test.mjs passam sem mudar asserção; sem git ou plano não versionado ⇒ null, como hoje.",
+        "Mutações: T12a volta a 1 processo por plano; T12b não guarda; T12c ignora o sha do HEAD; T12d pega o commit mais novo sem olhar o merge; T12e cache ruim vira data. Em painel-datas-plano.test.mjs."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-datas-plano.test.mjs test/painel-projeto.test.ts test/painel-cli.test.mjs test/painel-costura.test.mjs test/painel-medir.test.mjs test/painel-pouso.test.mjs test/card-desatualizado.test.mjs test/avisos-cli.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t12.json"
+    },
+    {
+      "id": "T13",
+      "titulo": "Painel abre mesmo com leitura falha",
+      "deps": [
+        "T6"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/painel.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t13.json"
+      ],
+      "reqs": [
+        "REQ-PNL-1"
+      ],
+      "descricao": "#105. uma() só chama abrirPainel com leitura ok (mod/painel.mjs, perto da linha 1220): se a 1ª leitura da sessão falha, o painel lateral nunca abre e o dono não vê nem o motivo. Na falha, com o painel na lateral, ainda não aberto, não fechado pelo dono e não listado, ele abre com o aviso da falha. Com leitura boa anterior, segue o último estado bom com a idade, como hoje. O prazo de 5 s não muda.",
+      "aceite": [
+        "painel-abre-na-falha: 1ª leitura por timeout ou erro ⇒ o painel lateral abre 1 vez e mostra o aviso da falha.",
+        "painel-fechado-fica-fechado: fechado pelo dono, oculto, noutro local ou já listado ⇒ a falha não o abre.",
+        "painel-falha-guarda-o-ultimo: leitura boa e depois falha ⇒ o último estado bom com a idade, sem abrir de novo.",
+        "Mutações (rodam mod-test.sh): T13a não abre na falha; T13b abre o fechado pelo dono; T13c abre a cada falha."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t13.json"
+    },
+    {
+      "id": "T11",
+      "titulo": "Versão 2.8.4 e fumaça",
+      "deps": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T10",
+        "T12",
+        "T13"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "README.md",
+        "docs/backlog.md",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm35.test.mjs",
+        "plugins/gabarito-mestre/gates/dist/pouso.js",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t11.json"
+      ],
+      "reqs": [
+        "REQ-GAT-5",
+        "REQ-SES-1",
+        "REQ-REG-5",
+        "REQ-REL-1",
+        "REQ-TET-2",
+        "REQ-TET-3",
+        "REQ-SOM-2",
+        "REQ-PNL-1"
+      ],
+      "descricao": "Versão, texto e fumaça sem LLM. A fumaça roda os scripts reais num repositório descartável e reusa os helpers da fumaça da GM-34 por cópia do que precisar, sem mudar aquele arquivo. Backlog: saem as linhas 483 (gate), 505 (armadoGravado), 509, 510 e 511; entram os outros motivos do cartão que ainda dizem 'já tem dona', os tetos de parede de 2 s ou mais, e a ação replanejar e a marca tardio da #135. gm33-t32.json e gm34-t4.json mudam só a âncora da versão. dist/pouso.js está nos arquivos só como alvo da T11c.",
+      "aceite": [
+        "Versão 2.8.4 em plugin.json, gates/package.json e texto.test.sh; CHANGELOG [2.8.4] datado, com Muda, Para quem já usa, Volta, Limites declarados, Parcial e Adiado, acima da [2.8.3].",
+        "texto-da-2-8-4-diz-onde-aparece: cada teste citado existe com o nome exato; nenhum texto diz que a #132 fechou; a seção [2.8.3] não muda.",
+        "O CHANGELOG diz que as correções de teste não mudam o plugin de quem usa, que a frequência das quedas depois não foi medida, e a #135 parcial: mostra o total e não freia.",
+        "fumaca-gm35-relogio-nao-e-dono: o texto do turno do relógio, pelo hook real, deixa a pergunta sem motivo negada; o prompt humano seguinte a libera.",
+        "fumaca-gm35-vaga-com-ps-lento: pelo hook de início real, ps que falha 1 vez ⇒ a sessão vira dona; que falha sempre ⇒ recusa com o motivo certo.",
+        "fumaca-gm35-revisor-morre-depois-do-sha: a saída do sha_diferente e a morte do revisor novo, seguindo o proxima, chegam ao APROVADO sem /liberar.",
+        "fumaca-gm35-teto-justo: a cena da #87 vai à Sombra; a task que gastou acima do limite do tamanho vai ao dono.",
+        "O CHANGELOG diz a #87 fechada, com o número medido, e que o freio novo pega 5 dos 17 estouros, contra 7 do anterior.",
+        "volta-2-8-3: o loop.mjs da tag da 2.8.3 lê os diários das fumaças sem diario_invalido; sem a tag no clone, sai skip, e o CHANGELOG declara isso.",
+        "Limites declarados: prompt do dono que começa com 'gabarito (relógio):' não conta como dele; até 60 s depois do 1º iniciar o Stop ainda pode pedir o /loop; sinal gravado pela 2.8.3 não é devolvido na recarga.",
+        "Mutações: T11a o CHANGELOG dá a #132 como fechada; T11b a versão volta a 2.8.3 em package.json; T11c PREFIXOS_DO_MOD do dist sem o relógio derruba a fumaça do relógio.",
+        "changelog-painel: a [2.8.4] traz o REQ-PNL-1 (#105) com o antes e o depois medidos no projeto piloto, só leitura, e a linha dele sai de 'Adiado'."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fumaca-gm35.test.mjs test/fumaca-gm34.test.mjs test/package.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t11.json"
+    }
+  ]
+}

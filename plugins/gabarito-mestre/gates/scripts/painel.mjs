@@ -16,6 +16,7 @@
  * puro) e `temPlanoJson`; o `texto` desenha o projeto acima da entrega. Falha do `git worktree list` ⇒ só a árvore atual + aviso (stderr).
  *
  * `estado` e `texto` SÓ LEEM (D8). Nada de `decidirAgora`, lock, âncora, `append` ou `.harness/` criado: o painel pode rodar a cada 30 s, durante um deploy, com a janela fechada.
+ * Única escrita: o cache das datas dos planos (`gabarito-painel-datas.json`, GM-35 T12), dentro do diretório do git, por troca de arquivo; sem ele o painel recalcula.
  * A decisão de entrega vem de `prepararLeitura` + `decisaoDe` (entrega.mjs), só com o loop em `concluir`.
  *
  * LEITURA ESTÁVEL DO DIÁRIO (D-M2). O diário são vários `events.<sessao>.jsonl` de processos diferentes; lidos em sequência, uma linha em gravação
@@ -27,9 +28,9 @@
  * CAUDA lida (≤ 256 KB), não do transcript inteiro (MINOR, backlog: nenhum render o lê).
  */
 import { execFileSync } from 'node:child_process';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isatty } from 'node:tty';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin } from '../lib/config.mjs';
@@ -302,14 +303,272 @@ function worktreeListDoGit(atual) {
   }
 }
 
-/** Data (ms) do último commit que tocou `rel` na árvore `caminho`; sem git, não versionado ou saída estranha ⇒ `null` (emenda 19: empate/sem data ⇒ árvore atual). */
-function commitMsDe(caminho, rel) {
+/**
+ * Data (ms) do último commit que tocou `rel` na árvore `caminho`; sem git, não versionado ou saída estranha ⇒ `null` (emenda 19: empate/sem data ⇒ árvore atual).
+ * O prazo do processo é o que resta do `orcamento` das datas da leitura (GM-35 T12): sem nada, não abre o git e marca `estourou`; o git que passa do prazo também.
+ */
+function commitMsDe(caminho, rel, git, orcamento) {
+  const resta = orcamento.restante();
+  if (resta <= 0) { orcamento.estourou = true; return null; }
   try {
-    const s = execFileSync('git', ['log', '-1', '--format=%ct', '--', rel], { cwd: caminho, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim();
+    const s = git(caminho, ['log', '-1', '--format=%ct', '--', rel], resta).trim();
     return /^\d{1,12}$/.test(s) ? Number(s) * 1000 : null;
-  } catch {
+  } catch (e) {
+    if (ehPrazoEsgotado(e)) orcamento.estourou = true;
     return null;
   }
+}
+
+// ───────────────────────────────────────────────────────── datas dos planos por HEAD (GM-35 T12, REQ-PNL-1, #105)
+
+const PLANO_GIT_RE = /^\.harness\/entregas\/([^/]+)\/plano\.json$/;
+const ID_SEGURO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const NOME_CACHE_DATAS = 'gabarito-painel-datas.json';
+const CACHE_DATAS_VERSAO = 2; // 2: por HEAD só os planos já calculados, com o "sem commit" (`null`) explícito; a forma 1 (todo plano do HEAD) vira vazio, sem erro
+const CACHE_DATAS_MAX = 1000000; // bytes; abaixo do 1 MiB que `lerTextoSeguro` aceita, para o arquivo gravado nunca ser recusado na leitura
+
+// Orçamento das datas, por leitura: a soma de todos os processos do git das datas (1 log por HEAD novo e o git por plano). O mod mata `painel.mjs estado` aos 5 s
+// (mod/painel.mjs:38); 2,5 s deixam folga para o resto da leitura (árvores, núcleo, saída). Passou: vale o que já foi lido, o resto fica sem data e sai 1 aviso.
+const ORCAMENTO_DATAS_MS = 2500;
+
+/** `git` das datas: a leitura de todo o histórico de um HEAD; falha, prazo (`timeoutMs`, o que resta do orçamento) ou saída acima do teto lançam. */
+function gitDasDatas(cwd, args, timeoutMs) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: Math.max(1, Math.floor(timeoutMs)), maxBuffer: 256 * 1024 * 1024 });
+}
+
+/** O prazo das datas acabou: o git (ou o de mentira do teste) parou por prazo, `execFileSync` lança com `code` `ETIMEDOUT`, ou a leitura/caminhada conferiu o relógio e o orçamento tinha acabado. */
+const ehPrazoEsgotado = (e) => e?.code === 'ETIMEDOUT';
+
+class PrazoEsgotado extends Error {
+  constructor() { super('orçamento das datas esgotado'); this.code = 'ETIMEDOUT'; }
+}
+
+/**
+ * Orçamento de `totalMs` a contar de agora, pelo `relogio` (ms); `restante()` pode ser negativo. `estourou` fica verdadeiro quando um HEAD ou plano ficou sem ler;
+ * `avancou`, quando alguma data nova ficou guardada em disco (a volta seguinte continua dali).
+ */
+function orcamentoDeDatas(relogio, totalMs) {
+  const inicio = relogio();
+  return { estourou: false, avancou: false, restante: () => totalMs - (relogio() - inicio) };
+}
+
+/**
+ * O log de um HEAD, lido de UM `git log --full-history --sparse --diff-merges=first-parent --raw` (todo commit, com os pais de verdade e o que mudou contra o
+ * 1º pai): `nos` (sha ⇒ `{ ct, pais, mud }`, `mud` = id ⇒ estado do arquivo naquele commit, só nos commits que o mudam), `ids` (todo plano que o histórico já teve)
+ * e `topo`. Só LÊ a saída (a cada 4096 linhas confere `expirou`, o orçamento da leitura); a data de cada plano sai depois, por `dataDoPlano`, só do plano pedido.
+ * Saída fora da forma (cabeçalho, pai ou linha estranha, HEAD que não veio) lança: data nunca é inventada.
+ */
+function logDe(saida, head, expirou) {
+  const nos = new Map();
+  const ids = new Set();
+  let no = null;
+  let lidas = 0;
+  for (const l of saida.split('\n')) {
+    if ((++lidas & 4095) === 0 && expirou()) throw new PrazoEsgotado();
+    if (l.startsWith('@')) {
+      const [sha, ct, ...pais] = l.slice(1).split(' ');
+      if (!SHA_RE.test(sha) || !/^\d{1,12}$/.test(ct) || pais.some((p) => p !== '' && !SHA_RE.test(p))) throw new Error('cabeçalho do log fora da forma');
+      no = { ct: Number(ct), pais: pais.filter((p) => p !== ''), mud: null };
+      nos.set(sha, no);
+    } else if (l.startsWith(':')) {
+      const t = l.indexOf('\t');
+      const campos = l.slice(1, t).split(' ');
+      if (no === null || t < 0 || campos.length !== 5) throw new Error('linha do log fora da forma');
+      const m = PLANO_GIT_RE.exec(l.slice(t + 1));
+      if (m === null) continue; // nome que o git cita entre aspas, ou outro arquivo: não é plano
+      ids.add(m[1]);
+      (no.mud ??= new Map()).set(m[1], /^0+$/.test(campos[3]) ? null : `${campos[1]} ${campos[3]}`);
+    }
+  }
+  if (!nos.has(head)) throw new Error('HEAD fora do log');
+  return { topo: head, nos, ids };
+}
+
+/**
+ * Data (segundos) do plano `id` que `git log -1 --format=%ct <HEAD> -- <plano>` daria, ou `null` (sem commit), caminhando o `log` só por esse plano. Com um
+ * caminho só, o git parte do HEAD e, em cada commit, segue o 1º pai em que o arquivo é IGUAL (modo e blob), sem olhar o outro lado do merge; o commit que mostra
+ * é o primeiro que não é igual a nenhum pai (na raiz: o que tem o arquivo). O estado do arquivo em cada commit sai da cadeia do 1º pai; a caminhada é a mesma do
+ * git. A cada 256 passos confere `expirou` (o orçamento da leitura) e, esgotado, lança `PrazoEsgotado`: nada guardado, nada inventado. `aoCaminhar(id)` (testes)
+ * conta as caminhadas. Plano que o histórico nunca teve não caminha. Pai que o log não trouxe lança.
+ */
+export function dataDoPlano(log, id, expirou = () => false, aoCaminhar = () => {}) {
+  const { topo, nos, ids } = log;
+  if (!ids.has(id)) return null;
+  aoCaminhar(id);
+  const memo = new Map();
+  let passos = 0;
+  const estado = (inicio) => { // estado do arquivo no commit: o do 1º pai até um commit que o muda; raiz sem o arquivo ⇒ ausente
+    const trilha = [];
+    let c = inicio;
+    let s;
+    for (;;) {
+      if ((passos++ & 255) === 0 && expirou()) throw new PrazoEsgotado();
+      if (memo.has(c)) { s = memo.get(c); break; }
+      const n = nos.get(c);
+      if (n === undefined) throw new Error('pai fora do log');
+      if (n.mud?.has(id)) { s = n.mud.get(id); break; }
+      if (n.pais.length === 0) { s = null; break; }
+      trilha.push(c);
+      c = n.pais[0];
+    }
+    for (const t of [...trilha, c]) memo.set(t, s);
+    return s;
+  };
+  let c = topo;
+  for (;;) {
+    const n = nos.get(c);
+    const s = estado(c);
+    if (n.pais.length === 0) return s === null ? null : n.ct;
+    const igual = n.pais.find((p) => estado(p) === s);
+    if (igual === undefined) return n.ct;
+    c = igual;
+  }
+}
+
+/**
+ * O log de `head` por UM processo do git, com o prazo `timeoutMs` (o que resta do orçamento) e a leitura da saída conferindo `expirou`. Lança se o git falha ou o prazo acaba.
+ * Cada flag tem a config contrária do repositório num teste (datas-config-do-repo): `log.showRoot` (a raiz sem linhas), `diff.renames` (par de caminhos numa
+ * linha só), `log.diffMerges` (merge sem linhas, repetido ou combinado) e `log.showSignature` (chama o gpg). `core.quotepath` e `core.abbrev` não pedem flag:
+ * id fora de `ID_SEGURO_RE` nunca é consultado (cita-se ou não, o painel não o usa) e a abreviação do git é única por objeto, então 2 blobs nunca dão o mesmo texto.
+ * Sem `--full-history`, por equivalência medida (git 2.54; sonda no relatório): `--diff-merges=first-parent` já desliga a poda de merge; o git sem essa flag poda o 1º pai de
+ * um merge igual ao 2º em TODOS os planos (e o plano que só mudou ali ganha a data errada), e com ela a saída é idêntica à do `--full-history`. O teste
+ * `datas-iguais-ao-git-log-1 (full-history)` fica para derrubar um git que podasse mesmo assim.
+ */
+export function lerLogDoHead(git, cwd, head, timeoutMs = 10000, expirou = () => false) {
+  if (!SHA_RE.test(head)) throw new Error('HEAD fora da forma');
+  return logDe(git(cwd, ['-c', 'log.showRoot=true', 'log', head, '--sparse', '--diff-merges=first-parent', '--raw', '--no-renames',
+    '--no-show-signature', '--format=@%H %ct %P', '--', ':(glob).harness/entregas/*/plano.json'], timeoutMs), head, expirou);
+}
+
+/** `HEAD <sha>` de cada bloco do `git worktree list --porcelain`, por caminho; HEAD sem commit (zeros) ou fora da forma fica de fora. */
+function headsDe(saida) {
+  const m = new Map();
+  for (const bloco of String(saida).split(/\n\s*\n/)) {
+    const linhas = bloco.split('\n').map((l) => l.trim());
+    const wt = linhas.find((l) => l.startsWith('worktree '));
+    const h = linhas.find((l) => l.startsWith('HEAD '));
+    if (wt !== undefined && h !== undefined && SHA_RE.test(h.slice(5)) && !/^0+$/.test(h.slice(5))) m.set(wt.slice('worktree '.length), h.slice(5));
+  }
+  return m;
+}
+
+/**
+ * Onde guardar as datas: dentro do diretório do git da worktree principal (a 1ª da lista; no repositório bare, ele mesmo), que o git nunca versiona e todas as
+ * worktrees dividem. Sem a linha `worktree` ⇒ `null` (recalcula). Se esse diretório não aceita escrita (ou `.git` é um arquivo), a gravação falha em silêncio.
+ */
+function cacheDeDatas(saidaDaLista) {
+  const linhas = (String(saidaDaLista).split(/\n\s*\n/)[0] ?? '').split('\n').map((l) => l.trim());
+  const wt = linhas.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
+  if (wt === undefined) return null;
+  return linhas.includes('bare') ? join(wt, NOME_CACHE_DATAS) : join(wt, '.git', NOME_CACHE_DATAS);
+}
+
+/** Data guardada de um plano num HEAD: segundos, ou `null` = o histórico do HEAD nunca teve commit do plano (guardado para não reler o log por causa dele). */
+const dataValida = (ct) => ct === null || (Number.isSafeInteger(ct) && ct >= 0 && ct <= 999999999999);
+
+/** Lê o cache de datas (HEAD ⇒ plano ⇒ data) validando a forma inteira; qualquer desvio (ausente, grande, JSON ruim, versão, sha, id, data) derruba o arquivo todo ⇒ vazio. Só datas e shas entram. */
+function lerCacheDeDatas(caminho) {
+  const vazio = new Map();
+  if (caminho === null) return vazio;
+  const texto = lerTextoSeguro(caminho);
+  if (texto === null) return vazio;
+  let obj;
+  try { obj = JSON.parse(texto); } catch { return vazio; }
+  if (!ehObj(obj) || obj.v !== CACHE_DATAS_VERSAO || !ehObj(obj.heads)) return vazio;
+  const heads = new Map();
+  for (const [sha, porId] of Object.entries(obj.heads)) {
+    if (!SHA_RE.test(sha) || !ehObj(porId)) return vazio;
+    const datas = new Map();
+    for (const [id, ct] of Object.entries(porId)) {
+      if (!ID_SEGURO_RE.test(id) || !dataValida(ct)) return vazio;
+      datas.set(id, ct);
+    }
+    heads.set(sha, datas);
+  }
+  return heads;
+}
+
+const textoDoCache = (heads) => JSON.stringify({ v: CACHE_DATAS_VERSAO, heads: Object.fromEntries([...heads].map(([sha, datas]) => [sha, Object.fromEntries(datas)])) });
+
+/**
+ * Funde o que está em `memoria` com o que o arquivo tem AGORA (outra leitura pode ter gravado datas entre a nossa leitura e esta gravação, plano por plano), fica só com
+ * os HEADs que alguma worktree usa (`usados`: o que saiu não volta, o que está em uso não se perde) e grava por troca de arquivo (escreve num vizinho e renomeia: quem
+ * lê vê o arquivo antigo ou o novo, nunca um pedaço). Nada a mudar, sem permissão, disco cheio ou acima do teto ⇒ não grava, sem erro. Devolve `mapa` (o fundido) e
+ * `guardado` (o arquivo, depois da chamada, tem tudo o que `memoria` tem dos HEADs em uso: a volta seguinte parte dali).
+ */
+function gravarCacheDeDatas(caminho, memoria, usados, max) {
+  if (caminho === null) return { mapa: memoria, guardado: false };
+  const disco = lerCacheDeDatas(caminho);
+  const fundido = new Map();
+  for (const origem of [disco, memoria]) for (const [sha, porId] of origem) if (usados.has(sha)) fundido.set(sha, new Map([...(fundido.get(sha) ?? []), ...porId]));
+  const texto = textoDoCache(fundido);
+  if (texto === textoDoCache(disco)) return { mapa: fundido, guardado: true };
+  if (Buffer.byteLength(texto) > max) return { mapa: fundido, guardado: false };
+  const tmp = `${caminho}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    writeFileSync(tmp, texto, { flag: 'wx' });
+    renameSync(tmp, caminho);
+    return { mapa: fundido, guardado: true };
+  } catch {
+    try { unlinkSync(tmp); } catch { /* o vizinho nem chegou a nascer */ }
+    return { mapa: fundido, guardado: false };
+  }
+}
+
+/**
+ * As datas dos planos de cada HEAD, calculadas SÓ para o plano pedido e guardadas por sha e id (`de(head, cwd, id)`): plano já guardado no HEAD (com o "sem commit" `null`
+ * explícito) não abre processo nem caminha; plano que falta num HEAD guardado relê o log SÓ desse HEAD (1 vez por leitura, `logs`) e caminha só por ele; cada data nova é
+ * gravada NA HORA (se a leitura for morta no meio, o que já foi calculado fica). O orçamento (`orcamento`) cobre o git (o prazo é o que resta), a leitura da saída e a
+ * caminhada (elas conferem o relógio): sem nada, o plano fica sem data (`de` devolve `undefined`) e `orcamento.estourou` sobe; o que acabou no meio não é guardado.
+ * Outra falha (git, saída fora da forma) ⇒ `undefined` para o HEAD inteiro, sem gravar, e `falhou` fica verdadeiro. O cache só mantém HEAD que alguma worktree
+ * usa agora (`usados`). `aoCaminhar(head, id)` (testes) conta as caminhadas.
+ */
+function datasPorHead({ git, cachePath, usados, max, orcamento, aoCaminhar }) {
+  let cache = null;
+  const logs = new Map(); // HEAD ⇒ log desta leitura, ou `null` (git falhou, saída ruim ou prazo acabou: não se tenta de novo)
+  const expirou = () => orcamento.restante() <= 0;
+  const api = {
+    falhou: false,
+    de(head, cwd, id) {
+      cache ??= lerCacheDeDatas(cachePath);
+      const guardadas = cache.get(head);
+      if (guardadas?.has(id)) return guardadas.get(id);
+      if (!logs.has(head)) {
+        let log = null;
+        const resta = orcamento.restante();
+        if (resta <= 0) {
+          orcamento.estourou = true;
+        } else {
+          try {
+            log = lerLogDoHead(git, cwd, head, resta, expirou);
+          } catch (e) {
+            if (ehPrazoEsgotado(e)) orcamento.estourou = true; else api.falhou = true;
+          }
+        }
+        logs.set(head, log);
+      }
+      const log = logs.get(head);
+      if (log === null) return undefined;
+      let ct;
+      try {
+        ct = dataDoPlano(log, id, expirou, (i) => aoCaminhar?.(head, i));
+      } catch (e) {
+        if (ehPrazoEsgotado(e)) orcamento.estourou = true; else { api.falhou = true; logs.set(head, null); }
+        return undefined;
+      }
+      cache.set(head, new Map([...(guardadas ?? []), [id, ct]]));
+      const gravado = gravarCacheDeDatas(cachePath, cache, usados, max);
+      cache = gravado.mapa;
+      if (gravado.guardado) orcamento.avancou = true;
+      return ct;
+    },
+    gravar() {
+      if (cache === null) return;
+      cache = gravarCacheDeDatas(cachePath, cache, usados, max).mapa;
+    },
+  };
+  return api;
 }
 
 /** GM-20 REQ-LEG-1/3: plano antigo do card sem ponteiro, por `fluxo.planosLegados` (padrões já válidos); 2 arquivos ou mais para o mesmo PBI ⇒ não liga e avisa. */
@@ -362,8 +621,9 @@ function lerArvoreDoProjeto(caminho, fl1, idRe, legados = [], avisos = []) {
 
 /**
  * Põe `planoCommitMs` só nas entregas cujo `plano.json` DIFERE entre as árvores (ou está ilegível em alguma): com a mesma versão em todas, a escolha de
- * `escolherPlanoJson` dá o mesmo plano com ou sem data. Cada data custa 1 processo do git, e consultar todas eram entregas × worktrees por leitura
- * (102 de 111 chamadas, 2026-12-20), o que passava do prazo de 5 s do mod com a máquina ocupada. Tira o `planoTexto`, que não vai ao núcleo.
+ * `escolherPlanoJson` dá o mesmo plano com ou sem data. `commitMs(caminho, rel)` vem de `projetoDoRepo`: por padrão, as datas de todos os planos de um HEAD saem de UM
+ * processo do git e ficam guardadas por sha (`datasPorHead`); antes eram entregas × worktrees processos por leitura (102 de 111 chamadas, 2026-12-20; 709 e 28,4 s no
+ * piloto, 2026-12-26). Tira o `planoTexto`, que não vai ao núcleo.
  */
 function datarPlanosDivergentes(arvores, commitMs) {
   const porId = new Map();
@@ -372,9 +632,16 @@ function datarPlanosDivergentes(arvores, commitMs) {
       if (e.plano !== null) porId.set(e.id, [...(porId.get(e.id) ?? []), { caminho: a.caminho, e }]);
     }
   }
+  const divergentes = new Set();
   for (const [id, lista] of porId) {
     if (lista.length < 2 || lista.every(({ e }) => e.planoTexto !== null && e.planoTexto === lista[0].e.planoTexto)) continue;
-    for (const { caminho, e } of lista) e.planoCommitMs = commitMs(caminho, join('.harness', 'entregas', id, 'plano.json'));
+    divergentes.add(id);
+  }
+  // árvore por árvore, não plano por plano: as datas de um HEAD saem juntas, depois que o log dele foi lido; sem o orçamento da leitura, ficam HEADs inteiros por ler, não um pedaço de cada
+  for (const a of arvores) {
+    for (const e of a.entregas) {
+      if (e.plano !== null && divergentes.has(e.id)) e.planoCommitMs = commitMs(a.caminho, join('.harness', 'entregas', e.id, 'plano.json'));
+    }
   }
   for (const a of arvores) for (const e of a.entregas) delete e.planoTexto;
 }
@@ -415,7 +682,8 @@ function titulosDosEpics(arvores, fl2Bruto, avisos) {
 
 /**
  * Visão de projeto (REQ-ENT-2 emenda 4): lê TODAS as worktrees de `git worktree list` (a atual primeiro; falha do git ⇒ só a atual + aviso) e entrega a
- * `projetarProjeto` (núcleo puro, T31). Só LÊ. `deps.worktreeList(atual)` e `deps.commitMs(caminho, rel)` trocam o `git` (testes).
+ * `projetarProjeto` (núcleo puro, T31). Só LÊ (a única escrita é o cache de datas, dentro do diretório do git). Testes trocam: `deps.worktreeList(atual)` (a lista),
+ * `deps.commitMs(caminho, rel)` (a data por plano, sem cache), `deps.git(cwd, args, prazoMs)` (o git das datas), `deps.cachePath` (arquivo do cache; `null` = sem cache), `deps.cacheMax` (teto em bytes), `deps.relogio` e `deps.orcamentoMs` (o orçamento das datas) e `deps.aoCaminhar(head, id)` (conta as caminhadas).
  */
 export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }) {
   const fl1 = relativoSeguro(cfg?.fluxo?.mapeamento?.FL1);
@@ -425,6 +693,7 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
   const lista = (deps.worktreeList ?? worktreeListDoGit)(atual);
   const wt = worktreesDe(lista, real(atual));
   const branches = lista.ok ? new Map([...branchesDe(lista.saida)].map(([c, b]) => [real(c), b])) : new Map();
+  const headsDoGit = lista.ok ? new Map([...headsDe(lista.saida)].map(([c, h]) => [real(c), h])) : new Map();
   const caminhos = [...new Set(wt.caminhos.map(real))];
   const avisosLeg = [];
   const legados = [];
@@ -441,7 +710,31 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
     const branch = branches.get(c) ?? null;
     return { ...lerArvoreDoProjeto(c, fl1, idRe, legados, avisosLeg), branch };
   });
-  datarPlanosDivergentes(arvores, deps.commitMs ?? commitMsDe);
+  // `deps.commitMs` (testes) troca tudo; sem ele, as datas saem do git por HEAD, guardadas em disco (`datasPorHead`); HEAD ou id fora da forma segura ⇒ o git por plano
+  let datas = null;
+  let orcamento = null;
+  let commitMs = deps.commitMs;
+  if (commitMs === undefined) {
+    const cachePath = 'cachePath' in deps ? deps.cachePath : lista.ok ? cacheDeDatas(lista.saida) : null;
+    const git = deps.git ?? gitDasDatas;
+    orcamento = orcamentoDeDatas(deps.relogio ?? (() => performance.now()), deps.orcamentoMs ?? ORCAMENTO_DATAS_MS);
+    datas = datasPorHead({ git, cachePath, usados: new Set(headsDoGit.values()), max: deps.cacheMax ?? CACHE_DATAS_MAX, orcamento, aoCaminhar: deps.aoCaminhar });
+    commitMs = (caminho, rel) => {
+      const head = headsDoGit.get(caminho);
+      const id = rel.split(sep)[2] ?? '';
+      if (head === undefined || !ID_SEGURO_RE.test(id)) return commitMsDe(caminho, rel, git, orcamento);
+      const ct = datas.de(head, caminho, id); // segundos; `null` = sem commit; `undefined` = sem data nesta leitura
+      return typeof ct === 'number' ? ct * 1000 : null;
+    };
+  }
+  datarPlanosDivergentes(arvores, commitMs);
+  if (datas?.falhou) avisosLeg.push('datas dos planos: leitura do git falhou, vale a árvore atual');
+  if (orcamento?.estourou) {
+    avisosLeg.push(orcamento.avancou
+      ? 'datas dos planos: tempo esgotado, parte dos planos ficou sem data e vale a árvore atual; a próxima leitura continua de onde parou'
+      : 'datas dos planos: tempo esgotado sem guardar nenhuma data nova (um HEAD sozinho pode não caber no tempo, ou o cache não grava): parte dos planos segue sem data e vale a árvore atual');
+  }
+  datas?.gravar();
   const avisos = [...(wt.aviso === null ? [] : [wt.aviso]), ...avisosLeg];
   // GM-16 T4: o que a config diz chega ao núcleo (que nunca lê config, D-G27). Ausente cai no padrão; ilegível avisa e cai no padrão, nunca "ok".
   let statusFl1 = cfg?.fluxo?.status?.FL1;

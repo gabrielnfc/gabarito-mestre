@@ -352,7 +352,7 @@ function esperaLegivel(e        )          {
 }
 
 /**
- * GM-23 T5 (REQ-TETO-4, N4): task ÓRFÃ = em voo (`EM_VOO`) com a retomada gasta (REQ-AUT-1 e REQ-TET-2: 1 vez por trecho sem progresso; só a origem `retomada` gasta, o dono, a Sombra e o `task.bloqueada` não; o `review.veredito` e o `task.concluida` sem motivo da task devolvem a vez).
+ * GM-23 T5 (REQ-TETO-4, N4): task ÓRFÃ = em voo (`EM_VOO`) com a retomada gasta (REQ-AUT-1 e REQ-TET-2: 1 vez por trecho sem progresso; só a origem `retomada` gasta, o dono, a Sombra e o `task.bloqueada` não; o `review.veredito`, o `task.concluida` sem motivo e a reentrega `gate` com sha novo, que o último revisor não recebeu, da task devolvem a vez).
  * A regra ÚNICA de `proximaAcao` (decide `retomar` ou `nao_conseguiu`) e de `liberarTeto` (aceita a órfã, recusa a em voo sem retomada gasta): lida só do diário, que não sabe dos agentes vivos.
  * Puro; diário que não ordena ou task que não projeta ⇒ `false` (quem recusa o diário inválido é a borda).
  * GM-27 T7 (REQ-ESP-1, devolução parcial): a retomada de um voo que teve uma `espera.declarada` legível (da task, ou da entrega sem `task`) também não gasta, no máximo 1 por voo
@@ -368,15 +368,22 @@ export function orfaComRetomadaGasta(eventos          , task        )          {
   let perdoadas = 0;
   let esperaNoVoo = false;
   let gasta = false;
+  // GM-35 T7 (REQ-TET-2): o `sha` que o ÚLTIMO `task.iniciada` do revisor da task recebeu; sem sha em texto nesse iniciar, não há o que comparar
+  let shaDoRevisor                    ;
   for (const e of ord.eventos) {
     if (e.tipo === 'espera.declarada') {
       if ((e.dados?.task === undefined || e.dados.task === task) && esperaLegivel(e)) esperaNoVoo = true;
       continue;
     }
     if (e.dados?.task !== task) continue;
-    if (e.tipo === 'task.iniciada') esperaNoVoo = false;
-    // GM-34 T1 (REQ-TET-2, #132): progresso da task devolve a vez: `review.veredito` e `task.concluida` SEM motivo. `task.iniciada` e a reentrega (`concluida` com `motivo`) não devolvem.
+    if (e.tipo === 'task.iniciada') {
+      esperaNoVoo = false;
+      if (e.dados?.papel === 'revisor') shaDoRevisor = typeof e.dados.sha === 'string' ? e.dados.sha : undefined;
+    }
+    // GM-34 T1 (REQ-TET-2, #132): progresso da task devolve a vez: `review.veredito` e `task.concluida` SEM motivo. `task.iniciada` e a reentrega (`concluida` com `motivo`) não devolvem, salvo a exceção da linha seguinte.
     else if (e.tipo === 'review.veredito' || (e.tipo === 'task.concluida' && e.dados?.motivo === undefined)) gasta = false;
+    // GM-35 T7 (REQ-TET-2): a reentrega por `gate` com sha em texto DIFERENTE do que o último revisor recebeu devolve a vez (há commit que ele não viu; é a saída do `sha_diferente`). Sem sha, com o mesmo sha ou com outro motivo, segue sem devolver.
+    else if (e.tipo === 'task.concluida' && e.dados?.motivo === 'gate' && typeof e.dados.sha === 'string' && shaDoRevisor !== undefined && e.dados.sha !== shaDoRevisor) gasta = false;
     else if (e.tipo === 'despacho.negado') perdoadas += 1;
     else if (e.tipo === 'task.reaberta' && e.dados?.origem === 'retomada') {
       if (perdoadas > 0) { perdoadas -= 1; continue; }
