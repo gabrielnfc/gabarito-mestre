@@ -99,7 +99,7 @@ export function interpretarSinalLoop(texto, sessao) {
   try { o = JSON.parse(texto); } catch { return nc; }
   if (o === null || typeof o !== 'object' || Array.isArray(o) || o.sessao !== sessao) return nc;
   if (!['armado', 'ausente', 'nao_conferivel'].includes(o.estado) || !Number.isSafeInteger(o.intervalo) || !Number.isSafeInteger(o.dinamico) || typeof o.em !== 'string') return nc;
-  return { estado: o.estado, intervalo: o.intervalo, dinamico: o.dinamico, sessao: o.sessao, em: o.em };
+  return { estado: o.estado, intervalo: o.intervalo, dinamico: o.dinamico, sessao: o.sessao, em: o.em, ...(typeof o.origem === 'string' ? { origem: o.origem } : {}) }; // a origem só existe no sinal que o relógio gravou (GM-35 T6)
 }
 
 /** `session_crons` do Stop ⇒ `{estado, intervalo, dinamico}`. Pura. */
@@ -111,6 +111,8 @@ export function sinalDoLoop(e) {
   const intervalo = l.filter((c) => c.recurring === true).length;
   return { estado: 'armado', intervalo, dinamico: l.length - intervalo };
 }
+
+const ORIGEM_RELOGIO = 'relogio'; // o sinal gravado pelo relógio leva esta origem (GM-35 T6); o disco não diz quem armou sem ela: um /loop com intervalo grava o mesmo {armado, 1, 0}
 
 const SCRIPT_SINAL_LOOP = `/*gabarito:loop*/
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
@@ -125,13 +127,28 @@ import(url).then((m) => {
 }).catch(() => process.exit(1));`;
 
 /** `{argv, stdin}` para `$.process.run` (cwd = a raiz da sessão): grava o sinal da sessão na raiz PRINCIPAL, só em repo com onboarding. Dado fora da forma ⇒ `null`. */
-export function gravarSinalLoop({ pluginRoot, estado, intervalo, dinamico, sessao, emMs } = {}) {
+export function gravarSinalLoop({ pluginRoot, estado, intervalo, dinamico, sessao, emMs, origem } = {}) {
   if (typeof pluginRoot !== 'string' || pluginRoot === '' || !['armado', 'ausente', 'nao_conferivel'].includes(estado)) return null;
   if (!Number.isSafeInteger(intervalo) || !Number.isSafeInteger(dinamico) || !Number.isFinite(emMs)) return null;
+  if (origem !== undefined && origem !== ORIGEM_RELOGIO) return null; // a única origem que existe é a do relógio; o /loop e o Stop gravam sem o campo
   const url = ('file://' + encodeURI(`${pluginRoot}/gates/dist/guarda.js`)).replace(/#/g, '%23').replace(/\?/g, '%3F');
   const arquivo = arquivoSinalLoop(sessao);
   if (arquivo === null) return null; // sem id do hook não há chave: não grava (arquivo único por repo foi o MAJOR do review r1)
-  return { argv: ['node', '-e', SCRIPT_SINAL_LOOP], stdin: JSON.stringify({ url, arquivo, sinal: { estado, intervalo, dinamico, sessao, em: new Date(emMs).toISOString() } }) };
+  return { argv: ['node', '-e', SCRIPT_SINAL_LOOP], stdin: JSON.stringify({ url, arquivo, sinal: { estado, intervalo, dinamico, sessao, em: new Date(emMs).toISOString(), ...(origem === undefined ? {} : { origem }) } }) };
+}
+
+const SCRIPT_LER_SINAL = `/*gabarito:lersinal*/
+const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
+const { arquivo } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
+let texto = null;
+try { texto = fs.readFileSync(path.join(path.dirname(comum), '.harness', arquivo), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') process.exit(1); }
+process.stdout.write(JSON.stringify({ ok: true, texto }) + '\\n');`;
+
+/** `{argv, stdin}` para `$.process.run` (cwd = a raiz da sessão): lê o arquivo do sinal da sessão na raiz PRINCIPAL; arquivo ausente ⇒ `{ok: true, texto: null}`, outro erro de leitura ⇒ rc 1. Sessão sem chave ⇒ `null`. */
+export function lerSinalGravado({ sessao } = {}) {
+  const arquivo = arquivoSinalLoop(sessao);
+  return arquivo === null ? null : { argv: ['node', '-e', SCRIPT_LER_SINAL], stdin: JSON.stringify({ arquivo }) };
 }
 
 /** Grava o sinal da sessão `e.session_id`: `armado` quando o relógio fala (`ativo`), senão o que os `session_crons` do Stop dizem. Devolve o instante gravado (ms), ou `null` se não gravou. */
@@ -139,11 +156,12 @@ async function publicarSinalLoop($, e, armado = relogioFala) {
   let cwd;
   try { cwd = await $.session.root(); } catch { return null; }
   const emMs = await agoraDoMod($);
-  const q = gravarSinalLoop({ pluginRoot: $.plugin.root, ...sinalComRelogio(e, armado), sessao: e?.session_id, emMs });
+  const q = gravarSinalLoop({ pluginRoot: $.plugin.root, ...sinalComRelogio(e, armado), sessao: e?.session_id, emMs, origem: armado === true ? ORIGEM_RELOGIO : undefined });
   if (q === null) return null;
   let r;
   try { r = await $.process.run(q.argv, { cwd, stdin: q.stdin, timeoutMs: 5000 }); } catch { return null; /* sem ponte: o sinal fica velho, o leitor trata como não conferível */ }
   if (r?.exitCode !== 0) return null; // o gravador que sai com erro não gravou: nada fica marcado, e a volta seguinte tenta de novo (GM-34 T6, review r1)
+  discoConhecido = e?.session_id; // gravou: o arquivo desta sessão é o que o mod escreveu, não há o que ler do disco antigo (GM-35 T6)
   // `armadoGravado` espelha o que o mod gravou no disco para a sessão: o armado marca (o Stop e a volta contam a hora do mesmo `armado`; a renovação de 1 h parte da última gravação); outro estado gravado o desmarca
   if (armado === true) armadoGravado = { sessao: e.session_id, ms: emMs };
   else if (armadoGravado !== null && armadoGravado.sessao === e?.session_id) armadoGravado = null;
@@ -189,11 +207,32 @@ async function armarSinalDoRelogio($, propria, agoraMs) {
   await publicarSinalLoop($, { session_id: propria }, true);
 }
 
+let discoConhecido = null; // o id da sessão cujo arquivo de sinal esta carga do mod já leu ou gravou: a leitura da recarga acontece 1 vez por sessão (GM-35 T6)
+
+/** GM-35 T6: o mod recarregou e perdeu `armadoGravado`. Na 1ª volta que cala (a que chegar aqui sem `armadoGravado`) lê o sinal da PRÓPRIA sessão no disco, 1 vez. Só o `armado` com a origem do relógio vira `armadoGravado`
+ * (a devolução de `calarRelogio` segue por ele); o de um /loop (sem origem, mesmo com intervalo), ausente, ilegível ou de outra sessão fica como está. O disco sem origem não diz quem armou: com /loop e relógio ligados
+ * juntos vale o último que gravou, e a recarga pode perder o do /loop. Leitura que falha (não inicia, rc, saída torta) não derruba a volta e não conta como feita: a volta seguinte tenta. */
+async function lerArmadoDaRecarga($, propria) {
+  if (discoConhecido === propria) return;
+  const q = lerSinalGravado({ sessao: propria });
+  if (q === null) return; // sem id da sessão não há arquivo: a volta seguinte tenta
+  try {
+    const r = await $.process.run(q.argv, { cwd: await $.session.root(), stdin: q.stdin, timeoutMs: 5000 });
+    if (r?.exitCode !== 0) return;
+    const j = JSON.parse(r.stdout);
+    if (j?.ok !== true) return;
+    discoConhecido = propria;
+    const s = interpretarSinalLoop(j.texto, propria);
+    if (s.estado === 'armado' && s.origem === ORIGEM_RELOGIO) armadoGravado = { sessao: propria, ms: Number.NEGATIVE_INFINITY }; // idade desconhecida: o relógio que voltar a falar grava armado na hora
+  } catch { /* sem leitura: tenta na volta seguinte */ }
+}
+
 /** O relógio parou de falar (falhou, passou do prazo, fala false ou ativo false): devolve o sinal NA HORA, sem esperar o Stop do mod, que grava num timer depois do evento Stop e depois do Stop real.
  * Só quando há `armado` do mod no disco para a sessão. O sinal é o que os últimos `session_crons` vistos dizem (do Stop da MESMA sessão); nenhum visto ⇒ `nao_conferivel`, que o Stop e o painel leem como desligado.
  * O gravador que falha deixa o `armado` marcado: a volta seguinte tenta de novo. Sessão que mudou (/clear): o armado antigo é de uma sessão que já foi, não há o que devolver na nova. */
 async function calarRelogio($, propria) {
   relogioFala = false; // o relógio parou de falar: o Stop também deixa de gravar armado
+  if (armadoGravado === null) await lerArmadoDaRecarga($, propria); // GM-35 T6: mod recém-carregado, o armado do relógio anterior pode estar no disco
   if (armadoGravado === null) return;
   if (propria === null || armadoGravado.sessao !== propria) { armadoGravado = null; return; }
   const vistos = cronsVistos !== null && cronsVistos.sessao === propria ? cronsVistos.lista : undefined;
