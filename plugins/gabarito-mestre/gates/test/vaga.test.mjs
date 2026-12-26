@@ -800,18 +800,31 @@ test('abrir-failed-conta-e-nao-prende: rc 0 com id e state failed; 1 tentativa; 
   });
 });
 
-test('abrir-failed-nao-espera-o-prazo: com a falha já conhecida, a abertura para na 1ª consulta da lista (conta as consultas ao falso, sem relógio)', async () => {
-  await caso(async (a) => {
-    const R = new Sessao(a, 'claude-r1');
-    await registrarVaga(a, R);
-    a.modo('failed');
-    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 5000, passo: 100 } });
-    assert.equal(r.erro, 'abertura_falhou', JSON.stringify(r));
-    const chamadas = lerLinhas(join(a.fake, 'argv.jsonl')).map((x) => x.argv);
-    const aposBg = chamadas.slice(chamadas.findIndex((x) => x.includes('--bg')) + 1).filter((x) => x[0] === 'agents');
-    // sem esperar o prazo: o produto consulta a lista 1 vez depois do --bg e para; esperando o prazo (5000 ms / passo 100) seriam dezenas
-    assert.equal(aposBg.length, 1, `consultas à lista depois do --bg: ${aposBg.length}`);
-  });
+test('abrir-failed-nao-espera-o-prazo: com a falha já conhecida, a abertura sai antes do prazo (a menor de até 3 medidas) e consulta a lista 1 vez depois do --bg', async () => {
+  // O tempo é a regra aqui (REQ-GAT-5): vale a menor de várias medidas, nunca uma só. Cada medida é um ambiente novo; a sobra é o prazo gravado
+  // na reserva (agora + esperaPosse, do próprio produto) menos o relógio na volta do runner. Espera em laço ou espera única só voltam com o
+  // prazo vencido (sobra <= 0) em TODAS as medidas; o produto íntegro volta em ~0,3 s dos 10 s e para na 1ª medida.
+  const sobras = [];
+  for (let medida = 1; medida <= 3; medida++) {
+    let passou = false;
+    await caso(async (a) => {
+      const R = new Sessao(a, 'claude-r1');
+      await registrarVaga(a, R);
+      a.modo('failed');
+      const r = await abrirVaga(a, R, { cfg: { esperaPosse: 10000, passo: 100 } });
+      const sobra = vigente(a).reserva.prazo - Date.now();
+      assert.equal(r.erro, 'abertura_falhou', JSON.stringify(r));
+      sobras.push(sobra);
+      if (sobra <= 0) return;
+      passou = true;
+      // reforço (não fecha a regra sozinho): 1 consulta à lista depois do --bg; esperar em laço (10000 ms / passo 100) seriam dezenas
+      const chamadas = lerLinhas(join(a.fake, 'argv.jsonl')).map((x) => x.argv);
+      const aposBg = chamadas.slice(chamadas.findIndex((x) => x.includes('--bg')) + 1).filter((x) => x[0] === 'agents');
+      assert.equal(aposBg.length, 1, `consultas à lista depois do --bg: ${aposBg.length}`);
+    });
+    if (passou) break;
+  }
+  assert.ok(Math.max(...sobras) > 0, `a abertura esperou o prazo inteiro em todas as medidas (sobra do prazo, ms: ${sobras.join(', ')})`);
 });
 
 test('abrir-prazo-vira-incerta: sem entrada e sem posse até o prazo', async () => {
