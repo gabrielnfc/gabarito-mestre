@@ -496,7 +496,9 @@
     {
       "id": "T17",
       "titulo": "Painel: sem medição e conta única",
-      "deps": [],
+      "deps": [
+        "T20"
+      ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/src/painel-esquadrao.ts",
         "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
@@ -594,6 +596,33 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t19.json"
     },
     {
+      "id": "T20",
+      "titulo": "Teste usa o git do PATH",
+      "deps": [
+        "T2"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/test/_git-do-path.mjs",
+        "plugins/gabarito-mestre/gates/test/git-do-path.test.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-projeto.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t20.json"
+      ],
+      "reqs": [
+        "REQ-GAT-5"
+      ],
+      "descricao": "2 testes fixam PATH em /usr/bin:/bin e caem quando o git do sistema não roda (no macOS, o /usr/bin/git é um atalho do Xcode que para até a licença ser aceita), com outro git bom no PATH de quem roda a suíte. Medido em 2026-12-26 na árvore da 2.8.4: 2 falhas em 8684 testes, só estas, e o CI Linux verde no mesmo commit. Um ajudante novo, _git-do-path.mjs, cria numa pasta do teste um `git` que chama, pelo caminho inteiro, o 1º git do PATH de quem roda; os 2 testes põem essa pasta na frente do PATH fixo. Assim o PATH do caso segue sem `claude` e sem nada além do git. Só teste: nenhum arquivo de produto muda.",
+      "aceite": [
+        "git-do-path-usa-o-1o: com um git de mentira na 1ª pasta do PATH e outro na 2ª, o `git` da pasta criada chama o 1º, com os argumentos e o rc dele; arquivo sem permissão de execução é pulado.",
+        "git-do-path-sem-git: PATH sem git ⇒ o ajudante lança com a mensagem que diz isso; nunca cria um git que não roda.",
+        "herdar-gravado-chega-ao-painel (painel-projeto.test.ts) e claude-ausente-do-path (loop-dono.test.mjs) passam com o /usr/bin/git parado, sem mudar asserção; em claude-ausente-do-path a asserção de que o PATH não tem `claude` continua e vale para a pasta nova.",
+        "No relatório: os 2 testes vermelhos antes e verdes depois, nesta máquina, com o /usr/bin/git parado.",
+        "Mutações, em git-do-path.test.mjs: T20a o ajudante aponta para /usr/bin/git; T20b usa o último git do PATH; T20c não confere a permissão de execução."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/git-do-path.test.mjs test/painel-projeto.test.ts test/loop-dono.test.mjs",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t20.json"
+    },
+    {
       "id": "T11",
       "titulo": "Versão 2.8.4 e fumaça",
       "deps": [
@@ -609,7 +638,8 @@
         "T16",
         "T17",
         "T18",
-        "T19"
+        "T19",
+        "T20"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/.claude-plugin/plugin.json",
