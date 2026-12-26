@@ -322,7 +322,7 @@ export function herdarTasks(raiz, { rodar, entrega, arquivo, gravar = false, dry
     if (!TASK_ID_RE.test(it.task)) return { ...base, estado: 'recusada', motivo: 'task: id fora da forma (ex. T3)' };
     if (vistas.has(it.task)) return { ...base, estado: 'recusada', motivo: 'task: repetida na lista' };
     vistas.add(it.task);
-    if (noPlano.has(it.task)) return { ...base, estado: 'recusada', motivo: 'task: está no plano.json da entrega (o loop mede, não se herda)' };
+    if (noPlano.has(it.task)) return { ...base, estado: 'recusada', motivo: 'task: está no plano.json da entrega (o loop mede, não se herda; para acertar entrega mesclada, o dono digita /gabarito-mestre:encerrar <entrega> <PR>)' };
     if (jaHerdadas.has(it.task)) return { ...base, estado: 'ja_herdada' };
     const o = conferirOrigem(raiz, it.origem, rodar);
     if (o.motivo !== undefined) return { ...base, estado: 'recusada', motivo: o.motivo };
