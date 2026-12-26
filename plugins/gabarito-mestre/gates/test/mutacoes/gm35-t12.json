@@ -10,16 +10,16 @@
  {
   "nome": "T12b_nao_guarda",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "if (caminho === null) return memoria;",
-  "para": "return memoria;",
+  "de": "writeFileSync(tmp, texto, { flag: 'wx' });",
+  "para": "void texto;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-guardadas-por-head test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T12c_ignora_o_sha_do_head",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "let datas = cache.get(head) ?? null;",
-  "para": "let datas = [...cache.values()][0] ?? null;",
+  "de": "const guardadas = cache.get(head);",
+  "para": "const guardadas = [...cache.values()][0];",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-guardadas-por-head test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -50,8 +50,8 @@
  {
   "nome": "T12d4_raiz_sem_o_plano_ganha_data",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "{ if (s !== null) datas.set(id, n.ct); break; }",
-  "para": "{ datas.set(id, n.ct); break; }",
+  "de": "if (n.pais.length === 0) return s === null ? null : n.ct;",
+  "para": "if (n.pais.length === 0) return n.ct;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-iguais-ao-git-log-1:.hist test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -74,7 +74,7 @@
  {
   "nome": "T12e_cache_ruim_vira_data",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "if (!ID_SEGURO_RE.test(id) || !Number.isSafeInteger(ct) || ct < 0 || ct > 999999999999) return vazio;",
+  "de": "if (!ID_SEGURO_RE.test(id) || !dataValida(ct)) return vazio;",
   "para": "if (false) return vazio;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-cache-ruim test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -90,7 +90,7 @@
  {
   "nome": "T12e3_cache_aceita_data_nao_inteira",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "!Number.isSafeInteger(ct) || ",
+  "de": "Number.isSafeInteger(ct) && ",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-cache-ruim test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -98,7 +98,7 @@
  {
   "nome": "T12e4_cache_aceita_data_negativa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": " || ct < 0",
+  "de": " && ct >= 0",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-cache-ruim test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -106,7 +106,7 @@
  {
   "nome": "T12e5_cache_aceita_data_acima_do_limite",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": " || ct > 999999999999",
+  "de": " && ct <= 999999999999",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-cache-ruim test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -144,6 +144,22 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T12e10_cache_nao_guarda_o_sem_commit",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "ct === null || (Number.isSafeInteger",
+  "para": "(Number.isSafeInteger",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-sem-commit-so-na-arvore-atual test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12e11_versao_do_cache_nao_sobe",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "const CACHE_DATAS_VERSAO = 2;",
+  "para": "const CACHE_DATAS_VERSAO = 1;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-cache-ruim test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T12f_teto_grava_no_limite_exato",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
   "de": "Buffer.byteLength(texto) > max)",
@@ -170,7 +186,7 @@
  {
   "nome": "T12g4_regrava_sem_mudanca",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "texto === textoDoCache(disco) || ",
+  "de": "if (texto === textoDoCache(disco)) return { mapa: fundido, guardado: true };",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-guardadas-por-head test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -184,9 +200,9 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T12h2_falha_do_git_repete_por_plano",
+  "nome": "T12h2_log_do_head_nao_lembrado",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "      if (prontos.has(head)) return prontos.get(head);\n",
+  "de": "logs.set(head, log);",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-sem-git-e-nao test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -205,6 +221,14 @@
   "de": "  datas?.gravar();\n",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-guardadas-por-head test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12h5_head_de_log_ruim_segue_sendo_lido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "else { api.falhou = true; logs.set(head, null); }",
+  "para": "else { api.falhou = true; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-saida-fora-da-forma test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -314,8 +338,8 @@
  {
   "nome": "T12m2_mantem_head_que_ninguem_usa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "if (usados.has(sha)) fundido.set(sha, datas);",
-  "para": "fundido.set(sha, datas);",
+  "de": "if (usados.has(sha)) fundido.set(",
+  "para": "fundido.set(",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-cache-fundido test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -330,9 +354,17 @@
  {
   "nome": "T12m4_so_grava_ao_fim",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "cache.set(head, datas);\n            cache = gravarCacheDeDatas(cachePath, cache, usados, max);",
-  "para": "cache.set(head, datas);",
+  "de": "const gravado = gravarCacheDeDatas(cachePath, cache, usados, max);\n      cache = gravado.mapa;\n      if (gravado.guardado) orcamento.avancou = true;\n",
+  "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12m5_troca_o_plano_inteiro_do_head_na_fusao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "new Map([...(fundido.get(sha) ?? []), ...porId])",
+  "para": "new Map([...porId])",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-cache-fundido test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -348,7 +380,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
   "de": "{\n          orcamento.estourou = true;\n        } else {",
   "para": "{\n        } else {",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-acabou-entre-heads test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -386,8 +418,8 @@
  {
   "nome": "T12n7_git_do_head_com_prazo_fixo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "datas = datasDoHead(git, cwd, head, resta);",
-  "para": "datas = datasDoHead(git, cwd, head, 10000);",
+  "de": "log = lerLogDoHead(git, cwd, head, resta, expirou);",
+  "para": "log = lerLogDoHead(git, cwd, head, 10000, expirou);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -421,6 +453,22 @@
   "de": "timeout: Math.max(1, Math.floor(timeoutMs))",
   "para": "timeout: timeoutMs",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-cli: test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12n12_prazo_da_caminhada_nao_e_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "this.code = 'ETIMEDOUT';",
+  "para": "this.code = 'EOUTRO';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12n13_orcamento_zerado_ainda_caminha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "const expirou = () => orcamento.restante() <= 0;",
+  "para": "const expirou = () => orcamento.restante() < 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -461,6 +509,158 @@
   "de": "'--sparse', ",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=datas-iguais-ao-git-log-1 test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12p_calcula_tambem_o_que_nao_divergiu",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (e.plano !== null && divergentes.has(e.id)) e.planoCommitMs",
+  "para": "if (e.plano !== null) e.planoCommitMs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-so-o-pedido test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12p2_caminha_plano_que_o_historico_nunca_teve",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (!ids.has(id)) return null;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-caminhada-confere test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12p3_caminhada_nao_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "  aoCaminhar(id);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-so-o-pedido test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12q_caminhada_nao_confere_o_relogio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if ((passos++ & 255) === 0 && expirou()) throw new PrazoEsgotado();",
+  "para": "passos++;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-caminhada-confere test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12q2_caminhada_confere_a_cada_4096_passos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "(passos++ & 255)",
+  "para": "(passos++ & 4095)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-caminhada-confere test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12q3_caminhada_confere_a_cada_64_passos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "(passos++ & 255)",
+  "para": "(passos++ & 63)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-caminhada-confere test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12q4_leitura_do_log_nao_confere_o_relogio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if ((++lidas & 4095) === 0 && expirou()) throw new PrazoEsgotado();\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-caminhada-confere test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12q5_leitura_do_log_confere_a_cada_1024_linhas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "(++lidas & 4095)",
+  "para": "(++lidas & 1023)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-caminhada-confere test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12q6_caminhada_sem_orcamento_comeca_e_grava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "ct = dataDoPlano(log, id, expirou, (i) => aoCaminhar?.(head, i));",
+  "para": "ct = dataDoPlano(log, id, () => false, (i) => aoCaminhar?.(head, i));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12r_sem_commit_nao_fica_guardado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "cache.set(head, new Map([...(guardadas ?? []), [id, ct]]));",
+  "para": "if (ct !== null) cache.set(head, new Map([...(guardadas ?? []), [id, ct]]));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-sem-commit-so-na-arvore-atual test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12r2_head_guardado_vale_por_todos_os_planos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (guardadas?.has(id)) return guardadas.get(id);",
+  "para": "if (guardadas !== undefined) return guardadas.get(id);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-id-que-falta-no-head-guardado test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12r3_sem_commit_vira_data_zero",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "? ct * 1000 : null;",
+  "para": "? ct * 1000 : 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-sem-commit-so-na-arvore-atual test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12s_aviso_sempre_promete_continuar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "avisosLeg.push(orcamento.avancou",
+  "para": "avisosLeg.push(true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12s2_aviso_nunca_promete_continuar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "avisosLeg.push(orcamento.avancou",
+  "para": "avisosLeg.push(false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12s3_avanco_sem_guardar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (gravado.guardado) orcamento.avancou = true;",
+  "para": "orcamento.avancou = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12s4_sem_cache_conta_como_guardado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (caminho === null) return { mapa: memoria, guardado: false };",
+  "para": "if (caminho === null) return { mapa: memoria, guardado: true };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12s5_acima_do_teto_conta_como_guardado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (Buffer.byteLength(texto) > max) return { mapa: fundido, guardado: false };",
+  "para": "if (Buffer.byteLength(texto) > max) return { mapa: fundido, guardado: true };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12s6_troca_que_falha_conta_como_guardada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "    try { unlinkSync(tmp); } catch { /* o vizinho nem chegou a nascer */ }\n    return { mapa: fundido, guardado: false };",
+  "para": "    try { unlinkSync(tmp); } catch { /* o vizinho nem chegou a nascer */ }\n    return { mapa: fundido, guardado: true };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-orcamento-total test/painel-datas-plano.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T12t_arvore_por_arvore_vira_plano_por_plano",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "for (const a of arvores) {\n    for (const e of a.entregas) {\n      if (e.plano !== null && divergentes.has(e.id)) e.planoCommitMs = commitMs(a.caminho, join('.harness', 'entregas', e.id, 'plano.json'));\n    }\n  }",
+  "para": "for (const id of divergentes) for (const a of arvores) for (const e of a.entregas) if (e.id === id && e.plano !== null) e.planoCommitMs = commitMs(a.caminho, join('.harness', 'entregas', e.id, 'plano.json'));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=datas-head-por-head test/painel-datas-plano.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
