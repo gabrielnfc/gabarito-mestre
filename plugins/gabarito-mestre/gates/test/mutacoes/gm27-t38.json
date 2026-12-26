@@ -146,7 +146,7 @@
  {
   "nome": "T38r_tabela_velha_na_posse",
   "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
-  "de": "const id = identidade(atual, { sessao, pid, inicio }, tabelaDeProcessos);",
+  "de": "const id = identidade(atual, { sessao, pid, inicio }, () => (tabelaDaMorte = tabelaDoInicio()));",
   "para": "const id = identidade(atual, { sessao, pid, inicio }, tabela);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"rival-nasce-depois-da-foto \\(posse\\)\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -154,7 +154,7 @@
  {
   "nome": "T38s_tabela_velha_na_regente",
   "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
-  "de": "if (identidade(rg, { sessao, pid, inicio }, tabelaDeProcessos) === 'outra') return null;",
+  "de": "if (identidade(rg, { sessao, pid, inicio }, tabelaDoInicio) === 'outra') return null;",
   "para": "if (identidade(rg, { sessao, pid, inicio }, tabela) === 'outra') return null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"rival-nasce-depois-da-foto \\(regente\\)\" test/vaga.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"

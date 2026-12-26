@@ -2,8 +2,8 @@
   {
     "nome": "T1a_iniciada_devolve_a_vez",
     "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-    "de": "    if (e.tipo === 'task.iniciada') esperaNoVoo = false;\n    // GM-34 T1",
-    "para": "    if (e.tipo === 'task.iniciada') { esperaNoVoo = false; gasta = false; }\n    // GM-34 T1",
+    "de": "    if (e.tipo === 'task.iniciada') {\n      esperaNoVoo = false;\n      if (e.dados?.papel === 'revisor')",
+    "para": "    if (e.tipo === 'task.iniciada') {\n      esperaNoVoo = false;\n      gasta = false;\n      if (e.dados?.papel === 'revisor')",
     "teste": "node --experimental-strip-types --test --test-name-pattern retomada-iniciada-nao-devolve test/loop.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -42,8 +42,8 @@
   {
     "nome": "T1d_progresso_de_outra_task_devolve",
     "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-    "de": "    if (e.dados?.task !== task) continue;\n    if (e.tipo === 'task.iniciada') esperaNoVoo = false;",
-    "para": "    if (e.dados?.task !== task && e.tipo !== 'task.concluida') continue;\n    if (e.tipo === 'task.iniciada') esperaNoVoo = false;",
+    "de": "    if (e.dados?.task !== task) continue;\n    if (e.tipo === 'task.iniciada') {\n      esperaNoVoo = false;\n",
+    "para": "    if (e.dados?.task !== task && e.tipo !== 'task.concluida') continue;\n    if (e.tipo === 'task.iniciada') {\n      esperaNoVoo = false;\n",
     "teste": "node --experimental-strip-types --test --test-name-pattern retomada-progresso-de-outra-task-nao-devolve test/loop.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },

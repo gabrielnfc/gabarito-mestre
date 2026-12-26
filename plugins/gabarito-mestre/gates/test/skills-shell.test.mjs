@@ -1477,7 +1477,7 @@ test('skill-retomar-volta-com-progresso: a skill manda reabrir 1 vez por trecho 
   // a reentrega (`concluir --motivo`) não devolve: depois dela, a morte seguinte da retomada gasta para
   b.ok(['reabrir', 'T1']);
   b.amb.commitNaWt('T1', 'src/t1.txt', 'novo\n');
-  b.ok(['concluir', 'T1', '--motivo', 'gate']); b.ok(['iniciar', 'T1', 'revisor']);
+  b.ok(['concluir', 'T1', '--motivo', 'sombra']); b.ok(['iniciar', 'T1', 'revisor']);
   const reentrega = b.acao();
   assert.deepEqual([reentrega.tipo, reentrega.motivo], ['parar', 'nao_conseguiu'], 'a reentrega não devolve a vez');
 });

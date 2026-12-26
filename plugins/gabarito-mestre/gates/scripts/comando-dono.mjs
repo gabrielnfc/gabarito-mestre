@@ -7,6 +7,10 @@
  *   /gabarito-mestre:reabrir [<entrega>] <task>          `reabrirDono(...)`              (loop.mjs, T6; devolve a task de `fora` a `pendente`; idem)
  *   /gabarito-mestre:encerrar <entrega> <PR> [<versão>|parcial]  (`parcial`, GM-23 T14: grava `pr.parcial {entrega, pr}` e não encerra) grava `entrega.encerrada {entrega, pr, via:"dono", mergeado_em, versao?}` (GM-18, `encerrarEntrega` abaixo; o `gh` confere o PR)
  *
+ * GM-35 T18 (REQ-PNL-3, #164): `encerrar` também ACERTA entrega com `plano.json` e sem nenhum diário (grava o MESMO `entrega.encerrada`, o diário nasce com ele) e
+ * encerra em LOTE (`<entrega>[,<entrega>…] <PR>`, 2 a 20 ids, tudo ou nada, `parcial` só com 1). Nos 2 casos a PR é provada (`provarPr`): MERGED na base da entrega, commit do
+ * merge ancestral da base no git local, e ≥1 arquivo do plano (ou o plano.json) na PR. A entrega com diário, 1 por comando, segue pelo caminho de antes, sem essa prova.
+ *
  * Mesmo padrão e contrato de falha de `liberar-teto.mjs`: o modelo não chega aqui (cada skill tem `disable-model-invocation: true`, e a chamada via `Skill`
  * não dispara este hook); nenhum argumento do `loop.mjs` grava estes eventos com origem `dono` (as funções vivem FORA de `ESPEC`); o evento é gravado
  * ANTES do texto da skill (`onFailure: block` em hooks.json) e recusa vira `block` com a causa, nada gravado. Adaptador fino: a regra das tasks é de
@@ -25,10 +29,11 @@
  * Limite declarado (Q14): sob o mesmo usuário de SO, `node -e` com `diario.append` ou JSON falso neste script gravam um evento válido; o núcleo não distingue.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import * as diario from '../dist/diario.js';
 import { entregaPublicada, SESSAO_QUALQUER } from '../dist/guarda.js';
+import { normalizarCaminho } from '../dist/plano.js';
 import { encerramentoDe } from '../dist/trilha.js';
 
 const PREFIXO = 'gabarito-mestre:';
@@ -38,12 +43,25 @@ const ID_ENTREGA_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /** Mesma forma de `ENTREGA_RE` e `SEMVER_RE` de `formas.ts` e de `loop.mjs` (lá não exportadas): o ID vira diretório, a versão vem sem o `v`. */
 const ENTREGA_RE = /^[A-Z]+-\d+$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-/** O que o hook aceita de `encerrar`: `<entrega> <PR> [<versão>]`, 1 espaço entre eles, PR com `#` opcional, até 9 dígitos. */
+/** O que o hook aceita de `encerrar`: `<entrega>[,<entrega>…] <PR> [<versão>]`, 1 espaço entre eles, PR com `#` opcional, até 9 dígitos. A lista (GM-35 T18) é o 1º token, sem espaço. */
 const ARGS_ENCERRAR_RE = /^(\S+) #?(\d{1,9})(?: (\S+))?$/;
+/** GM-35 T18: o lote tem de 2 a 20 entregas distintas. */
+const LOTE_MAX = 20;
+/** sha1 ou sha256 de objeto git: o que vem do `gh` só vira argumento de git depois desta forma. */
+const OID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+/** O que o `gh pr view` precisa dar para a prova (GM-35 T18); o `gh` lista no máximo 100 `files`. */
+const GH_PROVA_CAMPOS = 'number,state,mergedAt,baseRefName,mergeCommit,changedFiles,files,commits';
+const GH_LISTA_MAX = 100;
+const PROVA_SAIDA_MAX = 8 * 1024 * 1024;
 /** GM-23 T14 (S11): o 3º argumento `parcial` (nunca é versão: `SEMVER_RE` exige X.Y.Z) reconhece o PR como parcial, sem encerrar. */
 const PARCIAL = 'parcial';
 const GH_TIMEOUT_MS = 5000; // F13 (medido 2026-11-21): `gh pr view` leva ~0,5 s; o hook tem 10 s
 const GH_SAIDA_MAX = 65536;
+/**
+ * GM-35 T18: limites das chamadas externas da PROVA do acerto e do lote, em ms. O hook tem 10 s (hooks.json); a soma de TODAS as chamadas em série (1 gh + até 5 git)
+ * fica sob `total_ms`, e cada chamada recebe `min(seu limite, o que resta do orçamento)`: gh ou git travado nunca passa de `total_ms`, com 3 s de folga para carregar o loop, ler os diários e gravar.
+ */
+export const LIMITES_DA_PROVA = Object.freeze({ gh_ms: 3000, git_ms: 1000, total_ms: 6000 });
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const SESSAO_PADRAO = 'dono';
 const ARGS_MAX = 2000;
@@ -115,6 +133,213 @@ function conferirPr(numero, cwd, opcoes) {
   return { ok: true, mergeado_em: mergedAt };
 }
 
+// ───────────── GM-35 T18 (REQ-PNL-3, #164): a PROVA do acerto sem diário e do lote ─────────────
+
+const naoConferido = (m) => ({ ok: false, erro: 'pr_nao_conferido', mensagem: `${m}; nada foi gravado` });
+const lista = (ids) => ids.join(', ');
+
+/** `gh pr view` com os campos da prova (1 chamada por PR, nunca por entrega). Padrão: o `gh` do `PATH`, só leitura; os testes põem um `gh` falso no `PATH` do subprocesso. */
+function ghProvaPadrao(numero, cwd, timeoutMs) {
+  return spawnSync('gh', ['pr', 'view', String(numero), '--json', GH_PROVA_CAMPOS], { cwd, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: PROVA_SAIDA_MAX });
+}
+function gitPadrao(args, cwd, timeoutMs) {
+  return spawnSync('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: PROVA_SAIDA_MAX });
+}
+
+/** O processo externo que não terminou (não achado, estourou, morto por sinal, erro de spawn) vira `pr_nao_conferido`; o rc ≠ 0 de quem terminou é do chamador. */
+function falhaDoProcesso(r, nome, timeoutMs) {
+  if (r?.error?.code === 'ENOENT') return naoConferido(`${nome} não encontrado no PATH (não consigo conferir o PR)`);
+  if (r?.error?.code === 'ETIMEDOUT' || r?.signal === 'SIGKILL' || r?.signal === 'SIGTERM') return naoConferido(`o ${nome} expirou em ${timeoutMs / 1000} s`);
+  if (r?.error) return naoConferido(`o ${nome} não rodou (${r.error.code ?? r.error.message})`);
+  if (r === null || typeof r !== 'object' || typeof r.status !== 'number') return naoConferido(`o ${nome} terminou sem código de saída`);
+  return null;
+}
+
+/**
+ * Orçamento TOTAL das chamadas externas da prova: o `gh` e todo `git` em série cabem em `total_ms`. Cada chamada recebe `min(seu limite, o que resta)`;
+ * sem nada a restar, a prova recusa em vez de esperar mais. O hook vencido não bloqueia: sem este corte, `gh` ou `git` travado deixaria o dono sem resposta.
+ */
+function orcamentoDaProva(opcoes) {
+  const fim = Date.now() + (opcoes.orcamentoMs ?? LIMITES_DA_PROVA.total_ms);
+  const fatia = (limite) => Math.min(limite, fim - Date.now());
+  const esgotado = () => naoConferido('o orçamento de tempo da prova (gh e git) acabou antes de conferir tudo');
+  return {
+    gh(numero, cwd) {
+      const t = fatia(opcoes.ghMs ?? LIMITES_DA_PROVA.gh_ms);
+      if (t <= 0) return esgotado();
+      let r;
+      try { r = (opcoes.ghProva ?? ghProvaPadrao)(numero, cwd, t); } catch (e) { return naoConferido(`o gh falhou (${e instanceof Error ? e.message : String(e)})`); }
+      return falhaDoProcesso(r, 'gh', t) ?? { ok: true, r };
+    },
+    git(args, cwd) {
+      const t = fatia(opcoes.gitMs ?? LIMITES_DA_PROVA.git_ms);
+      if (t <= 0) return esgotado();
+      let r;
+      try { r = (opcoes.git ?? gitPadrao)(args, cwd, t); } catch (e) { return naoConferido(`o git falhou (${e instanceof Error ? e.message : String(e)})`); }
+      return falhaDoProcesso(r, 'git', t) ?? { ok: true, r };
+    },
+  };
+}
+
+/** O plano da entrega como a prova o lê: `ausente`, `ilegivel` (com o motivo) ou `ok` com os caminhos de `arquivos` das tasks, normalizados como `validarPlano` (o título longo não impede acertar). */
+function lerPlanoDaProva(dirEntrega) {
+  const arq = `${dirEntrega}/plano.json`;
+  if (!existsSync(arq)) return { estado: 'ausente' };
+  try {
+    const p = JSON.parse(readFileSync(arq, 'utf8'));
+    if (p === null || typeof p !== 'object' || Array.isArray(p) || !Array.isArray(p.tasks)) return { estado: 'ilegivel', motivo: '`tasks` não é uma lista' };
+    const arquivos = new Set();
+    for (const t of p.tasks) {
+      if (t === null || typeof t !== 'object' || !Array.isArray(t.arquivos) || !t.arquivos.every((a) => typeof a === 'string')) return { estado: 'ilegivel', motivo: 'task sem `arquivos` em lista de caminhos' };
+      for (const a of t.arquivos) {
+        const n = normalizarCaminho(a);
+        if (n === null) return { estado: 'ilegivel', motivo: `caminho inválido em \`arquivos\`: ${a.slice(0, 80)}` };
+        arquivos.add(n);
+      }
+    }
+    return { estado: 'ok', arquivos };
+  } catch (e) {
+    return { estado: 'ilegivel', motivo: String(e instanceof Error ? e.message : e).split('\n')[0].slice(0, 120) };
+  }
+}
+
+/** Os arquivos da PR com 100 ou mais: o `git diff` do commit do merge, contra o pai (squash e merge commit) ou contra o início dos `commits` reaplicados (rebase). Só vale o intervalo cujo total bate com o `changedFiles` do gh. */
+function arquivosPeloGit(orc, raiz, oid, commits, changedFiles) {
+  const inicios = [`${oid}^`, ...(commits > 1 ? [`${oid}~${commits}`] : [])];
+  for (const inicio of inicios) {
+    const d = orc.git(['diff', '--name-only', '-z', '-M', inicio, oid], raiz);
+    if (!d.ok) return d;
+    if (d.r.status !== 0) continue;
+    const nomes = String(d.r.stdout).split('\0').filter((n) => n !== '');
+    if (nomes.length === changedFiles) return { ok: true, arquivos: nomes };
+  }
+  return naoConferido(`a PR tem ${changedFiles} arquivos (o gh lista só ${GH_LISTA_MAX}) e o git diff do commit do merge não os reproduz; rode git fetch e repita`);
+}
+
+/**
+ * A prova da PR, 1 vez por comando: o gh diz MERGED na base da entrega; o commit do merge está no git local e é ancestral da base (origin/<base> ou <base>);
+ * e a lista de arquivos da PR (gh; com 100 ou mais, junto com o git diff). Falha de gh ou de git é `pr_nao_conferido`, nunca prova.
+ * `{ok:true, mergeado_em, arquivos:Set}` ou `{ok:false, erro, mensagem}`.
+ */
+async function provarPr(raiz, pr, opcoes) {
+  const orc = orcamentoDaProva(opcoes);
+  const { lerBaseDaEntrega } = await import('../lib/config.mjs');
+  const { lerConfigEntrega, resolverBaseEntrega } = await import('../dist/entrega.js');
+  const base = lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base;
+  const lido = orc.gh(pr, raiz);
+  if (!lido.ok) return lido;
+  if (lido.r.status !== 0) return naoConferido(`o gh saiu com rc ${lido.r.status}: ${String(lido.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}`);
+  let j;
+  try { j = JSON.parse(String(lido.r.stdout)); } catch { return naoConferido('a saída do gh não é JSON'); }
+  const objeto = j !== null && typeof j === 'object' && !Array.isArray(j);
+  if (!objeto || j.number !== pr || typeof j.state !== 'string' || !(j.mergedAt === null || typeof j.mergedAt === 'string')) return naoConferido('a saída do gh está fora da forma do PR pedido');
+  if (j.state !== 'MERGED' || j.mergedAt === null) return { ok: false, erro: 'pr_nao_mergeado', mensagem: `o PR #${pr} não está mergeado (state ${j.state}, mergedAt ${j.mergedAt === null ? 'ausente' : j.mergedAt}); nada foi gravado` };
+  if (Number.isNaN(Date.parse(j.mergedAt))) return naoConferido(`mergedAt ${JSON.stringify(j.mergedAt)} não é uma data`);
+  if (j.baseRefName !== base) return { ok: false, erro: 'pr_base_diferente', mensagem: `o PR #${pr} foi mesclado em ${JSON.stringify(j.baseRefName)}, e a base da entrega é ${JSON.stringify(base)}; nada foi gravado` };
+  const oid = j.mergeCommit?.oid;
+  const arquivosDoGh = Array.isArray(j.files) && j.files.every((f) => f !== null && typeof f === 'object' && typeof f.path === 'string') ? j.files.map((f) => f.path) : null;
+  if (typeof oid !== 'string' || !OID_RE.test(oid) || arquivosDoGh === null || !Number.isInteger(j.changedFiles) || j.changedFiles < 0 || !Array.isArray(j.commits)) {
+    return naoConferido(`a saída do gh não traz o commit do merge e a lista de arquivos do PR #${pr}`);
+  }
+  const existe = orc.git(['cat-file', '-e', `${oid}^{commit}`], raiz);
+  if (!existe.ok) return existe;
+  if (existe.r.status !== 0) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está no git local: rode git fetch e repita`);
+  let dentro = false;
+  let fora = false;
+  for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
+    const a = orc.git(['merge-base', '--is-ancestor', oid, ref], raiz);
+    if (!a.ok) return a;
+    if (a.r.status === 0) { dentro = true; break; }
+    if (a.r.status === 1) fora = true;
+  }
+  if (!dentro) {
+    if (fora) return { ok: false, erro: 'pr_fora_da_base', mensagem: `o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral da base ${JSON.stringify(base)} no git local (rode git fetch e repita, ou confira a base); nada foi gravado` };
+    return naoConferido(`a base ${JSON.stringify(base)} não existe no git local (nem origin/${base}): rode git fetch e repita`);
+  }
+  const arquivos = new Set(arquivosDoGh);
+  if (j.changedFiles >= GH_LISTA_MAX || arquivosDoGh.length < j.changedFiles) {
+    const g = arquivosPeloGit(orc, raiz, oid, j.commits.length, j.changedFiles);
+    if (!g.ok) return g;
+    for (const n of g.arquivos) arquivos.add(n);
+  }
+  return { ok: true, mergeado_em: j.mergedAt, arquivos };
+}
+
+/**
+ * GM-35 T18 (REQ-PNL-3): o acerto de 1 entrega sem diário e o lote de 2 a 20. Tudo ou nada na conferência (nada é gravado antes de TODAS passarem); a prova da PR é 1 só.
+ * Ordem: cada entrega (pasta, diário, já encerrada, plano) ⇒ gh e git ⇒ arquivos da PR contra o plano de cada uma ⇒ pastas graváveis ⇒ simulação ⇒ gravação ⇒ releitura.
+ * Entrega já encerrada pelo MESMO PR é pulada no lote; por outro PR recusa tudo. Gravação que falha no meio devolve `gravacao_parcial` com o que gravou e o que não.
+ * O evento é o MESMO de hoje (`entrega.encerrada`, via dono): nenhum campo nem tipo novo.
+ */
+async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote }) {
+  const { contexto } = await import('./loop.mjs');
+  const raiz = contexto(cwd, { entrega: ids[0], sessao }).raiz;
+  const falhas = [];
+  const puladas = [];
+  const alvos = [];
+  for (const id of ids) {
+    const dir = diario.dirEntrega(raiz, id);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) { falhas.push({ id, erro: 'entrega_inexistente', mensagem: `a entrega ${id} não existe (sem .harness/entregas/${id}); nada foi criado` }); continue; }
+    const lido = diario.lerEstrito(dir);
+    if (!lido.ok) { falhas.push({ id, erro: 'diario_invalido', mensagem: `diário corrompido na entrega ${id} (${lido.motivo})` }); continue; }
+    const antes = encerramentoDe(lido.eventos, id);
+    if (antes.encerrada) {
+      if (antes.primeira.pr === pr) puladas.push(id);
+      else falhas.push({ id, erro: 'entrega_ja_encerrada', mensagem: `a entrega ${id} já está encerrada (PR #${antes.primeira.pr}, via ${antes.primeira.via}); para encerrar de novo, reabra antes com /${PREFIXO}reabrir-entrega ${id}` });
+      continue;
+    }
+    const plano = lerPlanoDaProva(dir);
+    if (lido.eventos.length === 0 && plano.estado === 'ausente') { falhas.push({ id, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl) e sem plano.json` }); continue; }
+    if (plano.estado === 'ilegivel') { falhas.push({ id, erro: 'plano_invalido', mensagem: `plano.json da entrega ${id} ilegível (${plano.motivo})` }); continue; }
+    alvos.push({ id, dir, eventos: lido.eventos, plano: plano.estado === 'ok' ? plano.arquivos : new Set(), planoJson: `.harness/entregas/${id}/plano.json` });
+  }
+  const recusa = (fs) => ({ ok: false, erro: fs[0].erro, mensagem: `${fs.length === 1 && !lote ? fs[0].mensagem : fs.map((f) => `${f.id}: ${f.mensagem}`).join('; ')}; nada foi gravado` });
+  if (falhas.length > 0) return recusa(falhas);
+  if (alvos.length === 0) return { ok: true, lote, pr, ...(versao === undefined ? {} : { versao }), encerradas: [], puladas };
+
+  const prova = await provarPr(raiz, pr, opcoes);
+  if (!prova.ok) return prova;
+  const semAEntrega = alvos.filter((a) => !prova.arquivos.has(a.planoJson) && ![...a.plano].some((f) => prova.arquivos.has(f)));
+  if (semAEntrega.length > 0) {
+    return { ok: false, erro: 'pr_sem_a_entrega', mensagem: `o PR #${pr} não mudou o plano.json nem arquivo do plano de ${lista(semAEntrega.map((a) => a.id))}; nada foi gravado` };
+  }
+  const naoGravaveis = alvos.filter((a) => { try { accessSync(a.dir, fsConstants.W_OK); return false; } catch { return true; } });
+  if (naoGravaveis.length > 0) return { ok: false, erro: 'gravacao_recusada', mensagem: `a pasta de ${lista(naoGravaveis.map((a) => a.id))} não aceita gravação; nada foi gravado` };
+
+  const ts = new Date().toISOString();
+  let autor = 'desconhecido';
+  try { autor = spawnSync('git', ['config', 'user.email'], { cwd: raiz, encoding: 'utf8', timeout: 1000 }).stdout.trim() || autor; } catch { /* sem user.email */ }
+  const dadosDe = (id) => ({ entrega: id, pr, via: 'dono', mergeado_em: prova.mergeado_em, ...(versao === undefined ? {} : { versao }) });
+  const semEfeito = alvos.filter((a) => {
+    const seq = Math.max(0, ...a.eventos.filter((e) => e.sessao === sessao).map((e) => e.seq)) + 1;
+    return !encerramentoDe([...a.eventos, { seq, ts, autor, sessao, agente: 'orquestrador', tipo: 'entrega.encerrada', dados: dadosDe(a.id), hash_anterior: null }], a.id).encerrada;
+  });
+  if (semEfeito.length > 0) {
+    return { ok: false, erro: 'encerramento_sem_efeito', mensagem: `o diário de ${lista(semEfeito.map((a) => a.id))} (ordenado por ts entre sessões) não daria a entrega por encerrada com este evento (há evento de outra sessão à frente do relógio); nada foi gravado` };
+  }
+
+  const gravar = opcoes.append ?? diario.append;
+  const gravadas = [];
+  for (const [i, a] of alvos.entries()) {
+    let motivo = null;
+    try {
+      const r = gravar(a.dir, sessao, { ts, autor, sessao, agente: 'orquestrador', tipo: 'entrega.encerrada', dados: dadosDe(a.id) });
+      if (!r.ok || r.gravado !== 'evento') motivo = `o diário recusou o evento (${r.ok ? r.gravado : r.erro})`;
+      else {
+        const depois = diario.lerEstrito(a.dir);
+        const enc = depois.ok ? encerramentoDe(depois.eventos, a.id) : null;
+        if (enc === null || !enc.encerrada || enc.primeira.via !== 'dono' || enc.primeira.pr !== pr || !entregaPublicada(raiz, a.id, SESSAO_QUALQUER)) motivo = 'o evento foi gravado mas o diário relido não dá a entrega por encerrada pelo dono';
+      }
+    } catch (e) { motivo = e instanceof Error ? e.message : String(e); }
+    if (motivo !== null) {
+      const faltam = alvos.slice(i).map((x) => x.id);
+      return { ok: false, erro: 'gravacao_parcial', mensagem: `falhou em ${a.id}: ${motivo}; gravadas: ${gravadas.length === 0 ? 'nenhuma' : lista(gravadas)}; não gravadas: ${lista(faltam)}; repita o mesmo comando: as gravadas serão puladas` };
+    }
+    gravadas.push(a.id);
+  }
+  return { ok: true, lote, entrega: ids[0], pr, ...(versao === undefined ? {} : { versao }), encerradas: gravadas, puladas, acerto: !lote };
+}
+
 /**
  * GM-18 (REQ-ENC-2): a ÚNICA gravação de `entrega.encerrada` com `via: "dono"`. Fora de `ESPEC`: nenhum argumento do CLI chega aqui, só o hook do comando que o dono
  * digita. Ordem: forma ⇒ pasta ⇒ diário legível ⇒ ainda não encerrada ⇒ `gh` (PR mergeado) ⇒ simulação ⇒ gravação ⇒ releitura. Cada recusa não grava nada.
@@ -123,20 +348,29 @@ function conferirPr(numero, cwd, opcoes) {
 export async function encerrarEntrega(cwd, args, sessao, opcoes = {}) {
   try {
     const m = typeof args === 'string' ? ARGS_ENCERRAR_RE.exec(args) : null;
-    if (m === null || !ENTREGA_RE.test(m[1]) || Number(m[2]) < 1 || (m[3] !== undefined && m[3] !== PARCIAL && !SEMVER_RE.test(m[3]))) {
+    const ids = m === null ? [] : m[1].split(',');
+    const lote = ids.length > 1;
+    if (m === null || ids.length > LOTE_MAX || new Set(ids).size !== ids.length || !ids.every((x) => ENTREGA_RE.test(x)) || Number(m[2]) < 1
+      || (m[3] !== undefined && m[3] !== PARCIAL && !SEMVER_RE.test(m[3])) || (lote && m[3] === PARCIAL)) {
       return { ok: false, erro: 'id_invalido', mensagem: `argumento ${JSON.stringify(String(args).slice(0, 80))} inválido (uso: ${USO.encerrar}); nada foi gravado` };
     }
-    const [, id, prTexto, terceiro] = m;
+    const [, , prTexto, terceiro] = m;
+    const id = ids[0];
     const parcial = terceiro === PARCIAL;
     const versao = parcial ? undefined : terceiro;
     const pr = Number(prTexto);
     if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return { ok: false, erro: 'argumento_invalido', mensagem: `sessão fora da forma ${SESSAO_RE}` };
+    if (lote) return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote });
     const { contexto } = await import('./loop.mjs');
     const c = contexto(cwd, { entrega: id, sessao });
     if (!existsSync(c.dirEntrega) || !statSync(c.dirEntrega).isDirectory()) return { ok: false, erro: 'entrega_inexistente', mensagem: `a entrega ${id} não existe (sem .harness/entregas/${id}); nada foi criado nem gravado` };
     const lido = diario.lerEstrito(c.dirEntrega);
     if (!lido.ok) return { ok: false, erro: 'diario_invalido', mensagem: `diário corrompido na entrega ${id} (${lido.motivo}); nada foi gravado` };
-    if (lido.eventos.length === 0) return { ok: false, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl); nada foi gravado` };
+    if (lido.eventos.length === 0) {
+      // GM-35 T18 (#164): o acerto. Entrega com plano.json e sem nenhum diário passa pela prova da PR; sem plano.json, ou com `parcial`, segue recusada como hoje.
+      if (!parcial && lerPlanoDaProva(c.dirEntrega).estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote });
+      return { ok: false, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl); nada foi gravado` };
+    }
     const antes = encerramentoDe(lido.eventos, id);
     if (antes.encerrada) {
       return { ok: false, erro: 'entrega_ja_encerrada', mensagem: `a entrega ${id} já está encerrada (PR #${antes.primeira.pr}, via ${antes.primeira.via}); para encerrar de novo, reabra antes com /${PREFIXO}reabrir-entrega ${id}; nada foi gravado` };
@@ -205,7 +439,11 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     if (comando === 'encerrar') {
       const r = await encerrarEntrega(cwd, args, sessao);
       if (r.ok === true && r.parcial === true) return { systemMessage: `PR #${r.pr} reconhecido como parcial da entrega ${r.entrega}: o painel deixa de avisar dele; a entrega segue em curso.` };
-      return r.ok === true ? { systemMessage: `Entrega ${r.entrega} encerrada pelo dono (PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}): passa a contar como entregue.` } : bloquear(nome, `${r.erro}: ${r.mensagem}`);
+      if (r.ok === true && r.lote === true) {
+        const partes = [...(r.encerradas.length > 0 ? [`encerradas pelo dono: ${lista(r.encerradas)}`] : []), ...(r.puladas.length > 0 ? [`puladas (já encerradas por este PR): ${lista(r.puladas)}`] : [])];
+        return { systemMessage: `Lote do PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}: ${partes.join('; ')}.` };
+      }
+      return r.ok === true ? { systemMessage: `Entrega ${r.entrega} encerrada pelo dono (PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}): passa a contar como entregue${r.acerto === true ? ' (acerto: o diário foi criado com a prova da PR; as tasks saem como estimadas, nunca medidas)' : ''}.` } : bloquear(nome, `${r.erro}: ${r.mensagem}`);
     }
     const { foraDono, reabrirDono } = await import('./loop.mjs');
     const { entrega, resto } = separarEntrega(args);
@@ -231,7 +469,7 @@ const USO = {
   adiar: '/gabarito-mestre:adiar [<entrega>] <task> <motivo>',
   cortar: '/gabarito-mestre:cortar [<entrega>] <task> <motivo>',
   reabrir: '/gabarito-mestre:reabrir [<entrega>] <task>',
-  encerrar: '/gabarito-mestre:encerrar <entrega> <PR> [<versão>|parcial]',
+  encerrar: '/gabarito-mestre:encerrar <entrega>[,<entrega>…] <PR> [<versão>|parcial]',
 };
 
 async function principal() {

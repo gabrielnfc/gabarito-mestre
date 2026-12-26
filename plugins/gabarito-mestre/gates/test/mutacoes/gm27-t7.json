@@ -346,8 +346,8 @@
  {
   "nome": "T7zi_perdao_atravessa_voo",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "if (e.tipo === 'task.iniciada') esperaNoVoo = false;",
-  "para": "if (e.tipo === 'task.iniciada') esperaNoVoo = esperaNoVoo;",
+  "de": "      esperaNoVoo = false;\n      if (e.dados?.papel === 'revisor')",
+  "para": "      esperaNoVoo = esperaNoVoo;\n      if (e.dados?.papel === 'revisor')",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },
