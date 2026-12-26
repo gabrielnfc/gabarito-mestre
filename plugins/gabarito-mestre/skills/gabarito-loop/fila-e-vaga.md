@@ -66,14 +66,15 @@ Vaga presa:
 - Com o mod, a retomada (`/gabarito retomar`) já reabre a task em voo.
 - O Stop também não cobra despacho enquanto a task espera outra entrega.
 - Com dependente que não está fora, a recusa de `adiar` e `cortar` lista os dependentes; task fora sai do PRONTO e não segura o `concluir`.
-- Rode a entrega sob `/loop` dinâmico: o wakeup deve retomar o turno depois do `/clear` (ainda em verificação); sem ele ativo, peça ao dono, em 1 linha, que o inicie.
+- Trocou de sessão no mesmo checkout: feche a antiga. O relógio acorda quem iniciou a última task.
+- Sem o mod, rode a entrega sob `/loop` dinâmico: o wakeup deve retomar o turno depois do `/clear` (ainda em verificação); sem ele ativo, peça ao dono, em 1 linha, que o inicie.
 - `--vivos` conta só agente lançado e não devolvido.
 - Sem o plugin, o script é `tools/gabarito-gates/scripts/loop.mjs`.
 - Task que o orquestrador faz no lugar do `Agent`: 1 por vez, o painel mostra o desvio e o `registro.md` o lista.
 - Anote ao acontecer, antes de seguir o ciclo.
 - `esperar{plano_nao_executavel}`: mostre o `aviso` ao dono e pare o turno até a correção (config: a que está no commit, a worktree nasce dele).
 - Slots: sem calibração, 1 slot e aviso; mostre o aviso e sugira `node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/capacidade.mjs" --calibrar` (é do dono).
-- O Stop, o painel e o DEPENDE repetem o aviso do `/loop` até o sinal aparecer.
+- Sem o mod (ou com o relógio parado), o Stop, o painel e o DEPENDE repetem o aviso do `/loop` até o sinal aparecer.
 - `abrir` é idempotente: worktree já aberta volta com `ja_aberta:true`.
 - Trava parcial não para o loop: o `lote` vai ao dono e a `acao` segue.
 - `parar{contexto_base_alto}`: nada fica gravado.
