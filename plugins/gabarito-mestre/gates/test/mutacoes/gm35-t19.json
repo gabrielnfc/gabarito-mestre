@@ -1,0 +1,130 @@
+[
+ {
+  "nome": "T19a_projeto_conta_as_nao_medidas_como_restantes",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
+  "de": "semMedicao += l.tasks.semMedicao; continue; }",
+  "para": "semMedicao += l.tasks.semMedicao; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-cena-da-164 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19b_painel_some_com_sem_medicao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "'tasks'} sem medição`",
+  "para": "'tasks'} sem dado`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-texto-80-e-120 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19c_acerto_grava_sem_a_entrega_na_pr",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (semAEntrega.length > 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-acerto-do-dono test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19d_ci_volta_a_sem_execucao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": ": 'CI não acompanhada por este painel')",
+  "para": ": 'CI sem execução')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-ci-nao-acompanhada test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19e_previsao_nao_diz_as_de_fora",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "if (prevFora > 0) sufixos.push(",
+  "para": "if (false) sufixos.push(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-texto-80-e-120 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19f_cabecalho_nunca_leva_o_total",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "const l1 = colunas(l1Com) <= w ? l1Com : l1Base;",
+  "para": "const l1 = l1Base;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-texto-80-e-120 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19g_sem_medicao_vale_na_1a_coluna",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
+  "de": "ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1);",
+  "para": "ehColunaFl1(card.status, opcoes.statusFl1);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-cena-da-164 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19h_entrega_feita_segue_sem_medicao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
+  "de": "tasks.total > 0 && !feito",
+  "para": "tasks.total > 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-acerto-do-dono test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19i_integrada_antiga_nao_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
+  "de": "if (doTask[doTask.length - 1]?.tipo === 'task.integrada') {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-diario-antigo test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19j_acerto_sem_diario_volta_a_recusar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (!parcial && lerPlanoDaProva(c.dirEntrega).estado !== 'ausente') return await",
+  "para": "if (false && lerPlanoDaProva(c.dirEntrega).estado !== 'ausente') return await",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-acerto-do-dono test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19k_lote_encerra_so_a_1a",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (lote) return await encerrarComProva",
+  "para": "if (false) return await encerrarComProva",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-lote test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19l_acerto_aceita_pr_nao_mesclada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (j.state !== 'MERGED' || j.mergedAt === null) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-acerto-do-dono test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19m_titulo_longo_volta_a_apagar_a_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/plano.js",
+  "de": "if (!leitura) return recusa(msg);",
+  "para": "if (true) return recusa(msg);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-cena-da-164 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19n_herdar_recusa_sem_dizer_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/onboarding-herdar.mjs",
+  "de": "; para acertar entrega mesclada, o dono digita /gabarito-mestre:encerrar <entrega> <PR>)' };",
+  "para": ")' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-herdar test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19o_previsao_herda_as_nao_medidas",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
+  "de": "previsaoDoProjeto(linhas, diarios, restantes, opcoes.agoraMs",
+  "para": "previsaoDoProjeto(linhas, diarios, restantes + semMedicao, opcoes.agoraMs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-cena-da-164 test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T19p_fracao_curta_sem_herdadas_e_estimadas",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/painel-esquadrao.js",
+  "de": "(${somaFeitas} de ${ouInterroga(tt.tasks)})",
+  "para": "(${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)})",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-percentual-e-fracao test/fumaca-painel-real.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
