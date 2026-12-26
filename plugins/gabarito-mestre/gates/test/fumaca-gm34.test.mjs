@@ -5,16 +5,19 @@
  *   fumaca-gm34-revisor-de-sha-antigo  PBI-47 T4: a retomada gasta antes do último `concluir` e o HEAD novo: o `proxima` manda retomar e a saída do `sha_diferente` leva ao APROVADO, sem `/liberar`
  *   fumaca-gm34-executor               PBI-108 T6: task do executor orquestrador com a dona viva dá `continuar`, mesmo com a retomada gasta (regressão da 2.8.0)
  *   fumaca-gm34-relogio-na-entrega     tudo integrado e nenhum `/loop` armado: a volta real do relógio abre turno por `concluir`; com a entrega encerrada, cala
- *   volta-2-8-2                        o `loop.mjs` da tag `gabarito-mestre--v2.8.2` lê o diário das 3 fumaças e o da recusa do teto (recusa-emenda-cli) sem `diario_invalido`
+ *   volta-2-8-2                        o `loop.mjs` da tag `gabarito-mestre--v2.8.2` lê o diário das 3 fumaças e o da recusa do teto (recusa-emenda-cli) sem `diario_invalido`; e a 2.8.2 faz o que a seção "Volta" do CHANGELOG diz
+ *                                      (para em `nao_conseguiu`, recusa o teto sem a saída e o `sha_diferente` sem os 3 comandos, aceita o REPROVADO só com MINOR, deixa passar a leitura redirecionada, não tem o relógio)
  * NÃO COBRE: o `claude` real (`ps` e `claude` do relógio são de mentira), o turno do relógio dentro do mod (`mod/test`), o `/clear` real. Sem a tag no clone (o job `gates` do ci.yml não a traz) a `volta-2-8-2` sai como `skip`.
  * Mutações: gates/test/mutacoes/gm34-t4.json. Entra em `npm test`.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TIPOS_EVENTO } from '../dist/formas.js';
+import { montar, rodar } from './_adaptador-helpers.mjs';
 import { ambiente, comOrigin, escreve, novoTmp, planoDe, proporArgs } from './_loop-cli-helpers.mjs';
 
 const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,23 +33,26 @@ const uma = (nome, faz) => { if (!feitos.has(nome)) feitos.set(nome, faz()); ret
 
 const TAG_2_8_2 = 'gabarito-mestre--v2.8.2';
 let velha; // undefined: ainda não extraiu; null: a tag não existe neste clone
-/** O `loop.mjs` da 2.8.2 numa pasta temporária (scripts, lib, dist e package.json da tag), ou `null` sem a tag. */
-function loopDa282() {
+/** Os `gates` da 2.8.2 numa pasta temporária (scripts, lib, dist e package.json da tag): `{pasta, loop, guarda}`, ou `null` sem a tag. */
+function gatesDa282() {
   if (velha !== undefined) return velha;
   const base = 'plugins/gabarito-mestre/gates';
   const arquivo = spawnSync('git', ['archive', '--format=tar', TAG_2_8_2, ...['scripts', 'lib', 'dist', 'package.json'].map((x) => `${base}/${x}`)], { cwd: RAIZ, maxBuffer: 256 * 1024 * 1024 });
   if (arquivo.status !== 0) return (velha = null);
   const pasta = novoTmp('gm34-v282-');
   const tar = spawnSync('tar', ['-x', '-C', pasta], { input: arquivo.stdout });
-  return (velha = tar.status === 0 ? join(pasta, base, 'scripts', 'loop.mjs') : null);
+  const gates = join(pasta, base);
+  return (velha = tar.status === 0 ? { gates, loop: join(gates, 'scripts', 'loop.mjs'), guarda: join(gates, 'dist', 'guarda.js') } : null);
 }
-/** O `proxima` da 2.8.2 sobre o diário de `amb`, que ele só lê; `null` sem a tag. */
-function proximaDa282(amb, extra = {}) {
-  const loop = loopDa282();
-  if (loop === null) return null;
-  const r = spawnSync(process.execPath, [loop, 'proxima', '--vivos', '0'], { cwd: amb.dir, encoding: 'utf8', env: { ...amb.env, ...extra } });
+/** Um comando do `loop.mjs` da 2.8.2 sobre o repositório de `amb`; `null` sem a tag. */
+function rodaDa282(amb, args, extra = {}) {
+  const v = gatesDa282();
+  if (v === null) return null;
+  const r = spawnSync(process.execPath, [v.loop, ...args], { cwd: amb.dir, encoding: 'utf8', env: { ...amb.env, ...extra } });
   return { rc: r.status, j: json(r.stdout), saida: `${r.stdout}${r.stderr}` };
 }
+/** O `proxima` da 2.8.2 sobre o diário de `amb`, que ele só lê; `null` sem a tag. */
+const proximaDa282 = (amb, extra = {}) => rodaDa282(amb, ['proxima', '--vivos', '0'], extra);
 
 const ok = (amb, args, extra = {}) => { const r = amb.cli(args, { extra }); assert.equal(r.rc, 0, `${args.join(' ')}: ${r.out}${r.err}`); return r.j; };
 
@@ -82,6 +88,7 @@ function revisorDeShaAntigo() {
   const recusa = amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
   o.recusa = { rc: recusa.rc, erro: recusa.j?.erro, mensagem: recusa.j?.mensagem ?? '' };
   o.comandos = [...o.recusa.mensagem.matchAll(/`loop\.mjs ([^`]+)`/g)].map((m) => m[1]);
+  o.recusaDa282 = rodaDa282(amb, ['veredito', 'T1', 'APROVADO', '1', '0', '0']); // a 2.8.2 também recusa, sem gravar, e sem a saída
   o.eventosAntes = amb.eventos().length;
   // a saída da recusa, à risca e nesta ordem
   for (const c of o.comandos) cli(c.split(' '));
@@ -89,8 +96,8 @@ function revisorDeShaAntigo() {
   o.veredito = { rc: veredito.rc };
   o.final = proxima();
   o.eventos = amb.eventos();
-  o.inicioDoRevisor = o.eventos.filter((e) => e.tipo === 'task.iniciada' && e.dados.papel === 'revisor').at(-1).dados.sha;
-  o.aprovadoNoSha = o.eventos.filter((e) => e.tipo === 'review.veredito').at(-1).dados.sha;
+  o.inicioDoRevisor = o.eventos.filter((e) => e.tipo === 'task.iniciada' && e.dados.papel === 'revisor').at(-1)?.dados.sha ?? null;
+  o.aprovadoNoSha = o.eventos.filter((e) => e.tipo === 'review.veredito').at(-1)?.dados.sha ?? null;
   o.velha = proximaDa282(amb);
   return o;
 }
@@ -253,6 +260,7 @@ function recusaDoTeto() {
   const o = {};
   decidir({});
   o.recusa = cli(['proxima', '--vivos', '0']).acao.liberacao;
+  o.velhaRecusa = proximaDa282(amb); // a 2.8.2 sobre o mesmo diário: a recusa, sem a saída
   const seq = cli(proporArgs(amb, { req: 'REQ-A-1', task: 'T1' })).proposta_seq;
   o.velhaComProposta = proximaDa282(amb);
   cli(['emenda', 'julgar', String(seq), 'aprovar']);
@@ -264,31 +272,77 @@ function recusaDoTeto() {
   return o;
 }
 
-test('volta-2-8-2: o `loop.mjs` da tag da 2.8.2 lê o diário das fumaças e o da recusa do teto (emenda, Sombra e `liberar`) sem `diario_invalido`; e a 2.8.2 para onde a 2.8.3 retoma', (t) => {
+/** REPROVADO só com MINOR na rodada 2: o `veredito` da 2.8.3 recusa e o da 2.8.2 grava. Os dois comandos rodam no mesmo diário, um depois do outro (o da 2.8.2 grava). */
+function soMinorNaRodada2() {
+  const amb = ambiente({ plano: UMA_TASK() });
+  const cli = (a) => ok(amb, a);
+  cli(['abrir', 'T1']); cli(['iniciar', 'T1', 'implementador']);
+  amb.commitNaWt('T1', 'src/t1.txt', 'a\n'); cli(['concluir', 'T1']); cli(['iniciar', 'T1', 'revisor']);
+  const achado = (n) => { mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true }); writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', `review-r${n}.md`), `achado r${n}\n`); };
+  achado(1); cli(['veredito', 'T1', 'REPROVADO', '1', '1', '0']); cli(['iniciar', 'T1', 'correcao']);
+  amb.commitNaWt('T1', 'src/t1.txt', 'b\n'); cli(['concluir', 'T1']); cli(['iniciar', 'T1', 'revisor']);
+  achado(2);
+  const atual = amb.cli(['veredito', 'T1', 'REPROVADO', '2', '0', '0']);
+  const antes = amb.eventos().length;
+  const velha = rodaDa282(amb, ['veredito', 'T1', 'REPROVADO', '2', '0', '0']);
+  return { atual: { rc: atual.rc, erro: atual.j?.erro }, antes, velha, depois: amb.eventos().length };
+}
+
+/** A guarda da 2.8.2 (o `dist/guarda.js` da tag) e a de hoje sobre o mesmo comando, com o papel implementador. */
+function guardaNasDuas(comando) {
+  const v = gatesDa282();
+  if (v === null) return null;
+  const repo = montar();
+  const papel = { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-implementador', cwd: repo };
+  return { velha: rodar(repo, 'Bash', { command: comando }, papel, { bin: v.guarda }).decisao, atual: rodar(repo, 'Bash', { command: comando }, papel).decisao };
+}
+
+test('volta-2-8-2: o `loop.mjs` da tag da 2.8.2 lê o diário das fumaças e o da recusa do teto (emenda, Sombra e `liberar`) sem `diario_invalido`; e o que a seção "Volta" do CHANGELOG diz que a 2.8.2 faz, ela faz', (t) => {
   const r = uma('revisor', revisorDeShaAntigo);
   const e = uma('executor', executor);
   const l = uma('relogio', relogioNaEntrega);
   const c = uma('recusa', recusaDoTeto);
-  const antigas = [['revisor', r.velha], ['revisor (morte do revisor)', r.morte2_282], ['executor', e.velha], ['relógio', l.velha], ['recusa do teto', c.velha], ['recusa do teto (proposta aberta)', c.velhaComProposta]];
+  const antigas = [['revisor', r.velha], ['revisor (morte do revisor)', r.morte2_282], ['executor', e.velha], ['relógio', l.velha], ['recusa do teto', c.velha], ['recusa do teto (recusada)', c.velhaRecusa], ['recusa do teto (proposta aberta)', c.velhaComProposta]];
   if (antigas.some(([, x]) => x === null)) return t.skip(`a tag ${TAG_2_8_2} não existe neste clone`);
   for (const [nome, x] of antigas) {
     assert.equal(x.rc, 0, `${nome}: a 2.8.2 recusou o diário: ${x.saida.slice(0, 300)}`);
     assert.doesNotMatch(x.saida, /diario_invalido/, `${nome}: diario_invalido na 2.8.2`);
     assert.ok(x.j?.acao !== undefined, `${nome}: a 2.8.2 respondeu sem ação: ${x.saida.slice(0, 200)}`);
   }
-  // o que a seção "Volta" do CHANGELOG diz: no ponto em que a 2.8.3 manda retomar, a 2.8.2 para (a retomada gasta antes do último `concluir`)
+  // "1 retomada por task em voo": no ponto em que a 2.8.3 manda retomar, a 2.8.2 para em `nao_conseguiu` (a retomada gasta antes do último `concluir`)
   assert.deepEqual([r.morte2.tipo, r.morte2_282.j.acao.tipo, r.morte2_282.j.acao.motivo], ['retomar', 'parar', 'nao_conseguiu']);
   // a task do executor segue em `continuar` nas duas
   assert.deepEqual([e.acao.tipo, e.velha.j.acao.tipo], ['continuar', 'continuar']);
-  // o relógio não deixa nada que a 2.8.2 leia: a ação da 2.8.2 é a mesma do núcleo de hoje
+  // o relógio não deixa nada que a 2.8.2 leia: a ação da 2.8.2 é a mesma do núcleo de hoje, e a tag não tem o script
   assert.equal(l.velha.j.acao.tipo, 'concluir');
-  // a recusa do teto, com a emenda aprovada e a Sombra liberando: a task volta a `pendente` nas duas, sem `/liberar` do dono
-  assert.equal(c.velha.j.acao.tipo, c.atual.tipo);
+  assert.equal(existsSync(join(gatesDa282().gates, 'scripts', 'relogio.mjs')), false, 'a 2.8.2 não tem o relógio');
+  // "a recusa da Sombra no teto volta sem a saída (a task é do dono)": a 2.8.3 traz `saida`, a 2.8.2 sobre o mesmo diário recusa sem ela
   assert.equal(c.recusa.oferecer, false);
   assert.equal(typeof c.recusa.saida, 'string', 'a recusa diz a saída (2.8.3)');
-  assert.equal(c.velhaComProposta.j.acao.liberacao?.saida, undefined, 'a 2.8.2 não traz a saída da recusa: volta sem ela');
-  // nenhum evento novo: todo tipo de evento que as fumaças gravaram é conhecido da 2.8.2
-  const tipos = new Set([...r.eventos, ...c.amb.eventos()].map((x) => x.tipo));
+  assert.equal(c.velhaRecusa.j.acao.liberacao.oferecer, false, 'a 2.8.2 também recusa');
+  assert.equal(c.velhaRecusa.j.acao.liberacao.saida, undefined, 'a 2.8.2 não traz a saída da recusa');
+  assert.equal((c.velhaRecusa.j.aviso ?? []).some((x) => /emenda propor/.test(x)), false, 'nem no aviso');
+  assert.equal(c.velha.j.acao.tipo, c.atual.tipo, 'liberada a task, as duas leem o mesmo diário e dão a mesma ação');
+  // "a recusa do `sha_diferente` volta sem os 3 comandos": as duas recusam sem gravar; só a 2.8.3 diz a saída
+  assert.equal(r.recusaDa282.rc, 1);
+  assert.equal(r.recusaDa282.j.erro, 'sha_diferente');
+  assert.doesNotMatch(r.recusaDa282.j.mensagem, /Saída, nesta ordem|--motivo gate/, 'a 2.8.2 não diz a saída');
+  assert.match(r.recusa.mensagem, /Saída, nesta ordem/);
+  // "o REPROVADO só com MINOR da rodada 2 volta a ser aceito": a 2.8.3 recusa sem gravar, a 2.8.2 grava
+  const m = uma('so-minor', soMinorNaRodada2);
+  assert.deepEqual(m.atual, { rc: 1, erro: 'reprovado_sem_grave' });
+  assert.equal(m.velha.rc, 0, `a 2.8.2 aceita: ${m.velha.saida.slice(0, 200)}`);
+  assert.equal(m.depois, m.antes + 1, 'e grava o veredito');
+  // "a leitura redirecionada para script volta a passar a subagent": a guarda da 2.8.2 deixa passar o que a de hoje nega
+  for (const cmd of ['cat x.mjs > scripts/loop.mjs', 'cat scripts/loop.mjs > x.mjs']) assert.deepEqual(guardaNasDuas(cmd), { velha: undefined, atual: 'deny' }, cmd);
+  // "o 'escale ao dono' da skill" e "o /loop volta a ser o que retoma": o texto da 2.8.2
+  const skill282 = spawnSync('git', ['show', `${TAG_2_8_2}:plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md`], { cwd: RAIZ, encoding: 'utf8' }).stdout;
+  assert.match(skill282, /Nunca uma 2ª vez/);
+  assert.match(skill282, /nada grava: escale ao dono\./);
+  assert.match(skill282, /Na 1ª mensagem da entrega, sem o `\/loop` dinâmico ativo, peça ao dono/);
+  // "as duas chaves da janela ficam e continuam valendo: a 2.8.2 já lê `contexto.max_tokens`"
+  assert.match(readFileSync(join(gatesDa282().gates, 'dist', 'limite-contexto.js'), 'utf8'), /max_tokens/);
+  // "nenhum evento novo": todo tipo do diário de hoje existe na 2.8.2 (a lista inteira e o que as fumaças gravaram)
   const formas = spawnSync('git', ['show', `${TAG_2_8_2}:plugins/gabarito-mestre/gates/src/formas.ts`], { cwd: RAIZ, encoding: 'utf8' }).stdout;
-  for (const tipo of tipos) assert.ok(formas.includes(`'${tipo}'`), `o evento ${tipo} não existe na 2.8.2`);
+  for (const tipo of new Set([...TIPOS_EVENTO, ...r.eventos.map((x) => x.tipo), ...c.amb.eventos().map((x) => x.tipo)])) assert.ok(formas.includes(`'${tipo}'`), `o evento ${tipo} não existe na 2.8.2`);
 });
