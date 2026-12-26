@@ -27,9 +27,9 @@
  * CAUDA lida (≤ 256 KB), não do transcript inteiro (MINOR, backlog: nenhum render o lê).
  */
 import { execFileSync } from 'node:child_process';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isatty } from 'node:tty';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin } from '../lib/config.mjs';
@@ -312,6 +312,179 @@ function commitMsDe(caminho, rel) {
   }
 }
 
+// ───────────────────────────────────────────────────────── datas dos planos por HEAD (GM-35 T12, REQ-PNL-1, #105)
+
+const PLANO_GIT_RE = /^\.harness\/entregas\/([^/]+)\/plano\.json$/;
+const ID_SEGURO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const NOME_CACHE_DATAS = 'gabarito-painel-datas.json';
+const CACHE_DATAS_VERSAO = 1;
+const CACHE_DATAS_MAX = 1000000; // bytes; abaixo do 1 MiB que `lerTextoSeguro` aceita, para o arquivo gravado nunca ser recusado na leitura
+
+/** `git` das datas: a leitura de todo o histórico de um HEAD; falha, prazo ou saída acima do teto lançam. */
+function gitDasDatas(cwd, args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, maxBuffer: 256 * 1024 * 1024 });
+}
+
+/**
+ * Data (segundos) de cada plano que `git log -1 --format=%ct <HEAD> -- <plano>` daria, calculada da saída de UM `git log --full-history --sparse
+ * --diff-merges=first-parent --raw` (todo commit, com os pais de verdade e o que mudou contra o 1º pai). Com um caminho só, o git parte do HEAD e,
+ * em cada commit, segue o 1º pai em que o arquivo é IGUAL (modo e blob), sem olhar o outro lado do merge; o commit que mostra é o primeiro que não é
+ * igual a nenhum pai (na raiz: o que tem o arquivo). O estado do arquivo em cada commit sai da cadeia do 1º pai; a caminhada é a mesma do git.
+ * Saída fora da forma (pai que não veio, linha estranha) lança: data nunca é inventada.
+ */
+function datasDoLog(saida, head) {
+  const nos = new Map();
+  const ids = new Set();
+  let no = null;
+  for (const l of saida.split('\n')) {
+    if (l.startsWith('@')) {
+      const [sha, ct, ...pais] = l.slice(1).split(' ');
+      if (!SHA_RE.test(sha) || !/^\d{1,12}$/.test(ct) || pais.some((p) => p !== '' && !SHA_RE.test(p))) throw new Error('cabeçalho do log fora da forma');
+      no = { ct: Number(ct), pais: pais.filter((p) => p !== ''), mud: new Map() };
+      nos.set(sha, no);
+    } else if (l.startsWith(':')) {
+      const t = l.indexOf('\t');
+      const campos = l.slice(1, t).split(' ');
+      if (no === null || t < 0 || campos.length !== 5) throw new Error('linha do log fora da forma');
+      const m = PLANO_GIT_RE.exec(l.slice(t + 1));
+      if (m === null) continue; // nome que o git cita entre aspas, ou outro arquivo: não é plano
+      ids.add(m[1]);
+      no.mud.set(m[1], /^0+$/.test(campos[3]) ? null : `${campos[1]} ${campos[3]}`);
+    }
+  }
+  if (!nos.has(head)) throw new Error('HEAD fora do log');
+  const datas = new Map();
+  for (const id of ids) {
+    const memo = new Map();
+    const estado = (inicio) => { // estado do arquivo no commit: o do 1º pai até um commit que o muda; raiz sem o arquivo ⇒ ausente
+      const trilha = [];
+      let c = inicio;
+      let s;
+      for (;;) {
+        if (memo.has(c)) { s = memo.get(c); break; }
+        const n = nos.get(c);
+        if (n === undefined) throw new Error('pai fora do log');
+        if (n.mud.has(id)) { s = n.mud.get(id); break; }
+        if (n.pais.length === 0) { s = null; break; }
+        trilha.push(c);
+        c = n.pais[0];
+      }
+      for (const t of [...trilha, c]) memo.set(t, s);
+      return s;
+    };
+    let c = head;
+    for (;;) {
+      const n = nos.get(c);
+      const s = estado(c);
+      if (n.pais.length === 0) { if (s !== null) datas.set(id, n.ct); break; }
+      const igual = n.pais.find((p) => estado(p) === s);
+      if (igual === undefined) { datas.set(id, n.ct); break; }
+      c = igual;
+    }
+  }
+  return datas;
+}
+
+/** `id` ⇒ segundos, de todo plano que o histórico de `head` já teve (sem commit do plano ⇒ fora do mapa), por UM processo do git. Lança se o git falha. */
+export function datasDoHead(git, cwd, head) {
+  if (!SHA_RE.test(head)) throw new Error('HEAD fora da forma');
+  return datasDoLog(git(cwd, ['-c', 'core.quotepath=false', '-c', 'log.showRoot=true', 'log', head, '--full-history', '--sparse', '--diff-merges=first-parent', '--raw', '--no-renames', '--no-abbrev',
+    '--no-show-signature', '--format=@%H %ct %P', '--', ':(glob).harness/entregas/*/plano.json']), head);
+}
+
+/** `HEAD <sha>` de cada bloco do `git worktree list --porcelain`, por caminho; HEAD sem commit (zeros) ou fora da forma fica de fora. */
+function headsDe(saida) {
+  const m = new Map();
+  for (const bloco of String(saida).split(/\n\s*\n/)) {
+    const linhas = bloco.split('\n').map((l) => l.trim());
+    const wt = linhas.find((l) => l.startsWith('worktree '));
+    const h = linhas.find((l) => l.startsWith('HEAD '));
+    if (wt !== undefined && h !== undefined && SHA_RE.test(h.slice(5)) && !/^0+$/.test(h.slice(5))) m.set(wt.slice('worktree '.length), h.slice(5));
+  }
+  return m;
+}
+
+/**
+ * Onde guardar as datas: dentro do diretório do git da worktree principal (a 1ª da lista; no repositório bare, ele mesmo), que o git nunca versiona e todas as
+ * worktrees dividem. Sem a linha `worktree` ⇒ `null` (recalcula). Se esse diretório não aceita escrita (ou `.git` é um arquivo), a gravação falha em silêncio.
+ */
+function cacheDeDatas(saidaDaLista) {
+  const linhas = (String(saidaDaLista).split(/\n\s*\n/)[0] ?? '').split('\n').map((l) => l.trim());
+  const wt = linhas.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
+  if (wt === undefined) return null;
+  return linhas.includes('bare') ? join(wt, NOME_CACHE_DATAS) : join(wt, '.git', NOME_CACHE_DATAS);
+}
+
+/** Lê o cache de datas validando a forma inteira; qualquer desvio (ausente, grande, JSON ruim, versão, sha, id, data) derruba o arquivo todo ⇒ vazio. Só datas e shas entram. */
+function lerCacheDeDatas(caminho) {
+  const vazio = new Map();
+  if (caminho === null) return vazio;
+  const texto = lerTextoSeguro(caminho);
+  if (texto === null) return vazio;
+  let obj;
+  try { obj = JSON.parse(texto); } catch { return vazio; }
+  if (!ehObj(obj) || obj.v !== CACHE_DATAS_VERSAO || !ehObj(obj.heads)) return vazio;
+  const heads = new Map();
+  for (const [sha, porId] of Object.entries(obj.heads)) {
+    if (!SHA_RE.test(sha) || !ehObj(porId)) return vazio;
+    const datas = new Map();
+    for (const [id, ct] of Object.entries(porId)) {
+      if (!ID_SEGURO_RE.test(id) || !Number.isSafeInteger(ct) || ct < 0 || ct > 999999999999) return vazio;
+      datas.set(id, ct);
+    }
+    heads.set(sha, datas);
+  }
+  return heads;
+}
+
+/** Grava o cache por troca de arquivo (escreve num vizinho e renomeia); sem permissão, disco cheio ou acima do teto ⇒ não grava, sem erro. */
+function gravarCacheDeDatas(caminho, heads, max) {
+  if (caminho === null) return;
+  const porHead = {};
+  for (const [sha, datas] of heads) porHead[sha] = Object.fromEntries(datas);
+  const texto = JSON.stringify({ v: CACHE_DATAS_VERSAO, heads: porHead });
+  if (Buffer.byteLength(texto) > max) return;
+  const tmp = `${caminho}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    writeFileSync(tmp, texto, { flag: 'wx' });
+    renameSync(tmp, caminho);
+  } catch {
+    try { unlinkSync(tmp); } catch { /* o vizinho nem chegou a nascer */ }
+  }
+}
+
+/**
+ * As datas dos planos de cada HEAD, guardadas por sha: HEAD guardado não abre processo, HEAD novo abre 1 (`datasDoHead`) e entra no cache; o cache só
+ * mantém HEAD que alguma worktree usa agora (`usados`). Falha do git ⇒ `null` para o HEAD, sem gravar, e `falhou` fica verdadeiro.
+ */
+function datasPorHead({ git, cachePath, usados, max }) {
+  let cache = null;
+  const prontos = new Map();
+  let mudou = false;
+  const api = {
+    falhou: false,
+    de(head, cwd) {
+      if (prontos.has(head)) return prontos.get(head);
+      cache ??= lerCacheDeDatas(cachePath);
+      let datas = cache.get(head) ?? null;
+      if (datas === null) {
+        try { datas = datasDoHead(git, cwd, head); cache.set(head, datas); mudou = true; } catch { api.falhou = true; datas = null; }
+      }
+      prontos.set(head, datas);
+      return datas;
+    },
+    gravar() {
+      if (cache === null) return;
+      const resto = [...cache.keys()].filter((h) => !usados.has(h));
+      if (!mudou && resto.length === 0) return;
+      for (const h of resto) cache.delete(h);
+      gravarCacheDeDatas(cachePath, cache, max);
+    },
+  };
+  return api;
+}
+
 /** GM-20 REQ-LEG-1/3: plano antigo do card sem ponteiro, por `fluxo.planosLegados` (padrões já válidos); 2 arquivos ou mais para o mesmo PBI ⇒ não liga e avisa. */
 function legadoDoCard(caminho, textoCard, idRe, legados, avisos) {
   const card = cardDe('', textoCard, idRe);
@@ -425,6 +598,7 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
   const lista = (deps.worktreeList ?? worktreeListDoGit)(atual);
   const wt = worktreesDe(lista, real(atual));
   const branches = lista.ok ? new Map([...branchesDe(lista.saida)].map(([c, b]) => [real(c), b])) : new Map();
+  const headsDoGit = lista.ok ? new Map([...headsDe(lista.saida)].map(([c, h]) => [real(c), h])) : new Map();
   const caminhos = [...new Set(wt.caminhos.map(real))];
   const avisosLeg = [];
   const legados = [];
@@ -441,7 +615,23 @@ export function projetoDoRepo({ atual, cfg, idPadrao, agoraMs, fuso, deps = {} }
     const branch = branches.get(c) ?? null;
     return { ...lerArvoreDoProjeto(c, fl1, idRe, legados, avisosLeg), branch };
   });
-  datarPlanosDivergentes(arvores, deps.commitMs ?? commitMsDe);
+  // `deps.commitMs` (testes) troca tudo; sem ele, as datas saem do git por HEAD, guardadas em disco (`datasPorHead`); HEAD ou id fora da forma segura ⇒ o git por plano
+  let datas = null;
+  let commitMs = deps.commitMs;
+  if (commitMs === undefined) {
+    const cachePath = 'cachePath' in deps ? deps.cachePath : lista.ok ? cacheDeDatas(lista.saida) : null;
+    datas = datasPorHead({ git: deps.git ?? gitDasDatas, cachePath, usados: new Set(headsDoGit.values()), max: deps.cacheMax ?? CACHE_DATAS_MAX });
+    commitMs = (caminho, rel) => {
+      const head = headsDoGit.get(caminho);
+      const id = rel.split(sep)[2] ?? '';
+      if (head === undefined || !ID_SEGURO_RE.test(id)) return commitMsDe(caminho, rel);
+      const ct = datas.de(head, caminho)?.get(id);
+      return ct === undefined ? null : ct * 1000;
+    };
+  }
+  datarPlanosDivergentes(arvores, commitMs);
+  if (datas?.falhou) avisosLeg.push('datas dos planos: leitura do git falhou, vale a árvore atual');
+  datas?.gravar();
   const avisos = [...(wt.aviso === null ? [] : [wt.aviso]), ...avisosLeg];
   // GM-16 T4: o que a config diz chega ao núcleo (que nunca lê config, D-G27). Ausente cai no padrão; ilegível avisa e cai no padrão, nunca "ok".
   let statusFl1 = cfg?.fluxo?.status?.FL1;
