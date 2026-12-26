@@ -514,7 +514,7 @@
         "projeto-sem-a-chave-igual: totais sem semMedicao ⇒ as linhas de hoje, iguais em todas as larguras de 40 a 160 (comparação com a saída da base).",
         "previsao-diz-o-que-ficou-de-fora: previsao.semMedicao 88 ⇒ a linha da previsão diz que 88 tasks sem medição não entram nela; sem a chave, a linha de hoje.",
         "pct-e-fracao-da-mesma-conta: 327 medidas, 29 herdadas, 4 estimadas e 515 tasks ⇒ de 44 a 160 colunas, o número antes de 'de 515' mais os '+N' da linha dá o percentual mostrado (70 %); em 80 colunas, '(360 de 515)'.",
-        "painel-projeto.test.ts: no caso de 72 colunas da herdada (linha 1208) a fração passa a '13 de 15'; nenhuma outra asserção do arquivo muda.",
+        "painel-projeto.test.ts não muda: em 72 colunas o cabeçalho usa a variante '(2 de 15, +11 herdadas)', que já soma 13 de 15 = 87 %. A fração somada só vale na variante mais curta, provada em painel-conta.test.ts.",
         "ci-nao-acompanhada: sem ci.resultado ⇒ 'CI ● ? (CI não acompanhada por este painel)' com 100 colunas ou mais e só o '?' abaixo; pendente segue 'CI pendente'.",
         "painel-blocos.test.ts: só as 4 asserções que citam 'CI sem execução' (linhas 1339, 1340, 1505, 1508) mudam de texto.",
         "Nenhum 'CI sem execução' sobra em src, scripts, mod, skills e reference: git grep no relatório.",
