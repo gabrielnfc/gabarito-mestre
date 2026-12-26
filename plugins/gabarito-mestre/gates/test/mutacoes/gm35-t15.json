@@ -1,0 +1,226 @@
+[
+ {
+  "nome": "T15a_recusa_sem_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "ehListaDeMutacoes(c.alvo) ? DICA_MUTACOES : ''",
+  "para": "ehListaDeMutacoes(c.alvo) ? '' : ''",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15a_recusa_sem_o_comando_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/decidir.js",
+  "de": "ehListaDeMutacoes(c.alvo) ? DICA_MUTACOES : ''",
+  "para": "ehListaDeMutacoes(c.alvo) ? '' : ''",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15b_sem_o_nome_do_script",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "scriptsCitados(comando).map((n) => `\\`${n}\\``).join(', ')",
+  "para": "scriptsCitados(comando).map(() => 'o script').join(', ')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15c_mensagem_vira_permissao_decidir",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "permissionDecision: 'deny',\n          evento: { tipo: 'guarda.deny', dados },\n          systemMessage: null,\n          motivo: `${rotulo} em ${alvoMsg}",
+  "para": "permissionDecision: ehListaDeMutacoes(c.alvo) ? 'allow' : 'deny',\n          evento: { tipo: 'guarda.deny', dados },\n          systemMessage: null,\n          motivo: `${rotulo} em ${alvoMsg}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15c_mensagem_vira_permissao_guarda",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return `${negado}${complementoDoPapel(",
+  "para": "return null; `${negado}${complementoDoPapel(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-decisao-igual' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15d_dica_para_qualquer_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "c.anel === 'integridade' && ehListaDeMutacoes(c.alvo) ?",
+  "para": "c.anel === 'integridade' ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15d_dica_para_qualquer_arquivo_dist",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/decidir.js",
+  "de": "c.anel === 'integridade' && ehListaDeMutacoes(c.alvo) ?",
+  "para": "c.anel === 'integridade' ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15e_dica_tambem_no_segredo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "c.anel === 'integridade' && ehListaDeMutacoes(c.alvo) ?",
+  "para": "ehListaDeMutacoes(c.alvo) ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15f_entregas_em_qualquer_pasta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "p === '.harness' && partes[k + 1] === 'entregas'",
+  "para": "partes[k + 1] === 'entregas'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15g_qualquer_pasta_de_harness",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "&& partes[k + 1] === 'entregas')",
+  "para": "&& true)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15h_fora_de_entregas",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "i >= 0 && NOME_DE_LISTA_RE.test",
+  "para": "NOME_DE_LISTA_RE.test",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15i_nome_sem_o_prefixo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "/^mutacoes.*\\.json$/",
+  "para": "/mutacoes.*\\.json$/",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15j_nome_sem_o_fim",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "/^mutacoes.*\\.json$/",
+  "para": "/^mutacoes.*\\.json/",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15k_caixa_importa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": "alvo.toLowerCase().split('/')",
+  "para": "alvo.split('/')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15l_barra_dobrada_quebra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/decidir.ts",
+  "de": ".filter((p) => p !== '')",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-mutacoes-diz-o-comando' test/autonomia-tabela.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15m_complemento_em_toda_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (negado !== MSG_PAPEL) return negado;",
+  "para": "if (negado === null) return negado;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-so-do-papel' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15n_sem_a_frase_do_curinga",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (globEscondeScript(comando)) return '. O curinga",
+  "para": "if (false) return '. O curinga",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15o_curinga_so_sem_nome_citado",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (globEscondeScript(comando)) return '. O curinga",
+  "para": "if (globEscondeScript(comando) && scriptsCitados(comando).length === 0) return '. O curinga",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15p_so_a_segunda_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "const leituras = [normalizarComando(texto), normalizarComando(texto.replace(/\\\\\\r?\\n/g, '').replace(/\\\\/g, '/'))];",
+  "para": "const leituras = [normalizarComando(texto.replace(/\\\\\\r?\\n/g, '').replace(/\\\\/g, '/'))];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15q_so_a_primeira_leitura",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "const leituras = [normalizarComando(texto), normalizarComando(texto.replace(/\\\\\\r?\\n/g, '').replace(/\\\\/g, '/'))];",
+  "para": "const leituras = [normalizarComando(texto)];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15r_nome_repetido",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (!nomes.includes(`${m[1]}.mjs`)) nomes.push(`${m[1]}.mjs`);",
+  "para": "nomes.push(`${m[1]}.mjs`);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15s_ordem_alfabetica",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "  return nomes;\n}\nfunction complementoDoPapel",
+  "para": "  return nomes.sort();\n}\nfunction complementoDoPapel",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15t_sem_a_saida_pela_escrita",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.",
+  "para": "use o heredoc.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15x_sem_ponto_depois_do_texto_de_hoje",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return `. O comando cita",
+  "para": "return ` O comando cita",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-nomeia-o-script' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15y_sem_ponto_depois_do_texto_de_hoje_curinga",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return '. O curinga",
+  "para": "return ' O curinga",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='recusa-papel-curinga' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15u_brief_sem_lint",
+  "arquivo": "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+  "de": " Antes de devolver, rode na worktree o lint e a checagem de tipos do projeto, e corrija o que acusarem.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='brief-lint-antes' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15v_brief_sem_a_saida_da_lista",
+  "arquivo": "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+  "de": " A lista de mutações nunca se grava em `.harness/entregas/`: entra só pelo `mutacoes`.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='brief-lint-antes' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15w_brief_sem_a_saida_do_script",
+  "arquivo": "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+  "de": " Comando que cita o nome de um script do CLI do loop (`loop.mjs`, `painel.mjs` e outros) é recusado, heredoc incluído: grave esse arquivo pela ferramenta de escrita (Write ou Edit).",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='brief-lint-antes' test/guarda-sombra.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
