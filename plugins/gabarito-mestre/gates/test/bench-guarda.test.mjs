@@ -73,11 +73,43 @@ test('resumo: p95 de 20 amostras é a 19ª ordenada', () => {
 const SCRIPT = fileURLToPath(new URL('../scripts/bench-guarda.mjs', import.meta.url));
 const roda = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 60000 });
 
-test('cli: --limite-excesso estourado sai 1 e repete (guarda é sempre mais lenta que o piso, limite 0,001 não depende de carga)', () => {
-  const r = roda('--n', '2', '--limite-excesso', '0.001');
+test('bench-piso-com-pico: com n=2 um pico no piso deixa o excesso negativo; só limite negativo estoura sempre', () => {
+  // piso 50 e guarda 10 nas 2 medições: excesso -40. Com limite 0,001 aprova (a queda de antes: o CLI saía 0 em vez de 1)
+  const a = fonte([50, 10], [50, 10]);
+  const ok = decidir(a.medir, { limiteExcesso: 0.001 });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.excesso, -40);
+  assert.equal(a.chamadas(), 1, 'dentro do limite não repete');
+  // com limite -1000000 estoura nas 2 medições, qualquer que seja o piso
+  const b = fonte([50, 10], [50, 10]);
+  const reprova = decidir(b.medir, { limiteExcesso: -1000000 });
+  assert.equal(reprova.ok, false);
+  assert.equal(reprova.tentativas.length, 2);
+  assert.equal(b.chamadas(), 2);
+});
+
+test('cli: --limite-excesso estourado sai 1 e repete (limite -1000000 estoura sempre: com n=2 o excesso pode ser negativo, 0,001 não basta)', () => {
+  const r = roda('--n', '2', '--limite-excesso', '-1000000');
   assert.equal(r.status, 1, r.stderr);
-  assert.match(r.stdout, /limite excesso 0.001 ms: ESTOUROU/);
+  assert.match(r.stdout, /limite excesso -1000000 ms: ESTOUROU/);
   assert.match(r.stdout, /2 medições/);
+});
+
+test('cli: --limite-excesso que não é número sai 2 com o uso, e vazio também', () => {
+  for (const v of ['x', '']) {
+    const r = roda('--n', '2', '--limite-excesso', v);
+    assert.equal(r.status, 2, `${JSON.stringify(v)}: ${r.stdout}`);
+    assert.match(r.stderr, /uso: bench-guarda\.mjs/);
+    assert.equal(r.stdout, '', 'recusa antes de medir');
+  }
+});
+
+test('cli: --limite continua recusando zero e negativo (só o excesso aceita negativo)', () => {
+  for (const v of ['0', '-5']) {
+    const r = roda('--n', '2', '--limite', v);
+    assert.equal(r.status, 2, `${v}: ${r.stdout}`);
+    assert.match(r.stderr, /uso: bench-guarda\.mjs/);
+  }
 });
 
 test('cli: --limite-excesso folgado sai 0', () => {
