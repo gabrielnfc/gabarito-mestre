@@ -22,7 +22,7 @@ import { pendenciasAprendizado } from '../gates/dist/pendencias.js';
 import * as nucleo from '../gates/dist/loop.js'; // `nucleo.linhasDeProgresso`: a contagem única do Stop e do mod, com a fila (GM-31 T3; lida só em marcarPousoPendente)
 import {
   analisarFronteira, codigoPonte, contextoDaDecisao, dadosMedicao, ehMensagemDoDono, ehRevisor, jaParou, lerX, marcaDeProgresso, negaDespacho, pendenciasQueBarram, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
-  pedidoDeClear, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
+  pedidoDeClear, PREFIXO_RELOGIO, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../gates/dist/pouso.js';
 import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, limpezaConfirmada, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
 import { reciboInvalido, RECIBO_TETO } from '../gates/dist/formas.js'; // GM-33 T24 (REQ-CTX-1): a forma do recibo da 2.8.1 (`reciboInvalido`), válida sem esperar a T23
@@ -180,7 +180,7 @@ export const turnoFalhou = (e) => e?.isAborted !== true && (e?.reason === 'error
 /** O texto do turno que o relógio abre: 1 linha por item, sem quebra dentro da linha. `null` sem nenhuma linha em texto. Pura. */
 export function textoDoRelogio(linhas) {
   const l = (Array.isArray(linhas) ? linhas : []).filter((x) => typeof x === 'string' && x.trim() !== '').map((x) => `- ${x.replace(/[\r\n]+/g, ' ')}`);
-  return l.length === 0 ? null : `gabarito (relógio):\n${l.join('\n')}`;
+  return l.length === 0 ? null : `${PREFIXO_RELOGIO}\n${l.join('\n')}`;
 }
 
 /** Grava `armado` quando a volta fala e é hora: sessão nova, relógio que voltou a falar ou 1 h desde a última gravação. Nunca a cada volta. */

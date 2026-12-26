@@ -4,10 +4,11 @@
 //   stop (arquivo `stop`): normal (o processo morre FAKE_STOP_MS depois, padrão 700) | nunca (a entrada para e o processo segue vivo)
 //   agents (arquivo `agents`): ok | rc1 | lixo
 //   bgfim (arquivo `bgfim`): normal | rc3 (abre a sessão e sai com rc 3) | rc3_nome (abre e sai com rc 3 repetindo o nome da sessão no stderr) | rc3_nao_confiada (abre e sai com rc 3 dizendo "not trusted") | trava (abre a sessão e não sai: o chamador estoura o tempo)
+//   FAKE_ATRASO_GRAVAR_MS: atrasa cada gravação de sessoes.json (só para a prova da corrida entre abrir a sessão e gravar a entrada)
 //   modo recusa_generica: rc 3 sem abrir nada e sem falar de confiança; modo recusa_trust_no_texto: rc 3 sem abrir nada, com a palavra "trust" fora da recusa de confiança
 // Cada chamada registra {argv, cwd, cfg} em argv.jsonl (`cfg` = CLAUDE_CONFIG_DIR do ambiente, ou null se ausente). `--bg` recusa a instrução logo depois de `--mcp-config <arq>` (a sessão fica `failed` com rc 0 e id).
 // A "sessão" é um processo node deste mesmo arquivo (`__sessao`), com teto de vida; o hook de início é simulado por `tomarOuRenovarPosse` de dist/vaga.js.
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -16,7 +17,15 @@ const dir = process.env.FAKE_CLAUDE_DIR;
 if (!dir || !dir.startsWith('/')) { process.stderr.write('claude falso: FAKE_CLAUDE_DIR ausente\n'); process.exit(97); }
 const lerTxt = (n, padrao) => { try { return readFileSync(`${dir}/${n}`, 'utf8').trim(); } catch { return padrao; } };
 const lerSessoes = () => { try { return JSON.parse(readFileSync(`${dir}/sessoes.json`, 'utf8')); } catch { return []; } };
-const gravarSessoes = (l) => writeFileSync(`${dir}/sessoes.json`, JSON.stringify(l));
+// FAKE_ATRASO_GRAVAR_MS (só para a prova): atrasa cada gravação de sessoes.json, como uma máquina lenta entre abrir a sessão e gravar a entrada.
+const gravarSessoes = (l) => {
+  const atraso = Number(process.env.FAKE_ATRASO_GRAVAR_MS ?? 0);
+  if (atraso > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, atraso);
+  // por temporário e rename: quem lê vê a lista antiga inteira ou a nova inteira, nunca um arquivo pela metade
+  const tmp = `${dir}/sessoes.json.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(l));
+  renameSync(tmp, `${dir}/sessoes.json`);
+};
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const argv = process.argv.slice(2);
 
@@ -25,8 +34,11 @@ if (argv[0] === '__sessao') {
   const entradaId = argv[1];
   const ttl = Number(process.env.FAKE_TTL_MS ?? 90000);
   setTimeout(() => process.exit(0), ttl);
-  const s = lerSessoes().find((x) => x.id === entradaId);
-  if (s !== undefined && argv[2] === 'hook') {
+  // o `--bg` abre a sessão ANTES de gravar a entrada dela: espera a entrada aparecer (consulta curta, dentro do teto de vida acima; sem entrada, sai no teto)
+  const achar = () => lerSessoes().find((x) => x.id === entradaId);
+  let s = achar();
+  while (s === undefined) { await new Promise((ok) => setTimeout(ok, 25)); s = achar(); }
+  if (argv[2] === 'hook') {
     const cfg = JSON.parse(readFileSync(s.settings, 'utf8'));
     const { tomarOuRenovarPosse } = await import(pathToFileURL(process.env.FAKE_VAGA_JS).href);
     const r = tomarOuRenovarPosse({ env: { ...cfg.env, GABARITO_ESTADO_DIR: process.env.GABARITO_ESTADO_DIR }, sessao: s.sessionId, origem: 'startup', pid: process.pid });
