@@ -47,6 +47,8 @@ type Opc = {
   /** GM-32 T46: depois do reload a versão instalada relida muda para esta */
   instaladaDepois?: string
   submitFalha?: boolean
+  /** GM-35 T6: como o `prompt.submit` falha quando `submitFalha`: recusa com `drop` (padrão) ou lança. Devolver `null` o motor de teste não entrega: o hook é pulado */
+  submitFalhaComo?: 'lanca'
   submitPendente?: boolean
   storeInicial?: Record<string, unknown>
   storeSetFalha?: boolean
@@ -477,7 +479,7 @@ function mundo($: any, on: any, o: Opc = {}) {
   on('prompt.submit', async (_: any, e: any) => {
     if (e.origin?.kind === 'peer') { log.push('peer'); return { text: e.text } } // hand-back de subagent: não é um turno aberto pelo mod
     log.push('submit'); est.submits.push(e.text)
-    if (o.submitFalha) return { drop: 'recusado' }
+    if (o.submitFalha) { if (o.submitFalhaComo === 'lanca') throw new Error('motor fora do ar'); return { drop: 'recusado' } }
     if (o.submitPendente) await new Promise<void>((r) => { est.liberar = r })
     return { text: e.text }
   })
@@ -1190,7 +1192,7 @@ test('submit-pos-clear-falha-sem-parar: submit que falha depois do /clear não �
   expect(parou(m)).toHaveLength(0)
   expect(m.grav.filter((g) => g.tipo === 'sessao.pouso')).toHaveLength(1)
   expect(m.grav.some((g) => g.tipo === 'sessao.retomada')).toBe(false)
-  expect(m.toasts).toContain('gabarito: retomada pelo contexto; o wakeup do /loop ou sua próxima mensagem reabre o turno')
+  expect(m.toasts).toContain('gabarito: retomada pelo contexto; o relógio ou sua próxima mensagem reabre o turno')
   expect(m.toasts.some((t) => t.includes('sem_pouso'))).toBe(false)
   expect(m.store.has(CHAVE)).toBe(false)
 })
@@ -8115,6 +8117,30 @@ test('relogio-fim-do-turno (turno de subagent não conta): o turn.complete de su
   const v = RELOGIOS(m).at(-1)!.stdin
   expect(v.fim).toEqual({ ms: t, falhou: false })
   expect(v.ocupada).toBe(true)
+})
+// ─────────────────────────────────────────────────────────────── GM-35 T6 (REQ-REL-1): o submit da retomada do pouso que falha depois do /clear é turno que falhou
+for (const [nome, como] of [['recusado com drop', undefined], ['lança', 'lanca']] as [string, 'lanca' | undefined][]) {
+  test(`pouso-submit-falho-marca-falha (${nome}): o submit da retomada que falha depois do /clear vale como turno que falhou: a volta seguinte manda fim.falhou true, com a hora da falha; 0 loop.parar e 1 só /clear`, async ($, on) => {
+    const m = mundo($, on, { relogioResposta: QUIETA, submitFalha: true, submitFalhaComo: como })
+    await m.inicio(); await m.avancar(7_000) // a hora do mod anda: a hora da falha não é 0
+    await m.turno(); await m.clock.settle()
+    expect(m.est.clears).toBe(1)
+    expect(m.est.submits).toHaveLength(1) // a retomada, que o motor não aceitou
+    const t = await agoraDe(m)
+    expect(t).toBeGreaterThan(0)
+    await minuto(m, 3)
+    expect(RELOGIOS(m).at(-1)!.stdin.fim).toEqual({ ms: t, falhou: true })
+    expect(m.est.clears).toBe(1)
+    expect(parou(m)).toHaveLength(0)
+  })
+}
+test('pouso-submit-falho-marca-falha (submit aceito): a retomada que o motor aceita não marca falha; o fim é o do turno que pousou', async ($, on) => {
+  const m = mundo($, on, { relogioResposta: QUIETA })
+  await pousar(m)
+  expect(m.est.clears).toBe(1)
+  expect(m.grav.some((g) => g.tipo === 'sessao.retomada')).toBe(true)
+  await minuto(m)
+  expect(RELOGIOS(m).at(-1)!.stdin.fim).toEqual(expect.objectContaining({ falhou: false }))
 })
 test('relogio-fim-do-turno (pura): só erro de API e recusa falham; Esc, fim normal e motivo desconhecido não', () => {
   expect(turnoFalhou({ reason: 'error', isAborted: false })).toBe(true)
