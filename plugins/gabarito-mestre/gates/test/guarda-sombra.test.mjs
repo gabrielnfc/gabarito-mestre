@@ -752,5 +752,250 @@ describe('fila, vaga e sessão só pelo orquestrador (GM-31 T2, REQ-SEG-1)', () 
   });
 });
 
+// ── GM-35 T15 (REQ-GRD-5, REQ-SEG-1; #154): a recusa diz o caminho certo; só o texto muda, nunca a decisão ──────────────────────────────────
+describe('a recusa diz o caminho certo (GM-35 T15, #154)', () => {
+  const IMPL = { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-implementador' };
+  const REV = { agent_id: 'a2', agent_type: 'gabarito-mestre:gabarito-revisor' };
+  /** O texto de hoje da recusa do papel (começo da mensagem; o complemento só entra depois). */
+  const BASE_PAPEL = 'comando fora da lista do papel: subagent só lê (consulta); `mutar` é do revisor, `mutacoes` do implementador e `recibo --de` dos dois, só na própria worktree; o resto é do orquestrador. A cópia do CLI em desenvolvimento roda só por `node --test`. Fora da gramática da guarda ($, crase, parênteses, chaves, glob, #, heredoc, & de segundo plano) nada passa junto da citação: use aspas simples, vários `-m` na mensagem de commit (nunca heredoc nem $(…)) ou dois comandos';
+  const BASE_INTEGRIDADE = ': só o orquestrador pode pedir; subagent não opera aqui';
+  const DICA = '`loop.mjs mutacoes <task> --de <arquivo>`';
+  const ESCRITA = 'ferramenta de escrita (Write ou Edit)';
+  const novoRepo = () => {
+    const repo = montar({ branch: 'feat/GM-9-x' });
+    mkdirSync(join(repo, '.harness', 'entregas', 'GM-9'), { recursive: true });
+    return repo;
+  };
+  const heredoc = (corpo) => `cat > lista.json <<'EOF'\n${corpo}\nEOF`;
+  const bash = (command) => ['Bash', { command }];
+
+  test('recusa-mutacoes-diz-o-comando: subagent grava mutacoes*.json em .harness/entregas ⇒ deny, como hoje, e a mensagem traz o comando mutacoes', () => {
+    const repo = novoRepo();
+    const nega = (tool, input, alvo) => {
+      const r = rodar(repo, tool, input, IMPL);
+      assert.equal(r.decisao, 'deny', `${tool} ${alvo}`);
+      assert.ok(r.motivo.startsWith(`integridade em ${alvo}${BASE_INTEGRIDADE}`), `o texto de hoje fica no começo: ${r.motivo}`);
+      return r.motivo;
+    };
+    for (const nome of ['mutacoes-T1.json', 'mutacoes.json', 'MUTACOES-T2.JSON', 'mutacoes-GM-9-T3.v2.json']) {
+      const alvo = join(repo, '.harness', 'entregas', 'GM-9', nome);
+      for (const [tool, input] of [['Write', { file_path: alvo, content: '[]' }], ['Edit', { file_path: alvo, old_string: 'a', new_string: 'b' }], bash(`echo '[]' > ${alvo}`)]) {
+        const motivo = nega(tool, input, alvo);
+        assert.ok(motivo.includes(DICA), `${tool} ${nome}: ${motivo}`);
+        assert.ok(motivo.includes('A lista é do implementador da task e entra por'), `diz de quem é a lista: ${motivo}`); // o revisor e os outros papéis são negados aqui também (REQ-GRD-5)
+        assert.ok(motivo.endsWith('da sua worktree'), motivo);
+      }
+    }
+    // direto em `entregas/` (sem pasta da entrega) e caminho relativo ao cwd também são a lista
+    assert.ok(nega('Write', { file_path: join(repo, '.harness', 'entregas', 'mutacoes-T1.json'), content: '[]' }, join(repo, '.harness', 'entregas', 'mutacoes-T1.json')).includes(DICA));
+    assert.ok(rodar(repo, 'Write', { file_path: '.harness/entregas/GM-9/mutacoes-T1.json', content: '[]' }, IMPL).motivo.includes(DICA), 'relativo');
+    // o que não é lista de mutações não traz a dica: outro arquivo de .harness, o mesmo nome fora de entregas, nome e extensão fora de mutacoes*.json
+    for (const arq of [
+      ['.harness', 'entregas', 'GM-9', 'plano.json'],
+      ['.harness', 'entregas', 'GM-9', 'events.dono.jsonl'],
+      ['.harness', 'entregas', 'GM-9', 'minhas-mutacoes.json'],
+      ['.harness', 'entregas', 'GM-9', 'mutacoes-T1.txt'],
+      ['.harness', 'entregas', 'GM-9', 'mutacoes'],
+      ['.harness', 'mutacoes-T1.json'],
+      ['.harness', 'PAUSAR'],
+      ['.harness', 'entregas-velhas', 'GM-9', 'mutacoes-T1.json'],
+      ['.harness', 'worktrees', 'T1', 'mutacoes-T1.json'],
+    ]) {
+      const alvo = join(repo, ...arq);
+      const motivo = nega('Write', { file_path: alvo, content: '[]' }, alvo);
+      assert.equal(motivo, `integridade em ${alvo}${BASE_INTEGRIDADE}`, `sem a dica: ${arq.join('/')}`);
+    }
+    // o orquestrador segue perguntando, sem a dica (ela é só do subagent)
+    const alvo = join(repo, '.harness', 'entregas', 'GM-9', 'mutacoes-T1.json');
+    const ask = rodar(repo, 'Write', { file_path: alvo, content: '[]' });
+    assert.equal(ask.decisao, 'ask');
+    assert.equal(ask.motivo, `integridade em ${alvo} exige confirmação humana`);
+  });
+
+  test('recusa-papel-nomeia-o-script: heredoc que cita loop.mjs ou painel.mjs ⇒ deny, como hoje, com o nome do script citado e a saída pela ferramenta de escrita', () => {
+    const repo = novoRepo();
+    const nega = (command) => {
+      const r = rodar(repo, 'Bash', { command }, IMPL);
+      assert.equal(r.decisao, 'deny', command);
+      assert.ok(r.motivo.startsWith(BASE_PAPEL), `o texto de hoje fica no começo: ${r.motivo}`);
+      return r.motivo.slice(BASE_PAPEL.length);
+    };
+    const nomes = (compl) => [...compl.matchAll(/`([a-z-]+\.mjs)`/g)].map((m) => m[1]);
+    // cada script citado é nomeado, e só ele
+    for (const [cmd, nome] of [
+      [heredoc('node scripts/loop.mjs mutacoes T1'), 'loop.mjs'],
+      [heredoc('node scripts/painel.mjs estado'), 'painel.mjs'],
+      [heredoc('node scripts/pausa-dono.mjs x'), 'pausa-dono.mjs'],
+      [heredoc('node scripts/pausa.mjs x'), 'pausa.mjs'],
+      [heredoc('node scripts/LOOP.MJS x'), 'loop.mjs'], // a caixa não esconde
+      [heredoc('node scripts/lo"o"p.mjs x'), 'loop.mjs'], // aspas no meio do nome
+      [heredoc('node scripts/lo\\op.mjs x'), 'loop.mjs'], // barra invertida no meio do nome
+      [heredoc('node plugins\\gabarito-mestre\\gates\\scripts\\loop.mjs x'), 'loop.mjs'], // caminho com barra invertida (2ª leitura)
+      [heredoc('node /Users/x/repo/plugins/gabarito-mestre/gates/scripts/relogio.mjs x'), 'relogio.mjs'], // caminho absoluto
+    ]) {
+      const compl = nega(cmd);
+      assert.ok(compl.startsWith('. O comando cita '), `a frase nova entra depois de um ponto, sem colar no texto de hoje: ${compl}`);
+      assert.deepEqual(nomes(compl), [nome], cmd);
+      assert.ok(compl.includes(ESCRITA), `a saída pela ferramenta de escrita: ${compl}`);
+      assert.match(compl, /não heredoc/, compl);
+    }
+    // a classe do curinga que NÃO é script (r2): a linha `*` de um JSDoc ou de uma lista, `/**`, `**` e o padrão que não se lê dentro do heredoc NÃO trocam a mensagem: quem cita o script por extenso
+    // recebe SEMPRE o nome e a saída pela escrita (a nova versão não deixa o subagent sem saída)
+    for (const [cmd, nome] of [
+      [heredoc('/**\n * node scripts/loop.mjs mutacoes T1\n */'), 'loop.mjs'], // JSDoc
+      [heredoc('/** node scripts/painel.mjs estado */'), 'painel.mjs'], // JSDoc de uma linha
+      [heredoc('* item\n  node scripts/loop.mjs x'), 'loop.mjs'], // item `*` de lista
+      [heredoc('** negrito\nnode scripts/loop.mjs x'), 'loop.mjs'], // `**`
+      [heredoc('node scripts/relogio.mjs x\n* depois'), 'relogio.mjs'], // o curinga vem depois do nome
+      [heredoc('[z-a]\nnode scripts/loop.mjs x'), 'loop.mjs'], // padrão que não se lê
+      [heredoc('[l\nnode scripts/painel.mjs x'), 'painel.mjs'], // colchete sem fechar
+      [heredoc('lo?p.mjs x\nnode scripts/loop.mjs y'), 'loop.mjs'], // o curinga que casa de verdade e o nome
+      ["echo ' * x\n * node scripts/loop.mjs' > a.txt", 'loop.mjs'], // echo com quebra de linha em aspas
+    ]) {
+      const compl = nega(cmd);
+      assert.ok(compl.startsWith('. O comando cita '), `o nome vem primeiro: ${compl}`);
+      assert.deepEqual(nomes(compl), [nome], cmd);
+      assert.ok(compl.includes(ESCRITA), `a saída pela ferramenta de escrita: ${compl}`);
+      assert.match(compl, /não heredoc/, compl);
+      assert.doesNotMatch(compl, /curinga|padrão|escreva o nome por extenso/, `o nome JÁ está por extenso e o que nega é ele, não o curinga: ${compl}`);
+    }
+    // dois scripts: os dois, cada um 1 vez, na ordem em que aparecem
+    assert.deepEqual(nomes(nega(heredoc('node scripts/painel.mjs x && node scripts/loop.mjs y && node scripts/painel.mjs z'))), ['painel.mjs', 'loop.mjs']);
+    // nome que não casa (fumaca-loop.mjs, loop.ts) não é nomeado: o que não é coberto não chega aqui
+    assert.equal(rodar(repo, 'Bash', bash(heredoc('node scripts/fumaca-loop.mjs x'))[1], IMPL).decisao, undefined);
+    // a leitura que o papel faz segue passando (decisão igual); só o texto das recusas muda
+    assert.equal(rodar(repo, 'Bash', { command: 'git grep -n loop.mjs -- plugins' }, IMPL).decisao, undefined);
+  });
+
+  test('recusa-papel-curinga: o curinga no lugar do script é recusado como hoje, e a mensagem diz o curinga (não nomeia script)', () => {
+    const repo = novoRepo();
+    for (const command of ['node scripts/lo?p.mjs mutacoes T1', 'node scripts/pau*.mjs pausar', 'node scripts/{loop,painel}.mjs x']) {
+      const r = rodar(repo, 'Bash', { command }, IMPL);
+      assert.equal(r.decisao, 'deny', command);
+      assert.ok(r.motivo.startsWith(BASE_PAPEL), r.motivo);
+      const compl = r.motivo.slice(BASE_PAPEL.length);
+      assert.ok(compl.startsWith('. O curinga '), `a frase nova entra depois de um ponto: ${compl}`);
+      assert.match(compl, /curinga/, command);
+      assert.match(compl, /nome por extenso/, command);
+      assert.doesNotMatch(compl, /`[a-z-]+\.mjs`/, `não nomeia script: ${command}`);
+      assert.doesNotMatch(compl, /ferramenta de escrita/, command);
+    }
+    // r2: o curinga que casa E o nome por extenso no mesmo comando: o nome e a saída pela escrita, como em qualquer comando que cita script
+    const junto = rodar(repo, 'Bash', { command: 'node scripts/lo?p.mjs fila && cat loop.mjs' }, IMPL);
+    assert.equal(junto.decisao, 'deny');
+    assert.ok(junto.motivo.startsWith(BASE_PAPEL), junto.motivo);
+    assert.ok(junto.motivo.slice(BASE_PAPEL.length).startsWith('. O comando cita `loop.mjs`. '), junto.motivo);
+    assert.ok(junto.motivo.includes(ESCRITA), junto.motivo);
+  });
+
+  test('recusa-curinga-sem-nome-no-heredoc: linha `*`, `/**`, `**`, colchete sem fechar e intervalo invertido, sem citar script ⇒ deny, como hoje; diz o que é verdade e a saída pela escrita quando há quebra de linha', () => {
+    const repo = novoRepo();
+    const nega = (command) => {
+      const r = rodar(repo, 'Bash', { command }, IMPL);
+      assert.equal(r.decisao, 'deny', command);
+      assert.ok(r.motivo.startsWith(BASE_PAPEL), `o texto de hoje fica no começo: ${r.motivo}`);
+      return r.motivo.slice(BASE_PAPEL.length);
+    };
+    // o curinga que casa: diz que casou; com quebra de linha (heredoc, echo com aspas abertas) a saída pela escrita vai junto
+    for (const cmd of [heredoc('/**\n * x\n */'), heredoc('/** x */'), heredoc('* item\n* outro'), heredoc('** x'), "echo ' * x\n * y' > a.txt"]) {
+      const compl = nega(cmd);
+      assert.ok(compl.startsWith('. O curinga na posição do script casa com um script do loop: escreva o nome por extenso. '), compl);
+      assert.ok(compl.endsWith('Para gravar arquivo com essas linhas, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.'), compl);
+      assert.doesNotMatch(compl, /`[a-z-]+\.mjs`/, `não nomeia script: ${cmd}`);
+    }
+    // o padrão que não se lê NUNCA é dado como casou; com quebra de linha traz a saída pela escrita, de uma linha só não
+    for (const cmd of [heredoc('[z-a]'), heredoc('[l\nx'), 'node scripts/[z-a].mjs x', 'node scripts/[l.mjs x']) {
+      const compl = nega(cmd);
+      assert.ok(compl.startsWith('. O padrão na posição do script não se lê'), compl);
+      assert.doesNotMatch(compl, /casa|curinga/, `não afirma que casou: ${cmd}`);
+      assert.equal(compl.includes(ESCRITA), cmd.includes('\n'), `a saída pela escrita só com quebra de linha: ${cmd}`);
+    }
+    // o curinga de uma linha só (o caso de hoje) segue sem a saída pela escrita
+    assert.doesNotMatch(nega('node scripts/lo?p.mjs fila'), /ferramenta de escrita/);
+  });
+
+  test('recusa-so-do-papel: as outras recusas (estado, entrega, retomar, pausa) não ganham o complemento', () => {
+    const repo = novoRepo();
+    for (const command of ['node scripts/loop.mjs decidido x', 'node scripts/loop.mjs fila resolver', 'node entrega.mjs executar', 'claude -p "/gabarito retomar"']) {
+      const r = rodar(repo, 'Bash', { command }, IMPL);
+      assert.equal(r.decisao, 'deny', command);
+      assert.doesNotMatch(r.motivo, /ferramenta de escrita|curinga|cita `/, command);
+      assert.doesNotMatch(r.motivo, /comando fora da lista do papel/, command);
+    }
+  });
+
+  test('recusa-decisao-igual: as 12 cenas de papel, ferramenta e comando dão a mesma decisão da base, pelo guarda.js real', () => {
+    const repo = novoRepo();
+    const M = join(repo, '.harness', 'entregas', 'GM-9', 'mutacoes-T1.json');
+    const P = join(repo, '.harness', 'entregas', 'GM-9', 'plano.json');
+    // decisões medidas no guarda.js da base (7d24aecd) com este mesmo repositório; `undefined` = a guarda não opina
+    const cenas = [
+      ['impl Write mutacoes*.json', IMPL, 'Write', { file_path: M, content: '[]' }, 'deny'],
+      ['impl Edit mutacoes*.json', IMPL, 'Edit', { file_path: M, old_string: 'a', new_string: 'b' }, 'deny'],
+      ['impl Write plano.json', IMPL, 'Write', { file_path: P, content: '{}' }, 'deny'],
+      ['orquestrador Write mutacoes*.json', {}, 'Write', { file_path: M, content: '[]' }, 'ask'],
+      ['impl heredoc cita loop.mjs', IMPL, ...bash(heredoc('node scripts/loop.mjs mutacoes T1')), 'deny'],
+      ['impl heredoc cita painel.mjs', IMPL, ...bash(heredoc('node scripts/painel.mjs estado')), 'deny'],
+      ['impl loop.mjs mutacoes (repo principal)', IMPL, ...bash('node plugins/gabarito-mestre/gates/scripts/loop.mjs mutacoes T1 --de lista.json'), 'deny'],
+      ['impl heredoc sem script', IMPL, ...bash(heredoc('mutacoes("T1")')), undefined],
+      ['impl Write que cita loop.mjs', IMPL, 'Write', { file_path: join(repo, 'lista.json'), content: 'node scripts/loop.mjs mutacoes T1' }, undefined],
+      ['impl curinga no script', IMPL, ...bash('node scripts/lo?p.mjs fila'), 'deny'],
+      ['revisor loop.mjs fila abrir', REV, ...bash('node scripts/loop.mjs fila abrir'), 'deny'],
+      ['impl loop.mjs decidido', IMPL, ...bash('node scripts/loop.mjs decidido x'), 'deny'],
+    ];
+    assert.equal(cenas.length, 12);
+    for (const [nome, papel, tool, input, esperada] of cenas) assert.equal(rodar(repo, tool, input, papel).decisao, esperada, nome);
+  });
+
+  test('recusa-decisao-igual-classe: JSDoc, `/**`, `*` de lista, `**`, colchetes e curinga, com e sem citar script, dão a mesma decisão da base nos 3 papéis, pelo guarda.js real', () => {
+    const repo = novoRepo();
+    // decisões medidas no guarda.js da base (7d24aecd): [impl, revisor, orquestrador]; `-` = a guarda não opina
+    const D = ['deny', 'deny', undefined];
+    const NADA = [undefined, undefined, undefined];
+    const cmds = [
+      [heredoc('/**\n * node scripts/loop.mjs mutacoes T1\n */'), D],
+      [heredoc('/** node scripts/painel.mjs estado */'), D],
+      [heredoc('* item\n  node scripts/loop.mjs x'), D],
+      [heredoc('** x\nnode scripts/loop.mjs x'), D],
+      [heredoc('[z-a]\nnode scripts/loop.mjs x'), D],
+      [heredoc('[l\nnode scripts/painel.mjs x'), D],
+      [heredoc('/**\n * x\n */'), D],
+      [heredoc('/** x */'), D],
+      [heredoc('* item\n* outro'), D],
+      [heredoc('** x'), D],
+      [heredoc('[z-a]'), D],
+      [heredoc('[l\nx'), D],
+      [heredoc('lo?p.mjs x\nnode scripts/loop.mjs y'), D],
+      ['node scripts/lo?p.mjs fila && cat loop.mjs', D],
+      ['node scripts/pau*.mjs pausar', D],
+      ['node scripts/{loop,painel}.mjs x', D],
+      ['node scripts/lo?p.mjs mutacoes T1', D],
+      ['node scripts/[z-a].mjs x', D],
+      ['node scripts/[l.mjs x', D],
+      [heredoc('node scripts/painel.mjs x\n[z-a]'), D],
+      ["echo ' * x\n * node scripts/loop.mjs' > a.txt", D],
+      ['node scripts/loop.mjs mutacoes T1 --de x.json', D],
+      ['ls scripts/pau*.mjs', NADA],
+      ['node --test test/*.mjs', NADA],
+      ['git grep -n loop.mjs -- plugins', NADA],
+      ['cat scripts/loop.mjs', NADA],
+    ];
+    const papeis = [IMPL, REV, {}];
+    for (const [cmd, esperadas] of cmds) papeis.forEach((papel, i) => assert.equal(rodar(repo, 'Bash', { command: cmd }, papel).decisao, esperadas[i], `${['impl', 'revisor', 'orquestrador'][i]}: ${cmd}`));
+  });
+
+  test('brief-lint-antes: o texto do implementador manda rodar lint e tipos do projeto na worktree antes de devolver, e traz as duas saídas da recusa', () => {
+    const brief = readFileSyncTexto(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'agents', 'gabarito-implementador.md'));
+    assert.ok(brief.includes('Antes de devolver, rode na worktree o lint e a checagem de tipos do projeto'), 'lint e tipos antes de devolver');
+    // as duas saídas: a lista de mutações entra pelo comando, e arquivo que cita script do CLI se grava pela ferramenta de escrita
+    assert.ok(brief.includes('A lista de mutações nunca se grava em `.harness/entregas/`: entra só pelo `mutacoes`.'), 'saída 1');
+    assert.ok(brief.includes('Gravar por heredoc ou echo arquivo que cita o nome de um script do CLI do loop (`loop.mjs`, `painel.mjs` e outros) é recusado: grave esse arquivo pela ferramenta de escrita (Write ou Edit).'), 'saída 2');
+    // r2: a frase não diz que todo comando que cita o script é recusado (a leitura e o próprio `mutacoes` passam)
+    assert.ok(!brief.includes('Comando que cita o nome de um script'), 'a frase só vale para gravar arquivo');
+    // a frase de hoje do `mutacoes` segue inteira (outro teste a fixa nos 4 arquivos)
+    assert.ok(brief.includes('de dentro da sua worktree e enquanto a task não concluiu.'));
+  });
+});
+
 import { readFileSync } from 'node:fs';
 function readFileSyncTexto(p) { return readFileSync(p, 'utf8'); }

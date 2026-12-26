@@ -26,12 +26,26 @@ import type { AprendizadoVigente } from '../src/aprendizado.ts';
 import { estadoDe } from '../src/loop.ts';
 import { contarConsultas } from '../src/sombra.ts';
 import type { Evento, TipoEvento } from '../src/tipos.ts';
+import { menorDe } from './_tempo-helpers.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const DIARIO_TS = join(AQUI, '..', 'src', 'diario.ts');
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'gm-diario-'));
+/**
+ * Roda `fn` com o sono do laço do lock (Atomics.wait, o único de `pegarLock`) trocado por um contador, e restaura.
+ * Prova SEM relógio que o código não esperou: `esperas` = quantas vezes dormiria. Quem espera 1,5 s e falha igual
+ * passa por um teto de parede de 3 s; não passa por `esperas === 0`.
+ */
+function contandoEsperas<T>(fn: () => T): { r: T; esperas: number } {
+  const real = Atomics.wait;
+  let esperas = 0;
+  (Atomics as { wait: unknown }).wait = () => { esperas++; return 'timed-out'; };
+  let r: T;
+  try { r = fn(); } finally { (Atomics as { wait: unknown }).wait = real; }
+  return { r, esperas };
+}
 const ev = (tipo: TipoEvento = 'guarda.deny', dados: Record<string, unknown> = {}): Omit<Evento, 'seq' | 'hash_anterior'> => ({
   ts: '2026-11-02T12:00:00.000Z',
   autor: 'dev@exemplo.com',
@@ -114,9 +128,9 @@ describe('canário', () => {
     const entradas = ['sk-proj-' + 'a'.repeat(31) + ' ', 'github_pat_' + 'a'.repeat(39) + ' ', 'ghs_' + 'a'.repeat(19) + ' ', 'sk-', 's', 'g', '_', '-'];
     for (const u of entradas) {
       const linha = u.repeat(Math.ceil(16384 / u.length)).slice(0, 16384);
-      const t0 = process.hrtime.bigint();
-      const r = recusaCanario(linha);
-      const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+      // o tempo É a regra (regex sem limite explode com a entrada): menor de 5, pico de CPU de outro processo não reprova
+      let r: string | null = 'não rodou';
+      const ms = menorDe(5, () => { r = recusaCanario(linha); });
       assert.equal(r, null, u.slice(0, 20));
       assert.ok(ms < 60, `${u.slice(0, 20)}: ${ms} ms`);
     }
@@ -189,9 +203,14 @@ describe('append', () => {
     writeFileSync(lockOrfao, '');
     const t3 = (Date.now() - 3000) / 1000;
     utimesSync(lockOrfao, t3, t3);
-    const a0 = Date.now();
-    assert.deepEqual(append(orfao, 's1', ev()), { ok: true, gravado: 'evento' });
-    assert.ok(Date.now() - a0 < 800, 'lock órfão deveria ser quebrado sem esperar');
+    // sem relógio: o ok true prova que quebrou antes do prazo de 3 s; que quebrou NA 1ª OLHADA (e não depois de 1,5 s)
+    // prova-se contando as voltas: `agora` é lido 1 vez por volta, e o sono do laço (Atomics.wait) não pode rodar.
+    let voltas = 0;
+    const { r: gravou, esperas } = contandoEsperas(() => append(orfao, 's1', ev(), { agora: () => { voltas++; return Date.now(); } }));
+    assert.deepEqual(gravou, { ok: true, gravado: 'evento' });
+    assert.equal(voltas, 1, 'lock velho deveria ser quebrado na 1ª olhada');
+    assert.equal(esperas, 0, 'lock velho não espera');
+    assert.equal(ler(orfao).length, 1);
 
     const fresco = tmp();
     const lockFresco = join(fresco, 'events.s1.jsonl.lock');
@@ -372,14 +391,19 @@ describe('projeção e caminho', () => {
 
 // ---- Rodada de correção 1 (review T3) ----
 
-/** Roda um `append` em processo filho (um laço infinito não trava o runner); mata em `limiteMs`. */
-const filhoAppend = (dir: string, opts = '', limiteMs = 8000): Promise<{ saiu: boolean; saida: string }> =>
+/**
+ * Roda um `append` em processo filho (um laço infinito não trava o runner); mata em `limiteMs`. Com `contar`, o sono do
+ * laço do lock (Atomics.wait) vira um contador (`esperas` na saída) e o laço gira sem dormir.
+ */
+const filhoAppend = (dir: string, opts = '', limiteMs = 8000, contar = false): Promise<{ saiu: boolean; saida: string }> =>
   new Promise((resolve) => {
     const codigo = `
       import { append } from ${JSON.stringify(DIARIO_TS)};
+      let esperas = 0;
+      if (${contar}) Atomics.wait = () => { esperas++; return 'timed-out'; };
       const a = Date.now();
       const r = append(${JSON.stringify(dir)}, 's1', { ts: 't', autor: 'a', sessao: 's1', agente: 'o', tipo: 'guarda.deny', dados: {} }${opts});
-      console.log(JSON.stringify({ ms: Date.now() - a, r }));`;
+      console.log(JSON.stringify({ ms: Date.now() - a, r, esperas }));`;
     const p = spawn(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', codigo], { stdio: ['ignore', 'pipe', 'ignore'] });
     let saida = '';
     p.stdout.on('data', (d) => { saida += d; });
@@ -391,21 +415,25 @@ describe('lock robusto', () => {
   test('lock-symlink-pendente: termina com {ok:false}, sem laço', async () => {
     const dir = tmp();
     symlinkSync(join(dir, 'nao-existe'), join(dir, 'events.s1.jsonl.lock'));
-    const r = await filhoAppend(dir);
+    const r = await filhoAppend(dir, '', 8000, true);
     assert.equal(r.saiu, true, 'append não terminou (laço infinito)');
     const o = JSON.parse(r.saida);
     assert.equal(o.r.ok, false);
-    assert.ok(o.ms < 1500, `lock inválido deveria falhar na hora, levou ${o.ms} ms`);
+    // sem relógio: o erro distingue quem falhou na hora de quem esperou os 3 s do prazo ('lock do diário ocupado'),
+    // e nenhum sono do laço distingue quem falhou na hora de quem esperou um pouco e falhou com o mesmo erro
+    assert.equal(o.r.erro, 'lock do diário não é arquivo regular');
+    assert.equal(o.esperas, 0, 'lock que não é arquivo regular não espera');
   });
 
   test('lock-diretorio: {ok:false}, sem laço', async () => {
     const dir = tmp();
     mkdirSync(join(dir, 'events.s1.jsonl.lock'));
-    const r = await filhoAppend(dir);
+    const r = await filhoAppend(dir, '', 8000, true);
     assert.equal(r.saiu, true);
     const o = JSON.parse(r.saida);
     assert.equal(o.r.ok, false);
-    assert.ok(o.ms < 1500, `levou ${o.ms} ms`);
+    assert.equal(o.r.erro, 'lock do diário não é arquivo regular');
+    assert.equal(o.esperas, 0, 'lock que não é arquivo regular não espera');
   });
 
   test('lock-prazo: lock que nunca envelhece ⇒ {ok:false} em ~3 s, abaixo do timeout de 5 s do hook', async () => {
@@ -426,9 +454,14 @@ describe('lock robusto', () => {
     writeFileSync(lock, '');
     const fut = Date.now() / 1000 + 86400;
     utimesSync(lock, fut, fut);
-    const a = Date.now();
-    assert.deepEqual(append(dir, 's1', ev()), { ok: true, gravado: 'evento' });
-    assert.ok(Date.now() - a < 800);
+    // sem relógio: o mtime do futuro não envelhece; sem a quebra o append esperaria 3 s e daria ok false.
+    // Quebra NA 1ª olhada: 1 leitura de `agora` e nenhum sono do laço.
+    let voltas = 0;
+    const { r, esperas } = contandoEsperas(() => append(dir, 's1', ev(), { agora: () => { voltas++; return Date.now(); } }));
+    assert.deepEqual(r, { ok: true, gravado: 'evento' });
+    assert.equal(voltas, 1, 'lock do futuro deveria ser quebrado na 1ª olhada');
+    assert.equal(esperas, 0, 'lock do futuro não espera');
+    assert.equal(ler(dir).length, 1);
   });
 
   test('lock-so-do-dono: lock tomado por outro durante o append não é apagado', () => {
@@ -444,11 +477,11 @@ describe('canário completo', () => {
   test('canario-tamanho: 300 KB ⇒ recusa em < 50 ms, sem regex e sem o conteúdo', () => {
     const dir = tmp();
     const grande = 'eyJ'.repeat(100000);
-    const t0 = performance.now();
-    const r = append(dir, 's1', ev('guarda.deny', { alvo: grande }));
-    const ms = performance.now() - t0;
-    assert.deepEqual(r, { ok: true, gravado: 'recusa' });
+    // o tempo É a regra (sem regex, o corte por tamanho vem antes): menor de 5, em diretórios descartáveis
+    const ms = menorDe(5, () => { append(tmp(), 's1', ev('guarda.deny', { alvo: grande })); });
     assert.ok(ms < 50, `levou ${ms.toFixed(0)} ms`);
+    const r = append(dir, 's1', ev('guarda.deny', { alvo: grande }));
+    assert.deepEqual(r, { ok: true, gravado: 'recusa' });
     const [e] = ler(dir);
     assert.equal(e.tipo, 'diario.recusa');
     assert.deepEqual(e.dados, { tipo: 'guarda.deny', padrao: 'tamanho' });
@@ -937,12 +970,12 @@ describe('append: forma de dados por tipo (GM-11 T5)', () => {
     const dir = tmp();
     const lock = join(dir, 'events.s1.jsonl.lock');
     writeFileSync(lock, 'outro-dono');
-    const t0 = Date.now();
-    const r = append(dir, 's1', invalida());
-    const ms = Date.now() - t0;
+    const { r, esperas } = contandoEsperas(() => append(dir, 's1', invalida()));
     assert.equal(r.ok, false);
+    // sem relógio: quem pegasse o lock antes da forma esperaria os 3 s e daria 'lock do diário ocupado', não este erro;
+    // quem esperasse menos e decidisse igual dormiria
     assert.match((r as { erro: string }).erro, /^forma_invalida: /);
-    assert.ok(ms < 500, `esperou o lock: ${ms} ms`);
+    assert.equal(esperas, 0, 'a forma inválida volta sem dormir');
     assert.equal(readFileSync(lock, 'utf8'), 'outro-dono', 'lock alheio tocado');
     assert.equal(existsSync(join(dir, 'events.s1.jsonl')), false);
   });
@@ -962,10 +995,10 @@ describe('append: forma de dados por tipo (GM-11 T5)', () => {
     const dir = tmp();
     const lock = join(dir, 'events.s1.jsonl.lock');
     writeFileSync(lock, 'outro-dono');
-    const t0 = Date.now();
-    const r = dist.append(dir, 's1', invalida());
+    const { r, esperas } = contandoEsperas(() => dist.append(dir, 's1', invalida()));
     assert.equal(r.ok, false);
-    assert.ok(Date.now() - t0 < 500, 'dist esperou o lock');
+    assert.match(r.erro, /^forma_invalida: /, 'dist esperou o lock (daria lock do diário ocupado)');
+    assert.equal(esperas, 0, 'dist volta sem dormir');
     assert.equal(readFileSync(lock, 'utf8'), 'outro-dono');
   });
 
@@ -998,9 +1031,9 @@ describe('append: forma de dados por tipo (GM-11 T5)', () => {
   test('r3-erro-200kb-sem-regex: dados acima de LINHA_MAX ⇒ redigido, sem regex, sem tocar arquivo', () => {
     for (const req of ['://a:'.repeat(40000), 'x'.repeat(200000), 'Bearer\n' + TOK + 'x'.repeat(200000)]) {
       const dir = tmp();
-      const t0 = Date.now();
-      const r = append(dir, 's1', ev('desvio', { task: 'T1', req })) as Erro;
-      const ms = Date.now() - t0;
+      // o tempo É a regra (regex sem limite sobre 200 KB): menor de 5; a forma inválida não toca o arquivo, repetir é inócuo
+      let r = {} as Erro;
+      const ms = menorDe(5, () => { r = append(dir, 's1', ev('desvio', { task: 'T1', req })) as Erro; });
       assert.ok(ms < 500, `regex sobre texto sem limite: ${ms} ms`);
       assert.equal(r.erro, 'forma_invalida: [redigido]');
       assert.ok(!r.erro.includes(TOK));
@@ -1045,9 +1078,9 @@ describe('append: forma de dados por tipo (GM-11 T5)', () => {
   test('r3-erro-pelo-dist: escape e 200 KB pelo dist', async () => {
     const dist = await import(join(AQUI, '..', 'dist', 'diario.js'));
     semSegredo(dist.append(tmp(), 's1', ev('emenda.proposta', { req: 'Bearer\n' + TOK })), TOK, 'dist escape');
-    const t0 = Date.now();
-    const r = dist.append(tmp(), 's1', ev('desvio', { task: 'T1', req: '://a:'.repeat(40000) }));
-    assert.ok(Date.now() - t0 < 500, 'dist roda regex sem limite');
+    let r = { erro: '' };
+    const ms = menorDe(5, () => { r = dist.append(tmp(), 's1', ev('desvio', { task: 'T1', req: '://a:'.repeat(40000) })); });
+    assert.ok(ms < 500, `dist roda regex sem limite: ${ms} ms`);
     assert.equal(r.erro, 'forma_invalida: [redigido]');
   });
 });

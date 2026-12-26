@@ -10,7 +10,8 @@
  * p50/p95/máx. Imprime também o piso do Node (`node -e ""`, N vezes) para separar o custo do runtime do custo da guarda.
  * Com `--limite`, sai 1 se o p95 bruto da guarda passar dele (local: 60 ms absoluto, sem repetição).
  * Com `--limite-excesso` (CI), sai 1 se `p95(guarda) − p95(piso)` passar dele; estourou ⇒ repete a medição 1 vez
- * e só reprova se a 2ª também estourar (REQ-CI-1: o ruído do runner macOS não reprova). Sem dependência.
+ * e só reprova se a 2ª também estourar (REQ-CI-1: o ruído do runner macOS não reprova). O limite de excesso pode ser
+ * negativo (o excesso também: um pico no piso com n pequeno o deixa abaixo de zero). Sem dependência.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -110,7 +111,9 @@ function principal() {
   const limite = limiteBruto === null ? null : Number(limiteBruto);
   const limiteExcessoBruto = arg(argv, 'limite-excesso', null);
   const limiteExcesso = limiteExcessoBruto === null ? null : Number(limiteExcessoBruto);
-  if (!Number.isInteger(n) || n < 1 || (limite !== null && !(limite > 0)) || (limiteExcesso !== null && !(limiteExcesso > 0))) {
+  // o excesso (guarda − piso) pode ser negativo (pico no piso com n pequeno): limite negativo é válido, e só ele estoura sempre
+  const excessoInvalido = limiteExcessoBruto !== null && (limiteExcessoBruto.trim() === '' || Number.isNaN(limiteExcesso));
+  if (!Number.isInteger(n) || n < 1 || (limite !== null && !(limite > 0)) || excessoInvalido) {
     console.error('uso: bench-guarda.mjs [--n 20] [--limite <ms> | --limite-excesso <ms>] [--json]');
     process.exit(2);
   }

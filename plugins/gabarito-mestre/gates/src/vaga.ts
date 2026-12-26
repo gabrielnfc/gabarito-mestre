@@ -273,6 +273,12 @@ export function tabelaDeProcessos(): TabelaPs | null {
   return tabela.has(process.pid) ? tabela : null; // `ps ... | head` com rc 0 dá tabela cortada: sem o próprio processo ela é incompleta, e dela ninguém é dado como morto
 }
 
+/**
+ * A tabela para quem roda no hook de início (`tomarOuRenovarPosse`, `renovarRegente`), onde o hook tem 30 s: a tabela nula (o `ps` falhou ou estourou os 1,5 s)
+ * é lida mais 1 vez, nunca 2. Tabela lida, mesmo sem o pid procurado, não se repete. A guarda (`situacaoDaVaga`) não usa isto: o hook dela vence em 5 s.
+ */
+export const tabelaDoInicio = (): TabelaPs | null => tabelaDeProcessos() ?? tabelaDeProcessos();
+
 /** Lê o processo na tabela (a de `tabelaDeProcessos()` se não vier uma): `vivo` com o início, `morto` (a tabela foi lida e não o tem) ou `ilegivel`. Quem não consegue ler conta como vivo. */
 export function lerProcesso(pid: number, tabela: TabelaPs | null = tabelaDeProcessos()): EstadoProc {
   if (!Number.isInteger(pid) || pid <= 0 || tabela === null) return { estado: 'ilegivel' };
@@ -430,7 +436,7 @@ export function tomarOuRenovarPosse({ env, sessao, origem, pid }: { env: Env; se
   if (c === 'ilegivel') return { posse: 'recusada', motivo: 'vaga_ilegivel' };
   if (!tokenVigente(c)) return { posse: 'recusada', motivo: 'token_nao_vigente' };
   if (typeof sessao !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(sessao)) return { posse: 'recusada', motivo: 'sessao_ilegivel' };
-  const tabela = tabelaDeProcessos();
+  const tabela = tabelaDoInicio();
   const inicio = inicioDoProcesso(pid, tabela);
   if (inicio === null) return { posse: 'recusada', motivo: 'processo_ilegivel' };
   const arq = arqPosse(c.dir, c.apelido, c.token);
@@ -444,8 +450,10 @@ export function tomarOuRenovarPosse({ env, sessao, origem, pid }: { env: Env; se
     atual = lerPosseDoToken(c.dir, c.apelido, c.token);
     if (atual === null || atual === 'ilegivel') return { posse: 'recusada', motivo: 'posse_ilegivel' };
   }
-  const id = identidade(atual, { sessao, pid, inicio }, tabelaDeProcessos);
-  if (id === 'outra') return { posse: 'recusada', motivo: 'copia' };
+  let tabelaDaMorte = undefined as TabelaPs | null | undefined;
+  const id = identidade(atual, { sessao, pid, inicio }, () => (tabelaDaMorte = tabelaDoInicio()));
+  // a tabela que julgaria a morte da dona saiu nula nas 2 leituras: não se sabe se ela morreu, e isso não é cópia
+  if (id === 'outra') return { posse: 'recusada', motivo: tabelaDaMorte === null ? 'processo_ilegivel' : 'copia' };
   substituir(arq, { ...nova, id: atual.id });
   const depois = lerPosseDoToken(c.dir, c.apelido, c.token);
   return depois !== null && depois !== 'ilegivel' && depois.pid === pid && depois.inicio === inicio ? { posse: 'minha' } : { posse: 'recusada', motivo: 'copia' };
@@ -468,7 +476,7 @@ export function apelidosRegistrados(dir: string): string[] {
  * Lê as reservas pela mesma regra (`mudarReserva`), então não apaga os `ids` que o `abrir` grava ao mesmo tempo. Devolve quantas mudou.
  */
 export function renovarRegente({ env, sessao, pid }: { env: Env; sessao: string; pid: number }): number {
-  const tabela = tabelaDeProcessos();
+  const tabela = tabelaDoInicio();
   const inicio = inicioDoProcesso(pid, tabela);
   if (inicio === null || typeof sessao !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(sessao)) return 0;
   let dir: string;
@@ -478,7 +486,7 @@ export function renovarRegente({ env, sessao, pid }: { env: Env; sessao: string;
     const r = mudarReserva(apelido, env, (atual) => {
       if (!ocupada(atual)) return null;
       const rg = atual.regente;
-      if (identidade(rg, { sessao, pid, inicio }, tabelaDeProcessos) === 'outra') return null;
+      if (identidade(rg, { sessao, pid, inicio }, tabelaDoInicio) === 'outra') return null;
       if (rg.sessao === sessao && rg.pid === pid && rg.inicio === inicio) return null;
       return { ...atual, regente: { ...rg, sessao, pid, inicio } };
     });
