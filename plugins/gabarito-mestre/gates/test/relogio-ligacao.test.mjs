@@ -233,22 +233,35 @@ test('relogio-ativo-nao-pede-o-loop (fala false): a auxiliar, que o script real 
   assert.ok(motivosDoPainel(amb, X).includes(MOTIVO_LIGAR_LOOP));
 });
 
-test('relogio-ativo-nao-pede-o-loop (parado): relógio que falha deixa de gravar armado; o Stop do mod devolve o sinal aos session_crons e o Stop e o painel reais voltam a pedir o /loop', async () => {
-  const amb = pronta();
-  como(R);
-  const m = await modDeTeste(amb, R);
-  m.garantir();
-  await m.avancar(0);
-  assert.equal(sinalDe(amb, R)?.estado, 'armado');
-  // a partir daqui o script sai com erro (rc 1)
-  const rodar = m.$.process.run;
-  m.$.process.run = async (argv, init) => (String(argv[1]).endsWith('/gates/scripts/relogio.mjs') ? { exitCode: 1, stdout: '', stderr: 'quebrou', isStdoutTruncated: false, isStderrTruncated: false } : rodar(argv, init));
-  await m.avancar(MIN);
-  await m.stopDoMod(R.id, []);
-  assert.equal(sinalDe(amb, R)?.estado, 'ausente');
-  assert.match(await stopReal(amb, R), PEDE);
-  assert.ok(motivosDoPainel(amb, R).includes(MOTIVO_LIGAR_LOOP));
-});
+const SAIDA = (exitCode, stdout) => ({ exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false });
+const CALA = [
+  ['rc 1', () => SAIDA(1, '')],
+  ['fala false', () => SAIDA(0, `${JSON.stringify({ ok: true, ativo: true, fala: false, abrir: false, avisar: false, linhas: [] })}\n`)],
+  ['saída que não é JSON', () => SAIDA(0, 'não é json')],
+  // o motor encerra a chamada que passou de 20 s: a promessa rejeita (d.ts, `$.process.run`: "Rejects when the command cannot start or is still running then")
+  ['volta presa além do prazo', () => new Promise((_, rej) => setImmediate(() => rej(new Error('timeout de 20 s'))))],
+];
+for (const [nome, resposta] of CALA) {
+  for (const [visto, crons, estado] of [['nenhum Stop visto', null, 'nao_conferivel'], ['Stop visto sem crons', [], 'ausente']]) {
+    test(`relogio-ativo-nao-pede-o-loop (parado, ${nome}, ${visto}): na volta em que o relógio deixa de falar o sinal volta, SEM Stop do mod depois; o Stop e o painel reais, logo em seguida, voltam a pedir o /loop`, async () => {
+      const amb = pronta();
+      como(R);
+      const m = await modDeTeste(amb, R);
+      m.garantir();
+      await m.avancar(0);
+      assert.equal(sinalDe(amb, R)?.estado, 'armado');
+      if (crons !== null) await m.stopDoMod(R.id, crons); // o Stop do mod (turno anterior) viu os session_crons
+      assert.equal(sinalDe(amb, R)?.estado, 'armado'); // o relógio falava: o Stop também grava armado
+      const rodar = m.$.process.run;
+      m.$.process.run = (argv, init) => (String(argv[1]).endsWith('/gates/scripts/relogio.mjs') ? resposta() : rodar(argv, init));
+      await m.avancar(MIN); // a volta que cala, e nenhum Stop do mod depois dela
+      assert.equal(sinalDe(amb, R)?.estado, estado, 'o sinal voltou na mesma volta');
+      assert.equal(sinalDe(amb, R)?.sessao, R.id);
+      assert.match(await stopReal(amb, R), PEDE, 'o 1º Stop real já pede o /loop');
+      assert.ok(motivosDoPainel(amb, R).includes(MOTIVO_LIGAR_LOOP), 'o painel real pede o /loop');
+    });
+  }
+}
 
 // ───────────────────────────────────────────────────────────────────────────────── relogio-atravessa-as-camadas
 
