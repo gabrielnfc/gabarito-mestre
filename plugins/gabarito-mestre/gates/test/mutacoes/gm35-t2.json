@@ -32,10 +32,10 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T2e_o_prazo_do_git_cai_para_100_ms",
+    "nome": "T2e_o_prazo_do_git_cai_para_300_ms",
     "arquivo": "plugins/gabarito-mestre/gates/test/painel-medir.test.mjs",
     "de": "const PRAZO_DO_GIT_MS = 5000;",
-    "para": "const PRAZO_DO_GIT_MS = 100;",
+    "para": "const PRAZO_DO_GIT_MS = 300;",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"gh-ausente-x-timeout-git-lento\" test/painel-medir.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
