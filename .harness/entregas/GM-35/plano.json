@@ -223,7 +223,9 @@
     {
       "id": "T8",
       "titulo": "Stop e painel: quando pedir o /loop",
-      "deps": [],
+      "deps": [
+        "T12"
+      ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/src/painel.ts",
         "plugins/gabarito-mestre/gates/dist/painel.js",
@@ -231,7 +233,10 @@
         "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
         "plugins/gabarito-mestre/gates/test/painel.test.ts",
         "plugins/gabarito-mestre/gates/test/relogio-assume.test.mjs",
-        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t8.json"
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t8.json",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/src/stop.ts",
+        "plugins/gabarito-mestre/gates/dist/stop.js"
       ],
       "reqs": [
         "REQ-REL-1"
@@ -247,7 +252,9 @@
         "assume-mesma-resposta: pelos scripts reais do Stop e do painel sobre o mesmo disco, nas cenas acima, os dois pedem ou os dois calam (relogio-assume.test.mjs).",
         "sem-loop-dinamico-avisa, sem-loop-dinamico-avisa-painel, sinal-nao-arma e sinal-armado-quieto não mudam de asserção.",
         "assume-ja-pedida: a mesma ação já pedida 1 vez sem progresso ⇒ no Stop seguinte os dois pedem o /loop, antes do loop.parar.",
-        "Mutações, em relogio-assume.test.mjs: T8a ignora a leitura do mod; T8b vale com task iniciada; T8c vale com resolver ou item na fila; T8d vale com loop.parar; T8e o painel não usa a regra; T8f o silêncio consome o aviso da sessão."
+        "Mutações, em relogio-assume.test.mjs: T8a ignora a leitura do mod; T8b vale com task iniciada; T8c vale com resolver ou item na fila; T8d vale com loop.parar; T8e o painel não usa a regra; T8f o silêncio consome o aviso da sessão.",
+        "assume-painel-real: o painel lê do disco o contador do Stop por uma função só, a mesma do Stop; os testes de assume-* chamam os dois scripts reais sem injetar campo, com contador de outra entrega, outra ação, outra contagem e ilegível.",
+        "assume-so-se-o-stop-bloqueia: a regra só cala quando o Stop bloqueia pela ação naquele estado; espera declarada vigente ou vencida e dúvida só do dono, antes da 1ª task ⇒ os dois pedem o /loop, como na 2.8.3."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/relogio-assume.test.mjs test/stop-loop.test.mjs test/painel.test.ts test/depende.test.ts test/painel-cli.test.mjs test/painel-pouso.test.mjs test/avisos-cli.test.mjs test/situacao-do-stop.test.mjs test/stop-fila.test.mjs test/relogio-ligacao.test.mjs test/relogio.test.mjs test/conversa-pontos.test.mjs test/loop-espera.test.mjs test/loop-contexto.test.mjs test/costura-camadas.test.mjs test/sessao-recusada.test.mjs test/fumaca-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm34.test.mjs test/aceite-gm15.test.mjs test/skills-shell.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t8.json"
