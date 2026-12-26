@@ -3139,6 +3139,69 @@ test('retomada-reentrega-nao-devolve: só concluir --motivo (task.concluida com 
   assert.deepEqual(sobreA(...evs), PARAR_A);
   for (const m of MOTIVOS_R) assert.equal(orfaComRetomadaGasta(diario(ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ree('a', m), ini('a', 'revisor')), 'a'), true, m);
 });
+// GM-35 T7 (REQ-TET-2, MINOR do review final da GM-34): a reentrega por `gate` devolve a vez só com sha novo, isto é, diferente do que o ÚLTIMO `iniciar revisor` da task recebeu
+const SHA_A = 'a'.repeat(40);
+const SHA_B = 'b'.repeat(40);
+const SHA_C = 'c'.repeat(40);
+const iniR = (task: string, sha?: unknown): Par => ['task.iniciada', { task, papel: 'revisor', ...(sha === undefined ? {} : { sha }) }];
+const reeSha = (task: string, motivo: unknown, sha?: unknown): Par => ['task.concluida', { task, motivo, ...(sha === undefined ? {} : { sha }) }];
+const gastaA = (...evs: Par[]) => orfaComRetomadaGasta(diario(...evs), 'a');
+test('retomada-reentrega-com-sha-novo-devolve: revisor com sha A, retomada, concluir --motivo gate com sha B, revisor com B que morre ⇒ retomar; morrendo de novo sem commit novo ⇒ parar nao_conseguiu', () => {
+  const saida = [ini('a'), con('a'), iniR('a', SHA_A), retomada('a'), reeSha('a', 'gate', SHA_B), iniR('a', SHA_B)] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...saida), 'a'), false);
+  assert.deepEqual(sobreA(...saida), RETOMAR_A);
+  // sem laço: a vez devolvida vale 1 vez; o revisor com B morre de novo sem commit novo (a 2ª retomada gasta) ⇒ para
+  const denovo = [...saida, retomada('a'), iniR('a', SHA_B)] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...denovo), 'a'), true);
+  assert.deepEqual(sobreA(...denovo), PARAR_A);
+  // o commit novo é o que devolve, a cada volta: com sha C depois, a vez volta outra vez
+  const outra = [...denovo, retomada('a'), reeSha('a', 'gate', SHA_C), iniR('a', SHA_C)] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...outra), 'a'), false);
+  assert.deepEqual(sobreA(...outra), RETOMAR_A);
+  // o sha novo conta contra o ÚLTIMO iniciar do revisor, não o primeiro: A foi o 1º, B o último, e a reentrega com A é commit que ele não viu
+  const ultimo = [ini('a'), con('a'), iniR('a', SHA_A), retomada('a'), iniR('a', SHA_B), retomada('a'), reeSha('a', 'gate', SHA_A), iniR('a', SHA_B)] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...ultimo), 'a'), false, 'diferente do último (B), igual ao primeiro (A): devolve');
+  // só o iniciar do REVISOR vale: um iniciar de outro papel com sha no meio não troca a referência
+  const papel = [ini('a'), con('a'), iniR('a', SHA_A), ver('a', 'REPROVADO', 1, 1), ['task.iniciada', { task: 'a', papel: 'correcao', sha: SHA_B }] as Par, con('a'), retomada('a'), reeSha('a', 'gate', SHA_B), iniR('a', SHA_B)] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...papel), 'a'), false, 'o sha do iniciar da correção não é o do revisor');
+  // só o iniciar DA TASK vale: o revisor de b com sha B não é a referência de a
+  const outraTask = [ini('a'), con('a'), iniR('a', SHA_A), ini('b'), con('b'), iniR('b', SHA_B), retomada('a'), reeSha('a', 'gate', SHA_B), iniR('a', SHA_B)] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...outraTask), 'a'), false, 'o iniciar de b não conta para a');
+  // a reentrega de b não devolve a vez de a
+  assert.equal(gastaA(ini('a'), con('a'), iniR('a', SHA_A), retomada('a'), reeSha('b', 'gate', SHA_B), iniR('a', SHA_A)), true, 'a reentrega de b');
+  // ordem do tempo: o sha do revisor que ainda não existia na reentrega não vale de referência
+  assert.equal(gastaA(ini('a'), con('a'), retomada('a'), reeSha('a', 'gate', SHA_B), iniR('a', SHA_A)), true, 'revisor depois da reentrega');
+});
+test('retomada-reentrega-mesmo-sha-nao-devolve: concluir --motivo gate com o sha A, ou com um dos dois sem sha ⇒ parar nao_conseguiu', () => {
+  const com = (reentrega: Par, revisor: Par) => [ini('a'), con('a'), revisor, retomada('a'), reentrega, iniR('a', SHA_A)] as Par[];
+  const mesmo = com(reeSha('a', 'gate', SHA_A), iniR('a', SHA_A));
+  assert.equal(orfaComRetomadaGasta(diario(...mesmo), 'a'), true, 'mesmo sha');
+  assert.deepEqual(sobreA(...mesmo), PARAR_A);
+  const semShaNaReentrega = com(reeSha('a', 'gate'), iniR('a', SHA_A));
+  assert.equal(orfaComRetomadaGasta(diario(...semShaNaReentrega), 'a'), true, 'reentrega sem sha');
+  assert.deepEqual(sobreA(...semShaNaReentrega), PARAR_A);
+  const semShaNoRevisor = com(reeSha('a', 'gate', SHA_B), iniR('a'));
+  assert.equal(orfaComRetomadaGasta(diario(...semShaNoRevisor), 'a'), true, 'revisor sem sha');
+  assert.deepEqual(sobreA(...semShaNoRevisor), PARAR_A);
+  // o último iniciar do revisor sem sha vence o anterior com sha: não há o que comparar
+  const ultimoSemSha = [ini('a'), con('a'), iniR('a', SHA_A), retomada('a'), iniR('a'), retomada('a'), reeSha('a', 'gate', SHA_B), iniR('a', SHA_B)] as Par[];
+  assert.equal(orfaComRetomadaGasta(diario(...ultimoSemSha), 'a'), true, 'último iniciar do revisor sem sha');
+  // o sha dos dois é texto: número, nulo ou lista não são sha
+  for (const torto of [7, null, ['x'], { sha: 'x' }, true]) {
+    assert.equal(orfaComRetomadaGasta(diario(...com(reeSha('a', 'gate', torto), iniR('a', SHA_A))), 'a'), true, `reentrega com sha ${JSON.stringify(torto)}`);
+    assert.equal(orfaComRetomadaGasta(diario(...com(reeSha('a', 'gate', SHA_B), iniR('a', torto))), 'a'), true, `revisor com sha ${JSON.stringify(torto)}`);
+  }
+  // sem reentrega nenhuma (e sem progresso) a retomada segue gasta
+  assert.equal(gastaA(ini('a'), con('a'), iniR('a', SHA_A), retomada('a'), iniR('a', SHA_B)), true, 'sem reentrega');
+});
+test('retomada-reentrega-outro-motivo: motivos sombra e dono com sha novo não devolvem', () => {
+  for (const m of ['sombra', 'dono']) {
+    const evs = [ini('a'), con('a'), iniR('a', SHA_A), retomada('a'), reeSha('a', m, SHA_B), iniR('a', SHA_B)] as Par[];
+    assert.equal(orfaComRetomadaGasta(diario(...evs), 'a'), true, m);
+    assert.deepEqual(sobreA(...evs), PARAR_A, m);
+  }
+  assert.equal(gastaA(ini('a'), con('a'), iniR('a', SHA_A), retomada('a'), reeSha('a', 'gate', SHA_B), iniR('a', SHA_B)), false, 'controle: gate com o mesmo sha novo devolve');
+});
 test('retomada-duas-mortes-no-mesmo-trecho: concluida, revisor morre, retomada, revisor morre ⇒ parar nao_conseguiu', () => {
   assert.deepEqual(sobreA(ini('a'), con('a'), ini('a', 'revisor'), retomada('a'), ini('a', 'revisor')), PARAR_A);
   // e com progresso antes da 1ª morte do trecho: a vez devolvida vale uma vez só
