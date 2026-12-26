@@ -649,17 +649,19 @@ describe('releitura de dentro do gravar (T33 r1)', () => {
     renameSync(join(a.psdir, 'ps'), real);
     const arma = join(a.base, 'ps-armado');
     const feito = join(a.base, 'ps-feito');
-    const injeta = join(a.base, 'injeta.mjs');
-    writeFileSync(injeta, `import * as d from ${JSON.stringify(new URL('../dist/diario.js', import.meta.url).href)};
-const r = d.append(${JSON.stringify(a.amb.entregas)}, 'SC', { ts: new Date().toISOString(), autor: 't@t', sessao: 'SC', agente: 'orquestrador', tipo: ${JSON.stringify(tipo)}, dados: ${JSON.stringify(dados)} });
-if (!r.ok) process.exit(3);
-`);
+    // GM-35 T2: a linha do evento nasce ANTES, por append numa pasta à parte; o ps falso só a copia com cat para events.SC.jsonl (por temporário e rename), 1 vez: com events.SC.jsonl já no diário, não grava.
+    // Subir um node dentro do ps passava dos 1,5 s que o produto dá ao ps (src/vaga.ts) sob carga. A sessão SC não tem evento antes da injeção: seq 1 e hash nulo servem.
+    const pronta = join(a.base, 'injecao-pronta');
+    const gerada = diario.append(pronta, 'SC', { ts: new Date().toISOString(), autor: 't@t', sessao: 'SC', agente: 'orquestrador', tipo, dados });
+    assert.equal(gerada.ok, true, `a linha da injeção: ${JSON.stringify(gerada)}`);
+    const alvo = join(a.amb.entregas, 'events.SC.jsonl');
+    const tmp = join(a.amb.entregas, '.injecao-SC.tmp');
     writeFileSync(join(a.psdir, 'ps'), `#!/bin/sh
 "${real}" "$@"; rc=$?
-if [ -e "${arma}" ] && [ ! -e "${feito}" ]; then : > "${feito}"; "${process.execPath}" "${injeta}" >/dev/null 2>&1 || : > "${feito}.falhou"; fi
+if [ -e "${arma}" ] && [ ! -e "${alvo}" ] && cat "${join(pronta, 'events.SC.jsonl')}" > "${tmp}" && mv "${tmp}" "${alvo}"; then : > "${feito}"; fi
 exit $rc
 `, { mode: 0o755 });
-    return { armar: () => writeFileSync(arma, ''), injetou: () => existsSync(feito) && !existsSync(`${feito}.falhou`) };
+    return { armar: () => writeFileSync(arma, ''), injetou: () => existsSync(feito) };
   }
   const donaVivaDeC = (a, C) => ({ sessao: 'SC', pid: C.pid, inicio: C.inicio, config: hashDaConta(a.conta) });
   const contar = (a, tipo) => a.amb.eventos().filter((e) => e.tipo === tipo).length;
@@ -673,6 +675,35 @@ exit $rc
     }
     await A.matar();
   }
+  test('injecao-sem-node: o ps falso armado grava o evento de SC com um PATH sem node, e o diário relido tem a linha de SC válida (seq 1, hash nulo)', () => {
+    const a = montar({ plano: UMA });
+    const dono = { sessao: 'SC', pid: 4242, inicio: 'Mon Jan  1 00:00:00 2026', config: hashDaConta(a.conta) };
+    const inj = injetarNoPs(a, 'task.assumida', { task: 'T1', dono, prova: 'processo_morto' });
+    // o ps falso não cita o node: a injeção é um cat de linha pronta, que cabe nos 1,5 s que o produto dá ao ps
+    assert.equal(readFileSync(join(a.psdir, 'ps'), 'utf8').includes(process.execPath), false, 'o ps falso não sobe o node');
+    const semNode = join(a.base, 'path-sem-node');
+    mkdirSync(semNode, { recursive: true });
+    for (const cmd of ['cat', 'mv']) symlinkSync(['/bin', '/usr/bin'].map((d) => join(d, cmd)).find((f) => existsSync(f)), join(semNode, cmd));
+    assert.equal(spawnSync('node', ['-v'], { env: { PATH: semNode } }).error?.code, 'ENOENT', 'o PATH do ps não tem node');
+    const aoPs = () => execFileSync(join(a.psdir, 'ps'), ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', env: { PATH: semNode, LC_ALL: 'C', TZ: 'UTC' } });
+    const arquivo = join(a.amb.entregas, 'events.SC.jsonl');
+    aoPs();
+    assert.equal(existsSync(arquivo), false, 'desarmado, o ps não grava nada');
+    inj.armar();
+    aoPs();
+    assert.ok(inj.injetou(), 'o ps falso gravou o evento sem node no PATH');
+    const sc = diario.ler(a.amb.entregas).filter((e) => e.sessao === 'SC');
+    assert.equal(sc.length, 1);
+    assert.deepEqual([sc[0].seq, sc[0].hash_anterior, sc[0].tipo, sc[0].agente, sc[0].dados.dono], [1, null, 'task.assumida', 'orquestrador', dono]);
+    assert.deepEqual(diario.lerEstrito(a.amb.entregas).ok, true, 'o diário relido é válido');
+    // 1 vez: com o arquivo de SC já no diário, o ps falso não grava por cima (nem o conteúdo de outra marca)
+    const marca = readFileSync(arquivo, 'utf8').replace('"seq":1', '"seq":1,"marca":"x"');
+    assert.notEqual(marca, readFileSync(arquivo, 'utf8'), 'a marca mudou o arquivo');
+    writeFileSync(arquivo, marca);
+    aoPs();
+    assert.equal(readFileSync(arquivo, 'utf8'), marca, 'a injeção não regrava o diário de SC');
+  });
+
   const CASOS = [
     { comando: 'concluir', fase: 'implementando', args: ['concluir', 'T1'], evento: 'task.concluida', prep: (a) => a.amb.commitNaWt('T1', 'src/t1.txt') },
     { comando: 'bloqueio', fase: 'implementando', args: ['bloqueio', 'T1', '--negacao', 'x'], evento: 'task.bloqueada' },

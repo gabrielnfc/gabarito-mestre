@@ -420,6 +420,9 @@ function linhasDoProjeto(p: EstadoProjeto, w: number, mot: (m: string) => string
   // GM-20 DT5: cards terminais (Superado, Cancelado…) só aparecem como contagem; ausente (render antigo) ⇒ nada
   const nEnc = inteiroNaoNeg(tt.terminais) ?? 0;
   const enc = nEnc > 0 ? ` · ${nEnc} ${nEnc === 1 ? 'encerrado' : 'encerrados'} sem entrega` : '';
+  // GM-35 T17 (REQ-PNL-3): tasks de entrega "sem medição aqui" (a T16 calcula; chave ausente ou 0 ⇒ nada); o texto entra inteiro ou não entra
+  const semMed = inteiroNaoNeg((tt as { semMedicao?: unknown }).semMedicao) ?? 0;
+  const semMedTxt = (n: number): string => `${n} ${n === 1 ? 'task' : 'tasks'} sem medição`;
   if (w < 44) return { totais: [[seg(`PBIs ${feitos}/${total} · ${pct}`)]], corpo: [] };
   if (w < LARGURA_PROJETO_LINHAS) {
     const prev = est !== null ? `~${t(est.hora)} estimada` : med !== null ? `${t(med.hora)} medida` : '?';
@@ -428,12 +431,15 @@ function linhasDoProjeto(p: EstadoProjeto, w: number, mot: (m: string) => string
     const opc = opcoes > 0 ? ` · ${textoOpcoes(opcoes)}` : '';
     const semPlano = fora > 0 ? ` · ${fora} sem plano` : '';
     const vs = [`${curta}${semPlano}${opc}${enc}`, `${curta}${semPlano}${opc}`, `${curta}${opc}`, curta];
-    return { totais: [[seg(vs.find((v) => colunas(v) <= w) ?? vs[vs.length - 1])]], corpo: [] };
+    const escolhida = vs.find((v) => colunas(v) <= w) ?? vs[vs.length - 1];
+    const comSemMed = semMed > 0 ? `${escolhida} · ${semMedTxt(semMed)}` : escolhida;
+    return { totais: [[seg(colunas(comSemMed) <= w ? comSemMed : escolhida)]], corpo: [] };
   }
   // linha 1: contagens (o número nunca é cortado: o que não cabe em `w` sai por variantes mais curtas, a mais longa primeiro)
   const estimadas = inteiroNaoNeg(tt.estimadas) ?? 0;
   // GM-21 DT10: a herdada (de antes do gabarito) aparece separada da medida, com o rótulo; some inteira com ele (nunca cortada por caractere)
   const herdadas = inteiroNaoNeg(tt.herdadas) ?? 0;
+  const somaFeitas = nn(tt.integradas) === null ? '?' : String(Math.round(nn(tt.integradas) as number) + herdadas + estimadas);
   const tasks = `${pct} das tasks (${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)}${herdadas > 0 ? `, +${herdadas} ${herdadas === 1 ? 'herdada' : 'herdadas'}` : ''}${estimadas > 0 ? `, +${estimadas} estimadas` : ''})`;
   const base = `PROJETO  ${feitos} de ${total} PBIs feitos${outr} · ${tasks}`;
   const opc = opcoes > 0 ? ` · ${textoOpcoes(opcoes)}` : '';
@@ -446,9 +452,14 @@ function linhasDoProjeto(p: EstadoProjeto, w: number, mot: (m: string) => string
     `${base}${opc}`,
     base,
     // última: "+N estimadas" some inteiro com o rótulo (REQ-PCT-2: nunca cortado por caractere)
-    `PROJETO  ${feitos} de ${total} PBIs feitos${outr} · ${pct} das tasks (${ouInterroga(tt.integradas)} de ${ouInterroga(tt.tasks)})`,
+    // GM-35 T17 (#169.1): a fração soma herdadas e estimadas, a mesma conta do percentual (`pctComEstimadas`)
+    `PROJETO  ${feitos} de ${total} PBIs feitos${outr} · ${pct} das tasks (${somaFeitas} de ${ouInterroga(tt.tasks)})`,
   ];
-  const l1 = variantes.find((v) => colunas(v) <= w) ?? variantes[variantes.length - 1];
+  const l1Base = variantes.find((v) => colunas(v) <= w) ?? variantes[variantes.length - 1];
+  // "N tasks sem medição" vai ao fim da 1ª linha de hoje se couber; senão vai para a linha da previsão (com 80 colunas ou mais aparece sempre)
+  const l1Com = semMed > 0 ? `${l1Base} · ${semMedTxt(semMed)}` : l1Base;
+  const l1 = colunas(l1Com) <= w ? l1Com : l1Base;
+  const semMedNaL1 = l1 !== l1Base;
   // linha 2 (GM-20 DT13): UMA linha de previsão. Medida + estimada: as duas horas, e o que não cabe sai por variantes
   // (primeiro o parêntese com os números, depois a 2ª parte); a hora nunca é cortada. Sem estimada, o texto de sempre.
   // GM-21 DT11: com ritmo mas sem amostra, o motivo do núcleo ("sem ritmo: N de 5 tasks medidas") é o texto; sem ritmo, o de sempre
@@ -456,13 +467,25 @@ function linhasDoProjeto(p: EstadoProjeto, w: number, mot: (m: string) => string
     : typeof tt.previsao?.motivo === 'string' && /^sem ritmo: \d+ de \d+ tasks medidas$/.test(tt.previsao.motivo) ? tt.previsao.motivo : 'sem fonte';
   const prevMedida = med !== null ? `  previsão ${t(med.hora)} (medida)` : `  previsão ?${mot(motivoPrev)}`;
   let prevLinha = prevMedida;
+  let vs2Lista: string[] = [];
   if (med !== null && est !== null) {
     const nTasks = inteiroNaoNeg(Math.round(Number(est.tasks)));
     const nPbis = inteiroNaoNeg(est.pbisSemPlano);
     const dois = `  previsão com plano ${t(med.hora)} · com estimativa do resto ~${t(est.hora)}`;
     const paren = nTasks !== null && nPbis !== null ? ` (~${nTasks} tasks em ${nPbis} PBIs sem medida)` : '';
-    const vs2 = [`${dois}${paren}`, dois, prevMedida];
-    prevLinha = vs2.find((v) => colunas(v) <= w) ?? prevMedida;
+    vs2Lista = [`${dois}${paren}`, dois];
+    prevLinha = [...vs2Lista, prevMedida].find((v) => colunas(v) <= w) ?? prevMedida;
+  }
+  // GM-35 T17: a previsão diz quantas tasks ficaram de fora dela (`previsao.semMedicao`); se a 1ª linha não comportou o total, a linha da previsão o leva.
+  // O parêntese e a 2ª hora saem antes do texto, que nunca é cortado por caractere.
+  const prevFora = inteiroNaoNeg((tt.previsao as { semMedicao?: unknown } | undefined)?.semMedicao) ?? 0;
+  const sufixos: string[] = [];
+  if (prevFora > 0) sufixos.push(` · ${semMedTxt(prevFora)} não ${prevFora === 1 ? 'entra' : 'entram'} nela`);
+  if (semMed > 0 && !semMedNaL1 && semMed !== prevFora) sufixos.push(` · ${semMedTxt(semMed)}`);
+  if (sufixos.length > 0) {
+    const sufixo = sufixos.join('');
+    const cabeu = [...vs2Lista, prevMedida].map((b) => `${b}${sufixo}`).find((v) => colunas(v) <= w);
+    prevLinha = cabeu ?? `${prevMedida}${sufixo}`;
   }
   const totais: Linha[] = [
     [seg(l1)],
@@ -1192,8 +1215,8 @@ export function renderBlocos(e: EstadoPainel, o: OpcoesRender): Linha[] {
   // rodapé do E4: CI, produção e política; sem medição, "?" (D-P13); `▼ N` = resultados que o teto do local escondeu
   if (e.rodape !== null && typeof e.rodape === 'object') {
     const ci = e.rodape.ci?.verde;
-    // g.9: nenhum `ci.resultado` da entrega ⇒ "CI sem execução"; `rodape.ci.pendente` (execução rodando) ⇒ "CI pendente"
-    const ciTxt = ci === true ? 'verde' : ci === false ? 'vermelho' : `?${mot((e.rodape.ci as { pendente?: boolean } | undefined)?.pendente === true ? 'CI pendente' : 'CI sem execução')}`;
+    // g.9: nenhum `ci.resultado` da entrega ⇒ "CI não acompanhada por este painel" (GM-35 T17, #169.2); `rodape.ci.pendente` (execução rodando) ⇒ "CI pendente"
+    const ciTxt = ci === true ? 'verde' : ci === false ? 'vermelho' : `?${mot((e.rodape.ci as { pendente?: boolean } | undefined)?.pendente === true ? 'CI pendente' : 'CI não acompanhada por este painel')}`;
     const ciCor: CorTema = ci === true ? 'success' : ci === false ? 'warning' : 'inactive';
     const leu = ouInterroga(e.rodape.prod?.leituras) + (nn(e.rodape.prod?.leituras) === null ? mot('diário sem leitura') : '');
     const alt = ouInterroga(e.rodape.prod?.alteracoes) + (nn(e.rodape.prod?.alteracoes) === null ? mot('diário sem leitura') : '');
