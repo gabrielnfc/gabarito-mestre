@@ -33,7 +33,7 @@ export function ehListaDeMutacoes(alvo: string): boolean {
   const i = partes.findIndex((p, k) => p === '.harness' && partes[k + 1] === 'entregas');
   return i >= 0 && NOME_DE_LISTA_RE.test(partes.at(-1) ?? '');
 }
-const DICA_MUTACOES = '. A lista entra por `loop.mjs mutacoes <task> --de <arquivo>`, da sua worktree';
+const DICA_MUTACOES = '. A lista é do implementador da task e entra por `loop.mjs mutacoes <task> --de <arquivo>`, da sua worktree';
 
 function mensagemMostrar(c: Classificacao): string {
   const verbo = c.acao === 'leitura' ? 'leu' : c.acao === 'escrita' ? 'escreveu em' : 'executou em';

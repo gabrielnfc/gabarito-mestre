@@ -259,7 +259,7 @@ describe('motivo e aviso de compatibilidade (REQ-PUB-3)', () => {
 describe('recusa-mutacoes-diz-o-comando (decidir)', () => {
   const LISTA = '/repo/.harness/entregas/GM-9/mutacoes-T1.json';
   const BASE = ': só o orquestrador pode pedir; subagent não opera aqui';
-  const DICA = '. A lista entra por `loop.mjs mutacoes <task> --de <arquivo>`, da sua worktree';
+  const DICA = '. A lista é do implementador da task e entra por `loop.mjs mutacoes <task> --de <arquivo>`, da sua worktree';
   const escreve = (file_path: string): Caso => ({ tool: 'Write', input: { file_path, content: '[]' } });
 
   test('subagent em mutacoes*.json de .harness/entregas: deny, o texto de hoje no começo e a dica no fim, nos 3 níveis', () => {
