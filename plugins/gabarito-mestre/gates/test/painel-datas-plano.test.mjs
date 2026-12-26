@@ -9,7 +9,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { datasDoHead, projetoDoRepo } from '../scripts/painel.mjs';
+import { dataDoPlano, lerLogDoHead, projetoDoRepo } from '../scripts/painel.mjs';
 
 const plano = (id, n) => JSON.stringify({
   entrega: id, spec: 'docs/spec.md',
@@ -118,17 +118,20 @@ function referencia(dir, head, id) {
   const s = gitEm(dir, ['log', '-1', '--format=%ct', head, '--', `.harness/entregas/${id}/plano.json`]).trim();
   return s === '' ? null : Number(s);
 }
-/** `datasDoHead` com o git do teste; log incompleto (pai que o git não mostrou) lança no painel e aqui vira falha de asserção. */
-function lerDatas(dir, head) {
-  let datas;
-  assert.doesNotThrow(() => { datas = datasDoHead(gitDoTeste, dir, head); }, `${head.slice(0, 7)}: o log trouxe todo commit e todo pai`);
+/** A data (s) de cada `id` pedido no `head`, pelo log único e a caminhada do painel (`null` = sem commit); log incompleto (pai que o git não mostrou) lança no painel e aqui vira falha de asserção. */
+function lerDatas(dir, head, ids) {
+  const datas = new Map();
+  assert.doesNotThrow(() => {
+    const log = lerLogDoHead(gitDoTeste, dir, head);
+    for (const id of ids) datas.set(id, dataDoPlano(log, id));
+  }, `${head.slice(0, 7)}: o log trouxe todo commit e todo pai`);
   return datas;
 }
 /** Compara, para cada HEAD e cada plano que a história já teve, a data nova com a referência; devolve as diferenças. */
 function diferencas(dir, heads, ids) {
   const ruins = [];
   for (const head of heads) {
-    const novas = lerDatas(dir, head);
+    const novas = lerDatas(dir, head, ids);
     for (const id of ids) {
       const ref = referencia(dir, head, id);
       const nova = novas.get(id) ?? null;
@@ -160,7 +163,7 @@ describe('datas dos planos: iguais às de git log -1, de uma leitura por HEAD', 
     chmodSync(caminhoDoPlano(dir, 'M'), 0o755); // só o modo muda: a árvore muda, o blob não
     const topo = commitar(dir, 'm4', 900);
     const ids = ['X', 'Y', 'Z', 'W', 'V', 'R', 'M', 'D', 'N', 'Q', 'T'];
-    const novas = lerDatas(dir, topo);
+    const novas = lerDatas(dir, topo, ids);
     // os valores esperados, um por armadilha: o commit mais novo que tocou o plano daria outro número em X, Y e Z
     assert.deepEqual(Object.fromEntries(ids.map((id) => [id, novas.get(id) ?? null])), { X: 200, Y: 100, Z: 250, W: 300, V: 700, R: 100, M: 900, D: 800, N: null, Q: null, T: null });
     const heads = gitEm(dir, ['rev-list', '--all']).split('\n').filter(Boolean);
@@ -207,6 +210,22 @@ describe('datas dos planos: iguais às de git log -1, de uma leitura por HEAD', 
       assert.ok(gitEm(dir, ['rev-list', '--merges', '--all']).trim() !== '', `semente ${semente}: sem merge`);
       assert.deepEqual(diferencas(dir, todos.slice(0, 20), ids), [], `semente ${semente}`);
     }
+  });
+
+  test('datas-iguais-ao-git-log-1 (full-history): merge igual ao 2º pai em todos os planos e plano que só mudou na linha do 1º pai ⇒ a data de git log -1, não a da história simplificada', () => {
+    const dir = tmpGit('painel datas fh ');
+    gitEm(dir, ['init', '-q', '-b', 'main']);
+    gravarPlano(dir, 'X', 1); gravarPlano(dir, 'Y', 1);
+    commitar(dir, 'raiz', 100);
+    gitEm(dir, ['checkout', '-q', '-b', 'lado']);
+    gravarPlano(dir, 'Y', 2); commitar(dir, 'lado', 250);
+    gitEm(dir, ['checkout', '-q', 'main']);
+    gravarPlano(dir, 'X', 2); commitar(dir, 'a', 200);
+    gravarPlano(dir, 'X', 1); commitar(dir, 'b', 300); // X volta ao que era: o 1º pai tem o X do merge, e o 2º também
+    const merge = mesclar(dir, 'lado', { Y: 2 }, 'merge', 400); // a árvore do merge é a do 2º pai (nos planos): um git que podasse o 1º pai (sem --diff-merges, sem --full-history) daria 100 ao X
+    // git log -1 por plano: X segue o 1º pai (o 1º em que o X é igual) e acha o commit b; Y só é igual no 2º pai
+    assert.deepEqual(lerDatas(dir, merge, ['X', 'Y']), new Map([['X', 300], ['Y', 250]]));
+    assert.deepEqual(diferencas(dir, [merge], ['X', 'Y']), []);
   });
 });
 
@@ -262,22 +281,97 @@ describe('datas dos planos: a config do repositório não muda o que o git devol
     const heads = gitEm(h.dir, ['rev-list', '--all']).split('\n').filter(Boolean);
     assert.ok(heads.includes(h.topo));
     // controle: sem config nenhuma, os números que cada flag protege (a raiz, o renomeado, o merge) e a igualdade com a referência
-    const base = lerDatas(h.dir, h.topo);
+    const base = lerDatas(h.dir, h.topo, h.ids);
     assert.deepEqual(Object.fromEntries(h.ids.map((id) => [id, base.get(id) ?? null])), { R: 100, X: 200, A: 100, B: 500, Z: 400, S: 600 });
     assert.deepEqual(diferencas(h.dir, heads, h.ids), []);
     for (const [nome, pares] of Object.entries(CONFIGS)) {
       for (const [k, v] of pares) gitEm(h.dir, ['config', k, v]);
       if (nome === 'log.showSignature=true') gitEm(h.dir, ['config', 'gpg.program', h.gpg]);
       writeFileSync(`${h.gpg}.chamadas`, '');
-      const novas = lerDatas(h.dir, h.topo);
+      const novas = lerDatas(h.dir, h.topo, h.ids);
       assert.equal(readFileSync(`${h.gpg}.chamadas`, 'utf8'), '', `${nome}: o git não chama o programa de assinatura`);
       assert.deepEqual(Object.fromEntries(h.ids.map((id) => [id, novas.get(id) ?? null])), Object.fromEntries(h.ids.map((id) => [id, base.get(id) ?? null])), nome);
       for (const head of heads) {
-        const todas = lerDatas(h.dir, head);
+        const todas = lerDatas(h.dir, head, h.ids);
         for (const id of h.ids) assert.equal(todas.get(id) ?? null, referencia(h.dir, head, id), `${nome}: ${head.slice(0, 7)} ${id}`);
       }
       for (const [k] of pares) gitEm(h.dir, ['config', '--unset', k]);
     }
+  });
+});
+
+// ── o custo do cálculo: só o que foi pedido, dentro do orçamento (as duas dimensões: commits e planos)
+
+/**
+ * História linear de `commits` commits feita por `git fast-import` (rápida): o plano GM-i (1 task) nasce no commit i*passo (i de 1 a `planos`, o passo reparte os
+ * planos pela história) e `muda` (`commit ⇒ i`) passa o plano GM-i a 2 tasks naquele commit. Cada commit também muda um arquivo qualquer.
+ */
+function historiaLonga(commits, planos, muda = {}) {
+  const dir = tmpGit('painel datas longa ');
+  gitEm(dir, ['init', '-q', '-b', 'main']);
+  const partes = [];
+  const dado = (t) => partes.push(`data ${Buffer.byteLength(t)}\n${t}\n`);
+  const passo = Math.floor(commits / (planos + 1));
+  for (let c = 0; c < commits; c += 1) {
+    partes.push(`commit refs/heads/main\ncommitter t <t@t.test> ${1000000 + c} +0000\n`);
+    dado(`c${c}`);
+    partes.push('M 100644 inline src/f.txt\n');
+    dado(`v${c}`);
+    const nasce = c % passo === 0 && c / passo >= 1 && c / passo <= planos ? c / passo : null;
+    for (const [i, n] of [[nasce, 1], [muda[c] ?? null, 2]]) {
+      if (i === null) continue;
+      partes.push(`M 100644 inline .harness/entregas/GM-${i}/plano.json\n`);
+      dado(plano(`GM-${i}`, n));
+    }
+  }
+  execFileSync('git', ['-C', dir, 'fast-import', '--quiet'], { input: partes.join(''), env: { ...process.env, ...ENV_GIT } });
+  gitEm(dir, ['reset', '-q', '--hard', 'main']);
+  return dir;
+}
+
+describe('datas dos planos: o cálculo roda só sobre o que foi pedido e confere o relógio', { timeout: 180_000 }, () => {
+  for (const k of [1, 40]) {
+    test(`datas-so-o-pedido (${k} divergentes): 700 commits e 300 planos, 2 HEADs ⇒ 1 log por HEAD e 1 caminhada por (HEAD, plano divergente), nunca por plano da história; o cache guarda só o que foi calculado`, () => {
+      const muda = Object.fromEntries(Array.from({ length: k }, (_, j) => [650 + j, 5 + j]));
+      const dir = historiaLonga(700, 300, muda);
+      const velho = gitEm(dir, ['rev-parse', 'main~99']).trim(); // o commit 600: antes de todo plano mudar
+      const novo = gitEm(dir, ['rev-parse', 'main']).trim();
+      gitEm(dir, ['worktree', 'add', '-q', '--detach', `${dir}-wb`, velho]);
+      const caminhadas = [];
+      const projeto = () => projetoDoRepo({ atual: dir, cfg: {}, idPadrao: '^GM-\\d+$', agoraMs: Date.UTC(2026, 11, 26), fuso: 'America/Sao_Paulo', deps: { aoCaminhar: (head, id) => caminhadas.push(`${head.slice(0, 7)} ${id}`) } });
+      const fria = comGitContado(projeto);
+      const divergentes = Array.from({ length: k }, (_, j) => `GM-${5 + j}`);
+      assert.equal(fria.logs.length, 2, JSON.stringify(fria.logs));
+      assert.deepEqual([...caminhadas].sort(), divergentes.flatMap((id) => [`${velho.slice(0, 7)} ${id}`, `${novo.slice(0, 7)} ${id}`]).sort(), 'só os divergentes, em cada HEAD');
+      for (const id of divergentes) assert.equal(fria.resultado.linhas.find((l) => l.id === id).tasks.total, 2, `${id}: a data do commit que mudou o plano vence`);
+      const cache = JSON.parse(readFileSync(join(dir, '.git', 'gabarito-painel-datas.json'), 'utf8'));
+      assert.deepEqual(Object.values(cache.heads).map((porId) => Object.keys(porId).length), [k, k], 'por HEAD só os planos pedidos, não os 300 da história');
+      assert.equal(cache.heads[novo][divergentes[0]], 1000000 + 650);
+      caminhadas.length = 0;
+      const quente = comGitContado(projeto);
+      assert.deepEqual([quente.logs, caminhadas], [[], []], 'tudo guardado: nenhum log, nenhuma caminhada');
+    });
+  }
+
+  test('datas-caminhada-confere-o-relogio: a caminhada do plano pergunta ao orçamento a cada 256 passos e para ao esgotar; a leitura do log, a cada 4096 linhas', () => {
+    const dir = historiaLonga(4500, 1); // o plano nasce no commit 2250: a caminhada passa de 5 mil passos; o log passa de 4096 linhas (e de 8192 não)
+    const topo = gitEm(dir, ['rev-parse', 'main']).trim();
+    const log = lerLogDoHead(gitDoTeste, dir, topo);
+    let chamadas = 0;
+    const contando = () => { chamadas += 1; return false; };
+    assert.equal(dataDoPlano(log, 'GM-1', contando), 1000000 + 2250);
+    assert.ok(chamadas >= 20 && chamadas <= 40, `a cada 256 passos: ${chamadas} conferências`);
+    assert.throws(() => dataDoPlano(log, 'GM-1', () => true), { code: 'ETIMEDOUT' });
+    let n = 0;
+    assert.throws(() => dataDoPlano(log, 'GM-1', () => ++n >= 3), { code: 'ETIMEDOUT' });
+    assert.equal(n, 3, 'para na 3ª conferência, no passo 512, não depois');
+    let ausente;
+    assert.doesNotThrow(() => { ausente = dataDoPlano(log, 'GM-404', () => true); }, 'plano que o histórico nunca teve: sem caminhada, nada a conferir');
+    assert.equal(ausente, null);
+    let lidas = 0;
+    lerLogDoHead(gitDoTeste, dir, topo, 10000, () => { lidas += 1; return false; });
+    assert.equal(lidas, 1, 'a cada 4096 linhas: 1 conferência para um log de 4096 a 8191 linhas');
+    assert.throws(() => lerLogDoHead(gitDoTeste, dir, topo, 10000, () => true), { code: 'ETIMEDOUT' });
   });
 });
 
@@ -312,6 +406,8 @@ const projetoReal = (r, deps = {}, idPadrao = '^GM-\\d+$') => projetoDoRepo({ at
 const totalDe = (p, id) => p.linhas.find((l) => l.id === id)?.tasks?.total;
 const todosOsTotais = (p, ids) => ids.map((id) => totalDe(p, id));
 const lerCache = (r) => JSON.parse(readFileSync(r.cache, 'utf8'));
+/** Quantas datas (HEAD x plano) o cache tem. */
+const entradas = (c) => Object.values(c.heads).reduce((n, porId) => n + Object.keys(porId).length, 0);
 
 /** Roda `fn` com um `git` na frente do PATH que anota os argumentos de cada chamada e segue para o git de verdade. */
 function comGitContado(fn) {
@@ -388,15 +484,17 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     const resposta = (p) => todosOsTotais(p, r.ids);
     const verdade = r.ids.map(() => 3);
     // o cache que mente: c2 parece a mais nova. Íntegro é lido (controle: o cache vale); com QUALQUER desvio de forma, o arquivo inteiro cai
-    const fraude = () => ({ v: 1, heads: { [r.c1]: Object.fromEntries(r.ids.map((id) => [id, 1])), [r.c2]: Object.fromEntries(r.ids.map((id) => [id, 4000000000])), [r.c3]: Object.fromEntries(r.ids.map((id) => [id, 1])) } });
+    const fraude = () => ({ v: 2, heads: { [r.c1]: Object.fromEntries(r.ids.map((id) => [id, 1])), [r.c2]: Object.fromEntries(r.ids.map((id) => [id, 4000000000])), [r.c3]: Object.fromEntries(r.ids.map((id) => [id, 1])) } });
     writeFileSync(r.cache, JSON.stringify(fraude()));
     assert.deepEqual(resposta(projetoReal(r)), r.ids.map(() => 2), 'controle: cache íntegro é o que vale');
     const quebras = {
       vazio: () => '',
       'json inválido': () => '{nao json',
       'lista no lugar do objeto': () => '[]',
-      'versão outra': () => JSON.stringify({ ...fraude(), v: 2 }),
-      'heads como lista': () => JSON.stringify({ v: 1, heads: [] }),
+      'versão 1 (a forma antiga, sem o "sem commit" explícito): vira vazio, sem erro': () => JSON.stringify({ ...fraude(), v: 1 }),
+      'versão a frente': () => JSON.stringify({ ...fraude(), v: 3 }),
+      'heads como lista': () => JSON.stringify({ v: 2, heads: [] }),
+      'head nulo (null só vale no lugar da data de um id)': () => JSON.stringify({ ...fraude(), heads: { ...fraude().heads, [r.c1]: null } }),
       'sha fora da forma': () => JSON.stringify({ ...fraude(), heads: { ...fraude().heads, zz: {} } }),
       'head sem objeto': () => JSON.stringify({ ...fraude(), heads: { ...fraude().heads, [r.c1]: 5 } }),
       'id com barra': () => { const f = fraude(); f.heads[r.c3]['a/b'] = 1; return JSON.stringify(f); },
@@ -408,7 +506,9 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     };
     for (const [nome, texto] of Object.entries(quebras)) {
       writeFileSync(r.cache, texto());
-      assert.deepEqual(resposta(projetoReal(r)), verdade, nome);
+      let lido;
+      assert.doesNotThrow(() => { lido = projetoReal(r); }, `${nome}: cache ruim nunca derruba a leitura`);
+      assert.deepEqual(resposta(lido), verdade, nome);
       const regravado = lerCache(r);
       assert.equal(regravado.heads[r.c3]['GM-1'], 3000, `${nome}: o arquivo volta a ser o que o git diz`);
       assert.equal(regravado.heads[r.c2]['GM-1'], 2000, nome);
@@ -447,13 +547,13 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     const a = repoDeTres(['GM-1', 'GM-2']);
     assert.deepEqual(todosOsTotais(projetoReal(a, { cacheMax: tamanho }), a.ids), [3, 3]);
     assert.equal(existsSync(a.cache), true, 'no limite exato grava');
-    assert.equal(Object.keys(lerCache(a).heads).length, 3, 'no limite exato grava os 3 HEADs, o arquivo inteiro');
+    assert.equal(entradas(lerCache(a)), 6, 'no limite exato grava os 3 HEADs x 2 planos, o arquivo inteiro');
     assert.equal(statSync(a.cache).size, tamanho);
     const b = repoDeTres(['GM-1', 'GM-2']);
     assert.deepEqual(todosOsTotais(projetoReal(b, { cacheMax: tamanho - 1 }), b.ids), [3, 3]);
-    // cada HEAD é gravado ao ser lido: o arquivo que já cabia fica, o que passaria do teto por 1 byte não é gravado, e o arquivo nunca passa do teto
+    // cada data é gravada ao ser calculada: o arquivo que já cabia fica, o que passaria do teto por 1 byte não é gravado, e o arquivo nunca passa do teto
     assert.ok(!existsSync(b.cache) || statSync(b.cache).size <= tamanho - 1, 'nunca passa do teto');
-    assert.ok(!existsSync(b.cache) || Object.keys(lerCache(b).heads).length < 3, 'um byte acima do teto: o último HEAD não é gravado');
+    assert.ok(!existsSync(b.cache) || entradas(lerCache(b)) < 6, 'um byte acima do teto: a última data não é gravada');
   });
 
   test('datas-sem-git-e-nao-versionado: pasta sem git ⇒ sem data, a árvore atual vence e o painel avisa; plano que nunca foi commitado ⇒ sem data, sem aviso', () => {
@@ -472,6 +572,36 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     assert.equal(totalDe(q, 'GM-900'), 1, 'sem commit em nenhuma: vale a árvore atual');
     assert.equal(totalDe(q, 'GM-1'), 3);
     assert.deepEqual(q.avisos.filter((a) => a.includes('datas dos planos')), []);
+  });
+
+  test('datas-sem-commit-so-na-arvore-atual: plano sem commit na árvore atual e versionado em outra ⇒ vale a árvore atual; o "sem commit" fica guardado por HEAD e não relê o log', () => {
+    const r = repoDeTres(['GM-1']);
+    gravarPlano(r.main, 'GM-901', 1); // só na árvore atual, nunca commitado
+    gravarPlano(r.wa, 'GM-901', 3);
+    const c4 = commitar(r.wa, 'c4', 4000);
+    const fria = comGitContado(() => projetoReal(r));
+    assert.equal(totalDe(fria.resultado, 'GM-901'), 1, 'sem data na árvore atual: vale ela (a data 0 daria o plano de 3 tasks)');
+    assert.equal(totalDe(fria.resultado, 'GM-1'), 3);
+    const c = lerCache(r);
+    assert.equal(c.heads[r.c1]['GM-901'], null, 'o "sem commit" fica explícito no HEAD');
+    assert.equal(c.heads[c4]['GM-901'], 4000);
+    const quente = comGitContado(() => projetoReal(r));
+    assert.deepEqual(quente.logs, [], 'o "sem commit" guardado não relê o log');
+    assert.equal(totalDe(quente.resultado, 'GM-901'), 1);
+  });
+
+  test('datas-id-que-falta-no-head-guardado: HEAD guardado sem o plano pedido ⇒ relê o log só desse HEAD e caminha só por esse plano', () => {
+    const r = repoDeTres(['GM-1', 'GM-2']);
+    projetoReal(r);
+    const c = lerCache(r);
+    delete c.heads[r.c3]['GM-2'];
+    writeFileSync(r.cache, JSON.stringify(c));
+    const caminhadas = [];
+    const q = comGitContado(() => projetoReal(r, { aoCaminhar: (head, id) => caminhadas.push([head, id]) }));
+    assert.equal(q.logs.length, 1, JSON.stringify(q.logs));
+    assert.deepEqual(caminhadas, [[r.c3, 'GM-2']]);
+    assert.deepEqual(todosOsTotais(q.resultado, r.ids), [3, 3]);
+    assert.equal(lerCache(r).heads[r.c3]['GM-2'], 3000);
   });
 
   test('datas-teto-da-leitura: com as datas guardadas, painel.mjs estado abre no máximo 20 processos git ao todo (a 1ª leitura abre o git log de cada HEAD a mais)', () => {
@@ -515,6 +645,15 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     }
     // controle: o mesmo gancho com o git de verdade dá a data (o plano de 3 tasks, o mais novo)
     assert.equal(totalDe(projetoReal(r, { git: gitDoTeste }), 'GM-1'), 3);
+    // log que só se mostra ruim no meio: a caminhada do 1º plano acha o pai que não veio e o HEAD inteiro fica sem data, mesmo o plano seguinte, que se resolveria sem passar por ele
+    const r2 = repoDeTres(['GM-1', 'GM-2']);
+    const arq = (id, blob) => `:100644 100644 ${'0'.repeat(40)} ${blob.repeat(40)} M\t.harness/entregas/${id}/plano.json\n`;
+    const meio = (cwd, args) => (args[args.indexOf('log') + 1] === r2.c3
+      ? `@${r2.c3} 300 ${r2.c2}\n\n${arq('GM-1', '1')}${arq('GM-2', '2')}@${r2.c2} 200 ${h}\n\n${arq('GM-2', '3')}`
+      : '');
+    const q = projetoReal(r2, { git: meio });
+    assert.deepEqual([totalDe(q, 'GM-1'), totalDe(q, 'GM-2')], [1, 1]);
+    assert.equal(existsSync(r2.cache), false, 'o HEAD de log ruim não grava plano nenhum, nem o que a caminhada resolveria');
   });
 
   test('datas-id-fora-da-lista-segura: id que o git cita entre aspas na saída não passa pelo log único e cai no git por plano, com a mesma data', () => {
@@ -600,6 +739,8 @@ describe('datas dos planos: o orçamento total da leitura e a gravação a cada 
     assert.deepEqual(visto, [0, 1, 2], 'cada HEAD lido é gravado na hora, antes do git do próximo');
     assert.equal(heads(r).length, 2, 'o HEAD que passou do prazo não é gravado');
     assert.deepEqual(avisosDeDatas(v1).map(avisoDeTempo), [true], 'um só aviso, o do tempo');
+    assert.ok(avisosDeDatas(v1)[0].includes('continua de onde parou') && !avisosDeDatas(v1)[0].includes('segue sem data'), `avançou e guardou: a volta seguinte continua: ${avisosDeDatas(v1)[0]}`);
+    assert.equal(totalDe(v1, 'GM-1'), 1, 'leitura parcial (c1 e c4 com data, c2 e c3 sem): o total é o da árvore atual, nunca o de uma data inventada');
     const g2 = gitCaro(1000);
     const v2 = projetoReal(r, g2.deps(2500));
     assert.deepEqual(g2.chamadas.map((c) => c.prazo), [2500, 1500], 'a volta seguinte abre só o que falta, com o orçamento inteiro');
@@ -610,13 +751,52 @@ describe('datas dos planos: o orçamento total da leitura e a gravação a cada 
     const v3 = projetoReal(r, g3.deps(2500));
     assert.deepEqual(g3.chamadas, []);
     assert.equal(totalDe(v3, 'GM-1'), 4);
-    // no limite exato: 2 git de 1000 gastam os 2000, o 3º HEAD não abre e o aviso sai (o orçamento zerado não é "ainda resta")
+    // no limite exato: 2 git de 1000 gastam os 2000, o 3º HEAD não abre e o aviso sai (o orçamento zerado não é "ainda resta"); o 2º log gastou o último ms, então a caminhada dele não cabe e ele não é gravado
     const r2 = repoDeHeads(4);
     const g4 = gitCaro(1000);
     const v4 = projetoReal(r2, g4.deps(2000));
     assert.deepEqual(g4.chamadas.map((c) => c.prazo), [2000, 1000]);
     assert.deepEqual(avisosDeDatas(v4).map(avisoDeTempo), [true]);
-    assert.equal(heads(r2).length, 2);
+    assert.equal(heads(r2).length, 1);
+    // o orçamento é da leitura inteira, e a caminhada entra: o log que gasta tudo deixa a caminhada sem começar, nada é guardado, e o aviso diz que o HEAD sozinho não coube
+    const r3 = repoDeHeads(2);
+    const g5 = gitCaro(1000);
+    const v5 = projetoReal(r3, g5.deps(1000));
+    assert.deepEqual(g5.chamadas.map((c) => c.prazo), [1000], 'o 2º HEAD nem abre');
+    assert.deepEqual(heads(r3), [], 'caminhada sem orçamento: nada guardado');
+    assert.equal(totalDe(v5, 'GM-1'), 1);
+    assert.ok(avisoDeTempo(avisosDeDatas(v5)[0]) && avisosDeDatas(v5)[0].includes('segue sem data') && !avisosDeDatas(v5)[0].includes('continua'), `sem avanço: o aviso não promete continuar: ${avisosDeDatas(v5)[0]}`);
+    // avanço só conta se ficou guardado: sem onde gravar (nenhum cache, acima do teto, caminho que é pasta), a volta seguinte recomeça do zero e o aviso não pode prometer o contrário
+    const pasta = tmpGit('painel datas pasta ');
+    for (const [nome, mais] of [['sem cache', { cachePath: null }], ['acima do teto', { cacheMax: 10 }], ['caminho que é pasta', { cachePath: pasta }]]) {
+      const g6 = gitCaro(1000);
+      const v6 = projetoReal(repoDeHeads(4), g6.deps(2500, mais));
+      assert.equal(avisosDeDatas(v6).length, 1, nome);
+      assert.ok(avisoDeTempo(avisosDeDatas(v6)[0]) && avisosDeDatas(v6)[0].includes('segue sem data') && !avisosDeDatas(v6)[0].includes('continua'), `${nome}: ${avisosDeDatas(v6)[0]}`);
+    }
+  });
+
+  test('datas-orcamento-acabou-entre-heads: o orçamento que acaba depois da última caminhada de um HEAD e antes do log do próximo também avisa, e o que foi guardado fica', () => {
+    const r = repoDeHeads(4);
+    let n = 0;
+    // o relógio salta depois da 4ª conferência: criação, prazo do log do 1º HEAD e a 1ª e a 2ª caminhada (cada uma confere no passo 0); o prazo do log do 2º HEAD já o encontra esgotado
+    const p = projetoReal(r, { git: gitDoTeste, relogio: () => (++n <= 4 ? 0 : 99999), orcamentoMs: 1000 });
+    assert.deepEqual(Object.keys(lerCache(r).heads), [r.shas[0]]);
+    assert.deepEqual(Object.keys(lerCache(r).heads[r.shas[0]]).sort(), ['GM-1', 'GM-2']);
+    assert.deepEqual(avisosDeDatas(p).map(avisoDeTempo), [true], 'o log que nem abriu também é tempo esgotado');
+    assert.ok(avisosDeDatas(p)[0].includes('continua de onde parou'));
+  });
+
+  test('datas-head-por-head: o orçamento que acaba deixa HEADs inteiros por ler, não um pedaço de cada: a caminhada de cada plano cobra do mesmo orçamento', () => {
+    const r = repoDeHeads(4);
+    let t = 0;
+    // cada git gasta 10 ms e cada caminhada 1000 ms do orçamento de 2500 ms: cabem o log do 1º HEAD e as 2 caminhadas dele, e o 2º HEAD fica sem nenhuma
+    const git = (cwd, args) => { t += 10; return gitDoTeste(cwd, args); };
+    const p = projetoReal(r, { git, relogio: () => t, orcamentoMs: 2500, aoCaminhar: () => { t += 1000; } });
+    const c = lerCache(r);
+    assert.deepEqual(Object.keys(c.heads), [r.shas[0]], 'só o 1º HEAD guardado, e inteiro');
+    assert.deepEqual(Object.keys(c.heads[r.shas[0]]).sort(), ['GM-1', 'GM-2']);
+    assert.deepEqual(avisosDeDatas(p).map(avisoDeTempo), [true]);
   });
 
   test('datas-orcamento-por-plano: o git por plano (HEAD fora da lista) gasta do mesmo orçamento e, esgotado, não abre mais processo', () => {
@@ -640,7 +820,8 @@ describe('datas dos planos: o orçamento total da leitura e a gravação a cada 
       visto.push(heads(r).sort());
       if (n === 1) {
         // outra leitura, ao mesmo tempo, gravou o HEAD c4 (com uma data que só ela tem) e deixou um HEAD que nenhuma worktree usa
-        writeFileSync(r.cache, JSON.stringify({ v: 1, heads: { [r.shas[3]]: { 'GM-1': 4242 }, [velho]: { 'GM-1': 1 } } }));
+        // (e, no HEAD que vamos ler, uma data de um plano que ainda não calculamos: a gravação junta plano por plano, não troca o HEAD inteiro)
+        writeFileSync(r.cache, JSON.stringify({ v: 2, heads: { [r.shas[3]]: { 'GM-1': 4242, 'GM-2': 4243 }, [r.shas[0]]: { 'GM-2': 77 }, [velho]: { 'GM-1': 1 } } }));
         inodeAntes = statSync(r.cache).ino;
       }
     });
@@ -648,6 +829,7 @@ describe('datas dos planos: o orçamento total da leitura e a gravação a cada 
     assert.equal(g.chamadas.length, 3, 'o HEAD que a outra leitura gravou não é lido de novo');
     assert.deepEqual(heads(r).sort(), [...r.shas].sort(), 'ficam os 4 HEADs em uso; o velho sai');
     assert.equal(lerCache(r).heads[r.shas[3]]['GM-1'], 4242, 'a data da outra leitura é a que fica');
+    assert.deepEqual(lerCache(r).heads[r.shas[0]], { 'GM-1': 1000, 'GM-2': 77 }, 'no mesmo HEAD, a data da outra leitura e a nossa ficam juntas');
     assert.deepEqual(visto[1], [r.shas[0], r.shas[3]].sort(), 'o HEAD lido sai na hora, junto do que já estava no arquivo, sem o velho');
     assert.notEqual(statSync(r.cache).ino, inodeAntes, 'o arquivo é trocado por rename, não escrito por cima');
     assert.deepEqual(readdirSync(join(r.main, '.git')).filter((n) => n.endsWith('.tmp')), [], 'o vizinho da troca não fica');
@@ -685,6 +867,7 @@ describe('datas dos planos: o orçamento total da leitura e a gravação a cada 
       assert.equal(v.s.status, 0, v.s.stderr);
       assert.equal(v.abertos, 1, 'o único HEAD é aberto a cada volta');
       assert.equal(v.avisos.filter(avisoDeTempo).length, 1, `volta ${i + 1}: ${JSON.stringify(v.avisos)}`);
+      assert.ok(v.avisos.filter(avisoDeTempo)[0].includes('segue sem data'), `volta ${i + 1}: sem avanço, o aviso diz que o HEAD não cabe: ${v.avisos}`);
       assert.deepEqual(heads(r), []);
       assert.equal(v.estado.projeto.linhas.find((l) => l.id === 'GM-1').tasks.total, 1, 'sem data vale a árvore atual');
     }
@@ -700,7 +883,7 @@ describe('datas dos planos: o orçamento total da leitura e a gravação a cada 
     const fins = await Promise.all([roda(), roda()]);
     assert.deepEqual(fins, [{ rc: 0, sinal: null }, { rc: 0, sinal: null }]);
     const c = lerCache(r);
-    assert.equal(c.v, 1);
+    assert.equal(c.v, 2);
     assert.ok(Object.keys(c.heads).length >= 1 && Object.keys(c.heads).every((h) => r.shas.includes(h)), JSON.stringify(Object.keys(c.heads)));
     assert.deepEqual(readdirSync(join(r.main, '.git')).filter((n) => n.endsWith('.tmp')), []);
     const v = estadoCli(r, lento);
