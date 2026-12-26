@@ -143,18 +143,20 @@ describe('datas dos planos: iguais às de git log -1, de uma leitura por HEAD', 
     gravarPlano(dir, 'Y', 2); commitar(dir, 's2', 500);
     gravarPlano(dir, 'Z', 3); commitar(dir, 's3', 600);
     gravarPlano(dir, 'W', 2); const ladoTopo = commitar(dir, 's4', 300);
+    gravarPlano(dir, 'Q', 1); commitar(dir, 's5', 350); // só no lado, e o merge o descarta: some até a raiz
     gitEm(dir, ['checkout', '-q', 'main']);
-    gravarPlano(dir, 'X', 3); gravarPlano(dir, 'D', 1); commitar(dir, 'm1', 400);
+    gravarPlano(dir, 'X', 3); gravarPlano(dir, 'D', 1); gravarPlano(dir, 'T', 1); commitar(dir, 'm1', 400);
     gravarPlano(dir, 'Z', 3); commitar(dir, 'm2', 250);
-    const merge = mesclar(dir, 'lado', { X: 2, Z: 3, W: 2, V: 5 }, 'merge', 700);
+    // T nasceu na main e o merge o apaga: o merge é igual ao 2º pai (que nunca o teve), então para o git T nunca existiu nesta linha
+    const merge = mesclar(dir, 'lado', { X: 2, Z: 3, W: 2, V: 5, T: null }, 'merge', 700);
     apagarPlano(dir, 'D');
     commitar(dir, 'm3', 800);
     chmodSync(caminhoDoPlano(dir, 'M'), 0o755); // só o modo muda: a árvore muda, o blob não
     const topo = commitar(dir, 'm4', 900);
-    const ids = ['X', 'Y', 'Z', 'W', 'V', 'R', 'M', 'D', 'N'];
+    const ids = ['X', 'Y', 'Z', 'W', 'V', 'R', 'M', 'D', 'N', 'Q', 'T'];
     const novas = datasDoHead(gitDoTeste, dir, topo);
     // os valores esperados, um por armadilha: o commit mais novo que tocou o plano daria outro número em X, Y e Z
-    assert.deepEqual(Object.fromEntries(ids.map((id) => [id, novas.get(id) ?? null])), { X: 200, Y: 100, Z: 250, W: 300, V: 700, R: 100, M: 900, D: 800, N: null });
+    assert.deepEqual(Object.fromEntries(ids.map((id) => [id, novas.get(id) ?? null])), { X: 200, Y: 100, Z: 250, W: 300, V: 700, R: 100, M: 900, D: 800, N: null, Q: null, T: null });
     const heads = gitEm(dir, ['rev-list', '--all']).split('\n').filter(Boolean);
     assert.ok(heads.includes(merge) && heads.includes(ladoTopo) && heads.includes(topo));
     assert.deepEqual(diferencas(dir, heads, ids), []);
@@ -269,6 +271,7 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     const r = repoDeTres();
     const fria = comGitContado(() => projetoReal(r));
     assert.ok(fria.logs.length >= 1);
+    assert.ok(existsSync(r.cache), 'a leitura fria grava o cache');
     const guardado = lerCache(r);
     assert.deepEqual(Object.keys(guardado.heads).sort(), [r.c1, r.c2, r.c3].sort());
     assert.equal(guardado.heads[r.c3]['GM-1'], 3000);
@@ -283,6 +286,7 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     assert.equal(nova.logs.length, 1, `só o HEAD novo: ${JSON.stringify(nova.logs)}`);
     assert.equal(totalDe(nova.resultado, 'GM-1'), 4);
     assert.equal(totalDe(nova.resultado, 'GM-2'), 3);
+    assert.ok(existsSync(r.cache), 'o HEAD novo regrava o cache');
     assert.deepEqual(Object.keys(lerCache(r).heads).sort(), [r.c1, r.c2, r.c3, c4].sort());
     // HEAD que nenhuma worktree usa mais (w2 volta a c2): c4 sai do cache sem nenhum git log
     gitEm(r.dirs.w2, ['checkout', '-q', '--detach', r.c2]);
@@ -415,7 +419,8 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
       'sem cabeçalho do HEAD': () => '',
       'HEAD que não está no log': () => `@${'b'.repeat(40)} 100 \n`,
       'pai que não veio': () => `@${r.c3} 100 ${h}\n:100644 100644 ${'0'.repeat(40)} ${'1'.repeat(40)} M\t.harness/entregas/GM-1/plano.json\n`,
-      'sha do cabeçalho ruim': () => '@xyz 100 \n',
+      'sha do cabeçalho ruim': () => `@${r.c3} 100 \n@xyz 100 \n`,
+      'linha de arquivo sem tabulação': () => `@${r.c3} 100 \n:100644 100644 a b M\n`,
       'data do cabeçalho ruim': () => `@${r.c3} cem \n`,
       'pai ruim': () => `@${r.c3} 100 zzz\n`,
       'linha de arquivo antes de qualquer commit': () => ':100644 100644 a b M\t.harness/entregas/GM-1/plano.json\n',
@@ -459,6 +464,7 @@ describe('datas dos planos no painel: uma leitura por HEAD, guardada em disco', 
     gitEm(bare, ['worktree', 'add', '-q', '--detach', b, r.c3]);
     const p = projetoDoRepo({ atual: a, cfg: {}, idPadrao: '^GM-\\d+$', agoraMs: Date.UTC(2026, 11, 26), fuso: 'America/Sao_Paulo' });
     assert.deepEqual(todosOsTotais(p, r.ids), [3, 3]);
+    assert.ok(existsSync(join(bare, 'gabarito-painel-datas.json')), 'o cache fica na pasta do repositório bare');
     assert.equal(JSON.parse(readFileSync(join(bare, 'gabarito-painel-datas.json'), 'utf8')).heads[r.c3]['GM-1'], 3000);
   });
 });
