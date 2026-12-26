@@ -22,5 +22,13 @@
     "para": "void ttl;",
     "teste": "node --experimental-strip-types --test --test-name-pattern falso-sem-entrada-nao-trava test/claude-falso.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1d_falha_conhecida_espera_o_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (entrada.state === 'failed') throw",
+    "para": "if (entrada.state === 'failed' && deps.agora() >= reserva.prazo) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern abrir-failed-nao-espera test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

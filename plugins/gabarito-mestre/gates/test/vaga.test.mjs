@@ -800,6 +800,20 @@ test('abrir-failed-conta-e-nao-prende: rc 0 com id e state failed; 1 tentativa; 
   });
 });
 
+test('abrir-failed-nao-espera-o-prazo: com a falha já conhecida, a abertura para na 1ª consulta da lista (conta as consultas ao falso, sem relógio)', async () => {
+  await caso(async (a) => {
+    const R = new Sessao(a, 'claude-r1');
+    await registrarVaga(a, R);
+    a.modo('failed');
+    const r = await abrirVaga(a, R, { cfg: { esperaPosse: 5000, passo: 100 } });
+    assert.equal(r.erro, 'abertura_falhou', JSON.stringify(r));
+    const chamadas = lerLinhas(join(a.fake, 'argv.jsonl')).map((x) => x.argv);
+    const aposBg = chamadas.slice(chamadas.findIndex((x) => x.includes('--bg')) + 1).filter((x) => x[0] === 'agents');
+    // sem esperar o prazo: o produto consulta a lista 1 vez depois do --bg e para; esperando o prazo (5000 ms / passo 100) seriam dezenas
+    assert.equal(aposBg.length, 1, `consultas à lista depois do --bg: ${aposBg.length}`);
+  });
+});
+
 test('abrir-prazo-vira-incerta: sem entrada e sem posse até o prazo', async () => {
   await caso(async (a) => {
     const R = new Sessao(a, 'claude-r1');
