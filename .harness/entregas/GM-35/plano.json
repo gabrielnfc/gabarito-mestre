@@ -362,10 +362,74 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t12.json"
     },
     {
+      "id": "T14",
+      "titulo": "Reload do plugin: só para versão maior",
+      "deps": [
+        "T6"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t46.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t47.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t14.json"
+      ],
+      "reqs": [
+        "REQ-MIU-1"
+      ],
+      "descricao": "#165: 214 /reload-plugins numa sessão. versaoNova (mod/gabarito.mjs:1349) devolve algo sempre que carregada e instalada diferem, também quando a instalada é mais antiga, e a marca recargaDaVersao é variável do módulo, que pode zerar no reload (não medido com plugin instalado). Passa a pedir reload só quando a instalada é maior, por ordem numérica de major.minor.patch, e guarda a marca de um jeito que vale com o módulo reavaliado ou não, por processo e versão, sem calar outra sessão da máquina (motivo da GM-32 T47). Marca que não deu para gravar: não recarrega, avisa 1 vez. Reload que não mudou a versão carregada: o aviso pede sessão nova, 1 vez.",
+      "aceite": [
+        "reload-nunca-para-tras: carregada 2.8.2 e instalada 2.8.1, 10 turnos ⇒ 0 reload e 0 aviso.",
+        "reload-1-vez-com-modulo-novo: carregada 2.8.2 e instalada 2.8.3, 10 turnos com o módulo reimportado entre eles ⇒ 1 reload.",
+        "reload-por-processo: 2 processos ⇒ cada um pede 1 vez; /clear no mesmo processo não pede de novo.",
+        "reload-ordem-numerica: 2.8.9 para 2.8.10 pede; versão fora da forma major.minor.patch ⇒ 0 reload.",
+        "reload-pede-sessao-nova: carregada igual depois do reload ⇒ 1 aviso que pede sessão nova.",
+        "reload-marca-falha: marca que não grava ⇒ 0 reload e 1 aviso; marca de processo morto não cresce sem fim.",
+        "Só mudam asserção os casos recarga-* que fixam a marca só em memória ou o texto do aviso; o relatório lista cada um.",
+        "ancoras-recarga: em gm32-t46.json e gm32-t47.json só mudam o `de` e o `para` das mutações deslocadas; cada uma quebra a mesma regra e morre no mesmo teste.",
+        "Mutações (rodam mod-test.sh): T14a compara por diferença; T14b marca só em memória; T14c marca sem o processo; T14d ordem por texto."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre && bash scripts/test/mod-test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t14.json"
+    },
+    {
+      "id": "T15",
+      "titulo": "Recusa da guarda diz o caminho certo",
+      "deps": [
+        "T3",
+        "T5"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/decidir.ts",
+        "plugins/gabarito-mestre/gates/dist/decidir.js",
+        "plugins/gabarito-mestre/gates/src/guarda.ts",
+        "plugins/gabarito-mestre/gates/dist/guarda.js",
+        "plugins/gabarito-mestre/gates/test/guarda-sombra.test.mjs",
+        "plugins/gabarito-mestre/gates/test/autonomia-tabela.test.ts",
+        "plugins/gabarito-mestre/agents/gabarito-implementador.md",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t15.json"
+      ],
+      "reqs": [
+        "REQ-GRD-5",
+        "REQ-SEG-1"
+      ],
+      "descricao": "#154 e a parte de texto da #153. O caminho para gravar mutações existe (loop.mjs mutacoes <task> --de <arquivo>, da própria worktree), mas a recusa não o diz, e a recusa do papel não nomeia o script que casou: quem leu achou que era a palavra mutacoes. Só mudam mensagens, nunca a decisão. O corpo do heredoc segue julgado. As recusas de hoje ficam no começo do texto e o novo entra no fim, para não deslocar teste nem mutação de outra task; as linhas `return MSG_PAPEL` não mudam. O brief do implementador ganha as duas saídas e manda rodar lint e tipos do projeto antes de devolver.",
+      "aceite": [
+        "recusa-mutacoes-diz-o-comando: subagent grava mutacoes*.json em .harness/entregas ⇒ deny, como hoje, e a mensagem traz o comando mutacoes; outro arquivo de .harness não o traz.",
+        "recusa-papel-nomeia-o-script: heredoc que cita loop.mjs ou painel.mjs ⇒ deny, como hoje, com o nome do script citado e a saída pela ferramenta de escrita.",
+        "recusa-decisao-igual: as 12 cenas de papel, ferramenta e comando dão a mesma decisão da base, pelo guarda.js real.",
+        "brief-lint-antes: o texto do implementador manda rodar lint e tipos do projeto na worktree antes de devolver (guarda-sombra.test.mjs lê o arquivo).",
+        "Mutações: T15a recusa sem o comando; T15b sem o nome do script; T15c a mensagem nova vira permissão; T15d a dica sai para qualquer arquivo."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/guarda-sombra.test.mjs test/autonomia-tabela.test.ts test/guarda-comandos.test.mjs test/guarda-adaptador-excecao.test.mjs test/loop-cli-5.test.mjs test/robustez-guarda.test.ts && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t15.json"
+    },
+    {
       "id": "T13",
       "titulo": "Painel abre mesmo com leitura falha",
       "deps": [
-        "T6"
+        "T6",
+        "T14"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/mod/painel.mjs",
@@ -400,7 +464,9 @@
         "T9",
         "T10",
         "T12",
-        "T13"
+        "T13",
+        "T14",
+        "T15"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/.claude-plugin/plugin.json",
@@ -425,7 +491,10 @@
         "REQ-TET-2",
         "REQ-TET-3",
         "REQ-SOM-2",
-        "REQ-PNL-1"
+        "REQ-PNL-1",
+        "REQ-MIU-1",
+        "REQ-GRD-5",
+        "REQ-SEG-1"
       ],
       "descricao": "Versão, texto e fumaça sem LLM. A fumaça roda os scripts reais num repositório descartável e reusa os helpers da fumaça da GM-34 por cópia do que precisar, sem mudar aquele arquivo. Backlog: saem as linhas 483 (gate), 505 (armadoGravado), 509, 510 e 511; entram os outros motivos do cartão que ainda dizem 'já tem dona', os tetos de parede de 2 s ou mais, e a ação replanejar e a marca tardio da #135. gm33-t32.json e gm34-t4.json mudam só a âncora da versão. dist/pouso.js está nos arquivos só como alvo da T11c.",
       "aceite": [
@@ -440,7 +509,8 @@
         "volta-2-8-3: o loop.mjs da tag da 2.8.3 lê os diários das fumaças sem diario_invalido; sem a tag no clone, sai skip, e o CHANGELOG declara isso.",
         "Limites declarados: prompt do dono que começa com 'gabarito (relógio):' não conta como dele; até 60 s depois do 1º iniciar o Stop ainda pode pedir o /loop; sinal gravado pela 2.8.3 não é devolvido na recarga.",
         "Mutações: T11a o CHANGELOG dá a #132 como fechada; T11b a versão volta a 2.8.3 em package.json; T11c PREFIXOS_DO_MOD do dist sem o relógio derruba a fumaça do relógio.",
-        "changelog-painel: a [2.8.4] traz o REQ-PNL-1 (#105) com o antes e o depois medidos no projeto piloto, só leitura, e a linha dele sai de 'Adiado'."
+        "changelog-painel: a [2.8.4] traz o REQ-PNL-1 (#105) com o antes e o depois medidos no projeto piloto, só leitura, e a linha dele sai de 'Adiado'.",
+        "changelog-issues-novas: a [2.8.4] traz a #165 e as partes de texto da #154 e da #153, e diz o que ficou para depois das #150, #153, #154 e #164."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fumaca-gm35.test.mjs test/fumaca-gm34.test.mjs test/package.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t11.json"
