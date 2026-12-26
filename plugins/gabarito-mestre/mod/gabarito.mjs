@@ -1530,7 +1530,7 @@ export const register = (on) => {
   // o início do turno seguinte substitui um turno cujo fim se perdeu.
   on('turn.start', async ($, e, next) => {
     const r = await next(e);
-    if (e?.agentId === undefined && typeof e?.turnId === 'string' && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;
+    if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega
     return r;
   });
 
@@ -1564,7 +1564,7 @@ export const register = (on) => {
       }
     } catch { /* falha do mod não derruba o turno */ } finally {
       // o fim fecha só o turno do MESMO `turnId`: o `turn.start` do turno seguinte pode ter chegado durante a decisão acima, e o fim repetido do turno anterior não o fecha
-      if (e.agentId === undefined && typeof e.turnId === 'string') { if (turnoEmCurso === e.turnId) turnoEmCurso = null; turnoFechado = e.turnId; }
+      if (e.agentId === undefined) { if (turnoEmCurso === e.turnId) turnoEmCurso = null; turnoFechado = e.turnId; }
     }
     return r;
   });

@@ -82,8 +82,8 @@
  {
   "nome": "T6k_turn_start_de_agente_marca_o_turno",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "if (e?.agentId === undefined && typeof e?.turnId === 'string' && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
-  "para": "if (typeof e?.turnId === 'string' && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
+  "de": "if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega",
+  "para": "if (e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -98,16 +98,16 @@
  {
   "nome": "T6m_start_fora_de_ordem_reabre",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "if (e?.agentId === undefined && typeof e?.turnId === 'string' && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
-  "para": "if (e?.agentId === undefined && typeof e?.turnId === 'string') turnoEmCurso = e.turnId;",
+  "de": "if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega",
+  "para": "if (e.agentId === undefined) turnoEmCurso = e.turnId;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T6n_start_nao_substitui_turno_sem_fim",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "if (e?.agentId === undefined && typeof e?.turnId === 'string' && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
-  "para": "if (turnoEmCurso === null && e?.agentId === undefined && typeof e?.turnId === 'string' && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
+  "de": "if (e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId; // o motor recusa o `turn.start` sem `turnId` (HooksError): o campo sempre chega",
+  "para": "if (turnoEmCurso === null && e.agentId === undefined && e.turnId !== turnoFechado) turnoEmCurso = e.turnId;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -202,8 +202,24 @@
  {
   "nome": "T6z_o_fim_nao_marca_o_turno_fechado",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "if (turnoEmCurso === e.turnId) turnoEmCurso = null; turnoFechado = e.turnId;",
-  "para": "if (turnoEmCurso === e.turnId) turnoEmCurso = null;",
+  "de": "if (e.agentId === undefined) { if (turnoEmCurso === e.turnId) turnoEmCurso = null; turnoFechado = e.turnId; }",
+  "para": "if (e.agentId === undefined) { if (turnoEmCurso === e.turnId) turnoEmCurso = null; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6za_liga_o_relogio_a_cada_session_start",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (relogioLigado) return;",
+  "para": "  /* liga de novo */",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6zc_gravacao_de_outra_sessao_desmarca_o_armado",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "else if (armadoGravado !== null && armadoGravado.sessao === e?.session_id) armadoGravado = null;",
+  "para": "else if (armadoGravado !== null) armadoGravado = null;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  }
