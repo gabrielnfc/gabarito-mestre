@@ -267,9 +267,9 @@ describe('CLI — sempre exit 0', () => {
 
 /** Suítes falsas: nunca rodam a suíte real. `limite.mjs <compartilhado> <K> <ms> <modo>` conta quantos slots vivem juntos. */
 const FAKE = `
-import { mkdirSync, rmSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdirSync, rmSync, readdirSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-const [, , comp, K, ms, modo, registro] = process.argv;
+const [, , comp, K, ms, modo, registro, sinal] = process.argv;
 const k = Number(K); const base = Number(ms);
 mkdirSync(comp, { recursive: true });
 const eu = join(comp, String(process.pid));
@@ -280,15 +280,19 @@ if (registro) appendFileSync(registro, process.env.TMPDIR + '\\n');
 await new Promise((r) => setTimeout(r, base / 2));
 const vivos = readdirSync(comp).length;
 const estouro = vivos > k;
-await new Promise((r) => setTimeout(r, estouro && modo === 'lento' ? base * 2 : base / 2));
+if (sinal) {
+  // acaba quando o teste cria o arquivo-sinal (a 3ª leitura de load); o teto de 30 s só evita travar, nunca é o caminho normal
+  const teto = Date.now() + 30_000;
+  while (!existsSync(sinal) && Date.now() < teto) await new Promise((r) => setTimeout(r, 20));
+} else await new Promise((r) => setTimeout(r, estouro && modo === 'lento' ? base * 2 : base / 2));
 rmSync(eu, { recursive: true });
 if (lixo.length === 0) process.exit(9);
 process.exit(estouro && modo === 'falha' ? 1 : 0);
 `;
-const fake = (dir, { k, ms = 700, modo = 'falha', registro = '' }) => {
+const fake = (dir, { k, ms = 700, modo = 'falha', registro = '', sinal = '' }) => {
   const f = join(dir, 'limite.mjs');
   writeFileSync(f, FAKE);
-  return `${JSON.stringify(process.execPath)} ${JSON.stringify(f)} ${JSON.stringify(join(dir, 'vivos'))} ${k} ${ms} ${modo} ${registro ? JSON.stringify(registro) : ''}`;
+  return `${JSON.stringify(process.execPath)} ${JSON.stringify(f)} ${JSON.stringify(join(dir, 'vivos'))} ${k} ${ms} ${modo} ${registro ? JSON.stringify(registro) : '""'} ${sinal ? JSON.stringify(sinal) : ''}`;
 };
 const filhoDe = (...a) => mkdtempSync(join(tmpdir(), a.join('') || 'cap11-'));
 const bom = { slots_max: 3, rss_pico_mb: 1000, tmpdir_mb: 100, cpu_total: 6, load_medido: 12, hostname: 'maq-a' };
@@ -543,12 +547,48 @@ describe('T11 rodarSlots e calibrarCapacidade — suíte fake, processos reais',
     assert.ok(r.vazao > 0);
     assert.equal(r.vazao, (3 * 60_000) / r.mediana_ms, 'vazão = N slots por mediana da parede do slot, em slots/min');
   });
+  /** `ps` de PATH que demora `seg` a mais (o `ps` real roda depois): a condição de um runner lento. Devolve o que restaura o PATH. */
+  const comPsLento = (seg) => {
+    const dir = filhoDe('ps-lento-');
+    const real = (process.env.PATH ?? '').split(':').map((d) => join(d, 'ps')).find((c) => existsSync(c));
+    writeFileSync(join(dir, 'ps'), `#!/bin/sh\nsleep ${seg}\nexec ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
+    const antes = process.env.PATH;
+    process.env.PATH = `${dir}:${antes}`;
+    return () => { process.env.PATH = antes; };
+  };
+  /** Sinal que `lerLoad` cria na 3ª leitura: a suíte falsa só acaba depois dela, então nenhuma amostra depende do quanto o `ps` demora. */
+  const comSinalNaLeitura = (aux, leituras) => {
+    const sinal = join(aux, 'sinal-3a-leitura');
+    let i = 0;
+    return {
+      sinal,
+      lerLoad: () => {
+        i++;
+        if (i === 3) writeFileSync(sinal, '');
+        return leituras[Math.min(i, leituras.length) - 1];
+      },
+      lidas: () => i,
+    };
+  };
   test('load_medido é a mediana das amostras do degrau: pico isolado não vira medida', async () => {
     const base = filhoDe('base-');
     const aux = filhoDe('aux-');
-    let i = 0;
-    const r = await rodarSlots(1, { suite: fake(aux, { k: 9, ms: 700 }), cwd: aux, base, lerLoad: () => (i++ === 0 ? 100 : 5) });
+    const s = comSinalNaLeitura(aux, [100, 5, 5]);
+    const r = await rodarSlots(1, { suite: fake(aux, { k: 9, ms: 0, sinal: s.sinal }), cwd: aux, base, lerLoad: s.lerLoad });
     assert.equal(r.load_medido, 5);
+    assert.ok(s.lidas() >= 3, `leituras ${s.lidas()}`);
+  });
+  test('load-medido-com-ps-lento: com o ps 0,8 s mais lento a mediana segue sendo 5 (a suíte falsa de 700 ms dava 100)',{ timeout: 60_000 }, async () => {
+    const restaura = comPsLento(0.8);
+    try {
+      const aux = filhoDe('aux-');
+      const s = comSinalNaLeitura(aux, [100, 5, 5]);
+      const r = await rodarSlots(1, { suite: fake(aux, { k: 9, ms: 0, sinal: s.sinal }), cwd: aux, base: filhoDe('base-'), intervaloMs: 10, lerLoad: s.lerLoad });
+      assert.equal(r.load_medido, 5);
+      assert.ok(s.lidas() >= 3, `leituras ${s.lidas()}`);
+    } finally {
+      restaura();
+    }
   });
   test('slot que falha é contado; TMPDIR ainda removido', async () => {
     const base = filhoDe('base-');

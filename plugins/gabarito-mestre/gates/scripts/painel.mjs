@@ -35,7 +35,8 @@ import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin } from '../lib/config.mjs';
 import { dirEntrega, lerEstrito } from '../dist/diario.js';
 import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
-import { estadoDe, ordenar, proximaAcao, TIPOS_DE_TASK } from '../dist/loop.js';
+import { estadoDe, linhasDeProgresso, ordenar, proximaAcao, TIPOS_DE_TASK } from '../dist/loop.js';
+import { chaveDaAcao } from '../dist/stop.js';
 import { decisoesDaSombra, entregueDe, etapasDasAnteriores, fechamentoDasAnteriores, projetarPainel, renderPainel, ritmoDasAnteriores, umaLinhaDe } from '../dist/painel.js';
 import { handbacksDoDiario, validarPacote, validarStdinAgentes, usoDoTranscript } from '../dist/painel-equipe.js';
 import { autorDaPausa, existePausar, lerPausa, raizesDePausa, raizPorFs } from '../dist/guarda.js';
@@ -53,7 +54,7 @@ import { carregarPlano, checkoutDaSessao, configDoLote, contexto, contextoDaSess
 import { decisaoDe, pausado, prepararLeitura } from './entrega.mjs';
 import { medir } from './painel-medir.mjs';
 import { situacoesDasDonas } from './loop-dono.mjs';
-import { SINAL_FRESCO_MS } from './stop-loop.mjs';
+import { acaoJaPedidaPeloStop, SINAL_FRESCO_MS } from './stop-loop.mjs';
 
 /**
  * GM-15 T19 (REQ-POU-4): o leitor do sinal do loop é o do mod (`mod/gabarito.mjs`, T17: `arquivoSinalLoop` + `interpretarSinalLoop`, o mesmo que o Stop importa), sem cópia.
@@ -993,6 +994,9 @@ export function estadoDoPainel(cwd, opts = {}) {
       configLote, // GM-15 T13: o lote do dono com a mesma leitura de origin que `loop.mjs proxima`
       ...(fila === undefined ? {} : { fila }),
       ...(donos === undefined ? {} : { donos }),
+      // GM-35 T8 (REQ-REL-1): o contador do Stop lido AGORA pela função única do Stop (`acaoJaPedidaPeloStop`): o painel só passa a função, e a regra `relogioVaiAssumir` a chama com a ação do núcleo que ele calcula.
+      // A raiz é a do checkout da sessão (a do Stop: onde ele grava o contador); sem diário ou fora de repo, nada lido ⇒ o painel pede o /loop, como antes.
+      ...(raiz !== null && eventos !== null ? { acaoJaPedida: acaoJaPedidaPeloStop(sessaoRaiz ?? raiz, c.entrega, linhasDeProgresso(eventos), chaveDaAcao) } : {}),
       fatos,
       fontesFalhas: fontes,
       fora: raiz === null,

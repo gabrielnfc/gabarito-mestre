@@ -27,6 +27,8 @@
  *   - contexto próprio (mod, fresco) >= X sem `sessao.pouso` DESTA sessão na fronteira atual: "limpar a conversa", dito que quem limpa é o mod;
  *   - sem o sinal do loop (T17, `contexto/loop-dinamico.<sessao>.json` da raiz principal, só o `armado` da PRÓPRIA sessão, escrito há até 2 h): "ligar o loop automático" 1 vez por sessão,
  *     e nunca `/clear` nem "limpar a conversa" enquanto o loop não está armado (aprendizado 185). Só com onboarding: sem ele o mod não grava o sinal.
+ *     Exceção (GM-35 T8, REQ-REL-1): `relogioVaiAssumir` (dist/painel.js, a regra única do Stop e do painel) valendo, o relógio acorda a sessão depois do `iniciar` e o aviso não sai nem gasta o "1 vez por sessão":
+ *     a ação é `despachar` e o Stop a bloqueia (nenhuma task iniciada, sem `loop.parar`, sem espera da entrega, sem dúvida só do dono, sem item do orquestrador na fila, com leitura fresca do mod, sem pouso nem teto, ainda não pedida).
  * Pouso pendente (T18): `.harness/pouso-pendente.json {entrega, linhas}`, gravado pelo mod ao negar `Agent` porque a ação é `pousar`.
  * Marcador válido (mesma entrega e mesma contagem de progresso) ⇒ apaga marcador e contador, avisa e NÃO bloqueia, para o turno
  * terminar e o `turn.complete` pousar. Ausente, de outra contagem, ilegível ou que não apaga: regra normal, nunca silencia duas vezes.
@@ -234,6 +236,21 @@ function lerContador(caminho, entrega) {
   }
   if (o.acao !== undefined && typeof o.acao !== 'string') return { anterior: null, causa: 'contador corrompido (formato); recomeçou do zero' };
   return o.entrega === entrega ? { anterior: o, causa: null } : { anterior: null, causa: null };
+}
+
+/**
+ * GM-35 T8 (REQ-REL-1, MAJOR 1 da r1): a função ÚNICA que lê o contador do Stop e diz "o Stop já pediu esta ação sem progresso": o Stop (`situacaoDoStop`) e o painel (`estadoDoPainel`) a chamam, nenhum dos dois reconta.
+ * Lê o contador na hora (antes de o `contarDoStop` o regravar) e devolve a função que recebe a ação do núcleo: `true` se o contador é da MESMA entrega, da mesma contagem de progresso (`linhas`) e da chave da mesma ação (`chaveDaAcao`);
+ * `false` se ele não existe, é de outra entrega, de outra contagem ou de outra ação (ou não tem ação): nunca pedida; `undefined` se o arquivo existe e não se lê inteiro (ilegível, corrompido): não se sabe, e a regra pede o /loop.
+ */
+export function acaoJaPedidaPeloStop(raiz, entrega, linhas, chaveDaAcao) {
+  const { anterior, causa } = lerContador(join(raiz, '.harness', 'stop-contador.json'), entrega);
+  return (acao) => {
+    try {
+      if (causa !== null) return undefined;
+      return anterior !== null && anterior.linhas === linhas && anterior.acao === chaveDaAcao(acao);
+    } catch { return undefined; }
+  };
 }
 
 /** Grava por arquivo temporário + rename: dois processos nunca deixam JSON pela metade. */
@@ -503,7 +520,10 @@ function acrescentarAvisos(saida, ctx) {
     msgs.push(`Loop da entrega ${limpo(p.entrega)}: contexto em ${Math.round(p.percent)} % (teto ${Number(p.x.toFixed(1))} %), é hora de limpar a conversa. Quem limpa é o mod (pouso automático), não o agente: nenhum comando seu é preciso.`);
   }
   const precisaDoLoop = p.pendente || p.noTeto || ['despachar', 'integrar', 'pousar', 'resolver'].includes(p.acao.tipo);
-  if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop
+  // GM-35 T8: a regra do relógio vem ANTES de `jaAvisou`, que grava: o silêncio nunca gasta o aviso de 1 vez por sessão (a conferência dela não grava nada)
+  // e só vale se este Stop de fato BLOQUEIA (`decision: 'block'`): o que a regra não enumera (o contador que não grava e o Stop só avisa) também deixa a sessão sem quem a acorde
+  const relogioAssume = p.relogioVaiAssumir?.() === true && saida?.decision === 'block';
+  if (p.onboarding && !p.armado && precisaDoLoop && !p.falouLoop && !relogioAssume
     && !jaAvisou(p.raiz, p.sessao, p.entrega, 'loop', p.sessao ?? 'sem-sessao')) {
     msgs.push(`Loop da entrega ${limpo(p.entrega)}: ligar o loop automático (um /loop sem intervalo, com a tarefa de seguir o loop da entrega): sem o sinal dele nesta sessão nada retoma o trabalho depois do pouso.`);
   }
@@ -765,6 +785,21 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   } catch (e) {
     return sai(aviso(`Loop: a fila do orquestrador falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`));
   }
+  // GM-35 T8 (REQ-REL-1): a regra ÚNICA `relogioVaiAssumir` (dist/painel.js, a mesma do painel; nenhuma cópia da condição aqui): o relógio acorda a sessão depois do `iniciar`, então com o mod, nenhuma task iniciada
+  // e a ação `despachar` o Stop não pede o /loop, desde que ele BLOQUEIE pela ação. `jaPedida` sai da função única `acaoJaPedidaPeloStop` (a do painel), lida AGORA, antes de o `contarDoStop` regravar o contador:
+  // contador ausente ou de outra entrega é "nunca pedida", ilegível é "não se sabe" e a regra pede, como antes. A dúvida só do dono (`duvidaSoDoDono`, a mesma do painel) é a que cala o bloqueio. Avaliada só em
+  // `acrescentarAvisos` (com a ação final de `ctx.p.acao`); `dist/painel.js` ausente, regra que falta ou que lança ⇒ `false`: pede o /loop, como antes.
+  const duvidaDoDono = await duvidaAberta(ord.ok ? ord.eventos : eventos, fila.itens);
+  let jaPedidaPeloStop = () => undefined;
+  try { jaPedidaPeloStop = acaoJaPedidaPeloStop(raiz, entrega, dl.mod.linhasDeProgresso(eventos), dst.mod.chaveDaAcao); } catch { /* fica indefinida: a regra não vale e o Stop pede o /loop */ }
+  ctx.p.relogioVaiAssumir = () => {
+    try {
+      const acaoAgora = ctx.p.acao;
+      return dpc.mod.relogioVaiAssumir({
+        acao: acaoAgora, eventos, fila: fila.itens, medicao, pousoPendente: pousoPendenteDoProxima, noTeto, jaPedida: jaPedidaPeloStop(acaoAgora), duvidaAberta: duvidaDoDono, baseAltaParada: ctxSessao.baseAlta?.situacao === 'parar',
+      }) === true;
+    } catch { return false; }
+  };
   const doOrquestrador = (i) => i?.tipo !== 'mensagem' && (i?.responsavel === 'orquestrador' || i?.responsavel === 'sombra');
   // A parada do núcleo (e o aprendizado, que o relógio vê pela ação do núcleo) nunca some no silêncio de "já dita" depois do `loop.parar`. A `parar contexto_base_alto` não é dessas: o agente não a resolve, ela sai calada.
   const baseAltaParada = (a) => a?.tipo === 'parar' && a.motivo === 'contexto_base_alto';
@@ -883,7 +918,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
       : `Loop da entrega ${limpo(entrega)}: contexto no teto, aguardando o pouso do mod; a fila do orquestrador e da Sombra fica para depois (nada novo é despachado antes)`), acao);
   }
   // REQ-STP-2 (S1) + GM-34 T5: a dúvida do dono aberta SEM task cala `despachar` e `integrar` (a decisão do contador, `duvida_aberta`); `resolver`, `aprender`, `parar`, `assumir` e `continuar` seguem cobrados.
-  const duvida = await duvidaAberta(ord.ok ? ord.eventos : eventos, fila.itens);
+  const duvida = duvidaDoDono;
   return { fim: false, dl, dd, dst, eventos, ord, acao, saida, fila, pendente, noTeto, baseAltaSegue, duvida, calada: dst.mod.stopPodeBloquear(acao, { duvidaAberta: duvida }).motivo === 'duvida_aberta', ...(aprendizado === undefined ? {} : { aprender: aprendizado }) };
   };
   if (aprendizado === undefined) return resto();
@@ -988,9 +1023,8 @@ function avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, 
  */
 async function duvidaAberta(eventos, itensDaFila) {
   try {
-    const comTask = new Set((Array.isArray(itensDaFila) ? itensDaFila : []).filter((i) => Array.isArray(i?.tasks) && i.tasks.length > 0).map((i) => i.id));
-    const dpe = await carregar('perguntas');
-    return dpe.ok && dpe.mod.perguntasAbertas(eventos, {}, {}).some((p) => p.gatilho === 'd' && !comTask.has(p.id));
+    const dpc = await carregar('painel'); // GM-35 T8: a regra é `duvidaSoDoDono`, uma só para o Stop e o painel (a conta de `perguntasAbertas` e da fila, sem cópia aqui)
+    return dpc.ok && dpc.mod.duvidaSoDoDono(eventos, itensDaFila) === true;
   } catch { return false; }
 }
 
