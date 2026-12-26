@@ -279,6 +279,45 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t10.json"
     },
     {
+      "id": "T9",
+      "titulo": "Orçamento pelo tamanho da task",
+      "deps": [
+        "T10"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/tipos.ts",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+        "plugins/gabarito-mestre/gates/src/depende.ts",
+        "plugins/gabarito-mestre/gates/dist/depende.js",
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/recusa-emenda-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t9.json"
+      ],
+      "reqs": [
+        "REQ-SOM-2"
+      ],
+      "descricao": "#87. O dono aprovou em 2026-12-26 (D-G22), no lugar do 3× da D-G18 (2). Em freioDaLiberacao (loop.ts:871), o limite deixa de ser 3 vezes a mediana e passa a ser 4,5 × mediana do tempo das integradas × raiz(arquivos da task / mediana de arquivos das mesmas integradas). Arquivos vêm do plano, mínimo 1. É a F7 do spike sem as mutações: o núcleo é puro e não lê o arquivo de mutações, e nos mesmos diários a troca custa 2 normais barrados a mais em 94 (6 contra 4) e pega os mesmos 5 de 17. O tempo segue o de hoje: descontar espera, pausa ou silêncio não mudou nenhuma dessas contagens. O limite de tokens usa a mesma conta e segue sem produtor. O resumo diz gasto, mediana, arquivos e limite. O texto '3×' muda em tipos.ts:177, loop.mjs:31, liberar-teto.mjs:7, depende.ts:374 e na SKILL.md, que tem 9 bytes de folga até 20.945.",
+      "aceite": [
+        "orcamento-solta-a-87: mediana 5,1 min e 8 arquivos; task de 37,4 min e 29 arquivos ⇒ sem freio; com 3 vezes a mediana, a mesma cena freava.",
+        "orcamento-pega-a-pbi-47: mediana 24,7 min e 9 arquivos; task de 23 arquivos com 221 min ⇒ orcamento_estourado; com 152 min ⇒ sem freio.",
+        "orcamento-mesmo-tamanho: arquivos iguais ⇒ freia só acima de 4,5 vezes a mediana; no limite exato não freia.",
+        "orcamento-task-menor: task com 1/4 dos arquivos ⇒ limite pela metade; plano sem arquivos conta como 1.",
+        "orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nenhuma das 2 medianas; sem mediana segue sem freio e com aviso.",
+        "t36-orcamento-* em loop.test.ts e loop-cli-4.test.mjs mudam só os números; oferta, lote e recusa seguem iguais pelo CLI real.",
+        "skill-orcamento-pelo-tamanho: a SKILL.md diz 4,5 vezes o esperado pelo tamanho, não diz mais 3×, e segue em 80 linhas e 20.945 bytes.",
+        "Nenhum '3×' do orçamento sobra em src, scripts e skills: git grep no relatório.",
+        "Mutações: T9a sem a raiz (peso linear); T9b fator 3; T9c sem peso; T9d mediana de arquivos de todo o plano. Com --test-name-pattern 'orcamento-'."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/loop-cli-4.test.mjs test/recusa-emenda-cli.test.mjs test/fila.test.ts test/depende.test.ts test/painel.test.ts test/costura-camadas.test.mjs test/stop-loop.test.mjs test/liberar-teto.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/fumaca-gm34.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t9.json"
+    },
+    {
       "id": "T11",
       "titulo": "Versão 2.8.4 e fumaça",
       "deps": [
@@ -290,6 +329,7 @@
         "T6",
         "T7",
         "T8",
+        "T9",
         "T10"
       ],
       "arquivos": [
@@ -313,7 +353,8 @@
         "REQ-REG-5",
         "REQ-REL-1",
         "REQ-TET-2",
-        "REQ-TET-3"
+        "REQ-TET-3",
+        "REQ-SOM-2"
       ],
       "descricao": "Versão, texto e fumaça sem LLM. A fumaça roda os scripts reais num repositório descartável e reusa os helpers da fumaça da GM-34 por cópia do que precisar, sem mudar aquele arquivo. Backlog: saem as linhas 483 (gate), 505 (armadoGravado), 509, 510 e 511; entram os outros motivos do cartão que ainda dizem 'já tem dona', os tetos de parede de 2 s ou mais, e a ação replanejar e a marca tardio da #135. gm33-t32.json e gm34-t4.json mudam só a âncora da versão. dist/pouso.js está nos arquivos só como alvo da T11c.",
       "aceite": [
@@ -323,6 +364,8 @@
         "fumaca-gm35-relogio-nao-e-dono: o texto do turno do relógio, pelo hook real, deixa a pergunta sem motivo negada; o prompt humano seguinte a libera.",
         "fumaca-gm35-vaga-com-ps-lento: pelo hook de início real, ps que falha 1 vez ⇒ a sessão vira dona; que falha sempre ⇒ recusa com o motivo certo.",
         "fumaca-gm35-revisor-morre-depois-do-sha: a saída do sha_diferente e a morte do revisor novo, seguindo o proxima, chegam ao APROVADO sem /liberar.",
+        "fumaca-gm35-teto-justo: a cena da #87 vai à Sombra; a task que gastou acima do limite do tamanho vai ao dono.",
+        "O CHANGELOG diz a #87 fechada, com o número medido, e que o freio novo pega 5 dos 17 estouros, contra 7 do anterior.",
         "volta-2-8-3: o loop.mjs da tag da 2.8.3 lê os diários das fumaças sem diario_invalido; sem a tag no clone, sai skip, e o CHANGELOG declara isso.",
         "Limites declarados: prompt do dono que começa com 'gabarito (relógio):' não conta como dele; até 60 s depois do 1º iniciar o Stop ainda pode pedir o /loop; sinal gravado pela 2.8.3 não é devolvido na recarga.",
         "Mutações: T11a o CHANGELOG dá a #132 como fechada; T11b a versão volta a 2.8.3 em package.json; T11c PREFIXOS_DO_MOD do dist sem o relógio derruba a fumaça do relógio."
