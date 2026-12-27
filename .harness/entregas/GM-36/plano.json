@@ -218,6 +218,7 @@
       ],
       "arquivos": [
         "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
         "plugins/gabarito-mestre/gates/test/responder.test.mjs",
         "plugins/gabarito-mestre/gates/test/responder-leitura.test.mjs",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t30.json",
@@ -242,6 +243,7 @@
         "responder-painel-mesma-leitura (P9): em 4a, 4b, 4c, 4f, 4j e 4k, o id que painel.mjs estado mostra é aceito pelo hook real.",
         "responder-com-pr-na-next (P9, cruza a T8): 2 specs da entrega e a PR da branch mesclada em next com base main ⇒ o painel mostra a pergunta (c), e o hook real a aceita.",
         "Mutações, em responder-leitura.test.mjs: T7a config local; T7b specs da raiz; T7c com 2 achadas grava na 1ª; T7d respondida na branch procura fora; T7e diário alheio derruba tudo.",
+        "responder-gh-do-painel: o responder passa à trilha o mesmo `gh` que o painel lê de .harness/painel-medir.json, por ghDe exportada de painel.mjs (só a exportação muda ali); com `gh: falhou` gravado, painel e responder dão as mesmas perguntas.",
         "Mutações, no mesmo arquivo: T7f busca fora vale para qualquer gatilho; T7g conta só as abertas; T7h não pula a encerrada; T7i busca fora com token de vaga; T7j trilhaDe sem baseEntrega."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/responder-leitura.test.mjs test/responder.test.mjs test/perguntas.test.ts test/release-so-na-next.test.mjs test/painel-cli.test.mjs test/cartao-sessao.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm33.test.mjs test/loop-fila.test.mjs test/skills-shell.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
