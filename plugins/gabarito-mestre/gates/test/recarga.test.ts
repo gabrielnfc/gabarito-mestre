@@ -482,9 +482,10 @@ test('reload-fluxo (o reload que lança já avisou): o ps que falha ou o store q
 });
 
 test('reload-fluxo (cada memória do módulo é por versão): ps ilegível, instalada 2.8.3 e depois 2.8.4 ⇒ 0 reload e 1 aviso de digitar por versão; com o ps legível, o reload e a sessão nova também valem por versão', async () => {
-  const semProcesso = await mesmoModulo(6, (i) => ({ ...VER, instalada: i < 3 ? '2.8.3' : '2.8.4', processo: null }));
+  // 2.8.3 por 3 turnos, 2.8.4 por 3 e a instalada VOLTA à 2.8.3 por 3: a 2.8.3 já foi avisada e não se avisa de novo (a memória guarda todas as versões, não só a última)
+  const semProcesso = await mesmoModulo(9, (i) => ({ ...VER, instalada: i < 3 || i >= 6 ? '2.8.3' : '2.8.4', processo: null }));
   assert.equal(semProcesso.e.reloads, 0);
-  assert.deepEqual(semProcesso.e.toasts, [AVISO_DIGITE, AVISO_DIGITE.replace('2.8.3', '2.8.4')], '1 aviso por versão, com cada versão no texto');
+  assert.deepEqual(semProcesso.e.toasts, [AVISO_DIGITE, AVISO_DIGITE.replace('2.8.3', '2.8.4')], '1 aviso por versão, com cada versão no texto, também na volta à 2.8.3');
   // ps legível: 2.8.3 pede o reload e a sessão nova; a 2.8.4, no mesmo módulo e no mesmo pid, pede de novo (reload, marca, aviso) e avisa a sessão nova de novo
   const comProcesso = await mesmoModulo(8, (i) => ({ ...VER, instalada: i < 4 ? '2.8.3' : '2.8.4' }));
   assert.equal(comProcesso.e.reloads, 2);
