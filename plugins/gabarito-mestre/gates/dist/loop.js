@@ -933,3 +933,37 @@ export function liberaTetoDeOrigin(origin         )          {
   const s = o?.fonte === 'origin' ? o.cfg?.sombra : undefined;
   return s !== null && typeof s === 'object' && s.libera_teto === true;
 }
+
+/** GM-36 T4: a frase do total, a MESMA em todo lugar que o mostra (`4 reprovações no total`; `1 reprovação no total`). */
+export const fraseDoTotal = (n        )         => `${n} ${n === 1 ? 'reprovação' : 'reprovações'} no total`;
+
+/**
+ * GM-36 T4 (REQ-TET-3, #135 itens 1 e 3): o total de reprovações da task na vida inteira dela, a conta ÚNICA do `proxima`, do lote, do DEPENDE, da ATENÇÃO, do liberar e do brief da Sombra.
+ * Conta os `review.veredito` REPROVADO na ordem do diário, só os dados FORA de `no_teto` (ali o veredito é avulso, `chaveDe`). Liberação, retomada e volta de fora não zeram.
+ * Só devolve número com reprovação em ciclo ANTERIOR: a task voltou a `pendente` (rodada 0) saindo do teto ou de fora (`adiada`, `cortada`); no 1º teto o total repetiria a rodada e é `null`.
+ * Liberar uma órfã mantém a rodada (ou volta de `implementando`, sem veredito) e não é ciclo novo. Diário que não ordena, ou task que não projeta ⇒ `null`: nunca um número inventado. Só informação:
+ * nada decide por ele (D-G17). Puro, nunca lança.
+ */
+export function reprovacoesDaTask(eventos          , task        )                {
+  try {
+    const ord = ordenar(eventos); // não é lista ⇒ lança ⇒ `null` (o `catch` abaixo)
+    if (!ord.ok) return null;
+    let estado             = 'pendente';
+    let rodada = 0;
+    let total = 0;
+    let anteriores = 0;
+    for (const e of ord.eventos) {
+      if (!TIPOS_DE_TASK.includes(e.tipo) || e.dados?.task !== task) continue;
+      const c = chaveDe(e, rodada, estado);
+      if (typeof c === 'string') return null;
+      const proximo = TRANSICOES[estado][c.chave];
+      if (proximo === undefined) return null;
+      if (e.tipo === 'review.veredito' && e.dados?.veredito === 'REPROVADO' && estado !== 'no_teto') total += 1;
+      // o ciclo que acaba é o anterior: saída do teto ou de fora para `pendente`
+      if (proximo === 'pendente' && (estado === 'no_teto' || estado === 'adiada' || estado === 'cortada')) anteriores = total;
+      rodada = proximo === 'pendente' ? 0 : (c.rodada ?? rodada);
+      estado = proximo;
+    }
+    return anteriores > 0 ? total : null;
+  } catch { return null; }
+}

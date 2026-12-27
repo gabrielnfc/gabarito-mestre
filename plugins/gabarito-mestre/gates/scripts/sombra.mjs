@@ -56,7 +56,7 @@ import * as diario from '../dist/diario.js';
 import { daAncora, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora, SESSAO_EMENDAS } from '../dist/emenda.js';
 import { deveGravarFalha, FALHAS_DA_SOMBRA_MAX, falhasDaSombra, filaDe, perguntaDaDuvida, recategorizadaDe } from '../dist/fila.js';
 import { formaInvalida, ITEM_RE, JULGAMENTOS, REQ_RE } from '../dist/formas.js';
-import { ordenar } from '../dist/loop.js';
+import { fraseDoTotal, ordenar, reprovacoesDaTask } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
 import {
   contarConsultas, consultasAbertas, diarioEmOrdem, hashPergunta, montarBrief, normalizarPergunta, projetarDecisoes, promptSombra, textoAncora, trechoDoReq,
@@ -308,14 +308,16 @@ function comAchados(brief, task, achados) {
  * GM-15 T36 (emenda 24 m.1): o brief da liberação traz o progresso MEDIDO pelo CLI (`progressoDaTask`, a mesma função de `loop.mjs liberar`); a Sombra não declara
  * progresso. Sem progresso (ou não medido) ela só pode liberar com `abordagem_nova`, que o orquestrador passa em `loop.mjs liberar --abordagem-nova <texto>`.
  */
-function comProgresso(brief, pr) {
+function comProgresso(brief, pr, reprovacoes) {
   const linhas = pr.dispensado
     ? ['progresso: dispensado (1º teto da task)', `- ${pr.motivo}`]
     : pr.progresso === true
       ? ['progresso: sim', `- ${pr.motivo}`]
       : ['progresso: sem progresso' + (pr.progresso === null ? ' (não medido)' : ''), `- ${pr.motivo}`,
         '- Sem progresso medido, você só pode liberar com uma abordagem nova (replanejar, dividir a task ou emenda proposta): responda `libera: true` e escreva a abordagem em `texto`; o orquestrador a passa em `loop.mjs liberar --abordagem-nova <texto>`. Se não houver abordagem nova a propor, `libera: false`.'];
-  const secao = ['## Progresso medido', '', 'Medido pelo CLI nos reviews dos 2 últimos ciclos (não declarado por você).', '', ...linhas, ''].join('\n');
+  // GM-36 T4 (REQ-TET-3): o total de reprovações da vida da task, SÓ aqui (fora do texto da pergunta, que dá o hash); é informação, não critério: a decisão segue pelas fontes
+  const total = typeof reprovacoes === 'number' ? [`- ${fraseDoTotal(reprovacoes)} da task, contando os ciclos anteriores (só informação: não muda o que você decide)`] : [];
+  const secao = ['## Progresso medido', '', 'Medido pelo CLI nos reviews dos 2 últimos ciclos (não declarado por você).', '', ...linhas, ...total, ''].join('\n');
   const i = brief.lastIndexOf('\n## Instrução\n');
   return i < 0 ? `${brief}\n${secao}` : `${brief.slice(0, i + 1)}${secao}${brief.slice(i)}`;
 }
@@ -571,7 +573,7 @@ function perguntarSombra(cwd, flags, rastro) {
 
   const emendas = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqsDasEmendas)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff }));
   const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, semTrecho, ...(tarefa !== undefined ? { task: tarefa } : {}) });
-  const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task)) : base;
+  const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task), reprovacoesDaTask(eventos, task)) : base;
   const comEmenda = sobreProposta === undefined ? comBase : comProposta(comBase, sobreProposta);
   const conteudo = d === undefined ? comEmenda : comDuvida(comEmenda, d, categoriaErrada);
 

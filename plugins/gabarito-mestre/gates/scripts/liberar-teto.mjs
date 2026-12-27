@@ -4,7 +4,7 @@
  *
  * É o único caminho do DONO: o único que grava `task.reaberta {origem:"dono"}` e tira uma task do teto de rodadas por decisão humana. O outro
  * caminho para fora do teto é o da Sombra (GM-14 T36, FIEL-15): `loop.mjs liberar <task> --origem sombra --hash <h>`, sem limite numérico
- * (GM-15 T36: a Sombra libera quando o progresso medido sustenta, 2 abordagens novas sem convergir e orçamento 3× passam ao dono) e só com `sombra.libera_teto: true` em origin;
+ * (GM-15 T36: a Sombra libera quando o progresso medido sustenta, 2 abordagens novas sem convergir e gasto acima do limite de orçamento (`freioDaLiberacao`) passam ao dono) e só com `sombra.libera_teto: true` em origin;
  * grava `origem:"sombra"`, nunca `dono`. O modelo não chega aqui: a skill tem
  * `disable-model-invocation: true` (a chamada via `Skill` é recusada e não dispara este hook). Adaptador fino: a regra e a gravação
  * são de `liberarTeto` em `loop.mjs`.
@@ -85,7 +85,10 @@ export async function decidir(texto, cwdProcesso = process.cwd(), deps = {}) {
       if (r.orfa === true) {
         return { systemMessage: `Task ${r.task} liberada da órfã pelo dono (entrega ${r.entrega}): volta a ${r.estado}, rodada mantida. Se ainda há agente desta task vivo, pare-o: o diário não sabe dos agentes e um agente atrasado pode gravar por cima.` };
       }
-      return { systemMessage: `Task ${r.task} liberada do teto de rodadas pelo dono (entrega ${r.entrega}): recomeça em ${r.estado}, rodada 0.` };
+      // GM-36 T4 (REQ-TET-3): o total de reprovações da vida da task, só quando há ciclo anterior (o 1º teto responde como antes); só informação
+      // (no teto há 2 reprovações do ciclo que acaba, mais as de ciclo anterior: nunca 1)
+      const total = typeof r.reprovacoes === 'number' ? `; ${r.reprovacoes} reprovações no total` : '';
+      return { systemMessage: `Task ${r.task} liberada do teto de rodadas pelo dono (entrega ${r.entrega}): recomeça em ${r.estado}, rodada 0${total}.` };
     }
     return bloquear(`${r.erro}: ${r.mensagem}`);
   } catch (e) {
