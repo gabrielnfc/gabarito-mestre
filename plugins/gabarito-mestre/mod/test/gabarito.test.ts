@@ -7564,6 +7564,8 @@ test('recarga-falha-avisa-sem-repetir: command.run lança ⇒ aviso com /reload-
 const ILEGIVEIS46: [string, any][] = [
   ['ponte sem resposta', 'falha'], ['instalada nula', { carregada: '2.8.0', instalada: null }], ['instalada vazia', { carregada: '2.8.0', instalada: '' }],
   ['carregada número', { carregada: 7, instalada: '2.8.1' }], ['instalada com shell', { carregada: '2.8.0', instalada: '2.8.1; rm' }], ['carregada nula', { carregada: null, instalada: '2.8.1' }],
+  // GM-36 T3: SemVer válido, mas com mais de 40 caracteres: o limite de tamanho é do mod (a chave da marca e o aviso não crescem sem teto), não da ordem
+  ['instalada SemVer com mais de 40 caracteres', { carregada: '2.8.0', instalada: `2.8.1-${'a'.repeat(40)}` }], ['carregada SemVer com mais de 40 caracteres', { carregada: `2.8.0-${'a'.repeat(40)}`, instalada: '2.8.1' }],
 ]
 for (const [nome, versoes] of ILEGIVEIS46) {
   test(`recarga-versao-ilegivel: ${nome} nunca recarrega`, async ($, on) => {
