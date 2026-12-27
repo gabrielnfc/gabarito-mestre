@@ -23,6 +23,12 @@
  * não é corrompido; falha nunca vira sucesso). Contexto de `perguntasAbertas` = `{sessao: session_id do stdin, ultimas}` (1 ponto de
  * atividade `{id, data}` por evento, de cada entrega fora `_*`), o mesmo que o painel passa: as opções (e o rótulo gravado) saem da
  * MESMA lista que o dono viu. O rótulo vem SEMPRE da opção da pergunta, nunca do argumento.
+ * A MESMA leitura do painel (GM-36 T7, REQ-DNO-4, #150): o padrão de id é o de `origin/HEAD` (`idPadraoDe`), a base da entrega vai à trilha em `baseEntrega` (`lerBaseDaEntrega`) e as
+ * specs são as do checkout da sessão (`checkoutDaSessao` de `loop.mjs`, import tardio depois da posse), nunca as da raiz principal. O diário de OUTRA entrega que não lê não derruba a leitura.
+ * Busca fora da branch (só o botão, nunca a sessão de vaga: a posse é da vaga, não da entrega): o id que não está aberto NEM respondido na entrega da branch e em `_sem-id`, e que ali não é
+ * nem foi dúvida, é procurado nas outras entregas em curso (encerrada vigente é pulada). Só dúvida ou item da fila (gatilho `d`); (a), (b), (c), pendência e ideia, `lote` e `agora` nunca.
+ * Já respondida ou fechada (pelo dono ou pela Sombra) em alguma ⇒ `respondida`; aberta em 2 ou mais ⇒ `ambigua` com os nomes; algum diário que não leu ⇒ `diario_ilegivel` com o nome
+ * (não se prova que há só 1); exatamente 1 aberta ⇒ grava nela e a mensagem diz a entrega e a pergunta; nenhuma ⇒ `inexistente`. A resposta não tem desfazer: na dúvida, recusa sem gravar.
  * Gravação: confere de novo logo antes do `append`, grava `{pergunta, opcao, rotulo}`, relê com `lerEstrito` e só então sai 0
  * (a pergunta tem de ter sumido das abertas e a resposta ser a única).
  *
@@ -36,13 +42,13 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { lerConfig } from '../lib/config.mjs';
-import { PADROES } from '../lib/git.mjs';
+import { idPadraoDe, lerBaseDaEntrega, lerConfig } from '../lib/config.mjs';
 import * as diario from '../dist/diario.js';
+import { lerConfigEntrega, resolverBaseEntrega } from '../dist/entrega.js';
 import { ID_PERGUNTA_RE } from '../dist/formas.js';
 import { adiamentoValido, impressaoDoLote, loteRecomendadas, perguntasAbertas, respostaValida, sessaoAuxiliarEm } from '../dist/perguntas.js';
 import { lerX, pedidoDeClear, rotuloAdiamentoClear } from '../dist/pouso.js';
-import { idDaBranch, trilhaDe } from '../dist/trilha.js';
+import { encerramentoDe, idDaBranch, trilhaDe } from '../dist/trilha.js';
 
 /** Falha com código: o despachante a devolve como `{ok:false, erro, ...}` e rc 1. */
 export class Falha extends Error {
@@ -68,7 +74,25 @@ async function podeTrabalharNaVaga() {
   try { return (await import('../dist/vaga.js')).podeTrabalhar(process.env) === true; } catch { return false; }
 }
 const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
+/** GM-36 T7: sessão de vaga (token de vaga no ambiente, o mesmo critério de `podeTrabalharNaVaga`): a posse é da vaga, não da entrega, então nunca se procura fora da branch. */
+const sessaoDeVaga = () => typeof process.env.GABARITO_VAGA_TOKEN === 'string' && process.env.GABARITO_VAGA_TOKEN.trim() !== '';
+const ONDE = 'abra a conversa no clone e na branch em que o painel mostrou a pergunta';
+/**
+ * GM-36 T7 (REQ-DNO-4): a raiz do checkout DA SESSÃO (a mesma de onde o painel lê as specs). Import tardio, depois da posse: `loop.mjs` puxa `vaga.js`, que pode faltar;
+ * o que não carrega ou não resolve vira `Falha` com a causa, nunca uma lista de specs vazia calada.
+ */
+async function checkoutDe(cwd) {
+  try {
+    const { checkoutDaSessao } = await import('./loop.mjs');
+    return checkoutDaSessao(cwd);
+  } catch (e) {
+    throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
+  }
+}
 const ehObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const idDe = (e) => `${e.sessao}:${e.seq}`;
+/** O id é, ou foi, uma dúvida neste diário: `nota` de dúvida ou `duvida.aberta` com esse `<sessao>:<seq>` (aberta, respondida ou fechada pela Sombra). */
+const foiDuvida = (eventos, id) => eventos.some((x) => idDe(x) === id && ((x.tipo === 'nota' && x.dados?.tipo === 'duvida') || x.tipo === 'duvida.aberta'));
 const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 const ausente = (e) => e?.code === 'ENOENT' || e?.code === 'ENOTDIR';
 
@@ -131,8 +155,10 @@ function temLedger(raiz, id, ledgerDir) {
 }
 
 /**
- * Pontos de atividade `{id, data}`: 1 por evento de cada entrega (pastas `_*` fora). Diário ilegível ⇒ lança.
- * `{pontos, diarios}`: `diarios` são os eventos de cada entrega lida (GM-33 T30 r1: a marca de sessão auxiliar vale em qualquer diário, sem reler o disco).
+ * Pontos de atividade `{id, data}`: 1 por evento de cada entrega (pastas `_*` fora, e o que não é pasta). Como o painel (`atividades` de `painel.mjs`): o diário de OUTRA entrega que não lê
+ * não derruba a leitura, só fica fora da conta e entra em `ilegiveis` (o diário da entrega da branch e o `_sem-id` são lidos em `lerMundo` e esses, sim, recusam; GM-36 T7, REQ-DNO-4).
+ * `{pontos, diarios, entregas, ilegiveis}`: `diarios` são os eventos de cada entrega lida (GM-33 T30 r1: a marca de sessão auxiliar vale em qualquer diário, sem reler o disco);
+ * `entregas` os mesmos, com o nome e a pasta (a busca fora da branch); `ilegiveis` `[{id, motivo}]`. A pasta das entregas que não lista ⇒ lança.
  */
 function atividades(raiz) {
   const base = join(raiz, '.harness', 'entregas');
@@ -140,18 +166,20 @@ function atividades(raiz) {
   try {
     nomes = readdirSync(base).filter((n) => !n.startsWith('_')).sort();
   } catch (e) {
-    if (ausente(e)) return { pontos: [], diarios: [] };
+    if (ausente(e)) return { pontos: [], diarios: [], entregas: [], ilegiveis: [] };
     throw new Falha('diario_ilegivel', `não consegui listar as entregas (${e.code ?? 'erro'})`);
   }
   const pontos = [];
   const diarios = [];
+  const entregas = [];
+  const ilegiveis = [];
   for (const id of nomes) {
-    const lido = diario.lerEstrito(join(base, id));
-    if (!lido.ok) {
-      // pasta sem diário (nem `events.*`) é só pasta: lerEstrito lista vazia como ok; erro de verdade lança
-      throw new Falha('diario_ilegivel', `o diário de ${id} não passa na leitura estrita (${lido.motivo})`);
-    }
+    const dir = join(base, id);
+    try { if (!lstatSync(dir).isDirectory()) continue; } catch (e) { ilegiveis.push({ id, motivo: `não abre (${e.code ?? 'erro'})` }); continue; }
+    const lido = diario.lerEstrito(dir);
+    if (!lido.ok) { ilegiveis.push({ id, motivo: lido.motivo }); continue; } // pasta sem diário (nem `events.*`) é só pasta: lerEstrito lista vazia como ok; erro de verdade fica fora
     diarios.push(lido.eventos);
+    entregas.push({ id, dir, eventos: lido.eventos });
     const vistos = new Set();
     for (const e of lido.eventos) {
       if (typeof e?.ts !== 'string' || vistos.has(e.ts)) continue;
@@ -159,7 +187,7 @@ function atividades(raiz) {
       pontos.push({ id, data: e.ts });
     }
   }
-  return { pontos, diarios };
+  return { pontos, diarios, entregas, ilegiveis };
 }
 
 /** Diários onde a pergunta pode estar: o da entrega da branch (se a pasta existe) e `_sem-id`. */
@@ -178,12 +206,26 @@ function diarios(raiz, branch, idPadrao) {
  * Pasta ausente não entra; diário ilegível lança `Falha` (ausente não é corrompido). `[{rotulo, dir, eventos, abertas}]`.
  */
 function lerDiarios(raiz, ctxHook) {
+  return lerMundo(raiz, ctxHook).lidos;
+}
+
+/**
+ * A leitura do painel, para o responder (GM-36 T7, REQ-DNO-4): o padrão de id de `origin/HEAD` (`idPadraoDe`, nunca a config local), a base da entrega (`lerBaseDaEntrega`, passada
+ * à trilha em `baseEntrega` como o painel faz) e as specs do CHECKOUT DA SESSÃO (`ctxHook.checkout`, de `checkoutDe`), nunca as da raiz principal.
+ * `lidos` = os diários da entrega da branch e `_sem-id` (como `lerDiarios`); `fora(id)` = a busca da dúvida `id` nas OUTRAS entregas (só chamada por `avaliar`, sob as travas dela).
+ */
+function lerMundo(raiz, ctxHook) {
   const cfg = lerConfig(raiz).cfg;
-  const idPadrao = typeof cfg?.fluxo?.idPadrao === 'string' ? cfg.fluxo.idPadrao : PADROES.idPadrao;
+  const idPadrao = idPadraoDe(raiz);
+  const baseEntrega = lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base;
   let branch = null;
   try { branch = git(ctxHook.cwd, 'rev-parse', '--abbrev-ref', 'HEAD') || null; } catch { /* sem branch: só `_sem-id` */ }
-  const { pontos: ultimas, diarios: deEntregas } = atividades(raiz);
-  const specs = lerSpecs(raiz);
+  const { pontos: ultimas, diarios: deEntregas, entregas, ilegiveis } = atividades(raiz);
+  const specs = lerSpecs(ctxHook.checkout);
+  const fatosDe = (idDir) => ({
+    branch, idPadrao, specs, baseEntrega, plano: idDir === null ? null : lerPlano(raiz, idDir), ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),
+    gh: 'nunca', ultimas, sessao: ctxHook.sessao ?? null,
+  });
   const lidos = [];
   for (const d of diarios(raiz, branch, idPadrao)) {
     try { lstatSync(d.dir); } catch (e) { if (ausente(e)) continue; throw new Falha('diario_ilegivel', `não consegui abrir o diário de ${d.rotulo} (${e.code ?? 'erro'}); nada foi gravado`); } // ausente ≠ corrompido
@@ -191,35 +233,62 @@ function lerDiarios(raiz, ctxHook) {
     if (!lido.ok) {
       throw new Falha('diario_ilegivel', `o diário de ${d.rotulo} não passa na leitura estrita (${lido.motivo}); nada foi gravado`);
     }
-    const idDir = d.rotulo === '_sem-id' ? null : d.rotulo;
-    const fatos = {
-      branch, idPadrao, specs, plano: idDir === null ? null : lerPlano(raiz, idDir), ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),
-      gh: 'nunca', ultimas, sessao: ctxHook.sessao ?? null,
-    };
-    lidos.push({ ...d, eventos: lido.eventos, fatos });
+    lidos.push({ ...d, eventos: lido.eventos, fatos: fatosDe(d.rotulo === '_sem-id' ? null : d.rotulo) });
   }
   // GM-33 T30 r1 (#99, emenda 18): a marca de sessão auxiliar vale para a sessão em QUALQUER diário (as entregas de `atividades` e `_sem-id`): a função única de `perguntas.ts`
   const sessao = typeof ctxHook.sessao === 'string' ? ctxHook.sessao : null;
   const auxiliar = sessao === null ? undefined : sessaoAuxiliarEm([...deEntregas, ...lidos.map((l) => l.eventos)], sessao);
   const ctx = { sessao: ctxHook.sessao, ultimas, ...(auxiliar === undefined ? {} : { auxiliar }) };
-  return lidos.map(({ fatos, ...l }) => ({ ...l, abertas: perguntasAbertas(l.eventos, trilhaDe(fatos, l.eventos), ctx) }));
+  const abertasDe = (eventos, fatos) => perguntasAbertas(eventos, trilhaDe(fatos, eventos), ctx);
+  /**
+   * A dúvida `id` nas OUTRAS entregas em curso (a da branch já foi lida em `lidos`; só `avaliar` chama, depois das travas dela): `achadas` (aberta, `gatilho` `d`: dúvida ou item da fila),
+   * `fechadas` (o id é ou foi dúvida, `foiDuvida`, e já não está aberta: respondida pelo dono, pela Sombra ou fechada por outro caminho) e `ilegiveis` (os diários que não leu).
+   * Entrega encerrada (vigente) é pulada. As perguntas (a), (b), (c), a pendência e a ideia dependem da branch ou da sessão: nunca são achadas aqui.
+   * O `some` do id só poupa montar a trilha das entregas que nem têm o evento (não muda o resultado).
+   */
+  const fora = (id) => {
+    const achadas = [];
+    const fechadas = [];
+    for (const e of entregas) {
+      if (encerramentoDe(e.eventos, e.id).encerrada || !e.eventos.some((x) => idDe(x) === id)) continue;
+      const aberta = abertasDe(e.eventos, fatosDe(e.id)).find((p) => p.id === id && p.gatilho === 'd');
+      if (aberta !== undefined) achadas.push({ rotulo: e.id, dir: e.dir, eventos: e.eventos, abertas: [aberta] });
+      else if (foiDuvida(e.eventos, id)) fechadas.push(e.id);
+    }
+    return { achadas, fechadas, ilegiveis: ilegiveis.map((i) => i.id) };
+  };
+  return { lidos: lidos.map(({ fatos, ...l }) => ({ ...l, abertas: abertasDe(l.eventos, fatos) })), fora };
 }
 
 /** Procura a pergunta e valida a resposta. Devolve `{ok, ...}`; lança `Falha` quando uma fonte não lê. */
 function avaliar(raiz, ctxHook, id, opcao) {
+  const mundo = lerMundo(raiz, ctxHook);
   const achadas = [];
   let respondida = false;
-  for (const l of lerDiarios(raiz, ctxHook)) {
+  let jaFoiAqui = false;
+  for (const l of mundo.lidos) {
     if (l.abertas.some((p) => p.id === id)) achadas.push(l);
-    else if (respostaValida(l.abertas, id, opcao ?? 1, l.eventos).erro === 'respondida') respondida = true;
+    else {
+      if (respostaValida(l.abertas, id, opcao ?? 1, l.eventos).erro === 'respondida') respondida = true;
+      if (foiDuvida(l.eventos, id)) jaFoiAqui = true; // dúvida da branch fechada por outro caminho (a Sombra): também não se procura fora
+    }
   }
   if (achadas.length >= 2) {
     return { ok: false, erro: 'ambigua', mensagem: `a pergunta ${id} existe nos diários de ${achadas.map((a) => a.rotulo).join(' e ')}; nada foi gravado` };
   }
+  let fora = false;
   if (achadas.length === 0) {
-    return respondida
-      ? { ok: false, erro: 'respondida', mensagem: `a pergunta ${id} já foi respondida; nada foi gravado` }
-      : { ok: false, erro: 'inexistente', mensagem: `não há pergunta aberta ${id} neste diário; nada foi gravado` };
+    if (respondida) return { ok: false, erro: 'respondida', mensagem: `a pergunta ${id} já foi respondida; nada foi gravado` };
+    // GM-36 T7: só o botão (a digitada nunca grava em outra entrega), nunca a sessão de vaga (a posse é da vaga, não da entrega) e nunca o id que já foi dúvida na branch
+    if (opcao === null || sessaoDeVaga() || jaFoiAqui) return { ok: false, erro: 'inexistente', mensagem: `não há pergunta aberta ${id} neste diário; ${ONDE}; nada foi gravado` };
+    const f = mundo.fora(id);
+    const nomes = (lista) => lista.map((a) => a.rotulo ?? a).join(' e ');
+    if (f.fechadas.length >= 1) return { ok: false, erro: 'respondida', mensagem: `a pergunta ${id} já foi respondida ou fechada na entrega ${nomes(f.fechadas)}; nada foi gravado` };
+    if (f.achadas.length >= 2) return { ok: false, erro: 'ambigua', mensagem: `a pergunta ${id} está aberta nas entregas ${nomes(f.achadas)}; ${ONDE}; nada foi gravado` };
+    if (f.ilegiveis.length >= 1) return { ok: false, erro: 'diario_ilegivel', mensagem: `não consegui ler o diário de ${nomes(f.ilegiveis)}, então não provo onde a pergunta ${id} está; nada foi gravado` };
+    if (f.achadas.length === 0) return { ok: false, erro: 'inexistente', mensagem: `não há pergunta aberta ${id} nesta branch nem em outra entrega em curso; ${ONDE}; nada foi gravado` };
+    achadas.push(f.achadas[0]);
+    fora = true;
   }
   const [a] = achadas;
   if (opcao === null) return { ok: true, dir: a.dir, rotulo: a.rotulo, eventos: a.eventos, abertas: a.abertas };
@@ -227,7 +296,7 @@ function avaliar(raiz, ctxHook, id, opcao) {
   if (!v.ok) {
     return { ok: false, erro: v.erro, mensagem: v.erro === 'opcao_fora' ? `a opção ${opcao} não existe na pergunta ${id} (há ${a.abertas.find((p) => p.id === id).opcoes.length}); nada foi gravado` : `pergunta ${id}: ${v.erro}; nada foi gravado` };
   }
-  return { ok: true, dir: a.dir, entrega: a.rotulo, rotulo: v.rotulo, eventos: a.eventos, abertas: a.abertas };
+  return { ok: true, dir: a.dir, entrega: a.rotulo, rotulo: v.rotulo, eventos: a.eventos, abertas: a.abertas, ...(fora ? { fora: true, texto: a.abertas.find((p) => p.id === id).texto } : {}) };
 }
 
 function gravar(raiz, dir, sessao, tipo, dados) {
@@ -315,7 +384,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
       let raiz;
       try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-      const ctxHook = { sessao: sessaoStdin, cwd };
+      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };
       return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
     if (/^herdar:/.test(id)) return bloquear('perguntas de herança não são respondidas por este comando; nada foi gravado');
@@ -328,7 +397,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     let raiz;
     try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-    const ctxHook = { sessao: sessaoStdin, cwd };
+    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };
 
     const opcao = porBotao ? Number(palavras[1]) : null;
     const a = avaliar(raiz, ctxHook, id, opcao);
@@ -359,6 +428,8 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     if (minhas[0].dados.opcao !== opcao || minhas[0].dados.rotulo !== de_novo.rotulo || minhas[0].sessao !== sessao) {
       throw new Falha('resposta_sem_efeito', 'a releitura não mostra a resposta gravada; confira o diário');
     }
+    // GM-36 T7: a resposta que foi para outra entrega que não a da branch diz qual é e qual era a pergunta
+    if (de_novo.fora === true) return { systemMessage: `Resposta registrada na ${de_novo.entrega}: ${de_novo.rotulo} (pergunta: ${JSON.stringify(String(de_novo.texto).slice(0, 160))}).` };
     return { systemMessage: `Resposta registrada: ${de_novo.rotulo}.` };
   } catch (e) {
     if (e instanceof Falha) return bloquear(`${e.erro}: ${e.message}`);

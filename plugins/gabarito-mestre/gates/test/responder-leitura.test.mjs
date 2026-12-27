@@ -1,0 +1,468 @@
+/**
+ * GM-36 T7 (REQ-DNO-4, #150): o hook `responder` lê o mesmo mundo que o painel e acha a pergunta que o painel mostra.
+ * Cenas 4a a 4k do spike (.claude-tmp/gm36/itens) pelos scripts reais (hook e `painel.mjs estado` em processo filho), repositório descartável em TMPDIR.
+ *
+ * Casos: responder-de-outra-branch · responder-idpadrao-da-origem · responder-specs-do-checkout · responder-diario-alheio-ruim · responder-2-achadas-recusa ·
+ * responder-respondida-nao-procura-fora · responder-fora-conta-as-respondidas · responder-fora-pula-encerrada · responder-vaga-nao-busca-fora ·
+ * responder-fora-so-duvida · responder-fora-so-o-botao · responder-fora-opcao-fora · responder-painel-mesma-leitura · responder-com-pr-na-next.
+ * Mutações: gates/test/mutacoes/gm36-t7.json (T7a a T7j do plano e as das cláusulas que a T7 escreveu).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import * as diario from '../dist/diario.js';
+import * as V from '../dist/vaga.js';
+
+const G = join(dirname(fileURLToPath(import.meta.url)), '..');
+const HOOK = join(G, 'scripts', 'responder.mjs');
+const PAINEL = join(G, 'scripts', 'painel.mjs');
+const COMANDO = 'gabarito-mestre:responder';
+const T0 = Date.now() - 6 * 3600e3;
+
+const git = (d, ...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+/** O ambiente sem nada do harness: o hook e o painel leem só o repositório. */
+const limpo = (extra = {}) => { const e = { ...process.env }; for (const k of Object.keys(e)) if (/^(GABARITO_|CLAUDE|NODE_TEST)/.test(k)) delete e[k]; return { ...e, ...extra }; };
+
+/** Repositório descartável: origin com `harness.config.json` (a fonte do `idPadrao`), 1 spec da entrega GM-50 e a branch `feat/<id>-x`. */
+function montar({ id = 'GM-50', cfgOrigin = { fluxo: { idPadrao: '^[A-Z]+-\\d+$' }, entrega: { politica: 'sob_demanda', base: 'main' } }, branch } = {}) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'rl-')));
+  const repo = join(base, 'repo');
+  mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 't@t.test'); git(repo, 'config', 'user.name', 't'); git(repo, 'config', 'commit.gpgsign', 'false');
+  mkdirSync(join(repo, 'docs/superpowers/specs'), { recursive: true });
+  writeFileSync(join(repo, `docs/superpowers/specs/2026-01-01-${id}.md`), `# Spec ${id}\n\nPBI: ${id}\n\n## A\n`);
+  writeFileSync(join(repo, 'harness.config.json'), JSON.stringify(cfgOrigin));
+  git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'i');
+  const bare = join(base, 'o.git');
+  mkdirSync(bare);
+  git(bare, 'init', '-q', '--bare', '-b', 'main');
+  git(repo, 'remote', 'add', 'origin', bare); git(repo, 'push', '-q', 'origin', 'main'); git(repo, 'remote', 'set-head', 'origin', 'main');
+  git(repo, 'checkout', '-qb', branch ?? `feat/${id}-x`);
+  const m = {
+    base, repo, n: 0,
+    pasta: (entrega) => join(repo, '.harness', 'entregas', entrega),
+    /** `semear(entrega, [[tipo, dados], …], sessao)`: grava pelo núcleo, com `ts` crescente em todo o repositório. */
+    semear(entrega, lista, sessao = 'loop', agente = 'orquestrador') {
+      for (const [tipo, dados] of lista) {
+        m.n++;
+        const r = diario.append(m.pasta(entrega), sessao, { ts: new Date(T0 + m.n * 60e3).toISOString(), autor: 't@t.test', sessao, agente, tipo, dados });
+        assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+      }
+    },
+    eventos: (entrega) => diario.ler(m.pasta(entrega)),
+    respostas: (entrega) => m.eventos(entrega).filter((e) => e.tipo === 'dono.resposta'),
+    worktree(nome, ramo) { const d = join(base, nome); git(repo, 'worktree', 'add', '-q', '-b', ramo, d, 'main'); return d; },
+    /** bytes de todos os diários, para provar "nada gravado". */
+    bytes() {
+      const out = {};
+      const ande = (d, rel) => {
+        for (const n of readdirSync(d).sort()) {
+          const p = join(d, n);
+          if (statSync(p).isDirectory()) ande(p, `${rel}${n}/`); else out[`${rel}${n}`] = readFileSync(p, 'utf8');
+        }
+      };
+      ande(join(repo, '.harness', 'entregas'), '');
+      return out;
+    },
+  };
+  return m;
+}
+const duvida = (texto, opcoes = ['sim', 'nao']) => ['nota', { tipo: 'duvida', texto, opcoes }];
+const respondida = (id = 'loop:1', opcao = 1, rotulo = 'sim') => ['dono.resposta', { pergunta: id, opcao, rotulo }];
+/** Só cria a pasta da entrega com 1 evento que nunca é pergunta. */
+const existe = () => ['nota', { tipo: 'desvio', texto: 'só para a pasta existir' }];
+
+function hook(cwd, args, { sessao = 'S-dono', env = limpo() } = {}) {
+  const r = spawnSync(process.execPath, [HOOK], {
+    cwd, env, encoding: 'utf8', timeout: 60000,
+    input: JSON.stringify({ session_id: sessao, cwd, hook_event_name: 'UserPromptExpansion', command_name: COMANDO, command_args: args, command_source: 'plugin' }),
+  });
+  let j = null;
+  try { j = r.stdout.trim() === '' ? null : JSON.parse(r.stdout); } catch { /* fica null */ }
+  return { rc: r.status, j, texto: String(j?.reason ?? j?.systemMessage ?? ''), out: r.stdout, err: r.stderr };
+}
+const ok = (r) => { assert.equal(r.rc, 0, r.err); assert.notEqual(r.j?.decision, 'block', r.out); return r.j.systemMessage; };
+/** Recusa pelo hook com 0 bytes novos em qualquer diário. */
+function recusa(m, cwd, args, causa, opcoes) {
+  const antes = m.bytes();
+  const r = hook(cwd, args, opcoes);
+  assert.equal(r.rc, 0, r.err);
+  assert.equal(r.j?.decision, 'block', r.out);
+  assert.match(r.texto, causa);
+  assert.deepEqual(m.bytes(), antes, 'recusa não grava nada');
+  return r.texto;
+}
+
+/** `painel.mjs estado` real, no `cwd` dado: a pergunta que o dono vê. */
+function painel(cwd, args = []) {
+  const r = spawnSync(process.execPath, [PAINEL, 'estado', ...args], { cwd, encoding: 'utf8', env: limpo(), timeout: 60000, input: '' });
+  const j = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(j.ok, true, r.stdout + r.stderr);
+  return j.estado.pergunta === null || j.estado.pergunta === undefined ? null : j.estado.pergunta;
+}
+
+// ── as cenas do spike ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('responder-de-outra-branch (4a, 4b, 4c): cwd na worktree da task, em branch sem ID e em branch de outra entrega ⇒ a dúvida da GM-50 é gravada na GM-50, e a mensagem diz a entrega e o texto', () => {
+  for (const [onde, ramo] of [['worktree da task', 'wt/GM-50/T1'], ['branch sem ID', 'chore/outra'], ['branch de outra entrega', 'feat/GM-51-y']]) {
+    const m = montar();
+    m.semear('GM-50', [duvida('A T1 espera o evento X?', ['sim', 'nao'])]);
+    m.semear('GM-51', [existe()]);
+    const cwd = m.worktree('wt', ramo);
+    const antes51 = JSON.stringify(m.eventos('GM-51'));
+    const msg = ok(hook(cwd, 'loop:1 2'));
+    assert.match(msg, /na GM-50/, `${onde}: ${msg}`);
+    assert.match(msg, /A T1 espera o evento X\?/, `${onde}: ${msg}`);
+    assert.match(msg, /nao/, onde);
+    assert.deepEqual(m.respostas('GM-50').map((e) => e.dados), [{ pergunta: 'loop:1', opcao: 2, rotulo: 'nao' }], onde);
+    assert.equal(JSON.stringify(m.eventos('GM-51')), antes51, `${onde}: a outra entrega não recebe nada`);
+    assert.deepEqual(m.respostas('_sem-id'), [], onde);
+  }
+});
+
+test('responder-idpadrao-da-origem (4f): fluxo.idPadrao local diferente do de origin/HEAD ⇒ responde na entrega da branch, sem procurar fora', () => {
+  const m = montar({ id: 'XY-50', cfgOrigin: { fluxo: { idPadrao: 'XY-\\d+' } } });
+  writeFileSync(join(m.repo, 'harness.config.json'), JSON.stringify({ fluxo: { idPadrao: 'PBI-\\d+' } })); // só no disco, não no origin
+  m.semear('XY-50', [duvida('Qual caminho?', ['a', 'b'])]);
+  m.semear('XY-51', [duvida('Outra com o mesmo id?', ['c', 'd'])]); // o mesmo id em outra entrega: se a branch não achar a entrega dela, é `ambigua`
+  const p = painel(m.repo);
+  assert.equal(p?.id, 'loop:1', 'o painel mostra a pergunta da entrega da branch');
+  const msg = ok(hook(m.repo, 'loop:1 2'));
+  assert.equal(msg, 'Resposta registrada: b.');
+  assert.deepEqual(m.respostas('XY-50').map((e) => e.dados.rotulo), ['b']);
+  assert.deepEqual(m.respostas('XY-51'), []);
+});
+
+test('responder-specs-do-checkout (4j): a 2ª spec da entrega só na worktree ⇒ a pergunta (c) é achada dali', () => {
+  const m = montar();
+  git(m.repo, 'checkout', '-q', 'main');
+  const wt = join(m.base, 'wtE');
+  git(m.repo, 'worktree', 'add', '-q', wt, 'feat/GM-50-x');
+  writeFileSync(join(wt, 'docs/superpowers/specs/2026-01-02-GM-50-b.md'), '# Spec dois\n\nPBI: GM-50\n\n## A\n'); // só na worktree
+  const h = 'd'.repeat(64);
+  for (const c of ['2026-01-01-GM-50.md', '2026-01-02-GM-50-b.md']) m.semear('GM-50', [['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: `docs/superpowers/specs/${c}`, sha256: h, secoes: 1 } }]], 's1');
+  const p = painel(wt);
+  assert.equal(p?.gatilho, 'c', JSON.stringify(p));
+  const msg = ok(hook(wt, `${p.id} 2`));
+  assert.equal(msg, 'Resposta registrada: Spec dois.');
+  assert.deepEqual(m.respostas('GM-50').map((e) => e.dados), [{ pergunta: p.id, opcao: 2, rotulo: 'Spec dois' }]);
+});
+
+test('responder-diario-alheio-ruim (4k): outra entrega com diário corrompido ⇒ a pergunta da branch é respondida; achada fora com um diário ilegível ⇒ diario_ilegivel, nada gravado', () => {
+  const ruim = (m) => { mkdirSync(m.pasta('GM-49'), { recursive: true }); writeFileSync(join(m.pasta('GM-49'), 'events.loop.jsonl'), 'lixo\n'); };
+  // a da branch: o diário alheio ruim não derruba
+  const a = montar();
+  a.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
+  ruim(a);
+  assert.equal(painel(a.repo)?.id, 'loop:1', 'o painel segue mostrando a pergunta');
+  assert.equal(ok(hook(a.repo, 'loop:1 1')), 'Resposta registrada: sim.');
+  assert.deepEqual(a.respostas('GM-50').map((e) => e.dados.rotulo), ['sim']);
+  // achada fora: não se prova que há só 1 com um diário que não lê
+  const b = montar({ branch: 'chore/avulsa' });
+  b.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
+  ruim(b);
+  const t = recusa(b, b.repo, 'loop:1 1', /diario_ilegivel/);
+  assert.match(t, /GM-49/, 'diz qual diário não leu');
+  // nenhuma achada e um diário que não lê: não se prova que não está lá
+  const c = montar({ branch: 'chore/avulsa' });
+  ruim(c);
+  const t2 = recusa(c, c.repo, 'loop:9 1', /diario_ilegivel/);
+  assert.match(t2, /GM-49/);
+  // o diário da PRÓPRIA entrega (e o `_sem-id`) ilegível segue recusando
+  const d = montar();
+  d.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
+  writeFileSync(join(d.pasta('GM-50'), 'events.zz.jsonl'), 'lixo\n');
+  recusa(d, d.repo, 'loop:1 1', /diario_ilegivel.*GM-50/);
+  const e = montar();
+  e.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
+  e.semear('_sem-id', [existe()]);
+  writeFileSync(join(e.pasta('_sem-id'), 'events.zz.jsonl'), 'lixo\n');
+  recusa(e, e.repo, 'loop:1 1', /diario_ilegivel.*_sem-id/);
+  // arquivo solto na pasta das entregas não é diário
+  const f = montar({ branch: 'chore/avulsa' });
+  f.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
+  writeFileSync(join(f.repo, '.harness', 'entregas', 'LEIA-ME.txt'), 'não é uma entrega\n');
+  assert.match(ok(hook(f.repo, 'loop:1 1')), /na GM-50/);
+});
+
+test('responder-2-achadas-recusa: o mesmo id aberto em 2 (ou 3) entregas fora da branch ⇒ ambigua com os nomes, nada gravado', () => {
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [duvida('Da GM-50?', ['sim', 'nao'])]);
+  m.semear('GM-51', [duvida('Da GM-51?', ['sim', 'nao'])]);
+  const t = recusa(m, m.repo, 'loop:1 1', /ambigua/);
+  assert.match(t, /GM-50/);
+  assert.match(t, /GM-51/);
+  assert.match(t, /clone e na branch em que o painel mostrou a pergunta/);
+  // com 3, os 3 nomes
+  m.semear('GM-52', [duvida('Da GM-52?', ['sim', 'nao'])]);
+  const t3 = recusa(m, m.repo, 'loop:1 1', /ambigua/);
+  for (const n of ['GM-50', 'GM-51', 'GM-52']) assert.match(t3, new RegExp(n));
+});
+
+test('responder-respondida-nao-procura-fora: id já respondido na entrega da branch e aberto em outra ⇒ respondida, nada gravado em nenhuma', () => {
+  const m = montar();
+  m.semear('GM-50', [duvida('Da branch?', ['sim', 'nao']), respondida('loop:1', 1, 'sim')]);
+  m.semear('GM-51', [duvida('De outra?', ['sim', 'nao'])]);
+  recusa(m, m.repo, 'loop:1 2', /respondida/);
+  assert.deepEqual(m.respostas('GM-51'), []);
+  // também no `_sem-id`: respondida lá, aberta numa entrega ⇒ respondida
+  const s = montar({ branch: 'chore/avulsa' });
+  s.semear('_sem-id', [duvida('Solta?', ['sim', 'nao']), respondida('loop:1', 1, 'sim')]);
+  s.semear('GM-51', [duvida('De outra?', ['sim', 'nao'])]);
+  recusa(s, s.repo, 'loop:1 2', /respondida/);
+  // aberta na entrega da branch e em outra ⇒ grava na da branch, sem mensagem de entrega
+  const l = montar();
+  l.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
+  l.semear('GM-51', [duvida('De outra?', ['sim', 'nao'])]);
+  assert.equal(ok(hook(l.repo, 'loop:1 2')), 'Resposta registrada: nao.');
+  assert.deepEqual(l.respostas('GM-50').map((e) => e.dados.rotulo), ['nao']);
+  assert.deepEqual(l.respostas('GM-51'), []);
+  // fechada na entrega da branch pela Sombra (o dono não a respondeu) e aberta em outra ⇒ nada se grava fora
+  const x = montar();
+  x.semear('GM-50', [['duvida.aberta', { texto: 'Da branch?', categoria: 'tecnica', opcoes: ['sim', 'nao'], task: 'T1' }], ['fila.consultada', { item: 'loop:1', pergunta_hash: 'a'.repeat(64) }],
+    ['decisao.sombra', { pergunta_hash: 'a'.repeat(64), task: 'T1', resposta: 'sim, pela spec', arquivo: 'a.md', pergunta_enviesada: false, fontes: ['spec:1'] }]]);
+  x.semear('GM-51', [duvida('De outra?', ['sim', 'nao'])]);
+  recusa(x, x.repo, 'loop:1 1', /inexistente/);
+  assert.deepEqual(x.respostas('GM-51'), []);
+});
+
+test('responder-fora-conta-as-respondidas: cwd sem ID, id já respondido na GM-50 (pelo dono ou pela Sombra) e aberto na GM-51 ⇒ respondida, nada gravado na GM-51', () => {
+  const H = 'a'.repeat(64);
+  const aberta = ['duvida.aberta', { texto: 'Da GM-50?', categoria: 'tecnica', opcoes: ['sim', 'nao'], task: 'T1' }];
+  const sombra = [aberta, ['fila.consultada', { item: 'loop:1', pergunta_hash: H }],
+    ['decisao.sombra', { pergunta_hash: H, task: 'T1', resposta: 'sim, pela spec', arquivo: 'a.md', pergunta_enviesada: false, fontes: ['spec:1'] }]];
+  for (const [quem, eventos] of [['dono', [duvida('Da GM-50?', ['sim', 'nao']), respondida()]], ['Sombra', sombra]]) {
+    const m = montar({ branch: 'chore/avulsa' });
+    m.semear('GM-50', eventos);
+    m.semear('GM-51', [duvida('Da GM-51?', ['sim', 'nao'])]);
+    const t = recusa(m, m.repo, 'loop:1 1', /respondida/);
+    assert.match(t, /GM-50/, quem);
+    assert.deepEqual(m.respostas('GM-51'), [], quem);
+  }
+  // fechada em 1 e aberta em 2: respondida (a fechada pesa mais que o número de abertas)
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [duvida('Da GM-50?', ['sim', 'nao']), respondida()]);
+  m.semear('GM-51', [duvida('Da GM-51?', ['sim', 'nao'])]);
+  m.semear('GM-52', [duvida('Da GM-52?', ['sim', 'nao'])]);
+  recusa(m, m.repo, 'loop:1 1', /respondida/);
+  // controle: a dúvida adiada ("agora não") não é resposta, mas também não se grava fora nela
+  const a = montar({ branch: 'chore/avulsa' });
+  a.semear('GM-50', [duvida('Da GM-50?', ['sim', 'nao']), ['dono.resposta', { pergunta: 'loop:1', rotulo: 'agora não' }]]);
+  recusa(a, a.repo, 'loop:1 1', /respondida|inexistente/);
+});
+
+test('responder-fora-pula-encerrada: dúvida aberta só em entrega encerrada ⇒ inexistente; a mesma aberta em 1 encerrada e em 1 em curso ⇒ grava na em curso', () => {
+  const encerrada = (id) => ['entrega.encerrada', { entrega: id, pr: 9, via: 'dono', mergeado_em: new Date(T0 + 3600e3).toISOString() }];
+  const so = montar({ branch: 'chore/avulsa' });
+  so.semear('GM-40', [duvida('Velha?', ['sim', 'nao']), encerrada('GM-40')]);
+  recusa(so, so.repo, 'loop:1 1', /inexistente/);
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-40', [duvida('Velha?', ['sim', 'nao']), encerrada('GM-40')]);
+  m.semear('GM-50', [duvida('Em curso?', ['sim', 'nao'])]);
+  const msg = ok(hook(m.repo, 'loop:1 2'));
+  assert.match(msg, /na GM-50/);
+  assert.match(msg, /Em curso\?/);
+  assert.deepEqual(m.respostas('GM-50').map((e) => e.dados.rotulo), ['nao']);
+  assert.deepEqual(m.respostas('GM-40'), []);
+  // a entrega reaberta depois de encerrada volta a valer
+  const r = montar({ branch: 'chore/avulsa' });
+  r.semear('GM-40', [duvida('Reaberta?', ['sim', 'nao']), encerrada('GM-40'), ['entrega.reaberta', { entrega: 'GM-40', em: new Date(T0 + 2 * 3600e3).toISOString() }]]);
+  assert.match(ok(hook(r.repo, 'loop:1 1')), /na GM-40/);
+  // encerrada e respondida ainda é pulada: o que ficou fechado lá não conta
+  const e = montar({ branch: 'chore/avulsa' });
+  e.semear('GM-40', [duvida('Velha?', ['sim', 'nao']), respondida(), encerrada('GM-40')]);
+  e.semear('GM-50', [duvida('Em curso?', ['sim', 'nao'])]);
+  assert.match(ok(hook(e.repo, 'loop:1 1')), /na GM-50/);
+});
+
+/** Servidor e cópia de `claude` (como a T3 da GM-27): a posse da vaga é de um processo com nome de claude; o hook roda como filho dele. */
+const SERVIDOR = `
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+const ttl = setTimeout(() => process.exit(0), 100000);
+const rl = createInterface({ input: process.stdin });
+rl.on('close', () => process.exit(0));
+rl.on('line', (l) => {
+  const req = JSON.parse(l);
+  const p = spawn(req.cmd, req.args, { env: req.env, cwd: req.cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  let out = ''; let err = '';
+  p.stdout.on('data', (d) => { out += d; });
+  p.stderr.on('data', (d) => { err += d; });
+  p.on('close', (rc) => process.stdout.write(JSON.stringify({ rid: req.rid, rc, out, err: err.slice(0, 3000) }) + '\\n'));
+  p.stdin.end(req.input ?? '');
+});
+void ttl;
+`;
+
+test('responder-vaga-nao-busca-fora: com GABARITO_VAGA_TOKEN e posse, a dúvida de outra entrega ⇒ inexistente, e a da branch segue respondida', async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'rl-vaga-')));
+  const estado = join(base, 'estado');
+  const bin = join(base, 'bin');
+  const home = join(base, 'home');
+  for (const d of [estado, bin, home]) mkdirSync(d, { recursive: true });
+  const servidor = join(base, 'servidor.mjs');
+  writeFileSync(servidor, SERVIDOR);
+  const link = join(bin, 'claude-dona');
+  if (!existsSync(link)) symlinkSync(process.execPath, link);
+  const p = spawn(link, [servidor], { stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH } });
+  const saiu = new Promise((fim) => p.on('exit', fim));
+  const pendentes = new Map();
+  let n = 0;
+  createInterface({ input: p.stdout }).on('line', (l) => { const r = JSON.parse(l); pendentes.get(r.rid)?.(r); pendentes.delete(r.rid); });
+  const exec = ({ cwd, env, input }) => new Promise((fim, falha) => {
+    const rid = ++n;
+    const t = setTimeout(() => falha(new Error('sessão sem resposta')), 60000);
+    pendentes.set(rid, (x) => { clearTimeout(t); fim(x); });
+    p.stdin.write(`${JSON.stringify({ rid, cmd: process.execPath, args: [HOOK], env, input, cwd })}\n`);
+  });
+  const env = (token) => ({ PATH: process.env.PATH, HOME: home, TMPDIR: base, GABARITO_ESTADO_DIR: estado, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GABARITO_VAGA: 'vaga-a', GABARITO_VAGA_TOKEN: token });
+  const dono = async (cwd, args, token) => {
+    const r = await exec({ cwd, env: env(token), input: JSON.stringify({ session_id: 'S-dono', cwd, hook_event_name: 'UserPromptExpansion', command_name: COMANDO, command_args: args, command_source: 'plugin' }) });
+    assert.equal(r.rc, 0, r.err);
+    return JSON.parse(r.out.trim());
+  };
+  try {
+    const token = randomBytes(24).toString('hex');
+    const reserva = V.mudarReserva('vaga-a', { GABARITO_ESTADO_DIR: estado }, () => ({
+      token, nome: 'GM-99 validação', entrega: 'GM-99', em: Date.now(), prazo: Date.now() + 600000, tentativas: 1, ids: [],
+      regente: { sessao: 'regente-1', pid: process.pid, inicio: V.inicioDoProcesso(process.pid), entrega: 'GM-99', repo: base, conta: base },
+    }));
+    assert.equal(reserva.ok && reserva.mudou, true);
+    const posse = V.tomarOuRenovarPosse({ env: env(token), sessao: 'dona1111-aaaa', origem: 'startup', pid: p.pid });
+    assert.equal(posse.posse, 'minha', JSON.stringify(posse));
+
+    // fora da branch com posse: a dúvida da GM-50 existe, mas a sessão de vaga não procura fora
+    const a = montar({ branch: 'chore/avulsa' });
+    a.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
+    const antes = a.bytes();
+    const j = await dono(a.repo, 'loop:1 1', token);
+    assert.equal(j.decision, 'block', JSON.stringify(j));
+    assert.match(j.reason, /inexistente/);
+    assert.doesNotMatch(j.reason, /sessão de vaga sem posse/, 'a dona não é recusada por posse');
+    assert.deepEqual(a.bytes(), antes, 'nada gravado');
+    // a mesma cena sem token (ausente, vazio ou só de espaços não é sessão de vaga): busca fora e grava (o controle da regra)
+    for (const [nome, extra] of [['ausente', {}], ['vazio', { GABARITO_VAGA_TOKEN: '' }], ['espaços', { GABARITO_VAGA_TOKEN: '   ' }]]) {
+      const c = montar({ branch: 'chore/avulsa' });
+      c.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
+      assert.match(ok(hook(c.repo, 'loop:1 1', { env: limpo(extra) })), /na GM-50/, `token ${nome}`);
+    }
+    // a da branch segue respondida com token e posse
+    const b = montar();
+    b.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
+    const k = await dono(b.repo, 'loop:1 2', token);
+    assert.equal(k.systemMessage, 'Resposta registrada: nao.', JSON.stringify(k));
+    assert.deepEqual(b.respostas('GM-50').map((e) => e.dados.rotulo), ['nao']);
+  } finally {
+    try { process.kill(p.pid, 'SIGKILL'); } catch { /* já saiu */ }
+    await saiu;
+  }
+});
+
+test('responder-fora-so-duvida: pergunta (b) de outra sessão e pendência de outra entrega ⇒ inexistente; lote e agora não olham outras entregas', () => {
+  // (b): a pergunta "de que entrega é esta conversa?" da sessão `sa`, achada pelo painel no `_sem-id`
+  const b = montar({ branch: 'chore/avulsa' });
+  b.semear('_sem-id', [['sessao.inicio', { origem: 'startup' }], ['fato.medido', { chave: 'branch', fonte: 'git', valor: { nome: 'chore/avulsa' } }]], 'sa');
+  const pb = painel(b.repo);
+  assert.equal(pb?.gatilho, 'b', JSON.stringify(pb));
+  // o mesmo fato num diário de entrega (que o dono não vê): nunca é achado fora
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [['sessao.inicio', { origem: 'startup' }], ['fato.medido', { chave: 'branch', fonte: 'git', valor: { nome: 'feat/GM-50-x' } }]], 'sa');
+  recusa(m, m.repo, 'sa:2 1', /inexistente/, { sessao: 'sb' });
+  recusa(m, m.repo, 'sa:2 1', /inexistente/, { sessao: 'sa' });
+  // pendência: nota `pendencia` do planejador (autoria fora do orquestrador) numa entrega
+  const pe = montar({ branch: 'chore/avulsa' });
+  pe.semear('GM-50', [['nota', { tipo: 'pendencia', texto: 'Rodar o deploy de teste' }]], 'loop', 'implementador');
+  recusa(pe, pe.repo, 'loop:1 1', /inexistente/);
+  // lote e agora: só a branch e `_sem-id`
+  const l = montar({ branch: 'chore/avulsa' });
+  l.semear('GM-50', [duvida('Recomendada?', ['sim (recomendado)', 'nao'])]);
+  recusa(l, l.repo, 'lote', /nenhuma pergunta aberta/);
+  recusa(l, l.repo, 'loop:1 agora', /inexistente/);
+  // controle: na branch dela, o lote enxerga a mesma dúvida
+  const c = montar();
+  c.semear('GM-50', [duvida('Recomendada?', ['sim (recomendado)', 'nao'])]);
+  const antes = c.bytes();
+  const r = hook(c.repo, 'lote');
+  assert.match(r.texto, /1 pergunta com recomendação/);
+  assert.deepEqual(c.bytes(), antes);
+});
+
+test('responder-fora-so-o-botao: a resposta digitada e a opção fora da lista não gravam em outra entrega', () => {
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
+  recusa(m, m.repo, 'loop:1 qualquer coisa que digitei', /inexistente/);
+  const t = recusa(m, m.repo, 'loop:1 7', /opcao_fora/);
+  assert.match(t, /opção 7/);
+  // controle: o botão certo grava
+  assert.match(ok(hook(m.repo, 'loop:1 1')), /na GM-50/);
+});
+
+test('responder-painel-mesma-leitura (P9): em 4a, 4b, 4c, 4f, 4j e 4k, o id que painel.mjs estado mostra é aceito pelo hook real', () => {
+  const duvidaDe = (id) => ['duvida.aberta', { texto: `a T1 de ${id} espera o evento X?`, categoria: 'custo', opcoes: ['sim', 'nao'] }];
+  // 4a e 4b: o prompt no cwd de uma worktree da task e de uma branch sem ID; o painel na raiz da sessão
+  for (const [caso, ramo] of [['4a', 'wt/GM-50/T1'], ['4b', 'chore/outra']]) {
+    const m = montar();
+    m.semear('GM-50', [duvidaDe('GM-50')]);
+    const p = painel(m.repo);
+    assert.ok(p, caso);
+    ok(hook(m.worktree('wt', ramo), `${p.id} 1`));
+    assert.equal(m.respostas('GM-50').length, 1, caso);
+  }
+  // 4c: o painel numa worktree de outra entrega, com `--entrega GM-50`; o prompt nessa worktree
+  const c = montar();
+  c.semear('GM-50', [duvidaDe('GM-50')]);
+  const w51 = c.worktree('wt51', 'feat/GM-51-y');
+  const pc = painel(w51, ['--entrega', 'GM-50']);
+  assert.ok(pc, '4c');
+  ok(hook(w51, `${pc.id} 1`));
+  assert.equal(c.respostas('GM-50').length, 1, '4c');
+  // 4f: idPadrao local diferente do de origin/HEAD
+  const f = montar({ id: 'XY-50', cfgOrigin: { fluxo: { idPadrao: 'XY-\\d+' } } });
+  f.semear('XY-50', [duvidaDe('XY-50')]);
+  writeFileSync(join(f.repo, 'harness.config.json'), JSON.stringify({ fluxo: { idPadrao: 'PBI-\\d+' } }));
+  const pf = painel(f.repo);
+  assert.ok(pf, '4f');
+  ok(hook(f.repo, `${pf.id} 1`));
+  assert.equal(f.respostas('XY-50').length, 1, '4f');
+  // 4j: 2 specs da entrega, a 2ª só na worktree
+  const j = montar();
+  git(j.repo, 'checkout', '-q', 'main');
+  const wj = join(j.base, 'wtE');
+  git(j.repo, 'worktree', 'add', '-q', wj, 'feat/GM-50-x');
+  writeFileSync(join(wj, 'docs/superpowers/specs/2026-01-02-GM-50-b.md'), '# Spec dois\n\nPBI: GM-50\n');
+  for (const cam of ['2026-01-01-GM-50.md', '2026-01-02-GM-50-b.md']) j.semear('GM-50', [['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: `docs/superpowers/specs/${cam}`, sha256: 'd'.repeat(64), secoes: 1 } }]], 's1');
+  const pj = painel(wj);
+  assert.equal(pj?.gatilho, 'c', '4j');
+  ok(hook(wj, `${pj.id} 1`));
+  assert.equal(j.respostas('GM-50').length, 1, '4j');
+  // 4k: diário de OUTRA entrega corrompido
+  const k = montar();
+  k.semear('GM-50', [duvidaDe('GM-50')]);
+  mkdirSync(k.pasta('GM-49'), { recursive: true });
+  writeFileSync(join(k.pasta('GM-49'), 'events.loop.jsonl'), 'lixo\n');
+  const pk = painel(k.repo);
+  assert.ok(pk, '4k');
+  ok(hook(k.repo, `${pk.id} 1`));
+  assert.equal(k.respostas('GM-50').length, 1, '4k');
+});
+
+test('responder-com-pr-na-next (P9, cruza a T8): 2 specs da entrega e a PR da branch mesclada em next com base main ⇒ o painel mostra a pergunta (c), e o hook real a aceita', () => {
+  const m = montar();
+  writeFileSync(join(m.repo, 'docs/superpowers/specs/2026-01-02-GM-50-b.md'), '# Spec dois\n\nPBI: GM-50\n\n## A\n');
+  git(m.repo, 'add', '.'); git(m.repo, 'commit', '-qm', 'spec dois');
+  const h = 'd'.repeat(64);
+  for (const c of ['2026-01-01-GM-50.md', '2026-01-02-GM-50-b.md']) m.semear('GM-50', [['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: `docs/superpowers/specs/${c}`, sha256: h, secoes: 1 } }]], 's1');
+  m.semear('GM-50', [['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 7, estado: 'mergeado', branch: 'feat/GM-50-x', base: 'next', via: 'head', mergeado_em: new Date(T0 + 3600e3).toISOString() } }]], 's2');
+  const p = painel(m.repo);
+  assert.equal(p?.gatilho, 'c', `o painel mostra a (c): ${JSON.stringify(p)}`);
+  const msg = ok(hook(m.repo, `${p.id} 2`));
+  assert.equal(msg, 'Resposta registrada: Spec dois.');
+  assert.deepEqual(m.respostas('GM-50').map((e) => e.dados), [{ pergunta: p.id, opcao: 2, rotulo: 'Spec dois' }]);
+});
