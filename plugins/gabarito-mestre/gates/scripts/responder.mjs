@@ -206,7 +206,9 @@ function lerDiarios(raiz, ctxHook) {
 
 /**
  * A leitura do painel, para o responder (GM-36 T7, REQ-DNO-4): o padrão de id de `origin/HEAD` (`idPadraoDe`, nunca a config local), a base da entrega (`lerBaseDaEntrega`, passada
- * à trilha em `baseEntrega` como o painel faz) e as specs do CHECKOUT DA SESSÃO (`ctxHook.checkout`, de `checkoutDe`), nunca as da raiz principal.
+ * à trilha em `baseEntrega` como o painel faz) e as specs do CHECKOUT DA SESSÃO (`ctxHook.checkout`, de `carregarDoLoop`), nunca as da raiz principal. Cada campo que a trilha e as perguntas leem
+ * (`branch`, `idPadrao`, `specs`, `baseEntrega`, `plano`, `ledger`, `gh`, `sessao` e o contexto `{sessao, ultimas, auxiliar}`) vem da mesma fonte do painel; tirar qualquer um derruba um teste que compara os dois.
+ * Limite declarado: spec que não lê recusa com `specs_ilegiveis` mesmo para a dúvida da branch (que não depende de spec), enquanto o painel a mostra; nada é gravado e a causa sai no texto.
  * `lidos` = os diários da entrega da branch e `_sem-id` (como `lerDiarios`); `fora(id)` = a busca da dúvida `id` nas OUTRAS entregas (só chamada por `avaliar`, sob as travas dela).
  */
 function lerMundo(raiz, ctxHook) {
@@ -220,7 +222,10 @@ function lerMundo(raiz, ctxHook) {
   try { specs = ctxHook.lerSpecs(ctxHook.checkout, idPadrao); } catch (e) { throw new Falha('specs_ilegiveis', `não consegui ler as specs (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); } // as do painel, e falha de leitura nunca vira "sem spec"
   const fatosDe = (idDir) => ({
     branch, idPadrao, specs, baseEntrega, plano: idDir === null ? null : lerPlano(ctxHook, raiz, idDir), ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),
-    gh: ctxHook.ghDe(raiz, idDir ?? '_sem-id', []), ultimas, // o `gh` do painel (`ghDe`, de `.harness/painel-medir.json`), com a mesma chave; a fonte que falhou só avisa lá, aqui não muda a leitura sessao: ctxHook.sessao ?? null,
+    // o `gh` do painel (`ghDe`, de `.harness/painel-medir.json`), com a mesma chave; a fonte que falhou só avisa lá, aqui não muda a leitura
+    gh: ctxHook.ghDe(raiz, idDir ?? '_sem-id', []),
+    // sem `ultimas` em `fatos`: só `trilha.ultimaConhecida` o lê, e `perguntas.ts` (:68-70) só usa essa quando `ctx.ultimas` não é lista; o `ctx` abaixo sempre a passa
+    sessao: ctxHook.sessao ?? null, // a resposta da sessão à pergunta (b) liga a entrega (`ligadaPorResposta`, trilha.ts)
   });
   const lidos = [];
   for (const d of diarios(raiz, branch, idPadrao)) {
@@ -428,7 +433,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       throw new Falha('resposta_sem_efeito', 'a releitura não mostra a resposta gravada; confira o diário');
     }
     // GM-36 T7: a resposta que foi para outra entrega que não a da branch diz qual é e qual era a pergunta
-    if (de_novo.fora === true) return { systemMessage: `Resposta registrada na ${de_novo.entrega}: ${de_novo.rotulo} (pergunta: ${JSON.stringify(String(de_novo.texto).slice(0, 160))}).` };
+    if (de_novo.fora === true) return { systemMessage: `Resposta registrada na ${de_novo.entrega}: ${de_novo.rotulo} (pergunta: ${JSON.stringify(String(de_novo.texto))}).` }; // o texto já é limitado pela forma do diário (nota e `duvida.aberta` ≤ 160; o item da fila, o motivo ≤ 500): sem corte próprio
     return { systemMessage: `Resposta registrada: ${de_novo.rotulo}.` };
   } catch (e) {
     if (e instanceof Falha) return bloquear(`${e.erro}: ${e.message}`);
