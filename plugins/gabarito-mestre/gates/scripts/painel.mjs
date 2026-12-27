@@ -956,7 +956,7 @@ function handbacksDe(eventos, saida) {
 }
 
 /** `gh` da entrega pelo `.harness/painel-medir.json` (T11; `estado` só lê): ausente ⇒ `nunca`; corrompido ⇒ `nunca` + fonte que falhou; `falhou` ⇒ o GitHub. */
-function ghDe(raiz, chave, fontes) {
+export function ghDe(raiz, chave, fontes) {
   let texto;
   try {
     texto = readFileSync(join(raiz, '.harness', 'painel-medir.json'), 'utf8');
