@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCRIPT_VERSOES } from '../../mod/gabarito.mjs';
@@ -16,13 +16,14 @@ const ESTE_PROCESSO = { ppid: process.pid, inicio: INICIO_DESTE_PROCESSO };
 const ent = (scope, cache, v, projectPath) => ({ scope, installPath: join(cache, v), version: v, ...(projectPath === undefined ? {} : { projectPath }) });
 
 /** Monta cache (2.8.0 e 2.8.1), registro e roda o script; `raiz` = a 2.8.0 que a sessão carregou. */
-function rodar(entradas, { ilegivel = false, semPlugin = false, cwdPorLink = false, env = {}, ps = null } = {}) {
+function rodar(entradas, { ilegivel = false, semPlugin = false, cwdPorLink = false, env = {}, ps = null, limiteMs = 60000, semCarregada = false } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'gm32-t46-')));
   const cache = join(base, 'cache'), proj = join(base, 'proj'), outro = join(base, 'outro'), cfg = join(base, 'cfg');
   mkdirSync(proj); mkdirSync(outro);
   mkdirSync(join(cfg, 'plugins'), { recursive: true });
   const link = join(base, 'link-proj'); symlinkSync(proj, link); // mesmo diretorio, string diferente
   for (const v of ['2.8.0', '2.8.1']) { mkdirSync(join(cache, v, '.claude-plugin'), { recursive: true }); writeFileSync(join(cache, v, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: v })); }
+  if (semCarregada) rmSync(join(cache, '2.8.0', '.claude-plugin', 'plugin.json'));
   const arq = join(cfg, 'plugins', 'installed_plugins.json');
   if (ilegivel) writeFileSync(arq, '{ nao e json');
   else if (!semPlugin) writeFileSync(arq, JSON.stringify({ version: 2, plugins: { 'gabarito-mestre@gm': entradas(cache, proj, outro, link) } }));
@@ -38,12 +39,15 @@ function rodar(entradas, { ilegivel = false, semPlugin = false, cwdPorLink = fal
     writeFileSync(join(bin, 'ps'), `#!/bin/sh\necho "$LC_ALL $TZ $*" >> '${chamadas}'\nexec ${real} "$@"\n`);
     chmodSync(join(bin, 'ps'), 0o755);
   }
-  const r = spawnSync('node', ['-e', SCRIPT_VERSOES], { input: JSON.stringify({ raiz: join(cache, '2.8.0'), cwd: cwdPorLink ? link : proj }), env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: cfg, ...env }, encoding: 'utf8' });
+  const t0 = Date.now();
+  const r = spawnSync('node', ['-e', SCRIPT_VERSOES], { input: JSON.stringify({ raiz: join(cache, '2.8.0'), cwd: cwdPorLink ? link : proj }), env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: cfg, ...env }, encoding: 'utf8', timeout: limiteMs });
+  const gastoMs = Date.now() - t0;
   assert.equal(r.status, 0, r.stderr);
   const saida = JSON.parse(r.stdout);
   let lidas = [];
   try { lidas = readFileSync(chamadas, 'utf8').trim().split('\n'); } catch { /* nenhuma chamada */ }
   Object.defineProperty(saida, 'chamadasDoPs', { value: lidas, enumerable: false }); // fora da comparação por forma
+  Object.defineProperty(saida, 'gastoMs', { value: gastoMs, enumerable: false });
   return saida;
 }
 
@@ -119,7 +123,7 @@ test('reload-por-processo (lido só quando as versões diferem): iguais, instala
 });
 
 test('reload-marca-falha (processo ilegível): `ps` que falha, que não devolve nada ou devolve outra forma ⇒ processo nulo, as versões seguem na saída', () => {
-  for (const [nome, ps] of [['sai com erro', 'exit 1'], ['saída vazia', 'exit 0'], ['texto que não é data', 'echo ontem'], ['data em outro idioma', 'echo "sáb dez 26 10:00:00 2026"'], ['lixo e data', 'echo "x"; echo "Sat Dec 26 10:00:00 2026"'], ['trava', 'exec sleep 30']]) {
+  for (const [nome, ps] of [['sai com erro', 'exit 1'], ['saída vazia', 'exit 0'], ['texto que não é data', 'echo ontem'], ['data em outro idioma', 'echo "sáb dez 26 10:00:00 2026"'], ['lixo e data', 'echo "x"; echo "Sat Dec 26 10:00:00 2026"']]) {
     const r = rodar((c) => [ent('user', c, '2.8.1')], { ps });
     assert.equal(r.carregada, '2.8.0', nome);
     assert.equal(r.instalada, '2.8.1', nome);
@@ -130,4 +134,31 @@ test('reload-marca-falha (processo ilegível): `ps` que falha, que não devolve 
 test('reload-por-processo (a data do ps é normalizada): espaços a mais viram um só', () => {
   const r = rodar((c) => [ent('user', c, '2.8.1')], { ps: 'echo "Mon Dec  7 09:05:03 2026"' });
   assert.deepEqual(r.processo, { ppid: process.pid, inicio: 'Mon Dec 7 09:05:03 2026' });
+});
+
+test('reload-marca-falha (ps travado): o script responde dentro do corte de 3000 ms do mod, com as versões e o processo nulo; o prazo de 1500 ms do ps é do script', () => {
+  // `ps` que trava 30 s: o teste corta o script em 3000 ms (o `timeoutMs` de `lerVersoes`); sem o prazo do `ps` ele morre no corte (status nulo) e o mod fica sem resposta, sem aviso
+  const r = rodar((c) => [ent('user', c, '2.8.1')], { ps: 'exec sleep 30', limiteMs: 3000 });
+  assert.equal(r.carregada, '2.8.0');
+  assert.equal(r.instalada, '2.8.1');
+  assert.equal(r.processo, null);
+  assert.ok(r.gastoMs >= 1400, `o prazo do ps é de 1500 ms, e o script esperou só ${r.gastoMs} ms`);
+  assert.ok(r.gastoMs < 2800, `o script levou ${r.gastoMs} ms para responder`);
+});
+
+test('reload-por-processo (carregada ilegível): sem o plugin.json da raiz carregada o script não lê o processo nem roda o ps, e a carregada vai nula', () => {
+  const r = rodar((c) => [ent('user', c, '2.8.1')], { semCarregada: true });
+  assert.equal(r.carregada, null);
+  assert.equal(r.instalada, '2.8.1');
+  assert.equal(r.processo, null);
+  assert.deepEqual(r.chamadasDoPs, []);
+});
+
+test('reload-por-processo (a data do ps, campo a campo): dia de 1 e 2 dígitos valem; dia de 3, nome com mais letras, hora ou ano fora do tamanho não', () => {
+  const inicio = (ps) => rodar((c) => [ent('user', c, '2.8.1')], { ps: `echo "${ps}"` }).processo;
+  assert.deepEqual(inicio('Sat Dec 6 10:00:00 2026'), { ppid: process.pid, inicio: 'Sat Dec 6 10:00:00 2026' });
+  assert.deepEqual(inicio('Sat Dec 26 10:00:00 2026'), { ppid: process.pid, inicio: 'Sat Dec 26 10:00:00 2026' });
+  for (const ruim of ['Sat Dec 126 10:00:00 2026', 'Satu Dec 26 10:00:00 2026', 'Sa Dec 26 10:00:00 2026', 'Sat Decc 26 10:00:00 2026', 'Sat De 26 10:00:00 2026', 'Sat Dec 26 1:00:00 2026', 'Sat Dec 26 10:00:00 202', 'Sat Dec 26 10:00:00 20266', 'sat Dec 26 10:00:00 2026', 'Sat Dec 26 10:00:00 2026 UTC']) {
+    assert.equal(inicio(ruim), null, ruim);
+  }
 });

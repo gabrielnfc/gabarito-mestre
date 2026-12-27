@@ -7761,8 +7761,7 @@ test('reload-pede-sessao-nova: carregada igual depois do reload ⇒ 1 aviso de s
   expect(reloadsPorSessaoNova(m)).toHaveLength(0) // o aviso do reload é o de "recarregado"; o da sessão nova vem no turno seguinte
   await turnos36(m, 1)
   expect(reloadsPorSessaoNova(m)).toHaveLength(1)
-  expect(reloadsPorSessaoNova(m)[0]).toContain('2.8.0')
-  expect(reloadsPorSessaoNova(m)[0]).toContain('2.8.1')
+  expect(reloadsPorSessaoNova(m)[0]).toBe('gabarito: o plugin foi atualizado (2.8.0 → 2.8.1), mas esta sessão segue na 2.8.0. Abra uma sessão nova.') // sem explicar por que: a #165 mediu o módulo recriado pelo reload
   expect(m.store.get(chave36('2.8.1'))).toEqual({ em: expect.any(Number), sessaoNova: true })
   await turnos36(m, 8)
   expect(reloadsPorSessaoNova(m)).toHaveLength(1)
@@ -7802,6 +7801,51 @@ test('reload-pede-sessao-nova (sem marca ainda não é sessão nova): task em vo
   expect(m.est.reloads).toBe(0)
   expect(reloadsPorSessaoNova(m)).toHaveLength(0)
   expect(marcasDe(m)).toHaveLength(0)
+})
+
+test('reload-1-aviso (ps que falha depois do reload que não pegou): processo ilegível no turno seguinte ⇒ só o aviso de sessão nova, nunca o de digitar /reload-plugins, e 1 reload', async ($, on) => {
+  const m = await livre46($, on)
+  await turnos36(m, 1)
+  m.est.processo = null
+  await turnos36(m, 6)
+  expect(m.est.reloads).toBe(1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+  expect(pedeReload36(m)).toHaveLength(0)
+})
+
+test('reload-1-aviso (início do processo que oscila, limite declarado): o início do mesmo processo muda 1 s entre turnos ⇒ 1 reload por chave (2) e 1 aviso de sessão nova em 10 turnos', async ($, on) => {
+  const m = await livre46($, on)
+  for (let i = 0; i < 10; i++) { m.est.processo = { ppid: 4242, inicio: `Sat Dec 26 10:00:0${i % 2} 2026` }; await turnos36(m, 1) }
+  expect(m.est.reloads).toBe(2)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+  expect(pedeReload36(m)).toHaveLength(0)
+})
+
+test('reload-1-aviso (releitura da marca que falha 1 vez): a marca que ficou sem releitura sai do store; no turno seguinte, com o store de volta, sai o reload e só depois o aviso de sessão nova', async ($, on) => {
+  const o: Opc = { percent: 10, versoes: V_NOVA, storeGravaOutro: true }
+  const m = mundo($, on, o); await m.inicio()
+  await turnos36(m, 1)
+  expect(m.est.reloads).toBe(0)
+  expect(pedeReload36(m)).toHaveLength(1)
+  expect(marcasDe(m)).toHaveLength(0) // nem a marca estranha nem a que não se releu ficam
+  o.storeGravaOutro = false
+  await turnos36(m, 1)
+  expect(m.est.reloads).toBe(1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(0)
+  await turnos36(m, 3)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+  expect(pedeReload36(m)).toHaveLength(1)
+})
+
+test('reload-1-aviso (task em voo com processo ilegível): o aviso que manda digitar o /reload-plugins espera a task acabar, como o reload', async ($, on) => {
+  const m = await livre46($, on, { eventos: EM_VOO46, processo: null })
+  await turnos36(m, 4)
+  expect(m.est.reloads).toBe(0)
+  expect(pedeReload36(m)).toHaveLength(0)
+  m.add('orquestrador', 'task.concluida', { task: 'a', sha: 'x' })
+  await turnos36(m, 3)
+  expect(m.est.reloads).toBe(0)
+  expect(pedeReload36(m)).toHaveLength(1)
 })
 
 test('reload-pede-sessao-nova (outra versão): a marca da 2.8.1 já avisada não cala a 2.8.2: novo reload e novo aviso de sessão nova', async ($, on) => {

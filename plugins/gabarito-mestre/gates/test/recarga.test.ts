@@ -64,6 +64,56 @@ test('reload-ordem-semver (forma): o que está fora do SemVer 2.0 dá null, nunc
   }
 });
 
+test('reload-ordem-semver (a forma por campo): zero, noves, números enormes em cada campo, identificadores com hífen e dígitos, metadado de build com zeros', () => {
+  assert.equal(compararVersoes('0.0.0', '0.0.0'), 0);
+  assert.equal(compararVersoes('0.8.10', '0.8.9'), 1);
+  assert.equal(compararVersoes('0.0.1', '0.0.0'), 1);
+  assert.equal(compararVersoes('9.9.9', '9.9.8'), 1);
+  assert.equal(compararVersoes('9.9.8', '9.9.9'), -1);
+  assert.equal(compararVersoes('99999999999999999999.0.0', '99999999999999999998.0.0'), 1);
+  assert.equal(compararVersoes('1.99999999999999999999.0', '1.99999999999999999998.0'), 1, 'o minor enorme');
+  assert.equal(compararVersoes('1.0.99999999999999999999', '1.0.99999999999999999998'), 1, 'o patch enorme');
+  assert.equal(compararVersoes('1.0.0-99999999999999999999', '1.0.0-99999999999999999998'), 1, 'identificador numérico enorme');
+  // cada campo, a diferença é para menos e para mais, e o valor devolvido é exatamente -1, 0 ou 1
+  assert.equal(compararVersoes('1.0.0', '2.0.0'), -1);
+  assert.equal(compararVersoes('2.0.0', '1.0.0'), 1);
+  assert.equal(compararVersoes('1.1.0', '1.2.0'), -1);
+  assert.equal(compararVersoes('1.2.0', '1.1.0'), 1);
+  assert.equal(compararVersoes('1.1.1', '1.1.2'), -1);
+  assert.equal(compararVersoes('1.1.2', '1.1.1'), 1);
+  for (const [a, b] of [['2.0.0', '1.0.0'], ['1.2.0', '1.1.0'], ['1.1.2', '1.1.1']]) assert.ok(Object.is(compararVersoes(b, a), -1) && Object.is(compararVersoes(a, b), 1));
+  for (const bom of ['1.0.0-0', '1.0.0-9', '1.0.0-a0', '1.0.0-0a', '1.0.0-a-b.c--d', '1.0.0-0.0', '1.0.0-x.9', '1.0.0+001', '1.0.0+a-0.9', '1.0.0-rc.1+build.5', '1.0.0-x.a0', '1.0.0-x.0a', '1.0.0+a.0', '1.0.0+0.0', '1.0.0-Z9z', '1.0.0--', '10.20.30']) assert.notEqual(compararVersoes(bom, '0.0.1'), null, bom);
+  for (const ruim of ['1.0.0-', '1.0.0-.a', '1.0.0-a.', '1.0.0-a..b', '1.0.0+', '1.0.0+a.', '1.0.0+a..b', '1.0.0-a_b', '1.0.0+a_b', '1.0.0-é', '01.0.0', '1.01.0', '1.0.01', '1.0.0-00', '1.0.0-01.a', '1.0.0-a.01', '1.0.0-a.b.00', '-1.0.0', '1.0.-1', '1.0.0.0', 'a.b.c', '1.0.0\n', '\n1.0.0']) assert.equal(compararVersoes(ruim, '0.0.1'), null, JSON.stringify(ruim));
+  assert.equal(compararVersoes('1.0.0-1', '1.0.0-1'), 0);
+  assert.equal(compararVersoes('1.0.0-a', '1.0.0-a'), 0);
+  assert.equal(compararVersoes('1.0.0-a.1', '1.0.0-a.2'), -1);
+  assert.equal(compararVersoes('1.0.0-a.2', '1.0.0-a.1'), 1);
+  assert.equal(compararVersoes('1.0.0-a.b', '1.0.0-a.c'), -1);
+  assert.equal(compararVersoes('1.0.0-a', '1.0.0-a.0'), -1, 'o conjunto menor, com o prefixo igual, é o menor');
+  assert.equal(compararVersoes('1.0.0-a.0', '1.0.0-a'), 1);
+  assert.equal(compararVersoes('1.0.0-2', '1.0.0-1'), 1);
+  assert.equal(compararVersoes('1.0.0-b', '1.0.0-a'), 1);
+});
+
+test('reload-ordem-semver (só texto): o que não é texto não vira versão por coerção (lista, objeto com toString, número)', () => {
+  assert.equal(versaoMaior(['2.8.3'], '2.8.2'), false);
+  assert.equal(versaoMaior('2.8.3', ['2.8.2']), false);
+  assert.equal(versaoMaior({ toString: () => '2.8.3' }, '2.8.2'), false);
+  assert.equal(versaoMaior(new String('2.8.3'), '2.8.2'), false);
+  assert.equal(compararVersoes(['1.0.0'], '1.0.0'), null);
+  assert.equal(chaveDaMarca(P, ['2.8.3']), null);
+});
+
+test('reload-por-processo (o início do processo, campo a campo): dia de 1 e 2 dígitos, ano de 4, dia da semana e mês de 3 letras', () => {
+  const ok = (inicio: string) => lerProcesso({ ppid: 1, inicio });
+  assert.deepEqual(ok('Sat Dec 6 10:00:00 2026'), { ppid: 1, inicio: 'Sat Dec 6 10:00:00 2026' }, 'dia de 1 dígito, pid 1');
+  assert.notEqual(ok('Sat Dec 26 10:00:00 2026'), null);
+  for (const ruim of ['Sat Dec 126 10:00:00 2026', 'Sat Dec  10:00:00 2026', 'Sat Dec 26 10:00:00 202', 'Sat Dec 26 10:00:00 20266', 'Satu Dec 26 10:00:00 2026', 'Sa Dec 26 10:00:00 2026', 'Sat De 26 10:00:00 2026', 'Sat Decc 26 10:00:00 2026',
+    'sat Dec 26 10:00:00 2026', 'Sat dec 26 10:00:00 2026', 'Sat Dec 26 1:00:00 2026', 'Sat Dec 26 10:0:00 2026', 'Sat Dec 26 10:00:0 2026', 'Sat Dec 26 100:00:00 2026', ' Sat Dec 26 10:00:00 2026', 'Sat Dec 26 10:00:00 2026 ', 'Sat Dec 26 10:00:00  2026', 'Sat  Dec 26 10:00:00 2026']) {
+    assert.equal(ok(ruim), null, ruim);
+  }
+});
+
 test('reload-por-processo (chave): recarga:<ppid>@<início>:<versão instalada>; o início e a versão fazem parte da chave', () => {
   assert.equal(chaveDaMarca(P, '2.8.3'), CHAVE);
   assert.notEqual(chaveDaMarca({ ...P, ppid: 4243 }, '2.8.3'), CHAVE, 'outro pid é outro processo');
@@ -138,6 +188,21 @@ test('reload-limpa-as-velhas: só chaves recarga: com a marca de mais de 30 dias
   assert.deepEqual(marcasVelhas([], agora), []);
 });
 
+test('reload-limpa-as-velhas (o prazo é de 30 dias de verdade): 30 dias em ms por extenso, 1 ms de diferença, e `em` que não é número não conta', () => {
+  assert.equal(VALIDADE_MARCA_MS, 2_592_000_000);
+  const agora = 1_800_000_000_000;
+  const k = (n: string) => `recarga:${n}@Sat Dec 26 10:00:00 2026:2.8.0`;
+  assert.deepEqual(marcasVelhas([[k('1'), { em: agora - 2_592_000_000 - 1 }], [k('2'), { em: agora - 2_592_000_000 }], [k('3'), { em: agora - 2_592_000_000 + 1 }]], agora), [k('1')]);
+  // `em` texto, lista ou objeto: a conta por coerção não pode apagar a marca
+  for (const em of ['1', ['1'], { valueOf: () => 1 }, true, null, undefined, NaN, Infinity, -Infinity]) {
+    const r = marcasVelhas([[k('x'), { em }]], agora);
+    assert.deepEqual(r, [], String(em));
+  }
+  assert.deepEqual(marcasVelhas([[k('y'), { em: -1e18 }]], agora), [k('y')], 'número finito muito velho sai');
+  for (const valor of [[], 'x', 7, null, undefined, true]) assert.deepEqual(marcasVelhas([[k('z'), valor]], agora), [], String(valor));
+  assert.deepEqual(marcasVelhas([[7 as unknown as string, { em: 0 }]], agora), [], 'chave que não é texto');
+});
+
 // ---- reload-1-vez-com-modulo-novo: o mod real, instâncias novas do módulo, o mesmo store ----
 
 import { pathToFileURL } from 'node:url';
@@ -148,23 +213,64 @@ const MOD_URL = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..'
 let instancias = 0;
 
 /** Um `$` mínimo: sem repositório (sem loop), o store é o mapa recebido, o node da ponte responde o que `ponte()` manda. */
-function mundo(store: Map<string, unknown>, ponte: () => unknown) {
-  const e = { reloads: 0, toasts: [] as string[], lidas: 0 };
+type Falhas = {
+  setLanca?: boolean; setNaoGuarda?: boolean; setGuardaOutro?: boolean; getLanca?: boolean; deleteLanca?: boolean; keys?: 'lanca' | 'lixo' | 'ausente';
+  reload?: 'lanca' | 'sem-texto' | 'zero' | 'ok'; reloadTexto?: string; agora?: unknown; getLancaNaChave?: string;
+  runLanca?: boolean; lento?: boolean;
+  setGuardaOutroValido?: 'em' | 'sessaoNova'; // o store devolve uma marca de forma válida, mas diferente da gravada
+  loop?: boolean; pousando?: boolean; pendente?: boolean; // com entrega (plano.json), pouso em andamento no store ou pouso-pendente.json na raiz
+};
+const DIR_LOOP = '/repo/.harness/entregas/PBI-7';
+function mundo(store: Map<string, unknown>, ponte: () => unknown, f: Falhas = {}) {
+  const e = { reloads: 0, toasts: [] as string[], lidas: 0, log: [] as string[], deletes: [] as string[], gets: 0, efeitos: [] as string[], versoesInit: [] as { stdin: unknown; timeoutMs?: number }[] };
+  const lento = async () => { if (f.lento) await new Promise<void>((r) => setImmediate(r)); }; // cada operação do store e cada aviso custa um turno do laço de eventos: o que a chamada não espera fica para depois dela
   const $: any = {
     plugin: { root: '/plugin' },
     session: { root: async () => '/repo', id: async () => 'sess-1', repo: async () => null }, // sem repositório: sem loop, nada em voo
-    process: { run: async () => { e.lidas++; return { exitCode: 0, stdout: JSON.stringify(ponte()) + '\n' }; } },
-    command: { run: async () => { e.reloads++; return { text: 'Reloaded: 1 plugin · 2 skills' }; } },
-    clock: { now: async () => 1_800_000_000_000 },
-    ui: { toast: async (t: string) => { e.toasts.push(t); }, log: () => {} },
-    fs: { exists: async () => false },
+    process: {
+      run: async (argv: string[], init: { stdin?: string } = {}) => {
+        e.lidas++;
+        if (!String(argv[2]).startsWith('/*gabarito:versao*/')) { // a ponte do diário: `dir`, `ler` e `plano`
+          const op = JSON.parse(init.stdin ?? '{}').op;
+          const r = op === 'dir' ? (f.loop ? { ok: true, identificada: true, dir: DIR_LOOP, raiz: '/repo' } : { ok: true, identificada: false, raiz: '/repo' })
+            : op === 'ler' ? { ok: true, eventos: [] } : op === 'plano' ? { ok: true, plano: { tasks: [{ id: 'a' }] } } : { ok: false };
+          return { exitCode: 0, stdout: JSON.stringify(r) + '\n' };
+        }
+        e.versoesInit.push({ stdin: JSON.parse(init.stdin ?? 'null'), timeoutMs: (init as { timeoutMs?: number }).timeoutMs });
+        if (f.runLanca) throw new Error('node não iniciou');
+        const p = ponte() as { __bruto?: string; __exit?: number } | string | null;
+        if (p !== null && typeof p === 'object' && typeof p.__bruto === 'string') return { exitCode: p.__exit ?? 0, stdout: p.__bruto }; // saída crua e código de saída à escolha
+        return p === 'falha' ? { exitCode: 1, stdout: '' } : { exitCode: 0, stdout: JSON.stringify(p) + '\n' };
+      },
+    },
+    command: {
+      run: async () => {
+        e.reloads++; e.log.push('reload');
+        if (f.reload === 'lanca') throw new Error('sem reload');
+        return { text: f.reloadTexto ?? (f.reload === 'sem-texto' ? 'ok' : f.reload === 'zero' ? 'Reloaded: 0 plugins' : 'Reloaded: 1 plugin · 2 skills') };
+      },
+    },
+    clock: { now: async () => { if ('agora' in f) { if (f.agora === 'lanca') throw new Error('sem relógio'); return f.agora; } return 1_800_000_000_000; } },
+    ui: { toast: async (t: string) => { await lento(); e.toasts.push(t); e.log.push('toast'); e.efeitos.push('toast'); }, log: () => {} },
+    fs: { exists: async (p: string) => (p.endsWith('/plano.json') ? f.loop === true : p.endsWith('/pouso-pendente.json') ? f.pendente === true : false) },
     store: {
-      get: async (k: string) => store.get(k),
-      set: async (k: string, v: unknown) => { store.set(k, v); },
-      delete: async (k: string) => { store.delete(k); },
-      keys: async () => [...store.keys()],
+      get: async (k: string) => { e.gets++; if (f.getLanca || (f.getLancaNaChave !== undefined && k === f.getLancaNaChave)) throw new Error('store fora do ar'); return store.get(k); },
+      set: async (k: string, v: unknown) => {
+        e.log.push(`set:${k}`);
+        if (f.setLanca) throw new Error('store fora do ar');
+        await lento(); await lento(); // gravar custa mais que avisar: quem não espera a gravação vê o aviso sair antes
+        const marca = v as { em: number; sessaoNova: boolean };
+        if (f.setGuardaOutro) store.set(k, { estado: 'ocioso' });
+        else if (f.setGuardaOutroValido === 'em') store.set(k, { ...marca, em: marca.em + 1 });
+        else if (f.setGuardaOutroValido === 'sessaoNova') store.set(k, { ...marca, sessaoNova: !marca.sessaoNova });
+        else if (!f.setNaoGuarda) store.set(k, v);
+        e.efeitos.push('set');
+      },
+      delete: async (k: string) => { await lento(); e.deletes.push(k); e.log.push(`delete:${k}`); if (f.deleteLanca) throw new Error('sem delete'); store.delete(k); },
+      keys: async () => { if (f.keys === 'lanca') throw new Error('sem keys'); if (f.keys === 'lixo') return 'não é lista' as unknown; return [...store.keys()]; },
     },
   };
+  if (f.keys === 'ausente') delete $.store.keys;
   return { $, e };
 }
 
@@ -228,4 +334,285 @@ test('build-cobre-recarga: `recarga` está no MODULOS e `build.mjs --check` cai 
     rmSync(dist);
     assert.equal(check().status, 1, 'dist ausente');
   } finally { rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// ---- reload-fluxo: o `recarregarPlugin` do mod real, ramo a ramo (a suíte do mod roda a mesma regra por dentro do motor; aqui cada ramo custa milissegundos) ----
+const VER = { carregada: '2.8.2', instalada: '2.8.3', processo: P };
+const AVISO_PEDIDO = 'gabarito: pedi o reload do plugin: instalada 2.8.3, carregada 2.8.2.';
+const AVISO_SESSAO_NOVA = 'gabarito: o plugin foi atualizado (2.8.2 → 2.8.3), mas esta sessão segue na 2.8.2. Abra uma sessão nova.';
+const AVISO_DIGITE = 'gabarito: o plugin foi atualizado (2.8.2 → 2.8.3) e a sessão não o recarregou sozinha. Digite /reload-plugins.';
+const AVISO_SEM_CONFIRMAR = 'gabarito: pedi o reload do plugin (2.8.2 → 2.8.3), mas não consegui confirmar o recarregamento. Se o painel seguir atrás, digite /reload-plugins.';
+
+/** Um módulo novo, `n` turnos (cada um chama `recarregarPlugin`); `ponte` recebe o número do turno. */
+async function turnosDoMod(n: number, f: Falhas = {}, ponte: (i: number) => unknown = () => VER, store = new Map<string, unknown>()) {
+  const mod = await import(`${MOD_URL}?instancia=${++instancias}`);
+  let i = 0;
+  const m = mundo(store, () => ponte(i), f);
+  for (; i < n; i++) await mod.recarregarPlugin(m.$);
+  return { ...m, store, mod };
+}
+
+test('reload-fluxo (o caminho certo): 1 reload, o aviso diz só o que foi feito, a marca é gravada e relida antes do reload, e o turno seguinte pede a sessão nova 1 vez', async () => {
+  const r = await turnosDoMod(1);
+  assert.equal(r.e.reloads, 1);
+  assert.deepEqual(r.e.toasts, [AVISO_PEDIDO]);
+  assert.deepEqual(r.e.log, [`set:${CHAVE}`, 'reload', 'toast'], 'a marca antes do reload, o aviso depois');
+  assert.deepEqual(r.store.get(CHAVE), { em: 1_800_000_000_000, sessaoNova: false });
+  const depois = await turnosDoMod(10, {}, () => VER, r.store);
+  assert.equal(depois.e.reloads, 0);
+  assert.deepEqual(depois.e.toasts, [AVISO_SESSAO_NOVA]);
+  assert.deepEqual(depois.store.get(CHAVE), { em: 1_800_000_000_000, sessaoNova: true }, 'a marca guarda o "já avisei" e o `em` de quando o reload foi pedido');
+});
+
+test('reload-fluxo (nada a fazer): igual, mais velha e fora da forma não leem o store, não recarregam e não avisam; a ponte muda também não', async () => {
+  for (const ponte of [{ ...VER, carregada: '2.8.3' }, { ...VER, instalada: '2.8.1' }, { ...VER, instalada: 'latest' }, { ...VER, carregada: 7 }, { ...VER, instalada: `2.8.3-${'a'.repeat(40)}` }, { ...VER, carregada: '2.8.2 ' }, 'falha', null, { ...VER, instalada: null }]) {
+    const r = await turnosDoMod(3, {}, () => ponte);
+    assert.equal(r.e.reloads, 0, JSON.stringify(ponte));
+    assert.deepEqual(r.e.toasts, [], JSON.stringify(ponte));
+    assert.equal(r.e.gets, 0, 'não lê o store');
+    assert.equal(r.store.size, 0);
+  }
+});
+
+test('reload-fluxo (marca que não grava): store que lança, que não guarda ou que guarda outra coisa ⇒ 0 reload e 1 aviso de digitar o /reload-plugins em 5 turnos; a marca que ficou sem releitura sai', async () => {
+  for (const f of [{ setLanca: true }, { setNaoGuarda: true }, { setGuardaOutro: true }, { getLancaNaChave: CHAVE }] as Falhas[]) {
+    const r = await turnosDoMod(5, f);
+    assert.equal(r.e.reloads, 0, JSON.stringify(f));
+    assert.deepEqual(r.e.toasts, [AVISO_DIGITE], JSON.stringify(f));
+    assert.equal(r.store.has(CHAVE), false, `${JSON.stringify(f)}: nenhuma marca fica`);
+  }
+  const r = await turnosDoMod(2, { setGuardaOutro: true, deleteLanca: true });
+  assert.deepEqual(r.e.toasts, [AVISO_DIGITE], 'o delete que falha também não derruba');
+  assert.equal(r.e.deletes.length >= 1, true);
+});
+
+test('reload-fluxo (processo ilegível): sem processo legível na ponte ⇒ 0 reload, 1 aviso, store intocado', async () => {
+  for (const processo of [null, undefined, { ppid: 0, inicio: P.inicio }, { ppid: 4242, inicio: 'ontem' }, 'x']) {
+    const r = await turnosDoMod(5, {}, () => ({ ...VER, processo }));
+    assert.equal(r.e.reloads, 0);
+    assert.deepEqual(r.e.toasts, [AVISO_DIGITE]);
+    assert.equal(r.store.size, 0);
+  }
+});
+
+test('reload-fluxo (marca ilegível no store): corrompido ≠ ausente ⇒ 0 reload, 1 aviso, o valor segue como estava', async () => {
+  const r = await turnosDoMod(4, {}, () => VER, new Map([[CHAVE, 'lixo']]));
+  assert.equal(r.e.reloads, 0);
+  assert.deepEqual(r.e.toasts, [AVISO_DIGITE]);
+  assert.equal(r.store.get(CHAVE), 'lixo');
+});
+
+test('reload-fluxo (o reload lança): 1 reload, aviso de digitar o /reload-plugins, marca com sessaoNova true e nenhum aviso de sessão nova depois, nem noutro módulo', async () => {
+  const r = await turnosDoMod(6, { reload: 'lanca' });
+  assert.equal(r.e.reloads, 1);
+  assert.deepEqual(r.e.toasts, [AVISO_DIGITE]);
+  assert.deepEqual(r.store.get(CHAVE), { em: 1_800_000_000_000, sessaoNova: true });
+  const outroModulo = await turnosDoMod(4, {}, () => VER, r.store);
+  assert.deepEqual(outroModulo.e.toasts, [], 'outro módulo, a mesma marca: silêncio');
+});
+
+test('reload-fluxo (confirmação): texto sem "Reloaded", "Reloaded: 0" ou a instalada relida diferente ⇒ aviso de não confirmei; texto com N ≥ 1 e a mesma instalada ⇒ aviso do pedido', async () => {
+  for (const f of [{ reload: 'sem-texto' }, { reload: 'zero' }] as Falhas[]) {
+    const r = await turnosDoMod(1, f);
+    assert.deepEqual(r.e.toasts, [AVISO_SEM_CONFIRMAR], JSON.stringify(f));
+  }
+  for (const relida of [{ ...VER, instalada: '2.8.4' }, 'falha', { ...VER, instalada: null }]) {
+    let leituras = 0;
+    const mod = await import(`${MOD_URL}?instancia=${++instancias}`);
+    const m = mundo(new Map(), () => (leituras++ === 0 ? VER : relida));
+    await mod.recarregarPlugin(m.$);
+    assert.deepEqual(m.e.toasts, [AVISO_SEM_CONFIRMAR], JSON.stringify(relida));
+  }
+  const ok = await turnosDoMod(1, { reload: 'ok' });
+  assert.deepEqual(ok.e.toasts, [AVISO_PEDIDO]);
+});
+
+test('reload-fluxo (a marca se perde): ps que falha depois do reload ⇒ 1 reload e 1 aviso de sessão nova em 10 turnos, nunca o de digitar; outro processo no mesmo store recarrega; início que oscila é o limite declarado (1 reload a mais por chave)', async () => {
+  // limite declarado: se o `lstart` do mesmo processo mudar, a chave muda e o reload sai de novo, 1 vez por chave; nunca mais de 1 aviso de sessão nova
+  const oscila = await turnosDoMod(10, {}, (i) => ({ ...VER, processo: { ppid: 4242, inicio: `Sat Dec 26 10:00:0${i % 2} 2026` } }));
+  assert.equal(oscila.e.reloads, 2);
+  assert.deepEqual(oscila.e.toasts, [AVISO_PEDIDO, AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
+  const falha = await turnosDoMod(10, {}, (i) => ({ ...VER, processo: i === 0 ? P : null }));
+  assert.equal(falha.e.reloads, 1);
+  assert.deepEqual(falha.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
+  const outra = await turnosDoMod(1, {}, () => ({ ...VER, processo: { ppid: 77, inicio: P.inicio } }), falha.store);
+  assert.equal(outra.e.reloads, 1);
+});
+
+test('reload-fluxo (o aviso de sessão nova grava a marca): o `em` da marca anterior segue', async () => {
+  const mod = await import(`${MOD_URL}?instancia=${++instancias}`);
+  const store = new Map<string, unknown>();
+  const m = mundo(store, () => VER);
+  await mod.recarregarPlugin(m.$);
+  assert.deepEqual(store.get(CHAVE), { em: 1_800_000_000_000, sessaoNova: false });
+  store.set(CHAVE, { em: 123, sessaoNova: false });
+  await mod.recarregarPlugin(m.$);
+  assert.deepEqual(store.get(CHAVE), { em: 123, sessaoNova: true }, 'o `em` da marca anterior segue');
+});
+
+test('reload-fluxo (o aviso de sessão nova com o store que não grava): 1 aviso mesmo assim, em 10 turnos, com a marca como estava', async () => {
+  const store = new Map<string, unknown>([[CHAVE, { em: 5, sessaoNova: false }]]);
+  const r = await turnosDoMod(10, { setLanca: true }, () => VER, store);
+  assert.deepEqual(r.e.toasts, [AVISO_SESSAO_NOVA]);
+  assert.deepEqual(store.get(CHAVE), { em: 5, sessaoNova: false });
+});
+
+test('reload-fluxo (a hora): relógio que lança, devolve texto solto ou NaN ⇒ a marca leva um `em` finito (Date.now); hora como texto numérico vale', async () => {
+  for (const agora of ['lanca', 'texto', Number.NaN, undefined]) {
+    const r = await turnosDoMod(1, { agora });
+    const marca = r.store.get(CHAVE) as { em: number };
+    assert.equal(r.e.reloads, 1, String(agora));
+    assert.ok(Number.isFinite(marca.em) && Math.abs(marca.em - Date.now()) < 60_000, `${String(agora)}: em=${marca.em}`);
+  }
+  const texto = await turnosDoMod(1, { agora: '1800000000001' });
+  assert.equal((texto.store.get(CHAVE) as { em: number }).em, 1_800_000_000_001);
+});
+
+test('reload-fluxo (a limpeza): ao gravar a marca saem as de mais de 30 dias e só as `recarga:`; a de agora fica; limpeza que falha não derruba o reload', async () => {
+  const agora = 1_800_000_000_000;
+  const dias = (n: number) => agora - n * DIA;
+  const velha = 'recarga:1@Sat Dec 26 10:00:00 2026:2.7.0';
+  const base = () => new Map<string, unknown>([
+    [velha, { em: dias(31), sessaoNova: true }], ['recarga:2@Sat Dec 26 10:00:00 2026:2.7.1', { em: dias(30), sessaoNova: true }],
+    ['recarga:3@Sat Dec 26 10:00:00 2026:2.7.2', { em: dias(1), sessaoNova: false }], ['painel:x', { em: dias(90) }], ['recarga:legado', { estado: 'feito' }],
+  ]);
+  const r = await turnosDoMod(1, {}, () => VER, base());
+  assert.deepEqual(r.e.deletes, [velha]);
+  for (const k of ['recarga:2@Sat Dec 26 10:00:00 2026:2.7.1', 'recarga:3@Sat Dec 26 10:00:00 2026:2.7.2', 'painel:x', 'recarga:legado', CHAVE]) assert.equal(r.store.has(k), true, k);
+  for (const f of [{ keys: 'lanca' }, { keys: 'lixo' }, { keys: 'ausente' }, { deleteLanca: true }] as Falhas[]) {
+    const s = await turnosDoMod(1, f, () => VER, base());
+    assert.equal(s.e.reloads, 1, JSON.stringify(f));
+    assert.equal(s.store.has(velha), true, `${JSON.stringify(f)}: sem limpar`);
+  }
+  const lanca = await turnosDoMod(1, { getLancaNaChave: 'recarga:3@Sat Dec 26 10:00:00 2026:2.7.2' }, () => VER, base());
+  assert.equal(lanca.e.reloads, 1);
+  assert.equal(lanca.store.has(velha), false, 'chave que não se lê não derruba a limpeza das outras');
+  const lidas: string[] = [];
+  const espiao = base();
+  const origGet = espiao.get.bind(espiao);
+  espiao.get = (k: string) => { lidas.push(k); return origGet(k); };
+  await turnosDoMod(1, {}, () => VER, espiao);
+  assert.equal(lidas.includes('painel:x'), false, 'só `recarga:` é lido');
+  // a ordem: a marca, a limpeza, o reload, o aviso
+  const ordem = await turnosDoMod(1, {}, () => VER, base());
+  assert.deepEqual(ordem.e.log, [`set:${CHAVE}`, `delete:${velha}`, 'reload', 'toast']);
+});
+
+test('reload-fluxo (a marca que o store devolve de forma válida mas diferente): outro `em` ou outro sessaoNova ⇒ não é a marca gravada: 0 reload, 1 aviso, nenhuma marca fica', async () => {
+  for (const f of [{ setGuardaOutroValido: 'em' }, { setGuardaOutroValido: 'sessaoNova' }] as Falhas[]) {
+    const r = await turnosDoMod(4, f);
+    assert.equal(r.e.reloads, 0, JSON.stringify(f));
+    assert.deepEqual(r.e.toasts, [AVISO_DIGITE], JSON.stringify(f));
+    assert.equal(r.store.has(CHAVE), false);
+  }
+});
+
+test('reload-fluxo (a ordem das chamadas): sessão nova = marca e depois aviso; reload que lança = marca, reload, marca com sessaoNova e aviso; avisos de digitar saem depois de tentar a marca', async () => {
+  const sessaoNova = await turnosDoMod(1, {}, () => VER, new Map([[CHAVE, { em: 5, sessaoNova: false }]]));
+  assert.deepEqual(sessaoNova.e.log, [`set:${CHAVE}`, 'toast']);
+  const lanca = await turnosDoMod(1, { reload: 'lanca' });
+  assert.deepEqual(lanca.e.log, [`set:${CHAVE}`, 'reload', `set:${CHAVE}`, 'toast']);
+  const semMarca = await turnosDoMod(1, { setNaoGuarda: true });
+  assert.deepEqual(semMarca.e.log, [`set:${CHAVE}`, `delete:${CHAVE}`, 'toast']);
+});
+
+test('reload-fluxo (o aviso sai no mesmo turno): ao fim da chamada o aviso já saiu, em cada ramo que avisa', async () => {
+  const semProcesso = await turnosDoMod(1, {}, () => ({ ...VER, processo: null }));
+  assert.deepEqual(semProcesso.e.toasts, [AVISO_DIGITE]);
+  assert.equal(semProcesso.e.gets, 0, 'sem processo não há chave para ler');
+  assert.equal(semProcesso.e.log.includes('set:null'), false);
+  const semMarca = await turnosDoMod(1, { setNaoGuarda: true });
+  assert.deepEqual(semMarca.e.toasts, [AVISO_DIGITE]);
+  const marcaPresente = await turnosDoMod(1, {}, () => VER, new Map([[CHAVE, { em: 5, sessaoNova: false }]]));
+  assert.deepEqual(marcaPresente.e.toasts, [AVISO_SESSAO_NOVA]);
+  // o reload pedido por este módulo e a marca perdida: o aviso de sessão nova sai na 2ª chamada, sem mexer no store com chave nula
+  const perdida = await turnosDoMod(2, {}, (i) => ({ ...VER, processo: i === 0 ? P : null }));
+  assert.deepEqual(perdida.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
+  assert.equal(perdida.e.log.includes('set:null'), false);
+  const throwed = await turnosDoMod(1, { reload: 'lanca' });
+  assert.deepEqual(throwed.e.toasts, [AVISO_DIGITE]);
+  const naoConfirma = await turnosDoMod(1, { reload: 'zero' });
+  assert.deepEqual(naoConfirma.e.toasts, [AVISO_SEM_CONFIRMAR]);
+});
+
+test('reload-fluxo (a chamada espera o que faz): quando `recarregarPlugin` devolve, a marca, o aviso e o reload já aconteceram, sem nenhum turno a mais', async () => {
+  const chamar = async (f: Falhas, ponte: (i: number) => unknown, store = new Map<string, unknown>(), vezes = 1) => {
+    const mod = await import(`${MOD_URL}?instancia=${++instancias}`);
+    let i = 0;
+    const m = mundo(store, () => ponte(i), { ...f, lento: true });
+    for (; i < vezes; i++) await mod.recarregarPlugin(m.$);
+    return { ...m, store };
+  };
+  const sessaoNova = await chamar({}, () => VER, new Map([[CHAVE, { em: 5, sessaoNova: false }]]));
+  assert.deepEqual(sessaoNova.e.efeitos, ['set', 'toast'], 'a marca primeiro, o aviso depois');
+  assert.deepEqual(sessaoNova.e.toasts, [AVISO_SESSAO_NOVA]);
+  const pedido = await chamar({}, () => VER);
+  assert.deepEqual(pedido.e.toasts, [AVISO_PEDIDO]);
+  assert.deepEqual(pedido.e.efeitos, ['set', 'toast']);
+  const naoConfirma = await chamar({ reload: 'zero' }, () => VER);
+  assert.deepEqual(naoConfirma.e.toasts, [AVISO_SEM_CONFIRMAR]);
+  assert.deepEqual(sessaoNova.store.get(CHAVE), { em: 5, sessaoNova: true }, 'a marca já guarda o "já avisei"');
+  const semMarca = await chamar({ setNaoGuarda: true }, () => VER);
+  assert.deepEqual(semMarca.e.toasts, [AVISO_DIGITE]);
+  const semProcesso = await chamar({}, () => ({ ...VER, processo: null }));
+  assert.deepEqual(semProcesso.e.toasts, [AVISO_DIGITE]);
+  const perdida = await chamar({}, (i) => ({ ...VER, processo: i === 0 ? P : null }), new Map(), 2);
+  assert.deepEqual(perdida.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
+  const lanca = await chamar({ reload: 'lanca' }, () => VER);
+  assert.deepEqual(lanca.e.toasts, [AVISO_DIGITE]);
+  assert.deepEqual(lanca.e.efeitos, ['set', 'set', 'toast'], 'a marca com sessaoNova grava antes do aviso');
+  assert.deepEqual(lanca.store.get(CHAVE), { em: 1_800_000_000_000, sessaoNova: true }, 'a marca já diz que o aviso saiu');
+  const velha = 'recarga:1@Sat Dec 26 10:00:00 2026:2.7.0';
+  const limpa = await chamar({}, () => VER, new Map([[velha, { em: 1, sessaoNova: true }]]));
+  assert.equal(limpa.store.has(velha), false, 'a limpeza terminou antes de a chamada devolver');
+});
+
+test('reload-fluxo (a leitura das versões): o script recebe a raiz do plugin e a da sessão, com corte de 3000 ms; saída que não vale ⇒ nada a fazer, sem lançar', async () => {
+  const r = await turnosDoMod(1);
+  assert.deepEqual(r.e.versoesInit[0], { stdin: { raiz: '/plugin', cwd: '/repo' }, timeoutMs: 3000 });
+  for (const ponte of [{ __bruto: JSON.stringify(VER), __exit: 1 }, { __bruto: 'não é json' }, { __bruto: '' }, { __bruto: 'null' }, { __bruto: '[]' }, { __bruto: JSON.stringify({ ...VER, instalada: undefined }) }]) {
+    const s = await turnosDoMod(2, {}, () => ponte);
+    assert.equal(s.e.reloads, 0, JSON.stringify(ponte));
+    assert.deepEqual(s.e.toasts, [], JSON.stringify(ponte));
+    assert.equal(s.store.size, 0);
+  }
+  const lanca = await turnosDoMod(2, { runLanca: true });
+  assert.equal(lanca.e.reloads, 0);
+  assert.deepEqual(lanca.e.toasts, []);
+  const bom = await turnosDoMod(1, {}, () => ({ __bruto: JSON.stringify(VER) + '\n' }));
+  assert.equal(bom.e.reloads, 1, 'a saída crua válida, com rc 0, vale');
+});
+
+test('reload-fluxo (o texto do reload): "Reloaded: N plugin" com N de 1 a 9, 10 e mais vale; sem número, com 0 ou com zero à esquerda não', async () => {
+  for (const n of ['1', '2', '5', '9', '10', '12', '99']) {
+    const r = await turnosDoMod(1, { reloadTexto: `Reloaded: ${n} plugins · 2 skills` });
+    assert.deepEqual(r.e.toasts, [AVISO_PEDIDO], n);
+  }
+  for (const texto of ['Reloaded: 0 plugins', 'Reloaded: plugins', 'reloaded: 1 plugin', 'Reloaded:  1 plugin', 'Reloaded: 1plugin']) {
+    const r = await turnosDoMod(1, { reloadTexto: texto });
+    assert.deepEqual(r.e.toasts, [AVISO_SEM_CONFIRMAR], texto);
+  }
+});
+
+test('reload-fluxo (entrega em curso): pouso em andamento ou pouso-pendente.json adia o reload e o aviso de digitar; entrega livre recarrega e avisa', async () => {
+  for (const processo of [P, null]) {
+    for (const f of [{ loop: true, pendente: true }] as Falhas[]) {
+      const r = await turnosDoMod(4, f, () => ({ ...VER, processo }));
+      assert.equal(r.e.reloads, 0);
+      assert.deepEqual(r.e.toasts, [], `pouso pendente, processo ${processo === null ? 'ilegível' : 'lido'}`);
+      assert.equal(r.store.size, 0);
+    }
+    const pousando = await turnosDoMod(4, { loop: true }, () => ({ ...VER, processo }), new Map([[`pouso:${DIR_LOOP}`, { estado: 'pousando', desde: 1 }]]));
+    assert.equal(pousando.e.reloads, 0);
+    assert.deepEqual(pousando.e.toasts, [], 'pouso em andamento');
+    assert.equal(pousando.store.size, 1);
+  }
+  const livre = await turnosDoMod(1, { loop: true });
+  assert.equal(livre.e.reloads, 1);
+  assert.deepEqual(livre.e.toasts, [AVISO_PEDIDO]);
+  const livreSemProcesso = await turnosDoMod(3, { loop: true }, () => ({ ...VER, processo: null }));
+  assert.deepEqual(livreSemProcesso.e.toasts, [AVISO_DIGITE]);
+  // a marca de sessão nova não espera a entrega: é só um aviso
+  const marcada = await turnosDoMod(2, { loop: true, pendente: true }, () => VER, new Map([[CHAVE, { em: 5, sessaoNova: false }]]));
+  assert.deepEqual(marcada.e.toasts, [AVISO_SESSAO_NOVA]);
 });
