@@ -433,7 +433,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       throw new Falha('resposta_sem_efeito', 'a releitura não mostra a resposta gravada; confira o diário');
     }
     // GM-36 T7: a resposta que foi para outra entrega que não a da branch diz qual é e qual era a pergunta
-    if (de_novo.fora === true) return { systemMessage: `Resposta registrada na ${de_novo.entrega}: ${de_novo.rotulo} (pergunta: ${JSON.stringify(String(de_novo.texto))}).` }; // o texto já é limitado pela forma do diário (nota e `duvida.aberta` ≤ 160; o item da fila, o motivo ≤ 500): sem corte próprio
+    if (de_novo.fora === true) return { systemMessage: `Resposta registrada na ${de_novo.entrega}: ${de_novo.rotulo} (pergunta: ${JSON.stringify(String(de_novo.texto))}).` }; // sem corte próprio: a forma do diário já limita o texto (nota e `duvida.aberta` ≤ 160); o item da fila da operação junta comando (≤ 200), task e motivo (≤ 500), até cerca de 730, e o dono lê a pergunta inteira
     return { systemMessage: `Resposta registrada: ${de_novo.rotulo}.` };
   } catch (e) {
     if (e instanceof Falha) return bloquear(`${e.erro}: ${e.message}`);

@@ -36,7 +36,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "if (respondida) return {",
     "para": "if (false) return {",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-respondida-nao-procura-fora test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-respondida-na-branch-nao-procura-fora test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -60,7 +60,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "else if (foiPergunta(e.eventos, id)) fechadas.push(e.id);",
     "para": "else if (false) fechadas.push(e.id);",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-as-respondidas test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fechada-vence-a-aberta test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -84,7 +84,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "if (encerramentoDe(e.eventos, e.id).encerrada || !e.eventos.some((x) => idDe(x) === id)) continue;",
     "para": "if (!e.eventos.some((x) => idDe(x) === id)) continue;",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-pula-encerrada test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-encerrada test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -124,7 +124,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "if (f.fechadas.length >= 1) return",
     "para": "if (f.fechadas.length >= 1 && f.achadas.length === 0) return",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-as-respondidas test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fechada-vence-a-aberta test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -148,7 +148,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "if (de_novo.fora === true) return {",
     "para": "if (false) return {",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-de-outra-branch test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -156,7 +156,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "JSON.stringify(String(de_novo.texto))",
     "para": "''",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-de-outra-branch test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -236,7 +236,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "|| x.tipo === 'operacao.falhou'))",
     "para": "))",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-toda-pergunta test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-operacao-resolvida test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -260,7 +260,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "if (daEntrega.length > 0) abertas.push(e.id);\n      else if",
     "para": "if (daEntrega.length > 0) abertas.push(e.id);\n      if",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-pula-encerrada test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -404,7 +404,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "sessao: ctxHook.sessao ?? null, //",
     "para": "sessao: null, //",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-sessao-ligada-igual-ao-painel test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-sessao-ligada-igual-ao-painel-cena-assunto test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -460,7 +460,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "ilegiveis: ilegiveis.map((i) => i.id) };",
     "para": "ilegiveis: [] };",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-diario-alheio-ruim test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-achada-fora-com-diario-ilegivel test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -476,7 +476,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "if (f.achadas.length === 0) return",
     "para": "if (false) return",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-pula-encerrada test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-encerrada test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -484,7 +484,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "entregas.push({ id, dir, eventos: lido.eventos });",
     "para": "entregas.push({ id, dir: base, eventos: lido.eventos });",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-de-outra-branch test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -532,7 +532,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "Resposta registrada na ${de_novo.entrega}:",
     "para": "Resposta registrada na ${de_novo.rotulo}:",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-de-outra-branch test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -540,7 +540,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "texto: a.abertas.find((p) => p.id === id).texto",
     "para": "texto: ''",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-de-outra-branch test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -612,7 +612,15 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "de": "if (!lido.ok) { ilegiveis.push({ id, motivo: lido.motivo }); continue; }",
     "para": "if (!lido.ok) { continue; }",
-    "teste": "node --experimental-strip-types --test --test-name-pattern responder-diario-alheio-ruim test/responder-leitura.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-achada-fora-com-diario-ilegivel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v36_mensagem_corta_a_pergunta_em_160",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "JSON.stringify(String(de_novo.texto))",
+    "para": "JSON.stringify(String(de_novo.texto).slice(0, 160))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-pergunta-longa-da-operacao test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
