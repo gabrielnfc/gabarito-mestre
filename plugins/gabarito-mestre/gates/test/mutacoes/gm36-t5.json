@@ -1,0 +1,106 @@
+[
+  {
+    "nome": "T5a_sem_a_raiz_peso_linear",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "FATOR_ORCAMENTO * mediana * Math.sqrt(arquivos / medianaDeArquivos);",
+    "para": "FATOR_ORCAMENTO * mediana * (arquivos / medianaDeArquivos);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5b_fator_3",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "export const FATOR_ORCAMENTO = 4.5;",
+    "para": "export const FATOR_ORCAMENTO = 3;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5c_sem_peso",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "FATOR_ORCAMENTO * mediana * Math.sqrt(arquivos / medianaDeArquivos);",
+    "para": "FATOR_ORCAMENTO * mediana;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5d_mediana_de_arquivos_de_todo_o_plano_no_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "const arquivosMedT = medianaDe(comTempo.map((x) => arquivosDaTask(plano, x.id)));",
+    "para": "const arquivosMedT = medianaDe(plano.tasks.map((x) => arquivosDaTask(plano, x.id)));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5e_mediana_de_arquivos_de_todo_o_plano_nos_tokens",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "const arquivosMedK = medianaDe(comTokens.map((x) => arquivosDaTask(plano, x.id)));",
+    "para": "const arquivosMedK = medianaDe(plano.tasks.map((x) => arquivosDaTask(plano, x.id)));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5f_task_sem_arquivos_conta_0",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "return Math.max(1, Array.isArray(t?.arquivos) ? t.arquivos.length : 0);",
+    "para": "return Math.max(0, Array.isArray(t?.arquivos) ? t.arquivos.length : 0);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5g_integrada_sem_tempo_entra_na_mediana",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": ".filter((x) => x.v > 0);\n  const comTokens",
+    "para": ".filter((x) => x.v >= 0);\n  const comTokens",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5h_tempo_no_limite_exato_freia",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "if (tempo > limite) {",
+    "para": "if (tempo >= limite) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5i_tokens_no_limite_exato_freiam",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "if (tokens > limite) {",
+    "para": "if (tokens >= limite) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5j_tokens_sem_o_peso_dos_arquivos",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "const limite = limiteDoOrcamento(medK, arquivos, arquivosMedK);",
+    "para": "const limite = limiteDoOrcamento(medK, 1, 1);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5k_o_cli_perde_os_arquivos_da_task",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "const arquivos = arquivosDaTask(plano, task);",
+    "para": "const arquivos = 1;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"t36-orcamento-pelo-tamanho-no-cli\" test/loop-cli-4.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5l_skill_volta_ao_3x",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "acima de 4,5× o esperado pelo tamanho mandam",
+    "para": "acima de 3× a mediana das integradas da entrega mandam",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-orcamento-pelo-tamanho\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5m_skill_perde_o_gate_da_retomada",
+    "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "de": "(veredito, `concluir` sem `--motivo` ou `gate` com sha novo a devolve)",
+    "para": "(veredito ou `concluir` sem `--motivo` devolve a vez)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-retomada-excecao\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

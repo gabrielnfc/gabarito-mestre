@@ -1444,7 +1444,7 @@ import { JANELA_1M, MAX_TOKENS_1M } from '../lib/config.mjs';
 const textoDaRetomada = () => {
   const l = linhaDo(lerSkill(), '   - `retomar` (`task`):');
   assert.ok(l !== undefined, 'a skill não ensina o `retomar`');
-  assert.match(l, /Reabra-a 1 vez por trecho sem progresso \(veredito ou `concluir` sem `--motivo` devolve a vez\), sem agente vivo nela:/);
+  assert.match(l, /Reabra-a 1 vez por trecho sem progresso \(veredito, `concluir` sem `--motivo` ou `gate` com sha novo a devolve\), sem agente vivo nela:/);
   assert.match(l, /Duas mortes sem progresso: o núcleo devolve `parar nao_conseguiu` e você escala;/);
   assert.doesNotMatch(l, /Nunca uma 2ª vez/, 'a 2.8.2 proibia a 2ª retomada; a 2.8.3 a devolve com o progresso');
   assert.match(l, /loop\.mjs" reabrir <task>/);
@@ -1482,7 +1482,36 @@ test('skill-retomar-volta-com-progresso: a skill manda reabrir 1 vez por trecho 
   assert.deepEqual([reentrega.tipo, reentrega.motivo], ['parar', 'nao_conseguiu'], 'a reentrega não devolve a vez');
 });
 
-test('skill-teto-segue-a-saida-da-recusa: no teto, a skill manda seguir a saída da recusa (`liberacao.saida` ou o `aviso`) e só sem ela escalar ao dono; o anexo diz os dois lugares da saída; o `liberar` do dono segue sendo só dele', () => {
+test('skill-retomada-excecao: a linha do `retomar` diz que o `gate` com sha novo também devolve a vez; pelo CLI real a reentrega por `gate` com commit que o revisor não viu devolve, e a por `sombra` (o caso do teste acima) não', () => {
+  textoDaRetomada();
+  const reentrega = (motivo) => {
+    const amb = ambienteCli({ plano: planoCli([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]) });
+    const ok = (a) => { const r = amb.cli(a); assert.equal(r.rc, 0, `${a.join(' ')}: ${r.out}${r.err}`); return r.j; };
+    ok(['abrir', 'T1']); ok(['iniciar', 'T1', 'implementador']);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    ok(['concluir', 'T1']); ok(['iniciar', 'T1', 'revisor']);
+    ok(['reabrir', 'T1']); // a retomada gasta aqui
+    amb.commitNaWt('T1', 'src/t1.txt', 'commit que o revisor não viu\n');
+    ok(['concluir', 'T1', '--motivo', motivo]); ok(['iniciar', 'T1', 'revisor']);
+    return ok(['proxima', '--vivos', '0']).acao;
+  };
+  const gate = reentrega('gate');
+  assert.deepEqual([gate.tipo, gate.task], ['retomar', 'T1'], `o gate com sha novo devolve a vez: ${JSON.stringify(gate)}`);
+  const sombra = reentrega('sombra');
+  assert.deepEqual([sombra.tipo, sombra.motivo], ['parar', 'nao_conseguiu'], 'a sombra não devolve');
+});
+
+test('skill-orcamento-pelo-tamanho: a SKILL.md diz 4,5× o esperado pelo tamanho e não diz mais 3× a mediana, e segue em 80 linhas e 20.945 bytes', () => {
+  const t = lerSkill();
+  const l = t.split('\n').find((x) => x.startsWith('   - `parar{motivo}`:'));
+  assert.ok(l !== undefined, 'a skill não ensina o `parar{motivo}`');
+  assert.match(l, /2 abordagens novas sem convergir ou tempo\/tokens acima de 4,5× o esperado pelo tamanho mandam a task ao dono \(`\/gabarito-mestre:liberar <task>`\)/);
+  assert.doesNotMatch(t, /3× a mediana/, 'a regra de 3× a mediana saiu (D-G22)');
+  assert.ok(t.split('\n').length <= 80, `SKILL.md tem ${t.split('\n').length} linhas`);
+  assert.ok(Buffer.byteLength(t) <= 20_945, `SKILL.md tem ${Buffer.byteLength(t)} bytes (limite 20.945)`);
+});
+
+test('skill-teto-segue-a-saida-da-recusa:no teto, a skill manda seguir a saída da recusa (`liberacao.saida` ou o `aviso`) e só sem ela escalar ao dono; o anexo diz os dois lugares da saída; o `liberar` do dono segue sendo só dele', () => {
   const l = lerSkill().split('\n').find((x) => x.startsWith('   - `parar{motivo}`:'));
   assert.ok(l !== undefined, 'a skill não ensina o `parar{motivo}`');
   assert.match(l, /`sombra_nao_liberou`\) nada grava: siga a saída em `liberacao\.saida` ou no `aviso`, e só sem ela escale ao dono\./);

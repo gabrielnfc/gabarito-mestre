@@ -24,7 +24,7 @@ const ambNovo = (ids, cfg = CFG) => {
   return amb;
 };
 const ts = (s) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
-/** Task no teto (2 rodadas REPROVADAS) com o relógio dado, em segundos: cada passada leva 1 s (dentro do orçamento da T0) ou 30 s (`lento`: acima de 3x a mediana). */
+/** Task no teto (2 rodadas REPROVADAS) com o relógio dado, em segundos: cada passada leva 1 s (dentro do orçamento da T0) ou 30 s (`lento`: acima de 4,5× a mediana). */
 function forjaTeto(amb, task, { desde, lento = false }) {
   const f = lento ? 30 : 1;
   const lista = [
