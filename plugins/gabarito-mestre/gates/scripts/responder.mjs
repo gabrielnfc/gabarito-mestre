@@ -26,9 +26,11 @@
  * A MESMA leitura do painel (GM-36 T7, REQ-DNO-4, #150): o padrão de id é o de `origin/HEAD` (`idPadraoDe`), a base da entrega vai à trilha em `baseEntrega` (`lerBaseDaEntrega`) e as
  * specs são as do checkout da sessão (`checkoutDaSessao` de `loop.mjs`, import tardio depois da posse), nunca as da raiz principal. O diário de OUTRA entrega que não lê não derruba a leitura.
  * Busca fora da branch (só o botão, nunca a sessão de vaga: a posse é da vaga, não da entrega): o id que não está aberto NEM respondido na entrega da branch e em `_sem-id`, e que ali não é
- * nem foi dúvida, é procurado nas outras entregas em curso (encerrada vigente é pulada). Só dúvida ou item da fila (gatilho `d`); (a), (b), (c), pendência e ideia, `lote` e `agora` nunca.
- * Já respondida ou fechada (pelo dono ou pela Sombra) em alguma ⇒ `respondida`; aberta em 2 ou mais ⇒ `ambigua` com os nomes; algum diário que não leu ⇒ `diario_ilegivel` com o nome
- * (não se prova que há só 1); exatamente 1 aberta ⇒ grava nela e a mensagem diz a entrega e a pergunta; nenhuma ⇒ `inexistente`. A resposta não tem desfazer: na dúvida, recusa sem gravar.
+ * nem foi pergunta (`foiPergunta`: dúvida, operação, ou qualquer id com resposta), é procurado nas outras entregas em curso (encerrada vigente é pulada). Só se grava em dúvida ou item da fila (gatilho `d`);
+ * mas toda pergunta com o id conta, aberta ou fechada, de qualquer gatilho: (a), (b), (c), pendência e ideia nunca são gravadas fora, `lote` e `agora` nunca olham fora.
+ * Já respondida, fechada ou adiada (pelo dono, pela Sombra ou por `fila.resolvida`) em alguma ⇒ `respondida`; aberta em 2 ou mais (de qualquer gatilho) ⇒ `ambigua` com os nomes; algum diário que não leu ⇒
+ * `diario_ilegivel` com o nome (não se prova que há só 1; link simbólico e o que não abre contam como não lido); exatamente 1 aberta `d` ⇒ grava nela e a mensagem diz a entrega e a pergunta; nenhuma ⇒ `inexistente`.
+ * A resposta não tem desfazer: na dúvida, recusa sem gravar. A leitura (specs, plano, `ledgerDir`, base) é a do painel, sem cópia: `lerSpecs` e `carregarPlano` de `loop.mjs`, `baseDaTrilha` de `painel.mjs`.
  * Gravação: confere de novo logo antes do `append`, grava `{pergunta, opcao, rotulo}`, relê com `lerEstrito` e só então sai 0
  * (a pergunta tem de ter sumido das abertas e a resposta ser a única).
  *
@@ -42,7 +44,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerConfig } from '../lib/config.mjs';
+import { idPadraoDe, lerConfigOrigin } from '../lib/config.mjs';
 import * as diario from '../dist/diario.js';
 import { ID_PERGUNTA_RE } from '../dist/formas.js';
 import { adiamentoValido, impressaoDoLote, loteRecomendadas, perguntasAbertas, respostaValida, sessaoAuxiliarEm } from '../dist/perguntas.js';
@@ -62,7 +64,6 @@ const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const SESSAO_PADRAO = 'dono';
 const ARGS_MAX = 2000;
 const OPCAO_RE = /^[1-9][0-9]{0,8}$/;
-const SPEC_MAX = 4 * 1024 * 1024;
 
 const bloquear = (reason, prefixo = 'Resposta recusada') => ({ decision: 'block', reason: `${prefixo}: ${reason}` });
 
@@ -76,10 +77,6 @@ const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi
 /** GM-36 T7: sessão de vaga (token de vaga no ambiente, o mesmo critério de `podeTrabalharNaVaga`): a posse é da vaga, não da entrega, então nunca se procura fora da branch. */
 const sessaoDeVaga = () => typeof process.env.GABARITO_VAGA_TOKEN === 'string' && process.env.GABARITO_VAGA_TOKEN.trim() !== '';
 const ONDE = 'abra a conversa no clone e na branch em que o painel mostrou a pergunta';
-/**
- * GM-36 T7 (REQ-DNO-4): a raiz do checkout DA SESSÃO (a mesma de onde o painel lê as specs). Import tardio, depois da posse: `loop.mjs` puxa `vaga.js`, que pode faltar;
- * o que não carrega ou não resolve vira `Falha` com a causa, nunca uma lista de specs vazia calada.
- */
 /** GM-36 T7 (T8 r2): `baseDaTrilha` do painel, a função única da base que vai à trilha. Import tardio, depois da posse, como o `loop.mjs`; sem carregar, `Falha` com a causa. */
 async function baseDaTrilhaDoPainel() {
   try {
@@ -88,18 +85,28 @@ async function baseDaTrilhaDoPainel() {
     throw new Falha('painel_ilegivel', `não consegui carregar a leitura do painel (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }
 }
-async function checkoutDe(cwd) {
+/**
+ * GM-36 T7 (REQ-DNO-4): o que o responder lê de `loop.mjs`, as MESMAS funções do painel, sem cópia: a raiz do checkout DA SESSÃO (`checkoutDaSessao`, de onde o painel lê as specs), `lerSpecs`
+ * (a regra de cabeçalho e de padrão de id do painel) e `carregarPlano` (o plano que a trilha vê). Import tardio, depois da posse: `loop.mjs` puxa `vaga.js`, que pode faltar;
+ * o que não carrega ou não resolve vira `Falha` com a causa, nunca uma lista de specs vazia calada.
+ */
+async function carregarDoLoop(cwd) {
   try {
-    const { checkoutDaSessao } = await import('./loop.mjs');
-    return checkoutDaSessao(cwd);
+    const { checkoutDaSessao, lerSpecs, carregarPlano } = await import('./loop.mjs');
+    return { checkout: checkoutDaSessao(cwd), lerSpecs, carregarPlano };
   } catch (e) {
     throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }
 }
 const ehObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const idDe = (e) => `${e.sessao}:${e.seq}`;
-/** O id é, ou foi, uma dúvida neste diário: `nota` de dúvida ou `duvida.aberta` com esse `<sessao>:<seq>` (aberta, respondida ou fechada pela Sombra). */
-const foiDuvida = (eventos, id) => eventos.some((x) => idDe(x) === id && ((x.tipo === 'nota' && x.dados?.tipo === 'duvida') || x.tipo === 'duvida.aberta'));
+/**
+ * O id é, ou foi, UMA pergunta neste diário, de qualquer tipo, aberta ou já fechada (spec REQ-DNO-4: "tem ou já teve uma pergunta com aquele id"): a âncora é uma nota de dúvida (que fecha sem
+ * resposta quando a emenda é julgada), uma `duvida.aberta` (que a Sombra fecha) ou uma `operacao.falhou` (fechada por `fila.resolvida` ou por resposta, a âncora segue aqui), ou há `dono.resposta` a ele
+ * (por botão, digitada ou adiada; é o que mostra fechada a pendência, a pergunta (a), (b) e (c) e a ideia). A resposta não tem desfazer: na dúvida, conta.
+ */
+const foiPergunta = (eventos, id) => eventos.some((x) => (idDe(x) === id && ((x.tipo === 'nota' && x.dados?.tipo === 'duvida') || x.tipo === 'duvida.aberta' || x.tipo === 'operacao.falhou'))
+  || (x.tipo === 'dono.resposta' && x.dados?.pergunta === id));
 const sha256 = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 const ausente = (e) => e?.code === 'ENOENT' || e?.code === 'ENOTDIR';
 
@@ -114,43 +121,14 @@ function raizPrincipal(cwd) {
   return dirname(real);
 }
 
-/** `docs/superpowers/specs/*.md` com `PBI: <ID>` nas 15 primeiras linhas. Ausente ⇒ []; ilegível ⇒ lança (falha, não "sem spec"). */
-function lerSpecs(raiz) {
-  const dir = join(raiz, 'docs', 'superpowers', 'specs');
-  let nomes;
+/**
+ * O plano que o painel vê (`carregarPlano` de `loop.mjs`, o mesmo, com a mesma validação): `{tasks: [ids]}`; ausente ou inválido ⇒ `null`, como o painel (sem plano a trilha não o conta).
+ * Um `plano.json` que só tem `tasks` mas não passa na validação NÃO identifica a entrega aqui, como lá.
+ */
+function lerPlano(ctxHook, raiz, id) {
   try {
-    nomes = readdirSync(dir).filter((n) => n.endsWith('.md')).sort();
-  } catch (e) {
-    if (ausente(e)) return [];
-    throw new Falha('specs_ilegiveis', `não consegui listar as specs (${e.code ?? 'erro'})`);
-  }
-  const specs = [];
-  for (const nome of nomes) {
-    const arq = join(dir, nome);
-    let st;
-    try { st = lstatSync(arq); } catch (e) { throw new Falha('specs_ilegiveis', `não consegui ler ${nome} (${e.code ?? 'erro'})`); }
-    if (!st.isFile() || st.size > SPEC_MAX) continue;
-    let bytes;
-    try { bytes = readFileSync(arq); } catch (e) { throw new Falha('specs_ilegiveis', `não consegui ler ${nome} (${e.code ?? 'erro'})`); }
-    const linhas = bytes.toString('utf8').split('\n');
-    let pbi = null;
-    for (const l of linhas.slice(0, 15)) {
-      const m = /(?:^|[\s·|])PBI:\s*([A-Za-z0-9-]+)/.exec(l.slice(0, 400));
-      if (m) { pbi = m[1]; break; }
-    }
-    const t = linhas.find((l) => l.startsWith('# '));
-    specs.push({
-      caminho: `docs/superpowers/specs/${nome}`, pbi, sha256: createHash('sha256').update(bytes).digest('hex'),
-      secoes: linhas.filter((l) => l.startsWith('## ')).length, titulo: t === undefined ? '' : t.slice(2).trim(),
-    });
-  }
-  return specs;
-}
-
-function lerPlano(raiz, id) {
-  try {
-    const j = JSON.parse(readFileSync(join(raiz, '.harness', 'entregas', id, 'plano.json'), 'utf8'));
-    return ehObj(j) && Array.isArray(j.tasks) ? { tasks: j.tasks.map((t) => t?.id).filter((x) => typeof x === 'string') } : null;
+    const plano = ctxHook.carregarPlano({ raiz, entrega: id, dirEntrega: diario.dirEntrega(raiz, id) });
+    return { tasks: plano.tasks.map((t) => t.id) };
   } catch {
     return null;
   }
@@ -182,7 +160,13 @@ function atividades(raiz) {
   const ilegiveis = [];
   for (const id of nomes) {
     const dir = join(base, id);
-    try { if (!lstatSync(dir).isDirectory()) continue; } catch (e) { ilegiveis.push({ id, motivo: `não abre (${e.code ?? 'erro'})` }); continue; }
+    let st = null;
+    try { st = lstatSync(dir); } catch { /* não abre: não é pasta nem arquivo comum, abaixo */ }
+    // pasta é entrega; arquivo comum solto (LEIA-ME) não é nada; o resto (link simbólico, que o painel pula, ou o que não abre) pode ser uma entrega que não se lê: não prova que há só 1
+    if (st?.isDirectory() !== true) {
+      if (st?.isFile() !== true) ilegiveis.push({ id, motivo: 'não é pasta nem arquivo comum' });
+      continue;
+    }
     const lido = diario.lerEstrito(dir);
     if (!lido.ok) { ilegiveis.push({ id, motivo: lido.motivo }); continue; } // pasta sem diário (nem `events.*`) é só pasta: lerEstrito lista vazia como ok; erro de verdade fica fora
     diarios.push(lido.eventos);
@@ -222,15 +206,16 @@ function lerDiarios(raiz, ctxHook) {
  * `lidos` = os diários da entrega da branch e `_sem-id` (como `lerDiarios`); `fora(id)` = a busca da dúvida `id` nas OUTRAS entregas (só chamada por `avaliar`, sob as travas dela).
  */
 function lerMundo(raiz, ctxHook) {
-  const cfg = lerConfig(raiz).cfg;
+  const cfg = lerConfigOrigin(raiz).cfg; // o `ledgerDir` de origin/HEAD, como o painel (nunca a config do disco)
   const idPadrao = idPadraoDe(raiz);
   const baseEntrega = ctxHook.baseDaTrilha(raiz); // a base DECLARADA ou `undefined`: a função do painel (T8 r2), a mesma decisão; teste `responder-base-igual-ao-painel`
   let branch = null;
   try { branch = git(ctxHook.cwd, 'rev-parse', '--abbrev-ref', 'HEAD') || null; } catch { /* sem branch: só `_sem-id` */ }
   const { pontos: ultimas, diarios: deEntregas, entregas, ilegiveis } = atividades(raiz);
-  const specs = lerSpecs(ctxHook.checkout);
+  let specs;
+  try { specs = ctxHook.lerSpecs(ctxHook.checkout, idPadrao); } catch (e) { throw new Falha('specs_ilegiveis', `não consegui ler as specs (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); } // as do painel, e falha de leitura nunca vira "sem spec"
   const fatosDe = (idDir) => ({
-    branch, idPadrao, specs, baseEntrega, plano: idDir === null ? null : lerPlano(raiz, idDir), ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),
+    branch, idPadrao, specs, baseEntrega, plano: idDir === null ? null : lerPlano(ctxHook, raiz, idDir), ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),
     gh: 'nunca', ultimas, sessao: ctxHook.sessao ?? null,
   });
   const lidos = [];
@@ -248,21 +233,24 @@ function lerMundo(raiz, ctxHook) {
   const ctx = { sessao: ctxHook.sessao, ultimas, ...(auxiliar === undefined ? {} : { auxiliar }) };
   const abertasDe = (eventos, fatos) => perguntasAbertas(eventos, trilhaDe(fatos, eventos), ctx);
   /**
-   * A dúvida `id` nas OUTRAS entregas em curso (a da branch já foi lida em `lidos`; só `avaliar` chama, depois das travas dela): `achadas` (aberta, `gatilho` `d`: dúvida ou item da fila),
-   * `fechadas` (o id é ou foi dúvida, `foiDuvida`, e já não está aberta: respondida pelo dono, pela Sombra ou fechada por outro caminho) e `ilegiveis` (os diários que não leu).
-   * Entrega encerrada (vigente) é pulada. As perguntas (a), (b), (c), a pendência e a ideia dependem da branch ou da sessão: nunca são achadas aqui.
-   * O `some` do id só poupa montar a trilha das entregas que nem têm o evento (não muda o resultado).
+   * O id `id` nas OUTRAS entregas em curso (a da branch já foi lida em `lidos`; só `avaliar` chama, depois das travas dela). Toda pergunta com esse id conta, de qualquer tipo (a resposta não tem desfazer):
+   * `achadas` (aberta com `gatilho` `d`: dúvida ou item da fila, a única que se grava), `abertas` (os nomes das entregas em que está aberta, de qualquer gatilho: pendência, ideia, (a), (b), (c) também contam
+   * para provar que há só 1), `fechadas` (o id é ou foi pergunta, `foiPergunta`, e já não está aberta: respondida pelo dono, fechada pela Sombra, por `fila.resolvida` ou adiada) e `ilegiveis` (o que não leu).
+   * Entrega encerrada (vigente) é pulada. O `some` do id só poupa montar a trilha das entregas que nem têm o evento (não muda o resultado).
    */
   const fora = (id) => {
     const achadas = [];
+    const abertas = [];
     const fechadas = [];
     for (const e of entregas) {
       if (encerramentoDe(e.eventos, e.id).encerrada || !e.eventos.some((x) => idDe(x) === id)) continue;
-      const aberta = abertasDe(e.eventos, fatosDe(e.id)).find((p) => p.id === id && p.gatilho === 'd');
+      const daEntrega = abertasDe(e.eventos, fatosDe(e.id)).filter((p) => p.id === id);
+      const aberta = daEntrega.find((p) => p.gatilho === 'd');
       if (aberta !== undefined) achadas.push({ rotulo: e.id, dir: e.dir, eventos: e.eventos, abertas: [aberta] });
-      else if (foiDuvida(e.eventos, id)) fechadas.push(e.id);
+      if (daEntrega.length > 0) abertas.push(e.id);
+      else if (foiPergunta(e.eventos, id)) fechadas.push(e.id);
     }
-    return { achadas, fechadas, ilegiveis: ilegiveis.map((i) => i.id) };
+    return { achadas, abertas, fechadas, ilegiveis: ilegiveis.map((i) => i.id) };
   };
   return { lidos: lidos.map(({ fatos, ...l }) => ({ ...l, abertas: abertasDe(l.eventos, fatos) })), fora };
 }
@@ -277,7 +265,7 @@ function avaliar(raiz, ctxHook, id, opcao) {
     if (l.abertas.some((p) => p.id === id)) achadas.push(l);
     else {
       if (respostaValida(l.abertas, id, opcao ?? 1, l.eventos).erro === 'respondida') respondida = true;
-      if (foiDuvida(l.eventos, id)) jaFoiAqui = true; // dúvida da branch fechada por outro caminho (a Sombra): também não se procura fora
+      if (foiPergunta(l.eventos, id)) jaFoiAqui = true; // pergunta daqui fechada por outro caminho (a Sombra, `fila.resolvida`, adiada) ou de outro tipo: também não se procura fora
     }
   }
   if (achadas.length >= 2) {
@@ -286,12 +274,12 @@ function avaliar(raiz, ctxHook, id, opcao) {
   let fora = false;
   if (achadas.length === 0) {
     if (respondida) return { ok: false, erro: 'respondida', mensagem: `a pergunta ${id} já foi respondida; nada foi gravado` };
-    // GM-36 T7: só o botão (a digitada nunca grava em outra entrega), nunca a sessão de vaga (a posse é da vaga, não da entrega) e nunca o id que já foi dúvida na branch
+    // GM-36 T7: só o botão (a digitada nunca grava em outra entrega), nunca a sessão de vaga (a posse é da vaga, não da entrega) e nunca o id que já foi pergunta daqui
     if (opcao === null || sessaoDeVaga() || jaFoiAqui) return { ok: false, erro: 'inexistente', mensagem: `não há pergunta aberta ${id} neste diário; ${ONDE}; nada foi gravado` };
     const f = mundo.fora(id);
-    const nomes = (lista) => lista.map((a) => a.rotulo ?? a).join(' e ');
-    if (f.fechadas.length >= 1) return { ok: false, erro: 'respondida', mensagem: `a pergunta ${id} já foi respondida ou fechada na entrega ${nomes(f.fechadas)}; nada foi gravado` };
-    if (f.achadas.length >= 2) return { ok: false, erro: 'ambigua', mensagem: `a pergunta ${id} está aberta nas entregas ${nomes(f.achadas)}; ${ONDE}; nada foi gravado` };
+    const nomes = (lista) => lista.join(' e ');
+    if (f.fechadas.length >= 1) return { ok: false, erro: 'respondida', mensagem: `a pergunta ${id} já foi respondida, fechada ou adiada na entrega ${nomes(f.fechadas)}; nada foi gravado` };
+    if (f.abertas.length >= 2) return { ok: false, erro: 'ambigua', mensagem: `a pergunta ${id} está aberta nas entregas ${nomes(f.abertas)}; ${ONDE}; nada foi gravado` };
     if (f.ilegiveis.length >= 1) return { ok: false, erro: 'diario_ilegivel', mensagem: `não consegui ler o diário de ${nomes(f.ilegiveis)}, então não provo onde a pergunta ${id} está; nada foi gravado` };
     if (f.achadas.length === 0) return { ok: false, erro: 'inexistente', mensagem: `não há pergunta aberta ${id} neste diário; ${ONDE}; nada foi gravado` }; // o mesmo texto de quem não procura fora: a sessão de vaga e a de fora dão a mesma saída
     achadas.push(f.achadas[0]);
@@ -391,7 +379,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
       let raiz;
       try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };
+      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), baseDaTrilha: await baseDaTrilhaDoPainel() };
       return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
     if (/^herdar:/.test(id)) return bloquear('perguntas de herança não são respondidas por este comando; nada foi gravado');
@@ -404,7 +392,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     let raiz;
     try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };
+    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), baseDaTrilha: await baseDaTrilhaDoPainel() };
 
     const opcao = porBotao ? Number(palavras[1]) : null;
     const a = avaliar(raiz, ctxHook, id, opcao);
