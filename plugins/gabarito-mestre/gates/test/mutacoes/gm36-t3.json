@@ -44,16 +44,16 @@
     "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
     "de": "    await $.store.set(chave, marca);\n    const lida = estadoDaMarca(await $.store.get(chave));\n    return typeof lida === 'object' && lida.em === marca.em && lida.sessaoNova === marca.sessaoNova;",
     "para": "    avisosDaRecarga.add(`marca:${chave}`);\n    return true;",
-    "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
-    "cwd": "plugins/gabarito-mestre"
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T3g_reload_antes_de_gravar_a_marca",
     "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-    "de": "  if (!(await gravarMarca($, passo.chave, nova))) { await avisarSemMarca($, v); return; } // sem marca gravada o reload não se pede: não haveria como não repetir\n  await limparMarcasVelhas($, agora);\n  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n",
-    "para": "  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n    await gravarMarca($, passo.chave, nova);\n",
-    "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
-    "cwd": "plugins/gabarito-mestre"
+    "de": "  if (!(await gravarMarca($, passo.chave, nova))) { // sem marca gravada o reload não se pede: não haveria como não repetir\n    try { await $.store.delete(passo.chave); } catch { /* a marca que ficou sem releitura não pode virar aviso de sessão nova sem pedido */ }\n    await avisarSemMarca($, v);\n    return;\n  }\n  await limparMarcasVelhas($, agora);\n  avisosDaRecarga.add(`pedida:${v.instalada}`);\n  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n",
+    "para": "  avisosDaRecarga.add(`pedida:${v.instalada}`);\n  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n    await gravarMarca($, passo.chave, nova);\n",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T3h_sem_pre_versao_vale_menos",
@@ -142,6 +142,54 @@
     "para": "`gabarito: plugin recarregado (${v.carregada} → ${v.instalada}).`",
     "teste": "MOD_TEST_TIMEOUT=560 bash scripts/test/mod-test.sh",
     "cwd": "plugins/gabarito-mestre"
+  },
+  {
+    "nome": "T3u_ps_sem_prazo",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "env: { PATH: process.env.PATH || '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' }, timeout: 1500,",
+    "para": "env: { PATH: process.env.PATH || '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' }, timeout: 0,",
+    "teste": "node --experimental-strip-types --test test/mod-versoes-script.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3v_ps_com_prazo_acima_do_corte_do_mod",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "env: { PATH: process.env.PATH || '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' }, timeout: 1500,",
+    "para": "env: { PATH: process.env.PATH || '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' }, timeout: 2900,",
+    "teste": "node --experimental-strip-types --test test/mod-versoes-script.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3w_sem_memoria_de_reload_pedido",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "if (passo.acao === 'avisar_sem_marca' && avisosDaRecarga.has(`pedida:${v.instalada}`)) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3x_marca_sem_releitura_fica",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "    try { await $.store.delete(passo.chave); } catch {",
+    "para": "    try { } catch {",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3y_aviso_e_reload_sem_esperar_a_entrega",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "    if (!(await livreParaRecarregar($, (await loopAtivo($)).c))) return;",
+    "para": "    if (false) return;",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3z_aviso_de_sessao_nova_explica_o_modulo",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "mas esta sessão segue na ${v.carregada}. Abra uma sessão nova.",
+    "para": "mas esta sessão segue na ${v.carregada}: o código do próprio mod só muda numa sessão nova. Abra uma sessão nova.",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T3s_build_sem_recarga",

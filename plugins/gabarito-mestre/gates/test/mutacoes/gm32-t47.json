@@ -17,7 +17,7 @@
  },
  {
   "nome": "T47c_marca_nao_gravada_antes_do_reload",
-  "de": "  if (!(await gravarMarca($, passo.chave, nova))) { await avisarSemMarca($, v); return; } // sem marca gravada o reload não se pede: não haveria como não repetir\n",
+  "de": "  if (!(await gravarMarca($, passo.chave, nova))) { // sem marca gravada o reload não se pede: não haveria como não repetir\n    try { await $.store.delete(passo.chave); } catch { /* a marca que ficou sem releitura não pode virar aviso de sessão nova sem pedido */ }\n    await avisarSemMarca($, v);\n    return;\n  }\n",
   "para": "\n",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
