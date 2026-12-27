@@ -481,6 +481,28 @@ test('reload-fluxo (o reload que lança já avisou): o ps que falha ou o store q
   assert.deepEqual(m.e.toasts, [AVISO_DIGITE], 'store que nega a leitura depois do reload que lançou');
 });
 
+test('reload-fluxo (cada memória do módulo é por versão): ps ilegível, instalada 2.8.3 e depois 2.8.4 ⇒ 0 reload e 1 aviso de digitar por versão; com o ps legível, o reload e a sessão nova também valem por versão', async () => {
+  const semProcesso = await mesmoModulo(6, (i) => ({ ...VER, instalada: i < 3 ? '2.8.3' : '2.8.4', processo: null }));
+  assert.equal(semProcesso.e.reloads, 0);
+  assert.deepEqual(semProcesso.e.toasts, [AVISO_DIGITE, AVISO_DIGITE.replace('2.8.3', '2.8.4')], '1 aviso por versão, com cada versão no texto');
+  // ps legível: 2.8.3 pede o reload e a sessão nova; a 2.8.4, no mesmo módulo e no mesmo pid, pede de novo (reload, marca, aviso) e avisa a sessão nova de novo
+  const comProcesso = await mesmoModulo(8, (i) => ({ ...VER, instalada: i < 4 ? '2.8.3' : '2.8.4' }));
+  assert.equal(comProcesso.e.reloads, 2);
+  assert.deepEqual(comProcesso.e.toasts, [
+    AVISO_PEDIDO, AVISO_SESSAO_NOVA, AVISO_PEDIDO.replace('2.8.3', '2.8.4'), AVISO_SESSAO_NOVA.replace('2.8.3', '2.8.4'),
+  ]);
+  // o reload que lança numa versão e a seguinte com o ps ilegível: cada versão com o seu aviso
+  const lancaDepoisOutra = await mesmoModulo(6, (i) => ({ ...VER, instalada: i < 3 ? '2.8.3' : '2.8.4', processo: i < 3 ? P : null }), () => {}, { reload: 'lanca' });
+  assert.deepEqual(lancaDepoisOutra.e.toasts, [AVISO_DIGITE, AVISO_DIGITE.replace('2.8.3', '2.8.4')]);
+});
+
+test('reload-fluxo (cada aviso tem a sua memória): o aviso de digitar (store que não grava) não cala o de sessão nova que vem depois, com o store de volta', async () => {
+  const f: Falhas = { setNaoGuarda: true };
+  const r = await mesmoModulo(5, () => VER, (i) => { if (i === 1) f.setNaoGuarda = false; }, f);
+  assert.equal(r.e.reloads, 1);
+  assert.deepEqual(r.e.toasts, [AVISO_DIGITE, AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
+});
+
 test('reload-fluxo (a memória do reload pedido é da versão): reload pedido para a 2.8.3 e instalada que passa a 2.8.4 com o ps ilegível ⇒ o aviso de digitar vale para a 2.8.4', async () => {
   const r = await mesmoModulo(4, (i) => (i === 0 ? VER : { ...VER, instalada: '2.8.4', processo: null }));
   assert.equal(r.e.reloads, 1);

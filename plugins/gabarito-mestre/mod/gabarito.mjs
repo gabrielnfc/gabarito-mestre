@@ -1417,7 +1417,7 @@ async function livreParaRecarregar($, c) {
 // A marca (`recarga:<ppid>@<início do processo>:<versão instalada>`) é gravada no `$.store` ANTES do reload e relida: o store é o único estado que atravessa o módulo recriado
 // (a memória do mod zera a cada reload enquanto o texto de importação dinâmica estiver em algum arquivo dele). Não gravou, ou não há processo legível ⇒ 0 reload e 1 aviso que pede /reload-plugins.
 // Dentro do mesmo módulo (= o mesmo processo; o pid não muda) o reload de uma versão sai 1 vez, mesmo que a marca suma do store ou que o início do processo (`ps lstart`) mude: vale a memória do módulo, `pedida:<ppid>:<versão>`.
-// Limites declarados: (1) a marca vale 30 dias (ao gravar uma marca nova saem as mais velhas); sessão aberta há mais tempo pode perder a marca e, se o módulo for recriado, pedir 1 reload a mais.
+// Limites declarados: (1) a marca vale 30 dias (ao gravar uma marca nova saem as mais velhas); sessão aberta há mais tempo pode perder a marca e, se o módulo for recriado, pedir 1 reload a mais; o mesmo se a marca sumir do store ou o início do processo mudar e DEPOIS o módulo for recriado (o aviso pela memória do módulo não regrava a marca: 2 reloads e até 4 avisos).
 // (2) Módulo recriado depois de um reload que não pegou, com o `ps` ilegível nesse turno: a memória zerou e sai o aviso de digitar `/reload-plugins` depois do "pedi o reload". (3) Outro processo com o mesmo pid é módulo novo e recarrega (a marca leva o início).
 const avisosDaRecarga = new Set(); // o que ESTE módulo já fez e já disse: `pedida:<ppid>:<versão>` e `pedida:<versão>` (o reload foi pedido; a 2ª vale para quando o processo não se lê), `sessao-nova:<versão>` e `sem-marca:<versão>` (o aviso saiu). O que vale entre módulos é a marca no store
 
