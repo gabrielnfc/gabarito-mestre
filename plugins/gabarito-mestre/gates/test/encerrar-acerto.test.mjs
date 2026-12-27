@@ -550,6 +550,10 @@ test('lote-repete-sem-dano: rodar de novo o mesmo lote ⇒ as já encerradas por
   const antes = todos(nova.dir);
   bloqueou(encerrar(nova.dir, `${nova.ids.join(',')} 11`, ghOutro), /entrega_ja_encerrada.*#10/);
   assert.deepEqual(todos(nova.dir), antes);
+  // por um PR de número MENOR (a entrega foi encerrada pelo 10, o lote vem com o 9): também recusa, não pula
+  const ghMenor = ghFalso({ 9: prJson(9, nova.pr) });
+  bloqueou(encerrar(nova.dir, `${nova.ids.join(',')} 9`, ghMenor), /entrega_ja_encerrada.*#10/);
+  assert.deepEqual(todos(nova.dir), antes);
 });
 
 test('lote-forma: id repetido, 21 ids, vírgula solta, espaço na lista ou "parcial" com lista ⇒ id_invalido com o uso novo; 2 e 20 ids passam da forma', () => {
@@ -794,7 +798,7 @@ test('encerrar-base-que-perdeu-a-pr: a base volta para um commit que não traz a
 });
 
 test('encerrar-janela-do-merge: o conteúdo entrou na base 4 min antes do merge ⇒ vale; 6 min antes ⇒ recusa (o limite é de 5 min)', () => {
-  for (const [antesDoMerge, grava] of [[4, true], [6, false]]) {
+  for (const [antesDoMerge, grava] of [[4, true], [4.9, true], [5.1, false], [6, false]]) {
     const dir = repo();
     entrega(dir, 'PBI-1', 3);
     cena(dir);
@@ -1382,6 +1386,169 @@ test('encerrar-raso-conferencia-trava: o git que trava no rev-parse do clone ras
     assert.ok(r.ms < 6500, `${nome}: o hook levou ${Math.round(r.ms)} ms`);
     assert.deepEqual(todos(dir), antes, `${nome}: nada gravado`);
   }
+});
+
+// ───────────── GM-36 T9 r5: cada cláusula da prova pelo conteúdo, trocada por uma parecida e errada, derruba um teste ─────────────
+
+test('encerrar-mesmo-caminho: o mesmo conteúdo entra na base noutro caminho e o caminho da PR não entra ⇒ pr_fora_da_base, nada gravado; no caminho certo grava', () => {
+  const montar = (release) => { const dir = repo(); entregaCom(dir, 'GM-1', ['src/a.ts']); cena(dir); return { dir, pr: perderAPr(dir, { pr: { 'src/a.ts': 'igual\n' }, release }) }; };
+  const outro = montar({ 'outro/b.ts': 'igual\n' });
+  const antes = todos(outro.dir);
+  bloqueou(encerrar(outro.dir, 'GM-1 10', ghDaPr(10, outro.pr)), /pr_fora_da_base/);
+  assert.deepEqual(todos(outro.dir), antes);
+  const certo = montar({ 'src/a.ts': 'igual\n' });
+  passou(encerrar(certo.dir, 'GM-1 10', ghDaPr(10, certo.pr)));
+  assert.equal(encerradas(certo.dir, 'GM-1').length, 1);
+});
+
+test('encerrar-release-por-merge-commit: o conteúdo da PR chega à base por um merge commit (--no-ff) na linha principal ⇒ prova (a base lê o diff do merge contra o 1º pai)', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/a.ts': 'a\n' }, release: { 'nada.txt': 'n\n' } });
+  g(dir, 'checkout', '-q', '-b', 'release');
+  commitar(dir, { 'src/a.ts': 'a\n' }, 'release', iso(-20 * MIN));
+  g(dir, 'checkout', '-q', 'main');
+  gEm(dir, iso(-10 * MIN), 'merge', '-q', '--no-ff', '-m', 'release', 'release');
+  g(dir, 'push', '-q', 'origin', 'main');
+  passou(encerrar(dir, 'GM-1 10', ghDaPr(10, pr)));
+  assert.equal(encerradas(dir, 'GM-1').length, 1);
+});
+
+test('encerrar-entrou-nao-se-ainda-esta: o arquivo da release muda de novo na base depois dela ⇒ segue provando (a prova olha o que entrou depois do merge, não o que está lá hoje)', () => {
+  const { dir, pr } = cenaDaPrPerdida();
+  commitar(dir, { 'src/PBI-1-2.ts': 'mudou depois\n' }, 'mudança posterior', iso(-10 * MIN));
+  g(dir, 'push', '-q', 'origin', 'main');
+  passou(encerrar(dir, 'PBI-1 10', ghDaPr(10, pr)));
+  assert.equal(encerradas(dir, 'PBI-1').length, 1);
+});
+
+test('encerrar-comum-antes-do-so-dela: o arquivo comum a outro plano vem ANTES do arquivo só dela na PR ⇒ grava pelo só dela (vale 1 arquivo que nenhum outro plano cita, em qualquer posição)', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/comum.ts', 'src/z.ts']);
+  entregaCom(dir, 'GM-9', ['src/comum.ts']);
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/comum.ts': 'c\n', 'src/z.ts': 'z\n' } });
+  assert.match(passou(encerrar(dir, 'GM-1 10', ghDaPr(10, pr))), /GM-1: src\/z\.ts/);
+});
+
+test('encerrar-rename-no-diff: a PR renomeia um arquivo e só o nome novo é do plano ⇒ prova pelo nome novo (o git diff da PR não detecta renomeação: o caminho novo entra inteiro)', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/novo.ts']);
+  commitar(dir, { 'src/velho.ts': 'linha 1\nlinha 2\nlinha 3\n' }, 'velho', iso(-200 * MIN));
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/velho.ts': null, 'src/novo.ts': 'linha 1\nlinha 2\nlinha 3\n' } });
+  passou(encerrar(dir, 'GM-1 10', ghDaPr(10, pr)));
+  assert.equal(encerradas(dir, 'GM-1').length, 1);
+});
+
+test('encerrar-aviso-plano-de-outra-fora-da-base: a PR traz o plano.json de outra entrega e ele não chegou à base ⇒ o aviso sai; a PR traz o plano.json dela e o de outra ⇒ sem aviso', () => {
+  const montar = (daPr) => { const dir = repo(); entregaCom(dir, 'GM-1', ['src/a.ts']); cena(dir); return { dir, pr: perderAPr(dir, { pr: daPr, release: { 'src/a.ts': 'a\n' } }) }; };
+  const so = montar({ 'src/a.ts': 'a\n', [noPlano('GM-9')]: planoJson('GM-9', ['src/z.ts']) });
+  assert.match(passou(encerrar(so.dir, 'GM-1 10', ghDaPr(10, so.pr))), /aviso: a PR traz o plano\.json de GM-9 e não o de GM-1/);
+  const os2 = montar({ 'src/a.ts': 'a\n', [noPlano('GM-1')]: planoJson('GM-1', ['src/a.ts', 'src/c.ts']), [noPlano('GM-9')]: planoJson('GM-9', ['src/z.ts']) });
+  assert.doesNotMatch(passou(encerrar(os2.dir, 'GM-1 10', ghDaPr(10, os2.pr))), /aviso/);
+});
+
+test('encerrar-aviso-so-do-plano-json: só o plano.json de `.harness/entregas/<id>/` conta para o aviso; plano.json.bak e plano.json de pasta aninhada em outro lugar não avisam', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  cena(dir);
+  const pr = squash(dir, ['src/a.ts', '.harness/entregas/GM-9/plano.json.bak', 'x/.harness/entregas/GM-8/plano.json']);
+  const msg = passou(encerrar(dir, 'GM-1 10', ghFalso({ 10: prJson(10, pr) })));
+  assert.doesNotMatch(msg, /aviso/, msg);
+  assert.equal(encerradas(dir, 'GM-1').length, 1);
+});
+
+test('encerrar-comum-o-primeiro-da-pr: a entrega só tem arquivos comuns a outra do lote ⇒ a resposta diz o PRIMEIRO deles, na ordem da PR, marcado como comum', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/c1.ts', 'src/c2.ts']);
+  entregaCom(dir, 'GM-2', ['src/c1.ts', 'src/c2.ts']);
+  cena(dir);
+  const pr = squash(dir, ['src/c1.ts', 'src/c2.ts']);
+  const msg = passou(encerrar(dir, 'GM-1,GM-2 10', ghFalso({ 10: prJson(10, pr) })));
+  assert.match(msg, /GM-1: src\/c1\.ts \(arquivo comum a outra entrega do lote\)/, msg);
+  assert.match(msg, /GM-2: src\/c1\.ts \(arquivo comum a outra entrega do lote\)/, msg);
+});
+
+test('encerrar-raso-saida-que-nao-e-true-nem-false: o rev-parse do clone raso que sai com rc 0 e um texto que não é true nem false ⇒ pr_nao_conferido, nada gravado (só true e false são resposta)', () => {
+  const { dir, pr } = cenaDaPrPerdida();
+  const falso = tmp('enc-gittexto-');
+  writeFileSync(join(falso, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in --is-shallow-repository) echo "talvez"; exit 0;; esac; done\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(falso, 'git'), 0o755);
+  const antes = todos(dir);
+  bloqueou(encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [falso] }), /não disse true nem false/);
+  assert.deepEqual(todos(dir), antes);
+});
+
+test('encerrar-plano-sem-entrega: plano.json sem o campo `entrega` ⇒ plano_invalido, nada gravado (o campo ausente não vale como a pasta)', () => {
+  const dir = repo();
+  const d = entregaCom(dir, 'GM-1', ['src/a.ts']);
+  const p = JSON.parse(readFileSync(join(d, 'plano.json'), 'utf8'));
+  delete p.entrega;
+  writeFileSync(join(d, 'plano.json'), JSON.stringify(p));
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/a.ts': 'a\n' } });
+  const antes = todos(dir);
+  bloqueou(encerrar(dir, 'GM-1 10', ghDaPr(10, pr)), /plano_invalido/);
+  assert.deepEqual(todos(dir), antes);
+});
+
+/** Repositório com `--object-format=sha256` (e remoto bare igual) em `main`, como `repo()`. */
+function repoSha256() {
+  const dir = tmp('enc-sha256-');
+  g(dir, 'init', '-q', '--object-format=sha256', '-b', 'main');
+  mkdirSync(join(dir, 'docs', 'cards'), { recursive: true });
+  writeFileSync(join(dir, 'harness.config.json'), `${JSON.stringify({ fluxo: { mapeamento: { FL1: 'docs/cards' } } })}\n`);
+  g(dir, 'add', '-A'); g(dir, 'commit', '-q', '-m', 'base');
+  const bare = tmp('enc-sha256-origin-');
+  g(bare, 'init', '-q', '--bare', '--object-format=sha256', '-b', 'main');
+  g(dir, 'remote', 'add', 'origin', bare); g(dir, 'push', '-q', 'origin', 'main');
+  return dir;
+}
+test('encerrar-blob-vazio-sha256: repositório com --object-format=sha256 e só arquivo vazio em comum ⇒ pr_fora_da_base (o blob vazio de sha256 também não prova)', () => {
+  const dir = repoSha256();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/a.ts': '' } });
+  const antes = todos(dir);
+  bloqueou(encerrar(dir, 'GM-1 10', ghDaPr(10, pr)), /pr_fora_da_base/);
+  assert.deepEqual(todos(dir), antes);
+});
+
+test('encerrar-apagado-sha256: repositório sha256, a PR apaga o arquivo e a base também ⇒ pr_fora_da_base (o oid nulo de sha256, 64 zeros, não prova)', () => {
+  const dir = repoSha256();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  commitar(dir, { 'src/a.ts': 'existia\n' }, 'arquivo que depois some', iso(-200 * MIN));
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/a.ts': null } });
+  const antes = todos(dir);
+  bloqueou(encerrar(dir, 'GM-1 10', ghDaPr(10, pr)), /pr_fora_da_base/);
+  assert.deepEqual(todos(dir), antes);
+});
+
+test('encerrar-raso-so-com-a-origin: clone raso sem a base local (só origin/<base>) com o commit fora da base ⇒ também recusa pedindo --unshallow', () => {
+  const { dir, pr } = cenaDoHotfix();
+  const raso = cloneRasoDe(dir);
+  g(raso, 'fetch', '-q', 'origin', pr.oid);
+  g(raso, 'checkout', '-q', '--detach');
+  g(raso, 'branch', '-q', '-D', 'main');
+  assert.throws(() => g(raso, 'rev-parse', '--verify', '-q', 'refs/heads/main'), 'sem a main local');
+  const antes = todos(raso);
+  const razao = bloqueou(encerrar(raso, 'PBI-1 10', ghDaPr(10, pr)), /pr_nao_conferido/);
+  assert.ok(razao.includes('git fetch --unshallow'), razao);
+  assert.deepEqual(todos(raso), antes);
+});
+
+test('encerrar-plano-entrega-de-outra-caixa: plano.json com `entrega` igual à pasta só na caixa (gm-1 na pasta GM-1) ⇒ plano_invalido, nada gravado (o campo é comparado inteiro)', () => {
+  const dir = repo();
+  const d = entregaCom(dir, 'GM-1', ['src/a.ts']);
+  writeFileSync(join(d, 'plano.json'), planoJson('gm-1', ['src/a.ts']));
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/a.ts': 'a\n' } });
+  const antes = todos(dir);
+  bloqueou(encerrar(dir, 'GM-1 10', ghDaPr(10, pr)), /plano_invalido/);
+  assert.deepEqual(todos(dir), antes);
 });
 
 test('encerrar-lote-com-pulada-marca-o-comum: GM-1 já encerrada por este PR e pulada, lote GM-1,GM-2 com só o arquivo que os dois citam ⇒ a resposta marca o arquivo comum (a pulada conta como outra entrega do lote)', () => {
