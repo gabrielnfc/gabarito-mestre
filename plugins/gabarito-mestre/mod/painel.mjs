@@ -1214,7 +1214,7 @@ async function abrirNaFalha($, cwd, s, listadas) {
   if (S.ultimaOkMs !== null || s.classe === 'sem_loop') return false;
   if (!podeAbrir() || S.aberta) return false;
   if (Array.isArray(listadas) && listadas.some((x) => x?.id === ID_PANE)) return false;
-  return typeof cwd === 'string' && await comOnboarding($, cwd);
+  return await comOnboarding($, cwd); // `cwd` nulo (sem raiz): `pedidoOnboarding` devolve null e a resposta é false
 }
 
 async function uma($, motivo) {
