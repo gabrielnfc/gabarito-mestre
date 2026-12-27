@@ -1,0 +1,34 @@
+[
+  {
+    "nome": "T11a_aviso_sai_mesmo_encerrada",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "if (!encerrada(eventos)) avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido}), mas acaba",
+    "para": "avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido}), mas acaba",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11b_card_concluido_cala_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "if (!encerrada(eventos)) avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido}), mas acaba",
+    "para": "if (!feito) avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido}), mas acaba",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11c_aviso_de_sequencia_sem_integrada_some_com_a_encerrada",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "          avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido})`);",
+    "para": "          if (!encerrada(eventos)) avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido})`);",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T11d_task_deixa_de_contar_integrada_quando_encerrada",
+    "arquivo": "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "de": "if (doTask[doTask.length - 1]?.tipo === 'task.integrada') {",
+    "para": "if (!encerrada(eventos) && doTask[doTask.length - 1]?.tipo === 'task.integrada') {",
+    "teste": "node --experimental-strip-types --test test/painel-real.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

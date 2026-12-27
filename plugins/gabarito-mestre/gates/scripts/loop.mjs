@@ -28,7 +28,7 @@
  *       (`sombra.mjs perguntar --task <t> --libera-teto`) com `decisao.sombra` vigente `libera: true`, sem `fora_da_regra`, depois do veredito do teto na
  *       ordem do diário (a do teto ATUAL: decisão de ciclo anterior não reusa), com brief e resposta no disco. Progresso MEDIDO (`progressoDaTask`): sem progresso a liberação só vale com
  *       `--abordagem-nova` (1ª linha, até 500 caracteres, gravada em `abordagem_nova`); o 1º teto da task dispensa. Freios (`freioDaLiberacao`): 2 abordagens novas sem convergir ⇒ `abordagens_esgotadas`;
- *       tempo ou tokens acima de 3× a mediana das integradas ⇒ `orcamento_estourado`. Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou` (GM-23 T3: a Sombra recusou e nada mudou depois), `orcamento_estourado`, `fora_do_teto`, `hash_invalido`,
+ *       tempo ou tokens acima do limite de orçamento (`freioDaLiberacao`) das integradas ⇒ `orcamento_estourado`. Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou` (GM-23 T3: a Sombra recusou e nada mudou depois), `orcamento_estourado`, `fora_do_teto`, `hash_invalido`,
  *       `sem_progresso_sem_abordagem`, `sombra_nao_liberou` (decisão íntegra com `libera` ausente ou false; GM-14 T39) (e `relogio_do_diario`); nada gravado. `--origem` só aceita `sombra` (uso, rc 2): `dono` sai só de `liberarTeto`.
  *   loop.mjs adiar|cortar <task> --motivo <t> --origem sombra --fonte <f>   (GM-15 T6, REQ-ENT-2) grava `task.fora {task, como: adiada|cortada, motivo, origem, fonte}`; exige
  *       `sombra.julga_emendas: true` em `origin/HEAD` (o config local não conta) e `foraPermitido` do núcleo (task não integrada, sem agente em voo, todo dependente já fora; recusa com a lista
@@ -90,7 +90,7 @@ import { comFila, donaIlegivelDa, operacaoAberta, reancorarEmendas } from '../di
 import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
-import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, soAlheia, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
+import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, reprovacoesDaTask, soAlheia, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, leituraPropria, noTeto, pousoAceitoSemMod, X_NUNCA } from '../dist/pouso-pendente.js';
 import { lerContextoDeOrigin, textoBaseAlta } from '../dist/limite-contexto.js';
 import { contextoDaDecisao, lerX, pedidoDeClear } from '../dist/pouso.js';
@@ -1773,17 +1773,25 @@ function avisosDaRecusa(plano, eventos, cfgLote) {
  * `sombra_recusou` (GM-23 T3) ou `orcamento_estourado`: a task vai ao lote do dono e o orquestrador NÃO faz a pergunta). Sem mediana das integradas não há freio por orçamento: `aviso`.
  */
 function ofertaDeLiberacao(c, plano, eventos, task, cfgLote, aviso) {
-  if (cfgLote.liberaTeto !== true) return { oferecer: false, motivo: 'libera_teto_desligado' };
+  // GM-36 T4 (REQ-TET-3): o total de reprovações em toda saída da oferta, só com ciclo anterior (`reprovacoesDaTask`); só informação, nunca muda quem decide
+  const total = totalDaTask(eventos, task);
+  if (cfgLote.liberaTeto !== true) return { oferecer: false, motivo: 'libera_teto_desligado', ...total };
   const { freio, semMediana } = freioDaLiberacao(plano, eventos, task);
   const semMedianaDita = `sem mediana de tasks integradas nesta entrega: sem freio por orçamento para ${task}`;
   if (semMediana && !aviso.includes(semMedianaDita)) aviso.push(semMedianaDita);
   // r1 MAJOR-2: a decisão de QUEM decide é a regra única `sombraDecideOTeto` (a do lote e do painel); o `freio` só dá o motivo da recusa
   if (!sombraDecideOTeto(plano, eventos, task, cfgLote.liberaTeto)) {
     const saida = saidaDaRecusa(plano, eventos, task, cfgLote);
-    return { oferecer: false, motivo: freio?.motivo ?? 'libera_teto_desligado', ...(freio !== null ? { resumo: freio.resumo } : {}), ...(saida !== null ? { saida } : {}) };
+    return { oferecer: false, motivo: freio?.motivo ?? 'libera_teto_desligado', ...(freio !== null ? { resumo: freio.resumo } : {}), ...(saida !== null ? { saida } : {}), ...total };
   }
   const pr = progressoDaTask(c.raiz, eventos, task);
-  return { oferecer: true, dispensado: pr.dispensado, progresso: pr.progresso, motivo: pr.motivo, exigeAbordagem: !pr.dispensado && pr.progresso !== true };
+  return { oferecer: true, dispensado: pr.dispensado, progresso: pr.progresso, motivo: pr.motivo, exigeAbordagem: !pr.dispensado && pr.progresso !== true, ...total };
+}
+
+/** GM-36 T4 (REQ-TET-3): `{reprovacoes: N}` quando há total a mostrar (reprovação em ciclo anterior), senão `{}`: a saída de hoje não ganha chave. */
+function totalDaTask(eventos, task) {
+  const n = reprovacoesDaTask(eventos, task);
+  return n === null ? {} : { reprovacoes: n };
 }
 
 /**
@@ -2106,6 +2114,8 @@ function enriquecer(c, plano, eventos, item, aviso, extra) {
     emendas: extra.est.aprovadas.filter((p) => daAncora(p, item.task, reqs)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff })),
     // E5a (GM-13): as regras D vigentes que entram no brief DESTE papel (`brief:<papel>` exato; M nunca entra).
     aprendizados: paraDestino(extra.vigentes, `brief:${item.papel}`).map((a) => a.regra),
+    // GM-36 T4 (REQ-TET-3): a task liberada que volta ao despacho leva o total de reprovações da vida dela (só com ciclo anterior); só informação
+    ...totalDaTask(eventos, item.task),
   };
   if (item.papel === 'revisor') return { ...saida, ...diffDoRevisor(c, eventos, item.task, aviso) };
   if (item.papel !== 'correcao') return saida;
@@ -2974,6 +2984,8 @@ export function liberarTeto(cwd, task, sessao, sessaoP) {
     tarefa(plano, task);
     const antes = estadoDaTask(c, task);
     const noTeto = antes.estado === 'no_teto';
+    // GM-36 T4 (REQ-TET-3): o total da liberação do TETO, lido do diário de ANTES dela (o 1º teto não tem; a órfã e a dona sem processo legível não dizem total)
+    const reprovacoes = noTeto ? reprovacoesDaTask(lerDiarioEstrito(c.dirEntrega), task) : null;
     const ilegivel = noTeto ? null : donaIlegivelDa(lerDiarioEstrito(c.dirEntrega), task, sessao);
     const orfa = !noTeto && ilegivel === null && orfaComRetomadaGasta(lerDiarioEstrito(c.dirEntrega), task);
     if (!noTeto && !orfa && ilegivel === null) {
@@ -3017,7 +3029,7 @@ export function liberarTeto(cwd, task, sessao, sessaoP) {
     if (depois.donos !== antes.donos + 1 || depois.estado !== destino) {
       throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task em ${destino} (estado ${depois.estado}, liberações ${antes.donos} → ${depois.donos}); confira o diário`);
     }
-    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa, ...(ilegivel !== null ? { dona_ilegivel: true, dona: ilegivel.sessao } : {}) };
+    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa, ...(reprovacoes !== null ? { reprovacoes } : {}), ...(ilegivel !== null ? { dona_ilegivel: true, dona: ilegivel.sessao } : {}) };
   } catch (e) {
     if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message };
     return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e) };
@@ -3291,7 +3303,8 @@ function liberarComoSombra(c, plano, task, hash, abordagem) {
   if (depois.sombras !== antes.sombras + 1 || depois.estado !== 'pendente') {
     throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task fora do teto (estado ${depois.estado}, liberações da Sombra ${antes.sombras} → ${depois.sombras}); confira o diário`);
   }
-  return { task, entrega: c.entrega, estado: depois.estado, origem: 'sombra', hash, ...(abordagem !== undefined ? { abordagem_nova: abordagem } : {}) };
+  // GM-36 T4 (REQ-TET-3): o total do diário de ANTES da liberação (`eventos`); sem ciclo anterior a resposta é a de hoje
+  return { task, entrega: c.entrega, estado: depois.estado, origem: 'sombra', hash, ...(abordagem !== undefined ? { abordagem_nova: abordagem } : {}), ...totalDaTask(eventos, task) };
 }
 
 /**
@@ -3323,9 +3336,12 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
     } catch (e) {
       // REQ-APV-1: sem argumento e sem entrega na branch, a recusa lista as entregas ainda sem spec aprovada e o comando de cada uma.
       if (entrega !== undefined || !(e instanceof Falha) || e.erro !== 'entrega_nao_inferida') throw e;
-      const pendentes = entregasSemAprovacao(raizPrincipal(cwd));
-      if (pendentes.length === 0) throw e;
-      throw new Falha(e.erro, `${e.message}; entregas sem spec aprovada: ${pendentes.map((id) => `${id} (/${'gabarito-mestre:aprovar'} ${id})`).join(', ')}`);
+      // GM-36 T6 (REQ-DNO-4): a lista é só das em curso; as terminadas entram na conta, nunca na lista. `/aprovar <ID>` vale para qualquer uma.
+      const { emCurso, terminadas } = entregasSemAprovacao(raizPrincipal(cwd));
+      if (emCurso.length === 0 && terminadas === 0) throw e;
+      const conta = `${terminadas} já terminada${terminadas === 1 ? '' : 's'}`;
+      if (emCurso.length === 0) throw new Falha(e.erro, `${e.message}; nenhuma em curso; ${conta}`);
+      throw new Falha(e.erro, `${e.message}; entregas sem spec aprovada: ${emCurso.map((id) => `${id} (/${'gabarito-mestre:aprovar'} ${id})`).join(', ')}${terminadas > 0 ? `, e mais ${conta}` : ''}`);
     }
     resolvido.entrega = c.entrega;
     // Sem a entrega no argumento, o checkout da sessão (T38). Com ela, o checkout da branch da entrega (`checkoutDaEntrega`; nunca worktree de task).
@@ -3401,22 +3417,49 @@ function aprovacaoSemPlano(c, falha, entregaArg) {
 
 /**
  * REQ-APV-1: as entregas de `.harness/entregas/` (forma `ENTREGA_RE`) sem aprovação VIGENTE: o último `spec.aprovada` válido não tem o sha256 dos
- * bytes de hoje da spec (lida do checkout da entrega, como o `/aprovar`), ou não há `spec.aprovada`. Fora da lista: entrega encerrada (publicada) e
- * diário ilegível (não dá para dizer o que falta).
+ * bytes de hoje da spec (lida do checkout da entrega, como o `/aprovar`), ou não há `spec.aprovada`. Fora da lista e fora da conta: entrega encerrada
+ * (publicada) e diário ilegível (não dá para dizer o que falta).
+ * GM-36 T6 (REQ-DNO-4): das que sobram, `{emCurso, terminadas}`: `emCurso` são os ids (a lista da recusa) e `terminadas` só a contagem (`entregaTerminada`).
  */
 function entregasSemAprovacao(raiz) {
+  const r = { emCurso: [], terminadas: 0 };
   let nomes;
-  try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch { return []; }
-  return nomes.filter((id) => {
-    if (!ENTREGA_RE.test(id)) return false;
+  try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch { return r; }
+  for (const id of nomes) {
+    if (!ENTREGA_RE.test(id)) continue;
     try {
-      if (entregaPublicada(raiz, id, SESSAO_QUALQUER)) return false;
-      const ultima = lerDiarioEstrito(diario.dirEntrega(raiz, id)).filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null).at(-1);
-      if (ultima === undefined) return true;
-      const hoje = shaDaSpec(checkoutDaEntrega(raiz, id), { spec: ultima.dados.spec });
-      return !hoje.ok || hoje.sha256 !== ultima.dados.sha256;
-    } catch { return false; }
-  });
+      if (entregaPublicada(raiz, id, SESSAO_QUALQUER)) continue;
+      const eventos = lerDiarioEstrito(diario.dirEntrega(raiz, id));
+      const ultima = eventos.filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null).at(-1);
+      if (ultima !== undefined) {
+        const hoje = shaDaSpec(checkoutDaEntrega(raiz, id), { spec: ultima.dados.spec });
+        if (hoje.ok && hoje.sha256 === ultima.dados.sha256) continue;
+      }
+      if (entregaTerminada(raiz, id, eventos)) r.terminadas += 1;
+      else r.emCurso.push(id);
+    } catch { /* diário ilegível ou checkout ambíguo: fora da lista e da conta, como antes */ }
+  }
+  return r;
+}
+
+/**
+ * GM-36 T6 (REQ-DNO-4, review do plano r2 N1): a regra ÚNICA de "entrega terminada" da lista do `/aprovar`. Nunca lança. Terminada é uma de duas:
+ * (1) o plano é válido, tem task e toda task está `integrada`, `adiada` ou `cortada` no diário (a projeção de `estadoDe`; diário fora da tabela não prova);
+ * (2) a pasta tem `registro.md` e o diário não tem evento de task (`TIPOS_DE_TASK`) nem `entrega.reaberta`, com qualquer plano: é a entrega terminada cujo
+ * diário não está neste clone. Sem `registro.md`, plano ilegível, inválido ou sem task não prova término: a entrega segue na lista.
+ */
+function entregaTerminada(raiz, id, eventos) {
+  const dir = diario.dirEntrega(raiz, id);
+  let plano = null;
+  try { plano = carregarPlano({ raiz, entrega: id, dirEntrega: dir }); } catch { /* ausente, ilegível ou inválido: não prova término */ }
+  const ord = ordenar(eventos);
+  // diário fora da tabela: `estadoDe` devolve `{invalido}`, sem `estado`, e a task não conta como fechada
+  const fechada = (t) => ['integrada', 'adiada', 'cortada'].includes(estadoDe(ord.eventos.filter((x) => TIPOS_DE_TASK.includes(x.tipo) && x.dados?.task === t.id)).estado);
+  if (plano !== null && plano.tasks.length > 0 && ord.ok && plano.tasks.every(fechada)) return true;
+  let registro = false;
+  try { registro = statSync(join(dir, 'registro.md')).isFile(); } catch { /* sem registro.md */ }
+  const semEventoDeTask = !eventos.some((e) => TIPOS_DE_TASK.includes(e.tipo) || e.tipo === 'entrega.reaberta');
+  return registro && semEventoDeTask;
 }
 
 /**

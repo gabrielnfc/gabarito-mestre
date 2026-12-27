@@ -91,7 +91,7 @@ const VEREDITOS = {
  * `concluida.reentrega` (FIEL-8 b, `concluir --motivo`): commit novo depois do `concluir` só em `concluida` (b1, rodada igual) e em
  * `aprovada` (b2, rodada − 1: o APROVADO anulado não conta); em qualquer outro estado é par ausente (b3). O motivo não dá poder: não tira do teto, não pula review.
  * `reaberta.sombra` (GM-14 T36, FIEL-15): SÓ em `no_teto` (⇒ `pendente`, rodada 0); em qualquer outro estado é par ausente: a Sombra nunca grava
- * evento sem efeito que pareça liberação. Os limites da liberação (progresso medido, abordagens esgotadas, orçamento 3×; sem limite numérico, GM-15 T36) são da borda e de `freioDaLiberacao`, que contam no diário.
+ * evento sem efeito que pareça liberação. Os limites da liberação (progresso medido, abordagens esgotadas, orçamento 4,5× o esperado pelo tamanho; sem limite numérico, GM-15 T36) são da borda e de `freioDaLiberacao`, que contam no diário.
  * GM-15 T5 (REQ-ENT-2): `fora.adiada` e `fora.cortada` (`task.fora`) levam a `adiada`/`cortada` SÓ de estado não integrado e sem agente em voo
  * (`pendente`, `concluida`, `reprovada`, `aprovada`, `no_teto`); de `implementando`, `corrigindo`, `em_revisao`, `integrada` ou de outro fora é par ausente.
  * `adiada` e `cortada` são terminais: só `reaberta.fora` (`task.reaberta {de:'fora'}`, dono ou Sombra) sai, para `pendente` com rodada 0 (aprendizado 142).
@@ -705,8 +705,8 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
 
 /** Janela de "mesmo trecho" (emenda 24 m.1): o mesmo arquivo a até 10 linhas de distância. */
 export const TRECHO_LINHAS = 10;
-/** Orçamento (emenda 24 m.2): tempo ou tokens da task acima de 3× a mediana das integradas da entrega. */
-export const FATOR_ORCAMENTO = 3;
+/** Orçamento (REQ-SOM-2, #87, D-G22): tempo ou tokens da task acima de 4,5 vezes o esperado pelo tamanho: mediana das integradas medidas × raiz(arquivos da task ÷ mediana de arquivos dessas integradas). */
+export const FATOR_ORCAMENTO = 4.5;
 /** Liberações da Sombra com `abordagem_nova` que esgotam a task (emenda 22 l.3). */
 export const ABORDAGENS_MAX = 2;
 
@@ -771,6 +771,15 @@ const medianaDe = (v          )                => {
   const m = o.length >> 1;
   return o.length % 2 === 1 ? o[m] : (o[m - 1] + o[m]) / 2;
 };
+
+/** Arquivos da task no plano (REQ-SOM-2), no mínimo 1: task sem arquivos, ou fora do plano, pesa como 1. */
+function arquivosDaTask(plano       , id        )         {
+  const t = (plano?.tasks ?? []).find((x) => x.id === id);
+  return Math.max(1, Array.isArray(t?.arquivos) ? t.arquivos.length : 0);
+}
+
+/** Limite do orçamento: `FATOR_ORCAMENTO` × mediana × raiz(arquivos da task ÷ mediana de arquivos das mesmas integradas). Com arquivos iguais a raiz é 1 (limite exato = 4,5 × mediana). */
+const limiteDoOrcamento = (mediana        , arquivos        , medianaDeArquivos        )         => FATOR_ORCAMENTO * mediana * Math.sqrt(arquivos / medianaDeArquivos);
 
 /** Tempo medido da task (ms): soma, em ordem, de cada `task.iniciada` até o 1º `task.concluida` (implementador e correção) ou `review.veredito` (revisor) seguinte; início sem fim não conta. */
 function tempoDaTask(eventos          , task        )         {
@@ -872,8 +881,8 @@ function sombraRecusou(plano       , evs          , task        )          {
 /**
  * Os freios da liberação pela Sombra, a regra ÚNICA do `liberar --origem sombra`, do `proxima` e do lote do dono (emendas 22 l.3 e 24 m.2), puros sobre o diário:
  * (1) `abordagens_esgotadas`: `ABORDAGENS_MAX` liberações da Sombra desta task com `abordagem_nova` (texto não vazio); as do dono não contam nem zeram;
- * (2) `orcamento_estourado`: tempo da task OU tokens medidos acima de `FATOR_ORCAMENTO`× a mediana das tasks integradas do plano (só as com medida > 0
- * entram). `semMediana`: nenhuma mediana (nem de tempo nem de tokens) ⇒ sem freio por orçamento e o `proxima` avisa. Diário que não ordena ⇒ sem freio.
+ * (2) `orcamento_estourado` (REQ-SOM-2): tempo da task OU tokens medidos acima de `FATOR_ORCAMENTO` × a mediana das tasks integradas do plano (só as com medida > 0
+ * entram) × raiz(arquivos da task ÷ mediana de arquivos dessas mesmas integradas); arquivos são os do plano, no mínimo 1. `semMediana`: nenhuma mediana (nem de tempo nem de tokens) ⇒ sem freio por orçamento e o `proxima` avisa. Diário que não ordena ⇒ sem freio.
  */
 export function freioDaLiberacao(plano       , eventos          , task        )                                                          {
   const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
@@ -884,8 +893,14 @@ export function freioDaLiberacao(plano       , eventos          , task        ) 
     const r = estadoDe(evs.filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === id));
     return !('invalido' in r) && r.estado === 'integrada';
   });
-  const medT = medianaDe(integradas.map((id) => tempoDaTask(evs, id)).filter((n) => n > 0));
-  const medK = medianaDe(integradas.map((id) => tokensDaTask(evs, id)).filter((n)              => n !== null && n > 0));
+  // REQ-SOM-2: a mediana de arquivos olha SÓ as integradas que entraram na mediana de tempo (e, nos tokens, as da mediana de tokens)
+  const comTempo = integradas.map((id) => ({ id, v: tempoDaTask(evs, id) })).filter((x) => x.v > 0);
+  const comTokens = integradas.flatMap((id) => { const v = tokensDaTask(evs, id); return v !== null && v > 0 ? [{ id, v }] : []; });
+  const medT = medianaDe(comTempo.map((x) => x.v));
+  const medK = medianaDe(comTokens.map((x) => x.v));
+  const arquivosMedT = medianaDe(comTempo.map((x) => arquivosDaTask(plano, x.id)));
+  const arquivosMedK = medianaDe(comTokens.map((x) => arquivosDaTask(plano, x.id)));
+  const arquivos = arquivosDaTask(plano, task);
   const semMediana = medT === null && medK === null;
   if (abordagens >= ABORDAGENS_MAX) {
     return { freio: { motivo: 'abordagens_esgotadas', resumo: `${abordagens} abordagens novas da Sombra e a task voltou ao teto sem convergir` }, semMediana };
@@ -905,12 +920,19 @@ export function freioDaLiberacao(plano       , eventos          , task        ) 
   }
   const min = (ms        )         => Math.round((ms / 60_000) * 10) / 10;
   const tempo = tempoDaTask(evs, task);
-  if (medT !== null && tempo > FATOR_ORCAMENTO * medT) {
-    return { freio: { motivo: 'orcamento_estourado', resumo: `gastou ${min(tempo)} min contra a mediana de ${min(medT)} min das integradas (limite ${FATOR_ORCAMENTO}×)` }, semMediana };
+  const fator = String(FATOR_ORCAMENTO).replace('.', ',');
+  if (medT !== null && arquivosMedT !== null) {
+    const limite = limiteDoOrcamento(medT, arquivos, arquivosMedT);
+    if (tempo > limite) {
+      return { freio: { motivo: 'orcamento_estourado', resumo: `gastou ${min(tempo)} min contra a mediana de ${min(medT)} min das integradas (arquivos: ${arquivos} na task, ${arquivosMedT} na mediana); limite ${min(limite)} min (${fator}× o esperado pelo tamanho)` }, semMediana };
+    }
   }
   const tokens = tokensDaTask(evs, task);
-  if (medK !== null && tokens !== null && tokens > FATOR_ORCAMENTO * medK) {
-    return { freio: { motivo: 'orcamento_estourado', resumo: `gastou ${tokens} tokens contra a mediana de ${medK} das integradas (limite ${FATOR_ORCAMENTO}×)` }, semMediana };
+  if (medK !== null && arquivosMedK !== null && tokens !== null) {
+    const limite = limiteDoOrcamento(medK, arquivos, arquivosMedK);
+    if (tokens > limite) {
+      return { freio: { motivo: 'orcamento_estourado', resumo: `gastou ${tokens} tokens contra a mediana de ${medK} das integradas (arquivos: ${arquivos} na task, ${arquivosMedK} na mediana); limite ${Math.round(limite)} tokens (${fator}× o esperado pelo tamanho)` }, semMediana };
+    }
   }
   return { freio: null, semMediana };
 }
@@ -932,4 +954,38 @@ export function liberaTetoDeOrigin(origin         )          {
   const o = origin                                                                                                      ;
   const s = o?.fonte === 'origin' ? o.cfg?.sombra : undefined;
   return s !== null && typeof s === 'object' && s.libera_teto === true;
+}
+
+/** GM-36 T4: a frase do total, a MESMA em todo lugar que o mostra (`4 reprovações no total`; `1 reprovação no total`). */
+export const fraseDoTotal = (n        )         => `${n} ${n === 1 ? 'reprovação' : 'reprovações'} no total`;
+
+/**
+ * GM-36 T4 (REQ-TET-3, #135 itens 1 e 3): o total de reprovações da task na vida inteira dela, a conta ÚNICA do `proxima`, do lote, do DEPENDE, da ATENÇÃO, do liberar e do brief da Sombra.
+ * Conta os `review.veredito` REPROVADO na ordem do diário, só os dados FORA de `no_teto` (ali o veredito é avulso, `chaveDe`). Liberação, retomada e volta de fora não zeram.
+ * Só devolve número com reprovação em ciclo ANTERIOR: a task voltou a `pendente` (rodada 0) saindo do teto ou de fora (`adiada`, `cortada`); no 1º teto o total repetiria a rodada e é `null`.
+ * Liberar uma órfã mantém a rodada (ou volta de `implementando`, sem veredito) e não é ciclo novo. Diário que não ordena, ou task que não projeta ⇒ `null`: nunca um número inventado. Só informação:
+ * nada decide por ele (D-G17). Puro, nunca lança.
+ */
+export function reprovacoesDaTask(eventos          , task        )                {
+  try {
+    const ord = ordenar(eventos); // não é lista ⇒ lança ⇒ `null` (o `catch` abaixo)
+    if (!ord.ok) return null;
+    let estado             = 'pendente';
+    let rodada = 0;
+    let total = 0;
+    let anteriores = 0;
+    for (const e of ord.eventos) {
+      if (!TIPOS_DE_TASK.includes(e.tipo) || e.dados?.task !== task) continue;
+      const c = chaveDe(e, rodada, estado);
+      if (typeof c === 'string') return null;
+      const proximo = TRANSICOES[estado][c.chave];
+      if (proximo === undefined) return null;
+      if (e.tipo === 'review.veredito' && e.dados?.veredito === 'REPROVADO' && estado !== 'no_teto') total += 1;
+      // o ciclo que acaba é o anterior: saída do teto ou de fora para `pendente`
+      if (proximo === 'pendente' && (estado === 'no_teto' || estado === 'adiada' || estado === 'cortada')) anteriores = total;
+      rodada = proximo === 'pendente' ? 0 : (c.rodada ?? rodada);
+      estado = proximo;
+    }
+    return anteriores > 0 ? total : null;
+  } catch { return null; }
 }

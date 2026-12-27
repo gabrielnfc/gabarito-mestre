@@ -428,6 +428,42 @@ test('integrada-antiga-conta: no plano .md a integrada antiga conta 1 vez, mesmo
   assert.deepEqual(linha(p, 'PBI-6').tasks, { total: 2, integradas: 1, estimadas: 0, restantes: 1, fora: 0 });
 });
 
+// ── #190: o aviso do acerto some ao encerrar ────────────────────────────────────────────────────────────────────
+
+const avisosDoAcerto = (p: EstadoProjeto): string[] => p.avisos.filter((x) => /^PBI-9 T2/.test(x) && /encerrar/.test(x));
+function diarioDoAcerto(sessao: string, depois: Array<[string, Record<string, unknown>]> = []): Evento[] {
+  const d = diario(sessao); integrar(d, 'T1'); integrarNoTeto(d, 'T2');
+  for (const [tipo, dados] of depois) d.ev(tipo, dados);
+  return d.evs;
+}
+
+test('projeto-aviso-do-acerto-some-ao-encerrar: no_teto e task.integrada ⇒ 1 aviso com o comando; com entrega.encerrada ⇒ 0 desses, e a contagem é a mesma', () => {
+  const sem = projetarProjeto([arvore([card('PBI-9', 'Em execução')], [entrega('PBI-9', 2, diarioDoAcerto('sE1'))])], OPC);
+  const com = projetarProjeto([arvore([card('PBI-9', 'Em execução')], [entrega('PBI-9', 2, diarioDoAcerto('sE2', [['entrega.encerrada', { pr: 1 }]]))])], OPC);
+  assert.equal(avisosDoAcerto(sem).length, 1, sem.avisos.join(' | '));
+  assert.ok(avisosDoAcerto(sem)[0].includes('/gabarito-mestre:encerrar PBI-9'));
+  assert.equal(avisosDoAcerto(com).length, 0, com.avisos.join(' | '));
+  assert.equal(com.avisos.some((x) => /^PBI-9 T2/.test(x)), false, 'nenhum aviso da T2 sobra');
+  assert.deepEqual(linha(com, 'PBI-9').tasks, linha(sem, 'PBI-9').tasks, 'a contagem não muda');
+  assert.equal(linha(com, 'PBI-9').tasks?.integradas, 2);
+  assert.equal(com.totais.integradas, sem.totais.integradas);
+});
+
+test('projeto-aviso-do-acerto-volta-ao-reabrir: encerrada e depois reaberta ⇒ o aviso volta; card concluído sem entrega.encerrada ⇒ o aviso continua', () => {
+  const reaberta = projetarProjeto([arvore([card('PBI-9', 'Em execução')], [entrega('PBI-9', 2, diarioDoAcerto('sR1', [['entrega.encerrada', { pr: 1 }], ['entrega.reaberta', { motivo: 'x' }]]))])], OPC);
+  assert.equal(avisosDoAcerto(reaberta).length, 1, reaberta.avisos.join(' | '));
+  const concluido = projetarProjeto([arvore([card('PBI-9', 'Concluído')], [entrega('PBI-9', 2, diarioDoAcerto('sR2'))])], OPC);
+  assert.equal(avisosDoAcerto(concluido).length, 1, concluido.avisos.join(' | '));
+});
+
+test('projeto-invalido-sem-integrada-segue-avisado: sequência inválida que não acaba em task.integrada, com a entrega encerrada ⇒ o aviso de estado inválido continua', () => {
+  const d = diario('sI'); integrar(d, 'T1');
+  ateOTeto(d, 'T2'); d.ev('task.integrada', { task: 'T2' }); d.ev('task.concluida', { task: 'T2', motivo: 'gate' });
+  d.ev('entrega.encerrada', { pr: 1 });
+  const p = projetarProjeto([arvore([card('PBI-9', 'Em execução')], [entrega('PBI-9', 3, d.evs)])], OPC);
+  assert.ok(p.avisos.some((x) => /^PBI-9 T2: estado inválido no diário/.test(x)), p.avisos.join(' | '));
+});
+
 test('leitura-so-no-projeto: nenhum outro chamador de validarPlano (src, scripts, gabarito.mjs do mod) passa a opção leitura', () => {
   const aqui = dirname(fileURLToPath(import.meta.url));
   const raizes = [join(aqui, '..', 'src'), join(aqui, '..', 'scripts'), join(aqui, '..', '..', 'mod')];

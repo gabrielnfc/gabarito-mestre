@@ -1,0 +1,626 @@
+[
+  {
+    "nome": "T7a_config_local_no_lugar_da_de_origin",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const idPadrao = idPadraoDe(raiz);",
+    "para": "const idPadrao = JSON.parse(readFileSync(join(raiz, 'harness.config.json'), 'utf8')).fluxo.idPadrao;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-idpadrao-da-origem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7b_specs_da_raiz_e_nao_do_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "specs = ctxHook.lerSpecs(ctxHook.checkout, idPadrao);",
+    "para": "specs = ctxHook.lerSpecs(raiz, idPadrao);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-specs-do-checkout test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7c_com_2_achadas_grava_na_primeira",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.abertas.length >= 2) return {",
+    "para": "if (false) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-2-achadas-recusa test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7c2_so_com_3_ou_mais_achadas_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.abertas.length >= 2) return {",
+    "para": "if (f.abertas.length > 2) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-2-achadas-recusa test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7d_respondida_na_branch_procura_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (respondida) return {",
+    "para": "if (false) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-respondida-na-branch-nao-procura-fora test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7e_diario_alheio_derruba_tudo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (!lido.ok) { ilegiveis.push({ id, motivo: lido.motivo }); continue; }",
+    "para": "if (!lido.ok) throw new Falha('diario_ilegivel', `o diário de ${id} não passa na leitura estrita (${lido.motivo})`);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-diario-alheio-ruim-da-branch test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7f_busca_fora_vale_para_qualquer_gatilho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const aberta = daEntrega.find((p) => p.gatilho === 'd');",
+    "para": "const aberta = daEntrega[0];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-duvida test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7g_conta_so_as_abertas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "else if (foiPergunta(e.eventos, id)) fechadas.push(e.id);",
+    "para": "else if (false) fechadas.push(e.id);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fechada-vence-a-aberta test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7g2_nota_de_duvida_nao_conta_como_ja_foi_duvida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "(x.tipo === 'nota' && x.dados?.tipo === 'duvida') || x.tipo === 'duvida.aberta' || x.tipo === 'operacao.falhou'",
+    "para": "x.tipo === 'duvida.aberta' || x.tipo === 'operacao.falhou'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-toda-pergunta test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7g3_duvida_aberta_nao_conta_como_ja_foi_duvida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "(x.tipo === 'nota' && x.dados?.tipo === 'duvida') || x.tipo === 'duvida.aberta' || x.tipo === 'operacao.falhou'",
+    "para": "(x.tipo === 'nota' && x.dados?.tipo === 'duvida') || x.tipo === 'operacao.falhou'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-as-respondidas test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7h_nao_pula_a_encerrada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (encerramentoDe(e.eventos, e.id).encerrada || !e.eventos.some((x) => idDe(x) === id)) continue;",
+    "para": "if (!e.eventos.some((x) => idDe(x) === id)) continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-encerrada test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7i_busca_fora_com_token_de_vaga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (opcao === null || sessaoDeVaga() || jaFoiAqui) return",
+    "para": "if (opcao === null || jaFoiAqui) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-vaga-nao-busca-fora test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7j_trilhaDe_sem_baseEntrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "branch, idPadrao, specs, baseEntrega, plano:",
+    "para": "branch, idPadrao, specs, plano:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-com-pr-na-next test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7k_id_que_ja_foi_duvida_na_branch_procura_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (opcao === null || sessaoDeVaga() || jaFoiAqui) return",
+    "para": "if (opcao === null || sessaoDeVaga()) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-respondida-nao-procura-fora test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7l_resposta_digitada_grava_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (opcao === null || sessaoDeVaga() || jaFoiAqui) return",
+    "para": "if (sessaoDeVaga() || jaFoiAqui) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-o-botao test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7m_aberta_em_outra_vence_a_respondida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.fechadas.length >= 1) return",
+    "para": "if (f.fechadas.length >= 1 && f.achadas.length === 0) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fechada-vence-a-aberta test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7n_diario_ilegivel_nao_recusa_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.ilegiveis.length >= 1) return",
+    "para": "if (false) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-diario-alheio-ruim test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7n2_diario_ilegivel_so_recusa_com_achada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.ilegiveis.length >= 1) return",
+    "para": "if (f.ilegiveis.length >= 1 && f.achadas.length >= 1) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-diario-alheio-ruim test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7o_resposta_fora_nao_diz_a_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (de_novo.fora === true) return {",
+    "para": "if (false) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7p_resposta_fora_nao_diz_a_pergunta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "JSON.stringify(String(de_novo.texto))",
+    "para": "''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7q_arquivo_solto_vira_diario_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (st?.isDirectory() !== true) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-diario-alheio-ruim test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7r_lote_e_agora_sem_o_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };\n      return ehLote",
+    "para": "      const ctxHook = { sessao: sessaoStdin, cwd, ...(await leituraDoPainel()) };\n      return ehLote",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-duvida test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7s_botao_sem_o_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };\n\n    const opcao",
+    "para": "    const ctxHook = { sessao: sessaoStdin, cwd, ...(await leituraDoPainel()) };\n\n    const opcao",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-idpadrao-da-origem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7t_token_de_espacos_vale_como_vaga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "process.env.GABARITO_VAGA_TOKEN.trim() !== ''",
+    "para": "process.env.GABARITO_VAGA_TOKEN !== ''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-vaga-nao-busca-fora test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7u_sem_token_a_checagem_lanca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "typeof process.env.GABARITO_VAGA_TOKEN === 'string' && process.env.GABARITO_VAGA_TOKEN.trim() !== ''",
+    "para": "process.env.GABARITO_VAGA_TOKEN.trim() !== ''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-vaga-nao-busca-fora test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v_checkout_que_falha_vira_o_cwd",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "    throw new Falha('checkout_ilegivel', ",
+    "para": "    return cwd; throw new Falha('checkout_ilegivel', ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-checkout-ilegivel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7w_base_suposta_no_lugar_da_declarada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const baseEntrega = ctxHook.baseDaTrilha(raiz);",
+    "para": "const baseEntrega = 'main';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-base-igual-ao-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7x_lote_e_agora_sem_a_base_do_painel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };\n      return ehLote",
+    "para": "      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)) };\n      return ehLote",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-duvida test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7y_botao_sem_a_base_do_painel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };\n\n    const opcao",
+    "para": "    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)) };\n\n    const opcao",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-idpadrao-da-origem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z1_operacao_falhou_nao_e_pergunta_com_o_id",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "|| x.tipo === 'operacao.falhou'))",
+    "para": "))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-operacao-resolvida test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z2_resposta_do_dono_nao_prova_pergunta_com_o_id",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "|| (x.tipo === 'dono.resposta' && x.dados?.pergunta === id));",
+    "para": ");",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-toda-pergunta test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z3_aberta_de_outro_gatilho_nao_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (daEntrega.length > 0) abertas.push(e.id);",
+    "para": "if (aberta !== undefined) abertas.push(e.id);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-toda-pergunta test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z4_aberta_tambem_vira_fechada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (daEntrega.length > 0) abertas.push(e.id);\n      else if",
+    "para": "if (daEntrega.length > 0) abertas.push(e.id);\n      if",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z5_texto_da_recusa_sem_adiada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "já foi respondida, fechada ou adiada na entrega",
+    "para": "já foi respondida ou fechada na entrega",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-conta-toda-pergunta test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z6_mudou_de_lugar_entre_a_conferencia_e_a_gravacao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (de_novo.dir !== a.dir || de_novo.rotulo !== a.rotulo) return",
+    "para": "if (false) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-mudou-de-lugar test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z6b_mudou_de_lugar_so_o_rotulo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (de_novo.dir !== a.dir || de_novo.rotulo !== a.rotulo) return",
+    "para": "if (de_novo.dir !== a.dir) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-mudou-de-lugar test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z14_gh_volta_a_nunca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "gh: ctxHook.ghDe(raiz, idDir ?? '_sem-id', []),",
+    "para": "gh: 'nunca',",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-gh-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z15_gh_sempre_da_chave_sem_id",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "gh: ctxHook.ghDe(raiz, idDir ?? '_sem-id', []),",
+    "para": "gh: ctxHook.ghDe(raiz, '_sem-id', []),",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-gh-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z7_specs_com_leitura_propria_do_cabecalho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "specs = ctxHook.lerSpecs(ctxHook.checkout, idPadrao);",
+    "para": "specs = ctxHook.lerSpecs(ctxHook.checkout, idPadrao).map((s) => ({ ...s, pbi: s.pbi ?? (/PBI:\\s*([A-Za-z0-9-]+)/.exec(readFileSync(join(ctxHook.checkout, s.caminho), 'utf8').split('\\n').slice(0, 15).join('\\n')) ?? [])[1] ?? null }));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-specs-da-mesma-leitura-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z8_spec_que_nao_le_vira_sem_spec",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "catch (e) { throw new Falha('specs_ilegiveis', `não consegui ler as specs (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }",
+    "para": "catch { specs = []; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-specs-ilegiveis test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z9_ledgerdir_do_disco_e_nao_o_de_origin",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const cfg = lerConfigOrigin(raiz).cfg;",
+    "para": "const cfg = JSON.parse(readFileSync(join(raiz, 'harness.config.json'), 'utf8'));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-ledger-da-origem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z10_plano_so_com_tasks_identifica",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const plano = ctxHook.carregarPlano({ raiz, entrega: id, dirEntrega: diario.dirEntrega(raiz, id) });",
+    "para": "const plano = JSON.parse(readFileSync(join(raiz, '.harness', 'entregas', id, 'plano.json'), 'utf8'));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-plano-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z11_plano_valido_nao_identifica",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "return { tasks: plano.tasks.map((t) => t.id) };",
+    "para": "return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-plano-valido-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z12_link_simbolico_pulado_sem_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (st?.isFile() !== true) ilegiveis.push({ id, motivo: 'não é pasta nem arquivo comum' });",
+    "para": "if (false) ilegiveis.push({ id, motivo: 'não é pasta nem arquivo comum' });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-entrega-que-e-link-simbolico test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7z13_arquivo_solto_vira_diario_ilegivel_com_o_link",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (st?.isFile() !== true) ilegiveis.push({ id, motivo: 'não é pasta nem arquivo comum' });",
+    "para": "ilegiveis.push({ id, motivo: 'não é pasta nem arquivo comum' });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-diario-alheio-ruim test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v01_fato_branch_fora_da_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "branch, idPadrao, specs, baseEntrega, plano:",
+    "para": "branch: null, idPadrao, specs, baseEntrega, plano:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-specs-do-checkout test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v02_fato_idpadrao_fora_da_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "branch, idPadrao, specs, baseEntrega, plano:",
+    "para": "branch, idPadrao: '^$', specs, baseEntrega, plano:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-specs-do-checkout test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v03_fato_specs_fora_da_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "branch, idPadrao, specs, baseEntrega, plano:",
+    "para": "branch, idPadrao, specs: [], baseEntrega, plano:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-specs-do-checkout test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v04_fato_plano_fora_da_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "plano: idDir === null ? null : lerPlano(ctxHook, raiz, idDir),",
+    "para": "plano: null,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-plano-valido-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v05_fato_ledger_fora_da_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),",
+    "para": "ledger: false,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-ledger-da-origem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v07_fato_sessao_fora_da_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "sessao: ctxHook.sessao ?? null, //",
+    "para": "sessao: null, //",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-sessao-ligada-igual-ao-painel-cena-assunto test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v08_ctx_sessao_fora_das_perguntas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const ctx = { sessao: ctxHook.sessao, ultimas,",
+    "para": "const ctx = { sessao: undefined, ultimas,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-sessao-do-stdin-igual-ao-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v09_ctx_ultimas_fora_das_perguntas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const ctx = { sessao: ctxHook.sessao, ultimas,",
+    "para": "const ctx = { sessao: ctxHook.sessao, ultimas: [],",
+    "teste": "node --experimental-strip-types --test --test-name-pattern contexto-ultimas-no-hook test/responder.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v10_ctx_auxiliar_fora_das_perguntas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "...(auxiliar === undefined ? {} : { auxiliar })",
+    "para": "...{}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-auxiliar-igual-ao-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v11_auxiliar_sem_os_diarios_das_entregas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "sessaoAuxiliarEm([...deEntregas, ...lidos.map((l) => l.eventos)], sessao)",
+    "para": "sessaoAuxiliarEm([...lidos.map((l) => l.eventos)], sessao)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-auxiliar-igual-ao-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v12_fora_com_fatos_da_entrega_errada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "abertasDe(e.eventos, fatosDe(e.id))",
+    "para": "abertasDe(e.eventos, fatosDe(null))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-fatos-da-outra-entrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v13_fora_conta_pergunta_de_outro_id",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": ".filter((p) => p.id === id);",
+    "para": ".filter(() => true);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-conta-o-id test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v15_fora_sem_a_lista_de_ilegiveis",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "ilegiveis: ilegiveis.map((i) => i.id) };",
+    "para": "ilegiveis: [] };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-achada-fora-com-diario-ilegivel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v16_nomes_sem_o_e",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const nomes = (lista) => lista.join(' e ');",
+    "para": "const nomes = (lista) => lista.join(',');",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-2-achadas-recusa test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v17_achadas_vazia_grava_assim_mesmo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.achadas.length === 0) return",
+    "para": "if (false) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-encerrada test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v18_dir_da_entrega_errado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "entregas.push({ id, dir, eventos: lido.eventos });",
+    "para": "entregas.push({ id, dir: base, eventos: lido.eventos });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v19_texto_da_recusa_sem_onde",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const ONDE = 'abra a conversa no clone e na branch em que o painel mostrou a pergunta';",
+    "para": "const ONDE = 'x';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-2-achadas-recusa test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v20_plano_que_nao_le_vira_plano_vazio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "  } catch {\n    return null;\n  }\n}\n\nfunction temLedger",
+    "para": "  } catch {\n    return { tasks: [] };\n  }\n}\n\nfunction temLedger",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-plano-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v21_plano_sem_os_ids_das_tasks",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "return { tasks: plano.tasks.map((t) => t.id) };",
+    "para": "return { tasks: [] };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-plano-ids-do-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v22_ancora_de_qualquer_id",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "(idDe(x) === id && ((x.tipo === 'nota'",
+    "para": "(((x.tipo === 'nota'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-conta-o-id test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v23_specs_sempre_vazias",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "return { checkout: checkoutDaSessao(cwd), lerSpecs, carregarPlano };",
+    "para": "return { checkout: checkoutDaSessao(cwd), lerSpecs: () => [], carregarPlano };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-specs-do-checkout test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v24_mensagem_com_o_rotulo_no_lugar_da_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "Resposta registrada na ${de_novo.entrega}:",
+    "para": "Resposta registrada na ${de_novo.rotulo}:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v25_texto_da_pergunta_fora_vazio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "texto: a.abertas.find((p) => p.id === id).texto",
+    "para": "texto: ''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-mensagem-da-entrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v26_ledgerdir_ignorado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "cfg?.fluxo?.ledgerDir)",
+    "para": "undefined)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-ledger-da-origem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v28_painel_que_nao_carrega_vira_base_e_gh_supostos",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "throw new Falha('painel_ilegivel', `não consegui carregar a leitura do painel (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);",
+    "para": "return { baseDaTrilha: () => undefined, ghDe: () => 'nunca' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-painel-que-nao-carrega test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v29_checkout_que_falha_vira_o_cwd_com_specs_vazias",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "throw new Falha('checkout_ilegivel', ",
+    "para": "return { checkout: cwd, lerSpecs: () => [], carregarPlano: () => { throw new Error('x'); } }; throw new Falha('checkout_ilegivel', ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-checkout-ilegivel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v30_ilegivel_antes_da_fechada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.fechadas.length >= 1) return",
+    "para": "if (f.fechadas.length >= 1 && f.ilegiveis.length === 0) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-recusas-em-ordem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v31_ilegivel_antes_das_abertas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (f.abertas.length >= 2) return",
+    "para": "if (f.abertas.length >= 2 && f.ilegiveis.length === 0) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-recusas-em-ordem test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v32_jafoiaqui_sem_o_sem_id",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (foiPergunta(l.eventos, id)) jaFoiAqui = true;",
+    "para": "if (l.rotulo !== '_sem-id' && foiPergunta(l.eventos, id)) jaFoiAqui = true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-jafoiaqui-conta-o-sem-id test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v33_qualquer_resposta_fecha_o_id",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "(x.tipo === 'dono.resposta' && x.dados?.pergunta === id)",
+    "para": "x.tipo === 'dono.resposta'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-resposta-a-outra-pergunta-nao-fecha-este-id test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v34_link_simbolico_sem_aviso_por_pasta_que_nao_abre",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (st?.isDirectory() !== true) {\n      if (st?.isFile() !== true) ilegiveis.push",
+    "para": "if (st?.isDirectory() !== true) {\n      if (st?.isFile() !== true) 0 && ilegiveis.push",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-entrega-que-e-link-simbolico test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v35_diario_alheio_que_nao_le_some_sem_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "if (!lido.ok) { ilegiveis.push({ id, motivo: lido.motivo }); continue; }",
+    "para": "if (!lido.ok) { continue; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-achada-fora-com-diario-ilegivel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7v36_mensagem_corta_a_pergunta_em_160",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "JSON.stringify(String(de_novo.texto))",
+    "para": "JSON.stringify(String(de_novo.texto).slice(0, 160))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-pergunta-longa-da-operacao test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

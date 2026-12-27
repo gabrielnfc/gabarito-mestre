@@ -1,23 +1,23 @@
 [
  {
   "nome": "T47a_sem_marca_do_processo",
-  "de": "  if (recargaDaVersao === v.instalada) return;\n",
-  "para": "\n",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (e.marca === 'ausente') return { acao: 'pedir_reload', chave };",
+  "para": "return { acao: 'pedir_reload', chave };",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/recarga.js",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T47b_marca_por_id_da_conversa",
-  "de": "  if (recargaDaVersao === v.instalada) return;\n",
-  "para": "  if (recargaDaVersao === `${v.instalada}:${await sessaoDoMod($)}`) return;\n",
+  "de": "    return { carregada: o.carregada, instalada: o.instalada, processo: lerProcesso(o.processo) };",
+  "para": "    return { carregada: o.carregada, instalada: o.instalada, processo: lerProcesso(o.processo === null || typeof o.processo !== 'object' ? o.processo : { ...o.processo, ppid: o.processo.ppid + Number(String(await $.session.id()).replace(/\\D/g, '')) }) };",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T47c_marca_nao_gravada_antes_do_reload",
-  "de": "  recargaDaVersao = v.instalada;\n",
+  "de": "  if (!(await gravarMarca($, passo.chave, nova))) { // sem marca gravada o reload não se pede: não haveria como não repetir\n    try { await $.store.delete(passo.chave); } catch { /* a marca que ficou sem releitura não pode virar aviso de sessão nova sem pedido */ }\n    await avisarSemMarca($, v);\n    return;\n  }\n",
   "para": "\n",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
@@ -25,8 +25,8 @@
  },
  {
   "nome": "T47d_grava_nota_no_diario",
-  "de": "  await avisar($, `gabarito: plugin recarregado (",
-  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'plugin recarregado' } });\n  await avisar($, `gabarito: plugin recarregado (",
+  "de": "  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
+  "para": "  const { c } = await loopAtivo($);\n  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'pedi o reload do plugin' } });\n  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"

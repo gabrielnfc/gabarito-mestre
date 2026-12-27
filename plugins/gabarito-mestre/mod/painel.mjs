@@ -5,7 +5,7 @@
  * `renderPainel` do `dist/` (a largura só existe dentro do `ui.render`, D-M1). Nada aqui projeta: D2 da spec continua valendo.
  *
  * PUREZA. O topo do módulo não toca `$`: as funções puras (`faixaDe`, `linhasDaPane`, `interpretarSaida`, `montarPedido`, `comandoParaPrompt`,
- * `chaveMod`, `classeDaFalha`, ...) são importadas pelo node na costura P9 (`gates/test/painel-costura.test.mjs`). Sem `node:*`, sem `import()`
+ * `chaveMod`, `classeDaFalha`, ...) são importadas pelo node na costura P9 (`gates/test/painel-costura.test.mjs`). Sem `node:*`, sem import dinâmico
  * (o mod carrega o `dist/` por import estático, como `gabarito.mjs`). O estado do módulo (`S`) recomeça num reload do mod.
  *
  * CONTRATO DE FALHA. Falha de leitura (ponte, JSON, timeout) vira linha `painel: ...` em `warning` e NUNCA toast, `ui.log` ou `append`; o último estado bom
@@ -637,9 +637,10 @@ export function lerBaseGravada({ sessao } = {}) {
   return { argv: ['node', '-e', SCRIPT_LER_BASE], stdin: JSON.stringify({ sessao }) };
 }
 
+// o `\x28` do script é o parêntese do import dinâmico: o node lê igual, e o texto "import" colado ao parêntese não aparece no arquivo (#165)
 const SCRIPT_ONBOARDING = `/*gabarito:onboarding*/
 const { url, raiz } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-import(url).then((m) => { process.stdout.write(JSON.stringify({ ok: true, onboarding: m.temOnboarding(raiz) === true }) + '\\n'); }).catch(() => process.exit(1));`;
+import\x28url).then((m) => { process.stdout.write(JSON.stringify({ ok: true, onboarding: m.temOnboarding(raiz) === true }) + '\\n'); }).catch(() => process.exit(1));`;
 
 /**
  * Pergunta ao predicado ÚNICO da guarda (`temOnboarding`, gates/dist/guarda.js) se o repo tem onboarding (GM-14 T60, emenda 68): sem ele o mod
@@ -886,9 +887,14 @@ function cancelarRelogio() {
   try { r?.cancel(); } catch { /* já cancelado */ }
 }
 
+/** Pode abrir a Pane: local lateral (nunca os dois), não fechada pelo dono e a preferência ligada. */
+function podeAbrir() {
+  return S.local === 'lateral' && !S.fechadaPeloDono && S.prefs.ligado !== false;
+}
+
 /** Abre a Pane sem `focus`. Fechada pelo dono nunca reabre por refresh; local `acima` nunca abre (nunca os dois). Devolve o `UiOpenResult` ou `null`. */
 export async function abrirPainel($) {
-  if (S.fechadaPeloDono || S.prefs.ligado === false || S.local !== 'lateral') return null;
+  if (!podeAbrir()) return null;
   S.aberta = true;
   let r = null;
   try { r = await $.ui.open({ id: ID_PANE, title: 'gabarito' }); } catch { return null; }
@@ -1198,6 +1204,19 @@ async function aplicarLocal($, lista) {
   await lerPanes($);
 }
 
+/**
+ * GM-36 T2 (#105): a falha da 1ª leitura abre o painel com o aviso, no lugar de deixar o dono sem Pane e sem o motivo. Abre quando TODAS valem: nenhuma
+ * leitura boa nesta carga do mod; a classe não é `sem_loop` (projeto sem entrega não é falha para o dono); a Pane pode abrir (lateral, não fechada pelo
+ * dono, preferência ligada) e ainda não foi aberta nem está listada; a pasta tem onboarding (por último: gasta um `node`). LIMITE: a consulta do
+ * onboarding também roda `node`; se ele não inicia, ela não confirma e o painel não abre, como antes.
+ */
+async function abrirNaFalha($, cwd, s, listadas) {
+  if (S.ultimaOkMs !== null || s.classe === 'sem_loop') return false;
+  if (!podeAbrir() || S.aberta) return false;
+  if (Array.isArray(listadas) && listadas.some((x) => x?.id === ID_PANE)) return false;
+  return await comOnboarding($, cwd); // `cwd` nulo (sem raiz): `pedidoOnboarding` devolve null e a resposta é false
+}
+
 async function uma($, motivo) {
   await preparar($);
   await aplicarLocal($, await lerPanes($));
@@ -1222,7 +1241,8 @@ async function uma($, motivo) {
   if (s.classe !== 'ok') { // GM-14 T20 (FIEL-10 e): "sem loop" também é falha de leitura; nada se esconde nem o relógio para
     S.falha = s; S.semLoop = false;
     S.semLerS = S.ultimaOkMs === null ? null : Math.max(0, Math.round((t1 - S.ultimaOkMs) / 1000));
-    await lerPanes($);
+    const listadas = await lerPanes($);
+    if (await abrirNaFalha($, cwd, s, listadas)) { await abrirPainel($); await lerPanes($); }
     redesenhar($);
     return;
   }

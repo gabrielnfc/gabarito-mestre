@@ -28,6 +28,7 @@ import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, limpezaConfirmada, M
 import { reciboInvalido, RECIBO_TETO } from '../gates/dist/formas.js'; // GM-33 T24 (REQ-CTX-1): a forma do recibo da 2.8.1 (`reciboInvalido`), válida sem esperar a T23
 import { limiteDoContexto, lerContextoDeOrigin } from '../gates/dist/limite-contexto.js'; // GM-26 T7: a regra do limite em tokens e a config `contexto` (a mesma do CLI, do Stop e do painel)
 import { comandoPainel, iniciarPainel, lerBaseDaSessao, marcarAguardando, publicarBase, publicarLeitura, registrarPainel, turnoDoPainel, USO_GABARITO } from './painel.mjs'; // E4 T10: Pane, faixa, atualização e aviso do PAROU (nada do pouso depende dele)
+import { chaveDaMarca, estadoDaMarca, lerProcesso, marcaNova, marcasVelhas, PREFIXO_MARCA, proximoPasso, versaoMaior } from '../gates/dist/recarga.js'; // GM-36 T3 (REQ-MIU-1, #165): a decisão do reload, pura e testada em gates
 import { comandoChat, registrarChat } from './chat.mjs'; // GM-14 T5: linha de ferramenta em linguagem natural (`ToolGroup`) e `/gabarito chat cru|natural`
 
 const ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -119,7 +120,7 @@ const fs = require('node:fs'), path = require('node:path'), cp = require('node:c
 const { url, sinal, arquivo } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
 const raiz = path.dirname(comum);
-import(url).then((m) => {
+import\x28url).then((m) => {
   if (m.temOnboarding(raiz) !== true) return;
   const fim = path.join(raiz, '.harness', arquivo); fs.mkdirSync(path.dirname(fim), { recursive: true });
   const tmp = fim + '.' + process.pid + '.tmp';
@@ -141,7 +142,7 @@ const SCRIPT_LER_SINAL = `/*gabarito:lersinal*/
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
 const { arquivo } = JSON.parse(fs.readFileSync(0, 'utf8'));
 let comum = null;
-try { comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { if (e.status !== 128) process.exit(1); } // 128 = fora de repositório: ali o gravador não grava, então não há sinal a ler (arquivo ausente)
+try { comum = cp.execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { if (e.status !== 128) process.exit(1); } // 128 é qualquer erro fatal do git, não só "fora de repositório" (também repositório ilegível ou de outro dono): todos valem arquivo ausente, e fora de repositório o gravador não grava, então não há sinal a ler
 let texto = null;
 if (comum !== null) { try { texto = fs.readFileSync(path.join(path.dirname(comum), '.harness', arquivo), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') process.exit(1); } }
 process.stdout.write(JSON.stringify({ ok: true, texto }) + '\\n');`;
@@ -299,13 +300,13 @@ export function garantirRelogioDoGabarito($) {
 }
 
 /**
- * GM-26 T10 c2 (emenda 11, REQ-POU-1, spec:139 e :142): a regra de "base alta repetida" mora no `loop.mjs` (`acaoDoContexto`, `baseNoLimite`, `itensComBaseAlta`); o mod só importa arquivo relativo e `import()` não roda nele,
+ * GM-26 T10 c2 (emenda 11, REQ-POU-1, spec:139 e :142): a regra de "base alta repetida" mora no `loop.mjs` (`acaoDoContexto`, `baseNoLimite`, `itensComBaseAlta`); o mod só importa arquivo relativo e a importação dinâmica não roda nele,
  * então a consulta vai por um processo node (o padrão do sinal do loop acima), nunca por cópia da regra. Entra `{url do loop.mjs, acao do núcleo, semTeto, ctx {baseAlta, exigeDecidida, config}}`; sai `{ok, acao}`.
  */
 export const SCRIPT_REGRA_BASE_ALTA = `/*gabarito:basealta*/
 const fs = require('node:fs');
 const { url, acao, semTeto, ctx } = JSON.parse(fs.readFileSync(0, 'utf8'));
-import(url).then((m) => { process.stdout.write(JSON.stringify({ ok: true, acao: m.acaoDoContexto(acao, ctx, () => semTeto) }) + '\\n'); }).catch(() => process.exit(1));`;
+import\x28url).then((m) => { process.stdout.write(JSON.stringify({ ok: true, acao: m.acaoDoContexto(acao, ctx, () => semTeto) }) + '\\n'); }).catch(() => process.exit(1));`;
 
 /** `{argv, stdin}` da consulta da regra (`acaoDoContexto` do `loop.mjs`) para o `$.process.run`. Dado fora da forma ⇒ `null`. */
 export function consultarRegraBaseAlta({ pluginRoot, acao, semTeto, baseAlta, config } = {}) {
@@ -807,7 +808,7 @@ function clearAdiado(r) {
 export const SCRIPT_ORIGEM = `/*gabarito:origem*/
 const fs = require('node:fs');
 const { url, raiz } = JSON.parse(fs.readFileSync(0, 'utf8'));
-import(url).then((m) => {
+import\x28url).then((m) => {
   const o = m.lerConfigOrigin(raiz);
   const s = o?.cfg?.sombra;
   const cfg = { ...(s !== null && typeof s === 'object' ? { sombra: { libera_teto: s.libera_teto } } : {}), ...(o?.cfg !== null && typeof o?.cfg === 'object' && Object.hasOwn(o.cfg, 'contexto') ? { contexto: o.cfg.contexto } : {}) };
@@ -1040,7 +1041,7 @@ async function desfazerNegados($) {
  * REQ-LOOP-5, task em voo sem agente (Q-T13F D1): `iniciar` sem `Agent` (um hand-back entrou entre os dois). No fim normal do turno, com
  * vivos = 0, sem hand-back a caminho, sem pausa e sem `parar`, pergunta ao núcleo (Q-T13G) e segue a resposta dele, sem conta própria:
  * - `retomar` ⇒ reabre a task que o núcleo nomeou (origem `retomada`) e abre um turno, sem pousar nele. GM-15 T12 (REQ-AUT-1) e GM-34 T1 (REQ-TET-2): a retomada
- *   é de 1 vez por trecho sem progresso, contada pelo núcleo no diário inteiro (`orfaComRetomadaGasta`): `task.concluida` sem motivo e `review.veredito` da task devolvem a vez; `liberar`, `task.iniciada` e a reentrega (`concluir --motivo`) não a devolvem, salvo a reentrega por `gate` com sha diferente do que o último revisor recebeu (há commit que ele não viu; GM-35 T7, REQ-TET-2).
+ *   é de 1 vez por trecho sem progresso, contada pelo núcleo no diário inteiro (`orfaComRetomadaGasta`): `task.concluida` sem motivo, `review.veredito` da task e a reentrega (`concluir --motivo`) por `gate` com sha diferente do que o último revisor recebeu (há commit que ele não viu; GM-35 T7, REQ-TET-2) devolvem a vez; `liberar`, `task.iniciada` e a reentrega nas outras formas não a devolvem.
  * - `parar nao_conseguiu` de uma task em voo (a 2ª órfã) ⇒ grava `loop.parar {nao_conseguiu, task}` e avisa; nunca reabre de novo.
  * - `parar` com outro motivo ⇒ grava esse `parar` e não reabre nem abre turno.
  * Qualquer outra ação, leitura ruim ou `task.reaberta` que não grava: não reabre e devolve `false` (o núcleo decide, como antes).
@@ -1348,7 +1349,9 @@ async function negaPorPendencia($, c) {
 
 // ─────────────────────────────────────────────────────────────── GM-32 T46 (REQ-POU-1, emenda 8): recarregar o plugin depois de um update
 // Depois de `claude plugin update` a sessão segue com o plugin ANTIGO até o dono digitar /reload-plugins. Medido (docs/aprendizados/gm32-spike-reload.md): `$.command.run({ command: 'reload-plugins' })` não lança,
-// recarrega skills, agents e hooks, e o mod segue vivo (estado do módulo mantido, store persiste). Limite medido: o código do PRÓPRIO mod não recarrega por ele (módulo "unchanged").
+// recarrega skills, agents e hooks, e o store persiste. O código do PRÓPRIO mod pode não recarregar por ele (módulo "unchanged"): a carregada segue velha e o mod pede uma sessão nova (GM-36 T3).
+// Medido na #165 (2.1.358, 2026-12-26): quando algum arquivo do mod tem o texto de importação dinâmica, até em comentário, o módulo é recriado em TODO reload e a memória dele zera:
+// por isso a marca da recarga mora no `$.store` (por processo e por versão, em gates/src/recarga.ts) e nenhum arquivo do fecho do mod traz esse texto (gates/test/mod-sem-import.test.mjs).
 // A versão carregada é a do `plugin.json` na raiz que a sessão carregou (`$.plugin.root`); a instalada, a do `installed_plugins.json` do Claude (a mesma pasta de cache da raiz carregada). Fora do cache (`--plugin-dir`) não há o que comparar.
 const VERSAO_RE = /^[0-9A-Za-z.+-]{1,40}$/;
 export const SCRIPT_VERSOES = `/*gabarito:versao*/
@@ -1372,9 +1375,19 @@ try {
   const vale = doProjeto.length > 0 ? doProjeto : doUsuario;
   if (vale.length === 1 && vale[0] !== null) instalada = ler(vale[0].installPath) ?? (typeof vale[0].version === 'string' ? vale[0].version : null);
 } catch {}
-process.stdout.write(JSON.stringify({ carregada: ler(raiz), instalada }) + '\\n');`;
+const carregada = ler(raiz);
+// O processo (GM-36 T3): o pai deste node é o Claude Code (medido: 1 por processo, com 3 sessões). Só quando as versões diferem: é a única hora em que a marca da recarga precisa dele.
+// O texto do início depende do idioma e do fuso do ambiente: o \`ps\` roda com LC_ALL=C e TZ=UTC, como em gates/src/vaga.ts. Sem processo legível, \`processo\` fica nulo.
+let processo = null;
+if (carregada !== null && instalada !== null && carregada !== instalada) {
+  try {
+    const inicio = require('node:child_process').execFileSync('ps', ['-o', 'lstart=', '-p', String(process.ppid)], { encoding: 'utf8', env: { PATH: process.env.PATH || '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' }, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }).trim().replace(/\\s+/g, ' ');
+    if (/^[A-Z][a-z]{2} [A-Z][a-z]{2} \\d{1,2} \\d\\d:\\d\\d:\\d\\d \\d{4}$/.test(inicio)) processo = { ppid: process.ppid, inicio };
+  } catch {}
+}
+process.stdout.write(JSON.stringify({ carregada, instalada, processo }) + '\\n');`;
 
-/** `{ carregada, instalada }` quando as duas versões são legíveis e na forma; senão `null` (ponte muda, forma estranha, entrada ambígua). */
+/** `{ carregada, instalada, processo }` quando as duas versões são legíveis e na forma (o processo, nulo se não leu); senão `null` (ponte muda, forma estranha, entrada ambígua). */
 async function lerVersoes($) {
   try {
     const r = await $.process.run(['node', '-e', SCRIPT_VERSOES], { stdin: JSON.stringify({ raiz: $.plugin.root, cwd: await $.session.root() }), timeoutMs: 3000 });
@@ -1382,14 +1395,8 @@ async function lerVersoes($) {
     const o = JSON.parse(r.stdout);
     if (typeof o?.carregada !== 'string' || typeof o?.instalada !== 'string') return null;
     if (!VERSAO_RE.test(o.carregada) || !VERSAO_RE.test(o.instalada)) return null;
-    return { carregada: o.carregada, instalada: o.instalada };
+    return { carregada: o.carregada, instalada: o.instalada, processo: lerProcesso(o.processo) };
   } catch { return null; }
-}
-
-/** As duas versões quando DIFERENTES; senão `null` (iguais ou ilegíveis: nunca recarrega). */
-async function versaoNova($) {
-  const o = await lerVersoes($);
-  return o === null || o.carregada === o.instalada ? null : o;
 }
 
 /** Livre para recarregar: nada em voo e nenhum pouso pendente. Sem entrega (sem loop) não há o que prender; dúvida de leitura (diário, plano, store, fs) ADIA. */
@@ -1406,35 +1413,98 @@ async function livreParaRecarregar($, c) {
   } catch { return false; }
 }
 
-// GM-32 T47 (r1): a marca da recarga é do PROCESSO, não da conversa nem do store. O id da conversa troca no /clear dentro do mesmo processo e a versão carregada (`$.plugin.root`) é a do processo; o módulo vive através do reload e do /clear (spike :7). Duas sessões = dois processos = duas instâncias do módulo, cada uma com a sua marca; o `$.store` (da máquina) não guarda marca: nada cresce e a de uma nunca cala a outra.
-let recargaDaVersao = null; // versão instalada para a qual ESTE processo já pediu o reload (ou tentou)
+// GM-36 T3 (REQ-MIU-1, #165): a decisão mora em `gates/src/recarga.ts` (puro, testado em gates); aqui só se lê o mundo (versões, processo, store, hora) e se executa o passo.
+// A marca (`recarga:<ppid>@<início do processo>:<versão instalada>`) é gravada no `$.store` ANTES do reload e relida: o store é o único estado que atravessa o módulo recriado
+// (a memória do mod zera a cada reload enquanto o texto de importação dinâmica estiver em algum arquivo dele). Não gravou, ou não há processo legível ⇒ 0 reload e 1 aviso que pede /reload-plugins.
+// Dentro do mesmo módulo (= o mesmo processo; o pid não muda) o reload de uma versão sai 1 vez, mesmo que a marca suma do store ou que o início do processo (`ps lstart`) mude: vale a memória do módulo, `pedida:<ppid>:<versão>`.
+// Limites declarados: (1) a marca vale 30 dias (ao gravar uma marca nova saem as mais velhas); sessão aberta há mais tempo pode perder a marca e, se o módulo for recriado, pedir 1 reload a mais; o mesmo se a marca sumir do store ou o início do processo mudar e DEPOIS o módulo for recriado (o aviso pela memória do módulo não regrava a marca: 2 reloads e até 4 avisos).
+// (2) Módulo recriado depois de um reload que não pegou, com o `ps` ilegível nesse turno: a memória zerou e sai o aviso de digitar `/reload-plugins` depois do "pedi o reload". (3) Outro processo com o mesmo pid é módulo novo e recarrega (a marca leva o início).
+const avisosDaRecarga = new Set(); // o que ESTE módulo já fez e já disse: `pedida:<ppid>:<versão>` e `pedida:<versão>` (o reload foi pedido; a 2ª vale para quando o processo não se lê), `sessao-nova:<versão>` e `sem-marca:<versão>` (o aviso saiu). O que vale entre módulos é a marca no store
 
-/** No fim normal de turno: versão instalada ≠ carregada, livre, interativo ⇒ UM `reload-plugins` por versão instalada POR PROCESSO (GM-32 T47). Marcada ANTES do reload: lançar nunca repete. Falha em uma sessão não cala as outras (marca em memória). */
-async function recarregarPlugin($) {
-  if (!interativo) return;
-  const v = await versaoNova($);
-  if (v === null) return;
-  if (recargaDaVersao === v.instalada) return;
-  let c = null;
+/** Grava a marca e a relê: `true` só se o store devolve o que foi gravado. Store que nega, que não guarda ou que devolve outra coisa ⇒ `false`. */
+async function gravarMarca($, chave, marca) {
   try {
-    c = (await loopAtivo($)).c;
-    if (!(await livreParaRecarregar($, c))) return;
+    await $.store.set(chave, marca);
+    const lida = estadoDaMarca(await $.store.get(chave));
+    return typeof lida === 'object' && lida.em === marca.em && lida.sessaoNova === marca.sessaoNova;
+  } catch { return false; }
+}
+
+/** Só ao gravar uma marca nova: sai do store a marca `recarga:` com mais de 30 dias. Store sem `keys`, que nega ou que devolve outra forma ⇒ segue sem limpar. */
+async function limparMarcasVelhas($, agora) {
+  try {
+    const chaves = await $.store.keys();
+    if (!Array.isArray(chaves)) return;
+    const entradas = [];
+    for (const k of chaves) {
+      if (typeof k !== 'string' || !k.startsWith(PREFIXO_MARCA)) continue; // só as nossas: o resto do store nunca é lido
+      try { entradas.push([k, await $.store.get(k)]); } catch { /* ilegível: fica */ }
+    }
+    for (const k of marcasVelhas(entradas, agora)) { try { await $.store.delete(k); } catch { /* fica para a próxima */ } }
+  } catch { /* sem limpeza: a marca nova já está gravada */ }
+}
+
+/** Sem marca, nada de reload: 1 aviso por versão instalada neste módulo, pedindo ao dono o `/reload-plugins`. */
+async function avisarSemMarca($, v) {
+  const chave = `sem-marca:${v.instalada}`;
+  if (avisosDaRecarga.has(chave)) return;
+  avisosDaRecarga.add(chave);
+  await avisar($, `gabarito: o plugin foi atualizado (${v.carregada} → ${v.instalada}) e a sessão não o recarregou sozinha. Digite /reload-plugins.`);
+}
+
+/** O reload já foi pedido para esta versão e a carregada segue menor: 1 aviso que pede uma sessão nova, gravado na própria marca (`marca` nula = sem marca legível para gravar). Depois, silêncio. */
+async function avisarSessaoNova($, v, marca) {
+  const k = `sessao-nova:${v.instalada}`;
+  if (avisosDaRecarga.has(k)) return; // a marca não gravou o "já avisei": a memória segura neste módulo
+  avisosDaRecarga.add(k);
+  if (marca !== null) await gravarMarca($, marca.chave, { em: marca.em, sessaoNova: true });
+  await avisar($, `gabarito: o plugin foi atualizado (${v.carregada} → ${v.instalada}), mas esta sessão segue na ${v.carregada}. Abra uma sessão nova.`);
+}
+
+/** No fim normal de turno: instalada MAIOR que a carregada (SemVer), livre, interativo ⇒ UM `reload-plugins` por versão instalada e por PROCESSO (a marca). Marcada ANTES do reload: lançar nunca repete. */
+export async function recarregarPlugin($) {
+  if (!interativo) return;
+  const v = await lerVersoes($);
+  if (v === null || !versaoMaior(v.instalada, v.carregada)) return; // igual, mais velha ou fora da forma: nunca pede
+  const chave = chaveDaMarca(v.processo, v.instalada);
+  let marca = 'ilegivel';
+  if (chave !== null) { try { marca = estadoDaMarca(await $.store.get(chave)); } catch { /* store que nega: marca ilegível */ } }
+  const passo = proximoPasso({ carregada: v.carregada, instalada: v.instalada, processo: v.processo, marca });
+  if (passo.acao === 'avisar_sessao_nova') { await avisarSessaoNova($, v, { chave: passo.chave, em: passo.marca.em }); return; }
+  if (passo.acao !== 'pedir_reload' && passo.acao !== 'avisar_sem_marca') return;
+  if (passo.acao === 'pedir_reload' && avisosDaRecarga.has(`pedida:${v.processo.ppid}:${v.instalada}`)) { await avisarSessaoNova($, v, null); return; } // este módulo (= este processo) já pediu o reload desta versão e a marca sumiu ou o início do processo mudou: o pedido não se repete
+  if (passo.acao === 'avisar_sem_marca' && avisosDaRecarga.has(`pedida:${v.instalada}`)) { await avisarSessaoNova($, v, null); return; } // este módulo já pediu o reload desta versão e agora o processo ou a marca não se leem: não é "digite /reload-plugins", é a sessão nova
+  try {
+    if (!(await livreParaRecarregar($, (await loopAtivo($)).c))) return; // task em voo ou pouso pendente adia o pedido e também o aviso que manda digitar o /reload-plugins
   } catch { return; }
-  recargaDaVersao = v.instalada;
+  if (passo.acao === 'avisar_sem_marca') { await avisarSemMarca($, v); return; }
+  let agora = await agoraDoMod($);
+  if (!Number.isFinite(agora)) agora = Date.now();
+  const nova = marcaNova(agora);
+  if (!(await gravarMarca($, passo.chave, nova))) { // sem marca gravada o reload não se pede: não haveria como não repetir
+    try { await $.store.delete(passo.chave); } catch { /* a marca que ficou sem releitura não pode virar aviso de sessão nova sem pedido */ }
+    await avisarSemMarca($, v);
+    return;
+  }
+  await limparMarcasVelhas($, agora);
+  avisosDaRecarga.add(`pedida:${v.processo.ppid}:${v.instalada}`);
+  avisosDaRecarga.add(`pedida:${v.instalada}`);
   let retorno;
   try {
     retorno = await $.command.run({ command: 'reload-plugins' });
   } catch {
+    avisosDaRecarga.add(`sessao-nova:${v.instalada}`); // o aviso abaixo já pede o /reload-plugins
+    await gravarMarca($, passo.chave, { ...nova, sessaoNova: true }); // o aviso abaixo já pede o /reload-plugins: o do turno seguinte (sessão nova) não se repete
     await avisar($, `gabarito: o plugin foi atualizado (${v.carregada} → ${v.instalada}) e a sessão não o recarregou sozinha. Digite /reload-plugins.`);
     return;
   }
-  // Confirmação (spike: o módulo do mod fica "unchanged", `$.plugin.root` não muda): o comando devolveu "Reloaded: N plugin" com N ≥ 1 E a instalada relida segue sendo a nova.
+  // Confirmação: o comando devolveu "Reloaded: N plugin" com N ≥ 1 E a instalada relida segue sendo a nova. A carregada pode seguir velha (o código do mod não recarrega): o turno seguinte avisa a sessão nova.
   const depois = await lerVersoes($);
   if (typeof retorno?.text !== 'string' || !/Reloaded: [1-9]\d* plugin/.test(retorno.text) || depois === null || depois.instalada !== v.instalada) {
     await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar o recarregamento. Se o painel seguir atrás, digite /reload-plugins.`);
     return;
   }
-  await avisar($, `gabarito: plugin recarregado (${v.carregada} → ${v.instalada}). O código do próprio mod só muda numa sessão nova.`);
+  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}, carregada ${v.carregada}.`); // só o que foi feito: a carregada pode seguir velha (o turno seguinte avisa a sessão nova)
 }
 
 // ─────────────────────────────────────────────────────────────── GM-33 T24 (REQ-CTX-1, MA-3): o retorno do agente vira recibo
