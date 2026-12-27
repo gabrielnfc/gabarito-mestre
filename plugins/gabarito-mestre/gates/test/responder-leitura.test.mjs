@@ -155,15 +155,18 @@ test('responder-specs-do-checkout (4j): a 2ª spec da entrega só na worktree �
   assert.deepEqual(m.respostas('GM-50').map((e) => e.dados), [{ pergunta: p.id, opcao: 2, rotulo: 'Spec dois' }]);
 });
 
-test('responder-diario-alheio-ruim (4k): outra entrega com diário corrompido ⇒ a pergunta da branch é respondida; achada fora com um diário ilegível ⇒ diario_ilegivel, nada gravado', () => {
-  const ruim = (m) => { mkdirSync(m.pasta('GM-49'), { recursive: true }); writeFileSync(join(m.pasta('GM-49'), 'events.loop.jsonl'), 'lixo\n'); };
-  // a da branch: o diário alheio ruim não derruba
+const ruim = (m) => { mkdirSync(m.pasta('GM-49'), { recursive: true }); writeFileSync(join(m.pasta('GM-49'), 'events.loop.jsonl'), 'lixo\n'); };
+
+test('responder-diario-alheio-ruim-da-branch (4k): outra entrega com diário corrompido ⇒ a pergunta da branch é respondida', () => {
   const a = montar();
   a.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
   ruim(a);
   assert.equal(painel(a.repo)?.id, 'loop:1', 'o painel segue mostrando a pergunta');
   assert.equal(ok(hook(a.repo, 'loop:1 1')), 'Resposta registrada: sim.');
   assert.deepEqual(a.respostas('GM-50').map((e) => e.dados.rotulo), ['sim']);
+});
+
+test('responder-diario-alheio-ruim (4k): achada fora com um diário ilegível ⇒ diario_ilegivel, nada gravado; o diário da própria entrega ou `_sem-id` ilegível segue recusando', () => {
   // achada fora: não se prova que há só 1 com um diário que não lê
   const b = montar({ branch: 'chore/avulsa' });
   b.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
@@ -394,6 +397,13 @@ test('responder-fora-so-duvida: pergunta (b) de outra sessão e pendência de ou
   assert.deepEqual(c.bytes(), antes);
 });
 
+test('responder-checkout-ilegivel: sem checkout da sessão (cwd dentro de .git) o hook recusa com a causa, nada gravado, e nunca lê as specs de outro lugar', () => {
+  const m = montar();
+  m.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
+  const t = recusa(m, join(m.repo, '.git'), 'loop:1 1', /checkout_ilegivel/);
+  assert.match(t, /checkout da sessão/);
+});
+
 test('responder-fora-so-o-botao: a resposta digitada e a opção fora da lista não gravam em outra entrega', () => {
   const m = montar({ branch: 'chore/avulsa' });
   m.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
@@ -465,4 +475,19 @@ test('responder-com-pr-na-next (P9, cruza a T8): 2 specs da entrega e a PR da br
   const msg = ok(hook(m.repo, `${p.id} 2`));
   assert.equal(msg, 'Resposta registrada: Spec dois.');
   assert.deepEqual(m.respostas('GM-50').map((e) => e.dados), [{ pergunta: p.id, opcao: 2, rotulo: 'Spec dois' }]);
+});
+
+test('responder-base-igual-ao-painel (T8 r1): com e sem `entrega.base` declarada, a PR mesclada em next faz o painel e o hook concordarem sobre a pergunta (c)', () => {
+  for (const [nome, cfgOrigin] of [['declarada', { fluxo: { idPadrao: '^[A-Z]+-\\d+$' }, entrega: { politica: 'sob_demanda', base: 'main' } }], ['não declarada', { fluxo: { idPadrao: '^[A-Z]+-\\d+$' } }]]) {
+    const m = montar({ cfgOrigin });
+    writeFileSync(join(m.repo, 'docs/superpowers/specs/2026-01-02-GM-50-b.md'), '# Spec dois\n\nPBI: GM-50\n\n## A\n');
+    git(m.repo, 'add', '.'); git(m.repo, 'commit', '-qm', 'spec dois');
+    for (const c of ['2026-01-01-GM-50.md', '2026-01-02-GM-50-b.md']) m.semear('GM-50', [['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: `docs/superpowers/specs/${c}`, sha256: 'd'.repeat(64), secoes: 1 } }]], 's1');
+    m.semear('GM-50', [['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 7, estado: 'mergeado', branch: 'feat/GM-50-x', base: 'next', via: 'head', mergeado_em: new Date(T0 + 3600e3).toISOString() } }]], 's2');
+    const p = painel(m.repo);
+    const r = hook(m.repo, 's1:2 2');
+    if (p?.id === 's1:2') assert.match(ok(r), /Spec dois/, `base ${nome}: o painel mostra, o hook aceita`);
+    else assert.equal(r.j?.decision, 'block', `base ${nome}: o painel não mostra, o hook recusa: ${r.out}`);
+    if (p?.id !== 's1:2') assert.equal(m.respostas('GM-50').length, 0, `base ${nome}: nada gravado`);
+  }
 });

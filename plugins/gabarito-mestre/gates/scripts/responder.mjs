@@ -217,7 +217,7 @@ function lerDiarios(raiz, ctxHook) {
 function lerMundo(raiz, ctxHook) {
   const cfg = lerConfig(raiz).cfg;
   const idPadrao = idPadraoDe(raiz);
-  const baseEntrega = lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base;
+  const baseEntrega = lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base; // LINHA ÚNICA da base: a T8 r1 troca por `baseDaTrilha(raiz)` do painel; teste `responder-base-igual-ao-painel`
   let branch = null;
   try { branch = git(ctxHook.cwd, 'rev-parse', '--abbrev-ref', 'HEAD') || null; } catch { /* sem branch: só `_sem-id` */ }
   const { pontos: ultimas, diarios: deEntregas, entregas, ilegiveis } = atividades(raiz);
@@ -286,7 +286,7 @@ function avaliar(raiz, ctxHook, id, opcao) {
     if (f.fechadas.length >= 1) return { ok: false, erro: 'respondida', mensagem: `a pergunta ${id} já foi respondida ou fechada na entrega ${nomes(f.fechadas)}; nada foi gravado` };
     if (f.achadas.length >= 2) return { ok: false, erro: 'ambigua', mensagem: `a pergunta ${id} está aberta nas entregas ${nomes(f.achadas)}; ${ONDE}; nada foi gravado` };
     if (f.ilegiveis.length >= 1) return { ok: false, erro: 'diario_ilegivel', mensagem: `não consegui ler o diário de ${nomes(f.ilegiveis)}, então não provo onde a pergunta ${id} está; nada foi gravado` };
-    if (f.achadas.length === 0) return { ok: false, erro: 'inexistente', mensagem: `não há pergunta aberta ${id} nesta branch nem em outra entrega em curso; ${ONDE}; nada foi gravado` };
+    if (f.achadas.length === 0) return { ok: false, erro: 'inexistente', mensagem: `não há pergunta aberta ${id} neste diário; ${ONDE}; nada foi gravado` }; // o mesmo texto de quem não procura fora: a sessão de vaga e a de fora dão a mesma saída
     achadas.push(f.achadas[0]);
     fora = true;
   }
