@@ -242,8 +242,8 @@
   {
     "nome": "T9ag_plano_que_nao_se_le_vira_ausente",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return { estado: 'ausente' };",
-    "para": "return { estado: 'ausente' };",
+    "de": "return { estado: 'ilegivel', motivo: `não leu o plano.json",
+    "para": "return { estado: 'ausente', motivo: `não leu o plano.json",
     "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-plano-de-outra-que test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -381,6 +381,62 @@
     "de": "if (saida !== 'true' && saida !== 'false') return naoConferido(",
     "para": "if (false) return naoConferido(",
     "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-raso-conferencia-falha test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ay_a_conferencia_do_raso_sem_o_commit_nao_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "const raso = cloneRaso(orc, raiz);\n    if (!raso.ok) return raso;\n    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está",
+    "para": "const raso = cloneRaso(orc, raiz);\n    if (false) return raso;\n    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-raso-conferencia-falha-sem test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9az_a_conferencia_do_raso_fora_da_base_nao_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "const raso = cloneRaso(orc, raiz);\n    if (!raso.ok) return raso;\n    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral",
+    "para": "const raso = cloneRaso(orc, raiz);\n    if (false) return raso;\n    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-raso-conferencia-falha: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ba_plano_json_link_quebrado_e_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "try { lstatSync(arq); return { estado: 'ilegivel'",
+    "para": "try { lstatSync(arq); return { estado: 'ausente'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-plano-de-outra-link-quebrado test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9bb_a_skill_cala_o_fetch_da_base_de_outro_ramo",
+    "arquivo": "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+    "de": "git fetch origin <base>:refs/remotes/origin/<base>",
+    "para": "git fetch",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=skill-encerrar-diz-as-2-formas test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9bc_o_git_que_trava_no_rev_parse_do_raso_nao_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (!s.ok) return s;",
+    "para": "if (false) return s;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-raso-conferencia-trava test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9bd_parte_que_nao_e_raw_derruba_o_diff",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (c === null) continue;",
+    "para": "if (false) continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-saida-do-git-com-lixo test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9be_plano_que_nao_se_le_perde_o_motivo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "return { estado: 'ilegivel', motivo: `não leu o plano.json (${e?.code ?? 'erro'})` };",
+    "para": ";",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-plano-que-nao-se-le-diz test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

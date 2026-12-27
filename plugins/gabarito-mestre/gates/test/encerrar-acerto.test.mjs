@@ -1121,6 +1121,37 @@ function recusaPeloRc(sub, texto) {
 test('encerrar-rc-do-diff: o git diff da prova pelo conteúdo que sai com rc ≠ 0 ⇒ pr_nao_conferido com o rc e a mensagem, nunca pr_fora_da_base; rc 0 grava', () => recusaPeloRc('diff', 'git diff'));
 test('encerrar-rc-do-log: o git log da prova pelo conteúdo que sai com rc ≠ 0 ⇒ pr_nao_conferido com o rc e a mensagem, nunca pr_fora_da_base; rc 0 grava', () => recusaPeloRc('log', 'git log da base'));
 
+/** `git` falso na frente do PATH: o subcomando `sub` imprime uma parte que não é de `--raw` (`lixo`) antes da saída verdadeira; o resto vai ao git real. */
+function gitComLixo(sub) {
+  const dir = tmp('enc-gitlixo-');
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in ${sub}) printf 'lixo\\0';; esac; done\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(dir, 'git'), 0o755);
+  return dir;
+}
+test('encerrar-saida-do-git-com-lixo: parte que não é de --raw antes da saída do git diff ou do git log é pulada, e o conteúdo prova como sem ela', () => {
+  for (const sub of ['diff', 'log']) {
+    const { dir, pr } = cenaDaPrPerdida();
+    passou(encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitComLixo(sub)] }));
+    assert.equal(encerradas(dir, 'PBI-1').length, 1, sub);
+  }
+});
+
+test('encerrar-plano-que-nao-se-le-diz-o-motivo: o plano.json da entrega sem permissão de leitura ⇒ plano_invalido com o motivo "não leu o plano.json", nunca "tasks não é uma lista"; com a leitura de volta, grava', () => {
+  if (process.getuid?.() === 0) return;
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  cena(dir);
+  const gh = ghDaPr(10, perderAPr(dir, { pr: { 'src/a.ts': 'a\n' } }));
+  const plano = join(dirDe(dir, 'GM-1'), 'plano.json');
+  chmodSync(plano, 0o000);
+  try {
+    const razao = bloqueou(encerrar(dir, 'GM-1 10', gh), /plano_invalido/);
+    assert.match(razao, /não leu o plano\.json \(EACCES\)/);
+  } finally { chmodSync(plano, 0o644); }
+  passou(encerrar(dir, 'GM-1 10', gh));
+  assert.equal(encerradas(dir, 'GM-1').length, 1);
+});
+
 test('encerrar-nenhum-arquivo-provado: a base volta para um commit que não traz nenhum arquivo da PR ⇒ pr_fora_da_base, nada gravado (cena mínima)', () => {
   const dir = repo();
   entrega(dir, 'PBI-1', 3);
@@ -1306,6 +1337,53 @@ test('encerrar-plano-de-outra-e-link: pasta de outra entrega que é link simból
   assert.deepEqual(['GM-1', 'GM-2'].map((id) => encerradas(dir, id).length), [1, 1]);
 });
 
+test('encerrar-plano-de-outra-link-quebrado: plano.json de outra entrega que é link simbólico quebrado ⇒ ilegível (só o plano.json prova); sem o arquivo de verdade ele é só ausente e não restringe', () => {
+  const daPr = { 'src/a.ts': 'a\n', 'src/b.ts': 'b\n' };
+  const montar = (plano9) => {
+    const dir = repo();
+    entregaCom(dir, 'GM-1', ['src/a.ts']);
+    entregaCom(dir, 'GM-2', ['src/b.ts']);
+    const d9 = entregaCom(dir, 'GM-9', ['src/a.ts']);
+    rmSync(join(d9, 'plano.json'));
+    plano9(join(d9, 'plano.json'));
+    cena(dir);
+    return { dir, gh: ghDaPr(10, perderAPr(dir, { pr: daPr })) };
+  };
+  const { dir, gh } = montar((p) => symlinkSync(join(tmpdir(), 'enc-link-que-nao-existe'), p));
+  assert.ok(lstatSync(join(dirDe(dir, 'GM-9'), 'plano.json')).isSymbolicLink());
+  const razao = bloqueou(encerrar(dir, 'GM-1,GM-2 10', gh), /pr_sem_a_entrega/);
+  assert.match(razao, /GM-9.*ilegível/);
+  assert.deepEqual(['GM-1', 'GM-2'].map((id) => readdirSync(dirDe(dir, id))), [['plano.json'], ['plano.json']], 'nada gravado');
+  // controle: a pasta de GM-9 sem plano.json nenhum é só ausente, e o arquivo que ela citaria prova
+  const livre = montar(() => {});
+  passou(encerrar(livre.dir, 'GM-1,GM-2 10', livre.gh));
+  assert.deepEqual(['GM-1', 'GM-2'].map((id) => encerradas(livre.dir, id).length), [1, 1]);
+});
+
+test('encerrar-raso-conferencia-falha-sem-o-commit: o rev-parse do clone raso que sai com rc 128 ou sem dizer true nem false, com o commit do merge ausente ⇒ pr_nao_conferido com a causa, sem mandar o fetch do sha', () => {
+  const montar = () => { const dir = repo(); entrega(dir, 'PBI-1', 3); cena(dir); return { dir, pr: perderAPrNumCloneSemOCommit(dir, { pr: { 'src/PBI-1-2.ts': 'a\n' } }) }; };
+  for (const [rc, causa] of [[128, /is-shallow-repository.*rc 128.*boom do raso/], [0, /não disse true nem false/]]) {
+    const { dir, pr } = montar();
+    const antes = todos(dir);
+    const razao = bloqueou(encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitQueFalha('--is-shallow-repository', rc, 'boom do raso')] }), /pr_nao_conferido/);
+    assert.match(razao, causa, `rc ${rc}`);
+    assert.ok(!razao.includes('git fetch origin'), `rc ${rc}: sem a causa dita, mandar o fetch do sha seria chute: ${razao}`);
+    assert.deepEqual(todos(dir), antes, `rc ${rc}: nada gravado`);
+  }
+});
+
+test('encerrar-raso-conferencia-trava: o git que trava no rev-parse do clone raso, com o commit ausente ou fora da base, é cortado no limite ⇒ pr_nao_conferido (expirou), nada gravado, dentro do prazo do hook', () => {
+  const ausente = () => { const dir = repo(); entrega(dir, 'PBI-1', 3); cena(dir); return { dir, pr: perderAPrNumCloneSemOCommit(dir, { pr: { 'src/PBI-1-2.ts': 'a\n' } }) }; };
+  for (const [nome, montar] of [['commit ausente', ausente], ['fora da base', cenaDaPrPerdida]]) {
+    const { dir, pr } = montar();
+    const antes = todos(dir);
+    const r = encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitTravado(['--is-shallow-repository'])] });
+    bloqueou(r, /pr_nao_conferido.*git.*expirou/);
+    assert.ok(r.ms < 6500, `${nome}: o hook levou ${Math.round(r.ms)} ms`);
+    assert.deepEqual(todos(dir), antes, `${nome}: nada gravado`);
+  }
+});
+
 test('encerrar-lote-com-pulada-marca-o-comum: GM-1 já encerrada por este PR e pulada, lote GM-1,GM-2 com só o arquivo que os dois citam ⇒ a resposta marca o arquivo comum (a pulada conta como outra entrega do lote)', () => {
   const dir = repo();
   entregaCom(dir, 'GM-1', ['src/comum.ts']);
@@ -1395,4 +1473,5 @@ test('skill-encerrar-diz-as-2-formas: a SKILL.md traz o acerto e o lote, o uso n
   assert.ok(t.includes('não se ainda está'), 'o limite: o conteúdo entrou, não se ainda está');
   assert.ok(t.includes('git fetch --unshallow'), 'o comando do clone raso');
   assert.ok(t.includes('antes de qualquer prova pelo conteúdo'), 'o clone raso é recusado antes da prova pelo conteúdo');
+  assert.ok(t.includes('git fetch origin <base>:refs/remotes/origin/<base>'), 'base de outro ramo num clone raso: o comando que traz a base');
 });
