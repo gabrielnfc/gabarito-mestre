@@ -232,6 +232,94 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T3af_sem_marca_sem_a_versao",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "const chave = `sem-marca:${v.instalada}`;",
+    "para": "const chave = `sem-marca:`;",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ag_sem_marca_pela_carregada",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "const chave = `sem-marca:${v.instalada}`;",
+    "para": "const chave = `sem-marca:${v.carregada}`;",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ah_sessao_nova_sem_a_versao",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "const k = `sessao-nova:${v.instalada}`;",
+    "para": "const k = `sessao-nova:`;",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ai_sessao_nova_do_catch_sem_a_versao",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "avisosDaRecarga.add(`sessao-nova:${v.instalada}`);",
+    "para": "avisosDaRecarga.add(`sessao-nova:`);",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3aj_pedida_com_pid_consultada_sem_a_versao",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "avisosDaRecarga.has(`pedida:${v.processo.ppid}:${v.instalada}`)",
+    "para": "avisosDaRecarga.has(`pedida:${v.processo.ppid}:`)",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ak_pedida_com_pid_gravada_sem_o_pid",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "  avisosDaRecarga.add(`pedida:${v.processo.ppid}:${v.instalada}`);\n",
+    "para": "  avisosDaRecarga.add(`pedida:${v.instalada}`);\n",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3al_pedida_da_versao_gravada_sem_a_versao",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "  avisosDaRecarga.add(`pedida:${v.instalada}`);\n  let retorno;",
+    "para": "  avisosDaRecarga.add(`pedida:`);\n  let retorno;",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3am_pedida_da_versao_consultada_sem_a_versao",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "avisosDaRecarga.has(`pedida:${v.instalada}`)",
+    "para": "avisosDaRecarga.has(`pedida:`)",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3an_sessao_nova_colide_com_pedida",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "const k = `sessao-nova:${v.instalada}`;",
+    "para": "const k = `pedida:${v.instalada}`;",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ao_sem_marca_colide_com_sessao_nova",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "const chave = `sem-marca:${v.instalada}`;",
+    "para": "const chave = `sessao-nova:${v.instalada}`;",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ap_sessao_nova_do_catch_colide_com_sem_marca",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "avisosDaRecarga.add(`sessao-nova:${v.instalada}`);",
+    "para": "avisosDaRecarga.add(`sem-marca:${v.instalada}`);",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T3s_build_sem_recarga",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/build.mjs",
     "de": "'vaga', 'recarga']",
