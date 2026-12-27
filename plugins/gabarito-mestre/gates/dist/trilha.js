@@ -25,6 +25,8 @@ export const FASES = Object.freeze(['ideia', 'spec', 'aprovacao', 'plano', 'exec
                                                                                           
                                                                                                                                           
                          
+                                                                                                                                                 
+                       
   
                       
                                                                                                                        
@@ -112,23 +114,36 @@ function mergeadoAposReaberta(v                         , ts        , reabertaMs
   return Number.isNaN(reabertaMs) || !((typeof v.mergeado_em === 'string' ? ms(v.mergeado_em) : ms(ts)) <= reabertaMs);
 }
 
-                                                                                                                                     
+                 
+                                                                                                                   
+                                                                                                                                                                  
+                                                      
+  
 
 /**
  * Último estado medido por número; "último PR" = maior número; `aberto` = maior número aberto. GM-33 T31 (#97, REQ-MIU-1): o PR achado só por `via: 'titulo'`
  * nunca publica sozinho (sai daqui, como a `via` desconhecida; só o aviso de plano aberto o conta, `comTitulo`); o descarte por head (head que não casa a entrega)
  * vale para `via: 'head'` ou fato sem `via`. `entrega.reaberta` (a última) tira o PR mergeado até ela (`mergeado_em`, ou o `ts` do fato sem ele): reabrir despublica.
  * `entrega` ausente ⇒ sem descarte (só os testes antigos de `prs` não passam por `trilhaDe`).
+ * GM-36 T8 (REQ-DNO-4, #150): com `baseEntrega`, o PR mergeado com base conhecida (texto não vazio), diferente da base da entrega e de `main`, não conta como mergeado (a PR que entrou só em `next`,
+ * com a base da entrega em `main`, não cumpre a fase PR); fato sem base, ou sem `baseEntrega`, conta como antes. Quem tem `entrega.encerrada` vigente não passa `baseEntrega`.
  */
-function prs(evs          , entrega               , idPadrao        , ignorar                                          , comTitulo = false)           {
+function prs(evs          , entrega               , idPadrao        , ignorar                                          , comTitulo = false, baseEntrega         )           {
   const por = new Map                ();
+  const fora = new Map                ();
   const reabertaMs = reabertaMsDe(evs, entrega);
   for (const e of evs) {
     const v = fatoMedido(e, 'pr');
     if (!v || !Number.isInteger(v.numero) || typeof v.estado !== 'string') continue;
+    fora.delete(v.numero          );
     if (ignorar !== undefined && ignorar(v)) { por.delete(v.numero          ); continue; } // GM-23 T14: só o aviso de plano aberto ignora (a fase PR de `trilhaDe` não)
     if (v.via !== undefined && v.via !== 'head' && !(v.via === 'titulo' && comTitulo)) { por.delete(v.numero          ); continue; } // #97: título sozinho e `via` desconhecida não publicam
     if (v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) { por.delete(v.numero          ); continue; }
+    if (v.estado === 'mergeado' && baseEntrega !== undefined && typeof v.base === 'string' && v.base !== '' && v.base !== baseEntrega && v.base !== 'main') {
+      por.delete(v.numero          ); // GM-36 T8: entrou em outra base (a `next` de uma entrega com base `main`): falta o merge da release
+      fora.set(v.numero          , v.base);
+      continue;
+    }
     if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {
       por.delete(v.numero          ); // o PR "saiu" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)
       continue;
@@ -143,7 +158,9 @@ function prs(evs          , entrega               , idPadrao        , ignorar   
     if (ultimo === null || numero > ultimo.numero) ultimo = { numero, estado };
     if (estado === 'aberto' && (aberto === null || numero > aberto)) aberto = numero;
   }
-  return { ultimo, aberto, mergeado, total: por.size };
+  let foraDaBase                         = null;
+  for (const [numero, base] of fora) if (foraDaBase === null || numero > foraDaBase.numero) foraDaBase = { numero, base };
+  return { ultimo, aberto, mergeado, total: por.size, foraDaBase };
 }
 
 /**
@@ -171,6 +188,18 @@ export function prSoPeloTitulo(eventos          , entrega        , base = 'main'
     if (via === 'titulo' && (titulo === null || numero > titulo)) titulo = numero;
   }
   return titulo;
+}
+
+/**
+ * GM-36 T8 (REQ-DNO-4, #150): o aviso do painel da PR da entrega que entrou só em outra base (`next`, com a base da entrega em `main`) e por isso não publica: `{pr, base}` (o maior número)
+ * ou `null`. Mesmos fatos e mesma regra da fase PR de `trilhaDe` (`prs` com `baseEntrega`); sem `baseEntrega`, com `entrega.encerrada` vigente, ou com outra PR que já cumpre a fase PR, `null`.
+ */
+export function prForaDaBaseDaEntrega(eventos          , entrega        , idPadrao        , baseEntrega                    )                                      {
+  const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
+  if (!ord.ok || typeof baseEntrega !== 'string' || baseEntrega === '' || encerramentoDe(ord.eventos, entrega).encerrada) return null;
+  const p = prs(ord.eventos, entrega, idPadrao, undefined, false, baseEntrega);
+  if (p.foraDaBase === null || (p.ultimo !== null && p.ultimo.estado === 'mergeado' && p.aberto === null)) return null;
+  return { pr: p.foraDaBase.numero, base: p.foraDaBase.base };
 }
 
 const escapar = (id        )         => id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
@@ -397,7 +426,9 @@ export function trilhaDe(fatos             , eventos          )         {
   const segundo = doId.length >= 1 || plano !== null || f.ledger === true;
   const semFonte = daBranch !== candidato; // sem branch com o ID: nem plano.json nem `gh pr list --head` têm onde procurar
   // GM-33 T31 (#97): o PR só de título conta na fase PR só com `entrega.encerrada` vigente (o dono o confirmou em `encerrar`: a mesma regra de `entregaPublicada`)
-  const pr = prs(evs, candidato, f.idPadrao, undefined, !corrompido && encerramentoDe(evs, candidato).encerrada);
+  // GM-36 T8 (REQ-DNO-4): a PR que entrou só em outra base (`next`, com a base da entrega em `main`) não cumpre a fase PR, salvo com `entrega.encerrada` vigente (o dono confirmou)
+  const encerrada = !corrompido && encerramentoDe(evs, candidato).encerrada;
+  const pr = prs(evs, candidato, f.idPadrao, undefined, encerrada, !encerrada && typeof f.baseEntrega === 'string' && f.baseEntrega !== '' ? f.baseEntrega : undefined);
 
   // Fase PR: fonte falhou ⇒ `?`; senão último (maior número) mergeado e nenhum aberto.
   let celPr        ;
