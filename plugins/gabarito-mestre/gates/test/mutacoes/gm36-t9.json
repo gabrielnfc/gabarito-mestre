@@ -206,5 +206,109 @@
     "para": "if (false) {",
     "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-base-que-perdeu-a-pr test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9aa_o_conteudo_e_lido_tambem_na_base_local",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "j.mergedAt, foras.slice(0, 1));",
+    "para": "j.mergedAt, foras);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-so-a-origin test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ab_o_conteudo_e_lido_so_na_base_local",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "j.mergedAt, foras.slice(0, 1));",
+    "para": "j.mergedAt, foras.slice(-1));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-so-a-origin test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ac_rc_do_diff_nao_e_conferido",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (d.r.status !== 0) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-git-rc test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ad_rc_do_log_nao_e_conferido",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (l.r.status !== 0) return naoConferido(",
+    "para": "if (false) return naoConferido(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-git-rc test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ae_toda_falha_do_diff_vira_clone_raso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "/unknown revision|ambiguous argument|bad revision|bad object/i.test(erro) ?",
+    "para": "true ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-git-rc test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9af_o_clone_raso_nao_e_dito",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "/unknown revision|ambiguous argument|bad revision|bad object/i.test(erro) ?",
+    "para": "false ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-clone-raso test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ag_plano_que_nao_se_le_vira_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return { estado: 'ausente' };",
+    "para": "return { estado: 'ausente' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-plano-de-outra-que test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ah_pasta_de_entregas_sem_listagem_conta_como_vazia",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') ilegiveis.push('.harness/entregas');",
+    "para": "if (false) ilegiveis.push('.harness/entregas');",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-plano-de-outra-que test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ai_ancestral_so_na_origin",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {",
+    "para": "for (const ref of [`refs/remotes/origin/${base}`]) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9aj_ancestral_so_na_base_local",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {",
+    "para": "for (const ref of [`refs/heads/${base}`]) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-exige-o-merge-na-base test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ak_a_skill_promete_o_aviso_fora_do_lote",
+    "arquivo": "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+    "de": "comum a outra entrega do mesmo lote (fora do lote",
+    "para": "comum a outra (fora do lote",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=skill-encerrar-diz-as-2-formas test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9al_a_skill_cala_o_limite_da_prova",
+    "arquivo": "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+    "de": "não se ainda está",
+    "para": "se está",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=skill-encerrar-diz-as-2-formas test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9am_a_skill_cala_o_comando_do_clone_raso",
+    "arquivo": "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+    "de": "git fetch --unshallow",
+    "para": "git fetch",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=skill-encerrar-diz-as-2-formas test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

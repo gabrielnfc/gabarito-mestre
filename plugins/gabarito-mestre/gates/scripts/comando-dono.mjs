@@ -192,9 +192,14 @@ function orcamentoDaProva(opcoes) {
 /** O plano da entrega como a prova o lê: `ausente`, `ilegivel` (com o motivo) ou `ok` com os caminhos de `arquivos` das tasks, normalizados como `validarPlano` (o título longo não impede acertar). */
 function lerPlanoDaProva(dirEntrega) {
   const arq = `${dirEntrega}/plano.json`;
-  if (!existsSync(arq)) return { estado: 'ausente' };
+  // GM-36 T9 r2: só "não existe" (ENOENT, ENOTDIR) é plano ausente; o que existe e não se lê (sem permissão, é pasta) é ilegível: na dúvida o arquivo não prova
+  let texto;
+  try { texto = readFileSync(arq, 'utf8'); } catch (e) {
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return { estado: 'ausente' };
+    return { estado: 'ilegivel', motivo: `não leu o plano.json (${e?.code ?? 'erro'})` };
+  }
   try {
-    const p = JSON.parse(readFileSync(arq, 'utf8'));
+    const p = JSON.parse(texto);
     if (p === null || typeof p !== 'object' || Array.isArray(p) || !Array.isArray(p.tasks)) return { estado: 'ilegivel', motivo: '`tasks` não é uma lista' };
     // GM-36 T9: plano copiado para a pasta de outra entrega não vale como plano de nenhuma das duas
     if (p.entrega !== basename(dirEntrega)) return { estado: 'ilegivel', motivo: `\`entrega\` do plano.json (${JSON.stringify(p.entrega) ?? 'ausente'}) é diferente da pasta (${basename(dirEntrega)})`.slice(0, 160) };
@@ -253,13 +258,19 @@ function blobsDoRaw(texto) {
 /**
  * GM-36 T9 (D-G28): a base foi reescrita depois do release e o commit do merge não é ancestral dela. A prova passa a ser o CONTEÚDO: os arquivos que a PR deixou (`git diff --raw` do commit do merge
  * contra o 1º pai) com o MESMO blob, no mesmo caminho, na linha principal da base (1º pai, `git log --first-parent --diff-merges=first-parent`) desde o merge menos 5 min. Com `-m` um hotfix que já
- * estava na base provaria uma PR perdida. Limites: PR por rebase só mostra o último commit; commit refeito por rebase ganha data nova e passa pelo `--since`.
+ * estava na base provaria uma PR perdida. A base lida é UMA (`refs` chega com 1 ref: a origin se existe, a local só sem origin). Limites: PR por rebase só mostra o último commit; commit refeito por rebase ganha data nova
+ * e passa pelo `--since`; a prova olha se o conteúdo ENTROU na base depois do merge, não se ainda está (release revertida depois segue provando; e arquivo de PR perdida que volta ao mesmo blob por revert de outra mudança também).
  * `{ok:true, provados:[caminhos], daPr:[caminhos]}` ou o erro de `pr_nao_conferido`.
  */
 function provarPeloConteudo(orc, raiz, oid, mergedAt, refs) {
   const d = orc.git(['diff', '--raw', '-z', '--no-abbrev', '--no-renames', `${oid}^`, oid], raiz);
   if (!d.ok) return d;
-  if (d.r.status !== 0) return naoConferido(`o git diff do commit do merge ${oid.slice(0, 12)} saiu com rc ${d.r.status}: ${String(d.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}`);
+  if (d.r.status !== 0) {
+    const erro = String(d.r.stderr ?? '').trim();
+    // o pai do commit não está no clone (clone raso): o git diz "unknown revision"; o comando que completa o histórico vai na recusa
+    const raso = /unknown revision|ambiguous argument|bad revision|bad object/i.test(erro) ? ': o clone parece raso (falta o pai do commit); rode `git fetch --unshallow` e repita o comando' : '';
+    return naoConferido(`o git diff do commit do merge ${oid.slice(0, 12)} saiu com rc ${d.r.status}: ${erro.slice(0, 200) || 'sem mensagem'}${raso}`);
+  }
   const daPr = blobsDoRaw(String(d.r.stdout));
   const desde = new Date(Date.parse(mergedAt) - FOLGA_DO_MERGE_MS).toISOString();
   const naBase = new Map();
@@ -320,7 +331,8 @@ async function provarPr(raiz, pr, opcoes, contexto = { comDiario: [] }) {
   }
   if (!dentro) {
     if (foras.length === 0) return naoConferido(`a base ${JSON.stringify(base)} não existe no git local (nem origin/${base}): rode git fetch e repita`);
-    const c = provarPeloConteudo(orc, raiz, oid, j.mergedAt, foras);
+    // GM-36 T9 r2: o conteúdo é lido numa base só, a 1ª da lista: `origin/<base>` quando ela existe, a local só quando a origin não existe. Um commit local não publicado nunca prova a PR perdida da origin.
+    const c = provarPeloConteudo(orc, raiz, oid, j.mergedAt, foras.slice(0, 1));
     if (!c.ok) return c;
     if (c.provados.length === 0) {
       return { ok: false, erro: 'pr_fora_da_base', mensagem: `o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral da base ${JSON.stringify(base)} no git local e nenhum arquivo da PR entrou nela, depois do merge, com o mesmo conteúdo (rode git fetch e repita, ou confira a base); nada foi gravado` };
@@ -342,7 +354,10 @@ function lerTodosOsPlanos(raiz) {
   const legiveis = [];
   const ilegiveis = [];
   let nomes = [];
-  try { nomes = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch { /* sem pasta de entregas */ }
+  try { nomes = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch (e) {
+    // pasta que não existe: não há outro plano; pasta que não se lista: não sei se há, e na dúvida só o plano.json prova
+    if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') ilegiveis.push('.harness/entregas');
+  }
   for (const id of nomes) {
     const p = lerPlanoDaProva(`${dir}/${id}`);
     if (p.estado === 'ok') legiveis.push({ id, plano: p.arquivos });
