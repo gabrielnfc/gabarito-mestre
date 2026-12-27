@@ -2296,6 +2296,66 @@ test('orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nen
   assert.equal(fSub?.motivo, 'orcamento_estourado');
   assert.match(fSub?.resumo ?? '', /2251 tokens.*arquivos: 4 na task, 16 na mediana.*limite 2250 tokens/, 'o resumo de tokens diz os arquivos da mediana de tokens');
 });
+// ── varredura de linhas do orçamento (review r2 da T5): cada troca entre tempo e tokens, cada padrão e cada resumo tem o caso que cai sem ele ───────────
+const custoDe = (t: string, n: number): Evento => at(1, 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0 });
+/** Integradas I1.. com os minutos de `mins`, na ordem dada. */
+const medidasDe = (mins: number[]): Evento[] => mins.flatMap((m, i) => integradaEm(`I${i + 1}`, 100 * i, m - 1, 1));
+test('orcamento-mediana-ordena: a mediana de tempo e a de tokens vêm da lista ordenada por valor, não pela ordem do diário nem pelo texto do número', () => {
+  const p = planoArq({ I1: 3, I2: 3, I3: 3, T: 3 });
+  // 30, 10 e 20 min: mediana 20 ⇒ limite 90 (sem ordenar a do meio seria 10; ordenada como texto, 30)
+  assert.equal(flArq(p, [...medidasDe([30, 10, 20]), ...gastouMin(90)]).freio, null);
+  const f = flArq(p, [...medidasDe([30, 10, 20]), ...gastouMin(91)]).freio;
+  assert.equal(f?.motivo, 'orcamento_estourado');
+  assert.match(f?.resumo ?? '', /mediana de 20 min/);
+  // 3000, 1000 e 2000 tokens: mediana 2000 ⇒ limite 9000
+  const tok = (n: number) => flArq(p, [...medidasDe([10, 10, 10]), custoDe('I1', 3000), custoDe('I2', 1000), custoDe('I3', 2000), custoDe('T', n)]).freio;
+  assert.equal(tok(9000), null);
+  assert.equal(tok(9001)?.motivo, 'orcamento_estourado');
+});
+test('orcamento-task-fora-do-plano-ou-sem-lista: a task que o plano não tem, ou que tem sem lista de arquivos, pesa 1 e nunca lança', () => {
+  const tres = planoArq({ I1: 8, I2: 8, I3: 8 }); // sem a T
+  const semLista = { entrega: 'GM-10', tasks: [...tres.tasks, { id: 'T', deps: [] }] } as unknown as Plano;
+  for (const [nome, p] of [['fora do plano', tres], ['sem lista', semLista]] as const) {
+    assert.doesNotThrow(() => flArq(p, [...medidas(10, 3), ...gastouMin(15.9)]), nome);
+    assert.equal(flArq(p, [...medidas(10, 3), ...gastouMin(15.9)]).freio, null, `${nome}: limite 4,5 × 10 × √(1÷8) = 15,9`);
+    const f = flArq(p, [...medidas(10, 3), ...gastouMin(16)]).freio;
+    assert.equal(f?.motivo, 'orcamento_estourado', nome);
+    assert.match(f?.resumo ?? '', /arquivos: 1 na task, 8 na mediana/, nome);
+  }
+});
+test('orcamento-tokens-zero-fora-da-mediana: integrada com medição 0 de tokens não entra na mediana de tokens; integrada com tokens e sem tempo basta para haver mediana', () => {
+  const p = planoArq({ I1: 1, I2: 1, I3: 1, T: 1 });
+  // I1 e I2 medidas em 0, I3 em 1000: mediana 1000 ⇒ limite 4500 (com os 0 dentro a mediana seria 0 e 10 tokens freariam)
+  assert.equal(flArq(p, [...medidas(10, 3), custoDe('I1', 0), custoDe('I2', 0), custoDe('I3', 1000), custoDe('T', 10)]).freio, null);
+  assert.equal(flArq(p, [...medidas(10, 3), custoDe('I1', 0), custoDe('I2', 0), custoDe('I3', 1000), custoDe('T', 4501)]).freio?.motivo, 'orcamento_estourado');
+  // só tokens (nenhuma integrada com tempo): há mediana de tokens, então semMediana é falso e os tokens freiam
+  const so = (n: number) => flArq(planoArq({ I1: 1, T: 1 }), [...semTempo('I1'), custoDe('I1', 1000), custoDe('T', n)]);
+  assert.deepEqual([so(4500).freio, so(4500).semMediana], [null, false]);
+  assert.deepEqual([so(4501).freio?.motivo, so(4501).semMediana], ['orcamento_estourado', false]);
+});
+test('orcamento-tempo-e-tokens-cada-um-com-os-seus-arquivos: o limite de tempo usa os arquivos das integradas com tempo e o de tokens, os das com tokens; cada resumo diz os dele', () => {
+  // I1 e I2 (1 arquivo) e I3 (16), 10 min cada; só I3 com 1000 tokens; T com 4 arquivos
+  const p = planoArq({ I1: 1, I2: 1, I3: 16, T: 4 });
+  const base3 = [...medidas(10, 3), custoDe('I3', 1000)];
+  // tempo: mediana de arquivos 1 ⇒ limite 4,5 × 10 × √(4÷1) = 90 min
+  assert.equal(flArq(p, [...base3, ...gastouMin(60)]).freio, null);
+  assert.equal(flArq(p, [...base3, ...gastouMin(90)]).freio, null);
+  const ft = flArq(p, [...base3, ...gastouMin(91)]).freio;
+  assert.equal(ft?.motivo, 'orcamento_estourado');
+  assert.match(ft?.resumo ?? '', /arquivos: 4 na task, 1 na mediana\); limite 90 min/);
+  // tokens: mediana de arquivos 16 ⇒ limite 4,5 × 1000 × √(4÷16) = 2250
+  const fk = flArq(p, [...base3, custoDe('T', 2251)]).freio;
+  assert.match(fk?.resumo ?? '', /arquivos: 4 na task, 16 na mediana\); limite 2250 tokens \(4,5× o esperado pelo tamanho\)/);
+});
+test('orcamento-limite-de-tokens-arredondado: o limite de tokens do resumo é o inteiro mais próximo, e o freio compara com o limite exato', () => {
+  const p = planoArq({ I1: 1, I2: 1, I3: 1, T: 3 });
+  const tok = (n: number) => flArq(p, [...medidas(10, 3), custoDe('I1', 1000), custoDe('I2', 1000), custoDe('I3', 1000), custoDe('T', n)]).freio;
+  assert.equal(tok(7794), null, 'limite 4,5 × 1000 × √3 = 7794,2');
+  assert.match(tok(7795)?.resumo ?? '', /limite 7794 tokens \(4,5× o esperado pelo tamanho\)/, 'arredonda para baixo com .2');
+  const p2 = planoArq({ I1: 1, I2: 1, I3: 1, T: 2 });
+  const f2 = flArq(p2, [...medidas(10, 3), custoDe('I1', 1000), custoDe('I2', 1000), custoDe('I3', 1000), custoDe('T', 6365)]).freio;
+  assert.match(f2?.resumo ?? '', /limite 6364 tokens/, 'arredonda para cima com .96');
+});
 const reabSombra = (t: string, extra: Record<string, unknown> = {}): Evento => at(500, 'task.reaberta', { task: t, origem: 'sombra', hash: 'e'.repeat(64), ...extra });
 const reabDono = (t: string): Evento => at(501, 'task.reaberta', { task: t, origem: 'dono' });
 test('t36-duas-abordagens-sem-convergir-vai-ao-dono: 2 liberações da Sombra com abordagem_nova e novo teto ⇒ abordagens_esgotadas; 1 só, sem abordagem ou do dono não contam', () => {

@@ -100,7 +100,7 @@
     "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
     "de": "(veredito, `concluir` sem `--motivo` ou `gate` com sha novo a devolve)",
     "para": "(veredito ou `concluir` sem `--motivo` devolve a vez)",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-retomada-excecao\" test/skills-shell.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-retomar-texto-da-linha\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -116,6 +116,94 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
     "de": "das integradas (arquivos: ${arquivos} na task, ${arquivosMedK} na mediana); limite ${Math.round(limite)} tokens",
     "para": "das integradas; limite ${Math.round(limite)} tokens",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5p_limite_do_tempo_com_os_arquivos_dos_tokens",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "const limite = limiteDoOrcamento(medT, arquivos, arquivosMedT);",
+    "para": "const limite = limiteDoOrcamento(medT, arquivos, arquivosMedK ?? arquivosMedT);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5q_tokens_zero_entra_na_mediana",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "v !== null && v > 0 ? [{ id, v }] : []",
+    "para": "v !== null && v >= 0 ? [{ id, v }] : []",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5r_mediana_sem_ordenar",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "const o = [...v].sort((x, y) => x - y);",
+    "para": "const o = [...v];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5s_mediana_ordenada_como_texto",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "[...v].sort((x, y) => x - y)",
+    "para": "[...v].sort()",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5t_task_sem_arquivos_no_plano_conta_7",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "t.arquivos.length : 0);",
+    "para": "t.arquivos.length : 7);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5u_task_fora_do_plano_lanca",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "Math.max(1, Array.isArray(t?.arquivos) ? t.arquivos.length : 0);",
+    "para": "Math.max(1, t.arquivos.length);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5v_sem_mediana_so_pelo_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "const semMediana = medT === null && medK === null;",
+    "para": "const semMediana = medT === null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5w_limite_de_tokens_para_baixo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "limite ${Math.round(limite)} tokens",
+    "para": "limite ${Math.floor(limite)} tokens",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5x_limite_de_tokens_para_cima",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "limite ${Math.round(limite)} tokens",
+    "para": "limite ${Math.ceil(limite)} tokens",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5y_resumo_de_tokens_sem_a_virgula_do_fator",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "tokens (${fator}× o esperado pelo tamanho)",
+    "para": "tokens (${FATOR_ORCAMENTO}× o esperado pelo tamanho)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5z_resumo_do_tempo_com_os_arquivos_dos_tokens",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "(arquivos: ${arquivos} na task, ${arquivosMedT} na mediana)",
+    "para": "(arquivos: ${arquivos} na task, ${arquivosMedK ?? arquivosMedT} na mediana)",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   }
