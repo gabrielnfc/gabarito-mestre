@@ -62,6 +62,7 @@
         "T2"
       ],
       "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/build.mjs",
         "plugins/gabarito-mestre/mod/gabarito.mjs",
         "plugins/gabarito-mestre/mod/chat.mjs",
         "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
@@ -90,6 +91,7 @@
         "mod-scripts-iguais: os scripts trocados, rodados pelo node real, dão a mesma saída da base.",
         "Só mudam asserção os casos recarga-* que fixam a marca fora do store (recarga-versao-nova, recarga-marca-no-store, recarga-por-processo-store-nao-guarda), o texto do aviso ou a saída do script; o relatório lista cada um. Os 6 casos recarga-adia-* e recarga-gatilho-* não mudam.",
         "ancoras-recarga: em gm32-t46.json e gm32-t47.json só mudam `de` e `para` das deslocadas; cada uma quebra a mesma regra e morre no mesmo teste.",
+        "build-cobre-recarga: `recarga` está em MODULOS de build.mjs, e `build.mjs --check` cai se gates/dist/recarga.js diferir da fonte.",
         "Mutações. Em recarga.test.ts ou mod-sem-import.test.mjs: T3a compara por diferença; T3b chave sem o processo; T3c ordem por texto; T3d limpa a marca do próprio processo; T3e `import(` de volta em chat.mjs. Pelo mod-test.sh, só 2: T3f marca só em memória; T3g reload antes de gravar a marca."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/recarga.test.ts test/mod-sem-import.test.mjs test/mod-versoes-script.test.mjs test/mod-relatorio-script.test.mjs test/costura-camadas.test.mjs test/relogio-ligacao.test.mjs test/loop-contexto.test.mjs test/conversa-pontos.test.mjs test/avisos-cli.test.mjs test/fumaca-loop.test.mjs test/fumaca-gm35.test.mjs test/harness-doctor-loop.test.mjs test/stop-loop.test.mjs test/skills-shell.test.mjs ../hooks/test/prompt-dono.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
