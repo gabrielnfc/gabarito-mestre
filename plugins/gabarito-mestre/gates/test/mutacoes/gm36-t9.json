@@ -648,6 +648,30 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T9co_a_prova_da_pr_roda_no_cwd",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "await provarPr(raiz, pr, opcoes,",
+    "para": "await provarPr(cwd, pr, opcoes,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-base-da-raiz-nao-da-worktree: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cq_o_autor_do_evento_vem_do_cwd",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "{ cwd: raiz, encoding: 'utf8', timeout: 1000 }",
+    "para": "{ cwd: cwd, encoding: 'utf8', timeout: 1000 }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-autor-da-raiz: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ct_o_seq_do_evento_simulado_vem_de_outra_sessao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "a.eventos.filter((e) => e.sessao === sessao).map((e) => e.seq)",
+    "para": "a.eventos.filter((e) => e.sessao !== sessao).map((e) => e.seq)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-diario-da-sessao-do-dono: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T9bf_o_blob_vale_em_qualquer_caminho",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
     "de": ".some((b) => naBase.get(nome)?.has(b))",
@@ -744,27 +768,11 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T9co_a_prova_da_pr_roda_no_cwd",
+    "nome": "T9cu_enotdir_do_plano_vira_ausente",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "await provarPr(raiz, pr, opcoes,",
-    "para": "await provarPr(cwd, pr, opcoes,",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-base-da-raiz-nao-da-worktree: test/encerrar-acerto.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
-    "nome": "T9cq_o_autor_do_evento_vem_do_cwd",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "{ cwd: raiz, encoding: 'utf8', timeout: 1000 }",
-    "para": "{ cwd: cwd, encoding: 'utf8', timeout: 1000 }",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-autor-da-raiz: test/encerrar-acerto.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
-    "nome": "T9ct_o_seq_do_evento_simulado_vem_de_outra_sessao",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "a.eventos.filter((e) => e.sessao === sessao).map((e) => e.seq)",
-    "para": "a.eventos.filter((e) => e.sessao !== sessao).map((e) => e.seq)",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-diario-da-sessao-do-dono: test/encerrar-acerto.test.mjs",
+    "de": "if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') {",
+    "para": "if (e?.code === 'ENOENT') {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-plano-link-para-dentro-de-arquivo: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

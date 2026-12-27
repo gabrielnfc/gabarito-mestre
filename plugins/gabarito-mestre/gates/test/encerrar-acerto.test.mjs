@@ -1848,6 +1848,37 @@ test('encerrar-diario-da-sessao-do-dono: o lote com entrega com eventos na MESMA
   assert.deepEqual(['GM-1', 'GM-2'].map((id) => encerradas(dir, id).length), [1, 1]);
 });
 
+test('encerrar-raso-com-o-commit-na-base: clone --depth 1 com o commit do merge na ponta da base ⇒ grava (o clone raso só recusa quando o commit não é ancestral da base ou não está no clone)', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  cena(dir);
+  const pr = squash(dir, ['src/a.ts']);
+  const raso = cloneRasoDe(dir);
+  assert.equal(g(raso, 'rev-parse', '--is-shallow-repository'), 'true');
+  passou(encerrar(raso, 'GM-1 10', ghFalso({ 10: prJson(10, pr) })));
+  assert.equal(encerradas(raso, 'GM-1').length, 1);
+});
+
+test('encerrar-plano-link-para-dentro-de-arquivo: o plano.json da entrega que é link para dentro de um arquivo (leitura dá ENOTDIR) ⇒ plano_invalido com o texto do link que não se lê, nunca "não leu o plano.json"; o plano de verdade grava', () => {
+  const dir = repo();
+  const d = entregaCom(dir, 'GM-1', ['src/a.ts']);
+  const pr = squash(dir, ['src/a.ts']);
+  const gh = ghFalso({ 10: prJson(10, pr) });
+  const plano = join(d, 'plano.json');
+  const texto = readFileSync(plano, 'utf8');
+  rmSync(plano);
+  symlinkSync(join(dir, 'README.md', 'x'), plano);
+  const antes = readdirSync(d);
+  const razao = bloqueou(encerrar(dir, 'GM-1 10', gh), /plano_invalido/);
+  assert.match(razao, /o plano\.json é um link simbólico que não se lê/);
+  assert.doesNotMatch(razao, /ENOTDIR/);
+  assert.deepEqual(readdirSync(d), antes, 'nada gravado');
+  rmSync(plano);
+  writeFileSync(plano, texto);
+  passou(encerrar(dir, 'GM-1 10', gh));
+  assert.equal(encerradas(dir, 'GM-1').length, 1);
+});
+
 test('encerrar-lote-com-pulada-marca-o-comum: GM-1 já encerrada por este PR e pulada, lote GM-1,GM-2 com só o arquivo que os dois citam ⇒ a resposta marca o arquivo comum (a pulada conta como outra entrega do lote)', () => {
   const dir = repo();
   entregaCom(dir, 'GM-1', ['src/comum.ts']);
