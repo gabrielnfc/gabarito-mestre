@@ -427,11 +427,67 @@ test('reload-fluxo (confirmação): texto sem "Reloaded", "Reloaded: 0" ou a ins
   assert.deepEqual(ok.e.toasts, [AVISO_PEDIDO]);
 });
 
-test('reload-fluxo (a marca se perde): ps que falha depois do reload ⇒ 1 reload e 1 aviso de sessão nova em 10 turnos, nunca o de digitar; outro processo no mesmo store recarrega; início que oscila é o limite declarado (1 reload a mais por chave)', async () => {
-  // limite declarado: se o `lstart` do mesmo processo mudar, a chave muda e o reload sai de novo, 1 vez por chave; nunca mais de 1 aviso de sessão nova
-  const oscila = await turnosDoMod(10, {}, (i) => ({ ...VER, processo: { ppid: 4242, inicio: `Sat Dec 26 10:00:0${i % 2} 2026` } }));
-  assert.equal(oscila.e.reloads, 2);
-  assert.deepEqual(oscila.e.toasts, [AVISO_PEDIDO, AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
+/** O mesmo módulo, o mesmo pid e a mesma versão por `n` turnos; `depois(i, store)` mexe no mundo depois do turno `i`. */
+async function mesmoModulo(n: number, ponte: (i: number) => unknown, depois: (i: number, store: Map<string, unknown>) => void = () => {}, f: Falhas = {}) {
+  const mod = await import(`${MOD_URL}?instancia=${++instancias}`);
+  const store = new Map<string, unknown>();
+  let i = 0;
+  const m = mundo(store, () => ponte(i), f);
+  for (; i < n; i++) { await mod.recarregarPlugin(m.$); depois(i, store); }
+  return { ...m, store, mod };
+}
+const inicioDe = (i: number) => `Sat Dec 26 10:00:${String(i).padStart(2, '0')} 2026`;
+
+test('reload-fluxo (10 turnos, o mesmo módulo, o mesmo pid, a mesma versão): marca que some sempre, que some 1 vez, início com 10 valores e início que alterna ⇒ 1 reload e 1 aviso de sessão nova', async () => {
+  const cenas: [string, (i: number) => unknown, (i: number, s: Map<string, unknown>) => void][] = [
+    ['a marca some do store a cada turno', () => VER, (_i, s) => s.clear()],
+    ['a marca some 1 vez', () => VER, (i, s) => { if (i === 0) s.clear(); }],
+    ['o início do processo tem 10 valores', (i) => ({ ...VER, processo: { ppid: 4242, inicio: inicioDe(i) } }), () => {}],
+    ['o início alterna entre 2 valores', (i) => ({ ...VER, processo: { ppid: 4242, inicio: inicioDe(i % 2) } }), () => {}],
+    ['o início com 10 valores e a marca some a cada turno', (i) => ({ ...VER, processo: { ppid: 4242, inicio: inicioDe(i) } }), (_i, s) => s.clear()],
+  ];
+  for (const [nome, ponte, depois] of cenas) {
+    const r = await mesmoModulo(10, ponte, depois);
+    assert.equal(r.e.reloads, 1, nome);
+    assert.deepEqual(r.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA], nome);
+  }
+});
+
+test('reload-fluxo (outro processo com o mesmo pid é módulo novo): o mesmo pid com outro início e o mesmo store, em módulo novo ⇒ outro reload', async () => {
+  const a = await mesmoModulo(3, () => VER);
+  assert.equal(a.e.reloads, 1);
+  const b = await turnosDoMod(3, {}, () => ({ ...VER, processo: { ppid: 4242, inicio: 'Sat Dec 26 10:00:01 2026' } }), a.store);
+  assert.equal(b.e.reloads, 1, 'o pid reaproveitado, com outro início, é outro processo');
+  const c = await turnosDoMod(3, {}, () => ({ ...VER, processo: { ppid: 4242, inicio: 'Sat Dec 26 10:00:01 2026' } }), a.store);
+  assert.equal(c.e.reloads, 0, 'o mesmo início, em módulo novo (o reload recriou o módulo): a marca no store segura');
+  assert.deepEqual(c.e.toasts, [], 'a marca de `b` já guarda o aviso de sessão nova');
+  // a memória do módulo é por pid: dois pids no mesmo módulo (só num teste) recarregam 1 vez cada
+  const doisPids = await mesmoModulo(6, (i) => ({ ...VER, processo: { ppid: i < 3 ? 4242 : 5151, inicio: P.inicio } }));
+  assert.equal(doisPids.e.reloads, 2);
+  assert.deepEqual(doisPids.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA, AVISO_PEDIDO]);
+});
+
+test('reload-fluxo (o reload que lança já avisou): o ps que falha ou o store que nega a leitura no turno seguinte não dão 2º aviso', async () => {
+  const psFalha = await mesmoModulo(6, (i) => ({ ...VER, processo: i === 0 ? P : null }), () => {}, { reload: 'lanca' });
+  assert.equal(psFalha.e.reloads, 1);
+  assert.deepEqual(psFalha.e.toasts, [AVISO_DIGITE], 'ps ilegível depois do reload que lançou');
+  const mod = await import(`${MOD_URL}?instancia=${++instancias}`);
+  const f: Falhas = { reload: 'lanca' };
+  const m = mundo(new Map(), () => VER, f);
+  await mod.recarregarPlugin(m.$);
+  f.getLanca = true;
+  for (let i = 0; i < 5; i++) await mod.recarregarPlugin(m.$);
+  assert.equal(m.e.reloads, 1);
+  assert.deepEqual(m.e.toasts, [AVISO_DIGITE], 'store que nega a leitura depois do reload que lançou');
+});
+
+test('reload-fluxo (a memória do reload pedido é da versão): reload pedido para a 2.8.3 e instalada que passa a 2.8.4 com o ps ilegível ⇒ o aviso de digitar vale para a 2.8.4', async () => {
+  const r = await mesmoModulo(4, (i) => (i === 0 ? VER : { ...VER, instalada: '2.8.4', processo: null }));
+  assert.equal(r.e.reloads, 1);
+  assert.deepEqual(r.e.toasts, [AVISO_PEDIDO, 'gabarito: o plugin foi atualizado (2.8.2 → 2.8.4) e a sessão não o recarregou sozinha. Digite /reload-plugins.']);
+});
+
+test('reload-fluxo (a marca se perde): ps que falha depois do reload ⇒ 1 reload e 1 aviso de sessão nova em 10 turnos, nunca o de digitar; outro processo no mesmo store recarrega', async () => {
   const falha = await turnosDoMod(10, {}, (i) => ({ ...VER, processo: i === 0 ? P : null }));
   assert.equal(falha.e.reloads, 1);
   assert.deepEqual(falha.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
@@ -558,6 +614,8 @@ test('reload-fluxo (a chamada espera o que faz): quando `recarregarPlugin` devol
   assert.deepEqual(semProcesso.e.toasts, [AVISO_DIGITE]);
   const perdida = await chamar({}, (i) => ({ ...VER, processo: i === 0 ? P : null }), new Map(), 2);
   assert.deepEqual(perdida.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA]);
+  const marcaSumiu = await mesmoModulo(2, () => VER, (_i, s) => s.clear(), { lento: true });
+  assert.deepEqual(marcaSumiu.e.toasts, [AVISO_PEDIDO, AVISO_SESSAO_NOVA], 'o aviso do pedido que se repetiria sai antes de a chamada devolver');
   const lanca = await chamar({ reload: 'lanca' }, () => VER);
   assert.deepEqual(lanca.e.toasts, [AVISO_DIGITE]);
   assert.deepEqual(lanca.e.efeitos, ['set', 'set', 'toast'], 'a marca com sessaoNova grava antes do aviso');

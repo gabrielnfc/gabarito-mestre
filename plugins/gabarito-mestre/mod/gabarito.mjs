@@ -1416,8 +1416,10 @@ async function livreParaRecarregar($, c) {
 // GM-36 T3 (REQ-MIU-1, #165): a decisão mora em `gates/src/recarga.ts` (puro, testado em gates); aqui só se lê o mundo (versões, processo, store, hora) e se executa o passo.
 // A marca (`recarga:<ppid>@<início do processo>:<versão instalada>`) é gravada no `$.store` ANTES do reload e relida: o store é o único estado que atravessa o módulo recriado
 // (a memória do mod zera a cada reload enquanto o texto de importação dinâmica estiver em algum arquivo dele). Não gravou, ou não há processo legível ⇒ 0 reload e 1 aviso que pede /reload-plugins.
-// Limite declarado: a marca vale 30 dias (ao gravar uma marca nova saem as mais velhas); sessão aberta há mais tempo pode perder a marca e pedir 1 reload a mais. Mesmo limite se o início do processo (`ps lstart`) mudar entre dois turnos (a chave muda; no Linux não foi medido).
-const avisosDaRecarga = new Set(); // o que ESTE módulo já fez e já disse, por versão instalada: `pedida:` (o reload foi pedido), `sessao-nova:` e `sem-marca:` (o aviso saiu). Marca perdida (store que falha, início do processo que oscila) não vira 2º pedido nem 2º aviso; o que vale entre módulos é a marca
+// Dentro do mesmo módulo (= o mesmo processo; o pid não muda) o reload de uma versão sai 1 vez, mesmo que a marca suma do store ou que o início do processo (`ps lstart`) mude: vale a memória do módulo, `pedida:<ppid>:<versão>`.
+// Limites declarados: (1) a marca vale 30 dias (ao gravar uma marca nova saem as mais velhas); sessão aberta há mais tempo pode perder a marca e, se o módulo for recriado, pedir 1 reload a mais.
+// (2) Módulo recriado depois de um reload que não pegou, com o `ps` ilegível nesse turno: a memória zerou e sai o aviso de digitar `/reload-plugins` depois do "pedi o reload". (3) Outro processo com o mesmo pid é módulo novo e recarrega (a marca leva o início).
+const avisosDaRecarga = new Set(); // o que ESTE módulo já fez e já disse: `pedida:<ppid>:<versão>` e `pedida:<versão>` (o reload foi pedido; a 2ª vale para quando o processo não se lê), `sessao-nova:<versão>` e `sem-marca:<versão>` (o aviso saiu). O que vale entre módulos é a marca no store
 
 /** Grava a marca e a relê: `true` só se o store devolve o que foi gravado. Store que nega, que não guarda ou que devolve outra coisa ⇒ `false`. */
 async function gravarMarca($, chave, marca) {
@@ -1470,6 +1472,7 @@ export async function recarregarPlugin($) {
   const passo = proximoPasso({ carregada: v.carregada, instalada: v.instalada, processo: v.processo, marca });
   if (passo.acao === 'avisar_sessao_nova') { await avisarSessaoNova($, v, { chave: passo.chave, em: passo.marca.em }); return; }
   if (passo.acao !== 'pedir_reload' && passo.acao !== 'avisar_sem_marca') return;
+  if (passo.acao === 'pedir_reload' && avisosDaRecarga.has(`pedida:${v.processo.ppid}:${v.instalada}`)) { await avisarSessaoNova($, v, null); return; } // este módulo (= este processo) já pediu o reload desta versão e a marca sumiu ou o início do processo mudou: o pedido não se repete
   if (passo.acao === 'avisar_sem_marca' && avisosDaRecarga.has(`pedida:${v.instalada}`)) { await avisarSessaoNova($, v, null); return; } // este módulo já pediu o reload desta versão e agora o processo ou a marca não se leem: não é "digite /reload-plugins", é a sessão nova
   try {
     if (!(await livreParaRecarregar($, (await loopAtivo($)).c))) return; // task em voo ou pouso pendente adia o pedido e também o aviso que manda digitar o /reload-plugins
@@ -1484,6 +1487,7 @@ export async function recarregarPlugin($) {
     return;
   }
   await limparMarcasVelhas($, agora);
+  avisosDaRecarga.add(`pedida:${v.processo.ppid}:${v.instalada}`);
   avisosDaRecarga.add(`pedida:${v.instalada}`);
   let retorno;
   try {

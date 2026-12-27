@@ -7733,18 +7733,16 @@ test('reload-marca-antes-do-reload: a marca é gravada e relida no store ANTES d
   expect(m.log.slice(gravou, recarregou).filter((l) => l === 'store.set:' + chave36('2.8.1') + ':')).toHaveLength(1)
 })
 
-test('reload-por-processo: 2 processos no mesmo store ⇒ 1 reload cada; o mesmo pid com outro início é outro processo; o mesmo processo não pede de novo, nem depois de /clear', async ($, on) => {
+test('reload-por-processo: 2 processos no mesmo store ⇒ 1 reload cada; o mesmo processo não pede de novo, nem depois de /clear (o mesmo pid com outro início é módulo novo: gates/test/recarga.test.ts)', async ($, on) => {
   const m = await livre46($, on)
-  const A = PROC46, B = { ppid: 5151, inicio: PROC46.inicio }, C = { ppid: PROC46.ppid, inicio: 'Sat Dec 26 10:00:01 2026' }
+  const A = PROC46, B = { ppid: 5151, inicio: PROC46.inicio }
   await turnos36(m, 1)
   expect(m.est.reloads).toBe(1) // A
   m.est.processo = B; await turnos36(m, 1)
   expect(m.est.reloads).toBe(2) // B, o mesmo store
-  m.est.processo = C; await turnos36(m, 1)
-  expect(m.est.reloads).toBe(3) // o mesmo pid de A, outro início: outro processo
-  for (const p of [A, B, C, A, B, C]) { m.est.processo = p; m.est.sessaoId = `sess-${p.ppid}-${p.inicio.length}`; await turnos36(m, 2) }
-  expect(m.est.reloads).toBe(3) // cada um 1 vez, qualquer que seja a ordem e o id da conversa
-  expect(marcasDe(m).sort()).toEqual([chave36('2.8.1', A), chave36('2.8.1', B), chave36('2.8.1', C)].sort())
+  for (const p of [A, B, A, B]) { m.est.processo = p; m.est.sessaoId = `sess-${p.ppid}`; await turnos36(m, 2) }
+  expect(m.est.reloads).toBe(2) // cada um 1 vez, qualquer que seja a ordem e o id da conversa
+  expect(marcasDe(m).sort()).toEqual([chave36('2.8.1', A), chave36('2.8.1', B)].sort())
 })
 
 test('reload-por-processo (a mesma marca vale para os dois turnos do mesmo processo): outro processo com a marca de A no store não recarrega e avisa a sessão nova 1 vez', async ($, on) => {
@@ -7813,10 +7811,10 @@ test('reload-1-aviso (ps que falha depois do reload que não pegou): processo il
   expect(pedeReload36(m)).toHaveLength(0)
 })
 
-test('reload-1-aviso (início do processo que oscila, limite declarado): o início do mesmo processo muda 1 s entre turnos ⇒ 1 reload por chave (2) e 1 aviso de sessão nova em 10 turnos', async ($, on) => {
+test('reload-1-aviso (início do processo que oscila): o início do mesmo processo muda 1 s entre turnos ⇒ 1 reload e 1 aviso de sessão nova em 10 turnos (a memória do módulo vale pelo pid)', async ($, on) => {
   const m = await livre46($, on)
   for (let i = 0; i < 10; i++) { m.est.processo = { ppid: 4242, inicio: `Sat Dec 26 10:00:0${i % 2} 2026` }; await turnos36(m, 1) }
-  expect(m.est.reloads).toBe(2)
+  expect(m.est.reloads).toBe(1)
   expect(reloadsPorSessaoNova(m)).toHaveLength(1)
   expect(pedeReload36(m)).toHaveLength(0)
 })

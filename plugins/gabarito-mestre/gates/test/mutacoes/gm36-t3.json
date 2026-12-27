@@ -4,7 +4,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "  return compararVersoes(instalada, carregada) === 1;",
     "para": "  return compararVersoes(instalada, carregada) !== 0;",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -12,7 +12,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "return `${PREFIXO_MARCA}${p.ppid}@${p.inicio}:${instalada as string}`;",
     "para": "return `${PREFIXO_MARCA}${instalada as string}`;",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -20,7 +20,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "if (p !== q) return p < q ? -1 : 1;",
     "para": "if (p !== q) return String(p) < String(q) ? -1 : 1;",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -28,7 +28,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "    if (agora - em > VALIDADE_MARCA_MS) fora.push(chave);",
     "para": "    fora.push(chave);",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -50,8 +50,8 @@
   {
     "nome": "T3g_reload_antes_de_gravar_a_marca",
     "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-    "de": "  if (!(await gravarMarca($, passo.chave, nova))) { // sem marca gravada o reload não se pede: não haveria como não repetir\n    try { await $.store.delete(passo.chave); } catch { /* a marca que ficou sem releitura não pode virar aviso de sessão nova sem pedido */ }\n    await avisarSemMarca($, v);\n    return;\n  }\n  await limparMarcasVelhas($, agora);\n  avisosDaRecarga.add(`pedida:${v.instalada}`);\n  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n",
-    "para": "  avisosDaRecarga.add(`pedida:${v.instalada}`);\n  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n    await gravarMarca($, passo.chave, nova);\n",
+    "de": "  if (!(await gravarMarca($, passo.chave, nova))) { // sem marca gravada o reload não se pede: não haveria como não repetir\n    try { await $.store.delete(passo.chave); } catch { /* a marca que ficou sem releitura não pode virar aviso de sessão nova sem pedido */ }\n    await avisarSemMarca($, v);\n    return;\n  }\n  await limparMarcasVelhas($, agora);\n  avisosDaRecarga.add(`pedida:${v.processo.ppid}:${v.instalada}`);\n  avisosDaRecarga.add(`pedida:${v.instalada}`);\n  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n",
+    "para": "  avisosDaRecarga.add(`pedida:${v.processo.ppid}:${v.instalada}`);\n  avisosDaRecarga.add(`pedida:${v.instalada}`);\n  let retorno;\n  try {\n    retorno = await $.command.run({ command: 'reload-plugins' });\n    await gravarMarca($, passo.chave, nova);\n",
     "teste": "node --experimental-strip-types --test test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -60,7 +60,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "return a.length === b.length ? 0 : a.length === 0 ? 1 : -1;",
     "para": "return a.length === b.length ? 0 : a.length === 0 ? -1 : 1;",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -68,7 +68,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "agora - em > VALIDADE_MARCA_MS",
     "para": "agora - em >= VALIDADE_MARCA_MS",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -76,7 +76,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "if (typeof chave !== 'string' || !chave.startsWith(PREFIXO_MARCA)) continue;",
     "para": "if (typeof chave !== 'string') continue;",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -84,7 +84,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "return e.marca.sessaoNova ? { acao: 'nada' } : {",
     "para": "return false ? { acao: 'nada' } : {",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -92,7 +92,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "if (chave === null || e.marca === 'ilegivel') return { acao: 'avisar_sem_marca' };",
     "para": "if (chave === null) return { acao: 'avisar_sem_marca' };",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -100,7 +100,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "if (chave === null || e.marca === 'ilegivel') return { acao: 'avisar_sem_marca' };",
     "para": "if (e.marca === 'ilegivel') return { acao: 'avisar_sem_marca' };",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -108,7 +108,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/src/recarga.ts",
     "de": "o.ppid <= 0",
     "para": "o.ppid < 0",
-    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^reload test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -188,6 +188,46 @@
     "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
     "de": "mas esta sessão segue na ${v.carregada}. Abra uma sessão nova.",
     "para": "mas esta sessão segue na ${v.carregada}: o código do próprio mod só muda numa sessão nova. Abra uma sessão nova.",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3aa_reload_que_lanca_nao_marca_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "    avisosDaRecarga.add(`sessao-nova:${v.instalada}`); // o aviso abaixo já pede o /reload-plugins\n",
+    "para": "\n",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ab_qualquer_versao_pedida_vale",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "avisosDaRecarga.has(`pedida:${v.instalada}`)) { await avisarSessaoNova($, v, null); return; } // este módulo já pediu o reload desta versão e agora",
+    "para": "[...avisosDaRecarga].some((k) => k.startsWith('pedida:'))) { await avisarSessaoNova($, v, null); return; } // este módulo já pediu o reload desta versão e agora",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ac_pedir_reload_sem_memoria_do_modulo",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "if (passo.acao === 'pedir_reload' && avisosDaRecarga.has(`pedida:${v.processo.ppid}:${v.instalada}`)) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ad_memoria_do_modulo_sem_o_pid",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "avisosDaRecarga.has(`pedida:${v.processo.ppid}:${v.instalada}`)",
+    "para": "avisosDaRecarga.has(`pedida:${v.instalada}`)",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3ae_pedida_gravada_sem_o_pid",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "  avisosDaRecarga.add(`pedida:${v.processo.ppid}:${v.instalada}`);\n",
+    "para": "  avisosDaRecarga.add(`pedida:${v.processo.ppid}:`);\n",
     "teste": "node --experimental-strip-types --test test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
