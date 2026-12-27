@@ -1735,6 +1735,61 @@ test('encerrar-diz-a-versao: o lote e o acerto de 1 entrega com versão dizem a 
   assert.match(passou(encerrar(um.dir, 'GM-1 10 2.8.5', um.gh)), /PR #10, versão 2\.8\.5/);
 });
 
+test('encerrar-raiz-nao-e-o-cwd: o hook rodado numa subpasta ou numa worktree sem .harness lê os planos, o diário e a base da RAIZ do repositório: com a base reescrita, só arquivo comum a outro plano ⇒ pr_sem_a_entrega e nada gravado; com arquivo só dela ⇒ grava', () => {
+  const sub = (dir) => { const d = join(dir, 'docs', 'x'); mkdirSync(d, { recursive: true }); return d; };
+  const worktree = (dir) => { const wt = join(tmp('enc-wt-'), 'w'); g(dir, 'worktree', 'add', '-q', '-b', `wt/${Date.now()}`, wt, 'main~1'); rmSync(join(wt, '.harness'), { recursive: true, force: true }); return wt; };
+  const cenas = (daPr) => {
+    const dir = repo();
+    entregaCom(dir, 'GM-1', ['src/a.ts', 'src/comum.ts']);
+    entregaCom(dir, 'GM-9', ['src/comum.ts']);
+    cena(dir);
+    return { dir, gh: ghDaPr(10, perderAPr(dir, { pr: daPr })) };
+  };
+  // a base da entrega (config de origin/HEAD) é lida da raiz: PR mesclada na `release`, base `release`
+  const cenaDaBase = (cwdDe, nome) => {
+    const dir = repo({ fluxo: { mapeamento: { FL1: 'docs/cards' } }, entrega: { base: 'release' } });
+    g(dir, 'push', '-q', 'origin', 'main');
+    entrega(dir, 'PBI-1', 3);
+    cena(dir);
+    g(dir, 'push', '-q', 'origin', 'main');
+    g(dir, 'checkout', '-q', '-b', 'release');
+    const naRelease = gravar(dir, arquivosDe('PBI-1', 1), 'na release');
+    g(dir, 'push', '-q', 'origin', 'release');
+    g(dir, 'checkout', '-q', 'main');
+    const pr = { oid: naRelease, caminhos: arquivosDe('PBI-1', 1), commits: 1 };
+    passou(encerrar(cwdDe(dir), 'PBI-1 10', ghFalso({ 10: prJson(10, pr, { base: 'release' }) })));
+    assert.equal(encerradas(dir, 'PBI-1').length, 1, `${nome}: a base da entrega vem da raiz`);
+  };
+  const cenaDelaSo = (cwdDe, nome) => {
+    const { dir, gh } = cenas({ 'src/comum.ts': 'c\n', 'src/a.ts': 'a\n' });
+    passou(encerrar(cwdDe(dir), 'GM-1 10', gh));
+    assert.equal(encerradas(dir, 'GM-1').length, 1, `${nome}: com arquivo só dela grava`);
+  };
+  const cenaSoComum = (cwdDe, nome) => {
+    const { dir, gh } = cenas({ 'src/comum.ts': 'c\n' });
+    const antes = todos(dir);
+    bloqueou(encerrar(cwdDe(dir), 'GM-1 10', gh), /pr_sem_a_entrega/);
+    assert.deepEqual(todos(dir), antes, `${nome}: só arquivo comum, nada gravado`);
+  };
+  // 1º o cwd que é a raiz (as 3 cenas), depois a subpasta e a worktree sem .harness; em cada cwd, as que gravam antes da recusa
+  for (const [nome, cwdDe] of [['raiz', (d) => d], ['subpasta', sub], ['worktree sem .harness', worktree]]) {
+    cenaDaBase(cwdDe, nome);
+    cenaDelaSo(cwdDe, nome);
+    cenaSoComum(cwdDe, nome);
+  }
+});
+
+test('encerrar-raso-com-o-commit-na-base: clone --depth 1 com o commit do merge na ponta da base ⇒ grava (o clone raso só recusa quando o commit não é ancestral da base ou não está no clone)', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  cena(dir);
+  const pr = squash(dir, ['src/a.ts']);
+  const raso = cloneRasoDe(dir);
+  assert.equal(g(raso, 'rev-parse', '--is-shallow-repository'), 'true');
+  passou(encerrar(raso, 'GM-1 10', ghFalso({ 10: prJson(10, pr) })));
+  assert.equal(encerradas(raso, 'GM-1').length, 1);
+});
+
 test('encerrar-lote-com-pulada-marca-o-comum: GM-1 já encerrada por este PR e pulada, lote GM-1,GM-2 com só o arquivo que os dois citam ⇒ a resposta marca o arquivo comum (a pulada conta como outra entrega do lote)', () => {
   const dir = repo();
   entregaCom(dir, 'GM-1', ['src/comum.ts']);

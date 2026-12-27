@@ -608,6 +608,14 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T9cm_a_versao_so_vai_na_resposta_quando_nao_foi_dita",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "...(versao === undefined ? {} : { versao }), encerradas: gravadas",
+    "para": "...(versao !== undefined ? {} : { versao }), encerradas: gravadas",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-diz-a-versao: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T9bf_o_blob_vale_em_qualquer_caminho",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
     "de": ".some((b) => naBase.get(nome)?.has(b))",
@@ -704,11 +712,35 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T9cm_a_versao_so_vai_na_resposta_quando_nao_foi_dita",
+    "nome": "T9cn_a_pasta_da_entrega_vem_do_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "...(versao === undefined ? {} : { versao }), encerradas: gravadas",
-    "para": "...(versao !== undefined ? {} : { versao }), encerradas: gravadas",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-diz-a-versao: test/encerrar-acerto.test.mjs",
+    "de": "const dir = diario.dirEntrega(raiz, id);",
+    "para": "const dir = diario.dirEntrega(cwd, id);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-raiz-nao-e-o-cwd: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cp_os_planos_das_outras_entregas_vem_do_cwd",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "? lerTodosOsPlanos(raiz) :",
+    "para": "? lerTodosOsPlanos(cwd) :",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-raiz-nao-e-o-cwd: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cr_a_releitura_da_entrega_vem_do_cwd",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "!entregaPublicada(raiz, a.id, SESSAO_QUALQUER)",
+    "para": "!entregaPublicada(cwd, a.id, SESSAO_QUALQUER)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-raiz-nao-e-o-cwd: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cs_o_raso_recusa_tambem_com_o_commit_na_base",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (a.r.status === 0) { dentro = true; break; }",
+    "para": "if (a.r.status === 0) { dentro = true; if (cloneRaso(orc, raiz).raso) return naoConferido('raso'); break; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-raso-com-o-commit-na-base: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
