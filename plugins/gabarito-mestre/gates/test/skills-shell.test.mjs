@@ -1511,7 +1511,7 @@ test('skill-orcamento-pelo-tamanho: a SKILL.md diz 4,5× o esperado pelo tamanho
   assert.ok(Buffer.byteLength(t) <= 20_945, `SKILL.md tem ${Buffer.byteLength(t)} bytes (limite 20.945)`);
 });
 
-test('skill-teto-segue-a-saida-da-recusa:no teto, a skill manda seguir a saída da recusa (`liberacao.saida` ou o `aviso`) e só sem ela escalar ao dono; o anexo diz os dois lugares da saída; o `liberar` do dono segue sendo só dele', () => {
+test('skill-teto-segue-a-saida-da-recusa: no teto, a skill manda seguir a saída da recusa (`liberacao.saida` ou o `aviso`) e só sem ela escalar ao dono; o anexo diz os dois lugares da saída; o `liberar` do dono segue sendo só dele', () => {
   const l = lerSkill().split('\n').find((x) => x.startsWith('   - `parar{motivo}`:'));
   assert.ok(l !== undefined, 'a skill não ensina o `parar{motivo}`');
   assert.match(l, /`sombra_nao_liberou`\) nada grava: siga a saída em `liberacao\.saida` ou no `aviso`, e só sem ela escale ao dono\./);

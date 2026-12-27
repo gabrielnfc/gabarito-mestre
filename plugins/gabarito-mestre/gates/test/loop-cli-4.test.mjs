@@ -742,7 +742,7 @@ describe('T36: a Sombra libera o teto', () => {
     // o PAROU gravado (o mod regrava `loop.parar teto_rodadas`) também não vira item do dono quando a Sombra decide
     assert.equal(amb.cli(['parar', 'teto_rodadas']).rc, 0);
     assert.deepEqual(itemDoTeto(dependePainel(amb)), [], JSON.stringify(dependePainel(amb)));
-    // com freio (orçamento 3x): proxima não oferece, o lote tem o item ⇒ o painel mostra o do dono, 1 só, com o botão
+    // com freio (orçamento 4,5× o esperado pelo tamanho): proxima não oferece, o lote tem o item ⇒ o painel mostra o do dono, 1 só, com o botão
     const fr = ambOrcamento(8);
     const pf = fr.cli(['proxima', '--vivos', '0']).j;
     assert.equal(pf.acao.liberacao.oferecer, false);

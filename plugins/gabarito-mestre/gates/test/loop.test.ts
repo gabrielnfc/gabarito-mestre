@@ -2287,6 +2287,14 @@ test('orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nen
   // nenhuma integrada com tempo ou tokens: sem freio e semMediana (o `proxima` avisa)
   const nada = flArq(p, [...semTempo('I3'), ...semTempo('I4'), ...gastouMin(5000)]);
   assert.deepEqual([nada.freio, nada.semMediana], [null, true]);
+  // as integradas com tokens são só um subconjunto das com tempo e têm outro número de arquivos: I1 e I2 (1 arquivo) só com tempo, I3 (16) com tempo e 1000 tokens
+  const sub = planoArq({ I1: 1, I2: 1, I3: 16, T: 4 });
+  const subDiario = [...medidas(10, 3), custo('I3', 1000)];
+  const tokSub = (n: number) => flArq(sub, [...subDiario, custo('T', n)]).freio;
+  assert.equal(tokSub(2250), null, 'limite de tokens 4,5 × 1000 × √(4÷16) = 2250 (a mediana de arquivos é a de I3, 16, não a do tempo, 1)');
+  const fSub = tokSub(2251);
+  assert.equal(fSub?.motivo, 'orcamento_estourado');
+  assert.match(fSub?.resumo ?? '', /2251 tokens.*arquivos: 4 na task, 16 na mediana.*limite 2250 tokens/, 'o resumo de tokens diz os arquivos da mediana de tokens');
 });
 const reabSombra = (t: string, extra: Record<string, unknown> = {}): Evento => at(500, 'task.reaberta', { task: t, origem: 'sombra', hash: 'e'.repeat(64), ...extra });
 const reabDono = (t: string): Evento => at(501, 'task.reaberta', { task: t, origem: 'dono' });
