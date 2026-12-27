@@ -351,11 +351,11 @@ const tetoComTotal = () => {
   o.noPrimeiroTeto = lib.j; // o 1º teto não traz total
   // o 2º teto: os achados saíram de outro trecho, nenhum no mesmo lugar do ciclo anterior
   cicloAteOTeto(amb, 2, 900, 1300);
-  // as 2 integradas que dão a mediana, com o tempo escolhido DEPOIS de medido o da T3: a T3 gasta 6 vezes a mediana (acima de 3×, abaixo de 4,5 × raiz de 4 = 9×)
+  // as 2 integradas que dão a mediana, com o tempo escolhido DEPOIS de medido o da T3: a T3 gasta 7 vezes a mediana (acima de 3× e de 4,5×, abaixo de 4,5 × raiz de 4 = 9×)
   const eventos = amb.eventos();
   o.tempoDaT3 = tempoDaTask(eventos, 'T3');
   const primeiro = Math.min(...eventos.filter((e) => e.dados?.task === 'T3').map((e) => Date.parse(e.ts)));
-  const meio = Math.max(1, Math.round(o.tempoDaT3 / 12)); // cada segmento (implementador e revisor) de uma integrada
+  const meio = Math.max(1, Math.round(o.tempoDaT3 / 14)); // cada segmento (implementador e revisor) de uma integrada
   o.mediana = 2 * meio;
   for (const [k, t] of [['T1', 0], ['T2', 1]]) {
     const b = primeiro - 3600e3 + t * 60e3;
@@ -382,7 +382,7 @@ test('fumaca-gm36-teto-com-total: com `sombra.libera_teto` em origin/HEAD, 2 tet
   assert.equal(o.noPrimeiroTeto.reprovacoes, undefined, 'o 1º teto não mostra total');
   // a cena: a T3 gastou mais de 3 vezes a mediana (o freio antigo a pararia) e menos de 4,5 × raiz(4 arquivos ÷ 1) = 9 vezes
   const razao = o.tempoDaT3 / o.mediana;
-  assert.ok(razao > 4.6 && razao < 8.9, `a T3 gastou ${razao.toFixed(2)} vezes a mediana (${o.tempoDaT3} ms contra ${o.mediana} ms): fora do que a cena precisa`);
+  assert.ok(razao > 6 && razao < 8.9, `a T3 gastou ${razao.toFixed(2)} vezes a mediana (${o.tempoDaT3} ms contra ${o.mediana} ms): fora do que a cena precisa`);
   // o `proxima` real: a Sombra decide o teto (a oferta é dela) e o total de reprovações vem na oferta
   assert.equal(o.proxima.rc, 0, o.proxima.out + o.proxima.err);
   const acao = o.proxima.j.acao;

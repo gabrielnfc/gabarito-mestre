@@ -1,0 +1,162 @@
+[
+  {
+    "nome": "T10a_changelog_da_a_150_como_fechada",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #150 (parcial): entram a lista do `/aprovar`",
+    "para": "- #150 (fechada): entram a lista do `/aprovar`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10b_versao_do_pacote_volta_a_2_8_4",
+    "arquivo": "plugins/gabarito-mestre/gates/package.json",
+    "de": "\"version\": \"2.8.5\"",
+    "para": "\"version\": \"2.8.4\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"version é 2.8.5\" test/package.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10c_secao_2_8_4_muda_1_byte",
+    "arquivo": "CHANGELOG.md",
+    "de": "## [2.8.4] — 2026-12-26",
+    "para": "## [2.8.4] — 2026-12-25",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10d_plugin_json_fica_na_2_8_4",
+    "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+    "de": "\"version\": \"2.8.5\"",
+    "para": "\"version\": \"2.8.4\"",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|versao-formato\" test/package.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10e_texto_test_sh_aceita_a_2_8_4",
+    "arquivo": "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "de": "[ \"$v1\" = \"2.8.5\" ]' \"versões divergem ou ≠ 2.8.5\"",
+    "para": "[ \"$v1\" = \"2.8.4\" ]' \"versões divergem ou ≠ 2.8.5\"",
+    "teste": "bash ../scripts/test/texto.test.sh",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10f_changelog_fecha_a_135",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #87: o freio de custo de 3 vezes a mediana",
+    "para": "- #135: o total de reprovações.\n- #87: o freio de custo de 3 vezes a mediana",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10g_data_da_2_8_5_no_futuro",
+    "arquivo": "CHANGELOG.md",
+    "de": "## [2.8.5] — 2026-12-27",
+    "para": "## [2.8.5] — 2099-12-27",
+    "teste": "bash ../scripts/test/texto.test.sh",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10h_aviso_do_acerto_nao_volta_ao_reabrir",
+    "arquivo": "CHANGELOG.md",
+    "de": "Se a entrega é reaberta depois, o aviso volta; o aviso de sequência inválida",
+    "para": "O aviso de sequência inválida",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-aviso-do-acerto\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10i_regra_do_loop_com_a_medida_errada",
+    "arquivo": "CHANGELOG.md",
+    "de": "pouparia no máximo 1 pedido em 35 das 83 entregas",
+    "para": "pouparia no máximo 1 pedido em 35 das 90 entregas",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-regra-do-loop\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10j_encerrar_sem_o_fetch_do_sha",
+    "arquivo": "CHANGELOG.md",
+    "de": "a recusa diz `git fetch origin <sha>`; clone raso",
+    "para": "a recusa diz `git fetch`; clone raso",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-limites-do-encerrar\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10k_encerrar_rebase_nunca_recusa",
+    "arquivo": "CHANGELOG.md",
+    "de": "a PR mesclada por rebase pode ser recusada",
+    "para": "a PR mesclada por rebase nunca é recusada",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-limites-do-encerrar\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10l_marca_do_reload_vale_60_dias",
+    "arquivo": "CHANGELOG.md",
+    "de": "A marca do reload vale 30 dias:",
+    "para": "A marca do reload vale 60 dias:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-limites-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10m_sessao_aberta_na_2_8_4_sem_o_defeito",
+    "arquivo": "CHANGELOG.md",
+    "de": "roda o mod antigo e segue com o defeito do reload",
+    "para": "roda o mod novo e não tem o defeito do reload",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-limites-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10n_readme_aponta_a_2_8_4",
+    "arquivo": "README.md",
+    "de": "o adiado e os limites: `CHANGELOG.md` [2.8.5].",
+    "para": "o adiado e os limites: `CHANGELOG.md` [2.8.4].",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-readme\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10o_backlog_volta_a_linha_do_stop_e_do_loop",
+    "arquivo": "docs/backlog.md",
+    "de": "| GM-35 (#153, D-G24):",
+    "para": "| MINOR GM-34 (T5 x T8 x T4): com o mod e nenhuma task iniciada o relógio cala | GM-34, review final — dono: Gabriel | próxima mudança em `stop-loop.mjs` |\n| GM-35 (#153, D-G24):",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10p_backlog_da_150_sem_o_parcial",
+    "arquivo": "docs/backlog.md",
+    "de": "| GM-36 (#150, parcial, D-G24): ficaram de fora",
+    "para": "| GM-36 (#150, D-G24): ficaram de fora",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10q_changelog_sem_a_fumaca_do_teto",
+    "arquivo": "CHANGELOG.md",
+    "de": "`fumaca-gm36-teto-com-total` e `volta-2-8-4` (`fumaca-gm36.test.mjs`)",
+    "para": "`volta-2-8-4` (`fumaca-gm36.test.mjs`)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10r_changelog_cita_teste_que_nao_existe",
+    "arquivo": "CHANGELOG.md",
+    "de": "`reload-por-processo`, ",
+    "para": "`reload-por-processo-x`, ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10s_changelog_fecha_a_191_no_lugar_da_190",
+    "arquivo": "CHANGELOG.md",
+    "de": "- #190: o aviso do acerto segue",
+    "para": "- #191: o aviso do acerto segue",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10t_texto_test_sh_espera_5_issues",
+    "arquivo": "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "de": "grep -c \"^- #\")\" -eq 4 ]",
+    "para": "grep -c \"^- #\")\" -eq 5 ]",
+    "teste": "bash ../scripts/test/texto.test.sh",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
