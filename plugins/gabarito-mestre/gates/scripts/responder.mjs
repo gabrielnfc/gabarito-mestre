@@ -42,9 +42,8 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerBaseDaEntrega, lerConfig } from '../lib/config.mjs';
+import { idPadraoDe, lerConfig } from '../lib/config.mjs';
 import * as diario from '../dist/diario.js';
-import { lerConfigEntrega, resolverBaseEntrega } from '../dist/entrega.js';
 import { ID_PERGUNTA_RE } from '../dist/formas.js';
 import { adiamentoValido, impressaoDoLote, loteRecomendadas, perguntasAbertas, respostaValida, sessaoAuxiliarEm } from '../dist/perguntas.js';
 import { lerX, pedidoDeClear, rotuloAdiamentoClear } from '../dist/pouso.js';
@@ -81,6 +80,14 @@ const ONDE = 'abra a conversa no clone e na branch em que o painel mostrou a per
  * GM-36 T7 (REQ-DNO-4): a raiz do checkout DA SESSÃO (a mesma de onde o painel lê as specs). Import tardio, depois da posse: `loop.mjs` puxa `vaga.js`, que pode faltar;
  * o que não carrega ou não resolve vira `Falha` com a causa, nunca uma lista de specs vazia calada.
  */
+/** GM-36 T7 (T8 r2): `baseDaTrilha` do painel, a função única da base que vai à trilha. Import tardio, depois da posse, como o `loop.mjs`; sem carregar, `Falha` com a causa. */
+async function baseDaTrilhaDoPainel() {
+  try {
+    return (await import('./painel.mjs')).baseDaTrilha;
+  } catch (e) {
+    throw new Falha('painel_ilegivel', `não consegui carregar a leitura do painel (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
+  }
+}
 async function checkoutDe(cwd) {
   try {
     const { checkoutDaSessao } = await import('./loop.mjs');
@@ -217,7 +224,7 @@ function lerDiarios(raiz, ctxHook) {
 function lerMundo(raiz, ctxHook) {
   const cfg = lerConfig(raiz).cfg;
   const idPadrao = idPadraoDe(raiz);
-  const baseEntrega = lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base; // LINHA ÚNICA da base: a T8 r1 troca por `baseDaTrilha(raiz)` do painel; teste `responder-base-igual-ao-painel`
+  const baseEntrega = ctxHook.baseDaTrilha(raiz); // a base DECLARADA ou `undefined`: a função do painel (T8 r2), a mesma decisão; teste `responder-base-igual-ao-painel`
   let branch = null;
   try { branch = git(ctxHook.cwd, 'rev-parse', '--abbrev-ref', 'HEAD') || null; } catch { /* sem branch: só `_sem-id` */ }
   const { pontos: ultimas, diarios: deEntregas, entregas, ilegiveis } = atividades(raiz);
@@ -384,7 +391,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
       let raiz;
       try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };
+      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };
       return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
     if (/^herdar:/.test(id)) return bloquear('perguntas de herança não são respondidas por este comando; nada foi gravado');
@@ -397,7 +404,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     let raiz;
     try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };
+    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };
 
     const opcao = porBotao ? Number(palavras[1]) : null;
     const a = avaliar(raiz, ctxHook, id, opcao);
