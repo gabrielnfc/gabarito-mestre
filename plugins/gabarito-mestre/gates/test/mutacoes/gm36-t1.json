@@ -1,0 +1,26 @@
+[
+  {
+    "nome": "T1a_changelog_da_a_87_como_resolvida_em_adiado",
+    "arquivo": "CHANGELOG.md",
+    "de": "o REQ-SOM-2 (#87, o orçamento pelo tamanho da task); o REQ-TET-3",
+    "para": "o REQ-SOM-2 (#87, o orçamento pelo tamanho da task, resolvida); o REQ-TET-3",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-adiado-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1b_limite_da_base_reescrita_diz_que_o_lote_aceita",
+    "arquivo": "CHANGELOG.md",
+    "de": "tem o acerto sem diário e o lote recusados, porque o commit do merge sai da base",
+    "para": "tem o acerto sem diário e o lote aceitos, porque o commit do merge sai da base",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-limites\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1c_adiado_perde_a_165",
+    "arquivo": "CHANGELOG.md",
+    "de": "a #165 (REQ-MIU-1, o reload repetido do plugin); ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-adiado-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
