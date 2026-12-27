@@ -224,7 +224,7 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T3ae_pedida_gravada_sem_o_pid",
+    "nome": "T3ae_pedida_gravada_sem_a_versao",
     "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
     "de": "  avisosDaRecarga.add(`pedida:${v.processo.ppid}:${v.instalada}`);\n",
     "para": "  avisosDaRecarga.add(`pedida:${v.processo.ppid}:`);\n",
@@ -316,6 +316,14 @@
     "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
     "de": "avisosDaRecarga.add(`sessao-nova:${v.instalada}`);",
     "para": "avisosDaRecarga.add(`sem-marca:${v.instalada}`);",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3aq_sem_marca_guarda_so_a_ultima_versao",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "  if (avisosDaRecarga.has(chave)) return;\n  avisosDaRecarga.add(chave);\n",
+    "para": "  if (avisosDaRecarga.has(chave)) return;\n  for (const k of [...avisosDaRecarga]) if (k.startsWith('sem-marca:')) avisosDaRecarga.delete(k);\n  avisosDaRecarga.add(chave);\n",
     "teste": "node --experimental-strip-types --test test/recarga.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },

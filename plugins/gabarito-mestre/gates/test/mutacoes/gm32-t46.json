@@ -99,7 +99,7 @@
   "nome": "T46m_grava_evento_no_diario",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "de": "  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
-  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'pedi o reload do plugin' } });\n  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
+  "para": "  const { c } = await loopAtivo($);\n  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'pedi o reload do plugin' } });\n  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
