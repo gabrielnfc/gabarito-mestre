@@ -1779,15 +1779,73 @@ test('encerrar-raiz-nao-e-o-cwd: o hook rodado numa subpasta ou numa worktree se
   }
 });
 
-test('encerrar-raso-com-o-commit-na-base: clone --depth 1 com o commit do merge na ponta da base ⇒ grava (o clone raso só recusa quando o commit não é ancestral da base ou não está no clone)', () => {
+test('encerrar-base-da-raiz-nao-da-worktree: sem `entrega.base` em origin/HEAD a base vem do HEAD da RAIZ, não do HEAD da worktree onde o hook roda; `diff.relative` e subpasta não mudam os caminhos da prova', () => {
+  const sub = (dir) => { const d = join(dir, 'docs', 'x'); mkdirSync(d, { recursive: true }); return d; };
+  const cfgRelease = JSON.stringify({ fluxo: { mapeamento: { FL1: 'docs/cards' } }, entrega: { base: 'release' } });
+  const comRelease = () => {
+    const dir = repo();
+    entrega(dir, 'PBI-1', 3);
+    cena(dir);
+    g(dir, 'push', '-q', 'origin', 'main');
+    g(dir, 'checkout', '-q', '-b', 'release');
+    const oid = gravar(dir, arquivosDe('PBI-1', 1), 'na release');
+    g(dir, 'push', '-q', 'origin', 'release');
+    g(dir, 'checkout', '-q', 'main');
+    const gh = ghFalso({ 10: prJson(10, { oid, caminhos: arquivosDe('PBI-1', 1), commits: 1 }, { base: 'release' }) });
+    const wt = join(tmp('enc-wt-'), 'w');
+    g(dir, 'worktree', 'add', '-q', '-b', `wt/s${Date.now()}`, wt, 'main');
+    return { dir, gh, wt };
+  };
+  { // S2: a raiz declara `release` no HEAD, a worktree não ⇒ a base é `release` e a PR da release grava
+    const { dir, gh, wt } = comRelease();
+    writeFileSync(join(dir, 'harness.config.json'), cfgRelease);
+    g(dir, 'commit', '-q', '-am', 'base na raiz');
+    passou(encerrar(wt, 'PBI-1 10', gh));
+    assert.equal(encerradas(dir, 'PBI-1').length, 1, 'a raiz declara a base: a worktree usa a da raiz');
+  }
+  { // S1: a worktree declara `release` no HEAD dela, a raiz não ⇒ a base é `main` e a PR da release recusa
+    const { dir, gh, wt } = comRelease();
+    writeFileSync(join(wt, 'harness.config.json'), cfgRelease);
+    g(wt, 'commit', '-q', '-am', 'base da worktree');
+    const antes = todos(dir);
+    bloqueou(encerrar(dir, 'PBI-1 10', gh), /pr_base_diferente/);
+    bloqueou(encerrar(wt, 'PBI-1 10', gh), /pr_base_diferente/);
+    assert.deepEqual(todos(dir), antes, 'a base da worktree não vale: nada gravado');
+  }
+  { // S3: `diff.relative` no config e hook numa subpasta, base reescrita ⇒ a prova lê os caminhos da raiz e grava
+    const dir = repo();
+    entregaCom(dir, 'GM-1', ['src/a.ts']);
+    cena(dir);
+    g(dir, 'config', 'diff.relative', 'true');
+    passou(encerrar(sub(dir), 'GM-1 10', ghDaPr(10, perderAPr(dir, { pr: { 'src/a.ts': 'a\n' } }))));
+    assert.equal(encerradas(dir, 'GM-1').length, 1, 'diff.relative não muda os caminhos da prova');
+  }
+});
+
+test('encerrar-autor-da-raiz: com user.email próprio da worktree (extensions.worktreeConfig) o autor do evento é o e-mail da raiz, não o da pasta onde o hook roda', () => {
   const dir = repo();
   entregaCom(dir, 'GM-1', ['src/a.ts']);
   cena(dir);
   const pr = squash(dir, ['src/a.ts']);
-  const raso = cloneRasoDe(dir);
-  assert.equal(g(raso, 'rev-parse', '--is-shallow-repository'), 'true');
-  passou(encerrar(raso, 'GM-1 10', ghFalso({ 10: prJson(10, pr) })));
-  assert.equal(encerradas(raso, 'GM-1').length, 1);
+  const wt = join(tmp('enc-wt-'), 'w');
+  g(dir, 'worktree', 'add', '-q', '-b', `wt/a${Date.now()}`, wt, 'main');
+  g(dir, 'config', 'extensions.worktreeConfig', 'true');
+  g(wt, 'config', '--worktree', 'user.email', 'wt@teste.local');
+  passou(encerrar(wt, 'GM-1 10', ghFalso({ 10: prJson(10, pr) })));
+  assert.equal(encerradas(dir, 'GM-1')[0].autor, 'dono@teste.local');
+});
+
+test('encerrar-diario-da-sessao-do-dono: o lote com entrega com eventos na MESMA sessão do hook encerra: o evento simulado leva o seq seguinte ao da própria sessão, não ao de outra', () => {
+  const dir = repo();
+  entregaCom(dir, 'GM-1', ['src/a.ts']);
+  entregaCom(dir, 'GM-2', ['src/b.ts']);
+  cena(dir);
+  // a sessão do hook é a do stdin (`S-dono`): os eventos dela têm seq 1 e 2, e a outra sessão só o seq 1
+  semear(dir, 'GM-1', 'task.iniciada', { task: 'T1', papel: 'implementador' }, 'S-dono');
+  semear(dir, 'GM-1', 'task.concluida', { task: 'T1' }, 'S-dono');
+  semear(dir, 'GM-1', 'task.iniciada', { task: 'T1', papel: 'revisor' }, 'outra-sessao');
+  passou(encerrar(dir, 'GM-1,GM-2 10', ghFalso({ 10: prJson(10, squash(dir, ['src/a.ts', 'src/b.ts'])) })));
+  assert.deepEqual(['GM-1', 'GM-2'].map((id) => encerradas(dir, id).length), [1, 1]);
 });
 
 test('encerrar-lote-com-pulada-marca-o-comum: GM-1 já encerrada por este PR e pulada, lote GM-1,GM-2 com só o arquivo que os dois citam ⇒ a resposta marca o arquivo comum (a pulada conta como outra entrega do lote)', () => {
