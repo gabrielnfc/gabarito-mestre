@@ -649,12 +649,31 @@ test('lote-teto-so-nos-freios: com libera_teto a Sombra decide (liberada antes p
     ['decidir a T1: chegou ao limite de revisões', 'decidir a T3: chegou ao limite de revisões']);
 });
 
+test('lote-total-de-reprovacoes (GM-36 T4, REQ-TET-3): o item do teto diz o total antes do freio, só com ciclo anterior; é o mesmo no lote e no DEPENDE sem lote; o botão não muda', () => {
+  const desligada = { ...CFG_LIGADA, liberaTeto: false };
+  const dois = expandir([...noTeto('T1'), liberacaoDono('T1'), ...noTeto('T1')]);
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, dois, desligada)), ['decidir a T1: chegou ao limite de revisões, 4 reprovações no total'], 'sem freio');
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, expandir(noTeto('T1')), desligada)), ['decidir a T1: chegou ao limite de revisões'], '1º teto: sem total');
+  // com freio, o total vem antes dele
+  const recusa: C[] = [{ t: 'sombra.consulta', d: { pergunta_hash: hash, task: 'T1' } }, { t: 'decisao.sombra', d: { pergunta_hash: hash, task: 'T1', resposta: 'não', arquivo: 'a.md', pergunta_enviesada: false, medicao: 'm', libera: false } }];
+  const lote = loteDoDono(PLANO_LOTE, expandir([...noTeto('T1'), liberacaoDono('T1'), ...noTeto('T1'), ...recusa]), CFG_LIGADA);
+  assert.match(lote[0].motivo, /^decidir a T1: chegou ao limite de revisões, 4 reprovações no total \(a Sombra recusou/);
+  assert.deepEqual(lote[0].acoes, [{ rotulo: 'liberar mais uma rodada', comando: '/gabarito-mestre:liberar T1' }]);
+  // o DEPENDE sem lote (e sem PAROU na base) traz o mesmo item
+  assert.deepEqual(motivos(dependeDe(APROVADA, dois, [], OK, false, GIT)), ['decidir a T1: chegou ao limite de revisões, 4 reprovações no total']);
+  assert.deepEqual(motivos(dependeDe(APROVADA, expandir(noTeto('T1')), [], OK, false, GIT)), ['decidir a T1: chegou ao limite de revisões'], 'DEPENDE, 1º teto');
+  // o id fora da forma segura sai sem botão e com o total
+  const solto: Plano = { entrega: 'GM-14', tasks: [{ id: 'T 1', deps: [], arquivos: ['a'] }] };
+  assert.deepEqual(motivos(loteDoDono(solto, expandir([...noTeto('T 1'), liberacaoDono('T 1'), ...noTeto('T 1')]), desligada)), ['decidir uma task: chegou ao limite de revisões, 4 reprovações no total']);
+});
+
 test('depende-so-em-abordagens-esgotadas: 2 liberações da Sombra com abordagem_nova e novo teto ⇒ 1 item do dono com 1 linha, com o botão de liberar; sem a 2ª abordagem ou com a do dono no meio, a regra é a do freio', () => {
   const ab = (n: string): C => ({ t: 'task.reaberta', d: { task: 'T1', origem: 'sombra', hash, abordagem_nova: n } });
   const esgotada = expandir([...noTeto('T1'), ab('A'), ...noTeto('T1'), ab('B'), ...noTeto('T1')]);
   const lote = loteDoDono(PLANO_LOTE, esgotada, CFG_LIGADA);
   assert.equal(lote.length, 1);
-  assert.match(lote[0].motivo, /^decidir a T1: chegou ao limite de revisões \(2 abordagens novas da Sombra/);
+  // GM-36 T4 (REQ-TET-3, muda asserção): 3 ciclos de 2 reprovações, e o total vem antes do freio
+  assert.match(lote[0].motivo, /^decidir a T1: chegou ao limite de revisões, 6 reprovações no total \(2 abordagens novas da Sombra/);
   assert.doesNotMatch(lote[0].motivo, REGEX_TECNICA);
   assert.deepEqual(lote[0].acoes, [{ rotulo: 'liberar mais uma rodada', comando: '/gabarito-mestre:liberar T1' }]);
   assert.ok(!/\n/.test(lote[0].motivo));
@@ -662,7 +681,7 @@ test('depende-so-em-abordagens-esgotadas: 2 liberações da Sombra com abordagem
   const comDono = expandir([...noTeto('T1'), ab('A'), ...noTeto('T1'), liberacaoDono('T1'), ...noTeto('T1'), ab('B'), ...noTeto('T1')]);
   assert.equal(loteDoDono(PLANO_LOTE, comDono, CFG_LIGADA).length, 1, 'a do dono no meio não zera');
   // flag desligada: o item sai sem o resumo do freio
-  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, esgotada, { ...CFG_LIGADA, liberaTeto: false })), ['decidir a T1: chegou ao limite de revisões']);
+  assert.deepEqual(motivos(loteDoDono(PLANO_LOTE, esgotada, { ...CFG_LIGADA, liberaTeto: false })), ['decidir a T1: chegou ao limite de revisões, 6 reprovações no total']); // GM-36 T4: muda asserção (o total, sem freio)
 });
 
 test('lote-emenda-so-sem-julga: com julga_emendas a Sombra julga (não é do dono); desligada ⇒ uma por proposta aberta', () => {
