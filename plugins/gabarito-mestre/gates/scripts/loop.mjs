@@ -28,7 +28,7 @@
  *       (`sombra.mjs perguntar --task <t> --libera-teto`) com `decisao.sombra` vigente `libera: true`, sem `fora_da_regra`, depois do veredito do teto na
  *       ordem do diário (a do teto ATUAL: decisão de ciclo anterior não reusa), com brief e resposta no disco. Progresso MEDIDO (`progressoDaTask`): sem progresso a liberação só vale com
  *       `--abordagem-nova` (1ª linha, até 500 caracteres, gravada em `abordagem_nova`); o 1º teto da task dispensa. Freios (`freioDaLiberacao`): 2 abordagens novas sem convergir ⇒ `abordagens_esgotadas`;
- *       tempo ou tokens acima de 3× a mediana das integradas ⇒ `orcamento_estourado`. Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou` (GM-23 T3: a Sombra recusou e nada mudou depois), `orcamento_estourado`, `fora_do_teto`, `hash_invalido`,
+ *       tempo ou tokens acima do limite de orçamento (`freioDaLiberacao`) das integradas ⇒ `orcamento_estourado`. Recusa: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou` (GM-23 T3: a Sombra recusou e nada mudou depois), `orcamento_estourado`, `fora_do_teto`, `hash_invalido`,
  *       `sem_progresso_sem_abordagem`, `sombra_nao_liberou` (decisão íntegra com `libera` ausente ou false; GM-14 T39) (e `relogio_do_diario`); nada gravado. `--origem` só aceita `sombra` (uso, rc 2): `dono` sai só de `liberarTeto`.
  *   loop.mjs adiar|cortar <task> --motivo <t> --origem sombra --fonte <f>   (GM-15 T6, REQ-ENT-2) grava `task.fora {task, como: adiada|cortada, motivo, origem, fonte}`; exige
  *       `sombra.julga_emendas: true` em `origin/HEAD` (o config local não conta) e `foraPermitido` do núcleo (task não integrada, sem agente em voo, todo dependente já fora; recusa com a lista
@@ -90,7 +90,7 @@ import { comFila, donaIlegivelDa, operacaoAberta, reancorarEmendas } from '../di
 import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
-import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, soAlheia, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
+import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, reprovacoesDaTask, soAlheia, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
 import { lerLeitura, leiturasDepoisDoClear, leituraPropria, noTeto, pousoAceitoSemMod, X_NUNCA } from '../dist/pouso-pendente.js';
 import { lerContextoDeOrigin, textoBaseAlta } from '../dist/limite-contexto.js';
 import { contextoDaDecisao, lerX, pedidoDeClear } from '../dist/pouso.js';
@@ -1773,17 +1773,25 @@ function avisosDaRecusa(plano, eventos, cfgLote) {
  * `sombra_recusou` (GM-23 T3) ou `orcamento_estourado`: a task vai ao lote do dono e o orquestrador NÃO faz a pergunta). Sem mediana das integradas não há freio por orçamento: `aviso`.
  */
 function ofertaDeLiberacao(c, plano, eventos, task, cfgLote, aviso) {
-  if (cfgLote.liberaTeto !== true) return { oferecer: false, motivo: 'libera_teto_desligado' };
+  // GM-36 T4 (REQ-TET-3): o total de reprovações em toda saída da oferta, só com ciclo anterior (`reprovacoesDaTask`); só informação, nunca muda quem decide
+  const total = totalDaTask(eventos, task);
+  if (cfgLote.liberaTeto !== true) return { oferecer: false, motivo: 'libera_teto_desligado', ...total };
   const { freio, semMediana } = freioDaLiberacao(plano, eventos, task);
   const semMedianaDita = `sem mediana de tasks integradas nesta entrega: sem freio por orçamento para ${task}`;
   if (semMediana && !aviso.includes(semMedianaDita)) aviso.push(semMedianaDita);
   // r1 MAJOR-2: a decisão de QUEM decide é a regra única `sombraDecideOTeto` (a do lote e do painel); o `freio` só dá o motivo da recusa
   if (!sombraDecideOTeto(plano, eventos, task, cfgLote.liberaTeto)) {
     const saida = saidaDaRecusa(plano, eventos, task, cfgLote);
-    return { oferecer: false, motivo: freio?.motivo ?? 'libera_teto_desligado', ...(freio !== null ? { resumo: freio.resumo } : {}), ...(saida !== null ? { saida } : {}) };
+    return { oferecer: false, motivo: freio?.motivo ?? 'libera_teto_desligado', ...(freio !== null ? { resumo: freio.resumo } : {}), ...(saida !== null ? { saida } : {}), ...total };
   }
   const pr = progressoDaTask(c.raiz, eventos, task);
-  return { oferecer: true, dispensado: pr.dispensado, progresso: pr.progresso, motivo: pr.motivo, exigeAbordagem: !pr.dispensado && pr.progresso !== true };
+  return { oferecer: true, dispensado: pr.dispensado, progresso: pr.progresso, motivo: pr.motivo, exigeAbordagem: !pr.dispensado && pr.progresso !== true, ...total };
+}
+
+/** GM-36 T4 (REQ-TET-3): `{reprovacoes: N}` quando há total a mostrar (reprovação em ciclo anterior), senão `{}`: a saída de hoje não ganha chave. */
+function totalDaTask(eventos, task) {
+  const n = reprovacoesDaTask(eventos, task);
+  return n === null ? {} : { reprovacoes: n };
 }
 
 /**
@@ -2106,6 +2114,8 @@ function enriquecer(c, plano, eventos, item, aviso, extra) {
     emendas: extra.est.aprovadas.filter((p) => daAncora(p, item.task, reqs)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff })),
     // E5a (GM-13): as regras D vigentes que entram no brief DESTE papel (`brief:<papel>` exato; M nunca entra).
     aprendizados: paraDestino(extra.vigentes, `brief:${item.papel}`).map((a) => a.regra),
+    // GM-36 T4 (REQ-TET-3): a task liberada que volta ao despacho leva o total de reprovações da vida dela (só com ciclo anterior); só informação
+    ...totalDaTask(eventos, item.task),
   };
   if (item.papel === 'revisor') return { ...saida, ...diffDoRevisor(c, eventos, item.task, aviso) };
   if (item.papel !== 'correcao') return saida;
@@ -2974,6 +2984,8 @@ export function liberarTeto(cwd, task, sessao, sessaoP) {
     tarefa(plano, task);
     const antes = estadoDaTask(c, task);
     const noTeto = antes.estado === 'no_teto';
+    // GM-36 T4 (REQ-TET-3): o total da liberação do TETO, lido do diário de ANTES dela (o 1º teto não tem; a órfã e a dona sem processo legível não dizem total)
+    const reprovacoes = noTeto ? reprovacoesDaTask(lerDiarioEstrito(c.dirEntrega), task) : null;
     const ilegivel = noTeto ? null : donaIlegivelDa(lerDiarioEstrito(c.dirEntrega), task, sessao);
     const orfa = !noTeto && ilegivel === null && orfaComRetomadaGasta(lerDiarioEstrito(c.dirEntrega), task);
     if (!noTeto && !orfa && ilegivel === null) {
@@ -3017,7 +3029,7 @@ export function liberarTeto(cwd, task, sessao, sessaoP) {
     if (depois.donos !== antes.donos + 1 || depois.estado !== destino) {
       throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task em ${destino} (estado ${depois.estado}, liberações ${antes.donos} → ${depois.donos}); confira o diário`);
     }
-    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa, ...(ilegivel !== null ? { dona_ilegivel: true, dona: ilegivel.sessao } : {}) };
+    return { ok: true, task, entrega: c.entrega, estado: depois.estado, orfa, ...(reprovacoes !== null ? { reprovacoes } : {}), ...(ilegivel !== null ? { dona_ilegivel: true, dona: ilegivel.sessao } : {}) };
   } catch (e) {
     if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message };
     return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e) };
@@ -3291,7 +3303,8 @@ function liberarComoSombra(c, plano, task, hash, abordagem) {
   if (depois.sombras !== antes.sombras + 1 || depois.estado !== 'pendente') {
     throw new Falha('liberacao_sem_efeito', `o evento de ${task} foi gravado mas o diário relido não mostra a task fora do teto (estado ${depois.estado}, liberações da Sombra ${antes.sombras} → ${depois.sombras}); confira o diário`);
   }
-  return { task, entrega: c.entrega, estado: depois.estado, origem: 'sombra', hash, ...(abordagem !== undefined ? { abordagem_nova: abordagem } : {}) };
+  // GM-36 T4 (REQ-TET-3): o total do diário de ANTES da liberação (`eventos`); sem ciclo anterior a resposta é a de hoje
+  return { task, entrega: c.entrega, estado: depois.estado, origem: 'sombra', hash, ...(abordagem !== undefined ? { abordagem_nova: abordagem } : {}), ...totalDaTask(eventos, task) };
 }
 
 /**
