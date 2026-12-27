@@ -31,7 +31,7 @@
  * Limite declarado (Q14): sob o mesmo usuário de SO, `node -e` com `diario.append` ou JSON falso neste script gravam um evento válido; o núcleo não distingue.
  */
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants as fsConstants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import * as diario from '../dist/diario.js';
@@ -66,7 +66,7 @@ const PARCIAL = 'parcial';
 const GH_TIMEOUT_MS = 5000; // F13 (medido 2026-11-21): `gh pr view` leva ~0,5 s; o hook tem 10 s
 const GH_SAIDA_MAX = 65536;
 /**
- * GM-35 T18: limites das chamadas externas da PROVA do acerto e do lote, em ms. O hook tem 10 s (hooks.json); a soma de TODAS as chamadas em série (1 gh + até 6 git: cat-file, 2 merge-base e até 2 diff; com a base reescrita, 1 diff --raw e até 2 log no lugar dos diff)
+ * GM-35 T18: limites das chamadas externas da PROVA do acerto e do lote, em ms. O hook tem 10 s (hooks.json); a soma de TODAS as chamadas em série (1 gh + até 6 git: cat-file, 2 merge-base e até 2 diff; com o commit fora da base, no lugar dos diff: 1 rev-parse do clone raso, 1 diff --raw e 1 log; commit ausente: cat-file e 1 rev-parse)
  * fica sob `total_ms`, e cada chamada recebe `min(seu limite, o que resta do orçamento)`: gh ou git travado nunca passa de `total_ms`, com 3 s de folga para carregar o loop, ler os diários e gravar.
  */
 export const LIMITES_DA_PROVA = Object.freeze({ gh_ms: 3000, git_ms: 1000, total_ms: 6000 });
@@ -195,7 +195,10 @@ function lerPlanoDaProva(dirEntrega) {
   // GM-36 T9 r2: só "não existe" (ENOENT, ENOTDIR) é plano ausente; o que existe e não se lê (sem permissão, é pasta) é ilegível: na dúvida o arquivo não prova
   let texto;
   try { texto = readFileSync(arq, 'utf8'); } catch (e) {
-    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return { estado: 'ausente' };
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') {
+      // link simbólico quebrado: o plano existe como link e não se lê; só o que não existe de fato é ausente
+      try { lstatSync(arq); return { estado: 'ilegivel', motivo: 'o plano.json é um link simbólico que não se lê' }; } catch { return { estado: 'ausente' }; }
+    }
     return { estado: 'ilegivel', motivo: `não leu o plano.json (${e?.code ?? 'erro'})` };
   }
   try {
@@ -233,8 +236,7 @@ function arquivosPeloGit(orc, raiz, oid, commits, changedFiles) {
 
 /** O caminho `f` está no plano? Casa o caminho exato e, para pasta declarada (`x/` vira `x` ao normalizar), o que está dentro dela; `xy/a.ts` não casa com `x/`. */
 function casaComOPlano(plano, f) {
-  for (const p of plano) if (f === p || f.startsWith(`${p}/`)) return true;
-  return false;
+  return [...plano].some((p) => f === p || f.startsWith(`${p}/`));
 }
 
 /**
