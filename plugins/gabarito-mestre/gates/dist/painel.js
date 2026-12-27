@@ -18,7 +18,7 @@ import { leituraPropria, noTeto, pousoPendente, xDe,              } from './pous
 import { pedidoDeClear } from './pouso.js';
 import { encerramentoDe, trilhaDe } from './trilha.js';
                                                        
-import { esperasVigentes, estadoDe, estadosPorTask, ordenar, proximaAcao, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.js';
+import { esperasVigentes, estadoDe, estadosPorTask, fraseDoTotal, ordenar, proximaAcao, reprovacoesDaTask, sombraDecideOTeto, tasksInvalidas, TIPOS_DE_PROGRESSO, TIPOS_DE_TASK } from './loop.js';
                                                           
 import { formaInvalida } from './formas.js';
 import { comProjetoAcima, renderBlocos, renderEsquadrao } from './painel-esquadrao.js';
@@ -921,6 +921,20 @@ export function dependeDeVoce(plano       , eventos                 , entrada   
   return montarDepende(calcular(plano, eventos, entrada));
 }
 
+/**
+ * GM-36 T4 (REQ-TET-3, #135): 1 linha `<task>: N reprovações no total` por task do plano que voltou depois de reprovação em ciclo anterior (`reprovacoesDaTask`, a conta única), na ordem do plano,
+ * até a task ser integrada ou sair do alvo (adiada, cortada). Só informação: a regra é do núcleo e nada decide por ela. Diário que não ordena ⇒ nenhuma.
+ */
+function linhasDoTotal(plano       , ord                 , estados                    )           {
+  if (ord === null) return [];
+  return plano.tasks.flatMap((t) => {
+    const estado = estados.get(t.id)?.estado;
+    if (estado === undefined || estado === 'integrada' || estado === 'adiada' || estado === 'cortada') return [];
+    const n = reprovacoesDaTask(ord, t.id);
+    return n === null ? [] : [`${t.id}: ${fraseDoTotal(n)}`];
+  });
+}
+
 function montarAtencao(c         )           {
   const { plano, entrada, ord, lista, estados, emVoo } = c;
   const atencao           = [];
@@ -938,6 +952,8 @@ function montarAtencao(c         )           {
   // GM-15 T36 (emenda 22 l.5): o teto de consultas à Sombra saiu; nenhuma linha de atenção por quantidade de consultas.
   const soltas = emVoo.filter((id) => !citadas.has(id));
   if (atencao.length > 0 && soltas.length > 0) atencao.push(`loop segue em ${soltas.join(' ')}`);
+  // GM-36 T4 (REQ-TET-3): o total da task que voltou, DEPOIS da conta do "loop segue em": sozinho ele não a faz surgir
+  atencao.push(...linhasDoTotal(plano, ord, estados));
   // GM-15 T36 (emenda 24 m.3): "decide agora, dono confere depois": 1 linha com N (some com 0); a lista e o comando de reverter vêm de `painel.mjs texto --sombra`. Não entra no DEPENDE.
   const n = decisoesDaSombra(ord).length;
   if (n > 0) atencao.push(`${n} ${n === 1 ? 'decisão' : 'decisões'} da Sombra desde a sua última resposta`);
@@ -1542,6 +1558,8 @@ function projetarNovo(plano              , eventos                 , entrada    
   const semRegistro = contarConsultas(lista) - projetarDecisoes(lista).size;
   const sombraAtiva = (ativos ?? []).some((x) => x.casamento.papelExibido === 'sombra');
   if (semRegistro > 0 && !sombraAtiva) atencao.push(`${semRegistro} ${semRegistro === 1 ? 'consulta' : 'consultas'} à Sombra sem decisão registrada`);
+  // GM-36 T4 (REQ-TET-3): o total da task que voltou, as mesmas linhas do legado (`linhasDoTotal`)
+  atencao.push(...linhasDoTotal(p, ord, c.estados));
   // GM-15 T36 (emenda 24 m.3): a mesma linha do legado (`montarAtencao`), pela mesma função `decisoesDaSombra`; some com 0
   const nDec = decisoesDaSombra(lista).length;
   if (nDec > 0) atencao.push(`${nDec} ${nDec === 1 ? 'decisão' : 'decisões'} da Sombra desde a sua última resposta`);

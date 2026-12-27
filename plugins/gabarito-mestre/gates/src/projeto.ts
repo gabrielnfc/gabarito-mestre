@@ -416,7 +416,8 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
           // GM-35 T16 (#168): sequência que a gravação recusa mas que ACABA em `task.integrada` (o último por tempo, `eventos` já ordenado) conta como integrada, com o aviso do acerto
           if (doTask[doTask.length - 1]?.tipo === 'task.integrada') {
             integradas++; integradasIds.add(t);
-            avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido}), mas acaba em task.integrada: conta como integrada; o dono acerta com /gabarito-mestre:encerrar ${id} <PR>`);
+            // GM-36 T11 (#190): entrega já encerrada ⇒ o dono já acertou; a task segue contada, o aviso não pede o que já foi feito
+            if (!encerrada(eventos)) avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido}), mas acaba em task.integrada: conta como integrada; o dono acerta com /gabarito-mestre:encerrar ${id} <PR>`);
             continue;
           }
           avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido})`);

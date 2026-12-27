@@ -33,7 +33,7 @@ import { isatty } from 'node:tty';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin } from '../lib/config.mjs';
+import { idPadraoDe, lerBaseDaEntrega, lerConfigHead, lerConfigOrigin } from '../lib/config.mjs';
 import { dirEntrega, lerEstrito } from '../dist/diario.js';
 import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { estadoDe, ordenar, proximaAcao, TIPOS_DE_TASK } from '../dist/loop.js';
@@ -46,7 +46,7 @@ import { paraTexto } from '../dist/painel-texto.js';
 import { lerX } from '../dist/pouso.js';
 import { textoBaseAlta } from '../dist/limite-contexto.js';
 import { sessoesDeRetomada } from '../dist/pouso-pendente.js';
-import { avisoDePlanoAberto, encerramentoDe, idDaBranch, planoAberto, prSoPeloTitulo, trilhaDe } from '../dist/trilha.js';
+import { avisoDePlanoAberto, encerramentoDe, idDaBranch, planoAberto, prForaDaBaseDaEntrega, prSoPeloTitulo, trilhaDe } from '../dist/trilha.js';
 import { proximaEntrega } from '../dist/depende.js';
 import { branchesDe, cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
 import { temOnboarding } from './cartao-sessao.mjs';
@@ -956,7 +956,7 @@ function handbacksDe(eventos, saida) {
 }
 
 /** `gh` da entrega pelo `.harness/painel-medir.json` (T11; `estado` só lê): ausente ⇒ `nunca`; corrompido ⇒ `nunca` + fonte que falhou; `falhou` ⇒ o GitHub. */
-function ghDe(raiz, chave, fontes) {
+export function ghDe(raiz, chave, fontes) {
   let texto;
   try {
     texto = readFileSync(join(raiz, '.harness', 'painel-medir.json'), 'utf8');
@@ -1079,6 +1079,17 @@ export function pausaDoPainel(c) {
 }
 
 /**
+ * GM-36 T8 r2 (REQ-DNO-4): a base da entrega que vai à trilha (`FatosTrilha.baseEntrega`) e ao aviso de PR mesclada fora dela: a DECLARADA (`entrega.base` válida em origin/HEAD ou, na falta,
+ * no HEAD, o que `lerBaseDaEntrega` resolve), ou `undefined`. Sem declaração a resolução cai em `main` por suposição (repo de `master`); suposição não filtra PR: nada muda em relação à 2.8.4.
+ * Função única da decisão: o responder (T7) a importa. Nunca lança por config ruim.
+ */
+export function baseDaTrilha(raiz) {
+  const lida = lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega });
+  const base = lida.resolvida.base;
+  return [lida.origin.cfg?.entrega?.base, lerConfigHead(raiz)?.entrega?.base].includes(base) ? base : undefined;
+}
+
+/**
  * Monta o estado do painel. `opts`: `agentes` (objeto do stdin; ausente = sem `--agentes`, equipe só do diário), `pacote`, `entrega`, `agoraMs`
  * (um só `Date.now()` por execução), `env` (padrão `process.env`), `fuso`, `diario` (deps de `lerDiarioEstavel`), `preparar` (troca `prepararLeitura`, para contar chamadas), `donas` (troca `situacoesDasDonas`, a leitura da dona de cada task em voo) `projetar` (troca `projetarPainel`, para ler a entrada) e `projetoDeps` (troca o `git worktree list` da visão de projeto). Nunca lança: `{ok:true, estado, avisos}`
  * ou `{ok:false, erro, mensagem}`.
@@ -1143,8 +1154,11 @@ export function estadoDoPainel(cwd, opts = {}) {
     const sessaoMod = sessaoDoMod(opts.agentes);
     // GM-33 T30 r1 (#99, emenda 18): a marca de sessão auxiliar vale para a sessão em QUALQUER diário; a leitura (já feita acima, sem ler mais nada do disco) é a função única de `perguntas.ts`
     const auxiliar = sessaoMod === null ? undefined : sessaoAuxiliarEm([...ativ.diarios.map((x) => x.eventos), ...(ativ.semId === null ? [] : [ativ.semId]), ...(Array.isArray(eventos) ? [eventos] : [])], sessaoMod);
+    // GM-36 T8 (REQ-DNO-4): a base DECLARADA da entrega (`baseDaTrilha`; sem declaração, `undefined`), lida uma vez; vai aos `fatos` (a trilha) e ao aviso de PR mesclada fora dela
+    const baseEntrega = raiz === null ? undefined : baseDaTrilha(raiz);
     const fatos = {
       branch, idPadrao, specs, plano: plano === null ? null : { tasks: plano.tasks.map((t) => t.id) },
+      ...(baseEntrega === undefined ? {} : { baseEntrega }),
       ledger: raiz !== null && id !== null && temLedger(raiz, id, origin.cfg?.fluxo?.ledgerDir), gh, ultimas: ativ.ultimas, sessao: sessaoMod,
       ...(auxiliar === undefined ? {} : { auxiliar }),
     };
@@ -1162,8 +1176,13 @@ export function estadoDoPainel(cwd, opts = {}) {
     }
     // GM-33 T31 r1 (#97, REQ-MIU-1, emenda 3): o PR casado só pelo título não publica e vira aviso AQUI (o mod descarta a saída do `medir`); com plano aberto o aviso acima já fala
     if (id !== null && eventos !== null && !(plano !== null && planoAberto(plano.tasks.map((t) => t.id), eventos))) {
-      const n = prSoPeloTitulo(eventos, id, raiz === null ? 'main' : lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base); // a base da entrega, a mesma do `medir`
+      const n = prSoPeloTitulo(eventos, id, baseEntrega ?? 'main'); // a base da entrega, a mesma do `medir`
       if (n !== null) avisos.push(`PR #${n} da entrega ${id} casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar ${id} ${n}`.slice(0, 300));
+      // GM-36 T8 (REQ-DNO-4, #150): a PR da branch que entrou só em outra base (`next`) não publica; o item da release segue e o aviso diz onde ela entrou e o comando para depois do merge.
+      // Só o que o painel mostra: `entregaPublicada` (a guarda e o relógio) não muda. Com plano aberto o aviso de plano aberto já fala (como o do título, acima).
+      // Com a PR casada só pelo título já avisada acima, este cala (a entrega entrou e o aviso do título já traz o comando).
+      const fora = n === null ? prForaDaBaseDaEntrega(eventos, id, idPadrao, baseEntrega) : null;
+      if (fora !== null) avisos.push(`PR #${fora.pr} da entrega ${id} entrou em ${fora.base}, falta ${baseEntrega}; depois do merge, rode /gabarito-mestre:encerrar ${id} <PR do merge>`.slice(0, 300));
     }
     const descartado = plano !== null && opts.entrega === undefined && eventos !== null && trilhaDe(fatos, eventos).identificada !== true;
     if (descartado) plano = null;

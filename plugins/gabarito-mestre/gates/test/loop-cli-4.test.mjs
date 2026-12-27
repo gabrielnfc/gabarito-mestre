@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { hashDaLiberacao, liberarTeto } from '../scripts/loop.mjs';
 import { estadoDe as estadoNucleo, ordenar as ordenarNucleo } from '../dist/loop.js';
 import * as diario from '../dist/diario.js';
-import { AQUI, g, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PROPOSTA, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, emendasDoDiario } from './_loop-cli-helpers.mjs';
+import { AQUI, g, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PROPOSTA, escreve, grava, bytesDoDiario, ambReq, PLANO_REQ, comOrigin, proporArgs, emendasDoDiario } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('T36: a Sombra libera o teto', () => {
   const SOMBRA = join(AQUI, '..', 'scripts', 'sombra.mjs');
@@ -670,7 +670,7 @@ describe('T36: a Sombra libera o teto', () => {
     assert.equal(liberar(amb, 'T1', p2.j.hash, ['--abordagem-nova', 'dividir']).rc, 0);
   });
 
-  // ── orçamento 3× (emenda 24 m.2) e a oferta do `proxima` (emenda 22 l.4): diário semeado com 1 s por evento (relógio de `semear`, relativo ao evento) ──────────────
+  // ── orçamento 4,5× o esperado pelo tamanho (emenda 24 m.2, REQ-SOM-2) e a oferta do `proxima` (emenda 22 l.4): diário semeado com 1 s por evento (relógio de `semear`, relativo ao evento) ──────────────
   const SHA = (n) => String(n).repeat(40).slice(0, 40);
   const integrada = (t) => [['task.iniciada', { task: t, papel: 'implementador' }], ['task.concluida', { task: t, sha: SHA(1) }], ['task.iniciada', { task: t, papel: 'revisor' }],
     ['review.veredito', { task: t, veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }], ['task.integrada', { task: t, sha: SHA(2) }]]; // implementador 1 s + revisor 1 s = 2 s
@@ -678,15 +678,15 @@ describe('T36: a Sombra libera o teto', () => {
   const t3NoTeto = (parado) => [['task.iniciada', { task: 'T3', papel: 'implementador' }], ...Array.from({ length: parado }, () => ['ci.resultado', { verde: true }]), ['task.concluida', { task: 'T3', sha: SHA(3) }],
     ['task.iniciada', { task: 'T3', papel: 'revisor' }], ['review.veredito', { task: 'T3', veredito: 'REPROVADO', rodada: 1, major: 1, blocker: 0 }], ['task.iniciada', { task: 'T3', papel: 'correcao' }],
     ['task.concluida', { task: 'T3', sha: SHA(4) }], ['task.iniciada', { task: 'T3', papel: 'revisor' }], ['review.veredito', { task: 'T3', veredito: 'REPROVADO', rodada: 2, major: 1, blocker: 0 }]];
-  const ambOrcamento = (parado) => {
-    const amb = ambReq();
+  const ambOrcamento = (parado, arquivosDaT3 = ['src/t3.txt']) => {
+    const amb = ambReq({ plano: { ...PLANO_REQ, tasks: PLANO_REQ.tasks.map((t) => (t.id === 'T3' ? { ...t, arquivos: arquivosDaT3 } : t)) } });
     comLibera(amb);
     amb.semear([...integrada('T1'), ...integrada('T2'), ...t3NoTeto(parado)]);
     assert.equal(estadoT(amb, 'T3').estado, 'no_teto');
     return amb;
   };
 
-  test('t36-orcamento-3x-vai-ao-dono: T3 gasta mais de 3× a mediana (2 s ⇒ limite 6 s) ⇒ liberar recusa orcamento_estourado mesmo com decisão íntegra; proxima não oferece a pergunta e o lote tem 1 linha', () => {
+  test('t36-orcamento-estourado-vai-ao-dono: T3 gasta mais de 4,5× a mediana, de mesmo tamanho (2 s ⇒ limite 9 s) ⇒ liberar recusa orcamento_estourado mesmo com decisão íntegra; proxima não oferece a pergunta e o lote tem 1 linha', () => {
     const amb = ambOrcamento(8); // implementador 10 s + 1 + 1 + 1 = 13 s
     const h = sombraDecide(amb, 'T3');
     const r = recusa(amb, 'T3', h, 'orcamento_estourado');
@@ -697,8 +697,8 @@ describe('T36: a Sombra libera o teto', () => {
     assert.ok(p.lote.find((i) => /T3/.test(i.motivo)).acoes.some((a) => a.comando === '/gabarito-mestre:liberar T3'));
   });
 
-  test('t36-orcamento-dentro-do-limite-oferece: T3 abaixo de 3× a mediana ⇒ proxima oferece a pergunta (liberacao.oferecer true), o lote não tem a T2 e liberar passa', () => {
-    const amb = ambOrcamento(0); // implementador 1 s + 1 + 1 + 1 = 4 s < 6 s
+  test('t36-orcamento-dentro-do-limite-oferece: T3 abaixo de 4,5× a mediana ⇒ proxima oferece a pergunta (liberacao.oferecer true), o lote não tem a T2 e liberar passa', () => {
+    const amb = ambOrcamento(0); // implementador 1 s + 1 + 1 + 1 = 4 s < 9 s
     const p = amb.cli(['proxima', '--vivos', '0']).j;
     // GM-31 T6 (REQ-FIL-1): com a Sombra decidindo o teto, o `proxima` devolve `resolver` com o item do teto, e a oferta vai nele (antes: `parar teto_rodadas`)
     assert.equal(p.acao.tipo, 'resolver', JSON.stringify(p.acao));
@@ -707,6 +707,19 @@ describe('T36: a Sombra libera o teto', () => {
     assert.equal(p.acao.itens[0].liberacao.dispensado, true);
     assert.equal(p.lote.filter((i) => /T3/.test(i.motivo)).length, 0);
     assert.equal(liberar(amb, 'T3', sombraDecide(amb, 'T3')).rc, 0);
+  });
+
+  test('t36-orcamento-pelo-tamanho-no-cli: o plano real leva os arquivos ao limite: T3 com 4 arquivos (T1 e T2 com 1 ⇒ limite 4,5 × 2 s × √4 = 18 s) com 13 s é oferecida à Sombra; com 23 s vai ao dono; a de 1 arquivo com os mesmos 13 s já foi ao dono', () => {
+    const oferta = (amb) => amb.cli(['proxima', '--vivos', '0']).j;
+    const grande = ['src/t3.txt', 'src/t3b.txt', 'src/t3c.txt', 'src/t3d.txt'];
+    const dentro = oferta(ambOrcamento(8, grande)); // 13 s < 18 s
+    assert.equal(dentro.acao.tipo, 'resolver', `a Sombra decide o teto: ${JSON.stringify(dentro.acao)}`);
+    assert.equal(dentro.acao.itens[0].liberacao.oferecer, true);
+    const fora = oferta(ambOrcamento(18, grande)); // 23 s > 18 s
+    assert.deepEqual([fora.acao.tipo, fora.acao.liberacao.oferecer, fora.acao.liberacao.motivo], ['parar', false, 'orcamento_estourado'], JSON.stringify(fora.acao));
+    assert.match(fora.acao.liberacao.resumo, /arquivos: 4 na task, 1 na mediana.*limite 0\.3 min/, fora.acao.liberacao.resumo);
+    const pequena = oferta(ambOrcamento(8)); // 13 s > 9 s
+    assert.equal(pequena.acao.liberacao.motivo, 'orcamento_estourado');
   });
 
   /** O DEPENDE do painel REAL (`painel.mjs estado`) no mesmo diário que o `proxima` leu (P9: a regra de "quem decide" vale nas duas camadas). */
@@ -729,7 +742,7 @@ describe('T36: a Sombra libera o teto', () => {
     // o PAROU gravado (o mod regrava `loop.parar teto_rodadas`) também não vira item do dono quando a Sombra decide
     assert.equal(amb.cli(['parar', 'teto_rodadas']).rc, 0);
     assert.deepEqual(itemDoTeto(dependePainel(amb)), [], JSON.stringify(dependePainel(amb)));
-    // com freio (orçamento 3x): proxima não oferece, o lote tem o item ⇒ o painel mostra o do dono, 1 só, com o botão
+    // com freio (orçamento 4,5× o esperado pelo tamanho): proxima não oferece, o lote tem o item ⇒ o painel mostra o do dono, 1 só, com o botão
     const fr = ambOrcamento(8);
     const pf = fr.cli(['proxima', '--vivos', '0']).j;
     assert.equal(pf.acao.liberacao.oferecer, false);

@@ -1,17 +1,17 @@
 [
  {
   "nome": "T46a_versao_igual_dispara",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": " || o.carregada === o.instalada ? null : o;",
-  "para": " ? null : o;",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/recarga.js",
+  "de": "return compararVersoes(instalada, carregada) === 1;",
+  "para": "return compararVersoes(instalada, carregada) >= 0;",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T46b_sem_marca_do_modulo_repete",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  if (recargaDaVersao === v.instalada) return;\n",
-  "para": "\n",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/recarga.js",
+  "de": "if (e.marca === 'ausente') return { acao: 'pedir_reload', chave };",
+  "para": "return { acao: 'pedir_reload', chave };",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -42,24 +42,24 @@
  {
   "nome": "T46f_falha_repete",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  } catch {\n    await avisar($, `gabarito: o plugin foi atualizado (",
-  "para": "  } catch {\n    await $.store.delete(chave);\n    await avisar($, `gabarito: o plugin foi atualizado (",
+  "de": "    await gravarMarca($, passo.chave, { ...nova, sessaoNova: true }); // o aviso abaixo",
+  "para": "    await $.store.delete(passo.chave); // o aviso abaixo",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T46g_dispara_em_print",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  if (!interativo) return;\n  const v = await versaoNova($);",
-  "para": "  const v = await versaoNova($);",
+  "de": "  if (!interativo) return;\n  const v = await lerVersoes($);",
+  "para": "  const v = await lerVersoes($);",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T46h_marca_do_modulo_sem_a_versao",
-  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  if (recargaDaVersao === v.instalada) return;\n",
-  "para": "  if (recargaDaVersao !== null) return;\n",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/recarga.js",
+  "de": ":${instalada",
+  "para": ":${'v'",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
@@ -90,24 +90,24 @@
  {
   "nome": "T46l_falha_sem_aviso_do_comando",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "Digite /reload-plugins.`",
-  "para": "Reinicie a sessão.`",
+  "de": "Digite /reload-plugins.`);\n    return;\n  }\n  // Confirmação",
+  "para": "Reinicie a sessão.`);\n    return;\n  }\n  // Confirmação",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T46m_grava_evento_no_diario",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  await avisar($, `gabarito: plugin recarregado (",
-  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'plugin recarregado' } });\n  await avisar($, `gabarito: plugin recarregado (",
+  "de": "  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
+  "para": "  const { c } = await loopAtivo($);\n  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'pedi o reload do plugin' } });\n  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },
  {
   "nome": "T46n_sem_aviso_ao_dono",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  await avisar($, `gabarito: plugin recarregado (",
-  "para": "  if (false) await avisar($, `gabarito: plugin recarregado (",
+  "de": "  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
+  "para": "  if (false) await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"
  },

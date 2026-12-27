@@ -156,16 +156,21 @@ test('responder-duplo-segunda-recusa: a 2ª resposta à mesma pergunta recusa co
   assert.deepEqual(respostas(amb).map((e) => e.dados.rotulo), ['caminho alfa']);
 });
 
-test('responder-pergunta-de-outro-diario: id que só existe no diário de OUTRA entrega ⇒ inexistente, 0 bytes em todos os diários', () => {
+test('responder-pergunta-de-outro-diario: a dúvida que só existe no diário de OUTRA entrega em curso é respondida nela (GM-36 T7); id que não existe em lugar nenhum e o `_onboarding` seguem inexistentes, 0 bytes', () => {
   const amb = repo({ branch: 'enabler/GM-10-x' });
   amb.semear('GM-99', [duvida('Pergunta da outra entrega?', ['sim senhor', 'não senhor'])]);
   amb.semear('GM-10', [['nota', { tipo: 'desvio', texto: 'só para criar o diário' }]]);
-  recusa(amb, stdinTui(amb.dir, 'loop:1 1'), /inexistente/);
   // id que não existe em lugar nenhum
   recusa(amb, stdinTui(amb.dir, 'loop:77 1'), /inexistente/);
   // `_onboarding` nunca é lugar de resposta
-  amb.semear('_onboarding', [duvida('Pergunta do onboarding?', ['um', 'dois'])]);
-  recusa(amb, stdinTui(amb.dir, 'loop:1 1'), /inexistente/);
+  amb.semear('_onboarding', [duvida('Pergunta do onboarding?', ['um', 'dois'])], 's-onb');
+  recusa(amb, stdinTui(amb.dir, 's-onb:1 1'), /inexistente/);
+  // a dúvida da GM-99, achada fora da branch, é gravada na GM-99 (e só nela)
+  const r = hook(stdinTui(amb.dir, 'loop:1 1'));
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  assert.match(r.j.systemMessage, /na GM-99.*sim senhor.*Pergunta da outra entrega\?/);
+  assert.deepEqual(respostas(amb, 'GM-99').map((e) => e.dados), [{ pergunta: 'loop:1', opcao: 1, rotulo: 'sim senhor' }]);
+  assert.equal(respostas(amb, 'GM-10').length + respostas(amb).length + respostas(amb, '_onboarding').length, 0);
 });
 
 test('mesmo-id-em-dois-diarios-block: o mesmo <sessao>:<seq> aberto na entrega da branch E em _sem-id ⇒ block, nada gravado (ataque 1)', () => {
@@ -480,14 +485,15 @@ test('worktree-e-caminho-com-espaco: do worktree da entrega o hook grava no diá
   const entrega = join(raiz, '.harness', 'entregas', 'GM-10');
   mkdirSync(entrega, { recursive: true });
   assert.ok(diario.append(entrega, 'loop', { ts: ts(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'duvida', texto: 'Qual?', opcoes: ['um aqui', 'dois aqui'] } }).ok);
-  // da raiz principal em `main` a pergunta (do diário de GM-10) não é procurada: a branch não tem o ID
-  const daRaiz = hook(stdinTui(raiz, 'loop:1 2'));
-  assert.equal(daRaiz.j?.decision, 'block');
-  assert.match(daRaiz.j.reason, /inexistente/);
   const r = hook(stdinTui(wt, 'loop:1 2'));
   assert.notEqual(r.j?.decision, 'block', r.out);
   assert.deepEqual(diario.ler(entrega).filter((e) => e.tipo === 'dono.resposta').map((e) => e.dados), [{ pergunta: 'loop:1', opcao: 2, rotulo: 'dois aqui' }]);
   assert.equal(existsSync(join(wt, '.harness')), false, 'nada gravado dentro do worktree');
+  // GM-36 T7 (REQ-DNO-4): da raiz principal em `main` (a branch não tem o ID) a pergunta de GM-10 agora é procurada fora; já respondida lá, é `respondida` e nada se grava de novo
+  const daRaiz = hook(stdinTui(raiz, 'loop:1 2'));
+  assert.equal(daRaiz.j?.decision, 'block');
+  assert.match(daRaiz.j.reason, /respondida/);
+  assert.equal(diario.ler(entrega).filter((e) => e.tipo === 'dono.resposta').length, 1);
 });
 
 const PLUGIN = join(AQUI, '..', '..');

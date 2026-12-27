@@ -10,6 +10,8 @@
  * GM-35 T18 (REQ-PNL-3, #164): `encerrar` também ACERTA entrega com `plano.json` e sem nenhum diário (grava o MESMO `entrega.encerrada`, o diário nasce com ele) e
  * encerra em LOTE (`<entrega>[,<entrega>…] <PR>`, 2 a 20 ids, tudo ou nada, `parcial` só com 1). Nos 2 casos a PR é provada (`provarPr`): MERGED na base da entrega, commit do
  * merge ancestral da base no git local, e ≥1 arquivo do plano (ou o plano.json) na PR. A entrega com diário, 1 por comando, segue pelo caminho de antes, sem essa prova.
+ * GM-36 T9 (D-G28): com a base reescrita depois do release (o commit do merge saiu dela) a prova é pelo CONTEÚDO (`provarPeloConteudo`): o plano.json da entrega ou 1 arquivo dela que nenhum outro plano cita,
+ * com o mesmo blob na linha principal da base depois do merge; commit ausente do clone pede `git fetch origin <sha>`. A resposta diz o arquivo que provou cada entrega (só texto: o evento não ganha campo).
  *
  * Mesmo padrão e contrato de falha de `liberar-teto.mjs`: o modelo não chega aqui (cada skill tem `disable-model-invocation: true`, e a chamada via `Skill`
  * não dispara este hook); nenhum argumento do `loop.mjs` grava estes eventos com origem `dono` (as funções vivem FORA de `ESPEC`); o evento é gravado
@@ -29,7 +31,8 @@
  * Limite declarado (Q14): sob o mesmo usuário de SO, `node -e` com `diario.append` ou JSON falso neste script gravam um evento válido; o núcleo não distingue.
  */
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants as fsConstants, existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import * as diario from '../dist/diario.js';
 import { entregaPublicada, SESSAO_QUALQUER } from '../dist/guarda.js';
@@ -53,12 +56,17 @@ const OID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const GH_PROVA_CAMPOS = 'number,state,mergedAt,baseRefName,mergeCommit,changedFiles,files,commits';
 const GH_LISTA_MAX = 100;
 const PROVA_SAIDA_MAX = 8 * 1024 * 1024;
+/** GM-36 T9 (D-G28): a prova pelo conteúdo olha a base desde `mergedAt` menos esta folga (o relógio do merge e o do commit não são o mesmo). */
+const FOLGA_DO_MERGE_MS = 5 * 60 * 1000;
+/** Blob vazio (sha1 e sha256): arquivo vazio igual em qualquer lugar não prova nada. */
+const BLOBS_VAZIOS = new Set(['e69de29bb2d1d6434b8b29ae775ad8c2e48c5391', '473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813']);
+const PLANO_JSON_RE = /^\.harness\/entregas\/([^/]+)\/plano\.json$/;
 /** GM-23 T14 (S11): o 3º argumento `parcial` (nunca é versão: `SEMVER_RE` exige X.Y.Z) reconhece o PR como parcial, sem encerrar. */
 const PARCIAL = 'parcial';
 const GH_TIMEOUT_MS = 5000; // F13 (medido 2026-11-21): `gh pr view` leva ~0,5 s; o hook tem 10 s
 const GH_SAIDA_MAX = 65536;
 /**
- * GM-35 T18: limites das chamadas externas da PROVA do acerto e do lote, em ms. O hook tem 10 s (hooks.json); a soma de TODAS as chamadas em série (1 gh + até 5 git)
+ * GM-35 T18: limites das chamadas externas da PROVA do acerto e do lote, em ms. O hook tem 10 s (hooks.json); a soma de TODAS as chamadas em série (1 gh + até 6 git: cat-file, 2 merge-base e até 2 diff; com o commit fora da base, no lugar dos diff: 1 rev-parse do clone raso, 1 diff --raw e 1 log; commit ausente: cat-file e 1 rev-parse)
  * fica sob `total_ms`, e cada chamada recebe `min(seu limite, o que resta do orçamento)`: gh ou git travado nunca passa de `total_ms`, com 3 s de folga para carregar o loop, ler os diários e gravar.
  */
 export const LIMITES_DA_PROVA = Object.freeze({ gh_ms: 3000, git_ms: 1000, total_ms: 6000 });
@@ -184,10 +192,20 @@ function orcamentoDaProva(opcoes) {
 /** O plano da entrega como a prova o lê: `ausente`, `ilegivel` (com o motivo) ou `ok` com os caminhos de `arquivos` das tasks, normalizados como `validarPlano` (o título longo não impede acertar). */
 function lerPlanoDaProva(dirEntrega) {
   const arq = `${dirEntrega}/plano.json`;
-  if (!existsSync(arq)) return { estado: 'ausente' };
+  // GM-36 T9 r2: só "não existe" (ENOENT, ENOTDIR) é plano ausente; o que existe e não se lê (sem permissão, é pasta) é ilegível: na dúvida o arquivo não prova
+  let texto;
+  try { texto = readFileSync(arq, 'utf8'); } catch (e) {
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') {
+      // link simbólico quebrado: o plano existe como link e não se lê; só o que não existe de fato é ausente
+      try { lstatSync(arq); return { estado: 'ilegivel', motivo: 'o plano.json é um link simbólico que não se lê' }; } catch { return { estado: 'ausente' }; }
+    }
+    return { estado: 'ilegivel', motivo: `não leu o plano.json (${e?.code ?? 'erro'})` };
+  }
   try {
-    const p = JSON.parse(readFileSync(arq, 'utf8'));
+    const p = JSON.parse(texto);
     if (p === null || typeof p !== 'object' || Array.isArray(p) || !Array.isArray(p.tasks)) return { estado: 'ilegivel', motivo: '`tasks` não é uma lista' };
+    // GM-36 T9: plano copiado para a pasta de outra entrega não vale como plano de nenhuma das duas
+    if (p.entrega !== basename(dirEntrega)) return { estado: 'ilegivel', motivo: `\`entrega\` do plano.json (${JSON.stringify(p.entrega) ?? 'ausente'}) é diferente da pasta (${basename(dirEntrega)})`.slice(0, 160) };
     const arquivos = new Set();
     for (const t of p.tasks) {
       if (t === null || typeof t !== 'object' || !Array.isArray(t.arquivos) || !t.arquivos.every((a) => typeof a === 'string')) return { estado: 'ilegivel', motivo: 'task sem `arquivos` em lista de caminhos' };
@@ -216,12 +234,75 @@ function arquivosPeloGit(orc, raiz, oid, commits, changedFiles) {
   return naoConferido(`a PR tem ${changedFiles} arquivos (o gh lista só ${GH_LISTA_MAX}) e o git diff do commit do merge não os reproduz; rode git fetch e repita`);
 }
 
+/** O caminho `f` está no plano? Casa o caminho exato e, para pasta declarada (`x/` vira `x` ao normalizar), o que está dentro dela; `xy/a.ts` não casa com `x/`. */
+function casaComOPlano(plano, f) {
+  return [...plano].some((p) => f === p || f.startsWith(`${p}/`));
+}
+
+/**
+ * A saída de `git diff --raw -z --no-abbrev --no-renames` ou de `git log … --raw -z`: caminho ⇒ blobs que ele ganhou. Apagado (oid nulo) e vazio não entram: nenhum dos dois prova nada.
+ * Sem detecção de renomeação (`--no-renames`) cada entrada tem 1 só caminho; o caminho é sempre o novo.
+ */
+function blobsDoRaw(texto) {
+  const porCaminho = new Map();
+  const partes = texto.split('\0');
+  for (let i = 0; i < partes.length; i++) {
+    const c = /^\s*:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]$/.exec(partes[i]);
+    if (c === null) continue;
+    const nome = partes[++i];
+    if (nome === undefined || nome === '' || /^0+$/.test(c[1]) || BLOBS_VAZIOS.has(c[1])) continue;
+    if (!porCaminho.has(nome)) porCaminho.set(nome, new Set());
+    porCaminho.get(nome).add(c[1]);
+  }
+  return porCaminho;
+}
+
+/** O clone é raso? `git rev-parse --is-shallow-repository` (no orçamento). Num clone raso o histórico cortado não deixa saber se o commit do merge chegou à base nem o que entrou nela depois: a prova recusa antes de olhar o conteúdo. `{ok:true, raso}` ou o erro de `pr_nao_conferido`. */
+function cloneRaso(orc, raiz) {
+  const s = orc.git(['rev-parse', '--is-shallow-repository'], raiz);
+  if (!s.ok) return s;
+  if (s.r.status !== 0) return naoConferido(`o git rev-parse --is-shallow-repository saiu com rc ${s.r.status}: ${String(s.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}`);
+  const saida = String(s.r.stdout).trim();
+  // só `true` e `false` são resposta; vazio ou outra coisa é não saber (ausente não é "não raso")
+  if (saida !== 'true' && saida !== 'false') return naoConferido(`o git rev-parse --is-shallow-repository não disse true nem false (saída ${JSON.stringify(saida.slice(0, 40))})`);
+  return { ok: true, raso: saida === 'true' };
+}
+
+/**
+ * GM-36 T9 (D-G28): a base foi reescrita depois do release e o commit do merge não é ancestral dela. A prova passa a ser o CONTEÚDO: os arquivos que a PR deixou (`git diff --raw` do commit do merge
+ * contra o 1º pai) com o MESMO blob, no mesmo caminho, na linha principal da base (1º pai, `git log --first-parent --diff-merges=first-parent`) desde o merge menos 5 min. Com `-m` um hotfix que já
+ * estava na base provaria uma PR perdida. A base lida é UMA (`refs` chega com 1 ref: a origin se existe, a local só sem origin). Limites: PR por rebase só mostra o último commit; commit refeito por rebase ganha data nova
+ * e passa pelo `--since`; a prova olha se o conteúdo ENTROU na base depois do merge, não se ainda está (release revertida depois segue provando; e arquivo de PR perdida que volta ao mesmo blob por revert de outra mudança também).
+ * `{ok:true, provados:[caminhos], daPr:[caminhos]}` ou o erro de `pr_nao_conferido`.
+ */
+function provarPeloConteudo(orc, raiz, oid, mergedAt, refs) {
+  const d = orc.git(['diff', '--raw', '-z', '--no-abbrev', '--no-renames', `${oid}^`, oid], raiz);
+  if (!d.ok) return d;
+  if (d.r.status !== 0) return naoConferido(`o git diff do commit do merge ${oid.slice(0, 12)} saiu com rc ${d.r.status}: ${String(d.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}`);
+  const daPr = blobsDoRaw(String(d.r.stdout));
+  const desde = new Date(Date.parse(mergedAt) - FOLGA_DO_MERGE_MS).toISOString();
+  const naBase = new Map();
+  for (const ref of refs) {
+    const l = orc.git(['log', '--first-parent', '--diff-merges=first-parent', '--raw', '-z', '--no-abbrev', '--no-renames', '--format=', `--since=${desde}`, ref], raiz);
+    if (!l.ok) return l;
+    if (l.r.status !== 0) return naoConferido(`o git log da base ${ref} saiu com rc ${l.r.status}: ${String(l.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}`);
+    for (const [nome, blobs] of blobsDoRaw(String(l.r.stdout))) {
+      if (!naBase.has(nome)) naBase.set(nome, new Set());
+      for (const b of blobs) naBase.get(nome).add(b);
+    }
+  }
+  const provados = [...daPr].filter(([nome, blobs]) => [...blobs].some((b) => naBase.get(nome)?.has(b))).map(([nome]) => nome);
+  return { ok: true, provados, daPr: [...daPr.keys()] };
+}
+
 /**
  * A prova da PR, 1 vez por comando: o gh diz MERGED na base da entrega; o commit do merge está no git local e é ancestral da base (origin/<base> ou <base>);
  * e a lista de arquivos da PR (gh; com 100 ou mais, junto com o git diff). Falha de gh ou de git é `pr_nao_conferido`, nunca prova.
- * `{ok:true, mergeado_em, arquivos:Set}` ou `{ok:false, erro, mensagem}`.
+ * Com o commit fora da base (base reescrita, D-G28) a prova é pelo conteúdo (`provarPeloConteudo`): `modo: 'conteudo'`, e `arquivos` traz só os provados.
+ * `{ok:true, mergeado_em, modo, arquivos:[caminhos], daPr:[caminhos]}` ou `{ok:false, erro, mensagem}`.
+ * `contexto.comDiario` (ids que o lote tem com diário) e `contexto.versao` só entram no texto da recusa do commit ausente.
  */
-async function provarPr(raiz, pr, opcoes) {
+async function provarPr(raiz, pr, opcoes, contexto = { comDiario: [] }) {
   const orc = orcamentoDaProva(opcoes);
   const { lerBaseDaEntrega } = await import('../lib/config.mjs');
   const { lerConfigEntrega, resolverBaseEntrega } = await import('../dist/entrega.js');
@@ -243,18 +324,38 @@ async function provarPr(raiz, pr, opcoes) {
   }
   const existe = orc.git(['cat-file', '-e', `${oid}^{commit}`], raiz);
   if (!existe.ok) return existe;
-  if (existe.r.status !== 0) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está no git local: rode git fetch e repita`);
+  if (existe.r.status !== 0) {
+    // GM-36 T9: o commit que saiu da base ainda vem do remoto por sha; o hook não roda o fetch (rede, orçamento). A entrega com diário também se encerra pelo caminho de 1 entrega, que não pede o commit.
+    const sozinha = contexto.comDiario.map((id) => `/${PREFIXO}encerrar ${id} ${pr}${contexto.versao === undefined ? '' : ` ${contexto.versao}`}`);
+    const aviso = sozinha.length === 0 ? '' : `; a entrega com diário também se encerra sozinha, sem esta prova: ${sozinha.join(' ; ')}`;
+    // clone raso: o fetch do sha traz o commit e deixa o clone raso, e a prova seguinte não vale; o comando que completa o histórico vem primeiro
+    const raso = cloneRaso(orc, raiz);
+    if (!raso.ok) return raso;
+    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está no git local e o clone é raso: rode \`git fetch --unshallow\` e repita o comando${aviso}`);
+    return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está no git local: rode \`git fetch origin ${oid}\` e repita o comando${aviso}`);
+  }
   let dentro = false;
-  let fora = false;
+  const foras = [];
   for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
     const a = orc.git(['merge-base', '--is-ancestor', oid, ref], raiz);
     if (!a.ok) return a;
     if (a.r.status === 0) { dentro = true; break; }
-    if (a.r.status === 1) fora = true;
+    if (a.r.status === 1) foras.push(ref);
   }
   if (!dentro) {
-    if (fora) return { ok: false, erro: 'pr_fora_da_base', mensagem: `o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral da base ${JSON.stringify(base)} no git local (rode git fetch e repita, ou confira a base); nada foi gravado` };
-    return naoConferido(`a base ${JSON.stringify(base)} não existe no git local (nem origin/${base}): rode git fetch e repita`);
+    if (foras.length === 0) return naoConferido(`a base ${JSON.stringify(base)} não existe no git local (nem origin/${base}): rode git fetch e repita`);
+    // GM-36 T9 r3: clone raso ⇒ recusa ANTES do conteúdo. No clone raso o commit do corte sai no `git log` como raiz, com todos os arquivos da árvore e a data dele, e o `git fetch origin <sha>` traz o pai do merge:
+    // o diff sairia com rc 0 e provaria com conteúdo que já estava na base antes do merge. O comando que completa o histórico vai na recusa; depois dele o resultado é o do clone completo.
+    const raso = cloneRaso(orc, raiz);
+    if (!raso.ok) return raso;
+    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral da base ${JSON.stringify(base)} no git local, e o clone é raso (o histórico cortado não deixa dizer se ele chegou à base): rode \`git fetch --unshallow\` e repita o comando`);
+    // GM-36 T9 r2: o conteúdo é lido numa base só, a 1ª da lista: `origin/<base>` quando ela existe, a local só quando a origin não existe. Um commit local não publicado nunca prova a PR perdida da origin.
+    const c = provarPeloConteudo(orc, raiz, oid, j.mergedAt, foras.slice(0, 1));
+    if (!c.ok) return c;
+    if (c.provados.length === 0) {
+      return { ok: false, erro: 'pr_fora_da_base', mensagem: `o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral da base ${JSON.stringify(base)} no git local e nenhum arquivo da PR entrou nela, depois do merge, com o mesmo conteúdo (rode git fetch e repita, ou confira a base); nada foi gravado` };
+    }
+    return { ok: true, mergeado_em: j.mergedAt, modo: 'conteudo', arquivos: c.provados, daPr: c.daPr };
   }
   const arquivos = new Set(arquivosDoGh);
   if (j.changedFiles >= GH_LISTA_MAX || arquivosDoGh.length < j.changedFiles) {
@@ -262,7 +363,35 @@ async function provarPr(raiz, pr, opcoes) {
     if (!g.ok) return g;
     for (const n of g.arquivos) arquivos.add(n);
   }
-  return { ok: true, mergeado_em: j.mergedAt, arquivos };
+  return { ok: true, mergeado_em: j.mergedAt, modo: 'caminho', arquivos: [...arquivos], daPr: [...arquivos] };
+}
+
+/** Os planos de TODAS as outras pastas de `.harness/entregas` (checkout da raiz): os legíveis, com os arquivos que declaram, e os ids dos ilegíveis. Pasta sem `plano.json` não conta. */
+function lerTodosOsPlanos(raiz) {
+  const dir = `${raiz}/.harness/entregas`;
+  const legiveis = [];
+  const ilegiveis = [];
+  let entradas = [];
+  try { entradas = readdirSync(dir, { withFileTypes: true }); } catch (e) {
+    // pasta que não existe: não há outro plano; pasta que não se lista: não sei se há, e na dúvida só o plano.json prova
+    if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') ilegiveis.push('.harness/entregas');
+  }
+  // link simbólico: não sei de quem é o plano para onde ele aponta; na dúvida só o plano.json prova. Link para arquivo, como arquivo solto, não é entrega
+  const nomes = [];
+  for (const d of entradas) {
+    if (d.isDirectory()) { nomes.push(d.name); continue; }
+    if (!d.isSymbolicLink()) continue;
+    let alvo = null;
+    try { alvo = statSync(`${dir}/${d.name}`); } catch { /* link quebrado: ilegível */ }
+    if (alvo === null || alvo.isDirectory()) ilegiveis.push(d.name);
+  }
+  nomes.sort();
+  for (const id of nomes) {
+    const p = lerPlanoDaProva(`${dir}/${id}`);
+    if (p.estado === 'ok') legiveis.push({ id, plano: p.arquivos });
+    else if (p.estado === 'ilegivel') ilegiveis.push(id);
+  }
+  return { legiveis, ilegiveis };
 }
 
 /**
@@ -276,6 +405,7 @@ async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote }) 
   const raiz = contexto(cwd, { entrega: ids[0], sessao }).raiz;
   const falhas = [];
   const puladas = [];
+  const planosDasPuladas = [];
   const alvos = [];
   for (const id of ids) {
     const dir = diario.dirEntrega(raiz, id);
@@ -284,7 +414,7 @@ async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote }) 
     if (!lido.ok) { falhas.push({ id, erro: 'diario_invalido', mensagem: `diário corrompido na entrega ${id} (${lido.motivo})` }); continue; }
     const antes = encerramentoDe(lido.eventos, id);
     if (antes.encerrada) {
-      if (antes.primeira.pr === pr) puladas.push(id);
+      if (antes.primeira.pr === pr) { puladas.push(id); const lp = lerPlanoDaProva(dir); if (lp.estado === 'ok') planosDasPuladas.push({ id, plano: lp.arquivos }); }
       else falhas.push({ id, erro: 'entrega_ja_encerrada', mensagem: `a entrega ${id} já está encerrada (PR #${antes.primeira.pr}, via ${antes.primeira.via}); para encerrar de novo, reabra antes com /${PREFIXO}reabrir-entrega ${id}` });
       continue;
     }
@@ -297,10 +427,42 @@ async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote }) 
   if (falhas.length > 0) return recusa(falhas);
   if (alvos.length === 0) return { ok: true, lote, pr, ...(versao === undefined ? {} : { versao }), encerradas: [], puladas };
 
-  const prova = await provarPr(raiz, pr, opcoes);
+  const prova = await provarPr(raiz, pr, opcoes, { comDiario: alvos.filter((a) => a.eventos.length > 0).map((a) => a.id), versao });
   if (!prova.ok) return prova;
-  const semAEntrega = alvos.filter((a) => !prova.arquivos.has(a.planoJson) && ![...a.plano].some((f) => prova.arquivos.has(f)));
+  // Quem provou cada entrega. Com o commit na base a PR inteira chegou: vale o plano.json dela ou 1 arquivo do plano dela na PR. Pelo conteúdo (base reescrita) chega 1 arquivo, e a regra é mais dura:
+  // o plano.json dela ou 1 arquivo do plano dela que NENHUM outro plano de `.harness/entregas` cita; outro plano ilegível ⇒ só o plano.json prova.
+  const doLote = [...alvos, ...planosDasPuladas];
+  const planos = prova.modo === 'conteudo' ? lerTodosOsPlanos(raiz) : { legiveis: [], ilegiveis: [] };
+  const citadoPorOutro = (a, f) => planos.legiveis.some((o) => o.id !== a.id && casaComOPlano(o.plano, f));
+  const doLoteQueCita = (a, f) => doLote.some((o) => o.id !== a.id && casaComOPlano(o.plano, f));
+  const planosDeOutras = (a) => prova.daPr.map((f) => PLANO_JSON_RE.exec(f)?.[1]).filter((x) => x !== undefined && x !== a.id);
+  const quemProva = (a) => {
+    if (prova.arquivos.includes(a.planoJson)) return { arquivo: a.planoJson };
+    const doPlano = prova.arquivos.filter((f) => casaComOPlano(a.plano, f));
+    if (prova.modo === 'conteudo') {
+      const soDela = planos.ilegiveis.length > 0 ? undefined : doPlano.find((f) => !citadoPorOutro(a, f));
+      return soDela === undefined ? null : { arquivo: soDela };
+    }
+    if (doPlano.length === 0) return null;
+    const soDela = doPlano.find((f) => !doLoteQueCita(a, f));
+    return soDela === undefined ? { arquivo: doPlano[0], comum: true } : { arquivo: soDela };
+  };
+  const provas = [];
+  const semAEntrega = [];
+  for (const a of alvos) {
+    const q = quemProva(a);
+    if (q === null) semAEntrega.push(a);
+    else provas.push({ id: a.id, arquivo: q.arquivo.slice(0, 200), comum: q.comum === true, planoDeOutras: prova.daPr.includes(a.planoJson) ? [] : [...new Set(planosDeOutras(a))] });
+  }
   if (semAEntrega.length > 0) {
+    if (prova.modo === 'conteudo') {
+      const porque = (a) => {
+        if (planos.ilegiveis.length > 0) return `plano de ${lista(planos.ilegiveis.slice(0, 5))} ilegível: só o plano.json prova`;
+        const comuns = prova.arquivos.filter((f) => casaComOPlano(a.plano, f));
+        return comuns.length > 0 ? `só arquivo comum a outro plano: ${lista(comuns.slice(0, 5))}` : 'nenhum arquivo do plano chegou com o mesmo conteúdo';
+      };
+      return { ok: false, erro: 'pr_sem_a_entrega', mensagem: `o commit do merge do PR #${pr} saiu da base e o conteúdo não prova ${semAEntrega.map((a) => `${a.id} (${porque(a)})`).join('; ')}: pelo conteúdo vale o plano.json da entrega ou arquivo que nenhum outro plano cita; nada foi gravado` };
+    }
     return { ok: false, erro: 'pr_sem_a_entrega', mensagem: `o PR #${pr} não mudou o plano.json nem arquivo do plano de ${lista(semAEntrega.map((a) => a.id))}; nada foi gravado` };
   }
   const naoGravaveis = alvos.filter((a) => { try { accessSync(a.dir, fsConstants.W_OK); return false; } catch { return true; } });
@@ -337,7 +499,14 @@ async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote }) 
     }
     gravadas.push(a.id);
   }
-  return { ok: true, lote, entrega: ids[0], pr, ...(versao === undefined ? {} : { versao }), encerradas: gravadas, puladas, acerto: !lote };
+  return { ok: true, lote, entrega: ids[0], pr, ...(versao === undefined ? {} : { versao }), encerradas: gravadas, puladas, acerto: !lote, modo: prova.modo, provas };
+}
+
+/** A frase da resposta ao dono com o arquivo que provou cada entrega (só texto: o evento não ganha campo). Vazia quando não houve prova (nada novo gravado pela prova). */
+function textoDaProva(r) {
+  if (!Array.isArray(r.provas) || r.provas.length === 0) return '';
+  const partes = r.provas.map((p) => `${p.id}: ${p.arquivo}${p.comum ? ' (arquivo comum a outra entrega do lote)' : ''}${p.planoDeOutras.length > 0 ? ` (aviso: a PR traz o plano.json de ${lista(p.planoDeOutras.slice(0, 5))} e não o de ${p.id})` : ''}`);
+  return ` Prova${r.modo === 'conteudo' ? ' pelo conteúdo (a base foi reescrita depois do merge: o commit do merge não está nela)' : ''}: ${partes.join('; ')}.`;
 }
 
 /**
@@ -441,9 +610,9 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
       if (r.ok === true && r.parcial === true) return { systemMessage: `PR #${r.pr} reconhecido como parcial da entrega ${r.entrega}: o painel deixa de avisar dele; a entrega segue em curso.` };
       if (r.ok === true && r.lote === true) {
         const partes = [...(r.encerradas.length > 0 ? [`encerradas pelo dono: ${lista(r.encerradas)}`] : []), ...(r.puladas.length > 0 ? [`puladas (já encerradas por este PR): ${lista(r.puladas)}`] : [])];
-        return { systemMessage: `Lote do PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}: ${partes.join('; ')}.` };
+        return { systemMessage: `Lote do PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}: ${partes.join('; ')}.${textoDaProva(r)}` };
       }
-      return r.ok === true ? { systemMessage: `Entrega ${r.entrega} encerrada pelo dono (PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}): passa a contar como entregue${r.acerto === true ? ' (acerto: o diário foi criado com a prova da PR; as tasks saem como estimadas, nunca medidas)' : ''}.` } : bloquear(nome, `${r.erro}: ${r.mensagem}`);
+      return r.ok === true ? { systemMessage: `Entrega ${r.entrega} encerrada pelo dono (PR #${r.pr}${r.versao === undefined ? '' : `, versão ${r.versao}`}): passa a contar como entregue${r.acerto === true ? ' (acerto: o diário foi criado com a prova da PR; as tasks saem como estimadas, nunca medidas)' : ''}.${textoDaProva(r)}` } : bloquear(nome, `${r.erro}: ${r.mensagem}`);
     }
     const { foraDono, reabrirDono } = await import('./loop.mjs');
     const { entrega, resto } = separarEntrega(args);

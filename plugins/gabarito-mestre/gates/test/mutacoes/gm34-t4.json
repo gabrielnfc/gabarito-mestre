@@ -10,7 +10,7 @@
   {
     "nome": "T4b_skill_volta_a_proibir_a_2a_retomada",
     "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
-    "de": "Reabra-a 1 vez por trecho sem progresso (veredito ou `concluir` sem `--motivo` devolve a vez), sem agente vivo nela",
+    "de": "Reabra-a 1 vez por trecho sem progresso (veredito, `concluir` sem `--motivo` ou `gate` com sha novo a devolve), sem agente vivo nela",
     "para": "Reabra-a 1 vez (nunca uma 2ª vez), sem agente vivo nela",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-retomar-texto-da-linha\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -82,9 +82,9 @@
   {
     "nome": "T4k_plugin_json_fica_na_2_8_2",
     "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
-    "de": "\"version\": \"2.8.4\"",
+    "de": "\"version\": \"2.8.5\"",
     "para": "\"version\": \"2.8.2\"",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|version é 2.8.4\" test/package.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|version é 2.8.5\" test/package.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {

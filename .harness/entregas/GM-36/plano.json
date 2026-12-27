@@ -1,0 +1,403 @@
+{
+  "entrega": "GM-36",
+  "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+  "tasks": [
+    {
+      "id": "T1",
+      "titulo": "Texto da 2.8.4 solto do código vivo",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t11.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t1.json"
+      ],
+      "reqs": [
+        "REQ-GAT-5"
+      ],
+      "descricao": "Os testes de texto da 2.8.4 em skills-shell.test.mjs leem o código de hoje para provar que algo AINDA não entrou. Cada task da 2.8.5 derrubaria um deles, e as cinco teriam de dividir esse arquivo. Sai só a leitura do código que a 2.8.5 muda; toda asserção sobre o texto do CHANGELOG [2.8.4], do README e do backlog fica. Lugares (linhas de 8a3648e8): :1818 (total-reprovacoes.test.mjs não existe), :1819 (tipos.ts diz 3×), :1820-1822 (mod/painel.mjs não chama abrirPainel na falha), :1910 (linha literal de comando-dono.mjs com lerPlanoDaProva), :1974 e :1976-1977 (recusas e a.plano em comando-dono.mjs), :2030 (linha 1437 do mod). GH_LISTA_MAX, LIMITES_DA_PROVA e LOTE_MAX ficam: nenhuma task os muda. MINOR do review T11 r2 no mesmo arquivo: a lista TESTES_DA_2_8_5 deixa de citar número de PBI do piloto (orcamento-pega-o-estouro). Nenhum arquivo de produto muda.",
+      "aceite": [
+        "texto-solto-do-codigo: com cópias descartáveis de mod/gabarito.mjs, mod/painel.mjs, tipos.ts e comando-dono.mjs mudadas como a 2.8.5 vai mudar (sonda no relatório), os testes texto-da-2-8-4-* e changelog-* passam; na base, caem.",
+        "changelog-adiado-2-8-5, changelog-painel-real, texto-da-2-8-4-limites e texto-da-2-8-4-backlog seguem com todas as asserções sobre texto: o diff só tira as leituras de código listadas e troca o nome do teste.",
+        "Nenhum 'pbi-47' em skills-shell.test.mjs.",
+        "As mutações de gm35-t11.json seguem morrendo; a que só morria por uma das leituras tiradas é reancorada e dita no relatório.",
+        "Mutações, com --test-name-pattern: T1a o CHANGELOG dá a #87 como resolvida em Adiado; T1b o limite da base reescrita some; T1c o Adiado perde a #165."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/skills-shell.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t1.json"
+    },
+    {
+      "id": "T2",
+      "titulo": "Painel abre com o aviso da 1ª falha",
+      "deps": [
+        "T1"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/mod/painel.mjs",
+        "plugins/gabarito-mestre/gates/test/painel-abre-na-falha.test.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t2.json"
+      ],
+      "reqs": [
+        "REQ-PNL-1",
+        "REQ-MIU-1"
+      ],
+      "descricao": "#105. uma() (mod/painel.mjs:1195) só chama abrirPainel com leitura ok (:1232); no ramo da falha (:1220-1227) o painel lateral nunca abre, e o dono não vê nem o motivo. Passa a abrir também na falha quando TODAS valem: nenhuma leitura boa nesta carga do mod (S.ultimaOkMs nulo); a classe não é sem_loop (projeto sem entrega não é falha para o dono); a pasta tem onboarding (comOnboarding, que já guarda a resposta); local lateral, não aberto, não fechado pelo dono e não listado. O texto é o de textoDaFalha, que já existe. Limite declarado: a consulta do onboarding também roda node; se o node não inicia, ela não confirma, e o painel não abre, como hoje. O prazo de 5 s não muda. Parte da #165 que mora neste arquivo: o texto `import(` sai das linhas 8 (comentário) e 642 (script: `import\\x28`, que o node lê igual). O teste novo dirige `atualizar`, que já é exportada, pelo node, com um $ de mentira e um módulo novo por caso (`?caso=n`): mutação em segundos, não em 50 s. gabarito.test.ts entra só se um caso de falha existente fixar 0 aberturas; loop-aparece-no-turno-abre (sem_loop, 0 aberturas) não muda.",
+      "aceite": [
+        "painel-abre-na-falha: 1ª leitura por timeout, resposta ilegível ou erro do CLI, com a consulta do onboarding respondendo sim ⇒ ui.open 1 vez, e a linha do painel diz o motivo; 5 falhas seguidas ⇒ ainda 1.",
+        "painel-falha-sem-onboarding: a mesma falha em pasta sem onboarding ⇒ 0 aberturas; sem_loop ⇒ 0; todo node negado (leitura e consulta) ⇒ 0, o limite declarado, e a leitura boa seguinte abre 1 vez.",
+        "painel-fechado-fica-fechado: fechado pelo dono, desligado na preferência, local acima ou já listado ⇒ a falha não abre.",
+        "painel-falha-guarda-o-ultimo: leitura boa e depois falha ⇒ o último estado bom com a idade, sem abrir de novo; falha e depois leitura boa ⇒ o estado aparece, ainda 1 abertura.",
+        "painel-sem-o-texto-import: mod/painel.mjs não tem `import` seguido de parêntese, nem em comentário; o script do onboarding, rodado pelo node real, responde como antes.",
+        "Só mudam asserção em gabarito.test.ts os casos que fixavam 0 aberturas numa falha com onboarding; o relatório lista cada um.",
+        "Mutações, em painel-abre-na-falha.test.mjs: T2a não abre na falha; T2b abre o fechado pelo dono; T2c abre a cada falha; T2d abre sem onboarding; T2e abre com sem_loop."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs test/painel-costura.test.mjs test/costura-mod-contexto.test.mjs test/onboarding-criterio.test.mjs test/avisos-cli.test.mjs test/skills-shell.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t2.json"
+    },
+    {
+      "id": "T3",
+      "titulo": "Reload do plugin: só para versão maior",
+      "deps": [
+        "T1",
+        "T2"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/build.mjs",
+        "plugins/gabarito-mestre/mod/gabarito.mjs",
+        "plugins/gabarito-mestre/mod/chat.mjs",
+        "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+        "plugins/gabarito-mestre/gates/src/recarga.ts",
+        "plugins/gabarito-mestre/gates/dist/recarga.js",
+        "plugins/gabarito-mestre/gates/test/recarga.test.ts",
+        "plugins/gabarito-mestre/gates/test/mod-sem-import.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mod-versoes-script.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t46.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t47.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t3.json"
+      ],
+      "reqs": [
+        "REQ-MIU-1"
+      ],
+      "descricao": "#165, causa provada em .claude-tmp/gm36/reload/resultado.md: o texto `import(` em qualquer arquivo do mod, até em comentário, faz o Claude Code recriar o módulo a cada reload; a marca recargaDaVersao (mod/gabarito.mjs:1410) volta a nulo, e o mod pede reload de novo, até para versão mais velha. São necessárias as duas correções (cenas Y1 e Y2). (1) A decisão vai para um núcleo puro, gates/src/recarga.ts, testado em gates: versão maior por SemVer 2.0 (com pré-versão; metadado de build não conta; fora da forma ⇒ não pede); a chave recarga:<pid>@<início do processo>:<versão instalada>; as marcas velhas, com mais de 30 dias; e o próximo passo: recarregar, avisar sessão nova ou nada. (2) SCRIPT_VERSOES (:1350) devolve também o processo (ppid e `ps -o lstart=` com LC_ALL=C e TZ=UTC, como src/vaga.ts, porque o texto muda com idioma e fuso), lido só quando as versões diferem; sem ele, nulo. (3) A marca é gravada em $.store ANTES do reload e relida; não gravou, ou não há processo ⇒ 0 reload e 1 aviso que pede /reload-plugins. $.store.keys() existe no 2.1.358 (lido na declaração de tipos) e serve à limpeza, feita só ao gravar marca nova; se faltar, segue sem limpar. Limite declarado: sessão aberta há mais de 30 dias pode perder a marca e pedir 1 reload a mais. (4) No turno seguinte, com a marca presente e a carregada ainda menor ⇒ 1 aviso que pede sessão nova, gravado na própria marca; depois, silêncio. Reload que lançou já avisou: não avisa de novo. (5) Sai `import(` de gabarito.mjs (:122, :308 e :810 viram `import\\x28`; :302 muda de palavra) e de chat.mjs (:11). (6) Textos: o aviso de recarregado perde a frase 'só muda numa sessão nova' (:1437), os comentários :1343-1344 e :1431 dizem o medido na #165, e, MINOR no mesmo arquivo, os comentários :1002 (a reentrega gate com sha novo também devolve a vez) e :144 (git 128 é qualquer erro fatal). A leitura da versão instalada (escopos e registro) não muda.",
+      "aceite": [
+        "reload-nunca-para-tras: carregada 2.8.2 e instalada 2.8.1, 10 turnos ⇒ 0 reload e 0 aviso.",
+        "reload-1-vez-com-modulo-novo: carregada 2.8.2, instalada 2.8.3 e o estado do módulo zerado entre os turnos, com o mesmo store ⇒ 1 reload em 10 turnos.",
+        "reload-por-processo: 2 processos no mesmo store ⇒ 1 reload cada; mesmo pid com outro início é outro processo; o script real, com outro fuso e outro idioma no ambiente, dá a mesma chave; /clear no mesmo processo não pede de novo.",
+        "reload-ordem-semver: 2.8.9 → 2.8.10 pede; 2.9.0-alpha.1 → 2.9.0 pede; 2.9.0 → 2.9.0-alpha.1 e 2.8.4+a → 2.8.4+b não; '2.8' e 'latest' não.",
+        "reload-pede-sessao-nova: carregada igual depois do reload ⇒ 1 aviso de sessão nova no turno seguinte, também com o módulo recriado; 10 turnos ⇒ ainda 1.",
+        "reload-marca-falha: store que nega, que não guarda, ou processo ilegível ⇒ 0 reload e 1 aviso.",
+        "reload-limpa-as-velhas: ao gravar marca nova, saem as com mais de 30 dias, e só chaves com o prefixo recarga:; store sem keys ⇒ segue sem limpar.",
+        "mod-sem-import: do fecho de imports estáticos de mod/gabarito.mjs (28 arquivos na 2.8.4), 0 têm `import` seguido de parêntese, com ou sem espaço, em código, string ou comentário; o teste acusa arquivo e linha, e uma cópia com o texto num comentário o derruba.",
+        "mod-scripts-iguais: os scripts trocados, rodados pelo node real, dão a mesma saída da base.",
+        "Só mudam asserção os casos recarga-* que fixam a marca fora do store (recarga-versao-nova, recarga-marca-no-store, recarga-por-processo-store-nao-guarda), o texto do aviso ou a saída do script; o relatório lista cada um. Os 6 casos recarga-adia-* e recarga-gatilho-* não mudam.",
+        "ancoras-recarga: em gm32-t46.json e gm32-t47.json só mudam `de` e `para` das deslocadas; cada uma quebra a mesma regra e morre no mesmo teste.",
+        "build-cobre-recarga: `recarga` está em MODULOS de build.mjs, e `build.mjs --check` cai se gates/dist/recarga.js diferir da fonte.",
+        "Mutações. Em recarga.test.ts ou mod-sem-import.test.mjs: T3a compara por diferença; T3b chave sem o processo; T3c ordem por texto; T3d limpa a marca do próprio processo; T3e `import(` de volta em chat.mjs. Pelo mod-test.sh, só 2: T3f marca só em memória; T3g reload antes de gravar a marca."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/recarga.test.ts test/mod-sem-import.test.mjs test/mod-versoes-script.test.mjs test/mod-relatorio-script.test.mjs test/costura-camadas.test.mjs test/relogio-ligacao.test.mjs test/loop-contexto.test.mjs test/conversa-pontos.test.mjs test/avisos-cli.test.mjs test/fumaca-loop.test.mjs test/fumaca-gm35.test.mjs test/harness-doctor-loop.test.mjs test/stop-loop.test.mjs test/skills-shell.test.mjs ../hooks/test/prompt-dono.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t3.json"
+    },
+    {
+      "id": "T4",
+      "titulo": "Total de reprovações à vista",
+      "deps": [
+        "T1"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/depende.ts",
+        "plugins/gabarito-mestre/gates/dist/depende.js",
+        "plugins/gabarito-mestre/gates/src/painel.ts",
+        "plugins/gabarito-mestre/gates/dist/painel.js",
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+        "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+        "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+        "plugins/gabarito-mestre/gates/test/total-reprovacoes.test.mjs",
+        "plugins/gabarito-mestre/gates/test/aceite-gm15.test.mjs",
+        "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/depende.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t2.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t4.json"
+      ],
+      "reqs": [
+        "REQ-TET-3"
+      ],
+      "descricao": "#135, itens 1 e 3: mostrar o total. É a T10 da GM-35, conferida contra a 2.8.4. Não muda quem libera nem quando (D-G17). reprovacoesDaTask (loop.ts) conta os review.veredito REPROVADO da task na vida dela, na ordem do diário, só os dados fora de no_teto (ali o veredito é avulso, loop.ts:155-160). Liberação, retomada e volta de fora não zeram. Diário que não ordena ⇒ sem total. Só aparece com reprovação em ciclo anterior: a task voltou a pendente com rodada 0, saindo do teto ou de fora; liberar uma órfã mantém a rodada e não é ciclo novo. Onde: ofertaDeLiberacao (loop.mjs:1775, campo reprovacoes, também no item de teto do resolver, :1994-1998) e o item de despachar da task liberada; itemTeto (depende.ts:51), no lote e no DEPENDE; ATENÇÃO (montarAtencao, painel.ts:921), depois da linha 'loop segue em' (:938), até a task ser integrada ou sair; resposta do /liberar do dono e do liberar da Sombra; brief da Sombra, em comProgresso (sombra.mjs:312), fora do texto da pergunta, para o hash (hashDaLiberacao, loop.mjs:3119) não mudar. Os comentários que dizem '3×' em loop.mjs:31, liberar-teto.mjs:7 e depende.ts:374 passam a dizer 'acima do limite de orçamento (freioDaLiberacao)', frase certa antes e depois da T5: assim a T5 não abre esses arquivos.",
+      "aceite": [
+        "total-conta-a-vida: R,R, liberação do dono, R,R ⇒ 4; com liberação da Sombra e com volta de fora no meio, o mesmo; retomada não muda.",
+        "total-ignora-avulso: REPROVADO gravado com a task já em no_teto não soma.",
+        "total-so-com-ciclo-anterior: no 1º teto nenhum lugar mostra o total, e as saídas ficam iguais às de hoje; também com 1 reprovação e uma órfã liberada pelo dono.",
+        "total-no-proxima: pelo CLI real, no 2º teto liberacao traz reprovacoes 4 com oferecer true e com oferecer false; depois do liberar, o item de despachar traz 4.",
+        "total-no-lote-e-no-painel: o item diz 4 reprovações no total antes do freio, se houver; o PAROU e o botão não mudam; a ATENÇÃO mostra o total também depois de liberar, some com a task integrada e não faz surgir a linha 'loop segue em'.",
+        "total-no-liberar: a resposta do dono e a da Sombra dizem o total; a da órfã não muda.",
+        "total-no-brief-da-sombra: a seção Progresso medido traz o total; o hash da pergunta é o mesmo com e sem ele, e a decisão registrada antes segue valendo.",
+        "total-nao-freia: 6 ciclos com progresso seguem liberados pela Sombra (t36-sombra-libera-sem-limite-com-progresso), e loop-cli-4.test.mjs passa sem mudar.",
+        "aceite-gm15.test.mjs: em aceite-replay-gm14-limite-painel-da-gm14 (:266) só o texto da T8 ganha o total, 4; nenhuma outra asserção muda.",
+        "ancoras-oferta: em gm34-t2.json só mudam `de` e `para` das mutações deslocadas de ofertaDeLiberacao (T2m, T2ai); cada uma morre no mesmo teste.",
+        "Mutações, em total-reprovacoes.test.mjs com --test-name-pattern: T4a conta o avulso; T4b a liberação zera; T4c mostra no 1º teto; T4d o lote perde o total; T4e o total entra na pergunta e muda o hash; T4f o liberar não diz o total."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/total-reprovacoes.test.mjs test/loop.test.ts test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-fila.test.mjs test/liberar-teto.test.mjs test/sombra-cli.test.mjs test/sombra-fila.test.mjs test/recusa-emenda-cli.test.mjs test/depende.test.ts test/fila.test.ts test/painel.test.ts test/painel-blocos.test.ts test/painel-executivo.test.ts test/painel-golden.test.ts test/painel-cli.test.mjs test/saida-cli.test.mjs test/aceite-gm15.test.mjs test/aceite-gm16.test.mjs test/fumaca-loop.test.mjs test/fumaca-e4.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm34.test.mjs test/stop-loop.test.mjs test/skills-shell.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t4.json"
+    },
+    {
+      "id": "T5",
+      "titulo": "Orçamento pelo tamanho da task",
+      "deps": [
+        "T4"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/loop.ts",
+        "plugins/gabarito-mestre/gates/dist/loop.js",
+        "plugins/gabarito-mestre/gates/src/tipos.ts",
+        "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/loop.test.ts",
+        "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+        "plugins/gabarito-mestre/gates/test/recusa-emenda-cli.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json",
+        "plugins/gabarito-mestre/gates/test/total-reprovacoes.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t5.json"
+      ],
+      "reqs": [
+        "REQ-SOM-2",
+        "REQ-TET-2"
+      ],
+      "descricao": "#87, aprovado pelo dono (D-G22). É a T9 da GM-35, conferida contra a 2.8.4. Em freioDaLiberacao (loop.ts:878), o limite deixa de ser 3 vezes a mediana e passa a 4,5 × mediana do tempo das integradas × raiz(arquivos da task ÷ mediana de arquivos dessas mesmas integradas). Arquivos vêm do plano, mínimo 1. O limite de tokens usa a mesma conta. O resumo diz gasto, mediana, arquivos e limite, numa linha. O texto '3×' muda em loop.ts:94, :708-709 e :875 e em tipos.ts:177; loop.mjs, liberar-teto.mjs e depende.ts já saíram neutros da T4. Na SKILL.md, 2 trocas medidas (.claude-tmp/gm36/bytes-skill.py: 20.936 ⇒ 20.943 de 20.945 bytes): linha 29, 'acima de 4,5× o esperado pelo tamanho'; linha 31, '(veredito, `concluir` sem `--motivo` ou `gate` com sha novo a devolve)', com o regex e os textos do teste que fixam a frase (skills-shell.test.mjs:1446, :1456, :1477 e :1482). As linhas 895 e 899 de loop.ts têm mutação antiga (gm31-t3.json): não mudar.",
+      "aceite": [
+        "orcamento-solta-a-87: mediana 5,1 min e 8 arquivos; task de 37,4 min e 29 arquivos ⇒ sem freio; com 3 vezes a mediana, a mesma cena freava.",
+        "orcamento-pega-o-estouro: mediana 24,7 min e 9 arquivos; task de 23 arquivos com 221 min ⇒ orcamento_estourado; com 152 min ⇒ sem freio.",
+        "orcamento-mesmo-tamanho: arquivos iguais ⇒ freia só acima de 4,5 vezes a mediana; no limite exato não freia.",
+        "orcamento-task-menor: task com 1/4 dos arquivos ⇒ limite pela metade; task sem arquivos conta como 1.",
+        "orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nenhuma das 2 medianas; sem mediana segue sem freio e com aviso.",
+        "t36-orcamento-3x-vai-ao-dono (renomeado), t36-orcamento-tempo-ou-tokens, t36-orcamento-dentro-do-limite-oferece e recusa-saida-com-outra-no-teto mudam só números e nome; oferta, lote e recusa seguem iguais pelo CLI real.",
+        "skill-orcamento-pelo-tamanho: a SKILL.md diz 4,5× o esperado pelo tamanho, não diz mais 3×, e segue em 80 linhas e 20.945 bytes.",
+        "skill-retomada-excecao: a linha do retomar diz que o `gate` com sha novo também devolve a vez; o caso `sombra` do teste segue sem devolver.",
+        "Nenhum '3×' do orçamento em src, scripts e skills: git grep no relatório.",
+        "ancoras-skill: em gm34-t4.json só mudam `de` e `para` de T4b e T4c, se deslocadas.",
+        "total-reprovacoes.test.mjs (da T4): em total-no-proxima e total-no-lote-e-no-painel só o tempo gasto pela T3 da cena muda, para passar do limite novo; nenhuma asserção muda.",
+        "Mutações, com --test-name-pattern 'orcamento-' em loop.test.ts: T5a sem a raiz (peso linear); T5b fator 3; T5c sem peso; T5d mediana de arquivos de todo o plano."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/loop-cli-4.test.mjs test/recusa-emenda-cli.test.mjs test/fila.test.ts test/depende.test.ts test/painel.test.ts test/costura-camadas.test.mjs test/stop-loop.test.mjs test/liberar-teto.test.mjs test/total-reprovacoes.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/fumaca-gm34.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t5.json"
+    },
+    {
+      "id": "T6",
+      "titulo": "Aprovar sem argumento: só as em curso",
+      "deps": [
+        "T4"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+        "plugins/gabarito-mestre/gates/test/aprovar-spec.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t6.json"
+      ],
+      "reqs": [
+        "REQ-DNO-4"
+      ],
+      "descricao": "#150, item 5 (cenas 5 e 5b do spike): sem argumento e fora da branch da entrega, a recusa do /aprovar lista toda entrega sem spec aprovada, e 220 de 333 linhas medidas em 13 clones (66 %) são de entrega terminada pela regra abaixo. entregasSemAprovacao (loop.mjs:3407) passa a devolver duas partes: em curso e terminadas. Terminada = o plano é válido e toda task está integrada, adiada ou cortada; OU a pasta tem registro.md e o diário não tem evento de task (TIPOS_DE_TASK) nem entrega.reaberta, com qualquer plano: é a entrega terminada cujo diário não está neste clone. A mensagem (:3328) lista as em curso, com o comando de cada uma, e termina com 'e mais N já terminadas'. Só terminadas ⇒ a mensagem diz 'nenhuma em curso; N já terminadas'. Sem registro.md, plano ilegível, inválido ou sem task não prova término: a entrega fica na lista. /aprovar <ID> segue valendo para qualquer uma, e nenhum evento muda.",
+      "aceite": [
+        "aprovar-lista-so-as-em-curso: a cena 5 do spike (1 em curso, 1 com tudo integrado sem encerramento, 1 encerrada, 1 com PR medida, 1 sem começar) ⇒ lista a em curso e a sem começar, e 'e mais 1 já terminada'; as já excluídas hoje não entram na conta.",
+        "aprovar-so-registro: pastas só com registro.md ⇒ fora da lista e na conta; só terminadas ⇒ 'nenhuma em curso; 2 já terminadas'.",
+        "aprovar-registro-sem-diario: plano válido, registro.md e diário ausente ou sem evento de task ⇒ fora da lista e na conta; a mesma pasta com task.iniciada ou com entrega.reaberta no diário ⇒ na lista.",
+        "aprovar-na-duvida-lista: sem registro.md, plano ilegível, sem tasks ou com 1 task pendente ⇒ segue na lista.",
+        "aprovar-terminada-com-id: /aprovar <ID> de uma terminada grava como hoje.",
+        "aprovar-sem-arg-fora-de-entrega-lista-as-nao-aprovadas e aprovar-sem-arg-fora-de-entrega-sem-candidata não mudam de asserção.",
+        "Mutações, em aprovar-spec.test.mjs com --test-name-pattern 'aprovar-': T6a registro.md não conta; T6b registro.md vence o evento de task no diário; T6c a conta das terminadas some; T6d plano ilegível sem registro.md conta como terminado; T6e registro.md sem evento de task conta como em curso."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/aprovar-spec.test.mjs test/aprovar-sem-plano.test.mjs test/painel-reaprovacao-cli.test.mjs test/loop-cli-3.test.mjs test/loop-cli-5.test.mjs test/saida-cli.test.mjs test/fumaca-gm14.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t6.json"
+    },
+    {
+      "id": "T7",
+      "titulo": "Responder acha a pergunta do painel",
+      "deps": [
+        "T8"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/test/responder.test.mjs",
+        "plugins/gabarito-mestre/gates/test/responder-leitura.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t30.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t7.json"
+      ],
+      "reqs": [
+        "REQ-DNO-4"
+      ],
+      "descricao": "#150, item 4 (cenas 4a a 4k do spike). O responder lê o mundo de outro jeito que o painel e recusa como inexistente a pergunta que o painel mostra. Passa a usar as fontes do painel: idPadraoDe(raiz), de lib/config.mjs, e não a config local (:182); a base da entrega (lerBaseDaEntrega) passada ao trilhaDe em baseEntrega (:205), como a T8 faz no painel; e as specs do checkout da sessão (checkoutDaSessao de loop.mjs, por import tardio depois da posse, como já faz adiar), e não da raiz (:186). A entrega da branch e _sem-id vêm primeiro, como hoje. Só se o id não está aberto NEM respondido ali, procura-se dúvida ou item da fila (gatilho d) com esse id nas outras entregas da raiz, com três travas, porque a resposta não tem desfazer: entrega encerrada (encerramentoDe) é pulada; contam todas em que o id é ou já foi pergunta (nota de dúvida ou duvida.aberta), aberta ou fechada, pelo dono (dono.resposta) ou pela Sombra (decisao.sombra); e com GABARITO_VAGA_TOKEN no ambiente não se busca fora (a posse é da vaga, não da entrega). Exatamente 1, e aberta ⇒ grava nela; já respondida em alguma ⇒ respondida; 2 ou mais ⇒ ambigua, com os nomes; nenhuma ⇒ inexistente. As recusas dizem para abrir a conversa no clone e na branch em que o painel mostrou a pergunta. Perguntas (a), (b) e (c) dependem da branch ou da sessão: nunca são buscadas fora. Diário de outra entrega ilegível não derruba a resposta da entrega da branch (:152); na busca fora, com algum ilegível não se prova que há só 1: recusa diario_ilegivel com o nome. Diário da própria entrega ou _sem-id ilegível segue recusando. A resposta diz a entrega sempre que ela não for a da branch. `lote` e `agora` seguem só na branch e em _sem-id.",
+      "aceite": [
+        "responder-de-outra-branch: cwd na worktree da task, em branch sem ID e em branch de outra entrega ⇒ a dúvida da GM-50 é gravada no diário da GM-50, e a mensagem diz 'na GM-50' e o texto da pergunta.",
+        "responder-idpadrao-da-origem: fluxo.idPadrao local diferente do de origin/HEAD ⇒ responde.",
+        "responder-specs-do-checkout: 2ª spec da entrega só na worktree ⇒ a pergunta (c) é achada dali.",
+        "responder-diario-alheio-ruim: outra entrega com diário corrompido ⇒ a pergunta da branch é respondida; pergunta achada fora com um diário ilegível ⇒ diario_ilegivel, nada gravado.",
+        "responder-2-achadas-recusa: o mesmo id aberto em 2 entregas fora da branch ⇒ ambigua com os 2 nomes, nada gravado.",
+        "responder-respondida-nao-procura-fora: id já respondido na entrega da branch e aberto em outra ⇒ respondida, nada gravado em nenhuma.",
+        "responder-fora-conta-as-respondidas: cwd sem ID, id já respondido na GM-50, pelo dono ou pela Sombra, e aberto na GM-51 ⇒ respondida, nada gravado na GM-51.",
+        "responder-fora-pula-encerrada: dúvida aberta só em entrega encerrada ⇒ inexistente; a mesma dúvida aberta em 1 encerrada e em 1 em curso ⇒ grava na em curso.",
+        "responder-vaga-nao-busca-fora: com GABARITO_VAGA_TOKEN e posse, a dúvida de outra entrega ⇒ inexistente, e a da branch segue respondida.",
+        "responder-fora-so-duvida: pergunta (b) de outra sessão e pendência de outra entrega ⇒ inexistente; lote e agora não olham outras entregas.",
+        "responder-pergunta-de-outro-diario é o único teste existente que muda: a dúvida da outra entrega passa a ser respondida nela; _onboarding segue nunca sendo lugar de resposta. mesmo-id-em-dois-diarios-block e diario-ilegivel-block-ausente-nao não mudam.",
+        "responder-painel-mesma-leitura (P9): em 4a, 4b, 4c, 4f, 4j e 4k, o id que painel.mjs estado mostra é aceito pelo hook real.",
+        "responder-com-pr-na-next (P9, cruza a T8): 2 specs da entrega e a PR da branch mesclada em next com base main ⇒ o painel mostra a pergunta (c), e o hook real a aceita.",
+        "Mutações, em responder-leitura.test.mjs: T7a config local; T7b specs da raiz; T7c com 2 achadas grava na 1ª; T7d respondida na branch procura fora; T7e diário alheio derruba tudo.",
+        "responder-gh-do-painel: o responder passa à trilha o mesmo `gh` que o painel lê de .harness/painel-medir.json, por ghDe exportada de painel.mjs (só a exportação muda ali); com `gh: falhou` gravado, painel e responder dão as mesmas perguntas.",
+        "Mutações, no mesmo arquivo: T7f busca fora vale para qualquer gatilho; T7g conta só as abertas; T7h não pula a encerrada; T7i busca fora com token de vaga; T7j trilhaDe sem baseEntrega."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/responder-leitura.test.mjs test/responder.test.mjs test/perguntas.test.ts test/release-so-na-next.test.mjs test/painel-cli.test.mjs test/cartao-sessao.test.mjs test/fumaca-gm14.test.mjs test/fumaca-gm33.test.mjs test/loop-fila.test.mjs test/skills-shell.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t7.json"
+    },
+    {
+      "id": "T8",
+      "titulo": "Merge da release não some na next",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/trilha.ts",
+        "plugins/gabarito-mestre/gates/dist/trilha.js",
+        "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+        "plugins/gabarito-mestre/gates/test/release-so-na-next.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t31.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t8.json"
+      ],
+      "reqs": [
+        "REQ-DNO-4"
+      ],
+      "descricao": "#150, efeito inverso do item 3 (cenas 3h e 3i do spike): com a base da entrega em main, a PR da branch mesclada em next cumpre a fase PR de trilhaDe, a entrega deixa de ser identificada e o item 'merge da release para main' some antes do merge. FatosTrilha ganha baseEntrega, opcional, que painel.mjs passa (a de lerBaseDaEntrega, já lida em :1165); o responder passa a mesma na T7. Em prs() (trilha.ts:121), PR mesclada com base conhecida, diferente da base da entrega e diferente de main não conta como mesclada, salvo com entrega.encerrada vigente. Sem baseEntrega, ou fato sem base ⇒ como hoje. painel.mjs soma 1 aviso: a PR entrou em <base>, falta <base da entrega>, e o comando do dono para depois do merge (/gabarito-mestre:encerrar <entrega> <PR do merge>). Limite escrito: entregaPublicada (a guarda e o relógio) não muda, então nada acorda a sessão por isso; é só o que o painel mostra. O texto do item (painel.ts:911) não muda.",
+      "aceite": [
+        "release-so-na-next: base main, tudo integrado e registrado, PR da branch mesclada em next ⇒ o DEPENDE segue com 'merge da release para main', a entrega segue identificada e sai 1 aviso com o comando; pelo medir com gh falso e pelo painel real.",
+        "release-na-base-some: a mesma PR em main ⇒ some, como hoje; base da entrega next e PR em next ⇒ some; base next e PR direto em main ⇒ some, como hoje.",
+        "release-encerrada-pelo-dono: PR em next e depois entrega.encerrada via dono ⇒ entregue, sem item e sem aviso.",
+        "release-fato-antigo: fato de PR sem base ⇒ como hoje; trilhaDe sem baseEntrega ⇒ saída igual em todos os casos de trilha.test.ts.",
+        "release-publicada-igual: entregaPublicada responde o mesmo da base nas 4 cenas.",
+        "release-perguntas: na cena 3i a dúvida e a spec por aprovar continuam no painel com a entrega identificada.",
+        "ancoras-trilha: em gm33-t31.json só mudam `de` e `para` das mutações deslocadas (T31a, T31a2, T31a4, T31c, T31c2, T31e, T31f, T31h, T31i, T31m); cada uma morre no mesmo teste.",
+        "Mutações, em release-so-na-next.test.mjs: T8a PR em next publica; T8b a encerrada do dono não vence; T8c base next com PR em main deixa de publicar; T8d o aviso some; T8e fato sem base deixa de publicar."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/release-so-na-next.test.mjs test/trilha.test.ts test/encerramento.test.ts test/entrega-encerrada-cli.test.mjs test/painel-medir.test.mjs test/painel-cli.test.mjs test/painel.test.ts test/painel-blocos.test.ts test/painel-lng.test.ts test/depende.test.ts test/perguntas.test.ts test/responder.test.mjs test/cartao-sessao.test.mjs test/card-desatualizado.test.mjs test/loop-cli-3.test.mjs test/loop-cli-5.test.mjs test/conversa-pontos.test.mjs test/fumaca-painel-real.test.mjs test/skills-shell.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t8.json"
+    },
+    {
+      "id": "T9",
+      "titulo": "Encerrar: base reescrita e a prova dita",
+      "deps": [
+        "T1"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+        "plugins/gabarito-mestre/skills/encerrar/SKILL.md",
+        "plugins/gabarito-mestre/gates/test/encerrar-acerto.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t18.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t19.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t9.json"
+      ],
+      "reqs": [
+        "REQ-PNL-3"
+      ],
+      "descricao": "(1) Base reescrita: quando a base volta para a main depois do release, o commit do merge sai dela, e o acerto e o lote recusam. A prova nova, pelo conteúdo, só roda com o commit no clone e fora da base: 1 `git diff --raw <oid>^ <oid>` dá o blob de cada arquivo que a PR deixou, e 1 `git log --first-parent --diff-merges=first-parent --raw --since=<mergedAt menos 5 min>` na base dá os blobs que entraram depois. Com -m, um hotfix já na base provaria uma PR perdida (sonda do review). Valem só os arquivos com o MESMO blob nos dois; apagado e vazio não valem. Aqui chega 1 arquivo, não a PR inteira, então a regra por entrega é mais dura: prova o plano.json da entrega, ou 1 arquivo do plano dela que nenhum outro plano de .harness/entregas cita (pasta `x/` cita o que está dentro). Só arquivo comum ⇒ pr_sem_a_entrega, com o nome. Outro plano ilegível ⇒ só o plano.json prova. Nenhum arquivo com o conteúdo ⇒ pr_fora_da_base. As chamadas entram no orçamento da prova; o gh MERGED segue exigido; com o commit na base, nada muda. Commit ausente do clone: recusa com a saída `git fetch origin <sha do merge>` e repetir (medido com a PR 37); o hook não roda o fetch. Limites: os planos lidos são os do checkout da raiz, e em branch antiga sem o plano de outra entrega um arquivo comum parece só dela; PR por rebase só mostra o último commit; commit da base refeito por rebase ganha data nova e passa pelo --since. (2) A resposta diz, por entrega, o arquivo que provou: o plano.json, se estiver na PR; senão o primeiro que não é de outra entrega do lote; senão o primeiro, marcado como arquivo comum. Se a PR traz o plano.json de outra entrega e não o desta, a resposta avisa. Só texto: o evento não ganha campo. MINOR nos mesmos arquivos: PR de 100 ou mais com rename; pasta declarada em `arquivos` casa com o que está dentro; plano.json com `entrega` diferente da pasta ⇒ plano_invalido; o caso da falha no meio do lote devolve a permissão da pasta.",
+      "aceite": [
+        "encerrar-base-reescrita: PR em squash na base; release junta tudo num commit na main e a base volta para ela ⇒ acerto e lote gravam, e a resposta diz que a prova foi pelo conteúdo; também com git fetch origin <sha> feito antes, num clone que não tinha o commit.",
+        "encerrar-base-que-perdeu-a-pr: a base volta para um commit que não traz a PR ⇒ pr_fora_da_base, nada gravado; também se a base tem o mesmo caminho com outro conteúdo, ou o mesmo conteúdo só antes do merge.",
+        "encerrar-hotfix-nao-prova: f.ts já na main, a PR leva o mesmo f.ts mais feature.ts, a base perde a PR e depois recebe um merge comum de branch velha ⇒ recusa.",
+        "encerrar-conteudo-por-entrega: lote de GM-1 (a.ts, comum.ts) e GM-2 (b.ts, comum.ts); só a.ts e comum.ts entraram na base ⇒ pr_sem_a_entrega com GM-2, nada gravado; com o plano.json da GM-2 na base, grava.",
+        "encerrar-arquivo-so-dela: terceiro plano, fora do lote, que cita a.ts ⇒ GM-1 também cai; outro plano ilegível ⇒ só o plano.json prova.",
+        "encerrar-prova-fraca-nao-vale: só arquivo apagado ou vazio em comum ⇒ recusa.",
+        "encerrar-commit-ausente: o commit não está no clone ⇒ pr_nao_conferido, com `git fetch origin <sha inteiro>` na mensagem; entrega com diário vê também o comando de 1 entrega, e a sem diário não.",
+        "encerrar-diz-a-prova: a resposta de acerto e de lote traz 1 arquivo por entrega; arquivo comum e plano.json de outra entrega são ditos.",
+        "encerrar-100-com-rename: PR de 120 arquivos com 1 rename ⇒ aceita; com -M trocado por --no-renames, cai.",
+        "encerrar-pasta-no-plano: `arquivos` com `x/` casa com x/a.ts e não com xy/a.ts; encerrar-plano-de-outra: `entrega` diferente da pasta ⇒ plano_invalido.",
+        "prova-dentro-do-prazo-do-hook e prova-git-travado valem também para diff --raw e log: git travado ⇒ pr_nao_conferido dentro do orçamento.",
+        "acerto-exige-o-merge-na-base, acerto-so-o-dono, lote-tudo-ou-nada, volta-le-o-acerto e caminho-de-hoje-nao-pede-prova não mudam de asserção.",
+        "Depois da suíte do arquivo, nenhuma pasta sem permissão de escrita fica no TMPDIR.",
+        "ancoras-encerrar: em gm35-t18.json e gm35-t19.json só mudam `de` e `para` das deslocadas; cada uma morre no mesmo teste.",
+        "Mutações, em encerrar-acerto.test.mjs com --test-name-pattern 'encerrar-': T9a aceita por caminho sem comparar o conteúdo; T9b sem o --since; T9g -m no lugar do 1º pai; T9h arquivo comum prova; T9i olha só os planos do lote.",
+        "Mutações, no mesmo arquivo e padrão: T9c a lista inteira da PR vale quando 1 arquivo chegou; T9d arquivo vazio vale; T9e a resposta omite o arquivo; T9f -M vira --no-renames."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/encerrar-acerto.test.mjs test/comando-dono.test.mjs test/entrega-encerrada-cli.test.mjs test/encerramento.test.ts test/fumaca-painel-real.test.mjs test/fumaca-gm35.test.mjs test/liberar-teto.test.mjs test/skills-shell.test.mjs ../hooks/test/hooks-json.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t9.json"
+    },
+    {
+      "id": "T11",
+      "titulo": "Aviso do acerto some ao encerrar",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/projeto.ts",
+        "plugins/gabarito-mestre/gates/dist/projeto.js",
+        "plugins/gabarito-mestre/gates/test/painel-real.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t16.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t11.json"
+      ],
+      "reqs": [
+        "REQ-PNL-3"
+      ],
+      "descricao": "#190. projetarProjeto (gates/src/projeto.ts:419) avisa 'o dono acerta com /gabarito-mestre:encerrar' para task cuja sequência o diário recusa e que acaba em task.integrada, sem olhar se a entrega já foi encerrada: o aviso pede o que o dono já fez. Com encerrada(eventos) (:229, já existe: a última entre entrega.encerrada e entrega.reaberta é a encerrada), esse aviso não sai. A contagem não muda: a task segue integrada. O aviso de sequência inválida que não acaba em integrada não muda. gm35-t16.json entra só se a âncora de uma mutação mudar de texto.",
+      "aceite": [
+        "projeto-aviso-do-acerto-some-ao-encerrar: diário com task em no_teto seguida de task.integrada ⇒ 1 aviso com o comando; o mesmo diário com entrega.encerrada ⇒ 0 avisos desses, e a contagem de feitas e do total é a mesma nos dois.",
+        "projeto-aviso-do-acerto-volta-ao-reabrir: entrega.encerrada e depois entrega.reaberta ⇒ o aviso volta; card concluído sem entrega.encerrada ⇒ o aviso continua.",
+        "projeto-invalido-sem-integrada-segue-avisado: sequência inválida que não acaba em task.integrada, com a entrega encerrada ⇒ o aviso de estado inválido continua.",
+        "Mutações: T11a o aviso sai mesmo encerrada; T11b card concluído cala o aviso; T11c o aviso de sequência sem integrada some com a encerrada; T11d a task deixa de contar como integrada quando encerrada."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-real.test.ts test/projeto.test.ts test/fumaca-gm35.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t11.json"
+    },
+    {
+      "id": "T10",
+      "titulo": "Versão 2.8.5 e fumaça",
+      "deps": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9",
+        "T11"
+      ],
+      "arquivos": [
+        "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+        "plugins/gabarito-mestre/gates/package.json",
+        "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+        "CHANGELOG.md",
+        "README.md",
+        "docs/backlog.md",
+        "plugins/gabarito-mestre/gates/test/package.test.mjs",
+        "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+        "plugins/gabarito-mestre/gates/test/fumaca-gm36.test.mjs",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t32.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t11.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t10.json"
+      ],
+      "reqs": [
+        "REQ-MIU-1",
+        "REQ-PNL-1",
+        "REQ-TET-3",
+        "REQ-SOM-2",
+        "REQ-DNO-4",
+        "REQ-PNL-3",
+        "REQ-GAT-5",
+        "REQ-TET-2"
+      ],
+      "descricao": "Versão, texto e fumaça sem LLM. A fumaça roda os scripts reais num repositório descartável, com gh falso. CHANGELOG [2.8.5]: Muda, Para quem já usa, Volta, Limites declarados, Issues que fecham ou Parcial, Adiado. Os testes de texto da 2.8.5 conferem o texto e os nomes de teste, e não leem código que a próxima versão muda (a lição da T1). Backlog: saem as linhas entregues da GM-35 (2.8.5: #87, #135, #165, #105), a T11 r1 da #165, as 2 lacunas e os 3 MINOR do encerrar, a da skill (T7 r1 e r2) e a S6; a #150 vira 1 linha com o que ficou de fora; a linha do Stop e do /loop (GM-34, T5 x T8 x T4) sai se o dono retirou a regra. Entram os MINOR de .claude-tmp/gm35/backlog-pendente.md que ainda faltam. Âncoras de versão: gm33-t32.json, gm34-t4.json e gm35-t11.json.",
+      "aceite": [
+        "Versão 2.8.5 em plugin.json, gates/package.json, texto.test.sh e package.test.mjs; CHANGELOG [2.8.5] datado, acima da [2.8.4], e a [2.8.4] igual em bytes.",
+        "texto-da-2-8-5-diz-onde-aparece: cada teste citado existe com o nome exato; #165, #105 e #87 fecham com o teste que as reproduz; #135 e #150 saem como parciais, com o que ficou de fora.",
+        "changelog-aviso-do-acerto: a [2.8.5] diz que o aviso do encerrar some depois que a entrega é encerrada (#190 fecha com o teste que a reproduz).",
+        "changelog-regra-do-loop: a [2.8.5] diz que a regra única do /loop antes da 1ª task foi retirada, com a medida (no máximo 35 de 83 entregas, 1 pedido a menos em cada), ou, se o dono decidiu manter, que segue adiada.",
+        "changelog-limites-do-encerrar: a [2.8.5] diz que commit do merge ausente do clone pede git fetch origin <sha>; com a base reescrita, 1 arquivo só da entrega já prova, os planos comparados são os do checkout da raiz, e a PR por rebase pode ser recusada.",
+        "Limites declarados: base main com PR em next mostra o merge pendente até o dono encerrar; node que não inicia não abre o painel; a marca do reload vale 30 dias; versões do Claude Code medidas na #165 (2.1.358); atualização em 2º plano não medida.",
+        "Para quem já usa: a sessão aberta na 2.8.4 ainda tem o defeito do reload até trocar de versão uma vez.",
+        "fumaca-gm36-aprovar-e-responder: aprovar sem argumento e responder de outra branch, pelos hooks reais, no mesmo repositório.",
+        "fumaca-gm36-release-ate-o-encerrar: base main e PR em next ⇒ merge pendente no painel, até o dono encerrar com a PR do release; base next reescrita ⇒ lote do dono pelo conteúdo, e as entregas saem como entregues.",
+        "fumaca-gm36-teto-com-total: com sombra.libera_teto ligada em origin/HEAD, 2 ciclos reprovados com progresso medido entre eles, e task acima de 3 vezes a mediana e abaixo do limite pelo tamanho ⇒ o proxima oferece à Sombra e traz o total.",
+        "volta-2-8-4: o loop.mjs da tag da 2.8.4 lê os diários das fumaças sem diario_invalido; sem a tag, skip declarado.",
+        "Mutações: T10a o CHANGELOG dá a #150 como fechada; T10b a versão volta a 2.8.4 em package.json; T10c a seção [2.8.4] muda 1 byte."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/fumaca-gm36.test.mjs test/fumaca-gm35.test.mjs test/fumaca-gm34.test.mjs test/package.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t10.json"
+    }
+  ]
+}

@@ -1,0 +1,202 @@
+[
+  {
+    "nome": "T4a_conta_o_avulso",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "e.dados?.veredito === 'REPROVADO' && estado !== 'no_teto') total += 1;",
+    "para": "e.dados?.veredito === 'REPROVADO') total += 1;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-ignora-avulso test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4b_a_liberacao_zera",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "estado === 'cortada')) anteriores = total;",
+    "para": "estado === 'cortada')) { anteriores = total; total = 0; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-conta-a-vida test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4c_mostra_no_1o_teto",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "return anteriores > 0 ? total : null;",
+    "para": "return total > 0 ? total : null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-so-com-ciclo-anterior test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4d_o_lote_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/depende.js",
+    "de": "const total = typeof reprovacoes === 'number' ? `, ${fraseDoTotal(reprovacoes)}` : '';",
+    "para": "const total = '';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-lote-e-no-painel test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4e_o_total_entra_na_pergunta_e_muda_o_hash",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "ciclo:${tetosDaTask(eventos, task).n}`",
+    "para": "ciclo:${tetosDaTask(eventos, task).n} total:${reprovacoesDaTask(eventos, task)}`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-brief-da-sombra test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4f_o_liberar_nao_diz_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+    "de": "const total = typeof r.reprovacoes === 'number' ? `; ${r.reprovacoes} reprovações no total` : '';",
+    "para": "const total = '';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-liberar test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4g_oferta_sem_flag_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "{ oferecer: false, motivo: 'libera_teto_desligado', ...total }",
+    "para": "{ oferecer: false, motivo: 'libera_teto_desligado' }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-proxima test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4h_oferta_com_freio_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "...(saida !== null ? { saida } : {}), ...total };",
+    "para": "...(saida !== null ? { saida } : {}) };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-proxima test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4i_oferta_oferecer_true_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "exigeAbordagem: !pr.dispensado && pr.progresso !== true, ...total }",
+    "para": "exigeAbordagem: !pr.dispensado && pr.progresso !== true }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-proxima test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4j_item_de_despachar_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "...totalDaTask(eventos, item.task),",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-proxima test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4k_liberar_da_sombra_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "{ abordagem_nova: abordagem } : {}), ...totalDaTask(eventos, task) };",
+    "para": "{ abordagem_nova: abordagem } : {}) };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-liberar test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4l_liberar_do_dono_nao_devolve_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "...(reprovacoes !== null ? { reprovacoes } : {}), ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-liberar test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4m_orfa_devolve_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const reprovacoes = noTeto ? reprovacoesDaTask(lerDiarioEstrito(c.dirEntrega), task) : null;",
+    "para": "const reprovacoes = reprovacoesDaTask(lerDiarioEstrito(c.dirEntrega), task);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-liberar test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4n_atencao_legado_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "atencao.push(...linhasDoTotal(plano, ord, estados));",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-atencao-legado test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4o_atencao_nova_perde_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "atencao.push(...linhasDoTotal(p, ord, c.estados));",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-atencao-do-painel test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4p_total_antes_do_loop_segue_em",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "if (atencao.length > 0 && soltas.length > 0) atencao.push(`loop segue em ${soltas.join(' ')}`);",
+    "para": "atencao.push(...linhasDoTotal(plano, ord, estados)); if (atencao.length > 0 && soltas.length > 0) atencao.push(`loop segue em ${soltas.join(' ')}`);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-atencao-legado test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4q_atencao_com_a_task_integrada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "estado === 'integrada' || estado === 'adiada' || estado === 'cortada') return [];",
+    "para": "estado === 'adiada' || estado === 'cortada') return [];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-atencao test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4r_atencao_com_a_task_adiada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "|| estado === 'adiada' || estado === 'cortada') return [];",
+    "para": "|| estado === 'cortada') return [];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-atencao test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4s_atencao_com_a_task_cortada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/painel.js",
+    "de": "estado === 'adiada' || estado === 'cortada') return [];",
+    "para": "estado === 'adiada') return [];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-atencao test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4t_singular_vira_plural",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "n === 1 ? 'reprovação' : 'reprovações'",
+    "para": "false ? 'reprovação' : 'reprovações'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-atencao-legado test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4u_brief_sem_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+    "de": "...linhas, ...total, ''",
+    "para": "...linhas, ''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-no-brief-da-sombra test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4v_task_que_nao_projeta_vira_total",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "if (typeof c === 'string') return null;\n      const proximo = TRANSICOES[estado][c.chave];\n      if (proximo === undefined) return null;\n      if (e.tipo === 'review.veredito'",
+    "para": "if (typeof c === 'string') continue;\n      const proximo = TRANSICOES[estado][c.chave];\n      if (proximo === undefined) return null;\n      if (e.tipo === 'review.veredito'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-diario-que-nao-ordena test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4w_transicao_fora_da_tabela_vira_total",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "      if (proximo === undefined) return null;\n      if (e.tipo === 'review.veredito'",
+    "para": "      if (proximo === undefined) continue;\n      if (e.tipo === 'review.veredito'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-diario-que-nao-ordena test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4x_conta_a_task_de_outra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "if (!TIPOS_DE_TASK.includes(e.tipo) || e.dados?.task !== task) continue;\n      const c = chaveDe(e, rodada, estado);\n      if (typeof c === 'string') return null;",
+    "para": "if (!TIPOS_DE_TASK.includes(e.tipo)) continue;\n      const c = chaveDe(e, rodada, estado);\n      if (typeof c === 'string') return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-conta-a-vida test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4y_o_total_freia_a_sombra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "  if (sombraRecusou(plano, evs, task)) {",
+    "para": "  if (reprovacoesDaTask(evs, task) !== null && reprovacoesDaTask(evs, task) >= 6) {\n    return { freio: { motivo: 'orcamento_estourado', resumo: 'x' }, semMediana };\n  }\n  if (sombraRecusou(plano, evs, task)) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=total-nao-freia test/total-reprovacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

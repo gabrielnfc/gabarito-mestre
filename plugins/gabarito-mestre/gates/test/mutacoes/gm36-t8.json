@@ -1,0 +1,202 @@
+[
+  {
+    "nome": "T8a_pr_em_next_publica",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "if (v.estado === 'mergeado' && baseEntrega !== undefined && typeof v.base === 'string' && v.base !== '' && v.base !== baseEntrega && v.base !== 'main') {",
+    "para": "if (false && v.estado === 'mergeado' && baseEntrega !== undefined && typeof v.base === 'string' && v.base !== '' && v.base !== baseEntrega && v.base !== 'main') {",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8b_encerrada_do_dono_nao_vence",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "undefined, encerrada, !encerrada && typeof f.baseEntrega === 'string'",
+    "para": "undefined, encerrada, typeof f.baseEntrega === 'string'",
+    "teste": "node --test --test-name-pattern release-encerrada-pelo-dono test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8c_base_next_pr_em_main_deixa_de_publicar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "&& v.base !== baseEntrega && v.base !== 'main') {",
+    "para": "&& v.base !== baseEntrega) {",
+    "teste": "node --test --test-name-pattern release-na-base-some test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8d_o_aviso_some",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "if (fora !== null) avisos.push(",
+    "para": "if (false && fora !== null) avisos.push(",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e_fato_sem_base_deixa_de_publicar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "typeof v.base === 'string' && v.base !== '' && v.base !== baseEntrega",
+    "para": "v.base !== baseEntrega",
+    "teste": "node --test --test-name-pattern release-fato-antigo test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f_base_vazia_conta_como_base_conhecida",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "typeof v.base === 'string' && v.base !== '' &&",
+    "para": "typeof v.base === 'string' &&",
+    "teste": "node --test --test-name-pattern release-fato-antigo test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8g_pr_na_base_da_entrega_deixa_de_publicar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "&& v.base !== baseEntrega && v.base !== 'main') {",
+    "para": "&& v.base !== 'main') {",
+    "teste": "node --test --test-name-pattern release-na-base-some test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8h_sem_baseEntrega_filtra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "baseEntrega !== undefined && typeof v.base === 'string'",
+    "para": "typeof v.base === 'string'",
+    "teste": "node --test --test-name-pattern release-fato-antigo test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8i_baseEntrega_vazia_filtra",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "typeof f.baseEntrega === 'string' && f.baseEntrega !== '' ?",
+    "para": "typeof f.baseEntrega === 'string' ?",
+    "teste": "node --test --test-name-pattern release-fato-antigo test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8j_filtra_tambem_pr_aberta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "if (v.estado === 'mergeado' && baseEntrega !== undefined &&",
+    "para": "if (baseEntrega !== undefined &&",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8k_aviso_com_outra_pr_aberta_cala",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "p.ultimo.estado === 'mergeado' && p.aberto === null)) return null;",
+    "para": "p.ultimo.estado === 'mergeado')) return null;",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8l_aviso_com_encerrada_vigente",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "|| baseEntrega === '' || encerramentoDe(ord.eventos, entrega).encerrada) return null;",
+    "para": "|| baseEntrega === '') return null;",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8m_aviso_da_menor_pr",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "numero > foraDaBase.numero) foraDaBase",
+    "para": "numero < foraDaBase.numero) foraDaBase",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8n_ultima_medicao_nao_limpa_o_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "fora.delete(v.numero",
+    "para": "Math.abs(v.numero",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o_aviso_com_plano_aberto_soma",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "!(plano !== null && planoAberto(plano.tasks.map((t) => t.id), eventos))) {",
+    "para": "!(false && planoAberto(plano.tasks.map((t) => t.id), eventos))) {",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8p_aviso_sem_baseEntrega_nos_fatos",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "...(baseEntrega === undefined ? {} : { baseEntrega }),",
+    "para": "...{},",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q_aviso_com_base_vazia",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "typeof baseEntrega !== 'string' || baseEntrega === '' ||",
+    "para": "typeof baseEntrega !== 'string' ||",
+    "teste": "node --test --test-name-pattern release-so-na-next test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8w_descarte_por_head_depois_do_filtro_da_base",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "    if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {\n      por.delete(v.numero          ); // o PR \"saiu\" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)\n      continue;\n    }\n    // GM-36 T8 r2: depois do descarte por head (o PR de outra entrega nunca vira aviso desta)\n    if (v.estado === 'mergeado' && baseEntrega !== undefined && typeof v.base === 'string' && v.base !== '' && v.base !== baseEntrega && v.base !== 'main') {\n      por.delete(v.numero          ); // GM-36 T8: entrou em outra base (a `next` de uma entrega com base `main`): falta o merge da release\n      fora.set(v.numero          , v.base);\n      continue;\n    }",
+    "para": "    if (v.estado === 'mergeado' && baseEntrega !== undefined && typeof v.base === 'string' && v.base !== '' && v.base !== baseEntrega && v.base !== 'main') {\n      por.delete(v.numero          ); // GM-36 T8: entrou em outra base (a `next` de uma entrega com base `main`): falta o merge da release\n      fora.set(v.numero          , v.base);\n      continue;\n    }\n    if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {\n      por.delete(v.numero          ); // o PR \"saiu\" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)\n      continue;\n    }",
+    "teste": "node --test --test-name-pattern release-pr-de-outra-entrega test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8x_total_sem_a_pr_fora_da_base",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
+    "de": "total: por.size + fora.size,",
+    "para": "total: por.size,",
+    "teste": "node --test --test-name-pattern release-ligada-por-resposta test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8r_base_fixa_main_nos_fatos_da_trilha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "...(baseEntrega === undefined ? {} : { baseEntrega }),",
+    "para": "baseEntrega: 'main',",
+    "teste": "node --test --test-name-pattern release-na-base-sem-encerrar test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8s_base_fixa_main_no_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "prForaDaBaseDaEntrega(eventos, id, idPadrao, baseEntrega) : null;",
+    "para": "prForaDaBaseDaEntrega(eventos, id, idPadrao, 'main') : null;",
+    "teste": "node --test --test-name-pattern release-na-base-sem-encerrar test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8t_baseDaTrilha_devolve_a_suposta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": ".includes(base) ? base : undefined;",
+    "para": ".includes(base) ? base : base;",
+    "teste": "node --test --test-name-pattern release-base-declarada test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8u_baseDaTrilha_sem_a_base_do_head",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "[lida.origin.cfg?.entrega?.base, lerConfigHead(raiz)?.entrega?.base].includes(base)",
+    "para": "[lida.origin.cfg?.entrega?.base].includes(base)",
+    "teste": "node --test --test-name-pattern release-base-declarada test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8v_baseDaTrilha_sem_a_base_da_origem",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "[lida.origin.cfg?.entrega?.base, lerConfigHead(raiz)?.entrega?.base].includes(base)",
+    "para": "[lerConfigHead(raiz)?.entrega?.base].includes(base)",
+    "teste": "node --test --test-name-pattern release-base-declarada test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8y_aviso_da_base_com_o_do_titulo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "de": "const fora = n === null ? prForaDaBaseDaEntrega(eventos, id, idPadrao, baseEntrega) : null;",
+    "para": "const fora = prForaDaBaseDaEntrega(eventos, id, idPadrao, baseEntrega);",
+    "teste": "node --test --test-name-pattern release-aviso-do-titulo test/release-so-na-next.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

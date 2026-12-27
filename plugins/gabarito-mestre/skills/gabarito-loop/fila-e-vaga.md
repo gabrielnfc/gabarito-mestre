@@ -27,6 +27,7 @@ Com `sombra.julga_emendas` ligada em `origin/HEAD` e nenhuma proposta aberta da 
 - Motivos de `acao.liberacao` com `oferecer: false`: `libera_teto_desligado`, `abordagens_esgotadas`, `sombra_recusou`, `sombra_falhou` (2 falhas da Sombra na pergunta), `fora_da_regra` (a Sombra não achou a regra na spec) e `orcamento_estourado`. Nesses a task está no `lote` do dono.
 - `liberar` recusa, sem gravar nada, com os mesmos seis motivos e mais `sem_progresso_sem_abordagem`, `fora_do_teto`, `hash_invalido` e `sombra_nao_liberou`.
 - Sem progresso medido (`exigeAbordagem: true`), só com uma abordagem nova (replanejar, dividir a task ou emenda proposta) que a Sombra escreve em `texto`: acrescente `--abordagem-nova "<1 linha, até 500 caracteres>"`.
+- Com reprovação em ciclo anterior (a task voltou do teto ou de fora), `acao.liberacao.reprovacoes` e o item de despachar da task liberada trazem o total de reprovações da vida dela; no 1º teto o campo não existe. É só informação: não muda quem libera nem quando.
 - O painel mostra "N decisões da Sombra desde a sua última resposta"; `painel.mjs texto --sombra` as lista com o comando de reverter.
 
 ## `assumir` e `continuar`: a saída de cada recusa

@@ -899,3 +899,152 @@ test('aprovar-sem-arg-fora-de-entrega-sem-candidata: branch sem entrega e nenhum
   const r = hook(stdinTui(amb.dir));
   bloqueou(r, /entrega_nao_inferida: não achei a entrega na branch "main"; passe --entrega <ID>$/);
 });
+
+// ── GM-36 T6 (REQ-DNO-4, #150): `/aprovar` sem argumento lista só as entregas em curso e diz quantas terminadas ficaram de fora ───────────────
+// Cada caso monta as entregas na raiz de um repo descartável (branch `main`, sem entrega inferida) e roda o hook real; o diário sai de `diario.append`.
+
+const planoDe = (id, tasks = ['T1', 'T2']) => ({ entrega: id, spec: SPEC, tasks: tasks.map((t, i) => ({ id: t, deps: i === 0 ? [] : [tasks[i - 1]], arquivos: [`${t.toLowerCase()}.ts`] })) });
+const integrada = (t) => [
+  ['task.iniciada', { task: t, papel: 'implementador' }],
+  ['task.concluida', { task: t, sha: 'a'.repeat(40) }],
+  ['review.veredito', { task: t, veredito: 'APROVADO', rodada: 1, blocker: 0, major: 0 }],
+  ['task.integrada', { task: t, sha: 'b'.repeat(40) }],
+];
+const fora = (t, como) => [['task.fora', { task: t, como, motivo: 'fica para outra entrega', origem: 'dono' }]];
+const reaberta = (id) => [['entrega.reaberta', { entrega: id, em: new Date(agora()).toISOString() }]];
+
+/** Entrega extra na raiz do repo: `plano` objeto, texto cru ou `null` (sem plano.json); `registro` cria o registro.md; `eventos` vão ao diário pelo núcleo. */
+function entregaExtra(amb, id, { plano = planoDe(id), registro = false, eventos = [], sessao = 'loop' } = {}) {
+  const dir = join(amb.dir, '.harness', 'entregas', id);
+  mkdirSync(dir, { recursive: true });
+  if (plano !== null) writeFileSync(join(dir, 'plano.json'), typeof plano === 'string' ? plano : JSON.stringify(plano));
+  if (registro) writeFileSync(join(dir, 'registro.md'), 'entrega encerrada\n');
+  for (const [tipo, dados] of eventos) {
+    const r = diario.append(dir, sessao, { ts: new Date(agora()).toISOString(), autor: 't@t', sessao, agente: 'orquestrador', tipo, dados });
+    assert.ok(r.ok && r.gravado === 'evento', `${tipo}: ${JSON.stringify(r)}`);
+  }
+  return dir;
+}
+/** Repo na `main` com a GM-10 já aprovada (fora da lista): só as entregas extras decidem a mensagem. */
+function reproSemEntrega() {
+  const amb = repo({ branch: 'main' });
+  amb.semear([['spec.aprovada', { spec: SPEC, sha256: sha(Buffer.from('spec v1\n')) }]]);
+  return amb;
+}
+/** O texto da recusa sem argumento e a prova de que nada foi gravado na GM-10. */
+function recusaSemArg(amb) {
+  const antes = amb.bytes();
+  const r = hook(stdinTui(amb.dir));
+  bloqueou(r, /entrega_nao_inferida/);
+  assert.deepEqual(amb.bytes(), antes, 'recusa não grava na GM-10');
+  return String(r.j.reason);
+}
+const comando = (id) => `${id} (/gabarito-mestre:aprovar ${id})`;
+
+test('aprovar-lista-so-as-em-curso: a cena 5 do spike (1 em curso, 1 com tudo integrado sem encerramento, 1 encerrada, 1 com PR medida, 1 sem começar) ⇒ lista a em curso e a sem começar, e "e mais 1 já terminada"; as já excluídas hoje não entram na conta', () => {
+  const amb = reproSemEntrega();
+  entregaExtra(amb, 'GM-41', { eventos: integrada('T1') });
+  entregaExtra(amb, 'GM-42', { eventos: [...integrada('T1'), ...integrada('T2')] });
+  entregaExtra(amb, 'GM-43', { eventos: [...integrada('T1'), ...integrada('T2'), ['entrega.encerrada', { entrega: 'GM-43', pr: 3, via: 'dono', mergeado_em: new Date(agora()).toISOString() }]] });
+  entregaExtra(amb, 'GM-44', { eventos: [...integrada('T1'), ...integrada('T2'), ['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 4, estado: 'mergeado', branch: 'feat/GM-44-x', base: 'main', via: 'head' } }]], sessao: 's1' });
+  entregaExtra(amb, 'GM-50');
+  const reason = recusaSemArg(amb);
+  assert.match(reason, re(`entregas sem spec aprovada: ${comando('GM-41')}, ${comando('GM-50')}, e mais 1 já terminada`));
+  assert.match(reason, /e mais 1 já terminada$/);
+  for (const id of ['GM-42', 'GM-43', 'GM-44', 'GM-10']) assert.doesNotMatch(reason, re(`aprovar ${id})`), `${id} fora da lista`);
+});
+
+test('aprovar-so-registro: pastas só com registro.md ⇒ fora da lista e na conta; só terminadas ⇒ "nenhuma em curso; 2 já terminadas"; com uma em curso, "e mais 2 já terminadas"', () => {
+  const amb = reproSemEntrega();
+  for (const id of ['GM-31', 'GM-32']) entregaExtra(amb, id, { plano: null, registro: true });
+  const so = recusaSemArg(amb);
+  assert.match(so, /entrega_nao_inferida: não achei a entrega na branch "main"; passe --entrega <ID>; nenhuma em curso; 2 já terminadas$/);
+  assert.doesNotMatch(so, /aprovar GM-3[12]\)/);
+  entregaExtra(amb, 'GM-33');
+  const com = recusaSemArg(amb);
+  assert.match(com, re(`entregas sem spec aprovada: ${comando('GM-33')}, e mais 2 já terminadas`));
+  assert.match(com, /e mais 2 já terminadas$/);
+  assert.doesNotMatch(com, /nenhuma em curso/);
+});
+
+test('aprovar-so-registro-uma: uma só terminada ⇒ "nenhuma em curso; 1 já terminada" (singular)', () => {
+  const amb = reproSemEntrega();
+  entregaExtra(amb, 'GM-31', { plano: null, registro: true });
+  assert.match(recusaSemArg(amb), /nenhuma em curso; 1 já terminada$/);
+});
+
+test('aprovar-registro-sem-diario: plano válido, registro.md e diário ausente ou sem evento de task ⇒ fora da lista e na conta; a mesma pasta com task.iniciada ou com entrega.reaberta no diário ⇒ na lista', () => {
+  const amb = reproSemEntrega();
+  entregaExtra(amb, 'GM-31', { registro: true }); // diário ausente
+  entregaExtra(amb, 'GM-32', { registro: true, eventos: [['spec.aprovada', { spec: SPEC, sha256: sha(Buffer.from('outra spec\n')) }]] }); // diário sem evento de task (aprovação velha)
+  entregaExtra(amb, 'GM-33', { registro: true, eventos: [['task.iniciada', { task: 'T1', papel: 'implementador' }]] });
+  entregaExtra(amb, 'GM-34', { registro: true, eventos: reaberta('GM-34') });
+  const reason = recusaSemArg(amb);
+  assert.match(reason, re(`entregas sem spec aprovada: ${comando('GM-33')}, ${comando('GM-34')}, e mais 2 já terminadas`));
+  assert.doesNotMatch(reason, /aprovar GM-3[12]\)/);
+});
+
+test('aprovar-registro-vale-com-qualquer-plano: registro.md e diário sem evento de task ⇒ terminada com plano ilegível, inválido ou sem task; sem o registro.md o mesmo plano segue na lista', () => {
+  const amb = reproSemEntrega();
+  entregaExtra(amb, 'GM-31', { plano: '{não é json', registro: true });
+  entregaExtra(amb, 'GM-32', { plano: { entrega: 'GM-99', spec: SPEC, tasks: [] }, registro: true });
+  entregaExtra(amb, 'GM-33', { plano: { entrega: 'GM-33', spec: SPEC, tasks: [] }, registro: true });
+  entregaExtra(amb, 'GM-34', { plano: { entrega: 'GM-34', spec: SPEC, tasks: [] } });
+  mkdirSync(join(entregaExtra(amb, 'GM-35', { plano: null }), 'registro.md')); // registro.md que é pasta não é registro
+  const reason = recusaSemArg(amb);
+  assert.match(reason, re(`entregas sem spec aprovada: ${comando('GM-34')}, ${comando('GM-35')}, e mais 3 já terminadas`));
+});
+
+test('aprovar-na-duvida-lista: sem registro.md, plano ilegível, sem tasks, sem plano ou com 1 task pendente ⇒ segue na lista', () => {
+  const amb = reproSemEntrega();
+  entregaExtra(amb, 'GM-31', { plano: '{não é json' });
+  entregaExtra(amb, 'GM-32', { plano: { entrega: 'GM-32', spec: SPEC, tasks: [] } });
+  entregaExtra(amb, 'GM-33', { plano: null });
+  entregaExtra(amb, 'GM-34', { eventos: integrada('T1') }); // T2 pendente
+  entregaExtra(amb, 'GM-35', { plano: { entrega: 'GM-99', spec: SPEC, tasks: [] } }); // entrega do plano difere da pasta
+  const reason = recusaSemArg(amb);
+  assert.match(reason, re(`entregas sem spec aprovada: ${comando('GM-31')}, ${comando('GM-32')}, ${comando('GM-33')}, ${comando('GM-34')}, ${comando('GM-35')}`));
+  assert.doesNotMatch(reason, /já terminada/);
+});
+
+test('aprovar-terminada-pelo-plano: toda task integrada, adiada ou cortada ⇒ terminada, uma por estado; 1 em voo ou diário fora da tabela ⇒ na lista', () => {
+  const amb = reproSemEntrega();
+  entregaExtra(amb, 'GM-31', { eventos: [...integrada('T1'), ...fora('T2', 'adiada')] });
+  entregaExtra(amb, 'GM-32', { eventos: [...fora('T1', 'cortada'), ...fora('T2', 'cortada')] });
+  entregaExtra(amb, 'GM-33', { eventos: [...integrada('T1'), ['task.iniciada', { task: 'T2', papel: 'implementador' }]] }); // T2 em voo
+  entregaExtra(amb, 'GM-34', { eventos: [...integrada('T1'), ['task.integrada', { task: 'T2', sha: 'b'.repeat(40) }]] }); // T2 integrada sem passar pela tabela
+  const reason = recusaSemArg(amb);
+  assert.match(reason, re(`entregas sem spec aprovada: ${comando('GM-33')}, ${comando('GM-34')}, e mais 2 já terminadas`));
+});
+
+test('aprovar-diario-fora-de-ordem-lista: plano com toda task integrada, mas diário com seq repetido na sessão ⇒ não prova término e segue na lista (com ou sem registro.md)', () => {
+  const amb = reproSemEntrega();
+  for (const [id, registro] of [['GM-31', false], ['GM-32', true]]) {
+    const dir = entregaExtra(amb, id, { registro });
+    let anterior = null;
+    const linhas = [...integrada('T1'), ...integrada('T2')].map(([tipo, dados]) => {
+      const linha = JSON.stringify({ seq: 1, ts: new Date(agora()).toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados, hash_anterior: anterior === null ? null : sha(anterior) });
+      anterior = linha;
+      return linha;
+    });
+    writeFileSync(join(dir, 'events.loop.jsonl'), `${linhas.join('\n')}\n`);
+  }
+  const reason = recusaSemArg(amb);
+  assert.match(reason, re(`entregas sem spec aprovada: ${comando('GM-31')}, ${comando('GM-32')}`));
+  assert.doesNotMatch(reason, /já terminada/);
+});
+
+test('aprovar-terminada-com-id:/aprovar <ID> de uma terminada grava como hoje (1 spec.aprovada, nenhum outro evento)', () => {
+  const amb = reproSemEntrega();
+  const dir = entregaExtra(amb, 'GM-42', { eventos: [...integrada('T1'), ...integrada('T2')] });
+  assert.match(recusaSemArg(amb), /nenhuma em curso; 1 já terminada$/);
+  const antes = diario.ler(dir).map((e) => e.tipo);
+  const r = hook(stdinTui(amb.dir, { command_args: 'GM-42' }));
+  assert.equal(r.rc, 0, r.err);
+  assert.notEqual(r.j?.decision, 'block', r.out);
+  const depois = diario.ler(dir);
+  assert.equal(depois.length, antes.length + 1);
+  const aprovacoes = depois.filter((e) => e.tipo === 'spec.aprovada');
+  assert.equal(aprovacoes.length, 1);
+  assert.deepEqual(aprovacoes[0].dados, { spec: SPEC, sha256: sha(Buffer.from('spec v1\n')) });
+});

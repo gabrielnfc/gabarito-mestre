@@ -174,7 +174,7 @@ export type Evento = {
 // E2 (GM-10): plano como dado e contratos do loop. `dados` do diário nunca carrega comando cru.
 // `task.reaberta`: `dados = {task, origem: 'dono' | 'retomada'}` ou `{task, origem: 'sombra', hash, abordagem_nova?}`. `dono`, por comando humano, libera o teto;
 // `sombra` (GM-14 T36, FIEL-15; GM-15 T36: sem limite numérico) libera com `sombra.libera_teto: true` em origin e a decisão `hash` com `libera: true`; sem progresso medido só com `abordagem_nova`;
-// os freios (2 abordagens novas sem convergir, orçamento 3× a mediana) passam a task ao dono (`freioDaLiberacao`).
+// os freios (2 abordagens novas sem convergir, orçamento 4,5× o esperado pelo tamanho, REQ-SOM-2) passam a task ao dono (`freioDaLiberacao`).
 export type Causa = 'regra_negocio' | 'tecnica';
 export type OrigemJulgamento = 'dono' | 'sombra';
 export type PoliticaEntrega = 'continua' | 'janela' | 'sob_demanda';

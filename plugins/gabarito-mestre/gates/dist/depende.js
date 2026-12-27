@@ -14,7 +14,7 @@ import { ehRespostaDeAdiamento, formaInvalida, ID_PERGUNTA_RE, TIPOS_EVENTO } fr
 import { donaIlegivelDa, filaDe } from './fila.js';
                                               
 import { AGORA_NAO_TETO } from './pouso.js';
-import { estadoDe, freioDaLiberacao, ordenar, sombraDecideOTeto, TIPOS_DE_TASK } from './loop.js';
+import { estadoDe, fraseDoTotal, freioDaLiberacao, ordenar, reprovacoesDaTask, sombraDecideOTeto, TIPOS_DE_TASK } from './loop.js';
 import { cmp } from './diario-puro.js';
 /**
  * GM-15 T19 (REQ-POU-4, r1 MAJOR-1): a régua ÚNICA do sinal do loop, a mesma do Stop (`sinalArmado`): só `armado` (da sessão, fresco) é loop ligado; tudo mais
@@ -48,11 +48,12 @@ function nomeDeFonte(v         )         {
 }
 
 /** (5) e o lote: a task no limite de revisões, com o botão do dono só para id seguro. */
-const itemTeto = (id        , freio         )              => {
+const itemTeto = (id        , freio         , reprovacoes                )              => {
   const porque = freio === undefined ? '' : ` (${freio})`; // GM-15 T36: o freio da Sombra, 1 linha (`freioDaLiberacao`)
+  const total = typeof reprovacoes === 'number' ? `, ${fraseDoTotal(reprovacoes)}` : ''; // GM-36 T4 (REQ-TET-3): o total vem antes do freio; só informação
   return TASK_SEGURA.test(id)
-    ? item(`decidir a ${id}: chegou ao limite de revisões${porque}`, [{ rotulo: 'liberar mais uma rodada', comando: `/gabarito-mestre:liberar ${id}` }])
-    : item(`decidir uma task: chegou ao limite de revisões${porque}`);
+    ? item(`decidir a ${id}: chegou ao limite de revisões${total}${porque}`, [{ rotulo: 'liberar mais uma rodada', comando: `/gabarito-mestre:liberar ${id}` }])
+    : item(`decidir uma task: chegou ao limite de revisões${total}${porque}`);
 };
 /** (7) e o lote: a emenda aberta com os botões da E4. */
 const itemEmenda = (seq        )              => item(`decidir a emenda ${seq}`, [
@@ -303,7 +304,7 @@ export function dependeDe(
   // (5) task no limite de revisões; a base (PAROU de teto, REQ-PNL-3) já traz o mesmo botão `liberar <task>`: não repete.
   const jaNaBase = (id        )          => (Array.isArray(base) ? base : []).some((b) => Array.isArray(b?.acoes) && b.acoes.some((a) => a?.comando === `/gabarito-mestre:liberar ${id}`)
     || b?.motivo === `teto de rodadas de review em ${id}` || (!TASK_SEGURA.test(id) && typeof b?.motivo === 'string' && b.motivo.startsWith('teto de rodadas de review')));
-  const limite = tasksNoTeto(evs).filter((id) => !jaNaBase(id)).map((id) => itemTeto(id));
+  const limite = tasksNoTeto(evs).filter((id) => !jaNaBase(id)).map((id) => itemTeto(id, undefined, reprovacoesDaTask(evs, id)));
 
   // (1) aprovação: "mudou depois" ou aprovação `●`; os dois juntos são 1 item (a versão nova). Botão só na branch da entrega (DP-3 aj. 3).
   const aprovar                = [];
@@ -371,7 +372,7 @@ const CONHECIDOS                      = new Set(TIPOS_EVENTO);
 /**
  * GM-15 T13 (REQ-AUT-1): o lote do dono, o que é previsível e só o dono destrava, 1 item cada, nesta ordem:
  * (a) task `no_teto` (ordem do plano) que a Sombra não pode liberar: `sombra.libera_teto` desligado em origin ou um freio (`freioDaLiberacao`: abordagens esgotadas ou
- * orçamento 3×; GM-15 T36, sem limite numérico de liberações); (b) emenda aberta com `sombra.julga_emendas` desligado; (c) o plugin atrás do diário
+ * acima do limite de orçamento (`freioDaLiberacao`); GM-15 T36, sem limite numérico de liberações); (b) emenda aberta com `sombra.julga_emendas` desligado; (c) o plugin atrás do diário
  * (evento de tipo que este plugin não conhece, aprendizado 585); (d) por último, `next ⇒ main` no fim da entrega: base diferente de `main`, sem
  * `entrega.autonomia` e sem o PR em main com o sha da encerrada (D-G47, `lembreteDaVirada`). `loop.mjs proxima` o devolve em `lote` e `dependeDe` o mostra igual. Puro, nunca lança; diário que
  * não ordena ⇒ lote vazio (o PAROU e o "?" do DEPENDE já cobrem).
@@ -390,9 +391,10 @@ export function loteDoDono(plano              , eventos          , cfg          
   // GM-15 T36 (emenda 22 l.4, emenda 24 m.2): no_teto só vira item do dono com a flag desligada ou num freio da Sombra (`freioDaLiberacao`, a regra única do `liberar`); antes disso a Sombra decide.
   const teto = tasks.filter(noTeto).flatMap((id) => {
     if (sombraDecideOTeto(plano         , evs, id, c.liberaTeto)) return []; // a regra única de quem decide (`proxima` e painel usam a mesma)
-    if (c.liberaTeto !== true) return [itemTeto(id)];
+    const reprovacoes = reprovacoesDaTask(evs, id); // GM-36 T4 (REQ-TET-3): só informação, nunca decide quem libera
+    if (c.liberaTeto !== true) return [itemTeto(id, undefined, reprovacoes)];
     const { freio } = freioDaLiberacao(plano         , evs, id);
-    return [itemTeto(id, freio?.resumo)];
+    return [itemTeto(id, freio?.resumo, reprovacoes)];
   });
   // GM-31 T3 (REQ-FIL-1): com `julga_emendas` ligada a emenda é da Sombra, mas passa ao dono com `fora_da_regra` ou depois de 2 falhas dela (a regra é a da fila)
   const emendas = c.julgaEmendas === true
