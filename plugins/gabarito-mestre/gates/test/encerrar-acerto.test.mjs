@@ -221,9 +221,16 @@ function perderAPrNumCloneSemOCommit(dir, { pr, release = pr, prEm = iso(-60 * M
   return { oid, caminhos: Object.keys(pr).filter((c) => pr[c] !== null), commits: 1, mergedAt: prEm };
 }
 /** Roda `fn` com a pasta sem gravação e devolve a permissão mesmo que `fn` lance. */
-function comPastaSoLeitura(pasta, fn) {
-  chmodSync(pasta, 0o555);
+function comPastaSoLeitura(pasta, fn, modo = 0o555) {
+  chmodSync(pasta, modo);
   try { return fn(); } finally { chmodSync(pasta, 0o755); }
+}
+/** `git` falso na frente do PATH: o subcomando `sub` sai com `rc` e `erro` no stderr; o resto vai ao git real. */
+function gitQueFalha(sub, rc, erro) {
+  const dir = tmp('enc-gitrc-');
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in ${sub}) echo "${erro}" >&2; exit ${rc};; esac; done\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(dir, 'git'), 0o755);
+  return dir;
 }
 
 // ───────────── o acerto ─────────────
@@ -1070,6 +1077,92 @@ test('encerrar-git-travado-no-conteudo: o git que trava no diff --raw ou no log 
   }
 });
 
+test('encerrar-so-a-origin-quando-ela-existe: o conteúdo é lido em origin/<base> quando ela existe; commit local não publicado não prova a PR perdida da origin; a local só vale sem origin', () => {
+  const daPr = { 'src/PBI-1-2.ts': 'a\n' };
+  const montar = () => { const dir = repo(); entrega(dir, 'PBI-1', 3); cena(dir); return { dir, pr: perderAPr(dir, { pr: daPr, release: { 'release.txt': 'r\n' } }) }; };
+  // origin sem a PR, local com 1 commit não publicado com o mesmo conteúdo ⇒ recusa
+  const a = montar();
+  commitar(a.dir, daPr, 'só local, não publicado', iso(-10 * MIN));
+  const antes = todos(a.dir);
+  bloqueou(encerrar(a.dir, 'PBI-1 10', ghDaPr(10, a.pr)), /pr_fora_da_base/);
+  assert.deepEqual(todos(a.dir), antes);
+  assert.equal(encerradas(a.dir, 'PBI-1').length, 0);
+  // o contrário: a origin tem o conteúdo, a local ficou para trás ⇒ vale
+  const b = montar();
+  commitar(b.dir, daPr, 'publicado', iso(-10 * MIN));
+  g(b.dir, 'push', '-q', 'origin', 'main');
+  g(b.dir, 'reset', '-q', '--hard', 'HEAD~1');
+  passou(encerrar(b.dir, 'PBI-1 10', ghDaPr(10, b.pr)));
+  assert.equal(encerradas(b.dir, 'PBI-1').length, 1);
+  // sem origin/<base>: a local vale (como na 2.8.4)
+  const c = montar();
+  commitar(c.dir, daPr, 'só local', iso(-10 * MIN));
+  g(c.dir, 'update-ref', '-d', 'refs/remotes/origin/main');
+  passou(encerrar(c.dir, 'PBI-1 10', ghDaPr(10, c.pr)));
+  assert.equal(encerradas(c.dir, 'PBI-1').length, 1);
+});
+
+test('encerrar-git-rc-diferente-de-0: git diff ou git log da prova pelo conteúdo que sai com rc ≠ 0 ⇒ pr_nao_conferido com o rc e a mensagem, nunca pr_fora_da_base; rc 0 com o mesmo cenário grava', () => {
+  const montar = () => { const dir = repo(); entrega(dir, 'PBI-1', 3); cena(dir); return { dir, pr: perderAPr(dir, { pr: { 'src/PBI-1-2.ts': 'a\n' } }) }; };
+  for (const [sub, rc, texto] of [['diff', 1, /git diff.*rc 1.*boom do diff/], ['diff', 128, /git diff.*rc 128.*boom do diff/], ['log', 1, /git log da base.*rc 1.*boom do log/], ['log', 128, /git log da base.*rc 128.*boom do log/]]) {
+    const { dir, pr } = montar();
+    const antes = todos(dir);
+    const razao = bloqueou(encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitQueFalha(sub, rc, `boom do ${sub}`)] }), /pr_nao_conferido/);
+    assert.match(razao, texto, `${sub} rc ${rc}`);
+    assert.doesNotMatch(razao, /pr_fora_da_base|unshallow|raso/, `${sub} rc ${rc}: falha do git não é "a PR não entrou", nem clone raso`);
+    assert.deepEqual(todos(dir), antes, `${sub} rc ${rc}: nada gravado`);
+  }
+  const { dir, pr } = montar();
+  passou(encerrar(dir, 'PBI-1 10', ghDaPr(10, pr)));
+  assert.equal(encerradas(dir, 'PBI-1').length, 1);
+});
+
+test('encerrar-clone-raso: o pai do commit do merge falta no clone ⇒ pr_nao_conferido que diz que o clone é raso e traz `git fetch --unshallow`; depois do comando, o mesmo comando grava', () => {
+  const dir = repo();
+  entrega(dir, 'PBI-1', 3);
+  cena(dir);
+  const pr = perderAPr(dir, { pr: { 'src/PBI-1-2.ts': 'a\n' } });
+  const bare = g(dir, 'remote', 'get-url', 'origin');
+  g(bare, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  const raso = tmp('enc-raso-');
+  execFileSync('git', ['clone', '-q', '--depth', '1', `file://${bare}`, raso], { stdio: 'ignore' });
+  execFileSync('git', ['-C', raso, 'fetch', '-q', '--depth', '1', 'origin', pr.oid], { stdio: 'ignore' });
+  assert.equal(g(raso, 'rev-parse', '--is-shallow-repository'), 'true');
+  assert.throws(() => g(raso, 'rev-parse', '--verify', '-q', `${pr.oid}^`), 'falta o pai do commit do merge');
+  const gh = ghDaPr(10, pr);
+  const antes = todos(raso);
+  const razao = bloqueou(encerrar(raso, 'PBI-1 10', gh), /pr_nao_conferido/);
+  assert.match(razao, /raso/);
+  assert.ok(razao.includes('git fetch --unshallow'), razao);
+  assert.deepEqual(todos(raso), antes);
+  g(raso, 'fetch', '-q', '--unshallow', 'origin');
+  passou(encerrar(raso, 'PBI-1 10', gh));
+  assert.equal(encerradas(raso, 'PBI-1').length, 1);
+});
+
+test('encerrar-plano-de-outra-que-nao-se-le: pasta de outra entrega sem permissão de leitura, ou .harness/entregas sem listagem ⇒ só o plano.json prova (a dúvida não prova); com a leitura de volta, o mesmo comando grava', () => {
+  if (process.getuid?.() === 0) return;
+  const daPr = { 'src/a.ts': 'a\n', 'src/b.ts': 'b\n' };
+  const montar = () => {
+    const dir = repo();
+    entregaCom(dir, 'GM-1', ['src/a.ts']);
+    entregaCom(dir, 'GM-2', ['src/b.ts']);
+    entregaCom(dir, 'GM-9', ['src/z.ts']);
+    cena(dir);
+    return { dir, gh: ghDaPr(10, perderAPr(dir, { pr: daPr })) };
+  };
+  for (const [nome, alvo, modo, citada] of [['pasta de outra entrega', (d) => dirDe(d, 'GM-9'), 0o000, /GM-9/], ['.harness/entregas sem listagem', (d) => join(d, '.harness', 'entregas'), 0o311, /\.harness\/entregas/]]) {
+    const { dir, gh } = montar();
+    const antes = todos(dir);
+    const razao = comPastaSoLeitura(alvo(dir), () => bloqueou(encerrar(dir, 'GM-1,GM-2 10', gh), /pr_sem_a_entrega/), modo);
+    assert.match(razao, citada, nome);
+    assert.match(razao, /ilegível/, nome);
+    assert.deepEqual(todos(dir), antes, `${nome}: nada gravado`);
+    passou(encerrar(dir, 'GM-1,GM-2 10', gh));
+    assert.deepEqual(['GM-1', 'GM-2'].map((id) => encerradas(dir, id).length), [1, 1], `${nome}: com a leitura de volta grava`);
+  }
+});
+
 // ───────────── prazo do hook (10 s) ─────────────
 
 test('prova-dentro-do-prazo-do-hook: o orçamento das chamadas externas, somado, cabe com folga no timeout de 10 s do hook', () => {
@@ -1141,4 +1234,8 @@ test('skill-encerrar-diz-as-2-formas: a SKILL.md traz o acerto e o lote, o uso n
   assert.match(t, /tudo ou nada/i);
   assert.ok(t.includes('painel.mjs" estado --entrega <entrega>'), 'a linha do painel que o texto.test.sh confere');
   assert.ok(t.includes('/gabarito-mestre:encerrar <entrega> <PR> [<versão>]'), 'o uso de hoje segue');
+  // GM-36 T9 r2: a skill diz só o que o comando faz (o aviso de arquivo comum é do lote), o limite da prova pelo conteúdo e o comando do clone raso
+  assert.ok(t.includes('comum a outra entrega do mesmo lote'), 'o aviso de arquivo comum é do lote');
+  assert.ok(t.includes('não se ainda está'), 'o limite: o conteúdo entrou, não se ainda está');
+  assert.ok(t.includes('git fetch --unshallow'), 'o comando do clone raso');
 });
