@@ -66,16 +66,16 @@
   {
     "nome": "T31e_encerrada_do_dono_nao_conta_o_titulo_na_trilha",
     "arquivo": "plugins/gabarito-mestre/gates/dist/trilha.js",
-    "de": "!corrompido && encerramentoDe(evs, candidato).encerrada);",
-    "para": "false);",
+    "de": "const encerrada = !corrompido && encerramentoDe(evs, candidato).encerrada;",
+    "para": "const encerrada = false;",
     "teste": "node --test --test-name-pattern painel-encerrada-do-dono-com-plano-aberto test/entrega-encerrada-cli.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T31f_titulo_sempre_conta_na_trilha",
     "arquivo": "plugins/gabarito-mestre/gates/src/trilha.ts",
-    "de": "!corrompido && encerramentoDe(evs, candidato).encerrada);",
-    "para": "true);",
+    "de": "const encerrada = !corrompido && encerramentoDe(evs, candidato).encerrada;",
+    "para": "const encerrada = true;",
     "teste": "node --experimental-strip-types --test --test-name-pattern titulo-sem-id-no-head-nao-encerra test/encerramento.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -146,8 +146,8 @@
   {
     "nome": "T31m_estado_ignora_a_base_da_config",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-    "de": "raiz === null ? 'main' : lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base);",
-    "para": "'main');",
+    "de": "const n = prSoPeloTitulo(eventos, id, baseEntrega ?? 'main');",
+    "para": "const n = prSoPeloTitulo(eventos, id, 'main');",
     "teste": "node --test --test-name-pattern aviso-so-pelo-titulo-base-da-config test/painel.test.ts",
     "cwd": "plugins/gabarito-mestre/gates"
   },

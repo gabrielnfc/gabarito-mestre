@@ -46,7 +46,7 @@ import { paraTexto } from '../dist/painel-texto.js';
 import { lerX } from '../dist/pouso.js';
 import { textoBaseAlta } from '../dist/limite-contexto.js';
 import { sessoesDeRetomada } from '../dist/pouso-pendente.js';
-import { avisoDePlanoAberto, encerramentoDe, idDaBranch, planoAberto, prSoPeloTitulo, trilhaDe } from '../dist/trilha.js';
+import { avisoDePlanoAberto, encerramentoDe, idDaBranch, planoAberto, prForaDaBaseDaEntrega, prSoPeloTitulo, trilhaDe } from '../dist/trilha.js';
 import { proximaEntrega } from '../dist/depende.js';
 import { branchesDe, cardDe, padraoLegadoValido, planoLegadoDe, planoMdDoCard, projetarProjeto, terminaisValidos, worktreesDe } from '../dist/projeto.js';
 import { temOnboarding } from './cartao-sessao.mjs';
@@ -1143,8 +1143,11 @@ export function estadoDoPainel(cwd, opts = {}) {
     const sessaoMod = sessaoDoMod(opts.agentes);
     // GM-33 T30 r1 (#99, emenda 18): a marca de sessão auxiliar vale para a sessão em QUALQUER diário; a leitura (já feita acima, sem ler mais nada do disco) é a função única de `perguntas.ts`
     const auxiliar = sessaoMod === null ? undefined : sessaoAuxiliarEm([...ativ.diarios.map((x) => x.eventos), ...(ativ.semId === null ? [] : [ativ.semId]), ...(Array.isArray(eventos) ? [eventos] : [])], sessaoMod);
+    // GM-36 T8 (REQ-DNO-4): a base da entrega, lida uma vez; vai aos `fatos` (a trilha) e ao aviso de PR mesclada fora dela (`medir` e `responder` leem a mesma, `lerBaseDaEntrega`)
+    const baseEntrega = raiz === null ? undefined : lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base;
     const fatos = {
       branch, idPadrao, specs, plano: plano === null ? null : { tasks: plano.tasks.map((t) => t.id) },
+      ...(baseEntrega === undefined ? {} : { baseEntrega }),
       ledger: raiz !== null && id !== null && temLedger(raiz, id, origin.cfg?.fluxo?.ledgerDir), gh, ultimas: ativ.ultimas, sessao: sessaoMod,
       ...(auxiliar === undefined ? {} : { auxiliar }),
     };
@@ -1162,8 +1165,12 @@ export function estadoDoPainel(cwd, opts = {}) {
     }
     // GM-33 T31 r1 (#97, REQ-MIU-1, emenda 3): o PR casado só pelo título não publica e vira aviso AQUI (o mod descarta a saída do `medir`); com plano aberto o aviso acima já fala
     if (id !== null && eventos !== null && !(plano !== null && planoAberto(plano.tasks.map((t) => t.id), eventos))) {
-      const n = prSoPeloTitulo(eventos, id, raiz === null ? 'main' : lerBaseDaEntrega(raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base); // a base da entrega, a mesma do `medir`
+      const n = prSoPeloTitulo(eventos, id, baseEntrega ?? 'main'); // a base da entrega, a mesma do `medir`
       if (n !== null) avisos.push(`PR #${n} da entrega ${id} casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar ${id} ${n}`.slice(0, 300));
+      // GM-36 T8 (REQ-DNO-4, #150): a PR da branch que entrou só em outra base (`next`) não publica; o item da release segue e o aviso diz onde ela entrou e o comando para depois do merge.
+      // Só o que o painel mostra: `entregaPublicada` (a guarda e o relógio) não muda. Com plano aberto o aviso de plano aberto já fala (como o do título, acima).
+      const fora = prForaDaBaseDaEntrega(eventos, id, idPadrao, baseEntrega);
+      if (fora !== null) avisos.push(`PR #${fora.pr} da entrega ${id} entrou em ${fora.base}, falta ${baseEntrega}; depois do merge, rode /gabarito-mestre:encerrar ${id} <PR do merge>`.slice(0, 300));
     }
     const descartado = plano !== null && opts.entrega === undefined && eventos !== null && trilhaDe(fatos, eventos).identificada !== true;
     if (descartado) plano = null;
