@@ -115,7 +115,9 @@ function mergeadoAposReaberta(v                         , ts        , reabertaMs
 }
 
                  
-                                                                                                                   
+                                                                                                    
+                                                                                                                          
+                
                                                                                                                                                                   
                                                       
   
@@ -139,13 +141,14 @@ function prs(evs          , entrega               , idPadrao        , ignorar   
     if (ignorar !== undefined && ignorar(v)) { por.delete(v.numero          ); continue; } // GM-23 T14: só o aviso de plano aberto ignora (a fase PR de `trilhaDe` não)
     if (v.via !== undefined && v.via !== 'head' && !(v.via === 'titulo' && comTitulo)) { por.delete(v.numero          ); continue; } // #97: título sozinho e `via` desconhecida não publicam
     if (v.estado === 'mergeado' && !mergeadoAposReaberta(v, e.ts, reabertaMs)) { por.delete(v.numero          ); continue; }
+    if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {
+      por.delete(v.numero          ); // o PR "saiu" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)
+      continue;
+    }
+    // GM-36 T8 r2: depois do descarte por head (o PR de outra entrega nunca vira aviso desta)
     if (v.estado === 'mergeado' && baseEntrega !== undefined && typeof v.base === 'string' && v.base !== '' && v.base !== baseEntrega && v.base !== 'main') {
       por.delete(v.numero          ); // GM-36 T8: entrou em outra base (a `next` de uma entrega com base `main`): falta o merge da release
       fora.set(v.numero          , v.base);
-      continue;
-    }
-    if (entrega !== null && v.via !== 'titulo' && typeof v.branch === 'string' && v.branch !== '' && idDaBranch(v.branch, idPadrao) !== entrega) {
-      por.delete(v.numero          ); // o PR "saiu" da entrega: o head de outra entrega (a remedição por número pode revelá-lo)
       continue;
     }
     por.set(v.numero          , v.estado);
@@ -160,7 +163,7 @@ function prs(evs          , entrega               , idPadrao        , ignorar   
   }
   let foraDaBase                         = null;
   for (const [numero, base] of fora) if (foraDaBase === null || numero > foraDaBase.numero) foraDaBase = { numero, base };
-  return { ultimo, aberto, mergeado, total: por.size, foraDaBase };
+  return { ultimo, aberto, mergeado, total: por.size + fora.size, foraDaBase };
 }
 
 /**
