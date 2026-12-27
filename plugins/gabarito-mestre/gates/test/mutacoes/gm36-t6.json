@@ -1,0 +1,138 @@
+[
+  {
+    "nome": "T6a_registro_nao_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "return registro && semEventoDeTask;",
+    "para": "return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-so-registro test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6b_registro_vence_o_evento_de_task",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const semEventoDeTask = !eventos.some((e) => TIPOS_DE_TASK.includes(e.tipo) || e.tipo === 'entrega.reaberta');",
+    "para": "const semEventoDeTask = true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-registro-sem-diario test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6c_a_conta_das_terminadas_some",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "${terminadas > 0 ? `, e mais ${conta}` : ''}`);",
+    "para": "`);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-lista-so-as-em-curso test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6d_plano_ilegivel_sem_registro_conta_como_terminado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (plano !== null && plano.tasks.length > 0 && ord.ok && plano.tasks.every(fechada)) return true;",
+    "para": "if (plano === null || (plano.tasks.length > 0 && ord.ok && plano.tasks.every(fechada))) return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-na-duvida test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6e_registro_sem_evento_de_task_conta_como_em_curso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "return registro && semEventoDeTask;",
+    "para": "return registro && !semEventoDeTask;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-registro-sem-diario test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6f_a_reabertura_nao_tira_da_terminada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": " || e.tipo === 'entrega.reaberta');",
+    "para": ");",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-registro-sem-diario test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6g_adiada_e_cortada_nao_fecham_a_task",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const fechada = (t) => ['integrada', 'adiada', 'cortada'].includes(",
+    "para": "const fechada = (t) => ['integrada'].includes(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-terminada-pelo-plano test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6h_plano_sem_task_prova_termino",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "plano !== null && plano.tasks.length > 0 && ord.ok",
+    "para": "plano !== null && ord.ok",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-na-duvida test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6i_diario_fora_da_tabela_conta_como_integrada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "x.dados?.task === t.id)).estado);",
+    "para": "x.dados?.task === t.id)).estado ?? 'integrada');",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-terminada-pelo-plano test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6j_diario_fora_de_ordem_prova_termino",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "plano.tasks.length > 0 && ord.ok && plano.tasks.every(fechada)) return true;",
+    "para": "plano.tasks.length > 0 && plano.tasks.every(fechada)) return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-diario-fora-de-ordem test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6k_o_plural_vale_para_uma_so",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "${terminadas === 1 ? '' : 's'}`;",
+    "para": "${terminadas === 0 ? '' : 's'}`;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-so-registro test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6l_so_terminadas_lista_vazia",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (emCurso.length === 0) throw new Falha(e.erro, `${e.message}; nenhuma em curso; ${conta}`);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-so-registro test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6m_sem_nada_a_dizer_nao_muda_a_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (emCurso.length === 0 && terminadas === 0) throw e;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-sem-arg-fora-de-entrega-sem-candidata test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6n_a_terminada_entra_na_lista",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (entregaTerminada(raiz, id, eventos)) r.terminadas += 1;",
+    "para": "if (false) r.terminadas += 1;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-lista-so-as-em-curso test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6o_a_aprovada_vigente_entra_na_lista",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (hoje.ok && hoje.sha256 === ultima.dados.sha256) continue;",
+    "para": "if (false) continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-sem-arg-fora-de-entrega-lista-as-nao-aprovadas test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6q_registro_que_e_pasta_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "registro = statSync(join(dir, 'registro.md')).isFile();",
+    "para": "registro = statSync(join(dir, 'registro.md')).isFile() || true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-registro-vale test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6p_o_plural_zero_terminadas_aparece",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "${terminadas > 0 ? `, e mais ${conta}` : ''}`);",
+    "para": "${`, e mais ${conta}`}`);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aprovar-na-duvida test/aprovar-spec.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

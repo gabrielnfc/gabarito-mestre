@@ -3336,9 +3336,12 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
     } catch (e) {
       // REQ-APV-1: sem argumento e sem entrega na branch, a recusa lista as entregas ainda sem spec aprovada e o comando de cada uma.
       if (entrega !== undefined || !(e instanceof Falha) || e.erro !== 'entrega_nao_inferida') throw e;
-      const pendentes = entregasSemAprovacao(raizPrincipal(cwd));
-      if (pendentes.length === 0) throw e;
-      throw new Falha(e.erro, `${e.message}; entregas sem spec aprovada: ${pendentes.map((id) => `${id} (/${'gabarito-mestre:aprovar'} ${id})`).join(', ')}`);
+      // GM-36 T6 (REQ-DNO-4): a lista é só das em curso; as terminadas entram na conta, nunca na lista. `/aprovar <ID>` vale para qualquer uma.
+      const { emCurso, terminadas } = entregasSemAprovacao(raizPrincipal(cwd));
+      if (emCurso.length === 0 && terminadas === 0) throw e;
+      const conta = `${terminadas} já terminada${terminadas === 1 ? '' : 's'}`;
+      if (emCurso.length === 0) throw new Falha(e.erro, `${e.message}; nenhuma em curso; ${conta}`);
+      throw new Falha(e.erro, `${e.message}; entregas sem spec aprovada: ${emCurso.map((id) => `${id} (/${'gabarito-mestre:aprovar'} ${id})`).join(', ')}${terminadas > 0 ? `, e mais ${conta}` : ''}`);
     }
     resolvido.entrega = c.entrega;
     // Sem a entrega no argumento, o checkout da sessão (T38). Com ela, o checkout da branch da entrega (`checkoutDaEntrega`; nunca worktree de task).
@@ -3414,22 +3417,49 @@ function aprovacaoSemPlano(c, falha, entregaArg) {
 
 /**
  * REQ-APV-1: as entregas de `.harness/entregas/` (forma `ENTREGA_RE`) sem aprovação VIGENTE: o último `spec.aprovada` válido não tem o sha256 dos
- * bytes de hoje da spec (lida do checkout da entrega, como o `/aprovar`), ou não há `spec.aprovada`. Fora da lista: entrega encerrada (publicada) e
- * diário ilegível (não dá para dizer o que falta).
+ * bytes de hoje da spec (lida do checkout da entrega, como o `/aprovar`), ou não há `spec.aprovada`. Fora da lista e fora da conta: entrega encerrada
+ * (publicada) e diário ilegível (não dá para dizer o que falta).
+ * GM-36 T6 (REQ-DNO-4): das que sobram, `{emCurso, terminadas}`: `emCurso` são os ids (a lista da recusa) e `terminadas` só a contagem (`entregaTerminada`).
  */
 function entregasSemAprovacao(raiz) {
+  const r = { emCurso: [], terminadas: 0 };
   let nomes;
-  try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch { return []; }
-  return nomes.filter((id) => {
-    if (!ENTREGA_RE.test(id)) return false;
+  try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch { return r; }
+  for (const id of nomes) {
+    if (!ENTREGA_RE.test(id)) continue;
     try {
-      if (entregaPublicada(raiz, id, SESSAO_QUALQUER)) return false;
-      const ultima = lerDiarioEstrito(diario.dirEntrega(raiz, id)).filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null).at(-1);
-      if (ultima === undefined) return true;
-      const hoje = shaDaSpec(checkoutDaEntrega(raiz, id), { spec: ultima.dados.spec });
-      return !hoje.ok || hoje.sha256 !== ultima.dados.sha256;
-    } catch { return false; }
-  });
+      if (entregaPublicada(raiz, id, SESSAO_QUALQUER)) continue;
+      const eventos = lerDiarioEstrito(diario.dirEntrega(raiz, id));
+      const ultima = eventos.filter((e) => e.tipo === 'spec.aprovada' && formaInvalida('spec.aprovada', e.dados) === null).at(-1);
+      if (ultima !== undefined) {
+        const hoje = shaDaSpec(checkoutDaEntrega(raiz, id), { spec: ultima.dados.spec });
+        if (hoje.ok && hoje.sha256 === ultima.dados.sha256) continue;
+      }
+      if (entregaTerminada(raiz, id, eventos)) r.terminadas += 1;
+      else r.emCurso.push(id);
+    } catch { /* diário ilegível ou checkout ambíguo: fora da lista e da conta, como antes */ }
+  }
+  return r;
+}
+
+/**
+ * GM-36 T6 (REQ-DNO-4, review do plano r2 N1): a regra ÚNICA de "entrega terminada" da lista do `/aprovar`. Nunca lança. Terminada é uma de duas:
+ * (1) o plano é válido, tem task e toda task está `integrada`, `adiada` ou `cortada` no diário (a projeção de `estadoDe`; diário fora da tabela não prova);
+ * (2) a pasta tem `registro.md` e o diário não tem evento de task (`TIPOS_DE_TASK`) nem `entrega.reaberta`, com qualquer plano: é a entrega terminada cujo
+ * diário não está neste clone. Sem `registro.md`, plano ilegível, inválido ou sem task não prova término: a entrega segue na lista.
+ */
+function entregaTerminada(raiz, id, eventos) {
+  const dir = diario.dirEntrega(raiz, id);
+  let plano = null;
+  try { plano = carregarPlano({ raiz, entrega: id, dirEntrega: dir }); } catch { /* ausente, ilegível ou inválido: não prova término */ }
+  const ord = ordenar(eventos);
+  // diário fora da tabela: `estadoDe` devolve `{invalido}`, sem `estado`, e a task não conta como fechada
+  const fechada = (t) => ['integrada', 'adiada', 'cortada'].includes(estadoDe(ord.eventos.filter((x) => TIPOS_DE_TASK.includes(x.tipo) && x.dados?.task === t.id)).estado);
+  if (plano !== null && plano.tasks.length > 0 && ord.ok && plano.tasks.every(fechada)) return true;
+  let registro = false;
+  try { registro = statSync(join(dir, 'registro.md')).isFile(); } catch { /* sem registro.md */ }
+  const semEventoDeTask = !eventos.some((e) => TIPOS_DE_TASK.includes(e.tipo) || e.tipo === 'entrega.reaberta');
+  return registro && semEventoDeTask;
 }
 
 /**
