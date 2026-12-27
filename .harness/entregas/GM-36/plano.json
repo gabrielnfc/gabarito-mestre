@@ -318,6 +318,30 @@
       "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t9.json"
     },
     {
+      "id": "T11",
+      "titulo": "Aviso do acerto some ao encerrar",
+      "deps": [],
+      "arquivos": [
+        "plugins/gabarito-mestre/gates/src/projeto.ts",
+        "plugins/gabarito-mestre/gates/dist/projeto.js",
+        "plugins/gabarito-mestre/gates/test/painel-real.test.ts",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t16.json",
+        "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t11.json"
+      ],
+      "reqs": [
+        "REQ-PNL-3"
+      ],
+      "descricao": "#190. projetarProjeto (gates/src/projeto.ts:419) avisa 'o dono acerta com /gabarito-mestre:encerrar' para task cuja sequência o diário recusa e que acaba em task.integrada, sem olhar se a entrega já foi encerrada: o aviso pede o que o dono já fez. Com encerrada(eventos) (:229, já existe: a última entre entrega.encerrada e entrega.reaberta é a encerrada), esse aviso não sai. A contagem não muda: a task segue integrada. O aviso de sequência inválida que não acaba em integrada não muda. gm35-t16.json entra só se a âncora de uma mutação mudar de texto.",
+      "aceite": [
+        "projeto-aviso-do-acerto-some-ao-encerrar: diário com task em no_teto seguida de task.integrada ⇒ 1 aviso com o comando; o mesmo diário com entrega.encerrada ⇒ 0 avisos desses, e a contagem de feitas e do total é a mesma nos dois.",
+        "projeto-aviso-do-acerto-volta-ao-reabrir: entrega.encerrada e depois entrega.reaberta ⇒ o aviso volta; card concluído sem entrega.encerrada ⇒ o aviso continua.",
+        "projeto-invalido-sem-integrada-segue-avisado: sequência inválida que não acaba em task.integrada, com a entrega encerrada ⇒ o aviso de estado inválido continua.",
+        "Mutações: T11a o aviso sai mesmo encerrada; T11b card concluído cala o aviso; T11c o aviso de sequência sem integrada some com a encerrada; T11d a task deixa de contar como integrada quando encerrada."
+      ],
+      "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/painel-real.test.ts test/projeto.test.ts test/fumaca-gm35.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+      "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t11.json"
+    },
+    {
       "id": "T10",
       "titulo": "Versão 2.8.5 e fumaça",
       "deps": [
@@ -329,7 +353,8 @@
         "T6",
         "T7",
         "T8",
-        "T9"
+        "T9",
+        "T11"
       ],
       "arquivos": [
         "plugins/gabarito-mestre/.claude-plugin/plugin.json",
@@ -360,6 +385,7 @@
       "aceite": [
         "Versão 2.8.5 em plugin.json, gates/package.json, texto.test.sh e package.test.mjs; CHANGELOG [2.8.5] datado, acima da [2.8.4], e a [2.8.4] igual em bytes.",
         "texto-da-2-8-5-diz-onde-aparece: cada teste citado existe com o nome exato; #165, #105 e #87 fecham com o teste que as reproduz; #135 e #150 saem como parciais, com o que ficou de fora.",
+        "changelog-aviso-do-acerto: a [2.8.5] diz que o aviso do encerrar some depois que a entrega é encerrada (#190 fecha com o teste que a reproduz).",
         "changelog-regra-do-loop: a [2.8.5] diz que a regra única do /loop antes da 1ª task foi retirada, com a medida (no máximo 35 de 83 entregas, 1 pedido a menos em cada), ou, se o dono decidiu manter, que segue adiada.",
         "changelog-limites-do-encerrar: a [2.8.5] diz que commit do merge ausente do clone pede git fetch origin <sha>; com a base reescrita, 1 arquivo só da entrega já prova, os planos comparados são os do checkout da raiz, e a PR por rebase pode ser recusada.",
         "Limites declarados: base main com PR em next mostra o merge pendente até o dono encerrar; node que não inicia não abre o painel; a marca do reload vale 30 dias; versões do Claude Code medidas na #165 (2.1.358); atualização em 2º plano não medida.",
