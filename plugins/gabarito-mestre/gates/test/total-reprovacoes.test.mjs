@@ -44,6 +44,8 @@ const INTEGRADA = (t) => ['task.integrada', { task: t, sha: SHA(2) }];
 /** Task integrada; `enchimento` eventos entre o início e a conclusão alongam o tempo dela (a mediana do orçamento). */
 const integrada = (t, enchimento = 0) => [IMPL(t), ...Array.from({ length: enchimento }, () => ['ci.resultado', { verde: true }]), CONC(t, 1), REVI(t), APRO(t), INTEGRADA(t)];
 const doisTetos = (t) => [...ateOTeto(t), DONO(t), ...ateOTeto(t)];
+/** Os mesmos dois tetos com `enchimento` eventos entre o 1º início e a 1ª conclusão: a task gasta 8 + `enchimento` s, acima de 4,5 × a mediana de 2 s das integradas sem enchimento (REQ-SOM-2). */
+const doisTetosLentos = (t, enchimento = 5) => { const [inicio, ...resto] = doisTetos(t); return [inicio, ...Array.from({ length: enchimento }, () => ['ci.resultado', { verde: true }]), ...resto]; };
 const DONA = { sessao: 'S-dono', pid: null, inicio: null, config: 'a'.repeat(12) };
 
 /** O diário que a guarda gravaria, sem relógio de verdade: o que o núcleo puro lê. */
@@ -197,7 +199,7 @@ test('total-no-proxima: pelo CLI real, no 2º teto liberacao traz reprovacoes 4 
   assert.deepEqual([p2.acao.tipo, p2.acao.motivo, p2.acao.liberacao.oferecer, p2.acao.liberacao.motivo, p2.acao.liberacao.reprovacoes], ['parar', 'teto_rodadas', false, 'libera_teto_desligado', 4]);
   // oferecer false por freio (orçamento): mesma conta, com o resumo do freio ao lado
   const freio = cenario({ enchimento: 0 });
-  freio.semear(doisTetos('T3'));
+  freio.semear(doisTetosLentos('T3'));
   const p3 = proxima(freio.amb);
   assert.deepEqual([p3.acao.liberacao.oferecer, p3.acao.liberacao.motivo, p3.acao.liberacao.reprovacoes], [false, 'orcamento_estourado', 4]);
   // depois do liberar do dono, o item de despachar da task liberada traz o total
@@ -269,7 +271,7 @@ test('total-no-lote-e-no-painel: o item diz 4 reprovações no total antes do fr
   assert.deepEqual(lote.map((i) => i.motivo), ['decidir a T3: chegou ao limite de revisões, 4 reprovações no total']);
   assert.deepEqual(lote[0].acoes, botao, 'o botão não muda');
   const freio = cenario({ enchimento: 0 });
-  freio.semear(doisTetos('T3'));
+  freio.semear(doisTetosLentos('T3'));
   const motivo = proxima(freio.amb).lote[0].motivo;
   assert.match(motivo, /^decidir a T3: chegou ao limite de revisões, 4 reprovações no total \(gastou /, motivo);
   assert.ok(motivo.indexOf('4 reprovações no total') < motivo.indexOf('gastou'), 'o total vem antes do freio');
