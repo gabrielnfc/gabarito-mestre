@@ -10,9 +10,9 @@
   {
     "nome": "T11b_versao_do_pacote_volta_a_2_8_3",
     "arquivo": "plugins/gabarito-mestre/gates/package.json",
-    "de": "\"version\": \"2.8.4\"",
+    "de": "\"version\": \"2.8.5\"",
     "para": "\"version\": \"2.8.3\"",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"version é 2.8.4\" test/package.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"version é 2.8.5\" test/package.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -26,7 +26,7 @@
   {
     "nome": "T11d_plugin_json_fica_na_2_8_3",
     "arquivo": "plugins/gabarito-mestre/.claude-plugin/plugin.json",
-    "de": "\"version\": \"2.8.4\"",
+    "de": "\"version\": \"2.8.5\"",
     "para": "\"version\": \"2.8.3\"",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"versao-manifestos|versao-formato\" test/package.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -34,8 +34,8 @@
   {
     "nome": "T11e_texto_test_sh_aceita_a_2_8_3",
     "arquivo": "plugins/gabarito-mestre/scripts/test/texto.test.sh",
-    "de": "[ \"$v1\" = \"2.8.4\" ]' \"versões divergem ou ≠ 2.8.4\"",
-    "para": "[ \"$v1\" = \"2.8.3\" ]' \"versões divergem ou ≠ 2.8.4\"",
+    "de": "[ \"$v1\" = \"2.8.5\" ]' \"versões divergem ou ≠ 2.8.5\"",
+    "para": "[ \"$v1\" = \"2.8.3\" ]' \"versões divergem ou ≠ 2.8.5\"",
     "teste": "bash ../scripts/test/texto.test.sh",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -200,14 +200,6 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T11z_backlog_tira_a_linha_do_stop_e_do_loop",
-    "arquivo": "docs/backlog.md",
-    "de": "| MINOR GM-34 (T5 x T8 x T4): com o mod e nenhuma task iniciada o relógio cala",
-    "para": "| MINOR GM-34 (T5 x T8 x T4, entregue): com o mod e nenhuma task iniciada o relógio cala",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
     "nome": "T11za_backlog_perde_a_linha_do_cartao",
     "arquivo": "docs/backlog.md",
     "de": "| MINOR GM-35 (T4 e a GM-31): os outros motivos de recusa do cartão da vaga",
@@ -325,14 +317,6 @@
     "de": "porque o acerto desta versão só grava com o `/gabarito-mestre:encerrar` do dono",
     "para": "porque só o dono os muda, com `/gabarito-mestre:encerrar`",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-painel-real\" test/skills-shell.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
-    "nome": "T11zp_backlog_sem_a_linha_do_aviso_do_mod",
-    "arquivo": "docs/backlog.md",
-    "de": "| MINOR GM-35 (T11 r1, #165): o aviso do mod",
-    "para": "| MINOR GM-35 (T11 r1, 165): o aviso do mod",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-4-backlog\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
