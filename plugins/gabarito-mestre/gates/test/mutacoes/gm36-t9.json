@@ -480,6 +480,134 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T9bw_comum_o_ultimo_e_nao_o_primeiro",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "{ arquivo: doPlano[0], comum: true }",
+    "para": "{ arquivo: doPlano[doPlano.length - 1], comum: true }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-comum-o-primeiro test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9bx_plano_json_com_sufixo_conta_como_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "/^\\.harness\\/entregas\\/([^/]+)\\/plano\\.json$/",
+    "para": "/^\\.harness\\/entregas\\/([^/]+)\\/plano\\.json/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-aviso-so-do-plano-json test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9by_plano_json_de_pasta_aninhada_conta_como_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "/^\\.harness\\/entregas\\/([^/]+)\\/plano\\.json$/",
+    "para": "/\\.harness\\/entregas\\/([^/]+)\\/plano\\.json$/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-aviso-so-do-plano-json test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9bz_o_plano_json_da_pr_vale_sem_chegar_a_base",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (prova.arquivos.includes(a.planoJson)) return",
+    "para": "if (prova.daPr.includes(a.planoJson)) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-plano-da-pr-que-nao-chegou test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ca_os_planos_das_puladas_nao_contam_como_outro_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "planos.legiveis.some((o) => o.id !== a.id && casaComOPlano(o.plano, f))",
+    "para": "planos.legiveis.some((o) => o.id !== a.id && !puladas.includes(o.id) && casaComOPlano(o.plano, f))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-pulada-conta-como-outro-plano test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cb_pulada_com_plano_ilegivel_derruba_o_lote",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (lp.estado === 'ok') planosDasPuladas.push",
+    "para": "if (true) planosDasPuladas.push",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-pulada-com-plano-ilegivel test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cc_o_raso_sem_o_commit_cala_o_comando_de_1_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "rode \\`git fetch --unshallow\\` e repita o comando${aviso}`);",
+    "para": "rode \\`git fetch --unshallow\\` e repita o comando`);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-raso-sem-o-commit-com-diario test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cd_status_do_raw_so_amd",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": " [A-Z]$/.exec(partes[i])",
+    "para": " [AMD]$/.exec(partes[i])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-troca-por-link-simbolico test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ce_blob_so_de_40_caracteres",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "([0-9a-f]+) [A-Z]$/.exec(partes[i])",
+    "para": "([0-9a-f]{40}) [A-Z]$/.exec(partes[i])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-blob-vazio-sha256 test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cf_a_mensagem_do_gh_perde_o_texto_do_erro",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "o gh saiu com rc ${lido.r.status}: ${String(lido.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}",
+    "para": "o gh saiu com rc ${lido.r.status}: ${String(lido.r.stderr ?? '').trim().slice(0, 200) && 'sem mensagem'}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^prova-falha-do-gh-nunca-vira-prova: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cg_a_recusa_do_acerto_leva_o_id_na_frente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "${fs.length === 1 && !lote ? fs[0].mensagem",
+    "para": "${fs.length !== 1 && !lote ? fs[0].mensagem",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-recusa-formato: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ch_a_recusa_do_caminho_usa_o_texto_do_conteudo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (semAEntrega.length > 0) {\n    if (prova.modo === 'conteudo') {",
+    "para": "if (semAEntrega.length > 0) {\n    if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-sem-a-entrega-diz-a-causa: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ci_a_recusa_lista_os_comuns_da_pr_e_nao_os_provados",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "const comuns = prova.arquivos.filter(",
+    "para": "const comuns = prova.daPr.filter(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-conteudo-por-entrega: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cj_o_diario_que_aceita_sem_gravar_nao_para_o_lote",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (!r.ok || r.gravado !== 'evento') motivo",
+    "para": "if (!r.ok && r.gravado !== 'evento') motivo",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^lote-gravacao-recusada-diz-o-motivo: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9ck_entrega_sem_prova_nao_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (q === null) semAEntrega.push(a);",
+    "para": "if (false) semAEntrega.push(a);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-conteudo-por-entrega: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T9cl_toda_entrega_sem_arquivo_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "de": "if (q === null) semAEntrega.push(a);",
+    "para": "if (true) semAEntrega.push(a);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-conteudo-por-entrega: test/encerrar-acerto.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T9bf_o_blob_vale_em_qualquer_caminho",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
     "de": ".some((b) => naBase.get(nome)?.has(b))",
@@ -576,27 +704,11 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T9bw_comum_o_ultimo_e_nao_o_primeiro",
+    "nome": "T9cm_a_versao_so_vai_na_resposta_quando_nao_foi_dita",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "{ arquivo: doPlano[0], comum: true }",
-    "para": "{ arquivo: doPlano[doPlano.length - 1], comum: true }",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-comum-o-primeiro test/encerrar-acerto.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
-    "nome": "T9bx_plano_json_com_sufixo_conta_como_plano",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "/^\\.harness\\/entregas\\/([^/]+)\\/plano\\.json$/",
-    "para": "/^\\.harness\\/entregas\\/([^/]+)\\/plano\\.json/",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-aviso-so-do-plano-json test/encerrar-acerto.test.mjs",
-    "cwd": "plugins/gabarito-mestre/gates"
-  },
-  {
-    "nome": "T9by_plano_json_de_pasta_aninhada_conta_como_plano",
-    "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "/^\\.harness\\/entregas\\/([^/]+)\\/plano\\.json$/",
-    "para": "/\\.harness\\/entregas\\/([^/]+)\\/plano\\.json$/",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-aviso-so-do-plano-json test/encerrar-acerto.test.mjs",
+    "de": "...(versao === undefined ? {} : { versao }), encerradas: gravadas",
+    "para": "...(versao !== undefined ? {} : { versao }), encerradas: gravadas",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-diz-a-versao: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
