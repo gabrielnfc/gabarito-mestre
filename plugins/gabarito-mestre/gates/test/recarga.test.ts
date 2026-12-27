@@ -181,7 +181,7 @@ test('reload-1-vez-com-modulo-novo: carregada 2.8.2, instalada 2.8.3 e o estado 
   }
   assert.equal(reloads, 1, 'a marca está no store, não na memória do módulo');
   assert.equal([...store.keys()].filter((k) => k.startsWith('recarga:')).length, 1);
-  assert.equal(toasts.filter((t) => /recarregado/.test(t)).length, 1);
+  assert.equal(toasts.filter((t) => /pedi o reload do plugin: instalada/.test(t)).length, 1);
   assert.equal(toasts.filter((t) => /sessão nova/.test(t)).length, 1, 'a carregada seguiu 2.8.2: 1 aviso de sessão nova, também com o módulo recriado');
 });
 

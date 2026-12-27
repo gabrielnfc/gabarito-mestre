@@ -1494,7 +1494,7 @@ export async function recarregarPlugin($) {
     await avisar($, `gabarito: pedi o reload do plugin (${v.carregada} → ${v.instalada}), mas não consegui confirmar o recarregamento. Se o painel seguir atrás, digite /reload-plugins.`);
     return;
   }
-  await avisar($, `gabarito: plugin recarregado (${v.carregada} → ${v.instalada}).`);
+  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}, carregada ${v.carregada}.`); // só o que foi feito: a carregada pode seguir velha (o turno seguinte avisa a sessão nova)
 }
 
 // ─────────────────────────────────────────────────────────────── GM-33 T24 (REQ-CTX-1, MA-3): o retorno do agente vira recibo
