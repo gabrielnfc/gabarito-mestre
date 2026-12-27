@@ -206,5 +206,77 @@
     "para": "(#165, a causa era o texto",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-readme\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10aa_freio_com_5_vezes",
+    "arquivo": "CHANGELOG.md",
+    "de": "passa a ser 4,5 vezes o esperado pelo tamanho",
+    "para": "passa a ser 5 vezes o esperado pelo tamanho",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-numeros-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ab_prova_com_10_minutos",
+    "arquivo": "CHANGELOG.md",
+    "de": "desde 5 minutos antes do merge",
+    "para": "desde 10 minutos antes do merge",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-numeros-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ac_claude_code_2_1_300",
+    "arquivo": "CHANGELOG.md",
+    "de": "medida no Claude Code 2.1.358 com o plugin da 2.8.2 inteiro",
+    "para": "medida no Claude Code 2.1.300 com o plugin da 2.8.2 inteiro",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-numeros-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ad_backlog_perde_uma_linha_da_gm36",
+    "arquivo": "docs/backlog.md",
+    "de": "| GM-36 (T9): a spec do REQ-PNL-3",
+    "para": "| (T9): a spec do REQ-PNL-3",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ae_backlog_volta_a_linha_da_190",
+    "arquivo": "docs/backlog.md",
+    "de": "| GM-35 (#153, D-G24):",
+    "para": "| MINOR GM-35 (T16 r1): com a entrega já encerrada, o aviso da integrada antiga | GM-35, review T16 r1 — dono: Gabriel | x |\n| GM-35 (#153, D-G24):",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-backlog\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10af_limite_da_marca_sem_o_modulo_recriado",
+    "arquivo": "CHANGELOG.md",
+    "de": "e o módulo for recriado depois (2 reloads e até 4 avisos",
+    "para": "e o módulo for recriado depois (1 reload e até 4 avisos",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-numeros-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ag_132_some_do_adiado",
+    "arquivo": "CHANGELOG.md",
+    "de": "- A #132 segue aberta:",
+    "para": "- A #131 segue aberta:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-numeros-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ah_local_acima_some_dos_limites",
+    "arquivo": "CHANGELOG.md",
+    "de": "- Com o local gravado `acima`,",
+    "para": "- Com o local gravado `abaixo`,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-numeros-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ai_aviso_de_comum_sem_a_condicao",
+    "arquivo": "CHANGELOG.md",
+    "de": "na prova com o commit do merge na base, avisa também",
+    "para": "avisa também",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"changelog-numeros-da-2-8-5\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

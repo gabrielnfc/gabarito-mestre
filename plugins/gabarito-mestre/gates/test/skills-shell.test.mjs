@@ -2109,6 +2109,17 @@ test('texto-da-2-8-5-diz-onde-aparece: cada teste citado no CHANGELOG [2.8.5] ex
   assert.doesNotMatch(sec, PRIVADO, 'a seção cita nome de projeto, caminho da máquina ou PBI');
 });
 
+test('changelog-numeros-da-2-8-5: os números que a [2.8.5] cita (4,5 vezes, 5 minutos, Claude Code 2.1.358) e o que ela diz de Adiado e de limite da marca, fixados no texto', () => {
+  assert.match(muda285(/\*\*Freio de custo pelo tamanho da task\*\*/), /passa a ser 4,5 vezes o esperado pelo tamanho/);
+  assert.match(muda285(/\*\*`\/encerrar` prova pelo conteúdo/), /desde 5 minutos antes do merge/);
+  assert.match(muda285(/\*\*Reload do plugin só para versão maior\*\*/), /medida no Claude Code 2\.1\.358 com o plugin da 2\.8\.2 inteiro/);
+  const lim = trechoDoChangelog(sec285(), 'Limites declarados');
+  assert.match(linhaCom(lim, /^- A marca do reload vale 30 dias/, 'Limites declarados'), /se a marca sumir do store ou o início do processo mudar e o módulo for recriado depois \(2 reloads e até 4 avisos/);
+  assert.match(linhaCom(lim, /^- Com o local gravado `acima`/, 'Limites declarados'), /cai em `lateral`/);
+  assert.match(muda285(/\*\*`\/encerrar` prova pelo conteúdo/), /na prova com o commit do merge na base, avisa também quando o arquivo é comum a outra entrega do lote/);
+  assert.match(linhaCom(trechoDoChangelog(sec285(), 'Adiado'), /^- A #132 segue aberta/, 'Adiado'), /a Sombra já decide abaixo do limite de custo da #87 e, acima dele, a parada por `orcamento_estourado` segue com o dono/);
+});
+
 test('texto-da-2-8-5-readme: o README diz a 2.8.5 em 1 parágrafo, depois do da 2.8.4, com os parciais, e aponta o CHANGELOG [2.8.5]', () => {
   const readme = fonte('..', '..', 'README.md');
   const p = readmeDa285();
@@ -2184,7 +2195,7 @@ test('texto-da-2-8-5-backlog: saem as linhas que a 2.8.5 entrega e a do Stop e d
     /^\| GM-35 \(2\.8\.5, REQ-SOM-2, #87\)/, /^\| GM-35 \(2\.8\.5, REQ-TET-3, #135 itens 1 e 3\)/, /^\| GM-35 \(2\.8\.5, REQ-MIU-1, #165\)/, /^\| GM-35 \(2\.8\.5, REQ-PNL-1, #105\)/,
     /^\| GM-35 \(#150, D-G24\)/, /^\| Spec GM-35 \(ressalva da Sombra na emenda 1\): a pergunta S6/,
     /^\| MINOR GM-35 \(T7 r1 e r2\): `plugins\/gabarito-mestre\/skills\/gabarito-loop\/SKILL\.md:31`/,
-    /^\| MINOR GM-35 \(T18 r1(, lacuna da spec)?\)/, /^\| MINOR GM-35 \(T11 r1, #165\)/,
+    /^\| MINOR GM-35 \(T18 r1(, lacuna da spec)?\)/, /^\| MINOR GM-35 \(T11 r1, #165\)/, /^\| MINOR GM-35 \(T16 r1\): com a entrega já encerrada, o aviso da integrada antiga/,
     /^\| GM-33\/34: `fechar-espera-a-morte`/,
   ]) assert.ok(!linhas.some((x) => re.test(x)), `a linha entregue segue no backlog: ${re}`);
   // a #150 vira 1 linha, com o que ficou de fora, e a #135 diz que o total entrou
@@ -2196,7 +2207,7 @@ test('texto-da-2-8-5-backlog: saem as linhas que a 2.8.5 entrega e a do Stop e d
   assert.match(l135[0], /o REQ-TET-3 entrou na 2\.8\.5/);
   // as novas da GM-36: 1 linha cada, 3 colunas, sem caminho da máquina nem nome de projeto
   const novas = linhas.filter((x) => /^\| (MINOR )?GM-36 /.test(x));
-  assert.ok(novas.length >= 20, `${novas.length} linhas da GM-36`);
+  assert.equal(novas.length, 23, `${novas.length} linhas da GM-36`);
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-36 citam caminho da máquina, nome de projeto ou PBI');
   for (const re of [/^\| MINOR GM-36 \(T2 r1\): `ui\.open` lança/, /^\| MINOR GM-36 \(T4 r1\): o total entra antes/, /^\| MINOR GM-36 \(T6 r1\): entrega com `entrega\.reaberta`/, /^\| MINOR GM-36 \(T11 r1\): o REQ-PNL-3 da spec/, /^\| GM-36 \(processo\): `iniciar` aceita task em `no_teto`/]) assert.equal(linhas.filter((x) => re.test(x)).length, 1, `a linha nova não está 1 vez no backlog: ${re}`);
