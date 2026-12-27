@@ -2171,7 +2171,7 @@ test('t36-progresso-sem-linha: achado sem arquivo não casa com nada e só entra
 // ── freios da liberação (emenda 22 l.3 e emenda 24 m.2) ────────────────────────────────────────────────────────────────────────────────────
 const T0 = Date.UTC(2026, 10, 10, 0, 0, 0);
 let _seq = 0;
-const at = (min: number, tipo: TipoEvento, dados: Record<string, unknown>, sessao = 's1'): Evento => ev(++_seq, new Date(T0 + min * 60_000).toISOString(), sessao, tipo, dados);
+const at = (min: number, tipo: TipoEvento, dados: Record<string, unknown>, sessao = 's1'): Evento => ev(++_seq, new Date(T0 + Math.round(min * 60_000)).toISOString(), sessao, tipo, dados);
 /** Task integrada com `d` minutos de implementador e `r` de revisor, começando em `m0`. */
 const integradaEm = (t: string, m0: number, d: number, r: number): Evento[] => [
   at(m0, 'task.iniciada', { task: t, papel: 'implementador' }), at(m0 + d, 'task.concluida', { task: t, sha: 'abc' }),
@@ -2188,29 +2188,30 @@ const noTetoEm = (t: string, m0: number, d: number): Evento[] => [
 const planoFreio = plano(['I1'], ['I2'], ['I3'], ['T']);
 /** Os eventos na ordem do array (seq = posição): o teste descreve o diário, não a numeração. */
 const fl = (evs: Evento[], t = 'T') => freioDaLiberacao(planoFreio, evs.map((e, k) => ({ ...e, seq: k + 1 })), t);
-// as 3 integradas gastam 10 + 1 + 1 min = 12 min cada ⇒ mediana 12, 3× = 36
+// as 3 integradas gastam 10 + 1 min cada ⇒ mediana 11 min, 1 arquivo cada (o plano de `planoFreio`) ⇒ limite 4,5 × 11 = 49,5 min para a task de 1 arquivo
 const base = (): Evento[] => [...integradaEm('I1', 0, 10, 1), ...integradaEm('I2', 100, 10, 1), ...integradaEm('I3', 200, 10, 1)];
 const gasto = (d: number): Evento[] => noTetoEm('T', 400, d); // gasta d + 1 + 1 + d + 1 = 2d + 3 min no total? (intervalos fechados abaixo)
 
-test('t36-orcamento-3x-vai-ao-dono: tempo da task acima de 3× a mediana das integradas ⇒ orcamento_estourado com 1 linha (gasto × mediana); no limite e abaixo não freia', () => {
-  // I1..I3: impl 10 + rev 1 = 11 min cada ⇒ mediana 11, limite 33. T: impl d + rev 1 + correção d + rev 1 = 2d + 2.
+test('t36-orcamento-estourado-vai-ao-dono: tempo da task acima de 4,5× a mediana das integradas (mesmo tamanho) ⇒ orcamento_estourado com 1 linha (gasto, mediana, arquivos e limite); no limite e abaixo não freia', () => {
+  // I1..I3: impl 10 + rev 1 = 11 min cada ⇒ mediana 11, limite 49,5. T: impl d + rev 1 + correção d + rev 1 = 2d + 2.
   const fre = (d: number) => fl([...base(), ...gasto(d)]);
-  assert.equal(fre(15).freio, null, '2·15+2 = 32 < 33');
-  assert.equal(fre(15.5).freio, null, '2·15,5+2 = 33 = 3× a mediana: não passa (estrito)');
-  const alto = fre(16);
-  assert.equal(alto.freio?.motivo, 'orcamento_estourado', '2·16+2 = 34 > 33');
-  assert.match(alto.freio?.resumo ?? '', /34 min.*mediana.*11 min/);
+  assert.equal(fre(23).freio, null, '2·23+2 = 48 < 49,5');
+  assert.equal(fre(23.75).freio, null, '2·23,75+2 = 49,5 = 4,5× a mediana: não passa (estrito)');
+  const alto = fre(24);
+  assert.equal(alto.freio?.motivo, 'orcamento_estourado', '2·24+2 = 50 > 49,5');
+  assert.match(alto.freio?.resumo ?? '', /50 min.*mediana.*11 min.*limite 49\.5 min/);
   assert.ok(!/\n/.test(alto.freio?.resumo ?? ''), '1 linha');
 });
-test('t36-orcamento-tempo-ou-tokens: tokens medidos acima de 3× a mediana de tokens das integradas freiam sozinhos, com o tempo dentro do limite', () => {
+test('t36-orcamento-tempo-ou-tokens: tokens medidos acima de 4,5× a mediana de tokens das integradas freiam sozinhos, com o tempo dentro do limite', () => {
   const custo = (t: string, n: number): Evento => at(1, 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0, cache_read: 999_999_999 });
   const tok = (n: number) => fl([...base(), custo('I1', 1000), custo('I2', 1000), custo('I3', 1000), ...gasto(5), custo('T', n)]);
-  assert.equal(tok(3000).freio, null, '3× exato não passa; cache_read não conta');
-  const f = tok(3001);
+  assert.equal(tok(4500).freio, null, '4,5× exato não passa; cache_read não conta');
+  const f = tok(4501);
   assert.equal(f.freio?.motivo, 'orcamento_estourado');
-  assert.match(f.freio?.resumo ?? '', /3001 tokens.*mediana.*1000/);
+  assert.match(f.freio?.resumo ?? '', /4501 tokens.*mediana.*1000.*limite 4500 tokens/);
+  assert.ok(!/\n/.test(f.freio?.resumo ?? ''), '1 linha');
   // soma de várias medições da task
-  const soma = fl([...base(), custo('I1', 1000), custo('I2', 1000), custo('I3', 1000), ...gasto(5), custo('T', 2000), custo('T', 1001)]);
+  const soma = fl([...base(), custo('I1', 1000), custo('I2', 1000), custo('I3', 1000), ...gasto(5), custo('T', 2500), custo('T', 2001)]);
   assert.equal(soma.freio?.motivo, 'orcamento_estourado');
   // task com tokens medidos mas integradas sem tokens medidos ⇒ sem freio de tokens
   assert.equal(fl([...base(), ...gasto(5), custo('T', 9_000_000)]).freio, null);
@@ -2224,6 +2225,68 @@ test('t36-orcamento-sem-mediana-avisa: nenhuma task integrada na entrega ⇒ sem
   assert.equal(fl([...base(), ...gasto(5)]).semMediana, false);
   const jaNaBase: Evento[] = [at(0, 'task.iniciada', { task: 'I1', papel: 'implementador' }), at(0, 'task.concluida', { task: 'I1', sha: 'abc' }), at(0, 'task.iniciada', { task: 'I1', papel: 'revisor' }), at(0, 'review.veredito', { task: 'I1', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }), at(0, 'task.integrada', { task: 'I1', sha: 'def' })];
   assert.equal(fl([...jaNaBase, ...gasto(500)]).semMediana, true, 'tempo 0 não é medição');
+});
+// ── REQ-SOM-2 (#87, D-G22): limite = 4,5 × mediana × raiz(arquivos da task ÷ mediana de arquivos das integradas medidas) ───────────────────────
+/** Plano com `n[id]` arquivos por task; 0 ⇒ task sem arquivos. */
+const planoArq = (n: Record<string, number>): Plano => ({ entrega: 'GM-10', tasks: Object.entries(n).map(([id, k]) => ({ id, deps: [], arquivos: Array.from({ length: k }, (_, i) => `${id}-${i}.ts`) })) });
+const flArq = (p: Plano, evs: Evento[], t = 'T') => freioDaLiberacao(p, evs.map((e, k) => ({ ...e, seq: k + 1 })), t);
+/** Integradas I1..In com `min` minutos medidos cada (implementador `min - 1` e revisor 1). */
+const medidas = (min: number, n: number): Evento[] => Array.from({ length: n }, (_, i) => integradaEm(`I${i + 1}`, 100 * i, min - 1, 1)).flat();
+/** A task T gastou `min` minutos numa passada só. */
+const gastouMin = (min: number): Evento[] => [at(5000, 'task.iniciada', { task: 'T', papel: 'implementador' }), at(5000 + min, 'task.concluida', { task: 'T', sha: 'abc' })];
+/** Integrada sem nenhum tempo medido (todos os eventos no mesmo instante). */
+const semTempo = (t: string): Evento[] => [
+  at(0, 'task.iniciada', { task: t, papel: 'implementador' }), at(0, 'task.concluida', { task: t, sha: 'abc' }),
+  at(0, 'task.iniciada', { task: t, papel: 'revisor' }), at(0, 'review.veredito', { task: t, veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }),
+  at(0, 'task.integrada', { task: t, sha: 'def' }),
+];
+
+test('orcamento-solta-a-87: mediana 5,1 min e 8 arquivos; task de 37,4 min e 29 arquivos ⇒ sem freio; com 3 vezes a mediana, a mesma cena freava', () => {
+  const p = planoArq({ I1: 8, I2: 8, I3: 8, T: 29 });
+  assert.equal(flArq(p, [...medidas(5.1, 3), ...gastouMin(37.4)]).freio, null, 'limite 4,5 × 5,1 × √(29÷8) = 43,7 min');
+  assert.ok(37.4 > 3 * 5.1, 'a regra antiga (3× a mediana = 15,3 min) freava a mesma cena');
+});
+test('orcamento-pega-o-estouro: mediana 24,7 min e 9 arquivos; task de 23 arquivos com 221 min ⇒ orcamento_estourado; com 152 min ⇒ sem freio', () => {
+  const p = planoArq({ I1: 9, I2: 9, I3: 9, T: 23 });
+  const f = flArq(p, [...medidas(24.7, 3), ...gastouMin(221)]).freio;
+  assert.equal(f?.motivo, 'orcamento_estourado', 'limite 4,5 × 24,7 × √(23÷9) = 177,7 min');
+  assert.match(f?.resumo ?? '', /gastou 221 min contra a mediana de 24\.7 min.*23.*9.*limite 177\.7 min \(4,5× o esperado pelo tamanho\)/);
+  assert.ok(!/\n/.test(f?.resumo ?? ''), '1 linha');
+  assert.equal(flArq(p, [...medidas(24.7, 3), ...gastouMin(152)]).freio, null);
+});
+test('orcamento-mesmo-tamanho: arquivos iguais ⇒ freia só acima de 4,5 vezes a mediana; no limite exato não freia', () => {
+  const p = planoArq({ I1: 3, I2: 3, I3: 3, T: 3 });
+  assert.equal(flArq(p, [...medidas(10, 3), ...gastouMin(44.5)]).freio, null, 'abaixo');
+  assert.equal(flArq(p, [...medidas(10, 3), ...gastouMin(45)]).freio, null, 'no limite exato (4,5 × 10): estrito');
+  assert.equal(flArq(p, [...medidas(10, 3), ...gastouMin(45.5)]).freio?.motivo, 'orcamento_estourado', 'acima');
+});
+test('orcamento-task-menor: task com 1/4 dos arquivos ⇒ limite pela metade; task sem arquivos conta como 1; integrada sem arquivos também', () => {
+  const p = planoArq({ I1: 8, I2: 8, I3: 8, T: 2 });
+  assert.equal(flArq(p, [...medidas(10, 3), ...gastouMin(22.5)]).freio, null, 'limite 4,5 × 10 × √(2÷8) = 22,5: no limite não freia');
+  assert.equal(flArq(p, [...medidas(10, 3), ...gastouMin(23)]).freio?.motivo, 'orcamento_estourado', '23 min estão abaixo do limite de mesmo tamanho (45) e acima do de 1/4 dos arquivos');
+  // sem arquivos = 1: limite 4,5 × 10 × √(1÷8) = 15,9 min (com 0 arquivos o limite seria 0 e 15,9 min freariam)
+  const zero = planoArq({ I1: 8, I2: 8, I3: 8, T: 0 });
+  assert.equal(flArq(zero, [...medidas(10, 3), ...gastouMin(15.9)]).freio, null);
+  assert.equal(flArq(zero, [...medidas(10, 3), ...gastouMin(16)]).freio?.motivo, 'orcamento_estourado');
+  // integradas sem arquivos contam 1 cada: mediana 1 (nunca divide por zero); task de 4 arquivos ⇒ limite 4,5 × 10 × 2 = 90
+  const semArq = planoArq({ I1: 0, I2: 0, I3: 0, T: 4 });
+  assert.equal(flArq(semArq, [...medidas(10, 3), ...gastouMin(90)]).freio, null);
+  assert.equal(flArq(semArq, [...medidas(10, 3), ...gastouMin(91)]).freio?.motivo, 'orcamento_estourado');
+});
+test('orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nenhuma das 2 medianas; sem mediana segue sem freio e com aviso', () => {
+  // I1 (2 arquivos) e I2 (4) com 10 min; I3 e I4 (100 arquivos cada) sem tempo: a mediana de arquivos é a de [2, 4] = 3, não a de [2, 4, 100, 100] = 52 nem a do plano todo
+  const p = planoArq({ I1: 2, I2: 4, I3: 100, I4: 100, T: 6, FUTURA: 500 });
+  const dois = [...integradaEm('I1', 0, 9, 1), ...integradaEm('I2', 100, 9, 1), ...semTempo('I3'), ...semTempo('I4')];
+  assert.equal(flArq(p, [...dois, ...gastouMin(60)]).freio, null, 'limite 4,5 × 10 × √(6÷3) = 63,6 min');
+  assert.equal(flArq(p, [...dois, ...gastouMin(64)]).freio?.motivo, 'orcamento_estourado');
+  // a mediana de tokens só olha as integradas com tokens: I1 (2 arquivos) e I2 (4) com 1000, I3 e I4 sem
+  const custo = (t: string, n: number): Evento => at(1, 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0 });
+  const tok = (n: number) => flArq(p, [...dois, custo('I1', 1000), custo('I2', 1000), custo('T', n)]).freio;
+  assert.equal(tok(6363), null, 'limite 4,5 × 1000 × √(6÷3) = 6363,96 tokens');
+  assert.equal(tok(6364)?.motivo, 'orcamento_estourado');
+  // nenhuma integrada com tempo ou tokens: sem freio e semMediana (o `proxima` avisa)
+  const nada = flArq(p, [...semTempo('I3'), ...semTempo('I4'), ...gastouMin(5000)]);
+  assert.deepEqual([nada.freio, nada.semMediana], [null, true]);
 });
 const reabSombra = (t: string, extra: Record<string, unknown> = {}): Evento => at(500, 'task.reaberta', { task: t, origem: 'sombra', hash: 'e'.repeat(64), ...extra });
 const reabDono = (t: string): Evento => at(501, 'task.reaberta', { task: t, origem: 'dono' });
