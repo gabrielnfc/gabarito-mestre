@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, existsSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as diario from '../dist/diario.js';
 import * as V from '../dist/vaga.js';
+import { decidir } from '../scripts/responder.mjs';
 
 const G = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = join(G, 'scripts', 'responder.mjs');
@@ -402,6 +403,143 @@ test('responder-checkout-ilegivel: sem checkout da sessão (cwd dentro de .git) 
   m.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
   const t = recusa(m, join(m.repo, '.git'), 'loop:1 1', /checkout_ilegivel/);
   assert.match(t, /checkout da sessão/);
+});
+
+const operacao = () => ['operacao.falhou', { comando: 'integrar T1', motivo: 'o merge falhou', task: 'T1' }];
+const resolvida = (item = 'loop:1') => ['fila.resolvida', { item, resultado: 'feito pelo orquestrador' }];
+
+test('responder-fora-conta-toda-pergunta (r2): operação, pendência, nota de emenda, adiada, aberta ou fechada, em outra entrega em curso, conta como pergunta com o id: o texto recusa, nada gravado', () => {
+  const duvidaEm = (m, entrega) => m.semear(entrega, [duvida(`Da ${entrega}?`, ['sim', 'nao'])]);
+  // a operação que o dono respondeu na GM-50, e a dúvida aberta com o mesmo id na GM-51
+  const a = montar({ branch: 'chore/avulsa' });
+  a.semear('GM-50', [operacao(), respondida('loop:1', 1, 'repetir')]);
+  duvidaEm(a, 'GM-51');
+  assert.match(recusa(a, a.repo, 'loop:1 1', /respondida/), /GM-50/, 'operação respondida pelo dono');
+  assert.deepEqual(a.respostas('GM-51'), []);
+  // a operação fechada por `fila.resolvida` (sem resposta do dono)
+  const b = montar({ branch: 'chore/avulsa' });
+  b.semear('GM-50', [operacao(), resolvida()]);
+  duvidaEm(b, 'GM-51');
+  assert.match(recusa(b, b.repo, 'loop:1 1', /respondida/), /GM-50/, 'operação resolvida');
+  // a mesma operação fechada na entrega DA BRANCH: nada se procura fora
+  const c = montar();
+  c.semear('GM-50', [operacao(), resolvida()]);
+  duvidaEm(c, 'GM-51');
+  recusa(c, c.repo, 'loop:1 1', /inexistente/);
+  assert.deepEqual(c.respostas('GM-51'), []);
+  // a nota de dúvida de emenda que o julgamento da emenda fecha, sem resposta do dono
+  const d = montar({ branch: 'chore/avulsa' });
+  d.semear('GM-50', [duvida('Emenda 13: aprovar?', ['aprovar', 'rejeitar']), ['emenda.rejeitada', { proposta_seq: 13, origem: 'sombra' }]]);
+  duvidaEm(d, 'GM-51');
+  assert.match(recusa(d, d.repo, 'loop:1 1', /respondida/), /GM-50/, 'dúvida de emenda julgada');
+  // a pendência já respondida pelo dono (a âncora não é de dúvida: é a resposta que prova)
+  const e = montar({ branch: 'chore/avulsa' });
+  e.semear('GM-50', [['nota', { tipo: 'pendencia', texto: 'Rodar o deploy de teste' }]], 'loop', 'implementador');
+  e.semear('GM-50', [['dono.resposta', { pergunta: 'loop:1', opcao: 1, rotulo: 'feito' }]]);
+  duvidaEm(e, 'GM-51');
+  assert.match(recusa(e, e.repo, 'loop:1 1', /respondida/), /GM-50/, 'pendência respondida');
+  // a pendência ABERTA na GM-50 e a dúvida aberta na GM-51: 2 perguntas com o id, não se sabe de qual é o botão
+  const f = montar({ branch: 'chore/avulsa' });
+  f.semear('GM-50', [['nota', { tipo: 'pendencia', texto: 'Rodar o deploy de teste' }]], 'loop', 'implementador');
+  duvidaEm(f, 'GM-51');
+  const t = recusa(f, f.repo, 'loop:1 1', /ambigua/);
+  assert.match(t, /GM-50/);
+  assert.match(t, /GM-51/);
+  // a dúvida ADIADA ("agora não") na GM-50 também conta, e a recusa diz que foi adiada
+  const g = montar({ branch: 'chore/avulsa' });
+  g.semear('GM-50', [duvida('Da GM-50?', ['sim', 'nao']), ['dono.resposta', { pergunta: 'loop:1', rotulo: 'agora não' }]]);
+  duvidaEm(g, 'GM-51');
+  assert.match(recusa(g, g.repo, 'loop:1 1', /respondida, fechada ou adiada/), /GM-50/);
+  assert.deepEqual(g.respostas('GM-51'), []);
+});
+
+test('responder-mudou-de-lugar (r2): a dúvida da GM-50 fecha por encerramento e a mesma, com o mesmo rótulo, segue na GM-51 entre a conferência e a gravação ⇒ recusa, nada gravado', async () => {
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [duvida('Da GM-50?', ['sim', 'nao'])]);
+  const antes = () => {
+    m.semear('GM-50', [['entrega.encerrada', { entrega: 'GM-50', pr: 9, via: 'dono', mergeado_em: new Date(T0 + 3600e3).toISOString() }]]);
+    m.semear('GM-51', [duvida('Da GM-51?', ['sim', 'nao'])]);
+  };
+  const stdin = JSON.stringify({ session_id: 'S-dono', cwd: m.repo, hook_event_name: 'UserPromptExpansion', command_name: COMANDO, command_args: 'loop:1 2', command_source: 'plugin' });
+  const saida = await decidir(stdin, m.repo, { antes });
+  assert.equal(saida?.decision, 'block', JSON.stringify(saida));
+  assert.match(saida.reason, /mudou de lugar/);
+  assert.deepEqual(m.respostas('GM-50'), []);
+  assert.deepEqual(m.respostas('GM-51'), []);
+});
+
+test('responder-specs-da-mesma-leitura-do-painel (r2): spec de outra entrega que cita o PBI só no corpo não entra na lista; o botão grava o rótulo da opção que o painel mostra', () => {
+  const m = montar();
+  writeFileSync(join(m.repo, 'docs/superpowers/specs/2026-01-02-GM-50-b.md'), '# Spec dois\n\nPBI: GM-50\n\n## A\n');
+  writeFileSync(join(m.repo, 'docs/superpowers/specs/2026-01-00-outra.md'), '# Spec da outra\n\nPBI: GM-77\n\n## A\n\n| PBI: GM-50 | só citada no corpo |\n');
+  writeFileSync(join(m.repo, 'docs/superpowers/specs/2026-01-00-sem-cabecalho.md'), '# Spec sem PBI\n\n## A\n\nPBI: GM-50\n'); // o token só depois do 1º `## `
+  git(m.repo, 'add', '.'); git(m.repo, 'commit', '-qm', 'specs');
+  for (const c of ['2026-01-01-GM-50.md', '2026-01-02-GM-50-b.md']) m.semear('GM-50', [['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: `docs/superpowers/specs/${c}`, sha256: 'd'.repeat(64), secoes: 1 } }]], 's1');
+  const p = painel(m.repo);
+  assert.equal(p?.gatilho, 'c', JSON.stringify(p));
+  assert.equal(p.opcoes.length, 2, `o painel mostra 2 opções: ${JSON.stringify(p.opcoes)}`);
+  const rotulo = (o) => (typeof o === 'string' ? o : o.rotulo);
+  assert.equal(rotulo(p.opcoes[0]), 'Spec GM-50');
+  ok(hook(m.repo, `${p.id} 1`));
+  assert.deepEqual(m.respostas('GM-50').map((e) => e.dados.rotulo), ['Spec GM-50'], 'o botão 1 grava a 1ª opção do painel');
+});
+
+test('responder-specs-ilegiveis (r2): spec que não lê ⇒ specs_ilegiveis, nada gravado (falha de leitura nunca vira "sem spec")', () => {
+  const m = montar();
+  m.semear('GM-50', [duvida('Da branch?', ['sim', 'nao'])]);
+  const spec = join(m.repo, 'docs/superpowers/specs/2026-01-01-GM-50.md');
+  chmodSync(spec, 0o000);
+  try {
+    recusa(m, m.repo, 'loop:1 1', /specs_ilegiveis/);
+  } finally {
+    chmodSync(spec, 0o644);
+  }
+  assert.match(ok(hook(m.repo, 'loop:1 1')), /Resposta registrada: sim/, 'controle: legível, responde');
+});
+
+test('responder-ledger-da-origem (r2): o `ledgerDir` é o de origin/HEAD, como o painel: a entrega com ledger não tem a pergunta (a) aberta nem no painel nem no hook', () => {
+  const m = montar({ branch: 'feat/GM-60-x', cfgOrigin: { fluxo: { idPadrao: '^[A-Z]+-\\d+$', ledgerDir: 'led' }, entrega: { politica: 'sob_demanda', base: 'main' } } });
+  writeFileSync(join(m.repo, 'harness.config.json'), JSON.stringify({ fluxo: { idPadrao: '^[A-Z]+-\\d+$' } })); // o disco sem o `ledgerDir`: só o origin o declara
+  mkdirSync(join(m.repo, 'led'));
+  writeFileSync(join(m.repo, 'led', 'GM-60.md'), '# ledger\n');
+  m.semear('GM-60', [['nota', { tipo: 'assunto', texto: 'mudou o assunto' }]]);
+  assert.equal(painel(m.repo), null, 'com o ledger a entrega está identificada: o painel não pergunta o assunto');
+  recusa(m, m.repo, 'loop:1 1', /inexistente/);
+  // controle: sem o ledger, o painel pergunta e o hook aceita
+  const c = montar({ branch: 'feat/GM-60-x', cfgOrigin: { fluxo: { idPadrao: '^[A-Z]+-\\d+$', ledgerDir: 'led' }, entrega: { politica: 'sob_demanda', base: 'main' } } });
+  c.semear('GM-60', [['nota', { tipo: 'assunto', texto: 'mudou o assunto' }]]);
+  const p = painel(c.repo);
+  assert.equal(p?.gatilho, 'a', JSON.stringify(p));
+  ok(hook(c.repo, `${p.id} 1`));
+  assert.equal(c.respostas('GM-60').length, 1);
+});
+
+test('responder-plano-do-painel (r2): o plano.json que a validação do painel recusa não identifica a entrega, e o que ela aceita identifica', () => {
+  const planoEm = (m, tasks) => { mkdirSync(m.pasta('GM-60'), { recursive: true }); writeFileSync(join(m.pasta('GM-60'), 'plano.json'), JSON.stringify({ entrega: 'GM-60', tasks })); };
+  // só `tasks` com `id`, sem `deps` nem `arquivos`: o painel descarta; o hook também
+  const a = montar({ branch: 'feat/GM-60-x' });
+  a.semear('GM-60', [['nota', { tipo: 'assunto', texto: 'mudou o assunto' }]]);
+  planoEm(a, [{ id: 'T1' }]);
+  const p = painel(a.repo);
+  assert.equal(p?.gatilho, 'a', `o painel pergunta o assunto: ${JSON.stringify(p)}`);
+  ok(hook(a.repo, `${p.id} 1`));
+  assert.equal(a.respostas('GM-60').length, 1);
+  // o plano válido identifica a entrega nos dois: sem pergunta
+  const b = montar({ branch: 'feat/GM-60-x' });
+  b.semear('GM-60', [['nota', { tipo: 'assunto', texto: 'mudou o assunto' }]]);
+  planoEm(b, [{ id: 'T1', deps: [], arquivos: ['a.txt'] }]);
+  assert.equal(painel(b.repo), null);
+  recusa(b, b.repo, 'loop:1 1', /inexistente/);
+});
+
+test('responder-entrega-que-e-link-simbolico (r2): o que não é pasta nem arquivo comum em .harness/entregas pode ser uma entrega que não se lê ⇒ diario_ilegivel com o nome', () => {
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
+  const alvo = join(m.base, 'alvo');
+  mkdirSync(alvo);
+  symlinkSync(alvo, join(m.repo, '.harness', 'entregas', 'GM-48'));
+  const t = recusa(m, m.repo, 'loop:1 1', /diario_ilegivel/);
+  assert.match(t, /GM-48/);
 });
 
 test('responder-fora-so-o-botao: a resposta digitada e a opção fora da lista não gravam em outra entrega', () => {
