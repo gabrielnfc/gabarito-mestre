@@ -25,8 +25,8 @@
  },
  {
   "nome": "T47d_grava_nota_no_diario",
-  "de": "  await avisar($, `gabarito: plugin recarregado (",
-  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'plugin recarregado' } });\n  await avisar($, `gabarito: plugin recarregado (",
+  "de": "  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
+  "para": "  if (c !== null) await gravar($, c, { agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'desvio', texto: 'pedi o reload do plugin' } });\n  await avisar($, `gabarito: pedi o reload do plugin: instalada ${v.instalada}",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
   "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
   "cwd": "plugins/gabarito-mestre"

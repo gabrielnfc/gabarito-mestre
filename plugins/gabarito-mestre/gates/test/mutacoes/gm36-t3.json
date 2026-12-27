@@ -136,6 +136,14 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T3t_aviso_afirma_a_troca",
+    "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "de": "`gabarito: pedi o reload do plugin: instalada ${v.instalada}, carregada ${v.carregada}.`",
+    "para": "`gabarito: plugin recarregado (${v.carregada} → ${v.instalada}).`",
+    "teste": "MOD_TEST_TIMEOUT=560 bash scripts/test/mod-test.sh",
+    "cwd": "plugins/gabarito-mestre"
+  },
+  {
     "nome": "T3s_build_sem_recarga",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/build.mjs",
     "de": "'vaga', 'recarga']",

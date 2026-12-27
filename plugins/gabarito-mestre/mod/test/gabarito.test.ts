@@ -7463,7 +7463,7 @@ test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 avis
   await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(1)
   expect(m.grav).toHaveLength(0) // nenhum evento: toda nota vira âncora de pergunta ao dono (GM-32 T47 r1)
-  const avisos = m.toasts.filter((t) => t.includes('plugin recarregado'))
+  const avisos = m.toasts.filter((t) => t.includes('pedi o reload do plugin: instalada'))
   expect(avisos).toHaveLength(1)
   expect(avisos[0]).toContain('2.8.0')
   expect(avisos[0]).toContain('2.8.1')
@@ -7471,6 +7471,15 @@ test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 avis
   expect(m.log.filter((l) => l.startsWith('store.set:recarga'))).toHaveLength(1) // a marca é do processo e vive no store (GM-36 T3)
   expect(marcasDe(m)).toEqual([chave36('2.8.1')])
   expect(m.store.get(chave36('2.8.1'))).toEqual({ em: expect.any(Number), sessaoNova: false })
+})
+
+test('reload-aviso-so-diz-o-que-foi-feito: o aviso do reload pedido traz as duas versões e não afirma a troca (a carregada pode seguir velha)', async ($, on) => {
+  const m = await livre46($, on, { versoes: { carregada: '2.8.1', instalada: '2.8.3' } })
+  await m.turno(); await m.clock.settle()
+  const avisos = m.toasts.filter((t) => t.includes('pedi o reload do plugin: instalada'))
+  expect(avisos).toEqual(['gabarito: pedi o reload do plugin: instalada 2.8.3, carregada 2.8.1.'])
+  expect(m.toasts.filter((t) => /recarregad|→|atualizad|passou a/.test(t))).toHaveLength(0) // nenhum aviso diz que a versão trocou
+  expect(m.toasts.filter((t) => /Digite|\/reload-plugins/.test(t))).toHaveLength(0)
 })
 
 test('recarga-mesma-versao: versão igual não chama reload nem grava', async ($, on) => {
@@ -7581,7 +7590,7 @@ test('recarga-sem-loop: sem entrega o reload roda e nenhum evento existe (só o 
   await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(1)
   expect(m.grav).toHaveLength(0)
-  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+  expect(m.toasts.filter((t) => t.includes('pedi o reload do plugin: instalada'))).toHaveLength(1)
 })
 
 test('recarga-so-fim-normal: Esc e erro de API não recarregam', async ($, on) => {
@@ -7600,7 +7609,7 @@ for (const [nome, extra] of [
     expect(m.est.reloads).toBe(1)
     expect(m.est.versoesLidas).toBe(2) // leitura antes e releitura depois
     expect(m.grav).toHaveLength(0)
-    expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(0)
+    expect(m.toasts.filter((t) => t.includes('pedi o reload do plugin: instalada'))).toHaveLength(0)
     expect(m.toasts.filter((t) => t.includes('/reload-plugins'))).toHaveLength(1)
   })
 }
@@ -7608,7 +7617,7 @@ for (const [nome, extra] of [
 test('recarga-confirma-sem-depender-da-carregada: "Reloaded: 1 plugin" e a instalada segue a nova ⇒ recarregado, mesmo com a carregada velha', async ($, on) => {
   const m = await livre46($, on, { reloadTexto: 'Reloaded: 12 plugins · 2 skills' })
   await m.turno(); await m.clock.settle()
-  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+  expect(m.toasts.filter((t) => t.includes('pedi o reload do plugin: instalada'))).toHaveLength(1)
 })
 
 test('recarga-passa-a-raiz-da-sessao: a ponte recebe a raiz do projeto da sessão', async ($, on) => {
@@ -7625,7 +7634,7 @@ test('recarga-por-processo-troca-de-id: 2 trocas de id da conversa (/clear, sem 
   m.est.sessaoId = 'sess-2'; await m.turno(); await m.clock.settle()
   m.est.sessaoId = 'sess-3'; await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(1)
-  expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(1)
+  expect(m.toasts.filter((t) => t.includes('pedi o reload do plugin: instalada'))).toHaveLength(1)
 })
 
 test('recarga-por-processo-id-novo-antes-do-1o-turno: a conversa muda antes do 1º turno recarregar ⇒ ainda 1 reload', async ($, on) => {
@@ -7818,7 +7827,7 @@ for (const [nome, extra] of [
     expect(m.est.reloads).toBe(0)
     expect(pedeReload36(m)).toHaveLength(1)
     expect(pedeReload36(m)[0]).toContain('2.8.1')
-    expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(0)
+    expect(m.toasts.filter((t) => t.includes('pedi o reload do plugin: instalada'))).toHaveLength(0)
     expect(reloadsPorSessaoNova(m)).toHaveLength(0)
   })
 }
