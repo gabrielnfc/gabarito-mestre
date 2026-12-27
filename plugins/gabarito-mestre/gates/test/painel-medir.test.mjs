@@ -51,18 +51,30 @@ function repoEm(base, branch = 'enabler/GM-14-clareza', { onboarding = true } = 
   return d;
 }
 
-/** `rodar` que usa o `gh` falso (ou nenhum) e o git real. */
-function rodarCom(modo, { log } = {}) {
+const PRAZO_DO_GIT_MS = 5000;
+
+/** `rodar` que usa o `gh` falso (ou nenhum) e o git real. O prazo do medir vale só para o `gh`; o git tem `PRAZO_DO_GIT_MS`. */
+function rodarCom(modo, { log, gitLento } = {}) {
   const vazio = mkdtempSync(join(tmpdir(), 'sem gh '));
-  return (cmd, args, { cwd, timeoutMs }) => {
+  // `gitLento` (s): o git passa por um atalho que dorme esse tempo e conta a chamada em `chamadasDoGit()`; sem ele, o git é o real.
+  let atalho = null;
+  const marcas = join(vazio, 'chamadas-git');
+  if (gitLento) {
+    atalho = join(vazio, 'git-lento');
+    writeFileSync(atalho, `#!/bin/sh\necho x >> "${marcas}"\nsleep ${gitLento}\nexec git "$@"\n`, { mode: 0o755 });
+  }
+  const rodar = (cmd, args, { cwd, timeoutMs }) => {
     const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
     if (cmd === 'gh') {
       env.PATH = modo === 'ausente' ? vazio : `${FAKE_GH}:${process.env.PATH}`;
       env.GH_MODO = modo;
       if (log) env.GH_LOG = log;
     }
-    return spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: timeoutMs, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // GM-35 T2: o prazo curto do caso (300 ms) é do `gh`; o git do medir fica com os 5 s do padrão, ou o git lento sob carga vira `git_falhou`.
+    return spawnSync(cmd === 'git' && atalho ? atalho : cmd, args, { cwd, encoding: 'utf8', timeout: cmd === 'gh' ? timeoutMs : PRAZO_DO_GIT_MS, env, stdio: ['ignore', 'pipe', 'pipe'] });
   };
+  rodar.chamadasDoGit = () => (existsSync(marcas) ? readFileSync(marcas, 'utf8').split('\n').filter((l) => l !== '').length : 0);
+  return rodar;
 }
 
 const entrada = (agentes = [], sessao = SID) => ({ session_id: sessao, agentes });
@@ -251,6 +263,18 @@ describe('medir: gh falha (nada gravado, motivo distinto, estado em painel-medir
       if (typeof motivo === 'string') assert.equal(r.falhas[0], motivo); else assert.match(r.falhas[0], motivo);
       assert.equal(fatos(d, 'GM-14', 'pr').length, 0);
       assert.equal(fatos(d, 'GM-14', 'release').length, 0);
+      assert.equal(estadoGh(d)['GM-14'].gh, 'falhou');
+    });
+  }
+
+  for (const [modo, motivo] of [['ausente', 'gh_ausente'], ['dorme', 'gh_timeout']]) {
+    test(`gh-ausente-x-timeout-git-lento: com um git que demora 0,4 s a mais, o medir com prazo de 300 ms grava branch e só o gh falha (${modo})`, () => {
+      const d = repo();
+      const rodar = rodarCom(modo, { gitLento: 0.4 });
+      const r = medir(d, { rodar, agentes: entrada(), timeoutMs: 300, agora: () => Date.parse('2026-11-11T20:00:00Z') });
+      assert.ok(rodar.chamadasDoGit() >= 1, 'o git lento foi o que o medir chamou');
+      assert.deepEqual([r.ok, r.gravados, r.falhas], [false, ['branch'], [motivo]]);
+      assert.equal(fatos(d, 'GM-14', 'branch').length, 1);
       assert.equal(estadoGh(d)['GM-14'].gh, 'falhou');
     });
   }

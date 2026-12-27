@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { montarRepo } from './fumaca-loop/caminhada.mjs';
 import {
-  analisarFronteira, CABECALHO, codigoPonte, marcaDeProgresso, dadosMedicao, ehMensagemDoDono, ehRevisor, INSTANTANEO_MAX, jaParou, lerX, negaDespacho, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
+  analisarFronteira, CABECALHO, codigoPonte, marcaDeProgresso, dadosMedicao, ehMensagemDoDono, ehRevisor, INSTANTANEO_MAX, jaParou, lerX, negaDespacho, portaDoPouso, PREFIXO_RELOGIO, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
   citarTeto, linhaDoTeto, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../src/pouso.ts';
 import { contextoDaDecisao, pousoDaFronteira, situacaoDaBaseAlta, VOLTA_DO_CLEAR_PP } from '../src/pouso.ts';
@@ -723,6 +723,14 @@ test('eh-mensagem-do-dono-prefixo-do-mod: os 3 prompts do próprio mod não são
   assert.equal(ehMensagemDoDono({ ...o, text: `${PROMPT_RETOMADA} e mais` }), false);
   assert.equal(ehMensagemDoDono({ ...o, text: `oi ${PROMPT_RETOMADA}` }), true);
   assert.equal(ehMensagemDoDono({ ...o, text: PROMPT_RETOMADA.slice(0, 20) }), true);
+});
+test('mensagem-do-dono-sem-relogio: ehMensagemDoDono recusa o texto com o prefixo do relógio no começo e aceita com ele no meio', () => {
+  const o = { origin: { kind: 'composer' }, command: null };
+  assert.equal(ehMensagemDoDono({ ...o, text: PREFIXO_RELOGIO }), false);
+  assert.equal(ehMensagemDoDono({ ...o, text: `${PREFIXO_RELOGIO}\n- GM-10 T1: pronta` }), false);
+  assert.equal(ehMensagemDoDono({ ...o, text: `oi ${PREFIXO_RELOGIO}` }), true);
+  assert.equal(ehMensagemDoDono({ ...o, text: ` ${PREFIXO_RELOGIO}` }), true);
+  assert.equal(ehMensagemDoDono({ ...o, text: PREFIXO_RELOGIO.slice(0, -1) }), true);
 });
 test('japarou-apos-aprendizado-e-mensagem: aprendizado, aprendizado.nada e dono.mensagem depois de loop.parar não o reabrem (ciclo parar ⇄ aprender)', () => {
   const parar: [TipoEvento, Record<string, unknown>] = ['loop.parar', { motivo: 'teto_rodadas', task: 'a' }];

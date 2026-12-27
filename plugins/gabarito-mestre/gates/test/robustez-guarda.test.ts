@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { decidir } from '../src/decidir.ts';
 import { precisaContexto } from '../src/classificar-alvo.ts';
 import type { ConfigGuarda, Contexto, EntradaHook } from '../src/tipos.ts';
+import { menorDe } from './_tempo-helpers.mjs';
 
 const CONFIG: ConfigGuarda = {
   ambientes: { prod: { hosts: ['api.exemplo.com'], mcps: ['mcp__supabase_prod__'], branches: ['main'] } },
@@ -52,21 +53,15 @@ describe('robustez da guarda', () => {
 
   test('comando-de-1mb-e-rapido: 1 MB de `env -a` em menos de 400 ms', () => {
     for (const comando of [`env ${'-a '.repeat(350000)}ls`, `${'ls; '.repeat(260000)}`, `echo ${'x'.repeat(1 << 20)}`]) {
-      const t0 = performance.now();
-      decidir(bash(comando), CONFIG, CTX);
-      const ms = performance.now() - t0;
+      // o tempo É a regra (custo quadrático): menor de 5; disputa de CPU só aumenta uma amostra, o custo quadrático não some
+      const ms = menorDe(5, () => { decidir(bash(comando), CONFIG, CTX); });
       assert.ok(ms < 400, `${comando.length} bytes levaram ${ms.toFixed(1)} ms`);
     }
   });
 
   test('cd-em-cadeia-nao-e-quadratico: 13 mil `cd a;` (65 KB) em menos de 400 ms', () => {
     // Menor de 5 medições: disputa de CPU com a suíte em paralelo só aumenta o tempo; custo quadrático não some.
-    let ms = Infinity;
-    for (let i = 0; i < 5; i++) {
-      const t0 = performance.now();
-      decidir(bash('cd a;'.repeat(13000)), CONFIG, CTX);
-      ms = Math.min(ms, performance.now() - t0);
-    }
+    const ms = menorDe(5, () => { decidir(bash('cd a;'.repeat(13000)), CONFIG, CTX); });
     assert.ok(ms < 400, `65 KB de cd levaram ${ms.toFixed(1)} ms`);
   });
 

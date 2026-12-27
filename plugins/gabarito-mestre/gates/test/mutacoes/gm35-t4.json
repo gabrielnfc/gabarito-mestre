@@ -1,0 +1,106 @@
+[
+  {
+    "nome": "T4a_nao_repete_a_leitura",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "tabelaDeProcessos() ?? tabelaDeProcessos();",
+    "para": "tabelaDeProcessos();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4b_repete_sempre_ate_com_a_tabela_lida",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "tabelaDeProcessos() ?? tabelaDeProcessos();",
+    "para": "(tabelaDeProcessos(), tabelaDeProcessos());",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4c_segunda_leitura_nula_volta_a_dar_copia",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "motivo: tabelaDaMorte === null ? 'processo_ilegivel' : 'copia' };",
+    "para": "motivo: 'copia' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4d_cartao_volta_a_frase_unica",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "const primeira = codigo === 'processo_ilegivel'",
+    "para": "const primeira = false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4e_renovar_regente_nao_repete",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "const tabela = tabelaDoInicio();\n  const inicio = inicioDoProcesso(pid, tabela);\n  if (inicio === null || typeof sessao",
+    "para": "const tabela = tabelaDeProcessos();\n  const inicio = inicioDoProcesso(pid, tabela);\n  if (inicio === null || typeof sessao",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4f_posse_1a_leitura_nao_repete",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "const tabela = tabelaDoInicio();\n  const inicio = inicioDoProcesso(pid, tabela);\n  if (inicio === null) return",
+    "para": "const tabela = tabelaDeProcessos();\n  const inicio = inicioDoProcesso(pid, tabela);\n  if (inicio === null) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4g_posse_leitura_da_morte_nao_repete",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "() => (tabelaDaMorte = tabelaDoInicio())",
+    "para": "() => (tabelaDaMorte = tabelaDeProcessos())",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4h_guarda_passa_a_repetir",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "const tabela = tabelaDeProcessos();\n  const atual = processoDaSessao(env, tabela);",
+    "para": "const tabela = tabelaDoInicio();\n  const atual = processoDaSessao(env, tabela);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4i_copia_com_a_tabela_lida_vira_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "motivo: tabelaDaMorte === null ? 'processo_ilegivel' : 'copia' };",
+    "para": "motivo: tabelaDaMorte !== undefined ? 'processo_ilegivel' : 'copia' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4j_outra_conversa_sem_ler_a_morte_vira_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "motivo: tabelaDaMorte === null ? 'processo_ilegivel' : 'copia' };",
+    "para": "motivo: tabelaDaMorte == null ? 'processo_ilegivel' : 'copia' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4k_cartao_com_a_frase_nova_nos_outros_motivos",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "de": "const primeira = codigo === 'processo_ilegivel'",
+    "para": "const primeira = codigo !== 'copia'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4l_repete_2_vezes",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "tabelaDeProcessos() ?? tabelaDeProcessos();",
+    "para": "tabelaDeProcessos() ?? tabelaDeProcessos() ?? tabelaDeProcessos();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T4m_regente_leitura_da_morte_nao_repete",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/vaga.js",
+    "de": "identidade(rg, { sessao, pid, inicio }, tabelaDoInicio) === 'outra'",
+    "para": "identidade(rg, { sessao, pid, inicio }, tabelaDeProcessos) === 'outra'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"^(posse-|guarda-nao|regente-|cartao-diz-processo-ilegivel: (pelo|os outros))\" test/posse-ps-lento.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

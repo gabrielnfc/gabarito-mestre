@@ -1,0 +1,50 @@
+[
+ {
+  "nome": "T5a_lista_sem_o_prefixo_do_relogio",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/pouso.js",
+  "de": "PROMPT_RECUPERACAO, PREFIXO_RELOGIO];",
+  "para": "PROMPT_RECUPERACAO];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prompt-dono-relogio-do-mod-nao-abre ../hooks/test/prompt-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5b_mod_monta_outro_prefixo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "`${PREFIXO_RELOGIO}\\n${l.join('\\n')}`",
+  "para": "`gabarito:\\n${l.join('\\n')}`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prompt-dono-relogio-do-mod-nao-abre ../hooks/test/prompt-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5c_lista_casa_em_qualquer_posicao",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "PREFIXOS_DO_MOD.some((p) => prompt.startsWith(p))",
+  "para": "PREFIXOS_DO_MOD.some((p) => prompt.includes(p))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prompt-dono-relogio-do-mod-citado-grava ../hooks/test/prompt-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5d_eh_mensagem_casa_em_qualquer_posicao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "return !PREFIXOS_DO_MOD.some((p) => text.startsWith(p));",
+  "para": "return !PREFIXOS_DO_MOD.some((p) => text.includes(p));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mensagem-do-dono-sem-relogio test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5e_eh_mensagem_sem_o_prefixo_do_relogio",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "PROMPT_RECUPERACAO, PREFIXO_RELOGIO];",
+  "para": "PROMPT_RECUPERACAO];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mensagem-do-dono-sem-relogio test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T5f_literal_do_prefixo_em_2_lugares",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "`${PREFIXO_RELOGIO}\\n${l.join('\\n')}`",
+  "para": "`gabarito (relógio):\\n${l.join('\\n')}`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=prefixo-num-lugar-so ../hooks/test/prompt-dono.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

@@ -323,7 +323,9 @@ export const CABECALHO = 'Pouso automático: o contexto foi limpo. Retome o loop
 /** Prompts que o próprio mod dispara (`prompt.submit`); o `origin.kind` deles não foi medido, então são reconhecidos pelo prefixo. */
 export const PROMPT_RETOMADA = 'Retomada pelo dono (/gabarito retomar). Continue o loop da entrega com a skill gabarito-loop: consulte a próxima ação e siga-a.';
 export const PROMPT_RECUPERACAO = 'Task em voo sem agente: o mod a reabriu. Continue o loop da entrega com a skill gabarito-loop: consulte a próxima ação com --vivos 0 e siga-a.';
-const PREFIXOS_DO_MOD                    = [CABECALHO, PROMPT_RETOMADA, PROMPT_RECUPERACAO];
+/** O começo do turno que o relógio do mod abre (REQ-REG-5, REQ-REL-1): o mod monta o texto com ele; a guarda e `ehMensagemDoDono` o reconhecem por ele. O único lugar do literal. */
+export const PREFIXO_RELOGIO = 'gabarito (relógio):';
+export const PREFIXOS_DO_MOD                    = [CABECALHO, PROMPT_RETOMADA, PROMPT_RECUPERACAO, PREFIXO_RELOGIO];
 
 /**
  * `prompt.submit` que é mensagem do dono (REQ-APR-2): origem `composer` ou `bridge`, sem comando (o composer manda `command: null`,

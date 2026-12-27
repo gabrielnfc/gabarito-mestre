@@ -1,0 +1,26 @@
+[
+  {
+    "nome": "T20a_ajudante_aponta_para_usr_bin_git",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_git-do-path.mjs",
+    "de": "const aspas = `'${real.replace(/'/g, `'\\\\''`)}'`;",
+    "para": "const aspas = `'/usr/bin/git'`;",
+    "teste": "node --experimental-strip-types --test test/git-do-path.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T20b_ajudante_usa_o_ultimo_git_do_path",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_git-do-path.mjs",
+    "de": ".map((d) => join(d, 'git')).find(executavel);",
+    "para": ".map((d) => join(d, 'git')).filter(executavel).pop();",
+    "teste": "node --experimental-strip-types --test test/git-do-path.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T20c_ajudante_nao_confere_a_permissao_de_execucao",
+    "arquivo": "plugins/gabarito-mestre/gates/test/_git-do-path.mjs",
+    "de": "try { accessSync(f, constants.X_OK); return statSync(f).isFile(); } catch { return false; }",
+    "para": "try { return statSync(f).isFile(); } catch { return false; }",
+    "teste": "node --experimental-strip-types --test test/git-do-path.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

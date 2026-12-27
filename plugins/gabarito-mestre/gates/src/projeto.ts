@@ -42,7 +42,8 @@ export type ArvoreLida = {
 export type Card = { id: string; status: string | null; titulo: string | null; atualizadoEm: string | null; planoMd: string | null; /** valor da chave de Epic no frontmatter; `null` = sem chave ou sem valor. */ epic: string | null };
 /** `integradas` = medidas no diário; `estimadas` = de PBI concluído sem registro no diário (emenda 18 p.2): nunca somam às medidas e nunca somam na previsão; no % exibido somam (D-G42). */
 /** `herdadas` (GM-21 DT10): tasks de antes do gabarito (`task.herdada`) FORA do plano; só existe com herdada (sem ela a forma é a de antes). Entram no `total` e no %, nunca nas medidas, na estimada nem no ritmo. */
-export type TasksLinha = { total: number; integradas: number; herdadas?: number; estimadas: number; restantes: number; fora: number };
+/** `semMedicao` (GM-35 T16, #164): plano válido, nenhum evento de task neste clone e card adiante da 1ª coluna ⇒ as `total` tasks não foram medidas AQUI: `restantes` é 0 e a linha fica fora do % e da previsão. Só existe nesse caso (sem ele a forma é a de antes). */
+export type TasksLinha = { total: number; integradas: number; herdadas?: number; estimadas: number; restantes: number; fora: number; semMedicao?: number };
 export type LinhaProjeto = {
   id: string;
   titulo: string | null;
@@ -83,6 +84,8 @@ export type PrevisaoProjeto = {
    */
   estimada: { restanteS: number; hora: string; pbisSemPlano: number; tasksPorPbi: number; tasks: number; texto: string } | null;
   motivo: string | null;
+  /** GM-35 T16: tasks de entregas "sem medição aqui" que ficaram FORA do tempo restante; só existe com alguma (sem ela a forma é a de antes). */
+  semMedicao?: number;
 };
 /** Grupo de PBIs ABERTOS do mesmo Epic (REQ-PRJ-3 c). `epic: null` = "sem Epic"; `titulo` vem de `opcoes.titulosEpic`. */
 export type GrupoEpic = { epic: string | null; titulo: string | null; abertos: number; ids: string[]; /** GM-23 REQ-PNL-5: o Epic só existe em worktree de outra branch (o `titulo` leva `(só em <branch>)`). */ soEm?: string };
@@ -90,7 +93,7 @@ export type EstadoProjeto = {
   linhas: LinhaProjeto[];
   /** Só com os PBIs abertos em 2 grupos ou mais (contando "sem Epic"); senão `[]`. Ordem: menor ID aberto; "sem Epic" por último. */
   grupos: GrupoEpic[];
-  totais: { pbis: number; feitos: number; foraDaConta: number; opcoes: number; /** cards em status terminal sem medição (DT5): fora de linhas, pbis, % e previsão. */ terminais: number; tasks: number; integradas: number; /** só com herdadas (GM-21 DT10) */ herdadas?: number; /** GM-23 REQ-PNL-5: PBIs cujo card só existe em worktree de outra branch (já contados em `pbis`); só existe com algum. */ deOutrasBranches?: number; estimadas: number; restantes: number; pct: number | null; pctComEstimadas: number | null; previsao: PrevisaoProjeto };
+  totais: { pbis: number; feitos: number; foraDaConta: number; opcoes: number; /** cards em status terminal sem medição (DT5): fora de linhas, pbis, % e previsão. */ terminais: number; tasks: number; integradas: number; /** só com herdadas (GM-21 DT10) */ herdadas?: number; /** GM-35 T16: tasks "sem medição aqui" (fora de tasks, restantes e %); só existe com alguma. */ semMedicao?: number; /** GM-23 REQ-PNL-5: PBIs cujo card só existe em worktree de outra branch (já contados em `pbis`); só existe com algum. */ deOutrasBranches?: number; estimadas: number; restantes: number; pct: number | null; pctComEstimadas: number | null; previsao: PrevisaoProjeto };
   avisos: string[];
 };
 
@@ -383,8 +386,13 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
       origem = comJson.caminho;
       if (!comJson.plano.ok) motivo = comJson.plano.motivo;
       else {
-        const v = validarPlano(comJson.plano.bruto);
-        if (v.ok) { plano = 'json'; taskIds = v.plano.tasks.map((t) => t.id); } else motivo = v.erro;
+        // GM-35 T16 (#164): a leitura tolera título acima de 40 colunas e avisa; quem grava ou executa o plano segue estrito
+        const v = validarPlano(comJson.plano.bruto, { leitura: true });
+        if (v.ok) {
+          plano = 'json';
+          taskIds = v.plano.tasks.map((t) => t.id);
+          for (const a of v.avisos ?? []) avisos.push(`${id}: ${a}; o painel lê o plano assim, a gravação o recusa`);
+        } else motivo = v.erro;
       }
       if (motivo !== null) { rotuloMotivo = '? plano ilegível'; avisos.push(`${id}: plano ilegível: ${motivo}`); }
     } else if (card !== null && card.planoMd !== null) {
@@ -404,7 +412,16 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
       for (const t of taskIds) {
         const doTask = eventos.filter((ev) => TIPOS_DE_TASK.includes(ev.tipo) && norm((ev.dados ?? {}).task) === t);
         const r = estadoDe(doTask);
-        if ('invalido' in r) { avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido})`); continue; }
+        if ('invalido' in r) {
+          // GM-35 T16 (#168): sequência que a gravação recusa mas que ACABA em `task.integrada` (o último por tempo, `eventos` já ordenado) conta como integrada, com o aviso do acerto
+          if (doTask[doTask.length - 1]?.tipo === 'task.integrada') {
+            integradas++; integradasIds.add(t);
+            avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido}), mas acaba em task.integrada: conta como integrada; o dono acerta com /gabarito-mestre:encerrar ${id} <PR>`);
+            continue;
+          }
+          avisos.push(`${id} ${t}: estado inválido no diário (${r.invalido})`);
+          continue;
+        }
         if (r.estado === 'integrada') { integradas++; integradasIds.add(t); }
         else if (r.estado === 'adiada' || r.estado === 'cortada') { fora++; foraIds.add(t); }
       }
@@ -426,15 +443,22 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
       const estimadas = feito ? total - integradas - herdadas : 0;
       tasks = { total, integradas, ...(herdadas > 0 ? { herdadas } : {}), estimadas, restantes: total - integradas - herdadas - estimadas, fora };
     }
+    // GM-35 T16 (#164, REQ-PNL-3): "sem medição aqui" quando valem os 4 fatos: plano.json válido com task; nenhum evento de task nem `task.herdada` no diário unido (ilegível conta como nenhum,
+    // o aviso já saiu acima); não feita; card em coluna do FL1 que NÃO é a 1ª (o predicado da regra do plano .md abaixo). O diário que veio pela metade de outro clone segue medido pela parte que existe.
+    const semMed = plano === 'json' && tasks !== null && tasks.total > 0 && !feito
+      && !eventos.some((ev) => TIPOS_DE_TASK.includes(ev.tipo) || ev.tipo === 'task.herdada')
+      && card !== null && card.status !== null && ehColunaFl1(card.status, opcoes.statusFl1) && !ehPrimeiraColuna(card.status, opcoes.statusFl1);
+    if (semMed && tasks !== null) tasks = { ...tasks, restantes: 0, semMedicao: tasks.total };
     const formatoAnterior = tasks === null && plano === 'md' && motivo === null;
     const semPlano = tasks === null && !formatoAnterior;
     const pctDe = (n: number): number | null => (tasks === null || tasks.total <= 0 ? null : Math.round((n / tasks.total) * 100));
     const herdadasL = tasks?.herdadas ?? 0;
-    const pct = tasks === null ? null : pctDe(tasks.integradas + herdadasL);
-    const pctComEstimadas = tasks === null ? null : pctDe(tasks.integradas + herdadasL + tasks.estimadas);
+    const pct = tasks === null || semMed ? null : pctDe(tasks.integradas + herdadasL);
+    const pctComEstimadas = tasks === null || semMed ? null : pctDe(tasks.integradas + herdadasL + tasks.estimadas);
     const texto0 = motivo !== null ? rotuloMotivo
       : tasks === null ? (formatoAnterior ? (feito ? 'feito, plano (formato anterior)' : 'plano (formato anterior)') : feito ? 'feito, sem plano' : 'sem plano')
         : feito ? (tasks.estimadas > 0 ? `feito (${tasks.estimadas} tasks estimadas)` : 'feito')
+          : semMed ? `sem medição aqui (${tasks.total} ${tasks.total === 1 ? 'task' : 'tasks'})`
           : pct === null ? '? sem task no plano'
             : herdadasL > 0 ? `${pct} % (${tasks.integradas + herdadasL} feitas: ${herdadasL} ${herdadasL === 1 ? 'herdada' : 'herdadas'}, ${tasks.integradas} ${tasks.integradas === 1 ? 'medida' : 'medidas'})`
               : `${pct} % (${tasks.integradas} de ${tasks.total})`;
@@ -449,9 +473,11 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
     });
   }
   // totais: medidas e estimadas separadas (p.2); o sem plano fica fora da conta; GM-20 D-G42/DT1: concluído sem `plano.json` (o .md inclusive) sai das duas pontas
-  let tasks = 0, integradas = 0, estimadas = 0, herdadas = 0;
+  let tasks = 0, integradas = 0, estimadas = 0, herdadas = 0, semMedicao = 0;
   for (const l of linhas) {
     if (l.tasks === null || (l.feito && l.plano !== 'json')) continue;
+    // GM-35 T16: "sem medição aqui" fica fora de tasks, restantes, % e previsão; só o total diz quantas
+    if (l.tasks.semMedicao !== undefined) { semMedicao += l.tasks.semMedicao; continue; }
     tasks += l.tasks.total;
     integradas += l.tasks.integradas;
     herdadas += l.tasks.herdadas ?? 0;
@@ -463,10 +489,10 @@ export function projetarProjeto(arvores: ArvoreLida[], opcoes: { agoraMs: number
     linhas,
     grupos: gruposDe(linhas, opcoes.titulosEpic, opcoes.epicSoEm),
     totais: {
-      pbis: linhas.length, ...(linhas.some((l) => l.soEm != null) ? { deOutrasBranches: linhas.filter((l) => l.soEm != null).length } : {}), opcoes: nOpcoes, terminais: nTerminais, feitos: linhas.filter((l) => l.feito).length, foraDaConta, tasks, integradas, ...(herdadas > 0 ? { herdadas } : {}), estimadas, restantes,
+      pbis: linhas.length, ...(linhas.some((l) => l.soEm != null) ? { deOutrasBranches: linhas.filter((l) => l.soEm != null).length } : {}), opcoes: nOpcoes, terminais: nTerminais, feitos: linhas.filter((l) => l.feito).length, foraDaConta, tasks, integradas, ...(herdadas > 0 ? { herdadas } : {}), ...(semMedicao > 0 ? { semMedicao } : {}), estimadas, restantes,
       pct: tasks > 0 ? Math.round(((integradas + herdadas) / tasks) * 100) : null,
       pctComEstimadas: tasks > 0 ? Math.round(((integradas + herdadas + estimadas) / tasks) * 100) : null,
-      previsao: previsaoDoProjeto(linhas, diarios, restantes, opcoes.agoraMs, opcoes.fuso),
+      previsao: { ...previsaoDoProjeto(linhas, diarios, restantes, opcoes.agoraMs, opcoes.fuso), ...(semMedicao > 0 ? { semMedicao } : {}) },
     },
     avisos,
   };

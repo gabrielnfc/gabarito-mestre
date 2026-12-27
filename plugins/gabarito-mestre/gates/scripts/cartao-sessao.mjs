@@ -678,8 +678,11 @@ const MOTIVO_DA_RECUSA_RE = /^[a-z_]{1,40}$/;
 function saidaRecusada(motivo) {
   const ap = process.env.GABARITO_VAGA;
   const apelido = typeof ap === 'string' && APELIDO_DA_VAGA_RE.test(ap) ? ap : '?';
-  const primeira = `sessão recusada: a vaga ${apelido} já tem dona; encerre`;
   const codigo = typeof motivo === 'string' && MOTIVO_DA_RECUSA_RE.test(motivo) ? motivo : 'desconhecido';
+  // GM-35 T4: `processo_ilegivel` (o `ps` não deu o processo desta sessão, nem na repetição) não diz que a vaga tem dona: ninguém tomou nada
+  const primeira = codigo === 'processo_ilegivel'
+    ? `sessão recusada: não deu para ler o processo desta sessão; a vaga ${apelido} não foi tomada; encerre`
+    : `sessão recusada: a vaga ${apelido} já tem dona; encerre`;
   return {
     saida: { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${primeira}\nmotivo: ${codigo}. Não grave nada nesta sessão.` }, systemMessage: primeira },
     falhas: [],

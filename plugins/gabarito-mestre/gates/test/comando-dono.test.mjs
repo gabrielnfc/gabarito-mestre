@@ -430,8 +430,7 @@ test('encerrar-so-pelo-hook: grava entrega.encerrada via dono com o mergedAt do 
 test('encerrar-recusas: cada causa dá block com o erro certo, 0 bytes novos em todos os diários e a pasta inexistente não nasce; o gh só é chamado depois das recusas de forma, pasta, diário e já-encerrada', () => {
   const amb = amb18();
   pasta(amb, 'GM-13', planoDe('GM-13', 'T1'));
-  mkdirSync(join(amb.dir, '.harness', 'entregas', 'GM-20'), { recursive: true }); // pasta sem diário
-  writeFileSync(join(amb.dir, '.harness', 'entregas', 'GM-20', 'plano.json'), JSON.stringify(planoDe('GM-20', 'T1')));
+  mkdirSync(join(amb.dir, '.harness', 'entregas', 'GM-20'), { recursive: true }); // pasta sem diário e SEM plano.json (GM-35 T18: com plano.json é o acerto, em encerrar-acerto.test.mjs)
   mkdirSync(join(amb.dir, '.harness', 'entregas', 'GM-21'), { recursive: true }); // diário corrompido
   writeFileSync(join(amb.dir, '.harness', 'entregas', 'GM-21', 'events.x.jsonl'), '{isto não é json\n');
   const velho = pasta(amb, 'GM-22', null, [['entrega.encerrada', { entrega: 'GM-22', pr: 7, via: 'dono', mergeado_em: MERGED_AT }]]);
@@ -477,7 +476,7 @@ test('encerrar-forma-do-argumento: vazio, espaço a mais, só a entrega, PR 0, v
   const antes = todos(amb.dir);
   const gh = ghFalso();
   for (const ruim of ['', ' ', ' GM-13 16', 'GM-13  16', 'GM-13 16 ', 'GM-13', 'GM-13 0', 'GM-13 #0', 'GM-13 16 v2.0.0', 'gm-13 16', 'GM-13 16 2.0.0 x', '../GM-13 16', 'GM-13 16;rm', 'GM-13 1234567890', 'GM-13 ##16', 'GM-13 16 2.0', 'GM-13 -1']) {
-    bloqueou(encerrar(amb, ruim, gh), /inválido \(uso: \/gabarito-mestre:encerrar <entrega> <PR> \[<versão>\|parcial\]\)/); // GM-23 T14: o uso ganha `parcial`
+    bloqueou(encerrar(amb, ruim, gh), /inválido \(uso: \/gabarito-mestre:encerrar <entrega>\[,<entrega>…\] <PR> \[<versão>\|parcial\]\)/); // GM-23 T14: o uso ganha `parcial`; GM-35 T18: e a lista de entregas
   }
   assert.deepEqual(todos(amb.dir), antes);
   assert.deepEqual(gh.chamadas(), []);

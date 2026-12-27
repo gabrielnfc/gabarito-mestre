@@ -1,0 +1,42 @@
+[
+  {
+    "nome": "T1a_sessao_le_a_entrada_1_vez",
+    "arquivo": "plugins/gabarito-mestre/gates/test/fixtures/gm31/claude",
+    "de": "while (s === undefined) {",
+    "para": "while (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern falso-espera-a-entrada test/claude-falso.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1b_gravarSessoes_escreve_direto",
+    "arquivo": "plugins/gabarito-mestre/gates/test/fixtures/gm31/claude",
+    "de": "const tmp = `${dir}/sessoes.json.${process.pid}.tmp`;",
+    "para": "const tmp = `${dir}/sessoes.json`;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern falso-grava-por-troca test/claude-falso.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1c_sessao_sem_teto_de_vida",
+    "arquivo": "plugins/gabarito-mestre/gates/test/fixtures/gm31/claude",
+    "de": "setTimeout(() => process.exit(0), ttl);",
+    "para": "void ttl;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern falso-sem-entrada-nao-trava test/claude-falso.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1d_falha_conhecida_espera_o_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (entrada.state === 'failed') throw",
+    "para": "if (entrada.state === 'failed' && deps.agora() >= reserva.prazo) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern abrir-failed-nao-espera test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1e_falha_conhecida_dorme_ate_o_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "de": "if (entrada.state === 'failed') throw",
+    "para": "if (entrada.state === 'failed') await dormir(Math.max(0, reserva.prazo - deps.agora())); if (entrada.state === 'failed') throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern abrir-failed-nao-espera test/vaga.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

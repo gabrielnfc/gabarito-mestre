@@ -158,8 +158,9 @@ class Sessao {
   /** Roda 1 operação do runner como filho desta sessão; devolve o JSON impresso. */
   async exec(env, op, via) {
     const rid = ++this.n;
+    // o teto do runner (90 s) fica ACIMA do prazo de posse do produto (60 s, ESPERA_POSSE_MS): abertura_incerta do produto sai como erro dele, nunca como "runner sem resposta"
     const r = await new Promise((ok, falha) => {
-      const t = setTimeout(() => falha(new Error(`runner sem resposta: ${JSON.stringify(op).slice(0, 200)}`)), 60000);
+      const t = setTimeout(() => falha(new Error(`runner sem resposta: ${JSON.stringify(op).slice(0, 200)}`)), 90000);
       this.pendentes.set(rid, (x) => { clearTimeout(t); ok(x); });
       this.p.stdin.write(`${JSON.stringify({ rid, env, op, via })}\n`);
     });
@@ -226,7 +227,9 @@ function novoAmbiente() {
     assert.equal(primeiroNoPath('claude', path), join(FAKE_BIN, 'claude'), 'o primeiro claude do PATH tem de ser o falso: sessão real nunca em teste');
     return {
       PATH: path, HOME: a.home, TMPDIR: a.base, GABARITO_ESTADO_DIR: a.estado, FAKE_CLAUDE_DIR: a.fake, FAKE_VAGA_JS: VAGA_JS, FAKE_TTL_MS: '60000',
-      CLAUDE_CONFIG_DIR: a.conta, CLAUDE_CODE_SESSION_ID: 'regente-1', ...extra,
+      CLAUDE_CONFIG_DIR: a.conta, CLAUDE_CODE_SESSION_ID: 'regente-1',
+      // só para a prova da corrida (GM-35 T1): o atraso que o chamador pôs no ambiente chega ao falso
+      ...(process.env.FAKE_ATRASO_GRAVAR_MS === undefined ? {} : { FAKE_ATRASO_GRAVAR_MS: process.env.FAKE_ATRASO_GRAVAR_MS }), ...extra,
     };
   };
   a.estadoEnv = { GABARITO_ESTADO_DIR: a.estado };
@@ -765,12 +768,10 @@ test('abrir-failed-conta-e-nao-prende: rc 0 com id e state failed; 1 tentativa; 
   await caso(async (a) => {
     const R = new Sessao(a, 'claude-r1');
     await registrarVaga(a, R);
-    const cfg = { esperaPosse: 1500, passo: 100 };
+    const cfg = { esperaPosse: 20000, passo: 100 };
     a.modo('failed');
-    let t0 = Date.now();
     const r1 = await abrirVaga(a, R, { cfg });
     assert.equal(r1.erro, 'abertura_falhou', JSON.stringify(r1));
-    assert.ok(Date.now() - t0 < 1200, 'não espera o prazo');
     assert.equal(vigente(a).reserva.tentativas, 1);
     assert.equal(vigente(a).reserva.ids.length, 1, 'o id da falha fica na reserva');
     // a 2ª abre logo, sem esperar o prazo
@@ -784,7 +785,7 @@ test('abrir-failed-conta-e-nao-prende: rc 0 com id e state failed; 1 tentativa; 
   await caso(async (a) => {
     const R = new Sessao(a, 'claude-r1');
     await registrarVaga(a, R);
-    const cfg = { esperaPosse: 1500, passo: 100 };
+    const cfg = { esperaPosse: 20000, passo: 100 };
     a.modo('failed');
     assert.equal((await abrirVaga(a, R, { cfg })).erro, 'abertura_falhou');
     assert.equal((await abrirVaga(a, R, { cfg })).erro, 'abertura_falhou');
@@ -797,6 +798,33 @@ test('abrir-failed-conta-e-nao-prende: rc 0 com id e state failed; 1 tentativa; 
     assert.deepEqual(vigente(a).reserva, { livre: true });
     assert.deepEqual(eventos(a).map((e) => e.tipo).filter((t) => t.startsWith('vaga.')), ['vaga.registrada', 'vaga.recuperada']);
   });
+});
+
+test('abrir-failed-nao-espera-o-prazo: com a falha já conhecida, a abertura sai antes do prazo (a menor de até 3 medidas) e consulta a lista 1 vez depois do --bg', async () => {
+  // O tempo é a regra aqui (REQ-GAT-5): vale a menor de várias medidas, nunca uma só. Cada medida é um ambiente novo; a sobra é o prazo gravado
+  // na reserva (agora + esperaPosse, do próprio produto) menos o relógio na volta do runner. Espera em laço ou espera única só voltam com o
+  // prazo vencido (sobra <= 0) em TODAS as medidas; o produto íntegro volta em ~0,3 s dos 10 s e para na 1ª medida.
+  const sobras = [];
+  for (let medida = 1; medida <= 3; medida++) {
+    let passou = false;
+    await caso(async (a) => {
+      const R = new Sessao(a, 'claude-r1');
+      await registrarVaga(a, R);
+      a.modo('failed');
+      const r = await abrirVaga(a, R, { cfg: { esperaPosse: 10000, passo: 100 } });
+      const sobra = vigente(a).reserva.prazo - Date.now();
+      assert.equal(r.erro, 'abertura_falhou', JSON.stringify(r));
+      sobras.push(sobra);
+      if (sobra <= 0) return;
+      passou = true;
+      // reforço (não fecha a regra sozinho): 1 consulta à lista depois do --bg; esperar em laço (10000 ms / passo 100) seriam dezenas
+      const chamadas = lerLinhas(join(a.fake, 'argv.jsonl')).map((x) => x.argv);
+      const aposBg = chamadas.slice(chamadas.findIndex((x) => x.includes('--bg')) + 1).filter((x) => x[0] === 'agents');
+      assert.equal(aposBg.length, 1, `consultas à lista depois do --bg: ${aposBg.length}`);
+    });
+    if (passou) break;
+  }
+  assert.ok(Math.max(...sobras) > 0, `a abertura esperou o prazo inteiro em todas as medidas (sobra do prazo, ms: ${sobras.join(', ')})`);
 });
 
 test('abrir-prazo-vira-incerta: sem entrada e sem posse até o prazo', async () => {
