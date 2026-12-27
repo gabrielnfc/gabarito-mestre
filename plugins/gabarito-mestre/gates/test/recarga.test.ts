@@ -200,3 +200,32 @@ test('reload-pede-sessao-nova (módulo recriado): marca gravada por outra instâ
   assert.match(toasts[0] as string, /sessão nova/);
   assert.equal((store.get(CHAVE) as { sessaoNova: boolean }).sessaoNova, true, 'gravado na própria marca');
 });
+
+// ---- build-cobre-recarga: o build gera e confere dist/recarga.js ----
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { MODULOS } from '../scripts/build.mjs';
+
+const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+test('build-cobre-recarga: `recarga` está no MODULOS e `build.mjs --check` cai quando dist/recarga.js difere da fonte', () => {
+  assert.ok(MODULOS.includes('recarga'), 'recarga está no MODULOS');
+  const raiz = mkdtempSync(join(tmpdir(), 'gm36-t3-build-'));
+  try {
+    cpSync(join(GATES, 'src'), join(raiz, 'src'), { recursive: true });
+    cpSync(join(GATES, 'dist'), join(raiz, 'dist'), { recursive: true });
+    const check = () => spawnSync(process.execPath, [join(GATES, 'scripts', 'build.mjs'), '--check', '--raiz', raiz], { encoding: 'utf8' });
+    assert.equal(check().status, 0, 'dist igual à fonte');
+    const dist = join(raiz, 'dist', 'recarga.js');
+    const original = readFileSync(dist, 'utf8');
+    assert.equal(original, readFileSync(join(GATES, 'dist', 'recarga.js'), 'utf8'));
+    writeFileSync(dist, `${original}\n// diferente`);
+    const r = check();
+    assert.equal(r.status, 1, 'dist diferente da fonte');
+    assert.match(`${r.stdout}${r.stderr}`, /recarga/);
+    writeFileSync(dist, original);
+    rmSync(dist);
+    assert.equal(check().status, 1, 'dist ausente');
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
+});

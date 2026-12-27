@@ -136,6 +136,14 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T3s_build_sem_recarga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/build.mjs",
+    "de": "'vaga', 'recarga']",
+    "para": "'vaga']",
+    "teste": "node --experimental-strip-types --test test/recarga.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T3r_processo_do_node_e_nao_o_pai",
     "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
     "de": "['-o', 'lstart=', '-p', String(process.ppid)]",
