@@ -36,6 +36,12 @@ type Opc = {
   clearFalha?: boolean
   /** GM-32 T46: as versões que a ponte de versões devolve (carregada na sessão × instalada); ausente ou 'falha' ⇒ a ponte não responde */
   versoes?: { carregada: unknown; instalada: unknown } | 'falha'
+  /** GM-36 T3: o processo que a ponte de versões devolve (pai do node e início) quando as versões diferem; `null` ou lixo = processo ilegível. Mutável por `est.processo` (outro processo no mesmo store) */
+  processo?: unknown
+  /** GM-36 T3: `store.get` das chaves `recarga:` nega (a marca não se lê) */
+  storeGetFalha?: boolean
+  /** GM-36 T3: `store.keys` não existe ('nega') ou devolve outra forma ('lixo'); ausente = lista as chaves */
+  storeKeys?: 'nega' | 'lixo'
   /** GM-33 T24: a ponte que grava o relatório do agente: 'falha' = sai 1; 'lanca' = nem inicia; 'relido-difere' = ok falso; 'pendente' = só termina em `est.relatorioLibera` */
   relatorio?: 'falha' | 'lanca' | 'relido-difere' | 'pendente'
   /** GM-34 T6: o que `relogio.mjs volta` devolve (objeto, ou 'falha' = nem inicia, 'rc1' = sai 1, 'lixo' = saída que não é JSON, 'pendente' = só termina em `est.relogioLibera`); ausente = o mock nega o argv (o relógio fica inativo). Mutável por `est.relogioResposta`. */
@@ -208,7 +214,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     // painel (T10)
     painel: { ...(o.painel ?? {}) } as PainelOpc, painelStdins: [] as any[], painelArgv: [] as string[][], painelInit: [] as any[], painelFlight: 0, painelLibera: [] as (() => void)[],
     surfaces: (o.surfaces ?? []) as string[], opens: [] as any[], panes: (o.panes ?? []) as any, openResult: (o.openResult ?? { isPlaced: true }) as any, notifies: [] as string[], fills: [] as any[], statuses: [] as (string | undefined)[],
-    reloads: 0, versoesLidas: 0, versoesStdin: [] as any[],
+    reloads: 0, versoesLidas: 0, versoesStdin: [] as any[], processo: (o.processo === undefined ? { ppid: 4242, inicio: 'Sat Dec 26 10:00:00 2026' } : o.processo) as unknown, // GM-36 T3
     origens: [] as any[], subStarts: [] as any[], logs: [] as string[], closes: [] as any[], registros: [] as any[], sessaoId: o.sessaoId ?? 'sess-1', ordem: [] as string[], notifyModo: (o.notify ?? 'ok') as string, rateLimits: (o.rateLimits === undefined ? [] : o.rateLimits) as any, fillIsFilled: o.fillIsFilled !== false,
     agoraMs: null as number | null,
     semTokens: o.tokensNoInicio === 'ausente', tokensAgora: typeof o.tokensNoInicio === 'number' ? o.tokensNoInicio : undefined as number | undefined, bases: [] as any[], basesLidas: 0,
@@ -279,7 +285,8 @@ function mundo($: any, on: any, o: Opc = {}) {
   on('classic.SubagentStop', () => ({}))
   on('classic.Stop', () => ({}))
   on('command.register', (_: any, e: any) => { log.push(`register:${e.name}`); est.registros.push(e); return { value: { command: e.name } } })
-  on('store.get', (_: any, e: any) => ({ value: store.get(e.key) }))
+  on('store.get', (_: any, e: any) => (o.storeGetFalha && String(e.key).startsWith('recarga:') ? { deny: 'store fora do ar' } : { value: store.get(e.key) }))
+  on('store.keys', () => (o.storeKeys === 'nega' ? { deny: 'sem keys' } : o.storeKeys === 'lixo' ? { value: 'não é lista' } : { value: [...store.keys()] })) // GM-36 T3: `$.store.keys()` (2.1.358)
   on('store.set', (_: any, e: any) => {
     log.push(`store.set:${e.key}:${(e.value as any)?.estado ?? ''}`)
     if (e.key.startsWith('painel:')) est.ordem.push(`store.set:${e.key}`)
@@ -347,7 +354,8 @@ function mundo($: any, on: any, o: Opc = {}) {
       if (String(argv[2]).startsWith('/*gabarito:versao*/')) {
         est.versoesLidas += 1; est.versoesStdin.push(q)
         if (o.versoes === undefined || o.versoes === 'falha') return { deny: 'node não iniciou' }
-        return cru0(`${JSON.stringify({ ok: true, ...o.versoes })}\n`)
+        const v = o.versoes as { carregada: unknown; instalada: unknown }
+        return cru0(`${JSON.stringify({ ok: true, ...v, processo: v.carregada !== v.instalada ? est.processo : null })}\n`) // como o script: o processo só vem quando as versões diferem
       }
       if (String(argv[2]).startsWith('/*gabarito:relatorio*/')) {
         est.relatorios.push(q); log.push('relatorio')
@@ -7444,7 +7452,13 @@ const EM_VOO46 = [EV(1, 'task.iniciada', { task: 'a', papel: 'implementador' })]
 const notas46 = (m: ReturnType<typeof mundo>) => m.grav.filter((g) => g.tipo === 'nota')
 const livre46 = async ($: any, on: any, o: Opc = {}) => { const m = mundo($, on, { percent: 10, versoes: V_NOVA, ...o }); await m.inicio(); return m }
 
-test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 aviso com as duas versões, nenhum evento no diário, nada no store', async ($, on) => {
+const PROC46 = { ppid: 4242, inicio: 'Sat Dec 26 10:00:00 2026' }
+/** A chave da marca do processo de teste para a versão instalada: `recarga:<ppid>@<início>:<versão>` (GM-36 T3) */
+const chave36 = (instalada: string, p = PROC46) => `recarga:${p.ppid}@${p.inicio}:${instalada}`
+const marcasDe = (m: ReturnType<typeof mundo>) => [...m.store.keys()].filter((k: string) => k.startsWith('recarga:'))
+const reloadsPorSessaoNova = (m: ReturnType<typeof mundo>) => m.toasts.filter((t) => /sessão nova/.test(t))
+
+test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 aviso com as duas versões, nenhum evento no diário, a marca do processo no store', async ($, on) => {
   const m = await livre46($, on)
   await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(1)
@@ -7453,7 +7467,10 @@ test('recarga-versao-nova: versão instalada nova, nada em voo: 1 reload, 1 avis
   expect(avisos).toHaveLength(1)
   expect(avisos[0]).toContain('2.8.0')
   expect(avisos[0]).toContain('2.8.1')
-  expect(m.log.filter((l) => l.startsWith('store.set:recarga'))).toHaveLength(0) // a marca é do processo, não do store
+  expect(avisos[0]).not.toContain('só muda numa sessão nova') // GM-36 T3: a frase de antes saiu do aviso do reload; quem pede a sessão nova é o aviso do turno seguinte
+  expect(m.log.filter((l) => l.startsWith('store.set:recarga'))).toHaveLength(1) // a marca é do processo e vive no store (GM-36 T3)
+  expect(marcasDe(m)).toEqual([chave36('2.8.1')])
+  expect(m.store.get(chave36('2.8.1'))).toEqual({ em: expect.any(Number), sessaoNova: false })
 })
 
 test('recarga-mesma-versao: versão igual não chama reload nem grava', async ($, on) => {
@@ -7471,11 +7488,19 @@ test('recarga-uma-vez-por-versao: o 2º turno na mesma versão não repete (marc
   expect(m.est.reloads).toBe(1)
 })
 
-test('recarga-marca-no-store: o store (da máquina) não guarda nem lê marca de recarga: marca de outro processo não cala e nada é gravado', async ($, on) => {
-  const m = await livre46($, on, { storeInicial: { 'recarga:sess-1': { estado: 'feito', versao: '2.8.1' }, 'recarga:2.8.1': { estado: 'feito', versao: '2.8.1' } } })
+test('recarga-marca-no-store: a marca vive no store e é do processo: marca de outro processo, de outra versão ou de formato antigo não cala; nenhuma delas é apagada nem alterada', async ($, on) => {
+  const outras = {
+    'recarga:sess-1': { estado: 'feito', versao: '2.8.1' }, 'recarga:2.8.1': { estado: 'feito', versao: '2.8.1' }, // formato antigo
+    [chave36('2.8.1', { ppid: 999, inicio: PROC46.inicio })]: { em: 1, sessaoNova: false }, // outro pid
+    [chave36('2.8.1', { ppid: PROC46.ppid, inicio: 'Sat Dec 26 10:00:01 2026' })]: { em: 1, sessaoNova: false }, // o mesmo pid com outro início
+    [chave36('2.8.0')]: { em: 1, sessaoNova: false }, // este processo, outra versão
+  }
+  const m = await livre46($, on, { storeInicial: outras })
   await m.turno(); await m.clock.settle()
   expect(m.est.reloads).toBe(1)
-  expect(m.log.filter((l) => l.startsWith('store.set:recarga') || l.startsWith('store.delete:recarga'))).toHaveLength(0)
+  for (const [k, v] of Object.entries(outras)) expect(m.store.get(k)).toEqual(v)
+  expect(m.log.filter((l) => l.startsWith('store.delete:recarga'))).toHaveLength(0)
+  expect(m.store.get(chave36('2.8.1'))).toEqual({ em: expect.any(Number), sessaoNova: false })
 })
 
 test('recarga-outra-versao: a marca é por versão instalada; outra versão recarrega de novo', async ($, on) => {
@@ -7615,12 +7640,15 @@ test('recarga-por-processo-sem-id-legivel: o id da conversa é irrelevante: sem 
   expect(m.est.reloads).toBe(1)
 })
 
-test('recarga-por-processo-store-nao-guarda: nenhuma chave de recarga no store, em nenhuma troca de id', async ($, on) => {
+test('recarga-por-processo-store-nao-guarda: a marca no store é do processo e da versão, nunca da conversa: 1 chave só, sem o id da conversa, em nenhuma troca de id', async ($, on) => {
   const m = await livre46($, on)
   await m.turno(); await m.clock.settle()
   m.est.sessaoId = 'sess-2'; await m.turno(); await m.clock.settle()
-  expect([...m.store.keys()].filter((k: string) => k.startsWith('recarga'))).toHaveLength(0)
-  expect(m.log.filter((l) => l.startsWith('store.set:recarga') || l.startsWith('store.delete:recarga'))).toHaveLength(0)
+  m.est.sessaoId = 'sess-3'; await m.turno(); await m.clock.settle()
+  expect(marcasDe(m)).toEqual([chave36('2.8.1')])
+  expect(marcasDe(m).some((k: string) => k.includes('sess-'))).toBe(false)
+  expect(m.log.filter((l) => l.startsWith('store.delete:recarga'))).toHaveLength(0)
+  expect(m.est.reloads).toBe(1)
 })
 
 test('recarga-por-processo-falha-no-reload: o reload falha neste processo ⇒ avisa e não repete nem com a conversa trocada', async ($, on) => {
@@ -7655,8 +7683,221 @@ test('recarga-gatilho-sem-dono: o turn.complete que não é o dono do turno (o d
   expect(m.est.versoesLidas).toBe(0)
 })
 
+// ---- GM-36 T3 (REQ-MIU-1, #165): o reload só para versão maior, 1 vez por versão e por processo; a decisão está em gates/src/recarga.ts (gates/test/recarga.test.ts) ----
+const turnos36 = async (m: ReturnType<typeof mundo>, n: number) => { for (let i = 0; i < n; i++) { await m.turno(); await m.clock.settle() } }
+const avisosDaRecarga36 = (m: ReturnType<typeof mundo>) => m.toasts.filter((t) => /plugin|reload-plugins|sessão nova/.test(t))
+const pedeReload36 = (m: ReturnType<typeof mundo>) => m.toasts.filter((t) => t.includes('/reload-plugins'))
+const D36 = 24 * 3600 * 1000
+
+test('reload-nunca-para-tras: carregada 2.8.2 e instalada 2.8.1, 10 turnos ⇒ 0 reload e 0 aviso, nada no store', async ($, on) => {
+  const m = await livre46($, on, { versoes: { carregada: '2.8.2', instalada: '2.8.1' } })
+  await turnos36(m, 10)
+  expect(m.est.reloads).toBe(0)
+  expect(avisosDaRecarga36(m)).toHaveLength(0)
+  expect(marcasDe(m)).toHaveLength(0)
+  expect(m.log.filter((l) => l.startsWith('store.set:recarga'))).toHaveLength(0)
+  expect(m.est.versoesLidas).toBe(10) // a ponte foi lida em cada turno e a ordem recusou
+})
+
+for (const [carregada, instalada, pede] of [
+  ['2.8.9', '2.8.10', true], ['2.9.0-alpha.1', '2.9.0', true], ['2.8.4', '2.9.0-alpha.1', true], // maior: 2.9.0-alpha.1 > 2.8.4
+  ['2.9.0', '2.9.0-alpha.1', false], ['2.8.4+a', '2.8.4+b', false], ['2.8.10', '2.8.9', false],
+  ['2.8.0', '2.8', false], ['2.8.0', 'latest', false], ['2.8', '2.9.0', false], ['latest', '2.9.0', false],
+] as [string, string, boolean][]) {
+  test(`reload-ordem-semver (pelo mod): ${carregada} → ${instalada} ${pede ? 'pede o reload' : 'não pede nem avisa'}`, async ($, on) => {
+    const m = await livre46($, on, { versoes: { carregada, instalada } })
+    await turnos36(m, 3)
+    expect(m.est.reloads).toBe(pede ? 1 : 0)
+    if (!pede) expect(avisosDaRecarga36(m).filter((t) => !/sessão nova/.test(t))).toHaveLength(0)
+  })
+}
+
+test('reload-marca-antes-do-reload: a marca é gravada e relida no store ANTES do reload ser pedido (a ordem das chamadas)', async ($, on) => {
+  const m = await livre46($, on)
+  await turnos36(m, 1)
+  const gravou = m.log.findIndex((l) => l.startsWith('store.set:recarga:'))
+  const recarregou = m.log.indexOf('reload')
+  expect(gravou).toBeGreaterThanOrEqual(0)
+  expect(recarregou).toBeGreaterThan(gravou)
+  expect(m.log.slice(gravou, recarregou).filter((l) => l === 'store.set:' + chave36('2.8.1') + ':')).toHaveLength(1)
+})
+
+test('reload-por-processo: 2 processos no mesmo store ⇒ 1 reload cada; o mesmo pid com outro início é outro processo; o mesmo processo não pede de novo, nem depois de /clear', async ($, on) => {
+  const m = await livre46($, on)
+  const A = PROC46, B = { ppid: 5151, inicio: PROC46.inicio }, C = { ppid: PROC46.ppid, inicio: 'Sat Dec 26 10:00:01 2026' }
+  await turnos36(m, 1)
+  expect(m.est.reloads).toBe(1) // A
+  m.est.processo = B; await turnos36(m, 1)
+  expect(m.est.reloads).toBe(2) // B, o mesmo store
+  m.est.processo = C; await turnos36(m, 1)
+  expect(m.est.reloads).toBe(3) // o mesmo pid de A, outro início: outro processo
+  for (const p of [A, B, C, A, B, C]) { m.est.processo = p; m.est.sessaoId = `sess-${p.ppid}-${p.inicio.length}`; await turnos36(m, 2) }
+  expect(m.est.reloads).toBe(3) // cada um 1 vez, qualquer que seja a ordem e o id da conversa
+  expect(marcasDe(m).sort()).toEqual([chave36('2.8.1', A), chave36('2.8.1', B), chave36('2.8.1', C)].sort())
+})
+
+test('reload-por-processo (a mesma marca vale para os dois turnos do mesmo processo): outro processo com a marca de A no store não recarrega e avisa a sessão nova 1 vez', async ($, on) => {
+  const m = await livre46($, on, { storeInicial: { [chave36('2.8.1')]: { em: 1, sessaoNova: false } } })
+  await turnos36(m, 5)
+  expect(m.est.reloads).toBe(0)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+})
+
+test('reload-pede-sessao-nova: carregada igual depois do reload ⇒ 1 aviso de sessão nova no turno seguinte, gravado na própria marca; 10 turnos ⇒ ainda 1', async ($, on) => {
+  const m = await livre46($, on)
+  await turnos36(m, 1)
+  expect(m.est.reloads).toBe(1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(0) // o aviso do reload é o de "recarregado"; o da sessão nova vem no turno seguinte
+  await turnos36(m, 1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+  expect(reloadsPorSessaoNova(m)[0]).toContain('2.8.0')
+  expect(reloadsPorSessaoNova(m)[0]).toContain('2.8.1')
+  expect(m.store.get(chave36('2.8.1'))).toEqual({ em: expect.any(Number), sessaoNova: true })
+  await turnos36(m, 8)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+  expect(m.est.reloads).toBe(1)
+})
+
+test('reload-pede-sessao-nova (atualização que pegou): a carregada passa a ser a instalada depois do reload ⇒ nenhum aviso de sessão nova', async ($, on) => {
+  const o: Opc = { percent: 10, versoes: V_NOVA }
+  const m = mundo($, on, o); await m.inicio()
+  await turnos36(m, 1)
+  o.versoes = { carregada: '2.8.1', instalada: '2.8.1' }
+  await turnos36(m, 5)
+  expect(m.est.reloads).toBe(1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(0)
+})
+
+test('reload-pede-sessao-nova (reload que lançou já avisou): o aviso do /reload-plugins basta; o da sessão nova não vem depois, em 10 turnos', async ($, on) => {
+  const m = await livre46($, on, { reloadFalha: true })
+  await turnos36(m, 10)
+  expect(m.est.reloads).toBe(1)
+  expect(pedeReload36(m)).toHaveLength(1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(0)
+  expect(m.store.get(chave36('2.8.1'))).toEqual({ em: expect.any(Number), sessaoNova: true })
+})
+
+test('reload-pede-sessao-nova (reload sem confirmação): o aviso de "não confirmei" não cala o da sessão nova, que vem 1 vez no turno seguinte', async ($, on) => {
+  const m = await livre46($, on, { reloadTexto: 'ok' })
+  await turnos36(m, 6)
+  expect(m.est.reloads).toBe(1)
+  expect(m.toasts.filter((t) => t.includes('não consegui confirmar'))).toHaveLength(1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+})
+
+test('reload-pede-sessao-nova (sem marca ainda não é sessão nova): task em voo adia o reload e nenhum aviso de sessão nova sai enquanto não houve reload', async ($, on) => {
+  const m = await livre46($, on, { eventos: EM_VOO46 })
+  await turnos36(m, 5)
+  expect(m.est.reloads).toBe(0)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(0)
+  expect(marcasDe(m)).toHaveLength(0)
+})
+
+test('reload-pede-sessao-nova (outra versão): a marca da 2.8.1 já avisada não cala a 2.8.2: novo reload e novo aviso de sessão nova', async ($, on) => {
+  const o: Opc = { percent: 10, versoes: V_NOVA }
+  const m = mundo($, on, o); await m.inicio()
+  await turnos36(m, 4)
+  expect(m.est.reloads).toBe(1)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+  o.versoes = { carregada: '2.8.0', instalada: '2.8.2' }
+  await turnos36(m, 4)
+  expect(m.est.reloads).toBe(2)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(2)
+})
+
+for (const [nome, extra] of [
+  ['store que nega gravar', { storeSetFalha: true }], ['store que não guarda', { storeNaoGrava: true }], ['store que guarda outra coisa', { storeGravaOutro: true }],
+  ['store que nega ler a marca', { storeGetFalha: true }], ['processo ilegível (nulo)', { processo: null }], ['processo ilegível (sem início)', { processo: { ppid: 4242 } }],
+  ['processo ilegível (pid inválido)', { processo: { ppid: 0, inicio: 'Sat Dec 26 10:00:00 2026' } }], ['processo ilegível (início em outro idioma)', { processo: { ppid: 4242, inicio: 'sáb dez 26 10:00:00 2026' } }],
+] as [string, Opc][]) {
+  test(`reload-marca-falha: ${nome} ⇒ 0 reload e 1 aviso que pede /reload-plugins, em 10 turnos`, async ($, on) => {
+    const m = await livre46($, on, extra)
+    await turnos36(m, 10)
+    expect(m.est.reloads).toBe(0)
+    expect(pedeReload36(m)).toHaveLength(1)
+    expect(pedeReload36(m)[0]).toContain('2.8.1')
+    expect(m.toasts.filter((t) => t.includes('plugin recarregado'))).toHaveLength(0)
+    expect(reloadsPorSessaoNova(m)).toHaveLength(0)
+  })
+}
+
+test('reload-marca-falha (marca ilegível no store): o valor sob a chave do processo que não tem a forma da marca ⇒ 0 reload e 1 aviso; o valor segue como estava', async ($, on) => {
+  const m = await livre46($, on, { storeInicial: { [chave36('2.8.1')]: 'lixo' } })
+  await turnos36(m, 4)
+  expect(m.est.reloads).toBe(0)
+  expect(pedeReload36(m)).toHaveLength(1)
+  expect(m.store.get(chave36('2.8.1'))).toBe('lixo')
+})
+
+test('reload-marca-falha (a marca volta com o store): o store que nega no 1º turno e volta no 2º ⇒ o reload sai 1 vez, com a marca gravada antes', async ($, on) => {
+  const o: Opc = { percent: 10, versoes: V_NOVA, storeSetFalha: true }
+  const m = mundo($, on, o); await m.inicio()
+  await turnos36(m, 2)
+  expect(m.est.reloads).toBe(0)
+  o.storeSetFalha = false
+  await turnos36(m, 3)
+  expect(m.est.reloads).toBe(1)
+  expect(m.log.findIndex((l) => l.startsWith('store.set:recarga:'))).toBeLessThan(m.log.indexOf('reload'))
+})
+
+const VELHA36 = (agora: number, dias: number, extra: Record<string, unknown> = {}) => ({ em: agora - dias * D36, sessaoNova: true, ...extra })
+
+test('reload-limpa-as-velhas: ao gravar marca nova, saem as com mais de 30 dias, e só chaves com o prefixo recarga:', async ($, on) => {
+  const m = await livre46($, on)
+  const agora = Number(await m.clock.now())
+  const velha1 = chave36('2.7.0', { ppid: 11, inicio: PROC46.inicio }), velha2 = chave36('2.7.1', { ppid: 12, inicio: PROC46.inicio })
+  const limite = chave36('2.7.2', { ppid: 13, inicio: PROC46.inicio }), recente = chave36('2.8.0', { ppid: 14, inicio: PROC46.inicio })
+  const alheias: Record<string, unknown> = {
+    'pouso:/outro/.harness/entregas/PBI-9': { estado: 'pousando', desde: agora - 90 * D36, em: agora - 90 * D36 }, // outra chave, velha (de outra entrega): não é nossa
+    'recargas:parecida': { em: agora - 90 * D36 }, 'painel:prefs': { em: agora - 90 * D36 }, 'recarga:legado': { estado: 'feito', versao: '2.8.1' }, // sem `em`
+  }
+  m.store.set(velha1, VELHA36(agora, 31)); m.store.set(velha2, VELHA36(agora, 400, { sessaoNova: false })); m.store.set(limite, VELHA36(agora, 30)); m.store.set(recente, VELHA36(agora, 29))
+  for (const [k, v] of Object.entries(alheias)) m.store.set(k, v)
+  await turnos36(m, 1)
+  expect(m.est.reloads).toBe(1)
+  expect(m.store.has(velha1)).toBe(false)
+  expect(m.store.has(velha2)).toBe(false)
+  expect(m.store.has(limite)).toBe(true) // exatamente 30 dias: fica
+  expect(m.store.has(recente)).toBe(true)
+  for (const [k, v] of Object.entries(alheias)) expect(m.store.get(k)).toEqual(v)
+  expect(m.store.has(chave36('2.8.1'))).toBe(true) // a marca do próprio processo, recém-gravada, nunca sai
+  expect(m.log.filter((l) => l.startsWith('store.delete:'))).toEqual([`store.delete:${velha1}`, `store.delete:${velha2}`])
+  expect(m.log.indexOf('store.delete:' + velha1)).toBeLessThan(m.log.indexOf('reload')) // a limpeza é ao gravar a marca, antes do reload
+})
+
+test('reload-limpa-as-velhas (só ao gravar marca nova): turno que não grava marca (versão igual, mais velha, aviso de sessão nova) não limpa', async ($, on) => {
+  const o: Opc = { percent: 10, versoes: { carregada: '2.8.1', instalada: '2.8.1' } }
+  const m = mundo($, on, o); await m.inicio()
+  const agora = Number(await m.clock.now())
+  const velha = chave36('2.7.0', { ppid: 11, inicio: PROC46.inicio })
+  m.store.set(velha, VELHA36(agora, 90))
+  await turnos36(m, 2) // iguais
+  o.versoes = { carregada: '2.8.2', instalada: '2.8.1' }
+  await turnos36(m, 2) // a instalada é mais velha
+  m.store.set(chave36('2.8.1'), { em: agora, sessaoNova: false })
+  o.versoes = V_NOVA
+  await turnos36(m, 2) // a marca existe: só o aviso da sessão nova
+  expect(m.est.reloads).toBe(0)
+  expect(reloadsPorSessaoNova(m)).toHaveLength(1)
+  expect(m.store.has(velha)).toBe(true)
+  expect(m.log.filter((l) => l.startsWith('store.delete:recarga'))).toHaveLength(0)
+})
+
+for (const [nome, extra] of [['sem `store.keys`', { storeKeys: 'nega' }], ['`store.keys` que devolve outra forma', { storeKeys: 'lixo' }]] as [string, Opc][]) {
+  test(`reload-limpa-as-velhas (${nome}): segue sem limpar; o reload e a marca saem como sempre`, async ($, on) => {
+    const m = await livre46($, on, extra)
+    const agora = Number(await m.clock.now())
+    const velha = chave36('2.7.0', { ppid: 11, inicio: PROC46.inicio })
+    m.store.set(velha, VELHA36(agora, 90))
+    await turnos36(m, 3)
+    expect(m.est.reloads).toBe(1)
+    expect(m.store.has(velha)).toBe(true)
+    expect(m.store.has(chave36('2.8.1'))).toBe(true)
+  })
+}
+
 // ─────────────────────────────────────────────────────────────── GM-33 T24 (REQ-CTX-1, MA-3): `agent.report` troca o retorno pelo recibo
-const SHA40 = 'a1b2c3d4e5'.repeat(4)
+const SHA40 ='a1b2c3d4e5'.repeat(4)
 const RECIBO_OK = { resultado: 'APROVADO', sha: SHA40, bloqueia: [], proxima: 'integrar T24', relatorio: '.tmp-gabarito/relatorio-revisor-r1.md', faltou: [] }
 const LONGO = `Resumo da revisão da T24: tudo conferido.\n\n${'detalhe do trabalho feito. '.repeat(120)}\nCOLA-DO-TEXTO-ORIGINAL-FIM`
 const RELATORIO = (m: ReturnType<typeof mundo>) => m.est.relatorios as { dir: string; nome: string; texto: string }[]

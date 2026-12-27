@@ -8,7 +8,7 @@
  *
  * LIMITE DECLARADO (S2b, t0a.md): uma chamada isolada chega como `ToolGroup` de 1 (o site `ToolUse` disparou 0 vezes em 6 medições), por isso este módulo NÃO
  * registra `ToolUse`. Só `Read` solo foi medido; Bash, Edit e Agent solo são presumidos. Medição em emulação pyte, sem terminal real.
- * Sem `node:*`, sem `import()` (o runner do mod só importa arquivos relativos).
+ * Sem `node:*`, sem importação dinâmica (o runner do mod só importa arquivos relativos; o texto de uma importação dinâmica, até em comentário, faz o Claude Code recriar o módulo em todo reload: #165).
  */
 import { linhaDoGrupo } from '../gates/dist/ferramentas.js';
 
