@@ -255,6 +255,17 @@ function blobsDoRaw(texto) {
   return porCaminho;
 }
 
+/** O clone é raso? `git rev-parse --is-shallow-repository` (no orçamento). Num clone raso o histórico cortado não deixa saber se o commit do merge chegou à base nem o que entrou nela depois: a prova recusa antes de olhar o conteúdo. `{ok:true, raso}` ou o erro de `pr_nao_conferido`. */
+function cloneRaso(orc, raiz) {
+  const s = orc.git(['rev-parse', '--is-shallow-repository'], raiz);
+  if (!s.ok) return s;
+  if (s.r.status !== 0) return naoConferido(`o git rev-parse --is-shallow-repository saiu com rc ${s.r.status}: ${String(s.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}`);
+  const saida = String(s.r.stdout).trim();
+  // só `true` e `false` são resposta; vazio ou outra coisa é não saber (ausente não é "não raso")
+  if (saida !== 'true' && saida !== 'false') return naoConferido(`o git rev-parse --is-shallow-repository não disse true nem false (saída ${JSON.stringify(saida.slice(0, 40))})`);
+  return { ok: true, raso: saida === 'true' };
+}
+
 /**
  * GM-36 T9 (D-G28): a base foi reescrita depois do release e o commit do merge não é ancestral dela. A prova passa a ser o CONTEÚDO: os arquivos que a PR deixou (`git diff --raw` do commit do merge
  * contra o 1º pai) com o MESMO blob, no mesmo caminho, na linha principal da base (1º pai, `git log --first-parent --diff-merges=first-parent`) desde o merge menos 5 min. Com `-m` um hotfix que já
@@ -265,12 +276,7 @@ function blobsDoRaw(texto) {
 function provarPeloConteudo(orc, raiz, oid, mergedAt, refs) {
   const d = orc.git(['diff', '--raw', '-z', '--no-abbrev', '--no-renames', `${oid}^`, oid], raiz);
   if (!d.ok) return d;
-  if (d.r.status !== 0) {
-    const erro = String(d.r.stderr ?? '').trim();
-    // o pai do commit não está no clone (clone raso): o git diz "unknown revision"; o comando que completa o histórico vai na recusa
-    const raso = /unknown revision|ambiguous argument|bad revision|bad object/i.test(erro) ? ': o clone parece raso (falta o pai do commit); rode `git fetch --unshallow` e repita o comando' : '';
-    return naoConferido(`o git diff do commit do merge ${oid.slice(0, 12)} saiu com rc ${d.r.status}: ${erro.slice(0, 200) || 'sem mensagem'}${raso}`);
-  }
+  if (d.r.status !== 0) return naoConferido(`o git diff do commit do merge ${oid.slice(0, 12)} saiu com rc ${d.r.status}: ${String(d.r.stderr ?? '').trim().slice(0, 200) || 'sem mensagem'}`);
   const daPr = blobsDoRaw(String(d.r.stdout));
   const desde = new Date(Date.parse(mergedAt) - FOLGA_DO_MERGE_MS).toISOString();
   const naBase = new Map();
@@ -319,7 +325,12 @@ async function provarPr(raiz, pr, opcoes, contexto = { comDiario: [] }) {
   if (existe.r.status !== 0) {
     // GM-36 T9: o commit que saiu da base ainda vem do remoto por sha; o hook não roda o fetch (rede, orçamento). A entrega com diário também se encerra pelo caminho de 1 entrega, que não pede o commit.
     const sozinha = contexto.comDiario.map((id) => `/${PREFIXO}encerrar ${id} ${pr}${contexto.versao === undefined ? '' : ` ${contexto.versao}`}`);
-    return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está no git local: rode \`git fetch origin ${oid}\` e repita o comando${sozinha.length === 0 ? '' : `; a entrega com diário também se encerra sozinha, sem esta prova: ${sozinha.join(' ; ')}`}`);
+    const aviso = sozinha.length === 0 ? '' : `; a entrega com diário também se encerra sozinha, sem esta prova: ${sozinha.join(' ; ')}`;
+    // clone raso: o fetch do sha traz o commit e deixa o clone raso, e a prova seguinte não vale; o comando que completa o histórico vem primeiro
+    const raso = cloneRaso(orc, raiz);
+    if (!raso.ok) return raso;
+    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está no git local e o clone é raso: rode \`git fetch --unshallow\` e repita o comando${aviso}`);
+    return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não está no git local: rode \`git fetch origin ${oid}\` e repita o comando${aviso}`);
   }
   let dentro = false;
   const foras = [];
@@ -331,6 +342,11 @@ async function provarPr(raiz, pr, opcoes, contexto = { comDiario: [] }) {
   }
   if (!dentro) {
     if (foras.length === 0) return naoConferido(`a base ${JSON.stringify(base)} não existe no git local (nem origin/${base}): rode git fetch e repita`);
+    // GM-36 T9 r3: clone raso ⇒ recusa ANTES do conteúdo. No clone raso o commit do corte sai no `git log` como raiz, com todos os arquivos da árvore e a data dele, e o `git fetch origin <sha>` traz o pai do merge:
+    // o diff sairia com rc 0 e provaria com conteúdo que já estava na base antes do merge. O comando que completa o histórico vai na recusa; depois dele o resultado é o do clone completo.
+    const raso = cloneRaso(orc, raiz);
+    if (!raso.ok) return raso;
+    if (raso.raso) return naoConferido(`o commit do merge ${oid.slice(0, 12)} do PR #${pr} não é ancestral da base ${JSON.stringify(base)} no git local, e o clone é raso (o histórico cortado não deixa dizer se ele chegou à base): rode \`git fetch --unshallow\` e repita o comando`);
     // GM-36 T9 r2: o conteúdo é lido numa base só, a 1ª da lista: `origin/<base>` quando ela existe, a local só quando a origin não existe. Um commit local não publicado nunca prova a PR perdida da origin.
     const c = provarPeloConteudo(orc, raiz, oid, j.mergedAt, foras.slice(0, 1));
     if (!c.ok) return c;
@@ -353,11 +369,21 @@ function lerTodosOsPlanos(raiz) {
   const dir = `${raiz}/.harness/entregas`;
   const legiveis = [];
   const ilegiveis = [];
-  let nomes = [];
-  try { nomes = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch (e) {
+  let entradas = [];
+  try { entradas = readdirSync(dir, { withFileTypes: true }); } catch (e) {
     // pasta que não existe: não há outro plano; pasta que não se lista: não sei se há, e na dúvida só o plano.json prova
     if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') ilegiveis.push('.harness/entregas');
   }
+  // link simbólico: não sei de quem é o plano para onde ele aponta; na dúvida só o plano.json prova. Link para arquivo, como arquivo solto, não é entrega
+  const nomes = [];
+  for (const d of entradas) {
+    if (d.isDirectory()) { nomes.push(d.name); continue; }
+    if (!d.isSymbolicLink()) continue;
+    let alvo = null;
+    try { alvo = statSync(`${dir}/${d.name}`); } catch { /* link quebrado: ilegível */ }
+    if (alvo === null || alvo.isDirectory()) ilegiveis.push(d.name);
+  }
+  nomes.sort();
   for (const id of nomes) {
     const p = lerPlanoDaProva(`${dir}/${id}`);
     if (p.estado === 'ok') legiveis.push({ id, plano: p.arquivos });
