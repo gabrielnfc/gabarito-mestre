@@ -102,5 +102,21 @@
     "para": "(veredito ou `concluir` sem `--motivo` devolve a vez)",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"skill-retomada-excecao\" test/skills-shell.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5n_tokens_usam_a_mediana_de_arquivos_do_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "const limite = limiteDoOrcamento(medK, arquivos, arquivosMedK);",
+    "para": "const limite = limiteDoOrcamento(medK, arquivos, arquivosMedT);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5o_resumo_de_tokens_perde_os_arquivos",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "das integradas (arquivos: ${arquivos} na task, ${arquivosMedK} na mediana); limite ${Math.round(limite)} tokens",
+    "para": "das integradas; limite ${Math.round(limite)} tokens",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"orcamento-\" test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
