@@ -1,0 +1,98 @@
+[
+  {
+    "nome": "T2a_nao_abre_na_falha",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "if (await abrirNaFalha($, cwd, s, listadas)) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2b_abre_o_fechado_pelo_dono",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "return S.local === 'lateral' && !S.fechadaPeloDono && S.prefs.ligado !== false;",
+    "para": "return S.local === 'lateral' && S.prefs.ligado !== false;",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2c_abre_a_cada_falha",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "if (!podeAbrir() || S.aberta) return false;",
+    "para": "if (!podeAbrir()) return false;",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2d_abre_sem_onboarding",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "return await comOnboarding($, cwd);",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2e_abre_com_sem_loop",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "if (S.ultimaOkMs !== null || s.classe === 'sem_loop') return false;",
+    "para": "if (S.ultimaOkMs !== null) return false;",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2f_abre_depois_de_leitura_boa",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "if (S.ultimaOkMs !== null || s.classe === 'sem_loop') return false;",
+    "para": "if (s.classe === 'sem_loop') return false;",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2g_abre_com_a_pane_ja_listada",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "if (Array.isArray(listadas) && listadas.some((x) => x?.id === ID_PANE)) return false;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2h_abre_desligado_na_preferencia",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "return S.local === 'lateral' && !S.fechadaPeloDono && S.prefs.ligado !== false;",
+    "para": "return S.local === 'lateral' && !S.fechadaPeloDono;",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2i_abre_com_local_acima",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "return S.local === 'lateral' && !S.fechadaPeloDono && S.prefs.ligado !== false;",
+    "para": "return !S.fechadaPeloDono && S.prefs.ligado !== false;",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2j_script_volta_a_ter_o_texto_import",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "import\\x28url).then",
+    "para": "import(url).then",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2k_comentario_volta_a_ter_o_texto_import",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "sem import dinâmico",
+    "para": "sem import()",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T2l_script_do_onboarding_quebrado",
+    "arquivo": "plugins/gabarito-mestre/mod/painel.mjs",
+    "de": "import\\x28url).then",
+    "para": "import\\x29url).then",
+    "teste": "node --experimental-strip-types --test test/painel-abre-na-falha.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
