@@ -158,5 +158,53 @@
     "para": "grep -c \"^- #\")\" -eq 5 ]",
     "teste": "bash ../scripts/test/texto.test.sh",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10u_135_nao_segue_aberta",
+    "arquivo": "CHANGELOG.md",
+    "de": "e a issue segue aberta. Teste: `total-no-proxima",
+    "para": "e a issue fica. Teste: `total-no-proxima",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v_135_aparece_em_issues_que_fecham",
+    "arquivo": "CHANGELOG.md",
+    "de": "que parava a task grande. Teste:",
+    "para": "que parava a task grande (#135). Teste:",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10w_150_dada_como_fechada_no_responder",
+    "arquivo": "CHANGELOG.md",
+    "de": "quando o id já foi respondido ou adiado em alguma,",
+    "para": "quando o id já foi respondido, fechado ou adiado em alguma,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10x_changelog_com_caminho_da_maquina",
+    "arquivo": "CHANGELOG.md",
+    "de": "Ajustes (GM-36): o plugin deixa",
+    "para": "Ajustes (GM-36, /Users/x): o plugin deixa",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y_changelog_sem_a_linha_do_evento_novo",
+    "arquivo": "CHANGELOG.md",
+    "de": "- Nenhum evento novo nem campo novo no diário.\n\n### Para quem já usa\n\n- Nada a configurar. A sessão que já está aberta",
+    "para": "### Para quem já usa\n\n- Nada a configurar. A sessão que já está aberta",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-diz-onde-aparece\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10z_readme_cita_a_165",
+    "arquivo": "README.md",
+    "de": "(a causa era o texto",
+    "para": "(#165, a causa era o texto",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"texto-da-2-8-5-readme\" test/skills-shell.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
