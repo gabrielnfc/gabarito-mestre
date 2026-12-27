@@ -3,6 +3,8 @@
  * Cenas do spike (3h, 3i) pelos scripts reais: `painel-medir.mjs` (gh falso, nenhuma rede) e `painel.mjs estado` (processo filho), repositório descartável em TMPDIR.
  *
  * Casos: release-so-na-next · release-na-base-some · release-encerrada-pelo-dono · release-fato-antigo · release-publicada-igual · release-perguntas.
+ * Correção r1 (review): release-na-base-sem-encerrar (base next e develop, PR na própria base antes da última integração: o `medir` não encerra, a trilha decide) ·
+ * release-base-declarada (`baseDaTrilha`; repo de `master` sem `entrega.base` como na 2.8.4) · release-pr-de-outra-entrega · release-ligada-por-resposta · release-aviso-do-titulo.
  * Mutações (gates/test/mutacoes/gm36-t8.json): T8a PR em next publica · T8b a encerrada do dono não vence · T8c base next com PR em main deixa de publicar ·
  * T8d o aviso some · T8e fato sem base deixa de publicar.
  */
@@ -17,6 +19,7 @@ import * as diario from '../dist/diario.js';
 import { entregaPublicada } from '../dist/guarda.js';
 import { prForaDaBaseDaEntrega, trilhaDe } from '../dist/trilha.js';
 import { medir } from '../scripts/painel-medir.mjs';
+import { baseDaTrilha } from '../scripts/painel.mjs';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
 
 const G = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,18 +32,18 @@ const amb = () => { const e = { ...process.env }; for (const k of Object.keys(e)
 const sha = (m) => execFileSync('shasum', ['-a', '256', join(m.repo, m.spec)], { encoding: 'utf8' }).slice(0, 64);
 
 /** Repositório descartável com origin, a branch da entrega e `harness.config.json` com a base da entrega. */
-function montar({ base = 'main', aprovada = true } = {}) {
+function montar({ base = 'main', aprovada = true, tronco = 'main', declara = true } = {}) {
   const raiz = realpathSync(mkdtempSync(join(tmpdir(), 'rsn-')));
   const repo = join(raiz, 'repo'); mkdirSync(repo);
-  git(repo, 'init', '-q', '-b', 'main'); git(repo, 'config', 'user.email', 't@t.test'); git(repo, 'config', 'user.name', 't'); git(repo, 'config', 'commit.gpgsign', 'false');
+  git(repo, 'init', '-q', '-b', tronco); git(repo, 'config', 'user.email', 't@t.test'); git(repo, 'config', 'user.name', 't'); git(repo, 'config', 'commit.gpgsign', 'false');
   mkdirSync(join(repo, 'docs/superpowers/specs'), { recursive: true });
   const spec = `docs/superpowers/specs/2026-01-01-${ID}.md`;
   writeFileSync(join(repo, spec), `# Spec ${ID}\n\nPBI: ${ID}\n\n## A\n`);
-  writeFileSync(join(repo, 'harness.config.json'), JSON.stringify({ fluxo: { idPadrao: 'GM-\\d+' }, entrega: { politica: 'sob_demanda', base } }));
+  writeFileSync(join(repo, 'harness.config.json'), JSON.stringify({ fluxo: { idPadrao: 'GM-\\d+' }, entrega: declara ? { politica: 'sob_demanda', base } : { politica: 'sob_demanda' } }));
   git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'i');
-  const bare = join(raiz, 'o.git'); mkdirSync(bare); git(bare, 'init', '-q', '--bare', '-b', 'main');
-  git(repo, 'remote', 'add', 'origin', bare); git(repo, 'push', '-q', 'origin', 'main'); git(repo, 'remote', 'set-head', 'origin', 'main');
-  if (base !== 'main') { git(repo, 'branch', base); git(repo, 'push', '-q', 'origin', base); }
+  const bare = join(raiz, 'o.git'); mkdirSync(bare); git(bare, 'init', '-q', '--bare', '-b', tronco);
+  git(repo, 'remote', 'add', 'origin', bare); git(repo, 'push', '-q', 'origin', tronco); git(repo, 'remote', 'set-head', 'origin', tronco);
+  if (declara && base !== tronco) { git(repo, 'branch', base); git(repo, 'push', '-q', 'origin', base); }
   git(repo, 'checkout', '-qb', `feat/${ID}-x`);
   const dir = join(repo, '.harness/entregas', ID); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'plano.json'), JSON.stringify({ entrega: ID, spec, tasks: [{ id: 'T1', titulo: 'um', deps: [], arquivos: ['a'] }, { id: 'T2', titulo: 'dois', deps: ['T1'], arquivos: ['b'] }] }));
@@ -256,4 +259,121 @@ test('release-perguntas: na cena 3i a dúvida e a spec por aprovar continuam no 
   assert.ok(p.depende.includes('spec aguardando aprovação'), JSON.stringify(p));
   assert.ok(p.depende.includes(MERGE), JSON.stringify(p));
   assert.equal(p.avisos.length, 1, JSON.stringify(p.avisos));
+});
+
+/** `mergedAt` 1 h antes do 1º evento do diário: o `medir` não encerra (a PR é anterior à última integração), a decisão é só da trilha e do aviso. */
+const ANTES = () => new Date(T0 - 3600e3).toISOString();
+const itensDaRelease = (p) => p.depende.filter((d) => /merge da release/.test(d));
+
+test('release-na-base-sem-encerrar: base next e develop, PR na própria base antes da última integração (sem entrega.encerrada) ⇒ nem item nem aviso (a base da config chega à trilha e ao aviso)', () => {
+  for (const base of ['next', 'develop']) {
+    const m = pronta({ base });
+    const r = medirCom(m, [pr({ baseRefName: base, mergedAt: ANTES() })]);
+    assert.ok(r.gravados.includes('pr'), `${base}: ${JSON.stringify(r)}`);
+    assert.ok(!r.gravados.includes('entrega.encerrada'), `${base}: o medir não encerra`);
+    const p = painel(m);
+    assert.deepEqual(itensDaRelease(p), [], `${base}: ${JSON.stringify(p)}`);
+    assert.deepEqual(p.avisos, [], base);
+    // o controle: a PR numa base que não é a da entrega nem main mantém o item (com a base declarada na config) e soma 1 aviso
+    const o = pronta({ base });
+    medirCom(o, [pr({ baseRefName: 'staging', mergedAt: ANTES() })]);
+    const q = painel(o);
+    assert.deepEqual(itensDaRelease(q), [`merge da release para ${base}`], `${base}: ${JSON.stringify(q)}`);
+    assert.equal(q.avisos.length, 1, JSON.stringify(q.avisos));
+    assert.match(q.avisos[0], new RegExp(`entrou em staging, falta ${base}`));
+  }
+});
+
+test('release-base-declarada: repo de master sem entrega.base ⇒ a PR em master (ou em next) some como na 2.8.4, sem item nem aviso; baseDaTrilha só devolve a base declarada', () => {
+  for (const doPr of ['master', 'next']) {
+    const m = pronta({ tronco: 'master', declara: false });
+    const r = medirCom(m, [pr({ baseRefName: doPr, mergedAt: ANTES() })]);
+    assert.ok(r.gravados.includes('pr') && !r.gravados.includes('entrega.encerrada'), JSON.stringify(r));
+    const p = painel(m);
+    assert.deepEqual(itensDaRelease(p), [], `PR em ${doPr}: ${JSON.stringify(p)}`);
+    assert.deepEqual(p.avisos, [], doPr);
+    assert.equal(baseDaTrilha(m.repo), undefined, 'sem declaração a base é suposta: não vai à trilha');
+  }
+  // repo de main sem entrega.base: a mesma regra (main é suposição, não declaração)
+  assert.equal(baseDaTrilha(montar({ declara: false }).repo), undefined);
+  // declarada: a base vai à trilha (main também)
+  assert.equal(baseDaTrilha(montar({ base: 'next' }).repo), 'next');
+  assert.equal(baseDaTrilha(montar({ base: 'main' }).repo), 'main');
+  assert.equal(baseDaTrilha(montar({ base: 'master', tronco: 'master' }).repo), 'master');
+});
+
+test('release-base-declarada: a origem e o HEAD, cada uma sozinha, declaram; a inválida e a ausente não; a origem vence o HEAD', () => {
+  const grava = (m, entrega, empurrar) => {
+    writeFileSync(join(m.repo, 'harness.config.json'), JSON.stringify({ fluxo: { idPadrao: 'GM-\\d+' }, entrega }));
+    git(m.repo, 'add', 'harness.config.json'); git(m.repo, 'commit', '-qm', 'cfg');
+    if (empurrar) git(m.repo, 'push', '-q', 'origin', 'HEAD:main');
+  };
+  // só no HEAD (a origem sem a base): vale a do HEAD
+  let m = montar({ declara: false });
+  grava(m, { politica: 'sob_demanda', base: 'next' }, false);
+  assert.equal(baseDaTrilha(m.repo), 'next', 'só o HEAD declara');
+  // só na origem (o HEAD sem a base): vale a da origem
+  m = montar({ base: 'next' });
+  grava(m, { politica: 'sob_demanda' }, false);
+  assert.equal(baseDaTrilha(m.repo), 'next', 'só a origem declara');
+  // as duas, diferentes: a da origem
+  m = montar({ base: 'next' });
+  grava(m, { politica: 'sob_demanda', base: 'develop' }, false);
+  assert.equal(baseDaTrilha(m.repo), 'next');
+  // declarada inválida (na origem e no HEAD): nome de branch inválido cai em main por suposição ⇒ não declarada
+  m = montar({ declara: false });
+  grava(m, { politica: 'sob_demanda', base: 'a b' }, true);
+  assert.equal(baseDaTrilha(m.repo), undefined, 'inválida na origem');
+  m = montar({ declara: false });
+  grava(m, { politica: 'sob_demanda', base: 'a b' }, false);
+  assert.equal(baseDaTrilha(m.repo), undefined, 'inválida no HEAD');
+  // fora de repo ou sem config: nunca lança
+  assert.equal(baseDaTrilha(realpathSync(mkdtempSync(join(tmpdir(), 'rsn-')))), undefined);
+});
+
+test('release-pr-de-outra-entrega: a PR de head de outra entrega, mergeada em next, não vira aviso desta (o descarte por head vem antes do filtro da base)', () => {
+  const fora = (p) => prForaDaBaseDaEntrega(diarioDe([p]), ID, 'GM-\\d+', 'main');
+  assert.equal(fora({ numero: 3, estado: 'mergeado', base: 'next', branch: 'feat/GM-51-y' }), null);
+  assert.equal(fora({ numero: 3, estado: 'mergeado', base: 'next', branch: 'feat/GM-51-y', via: 'head' }), null);
+  // o controle: a mesma PR com o head desta entrega avisa; sem branch no fato (fato antigo) também
+  assert.deepEqual(fora({ numero: 3, estado: 'mergeado', base: 'next', branch: `feat/${ID}-y` }), { pr: 3, base: 'next' });
+  assert.deepEqual(fora({ numero: 3, estado: 'mergeado', base: 'next', branch: '' }), { pr: 3, base: 'next' });
+  // e a trilha: a PR de outra entrega em next não é "vista" por esta (nem como PR que cumpre, nem como "fora")
+  assert.equal(trilhaDe(fatos('main'), diarioDe([{ numero: 3, estado: 'mergeado', base: 'next', branch: 'feat/GM-51-y' }])).identificada, true);
+});
+
+test('release-ligada-por-resposta: a entrega ligada pela resposta (b) numa branch sem o ID, com a PR só em next, não vira "não consegui conferir" (a PR filtrada conta como vista)', () => {
+  const quando = (n) => new Date(T0 + n * 60e3).toISOString();
+  const lig = [
+    { seq: 100, ts: quando(100), autor: 't', sessao: 'sess-b', agente: 'orquestrador', tipo: 'fato.medido', dados: { chave: 'branch', fonte: 'git', valor: { nome: 'main' } }, hash_anterior: null },
+    { seq: 101, ts: quando(101), autor: 't', sessao: 'sess-b', agente: 'orquestrador', tipo: 'dono.resposta', dados: { pergunta: 'sess-b:100', opcao: 1, rotulo: ID }, hash_anterior: null },
+  ];
+  const f = (baseEntrega) => ({ ...fatos(baseEntrega), branch: 'main', sessao: 'sess-b' });
+  const doNext = [...diarioDe([{ numero: 7, estado: 'mergeado', base: 'next' }]), ...lig];
+  const t = trilhaDe(f('main'), doNext);
+  assert.equal(t.identificada, true);
+  assert.equal(t.entrega, ID);
+  assert.notEqual(t.marcas[5], '?', JSON.stringify(t));
+  assert.equal(t.motivos[5], null, JSON.stringify(t.motivos));
+  assert.equal(t.marcas[5], '●', 'a PR em next não cumpre a fase PR (segue a fase atual)');
+  // sem baseEntrega (a regra de antes): a PR conta e a fase PR se cumpre
+  assert.equal(trilhaDe(f(undefined), doNext).marcas[5], '✓');
+  // controle: sem PR nenhuma, a fonte sem o que conferir segue "não consegui conferir"
+  const semPr = trilhaDe(f('main'), [...diarioDe([]), ...lig]);
+  assert.equal(semPr.marcas[5], '?', JSON.stringify(semPr));
+});
+
+test('release-aviso-do-titulo: PR 7 só em next e virada 9 em main achada pelo título ⇒ 1 aviso só, o do título (o "entrou em next" cala quando o do título já avisa)', () => {
+  const m = pronta();
+  const mergeado_em = new Date().toISOString();
+  ev(m, 'fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 7, estado: 'mergeado', branch: `feat/${ID}-x`, base: 'next', via: 'head', mergeado_em } }, { sessao: 's1' });
+  // sem a virada: o aviso da base fala (o controle de que o cenário avisa)
+  assert.equal(painel(m).avisos.length, 1);
+  assert.match(painel(m).avisos[0], /entrou em next, falta main/);
+  ev(m, 'fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 9, estado: 'mergeado', branch: 'release/x', base: 'main', via: 'titulo', mergeado_em } }, { sessao: 's1' });
+  const p = painel(m);
+  assert.equal(p.avisos.length, 1, JSON.stringify(p.avisos));
+  assert.match(p.avisos[0], new RegExp(`PR #9 da entrega ${ID} casado só pelo título`));
+  assert.match(p.avisos[0], new RegExp(`/gabarito-mestre:encerrar ${ID} 9`));
+  assert.doesNotMatch(p.avisos[0], /entrou em/);
 });
