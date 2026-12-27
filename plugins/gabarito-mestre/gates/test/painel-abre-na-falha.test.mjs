@@ -270,6 +270,18 @@ describe('painel-falha-guarda-o-ultimo', () => {
     assert.equal(est.opens.length, 1);
   });
 
+  test('painel-falha-guarda-o-ultimo: leitura boa com o painel desligado e, depois de ligado por outra janela (prefs relidas no /clear), uma falha ⇒ 0 aberturas: já houve leitura boa nesta carga', async () => {
+    const M = await carregar();
+    const opc = { leituras: ['ok', 'timeout'], onboarding: 'sim', prefs: { ligado: false } };
+    const { $, est } = mundo(opc);
+    await M.atualizar($, 'inicio');
+    assert.equal(est.opens.length, 0, 'desligado: a leitura boa não abre');
+    opc.prefs = { ligado: true }; // outra janela do mesmo repositório ligou (o store é compartilhado)
+    await M.iniciarPainel($, { isInteractive: true, surface: 'terminal' }); // o /clear: novo session.start, prefs relidas na próxima leitura
+    await M.atualizar($, 'relogio');
+    assert.equal(est.opens.length, 0, 'a falha depois de uma leitura boa nunca abre');
+  });
+
   test('painel-falha-guarda-o-ultimo: falha e depois leitura boa ⇒ o estado aparece, ainda 1 abertura', async () => {
     const M = await carregar();
     const { $, est } = mundo({ leituras: ['timeout', 'ok'], onboarding: 'sim' });
