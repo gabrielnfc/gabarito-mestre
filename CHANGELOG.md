@@ -37,7 +37,8 @@ Ajustes (GM-36): o plugin deixa de pedir o reload sem fim, o painel abre e diz o
 
 ### Limites declarados
 
-- Base `main` com a PR só em `next`: o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem, porque seguem com a regra de antes.
+- Base `main` com a PR só em `next`: o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem, porque seguem com a regra de antes, e o `/aprovar` sem argumento, na `main`, nesse estado (tudo integrado e a spec sem aprovação) responde só `entrega_nao_inferida`, sem a lista e sem a conta das terminadas (`/aprovar <ID>` vale).
+- Entrega cuja PR antiga foi mesclada em `main` e cuja PR nova, de número maior, entrou só em `next`: o item da release some e nenhum aviso diz que a PR nova falta em `main`, como na 2.8.4.
 - Com o local gravado `acima`, se a leitura do local falha junto com a do estado, o mod cai em `lateral` (a queda já existia) e a abertura na falha abre a Pane lateral com o aviso.
 - O painel que abre na falha depende do `node`: se o `node` não inicia, a consulta do onboarding também não confirma e o painel não abre, como antes.
 - A marca do reload vale 30 dias: a sessão aberta há mais tempo pode perdê-la e, se o módulo for recriado, pedir 1 reload a mais; o mesmo vale se a marca sumir do store ou o início do processo mudar e o módulo for recriado depois (2 reloads e até 4 avisos, porque o aviso pela memória do módulo não regrava a marca). Módulo recriado depois de um reload que não pegou, com o `ps` ilegível nesse turno, perde a memória: sai o aviso de digitar `/reload-plugins` depois do "pedi o reload". As versões do Claude Code medidas na #165 são só a 2.1.358; a atualização feita em segundo plano pelo próprio Claude Code não foi medida, nem o turno com resposta de modelo, o loop ativo, o Desktop, o store que nega, o processo ilegível e a limpeza das marcas de 30 dias.

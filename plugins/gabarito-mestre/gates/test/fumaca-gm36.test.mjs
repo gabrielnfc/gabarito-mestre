@@ -201,7 +201,7 @@ function entregaPronta() {
   return repo;
 }
 /** O que o dono vê no painel real: os itens do DEPENDE, a entrega entregue e os avisos de PR. */
-const vista = (p) => ({ ok: p.rc === 0 && p.j?.ok === true, depende: (p.estado?.depende ?? []).map((d) => d.motivo), entregue: p.estado?.entregue?.id ?? null, avisos: p.avisos.filter((a) => /PR #|entrou em/.test(a)) });
+const vista = (p) => ({ id: p.estado?.id ?? null, fase: p.estado?.fase ?? null, ok: p.rc === 0 && p.j?.ok === true, depende: (p.estado?.depende ?? []).map((d) => d.motivo), entregue: p.estado?.entregue?.id ?? null, avisos: p.avisos.filter((a) => /PR #|entrou em/.test(a)) });
 const medir = (repo, env, script = PAINEL) => painel(repo, 'medir', { env, script, entrada: JSON.stringify({ session_id: 'sess-1', agentes: [] }) });
 const PR_NA_NEXT = { number: 501, state: 'MERGED', baseRefName: 'next', headRefName: 'feat/GM-50-x', title: 'feat(GM-50): x', mergedAt: iso(Date.now() - 3600e3) };
 const PR_DO_RELEASE = { number: 502, state: 'MERGED', baseRefName: 'main', headRefName: 'next', title: 'release: 2.8.5 (next → main)', mergedAt: iso(Date.now() - 600e3) };
@@ -276,6 +276,7 @@ test('fumaca-gm36-release-ate-o-encerrar: base `main` e a PR da branch só em `n
   assert.equal(o.antesDoEncerrar.ok, true);
   assert.ok(o.antesDoEncerrar.depende.includes(MERGE_DA_RELEASE), `o painel perdeu o merge da release: ${JSON.stringify(o.antesDoEncerrar)}`);
   assert.equal(o.antesDoEncerrar.entregue, null);
+  assert.equal(o.antesDoEncerrar.id, 'GM-50', 'a entrega segue identificada');
   assert.equal(o.antesDoEncerrar.avisos.length, 1, JSON.stringify(o.antesDoEncerrar.avisos));
   assert.match(o.antesDoEncerrar.avisos[0], /PR #501 da entrega GM-50 entrou em next, falta main; depois do merge, rode \/gabarito-mestre:encerrar GM-50 <PR do merge>/);
   // o dono encerra com a PR do release: a entrega sai como entregue, o item e o aviso somem
@@ -283,6 +284,7 @@ test('fumaca-gm36-release-ate-o-encerrar: base `main` e a PR da branch só em `n
   assert.notEqual(o.encerrar.j?.decision, 'block', o.encerrar.out);
   assert.deepEqual(o.encerradas.map((d) => [d.entrega, d.pr, d.via]), [['GM-50', 502, 'dono']]);
   assert.equal(o.depois.entregue, 'GM-50');
+  assert.deepEqual([o.depois.id, o.depois.fase?.numero], ['', 1], 'encerrada, a entrega sai do painel: o filtro de base não vale mais');
   assert.ok(!o.depois.depende.includes(MERGE_DA_RELEASE), JSON.stringify(o.depois));
   assert.deepEqual(o.depois.avisos, []);
   // base `next` reescrita depois do release
@@ -370,6 +372,10 @@ const tetoComTotal = () => {
   assert.equal(tempoDaTask(amb.eventos(), 'T1'), o.mediana, 'a mediana semeada é a medida');
   o.proxima = amb.cli(['proxima', '--vivos', '0']);
   o.painel = painel(amb.dir, 'estado', { env: amb.env });
+  // a mesma task com 1 arquivo no plano: a oferta é do dono (freada) e o total vem do mesmo jeito
+  const planoCom4 = readFileSync(join(amb.entregas, 'plano.json'), 'utf8');
+  writeFileSync(join(amb.entregas, 'plano.json'), JSON.stringify(planoDoTeto(['src/t3.txt'])));
+  try { o.proximaFreada = amb.cli(['proxima', '--vivos', '0']); } finally { writeFileSync(join(amb.entregas, 'plano.json'), planoCom4); }
   // a mesma task com 1 arquivo (a mediana de arquivos das integradas é 1): o limite é 4,5 vezes a mediana, e ela gastou mais
   const um = planoDoTeto(['src/t3.txt']);
   o.freioComUmArquivo = freioDaLiberacao(um, amb.eventos(), 'T3').freio;
@@ -391,6 +397,9 @@ test('fumaca-gm36-teto-com-total: com `sombra.libera_teto` em origin/HEAD, 2 tet
   assert.equal(acao.itens[0].liberacao.oferecer, true, JSON.stringify(acao.itens[0].liberacao));
   assert.equal(acao.itens[0].liberacao.reprovacoes, 4, 'R1 e R2 do 1º ciclo, R1 e R2 do 2º');
   assert.equal(acao.itens[0].liberacao.progresso, true, 'o progresso entre os 2 tetos foi medido pelo CLI');
+  // freada pelo tamanho (1 arquivo): vai ao dono, e o total vem junto
+  const freada = o.proximaFreada.j?.acao;
+  assert.deepEqual([freada?.tipo, freada?.motivo, freada?.liberacao?.oferecer, freada?.liberacao?.motivo, freada?.liberacao?.reprovacoes], ['parar', 'teto_rodadas', false, 'orcamento_estourado', 4], JSON.stringify(freada));
   // o painel real mostra o mesmo total na ATENÇÃO
   assert.equal(o.painel.rc, 0, o.painel.err);
   assert.ok((o.painel.estado?.atencao ?? []).includes('T3: 4 reprovações no total'), JSON.stringify(o.painel.estado?.atencao));

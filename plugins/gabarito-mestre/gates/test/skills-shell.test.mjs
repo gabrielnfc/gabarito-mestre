@@ -2173,6 +2173,8 @@ test('changelog-limites-da-2-8-5: os limites declarados e o "Para quem já usa" 
   const sec = sec285();
   const lim = trechoDoChangelog(sec, 'Limites declarados');
   assert.match(linhaCom(lim, /^- Base `main` com a PR só em `next`/, 'Limites declarados'), /o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem/);
+  assert.match(linhaCom(lim, /^- Base `main` com a PR só em `next`/, 'Limites declarados'), /o `\/aprovar` sem argumento, na `main`, nesse estado .* responde só `entrega_nao_inferida`, sem a lista e sem a conta das terminadas/);
+  assert.match(linhaCom(lim, /^- Entrega cuja PR antiga foi mesclada em `main`/, 'Limites declarados'), /o item da release some e nenhum aviso diz que a PR nova falta em `main`, como na 2\.8\.4/);
   assert.match(linhaCom(lim, /^- O painel que abre na falha depende do `node`/, 'Limites declarados'), /se o `node` não inicia, a consulta do onboarding também não confirma e o painel não abre, como antes/);
   const reload = linhaCom(lim, /^- A marca do reload vale 30 dias/, 'Limites declarados');
   assert.match(reload, /A marca do reload vale 30 dias: a sessão aberta há mais tempo pode perdê-la e, se o módulo for recriado, pedir 1 reload a mais/);
@@ -2207,7 +2209,7 @@ test('texto-da-2-8-5-backlog: saem as linhas que a 2.8.5 entrega e a do Stop e d
   assert.match(l135[0], /o REQ-TET-3 entrou na 2\.8\.5/);
   // as novas da GM-36: 1 linha cada, 3 colunas, sem caminho da máquina nem nome de projeto
   const novas = linhas.filter((x) => /^\| (MINOR )?GM-36 /.test(x));
-  assert.equal(novas.length, 23, `${novas.length} linhas da GM-36`);
+  assert.equal(novas.length, 25, `${novas.length} linhas da GM-36`);
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-36 citam caminho da máquina, nome de projeto ou PBI');
   for (const re of [/^\| MINOR GM-36 \(T2 r1\): `ui\.open` lança/, /^\| MINOR GM-36 \(T4 r1\): o total entra antes/, /^\| MINOR GM-36 \(T6 r1\): entrega com `entrega\.reaberta`/, /^\| MINOR GM-36 \(T11 r1\): o REQ-PNL-3 da spec/, /^\| GM-36 \(processo\): `iniciar` aceita task em `no_teto`/]) assert.equal(linhas.filter((x) => re.test(x)).length, 1, `a linha nova não está 1 vez no backlog: ${re}`);
