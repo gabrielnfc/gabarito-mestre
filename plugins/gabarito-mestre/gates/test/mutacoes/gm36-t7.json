@@ -170,16 +170,16 @@
   {
     "nome": "T7r_lote_e_agora_sem_o_checkout",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-    "de": "      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };\n      return ehLote",
-    "para": "      const ctxHook = { sessao: sessaoStdin, cwd };\n      return ehLote",
+    "de": "      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };\n      return ehLote",
+    "para": "      const ctxHook = { sessao: sessaoStdin, cwd, baseDaTrilha: await baseDaTrilhaDoPainel() };\n      return ehLote",
     "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-duvida test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T7s_botao_sem_o_checkout",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-    "de": "    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };\n\n    const opcao",
-    "para": "    const ctxHook = { sessao: sessaoStdin, cwd };\n\n    const opcao",
+    "de": "    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };\n\n    const opcao",
+    "para": "    const ctxHook = { sessao: sessaoStdin, cwd, baseDaTrilha: await baseDaTrilhaDoPainel() };\n\n    const opcao",
     "teste": "node --experimental-strip-types --test --test-name-pattern responder-idpadrao-da-origem test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -205,6 +205,30 @@
     "de": "    throw new Falha('checkout_ilegivel', ",
     "para": "    return cwd; throw new Falha('checkout_ilegivel', ",
     "teste": "node --experimental-strip-types --test --test-name-pattern responder-checkout-ilegivel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7w_base_suposta_no_lugar_da_declarada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "const baseEntrega = ctxHook.baseDaTrilha(raiz);",
+    "para": "const baseEntrega = 'main';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-base-igual-ao-painel test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7x_lote_e_agora_sem_a_base_do_painel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };\n      return ehLote",
+    "para": "      const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };\n      return ehLote",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-fora-so-duvida test/responder-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7y_botao_sem_a_base_do_painel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd), baseDaTrilha: await baseDaTrilhaDoPainel() };\n\n    const opcao",
+    "para": "    const ctxHook = { sessao: sessaoStdin, cwd, checkout: await checkoutDe(cwd) };\n\n    const opcao",
+    "teste": "node --experimental-strip-types --test --test-name-pattern responder-idpadrao-da-origem test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
