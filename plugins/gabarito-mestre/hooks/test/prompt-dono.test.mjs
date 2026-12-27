@@ -14,11 +14,13 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HOOKS, PLUGIN, PATH_SEM_NODE, cleanEnv } from './_comum.mjs';
 import { montar, rodar, eventosDe } from '../../gates/test/_adaptador-helpers.mjs';
 import { append } from '../../gates/dist/diario.js';
+import { PREFIXO_RELOGIO, PREFIXOS_DO_MOD } from '../../gates/dist/pouso.js';
+import { textoDoRelogio } from '../../mod/gabarito.mjs';
 
 const SCRIPT = join(HOOKS, 'prompt-dono.sh');
 const PLANO = { entrega: 'GM-10', spec: 'docs/spec.md', tasks: [{ id: 'T1', deps: [], arquivos: ['a.txt'], reqs: ['REQ-A-1'] }] };
@@ -135,6 +137,57 @@ describe('prompt-dono.sh: a marca do dono sem o mod (T22)', () => {
     for (const texto of ['siga o loop da entrega com a skill gabarito-loop', '/looping não é comando', 'o loop travou']) prompt(repo, texto);
     assert.equal(marcas(repo).length, 3, 'o humano com a palavra no meio, ou comando de outro nome, é o dono');
     assert.equal(perguntar(repo).decisao, undefined);
+  });
+
+  test('prompt-dono-relogio-do-mod-nao-abre: o texto que textoDoRelogio real devolve, pelo prompt-dono.sh real, não grava dono.prompt, e a AskUserQuestion sem motivo é negada pela guarda real', () => {
+    const repo = novo();
+    const texto = textoDoRelogio(['GM-10 T1: pronta para despachar', 'GM-10 T2: revisão pendente']);
+    assert.equal(typeof texto, 'string');
+    assert.ok(texto.startsWith(PREFIXO_RELOGIO), 'o mod monta o texto com a constante do núcleo');
+    const r = prompt(repo, texto);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(marcas(repo), [], 'o turno do relógio não é o dono');
+    assert.equal(perguntar(repo).decisao, 'deny', 'sem a marca, a pergunta sem motivo é negada');
+  });
+
+  test('prompt-dono-relogio-do-mod-fecha-nada: prompt humano, depois o turno do relógio: segue 1 marca só, a do humano', () => {
+    const repo = novo();
+    const humano = 'instala o gabarito neste repo';
+    prompt(repo, humano);
+    assert.equal(marcas(repo).length, 1);
+    prompt(repo, textoDoRelogio(['GM-10 T1: pronta para despachar']));
+    const m = marcas(repo);
+    assert.equal(m.length, 1, 'o relógio não grava marca nova');
+    assert.equal(m[0].dados.sha256, createHash('sha256').update(humano, 'utf8').digest('hex'), 'a marca é a do humano');
+    assert.equal(perguntar(repo).decisao, undefined, 'o turno do humano segue aberto');
+  });
+
+  test('prompt-dono-relogio-do-mod-citado-grava: o humano que cita o prefixo fora do começo grava a marca; só o começo exato o recusa', () => {
+    const repo = novo();
+    const citacoes = [`o turno ${PREFIXO_RELOGIO} apareceu de novo`, `vi "${PREFIXO_RELOGIO}" no painel`, ` x\n${PREFIXO_RELOGIO}`, PREFIXO_RELOGIO.slice(0, -1), `${PREFIXO_RELOGIO.slice(0, -1)} travou`];
+    for (const texto of citacoes) prompt(repo, texto);
+    assert.equal(marcas(repo).length, citacoes.length, 'cada citação é o dono');
+    assert.equal(perguntar(repo).decisao, undefined);
+    const outro = novo();
+    for (const texto of [PREFIXO_RELOGIO, `${PREFIXO_RELOGIO}\n- a`, `${PREFIXO_RELOGIO} qualquer coisa`]) prompt(outro, texto);
+    assert.deepEqual(marcas(outro), [], 'o começo exato é do mod');
+  });
+
+  test('prefixo-num-lugar-so: o literal do prefixo do relógio aparece em 1 linha de src, scripts, hooks e mod (fora de dist e de testes), em pouso.ts; a lista do mod o traz', () => {
+    assert.ok(PREFIXOS_DO_MOD.includes(PREFIXO_RELOGIO));
+    assert.equal(PREFIXOS_DO_MOD.length, 4, 'CABECALHO, PROMPT_RETOMADA, PROMPT_RECUPERACAO e o do relógio');
+    const achados = [];
+    const varre = (dir) => {
+      for (const d of readdirSync(dir, { withFileTypes: true })) {
+        if (d.name === 'dist' || d.name === 'test' || d.name === 'node_modules') continue;
+        const caminho = join(dir, d.name);
+        if (d.isDirectory()) varre(caminho);
+        else if (d.isFile()) readFileSync(caminho, 'utf8').split('\n').forEach((l, i) => { if (l.includes(PREFIXO_RELOGIO)) achados.push(`${caminho.slice(PLUGIN.length + 1)}:${i + 1}`); });
+      }
+    };
+    for (const sub of ['gates/src', 'gates/scripts', 'scripts', 'hooks', 'mod']) varre(join(PLUGIN, sub));
+    assert.equal(achados.length, 1, achados.join(', '));
+    assert.ok(achados[0].startsWith('gates/src/pouso.ts:'), achados[0]);
   });
 
   test('prompt-dono-marca-nao-abre-pendencia: depois do prompt humano o `proxima` real não devolve aprender por causa da marca; a mensagem do mod (dono.mensagem) segue abrindo (REQ-APR-2)', () => {

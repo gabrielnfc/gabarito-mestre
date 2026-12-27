@@ -42,6 +42,7 @@ import type { ArvoreLida, EstadoProjeto } from '../src/projeto.ts';
 import type { AgenteVivo, EntradaPainel, EstadoPainel, Evento, OpcoesRender, Plano, TipoEvento } from '../src/tipos.ts';
 import type { FatosTrilha } from '../src/trilha.ts';
 import { arvore as arvoreAdotado, montarNoDisco } from './painel-fixtures/adotado.mjs';
+import { gitDoPath } from './_git-do-path.mjs';
 // @ts-expect-error: script .mjs sem tipos
 import { estadoDoPainel, main, projetoDoRepo } from '../scripts/painel.mjs';
 
@@ -1220,13 +1221,15 @@ test('painel-desenha-previsao-sem-amostra: com ritmo mas abaixo da amostra, o pa
 
 test('herdar-gravado-chega-ao-painel: o diário que o `herdar --tasks --gravar` real escreveu vira herdadas na linha do PBI-5 pelo projetoDoRepo (P9)', async () => {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'painel-herdar-'));
+  const pastaGit = `${dir}-git`; // só o `git` do PATH de quem roda: o /usr/bin/git pode estar parado (Xcode sem licença)
   try {
+    gitDoPath(pastaGit);
     await montarNoDisco(dir);
     const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
     const lista = join(`${dir}-origin.git`, 'lista.json');
     writeFileSync(lista, JSON.stringify(['T5', 'T6', 'T7'].map((task) => ({ task, origem: `commit:${sha}` }))));
     const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'onboarding.mjs'), 'herdar', '--tasks', '--entrega', 'PBI-5', '--arquivo', lista, '--root', dir, '--gravar'],
-      { encoding: 'utf8', input: '', env: { PATH: `/usr/bin:/bin:${dirname(process.execPath)}`, HOME: dir } });
+      { encoding: 'utf8', input: '', env: { PATH: `${pastaGit}:/usr/bin:/bin:${dirname(process.execPath)}`, HOME: dir } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(existsSync(join(dir, '.harness', 'entregas', 'PBI-5', 'events.herdar.jsonl')), true);
     const cfg = JSON.parse(readFileSync(join(dir, 'harness.config.json'), 'utf8'));
@@ -1241,6 +1244,7 @@ test('herdar-gravado-chega-ao-painel: o diário que o `herdar --tasks --gravar` 
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(`${dir}-origin.git`, { recursive: true, force: true });
+    rmSync(pastaGit, { recursive: true, force: true });
   }
 });
 

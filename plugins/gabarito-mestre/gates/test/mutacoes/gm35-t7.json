@@ -1,0 +1,66 @@
+[
+ {
+  "nome": "T7a_a_reentrega_nunca_devolve",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "e.tipo === 'task.concluida' && e.dados?.motivo === 'gate' && typeof e.dados.sha === 'string'",
+  "para": "false && e.dados?.motivo === 'gate' && typeof e.dados.sha === 'string'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7b_devolve_com_o_mesmo_sha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "shaDoRevisor !== undefined && e.dados.sha !== shaDoRevisor) gasta = false;",
+  "para": "shaDoRevisor !== undefined) gasta = false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7c_devolve_com_qualquer_motivo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "e.dados?.motivo === 'gate' && typeof e.dados.sha === 'string'",
+  "para": "e.dados?.motivo !== undefined && typeof e.dados.sha === 'string'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7d_devolve_sem_sha_no_revisor",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "typeof e.dados.sha === 'string' && shaDoRevisor !== undefined && e.dados.sha",
+  "para": "typeof e.dados.sha === 'string' && e.dados.sha",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7e_sha_da_reentrega_nao_precisa_ser_texto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "e.dados?.motivo === 'gate' && typeof e.dados.sha === 'string' && shaDoRevisor",
+  "para": "e.dados?.motivo === 'gate' && e.dados.sha !== undefined && shaDoRevisor",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7f_qualquer_iniciar_troca_a_referencia",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (e.dados?.papel === 'revisor') shaDoRevisor =",
+  "para": "shaDoRevisor =",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7g_iniciar_do_revisor_sem_sha_mantem_o_anterior",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "typeof e.dados.sha === 'string' ? e.dados.sha : undefined;",
+  "para": "typeof e.dados.sha === 'string' ? e.dados.sha : shaDoRevisor;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7h_a_reentrega_de_outra_task_devolve",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "    if (e.dados?.task !== task) continue;\n    if (e.tipo === 'task.iniciada') {\n      esperaNoVoo = false;",
+  "para": "    if (e.dados?.task !== task && e.tipo !== 'task.concluida') continue;\n    if (e.tipo === 'task.iniciada') {\n      esperaNoVoo = false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='retomada-reentrega' test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

@@ -23,7 +23,7 @@ import { decidir, type NivelAutonomia } from './decidir.ts';
 import { append, dirEntrega, lerEstrito } from './diario.ts';
 import { CATEGORIAS, formaInvalida } from './formas.ts';
 import { validarPlano } from './plano.ts';
-import { CABECALHO, marcaDeProgresso, PROMPT_RECUPERACAO, PROMPT_RETOMADA } from './pouso.ts';
+import { marcaDeProgresso, PREFIXOS_DO_MOD } from './pouso.ts';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.ts';
 import { encerramentoDe, trilhaDe } from './trilha.ts';
 import type { AmbienteDecl, ConfigGuarda, Contexto, Decisao, EntradaHook, TipoEvento } from './tipos.ts';
@@ -1126,7 +1126,7 @@ function abreClaudeParaRetomar(comando: string): boolean {
  * O glob esconde a citação (`node scripts/pau*.mjs pausar`, `scripts/lo?p.mjs`): o nome do script não aparece por extenso e `citaCoberto` não o vê. Nega-se o glob (ou `{`) NA POSIÇÃO do script
  * (o nome do comando, ou o 1º argumento de `node` que não é opção) cujo nome-base, lido como padrão, casa com algum script coberto. `ls scripts/pau*.mjs` e `node --test test/*.mjs` não são a posição do script.
  */
-function globEscondeScript(comando: string): boolean {
+function globNaPosicao(comando: string): 'casa' | 'ilegivel' | null {
   for (const seg of comando.split(/[;&|\n]/)) {
     const t = seg.trim().split(/\s+/).filter((x) => x !== '');
     let i = 0;
@@ -1149,11 +1149,46 @@ function globEscondeScript(comando: string): boolean {
     try {
       re = new RegExp(`^${base.replace(/[.+^$()|\\]/g, '\\$&').replace(/\[!/g, '[^').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\{([^}]*)\}/g, (_m, g: string) => `(?:${g.split(',').join('|')})`)}$`);
     } catch {
-      return true; // padrão que não se lê: nega
+      return 'ilegivel'; // padrão que não se lê: nega
     }
-    if (NOMES_COBERTOS.some((n) => re.test(`${n}.mjs`))) return true;
+    if (NOMES_COBERTOS.some((n) => re.test(`${n}.mjs`))) return 'casa';
   }
-  return false;
+  return null;
+}
+function globEscondeScript(comando: string): boolean {
+  return globNaPosicao(comando) !== null;
+}
+
+/**
+ * GM-35 T15 (REQ-GRD-5, #154): a recusa do papel diz o que casou e a saída. O texto de hoje fica no começo e o complemento entra no fim, por este ponto só (`negaEstado` devolve `MSG_PAPEL` por 2 caminhos, o curinga
+ * e a lista); a decisão não muda. O nome é o do script que `citaCoberto` leu, nas mesmas 2 leituras (aspas e barra invertida apagadas; barra invertida como separador de caminho), cada um 1 vez, na ordem em que aparece.
+ * A recusa por curinga na posição do script diz o curinga; se o comando também cita nome por extenso, diz os dois. As outras recusas (estado, entrega, retomar) não passam por aqui.
+ */
+const COBERTO_NOME_RE = new RegExp(`(?<![\\w-])(${NOMES_COBERTOS.join('|')})\\.mjs(?![\\w-]|\\.\\w)`, 'g');
+function scriptsCitados(texto: string): string[] {
+  const leituras = [normalizarComando(texto), normalizarComando(texto.replace(/\\\r?\n/g, '').replace(/\\/g, '/'))];
+  const nomes: string[] = [];
+  for (const t of leituras) for (const m of t.matchAll(COBERTO_NOME_RE)) if (!nomes.includes(`${m[1]}.mjs`)) nomes.push(`${m[1]}.mjs`);
+  return nomes;
+}
+const SAIDA_ESCRITA = 'Para gravar arquivo que cita script do CLI do loop, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.';
+const SAIDA_ESCRITA_SEM_NOME = 'Para gravar arquivo com essas linhas, use a ferramenta de escrita (Write ou Edit), não heredoc nem echo.';
+/**
+ * Cada frase só diz o que é verdade do comando. Cita script por extenso ⇒ o nome e a saída pela escrita, SEMPRE, e nada sobre curinga: a linha `*` de um JSDoc ou de uma lista, `/**`, `**` e `[z-a]` são texto do arquivo
+ * e o que nega é o nome citado. Sem nome citado, o curinga na posição do script diz que casou; o padrão que não se lê (`[z-a]`) diz que não se lê, nunca que casou. Sem nome e com quebra de linha (é arquivo sendo gravado)
+ * a saída pela escrita vai junto; o curinga de uma linha só fica como sempre foi.
+ */
+function complementoDoPapel(comando: string): string {
+  const nomes = scriptsCitados(comando);
+  if (nomes.length > 0) return `. O comando cita ${nomes.map((n) => `\`${n}\``).join(', ')}. ${SAIDA_ESCRITA}`;
+  const glob = globNaPosicao(comando);
+  if (glob === null) return '';
+  const frase = glob === 'casa' ? 'O curinga na posição do script casa com um script do loop: escreva o nome por extenso.' : 'O padrão na posição do script não se lê (colchete sem fechar ou intervalo invertido), e a guarda nega o que não lê.';
+  return `. ${frase}${comando.includes('\n') ? ` ${SAIDA_ESCRITA_SEM_NOME}` : ''}`;
+}
+function comCaminho(negado: string | null, entrada: EntradaHook): string | null {
+  if (negado !== MSG_PAPEL) return negado;
+  return `${negado}${complementoDoPapel((entrada.tool_input as Record<string, unknown>).command as string)}`;
 }
 
 function negaEstado(entrada: EntradaHook, ancora: () => string | null): string | null {
@@ -1263,7 +1298,7 @@ const dirDoLoop = (raizSessao: string, principal: string | null | typeof ILEGIVE
 function registrarMarcaDoDono(payload: Record<string, unknown>): void {
   const prompt = payload.prompt;
   if (typeof prompt !== 'string' || prompt.trim() === '') return;
-  if ([CABECALHO, PROMPT_RETOMADA, PROMPT_RECUPERACAO].some((p) => prompt.startsWith(p))) return; // prompt do mod, não do dono
+  if (PREFIXOS_DO_MOD.some((p) => prompt.startsWith(p))) return; // prompt do mod (pouso, retomada, turno do relógio), não do dono: a lista é a do núcleo
   if (PROMPT_DO_RELOGIO_RE.test(prompt)) return; // prompt do relógio (/loop, wakeup), não do dono
   const sessao = typeof payload.session_id === 'string' && SESSAO_RE.test(payload.session_id) && payload.session_id !== SESSAO_DO_MOD ? payload.session_id : null;
   if (sessao === null) return aviso('prompt-dono: session_id ausente ou fora do padrão; a marca do dono não foi gravada');
@@ -1391,7 +1426,7 @@ async function principal(): Promise<void> {
     emitir(negar(semPosse));
     return;
   }
-  const negado = negaEntrega(entrada) ?? negaEstado(entrada, () => ancoraDaSessao(process.env.CLAUDE_PROJECT_DIR) ?? raizSessao) ?? negaSombra(entrada, raizSessao);
+  const negado = negaEntrega(entrada) ?? comCaminho(negaEstado(entrada, () => ancoraDaSessao(process.env.CLAUDE_PROJECT_DIR) ?? raizSessao), entrada) ?? negaSombra(entrada, raizSessao);
   if (negado !== null) {
     emitir(negar(negado));
     return;

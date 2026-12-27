@@ -28,7 +28,7 @@ no checkout do orquestrador não usa porta/schema próprios (`referencia.md §3.
 
 Método: TDD estrito. Escreva o teste, VEJA VERMELHO, implemente, veja verde.
 Um commit atômico por ciclo. Mensagem em <convenção do projeto>.
-Mutação da task: a lista entra pelo comando `mutacoes <task> --de <arquivo>` do CLI do loop (a lista inteira da task; o comando só cria ou acrescenta, trocar ou remover é emenda), de dentro da sua worktree e enquanto a task não concluiu.
+Mutação da task: a lista entra pelo comando `mutacoes <task> --de <arquivo>` do CLI do loop (a lista inteira da task; o comando só cria ou acrescenta, trocar ou remover é emenda), de dentro da sua worktree e enquanto a task não concluiu. A lista de mutações nunca se grava em `.harness/entregas/`: entra só pelo `mutacoes`. Gravar por heredoc ou echo arquivo que cita o nome de um script do CLI do loop (`loop.mjs`, `painel.mjs` e outros) é recusado: grave esse arquivo pela ferramenta de escrita (Write ou Edit). Antes de devolver, rode na worktree o lint e a checagem de tipos do projeto, e corrija o que acusarem.
 
 Recurso compartilhado (banco, fila, ambiente externo, namespace) é SERIAL — não paralelize.
 Toda leitura paginada vai até a página incompleta antes de qualquer contagem ou conclusão (I1).
