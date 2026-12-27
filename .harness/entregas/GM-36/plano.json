@@ -156,6 +156,7 @@
         "plugins/gabarito-mestre/gates/test/recusa-emenda-cli.test.mjs",
         "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t4.json",
+        "plugins/gabarito-mestre/gates/test/total-reprovacoes.test.mjs",
         "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t5.json"
       ],
       "reqs": [
@@ -174,6 +175,7 @@
         "skill-retomada-excecao: a linha do retomar diz que o `gate` com sha novo também devolve a vez; o caso `sombra` do teste segue sem devolver.",
         "Nenhum '3×' do orçamento em src, scripts e skills: git grep no relatório.",
         "ancoras-skill: em gm34-t4.json só mudam `de` e `para` de T4b e T4c, se deslocadas.",
+        "total-reprovacoes.test.mjs (da T4): em total-no-proxima e total-no-lote-e-no-painel só o tempo gasto pela T3 da cena muda, para passar do limite novo; nenhuma asserção muda.",
         "Mutações, com --test-name-pattern 'orcamento-' em loop.test.ts: T5a sem a raiz (peso linear); T5b fator 3; T5c sem peso; T5d mediana de arquivos de todo o plano."
       ],
       "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test test/loop.test.ts test/loop-cli-4.test.mjs test/recusa-emenda-cli.test.mjs test/fila.test.ts test/depende.test.ts test/painel.test.ts test/costura-camadas.test.mjs test/stop-loop.test.mjs test/liberar-teto.test.mjs test/total-reprovacoes.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs test/fumaca-gm34.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh && (cd .. && bash scripts/test/mod-test.sh)",
