@@ -168,6 +168,30 @@ test('responder-diario-alheio-ruim-da-branch (4k): outra entrega com diário cor
   assert.deepEqual(a.respostas('GM-50').map((e) => e.dados.rotulo), ['sim']);
 });
 
+test('responder-achada-fora-com-diario-ilegivel (r4): a dúvida achada fora e um diário que não lê ⇒ diario_ilegivel com o nome, nada gravado', () => {
+  const b = montar({ branch: 'chore/avulsa' });
+  b.semear('GM-50', [duvida('De fora?', ['sim', 'nao'])]);
+  ruim(b);
+  assert.match(recusa(b, b.repo, 'loop:1 1', /diario_ilegivel/), /GM-49/);
+});
+
+test('responder-fora-mensagem-da-entrega (r4): a dúvida de outra entrega aberta só nela ⇒ grava nela e a mensagem diz a entrega e a pergunta', () => {
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [duvida('A pergunta da GM-50?', ['sim', 'nao'])]);
+  m.semear('GM-51', [existe()]);
+  assert.equal(ok(hook(m.repo, 'loop:1 2')), 'Resposta registrada na GM-50: nao (pergunta: "A pergunta da GM-50?").');
+  assert.deepEqual(m.respostas('GM-50').map((e) => e.dados), [{ pergunta: 'loop:1', opcao: 2, rotulo: 'nao' }]);
+  assert.deepEqual(m.respostas('GM-51'), []);
+});
+
+test('responder-fora-operacao-resolvida (r4): operação fechada por `fila.resolvida` numa entrega e dúvida aberta com o mesmo id noutra ⇒ respondida, nada gravado', () => {
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [operacao(), resolvida()]);
+  m.semear('GM-51', [duvida('Da GM-51?', ['sim', 'nao'])]);
+  assert.match(recusa(m, m.repo, 'loop:1 1', /respondida/), /GM-50/);
+  assert.deepEqual(m.respostas('GM-51'), []);
+});
+
 test('responder-diario-alheio-ruim (4k): achada fora com um diário ilegível ⇒ diario_ilegivel, nada gravado; o diário da própria entrega ou `_sem-id` ilegível segue recusando', () => {
   // achada fora: não se prova que há só 1 com um diário que não lê
   const b = montar({ branch: 'chore/avulsa' });
@@ -210,13 +234,16 @@ test('responder-2-achadas-recusa: o mesmo id aberto em 2 (ou 3) entregas fora da
   for (const n of ['GM-50', 'GM-51', 'GM-52']) assert.match(t3, new RegExp(n));
 });
 
-test('responder-respondida-nao-procura-fora: id já respondido na entrega da branch e aberto em outra ⇒ respondida, nada gravado em nenhuma', () => {
+test('responder-respondida-na-branch-nao-procura-fora (r4): id já respondido na entrega da branch e aberto em outra ⇒ respondida, nada gravado em nenhuma', () => {
   const m = montar();
   m.semear('GM-50', [duvida('Da branch?', ['sim', 'nao']), respondida('loop:1', 1, 'sim')]);
   m.semear('GM-51', [duvida('De outra?', ['sim', 'nao'])]);
   recusa(m, m.repo, 'loop:1 2', /respondida/);
   assert.deepEqual(m.respostas('GM-51'), []);
-  // também no `_sem-id`: respondida lá, aberta numa entrega ⇒ respondida
+});
+
+test('responder-respondida-nao-procura-fora: id já respondido no `_sem-id`, ou fechado pela Sombra, e aberto em outra ⇒ nada gravado fora; aberto na branch e em outra ⇒ grava na da branch', () => {
+  // no `_sem-id`: respondida lá, aberta numa entrega ⇒ respondida
   const s = montar({ branch: 'chore/avulsa' });
   s.semear('_sem-id', [duvida('Solta?', ['sim', 'nao']), respondida('loop:1', 1, 'sim')]);
   s.semear('GM-51', [duvida('De outra?', ['sim', 'nao'])]);
@@ -235,6 +262,14 @@ test('responder-respondida-nao-procura-fora: id já respondido na entrega da bra
   x.semear('GM-51', [duvida('De outra?', ['sim', 'nao'])]);
   recusa(x, x.repo, 'loop:1 1', /inexistente.*clone e na branch em que o painel mostrou a pergunta/);
   assert.deepEqual(x.respostas('GM-51'), []);
+});
+
+test('responder-fechada-vence-a-aberta (r4): cwd sem ID, id já respondido pelo dono na GM-50 e aberto na GM-51 ⇒ respondida, nada gravado na GM-51', () => {
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [duvida('Da GM-50?', ['sim', 'nao']), respondida()]);
+  m.semear('GM-51', [duvida('Da GM-51?', ['sim', 'nao'])]);
+  assert.match(recusa(m, m.repo, 'loop:1 1', /respondida/), /GM-50/);
+  assert.deepEqual(m.respostas('GM-51'), []);
 });
 
 test('responder-fora-conta-as-respondidas: cwd sem ID, id já respondido na GM-50 (pelo dono ou pela Sombra) e aberto na GM-51 ⇒ respondida, nada gravado na GM-51', () => {
@@ -262,11 +297,15 @@ test('responder-fora-conta-as-respondidas: cwd sem ID, id já respondido na GM-5
   recusa(a, a.repo, 'loop:1 1', /respondida|inexistente/);
 });
 
-test('responder-fora-pula-encerrada: dúvida aberta só em entrega encerrada ⇒ inexistente; a mesma aberta em 1 encerrada e em 1 em curso ⇒ grava na em curso', () => {
-  const encerrada = (id) => ['entrega.encerrada', { entrega: id, pr: 9, via: 'dono', mergeado_em: new Date(T0 + 3600e3).toISOString() }];
+const encerrada = (id) => ['entrega.encerrada', { entrega: id, pr: 9, via: 'dono', mergeado_em: new Date(T0 + 3600e3).toISOString() }];
+
+test('responder-fora-so-encerrada (r4): dúvida aberta só em entrega encerrada ⇒ inexistente', () => {
   const so = montar({ branch: 'chore/avulsa' });
   so.semear('GM-40', [duvida('Velha?', ['sim', 'nao']), encerrada('GM-40')]);
   recusa(so, so.repo, 'loop:1 1', /inexistente.*clone e na branch em que o painel mostrou a pergunta/); // o texto da busca fora que não achou: o mesmo de quem não procura fora
+});
+
+test('responder-fora-pula-encerrada: a mesma dúvida aberta em 1 encerrada e em 1 em curso ⇒ grava na em curso; a reaberta volta a valer', () => {
   const m = montar({ branch: 'chore/avulsa' });
   m.semear('GM-40', [duvida('Velha?', ['sim', 'nao']), encerrada('GM-40')]);
   m.semear('GM-50', [duvida('Em curso?', ['sim', 'nao'])]);
@@ -614,9 +653,9 @@ const inicioDa = () => ['sessao.inicio', { origem: 'startup' }];
 const branchDa = (nome) => ['fato.medido', { chave: 'branch', fonte: 'git', valor: { nome } }];
 const specMedida = (c) => ['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: `docs/superpowers/specs/${c}`, sha256: 'd'.repeat(64), secoes: 1 } }];
 
-test('responder-sessao-ligada-igual-ao-painel (r3, MAJOR 1): a sessão que respondeu à pergunta (b) com a entrega liga a trilha: o painel e o hook concordam, em `main` e em branch sem ID', () => {
-  for (const branch of ['main', 'chore/avulsa']) {
-    // cena 1: a sessão `sa` pergunta (b), responde "GM-50", e as 2 specs da GM-50 entram no diário: o painel mostra (c) e o hook a aceita
+for (const branch of ['main', 'chore/avulsa']) {
+  test(`responder-sessao-ligada-igual-ao-painel-cena-c (r3, MAJOR 1, ${branch}): a sessão que respondeu "GM-50" à (b) liga a trilha: o painel mostra a (c) e o hook a aceita`, () => {
+    // a sessão `sa` pergunta (b), responde "GM-50", e as 2 specs da GM-50 entram no diário: o painel mostra (c) e o hook a aceita
     const m = montarLigada(branch);
     m.semear('_sem-id', [inicioDa(), branchDa(branch)], 'sa');
     const pb = painel(m.repo, [], 'sa');
@@ -626,13 +665,15 @@ test('responder-sessao-ligada-igual-ao-painel (r3, MAJOR 1): a sessão que respo
     const pc = painel(m.repo, [], 'sa');
     assert.equal(pc?.gatilho, 'c', `${branch} o painel mostra a (c) da GM-50: ${JSON.stringify(pc)}`);
     assert.equal(ok(hook(m.repo, `${pc.id} 2`, { sessao: 'sa' })), 'Resposta registrada: Spec dois.', `${branch}: o hook aceita a (c)`);
-    // cena 2: a sessão ligada com uma nota de assunto depois: a entrega está identificada, o painel não pergunta o assunto e o hook recusa
+  });
+
+  test(`responder-sessao-ligada-igual-ao-painel-cena-assunto (r3, MAJOR 1, ${branch}): a sessão ligada com uma nota de assunto depois: o painel não pergunta o assunto e o hook recusa`, () => {
     const k = montarLigada(branch);
     k.semear('_sem-id', [inicioDa(), branchDa(branch), ['dono.resposta', { pergunta: 'sa:2', opcao: 1, rotulo: 'GM-50' }], ['nota', { tipo: 'assunto', texto: 'mudou o assunto' }]], 'sa');
     assert.equal(painel(k.repo, [], 'sa'), null, `${branch}: o painel não pergunta o assunto`);
     recusa(k, k.repo, 'sa:4 1', /inexistente/, { sessao: 'sa' });
-  }
-});
+  });
+}
 
 test('responder-sessao-do-stdin-igual-ao-painel (r3): a pergunta (b) é da sessão que o painel recebe: a mesma sessão a responde, outra não', () => {
   const m = montar({ branch: 'chore/avulsa' });
@@ -711,6 +752,18 @@ test('responder-recusas-em-ordem (r3): fechada e 2 abertas vencem o diário que 
   b.semear('GM-51', [duvida('Da GM-51?', ['sim', 'nao'])]);
   ruim(b);
   recusa(b, b.repo, 'loop:1 1', /ambigua/);
+});
+
+test('responder-pergunta-longa-da-operacao (r4): o item da fila da operação (comando até 200 + task + motivo até 500) vai inteiro na mensagem da resposta fora, sem corte', () => {
+  const comando = `sombra perguntar ${'a'.repeat(183)}`; // 200 caracteres
+  const motivo = 'm'.repeat(500);
+  const m = montar({ branch: 'chore/avulsa' });
+  m.semear('GM-50', [['operacao.falhou', { comando, motivo, task: 'T1' }], ['operacao.falhou', { comando, motivo, task: 'T1' }]]); // 2 falhas da Sombra ⇒ item do dono (loop:1)
+  const msg = ok(hook(m.repo, 'loop:1 1'));
+  assert.match(msg, /^Resposta registrada na GM-50: tentar de novo/);
+  assert.ok(msg.includes(motivo), `a mensagem leva o motivo inteiro: ${msg.length} caracteres`);
+  assert.ok(msg.length > 700, `${msg.length}`);
+  assert.deepEqual(m.respostas('GM-50').map((e) => e.dados.rotulo), ['tentar de novo']);
 });
 
 test('responder-painel-que-nao-carrega (r3): sem a leitura do painel o hook recusa com a causa e não supõe base nem gh', () => {
