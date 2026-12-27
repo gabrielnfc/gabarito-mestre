@@ -468,6 +468,53 @@ test('responder-mudou-de-lugar (r2): a dúvida da GM-50 fecha por encerramento e
   assert.deepEqual(m.respostas('GM-51'), []);
 });
 
+test('responder-mudou-de-lugar-o-rotulo (r2): na mesma entrega, o título da spec muda entre a conferência e a gravação e o botão passa a ser outro rótulo ⇒ recusa, nada gravado', async () => {
+  const m = montar();
+  const spec2 = join(m.repo, 'docs/superpowers/specs/2026-01-02-GM-50-b.md');
+  writeFileSync(spec2, '# Spec dois\n\nPBI: GM-50\n\n## A\n');
+  git(m.repo, 'add', '.'); git(m.repo, 'commit', '-qm', 'spec dois');
+  for (const c of ['2026-01-01-GM-50.md', '2026-01-02-GM-50-b.md']) m.semear('GM-50', [['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: `docs/superpowers/specs/${c}`, sha256: 'd'.repeat(64), secoes: 1 } }]], 's1');
+  const p = painel(m.repo);
+  assert.equal(p?.gatilho, 'c', JSON.stringify(p));
+  const stdin = JSON.stringify({ session_id: 'S-dono', cwd: m.repo, hook_event_name: 'UserPromptExpansion', command_name: COMANDO, command_args: `${p.id} 2`, command_source: 'plugin' });
+  const saida = await decidir(stdin, m.repo, { antes: () => writeFileSync(spec2, '# Spec segundo\n\nPBI: GM-50\n\n## A\n') });
+  assert.equal(saida?.decision, 'block', JSON.stringify(saida));
+  assert.match(saida.reason, /mudou de lugar/);
+  assert.deepEqual(m.respostas('GM-50'), []);
+});
+
+test('responder-gh-do-painel (emenda 3): com `gh: falhou`, ausente ou corrompido em .harness/painel-medir.json, o painel e o hook concordam sobre a pergunta (a)', () => {
+  const pr = ['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 7, estado: 'mergeado', branch: 'feat/GM-50-x', base: 'main', via: 'head', mergeado_em: new Date(T0 + 3600e3).toISOString() } }];
+  // a chave do painel: o ID quando o diário lido é o da entrega; `_sem-id` senão. O `falhou` da chave `_sem-id` não vale para a entrega da branch
+  // o caso `falhou` da chave da GM-50 vai por último: quem volta a `nunca` cai nele, depois de provados os controles (a mutação não cai cedo demais)
+  const controles = [['gh ok', JSON.stringify({ 'GM-50': { gh: 'ok' } })], ['arquivo ausente', null], ['arquivo corrompido', '{não é json'], ['falhou só na chave _sem-id', JSON.stringify({ '_sem-id': { gh: 'falhou' } })]];
+  const vistas = [];
+  const cena = (nome, medir) => {
+    const m = montar();
+    m.semear('GM-50', [['nota', { tipo: 'assunto', texto: 'mudou o assunto' }], pr]);
+    if (medir !== null) writeFileSync(join(m.repo, '.harness', 'painel-medir.json'), medir);
+    const p = painel(m.repo);
+    vistas.push(p === null ? 'sem' : p.gatilho);
+    if (p === null) recusa(m, m.repo, 'loop:1 1', /inexistente/);
+    else { ok(hook(m.repo, `${p.id} 1`)); assert.equal(m.respostas('GM-50').length, 1, nome); }
+  };
+  for (const [nome, medir] of controles) cena(nome, medir);
+  assert.deepEqual(vistas, ['a', 'a', 'a', 'a'], 'nos controles a PR mesclada publicou a entrega e o painel pergunta o assunto');
+  // o diário lido é o `_sem-id` (branch sem ID): a chave é `_sem-id`, e o painel e o hook seguem concordando (com o `falhou` da chave da GM-50 sem valer aqui)
+  for (const [nome, medir] of [['_sem-id falhou', { '_sem-id': { gh: 'falhou' } }], ['só a GM-50 falhou', { 'GM-50': { gh: 'falhou' } }]]) {
+    const m = montar({ branch: 'chore/avulsa' });
+    m.semear('_sem-id', [['nota', { tipo: 'assunto', texto: 'mudou o assunto' }]]);
+    writeFileSync(join(m.repo, '.harness', 'painel-medir.json'), JSON.stringify(medir));
+    const p = painel(m.repo);
+    assert.equal(p?.gatilho, 'a', `${nome}: ${JSON.stringify(p)}`);
+    ok(hook(m.repo, `${p.id} 1`));
+    assert.equal(m.respostas('_sem-id').length, 1, nome);
+  }
+  // o `falhou` da chave da GM-50 identifica a entrega (a PR mesclada vira "?"): o painel não pergunta o assunto e o hook recusa
+  cena('gh falhou', JSON.stringify({ 'GM-50': { gh: 'falhou' } }));
+  assert.equal(vistas[4], 'sem');
+});
+
 test('responder-specs-da-mesma-leitura-do-painel (r2): spec de outra entrega que cita o PBI só no corpo não entra na lista; o botão grava o rótulo da opção que o painel mostra', () => {
   const m = montar();
   writeFileSync(join(m.repo, 'docs/superpowers/specs/2026-01-02-GM-50-b.md'), '# Spec dois\n\nPBI: GM-50\n\n## A\n');

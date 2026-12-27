@@ -77,10 +77,14 @@ const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi
 /** GM-36 T7: sessão de vaga (token de vaga no ambiente, o mesmo critério de `podeTrabalharNaVaga`): a posse é da vaga, não da entrega, então nunca se procura fora da branch. */
 const sessaoDeVaga = () => typeof process.env.GABARITO_VAGA_TOKEN === 'string' && process.env.GABARITO_VAGA_TOKEN.trim() !== '';
 const ONDE = 'abra a conversa no clone e na branch em que o painel mostrou a pergunta';
-/** GM-36 T7 (T8 r2): `baseDaTrilha` do painel, a função única da base que vai à trilha. Import tardio, depois da posse, como o `loop.mjs`; sem carregar, `Falha` com a causa. */
-async function baseDaTrilhaDoPainel() {
+/**
+ * GM-36 T7 (T8 r2 e emenda 3): o que a trilha do painel lê e o responder lê pelas MESMAS funções dele: `baseDaTrilha` (a base que vai à trilha) e `ghDe` (o `gh` da entrega, de `.harness/painel-medir.json`).
+ * Import tardio, depois da posse, como o `loop.mjs`; sem carregar, `Falha` com a causa.
+ */
+async function leituraDoPainel() {
   try {
-    return (await import('./painel.mjs')).baseDaTrilha;
+    const { baseDaTrilha, ghDe } = await import('./painel.mjs');
+    return { baseDaTrilha, ghDe };
   } catch (e) {
     throw new Falha('painel_ilegivel', `não consegui carregar a leitura do painel (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }
@@ -216,7 +220,7 @@ function lerMundo(raiz, ctxHook) {
   try { specs = ctxHook.lerSpecs(ctxHook.checkout, idPadrao); } catch (e) { throw new Falha('specs_ilegiveis', `não consegui ler as specs (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); } // as do painel, e falha de leitura nunca vira "sem spec"
   const fatosDe = (idDir) => ({
     branch, idPadrao, specs, baseEntrega, plano: idDir === null ? null : lerPlano(ctxHook, raiz, idDir), ledger: idDir === null ? false : temLedger(raiz, idDir, cfg?.fluxo?.ledgerDir),
-    gh: 'nunca', ultimas, sessao: ctxHook.sessao ?? null,
+    gh: ctxHook.ghDe(raiz, idDir ?? '_sem-id', []), ultimas, // o `gh` do painel (`ghDe`, de `.harness/painel-medir.json`), com a mesma chave; a fonte que falhou só avisa lá, aqui não muda a leitura sessao: ctxHook.sessao ?? null,
   });
   const lidos = [];
   for (const d of diarios(raiz, branch, idPadrao)) {
@@ -379,7 +383,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
       let raiz;
       try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), baseDaTrilha: await baseDaTrilhaDoPainel() };
+      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
       return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
     if (/^herdar:/.test(id)) return bloquear('perguntas de herança não são respondidas por este comando; nada foi gravado');
@@ -392,7 +396,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     let raiz;
     try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
-    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), baseDaTrilha: await baseDaTrilhaDoPainel() };
+    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
 
     const opcao = porBotao ? Number(palavras[1]) : null;
     const a = avaliar(raiz, ctxHook, id, opcao);
