@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { achadosDoCiclo, hashDaLiberacao, main, progressoDaTask } from '../scripts/loop.mjs';
+import { achadosDoCiclo, hashDaLiberacao, liberarTeto, main, progressoDaTask } from '../scripts/loop.mjs';
 import { esquecerWorktrees } from '../lib/base-entrega.mjs';
-import { SCRIPT, ambiente, g, planoDe } from './_loop-cli-helpers.mjs';
+import { SCRIPT, ambiente, comOrigin, g, planoDe } from './_loop-cli-helpers.mjs';
 
 const PLANO = planoDe([
   { id: 'T1', deps: [], arquivos: ['src/t1.txt', 'src/t1-mut.json', 'node_modules'], mutacoes: 'src/t1-mut.json' },
   { id: 'T2', deps: [], arquivos: ['src/t2.txt', 'src/t2-mut.json'], mutacoes: 'src/t2-mut.json' },
+  { id: 'T3', deps: [], arquivos: ['src/t3.txt'], mutacoes: '.harness/mut-T3.json' },
 ]);
 /** O mesmo plano sem `mutacoes`: o `iniciar revisor` não exige o arquivo. */
 const PLANO_LIVRE = planoDe(PLANO.tasks.map(({ mutacoes, ...t }) => t));
@@ -110,6 +111,27 @@ describe('worktree no caminho novo', () => {
     assert.equal(existsSync(novo(amb, 'T1')), false);
   });
 
+  test('veredito-copia-o-relatorio-da-nova: o relatório e o recibo do revisor lidos de GM-10/T1/.tmp-gabarito vão para a entrega; com o git falhando o veredito grava e avisa', () => {
+    const amb = amb2();
+    const wt = concluidaNaNova(amb);
+    ok(amb.cli(['iniciar', 'T1', 'revisor']), 'iniciar revisor');
+    const sha = g(wt, 'rev-parse', 'HEAD').trim();
+    const recibo = (resultado) => JSON.stringify({ resultado, sha, bloqueia: [], proxima: 'rodar o integrar', relatorio: '.tmp-gabarito/relatorio.md', faltou: [] });
+    mkdirSync(join(wt, '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(wt, '.tmp-gabarito', 'relatorio-revisor-r1.md'), '# review\nnada a apontar\n');
+    writeFileSync(join(wt, '.tmp-gabarito', 'recibo-revisor-r1.json'), recibo('APROVADO'));
+    const r = ok(amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']), 'veredito');
+    assert.equal(r.j.relatorio, 'relatorios/T1-revisor-r1.md');
+    assert.equal(r.j.aviso, undefined, JSON.stringify(r.j.aviso));
+    assert.equal(readFileSync(join(amb.entregas, 'relatorios', 'T1-revisor-r1.md'), 'utf8'), '# review\nnada a apontar\n');
+    const sem = amb2();
+    concluidaNaNova(sem);
+    ok(sem.cli(['iniciar', 'T1', 'revisor']));
+    const f = ok(sem.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0'], { extra: { GIT_FALHAR: 'worktree list' } }), 'veredito com o git falhando');
+    assert.ok((f.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*worktree list/.test(a)), JSON.stringify(f.j.aviso));
+    assert.equal(sem.tipos().at(-1) === 'review.veredito' || sem.tipos().includes('review.veredito'), true, 'o veredito foi gravado');
+  });
+
   test('nova-a-mao-fechar-limpa-so-a-nova: com a antiga também registrada (HEAD solto), a nova é a que vale e a antiga fica', () => {
     const amb = amb2();
     ok(amb.cli(['abrir', 'T1']));
@@ -162,6 +184,14 @@ describe('worktree no caminho novo', () => {
     const sem = amb2();
     const s = sem.cli(['fechar', 'T1']);
     assert.match(s.j.mensagem, /não há worktree em \.harness\/worktrees\/T1; rode abrir T1/, 'sem nenhuma pasta: a mensagem de sempre');
+    const duas = amb2();
+    mkdirSync(novo(duas, 'T1'), { recursive: true });
+    mkdirSync(antigo(duas, 'T1'), { recursive: true });
+    const d = duas.cli(['fechar', 'T1']);
+    assert.match(d.j.mensagem, /GM-10\/T1 existe mas o git não a conhece/, 'com as duas pastas soltas, a nova é a que a mensagem cita');
+    const so = amb2();
+    mkdirSync(antigo(so, 'T1'), { recursive: true });
+    assert.match(so.cli(['fechar', 'T1']).j.mensagem, /\.harness\/worktrees\/T1 existe mas o git não a conhece/, 'só a antiga solta: a de sempre');
   });
 
   test('pasta-apagada-a-mao-e-ausente: o registro prunable (pasta apagada) é worktree_ausente', () => {
@@ -198,8 +228,8 @@ describe('worktree no caminho novo', () => {
   });
 });
 
-describe('a lista do git é lida 1 vez por processo (esquecer depois de criar e de remover)', () => {
-  test('esquecer-depois-de-criar-e-de-remover: fechar (ausente), abrir, fechar e fechar de novo, no mesmo processo', async () => {
+describe('a lista do git é lida 1 vez por processo (esquecer depois de criar)', () => {
+  test('esquecer-depois-de-criar: fechar (ausente), abrir, fechar e fechar de novo, no mesmo processo', async () => {
     const amb = amb2();
     esquecerWorktrees();
     const antes = await emProcesso(amb, ['fechar', 'T1']);
@@ -209,7 +239,7 @@ describe('a lista do git é lida 1 vez por processo (esquecer depois de criar e 
     const fecha = await emProcesso(amb, ['fechar', 'T1']);
     assert.equal(fecha.rc, 0, `depois de criar a lista foi relida: ${JSON.stringify(fecha.j)}`);
     const outra = await emProcesso(amb, ['fechar', 'T1']);
-    assert.equal(outra.j.erro, 'worktree_ausente', `depois de remover a lista foi relida: ${JSON.stringify(outra.j)}`);
+    assert.equal(outra.j.erro, 'worktree_ausente', `a worktree fechada não volta (a pasta some, a lista velha não a devolve): ${JSON.stringify(outra.j)}`);
   });
 });
 
@@ -239,6 +269,14 @@ describe('achados do revisor', () => {
     assert.match(readFileSync(item.achados, 'utf8'), /achado da rodada 1/);
   });
 
+  test('proxima-correcao-git-falhou: com o git falhando ao listar as worktrees, a correção segue sem achados e o aviso diz que a worktree não foi achada', () => {
+    const amb = amb2();
+    reprovadaNaNova(amb);
+    const p = ok(amb.cli(['proxima', '--vivos', '0'], { extra: { GIT_FALHAR: 'worktree list' } }), 'proxima');
+    assert.equal(p.j.acao.itens.find((i) => i.task === 'T1').achados, null);
+    assert.ok((p.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*worktree list/.test(a)), JSON.stringify(p.j.aviso));
+  });
+
   test('review-caminho-novo-sem-achados-recusa: REPROVADO sem o arquivo na worktree nova segue recusando (achados_ausentes), nada gravado', () => {
     const amb = amb2();
     concluidaNaNova(amb);
@@ -263,6 +301,14 @@ describe('achados do revisor', () => {
     const [sem] = achadosDoCiclo(amb.dir, eventos, 'T1');
     assert.equal(sem.estado, 'ausente', 'sem a entrega só a antiga');
     assert.equal(sem.arquivo, '.harness/worktrees/T1/.tmp-gabarito/review-r1.md');
+    // sem worktree registrada em nenhum dos dois caminhos, com a entrega: lê a pasta antiga, como sempre (fixtures de pasta comum)
+    const solta = amb2();
+    mkdirSync(join(antigo(solta, 'T1'), '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(antigo(solta, 'T1'), '.tmp-gabarito', 'review-r1.md'), '1. MAJOR src/t1.txt:1 achado solto\n');
+    esquecerWorktrees();
+    const [s] = achadosDoCiclo(solta.dir, eventos, 'T1', 'GM-10');
+    assert.equal(s.estado, 'integro');
+    assert.match(s.conteudo, /achado solto/);
   });
 
   test('achados-do-ciclo-git-falhou: o git que falha deixa cada rodada ilegivel com a causa, nunca ausente', () => {
@@ -306,6 +352,76 @@ describe('achados do revisor', () => {
     const antiga = progressoDaTask(amb.dir, eventos, 'T1');
     assert.match(antiga.motivo, /ausente ou não é um diretório comum/, 'sem a entrega, só a antiga: não há');
     assert.ok(existsSync(join(wt, '.tmp-gabarito')));
+  });
+});
+
+describe('teto de rodadas com a worktree nova', () => {
+  /** Um ciclo até o teto (REPROVADO r1, correção, REPROVADO r2) com a worktree nova e os dois achados escritos nela; a 1ª vez a posta no caminho novo. */
+  function ciclo(amb, texto1, texto2 = texto1) {
+    const primeira = !amb.eventos().some((e) => e.tipo === 'task.iniciada');
+    if (primeira) abrirNaNova(amb, 'T1');
+    const wt = novo(amb, 'T1');
+    const passo = (a) => ok(amb.cli(a), a.join(' '));
+    passo(['iniciar', 'T1', 'implementador']);
+    commitEm(wt, 'src/t1.txt', `${texto1}a\n`);
+    passo(['concluir', 'T1']);
+    passo(['iniciar', 'T1', 'revisor']);
+    mkdirSync(join(wt, '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(wt, '.tmp-gabarito', 'review-r1.md'), texto1);
+    passo(['veredito', 'T1', 'REPROVADO', '1', '1', '0']);
+    amb.fechar();
+    passo(['iniciar', 'T1', 'correcao']);
+    commitEm(wt, 'src/t1.txt', `${texto1}b\n`);
+    passo(['concluir', 'T1']);
+    passo(['iniciar', 'T1', 'revisor']);
+    writeFileSync(join(wt, '.tmp-gabarito', 'review-r2.md'), texto2);
+    passo(['veredito', 'T1', 'REPROVADO', '2', '1', '0']);
+    amb.fechar();
+    return wt;
+  }
+
+  test('liberar-o-teto-arquiva-os-achados-da-nova: o dono libera o teto e os review-r*.md da worktree nova vão para ciclo-1, sem sobrar nenhum', () => {
+    const amb = amb2();
+    const wt = ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    assert.deepEqual(readdirSync(join(wt, '.tmp-gabarito')).filter((n) => /^review-r\d+\.md$/.test(n)).sort(), ['review-r1.md', 'review-r2.md']);
+    const r = liberarTeto(amb.dir, 'T1', 'S-dono');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(readdirSync(join(wt, '.tmp-gabarito')).filter((n) => /^review-r\d+\.md$/.test(n)), [], 'nenhum achado velho no lugar');
+    assert.deepEqual(readdirSync(join(wt, '.tmp-gabarito', 'ciclo-1')).sort(), ['review-r1.md', 'review-r2.md']);
+  });
+
+  test('liberar-o-teto-git-falhou-nao-move-nada: o git que falha ao achar a worktree recusa achados_nao_movidos, nada gravado e os achados no lugar', () => {
+    const amb = amb2();
+    const wt = ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    const antes = bytesDoDiario(amb);
+    const guardado = { PATH: process.env.PATH, GIT_FALHAR: process.env.GIT_FALHAR, GIT_LOG: process.env.GIT_LOG };
+    Object.assign(process.env, { PATH: amb.env.PATH, GIT_FALHAR: 'worktree list', GIT_LOG: amb.env.GIT_LOG });
+    let r;
+    try {
+      esquecerWorktrees();
+      r = liberarTeto(amb.dir, 'T1', 'S-dono');
+    } finally {
+      for (const [k, v] of Object.entries(guardado)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      esquecerWorktrees();
+    }
+    assert.deepEqual([r.ok, r.erro], [false, 'achados_nao_movidos'], JSON.stringify(r));
+    assert.match(r.mensagem, /não achei a worktree de T1 para mover os achados.*worktree list/);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    assert.ok(existsSync(join(wt, '.tmp-gabarito', 'review-r2.md')));
+  });
+
+  test('proxima-oferece-com-o-progresso-da-nova: no 2º teto, a liberação oferecida mede os reviews da worktree nova (não "ausente")', () => {
+    const amb = amb2();
+    comOrigin(amb, { sombra: { libera_teto: true } });
+    ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    assert.equal(liberarTeto(amb.dir, 'T1', 'S-dono').ok, true);
+    ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    const p = ok(amb.cli(['proxima', '--vivos', '0']));
+    const lib = p.j.acao.itens?.[0]?.liberacao ?? p.j.acao.liberacao;
+    assert.notEqual(lib, undefined, JSON.stringify(p.j.acao));
+    assert.equal(lib.oferecer, true, JSON.stringify(p.j.acao));
+    assert.equal(lib.dispensado, false, 'depois de uma liberação o progresso é medido');
+    assert.doesNotMatch(lib.motivo, /ausente ou não é um diretório comum/, lib.motivo);
   });
 });
 
@@ -355,6 +471,13 @@ describe('mutacoes e mutar', () => {
     assert.equal(gravadas(amb).length, 0);
   });
 
+  test('mutacoes-fora-do-escopo-nao-pergunta-ao-git: o arquivo que não é do escopo da task grava na raiz mesmo com o git falhando ao listar as worktrees', () => {
+    const amb = amb2(PLANO);
+    const r = amb.cli(['mutacoes', 'T3', '--de', arquivoDe(amb, 'de3.json', lista({ arquivo: 'src/t3.txt' }))], { cwd: amb.dir, extra: { GIT_FALHAR: 'worktree list' } });
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.ok(existsSync(join(amb.dir, '.harness', 'mut-T3.json')), 'gravou na raiz principal');
+  });
+
   test('mutacoes-outra-entrega-recusa: de dentro de GM-11/T1, mutacoes T1 --entrega GM-10 recusa outra_entrega citando as duas, e a worktree e o diário de GM-10 ficam iguais em bytes', () => {
     const amb = amb2(PLANO);
     const wt10 = abrirNaNova(amb, 'T1');
@@ -392,6 +515,19 @@ describe('mutacoes e mutar', () => {
     const r = amb.cli(['mutar', 'T1', 'm1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(r.j.resultados[0].resultado, 'morta', 'o basal só passa se o espelho recebeu o node_modules da worktree nova');
+  });
+
+  test('mutar-git-falhou-recusa: o git que falha ao achar a worktree da task recusa espelho_falhou com a causa, sem aplicar nada', () => {
+    const amb = amb2(PLANO);
+    const wt = abrirNaNova(amb, 'T1');
+    ok(amb.cli(['iniciar', 'T1', 'implementador']));
+    commitEm(wt, 'src/t1.txt', 'ORIG\n');
+    commitEm(wt, 'src/t1-mut.json', `${JSON.stringify(lista())}\n`);
+    ok(amb.cli(['concluir', 'T1']));
+    const r = amb.cli(['mutar', 'T1', 'm1'], { extra: { GIT_FALHAR: 'worktree list' } });
+    assert.deepEqual([r.rc, r.j.erro], [1, 'espelho_falhou'], r.out);
+    assert.match(r.j.mensagem, /não consegui ver as worktrees do git para copiar o ambiente da task T1 \(.*worktree list/);
+    assert.equal(readFileSync(join(wt, 'src', 't1.txt'), 'utf8'), 'ORIG\n', 'nada aplicado');
   });
 });
 
