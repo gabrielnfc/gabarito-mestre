@@ -47,9 +47,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, reqsDaLiberacao } from './loop.mjs';
+import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, Falha, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, raizPrincipal, reqsDaLiberacao } from './loop.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
 import * as diario from '../dist/diario.js';
@@ -69,16 +69,6 @@ const HASH_RE = /^[0-9a-f]{64}$/;
 const RESPOSTA_MAX = 1000;
 const GIT_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
 
-/** Falha com código: vira `{ok:false, erro, mensagem, ...extra}` e rc 1 (ou 2 para uso). */
-class Falha extends Error {
-  constructor(erro, mensagem, extra = {}, rc = 1) {
-    super(mensagem);
-    this.erro = erro;
-    this.extra = extra;
-    this.rc = rc;
-  }
-}
-
 // ─────────────────────────────────────────────────────────────── git e contexto
 
 function git(cwd, ...args) {
@@ -92,18 +82,7 @@ function git(cwd, ...args) {
   }
 }
 
-/** Raiz da worktree PRINCIPAL, de qualquer worktree do repositório (`--git-common-dir`), como `loop.mjs`. */
-function raizPrincipal(cwd) {
-  let comum;
-  try {
-    comum = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
-  } catch (e) {
-    throw new Falha('fora_de_repo', `não é um repositório git (${e.message})`);
-  }
-  const real = realpathSync(comum);
-  if (basename(real) !== '.git') throw new Falha('repo_nao_suportado', `git-common-dir inesperado (${real}): só repositório com worktree principal em <raiz>/.git`);
-  return dirname(real);
-}
+// GM-28 T4 (REQ-MIU-1): a raiz principal é a de `loop.mjs` (`raizPrincipal`, importada acima): pasta fora de repositório ⇒ `fora_de_repo`; git que não roda ⇒ `git_indisponivel`, com a causa. Sem cópia.
 
 function contexto(cwd, flags) {
   const raiz = raizPrincipal(cwd);

@@ -1,0 +1,154 @@
+[
+ {
+  "nome": "T8a_categoria_invalida_grava_o_veredito",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (invalida !== null) throw new Falha('argumento_invalido', `--categorias",
+  "para": "if (false) throw new Falha('argumento_invalido', `--categorias",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-categoria-fora-da-lista: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8b_sem_a_flag_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const semCategoria = grave && forma.categorias === undefined",
+  "para": "if (grave && forma.categorias === undefined) throw new Falha('categorias_ausentes', 'recusa'); const semCategoria = grave && forma.categorias === undefined",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8d_lista_do_papel_difere_da_de_formas",
+  "arquivo": "plugins/gabarito-mestre/agents/gabarito-revisor.md",
+  "de": "`documento`, `outro`.",
+  "para": "`documento`.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=revisor-pede-categoria: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8e_lista_do_prompts_difere_da_de_formas",
+  "arquivo": "plugins/gabarito-mestre/reference/prompts.md",
+  "de": "`documento`, `outro`.",
+  "para": "`documento`.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=revisor-pede-categoria: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8c_aprovado_grava_categoria",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (v === 'REPROVADO' && Object.hasOwn(flags, 'categorias')) {",
+  "para": "if (Object.hasOwn(flags, 'categorias')) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-aprovado-ignora: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8g_so_major_conta_como_grave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const grave = forma.blocker + forma.major > 0;",
+  "para": "const grave = forma.major > 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8h_so_blocker_conta_como_grave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const grave = forma.blocker + forma.major > 0;",
+  "para": "const grave = forma.blocker > 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8i_zero_e_zero_tambem_e_grave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const grave = forma.blocker + forma.major > 0;",
+  "para": "const grave = forma.blocker + forma.major >= 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-grave-nao-avisa-nem-grava: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8j_categoria_sem_checar_o_grave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const categorias = grave && forma.categorias !== undefined ?",
+  "para": "const categorias = forma.categorias !== undefined ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-grave-nao-avisa-nem-grava: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8k_rodada_fixa_em_1",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "{ task, rodada: forma.rodada, categorias: forma.categorias }",
+  "para": "{ task, rodada: 1, categorias: forma.categorias }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-categoria-na-rodada-do-veredito: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8l_aviso_some_com_a_categoria_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "...(semCategoria.length > 0 ? { aviso: [...semCategoria, ...(entrega.aviso ?? [])] } : {})",
+  "para": "...(entrega.aviso !== undefined ? { aviso: entrega.aviso } : {})",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8m_aviso_perde_o_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "a categoria passa a ser exigida na versão seguinte,",
+  "para": "confira a categoria,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8n_flag_fora_do_despacho",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "veredito: { pos: 5, flags: ['entrega', 'sessao', 'categorias'] },",
+  "para": "veredito: { pos: 5, flags: ['entrega', 'sessao'] },",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-com-categoria: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8o_mensagem_repete_a_flag_inteira",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "flags.categorias.slice(0, 200)",
+  "para": "flags.categorias",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-categoria-invalida-mensagem-curta: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8p_lista_nao_confere_a_forma_do_evento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const invalida = formaInvalida('review.categorias', { task, rodada: Number(rodada), categorias });",
+  "para": "const invalida = categorias.some((c) => !CATEGORIAS_DE_ACHADO.includes(c)) ? 'fora da lista' : null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-categoria-invalida: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8q_a_categoria_vai_antes_do_veredito",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const evento = gravar(c, plano, 'review.veredito', dados, conferir);",
+  "para": "if (forma.categorias !== undefined) gravar(c, plano, 'review.categorias', { task, rodada: forma.rodada, categorias: forma.categorias }); const evento = gravar(c, plano, 'review.veredito', dados, conferir);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-com-categoria: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8r_aviso_manda_repetir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "e não se repete (outro veredito da mesma rodada é recusado ou conta em dobro); ",
+  "para": "; repita o veredito; ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8s_aviso_do_relatorio_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "{ aviso: [...semCategoria, ...(entrega.aviso ?? [])] }",
+  "para": "{ aviso: [...semCategoria] }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8t_retorno_sem_categorias",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "...(categorias !== undefined ? { categorias } : {}), ...entrega",
+  "para": "...entrega",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-com-categoria: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

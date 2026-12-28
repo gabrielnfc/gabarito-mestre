@@ -469,5 +469,7 @@ test('volta-2-8-4: o `loop.mjs` da tag da 2.8.4 lê o diário das fumaças sem `
   // "nenhum evento novo": todo tipo do diário de hoje e dos que as fumaças gravaram existe na 2.8.4
   const formas = daTag('gates/src/formas.ts');
   const gravados = [teto.amb.eventos(), eventosDe(rel.repo, 'GM-50'), eventosDe(ar.repo, 'GM-50'), eventosDe(lt.repo, 'PBI-1')].flat().map((x) => x.tipo);
-  for (const tipo of new Set([...TIPOS_EVENTO, ...gravados])) assert.ok(formas.includes(`'${tipo}'`), `o evento ${tipo} não existe na 2.8.4`);
+  // GM-28 T1: os 2 tipos da 2.9.0 saem da conta pelo nome; um 3º tipo novo, sem nome aqui, segue derrubando
+  const TIPOS_2_9_0 = ['review.categorias', 'veredito.entrega'];
+  for (const tipo of new Set([...TIPOS_EVENTO, ...gravados].filter((t) => !TIPOS_2_9_0.includes(t)))) assert.ok(formas.includes(`'${tipo}'`), `o evento ${tipo} não existe na 2.8.4`);
 });

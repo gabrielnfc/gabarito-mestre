@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { CONTEXTO_PADRAO, destravaBaseAlta, lerConfigContexto, lerContextoDeOrigin, limiteDoContexto, textoBaseAlta } from '../src/limite-contexto.ts';
 import { lerConfigOrigin } from '../lib/config.mjs';
 
-const PADRAO = { max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75, aviso_subagent: 250_000 };
+const PADRAO = { max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75, aviso_subagent: 250_000, pouso_sem_entrega: false };
 
 test('config-contexto-padrao', () => {
   assert.deepEqual(CONTEXTO_PADRAO, PADRAO);

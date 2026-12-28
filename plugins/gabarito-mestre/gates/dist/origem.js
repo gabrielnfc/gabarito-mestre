@@ -32,7 +32,12 @@ const AUTOMATICOS                      = new Set([
   'mutacao.medida',
   // GM-32 T20: o aviso da sessão e a limpeza confirmada saem do mod, sem ninguém escrever à mão
   'aviso.sessao', 'sessao.limpa',
+  // GM-28 T1 (REQ-FLX-2): as categorias do achado saem do veredito da task, gravadas pelo CLI junto dele; ninguém as escreve à mão.
+  'review.categorias',
 ]);
+
+/** GM-28 T1 (REQ-REG-7): o veredito do review da entrega é anotado pelo orquestrador (o comando não prova quem fez o review: essa ligação é do REQ-REG-11). */
+const ORQUESTRADOR_GM28                      = new Set(['veredito.entrega']);
 
 /** GM-31 T1: os tipos de fila e vaga cujo registro diz `orquestrador`. */
 const ORQUESTRADOR_GM31                      = new Set([
@@ -69,6 +74,7 @@ export function origemDe(ev        )                {
   if (tipo === 'nota' || tipo === 'decisao.sombra' || tipo === 'spec.aplicada' || tipo === 'conversa.decidida') return ORQUESTRADOR;
   // GM-31 T1 (D14): a fila e a vaga são gravadas pelo orquestrador (CLI), nunca pelo dono; a recategorização é da Sombra; `fila.consultada` não aparece.
   if (ORQUESTRADOR_GM31.has(tipo)) return ORQUESTRADOR;
+  if (ORQUESTRADOR_GM28.has(tipo)) return ORQUESTRADOR;
   if (tipo === 'duvida.recategorizada') return SOMBRA;
   if (tipo === 'spec.aprovada') return VOCE;
   if (tipo === 'dono.resposta') {

@@ -53,6 +53,8 @@ export const TIPOS_NOVOS = ['duvida.aberta', 'duvida.recategorizada', 'fila.cons
 export const TIPOS_2_8_0 = ['task.assumida', 'espera.declarada', 'espera.encerrada', 'pausa.declarada', 'mutacoes.gravadas', 'mutacao.medida', 'recurso.limpo'];
 /** GM-32 T20: os 4 tipos que a 2.8.0 não conhece (a pergunta ao dono, o recibo, o aviso da sessão e a limpeza confirmada); fora da conta dos "50 da 2.7.1". */
 export const TIPOS_2_8_1 = ['pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa'];
+/** GM-28 T1: os 2 tipos que a 2.8.5 não conhece (as categorias do achado e o veredito da entrega); fora da conta dos "50 da 2.7.1", pelo nome: um 3º tipo novo sem nome aqui derruba o teste. */
+export const TIPOS_2_9_0 = ['review.categorias', 'veredito.entrega'];
 
 function primeiroNoPath(nome, path) {
   for (const d of path.split(':')) {
@@ -228,7 +230,7 @@ export async function caminhar() {
       o.fila.reunido = {
         tipos: [...new Set(todos.map((e) => e.tipo))].filter((t) => TIPOS_NOVOS.includes(t)).sort(),
         // tipo de TIPOS_EVENTO que nem a lista dos novos nem os 50 da 2.7.1 cobrem: tipo novo sem caso derruba o teste
-        antigos: TIPOS_EVENTO.filter((t) => !TIPOS_NOVOS.includes(t) && !TIPOS_2_8_0.includes(t) && !TIPOS_2_8_1.includes(t)).length,
+        antigos: TIPOS_EVENTO.filter((t) => !TIPOS_NOVOS.includes(t) && !TIPOS_2_8_0.includes(t) && !TIPOS_2_8_1.includes(t) && !TIPOS_2_9_0.includes(t)).length,
         todos2_8_0: TIPOS_2_8_0.every((t) => TIPOS_EVENTO.includes(t)),
         todos2_8_1: TIPOS_2_8_1.every((t) => TIPOS_EVENTO.includes(t)),
         nEventos: [semNovos.length, todos.length],

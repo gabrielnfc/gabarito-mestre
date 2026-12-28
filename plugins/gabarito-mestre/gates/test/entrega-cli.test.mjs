@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import * as diario from '../dist/diario.js';
 import { decidirEntrega } from '../dist/entrega.js';
 import { decidirAgora, decisaoDe, executarEntrega, prepararLeitura, rcDe } from '../scripts/entrega.mjs';
+import { AVISO_SEM_REVIEW } from '../scripts/loop-veredito.mjs';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -1811,5 +1812,127 @@ describe('base da entrega com fallback do HEAD (FX8)', () => {
       assert.deepEqual(j.decisao, { tipo: 'release_pr', base: 'main' }, String(ruim));
       assert.match(j.aviso, /entrega\.base.*inv/, String(ruim));
     }
+  });
+});
+
+describe('GM-28 T9: o decidir avisa a entrega sem review do HEAD (REQ-REG-7, #116)', { concurrency: 4 }, () => {
+  const LOOP_CLI = join(AQUI, '..', 'scripts', 'loop.mjs');
+  const SUBIR = { tipo: 'subir' };
+  const head = (dir) => g(dir, 'rev-parse', 'HEAD').trim();
+  const head12 = (dir) => head(dir).slice(0, 12);
+  const veredito = (v, sha, extra = {}) => ({ veredito: v, sha, rodada: 1, blocker: 0, major: 0, relatorio: 'review.md', ...extra });
+  /** Evento da entrega num instante e numa sessão escolhidos: a ordem que conta é a do tempo, não a da lista. */
+  const evEm = (m, dados, ts, sessao = 'loop') => {
+    const r = diario.append(m.dir, sessao, { ts, autor: 't', sessao, agente: 'orquestrador', tipo: 'veredito.entrega', dados });
+    assert.equal(r.ok, true, `preparo: ${r.erro}`);
+  };
+  const T = (s) => `2099-01-01T00:00:${String(s).padStart(2, '0')}.000Z`;
+  const sem = (j) => assert.equal('aviso_review' in j, false, `com o HEAD revisado não há aviso: ${JSON.stringify(j)}`);
+
+  test('decidir-avisa-sem-review: sem APROVADO do HEAD a decisão é a de hoje mais o aviso; sha antigo não basta; o do HEAD faz o aviso sumir; nada é gravado e nada recusa', () => {
+    const m = montar();
+    const antigo = head(m.repo);
+    g(m.repo, 'commit', '-q', '--allow-empty', '-m', 'feat: depois do review');
+    const antes = eventos(m).length;
+    const sem1 = rodar(m, 'decidir');
+    assert.deepEqual([sem1.rc, sem1.json.ok, sem1.json.decisao], [0, true, SUBIR], JSON.stringify(sem1.json));
+    assert.equal(sem1.json.aviso_review, `${AVISO_SEM_REVIEW} (HEAD ${head12(m.repo)})`);
+    assert.equal('aviso' in sem1.json, false, 'o aviso da config de origin é outro campo');
+    assert.equal(eventos(m).length, antes, 'o aviso nada grava');
+    // as revisões que já existem são as das tasks: não bastam
+    assert.ok(eventos(m).some((e) => e.tipo === 'review.veredito' && e.dados.veredito === 'APROVADO'));
+    // APROVADO de sha antigo: o aviso segue, a decisão é a mesma
+    evEm(m, veredito('APROVADO', antigo), T(1));
+    const velho = rodar(m, 'decidir');
+    assert.deepEqual([velho.rc, velho.json.decisao, velho.json.aviso_review], [0, SUBIR, sem1.json.aviso_review]);
+    // REPROVADO do HEAD: o aviso segue
+    evEm(m, veredito('REPROVADO', head(m.repo), { blocker: 1 }), T(2));
+    assert.equal(rodar(m, 'decidir').json.aviso_review, sem1.json.aviso_review);
+    // APROVADO do HEAD: o aviso some e a decisão continua a mesma
+    evEm(m, veredito('APROVADO', head(m.repo), { rodada: 2 }), T(3));
+    const ok = rodar(m, 'decidir');
+    assert.deepEqual([ok.rc, ok.json.ok, ok.json.decisao], [0, true, SUBIR]);
+    sem(ok.json);
+    // commit novo depois do review: o aviso volta
+    g(m.repo, 'commit', '-q', '--allow-empty', '-m', 'feat: mais um');
+    assert.equal(rodar(m, 'decidir').json.aviso_review, `${AVISO_SEM_REVIEW} (HEAD ${head12(m.repo)})`);
+  });
+
+  test('decidir-avisa-sem-review-ultimo: do mesmo sha vale o último por tempo, em qualquer sessão e em qualquer ordem de gravação', () => {
+    const m = montar();
+    const h = head(m.repo);
+    // gravados fora de ordem: o APROVADO mais novo na sessão `a`, o REPROVADO mais velho depois, na `b`
+    evEm(m, veredito('APROVADO', h, { rodada: 2 }), T(5), 'a');
+    evEm(m, veredito('REPROVADO', h, { blocker: 1 }), T(1), 'b');
+    sem(rodar(m, 'decidir').json);
+    // um REPROVADO mais novo, de outra sessão, volta o aviso
+    evEm(m, veredito('REPROVADO', h, { rodada: 3, major: 1 }), T(9), 'c');
+    assert.match(rodar(m, 'decidir').json.aviso_review, new RegExp(`^${AVISO_SEM_REVIEW}`));
+    // e um APROVADO mais novo ainda o tira de novo
+    evEm(m, veredito('APROVADO', h, { rodada: 4 }), T(12), 'b');
+    sem(rodar(m, 'decidir').json);
+  });
+
+  test('decidir-avisa-sem-review-em-toda-decisao: release_pr (sem autonomia) e entregue trazem o aviso como `subir`; o executar segue sem review (nunca recusa nesta versão)', () => {
+    const rp = rodar(montar({ semAutonomia: true }), 'decidir');
+    assert.deepEqual(rp.json.decisao, { tipo: 'release_pr', base: 'main' });
+    assert.match(rp.json.aviso_review, new RegExp(`^${AVISO_SEM_REVIEW}`));
+    const m = montar();
+    const exec = rodar(m, 'executar');
+    assert.deepEqual([exec.rc, exec.json.ok], [0, true], `sem review o executar sobe: ${JSON.stringify(exec.json)}`);
+    const entregue = rodar(m, 'decidir');
+    assert.deepEqual(entregue.json.decisao, { tipo: 'entregue' });
+    assert.match(entregue.json.aviso_review, new RegExp(`^${AVISO_SEM_REVIEW}`));
+  });
+
+  test('decidir-avisa-sem-review-head-ilegivel: HEAD que o git não devolve (ou que lança) nunca casa com um review: aviso com "HEAD ilegível"', () => {
+    const m = montar();
+    evEm(m, veredito('APROVADO', head(m.repo)), T(1));
+    for (const [lerHead, esperado] of [[() => null, 'ilegível'], [() => { throw new Error('git morreu'); }, 'ilegível'], [() => 'f'.repeat(40), 'f'.repeat(12)]]) {
+      const r = decidirAgora(m.repo, { entrega: ENTREGA, head: lerHead });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.deepEqual(r.decisao, SUBIR);
+      assert.equal(r.aviso_review, `${AVISO_SEM_REVIEW} (HEAD ${esperado})`);
+    }
+    assert.equal('aviso_review' in decidirAgora(m.repo, { entrega: ENTREGA }), false, 'com o git de verdade o HEAD revisado casa');
+  });
+
+  test('decidir-avisa-sem-review-de-subpasta-e-de-worktree: o HEAD é o do checkout onde o decidir roda, não o da raiz principal', () => {
+    const m = montar();
+    const raiz = head(m.repo);
+    evEm(m, veredito('APROVADO', raiz), T(1));
+    // de uma subpasta do mesmo checkout: o mesmo HEAD, o mesmo review
+    sem(rodar(m, 'decidir', [], { cwd: join(m.repo, 'fake') }).json);
+    // de uma worktree com HEAD próprio: o review da raiz não é o dela
+    const wt = join(m.base, 'wt');
+    g(m.repo, 'worktree', 'add', '-q', '-b', 'lateral', wt);
+    g(wt, 'commit', '-q', '--allow-empty', '-m', 'feat: so na worktree');
+    const dela = head(wt);
+    assert.notEqual(dela, raiz);
+    const daWt = rodar(m, 'decidir', [], { cwd: wt });
+    assert.equal(daWt.json.ok, true, JSON.stringify(daWt.json));
+    assert.equal(daWt.json.aviso_review, `${AVISO_SEM_REVIEW} (HEAD ${dela.slice(0, 12)})`);
+    sem(rodar(m, 'decidir').json); // e da raiz, o review da raiz segue valendo
+    evEm(m, veredito('APROVADO', dela, { rodada: 2 }), T(2));
+    sem(rodar(m, 'decidir', [], { cwd: wt }).json);
+  });
+
+  test('issue-116: entrega com reviews só por task passa pela decisão sem ninguém ver o review da entrega; o aviso aparece e o comando `veredito-entrega` o desliga', () => {
+    const m = montar(); // as duas tasks têm review.veredito APROVADO; da entrega, nenhum
+    assert.equal(eventos(m).filter((e) => e.tipo === 'review.veredito' && e.dados.veredito === 'APROVADO').length, 2);
+    assert.equal(eventos(m).some((e) => e.tipo === 'veredito.entrega'), false);
+    const antes = rodar(m, 'decidir');
+    assert.deepEqual(antes.json.decisao, SUBIR);
+    assert.match(antes.json.aviso_review, /^sem review de entrega registrado; vira bloqueio na versão seguinte/);
+    // o orquestrador registra o review do HEAD pelo comando
+    writeFileSync(join(m.repo, 'review.md'), '# Review da entrega\n\nSem BLOCKER nem MAJOR.\n');
+    const sha = head(m.repo);
+    const cmd = spawnSync(process.execPath, [LOOP_CLI, 'veredito-entrega', 'APROVADO', '--entrega', ENTREGA, '--sha', sha, '--rodada', '1', '--blocker', '0', '--major', '0', '--relatorio', 'review.md'], { cwd: m.repo, encoding: 'utf8' });
+    assert.equal(cmd.status, 0, cmd.stdout + cmd.stderr);
+    const gravados = eventos(m).filter((e) => e.tipo === 'veredito.entrega');
+    assert.deepEqual(gravados.map((e) => e.dados), [{ veredito: 'APROVADO', sha, rodada: 1, blocker: 0, major: 0, relatorio: 'review.md' }]);
+    const depois = rodar(m, 'decidir');
+    assert.deepEqual([depois.rc, depois.json.decisao], [0, SUBIR]);
+    sem(depois.json);
   });
 });

@@ -52,6 +52,8 @@ test('origem-tabela-cada-tipo', () => {
     'task.assumida': ORQ, 'espera.declarada': ORQ, 'espera.encerrada': ORQ, 'pausa.declarada': ORQ, 'mutacoes.gravadas': ORQ, 'mutacao.medida': AUTO, 'recurso.limpo': ORQ,
     // GM-32 T20: a pergunta ao dono e o recibo saem do CLI do orquestrador; o aviso da sessão e a limpeza confirmada saem do mod, sem ninguém escrever à mão
     'pergunta.dono': ORQ, 'recibo.gravado': ORQ, 'aviso.sessao': AUTO, 'sessao.limpa': AUTO,
+    // GM-28 T1 (REQ-FLX-2, REQ-REG-7): as categorias saem do veredito da task, e o veredito da entrega é anotado pelo orquestrador
+    'review.categorias': AUTO, 'veredito.entrega': ORQ,
   };
   assert.deepEqual(Object.keys(esperado).sort(), [...TIPOS_EVENTO].sort(), 'cada TipoEvento tem expectativa explícita');
   const dados: Record<string, Record<string, unknown>> = {

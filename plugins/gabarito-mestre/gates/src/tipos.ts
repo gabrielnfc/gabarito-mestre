@@ -102,7 +102,10 @@ export type TipoEvento =
   | 'pergunta.dono'
   | 'recibo.gravado'
   | 'aviso.sessao'
-  | 'sessao.limpa';
+  | 'sessao.limpa'
+  // GM-28 T1 (REQ-FLX-2, REQ-REG-7): as categorias do achado de um veredito de task e o veredito do review da entrega, sem campo novo no `review.veredito`
+  | 'review.categorias'
+  | 'veredito.entrega';
 export type Fonte = 'origin' | 'local';
 export type AmbienteDecl = {
   hosts?: string[];

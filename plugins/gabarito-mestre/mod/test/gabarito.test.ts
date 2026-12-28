@@ -93,6 +93,12 @@ type Opc = {
   identificada?: boolean
   /** GM-31 T10: ponte `dir` de sessão sem posse da vaga: `{ok:true, raiz, identificada:false, recusada:true}` (a op real é da T5; aqui é o mock, com a forma do plano). `est.recusada` muda no meio do teste (a dona passa a valer). */
   recusada?: boolean
+  /** GM-28 T6b: o que a ponte `dir` devolve em `semLoop` quando o pedido o pede e não há loop ativo (padrão: onboarding e chave ligados, sem PAUSAR); ausente ⇒ a ponte não traz o campo */
+  semLoop?: { onboarding?: boolean; chave?: boolean; pausado?: boolean }
+  /** GM-28 T6b: a config `contexto` de origin/HEAD que a ponte `dir` devolve junto de `semLoop` (ausente ⇒ a ponte não traz: vale o padrão) */
+  contexto?: Record<string, unknown>
+  /** GM-28 T6b: o `percent` que o motor dá, quando difere do exato dos tokens (o motor arredonda) */
+  percentMotor?: number
   /** GM-14 T30: ponte `dir` responde `ok:false` (não deu para ler) */
   dirFalha?: boolean
   /** GM-14 T30: ponte `dir` de antes da T30 (responde `ok` sem o flag `identificada`) */
@@ -222,6 +228,7 @@ function mundo($: any, on: any, o: Opc = {}) {
     relogioResposta: o.relogioResposta as Opc['relogioResposta'], relogios: [] as any[], relogioLibera: [] as (() => void)[], lerSegura: false, lerLibera: [] as (() => void)[], rootFalha: false, relogioDepois: undefined as Record<string, unknown> | undefined, relogioRejeita: [] as ((x: Error) => void)[], sinalRc: 0, sinalSegura: false, sinalLibera: [] as (() => void)[], turnoSeq: 0, turnoAtual: null as string | null, // GM-34 T6: o script do relógio (o que recebeu e a resposta) e a leitura do diário que o teste segura
     relatorios: [] as any[], relatorioLibera: [] as (() => void)[], // GM-33 T24: o que a ponte do relatório recebeu; e a liberação da ponte pendente
     donos: o.donos as Opc['donos'],
+    agentesLista: undefined as unknown, semLoopAgora: undefined as Record<string, unknown> | undefined, // GM-28 T6b: a lista de agentes e o `semLoop` da ponte mudam no meio do teste
     semOnboarding: o.semOnboarding === true, // GM-15 T23: mutável, o config pode sumir com a sessão aberta
     msgs: [] as { sha256: string; chars: number }[], mensagemLibera: [] as (() => void)[],
     // GM-14 T20: local, medir, contexto, plano B e pacote (cada ponte guarda o que recebeu)
@@ -260,9 +267,10 @@ function mundo($: any, on: any, o: Opc = {}) {
     let tokens: number | undefined = !comTokens || est.percent === null || janela === null ? undefined : Math.round((est.percent * janela) / 100)
     let percent: number | undefined = est.percent ?? undefined
     if (comTokens && est.tokensAgora !== undefined) { tokens = est.tokensAgora; if (janela !== null) percent = (est.tokensAgora * 100) / janela }
+    if (o.percentMotor !== undefined) percent = o.percentMotor // GM-28 T6b: o motor dá o percent dele, diferente do exato dos tokens
     return { value: { startedAt: 0, context: { window: janela ?? undefined, percent, ...(tokens === undefined ? {} : { tokens }) }, rateLimits: est.rateLimits } }
   })
-  on('agent.list', () => (o.agentesPainel !== undefined ? { value: o.agentesPainel } : o.agentes === 'falha' ? { deny: 'sem sessão' } : o.agentes === 'lixo' ? { value: 'não é lista' } : { value: o.agentes ?? [] }))
+  on('agent.list', () => (est.agentesLista !== undefined ? { value: est.agentesLista } : o.agentesPainel !== undefined ? { value: o.agentesPainel } : o.agentes === 'falha' ? { deny: 'sem sessão' } : o.agentes === 'lixo' ? { value: 'não é lista' } : { value: o.agentes ?? [] }))
   on('ui.toast', (_: any, e: any) => { toasts.push(e.text); log.push('toast'); est.ordem.push('toast'); return { value: undefined } })
   on('ui.status', (_: any, e: any) => { est.statuses.push(e.text); return { value: undefined } })
   on('ui.open', (_: any, e: any) => {
@@ -434,10 +442,12 @@ function mundo($: any, on: any, o: Opc = {}) {
       if (q.op === 'dir') {
         if (o.dirFalha) return ok(JSON.stringify({ ok: false, erro: 'git falhou' }))
         if (o.dirSemFlag) return ok(JSON.stringify({ ok: true, raiz: RAIZ, dir: est.dir, plano: est.plano }))
-        if (est.recusada) return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: false, recusada: true }))
+        // GM-28 T6b: com `semLoop: true` no pedido e `o.semLoop` no mundo, a ponte devolve o que a real devolve sem loop ativo (a cópia sem posse só traz `{recusada: true}`); sem `o.semLoop` o mock é o de antes
+        const sl = (entrega: string | null) => (q.semLoop === true && o.semLoop !== undefined ? { semLoop: est.recusada ? { recusada: true } : { onboarding: true, chave: true, pausado: false, ...o.semLoop, ...est.semLoopAgora, recusada: false, entrega }, ...(o.contexto !== undefined ? { contexto: o.contexto } : {}) } : {})
+        if (est.recusada) return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: false, recusada: true, ...sl(null) }))
         // a ponte real não devolve `dir` sem entrega; se devolvesse, o mod não o usa (a identificação é do flag)
-        if (o.identificada === false) return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: false, entrega: null, dir: est.dir, plano: true }))
-        return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: true, entrega: 'PBI-7', dir: est.dir, plano: est.plano }))
+        if (o.identificada === false) return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: false, entrega: null, dir: est.dir, plano: true, ...sl(null) }))
+        return ok(JSON.stringify({ ok: true, raiz: RAIZ, identificada: true, entrega: 'PBI-7', dir: est.dir, plano: est.plano, ...(est.plano ? {} : sl('PBI-7')) }))
       }
       if (q.op === 'plano') {
         if (o.plano_json === 'falha') return ok(JSON.stringify({ ok: false, erro: 'plano.json inválido: x' }))
@@ -8992,3 +9002,284 @@ for (const abre of [false, true]) {
   })
 }
 
+
+// ---- GM-28 T6b (REQ-POU-4, #189): a conversa SEM loop, forma REDUZIDA (T0b: o mod não vê comando em segundo plano nem pergunta aberta) ----
+// Tabela "Cenas da T6b, forma reduzida" do plano. O mod só avisa: nenhum /clear, nenhum turno aberto, nenhum envio, nenhuma gravação no diário.
+const SEM = (o: Opc = {}): Opc => ({ plano: false, identificada: false, semLoop: {}, percent: 60, x: '50', ...o })
+const AVISOS_SL = (m: ReturnType<typeof mundo>) => m.toasts.filter((t) => /não tem loop/.test(t))
+const LIMPAR_SL = (m: ReturnType<typeof mundo>) => AVISOS_SL(m).filter((t) => /\/clear/.test(t))
+const turnosSL = async (m: ReturnType<typeof mundo>, n: number) => { for (let i = 0; i < n; i++) { await m.turno({ semProxima: true }); await m.clock.settle() } }
+const nadaFeito = (m: ReturnType<typeof mundo>) => {
+  expect(m.est.clears).toBe(0)
+  expect(m.est.submits).toEqual([])
+  expect(m.grav).toEqual([])
+  expect(m.log.filter((l) => /^(clear|submit|append|store\.set:pouso)/.test(l))).toEqual([])
+  expect(m.escritas.has(MARCADOR)).toBe(false)
+}
+
+test('pouso-reduzido-avisa-1-vez: acima do limite, com a decisão "limpa" ⇒ 1 aviso por conversa, com o motivo e o comando; nada limpa, abre ou envia, também no 2º e no 3º fim de turno', async ($, on) => {
+  const m = mundo($, on, SEM())
+  await m.inicio()
+  await turnosSL(m, 1)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  expect(LIMPAR_SL(m)[0]).toContain('60 %') // o motivo: o contexto lido
+  expect(LIMPAR_SL(m)[0]).toContain('limite 50 %')
+  expect(LIMPAR_SL(m)[0]).toContain('/clear') // o comando para o dono
+  expect(LIMPAR_SL(m)[0]).toMatch(/comando em segundo plano ou pergunta em aberto/) // o que o mod não vê, o dono confere
+  expect(LIMPAR_SL(m)[0]).not.toMatch(/comandoEmSegundoPlano|perguntaAberta/)
+  nadaFeito(m)
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toHaveLength(1)
+  nadaFeito(m)
+})
+
+test('issue-189: o relato com a chave ligada: conversa sem entrega e sem loop acima do limite ⇒ o mod avisa e não limpa (a #189 sai parcial: o /clear é do dono)', async ($, on) => {
+  const m = mundo($, on, SEM())
+  await m.inicio()
+  await turnosSL(m, 2)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  expect(m.est.clears).toBe(0)
+})
+
+test('pouso-reduzido-sem-plano: entrega identificada sem plano.json ⇒ o mesmo aviso, 1 vez', async ($, on) => {
+  const m = mundo($, on, SEM({ identificada: true }))
+  await m.inicio()
+  await turnosSL(m, 3)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  expect(LIMPAR_SL(m)[0]).toContain('60 %')
+  nadaFeito(m)
+})
+
+test('pouso-reduzido-sem-plano: o pedido à ponte leva semLoop: true', async ($, on) => {
+  const m = mundo($, on, SEM({ identificada: true }))
+  await m.inicio()
+  await turnosSL(m, 1)
+  const dir = PEDIDOS_DE(m, 'dir')
+  expect(dir.length).toBeGreaterThan(0)
+  for (const q of dir) expect(q.semLoop).toBe(true)
+})
+
+for (const [nome, semLoop, recusada] of [
+  ['chave-desligada', { chave: false }, false],
+  ['sem-onboarding', { onboarding: false }, false],
+  ['vaga-sem-posse', {}, true],
+] as [string, { chave?: boolean; onboarding?: boolean }, boolean][]) {
+  test(`pouso-reduzido-calado (${nome}): decisão "não limpa" por ${nome} ⇒ nenhum aviso, em 3 turnos`, async ($, on) => {
+    const m = mundo($, on, SEM({ semLoop, recusada }))
+    await m.inicio()
+    await turnosSL(m, 3)
+    expect(AVISOS_SL(m)).toEqual([])
+    expect(PEDIDOS_DE(m, 'dir').length).toBeGreaterThan(0) // a ponte foi lida e a decisão calou
+    nadaFeito(m)
+  })
+}
+
+test('pouso-reduzido-calado (sem a chave nas duas): chave desligada fala antes do contexto e do agente vivo', async ($, on) => {
+  const m = mundo($, on, SEM({ semLoop: { chave: false, pausado: true }, agentes: [{ id: 'a1', status: 'running' }] }))
+  await m.inicio()
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toEqual([])
+})
+
+test('pouso-sem-loop-nao-limpa (agente vivo): a conversa fica igual e o motivo aparece 1 vez', async ($, on) => {
+  const m = mundo($, on, SEM({ agentes: [{ id: 'a1', status: 'running' }] }))
+  await m.inicio()
+  await turnosSL(m, 3)
+  expect(AVISOS_SL(m)).toHaveLength(1)
+  expect(AVISOS_SL(m)[0]).toMatch(/Não limpa: espera 1 agente vivo terminar/)
+  expect(LIMPAR_SL(m)).toEqual([])
+  nadaFeito(m)
+})
+
+test('pouso-sem-loop-nao-limpa (pausa): PAUSAR ⇒ o motivo aparece 1 vez, sem limpar', async ($, on) => {
+  const m = mundo($, on, SEM({ semLoop: { pausado: true } }))
+  await m.inicio()
+  await turnosSL(m, 3)
+  expect(AVISOS_SL(m)).toHaveLength(1)
+  expect(AVISOS_SL(m)[0]).toMatch(/Não limpa: há pausa \(\.harness\/PAUSAR\)/)
+  expect(AVISOS_SL(m)[0]).not.toContain('loop está pausado')
+  nadaFeito(m)
+})
+
+test('pouso-sem-loop-nao-limpa (contas separadas): o motivo gasta a vez dele e o aviso de limpar ainda sai quando o motivo passa; cada um 1 vez', async ($, on) => {
+  const m = mundo($, on, SEM({ agentes: [{ id: 'a1', status: 'running' }] }))
+  await m.inicio()
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toHaveLength(1)
+  expect(LIMPAR_SL(m)).toEqual([])
+  m.est.agentesLista = []
+  await turnosSL(m, 3)
+  expect(AVISOS_SL(m)).toHaveLength(2)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  // o agente volta: o motivo já foi dito, não repete
+  m.est.agentesLista = [{ id: 'a2', status: 'running' }]
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toHaveLength(2)
+  nadaFeito(m)
+})
+
+test('pouso-sem-loop-nao-limpa (cada motivo a sua vez): agente vivo e pausa são contas diferentes', async ($, on) => {
+  const o = SEM({ agentes: [{ id: 'a1', status: 'running' }] })
+  const m = mundo($, on, o)
+  await m.inicio()
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toHaveLength(1)
+  m.est.semLoopAgora = { pausado: true }
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toHaveLength(2)
+  expect(AVISOS_SL(m)[1]).toMatch(/há pausa/)
+})
+
+for (const [nome, o, avisa, limite] of [
+  ['igual-ao-limite', { percent: 50, x: '50' }, true, '50'],
+  ['um-centesimo-abaixo', { percent: 49.99, x: '50' }, false, ''],
+  ['limite-do-ambiente', { percent: 40, x: '30' }, true, '30'],
+  ['abaixo-do-padrao', { percent: 40, x: undefined }, false, ''],
+] as [string, Opc, boolean, string][]) {
+  test(`pouso-reduzido-limite-exato (${nome}): percent no limite avisa, abaixo cala; o limite é o do GABARITO_POUSO_X`, async ($, on) => {
+    const m = mundo($, on, SEM(o))
+    await m.inicio(); await turnosSL(m, 2)
+    expect(AVISOS_SL(m)).toHaveLength(avisa ? 1 : 0)
+    if (avisa) expect(LIMPAR_SL(m)[0]).toContain(`limite ${limite} %`)
+  })
+}
+
+test('pouso-reduzido-percent-cru: com tokens e janela, o aviso diz o percent lido, não o de contextoDaDecisao', async ($, on) => {
+  // 150 mil tokens em 200 mil = 75 % exato (o de contextoDaDecisao); o motor diz 74: o aviso repete o do motor
+  const m = mundo($, on, SEM({ tokens: true, tokensNoInicio: 150_000, percentMotor: 74, x: '50' }))
+  await m.inicio()
+  await turnosSL(m, 1)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  expect(LIMPAR_SL(m)[0]).toContain('em 74 %')
+  expect(LIMPAR_SL(m)[0]).not.toContain('75 %')
+})
+
+// GM-28 T6b r2 (MAJOR r1): a config `contexto` de origin/HEAD vem na ponte `dir` e vale para a decisão. 1 milhão de janela, max_tokens 500 mil ⇒ limite 50 % (o padrão daria 20 %)
+for (const [nome, extra] of [['sem-entrega', {}], ['entrega-sem-plano', { identificada: true }]] as [string, Opc][]) {
+  test(`pouso-reduzido-config-do-repo (${nome}): max_tokens do repo muda o limite: 30 % cala, 51 % avisa com o limite certo`, async ($, on) => {
+    const base = { tokens: true, janela: 1_000_000, x: '50', contexto: { max_tokens: 500_000 }, ...extra }
+    const m = mundo($, on, SEM({ ...base, percent: 30 }))
+    await m.inicio()
+    await turnosSL(m, 2)
+    expect(AVISOS_SL(m)).toEqual([])
+    m.est.percent = 51
+    await turnosSL(m, 1)
+    expect(LIMPAR_SL(m)).toHaveLength(1)
+    expect(LIMPAR_SL(m)[0]).toContain('limite 50 %')
+  })
+}
+
+test('pouso-reduzido-sem-config-do-repo: sem `contexto` na ponte vale o padrão (max_tokens 200 mil ⇒ 20 % de 1 milhão)', async ($, on) => {
+  const m = mundo($, on, SEM({ tokens: true, janela: 1_000_000, x: '50', percent: 30 }))
+  await m.inicio()
+  await turnosSL(m, 1)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  expect(LIMPAR_SL(m)[0]).toContain('limite 20 %')
+})
+
+test('pouso-reduzido-base-da-conversa: a base conhecida (77 mil em 200 mil) sobe o limite a 68,5 %: 65 % cala, 70 % avisa com o limite certo', async ($, on) => {
+  const m = mundo($, on, T({ tokensNoInicio: 'ausente', semLoop: {}, x: '50' }))
+  await comecar(m, 35_000)
+  await m.proxima()
+  m.est.tokensAgora = 77_000
+  await m.fim(); await m.clock.settle() // a base da conversa: 77 mil
+  expect(m.est.bases).toHaveLength(1)
+  m.est.plano = false // o loop acabou, a conversa seguiu
+  m.est.tokensAgora = 130_000
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toEqual([]) // 65 % < 68,5 %; sem a base o limite seria 50 %
+  m.est.tokensAgora = 140_000
+  await turnosSL(m, 1)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  expect(LIMPAR_SL(m)[0]).toContain('limite 68,5 %')
+})
+
+test('pouso-reduzido-aviso-guarda: o aviso de limpar diz para guardar antes o que precisar continuar', async ($, on) => {
+  const m = mundo($, on, SEM())
+  await m.inicio()
+  await turnosSL(m, 1)
+  expect(LIMPAR_SL(m)[0]).toMatch(/guarde antes o que precisar continuar/)
+})
+
+test('pouso-reduzido-pausa-sem-contradicao: com PAUSAR o texto não diz que o loop está pausado numa conversa sem loop', async ($, on) => {
+  const m = mundo($, on, SEM({ semLoop: { pausado: true } }))
+  await m.inicio()
+  await turnosSL(m, 1)
+  expect(AVISOS_SL(m)).toHaveLength(1)
+  expect(AVISOS_SL(m)[0]).not.toContain('loop está pausado')
+  expect(AVISOS_SL(m)[0]).toContain('há pausa (.harness/PAUSAR)')
+})
+
+test('pouso-reduzido-nao-interativo: -p (sem sessão onde digitar) cala, em 3 turnos', async ($, on) => {
+  const m = mundo($, on, SEM({ interativo: false }))
+  await m.inicio()
+  await turnosSL(m, 3)
+  expect(AVISOS_SL(m)).toEqual([])
+  expect(PEDIDOS_DE(m, 'dir').length).toBeGreaterThan(0) // a ponte foi lida e o aviso calou
+  nadaFeito(m)
+})
+
+test('pouso-reduzido-nao-interativo-desktop: o app desktop (isInteractive false, com tela anexada) avisa 1 vez', async ($, on) => {
+  const m = mundo($, on, SEM({ interativo: false, surfaces: ['desktop'] }))
+  await m.inicio()
+  await turnosSL(m, 3)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  nadaFeito(m)
+})
+
+test('pouso-reduzido-nao-interativo-surfaces-falha: surfaces que falha ⇒ cala', async ($, on) => {
+  const m = mundo($, on, SEM({ interativo: false, surfaces: ['desktop'] }))
+  await m.inicio()
+  m.est.surfaces = 'lixo' as any
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toEqual([])
+})
+
+test('pouso-reduzido-so-no-fim-normal: Esc, erro de API e recusa não avisam', async ($, on) => {
+  const m = mundo($, on, SEM())
+  await m.inicio()
+  await m.turno({ semProxima: true, isAborted: true }); await m.clock.settle()
+  await m.turno({ semProxima: true, reason: 'error' }); await m.clock.settle()
+  expect(AVISOS_SL(m)).toEqual([])
+  await m.turno({ semProxima: true }); await m.clock.settle()
+  expect(AVISOS_SL(m)).toHaveLength(1)
+})
+
+for (const [nome, o] of [
+  ['sem-percent', SEM({ percent: null })], ['uso-falha', SEM({ usageFalha: true })], ['agentes-falha', SEM({ agentes: 'falha' })], ['agentes-lixo', SEM({ agentes: 'lixo' })],
+  ['sessao-sem-id', SEM({ sessaoIdFalha: true })],
+  ['ponte-sem-semloop', { ...SEM(), semLoop: undefined }], ['ponte-falha', SEM({ dirFalha: true })],
+] as [string, Opc][]) {
+  test(`pouso-reduzido-sem-leitura (${nome}): o dado que falta nunca vira aviso`, async ($, on) => {
+    const m = mundo($, on, o)
+    await m.inicio(); await turnosSL(m, 2)
+    expect(AVISOS_SL(m)).toEqual([])
+    nadaFeito(m)
+  })
+}
+
+test('pouso-reduzido-uma-vez-por-conversa: a marca sobrevive a um reload (store), e outra conversa (id novo, depois do /clear) volta a ouvir o aviso', async ($, on) => {
+  const m = mundo($, on, SEM({ storeInicial: { 'semloop:sess-1:limpar': true } }))
+  await m.inicio()
+  await turnosSL(m, 2)
+  expect(AVISOS_SL(m)).toEqual([]) // o mod recarregado (memória vazia) já tinha dito
+  m.est.sessaoId = 'sess-2'
+  await turnosSL(m, 2)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+  expect(m.store.get('semloop:sess-2:limpar')).toBe(true) // a marca é gravada para o reload seguinte
+  expect(m.store.get('semloop:sess-1:limpar')).toBe(true)
+})
+
+test('pouso-reduzido-store-fora-do-ar: sem store o aviso sai 1 vez (memória do módulo), nunca a cada turno', async ($, on) => {
+  const m = mundo($, on, SEM({ storeSetFalha: true }))
+  await m.inicio()
+  await turnosSL(m, 4)
+  expect(LIMPAR_SL(m)).toHaveLength(1)
+})
+
+test('pouso-reduzido-com-loop-igual: com plano.json a ponte não traz semLoop e o mod não avisa nada de sem loop', async ($, on) => {
+  const m = mundo($, on, { semLoop: {}, percent: 20, x: '50' })
+  await m.inicio()
+  await turnosSL(m, 3)
+  expect(AVISOS_SL(m)).toEqual([])
+})

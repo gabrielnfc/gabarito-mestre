@@ -36,7 +36,9 @@ jobs:
       # GM-15 T38: o teto padrão (114 s) vem de medição só na máquina local; no runner o passo é mais lento (estourou na PR #25).
       # Teto da CI = 3× a mediana do passo "mod-test" nos 20 últimos runs verdes do ci.yml (gh run view --json jobs, 2026-11-17), mesma regra da T34 r.7:
       # n = 20, segundos: 26 27 33 35 35 41 42 42 43 51 61 62 63 67 67 69 73 82 84 88; mediana = (51+61)/2 = 56 s => 168 s.
-      - run: cd plugins/gabarito-mestre && MOD_TEST_TIMEOUT=168 bash scripts/test/mod-test.sh
+      # GM-28 (emenda 7): o teto passa a 3× a mediana de 20 runs verdes de 2026-12-28 (segundos: 87 91 99 100 106 108 112 117 119 124 127 129 148 151 156 158 160 162 163 166;
+      # mediana = (124+127)/2 = 125,5, arredondada para 126) => 378 s.
+      - run: cd plugins/gabarito-mestre && MOD_TEST_TIMEOUT=378 bash scripts/test/mod-test.sh
 
   gates:
     name: gates — node --test (mjs + ts)

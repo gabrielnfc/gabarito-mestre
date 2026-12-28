@@ -1242,6 +1242,100 @@ describe('T18: painel.mjs estado em toda fase, fora do loop', { timeout: 120_000
     assert.deepEqual(readdirSync(d), []);
   });
 
+  // GM-28 T4 (REQ-MIU-1, `git-parado-no-painel`): com o git parado (licença do Xcode) o painel não cai: mostra o mesmo de antes da T4 (modo fora, 1 linha), com a causa no aviso.
+  test('git-parado-no-painel: git falso da licença ⇒ estado rc 0, modo fora, a causa nos avisos; texto em 1 linha; nada criado', () => {
+    const m = montar({});
+    const bin = join(novoTmp('painel git parado '), 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' 'Agreeing to the Xcode/iOS license requires admin privileges, please run “sudo xcodebuild -license” and then retry this command.' >&2\nexit 69\n`, { mode: 0o755 });
+    const env = { PATH: `${bin}:${process.env.PATH}` };
+    const antes = hashArvore(m.repo);
+    const r = cli(m, ['estado'], { env });
+    assert.equal(r.rc, 0, r.stdout + r.stderr);
+    assert.equal(r.json.ok, true);
+    assert.equal(r.json.estado.modo, 'fora');
+    assert.equal(r.json.avisos.length, 1, JSON.stringify(r.json.avisos));
+    assert.match(r.json.avisos[0], /^o git não roda \(Agreeing to the Xcode\/iOS license requires admin privileges.*sudo xcodebuild -license.*; nada foi feito$/, 'o aviso leva a causa e a saída inteiras');
+    const t = cli(m, ['texto'], { env });
+    assert.equal(t.rc, 0, t.stdout + t.stderr);
+    assert.equal(t.stdout, 'GABARITO · fora de um projeto\n');
+    assert.equal(hashArvore(m.repo), antes, 'o painel só lê');
+    // pasta que não é repositório: o mesmo modo, sem aviso de git
+    const d = novoTmp('painel fora git ');
+    const fora = cli({ repo: d }, ['estado']);
+    assert.equal(fora.json.estado.modo, 'fora');
+    assert.deepEqual(fora.json.avisos, []);
+  });
+
+  // GM-28 T4 r3 (REQ-MIU-1, 2º ponto de leitura do git, `checkoutDaSessao`): o git que roda e falha só em `--show-toplevel` (licença do Xcode) não derruba o painel:
+  // diário e plano da raiz principal, causa no aviso, as specs como fonte não lida e NUNCA as da raiz principal no lugar. Outro erro recusa, como antes.
+  const gitSoNoTopo = (rotulo, saidaDoTopo) => {
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const bin = join(novoTmp(rotulo), 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--show-toplevel*) ${saidaDoTopo};; *) exec '${real}' "$@";; esac\n`, { mode: 0o755 });
+    return { PATH: `${bin}:${process.env.PATH}` };
+  };
+
+  test('git-parado-so-no-checkout-painel-segue: git que falha só em --show-toplevel com a licença ⇒ ok, diário e plano da principal, causa em 1 linha no aviso, specs fora (fonte não lida, título null), nunca as da principal', () => {
+    const m = repoT18({ branch: 'feat/GM-12-painel', specs: [SPEC12], planos: { 'GM-12': ['T1'] } });
+    const com = cli(m, ['estado']);
+    assert.equal(com.json.estado.titulo, SPEC12.titulo, 'preparo: com o git são, a spec da principal dá o título');
+    assert.deepEqual(com.json.estado.fontesFalhas, []);
+    const env = gitSoNoTopo('painel git so no topo ', `printf '%s\\n' 'Agreeing to the Xcode/iOS license requires admin privileges, please run “sudo xcodebuild -license” and then retry this command.' >&2; exit 69`);
+    const antes = hashArvore(m.repo);
+    const r = cli(m, ['estado'], { env });
+    assert.equal(r.rc, 0, r.stdout + r.stderr);
+    assert.equal(r.json.ok, true, r.stdout);
+    assert.equal(r.json.estado.modo, 'entrega', 'o 1º ponto leu o git: o painel é o da entrega, não o `fora`');
+    assert.equal(r.json.estado.id, 'GM-12');
+    assert.deepEqual(r.json.estado.fontesFalhas, ['as specs']);
+    assert.equal(r.json.estado.titulo, null, 'a spec da principal não entra no lugar da do checkout');
+    assert.equal(r.json.avisos.length, 1, JSON.stringify(r.json.avisos));
+    assert.match(r.json.avisos[0], /^o git não roda \(Agreeing to the Xcode\/iOS license requires admin privileges.*sudo xcodebuild -license.*; nada foi feito$/);
+    assert.doesNotMatch(r.json.avisos[0], /\n/, 'a causa em 1 linha');
+    assert.equal(hashArvore(m.repo), antes, 'o painel só lê');
+  });
+
+  test('git-parado-so-no-checkout-painel-com-plano: plano com `spec` e git parado só no checkout ⇒ a spec não se lê da principal: título null e nenhum aviso de spec além da causa do git', () => {
+    const m = montar({ plano: { spec: 'docs/spec.md' } });
+    assert.equal(cli(m, ['estado']).json.estado.titulo, 'Título da spec', 'preparo: com o git são a spec do plano dá o título');
+    const r = cli(m, ['estado'], { env: gitSoNoTopo('painel git so no topo plano ', `printf '%s\\n' 'sudo xcodebuild -license' >&2; exit 69`) });
+    assert.equal(r.rc, 0, r.stdout + r.stderr);
+    assert.equal(r.json.ok, true, r.stdout);
+    assert.equal(r.json.estado.titulo, null);
+    assert.equal(r.json.avisos.length, 1, JSON.stringify(r.json.avisos));
+    assert.match(r.json.avisos[0], /^o git não roda \(sudo xcodebuild -license\)/);
+    assert.ok(r.json.estado.fontesFalhas.includes('as specs'), JSON.stringify(r.json.estado.fontesFalhas));
+  });
+
+  test('git-parado-so-no-checkout-painel-recusa-outro-erro: o git imprime pasta que não existe em --show-toplevel ⇒ recusa com o erro do fs (erro_interno), sem dizer git_indisponivel nem "não é um repositório"', () => {
+    const m = repoT18({ branch: 'feat/GM-12-painel', specs: [SPEC12] });
+    const r = cli(m, ['estado'], { env: gitSoNoTopo('painel checkout fantasma ', `echo '/nao/existe/checkout'`) });
+    assert.equal(r.json?.ok, false, r.stdout + r.stderr);
+    assert.equal(r.json.erro, 'erro_interno');
+    assert.match(r.json.mensagem, /ENOENT.*'\/nao'/);
+    assert.doesNotMatch(r.stdout, /git_indisponivel|o git não roda|o git recusou|não é um repositório/);
+  });
+
+  test('git-parado-so-no-checkout-painel-recusa-fora-de-repo: o git diz "não é um repositório" só em --show-toplevel ⇒ recusa com fora_de_repo, sem aviso de git parado', () => {
+    const m = repoT18({ branch: 'feat/GM-12-painel', specs: [SPEC12] });
+    const r = cli(m, ['estado'], { env: gitSoNoTopo('painel toplevel fora de repo ', `printf '%s\\n' 'fatal: not a git repository (or any of the parent directories): .git' >&2; exit 128`) });
+    assert.equal(r.json?.ok, false, r.stdout + r.stderr);
+    assert.equal(r.json.erro, 'fora_de_repo');
+    assert.doesNotMatch(r.stdout, /git_indisponivel|o git não roda/);
+  });
+
+  test('git-parado-so-no-checkout-painel-cwd-em-dot-git: cwd dentro de .git (o git roda e recusa) ⇒ ok com o aviso "o git recusou" (1º ponto), nunca o da licença', () => {
+    const m = repoT18({ branch: 'feat/GM-12-painel', specs: [SPEC12] });
+    const r = cli(m, ['estado'], { cwd: join(m.repo, '.git') });
+    assert.equal(r.rc, 0, r.stdout + r.stderr);
+    assert.equal(r.json.ok, true, r.stdout);
+    assert.equal(r.json.avisos.length, 1, JSON.stringify(r.json.avisos));
+    assert.match(r.json.avisos[0], /^o git recusou \(fatal: this operation must be run in a work tree\); .*nada foi feito$/);
+    assert.doesNotMatch(r.stdout, /o git não roda|sudo xcodebuild/, 'o git rodou: não é a licença');
+  });
+
   test('head-destacado-uma-linha: HEAD solto, sem entrega ⇒ 1 linha com a última entrega (ts mais recente fora de `_*`) e o estado em palavras', () => {
     const m = repoT18({ branch: 'feat/GM-7-x', planos: { 'GM-7': ['T1', 'T2'], 'GM-5': ['T1'] } });
     evEm(m, 'GM-5', 'nota', { tipo: 'ideia', texto: 'antiga' }, { ts: '2026-11-01T10:00:00.000Z' });
