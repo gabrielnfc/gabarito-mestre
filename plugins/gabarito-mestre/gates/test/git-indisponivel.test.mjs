@@ -76,7 +76,7 @@ test('git-indisponivel-ausente-do-path: git fora do PATH ⇒ git_indisponivel co
   const r = leituras(pasta(), SEM_GIT());
   for (const fn of ['contexto', 'checkout']) {
     assert.equal(r[fn]?.erro, 'git_indisponivel', `${fn}: ${JSON.stringify(r[fn])}`);
-    assert.match(r[fn].mensagem, /git não está no PATH/);
+    assert.match(r[fn].mensagem, /^o git não roda \(o git não está no PATH\); saída: /);
     assert.match(r[fn].mensagem, /instale o git ou ponha/i);
   }
 });
@@ -89,7 +89,7 @@ test('git-indisponivel-sem-permissao-de-execucao: o arquivo git sem o bit de exe
   const r = leituras(pasta(), bin);
   for (const fn of ['contexto', 'checkout']) {
     assert.equal(r[fn]?.erro, 'git_indisponivel', `${fn}: ${JSON.stringify(r[fn])}`);
-    assert.match(r[fn].mensagem, /o git não executou \(EACCES\)/);
+    assert.match(r[fn].mensagem, /^o git não roda \(o git não executou \(EACCES\)\); saída: /);
   }
 });
 
@@ -108,7 +108,19 @@ test('git-indisponivel-sai-sem-a-mensagem-de-repositorio: o git roda mas recusa 
   for (const fn of ['contexto', 'checkout']) {
     assert.equal(r[fn]?.erro, 'git_indisponivel', `${fn}: ${JSON.stringify(r[fn])}`);
     assert.match(r[fn].mensagem, /dubious ownership/);
-    assert.match(r[fn].mensagem, /saída: rode o comando que a causa indica, ou ponha no PATH um git que rode/, `${fn}: sem comando conhecido, a saída é a genérica`);
+    assert.match(r[fn].mensagem, /^o git recusou \(fatal: detected dubious ownership.*\); saída: rode o comando que a causa indica; nada foi feito$/, `${fn}: o git rodou e recusou: a frase não manda pôr no PATH "um git que rode"`);
+    assert.doesNotMatch(r[fn].mensagem, /não roda|que rode/, `${fn}: nem "o git não roda" nem "um git que rode"`);
+  }
+});
+
+test('git-indisponivel-licenca-depois-de-aviso-longo: o comando da licença vem depois de 300 caracteres de aviso ⇒ a saída ainda manda rodá-lo (o comando se procura na linha inteira, não na causa cortada)', () => {
+  const aviso = `warning: ${'x'.repeat(300)} `;
+  const r = leituras(pasta(), stderrDoGit(`${aviso}${LICENCA}`, 69));
+  for (const fn of ['contexto', 'checkout']) {
+    assert.equal(r[fn]?.erro, 'git_indisponivel', `${fn}: ${JSON.stringify(r[fn])}`);
+    assert.match(r[fn].mensagem, /^o git não roda \(warning: x+…\)/, `${fn}: a causa sai cortada em 240`);
+    assert.equal(r[fn].mensagem.split('; saída:')[0].includes('sudo xcodebuild'), false, `${fn}: o corte da causa está antes do comando`);
+    assert.match(r[fn].mensagem, /; saída: rode "sudo xcodebuild -license" num terminal e aceite a licença, ou ponha no PATH um git que rode; nada foi feito$/, `${fn}: a saída é a da licença, não a genérica`);
   }
 });
 

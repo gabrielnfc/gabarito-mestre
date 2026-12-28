@@ -170,7 +170,7 @@
  {
   "nome": "T4w_saida_sem_o_comando_da_licenca",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "const comando = /sudo\\s+xcodebuild\\s+-license/.exec(causa)?.[0];",
+  "de": "const comando = /sudo\\s+xcodebuild\\s+-license/.exec(linha)?.[0];",
   "para": "const comando = undefined;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-diz-a-causa test/git-indisponivel.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -178,7 +178,7 @@
  {
   "nome": "T4x_saida_generica_vazia",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "'rode o comando que a causa indica, ou ponha no PATH um git que rode';",
+  "de": "'rode o comando que a causa indica';",
   "para": "'';",
   "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-sai-sem-a-mensagem-de-repositorio test/git-indisponivel.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -298,8 +298,8 @@
  {
   "nome": "T4zn_responder_trata_o_git_parado_como_o_resto",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-  "de": "e?.erro === 'git_indisponivel' ? `git_indisponivel: ${e.message}`",
-  "para": "false ? `git_indisponivel: ${e.message}`",
+  "de": "e?.erro === 'git_indisponivel' || e?.erro === 'checkout_ilegivel' ? `${e.erro}: ${e.message}`",
+  "para": "false ? `${e.erro}: ${e.message}`",
   "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-responder test/responder.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -357,6 +357,70 @@
   "de": "throw falhaDeRepositorio(cwd, e, 'não é um checkout git');",
   "para": "throw new Falha('fora_de_repo', `não é um checkout git (${e.message})`);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-diz-a-causa test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zu_comando_da_licenca_procurado_na_causa_cortada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const comando = /sudo\\s+xcodebuild\\s+-license/.exec(linha)?.[0];",
+  "para": "const comando = /sudo\\s+xcodebuild\\s+-license/.exec(causa)?.[0];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-licenca-depois-de-aviso-longo test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zv_licenca_diz_recusou",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const verbo = e.codigo !== undefined || comando !== undefined ? 'não roda' : 'recusou';",
+  "para": "const verbo = e.codigo !== undefined ? 'não roda' : 'recusou';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-licenca-depois-de-aviso-longo test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zw_git_que_nao_executou_diz_recusou",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const verbo = e.codigo !== undefined || comando !== undefined ? 'não roda' : 'recusou';",
+  "para": "const verbo = comando !== undefined ? 'não roda' : 'recusou';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-sem-permissao-de-execucao test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zx_git_que_recusou_diz_nao_roda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "? 'não roda' : 'recusou';",
+  "para": "? 'não roda' : 'não roda';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-sai-sem-a-mensagem-de-repositorio test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zy_responder_modulo_ausente_perde_a_causa_R3",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);\n  }\n  return loop.raizPrincipal(cwd);",
+  "para": "throw new Falha('checkout_ilegivel', ``);\n  }\n  return loop.raizPrincipal(cwd);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=modulo-do-dist-ausente test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zz_responder_modulo_ausente_volta_a_nao_e_repositorio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "e?.erro === 'git_indisponivel' || e?.erro === 'checkout_ilegivel' ?",
+  "para": "e?.erro === 'git_indisponivel' ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=modulo-do-dist-ausente test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zza_responder_git_parado_volta_a_nao_e_repositorio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "e?.erro === 'git_indisponivel' || e?.erro === 'checkout_ilegivel' ?",
+  "para": "e?.erro === 'checkout_ilegivel' ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-responder test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzb_responder_modulo_ausente_repete_nada_foi_gravado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);\n  }\n  return loop.raizPrincipal(cwd);",
+  "para": "throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado; nada foi gravado`);\n  }\n  return loop.raizPrincipal(cwd);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=modulo-do-dist-ausente test/responder.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
