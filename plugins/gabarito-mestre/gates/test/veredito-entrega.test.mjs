@@ -232,7 +232,7 @@ test('veredito-entrega-sha-diferente-do-head: o sha só vale se for exatamente o
     const { deps, gravacoes } = emProcesso(topo, { head });
     await assert.rejects(() => vereditoEntrega(deps, ['APROVADO'], { ...FLAGS, sha }), (e) => {
       assert.equal(e.erro, 'sha_nao_e_head');
-      assert.match(e.message, new RegExp(`${sha.slice(0, 12)}.*${head.slice(0, 12)}`));
+      assert.ok(e.message.includes(`o sha ${sha.slice(0, 12)} não é o HEAD do checkout (${head.slice(0, 12)})`), e.message);
       assert.match(e.message, /nada foi gravado/);
       assert.equal(e.extra.head, head);
       return true;
@@ -309,6 +309,10 @@ test('veredito-entrega-relatorio-caminho-gravado: o relativo gravado parte da ra
   await aceito(topo, '../real/r.md', 'real/r.md', { cwd: sub });
   await recusado(topo, '../../fora.md', 'relatorio_fora_do_repositorio', { cwd: sub });
   await recusado(topo, 'real/r.md', 'relatorio_ausente', { cwd: sub }); // o relativo é do cwd, não do topo
+  // raiz de checkout com quebra de linha no nome: o git a imprime inteira, e o HEAD é só a última linha
+  const comQuebra = join(pasta(), 'a\nb');
+  arquivo(comQuebra, 'r.md');
+  await aceito(comQuebra, 'r.md', 'r.md');
 });
 
 test('veredito-entrega-head-ilegivel-do-git: git que sai com erro, sem as 2 linhas ou com o HEAD fora da forma ⇒ head_ilegivel, sem gravar; o git roda no cwd, com o ambiente injetado', async () => {
