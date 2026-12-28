@@ -155,7 +155,82 @@ export function falhas(out) {
     if (m && !/^(failing tests|tests|suites)/i.test(m[1])) nomes.add(m[1].trim());
   }
   const c = contagem(out);
-  return { nomes: [...nomes], declaradas: c.fail, node: c.node };
+  return { nomes: [...nomes], declaradas: c.fail, node: c.node, trechos: trechosDeFalha(linhas, sec) };
+}
+
+const NOME_FALHA = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/;
+const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !/^(failing tests|tests|suites)/i.test(m[1]) ? m[1].trim() : null; };
+
+/**
+ * GM-37 T10 (REQ-GAT-6): o trecho de cada falha, na ordem da saída: `{ nome, local, linhas }`, onde `linhas` traz a mensagem da asserção.
+ * Com a seção "failing tests" do node (spec): um trecho por `test at <arquivo:linha>` (o `✖ nome` da linha seguinte é o nome). Sem ela, TAP:
+ * cada `not ok N - nome` com o bloco YAML (`---` ... `...`) logo abaixo, a posição vem de `location:`. Falha sem corpo não vira trecho.
+ * Nome repetido em arquivos diferentes dá um trecho para cada (o `nomes` de `falhas()` é um conjunto).
+ */
+function trechosDeFalha(linhas, sec) {
+  const trechos = [];
+  const aparar = (a) => { while (a.length && a[a.length - 1].trim() === '') a.pop(); return a; };
+  if (sec >= 0) {
+    let atual = null;
+    const fecha = () => { if (atual?.nome && aparar(atual.linhas).length) trechos.push(atual); atual = null; };
+    for (const l of linhas.slice(sec + 1)) {
+      const loc = /^test at (.+)$/.exec(l);
+      if (loc) { fecha(); atual = { nome: null, local: loc[1].trim(), linhas: [] }; continue; }
+      const nome = /^✖ /.test(l) ? nomeReal(l) : null;
+      if (nome !== null) { if (atual?.nome) fecha(); atual ??= { nome: null, local: null, linhas: [] }; atual.nome = nome; continue; }
+      if (atual?.nome) atual.linhas.push(l);
+    }
+    fecha();
+    return trechos;
+  }
+  for (let i = 0; i < linhas.length; i++) {
+    const m = /^(\s*)not ok \d+ - /.exec(linhas[i]);
+    const nome = m ? nomeReal(linhas[i]) : null;
+    if (nome === null || linhas[i + 1] !== `${m[1]}  ---`) continue;
+    const fim = linhas.findIndex((l, j) => j > i + 1 && l === `${m[1]}  ...`);
+    if (fim < 0) continue;
+    const corpo = linhas.slice(i + 2, fim).map((l) => l.slice(m[1].length + 2));
+    const loc = corpo.map((l) => /^location: '(.*)'$/.exec(l)).find(Boolean);
+    const util = aparar(corpo.filter((l) => !/^(?:duration_ms|type|location): /.test(l)));
+    if (util.length) trechos.push({ nome, local: loc ? loc[1] : null, linhas: util });
+    i = fim;
+  }
+  return trechos;
+}
+
+const TETO_FALHAS = 8; const TETO_LINHAS = 30; const TETO_BYTES = 2048; const ULTIMAS_LINHAS = 40; const TETO_LINHA = 300;
+const MARGEM = '  | ';
+/** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço), limite em pontos de código: nunca corta no meio de um caractere. */
+const limpoPontos = (v, n) => [...limpoTxt(v, n * 4)].slice(0, n).join('').trimEnd();
+const bytesDe = (linhas) => linhas.reduce((t, l) => t + Buffer.byteLength(l) + 1, 0);
+
+/** Cabe em 30 linhas e 2 KB (a margem e a quebra contam); senão corta por linha inteira e a última linha diz quantas ficaram de fora. */
+function caber(linhas) {
+  if (linhas.length <= TETO_LINHAS && bytesDe(linhas) <= TETO_BYTES) return linhas;
+  for (let k = Math.min(TETO_LINHAS - 1, linhas.length - 1); k >= 1; k--) {
+    const r = [...linhas.slice(0, k), `${MARGEM}... cortado: mais ${linhas.length - k} linha(s)`];
+    if (bytesDe(r) <= TETO_BYTES) return r;
+  }
+  return linhas.slice(0, 1);
+}
+
+/**
+ * GM-37 T10 (REQ-GAT-6): as linhas que o relato leva logo abaixo da linha FALHA de uma suíte: até 8 falhas (as que não estão em `red`; se todas
+ * estão, todas), cada uma com cabeçalho (nome e arquivo:linha) e a mensagem, até 30 linhas e 2 KB, e uma linha com quantas ficaram de fora.
+ * Sem trecho nenhum (a saída morreu sem resumo, runner sem seção de falhas): as últimas 40 linhas da saída.
+ */
+export function detalheDaFalha(out, red = new Set()) {
+  const todos = falhas(out).trechos;
+  const novos = todos.filter((t) => !red.has(t.nome));
+  const mostrar = novos.length ? novos : todos;
+  if (!mostrar.length) return String(out).trimEnd().split('\n').slice(-ULTIMAS_LINHAS).map((l) => MARGEM + limpoPontos(l, TETO_LINHA));
+  const r = [];
+  for (const [i, t] of mostrar.slice(0, TETO_FALHAS).entries()) {
+    const cab = `  falha ${i + 1} de ${mostrar.length}: ${limpoPontos(t.nome, 200)}${t.local ? ` (${limpoPontos(t.local, 200)})` : ''}`;
+    r.push(...caber([cab, ...t.linhas.map((l) => MARGEM + limpoPontos(l, TETO_LINHA))]));
+  }
+  if (mostrar.length > TETO_FALHAS) r.push(`  mais ${mostrar.length - TETO_FALHAS} falha(s) não mostrada(s) (teto de ${TETO_FALHAS})`);
+  return r;
 }
 
 /** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. */
@@ -519,6 +594,7 @@ export async function avaliar(opts) {
           : !node && declaradas > 0 ? ` [fail ${declaradas} declarado pelo resumo; RED conhecido só vale para node/TAP]`
           : declaradas !== nomes.length ? ` [${declaradas} falha(s) declarada(s), ${nomes.length} nome(s) reconhecido(s)]` : '';
       falhar(`${s.nome} rc=${s.rc} (${seg}s): ${novas.slice(0, 8).join(' | ') || s.out.split('\n').slice(-6).join(' / ')}${motivo}`);
+      relato.push(...detalheDaFalha(s.out, red));
     }
   }
 
