@@ -209,8 +209,8 @@ Em `guarda-worktree-entrega.test.mjs`, pelo `dist/guarda.js`.
 | 2 | Pasta `A-1` sozinha, sem worktree dentro | Não é isenta |
 | 3 | `A-1/T1` existe no disco, sem registro no git | Não é isenta |
 | 4 | Worktree antiga `.harness/worktrees/T1` registrada | Isenta, como hoje |
-| 5 | Pasta `GM-1` sem registro no git; worktree antiga registrada de uma task de id `GM-9` (2 testes) | A 1ª não vale como worktree; a 2ª segue isenta e aceita `mutacoes`, como hoje (trava 1, pelo registro; 1 caso no corpus) |
-| 6 | `mutacoes T1 --entrega GM-1` com o cwd em `GM-2/T1` | Nega: a entrega do caminho não é a do comando (trava 2, só `mutacoes` e `recibo`; 1 caso no corpus) |
+| 5 | Pasta `GM-1` sem registro no git; worktree antiga registrada de uma task de id `GM-9` (2 testes) | A 1ª não vale como worktree; a 2ª segue isenta e aceita `mutacoes`, como hoje (trava 1, pelo registro; teste pelo dist real) |
+| 6 | `mutacoes T1 --entrega GM-1` com o cwd em `GM-2/T1` | Nega: a entrega do caminho não é a do comando (trava 2, só `mutacoes` e `recibo`; teste pelo dist real) |
 | 7 | `recibo --de` de dentro de `GM-1/T1`, com o arquivo sob `GM-1/T1`; sob `GM-2/T1`; por link que sai da raiz (3 testes) | Passa; nega; nega |
 | 8 | `CLAUDE_PROJECT_DIR` num checkout secundário, worktree da task sob o principal | Isenta; `mutacoes` e `recibo --de` passam |
 | 9 | O mesmo, com pasta sob o principal sem registro | Não é isenta |

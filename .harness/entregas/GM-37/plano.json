@@ -112,7 +112,9 @@
     "plugins/gabarito-mestre/gates/dist/guarda.js",
     "plugins/gabarito-mestre/gates/test/guarda-worktree-entrega.test.mjs",
     "plugins/gabarito-mestre/gates/test/anel-worktree.test.mjs",
-    "plugins/gabarito-mestre/hooks/test/corpus/guarda-integridade.jsonl",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t1.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t19.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t23.json",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t3.json"
    ],
    "reqs": [
@@ -120,7 +122,8 @@
    ],
    "descricao": "Só a guarda. Os 3 pontos que conhecem o caminho, conferidos hoje: a isenção do anel (raizesDeAnel, guarda.ts:517-535; a linha :531 só aceita filho direto de .harness/worktrees, e a M5 mediu que por isso a lista de isentas sai vazia no caminho novo), worktreeDaTask (:873-879) e reciboDaPropriaWorktree (:886-898). Passam a aceitar .harness/worktrees/<entrega>/<task>, só com registro lido pelo ponteiro gitdir, caixa exata e sem link que saia da raiz. A âncora já é o checkout principal mesmo com a sessão num checkout secundário: ancoraDaSessao (:539-544) passa por raizPrincipal (:469-483), que segue o commondir só por leitura de arquivo; o revisor do plano rodou o dist nas duas posições e a lista saiu igual. Por isso não há medição antes desta task, e as cenas 8 e 9 são teste comum. Duas travas: .harness/worktrees/<x> só vale como worktree antiga se <x> for registrada no git (pasta de entrega nunca é registrada; a forma do nome não decide, porque task pode ter id com forma de entrega, loop.mjs:127-128); e, só nos comandos mutacoes e recibo --de, a entrega do caminho tem de ser a do comando (--entrega ou, sem ele, a da branch wt/<entrega>-<task>). Write e Edit não têm comando: valem pela isenção do registro. Aceita os dois caminhos: nada fica vermelho enquanto o abrir ainda cria no antigo.",
    "aceite": [
-    "Tabela de cenas no plano (seção 'Cenas da T3'), 1 teste por linha em guarda-worktree-entrega.test.mjs e 1 caso no corpus para cada uma das 2 travas.",
+    "Tabela de cenas no plano (seção 'Cenas da T3'), 1 teste por linha em guarda-worktree-entrega.test.mjs, pelo dist real, e lá também 1 teste para cada uma das 2 travas (o corpus não monta worktree registrada).",
+    "As 4 mutações antigas cujo `de` esta task mudou (T1n, T1zo, T19b2, T23g) têm o `de` e o `para` atualizados, sem mudar a regra que provam.",
     "isencao-um-nivel-a-mais: com A-1/T1 e B-2/T1 registradas, as duas saem em 'isentas'; a pasta A-1 sozinha não sai.",
     "ancora-no-secundario: com CLAUDE_PROJECT_DIR num checkout secundário, a lista de isentas é a mesma, e o Write do implementador em B-2/T1 passa.",
     "recibo --de dentro de GM-1/T1 passa só com o caminho sob GM-1/T1.",
