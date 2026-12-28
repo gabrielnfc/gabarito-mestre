@@ -529,6 +529,9 @@ export function raizesDeAnel(raizes          , ancora               )           
 }
 
 const NOME_DE_PASTA_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** As formas que o CLI do loop aceita: a entrega (`ENTREGA_RE`) e o id de task (`ID_RE`). */
+const ENTREGA_DO_CLI_RE = /^[A-Z]+-\d+$/;
+const TASK_DO_CLI_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
 /** As worktrees que o git registra em `<raiz>/.git/worktrees`, pelo ponteiro `gitdir` de cada uma (o nome da pasta do registro não conta). Só fs; entrada ilegível não entra. */
 function worktreesRegistradas(raiz        )           {
@@ -548,15 +551,15 @@ function worktreesRegistradas(raiz        )           {
 
 /**
  * GM-37 T3 (REQ-PAR-1): a `wt` registrada sai do anel do principal quando é filho direto de `<ancora>/.harness/worktrees` (caminho antigo) ou neto dele,
- * `<entrega>/<task>`. No neto, a pasta da entrega não é worktree registrada, os dois nomes têm a forma de nome de pasta, o ramo é `wt/<entrega>-<task>` (o que
- * o `abrir` cria; worktree posta à mão em outro ramo, ou com HEAD solto, fica no anel), a caixa é a exata do registro e nenhum link do caminho sai dele.
+ * `<entrega>/<task>`. No neto, a pasta da entrega não é worktree registrada, o 1º nome tem a forma de entrega do CLI e o 2º a de id de task, a caixa é a exata
+ * do registro e nenhum link do caminho sai dele. O ramo não conta: qualquer branch, HEAD solto e rebase parado são isentos (quem corrige um conflito escreve ali).
  */
 function ehIsenta(wt        , ancora        , registradas          )          {
   const wts = `${ancora}/.harness/worktrees`;
   if (dirname(wt) === wts) return true;
   const entrega = dirname(wt);
-  if (dirname(entrega) !== wts || !NOME_DE_PASTA_RE.test(basename(entrega)) || !NOME_DE_PASTA_RE.test(basename(wt))) return false;
-  if (registradas.includes(entrega) || ramoDaWorktree(wt) !== `wt/${basename(entrega)}-${basename(wt)}`) return false;
+  if (dirname(entrega) !== wts || !ENTREGA_DO_CLI_RE.test(basename(entrega)) || !TASK_DO_CLI_RE.test(basename(wt))) return false;
+  if (registradas.includes(entrega)) return false;
   try {
     return realpathSync(wt) === wt;
   } catch {
@@ -922,14 +925,24 @@ function localDaWorktree(c        , ancora        )                         {
   return { raiz: antiga, tarefa: x, entrega: null };
 }
 
-/** O ramo em que o checkout `raiz` está (`.git` arquivo, `HEAD` do `gitdir`), ou `null`. */
+/**
+ * O ramo em que o checkout `raiz` está (`.git` arquivo, `HEAD` do `gitdir`), ou `null`. Com HEAD solto por rebase parado (conflito), o ramo que o rebase
+ * refaz: `rebase-merge/head-name` ou `rebase-apply/head-name` do `gitdir`. HEAD solto sem rebase: `null`.
+ */
 function ramoDaWorktree(raiz        )                {
   try {
     const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'));
     if (m === null) return null;
     const gitdir = isAbsolute(m[1]) ? m[1] : resolve(raiz, m[1]);
     const h = /^ref:\s*refs\/heads\/(.+?)\s*$/m.exec(readFileSync(join(gitdir, 'HEAD'), 'utf8'));
-    return h === null ? null : h[1];
+    if (h !== null) return h[1];
+    for (const d of ['rebase-merge', 'rebase-apply']) {
+      let nome        ;
+      try { nome = readFileSync(join(gitdir, d, 'head-name'), 'utf8'); } catch { continue; }
+      const r = /^refs\/heads\/(.+?)\s*$/.exec(nome.trim());
+      if (r !== null) return r[1];
+    }
+    return null;
   } catch {
     return null;
   }

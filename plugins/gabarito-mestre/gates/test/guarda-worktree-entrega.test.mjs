@@ -128,16 +128,85 @@ describe('worktree por entrega na guarda (dist/guarda.js real)', () => {
     assert.ok(negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega')), 'flag sem valor');
   });
 
-  test('ramo-fora-da-forma-nao-isenta: no caminho novo, worktree em ramo que não é wt/<entrega>-<task> (ou HEAD solto) fica no anel', () => {
-    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('GM-6', 'T1')), 'ramo wt/GM-7-T1 em GM-6/T1');
-    assert.ok(negado(escreve(R, wt('GM-6', 'T1'), join(wt('GM-6', 'T1'), 'x'))));
+  /** Rebase em conflito de verdade na worktree `dir` (ramo `ramo`): deixa o rebase parado, HEAD solto. `apply`: backend `rebase-apply`. */
+  function rebaseEmConflito(dir, ramo, apply) {
+    const c = (...a) => git(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a);
+    const alvo = `base-${sessaoNova()}`;
+    writeFileSync(join(dir, 'conflito.txt'), 'um\n');
+    c('add', 'conflito.txt');
+    c('commit', '-q', '-m', 'um');
+    c('branch', alvo, `${ramo}~1`);
+    c('checkout', '-q', alvo);
+    writeFileSync(join(dir, 'conflito.txt'), 'dois\n');
+    c('add', 'conflito.txt');
+    c('commit', '-q', '-m', 'dois');
+    c('checkout', '-q', ramo);
+    assert.throws(() => c('rebase', ...(apply ? ['--apply'] : []), alvo), /conflict|CONFLICT|Could not apply/i);
+    return () => c('rebase', '--abort');
+  }
+
+  test('ramo-nao-conta-na-isencao: o neto registrado é isento com qualquer branch e com HEAD solto', () => {
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-6', 'T1')), 'branch wt/GM-7-T1 em GM-6/T1');
+    assert.ok(!negado(escreve(R, wt('GM-6', 'T1'), join(wt('GM-6', 'T1'), 'x'))));
     registrar(wt('GM-4', 'T1'), 'wt/GM-4-T1');
-    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T1')));
+    git(wt('GM-4', 'T1'), 'checkout', '-q', '-b', 'qualquer-outra');
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T1')), 'outra branch');
+    assert.ok(!negado(escreve(R, wt('GM-4', 'T1'), join(wt('GM-4', 'T1'), 'x'))));
     git(wt('GM-4', 'T1'), 'checkout', '-q', '--detach');
-    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T1')), 'HEAD solto');
-    git(wt('GM-4', 'T1'), 'checkout', '-q', 'wt/GM-4-T1');
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T1')), 'HEAD solto');
+    assert.ok(!negado(escreve(R, wt('GM-4', 'T1'), join(wt('GM-4', 'T1'), 'x'))));
     registrar(wt('GM-4', 'T2'), 'wt/GM-4-T1x');
-    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T2')), 'a task do ramo é outra');
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T2')), 'a task do ramo é outra e isenta');
+  });
+
+  test('rebase-em-conflito: quem corrige o conflito escreve, edita e grava o recibo em GM-1/T1, nas 2 formas do rebase', () => {
+    for (const apply of [false, true]) {
+      const e = apply ? 'GM-12' : 'GM-11';
+      registrar(wt(e, 'T1'), `wt/${e}-T1`);
+      const abortar = rebaseEmConflito(wt(e, 'T1'), `wt/${e}-T1`, apply);
+      const gitdir = readFileSync(join(wt(e, 'T1'), '.git'), 'utf8').replace(/^gitdir:\s*/, '').trim();
+      assert.ok(readdirSync(gitdir).includes(apply ? 'rebase-apply' : 'rebase-merge'), `rebase ${apply ? 'apply' : 'merge'} parado`);
+      const alvo = join(wt(e, 'T1'), 'conflito.txt');
+      assert.ok(!negado(escreve(R, wt(e, 'T1'), alvo)), `${e}: Write`);
+      assert.ok(!negado(hook(R, wt(e, 'T1'), 'Edit', { file_path: alvo, old_string: 'a', new_string: 'b' }).decisao), `${e}: Edit`);
+      assert.ok(!negado(escreve(R, wt(e, 'T1'), join(wt(e, 'T1'), '.tmp-gabarito', 'relatorio-implementador-r1.md'))), `${e}: relatório`);
+      assert.ok(!negado(loopRecibo(R, wt(e, 'T1'), '.tmp-gabarito/recibo-implementador-r1.json')), `${e}: recibo --de`);
+      assert.ok(!negado(loopMut(R, wt(e, 'T1'), `T1 --entrega ${e}`)), `${e}: mutacoes com a flag`);
+      assert.ok(!negado(loopMut(R, wt(e, 'T1'), 'T1')), `${e}: mutacoes sem a flag, pelo head-name do rebase`);
+      assert.ok(negado(loopMut(R, wt(e, 'T1'), 'T1 --entrega GM-1')), `${e}: flag de outra entrega`);
+      abortar();
+    }
+  });
+
+  test('rebase-de-outro-ramo-e-head-solto-comum: o Write passa e o recibo e o mutacoes sem flag negam', () => {
+    registrar(wt('GM-13', 'T1'), 'wt/GM-14-T1'); // ramo de outra entrega, rebase parado nele
+    const abortar = rebaseEmConflito(wt('GM-13', 'T1'), 'wt/GM-14-T1', false);
+    assert.ok(!negado(escreve(R, wt('GM-13', 'T1'), join(wt('GM-13', 'T1'), 'conflito.txt'))));
+    assert.ok(negado(loopRecibo(R, wt('GM-13', 'T1'), '.tmp-gabarito/r.json')), 'rebase de ramo de outra entrega');
+    assert.ok(negado(loopMut(R, wt('GM-13', 'T1'), 'T1')));
+    abortar();
+    registrar(wt('GM-15', 'T1'), 'wt/GM-15-T1');
+    git(wt('GM-15', 'T1'), 'checkout', '-q', '-b', 'outra-branch');
+    assert.ok(!negado(escreve(R, wt('GM-15', 'T1'), join(wt('GM-15', 'T1'), 'x'))), 'outra branch: Write');
+    assert.ok(negado(loopRecibo(R, wt('GM-15', 'T1'), '.tmp-gabarito/r.json')), 'outra branch: recibo');
+    git(wt('GM-15', 'T1'), 'checkout', '-q', '--detach');
+    assert.ok(!negado(escreve(R, wt('GM-15', 'T1'), join(wt('GM-15', 'T1'), 'x'))), 'HEAD solto: Write');
+    assert.ok(negado(loopRecibo(R, wt('GM-15', 'T1'), '.tmp-gabarito/r.json')), 'HEAD solto: recibo');
+    assert.ok(negado(loopMut(R, wt('GM-15', 'T1'), 'T1')), 'HEAD solto: mutacoes sem flag');
+    assert.ok(!negado(loopMut(R, wt('GM-15', 'T1'), 'T1 --entrega GM-15')), 'HEAD solto: mutacoes com a flag da entrega do caminho');
+  });
+
+  test('nome-da-entrega-e-da-task-tem-a-forma-do-cli: entrega minúscula ou sem número, e task com ponto ou com 33 caracteres, não são isentas', () => {
+    const longa = `T${'x'.repeat(32)}`;
+    const t32 = `T${'x'.repeat(31)}`;
+    for (const [e, t] of [['xy-4', 'T1'], ['XY4', 'T1'], ['XY-', 'T1'], ['XY-4a', 'T1'], ['GM-4', 'a.b'], ['GM-4', longa]]) {
+      registrar(wt(e, t), `forma-${sessaoNova()}`);
+      assert.ok(raizesDeAnel([R], R).todas.includes(wt(e, t)), `${e}/${t} registrada`);
+      assert.ok(!raizesDeAnel([R], R).isentas.includes(wt(e, t)), `${e}/${t}`);
+      assert.ok(negado(escreve(R, wt(e, t), join(wt(e, t), 'x'))), `${e}/${t}: Write`);
+    }
+    registrar(wt('GM-4', t32), `forma-${sessaoNova()}`);
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-4', t32)), 'task de 32 caracteres cabe');
   });
 
   test('mutacoes-no-caminho-novo-so-da-propria-task: T2 de dentro de GM-1/T1, o checkout principal e o papel do revisor são negados', () => {
@@ -222,9 +291,17 @@ describe('worktree por entrega na guarda (dist/guarda.js real)', () => {
   });
 
   test('raiz-de-entrega-registrada-tambem-como-worktree: pasta que é worktree antiga e tem outra worktree dentro não isenta a de dentro', () => {
-    registrar(wt('T7', 'sub'), 'wt/T7-sub');
-    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('T7')));
-    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('T7', 'sub')));
+    registrar(wt('GM-9', 'sub'), 'wt/GM-9-sub');
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-9')));
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('GM-9', 'sub')));
+  });
+
+  test('pasta-de-prefixo-igual: uma pasta irmã que só começa com o nome de worktrees não vale como worktree', () => {
+    const irma = `${WTS}-x`;
+    mkdirSync(join(irma, 'T1'), { recursive: true });
+    assert.ok(negado(loopMut(R, join(irma, 'T1'), 'x')));
+    assert.ok(negado(loopMut(R, join(irma, 'T1'), 'T1')));
+    assert.ok(negado(loopMut(R, irma, 'x')));
   });
 
   /** A pasta de registro (`.git/worktrees/<nome>`) da worktree `wt`, achada pelo ponteiro e não pelo nome. */

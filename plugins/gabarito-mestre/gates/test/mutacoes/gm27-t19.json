@@ -58,7 +58,7 @@
  {
   "nome": "T19b2_mutacoes_de_fora_da_worktree",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "if (sub === 'mutacoes') return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0]);",
+  "de": "if (sub === 'mutacoes') return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0], mais.slice(1));",
   "para": "if (sub === 'mutacoes') return papel === 'implementador';",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"camadas-concordam-no-comando\" test/costura-camadas.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
