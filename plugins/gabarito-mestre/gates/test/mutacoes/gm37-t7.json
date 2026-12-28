@@ -290,7 +290,7 @@
  {
   "nome": "T7r2q_doctor_sem_prazo_curto_no_git",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
-  "de": "m.definirPrazoGit(2000);",
+  "de": "baseDaEntrega?.definirPrazoGit(2000);",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-git-travado\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -301,6 +301,14 @@
   "de": "const vivos = bancosVivos(entrega, worktreesVivas(raiz));",
   "para": "const vivos = new Set();",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"banco-de-dentro-da-worktree\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2r_doctor_encurta_o_prazo_do_modulo_no_import",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "baseDaEntrega = { worktreesDe: m.worktreesDe, dirDoPlano: m.dirDoPlano, definirPrazoGit: m.definirPrazoGit };",
+  "para": "m.definirPrazoGit(2000); baseDaEntrega = { worktreesDe: m.worktreesDe, dirDoPlano: m.dirDoPlano, definirPrazoGit: m.definirPrazoGit };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"importar o doctor\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

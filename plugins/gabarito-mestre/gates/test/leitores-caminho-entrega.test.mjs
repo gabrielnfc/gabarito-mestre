@@ -383,6 +383,21 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
       assert.ok(a.some((x) => AVISO_PENDENCIA.test(x)), JSON.stringify(a));
     });
 
+    test('doctor-git-travado: importar o doctor não encurta o prazo do módulo (o cartão e o Stop importam este arquivo; git lento, em processo)', async () => {
+      const dir = comWorkspaces();
+      emRaiz(dir);
+      await import('../scripts/harness-doctor.mjs');
+      const antes = process.env.PATH;
+      process.env.PATH = `${gitFalso({ lento: ['worktree'] })}:${antes}`;
+      try {
+        esquecerWorktrees();
+        assert.equal(acharWorktree(dir, 'GM-1', 'T1').estado, 'achada', 'o git responde em 2,5 s; o prazo padrão do módulo é 5 s');
+      } finally {
+        process.env.PATH = antes;
+        esquecerWorktrees();
+      }
+    });
+
     test('doctor-git-travado: com o `worktree list` parado o doctor diz que não conferiu e a rodada cabe no hook do cartão (20 s) com folga (git travado, principal)', () => {
       const dir = comWorkspaces();
       emRaiz(dir);
