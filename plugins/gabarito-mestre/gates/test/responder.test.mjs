@@ -13,7 +13,7 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync, statSync, cpSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -367,7 +367,34 @@ test('git-parado-nos-irmaos-responder: git falso da licença ⇒ git_indisponive
   for (const args of ['loop:1 1', 'lote']) bloqueou(hook(stdinTui(fora, args)), /^Resposta recusada: não é um repositório git utilizável \(/);
 });
 
-test('diario-ilegivel-block-ausente-nao: diário corrompido ⇒ block sem gravar; diário ausente só não acha a pergunta', () => {
+/**
+ * GM-28 T4 r2 (MAJOR do review r1): repositório sadio, git ok e um módulo do dist ausente (`vaga.js`, `painel-equipe.js`): a recusa é a da 2.8.5, `checkout_ilegivel` com a causa do import,
+ * nunca "não é um repositório" nem `git_indisponivel`. Cópia da pasta `gates` sem o módulo, pelo hook real, nos 3 pontos (resposta, `lote`, `adiar`).
+ */
+for (const modulo of ['vaga.js', 'painel-equipe.js']) {
+  test(`modulo-do-dist-ausente-checkout-ilegivel-${modulo}: repositório sadio sem dist/${modulo} ⇒ checkout_ilegivel com a causa, não "não é um repositório"; nada gravado`, () => {
+    const copia = join(realpathSync(mkdtempSync(join(tmpdir(), 'responder-sem-modulo-'))), 'gates');
+    mkdirSync(copia);
+    for (const d of ['scripts', 'lib', 'dist', 'package.json']) cpSync(join(dirname(HOOK), '..', d), join(copia, d), { recursive: true });
+    const amb = comDuvida();
+    const roda = (args) => {
+      const r = spawnSync(process.execPath, [join(copia, 'scripts', 'responder.mjs')], { input: JSON.stringify(stdinTui(amb.dir, args)), encoding: 'utf8', timeout: 60_000 });
+      return { rc: r.status, j: JSON.parse(r.stdout), out: r.stdout, err: r.stderr };
+    };
+    assert.match(roda('loop:1 9').j.reason, /opcao_fora/, 'controle: a cópia inteira funciona');
+    rmSync(join(copia, 'dist', modulo));
+    const antes = amb.bytes();
+    for (const args of ['loop:1 1', 'lote', 'loop:1 agora']) {
+      const r = roda(args);
+      bloqueou(r, /^Resposta recusada: checkout_ilegivel: não consegui achar o checkout da sessão \(.*Cannot find module.*\); nada foi gravado$/s);
+      assert.doesNotMatch(r.j.reason, /repositório|git_indisponivel/, `${args}: o repositório está sadio, a causa é o módulo`);
+      assert.equal((r.j.reason.match(/nada foi gravado/g) ?? []).length, 1, `${args}: "nada foi gravado" 1 vez`);
+    }
+    assert.deepEqual(amb.bytes(), antes, 'recusa não grava nada');
+  });
+}
+
+test('diario-ilegivel-block-ausente-nao:diário corrompido ⇒ block sem gravar; diário ausente só não acha a pergunta', () => {
   const amb = comDuvida();
   writeFileSync(join(amb.pasta('_sem-id'), 'events.S-x.jsonl'), 'isto nao e json\n');
   recusa(amb, stdinTui(amb.dir, 'loop:1 1'), /diario_ilegivel/);
