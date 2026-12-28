@@ -18,7 +18,7 @@
  * LIMITES DECLARADOS. O comando não prova quem fez o review: a ligação com o agente revisor é do REQ-REG-11 (GM-29). O sha confere com o HEAD do checkout onde se roda, não com um nome de branch da entrega
  * (rodado de outra worktree, grava o HEAD dela). Entre a conferência do relatório e a gravação não há trava: o arquivo pode mudar depois, e o evento guarda o caminho, não o conteúdo.
  */
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { formaInvalida } from '../dist/formas.js';
 import { ordenar } from '../dist/loop.js';
@@ -57,19 +57,15 @@ async function lerCheckout(deps) {
   if (linhas.length < 2 || !SHA_RE.test(head)) {
     throw recusa(Falha, 'head_ilegivel', `não consegui ler o HEAD e a raiz do checkout (git rev-parse saiu ${r.rc}${r.rc === 0 ? ' com saída fora da forma' : ''}): o review é do HEAD`);
   }
-  try {
-    return { head, topo: realpathSync(linhas.slice(0, -1).join('\n')), cwdReal: realpathSync(deps.cwd) };
-  } catch (e) {
-    throw recusa(Falha, 'head_ilegivel', `não consegui resolver a raiz do checkout (${e?.code ?? 'erro'})`);
-  }
+  return { head, topo: linhas.slice(0, -1).join('\n'), cwd: deps.cwd };
 }
 
 /**
  * O relatório conferido: devolve o caminho relativo à raiz do checkout, com `/`. `bruto` é o que veio na flag (relativo ao `cwd` ou absoluto).
  * Fora da raiz (pelo caminho, antes de olhar o disco), cada parte do caminho sem link, arquivo comum, não vazio, até 1 MiB.
  */
-function relatorioConferido(Falha, { topo, cwdReal }, bruto) {
-  const alvo = resolve(cwdReal, bruto);
+function relatorioConferido(Falha, { topo, cwd }, bruto) {
+  const alvo = resolve(cwd, bruto);
   const rel = relative(topo, alvo);
   if (rel === '..' || rel.startsWith(`..${sep}`)) {
     throw recusa(Falha, 'relatorio_fora_do_repositorio', `o relatório ${JSON.stringify(bruto)} resolve para fora da raiz do checkout (${topo}): grave-o dentro do repositório`);
@@ -83,18 +79,17 @@ function relatorioConferido(Falha, { topo, cwdReal }, bruto) {
       st = lstatSync(atual);
     } catch (e) {
       if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') throw recusa(Falha, 'relatorio_ausente', `o relatório ${JSON.stringify(rel)} não existe: grave o relatório do review e repita`);
-      throw recusa(Falha, 'relatorio_ilegivel', `o relatório ${JSON.stringify(rel)} ilegível (${e?.code ?? 'erro'})`);
+      throw recusa(Falha, 'relatorio_ilegivel', `não consegui olhar o relatório ${JSON.stringify(rel)} (${e?.code ?? 'erro'})`);
     }
     if (st.isSymbolicLink()) throw recusa(Falha, 'relatorio_por_link', `o relatório ${JSON.stringify(rel)} passa por link (${JSON.stringify(parte)}): passe o arquivo de verdade, sem link no caminho`);
   }
   if (st === null || !st.isFile()) throw recusa(Falha, 'relatorio_nao_e_arquivo', `o relatório ${JSON.stringify(rel)} não é arquivo comum`);
-  if (st.size === 0) throw recusa(Falha, 'relatorio_vazio', `o relatório ${JSON.stringify(rel)} está vazio: o review sem texto não vale`);
   if (st.size > RELATORIO_TETO) throw recusa(Falha, 'relatorio_grande', `o relatório ${JSON.stringify(rel)} passa de ${RELATORIO_TETO} bytes`);
   let texto;
   try {
     texto = readFileSync(atual, 'utf8');
   } catch (e) {
-    throw recusa(Falha, 'relatorio_ilegivel', `o relatório ${JSON.stringify(rel)} ilegível (${e?.code ?? 'erro'})`);
+    throw recusa(Falha, 'relatorio_ilegivel', `não consegui ler o relatório ${JSON.stringify(rel)} (${e?.code ?? 'erro'})`);
   }
   if (texto.trim() === '') throw recusa(Falha, 'relatorio_vazio', `o relatório ${JSON.stringify(rel)} só tem branco: o review sem texto não vale`);
   return partes.join('/');
@@ -126,8 +121,7 @@ export async function vereditoEntrega(deps, pos, flags) {
   }
   const relatorio = relatorioConferido(Falha, checkout, flags.relatorio);
   const dados = { veredito, sha: flags.sha, rodada, blocker, major, relatorio };
-  const forma = formaInvalida('veredito.entrega', dados);
-  if (forma !== null) throw recusa(Falha, 'forma_invalida', forma);
+  // a forma inteira do evento (caminho de até 200 caracteres, contagem coerente com o veredito) é a do `gravar`, que recusa com `forma_invalida` antes de escrever
   const evento = deps.gravar(c, plano, 'veredito.entrega', dados);
   return { evento, entrega: c.entrega, ...dados };
 }

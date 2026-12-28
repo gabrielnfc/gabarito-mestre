@@ -4,7 +4,7 @@
 // MUTAÇÕES PRESCRITAS: `test/mutacoes/gm28-t9.json` (T9a a T9d do plano, mais uma por cláusula de cada regra nova), rodadas com `--test-name-pattern`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AVISO_SEM_REVIEW, avisoSemReview, revisadoNoHead, vereditoEntrega } from '../scripts/loop-veredito.mjs';
@@ -110,18 +110,31 @@ test('veredito-entrega-relatorio: ausente, vazio, só branco, pasta, grande, for
     [join(fora, 'r.md'), 'relatorio_fora_do_repositorio'], ['../fora.md', 'relatorio_fora_do_repositorio'], [fora, 'relatorio_fora_do_repositorio'],
     ['link-dentro.md', 'relatorio_por_link'], ['link-fora.md', 'relatorio_por_link'], ['pasta-link/r.md', 'relatorio_por_link'],
     [`${'n'.repeat(201)}.md`, 'forma_invalida'],
+    ['..', 'relatorio_fora_do_repositorio'], ['.', 'relatorio_nao_e_arquivo'], ['vazio.md/dentro', 'relatorio_ausente'],
   ];
   relatorio(amb, `${'n'.repeat(201)}.md`);
+  // sem acesso (só como usuário comum: o root lê tudo): a pasta que não deixa olhar e o arquivo que não deixa ler
+  if (process.getuid?.() !== 0) {
+    relatorio(amb, 'fechada/r.md');
+    relatorio(amb, 'sem-leitura.md');
+    chmodSync(join(amb.dir, 'fechada'), 0o000);
+    chmodSync(join(amb.dir, 'sem-leitura.md'), 0o000);
+    casos.push(['fechada/r.md', 'relatorio_ilegivel'], ['sem-leitura.md', 'relatorio_ilegivel']);
+  }
   for (const [rel, erro] of casos) {
     const r = recusa(amb, args(amb, 'APROVADO', { relatorio: rel }), erro);
     assert.match(r.j.mensagem, /nada foi gravado/, `${rel}: ${r.j.mensagem}`);
   }
+  if (process.getuid?.() !== 0) { chmodSync(join(amb.dir, 'fechada'), 0o755); chmodSync(join(amb.dir, 'sem-leitura.md'), 0o644); }
   // o caminho absoluto de dentro, com `./` e com `a/../b`, grava o relativo normalizado
   for (const rel of [join(amb.dir, 'real', 'r.md'), './real/r.md', 'real/../real/r.md']) {
     const r = amb.cli(args(amb, 'APROVADO', { relatorio: rel }));
     assert.equal(r.rc, 0, `${rel}: ${r.out}${r.err}`);
     assert.equal(gravados(amb).at(-1).dados.relatorio, 'real/r.md', rel);
   }
+  // o teto é de 1 MiB inclusive: exatamente 1 MiB passa
+  relatorio(amb, 'exato.md', 'x'.repeat(1024 * 1024));
+  assert.equal(amb.cli(args(amb, 'APROVADO', { relatorio: 'exato.md' })).rc, 0);
 });
 
 test('veredito-entrega-relatorio-de-subpasta-e-de-worktree: o relativo gravado parte da raiz do checkout onde o comando roda; o HEAD é o desse checkout', () => {
@@ -196,6 +209,36 @@ test('veredito-entrega-modulo-confere-a-forma-antes-de-tocar-em-deps: sem o desp
   }
 });
 
+test('veredito-entrega-head-ilegivel-do-git: git que sai com erro, sem as 2 linhas ou com o HEAD fora da forma ⇒ head_ilegivel, sem gravar; o git roda no cwd, com o ambiente injetado', async () => {
+  class Falha extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } }
+  const dir = mkdtempSync(join(tmpdir(), 'gm28-t9-'));
+  writeFileSync(join(dir, 'r.md'), TEXTO);
+  const chamadas = [];
+  const gravacoes = [];
+  const com = (saida) => ({
+    Falha, cwd: dir, env: { AMBIENTE: 'injetado' }, contexto: () => ({ entrega: 'GM-10' }), carregarPlano: () => ({}), gravar: (...a) => { gravacoes.push(a); return {}; },
+    rodar: async (...a) => { chamadas.push(a); return saida; },
+  });
+  const flags = { sha: SHA_A, rodada: '1', blocker: '0', major: '0', relatorio: 'r.md' };
+  for (const saida of [
+    { rc: 128, stdout: `${dir}\n${SHA_A}\n`, stderr: 'fatal' }, // o git falhou, mesmo com texto na saída
+    { rc: -1, stdout: '', stderr: '' }, // estourou o prazo
+    { rc: 0, stdout: `${SHA_A}\n`, stderr: '' }, // só 1 linha
+    { rc: 0, stdout: '', stderr: '' },
+    { rc: 0, stdout: `${dir}\nnao-e-um-sha\n`, stderr: '' },
+    { rc: 0, stdout: `${dir}\n${SHA_A.toUpperCase()}\n`, stderr: '' },
+  ]) {
+    await assert.rejects(() => vereditoEntrega(com(saida), ['APROVADO'], flags), (e) => e instanceof Falha && e.erro === 'head_ilegivel' && /nada foi gravado/.test(e.message), JSON.stringify(saida));
+  }
+  assert.equal(gravacoes.length, 0);
+  // o git roda com o argv de leitura, no cwd, com o ambiente injetado e prazo
+  const [cmd, argv, opcoes] = chamadas.at(-1);
+  assert.deepEqual([cmd, argv, opcoes.env, typeof opcoes.timeoutMs], ['git', ['-C', dir, 'rev-parse', '--show-toplevel', 'HEAD'], { AMBIENTE: 'injetado' }, 'number']);
+  // com a resposta boa, o relatório parte do `cwd` e a raiz é a linha anterior ao HEAD
+  const boa = await vereditoEntrega(com({ rc: 0, stdout: `${dir}\n${SHA_A}\n`, stderr: '' }), ['APROVADO'], flags);
+  assert.deepEqual([boa.relatorio, boa.sha, gravacoes.length], ['r.md', SHA_A, 1]);
+});
+
 test('veredito-entrega-entrega-e-plano: sem plano a entrega não tem onde gravar; branch que não é de entrega e sem --entrega recusa', () => {
   const semPlano = ambiente({ plano: null });
   relatorio(semPlano);
@@ -252,4 +295,5 @@ test('veredito-entrega-texto-do-aviso: a frase da spec, com o HEAD (12 caractere
   assert.equal(avisoSemReview(SHA_A), `${AVISO_SEM_REVIEW} (HEAD ${'a'.repeat(12)})`);
   assert.match(avisoSemReview(null), new RegExp(`^${AVISO_SEM_REVIEW} \\(HEAD ilegível\\)$`));
   assert.match(avisoSemReview(undefined), /HEAD ilegível/);
+  assert.equal(avisoSemReview(''), `${AVISO_SEM_REVIEW} (HEAD ilegível)`);
 });
