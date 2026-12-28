@@ -185,8 +185,44 @@ function gitComEntrada(cwd, input, ...args) {
     const texto = String(e.stderr ?? '').trim() || String(e.stdout ?? '').trim() || e.message;
     const erro = new Error(texto.split('\n').filter(Boolean).slice(-3).join(' / '));
     erro.saida = texto;
+    // GM-28 T4 (REQ-MIU-1): `code` em texto (ENOENT, EACCES, ETIMEDOUT…) é o git que NÃO executou; o git que executa e recusa traz `status` e nenhum `code`.
+    if (typeof e.code === 'string') erro.codigo = e.code;
     throw erro;
   }
+}
+
+const GIT_NAO_E_REPOSITORIO = /not a git repository/i;
+const CAUSA_DO_GIT_MAX = 240;
+
+/**
+ * GM-28 T4 (REQ-MIU-1): o erro de `git` é "pasta que não é repositório"? Só o git que EXECUTOU e disse "not a git repository" (o executável ausente nunca é). A mensagem do git sai no idioma
+ * do dono: sem a frase em inglês, 1 sonda igual com `LC_ALL=C` confere (uma chamada a mais, só no caminho da falha); a sonda que passa ou que falha por outro motivo não prova pasta fora de repositório.
+ * (O git que não executa, com `codigo`, não tem stderr: a sonda falha igual e responde `false`.)
+ */
+function gitDisseNaoERepositorio(cwd, e) {
+  if (GIT_NAO_E_REPOSITORIO.test(e.saida ?? '')) return true;
+  try {
+    execFileSync('git', ['-C', cwd, 'rev-parse', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...ambienteGit(), LC_ALL: 'C', LANGUAGE: 'C' } });
+    return false;
+  } catch (e2) {
+    return GIT_NAO_E_REPOSITORIO.test(String(e2.stderr ?? ''));
+  }
+}
+
+/**
+ * GM-28 T4 (REQ-MIU-1): a `Falha` de uma leitura do repositório que não deu. Pasta que não é repositório ⇒ `fora_de_repo` (a mensagem de sempre, `${texto} (${erro.message})`); o git que não executa ou que sai
+ * sem "not a git repository" (licença do Xcode, executável ausente, dono suspeito) ⇒ `git_indisponivel`: a causa lida do stderr em 1 linha e a saída (o comando que conserta, ou o git direto no PATH).
+ */
+function falhaDeRepositorio(cwd, e, texto) {
+  if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo', `${texto} (${e.message})`);
+  const ausente = e.codigo === 'ENOENT';
+  const linha = String(e.saida ?? '').replace(/\s+/g, ' ').trim();
+  const causa = ausente ? 'o git não está no PATH' : e.codigo !== undefined ? `o git não executou (${e.codigo})` : linha.length > CAUSA_DO_GIT_MAX ? `${linha.slice(0, CAUSA_DO_GIT_MAX)}…` : linha;
+  const comando = /sudo\s+xcodebuild\s+-license/.exec(causa)?.[0];
+  const saida = ausente ? 'instale o git ou ponha o diretório dele no PATH'
+    : comando !== undefined ? `rode "${comando}" num terminal e aceite a licença, ou ponha no PATH um git que rode`
+    : 'rode o comando que a causa indica, ou ponha no PATH um git que rode';
+  return new Falha('git_indisponivel', `o git não roda (${causa}); saída: ${saida}; nada foi feito`);
 }
 
 const gitOk = (cwd, ...args) => {
@@ -199,7 +235,7 @@ function raizPrincipal(cwd) {
   try {
     comum = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   } catch (e) {
-    throw new Falha('fora_de_repo', `não é um repositório git (${e.message})`);
+    throw falhaDeRepositorio(cwd, e, 'não é um repositório git');
   }
   const real = realpathSync(comum);
   if (basename(real) !== '.git') throw new Falha('repo_nao_suportado', `git-common-dir inesperado (${real}): só repositório com worktree principal em <raiz>/.git`);
@@ -215,7 +251,7 @@ export function checkoutDaSessao(cwd) {
   try {
     return realpathSync(git(cwd, 'rev-parse', '--show-toplevel'));
   } catch (e) {
-    throw new Falha('fora_de_repo', `não é um checkout git (${e.message})`);
+    throw falhaDeRepositorio(cwd, e, 'não é um checkout git');
   }
 }
 
