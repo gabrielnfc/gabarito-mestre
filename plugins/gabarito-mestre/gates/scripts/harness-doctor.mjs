@@ -102,10 +102,16 @@ try {
 }
 import { validarDb } from './db-template.mjs';
 
+const listasDoGit = new Map(); // raiz → resposta de `worktreesDe`, ok ou falha: o doctor pergunta a lista ao git 1 vez por rodada
+function listaDoGit(root) {
+  if (!listasDoGit.has(root)) listasDoGit.set(root, baseDaEntrega.worktreesDe(root));
+  return listasDoGit.get(root);
+}
+
 /** A raiz PRINCIPAL do repositório: `root` como veio, se ela é o principal; senão o caminho que o git lista. Sem o módulo ou sem git: `root`. */
 function raizPrincipalDe(root) {
   if (baseDaEntrega === null) return root;
-  const l = baseDaEntrega.worktreesDe(root);
+  const l = listaDoGit(root);
   if (!l.ok) return root;
   let a = root;
   try { a = realpathSync(root); } catch { /* sem realpath: como veio */ }
@@ -385,10 +391,14 @@ function lerArvoreDeAprendizados(root) {
   const planos = new Map();
   const principal = raizPrincipalDe(root);
   if (baseDaEntrega === null && porEntrega.size > 0) avisos.push(`aprendizados: o plano de cada entrega foi lido da raiz, sem conferir os outros checkouts (lib/base-entrega.mjs não carregou: ${baseDaEntregaErro})`);
+  // git que não lista os checkouts: 1 aviso com a causa e os planos lidos da raiz, sem perguntar de novo por entrega (`dirDoPlano` pergunta ao git)
+  const lista = baseDaEntrega === null || porEntrega.size === 0 ? null : listaDoGit(root);
+  if (lista !== null && !lista.ok) avisos.push(`aprendizados: ${lista.motivo}: leio os planos da raiz`);
+  const gitListou = baseDaEntrega !== null && (lista === null || lista.ok);
   for (const nome of porEntrega.keys()) {
     // o plano da entrega mora no checkout dela (`dirDoPlano`); sem checkout secundário, ou sem o plano nele, é o da raiz
     let dirDoPlano = join(dir, nome);
-    if (baseDaEntrega !== null) {
+    if (gitListou) {
       const d = baseDaEntrega.dirDoPlano(principal, nome);
       dirDoPlano = d.dir;
       if (d.aviso !== null && d.aviso !== undefined) avisos.push(`aprendizados: ${nome}: ${d.aviso}`); // 2 ou mais checkouts, git com erro, empate de planos: o aviso do módulo chega ao dono
@@ -1275,7 +1285,7 @@ export const CHECKS = [
       const pasta = join(raizPrincipalDe(ix.root), '.harness', 'worktrees');
       const gitEhArquivo = (() => { try { return lstatSync(join(ix.root, '.git')).isFile(); } catch { return false; } })();
       if (gitEhArquivo && baseDaEntrega !== null) {
-        const l = baseDaEntrega.worktreesDe(ix.root);
+        const l = listaDoGit(ix.root);
         if (!l.ok) return { found: false, evidence: `worktrees do loop não conferidas: este checkout é secundário e o git não listou o principal (${l.motivo})` };
       }
       const subpastas = (d) => { try { return readdirSync(d, { withFileTypes: true }).filter((n) => n.isDirectory()).map((n) => n.name).sort(); } catch { return []; } };
@@ -1284,7 +1294,7 @@ export const CHECKS = [
       if (pastas.length > 0) {
         // worktree = pasta REGISTRADA no git: `worktrees/<task>` (antiga) ou `worktrees/<entrega>/<task>` (nova); a pasta da entrega sozinha não é worktree
         if (baseDaEntrega === null) return { found: false, evidence: `worktrees do loop não conferidas (lib/base-entrega.mjs não carregou: ${baseDaEntregaErro})` };
-        const lista = baseDaEntrega.worktreesDe(ix.root);
+        const lista = listaDoGit(ix.root);
         if (!lista.ok) return { found: false, evidence: `worktrees do loop não conferidas: ${lista.motivo}` };
         const registradas = new Set(lista.blocos.slice(1).filter((b) => !b.prunable && !b.bare && existsSync(b.caminho)).map((b) => b.caminho));
         const registrada = (c) => { try { return registradas.has(realpathSync(c)); } catch { return false; } };
@@ -1738,6 +1748,7 @@ export function parseDeclaredLevel(agentsMd) {
 }
 
 export function run(root = process.cwd(), overrides = {}) {
+  listasDoGit.clear(); // cada rodada pergunta de novo ao git (a resposta guardada vale só dentro dela)
   const cfgFile = join(root, 'harness.config.json');
   let fileCfg = {};
   let configInvalido = false;
@@ -1902,8 +1913,7 @@ function gravarCache(root, out) {
 }
 
 function main(argv) {
-  // Só o processo do doctor (nunca no import: o cartão e o `loop.mjs` importam este arquivo e o prazo do módulo é global). O doctor roda dentro do hook de início de sessão (cartão, `DOCTOR_TIMEOUT_MS` = 20 s)
-  // e a falha do git não fica guardada: um `worktree list` parado repete o prazo a cada pergunta (3 vezes numa rodada, 5 s cada = 15 s medido); com 2 s a rodada leva 6 s.
+  // 2 s por chamada de git do módulo, só no processo do doctor (nunca no import: o cartão e o `loop.mjs` importam este arquivo e o prazo do módulo é global); o doctor roda dentro do hook de início de sessão do cartão.
   baseDaEntrega?.definirPrazoGit(2000);
   const root = raizSemGitDirHerdado();
   const out = run(root);
