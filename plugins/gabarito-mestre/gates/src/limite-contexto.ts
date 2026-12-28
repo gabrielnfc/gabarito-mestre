@@ -11,7 +11,7 @@ type ChaveNumerica = Exclude<keyof ConfigContexto, 'pouso_sem_entrega'>;
 
 /**
  * Números de partida (REQ-POU-1): 200 mil de limite, 40 mil de folga, 60 mil de margem, 75 % da janela e 250 mil de aviso do subagent (GM-31).
- * `pouso_sem_entrega` (GM-28 T6, REQ-POU-4, #189): booleano, desligado por padrão; liga o pouso da conversa sem loop. Só vale lido de origin/HEAD (`lerContextoDeOrigin`).
+ * `pouso_sem_entrega` (GM-28 T6, REQ-POU-4, #189): booleano, desligado por padrão; liga, na conversa sem loop, 1 aviso por conversa com o motivo e o comando para o dono limpar (o mod não limpa). Só vale lido de origin/HEAD (`lerContextoDeOrigin`).
  */
 export const CONTEXTO_PADRAO: ConfigContexto = Object.freeze({ max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75, aviso_subagent: 250_000, pouso_sem_entrega: false });
 

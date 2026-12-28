@@ -2,7 +2,7 @@
  {
   "nome": "T6a_limpa_com_a_chave_desligada",
   "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
-  "de": "() => flag('chave', false, 'chave_desligada', 'contexto.pouso_sem_entrega está desligada em origin/HEAD'),",
+  "de": "() => flag('chave', false, 'chave_desligada', 'contexto.pouso_sem_entrega não está ligada em origin/HEAD (sem a ref origin/HEAD, rode git remote set-head origin -a)'),",
   "para": "() => null,",
   "teste": "node --experimental-strip-types --test --test-name-pattern 'pode-limpar-tudo-certo|alcance-chave' test/pouso-sem-loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -10,7 +10,7 @@
  {
   "nome": "T6b_limpa_vaga_sem_posse",
   "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
-  "de": "() => flag('recusada', true, 'vaga_sem_posse', 'vaga sem posse (cópia da vaga: não trabalha nem limpa)'),",
+  "de": "() => (e.recusada === true ? recusa('vaga_sem_posse', 'vaga sem posse (cópia da vaga: não trabalha nem limpa)') : null),",
   "para": "() => null,",
   "teste": "node --experimental-strip-types --test --test-name-pattern 'pode-limpar-tudo-certo|pode-limpar-ordem|alcance-vaga' test/pouso-sem-loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -220,6 +220,62 @@
   "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
   "de": "gm.raizesDePausa(raiz, e.cwd)",
   "para": "gm.raizesDePausa(e.cwd, e.cwd)",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6zc_pausa_antes_do_contexto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "    contexto,\n    () => flag('pausado', true, 'pausado', 'o loop está pausado (.harness/PAUSAR)'),\n",
+  "para": "    () => flag('pausado', true, 'pausado', 'o loop está pausado (.harness/PAUSAR)'),\n    contexto,\n",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6zd_loop_ativo_depois_da_falta_de_recusada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "    () => flag('loopAtivo', true, 'loop_ativo', 'loop ativo'),\n    () => (typeof e.recusada === 'boolean' ? null : ausente('recusada')),",
+  "para": "    () => (typeof e.recusada === 'boolean' ? null : ausente('recusada')),\n    () => flag('loopAtivo', true, 'loop_ativo', 'loop ativo'),",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6ze_avisa_nunca",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "avisa: true, ausentes }",
+  "para": "avisa: false, ausentes }",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6zf_sinal_true_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (v === true) return recusa(motivo, diz);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6zg_sinal_fora_da_forma_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (typeof v !== 'boolean') ausentes.push(campo);",
+  "para": "if (v === undefined) ausentes.push(campo);",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6zh_chave_sem_o_comando",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "rode git remote set-head origin -a",
+  "para": "rode git fetch",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6zi_turno_antes_dos_agentes",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "    agentes,\n    () => flag('turnoEncerrado', false, 'turno_aberto', 'espera o turno encerrar'),",
+  "para": "    () => flag('turnoEncerrado', false, 'turno_aberto', 'espera o turno encerrar'),\n    agentes,",
   "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }

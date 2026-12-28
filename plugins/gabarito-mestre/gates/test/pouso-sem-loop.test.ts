@@ -75,6 +75,89 @@ test('pode-limpar-ordem: a vaga sem posse fala antes de qualquer campo ausente; 
   assert.match(r.diz, /vaga sem posse/);
 });
 
+test('ordem-contexto-antes-da-pausa: conversa curta com PAUSAR diz o contexto; acima do limite diz a pausa', () => {
+  const curta = naoLimpa({ ...BOM, pausado: true, percent: 5, x: 50 });
+  assert.equal(curta.motivo, 'contexto_abaixo');
+  assert.equal(naoLimpa({ ...BOM, pausado: true, percent: 50, x: 50 }).motivo, 'pausado');
+  // contexto também vem antes de agente vivo e de turno aberto
+  assert.equal(naoLimpa({ ...BOM, agentesVivos: 2, turnoEncerrado: false, percent: 5 }).motivo, 'contexto_abaixo');
+  // agente vivo vem antes de turno aberto; pausa antes de agente vivo
+  assert.equal(naoLimpa({ ...BOM, agentesVivos: 2, turnoEncerrado: false }).motivo, 'agente_vivo');
+  assert.equal(naoLimpa({ ...BOM, pausado: true, agentesVivos: 2 }).motivo, 'pausado');
+  // a chave e o onboarding vêm antes do contexto
+  assert.equal(naoLimpa({ ...BOM, chave: false, percent: 5 }).motivo, 'chave_desligada');
+  assert.equal(naoLimpa({ ...BOM, onboarding: false, chave: false }).motivo, 'sem_onboarding');
+});
+
+test('loop-ativo-logo-depois-da-vaga: com plano.json a ponte não traz semLoop; os campos que faltam não escondem "loop ativo"', () => {
+  assert.equal(naoLimpa({ loopAtivo: true }).diz, 'Não limpa: loop ativo');
+  assert.equal(naoLimpa({ loopAtivo: true, recusada: false }).motivo, 'loop_ativo');
+  assert.equal(naoLimpa({ ...BOM, loopAtivo: true, onboarding: false, chave: false, pausado: true, percent: 1 }).motivo, 'loop_ativo');
+  // a vaga sem posse segue antes de tudo; sem o campo loopAtivo o que falta é ele
+  assert.equal(naoLimpa({ recusada: true, loopAtivo: true }).motivo, 'vaga_sem_posse');
+  assert.equal(naoLimpa({ recusada: false }).diz, 'Não limpa: sem o sinal loopAtivo');
+  // loop não ativo e sem o campo recusada: a falta dela é dita
+  assert.equal(naoLimpa({ loopAtivo: false }).diz, 'Não limpa: sem o sinal recusada');
+  assert.equal(naoLimpa({ loopAtivo: false, recusada: 'x' }).motivo, 'campo_ausente');
+});
+
+test('chave-desligada-diz-como-ligar: o texto fala de origin/HEAD ausente e do comando que a cria', () => {
+  const r = naoLimpa({ ...BOM, chave: false });
+  assert.match(r.diz, /não está ligada em origin\/HEAD/);
+  assert.match(r.diz, /git remote set-head origin -a/);
+  assert.doesNotMatch(r.diz, /desligada/);
+});
+
+test('avisa-so-falta-o-sinal-do-mod: sem os 2 sinais do mod nunca limpa, mas diz que só eles faltam; tudo o mais faltando, ou sinal true, não avisa', () => {
+  const sem = (...campos: string[]) => { const e: Record<string, unknown> = { ...BOM }; for (const c of campos) delete e[c]; return e; };
+  let r = naoLimpa(sem('comandoEmSegundoPlano'));
+  assert.equal(r.motivo, 'campo_ausente');
+  assert.equal(r.avisa, true);
+  assert.deepEqual(r.ausentes, ['comandoEmSegundoPlano']);
+  r = naoLimpa(sem('perguntaAberta'));
+  assert.equal(r.avisa, true);
+  assert.deepEqual(r.ausentes, ['perguntaAberta']);
+  r = naoLimpa(sem('comandoEmSegundoPlano', 'perguntaAberta'));
+  assert.equal(r.avisa, true);
+  assert.deepEqual(r.ausentes, ['comandoEmSegundoPlano', 'perguntaAberta']);
+  assert.equal(r.diz, 'Não limpa: sem os sinais comandoEmSegundoPlano e perguntaAberta');
+  // fora da forma conta como ausente
+  for (const ruim of [null, 'false', 0, {}]) assert.deepEqual(naoLimpa({ ...BOM, comandoEmSegundoPlano: ruim, perguntaAberta: ruim }).ausentes, ['comandoEmSegundoPlano', 'perguntaAberta']);
+  // um sinal true é recusa de verdade, com o outro ausente ou não
+  r = naoLimpa({ ...sem('perguntaAberta'), comandoEmSegundoPlano: true });
+  assert.equal(r.motivo, 'comando_em_segundo_plano');
+  assert.equal(r.avisa, false);
+  assert.deepEqual(r.ausentes, []);
+  r = naoLimpa({ ...sem('comandoEmSegundoPlano'), perguntaAberta: true });
+  assert.equal(r.motivo, 'pergunta_aberta');
+  assert.equal(r.avisa, false);
+  // cada uma das outras condições faltando, com os 2 sinais ausentes: não avisa
+  const falta: Partial<EstadoSemLoop>[] = [
+    { onboarding: false }, { chave: false }, { recusada: true }, { pausado: true }, { loopAtivo: true },
+    { percent: 49 }, { agentesVivos: 1 }, { turnoEncerrado: false },
+  ];
+  for (const troca of falta) {
+    const e = { ...sem('comandoEmSegundoPlano', 'perguntaAberta'), ...troca };
+    const x = naoLimpa(e);
+    assert.equal(x.avisa, false, JSON.stringify(troca));
+    assert.deepEqual(x.ausentes, [], JSON.stringify(troca));
+    assert.notEqual(x.motivo, 'campo_ausente', JSON.stringify(troca));
+  }
+  // e cada uma delas ausente (não só falsa), com os 2 sinais ausentes: não avisa
+  for (const campo of ['onboarding', 'chave', 'recusada', 'pausado', 'loopAtivo', 'percent', 'x', 'agentesVivos', 'turnoEncerrado']) {
+    const x = naoLimpa(sem('comandoEmSegundoPlano', 'perguntaAberta', campo));
+    assert.equal(x.avisa, false, campo);
+    assert.deepEqual(x.ausentes, [], campo);
+  }
+  // toda recusa comum traz avisa false e ausentes vazio; o limpa não leva os campos
+  assert.deepEqual(podeLimparSemLoop(BOM), { limpa: true });
+  for (const troca of [{ comandoEmSegundoPlano: true }, { perguntaAberta: true }, ...falta]) {
+    const x = naoLimpa({ ...BOM, ...troca });
+    assert.equal(x.avisa, false);
+    assert.deepEqual(x.ausentes, []);
+  }
+});
+
 test('espera-diz-o-que-espera: 1 agente vivo; turno aberto; abaixo do limite (cena 6)', () => {
   let r = naoLimpa({ ...BOM, agentesVivos: 1 });
   assert.equal(r.motivo, 'agente_vivo');
