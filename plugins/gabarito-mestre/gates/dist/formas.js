@@ -863,8 +863,8 @@ function listaDeCategorias(o     )                {
   if (v.length === 0) return `campo \`categorias\` inválido: lista vazia, esperado de 1 a ${CATEGORIAS_POR_VEREDITO_MAX}`;
   if (v.length > CATEGORIAS_POR_VEREDITO_MAX) return `campo \`categorias\` inválido: ${v.length} itens, esperado de 1 a ${CATEGORIAS_POR_VEREDITO_MAX}`;
   for (let i = 0; i < v.length; i++) {
-    const c          = Object.hasOwn(v, i) ? v[i] : undefined;
-    if (typeof c !== 'string' || !CATEGORIAS_DE_ACHADO.includes(c)) return `campo \`categorias\` inválido: o item ${i + 1} não é uma categoria da lista (${CATEGORIAS_DE_ACHADO.join(' | ')})`;
+    // o furo de uma lista esparsa lê `undefined`, que a lista fechada não tem; `includes` compara sem conversão, então o que não é texto nunca casa
+    if (!CATEGORIAS_DE_ACHADO.includes(v[i]          )) return `campo \`categorias\` inválido: o item ${i + 1} não é uma categoria da lista (${CATEGORIAS_DE_ACHADO.join(' | ')})`;
   }
   return new Set(v).size === v.length ? null : 'campo `categorias` inválido: categoria repetida';
 }
@@ -895,8 +895,9 @@ const vereditoEntrega        = (o) => {
     campo(o, 'sha') === undefined ? obrigatorio('sha') : opcionalSha(o),
     inteiroPos(o, 'rodada'), inteiroNaoNegativo(o, 'blocker'), inteiroNaoNegativo(o, 'major'),
     caminhoCurto(o, 'relatorio', RELATORIO_MAX),
-    aprovado && typeof blocker === 'number' && blocker > 0 ? 'campo `blocker` inválido: APROVADO não convive com blocker acima de 0' : null,
-    aprovado && typeof major === 'number' && major > 0 ? 'campo `major` inválido: APROVADO não convive com major acima de 0' : null,
+    // chegou aqui só com blocker e major inteiros ≥ 0 (a ordem do `primeiro`)
+    aprovado && (blocker          ) > 0 ? 'campo `blocker` inválido: APROVADO não convive com blocker acima de 0' : null,
+    aprovado && (major          ) > 0 ? 'campo `major` inválido: APROVADO não convive com major acima de 0' : null,
   );
 };
 
