@@ -31,7 +31,7 @@
  * Limite declarado (Q14): sob o mesmo usuário de SO, `node -e` com `diario.append` ou JSON falso neste script gravam um evento válido; o núcleo não distingue.
  */
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { checkoutParaLer, definirPrazoGit, dirDoPlano, worktreesDe } from '../lib/base-entrega.mjs';
@@ -386,14 +386,14 @@ function planoDaEntrega(raiz, id, fim) {
   const dirRaiz = diario.dirEntrega(raiz, id);
   const arqRaiz = `${dirRaiz}/plano.json`;
   if (existe(arqRaiz)) {
-    let legivel = false;
+    let legivel;
     try { legivel = statSync(arqRaiz).isFile(); if (legivel) readFileSync(arqRaiz); } catch { legivel = false; }
     if (!legivel) return { ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso: null };
   }
   if (fim !== undefined) {
     const resta = fim - Date.now();
     if (resta <= 0) throw new SemOrcamento();
-    definirPrazoGit(Math.min(PRAZO_GIT_PLANO_MS, resta));
+    definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, resta)));
   }
   const d = dirDoPlano(raiz, id);
   return { ...lerPlanoDaProva(d.dir), dir: d.dir, aviso: d.aviso };
@@ -409,7 +409,7 @@ function pastaDaEntrega(raiz, id, fim) {
   if (fim !== undefined) {
     const resta = fim - Date.now();
     if (resta <= 0) throw new SemOrcamento();
-    definirPrazoGit(Math.min(PRAZO_GIT_PLANO_MS, resta));
+    definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, resta)));
   }
   const l = checkoutParaLer(raiz, id);
   const ok = l.motivo === 'secundario' && ehPasta(join(l.caminho, '.harness', 'entregas', id));
@@ -447,11 +447,10 @@ function lerTodosOsPlanos(raiz, fim) {
     if (alvo === null || alvo.isDirectory()) ilegiveis.push(d.name);
   }
   // GM-37 T9: a entrega que só existe num checkout secundário também tem plano que pode citar o arquivo; os NOMES vêm das pastas dos secundários, o PLANO de cada um sai de `dirDoPlano` (nunca da cópia velha de outra branch)
-  if (fim !== undefined) definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, fim - Date.now())));
+  definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, fim - Date.now())));
   const wts = worktreesDe(raiz);
   if (wts.ok) {
     for (const b of wts.blocos.slice(1)) {
-      if (b.prunable || b.bare || !existsSync(b.caminho)) continue;
       let dentro = [];
       try { dentro = readdirSync(join(b.caminho, '.harness', 'entregas'), { withFileTypes: true }); } catch { continue; }
       for (const d of dentro) if (d.isDirectory() && !nomes.includes(d.name)) nomes.push(d.name);
@@ -489,7 +488,7 @@ async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, in
 
 /** O aviso do checkout nunca se perde: na recusa ele vai no fim da mensagem (no sucesso já está em `aviso_plano`). */
 function comAvisoDoPlano(r, avisos) {
-  if (r.ok === true || avisos.length === 0 || typeof r.mensagem !== 'string') return r;
+  if (r.ok === true || avisos.length === 0) return r;
   return { ...r, mensagem: `${r.mensagem} (aviso do plano: ${[...new Set(avisos)].join(' | ')})` };
 }
 

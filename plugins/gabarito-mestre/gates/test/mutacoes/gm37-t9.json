@@ -114,7 +114,7 @@
  {
   "nome": "T9ax_recusa_do_encerrar_sem_o_aviso",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (r.ok === true || avisos.length === 0 || typeof r.mensagem !== 'string') return r;",
+  "de": "if (r.ok === true || avisos.length === 0) return r;",
   "para": "return r;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"aviso-do-checkout-nunca-se-perde\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -251,7 +251,7 @@
   "nome": "T9t_link_quebrado_conta_como_pasta_ausente",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
   "de": "if (existe(dir)) return { ok: ehPasta(dir), aviso: null };",
-  "para": "if (existsSync(dir)) return { ok: ehPasta(dir), aviso: null };",
+  "para": "if (ehPasta(dir)) return { ok: true, aviso: null };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-caminho-da-raiz-que-nao-e-pasta\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -453,6 +453,94 @@
   "de": "...(proximo !== undefined ? { proximo } : {}), ...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {}) };",
   "para": "...(proximo !== undefined ? { proximo } : {}) };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"aviso-do-checkout-nunca-se-perde\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bh_secundario_sem_pasta_vale_como_pasta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "const ok = l.motivo === 'secundario' && ehPasta(join(l.caminho, '.harness', 'entregas', id));",
+  "para": "const ok = l.motivo === 'secundario' || ehPasta(join(l.caminho, '.harness', 'entregas', id));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-secundario-sem-pasta\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bi_aviso_de_outra_sem_plano_aparece",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (p.aviso !== null && p.estado !== 'ausente') avisos.push(p.aviso);",
+  "para": "if (p.aviso !== null) avisos.push(p.aviso);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-conteudo-aviso-das-outras\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bi2_aviso_das_outras_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "avisosDoPlano.push(...planos.avisos);",
+  "para": "void 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-conteudo-aviso-das-outras\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bj_recusa_sem_aviso_ganha_texto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (r.ok === true || avisos.length === 0) return r;",
+  "para": "if (r.ok === true) return r;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-aviso-em-processo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bj2_sucesso_ganha_mensagem",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (r.ok === true || avisos.length === 0) return r;",
+  "para": "if (avisos.length === 0) return r;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-aviso-em-processo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bk_orcamento_0_do_acerto_nao_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da prova (gh e git) acabou antes de achar a pasta e o plano da entrega');",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-aviso-em-processo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bl_pulada_perde_o_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (lp.aviso !== null) avisosDoPlano.push(lp.aviso); ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-pulada-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bm_fechar_sem_o_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "return { ok: true, apelido, id, ...(deps.avisoPlano == null ? {} : { aviso_plano: deps.avisoPlano }) };",
+  "para": "return { ok: true, apelido, id };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"vaga-fecha-com-o-aviso\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bn_aviso_null_no_painel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+  "de": "const texto = aviso === null || aviso === undefined ? null : String(aviso).slice(0, 160);",
+  "para": "const texto = aviso === null && aviso === undefined ? null : String(aviso).slice(0, 160);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem-aviso-nada-aparece\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bo_recusa_do_decidir_sem_aviso_ganha_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+  "de": "if (e instanceof Falha && avisoPlano !== null) e.extra",
+  "para": "if (e instanceof Falha || avisoPlano !== null) e.extra",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem-aviso-nada-aparece\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bp_recusa_da_sombra_sem_aviso_ganha_chave",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (e instanceof Falha && rastro.c?.avisoPlano != null) e.extra",
+  "para": "if (e instanceof Falha || rastro.c?.avisoPlano != null) e.extra",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem-aviso-nada-aparece\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
