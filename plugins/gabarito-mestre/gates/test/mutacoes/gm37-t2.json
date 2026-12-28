@@ -156,14 +156,14 @@
   "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
   "de": "export const PRAZO_GIT_PADRAO_MS = 5000;",
   "para": "export const PRAZO_GIT_PADRAO_MS = 500;",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"prazo padrão\" test/base-entrega.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git de 1 s\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T2u_soltos_trocado",
   "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
-  "de": "b.branch === null && !b.prunable && !b.bare && existsSync(b.caminho))",
-  "para": "b.branch !== null && !b.prunable && !b.bare && existsSync(b.caminho))",
+  "de": "b.branch === null && !b.prunable",
+  "para": "b.branch !== null && !b.prunable",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"HEAD solto\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -205,6 +205,182 @@
   "de": "try { sujo = git(outra.caminho, ['status', '--porcelain', '--', rel]) !== ''; } catch { /* sem git */ }",
   "para": "sujo = git(outra.caminho, ['status', '--porcelain', '--', rel]) !== '';",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"status com erro|status lento|log lento\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2aa_soltos_cita_prunable_de_pe",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "!b.prunable && !b.bare && existsSync(b.caminho) && !b.caminho.startsWith",
+  "para": "!b.bare && existsSync(b.caminho) && !b.caminho.startsWith",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"prunable com a pasta\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ab_soltos_cita_travado_apagado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "!b.bare && existsSync(b.caminho) && !b.caminho.startsWith",
+  "para": "!b.bare && !b.caminho.startsWith",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"HEAD solto travado\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ac_soltos_cita_apagado_a_mao",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "b.branch === null && !b.prunable && !b.bare && existsSync(b.caminho) && !b.caminho.startsWith",
+  "para": "b.branch === null && !b.bare && !b.caminho.startsWith",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"apagado à mão\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ad_soltos_cita_worktree_de_task",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": " && !b.caminho.startsWith(dasTasks))",
+  "para": ")",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"worktree de task em HEAD solto|a de task não esconde\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ae_soltos_esconde_pasta_irma",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "join(l.principal.caminho, '.harness', 'worktrees') + sep;",
+  "para": "join(l.principal.caminho, '.harness', 'worktrees');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"a de task não esconde\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2af_falha_do_config_guardada",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "return { ok: false, motivo: o.motivo };",
+  "para": "{ padroes.set(chave, PADROES.idPadrao); return { ok: false, motivo: o.motivo }; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git que falha em\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ag_so_o_show_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "o.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git que falha em a leitura das refs\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ah_so_o_for_each_ref_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": " || o.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git que falha em a leitura do arquivo\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ai_ausente_vira_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (o.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || o.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) return",
+  "para": "if (o.motivo !== null) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"config ausente\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2aj_falha_do_config_ignorada",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (!padrao.ok) return { caminho: raiz, motivo: 'sem_git', aviso: `${padrao.motivo}: leio da raiz`, candidatos: [] };",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git que falha em\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ak_idpadrao_nao_texto_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "typeof v !== 'string' || ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"que não é texto\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2al_idpadrao_vazio_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "v.length === 0 || ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"que é texto vazio\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2am_idpadrao_limite_201",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "v.length > 200) return PADROES.idPadrao;",
+  "para": "v.length > 201) return PADROES.idPadrao;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"que tem 201 caracteres\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2an_idpadrao_limite_200",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "v.length > 200) return PADROES.idPadrao;",
+  "para": "v.length >= 200) return PADROES.idPadrao;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"que tem 200 caracteres\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ao_idpadrao_regex_invalida_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "try { new RegExp(v); } catch { return PADROES.idPadrao; }",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"que não é regex\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ap_idpadrao_nunca_guardado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "padroes.set(chave, id);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"idPadrao também é lido 1 vez\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2aq_idpadrao_guardado_nao_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (guardado !== undefined) return { ok: true, id: guardado };",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"idPadrao também é lido 1 vez\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2as_corrompido_vira_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (o.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS ||",
+  "para": "if (o.invalida || o.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS ||",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"config ausente\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2at_esquecer_tudo_deixa_o_idpadrao",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "cache.clear(); padroes.clear(); }",
+  "para": "cache.clear(); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"idPadrao do repositório \\(origin\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2au_esquecer_uma_raiz_deixa_o_idpadrao",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "cache.delete(real(raiz)); padroes.delete(real(raiz)); }",
+  "para": "cache.delete(real(raiz)); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"idPadrao do repositório \\(origin\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2av_falha_do_config_devolve_o_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (!padrao.ok) return { caminho: raiz,",
+  "para": "if (!padrao.ok) return { caminho: principal,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git que falha em\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2ar_prazo_padrao_longo_demais",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "export const PRAZO_GIT_PADRAO_MS = 5000;",
+  "para": "export const PRAZO_GIT_PADRAO_MS = 60000;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"prazo padrão exportado\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

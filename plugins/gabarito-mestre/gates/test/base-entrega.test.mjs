@@ -733,8 +733,11 @@ describe('r2: ambiente herdado, git ausente, lento e com erro', () => {
       assert.ok(Date.now() - t0 < 3500, `levou ${Date.now() - t0} ms`);
     });
 
-    it('o prazo padrão é 5 s: um git de 1 s passa', () => {
+    it('o prazo padrão exportado é 5000 ms', () => {
       assert.equal(PRAZO_GIT_PADRAO_MS, 5000);
+    });
+
+    it('um git de 1 s passa dentro do prazo padrão', () => {
       const { base, repo } = novoRepo();
       const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
       const devagar = gitFalso(base, 'bin devagar', 'if [ "$1" = worktree ]; then sleep 1; fi');
@@ -811,6 +814,136 @@ describe('r2: ambiente herdado, git ausente, lento e com erro', () => {
       sh(repo, ['worktree', 'prune']);
       esquecerWorktrees();
       assert.doesNotMatch(checkoutParaEscrever(repo, 'GM-5').detalhe, /HEAD solto \(rebase/);
+    });
+
+    /** Só o `detalhe` importa: o resto da recusa (nenhum checkout) é o mesmo nas cenas, e vem antes de qualquer cláusula do filtro. */
+    const recusaSemCitar = (repo) => {
+      const e = checkoutParaEscrever(repo, 'GM-5');
+      assert.deepEqual([e.ok, e.motivo], [false, 'nenhum']);
+      assert.match(e.detalhe, /^nenhum checkout tem a branch da entrega GM-5/);
+      assert.doesNotMatch(e.detalhe, /HEAD solto/);
+    };
+
+    it('HEAD solto apagado à mão, sem prune: o git o lista como prunable e o detalhe não o cita', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '--detach', 'main');
+      rmSync(sec, { recursive: true, force: true });
+      assert.match(sh(repo, ['worktree', 'list', '--porcelain']), /prunable/);
+      recusaSemCitar(repo);
+    });
+
+    it('HEAD solto prunable com a pasta ainda de pé (.git apagado): o detalhe não o cita', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '--detach', 'main');
+      rmSync(join(sec, '.git'), { force: true });
+      assert.match(sh(repo, ['worktree', 'list', '--porcelain']), /prunable/);
+      assert.ok(existsSync(sec));
+      recusaSemCitar(repo);
+    });
+
+    it('HEAD solto travado e apagado (o git não o marca prunable): o detalhe não o cita', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '--detach', 'main');
+      sh(repo, ['worktree', 'lock', sec]);
+      rmSync(sec, { recursive: true, force: true });
+      assert.doesNotMatch(sh(repo, ['worktree', 'list', '--porcelain']), /prunable/);
+      recusaSemCitar(repo);
+    });
+
+    it('worktree de task em HEAD solto (sob .harness/worktrees) não é citada como rebase parado da entrega', () => {
+      const { repo } = novoRepo();
+      wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '--detach', 'main');
+      recusaSemCitar(repo);
+      const antiga = wt(repo, join(repo, '.harness', 'worktrees', 'T2'), '--detach', 'main');
+      assert.ok(existsSync(antiga));
+      esquecerWorktrees();
+      recusaSemCitar(repo);
+    });
+
+    it('a de task não esconde a de fora: só o que não está sob .harness/worktrees/ é citado (inclusive a pasta irmã worktrees-x)', () => {
+      const { base, repo } = novoRepo();
+      const tarefa = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '--detach', 'main');
+      const fora = wt(repo, join(base, 'fora dir'), '--detach', 'main');
+      const irma = wt(repo, join(repo, '.harness', 'worktrees-x', 'T9'), '--detach', 'main'); // pasta irmã: o prefixo é de pasta, não de texto
+      const e = checkoutParaEscrever(repo, 'GM-5');
+      assert.ok(e.detalhe.includes('em HEAD solto (rebase parado?): '), e.detalhe);
+      assert.ok(e.detalhe.includes(fora) && e.detalhe.includes(irma), e.detalhe);
+      assert.ok(!e.detalhe.includes(tarefa), e.detalhe);
+    });
+  });
+
+  describe('config de origin/HEAD (o idPadrao guardado por raiz)', () => {
+    /** Grava `texto` como o harness.config.json de origin/HEAD do repositório. */
+    const origemComConfig = (base, repo, texto) => {
+      writeFileSync(join(base, 'cfg.json'), texto);
+      const blob = sh(repo, ['hash-object', '-w', join(base, 'cfg.json')]);
+      const arv = execFileSync('git', ['mktree'], { cwd: repo, input: `100644 blob ${blob}\tharness.config.json\n`, encoding: 'utf8' }).trim();
+      sh(repo, ['update-ref', 'refs/remotes/origin/main', sh(repo, ['commit-tree', arv, '-m', 'cfg'])]);
+      sh(repo, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']);
+    };
+    const comIdPadrao = (base, repo, idPadrao) => origemComConfig(base, repo, JSON.stringify({ fluxo: { idPadrao } }));
+    const PROPRIO = '^[A-Z]{3}\\d$';
+
+    for (const [que, corpo, motivo] of [
+      ['a leitura das refs (for-each-ref)', 'if [ "$2" = for-each-ref ]; then exit 3; fi', 'git não leu refs/remotes/origin/HEAD'],
+      ['a leitura do arquivo (show)', 'if [ "$2" = show ]; then exit 3; fi', 'git não leu harness.config.json de origin/HEAD'],
+    ]) {
+      it(`git que falha em ${que} do config: nada vai ao cache; sem_git com o motivo, escrever recusa, e o git bom do mesmo processo (sem esquecer) vê o idPadrao do repositório`, () => {
+        const { base, repo } = novoRepo();
+        const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/ABC1-x', 'main');
+        comIdPadrao(base, repo, PROPRIO);
+        const ruim = gitFalso(base, 'bin ruim', corpo);
+        const l = comPath(ruim, () => checkoutParaLer(repo, 'ABC1'));
+        assert.deepEqual([l.motivo, l.caminho, l.candidatos], ['sem_git', repo, []]);
+        assert.equal(l.aviso, `${motivo}: leio da raiz`);
+        const e = comPath(ruim, () => checkoutParaEscrever(repo, 'ABC1'));
+        assert.deepEqual([e.ok, e.motivo, e.detalhe], [false, 'sem_git', `${motivo}: leio da raiz`]);
+        const d = comPath(ruim, () => dirDoPlano(repo, 'ABC1'));
+        assert.deepEqual([d.motivo, d.checkout], ['sem_git', repo]);
+        mkdirSync(join(repo, 'sub'), { recursive: true });
+        const deSub = comPath(ruim, () => checkoutParaLer(join(repo, 'sub'), 'ABC1')); // 'sem_git' devolve a raiz como veio, não a principal
+        assert.deepEqual([deSub.motivo, deSub.caminho], ['sem_git', join(repo, 'sub')]);
+        const bom = checkoutParaLer(repo, 'ABC1');
+        assert.deepEqual([bom.motivo, bom.caminho, bom.aviso], ['secundario', sec, null]);
+      });
+    }
+
+    it('config ausente (sem origin/HEAD) ou corrompido não é falha: vale o padrão e a leitura fica guardada', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      const sem = checkoutParaLer(repo, 'GM-5');
+      assert.deepEqual([sem.motivo, sem.caminho, sem.aviso], ['secundario', sec, null]);
+      const outro = novoRepo();
+      const sec2 = wt(outro.repo, join(outro.base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      origemComConfig(outro.base, outro.repo, '{ isto não é json');
+      const l = checkoutParaLer(outro.repo, 'GM-5');
+      assert.deepEqual([l.motivo, l.caminho, l.aviso], ['secundario', sec2, null]);
+    });
+
+    // valor inválido ⇒ o padrão (que acha GM-5 em feat/GM-5-x); valor válido de até 200 caracteres ⇒ vale como veio (acha ABC1, que o padrão não acha)
+    for (const [nome, valor, entrega, branch] of [
+      ['não é texto (cai no padrão)', 5, 'GM-5', 'feat/GM-5-x'],
+      ['é texto vazio (cai no padrão)', '', 'GM-5', 'feat/GM-5-x'],
+      ['tem 201 caracteres (cai no padrão)', `^GM-5${'()'.repeat(98)}`, 'GM-5', 'feat/GM-5-x'],
+      ['não é regex (cai no padrão)', '(', 'GM-5', 'feat/GM-5-x'],
+      ['tem 200 caracteres (vale como veio)', `^ABC1${'()'.repeat(97)}$`, 'ABC1', 'feat/ABC1-x'],
+    ]) {
+      it(`fluxo.idPadrao que ${nome}`, () => {
+        const { base, repo } = novoRepo();
+        const sec = wt(repo, join(base, 'sec dir'), '-b', branch, 'main');
+        comIdPadrao(base, repo, valor);
+        const l = checkoutParaLer(repo, entrega);
+        assert.deepEqual([l.motivo, l.caminho, l.aviso], ['secundario', sec, null]);
+      });
+    }
+
+    it('com idPadrao próprio, o padrão não vale: ABC1 só acha a branch no config; GM-5 não acha a de ABC1', () => {
+      const { base, repo } = novoRepo();
+      wt(repo, join(base, 'sec dir'), '-b', 'feat/ABC1-x', 'main');
+      assert.equal(checkoutParaLer(repo, 'ABC1').motivo, 'nenhum');
+      esquecerWorktrees();
+      comIdPadrao(base, repo, PROPRIO);
+      assert.equal(checkoutParaLer(repo, 'ABC1').motivo, 'secundario');
     });
   });
 
