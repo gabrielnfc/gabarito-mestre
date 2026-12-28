@@ -15,7 +15,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { AQUI, CONFIG_PADRAO, IMPL_E, ambReq, ambiente, comOrigin, novoTmp, planoDe, proporArgs, semEfeito } from './_loop-cli-helpers.mjs';
-import { ESPEC_DO_CLI, aprovarSpec, julgarEmendaDono } from '../scripts/loop.mjs';
+import { ESPEC_DO_CLI, Falha, aprovarSpec, julgarEmendaDono } from '../scripts/loop.mjs';
+import * as loopMetricas from '../scripts/loop-metricas.mjs';
+import * as loopVeredito from '../scripts/loop-veredito.mjs';
 import * as diario from '../dist/diario.js';
 import { comRecibo, falhasDoGate, gravarRelatoDoGate } from '../scripts/loop-recibo.mjs';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
@@ -418,7 +420,9 @@ describe('recusa sem plano e a regra do recibo (pela função, onde o CLI não a
 /** As chaves que o `uso` do CLI promete: `comando` (sem subcomando) ou `comando sub` (um por subcomando). A fonte é o texto que o próprio CLI imprime. */
 function chavesDoUso(uso) {
   const corpo = uso.slice(uso.indexOf('uso: loop.mjs ') + 'uso: loop.mjs '.length);
-  const palavra = /^[a-z]+(\|[a-z]+)*$/;
+  // GM-28 T1: o nome do comando pode ter hífen (`veredito-entrega`)
+  const nome = '[a-z]+(?:-[a-z]+)*';
+  const palavra = new RegExp(`^${nome}(?:\\|${nome})*$`);
   const planas = new Set();
   const subs = new Set();
   for (const seg of corpo.split(' | ')) {
@@ -700,7 +704,23 @@ const CASOS = {
     const arq = arquivoJson(amb, 'recibo.json', { resultado: 'APROVADO', sha: 'a'.repeat(40), bloqueia: [], proxima: 'integrar T1', relatorio: '.tmp-gabarito/relatorio-revisor-r1.md', faltou: [] });
     return { amb, args: ['recibo', '--de', arq], recibo: true };
   },
+  // GM-28 T1: os 2 comandos da 2.9.0, com os argumentos do contrato da spec (REQ-REG-7: o sha é o HEAD da branch da entrega, o relatório um caminho relativo; REQ-MET-1: sem argumento).
+  // `modulo` diz de quem é o corpo: com o módulo ainda vazio o caso espera `nao_implementado` (rc 1, 5 campos); preenchido pela T9 ou pela T10, espera o sucesso, sem esta função mudar.
+  'veredito-entrega': () => {
+    const amb = ambiente();
+    const sha = execFileSync('git', ['-C', amb.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', env: amb.env }).trim();
+    mkdirSync(join(amb.dir, '.tmp-gabarito'), { recursive: true });
+    writeFileSync(join(amb.dir, '.tmp-gabarito', 'relatorio-revisor-r1.md'), '# review da entrega\n');
+    return { amb, args: ['veredito-entrega', 'APROVADO', '--sha', sha, '--rodada', '1', '--blocker', '0', '--major', '0', '--relatorio', '.tmp-gabarito/relatorio-revisor-r1.md'], modulo: loopVeredito.vereditoEntrega };
+  },
+  metricas: () => ({ amb: ambiente(), args: ['metricas'], modulo: loopMetricas.metricas }),
 };
+
+/** O módulo ainda responde `nao_implementado` (T9 e T10 o preenchem)? Chama o corpo com `deps` que lança em qualquer chave além de `Falha`: o vazio recusa sem tocar nelas; o preenchido lança outra coisa. */
+async function moduloVazio(corpo) {
+  const deps = new Proxy({ Falha }, { get(alvo, k) { if (k === 'Falha') return alvo.Falha; throw new Error(`leu deps.${String(k)}`); } });
+  try { await corpo(deps, [], {}); return false; } catch (e) { return e instanceof Falha && e.message.includes('ainda não implementado'); }
+}
 
 describe('loop.mjs: um caso por comando do `uso`, no sucesso e na recusa, com os 5 campos (r1 MAJOR-2)', () => {
   const chaves = (() => {
@@ -709,6 +729,10 @@ describe('loop.mjs: um caso por comando do `uso`, no sucesso e na recusa, com os
     assert.equal(r.j.erro, 'uso');
     return chavesDoUso(r.j.mensagem);
   })();
+
+  test('uso-leitura-com-hifen: o comando com hífen e o subcomando viram chave, sem engolir a flag nem o argumento em maiúsculas', () => {
+    assert.deepEqual(chavesDoUso('uso: loop.mjs aa-bb APROVADO|REPROVADO --sha <sha> | cc [--entrega <ID>] [--json] | dd ee-ff --x | gg-hh|ii-jj --y'), ['aa-bb', 'cc', 'dd ee-ff', 'gg-hh', 'ii-jj']);
+  });
 
   test('uso-sem-caso: todo comando e subcomando do `uso` do CLI tem caso aqui, e todo caso daqui está no `uso`', () => {
     assert.ok(chaves.length >= 40, `o uso rendeu só ${chaves.length} chaves: ${chaves.join(', ')}`);
@@ -756,13 +780,16 @@ describe('loop.mjs: um caso por comando do `uso`, no sucesso e na recusa, com os
 
   for (const chave of Object.keys(CASOS)) {
     test(`comando-${chave.replace(' ', '-')}: sucesso e recusa trazem os 5 campos`, async () => {
-      const { amb, args, cwd, extra, recibo, pai, env, v } = await CASOS[chave]();
+      const { amb, args, cwd, extra, recibo, pai, env, v, modulo } = await CASOS[chave]();
       // a cópia do disco roda como filho de um `claude-*` quando o comando precisa de dona (pai); senão, direto
       const r = pai !== undefined ? await pai.rodar(join(COPIA, 'scripts', 'loop.mjs'), args, env, cwd ?? amb.dir) : L(amb, args, { cwd, extra });
       v?.recolher();
       if (recibo === true) {
         assert.equal(r.rc, 0, r.out);
         conferirForma(r.j, chave);
+      } else if (modulo !== undefined && await moduloVazio(modulo)) {
+        // GM-28 T1: o módulo ainda é o esqueleto: a recusa dele é o caso, com os 5 campos
+        recusa(r, 'nao_implementado', `${chave} (módulo vazio)`, 1);
       } else {
         sucesso(r, chave);
       }

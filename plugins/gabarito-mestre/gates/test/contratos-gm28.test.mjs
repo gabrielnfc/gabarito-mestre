@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import * as diario from '../dist/diario.js';
 import * as formas from '../dist/formas.js';
 import { origemDe } from '../dist/origem.js';
-import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
+import { ESPEC_DO_CLI, main } from '../scripts/loop.mjs';
 import * as loopMetricas from '../scripts/loop-metricas.mjs';
 import * as loopVeredito from '../scripts/loop-veredito.mjs';
 
@@ -196,7 +196,19 @@ function cli(args, { sessao = 'S1' } = {}) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('esqueleto-nao-implementado: pelo CLI real, `veredito-entrega` e `metricas` respondem nao_implementado (rc 1), sem gravar e sem pedir entrega nem plano', () => {
+class FalhaDeProva extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } }
+/** `deps` que lança em qualquer chave além de `Falha`: tocar `gravar`, `contexto`, `carregarPlano` ou `rodar` é achado. */
+const depsQueNaoToca = () => new Proxy({ Falha: FalhaDeProva }, { get(alvo, k) { if (k === 'Falha') return alvo.Falha; throw new Error(`o esqueleto leu deps.${String(k)}`); } });
+/**
+ * O módulo ainda é o esqueleto? A marca é a recusa do próprio esqueleto (uma `Falha` que diz "ainda não implementado") sem tocar em `deps`; quem então confere o erro e o rc é o teste de cada estado:
+ * esqueleto com o erro ou o rc trocado fica vazio e reprova, não vira "preenchido". A T9 e a T10 o preenchem: os testes abaixo valem para os dois estados, sem mudar de arquivo.
+ */
+async function ehVazio(corpo) {
+  try { await corpo(depsQueNaoToca(), [], {}); return false; } catch (e) { return e instanceof FalhaDeProva && e.message.includes('ainda não implementado'); }
+}
+const CORPO_DE = { 'veredito-entrega': loopVeredito.vereditoEntrega, metricas: loopMetricas.metricas };
+
+test('esqueleto-nao-implementado: pelo CLI real, `veredito-entrega` e `metricas` com o módulo vazio respondem nao_implementado (rc 1), sem gravar e sem pedir entrega nem plano; preenchido, deixam de responder nao_implementado', async () => {
   const formas = [
     ['veredito-entrega', 'APROVADO', '--sha', SHA, '--rodada', '1', '--blocker', '0', '--major', '0', '--relatorio', 'r.md'],
     ['veredito-entrega', 'REPROVADO', '--sha', SHA, '--rodada', '2', '--blocker', '1', '--major', '1', '--relatorio', 'r.md', '--entrega', 'GM-28', '--sessao', 'loop'],
@@ -206,26 +218,70 @@ test('esqueleto-nao-implementado: pelo CLI real, `veredito-entrega` e `metricas`
     ['metricas', '--entrega', 'GM-28'],
     ['metricas', '--entrega', 'GM-28', '--json'],
   ];
+  const vazios = { 'veredito-entrega': await ehVazio(CORPO_DE['veredito-entrega']), metricas: await ehVazio(CORPO_DE.metricas) };
   for (const args of formas) {
     const r = cli(args);
-    assert.equal(r.rc, 1, `${args.join(' ')}: ${r.out}${r.err}`);
-    assert.equal(r.j?.ok, false);
-    assert.equal(r.j?.erro, 'nao_implementado', `${args.join(' ')}: o erro é do esqueleto, não de entrega nem de plano que faltam: ${r.out}`);
-    assert.match(r.j.mensagem, new RegExp(args[0]));
+    if (vazios[args[0]]) {
+      assert.equal(r.rc, 1, `${args.join(' ')}: ${r.out}${r.err}`);
+      assert.equal(r.j?.ok, false);
+      assert.equal(r.j?.erro, 'nao_implementado', `${args.join(' ')}: o erro é do esqueleto, não de entrega nem de plano que faltam: ${r.out}`);
+      assert.match(r.j.mensagem, new RegExp(args[0]));
+    } else {
+      assert.notEqual(r.j?.erro, 'nao_implementado', `${args.join(' ')}: o módulo foi preenchido e o CLI ainda responde o esqueleto: ${r.out}`);
+    }
     assert.deepEqual(r.sobrou, [], `${args.join(' ')}: nada gravado na pasta`);
   }
   // sem a variável da sessão (CI, shell comum) a resposta é a mesma
   for (const args of [['metricas'], ['veredito-entrega', 'APROVADO']]) {
     const r = cli(args, { sessao: null });
-    assert.deepEqual([r.rc, r.j?.erro], [1, 'nao_implementado'], `${args.join(' ')} sem sessão: ${r.out}${r.err}`);
+    if (vazios[args[0]]) assert.deepEqual([r.rc, r.j?.erro], [1, 'nao_implementado'], `${args.join(' ')} sem sessão: ${r.out}${r.err}`);
+    else assert.notEqual(r.j?.erro, 'nao_implementado', `${args.join(' ')} sem sessão: ${r.out}`);
   }
 });
 
-test('esqueleto-forma-do-despacho: os 2 comandos estão no ESPEC com as flags da spec; flag fora da lista e flag repetida são uso (rc 2); o uso do CLI os cita', () => {
+/** O despacho pelo `main` do CLI, em processo (sem filho): a saída JSON é capturada, o ambiente de vaga fica de fora e a pasta é uma que nem é repositório. */
+async function emProcesso(args) {
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'gm28-t1-main-'));
+  const antes = {};
+  for (const k of ['CLAUDE_CODE_SESSION_ID', 'GABARITO_VAGA', 'GABARITO_VAGA_TOKEN']) antes[k] = process.env[k];
+  process.env.CLAUDE_CODE_SESSION_ID = 'S1';
+  delete process.env.GABARITO_VAGA;
+  delete process.env.GABARITO_VAGA_TOKEN;
+  const escrever = process.stdout.write;
+  const pedacos = [];
+  process.stdout.write = (c, ...resto) => { pedacos.push(String(c)); const cb = resto.find((x) => typeof x === 'function'); if (cb) cb(); return true; };
+  let rc;
+  try { rc = await main(args, dir); } finally {
+    process.stdout.write = escrever;
+    for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+  const sobrou = readdirSync(dir);
+  rmSync(dir, { recursive: true, force: true });
+  const linha = pedacos.join('').split('\n').find((l) => l.startsWith('{"ok"'));
+  return { rc, j: linha === undefined ? null : JSON.parse(linha), sobrou };
+}
+
+test('espec-dos-2-comandos: o ESPEC dos 2 comandos (flags, posicionais, `--json` sem valor) e o despacho de cada um ao módulo dele, em processo e sem filho', async () => {
   assert.deepEqual(ESPEC_DO_CLI['veredito-entrega'].flags, ['entrega', 'sessao', 'sha', 'rodada', 'blocker', 'major', 'relatorio']);
   assert.deepEqual(ESPEC_DO_CLI.metricas.flags, ['entrega', 'json']);
   assert.deepEqual(ESPEC_DO_CLI.metricas.semValor, ['json']);
+  assert.equal(ESPEC_DO_CLI['veredito-entrega'].semValor, undefined, 'nenhuma flag de `veredito-entrega` é sem valor');
   assert.deepEqual([ESPEC_DO_CLI['veredito-entrega'].pos, ESPEC_DO_CLI.metricas.pos], [1, 0], 'o despacho confere os posicionais');
+  // cada comando chega ao corpo DELE (o nome vem da mensagem do esqueleto) numa pasta que nem é repositório: sem entrega nem plano
+  for (const [args, nome] of [[['veredito-entrega', 'REPROVADO'], 'veredito-entrega'], [['metricas'], 'metricas'], [['metricas', '--json'], 'metricas']]) {
+    const r = await emProcesso(args);
+    assert.notEqual(r.j, null, `${args.join(' ')}: sem saída JSON`);
+    if (await ehVazio(CORPO_DE[nome])) {
+      assert.deepEqual([r.rc, r.j.erro], [1, 'nao_implementado'], `${args.join(' ')}: ${JSON.stringify(r.j)}`);
+      assert.ok(r.j.mensagem.startsWith(`${nome}: `), `${args.join(' ')}: o corpo que respondeu é o de ${nome}: ${r.j.mensagem}`);
+    } else {
+      assert.notEqual(r.j.erro, 'nao_implementado', `${args.join(' ')}: ${JSON.stringify(r.j)}`);
+    }
+    assert.deepEqual(r.sobrou, [], `${args.join(' ')}: nada gravado`);
+  }
+});
+
+test('esqueleto-forma-do-despacho: pelo CLI real, posicional a mais ou a menos, flag fora da lista e flag repetida são uso (rc 2); o uso do CLI cita os 2 comandos', () => {
   for (const args of [['veredito-entrega'], ['veredito-entrega', 'APROVADO', 'REPROVADO'], ['metricas', 'GM-28'],['veredito-entrega', '--foo', 'x'], ['metricas', '--foo', 'x'], ['metricas', '--sha', SHA], ['metricas', '--json', '--json'], ['veredito-entrega', '--sha', SHA, '--sha', SHA], ['veredito-entrega', '--sha']]) {
     const r = cli(args);
     assert.deepEqual([r.rc, r.j?.erro], [2, 'uso'], `${args.join(' ')}: ${r.out}`);
@@ -236,13 +292,15 @@ test('esqueleto-forma-do-despacho: os 2 comandos estão no ESPEC com as flags da
   assert.match(uso.j.mensagem, /metricas \[--entrega <ID>\] \[--json\]/);
 });
 
-test('esqueleto-modulos: cada módulo responde nao_implementado sem tocar em `deps` (nem ler nem gravar), qualquer que seja a forma', async () => {
-  class Falha extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } }
-  // `deps` que lança em qualquer chave além de `Falha`: tocar `gravar`, `contexto`, `carregarPlano` ou `rodar` é achado
-  const deps = new Proxy({ Falha }, { get(alvo, k) { if (k === 'Falha') return alvo.Falha; throw new Error(`o esqueleto leu deps.${String(k)}`); } });
-  for (const [fn, nome] of [[loopVeredito.vereditoEntrega, 'veredito-entrega'], [loopMetricas.metricas, 'metricas']]) {
+test('esqueleto-modulos: o módulo vazio responde nao_implementado sem tocar em `deps` (nem ler nem gravar), qualquer que seja a forma; o preenchido já não o responde', async () => {
+  for (const [nome, fn] of Object.entries(CORPO_DE)) {
+    if (!(await ehVazio(fn))) {
+      // preenchido pela T9 ou pela T10: o corpo real não responde mais o esqueleto, com a forma de sempre
+      await assert.rejects(() => fn(depsQueNaoToca(), [], {}), (e) => !(e instanceof FalhaDeProva && e.erro === 'nao_implementado'), `${nome} preenchido`);
+      continue;
+    }
     for (const [pos, flags] of [[[], {}], [['APROVADO'], { sha: SHA, rodada: '1' }], [['x', 'y'], { json: true }]]) {
-      await assert.rejects(() => fn(deps, pos, flags), (e) => e instanceof Falha && e.erro === 'nao_implementado' && e.rc === 1 && e.message.includes(nome), `${nome} ${JSON.stringify([pos, flags])}`);
+      await assert.rejects(() => fn(depsQueNaoToca(), pos, flags), (e) => e instanceof FalhaDeProva && e.erro === 'nao_implementado' && e.rc === 1 && e.message.includes(nome), `${nome} ${JSON.stringify([pos, flags])}`);
     }
   }
 });
