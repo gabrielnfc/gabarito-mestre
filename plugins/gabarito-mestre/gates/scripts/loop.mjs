@@ -11,6 +11,8 @@
  *   loop.mjs veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major>
  *       REPROVADO exige achados não vazios em `<worktree>/.tmp-gabarito/review-r<rodada>.md` (senão `achados_ausentes`, nada gravado);
  *       `proxima` os aponta (`achados`) no item `correcao`: depois do /clear o arquivo é a única memória deles.
+ *       GM-28 T8 (REQ-FLX-2): `--categorias a,b` (lista fechada `CATEGORIAS_DE_ACHADO`, 1 a 5, sem repetida) grava `review.categorias {task, rodada, categorias}` logo depois do veredito REPROVADO com BLOCKER ou MAJOR;
+ *       sem a flag nesse caso o veredito grava como antes e avisa (a recusa vem na versão seguinte). Lista inválida recusa `argumento_invalido` antes de gravar qualquer evento; APROVADO ignora a flag.
  *   loop.mjs parar <motivo>
  *   loop.mjs ci <verde|vermelho> [--alvo homolog]
  *   loop.mjs desvio <task> --req <REQ> --evidencia <t> --arquivos <a,b> --causa <regra_negocio|tecnica>      (`--arquivos ''` = lista vazia, explícita)
@@ -88,7 +90,7 @@ import * as diario from '../dist/diario.js';
 import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { comFila, donaIlegivelDa, operacaoAberta, reancorarEmendas } from '../dist/fila.js';
-import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
+import { CATEGORIAS, CATEGORIAS_DE_ACHADO, CATEGORIAS_POR_VEREDITO_MAX, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
 import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, reprovacoesDaTask, soAlheia, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
@@ -276,7 +278,7 @@ const ESPEC = {
   adiar: { pos: 1, flags: ['entrega', 'sessao', 'motivo', 'origem', 'fonte'], obrig: ['motivo', 'origem', 'fonte'] },
   cortar: { pos: 1, flags: ['entrega', 'sessao', 'motivo', 'origem', 'fonte'], obrig: ['motivo', 'origem', 'fonte'] },
   liberar: { pos: 1, flags: ['entrega', 'sessao', 'origem', 'hash', 'abordagem-nova'], obrig: ['origem', 'hash'] },
-  veredito: { pos: 5, flags: ['entrega', 'sessao'] },
+  veredito: { pos: 5, flags: ['entrega', 'sessao', 'categorias'] },
   parar: { pos: 1, flags: ['entrega', 'sessao'] },
   ci: { pos: 1, flags: ['entrega', 'sessao', 'alvo'] },
   desvio: { pos: 1, flags: ['entrega', 'sessao', 'req', 'evidencia', 'arquivos', 'causa'], obrig: ['req', 'evidencia', 'arquivos', 'causa'] },
@@ -317,7 +319,7 @@ export const ESPEC_DO_CLI = ESPEC;
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
-  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]… [--categoria <c> [--task <T>]]  [--entrega GM-10] | fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t> | vaga registrar <apelido> --raiz <caminho> [--recursos a,b] [--mcp <arquivo>] | vaga listar | sessao abrir <apelido> --entrega <ID> --assunto <t> | sessao mostrar|recuperar|fechar|assumir <apelido> | refs preparar | assumir <task> | mutar <task> (<nome> | --arquivo <json>) | mutacoes <task> --de <arquivo> | recurso limpar <nome> | esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>] | esperar --encerrar <motivo> [--task <T>] | recibo --de <json> [--mensagem] | veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo> | metricas [--entrega <ID>] [--json]';
+  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> [--categorias <a,b,…>] | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]… [--categoria <c> [--task <T>]]  [--entrega GM-10] | fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t> | vaga registrar <apelido> --raiz <caminho> [--recursos a,b] [--mcp <arquivo>] | vaga listar | sessao abrir <apelido> --entrega <ID> --assunto <t> | sessao mostrar|recuperar|fechar|assumir <apelido> | refs preparar | assumir <task> | mutar <task> (<nome> | --arquivo <json>) | mutacoes <task> --de <arquivo> | recurso limpar <nome> | esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>] | esperar --encerrar <motivo> [--task <T>] | recibo --de <json> [--mensagem] | veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo> | metricas [--entrega <ID>] [--json]';
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${uso}`, {}, 2);
   const esp = ESPEC[cmd];
   // GM-31 T6: o subcomando vem antes de qualquer flag. `fila --resultado x resolver s:1` é uso (rc 2) e nada é lido nem gravado: a guarda vê o subcomando logo depois do comando.
@@ -582,7 +584,14 @@ function validarForma(cmd, pos, flags) {
     for (const [nome, n] of [['blocker', blocker], ['major', major]]) {
       if (!NUM_RE.test(n)) throw new Falha('argumento_invalido', `${nome} "${n}": esperado inteiro >= 0`);
     }
-    return { task, veredito: v, rodada: Number(rodada), blocker: Number(blocker), major: Number(major) };
+    // GM-28 T8 (REQ-FLX-2): só o REPROVADO lê a flag (APROVADO a ignora, válida ou não); a lista é conferida AQUI, antes de qualquer evento, pela mesma forma que o `gravar` confere depois.
+    let categorias;
+    if (v === 'REPROVADO' && Object.hasOwn(flags, 'categorias')) {
+      categorias = flags.categorias.split(',');
+      const invalida = formaInvalida('review.categorias', { task, rodada: Number(rodada), categorias });
+      if (invalida !== null) throw new Falha('argumento_invalido', `--categorias "${flags.categorias.slice(0, 200)}" (esperado \`a,b\` sem espaço nem vírgula sobrando): ${invalida}; nada foi gravado`);
+    }
+    return { task, veredito: v, rodada: Number(rodada), blocker: Number(blocker), major: Number(major), ...(categorias !== undefined ? { categorias } : {}) };
   }
   return { task, papel: cmd === 'iniciar' ? pos[1] : undefined };
 }
@@ -2933,10 +2942,16 @@ async function executar(argv, cwd) {
       };
       const dados = { task, veredito: forma.veredito, rodada: forma.rodada, blocker: forma.blocker, major: forma.major, ...(sha !== undefined ? { sha } : {}) };
       const evento = gravar(c, plano, 'review.veredito', dados, conferir);
+      // GM-28 T8 (REQ-FLX-2): a categoria vai logo depois do veredito (tipo próprio, a forma do veredito não muda), só com achado grave; a lista já foi conferida em `validarForma`, antes do 1º evento.
+      // Sem teste do APROVADO com contagem: a tabela de transições recusa APROVADO com BLOCKER ou MAJOR (`veredito.aprovado.com_achado`), então só o REPROVADO chega aqui com `grave`.
+      const grave = forma.blocker + forma.major > 0;
+      const categorias = grave && forma.categorias !== undefined ? gravar(c, plano, 'review.categorias', { task, rodada: forma.rodada, categorias: forma.categorias }) : undefined;
+      const semCategoria = grave && forma.categorias === undefined
+        ? [`veredito REPROVADO com BLOCKER ou MAJOR sem --categorias: gravado como está, mas a categoria passa a ser exigida na versão seguinte; repita o veredito com --categorias <a,b> (${CATEGORIAS_DE_ACHADO.join(' | ')}), 1 a ${CATEGORIAS_POR_VEREDITO_MAX} por veredito`] : [];
       // GM-33 T23 (REQ-CTX-1): o relatório e o recibo do revisor, da rodada do veredito; o `sha` esperado é o do `iniciar revisor` (o commit que ele recebeu). Ausente é aviso, nunca recusa.
       const shaRecebido = ultimoDaTask(c, task, (e) => e.tipo === 'task.iniciada' && e.dados?.papel === 'revisor')?.dados?.sha;
       const entrega = entregarRelatorioDaTask(c, plano, task, caminhoWt(c, task), 'revisor', () => forma.rodada, { shaEsperado: shaRecebido, resultado: forma.veredito, blocker: forma.blocker, major: forma.major });
-      return { evento, ...entrega };
+      return { evento, ...(categorias !== undefined ? { categorias } : {}), ...entrega, ...(semCategoria.length > 0 ? { aviso: [...semCategoria, ...(entrega.aviso ?? [])] } : {}) };
     }
     case 'reabrir':
       tarefa(plano, task);
