@@ -1,0 +1,154 @@
+[
+ {
+  "nome": "T7a_vermelho_grava_mesmo_assim",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "else if (code === 0) fim({ ok: true, nome });",
+  "para": "else if (true) fim({ ok: true, nome });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=concluir-rapido-vermelho: test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7b_lento_passa_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "if (estourou) fim({ ok: false, motivo: 'lento', nome, saida: fimDaSaida(saida) });",
+  "para": "if (estourou) fim({ ok: true, nome });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=concluir-rapido-lento: test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7c_roda_a_chave_da_arvore_de_trabalho",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "rapidosDaConfig(configDoCommit(c.raiz))",
+  "para": "rapidosDaConfig(JSON.parse(readFileSync(join(c.raiz, 'harness.config.json'), 'utf8')))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapidos-do-commit-base test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7d_a_reentrega_pula",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "await conferirRapidos(c, wt, task);",
+  "para": "if (forma.motivo === undefined) await conferirRapidos(c, wt, task);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=concluir-rapido-na-reentrega test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7e_arvore_suja_roda",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (sujos.length > 0) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=concluir-arvore-suja test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7f_teto_do_comando_61s",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "TETO_CMD_MS = 60_000",
+  "para": "TETO_CMD_MS = 61_000",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='tetos: 60 s' test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7g_41_linhas",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "LINHAS_DA_SAIDA = 40",
+  "para": "LINHAS_DA_SAIDA = 41",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=ultimas-40 test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7h_sem_sobra_comeca",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "if (resta <= 0)",
+  "para": "if (resta < 0)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='o total é o que resta' test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7i_o_teto_do_comando_dobra",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "}, limiteMs);",
+  "para": "}, limiteMs * 2);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='o teto vale o que diz' test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7j_o_grupo_nao_morre_no_exit",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "{ fim_ = { code, sinal }; matarGrupo(pid); }",
+  "para": "{ fim_ = { code, sinal }; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='vermelho com o rc' test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7k_o_fim_da_saida_vira_o_comeco",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": ".slice(-BYTES_MAX)",
+  "para": ".slice(0, BYTES_MAX)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern='256 KB' test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7l_sem_cwd_da_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "detached: true, cwd, env",
+  "para": "detached: true, env",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=tmpdir-dela test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7m_a_chave_da_task_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "rapidosDaConfig(configDoCommit(c.raiz));",
+  "para": "rapidosDaConfig(configDoCommit(wt));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=config-do-commit-base test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7n_seis_arquivos_sem_e_mais",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "sujos.length > 5 ?",
+  "para": "sujos.length > 6 ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=5-e-6 test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7o_o_ambiente_do_git_vaza",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "env: { ...ambienteGit(), TMPDIR: tmp }",
+  "para": "env: { ...process.env, TMPDIR: tmp }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=ambiente-sem-redirecao test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7p_lista_invalida_vira_sem_checagem",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (erros.length > 0) throw new Falha('rapidos_invalidos'",
+  "para": "if (false) throw new Falha('rapidos_invalidos'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapidos-invalidos test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7q_a_lista_vazia_checa_a_arvore",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (rapidos.length === 0) return;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=arvore-suja-so-com-a-chave test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r_o_teto_do_ambiente_nao_chega",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const tetos = tetosDoAmbiente(process.env);",
+  "para": "const tetos = tetosDoAmbiente({});",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=concluir-rapido-lento: test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s_a_saida_do_lento_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "${r.saida === '' ? '' : `\\n${r.saida}`}",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=concluir-rapido-lento: test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
