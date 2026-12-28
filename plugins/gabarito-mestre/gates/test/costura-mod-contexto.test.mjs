@@ -185,3 +185,44 @@ describe('Esc e /clear com agente vivo: o que o mod grava é o que o `proxima` l
     assert.deepEqual(r, { tipo: 'retomar', task: 'T1' });
   });
 });
+
+// GM-28 T6b (REQ-POU-4): o `semLoop` que a ponte REAL devolve é o que o mod entrega à decisão da T6. Se a ponte renomear um campo (ou o mod ler outro), `podeLimparSemLoop` cai em `campo_ausente` aqui.
+describe('costura da conversa sem loop (T6b)', () => {
+  const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const repo = ({ chave, pausar }) => {
+    const d = novoTmp('gm28-t6b-');
+    const git = (...a) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.local', ...a], { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+    git('init', '-q');
+    git('symbolic-ref', 'HEAD', 'refs/heads/feat/PBI-7-x');
+    writeFileSync(join(d, 'harness.config.json'), JSON.stringify({ contexto: { pouso_sem_entrega: chave } }));
+    git('add', '.'); git('commit', '-qm', 'i');
+    git('update-ref', 'refs/remotes/origin/HEAD', 'HEAD');
+    if (pausar) { mkdirSync(join(d, '.harness'), { recursive: true }); writeFileSync(join(d, '.harness', 'PAUSAR'), ''); }
+    return d;
+  };
+  const ponteReal = (d) => {
+    const url = 'file://' + encodeURI(join(GATES, 'dist', 'diario.js'));
+    const r = spawnSync('node', ['--input-type=module', '-e', codigoPonte(url)], { input: JSON.stringify({ op: 'dir', cwd: d, sessao: 's1', semLoop: true }), encoding: 'utf8', cwd: d, env: { PATH: process.env.PATH ?? '', HOME: d } });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  test('costura-semloop-campos: a resposta real da ponte alimenta a decisão sem campo ausente: a chave e a pausa que ela lê chegam como o mod as passa', async () => {
+    const { estadoSemLoop } = await import('../../mod/gabarito.mjs');
+    const { podeLimparSemLoop } = await import('../dist/pouso.js');
+    for (const [chave, pausar, motivo] of [[true, false, 'campo_ausente'], [true, true, 'pausado'], [false, false, 'chave_desligada']]) {
+      const r = ponteReal(repo({ chave, pausar }));
+      assert.equal(r.ok, true);
+      const estado = estadoSemLoop(r.semLoop, { percent: 60, x: 50, agentesVivos: 0, turnoEncerrado: true });
+      assert.equal(estado.chave, chave, 'a chave lida de origin/HEAD');
+      assert.equal(estado.pausado, pausar, 'o PAUSAR do repositório');
+      assert.equal(estado.recusada, false);
+      assert.equal(estado.loopAtivo, false);
+      for (const campo of ['onboarding', 'chave', 'recusada', 'pausado']) assert.equal(typeof estado[campo], 'boolean', campo);
+      const dec = podeLimparSemLoop(estado);
+      assert.equal(dec.limpa, false);
+      assert.equal(dec.motivo, motivo);
+      // tudo valendo: só faltam os 2 sinais que o mod não lê, e a decisão manda avisar (não é campo da ponte que falta)
+      if (motivo === 'campo_ausente') assert.deepEqual([dec.avisa, dec.ausentes], [true, ['comandoEmSegundoPlano', 'perguntaAberta']]);
+    }
+  });
+});
