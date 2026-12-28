@@ -1,10 +1,11 @@
 // GM-28 T9 (REQ-REG-7, #116): `loop.mjs veredito-entrega APROVADO|REPROVADO --sha --rodada --blocker --major --relatorio` e a leitura que o `entrega.mjs decidir` faz dele.
-// O comando pelo CLI real (`loop.mjs`, processo filho) sobre repositório descartável; a regra de leitura (`revisadoNoHead`) pela função, com eventos em ordem de tempo diferente da lista.
-// O `decidir` (aviso, nunca recusa) é provado pelo CLI real do `entrega.mjs` em `entrega-cli.test.mjs`.
+// Dois níveis, de propósito. O comando pelo CLI real (`loop.mjs`, processo filho) sobre repositório descartável, com poucos disparos por teste; o corpo do módulo EM PROCESSO (git falso que responde com a
+// raiz e o HEAD dados, pasta de verdade para o relatório) onde há muitos casos pequenos, para a mutação morrer em fração grande do tempo do teste. A regra de leitura (`revisadoNoHead`) pela função, com eventos
+// em ordem de tempo diferente da lista. O `decidir` (aviso, nunca recusa) é provado pelo CLI real do `entrega.mjs` em `entrega-cli.test.mjs`.
 // MUTAÇÕES PRESCRITAS: `test/mutacoes/gm28-t9.json` (T9a a T9d do plano, mais uma por cláusula de cada regra nova), rodadas com `--test-name-pattern`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AVISO_SEM_REVIEW, avisoSemReview, revisadoNoHead, vereditoEntrega } from '../scripts/loop-veredito.mjs';
@@ -14,6 +15,10 @@ const UM = planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]);
 const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
 const TEXTO = '# Review da entrega\n\nAPROVADO: nenhum BLOCKER nem MAJOR.\n';
+const MIB = 1024 * 1024;
+const ROOT = process.getuid?.() === 0; // o root lê tudo: o caso de arquivo sem acesso não existe para ele
+
+// ─────────────────────────────────────────────────────────────── pelo CLI real
 
 const gravados = (amb) => amb.eventos().filter((e) => e.tipo === 'veredito.entrega');
 const relatorio = (amb, nome = 'review.md', texto = TEXTO) => {
@@ -59,7 +64,7 @@ test('veredito-entrega-grava: APROVADO do HEAD com relatório ⇒ evento com sha
   assert.deepEqual(gravados(amb).filter((e) => e.dados.rodada === 5).map((e) => e.sessao), ['S2']);
 });
 
-test('veredito-entrega-sha-errado: sha que não é o HEAD recusa, sem gravar (commit antigo, commit de outra branch, sha que não existe, 64 hex)', () => {
+test('veredito-entrega-sha-errado: com git de verdade, o sha de antes do commit novo e o de outra branch recusam, sem gravar; o HEAD de agora grava', () => {
   const amb = ambiente({ plano: UM });
   relatorio(amb);
   const antigo = amb.topo();
@@ -70,10 +75,9 @@ test('veredito-entrega-sha-errado: sha que não é o HEAD recusa, sem gravar (co
   g(amb.dir, 'worktree', 'add', '-q', '-b', 'lateral', lateral);
   g(lateral, 'commit', '-q', '--allow-empty', '-m', 'feat: so na lateral');
   const naLateral = g(lateral, 'rev-parse', 'HEAD').trim();
-  for (const sha of [antigo, naLateral, SHA_A, 'f'.repeat(64)]) {
+  for (const sha of [antigo, naLateral]) {
     const r = recusa(amb, args(amb, 'APROVADO', { sha }), 'sha_nao_e_head');
-    assert.match(r.j.mensagem, new RegExp(head.slice(0, 12)), 'a mensagem mostra o HEAD de verdade');
-    assert.match(r.j.mensagem, /nada foi gravado/);
+    assert.equal(r.j.head, head, 'a saída traz o HEAD de verdade');
   }
   assert.equal(amb.cli(args(amb, 'APROVADO', { sha: head })).rc, 0, 'o HEAD de agora grava');
 });
@@ -91,6 +95,7 @@ test('veredito-entrega-aprovado-com-major: APROVADO com BLOCKER ou MAJOR recusa,
   for (const [blocker, major] of [[1, 0], [0, 1], [2, 3]]) {
     const r = recusa(amb, args(amb, 'APROVADO', { blocker, major }), 'aprovado_com_grave');
     assert.match(r.j.mensagem, /APROVADO/);
+    assert.match(r.j.mensagem, new RegExp(`blocker ${blocker}, major ${major}`), 'a mensagem diz a contagem');
     assert.match(r.j.mensagem, /nada foi gravado/);
   }
 });
@@ -104,51 +109,20 @@ test('veredito-entrega-reprovado-com-grave-grava: o mesmo número que recusa o A
   assert.equal(gravados(amb).length, 4);
 });
 
-test('veredito-entrega-relatorio: ausente, vazio, só branco, pasta, grande, fora do repositório, por link (arquivo, pasta e link para fora) e nome acima de 200 ⇒ recusa; dentro grava o caminho relativo', () => {
+test('veredito-entrega-relatorio-pelo-cli: ausente, por link, fora do repositório e nome acima de 200 recusam pelo CLI real, sem gravar; o caminho absoluto de dentro grava o relativo', () => {
   const amb = ambiente({ plano: UM });
   const fora = mkdtempSync(join(tmpdir(), 'rel-fora-'));
   writeFileSync(join(fora, 'r.md'), TEXTO);
-  relatorio(amb, 'vazio.md', '');
-  relatorio(amb, 'branco.md', ' \n\t\n');
   relatorio(amb, 'real/r.md');
-  relatorio(amb, 'grande.md', 'x'.repeat(1024 * 1024 + 1));
-  mkdirSync(join(amb.dir, 'pasta'));
-  symlinkSync(join(amb.dir, 'real', 'r.md'), join(amb.dir, 'link-dentro.md'));
-  symlinkSync(join(fora, 'r.md'), join(amb.dir, 'link-fora.md'));
-  symlinkSync(join(amb.dir, 'real'), join(amb.dir, 'pasta-link'));
-  symlinkSync(join(amb.dir, 'real', 'r.md'), join(amb.dir, 'real', 'link-no-fim.md')); // link só no último nome, em pasta funda
-  relatorio(amb, 'fundo/a/r.md');
-  symlinkSync(join(amb.dir, 'fundo', 'a'), join(amb.dir, 'fundo', 'ponte')); // link no meio do caminho
-  const casos = [
-    ['nao_existe.md', 'relatorio_ausente'], ['vazio.md', 'relatorio_vazio'], ['branco.md', 'relatorio_vazio'], ['pasta', 'relatorio_nao_e_arquivo'], ['grande.md', 'relatorio_grande'],
-    [join(fora, 'r.md'), 'relatorio_fora_do_repositorio'], ['../fora.md', 'relatorio_fora_do_repositorio'], [fora, 'relatorio_fora_do_repositorio'],
-    ['link-dentro.md', 'relatorio_por_link'], ['link-fora.md', 'relatorio_por_link'], ['pasta-link/r.md', 'relatorio_por_link'], ['real/link-no-fim.md', 'relatorio_por_link'], ['fundo/ponte/r.md', 'relatorio_por_link'],
-    [`${'n'.repeat(201)}.md`, 'forma_invalida'],
-    ['..', 'relatorio_fora_do_repositorio'], ['.', 'relatorio_nao_e_arquivo'], ['vazio.md/dentro', 'relatorio_ausente'],
-  ];
+  symlinkSync(join(amb.dir, 'real', 'r.md'), join(amb.dir, 'link.md'));
   relatorio(amb, `${'n'.repeat(201)}.md`);
-  // sem acesso (só como usuário comum: o root lê tudo): a pasta que não deixa olhar e o arquivo que não deixa ler
-  if (process.getuid?.() !== 0) {
-    relatorio(amb, 'fechada/r.md');
-    relatorio(amb, 'sem-leitura.md');
-    chmodSync(join(amb.dir, 'fechada'), 0o000);
-    chmodSync(join(amb.dir, 'sem-leitura.md'), 0o000);
-    casos.push(['fechada/r.md', 'relatorio_ilegivel'], ['sem-leitura.md', 'relatorio_ilegivel']);
-  }
-  for (const [rel, erro] of casos) {
+  for (const [rel, erro] of [['nao_existe.md', 'relatorio_ausente'], ['link.md', 'relatorio_por_link'], [join(fora, 'r.md'), 'relatorio_fora_do_repositorio'], [`${'n'.repeat(201)}.md`, 'forma_invalida']]) {
     const r = recusa(amb, args(amb, 'APROVADO', { relatorio: rel }), erro);
     assert.match(r.j.mensagem, /nada foi gravado/, `${rel}: ${r.j.mensagem}`);
   }
-  if (process.getuid?.() !== 0) { chmodSync(join(amb.dir, 'fechada'), 0o755); chmodSync(join(amb.dir, 'sem-leitura.md'), 0o644); }
-  // o caminho absoluto de dentro, com `./` e com `a/../b`, grava o relativo normalizado
-  for (const rel of [join(amb.dir, 'real', 'r.md'), './real/r.md', 'real/../real/r.md']) {
-    const r = amb.cli(args(amb, 'APROVADO', { relatorio: rel }));
-    assert.equal(r.rc, 0, `${rel}: ${r.out}${r.err}`);
-    assert.equal(gravados(amb).at(-1).dados.relatorio, 'real/r.md', rel);
-  }
-  // o teto é de 1 MiB inclusive: exatamente 1 MiB passa
-  relatorio(amb, 'exato.md', 'x'.repeat(1024 * 1024));
-  assert.equal(amb.cli(args(amb, 'APROVADO', { relatorio: 'exato.md' })).rc, 0);
+  const ok = amb.cli(args(amb, 'APROVADO', { relatorio: join(amb.dir, 'real', 'r.md') }));
+  assert.equal(ok.rc, 0, ok.out + ok.err);
+  assert.equal(gravados(amb).at(-1).dados.relatorio, 'real/r.md');
 });
 
 test('veredito-entrega-relatorio-de-subpasta-e-de-worktree: o relativo gravado parte da raiz do checkout onde o comando roda; o HEAD é o desse checkout', () => {
@@ -206,10 +180,164 @@ test('veredito-entrega-forma: veredito, flags e números fora da forma recusam a
   assert.equal(gravados(amb).length, 2);
 });
 
+test('veredito-entrega-entrega-e-plano: sem plano a entrega não tem onde gravar; branch que não é de entrega e sem --entrega recusa', () => {
+  const semPlano = ambiente({ plano: null });
+  relatorio(semPlano);
+  recusa(semPlano, args(semPlano, 'APROVADO'), 'plano_ausente');
+  const fora = ambiente({ plano: UM, branch: 'main' });
+  relatorio(fora);
+  recusa(fora, args(fora, 'APROVADO'), 'entrega_nao_inferida');
+  assert.equal(fora.cli([...args(fora, 'APROVADO'), '--entrega', 'GM-10']).rc, 0, '--entrega diz a entrega e o HEAD é o do checkout');
+});
+
+// ─────────────────────────────────────────────────────────────── o corpo do módulo, em processo
+
+class Falha extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } }
+const FLAGS = { sha: SHA_A, rodada: '1', blocker: '0', major: '0', relatorio: 'r.md' };
+/** `deps` sobre uma pasta real: o git falso responde `topo` e `head`; `gravar` guarda o que o módulo gravaria. */
+const emProcesso = (topo, { cwd = topo, head = SHA_A, saida } = {}) => {
+  const gravacoes = [];
+  const chamadas = [];
+  const deps = {
+    Falha, cwd, env: { AMBIENTE: 'injetado' }, contexto: () => ({ entrega: 'GM-10' }), carregarPlano: () => ({}),
+    gravar: (c, plano, tipo, dados) => { gravacoes.push([tipo, dados]); return { tipo, ...dados }; },
+    rodar: async (...a) => { chamadas.push(a); return saida ?? { rc: 0, stdout: `${topo}\n${head}\n`, stderr: '' }; },
+  };
+  return { deps, gravacoes, chamadas };
+};
+const pasta = () => realpathSync(mkdtempSync(join(tmpdir(), 'gm28-t9-')));
+const arquivo = (topo, nome, texto = TEXTO) => { mkdirSync(join(topo, nome, '..'), { recursive: true }); writeFileSync(join(topo, nome), texto); };
+/** O relatório pedido, pelo módulo: o que devolveu ou o código da recusa, e o que gravou. */
+const tentar = async (topo, relatorioFlag, opcoes) => {
+  const { deps, gravacoes } = emProcesso(topo, opcoes);
+  try { return { feito: await vereditoEntrega(deps, ['APROVADO'], { ...FLAGS, relatorio: relatorioFlag }), gravacoes }; } catch (e) { return { erro: e.erro, mensagem: e.message, gravacoes }; }
+};
+const recusado = async (topo, relatorioFlag, erro, opcoes) => {
+  const r = await tentar(topo, relatorioFlag, opcoes);
+  assert.equal(r.erro, erro, `${relatorioFlag}: ${r.erro ?? 'gravou'} ${r.mensagem ?? ''}`);
+  assert.match(r.mensagem, /nada foi gravado/, relatorioFlag);
+  assert.equal(r.gravacoes.length, 0, `${relatorioFlag}: nada gravado`);
+};
+const aceito = async (topo, relatorioFlag, esperado, opcoes) => {
+  const r = await tentar(topo, relatorioFlag, opcoes);
+  assert.equal(r.erro, undefined, `${relatorioFlag}: ${r.erro} ${r.mensagem}`);
+  assert.equal(r.feito.relatorio, esperado, relatorioFlag);
+  assert.deepEqual(r.gravacoes.map(([t, d]) => [t, d.relatorio]), [['veredito.entrega', esperado]], 'grava o relativo');
+};
+
+test('veredito-entrega-sha-diferente-do-head: o sha só vale se for exatamente o HEAD que o git respondeu (40 e 64 hex); o erro diz os dois e traz o HEAD', async () => {
+  const topo = pasta();
+  arquivo(topo, 'r.md');
+  for (const [sha, head] of [[SHA_A, SHA_B], [SHA_B, SHA_A], ['e'.repeat(64), 'f'.repeat(64)], [SHA_A, 'a'.repeat(64)], ['a'.repeat(64), SHA_A]]) {
+    const { deps, gravacoes } = emProcesso(topo, { head });
+    await assert.rejects(() => vereditoEntrega(deps, ['APROVADO'], { ...FLAGS, sha }), (e) => {
+      assert.equal(e.erro, 'sha_nao_e_head');
+      assert.match(e.message, new RegExp(`${sha.slice(0, 12)}.*${head.slice(0, 12)}`));
+      assert.match(e.message, /nada foi gravado/);
+      assert.equal(e.extra.head, head);
+      return true;
+    }, `${sha} contra ${head}`);
+    assert.equal(gravacoes.length, 0);
+  }
+  for (const sha of [SHA_A, 'f'.repeat(64)]) {
+    const { deps, gravacoes } = emProcesso(topo, { head: sha });
+    await vereditoEntrega(deps, ['APROVADO'], { ...FLAGS, sha });
+    assert.deepEqual(gravacoes.map(([t, d]) => [t, d.sha]), [['veredito.entrega', sha]]);
+  }
+});
+
+test('veredito-entrega-relatorio-ausente-e-vazio: arquivo que não existe (no fim, no meio ou sob um arquivo), vazio ou só branco recusa; com texto passa', async () => {
+  const topo = pasta();
+  arquivo(topo, 'vazio.md', '');
+  arquivo(topo, 'branco.md', ' \n\t\r\n ');
+  arquivo(topo, 'ok.md', 'x');
+  for (const [rel, erro] of [['nao_existe.md', 'relatorio_ausente'], ['pasta/nao/existe.md', 'relatorio_ausente'], ['vazio.md/dentro', 'relatorio_ausente'], ['vazio.md', 'relatorio_vazio'], ['branco.md', 'relatorio_vazio']]) await recusado(topo, rel, erro);
+  await aceito(topo, 'ok.md', 'ok.md');
+});
+
+test('veredito-entrega-relatorio-tipo-e-tamanho: pasta e a raiz do checkout não são arquivo; o teto é 1 MiB inclusive', async () => {
+  const topo = pasta();
+  mkdirSync(join(topo, 'pasta'));
+  arquivo(topo, 'grande.md', 'x'.repeat(MIB + 1));
+  arquivo(topo, 'exato.md', 'x'.repeat(MIB));
+  for (const [rel, erro] of [['pasta', 'relatorio_nao_e_arquivo'], ['.', 'relatorio_nao_e_arquivo'], ['grande.md', 'relatorio_grande']]) await recusado(topo, rel, erro);
+  await aceito(topo, 'exato.md', 'exato.md');
+});
+
+test('veredito-entrega-relatorio-fora-e-link: fora da raiz do checkout (absoluto, ../, a própria pasta de cima) e qualquer link no caminho (último nome, meio, primeiro, para dentro ou para fora) recusam; `..nome` dentro passa', async () => {
+  const topo = pasta();
+  const fora = pasta();
+  arquivo(fora, 'r.md');
+  arquivo(topo, 'real/r.md');
+  arquivo(topo, 'fundo/a/r.md');
+  arquivo(topo, '..oculto/r.md');
+  symlinkSync(join(topo, 'real', 'r.md'), join(topo, 'link-dentro.md'));
+  symlinkSync(join(fora, 'r.md'), join(topo, 'link-fora.md'));
+  symlinkSync(join(topo, 'real'), join(topo, 'pasta-link'));
+  symlinkSync(join(topo, 'real', 'r.md'), join(topo, 'real', 'link-no-fim.md'));
+  symlinkSync(join(topo, 'fundo', 'a'), join(topo, 'fundo', 'ponte'));
+  for (const rel of [join(fora, 'r.md'), '../fora.md', fora, '..', '../..']) await recusado(topo, rel, 'relatorio_fora_do_repositorio');
+  for (const rel of ['link-dentro.md', 'link-fora.md', 'pasta-link/r.md', 'real/link-no-fim.md', 'fundo/ponte/r.md']) await recusado(topo, rel, 'relatorio_por_link');
+  await aceito(topo, '..oculto/r.md', '..oculto/r.md');
+});
+
+test('veredito-entrega-relatorio-sem-acesso: pasta que não deixa olhar e arquivo que não deixa ler recusam com o código próprio', { skip: ROOT }, async () => {
+  const topo = pasta();
+  arquivo(topo, 'fechada/r.md');
+  arquivo(topo, 'sem-leitura.md');
+  chmodSync(join(topo, 'fechada'), 0o000);
+  chmodSync(join(topo, 'sem-leitura.md'), 0o000);
+  try {
+    await recusado(topo, 'fechada/r.md', 'relatorio_ilegivel');
+    await recusado(topo, 'sem-leitura.md', 'relatorio_ilegivel');
+  } finally {
+    chmodSync(join(topo, 'fechada'), 0o755);
+    chmodSync(join(topo, 'sem-leitura.md'), 0o644);
+  }
+});
+
+test('veredito-entrega-relatorio-caminho-gravado: o relativo gravado parte da raiz do checkout, com `/`, venha o caminho absoluto, com `./`, com `a/../b` ou de uma subpasta', async () => {
+  const topo = pasta();
+  arquivo(topo, 'real/r.md');
+  arquivo(topo, 'src/r.md');
+  arquivo(topo, 'review.md');
+  for (const rel of [join(topo, 'real', 'r.md'), './real/r.md', 'real/../real/r.md', 'real//r.md']) await aceito(topo, rel, 'real/r.md');
+  // de uma subpasta: o relatório é buscado a partir do cwd e o caminho gravado parte do topo
+  const sub = join(topo, 'src');
+  await aceito(topo, 'r.md', 'src/r.md', { cwd: sub });
+  await aceito(topo, '../review.md', 'review.md', { cwd: sub });
+  await aceito(topo, '../real/r.md', 'real/r.md', { cwd: sub });
+  await recusado(topo, '../../fora.md', 'relatorio_fora_do_repositorio', { cwd: sub });
+  await recusado(topo, 'real/r.md', 'relatorio_ausente', { cwd: sub }); // o relativo é do cwd, não do topo
+});
+
+test('veredito-entrega-head-ilegivel-do-git: git que sai com erro, sem as 2 linhas ou com o HEAD fora da forma ⇒ head_ilegivel, sem gravar; o git roda no cwd, com o ambiente injetado', async () => {
+  const topo = pasta();
+  arquivo(topo, 'r.md');
+  let ultimo;
+  for (const saida of [
+    { rc: 128, stdout: `${topo}\n${SHA_A}\n`, stderr: 'fatal' }, // o git falhou, mesmo com texto na saída
+    { rc: -1, stdout: '', stderr: '' }, // estourou o prazo
+    { rc: 0, stdout: `${SHA_A}\n`, stderr: '' }, // só 1 linha
+    { rc: 0, stdout: '', stderr: '' },
+    { rc: 0, stdout: `${topo}\nnao-e-um-sha\n`, stderr: '' },
+    { rc: 0, stdout: `${topo}\n${SHA_A.toUpperCase()}\n`, stderr: '' },
+  ]) {
+    const { deps, gravacoes, chamadas } = emProcesso(topo, { saida });
+    await assert.rejects(() => vereditoEntrega(deps, ['APROVADO'], FLAGS), (e) => e instanceof Falha && e.erro === 'head_ilegivel' && /nada foi gravado/.test(e.message), JSON.stringify(saida));
+    assert.equal(gravacoes.length, 0);
+    ultimo = chamadas.at(-1);
+  }
+  // o git roda com o argv de leitura, no cwd, com o ambiente injetado e prazo
+  const [cmd, argv, opcoes] = ultimo;
+  assert.deepEqual([cmd, argv, opcoes.env, typeof opcoes.timeoutMs], ['git', ['-C', topo, 'rev-parse', '--show-toplevel', 'HEAD'], { AMBIENTE: 'injetado' }, 'number']);
+  // com a resposta boa, a raiz é a linha anterior ao HEAD
+  await aceito(topo, 'r.md', 'r.md');
+});
+
 test('veredito-entrega-modulo-confere-a-forma-antes-de-tocar-em-deps: sem o despacho, posicional, flag, veredito, número e APROVADO com achado grave recusam sem ler a entrega nem o git', async () => {
-  class Falha extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } }
   const deps = new Proxy({ Falha }, { get(alvo, k) { if (k === 'Falha') return alvo.Falha; throw new Error(`o módulo leu deps.${String(k)} antes de conferir a forma`); } });
-  const ok = { sha: SHA_A, rodada: '1', blocker: '0', major: '0', relatorio: 'r.md' };
+  const ok = FLAGS;
   const casos = [
     [[], ok, 'uso', 2], [['APROVADO', 'REPROVADO'], ok, 'uso', 2],
     ...['sha', 'rodada', 'blocker', 'major', 'relatorio'].map((k) => [['APROVADO'], { ...ok, [k]: undefined }, 'uso', 2]),
@@ -223,46 +351,6 @@ test('veredito-entrega-modulo-confere-a-forma-antes-de-tocar-em-deps: sem o desp
   for (const [pos, flags, erro, rc] of casos) {
     await assert.rejects(() => vereditoEntrega(deps, pos, flags), (e) => e instanceof Falha && e.erro === erro && e.rc === (rc === 1 ? undefined : rc), `${JSON.stringify([pos, flags])}`);
   }
-});
-
-test('veredito-entrega-head-ilegivel-do-git: git que sai com erro, sem as 2 linhas ou com o HEAD fora da forma ⇒ head_ilegivel, sem gravar; o git roda no cwd, com o ambiente injetado', async () => {
-  class Falha extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } }
-  const dir = mkdtempSync(join(tmpdir(), 'gm28-t9-'));
-  writeFileSync(join(dir, 'r.md'), TEXTO);
-  const chamadas = [];
-  const gravacoes = [];
-  const com = (saida) => ({
-    Falha, cwd: dir, env: { AMBIENTE: 'injetado' }, contexto: () => ({ entrega: 'GM-10' }), carregarPlano: () => ({}), gravar: (...a) => { gravacoes.push(a); return {}; },
-    rodar: async (...a) => { chamadas.push(a); return saida; },
-  });
-  const flags = { sha: SHA_A, rodada: '1', blocker: '0', major: '0', relatorio: 'r.md' };
-  for (const saida of [
-    { rc: 128, stdout: `${dir}\n${SHA_A}\n`, stderr: 'fatal' }, // o git falhou, mesmo com texto na saída
-    { rc: -1, stdout: '', stderr: '' }, // estourou o prazo
-    { rc: 0, stdout: `${SHA_A}\n`, stderr: '' }, // só 1 linha
-    { rc: 0, stdout: '', stderr: '' },
-    { rc: 0, stdout: `${dir}\nnao-e-um-sha\n`, stderr: '' },
-    { rc: 0, stdout: `${dir}\n${SHA_A.toUpperCase()}\n`, stderr: '' },
-  ]) {
-    await assert.rejects(() => vereditoEntrega(com(saida), ['APROVADO'], flags), (e) => e instanceof Falha && e.erro === 'head_ilegivel' && /nada foi gravado/.test(e.message), JSON.stringify(saida));
-  }
-  assert.equal(gravacoes.length, 0);
-  // o git roda com o argv de leitura, no cwd, com o ambiente injetado e prazo
-  const [cmd, argv, opcoes] = chamadas.at(-1);
-  assert.deepEqual([cmd, argv, opcoes.env, typeof opcoes.timeoutMs], ['git', ['-C', dir, 'rev-parse', '--show-toplevel', 'HEAD'], { AMBIENTE: 'injetado' }, 'number']);
-  // com a resposta boa, o relatório parte do `cwd` e a raiz é a linha anterior ao HEAD
-  const boa = await vereditoEntrega(com({ rc: 0, stdout: `${dir}\n${SHA_A}\n`, stderr: '' }), ['APROVADO'], flags).catch((e) => ({ erro: e.erro }));
-  assert.deepEqual([boa.erro, boa.relatorio, boa.sha, gravacoes.length], [undefined, 'r.md', SHA_A, 1]);
-});
-
-test('veredito-entrega-entrega-e-plano: sem plano a entrega não tem onde gravar; branch que não é de entrega e sem --entrega recusa', () => {
-  const semPlano = ambiente({ plano: null });
-  relatorio(semPlano);
-  recusa(semPlano, args(semPlano, 'APROVADO'), 'plano_ausente');
-  const fora = ambiente({ plano: UM, branch: 'main' });
-  relatorio(fora);
-  recusa(fora, args(fora, 'APROVADO'), 'entrega_nao_inferida');
-  assert.equal(fora.cli([...args(fora, 'APROVADO'), '--entrega', 'GM-10']).rc, 0, '--entrega diz a entrega e o HEAD é o do checkout');
 });
 
 // ─────────────────────────────────────────────────────────────── a leitura: `revisadoNoHead` e o texto do aviso
