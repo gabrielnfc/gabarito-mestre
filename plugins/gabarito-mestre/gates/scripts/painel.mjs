@@ -1140,7 +1140,15 @@ export function estadoDoPainel(cwd, opts = {}) {
     const eventos = lido.eventos;
 
     // DP-3 aj. 4: specs (com e sem plano) do checkout da sessão, o mesmo de `aprovarSpec`/`lerSpecs` do loop; diário na raiz principal
-    const sessaoRaiz = raiz === null ? null : checkoutDaSessao(cwd);
+    let sessaoRaiz = null;
+    if (raiz !== null) {
+      try { sessaoRaiz = checkoutDaSessao(cwd); } catch (e) {
+        // GM-28 T4 r2: o git disse uma pasta de checkout que não abre (erro do fs, não do git): o painel não cai; lê da raiz principal e diz a causa.
+        if (typeof e?.erro === 'string') throw e;
+        avisos.push(`não consegui resolver o checkout da sessão (${String(e?.message ?? e).slice(0, 300)})`);
+        sessaoRaiz = raiz;
+      }
+    }
     let specs = [];
     if (raiz !== null) {
       try { specs = lerSpecs(sessaoRaiz, idPadrao); } catch (e) { if (typeof e?.erro !== 'string') throw e; fontes.push(FONTE.specs); }

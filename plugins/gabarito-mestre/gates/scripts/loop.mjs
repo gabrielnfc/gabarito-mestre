@@ -249,11 +249,13 @@ export function raizPrincipal(cwd) {
  * Um leitor numa raiz e outro noutra daria "mudou depois" falso. Fora de repositório ⇒ `Falha('fora_de_repo')`.
  */
 export function checkoutDaSessao(cwd) {
+  let topo;
   try {
-    return realpathSync(git(cwd, 'rev-parse', '--show-toplevel'));
+    topo = git(cwd, 'rev-parse', '--show-toplevel');
   } catch (e) {
     throw falhaDeRepositorio(cwd, e, 'não é um checkout git');
   }
+  return realpathSync(topo);
 }
 
 // ─────────────────────────────────────────────────────────────── entrada
