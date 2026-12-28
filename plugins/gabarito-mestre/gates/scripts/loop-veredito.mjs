@@ -70,8 +70,9 @@ function relatorioConferido(Falha, { topo, cwd }, bruto) {
   if (rel === '..' || rel.startsWith(`..${sep}`)) {
     throw recusa(Falha, 'relatorio_fora_do_repositorio', `o relatório ${JSON.stringify(bruto)} resolve para fora da raiz do checkout (${topo}): grave-o dentro do repositório`);
   }
-  const partes = rel === '' ? [] : rel.split(sep);
-  let st = null;
+  // `rel` vazio (a própria raiz do checkout) dá 1 parte vazia: `join` a ignora, o `lstat` vê a pasta e a recusa abaixo
+  const partes = rel.split(sep);
+  let st;
   let atual = topo;
   for (const parte of partes) {
     atual = join(atual, parte);
@@ -83,7 +84,7 @@ function relatorioConferido(Falha, { topo, cwd }, bruto) {
     }
     if (st.isSymbolicLink()) throw recusa(Falha, 'relatorio_por_link', `o relatório ${JSON.stringify(rel)} passa por link (${JSON.stringify(parte)}): passe o arquivo de verdade, sem link no caminho`);
   }
-  if (st === null || !st.isFile()) throw recusa(Falha, 'relatorio_nao_e_arquivo', `o relatório ${JSON.stringify(rel)} não é arquivo comum`);
+  if (!st.isFile()) throw recusa(Falha, 'relatorio_nao_e_arquivo', `o relatório ${JSON.stringify(rel)} não é arquivo comum`);
   if (st.size > RELATORIO_TETO) throw recusa(Falha, 'relatorio_grande', `o relatório ${JSON.stringify(rel)} passa de ${RELATORIO_TETO} bytes`);
   let texto;
   try {
@@ -111,7 +112,7 @@ export async function vereditoEntrega(deps, pos, flags) {
   }
   const [rodada, blocker, major] = [flags.rodada, flags.blocker, flags.major].map(Number);
   if (veredito === 'APROVADO' && (blocker > 0 || major > 0)) {
-    throw recusa(Falha, 'aprovado_com_grave', `APROVADO não convive com BLOCKER nem MAJOR (blocker ${blocker}, major ${major}): o review com achado grave é REPROVADO`, { blocker, major });
+    throw recusa(Falha, 'aprovado_com_grave', `APROVADO não convive com BLOCKER nem MAJOR (blocker ${blocker}, major ${major}): o review com achado grave é REPROVADO`);
   }
   const c = deps.contexto();
   const plano = deps.carregarPlano(c);
