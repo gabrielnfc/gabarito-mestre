@@ -58,8 +58,10 @@
     "esqueleto-nao-implementado: pelo CLI real, veredito-entrega e metricas respondem nao_implementado, sem gravar e sem pedir entrega nem plano.",
     "encerrar-segue-fora-do-cli: comando-dono.test.mjs passa sem mudar; formas.test.ts:955-958 (as vias) também.",
     "voltas-antigas-nomeiam-os-2-tipos: em fumaca-gm31, gm34, gm35 e gm36 a única mudança é tirar da conta da tag anterior, pelo nome, os 2 tipos da 2.9.0 (review.categorias e veredito.entrega); um 3º tipo novo sem nome segue derrubando cada uma.",
-    "esqueleto-se-ajusta: os testes que fixam nao_implementado (costura-camadas, contratos-gm28 e a isenção de saida-cli) valem para o comando cujo módulo ainda responde nao_implementado; quando a T9 ou a T10 o preenche, passam sem mudar de arquivo e exigem que ele não responda mais nao_implementado. Provado preenchendo cada módulo por troca temporária.",
-    "uso-sem-caso em saida-cli passa: a leitura do uso aceita comando com hífen, e veredito-entrega e metricas já ganham caso de sucesso e de recusa, com os argumentos do contrato da spec; enquanto o módulo está vazio o caso espera nao_implementado, e depois os 5 campos, sem a T9 nem a T10 tocarem o arquivo.",
+    "esqueleto-se-ajusta: os testes que fixam nao_implementado (costura-camadas, contratos-gm28 e a isenção de saida-cli) valem para o comando cujo módulo ainda responde nao_implementado;",
+    "(esqueleto-se-ajusta, continua) quando a T9 ou a T10 o preenche, passam sem mudar de arquivo e exigem que ele não responda mais nao_implementado. Provado preenchendo cada módulo por troca temporária.",
+    "uso-sem-caso em saida-cli passa: a leitura do uso aceita comando com hífen, e veredito-entrega e metricas já ganham caso de sucesso e de recusa, com os argumentos do contrato da spec;",
+    "(uso-sem-caso em saida-cli passa, continua) enquanto o módulo está vazio o caso espera nao_implementado, e depois os 5 campos, sem a T9 nem a T10 tocarem o arquivo.",
     "Mutações, em contratos-gm28.test.mjs com --test-name-pattern: T1a review.categorias aceita categoria livre; T1b aceita lista vazia; T1c veredito.entrega aceita APROVADO com MAJOR; T1d a origem de veredito.entrega sai (você)."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/contratos-gm28.test.mjs test/formas.test.ts test/origem.test.ts test/comando-dono.test.mjs test/costura-camadas.test.mjs && node scripts/build.mjs --check",
