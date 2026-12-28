@@ -208,6 +208,54 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T4zc_sonda_roda_na_pasta_do_processo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "execFileSync('git', ['-C', cwd, 'rev-parse', '--git-dir'],",
+  "para": "execFileSync('git', ['rev-parse', '--git-dir'],",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-fora-de-repositorio-traduzido test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zd_sonda_herda_o_redirecionamento_do_ambiente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "env: { ...ambienteGit(), LC_ALL: 'C', LANGUAGE: 'C' } });",
+  "para": "env: { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' } });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-fora-de-repositorio-traduzido test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4ze_fora_de_repo_perde_o_que_o_git_disse",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return new Falha('fora_de_repo', `${texto} (${e.message})`);",
+  "para": "return new Falha('fora_de_repo', texto);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-fora-de-repositorio test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zf_sonda_em_idioma_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "LC_ALL: 'C', LANGUAGE: 'C' } });",
+  "para": "LANGUAGE: 'C' } });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-fora-de-repositorio-traduzido test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zg_teto_da_causa_241",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const CAUSA_DO_GIT_MAX = 240;",
+  "para": "const CAUSA_DO_GIT_MAX = 241;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-causa-no-limite-do-teto test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zh_teto_da_causa_239",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const CAUSA_DO_GIT_MAX = 240;",
+  "para": "const CAUSA_DO_GIT_MAX = 239;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-causa-no-limite-do-teto test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T4zb_checkoutDaSessao_volta_a_dizer_fora_de_repo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "throw falhaDeRepositorio(cwd, e, 'não é um checkout git');",
