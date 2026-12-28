@@ -274,8 +274,8 @@
  {
   "nome": "T4zk_painel_corta_a_causa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "avisos.push(String(e.message).slice(0, 500));",
-  "para": "avisos.push(String(e.message).slice(0, 200));",
+  "de": "git_indisponivel') avisos.push(String(e.message).slice(0, 500));",
+  "para": "git_indisponivel') avisos.push(String(e.message).slice(0, 200));",
   "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-no-painel test/painel-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -424,27 +424,83 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T4zzd_painel_cai_com_checkout_inexistente",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "        if (typeof e?.erro === 'string') throw e;\n        avisos.push(`não consegui resolver",
-  "para": "        throw e;\n        avisos.push(`não consegui resolver",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=checkout-inexistente test/painel-cli.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
-  "nome": "T4zze_painel_checkout_inexistente_sem_aviso",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
-  "de": "        sessaoRaiz = raiz;\n      }",
-  "para": "        sessaoRaiz = raiz; avisos.pop();\n      }",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=checkout-inexistente test/painel-cli.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
   "nome": "T4zzb_responder_modulo_ausente_repete_nada_foi_gravado",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
   "de": "throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);\n  }\n  return loop.raizPrincipal(cwd);",
   "para": "throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado; nada foi gravado`);\n  }\n  return loop.raizPrincipal(cwd);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=modulo-do-dist-ausente test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzd_painel_checkout_engole_qualquer_erro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (e?.erro !== 'git_indisponivel') throw e;",
+  "para": "if (false) throw e;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zze_painel_checkout_recusa_ate_git_parado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (e?.erro !== 'git_indisponivel') throw e;\n        avisos.push",
+  "para": "throw e;\n        avisos.push",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzf_painel_checkout_sem_a_causa_no_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "        avisos.push(String(e.message).slice(0, 500));\n        fontes.push(FONTE.specs);\n      }",
+  "para": "        fontes.push(FONTE.specs);\n      }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzg_painel_checkout_corta_a_causa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "avisos.push(String(e.message).slice(0, 500));\n        fontes.push",
+  "para": "avisos.push(String(e.message).slice(0, 200));\n        fontes.push",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzh_painel_checkout_sem_a_fonte_das_specs",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "        avisos.push(String(e.message).slice(0, 500));\n        fontes.push(FONTE.specs);\n      }",
+  "para": "        avisos.push(String(e.message).slice(0, 500));\n      }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzi_painel_checkout_le_as_specs_da_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "        avisos.push(String(e.message).slice(0, 500));\n        fontes.push(FONTE.specs);\n      }",
+  "para": "        avisos.push(String(e.message).slice(0, 500));\n        fontes.push(FONTE.specs);\n        sessaoRaiz = raiz;\n      }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzj_painel_checkout_le_as_specs_sem_checkout",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "      if (sessaoRaiz !== null) {\n        try { specs",
+  "para": "      if (true) {\n        try { specs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzk_painel_checkout_le_a_spec_do_plano_sem_checkout",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "const s = sessaoRaiz === null ? null : lerSpec(sessaoRaiz, plano);",
+  "para": "const s = lerSpec(sessaoRaiz, plano);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzl_painel_checkout_spec_nao_lida_cai",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (s === null) { /* não lida */ } else if (s.ok)",
+  "para": "if (false) { /* não lida */ } else if (s.ok)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-so-no-checkout test/painel-cli.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
