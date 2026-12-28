@@ -17,6 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { lerConta } from '../lib/agentes.mjs';
+import { dirDoPlano, worktreesDe } from '../lib/base-entrega.mjs';
 import { dirConfigClaude, ehConfigPadrao } from '../lib/config-claude.mjs';
 import { comandoAttach, mostrarSessao } from '../lib/terminal.mjs';
 import { dirEntrega, recusaCanario } from '../dist/diario.js';
@@ -632,11 +633,19 @@ async function recuperar(deps, apelido) {
 
 /** Tasks em voo no diário da entrega da vaga (no clone dela). Plano ou diário ilegível recusa: nunca vira lista vazia. */
 function tasksDaVaga(deps, reg, entrega) {
-  const dirE = dirEntrega(reg.raiz, entrega);
+  // GM-37 T9 (REQ-PAR-1): o diário é o da raiz PRINCIPAL do clone da vaga (se `reg.raiz` for um checkout secundário, o diário de lá está vazio e a vaga fecharia com task em voo);
+  // o plano é o do checkout da entrega (`dirDoPlano`). Sem saber qual é a raiz principal, ou com um dos dois planos ilegível, recusa: nunca vira lista vazia.
+  const recusa = () => new deps.Falha('diario_ilegivel', 'o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo');
+  const wt = worktreesDe(reg.raiz);
+  if (!wt.ok) throw recusa();
+  const principal = wt.principal.caminho;
+  const onde = dirDoPlano(principal, entrega);
+  if (onde.motivo === 'plano_ilegivel') throw recusa();
+  const dirE = dirEntrega(principal, entrega);
   const eventos = deps.lerDiarioEstrito(dirE);
   let plano;
   try {
-    plano = JSON.parse(readFileSync(`${dirE}/plano.json`, 'utf8'));
+    plano = JSON.parse(readFileSync(`${onde.dir}/plano.json`, 'utf8'));
   } catch (e) {
     if (e.code === 'ENOENT' && eventos.length === 0) return [];
     throw new deps.Falha('diario_ilegivel', 'o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo');
