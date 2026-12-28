@@ -963,8 +963,8 @@ async function conferirRapidos(c, wt, task) {
   const r = await rodarRapidos({ rapidos, cwd: wt, env: { ...ambienteGit(), TMPDIR: tmp }, tetos });
   if (r.ok) return;
   if (r.motivo === 'lento') {
-    const quanto = r.limite === 'total' ? `o total de ${tetos.total / 1000} s` : `${tetos.cmd / 1000} s`;
-    throw new Falha('rapido_lento', `gates.rapidos "${r.nome}" passou de ${quanto} e foi encerrado com os filhos dele; o commit não foi checado: deixe o comando mais curto e repita; nada foi gravado${r.saida === '' ? '' : `\n${r.saida}`}`, { nome: r.nome, limite: r.limite, saida: r.saida });
+    const quanto = r.limite === 'total' ? `do total de ${tetos.total / 1000} s` : `de ${tetos.cmd / 1000} s`;
+    throw new Falha('rapido_lento', `gates.rapidos "${r.nome}" passou ${quanto} e foi encerrado com os filhos dele; o commit não foi checado: deixe o comando mais curto e repita; nada foi gravado${r.saida === '' ? '' : `\n${r.saida}`}`, { nome: r.nome, limite: r.limite, saida: r.saida });
   }
   throw new Falha('rapido_vermelho', `gates.rapidos "${r.nome}" ${r.rc !== undefined ? `saiu ${r.rc}` : `terminou por sinal (${r.sinal})`}; conserte, faça o commit e repita o concluir; nada foi gravado\n${r.saida}`, { nome: r.nome, saida: r.saida, ...(r.rc !== undefined ? { rc: r.rc } : { sinal: r.sinal }) });
 }
