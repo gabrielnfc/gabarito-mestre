@@ -703,15 +703,20 @@ function registroDaConversa(eventos          , sessao               )          {
                                                                                                
                                                                                                                                      
   
-                                                                                             
+/**
+ * `avisa`: só os sinais que o mod preenche (`comandoEmSegundoPlano`, `perguntaAberta`) faltam e as outras 8 condições valem; `ausentes` os nomes deles. É o que quem só AVISA (a T6b reduzida, que não lê esses sinais) pode dizer ao dono
+ * ("confira se há comando em segundo plano ou pergunta em texto"). Não afrouxa `limpa`: campo ausente nunca limpa. Sinal que vale `true` é recusa de verdade e `avisa` fica false.
+ */
+                                                                                                                                 
 
-const recusa = (motivo        , diz        )                 => ({ limpa: false, motivo, diz: `Não limpa: ${diz}` });
+const recusa = (motivo        , diz        )                 => ({ limpa: false, motivo, diz: `Não limpa: ${diz}`, avisa: false, ausentes: [] });
 const pct = (n        )         => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} %`;
 
 /**
  * GM-28 T6 (REQ-POU-4, #189): a conversa SEM loop pode ser limpa? Pura, nunca lança, nunca decide por suposição: só `{limpa: true}` com as 10 condições valendo, e qualquer campo que falte ou venha fora da forma
  * (booleano que não é `true`/`false`, número que não é número) é `campo_ausente`, que não limpa. A 1ª que falha fala, nesta ordem: vaga sem posse (a ponte devolve só `recusada` para a cópia, então ela vem antes de
- * qualquer campo ausente), onboarding, chave, PAUSAR, loop ativo, contexto, agentes vivos, turno, comando em segundo plano, pergunta aberta ao dono. O contexto limpa quando `percent >= x`, como o pouso de hoje.
+ * qualquer campo ausente), loop ativo (a ponte não traz `semLoop` com plano.json, então `recusada` falta e ele vem antes da falta dela: diz "loop ativo", não "sem o sinal recusada"), onboarding, chave, contexto (antes da pausa: conversa curta não fala em pausa),
+ * PAUSAR, agentes vivos, turno, comando em segundo plano, pergunta aberta ao dono. O contexto limpa quando `percent >= x`, como o pouso de hoje. `avisa` e `ausentes`: ver `DecisaoSemLoop`.
  * O "agora não" do dono (`clearAdiado`, mod) só existe com diário: vale na entrega identificada sem plano.json; sem entrega não há onde ele fique gravado, e a pausa é o freio. Não é condição desta função.
  */
 export function podeLimparSemLoop(estado         )                 {
@@ -734,21 +739,28 @@ export function podeLimparSemLoop(estado         )                 {
     return n > 0 ? recusa('agente_vivo', `espera ${n} ${n === 1 ? 'agente vivo' : 'agentes vivos'} terminar`) : null;
   };
   const passos                                  = [
-    () => flag('recusada', true, 'vaga_sem_posse', 'vaga sem posse (cópia da vaga: não trabalha nem limpa)'),
-    () => flag('onboarding', false, 'sem_onboarding', 'o repositório não tem onboarding'),
-    () => flag('chave', false, 'chave_desligada', 'contexto.pouso_sem_entrega está desligada em origin/HEAD'),
-    () => flag('pausado', true, 'pausado', 'o loop está pausado (.harness/PAUSAR)'),
+    () => (e.recusada === true ? recusa('vaga_sem_posse', 'vaga sem posse (cópia da vaga: não trabalha nem limpa)') : null),
     () => flag('loopAtivo', true, 'loop_ativo', 'loop ativo'),
+    () => (typeof e.recusada === 'boolean' ? null : ausente('recusada')),
+    () => flag('onboarding', false, 'sem_onboarding', 'o repositório não tem onboarding'),
+    () => flag('chave', false, 'chave_desligada', 'contexto.pouso_sem_entrega não está ligada em origin/HEAD (sem a ref origin/HEAD, rode git remote set-head origin -a)'),
     contexto,
+    () => flag('pausado', true, 'pausado', 'o loop está pausado (.harness/PAUSAR)'),
     agentes,
     () => flag('turnoEncerrado', false, 'turno_aberto', 'espera o turno encerrar'),
-    () => flag('comandoEmSegundoPlano', true, 'comando_em_segundo_plano', 'há comando em segundo plano'),
-    () => flag('perguntaAberta', true, 'pergunta_aberta', 'há pergunta aberta ao dono'),
   ];
   for (const passo of passos) {
     const r = passo();
     if (r !== null) return r;
   }
+  // os 2 sinais do mod: `true` recusa; fora da forma é ausente (não limpa), mas deixa `avisa` quando é só isso que falta
+  const ausentes           = [];
+  for (const [campo, motivo, diz] of [['comandoEmSegundoPlano', 'comando_em_segundo_plano', 'há comando em segundo plano'], ['perguntaAberta', 'pergunta_aberta', 'há pergunta aberta ao dono']]) {
+    const v = e[campo];
+    if (v === true) return recusa(motivo, diz);
+    if (typeof v !== 'boolean') ausentes.push(campo);
+  }
+  if (ausentes.length > 0) return { ...recusa('campo_ausente', `${ausentes.length === 1 ? 'sem o sinal' : 'sem os sinais'} ${ausentes.join(' e ')}`), avisa: true, ausentes };
   return { limpa: true };
 }
 
@@ -768,6 +780,7 @@ const TITULO = /^\s{0,3}#{1,6}\s*(.*?)\s*:?\s*$/;
 const semAcento = (s        )         => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /**
+ * Na 2.9.0 nada chama esta função (a T6b sai reduzida: o mod só avisa e nunca limpa); fica para a versão que limpar.
  * GM-28 T6 (REQ-POU-4): o arquivo de retomada serve para limpar a conversa? Pura, nunca lança. Todas valem, e a 1ª que falha fala: (1) o arquivo existe e traz nome e texto (`ausente`); (2) é DESTA sessão: o id inteiro
  * aparece no NOME do arquivo (não na pasta), entre começo/fim ou `-`, `_`, `.`, e o id tem a forma de um id de sessão (`outra_sessao`); (3) é mais NOVO que o pedido: `mtimeMs > pedidoMs`, o mesmo instante não conta
  * (`sem_hora` se algum dos dois não é um número; `anterior_ao_pedido`); (4) traz as 3 seções, cada uma como título de markdown (`#` a `######`, com ou sem `:`) e com corpo não vazio (`sem_secao`, citando as que faltam).
