@@ -442,9 +442,9 @@
  {
   "nome": "T1zo_worktree_com_prefixo_igual",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "if (!c.startsWith(`${wts}/`)) return null;",
-  "para": "if (!c.startsWith(wts)) return null;",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=pasta-de-prefixo-igual test/guarda-worktree-entrega.test.mjs",
+  "de": "l.tarefa !== tarefa) return false;",
+  "para": "!l.tarefa.startsWith(tarefa)) return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-so-na-propria-worktree test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
