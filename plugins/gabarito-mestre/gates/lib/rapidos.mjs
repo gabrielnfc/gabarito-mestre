@@ -21,7 +21,7 @@ const BYTES_MAX = 256 * 1024;
 export function tetosDoAmbiente(env = process.env) {
   const baixa = (nome, teto) => {
     const v = env[nome];
-    if (typeof v !== 'string' || !/^[1-9][0-9]{0,9}$/.test(v)) return teto;
+    if (!/^[1-9][0-9]{0,9}$/.test(v)) return teto;
     return Math.min(Number(v), teto);
   };
   return { cmd: baixa('GABARITO_RAPIDOS_TETO_MS', TETO_CMD_MS), total: baixa('GABARITO_RAPIDOS_TETO_TOTAL_MS', TETO_TOTAL_MS) };
@@ -62,7 +62,7 @@ function rodarUm({ nome, cmd }, { cwd, env, limiteMs }) {
       return;
     }
     const pid = filho.pid;
-    const junta = (b) => { saida += b.toString('utf8'); if (saida.length > BYTES_MAX) saida = saida.slice(-BYTES_MAX); };
+    const junta = (b) => { saida = (saida + b.toString('utf8')).slice(-BYTES_MAX); };
     filho.stdout.on('data', junta);
     filho.stderr.on('data', junta);
     const relogio = setTimeout(() => { estourou = true; matarGrupo(pid); }, limiteMs);
@@ -84,7 +84,7 @@ function rodarUm({ nome, cmd }, { cwd, env, limiteMs }) {
  * Roda os comandos em série na ordem da lista; o 1º que não passa encerra. Cada comando tem `min(teto por comando, o que resta do total)`; sem o que restar, o próximo nem começa (`lento`).
  * @returns {Promise<{ok: true, rodados: string[]} | {ok: false, motivo: 'vermelho'|'lento', nome: string, saida: string, rc?: number, sinal?: string, limite?: 'comando'|'total'}>}
  */
-export async function rodarRapidos({ rapidos, cwd, env, tetos = tetosDoAmbiente(env), agora = () => Date.now() }) {
+export async function rodarRapidos({ rapidos, cwd, env, tetos, agora = () => Date.now() }) {
   const inicio = agora();
   const rodados = [];
   for (const r of rapidos) {
