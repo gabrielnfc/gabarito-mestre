@@ -10,7 +10,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, cpSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +74,25 @@ describe('build de dist', () => {
     const raiz = projetoTemporario();
     const r = rodar(['--raiz', raiz, '--check']);
     assert.equal(r.status, 1);
+  });
+
+  test('build-cobre-metricas (GM-28 T10): `metricas` está no MODULOS e `--check` cai quando dist/metricas.js difere da fonte ou falta', () => {
+    assert.ok(MODULOS.includes('metricas'), 'metricas está no MODULOS');
+    const raiz = mkdtempSync(join(tmpdir(), 'gm28-t10-build-'));
+    try {
+      cpSync(join(GATES, 'src'), join(raiz, 'src'), { recursive: true });
+      cpSync(join(GATES, 'dist'), join(raiz, 'dist'), { recursive: true });
+      assert.equal(rodar(['--raiz', raiz, '--check']).status, 0, 'dist igual à fonte');
+      const dist = join(raiz, 'dist', 'metricas.js');
+      const original = readFileSync(dist, 'utf8');
+      assert.equal(original, readFileSync(join(GATES, 'dist', 'metricas.js'), 'utf8'));
+      writeFileSync(dist, `${original}\n// diferente`);
+      const r = rodar(['--raiz', raiz, '--check']);
+      assert.equal(r.status, 1, 'dist diferente da fonte');
+      assert.match(`${r.stdout}${r.stderr}`, /metricas/);
+      rmSync(dist);
+      assert.equal(rodar(['--raiz', raiz, '--check']).status, 1, 'dist ausente');
+    } finally { rmSync(raiz, { recursive: true, force: true }); }
   });
 
   test('dist-em-dia: o dist commitado confere com src (node scripts/build.mjs --check)', () => {
