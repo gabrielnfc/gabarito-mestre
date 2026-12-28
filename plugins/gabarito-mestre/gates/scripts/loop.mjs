@@ -219,11 +219,12 @@ function falhaDeRepositorio(cwd, e, texto) {
   const ausente = e.codigo === 'ENOENT';
   const linha = String(e.saida ?? '').replace(/\s+/g, ' ').trim();
   const causa = ausente ? 'o git não está no PATH' : e.codigo !== undefined ? `o git não executou (${e.codigo})` : linha.length > CAUSA_DO_GIT_MAX ? `${linha.slice(0, CAUSA_DO_GIT_MAX)}…` : linha;
-  const comando = /sudo\s+xcodebuild\s+-license/.exec(causa)?.[0];
+  const comando = /sudo\s+xcodebuild\s+-license/.exec(linha)?.[0];
   const saida = ausente ? 'instale o git ou ponha o diretório dele no PATH'
     : comando !== undefined ? `rode "${comando}" num terminal e aceite a licença, ou ponha no PATH um git que rode`
-    : 'rode o comando que a causa indica, ou ponha no PATH um git que rode';
-  return new Falha('git_indisponivel', `o git não roda (${causa}); saída: ${saida}; nada foi feito`);
+    : 'rode o comando que a causa indica';
+  const verbo = e.codigo !== undefined || comando !== undefined ? 'não roda' : 'recusou';
+  return new Falha('git_indisponivel', `o git ${verbo} (${causa}); saída: ${saida}; nada foi feito`);
 }
 
 const gitOk = (cwd, ...args) => {

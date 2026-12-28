@@ -127,12 +127,12 @@ async function raizPrincipal(cwd) {
   try {
     loop = await import('./loop.mjs');
   } catch (e) {
-    throw new Falha('checkout_ilegivel', `não consegui carregar a leitura do repositório (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
+    throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }
   return loop.raizPrincipal(cwd);
 }
-/** A recusa quando a raiz não vem: o git que não roda diz a causa e a saída (`git_indisponivel`); o resto segue "não é um repositório git utilizável". */
-const recusaDaRaiz = (e) => bloquear(e?.erro === 'git_indisponivel' ? `git_indisponivel: ${e.message}`
+/** A recusa quando a raiz não vem: o git que não roda diz a causa e a saída (`git_indisponivel`); o módulo que não carrega diz o que a 2.8.5 dizia (`checkout_ilegivel`, com a causa); o resto segue "não é um repositório git utilizável". */
+const recusaDaRaiz = (e) => bloquear(e?.erro === 'git_indisponivel' || e?.erro === 'checkout_ilegivel' ? `${e.erro}: ${e.message}`
   : `não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
 
 /**
