@@ -387,7 +387,13 @@ function lerArvoreDeAprendizados(root) {
   if (baseDaEntrega === null && porEntrega.size > 0) avisos.push(`aprendizados: o plano de cada entrega foi lido da raiz, sem conferir os outros checkouts (lib/base-entrega.mjs não carregou: ${baseDaEntregaErro})`);
   for (const nome of porEntrega.keys()) {
     // o plano da entrega mora no checkout dela (`dirDoPlano`); sem checkout secundário, ou sem o plano nele, é o da raiz
-    const arqPlano = join(baseDaEntrega === null ? join(dir, nome) : baseDaEntrega.dirDoPlano(principal, nome).dir, 'plano.json');
+    let dirDoPlano = join(dir, nome);
+    if (baseDaEntrega !== null) {
+      const d = baseDaEntrega.dirDoPlano(principal, nome);
+      dirDoPlano = d.dir;
+      if (d.aviso !== null && d.aviso !== undefined) avisos.push(`aprendizados: ${nome}: ${d.aviso}`); // 2 ou mais checkouts, git com erro, empate de planos: o aviso do módulo chega ao dono
+    }
+    const arqPlano = join(dirDoPlano, 'plano.json');
     try {
       try { lstatSync(arqPlano); } catch { continue; } // sem plano: sem âncora, calado
       if (!lstatSync(arqPlano).isFile()) { avisos.push(`aprendizados: ${nome}/plano.json inválido (não é arquivo regular); pendências não conferidas`); continue; }
@@ -1265,7 +1271,13 @@ export const CHECKS = [
     label: 'worktrees do loop resolvem os pacotes do workspace dentro delas',
     fix: 'a worktree não tem node_modules: o pacote do workspace resolve no do principal e o gate mede o código da base. Rode `npm install` na worktree ou use o contorno documentado — é aviso: não muda o nível nem quebra o CI',
     detect: (ix) => {
+      // de dentro de uma worktree ou de um checkout secundário a pasta das worktrees é a do principal (`.git` arquivo = secundário)
       const pasta = join(raizPrincipalDe(ix.root), '.harness', 'worktrees');
+      const gitEhArquivo = (() => { try { return lstatSync(join(ix.root, '.git')).isFile(); } catch { return false; } })();
+      if (gitEhArquivo && baseDaEntrega !== null) {
+        const l = baseDaEntrega.worktreesDe(ix.root);
+        if (!l.ok) return { found: false, evidence: `worktrees do loop não conferidas: este checkout é secundário e o git não listou o principal (${l.motivo})` };
+      }
       const subpastas = (d) => { try { return readdirSync(d, { withFileTypes: true }).filter((n) => n.isDirectory()).map((n) => n.name).sort(); } catch { return []; } };
       const pastas = subpastas(pasta);
       let nomes = [];

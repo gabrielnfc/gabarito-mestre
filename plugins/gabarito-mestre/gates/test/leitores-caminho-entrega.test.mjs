@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { bancosVivos } from '../scripts/db-template.mjs';
 import { saidaParaAcao, ondeEstaATask } from '../scripts/stop-loop.mjs';
 import * as diario from '../dist/diario.js';
+import { esquecerWorktrees, acharWorktree } from '../lib/base-entrega.mjs';
 
 const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DB = join(GATES, 'scripts', 'db-template.mjs');
@@ -45,6 +46,24 @@ function worktree(dir, rel, branch) {
   return alvo;
 }
 
+/**
+ * Um `git` que roda o de verdade, menos nos subcomandos de `quebra` (saem 128 com `boom`) e de `trava` (ficam parados 30 s; o `exec` não deixa filho, para o prazo matar o processo certo);
+ * `lento`: responde depois de 2,5 s; `dormir`: trava 5 s em tudo. Devolve a pasta que vai no PATH.
+ */
+function gitFalso({ quebra = [], trava = [], lento = [], dormir = false } = {}) {
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const bin = tmp('lce-gitfalso-');
+  const casos = [
+    ...quebra.map((q) => `[ "$1" = "${q}" ] && { echo boom >&2; exit 128; }`),
+    ...trava.map((q) => `[ "$1" = "${q}" ] && exec sleep 30`),
+    ...lento.map((q) => `[ "$1" = "${q}" ] && sleep 2.5`), // responde, mas só depois de 2,5 s
+  ].join('\n');
+  arq(bin, 'git', `#!/bin/sh\n${dormir ? 'sleep 5\n' : ''}${casos}\nexec ${real} "$@"\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  return bin;
+}
+const comGit = (bin) => ({ PATH: `${bin}:${process.env.PATH}` });
+
 // ───────────────────────────────────────────────────────────────────────────── banco
 
 const FAKE_PSQL = String.raw`
@@ -55,13 +74,14 @@ process.stdout.write(JSON.parse(process.env.FAKE_NOMES ?? '[]').join('\n') + '\n
 `;
 
 /** Projeto com fake psql que lista, em qualquer consulta de órfãos, os nomes de `FAKE_NOMES`; `comGit: false` = pasta que não é repositório. */
-function projetoDb({ comGit = true } = {}) {
+function projetoDb({ comGit = true, commitar = false } = {}) {
   const dir = comGit ? repo('main', 'lce-db-') : tmp('lce-db-');
   arq(dir, 'bin/package.json', '{"type":"module"}');
   arq(dir, 'bin/psql', FAKE_PSQL);
   arq(dir, 'harness.config.json', JSON.stringify({ db: { psql: [process.execPath, join(dir, 'bin', 'psql')], template: 'gm_tpl', migrar: ['x'] } }));
-  const orfaos = (entrega, nomes, extra = {}) => {
-    const r = spawnSync(process.execPath, [DB, 'orfaos', '--entrega', entrega], { cwd: dir, encoding: 'utf8', env: ambiente({ FAKE_NOMES: JSON.stringify(nomes), ...extra }) });
+  if (commitar) { git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'chore: projeto'); } // as worktrees e os checkouts nascem com o config
+  const orfaos = (entrega, nomes, extra = {}, cwd = dir) => {
+    const r = spawnSync(process.execPath, [DB, 'orfaos', '--entrega', entrega], { cwd, encoding: 'utf8', env: ambiente({ FAKE_NOMES: JSON.stringify(nomes), ...extra }) });
     return { rc: r.status, out: r.stdout, err: r.stderr, lista: r.status === 0 ? JSON.parse(r.stdout).orfaos : null };
   };
   return { dir, orfaos };
@@ -136,6 +156,23 @@ describe('banco: bancosVivos conta só a worktree da entrega pedida (nova) e as 
     const r = p.orfaos('GM-1', ['gm_gm1_t1'], { GIT_DIR: join(outro, '.git') });
     assert.equal(r.rc, 0, r.err);
     assert.deepEqual(r.lista, ['gm_gm1_t1'], 'o git deste projeto não tem worktree: o banco é órfão');
+  });
+
+  test('banco-de-dentro-da-worktree: rodado na GM-1/T1 ou num checkout secundário, o banco da T1 viva também não sai como órfão (posição worktree e secundário, git ok)', () => {
+    const p = projetoDb({ commitar: true });
+    const wt = worktree(p.dir, '.harness/worktrees/GM-1/T1', 'wt/GM-1-T1');
+    const sec = worktree(p.dir, join(tmp('lce-dbsec-'), 'checkout'), 'feat/GM-1-x');
+    assert.deepEqual(p.orfaos('GM-1', ['gm_gm1_t1', 'gm_gm1_t2'], {}, wt).lista, ['gm_gm1_t2'], 'de dentro da worktree');
+    assert.deepEqual(p.orfaos('GM-1', ['gm_gm1_t1', 'gm_gm1_t2'], {}, sec).lista, ['gm_gm1_t2'], 'de dentro do secundário');
+  });
+
+  test('banco-de-dentro-da-worktree: com o git que não lista, de dentro da worktree, é erro com a causa e nada na saída (posição worktree, git com erro)', () => {
+    const p = projetoDb({ commitar: true });
+    const wt = worktree(p.dir, '.harness/worktrees/GM-1/T1', 'wt/GM-1-T1');
+    const r = p.orfaos('GM-1', ['gm_gm1_t1'], comGit(gitFalso({ quebra: ['worktree'] })), wt);
+    assert.equal(r.rc, 1);
+    assert.match(r.err, /git worktree list falhou/);
+    assert.equal(r.out.trim(), '');
   });
 
   test('banco-ordem: os bancos são lidos antes das worktrees (a falha do banco vem antes da do git)', () => {
@@ -251,6 +288,98 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
     integrada(dir, 'GM-9');
     assert.deepEqual(avisos(doctor(dir), 'aprendizado-sem-destino'), []);
   });
+
+  // O que o módulo (`dirDoPlano`) diz sobre a leitura do plano chega ao dono, nos 3 casos em que ele devolve `aviso`.
+  const PRINCIPAL_COM_AGENTS = (prefixo) => {
+    const dir = repo('main', prefixo);
+    arq(dir, 'AGENTS.md', '# AGENTS.md\n\n**Nível de adoção declarado: `1`**\n');
+    return dir;
+  };
+
+  test('doctor-aviso-do-modulo: 2 checkouts da entrega ⇒ o aviso com a lista chega a `avisos` (varios)', () => {
+    const dir = PRINCIPAL_COM_AGENTS('lce-var-');
+    worktree(dir, join(tmp('lce-v1-'), 'checkout'), 'feat/GM-9-a');
+    worktree(dir, join(tmp('lce-v2-'), 'checkout'), 'feat/GM-9-b');
+    planoEm(dir, 'GM-9');
+    integrada(dir, 'GM-9');
+    const a = avisos(doctor(dir), 'aprendizado-sem-destino').filter((x) => /a entrega GM-9 está em 2 checkouts/.test(x));
+    assert.equal(a.length, 1, JSON.stringify(a));
+    assert.match(a[0], /leio da raiz principal/);
+  });
+
+  test('doctor-aviso-do-modulo: git com erro ⇒ o aviso com a causa chega a `avisos` e o plano segue lido da raiz (git com erro)', () => {
+    const dir = PRINCIPAL_COM_AGENTS('lce-err-');
+    planoEm(dir, 'GM-9');
+    integrada(dir, 'GM-9');
+    const j = doctor(dir, comGit(gitFalso({ quebra: ['worktree'] })));
+    const a = avisos(j, 'aprendizado-sem-destino');
+    assert.ok(a.some((x) => /git worktree list falhou.*: leio da raiz/.test(x)), JSON.stringify(a));
+    assert.ok(a.some((x) => AVISO_PENDENCIA.test(x)), 'o plano da raiz foi lido: a pendência aparece');
+  });
+
+  test('doctor-aviso-do-modulo: empate entre o plano da raiz e o do secundário ⇒ o aviso diz qual foi lido (empate)', () => {
+    const dir = PRINCIPAL_COM_AGENTS('lce-emp-');
+    const sec = worktree(dir, join(tmp('lce-e1-'), 'checkout'), 'feat/GM-9-x');
+    planoEm(dir, 'GM-9');
+    arq(sec, '.harness/entregas/GM-9/plano.json', JSON.stringify({ entrega: 'GM-9', tasks: [{ id: 'T1', deps: [], arquivos: ['T1.ts', 'outro.ts'], reqs: ['REQ-APR-4'] }] }));
+    integrada(dir, 'GM-9');
+    const a = avisos(doctor(dir), 'aprendizado-sem-destino').filter((x) => /plano lido: o de /.test(x));
+    assert.equal(a.length, 1, JSON.stringify(a));
+    assert.match(a[0], /difere e tem mudança sem commit/);
+  });
+
+  test('doctor-aviso-do-modulo: sem aviso do módulo (um checkout só) nenhuma linha dele sai (sem aviso)', () => {
+    const dir = PRINCIPAL_COM_AGENTS('lce-sem-');
+    planoEm(dir, 'GM-9');
+    integrada(dir, 'GM-9');
+    const a = avisos(doctor(dir), 'aprendizado-sem-destino');
+    assert.deepEqual(a.filter((x) => !AVISO_PENDENCIA.test(x)), []);
+  });
+
+  // Doctor rodado de dentro da worktree e de um checkout secundário: a pasta das worktrees é a do principal.
+  describe('doctor de dentro da worktree e de um checkout secundário', () => {
+    const emRaiz = (dir) => {
+      worktree(dir, '.harness/worktrees/GM-1/T1', 'wt/GM-1-T1');
+      return join(dir, '.harness', 'worktrees', 'GM-1', 'T1');
+    };
+    const REGISTRADA = /^workspaces-na-worktree: GM-1\/T1: workspaces: @escopo\/contracts resolve fora da worktree/;
+
+    test('doctor-de-dentro-da-worktree: rodado na GM-1/T1 ele ainda vê a GM-1/T1 do principal (posição worktree, git ok)', () => {
+      const dir = comWorkspaces();
+      const wt = emRaiz(dir);
+      const j = doctor(wt);
+      assert.equal(item(j, 'workspaces-na-worktree').found, false, JSON.stringify(item(j, 'workspaces-na-worktree')));
+      const a = avisos(j, 'workspaces-na-worktree');
+      assert.equal(a.length, 1, JSON.stringify(a));
+      assert.match(a[0], REGISTRADA);
+    });
+
+    test('doctor-de-dentro-da-worktree: rodado num checkout secundário comum ele vê as worktrees do principal (posição secundário, git ok)', () => {
+      const dir = comWorkspaces();
+      emRaiz(dir);
+      const sec = worktree(dir, join(tmp('lce-sec4-'), 'checkout'), 'feat/GM-1-x');
+      const a = avisos(doctor(sec), 'workspaces-na-worktree');
+      assert.equal(a.length, 1, JSON.stringify(a));
+      assert.match(a[0], REGISTRADA);
+    });
+
+    test('doctor-de-dentro-da-worktree: com o git falhando ele diz que não conferiu, nunca "sem worktrees do loop" (posição worktree, git com erro)', () => {
+      const dir = comWorkspaces();
+      const wt = emRaiz(dir);
+      const it = item(doctor(wt, comGit(gitFalso({ quebra: ['worktree'] }))), 'workspaces-na-worktree');
+      assert.equal(it.found, false, JSON.stringify(it));
+      assert.match(it.evidence, /worktrees do loop não conferidas: este checkout é secundário e o git não listou o principal/);
+      assert.doesNotMatch(it.evidence, /sem worktrees do loop/);
+    });
+
+    test('doctor-de-dentro-da-worktree: no principal com o git falhando o aviso é o de sempre (posição principal, git com erro)', () => {
+      const dir = comWorkspaces();
+      emRaiz(dir);
+      const it = item(doctor(dir, comGit(gitFalso({ quebra: ['worktree'] }))), 'workspaces-na-worktree');
+      assert.equal(it.found, false, JSON.stringify(it));
+      assert.match(it.evidence, /worktrees do loop não conferidas: git worktree list falhou/);
+    });
+  });
 });
 
 // ───────────────────────────────────────────────────────────────────────────── Stop
@@ -270,22 +399,16 @@ describe('stop: a pasta que existe e o git parado', () => {
     arq(raiz, '.harness/entregas/GM-10/events.s.jsonl', `${linhas.map((l) => JSON.stringify(l)).join('\n')}\n`);
     return raiz;
   }
-  /** Um `git` que roda o de verdade, menos nos subcomandos de `quebra` (saem 128 com `boom`); `dormir`: trava 5 s em tudo. */
-  function gitFalso({ quebra = [], dormir = false } = {}) {
-    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    const bin = tmp('lce-gitfalso-');
-    const casos = quebra.map((q) => `[ "$1" = "${q}" ] && { echo boom >&2; exit 128; }`).join('\n');
-    arq(bin, 'git', `#!/bin/sh\n${dormir ? 'sleep 5\n' : ''}${casos}\nexec ${real} "$@"\n`);
-    chmodSync(join(bin, 'git'), 0o755);
-    return bin;
-  }
-  const stop = (raiz, { cwd = raiz, path } = {}) => {
+  /** `projeto`: o CLAUDE_PROJECT_DIR (padrão: `raiz`); `tarefas`: o `background_tasks` da entrada; `ms`: o tempo que o hook levou. */
+  const stop = (raiz, { cwd = raiz, path, projeto = raiz, tarefas = [] } = {}) => {
     const extra = {};
     if (path !== undefined) extra.PATH = path;
-    const r = spawnSync(process.execPath, [STOP], { cwd, input: JSON.stringify({ session_id: 'S1', cwd, background_tasks: [] }), encoding: 'utf8', env: ambiente({ CLAUDE_PROJECT_DIR: raiz, ...extra }) });
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [STOP], { cwd, input: JSON.stringify({ session_id: 'S1', cwd, background_tasks: tarefas }), encoding: 'utf8', env: ambiente({ CLAUDE_PROJECT_DIR: projeto, ...extra }) });
+    const ms = Date.now() - t0;
     let json = null;
     try { json = r.stdout.trim() === '' ? null : JSON.parse(r.stdout); } catch { /* fica null */ }
-    return { rc: r.status, out: r.stdout, err: r.stderr, json };
+    return { rc: r.status, out: r.stdout, err: r.stderr, json, ms };
   };
   const bloqueia = (r) => { assert.equal(r.rc, 0, r.err); assert.equal(r.json?.decision, 'block', r.out); return r.json.reason; };
   const soAvisa = (r) => { assert.equal(r.rc, 0, r.err); assert.ok(r.json, r.out); assert.equal(r.json.decision, undefined, 'aviso nunca é block'); return r.json.systemMessage; };
@@ -396,5 +519,94 @@ describe('stop: a pasta que existe e o git parado', () => {
     const fora = tmp('lce-fora-');
     arq(fora, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
     mudo(stop(fora, { path: `${gitFalso({ quebra })}:${process.env.PATH}` }));
+  });
+
+  // O hook Stop tem 5 s (hooks/hooks.json). Folga exigida: responder em menos de 4,5 s (o orçamento de git do Stop é 3,5 s; subir o node e ler o diário levam o resto).
+  const LIMITE_MS = 4500;
+
+  test('stop-git-travado-na-lista: o `worktree list` parado não estoura o hook ⇒ aviso com a causa, sem block, dentro do prazo (git travado)', () => {
+    const raiz = emVoo();
+    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    const r = stop(raiz, { path: `${gitFalso({ trava: ['worktree'] })}:${process.env.PATH}` });
+    const msg = soAvisa(r);
+    assert.match(msg, /não consegui conferir a pasta da worktree/);
+    assert.match(msg, /git worktree list falhou \(ETIMEDOUT\)/);
+    assert.doesNotMatch(msg, /continua em \.harness/);
+    assert.ok(r.ms < 3000, `o Stop levou ${r.ms} ms; o prazo do worktree list é 1,5 s (o hook corta em 5000)`);
+  });
+
+  test('stop-prazo-volta: o prazo curto do `worktree list` vale só para a chamada do Stop; depois dela o do módulo volta ao padrão (git lento, em processo)', async () => {
+    const raiz = emVoo();
+    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    const antes = process.env.PATH;
+    process.env.PATH = `${gitFalso({ lento: ['worktree'] })}:${antes}`;
+    try {
+      esquecerWorktrees();
+      const curto = await ondeEstaATask(raiz, 'GM-10', 'T1');
+      assert.equal(curto.estado, 'git_falhou', 'o git responde em 2,5 s e o prazo do Stop é 1,5 s');
+      assert.match(curto.causa, /ETIMEDOUT/);
+      esquecerWorktrees();
+      assert.equal(acharWorktree(raiz, 'GM-10', 'T1').estado, 'achada', 'o mesmo git, com o prazo padrão de 5 s, responde a tempo');
+    } finally {
+      process.env.PATH = antes;
+      esquecerWorktrees();
+    }
+  });
+
+  test('stop-git-travado-na-soma: com o `rev-parse` e o `worktree list` parados, a soma dos prazos do git do Stop cabe no hook (git travado, soma)', () => {
+    const raiz = emVoo();
+    const r = stop(raiz, { path: `${gitFalso({ trava: ['rev-parse', 'worktree'] })}:${process.env.PATH}` });
+    assert.equal(r.rc, 0, r.err);
+    assert.ok(r.json !== null, r.out);
+    assert.equal(r.json.decision, undefined, 'git travado nunca é block');
+    assert.ok(r.ms < LIMITE_MS, `o Stop levou ${r.ms} ms; o hook corta em 5000`);
+  });
+
+  test('stop-de-dentro-da-worktree: CLAUDE_PROJECT_DIR na worktree, com plano e diário nela ⇒ a pasta citada é relativa à raiz principal (posição worktree)', () => {
+    const raiz = emVoo();
+    const wt = worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    arq(wt, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+    arq(wt, '.harness/entregas/GM-10/events.s.jsonl', execFileSync('cat', [join(raiz, '.harness/entregas/GM-10/events.s.jsonl')], { encoding: 'utf8' }));
+    const motivo = bloqueia(stop(wt, { cwd: wt, projeto: wt }));
+    assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/);
+  });
+
+  test('stop-de-dentro-da-worktree: de um checkout secundário o `git_falhou` também diz a causa (posição secundário, git com erro)', () => {
+    const raiz = emVoo();
+    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    const sec = worktree(raiz, join(tmp('lce-sec3-'), 'checkout'), 'wt/GM-10-9');
+    arq(sec, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+    arq(sec, '.harness/entregas/GM-10/events.s.jsonl', execFileSync('cat', [join(raiz, '.harness/entregas/GM-10/events.s.jsonl')], { encoding: 'utf8' }));
+    assert.match(bloqueia(stop(sec, { cwd: sec, projeto: sec })), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'git bom: a pasta da task, relativa ao principal');
+    const msg = soAvisa(stop(sec, { cwd: sec, projeto: sec, path: `${gitFalso({ quebra: ['worktree'] })}:${process.env.PATH}` }));
+    assert.match(msg, /git worktree list falhou/);
+  });
+
+  describe('git parado com o silêncio da 2.9.0 (PAUSAR, subagente vivo, entrega publicada)', () => {
+    const parado = () => `${gitFalso({ quebra: ['symbolic-ref', 'rev-parse', 'worktree'] })}:${process.env.PATH}`;
+    const mudo = (r) => { assert.equal(r.rc, 0, r.err); assert.equal(r.out, ''); };
+
+    test('com loop ativo e sem esses sinais o aviso sai (linha de base das 3 cenas abaixo)', () => {
+      assert.match(soAvisa(stop(emVoo(), { path: parado() })), /^Loop da entrega GM-10: o git saiu com 128/);
+    });
+
+    test('.harness/PAUSAR ⇒ silêncio', () => {
+      const raiz = emVoo();
+      arq(raiz, '.harness/PAUSAR', '');
+      mudo(stop(raiz, { path: parado() }));
+    });
+
+    test('subagente vivo ⇒ silêncio', () => {
+      mudo(stop(emVoo(), { path: parado(), tarefas: [{ type: 'subagent', status: 'running' }] }));
+    });
+
+    test('entrega publicada ⇒ silêncio', () => {
+      const raiz = repo('wt/GM-10-8', 'lce-pub-');
+      arq(raiz, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+      const r = diario.append(join(raiz, '.harness', 'entregas', 'GM-10'), 'pub', { ts: '2026-11-03T08:00:01.000Z', autor: 'a@x', sessao: 'pub', agente: 'orquestrador', tipo: 'entrega.encerrada', dados: { entrega: 'GM-10', pr: 7, via: 'head', mergeado_em: '2026-11-03T08:00:00.000Z' } });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      mudo(stop(raiz)); // a cena é de entrega publicada de verdade: com o git bom o Stop também cala
+      mudo(stop(raiz, { path: parado() }));
+    });
   });
 });
