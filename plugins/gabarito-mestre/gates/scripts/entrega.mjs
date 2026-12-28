@@ -6,6 +6,10 @@
  *   entrega.mjs executar [--entrega GM-10] [--sessao <id>]   só roda com a decisão `subir`: deploy, smoke e, se falhar, rollback
  *   entrega.mjs devolver --motivo <texto> [--entrega GM-10] [--sessao <id>]   grava `entrega.devolvida {motivo}` (o dono pediu para devolver), só com a decisão `subir`; nunca roda comando
  *
+ * REVIEW DA ENTREGA (GM-28 T9, REQ-REG-7, #116). `decidir` soma `aviso_review` à saída quando o último `veredito.entrega` do HEAD do checkout onde roda não é APROVADO (ou não há): "sem review de
+ * entrega registrado; vira bloqueio na versão seguinte". Só avisa: a decisão, o rc e o `executar` são os de antes, e o aviso nada grava. O comando que registra é `loop.mjs veredito-entrega`
+ * (`loop-veredito.mjs`, a mesma `revisadoNoHead` lê e decide). Limite declarado: o comando não prova quem fez o review (REQ-REG-11).
+ *
  * CONTRATO DE FALHA. Saída é UMA linha de JSON em stdout, sempre com `ok`; falha traz `erro` (código) e `mensagem`. rc 0 só com o efeito feito
  * (`entrega.fim {ok:true}` gravado nesta execução, ou decisão `entregue` sem gravar nada); decisão que não é `subir` nem `entregue` ⇒ `nao_subiu`,
  * rc 1, nada gravado; falha de etapa ⇒ `etapa_falhou`, rc 1, com `etapas`; uso errado rc 2. `systemMessage` é campo da linha JSON (a skill repassa).
@@ -45,6 +49,7 @@ import { ordenar, proximaAcao } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
+import { avisoSemReview, revisadoNoHead } from './loop-veredito.mjs';
 
 const ENTREGA_RE = /^[A-Z]+-\d+$/;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -317,11 +322,22 @@ export function decidirAgora(cwd, opts = {}) {
     if (decisao.tipo === 'agendar' && !p.eventos.some((e) => e.tipo === 'entrega.agendada' && e.dados?.quando === decisao.quando)) {
       gravar(c, opts, 'entrega.agendada', { quando: decisao.quando });
     }
-    return { ok: true, decisao, politica: p.efetiva.politica, ...(p.aviso !== undefined ? { aviso: p.aviso } : {}) };
+    // GM-28 T9 (REQ-REG-7, #116): sem APROVADO do HEAD do checkout onde o comando roda, a decisão é a de sempre MAIS o aviso (campo `aviso_review`, fora do `aviso` da config de origin); nesta versão nunca recusa.
+    let head = null;
+    try { head = (opts.head ?? headDe)(cwd); } catch { /* o git não respondeu: sem HEAD não há review que case */ }
+    const semReview = !revisadoNoHead(p.eventos, head);
+    return {
+      ok: true, decisao, politica: p.efetiva.politica,
+      ...(p.aviso !== undefined ? { aviso: p.aviso } : {}),
+      ...(semReview ? { aviso_review: avisoSemReview(head) } : {}),
+    };
   } catch (e) {
     return aSaida(e);
   }
 }
+
+/** O HEAD do checkout do `cwd` (o mesmo que `veredito-entrega` confere). Lança se o git não responde (o `decidirAgora` trata como "sem HEAD"). */
+const headDe = (cwd) => git(cwd, 'rev-parse', 'HEAD');
 
 // ─────────────────────────────────────────────────────────────── leitura sem efeito (painel) e devolver
 

@@ -206,6 +206,22 @@ no ruleset — vive em `.harness/attest.json`:
 Atestado vence em **180 dias** — depois disso vira "não sei", que é "não". Atestado é
 **(c)**, não (a); mas datado e nominal vale muito mais que presumido.
 
+### 8. Checagem rápida antes do review (`gates.rapidos`)
+
+```json
+{ "gates": { "rapidos": [{ "nome": "lint", "cmd": "npm run lint" }, { "nome": "tipos", "cmd": "npx tsc --noEmit" }] } }
+```
+
+O `concluir` do loop roda cada comando de `gates.rapidos` na worktree da task, em série e com o TMPDIR dela, **antes** de gravar a task como concluída. A lista é lida do commit base (a mesma fonte de `gates.suites`), nunca da árvore de trabalho. Sem a chave (ou com a lista vazia) o `concluir` é o de sempre e não diz nada. Com a chave:
+
+- O que se confere é o commit que o revisor recebe: o HEAD da worktree tem de ser o commit da branch (senão `head_fora_da_branch`) e nenhum arquivo **rastreado** pode estar modificado sem commit (senão `arvore_suja`), antes de rodar qualquer comando. Arquivo não rastreado (também dentro de submódulo) não recusa. Antes de rodar, as recusas do próprio `concluir` (transição inválida, `sha_igual`) valem primeiro: a checagem não roda à toa.
+- Comando que sai diferente de 0 ⇒ recusa `rapido_vermelho` com o nome e as últimas 40 linhas da saída (stdout e stderr juntos), no máximo 4 KB do fim.
+- Depois dos comandos a conferência se repete: comando que muda arquivo rastreado (`eslint --fix`, `prettier --write`) ou mexe no HEAD ou na branch ⇒ recusa `rapido_mudou_arvore` ("a checagem mudou arquivo: faça o commit e repita"). O sha gravado é o que foi conferido.
+- Comando que passa de 60 s, ou a soma que passa de 90 s ⇒ recusa `rapido_lento`, sempre, sem esperar a saída fechar. O comando recebe SIGKILL com o grupo de processos dele. **Limite**: quem sai do grupo (`setsid`, daemon) não é alcançado e pode continuar vivo; a mensagem não afirma o contrário. SIGINT e SIGTERM no `concluir` também matam o grupo.
+- Lista que não é lista, item sem `cmd` ou item com `cwd` (só `nome` e `cmd` valem; a checagem roda na raiz da worktree) ⇒ recusa `rapidos_invalidos`. Config do commit base com JSON quebrado ou que o git não leu ⇒ recusa `config_ilegivel` ou `git_indisponivel`; arquivo ausente no commit é sem checagem.
+
+Toda recusa vem antes de gravar: o diário fica igual em bytes e a rodada não conta. Vale também na reentrega (`concluir --motivo`). Não há flag para pular. O que não entra nesta versão: mutações prescritas no `concluir` e o review só do delta.
+
 ---
 
 ## O que cada gate apagou de prosa

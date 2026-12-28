@@ -22,11 +22,11 @@ import { pendenciasAprendizado } from '../gates/dist/pendencias.js';
 import * as nucleo from '../gates/dist/loop.js'; // `nucleo.linhasDeProgresso`: a contagem única do Stop e do mod, com a fila (GM-31 T3; lida só em marcarPousoPendente)
 import {
   analisarFronteira, codigoPonte, contextoDaDecisao, dadosMedicao, ehMensagemDoDono, ehRevisor, jaParou, lerX, marcaDeProgresso, negaDespacho, pendenciasQueBarram, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
-  pedidoDeClear, PREFIXO_RELOGIO, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
+  pedidoDeClear, podeLimparSemLoop, PREFIXO_RELOGIO, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../gates/dist/pouso.js';
 import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, limpezaConfirmada, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
 import { reciboInvalido, RECIBO_TETO } from '../gates/dist/formas.js'; // GM-33 T24 (REQ-CTX-1): a forma do recibo da 2.8.1 (`reciboInvalido`), válida sem esperar a T23
-import { limiteDoContexto, lerContextoDeOrigin } from '../gates/dist/limite-contexto.js'; // GM-26 T7: a regra do limite em tokens e a config `contexto` (a mesma do CLI, do Stop e do painel)
+import { CONTEXTO_PADRAO, limiteDoContexto, lerContextoDeOrigin } from '../gates/dist/limite-contexto.js'; // GM-26 T7: a regra do limite em tokens e a config `contexto` (a mesma do CLI, do Stop e do painel)
 import { comandoPainel, iniciarPainel, lerBaseDaSessao, marcarAguardando, publicarBase, publicarLeitura, registrarPainel, turnoDoPainel, USO_GABARITO } from './painel.mjs'; // E4 T10: Pane, faixa, atualização e aviso do PAROU (nada do pouso depende dele)
 import { chaveDaMarca, estadoDaMarca, lerProcesso, marcaNova, marcasVelhas, PREFIXO_MARCA, proximoPasso, versaoMaior } from '../gates/dist/recarga.js'; // GM-36 T3 (REQ-MIU-1, #165): a decisão do reload, pura e testada em gates
 import { comandoChat, registrarChat } from './chat.mjs'; // GM-14 T5: linha de ferramenta em linguagem natural (`ToolGroup`) e `/gabarito chat cru|natural`
@@ -371,12 +371,12 @@ async function lerContexto($) {
   try { cwd = await $.session.root(); } catch { return { c: null, falha: 'sessão sem raiz' }; }
   let sessao;
   try { sessao = await $.session.id(); } catch { sessao = undefined; }
-  const r = await ponte($, { op: 'dir', cwd, ...(typeof sessao === 'string' ? { sessao } : {}) });
-  if (r.ok === true && r.identificada === false && typeof r.raiz === 'string') return { c: null, falha: null };
+  const r = await ponte($, { op: 'dir', cwd, semLoop: true, ...(typeof sessao === 'string' ? { sessao } : {}) }); // GM-28 T6b: `semLoop` só volta quando não há loop ativo (com plano.json a ponte o ignora)
+  if (r.ok === true && r.identificada === false && typeof r.raiz === 'string') return { c: null, falha: null, semLoop: r.semLoop, contexto: r.contexto };
   if (r.ok === true && r.identificada === true && typeof r.dir === 'string' && typeof r.raiz === 'string') {
     const c = { cwd, raiz: r.raiz, dir: r.dir };
     if (marcaPendente) { marcaPendente = false; await limparMarcaDoPouso($, c); } // GM-31 T10: a 1ª leitura identificada da conversa confere a marca que o `session.start` não pôde ver
-    return { c, falha: null };
+    return { c, falha: null, semLoop: r.semLoop, contexto: r.contexto };
   }
   let repo;
   try { repo = await $.session.repo(); } catch { return { c: null, falha: 'ponte do diário falhou' }; }
@@ -395,7 +395,7 @@ async function loopAtivo($) {
   const k = await lerContexto($);
   if (k.c === null) return k;
   try {
-    return (await $.fs.exists(`${k.c.dir}/plano.json`)) === true ? { c: k.c, falha: null } : { c: null, falha: null };
+    return (await $.fs.exists(`${k.c.dir}/plano.json`)) === true ? { c: k.c, falha: null } : { c: null, falha: null, semLoop: k.semLoop, contexto: k.contexto };
   } catch {
     return { c: null, falha: 'não consegui confirmar se há plano.json' };
   }
@@ -992,11 +992,69 @@ async function decidir($, c, r) {
   return false;
 }
 
+// ─────────────────────────────────────────────────────────────── GM-28 T6b (REQ-POU-4, #189): a conversa SEM loop, forma REDUZIDA
+// A T0b mediu que o mod não enxerga comando em segundo plano nem pergunta aberta, então não limpa: só AVISA, com o motivo e o comando (`/clear`) para o dono. Nunca abre turno, limpa nem submete.
+// A decisão é da T6 (`podeLimparSemLoop`); aqui só se lê o mundo e se fala. Cada conta (o aviso de limpar e o aviso de cada motivo que impede) vale 1 vez por conversa: a marca fica no store, chaveada
+// pelo id da sessão (sobrevive a um reload do mod; o /clear troca o id e é outra conversa).
+const MOTIVOS_QUE_FALAM = new Set(['agente_vivo', 'pausado', 'comando_em_segundo_plano', 'pergunta_aberta']);
+const avisadosSemLoop = new Set();
+
+/** O estado que `podeLimparSemLoop` lê: o que a ponte entregou (`semLoop`) mais os sinais do turno. `comandoEmSegundoPlano` e `perguntaAberta` o mod não lê (T0b): ficam ausentes e a decisão sai com `avisa`. */
+export function estadoSemLoop(semLoop, sinais) {
+  const s = semLoop !== null && typeof semLoop === 'object' ? semLoop : {};
+  return { onboarding: s.onboarding, chave: s.chave, recusada: s.recusada, pausado: s.pausado, loopAtivo: false, ...sinais };
+}
+
+/** `true` se esta conta já foi dita nesta conversa (memória do módulo ou marca no store). Marca antes de falar: aviso que falha não se repete. Store fora do ar ⇒ vale a memória do módulo. */
+async function jaAvisouSemLoop($, sessao, conta) {
+  const chave = `semloop:${sessao}:${conta}`;
+  if (avisadosSemLoop.has(chave)) return true;
+  avisadosSemLoop.add(chave);
+  try { if ((await $.store.get(chave)) !== undefined) return true; } catch { /* sem store: só a memória do módulo */ }
+  try { await $.store.set(chave, true); } catch { /* idem */ }
+  return false;
+}
+
+const pctTexto = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+/** Há onde o dono digitar? Sessão interativa, ou o app desktop (o SDK começa não interativo e a tela aparece em `session.attach`: `$.session.surfaces()`, como o painel). Nunca lança. */
+async function haOndeDigitar($) {
+  if (interativo) return true;
+  try { const l = await $.session.surfaces(); return Array.isArray(l) && l.length > 0; } catch { return false; }
+}
+
+async function avisarSemLoop($, semLoop, config) {
+  try {
+    if (semLoop === null || typeof semLoop !== 'object') return;
+    if (!(await haOndeDigitar($))) return; // `-p`: ninguém digita /clear ali
+    const sessao = await sessaoDoMod($);
+    if (sessao === null) return;
+    const l = leituraDoMod(sessao, await usoAtual($), conversa.base); // o percent CRU da leitura (sem veredito `contextoDaDecisao` o devolveria null) e a base já conhecida da conversa (REQ-TOK-1)
+    if (l === null) return;
+    const d = contextoDaDecisao([], sessao, l, await xAtual($), config !== null && typeof config === 'object' ? config : CONTEXTO_PADRAO);
+    let lista;
+    try { lista = await $.agent.list(); } catch { return; }
+    if (!Array.isArray(lista)) return; // não saber quantos agentes vivem não é "0 vivos"
+    const dec = podeLimparSemLoop(estadoSemLoop(semLoop, { percent: l.percent, x: d.x, agentesVivos: vivosDe(lista), turnoEncerrado: true }));
+    const limpar = dec.limpa === true || dec.avisa === true; // só `limpa` nunca avisaria: faltam os 2 sinais do mod
+    const conta = limpar ? 'limpar' : MOTIVOS_QUE_FALAM.has(dec.motivo) ? `motivo:${dec.motivo}` : null;
+    if (conta === null || await jaAvisouSemLoop($, sessao, conta)) return;
+    const cabeca = `gabarito: esta conversa não tem loop e o contexto está em ${pctTexto(l.percent)} % (limite ${pctTexto(d.x)} %).`;
+    await avisar($, limpar
+      ? `${cabeca} O gabarito não limpa sem loop. Confira se há comando em segundo plano ou pergunta em aberto; se não houver, guarde antes o que precisar continuar (a conversa se perde) e digite /clear para seguir numa conversa nova.`
+      : `${cabeca} ${dec.motivo === 'pausado' ? 'Não limpa: há pausa (.harness/PAUSAR)' : dec.diz}.`);
+  } catch { /* o aviso nunca derruba o turno */ }
+}
+
 /** `true` quando um pouso foi agendado (o `ocupado` fica preso até ele terminar). */
 async function aoCompletarTurno($) {
-  const { c, falha } = await loopAtivo($);
+  const { c, falha, semLoop, contexto: cfg } = await loopAtivo($);
   await avisarLeitura($, falha);
-  if (c === null) { espera = null; return false; }
+  if (c === null) {
+    espera = null;
+    await avisarSemLoop($, semLoop, cfg); // GM-28 T6b: sem loop o mod só avisa; nunca abre turno, limpa nem submete (leitura que falhou não traz `semLoop`: nada a dizer)
+    return false;
+  }
   return await decidir($, c, await avaliar($, c));
 }
 

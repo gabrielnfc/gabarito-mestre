@@ -82,6 +82,28 @@ const rodar = (cwd, args) => {
 };
 const perguntar = (cwd, pergunta, ancora = ['--req', 'REQ-A-1'], extra = ['--entrega', 'GM-10']) => rodar(cwd, ['perguntar', ...ancora, '--pergunta', pergunta, ...extra]);
 
+// GM-28 T4 (REQ-MIU-1, `git-parado-nos-irmaos`): git que não roda ⇒ `git_indisponivel` com a causa e a saída; pasta fora de repositório segue `fora_de_repo`. Nada é gravado.
+describe('GM-28 T4: git parado', () => {
+  test('git-parado-nos-irmaos-sombra: git falso da licença ⇒ git_indisponivel (rc 1) com a causa; fora de repositório segue fora_de_repo; nada gravado', () => {
+    const r = novoRepo();
+    const bin = join(novoTmp('sombra-git-parado-'), 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' 'Agreeing to the Xcode/iOS license requires admin privileges, please run “sudo xcodebuild -license” and then retry this command.' >&2\nexit 69\n`, { mode: 0o755 });
+    const antes = readdirSync(r.dir).sort();
+    const p = spawnSync(process.execPath, [SCRIPT, 'perguntar', '--req', 'REQ-A-1', '--pergunta', 'x?', '--entrega', 'GM-10'], { cwd: r.raiz, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const out = JSON.parse(p.stdout.trim());
+    assert.equal(p.status, 1);
+    assert.equal(out.ok, false);
+    assert.equal(out.erro, 'git_indisponivel');
+    assert.match(out.mensagem, /^o git não roda \(Agreeing to the Xcode\/iOS license requires admin privileges.*sudo xcodebuild -license.*saída: rode "sudo xcodebuild -license" num terminal/);
+    assert.deepEqual(readdirSync(r.dir).sort(), antes, 'nada gravado na pasta da entrega');
+    const fora = perguntar(novoTmp('sombra-fora-repo-'), 'x?');
+    assert.equal(fora.rc, 1);
+    assert.equal(fora.out.erro, 'fora_de_repo');
+    assert.match(fora.out.mensagem, /^não é um repositório git \(/);
+  });
+});
+
 let relogio = 0;
 const ts = () => new Date(Date.UTC(2026, 10, 9, 10, 0, relogio++)).toISOString();
 const evento = (r, sessao, tipo, dados) => {

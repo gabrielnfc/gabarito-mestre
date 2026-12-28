@@ -11,6 +11,8 @@
  *   loop.mjs veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major>
  *       REPROVADO exige achados não vazios em `<worktree>/.tmp-gabarito/review-r<rodada>.md` (senão `achados_ausentes`, nada gravado);
  *       `proxima` os aponta (`achados`) no item `correcao`: depois do /clear o arquivo é a única memória deles.
+ *       GM-28 T8 (REQ-FLX-2): `--categorias a,b` (lista fechada `CATEGORIAS_DE_ACHADO`, 1 a 5, sem repetida) grava `review.categorias {task, rodada, categorias}` logo depois do veredito REPROVADO com BLOCKER ou MAJOR;
+ *       sem a flag nesse caso o veredito grava como antes e avisa (a recusa vem na versão seguinte). Lista inválida recusa `argumento_invalido` antes de gravar qualquer evento; APROVADO ignora a flag.
  *   loop.mjs parar <motivo>
  *   loop.mjs ci <verde|vermelho> [--alvo homolog]
  *   loop.mjs desvio <task> --req <REQ> --evidencia <t> --arquivos <a,b> --causa <regra_negocio|tecnica>      (`--arquivos ''` = lista vazia, explícita)
@@ -82,12 +84,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
 import { PADROES } from '../lib/git.mjs';
+import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
 import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
 import { lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { comFila, donaIlegivelDa, operacaoAberta, reancorarEmendas } from '../dist/fila.js';
-import { CATEGORIAS, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
+import { CATEGORIAS, CATEGORIAS_DE_ACHADO, CATEGORIAS_POR_VEREDITO_MAX, formaInvalida, formaNaGravacao, ID_PERGUNTA_RE, MOTIVOS_REENTREGA, NEGACAO_MAX, REQ_RE } from '../dist/formas.js';
 import { itemSemFonte, loteDoDono, pendenciaAberta } from '../dist/depende.js';
 import { acaoDespachavel, contendaDeTask, entregasEmContenda } from '../dist/painel.js';
 import { EM_VOO, estadoDe, foraPermitido, freioDaLiberacao, orfaComRetomadaGasta, ordenar, podeIntegrar, progressoMedido, proximaAcao, reprovacoesDaTask, soAlheia, sombraDecideOTeto, TIPOS_DE_TASK, TRANSICOES, tasksCongeladas, tasksIntegradas } from '../dist/loop.js';
@@ -102,7 +105,7 @@ import { hashPergunta, projetarDecisoes, textoAncora, trechoDoReq } from '../dis
 import { vigentes } from '../dist/diario-puro.js';
 import { entregaPublicada, SESSAO_QUALQUER } from '../dist/guarda.js';
 import { coberturaDoOrquestrador } from '../dist/painel-equipe.js';
-import { idDaBranch } from '../dist/trilha.js';
+import { encerramentoDe, idDaBranch } from '../dist/trilha.js';
 import { avaliar } from './gate-task.mjs';
 import { conferirExecutavel, dentroDoEscopo, escopo, linhaDoProblema } from './plano-executavel.mjs';
 import * as loopAprendizado from './loop-aprendizado.mjs';
@@ -110,10 +113,12 @@ import * as loopFila from './loop-fila.mjs';
 import * as loopDono from './loop-dono.mjs';
 import * as loopEspera from './loop-espera.mjs';
 import * as loopIntegrar from './loop-integrar.mjs';
+import * as loopMetricas from './loop-metricas.mjs';
 import * as loopMutacoes from './loop-mutacoes.mjs';
 import { refs as comandoRefs, avisoSemOriginHead, comandoRefsPreparar, MOTIVO_SEM_ORIGIN_HEAD } from './loop-refs.mjs';
 import * as loopRecibo from './loop-recibo.mjs';
 import * as loopRecurso from './loop-recurso.mjs';
+import * as loopVeredito from './loop-veredito.mjs';
 import { exigirPosse, rodarProcesso, sessao as comandoSessao, vaga as comandoVaga } from './loop-vaga.mjs';
 import { clonar, nomeBanco, soltar, validarDb } from './db-template.mjs';
 
@@ -183,8 +188,45 @@ function gitComEntrada(cwd, input, ...args) {
     const texto = String(e.stderr ?? '').trim() || String(e.stdout ?? '').trim() || e.message;
     const erro = new Error(texto.split('\n').filter(Boolean).slice(-3).join(' / '));
     erro.saida = texto;
+    // GM-28 T4 (REQ-MIU-1): `code` em texto (ENOENT, EACCES, ETIMEDOUT…) é o git que NÃO executou; o git que executa e recusa traz `status` e nenhum `code`.
+    if (typeof e.code === 'string') erro.codigo = e.code;
     throw erro;
   }
+}
+
+const GIT_NAO_E_REPOSITORIO = /not a git repository/i;
+const CAUSA_DO_GIT_MAX = 240;
+
+/**
+ * GM-28 T4 (REQ-MIU-1): o erro de `git` é "pasta que não é repositório"? Só o git que EXECUTOU e disse "not a git repository" (o executável ausente nunca é). A mensagem do git sai no idioma
+ * do dono: sem a frase em inglês, 1 sonda igual com `LC_ALL=C` confere (uma chamada a mais, só no caminho da falha); a sonda que passa ou que falha por outro motivo não prova pasta fora de repositório.
+ * (O git que não executa, com `codigo`, não tem stderr: a sonda falha igual e responde `false`.)
+ */
+function gitDisseNaoERepositorio(cwd, e) {
+  if (GIT_NAO_E_REPOSITORIO.test(e.saida ?? '')) return true;
+  try {
+    execFileSync('git', ['-C', cwd, 'rev-parse', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...ambienteGit(), LC_ALL: 'C', LANGUAGE: 'C' } });
+    return false;
+  } catch (e2) {
+    return GIT_NAO_E_REPOSITORIO.test(String(e2.stderr ?? ''));
+  }
+}
+
+/**
+ * GM-28 T4 (REQ-MIU-1): a `Falha` de uma leitura do repositório que não deu. Pasta que não é repositório ⇒ `fora_de_repo` (a mensagem de sempre, `${texto} (${erro.message})`); o git que não executa ou que sai
+ * sem "not a git repository" (licença do Xcode, executável ausente, dono suspeito) ⇒ `git_indisponivel`: a causa lida do stderr em 1 linha e a saída (o comando que conserta, ou o git direto no PATH).
+ */
+function falhaDeRepositorio(cwd, e, texto) {
+  if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo', `${texto} (${e.message})`);
+  const ausente = e.codigo === 'ENOENT';
+  const linha = String(e.saida ?? '').replace(/\s+/g, ' ').trim();
+  const causa = ausente ? 'o git não está no PATH' : e.codigo !== undefined ? `o git não executou (${e.codigo})` : linha.length > CAUSA_DO_GIT_MAX ? `${linha.slice(0, CAUSA_DO_GIT_MAX)}…` : linha;
+  const comando = /sudo\s+xcodebuild\s+-license/.exec(linha)?.[0];
+  const saida = ausente ? 'instale o git ou ponha o diretório dele no PATH'
+    : comando !== undefined ? `rode "${comando}" num terminal e aceite a licença, ou ponha no PATH um git que rode`
+    : 'rode o comando que a causa indica';
+  const verbo = e.codigo !== undefined || comando !== undefined ? 'não roda' : 'recusou';
+  return new Falha('git_indisponivel', `o git ${verbo} (${causa}); saída: ${saida}; nada foi feito`);
 }
 
 const gitOk = (cwd, ...args) => {
@@ -192,12 +234,12 @@ const gitOk = (cwd, ...args) => {
 };
 
 /** Raiz da worktree PRINCIPAL, de qualquer worktree do repositório (`--git-common-dir`). */
-function raizPrincipal(cwd) {
+export function raizPrincipal(cwd) {
   let comum;
   try {
     comum = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   } catch (e) {
-    throw new Falha('fora_de_repo', `não é um repositório git (${e.message})`);
+    throw falhaDeRepositorio(cwd, e, 'não é um repositório git');
   }
   const real = realpathSync(comum);
   if (basename(real) !== '.git') throw new Falha('repo_nao_suportado', `git-common-dir inesperado (${real}): só repositório com worktree principal em <raiz>/.git`);
@@ -210,11 +252,13 @@ function raizPrincipal(cwd) {
  * Um leitor numa raiz e outro noutra daria "mudou depois" falso. Fora de repositório ⇒ `Falha('fora_de_repo')`.
  */
 export function checkoutDaSessao(cwd) {
+  let topo;
   try {
-    return realpathSync(git(cwd, 'rev-parse', '--show-toplevel'));
+    topo = git(cwd, 'rev-parse', '--show-toplevel');
   } catch (e) {
-    throw new Falha('fora_de_repo', `não é um checkout git (${e.message})`);
+    throw falhaDeRepositorio(cwd, e, 'não é um checkout git');
   }
+  return realpathSync(topo);
 }
 
 // ─────────────────────────────────────────────────────────────── entrada
@@ -234,7 +278,7 @@ const ESPEC = {
   adiar: { pos: 1, flags: ['entrega', 'sessao', 'motivo', 'origem', 'fonte'], obrig: ['motivo', 'origem', 'fonte'] },
   cortar: { pos: 1, flags: ['entrega', 'sessao', 'motivo', 'origem', 'fonte'], obrig: ['motivo', 'origem', 'fonte'] },
   liberar: { pos: 1, flags: ['entrega', 'sessao', 'origem', 'hash', 'abordagem-nova'], obrig: ['origem', 'hash'] },
-  veredito: { pos: 5, flags: ['entrega', 'sessao'] },
+  veredito: { pos: 5, flags: ['entrega', 'sessao', 'categorias'] },
   parar: { pos: 1, flags: ['entrega', 'sessao'] },
   ci: { pos: 1, flags: ['entrega', 'sessao', 'alvo'] },
   desvio: { pos: 1, flags: ['entrega', 'sessao', 'req', 'evidencia', 'arquivos', 'causa'], obrig: ['req', 'evidencia', 'arquivos', 'causa'] },
@@ -263,15 +307,19 @@ const ESPEC = {
   esperar: { pos: 0, flags: ['entrega', 'sessao', 'motivo', 'ref', 'ate', 'task', 'encerrar', 'decisao'] },
   // GM-33 T23 (REQ-CTX-1): `recibo --de <json>` valida o recibo do papel e imprime o texto (não grava nada); com `--mensagem`, a mensagem de até 400 caracteres (só do orquestrador, pela guarda). A forma é a do módulo.
   recibo: { pos: 0, flags: ['de', 'mensagem'], semValor: ['mensagem'] },
+  // GM-28 T1 (REQ-REG-7, REQ-MET-1): o review da entrega (`loop-veredito.mjs`, T9) e as métricas do diário (`loop-metricas.mjs`, T10). Nascem ligados ao despacho e respondem `nao_implementado` (rc 1, nada
+  // gravado, sem pedir entrega nem plano) até o módulo de cada um ser preenchido. O despacho confere só os posicionais (1: APROVADO|REPROVADO; metricas: nenhum) e as flags da lista; o valor de cada flag é do módulo. `--json` não leva valor.
+  'veredito-entrega': { pos: 1, flags: ['entrega', 'sessao', 'sha', 'rodada', 'blocker', 'major', 'relatorio'] },
+  metricas: { pos: 0, flags: ['entrega', 'json'], semValor: ['json'] },
 };
 /** Comandos que desviam antes de `contexto` e `carregarPlano`: o módulo recebe `deps` e confere a forma. */
-const CMDS_DE_MODULO = ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar', 'recibo'];
+const CMDS_DE_MODULO = ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar', 'recibo', 'veredito-entrega', 'metricas'];
 export const ESPEC_DO_CLI = ESPEC;
 
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
-  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]… [--categoria <c> [--task <T>]]  [--entrega GM-10] | fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t> | vaga registrar <apelido> --raiz <caminho> [--recursos a,b] [--mcp <arquivo>] | vaga listar | sessao abrir <apelido> --entrega <ID> --assunto <t> | sessao mostrar|recuperar|fechar|assumir <apelido> | refs preparar | assumir <task> | mutar <task> (<nome> | --arquivo <json>) | mutacoes <task> --de <arquivo> | recurso limpar <nome> | esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>] | esperar --encerrar <motivo> [--task <T>] | recibo --de <json> [--mensagem]';
+  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> [--categorias <a,b,…>] | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]… [--categoria <c> [--task <T>]]  [--entrega GM-10] | fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t> | vaga registrar <apelido> --raiz <caminho> [--recursos a,b] [--mcp <arquivo>] | vaga listar | sessao abrir <apelido> --entrega <ID> --assunto <t> | sessao mostrar|recuperar|fechar|assumir <apelido> | refs preparar | assumir <task> | mutar <task> (<nome> | --arquivo <json>) | mutacoes <task> --de <arquivo> | recurso limpar <nome> | esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>] | esperar --encerrar <motivo> [--task <T>] | recibo --de <json> [--mensagem] | veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo> | metricas [--entrega <ID>] [--json]';
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${uso}`, {}, 2);
   const esp = ESPEC[cmd];
   // GM-31 T6: o subcomando vem antes de qualquer flag. `fila --resultado x resolver s:1` é uso (rc 2) e nada é lido nem gravado: a guarda vê o subcomando logo depois do comando.
@@ -536,7 +584,14 @@ function validarForma(cmd, pos, flags) {
     for (const [nome, n] of [['blocker', blocker], ['major', major]]) {
       if (!NUM_RE.test(n)) throw new Falha('argumento_invalido', `${nome} "${n}": esperado inteiro >= 0`);
     }
-    return { task, veredito: v, rodada: Number(rodada), blocker: Number(blocker), major: Number(major) };
+    // GM-28 T8 (REQ-FLX-2): só o REPROVADO lê a flag (APROVADO a ignora, válida ou não); a lista é conferida AQUI, antes de qualquer evento, pela mesma forma que o `gravar` confere depois.
+    let categorias;
+    if (v === 'REPROVADO' && Object.hasOwn(flags, 'categorias')) {
+      categorias = flags.categorias.split(',');
+      const invalida = formaInvalida('review.categorias', { task, rodada: Number(rodada), categorias });
+      if (invalida !== null) throw new Falha('argumento_invalido', `--categorias "${flags.categorias.slice(0, 200)}" (esperado \`a,b\` sem espaço nem vírgula sobrando): ${invalida}; nada foi gravado`);
+    }
+    return { task, veredito: v, rodada: Number(rodada), blocker: Number(blocker), major: Number(major), ...(categorias !== undefined ? { categorias } : {}) };
   }
   return { task, papel: cmd === 'iniciar' ? pos[1] : undefined };
 }
@@ -890,6 +945,71 @@ function configDoCommit(raiz) {
     const cfg = JSON.parse(git(raiz, 'show', 'HEAD:harness.config.json'));
     return cfg !== null && typeof cfg === 'object' && !Array.isArray(cfg) ? cfg : {};
   } catch { return {}; }
+}
+
+/**
+ * A config do commit base para a checagem rápida: ausente no commit ⇒ `{}` (sem checagem); `git` que falha ou JSON que não é objeto ⇒ recusa com a causa (nunca vira "sem checagem" em silêncio).
+ * `configDoCommit` segue como era para os outros chamadores.
+ */
+function configDoCommitParaRapidos(raiz) {
+  let existe;
+  try { existe = git(raiz, 'ls-tree', '--name-only', 'HEAD', '--', 'harness.config.json') !== ''; } catch (e) { throw falhaDeRepositorio(raiz, e, 'não li a config do commit base'); }
+  if (!existe) return {};
+  let texto;
+  try { texto = git(raiz, 'show', 'HEAD:harness.config.json'); } catch (e) { throw falhaDeRepositorio(raiz, e, 'não li a config do commit base'); }
+  let cfg;
+  try { cfg = JSON.parse(texto); } catch (e) { throw new Falha('config_ilegivel', `o harness.config.json do commit base não é JSON válido (${e.message}); conserte e repita; nada foi gravado`); }
+  if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Falha('config_ilegivel', 'o harness.config.json do commit base não é um objeto; conserte e repita; nada foi gravado');
+  return cfg;
+}
+
+/** Arquivos rastreados diferentes do HEAD (modificados, apagados, staged) na worktree. */
+function arquivosSujos(wt, task) {
+  try { return git(wt, 'diff', '--name-only', '-z', '--ignore-submodules=untracked', 'HEAD').split('\0').filter(Boolean); } catch (e) { throw falhaDeRepositorio(wt, e, `não li o estado da worktree de ${task}`); }
+}
+
+const listaDeArquivos = (sujos) => `${sujos.slice(0, 5).join(', ')}${sujos.length > 5 ? ` e mais ${sujos.length - 5}` : ''}`;
+
+/**
+ * GM-28 T7 (REQ-FLX-1): a checagem rápida do `concluir`. `gates.rapidos` vem do commit base (a fonte de `gates.suites`), nunca da árvore de trabalho. Sem a chave (ou com a lista vazia) não faz nada, sem aviso.
+ * Com a chave, o que se confere é o commit que o revisor recebe: `sha` é o da branch, lido 1 vez pelo `concluir` e o mesmo que ele grava. (1) Antes: `conferirAntes` (transição e sha_igual, sem gravar),
+ * HEAD == sha (senão `head_fora_da_branch`) e nenhum arquivo RASTREADO modificado sem commit (senão `arvore_suja`); não rastreado não conta. (2) Cada comando roda na worktree, com o TMPDIR dela: vermelho ⇒
+ * `rapido_vermelho` com o nome e as últimas 40 linhas; estourou o teto (60 s por comando, 90 s no total) ⇒ `rapido_lento`. (3) Depois: HEAD e branch ainda == sha e árvore limpa, senão `rapido_mudou_arvore`
+ * (comando que conserta o arquivo, como `eslint --fix`, deixaria o erro no commit que o revisor recebe). Toda recusa vem antes de gravar: nada é gravado e a rodada não conta. Vale também na reentrega (`--motivo`).
+ */
+async function conferirRapidos(c, wt, task, sha, conferirAntes) {
+  const { rapidos, erros } = rapidosDaConfig(configDoCommitParaRapidos(c.raiz));
+  if (erros.length > 0) throw new Falha('rapidos_invalidos', `${erros.join('; ')}; nada foi gravado`, { erros });
+  if (rapidos.length === 0) return;
+  conferirAntes();
+  let head;
+  try { head = git(wt, 'rev-parse', 'HEAD'); } catch (e) { throw falhaDeRepositorio(wt, e, `não li o HEAD da worktree de ${task}`); }
+  if (head !== sha) throw new Falha('head_fora_da_branch', `o HEAD da worktree de ${task} (${head.slice(0, 12)}) não é o commit da branch (${sha.slice(0, 12)}) que o concluir grava e o revisor recebe: volte a worktree para a branch e repita; nenhuma checagem rodou e nada foi gravado`, { head, sha });
+  const sujos = arquivosSujos(wt, task);
+  if (sujos.length > 0) {
+    throw new Falha('arvore_suja', `a worktree de ${task} tem ${sujos.length} arquivo(s) rastreado(s) modificado(s) sem commit (${listaDeArquivos(sujos)}): o concluir grava o sha da branch e o revisor só recebe o que está no commit; faça o commit ou desfaça a mudança e repita; nenhuma checagem rodou e nada foi gravado`, { arquivos: sujos });
+  }
+  const tmp = garantirTmpExterno(wt).dir;
+  const tetos = tetosDoAmbiente(process.env);
+  const r = await rodarRapidos({ rapidos, cwd: wt, env: { ...ambienteGit(), TMPDIR: tmp }, tetos });
+  if (!r.ok && r.motivo === 'lento') {
+    const quanto = r.limite === 'total' ? `do total de ${tetos.total / 1000} s` : `de ${tetos.cmd / 1000} s`;
+    throw new Falha('rapido_lento', `gates.rapidos "${r.nome}" passou ${quanto} e foi interrompido (SIGKILL no grupo de processos dele; quem saiu do grupo, como setsid ou daemon, não é alcançado); o commit não foi checado: deixe o comando mais curto e repita; nada foi gravado${r.saida === '' ? '' : `\n${r.saida}`}`, { nome: r.nome, limite: r.limite, saida: r.saida });
+  }
+  if (!r.ok) {
+    throw new Falha('rapido_vermelho', `gates.rapidos "${r.nome}" ${r.rc !== undefined ? `saiu ${r.rc}` : `terminou por sinal (${r.sinal})`}; conserte, faça o commit e repita o concluir; nada foi gravado\n${r.saida}`, { nome: r.nome, saida: r.saida, ...(r.rc !== undefined ? { rc: r.rc } : { sinal: r.sinal }) });
+  }
+  // depois dos comandos: o que passou foi o commit que o revisor recebe?
+  let headDepois;
+  let ramoDepois;
+  try { headDepois = git(wt, 'rev-parse', 'HEAD'); ramoDepois = git(wt, 'rev-parse', `refs/heads/${ramo(c, task)}`); } catch (e) { throw falhaDeRepositorio(wt, e, `não li o HEAD da worktree de ${task}`); }
+  if (headDepois !== sha || ramoDepois !== sha) {
+    throw new Falha('rapido_mudou_arvore', `a checagem mudou o commit de ${task} (era ${sha.slice(0, 12)}, agora HEAD ${headDepois.slice(0, 12)} e branch ${ramoDepois.slice(0, 12)}): o que passou não é o que o revisor recebe; faça o commit e repita; nada foi gravado`, { sha, head: headDepois, ramo: ramoDepois });
+  }
+  const sujosDepois = arquivosSujos(wt, task);
+  if (sujosDepois.length > 0) {
+    throw new Falha('rapido_mudou_arvore', `a checagem mudou arquivo: ${listaDeArquivos(sujosDepois)} (${sujosDepois.length} rastreado(s) diferente(s) do commit de ${task}): faça o commit e repita; nada foi gravado`, { arquivos: sujosDepois });
+  }
 }
 
 /**
@@ -1921,6 +2041,18 @@ function proxima(c, plano, flags) {
   if (origin.invalida) avisoOrigin.push(`config de origin inválida: ${origin.motivo}`);
   const ce = lerConfigEntrega(origin.cfg);
   for (const e of ce.erros) avisoOrigin.push(`entrega: ${e}`);
+  // GM-28 T4 (REQ-DNO-4, #150): entrega com `entrega.encerrada` VIGENTE (a regra única `encerramentoDe`, a do painel, da guarda, do Stop e do relógio: reaberta pelo dono volta ao normal) não pede nada:
+  // `esperar entrega_encerrada`, nunca concluir, despachar nem integrar. O lote do dono segue como o painel o mostra (o lembrete `next ⇒ main` sobrevive ao encerramento). Nada é gravado.
+  const enc = encerramentoDe(eventos, c.entrega);
+  if (enc.encerrada) {
+    const reabrir = `/gabarito-mestre:reabrir-entrega ${c.entrega}`;
+    return {
+      acao: { tipo: 'esperar', motivo: 'entrega_encerrada' },
+      lote: loteDoDono(plano, eventos, configDoLote(origin, ce)),
+      proximo: `a entrega ${c.entrega} está encerrada: não há o que fazer; para voltar a trabalhar nela, o dono digita ${reabrir}`,
+      aviso: [...avisoOrigin, `a entrega ${c.entrega} já está encerrada (PR #${enc.primeira.pr}, via ${enc.primeira.via}): não há o que concluir, despachar nem integrar; para voltar a trabalhar nela, o dono digita ${reabrir}`],
+    };
+  }
   const pol = politicaEfetiva(ce, plano.politica_entrega);
   if (!pol.ok) throw new Falha(pol.erro, pol.mensagem);
   const { sinais, aviso, slotsOrigem, ctx, agoraMs } = sinaisDe(c, cfg, eventos, flags);
@@ -2619,7 +2751,7 @@ async function vagaOuSessao(cmd, pos, flags, cwd) {
 }
 
 /**
- * GM-27 T5: `refs`, `assumir`, `mutar`, `mutacoes`, `recurso` e `esperar` desviam antes de `contexto` e `carregarPlano`; cada um vive no módulo dele, com as dependências injetadas
+ * GM-27 T5: `refs`, `assumir`, `mutar`, `mutacoes`, `recurso` e `esperar` (e, GM-28 T1, `veredito-entrega` e `metricas`) desviam antes de `contexto` e `carregarPlano`; cada um vive no módulo dele, com as dependências injetadas
  * (como `loop-vaga.mjs`). `contexto` e `carregarPlano` chegam como funções: o módulo que precisa da entrega as chama, e `nao_implementado` não depende de entrega nem de plano.
  * O que o módulo lança fora de `Falha` vira `excecao` sem o texto original (que pode citar caminho de clone, de conta ou URL).
  */
@@ -2630,6 +2762,7 @@ async function comandoDeModulo(cmd, pos, flags, cwd) {
   };
   const corpo = {
     refs: comandoRefs, assumir: loopDono.assumir, mutar: loopMutacoes.mutar, mutacoes: loopMutacoes.mutacoes, recurso: loopRecurso.recurso, esperar: loopEspera.esperar, recibo: loopRecibo.recibo,
+    'veredito-entrega': loopVeredito.vereditoEntrega, metricas: loopMetricas.metricas,
   }[cmd];
   try {
     return await corpo(deps, pos, flags);
@@ -2797,7 +2930,14 @@ async function executar(argv, cwd) {
         const liberada = daTask.slice(i + 1).some((e) => e.tipo === 'task.reaberta' && (e.dados?.origem === 'dono' || e.dados?.origem === 'sombra'));
         if (!liberada) throw new Falha('sha_igual', `o sha ${sha.slice(0, 12)} é o do último task.concluida de ${task}: faça o commit novo antes de concluir; nada foi gravado`);
       };
-      const evento = gravar(c, plano, 'task.concluida', { task, sha, ...(forma.motivo !== undefined ? { motivo: forma.motivo } : {}) }, shaIgual);
+      const dadosConcluida = { task, sha, ...(forma.motivo !== undefined ? { motivo: forma.motivo } : {}) };
+      // GM-28 T7 (REQ-FLX-1): a checagem rápida do projeto, antes de gravar e fora da trava do diário (até 90 s); vale também na reentrega. `conferirAntes` roda as recusas do gravar (transição, sha_igual) sem gravar.
+      const SO_CONFERIR = new Error('so-conferir');
+      const conferirAntes = () => {
+        try { gravar(c, plano, 'task.concluida', dadosConcluida, (candidato, eventos) => { shaIgual(candidato, eventos); throw SO_CONFERIR; }); } catch (e) { if (e !== SO_CONFERIR) throw e; }
+      };
+      await conferirRapidos(c, wt, task, sha, conferirAntes);
+      const evento = gravar(c, plano, 'task.concluida', dadosConcluida, shaIgual);
       // GM-33 T23 (REQ-CTX-1): o relatório e o recibo do implementador vão para a entrega; a entrega n é a contagem de `task.concluida` da task (a que acabou de ser gravada inclusive). Ausente é aviso, nunca recusa.
       const entrega = entregarRelatorioDaTask(c, plano, task, wt, 'implementador', (eventos) => eventos.filter((e) => e.tipo === 'task.concluida' && e.dados?.task === task).length, { shaEsperado: sha, resultado: 'concluida' });
       return { evento, ...entrega };
@@ -2841,10 +2981,16 @@ async function executar(argv, cwd) {
       };
       const dados = { task, veredito: forma.veredito, rodada: forma.rodada, blocker: forma.blocker, major: forma.major, ...(sha !== undefined ? { sha } : {}) };
       const evento = gravar(c, plano, 'review.veredito', dados, conferir);
+      // GM-28 T8 (REQ-FLX-2): a categoria vai logo depois do veredito (tipo próprio, a forma do veredito não muda), só com achado grave; a lista já foi conferida em `validarForma`, antes do 1º evento.
+      // Sem teste do APROVADO com contagem: a tabela de transições recusa APROVADO com BLOCKER ou MAJOR (`veredito.aprovado.com_achado`), então só o REPROVADO chega aqui com `grave`.
+      const grave = forma.blocker + forma.major > 0;
+      const categorias = grave && forma.categorias !== undefined ? gravar(c, plano, 'review.categorias', { task, rodada: forma.rodada, categorias: forma.categorias }) : undefined;
+      const semCategoria = grave && forma.categorias === undefined
+        ? [`veredito REPROVADO com BLOCKER ou MAJOR sem --categorias: gravado como está e não se repete (outro veredito da mesma rodada é recusado ou conta em dobro); a categoria passa a ser exigida na versão seguinte, então a partir do próximo REPROVADO passe --categorias <a,b> (${CATEGORIAS_DE_ACHADO.join(' | ')}), 1 a ${CATEGORIAS_POR_VEREDITO_MAX} por veredito`] : [];
       // GM-33 T23 (REQ-CTX-1): o relatório e o recibo do revisor, da rodada do veredito; o `sha` esperado é o do `iniciar revisor` (o commit que ele recebeu). Ausente é aviso, nunca recusa.
       const shaRecebido = ultimoDaTask(c, task, (e) => e.tipo === 'task.iniciada' && e.dados?.papel === 'revisor')?.dados?.sha;
       const entrega = entregarRelatorioDaTask(c, plano, task, caminhoWt(c, task), 'revisor', () => forma.rodada, { shaEsperado: shaRecebido, resultado: forma.veredito, blocker: forma.blocker, major: forma.major });
-      return { evento, ...entrega };
+      return { evento, ...(categorias !== undefined ? { categorias } : {}), ...entrega, ...(semCategoria.length > 0 ? { aviso: [...semCategoria, ...(entrega.aviso ?? [])] } : {}) };
     }
     case 'reabrir':
       tarefa(plano, task);

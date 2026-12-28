@@ -1,0 +1,170 @@
+[
+ {
+  "nome": "T6be_limpa_mesmo_na_forma_reduzida",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (conta === null || await jaAvisouSemLoop($, sessao, conta)) return;",
+  "para": "if (conta === null || await jaAvisouSemLoop($, sessao, conta)) return; if (limpar) await $.command.run({ command: 'clear' });",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bf_avisa_a_cada_turno",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (conta === null || await jaAvisouSemLoop($, sessao, conta)) return;",
+  "para": "if (conta === null) return;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bg_avisa_com_a_chave_desligada",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const limpar = dec.limpa === true || dec.avisa === true;",
+  "para": "const limpar = dec.limpa === true || dec.avisa === true || dec.motivo === 'chave_desligada';",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bh_so_limpa_avisa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const limpar = dec.limpa === true || dec.avisa === true;",
+  "para": "const limpar = dec.limpa === true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bi_conta_unica_motivo_e_limpar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "MOTIVOS_QUE_FALAM.has(dec.motivo) ? `motivo:${dec.motivo}` : null;",
+  "para": "MOTIVOS_QUE_FALAM.has(dec.motivo) ? 'limpar' : null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bj_um_so_aviso_de_motivo_para_todos",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "MOTIVOS_QUE_FALAM.has(dec.motivo) ? `motivo:${dec.motivo}` : null;",
+  "para": "MOTIVOS_QUE_FALAM.has(dec.motivo) ? 'motivo' : null;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bk_limite_fixo_em_vez_do_x_da_leitura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "{ percent: l.percent, x: d.x, agentesVivos",
+  "para": "{ percent: l.percent, x: 50, agentesVivos",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bl_lista_de_agentes_torta_vira_um_vivo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (!Array.isArray(lista)) return; // não saber quantos agentes vivem não é \"0 vivos\"",
+  "para": "",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bm_nao_grava_a_marca_no_store",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "try { await $.store.set(chave, true); } catch { /* idem */ }",
+  "para": "",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bn_ignora_a_marca_do_store",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if ((await $.store.get(chave)) !== undefined) return true;",
+  "para": "if (false) return true;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bo_marca_sem_o_id_da_sessao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const chave = `semloop:${sessao}:${conta}`;",
+  "para": "const chave = `semloop:${conta}`;",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bp_sem_id_de_sessao_avisa_assim_mesmo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (sessao === null) return;\n    const l = leituraDoMod(sessao, await usoAtual($), conversa.base);",
+  "para": "const l = leituraDoMod(sessao, await usoAtual($), conversa.base);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bq_decide_com_loop_ativo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "pausado: s.pausado, loopAtivo: false, ...sinais",
+  "para": "pausado: s.pausado, loopAtivo: true, ...sinais",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6br_config_do_repo_ignorada",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "config !== null && typeof config === 'object' ? config : CONTEXTO_PADRAO);",
+  "para": "CONTEXTO_PADRAO);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bs_base_da_conversa_descartada",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "const l = leituraDoMod(sessao, await usoAtual($), conversa.base);",
+  "para": "const l = leituraDoMod(sessao, await usoAtual($), null);",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bt_aviso_sem_o_guarde_antes",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "guarde antes o que precisar continuar (a conversa se perde) e digite /clear",
+  "para": "digite /clear",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bu_pausa_com_o_texto_do_nucleo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "${dec.motivo === 'pausado' ? 'Não limpa: há pausa (.harness/PAUSAR)' : dec.diz}.",
+  "para": "${dec.diz}.",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bv_nao_interativo_avisa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "if (!(await haOndeDigitar($))) return;",
+  "para": "",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bw_desktop_sem_tela_avisa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "return Array.isArray(l) && l.length > 0; } catch { return false; }",
+  "para": "return true; } catch { return false; }",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6bx_desktop_nunca_avisa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "try { const l = await $.session.surfaces();",
+  "para": "try { const l = []; await $.session.surfaces();",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ },
+ {
+  "nome": "T6by_percent_do_aviso_nao_e_o_cru",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "o contexto está em ${pctTexto(l.percent)} %",
+  "para": "o contexto está em ${pctTexto(d.percent ?? l.percent)} %",
+  "teste": "MOD_TEST_TIMEOUT=300 bash scripts/test/mod-test.sh",
+  "cwd": "plugins/gabarito-mestre"
+ }
+]

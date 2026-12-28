@@ -1110,7 +1110,9 @@ export function estadoDoPainel(cwd, opts = {}) {
     try {
       raiz = contexto(cwd, { entrega: opts.entrega ?? '_sem-id' }).raiz;
     } catch (e) {
-      if (e?.erro !== 'fora_de_repo') throw e;
+      // GM-28 T4 (REQ-MIU-1): git que não roda (`git_indisponivel`: licença do Xcode, executável ausente) mostra o mesmo que mostrava antes (`fora`), com a causa no aviso; o painel não cai.
+      if (e?.erro === 'git_indisponivel') avisos.push(String(e.message).slice(0, 500));
+      else if (e?.erro !== 'fora_de_repo') throw e;
     }
     const origin = raiz === null ? { cfg: null, fonte: 'nenhuma', invalida: false } : lerConfigOrigin(raiz);
     if (origin.invalida === true) avisos.push(`config de origin/HEAD inválida (${origin.motivo})`);
@@ -1138,10 +1140,19 @@ export function estadoDoPainel(cwd, opts = {}) {
     const eventos = lido.eventos;
 
     // DP-3 aj. 4: specs (com e sem plano) do checkout da sessão, o mesmo de `aprovarSpec`/`lerSpecs` do loop; diário na raiz principal
-    const sessaoRaiz = raiz === null ? null : checkoutDaSessao(cwd);
+    let sessaoRaiz = null;
     let specs = [];
     if (raiz !== null) {
-      try { specs = lerSpecs(sessaoRaiz, idPadrao); } catch (e) { if (typeof e?.erro !== 'string') throw e; fontes.push(FONTE.specs); }
+      try { sessaoRaiz = checkoutDaSessao(cwd); } catch (e) {
+        // GM-28 T4 r3 (REQ-MIU-1): git que não roda só aqui (`git_indisponivel`): o painel não cai; diário e plano vêm da raiz principal, as specs contam como fonte não lida
+        // (nunca as da raiz principal no lugar: daria a spec de outra branch) e a causa vai no aviso. Outro erro (com ou sem código) recusa, como antes.
+        if (e?.erro !== 'git_indisponivel') throw e;
+        avisos.push(String(e.message).slice(0, 500));
+        fontes.push(FONTE.specs);
+      }
+      if (sessaoRaiz !== null) {
+        try { specs = lerSpecs(sessaoRaiz, idPadrao); } catch (e) { if (typeof e?.erro !== 'string') throw e; fontes.push(FONTE.specs); }
+      }
     }
     const ativ = raiz === null ? { ultimas: [], ultima: null, diarios: [], handbacks: {}, semId: null } : atividades(raiz, fontes);
     // GM-15 T8 (REQ-ENT-1 d): a entrega encerrada que o painel mostra: a da branch (ou `--entrega`); sem ela, a última conhecida (a do "sem entrega em
@@ -1191,8 +1202,9 @@ export function estadoDoPainel(cwd, opts = {}) {
     let specSha = null;
     let titulo = null;
     if (plano !== null && typeof plano.spec === 'string' && plano.spec !== '') {
-      const s = lerSpec(sessaoRaiz, plano);
-      if (s.ok) { specSha = s.sha256; titulo = tituloDe(s.bytes); } else avisos.push(`spec: ${s.erro} (${s.mensagem})`);
+      // sem o checkout da sessão (git parado) a spec não se lê: a causa já está nos avisos e a fonte em `fontes`; specSha e título ficam null
+      const s = sessaoRaiz === null ? null : lerSpec(sessaoRaiz, plano);
+      if (s === null) { /* não lida */ } else if (s.ok) { specSha = s.sha256; titulo = tituloDe(s.bytes); } else avisos.push(`spec: ${s.erro} (${s.mensagem})`);
     } else if (id !== null) {
       const daEntrega = specs.filter((s) => s.pbi === id);
       if (daEntrega.length === 1 && daEntrega[0].titulo !== '') titulo = daEntrega[0].titulo;

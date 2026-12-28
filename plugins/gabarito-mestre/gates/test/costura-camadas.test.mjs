@@ -25,7 +25,9 @@ import * as nucleo from '../dist/loop.js';
 import { codigoPonte, contextoDaDecisao } from '../dist/pouso.js';
 import { CONTEXTO_PADRAO } from '../dist/limite-contexto.js';
 import * as V from '../dist/vaga.js';
-import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
+import { ESPEC_DO_CLI, Falha } from '../scripts/loop.mjs';
+import * as loopMetricas from '../scripts/loop-metricas.mjs';
+import * as loopVeredito from '../scripts/loop-veredito.mjs';
 import { consultarRegraBaseAlta } from '../../mod/gabarito.mjs';
 import { projetoDe } from '../lib/restauro.mjs';
 import { montar, rodar } from './_adaptador-helpers.mjs';
@@ -890,24 +892,40 @@ test('recursos-da-task-no-integrar: o `integrar` real restaura antes de medir o 
 
 // ═══ Nenhum módulo vazio (GM-32 T40, troca o `modulos-da-2-8-0-preenchidos` da GM-27 T19; a 2.8.1 preencheu `loop-mutacoes` e `loop-espera`) ═════════════════════════════════
 
-test('nenhum-modulo-vazio: nenhum comando do ESPEC, subcomando a subcomando, responde nao_implementado; `assumir` (loop-dono), `recurso limpar` (loop-recurso), `esperar` (loop-espera), `mutar` e `mutacoes` (loop-mutacoes) respondem com a recusa do corpo real, sem gravar', async () => {
+/** GM-28 T1: os 2 comandos que nasceram vazios na 2.9.0 (T9 preenche `loop-veredito.mjs`, T10 `loop-metricas.mjs`). */
+const VAZIOS_DA_2_9_0 = ['veredito-entrega', 'metricas'];
+/** GM-28 T1: o módulo ainda responde `nao_implementado`? Chama o corpo com `deps` que lança em qualquer chave além de `Falha`: o esqueleto recusa sem tocar nelas, o preenchido lança outra coisa. Quando a T9 ou a T10 preenche o módulo, o teste passa a exigir que o comando não o responda mais, sem mudar de arquivo. */
+async function moduloAindaVazio(corpo) {
+  const deps = new Proxy({ Falha }, { get(alvo, k) { if (k === 'Falha') return alvo.Falha; throw new Error(`leu deps.${String(k)}`); } });
+  try { await corpo(deps, [], {}); return false; } catch (e) { return e instanceof Falha && e.message.includes('ainda não implementado'); }
+}
+
+test('nenhum-modulo-vazio: nenhum comando do ESPEC, subcomando a subcomando, responde nao_implementado (salvo `veredito-entrega` e `metricas`, vazios da 2.9.0); `assumir` (loop-dono), `recurso limpar` (loop-recurso), `esperar` (loop-espera), `mutar` e `mutacoes` (loop-mutacoes) respondem com a recusa do corpo real, sem gravar', async () => {
   // a varredura inteira: todo comando do ESPEC (e cada subcomando dele), com os posicionais e as flags obrigatórias de enchimento, num repositório descartável com o `claude` FALSO no PATH
   const varrida = ambiente({ plano: PLANO_UMA });
   const extra = { PATH: `${FAKE_BIN}:${varrida.env.PATH}`, FAKE_CLAUDE_DIR: mkdtempSync(join(tmpdir(), 'gm32-t40v-')), CLAUDE_CODE_SESSION_ID: 'S1' };
   assert.equal(`${extra.PATH}`.split(':').find((d) => existsSync(join(d, 'claude'))), FAKE_BIN, 'sessão real nunca em teste');
   const vistos = [];
+  const vazios = [];
+  for (const [cmd, corpo] of [['veredito-entrega', loopVeredito.vereditoEntrega], ['metricas', loopMetricas.metricas]]) if (await moduloAindaVazio(corpo)) vazios.push(cmd);
+  assert.deepEqual(vazios.filter((c) => !VAZIOS_DA_2_9_0.includes(c)), [], 'só os 2 comandos da 2.9.0 podem ser vazios');
   for (const [cmd, spec] of Object.entries(ESPEC_DO_CLI)) {
     for (const sub of spec.subs ?? [null]) {
       const posicionais = Array.from({ length: spec.pos ?? 0 }, () => 'T1');
       const obrigatorias = (spec.obrig ?? []).flatMap((f) => [`--${f}`, 'x']);
       const r = varrida.cli([cmd, ...(sub === null ? [] : [sub]), ...posicionais, ...obrigatorias], { extra });
       vistos.push(sub === null ? cmd : `${cmd} ${sub}`);
-      assert.doesNotMatch(r.out + r.err, /nao_implementado/, `${cmd}${sub === null ? '' : ` ${sub}`}: módulo vazio (${r.out.slice(0, 200)})`);
+      // GM-28 T1: `veredito-entrega` (T9) e `metricas` (T10) nascem vazios; a varredura espera `nao_implementado`, rc 1, do comando cujo módulo ainda é o esqueleto, e só dele.
+      if (vazios.includes(cmd)) {
+        assert.deepEqual([r.rc, r.j?.erro], [1, 'nao_implementado'], `${cmd}: módulo vazio da 2.9.0 (${r.out.slice(0, 200)})`);
+      } else {
+        assert.doesNotMatch(r.out + r.err, /nao_implementado/, `${cmd}${sub === null ? '' : ` ${sub}`}: módulo vazio (${r.out.slice(0, 200)})`);
+      }
       assert.notEqual(r.rc, null, `${cmd}: o comando terminou`);
     }
   }
   assert.ok(vistos.length >= Object.keys(ESPEC_DO_CLI).length, 'a varredura passou por todo comando');
-  for (const c of ['assumir', 'mutar', 'mutacoes', 'esperar', 'refs preparar', 'recurso limpar']) assert.ok(vistos.includes(c), `a varredura leva ${c}`);
+  for (const c of ['assumir', 'mutar', 'mutacoes', 'esperar', 'refs preparar', 'recurso limpar', ...VAZIOS_DA_2_9_0]) assert.ok(vistos.includes(c), `a varredura leva ${c}`);
   // as recusas de cada módulo, uma a uma (a varredura acima vem primeiro: um módulo vazio é achado nela, no comando dele)
   const amb = ambiente({ plano: PLANO_UMA });
   const antes = fotografia(amb.dir);

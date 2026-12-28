@@ -30,7 +30,16 @@ export const TIPOS_EVENTO                        = Object.freeze([
   'pergunta.dono', 'recibo.gravado', 'aviso.sessao', 'sessao.limpa',
   // GM-33 T22: a marca do prompt do dono que o hook UserPromptSubmit grava (tipo próprio: dono.mensagem abre a pendência de aprendizado)
   'dono.prompt',
+  // GM-28 T1 (REQ-FLX-2, REQ-REG-7): as categorias do achado e o veredito do review da entrega (tipos novos da 2.9.0; o `review.veredito` não ganha campo)
+  'review.categorias', 'veredito.entrega',
 ]                                         );
+
+/** GM-28 T1 (REQ-FLX-2): as categorias de um achado de review, lista fechada (revista se `outro` passar de 30 % em 30 vereditos). Fonte única: a forma, o CLI e as métricas leem esta. */
+export const CATEGORIAS_DE_ACHADO                    = Object.freeze([
+  'teste_ausente', 'teste_passa_por_acidente', 'regra_de_acesso', 'regra_de_negocio', 'contrato', 'concorrencia', 'escopo', 'documento', 'outro',
+]);
+/** GM-28 T1: quantas categorias um veredito leva (1 a 5). */
+export const CATEGORIAS_POR_VEREDITO_MAX = 5;
 
 /** Lista runtime da união `MotivoParar` (GM-14), conferida do mesmo jeito. */
 export const MOTIVOS_PARAR                         = Object.freeze([
@@ -841,6 +850,57 @@ export function reciboInvalido(recibo         )                {
   }
 }
 
+// ── GM-28 T1 (REQ-FLX-2, REQ-REG-7): as categorias do achado e o veredito do review da entrega ─────────────────────────────────────
+
+const VEREDITOS_DA_ENTREGA                    = ['APROVADO', 'REPROVADO'];
+const RELATORIO_MAX = 200;
+
+/** `categorias`: lista de 1 a `CATEGORIAS_POR_VEREDITO_MAX` itens da lista fechada, sem furo nem repetição (a repetida contaria 2 vezes na métrica por categoria). Confere o tamanho ANTES de andar na lista. */
+function listaDeCategorias(o     )                {
+  const v = campo(o, 'categorias');
+  if (v === undefined) return obrigatorio('categorias');
+  if (!Array.isArray(v)) return 'campo `categorias` inválido: esperado lista de categorias';
+  if (v.length === 0) return `campo \`categorias\` inválido: lista vazia, esperado de 1 a ${CATEGORIAS_POR_VEREDITO_MAX}`;
+  if (v.length > CATEGORIAS_POR_VEREDITO_MAX) return `campo \`categorias\` inválido: ${v.length} itens, esperado de 1 a ${CATEGORIAS_POR_VEREDITO_MAX}`;
+  for (let i = 0; i < v.length; i++) {
+    // o furo de uma lista esparsa lê `undefined`, que a lista fechada não tem; `includes` compara sem conversão, então o que não é texto nunca casa
+    if (!CATEGORIAS_DE_ACHADO.includes(v[i]          )) return `campo \`categorias\` inválido: o item ${i + 1} não é uma categoria da lista (${CATEGORIAS_DE_ACHADO.join(' | ')})`;
+  }
+  return new Set(v).size === v.length ? null : 'campo `categorias` inválido: categoria repetida';
+}
+
+/** `review.categorias {task, rodada, categorias}`: forma fechada; a forma do `review.veredito` não muda (spec, seção 8, Volta). */
+const reviewCategorias        = (o) => primeiro(
+  chaveExtra(o, ['task', 'rodada', 'categorias'], '`review.categorias` carrega só {task, rodada, categorias}'),
+  taskObrigatoria(o), inteiroPos(o, 'rodada'), listaDeCategorias(o),
+);
+
+/** Caminho relativo de 1 linha (sem `..`, nem quebra Unicode) com no máximo `max` caracteres: nunca o caminho do clone. */
+function caminhoCurto(o     , nome        , max        )                {
+  const v = campo(o, nome);
+  if (v === undefined) return obrigatorio(nome);
+  if (typeof v !== 'string' || !caminhoRelativo(v) || temControleUnicode(v)) return `campo \`${nome}\` inválido: esperado caminho relativo de 1 linha, sem \`..\``;
+  const n = contar(v);
+  return n > max ? `campo \`${nome}\` inválido: ${n} caracteres, máximo ${max}` : null;
+}
+
+/** `veredito.entrega {veredito, sha, rodada, blocker, major, relatorio}`: APROVADO nunca leva blocker nem major acima de 0. */
+const vereditoEntrega        = (o) => {
+  const blocker = campo(o, 'blocker');
+  const major = campo(o, 'major');
+  const aprovado = campo(o, 'veredito') === 'APROVADO';
+  return primeiro(
+    chaveExtra(o, ['veredito', 'sha', 'rodada', 'blocker', 'major', 'relatorio'], '`veredito.entrega` carrega só {veredito, sha, rodada, blocker, major, relatorio}'),
+    exigirEnum(o, 'veredito', VEREDITOS_DA_ENTREGA),
+    campo(o, 'sha') === undefined ? obrigatorio('sha') : opcionalSha(o),
+    inteiroPos(o, 'rodada'), inteiroNaoNegativo(o, 'blocker'), inteiroNaoNegativo(o, 'major'),
+    caminhoCurto(o, 'relatorio', RELATORIO_MAX),
+    // chegou aqui só com blocker e major inteiros ≥ 0 (a ordem do `primeiro`)
+    aprovado && (blocker          ) > 0 ? 'campo `blocker` inválido: APROVADO não convive com blocker acima de 0' : null,
+    aprovado && (major          ) > 0 ? 'campo `major` inválido: APROVADO não convive com major acima de 0' : null,
+  );
+};
+
 const REGRAS                             = new Map               ([
   ['sombra.consulta', (o) => primeiro(exigirHash(o), exigirReqOuTask(o))],
   ['decisao.sombra', decisaoSombra],
@@ -918,6 +978,9 @@ const REGRAS                             = new Map               ([
   ['recibo.gravado', reciboGravado],
   ['aviso.sessao', (o) => primeiro(chaveExtra(o, ['apelido', 'chave'], '`aviso.sessao` carrega só {apelido, chave}'), exigirApelido(o), textoLinhaNovo(o, 'chave', 120))],
   ['sessao.limpa', (o) => primeiro(chaveExtra(o, ['via'], '`sessao.limpa` carrega só {via}'), exigirEnum(o, 'via', ['mod']))],
+  // GM-28 T1 (REQ-FLX-2, REQ-REG-7): as categorias do achado e o veredito do review da entrega; forma fechada, o caminho do relatório sempre relativo.
+  ['review.categorias', reviewCategorias],
+  ['veredito.entrega', vereditoEntrega],
   ['entrega.encerrada', entregaEncerrada],
   ['entrega.reaberta', entregaReaberta],
   ['pr.parcial', prParcial],
