@@ -25,6 +25,8 @@ Autonomia e fluxo (GM-28): a conversa sem loop ganha o aviso de pouso (desligado
 - **O aviso de pouso sem loop vem desligado.** Para ligar, ponha `"contexto": { "pouso_sem_entrega": true }` no `harness.config.json` que chega a `origin/HEAD`; a config só da árvore local nunca liga. Para desligar, volte a `false` ou tire a chave. A chave só aceita `true` ou `false`; outro valor vale `false`, com aviso.
 - **`gates.rapidos` só vale onde for declarado.** Quem não a declara não vê mudança no `concluir`. Quem a declara passa a ter o `concluir` recusado quando um comando da lista falha: declare só o que roda rápido (lint, tipos).
 - **Sem `--categorias` o veredito segue sendo gravado**, com aviso, e o `decidir` sem review da entrega só avisa. Nesta versão nenhum dos dois recusa.
+- **O `proxima` de uma entrega encerrada passa a esperar** (`esperar`, motivo `entrega_encerrada`), no 1º dia e sem ligar nada: quem lê a resposta em script ou em rotina própria, esperando `concluir` ou `despachar` ali, passa a ler `esperar` e a mandar o dono reabrir, se for o caso.
+- **Com o git parado o código da recusa passa de `fora_de_repo` a `git_indisponivel`**, também sem ligar nada: quem casa esse código em script próprio troca ou acrescenta o novo. A pasta que não é repositório segue `fora_de_repo`.
 - **Atualize o plugin em todos os escopos em que ele está instalado.** Uma sessão que segue na 2.8.5 não entende os 2 tipos novos do diário e pede ao dono atualizar o plugin (ver "Volta").
 
 ### Volta
@@ -46,6 +48,8 @@ A 2.8.5 lê o diário da 2.9.0: os 2 tipos novos não derrubam nada (nenhum `dia
 - No `metricas`, o início da espera pela aprovação da spec só aparece em 14 das 139 aprovações medidas no spike; onde não aparece, o tempo cai em "sem causa".
 - O `veredito-entrega` não prova quem fez o review; a ligação com o agente revisor fica para a 2.10.0. Rodado na worktree de uma task, grava o sha daquela worktree, e o `decidir` de lá deixa de avisar; o aviso só vale no checkout da branch da entrega.
 - A categoria do achado é opcional e o `decidir` sem review só avisa: nenhum dos dois recusa nesta versão. A lista de categorias deve ser revista se `outro` passar de 30 % em 30 vereditos.
+- O `metricas` conta "sem categoria" a menos quando a task volta à rodada 1 depois de o dono liberar o teto: ele casa a categoria com a reprovação pela task e pela rodada, e a rodada recomeça em 1. Medido: 2 reprovações com categoria, a liberação do teto e 2 sem categoria dão `total: 4` e `sem_categoria: 0`, quando o certo é 2; com 2 vereditos da mesma rodada, `total: 3` e `sem_categoria: 0`. O `por_categoria` sai certo.
+- A conversa numa entrega encerrada que tem `plano.json` não recebe o aviso de pouso: o mod a trata como loop ativo, e o `pousar` do loop recusa com `entrega_publicada`. Só a conversa sem entrega, ou com entrega sem `plano.json`, tem o aviso.
 - A `volta-2-8-5` precisa da tag `gabarito-mestre--v2.8.5` no clone: o job `gates` do CI faz checkout sem tags (`.github/workflows/ci.yml`), então lá ela sai `skip`, e a prova da volta só roda no clone local.
 - A fumaça roda os scripts do CLI e os hooks do dono; o `claude`, o mod, o `gh` real e o Linux ficam de fora. O aviso de pouso é provado em `mod/test`.
 

@@ -2339,6 +2339,39 @@ test('changelog-volta-e-limites-2-9-0: a Volta diz o que a 2.8.5 lê e o que vol
   assert.doesNotMatch(volta, /entrega_nao_inferida/);
 });
 
+test('changelog-ajustes-finais-2-9-0: "Para quem já usa" diz o `proxima` encerrado e o código com o git parado; os limites dizem a conta do `metricas` e a conversa numa entrega encerrada com plano', () => {
+  const sec = sec290();
+  const usa = trechoDoChangelog(sec, 'Para quem já usa');
+  assert.match(linhaCom(usa, /^- \*\*O `proxima` de uma entrega encerrada passa a esperar\*\*/, 'Para quem já usa'), /`esperar`, motivo `entrega_encerrada`\), no 1º dia e sem ligar nada: quem lê a resposta em script/);
+  const gitL = linhaCom(usa, /^- \*\*Com o git parado o código da recusa passa de `fora_de_repo` a `git_indisponivel`\*\*/, 'Para quem já usa');
+  assert.match(gitL, /quem casa esse código em script próprio troca ou acrescenta o novo/);
+  assert.match(gitL, /A pasta que não é repositório segue `fora_de_repo`\./);
+  const lim = trechoDoChangelog(sec, 'Limites declarados');
+  const met = linhaCom(lim, /^- O `metricas` conta "sem categoria" a menos/, 'Limites declarados');
+  assert.match(met, /quando a task volta à rodada 1 depois de o dono liberar o teto/);
+  assert.match(met, /pela task e pela rodada, e a rodada recomeça em 1/);
+  assert.match(met, /dão `total: 4` e `sem_categoria: 0`, quando o certo é 2; com 2 vereditos da mesma rodada, `total: 3` e `sem_categoria: 0`\. O `por_categoria` sai certo\./);
+  const enc = linhaCom(lim, /^- A conversa numa entrega encerrada que tem `plano\.json` não recebe o aviso de pouso/, 'Limites declarados');
+  assert.match(enc, /o mod a trata como loop ativo, e o `pousar` do loop recusa com `entrega_publicada`/);
+  assert.match(enc, /Só a conversa sem entrega, ou com entrega sem `plano\.json`, tem o aviso\./);
+});
+
+test('ci-teto-do-mod: o MOD_TEST_TIMEOUT do ci.yml é 3 vezes a mediana arredondada da amostra de 20 runs que o comentário traz (378)', () => {
+  const ci = readFileSync(join(RAIZ, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const teto = ci.match(/MOD_TEST_TIMEOUT=(\d+) bash scripts\/test\/mod-test\.sh/);
+  assert.ok(teto !== null, 'o ci.yml passa MOD_TEST_TIMEOUT ao mod-test.sh');
+  assert.equal(ci.match(/MOD_TEST_TIMEOUT=/g).length, 1, 'um só MOD_TEST_TIMEOUT no ci.yml');
+  const amostra = ci.match(/mediana de 20 runs verdes de 2026-12-28 \(segundos:([\d \n#]+);/);
+  assert.ok(amostra !== null, 'o comentário da emenda 7 traz a amostra');
+  const n = amostra[1].replace(/#/g, ' ').trim().split(/\s+/).map(Number).sort((a, b) => a - b);
+  assert.equal(n.length, 20, 'a amostra tem 20 números');
+  const mediana = (n[9] + n[10]) / 2;
+  assert.equal(mediana, 125.5, 'a mediana da amostra');
+  assert.match(ci, /mediana = \(124\+127\)\/2 = 125,5, arredondada para 126\) => 378 s\./);
+  assert.equal(3 * Math.round(mediana), 378, 'a conta do comentário');
+  assert.equal(Number(teto[1]), 378, 'o teto é 3 vezes a mediana arredondada');
+});
+
 test('texto-da-2-9-0-readme: o README diz a 2.9.0 em 1 parágrafo, depois do da 2.8.5, com os parciais, e aponta o CHANGELOG [2.9.0]', () => {
   const readme = fonte('..', '..', 'README.md');
   const p = readmeDa290();
@@ -2354,7 +2387,7 @@ test('texto-da-2-9-0-readme: o README diz a 2.9.0 em 1 parágrafo, depois do da 
 test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cada, sem repetir, e saem os que a 2.9.0 resolveu; a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele', () => {
   const linhas = backlogDaRaiz().split('\n').filter((x) => x.startsWith('| '));
   const novas = linhas.filter((x) => /^\| (MINOR )?GM-28 /.test(x));
-  assert.equal(novas.length, 22, `${novas.length} linhas da GM-28`);
+  assert.equal(novas.length, 29, `${novas.length} linhas da GM-28`);
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-28 citam caminho da máquina, nome de projeto ou PBI');
   for (const re of [
@@ -2364,6 +2397,9 @@ test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cad
     /^\| MINOR GM-28 \(T4\): `gates\/scripts\/entrega\.mjs:96-102`/, /^\| MINOR GM-28 \(T9 r1\): `gates\/scripts\/loop-veredito\.mjs` \(`lerCheckout`\)/, /^\| MINOR GM-28 \(T9 r1\): `gates\/scripts\/loop-veredito\.mjs` \(`relatorioConferido`\)/,
     /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:231`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:20`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/test\/metricas\.test\.ts:583`/,
     /^\| MINOR GM-28 \(T4 r3\): `gates\/scripts\/painel\.mjs:1214`/, /^\| MINOR GM-28 \(T1 r2\): `gates\/test\/mutacoes\/gm28-t1\.json`/, /^\| MINOR GM-28 \(T6b r1\): `mod\/gabarito\.mjs:1014`/, /^\| MINOR GM-28 \(T6b r2\): `mod\/gabarito\.mjs:1032`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/lib\/rapidos\.mjs:113-119`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/test\/mutacoes\/gm28-t7\.json`/, /^\| MINOR GM-28 \(T8 r1\): `gates\/scripts\/loop-recibo\.mjs:234`/, /^\| MINOR GM-28 \(T8 r2\): `gates\/test\/veredito-categorias\.test\.mjs:64`/, /^\| MINOR GM-28 \(T12\): `scripts\/test\/mod-test\.sh:4`/,
+    /^\| MINOR GM-28 \(T7, integrar a1\): `gates\/test\/concluir-rapidos\.test\.mjs:659`/, /^\| MINOR GM-28 \(review final\): `gates\/src\/metricas\.ts:274` e `:278`/, /^\| MINOR GM-28 \(review final\): `gates\/test\/metricas\.test\.ts`: nenhum teste tem 2 reprovações da mesma task e rodada/,
+    /^\| MINOR GM-28 \(review final\): `gates\/scripts\/loop\.mjs:231-243` \(`falhaDeRepositorio`\)/, /^\| MINOR GM-28 \(review final\): `gates\/scripts\/stop-loop\.mjs`/,
+    /^\| MINOR GM-28 \(T11 r3\): `gates\/test\/mutacoes\/gm28-t11\.json` \(campo `teste` de `T11a13`/, /^\| MINOR GM-28 \(T11 r3\): `gates\/test\/skill-gm28\.test\.mjs:381`/,
     /^\| GM-28 \(processo do CLI\): o `veredito` depois de `liberar`/,
   ]) assert.equal(novas.filter((x) => re.test(x)).length, 1, `a linha não está 1 vez no backlog: ${re}`);
   // os que a 2.9.0 resolveu não ficam: o limite da `retomadaValida` foi para o CHANGELOG, o `aviso_review` ganhou a ordem na referência, a `proxima` de entrega encerrada espera
