@@ -416,6 +416,30 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T4zzc_realpath_volta_para_dentro_do_try",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    topo = git(cwd, 'rev-parse', '--show-toplevel');\n  } catch (e) {\n    throw falhaDeRepositorio(cwd, e, 'não é um checkout git');\n  }\n  return realpathSync(topo);",
+  "para": "    topo = realpathSync(git(cwd, 'rev-parse', '--show-toplevel'));\n  } catch (e) {\n    throw falhaDeRepositorio(cwd, e, 'não é um checkout git');\n  }\n  return topo;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-checkout-inexistente test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zzd_painel_cai_com_checkout_inexistente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "        if (typeof e?.erro === 'string') throw e;\n        avisos.push(`não consegui resolver",
+  "para": "        throw e;\n        avisos.push(`não consegui resolver",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=checkout-inexistente test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zze_painel_checkout_inexistente_sem_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "        sessaoRaiz = raiz;\n      }",
+  "para": "        sessaoRaiz = raiz; avisos.pop();\n      }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=checkout-inexistente test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T4zzb_responder_modulo_ausente_repete_nada_foi_gravado",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
   "de": "throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);\n  }\n  return loop.raizPrincipal(cwd);",
