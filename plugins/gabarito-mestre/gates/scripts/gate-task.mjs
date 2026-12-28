@@ -622,7 +622,10 @@ export async function avaliar(opts) {
       if (!verde) continue;
       let tirou = false;
       try { tirou = retirarMarca(sessao.arq, sessao.impressao); } catch { falhar(`recurso ${sessao.recurso}: restaurado, mas a marca não saiu (a pasta de estado recusou); ${apontaLimpar(sessao.recurso)}`); continue; }
-      tirou ? ok(`recurso ${sessao.recurso} restaurado e conferido`) : aviso(`recurso ${sessao.recurso} restaurado; a marca foi trocada por outro gate e fica`);
+      // só `true` é "tirou": `{ pid }` (a retirada está com outro gate vivo) é objeto e contaria como verdadeiro
+      if (tirou === true) ok(`recurso ${sessao.recurso} restaurado e conferido`);
+      else if (tirou === false) aviso(`recurso ${sessao.recurso} restaurado; a marca foi trocada por outro gate e fica`);
+      else aviso(`recurso ${sessao.recurso} restaurado; a retirada da marca está em uso pelo gate de pid ${tirou.pid} e a marca fica`);
     }
     limpo(status()).join('\n') !== limpo(posSuites).join('\n') ? falhar('mutação deixou árvore alterada') : ok('árvore restaurada após mutações');
   }
