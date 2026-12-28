@@ -19,7 +19,7 @@
     "Sem sinal de comando em segundo plano ou de pergunta aberta ao dono ⇒ a T6b entrega a forma reduzida (só o aviso com o comando, sem limpar): esperar um tempo fixo não protege nenhum dos dois.",
     "O arquivo termina com 1 linha: \"forma da T6b: inteira\" ou \"forma da T6b: reduzida\". Antes de despachar a T6b, o orquestrador grava essa escolha no diário com loop.mjs desvio, citando o arquivo."
    ],
-   "teste_afetado": "test -s docs/aprendizados/gm28-medicoes/m3-pouso.md"
+   "teste_afetado": "node --input-type=module -e \"import test from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; test('m3-pouso-diz-a-forma', () => { const t = readFileSync('docs/aprendizados/gm28-medicoes/m3-pouso.md', 'utf8').trimEnd(); assert.match(t.split('\\\\n').at(-1), /^forma da T6b: (inteira|reduzida)$/); });\""
   },
   {
    "id": "T1",
@@ -75,8 +75,14 @@
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+    "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+    "plugins/gabarito-mestre/gates/scripts/responder.mjs",
     "plugins/gabarito-mestre/gates/test/proxima-encerrada.test.mjs",
     "plugins/gabarito-mestre/gates/test/git-indisponivel.test.mjs",
+    "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/responder.test.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t4.json"
    ],
    "reqs": [
@@ -89,6 +95,8 @@
     "git-indisponivel-diz-a-causa: git falso que sai com a mensagem da licença ⇒ git_indisponivel citando a licença e o comando; git ausente do PATH ⇒ git_indisponivel; pasta fora de repositório ⇒ fora_de_repo.",
     "liberar-do-dono-com-git-parado: pelo hook liberar-teto.mjs, a recusa traz git_indisponivel e a causa, não fora_de_repo.",
     "stop-loop.test.mjs e relogio.test.mjs passam sem mudar.",
+    "git-parado-no-painel: com o git falso da licença, painel.mjs estado não cai por git_indisponivel: mostra o que mostrava antes da T4, com a causa no aviso.",
+    "git-parado-nos-irmaos: sombra.mjs e responder.mjs recusam com git_indisponivel e a causa; pasta fora de repositório segue igual nos 3. entrega.mjs fica fora (é da T9) e vai ao backlog.",
     "Mutações, nos 2 testes novos com --test-name-pattern: T4a a encerrada segue devolvendo concluir; T4b a reaberta segue em espera; T4c licença sai como fora_de_repo; T4d pasta fora de repositório sai como git_indisponivel."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/proxima-encerrada.test.mjs test/git-indisponivel.test.mjs test/liberar-teto.test.mjs test/stop-loop.test.mjs test/relogio.test.mjs",
