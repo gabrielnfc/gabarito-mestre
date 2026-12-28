@@ -164,6 +164,20 @@ test('git-indisponivel-sonda-que-passa-nao-vira-fora-de-repo: a 1ª chamada falh
   assert.equal(r.checkout?.erro, 'git_indisponivel', JSON.stringify(r));
 });
 
+test('git-indisponivel-checkout-inexistente: o git sai 0 e imprime uma pasta que não existe ⇒ o erro do fs passa como é (ENOENT), nem git_indisponivel nem fora_de_repo', () => {
+  const codigo = `
+    import { checkoutDaSessao } from ${JSON.stringify(LOOP)};
+    try { checkoutDaSessao(process.argv[1]); process.stdout.write('{}'); } catch (e) { process.stdout.write(JSON.stringify({ erro: e.erro ?? null, code: e.code ?? null, mensagem: e.message })); }
+  `;
+  const cwd = pasta();
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', codigo, cwd], { encoding: 'utf8', env: { PATH: gitFalso("echo '/nao/existe/checkout'"), HOME: tmpdir() }, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const o = JSON.parse(r.stdout);
+  assert.equal(o.erro, null, JSON.stringify(o));
+  assert.equal(o.code, 'ENOENT', JSON.stringify(o));
+  assert.match(o.mensagem, /ENOENT.*'\/nao'/);
+});
+
 test('git-indisponivel-dentro-de-repositorio-nada-muda: repositório real ⇒ nenhuma das 2 leituras falha', () => {
   const d = pasta();
   const real = spawnSync('git', ['init', '-q', '-b', 'main', d], { encoding: 'utf8' });
