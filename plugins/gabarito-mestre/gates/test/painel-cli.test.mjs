@@ -1267,7 +1267,23 @@ describe('T18: painel.mjs estado em toda fase, fora do loop', { timeout: 120_000
     assert.deepEqual(fora.json.avisos, []);
   });
 
-  test('head-destacado-uma-linha: HEAD solto, sem entrega ⇒ 1 linha com a última entrega (ts mais recente fora de `_*`) e o estado em palavras', () => {
+  // GM-28 T4 r2: o git diz uma pasta de checkout que não existe (`realpathSync` falha): não é git parado nem fora de repositório, e o painel não cai: avisa e lê as specs da raiz principal.
+  test('checkout-inexistente-no-painel: git que imprime pasta inexistente em --show-toplevel ⇒ estado rc 0, aviso com a causa, nunca git_indisponivel', () => {
+    const m = montar({});
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const bin = join(novoTmp('painel checkout inexistente '), 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--show-toplevel*) echo '/nao/existe/checkout';; *) exec '${real}' "$@";; esac\n`, { mode: 0o755 });
+    const r = cli(m, ['estado'], { env: { PATH: `${bin}:${process.env.PATH}` } });
+    assert.equal(r.rc, 0, r.stdout + r.stderr);
+    assert.equal(r.json.ok, true);
+    assert.notEqual(r.json.estado.modo, 'fora', 'o repositório é sadio');
+    assert.equal(r.json.avisos.length, 1, JSON.stringify(r.json.avisos));
+    assert.match(r.json.avisos[0], /^não consegui resolver o checkout da sessão \(.*ENOENT.*'\/nao'\)$/);
+    assert.doesNotMatch(JSON.stringify(r.json.avisos), /git_indisponivel|o git não roda/);
+  });
+
+  test('head-destacado-uma-linha:HEAD solto, sem entrega ⇒ 1 linha com a última entrega (ts mais recente fora de `_*`) e o estado em palavras', () => {
     const m = repoT18({ branch: 'feat/GM-7-x', planos: { 'GM-7': ['T1', 'T2'], 'GM-5': ['T1'] } });
     evEm(m, 'GM-5', 'nota', { tipo: 'ideia', texto: 'antiga' }, { ts: '2026-11-01T10:00:00.000Z' });
     integrarEm(m, 'GM-7', 'T1');
