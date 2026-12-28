@@ -37,6 +37,7 @@ test('veredito-com-categoria: REPROVADO com 2 MAJOR e 2 categorias grava 2 event
   assert.deepEqual(v.dados, { task: 'T1', veredito: 'REPROVADO', rodada: 1, blocker: 0, major: 2 }, 'a forma do veredito não muda');
   assert.deepEqual(c.dados, { task: 'T1', rodada: 1, categorias: ['teste_ausente', 'contrato'] });
   assert.equal(r.j.aviso?.some((a) => /categoria/.test(a)) ?? false, false, 'com a flag não há aviso de categoria');
+  assert.deepEqual(r.j.categorias, { tipo: 'review.categorias', ...c.dados }, 'o retorno do comando traz o evento review.categorias gravado');
 });
 
 test('veredito-categoria-na-rodada-do-veredito: review.categorias leva a rodada do veredito, não 1', () => {
@@ -64,7 +65,32 @@ test('veredito-sem-categoria-avisa: REPROVADO com BLOCKER ou MAJOR e sem a flag 
     assert.equal(aviso.length, 1, JSON.stringify(r.j.aviso));
     assert.match(aviso[0], /versão seguinte/);
     assert.match(aviso[0], new RegExp(LISTA[0]));
+    assert.match(aviso[0], /não se repete/, 'o aviso diz que o veredito gravado não se repete');
+    assert.doesNotMatch(aviso[0], /repita/i, 'o aviso nunca manda repetir o veredito');
+    // os avisos que já existiam (relatório e recibo do revisor ausentes) seguem na saída junto do da categoria
+    assert.ok((r.j.aviso ?? []).some((a) => /^relatório ausente/.test(a)), `aviso do relatório sumiu: ${JSON.stringify(r.j.aviso)}`);
+    assert.ok((r.j.aviso ?? []).some((a) => /^recibo ausente/.test(a)), `aviso do recibo sumiu: ${JSON.stringify(r.j.aviso)}`);
   }
+});
+
+test('veredito-segue-o-aviso: sem a flag na rodada 1, a repetição recusa e o próximo REPROVADO com a flag grava sem duplicar o veredito', () => {
+  const amb = noRevisor();
+  assert.equal(amb.cli(REPROVA(1, 0, 1)).rc, 0);
+  const antes = bytesDoDiario(amb);
+  const rep = amb.cli([...REPROVA(1, 0, 1), '--categorias', 'contrato']);
+  assert.equal(rep.rc, 1, 'repetir a rodada 1 é transição inválida: o aviso não pode mandar isso');
+  assert.equal(bytesDoDiario(amb), antes, 'a repetição não grava nada');
+  // o que o aviso manda: no próximo REPROVADO (rodada 2) passar a flag
+  assert.equal(amb.cli(['reabrir', 'T1']).rc, 0);
+  assert.equal(amb.cli(['iniciar', 'T1', 'correcao']).rc, 0);
+  amb.commitNaWt('T1', 'src/t1b.txt', 'b\n');
+  for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor']]) assert.equal(amb.cli(a).rc, 0, a.join(' '));
+  writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r2.md'), '1. MAJOR src/t1.txt:1 achado\n');
+  const r2 = amb.cli([...REPROVA(2, 0, 1), '--categorias', 'contrato']);
+  assert.equal(r2.rc, 0, r2.out);
+  const vereditos = amb.eventos().filter((e) => e.tipo === 'review.veredito').map((e) => e.dados.rodada);
+  assert.deepEqual(vereditos, [1, 2], 'um veredito por rodada, nenhum em dobro');
+  assert.equal(amb.eventos().filter((e) => e.tipo === 'review.categorias').length, 1);
 });
 
 test('veredito-sem-grave-nao-avisa-nem-grava: REPROVADO com 0 BLOCKER e 0 MAJOR (rodada 1) não pede categoria; com a flag, grava só o veredito', () => {
@@ -107,6 +133,15 @@ test('veredito-categoria-invalida: recusa e o diário fica igual em bytes (nem o
     assert.match(r.j.mensagem, /nada foi gravado/, nome);
     assert.equal(bytesDoDiario(amb), antes, `${nome}: o diário mudou`);
   }
+});
+
+test('veredito-categoria-fora-da-lista: uma categoria fora da lista recusa e nem o veredito entra (caso único, curto)', () => {
+  const amb = noRevisor();
+  const antes = bytesDoDiario(amb);
+  const r = amb.cli([...REPROVA(), '--categorias', 'livre']);
+  assert.equal(r.rc, 1, r.out);
+  assert.equal(r.j.erro, 'argumento_invalido');
+  assert.equal(bytesDoDiario(amb), antes, 'o diário mudou');
 });
 
 test('veredito-categoria-5-vale: as 5 categorias (o teto) gravam, e cada uma das 9 vale sozinha', () => {

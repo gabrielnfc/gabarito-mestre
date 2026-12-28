@@ -2986,7 +2986,7 @@ async function executar(argv, cwd) {
       const grave = forma.blocker + forma.major > 0;
       const categorias = grave && forma.categorias !== undefined ? gravar(c, plano, 'review.categorias', { task, rodada: forma.rodada, categorias: forma.categorias }) : undefined;
       const semCategoria = grave && forma.categorias === undefined
-        ? [`veredito REPROVADO com BLOCKER ou MAJOR sem --categorias: gravado como está, mas a categoria passa a ser exigida na versão seguinte; repita o veredito com --categorias <a,b> (${CATEGORIAS_DE_ACHADO.join(' | ')}), 1 a ${CATEGORIAS_POR_VEREDITO_MAX} por veredito`] : [];
+        ? [`veredito REPROVADO com BLOCKER ou MAJOR sem --categorias: gravado como está e não se repete (outro veredito da mesma rodada é recusado ou conta em dobro); a categoria passa a ser exigida na versão seguinte, então a partir do próximo REPROVADO passe --categorias <a,b> (${CATEGORIAS_DE_ACHADO.join(' | ')}), 1 a ${CATEGORIAS_POR_VEREDITO_MAX} por veredito`] : [];
       // GM-33 T23 (REQ-CTX-1): o relatório e o recibo do revisor, da rodada do veredito; o `sha` esperado é o do `iniciar revisor` (o commit que ele recebeu). Ausente é aviso, nunca recusa.
       const shaRecebido = ultimoDaTask(c, task, (e) => e.tipo === 'task.iniciada' && e.dados?.papel === 'revisor')?.dados?.sha;
       const entrega = entregarRelatorioDaTask(c, plano, task, caminhoWt(c, task), 'revisor', () => forma.rodada, { shaEsperado: shaRecebido, resultado: forma.veredito, blocker: forma.blocker, major: forma.major });
