@@ -202,10 +202,10 @@ const quieto = (f) => { try { f(); } catch (e) { if (e?.code !== 'ENOENT') throw
  * Nunca renomear a marca e devolvê-la: no intervalo a marca viva de outro gate não está no disco e um 3º processo mede junto (falha 10 de 10 com 3 processos).
  * Devolve `{ pid }` (em uso), `{ ausente: true }` (a marca já não existe: nada a tirar) ou `{ retirar(), soltar() }`; `soltar` sai DEPOIS de `retirar`.
  * Sem `eu` legível a trava grava um início que ninguém confirma: vale como trava de dono morto (volta ao que havia antes, sem a proteção).
- * Trava ilegível não se supõe morta: devolve `{ pid: 0 }` (quem chama recusa e aponta `recurso limpar`). Só o `recurso limpar` passa `descartarIlegivel`: ele apaga ESSA geração
- * (o nome é por geração) e segue; a criação da geração seguinte continua exclusiva. `conferir()` diz se a marca ainda é a lida (com a trava já na mão).
+ * Trava ilegível não se supõe morta: devolve `{ pid: 0 }` (quem chama recusa e aponta `recurso limpar`). Só o `recurso limpar` passa `ilegivelComoMorta`: ele a trata como a de dono morto e cria a geração seguinte,
+ * sem apagar nada pelo nome (apagar depois de ler apagaria a trava viva que outro `limpar` pôs no intervalo); a criação continua exclusiva e a `soltar` limpa todas. `conferir()` diz se a marca ainda é a lida (com a trava já na mão).
  */
-export function tomarTrava(arq, impressaoLida, eu = euMesmo(), { descartarIlegivel = false } = {}) {
+export function tomarTrava(arq, impressaoLida, eu = euMesmo(), { ilegivelComoMorta = false } = {}) {
   if (impressao(arq) === null) return { ausente: true };
   const dono = eu ?? { pid: process.pid, inicio: 'desconhecido' };
   const pasta = dirname(arq);
@@ -217,9 +217,8 @@ export function tomarTrava(arq, impressaoLida, eu = euMesmo(), { descartarIlegiv
     if (n > 0) {
       const l = vaga.lerArquivo(caminho(n));
       if (!l.ok && l.motivo === 'ausente') continue; // saiu entre a listagem e a leitura: lista de novo
-      if (!l.ok && descartarIlegivel) { quieto(() => unlinkSync(caminho(n))); continue; }
-      if (!l.ok) return { pid: 0 }; // trava ilegível não se supõe morta: fica como em uso, sem pid
-      if (donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };
+      if (!l.ok && !ilegivelComoMorta) return { pid: 0 }; // trava ilegível não se supõe morta: fica como em uso, sem pid
+      if (l.ok && donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };
     }
     if (vaga.criarExclusivo(caminho(n + 1), dono)) {
       return {
