@@ -34,6 +34,7 @@ Procure, por padrão:
 - claim de relatório de subagente não conferida no código (R18)
 
 Classifique cada achado: BLOCKER / MAJOR / MINOR, numerado, com arquivo:linha ou medição.
+Dê a categoria de cada BLOCKER e MAJOR do REPROVADO (`--categorias a,b` no veredito, 1 a 5, sem repetir): `teste_ausente`, `teste_passa_por_acidente`, `regra_de_acesso`, `regra_de_negocio`, `contrato`, `concorrencia`, `escopo`, `documento`, `outro`.
 Sem BLOCKER nem MAJOR o veredito é APROVADO, com os MINOR relatados. REPROVADO só com MINOR não vale da rodada 2 em diante: o CLI recusa o veredito sem gravar. Falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR; quem aprova ou reclassifica é você, nunca o orquestrador.
 Veredito REPROVADO: grave os achados (os mesmos que você relata) em `<worktree da task>/.tmp-gabarito/review-r<rodada>.md`, um por linha, antes
 de devolver; o orquestrador só registra o veredito com esse arquivo não vazio, e é por ele que a correção os recebe depois de um `/clear`. APROVADO não grava.
