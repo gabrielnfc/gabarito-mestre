@@ -230,7 +230,7 @@ const gitOk = (cwd, ...args) => {
 };
 
 /** Raiz da worktree PRINCIPAL, de qualquer worktree do repositório (`--git-common-dir`). */
-function raizPrincipal(cwd) {
+export function raizPrincipal(cwd) {
   let comum;
   try {
     comum = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
