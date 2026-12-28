@@ -8,7 +8,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ambiente, planoDe, IMPL_E, APROVA_E, INTEGRA_E } from './_loop-cli-helpers.mjs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ambiente, ambReq, comOrigin, grava, relogioDe, planoDe, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA } from './_loop-cli-helpers.mjs';
+
+const HOOK_DO_DONO = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'comando-dono.mjs');
 
 const REABRIR = '/gabarito-mestre:reabrir-entrega GM-10';
 const T = (id) => ({ id, deps: [], arquivos: [`src/${id}.txt`] });
@@ -31,7 +36,19 @@ test('encerrada-tudo-integrado-espera: com entrega.encerrada vigente e tudo inte
   assert.deepEqual(j.acao, { tipo: 'esperar', motivo: 'entrega_encerrada' });
   assert.deepEqual(j.aviso, [aviso('dono')]);
   assert.deepEqual(j.lote, []);
-  assert.match(j.proxima, /reabrir-entrega GM-10/, 'o recibo diz o próximo passo da entrega encerrada, não "faça o que a acao pede"');
+  assert.equal(j.proxima, `a entrega GM-10 está encerrada: não há o que fazer; para voltar a trabalhar nela, o dono digita ${REABRIR}`, 'o recibo diz o próximo passo da entrega encerrada, não "faça o que a acao pede"');
+});
+
+test('encerrada-guarda-os-avisos-da-config: o aviso da config de origin inválida vem antes do da entrega encerrada, nada se perde', () => {
+  const amb = ambiente({ plano: planoDe([T('T1')]) });
+  comOrigin(amb, '{ isto não é json');
+  amb.semear([...integrada(), ENC()]);
+  const r = amb.cli(['proxima', '--vivos', '0']);
+  assert.equal(r.rc, 0, r.out + r.err);
+  assert.deepEqual(r.j.acao, { tipo: 'esperar', motivo: 'entrega_encerrada' });
+  assert.equal(r.j.aviso.length, 2, JSON.stringify(r.j.aviso));
+  assert.match(r.j.aviso[0], /^config de origin inválida: /);
+  assert.equal(r.j.aviso[1], aviso('dono'));
 });
 
 test('encerrada-com-pendente-nunca-despacha: task T2 aberta, mas a entrega está encerrada ⇒ esperar, sem itens', () => {
@@ -39,6 +56,31 @@ test('encerrada-com-pendente-nunca-despacha: task T2 aberta, mas a entrega está
   assert.deepEqual(j.acao, { tipo: 'esperar', motivo: 'entrega_encerrada' });
   assert.equal(j.acao.itens, undefined);
   assert.deepEqual(j.aviso, [aviso('dono')]);
+});
+
+test('encerrada-mantem-o-lote-do-dono: o lote (o que só o dono destrava) é o mesmo da entrega sem o encerramento, como o painel o mostra', () => {
+  const amb = ambReq();
+  const rel = relogioDe();
+  grava(amb, rel, [['emendas', 'emenda.proposta', PROPOSTA({ req: 'REQ-B-1' })]]);
+  const sem = amb.cli(['proxima', '--vivos', '0']).j;
+  assert.deepEqual(sem.lote.map((i) => i.motivo), ['decidir a emenda 1'], 'a fixture tem item do dono (emenda aberta)');
+  grava(amb, rel, [['entrega.encerrada', { entrega: 'GM-10', pr: 12, via: 'dono', mergeado_em: '2026-01-10T00:00:00Z' }]]);
+  const com = amb.cli(['proxima', '--vivos', '0']).j;
+  assert.deepEqual(com.acao, { tipo: 'esperar', motivo: 'entrega_encerrada' });
+  assert.deepEqual(com.lote, sem.lote);
+});
+
+test('aviso-segue-ate-o-fim: o comando que o aviso manda digitar, pelo hook real do dono, reabre a entrega e o proxima volta a despachar', () => {
+  const { amb, j } = proxima(['T1', 'T2'], [ENC()]);
+  const m = /digita \/gabarito-mestre:(\S+) (\S+)$/.exec(j.aviso[0]);
+  assert.ok(m !== null, j.aviso[0]);
+  const entrada = { session_id: 'S-dono', cwd: amb.dir, hook_event_name: 'UserPromptExpansion', command_name: `gabarito-mestre:${m[1]}`, command_args: m[2], command_source: 'plugin' };
+  const h = spawnSync(process.execPath, [HOOK_DO_DONO], { input: JSON.stringify(entrada), encoding: 'utf8', env: amb.env });
+  assert.equal(h.status, 0, h.stderr);
+  assert.notEqual(JSON.parse(h.stdout).decision, 'block', h.stdout);
+  const depois = amb.cli(['proxima', '--vivos', '0']);
+  assert.equal(depois.j.acao.tipo, 'despachar', depois.out);
+  assert.deepEqual(depois.j.acao.itens.map((i) => i.task), ['T2']);
 });
 
 test('reaberta-pelo-dono-volta-a-despachar: entrega.reaberta depois do encerramento ⇒ despachar a T2, sem o aviso de encerrada', () => {
@@ -78,6 +120,7 @@ test('espera-pelo-id-da-entrega-pedida: --entrega GM-10 de uma branch de outra e
   const r = amb.cli(['proxima', '--vivos', '0', '--entrega', 'GM-10']);
   assert.equal(r.rc, 0, r.out + r.err);
   assert.deepEqual(r.j.acao, { tipo: 'esperar', motivo: 'entrega_encerrada' });
+  assert.deepEqual(r.j.aviso, [aviso('dono')], 'o aviso leva a entrega pedida, não a da branch');
 });
 
 // Golden: a saída da entrega que NÃO está encerrada é a de antes da T4, byte a byte (capturada com o `loop.mjs` da base 57febf3c).
