@@ -1017,12 +1017,19 @@ async function jaAvisouSemLoop($, sessao, conta) {
 
 const pctTexto = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
+/** Há onde o dono digitar? Sessão interativa, ou o app desktop (o SDK começa não interativo e a tela aparece em `session.attach`: `$.session.surfaces()`, como o painel). Nunca lança. */
+async function haOndeDigitar($) {
+  if (interativo) return true;
+  try { const l = await $.session.surfaces(); return Array.isArray(l) && l.length > 0; } catch { return false; }
+}
+
 async function avisarSemLoop($, semLoop, config) {
   try {
     if (semLoop === null || typeof semLoop !== 'object') return;
+    if (!(await haOndeDigitar($))) return; // `-p`: ninguém digita /clear ali
     const sessao = await sessaoDoMod($);
     if (sessao === null) return;
-    const l = leituraDoMod(sessao, await usoAtual($), null); // o percent CRU da leitura: sem veredito `contextoDaDecisao` o devolveria null
+    const l = leituraDoMod(sessao, await usoAtual($), conversa.base); // o percent CRU da leitura (sem veredito `contextoDaDecisao` o devolveria null) e a base já conhecida da conversa (REQ-TOK-1)
     if (l === null) return;
     const d = contextoDaDecisao([], sessao, l, await xAtual($), config !== null && typeof config === 'object' ? config : CONTEXTO_PADRAO);
     let lista;
@@ -1034,8 +1041,8 @@ async function avisarSemLoop($, semLoop, config) {
     if (conta === null || await jaAvisouSemLoop($, sessao, conta)) return;
     const cabeca = `gabarito: esta conversa não tem loop e o contexto está em ${pctTexto(l.percent)} % (limite ${pctTexto(d.x)} %).`;
     await avisar($, limpar
-      ? `${cabeca} O gabarito não limpa sem loop. Confira se há comando em segundo plano ou pergunta em aberto; se não houver, digite /clear para seguir numa conversa nova.`
-      : `${cabeca} ${dec.diz}.`);
+      ? `${cabeca} O gabarito não limpa sem loop. Confira se há comando em segundo plano ou pergunta em aberto; se não houver, guarde antes o que precisar continuar (a conversa se perde) e digite /clear para seguir numa conversa nova.`
+      : `${cabeca} ${dec.motivo === 'pausado' ? 'Não limpa: há pausa (.harness/PAUSAR)' : dec.diz}.`);
   } catch { /* o aviso nunca derruba o turno */ }
 }
 
