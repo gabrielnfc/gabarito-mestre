@@ -8,7 +8,7 @@
  *  - Janela: da 1ª `task.iniciada` ao último evento que não é de publicação (`entrega.encerrada`, `entrega.reaberta`, `pr.parcial`). Nenhuma task iniciada ⇒ janela vazia e zeros de verdade.
  *    Espera ainda aberta no fim da janela conta até o fim dela (o diário não vê além do último evento).
  *  - Com agente: a UNIÃO dos intervalos de `task.iniciada` até `task.concluida` ou `review.veredito` da mesma task (2 agentes ao mesmo tempo contam 1 vez). O intervalo ACIMA de 3 h fica fora e é
- *    contado à parte (`fora_do_limite`: quantos e quanto); a retomada, o bloqueio e o corte (`task.reaberta`, `task.bloqueada`, `task.fora`) abandonam o intervalo, que não conta.
+ *    contado à parte (`fora_do_limite`: quantos e quanto); a retomada (`task.reaberta`) abandona o intervalo, que não conta.
  *  - Parado: a janela menos o tempo com agente e menos o `fora_do_limite`. Cada segundo parado tem UMA causa, na ordem: dono (item do dono aberto), teto (task em `no_teto`), emenda (proposta sem julgamento),
  *    espera declarada (uma chave por motivo), pouso (de `sessao.pouso` à próxima `sessao.retomada`) e, no que sobra, `sem_causa`. As causas somam o parado.
  *  - Esperou o dono: OUTRA coluna, que não entra na soma das causas: o parado em que o dono é quem resolve: o item do dono, o teto que o dono liberou (ou cortou) e a emenda que o dono julgou.
@@ -117,7 +117,8 @@ const cruzar = (x: Iv[], y: Iv[]): Iv[] => menos(x, menos(x, y));
 const segundos = (ms: number): number => ms / 1000;
 
 function medirEntrega(entrega: string, eventos: unknown): Metricas {
-  if (!Array.isArray(eventos) || eventos.some((e) => !ehObj(e))) return naoSei(entrega, 'diário ilegível');
+  // o que não é lista não tem `.some`: lança aqui e `metricasDaEntrega` devolve o mesmo "não sei"
+  if ((eventos as unknown[]).some((e) => !ehObj(e))) return naoSei(entrega, 'diário ilegível');
   const unicos = semRepetir((eventos as Evento[]).map((evento) => ({ entrega, evento }))).map((i) => i.evento);
   const ord = ordenar(unicos);
   if (!ord.ok) return naoSei(entrega, 'diário fora de ordem');
@@ -165,7 +166,8 @@ function medirEntrega(entrega: string, eventos: unknown): Metricas {
       } else if (e.tipo === 'task.concluida' || e.tipo === 'review.veredito') {
         if (aberto !== null && ts >= aberto) (ts - aberto > LIMITE_MS ? longos : curtos).push([aberto, ts]);
         aberto = null;
-      } else if (e.tipo === 'task.reaberta' || e.tipo === 'task.bloqueada' || e.tipo === 'task.fora') {
+      } else if (e.tipo === 'task.reaberta') {
+        // a retomada abandona a tentativa; o `task.bloqueada` e o `task.fora` não precisam de linha: saem de estado em que só uma `task.iniciada` nova abre o próximo intervalo
         aberto = null;
       }
       if (depois === 'no_teto' && antes !== 'no_teto') {
@@ -264,11 +266,12 @@ function medirEntrega(entrega: string, eventos: unknown): Metricas {
         break;
       case 'espera.declarada': {
         // a MESMA leitura do núcleo: a declaração que ele não lê (forma, prazo no passado, acima de 4 h) não vale aqui também
-        const vale = esperasVigentes(evs.slice(0, i + 1), e.ts).find((v) => v.motivo === d.motivo && (v.task ?? '') === (typeof d.task === 'string' ? d.task : '') && v.ate === d.ate);
-        if (vale === undefined) break;
+        // (é ESTA declaração a que o núcleo lê: o mesmo motivo, a mesma task e o mesmo prazo; a vigente da chave pode ser outra, anterior)
+        const vale = esperasVigentes(evs.slice(0, i + 1), e.ts).some((v) => v.motivo === d.motivo && (v.task ?? '') === (typeof d.task === 'string' ? d.task : '') && v.ate === d.ate);
+        if (!vale) break;
         const chave = chaveDaEspera(d);
         fecharEspera(chave, ts);
-        esperasAbertas.set(chave, { a: ts, ate: Date.parse(vale.ate), motivo: vale.motivo });
+        esperasAbertas.set(chave, { a: ts, ate: Date.parse(d.ate as string), motivo: d.motivo as string });
         break;
       }
       case 'espera.encerrada':
@@ -333,17 +336,16 @@ export function metricasDaEntrega(entrega: string, eventos: unknown): Metricas {
 
 // ── o texto ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Duração em português: `null` ⇒ "não sei"; senão horas, minutos e (só abaixo de 1 h) segundos. */
+/** Duração em português: horas, minutos e (só abaixo de 1 h) segundos. Só se chama com `sei: true`, em que toda medida é número. */
 function duracao(s: N): string {
-  if (s === null) return 'não sei';
-  const total = Math.round(s);
+  const total = Math.round(s as number);
   const h = Math.floor(total / 3600);
   const min = Math.floor((total % 3600) / 60);
   const seg = total % 60;
   const partes = [h > 0 ? `${h} h` : '', min > 0 ? `${min} min` : '', seg > 0 && h === 0 ? `${seg} s` : ''].filter((p) => p !== '');
   return partes.length === 0 ? '0 s' : partes.join(' ');
 }
-const quant = (n: N, um: string, varios: string): string => (n === null ? 'não sei' : `${n} ${n === 1 ? um : varios}`);
+const quant = (n: N, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
 const ROTULO_DA_CAUSA = (causa: string): string => (causa === 'sem_causa' ? 'sem causa' : causa.startsWith('espera:') ? `espera por ${causa.slice('espera:'.length)}` : causa);
 
 /** O que o dono lê (`loop.mjs metricas` sem `--json`): uma entrega por bloco, "não sei" onde a medida é `null`. */
@@ -351,7 +353,7 @@ export function textoDasMetricas(lista: Metricas[]): string {
   if (lista.length === 0) return 'nenhuma entrega com diário';
   return lista.map((m) => {
     if (!m.sei) return `${m.entrega}: não sei (${m.motivo})`;
-    const porCategoria = Object.entries(m.reprovacoes.por_categoria).filter(([, n]) => n !== null && n > 0).map(([c, n]) => `${c} ${n}`);
+    const porCategoria = Object.entries(m.reprovacoes.por_categoria).filter(([, n]) => (n as number) > 0).map(([c, n]) => `${c} ${n}`);
     return [
       m.entrega,
       `  com agente: ${duracao(m.com_agente_s)}`,

@@ -166,6 +166,63 @@ test('metricas-espera-ilegivel: espera sem prazo no futuro ou com prazo acima de
   assert.equal(medir(passado).parado_por_causa['espera:recurso'], 0, 'prazo igual ao ts do evento nunca valeu');
   const torta = diario(); impl(torta, 0, 'T1', 10); torta.add(10, 'espera.declarada', { motivo: 'recurso', ref: 'x', ate: 'amanha', renovacao: 0 }); torta.add(120, 'sessao.retomada', {});
   assert.equal(medir(torta).parado_por_causa['espera:recurso'], 0, 'forma inválida');
+  // a declaração ilegível NÃO é lida como renovação nem como espera de outra chave, ainda que haja uma espera vigente ao lado
+  const ruim = (extra: Dados): D => {
+    const d = diario(); impl(d, 0, 'T1', 10); espera(d, 10, 'recurso', 60);
+    d.add(30, 'espera.declarada', { motivo: 'recurso', ref: 'x', ate: iso(30 + 301), renovacao: 1, ...extra });
+    d.add(120, 'sessao.retomada', {});
+    return d;
+  };
+  const mesma = medir(ruim({}));
+  assert.deepEqual([mesma.parado_por_causa['espera:recurso'], mesma.parado_por_causa.sem_causa], [60 * MIN, 50 * MIN], 'mesma chave: a 1ª segue valendo até o prazo dela (10 a 70); a ilegível não alarga');
+  const outroMotivo = medir(ruim({ motivo: 'dependencia' }));
+  assert.deepEqual([outroMotivo.parado_por_causa['espera:recurso'], outroMotivo.parado_por_causa['espera:dependencia']], [60 * MIN, 0], 'outro motivo ilegível');
+  const outraTask = medir(ruim({ task: 'T1' }));
+  assert.deepEqual([outraTask.parado_por_causa['espera:recurso'], outraTask.parado_por_causa.sem_causa], [60 * MIN, 50 * MIN], 'a mesma chave com task é outra chave: a ilegível dela não vale, e a da entrega segue');
+  // a espera vigente que ninguém encerra vai até o prazo, não até o fim da janela (que vem depois)
+  const aberta = diario(); impl(aberta, 0, 'T1', 10); espera(aberta, 10, 'recurso', 60); aberta.add(120, 'sessao.retomada', {});
+  assert.deepEqual([medir(aberta).parado_por_causa['espera:recurso'], medir(aberta).parado_por_causa.sem_causa], [60 * MIN, 50 * MIN], 'prazo antes do fim da janela');
+});
+
+test('metricas-causas-em-escada: cada causa vence a seguinte onde as duas se cruzam (dono, teto, emenda, espera, pouso), e a soma das causas é o parado', () => {
+  const d = diario();
+  impl(d, 0, 'T1', 10); rev(d, 10, 'T1', 10, 'REPROVADO', 1, 1, 0); corr(d, 20, 'T1', 10);
+  const duvida = d.add(30, 'duvida.aberta', { texto: 'qual?', categoria: 'regra_negocio', opcoes: ['a', 'b'] }); // dono 30-60
+  d.add(30, 'task.iniciada', { task: 'T1', papel: 'revisor' });
+  d.add(40, 'review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 2, blocker: 1, major: 0 }); // teto 40-100
+  d.add(60, 'dono.resposta', { pergunta: `${duvida.sessao}:${duvida.seq}`, opcao: 1, rotulo: 'a' });
+  d.add(80, 'emenda.proposta', { task: 'T1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' }, 'emendas'); // emenda 80-140
+  d.add(100, 'task.reaberta', { task: 'T1', origem: 'sombra', hash: 'c'.repeat(64) });
+  espera(d, 120, 'recurso', 60); // espera 120-180
+  d.add(140, 'spec.emendada', { proposta_seq: 1, origem: 'sombra' });
+  d.add(160, 'sessao.pouso', {}); // pouso 160-220
+  d.add(220, 'sessao.retomada', {});
+  const m = medir(d);
+  assert.equal(m.com_agente_s, 40 * MIN);
+  assert.deepEqual(m.parado_por_causa, comCausas({ dono: 20 * MIN, teto: 40 * MIN, emenda: 40 * MIN, 'espera:recurso': 40 * MIN, pouso: 40 * MIN }));
+  assert.equal(m.parado_s, 180 * MIN);
+  assert.equal(m.esperou_o_dono_s, 20 * MIN, 'só o item do dono: o teto saiu pela Sombra e a emenda foi julgada por ela');
+});
+
+test('metricas-aprovada-reaberta: a reabertura do dono depois da aprovação não recomeça a contagem; a integração com ts anterior à aprovação conta 0, nunca negativo', () => {
+  const d = diario();
+  impl(d, 0, 'T1', 10); rev(d, 10, 'T1', 10, 'APROVADO', 1);
+  d.add(30, 'task.reaberta', { task: 'T1', origem: 'dono' });
+  d.add(80, 'task.integrada', { task: 'T1' });
+  assert.deepEqual(medir(d).aprovada_a_integrada, { tasks: 1, s: 60 * MIN }, 'de 20 (a aprovação) a 80, não de 30');
+  const relogio = diario();
+  impl(relogio, 0, 'T1', 10); rev(relogio, 40, 'T1', 10, 'APROVADO', 1);
+  relogio.add(45, 'task.integrada', { task: 'T1' }); // o `ts` da guarda é carimbado antes do lock: dentro da sessão pode voltar
+  assert.deepEqual(medir(relogio).aprovada_a_integrada, { tasks: 1, s: 0 });
+});
+
+test('metricas-emenda-julgada-1-vez: o segundo julgamento da mesma proposta não alarga a emenda aberta', () => {
+  const d = diario(); impl(d, 0, 'T1', 5);
+  d.add(10, 'emenda.proposta', { task: 'T1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica' }, 'emendas');
+  d.add(40, 'spec.emendada', { proposta_seq: 1, origem: 'sombra' });
+  d.add(70, 'emenda.rejeitada', { proposta_seq: 1, origem: 'dono' });
+  const m = medir(d);
+  assert.deepEqual([m.parado_por_causa.emenda, m.esperou_o_dono_s], [30 * MIN, 0]);
 });
 
 // ── cena 3: o evento repetido ────────────────────────────────────────────────────────────────────────────────────────────
@@ -244,13 +301,20 @@ test('metricas-agente-no-limite: exatamente 3 h contam com o agente; 3 h e 1 s v
   assert.deepEqual(c.fora_do_limite, { intervalos: 1, s: 270 * MIN });
 });
 
-test('metricas-agente-paralelo-e-abandonado: dois agentes ao mesmo tempo contam uma vez (união); a retomada, o bloqueio e o corte abandonam o intervalo e ele não conta', () => {
+test('metricas-agente-paralelo-e-abandonado: dois agentes ao mesmo tempo contam uma vez (união); a retomada abandona o intervalo e ele não conta (nem quando um veredito avulso chega depois)', () => {
   const par = diario();
   par.add(0, 'task.iniciada', { task: 'T1', papel: 'implementador' });
   par.add(5, 'task.iniciada', { task: 'T2', papel: 'implementador' });
   par.add(20, 'task.concluida', { task: 'T1' });
   par.add(30, 'task.concluida', { task: 'T2' });
   assert.equal(medir(par).com_agente_s, 30 * MIN, 'união [0,30], não 20 + 25');
+  // no teto o veredito é avulso: a tentativa abandonada pela retomada (100 a 105) não vira intervalo quando o veredito chega (120)
+  const teto = diario();
+  ateOTeto(teto, 'T1');
+  teto.add(100, 'task.iniciada', { task: 'T1', papel: 'revisor' });
+  teto.add(105, 'task.reaberta', { task: 'T1', origem: 'retomada' });
+  teto.add(120, 'review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 3, blocker: 1, major: 0 });
+  assert.equal(medir(teto).com_agente_s, 40 * MIN, 'só os 40 min de antes do teto');
   for (const [tipo, dados] of [['task.reaberta', { task: 'T1', origem: 'retomada' }], ['task.bloqueada', { task: 'T1', negacao: 'a guarda barrou' }]] as const) {
     const d = diario();
     d.add(0, 'task.iniciada', { task: 'T1', papel: 'implementador' });
@@ -354,7 +418,7 @@ test('metricas-nao-sei: diário ilegível ou fora de ordem ⇒ "não sei" em tod
   const repetidoDivergente = bom(); repetidoDivergente.evs.push({ ...repetidoDivergente.evs[0], ts: iso(3) });
   casos.push(['mesma sessão e seq com outro ts (clone que divergiu)', repetidoDivergente.evs, /fora de ordem/]);
   const semTask = bom(); semTask.add(20, 'task.concluida', {});
-  casos.push(['evento de task sem task', semTask.evs, /task/]);
+  casos.push(['evento de task sem task', semTask.evs, /evento de task sem task/]);
   const tabela = diario(); tabela.add(0, 'task.concluida', { task: 'T1' });
   casos.push(['sequência que a tabela de task recusa', tabela.evs, /tabela/]);
   for (const [nome, eventos, motivo] of casos) {
@@ -600,5 +664,29 @@ test('metricas-texto: o texto diz cada medida em português, "não sei" onde a m
   assert.equal(dur(90 * 60), '1 h 30 min');
   assert.equal(dur(2 * 3600), '2 h');
   assert.equal(dur(5 * 60), '5 min');
+  assert.equal(dur(3600 + 30), '1 h', 'os segundos só aparecem abaixo de 1 h');
+  assert.equal(dur(90), '1 min 30 s');
   assert.equal(textoDasMetricas([]), 'nenhuma entrega com diário');
+  // singular e plural, o rótulo de cada causa e as categorias que existem (as de contagem 0 ficam fora do texto)
+  const um = diario();
+  impl(um, 0, 'T1', 300); // 5 h fora do limite
+  impl(um, 300, 'T2', 10); rev(um, 310, 'T2', 10, 'REPROVADO', 1, 1, 0); um.add(330, 'review.categorias', { task: 'T2', rodada: 1, categorias: ['contrato', 'escopo'] });
+  corr(um, 331, 'T2', 4); rev(um, 340, 'T2', 10, 'REPROVADO', 2, 0, 1); um.add(355, 'task.reaberta', { task: 'T2', origem: 'dono' }); um.add(360, 'review.categorias', { task: 'T2', rodada: 2, categorias: ['contrato'] });
+  um.add(361, 'sessao.pouso', {});
+  um.add(362, 'sessao.retomada', {});
+  impl(um, 363, 'T3', 10); rev(um, 373, 'T3', 10, 'APROVADO', 1);
+  um.add(400, 'task.integrada', { task: 'T3' });
+  const t1 = textoDasMetricas([medir(um, 'GM-3') as never]);
+  assert.match(t1, /fora do limite de 3 h: 1 intervalo, 5 h/);
+  assert.match(t1, /\(1 task aprovada\)/);
+  assert.match(t1, /de aprovada a integrada: 17 min \(1 task\)/);
+  assert.match(t1, /reprovações: 2 \(sem categoria: 0\); contrato 2, escopo 1$/m);
+  assert.doesNotMatch(t1, /outro 0|teste_ausente/);
+  assert.match(t1, /^ {4}sem causa: /m);
+  assert.match(t1, /^ {4}espera por recurso: 0 s$/m);
+  assert.match(t1, /^ {4}pouso: 1 min$/m);
+  const varias = textoDasMetricas([medir(um, 'GM-3') as never, medir(diario(), 'GM-4') as never]);
+  assert.match(varias, /^GM-3$[\s\S]*^GM-4$/m);
+  assert.match(textoDasMetricas([medir(diario(), 'GM-4') as never]), /fora do limite de 3 h: 0 intervalos, 0 s/);
+  assert.match(textoDasMetricas([medir(diario(), 'GM-4') as never]), /\(0 tasks aprovadas\)/);
 });
