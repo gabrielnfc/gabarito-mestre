@@ -1110,7 +1110,9 @@ export function estadoDoPainel(cwd, opts = {}) {
     try {
       raiz = contexto(cwd, { entrega: opts.entrega ?? '_sem-id' }).raiz;
     } catch (e) {
-      if (e?.erro !== 'fora_de_repo') throw e;
+      // GM-28 T4 (REQ-MIU-1): git que não roda (`git_indisponivel`: licença do Xcode, executável ausente) mostra o mesmo que mostrava antes (`fora`), com a causa no aviso; o painel não cai.
+      if (e?.erro === 'git_indisponivel') avisos.push(String(e.message).slice(0, 500));
+      else if (e?.erro !== 'fora_de_repo') throw e;
     }
     const origin = raiz === null ? { cfg: null, fonte: 'nenhuma', invalida: false } : lerConfigOrigin(raiz);
     if (origin.invalida === true) avisos.push(`config de origin/HEAD inválida (${origin.motivo})`);
