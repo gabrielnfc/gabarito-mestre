@@ -9,3 +9,6 @@ const vazio = (deps, comando) => { throw new deps.Falha('nao_implementado', `${c
 
 /** `loop.mjs veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo>`. */
 export async function vereditoEntrega(deps, _pos, _flags) { return vazio(deps, 'veredito-entrega'); }
+export const AVISO_SEM_REVIEW = '';
+export const avisoSemReview = () => '';
+export const revisadoNoHead = () => false;
