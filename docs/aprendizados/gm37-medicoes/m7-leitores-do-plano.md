@@ -168,13 +168,13 @@ Os 34 arquivos, cada um com um destino. "Raiz" é de onde o arquivo parte.
 | 1 | `scripts/entrega.mjs` | plano (`:125`, `:249`) e diário | principal | **T9**, item 1 (medido: `decidir`) |
 | 2 | `scripts/sombra.mjs` | plano (`:99`) e diário | principal | **T9**, item 2 (medido) |
 | 3 | `scripts/comando-dono.mjs` | plano (`:193`, `:370`, `:421`) e diário | principal | **T9**, item 3, com `:412`, `:535`, `:540-541` (medido) |
-| 4 | `scripts/relogio.mjs` | plano (`:181`) e diário | sessão | **T9**, item 4 (medido) |
-| 5 | `scripts/stop-loop.mjs` | plano e diário (`:553-555`) e contenda | sessão | **T9**, item 5 (medido) |
+| 4 | `scripts/relogio.mjs` | plano (`:181`) e diário | sessão | **T13**, item 4 (medido) |
+| 5 | `scripts/stop-loop.mjs` | plano e diário (`:553-555`) e contenda | sessão | **T13**, item 5 (medido) |
 | 6 | `scripts/painel-medir.mjs` | plano (`:42`, `:331`) e diário | principal | **T9**, item 6 (lido) |
 | 7 | `scripts/loop-vaga.mjs` | plano e diário (`:634`) | `reg.raiz` | **T9**, item 7 (lido) |
-| 8 | `src/guarda.ts` | plano (`:237`, `:247`, `:1313`, `:1327`) e diário (`:264`, `:326`, `:1220`) | sessão e principal | **T9**, item 8, com `negaPergunta` e `registrarMarcaDoDono` (medido) |
-| 9 | `scripts/cartao-sessao.mjs` | diário (`:792`, `:806`, `:823`), `entregaPublicada` (`:737`, `:796`) | sessão | **T9**, item 9, por emenda de escopo: só a LEITURA (ver "Limites") (medido) |
-| 10 | `scripts/uso-subagent.mjs` | diário (`:206`, `:213`, `:245`) | sessão | **T9**, item 10, por emenda de escopo: grava o custo no diário da raiz principal (medido) |
+| 8 | `src/guarda.ts` | plano (`:237`, `:247`, `:1313`, `:1327`) e diário (`:264`, `:326`, `:1220`) | sessão e principal | **T13**, item 8, com `negaPergunta` e `registrarMarcaDoDono` (medido) |
+| 9 | `scripts/cartao-sessao.mjs` | diário (`:792`, `:806`, `:823`), `entregaPublicada` (`:737`, `:796`) | sessão | **T13**, item 9, por emenda de escopo: a LEITURA e a gravação do `sessao.inicio` na raiz principal; o heartbeat e o marcador ficam na árvore da sessão (ver "Limites") (medido) |
+| 10 | `scripts/uso-subagent.mjs` | diário (`:206`, `:213`, `:245`) | sessão | **T13**, item 10, por emenda de escopo: grava o custo no diário da raiz principal (medido) |
 | 11 | `scripts/loop.mjs` | plano (`carregarPlano`, `:626`; `contexto`, `:605-621`), diário, `leiturasOutras` (`:1921`) | principal | **T8**: coberto pelo `carregarPlano` e pelo `contexto`; `leiturasOutras` não muda |
 | 12 | `scripts/loop-dono.mjs`, `loop-espera.mjs`, `loop-veredito.mjs`, `loop-mutacoes.mjs` | plano e diário por `deps.carregarPlano(c)` e `c.dirEntrega` | principal | **T8**: recebem o contexto do `loop.mjs`, sem mudar (4 arquivos; os 4 contam como 4 dos 34) |
 | 13 | `scripts/loop-aprendizado.mjs` | diário (`:140`, `:185`, `:235`), grava em `c.raiz` | principal | **T8** (`registro`, `commitarRegistro`) |
@@ -195,7 +195,9 @@ Os 34 arquivos, cada um com um destino. "Raiz" é de onde o arquivo parte.
 | 28 | `src/decidir.ts` | casa o NOME do caminho `.harness/entregas/.../mutacoes*.json` (`:33`) | n/a | Não abre arquivo |
 | 29 | `src/entrega.ts`, `src/metricas.ts`, `src/projeto.ts` | casaram `Entrega(` e `'entregas'` no nome de função e de variável | n/a | Falso positivo: recebem eventos e árvore prontos |
 
-Contagem dos destinos: T9 = 10 arquivos (8 da lista atual mais `cartao-sessao.mjs` e `uso-subagent.mjs`); T8 = 7 (`loop.mjs`, os 4 `loop-*`, `loop-aprendizado.mjs`, `responder.mjs`); certo hoje = 3; limite declarado = 5 (`painel.mjs`, `onboarding-herdar.mjs`, `harness-doctor.mjs`, `pouso.ts`, `mod/gabarito.mjs`); não leem = 9 (`loop-fila.mjs`, `plano-executavel.mjs`, `bench-painel.mjs`, `diario.ts`, `trilha.ts`, `decidir.ts`, `entrega.ts`, `metricas.ts`, `projeto.ts`). Soma: 10 + 7 + 3 + 5 + 9 = 34.
+Fora dos 34, porque a busca por nome de dado não os pega: `aprovar-spec.mjs` (`:66`), `emenda-dono.mjs` (`:58`), `liberar-teto.mjs` (`:76`) e `pausa-dono.mjs` (pela `lib/pausa.mjs`, a linha 16) leem plano e diário só por import do `loop.mjs`. Recebem o contexto dele, então seguem o `carregarPlano` e o `contexto`: destino **T8**, sem mudar (lido, sem cena; não mudam a lista da T9).
+
+Contagem dos destinos: T9 do plano atual = 10 arquivos (8 da lista atual mais `cartao-sessao.mjs` e `uso-subagent.mjs`; com o corte da seção "Tamanho da T9", 5 na T9 e 5 na T13); T8 = 7 (`loop.mjs`, os 4 `loop-*`, `loop-aprendizado.mjs`, `responder.mjs`); certo hoje = 3; limite declarado = 5 (`painel.mjs`, `onboarding-herdar.mjs`, `harness-doctor.mjs`, `pouso.ts`, `mod/gabarito.mjs`); não leem = 9 (`loop-fila.mjs`, `plano-executavel.mjs`, `bench-painel.mjs`, `diario.ts`, `trilha.ts`, `decidir.ts`, `entrega.ts`, `metricas.ts`, `projeto.ts`). Soma: 10 + 7 + 3 + 5 + 9 = 34.
 
 ## Os arquivos que a T9 muda (lista fechada)
 
@@ -208,13 +210,17 @@ Medidos ou lidos, nenhum depende do mod, da ponte ou de evento novo. Os itens 9 
 6. `gates/scripts/painel-medir.mjs` (`planoDaEntrega` :42 e o `medir` :331)
 7. `gates/scripts/loop-vaga.mjs` (`tasksDaVaga` :634)
 8. `gates/src/guarda.ts` (`tasksDoPlano` :237, `versaoAlvo` :247, `entregaPublicada` :264; mais `negaPergunta` :1327 e `registrarMarcaDoDono` :1313, que procuram o plano no checkout da entrega; e o `dist/guarda.js` que sai do build)
-9. `gates/scripts/cartao-sessao.mjs` (a leitura do diário `:792`, `:806`, `:822-825`, o `entregaPublicada` `:737` e `:796` e a árvore de aprendizados `:812`, pela raiz principal; a gravação fica como está, ver "Limites")
+9. `gates/scripts/cartao-sessao.mjs` (a leitura do diário `:792`, `:806`, `:822-825`, o `entregaPublicada` `:737` e `:796` e a árvore de aprendizados `:812`, pela raiz principal; e a GRAVAÇÃO do `sessao.inicio` (`:843`, no laço `:847-848`) no diário da raiz principal, porque o `sessao.inicio` de origem `clear` é o que fecha o pouso sem mod. O `guarda.heartbeat` (`:844`) e o marcador (`:857`) ficam na árvore da sessão, ver "Limites"; o laço passa a gravar cada evento na sua pasta)
 10. `gates/scripts/uso-subagent.mjs` (`pastaEntrega` :202-206 e a conferência de `.harness` em :238: a pasta do diário vem da raiz principal)
 
 Cenas e mutações que a T9 precisa, por item novo (cada uma cai sem a mudança):
 - Item 8, pergunta: cena 2a (plano só em B, sessão em B), `AskUserQuestion` sem motivo: hoje `passa`, com a T9 `deny`. Mutação: `:1327` volta a conferir `plano.json` só na raiz principal ⇒ cai o teste `pergunta-sem-motivo-nega-com-plano-so-no-secundario`.
 - Item 8, marca: cena 2a, `UserPromptSubmit`: hoje 0 eventos `dono.prompt`, com a T9 1 no diário da raiz principal. Mutação: `:1313` volta ao plano da raiz ⇒ cai `marca-do-dono-grava-com-plano-so-no-secundario`.
-- Item 9: cenas 2a, 2c e 4, `sessao.pouso` no diário da raiz principal e cartão por `clear` no secundário: hoje silêncio, com a T9 a frase "em pouso". Mutação: o cartão volta a ler o diário da raiz da sessão ⇒ cai `cartao-diz-o-pouso-do-secundario`.
+- Item 6 (cena 8 do plano, 1 dos 2 testes): `painel-medir.mjs` com o plano só em B (2a), pelo script real: hoje não acha o plano, com a T9 acha. Mutação: `planoDaEntrega` (`:42`) volta a montar o caminho na raiz principal ⇒ cai `painel-medir-le-o-plano-do-checkout`. `entrega.mjs` e `sombra.mjs` não importam este script: o teste de `decidir` e o de `sombra` não o cobrem, por isso a mutação é própria.
+- Item 7 (cena 8 do plano, o outro teste): `loop-vaga.mjs` com a vaga de uma entrega cujo plano só está em B. Mutação: `tasksDaVaga` (`:634`) volta ao plano da raiz da vaga ⇒ cai `loop-vaga-le-o-plano-do-checkout`.
+- Item 8, entrega encerrada: cenas 2a, 2b, 2c e 4, com `entrega.encerrada` só no diário da raiz principal e Stop (ou cartão) no secundário: hoje a `entregaPublicada` da raiz da sessão dá `false` e a entrega conta como em andamento; com a T9 dá `true` e o Stop fica mudo. Mutação: `entregaPublicada` (`:264`) volta a ler o diário da raiz da sessão ⇒ cai `entrega-encerrada-na-raiz-nao-conta-como-em-andamento`.
+- Item 9, leitura: cenas 2a, 2c e 4, `sessao.pouso` no diário da raiz principal e cartão por `clear` no secundário: hoje silêncio, com a T9 a frase "em pouso". Mutação: o cartão volta a ler o diário da raiz da sessão ⇒ cai `cartao-diz-o-pouso-do-secundario`.
+- Item 9, gravação (o MAJOR da r2): `sessao.pouso {percent: null}` no diário da raiz principal e cartão por `clear` no secundário, sem mod. Medido hoje: cena 1 o `proxima` passa de `esperar pouso_pendente` a `despachar T1`; nas cenas 2b e 4 segue `esperar pouso_pendente`, porque o início caiu em B (`fechouSemMod` lê só o diário da raiz principal). Só com o item 5 (o Stop lendo a raiz principal) e sem esta gravação, o revisor da r2 mediu a cena 4 indo de `despache T1` a `parar sem_pouso` calado, e o cartão mandando rodar o `proxima` que manda esperar o /clear: sem mod o loop não sai do pouso. Esperado com a gravação (suposto, a T9 mede): as cenas 2b e 4 se comportam como a 1, e o `proxima` e o Stop despacham. Mutação: o `sessao.inicio` volta a ser gravado na pasta da raiz da sessão ⇒ cai `clear-no-secundario-fecha-o-pouso`. Cláusula da regra: só o `sessao.inicio` muda de pasta; um segundo teste, `heartbeat-fica-na-arvore-da-sessao`, cai se o `guarda.heartbeat` ou o marcador forem para a raiz principal (o doctor o confere na árvore da sessão).
 - Item 10: cenas 2a, 2c e 4: hoje o custo do subagent cai em B, com a T9 na raiz principal; na 2b hoje não grava. Mutação: `pastaEntrega` volta à raiz da sessão ⇒ cai `custo-do-subagent-vai-ao-diario-da-raiz`.
 - Item 3: a cena do `encerrar` acima (2a, sem pasta ou pasta vazia na raiz, PR com os arquivos do plano de B), mais o lote com a 2a. Mutação: `:540` e `:412` voltam a só olhar a raiz ⇒ caem `encerrar-acerto-com-plano-so-no-secundario` e `encerrar-lote-com-plano-so-no-secundario`.
 
@@ -223,24 +229,51 @@ Ficam de fora da T9: `loop.mjs` (`leiturasOutras` não muda; `carregarPlano` e o
 ## Limites declarados (para a T12 e a 2.9.2)
 
 - Ponte e `loopAtivo` (critério de desistência): o mod não identifica a entrega do secundário sem o plano na raiz principal (2a).
-- Eventos que a guarda e o cartão gravam no diário da sessão (`guarda.ts:426`, `:1370`, `:1446`, `:1500` e o `sessao.inicio` e `guarda.heartbeat` do cartão, `:848`): escritos, e medidos só no cartão. São eventos neutros (`pergunta.dono`, `loop.pausa`, eventos da guarda, `sessao.inicio`, `guarda.heartbeat`) e ficam no diário do secundário, que a raiz principal não lê. Com a entrega já encerrada na raiz, `dirDeEvento` ainda os grava na pasta da entrega (a `entregaPublicada` da raiz da sessão dá `false`), não em `_sem-id`. A gravação do cartão fica na raiz da sessão porque o marcador do heartbeat (`gravarMarcador`) guarda o caminho do diário relativo a essa raiz e o doctor o confere assim: trocar a gravação exige mudar o marcador e o doctor juntos.
+- Eventos que a guarda e o cartão gravam no diário da sessão (`guarda.ts:426`, `:1370`, `:1446`, `:1500` e o `sessao.inicio` e `guarda.heartbeat` do cartão, `:843-844`): escritos, e medidos só no cartão. Um por um, quem o lê (busca por `tipo` em `gates/src`, `gates/scripts`, `gates/lib` e `mod`, fora teste e `dist`; lido, sem cena, salvo onde dito):
+  - `sessao.inicio` **não é neutro** e sai desta lista: o de origem `clear` fecha o pouso sem mod (`fechouSemMod`, `pouso-pendente.ts:229-240`), `leiturasDepoisDoClear` (`:206-215`) descarta a leitura de contexto de antes do /clear, e `sessoesDeRetomada` (`:200`) conta os de origem diferente; `pouso.ts:688` (`conversa.decidida` posterior ao último início), `fila.ts:183`, `perguntas.ts:81-87`, o `mod/gabarito.mjs:476-480` (último início da sessão) e `painel.ts:159` leem o diário que o CLI, a ponte e o painel lhes dão, o da raiz principal (lido). O efeito sobre o pouso foi medido pelo revisor da r2 (cenas 1, 2b e 4). Vai ao diário da raiz principal na T13, item 9, com cena e mutação.
+  - `guarda.heartbeat`: o único leitor é o doctor (`harness-doctor.mjs:1403-1413`), que o confere na árvore da sessão pelo marcador. Fica na árvore da sessão: o marcador (`gravarMarcador`) guarda o caminho do diário relativo à raiz da sessão, e trocá-lo exige mudar o marcador e o doctor juntos (2.9.2).
+  - `pergunta.dono` (`guarda.ts:1446`): o único leitor é `marcaDeProgresso` (`pouso.ts:254`), que a ignora de propósito (registro, nunca progresso). Neutro: não muda nada ficar em B.
+  - `loop.pausa {negado}` (`guarda.ts:1378`): `painel.ts:1385` só conta `estado` `pausado` ou `retomado`, e `painel-texto.ts:425` devolve `null` para `{negado}`. Neutro: não muda nada ficar em B. (O `loop.pausa` de `pausado` e `retomado`, do `pausa-dono.mjs` e do mod, vai pela raiz do contexto ou da ponte, a principal: fora desta lista.)
+  - `guarda.ask` e `guarda.deny` com `motivo: "excecao"` (`guarda.ts:435`): nenhum leitor fora o filtro de gravação em entrega publicada (`loop.mjs:170`). Neutro.
+  Com a entrega já encerrada na raiz, `dirDeEvento` ainda grava esses eventos na pasta da entrega da sessão (a `entregaPublicada` da raiz da sessão dá `false`), não em `_sem-id`; com a raiz principal, a entrega encerrada é `publicada` e o `sessao.inicio` vai a `_sem-id` (lido; é o caminho da cena 1 de hoje).
 - `harness-doctor.mjs`: `modDoLoop` diz "mod não carregado" na sessão do secundário, porque o custo do orquestrador está no diário da raiz principal e a prova lê o da árvore. É só diagnóstico. Fica para a 2.9.2, com o marcador.
 - `painel.mjs`: o texto "N de M tasks integradas" da última atividade some na 2a (lido).
 - `onboarding-herdar.mjs`: `herdarTasks` rodado de dentro de um secundário lê e grava na árvore da sessão (lido).
 - Linux: nada foi rodado fora do macOS.
 
+## Tamanho da T9: o corte
+
+Os itens novos desta rodada (8 em `negaPergunta` e `registrarMarcaDoDono`, 9 e 10) são da T9 por assunto, mas numa task só são 10 arquivos de produto, com 4 dependências (T0b, T2, T3, T7). O revisor da r2 recomendou cortar (juízo, não medição) e o orquestrador decidiu o corte abaixo. Conferido contra o `plano.json` (lido):
+
+| Task | Arquivos de produto | Deps | Por quê |
+|---|---|---|---|
+| T9 | `entrega.mjs`, `sombra.mjs`, `comando-dono.mjs`, `painel-medir.mjs`, `loop-vaga.mjs` | T0b, T2 | Raiz principal; nenhum desses 5 arquivos é de T3 (`guarda.ts`) nem de T7 (`db-template.mjs`, `harness-doctor.mjs`, `stop-loop.mjs`) |
+| T13 | `stop-loop.mjs`, `relogio.mjs`, `guarda.ts` (e `dist/guarda.js`), `cartao-sessao.mjs`, `uso-subagent.mjs` | T0b, T2, T3, T7 | Raiz da sessão; `guarda.ts` é também da T3 e `stop-loop.mjs` da T7: a ordem vem das deps |
+
+Fecha, sem arquivo comum: os 10 arquivos de produto se dividem 5 e 5 (o `dist/guarda.js` só na T13), e nenhum aparece em outra task além de T3 e T7, já nas deps da T13. Para a prova cada task precisa do seu teste e do seu JSON de mutações, que o plano hoje dá à T9 inteira: T9 fica com `leitores-plano-checkout.test.mjs` e `mutacoes/gm37-t9.json`; T13 ganha `leitores-sessao-checkout.test.mjs` e `mutacoes/gm37-t13.json` (nomes propostos, o orquestrador confirma na emenda). Cada teste monta as próprias cenas: um helper de montagem comum seria um arquivo comum. A emenda de escopo que já cobre `cartao-sessao.mjs` e `uso-subagent.mjs` passa a ser a da T13.
+
+Onde cada cena da lista do plano ("Cenas da T9") cai:
+
+| Cena do plano | Task |
+|---|---|
+| 1 `entrega.mjs decidir`, 2 `sombra.mjs perguntar`, 3 `encerrar` do dono, 4 `encerrar` sem checkout, 8 `painel-medir.mjs` e `loop-vaga.mjs` (2 testes) | T9 |
+| 5 `relogio.mjs`, 6 `stop-loop.mjs`, 7 `entregaPublicada` na guarda | T13 |
+| 9 (igual a hoje, entrega no principal) | uma por task, sobre os scripts de cada uma |
+
+Onde cada item da lista fechada cai: itens 1, 2, 3, 6, 7 na T9; itens 4, 5, 8, 9, 10 na T13. As cenas novas ("Cenas e mutações"): item 3 (acerto e lote) e itens 6 e 7 na T9; item 8 (pergunta, marca e entrega encerrada), item 9 (leitura, gravação do `sessao.inicio` e o heartbeat que fica) e item 10 na T13. O bloco `[reduzida]` do plano (cenas 1 a 4) é a T9 sozinha; a forma inteira é T9 mais T13. O número da task (T13) e a emenda são do orquestrador: o plano hoje só vai até a T12.
+
 ## Critério de desistência
 
 Critério: leitor que só funcione com mudança no mod ou na ponte, ou com evento novo no diário, sai da T9 e vira limite declarado e item da 2.9.2; 3 ou mais nessa situação ⇒ "reduzida".
 - Cumpre o critério: a ponte (`pouso.ts:464-524`), com o `loopAtivo` do mod que consome o `dir` dela. Dado: cena 2a, `identificada: false`; cena 2c, plano da raiz. Conta 1 (2 se o `loopAtivo` contar à parte).
-- Não cumpre: o Stop e o relógio (dado: o mod chama o relógio com o `cwd` da sessão, `mod/gabarito.mjs:277`, e nenhum evento novo entra: o diário é lido da raiz principal por arquivo); `guarda.ts` (incluindo `negaPergunta` e `registrarMarcaDoDono`), `entrega.mjs`, `sombra.mjs`, `comando-dono.mjs`, `painel-medir.mjs`, `loop-vaga.mjs`, `cartao-sessao.mjs` (leitura) e `uso-subagent.mjs` (lidos e, onde houve cena, medidos: leem ou gravam arquivo por caminho de pasta, sem mod, ponte nem evento).
+- Não cumpre: o Stop e o relógio (dado: o mod chama o relógio com o `cwd` da sessão, `mod/gabarito.mjs:277`, e nenhum evento novo entra: o diário é lido da raiz principal por arquivo); `guarda.ts` (incluindo `negaPergunta` e `registrarMarcaDoDono`), `entrega.mjs`, `sombra.mjs`, `comando-dono.mjs`, `painel-medir.mjs`, `loop-vaga.mjs`, `cartao-sessao.mjs` (leitura e a gravação do `sessao.inicio` na raiz principal: o evento já existe, só muda a pasta; sem mod, ponte nem evento novo) e `uso-subagent.mjs` (lidos e, onde houve cena, medidos: leem ou gravam arquivo por caminho de pasta, sem mod, ponte nem evento).
 - Os limites do `harness-doctor.mjs`, do `painel.mjs` e do `onboarding-herdar.mjs` não são do critério: ficam de fora por não decidirem nada (diagnóstico, texto, comando único), não por exigirem mod, ponte ou evento.
 - 1 ou 2 leitores no critério, menos que 3: forma inteira.
 
 ## Não medido
 
 - `responder` e `aprovar`: lidos; não achei o estado que os faça rodar sem pergunta pendente nem spec aprovada.
-- `painel-medir.mjs` e `loop-vaga.mjs`: só lidos (item 6 e 7 da T9, ambos leem o plano por `join(dir, 'plano.json')` na raiz principal; a T9 os cobre pelo teste de `decidir` e de `sombra`, não por cena própria).
+- `painel-medir.mjs` e `loop-vaga.mjs`: só lidos (item 6 e 7 da lista, ambos leem o plano por `join(dir, 'plano.json')` na raiz principal). Não os cobre o teste de `decidir` nem o de `sombra` (não os importam): a cena 8 do plano tem 2 testes próprios e as mutações estão em "Cenas e mutações".
 - `concluir`, `abrir`, `registro`, `mutacoes` e `integrar` no diário: lidos; o diário só foi medido no `veredito`.
 - O mod gravar o `custo.medicao` do orquestrador pela ponte, no diário da raiz principal: lido (a ponte devolve o `dir` da raiz principal, medido na cena 2a); o mod real não rodou.
 - Gravação do `registro` e do `abrir` num secundário: é o que a T8 muda; aqui só o que hoje fica gravado.
