@@ -1,0 +1,353 @@
+{
+ "entrega": "GM-28",
+ "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+ "tasks": [
+  {
+   "id": "T0b",
+   "titulo": "Medição: pouso sem entrega, sessão real",
+   "deps": [],
+   "arquivos": [
+    "docs/aprendizados/gm28-medicoes/m3-pouso.md"
+   ],
+   "reqs": [
+    "REQ-POU-4"
+   ],
+   "descricao": "Quem roda é o orquestrador, não um subagent: precisa de sessão real do claude (em segundo plano, como a medição do relógio da GM-35, docs/aprendizados/gm35-medicoes/relogio-sessao-real.md), com um protótipo do caminho num mod de teste fora do repositório. Perguntas fechadas, 3 tentativas: (1) sem entrega e com 0 agentes, o mod lê o contexto da sessão, abre 1 turno, confere o arquivo, limpa e submete a retomada? (2) Em que caminho a guarda deixa o orquestrador gravar o arquivo de retomada sem pergunta (pasta de estado da máquina, .harness/contexto ou outro)? (3) Comando em segundo plano ainda rodando aparece para o mod (lista de agentes ou outro sinal)? (4) Pergunta aberta ao dono aparece para o mod?",
+   "aceite": [
+    "m3-pouso.md traz as 4 respostas com o que foi observado em cada tentativa e o veredito.",
+    "Critério de desistência: 1 retomada perdida em 3, ou nenhum caminho gravável sem pergunta ⇒ a T6b entrega a forma reduzida (só o aviso com o comando, sem limpar a conversa), e a #189 sai como parcial.",
+    "Sem sinal de comando em segundo plano ou de pergunta aberta ao dono ⇒ a T6b entrega a forma reduzida (só o aviso com o comando, sem limpar): esperar um tempo fixo não protege nenhum dos dois.",
+    "O arquivo termina com 1 linha: \"forma da T6b: inteira\" ou \"forma da T6b: reduzida\". Antes de despachar a T6b, o orquestrador grava essa escolha no diário com loop.mjs desvio, citando o arquivo."
+   ],
+   "teste_afetado": "test -s docs/aprendizados/gm28-medicoes/m3-pouso.md"
+  },
+  {
+   "id": "T1",
+   "titulo": "Contratos e esqueleto da 2.9.0",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/formas.ts",
+    "plugins/gabarito-mestre/gates/dist/formas.js",
+    "plugins/gabarito-mestre/gates/src/tipos.ts",
+    "plugins/gabarito-mestre/gates/src/origem.ts",
+    "plugins/gabarito-mestre/gates/dist/origem.js",
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-veredito.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-metricas.mjs",
+    "plugins/gabarito-mestre/gates/test/contratos-gm28.test.mjs",
+    "plugins/gabarito-mestre/gates/test/formas.test.ts",
+    "plugins/gabarito-mestre/gates/test/origem.test.ts",
+    "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t1.json"
+   ],
+   "reqs": [
+    "REQ-REG-7",
+    "REQ-FLX-2",
+    "REQ-MET-1"
+   ],
+   "descricao": "Tudo que as outras tasks leem, de uma vez, para elas não dividirem arquivo. Nada de delegação: o encerrar pelo orquestrador saiu da 2.9.0 (decisão do dono de 27/12), então VIAS_ENCERRAMENTO não muda, não há chave nova e encerrar segue fora do CLI (comando-dono.test.mjs:582 fica como está). (1) formas.ts: 2 tipos novos em TIPOS_EVENTO (:16-23), nunca campo novo em tipo conhecido (spec, seção 8, Volta): review.categorias {task, rodada, categorias} com a lista fechada CATEGORIAS_DE_ACHADO (teste_ausente, teste_passa_por_acidente, regra_de_acesso, regra_de_negocio, contrato, concorrencia, escopo, documento, outro; 1 a 5 por veredito) e veredito.entrega {veredito, sha, rodada, blocker, major, relatorio}. (2) origem.ts: os 2 tipos entram na tabela fechada (review.categorias como automático; veredito.entrega como anotado pelo orquestrador). (3) loop.mjs: veredito-entrega e metricas entram em CMDS_DE_MODULO (:268), no ESPEC e na forma; os 2 módulos nascem devolvendo nao_implementado, como o comentário de :2622-2624 já prevê. P19, conferido: comando-dono.test.mjs:161 e :584 e costura-camadas.test.mjs:501 e :790 percorrem o ESPEC; o que exigirem de comando novo entra aqui (o primeiro arquivo só roda, não muda). Antes do commit: git grep das listas fixas de arquivos de scripts/ em gates/test e hooks/test. Medido na M1 (.claude-tmp/gm28/t0/m1.md): a 2.8.5 lê diário com os 2 tipos novos sem diario_invalido, e o proxima dela pede \"atualizar o plugin\".",
+   "aceite": [
+    "tipos-novos-na-forma: review.categorias recusa categoria fora da lista, lista vazia e 6 itens; veredito.entrega recusa APROVADO com blocker ou major acima de 0; os dois gravam e são lidos de volta.",
+    "origem-dos-tipos-novos: review.categorias sai \"(automático)\" e veredito.entrega \"(anotado pelo orquestrador)\"; nenhuma outra origem muda.",
+    "esqueleto-nao-implementado: pelo CLI real, veredito-entrega e metricas respondem nao_implementado, sem gravar e sem pedir entrega nem plano.",
+    "encerrar-segue-fora-do-cli: comando-dono.test.mjs passa sem mudar; formas.test.ts:955-958 (as vias) também.",
+    "Mutações, em contratos-gm28.test.mjs com --test-name-pattern: T1a review.categorias aceita categoria livre; T1b aceita lista vazia; T1c veredito.entrega aceita APROVADO com MAJOR; T1d a origem de veredito.entrega sai (você)."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/contratos-gm28.test.mjs test/formas.test.ts test/origem.test.ts test/comando-dono.test.mjs test/costura-camadas.test.mjs && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t1.json"
+  },
+  {
+   "id": "T4",
+   "titulo": "proxima encerrada e git que não roda",
+   "deps": [
+    "T1"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/test/proxima-encerrada.test.mjs",
+    "plugins/gabarito-mestre/gates/test/git-indisponivel.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t4.json"
+   ],
+   "reqs": [
+    "REQ-DNO-4",
+    "REQ-MIU-1"
+   ],
+   "descricao": "Dois defeitos medidos que fizeram o dono digitar comando à toa. (1) proxima (loop.mjs:1916) de entrega com entrega.encerrada vigente segue devolvendo concluir ou despachar (resultado.md, P2; backlog-pendente.md). Passa a devolver esperar com o motivo entrega_encerrada e um aviso com o PR, a via e o comando de reabrir; nada de concluir, despachar nem integrar. O Stop e o relógio já calam em entrega publicada (stop-loop.mjs:553, relogio.mjs:197): nenhum dos dois muda. (2) raizPrincipal (:195-205) e checkoutDaSessao (:212-218) dão fora_de_repo para qualquer falha do git, também quando o git não roda (licença do Xcode, executável ausente): o dono digitou liberar 7 vezes, todas recusadas (fala dele de 27/12, na memória comandos-do-dono-sao-do-orquestrador), e a mensagem era \"não é um repositório\". Passam a separar: git que não executa ou sai sem \"not a git repository\" ⇒ git_indisponivel, com a causa lida do stderr em 1 linha e a saída (o comando que conserta, ou o git direto no PATH); pasta que não é repositório ⇒ fora_de_repo, como hoje. Os hooks do dono repassam a mensagem sem mudar.",
+   "aceite": [
+    "Cenas do proxima, 1 teste cada: encerrada com tudo integrado ⇒ esperar entrega_encerrada, nunca concluir; encerrada com 1 pendente ⇒ nunca despachar; reaberta pelo dono ⇒ volta a despachar; o aviso diz a via do diário (dono, head ou titulo); não encerrada ⇒ saída igual à de hoje em bytes.",
+    "git-indisponivel-diz-a-causa: git falso que sai com a mensagem da licença ⇒ git_indisponivel citando a licença e o comando; git ausente do PATH ⇒ git_indisponivel; pasta fora de repositório ⇒ fora_de_repo.",
+    "liberar-do-dono-com-git-parado: pelo hook liberar-teto.mjs, a recusa traz git_indisponivel e a causa, não fora_de_repo.",
+    "stop-loop.test.mjs e relogio.test.mjs passam sem mudar.",
+    "Mutações, nos 2 testes novos com --test-name-pattern: T4a a encerrada segue devolvendo concluir; T4b a reaberta segue em espera; T4c licença sai como fora_de_repo; T4d pasta fora de repositório sai como git_indisponivel."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/proxima-encerrada.test.mjs test/git-indisponivel.test.mjs test/liberar-teto.test.mjs test/stop-loop.test.mjs test/relogio.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t4.json"
+  },
+  {
+   "id": "T6",
+   "titulo": "Pouso sem loop: quando pode limpar",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+    "plugins/gabarito-mestre/gates/dist/limite-contexto.js",
+    "plugins/gabarito-mestre/gates/src/pouso.ts",
+    "plugins/gabarito-mestre/gates/dist/pouso.js",
+    "plugins/gabarito-mestre/gates/test/pouso-sem-loop.test.ts",
+    "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
+    "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t6.json"
+   ],
+   "reqs": [
+    "REQ-POU-4"
+   ],
+   "descricao": "#189, a parte que decide, sem tocar o mod. Conferido: lerContexto (mod/gabarito.mjs:369-383) recebe da ponte o mesmo valor para pasta sem repositório, repositório sem o gabarito, entrega não identificada e cópia de vaga sem posse (recusada, pouso.ts:434-442); lerConfigContexto só devolve as 5 chaves conhecidas (limite-contexto.ts:14); o limite padrão vale sem config (:13). (1) limite-contexto.ts: a chave booleana pouso_sem_entrega entra na leitura, padrão false. (2) pouso.ts: a ponte passa a devolver, quando não há loop ativo, {onboarding, chave (lida só de origin/HEAD), recusada, pausado, entrega (se identificada sem plano.json)}. (3) Função pura podeLimparSemLoop(estado) ⇒ {limpa:true} ou {limpa:false, motivo, diz}: só limpa com onboarding, chave ligada, sem vaga recusada, sem PAUSAR, sem loop ativo, contexto acima do limite, 0 agentes vivos, turno encerrado, nenhum comando em segundo plano e nenhuma pergunta aberta ao dono (os 2 últimos são campos que o mod preenche com o sinal da T0b; campo ausente ⇒ não limpa). (4) Função pura retomadaValida(arquivo, pedidoMs, sessao): desta sessão, mais novo que o pedido e com as 3 seções (objetivo, feito, próximo passo). O \"agora não\" do dono só existe com diário: vale na entrega identificada sem plano.json, pela leitura que já existe (clearAdiado, mod/gabarito.mjs:800-806); sem entrega não há onde ele fique gravado, e a pausa é o freio.",
+   "aceite": [
+    "Tabela \"Cenas da T6\" do plano, 1 teste por linha em pouso-sem-loop.test.ts, sem mod.",
+    "Alcance (B2), 1 teste por recusa: sem onboarding; chave desligada; chave só na config local; vaga sem posse; PAUSAR ⇒ limpa false com o motivo.",
+    "pode-limpar-tudo-certo: as 10 condições valendo ⇒ limpa true; cada uma faltando, 1 por vez ⇒ false (tabela de 10 linhas num teste).",
+    "campo-ausente-nao-limpa: sem o campo de comando em segundo plano ou de pergunta aberta ⇒ false.",
+    "retomada-valida: ausente, anterior ao pedido, de outra sessão, sem 1 das 3 seções ⇒ inválida, com o motivo; completa ⇒ válida.",
+    "chave-na-leitura: lerConfigContexto devolve pouso_sem_entrega false por padrão e recusa valor que não é booleano; em limite-contexto.test.ts só muda o literal da config inteira (:14, :18-27), que ganha a chave; pouso.test.ts passa sem mudar asserção.",
+    "Mutações, em pouso-sem-loop.test.ts com --test-name-pattern: T6a limpa com a chave desligada; T6b limpa vaga sem posse; T6c limpa com agente vivo; T6d campo ausente limpa; T6e aceita arquivo de outra sessão; T6f a chave local vale."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/pouso-sem-loop.test.ts test/limite-contexto.test.ts test/pouso.test.ts && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t6.json"
+  },
+  {
+   "id": "T6b",
+   "titulo": "Pouso sem loop: ligação no mod",
+   "deps": [
+    "T0b",
+    "T6"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+    "plugins/gabarito-mestre/gates/test/costura-mod-contexto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t6b.json"
+   ],
+   "reqs": [
+    "REQ-POU-4"
+   ],
+   "descricao": "#189, a ligação. O mod chama podeLimparSemLoop e retomadaValida (T6) pela ponte e só executa: não decide. Sem loop ativo (lerContexto com c nulo, mod/gabarito.mjs:369-383, ou loopAtivo sem plano.json, :394-400) e com a decisão \"limpa\": abre 1 turno pedindo a retomada num arquivo no caminho que a T0b mediu, com o id da sessão no nome; no fim do turno valida o arquivo; limpa; submete \"leia <arquivo> e continue\". O estado do pouso é guardado por sessão, não por pasta (hoje a chave é a pasta da entrega, :574). Se o envio falhar depois de limpar (hoje o diário salva, :547-556), o aviso traz o caminho do arquivo. Com /loop armado, devolve o prompt literal. Máximo de 3 tentativas por conversa. Decisão \"não limpa\": diz 1 vez o motivo que a T6 devolveu. Com loop ativo nada muda. DUAS FORMAS, e só uma é implementada: a que a última linha da T0b disser, gravada no diário por desvio antes do despacho. Forma reduzida (retomada perdida, nenhum caminho gravável, ou nenhum sinal de comando em segundo plano ou de pergunta aberta): com a decisão \"limpa\" da T6, o mod só avisa 1 vez por conversa, com o motivo e o comando para o dono limpar; nunca abre turno, nunca limpa, nunca submete. Os aceites marcados [inteira] valem só na forma inteira; os [reduzida], só na reduzida; os sem marca, nas duas. Nunca ler gabarito.test.ts inteiro (515 KB): o brief leva as linhas.",
+   "aceite": [
+    "[inteira] Tabela \"Cenas da T6b, forma inteira\" do plano, 8 cenas, 1 teste por linha em gabarito.test.ts.",
+    "[inteira] pouso-sem-loop-completo: decisão \"limpa\" ⇒ pede, valida, limpa e submete a retomada.",
+    "[inteira] pouso-sem-loop-arquivo-invalido, -duas-sessoes, -envio-falhou (o aviso traz o caminho), -loop-armado e -tres-tentativas: 1 teste cada.",
+    "[inteira] pouso-sem-plano (M7): entrega identificada sem plano.json pousa pelo caminho novo.",
+    "[inteira] Mutações pelo mod-test.sh, em gm28-t6b.json: T6ba limpa sem validar o arquivo; T6bb limpa com a decisão \"não limpa\"; T6bc o estado é por pasta; T6bd o caminho novo vale com loop ativo.",
+    "[reduzida] Tabela \"Cenas da T6b, forma reduzida\" do plano, 5 cenas, 1 teste por linha em gabarito.test.ts.",
+    "[reduzida] pouso-reduzido-avisa-1-vez: acima do limite, com a decisão \"limpa\" ⇒ 1 aviso por conversa, com o motivo e o comando; nenhum /clear, nenhum turno aberto e nenhum envio, também no 2º e no 3º fim de turno.",
+    "[reduzida] pouso-reduzido-calado: decisão \"não limpa\" por chave desligada, sem onboarding ou vaga sem posse ⇒ nenhum aviso.",
+    "[reduzida] pouso-reduzido-sem-plano: entrega identificada sem plano.json ⇒ o mesmo aviso, 1 vez.",
+    "[reduzida] Mutações pelo mod-test.sh, em gm28-t6b.json, só estas 3: T6be limpa mesmo na forma reduzida; T6bf avisa a cada turno; T6bg avisa com a chave desligada.",
+    "pouso-sem-loop-nao-limpa: decisão \"não limpa\" por agente vivo, pausa, comando em segundo plano ou pergunta aberta ⇒ a conversa fica igual e o motivo aparece 1 vez.",
+    "pouso-com-loop-igual: os testes de pouso existentes passam sem mudar asserção.",
+    "issue-189: reproduz o relato com a chave ligada; na forma inteira pousa, na reduzida avisa, e aí a #189 sai como parcial.",
+    "O arquivo gm28-t6b.json traz só as mutações da forma implementada, e a 1ª linha do relatório do implementador diz qual foi."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/costura-mod-contexto.test.mjs test/mod-sem-import.test.mjs && (cd .. && bash scripts/test/mod-test.sh)",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t6b.json"
+  },
+  {
+   "id": "T7",
+   "titulo": "Checagem rápida antes do review",
+   "deps": [
+    "T4"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+    "plugins/gabarito-mestre/gates/test/concluir-rapidos.test.mjs",
+    "plugins/gabarito-mestre/reference/gates.md",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t7.json"
+   ],
+   "reqs": [
+    "REQ-FLX-1"
+   ],
+   "descricao": "#153 (item 1). Medido: 2 voltas de 20 a 40 min por erro de lint de 1 linha depois do review aprovado, e 1 correção relatada verde com 4 vermelhos (P18). concluir (loop.mjs:2784) roda, antes de gravar task.concluida, os comandos de gates.rapidos ({nome, cmd}, lidos do mesmo lugar de gates.suites: o commit base, configDoCommit :888) na worktree da task, com o TMPDIR dela. Falhou ⇒ recusa rapido_vermelho com o nome e as últimas 40 linhas; nada é gravado e a rodada não conta. Antes de rodar, arquivo rastreado modificado e não commitado na worktree recusa arvore_suja: o concluir grava o sha da branch (:2788), e lint sobre conserto não commitado aprovaria código que o revisor não recebe. Teto: 60 s por comando e 90 s no total, abaixo dos 120 s da ferramenta de comando; estourou ⇒ recusa rapido_lento, nunca passa calado. Só vale no projeto que declarar gates.rapidos; este repositório não declara nesta versão. Sem gates.rapidos na config ⇒ igual a hoje, sem aviso. Não há flag para pular. Vale também na reentrega (--motivo). O comando roda por lib/rapidos.mjs, novo, com o git direto do PATH. Fora daqui, com destino: mutações prescritas no concluir (espera a medição S-A) e o review só do delta.",
+   "aceite": [
+    "concluir-rapido-vermelho: lint falso que sai 1 ⇒ rapido_vermelho com as linhas do erro; diário igual em bytes; o concluir seguinte, com o lint verde, grava.",
+    "concluir-arvore-suja (M8): arquivo rastreado modificado sem commit ⇒ arvore_suja antes de rodar qualquer comando; arquivo não rastreado não recusa.",
+    "concluir-rapido-lento: comando que dorme além do teto ⇒ rapido_lento, e o processo filho morre.",
+    "concluir-sem-rapidos-igual: sem a chave, a saída do concluir é a de hoje em bytes.",
+    "concluir-rapido-na-reentrega: --motivo gate também roda.",
+    "rapidos-do-commit-base: a chave só na árvore de trabalho não roda (a fonte é a de gates.suites).",
+    "issue-153-lint-antes-do-review: reproduz o relato (1 erro de lint) e o revisor não é despachado.",
+    "Mutações, em concluir-rapidos.test.mjs com --test-name-pattern: T7a vermelho grava mesmo assim; T7b lento passa calado; T7c roda a chave da árvore de trabalho; T7d a reentrega pula; T7e árvore suja roda."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/concluir-rapidos.test.mjs test/loop-cli-2.test.mjs test/gate-task.test.mjs && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t7.json"
+  },
+  {
+   "id": "T8",
+   "titulo": "Categoria no veredito",
+   "deps": [
+    "T7"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/test/veredito-categorias.test.mjs",
+    "plugins/gabarito-mestre/agents/gabarito-revisor.md",
+    "plugins/gabarito-mestre/reference/prompts.md",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t8.json"
+   ],
+   "reqs": [
+    "REQ-FLX-2"
+   ],
+   "descricao": "#136 (item 1). Medido: 61 % dos reviews reprovam na 1ª rodada aqui e a causa não existe no diário. veredito <task> REPROVADO <rodada> <blocker> <major> ganha --categorias <a,b,…>, da lista fechada da T1. Com BLOCKER ou MAJOR acima de 0 e a flag presente, grava review.categorias logo depois do review.veredito (tipo novo: a forma do veredito não muda e a versão anterior segue lendo). Sem a flag, nesta versão grava o veredito como hoje e avisa que a categoria passa a ser exigida na versão seguinte. Categoria fora da lista recusa antes de gravar qualquer coisa. APROVADO ignora a flag. O papel do revisor e reference/prompts.md passam a pedir a categoria de cada BLOCKER e MAJOR, com a lista. Critério de revisão da lista: \"outro\" acima de 30 % em 30 vereditos.",
+   "aceite": [
+    "veredito-com-categoria: REPROVADO com 2 MAJOR e 2 categorias ⇒ 2 eventos, o veredito igual ao de hoje e review.categorias com a rodada.",
+    "veredito-sem-categoria-avisa: grava o veredito e avisa; nada de review.categorias.",
+    "veredito-categoria-invalida: recusa e o diário fica igual em bytes (nem o veredito entra).",
+    "veredito-aprovado-ignora: APROVADO com a flag não grava categoria.",
+    "revisor-pede-categoria: o texto do papel e de prompts.md traz a lista inteira, igual à de formas.ts.",
+    "Mutações, em veredito-categorias.test.mjs com --test-name-pattern: T8a categoria inválida grava o veredito; T8b sem a flag recusa; T8c APROVADO grava categoria; T8d a lista do papel difere da de formas.ts."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/veredito-categorias.test.mjs test/loop-cli-2.test.mjs test/skills-shell.test.mjs && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t8.json"
+  },
+  {
+   "id": "T9",
+   "titulo": "Veredito do review de entrega",
+   "deps": [
+    "T1"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop-veredito.mjs",
+    "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "plugins/gabarito-mestre/gates/test/veredito-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/entrega-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t9.json"
+   ],
+   "reqs": [
+    "REQ-REG-7"
+   ],
+   "descricao": "#116. loop.mjs veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo>. O sha tem de ser o HEAD da branch da entrega; o relatório tem de existir, não vazio, dentro do repositório e sem link que saia dele; APROVADO com BLOCKER ou MAJOR recusa. Grava veredito.entrega (T1). O decidirAgora (entrega.mjs:310) passa a avisar quando o HEAD não tem APROVADO: \"sem review de entrega registrado; vira bloqueio na versão seguinte\". Nesta versão nunca recusa (spec, REQ-REG-7: aviso por uma versão). Limite declarado: o comando não prova quem fez o review; a ligação com o agente revisor fica com o REQ-REG-11.",
+   "aceite": [
+    "veredito-entrega-grava: APROVADO do HEAD com relatório ⇒ evento com sha, rodada e contagem.",
+    "veredito-entrega-sha-errado: sha que não é o HEAD recusa, sem gravar.",
+    "veredito-entrega-aprovado-com-major: recusa.",
+    "veredito-entrega-relatorio: ausente, vazio, fora do repositório ou por link ⇒ recusa.",
+    "decidir-avisa-sem-review: sem APROVADO do HEAD a decisão é a de hoje mais o aviso; com APROVADO de sha antigo, o aviso segue; com o do HEAD, some.",
+    "issue-116: reproduz o relato (entrega com reviews só por task) e registra pelo comando.",
+    "Mutações, em veredito-entrega.test.mjs com --test-name-pattern: T9a aceita sha antigo; T9b aceita APROVADO com MAJOR; T9c o decidir recusa em vez de avisar; T9d relatório vazio passa."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/veredito-entrega.test.mjs test/entrega-cli.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t9.json"
+  },
+  {
+   "id": "T10",
+   "titulo": "Métricas do diário",
+   "deps": [
+    "T1"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/metricas.ts",
+    "plugins/gabarito-mestre/gates/dist/metricas.js",
+    "plugins/gabarito-mestre/gates/scripts/build.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-metricas.mjs",
+    "plugins/gabarito-mestre/gates/test/metricas.test.ts",
+    "plugins/gabarito-mestre/gates/test/metricas-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/build.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t10.json"
+   ],
+   "reqs": [
+    "REQ-MET-1"
+   ],
+   "descricao": "#134 (item 1). loop.mjs metricas [--entrega <id>] [--json], só leitura, núcleo puro em src/metricas.ts. Por entrega: tempo com agente (de task.iniciada a task.concluida ou review.veredito; intervalo acima de 3 h fica fora e é contado à parte); tempo parado por causa: dono (do item do dono aberto até a resposta, a liberação ou a aprovação), teto, espera declarada por motivo, pouso, emenda aberta, e \"sem causa\"; rodadas até aprovar e reprovação na 1ª rodada; tempo de aprovada a integrada; reprovações por categoria quando houver review.categorias (T1). É a régua que a medição S-M pede para repetir depois desta versão (gatilho: falta de coordenação acima de 20 % do tempo parado). Por item, nunca por pessoa nem por sessão. Evento repetido entre clones conta 1 vez (chave: entrega, sessão, seq, ts, tipo). Diário ilegível ou que não ordena ⇒ \"não sei\", nunca 0. Fora daqui, com destino: a linha de fluxo no painel e o aviso de ociosidade.",
+   "aceite": [
+    "Tabela de cenas no plano (seção \"Cenas da T10\"), 1 teste por linha em metricas.test.ts.",
+    "metricas-teto-3h (aceite da issue): task 3 h no teto até o liberar do dono ⇒ causa \"teto\" = 3 h e causa \"dono\" = 0; o campo à parte \"esperou o dono\" = 3 h. Causa e responsável são colunas diferentes e não se somam.",
+    "metricas-sem-repetir: o mesmo evento em 2 arquivos conta 1 vez.",
+    "metricas-nao-sei: diário ilegível ou fora de ordem ⇒ \"não sei\" em todo campo, rc 0.",
+    "metricas-so-leitura: o diário e a pasta da entrega ficam iguais em bytes depois do comando.",
+    "metricas-sem-pessoa: a saída não traz autor, e-mail nem sessão.",
+    "metricas-cli: pelo loop.mjs real, com e sem --json, numa entrega e em todas.",
+    "Mutações, em metricas.test.ts com --test-name-pattern: T10a repetido conta 2; T10b ilegível vira 0; T10c espera declarada cai em \"sem causa\"; T10d intervalo acima de 3 h entra no tempo com agente; T10e a saída traz o autor."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/metricas.test.ts test/metricas-cli.test.mjs test/build.test.mjs && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t10.json"
+  },
+  {
+   "id": "T11",
+   "titulo": "Skill: pedidos do dono e encerrar",
+   "deps": [
+    "T6b",
+    "T8",
+    "T9",
+    "T10"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "plugins/gabarito-mestre/reference/referencia.md",
+    "plugins/gabarito-mestre/gates/test/skill-gm28.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t11.json"
+   ],
+   "reqs": [
+    "REQ-DNO-5",
+    "REQ-DNO-4"
+   ],
+   "descricao": "Texto, sem código. (1) fila-e-vaga.md, pedidos no começo: antes do 1º iniciar da entrega, simular os despachos e gravar de uma vez o que só o dono decide (categorias da D4: custo, credencial, producao, apagar_dado, regra_negocio), 1 anotar --tipo duvida --categoria por item, e seguir no que não depende. O comando já existe (REQ-FIL-1). (2) fila-e-vaga.md, encerrar: o encerrar segue do dono nesta versão (decisão de 27/12), e a skill encerrar não muda. Antes de pedir, o orquestrador confere no diário se já existe entrega.encerrada vigente; se existe, não pede nada. Se o proxima devolve esperar com o motivo entrega_encerrada (T4), não há o que esperar: encerra o turno. Se não está encerrada, pede numa linha só, com o comando pronto (/gabarito-mestre:encerrar <ID> <PR>) e o que conferiu: PR mesclada e nenhuma task aberta. A skill publicada não ensina o modelo a gravar o encerramento: isso seria a delegação que saiu desta versão. (3) referencia.md: contexto.pouso_sem_entrega, onde vale, como desligar e o que faz na forma que a T6b implementou (limpa ou só avisa); gates.rapidos; os 2 comandos novos (veredito-entrega e metricas) e a flag --categorias. SKILL.md não muda: está em 20.943 de 20.945 bytes.",
+   "aceite": [
+    "skill-pedidos-no-comeco: fila-e-vaga.md traz a regra antes do 1º iniciar, com as 5 categorias iguais às de formas.ts.",
+    "skill-encerrar-confere-o-diario: o texto manda conferir entrega.encerrada antes de pedir, encerrar o turno quando o proxima diz entrega_encerrada, e pedir em 1 linha com o comando pronto e o que foi conferido; diz que o encerrar segue do dono. skills/encerrar/SKILL.md igual em bytes.",
+    "referencia-cita-as-chaves: contexto.pouso_sem_entrega e gates.rapidos, cada uma com a fonte certa; nenhuma chave sem efeito é citada (a palavra delegacao não aparece como chave).",
+    "skill-loop-tamanho: SKILL.md igual em bytes.",
+    "Mutações, em skill-gm28.test.mjs: T11a a regra dos pedidos sai de antes do 1º iniciar; T11b some a conferência do diário antes de pedir o encerrar; T11c a referência diz que a chave do pouso vale da config local; T11d o texto manda esperar em entrega_encerrada."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/skill-gm28.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t11.json"
+  },
+  {
+   "id": "T12",
+   "titulo": "Versão 2.9.0 e fumaça",
+   "deps": [
+    "T0b",
+    "T1",
+    "T4",
+    "T6",
+    "T6b",
+    "T7",
+    "T8",
+    "T9",
+    "T10",
+    "T11"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+    "plugins/gabarito-mestre/gates/package.json",
+    "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/backlog.md",
+    "plugins/gabarito-mestre/gates/test/package.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm28.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t12.json"
+   ],
+   "reqs": [
+    "REQ-POU-4",
+    "REQ-FLX-1",
+    "REQ-FLX-2",
+    "REQ-MET-1",
+    "REQ-REG-7",
+    "REQ-DNO-5",
+    "REQ-DNO-4",
+    "REQ-MIU-1"
+   ],
+   "descricao": "Versão, texto e fumaça sem modelo. A fumaça roda os scripts reais num repositório descartável, com gh falso: (1) fluxo: concluir com gates.rapidos vermelho e depois verde, veredito com categoria, veredito-entrega e metricas lendo tudo isso; (2) entrega encerrada pelo hook do dono: o proxima espera e diz a via; reaberta, volta a despachar; (3) git parado: a recusa do liberar do dono diz a causa; (4) volta-2-8-5: a 2.8.5 lê o diário das cenas, com os 2 tipos novos, sem diario_invalido. CHANGELOG [2.9.0] com Muda, Para quem já usa (o pouso sem loop nasce desligado, e como ligar; gates.rapidos só vale onde for declarado), Volta (a 2.8.5 lê os tipos novos e o proxima dela pede atualizar o plugin), Limites declarados, Issues que fecham, Parcial e Adiado, com o destino de cada item da tabela do plano. Em Adiado, com o motivo: o encerrar pelo orquestrador (#99 e #191 seguem abertas) vai para a 2.10.0, com a medição feita (5 de 9 casos) e a brecha a fechar primeiro (a aprovação que o próprio orquestrador grava). As decisões do dono já estão em docs/superpowers/specs/2026-12-27-gm28-decisoes-dono.md. Entram os 3 MINOR da GM-36 de backlog-pendente.md (CHANGELOG :40 e :71, skills-shell :2177). Antes do commit: mod-test.sh com saída 0.",
+   "aceite": [
+    "Versão 2.9.0 em plugin.json, gates/package.json, texto.test.sh e package.test.mjs; CHANGELOG [2.9.0] datado, acima da [2.8.5], e a [2.8.5] igual em bytes, salvo as 2 linhas dos MINOR.",
+    "fumaca-gm28-fluxo: numa entrega só, concluir (com gates.rapidos), veredito (com --categorias), veredito-entrega e metricas, nessa ordem, e o metricas lê o que os outros 3 gravaram.",
+    "fumaca-gm28-encerrada-e-reaberta e fumaca-gm28-git-parado.",
+    "volta-2-8-5: local, com a tag; no CI sai skip, e o limite é declarado.",
+    "texto-da-2-9-0: cada teste citado existe com o nome exato; #116 fecha com o teste que a reproduz; #189 fecha, ou sai como parcial se a T0b mandar a forma reduzida; #134, #136 e #153 saem parciais, com o que ficou de fora; #99, #191 e #132 ficam em Adiado, com a versão e a medição.",
+    "issues-sem-adiada-fechada: nenhuma issue com item adiado aparece em \"Issues que fecham\".",
+    "Mutações, em fumaca-gm28.test.mjs e skills-shell.test.mjs com --test-name-pattern: T12a a fumaça não confere a categoria nas métricas; T12b o CHANGELOG diz que o pouso sem loop nasce ligado; T12c #99 ou #191 sai como fechada; T12d a volta não lê o diário."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/fumaca-gm28.test.mjs test/package.test.mjs test/skills-shell.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t12.json"
+  }
+ ]
+}
