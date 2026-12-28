@@ -74,15 +74,15 @@
  {
   "nome": "T11a10_comando_sem_categoria",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": "anotar --tipo duvida --categoria <categoria> --texto",
-  "para": "anotar --tipo duvida --texto",
+  "de": "anotar --tipo duvida --categoria <categoria> --task",
+  "para": "anotar --tipo duvida --task",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-comando-roda test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T11a11_comando_sem_opcoes",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": " --opcao <rótulo> --opcao <rótulo> --sessao <id>`",
+  "de": " --opcao \"<rótulo>\" --opcao \"<rótulo>\" --sessao <id>`",
   "para": " --sessao <id>`",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-comando-roda test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -90,8 +90,8 @@
  {
   "nome": "T11a12_comando_flag_errada",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": "--opcao <rótulo> --opcao <rótulo>",
-  "para": "--opcoes <rótulo> --opcoes <rótulo>",
+  "de": "--opcao \"<rótulo>\" --opcao \"<rótulo>\"",
+  "para": "--opcoes \"<rótulo>\" --opcoes \"<rótulo>\"",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-comando-roda test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -138,7 +138,7 @@
  {
   "nome": "T11b3_sem_painel_estado",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": "`painel.mjs estado --entrega <ID>` mostra \"<ID> entregue\" e o `proxima` devolve",
+  "de": "`painel.mjs estado --entrega <ID>` traz `estado.entregue` preenchido (`{id, versao}`; `null` se não encerrada) e o `proxima` devolve",
   "para": "o `proxima` devolve",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-encerrar-confere-o-diario test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -154,7 +154,7 @@
  {
   "nome": "T11b5_sem_comando_pronto",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": "o que você conferiu: `/gabarito-mestre:encerrar <ID> <PR>` (PR mesclada, nenhuma task aberta).",
+  "de": "o que você conferiu: `/gabarito-mestre:encerrar <ID> <PR>`. Sem isso, não peça ainda.",
   "para": "o que você conferiu.",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-encerrar-confere-o-diario test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -162,8 +162,8 @@
  {
   "nome": "T11b6_sem_o_que_conferiu",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": "(PR mesclada, nenhuma task aberta)",
-  "para": "(PR mesclada)",
+  "de": "com a PR mesclada e nenhuma task aberta, peça",
+  "para": "peça",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-encerrar-confere-o-diario test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -266,7 +266,7 @@
  {
   "nome": "T11c7_pouso_pausa_limpa",
   "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
-  "de": "Com agente vivo ou `.harness/PAUSAR` não manda limpar: diz o motivo, 1 vez por conversa.",
+  "de": "Com agente vivo ou `.harness/PAUSAR` não manda limpar: diz o motivo (a pausa vem dita como pausa, não como loop pausado), 1 vez por conversa.",
   "para": "Com agente vivo ou `.harness/PAUSAR` manda limpar.",
   "teste": "node --experimental-strip-types --test --test-name-pattern referencia-pouso-forma-reduzida test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -322,8 +322,8 @@
  {
   "nome": "T11c14_rapidos_codigo_trocado",
   "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
-  "de": "`arvore_suja`, `rapido_vermelho`, `rapido_lento` ou `rapidos_invalidos`",
-  "para": "`arvore_suja`, `rapido_vermelho`, `rapido_longo` ou `rapidos_invalidos`",
+  "de": "(`rapido_vermelho` e `rapido_lento` entre eles)",
+  "para": "(`rapido_vermelho` e `rapido_longo` entre eles)",
   "teste": "node --experimental-strip-types --test --test-name-pattern referencia-rapidos-sem-promessa test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -338,7 +338,7 @@
  {
   "nome": "T11c16_rapidos_sem_ponteiro",
   "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
-  "de": "Detalhe e a lista de recusas: `reference/gates.md`, \"Checagem rápida antes do review\".",
+  "de": "A lista de recusas e o que cada uma quer dizer mudam com a checagem: `reference/gates.md`, \"Checagem rápida antes do review\".",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern referencia-rapidos-sem-promessa test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -501,6 +501,198 @@
   "de": "é gravado, com aviso, e a categoria",
   "para": "é gravado, sem aviso, e a categoria",
   "teste": "node --experimental-strip-types --test --test-name-pattern referencia-categorias test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a16_comando_sem_task",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": " --task <task> --texto",
+  "para": " --texto",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-task-segura-so-a-citada test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a17_sem_task_segura_tudo",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "Sem `--task` nada fica segurado: o `proxima` despacha tudo, e o Stop e o relógio calam até o dono responder.",
+  "para": "Sem `--task` a dúvida segura a entrega toda.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-task-segura-so-a-citada test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a18_sem_task_so_a_entrega_inteira",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": " Por isso só fica sem task o que vale para a entrega inteira.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-task-segura-so-a-citada test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a19_proxima_despacha_a_citada",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "o `proxima` não despacha essa task até o dono responder",
+  "para": "o `proxima` despacha essa task",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-task-segura-so-a-citada test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a20_resto_espera",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "e o resto segue, cobrado pelo Stop e pelo relógio",
+  "para": "e o resto espera",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-task-segura-so-a-citada test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a21_limite_de_160",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "até 160 caracteres",
+  "para": "até 260 caracteres",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-limites-do-comando test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a22_codigo_do_limite",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "recusa com `forma_invalida`",
+  "para": "recusa com `texto_longo`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-limites-do-comando test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a23_sem_aspas_aceita",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "sem aspas, com espaço, recusa com `uso`",
+  "para": "sem aspas, com espaço, aceita",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-limites-do-comando test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a24_task_fora_do_plano",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "(senão `task_fora_do_plano`, e nada se grava)",
+  "para": "(senão `task_inexistente`, e nada se grava)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-limites-do-comando test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a25_task_nao_livre_livra",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "a que ainda não está livre fica segurada quando livrar",
+  "para": "a que ainda não está livre fica livre",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-task-ainda-nao-livre test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a26_sem_simular_o_plano",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "simule os despachos: leia o `plano.json` e, task a task, o que o agente vai precisar decidir.",
+  "para": "simule os despachos.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-no-comeco test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11b8_pede_sem_condicao",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": " Sem isso, não peça ainda.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-encerrar-confere-o-diario test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11b9_estado_como_texto",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "traz `estado.entregue` preenchido (`{id, versao}`; `null` se não encerrada)",
+  "para": "mostra \"<ID> entregue\"",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-encerrar-estado-entregue test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c21_pouso_sem_guardar",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": " e que guarde antes o que precisar continuar",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-pouso-forma-reduzida test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c22_pouso_em_claude_p",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "Só avisa onde o dono pode digitar: sessão interativa ou app desktop; em `claude -p` o mod se cala. ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-pouso-forma-reduzida test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c23_pouso_pausa_como_loop",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": " (a pausa vem dita como pausa, não como loop pausado)",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-pouso-forma-reduzida test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c24_pouso_limite_fixo",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "o mesmo do pouso com loop: `contexto.max_tokens` ou X % da janela, o que vier primeiro, `adocao.md §3`",
+  "para": "o mesmo do pouso com loop: 10 % da janela",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-pouso-limite-inteiro test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c25_pouso_sem_o_que_vier_primeiro",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "ou X % da janela, o que vier primeiro, `adocao.md §3`",
+  "para": "ou X % da janela, `adocao.md §3`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-pouso-limite-inteiro test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c26_pouso_so_x",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "(o mesmo do pouso com loop: `contexto.max_tokens` ou X % da janela, o que vier primeiro, `adocao.md §3`)",
+  "para": "(o mesmo X % do pouso com loop)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-pouso-limite-inteiro test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c27_rapidos_teto_so_no_fim",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "que valem sempre: o comando que passa deles é morto, não se espera a saída",
+  "para": "que valem depois que a saída fecha",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-rapidos-sem-promessa test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c28_rapidos_lista_repetida",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "com um código próprio (`rapido_vermelho` e `rapido_lento` entre eles)",
+  "para": "com `arvore_suja`, `rapido_vermelho`, `rapido_lento` ou `rapidos_invalidos`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern referencia-rapidos-sem-promessa test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e_remissao_some_da_skill",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": " Antes do 1º `iniciar`: pedidos do dono, `fila-e-vaga.md`.",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-loop-remete test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e2_remissao_depois_do_iniciar",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "Antes do 1º `iniciar`: pedidos do dono",
+  "para": "Depois do 1º `iniciar`: pedidos do dono",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-loop-remete test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e3_remissao_para_outro_anexo",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+  "de": "pedidos do dono, `fila-e-vaga.md`.",
+  "para": "pedidos do dono, `outro-anexo.md`.",
+  "teste": "node --experimental-strip-types --test --test-name-pattern skill-loop-remete test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
