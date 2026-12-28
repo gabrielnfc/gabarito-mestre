@@ -1,0 +1,218 @@
+[
+ {
+  "nome": "T4a_encerrada_segue_devolvendo_concluir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (enc.encerrada) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrada-tudo-integrado-espera test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4b_reaberta_segue_em_espera",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const enc = encerramentoDe(eventos, c.entrega);",
+  "para": "const enc = { encerrada: eventos.some((e) => e.tipo === 'entrega.encerrada'), primeira: { pr: 0, via: 'x' } };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=reaberta-pelo-dono-volta-a-despachar test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c_licenca_sai_como_fora_de_repo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (true) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-diz-a-causa test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d_pasta_fora_de_repositorio_sai_como_git_indisponivel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (false) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-fora-de-repositorio test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4e_motivo_da_espera_trocado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "acao: { tipo: 'esperar', motivo: 'entrega_encerrada' },",
+  "para": "acao: { tipo: 'esperar', motivo: 'encerrada' },",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrada-tudo-integrado-espera test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4f_encerrada_perde_o_lote_do_dono",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "lote: loteDoDono(plano, eventos, configDoLote(origin, ce)),",
+  "para": "lote: [],",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrada-mantem-o-lote-do-dono test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4g_encerrada_perde_o_aviso_da_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "aviso: [...avisoOrigin, `a entrega",
+  "para": "aviso: [`a entrega",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrada-guarda-os-avisos-da-config test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4h_aviso_fixa_a_via",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "(PR #${enc.primeira.pr}, via ${enc.primeira.via})",
+  "para": "(PR #${enc.primeira.pr}, via head)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aviso-diz-a-via test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4i_aviso_fixa_o_pr",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "(PR #${enc.primeira.pr}, via",
+  "para": "(PR #12, via",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aviso-diz-a-via test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4j_recibo_volta_a_frase_generica",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "proximo: `a entrega ${c.entrega} está encerrada",
+  "para": "proximoX: `a entrega ${c.entrega} está encerrada",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=encerrada-tudo-integrado-espera test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4k_aviso_sem_o_comando_de_reabrir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const reabrir = `/gabarito-mestre:reabrir-entrega ${c.entrega}`;",
+  "para": "const reabrir = `/gabarito-mestre:reabrir ${c.entrega}`;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=aviso-segue-ate-o-fim test/proxima-encerrada.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4m_sem_a_sonda_em_ingles",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "env: { ...ambienteGit(), LC_ALL: 'C', LANGUAGE: 'C' } });",
+  "para": "env: ambienteGit() });",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-fora-de-repositorio-traduzido test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4n_sonda_que_falha_por_outro_motivo_vale_fora_de_repo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return GIT_NAO_E_REPOSITORIO.test(String(e2.stderr ?? ''));",
+  "para": "return true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-diz-a-causa test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4o_sonda_que_passa_vale_fora_de_repo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "    return false;\n  } catch (e2) {",
+  "para": "    return true;\n  } catch (e2) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-sonda-que-passa test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4p_sempre_sonda_mesmo_com_a_frase_em_ingles",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (GIT_NAO_E_REPOSITORIO.test(e.saida ?? '')) return true;",
+  "para": "if (false) return true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-mensagem-em-ingles-basta-sem-sonda test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4q_git_ausente_nao_e_lido_como_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const ausente = e.codigo === 'ENOENT';",
+  "para": "const ausente = false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-ausente-do-path test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4r_gitComEntrada_perde_o_codigo_do_spawn",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (typeof e.code === 'string') erro.codigo = e.code;",
+  "para": "if (false) erro.codigo = e.code;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-sem-permissao-de-execucao test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4s_spawn_que_falha_sem_dizer_o_codigo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "e.codigo !== undefined ? `o git não executou (${e.codigo})`",
+  "para": "false ? `o git não executou (${e.codigo})`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-sem-permissao-de-execucao test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4t_teto_da_causa_inclui_o_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "linha.length > CAUSA_DO_GIT_MAX",
+  "para": "linha.length >= CAUSA_DO_GIT_MAX",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-causa-no-limite-do-teto test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4u_corte_da_causa_um_a_menos",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "${linha.slice(0, CAUSA_DO_GIT_MAX)}…",
+  "para": "${linha.slice(0, CAUSA_DO_GIT_MAX - 1)}…",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-causa-no-limite-do-teto test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4v_causa_mantem_as_quebras_de_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": ".replace(/\\s+/g, ' ').trim();",
+  "para": ".replace(/ +/g, ' ').trim();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-causa-em-1-linha-e-curta test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4w_saida_sem_o_comando_da_licenca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "const comando = /sudo\\s+xcodebuild\\s+-license/.exec(causa)?.[0];",
+  "para": "const comando = undefined;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-diz-a-causa test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4x_saida_generica_vazia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "'rode o comando que a causa indica, ou ponha no PATH um git que rode';",
+  "para": "'';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-sai-sem-a-mensagem-de-repositorio test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4y_saida_do_git_ausente_vazia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "'instale o git ou ponha o diretório dele no PATH'",
+  "para": "''",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-ausente-do-path test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4z_codigo_do_erro_trocado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "return new Falha('git_indisponivel',",
+  "para": "return new Falha('git_parado',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-do-dono-com-git-parado test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4za_raizPrincipal_volta_a_dizer_fora_de_repo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "throw falhaDeRepositorio(cwd, e, 'não é um repositório git');",
+  "para": "throw new Falha('fora_de_repo', `não é um repositório git (${e.message})`);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-diz-a-causa test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zb_checkoutDaSessao_volta_a_dizer_fora_de_repo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "throw falhaDeRepositorio(cwd, e, 'não é um checkout git');",
+  "para": "throw new Falha('fora_de_repo', `não é um checkout git (${e.message})`);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-indisponivel-diz-a-causa test/git-indisponivel.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
