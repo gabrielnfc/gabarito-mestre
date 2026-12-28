@@ -115,16 +115,25 @@ test('git-indisponivel-sai-sem-a-mensagem-de-repositorio: o git roda mas recusa 
 test('git-indisponivel-fora-de-repositorio: pasta que não é repositório (git real) ⇒ fora_de_repo, como antes', () => {
   const r = leituras(pasta(), process.env.PATH);
   assert.equal(r.contexto?.erro, 'fora_de_repo', JSON.stringify(r));
-  assert.match(r.contexto.mensagem, /^não é um repositório git \(/);
+  assert.match(r.contexto.mensagem, /^não é um repositório git \(fatal: not a git repository/);
   assert.equal(r.checkout?.erro, 'fora_de_repo', JSON.stringify(r));
-  assert.match(r.checkout.mensagem, /^não é um checkout git \(/);
+  assert.match(r.checkout.mensagem, /^não é um checkout git \(fatal: not a git repository/);
 });
 
 test('git-indisponivel-fora-de-repositorio-traduzido: o git diz "não é um repositório" em português e inglês só com LC_ALL=C ⇒ fora_de_repo (a sonda em inglês)', () => {
-  const traduzido = gitFalso(`if [ "$LC_ALL" = "C" ]; then echo 'fatal: not a git repository (or any of the parent directories): .git' >&2; else echo 'fatal: não é um repositório git (ou qualquer um dos diretórios pai): .git' >&2; fi\nexit 128`);
-  const r = leituras(pasta(), traduzido, { LC_ALL: 'pt_BR.UTF-8' });
+  // A sonda só diz "não é repositório" para a MESMA pasta (`-C <pasta>`) e sem o GIT_DIR que o ambiente do dono possa ter (o `ambienteGit` do CLI o tira): qualquer outro caso sai 0 (um repositório).
+  const d = pasta();
+  const traduzido = gitFalso([
+    'if [ -n "$GIT_DIR" ]; then exit 0; fi',
+    `if [ "$LC_ALL" = "C" ]; then if [ "$1" = "-C" ] && [ "$2" = "${d}" ]; then echo 'fatal: not a git repository (or any of the parent directories): .git' >&2; exit 128; fi; exit 0; fi`,
+    "echo 'fatal: não é um repositório git (ou qualquer um dos diretórios pai): .git' >&2",
+    'exit 128',
+  ].join('\n'));
+  const r = leituras(d, traduzido, { LC_ALL: 'pt_BR.UTF-8', GIT_DIR: '/nao/importa/.git' });
   assert.equal(r.contexto?.erro, 'fora_de_repo', JSON.stringify(r));
+  assert.match(r.contexto.mensagem, /^não é um repositório git \(fatal: não é um repositório git/, 'a mensagem é a de sempre, com o que o git disse');
   assert.equal(r.checkout?.erro, 'fora_de_repo', JSON.stringify(r));
+  assert.match(r.checkout.mensagem, /^não é um checkout git \(fatal: não é um repositório git/);
 });
 
 test('git-indisponivel-mensagem-em-ingles-basta-sem-sonda: com "not a git repository" na 1ª resposta, 1 chamada por leitura (a sonda em inglês só roda quando a frase falta)', () => {
