@@ -862,7 +862,7 @@ function worktreeViva(c, task) {
     } catch { return null; }
   };
   const dOutra = existsSync(antigo) ? registrada(antigo) : null;
-  if (dOutra !== null) throw new Falha('worktree_ausente', `${relative(c.raiz, antigo)} é a worktree da task ${task} de outra entrega (branch ${dOutra.branch ?? 'HEAD solto'}); esta entrega (${c.entrega}) não tem a dela; rode abrir ${task}`);
+  if (dOutra !== null) throw new Falha('worktree_ausente', `${relative(c.raiz, antigo)} é a worktree da task ${task} de outra entrega (branch ${dOutra.branch}); esta entrega (${c.entrega}) não tem a dela; rode abrir ${task}`);
   const pasta = [novo, antigo].find((p) => existsSync(p));
   if (pasta !== undefined) throw new Falha('worktree_ausente', `${relative(c.raiz, pasta)} existe mas o git não a conhece como worktree`);
   throw new Falha('worktree_ausente', `não há worktree em ${relative(c.raiz, antigo)}; rode abrir ${task}`);
@@ -1234,7 +1234,6 @@ function fechar(c, task) {
   } catch (e) {
     throw new Falha('remove_falhou', `git worktree remove (sem --force) recusou: ${e.message}; a worktree foi mantida`, { banco });
   }
-  esquecerWorktrees(c.raiz); // a lista lida no começo ainda a registra
   if (existsSync(wt)) throw new Falha('remove_falhou', `git worktree remove saiu sem erro, mas ${relative(c.raiz, wt)} continua existindo`, { banco });
   const br = soltarBranch(c, task);
   return { task, worktree: wt, removida: true, banco, ignorados_removidos: ignorados, ...br };
