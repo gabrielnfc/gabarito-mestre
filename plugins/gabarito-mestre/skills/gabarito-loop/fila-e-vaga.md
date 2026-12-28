@@ -2,6 +2,20 @@
 
 Complemento da skill `gabarito-loop`: o que ela remete a esta pasta. O estado é sempre o do diário; o CLI decide, você executa.
 
+## Pedidos do dono no começo
+
+Antes do 1º `iniciar` da entrega (o diário ainda sem `task.iniciada`), simule os despachos: leia o `plano.json` e, task a task, o que o agente vai precisar decidir. O que só o dono decide você grava de uma vez, 1 `anotar` por item, e então segue no que não depende dele:
+
+`node "${CLAUDE_PLUGIN_ROOT}/gates/scripts/loop.mjs" anotar --tipo duvida --categoria <categoria> --texto <a pergunta, em 1 linha> --opcao <rótulo> --opcao <rótulo> --sessao <id>`
+
+As categorias deste pedido são cinco: `custo`, `credencial`, `producao`, `apagar_dado` e `regra_negocio`. `tecnica` não entra: vai à Sombra. De 2 a 4 `--opcao`, a sua recomendação com "(recomendado)". O comando é o da fila (`fila listar` e o painel mostram os itens). Dúvida que só nasce no meio da entrega segue o `anotar` de sempre, na hora.
+
+## O `encerrar` segue do dono
+
+Nesta versão quem encerra a entrega é o dono, digitando `/gabarito-mestre:encerrar <ID> <PR>`; a skill `encerrar` não mudou, e você não grava o encerramento. Antes de pedi-lo, confira no diário se já existe `entrega.encerrada` vigente (sem `entrega.reaberta` depois): `painel.mjs estado --entrega <ID>` mostra "<ID> entregue" e o `proxima` devolve `esperar` com `motivo: entrega_encerrada`.
+- Já encerrada: não peça nada. Com `esperar{entrega_encerrada}` não há o que esperar: encerre o turno.
+- Não encerrada: peça numa linha só, com o comando pronto e o que você conferiu: `/gabarito-mestre:encerrar <ID> <PR>` (PR mesclada, nenhuma task aberta).
+
 ## `resolver`
 
 `acao.tipo: resolver` traz `itens[]` e `junto`. Cada item tem `id`, `tipo` (`duvida`, `emenda`, `teto` ou `operacao`), `responsavel`, `tasks`, `texto`, `etapa` e `comando`. A `mensagem` do dono sem aprendizado não vem em `itens[]` (é o `aprender`). Trate cada item pelo `comando` dele e, no mesmo turno, siga `junto` (a ação que o `proxima` teria dado sem a fila); depois de todos, rode `proxima`.
