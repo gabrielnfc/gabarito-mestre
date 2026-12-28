@@ -10,7 +10,7 @@
  {
   "nome": "T9b_decidir_confere_o_registro_na_principal",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-  "de": "const onde = soRaiz ? c.raiz : checkoutParaLer(c.raiz, c.entrega).caminho;",
+  "de": "const onde = soRaiz ? c.raiz : comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega)).caminho;",
   "para": "const onde = c.raiz;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"decidir-le-plano-e-registro-do-checkout\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -18,7 +18,7 @@
  {
   "nome": "T9l_registro_no_checkout_do_plano_e_nao_no_da_entrega",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-  "de": "const onde = soRaiz ? c.raiz : checkoutParaLer(c.raiz, c.entrega).caminho;",
+  "de": "const onde = soRaiz ? c.raiz : comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega)).caminho;",
   "para": "const onde = soRaiz ? c.raiz : dirDoPlano(c.raiz, c.entrega).checkout;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"decidir-registro-no-checkout-da-entrega-2b\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -26,7 +26,7 @@
  {
   "nome": "T9e_decidir_2c_le_sempre_o_plano_da_raiz",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-  "de": "const d = dirDoPlano(c.raiz, c.entrega);\n  return",
+  "de": "const d = comPrazoCurto(() => dirDoPlano(c.raiz, c.entrega));\n  return",
   "para": "const d = { dir: c.dirEntrega, checkout: c.raiz, aviso: null };\n  return",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"decidir-2c-o-plano-mais-recente-vale\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -112,10 +112,82 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T9ax_recusa_do_encerrar_sem_o_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "if (r.ok === true || avisos.length === 0 || typeof r.mensagem !== 'string') return r;",
+  "para": "return r;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aviso-do-checkout-nunca-se-perde\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9ay_recusa_do_decidir_sem_o_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+  "de": "if (e instanceof Falha && avisoPlano !== null) e.extra = { ...e.extra, aviso_plano: avisoPlano };",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aviso-do-checkout-nunca-se-perde\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9az_recusa_da_sombra_sem_o_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "if (e instanceof Falha && rastro.c?.avisoPlano != null) e.extra = { ...e.extra, aviso_plano: rastro.c.avisoPlano };",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aviso-do-checkout-nunca-se-perde\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9ba_task_em_voo_da_vaga_sem_o_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "${deps.avisoPlano == null ? '' : ` (${deps.avisoPlano})`}",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aviso-do-checkout-nunca-se-perde\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bb_decidir_com_o_prazo_padrao_do_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+  "de": "definirPrazoGit(PRAZO_GIT_PLANO_MS);",
+  "para": "void 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-cabe-no-prazo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bc_sombra_com_o_prazo_padrao_do_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "definirPrazoGit(1000); // prazo de cada git da procura: a soma, com o git travado, cabe nos 10 s de quem chama",
+  "para": "void 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-cabe-no-prazo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bd_medir_com_o_prazo_padrao_do_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+  "de": "  definirPrazoGit(1000);\n  try { return dirDoPlano(raiz, id); }",
+  "para": "  try { return dirDoPlano(raiz, id); }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-cabe-no-prazo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9be_vaga_com_o_prazo_padrao_do_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+  "de": "definirPrazoGit(1000);\n  let wt;",
+  "para": "let wt;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-cabe-no-prazo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bf_registro_do_decidir_com_o_prazo_padrao_do_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+  "de": "comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega)).caminho",
+  "para": "checkoutParaLer(c.raiz, c.entrega).caminho",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-travado-cabe-no-prazo\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T9c_sombra_le_da_principal",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
-  "de": "const d = dirDoPlano(c.raiz, c.entrega);",
-  "para": "const d = { dir: c.dirEntrega, checkout: c.raiz, aviso: null };",
+  "de": "try { d = dirDoPlano(c.raiz, c.entrega); } finally { definirPrazoGit(); }",
+  "para": "try { d = { dir: c.dirEntrega, checkout: c.raiz, aviso: null }; } finally { definirPrazoGit(); }",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"sombra-le-plano-do-checkout\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -130,16 +202,16 @@
  {
   "nome": "T9p_sombra_sem_aviso_do_plano",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
-  "de": "...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {})",
-  "para": "...({})",
+  "de": "semTrecho.length > 0 ? { aviso: semTrecho } : {}), ...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {})",
+  "para": "semTrecho.length > 0 ? { aviso: semTrecho } : {}), ...({})",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"sombra-le-plano-do-checkout\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T9d_encerrar_acerto_le_o_plano_da_principal",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "planoDaEntrega(c.raiz, id, fim).estado !== 'ausente'",
-  "para": "lerPlanoDaProva(c.dirEntrega).estado !== 'ausente'",
+  "de": "const doAcerto = parcial ? null : planoDaEntrega(c.raiz, id, fim);",
+  "para": "const doAcerto = parcial ? null : lerPlanoDaProva(c.dirEntrega);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-acerto-com-plano-so-no-secundario\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -234,8 +306,8 @@
  {
   "nome": "T9aa_prazo_do_git_do_lote_nao_volta_ao_padrao",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "  } finally {\n    definirPrazoGit();\n  }\n}\n\nasync function provarEEncerrar",
-  "para": "  } finally {\n    void 0;\n  }\n}\n\nasync function provarEEncerrar",
+  "de": "  } finally {\n    definirPrazoGit();\n  }\n}\n\n/** O aviso do checkout nunca",
+  "para": "  } finally {\n    void 0;\n  }\n}\n\n/** O aviso do checkout nunca",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-orcamento-do-plano\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -298,16 +370,16 @@
  {
   "nome": "T9ai_parcial_sem_diario_passa_pela_prova",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (!parcial && planoDaEntrega(c.raiz, id, fim).estado !== 'ausente')",
-  "para": "if (planoDaEntrega(c.raiz, id, fim).estado !== 'ausente')",
+  "de": "const doAcerto = parcial ? null : planoDaEntrega(c.raiz, id, fim);",
+  "para": "const doAcerto = planoDaEntrega(c.raiz, id, fim);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-parcial-em-2a-recusa\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T9j_vaga_le_da_principal",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "const onde = dirDoPlano(principal, entrega);",
-  "para": "const onde = { dir: dirEntrega(principal, entrega), motivo: null };",
+  "de": "if (wt.ok) onde = dirDoPlano(wt.principal.caminho, entrega);",
+  "para": "if (wt.ok) onde = { dir: dirEntrega(wt.principal.caminho, entrega), motivo: null, aviso: null };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"loop-vaga-le-o-plano-do-checkout\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -322,7 +394,7 @@
  {
   "nome": "T9al_vaga_com_plano_ilegivel_nao_recusa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "if (onde.motivo === 'plano_ilegivel') throw recusa();",
+  "de": "if (onde.motivo === 'plano_ilegivel') throw recusa(onde.aviso);",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"loop-vaga-sem-plano-e-diario-vazio-segue-lista-vazia\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -330,7 +402,7 @@
  {
   "nome": "T9am_vaga_sem_principal_nao_recusa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "if (!wt.ok) throw recusa();",
+  "de": "if (!wt.ok) throw recusa(wt.motivo);",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"loop-vaga-sem-plano-e-diario-vazio-segue-lista-vazia\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -346,15 +418,15 @@
  {
   "nome": "T9i_painel_medir_le_o_plano_da_principal",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
-  "de": "const d = dirDoPlano(raiz, id);",
-  "para": "const d = { dir: dirEntrega(raiz, id), aviso: null };",
+  "de": "const d = dirDoPlanoCurto(raiz, id);\n    avisar",
+  "para": "const d = { dir: dirEntrega(raiz, id), aviso: null };\n    avisar",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-medir-le-o-plano-do-checkout\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T9ao_painel_medir_fato_plano_da_principal",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
-  "de": "const doPlano = dirDoPlano(raiz, id);",
+  "de": "const doPlano = dirDoPlanoCurto(raiz, id);",
   "para": "const doPlano = { dir, aviso: null };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-medir-le-o-plano-do-checkout\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -373,6 +445,14 @@
   "de": "avisar(avisosBase, doPlano.aviso);",
   "para": "if (doPlano.aviso !== null) falhas.push(String(doPlano.aviso));",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"painel-medir-aviso-do-checkout-nao-e-falha\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9bg_registrar_da_sombra_sem_o_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+  "de": "...(proximo !== undefined ? { proximo } : {}), ...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {}) };",
+  "para": "...(proximo !== undefined ? { proximo } : {}) };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aviso-do-checkout-nunca-se-perde\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

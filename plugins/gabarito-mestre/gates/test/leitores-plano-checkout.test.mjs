@@ -39,7 +39,7 @@ const limpar = [];
 after(() => { for (const d of limpar) { try { chmodSync(d, 0o755); } catch { /* já se foi */ } } });
 const tmp = (p) => { const d = realpathSync(mkdtempSync(join(tmpdir(), p))); limpar.push(d); return d; };
 const GIT_REAL = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-const envLimpo = (extra = {}) => { const e = { ...process.env }; for (const k of Object.keys(e)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)$/.test(k) || k.startsWith('GABARITO_VAGA')) delete e[k]; return { ...e, ...extra }; };
+const envLimpo = (extra = {}) => { const e = { ...process.env }; for (const k of Object.keys(e)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)$/.test(k) || k.startsWith('GABARITO_VAGA') || k === 'CLAUDE_PROJECT_DIR') delete e[k]; return { ...e, ...extra }; };
 const g = (dir, ...a) => execFileSync('git', ['-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'user.useConfigOnly=true', '-c', 'commit.gpgsign=false', '-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: envLimpo() }).trim();
 const gEm = (dir, em, ...a) => execFileSync('git', ['-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'user.useConfigOnly=true', '-c', 'commit.gpgsign=false', '-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: envLimpo({ GIT_AUTHOR_DATE: em, GIT_COMMITTER_DATE: em }) }).trim();
 const dirDe = (raiz, id) => join(raiz, '.harness', 'entregas', id);
@@ -251,6 +251,11 @@ test('executar-2a-recusa-antes-de-rodar: com o plano só no secundário o execut
   assert.equal(existsSync(join(dirDe(m.raiz, ID), 'entrega.lock')), false, 'nenhum lock ficou');
   // o decidir e o devolver, esses, passam a funcionar em 2a
   assert.equal(entregaCli('decidir', b).j.ok, true);
+  // sem plano em lugar nenhum e sem checkout da entrega: a recusa de hoje, sem a frase do checkout
+  const m2 = mundo();
+  const r2 = entregaCli('executar', m2.raiz);
+  assert.equal(r2.j.erro, 'plano_ausente');
+  assert.equal(r2.j.mensagem, '.harness/entregas/GM-20/plano.json não existe: sem plano.json não há entrega a decidir');
 });
 
 test('devolver-e-leitura-do-painel-2a: o devolver grava `entrega.devolvida` no diário da raiz e a leitura do painel (prepararLeitura) decide, com o plano só no secundário', () => {
@@ -782,4 +787,103 @@ test('loop-vaga-sem-plano-e-diario-vazio-segue-lista-vazia: diário da principal
   // a raiz da vaga que não é repositório: não dá para saber a principal
   const naoRepo = tmp('leitores-vaga-sem-git-');
   await rejeitaCom(fechar(vagaEmProcesso(m, naoRepo)), 'diario_ilegivel');
+});
+
+// ───────────── o aviso nunca se perde, o git travado cabe no prazo, o cwd do secundário com e sem CLAUDE_PROJECT_DIR ─────────────
+
+test('aviso-do-checkout-nunca-se-perde: a recusa de DEPOIS do plano (decidir, sombra, encerrar, vaga) leva o aviso do checkout, como o sucesso (T9ax, T9ay, T9az, T9ba)', async () => {
+  const m = mundo();
+  const b1 = secundario(m, ID, 'a'); secundario(m, ID, 'c');
+  plano(m.raiz, ID, TASKS('T1'));
+  diarioPronto(m.raiz, ID, ['T1']);
+  const r = entregaCli('decidir', b1);
+  assert.equal(r.j.erro, 'registro_nao_commitado', JSON.stringify(r.j));
+  assert.match(String(r.j.aviso_plano), /2 checkouts/);
+  const rs = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'NAO', '--pergunta', 'x?', '--entrega', ID], b1);
+  assert.equal(rs.j.erro, 'task_fora_do_plano', JSON.stringify(rs.j));
+  assert.match(String(rs.j.aviso_plano), /2 checkouts/);
+  // o registrar da Sombra (depois do perguntar) também leva o aviso na resposta (T9bg)
+  const pe = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'T1', '--pergunta', 'registrar?', '--entrega', ID], b1);
+  assert.equal(pe.rc, 0, JSON.stringify(pe.j));
+  const arqResposta = join(m.base, 'resposta.json');
+  writeFileSync(arqResposta, JSON.stringify({ resposta: 'R curta', texto: 'texto inteiro da resposta', pergunta_enviesada: false, fontes: ['docs/spec.md:1'] }));
+  const rr = cli(SCRIPT_SOMBRA, ['registrar', pe.j.hash, arqResposta, '--entrega', ID], b1);
+  assert.equal(rr.rc, 0, JSON.stringify(rr.j));
+  assert.match(String(rr.j.aviso_plano), /2 checkouts/);
+  const m2 = mundo();
+  const c1 = secundario(m2, ID, 'a'); secundario(m2, ID, 'c');
+  plano(m2.raiz, ID, TASKS('T1'));
+  mkdirSync(dirDe(m2.raiz, ID), { recursive: true });
+  const pr = squash(m2.raiz, ['src/outro.ts']);
+  bloqueou(hook(c1, `${ID} 10`, { gh: ghFalso({ 10: prJson(10, pr) }) }), /pr_sem_a_entrega.*aviso do plano: .*2 checkouts/);
+  const m3 = mundo();
+  secundario(m3, ID, 'a'); secundario(m3, ID, 'c');
+  plano(m3.raiz, ID, TASKS('T1'));
+  ev(m3.raiz, ID, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  await assert.rejects(fechar(vagaEmProcesso(m3, m3.raiz)), (e) => e instanceof Falha && e.erro === 'task_em_voo' && /2 checkouts/.test(e.message));
+});
+
+test('git-travado-cabe-no-prazo: o git que não responde no `worktree` gasta 1 s por chamada, não 5: decidir, sombra, medir e a vaga voltam em poucos segundos, lendo a raiz com o motivo no aviso (T9bb a T9be)', async () => {
+  const m = mundo();
+  secundario(m);
+  plano(m.raiz, ID, TASKS('T1')); registro(m.raiz, ID);
+  diarioPronto(m.raiz, ID, ['T1']);
+  const travado = gitFalso({ dorme: ['worktree'] });
+  let t0 = Date.now();
+  const r = entregaCli('decidir', m.raiz, comPath(travado.dir));
+  assert.equal(r.j.ok, true, JSON.stringify(r.j));
+  assert.match(String(r.j.aviso_plano), /worktree list falhou/);
+  assert.ok(Date.now() - t0 < 6000, `decidir com o git travado: ${Date.now() - t0} ms`);
+  t0 = Date.now();
+  const rs = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'T1', '--pergunta', 'travado?', '--entrega', ID], m.raiz, comPath(travado.dir));
+  assert.equal(rs.rc, 0, JSON.stringify(rs.j));
+  assert.match(String(rs.j.aviso_plano), /worktree list falhou/);
+  assert.ok(Date.now() - t0 < 4000, `sombra com o git travado: ${Date.now() - t0} ms`);
+  const pathAntes = process.env.PATH;
+  process.env.PATH = `${travado.dir}:${pathAntes}`;
+  try {
+    t0 = Date.now();
+    const md = medir(m.raiz, { rodar: rodarMedir(m.raiz), agentes: { session_id: 'S1', agentes: [] }, timeoutMs: 5000, agora: () => Date.now() });
+    assert.ok(Date.now() - t0 < 8000, `medir com o git travado: ${Date.now() - t0} ms`);
+    assert.equal(md.falhas.length >= 0, true);
+  } finally { process.env.PATH = pathAntes; }
+  const e = vagaEmProcesso(m, m.raiz);
+  process.env.PATH = `${travado.dir}:${pathAntes}`;
+  try {
+    t0 = Date.now();
+    await rejeitaCom(fechar(e), 'diario_ilegivel');
+    assert.ok(Date.now() - t0 < 3500, `vaga com o git travado: ${Date.now() - t0} ms`);
+  } finally { process.env.PATH = pathAntes; }
+});
+
+test('cwd-no-secundario-com-e-sem-CLAUDE_PROJECT_DIR: as cenas de dentro do checkout secundário valem com a variável apontando para a raiz principal e sem ela (decidir, sombra, encerrar, medir)', () => {
+  for (const comVariavel of [false, true]) {
+    const m = mundo();
+    const b = secundario(m);
+    plano(b, ID, TASKS('T1', 'TB2')); registro(b, ID);
+    diarioPronto(m.raiz, ID, ['T1', 'TB2']);
+    const env = comVariavel ? { CLAUDE_PROJECT_DIR: m.raiz } : {};
+    const rotulo = comVariavel ? 'com a variável' : 'sem a variável';
+    assert.equal(entregaCli('decidir', b, env).j.decisao?.tipo, 'subir', rotulo);
+    const rs = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'TB2', '--pergunta', `qual? ${rotulo}`, '--entrega', ID], b, env);
+    assert.equal(rs.rc, 0, `${rotulo}: ${JSON.stringify(rs.j)}`);
+    assert.ok(existsSync(join(m.raiz, rs.j.brief)), `${rotulo}: o brief fica na raiz principal`);
+    const m2 = mundo();
+    const b2 = secundario(m2);
+    plano(b2, ID, TASKS('T1'));
+    const pr = squash(m2.raiz, [`src/${ID}-T1.ts`]);
+    passou(hook(b2, `${ID} 10`, { gh: ghFalso({ 10: prJson(10, pr) }), env }));
+    assert.equal(encerradas(m2.raiz, ID).length, 1, rotulo);
+    assert.equal(existsSync(join(b2, '.harness', 'entregas', ID, 'events.S-dono.jsonl')), false, `${rotulo}: nenhum diário em B`);
+    const m3 = mundo();
+    const b3 = secundario(m3);
+    plano(b3, ID, TASKS('T1', 'TB2'));
+    const antes = process.env.CLAUDE_PROJECT_DIR;
+    if (comVariavel) process.env.CLAUDE_PROJECT_DIR = m3.raiz; else delete process.env.CLAUDE_PROJECT_DIR;
+    try {
+      const md = medir(b3, { rodar: rodarMedir(m3.raiz), agentes: { session_id: 'S1', agentes: [] }, timeoutMs: 5000, agora: () => Date.now() });
+      assert.equal(md.ok, true, `${rotulo}: ${JSON.stringify(md)}`);
+    } finally { if (antes === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = antes; }
+    assert.deepEqual(linhasDoDiario(m3.raiz, ID).filter((e) => e.tipo === 'fato.medido' && e.dados.chave === 'plano').map((e) => e.dados.valor), [{ tasks: 2 }], `${rotulo}: o fato plano é o de B`);
+  }
 });
