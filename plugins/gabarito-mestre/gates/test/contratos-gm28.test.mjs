@@ -63,7 +63,10 @@ test('T1b-lista-vazia-recusa: `review.categorias` recusa a lista vazia, mais de 
   ok('review.categorias', cat(CATEGORIAS.slice(0, 5)), '5 itens');
   ruim('review.categorias', cat(CATEGORIAS.slice(0, 6)), /categorias.*1 a 5/, '6 itens');
   ruim('review.categorias', cat(CATEGORIAS), /categorias.*1 a 5/, '9 itens');
-  for (const v of ['teste_ausente', null, 1, { 0: 'teste_ausente', length: 1 }]) ruim('review.categorias', cat(v), /categorias/, `não é lista: ${JSON.stringify(v)}`);
+  // o que não é lista recusa pelo motivo certo (não por cair mais adiante no tamanho ou no laço)
+  for (const v of ['teste_ausente', 'outro', null, 1, { 0: 'teste_ausente', length: 1 }, { [Symbol.iterator]: () => [][Symbol.iterator]() }]) {
+    ruim('review.categorias', cat(v), /esperado lista de categorias/, `não é lista: ${JSON.stringify(v)}`);
+  }
   ruim('review.categorias', semCampo(cat(['outro']), 'categorias'), /categorias.*ausente/, 'sem a lista');
   // o furo de uma lista esparsa não passa por item válido
   ruim('review.categorias', cat(new Array(1)), /categorias/, 'lista de 1 furo');
@@ -119,6 +122,8 @@ test('veredito-entrega-campos: cada campo na forma, sha de 40 ou 64, inteiros no
   ok('veredito.entrega', ent({ relatorio: 'r'.repeat(200) }), 'relatório de 200');
   ruim('veredito.entrega', ent({ relatorio: 'r'.repeat(201) }), /relatorio.*201|relatorio.*máximo 200/, 'relatório de 201');
   ok('veredito.entrega', ent({ relatorio: 'é'.repeat(200) }), '200 caracteres, mais de 200 bytes: conta caractere');
+  ok('veredito.entrega', ent({ relatorio: '😀'.repeat(200) }), '200 caracteres, 400 unidades UTF-16: conta caractere, não unidade');
+  ruim('veredito.entrega', ent({ relatorio: '😀'.repeat(201) }), /máximo 200/, '201 caracteres de 2 unidades');
   for (const r of ['/abs/r.md', '../r.md', 'a/../r.md', 'a//r.md', 'a\\r.md', 'C:r.md', '', '   ', 'a\nb.md', 'a\u2028b.md', 'a\u0085b.md', 1, null]) {
     ruim('veredito.entrega', ent({ relatorio: r }), /relatorio/, `relatório ${JSON.stringify(r)}`);
   }
@@ -177,10 +182,14 @@ test('origem-dos-tipos-novos: nenhuma outra origem muda (o vizinho de cada um se
 // ── os 2 comandos do CLI ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** O CLI real (processo filho) numa pasta vazia que nem é repositório: sem entrega, sem plano, sem diário. */
-function cli(args) {
+function cli(args, { sessao = 'S1' } = {}) {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'gm28-t1-cli-'));
   try {
-    const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'S1' } });
+    // o ambiente de quem roda o teste (vaga, redirecionamento do git) não chega ao CLI: ele é uma sessão comum, `S1`, como nos outros testes do CLI
+    const env = { ...process.env, CLAUDE_CODE_SESSION_ID: sessao };
+    if (sessao === null) delete env.CLAUDE_CODE_SESSION_ID;
+    for (const k of Object.keys(env)) if (/^GIT_/.test(k) || k === 'GABARITO_VAGA' || k === 'GABARITO_VAGA_TOKEN') delete env[k];
+    const r = spawnSync(process.execPath, [LOOP, ...args], { cwd: dir, encoding: 'utf8', env });
     let j = null;
     try { j = JSON.parse(r.stdout); } catch { /* o teste diz o que veio */ }
     return { rc: r.status, j, out: r.stdout, err: r.stderr, dir, sobrou: readdirSync(dir) };
@@ -204,6 +213,11 @@ test('esqueleto-nao-implementado: pelo CLI real, `veredito-entrega` e `metricas`
     assert.equal(r.j?.erro, 'nao_implementado', `${args.join(' ')}: o erro é do esqueleto, não de entrega nem de plano que faltam: ${r.out}`);
     assert.match(r.j.mensagem, new RegExp(args[0]));
     assert.deepEqual(r.sobrou, [], `${args.join(' ')}: nada gravado na pasta`);
+  }
+  // sem a variável da sessão (CI, shell comum) a resposta é a mesma
+  for (const args of [['metricas'], ['veredito-entrega', 'APROVADO']]) {
+    const r = cli(args, { sessao: null });
+    assert.deepEqual([r.rc, r.j?.erro], [1, 'nao_implementado'], `${args.join(' ')} sem sessão: ${r.out}${r.err}`);
   }
 });
 
