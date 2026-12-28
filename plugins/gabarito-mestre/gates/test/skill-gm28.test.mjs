@@ -376,9 +376,8 @@ test('referencia-rapidos-sem-promessa: gates.rapidos diz a fonte (commit base), 
   assert.match(r, /lida do commit base \(nunca da árvore de trabalho\)/);
   assert.match(r, /Lista `\{nome, cmd\}`, a forma de `gates\.suites`, lida do commit base/);
   assert.match(r, /O `concluir` do loop roda cada comando na worktree da task antes de gravar e recusa, sem gravar nada,/);
-  // a forma é a de gates.suites (a mesma normalização) e o concluir roda na worktree antes de gravar
+  // a forma é a de gates.suites (a mesma normalização); o concluir rodar na worktree antes de gravar é provado em concluir-rapidos.test.mjs
   assert.match(readFileSync(join(GATES, 'lib', 'rapidos.mjs'), 'utf8'), /normalizarSuites/);
-  assert.match(readFileSync(join(GATES, 'scripts', 'loop.mjs'), 'utf8'), /cada comando roda na worktree[^\n]*\n?[^\n]*Toda recusa vem antes de gravar: nada é gravado/);
   assert.match(r, /recusa, sem gravar nada, com um código próprio \(`rapido_vermelho` e `rapido_lento` entre eles\)/);
   assert.doesNotMatch(r, /arvore_suja|rapidos_invalidos|rapido_mudou_arvore|head_fora_da_branch|config_ilegivel/, 'a lista de recusas é do gates.md: aqui ela só envelheceria');
   assert.match(r, /A lista de recusas e o que cada uma quer dizer mudam com a checagem: `reference\/gates\.md`/);
