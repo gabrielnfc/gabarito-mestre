@@ -74,8 +74,8 @@
   {
     "nome": "T1j_trava_de_dono_morto_segura_para_sempre",
     "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
-    "de": "      if (donoDaMarca(l.valor, dono) === 'vivo') return",
-    "para": "      if (donoDaMarca(l.valor, dono) !== 'meu') return",
+    "de": "      if (l.ok && donoDaMarca(l.valor, dono) === 'vivo') return",
+    "para": "      if (l.ok && donoDaMarca(l.valor, dono) !== 'meu') return",
     "teste": "node --experimental-strip-types --test --test-name-pattern=morte-com-a-trava test/restauro-marca-atomica.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
