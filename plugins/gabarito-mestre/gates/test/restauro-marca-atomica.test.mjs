@@ -8,6 +8,8 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { avisoDaRetirada, impressao, retirarMarca, euMesmo, projetoDe, tomarTrava } from '../lib/restauro.mjs';
 import { avaliar } from '../scripts/gate-task.mjs';
 import { criarExclusivo, lerProcesso } from '../dist/vaga.js';
@@ -21,6 +23,24 @@ const url = (rel) => pathToFileURL(join(GATES, rel)).href;
 const sha = (txt) => createHash('sha256').update(txt).digest('hex');
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const pausa = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// O `ps` deste arquivo: o `ps` do produto corta em 1,5 s (`PS_LIMITE_MS`) e devolve `ilegivel`, e o PATH da máquina pode trazer um `ps` lento. Os processos que o teste
+// sobe (o próprio, o filho, o CLI) herdam um PATH que começa por um `ps` que chama o do sistema pelo caminho absoluto: nenhuma cena depende do `ps` que a máquina põe no PATH.
+// Onde a cena lê o `ps` do sistema de verdade (`processoVivo`, o `euMesmo` do teste, do filho e do CLI), a leitura é refeita até sair de `ilegivel`; o prazo só impede ficar preso.
+const PS_DO_SISTEMA = ['/bin/ps', '/usr/bin/ps'].find((p) => existsSync(p));
+const PS_RAPIDO = mkdtempSync(join(tmpdir(), 'ps-rapido-'));
+writeFileSync(join(PS_RAPIDO, 'ps'), `#!/bin/sh\nexec ${PS_DO_SISTEMA} "$@"\n`, { mode: 0o755 });
+process.env.PATH = `${PS_RAPIDO}:${process.env.PATH}`;
+
+/** Repete `ler` até `bom(valor)` (no máximo `vezes`, 100 ms entre elas) e devolve a última leitura. */
+function relê(ler, bom, vezes = 15) {
+  let v = ler();
+  for (let i = 1; i < vezes && !bom(v); i++) { pausa(100); v = ler(); }
+  return v;
+}
+/** Quem sou eu para a marca, relido até o `ps` responder. */
+const euFirme = () => relê(euMesmo, (e) => e !== null);
 const PROJETO = '0123456789ab';
 const vivos = [];
 after(() => { for (const p of vivos) { try { p.kill('SIGKILL'); } catch { /* já saiu */ } } });
@@ -72,7 +92,8 @@ import { rodarShell } from '${url('scripts/gate-task.mjs')}';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const { papel, pasta, projeto, raiz, sinais } = JSON.parse(process.env.FILHO);
-const eu = euMesmo();
+let eu = euMesmo();
+for (let i = 0; i < 15 && eu === null; i++) { await new Promise((ok) => setTimeout(ok, 100)); eu = euMesmo(); }
 const res = { papel, pid: process.pid };
 try {
   const a = { recurso: 'banco', projeto, dir: pasta, eu, raizAtual: raiz, rodar: rodarShell };
@@ -257,7 +278,7 @@ function travaDe(arq, lida, n, dono) {
 function processoVivo() {
   const p = spawn('sleep', ['120'], { stdio: 'ignore' });
   vivos.push(p);
-  const l = lerProcesso(p.pid);
+  const l = relê(() => lerProcesso(p.pid), (x) => x.estado === 'vivo');
   assert.equal(l.estado, 'vivo');
   return { pid: p.pid, inicio: l.inicio };
 }
@@ -265,7 +286,7 @@ function processoVivo() {
 describe('retirarMarca e recurso limpar diante da trava de outro processo vivo', () => {
   test('retirar-em-uso-nao-e-tirou: retirarMarca com a trava de outro processo vivo: o retorno não é true, traz o pid, e a marca fica igual em bytes', () => {
     const a = amb();
-    const eu = euMesmo();
+    const eu = euFirme();
     const dono = processoVivo();
     const lida = impressao(a.arq);
     const bytes = readFileSync(a.arq);
@@ -281,7 +302,7 @@ describe('retirarMarca e recurso limpar diante da trava de outro processo vivo',
 
   test('retirar-trava-de-dono-morto-nao-segura: trava de processo morto: a geração seguinte é criada, a marca sai e as travas saem depois', () => {
     const a = amb();
-    const eu = euMesmo();
+    const eu = euFirme();
     const lida = impressao(a.arq);
     travaDe(a.arq, lida, 1, { pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024' });
     assert.equal(retirarMarca(a.arq, lida, eu), true);
@@ -290,7 +311,7 @@ describe('retirarMarca e recurso limpar diante da trava de outro processo vivo',
 
   test('retirar-marca-trocada-fica: a marca de outro não é a lida: retorna false, a marca fica e a trava sai', () => {
     const a = amb();
-    const eu = euMesmo();
+    const eu = euFirme();
     const bytes = readFileSync(a.arq);
     assert.equal(retirarMarca(a.arq, 'b:outra-coisa', eu), false);
     assert.deepEqual(readFileSync(a.arq), bytes);
@@ -315,11 +336,27 @@ describe('retirarMarca e recurso limpar diante da trava de outro processo vivo',
     assert.equal(r.rc, 1, r.out + r.err);
     assert.equal(r.j.erro, 'recurso_em_uso', r.out + r.err);
     assert.equal(r.j.pid, dono.pid);
+    assert.match(r.j.mensagem, /nada foi tirado nem gravado/);
     assert.equal(e.tipos().includes('recurso.limpo'), false, 'nenhum recurso.limpo');
     assert.equal(JSON.stringify(e.eventos()), antes, 'o diário fica igual');
     assert.deepEqual(readFileSync(arq), bytes, 'a marca fica igual em bytes');
   });
 });
+
+/** `rodaGate(TROCAR)`: em vez de plantar uma trava, o "teste da mutação" troca a marca por outra (outro gate a pôs) antes da retirada. */
+const TROCAR = Symbol('trocar a marca');
+const FONTE_TROCA = `
+import { readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+const pasta = join(process.argv[2], 'sujo');
+for (const f of readdirSync(pasta).filter((n) => n.endsWith('.banco.json'))) {
+  const arq = join(pasta, f);
+  const m = JSON.parse(readFileSync(arq, 'utf8'));
+  m.em = (m.em ?? 0) + 1;
+  writeFileSync(arq + '.novo', JSON.stringify(m) + '\\n');
+  renameSync(arq + '.novo', arq);
+}
+`;
 
 describe('o gate diante da trava de outro processo vivo no fim', () => {
   const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
@@ -340,7 +377,7 @@ describe('o gate diante da trava de outro processo vivo no fim', () => {
     const t = tmp('marca-atomica-gate-');
     const estado = join(t, 'estado');
     const planta = join(t, 'planta.mjs');
-    writeFileSync(planta, `
+    writeFileSync(planta, conteudoDaTrava === TROCAR ? FONTE_TROCA : `
 import { readdirSync, readFileSync, linkSync, writeFileSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -386,6 +423,22 @@ for (const f of readdirSync(pasta).filter((n) => n.endsWith('.banco.json'))) {
     assert.doesNotMatch(relato, /limpar banco e a marca fica/, 'o texto da trava ilegível não ganha o rabicho do pid');
     assert.equal(marcaFica, true, 'a marca fica');
   });
+
+  test('gate-marca-trocada-no-fim: outro gate trocou a marca antes da retirada: o relato diz que a marca foi trocada e fica, sem "conferido" e sem pid, e a marca fica', async () => {
+    const { relato, marcaFica } = await rodaGate(TROCAR);
+    assert.doesNotMatch(relato, /recurso banco restaurado e conferido/);
+    assert.match(relato, /recurso banco restaurado; a marca foi trocada por outro gate e fica/);
+    assert.doesNotMatch(relato, /em uso|ilegível/);
+    assert.equal(marcaFica, true, 'a marca do outro fica');
+  });
+
+  test('gate-trava-sem-forma-no-fim: a trava da retirada é JSON sem pid e inicio: o relato diz que a trava está ilegível, aponta o limpar, e a marca fica', async () => {
+    const { relato, marcaFica } = await rodaGate({});
+    assert.doesNotMatch(relato, /recurso banco restaurado e conferido/);
+    assert.match(relato, /a retirada da marca está com a trava da retirada ilegível/);
+    assert.match(relato, /recurso limpar banco/);
+    assert.equal(marcaFica, true, 'a marca fica');
+  });
 });
 
 // ── correção r2: trava ilegível, releitura sob a trava, retorno da retirada ──────────────────────────────────────────────────────────────────────────────────────
@@ -400,7 +453,7 @@ function travaIlegivelDe(arq, lida, n) {
 describe('trava ilegível não se supõe morta, e o limpar é a saída', () => {
   test('retirar-trava-ilegivel-recusa: a trava que não se lê: retirarMarca não devolve true nem false, traz pid 0, a marca e a trava ficam iguais em bytes e nada é gravado', () => {
     const a = amb();
-    const eu = euMesmo();
+    const eu = euFirme();
     const lida = impressao(a.arq);
     const bytes = readFileSync(a.arq);
     const trava = travaIlegivelDe(a.arq, lida, 1);
@@ -421,7 +474,7 @@ describe('trava ilegível não se supõe morta, e o limpar é a saída', () => {
     const { prepararRecurso } = await import('../lib/restauro.mjs');
     const { rodarShell } = await import('../scripts/gate-task.mjs');
     await assert.rejects(
-      prepararRecurso({ recurso: 'banco', projeto: PROJETO, dir: a.pasta, eu: euMesmo(), raizAtual: a.raiz, rodar: rodarShell }),
+      prepararRecurso({ recurso: 'banco', projeto: PROJETO, dir: a.pasta, eu: euFirme(), raizAtual: a.raiz, rodar: rodarShell }),
       (e) => {
         assert.equal(e.codigo, 'recurso_em_uso');
         assert.match(e.message, /trava da retirada ilegível/);
@@ -431,6 +484,27 @@ describe('trava ilegível não se supõe morta, e o limpar é a saída', () => {
       },
     );
     assert.equal(existsSync(a.arq), true, 'a marca fica');
+  });
+
+  // JSON que lê bem mas não tem a forma `{ pid inteiro > 0, inicio texto }`: cada corpo falha numa cláusula
+  const SEM_FORMA = ['{}', '[]', '"lixo"', 'null', '{"pid":0,"inicio":"x"}', '{"pid":-3,"inicio":"x"}', '{"pid":1.5,"inicio":"x"}', '{"pid":"7","inicio":"x"}', '{"pid":4242}', '{"pid":4242,"inicio":5}', '{"inicio":"x"}'];
+
+  test('trava-sem-forma-e-ilegivel: JSON sem pid inteiro > 0 ou sem inicio texto conta como ilegível (pid 0, nada apagado), e só o limpar a toma', () => {
+    for (const corpo of SEM_FORMA) {
+      const a = amb();
+      const lida = impressao(a.arq);
+      const bytes = readFileSync(a.arq);
+      const trava = `${a.arq}.trava.${sha(String(lida)).slice(0, 16)}.1`;
+      writeFileSync(trava, `${corpo}\n`);
+      let r;
+      assert.doesNotThrow(() => { r = retirarMarca(a.arq, lida, euFirme()); }, `${corpo}: a leitura da trava não derruba`);
+      assert.deepEqual(r, { pid: 0 }, `${corpo}: não vale como dono vivo`);
+      assert.deepEqual(readFileSync(a.arq), bytes, `${corpo}: a marca fica`);
+      assert.equal(readFileSync(trava, 'utf8'), `${corpo}\n`, `${corpo}: a trava não é apagada por quem foi recusado`);
+      const toma = retirarMarca(a.arq, lida, euFirme(), { ilegivelComoMorta: true });
+      assert.equal(toma, true, `${corpo}: o limpar a vence`);
+      assert.deepEqual(a.restos(), [], `${corpo}: a soltura limpa todas`);
+    }
   });
 
   test('aviso-da-retirada: true não avisa; false diz que outro trocou a marca; {pid} cita o pid; {pid: 0} diz ilegível e aponta o limpar', () => {
@@ -461,18 +535,31 @@ function ambLimpar(conferir = () => 'true') {
   const psDeMentira = (corpo) => {
     const bin = join(t, 'bin');
     mkdirSync(bin, { recursive: true });
-    const real = execFileSync('which', ['ps'], { encoding: 'utf8' }).trim();
+    const real = PS_DO_SISTEMA;
     // o `ps` do produto roda com ambiente próprio (só PATH, LC_ALL, TZ): os caminhos entram no texto do script
     const texto = corpo.replaceAll('$SINAIS', sinais).replaceAll('$ARQ', arq).replaceAll('$PASTA', pasta);
     writeFileSync(join(bin, 'ps'), `#!/bin/sh\n${texto}\nexec ${real} "$@"\n`, { mode: 0o755 });
     return bin;
   };
   const cli = (extra = {}) => e.cli(['recurso', 'limpar', 'banco'], { cwd: e.dir, extra: { GABARITO_ESTADO_DIR: estado, ...extra } });
-  return { t, e, estado, pasta, arq, sinais, proj, marca, morta, psDeMentira, cli, comPs: (bin) => cli({ PATH: `${bin}:${e.env.PATH}` }) };
+  // `estado_ilegivel` é o `ps` que não respondeu em 1,5 s: o limpar recusou antes de tocar em qualquer coisa, e repetir é seguro
+  const cliFirme = (extra = {}) => relê(() => cli(extra), (r) => r.j?.erro !== 'estado_ilegivel');
+  return { t, e, estado, pasta, arq, sinais, proj, marca, morta, psDeMentira, cli: cliFirme, comPs: (bin) => cli({ PATH: `${bin}:${e.env.PATH}` }) };
 }
 
 describe('recurso limpar sob a trava', () => {
-  test('limpar-trava-ilegivel-sai: a trava que não se lê não prende o limpar: ele apaga essa geração, grava recurso.limpo, tira a marca e deixa a pasta vazia', () => {
+  test('limpar-trava-sem-forma-sai: a trava que é JSON sem pid e inicio (`{}`) não prende o limpar: ele toma a geração seguinte, grava recurso.limpo, tira a marca e deixa a pasta vazia', () => {
+    const a = ambLimpar();
+    assert.equal(criarExclusivo(a.arq, a.morta()), true);
+    writeFileSync(`${a.arq}.trava.${sha(String(impressao(a.arq))).slice(0, 16)}.1`, '{}\n');
+    const r = a.cli();
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.limpo, true);
+    assert.equal(a.e.tipos().filter((x) => x === 'recurso.limpo').length, 1);
+    assert.deepEqual(readdirSync(a.pasta), [], 'marca e trava fora');
+  });
+
+  test('limpar-trava-ilegivel-sai: a trava que não se lê não prende o limpar: ele toma a geração seguinte sem apagar a ilegível pelo nome, grava recurso.limpo, tira a marca e a soltura deixa a pasta vazia', () => {
     const a = ambLimpar();
     assert.equal(criarExclusivo(a.arq, a.morta()), true);
     travaIlegivelDe(a.arq, impressao(a.arq), 1);
@@ -502,6 +589,7 @@ describe('recurso limpar sob a trava', () => {
     const r = a.comPs(bin);
     assert.equal(r.rc, 1, r.out + r.err);
     assert.equal(r.j.erro, 'marca_mudou', r.out + r.err);
+    assert.match(r.j.mensagem, /nada foi gravado, repita/);
     assert.equal(a.e.tipos().includes('recurso.limpo'), false, 'nenhum recurso.limpo');
     assert.equal(readFileSync(a.arq, 'utf8'), nova, 'a marca do gate vivo fica');
     assert.deepEqual(readdirSync(a.pasta), [basename(a.arq)], 'nenhuma trava sobra: só a marca do gate vivo');
@@ -520,6 +608,7 @@ describe('recurso limpar sob a trava', () => {
       assert.equal(r.rc, 1, r.out + r.err);
       assert.equal(r.j.erro, 'recurso_em_uso', r.out + r.err);
       assert.equal(r.j.pid, dono.pid);
+      assert.match(r.j.mensagem, /o evento recurso\.limpo já foi gravado e a marca fica; repita/);
       assert.notEqual(r.j.limpo, true);
       assert.equal(existsSync(a.arq), true, 'a marca fica');
     } finally { chmodSync(a.pasta, 0o700); }
@@ -537,6 +626,7 @@ describe('recurso limpar sob a trava', () => {
       const r = a.comPs(bin);
       assert.equal(r.rc, 1, r.out + r.err);
       assert.equal(r.j.erro, 'marca_mudou', r.out + r.err);
+      assert.match(r.j.mensagem, /o evento recurso\.limpo já foi gravado e a marca fica; repita/);
       assert.notEqual(r.j.limpo, true);
       assert.equal(readFileSync(a.arq, 'utf8'), nova, 'a marca do gate vivo fica');
     } finally { chmodSync(a.pasta, 0o700); }
@@ -558,13 +648,162 @@ describe('recurso limpar sob a trava', () => {
 
   test('retirar-erro-de-disco-nao-solta-as-travas: o erro de disco ao tirar a marca deixa a trava na mão (vale como de dono morto quando o processo sai): nenhuma geração é apagada', () => {
     const a = amb();
-    const eu = euMesmo();
+    const eu = euFirme();
     const dirMarca = join(a.pasta, `${PROJETO}.pasta.json`);
     mkdirSync(dirMarca);
     const lida = impressao(dirMarca);
     assert.throws(() => retirarMarca(dirMarca, lida, eu), 'apagar uma pasta como se fosse a marca é erro de disco, não ENOENT');
     const travas = a.restos().filter((n) => n.includes('.pasta.json.trava.'));
     assert.equal(travas.length, 1, 'a trava fica');
+  });
+});
+
+// ── correção c2r2: o que a varredura de cláusulas achou sem teste ────────────────────────────────────────────────────────────────────────────────────────────────
+
+const DONO_MORTO = () => ({ pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024' });
+
+/** Roda `fn` com a listagem da `pasta` trocada por `falsa(lista, n)` (n = a chamada, de 1 em diante): é o que se vê quando outro processo mexe entre a listagem e a leitura. */
+function comListagem(pasta, falsa, fn) {
+  const orig = fs.readdirSync;
+  let chamadas = 0;
+  fs.readdirSync = (p, ...r) => {
+    const v = orig(p, ...r);
+    if (p !== pasta) return v;
+    chamadas += 1;
+    return falsa(v, chamadas);
+  };
+  syncBuiltinESMExports();
+  try { return fn(); } finally { fs.readdirSync = orig; syncBuiltinESMExports(); }
+}
+
+describe('tomarTrava: cada cláusula da leitura das gerações', () => {
+  test('tomar-marca-ausente-nao-cria-nada: sem marca no caminho a resposta é { ausente: true }, nenhuma trava é criada, e retirarMarca diz que já não havia', () => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    fs.unlinkSync(a.arq);
+    assert.deepEqual(tomarTrava(a.arq, lida, euFirme()), { ausente: true });
+    assert.deepEqual(a.restos(), [], 'nenhuma trava');
+    assert.equal(retirarMarca(a.arq, lida, euFirme()), true);
+  });
+
+  test('tomar-sem-eu-grava-dono-desconhecido: sem o início deste processo a trava grava o pid do processo com início desconhecido, e outro gate a toma como a de dono morto', () => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    const t = tomarTrava(a.arq, lida, null);
+    assert.equal(typeof t.retirar, 'function');
+    const arqTrava = a.restos().find((n) => n.includes('.trava.'));
+    assert.deepEqual(JSON.parse(readFileSync(join(a.pasta, arqTrava), 'utf8')), { pid: process.pid, inicio: 'desconhecido' });
+    const outro = tomarTrava(a.arq, lida, euFirme());
+    assert.equal(typeof outro.retirar, 'function', 'a trava de início desconhecido não segura ninguém');
+    outro.soltar();
+  });
+
+  test('trava-de-outra-impressao-nao-conta: a trava de dono vivo de OUTRA impressão da mesma marca não segura a retirada desta', () => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    travaDe(a.arq, 'b:outra-impressao', 1, processoVivo());
+    assert.equal(retirarMarca(a.arq, lida, euFirme()), true);
+    assert.equal(a.restos().filter((n) => n.includes('.trava.')).length, 1, 'a trava da outra impressão fica onde estava');
+  });
+
+  test('trava-com-sufixo-nao-numerico-nao-e-geracao: um arquivo `<geração>.planta` ao lado não vira geração: a trava de dono vivo continua valendo', () => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    const dono = processoVivo();
+    const gen1 = travaDe(a.arq, lida, 1, dono);
+    writeFileSync(`${gen1}.planta`, 'qualquer\n');
+    assert.deepEqual(tomarTrava(a.arq, lida, euFirme()), { pid: dono.pid });
+  });
+
+  test('dez-geracoes-a-maior-e-a-10: com as gerações 1 a 9 de dono morto e a 10 de dono vivo, quem chega vê o dono vivo da 10 (a ordem é numérica, não de texto)', () => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    const dono = processoVivo();
+    for (let n = 1; n <= 9; n++) travaDe(a.arq, lida, n, DONO_MORTO());
+    travaDe(a.arq, lida, 10, dono);
+    assert.deepEqual(tomarTrava(a.arq, lida, euFirme()), { pid: dono.pid });
+  });
+
+  test('retirar-marca-some-com-a-trava-na-mao: a marca some depois de a trava ser tomada: retirar() diz que já não havia (true), e a soltura deixa a pasta vazia', () => {
+    const a = amb();
+    const t = tomarTrava(a.arq, impressao(a.arq), euFirme());
+    fs.unlinkSync(a.arq);
+    assert.equal(t.retirar(), true);
+    t.soltar();
+    assert.deepEqual(a.restos(), []);
+  });
+
+  test('retirar-enoent-ao-apagar-ja-tirou: outro apaga a marca entre a conferência e o unlink (ENOENT): retirar() é true, nada sobe', () => {
+    const a = amb();
+    const t = tomarTrava(a.arq, impressao(a.arq), euFirme());
+    const unl = fs.unlinkSync;
+    fs.unlinkSync = (p, ...r) => { if (p === a.arq) unl(p); return unl(p, ...r); };
+    syncBuiltinESMExports();
+    try {
+      let r;
+      assert.doesNotThrow(() => { r = t.retirar(); }, 'o ENOENT ao apagar não sobe');
+      assert.equal(r, true);
+    } finally {
+      fs.unlinkSync = unl;
+      syncBuiltinESMExports();
+    }
+    t.soltar();
+    assert.deepEqual(a.restos(), []);
+  });
+
+  /** Roda `fn` e devolve o que a trava continha (o JSON do dono) no instante em que a marca foi apagada. */
+  async function travaNoUnlink(a, fn) {
+    const unl = fs.unlinkSync;
+    let trava = null;
+    fs.unlinkSync = (p, ...r) => {
+      if (p === a.arq) trava = JSON.parse(readFileSync(join(a.pasta, a.restos().find((n) => n.includes('.trava.'))), 'utf8'));
+      return unl(p, ...r);
+    };
+    syncBuiltinESMExports();
+    try { await fn(); } finally { fs.unlinkSync = unl; syncBuiltinESMExports(); }
+    return trava;
+  }
+
+  test('retirar-sem-eu-usa-este-processo: retirarMarca sem o 3º argumento grava a trava com o pid e o início reais deste processo, não com o início desconhecido', async () => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    const trava = await travaNoUnlink(a, () => assert.equal(retirarMarca(a.arq, lida), true));
+    assert.deepEqual(trava, euFirme());
+  });
+
+  test('preparar-grava-a-trava-com-o-eu-recebido: o gate que restaura a marca morta grava a trava com o `eu` que recebeu', async () => {
+    const a = amb();
+    const eu = { pid: process.pid, inicio: 'Sat Jan  1 00:00:00 2000' };
+    const { prepararRecurso } = await import('../lib/restauro.mjs');
+    const { rodarShell } = await import('../scripts/gate-task.mjs');
+    const trava = await travaNoUnlink(a, () => prepararRecurso({ recurso: 'banco', projeto: PROJETO, dir: a.pasta, eu, raizAtual: a.raiz, rodar: rodarShell }));
+    assert.deepEqual(trava, eu);
+  });
+
+  /** A geração 1 (dono morto) está no disco, mas a listagem de `velhas` chamadas não a mostra: cada volta tenta criar a 1 e falha. */
+  const comListaVelha = (velhas) => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    travaDe(a.arq, lida, 1, DONO_MORTO());
+    const r = comListagem(a.pasta, (v, n) => (n <= velhas ? v.filter((f) => !f.includes('.trava.')) : v), () => tomarTrava(a.arq, lida, euFirme()));
+    return { a, r };
+  };
+
+  test('tomar-50-voltas-no-limite: a 50ª volta ainda toma a trava; a 51ª não existe e a resposta é { pid: 0 }', () => {
+    const dentro = comListaVelha(49);
+    assert.equal(typeof dentro.r.retirar, 'function', 'a volta 50 (a 49 listagens velhas depois) toma a trava');
+    dentro.r.soltar();
+    const fora = comListaVelha(50);
+    assert.deepEqual(fora.r, { pid: 0 }, '50 listagens velhas esgotam as voltas');
+  });
+
+  test('trava-que-sai-entre-a-listagem-e-a-leitura-relista: a geração listada que já não existe não é lida como ilegível: a trava relê a pasta e toma', () => {
+    const a = amb();
+    const lida = impressao(a.arq);
+    const fantasma = `${basename(a.arq)}.trava.${sha(String(lida)).slice(0, 16)}.1`;
+    const r = comListagem(a.pasta, (v, n) => (n === 1 ? [...v, fantasma] : v), () => tomarTrava(a.arq, lida, euFirme()));
+    assert.equal(typeof r.retirar, 'function');
+    r.soltar();
   });
 });
 
@@ -601,8 +840,13 @@ function ambMutar(teste, conteudoDaTrava, { semRecurso = false } = {}) {
   e.commitNaWt('T1', 'src/t1.txt', 'ORIG\n');
   e.commitNaWt('T1', 'src/t1-mut.json', `${JSON.stringify([{ nome: 'm1', arquivo: 'src/t1.txt', de: 'ORIG', para: 'MUT', teste: teste(planta, estado) }], null, 2)}\n`);
   assert.equal(e.cli(['concluir', 'T1']).rc, 0);
-  return { e, t, estado, pasta: join(estado, 'sujo'), mutar: () => e.cli(['mutar', 'T1', 'm1'], { extra: { GABARITO_ESTADO_DIR: estado } }) };
+  // `estado_ilegivel` é o `ps` que não respondeu em 1,5 s antes de qualquer execução: nada foi aplicado e repetir é seguro
+  const mutar = () => relê(() => e.cli(['mutar', 'T1', 'm1'], { extra: { GABARITO_ESTADO_DIR: estado } }), (r) => r.j?.erro !== 'estado_ilegivel');
+  return { e, t, estado, pasta: join(estado, 'sujo'), mutar };
 }
+
+/** O teste da mutação que passa na hora e, com a mutação, falha só depois de 2 s: `morta` pede que a mutada dure ao menos 0,25 do basal, e assim isso vale para qualquer basal até 8 s sem depender do relógio da máquina. */
+const FALHA_LENTA = 'grep -q ORIG src/t1.txt || { sleep 2; exit 1; }';
 
 describe('mutar: o aviso da marca que não saiu, em cada sítio e no erro', () => {
   const sobraMarca = (a) => existsSync(a.pasta) && readdirSync(a.pasta).some((n) => n.endsWith('.banco.json'));
@@ -623,6 +867,7 @@ describe('mutar: o aviso da marca que não saiu, em cada sítio e no erro', () =
     const a = ambMutar((planta, estado) => `node ${planta} ${estado}; printf 'XX\\n' > src/t1.txt`, { pid: dono.pid, inicio: dono.inicio });
     const r = a.mutar();
     assert.deepEqual([r.rc, r.j.erro], [1, 'mutacao_invalida'], r.out + r.err);
+    assert.ok(Array.isArray(r.j.aviso), 'o erro traz o aviso');
     assert.equal(r.j.aviso.length, 1);
     assert.match(r.j.aviso[0], new RegExp(`a marca do recurso banco fica: a retirada está em uso pelo gate de pid ${dono.pid}`));
     assert.deepEqual(r.j.resultados, [], 'o que veio antes continua na resposta');
@@ -645,7 +890,7 @@ describe('mutar: o aviso da marca que não saiu, em cada sítio e no erro', () =
   });
 
   test('mutar-aviso-no-fim: o restauro e a repetição final dão verde e a retirada está com a trava ilegível: o resultado diz ilegível, aponta o limpar, sem "pid 0", e a marca fica', () => {
-    const a = ambMutar((planta, estado) => `sleep 0.15; node ${planta} ${estado}; grep -q ORIG src/t1.txt`, 'lixo');
+    const a = ambMutar((planta, estado) => `node ${planta} ${estado}; ${FALHA_LENTA}`, 'lixo');
     const r = a.mutar();
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(r.j.resultados[0].resultado, 'morta');
@@ -657,11 +902,58 @@ describe('mutar: o aviso da marca que não saiu, em cada sítio e no erro', () =
   });
 
   test('mutar-sem-aviso-quando-sai: a retirada sem ninguém no caminho: nenhum aviso em lugar nenhum e a marca sai', () => {
-    const a = ambMutar(() => 'sleep 0.15; grep -q ORIG src/t1.txt');
+    const a = ambMutar(() => FALHA_LENTA);
     const r = a.mutar();
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal('aviso' in r.j.resultados[0], false);
     assert.equal(sobraMarca(a), false);
+  });
+
+  test('mutar-aviso-no-erro-e-no-espelho: a mutação é recusada com a retirada em uso e o espelho não sai: o erro traz os dois avisos, o da marca primeiro, e a marca fica', { skip: process.getuid() === 0 }, () => {
+    const dono = processoVivo();
+    const a = ambMutar((planta, estado) => `node ${planta} ${estado}; mkdir preso; touch preso/f; chmod 500 preso; printf 'XX\\n' > src/t1.txt`, { pid: dono.pid, inicio: dono.inicio });
+    const r = a.mutar();
+    const espelho = /o espelho não foi removido: (\S+)/.exec(String(r.j.aviso?.[1]));
+    try {
+      assert.deepEqual([r.rc, r.j.erro], [1, 'mutacao_invalida'], r.out + r.err);
+      assert.equal(r.j.aviso.length, 2, JSON.stringify(r.j.aviso));
+      assert.match(r.j.aviso[0], new RegExp(`a marca do recurso banco fica: a retirada está em uso pelo gate de pid ${dono.pid}`));
+      assert.notEqual(espelho, null, 'o 2º aviso é o do espelho');
+      assert.equal(sobraMarca(a), true, 'a marca fica');
+    } finally {
+      if (espelho !== null) chmodSync(join(espelho[1], 'espelho', 'preso'), 0o700);
+    }
+  });
+
+  test('mutar-excecao-leva-o-aviso: erro que não é Falha (o arquivo da mutação some do espelho) com a retirada em uso: volta excecao SEM o texto original e COM o aviso da marca, e a marca fica', () => {
+    const dono = processoVivo();
+    const a = ambMutar((planta, estado) => `node ${planta} ${estado}; rm src/t1.txt`, { pid: dono.pid, inicio: dono.inicio });
+    const r = a.mutar();
+    assert.deepEqual([r.rc, r.j.erro], [1, 'excecao'], r.out + r.err);
+    assert.doesNotMatch(r.j.mensagem, /ENOENT|src\/t1\.txt/, 'o texto original fica fora da saída');
+    assert.ok(Array.isArray(r.j.aviso), 'o erro traz o aviso');
+    assert.equal(r.j.aviso.length, 1, JSON.stringify(r.j.aviso));
+    assert.match(r.j.aviso[0], new RegExp(`a marca do recurso banco fica: a retirada está em uso pelo gate de pid ${dono.pid}`));
+    assert.deepEqual(r.j.resultados, [], 'o que veio antes continua na resposta');
+    assert.equal(sobraMarca(a), true, 'a marca fica');
+  });
+
+  test('mutar-excecao-sem-trava-alheia: o mesmo erro sem ninguém no caminho: a marca sai e a resposta não traz aviso nem vira Falha com texto novo', () => {
+    const a = ambMutar(() => 'rm src/t1.txt');
+    const r = a.mutar();
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'excecao', r.out + r.err);
+    assert.equal('aviso' in r.j, false);
+    assert.equal(sobraMarca(a), false, 'a marca saiu');
+  });
+
+  test('mutar-aviso-no-fim-trava-sem-forma: a trava da retirada é JSON sem pid e inicio: o resultado diz ilegível, aponta o limpar, e a marca fica', () => {
+    const a = ambMutar((planta, estado) => `node ${planta} ${estado}; ${FALHA_LENTA}`, {});
+    const r = a.mutar();
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.resultados[0].resultado, 'morta');
+    assert.match(r.j.resultados[0].aviso, /trava da retirada ilegível/);
+    assert.equal(sobraMarca(a), true, 'a marca fica');
   });
 
   test('mutar-recurso-em-uso-trava-ilegivel: a trava da retirada ilegível já no disco: recurso_em_uso, diz ilegível e aponta o limpar, sem pid 0, e nada roda', () => {
@@ -695,7 +987,9 @@ describe('a trava ilegível: só o limpar a toma, sem apagá-la pelo nome', () =
   test('limpar-toma-ilegivel-sem-apagar: o limpar toma criando a geração seguinte e a ilegível segue no disco até a soltura; um 2º limpar de outro processo recebe o pid do 1º; a soltura limpa todas', () => {
     const { a, lida, ilegivel } = comIlegivel();
     const outro = processoVivo();
-    const t1 = tomarTrava(a.arq, lida, euMesmo(), { ilegivelComoMorta: true });
+    const eu = euFirme();
+    let t1;
+    assert.doesNotThrow(() => { t1 = tomarTrava(a.arq, lida, eu, { ilegivelComoMorta: true }); }, 'ler a trava ilegível não derruba');
     assert.equal(typeof t1.retirar, 'function', 'o 1º toma');
     assert.equal(readFileSync(ilegivel, 'utf8'), 'lixo\n', 'a ilegível não foi apagada pelo nome');
     assert.equal(a.restos().filter((n) => n.includes('.trava.')).length, 2, 'a ilegível e a geração seguinte');
@@ -709,7 +1003,7 @@ describe('a trava ilegível: só o limpar a toma, sem apagá-la pelo nome', () =
 
   test('gate-nao-toma-ilegivel: sem a opção do limpar a ilegível continua recusando com pid 0, e fica no disco', () => {
     const { a, lida, ilegivel } = comIlegivel();
-    const t = tomarTrava(a.arq, lida, euMesmo());
+    const t = tomarTrava(a.arq, lida, euFirme());
     assert.equal(t.retirar, undefined);
     assert.equal(t.pid, 0);
     assert.equal(readFileSync(ilegivel, 'utf8'), 'lixo\n');
@@ -739,6 +1033,80 @@ describe('recurso limpar: a retirada que muda depois do evento, e a marca trocad
   const depsDe = (a, gravarSemPlano) => ({
     cwd: a.e.dir, flags: {}, Falha, gravar: () => { throw new Error('limpar não grava com plano'); }, gravarSemPlano, lerDiarioEstrito, contexto: (x = {}) => contexto(a.e.dir, x), carregarPlano,
     raizDe: () => a.e.dir, rodar: rodarProcesso, agora: Date.now, env: { ...a.e.env, GABARITO_ESTADO_DIR: a.estado },
+  });
+
+  test('limpar-marca-some-entre-a-conferencia-e-a-trava: a marca some depois de a conferência dar verde e antes de a trava ser tomada: marca_mudou, nenhum recurso.limpo gravado, nenhuma trava criada', async () => {
+    const a = ambLimpar();
+    assert.equal(criarExclusivo(a.arq, a.morta()), true);
+    let armado = false;
+    const rodar = async (...args) => { const r = await rodarProcesso(...args); if (args[0] === 'bash') armado = true; return r; };
+    let gravou = 0;
+    const lerOrig = fs.readFileSync;
+    // a leitura da impressão que vem logo depois da conferência passa e, em seguida, a marca some: a trava encontra o caminho vazio
+    fs.readFileSync = (p, ...r) => {
+      const v = lerOrig(p, ...r);
+      if (armado && p === a.arq) { armado = false; fs.unlinkSync(a.arq); }
+      return v;
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(() => recursoLimpar({ ...depsDe(a, () => { gravou += 1; return { gravado: 'evento' }; }), rodar }, ['limpar', 'banco'], {}), (e) => {
+        assert.equal(e.erro, 'marca_mudou');
+        assert.match(e.message, /nada foi gravado, repita/);
+        return true;
+      });
+    } finally {
+      fs.readFileSync = lerOrig;
+      syncBuiltinESMExports();
+    }
+    assert.equal(armado, false, 'a marca sumiu no ponto previsto');
+    assert.equal(gravou, 0, 'nenhum evento');
+    assert.deepEqual(readdirSync(a.pasta), [], 'nem marca nem trava');
+  });
+
+  test('limpar-marca-trocada-na-conferencia-vence-a-trava-alheia: a marca é trocada durante a conferência e a trava da impressão antiga é de um gate vivo: a resposta é marca_mudou (a marca lida já não é a que está lá), não recurso_em_uso, e nada é gravado', async () => {
+    const a = ambLimpar();
+    assert.equal(criarExclusivo(a.arq, a.morta()), true);
+    travaDe(a.arq, impressao(a.arq), 1, processoVivo());
+    const dono = processoVivo();
+    const nova = `${JSON.stringify(a.marca(dono.pid, dono.inicio))}\n`;
+    const rodar = async (...args) => {
+      const r = await rodarProcesso(...args);
+      if (args[0] === 'bash') { writeFileSync(`${a.arq}.novo`, nova); renameSync(`${a.arq}.novo`, a.arq); }
+      return r;
+    };
+    let gravou = 0;
+    await assert.rejects(() => recursoLimpar({ ...depsDe(a, () => { gravou += 1; return { gravado: 'evento' }; }), rodar }, ['limpar', 'banco'], {}), (e) => {
+      assert.equal(e.erro, 'marca_mudou');
+      return true;
+    });
+    assert.equal(gravou, 0, 'nenhum evento');
+    assert.equal(readFileSync(a.arq, 'utf8'), nova, 'a marca do gate vivo fica');
+  });
+
+  test('limpar-erro-passageiro-na-trava-ainda-limpa: a pasta recusa a 1ª listagem da trava (erro de disco) e a retirada que vem depois funciona: o evento é gravado 1 vez, a marca sai e a resposta é limpo', async () => {
+    const a = ambLimpar();
+    assert.equal(criarExclusivo(a.arq, a.morta()), true);
+    let gravou = 0;
+    let listagens = 0;
+    const orig = fs.readdirSync;
+    fs.readdirSync = (p, ...r) => {
+      const v = orig(p, ...r);
+      if (p === a.pasta && ++listagens === 1) throw new Error('o disco recusou');
+      return v;
+    };
+    syncBuiltinESMExports();
+    let r;
+    try {
+      r = await recursoLimpar(depsDe(a, () => { gravou += 1; return { gravado: 'evento' }; }), ['limpar', 'banco'], {});
+    } finally {
+      fs.readdirSync = orig;
+      syncBuiltinESMExports();
+    }
+    assert.equal(r.limpo, true);
+    assert.equal(r.recurso, 'banco');
+    assert.equal(gravou, 1, 'o evento sai 1 vez');
+    assert.deepEqual(readdirSync(a.pasta), [], 'marca e trava fora');
   });
 
   test('limpar-marca-trocada-depois-do-evento: a marca é trocada depois de o evento gravar e antes da retirada: marca_mudou com o evento já gravado, e a marca do outro fica', async () => {
