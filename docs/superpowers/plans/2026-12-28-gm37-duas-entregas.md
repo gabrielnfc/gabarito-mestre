@@ -31,7 +31,7 @@ A r3 e a r2 seguem na pasta. O que cada uma mudou está nelas e nas duas respost
 | **2.9.1** (esta) | Duas entregas no mesmo clone (#78 e #108; deve fechar a #112, que só se prova com a sessão real do "Medir durante", item 5). Um gate não tira mais a marca do outro. A integração deixa de cair pelos testes cuja causa for medida, e o gate vermelho passa a dizer a mensagem do teste | 12, mais 2 medições |
 | **2.9.2** (a planejar, com as medições desta) | Plano corrigido por comando (REQ-PLN-1: #93, #104, #115) e o resto da #154; motivo do congelamento (REQ-PLN-2, #109); pergunta da guarda visível (REQ-GRD-2, #111); plano largo (#137); `replanejar` (#135); agente retomado (REQ-DNO-3, #103); a regra do teste alheio, se a medição a sustentar; o Stop com espera declarada | estimativa (b): 10 a 12 |
 
-São 12 tasks: o teto do brief, sem folga de contagem. A folga está nas formas reduzidas (T9 e T11) e na regra de dividir a T6. Se a medição "relógio depois da cota" da GM-28 pedir correção, ela não cabe aqui e abre a 2.9.2.
+São 13 tasks, 1 acima do teto do brief: a M7 achou 10 leitores e a T9 se dividiu em T9 e T13, sem arquivo comum (emenda 2). A folga está nas formas reduzidas (T9 e T11) e na regra de dividir a T6. Se a medição "relógio depois da cota" da GM-28 pedir correção, ela não cabe aqui e abre a 2.9.2.
 
 A linha "Para a 2.9.1" do CHANGELOG [2.9.0] é promessa pública. Dela, a 2.9.1 cumpre o REQ-PAR-1 e roda as medições S-A e S8. O resto muda de versão: é a única pergunta ao dono.
 
@@ -123,12 +123,12 @@ Nenhuma linha em `mod`, `hooks`, skills, agents ou reference. `loop-dono.mjs:172
 | `gates/scripts/entrega.mjs` | `carregarPlano` próprio; `conferirRegistro` | 125-126; 249-262 | T9 |
 | `gates/scripts/sombra.mjs` | `carregarPlano` próprio | 99-100 | T9 |
 | `gates/scripts/comando-dono.mjs` | `lerPlanoDaProva`, `encerrarComProva` | 194; 369-424 | T9 |
-| `gates/scripts/relogio.mjs` | `lerPlano` | 183 | T9 [inteira] |
-| `gates/scripts/stop-loop.mjs` | `decidir` | 556 | T9 [inteira] |
+| `gates/scripts/relogio.mjs` | `lerPlano` | 183 | T13 |
+| `gates/scripts/stop-loop.mjs` | `decidir` | 556 | T13 |
 | `gates/scripts/painel-medir.mjs` | `planoDaEntrega`, `medir` | 44, 331 | T9 [inteira] |
 | `gates/scripts/loop-vaga.mjs` | `tasksDaVaga` | 639 | T9 [inteira] |
 | `gates/scripts/loop.mjs` | `leiturasOutras` (planos das outras entregas, para a contenda) | 1921 | T8, coberta pelo `carregarPlano` (l); a M7 confere |
-| `gates/src/guarda.ts` | `versaoAlvo`; `tasksDoPlano`, usada por `entregaPublicada` | 247; 239, 297 | T9 [inteira], por leitura de arquivo, sem a função da T2 |
+| `gates/src/guarda.ts` | `versaoAlvo`; `tasksDoPlano`, usada por `entregaPublicada` | 247; 239, 297 | T13, por leitura de arquivo, sem a função da T2 |
 | `gates/src/trilha.ts` | `trilhaDe` | 430 | Não é leitor: recebe o plano pronto em `fatos.plano` |
 | `gates/src/pouso.ts` | código da ponte do mod | 464-524 | Fora: limite declarado (T12); 2.9.2 se a M7 mostrar defeito |
 | `mod/gabarito.mjs` | `loopAtivo` | 398 | Fora, idem |
@@ -154,14 +154,17 @@ Descrição, aceites e mutações estão no `plano-291-r4.json`.
 | T6 | `abrir` cria no caminho da entrega (#108) | T3, T4, T5, T7 | REQ-PAR-1 |
 | T7 | Banco, doctor e Stop: dois caminhos | T2 | REQ-PAR-1 |
 | T8 | Base pelo checkout da entrega (#78, #112) | T6 | REQ-PAR-1 |
-| T9 | Leitores do plano fora do loop | T0b, T2, T3, T7 | REQ-PAR-1 |
+| T9 | Leitores que partem da raiz principal: `entrega`, `sombra`, `comando-dono`, `painel-medir`, `loop-vaga` | T0b, T2 | REQ-PAR-1 |
 | T10 | O gate guarda a mensagem do teste que caiu | T1 | REQ-GAT-6 (novo, na emenda) |
 | T11 | Relógio do teto e testes que caíam por carga | T0c | REQ-GAT-5 |
 | T12 | Versão 2.9.1 e fumaça | todas | todos |
+| T13 | Leitores que partem da raiz da sessão: `stop-loop`, `relogio`, `guarda`, `cartao-sessao`, `uso-subagent` | T0b, T2, T3, T7 | REQ-PAR-1 |
 
 **Como a mudança de caminho fica verde em cada passo.** Primeiro todo leitor aprende os dois caminhos (T3, T4, T5, T7), com o `abrir` ainda criando no antigo: nenhuma fixture muda e nenhum teste de fora cai. Só então a T6 troca o que o `abrir` cria e o ponteiro do `continuar`, e é a única que mexe em fixture. O que derrubava teste fora da task (M2 e M3 do review) está na task que muda o comportamento.
 
 **Por que cada dependência existe.** T5, T6 e T8 dividem `loop.mjs`: é a única fila. A T5 usa o módulo da T2 e divide `loop-mutacoes.mjs` com a T1. A T6 só troca o caminho depois que todos os leitores o acham (T3, T4, T5, T7) e divide `loop.ts` com a T4. A T9 divide `stop-loop.mjs` com a T7 e `guarda.ts` com a T3, usa as funções da T2 e espera a M7. Ela não espera a T8: as duas não têm arquivo comum (conferido pelo validador), as cenas dela montam o checkout secundário, o plano e o `registro.md` commitado com git, e com a entrega no principal nada muda. A T10 divide `gate-task.mjs` com a T1. A T11 espera a M8.
+
+Depois da emenda 2, o que se diz aí da T9 sobre T3 e T7 vale para a T13; a T9 espera só T0b e T2.
 
 ## Ondas
 
@@ -169,7 +172,8 @@ Descrição, aceites e mutações estão no `plano-291-r4.json`.
 |---|---|
 | 0 | T0b, T0c (medições) · T1, T2, T3, T4 |
 | 1 | T5, T7, T10, T11 |
-| 2 | T6, T9 |
+| 1 ou 2 | T9 (depois de T0b e T2) |
+| 2 | T6, T13 |
 | 3 | T8 |
 | 4 | T12 · **publica a 2.9.1** |
 
@@ -269,7 +273,7 @@ Pelo `loop.mjs` real, em `loop-base-entrega.test.mjs`. A coluna "Linha" é a da 
 
 ### Cenas da T9
 
-Pelos scripts reais, em `leitores-plano-checkout.test.mjs`. Estado, salvo onde dito: B num checkout secundário, com o plano só lá e o `registro.md` commitado lá, montados com git, sem o `abrir`; diário de B na raiz principal. Forma reduzida: só as linhas 1 a 4.
+Pelos scripts reais, em `leitores-plano-checkout.test.mjs`. Estado, salvo onde dito: B num checkout secundário, com o plano só lá e o `registro.md` commitado lá, montados com git, sem o `abrir`; diário de B na raiz principal. A M7 deu a forma inteira. Cenas 1 a 4 e 8: T9. Cenas 5 a 7: T13, em `leitores-sessao-checkout.test.mjs`. Cena 9: 1 por task. A T13 cobre também as cenas novas da M7: pergunta e marca do dono; entrega encerrada; `sessao.inicio` gravado na raiz principal (fecha o pouso sem mod; sem a entrega lá, fica na sessão), com o heartbeat na árvore da sessão; custo do subagent na raiz principal. Escopo, aceite e mutações no `plano.json` (sha256 do arquivo emendado: `8c845b2f0a92f889ddcf41a72d4d2908ab3bc0afc8412d4e2970cc312d20f03e`), que também põe `gm27-t11.json` na T1 (T11o, T11p e T11aj, só `de` e `para`).
 
 | Cena | Script | Resultado |
 |---|---|---|
@@ -411,7 +415,7 @@ Nenhum tipo novo no diário e nenhum campo novo em tipo que já existe. Voltam, 
 
 ```
 plano-291-r4.json (GM-37): validarPlano ok, 14 tasks; conferirExecutavel ok=true problemas=0 []
-ondas {"0":["T0b","T0c","T1","T2","T3","T4"],"1":["T5","T7","T10","T11"],"2":["T9","T6"],"3":["T8"],"4":["T12"]}
+ondas {"0":["T0b","T0c","T1","T2","T3","T4"],"1":["T5","T7","T10","T11"],"2":["T9","T13","T6"],"3":["T8"],"4":["T12"]}
 pares com arquivo comum sem ordem: 0; arquivo novo em 2 tasks: 0; testes citados sem origem: 0; fora do fim (T12): 0; mutações fora do prefixo ou do escopo: 0; src sem dist: 0; aceite com menos de 3 linhas: 0
 cadeia mais longa: 5; largura máxima: 6; em loop.mjs: T5 ⇒ T6 ⇒ T8
 4 REQ: REQ-GAT-1 REQ-GAT-5 REQ-GAT-6 REQ-PAR-1; sem parágrafo na spec de hoje: REQ-GAT-6 (vem na emenda)

@@ -51,6 +51,7 @@
     "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
     "plugins/gabarito-mestre/gates/test/restauro-marca-atomica.test.mjs",
     "plugins/gabarito-mestre/gates/test/gate-restauro.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm27-t11.json",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t1.json"
    ],
    "reqs": [
@@ -67,7 +68,8 @@
     "limpar-em-uso-nao-grava: recurso limpar com a trava de outro processo vivo ⇒ recurso_em_uso e nenhum recurso.limpo no diário (bytes iguais).",
     "corrida-marca-morta-simultanea-so-um-mede e corrida-marca-morta-o-lento-nao-segue (gate-restauro.test.mjs) passam sem mudar asserção.",
     "Medido antes do commit, fora da suíte e com a máquina quieta: 200 voltas simultâneas sem pausa, 0 com 2 medindo e 0 ENOENT. O número vai no relatório.",
-    "Mutações, em restauro-marca-atomica.test.mjs: T1a apaga sem trava; T1b geração seguinte com dono vivo; T1c dono vivo conta como morto; T1d a trava sai antes da marca; T1e o limpar grava antes da trava; T1f renomeia e devolve; T1g retirarMarca devolve true com trava de outro vivo."
+    "Mutações, em restauro-marca-atomica.test.mjs: T1a apaga sem trava; T1b geração seguinte com dono vivo; T1c dono vivo conta como morto; T1d a trava sai antes da marca; T1e o limpar grava antes da trava; T1f renomeia e devolve; T1g retirarMarca devolve true com trava de outro vivo.",
+    "As 3 mutações antigas de gm27-t11.json cujo `de` esta task mudou (T11o, T11p, T11aj) têm o `de` e o `para` atualizados, sem mudar a regra que provam."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/restauro-marca-atomica.test.mjs test/gate-restauro.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t1.json"
@@ -329,41 +331,74 @@
    "titulo": "Leitores do plano fora do loop",
    "deps": [
     "T0b",
-    "T2",
-    "T3",
-    "T7"
+    "T2"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
     "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
     "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
-    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
     "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
     "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-    "plugins/gabarito-mestre/gates/src/guarda.ts",
-    "plugins/gabarito-mestre/gates/dist/guarda.js",
     "plugins/gabarito-mestre/gates/test/leitores-plano-checkout.test.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t9.json"
    ],
    "reqs": [
     "REQ-PAR-1"
    ],
-   "descricao": "Os leitores que montam sozinhos o caminho do plano na raiz principal e não passam pelo carregarPlano do loop.mjs (lista única no plano, seção 'Leitores'): entrega.mjs (carregarPlano :125, e conferirRegistro :249-262, que confere o registro.md contra o HEAD de c.raiz e passa ao checkoutParaLer, o mesmo lugar em que a T8 commita), sombra.mjs:99, comando-dono.mjs:193-194 e :369-424, relogio.mjs:183, stop-loop.mjs:556, painel-medir.mjs:44 e :331, loop-vaga.mjs:639. Cada um pede a pasta a dirDoPlano (T2), que nunca lança. No núcleo, só a guarda: versaoAlvo (guarda.ts:247) e tasksDoPlano (:239, usada por entregaPublicada :297). Ela não pode usar a função da T2 (só importa de src/ e não abre processo do git a cada chamada do hook): acha o checkout por leitura de arquivo, como raizesDeAnel, e lê o plano de lá só quando a raiz não tem plano.json; com os dois, o da raiz, como hoje (limite declarado na T12). trilha.ts não é leitor: recebe o plano pronto. Não depende da T8 (nenhum arquivo comum): as cenas montam o checkout secundário, o plano e o registro.md commitado com git. O brief diz a forma pela última linha da M7: [inteira] todos os que a M7 mostrar que erram; [reduzida] só entrega.mjs, sombra.mjs e comando-dono.mjs, com o desvio gravado. Fora nas duas: a ponte do mod (pouso.ts:464-524), o mod e painel.mjs. Espera a T7 (stop-loop.mjs) e a T3 (guarda.ts). No Stop e no relógio o diário vem da raiz principal; sem a entrega lá, vale o checkout da sessão, como hoje (stop-pausado-no-checkout-principal-sai e sinal-na-raiz-principal seguem verdes). Na forma reduzida, o limite escrito é: o Stop pode mandar despachar de novo uma task em voo.",
+   "descricao": "Os leitores que partem da raiz principal e montam sozinhos o caminho do plano, sem o carregarPlano do loop.mjs. Lista fechada, com linhas, em docs/aprendizados/gm37-medicoes/m7-leitores-do-plano.md (itens 1, 2, 3, 6 e 7): entrega.mjs (carregarPlano :125; conferirRegistro :249-262, que confere o registro.md contra o HEAD de c.raiz e passa ao checkoutParaLer, o mesmo lugar em que a T8 commita), sombra.mjs:99, comando-dono.mjs (:193, :370, :403-421 e :535-541: a pasta da entrega e o plano passam a ser os do checkout da entrega, e a recusa por pasta ausente só vale quando nenhum dos dois existe), painel-medir.mjs:42 e :331, loop-vaga.mjs:634. Cada um pede a pasta a dirDoPlano (T2), que nunca lança. A chamada de versaoAlvo em painel-medir.mjs:416 não muda aqui: a função é da guarda e muda na T13. Os leitores que partem da raiz da sessão (Stop, relógio, guarda, cartão e custo do subagent) são da T13, sem arquivo comum. Não depende da T8: as cenas montam o checkout secundário, o plano e o registro.md commitado com git. Fora: a ponte do mod (pouso.ts:464-524), o mod e painel.mjs.",
    "aceite": [
-    "Tabela de cenas no plano (seção 'Cenas da T9'), 1 teste por linha em leitores-plano-checkout.test.mjs, pelos scripts reais; o bloco [reduzida] cobra só as 4 primeiras linhas.",
+    "Tabela de cenas no plano (seção 'Cenas da T9', linhas 1 a 4, 8 e 9), 1 teste por linha em leitores-plano-checkout.test.mjs, pelos scripts reais.",
     "decidir-le-plano-e-registro-do-checkout: B num checkout secundário ⇒ entrega.mjs decidir acha o plano de B, o registro.md commitado em B e o diário de B na raiz principal.",
     "sombra-le-plano-do-checkout: sombra.mjs perguntar de B monta o brief com a task do plano de B.",
     "encerrar-do-dono-le-plano-do-checkout: a entrega cujo plano só existe no checkout dela encerra pelo comando do dono, com a prova de hoje.",
     "encerrar-sem-checkout-igual: entrega mesclada, principal em main ⇒ encerrar-acerto.test.mjs passa sem mudar asserção (leitura da raiz).",
-    "[inteira] relogio-e-stop-acham-o-plano: com B em voo num checkout secundário, o relógio e o Stop não tratam B como entrega sem plano.",
-    "[inteira] guarda-nao-da-b-por-publicada: B com a PR da spec mesclada e task aberta no plano do secundário ⇒ entregaPublicada é falso e a gravação não é recusada. [reduzida]: vira limite escrito na T12 (B seria dada como publicada).",
-    "entrega-no-principal-igual: entrega-cli.test.mjs, sombra-cli.test.mjs, stop-loop.test.mjs e relogio.test.mjs passam sem mudar asserção.",
-    "Mutações, em leitores-plano-checkout.test.mjs: T9a o decidir lê o plano da principal; T9b o decidir confere o registro na principal; T9c a Sombra lê da principal; T9d o encerrar do dono lê da principal; [inteira] T9e o relógio; T9f o Stop; T9g a guarda lê tasksDoPlano só da raiz.",
-    "stop-diz-a-mesma-acao-do-proxima: sessão no checkout secundário, T1 em voo ⇒ a ação do Stop é igual à do proxima na mesma cena; só \"bloqueia\" não basta."
+    "encerrar-acerto-com-plano-so-no-secundario e encerrar-lote-com-plano-so-no-secundario: sem a pasta da entrega na raiz, ou com ela vazia, o encerrar acha o plano no checkout da entrega.",
+    "painel-medir-le-o-plano-do-checkout e loop-vaga-le-o-plano-do-checkout: plano só no secundário, pelo script real, 1 teste cada.",
+    "entrega-no-principal-igual: entrega-cli, sombra-cli, encerrar-acerto, painel-medir e loop-vaga-cli passam sem mudar asserção.",
+    "Mutações, em leitores-plano-checkout.test.mjs: T9a o decidir lê o plano da principal; T9b o decidir confere o registro na principal; T9c a Sombra lê da principal; T9d e T9h o encerrar do dono (acerto e lote) lê da principal; T9i o painel-medir; T9j o loop-vaga."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-plano-checkout.test.mjs test/entrega-cli.test.mjs test/sombra-cli.test.mjs test/encerrar-acerto.test.mjs test/stop-loop.test.mjs test/relogio.test.mjs test/guarda-comandos.test.mjs && node scripts/build.mjs --check",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-plano-checkout.test.mjs test/entrega-cli.test.mjs test/sombra-cli.test.mjs test/encerrar-acerto.test.mjs test/painel-medir.test.mjs test/loop-vaga-cli.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t9.json"
+  },
+  {
+   "id": "T13",
+   "titulo": "Leitores da raiz da sessão",
+   "deps": [
+    "T0b",
+    "T2",
+    "T3",
+    "T7"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+    "plugins/gabarito-mestre/gates/scripts/cartao-sessao.mjs",
+    "plugins/gabarito-mestre/gates/scripts/uso-subagent.mjs",
+    "plugins/gabarito-mestre/gates/src/guarda.ts",
+    "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "plugins/gabarito-mestre/gates/test/leitores-sessao-checkout.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t13.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Metade da T9 de antes: os scripts que partem da raiz da SESSÃO e, num checkout secundário, leem o plano e o diário errados. Lista fechada, com linhas, medição e cenas, em docs/aprendizados/gm37-medicoes/m7-leitores-do-plano.md (itens 4, 5, 8, 9 e 10). O diário vem da raiz principal; sem a pasta da entrega lá, vale o checkout da sessão, como hoje. Stop (stop-loop.mjs :553-555 e os 3 leiturasOutras :722, :734, :967) e relógio (:181, :198-202) pedem o plano a dirDoPlano (T2). Cartão: lê o diário na raiz principal e grava lá só o sessao.inicio, que de origem clear fecha o pouso sem mod; guarda.heartbeat e marcador ficam na árvore da sessão, onde o doctor os confere. Custo do subagent: grava no diário da raiz principal; raiz da sessão sem .harness segue calada, como hoje (limite na T12). Guarda (só importa de src/ e não abre processo do git por chamada): tasksDoPlano, versaoAlvo, entregaPublicada, negaPergunta (:1327) e registrarMarcaDoDono (:1313) acham o checkout por leitura de arquivo, como raizesDeAnel, e leem o plano de lá só quando a raiz não tem plano.json; com os dois, o da raiz (limite na T12). Espera a T3 (guarda.ts) e a T7 (stop-loop.mjs). Fora: a ponte do mod, o mod, painel.mjs, onboarding-herdar.mjs e harness-doctor.mjs.",
+   "aceite": [
+    "Cenas 5, 6, 7 e 9 da seção 'Cenas da T9' do plano, e as cenas novas dos itens 8, 9 e 10 da M7, 1 teste por cena em leitores-sessao-checkout.test.mjs, pelos scripts e hooks reais.",
+    "relogio-e-stop-acham-o-plano: com B em voo num checkout secundário, o relógio e o Stop não tratam B como entrega sem plano.",
+    "guarda-nao-da-b-por-publicada: B com a PR da spec mesclada e task aberta no plano do secundário ⇒ entregaPublicada é falso e a gravação não é recusada.",
+    "stop-diz-a-mesma-acao-do-proxima: sessão no checkout secundário, T1 em voo ⇒ a ação do Stop é igual à do proxima na mesma cena; só \"bloqueia\" não basta.",
+    "entrega-encerrada-na-raiz-nao-conta-como-em-andamento: entrega.encerrada só no diário da raiz principal ⇒ Stop e cartão no secundário não a tratam como em andamento.",
+    "pergunta-sem-motivo-nega-com-plano-so-no-secundario e marca-do-dono-grava-com-plano-so-no-secundario (a marca sai no diário da raiz principal).",
+    "cartao-diz-o-pouso-do-secundario; clear-no-secundario-fecha-o-pouso: pouso com percent nulo e clear no secundário ⇒ proxima e Stop despacham; heartbeat-fica-na-arvore-da-sessao.",
+    "cartao-sem-a-entrega-na-raiz: principal sem a pasta da entrega ⇒ o sessao.inicio fica na árvore da sessão, como hoje.",
+    "custo-do-subagent-vai-ao-diario-da-raiz: plano no secundário, custo no diário da raiz principal; projeto-dir-ausente-sai-0 segue sem mudar.",
+    "entrega-no-principal-igual: stop-loop, relogio, cartao-sessao, uso-subagent, guarda-comandos e guarda-pergunta passam sem mudar asserção.",
+    "Mutações, em leitores-sessao-checkout.test.mjs: T13a o relógio e T13b o Stop leem a raiz da sessão; T13c a guarda lê tasksDoPlano só da raiz; T13d entregaPublicada com o diário da sessão; T13e a pergunta; T13f a marca do dono.",
+    "Mais mutações: T13g o cartão lê o diário da sessão; T13h o sessao.inicio volta à árvore da sessão; T13i o heartbeat vai à raiz; T13j a reserva do cartão sai; T13k o custo volta à sessão; T13l os leiturasOutras do Stop voltam à raiz da sessão."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-sessao-checkout.test.mjs test/stop-loop.test.mjs test/relogio.test.mjs test/cartao-sessao.test.mjs test/uso-subagent.test.mjs test/guarda-comandos.test.mjs test/guarda-pergunta.test.mjs && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t13.json"
   },
   {
    "id": "T10",
@@ -432,7 +467,8 @@
     "T8",
     "T9",
     "T10",
-    "T11"
+    "T11",
+    "T13"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/.claude-plugin/plugin.json",
