@@ -6,9 +6,9 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, appendFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, appendFileSync, realpathSync, readFileSync, renameSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { bancosVivos } from '../scripts/db-template.mjs';
@@ -48,9 +48,10 @@ function worktree(dir, rel, branch) {
 
 /**
  * Um `git` que roda o de verdade, menos nos subcomandos de `quebra` (saem 128 com `boom`) e de `trava` (ficam parados 30 s; o `exec` não deixa filho, para o prazo matar o processo certo);
- * `lento`: responde depois de 2,5 s; `dormir`: trava 5 s em tudo. Devolve a pasta que vai no PATH.
+ * `lento`: responde depois de 2,5 s; `dormir`: trava 5 s em tudo; `registro`: arquivo onde cada chamada deixa uma linha com os argumentos, antes de tudo (as cenas contam chamadas, nunca tempo).
+ * Devolve a pasta que vai no PATH.
  */
-function gitFalso({ quebra = [], trava = [], lento = [], dormir = false } = {}) {
+function gitFalso({ quebra = [], trava = [], lento = [], dormir = false, registro = null } = {}) {
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   const bin = tmp('lce-gitfalso-');
   const casos = [
@@ -59,11 +60,14 @@ function gitFalso({ quebra = [], trava = [], lento = [], dormir = false } = {}) 
     ...trava.map((q) => `case " $* " in *" ${q} "*) exec sleep 30;; esac`),
     ...lento.map((q) => `case " $* " in *" ${q} "*) sleep 2.5;; esac`), // responde, mas só depois de 2,5 s
   ].join('\n');
-  arq(bin, 'git', `#!/bin/sh\n${dormir ? 'sleep 5\n' : ''}${casos}\nexec ${real} "$@"\n`);
+  arq(bin, 'git', `#!/bin/sh\n${registro === null ? '' : `echo "$*" >> ${registro}\n`}${dormir ? 'sleep 5\n' : ''}${casos}\nexec ${real} "$@"\n`);
   chmodSync(join(bin, 'git'), 0o755);
   return bin;
 }
 const comGit = (bin) => ({ PATH: `${bin}:${process.env.PATH}` });
+/** Arquivo novo para o `registro` do `gitFalso`; `lerRegistro` devolve as chamadas, uma por linha (as de `-C`/opções ficam como vieram). */
+const novoRegistro = () => { const f = join(tmp('lce-reg-'), 'chamadas.txt'); writeFileSync(f, ''); return f; };
+const lerRegistro = (f) => readFileSync(f, 'utf8').split('\n').filter((l) => l !== '');
 
 // ───────────────────────────────────────────────────────────────────────────── banco
 
@@ -315,8 +319,14 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
     integrada(dir, 'GM-9');
     const j = doctor(dir, comGit(gitFalso({ quebra: ['worktree'] })));
     const a = avisos(j, 'aprendizado-sem-destino');
-    assert.ok(a.some((x) => /git worktree list falhou.*: leio da raiz/.test(x)), JSON.stringify(a));
+    assert.equal(a.filter((x) => /git worktree list falhou.*: leio os planos da raiz/.test(x)).length, 1, JSON.stringify(a));
     assert.ok(a.some((x) => AVISO_PENDENCIA.test(x)), 'o plano da raiz foi lido: a pendência aparece');
+  });
+
+  test('doctor-aviso-do-modulo: sem entrega com diário o git que falha não gera aviso de aprendizados (sem entrega)', () => {
+    const dir = PRINCIPAL_COM_AGENTS('lce-sent-');
+    const j = doctor(dir, comGit(gitFalso({ quebra: ['worktree'] })));
+    assert.deepEqual(avisos(j, 'aprendizado-sem-destino'), []);
   });
 
   test('doctor-aviso-do-modulo: empate entre o plano da raiz e o do secundário ⇒ o aviso diz qual foi lido (empate)', () => {
@@ -398,15 +408,46 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
       }
     });
 
-    test('doctor-git-travado: com o `worktree list` parado o doctor diz que não conferiu e a rodada cabe no hook do cartão (20 s) com folga (git travado, principal)', () => {
+    test('doctor-git-travado: o prazo do git no processo do doctor é 2 s: um `worktree list` que responde em 2,5 s vira "não conferiu" (git lento, principal)', () => {
       const dir = comWorkspaces();
       emRaiz(dir);
-      const t0 = Date.now();
-      const it = item(doctor(dir, comGit(gitFalso({ trava: ['worktree'] }))), 'workspaces-na-worktree');
-      const ms = Date.now() - t0;
+      const it = item(doctor(dir, comGit(gitFalso({ lento: ['worktree'] }))), 'workspaces-na-worktree');
       assert.equal(it.found, false, JSON.stringify(it));
       assert.match(it.evidence, /worktrees do loop não conferidas: git worktree list falhou \(ETIMEDOUT\)/);
-      assert.ok(ms < 10000, `o doctor levou ${ms} ms; 3 esperas de 2 s mais o resto cabem em 10 s, e o cartão corta o doctor em 20 s`);
+    });
+
+    test('doctor-git-travado: com o `worktree list` parado e 12 entregas com diário o doctor pergunta a lista ao git 1 vez e dá 1 aviso com a causa (git travado, 12 entregas)', () => {
+      const dir = comWorkspaces();
+      emRaiz(dir);
+      for (let i = 1; i <= 12; i += 1) { planoEm(dir, `GM-${i}`); integrada(dir, `GM-${i}`); }
+      const reg = novoRegistro();
+      const j = doctor(dir, comGit(gitFalso({ trava: ['worktree'], registro: reg })));
+      const lista = lerRegistro(reg).filter((l) => l.startsWith('worktree '));
+      assert.equal(lista.length, 1, `perguntas ao git: ${lista.join(' | ')}`);
+      const avisoDaCausa = avisos(j, 'aprendizado-sem-destino').filter((x) => /leio os planos da raiz/.test(x));
+      assert.equal(avisoDaCausa.length, 1, JSON.stringify(avisoDaCausa));
+      assert.match(avisoDaCausa[0], /git worktree list falhou \(ETIMEDOUT\)/);
+      const pendencias = avisos(j, 'aprendizado-sem-destino').filter((x) => /todas as tasks integradas e pendência de aprendizado aberta/.test(x));
+      assert.equal(pendencias.length, 12, 'os 12 planos foram lidos da raiz');
+      assert.match(item(j, 'workspaces-na-worktree').evidence, /worktrees do loop não conferidas: git worktree list falhou \(ETIMEDOUT\)/);
+    });
+
+    test('doctor-git-travado: cada rodada pergunta de novo ao git: a falha de uma não vale para a seguinte (duas rodadas, em processo)', async () => {
+      const dir = comWorkspaces();
+      emRaiz(dir);
+      const { run } = await import('../scripts/harness-doctor.mjs');
+      const antes = process.env.PATH;
+      let falha;
+      try {
+        process.env.PATH = `${gitFalso({ quebra: ['worktree'] })}:${antes}`;
+        esquecerWorktrees();
+        falha = run(dir, {});
+      } finally { process.env.PATH = antes; }
+      assert.match(item(falha, 'workspaces-na-worktree').evidence, /worktrees do loop não conferidas: git worktree list falhou/);
+      esquecerWorktrees();
+      const sã = run(dir, {});
+      assert.equal(item(sã, 'workspaces-na-worktree').found, false);
+      assert.match(avisos(sã, 'workspaces-na-worktree')[0] ?? '', /^workspaces-na-worktree: GM-1\/T1: workspaces:/, 'o git respondeu na rodada seguinte');
     });
 
     test('doctor-de-dentro-da-worktree: no principal com o git falhando o aviso é o de sempre (posição principal, git com erro)', () => {
@@ -501,14 +542,33 @@ describe('stop: a pasta que existe e o git parado', () => {
     assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/);
   });
 
-  test('stop-git-falhou-na-pasta: o git que não lista worktrees ⇒ aviso com a causa, sem block, e a pasta não é citada como conferida', () => {
+  const chamouWorktree = (f) => lerRegistro(f).some((l) => l.startsWith('worktree '));
+
+  test('stop-git-falhou-na-pasta: o git que não lista worktrees (sai com erro) não muda o Stop: o block cita a pasta lida do registro e o git nem é perguntado', () => {
     const raiz = emVoo();
     worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
-    const bin = gitFalso({ quebra: ['worktree'] });
-    const msg = soAvisa(stop(raiz, { path: `${bin}:${process.env.PATH}` }));
-    assert.match(msg, /não consegui conferir a pasta da worktree/);
-    assert.match(msg, /git worktree list falhou/);
-    assert.doesNotMatch(msg, /continua em \.harness/);
+    const reg = novoRegistro();
+    const motivo = bloqueia(stop(raiz, { path: `${gitFalso({ quebra: ['worktree'], registro: reg })}:${process.env.PATH}` }));
+    assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/);
+    assert.equal(chamouWorktree(reg), false, lerRegistro(reg).join(' | '));
+  });
+
+  test('stop-git-falhou-na-pasta: o git que não lista worktrees (parado) também não prende o Stop: o block cita a pasta e `worktree list` não roda', () => {
+    const raiz = emVoo();
+    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    const reg = novoRegistro();
+    const motivo = bloqueia(stop(raiz, { path: `${gitFalso({ trava: ['worktree'], registro: reg })}:${process.env.PATH}` }));
+    assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/, 'a pasta nova, que só o registro diz (o ponteiro do núcleo é a antiga)');
+    assert.equal(chamouWorktree(reg), false, lerRegistro(reg).join(' | '));
+  });
+
+  test('stop-git-falhou-na-pasta: registro ilegível (sem o arquivo gitdir) ⇒ o ponteiro do núcleo, com block (leitura que falha)', () => {
+    const raiz = emVoo();
+    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    const reg = join(raiz, '.git', 'worktrees');
+    for (const n of readdirSync(reg)) renameSync(join(reg, n, 'gitdir'), join(reg, n, 'gitdir.fora'));
+    assert.match(bloqueia(stop(raiz)), /continua em \.harness\/worktrees\/T1;/, 'sem ler o registro vale o ponteiro do núcleo, que é a pasta antiga');
+    assert.deepEqual(ondeEstaATask(raiz, 'GM-10', 'T1'), { estado: 'ausente' });
   });
 
   test('stop-git-parado-diz-a-causa: loop ativo e git que não roda (sai com erro) ⇒ systemMessage com a causa, rc 0, sem block', () => {
@@ -558,66 +618,110 @@ describe('stop: a pasta que existe e o git parado', () => {
     mudo(stop(fora, { path: `${gitFalso({ quebra })}:${process.env.PATH}` }));
   });
 
-  // O hook Stop tem 5 s (hooks/hooks.json). Folga exigida: responder em menos de 4,5 s (o orçamento de git do Stop é 3,5 s; subir o node e ler o diário levam o resto).
-  const LIMITE_MS = 4500;
-
-  test('stop-git-travado-na-lista: o `worktree list` parado não estoura o hook ⇒ aviso com a causa, sem block, dentro do prazo (git travado)', () => {
+  test('stop-git-parado-diz-a-causa: depois da 1ª chamada que falha nenhum git roda de novo (o registro das chamadas tem só o `symbolic-ref`)', () => {
     const raiz = emVoo();
-    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
-    const r = stop(raiz, { path: `${gitFalso({ trava: ['worktree'] })}:${process.env.PATH}` });
-    const msg = soAvisa(r);
-    assert.match(msg, /não consegui conferir a pasta da worktree/);
-    assert.match(msg, /git worktree list falhou \(ETIMEDOUT\)/);
-    assert.doesNotMatch(msg, /continua em \.harness/);
-    assert.ok(r.ms < 3000, `o Stop levou ${r.ms} ms; o prazo do worktree list é 1,5 s (o hook corta em 5000)`);
+    const reg = novoRegistro();
+    const msg = soAvisa(stop(raiz, { path: `${gitFalso({ quebra: ['symbolic-ref'], registro: reg })}:${process.env.PATH}` }));
+    assert.match(msg, /^Loop da entrega GM-10: o git saiu com 128: boom/);
+    assert.deepEqual(lerRegistro(reg), ['symbolic-ref --short HEAD']);
   });
 
-  test('stop-prazo-volta: o prazo curto do `worktree list` vale só para a chamada do Stop; depois dela o do módulo volta ao padrão (git lento, em processo)', async () => {
-    const raiz = emVoo();
-    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
-    const antes = process.env.PATH;
-    process.env.PATH = `${gitFalso({ lento: ['worktree'] })}:${antes}`;
-    try {
-      esquecerWorktrees();
-      const curto = await ondeEstaATask(raiz, 'GM-10', 'T1');
-      assert.equal(curto.estado, 'git_falhou', 'o git responde em 2,5 s e o prazo do Stop é 1,5 s');
-      assert.match(curto.causa, /ETIMEDOUT/);
-      esquecerWorktrees();
-      assert.equal(acharWorktree(raiz, 'GM-10', 'T1').estado, 'achada', 'o mesmo git, com o prazo padrão de 5 s, responde a tempo');
-    } finally {
-      process.env.PATH = antes;
-      esquecerWorktrees();
+  // As chamadas de git do Stop da 2.9.0, medidas no commit 33e5c061 com este mesmo git de mentira: a T7 não pergunta nada a mais ao git.
+  const FOREACH = '--no-replace-objects for-each-ref --format=%(refname) %(objectname) refs/remotes/origin/HEAD';
+  const SHOW = 'show refs/remotes/origin/HEAD:harness.config.json';
+  const COMUM = 'rev-parse --git-common-dir';
+  const CHAMADAS_CONTINUAR_2_9_0 = ['symbolic-ref --short HEAD', FOREACH, COMUM, SHOW, COMUM, FOREACH, COMUM, COMUM, FOREACH];
+  const CHAMADAS_DESPACHAR_2_9_0 = ['symbolic-ref --short HEAD', FOREACH, SHOW, COMUM, SHOW, COMUM, FOREACH, COMUM, COMUM, FOREACH];
+
+  test('stop-chamadas-de-git: `continuar` faz as mesmas chamadas de git da 2.9.0, com a worktree achada ou não', () => {
+    const achada = emVoo();
+    worktree(achada, '.harness/worktrees/T1', 'wt/GM-10-T1');
+    const ausente = emVoo();
+    for (const raiz of [achada, ausente]) {
+      const reg = novoRegistro();
+      bloqueia(stop(raiz, { path: `${gitFalso({ registro: reg })}:${process.env.PATH}` }));
+      // a worktree à mão faz o `git worktree add` antes do registro: o registro só tem o que o Stop pediu
+      assert.deepEqual(lerRegistro(reg), CHAMADAS_CONTINUAR_2_9_0);
     }
   });
 
-  test('stop-git-travado-na-soma: com o `rev-parse` e o `worktree list` parados, a soma dos prazos do git do Stop cabe no hook (git travado, soma)', () => {
-    const raiz = emVoo();
-    const r = stop(raiz, { path: `${gitFalso({ trava: ['rev-parse', 'worktree'] })}:${process.env.PATH}` });
-    assert.equal(r.rc, 0, r.err);
-    assert.ok(r.json !== null, r.out);
-    assert.equal(r.json.decision, undefined, 'git travado nunca é block');
-    assert.ok(r.ms < LIMITE_MS, `o Stop levou ${r.ms} ms; o hook corta em 5000`);
+  test('stop-chamadas-de-git: `despachar` faz as mesmas chamadas de git da 2.9.0', () => {
+    const raiz = repo('wt/GM-10-8', 'lce-desp-');
+    arq(raiz, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+    const reg = novoRegistro();
+    assert.match(bloqueia(stop(raiz, { path: `${gitFalso({ registro: reg })}:${process.env.PATH}` })), /despache T1 \(implementador\)/);
+    assert.deepEqual(lerRegistro(reg), CHAMADAS_DESPACHAR_2_9_0);
   });
 
-  test('stop-de-dentro-da-worktree: CLAUDE_PROJECT_DIR na worktree, com plano e diário nela ⇒ a pasta citada é relativa à raiz principal (posição worktree)', () => {
+  // `ondeEstaATask` (por arquivo) e `acharWorktree` (da T2, pelo `git worktree list`) escolhem a mesma pasta nas mesmas cenas.
+  describe('stop: a pasta lida do registro é a que o `acharWorktree` acha', () => {
+    const NOVO = '.harness/worktrees/GM-10/T1';
+    const ANTIGO = '.harness/worktrees/T1';
+    const base = () => repo('main', 'lce-cmp-');
+    const rebaseParado = (dir) => {
+      arq(dir, 'f', 'a\n'); git(dir, 'add', 'f'); git(dir, 'commit', '-q', '-m', 'a');
+      const wt = worktree(dir, ANTIGO, 'wt/GM-99-T1');
+      arq(wt, 'f', 'b\n'); git(wt, 'commit', '-q', '-am', 'b');
+      arq(dir, 'f', 'c\n'); git(dir, 'commit', '-q', '-am', 'c');
+      assert.throws(() => git(wt, 'rebase', 'main'));
+    };
+    const CENAS = [
+      ['nova, qualquer branch', (d) => { worktree(d, NOVO, 'wt/GM-10-T1'); }, NOVO],
+      ['nova em branch de outra entrega', (d) => { worktree(d, NOVO, 'wt/GM-99-T1'); }, NOVO],
+      ['antiga na branch da entrega', (d) => { worktree(d, ANTIGO, 'wt/GM-10-T1'); }, ANTIGO],
+      ['antiga em branch que não é wt/', (d) => { worktree(d, ANTIGO, 'feat/GM-99-T1'); }, ANTIGO],
+      ['antiga em branch de task com outro nome', (d) => { worktree(d, ANTIGO, 'wt/GM-99-T2'); }, ANTIGO],
+      ['antiga em branch de outra entrega', (d) => { worktree(d, ANTIGO, 'wt/GM-99-T1'); }, null],
+      ['as duas', (d) => { worktree(d, ANTIGO, 'wt/GM-10-T1'); worktree(d, NOVO, 'wt/GM-10-T1b'); }, NOVO],
+      ['as duas, a nova apagada', (d) => { worktree(d, ANTIGO, 'wt/GM-10-T1'); const n = worktree(d, NOVO, 'wt/GM-10-T1b'); renameSync(n, `${n}.fora`); }, ANTIGO],
+      ['as duas, a antiga em branch de outra entrega', (d) => { worktree(d, ANTIGO, 'wt/GM-99-T1'); worktree(d, NOVO, 'wt/GM-10-T1'); }, NOVO],
+      ['HEAD solto na antiga', (d) => { git(worktree(d, ANTIGO, 'wt/GM-99-T1'), 'checkout', '-q', '--detach'); }, ANTIGO],
+      ['HEAD solto na nova', (d) => { git(worktree(d, NOVO, 'wt/GM-10-T1'), 'checkout', '-q', '--detach'); }, NOVO],
+      ['rebase parado na antiga (branch de outra entrega)', rebaseParado, ANTIGO],
+      ['pasta apagada', (d) => { const n = worktree(d, NOVO, 'wt/GM-10-T1'); renameSync(n, `${n}.fora`); }, null],
+      ['pasta sem registro', (d) => { mkdirSync(join(d, NOVO), { recursive: true }); }, null],
+      ['registro com o nome trocado', (d) => { worktree(d, NOVO, 'wt/GM-10-T1'); const r = join(d, '.git', 'worktrees'); for (const n of readdirSync(r)) renameSync(join(r, n), join(r, `trocado-${n}`)); }, NOVO],
+      ['o registro com o nome da task é de outra pasta', (d) => { worktree(d, join(tmp('lce-cmp-fora-'), 'T1'), 'feat/outra'); worktree(d, NOVO, 'wt/GM-10-T1'); }, NOVO],
+      ['um registro sem gitdir não esconde o da task', (d) => { worktree(d, NOVO, 'wt/GM-10-T1'); worktree(d, '.harness/worktrees/GM-10/T2', 'wt/GM-10-T2'); const r = join(d, '.git', 'worktrees'); renameSync(join(r, 'T2', 'gitdir'), join(r, 'T2', 'gitdir.fora')); }, NOVO],
+      ['o .git da worktree apagado', (d) => { const n = worktree(d, NOVO, 'wt/GM-10-T1'); renameSync(join(n, '.git'), join(n, '.git.fora')); }, null],
+      ['só a worktree de outra task', (d) => { worktree(d, '.harness/worktrees/GM-10/T10', 'wt/GM-10-T10'); }, null],
+      ['nenhuma worktree', () => {}, null],
+    ];
+    for (const [nome, monta, esperado] of CENAS) {
+      test(`stop-pasta-igual-ao-acharWorktree: ${nome}`, () => {
+        const dir = base();
+        monta(dir);
+        esquecerWorktrees(dir);
+        const t2 = acharWorktree(dir, 'GM-10', 'T1');
+        const onde = ondeEstaATask(dir, 'GM-10', 'T1');
+        assert.equal(t2.estado, esperado === null ? 'ausente' : 'achada', `a T2 diz ${JSON.stringify(t2)}`);
+        assert.equal(onde.estado, t2.estado);
+        assert.equal(onde.estado === 'achada' ? onde.caminho : null, esperado);
+        if (t2.estado === 'achada') assert.equal(relative(realpathSync(dir), realpathSync(t2.caminho)), onde.caminho);
+      });
+    }
+  });
+
+  /** Repo com a task em voo e a worktree nova da T1; `onde` é o checkout em que o Stop roda (a própria worktree ou um secundário comum), com plano e diário copiados. */
+  function deDentro(onde) {
     const raiz = emVoo();
     const wt = worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
-    arq(wt, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
-    arq(wt, '.harness/entregas/GM-10/events.s.jsonl', execFileSync('cat', [join(raiz, '.harness/entregas/GM-10/events.s.jsonl')], { encoding: 'utf8' }));
-    const motivo = bloqueia(stop(wt, { cwd: wt, projeto: wt }));
-    assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/);
-  });
+    const dentro = onde === 'worktree' ? wt : worktree(raiz, join(tmp('lce-sec3-'), 'checkout'), 'wt/GM-10-9');
+    arq(dentro, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+    arq(dentro, '.harness/entregas/GM-10/events.s.jsonl', execFileSync('cat', [join(raiz, '.harness/entregas/GM-10/events.s.jsonl')], { encoding: 'utf8' }));
+    return dentro;
+  }
 
-  test('stop-de-dentro-da-worktree: de um checkout secundário o `git_falhou` também diz a causa (posição secundário, git com erro)', () => {
-    const raiz = emVoo();
-    worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
-    const sec = worktree(raiz, join(tmp('lce-sec3-'), 'checkout'), 'wt/GM-10-9');
-    arq(sec, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
-    arq(sec, '.harness/entregas/GM-10/events.s.jsonl', execFileSync('cat', [join(raiz, '.harness/entregas/GM-10/events.s.jsonl')], { encoding: 'utf8' }));
-    assert.match(bloqueia(stop(sec, { cwd: sec, projeto: sec })), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'git bom: a pasta da task, relativa ao principal');
-    const msg = soAvisa(stop(sec, { cwd: sec, projeto: sec, path: `${gitFalso({ quebra: ['worktree'] })}:${process.env.PATH}` }));
-    assert.match(msg, /git worktree list falhou/);
-  });
+  for (const onde of ['worktree', 'secundário']) {
+    test(`stop-de-dentro-da-worktree: rodado de dentro do checkout (${onde}) a pasta citada é a da task, relativa à raiz principal, com o git bom e com o git quebrado`, () => {
+      const dentro = deDentro(onde);
+      assert.match(bloqueia(stop(dentro, { cwd: dentro, projeto: dentro })), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'git bom');
+      const quebrado = deDentro(onde);
+      const reg = novoRegistro();
+      assert.match(bloqueia(stop(quebrado, { cwd: quebrado, projeto: quebrado, path: `${gitFalso({ quebra: ['worktree', 'rev-parse'], registro: reg })}:${process.env.PATH}` })), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'git quebrado');
+      assert.equal(chamouWorktree(reg), false);
+    });
+  }
 
   describe('git parado com o silêncio da 2.9.0 (PAUSAR, subagente vivo, entrega publicada)', () => {
     const parado = () => `${gitFalso({ quebra: ['symbolic-ref', 'rev-parse', 'worktree'] })}:${process.env.PATH}`;

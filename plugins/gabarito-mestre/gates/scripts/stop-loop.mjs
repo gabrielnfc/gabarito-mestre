@@ -79,20 +79,9 @@ const curto = (s, n = 200) => String(s).replace(/[\r\n\t]+/g, ' ').slice(0, n);
 /** Id vindo do plano entra em texto de aviso: só letras, números e pontuação mansa, tamanho limitado. */
 const limpo = (s) => String(s).replace(/[^\p{L}\p{N}._:/\- ]/gu, '?').slice(0, 60);
 
-/**
- * Orçamento de git do Stop: o hook tem 5 s (hooks/hooks.json) e o git dele soma as chamadas do próprio Stop (`git()`, `branchDoGit` e o `worktree list` de `ondeEstaATask`). Cada uma leva o menor entre o seu prazo e o que resta
- * de `ORCAMENTO_GIT_MS` desde o início da decisão (mínimo 1 ms: sem orçamento a chamada falha na hora, nunca fica sem prazo). Conta: 3500 ms de git mais o resto do hook (subir o node, ler diário e plano, o `ps` das donas)
- * deixa 1 s ou mais de folga abaixo dos 5 s. Só o `decidir` arma o orçamento (é o processo do hook, que acaba logo depois); quem chama `situacaoDoStop` ou `ondeEstaATask` direto (o relógio, os testes) tem `fimDoOrcamento` null e prazos cheios.
- */
-export const ORCAMENTO_GIT_MS = 3500;
-const PRAZO_CHAMADA_MS = 2000;
-const PRAZO_WORKTREE_MS = 1500;
-let fimDoOrcamento = null;
-const prazoDe = (max) => (fimDoOrcamento === null ? max : Math.max(1, Math.min(max, fimDoOrcamento - Date.now())));
-
 function git(cwd, args) {
   try {
-    const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: prazoDe(PRAZO_CHAMADA_MS), stdio: ['ignore', 'pipe', 'ignore'] });
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
     const t = r.status === 0 ? r.stdout.trim() : '';
     return t === '' ? null : t.split('\n')[0];
   } catch {
@@ -100,38 +89,55 @@ function git(cwd, args) {
   }
 }
 
-/** Caminho que o git listou, no texto de um aviso: sem controle nem caractere estranho, mas SEM o corte de 60 de `limpo` (a pasta da task cabe inteira). */
+/** Pasta da task lida do registro do git, no texto do motivo: sem controle nem caractere estranho, mas SEM o corte de 60 de `limpo` (a pasta da task cabe inteira). */
 const limpoCaminho = (s) => String(s).replace(/[^\p{L}\p{N}._:/\- ]/gu, '?').slice(0, 200);
 
-let baseCarga; // 1 import por processo: `{ ok, mod }` ou `{ ok: false, erro }`
-async function carregarBase() {
-  if (baseCarga === undefined) {
-    try {
-      const mod = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
-      baseCarga = typeof mod.acharWorktree === 'function' && typeof mod.definirPrazoGit === 'function' ? { ok: true, mod } : { ok: false, erro: 'exports ausentes' };
-    } catch (e) {
-      baseCarga = { ok: false, erro: curto(e?.code ?? e?.name ?? 'erro', 60) };
-    }
+/**
+ * A raiz do checkout PRINCIPAL lida por arquivo: `raiz` com `.git` pasta é ela mesma; com `.git` arquivo (worktree ou checkout secundário) é a pasta de cima do `commondir` do gitdir dele.
+ * Sem rodar o git (o `raizPrincipal` roda); `.git` ausente ou ilegível ⇒ `raiz`.
+ */
+function principalPorArquivo(raiz) {
+  try {
+    const gitDir = resolve(raiz, /^gitdir:\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1].trim());
+    return dirname(resolve(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim()));
+  } catch {
+    return raiz; // `.git` é pasta (o próprio principal) ou não dá para ler
   }
-  return baseCarga;
 }
 
 /**
- * Onde a worktree da task está, pelo `acharWorktree` (T2): `{ estado: 'achada', caminho }` com o caminho RELATIVO à raiz principal (o texto do Stop corta em 60 caracteres, e o absoluto sairia truncado),
- * `{ estado: 'ausente' }` ou `{ estado: 'git_falhou', causa }` (o git falhou, ou o módulo não carregou: não se sabe). Recebe a raiz PRINCIPAL.
+ * Onde a worktree da task está, lido por ARQUIVO do registro do git (`<raiz principal>/.git/worktrees/*\/gitdir` e o `HEAD` de cada registro), sem rodar o git.
+ * Mesma escolha de `acharWorktree` (lib/base-entrega.mjs, que lê `git worktree list`): o caminho novo `.harness/worktrees/<entrega>/<task>` registrado, com qualquer branch; senão o antigo
+ * `.harness/worktrees/<task>` registrado, salvo se a branch dele é `wt/<outra>-<task>` (task de outra entrega); pasta apagada ou sem registro é ausente.
+ * Devolve `{ estado: 'achada', caminho }` com o caminho RELATIVO à raiz principal (o texto do Stop corta em 60 caracteres, e o absoluto sairia truncado) ou `{ estado: 'ausente' }`;
+ * leitura que falha também é `ausente` (o texto cita o ponteiro do núcleo). Recebe a raiz PRINCIPAL. Nunca lança.
  */
-export async function ondeEstaATask(raizDoPrincipal, entrega, task) {
-  const b = await carregarBase();
-  if (!b.ok) return { estado: 'git_falhou', causa: `lib/base-entrega.mjs não carregou (${b.erro})` };
-  // o `worktree list` é a única chamada do módulo aqui; o prazo dele sai do orçamento do Stop (o padrão do módulo, 5 s, é o limite inteiro do hook)
-  let r;
-  b.mod.definirPrazoGit(prazoDe(PRAZO_WORKTREE_MS));
-  try { r = b.mod.acharWorktree(raizDoPrincipal, entrega, task); } finally { b.mod.definirPrazoGit(); }
-  if (r.estado === 'achada') {
-    const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-    return { estado: 'achada', caminho: relative(real(raizDoPrincipal), real(r.caminho)) };
+export function ondeEstaATask(raizDoPrincipal, entrega, task) {
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const ausente = { estado: 'ausente' };
+  try {
+    const registros = join(raizDoPrincipal, '.git', 'worktrees');
+    const lidos = [];
+    for (const nome of readdirSync(registros)) {
+      try {
+        const alvo = readFileSync(join(registros, nome, 'gitdir'), 'utf8').trim();
+        const h = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(registros, nome, 'HEAD'), 'utf8'));
+        lidos.push({ pasta: dirname(alvo), apagada: !existsSync(alvo), branch: h === null ? null : h[1].trim() });
+      } catch { /* registro ilegível: não conta */ }
+    }
+    const registrada = (caminho) => lidos.find((l) => !l.apagada && real(l.pasta) === real(caminho)) ?? null;
+    const novo = join(raizDoPrincipal, '.harness', 'worktrees', entrega, task);
+    const antigo = join(raizDoPrincipal, '.harness', 'worktrees', task);
+    let achada = registrada(novo) === null ? null : novo;
+    if (achada === null) {
+      const ba = registrada(antigo);
+      const deOutra = ba !== null && ba.branch !== null && ba.branch.startsWith('wt/') && ba.branch.endsWith(`-${task}`) && ba.branch !== `wt/${entrega}-${task}`;
+      if (ba !== null && !deOutra) achada = antigo;
+    }
+    return achada === null ? ausente : { estado: 'achada', caminho: relative(real(raizDoPrincipal), real(achada)) };
+  } catch {
+    return ausente;
   }
-  return { estado: r.estado, causa: r.causa };
 }
 
 /** Texto do motivo de um `block` ou de um aviso, a partir da ação. `null` = silêncio. Puro. `onde` (opcional): o resultado de `ondeEstaATask` da task do `continuar`. */
@@ -397,11 +403,11 @@ function lerEntrada(texto) {
 
 /**
  * A branch do checkout, pelo git: `{ branch }` ou `{ parado }` com a causa quando o git NÃO devolveu a branch (ausente, estourou o prazo, saiu com erro).
- * HEAD solto também sai sem branch (rc 1, sem texto) e cai em `parado`: quem decide se isso é falha é `avisoGitParado`, que lê o arquivo HEAD e cala o HEAD solto.
+ * HEAD solto também sai sem branch (rc 128) e cai em `parado`: quem decide se isso é falha é `avisoGitParado`, que lê o arquivo HEAD e cala o HEAD solto.
  */
 function branchDoGit(raiz) {
-  const prazo = PRAZO_CHAMADA_MS; // a 1ª chamada do Stop: com o git parado aqui a decisão acaba na hora (nada mais roda git), então o orçamento ainda está inteiro
-  const r = spawnSync('git', ['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: raiz, encoding: 'utf8', timeout: prazo, stdio: ['ignore', 'pipe', 'pipe'] });
+  const prazo = 2000; // o prazo do `git()` da 2.9.0; é a 1ª chamada do Stop, e com o git parado aqui a decisão acaba na hora (nada mais roda git)
+  const r = spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: raiz, encoding: 'utf8', timeout: prazo, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.error) return { parado: r.error.code === 'ETIMEDOUT' ? `o git não respondeu em ${Math.ceil(prazo / 100) / 10} s` : `o git não rodou (${curto(r.error.code ?? r.error.message, 60)})` };
   if (r.status === 0) return { branch: r.stdout.trim().split('\n')[0] || null };
   const texto = String(r.stderr ?? '').trim().split('\n')[0];
@@ -630,7 +636,6 @@ async function carregarPodeTrabalhar(ambiente) {
 }
 
 async function decidir(texto, ambiente, cwdProcesso, ctx) {
-  fimDoOrcamento = Date.now() + ORCAMENTO_GIT_MS; // o relógio do orçamento de git do hook (ver `ORCAMENTO_GIT_MS`)
   const { entrada, aviso: erroEntrada } = lerEntrada(texto);
   if (erroEntrada) return erroEntrada;
   const podeTrabalhar = await carregarPodeTrabalhar(ambiente);
@@ -970,14 +975,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
   if (esperaDaEntrega) return sai(null, acao);
 
-  // `continuar` cita a pasta que existe (nova ou antiga). O git que falha não dá a pasta: aviso com a causa, nunca `block` (falha de ferramenta dentro de loop não prende a sessão).
-  let onde;
-  if (acao.tipo === 'continuar' && typeof acao.task === 'string' && acao.task !== '') {
-    onde = await ondeEstaATask(raizPrincipal(raiz), entrega, acao.task);
-    if (onde.estado === 'git_falhou') {
-      return sai(aviso(`Loop da entrega ${limpo(entrega)}: a task ${limpo(acao.task)} é desta sessão e continua; não consegui conferir a pasta da worktree dela (${curto(onde.causa, 160)}); siga nela, sem reabrir.`), acao);
-    }
-  }
+  // `continuar` cita a pasta que existe (nova ou antiga), lida por arquivo; sem worktree ou com leitura que falha, o ponteiro do núcleo
+  const onde = acao.tipo === 'continuar' && typeof acao.task === 'string' && acao.task !== '' ? ondeEstaATask(principalPorArquivo(raiz), entrega, acao.task) : undefined;
   const saida = saidaParaAcao(acao, entrega, onde);
   if (saida === null) return sai(null, acao);
 
