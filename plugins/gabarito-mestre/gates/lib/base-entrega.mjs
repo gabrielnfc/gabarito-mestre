@@ -2,7 +2,7 @@
  * GM-37 T2 (REQ-PAR-1): em que checkout está a entrega, onde fica o plano dela e onde está a worktree de uma task.
  * Só lê o git (`worktree list --porcelain`, `log`, `status`); não grava nada e não toca o diário.
  *
- * "Checkout da entrega" = checkout cuja branch carrega o id da entrega (`idDaBranch` com o `idPadraoDe` do repositório), sem contar
+ * "Checkout da entrega" = checkout cuja branch carrega o id da entrega (`idDaBranch` com o `fluxo.idPadrao` do config de origin/HEAD), sem contar
  * as branches de task (`wt/…`). O principal vale primeiro; senão o único secundário; secundário `prunable` (pasta apagada) não conta.
  *
  * Caminhos devolvidos: a raiz PRINCIPAL sai como veio em `raiz` se `raiz` é ela; se `raiz` é subpasta ou outro checkout, sai o caminho
@@ -11,13 +11,16 @@
  * o git depois da leitura: criar ou remover worktree, trocar de branch, rebase, e qualquer mudança feita por OUTRO processo. Processo longo (integrar com gate,
  * relógio) chama `esquecerWorktrees` antes de decidir uma escrita depois de uma espera.
  * Todo git deste módulo roda sem as variáveis que redirecionam o repositório (GIT_DIR e afins) e com GIT_OPTIONAL_LOCKS=0 (o `status` não regrava o índice).
- * Custo no pior caso, com o git travado: o prazo (5 s, `definirPrazoGit`) por chamada: 1 `worktree list` (mais a releitura do config de origin/HEAD, que não tem
+ * Guardados no módulo: a lista (`cache`) e o `idPadrao` (`padroes`), por raiz; ambos só guardam leitura que o git fez. Falha do git na leitura do config de
+ * origin/HEAD (`MOTIVO_ORIGIN_*_NAO_LID*` de `lerConfigOrigin`) não é guardada: `checkoutParaLer` sai 'sem_git' com o motivo no `aviso`; config ausente ou inválido vale o padrão e fica guardado.
+ * Custo no pior caso, com o git travado: o prazo (5 s, `definirPrazoGit`) por chamada: 1 `worktree list` (mais a leitura do config de origin/HEAD, que não tem
  * prazo próprio), e em `dirDoPlano` 1 `log` e 1 `status` por plano.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { idPadraoDe } from './config.mjs';
+import { join, resolve, sep } from 'node:path';
+import { lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA } from './config.mjs';
+import { PADROES } from './git.mjs';
 import { idDaBranch } from '../dist/trilha.js';
 import { escolherPlanoJson } from '../dist/projeto.js';
 
@@ -56,13 +59,26 @@ export function lerBlocos(saida) {
 }
 
 const cache = new Map(); // realpath(raiz) → { ok, blocos } | { ok:false, motivo }
-const padroes = new Map(); // realpath(raiz) → idPadrao (config de origin/HEAD, lida 1 vez como a lista)
+const padroes = new Map(); // realpath(raiz) → idPadrao (só leitura que o git fez: config presente, ausente ou inválido; falha do git nunca)
 
+/** `fluxo.idPadrao` de um config já lido: ausente, não texto, vazio, longo (> 200) ou regex inválida ⇒ o padrão (mesma regra de `idPadraoDe`, que relê o git e por isso não serve aqui). */
+function idPadraoDoConfig(cfg) {
+  const v = cfg?.fluxo?.idPadrao;
+  if (typeof v !== 'string' || v.length === 0 || v.length > 200) return PADROES.idPadrao;
+  try { new RegExp(v); } catch { return PADROES.idPadrao; }
+  return v;
+}
+
+/** `{ ok:true, id }` ou `{ ok:false, motivo }` (o git não leu as refs ou o arquivo); valor e motivo vêm da MESMA leitura; só `ok` fica guardado. */
 function idPadraoCache(raiz) {
   const chave = real(raiz);
-  let p = padroes.get(chave);
-  if (p === undefined) { p = idPadraoDe(raiz); padroes.set(chave, p); }
-  return p;
+  const guardado = padroes.get(chave);
+  if (guardado !== undefined) return { ok: true, id: guardado };
+  const o = lerConfigOrigin(raiz);
+  if (o.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || o.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) return { ok: false, motivo: o.motivo };
+  const id = idPadraoDoConfig(o.cfg);
+  padroes.set(chave, id);
+  return { ok: true, id };
 }
 
 /** Esquece a lista lida (de uma raiz, ou de todas) para a próxima pergunta reler o git. */
@@ -104,7 +120,9 @@ function decidirCheckout(raiz, entrega) {
   const lista = worktreesDe(raiz);
   if (!lista.ok) return { caminho: raiz, motivo: 'sem_git', aviso: `${lista.motivo}: leio da raiz`, candidatos: [], principalBranch: null };
   const principal = raizPrincipal(raiz, lista.principal);
-  const c = carregam(lista, entrega, idPadraoCache(principal));
+  const padrao = idPadraoCache(principal);
+  if (!padrao.ok) return { caminho: raiz, motivo: 'sem_git', aviso: `${padrao.motivo}: leio da raiz`, candidatos: [] };
+  const c = carregam(lista, entrega, padrao.id);
   if (c.principal) return { caminho: principal, motivo: 'principal', aviso: null, candidatos: [lista.principal] };
   if (c.secundarios.length === 1) return { caminho: c.secundarios[0].caminho, motivo: 'secundario', aviso: null, candidatos: c.secundarios };
   if (c.secundarios.length === 0) return { caminho: principal, motivo: 'nenhum', aviso: null, candidatos: [] };
@@ -135,6 +153,17 @@ export function checkoutParaLer(raiz, entrega) {
   }
 }
 
+/** `; em HEAD solto …` com os secundários vivos em HEAD solto que NÃO são worktree de task (`<principal>/.harness/worktrees`); '' se não há nenhum ou o git falhou. */
+function soltos(raiz) {
+  try {
+    const l = worktreesDe(raiz);
+    if (!l.ok) return '';
+    const dasTasks = join(l.principal.caminho, '.harness', 'worktrees') + sep;
+    const s = l.blocos.slice(1).filter((b) => b.branch === null && !b.prunable && !b.bare && existsSync(b.caminho) && !b.caminho.startsWith(dasTasks));
+    return s.length === 0 ? '' : `; em HEAD solto (rebase parado?): ${s.map((b) => b.caminho).join('; ')}`;
+  } catch { return ''; }
+}
+
 /**
  * Onde ESCREVER (só `abrir` e `integrar`). Nunca lança.
  *  - `{ ok:true, caminho, motivo }`: o principal, ou o único secundário (`motivo` 'principal' | 'secundario');
@@ -142,14 +171,6 @@ export function checkoutParaLer(raiz, entrega) {
  *    `caminho` = raiz principal; `principalBranch` = branch do principal, `null` em HEAD solto (é o `principal_sem_branch` de hoje);
  *    `detalhe` = frase com a lista ou o estado, para a mensagem da recusa; `motivo` 'sem_git' também recusa (git ausente).
  */
-function soltos(raiz) {
-  try {
-    const l = worktreesDe(raiz);
-    const s = l.ok ? l.blocos.slice(1).filter((b) => b.branch === null && !b.prunable && !b.bare && existsSync(b.caminho)) : [];
-    return s.length === 0 ? '' : `; em HEAD solto (rebase parado?): ${s.map((b) => b.caminho).join('; ')}`;
-  } catch { return ''; }
-}
-
 export function checkoutParaEscrever(raiz, entrega) {
   const l = checkoutParaLer(raiz, entrega);
   let principalBranch = null;
