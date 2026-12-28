@@ -2334,7 +2334,7 @@ test('changelog-volta-e-limites-2-9-0: a Volta diz o que a 2.8.5 lê e o que vol
   assert.match(linhaCom(lim, /^- No `metricas`, o início da espera pela aprovação da spec/, 'Limites declarados'), /só aparece em 14 das 139 aprovações medidas no spike;/);
   assert.match(linhaCom(lim, /^- O aviso de pouso sem loop não enxerga comando em segundo plano nem pergunta aberta/, 'Limites declarados'), /por isso só avisa e não limpa/);
   assert.match(linhaCom(lim, /^- A `volta-2-8-5` precisa da tag `gabarito-mestre--v2\.8\.5` no clone/, 'Limites declarados'), /o job `gates` do CI faz checkout sem tags \(`\.github\/workflows\/ci\.yml`\), então lá ela sai `skip`/);
-  assert.match(linhaCom(lim, /^- Com o git parado, o `entrega\.mjs`/, 'Limites declarados'), /segue respondendo `fora_de_repo`/);
+  assert.match(linhaCom(lim, /^- Com o git parado, o `entrega\.mjs`/, 'Limites declarados'), /o `entrega\.mjs` \(`decidir`, `executar` e `devolver`\) segue respondendo `fora_de_repo`/);
   // os 3 que o review da GM-36 achou no CHANGELOG [2.8.5] foram corrigidos na [2.8.5]: a Volta não os repete
   assert.doesNotMatch(volta, /entrega_nao_inferida/);
 });
@@ -2393,7 +2393,7 @@ test('texto-da-2-9-0-readme: o README diz a 2.9.0 em 1 parágrafo, depois do da 
 test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cada, sem repetir, e saem os que a 2.9.0 resolveu; a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele', () => {
   const linhas = backlogDaRaiz().split('\n').filter((x) => x.startsWith('| '));
   const novas = linhas.filter((x) => /^\| (MINOR )?GM-28 /.test(x));
-  assert.equal(novas.length, 29, `${novas.length} linhas da GM-28`);
+  assert.equal(novas.length, 28, `${novas.length} linhas da GM-28`);
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-28 citam caminho da máquina, nome de projeto ou PBI');
   for (const re of [
@@ -2405,12 +2405,12 @@ test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cad
     /^\| MINOR GM-28 \(T4 r3\): `gates\/scripts\/painel\.mjs:1214`/, /^\| MINOR GM-28 \(T1 r2\): `gates\/test\/mutacoes\/gm28-t1\.json`/, /^\| MINOR GM-28 \(T6b r1\): `mod\/gabarito\.mjs:1014`/, /^\| MINOR GM-28 \(T6b r2\): `mod\/gabarito\.mjs:1032`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/lib\/rapidos\.mjs:113-119`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/test\/mutacoes\/gm28-t7\.json`/, /^\| MINOR GM-28 \(T8 r1\): `gates\/scripts\/loop-recibo\.mjs:234`/, /^\| MINOR GM-28 \(T8 r2\): `gates\/test\/veredito-categorias\.test\.mjs:64`/, /^\| MINOR GM-28 \(T12\): `scripts\/test\/mod-test\.sh:4`/,
     /^\| MINOR GM-28 \(T7, integrar a1\): `gates\/test\/concluir-rapidos\.test\.mjs:659`/, /^\| MINOR GM-28 \(review final\): `gates\/src\/metricas\.ts:274` e `:278`/, /^\| MINOR GM-28 \(review final\): `gates\/test\/metricas\.test\.ts`: nenhum teste tem 2 reprovações da mesma task e rodada/,
     /^\| MINOR GM-28 \(review final\): `gates\/scripts\/loop\.mjs` \(`falhaDeRepositorio`\)/, /^\| MINOR GM-28 \(review final\): `gates\/scripts\/stop-loop\.mjs`/,
-    /^\| MINOR GM-28 \(T11 r3\): `gates\/test\/mutacoes\/gm28-t11\.json` \(campo `teste` de `T11a13`/, /^\| MINOR GM-28 \(T11 r3\): `gates\/test\/skill-gm28\.test\.mjs:381`/,
+    /^\| MINOR GM-28 \(T11 r3\): `gates\/test\/mutacoes\/gm28-t11\.json` \(campo `teste` de `T11a13`/,
     /^\| GM-28 \(processo do CLI\): o `veredito` depois de `liberar`/,
   ]) assert.equal(novas.filter((x) => re.test(x)).length, 1, `a linha não está 1 vez no backlog: ${re}`);
   // função, não linha: a linha do `loop.mjs` anda a cada commit
-  for (const x of novas.filter((y) => /`gates\/scripts\/loop\.mjs`|T11 r3\): `gates\/test\/skill-gm28\.test\.mjs:381`/.test(y))) assert.doesNotMatch(x, /loop\.mjs:\d/, `linha do loop.mjs citada: ${x.slice(0, 90)}`);
-  assert.match(novas.find((y) => /T11 r3\): `gates\/test\/skill-gm28\.test\.mjs:381`/.test(y)), /casa um comentário de `conferirRapidos`/);
+  for (const x of novas.filter((y) => /`gates\/scripts\/loop\.mjs`/.test(y))) assert.doesNotMatch(x, /loop\.mjs:\d/, `linha do loop.mjs citada: ${x.slice(0, 90)}`);
+  assert.equal(novas.filter((y) => /skill-gm28\.test\.mjs:381/.test(y)).length, 0, 'o item da âncora no comentário saiu: a T11 a tirou do teste');
   // os que a 2.9.0 resolveu não ficam: o limite da `retomadaValida` foi para o CHANGELOG, o `aviso_review` ganhou a ordem na referência, a `proxima` de entrega encerrada espera
   assert.ok(!novas.some((x) => /retomadaValida|AVISO_SEM_REVIEW|campo_ausente|categoria repetida|20\.943 de 20\.945/.test(x)), 'linha que a 2.9.0 resolveu segue no backlog');
   // a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele
