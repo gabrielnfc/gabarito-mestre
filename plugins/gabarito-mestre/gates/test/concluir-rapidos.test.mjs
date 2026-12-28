@@ -7,7 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ambiente, g, tmpDaTask, CONFIG_PADRAO } from './_loop-cli-helpers.mjs';
-import { rapidosDaConfig, rodarRapidos, fimDaSaida, tetosDoAmbiente, TETO_CMD_MS, TETO_TOTAL_MS, LINHAS_DA_SAIDA } from '../lib/rapidos.mjs';
+import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
+import { rapidosDaConfig, rodarRapidos, fimDaSaida, tetosDoAmbiente, TETO_CMD_MS, TETO_TOTAL_MS, LINHAS_DA_SAIDA, BYTES_MOSTRADOS } from '../lib/rapidos.mjs';
+
+/** O comando que cria um descendente em OUTRO grupo (detached = setsid) que herda a saída e dorme 20 s: o kill do grupo não o alcança. O PID dele vai para `pidArq`. */
+const comHolder = (pidArq) => `"${process.execPath}" -e "const c=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},20000)'],{detached:true,stdio:['ignore','inherit','inherit']});require('fs').writeFileSync('${pidArq}',String(c.pid));c.unref()"`;
+const matarHolder = (pidArq) => { try { process.kill(Number(readFileSync(pidArq, 'utf8')), 'SIGKILL'); } catch { /* já morreu ou nunca nasceu */ } };
 
 /** Bytes de todo o diário da entrega: recusa = nada gravado, byte a byte. */
 const foto = (amb) => readdirSync(amb.entregas).filter((f) => f.endsWith('.jsonl')).sort().map((f) => `${f}\n${readFileSync(join(amb.entregas, f), 'utf8')}`).join('\n');
@@ -214,6 +220,25 @@ describe('concluir com gates.rapidos', () => {
     assert.match(r.j.mensagem, /passou do total de 1\.5 s/);
   });
 
+  test('concluir-rapido-lento-com-setsid (MAJOR 1): descendente fora do grupo com a saída aberta (20 s) ⇒ a recusa sai bem antes dele, e a mensagem não afirma o que não provou', () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'rapidos-setsid-')));
+    const pidArq = join(base, 'holder.pid');
+    const amb = ambiente({ config: comRapidos([{ nome: 'daemon', cmd: `${comHolder(pidArq)}; echo comecou; sleep 30` }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const antes = foto(amb);
+    try {
+      const t0 = Date.now();
+      const r = amb.cli(['concluir', 'T1'], { extra: { GABARITO_RAPIDOS_TETO_MS: '1000' } });
+      assert.ok(Date.now() - t0 < 12000, `levou ${Date.now() - t0} ms`);
+      assert.equal(r.j.erro, 'rapido_lento', r.out + r.err);
+      assert.equal(r.j.saida, 'comecou');
+      assert.ok(!/encerrado com os filhos/.test(r.j.mensagem), r.j.mensagem);
+      assert.match(r.j.mensagem, /setsid/);
+      assert.equal(foto(amb), antes);
+    } finally { matarHolder(pidArq); }
+  });
+
   test('concluir-sem-rapidos-igual: sem a chave, a saída do concluir é a de hoje em bytes (e igual à da lista vazia)', () => {
     const forma = (config) => {
       const amb = ambiente({ config });
@@ -311,6 +336,168 @@ describe('concluir com gates.rapidos', () => {
     assert.ok(!rodou(amb, 'T1'));
   });
 
+  test('concluir-rapido-que-conserta-o-arquivo (MAJOR 2a): comando que sai 0 mas muda arquivo rastreado ⇒ rapido_mudou_arvore com o nome do arquivo; nada gravado', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'fix', cmd: 'echo CONSERTADO > src/t1.txt' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt', 'ERRO\n');
+    const antes = foto(amb);
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'rapido_mudou_arvore');
+    assert.match(r.j.mensagem, /a checagem mudou arquivo: src\/t1\.txt/);
+    assert.match(r.j.mensagem, /faça o commit e repita/);
+    assert.deepEqual(r.j.arquivos, ['src/t1.txt']);
+    assert.equal(foto(amb), antes);
+    assert.ok(!amb.tipos().includes('task.concluida'));
+    // com o conserto commitado a mesma checagem passa e grava o sha que ela conferiu
+    amb.commitNaWt('T1', 'src/t1.txt', 'CONSERTADO\n', 'fix(GM-10): conserto');
+    const ok = amb.cli(['concluir', 'T1']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.equal(amb.eventos().at(-1).dados.sha, amb.topo('wt/GM-10-T1'));
+  });
+
+  test('concluir-head-fora-da-branch (MAJOR 2b): worktree com HEAD destacado em outro commit ⇒ head_fora_da_branch antes de rodar; sem gates.rapidos segue igual', () => {
+    const amb = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt', 'ERRO\n');
+    amb.commitNaWt('T1', 'src/t1.txt', 'limpo\n', 'fix(GM-10): limpo');
+    g(amb.wt('T1'), 'checkout', '-q', '--detach', 'HEAD~1');
+    const antes = foto(amb);
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'head_fora_da_branch');
+    assert.match(r.j.mensagem, /não é o commit da branch/);
+    assert.equal(foto(amb), antes);
+    assert.ok(!rodou(amb, 'T1'));
+    // sem a chave o concluir de hoje: HEAD destacado não recusa
+    const sem = ambiente();
+    abrirT1(sem);
+    sem.commitNaWt('T1', 'src/t1.txt', 'ERRO\n');
+    sem.commitNaWt('T1', 'src/t1.txt', 'limpo\n', 'fix(GM-10): limpo');
+    g(sem.wt('T1'), 'checkout', '-q', '--detach', 'HEAD~1');
+    writeFileSync(join(sem.wt('T1'), 'src', 'a.txt'), 'SUJO\n');
+    const ok = sem.cli(['concluir', 'T1']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.equal(sem.eventos().at(-1).dados.sha, sem.topo('wt/GM-10-T1'));
+  });
+
+  test('concluir-rapido-move-o-commit (MAJOR 2c): comando que commita, destaca o HEAD ou move a branch ⇒ rapido_mudou_arvore; nada gravado', () => {
+    for (const [nome, cmd] of [
+      ['commita', 'git commit -q --allow-empty -m "feito pela checagem"'],
+      ['destaca', 'git checkout -q --detach HEAD~1'],
+      ['move-so-a-branch', 'git checkout -q --detach && git update-ref refs/heads/wt/GM-10-T1 HEAD~1'],
+    ]) {
+      const amb = ambiente({ config: comRapidos([{ nome, cmd }]) });
+      abrirT1(amb);
+      amb.commitNaWt('T1', 'src/t1.txt', 'a\n');
+      amb.commitNaWt('T1', 'src/t1.txt', 'b\n', 'fix(GM-10): b');
+      const antes = foto(amb);
+      const r = amb.cli(['concluir', 'T1']);
+      assert.equal(r.j?.erro, 'rapido_mudou_arvore', `${nome}: ${r.out}${r.err}`);
+      assert.match(r.j.mensagem, /a checagem mudou o commit de T1/);
+      assert.equal(foto(amb), antes, nome);
+    }
+  });
+
+  test('concluir-rapidos-config-ilegivel (MINOR): JSON quebrado no commit base ou git que falha ao lê-lo recusa com a causa; arquivo ausente no commit segue sem checagem', () => {
+    const quebrado = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(quebrado);
+    quebrado.commitNaWt('T1', 'src/t1.txt');
+    writeFileSync(join(quebrado.dir, 'harness.config.json'), '{ quebrado');
+    g(quebrado.dir, 'add', 'harness.config.json');
+    g(quebrado.dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'chore: config quebrada');
+    const antes = foto(quebrado);
+    const r = quebrado.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'config_ilegivel');
+    assert.match(r.j.mensagem, /não é JSON válido/);
+    assert.equal(foto(quebrado), antes);
+    assert.ok(!rodou(quebrado, 'T1'));
+    // JSON que não é objeto
+    writeFileSync(join(quebrado.dir, 'harness.config.json'), '[1]');
+    g(quebrado.dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-am', 'chore: config lista');
+    const lista = quebrado.cli(['concluir', 'T1']);
+    assert.equal(lista.j.erro, 'config_ilegivel');
+    assert.match(lista.j.mensagem, /não é um objeto/);
+    // arquivo ausente no commit: sem checagem (não é falha)
+    const ausente = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(ausente);
+    ausente.commitNaWt('T1', 'src/t1.txt');
+    g(ausente.dir, 'rm', '-q', 'harness.config.json');
+    g(ausente.dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'chore: sem config');
+    const sem = ausente.cli(['concluir', 'T1']);
+    assert.equal(sem.rc, 0, sem.out + sem.err);
+    assert.ok(!rodou(ausente, 'T1'));
+    // git que falha em cada leitura
+    for (const falhar of ['ls-tree', 'show HEAD:harness.config.json']) {
+      const amb = ambiente({ config: comRapidos([MARCA]) });
+      abrirT1(amb);
+      amb.commitNaWt('T1', 'src/t1.txt');
+      const f = amb.cli(['concluir', 'T1'], { extra: { GIT_FALHAR: falhar } });
+      assert.ok(['git_indisponivel', 'fora_de_repo'].includes(f.j?.erro), `${falhar}: ${f.out}${f.err}`);
+      assert.ok(!rodou(amb, 'T1'));
+    }
+  });
+
+  test('concluir-recusas-do-diario-antes-de-rodar (MINOR): concluir sem iniciar ⇒ transicao_invalida e sha_igual ⇒ sha_igual, sem rodar a checagem (nem o lint vermelho mascara o motivo)', () => {
+    const sem = ambiente({ config: comRapidos([LINT, MARCA]) });
+    for (const a of [['abrir', 'T1']]) assert.equal(sem.cli(a).rc, 0);
+    sem.commitNaWt('T1', 'src/t1.txt', 'ERRO\n');
+    const r = sem.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'transicao_invalida', r.out);
+    assert.ok(!rodou(sem, 'T1'));
+    const amb = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    assert.equal(readFileSync(join(tmpDaTask(amb, 'T1'), 'rodou.log'), 'utf8'), 'rodou\n');
+    assert.equal(amb.cli(['iniciar', 'T1', 'revisor']).rc, 0);
+    writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), '- MAJOR 1: x\n');
+    assert.equal(amb.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']).rc, 0);
+    assert.equal(amb.cli(['iniciar', 'T1', 'correcao']).rc, 0);
+    const igual = amb.cli(['concluir', 'T1']);
+    assert.equal(igual.j.erro, 'sha_igual', igual.out);
+    assert.equal(readFileSync(join(tmpDaTask(amb, 'T1'), 'rodou.log'), 'utf8'), 'rodou\n', 'a checagem não rodou de novo');
+  });
+
+  test('concluir-arvore-suja-submodulo-nao-rastreado (MINOR): arquivo não rastreado dentro de submódulo não recusa', () => {
+    const amb = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(amb);
+    const sub = realpathSync(mkdtempSync(join(tmpdir(), 'rapidos-sub-')));
+    g(sub, 'init', '-q');
+    writeFileSync(join(sub, 'f.txt'), 'x\n');
+    g(sub, 'add', 'f.txt');
+    g(sub, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'sub');
+    g(amb.wt('T1'), '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'modsub');
+    g(amb.wt('T1'), '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'feat(GM-10): submodulo');
+    writeFileSync(join(amb.wt('T1'), 'modsub', 'solto.txt'), 'novo\n');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.ok(rodou(amb, 'T1'));
+  });
+
+  test('concluir-rapido-uma-linha-enorme (MINOR): 1 linha de 500 KB ⇒ a recusa mostra só o fim, em até 4 KB, e a saída do concluir é pequena', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'min', cmd: 'head -c 500000 /dev/zero | tr "\\0" x; printf FIM; exit 1' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'rapido_vermelho', r.out.slice(0, 200));
+    assert.ok(r.j.saida.endsWith('xxxFIM'));
+    assert.ok(Buffer.byteLength(r.j.saida) <= BYTES_MOSTRADOS, String(r.j.saida.length));
+    assert.ok(r.out.length < 3 * (BYTES_MOSTRADOS + 1000), `saída do concluir: ${r.out.length}`);
+  });
+
+  test('concluir-rapidos-cwd-no-item (MINOR): item com cwd ⇒ rapidos_invalidos com o nome do item; nada roda nem grava', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'lint', cmd: 'true', cwd: 'sub' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const antes = foto(amb);
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'rapidos_invalidos', r.out);
+    assert.match(r.j.mensagem, /gates\.rapidos "lint": o campo cwd não vale/);
+    assert.equal(foto(amb), antes);
+  });
+
   test('issue-153-lint-antes-do-review: o relato (1 erro de lint de 1 linha) ⇒ o concluir recusa e o revisor não é despachado', () => {
     const amb = ambiente({ config: comRapidos([LINT]) });
     abrirT1(amb);
@@ -355,7 +542,11 @@ describe('lib/rapidos', () => {
     assert.deepEqual(rapidosDaConfig(undefined), { rapidos: [], erros: [] });
     assert.deepEqual(rapidosDaConfig({ gates: {} }), { rapidos: [], erros: [] });
     assert.deepEqual(rapidosDaConfig({ gates: { rapidos: [] } }), { rapidos: [], erros: [] });
-    assert.deepEqual(rapidosDaConfig({ gates: { rapidos: [{ nome: 'a', cmd: 'x', cwd: 'sub', recursos: [] }] } }), { rapidos: [{ nome: 'a', cmd: 'x' }], erros: [] });
+    assert.deepEqual(rapidosDaConfig({ gates: { rapidos: [{ nome: 'a', cmd: 'x', recursos: [] }] } }), { rapidos: [{ nome: 'a', cmd: 'x' }], erros: [] });
+    const comCwd = rapidosDaConfig({ gates: { rapidos: [{ nome: 'a', cmd: 'x' }, { nome: 'b', cmd: 'y', cwd: 'sub' }, { cmd: 'z', cwd: '.' }] } });
+    assert.equal(comCwd.erros.length, 2, comCwd.erros.join('|'));
+    assert.match(comCwd.erros[0], /^gates\.rapidos "b": o campo cwd não vale/);
+    assert.match(comCwd.erros[1], /^gates\.rapidos "suite-3": o campo cwd não vale/);
     assert.deepEqual(rapidosDaConfig({ gates: { rapidos: ['y'] } }).rapidos, [{ nome: 'suite-1', cmd: 'y' }]);
     for (const torta of ['x', {}, null, 0, [{ nome: 'a' }], [{ cmd: '' }]]) {
       const r = rapidosDaConfig({ gates: { rapidos: torta } });
@@ -438,5 +629,65 @@ describe('lib/rapidos', () => {
     const apertado = await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'sleep 30' }], cwd, env: env(), tetos: { cmd: 20000, total: 20000 }, agora: () => { w += 19700; return w; } });
     assert.equal(apertado.motivo, 'lento');
     assert.equal(apertado.limite, 'total');
+  });
+
+  test('rodarRapidos: o descendente fora do grupo (setsid) que segura a saída não segura a resposta (MAJOR 1): exit 0, exit 3 e estouro respondem bem antes dos 20 s dele', async () => {
+    const cwd = tmp();
+    const pidArq = join(cwd, 'holder.pid');
+    try {
+      let t0 = Date.now();
+      const ok = await rodarRapidos({ rapidos: [{ nome: 'h', cmd: `${comHolder(pidArq)}; echo verde` }], cwd, env: env(), tetos: { cmd: 30000, total: 30000 } });
+      assert.equal(ok.ok, true, JSON.stringify(ok));
+      assert.ok(Date.now() - t0 < 10000, `exit 0: ${Date.now() - t0} ms`);
+      matarHolder(pidArq);
+      t0 = Date.now();
+      const verm = await rodarRapidos({ rapidos: [{ nome: 'h', cmd: `${comHolder(pidArq)}; echo fim-que-chegou; exit 3` }], cwd, env: env(), tetos: { cmd: 30000, total: 30000 } });
+      assert.equal(verm.motivo, 'vermelho');
+      assert.equal(verm.rc, 3);
+      assert.equal(verm.saida, 'fim-que-chegou', 'o fim da saída que já chegou não se perde');
+      assert.ok(Date.now() - t0 < 10000, `exit 3: ${Date.now() - t0} ms`);
+      matarHolder(pidArq);
+      t0 = Date.now();
+      const lento = await rodarRapidos({ rapidos: [{ nome: 'h', cmd: `${comHolder(pidArq)}; echo comecou; sleep 30` }], cwd, env: env(), tetos: { cmd: 500, total: 30000 } });
+      assert.equal(lento.motivo, 'lento');
+      assert.equal(lento.limite, 'comando');
+      assert.equal(lento.saida, 'comecou');
+      assert.ok(Date.now() - t0 < 10000, `estouro: ${Date.now() - t0} ms`);
+    } finally { matarHolder(pidArq); }
+  });
+
+  test('rodarRapidos: SIGTERM e SIGINT no processo que chama matam o grupo do comando (MINOR) e o processo sai pelo sinal; os ouvintes não ficam depois de uma checagem normal', async () => {
+    const base = tmp();
+    const lib = pathToFileURL(join(import.meta.dirname, '..', 'lib', 'rapidos.mjs')).href;
+    for (const sinal of ['SIGTERM', 'SIGINT']) {
+      const pidArq = join(base, `${sinal}.pid`);
+      const script = join(base, `${sinal}.mjs`);
+      writeFileSync(script, `import { rodarRapidos } from '${lib}';\nawait rodarRapidos({ rapidos: [{ nome: 'x', cmd: 'echo $$ > ${pidArq}; sleep 30' }], cwd: '${base}', env: { PATH: process.env.PATH }, tetos: { cmd: 60000, total: 60000 } });\n`);
+      const proc = spawn(process.execPath, [script], { stdio: 'ignore' });
+      const saiu = new Promise((resolve) => proc.on('exit', (code, s) => resolve({ code, s })));
+      try {
+        assert.ok(await espera(() => existsSync(pidArq) && readFileSync(pidArq, 'utf8').trim() !== ''), 'o comando começou');
+        const shell = Number(readFileSync(pidArq, 'utf8'));
+        proc.kill(sinal);
+        const r = await Promise.race([saiu, new Promise((resolve) => setTimeout(() => resolve({ s: 'sem-saida-em-8-s' }), 8000))]);
+        assert.equal(r.s, sinal, 'o processo sai pelo sinal');
+        assert.ok(await espera(() => !vivo(shell)), `o grupo do comando morreu (${sinal})`);
+      } finally { proc.kill('SIGKILL'); try { process.kill(-Number(readFileSync(pidArq, 'utf8')), 'SIGKILL'); } catch { /* já morreu */ } }
+    }
+    const antes = [process.listenerCount('SIGTERM'), process.listenerCount('SIGINT')];
+    await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'true' }, { nome: 'b', cmd: 'exit 2' }], cwd: base, env: env(), tetos: { cmd: 5000, total: 5000 } });
+    assert.deepEqual([process.listenerCount('SIGTERM'), process.listenerCount('SIGINT')], antes, 'nenhum ouvinte de sinal sobra');
+  });
+
+  test('fimDaSaida: no máximo 4 KB do fim, mesmo numa linha só, sem cortar acento ao meio', () => {
+    assert.equal(BYTES_MOSTRADOS, 4096);
+    const f = fimDaSaida(`${'x'.repeat(100000)}FIM`);
+    assert.equal(f.length, BYTES_MOSTRADOS);
+    assert.ok(f.endsWith('xFIM'));
+    const acento = fimDaSaida(`${'é'.repeat(5000)}FIM`);
+    assert.ok(Buffer.byteLength(acento) <= BYTES_MOSTRADOS);
+    assert.ok(!acento.includes('\uFFFD'));
+    assert.ok(acento.endsWith('éFIM'));
+    assert.equal(fimDaSaida('x'.repeat(BYTES_MOSTRADOS)).length, BYTES_MOSTRADOS, 'no limite não corta');
   });
 });
