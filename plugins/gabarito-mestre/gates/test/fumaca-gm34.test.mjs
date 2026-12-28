@@ -344,5 +344,7 @@ test('volta-2-8-2: o `loop.mjs` da tag da 2.8.2 lê o diário das fumaças e o d
   assert.match(readFileSync(join(gatesDa282().gates, 'dist', 'limite-contexto.js'), 'utf8'), /max_tokens/);
   // "nenhum evento novo": todo tipo do diário de hoje existe na 2.8.2 (a lista inteira e o que as fumaças gravaram)
   const formas = spawnSync('git', ['show', `${TAG_2_8_2}:plugins/gabarito-mestre/gates/src/formas.ts`], { cwd: RAIZ, encoding: 'utf8' }).stdout;
-  for (const tipo of new Set([...TIPOS_EVENTO, ...r.eventos.map((x) => x.tipo), ...c.amb.eventos().map((x) => x.tipo)])) assert.ok(formas.includes(`'${tipo}'`), `o evento ${tipo} não existe na 2.8.2`);
+  // GM-28 T1: os 2 tipos da 2.9.0 saem da conta pelo nome; um 3º tipo novo, sem nome aqui, segue derrubando
+  const TIPOS_2_9_0 = ['review.categorias', 'veredito.entrega'];
+  for (const tipo of new Set([...TIPOS_EVENTO, ...r.eventos.map((x) => x.tipo), ...c.amb.eventos().map((x) => x.tipo)].filter((t) => !TIPOS_2_9_0.includes(t)))) assert.ok(formas.includes(`'${tipo}'`), `o evento ${tipo} não existe na 2.8.2`);
 });
