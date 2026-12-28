@@ -45,6 +45,7 @@ import { ordenar, proximaAcao } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
+import { avisoSemReview, revisadoNoHead } from './loop-veredito.mjs';
 
 const ENTREGA_RE = /^[A-Z]+-\d+$/;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -317,11 +318,22 @@ export function decidirAgora(cwd, opts = {}) {
     if (decisao.tipo === 'agendar' && !p.eventos.some((e) => e.tipo === 'entrega.agendada' && e.dados?.quando === decisao.quando)) {
       gravar(c, opts, 'entrega.agendada', { quando: decisao.quando });
     }
-    return { ok: true, decisao, politica: p.efetiva.politica, ...(p.aviso !== undefined ? { aviso: p.aviso } : {}) };
+    // GM-28 T9 (REQ-REG-7, #116): sem APROVADO do HEAD do checkout onde o comando roda, a decisão é a de sempre MAIS o aviso (campo `aviso_review`, fora do `aviso` da config de origin); nesta versão nunca recusa.
+    let head = null;
+    try { head = (opts.head ?? headDe)(cwd); } catch { /* o git não respondeu: sem HEAD não há review que case */ }
+    const semReview = !revisadoNoHead(p.eventos, head);
+    return {
+      ok: true, decisao, politica: p.efetiva.politica,
+      ...(p.aviso !== undefined ? { aviso: p.aviso } : {}),
+      ...(semReview ? { aviso_review: avisoSemReview(head) } : {}),
+    };
   } catch (e) {
     return aSaida(e);
   }
 }
+
+/** O HEAD do checkout do `cwd` (o mesmo que `veredito-entrega` confere). Lança se o git não responde (o `decidirAgora` trata como "sem HEAD"). */
+const headDe = (cwd) => git(cwd, 'rev-parse', 'HEAD');
 
 // ─────────────────────────────────────────────────────────────── leitura sem efeito (painel) e devolver
 
