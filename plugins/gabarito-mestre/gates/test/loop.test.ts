@@ -2126,6 +2126,18 @@ test('t36-achados-versao-nao-e-arquivo-e-caminho-normaliza (r1 MINOR-6): "2.1.0"
   assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/T10/src/a.ts:1 x'), ['src/a.ts'], 'antigo: a task de 2 dígitos');
   assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/T1/T2/a.ts:1 x'), ['T2/a.ts'], 'antigo com pasta T2 dentro: tira 1 nível só');
   assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/I1/src/a.ts:1 x'), ['src/a.ts'], 'antigo com id fora do padrão T<n>');
+  // GM-37 T4 r2: o caminho novo reconhece a entrega + qualquer id que o CLI aceita (ID_RE), não só T<n>
+  for (const id of ['T0b', 'T12b', 'I1', 'T4-bis', 'T12ab', 'fix_login', 'GM-2']) assert.deepEqual(norm(`MAJOR /repo/.harness/worktrees/GM-1/${id}/src/a.ts:1 x`), ['src/a.ts'], `novo com task ${id}`);
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/I1/src/a.ts:1 x\nMAJOR /repo/.harness/worktrees/I1/src/a.ts:1 x\nMAJOR src/a.ts:1 x').join('|'), 'src/a.ts|src/a.ts|src/a.ts', 'id fora de T<n>: novo, antigo e relativo coincidem');
+  assert.equal(progressoMedido(rev('MAJOR /repo/.harness/worktrees/GM-1/I1/src/a.ts:100 x'), rev('MAJOR src/a.ts:100 x'), R).progresso, false, 'id fora de T<n> no caminho novo: mesmo achado, sem progresso');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GMX-12/9x/src/a.ts:1 x'), ['src/a.ts'], 'entrega de 3 letras e 2 dígitos; id que começa por dígito');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/README.md:1 x'), ['README.md'], 'antigo de task GM-1 + arquivo na raiz: 1 nível (a pasta da task não tem barra depois)');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/T1/GM-9/a.ts:1 x'), ['GM-9/a.ts'], 'antigo cuja pasta interna parece entrega: tira 1 nível só');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/T1/GM-9/a.ts:1 x'), ['GM-9/a.ts'], 'novo com pasta de forma de entrega dentro: tira 2 níveis');
+  assert.deepEqual(norm('MAJOR /repo/docs/GM-1/T1/a.ts:1 x'), ['docs/GM-1/T1/a.ts'], 'arquivo do repo com pasta parecida (fora de .harness/worktrees) fica como está');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/' + 'x'.repeat(33) + '/a.ts:1 x'), [(('x'.repeat(33)) + '/a.ts')], 'id acima de 32 caracteres não é task do CLI: tira 1 nível (a entrega)');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/gm-1/T1/src/a.ts:1 x'), ['T1/src/a.ts'], 'entrega em minúscula não é entrega: tira 1 nível');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/.t/src/a.ts:1 x'), ['.t/src/a.ts'], 'id que começa por ponto não é task do CLI: tira 1 nível');
   assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/T1/.harness/worktrees/T9/a.ts:1 x'), ['.harness/worktrees/T9/a.ts'], 'só o prefixo inicial');
   assert.deepEqual([...new Set(norm('MAJOR /repo/.harness/worktrees/GM-1/T1/src/a.ts:1 x\nMAJOR /repo/.harness/worktrees/T1/src/a.ts:1 x\nMAJOR src/a.ts:1 x'))], ['src/a.ts'], 'novo, antigo e relativo: 1 achado só');
   // T4c: o mesmo achado pelo caminho novo, pelo antigo e relativo é 1 só

@@ -718,7 +718,8 @@ function relativoARaiz(arquivo        , raiz         )         {
   let n = arquivo;
   if (typeof raiz === 'string' && raiz !== '') {
     const base = `${raiz.replace(/\/+$/, '')}/`;
-    if (n.startsWith(base)) n = n.slice(base.length).replace(/^\.harness\/worktrees\/(?:(?!T\d+[A-Za-z]?\/)[^/]+\/T\d+[A-Za-z]?\/|[^/]+\/)/, '');
+    // Novo = entrega (`[A-Z]+-\d+`) + id de task (forma de ID_RE do CLI) + `/`; o resto é o antigo (1 nível). Limite: antigo cuja task tem forma de entrega (`GM-2/src/a.ts`) lê-se como novo; só pelo texto não se distingue.
+    if (n.startsWith(base)) n = n.slice(base.length).replace(/^\.harness\/worktrees\/(?:[A-Z]+-\d+\/[A-Za-z0-9][A-Za-z0-9_-]{0,31}\/|[^/]+\/)/, '');
   }
   return n.replace(/^(?:\.\/)+/, '');
 }

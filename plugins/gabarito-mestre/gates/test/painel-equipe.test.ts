@@ -1103,7 +1103,13 @@ test('rotulo-do-shell-le-a-task-dos-dois-caminhos (GM-37 T4): cwd na worktree no
   assert.equal(task('cd /repo/.harness/worktrees/GM-1/T12b/gates && npm test'), 'T12b', 'novo, task com letra');
   assert.equal(task('cd /repo/.harness/worktrees/T7/T8 && npm test'), 'T7', 'antigo com pasta T8 dentro: a task é a 1ª');
   assert.equal(task('cd /repo/.harness/worktrees/T7x/gates && npm test'), 'T7x', 'antigo com letra');
-  assert.equal(task('cd /repo/.harness/worktrees/T9-foo/T1 && npm test'), 'T1', 'entrega que começa como task (T9-foo) não é a task');
+  assert.equal(task('cd /repo/.harness/worktrees/T9-1/T1 && npm test'), null, 'T9-1 não tem a forma de entrega nem de task (T9 seguido de hífen): sem prova');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/src/T3 && ls'), null, 'pasta T3 dentro de uma pasta que não é task: só 1 nível de entrega (nunca palpite)');
+  assert.equal(task('cd /repo/.harness/worktrees/I1/T2 && ls'), null, 'antigo de id fora do padrão com pasta T2 dentro: sem prova, null');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/T4-bis && ls'), null, 'id de task fora de T<n>: o painel não palpita');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/GM-2/T3 && ls'), null, 'só 1 nível de entrega: GM-2 não é task');
+  assert.equal(task('cd /repo/.harness/worktrees/GMX-12/T5 && ls'), 'T5', 'entrega de 3 letras e 2 dígitos');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-2/T5 && ls'), 'T5', 'limite: o cwd da worktree de outra entrega também dá a task (a função não recebe a entrega)');
   assert.equal(task('ls /repo/.harness/worktrees/GM-1'), null, 'só a entrega: não há task');
   assert.equal(task('cd /repo/.harness/worktrees/GM-1/src && ls'), null, 'segundo nível que não é task');
 });
