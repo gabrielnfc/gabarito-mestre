@@ -4,7 +4,7 @@
  * O esperado vem do que a spec manda (REQ-*) e da saída do próprio CLI: o teste só executa o que o `proxima` e as recusas dizem.
  *
  *   fumaca-gm28-fluxo                   numa entrega só: `concluir` com `gates.rapidos` vermelho (recusa, nada gravado) e depois verde; `veredito --categorias`; `veredito-entrega`; `metricas`, nessa ordem,
- *                                       e o `metricas` lê o que os outros 3 gravaram (a categoria, as rodadas, a aprovada a integrada)
+ *                                       e o `metricas` lê a categoria, as rodadas e o tempo de aprovada a integrada; o `veredito-entrega` se prova pelo diário (evento e ordem)
  *   fumaca-gm28-encerrada-e-reaberta    o `/encerrar` do dono (hook real) ⇒ o `proxima` espera com `entrega_encerrada` e diz a via e o comando; o `/reabrir-entrega` ⇒ volta a despachar
  *   fumaca-gm28-git-parado              o git que não roda (licença pendente): a recusa do `/liberar` do dono diz a causa e o comando, e a pasta que não é repositório segue `fora_de_repo`
  *   volta-2-8-5                         o `loop.mjs` da tag `gabarito-mestre--v2.8.5` lê os diários das cenas, com os 2 tipos novos, sem `diario_invalido` e pedindo atualizar o plugin; e o que a seção
@@ -103,7 +103,7 @@ const fluxo = () => {
   return o;
 };
 
-test('fumaca-gm28-fluxo: numa entrega só, `concluir` (com `gates.rapidos`), `veredito` (com `--categorias`), `veredito-entrega` e `metricas`, nessa ordem; o `metricas` lê o que os outros 3 gravaram', () => {
+test('fumaca-gm28-fluxo: numa entrega só, `concluir` (com `gates.rapidos`), `veredito` (com `--categorias`), `veredito-entrega` e `metricas`, nessa ordem; o `metricas` lê a categoria, as rodadas e o tempo de aprovada a integrada, e o diário traz o `veredito-entrega` na ordem', () => {
   const o = uma('fluxo', fluxo);
   // 1. o `concluir`: vermelho recusa sem gravar; verde grava (a task.concluida leva o sha da branch da task)
   assert.equal(o.vermelho.rc, 1, o.vermelho.out);
@@ -248,7 +248,7 @@ test('volta-2-8-5: o `loop.mjs` da tag da 2.8.5 lê o diário das cenas, com os 
   assert.equal(velhoLiberar.j?.decision, 'block', velhoLiberar.out);
   assert.match(velhoLiberar.texto, /fora_de_repo: não é um repositório git \(.*Xcode\/iOS license requires admin privileges/, 'a 2.8.5 chama o git parado pela licença de "não é um repositório"');
   assert.doesNotMatch(velhoLiberar.texto, /git_indisponivel/);
-  // "nenhum campo novo em tipo conhecido": todo tipo do diário das cenas, salvo os 2 da 2.9.0, existe na 2.8.5
+  // "nenhum tipo novo além dos 2": todo tipo do diário das cenas, salvo os 2 da 2.9.0, existe na 2.8.5 (o nome do tipo; campo novo em tipo antigo é conferido no diff de formas.ts, não aqui)
   const formas = spawnSync('git', ['show', `${TAG_2_8_5}:plugins/gabarito-mestre/gates/src/formas.ts`], { cwd: RAIZ, encoding: 'utf8' }).stdout;
   const TIPOS_2_9_0 = ['review.categorias', 'veredito.entrega'];
   assert.deepEqual(TIPOS_EVENTO.filter((x) => TIPOS_2_9_0.includes(x)), TIPOS_2_9_0, 'os 2 tipos da 2.9.0 existem');
