@@ -31,7 +31,7 @@ import { ehEntrypoint } from '../lib/cli.mjs';
 import { normalizarSuites } from '../lib/suites.mjs';
 import { abrirCache, fotoDosIgnorados, guardar, procurar } from '../lib/cache-suite.mjs';
 import {
-  PRAZO_RESTAURO_S, RECURSO_RE, abrirMarca, apontaLimpar, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca, rodarRestauro, trocarMarca,
+  PRAZO_RESTAURO_S, RECURSO_RE, abrirMarca, apontaLimpar, emUsoPor, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca, rodarRestauro, trocarMarca,
 } from '../lib/restauro.mjs';
 import { createHash } from 'node:crypto';
 
@@ -625,7 +625,7 @@ export async function avaliar(opts) {
       // só `true` é "tirou": `{ pid }` (a retirada está com outro gate vivo) é objeto e contaria como verdadeiro
       if (tirou === true) ok(`recurso ${sessao.recurso} restaurado e conferido`);
       else if (tirou === false) aviso(`recurso ${sessao.recurso} restaurado; a marca foi trocada por outro gate e fica`);
-      else aviso(`recurso ${sessao.recurso} restaurado; a retirada da marca está em uso pelo gate de pid ${tirou.pid} e a marca fica`);
+      else aviso(`recurso ${sessao.recurso} restaurado; a retirada da marca ${emUsoPor(tirou.pid, sessao.recurso)}${tirou.pid > 0 ? ' e a marca fica' : ''}`);
     }
     limpo(status()).join('\n') !== limpo(posSuites).join('\n') ? falhar('mutação deixou árvore alterada') : ok('árvore restaurada após mutações');
   }
