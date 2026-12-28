@@ -280,9 +280,12 @@ export function soltarTemplate(db, { sql = criarSql(db) } = {}) {
 }
 
 /**
- * Nomes de banco das worktrees vivas: as de `<principal>/.harness/worktrees/<task>` que existem e não estão prunable.
- * Por CAMINHO, não por branch (um rebase parado deixa a worktree em `detached`). A entrega não está no caminho: uma
- * worktree viva de mesma task em outra entrega também protege (erra para o lado de não listar). `principal` = 1º bloco.
+ * Nomes de banco das worktrees vivas: as de `<principal>/.harness/worktrees/<entrega pedida>/<task>` (caminho novo) e as de
+ * `<principal>/.harness/worktrees/<task>` (caminho antigo, qualquer branch) que existem e não estão prunable.
+ * Por CAMINHO, não por branch (um rebase parado deixa a worktree em `detached`). No antigo a entrega não está no caminho: uma
+ * worktree viva de mesma task em outra entrega também protege (erra para o lado de não listar). No novo, a pasta de OUTRA
+ * entrega nunca protege o banco desta. Lê a lista inteira do git, sem `acharWorktree` (ele daria 'ausente' à antiga em branch de outra entrega).
+ * `principal` = 1º bloco.
  */
 export function bancosVivos(entrega, porcelain, existe = existsSync) {
   const blocos = porcelain.split(/\n\n+/).map((b) => b.trim()).filter(Boolean);
@@ -294,7 +297,9 @@ export function bancosVivos(entrega, porcelain, existe = existsSync) {
   for (const bloco of blocos.slice(1)) {
     const caminho = caminhoDe(bloco);
     if (!caminho || bloco.split('\n').some((l) => l.startsWith('prunable')) || !existe(caminho)) continue;
-    if (caminho !== join(pasta, basename(caminho))) continue;
+    const antigo = caminho === join(pasta, basename(caminho));
+    const novo = caminho === join(pasta, entrega, basename(caminho)) && !entrega.includes('/');
+    if (!antigo && !novo) continue;
     try { vivos.add(nomeBanco(entrega, basename(caminho))); } catch { /* task ilegível: não vira "viva" */ }
   }
   return vivos;
@@ -343,8 +348,13 @@ function lerConfigEstrita(raiz) {
   }
 }
 
+const GIT_ENV_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
+
+/** `git worktree list --porcelain` com o ambiente limpo: um GIT_DIR alheio responderia a lista errada com sucesso. */
 function worktreesVivas(raiz) {
-  const r = spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: raiz, encoding: 'utf8' });
+  const env = { ...process.env };
+  for (const k of GIT_ENV_REDIRECIONA) delete env[k];
+  const r = spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: raiz, encoding: 'utf8', env });
   if (r.error || r.status !== 0) {
     const motivo = (r.error?.message ?? r.stderr ?? '').toString().trim().split('\n')[0] || `saída ${r.status}`;
     throw new ErroDb(`git worktree list falhou (${motivo}); sem isso não dá para saber quais worktrees estão vivas`);
@@ -377,7 +387,12 @@ function main(argv) {
     else if (cmd === 'clonar') saida = clonar(v.db, entrega, task);
     else if (cmd === 'soltar') saida = soltar(v.db, entrega, task);
     else if (cmd === 'soltar-template') saida = soltarTemplate(v.db);
-    else saida = { orfaos: orfaos(v.db, entrega, bancosVivos(entrega, worktreesVivas(raiz))), temporarios: temporariosSemDono(v.db) };
+    else {
+      // os bancos antes das worktrees: worktree e clone criados entre as duas leituras ficam protegidos, nunca órfãos
+      const candidatos = orfaos(v.db, entrega, new Set());
+      const vivos = bancosVivos(entrega, worktreesVivas(raiz));
+      saida = { orfaos: candidatos.filter((n) => !vivos.has(n)), temporarios: temporariosSemDono(v.db) };
+    }
     process.stdout.write(`${JSON.stringify(saida)}\n`);
     return 0;
   } catch (e) {

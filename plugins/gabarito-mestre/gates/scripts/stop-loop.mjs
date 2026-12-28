@@ -36,13 +36,13 @@
  * Sai sempre 0. Núcleo em dist/ (loop.js, plano.js, diario.js): ausente ⇒ aviso, nunca exceção.
  */
 
-import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, renameSync, unlinkSync, statSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, renameSync, unlinkSync, statSync, realpathSync } from 'node:fs';
+import { join, dirname, resolve, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerConfigOrigin } from '../lib/config.mjs';
-import { raizPorFs, inferirPbi } from '../lib/git.mjs';
+import { raizPorFs, inferirPbi, PADROES } from '../lib/git.mjs';
 import { temOnboarding } from './cartao-sessao.mjs';
 
 export const LIMITE_SEM_PROGRESSO = 3;
@@ -89,8 +89,39 @@ function git(cwd, args) {
   }
 }
 
-/** Texto do motivo de um `block` ou de um aviso, a partir da ação. `null` = silêncio. Puro. */
-export function saidaParaAcao(acao, entrega) {
+/** Caminho que o git listou, no texto de um aviso: sem controle nem caractere estranho, mas SEM o corte de 60 de `limpo` (a pasta da task cabe inteira). */
+const limpoCaminho = (s) => String(s).replace(/[^\p{L}\p{N}._:/\- ]/gu, '?').slice(0, 200);
+
+let baseCarga; // 1 import por processo: `{ ok, mod }` ou `{ ok: false, erro }`
+async function carregarBase() {
+  if (baseCarga === undefined) {
+    try {
+      const mod = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
+      baseCarga = typeof mod.acharWorktree === 'function' ? { ok: true, mod } : { ok: false, erro: 'exports ausentes' };
+    } catch (e) {
+      baseCarga = { ok: false, erro: curto(e?.code ?? e?.name ?? 'erro', 60) };
+    }
+  }
+  return baseCarga;
+}
+
+/**
+ * Onde a worktree da task está, pelo `acharWorktree` (T2): `{ estado: 'achada', caminho }` com o caminho RELATIVO à raiz principal (o texto do Stop corta em 60 caracteres, e o absoluto sairia truncado),
+ * `{ estado: 'ausente' }` ou `{ estado: 'git_falhou', causa }` (o git falhou, ou o módulo não carregou: não se sabe). Recebe a raiz PRINCIPAL.
+ */
+export async function ondeEstaATask(raizDoPrincipal, entrega, task) {
+  const b = await carregarBase();
+  if (!b.ok) return { estado: 'git_falhou', causa: `lib/base-entrega.mjs não carregou (${b.erro})` };
+  const r = b.mod.acharWorktree(raizDoPrincipal, entrega, task);
+  if (r.estado === 'achada') {
+    const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+    return { estado: 'achada', caminho: relative(real(raizDoPrincipal), real(r.caminho)) };
+  }
+  return { estado: r.estado, causa: r.causa };
+}
+
+/** Texto do motivo de um `block` ou de um aviso, a partir da ação. `null` = silêncio. Puro. `onde` (opcional): o resultado de `ondeEstaATask` da task do `continuar`. */
+export function saidaParaAcao(acao, entrega, onde = undefined) {
   const e = limpo(entrega);
   switch (acao?.tipo) {
     case 'despachar': {
@@ -131,8 +162,10 @@ export function saidaParaAcao(acao, entrega) {
       // GM-27 T9 (REQ-DNO-1, REQ-DNO-2): task em voo que é desta sessão (depois do /clear) ou do orquestrador executor: segue de onde está, sem reabrir. 1 `block` por ação.
       if (typeof acao.task !== 'string' || acao.task === '') return null;
       const t = limpo(acao.task);
-      const onde = typeof acao.ponteiro === 'string' && acao.ponteiro !== '' ? limpo(acao.ponteiro) : `.harness/worktrees/${t}`;
-      return { decision: 'block', reason: `Loop da entrega ${e} segue: a task ${t} é desta sessão e continua em ${onde}; siga nela, sem reabrir.` };
+      // a pasta que o git registra (nova ou antiga); sem worktree, o ponteiro do núcleo, e sem ele o texto de reserva
+      const ponteiro = typeof acao.ponteiro === 'string' && acao.ponteiro !== '' ? limpo(acao.ponteiro) : `.harness/worktrees/${t}`;
+      const ondeFica = onde?.estado === 'achada' ? limpoCaminho(onde.caminho) : ponteiro;
+      return { decision: 'block', reason: `Loop da entrega ${e} segue: a task ${t} é desta sessão e continua em ${ondeFica}; siga nela, sem reabrir.` };
     }
     case 'retomar': {
       // GM-15 T12: task em voo cujo agente morreu; 1 reabertura por task (a 2ª morte vira nao_conseguiu no núcleo).
@@ -352,10 +385,54 @@ function lerEntrada(texto) {
  * Entrega da branch pela MESMA regra do `loop.mjs` e do cartão (`idDaBranch` com `idPadraoDe`, GM-15 hotfix): `hotfix/GM-15-alpha2` ⇒ GM-15.
  * `dist/trilha.js` ausente ⇒ cai em `inferirPbi` (o aviso de dist ausente vem dos outros módulos, mais adiante). Nunca lança.
  */
-async function entregaDaBranch(raiz, branch) {
+const PRAZO_GIT_MS = 2000;
+
+/**
+ * A branch do checkout, pelo git: `{ branch }` ou `{ parado }` com a causa quando o git NÃO devolveu a branch (ausente, estourou o prazo, saiu com erro).
+ * HEAD solto também sai sem branch (rc 1, sem texto) e cai em `parado`: quem decide se isso é falha é `avisoGitParado`, que lê o arquivo HEAD e cala o HEAD solto.
+ */
+function branchDoGit(raiz) {
+  const r = spawnSync('git', ['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: raiz, encoding: 'utf8', timeout: PRAZO_GIT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error) return { parado: r.error.code === 'ETIMEDOUT' ? `o git não respondeu em ${PRAZO_GIT_MS / 1000} s` : `o git não rodou (${curto(r.error.code ?? r.error.message, 60)})` };
+  if (r.status === 0) return { branch: r.stdout.trim().split('\n')[0] || null };
+  const texto = String(r.stderr ?? '').trim().split('\n')[0];
+  return { parado: `o git saiu com ${r.status ?? r.signal}${texto === '' ? '' : `: ${curto(texto, 80)}`}` };
+}
+
+/** A branch do checkout lida do arquivo `HEAD` (o `.git` da pasta, ou o que o ponteiro `gitdir:` aponta), sem rodar o git; `null` se não der para ler ou se o HEAD está solto. */
+function branchPorArquivo(raiz) {
+  try {
+    const pontoGit = join(raiz, '.git');
+    let gitDir = pontoGit;
+    if (statSync(pontoGit).isFile()) {
+      const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(pontoGit, 'utf8'));
+      if (m === null) return null;
+      gitDir = resolve(raiz, m[1].trim());
+    }
+    const h = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(gitDir, 'HEAD'), 'utf8'));
+    return h === null ? null : h[1].trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * O git não rodou: sem ele não se sabe a branch, então "há loop" sai dos arquivos (a branch do `HEAD` e o `plano.json` da entrega, com o padrão de id de fábrica). Com loop, `systemMessage` com a causa, nunca `block`;
+ * sem loop (HEAD solto, fora de repositório, sem plano, id que não é de entrega) segue em silêncio, como sempre.
+ */
+async function avisoGitParado(raiz, causa) {
+  const branch = branchPorArquivo(raiz);
+  if (branch === null) return null;
+  const entrega = await entregaDaBranch(raiz, branch, PADROES.idPadrao);
+  if (entrega === null) return null;
+  try { if (!statSync(join(raiz, '.harness', 'entregas', entrega, 'plano.json')).isFile()) return null; } catch { return null; }
+  return aviso(`Loop da entrega ${limpo(entrega)}: ${causa}; não consegui conferir se há ação pendente, então o Stop não decide nada desta vez (não bloqueia).`);
+}
+
+async function entregaDaBranch(raiz, branch, idPadrao = undefined) {
   try {
     const dt = await carregar('trilha');
-    if (dt.ok) return dt.mod.idDaBranch(branch, idPadraoDe(raiz));
+    if (dt.ok) return dt.mod.idDaBranch(branch, idPadrao ?? idPadraoDe(raiz));
     let cfg;
     try { cfg = JSON.parse(readFileSync(join(raiz, 'harness.config.json'), 'utf8')); } catch { /* sem config: padrões */ }
     return inferirPbi(branch, cfg)?.pbi ?? null;
@@ -543,7 +620,9 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     .map((c) => (typeof c === 'string' && c !== '' ? raizPorFs(resolve(c)) : null))
     .find((r) => r !== null) ?? null;
   if (raiz === null) return null;
-  const branch = git(raiz, ['symbolic-ref', '--short', 'HEAD']);
+  const lida = branchDoGit(raiz);
+  if (lida.parado !== undefined) return avisoGitParado(raiz, lida.parado);
+  const branch = lida.branch;
   if (branch === null) return null;
   const entrega = await entregaDaBranch(raiz, branch);
   if (entrega === null) return null;
@@ -871,7 +950,15 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
   if (esperaDaEntrega) return sai(null, acao);
 
-  const saida = saidaParaAcao(acao, entrega);
+  // `continuar` cita a pasta que existe (nova ou antiga). O git que falha não dá a pasta: aviso com a causa, nunca `block` (falha de ferramenta dentro de loop não prende a sessão).
+  let onde;
+  if (acao.tipo === 'continuar' && typeof acao.task === 'string' && acao.task !== '') {
+    onde = await ondeEstaATask(raizPrincipal(raiz), entrega, acao.task);
+    if (onde.estado === 'git_falhou') {
+      return sai(aviso(`Loop da entrega ${limpo(entrega)}: a task ${limpo(acao.task)} é desta sessão e continua; não consegui conferir a pasta da worktree dela (${curto(onde.causa, 160)}); siga nela, sem reabrir.`), acao);
+    }
+  }
+  const saida = saidaParaAcao(acao, entrega, onde);
   if (saida === null) return sai(null, acao);
 
   // REQ-STP-3 (#45): com pouso pendente ou contexto no teto o Stop não pede a Sombra (o mod nega o `Agent`); aviso, sem contador (a conversa precisa de /clear, não de despacho).
