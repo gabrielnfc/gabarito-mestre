@@ -4,12 +4,12 @@
  * `carregarPlano`, `raizDe`, `rodar`, `agora`, `env`: as 12 chaves que `comandoDeModulo` do `loop.mjs` injeta); este módulo não importa o `loop.mjs`.
  *
  * `limpar` lê a config da raiz do checkout em que roda (`gates.restaurar`), nunca a da marca. Sem marca: recusa `sem_marca` (rc 1), nada roda nem grava. Marca de gate vivo:
- * `recurso_em_uso`. Com a conferência declarada e verde grava `recurso.limpo` e DEPOIS tira a marca (se a marca não sair, o evento fica e repetir é seguro).
+ * `recurso_em_uso`. Com a conferência declarada e verde toma a trava da retirada, grava `recurso.limpo` e DEPOIS tira a marca (trava de outro gate vivo: `recurso_em_uso`, nada gravado; se a marca não sair, o evento fica e repetir é seguro).
  * Exceção que não é `Falha` sobe como veio: o `loop.mjs` a troca por `excecao` sem o texto, que pode citar caminho.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PRAZO_RESTAURO_S, RECURSO_RE, arqMarca, donoDaMarca, euMesmo, impressao, lerMarca, normalizarRestaurar, pastaDasMarcas, projetoDe, retirarMarca, usarVaga } from '../lib/restauro.mjs';
+import { PRAZO_RESTAURO_S, RECURSO_RE, arqMarca, donoDaMarca, euMesmo, impressao, lerMarca, normalizarRestaurar, pastaDasMarcas, projetoDe, retirarMarca, tomarTrava, usarVaga } from '../lib/restauro.mjs';
 
 const uso = (deps, msg) => new deps.Falha('uso', msg, {}, 2);
 
@@ -54,7 +54,21 @@ export async function recurso(deps, pos, _flags) {
 
   const arq = arqMarca(pd.dir, pj.projeto, nome);
   if (impressao(arq) !== l.impressao) throw new deps.Falha('marca_mudou', `a marca do recurso ${nome} mudou durante a conferência; nada foi gravado, repita`, {}, 1);
-  const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });
-  retirarMarca(arq, l.impressao);
-  return { ...gravado, recurso: nome, limpo: true };
+  // a trava da retirada vem ANTES do evento: com a trava na mão de outro gate vivo o diário nunca diz "limpo" para uma marca que não sai (GM-37 T1)
+  let t;
+  try { t = tomarTrava(arq, l.impressao); } catch {
+    // a pasta de estado recusou a trava (erro de disco): a mesma recusa vai valer na retirada abaixo, como antes: o evento sai e a marca que não sai vira exceção; repetir é seguro
+    const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });
+    retirarMarca(arq, l.impressao);
+    return { ...gravado, recurso: nome, limpo: true };
+  }
+  if (t.ausente === true) throw new deps.Falha('marca_mudou', `a marca do recurso ${nome} mudou durante a conferência; nada foi gravado, repita`, {}, 1);
+  if (t.retirar === undefined) throw new deps.Falha('recurso_em_uso', `o recurso ${nome} está em uso pelo gate de pid ${t.pid}; nada foi tirado nem gravado`, { pid: t.pid }, 1);
+  try {
+    const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });
+    t.retirar();
+    return { ...gravado, recurso: nome, limpo: true };
+  } finally {
+    t.soltar();
+  }
 }
