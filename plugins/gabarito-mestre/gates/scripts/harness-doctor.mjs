@@ -96,10 +96,7 @@ let baseDaEntregaErro = '';
 try {
   const m = await import('../lib/base-entrega.mjs');
   if (typeof m.worktreesDe !== 'function' || typeof m.dirDoPlano !== 'function' || typeof m.definirPrazoGit !== 'function') throw new Error('exports ausentes');
-  // o doctor roda dentro do hook de início de sessão (cartão, `DOCTOR_TIMEOUT_MS` = 20 s); a falha do git não fica guardada, então um `worktree list` parado repete o prazo a cada pergunta
-  // (3 vezes numa rodada, 5 s cada = 15 s medido): com 2 s a rodada leva 6 s
-  m.definirPrazoGit(2000);
-  baseDaEntrega = { worktreesDe: m.worktreesDe, dirDoPlano: m.dirDoPlano };
+  baseDaEntrega = { worktreesDe: m.worktreesDe, dirDoPlano: m.dirDoPlano, definirPrazoGit: m.definirPrazoGit };
 } catch (e) {
   baseDaEntregaErro = textoDoErro(e);
 }
@@ -1905,6 +1902,9 @@ function gravarCache(root, out) {
 }
 
 function main(argv) {
+  // Só o processo do doctor (nunca no import: o cartão e o `loop.mjs` importam este arquivo e o prazo do módulo é global). O doctor roda dentro do hook de início de sessão (cartão, `DOCTOR_TIMEOUT_MS` = 20 s)
+  // e a falha do git não fica guardada: um `worktree list` parado repete o prazo a cada pergunta (3 vezes numa rodada, 5 s cada = 15 s medido); com 2 s a rodada leva 6 s.
+  baseDaEntrega?.definirPrazoGit(2000);
   const root = raizSemGitDirHerdado();
   const out = run(root);
   if (argv.includes('--cache')) gravarCache(root, out); // antes do exit: o cartão precisa do cache mesmo quando o repo mente
