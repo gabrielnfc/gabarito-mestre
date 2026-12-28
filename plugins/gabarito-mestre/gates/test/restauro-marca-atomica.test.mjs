@@ -1,0 +1,318 @@
+// GM-37 T1 (REQ-GAT-1): a marca de gate morto sai de forma atômica. Processos reais; o filho segura numa chamada de `fs` por um módulo de `node --import`
+// (nenhum gancho no produto). Nenhuma cena depende de relógio: quem segura avisa por arquivo e só continua quando o teste libera.
+import { test, describe, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { impressao, retirarMarca, euMesmo, projetoDe } from '../lib/restauro.mjs';
+import { criarExclusivo, lerProcesso } from '../dist/vaga.js';
+import { ambiente } from './_loop-cli-helpers.mjs';
+
+const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
+const url = (rel) => pathToFileURL(join(GATES, rel)).href;
+const sha = (txt) => createHash('sha256').update(txt).digest('hex');
+const tmp = (p) => mkdtempSync(join(tmpdir(), p));
+const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const PROJETO = '0123456789ab';
+const vivos = [];
+after(() => { for (const p of vivos) { try { p.kill('SIGKILL'); } catch { /* já saiu */ } } });
+
+/** Espera a condição (sem relógio na prova: o prazo só impede o teste de ficar preso). */
+async function espera(cond, que, ms = 40000) {
+  const fim = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > fim) throw new Error(`não chegou: ${que}`);
+    await dorme(10);
+  }
+}
+
+/** O módulo `--import` do filho: segura nas chamadas de `fs` da cena e só segue quando o teste cria `<papel>.liberar.<k>` (ou `liberar-tudo`). */
+const PRE = `
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { join } from 'node:path';
+const { GM_MODO: modo, GM_SINAIS: sin, GM_PAPEL: papel } = process.env;
+const max = Number(process.env.GM_PAUSAS ?? 1);
+const orig = { unlink: fs.unlinkSync, rename: fs.renameSync, link: fs.linkSync, open: fs.openSync };
+const existe = fs.existsSync; const grava = fs.writeFileSync;
+const fam = (p) => typeof p === 'string' && /\\.banco\\.json(\\.|$)/.test(p);
+const marca = (p) => typeof p === 'string' && p.endsWith('.banco.json');
+let k = 0;
+const cel = new Int32Array(new SharedArrayBuffer(4));
+const segura = () => {
+  if (k >= max) return;
+  k++;
+  grava(join(sin, papel + '.parado.' + k), '');
+  const lim = Date.now() + 60000;
+  while (!existe(join(sin, papel + '.liberar.' + k)) && !existe(join(sin, 'liberar-tudo')) && Date.now() < lim) Atomics.wait(cel, 0, 0, 5);
+};
+if (modo === 'unlink-marca') {
+  fs.unlinkSync = (p) => { if (marca(p)) segura(); return orig.unlink(p); };
+} else if (modo === 'tudo') {
+  fs.unlinkSync = (p) => { if (fam(p)) segura(); return orig.unlink(p); };
+  fs.renameSync = (a, b) => { if (fam(a) || fam(b)) segura(); return orig.rename(a, b); };
+  fs.linkSync = (a, b) => { if (fam(a) || fam(b)) segura(); return orig.link(a, b); };
+  fs.openSync = (p, f, ...r) => { if (f === 'wx' && fam(p)) segura(); return orig.open(p, f, ...r); };
+}
+syncBuiltinESMExports();
+`;
+
+/** O gate de mentira: o mesmo caminho do gate (prepararRecurso, abrirMarca, mede, retirarMarca), com a medição presa até o teste criar `fim`. */
+const filhoFonte = () => `
+import { prepararRecurso, abrirMarca, euMesmo, retirarMarca, lerMarca } from '${url('lib/restauro.mjs')}';
+import { rodarShell } from '${url('scripts/gate-task.mjs')}';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const { papel, pasta, projeto, raiz, sinais } = JSON.parse(process.env.FILHO);
+const eu = euMesmo();
+const res = { papel, pid: process.pid };
+try {
+  const a = { recurso: 'banco', projeto, dir: pasta, eu, raizAtual: raiz, rodar: rodarShell };
+  await prepararRecurso(a);
+  const ab = await abrirMarca({ ...a, dados: { comando: 'true', arquivo: 'src/a.txt', raiz, sha256: '${sha('ORIG\n')}' } });
+  if (!ab.ok) { res.resultado = 'nao_abriu'; res.motivo = ab.motivo; } else {
+    res.resultado = 'mediu';
+    writeFileSync(join(sinais, papel + '.mede'), '');
+    const lim = Date.now() + 60000;
+    while (!existsSync(join(sinais, 'fim')) && Date.now() < lim) await new Promise((ok) => setTimeout(ok, 5));
+    res.marcaDeQuem = lerMarca(pasta, projeto, 'banco').marca?.pid;
+    retirarMarca(ab.arq, ab.impressao, eu);
+  }
+} catch (e) { res.resultado = e.codigo ?? ('erro:' + (e.code ?? e.message)); res.pidEmUso = e.pid; }
+writeFileSync(join(sinais, papel + '.res.json'), JSON.stringify(res));
+`;
+
+/** Pasta de estado com uma marca MORTA do recurso `banco` e o arquivo original no lugar. */
+function amb() {
+  const t = tmp('marca-atomica-');
+  const pasta = join(t, 'estado', 'sujo');
+  const sinais = join(t, 'sinais');
+  const raiz = join(t, 'raiz');
+  for (const d of [pasta, sinais, join(raiz, 'src')]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  writeFileSync(join(raiz, 'src/a.txt'), 'ORIG\n');
+  writeFileSync(join(t, 'pre.mjs'), PRE);
+  writeFileSync(join(t, 'filho.mjs'), filhoFonte());
+  const arq = join(pasta, `${PROJETO}.banco.json`);
+  const morta = { projeto: PROJETO, recurso: 'banco', comando: 'true', arquivo: 'src/a.txt', raiz, sha256: sha('ORIG\n'), pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024', em: 1 };
+  assert.equal(criarExclusivo(arq, morta), true);
+  const a = {
+    t, pasta, sinais, raiz, arq,
+    sinal: (n) => join(sinais, n),
+    tem: (n) => existsSync(join(sinais, n)),
+    libera: (papel, k) => writeFileSync(join(sinais, `${papel}.liberar.${k}`), ''),
+    fim: () => writeFileSync(join(sinais, 'fim'), ''),
+    soltaTudo: () => { writeFileSync(join(sinais, 'liberar-tudo'), ''); writeFileSync(join(sinais, 'fim'), ''); },
+    restos: () => readdirSync(pasta).sort(),
+    filho(papel, { modo, pausas = 1 } = {}) {
+      const env = { ...process.env, GABARITO_ESTADO_DIR: join(t, 'estado'), FILHO: JSON.stringify({ papel, pasta, projeto: PROJETO, raiz, sinais }), GM_SINAIS: sinais, GM_PAPEL: papel, GM_PAUSAS: String(pausas) };
+      if (modo !== undefined) env.GM_MODO = modo;
+      const p = spawn(process.execPath, [...(modo === undefined ? [] : ['--import', join(t, 'pre.mjs')]), join(t, 'filho.mjs')], { stdio: ['ignore', 'ignore', 'inherit'], env });
+      vivos.push(p);
+      const saiu = new Promise((ok) => p.on('exit', (rc, sig) => ok({ rc, sig })));
+      const res = () => (existsSync(join(sinais, `${papel}.res.json`)) ? JSON.parse(readFileSync(join(sinais, `${papel}.res.json`), 'utf8')) : null);
+      return {
+        papel, p, pid: p.pid, saiu, res,
+        parado: (k) => existsSync(join(sinais, `${papel}.parado.${k}`)),
+        mede: () => existsSync(join(sinais, `${papel}.mede`)),
+        // o filho "decidiu" quando mede ou já tem resultado final
+        decidiu: () => existsSync(join(sinais, `${papel}.mede`)) || existsSync(join(sinais, `${papel}.res.json`)),
+      };
+    },
+  };
+  return a;
+}
+
+const final = async (...fs) => { const r = await Promise.all(fs.map((f) => f.saiu)); for (const x of r) assert.equal(x.rc, 0, JSON.stringify(x)); return fs.map((f) => f.res()); };
+
+/** Exatamente 1 mediu, os outros receberam recurso_em_uso citando quem mediu, e a marca lida no fim da medição era de quem mediu. */
+function umMedeOsOutrosRecusam(rs, que) {
+  const mediram = rs.filter((r) => r.resultado === 'mediu');
+  const recusaram = rs.filter((r) => r.resultado === 'recurso_em_uso');
+  assert.equal(mediram.length, 1, `${que}: exatamente 1 mede: ${JSON.stringify(rs)}`);
+  assert.equal(recusaram.length, rs.length - 1, `${que}: os outros recebem recurso_em_uso (nenhum ENOENT): ${JSON.stringify(rs)}`);
+  assert.equal(mediram[0].marcaDeQuem, mediram[0].pid, `${que}: a marca no fim da medição é de quem mediu`);
+  for (const r of recusaram) assert.equal(r.pidEmUso, mediram[0].pid, `${que}: o pid citado é o de quem mediu`);
+}
+
+describe('retirada da marca de gate morto, atômica (REQ-GAT-1, GM-37 T1)', () => {
+  test('corrida-pausa-antes-de-apagar: B segura antes de apagar a marca morta; A chega e mede: 1 mediu, 1 recurso_em_uso, e a marca lida no fim é de quem mediu', async () => {
+    const a = amb();
+    try {
+      const B = a.filho('B', { modo: 'unlink-marca', pausas: 1 });
+      await espera(() => B.parado(1), 'B parado antes de apagar');
+      const A = a.filho('A');
+      await espera(() => A.decidiu(), 'A mediu ou foi recusado');
+      a.libera('B', 1);
+      await espera(() => B.decidiu(), 'B mediu ou foi recusado');
+      a.fim();
+      umMedeOsOutrosRecusam(await final(A, B), 'cena 1');
+      assert.deepEqual(a.restos(), [], 'nenhuma marca nem trava no fim');
+    } finally { a.soltaTudo(); }
+  });
+
+  test('corrida-dois-seguram-juntos: A e B seguram no mesmo ponto: o mesmo resultado, e nenhum cai com ENOENT', async () => {
+    const a = amb();
+    try {
+      const A = a.filho('A', { modo: 'unlink-marca', pausas: 1 });
+      const B = a.filho('B', { modo: 'unlink-marca', pausas: 1 });
+      // quem não ficou parado já foi recusado: os dois estão parados ou decididos
+      await espera(() => (A.parado(1) || A.decidiu()) && (B.parado(1) || B.decidiu()) && (A.parado(1) || B.parado(1)), 'os dois no ponto');
+      for (const f of [A, B]) if (f.parado(1)) a.libera(f.papel, 1);
+      await espera(() => A.decidiu() && B.decidiu(), 'os dois decididos');
+      a.fim();
+      umMedeOsOutrosRecusam(await final(A, B), 'cena 2');
+      assert.deepEqual(a.restos(), []);
+    } finally { a.soltaTudo(); }
+  });
+
+  test('corrida-tres-processos: A já mede; B segura depois do restauro e antes de criar a trava; C chega a cada parada de B: todos recebem recurso_em_uso e a marca de A fica igual em bytes', async () => {
+    const a = amb();
+    try {
+      const B = a.filho('B', { modo: 'tudo', pausas: 99 });
+      await espera(() => B.parado(1), 'B parado depois do restauro, na 1ª escrita no disco');
+      const A = a.filho('A');
+      await espera(() => A.decidiu(), 'A mede');
+      assert.equal(A.mede(), true, 'A mede (B ainda não tocou na marca)');
+      const bytesDeA = readFileSync(a.arq);
+      let paradas = 0;
+      for (let k = 1; ; k++) {
+        await espera(() => B.parado(k) || B.decidiu(), `B parado ${k} ou decidido`);
+        if (!B.parado(k)) break;
+        paradas++;
+        const C = a.filho(`C${k}`);
+        await espera(() => C.decidiu(), `C${k} decidiu`);
+        assert.equal(C.mede(), false, `C${k} não mede com a marca de A no disco (parada ${k} de B)`);
+        assert.deepEqual(readFileSync(a.arq), bytesDeA, `a marca de A fica igual em bytes (parada ${k} de B)`);
+        const [rc] = await final(C);
+        assert.equal(rc.resultado, 'recurso_em_uso', `C${k}`);
+        assert.equal(rc.pidEmUso, A.pid, `C${k} cita A`);
+        a.libera('B', k);
+      }
+      assert.equal(paradas >= 1, true, 'B parou ao menos 1 vez');
+      assert.equal(B.mede(), false, 'B não mede com a marca de A');
+      assert.deepEqual(readFileSync(a.arq), bytesDeA, 'a marca de A fica igual em bytes no fim');
+      a.fim();
+      const [ra, rb] = await final(A, B);
+      assert.equal(ra.resultado, 'mediu');
+      assert.equal(ra.marcaDeQuem, A.pid);
+      assert.equal(rb.resultado, 'recurso_em_uso');
+      assert.equal(rb.pidEmUso, A.pid);
+    } finally { a.soltaTudo(); }
+  });
+
+  test('morte-com-a-trava: quem tem a trava morre (SIGKILL) e 2 chegam juntos: 1 mede e 1 recusa; a trava que sobra não impede o gate seguinte', async () => {
+    const a = amb();
+    try {
+      const B = a.filho('B', { modo: 'unlink-marca', pausas: 1 });
+      await espera(() => B.parado(1), 'B parado com a trava');
+      assert.equal(a.restos().some((n) => n.includes('.trava.')), true, 'B tem a trava no disco');
+      B.p.kill('SIGKILL');
+      await B.saiu; // morto e recolhido: o ps não o vê mais
+      assert.equal(a.restos().some((n) => n.includes('.trava.')), true, 'a trava de B sobrou');
+      const A = a.filho('A');
+      const C = a.filho('C');
+      await espera(() => A.decidiu() && C.decidiu(), 'A e C decidiram');
+      a.fim();
+      umMedeOsOutrosRecusam(await final(A, C), 'cena 4');
+      assert.deepEqual(a.restos(), [], 'nada sobra: nem marca, nem a trava de B');
+      // o gate seguinte, sem marca nem trava: mede
+      const D = a.filho('D');
+      await espera(() => D.decidiu(), 'D decidiu');
+      a.fim();
+      const [rd] = await final(D);
+      assert.equal(rd.resultado, 'mediu');
+    } finally { a.soltaTudo(); }
+  });
+
+  test('gate-so-com-marca-morta: um gate só, marca morta: restaura, tira e mede, como hoje (cena 6), sem trava no fim', async () => {
+    const a = amb();
+    try {
+      const A = a.filho('A');
+      await espera(() => A.decidiu(), 'A mede');
+      a.fim();
+      const [r] = await final(A);
+      assert.equal(r.resultado, 'mediu');
+      assert.equal(r.marcaDeQuem, A.pid);
+      assert.deepEqual(a.restos(), []);
+    } finally { a.soltaTudo(); }
+  });
+});
+
+/** Uma trava de geração `n` feita à mão para a marca `arq` com a impressão lida, como se fosse de outro processo. */
+function travaDe(arq, lida, n, dono) {
+  const arqTrava = `${arq}.trava.${sha(String(lida)).slice(0, 16)}.${n}`;
+  assert.equal(criarExclusivo(arqTrava, dono), true);
+  return arqTrava;
+}
+
+/** Um processo vivo que não é este teste: `{ pid, inicio }`. */
+function processoVivo() {
+  const p = spawn('sleep', ['120'], { stdio: 'ignore' });
+  vivos.push(p);
+  const l = lerProcesso(p.pid);
+  assert.equal(l.estado, 'vivo');
+  return { pid: p.pid, inicio: l.inicio };
+}
+
+describe('retirarMarca e recurso limpar diante da trava de outro processo vivo', () => {
+  test('retirar-em-uso-nao-e-tirou: retirarMarca com a trava de outro processo vivo: o retorno não é true, traz o pid, e a marca fica igual em bytes', () => {
+    const a = amb();
+    const eu = euMesmo();
+    const dono = processoVivo();
+    const lida = impressao(a.arq);
+    const bytes = readFileSync(a.arq);
+    travaDe(a.arq, lida, 1, dono);
+    const r = retirarMarca(a.arq, lida, eu);
+    assert.notEqual(r, true, 'não tirou');
+    assert.notEqual(r, false, 'não é "outro trocou a marca": a marca é a mesma e está em uso');
+    assert.equal(r.pid, dono.pid, 'traz o pid de quem tem a trava');
+    assert.deepEqual(readFileSync(a.arq), bytes, 'a marca fica igual em bytes');
+    const dir = a.restos().filter((n) => n.includes('.trava.'));
+    assert.equal(dir.length, 1, 'a trava de outro não é removida por quem foi recusado');
+  });
+
+  test('retirar-trava-de-dono-morto-nao-segura: trava de processo morto: a geração seguinte é criada, a marca sai e as travas saem depois', () => {
+    const a = amb();
+    const eu = euMesmo();
+    const lida = impressao(a.arq);
+    travaDe(a.arq, lida, 1, { pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024' });
+    assert.equal(retirarMarca(a.arq, lida, eu), true);
+    assert.deepEqual(a.restos(), [], 'marca e travas fora');
+  });
+
+  test('retirar-marca-trocada-fica: a marca de outro não é a lida: retorna false, a marca fica e a trava sai', () => {
+    const a = amb();
+    const eu = euMesmo();
+    const bytes = readFileSync(a.arq);
+    assert.equal(retirarMarca(a.arq, 'b:outra-coisa', eu), false);
+    assert.deepEqual(readFileSync(a.arq), bytes);
+    assert.deepEqual(a.restos().filter((n) => n.includes('.trava.')), []);
+  });
+
+  test('limpar-em-uso-nao-grava: recurso limpar com a trava de outro processo vivo: recurso_em_uso e nenhum recurso.limpo no diário', () => {
+    const t = tmp('limpar-trava-');
+    const e = ambiente({ config: { gates: { suites: ["echo '# pass 1'"], restaurar: [{ arquivo: 'src/*', recurso: 'banco', comando: 'true', conferir: 'true' }] }, loop: { slots: 2 } } });
+    const estado = join(t, 'estado');
+    const pasta = join(estado, 'sujo');
+    mkdirSync(pasta, { recursive: true, mode: 0o700 });
+    const proj = projetoDe(e.dir).projeto;
+    const arq = join(pasta, `${proj}.banco.json`);
+    const morta = { projeto: proj, recurso: 'banco', comando: 'true', arquivo: 'a.txt', raiz: e.dir, sha256: sha('x'), pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024', em: 1 };
+    assert.equal(criarExclusivo(arq, morta), true);
+    const dono = processoVivo();
+    travaDe(arq, impressao(arq), 1, dono);
+    const bytes = readFileSync(arq);
+    const antes = JSON.stringify(e.eventos());
+    const r = e.cli(['recurso', 'limpar', 'banco'], { cwd: e.dir, extra: { GABARITO_ESTADO_DIR: estado } });
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'recurso_em_uso', r.out + r.err);
+    assert.equal(r.j.pid, dono.pid);
+    assert.equal(e.tipos().includes('recurso.limpo'), false, 'nenhum recurso.limpo');
+    assert.equal(JSON.stringify(e.eventos()), antes, 'o diário fica igual');
+    assert.deepEqual(readFileSync(arq), bytes, 'a marca fica igual em bytes');
+  });
+});
