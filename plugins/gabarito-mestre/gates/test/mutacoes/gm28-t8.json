@@ -4,7 +4,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "if (invalida !== null) throw new Falha('argumento_invalido', `--categorias",
   "para": "if (false) throw new Falha('argumento_invalido', `--categorias",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-categoria-invalida: test/veredito-categorias.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-categoria-fora-da-lista: test/veredito-categorias.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -90,8 +90,8 @@
  {
   "nome": "T8m_aviso_perde_o_prazo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "mas a categoria passa a ser exigida na versão seguinte;",
-  "para": "mas confira a categoria;",
+  "de": "a categoria passa a ser exigida na versão seguinte,",
+  "para": "confira a categoria,",
   "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -124,6 +124,30 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "const evento = gravar(c, plano, 'review.veredito', dados, conferir);",
   "para": "if (forma.categorias !== undefined) gravar(c, plano, 'review.categorias', { task, rodada: forma.rodada, categorias: forma.categorias }); const evento = gravar(c, plano, 'review.veredito', dados, conferir);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-com-categoria: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8r_aviso_manda_repetir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "e não se repete (outro veredito da mesma rodada é recusado ou conta em dobro); ",
+  "para": "; repita o veredito; ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8s_aviso_do_relatorio_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "{ aviso: [...semCategoria, ...(entrega.aviso ?? [])] }",
+  "para": "{ aviso: [...semCategoria] }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T8t_retorno_sem_categorias",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "...(categorias !== undefined ? { categorias } : {}), ...entrega",
+  "para": "...entrega",
   "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-com-categoria: test/veredito-categorias.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
