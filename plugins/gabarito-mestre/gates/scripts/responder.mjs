@@ -41,8 +41,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerConfigOrigin } from '../lib/config.mjs';
 import * as diario from '../dist/diario.js';
@@ -118,12 +118,22 @@ function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 }
 
-function raizPrincipal(cwd) {
-  const comum = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
-  const real = realpathSync(comum);
-  if (basename(real) !== '.git') throw new Falha('repo_nao_suportado', `git-common-dir inesperado (${real})`);
-  return dirname(real);
+/**
+ * GM-28 T4 (REQ-MIU-1): a raiz principal pela regra ÚNICA do `loop.mjs` (`raizPrincipal`: pasta fora de repositório ⇒ `fora_de_repo`; git que não roda ⇒ `git_indisponivel`, com a causa), sem cópia.
+ * Import tardio, depois da posse, como `carregarDoLoop`; sem carregar, `Falha` com a causa.
+ */
+async function raizPrincipal(cwd) {
+  let loop;
+  try {
+    loop = await import('./loop.mjs');
+  } catch (e) {
+    throw new Falha('checkout_ilegivel', `não consegui carregar a leitura do repositório (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
+  }
+  return loop.raizPrincipal(cwd);
 }
+/** A recusa quando a raiz não vem: o git que não roda diz a causa e a saída (`git_indisponivel`); o resto segue "não é um repositório git utilizável". */
+const recusaDaRaiz = (e) => bloquear(e?.erro === 'git_indisponivel' ? `git_indisponivel: ${e.message}`
+  : `não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
 
 /**
  * O plano que o painel vê (`carregarPlano` de `loop.mjs`, o mesmo, com a mesma validação): `{tasks: [ids]}`; ausente ou inválido ⇒ `null`, como o painel (sem plano a trilha não o conta).
@@ -387,7 +397,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       const sessaoStdin = typeof o.session_id === 'string' && SESSAO_RE.test(o.session_id) ? o.session_id : null;
       const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
       let raiz;
-      try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
+      try { raiz = await raizPrincipal(cwd); } catch (e) { return recusaDaRaiz(e); }
       const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
       return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
@@ -400,7 +410,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     const sessao = sessaoStdin ?? SESSAO_PADRAO;
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     let raiz;
-    try { raiz = raizPrincipal(cwd); } catch (e) { return bloquear(`não é um repositório git utilizável (${e instanceof Error ? e.message : String(e)}); nada foi gravado`); }
+    try { raiz = await raizPrincipal(cwd); } catch (e) { return recusaDaRaiz(e); }
     const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
 
     const opcao = porBotao ? Number(palavras[1]) : null;

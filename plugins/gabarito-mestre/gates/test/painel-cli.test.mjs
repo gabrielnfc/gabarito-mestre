@@ -1242,6 +1242,31 @@ describe('T18: painel.mjs estado em toda fase, fora do loop', { timeout: 120_000
     assert.deepEqual(readdirSync(d), []);
   });
 
+  // GM-28 T4 (REQ-MIU-1, `git-parado-no-painel`): com o git parado (licença do Xcode) o painel não cai: mostra o mesmo de antes da T4 (modo fora, 1 linha), com a causa no aviso.
+  test('git-parado-no-painel: git falso da licença ⇒ estado rc 0, modo fora, a causa nos avisos; texto em 1 linha; nada criado', () => {
+    const m = montar({});
+    const bin = join(novoTmp('painel git parado '), 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' 'Agreeing to the Xcode/iOS license requires admin privileges, please run “sudo xcodebuild -license” and then retry this command.' >&2\nexit 69\n`, { mode: 0o755 });
+    const env = { PATH: `${bin}:${process.env.PATH}` };
+    const antes = hashArvore(m.repo);
+    const r = cli(m, ['estado'], { env });
+    assert.equal(r.rc, 0, r.stdout + r.stderr);
+    assert.equal(r.json.ok, true);
+    assert.equal(r.json.estado.modo, 'fora');
+    assert.equal(r.json.avisos.length, 1, JSON.stringify(r.json.avisos));
+    assert.match(r.json.avisos[0], /^o git não roda \(Agreeing to the Xcode\/iOS license requires admin privileges.*sudo xcodebuild -license.*; nada foi feito$/, 'o aviso leva a causa e a saída inteiras');
+    const t = cli(m, ['texto'], { env });
+    assert.equal(t.rc, 0, t.stdout + t.stderr);
+    assert.equal(t.stdout, 'GABARITO · fora de um projeto\n');
+    assert.equal(hashArvore(m.repo), antes, 'o painel só lê');
+    // pasta que não é repositório: o mesmo modo, sem aviso de git
+    const d = novoTmp('painel fora git ');
+    const fora = cli({ repo: d }, ['estado']);
+    assert.equal(fora.json.estado.modo, 'fora');
+    assert.deepEqual(fora.json.avisos, []);
+  });
+
   test('head-destacado-uma-linha: HEAD solto, sem entrega ⇒ 1 linha com a última entrega (ts mais recente fora de `_*`) e o estado em palavras', () => {
     const m = repoT18({ branch: 'feat/GM-7-x', planos: { 'GM-7': ['T1', 'T2'], 'GM-5': ['T1'] } });
     evEm(m, 'GM-5', 'nota', { tipo: 'ideia', texto: 'antiga' }, { ts: '2026-11-01T10:00:00.000Z' });
