@@ -156,7 +156,7 @@ Descrição, aceites e mutações estão no `plano-291-r4.json`.
 | T8 | Base pelo checkout da entrega (#78, #112) | T6 | REQ-PAR-1 |
 | T9 | Leitores que partem da raiz principal: `entrega`, `sombra`, `comando-dono`, `painel-medir`, `loop-vaga` | T0b, T2 | REQ-PAR-1 |
 | T10 | O gate guarda a mensagem do teste que caiu | T1 | REQ-GAT-6 (novo, na emenda) |
-| T11 | Relógio do teto e testes que caíam por carga | T0c | REQ-GAT-5 |
+| T11 | Relógio do teto e testes que caíam por carga | T0c, T1 | REQ-GAT-5 |
 | T12 | Versão 2.9.1 e fumaça | todas | todos |
 | T13 | Leitores que partem da raiz da sessão: `stop-loop`, `relogio`, `guarda`, `cartao-sessao`, `uso-subagent` | T0b, T2, T3, T7 | REQ-PAR-1 |
 

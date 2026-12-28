@@ -340,6 +340,9 @@
     "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
     "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
     "plugins/gabarito-mestre/gates/test/leitores-plano-checkout.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t18.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm35-t19.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t9.json",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t9.json"
    ],
    "reqs": [
@@ -355,7 +358,8 @@
     "encerrar-acerto-com-plano-so-no-secundario e encerrar-lote-com-plano-so-no-secundario: sem a pasta da entrega na raiz, ou com ela vazia, o encerrar acha o plano no checkout da entrega.",
     "painel-medir-le-o-plano-do-checkout e loop-vaga-le-o-plano-do-checkout: plano só no secundário, pelo script real, 1 teste cada.",
     "entrega-no-principal-igual: entrega-cli, sombra-cli, encerrar-acerto, painel-medir e loop-vaga-cli passam sem mudar asserção.",
-    "Mutações, em leitores-plano-checkout.test.mjs: T9a o decidir lê o plano da principal; T9b o decidir confere o registro na principal; T9c a Sombra lê da principal; T9d e T9h o encerrar do dono (acerto e lote) lê da principal; T9i o painel-medir; T9j o loop-vaga."
+    "Mutações, em leitores-plano-checkout.test.mjs: T9a o decidir lê o plano da principal; T9b o decidir confere o registro na principal; T9c a Sombra lê da principal; T9d e T9h o encerrar do dono (acerto e lote) lê da principal; T9i o painel-medir; T9j o loop-vaga.",
+    "As 7 mutações antigas cujo `de` esta task mudou (T18d, T18z, T19j, T9e, T9cn, T9cp e T9co, dos JSONs da GM-35 e da GM-36) têm o `de` e o `para` atualizados, com o `teste` original, sem mudar a regra que provam."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-plano-checkout.test.mjs test/entrega-cli.test.mjs test/sombra-cli.test.mjs test/encerrar-acerto.test.mjs test/painel-medir.test.mjs test/loop-vaga-cli.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t9.json"
@@ -429,13 +433,15 @@
    "id": "T11",
    "titulo": "Três testes que caíam por carga",
    "deps": [
-    "T0c"
+    "T0c",
+    "T1"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/test/posse-ps-lento.test.mjs",
     "plugins/gabarito-mestre/gates/test/concluir-rapidos.test.mjs",
     "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
     "plugins/gabarito-mestre/gates/test/encerrar-acerto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-restauro.test.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t11.json"
    ],
    "reqs": [
@@ -446,7 +452,8 @@
     "rapido-que-saiu-a-tempo-nao-e-lento: comando que sai 0 antes do teto, com descendente segurando a saída ⇒ passa, não 'lento'. Vale mesmo com a M8 em 'nenhum'.",
     "Por teste corrigido: com o atraso injetado da M8, o teste de antes cai 3 de 3 e o de agora passa 3 de 3; os números vão no relatório.",
     "Nenhuma asserção de regra muda: só espera, prazo e a origem do ps.",
-    "Mutações, em concluir-rapidos.test.mjs com --test-name-pattern do caso novo: T11a o relógio do teto segue ligado depois do exit. As correções só de teste não têm mutação: a prova é o atraso injetado."
+    "Mutações, em concluir-rapidos.test.mjs com --test-name-pattern do caso novo: T11a o relógio do teto segue ligado depois do exit. As correções só de teste não têm mutação: a prova é o atraso injetado.",
+    "gate-restauro.test.mjs: processoVivo relê até sair de ilegível; 1,5 s de atraso na 1ª leitura do ps, que hoje derruba 3 de 3, não derruba mais. Nenhuma asserção de regra muda."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/posse-ps-lento.test.mjs test/concluir-rapidos.test.mjs test/encerrar-acerto.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t11.json"
