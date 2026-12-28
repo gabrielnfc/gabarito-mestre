@@ -2268,7 +2268,7 @@ test('texto-da-2-9-0: cada teste citado no CHANGELOG [2.9.0] existe com o nome e
   assert.match(encerrar, /o `encerrar` pelo orquestrador \(#99 e #191 seguem abertas\)/);
   assert.match(encerrar, /A brecha a fechar primeiro é a aprovação de emenda que o próprio orquestrador grava/);
   assert.match(encerrar, /Até lá o `encerrar` é do dono/);
-  assert.match(linhaCom(adiado, /^- Para a 2\.10\.0, com medição nova: o orçamento estourado/, 'Adiado'), /\(#132, que segue aberta\); em 6 de 12 tetos, de 7 tasks/);
+  assert.match(linhaCom(adiado, /^- Para a 2\.10\.0, com medição nova: o orçamento estourado/, 'Adiado'), /\(#132, que segue aberta\); 6 das 12 liberações medidas, em 7 tasks, integraram sem novo teto, e nenhum limite de custo separou quem termina de quem não termina\./);
   for (const n of ADIADAS_NA_2_9_0) {
     assert.ok(new RegExp(`#${n}\\b`).test(adiado), `a #${n} não está em Adiado`);
     assert.ok(!fecha.includes(`#${n}`), `a #${n} aparece em "Issues que fecham"`);
@@ -2302,6 +2302,10 @@ test('changelog-para-quem-ja-usa-2-9-0: o aviso do pouso sem loop vem DESLIGADO 
   assert.match(pouso, /Para desligar, volte a `false` ou tire a chave\./);
   assert.match(pouso, /outro valor vale `false`, com aviso\./);
   assert.doesNotMatch(paraQuem, /vem ligad|nasce ligad|ligado por padrão|ligada por padrão/i, 'o texto diz o pouso ligado por padrão');
+  // a seção inteira: nenhuma frase da [2.9.0] diz o aviso ligado por padrão, e as 2 que o nomeiam dizem "desligado"
+  assert.doesNotMatch(sec, /vem ligad|nasce ligad|(?<!des)ligad[oa] por padrão|ligado de início/i, 'a [2.9.0] diz o pouso ligado por padrão');
+  assert.match(sec.split('\n').find((x) => x.startsWith('Autonomia e fluxo (GM-28)')), /o aviso de pouso \(desligado até o dono ligar\)/);
+  assert.match(linhaCom(trechoDoChangelog(sec, 'Parcial'), /^- #189 /, 'Parcial'), /acima, desligado por padrão;/);
   assert.match(linhaCom(paraQuem, /^- \*\*`gates\.rapidos` só vale onde for declarado\.\*\*/, 'Para quem já usa'), /Quem não a declara não vê mudança no `concluir`\./);
   assert.match(linhaCom(paraQuem, /^- \*\*Atualize o plugin em todos os escopos/, 'Para quem já usa'), /Uma sessão que segue na 2\.8\.5 não entende os 2 tipos novos do diário e pede ao dono atualizar o plugin \(ver "Volta"\)\./);
   // o que o código faz (o texto lido do código, nunca do plano): a chave vem desligada
@@ -2324,6 +2328,10 @@ test('changelog-volta-e-limites-2-9-0: a Volta diz o que a 2.8.5 lê e o que vol
   const lim = trechoDoChangelog(sec, 'Limites declarados');
   assert.match(linhaCom(lim, /^- `retomadaValida` e `SECOES_DA_RETOMADA`/, 'Limites declarados'), /nenhum código de produção as chama nesta versão/);
   assert.match(linhaCom(lim, /^- O `metricas` fica lento em diário grande/, 'Limites declarados'), /cerca de 6 s de CPU com 3\.013 eventos/);
+  const parcialC = trechoDoChangelog(sec, 'Parcial');
+  assert.match(linhaCom(parcialC, /^- #153 /, 'Parcial'), /a volta do delta não contar no teto de rodadas \(item 3\)/);
+  assert.match(linhaCom(parcialC, /^- #134 /, 'Parcial'), /sem o paralelismo médio que o item pede/);
+  assert.match(linhaCom(lim, /^- No `metricas`, o início da espera pela aprovação da spec/, 'Limites declarados'), /só aparece em 14 das 139 aprovações medidas no spike;/);
   assert.match(linhaCom(lim, /^- O aviso de pouso sem loop não enxerga comando em segundo plano nem pergunta aberta/, 'Limites declarados'), /por isso só avisa e não limpa/);
   assert.match(linhaCom(lim, /^- A `volta-2-8-5` precisa da tag `gabarito-mestre--v2\.8\.5` no clone/, 'Limites declarados'), /o job `gates` do CI faz checkout sem tags \(`\.github\/workflows\/ci\.yml`\), então lá ela sai `skip`/);
   assert.match(linhaCom(lim, /^- Com o git parado, o `entrega\.mjs`/, 'Limites declarados'), /segue respondendo `fora_de_repo`/);
@@ -2346,7 +2354,7 @@ test('texto-da-2-9-0-readme: o README diz a 2.9.0 em 1 parágrafo, depois do da 
 test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cada, sem repetir, e saem os que a 2.9.0 resolveu; a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele', () => {
   const linhas = backlogDaRaiz().split('\n').filter((x) => x.startsWith('| '));
   const novas = linhas.filter((x) => /^\| (MINOR )?GM-28 /.test(x));
-  assert.equal(novas.length, 15, `${novas.length} linhas da GM-28`);
+  assert.equal(novas.length, 22, `${novas.length} linhas da GM-28`);
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-28 citam caminho da máquina, nome de projeto ou PBI');
   for (const re of [
@@ -2355,10 +2363,11 @@ test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cad
     /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:56-58`/, /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:41`/, /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:75`/,
     /^\| MINOR GM-28 \(T4\): `gates\/scripts\/entrega\.mjs:96-102`/, /^\| MINOR GM-28 \(T9 r1\): `gates\/scripts\/loop-veredito\.mjs` \(`lerCheckout`\)/, /^\| MINOR GM-28 \(T9 r1\): `gates\/scripts\/loop-veredito\.mjs` \(`relatorioConferido`\)/,
     /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:231`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:20`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/test\/metricas\.test\.ts:583`/,
-    /^\| MINOR GM-28 \(T4 r3\): `gates\/scripts\/painel\.mjs:1214`/, /^\| MINOR GM-28 \(T11\): `skills\/gabarito-loop\/SKILL\.md`/, /^\| GM-28 \(processo do CLI\): o `veredito` depois de `liberar`/,
+    /^\| MINOR GM-28 \(T4 r3\): `gates\/scripts\/painel\.mjs:1214`/, /^\| MINOR GM-28 \(T1 r2\): `gates\/test\/mutacoes\/gm28-t1\.json`/, /^\| MINOR GM-28 \(T6b r1\): `mod\/gabarito\.mjs:1014`/, /^\| MINOR GM-28 \(T6b r2\): `mod\/gabarito\.mjs:1032`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/lib\/rapidos\.mjs:113-119`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/test\/mutacoes\/gm28-t7\.json`/, /^\| MINOR GM-28 \(T8 r1\): `gates\/scripts\/loop-recibo\.mjs:234`/, /^\| MINOR GM-28 \(T8 r2\): `gates\/test\/veredito-categorias\.test\.mjs:64`/, /^\| MINOR GM-28 \(T12\): `scripts\/test\/mod-test\.sh:4`/,
+    /^\| GM-28 \(processo do CLI\): o `veredito` depois de `liberar`/,
   ]) assert.equal(novas.filter((x) => re.test(x)).length, 1, `a linha não está 1 vez no backlog: ${re}`);
   // os que a 2.9.0 resolveu não ficam: o limite da `retomadaValida` foi para o CHANGELOG, o `aviso_review` ganhou a ordem na referência, a `proxima` de entrega encerrada espera
-  assert.ok(!novas.some((x) => /retomadaValida|AVISO_SEM_REVIEW|campo_ausente|categoria repetida/.test(x)), 'linha que a 2.9.0 resolveu segue no backlog');
+  assert.ok(!novas.some((x) => /retomadaValida|AVISO_SEM_REVIEW|campo_ausente|categoria repetida|20\.943 de 20\.945/.test(x)), 'linha que a 2.9.0 resolveu segue no backlog');
   // a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele
   const l = linhas.find((x) => /^\| MINOR GM-36 \(final, T8 x T6\)/.test(x));
   assert.match(l, /não lista nem conta essa entrega \(se não houver outra sem aprovação, responde só `entrega_nao_inferida`/);
