@@ -6,9 +6,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { impressao, retirarMarca, euMesmo, projetoDe } from '../lib/restauro.mjs';
+import { avaliar } from '../scripts/gate-task.mjs';
 import { criarExclusivo, lerProcesso } from '../dist/vaga.js';
 import { ambiente } from './_loop-cli-helpers.mjs';
 
@@ -314,5 +315,58 @@ describe('retirarMarca e recurso limpar diante da trava de outro processo vivo',
     assert.equal(e.tipos().includes('recurso.limpo'), false, 'nenhum recurso.limpo');
     assert.equal(JSON.stringify(e.eventos()), antes, 'o diário fica igual');
     assert.deepEqual(readFileSync(arq), bytes, 'a marca fica igual em bytes');
+  });
+});
+
+describe('o gate diante da trava de outro processo vivo no fim', () => {
+  const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+
+  test('gate-retirada-em-uso-nao-diz-restaurado: a trava de outro gate vivo aparece depois da medição: o relato não diz "restaurado e conferido", cita o pid e a marca fica', async () => {
+    const dir = tmp('marca-atomica-repo-');
+    g(dir, 'init', '-q', '-b', 'main');
+    g(dir, 'config', 'user.email', 't@t');
+    g(dir, 'config', 'user.name', 't');
+    g(dir, 'config', 'commit.gpgsign', 'false');
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src/a.txt'), 'ORIG\n');
+    g(dir, 'add', 'src');
+    g(dir, 'commit', '-q', '-m', 'chore: base');
+    const base = g(dir, 'rev-parse', 'HEAD').trim();
+    g(dir, 'checkout', '-q', '-b', 'wt/GM-10-3');
+    const t = tmp('marca-atomica-gate-');
+    const estado = join(t, 'estado');
+    const dono = processoVivo();
+    // o "teste da mutação" planta a trava de outro gate vivo para a marca que o gate gravou (a retirada final tem de recusar)
+    const planta = join(t, 'planta.mjs');
+    writeFileSync(planta, `
+import { readdirSync, readFileSync, linkSync, writeFileSync, unlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+const pasta = join(process.argv[2], 'sujo');
+const sha = (x) => createHash('sha256').update(x).digest('hex');
+for (const f of readdirSync(pasta).filter((n) => n.endsWith('.banco.json'))) {
+  const arq = join(pasta, f);
+  const imp = 'b:' + sha(readFileSync(arq));
+  const alvo = arq + '.trava.' + sha(imp).slice(0, 16) + '.1';
+  const tmp = alvo + '.planta';
+  writeFileSync(tmp, JSON.stringify({ pid: ${dono.pid}, inicio: ${JSON.stringify(dono.inicio)} }) + '\\n');
+  try { linkSync(tmp, alvo); } catch { /* já plantada */ }
+  unlinkSync(tmp);
+}
+`);
+    const cfg = { gates: { restaurar: [{ arquivo: 'src/*.txt', recurso: 'banco', comando: 'true', conferir: 'true' }] } };
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify(cfg));
+    g(dir, 'add', 'harness.config.json');
+    g(dir, 'commit', '-q', '-m', 'chore(GM-10): config');
+    writeFileSync(join(dir, 'src/c.txt'), 'c\n');
+    g(dir, 'add', 'src/c.txt');
+    g(dir, 'commit', '-q', '-m', 'feat(GM-10): x');
+    const mut = { nome: 'm1', arquivo: 'src/a.txt', de: 'ORIG', para: 'MUT', teste: `node ${planta} ${estado}; grep -q ORIG src/a.txt` };
+    const suite = { nome: 'ok', cmd: "echo 'ℹ tests 3'; echo 'ℹ pass 3'; echo 'ℹ fail 0'" };
+    const r = await avaliar({ wt: dir, base, minMs: 0, env: { ...process.env, GABARITO_ESTADO_DIR: estado }, mutacoes: [mut], suites: [suite] });
+    const relato = r.relato.join('\n');
+    assert.doesNotMatch(relato, /recurso banco restaurado e conferido/);
+    assert.match(relato, new RegExp(`recurso banco restaurado; a retirada da marca está em uso pelo gate de pid ${dono.pid} e a marca fica`));
+    assert.equal(readdirSync(join(estado, 'sujo')).some((n) => n.endsWith('.banco.json')), true, 'a marca fica');
   });
 });
