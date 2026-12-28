@@ -155,6 +155,9 @@ const marcaValida = (m, projeto, recurso) => m !== null && typeof m === 'object'
   && typeof m.arquivo === 'string' && m.arquivo !== '' && typeof m.raiz === 'string' && m.raiz.startsWith('/') && typeof m.sha256 === 'string' && SHA_RE.test(m.sha256)
   && Number.isInteger(m.pid) && m.pid > 0 && typeof m.inicio === 'string' && m.inicio !== '';
 
+/** O dono da trava: `{ pid inteiro > 0, inicio texto }` (`undefined`, `null`, texto, número e lista não têm `pid`). */
+const travaValida = (v) => Number.isInteger(v?.pid) && v.pid > 0 && typeof v.inicio === 'string';
+
 /** Impressão do que está no caminho agora: sha256 dos bytes (arquivo comum) ou a identidade do que não é; `null` = não há nada. */
 export function impressao(arq) {
   try {
@@ -217,8 +220,10 @@ export function tomarTrava(arq, impressaoLida, eu = euMesmo(), { ilegivelComoMor
     if (n > 0) {
       const l = vaga.lerArquivo(caminho(n));
       if (!l.ok && l.motivo === 'ausente') continue; // saiu entre a listagem e a leitura: lista de novo
-      if (!l.ok && !ilegivelComoMorta) return { pid: 0 }; // trava ilegível não se supõe morta: fica como em uso, sem pid
-      if (l.ok && donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };
+      // JSON que não tem a forma `{ pid inteiro > 0, inicio texto }` (`{}`, `[]`, `"lixo"`, `{"pid":0}`) também é ilegível: não vale como dono vivo e não prende o `limpar`
+      const legivel = travaValida(l.valor); // sem `valor` (a leitura falhou) não é legível
+      if (!legivel && !ilegivelComoMorta) return { pid: 0 }; // trava ilegível não se supõe morta: fica como em uso, sem pid
+      if (legivel && donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };
     }
     if (vaga.criarExclusivo(caminho(n + 1), dono)) {
       return {
