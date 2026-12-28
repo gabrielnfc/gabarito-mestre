@@ -728,7 +728,7 @@ test('painel-medir-aviso-do-checkout-nao-e-falha: 2 secundários da entrega ⇒ 
 
 // ───────────── loop-vaga ─────────────
 
-function vagaEmProcesso(m, raizDaVaga, { prazoMorte = 50 } = {}) {
+function vagaEmProcesso(m, raizDaVaga, { prazoMorte = 50, posseMorta = false } = {}) {
   const estado = tmp('leitores-vaga-estado-');
   const conta = tmp('leitores-vaga-conta-');
   const env = { ...envLimpo(), GABARITO_ESTADO_DIR: estado, CLAUDE_CONFIG_DIR: conta, CLAUDE_CODE_SESSION_ID: 'regente-1', CLAUDE_PID: String(process.pid) };
@@ -742,7 +742,8 @@ function vagaEmProcesso(m, raizDaVaga, { prazoMorte = 50 } = {}) {
     regente: { sessao: 'regente-1', pid: proc.pid, inicio: proc.inicio, entrega: ID, repo: m.raiz, conta },
   }));
   assert.equal(r.ok && r.mudou, true);
-  assert.equal(V.criarExclusivo(V.arqPosse(estado, 'vaga-a', token), { token, id: 'sessao-da-vaga', sessao: 'vaga-1', pid: process.pid, inicio: V.inicioDoProcesso(process.pid) }), true);
+  const pidDaPosse = posseMorta ? spawnSync('true').pid : process.pid; // processo que já saiu: a dona da vaga morreu e o fechar segue até o fim
+  assert.equal(V.criarExclusivo(V.arqPosse(estado, 'vaga-a', token), { token, id: 'sessao-da-vaga', sessao: 'vaga-1', pid: pidDaPosse, inicio: posseMorta ? 'x' : V.inicioDoProcesso(process.pid) }), true);
   const c = contexto(m.raiz, { entrega: ID, sessao: 'loop' });
   const rodar = async () => ({ rc: 0, stdout: '[]', stderr: '' });
   const gravar = (cc, _p, tipo, dados) => { const rr = diario.append(cc.dirEntrega, cc.sessao, { ts: new Date().toISOString(), autor: 't', sessao: cc.sessao, agente: 'orquestrador', tipo, dados }); assert.ok(rr.ok); };
@@ -886,4 +887,110 @@ test('cwd-no-secundario-com-e-sem-CLAUDE_PROJECT_DIR: as cenas de dentro do chec
     } finally { if (antes === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = antes; }
     assert.deepEqual(linhasDoDiario(m3.raiz, ID).filter((e) => e.tipo === 'fato.medido' && e.dados.chave === 'plano').map((e) => e.dados.valor), [{ tasks: 2 }], `${rotulo}: o fato plano é o de B`);
   }
+});
+
+// ───────────── fecha as vivas da varredura de linhas ─────────────
+
+test('encerrar-secundario-sem-pasta: o checkout carrega a entrega mas não tem a pasta, e a raiz também não ⇒ entrega_inexistente; o lote cita o aviso do git na recusa (T9bh)', () => {
+  const m = mundo();
+  secundario(m);
+  const pr = squash(m.raiz, ['src/x.ts']);
+  bloqueou(hook(m.raiz, `${ID} 10`, { gh: ghFalso({ 10: prJson(10, pr) }) }), /entrega_inexistente/);
+  const m2 = mundo();
+  secundario(m2, ID, 'a'); secundario(m2, ID, 'c');
+  const pr2 = squash(m2.raiz, ['src/x.ts']);
+  bloqueou(hook(m2.raiz, `${ID},${OUTRA} 10`, { gh: ghFalso({ 10: prJson(10, pr2) }) }), /entrega_inexistente.*2 checkouts/);
+});
+
+test('encerrar-conteudo-aviso-das-outras: na prova pelo conteúdo o aviso do checkout de outra entrega com plano sai na resposta, e o de outra sem plano em lugar nenhum não (T9bi)', () => {
+  const m = mundo();
+  plano(m.raiz, ID, [{ id: 'T1', arquivos: ['src/comum.ts'] }]);
+  mkdirSync(dirDe(m.raiz, ID), { recursive: true });
+  plano(m.raiz, OUTRA, [{ id: 'T1', arquivos: ['src/outro.ts'] }]);
+  secundario(m, OUTRA, 'a'); secundario(m, OUTRA, 'c');
+  mkdirSync(dirDe(m.raiz, 'GM-22'), { recursive: true });
+  secundario(m, 'GM-22', 'a'); secundario(m, 'GM-22', 'c');
+  const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
+  const msg = passou(hook(m.raiz, `${ID} 10`, { gh: ghDaPr(10, pr) }));
+  assert.match(msg, /Aviso do plano: .*GM-21 está em 2 checkouts/);
+  assert.doesNotMatch(msg, /GM-22/);
+});
+
+test('encerrar-aviso-em-processo: o sucesso leva `aviso_plano` e nenhum `mensagem`; a recusa sem aviso não ganha o texto do aviso; o orçamento 0 do acerto recusa pr_nao_conferido (T9bj, T9bk)', async () => {
+  const m = mundo();
+  const b1 = secundario(m, ID, 'a'); secundario(m, ID, 'c');
+  plano(m.raiz, ID, TASKS('T1'));
+  mkdirSync(dirDe(m.raiz, ID), { recursive: true });
+  const pr = squash(m.raiz, [`src/${ID}-T1.ts`]);
+  const ghProva = () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr)), stderr: '' });
+  const r = await encerrarEntrega(b1, `${ID} 10`, 'S-dono', { ghProva });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.match(String(r.aviso_plano), /2 checkouts/);
+  assert.equal(r.mensagem, undefined, 'sucesso não ganha mensagem');
+  const m2 = mundo();
+  const c1 = secundario(m2, ID, 'a');
+  plano(c1, ID, TASKS('T1'));
+  const pr2 = squash(m2.raiz, ['src/x.ts']);
+  const r2 = await encerrarEntrega(c1, `${ID} 10`, 'S-dono', { ghProva: () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr2)), stderr: '' }) });
+  assert.equal(r2.erro, 'pr_sem_a_entrega', JSON.stringify(r2));
+  assert.doesNotMatch(r2.mensagem, /aviso do plano/);
+  const r3 = await encerrarEntrega(c1, `${ID} 10`, 'S-dono', { orcamentoMs: 0, ghProva });
+  assert.equal(r3.erro, 'pr_nao_conferido', JSON.stringify(r3));
+  assert.match(r3.mensagem, /orçamento/);
+  const m4 = mundo();
+  const d1 = secundario(m4, ID, 'a');
+  mkdirSync(dirDe(m4.raiz, ID), { recursive: true });
+  const r4 = await encerrarEntrega(d1, `${ID} 10`, 'S-dono', { orcamentoMs: 0, ghProva });
+  assert.equal(r4.erro, 'pr_nao_conferido', 'pasta vazia na raiz: a procura do plano também respeita o orçamento');
+});
+
+test('encerrar-lote-pulada-leva-o-aviso: entrega já encerrada pelo mesmo PR (pulada) com o checkout em 2 lugares tem o aviso na resposta (T9bl)', () => {
+  const m = mundo();
+  secundario(m, ID, 'a'); secundario(m, ID, 'c');
+  plano(m.raiz, ID, TASKS('T1'));
+  plano(m.raiz, OUTRA, TASKS('T1'), { commitar: false });
+  ev(m.raiz, ID, 'entrega.encerrada', { entrega: ID, pr: 10, via: 'dono', mergeado_em: MERGED_AT });
+  const pr = squash(m.raiz, [`src/${OUTRA}-T1.ts`]);
+  const msg = passou(hook(m.raiz, `${ID},${OUTRA} 10`, { gh: ghFalso({ 10: prJson(10, pr) }) }));
+  assert.match(msg, /puladas \(já encerradas por este PR\): GM-20/);
+  assert.match(msg, /Aviso do plano: .*GM-20 está em 2 checkouts/);
+});
+
+test('sem-aviso-nada-aparece: a recusa e o sucesso sem aviso não trazem `aviso_plano`, "null" nem "undefined" (decidir, sombra, medir, vaga)', async () => {
+  const m = mundo();
+  const b = secundario(m);
+  plano(b, ID, TASKS('T1', 'TB2')); registro(b, ID);
+  diarioPronto(m.raiz, ID, ['T1']);
+  const r = entregaCli('decidir', b);
+  assert.equal(r.j.erro, 'entrega_incompleta');
+  assert.equal(Object.hasOwn(r.j, 'aviso_plano'), false, JSON.stringify(r.j));
+  const rs = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'NAO', '--pergunta', 'x?', '--entrega', ID], b);
+  assert.equal(rs.j.erro, 'task_fora_do_plano');
+  assert.equal(Object.hasOwn(rs.j, 'aviso_plano'), false, JSON.stringify(rs.j));
+  const md = medir(b, { rodar: rodarMedir(m.raiz), agentes: { session_id: 'S1', agentes: [] }, timeoutMs: 5000, agora: () => Date.now() });
+  assert.equal(md.ok, true, JSON.stringify(md));
+  assert.equal(JSON.stringify(md.avisos ?? []).match(/null|undefined/), null, JSON.stringify(md.avisos));
+  const m2 = mundo();
+  const b2 = secundario(m2);
+  plano(b2, ID, TASKS('T1'));
+  ev(m2.raiz, ID, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  await assert.rejects(fechar(vagaEmProcesso(m2, b2)), (e) => e instanceof Falha && e.erro === 'task_em_voo' && e.message === 'a vaga tem task em voo (T1): ela não fecha');
+  const m3 = mundo();
+  const b3 = secundario(m3);
+  ev(m3.raiz, ID, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  await assert.rejects(fechar(vagaEmProcesso(m3, b3)), (e) => e instanceof Falha && e.erro === 'diario_ilegivel' && e.message === 'o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo');
+});
+
+test('vaga-fecha-com-o-aviso: sem task em voo e a dona da vaga morta, o fechar termina ok e leva o aviso do checkout (2 secundários) (T9bm)', async () => {
+  const m = mundo();
+  secundario(m, ID, 'a'); secundario(m, ID, 'c');
+  plano(m.raiz, ID, TASKS('T1'));
+  const r = await fechar(vagaEmProcesso(m, m.raiz, { posseMorta: true }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.match(String(r.aviso_plano), /2 checkouts/);
+  const m2 = mundo();
+  plano(m2.raiz, ID, TASKS('T1'));
+  const r2 = await fechar(vagaEmProcesso(m2, m2.raiz, { posseMorta: true }));
+  assert.equal(r2.ok, true);
+  assert.equal(Object.hasOwn(r2, 'aviso_plano'), false);
 });

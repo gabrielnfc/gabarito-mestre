@@ -635,7 +635,7 @@ async function recuperar(deps, apelido) {
 function tasksDaVaga(deps, reg, entrega) {
   // GM-37 T9 (REQ-PAR-1): o diário é o da raiz PRINCIPAL do clone da vaga (se `reg.raiz` for um checkout secundário, o diário de lá está vazio e a vaga fecharia com task em voo);
   // o plano é o do checkout da entrega (`dirDoPlano`). Sem saber qual é a raiz principal, ou com um dos dois planos ilegível, recusa: nunca vira lista vazia.
-  const recusa = (aviso = null) => new deps.Falha('diario_ilegivel', `o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo${aviso === null ? '' : ` (${aviso})`}`);
+  const recusa = (motivo) => new deps.Falha('diario_ilegivel', `o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo (${motivo})`);
   // 1 s por git (e não os 5 s do padrão): a soma, com o git travado, cabe nos prazos de quem chama; o prazo volta ao padrão
   definirPrazoGit(1000);
   let wt;
