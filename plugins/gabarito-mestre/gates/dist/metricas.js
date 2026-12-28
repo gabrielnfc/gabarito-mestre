@@ -115,6 +115,8 @@ const cruzar = (x      , y      )       => menos(x, menos(x, y));
 // ── a medida ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const segundos = (ms        )         => ms / 1000;
+const menor = (xs          )         => xs.reduce((a, b) => Math.min(a, b), Infinity);
+const maior = (xs          )         => xs.reduce((a, b) => Math.max(a, b), -Infinity);
 
 function medirEntrega(entrega        , eventos         )           {
   // o que não é lista não tem `.some`: lança aqui e `metricasDaEntrega` devolve o mesmo "não sei"
@@ -127,7 +129,8 @@ function medirEntrega(entrega        , eventos         )           {
   // a janela
   const inicios = evs.filter((e) => e.tipo === 'task.iniciada').map(tempo);
   const naPublicacao = evs.filter((e) => !PUBLICACAO.has(e.tipo)).map(tempo);
-  const janela     = inicios.length === 0 ? [0, 0] : [Math.min(...inicios), Math.max(...naPublicacao)];
+  // sem task iniciada o início é +Infinity e o fim -Infinity: a janela fica vazia (nenhum intervalo cabe nela) e toda medida é 0
+  const janela     = [menor(inicios), maior(naPublicacao)];
   const fim = janela[1];
 
   // por task: o agente, o teto, as rodadas e a aprovada até a integrada
@@ -166,8 +169,8 @@ function medirEntrega(entrega        , eventos         )           {
       } else if (e.tipo === 'task.concluida' || e.tipo === 'review.veredito') {
         if (aberto !== null && ts >= aberto) (ts - aberto > LIMITE_MS ? longos : curtos).push([aberto, ts]);
         aberto = null;
-      } else if (e.tipo === 'task.reaberta') {
-        // a retomada abandona a tentativa; o `task.bloqueada` e o `task.fora` não precisam de linha: saem de estado em que só uma `task.iniciada` nova abre o próximo intervalo
+      } else {
+        // qualquer outro evento de task (a retomada, o bloqueio, o corte, a integração) abandona a tentativa que ficou aberta: ela não conta
         aberto = null;
       }
       if (depois === 'no_teto' && antes !== 'no_teto') {
@@ -183,12 +186,10 @@ function medirEntrega(entrega        , eventos         )           {
       if (antes === 'aprovada' && depois === 'concluida') aprovadaRodada = null;
       if (depois === 'aprovada' && antes !== 'aprovada') {
         aprovadaDesde = ts;
-      } else if (antes === 'aprovada' && depois !== 'aprovada') {
-        if (depois === 'integrada' && aprovadaDesde !== null) {
-          integradas++;
-          integradasMs += Math.max(0, ts - aprovadaDesde);
-        }
-        aprovadaDesde = null;
+      } else if (antes === 'aprovada' && depois === 'integrada' && aprovadaDesde !== null) {
+        // `aprovadaDesde` não precisa zerar ao sair da aprovação: só se chega a `integrada` de `aprovada`, e toda entrada em `aprovada` o refaz
+        integradas++;
+        integradasMs += Math.max(0, ts - aprovadaDesde);
       }
       antes = depois;
     }
@@ -233,11 +234,9 @@ function medirEntrega(entrega        , eventos         )           {
       case 'duvida.aberta':
         if (valida && d.categoria !== 'tecnica') donoAberto.set(`${e.sessao}:${e.seq}`, ts);
         break;
-      case 'dono.resposta': {
-        const id = fechaPorResposta(e);
-        if (id !== null) fecharDono(id, ts);
+      case 'dono.resposta':
+        fecharDono(fechaPorResposta(e), ts); // `null` (o que não fecha pergunta) não casa com nenhum item
         break;
-      }
       case 'fila.resolvida':
         if (valida) fecharDono(d.item, ts);
         break;
@@ -266,8 +265,8 @@ function medirEntrega(entrega        , eventos         )           {
         break;
       case 'espera.declarada': {
         // a MESMA leitura do núcleo: a declaração que ele não lê (forma, prazo no passado, acima de 4 h) não vale aqui também
-        // (é ESTA declaração a que o núcleo lê: o mesmo motivo, a mesma task e o mesmo prazo; a vigente da chave pode ser outra, anterior)
-        const vale = esperasVigentes(evs.slice(0, i + 1), e.ts).some((v) => v.motivo === d.motivo && (v.task ?? '') === (typeof d.task === 'string' ? d.task : '') && v.ate === d.ate);
+        // (é ESTA declaração a que o núcleo lê: o mesmo motivo e o mesmo prazo; a vigente da chave pode ser outra, anterior. A task não entra: a mesma espera de outra task tem o mesmo motivo e o mesmo prazo e já cobre o intervalo)
+        const vale = esperasVigentes(evs.slice(0, i + 1), e.ts).some((v) => v.motivo === d.motivo && v.ate === d.ate);
         if (!vale) break;
         const chave = chaveDaEspera(d);
         fecharEspera(chave, ts);

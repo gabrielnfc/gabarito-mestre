@@ -115,6 +115,20 @@ test('metricas-teto-fechado-por: só a liberação do dono (task.reaberta ou tas
   assert.equal(e.com_agente_s, 50 * MIN);
 });
 
+test('metricas-teto-com-eventos-dentro: o teto vai de entrar a sair, com vários eventos no meio; o tempo parado antes dele não é teto nem "esperou o dono"', () => {
+  const d = diario();
+  impl(d, 0, 'T0', 10); // e uma folga parada de 10 a 50
+  ateOTeto(d, 'T1', 50); // teto a partir de 90
+  d.add(100, 'task.iniciada', { task: 'T1', papel: 'revisor' });
+  d.add(110, 'review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 3, blocker: 1, major: 0 });
+  d.add(150, 'task.reaberta', { task: 'T1', origem: 'retomada' });
+  d.add(220, 'task.reaberta', { task: 'T1', origem: 'dono' });
+  const m = medir(d);
+  assert.equal(m.com_agente_s, 60 * MIN);
+  assert.deepEqual(m.parado_por_causa, comCausas({ sem_causa: 40 * MIN, teto: 120 * MIN }));
+  assert.equal(m.esperou_o_dono_s, 120 * MIN, 'só o teto (liberado pelo dono), nunca a folga de antes');
+});
+
 // ── cena 2: a espera declarada por motivo ────────────────────────────────────────────────────────────────────────────────
 
 const espera = (d: D, min: number, motivo: string, dur: number, extra: Dados = {}, renovacao = 0) => d.add(min, 'espera.declarada', { motivo, ref: 'banco do teste', ate: iso(min + dur), renovacao, ...extra });
@@ -134,8 +148,12 @@ test('metricas-espera-por-motivo: espera declarada de 1 h por recurso ⇒ 1 h em
 test('metricas-espera-fim: a espera termina no prazo `ate`, no `espera.encerrada` da mesma chave ou na declaração seguinte da chave (a renovação), o que vier primeiro', () => {
   const base = (): D => { const d = diario(); impl(d, 0, 'T1', 10); return d; };
   // encerrada antes do prazo: vale a encerrada
-  const a = base(); espera(a, 10, 'recurso', 60); a.add(40, 'espera.encerrada', { motivo: 'recurso' });
-  assert.equal(medir(a).parado_por_causa['espera:recurso'], 30 * MIN, 'encerrada antes do prazo');
+  const a = base(); espera(a, 10, 'recurso', 60); a.add(40, 'espera.encerrada', { motivo: 'recurso' }); a.add(100, 'sessao.retomada', {});
+  assert.equal(medir(a).parado_por_causa['espera:recurso'], 30 * MIN, 'encerrada antes do prazo (e antes do fim da janela)');
+  // duas tasks com a mesma espera por motivo são 2 esperas: a encerrada de uma não fecha a outra, nem a declaração de uma renova a outra
+  const duas = base(); impl(duas, 10, 'T2', 5); impl(duas, 15, 'T3', 5);
+  espera(duas, 20, 'recurso', 60, { task: 'T2' }); espera(duas, 40, 'recurso', 60, { task: 'T3' }); duas.add(60, 'espera.encerrada', { motivo: 'recurso', task: 'T3' }); duas.add(150, 'sessao.retomada', {});
+  assert.equal(medir(duas).parado_por_causa['espera:recurso'], 60 * MIN, 'T2 de 20 a 80 (o prazo) e T3 de 40 a 60: a união é 20 a 80');
   // prazo antes da encerrada: vale o prazo
   const b = base(); espera(b, 10, 'recurso', 60); b.add(120, 'espera.encerrada', { motivo: 'recurso' });
   assert.equal(medir(b).parado_por_causa['espera:recurso'], 60 * MIN, 'prazo antes da encerrada');
@@ -179,6 +197,12 @@ test('metricas-espera-ilegivel: espera sem prazo no futuro ou com prazo acima de
   assert.deepEqual([outroMotivo.parado_por_causa['espera:recurso'], outroMotivo.parado_por_causa['espera:dependencia']], [60 * MIN, 0], 'outro motivo ilegível');
   const outraTask = medir(ruim({ task: 'T1' }));
   assert.deepEqual([outraTask.parado_por_causa['espera:recurso'], outraTask.parado_por_causa.sem_causa], [60 * MIN, 50 * MIN], 'a mesma chave com task é outra chave: a ilegível dela não vale, e a da entrega segue');
+  // o mesmo prazo de uma espera vigente não torna legível a declaração de OUTRO motivo que tem forma inválida (renovação 9)
+  // (a vigente é a de motivo mais adiante na ordem das causas, para a ilegível aparecer se vazar: quem vem antes na ordem fica com a hora)
+  const igual = diario(); impl(igual, 0, 'T1', 10); espera(igual, 10, 'dependencia', 60);
+  igual.add(30, 'espera.declarada', { motivo: 'recurso', ref: 'x', ate: iso(70), renovacao: 9 });
+  igual.add(120, 'sessao.retomada', {});
+  assert.deepEqual([medir(igual).parado_por_causa['espera:recurso'], medir(igual).parado_por_causa['espera:dependencia']], [0, 60 * MIN], 'outro motivo, mesmo prazo, forma inválida');
   // a espera vigente que ninguém encerra vai até o prazo, não até o fim da janela (que vem depois)
   const aberta = diario(); impl(aberta, 0, 'T1', 10); espera(aberta, 10, 'recurso', 60); aberta.add(120, 'sessao.retomada', {});
   assert.deepEqual([medir(aberta).parado_por_causa['espera:recurso'], medir(aberta).parado_por_causa.sem_causa], [60 * MIN, 50 * MIN], 'prazo antes do fim da janela');
@@ -299,6 +323,22 @@ test('metricas-agente-no-limite: exatamente 3 h contam com o agente; 3 h e 1 s v
   const c = medir(cobre);
   assert.equal(c.com_agente_s, 30 * MIN);
   assert.deepEqual(c.fora_do_limite, { intervalos: 1, s: 270 * MIN });
+  // o intervalo curto de outro agente que COMEÇA antes do longo (a ponta de cima é do longo) e o que o cobre inteiro
+  const antes = diario();
+  antes.add(0, 'task.iniciada', { task: 'T2', papel: 'implementador' });
+  antes.add(10, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  antes.add(30, 'task.concluida', { task: 'T2' });
+  antes.add(300, 'task.concluida', { task: 'T1' });
+  assert.deepEqual([medir(antes).com_agente_s, medir(antes).fora_do_limite], [30 * MIN, { intervalos: 1, s: 270 * MIN }], 'o longo de 10 a 300 perde só o 10 a 30 (que é do outro agente)');
+  const coberto = diario();
+  coberto.add(0, 'task.iniciada', { task: 'T2', papel: 'implementador' });
+  coberto.add(10, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  coberto.add(150, 'task.concluida', { task: 'T2' });
+  coberto.add(150, 'task.iniciada', { task: 'T2', papel: 'revisor' });
+  coberto.add(300, 'task.concluida', { task: 'T1' });
+  coberto.add(310, 'review.veredito', { task: 'T2', veredito: 'REPROVADO', rodada: 1, blocker: 1, major: 0 });
+  const k = medir(coberto);
+  assert.deepEqual([k.com_agente_s, k.fora_do_limite, k.parado_s], [310 * MIN, { intervalos: 1, s: 0 }, 0], 'o longo (10 a 300) está inteiro dentro do tempo dos 2 intervalos curtos de T2 (0 a 310): nada sobra à parte');
 });
 
 test('metricas-agente-paralelo-e-abandonado: dois agentes ao mesmo tempo contam uma vez (união); a retomada abandona o intervalo e ele não conta (nem quando um veredito avulso chega depois)', () => {
@@ -394,6 +434,8 @@ test('metricas-aprovada-a-integrada: aprovada às 10h e integrada às 11h ⇒ 1 
   rev(re, 40, 'T1', 10, 'APROVADO', 1);
   re.add(80, 'task.integrada', { task: 'T1' });
   assert.deepEqual(medir(re).aprovada_a_integrada, { tasks: 1, s: 30 * MIN }, 'conta da aprovação nova (50), não da anulada (20)');
+  // a reentrega (`task.concluida` sem agente aberto) não vira intervalo de agente
+  assert.deepEqual([medir(re).com_agente_s, medir(re).fora_do_limite], [30 * MIN, { intervalos: 0, s: 0 }], 'só os 3 intervalos de verdade: 0-10, 10-20 e 40-50');
   // 2 tasks somam
   const duas = diario();
   impl(duas, 0, 'T1', 10); rev(duas, 10, 'T1', 10, 'APROVADO', 1); duas.add(40, 'task.integrada', { task: 'T1' });

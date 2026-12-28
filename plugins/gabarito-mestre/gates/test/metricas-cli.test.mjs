@@ -85,6 +85,7 @@ function foto(raiz) {
 test('metricas-cli: pelo loop.mjs real, numa entrega, com e sem --json; sem --json traz também o texto para o dono ler', () => {
   const { raiz } = repo();
   gravar(raiz, 'GM-1', SESSAO, CENA_TETO);
+  gravar(raiz, 'GM-2', SESSAO, CENA_TETO); // outra entrega com diário: `--entrega GM-1` não a traz
   const sem = cli(['metricas', '--entrega', 'GM-1'], raiz);
   assert.equal(sem.rc, 0, sem.out + sem.err);
   assert.equal(sem.j.ok, true);

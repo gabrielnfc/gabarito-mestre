@@ -27,10 +27,10 @@ export function entregasDe(nomes, tem) {
   return nomes.filter((n) => ENTREGA_RE.test(n) && tem(n)).sort();
 }
 
-/** As entregas com diário em `base`. Pasta que não lista ⇒ nenhuma; só pasta conta (arquivo com nome de entrega não é entrega). */
+/** As entregas com diário em `base`. Pasta que não lista ⇒ nenhuma; arquivo com nome de entrega não tem `events.*` dentro (`temDiario` é falso), então também fica fora. */
 function entregasComDiario(base) {
   let nomes;
-  try { nomes = readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return []; }
+  try { nomes = readdirSync(base); } catch { return []; }
   return entregasDe(nomes, (n) => temDiario(join(base, n)));
 }
 
