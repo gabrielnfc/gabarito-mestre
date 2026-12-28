@@ -323,11 +323,12 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
       });
     } catch (e) {
       // sem `restauro` o erro veio antes de mexer no arquivo; com ele, só tira a marca quem restaurou
+      let av = null;
       if (marca !== undefined && (e?.restauro === undefined || e.restauro.ok === true)) {
-        const av = tirar(marca, rr.recurso);
+        av = tirar(marca, rr.recurso);
         if (av !== null && e instanceof Falha) e.extra = { ...e.extra, aviso: [av] };
       }
-      if (!(e instanceof Falha) && e?.restauro === undefined && /^mutação /.test(String(e?.message))) throw new Falha('mutacao_invalida', `${primeiraLinha(e.message)}; nada foi aplicado`, { resultados });
+      if (!(e instanceof Falha) && e?.restauro === undefined && /^mutação /.test(String(e?.message))) throw new Falha('mutacao_invalida', `${primeiraLinha(e.message)}; nada foi aplicado`, { resultados, ...(av === null ? {} : { aviso: [av] }) });
       throw e;
     }
     if (marca !== undefined) {
