@@ -2354,12 +2354,12 @@ test('changelog-ajustes-finais-2-9-0: "Para quem já usa" diz o `proxima` encerr
   assert.match(met, /dão `total: 4` e `sem_categoria: 0`, quando o certo é 2; com a rodada 2 repetida no teto \(r1, r2 e r2 de novo\), `total: 3` e `sem_categoria: 0`\. O `por_categoria` sai certo\./);
   assert.doesNotMatch(met, /2 vereditos da mesma rodada/);
   const enc = linhaCom(lim, /^- A conversa numa entrega encerrada que tem `plano\.json` só fica sem o aviso de pouso/, 'Limites declarados');
-  assert.match(enc, /só fica sem o aviso de pouso enquanto o diário não tem o PR mesclado dela medido \(o fato `pr`\)/);
-  assert.match(enc, /sem o fato, a ponte devolve a entrega com `plano\.json` e o mod a lê como loop ativo/);
-  assert.match(enc, /com o fato, devolve `entrega: null` e o mod a lê como conversa sem loop e avisa/);
-  assert.match(enc, /Medido em cena de teste, com o plano todo integrado, com e sem o fato\./);
-  // a frase falsa da r3 (a entrega encerrada nunca recebe o aviso) não volta
-  assert.doesNotMatch(enc, /não recebe o aviso|Só a conversa sem entrega|Toda conversa tem o aviso|`pousar`|entrega_publicada/);
+  assert.match(enc, /só fica sem o aviso de pouso enquanto a última PR dela no diário \(a de maior número, o fato `pr`\) não está mesclada, ou há PR dela aberta:/);
+  assert.match(enc, /sem PR no diário, com a última fechada sem merge ou com PR aberta, a ponte devolve a entrega com `plano\.json` e o mod a lê como loop ativo;/);
+  assert.match(enc, /com a última mesclada e nenhuma aberta, devolve `entrega: null` e o mod a lê como conversa sem loop e avisa\./);
+  assert.match(enc, /Medido em cena de teste, com o plano todo integrado, nas 4 situações\./);
+  // as frases falsas valem na seção inteira, não só na linha do limite: posta como item novo, a frase falsa também cai
+  assert.doesNotMatch(lim, /não recebe o aviso|Só a conversa sem entrega|Toda conversa tem o aviso|`pousar`|entrega_publicada/);
 });
 
 test('ci-teto-do-mod: o MOD_TEST_TIMEOUT do ci.yml é 3 vezes a mediana arredondada da amostra de 20 runs que o comentário traz (378)', () => {
