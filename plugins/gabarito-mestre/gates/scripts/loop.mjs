@@ -110,10 +110,12 @@ import * as loopFila from './loop-fila.mjs';
 import * as loopDono from './loop-dono.mjs';
 import * as loopEspera from './loop-espera.mjs';
 import * as loopIntegrar from './loop-integrar.mjs';
+import * as loopMetricas from './loop-metricas.mjs';
 import * as loopMutacoes from './loop-mutacoes.mjs';
 import { refs as comandoRefs, avisoSemOriginHead, comandoRefsPreparar, MOTIVO_SEM_ORIGIN_HEAD } from './loop-refs.mjs';
 import * as loopRecibo from './loop-recibo.mjs';
 import * as loopRecurso from './loop-recurso.mjs';
+import * as loopVeredito from './loop-veredito.mjs';
 import { exigirPosse, rodarProcesso, sessao as comandoSessao, vaga as comandoVaga } from './loop-vaga.mjs';
 import { clonar, nomeBanco, soltar, validarDb } from './db-template.mjs';
 
@@ -263,15 +265,19 @@ const ESPEC = {
   esperar: { pos: 0, flags: ['entrega', 'sessao', 'motivo', 'ref', 'ate', 'task', 'encerrar', 'decisao'] },
   // GM-33 T23 (REQ-CTX-1): `recibo --de <json>` valida o recibo do papel e imprime o texto (não grava nada); com `--mensagem`, a mensagem de até 400 caracteres (só do orquestrador, pela guarda). A forma é a do módulo.
   recibo: { pos: 0, flags: ['de', 'mensagem'], semValor: ['mensagem'] },
+  // GM-28 T1 (REQ-REG-7, REQ-MET-1): o review da entrega (`loop-veredito.mjs`, T9) e as métricas do diário (`loop-metricas.mjs`, T10). Nascem ligados ao despacho e respondem `nao_implementado` (rc 1, nada
+  // gravado, sem pedir entrega nem plano) até o módulo de cada um ser preenchido. O despacho confere só os posicionais (1: APROVADO|REPROVADO; metricas: nenhum) e as flags da lista; o valor de cada flag é do módulo. `--json` não leva valor.
+  'veredito-entrega': { pos: 1, flags: ['entrega', 'sessao', 'sha', 'rodada', 'blocker', 'major', 'relatorio'] },
+  metricas: { pos: 0, flags: ['entrega', 'json'], semValor: ['json'] },
 };
 /** Comandos que desviam antes de `contexto` e `carregarPlano`: o módulo recebe `deps` e confere a forma. */
-const CMDS_DE_MODULO = ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar', 'recibo'];
+const CMDS_DE_MODULO = ['refs', 'assumir', 'mutar', 'mutacoes', 'recurso', 'esperar', 'recibo', 'veredito-entrega', 'metricas'];
 export const ESPEC_DO_CLI = ESPEC;
 
 /** Argumentos estritos. Flag desconhecida, sem valor ou repetida e posicional a mais ou a menos é uso (rc 2). */
 function lerArgs(argv) {
   const [cmd, ...resto] = argv;
-  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]… [--categoria <c> [--task <T>]]  [--entrega GM-10] | fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t> | vaga registrar <apelido> --raiz <caminho> [--recursos a,b] [--mcp <arquivo>] | vaga listar | sessao abrir <apelido> --entrega <ID> --assunto <t> | sessao mostrar|recuperar|fechar|assumir <apelido> | refs preparar | assumir <task> | mutar <task> (<nome> | --arquivo <json>) | mutacoes <task> --de <arquivo> | recurso limpar <nome> | esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>] | esperar --encerrar <motivo> [--task <T>] | recibo --de <json> [--mensagem]';
+  const uso = 'uso: loop.mjs proxima | abrir|fechar|integrar|concluir|reabrir <task> | reabrir <task> --origem sombra --fonte <f> | adiar|cortar <task> --motivo <t> --origem sombra --fonte <f> | liberar <task> --origem sombra --hash <h> | concluir <task> --motivo <gate|sombra|dono> | bloqueio <task> --negacao <texto> | iniciar <task> <papel> [--modelo <haiku|sonnet|opus|fable>] [--executor orquestrador --motivo <t>] | veredito <task> <APROVADO|REPROVADO> <rodada> <blocker> <major> | parar <motivo> | ci <verde|vermelho> [--alvo homolog] | desvio <task> --req --evidencia --arquivos --causa | descoberta --evidencia --causa | emenda propor [--req] [--task] --diff --fato --alternativa --evidencia --causa [--arquivos] [--origem sombra] | emenda julgar <seq> <aprovar|rejeitar> | emenda aplicar <seq> | aprendizado <E|A> <D|M> --regra --entra-em [--gatilho --eventos --fonte --numero --substitui] | aprendizado nada --gatilho --motivo | aprendizados [--para <destino>] | aprendizados --exportar | pousar | registro | decidido (--texto <t> | --nada) | anotar --tipo <ideia|desvio|assunto|duvida|pendencia> --texto <t> [--opcao <r>]… [--categoria <c> [--task <T>]]  [--entrega GM-10] | fila listar [--vivos <n>] | fila resolver <sessao>:<seq> --resultado <t> | vaga registrar <apelido> --raiz <caminho> [--recursos a,b] [--mcp <arquivo>] | vaga listar | sessao abrir <apelido> --entrega <ID> --assunto <t> | sessao mostrar|recuperar|fechar|assumir <apelido> | refs preparar | assumir <task> | mutar <task> (<nome> | --arquivo <json>) | mutacoes <task> --de <arquivo> | recurso limpar <nome> | esperar --motivo <m> --ref <r> --ate <HH:MM|ISO> [--task <T>] | esperar --encerrar <motivo> [--task <T>] | recibo --de <json> [--mensagem] | veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo> | metricas [--entrega <ID>] [--json]';
   if (typeof cmd !== 'string' || !Object.hasOwn(ESPEC, cmd)) throw new Falha('uso', `comando desconhecido ou ausente. ${uso}`, {}, 2);
   const esp = ESPEC[cmd];
   // GM-31 T6: o subcomando vem antes de qualquer flag. `fila --resultado x resolver s:1` é uso (rc 2) e nada é lido nem gravado: a guarda vê o subcomando logo depois do comando.
@@ -2619,7 +2625,7 @@ async function vagaOuSessao(cmd, pos, flags, cwd) {
 }
 
 /**
- * GM-27 T5: `refs`, `assumir`, `mutar`, `mutacoes`, `recurso` e `esperar` desviam antes de `contexto` e `carregarPlano`; cada um vive no módulo dele, com as dependências injetadas
+ * GM-27 T5: `refs`, `assumir`, `mutar`, `mutacoes`, `recurso` e `esperar` (e, GM-28 T1, `veredito-entrega` e `metricas`) desviam antes de `contexto` e `carregarPlano`; cada um vive no módulo dele, com as dependências injetadas
  * (como `loop-vaga.mjs`). `contexto` e `carregarPlano` chegam como funções: o módulo que precisa da entrega as chama, e `nao_implementado` não depende de entrega nem de plano.
  * O que o módulo lança fora de `Falha` vira `excecao` sem o texto original (que pode citar caminho de clone, de conta ou URL).
  */
@@ -2630,6 +2636,7 @@ async function comandoDeModulo(cmd, pos, flags, cwd) {
   };
   const corpo = {
     refs: comandoRefs, assumir: loopDono.assumir, mutar: loopMutacoes.mutar, mutacoes: loopMutacoes.mutacoes, recurso: loopRecurso.recurso, esperar: loopEspera.esperar, recibo: loopRecibo.recibo,
+    'veredito-entrega': loopVeredito.vereditoEntrega, metricas: loopMetricas.metricas,
   }[cmd];
   try {
     return await corpo(deps, pos, flags);
