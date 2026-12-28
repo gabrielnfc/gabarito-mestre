@@ -78,11 +78,12 @@ import {
   chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
+import { acharWorktree, caminhoDaWorktree, esquecerWorktrees, worktreesDe } from '../lib/base-entrega.mjs';
 import { PADROES } from '../lib/git.mjs';
 import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
@@ -217,6 +218,8 @@ function gitDisseNaoERepositorio(cwd, e) {
  * sem "not a git repository" (licença do Xcode, executável ausente, dono suspeito) ⇒ `git_indisponivel`: a causa lida do stderr em 1 linha e a saída (o comando que conserta, ou o git direto no PATH).
  */
 function falhaDeRepositorio(cwd, e, texto) {
+  // A pasta de onde o comando roda foi apagada (a worktree já fechada): o git não "recusou", a pasta não existe, e não há comando que a conserte.
+  if (typeof cwd === 'string' && !existsSync(cwd)) return new Falha('fora_de_repo', `${texto}: a pasta ${cwd} não existe (apagada, talvez a worktree em que este comando rodava já foi fechada); entre numa pasta que existe, como a raiz do repositório, e repita`);
   if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo', `${texto} (${e.message})`);
   const ausente = e.codigo === 'ENOENT';
   const linha = String(e.saida ?? '').replace(/\s+/g, ' ').trim();
@@ -837,25 +840,41 @@ function resolverOperacao(c, plano, verbo, task, resultado, motivoInicial) {
 
 // ─────────────────────────────────────────────────────────────── worktrees
 
+/** Onde o `abrir` CRIA a worktree da task (a T6 troca por `<entrega>/<task>`). Quem LÊ ou age em worktree já aberta usa `worktreeViva` ou `acharWorktree`, nunca este. */
 const caminhoWt = (c, task) => join(c.raiz, '.harness', 'worktrees', task);
 const ramo = (c, task) => `wt/${c.entrega}-${task}`;
 
-function worktreesRegistradas(raiz) {
-  const saida = git(raiz, 'worktree', 'list', '--porcelain');
-  const caminhos = [];
-  for (const l of saida.split('\n')) {
-    if (!l.startsWith('worktree ')) continue;
-    const p = l.slice(9);
-    try { caminhos.push(realpathSync(p)); } catch { caminhos.push(p); }
-  }
-  return caminhos;
+/**
+ * A worktree viva da task: a do caminho novo `<entrega>/<task>` ou a antiga `<task>` (`acharWorktree`, que só recusa a antiga na branch de task de OUTRA entrega).
+ * `ausente` ⇒ `worktree_ausente` (o texto diz se há pasta sem registro ou worktree de outra entrega); o git que falha NÃO é "ausente": a causa sobe como exceção (`excecao`, o código de hoje).
+ */
+function worktreeViva(c, task) {
+  const r = acharWorktree(c.raiz, c.entrega, task);
+  if (r.estado === 'achada') return r.caminho;
+  if (r.estado === 'git_falhou') throw new Error(`não consegui ver as worktrees do git para achar a de ${task} (${r.causa}); nada foi feito`);
+  const novo = caminhoDaWorktree(c.raiz, c.entrega, task);
+  const antigo = caminhoWt(c, task);
+  const lista = worktreesDe(c.raiz);
+  const registrada = (p) => {
+    try {
+      const rp = realpathSync(p);
+      return lista.ok ? lista.blocos.slice(1).find((b) => b.caminho === rp && !b.prunable) ?? null : null;
+    } catch { return null; }
+  };
+  const dOutra = existsSync(antigo) ? registrada(antigo) : null;
+  if (dOutra !== null) throw new Falha('worktree_ausente', `${relative(c.raiz, antigo)} é a worktree da task ${task} de outra entrega (branch ${dOutra.branch ?? 'HEAD solto'}); esta entrega (${c.entrega}) não tem a dela; rode abrir ${task}`);
+  const pasta = [novo, antigo].find((p) => existsSync(p));
+  if (pasta !== undefined) throw new Falha('worktree_ausente', `${relative(c.raiz, pasta)} existe mas o git não a conhece como worktree`);
+  throw new Falha('worktree_ausente', `não há worktree em ${relative(c.raiz, antigo)}; rode abrir ${task}`);
 }
 
-function worktreeViva(c, task) {
-  const p = caminhoWt(c, task);
-  if (!existsSync(p)) throw new Falha('worktree_ausente', `não há worktree em ${relative(c.raiz, p)}; rode abrir ${task}`);
-  if (!worktreesRegistradas(c.raiz).includes(realpathSync(p))) throw new Falha('worktree_ausente', `${relative(c.raiz, p)} existe mas o git não a conhece como worktree`);
-  return p;
+/** Pasta de onde LER os achados do revisor: a worktree achada; sem ela (ou sem a entrega, como o `sombra.mjs` chama hoje) a antiga, como sempre; o git que falha diz a causa em `falha`. */
+function pastaDaWorktreeParaLer(raiz, entrega, task) {
+  const antigo = join(raiz, '.harness', 'worktrees', task);
+  if (typeof entrega !== 'string') return { wt: antigo, falha: null };
+  const r = acharWorktree(raiz, entrega, task);
+  if (r.estado === 'git_falhou') return { wt: antigo, falha: r.causa };
+  return { wt: r.estado === 'achada' ? r.caminho : antigo, falha: null };
 }
 
 function ramoDoPrincipal(raiz) {
@@ -924,11 +943,11 @@ function lstatOuNull(p) {
  * Limite declarado: o banco da task não é conferido aqui (o nome vem de `nomeBanco`; `fechar` o solta).
  */
 function jaAberta(c, task, branch, v) {
-  const caminho = caminhoWt(c, task);
+  const achada = acharWorktree(c.raiz, c.entrega, task);
+  if (achada.estado !== 'achada') return null; // ausente ou git que falhou: não dá para provar que é a nossa, recusa como antes
+  const caminho = achada.caminho;
   let base;
   try {
-    if (!existsSync(caminho)) return null;
-    if (!worktreesRegistradas(c.raiz).includes(realpathSync(caminho))) return null;
     if (git(caminho, 'symbolic-ref', '-q', 'HEAD') !== `refs/heads/${branch}`) return null;
     base = git(c.raiz, 'config', '--get', `branch.${branch}.gabaritoBase`);
   } catch {
@@ -1076,6 +1095,7 @@ function abrir(c, plano, task) {
   } catch (e) {
     throw new Falha('worktree_falhou', `git worktree add falhou: ${e.message}`);
   }
+  esquecerWorktrees(c.raiz); // a lista que o módulo leu antes não tem a worktree que acabou de nascer
   let banco = 'n/a';
   let clonado = false;
   let tmp = '';
@@ -1214,6 +1234,7 @@ function fechar(c, task) {
   } catch (e) {
     throw new Falha('remove_falhou', `git worktree remove (sem --force) recusou: ${e.message}; a worktree foi mantida`, { banco });
   }
+  esquecerWorktrees(c.raiz); // a lista lida no começo ainda a registra
   if (existsSync(wt)) throw new Falha('remove_falhou', `git worktree remove saiu sem erro, mas ${relative(c.raiz, wt)} continua existindo`, { banco });
   const br = soltarBranch(c, task);
   return { task, worktree: wt, removida: true, banco, ignorados_removidos: ignorados, ...br };
@@ -1904,7 +1925,7 @@ function ofertaDeLiberacao(c, plano, eventos, task, cfgLote, aviso) {
     const saida = saidaDaRecusa(plano, eventos, task, cfgLote);
     return { oferecer: false, motivo: freio?.motivo ?? 'libera_teto_desligado', ...(freio !== null ? { resumo: freio.resumo } : {}), ...(saida !== null ? { saida } : {}), ...total };
   }
-  const pr = progressoDaTask(c.raiz, eventos, task);
+  const pr = progressoDaTask(c.raiz, eventos, task, c.entrega);
   return { oferecer: true, dispensado: pr.dispensado, progresso: pr.progresso, motivo: pr.motivo, exigeAbordagem: !pr.dispensado && pr.progresso !== true, ...total };
 }
 
@@ -2253,7 +2274,9 @@ function enriquecer(c, plano, eventos, item, aviso, extra) {
   if (item.papel !== 'correcao') return saida;
   const ord = ordenar(eventos);
   const reprovado = (ord.ok ? ord.eventos : []).filter((e) => e.tipo === 'review.veredito' && e.dados?.task === item.task && e.dados?.veredito === 'REPROVADO').at(-1);
-  const arq = Number.isInteger(reprovado?.dados?.rodada) ? caminhoAchados(caminhoWt(c, item.task), reprovado.dados.rodada) : null;
+  const { wt: pastaWt, falha: semWt } = pastaDaWorktreeParaLer(c.raiz, c.entrega, item.task);
+  if (semWt !== null) aviso.push(`não achei a worktree de ${item.task} (${semWt}): os achados dela não foram lidos`);
+  const arq = Number.isInteger(reprovado?.dados?.rodada) ? caminhoAchados(pastaWt, reprovado.dados.rodada) : null;
   if (arq !== null && achadosLegiveis(arq)) return { ...saida, achados: arq };
   aviso.push(`achados da task ${item.task} ausentes ou vazios${arq === null ? '' : ` em ${relative(c.raiz, arq)}`}: o revisor precisa regravá-los antes da correção`);
   return { ...saida, achados: null };
@@ -2989,8 +3012,10 @@ async function executar(argv, cwd) {
         ? [`veredito REPROVADO com BLOCKER ou MAJOR sem --categorias: gravado como está e não se repete (outro veredito da mesma rodada é recusado ou conta em dobro); a categoria passa a ser exigida na versão seguinte, então a partir do próximo REPROVADO passe --categorias <a,b> (${CATEGORIAS_DE_ACHADO.join(' | ')}), 1 a ${CATEGORIAS_POR_VEREDITO_MAX} por veredito`] : [];
       // GM-33 T23 (REQ-CTX-1): o relatório e o recibo do revisor, da rodada do veredito; o `sha` esperado é o do `iniciar revisor` (o commit que ele recebeu). Ausente é aviso, nunca recusa.
       const shaRecebido = ultimoDaTask(c, task, (e) => e.tipo === 'task.iniciada' && e.dados?.papel === 'revisor')?.dados?.sha;
-      const entrega = entregarRelatorioDaTask(c, plano, task, caminhoWt(c, task), 'revisor', () => forma.rodada, { shaEsperado: shaRecebido, resultado: forma.veredito, blocker: forma.blocker, major: forma.major });
-      return { evento, ...(categorias !== undefined ? { categorias } : {}), ...entrega, ...(semCategoria.length > 0 ? { aviso: [...semCategoria, ...(entrega.aviso ?? [])] } : {}) };
+      const { wt: pastaWt, falha: semWt } = pastaDaWorktreeParaLer(c.raiz, c.entrega, task);
+      const entrega = entregarRelatorioDaTask(c, plano, task, pastaWt, 'revisor', () => forma.rodada, { shaEsperado: shaRecebido, resultado: forma.veredito, blocker: forma.blocker, major: forma.major });
+      const avisosDoVeredito = [...semCategoria, ...(semWt === null ? [] : [`não achei a worktree de ${task} (${semWt}): o relatório do revisor foi procurado na pasta antiga`]), ...(entrega.aviso ?? [])];
+      return { evento, ...(categorias !== undefined ? { categorias } : {}), ...entrega, ...(avisosDoVeredito.length > 0 ? { aviso: avisosDoVeredito } : {}) };
     }
     case 'reabrir':
       tarefa(plano, task);
@@ -3067,7 +3092,8 @@ function estadoDaTask(c, task) {
  * Worktree ou `.tmp-gabarito` ausente = nada a mover. `.tmp-gabarito` symlink/arquivo ⇒ `tmpdir_invalido`; rename que falha ⇒ `achados_nao_movidos`.
  */
 function arquivarAchados(c, task) {
-  const wt = caminhoWt(c, task);
+  const { wt, falha } = pastaDaWorktreeParaLer(c.raiz, c.entrega, task);
+  if (falha !== null) throw new Falha('achados_nao_movidos', `não achei a worktree de ${task} para mover os achados do ciclo anterior (${falha}); a liberação não foi gravada`);
   if (lstatOuNull(wt) === null) return;
   const tmp = validarTmp(wt);
   if (tmp === null) return;
@@ -3211,10 +3237,11 @@ export const ACHADO_MAX_BYTES = 40 * 1024;
 /**
  * Achados do CICLO CORRENTE da task (emenda 16 e.2): as rodadas com `review.veredito` da task depois da última `task.reaberta` dela (qualquer
  * origem), ou desde o começo se não houve, na ordem do diário; uma entrada por rodada (a última vence). Cada arquivo
- * `<raiz>/.harness/worktrees/<task>/.tmp-gabarito/review-r<n>.md` vem com estado `integro | cortado | ausente | ilegivel`, sha256 do arquivo
- * inteiro e no máximo `ACHADO_MAX_BYTES` de conteúdo (corte em fronteira de UTF-8). Só lê; symlink (do arquivo ou de `.tmp-gabarito`) é ilegível.
+ * `<worktree da task>/.tmp-gabarito/review-r<n>.md` (a worktree vem de `acharWorktree`: `<entrega>/<task>` ou a antiga `<task>`; sem `entrega` ou sem worktree achada, a antiga)
+ * vem com estado `integro | cortado | ausente | ilegivel`, sha256 do arquivo
+ * inteiro e no máximo `ACHADO_MAX_BYTES` de conteúdo (corte em fronteira de UTF-8). Só lê; symlink (do arquivo ou de `.tmp-gabarito`) é ilegível; o git que falha ao achar a worktree deixa cada rodada `ilegivel` com a causa.
  */
-export function achadosDoCiclo(raiz, eventos, task) {
+export function achadosDoCiclo(raiz, eventos, task, entrega = undefined) {
   const ord = ordenar(eventos);
   const daTask = (ord.ok ? ord.eventos : eventos).filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task);
   let ini = 0;
@@ -3225,14 +3252,15 @@ export function achadosDoCiclo(raiz, eventos, task) {
     porRodada.delete(e.dados.rodada);
     porRodada.set(e.dados.rodada, e.dados);
   }
-  const relTmp = `.harness/worktrees/${task}/${TMP}`;
-  const tmp = join(raiz, '.harness', 'worktrees', task, TMP);
-  let tmpRuim = null;
+  const { wt, falha } = pastaDaWorktreeParaLer(raiz, entrega, task);
+  const relTmp = relative(raiz, join(wt, TMP)).split(sep).join('/');
+  const tmp = join(wt, TMP);
+  let tmpRuim = falha === null ? null : `não achei a worktree de ${task} (${falha})`;
   try {
     const st = lstatSync(tmp);
-    if (st.isSymbolicLink() || !st.isDirectory()) tmpRuim = `${TMP} não é um diretório comum (symlink ou arquivo)`;
+    if (tmpRuim === null && (st.isSymbolicLink() || !st.isDirectory())) tmpRuim = `${TMP} não é um diretório comum (symlink ou arquivo)`;
   } catch (e) {
-    if (e.code !== 'ENOENT') tmpRuim = `${TMP} ilegível (${e.code ?? e.message})`;
+    if (tmpRuim === null && e.code !== 'ENOENT') tmpRuim = `${TMP} ilegível (${e.code ?? e.message})`;
   }
   return [...porRodada.values()].map((d) => {
     const base = { rodada: d.rodada, veredito: d.veredito, blocker: d.blocker, major: d.major, arquivo: `${relTmp}/review-r${d.rodada}.md` };
@@ -3283,7 +3311,7 @@ export function hashDaLiberacao(plano, eventos, task, raiz, achados) {
   const aprovadas = est.aprovadas.filter((p) => daAncora(p, task, reqs));
   const versao = aprovadas.length === 0 ? 0 : aprovadas[aprovadas.length - 1].seq;
   try {
-    const insumo = insumoDaLiberacao(achados ?? achadosDoCiclo(raiz, eventos, task));
+    const insumo = insumoDaLiberacao(achados ?? achadosDoCiclo(raiz, eventos, task, plano?.entrega));
     // GM-15 T36 r1 (MAJOR-1): o nº do ciclo (ingressos em `no_teto`) entra no hash: cada teto gera pergunta NOVA mesmo com o review idêntico ao do ciclo anterior
     return hashPergunta(`${textoAncora({ task })} insumo:${insumo} ciclo:${tetosDaTask(eventos, task).n}`, versao, perguntaDaLiberacao(task));
   } catch { return null; }
@@ -3334,18 +3362,20 @@ function ultimoReviewDe(dir) {
 
 /**
  * O PROGRESSO MEDIDO da task (GM-15 T36, emenda 24 m.1), a função ÚNICA de `liberar --origem sombra`, da pergunta de liberação e do `proxima`. Fonte dos reviews
- * (arquivados por `arquivarAchados`, que `liberar` chama): o ÚLTIMO ciclo é o `review-r<n>.md` de maior rodada em `.harness/worktrees/<task>/.tmp-gabarito/` (a task
+ * (arquivados por `arquivarAchados`, que `liberar` chama): o ÚLTIMO ciclo é o `review-r<n>.md` de maior rodada em `<worktree da task>/.tmp-gabarito/` (de `acharWorktree`; sem `entrega`, a antiga; a task
  * está no teto, ainda não arquivado); o ANTERIOR é o de maior rodada no `ciclo-<n>/` de maior n do mesmo diretório. 1º teto da task (nenhuma liberação do dono ou
  * da Sombra antes no diário): `dispensado`. Depois: `progressoMedido` (`loop.ts`); review ausente, ilegível ou diretório que não é comum ⇒ `progresso: null`.
  * Devolve `{ dispensado, progresso, motivo }`; só `dispensado` ou `progresso === true` dispensam a `abordagem_nova`.
  */
-export function progressoDaTask(raiz, eventos, task) {
+export function progressoDaTask(raiz, eventos, task, entrega = undefined) {
   const ord = ordenar(eventos);
   const daTask = (ord.ok ? ord.eventos : []).filter((e) => TIPOS_DE_TASK.includes(e.tipo) && e.dados?.task === task);
   if (!daTask.some((e) => e.tipo === 'task.reaberta' && (e.dados?.origem === 'dono' || e.dados?.origem === 'sombra'))) {
     return { dispensado: true, progresso: null, motivo: '1º teto da task: progresso dispensado' };
   }
-  const tmp = join(raiz, '.harness', 'worktrees', task, TMP);
+  const { wt, falha } = pastaDaWorktreeParaLer(raiz, entrega, task);
+  if (falha !== null) return { dispensado: false, ...progressoMedido(null, null), motivo: `não achei a worktree de ${task} (${falha}): sem review para medir` };
+  const tmp = join(wt, TMP);
   const comum = (d) => { try { const st = lstatSync(d); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
   if (!comum(tmp)) return { dispensado: false, ...progressoMedido(null, null), motivo: `${TMP} da task ausente ou não é um diretório comum: sem review para medir` };
   let ciclos = [];
@@ -3401,7 +3431,7 @@ function conferirLiberacao(c, plano, task, hash, eventos, abordagem) {
   }
   // GM-15 T36 (emenda 22 l.2, emenda 24 m.1): o progresso é MEDIDO aqui (`progressoDaTask`), nunca declarado; sem progresso medido (inclusive review ausente ou
   // ilegível) a Sombra só libera com `abordagem_nova`. O 1º teto da task dispensa.
-  const pr = progressoDaTask(c.raiz, eventos, task);
+  const pr = progressoDaTask(c.raiz, eventos, task, c.entrega);
   if (!pr.dispensado && pr.progresso !== true && abordagem === undefined) {
     throw new Falha('sem_progresso_sem_abordagem', `sem progresso medido na task ${task} (${pr.motivo}): a Sombra só libera com --abordagem-nova (replanejar, dividir a task ou emenda proposta); nada foi gravado`);
   }
@@ -3660,11 +3690,21 @@ export async function integrarComGate(cwd, task, opcoes = {}) {
   }
 }
 
-export async function main(argv, cwd = process.cwd()) {
+/** A pasta de onde o comando roda. Apagada (a worktree em que ele rodava já foi fechada), `process.cwd()` lança ENOENT: vira a recusa que diz isso, em vez de derrubar o processo sem resposta. */
+function pastaDoComando() {
+  try {
+    return process.cwd();
+  } catch (e) {
+    if (e?.code !== 'ENOENT') throw e;
+    throw new Falha('fora_de_repo', 'a pasta em que este comando roda não existe (apagada, talvez a worktree em que ele rodava já foi fechada); entre numa pasta que existe, como a raiz do repositório, e repita');
+  }
+}
+
+export async function main(argv, cwd = undefined) {
   let saida;
   let rc = 0;
   try {
-    saida = { ok: true, ...(await executar(argv, cwd)) };
+    saida = { ok: true, ...(await executar(argv, cwd ?? pastaDoComando())) };
   } catch (e) {
     if (e instanceof Falha) {
       saida = { ok: false, erro: e.erro, mensagem: e.message, ...e.extra };

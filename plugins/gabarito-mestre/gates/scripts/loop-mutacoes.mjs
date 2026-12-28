@@ -24,6 +24,7 @@ import { escopoDaTask, projetarEmendas } from '../dist/emenda.js';
 import { formaInvalida } from '../dist/formas.js';
 import { TIPOS_DE_TASK, estadoDe, ordenar } from '../dist/loop.js';
 import { normalizarCaminho } from '../dist/plano.js';
+import { acharWorktree } from '../lib/base-entrega.mjs';
 import { PRAZO_RESTAURO_S, abrirMarca, apontaLimpar, avisoDaRetirada, emUsoPor, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca } from '../lib/restauro.mjs';
 import { aplicarMutacao, rodarShell } from './gate-task.mjs';
 import { dentroDoEscopo, escopo, problemasDeMutacoes } from './plano-executavel.mjs';
@@ -232,8 +233,9 @@ export async function mutar(deps, pos, flags) {
   try {
     const criado = await git(deps, c.raiz, ['worktree', 'add', '--detach', esp, sha]);
     if (criado.rc !== 0) throw new Falha('espelho_falhou', `não consegui criar o espelho no commit ${sha.slice(0, 12)}: ${primeiraLinha(criado.stderr)}; nada foi aplicado`);
-    const wt = join(c.raiz, '.harness', 'worktrees', task);
-    if (existsSync(wt)) await copiarAmbiente(deps, wt, esp);
+    const achada = acharWorktree(c.raiz, c.entrega, task);
+    if (achada.estado === 'git_falhou') throw new Falha('espelho_falhou', `não consegui ver as worktrees do git para copiar o ambiente da task ${task} (${achada.causa}); nada foi aplicado`);
+    if (achada.estado === 'achada') await copiarAmbiente(deps, achada.caminho, esp);
     resultados = await medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste });
   } catch (e) {
     erro = e;
@@ -367,14 +369,20 @@ function resolverCaminho(Falha, raizReal, base, rel) {
 /** Conteúdo igual, não importa a ordem das chaves. */
 const estavel = (v) => JSON.stringify(v, (_k, x) => (x !== null && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
-async function conferirOutraTask(deps, raiz, task) {
+/**
+ * A worktree em que o comando roda é a da task e da entrega pedidas. O caminho novo `<entrega>/<task>` diz as duas; o antigo `<task>` só diz a task (a entrega dele sai da branch, que o `acharWorktree` confere ao achar a worktree).
+ * Entrega diferente recusa `outra_entrega` (citando as duas) antes de olhar a task.
+ */
+async function conferirOutraTask(deps, raiz, entrega, task) {
   const top = await git(deps, deps.cwd, ['rev-parse', '--show-toplevel']);
   if (top.rc !== 0) return;
   let real;
   try { real = realpathSync(top.stdout.trim()); } catch { return; }
   const wts = join(realpathSync(raiz), '.harness', 'worktrees');
   if (real === wts || !dentroDe(wts, real)) return;
-  const dona = relative(wts, real).split(sep)[0];
+  const partes = relative(wts, real).split(sep);
+  const [daEntrega, dona] = partes.length >= 2 ? partes : [undefined, partes[0]];
+  if (daEntrega !== undefined && daEntrega !== entrega) throw new deps.Falha('outra_entrega', `este comando roda na worktree da própria entrega: você está na de ${daEntrega} (task ${dona}), não na de ${entrega}; nada foi gravado`);
   if (dona !== task) throw new deps.Falha('outra_task', `este comando roda na worktree da própria task: você está na de ${dona}, não na de ${task}; nada foi gravado`);
 }
 
@@ -387,7 +395,7 @@ export async function mutacoes(deps, pos, flags) {
   const plano = deps.carregarPlano(c);
   const t = tarefaDoPlano(Falha, plano, task);
   if (t.mutacoes === undefined) throw new Falha('sem_campo_mutacoes', `a task ${task} não declara \`mutacoes\` no plano: o caminho do arquivo é do plano (REQ-PLN-1), não deste comando; nada foi gravado`);
-  await conferirOutraTask(deps, c.raiz, task);
+  await conferirOutraTask(deps, c.raiz, c.entrega, task);
   const eventos = deps.lerDiarioEstrito(c.dirEntrega);
   const fechada = (lidos) => { const e = estadoDaTask(Falha, lidos, task); if (FECHADAS.includes(e)) throw new Falha('task_fechada', `a task ${task} está em ${e}: as mutações dela só mudam por emenda; nada foi gravado`, { task, estado: e }); };
   fechada(eventos);
@@ -403,9 +411,10 @@ export async function mutacoes(deps, pos, flags) {
   const { norm } = caminhoDasMutacoes(Falha, c.raiz, t);
   const noEscopo = escopoDe(plano, eventos, c.raiz, task)(norm);
   const raizReal = realpathSync(c.raiz);
-  const wt = join(c.raiz, '.harness', 'worktrees', task);
-  if (noEscopo && !existsSync(wt)) throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e a worktree dela não existe: rode abrir ${task}; nada foi gravado`);
-  const destino = resolverCaminho(Falha, raizReal, noEscopo ? wt : c.raiz, norm);
+  const achada = acharWorktree(c.raiz, c.entrega, task);
+  if (noEscopo && achada.estado === 'git_falhou') throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e não consegui ver as worktrees do git para achar a dela (${achada.causa}); nada foi gravado`);
+  if (noEscopo && achada.estado !== 'achada') throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e a worktree dela não existe: rode abrir ${task}; nada foi gravado`);
+  const destino = resolverCaminho(Falha, raizReal, noEscopo ? achada.caminho : c.raiz, norm);
   if (!dentroDe(raizReal, destino)) throw new Falha('caminho_fora_da_raiz', `o caminho ${t.mutacoes} resolve para fora da raiz do repositório; nada foi gravado`);
 
   let atual = [];
