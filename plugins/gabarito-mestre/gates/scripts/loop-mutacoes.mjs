@@ -328,6 +328,8 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
         av = tirar(marca, rr.recurso);
       }
       if (!(e instanceof Falha) && e?.restauro === undefined && /^mutação /.test(String(e?.message))) throw new Falha('mutacao_invalida', `${primeiraLinha(e.message)}; nada foi aplicado`, { resultados, ...(av === null ? {} : { aviso: [av] }) });
+      // erro de disco e afins: o texto original fica fora da saída (como em `comandoDeModulo`), mas o aviso da marca que ficou não se perde
+      if (av !== null) throw new Falha('excecao', `mutar ${task}: erro inesperado (o texto original pode citar caminho e fica fora da saída)`, { resultados, aviso: [av] });
       throw e;
     }
     if (marca !== undefined) {
