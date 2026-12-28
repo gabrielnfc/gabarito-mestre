@@ -141,6 +141,7 @@ Procure, por padrão:
 - dispatch sem linha `slots=` no ledger · task com contenda que rodou em paralelo (R21)
 
 Classifique cada achado: BLOCKER / MAJOR / MINOR, numerado, com arquivo:linha ou medição.
+Dê a categoria de cada BLOCKER e MAJOR do REPROVADO (`--categorias a,b` no veredito, 1 a 5, sem repetir): `teste_ausente`, `teste_passa_por_acidente`, `regra_de_acesso`, `regra_de_negocio`, `contrato`, `concorrencia`, `escopo`, `documento`, `outro`.
 Sem BLOCKER nem MAJOR o veredito é APROVADO, com os MINOR relatados. REPROVADO só com MINOR não vale da rodada 2 em diante: o CLI recusa o veredito sem gravar. Falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR; quem aprova ou reclassifica é você, nunca o orquestrador.
 Relatório de subagente é ALEGAÇÃO — confira no código, sempre.
 Achado que você não conseguir provar, marque como suspeita, não como achado.
