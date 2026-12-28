@@ -341,6 +341,7 @@
     "plugins/gabarito-mestre/.claude-plugin/plugin.json",
     "plugins/gabarito-mestre/gates/package.json",
     "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    ".github/workflows/ci.yml",
     "CHANGELOG.md",
     "README.md",
     "docs/backlog.md",
@@ -366,6 +367,7 @@
     "fumaca-gm28-encerrada-e-reaberta e fumaca-gm28-git-parado.",
     "volta-2-8-5: local, com a tag; no CI sai skip, e o limite é declarado.",
     "texto-da-2-9-0: cada teste citado existe com o nome exato; #116 fecha com o teste que a reproduz; #189 fecha, ou sai como parcial se a T0b mandar a forma reduzida; #134, #136 e #153 saem parciais, com o que ficou de fora; #99, #191 e #132 ficam em Adiado, com a versão e a medição.",
+    "ci-teto-do-mod: o MOD_TEST_TIMEOUT do ci.yml vai de 168 para 378, pela regra que já está lá (3 vezes a mediana do passo nos 20 últimos runs verdes, medida em 28/12: 126 s), com a amostra no comentário; nada mais muda no ci.yml.",
     "issues-sem-adiada-fechada: nenhuma issue com item adiado aparece em \"Issues que fecham\".",
     "nenhum-comando-vazio: no fim da entrega nenhum comando do ESPEC responde nao_implementado, conferido pelo CLI real.",
     "Mutações, em fumaca-gm28.test.mjs e skills-shell.test.mjs com --test-name-pattern: T12a a fumaça não confere a categoria nas métricas; T12b o CHANGELOG diz que o pouso sem loop nasce ligado; T12c #99 ou #191 sai como fechada; T12d a volta não lê o diário."
