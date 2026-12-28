@@ -511,28 +511,57 @@ export function raizesDePausa(raizSessao               , raizCwd               )
 /**
  * Raízes do anel (REQ-POU-2). Toda raiz só ACRESCENTA anel: `aneis.ts` testa o caminho contra todas as que o contêm.
  * `todas`: as da pausa mais as worktrees que o git registra em cada uma. `isentas`: só o que tira `.harness/worktrees/<n>` do anel
- * do principal: registro lido de `<ancora>/.git/worktrees` (área do anel), ponteiro em `.git` arquivo, filho direto, caixa exata.
+ * do principal: registro lido de `<ancora>/.git/worktrees` (área do anel), ponteiro em `.git` arquivo, filho direto (GM-37: ou neto, `<entrega>/<task>`), caixa exata.
  * A âncora vem de CLAUDE_PROJECT_DIR, nunca do cwd. Só fs, sem spawn. Qualquer falha de leitura: não entra (nega).
  */
 export function raizesDeAnel(raizes          , ancora               )                                         {
   const todas = [...raizes];
   const isentas           = [];
   const fontes = ancora !== null && !raizes.includes(ancora) ? [...raizes, ancora] : raizes;
+  const doAncora = ancora === null ? [] : worktreesRegistradas(ancora);
   for (const r of fontes) {
-    let nomes          ;
-    try { nomes = readdirSync(join(r, '.git', 'worktrees')); } catch { continue; }
-    for (const n of nomes) {
-      try {
-        const dir = join(r, '.git', 'worktrees', n);
-        const ptr = resolve(dir, readFileSync(join(dir, 'gitdir'), 'utf8').trim());
-        if (basename(ptr) !== '.git' || !lstatSync(ptr).isFile()) continue;
-        const wt = dirname(ptr);
-        if (!todas.includes(wt)) todas.push(wt);
-        if (r === ancora && dirname(wt) === `${ancora}/.harness/worktrees`) isentas.push(wt);
-      } catch { /* ponteiro ilegível: fica no anel do principal */ }
+    for (const wt of r === ancora ? doAncora : worktreesRegistradas(r)) {
+      if (!todas.includes(wt)) todas.push(wt);
+      if (r === ancora && ehIsenta(wt, ancora, doAncora)) isentas.push(wt);
     }
   }
   return { todas, isentas };
+}
+
+const NOME_DE_PASTA_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** As worktrees que o git registra em `<raiz>/.git/worktrees`, pelo ponteiro `gitdir` de cada uma (o nome da pasta do registro não conta). Só fs; entrada ilegível não entra. */
+function worktreesRegistradas(raiz        )           {
+  const achadas           = [];
+  let nomes          ;
+  try { nomes = readdirSync(join(raiz, '.git', 'worktrees')); } catch { return achadas; }
+  for (const n of nomes) {
+    try {
+      const dir = join(raiz, '.git', 'worktrees', n);
+      const ptr = resolve(dir, readFileSync(join(dir, 'gitdir'), 'utf8').trim());
+      if (basename(ptr) !== '.git' || !lstatSync(ptr).isFile()) continue;
+      achadas.push(dirname(ptr));
+    } catch { /* ponteiro ilegível: fica no anel do principal */ }
+  }
+  return achadas;
+}
+
+/**
+ * GM-37 T3 (REQ-PAR-1): a `wt` registrada sai do anel do principal quando é filho direto de `<ancora>/.harness/worktrees` (caminho antigo) ou neto dele,
+ * `<entrega>/<task>`. No neto, a pasta da entrega não é worktree registrada, os dois nomes têm a forma de nome de pasta, o ramo é `wt/<entrega>-<task>` (o que
+ * o `abrir` cria; worktree posta à mão em outro ramo, ou com HEAD solto, fica no anel), a caixa é a exata do registro e nenhum link do caminho sai dele.
+ */
+function ehIsenta(wt        , ancora        , registradas          )          {
+  const wts = `${ancora}/.harness/worktrees`;
+  if (dirname(wt) === wts) return true;
+  const entrega = dirname(wt);
+  if (dirname(entrega) !== wts || !NOME_DE_PASTA_RE.test(basename(entrega)) || !NOME_DE_PASTA_RE.test(basename(wt))) return false;
+  if (registradas.includes(entrega) || ramoDaWorktree(wt) !== `wt/${basename(entrega)}-${basename(wt)}`) return false;
+  try {
+    return realpathSync(wt) === wt;
+  } catch {
+    return false;
+  }
 }
 
 /** O checkout principal da sessão, só por CLAUDE_PROJECT_DIR. Sem a variável, ou com ponteiro ilegível: null, nada é isento. */
@@ -869,30 +898,82 @@ const realOu = (c        )         => {
   }
 };
 
-/** `loop mutacoes <T>`: só de dentro de `<raiz>/.harness/worktrees/<T>` (o `cwd` da chamada, ou o de um `cd` literal antes). */
-function worktreeDaTask(cwd               , ancoraDe                     , tarefa                    )          {
+/** Onde o cwd está: a raiz da worktree, a task e, no caminho `<entrega>/<task>`, a entrega. */
+                                                                                
+
+/**
+ * GM-37 T3: a worktree em que o `cwd` está (já com os links resolvidos), achada pelo registro do git (ponteiro `gitdir`), nunca pelo nome da pasta.
+ * `<wts>/<x>` registrada: a antiga, task `<x>` (um id de task pode ter a forma de entrega). Senão `<wts>/<x>/<y>` registrada: a da entrega `<x>`, task `<y>`.
+ * `<wts>/<x>` sem registro e sem worktree registrada dentro: pasta comum, como hoje (task `<x>`). Pasta de entrega, com worktree registrada dentro,
+ * nunca vale como worktree antiga.
+ */
+function localDaWorktree(c        , ancora        )                         {
+  const wts = `${realOu(ancora)}/.harness/worktrees`;
+  if (!c.startsWith(`${wts}/`)) return null;
+  const [x, y] = c.slice(wts.length + 1).split('/');
+  if (!NOME_DE_PASTA_RE.test(x)) return null;
+  const registradas = worktreesRegistradas(ancora).map(realOu);
+  const antiga = `${wts}/${x}`;
+  if (registradas.includes(antiga)) return { raiz: antiga, tarefa: x, entrega: null };
+  if (y !== undefined && NOME_DE_PASTA_RE.test(y) && registradas.includes(`${antiga}/${y}`)) return { raiz: `${antiga}/${y}`, tarefa: y, entrega: x };
+  // pasta de entrega (ou o mesmo nome em outra caixa: disco que não separa caixa): nunca é a worktree antiga de uma task
+  const baixo = antiga.toLowerCase();
+  if (registradas.some((r) => r.toLowerCase() === baixo || r.toLowerCase().startsWith(`${baixo}/`))) return null;
+  return { raiz: antiga, tarefa: x, entrega: null };
+}
+
+/** O ramo em que o checkout `raiz` está (`.git` arquivo, `HEAD` do `gitdir`), ou `null`. */
+function ramoDaWorktree(raiz        )                {
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'));
+    if (m === null) return null;
+    const gitdir = isAbsolute(m[1]) ? m[1] : resolve(raiz, m[1]);
+    const h = /^ref:\s*refs\/heads\/(.+?)\s*$/m.exec(readFileSync(join(gitdir, 'HEAD'), 'utf8'));
+    return h === null ? null : h[1];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Só no caminho `<entrega>/<task>`: a entrega do caminho tem de ser a do comando. `--entrega <e>` ou `--entrega=<e>` (1 vez); sem a flag, a entrega do
+ * ramo `wt/<entrega>-<task>` da worktree. Qualquer dúvida (flag repetida ou sem valor, ramo de outra forma, HEAD solto) não é a mesma.
+ */
+function entregaDoComando(l                 , extras          )          {
+  if (l.entrega === null) return true;
+  const flags = extras.map((a, i) => ({ a, i })).filter(({ a }) => a === '--entrega' || a.startsWith('--entrega='));
+  if (flags.length > 1) return false;
+  if (flags.length === 1) {
+    const { a, i } = flags[0];
+    const valor = a === '--entrega' ? extras[i + 1] : a.slice('--entrega='.length);
+    return valor === l.entrega;
+  }
+  return ramoDaWorktree(l.raiz) === `wt/${l.entrega}-${l.tarefa}`;
+}
+
+/** `loop mutacoes <T>`: só de dentro da worktree da task, `<raiz>/.harness/worktrees/<T>` ou `<raiz>/.harness/worktrees/<entrega>/<T>` (o `cwd` da chamada, ou o de um `cd` literal antes). */
+function worktreeDaTask(cwd               , ancoraDe                     , tarefa                    , extras          )          {
   const ancora = ancoraDe();
   if (cwd === null || ancora === null || tarefa === undefined || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tarefa)) return false;
-  const base = `${realOu(ancora)}/.harness/worktrees/${tarefa}`;
   const c = realOu(cwd);
-  return c === base || c.startsWith(`${base}/`);
+  const l = localDaWorktree(c, ancora);
+  if (l === null || l.tarefa !== tarefa || !(c === l.raiz || c.startsWith(`${l.raiz}/`))) return false;
+  return entregaDoComando(l, extras);
 }
 
 /**
  * GM-33 T23 (REQ-CTX-1): `loop recibo --de <json>` é do implementador e do revisor, só com o caminho DENTRO da worktree em que a chamada roda (o `cwd`, ou o de um `cd` literal antes):
- * o caminho, normalizado e depois de seguir os links, fica sob `<raiz>/.harness/worktrees/<T>` com o `cwd` na mesma `<T>`. Forma única: `recibo --de <caminho>`; `--mensagem` (do orquestrador),
+ * o caminho, normalizado e depois de seguir os links, fica sob a worktree do `cwd` (`<raiz>/.harness/worktrees/<T>` ou, GM-37, `<entrega>/<T>` com a entrega do ramo). Forma única: `recibo --de <caminho>`; `--mensagem` (do orquestrador),
  * `--de=…`, outro argumento e a falta do caminho não passam. O comando só lê e imprime: não grava nada.
  */
 function reciboDaPropriaWorktree(cwd               , ancoraDe                     , args          )          {
   if (args.length !== 2 || args[0] !== '--de') return false;
   const ancora = ancoraDe();
   if (cwd === null || ancora === null) return false;
-  const wts = `${realOu(ancora)}/.harness/worktrees`;
   const c = realOu(cwd);
-  if (!c.startsWith(`${wts}/`)) return false;
-  const tarefa = c.slice(wts.length + 1).split('/')[0];
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tarefa)) return false;
-  const base = `${wts}/${tarefa}`;
+  const l = localDaWorktree(c, ancora);
+  if (l === null || !entregaDoComando(l, [])) return false;
+  const base = l.raiz;
   const alvo = args[1].startsWith('/') ? posix.normalize(args[1]) : posix.resolve(c, args[1]);
   const dentro = (p        )          => p.startsWith(`${base}/`);
   return dentro(alvo) && dentro(realDoMaisFundo(alvo));
@@ -937,7 +1018,7 @@ function papelPermite(s      , papel       , cwd               , ancora         
   if (sub === 'aprendizados') return !mais.some((a) => a.startsWith('--exportar'));
   if (sub === 'fila' || sub === 'vaga') return mais[0] === 'listar';
   if (sub === 'mutar') return papel === 'revisor';
-  if (sub === 'mutacoes') return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0]);
+  if (sub === 'mutacoes') return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0], mais.slice(1));
   if (sub === 'recibo') return papel !== 'outro' && reciboDaPropriaWorktree(cwd, ancora, mais);
   return false;
 }

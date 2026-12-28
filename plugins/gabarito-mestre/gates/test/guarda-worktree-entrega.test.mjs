@@ -1,0 +1,215 @@
+/**
+ * GM-37 T3 (REQ-PAR-1): a guarda reconhece a worktree por entrega, `.harness/worktrees/<entrega>/<task>`, ao lado da antiga `.harness/worktrees/<task>`.
+ * Pelo `dist/guarda.js` real, em repositórios temporários com `git worktree add`. Tabela de cenas: plano da GM-37, seção "Cenas da T3".
+ * A worktree se acha pelo ponteiro `gitdir` do registro do git, nunca pelo nome da pasta (a 2ª `T1` vira `T11` em `.git/worktrees`, M5).
+ * Duas travas: pasta de entrega (sem registro) nunca vale como worktree antiga; `mutacoes` e `recibo --de` só passam quando a entrega do caminho é a do comando.
+ * MUTAÇÕES PRESCRITAS: test/mutacoes/gm37-t3.json (T3a a T3f).
+ */
+
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { montar, rodarBruto, sessaoNova } from './_adaptador-helpers.mjs';
+import { raizesDeAnel } from '../dist/guarda.js';
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const LOOP = join(AQUI, '..', 'scripts', 'loop.mjs');
+const IMPL = { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-implementador' };
+const REV = { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-revisor' };
+
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+let R; // checkout principal
+let SEC; // checkout secundário (outra entrega)
+let WTS; // R/.harness/worktrees
+const wt = (...p) => join(WTS, ...p);
+
+/** Worktree registrada no git na pasta `dir` (o git cria as pastas de cima), em `ramo`; com `.tmp-gabarito/` para o recibo. */
+function registrar(dir, ramo) {
+  git(R, 'worktree', 'add', '-q', '-b', ramo, dir);
+  mkdirSync(join(dir, '.tmp-gabarito'), { recursive: true });
+}
+
+before(() => {
+  R = montar({ remoto: false });
+  WTS = join(R, '.harness', 'worktrees');
+  mkdirSync(WTS, { recursive: true });
+  // duas entregas com a mesma task: no registro do git são `T1` e `T11`
+  registrar(wt('A-1', 'T1'), 'wt/A-1-T1');
+  registrar(wt('B-2', 'T1'), 'wt/B-2-T1');
+  registrar(wt('GM-1', 'T1'), 'wt/GM-1-T1');
+  registrar(wt('GM-2', 'T1'), 'wt/GM-2-T1');
+  // pasta de entrega com worktree registrada dentro, sem a pasta ser worktree
+  registrar(wt('GM-5', 'T1'), 'wt/GM-5-T1');
+  // worktree antiga de uma task `T7`, e de uma task com id de entrega (`GM-9`)
+  registrar(wt('T7'), 'wt/X-1-T7');
+  registrar(wt('GM-9'), 'wt/X-1-GM-9');
+  // worktree no caminho novo, mas com o ramo de outra entrega
+  registrar(wt('GM-6', 'T1'), 'wt/GM-7-T1');
+  // pastas no disco sem registro no git
+  mkdirSync(wt('A-3', 'T1'), { recursive: true });
+  mkdirSync(wt('A-9'), { recursive: true });
+  // checkout secundário: outra entrega, a sessão nasce nele
+  SEC = join(realpathSync(dirname(R)), `sec-${sessaoNova()}`);
+  git(R, 'worktree', 'add', '-q', '-b', 'enabler/GM-8-sec', SEC);
+});
+
+function hook(raizSessao, cwd, tool_name, tool_input, papel = IMPL) {
+  const entrada = { tool_name, tool_input, permission_mode: 'default', session_id: sessaoNova(), cwd, hook_event_name: 'PreToolUse', ...papel };
+  const r = rodarBruto(JSON.stringify(entrada), { repo: raizSessao, cwd: raizSessao });
+  assert.equal(r.status, 0, r.stderr);
+  return r;
+}
+const escreve = (raiz, cwd, alvo, papel) => hook(raiz, cwd, 'Write', { file_path: alvo, content: 'x' }, papel).decisao;
+const loopMut = (raiz, cwd, resto, papel = IMPL) => hook(raiz, cwd, 'Bash', { command: `node ${LOOP} mutacoes ${resto}` }, papel).decisao;
+const loopRecibo = (raiz, cwd, caminho, papel = IMPL) => hook(raiz, cwd, 'Bash', { command: `node ${LOOP} recibo --de ${caminho}` }, papel).decisao;
+const negado = (d) => d === 'deny';
+
+describe('worktree por entrega na guarda (dist/guarda.js real)', () => {
+  test('isencao-um-nivel-a-mais: com A-1/T1 e B-2/T1 registradas, as duas saem em isentas; a pasta A-1 sozinha não sai; o Write do implementador passa nas duas', () => {
+    const { isentas } = raizesDeAnel([R], R);
+    assert.ok(isentas.includes(wt('A-1', 'T1')), isentas.join('\n'));
+    assert.ok(isentas.includes(wt('B-2', 'T1')), isentas.join('\n'));
+    assert.ok(!isentas.includes(wt('A-1')), 'a pasta de entrega não é worktree');
+    for (const e of ['A-1', 'B-2']) {
+      assert.ok(!negado(escreve(R, wt(e, 'T1'), join(wt(e, 'T1'), 'src', 'a.txt'))), `${e}: Write do implementador`);
+      assert.ok(negado(escreve(R, wt(e, 'T1'), join(wt(e, 'T1'), '.harness', 'x'))), `${e}: .harness da worktree segue barrado`);
+      assert.ok(negado(escreve(R, wt(e, 'T1'), join(wt(e), 'plano.json'))), `${e}: a pasta da entrega segue no anel do principal`);
+    }
+  });
+
+  test('cena-2-pasta-de-entrega-sozinha: A-9 sem worktree dentro não é isenta', () => {
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('A-9')));
+    assert.ok(negado(escreve(R, wt('A-9'), join(wt('A-9'), 'x'))));
+  });
+
+  test('cena-3-sem-registro-nao-e-isenta: A-3/T1 existe no disco sem registro no git', () => {
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('A-3', 'T1')));
+    assert.ok(negado(escreve(R, wt('A-3', 'T1'), join(wt('A-3', 'T1'), 'x'))));
+    assert.ok(negado(loopMut(R, wt('A-3', 'T1'), 'T1')));
+  });
+
+  test('cena-4-antiga-registrada: a worktree antiga T7 segue isenta e aceita mutacoes e recibo', () => {
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('T7')));
+    assert.ok(!negado(escreve(R, wt('T7'), join(wt('T7'), 'x'))));
+    assert.ok(!negado(loopMut(R, wt('T7'), 'T7')));
+    assert.ok(!negado(loopRecibo(R, wt('T7'), '.tmp-gabarito/recibo-implementador-r1.json')));
+    assert.ok(negado(loopMut(R, wt('T7'), 'T8')), 'task de outra worktree');
+  });
+
+  test('pasta-de-entrega-sem-registro-nao-vale-como-worktree: GM-5 não é registrada, mutacoes GM-5 de dentro de GM-5/T1 e o recibo de GM-5 são negados', () => {
+    assert.ok(negado(loopMut(R, wt('GM-5', 'T1'), 'GM-5')), 'task de nome igual ao da entrega, cwd na worktree de dentro');
+    assert.ok(negado(loopMut(R, wt('GM-5'), 'GM-5')), 'cwd na pasta da entrega');
+    assert.ok(!negado(loopMut(R, wt('GM-5', 'T1'), 'T1')), 'a worktree de dentro, pela forma nova');
+    assert.ok(negado(loopRecibo(R, wt('GM-5'), '.tmp-gabarito/r.json')), 'recibo a partir da pasta da entrega');
+  });
+
+  test('antiga-com-nome-de-entrega: worktree antiga registrada de uma task de id GM-9 segue isenta e aceita mutacoes, como hoje', () => {
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-9')));
+    assert.ok(!negado(escreve(R, wt('GM-9'), join(wt('GM-9'), 'x'))));
+    assert.ok(!negado(loopMut(R, wt('GM-9'), 'GM-9')));
+    assert.ok(!negado(loopRecibo(R, wt('GM-9'), '.tmp-gabarito/recibo-implementador-r1.json')));
+    assert.ok(negado(loopMut(R, wt('GM-9'), 'T1')), 'outra task');
+  });
+
+  test('entrega-do-caminho-e-a-do-comando: mutacoes T1 --entrega GM-1 passa em GM-1/T1 e nega em GM-2/T1; sem a flag vale a entrega da branch', () => {
+    assert.ok(!negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega GM-1')));
+    assert.ok(negado(loopMut(R, wt('GM-2', 'T1'), 'T1 --entrega GM-1')), 'cena 6: o caminho é GM-2');
+    assert.ok(negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega GM-2')), 'o caminho é GM-1');
+    assert.ok(!negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega=GM-1')));
+    assert.ok(negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega=GM-2')));
+    assert.ok(!negado(loopMut(R, wt('GM-1', 'T1'), 'T1')), 'sem flag: a branch wt/GM-1-T1 é de GM-1');
+    assert.ok(!negado(loopMut(R, wt('GM-2', 'T1'), 'T1')), 'sem flag: a branch wt/GM-2-T1 é de GM-2');
+    assert.ok(negado(loopMut(R, wt('GM-6', 'T1'), 'T1')), 'sem flag: a branch é de GM-7 e o caminho de GM-6');
+    assert.ok(negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega GM-1 --entrega GM-2')), 'flag repetida');
+    assert.ok(negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega')), 'flag sem valor');
+  });
+
+  test('ramo-fora-da-forma-nao-isenta: no caminho novo, worktree em ramo que não é wt/<entrega>-<task> (ou HEAD solto) fica no anel', () => {
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('GM-6', 'T1')), 'ramo wt/GM-7-T1 em GM-6/T1');
+    assert.ok(negado(escreve(R, wt('GM-6', 'T1'), join(wt('GM-6', 'T1'), 'x'))));
+    registrar(wt('GM-4', 'T1'), 'wt/GM-4-T1');
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T1')));
+    git(wt('GM-4', 'T1'), 'checkout', '-q', '--detach');
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T1')), 'HEAD solto');
+    git(wt('GM-4', 'T1'), 'checkout', '-q', 'wt/GM-4-T1');
+    registrar(wt('GM-4', 'T2'), 'wt/GM-4-T1x');
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('GM-4', 'T2')), 'a task do ramo é outra');
+  });
+
+  test('mutacoes-no-caminho-novo-so-da-propria-task: T2 de dentro de GM-1/T1, o checkout principal e o papel do revisor são negados', () => {
+    assert.ok(negado(loopMut(R, wt('GM-1', 'T1'), 'T2')));
+    assert.ok(negado(loopMut(R, R, 'T1 --entrega GM-1')));
+    assert.ok(negado(loopMut(R, wt('GM-1'), 'T1 --entrega GM-1')), 'cwd na pasta da entrega, fora da worktree');
+    assert.ok(negado(loopMut(R, wt('GM-1', 'T1'), 'T1 --entrega GM-1', REV)), 'mutacoes é do implementador');
+  });
+
+  test('recibo-de-dentro-da-worktree-da-entrega: passa só com o caminho sob GM-1/T1; sob GM-2/T1 e por link que sai da raiz, nega', () => {
+    const rel = '.tmp-gabarito/recibo-implementador-r1.json';
+    for (const papel of [IMPL, REV]) {
+      assert.ok(!negado(loopRecibo(R, wt('GM-1', 'T1'), rel, papel)), 'caminho relativo');
+      assert.ok(!negado(loopRecibo(R, wt('GM-1', 'T1'), join(wt('GM-1', 'T1'), rel), papel)), 'caminho absoluto');
+    }
+    assert.ok(negado(loopRecibo(R, wt('GM-1', 'T1'), join(wt('GM-2', 'T1'), rel))), 'caminho da outra entrega');
+    assert.ok(negado(loopRecibo(R, wt('GM-1', 'T1'), '../../GM-2/T1/.tmp-gabarito/r.json')), 'por ..');
+    assert.ok(negado(loopRecibo(R, wt('GM-1', 'T1'), join(wt('GM-1'), 'x.json'))), 'na pasta da entrega, fora da worktree');
+    const fora = join(realpathSync(dirname(R)), `fora-${sessaoNova()}`);
+    mkdirSync(fora, { recursive: true });
+    symlinkSync(fora, join(wt('GM-1', 'T1'), '.tmp-gabarito', 'link'));
+    assert.ok(negado(loopRecibo(R, wt('GM-1', 'T1'), '.tmp-gabarito/link/r.json')), 'link que sai da raiz');
+    assert.ok(negado(loopRecibo(R, wt('GM-6', 'T1'), rel)), 'a branch é de outra entrega');
+    assert.ok(negado(loopRecibo(R, wt('GM-1', 'T1'), `${rel} --mensagem`)), 'forma única');
+  });
+
+  test('caminho-que-engana: link da pasta da entrega para fora, caixa trocada, id de task com forma de entrega e .. no cwd são negados', () => {
+    const fora = join(realpathSync(dirname(R)), `fora2-${sessaoNova()}`);
+    mkdirSync(fora, { recursive: true });
+    symlinkSync(fora, wt('L-1'));
+    assert.ok(!raizesDeAnel([R], R).isentas.some((i) => i.startsWith(wt('L-1'))), 'link como entrega');
+    assert.ok(negado(escreve(R, wt('L-1', 'T1'), join(wt('L-1', 'T1'), 'x'))));
+    assert.ok(negado(loopMut(R, wt('L-1', 'T1'), 'T1 --entrega L-1')));
+    // caixa trocada: o registro tem `GM-1`, o cwd não
+    assert.ok(negado(loopMut(R, join(WTS, 'gm-1', 'T1'), 'T1 --entrega gm-1')), 'cwd com caixa trocada');
+    assert.ok(negado(loopMut(R, join(WTS, 'gm-1', 'T1'), 'gm-1')), 'caixa trocada não vira a pasta comum de hoje');
+    assert.ok(negado(loopMut(R, join(WTS, 't7'), 't7')), 'worktree antiga em outra caixa');
+    assert.ok(negado(loopRecibo(R, join(WTS, 'gm-1', 'T1'), '.tmp-gabarito/r.json')), 'recibo com caixa trocada');
+    assert.ok(negado(escreve(R, wt('GM-1', 'T1'), join(R, '.HARNESS', 'WORKTREES', 'GM-1', 'T1', 'x'))));
+    // `..` e `.` entre as pastas
+    assert.ok(negado(loopMut(R, join(wt('GM-2', 'T1'), '..', '..', 'GM-1', 'T1', '..'), 'T1 --entrega GM-1')), 'sobe e sai da worktree');
+    assert.ok(!negado(loopMut(R, join(wt('GM-1', 'T1'), 'src', '..'), 'T1 --entrega GM-1')), '.. que volta para dentro');
+  });
+
+  test('ancora-no-secundario: com a sessão num checkout secundário, a lista de isentas é a mesma e o Write do implementador em B-2/T1 passa', () => {
+    const doPrincipal = raizesDeAnel([R], R).isentas.slice().sort();
+    const doSecundario = raizesDeAnel([SEC], R).isentas.slice().sort();
+    assert.deepEqual(doSecundario, doPrincipal);
+    assert.ok(doSecundario.includes(wt('B-2', 'T1')));
+    assert.ok(!negado(escreve(SEC, wt('B-2', 'T1'), join(wt('B-2', 'T1'), 'src', 'a.txt'))));
+    assert.ok(!negado(loopMut(SEC, wt('GM-1', 'T1'), 'T1 --entrega GM-1')));
+    assert.ok(!negado(loopRecibo(SEC, wt('GM-1', 'T1'), '.tmp-gabarito/recibo-implementador-r1.json')));
+    assert.ok(negado(loopMut(SEC, wt('GM-2', 'T1'), 'T1 --entrega GM-1')));
+  });
+
+  test('sem-registro-no-secundario: a pasta sob o principal sem registro não é isenta com a sessão no secundário', () => {
+    assert.ok(!raizesDeAnel([SEC], R).isentas.includes(wt('A-3', 'T1')));
+    assert.ok(negado(escreve(SEC, wt('A-3', 'T1'), join(wt('A-3', 'T1'), 'x'))));
+    assert.ok(negado(escreve(SEC, wt('A-9'), join(wt('A-9'), 'x'))));
+    assert.ok(negado(loopMut(SEC, wt('A-3', 'T1'), 'T1 --entrega A-3')));
+  });
+
+  test('raiz-de-entrega-registrada-tambem-como-worktree: pasta que é worktree antiga e tem outra worktree dentro não isenta a de dentro', () => {
+    registrar(wt('T7', 'sub'), 'wt/Q-1-sub');
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('T7')));
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('T7', 'sub')));
+  });
+
+  test('nome-fora-da-forma: entrega ou task com .. ou começando por ponto não vira worktree', () => {
+    registrar(wt('.oculta', 'T1'), 'wt/oculta-T1');
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('.oculta', 'T1')));
+    assert.ok(negado(escreve(R, wt('.oculta', 'T1'), join(wt('.oculta', 'T1'), 'x'))));
+    assert.ok(negado(loopMut(R, wt('.oculta', 'T1'), 'T1 --entrega .oculta')));
+  });
+});
