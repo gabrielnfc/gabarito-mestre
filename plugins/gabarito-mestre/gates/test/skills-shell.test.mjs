@@ -2344,16 +2344,22 @@ test('changelog-ajustes-finais-2-9-0: "Para quem já usa" diz o `proxima` encerr
   const usa = trechoDoChangelog(sec, 'Para quem já usa');
   assert.match(linhaCom(usa, /^- \*\*O `proxima` de uma entrega encerrada passa a esperar\*\*/, 'Para quem já usa'), /`esperar`, motivo `entrega_encerrada`\), no 1º dia e sem ligar nada: quem lê a resposta em script/);
   const gitL = linhaCom(usa, /^- \*\*Com o git parado o código da recusa passa de `fora_de_repo` a `git_indisponivel`\*\*/, 'Para quem já usa');
-  assert.match(gitL, /quem casa esse código em script próprio troca ou acrescenta o novo/);
+  assert.match(gitL, /quem casa esse código em script próprio acrescenta o novo \(o `entrega\.mjs` segue com o antigo, ver Limites declarados\)\./);
+  assert.doesNotMatch(gitL, /troca ou acrescenta/);
   assert.match(gitL, /A pasta que não é repositório segue `fora_de_repo`\./);
   const lim = trechoDoChangelog(sec, 'Limites declarados');
   const met = linhaCom(lim, /^- O `metricas` conta "sem categoria" a menos/, 'Limites declarados');
   assert.match(met, /quando a task volta à rodada 1 depois de o dono liberar o teto/);
   assert.match(met, /pela task e pela rodada, e a rodada recomeça em 1/);
-  assert.match(met, /dão `total: 4` e `sem_categoria: 0`, quando o certo é 2; com 2 vereditos da mesma rodada, `total: 3` e `sem_categoria: 0`\. O `por_categoria` sai certo\./);
-  const enc = linhaCom(lim, /^- A conversa numa entrega encerrada que tem `plano\.json` não recebe o aviso de pouso/, 'Limites declarados');
-  assert.match(enc, /o mod a trata como loop ativo, e o `pousar` do loop recusa com `entrega_publicada`/);
-  assert.match(enc, /Só a conversa sem entrega, ou com entrega sem `plano\.json`, tem o aviso\./);
+  assert.match(met, /dão `total: 4` e `sem_categoria: 0`, quando o certo é 2; com a rodada 2 repetida no teto \(r1, r2 e r2 de novo\), `total: 3` e `sem_categoria: 0`\. O `por_categoria` sai certo\./);
+  assert.doesNotMatch(met, /2 vereditos da mesma rodada/);
+  const enc = linhaCom(lim, /^- A conversa numa entrega encerrada que tem `plano\.json` só fica sem o aviso de pouso/, 'Limites declarados');
+  assert.match(enc, /só fica sem o aviso de pouso enquanto o diário não tem o PR mesclado dela medido \(o fato `pr`\)/);
+  assert.match(enc, /sem o fato, a ponte devolve a entrega com `plano\.json` e o mod a lê como loop ativo/);
+  assert.match(enc, /com o fato, devolve `entrega: null` e o mod a lê como conversa sem loop e avisa/);
+  assert.match(enc, /Medido em cena de teste, com o plano todo integrado, com e sem o fato\./);
+  // a frase falsa da r3 (a entrega encerrada nunca recebe o aviso) não volta
+  assert.doesNotMatch(enc, /não recebe o aviso|Só a conversa sem entrega|Toda conversa tem o aviso|`pousar`|entrega_publicada/);
 });
 
 test('ci-teto-do-mod: o MOD_TEST_TIMEOUT do ci.yml é 3 vezes a mediana arredondada da amostra de 20 runs que o comentário traz (378)', () => {
@@ -2398,10 +2404,13 @@ test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cad
     /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:231`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:20`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/test\/metricas\.test\.ts:583`/,
     /^\| MINOR GM-28 \(T4 r3\): `gates\/scripts\/painel\.mjs:1214`/, /^\| MINOR GM-28 \(T1 r2\): `gates\/test\/mutacoes\/gm28-t1\.json`/, /^\| MINOR GM-28 \(T6b r1\): `mod\/gabarito\.mjs:1014`/, /^\| MINOR GM-28 \(T6b r2\): `mod\/gabarito\.mjs:1032`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/lib\/rapidos\.mjs:113-119`/, /^\| MINOR GM-28 \(T7 r2\): `gates\/test\/mutacoes\/gm28-t7\.json`/, /^\| MINOR GM-28 \(T8 r1\): `gates\/scripts\/loop-recibo\.mjs:234`/, /^\| MINOR GM-28 \(T8 r2\): `gates\/test\/veredito-categorias\.test\.mjs:64`/, /^\| MINOR GM-28 \(T12\): `scripts\/test\/mod-test\.sh:4`/,
     /^\| MINOR GM-28 \(T7, integrar a1\): `gates\/test\/concluir-rapidos\.test\.mjs:659`/, /^\| MINOR GM-28 \(review final\): `gates\/src\/metricas\.ts:274` e `:278`/, /^\| MINOR GM-28 \(review final\): `gates\/test\/metricas\.test\.ts`: nenhum teste tem 2 reprovações da mesma task e rodada/,
-    /^\| MINOR GM-28 \(review final\): `gates\/scripts\/loop\.mjs:231-243` \(`falhaDeRepositorio`\)/, /^\| MINOR GM-28 \(review final\): `gates\/scripts\/stop-loop\.mjs`/,
+    /^\| MINOR GM-28 \(review final\): `gates\/scripts\/loop\.mjs` \(`falhaDeRepositorio`\)/, /^\| MINOR GM-28 \(review final\): `gates\/scripts\/stop-loop\.mjs`/,
     /^\| MINOR GM-28 \(T11 r3\): `gates\/test\/mutacoes\/gm28-t11\.json` \(campo `teste` de `T11a13`/, /^\| MINOR GM-28 \(T11 r3\): `gates\/test\/skill-gm28\.test\.mjs:381`/,
     /^\| GM-28 \(processo do CLI\): o `veredito` depois de `liberar`/,
   ]) assert.equal(novas.filter((x) => re.test(x)).length, 1, `a linha não está 1 vez no backlog: ${re}`);
+  // função, não linha: a linha do `loop.mjs` anda a cada commit
+  for (const x of novas.filter((y) => /`gates\/scripts\/loop\.mjs`|T11 r3\): `gates\/test\/skill-gm28\.test\.mjs:381`/.test(y))) assert.doesNotMatch(x, /loop\.mjs:\d/, `linha do loop.mjs citada: ${x.slice(0, 90)}`);
+  assert.match(novas.find((y) => /T11 r3\): `gates\/test\/skill-gm28\.test\.mjs:381`/.test(y)), /casa um comentário de `conferirRapidos`/);
   // os que a 2.9.0 resolveu não ficam: o limite da `retomadaValida` foi para o CHANGELOG, o `aviso_review` ganhou a ordem na referência, a `proxima` de entrega encerrada espera
   assert.ok(!novas.some((x) => /retomadaValida|AVISO_SEM_REVIEW|campo_ausente|categoria repetida|20\.943 de 20\.945/.test(x)), 'linha que a 2.9.0 resolveu segue no backlog');
   // a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele
