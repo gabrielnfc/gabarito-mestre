@@ -301,6 +301,7 @@
     "T10"
    ],
    "arquivos": [
+    "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
     "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
     "plugins/gabarito-mestre/reference/referencia.md",
     "plugins/gabarito-mestre/gates/test/skill-gm28.test.mjs",
@@ -310,13 +311,13 @@
     "REQ-DNO-5",
     "REQ-DNO-4"
    ],
-   "descricao": "Texto, sem código. (1) fila-e-vaga.md, pedidos no começo: antes do 1º iniciar da entrega, simular os despachos e gravar de uma vez o que só o dono decide (categorias da D4: custo, credencial, producao, apagar_dado, regra_negocio), 1 anotar --tipo duvida --categoria por item, e seguir no que não depende. O comando já existe (REQ-FIL-1). (2) fila-e-vaga.md, encerrar: o encerrar segue do dono nesta versão (decisão de 27/12), e a skill encerrar não muda. Antes de pedir, o orquestrador confere no diário se já existe entrega.encerrada vigente; se existe, não pede nada. Se o proxima devolve esperar com o motivo entrega_encerrada (T4), não há o que esperar: encerra o turno. Se não está encerrada, pede numa linha só, com o comando pronto (/gabarito-mestre:encerrar <ID> <PR>) e o que conferiu: PR mesclada e nenhuma task aberta. A skill publicada não ensina o modelo a gravar o encerramento: isso seria a delegação que saiu desta versão. (3) referencia.md: contexto.pouso_sem_entrega, onde vale, como desligar e o que faz na forma que a T6b implementou (limpa ou só avisa); gates.rapidos; os 2 comandos novos (veredito-entrega e metricas) e a flag --categorias. SKILL.md não muda: está em 20.943 de 20.945 bytes.",
+   "descricao": "Texto, sem código. (1) fila-e-vaga.md, pedidos no começo: antes do 1º iniciar da entrega, simular os despachos e gravar de uma vez o que só o dono decide (categorias da D4: custo, credencial, producao, apagar_dado, regra_negocio), 1 anotar --tipo duvida --categoria por item, e seguir no que não depende. O comando já existe (REQ-FIL-1). (2) fila-e-vaga.md, encerrar: o encerrar segue do dono nesta versão (decisão de 27/12), e a skill encerrar não muda. Antes de pedir, o orquestrador confere no diário se já existe entrega.encerrada vigente; se existe, não pede nada. Se o proxima devolve esperar com o motivo entrega_encerrada (T4), não há o que esperar: encerra o turno. Se não está encerrada, pede numa linha só, com o comando pronto (/gabarito-mestre:encerrar <ID> <PR>) e o que conferiu: PR mesclada e nenhuma task aberta. A skill publicada não ensina o modelo a gravar o encerramento: isso seria a delegação que saiu desta versão. (3) referencia.md: contexto.pouso_sem_entrega, onde vale, como desligar e o que faz na forma que a T6b implementou (limpa ou só avisa); gates.rapidos; os 2 comandos novos (veredito-entrega e metricas) e a flag --categorias. (4) SKILL.md ganha só 1 remissão curta aos pedidos no começo, no passo despachar; o espaço sai de redação, porque está em 20.943 de 20.945 bytes.",
    "aceite": [
     "skill-pedidos-no-comeco: fila-e-vaga.md traz a regra antes do 1º iniciar, com as 5 categorias iguais às de formas.ts.",
     "skill-encerrar-confere-o-diario: o texto manda conferir entrega.encerrada antes de pedir, encerrar o turno quando o proxima diz entrega_encerrada, e pedir em 1 linha com o comando pronto e o que foi conferido; diz que o encerrar segue do dono. skills/encerrar/SKILL.md igual em bytes.",
     "referencia-cita-as-chaves: contexto.pouso_sem_entrega e gates.rapidos, cada uma com a fonte certa; nenhuma chave sem efeito é citada (a palavra delegacao não aparece como chave).",
-    "skill-loop-tamanho: SKILL.md igual em bytes.",
-    "Mutações, em skill-gm28.test.mjs: T11a a regra dos pedidos sai de antes do 1º iniciar; T11b some a conferência do diário antes de pedir o encerrar; T11c a referência diz que a chave do pouso vale da config local; T11d o texto manda esperar em entrega_encerrada."
+    "skill-loop-remete: SKILL.md, no passo despachar, remete a fila-e-vaga.md para os pedidos do dono antes do 1º iniciar; fica em até 20.945 bytes, só com troca de redação: nenhuma regra, comando ou código sai.",
+    "Mutações, em skill-gm28.test.mjs: T11a a regra dos pedidos sai de antes do 1º iniciar; T11b some a conferência do diário antes de pedir o encerrar; T11c a referência diz que a chave do pouso vale da config local; T11d o texto manda esperar em entrega_encerrada; T11e a remissão some da SKILL.md."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/skill-gm28.test.mjs test/skills-shell.test.mjs test/skill-loop-gm15.test.mjs && bash ../scripts/test/texto.test.sh",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t11.json"
