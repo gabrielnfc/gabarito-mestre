@@ -84,7 +84,8 @@ test('skill-pedidos-no-comeco: fila-e-vaga.md traz a regra antes do 1º iniciar,
   const s = PEDIDOS();
   assert.match(s, /Antes do 1º `iniciar` da entrega/);
   assert.match(s, /simule os despachos: leia o `plano\.json` e, task a task, o que o agente vai precisar decidir\./);
-  assert.match(s, /de uma vez, 1 `anotar` por item/);
+  assert.match(s, /O que só o dono decide você grava de uma vez, 1 `anotar` por item, e então segue no que não depende dele/);
+  assert.ok(!s.includes('O que você já sabe decidir'), 'a regra é do que SÓ o dono decide');
   assert.match(s, /segue no que não depende dele/);
   const titulos = [...ANEXO.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
   assert.equal(titulos[0], 'Pedidos do dono no começo', 'a regra vem no começo do anexo');
@@ -146,7 +147,17 @@ test('skill-pedidos-comando-roda: o anotar do texto, com cada uma das 5 categori
 
 test('skill-pedidos-opcoes-e-fila: de 2 a 4 --opcao com a recomendada marcada, e o item aparece na fila', () => {
   const s = PEDIDOS();
-  assert.match(s, /De 2 a 4 `--opcao`, a sua recomendação com "\(recomendado\)"/);
+  assert.match(s, /De 2 a 4 `--opcao`, a sua recomendação com "\(recomendado\)"; cada uma tem até 60 caracteres, contando o " \(recomendado\)", e nenhuma repete outra \(fora disso o CLI recusa com `forma_invalida`\)/);
+  // o limite é o do CLI real: 60 grava, 61 recusa, repetida recusa; o " (recomendado)" conta
+  const dir = repoTemp();
+  const com = (o1, o2) => { const a = argsDoPedido({ categoria: 'custo' }); const i = a.indexOf('--opcao'); a.splice(i, 4, '--opcao', o1, '--opcao', o2); return cli(dir, a); };
+  const marca = ' (recomendado)';
+  assert.equal(com('a'.repeat(60), 'b').rc, 0, 'opção de 60 grava');
+  const longa = com('a'.repeat(61), 'b');
+  assert.equal(longa.j?.erro, 'forma_invalida', longa.out);
+  assert.equal(com('a'.repeat(60 - marca.length) + marca, 'b').rc, 0, 'com a marca, 60 grava');
+  assert.equal(com('a'.repeat(61 - marca.length) + marca, 'b').j?.erro, 'forma_invalida', 'a marca conta no limite');
+  assert.equal(com('igual', 'igual').j?.erro, 'forma_invalida', 'opção repetida recusa');
   assert.match(s, /`fila listar` e o painel mostram os itens/);
   assert.match(s, /Dúvida que só nasce no meio da entrega segue o `anotar` de sempre, na hora/);
 });
@@ -204,6 +215,7 @@ const INTEGRA_T1 = [['task.iniciada', { task: 'T1', papel: 'implementador' }], [
 test('skill-pedidos-task-segura-so-a-citada: com --task o proxima tira só a task citada e o Stop segue cobrando o resto; sem --task nada fica segurado e o Stop cala; o texto diz os dois', async () => {
   const s = PEDIDOS();
   assert.match(s, /O `--task <task>` vai em 1 dúvida por task que depende da resposta: o `proxima` não despacha essa task até o dono responder, e o resto segue, cobrado pelo Stop e pelo relógio/);
+  assert.match(s, /Depois de gravar, rode `proxima` de novo e despache só o que ele devolver\./);
   assert.match(s, /Sem `--task` nada fica segurado: o `proxima` despacha tudo, e o Stop e o relógio calam até o dono responder\. Por isso só fica sem task o que vale para a entrega inteira\./);
   // com --task (o comando do texto, T1 citada): só a T2 sai, e o Stop cobra
   const com = entregaDoStop();
@@ -346,7 +358,7 @@ test('referencia-pouso-forma-reduzida: o pouso sem loop só avisa (nunca limpa),
   assert.match(p, /Só avisa onde o dono pode digitar: sessão interativa ou app desktop; em `claude -p` o mod se cala/);
   assert.match(p, /Com agente vivo ou `\.harness\/PAUSAR` não manda limpar: diz o motivo \(a pausa vem dita como pausa, não como loop pausado\), 1 vez por conversa/);
   assert.match(p, /O `\/clear` troca a sessão, e a conversa nova avisa de novo/);
-  assert.match(p, /conversa \*\*sem loop\*\* \(sem entrega, ou entrega sem `plano\.json`\) em repositório com onboarding/);
+  assert.match(p, /Ligada, vale na conversa \*\*sem loop\*\* \(sem entrega, ou entrega sem `plano\.json`\) em repositório com onboarding/);
   assert.match(p, /Para desligar: `false` \(ou tirar a chave\) na config que chega a `origin\/HEAD`/);
 });
 
@@ -362,6 +374,11 @@ test('referencia-pouso-limite-inteiro: o limite do aviso é o do pouso com loop,
 test('referencia-rapidos-sem-promessa: gates.rapidos diz a fonte (commit base), que a recusa tem código próprio sem repetir a lista que muda, e os tetos que o código tem, e que este repositório não a declara', () => {
   const r = item('gates.rapidos');
   assert.match(r, /lida do commit base \(nunca da árvore de trabalho\)/);
+  assert.match(r, /Lista `\{nome, cmd\}`, a forma de `gates\.suites`, lida do commit base/);
+  assert.match(r, /O `concluir` do loop roda cada comando na worktree da task antes de gravar e recusa, sem gravar nada,/);
+  // a forma é a de gates.suites (a mesma normalização) e o concluir roda na worktree antes de gravar
+  assert.match(readFileSync(join(GATES, 'lib', 'rapidos.mjs'), 'utf8'), /normalizarSuites/);
+  assert.match(readFileSync(join(GATES, 'scripts', 'loop.mjs'), 'utf8'), /cada comando roda na worktree[^\n]*\n?[^\n]*Toda recusa vem antes de gravar: nada é gravado/);
   assert.match(r, /recusa, sem gravar nada, com um código próprio \(`rapido_vermelho` e `rapido_lento` entre eles\)/);
   assert.doesNotMatch(r, /arvore_suja|rapidos_invalidos|rapido_mudou_arvore|head_fora_da_branch|config_ilegivel/, 'a lista de recusas é do gates.md: aqui ela só envelheceria');
   assert.match(r, /A lista de recusas e o que cada uma quer dizer mudam com a checagem: `reference\/gates\.md`/);
@@ -397,12 +414,21 @@ test('referencia-veredito-entrega: forma do comando, sha do HEAD, relatório sem
 
 test('referencia-metricas: comando, só leitura, por entrega, "não sei" nunca 0, sem pessoa nem sessão; roda contra o loop.mjs real', () => {
   const m = item('metricas');
-  assert.match(m, /`loop\.mjs metricas \[--entrega <ID>\] \[--json\]`, só leitura/);
+  assert.match(m, /`loop\.mjs metricas \[--entrega <ID>\] \[--json\]`, só leitura: por entrega, a partir do diário/);
   assert.match(m, /Sem `--entrega`, toda entrega com diário/);
   assert.match(m, /Diário que não se lê vira "não sei" \(nunca 0\)/);
   assert.match(m, /Não traz pessoa nem sessão/);
   const dir = repoTemp();
+  assert.equal(cli(dir, argsDoPedido({ categoria: 'custo' })).rc, 0, 'um diário para o metricas ler');
   const r = cli(dir, ['metricas', '--entrega', 'GM-10', '--json']);
+  // o que o texto diz que o comando mostra é a lista, na ordem, dos campos reais do --json
+  const lista = m.match(/a partir do diário, (.+)\. Sem `--entrega`/);
+  assert.ok(lista !== null, 'a lista do que o metricas mostra sumiu');
+  const MOSTRA = { 'o tempo com agente': ['com_agente_s'], 'o parado por causa': ['parado_por_causa'], 'o que esperou o dono': ['esperou_o_dono_s'], 'as rodadas': ['rodadas'], 'as reprovações por categoria': ['reprovacoes', 'por_categoria'] };
+  assert.deepEqual(lista[1].split(/, | e (?=as reprova)/), Object.keys(MOSTRA), 'a lista do texto, item a item e na ordem');
+  assert.ok(r.j !== null, r.out);
+  const campo = r.j.metricas?.[0] ?? r.j.entregas?.[0] ?? r.j;
+  for (const caminho of Object.values(MOSTRA)) assert.ok(caminho.reduce((o, k) => o?.[k], campo) !== undefined, `o --json não tem ${caminho.join('.')}: ${r.out}`);
   assert.ok(r.rc === 0 || r.rc === 1, `o comando não existe? ${r.out}`);
   assert.doesNotMatch(r.out, /comando desconhecido|unknown command/i);
   assert.ok(r.j !== null, r.out);
