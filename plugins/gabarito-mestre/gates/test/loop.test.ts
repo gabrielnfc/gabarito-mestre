@@ -2122,6 +2122,15 @@ test('t36-achados-versao-nao-e-arquivo-e-caminho-normaliza (r1 MINOR-6): "2.1.0"
   assert.deepEqual(norm('MAJOR ./src/a.ts:1 x'), ['src/a.ts']);
   assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/T36/src/a.ts:1 x'), ['src/a.ts']);
   assert.deepEqual(norm('MAJOR /outra/raiz/src/a.ts:1 x'), ['/outra/raiz/src/a.ts'], 'fora da raiz fica como está');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/T1/src/a.ts:1 x'), ['src/a.ts'], 'caminho de 2 níveis (entrega/task)');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/T10/src/a.ts:1 x'), ['src/a.ts'], 'antigo: a task de 2 dígitos');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/T1/T2/a.ts:1 x'), ['T2/a.ts'], 'antigo com pasta T2 dentro: tira 1 nível só');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/I1/src/a.ts:1 x'), ['src/a.ts'], 'antigo com id fora do padrão T<n>');
+  assert.deepEqual(norm('MAJOR /repo/.harness/worktrees/GM-1/T1/.harness/worktrees/T9/a.ts:1 x'), ['.harness/worktrees/T9/a.ts'], 'só o prefixo inicial');
+  assert.deepEqual([...new Set(norm('MAJOR /repo/.harness/worktrees/GM-1/T1/src/a.ts:1 x\nMAJOR /repo/.harness/worktrees/T1/src/a.ts:1 x\nMAJOR src/a.ts:1 x'))], ['src/a.ts'], 'novo, antigo e relativo: 1 achado só');
+  // T4c: o mesmo achado pelo caminho novo, pelo antigo e relativo é 1 só
+  assert.equal(progressoMedido(rev('MAJOR /repo/.harness/worktrees/GM-1/T1/src/a.ts:100 x'), rev('MAJOR /repo/.harness/worktrees/T1/src/a.ts:100 x', 'MAJOR src/a.ts:100 x'), R).progresso, false);
+  assert.equal(progressoMedido(rev('MAJOR src/a.ts:100 x'), rev('MAJOR /repo/.harness/worktrees/GM-1/T1/src/a.ts:105 x'), R).progresso, false);
   // o mesmo achado absoluto num ciclo e relativo no outro NÃO é progresso (é o mesmo trecho)
   assert.equal(progressoMedido(rev('MAJOR /repo/src/a.ts:100 x'), rev('MAJOR src/a.ts:100 x'), R).progresso, false);
   assert.equal(progressoMedido(rev('MAJOR ./src/a.ts:100 x'), rev('MAJOR /repo/.harness/worktrees/T1/src/a.ts:105 x'), R).progresso, false);

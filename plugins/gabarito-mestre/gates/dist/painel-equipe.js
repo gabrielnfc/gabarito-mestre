@@ -275,7 +275,7 @@ const LACO_DE_ESPERA = /\b(until|while)\b[\s\S]*\b(sleep|grep)\b/;
 
 /**
  * Rótulo e task de um shell de fundo, pelo COMANDO e pela DESCRIÇÃO: `integrar`/`gate-task` ⇒ Integrando; suíte de teste ⇒ Teste; laço de espera ⇒ Aguardando; o resto ⇒ Comando.
- * Um laço (`until`/`while` no início do comando) que só ESPERA por uma integração é Aguardando, não Integrando. A task vem do cwd da worktree (`.harness/worktrees/<T>`),
+ * Um laço (`until`/`while` no início do comando) que só ESPERA por uma integração é Aguardando, não Integrando. A task vem do cwd da worktree (`.harness/worktrees/<entrega>/<T>` ou o antigo `.harness/worktrees/<T>`),
  * de `integrar|gate-task <T>` ou da descrição; sem prova ⇒ `null` (nunca palpite). Nunca lança.
  */
 export function rotuloDoShell(item                                                           )                                           {
@@ -287,7 +287,7 @@ export function rotuloDoShell(item                                              
   else if (SUITE_DE_TESTE.test(cmd) || SUITE_DE_TESTE.test(txt)) tipo = 'Teste';
   else if (laco || LACO_DE_ESPERA.test(cmd) || LACO_DE_ESPERA.test(txt)) tipo = 'Aguardando';
   const id = '(T\\d+[A-Za-z]?)(?![\\w-])';
-  const task = new RegExp(`\\.harness/worktrees/${id}`).exec(cmd)?.[1]
+  const task = new RegExp(`\\.harness/worktrees/(?:(?!T\\d+[A-Za-z]?(?![\\w-]))[^/\\s]+/)?${id}`).exec(cmd)?.[1]
     ?? new RegExp(`\\b(?:integrar|gate-task)\\s+${id}`).exec(cmd)?.[1]
     ?? new RegExp(`\\b(?:integrar|gate-task)\\s+${id}`).exec(txt)?.[1]
     ?? new RegExp(`\\b${id}`).exec(txt)?.[1]

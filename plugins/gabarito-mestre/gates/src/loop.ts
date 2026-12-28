@@ -713,12 +713,12 @@ export const ABORDAGENS_MAX = 2;
 // A extensão começa por LETRA: versão ("2.1.0", "v2.1.0-alpha.2") não é arquivo (T36 r1 MINOR-6).
 const LOCAL_RE = /([A-Za-z0-9_./@-]+\.[A-Za-z][A-Za-z0-9]*)(?::(\d+))?/;
 
-/** Caminho do achado na forma relativa à raiz do repo: tira `./`, a raiz e o `.harness/worktrees/<task>/` (o mesmo arquivo citado absoluto num ciclo e relativo no outro é UM achado). */
+/** Caminho do achado na forma relativa à raiz do repo: tira `./`, a raiz e o `.harness/worktrees/<entrega>/<task>/` ou o antigo `.harness/worktrees/<task>/` (o mesmo arquivo citado absoluto num ciclo e relativo no outro é UM achado). */
 function relativoARaiz(arquivo: string, raiz?: string): string {
   let n = arquivo;
   if (typeof raiz === 'string' && raiz !== '') {
     const base = `${raiz.replace(/\/+$/, '')}/`;
-    if (n.startsWith(base)) n = n.slice(base.length).replace(/^\.harness\/worktrees\/[^/]+\//, '');
+    if (n.startsWith(base)) n = n.slice(base.length).replace(/^\.harness\/worktrees\/(?:(?!T\d+[A-Za-z]?\/)[^/]+\/T\d+[A-Za-z]?\/|[^/]+\/)/, '');
   }
   return n.replace(/^(?:\.\/)+/, '');
 }

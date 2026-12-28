@@ -1,0 +1,74 @@
+[
+ {
+  "nome": "T4a_o_anel_isenta_o_que_nao_esta_na_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "const isento = isentas.some((w) => norm.startsWith(`${w}/`));",
+  "para": "const isento = norm.includes('/.harness/worktrees/');",
+  "teste": "node --experimental-strip-types --test test/anel-worktree-entrega.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4b_isencao_por_prefixo_sem_barra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "const isento = isentas.some((w) => norm.startsWith(`${w}/`));",
+  "para": "const isento = isentas.some((w) => norm.startsWith(w));",
+  "teste": "node --experimental-strip-types --test test/anel-worktree-entrega.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c_o_achado_duplica",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": ".replace(/^\\.harness\\/worktrees\\/(?:(?!T\\d+[A-Za-z]?\\/)[^/]+\\/T\\d+[A-Za-z]?\\/|[^/]+\\/)/, '')",
+  "para": ".replace(/^\\.harness\\/worktrees\\/[^/]+\\//, '')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c2_antigo_com_pasta_T_dentro_tira_dois_niveis",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "(?:(?!T\\d+[A-Za-z]?\\/)[^/]+\\/T\\d+[A-Za-z]?\\/|[^/]+\\/)",
+  "para": "(?:[^/]+\\/T\\d+[A-Za-z]?\\/|[^/]+\\/)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c3_antigo_com_id_fora_do_padrao_nao_corta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "T\\d+[A-Za-z]?\\/|[^/]+\\/)/, '')",
+  "para": "T\\d+[A-Za-z]?\\/)/, '')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d_o_painel_le_a_entrega_como_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "`\\\\.harness/worktrees/(?:(?!T\\\\d+[A-Za-z]?(?![\\\\w-]))[^/\\\\s]+/)?${id}`",
+  "para": "`\\\\.harness/worktrees/([^/\\\\s]+)`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d2_painel_antigo_com_pasta_T_dentro_toma_a_interna",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "(?:(?!T\\\\d+[A-Za-z]?(?![\\\\w-]))[^/\\\\s]+/)?",
+  "para": "(?:[^/\\\\s]+/)?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d3_entrega_que_comeca_como_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "(?!T\\\\d+[A-Za-z]?(?![\\\\w-]))",
+  "para": "(?!T\\\\d+[A-Za-z]?)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d4_painel_novo_nao_le_a_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "[^/\\\\s]+/)?${id}`",
+  "para": "[^/\\\\s]+/)${id}`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
