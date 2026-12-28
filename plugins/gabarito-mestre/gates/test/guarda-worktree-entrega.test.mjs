@@ -9,7 +9,7 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { montar, rodarBruto, sessaoNova } from './_adaptador-helpers.mjs';
@@ -182,6 +182,27 @@ describe('worktree por entrega na guarda (dist/guarda.js real)', () => {
     assert.ok(!negado(loopMut(R, join(wt('GM-1', 'T1'), 'src', '..'), 'T1 --entrega GM-1')), '.. que volta para dentro');
   });
 
+  test('cwd-fora-das-worktrees: o nome da task no fim de um cwd comprido, fora de .harness/worktrees, não faz dele a worktree', () => {
+    // o nome que a guarda leria se cortasse o cwd pelo tamanho do prefixo `<raiz>/.harness/worktrees/`
+    const pad = `${'a'.repeat(WTS.length - R.length)}T7`;
+    const fora = join(R, pad);
+    mkdirSync(fora, { recursive: true });
+    assert.ok(negado(loopRecibo(R, fora, join(wt('T7'), '.tmp-gabarito', 'recibo-implementador-r1.json'))));
+    assert.ok(negado(loopMut(R, fora, 'T7')));
+    const entrega = join(R, `${'b'.repeat(WTS.length - R.length)}GM-1`, 'T1');
+    mkdirSync(entrega, { recursive: true });
+    assert.ok(negado(loopMut(R, entrega, 'T1 --entrega GM-1')));
+  });
+
+  test('sessao-por-link-do-principal: CLAUDE_PROJECT_DIR por um link para o checkout principal acha a mesma worktree', () => {
+    const link = join(realpathSync(dirname(R)), `ln-${sessaoNova()}`);
+    symlinkSync(R, link);
+    assert.ok(!negado(loopMut(link, wt('GM-1', 'T1'), 'T1 --entrega GM-1')));
+    assert.ok(!negado(loopMut(link, wt('T7'), 'T7')));
+    assert.ok(!negado(loopRecibo(link, wt('GM-1', 'T1'), '.tmp-gabarito/recibo-implementador-r1.json')));
+    assert.ok(negado(loopMut(link, wt('GM-2', 'T1'), 'T1 --entrega GM-1')));
+  });
+
   test('ancora-no-secundario: com a sessão num checkout secundário, a lista de isentas é a mesma e o Write do implementador em B-2/T1 passa', () => {
     const doPrincipal = raizesDeAnel([R], R).isentas.slice().sort();
     const doSecundario = raizesDeAnel([SEC], R).isentas.slice().sort();
@@ -201,15 +222,47 @@ describe('worktree por entrega na guarda (dist/guarda.js real)', () => {
   });
 
   test('raiz-de-entrega-registrada-tambem-como-worktree: pasta que é worktree antiga e tem outra worktree dentro não isenta a de dentro', () => {
-    registrar(wt('T7', 'sub'), 'wt/Q-1-sub');
+    registrar(wt('T7', 'sub'), 'wt/T7-sub');
     assert.ok(raizesDeAnel([R], R).isentas.includes(wt('T7')));
     assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('T7', 'sub')));
   });
 
-  test('nome-fora-da-forma: entrega ou task com .. ou começando por ponto não vira worktree', () => {
-    registrar(wt('.oculta', 'T1'), 'wt/oculta-T1');
-    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('.oculta', 'T1')));
-    assert.ok(negado(escreve(R, wt('.oculta', 'T1'), join(wt('.oculta', 'T1'), 'x'))));
-    assert.ok(negado(loopMut(R, wt('.oculta', 'T1'), 'T1 --entrega .oculta')));
+  /** A pasta de registro (`.git/worktrees/<nome>`) da worktree `wt`, achada pelo ponteiro e não pelo nome. */
+  const registroDe = (wtDir) => {
+    const nome = readdirSync(join(R, '.git', 'worktrees')).find((n) => readFileSync(join(R, '.git', 'worktrees', n, 'gitdir'), 'utf8').trim() === join(wtDir, '.git'));
+    assert.ok(nome, `sem registro para ${wtDir}`);
+    return join(R, '.git', 'worktrees', nome);
+  };
+
+  test('link-no-caminho-nao-isenta: o registro aponta por link da pasta da entrega para fora da raiz (cena 7, terceiro caso)', () => {
+    const real = join(realpathSync(dirname(R)), `real-${sessaoNova()}`);
+    registrar(join(real, 'T1'), 'wt/L-2-T1');
+    symlinkSync(real, wt('L-2'));
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('L-2', 'T1')), 'ainda sem o ponteiro pelo link');
+    writeFileSync(join(registroDe(join(real, 'T1')), 'gitdir'), `${join(wt('L-2', 'T1'), '.git')}\n`);
+    assert.ok(raizesDeAnel([R], R).todas.includes(wt('L-2', 'T1')), 'o registro vale como raiz do anel');
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('L-2', 'T1')), 'o link passa pela pasta da entrega');
+    assert.ok(negado(escreve(R, wt('L-2', 'T1'), join(wt('L-2', 'T1'), 'x'))));
+  });
+
+  test('registro-sem-gitdir-de-git-nao-isenta: ponteiro que não termina em .git não vale, mesmo com a pasta e o ramo certos', () => {
+    registrar(wt('A-8', 'T1'), 'wt/A-8-T1');
+    assert.ok(raizesDeAnel([R], R).isentas.includes(wt('A-8', 'T1')));
+    writeFileSync(join(wt('A-8', 'T1'), 'x'), '');
+    writeFileSync(join(registroDe(wt('A-8', 'T1')), 'gitdir'), `${join(wt('A-8', 'T1'), 'x')}\n`);
+    assert.ok(!raizesDeAnel([R], R).isentas.includes(wt('A-8', 'T1')));
+    assert.ok(!raizesDeAnel([R], R).todas.includes(wt('A-8', 'T1')));
+  });
+
+  test('nome-fora-da-forma: entrega ou task que não começa por letra ou dígito não é isenta nem aceita o comando', () => {
+    registrar(wt('-x', 'T1'), 'wt/-x-T1');
+    registrar(wt('A-1', '_t'), 'wt/A-1-_t');
+    for (const [e, t] of [['-x', 'T1'], ['A-1', '_t']]) {
+      assert.ok(raizesDeAnel([R], R).todas.includes(wt(e, t)), 'registrada');
+      assert.ok(!raizesDeAnel([R], R).isentas.includes(wt(e, t)), `${e}/${t}`);
+      assert.ok(negado(escreve(R, wt(e, t), join(wt(e, t), 'x'))));
+      assert.ok(negado(loopMut(R, wt(e, t), `${t} --entrega ${e}`)));
+      assert.ok(negado(loopRecibo(R, wt(e, t), '.tmp-gabarito/r.json')));
+    }
   });
 });
