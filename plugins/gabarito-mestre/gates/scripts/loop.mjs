@@ -102,7 +102,7 @@ import { hashPergunta, projetarDecisoes, textoAncora, trechoDoReq } from '../dis
 import { vigentes } from '../dist/diario-puro.js';
 import { entregaPublicada, SESSAO_QUALQUER } from '../dist/guarda.js';
 import { coberturaDoOrquestrador } from '../dist/painel-equipe.js';
-import { idDaBranch } from '../dist/trilha.js';
+import { encerramentoDe, idDaBranch } from '../dist/trilha.js';
 import { avaliar } from './gate-task.mjs';
 import { conferirExecutavel, dentroDoEscopo, escopo, linhaDoProblema } from './plano-executavel.mjs';
 import * as loopAprendizado from './loop-aprendizado.mjs';
@@ -1927,6 +1927,18 @@ function proxima(c, plano, flags) {
   if (origin.invalida) avisoOrigin.push(`config de origin inválida: ${origin.motivo}`);
   const ce = lerConfigEntrega(origin.cfg);
   for (const e of ce.erros) avisoOrigin.push(`entrega: ${e}`);
+  // GM-28 T4 (REQ-DNO-4, #150): entrega com `entrega.encerrada` VIGENTE (a regra única `encerramentoDe`, a do painel, da guarda, do Stop e do relógio: reaberta pelo dono volta ao normal) não pede nada:
+  // `esperar entrega_encerrada`, nunca concluir, despachar nem integrar. O lote do dono segue como o painel o mostra (o lembrete `next ⇒ main` sobrevive ao encerramento). Nada é gravado.
+  const enc = encerramentoDe(eventos, c.entrega);
+  if (enc.encerrada) {
+    const reabrir = `/gabarito-mestre:reabrir-entrega ${c.entrega}`;
+    return {
+      acao: { tipo: 'esperar', motivo: 'entrega_encerrada' },
+      lote: loteDoDono(plano, eventos, configDoLote(origin, ce)),
+      proximo: `a entrega ${c.entrega} está encerrada: não há o que fazer; para voltar a trabalhar nela, o dono digita ${reabrir}`,
+      aviso: [...avisoOrigin, `a entrega ${c.entrega} já está encerrada (PR #${enc.primeira.pr}, via ${enc.primeira.via}): não há o que concluir, despachar nem integrar; para voltar a trabalhar nela, o dono digita ${reabrir}`],
+    };
+  }
   const pol = politicaEfetiva(ce, plano.politica_entrega);
   if (!pol.ok) throw new Falha(pol.erro, pol.mensagem);
   const { sinais, aviso, slotsOrigem, ctx, agoraMs } = sinaisDe(c, cfg, eventos, flags);
