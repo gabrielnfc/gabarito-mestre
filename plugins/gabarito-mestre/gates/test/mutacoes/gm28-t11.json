@@ -554,8 +554,8 @@
  {
   "nome": "T11a22_codigo_do_limite",
   "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
-  "de": "recusa com `forma_invalida`",
-  "para": "recusa com `texto_longo`",
+  "de": "recusa com `forma_invalida`; sem aspas",
+  "para": "recusa com `texto_longo`; sem aspas",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-pedidos-limites-do-comando test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -693,6 +693,86 @@
   "de": "pedidos do dono, `fila-e-vaga.md`.",
   "para": "pedidos do dono, `outro-anexo.md`.",
   "teste": "node --experimental-strip-types --test --test-name-pattern skill-loop-remete test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3a_opcao_limite_60",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "cada uma tem até 60 caracteres",
+  "para": "cada uma tem até 80 caracteres",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3b_opcao_repetida",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "e nenhuma repete outra",
+  "para": "e pode repetir outra",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3c_proxima_de_novo",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "Depois de gravar, rode `proxima` de novo e despache só o que ele devolver.",
+  "para": "Depois de gravar, despache o que já tinha em mãos.",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3d_so_o_dono_decide",
+  "arquivo": "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+  "de": "O que só o dono decide você grava de uma vez",
+  "para": "O que você já sabe decidir você grava de uma vez",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3e_rapidos_na_worktree_antes_de_gravar",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "roda cada comando na worktree da task antes de gravar e recusa",
+  "para": "roda cada comando na raiz principal depois de gravar e recusa",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3f_metricas_mostra",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "o tempo com agente, o parado por causa, o que esperou o dono, as rodadas e as reprovações por categoria",
+  "para": "o custo em dinheiro de cada agente",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3g_metricas_item_da_lista",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "o que esperou o dono, as rodadas",
+  "para": "o que esperou o dono, as filas",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3h_pouso_ligada",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "Ligada, vale na conversa",
+  "para": "Desligada, vale na conversa",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3i_metricas_por_entrega",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "só leitura: por entrega, a partir do diário",
+  "para": "só leitura: por pessoa, a partir do diário",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r3j_rapidos_forma",
+  "arquivo": "plugins/gabarito-mestre/reference/referencia.md",
+  "de": "Lista `{nome, cmd}`, a forma de `gates.suites`",
+  "para": "Texto livre, a forma de `gates.exemplo`",
+  "teste": "node --experimental-strip-types --test test/skill-gm28.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
