@@ -1,0 +1,82 @@
+[
+ {
+  "nome": "T2a_1o_de_dois_secundarios",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (c.secundarios.length === 1) return",
+  "para": "if (c.secundarios.length >= 1) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"dois-secundarios\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b_pasta_sem_registro",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "return achado ?? null;",
+  "para": "return achado ?? { branch: null };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem registro\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2c_antiga_de_outra_entrega_serve",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "return deOutra ? null : { caminho: antigo, branch: ba.branch, antiga: true };",
+  "para": "return { caminho: antigo, branch: ba.branch, antiga: true };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"antiga-de-outra-entrega-nao\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2d_task_conta_como_checkout",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "b.branch !== null && !b.branch.startsWith('wt/') && idDaBranch",
+  "para": "b.branch !== null && idDaBranch",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"branch de task\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2e_acha_pelo_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "find((b) => b.caminho === r &&",
+  "para": "find((b) => b.caminho.split('/').pop() === r.split('/').pop() &&",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"nome-t11|sem registro\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2f_lanca_com_0",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (c.secundarios.length === 0) return { ...base, caminho: principal, motivo: 'nenhum', aviso: null, candidatos: [] };",
+  "para": "if (c.secundarios.length === 0) throw new Error('nenhum');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem-checkout\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2g_auxiliar_ganha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (c.principal) return",
+  "para": "if (c.principal && c.secundarios.length === 0) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2h_ausente_no_secundario_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (!ehArquivo(noSec)) return { dir: pastaEm(principal), checkout: principal, aviso: null, motivo: 'secundario_sem_plano' };",
+  "para": "if (!ehArquivo(noSec)) return { dir: pastaEm(l.caminho), checkout: l.caminho, aviso: 'plano_ausente', motivo: 'secundario_sem_plano' };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"plano-so-na-raiz\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2i_head_solto_da_nulo",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "!b.prunable && !b.bare);",
+  "para": "!b.prunable && !b.bare && b.branch !== null);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"HEAD solto|caminho novo\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2j_vale_o_mais_antigo",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
+  "de": "if (data(e) > data(melhor))",
+  "para": "if (data(e) < data(melhor))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"mais-recente\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
