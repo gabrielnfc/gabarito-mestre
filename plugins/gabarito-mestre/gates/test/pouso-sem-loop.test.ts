@@ -254,6 +254,11 @@ test('retomada-valida: sem 1 das 3 seções ⇒ inválida, e o motivo diz qual',
 test('retomada-valida: completa ⇒ válida (títulos de 1 a 6 #, dois-pontos, caixa e acento livres)', () => {
   assert.deepEqual(retomadaValida(ARQ, PEDIDO, SESSAO), { valida: true });
   assert.deepEqual(retomadaValida({ ...ARQ, texto: '### OBJETIVO:\na\n### feito\nb\n### Proximo passo\nc' }, PEDIDO, SESSAO), { valida: true });
+  // o nome que a T0b mediu: .harness/contexto/retomada.<sessão>.md (a sessão entre pontos); de outra sessão não vale
+  assert.deepEqual(retomadaValida({ ...ARQ, nome: `/repo/.harness/contexto/retomada.${SESSAO}.md` }, PEDIDO, SESSAO), { valida: true });
+  assert.deepEqual(retomadaValida({ ...ARQ, nome: `.harness/contexto/retomada.${SESSAO}.md` }, PEDIDO, SESSAO), { valida: true });
+  assert.equal(retomadaValida({ ...ARQ, nome: '/repo/.harness/contexto/retomada.outra-sessao.md' }, PEDIDO, SESSAO).valida, false);
+  assert.equal(retomadaValida({ ...ARQ, nome: `/repo/.harness/contexto/retomada.${SESSAO}0.md` }, PEDIDO, SESSAO).valida, false);
   // a ordem das seções não importa
   assert.deepEqual(retomadaValida({ ...ARQ, texto: '## Próximo passo\nc\n## Feito\nb\n## Objetivo\na\n' }, PEDIDO, SESSAO), { valida: true });
   // o texto decomposto (NFD) vale como o composto

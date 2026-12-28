@@ -448,11 +448,11 @@ test('adocao-tabela-contexto-bate-com-o-padrao: as 5 chaves `contexto.*` da adoc
   const adocao = readFileSync(join(PLUGIN, 'reference/adocao.md'), 'utf8');
   const changelog = readFileSync(join(PLUGIN, '..', '..', 'CHANGELOG.md'), 'utf8');
   const sec = changelog.slice(changelog.indexOf('## [2.7.1]'), changelog.indexOf('## [2.7.0]'));
-  assert.deepEqual(Object.keys(CONTEXTO_PADRAO), ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct', 'aviso_subagent']);
+  assert.deepEqual(Object.keys(CONTEXTO_PADRAO), ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct', 'aviso_subagent', 'pouso_sem_entrega']);
   for (const [k, v] of Object.entries(CONTEXTO_PADRAO)) {
     assert.match(adocao, new RegExp(`^\\| \`contexto\\.${k}\` \\| ${v} \\|`, 'm'), `adocao.md: contexto.${k} ${v}`);
     // a seção publicada [2.7.1] não muda (só as 4 antigas); a chave nova entra na [2.7.2] (T13)
-    if (k === 'aviso_subagent') assert.doesNotMatch(sec, /contexto\.aviso_subagent/, 'CHANGELOG [2.7.1] não cita a chave nova');
+    if (k === 'aviso_subagent' || k === 'pouso_sem_entrega') assert.doesNotMatch(sec, new RegExp('contexto\\.' + k), 'CHANGELOG [2.7.1] não cita a chave nova');
     else assert.match(sec, new RegExp(`\`contexto\\.${k}\` ${v}`), `CHANGELOG [2.7.1]: contexto.${k} ${v}`);
   }
   assert.match(adocao, /63,7 mil tokens com os conectores da conta e 38,2 mil com `--strict-mcp-config`/);
