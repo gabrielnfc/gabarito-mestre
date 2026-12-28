@@ -256,6 +256,102 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T4zi_painel_perde_a_causa_no_aviso",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (e?.erro === 'git_indisponivel') avisos.push(String(e.message).slice(0, 500));",
+  "para": "if (e?.erro === 'git_indisponivel') void 0;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-no-painel test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zj_painel_cai_com_o_git_parado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "if (e?.erro === 'git_indisponivel') avisos.push(",
+  "para": "if (false) avisos.push(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-no-painel test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zk_painel_corta_a_causa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/painel.mjs",
+  "de": "avisos.push(String(e.message).slice(0, 500));",
+  "para": "avisos.push(String(e.message).slice(0, 200));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-no-painel test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zl_responder_lote_volta_a_dizer_nao_e_repositorio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "catch (e) { return recusaDaRaiz(e); }\n      const ctxHook",
+  "para": "catch (e) { return bloquear('não é um repositório git utilizável (x); nada foi gravado'); }\n      const ctxHook",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-responder test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zm_responder_resposta_volta_a_dizer_nao_e_repositorio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "catch (e) { return recusaDaRaiz(e); }\n    const ctxHook",
+  "para": "catch (e) { return bloquear('não é um repositório git utilizável (x); nada foi gravado'); }\n    const ctxHook",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-responder test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zn_responder_trata_o_git_parado_como_o_resto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+  "de": "e?.erro === 'git_indisponivel' ? `git_indisponivel: ${e.message}`",
+  "para": "false ? `git_indisponivel: ${e.message}`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-responder test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zo_licenca_sai_como_fora_de_repo_na_sombra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (true) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-sombra test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zp_licenca_sai_como_fora_de_repo_no_responder",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (true) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-responder test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zq_licenca_sai_como_fora_de_repo_no_painel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (true) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-no-painel test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zr_pasta_fora_de_repositorio_sai_como_git_indisponivel_na_sombra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (false) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-sombra test/sombra-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zs_pasta_fora_de_repositorio_sai_como_git_indisponivel_no_responder",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (false) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-nos-irmaos-responder test/responder.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4zt_pasta_fora_de_repositorio_sai_como_git_indisponivel_no_painel",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+  "de": "if (gitDisseNaoERepositorio(cwd, e)) return new Falha('fora_de_repo'",
+  "para": "if (false) return new Falha('fora_de_repo'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=git-parado-no-painel test/painel-cli.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T4zb_checkoutDaSessao_volta_a_dizer_fora_de_repo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
   "de": "throw falhaDeRepositorio(cwd, e, 'não é um checkout git');",
