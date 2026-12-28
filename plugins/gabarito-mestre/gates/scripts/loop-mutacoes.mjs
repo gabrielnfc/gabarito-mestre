@@ -24,7 +24,7 @@ import { escopoDaTask, projetarEmendas } from '../dist/emenda.js';
 import { formaInvalida } from '../dist/formas.js';
 import { TIPOS_DE_TASK, estadoDe, ordenar } from '../dist/loop.js';
 import { normalizarCaminho } from '../dist/plano.js';
-import { PRAZO_RESTAURO_S, abrirMarca, apontaLimpar, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca } from '../lib/restauro.mjs';
+import { PRAZO_RESTAURO_S, abrirMarca, apontaLimpar, avisoDaRetirada, emUsoPor, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca } from '../lib/restauro.mjs';
 import { aplicarMutacao, rodarShell } from './gate-task.mjs';
 import { dentroDoEscopo, escopo, problemasDeMutacoes } from './plano-executavel.mjs';
 
@@ -240,7 +240,7 @@ export async function mutar(deps, pos, flags) {
   }
   const aviso = await descartar(deps, c.raiz, tmp);
   if (erro !== undefined) {
-    if (erro instanceof Falha && aviso !== null) erro.extra = { ...erro.extra, aviso: [aviso] };
+    if (erro instanceof Falha && aviso !== null) erro.extra = { ...erro.extra, aviso: [...(erro.extra?.aviso ?? []), aviso] };
     throw erro;
   }
   const ruim = resultados.find((r) => r.resultado !== 'morta');
@@ -268,6 +268,10 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
       basais.set(chave, { rc: r.rc, ms: r.ms, log });
     }
     return basais.get(chave);
+  };
+  // só `true` é "a marca saiu": `false` (outro a trocou) e `{ pid }` (a retirada está com outro gate, ou a trava está ilegível) a deixam; o texto vai no resultado
+  const tirar = (marca, recurso) => {
+    return avisoDaRetirada(retirarMarca(marca.arq, marca.impressao), recurso);
   };
   const { entradas } = normalizarRestaurar(cfg?.gates?.restaurar);
   let ctxRec;
@@ -304,12 +308,13 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
         if (!a.ok) throw new Falha('recurso_sujo', `${a.motivo}; nada foi aplicado`);
         marca = a;
       } catch (e) {
-        if (e?.codigo === 'recurso_em_uso') throw new Falha('recurso_em_uso', `o recurso ${rr.recurso} está em uso pelo gate de pid ${e.pid}; nada foi aplicado`, { pid: e.pid });
+        if (e?.codigo === 'recurso_em_uso') throw new Falha('recurso_em_uso', `o recurso ${rr.recurso} ${emUsoPor(e.pid, rr.recurso)}; nada foi aplicado`, { pid: e.pid });
         throw e;
       }
     }
+    let avisoMarca;
     const b = await basalDe(m, cwd);
-    if (marca !== undefined && b.rc !== 0) { retirarMarca(marca.arq, marca.impressao); marca = undefined; }
+    if (marca !== undefined && b.rc !== 0) { avisoMarca = tirar(marca, rr.recurso); marca = undefined; }
     let a;
     try {
       a = await aplicarMutacao({
@@ -318,7 +323,10 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
       });
     } catch (e) {
       // sem `restauro` o erro veio antes de mexer no arquivo; com ele, só tira a marca quem restaurou
-      if (marca !== undefined && (e?.restauro === undefined || e.restauro.ok === true)) retirarMarca(marca.arq, marca.impressao);
+      if (marca !== undefined && (e?.restauro === undefined || e.restauro.ok === true)) {
+        const av = tirar(marca, rr.recurso);
+        if (av !== null && e instanceof Falha) e.extra = { ...e.extra, aviso: [av] };
+      }
       if (!(e instanceof Falha) && e?.restauro === undefined && /^mutação /.test(String(e?.message))) throw new Falha('mutacao_invalida', `${primeiraLinha(e.message)}; nada foi aplicado`, { resultados });
       throw e;
     }
@@ -326,9 +334,9 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
       if (!a.restauro.ok) throw new Falha('restauro_falhou', `o restauro do recurso ${rr.recurso} falhou (${a.restauro.motivo}); recurso sujo, marca mantida; ${apontaLimpar(rr.recurso)}`, { resultados });
       const fim = await rodarTeste(`${m.nome} repetição final`, m.teste, cwd);
       if (fim.rc !== 0) throw new Falha('recurso_sujo', `a repetição final do teste da mutação ${m.nome} falhou depois do restauro; recurso sujo, marca mantida; ${apontaLimpar(rr.recurso)}`, { resultados });
-      retirarMarca(marca.arq, marca.impressao);
+      avisoMarca = tirar(marca, rr.recurso);
     }
-    resultados.push({ nome: m.nome, resultado: a.resultado, ...(a.rc === undefined ? {} : { rc: a.rc }), ...(a.resultado === 'basal_vermelho' && b.log !== undefined ? { log: b.log } : {}) });
+    resultados.push({ nome: m.nome, resultado: a.resultado, ...(avisoMarca == null ? {} : { aviso: avisoMarca }), ...(a.rc === undefined ? {} : { rc: a.rc }), ...(a.resultado === 'basal_vermelho' && b.log !== undefined ? { log: b.log } : {}) });
   }
   return resultados;
 }

@@ -202,8 +202,10 @@ const quieto = (f) => { try { f(); } catch (e) { if (e?.code !== 'ENOENT') throw
  * Nunca renomear a marca e devolvê-la: no intervalo a marca viva de outro gate não está no disco e um 3º processo mede junto (falha 10 de 10 com 3 processos).
  * Devolve `{ pid }` (em uso), `{ ausente: true }` (a marca já não existe: nada a tirar) ou `{ retirar(), soltar() }`; `soltar` sai DEPOIS de `retirar`.
  * Sem `eu` legível a trava grava um início que ninguém confirma: vale como trava de dono morto (volta ao que havia antes, sem a proteção).
+ * Trava ilegível não se supõe morta: devolve `{ pid: 0 }` (quem chama recusa e aponta `recurso limpar`). Só o `recurso limpar` passa `descartarIlegivel`: ele apaga ESSA geração
+ * (o nome é por geração) e segue; a criação da geração seguinte continua exclusiva. `conferir()` diz se a marca ainda é a lida (com a trava já na mão).
  */
-export function tomarTrava(arq, impressaoLida, eu = euMesmo()) {
+export function tomarTrava(arq, impressaoLida, eu = euMesmo(), { descartarIlegivel = false } = {}) {
   if (impressao(arq) === null) return { ausente: true };
   const dono = eu ?? { pid: process.pid, inicio: 'desconhecido' };
   const pasta = dirname(arq);
@@ -215,11 +217,13 @@ export function tomarTrava(arq, impressaoLida, eu = euMesmo()) {
     if (n > 0) {
       const l = vaga.lerArquivo(caminho(n));
       if (!l.ok && l.motivo === 'ausente') continue; // saiu entre a listagem e a leitura: lista de novo
+      if (!l.ok && descartarIlegivel) { quieto(() => unlinkSync(caminho(n))); continue; }
       if (!l.ok) return { pid: 0 }; // trava ilegível não se supõe morta: fica como em uso, sem pid
       if (donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };
     }
     if (vaga.criarExclusivo(caminho(n + 1), dono)) {
       return {
+        conferir() { return impressao(arq) === impressaoLida; },
         retirar() {
           const agora = impressao(arq);
           if (agora === null) return true;
@@ -236,18 +240,29 @@ export function tomarTrava(arq, impressaoLida, eu = euMesmo()) {
 
 /**
  * Tira a marca SÓ se o que está lá ainda é o que foi lido, sob a trava por geração. `true` = tirou ou já não havia; `false` = outro a trocou, fica;
- * `{ pid }` = em uso: outro gate vivo tem a trava e a marca fica (nunca é `true`: quem chama compara com `=== true`). Erro de disco sobe.
+ * `{ pid }` = em uso: outro gate vivo tem a trava (ou ela está ilegível: pid 0) e a marca fica (nunca é `true`: quem chama compara com `=== true`). Erro de disco sobe.
+ * As travas só saem depois de a retirada responder (`true` ou `false`); erro de disco as deixa, e elas valem como de dono morto quando o processo sai: apagar todas
+ * voltaria a geração a 1 com outro gate medindo.
  */
-export function retirarMarca(arq, impressaoLida, eu = euMesmo()) {
-  const t = tomarTrava(arq, impressaoLida, eu);
+export function retirarMarca(arq, impressaoLida, eu = euMesmo(), opcoes = {}) {
+  const t = tomarTrava(arq, impressaoLida, eu, opcoes);
   if (t.ausente === true) return true;
   if (t.retirar === undefined) return { pid: t.pid };
-  try {
-    return t.retirar();
-  } finally {
-    t.soltar();
-  }
+  const r = t.retirar();
+  t.soltar();
+  return r;
 }
+
+/** O aviso de uma retirada que não devolveu `true` (`false`: outro gate trocou a marca; `{ pid }`: a retirada está com outro gate ou a trava está ilegível), ou `null` se a marca saiu. */
+export const avisoDaRetirada = (saiu, recurso) => {
+  if (saiu === true) return null;
+  return saiu === false ? `a marca do recurso ${um(recurso)} foi trocada por outro gate e fica` : `a marca do recurso ${um(recurso)} fica: a retirada ${emUsoPor(saiu.pid, recurso)}`;
+};
+
+/** Quem segura a retirada, para a mensagem: o gate vivo, ou (pid 0) a trava ilegível, com a saída oficial. */
+export const emUsoPor = (pid, recurso) => (pid > 0
+  ? `está em uso pelo gate de pid ${pid}`
+  : `está com a trava da retirada ilegível (arquivo .trava. ao lado da marca, na pasta de estado); ${apontaLimpar(recurso)}`);
 
 /** Cria a marca de forma exclusiva. `true` = é minha; `false` = já existe (alguém chegou antes). */
 export function criarMarca(arq, marca) {
@@ -304,7 +319,7 @@ export async function rodarRestauro({ recurso, comando, conferir, cwd, rodar, pr
 
 /** O erro de gate vivo: `avaliar` o lança, o `integrar` de hoje o grava como `gate_erro`, sem merge, com a task ainda aprovada. Sem caminho de clone. */
 export function recursoEmUso(recurso, pid) {
-  const e = new Error(`recurso_em_uso: o recurso ${um(recurso)} está em uso pelo gate de pid ${pid}; não foi restaurado nem medido; a task segue aprovada, repita depois`);
+  const e = new Error(`recurso_em_uso: o recurso ${um(recurso)} ${emUsoPor(pid, recurso)}; não foi restaurado nem medido; a task segue aprovada, repita depois`);
   e.codigo = 'recurso_em_uso';
   e.recurso = recurso;
   e.pid = pid;
