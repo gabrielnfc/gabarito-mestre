@@ -99,8 +99,8 @@
     "nome": "T3q_rebase_de_outro_ramo_vale_como_o_da_task",
     "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
     "de": "if (r !== null) return r[1];",
-    "para": "if (r !== null) return 'wt/GM-14-T1';",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=rebase-em-conflito test/guarda-worktree-entrega.test.mjs",
+    "para": "if (r !== null) return `wt/${basename(dirname(raiz))}-${basename(raiz)}`;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=rebase-de-outro-ramo test/guarda-worktree-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -133,6 +133,14 @@
     "de": "return ramoDaWorktree(l.raiz) === `wt/${l.entrega}-${l.tarefa}`;",
     "para": "return true;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=entrega-do-caminho-e-a-do-comando test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3r_pasta_irma_de_worktrees_nao_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (!c.startsWith(`${wts}/`)) return null;",
+    "para": "if (!c.startsWith(wts)) return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=pasta-de-prefixo-igual test/guarda-worktree-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
