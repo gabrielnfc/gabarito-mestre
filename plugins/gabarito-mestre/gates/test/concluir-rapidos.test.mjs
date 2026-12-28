@@ -1,0 +1,362 @@
+// GM-28 T7 (REQ-FLX-1): a checagem rápida (`gates.rapidos`) roda no `concluir`, antes de gravar; sem a chave nada muda.
+// Os testes de CLI usam o ambiente de loop-cli (repositório e worktree reais, em pasta temporária); o processo filho é um shell de verdade.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { ambiente, g, tmpDaTask, CONFIG_PADRAO } from './_loop-cli-helpers.mjs';
+import { rapidosDaConfig, rodarRapidos, fimDaSaida, tetosDoAmbiente, TETO_CMD_MS, TETO_TOTAL_MS, LINHAS_DA_SAIDA } from '../lib/rapidos.mjs';
+
+/** Bytes de todo o diário da entrega: recusa = nada gravado, byte a byte. */
+const foto = (amb) => readdirSync(amb.entregas).filter((f) => f.endsWith('.jsonl')).sort().map((f) => `${f}\n${readFileSync(join(amb.entregas, f), 'utf8')}`).join('\n');
+const LINT = { nome: 'lint', cmd: 'if grep -q ERRO src/t1.txt; then echo "src/t1.txt:1:1 erro de lint"; exit 1; fi' };
+const comRapidos = (rapidos) => ({ ...CONFIG_PADRAO, gates: { ...CONFIG_PADRAO.gates, rapidos } });
+/** O comando que deixa um rastro no TMPDIR da task: prova que rodou (ou que nunca rodou). */
+const MARCA = { nome: 'marca', cmd: 'echo rodou >> "$TMPDIR/rodou.log"' };
+const rodou = (amb, t) => existsSync(join(tmpDaTask(amb, t), 'rodou.log'));
+const abrirT1 = (amb) => { for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' ')); };
+const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const espera = async (cond, ms = 4000) => { const fim = Date.now() + ms; while (Date.now() < fim) { if (cond()) return true; await new Promise((r) => setTimeout(r, 25)); } return cond(); };
+
+describe('concluir com gates.rapidos', () => {
+  test('concluir-rapido-vermelho: lint que sai 1 ⇒ rapido_vermelho com as linhas do erro; diário igual em bytes; o concluir seguinte, com o lint verde, grava', () => {
+    const amb = ambiente({ config: comRapidos([LINT]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt', 'ERRO\n');
+    const antes = foto(amb);
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'rapido_vermelho');
+    assert.match(r.j.mensagem, /lint/);
+    assert.match(r.j.mensagem, /src\/t1\.txt:1:1 erro de lint/);
+    assert.equal(r.j.nome, 'lint');
+    assert.equal(foto(amb), antes, 'nada gravado');
+    assert.ok(!amb.tipos().includes('task.concluida'));
+    amb.commitNaWt('T1', 'src/t1.txt', 'limpo\n', 'fix(GM-10): lint');
+    const ok = amb.cli(['concluir', 'T1']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.equal(amb.eventos().at(-1).tipo, 'task.concluida');
+    assert.equal(amb.eventos().at(-1).dados.sha, amb.topo('wt/GM-10-T1'));
+  });
+
+  test('concluir-rapido-vermelho-so-as-ultimas-40-linhas: 100 linhas ⇒ a 61ª a 100ª, e nunca a 60ª', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'cem', cmd: 'i=1; while [ $i -le 100 ]; do echo "linha-$i"; i=$((i+1)); done; exit 3' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'rapido_vermelho');
+    const linhas = r.j.saida.split('\n');
+    assert.equal(linhas.length, LINHAS_DA_SAIDA);
+    assert.equal(linhas[0], 'linha-61');
+    assert.equal(linhas.at(-1), 'linha-100');
+    assert.ok(!r.j.mensagem.includes('linha-60\n') && !/linha-60(?!\d)/.test(r.j.mensagem));
+    assert.match(r.j.mensagem, /3/, 'o código de saída aparece');
+  });
+
+  test('concluir-rapido-vermelho-stderr-conta: o erro que sai por stderr também chega à recusa', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'tsc', cmd: 'echo "TS2322 tipo errado" >&2; exit 2' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'rapido_vermelho');
+    assert.match(r.j.saida, /TS2322 tipo errado/);
+  });
+
+  test('concluir-rapido-roda-na-worktree-com-o-tmpdir-dela: cwd é a worktree da task e TMPDIR é o da task', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'onde', cmd: 'pwd > "$TMPDIR/cwd.txt"; echo "$TMPDIR" > "$TMPDIR/tmp.txt"' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    const tmp = tmpDaTask(amb, 'T1');
+    assert.equal(realpathSync(readFileSync(join(tmp, 'cwd.txt'), 'utf8').trim()), realpathSync(amb.wt('T1')));
+    assert.equal(readFileSync(join(tmp, 'tmp.txt'), 'utf8').trim(), tmp);
+  });
+
+  test('concluir-rapidos-em-ordem-e-o-1o-vermelho-para: o 2º comando não roda depois do vermelho do 1º; o 3º roda no verde', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'primeiro', cmd: 'echo p >> "$TMPDIR/ordem.log"; exit 1' }, { nome: 'segundo', cmd: 'echo s >> "$TMPDIR/ordem.log"' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'rapido_vermelho');
+    assert.equal(r.j.nome, 'primeiro');
+    assert.equal(readFileSync(join(tmpDaTask(amb, 'T1'), 'ordem.log'), 'utf8'), 'p\n');
+    const verde = ambiente({ config: comRapidos([{ nome: 'a', cmd: 'echo a >> "$TMPDIR/ordem.log"' }, { nome: 'b', cmd: 'echo b >> "$TMPDIR/ordem.log"' }]) });
+    abrirT1(verde);
+    verde.commitNaWt('T1', 'src/t1.txt');
+    assert.equal(verde.cli(['concluir', 'T1']).rc, 0);
+    assert.equal(readFileSync(join(tmpDaTask(verde, 'T1'), 'ordem.log'), 'utf8'), 'a\nb\n');
+  });
+
+  test('concluir-arvore-suja (M8): arquivo rastreado modificado sem commit ⇒ arvore_suja antes de rodar qualquer comando; arquivo não rastreado não recusa', () => {
+    const amb = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    // modificado e não commitado
+    writeFileSync(join(amb.wt('T1'), 'src', 'a.txt'), 'MUDOU\n');
+    const antes = foto(amb);
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'arvore_suja');
+    assert.match(r.j.mensagem, /src\/a\.txt/);
+    assert.equal(foto(amb), antes);
+    assert.ok(!rodou(amb, 'T1'), 'nenhum comando rodou');
+    // já no índice (staged) e ainda sem commit: também suja
+    g(amb.wt('T1'), 'add', 'src/a.txt');
+    assert.equal(amb.cli(['concluir', 'T1']).j.erro, 'arvore_suja');
+    assert.ok(!rodou(amb, 'T1'));
+    // desfeito + arquivo NÃO rastreado: segue e roda
+    g(amb.wt('T1'), 'checkout', '-q', 'HEAD', '--', 'src/a.txt');
+    writeFileSync(join(amb.wt('T1'), 'solto.txt'), 'novo\n');
+    const ok = amb.cli(['concluir', 'T1']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.ok(rodou(amb, 'T1'));
+  });
+
+  test('concluir-arvore-suja-arquivo-apagado: rastreado apagado sem commit também é sujo', () => {
+    const amb = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    spawnSync('rm', [join(amb.wt('T1'), 'src', 'a.txt')]);
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'arvore_suja');
+    assert.ok(!rodou(amb, 'T1'));
+  });
+
+  test('concluir-arvore-suja-lista-os-arquivos: até 5 nomes e quantos faltam', () => {
+    const amb = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(amb);
+    for (let i = 0; i < 7; i++) amb.commitNaWt('T1', `src/m${i}.txt`, 'a\n');
+    for (let i = 0; i < 7; i++) writeFileSync(join(amb.wt('T1'), 'src', `m${i}.txt`), 'b\n');
+    const r = amb.cli(['concluir', 'T1']);
+    assert.equal(r.j.erro, 'arvore_suja');
+    assert.equal(r.j.arquivos.length, 7);
+    assert.match(r.j.mensagem, /src\/m0\.txt/);
+    assert.match(r.j.mensagem, /src\/m4\.txt/);
+    assert.ok(!r.j.mensagem.includes('src/m5.txt'));
+    assert.match(r.j.mensagem, /mais 2/);
+  });
+
+  test('concluir-arvore-suja-so-com-a-chave: sem gates.rapidos (ou com a lista vazia) o concluir com árvore suja segue como hoje', () => {
+    for (const config of [CONFIG_PADRAO, comRapidos([])]) {
+      const amb = ambiente({ config });
+      abrirT1(amb);
+      amb.commitNaWt('T1', 'src/t1.txt');
+      writeFileSync(join(amb.wt('T1'), 'src', 'a.txt'), 'MUDOU\n');
+      const r = amb.cli(['concluir', 'T1']);
+      assert.equal(r.rc, 0, r.out + r.err);
+      assert.ok(!('rapidos' in r.j) && !('aviso' in r.j && JSON.stringify(r.j.aviso).includes('rapido')), JSON.stringify(r.j));
+    }
+  });
+
+  test('concluir-rapido-lento: comando que dorme além do teto ⇒ rapido_lento, e o processo filho morre', async () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'dorme', cmd: 'sleep 30 & echo $! > "$TMPDIR/neto.pid"; echo $$ > "$TMPDIR/shell.pid"; wait' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const antes = foto(amb);
+    const t0 = Date.now();
+    const r = amb.cli(['concluir', 'T1'], { extra: { GABARITO_RAPIDOS_TETO_MS: '700' } });
+    assert.ok(Date.now() - t0 < 20000, 'não esperou o comando inteiro');
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'rapido_lento');
+    assert.equal(r.j.nome, 'dorme');
+    assert.match(r.j.mensagem, /dorme/);
+    assert.equal(foto(amb), antes);
+    assert.ok(!amb.tipos().includes('task.concluida'));
+    const tmp = tmpDaTask(amb, 'T1');
+    const neto = Number(readFileSync(join(tmp, 'neto.pid'), 'utf8'));
+    const shell = Number(readFileSync(join(tmp, 'shell.pid'), 'utf8'));
+    assert.ok(await espera(() => !vivo(neto) && !vivo(shell)), 'o shell e o filho dele morreram');
+  });
+
+  test('concluir-rapido-lento-no-total: dois comandos abaixo do teto de cada um que somam mais que o total ⇒ rapido_lento no que não coube', () => {
+    const amb = ambiente({ config: comRapidos([{ nome: 'um', cmd: 'sleep 0.7' }, { nome: 'dois', cmd: 'sleep 30' }]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const r = amb.cli(['concluir', 'T1'], { extra: { GABARITO_RAPIDOS_TETO_MS: '3000', GABARITO_RAPIDOS_TETO_TOTAL_MS: '1500' } });
+    assert.equal(r.j.erro, 'rapido_lento', r.out);
+    assert.equal(r.j.nome, 'dois');
+    assert.equal(r.j.limite, 'total');
+  });
+
+  test('concluir-sem-rapidos-igual: sem a chave, a saída do concluir é a de hoje em bytes (e igual à da lista vazia)', () => {
+    const forma = (config) => {
+      const amb = ambiente({ config });
+      abrirT1(amb);
+      amb.commitNaWt('T1', 'src/t1.txt');
+      const r = amb.cli(['concluir', 'T1']);
+      assert.equal(r.rc, 0, r.out + r.err);
+      return { chaves: Object.keys(r.j), evento: Object.keys(r.j.evento), tipos: amb.tipos() };
+    };
+    const sem = forma(CONFIG_PADRAO);
+    assert.deepEqual(sem.chaves, ['ok', 'evento', 'aviso', 'resultado', 'sha', 'bloqueia', 'proxima', 'relatorio'], 'a saída de hoje');
+    assert.deepEqual(sem.evento, ['tipo', 'task', 'sha']);
+    assert.deepEqual(forma(comRapidos([])), sem);
+  });
+
+  test('concluir-rapido-na-reentrega: --motivo gate também roda', () => {
+    const amb = ambiente({ config: comRapidos([LINT]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt', 'limpo\n');
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    amb.commitNaWt('T1', 'src/t1.txt', 'ERRO\n', 'fix(GM-10): depois do gate');
+    for (const m of ['gate', 'sombra', 'dono']) {
+      const antes = foto(amb);
+      const r = amb.cli(['concluir', 'T1', '--motivo', m]);
+      assert.equal(r.j.erro, 'rapido_vermelho', `${m}: ${r.out}`);
+      assert.equal(foto(amb), antes);
+    }
+    amb.commitNaWt('T1', 'src/t1.txt', 'limpo de novo\n', 'fix(GM-10): lint');
+    const ok = amb.cli(['concluir', 'T1', '--motivo', 'gate']);
+    assert.equal(ok.rc, 0, ok.out + ok.err);
+    assert.equal(amb.eventos().at(-1).dados.motivo, 'gate');
+  });
+
+  test('rapidos-do-commit-base: a chave só na árvore de trabalho não roda; a que está no commit roda mesmo apagada da árvore (a fonte é a de gates.suites)', () => {
+    const so = ambiente();
+    abrirT1(so);
+    so.commitNaWt('T1', 'src/t1.txt');
+    writeFileSync(join(so.dir, 'harness.config.json'), JSON.stringify(comRapidos([MARCA])));
+    assert.equal(so.cli(['concluir', 'T1']).rc, 0);
+    assert.ok(!rodou(so, 'T1'), 'a chave que só existe na árvore de trabalho não roda');
+    const noCommit = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(noCommit);
+    noCommit.commitNaWt('T1', 'src/t1.txt');
+    writeFileSync(join(noCommit.dir, 'harness.config.json'), JSON.stringify(CONFIG_PADRAO));
+    assert.equal(noCommit.cli(['concluir', 'T1']).rc, 0);
+    assert.ok(rodou(noCommit, 'T1'), 'a do commit base roda');
+  });
+
+  test('concluir-rapidos-invalidos: lista torta, item sem cmd ou comando vazio ⇒ rapidos_invalidos, nada gravado e nenhum comando roda', () => {
+    for (const rapidos of ['lint', { nome: 'x', cmd: 'true' }, [{ nome: 'sem' }], [{ nome: 'vazio', cmd: '  ' }], [MARCA, { nome: 'torto' }], null]) {
+      const amb = ambiente({ config: comRapidos(rapidos) });
+      abrirT1(amb);
+      amb.commitNaWt('T1', 'src/t1.txt');
+      const antes = foto(amb);
+      const r = amb.cli(['concluir', 'T1']);
+      assert.equal(r.rc, 1, `${JSON.stringify(rapidos)} ${r.out}`);
+      assert.equal(r.j.erro, 'rapidos_invalidos', JSON.stringify(rapidos));
+      assert.match(r.j.mensagem, /gates\.rapidos/);
+      assert.equal(foto(amb), antes);
+      assert.ok(!rodou(amb, 'T1'));
+    }
+  });
+
+  test('concluir-git-que-falha-nao-vira-limpo: o git do status que falha recusa com a causa, nada grava e nenhum comando roda', () => {
+    const amb = ambiente({ config: comRapidos([MARCA]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt');
+    const antes = foto(amb);
+    const r = amb.cli(['concluir', 'T1'], { extra: { GIT_FALHAR: 'diff --name-only' } });
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.ok(['git_indisponivel', 'fora_de_repo'].includes(r.j.erro), r.out);
+    assert.equal(foto(amb), antes);
+    assert.ok(!rodou(amb, 'T1'));
+  });
+
+  test('issue-153-lint-antes-do-review: o relato (1 erro de lint de 1 linha) ⇒ o concluir recusa e o revisor não é despachado', () => {
+    const amb = ambiente({ config: comRapidos([LINT]) });
+    abrirT1(amb);
+    amb.commitNaWt('T1', 'src/t1.txt', 'ERRO\n');
+    assert.equal(amb.cli(['concluir', 'T1']).j.erro, 'rapido_vermelho');
+    const antes = foto(amb);
+    const rev = amb.cli(['iniciar', 'T1', 'revisor']);
+    assert.notEqual(rev.rc, 0, 'sem task.concluida o revisor não abre');
+    assert.equal(foto(amb), antes);
+    assert.ok(!amb.eventos().some((e) => e.tipo === 'task.iniciada' && e.dados?.papel === 'revisor'));
+    const prox = amb.cli(['proxima']);
+    assert.equal(prox.rc, 0, prox.out + prox.err);
+    assert.ok(!(prox.j.acao.itens ?? []).some((i) => i.papel === 'revisor'), `o revisor da T1 não é despachado: ${JSON.stringify(prox.j.acao)}`);
+    // controle: com o lint verde e o commit feito, o mesmo `proxima` despacha o revisor da T1
+    amb.commitNaWt('T1', 'src/t1.txt', 'limpo\n', 'fix(GM-10): lint');
+    assert.equal(amb.cli(['concluir', 'T1']).rc, 0);
+    const depois = amb.cli(['proxima']);
+    assert.ok((depois.j.acao.itens ?? []).some((i) => i.task === 'T1' && i.papel === 'revisor'), JSON.stringify(depois.j.acao));
+  });
+});
+
+describe('lib/rapidos', () => {
+  const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'rapidos-')));
+  const env = () => ({ PATH: process.env.PATH });
+
+  test('tetos: 60 s por comando e 90 s no total; a variável só baixa', () => {
+    assert.equal(TETO_CMD_MS, 60000);
+    assert.equal(TETO_TOTAL_MS, 90000);
+    assert.deepEqual(tetosDoAmbiente({}), { cmd: 60000, total: 90000 });
+    assert.deepEqual(tetosDoAmbiente({ GABARITO_RAPIDOS_TETO_MS: '500', GABARITO_RAPIDOS_TETO_TOTAL_MS: '800' }), { cmd: 500, total: 800 });
+    for (const v of ['0', '-5', 'abc', '', '1.5', '1e9', '999999', '0500']) {
+      assert.deepEqual(tetosDoAmbiente({ GABARITO_RAPIDOS_TETO_MS: v, GABARITO_RAPIDOS_TETO_TOTAL_MS: v }), { cmd: 60000, total: 90000 }, `valor ${v}`);
+    }
+    assert.deepEqual(tetosDoAmbiente({ GABARITO_RAPIDOS_TETO_MS: '60001', GABARITO_RAPIDOS_TETO_TOTAL_MS: '60001' }), { cmd: 60000, total: 60001 });
+    assert.equal(tetosDoAmbiente({ GABARITO_RAPIDOS_TETO_MS: '60000' }).cmd, 60000);
+    assert.equal(tetosDoAmbiente({ GABARITO_RAPIDOS_TETO_TOTAL_MS: '90000' }).total, 90000);
+    assert.equal(tetosDoAmbiente({ GABARITO_RAPIDOS_TETO_TOTAL_MS: '90001' }).total, 90000);
+  });
+
+  test('rapidosDaConfig: ausente e vazia não rodam nada; lista torta e item sem cmd dão erro; o resto da suíte (cwd, recursos) não entra', () => {
+    assert.deepEqual(rapidosDaConfig({}), { rapidos: [], erros: [] });
+    assert.deepEqual(rapidosDaConfig(undefined), { rapidos: [], erros: [] });
+    assert.deepEqual(rapidosDaConfig({ gates: {} }), { rapidos: [], erros: [] });
+    assert.deepEqual(rapidosDaConfig({ gates: { rapidos: [] } }), { rapidos: [], erros: [] });
+    assert.deepEqual(rapidosDaConfig({ gates: { rapidos: [{ nome: 'a', cmd: 'x', cwd: 'sub', recursos: [] }] } }), { rapidos: [{ nome: 'a', cmd: 'x' }], erros: [] });
+    assert.deepEqual(rapidosDaConfig({ gates: { rapidos: ['y'] } }).rapidos, [{ nome: 'suite-1', cmd: 'y' }]);
+    for (const torta of ['x', {}, null, 0, [{ nome: 'a' }], [{ cmd: '' }]]) {
+      const r = rapidosDaConfig({ gates: { rapidos: torta } });
+      assert.ok(r.erros.length > 0, JSON.stringify(torta));
+      assert.ok(r.erros.every((e) => e.startsWith('gates.rapidos')), r.erros.join('|'));
+    }
+  });
+
+  test('fimDaSaida: as últimas n linhas não vazias, sem cor', () => {
+    assert.equal(fimDaSaida('a\n\nb\n\n'), 'a\nb');
+    assert.equal(fimDaSaida('1\n2\n3\n4', 2), '3\n4');
+    assert.equal(fimDaSaida('\u001b[31mvermelho\u001b[0m\r\nfim\r\n'), 'vermelho\nfim');
+    const cem = Array.from({ length: 100 }, (_, i) => `l${i + 1}`).join('\n');
+    assert.equal(fimDaSaida(cem).split('\n').length, 40);
+  });
+
+  test('rodarRapidos: vermelho com o rc, verde com a lista, e o grupo morre no tempo estourado', async () => {
+    const cwd = tmp();
+    assert.deepEqual(await rodarRapidos({ rapidos: [], cwd, env: env() }), { ok: true, rodados: [] });
+    const v = await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'true' }, { nome: 'b', cmd: 'echo oi; exit 7' }, { nome: 'c', cmd: 'true' }], cwd, env: env() });
+    assert.equal(v.ok, false);
+    assert.equal(v.motivo, 'vermelho');
+    assert.equal(v.nome, 'b');
+    assert.equal(v.rc, 7);
+    assert.equal(v.saida, 'oi');
+    const verde = await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'true' }, { nome: 'b', cmd: 'true' }], cwd, env: env() });
+    assert.deepEqual(verde, { ok: true, rodados: ['a', 'b'] });
+    // o comando que sobra em segundo plano depois de sair verde não fica vivo
+    const pidArq = join(cwd, 'solto.pid');
+    const solto = await rodarRapidos({ rapidos: [{ nome: 's', cmd: `sleep 30 & echo $! > ${pidArq}` }], cwd, env: env(), tetos: { cmd: 3000, total: 3000 } });
+    assert.equal(solto.ok, true, JSON.stringify(solto));
+    assert.ok(await espera(() => !vivo(Number(readFileSync(pidArq, 'utf8')))));
+    const lento = await rodarRapidos({ rapidos: [{ nome: 'l', cmd: 'echo antes; sleep 30' }], cwd, env: env(), tetos: { cmd: 300, total: 5000 } });
+    assert.equal(lento.motivo, 'lento');
+    assert.equal(lento.limite, 'comando');
+    assert.equal(lento.saida, 'antes');
+  });
+
+  test('rodarRapidos: o total é o que resta, e sem sobra o próximo nem começa', async () => {
+    const cwd = tmp();
+    let t = 0;
+    const marca = join(cwd, 'rodou-b');
+    const r = await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'true' }, { nome: 'b', cmd: `touch ${marca}` }], cwd, env: env(), tetos: { cmd: 1000, total: 1000 }, agora: () => (t += 600) });
+    // 1ª leitura: início; 2ª: resta 400 para o 1º (cabe); 3ª: resta -200 ⇒ o 2º nem começa
+    assert.equal(r.ok, false);
+    assert.equal(r.motivo, 'lento');
+    assert.equal(r.nome, 'b');
+    assert.equal(r.limite, 'total');
+    assert.ok(!existsSync(marca));
+    // resta exatamente 0 também não começa
+    let u = 0;
+    const zero = await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'true' }], cwd, env: env(), tetos: { cmd: 1000, total: 500 }, agora: () => (u += 500) });
+    assert.equal(zero.motivo, 'lento');
+    // a janela do 1º vale o que resta quando é menor que o teto do comando
+    let w = 0;
+    const apertado = await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'sleep 30' }], cwd, env: env(), tetos: { cmd: 20000, total: 20000 }, agora: () => { w += 19700; return w; } });
+    assert.equal(apertado.motivo, 'lento');
+    assert.equal(apertado.limite, 'total');
+  });
+});
