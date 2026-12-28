@@ -18,8 +18,8 @@
  {
   "nome": "T2c_antiga_de_outra_entrega_serve",
   "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
-  "de": "return deOutra ? null : { caminho: antigo, branch: ba.branch, antiga: true };",
-  "para": "return { caminho: antigo, branch: ba.branch, antiga: true };",
+  "de": "return deOutra ? sem('ausente', null) : { estado: 'achada', caminho: antigo, branch: ba.branch, antiga: true, causa: null };",
+  "para": "return { estado: 'achada', caminho: antigo, branch: ba.branch, antiga: true, causa: null };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"antiga-de-outra-entrega-nao\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -77,6 +77,134 @@
   "de": "(data(e)          ) > (data(melhor)          )) melhor = e;",
   "para": "(data(e)          ) < (data(melhor)          )) melhor = e;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"mais-recente\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2k_ambiente_herdado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "for (const k of GIT_ENV_REDIRECIONA) delete env[k];",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"GIT_DIR\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2l_so_6_variaveis",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "'GIT_COMMON_DIR', 'GIT_NAMESPACE'];",
+  "para": "'GIT_COMMON_DIR'];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"7 variáveis\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2m_lock_opcional",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "GIT_OPTIONAL_LOCKS: '0'",
+  "para": "GIT_OPTIONAL_LOCKS: '1'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"7 variáveis\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2n_falha_no_cache",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "return { ok: false, motivo: `git worktree list falhou (${String(e?.code ?? e?.message ?? e).slice(0, 80)})` };",
+  "para": "lida = { ok: false, motivo: `git worktree list falhou (${String(e?.code ?? e?.message ?? e).slice(0, 80)})` };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git falhou não é|sem worktree na saída|leitura que falhou\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2o_saida_vazia_no_cache",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (blocos.length === 0) return { ok: false, motivo: 'git worktree list sem worktree na saída' };",
+  "para": "if (blocos.length === 0) lida = { ok: false, motivo: 'git worktree list sem worktree na saída' }; else",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem worktree na saída\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2p_falha_vira_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (!lista.ok) return sem('git_falhou', lista.motivo);",
+  "para": "if (!lista.ok) return sem('ausente', null);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git falhou não é\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2q_pasta_apagada_travada_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "existsSync(b.caminho) && ok(b)",
+  "para": "ok(b)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"travado e apagado\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2r_link_nao_e_visto",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';",
+  "para": "import { existsSync, readFileSync, realpathSync, lstatSync as statSync } from 'node:fs';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"link simbólico\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2s_sem_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "timeout: prazoMs",
+  "para": "timeout: 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git lento\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2t_prazo_curto_demais",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "export const PRAZO_GIT_PADRAO_MS = 5000;",
+  "para": "export const PRAZO_GIT_PADRAO_MS = 500;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"prazo padrão\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2u_soltos_trocado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "b.branch === null && !b.prunable && !b.bare && existsSync(b.caminho))",
+  "para": "b.branch !== null && !b.prunable && !b.bare && existsSync(b.caminho))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"HEAD solto\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2v_ilegivel_aponta_o_outro",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "lendo = noSec;",
+  "para": "lendo = naRaiz;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem permissão de leitura\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2w_ilegivel_lê_do_secundario",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "return { dir: pastaEm(principal), checkout: principal, aviso: `plano.json ilegível",
+  "para": "return { dir: pastaEm(l.caminho), checkout: l.caminho, aviso: `plano.json ilegível",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem permissão de leitura\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2x_caminho_da_worktree_sem_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (l.ok) principal = raizPrincipal(raiz, l.principal);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"caminhoDaWorktree\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2y_principal_conta_como_worktree",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "lista.blocos.slice(1).find((b) => b.caminho === r",
+  "para": "lista.blocos.find((b) => b.caminho === r",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"nem por link\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2z_status_sem_erro_tratado",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "try { sujo = git(outra.caminho, ['status', '--porcelain', '--', rel]) !== ''; } catch { /* sem git */ }",
+  "para": "sujo = git(outra.caminho, ['status', '--porcelain', '--', rel]) !== '';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"status com erro|status lento|log lento\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
