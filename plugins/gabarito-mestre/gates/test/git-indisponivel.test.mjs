@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -55,6 +55,7 @@ test('git-indisponivel-diz-a-causa: git falso que sai com a mensagem da licença
     assert.equal(r[fn]?.erro, 'git_indisponivel', `${fn}: ${JSON.stringify(r[fn])}`);
     assert.match(r[fn].mensagem, /Xcode\/iOS license requires admin privileges/, `${fn}: a causa vem do stderr do git`);
     assert.match(r[fn].mensagem, /sudo xcodebuild -license/, `${fn}: o comando que conserta`);
+    assert.match(r[fn].mensagem, /saída: rode "sudo xcodebuild -license" num terminal e aceite a licença, ou ponha no PATH um git que rode; nada foi feito$/, `${fn}: a saída repete o comando`);
     assert.doesNotMatch(r[fn].mensagem, /não é um (repositório|checkout) git/, `${fn}: nunca a mensagem de pasta fora de repositório`);
     assert.equal(r[fn].mensagem.includes('\n'), false, `${fn}: a causa vai em 1 linha`);
   }
@@ -124,6 +125,15 @@ test('git-indisponivel-fora-de-repositorio-traduzido: o git diz "não é um repo
   const r = leituras(pasta(), traduzido, { LC_ALL: 'pt_BR.UTF-8' });
   assert.equal(r.contexto?.erro, 'fora_de_repo', JSON.stringify(r));
   assert.equal(r.checkout?.erro, 'fora_de_repo', JSON.stringify(r));
+});
+
+test('git-indisponivel-mensagem-em-ingles-basta-sem-sonda: com "not a git repository" na 1ª resposta, 1 chamada por leitura (a sonda em inglês só roda quando a frase falta)', () => {
+  const log = join(novo('git-log-'), 'chamadas.log');
+  mkdirSync(dirname(log), { recursive: true });
+  const r = leituras(pasta(), gitFalso(`echo x >> "$LOG_DO_GIT"\necho 'fatal: not a git repository (or any of the parent directories): .git' >&2\nexit 128`), { LOG_DO_GIT: log });
+  assert.equal(r.contexto?.erro, 'fora_de_repo');
+  assert.equal(r.checkout?.erro, 'fora_de_repo');
+  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 2, 'contexto e checkout: 1 chamada cada, sem sonda');
 });
 
 test('git-indisponivel-sonda-que-passa-nao-vira-fora-de-repo: a 1ª chamada falha sem a mensagem e a sonda em inglês roda ⇒ continua git_indisponivel', () => {
