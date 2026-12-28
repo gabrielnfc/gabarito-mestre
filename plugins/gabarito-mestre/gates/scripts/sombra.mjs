@@ -50,7 +50,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFil
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, Falha, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, raizPrincipal, reqsDaLiberacao } from './loop.mjs';
-import { dirDoPlano } from '../lib/base-entrega.mjs';
+import { definirPrazoGit, dirDoPlano } from '../lib/base-entrega.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
 import * as diario from '../dist/diario.js';
@@ -99,7 +99,9 @@ function contexto(cwd, flags) {
 
 /** GM-37 T9: o plano e a spec vêm do checkout da entrega (`dirDoPlano`, que nunca lança); brief, consulta e decisão ficam na raiz principal (`c.dirEntrega`). Guarda em `c` o checkout e o aviso. */
 function carregarPlano(c) {
-  const d = dirDoPlano(c.raiz, c.entrega);
+  definirPrazoGit(1000); // prazo de cada git da procura: a soma, com o git travado, cabe nos 10 s de quem chama
+  let d;
+  try { d = dirDoPlano(c.raiz, c.entrega); } finally { definirPrazoGit(); }
   c.checkoutPlano = d.checkout;
   c.avisoPlano = d.aviso;
   const arq = join(d.dir, 'plano.json');
@@ -434,6 +436,8 @@ function perguntar(cwd, flags) {
     return perguntarSombra(cwd, flags, rastro);
   } catch (e) {
     if (e instanceof Falha && ERROS_COM_RASTRO.includes(e.erro) && rastro.c !== undefined) deixarRastro(rastro, flags, e);
+    // o aviso do checkout nunca se perde: a recusa de depois do plano (spec, task fora do plano…) também o leva
+    if (e instanceof Falha && rastro.c?.avisoPlano != null) e.extra = { ...e.extra, aviso_plano: rastro.c.avisoPlano };
     throw e;
   }
 }
@@ -758,7 +762,7 @@ function registrarResposta(cwd, pos, flags) {
   gravarEvento(c, 'decisao.sombra', dados);
   // a Sombra disse que a dúvida do dono era técnica: o evento a devolve a ela (a decisão, que vem antes, nunca a fecha)
   if (r.categoria_errada === true) gravarEvento(c, 'duvida.recategorizada', { duvida: item, pergunta_hash: hash, categoria: 'tecnica' });
-  return { evento: { tipo: 'decisao.sombra', ...dados }, ...(proximo !== undefined ? { proximo } : {}) };
+  return { evento: { tipo: 'decisao.sombra', ...dados }, ...(proximo !== undefined ? { proximo } : {}), ...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {}) };
 }
 
 // ─────────────────────────────────────────────────────────────── despacho

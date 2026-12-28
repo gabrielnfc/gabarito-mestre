@@ -476,8 +476,9 @@ function lerTodosOsPlanos(raiz, fim) {
 async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio = Date.now() }) {
   // GM-37 T9: a procura do plano (git do checkout da entrega) gasta do MESMO orçamento da prova; passado dele, recusa em vez de esperar
   const fim = inicio + (opcoes.orcamentoMs ?? LIMITES_DA_PROVA.total_ms);
+  const avisosDoPlano = [];
   try {
-    return await provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim });
+    return comAvisoDoPlano(await provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim, avisosDoPlano }), avisosDoPlano);
   } catch (e) {
     if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da prova (gh e git) acabou antes de achar o plano das entregas');
     throw e;
@@ -486,14 +487,19 @@ async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, in
   }
 }
 
-async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim }) {
+/** O aviso do checkout nunca se perde: na recusa ele vai no fim da mensagem (no sucesso já está em `aviso_plano`). */
+function comAvisoDoPlano(r, avisos) {
+  if (r.ok === true || avisos.length === 0 || typeof r.mensagem !== 'string') return r;
+  return { ...r, mensagem: `${r.mensagem} (aviso do plano: ${[...new Set(avisos)].join(' | ')})` };
+}
+
+async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim, avisosDoPlano }) {
   const { contexto } = await import('./loop.mjs');
   const raiz = contexto(cwd, { entrega: ids[0], sessao }).raiz;
   const falhas = [];
   const puladas = [];
   const planosDasPuladas = [];
   const alvos = [];
-  const avisosDoPlano = [];
   for (const id of ids) {
     const dir = diario.dirEntrega(raiz, id);
     const pasta = pastaDaEntrega(raiz, id, fim);
@@ -502,7 +508,7 @@ async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim
     if (!lido.ok) { falhas.push({ id, erro: 'diario_invalido', mensagem: `diário corrompido na entrega ${id} (${lido.motivo})` }); continue; }
     const antes = encerramentoDe(lido.eventos, id);
     if (antes.encerrada) {
-      if (antes.primeira.pr === pr) { puladas.push(id); const lp = planoDaEntrega(raiz, id, fim); if (lp.estado === 'ok') planosDasPuladas.push({ id, plano: lp.arquivos }); }
+      if (antes.primeira.pr === pr) { puladas.push(id); const lp = planoDaEntrega(raiz, id, fim); if (lp.aviso !== null) avisosDoPlano.push(lp.aviso); if (lp.estado === 'ok') planosDasPuladas.push({ id, plano: lp.arquivos }); }
       else falhas.push({ id, erro: 'entrega_ja_encerrada', mensagem: `a entrega ${id} já está encerrada (PR #${antes.primeira.pr}, via ${antes.primeira.via}); para encerrar de novo, reabra antes com /${PREFIXO}reabrir-entrega ${id}` });
       continue;
     }
@@ -634,8 +640,9 @@ export async function encerrarEntrega(cwd, args, sessao, opcoes = {}) {
       if (!lido.ok) return { ok: false, erro: 'diario_invalido', mensagem: `diário corrompido na entrega ${id} (${lido.motivo}); nada foi gravado` };
       // GM-35 T18 (#164): o acerto. Entrega com plano.json e sem nenhum diário passa pela prova da PR; sem plano.json, ou com `parcial`, segue recusada como hoje.
       if (lido.eventos.length === 0) {
-        if (!parcial && planoDaEntrega(c.raiz, id, fim).estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio });
-        return { ok: false, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl); nada foi gravado` };
+        const doAcerto = parcial ? null : planoDaEntrega(c.raiz, id, fim);
+        if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio });
+        return comAvisoDoPlano({ ok: false, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl); nada foi gravado` }, doAcerto?.aviso == null ? [] : [doAcerto.aviso]);
       }
     } catch (e) {
       if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da prova (gh e git) acabou antes de achar a pasta e o plano da entrega');

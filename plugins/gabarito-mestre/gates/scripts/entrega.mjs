@@ -47,7 +47,7 @@ import * as diario from '../dist/diario.js';
 import { decidirEntrega, lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { ordenar, proximaAcao } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
-import { checkoutParaLer, dirDoPlano } from '../lib/base-entrega.mjs';
+import { checkoutParaLer, definirPrazoGit, dirDoPlano } from '../lib/base-entrega.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
 import { avisoSemReview, revisadoNoHead } from './loop-veredito.mjs';
@@ -124,23 +124,33 @@ function contexto(cwd, flags) {
 }
 
 /**
+ * Prazo de cada git da procura do checkout (`worktree list`, `log`, `status`): 1 s, e não os 5 s do padrão do módulo. Com o git travado a soma (no máximo 5 chamadas, sem a leitura
+ * do config de origin/HEAD) fica abaixo dos 10 s do hook que chama; o prazo volta ao padrão no fim, também em processo longo (o painel).
+ */
+const PRAZO_GIT_PLANO_MS = 1000;
+function comPrazoCurto(fn) {
+  definirPrazoGit(PRAZO_GIT_PLANO_MS);
+  try { return fn(); } finally { definirPrazoGit(); }
+}
+
+/**
  * Onde ler o plano. `soRaiz` (o `executar`, que roda o deploy em `c.raiz`) segue lendo a raiz principal, como antes da GM-37; os outros leem de `dirDoPlano`
  * (a pasta da entrega no checkout dela, que nunca lança). `{ dir, checkout, aviso }`.
  */
 function ondeLerPlano(c, soRaiz) {
   if (soRaiz) return { dir: c.dirEntrega, checkout: c.raiz, aviso: null };
-  const d = dirDoPlano(c.raiz, c.entrega);
+  const d = comPrazoCurto(() => dirDoPlano(c.raiz, c.entrega));
   return { dir: d.dir, checkout: d.checkout, aviso: d.aviso };
 }
 
 /** Só o `executar`: a entrega está num checkout secundário e o plano nasceu lá? Diz onde, porque o deploy roda na raiz principal, que pode estar na branch de outra entrega. */
 function maisDoCheckout(c) {
-  const l = checkoutParaLer(c.raiz, c.entrega);
+  const l = comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega));
   if (l.motivo !== 'secundario') return '';
   return `; a entrega ${c.entrega} está no checkout ${l.caminho} e o deploy roda em ${c.raiz}, que pode estar na branch de outra entrega: nada foi rodado`;
 }
 
-function carregarPlano(c, { soRaiz = false } = {}) {
+function carregarPlano(c, { soRaiz }) {
   const onde = ondeLerPlano(c, soRaiz);
   const arq = join(onde.dir, 'plano.json');
   const rel = relative(onde.checkout, arq);
@@ -266,8 +276,8 @@ export function pausado(c) {
 }
 
 /** REQ-REG-1: `registro.md` rastreado e igual ao HEAD do checkout da entrega (`checkoutParaLer`, não a pasta do plano); senão `registro_nao_commitado` com o comando que o gera e commita. `soRaiz` (o `executar`): a raiz principal, como antes. */
-function conferirRegistro(c, { soRaiz = false } = {}) {
-  const onde = soRaiz ? c.raiz : checkoutParaLer(c.raiz, c.entrega).caminho;
+function conferirRegistro(c, { soRaiz }) {
+  const onde = soRaiz ? c.raiz : comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega)).caminho;
   const caminho = join('.harness', 'entregas', c.entrega, 'registro.md');
   const falha = (porque) => new Falha('registro_nao_commitado', `${caminho} ${porque}${onde !== c.raiz ? ` (em ${onde})` : ''}: rode \`loop.mjs registro --entrega ${c.entrega}\` (gera e commita só ele); a entrega não sobe sem o registro no HEAD`);
   try {
@@ -286,6 +296,16 @@ function conferirRegistro(c, { soRaiz = false } = {}) {
 function preparar(c, agoraMs, { conferirPausa = true, soRaiz = false } = {}) {
   if (conferirPausa && pausado(c)) throw new Falha('pausado', '.harness/PAUSAR presente: nada roda');
   const { plano, aviso: avisoPlano } = carregarPlano(c, { soRaiz });
+  try {
+    return prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano });
+  } catch (e) {
+    // o aviso do checkout nunca se perde: a recusa de depois do plano (registro, entrega incompleta…) também o leva
+    if (e instanceof Falha && avisoPlano !== null) e.extra = { ...e.extra, aviso_plano: avisoPlano };
+    throw e;
+  }
+}
+
+function prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano }) {
   const linhasPorArquivo = new Map();
   const eventos = lerDiarioEstrito(c.dirEntrega, linhasPorArquivo);
   conferirAncora(c, linhasPorArquivo);
