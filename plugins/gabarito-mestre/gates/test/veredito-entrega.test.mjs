@@ -76,7 +76,7 @@ test('veredito-entrega-sha-errado: sha que não é o HEAD recusa, sem gravar (co
     assert.match(r.j.mensagem, /nada foi gravado/);
   }
   // a forma do sha é conferida antes de olhar o git
-  for (const sha of [head.slice(0, 12), head.toUpperCase(), `${head}0`]) recusa(amb, args(amb, 'APROVADO', { sha }), 'argumento_invalido');
+  for (const sha of [head.slice(0, 12), head.toUpperCase(), `${head}0`, 'a'.repeat(63), 'a'.repeat(65)]) recusa(amb, args(amb, 'APROVADO', { sha }), 'argumento_invalido');
   assert.equal(amb.cli(args(amb, 'APROVADO', { sha: head })).rc, 0, 'o HEAD de agora grava');
 });
 
@@ -105,10 +105,13 @@ test('veredito-entrega-relatorio: ausente, vazio, só branco, pasta, grande, for
   symlinkSync(join(amb.dir, 'real', 'r.md'), join(amb.dir, 'link-dentro.md'));
   symlinkSync(join(fora, 'r.md'), join(amb.dir, 'link-fora.md'));
   symlinkSync(join(amb.dir, 'real'), join(amb.dir, 'pasta-link'));
+  symlinkSync(join(amb.dir, 'real', 'r.md'), join(amb.dir, 'real', 'link-no-fim.md')); // link só no último nome, em pasta funda
+  relatorio(amb, 'fundo/a/r.md');
+  symlinkSync(join(amb.dir, 'fundo', 'a'), join(amb.dir, 'fundo', 'ponte')); // link no meio do caminho
   const casos = [
     ['nao_existe.md', 'relatorio_ausente'], ['vazio.md', 'relatorio_vazio'], ['branco.md', 'relatorio_vazio'], ['pasta', 'relatorio_nao_e_arquivo'], ['grande.md', 'relatorio_grande'],
     [join(fora, 'r.md'), 'relatorio_fora_do_repositorio'], ['../fora.md', 'relatorio_fora_do_repositorio'], [fora, 'relatorio_fora_do_repositorio'],
-    ['link-dentro.md', 'relatorio_por_link'], ['link-fora.md', 'relatorio_por_link'], ['pasta-link/r.md', 'relatorio_por_link'],
+    ['link-dentro.md', 'relatorio_por_link'], ['link-fora.md', 'relatorio_por_link'], ['pasta-link/r.md', 'relatorio_por_link'], ['real/link-no-fim.md', 'relatorio_por_link'], ['fundo/ponte/r.md', 'relatorio_por_link'],
     [`${'n'.repeat(201)}.md`, 'forma_invalida'],
     ['..', 'relatorio_fora_do_repositorio'], ['.', 'relatorio_nao_e_arquivo'], ['vazio.md/dentro', 'relatorio_ausente'],
   ];
@@ -235,8 +238,8 @@ test('veredito-entrega-head-ilegivel-do-git: git que sai com erro, sem as 2 linh
   const [cmd, argv, opcoes] = chamadas.at(-1);
   assert.deepEqual([cmd, argv, opcoes.env, typeof opcoes.timeoutMs], ['git', ['-C', dir, 'rev-parse', '--show-toplevel', 'HEAD'], { AMBIENTE: 'injetado' }, 'number']);
   // com a resposta boa, o relatório parte do `cwd` e a raiz é a linha anterior ao HEAD
-  const boa = await vereditoEntrega(com({ rc: 0, stdout: `${dir}\n${SHA_A}\n`, stderr: '' }), ['APROVADO'], flags);
-  assert.deepEqual([boa.relatorio, boa.sha, gravacoes.length], ['r.md', SHA_A, 1]);
+  const boa = await vereditoEntrega(com({ rc: 0, stdout: `${dir}\n${SHA_A}\n`, stderr: '' }), ['APROVADO'], flags).catch((e) => ({ erro: e.erro }));
+  assert.deepEqual([boa.erro, boa.relatorio, boa.sha, gravacoes.length], [undefined, 'r.md', SHA_A, 1]);
 });
 
 test('veredito-entrega-entrega-e-plano: sem plano a entrega não tem onde gravar; branch que não é de entrega e sem --entrega recusa', () => {
@@ -255,6 +258,8 @@ const ev = (sessao, seq, ts, veredito, sha = SHA_A, extra = {}) => ({
   sessao, seq, ts, tipo: 'veredito.entrega', dados: { veredito, sha, rodada: 1, blocker: 0, major: 0, relatorio: 'r.md', ...extra },
 });
 const T = (s) => `2026-12-27T10:00:${String(s).padStart(2, '0')}.000Z`;
+/** O que a função devolve, ou o que ela lançou como texto: a leitura nunca pode lançar, e a asserção é quem cai. */
+const seguro = (f) => { try { return f(); } catch (e) { return `lançou ${e?.message}`; } };
 
 test('revisadoNoHead: só o APROVADO do sha do HEAD vale; sha antigo, outro tipo e HEAD ilegível não', () => {
   assert.equal(revisadoNoHead([ev('S1', 1, T(1), 'APROVADO')], SHA_A), true);
@@ -269,8 +274,8 @@ test('revisadoNoHead: só o APROVADO do sha do HEAD vale; sha antigo, outro tipo
   assert.equal(revisadoNoHead([ev('S1', 1, T(1), 'APROVADO', SHA_A, { major: 1 })], SHA_A), false);
   assert.equal(revisadoNoHead([ev('S1', 1, T(1), 'APROVADO', SHA_A, { blocker: 1 })], SHA_A), false);
   assert.equal(revisadoNoHead([ev('S1', 1, T(1), 'APROVADO', SHA_A, { relatorio: '/etc/passwd' })], SHA_A), false);
-  // diário que não se ordena (evento sem instante) nunca prova revisão
-  assert.equal(revisadoNoHead([{ ...ev('S1', 1, T(1), 'APROVADO'), ts: undefined }], SHA_A), false);
+  // diário que não se ordena (evento sem instante) nunca prova revisão, e não lança
+  assert.equal(seguro(() => revisadoNoHead([{ ...ev('S1', 1, T(1), 'APROVADO'), ts: undefined }], SHA_A)), false);
 });
 
 test('revisadoNoHead-ultimo: do mesmo sha vale o ÚLTIMO por tempo, nunca pela posição na lista nem pela sessão', () => {
@@ -293,7 +298,5 @@ test('revisadoNoHead-ultimo: do mesmo sha vale o ÚLTIMO por tempo, nunca pela p
 test('veredito-entrega-texto-do-aviso: a frase da spec, com o HEAD (12 caracteres) quando se conhece; sem HEAD diz que não o leu', () => {
   assert.equal(AVISO_SEM_REVIEW, 'sem review de entrega registrado; vira bloqueio na versão seguinte');
   assert.equal(avisoSemReview(SHA_A), `${AVISO_SEM_REVIEW} (HEAD ${'a'.repeat(12)})`);
-  assert.match(avisoSemReview(null), new RegExp(`^${AVISO_SEM_REVIEW} \\(HEAD ilegível\\)$`));
-  assert.match(avisoSemReview(undefined), /HEAD ilegível/);
-  assert.equal(avisoSemReview(''), `${AVISO_SEM_REVIEW} (HEAD ilegível)`);
+  for (const ruim of [null, undefined, '', 7]) assert.equal(seguro(() => avisoSemReview(ruim)), `${AVISO_SEM_REVIEW} (HEAD ilegível)`, String(ruim));
 });
