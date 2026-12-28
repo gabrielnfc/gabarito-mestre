@@ -589,9 +589,9 @@ for (const f of readdirSync(pasta).filter((n) => n.endsWith('.banco.json'))) {
 `;
 
 /** O `mutar` real sobre a task T1 com o recurso `banco`: `teste(planta, estado)` monta o comando da mutação, que roda dentro do espelho. */
-function ambMutar(teste, conteudoDaTrava) {
+function ambMutar(teste, conteudoDaTrava, { semRecurso = false } = {}) {
   const plano = planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt', 'src/t1-mut.json'], mutacoes: 'src/t1-mut.json' }]);
-  const config = { ...CONFIG_PADRAO, gates: { ...CONFIG_PADRAO.gates, restaurar: [{ arquivo: 'src/t1.txt', recurso: 'banco', comando: 'true' }] } };
+  const config = semRecurso ? CONFIG_PADRAO : { ...CONFIG_PADRAO, gates: { ...CONFIG_PADRAO.gates, restaurar: [{ arquivo: 'src/t1.txt', recurso: 'banco', comando: 'true' }] } };
   const e = ambiente({ plano, config });
   const t = tmp('mutar-r3-');
   const estado = join(t, 'estado');
@@ -635,6 +635,13 @@ describe('mutar: o aviso da marca que não saiu, em cada sítio e no erro', () =
     assert.deepEqual([r.rc, r.j.erro], [1, 'mutacao_invalida'], r.out + r.err);
     assert.equal(r.j.aviso, undefined);
     assert.equal(sobraMarca(a), false, 'a marca saiu');
+  });
+
+  test('mutar-erro-sem-recurso-sem-aviso: a mesma recusa numa mutação sem recurso: nenhuma marca, nenhum aviso na resposta', () => {
+    const a = ambMutar(() => "printf 'XX\\n' > src/t1.txt", undefined, { semRecurso: true });
+    const r = a.mutar();
+    assert.deepEqual([r.rc, r.j.erro], [1, 'mutacao_invalida'], r.out + r.err);
+    assert.equal('aviso' in r.j, false);
   });
 
   test('mutar-aviso-no-fim: o restauro e a repetição final dão verde e a retirada está com a trava ilegível: o resultado diz ilegível, aponta o limpar, sem "pid 0", e a marca fica', () => {
