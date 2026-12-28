@@ -50,6 +50,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFil
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, Falha, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, raizPrincipal, reqsDaLiberacao } from './loop.mjs';
+import { dirDoPlano } from '../lib/base-entrega.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
 import * as diario from '../dist/diario.js';
@@ -96,15 +97,20 @@ function contexto(cwd, flags) {
   return { cwd, raiz, entrega, dirEntrega: diario.dirEntrega(raiz, entrega), sessao: flags.sessao ?? 'loop' };
 }
 
+/** GM-37 T9: o plano e a spec vêm do checkout da entrega (`dirDoPlano`, que nunca lança); brief, consulta e decisão ficam na raiz principal (`c.dirEntrega`). Guarda em `c` o checkout e o aviso. */
 function carregarPlano(c) {
-  const arq = join(c.dirEntrega, 'plano.json');
-  const rel = relative(c.raiz, arq);
+  const d = dirDoPlano(c.raiz, c.entrega);
+  c.checkoutPlano = d.checkout;
+  c.avisoPlano = d.aviso;
+  const arq = join(d.dir, 'plano.json');
+  const rel = relative(d.checkout, arq);
+  const nota = d.aviso !== null ? ` (${d.aviso})` : '';
   let texto;
   try {
     texto = readFileSync(arq, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há consulta para esta entrega`);
-    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})`);
+    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há consulta para esta entrega${nota}`);
+    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})${nota}`);
   }
   let bruto;
   try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})`); }
@@ -218,12 +224,13 @@ const caminhoLiteral = (c, hash) => `.harness/entregas/${c.entrega}/sombra/${has
 
 function lerSpec(c, plano) {
   if (typeof plano.spec !== 'string' || plano.spec === '') throw new Falha('plano_sem_spec', 'plano.json sem `spec`: sem a spec não há trecho de REQ para o brief');
-  const abs = resolve(c.raiz, plano.spec);
-  const rel = relative(c.raiz, abs);
+  const base = c.checkoutPlano ?? c.raiz; // a spec é lida no checkout de onde veio o plano (em 2b, a raiz)
+  const abs = resolve(base, plano.spec);
+  const rel = relative(base, abs);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Falha('spec_fora_da_raiz', `plano.spec "${plano.spec}" sai da raiz do repositório`);
   try {
     const real = realpathSync(abs);
-    const relReal = relative(realpathSync(c.raiz), real);
+    const relReal = relative(realpathSync(base), real);
     if (relReal.startsWith('..') || isAbsolute(relReal)) throw new Falha('spec_fora_da_raiz', `plano.spec "${plano.spec}" aponta para fora da raiz (symlink)`);
     return readFileSync(real, 'utf8');
   } catch (e) {
@@ -536,7 +543,7 @@ function perguntarSombra(cwd, flags, rastro) {
   else if (sobreProposta !== undefined) item = `${SESSAO_EMENDAS}:${sobreProposta.p.seq}`;
   if (item !== undefined && falhasDaSombra(eventos, item) >= FALHAS_DA_SOMBRA_MAX) throw itemDoDono(item);
 
-  const avisos = semTrecho.length > 0 ? { aviso: semTrecho } : {};
+  const avisos = { ...(semTrecho.length > 0 ? { aviso: semTrecho } : {}), ...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {}) };
   const decisao = projetarDecisoes(eventos).get(hash);
   // GM-26 T3 r2: decisão de liberação gravada na 2.7.0 sem `libera` segue no cache, mas `liberar` a recusa (`libera ausente`): a saída diz a falta e a saída
   // `DecisaoSombra` não leva `libera`: lê-se do evento da decisão vigente
