@@ -59,8 +59,8 @@ export async function recurso(deps, pos, _flags) {
   const marcaMudou = (gravado = false) => new deps.Falha('marca_mudou', `a marca do recurso ${nome} mudou durante a conferência; ${gravado ? 'o evento recurso.limpo já foi gravado e a marca fica; repita' : 'nada foi gravado, repita'}`, {}, 1);
   if (impressao(arq) !== l.impressao) throw marcaMudou();
   // a trava da retirada vem ANTES do evento: com a trava na mão de outro gate vivo o diário nunca diz "limpo" para uma marca que não sai (GM-37 T1).
-  // Trava ilegível: o `limpar` é a saída oficial e apaga ESSA geração (descartarIlegivel); a geração seguinte continua exclusiva.
-  const opcoes = { descartarIlegivel: true };
+  // Trava ilegível: o `limpar` é a saída oficial e a trata como a de dono morto (ilegivelComoMorta): cria a geração seguinte, exclusiva, e a soltura limpa todas.
+  const opcoes = { ilegivelComoMorta: true };
   const emUso = (pid, gravado = false) => new deps.Falha('recurso_em_uso', `o recurso ${nome} ${emUsoPor(pid, nome)}; ${gravado ? 'o evento recurso.limpo já foi gravado e a marca fica; repita' : 'nada foi tirado nem gravado'}`, { pid }, 1);
   let t;
   try { t = tomarTrava(arq, l.impressao, eu, opcoes); } catch {
