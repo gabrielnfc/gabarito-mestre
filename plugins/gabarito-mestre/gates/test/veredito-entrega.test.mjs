@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AVISO_SEM_REVIEW, avisoSemReview, revisadoNoHead } from '../scripts/loop-veredito.mjs';
+import { AVISO_SEM_REVIEW, avisoSemReview, revisadoNoHead, vereditoEntrega } from '../scripts/loop-veredito.mjs';
 import { ambiente, bytesDoDiario, g, novoTmp, planoDe } from './_loop-cli-helpers.mjs';
 
 const UM = planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]);
@@ -24,7 +24,7 @@ const relatorio = (amb, nome = 'review.md', texto = TEXTO) => {
 };
 /** Os argumentos do comando; `o` troca cada valor (um `undefined` explícito tira a flag). */
 const args = (amb, veredito, o = {}) => {
-  const v = { sha: amb.topo(), rodada: '1', blocker: '0', major: '0', relatorio: 'review.md', ...o };
+  const v = { sha: 'sha' in o ? o.sha : amb.topo(), rodada: '1', blocker: '0', major: '0', relatorio: 'review.md', ...o };
   return ['veredito-entrega', veredito, ...Object.entries(v).filter(([, x]) => x !== undefined).flatMap(([k, x]) => [`--${k}`, String(x)])];
 };
 /** O comando, e a prova de que uma recusa nada gravou. */
@@ -56,7 +56,7 @@ test('veredito-entrega-grava: APROVADO do HEAD com relatório ⇒ evento com sha
   assert.equal(gravados(amb).length, 3);
   // `--sessao` vale como veio
   assert.equal(amb.cli([...args(amb, 'APROVADO', { rodada: 5 }), '--sessao', 'S2']).rc, 0);
-  assert.equal(gravados(amb).at(-1).sessao, 'S2');
+  assert.deepEqual(gravados(amb).filter((e) => e.dados.rodada === 5).map((e) => e.sessao), ['S2']);
 });
 
 test('veredito-entrega-sha-errado: sha que não é o HEAD recusa, sem gravar (commit antigo, commit de outra branch, sha que não existe, 64 hex)', () => {
@@ -177,6 +177,23 @@ test('veredito-entrega-forma: veredito, flags e números fora da forma recusam a
   assert.equal(amb.cli(args(amb, 'REPROVADO', { rodada: 1, blocker: 0, major: 0 })).rc, 0);
   assert.equal(amb.cli(args(amb, 'REPROVADO', { rodada: '999999999999999', blocker: '999999999999999', major: '999999999999999' })).rc, 0);
   assert.equal(gravados(amb).length, 2);
+});
+
+test('veredito-entrega-modulo-confere-a-forma-antes-de-tocar-em-deps: sem o despacho, posicional, flag, veredito, número e APROVADO com achado grave recusam sem ler a entrega nem o git', async () => {
+  class Falha extends Error { constructor(erro, mensagem, extra, rc) { super(mensagem); this.erro = erro; this.extra = extra; this.rc = rc; } }
+  const deps = new Proxy({ Falha }, { get(alvo, k) { if (k === 'Falha') return alvo.Falha; throw new Error(`o módulo leu deps.${String(k)} antes de conferir a forma`); } });
+  const ok = { sha: SHA_A, rodada: '1', blocker: '0', major: '0', relatorio: 'r.md' };
+  const casos = [
+    [[], ok, 'uso', 2], [['APROVADO', 'REPROVADO'], ok, 'uso', 2],
+    ...['sha', 'rodada', 'blocker', 'major', 'relatorio'].map((k) => [['APROVADO'], { ...ok, [k]: undefined }, 'uso', 2]),
+    [['APROVADO'], { ...ok, sha: true }, 'uso', 2],
+    [['aprovado'], ok, 'argumento_invalido', 1], [['APROVADO'], { ...ok, sha: 'abc' }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, rodada: '0' }, 'argumento_invalido', 1],
+    [['APROVADO'], { ...ok, blocker: '-1' }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, major: '1.5' }, 'argumento_invalido', 1],
+    [['APROVADO'], { ...ok, blocker: '1' }, 'aprovado_com_grave', 1], [['APROVADO'], { ...ok, major: '2' }, 'aprovado_com_grave', 1],
+  ];
+  for (const [pos, flags, erro, rc] of casos) {
+    await assert.rejects(() => vereditoEntrega(deps, pos, flags), (e) => e instanceof Falha && e.erro === erro && e.rc === (rc === 1 ? undefined : rc), `${JSON.stringify([pos, flags])}`);
+  }
 });
 
 test('veredito-entrega-entrega-e-plano: sem plano a entrega não tem onde gravar; branch que não é de entrega e sem --entrega recusa', () => {
