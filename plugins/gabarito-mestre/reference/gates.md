@@ -206,6 +206,21 @@ no ruleset — vive em `.harness/attest.json`:
 Atestado vence em **180 dias** — depois disso vira "não sei", que é "não". Atestado é
 **(c)**, não (a); mas datado e nominal vale muito mais que presumido.
 
+### 8. Checagem rápida antes do review (`gates.rapidos`)
+
+```json
+{ "gates": { "rapidos": [{ "nome": "lint", "cmd": "npm run lint" }, { "nome": "tipos", "cmd": "npx tsc --noEmit" }] } }
+```
+
+O `concluir` do loop roda cada comando de `gates.rapidos` na worktree da task, em série e com o TMPDIR dela, **antes** de gravar a task como concluída. A lista é lida do commit base (a mesma fonte de `gates.suites`), nunca da árvore de trabalho. Sem a chave (ou com a lista vazia) o `concluir` é o de sempre e não diz nada. Com a chave:
+
+- Arquivo **rastreado** modificado e não commitado na worktree ⇒ recusa `arvore_suja`, antes de rodar qualquer comando: o `concluir` grava o sha da branch e o revisor só recebe o que está no commit. Arquivo não rastreado não recusa.
+- Comando que sai diferente de 0 ⇒ recusa `rapido_vermelho` com o nome e as últimas 40 linhas da saída (stdout e stderr juntos).
+- Comando que passa de 60 s, ou a soma que passa de 90 s ⇒ recusa `rapido_lento`; o processo e os filhos dele morrem. Nunca passa calado.
+- Lista que não é lista, ou item sem `cmd` ⇒ recusa `rapidos_invalidos`.
+
+Toda recusa vem antes de gravar: o diário fica igual em bytes e a rodada não conta. Vale também na reentrega (`concluir --motivo`). Não há flag para pular. O que não entra nesta versão: mutações prescritas no `concluir` e o review só do delta.
+
 ---
 
 ## O que cada gate apagou de prosa
