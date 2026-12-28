@@ -3,6 +3,76 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 Usuários do plugin só recebem atualização quando `version` muda.
 
+## [2.9.0] — 2026-12-28
+
+Autonomia e fluxo (GM-28): a conversa sem loop ganha o aviso de pouso (desligado até o dono ligar), o `proxima` deixa de mandar trabalhar numa entrega já encerrada, o git parado diz a causa, o `concluir` pode rodar uma checagem rápida antes do review, o `veredito` aceita a categoria do achado, o review da entrega ganha comando próprio e o diário ganha o comando `metricas`. Fecha a #116; as parciais estão em "Parcial" e o que ficou para depois, em "Adiado".
+
+### Muda
+
+- **Aviso de pouso na conversa sem loop** (REQ-POU-4, #189): com `contexto.pouso_sem_entrega` ligada, a conversa sem loop (sem entrega, ou entrega ainda sem `plano.json`) recebe 1 aviso quando o contexto chega ao limite do pouso, sem agente vivo e com o turno encerrado. O aviso diz o motivo e o comando `/clear`, para o dono digitar. O mod não limpa a conversa, não abre turno e não envia nada: ele não enxerga comando em segundo plano nem pergunta aberta, e por isso o aviso pede ao dono que os confira antes. Com agente vivo ou `.harness/PAUSAR` o aviso diz o motivo em vez de mandar limpar. Cada aviso vale 1 vez por conversa; o `/clear` abre outra conversa, que avisa de novo. Testes: `pode-limpar-tudo-certo` (`pouso-sem-loop.test.ts`), `pouso-reduzido-avisa-1-vez`, `pouso-reduzido-calado` e `pouso-reduzido-sem-plano` (`gabarito.test.ts`). Com loop ativo nada muda.
+- **A entrega encerrada não pede nada** (REQ-DNO-4): com `entrega.encerrada` vigente, o `proxima` responde `esperar` com o motivo `entrega_encerrada`. O aviso diz o PR, a via (`dono`, `head` ou `titulo`) e o comando `/gabarito-mestre:reabrir-entrega <ID>`. Não manda concluir, despachar nem integrar. Depois do `reabrir-entrega` do dono, volta a despachar. Testes: `encerrada-tudo-integrado-espera` e `aviso-segue-ate-o-fim` (`proxima-encerrada.test.mjs`).
+- **Git parado diz a causa** (REQ-MIU-1): quando o git não executa (licença do Xcode pendente, executável ausente) ou sai sem dizer que a pasta não é um repositório, os comandos do dono, a Sombra e o `/responder` respondem `git_indisponivel`, com a causa em 1 linha e o comando que conserta. Antes diziam "não é um repositório". A pasta que não é repositório segue `fora_de_repo`. O painel não cai: abre com o que consegue mostrar e põe a causa no aviso. Testes: `git-indisponivel-diz-a-causa` e `liberar-do-dono-com-git-parado` (`git-indisponivel.test.mjs`), e `fumaca-gm28-git-parado` (`fumaca-gm28.test.mjs`).
+- **Checagem rápida antes do review** (REQ-FLX-1, #153 item 1): o projeto pode declarar `gates.rapidos`, uma lista de `{nome, cmd}`, no mesmo lugar de `gates.suites`. O `concluir` roda cada comando na worktree da task antes de gravar. Comando que falha recusa o `concluir`, com o nome e o fim da saída, e nada é gravado. Sem a chave, o `concluir` é o de antes. Este repositório não declara a chave. As recusas e os limites estão em `reference/gates.md`. Testes: `concluir-rapido-vermelho`, `concluir-sem-rapidos-igual` e `issue-153-lint-antes-do-review` (`concluir-rapidos.test.mjs`).
+- **Categoria no veredito** (REQ-FLX-2, #136 item 1): `veredito <task> REPROVADO <rodada> <blocker> <major> --categorias a,b` aceita de 1 a 5 categorias da lista fechada (`teste_ausente`, `teste_passa_por_acidente`, `regra_de_acesso`, `regra_de_negocio`, `contrato`, `concorrencia`, `escopo`, `documento`, `outro`) e grava o evento novo `review.categorias`. Categoria fora da lista recusa antes de gravar. Sem a flag, o REPROVADO com BLOCKER ou MAJOR é gravado e o comando avisa que a categoria passa a ser exigida na versão seguinte. O papel do revisor pede a categoria de cada BLOCKER e MAJOR. Testes: `veredito-com-categoria`, `veredito-sem-categoria-avisa` e `veredito-categoria-invalida` (`veredito-categorias.test.mjs`).
+- **Review da entrega registrado** (REQ-REG-7, #116): `loop.mjs veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo>` grava o evento novo `veredito.entrega`. O sha é o HEAD do checkout onde o comando roda, e o relatório é um arquivo do repositório, não vazio e sem link. APROVADO com BLOCKER ou MAJOR recusa. O `entrega.mjs decidir` soma `aviso_review` à saída quando o HEAD não tem APROVADO; a decisão e o código de saída são os de antes. A ordem é `registro`, depois `veredito-entrega`, depois `decidir`. Testes: `veredito-entrega-grava` e `veredito-entrega-sha-errado` (`veredito-entrega.test.mjs`), `decidir-avisa-sem-review` e `issue-116` (`entrega-cli.test.mjs`).
+- **Métricas do diário** (REQ-MET-1, #134 item 1): `loop.mjs metricas [--entrega <ID>] [--json]` só lê. Por entrega, a partir do diário, mostra o tempo com agente, o tempo parado por causa (dono, teto, espera declarada por motivo, pouso, emenda aberta, sem causa), o que esperou o dono, as rodadas até aprovar, a reprovação na 1ª rodada, o tempo de aprovada a integrada e as reprovações por categoria. Evento repetido entre clones conta 1 vez. Diário que não se lê vira "não sei", nunca 0. Não traz pessoa nem sessão. Testes: `metricas-teto-3h` (`metricas.test.ts`) e `metricas-cli` (`metricas-cli.test.mjs`).
+- **Pedidos do dono no começo** (REQ-DNO-5): a skill do loop manda, antes da 1ª task iniciada, simular os despachos e anotar de uma vez o que só o dono decide, 1 dúvida por item com a categoria. Antes de pedir o `encerrar`, manda conferir no diário se a entrega já tem `entrega.encerrada` vigente: se tem, não pede e encerra o turno; se não, pede numa linha, com o comando pronto. O `encerrar` segue do dono e a skill `encerrar` não muda. Testes: `skill-pedidos-no-comeco` e `skill-encerrar-confere-o-diario` (`skill-gm28.test.mjs`).
+- **Dois tipos novos no diário** (REQ-REG-7, REQ-FLX-2): `review.categorias` e `veredito.entrega`. Nenhum campo novo entra em tipo que já existia. Testes: `tipos-novos-na-forma` e `origem-dos-tipos-novos` (`contratos-gm28.test.mjs`).
+- **Fumaça da versão**: `fumaca-gm28-fluxo` roda, numa entrega só e nesta ordem, `concluir` com `gates.rapidos` vermelho e depois verde, `veredito --categorias`, `veredito-entrega` e `metricas`, e confere que o `metricas` leu o que os outros gravaram. `fumaca-gm28-encerrada-e-reaberta` e `fumaca-gm28-git-parado` rodam os hooks do dono. `nenhum-comando-vazio` confere pelo CLI que nenhum comando responde `nao_implementado`. `volta-2-8-5` roda o `loop.mjs` da tag da 2.8.5 sobre os diários das cenas. Testes: `fumaca-gm28-fluxo`, `fumaca-gm28-encerrada-e-reaberta`, `fumaca-gm28-git-parado`, `volta-2-8-5` e `nenhum-comando-vazio` (`fumaca-gm28.test.mjs`).
+
+### Para quem já usa
+
+- **O aviso de pouso sem loop vem desligado.** Para ligar, ponha `"contexto": { "pouso_sem_entrega": true }` no `harness.config.json` que chega a `origin/HEAD`; a config só da árvore local nunca liga. Para desligar, volte a `false` ou tire a chave. A chave só aceita `true` ou `false`; outro valor vale `false`, com aviso.
+- **`gates.rapidos` só vale onde for declarado.** Quem não a declara não vê mudança no `concluir`. Quem a declara passa a ter o `concluir` recusado quando um comando da lista falha: declare só o que roda rápido (lint, tipos).
+- **Sem `--categorias` o veredito segue sendo gravado**, com aviso, e o `decidir` sem review da entrega só avisa. Nesta versão nenhum dos dois recusa.
+- **Atualize o plugin em todos os escopos em que ele está instalado.** Uma sessão que segue na 2.8.5 não entende os 2 tipos novos do diário e pede ao dono atualizar o plugin (ver "Volta").
+
+### Volta
+
+A 2.8.5 lê o diário da 2.9.0: os 2 tipos novos não derrubam nada (nenhum `diario_invalido`), e o `proxima` dela põe no lote do dono o pedido "atualizar o plugin (instalado: 2.8.5): o diário tem evento de uma versão mais nova" (`volta-2-8-5`, `fumaca-gm28.test.mjs`, só no clone local: ver "Limites declarados"). Voltam, na 2.8.5:
+
+- o `proxima` que manda despachar ou concluir numa entrega já encerrada;
+- a mensagem `fora_de_repo` ("não é um repositório") quando o git está parado;
+- o `concluir` sem a checagem rápida, que grava a task mesmo com o lint vermelho;
+- o `veredito` sem a flag `--categorias` e sem os comandos `veredito-entrega` e `metricas`: a 2.8.5 trata os três como uso errado e não grava nada;
+- a conversa sem loop sem o aviso de pouso (o mod da 2.8.5 não o tem; essa parte não está na fumaça, e sim em `mod/test`).
+
+### Limites declarados
+
+- O aviso de pouso sem loop não enxerga comando em segundo plano nem pergunta aberta ao dono: por isso só avisa e não limpa. A #189 pedia que o gabarito pousasse sozinho; isso não entra nesta versão (ver "Parcial").
+- Com o git parado, o `entrega.mjs` (`registro` e `decidir`) segue respondendo `fora_de_repo`, com a causa do git entre parênteses: a troca por `git_indisponivel` não chegou a ele.
+- `retomadaValida` e `SECOES_DA_RETOMADA` (`gates/src/pouso.ts`) existem e têm teste, mas nenhum código de produção as chama nesta versão: a retomada em arquivo ficou de fora com o pouso que limpa.
+- O `metricas` fica lento em diário grande: medido, cerca de 6 s de CPU com 3.013 eventos. Só o dono ou o orquestrador o chamam; nenhum hook nem o painel o chamam, e nenhum deve chamá-lo antes de o cálculo ser refeito.
+- No `metricas`, o início da espera pela aprovação da spec só aparece em parte dos diários (14 de 139 no spike que mediu); onde não aparece, o tempo cai em "sem causa".
+- O `veredito-entrega` não prova quem fez o review; a ligação com o agente revisor fica para a 2.10.0. Rodado na worktree de uma task, grava o sha daquela worktree, e o `decidir` de lá deixa de avisar; o aviso só vale no checkout da branch da entrega.
+- A categoria do achado é opcional e o `decidir` sem review só avisa: nenhum dos dois recusa nesta versão. A lista de categorias deve ser revista se `outro` passar de 30 % em 30 vereditos.
+- A `volta-2-8-5` precisa da tag `gabarito-mestre--v2.8.5` no clone: o job `gates` do CI faz checkout sem tags (`.github/workflows/ci.yml`), então lá ela sai `skip`, e a prova da volta só roda no clone local.
+- A fumaça roda os scripts do CLI e os hooks do dono; o `claude`, o mod, o `gh` real e o Linux ficam de fora. O aviso de pouso é provado em `mod/test`.
+
+### Issues que fecham
+
+- #116: o comando `veredito-entrega` registra o review da entrega e o `decidir` avisa quando falta, com o teste que reproduz o relato: `issue-116` (`entrega-cli.test.mjs`).
+
+### Parcial
+
+- #189 (parcial): entra o aviso de pouso na conversa sem loop, acima, desligado por padrão; o gabarito não limpa a conversa sozinho, porque o mod não enxerga comando em segundo plano nem pergunta aberta, e a issue segue aberta. Teste: `issue-189` (`gabarito.test.ts`).
+- #153 (parcial): entra a checagem rápida no `concluir` (item 1 da issue), acima; ficam o review só do delta e a suíte marcada como cedo no `concluir`, e a issue segue aberta. Teste: `issue-153-lint-antes-do-review` (`concluir-rapidos.test.mjs`).
+- #136 (parcial): entra a categoria no veredito (item 1), acima; ficam as mutações prescritas no `concluir` (item 2), a lista de ataque no brief (item 3), o review por lentes (item 4) e a rodada 2 proporcional ao que mudou, e a issue segue aberta. Teste: `veredito-com-categoria` (`veredito-categorias.test.mjs`).
+- #134 (parcial): entra o comando `metricas` (item 1), acima; ficam a linha de fluxo no painel e o aviso de ociosidade, e a issue segue aberta. Teste: `metricas-teto-3h` (`metricas.test.ts`).
+- #150 (parcial): entra o `proxima` que espera na entrega encerrada, acima; o que a 2.8.5 deixou de fora segue em "Adiado" da [2.8.5], e a issue segue aberta. Teste: `encerrada-tudo-integrado-espera` (`proxima-encerrada.test.mjs`).
+
+### Adiado
+
+Nada disso é dado como entregue; cada item entra numa entrega própria.
+
+- Para a 2.10.0, depois da medição já feita (a regra acertou 5 de 9 casos do dono e 18 de 21 nos diários deste repositório, sem nenhum par errado): o `encerrar` pelo orquestrador (#99 e #191 seguem abertas). A brecha a fechar primeiro é a aprovação de emenda que o próprio orquestrador grava. Com ele vão o painel "por delegação", a regra mais dura no comando do dono e os 6 MINOR do review do plano. Até lá o `encerrar` é do dono, e o orquestrador confere o diário e pede numa linha.
+- Para a 2.10.0, com medição nova: o orçamento estourado decidido pela Sombra (#132, que segue aberta); em 6 de 12 tetos, de 7 tasks, nenhum limite de custo separou quem termina de quem não termina.
+- Para a 2.10.0: o `REQ-AMB-1` (#90, #100, #107); aprovar spec por delegação; `responder` e `reabrir-entrega` por delegação; task órfã; `medir` de lote; a linha de fluxo no painel e o aviso de ociosidade (#134, itens 2 e 3); o review só do delta; o resto do relógio; `REQ-REG-1`, `2`, `3`, `4`, `10` e `11`.
+- Para a 2.9.1: a regra de duas entregas no mesmo clone (`REQ-PAR-1`: #78, #108, #112, por decisão do dono); `REQ-PLN-1` (#93, #104, #115) e o resto da #154; `REQ-PLN-2` (#109); `REQ-GRD-2` (#111); o plano largo (#137); a lista de ataque no brief (#136, item 3); a ação `replanejar` (#135); e a medição das mutações prescritas no `concluir` (#136, item 2). O `REQ-DNO-3` (#103) vai para a 2.9.1, atrás da medição que a spec pede.
+- Sem versão marcada: o review por lentes (#136, item 4), por falta de medida; o campo de pedidos do dono no plano, porque a amostra é mínima (3 de 4 pedidos, em 2 entregas); e a mudança das mutações prescritas no `concluir` (#136, item 2), cujo critério de medição é 15 % das reprovações.
+- A prova do relógio depois da cota, em sessão real, é medição desta entrega e não código novo.
+- As PRs #19 e #20 são fechadas, com agradecimento: o conteúdo delas já entrou na [2.1.0], e a regra da #19 entrou alterada.
+
 ## [2.8.5] — 2026-12-27
 
 Ajustes (GM-36): o plugin deixa de pedir o reload sem fim, o painel abre e diz o motivo quando a 1ª leitura falha, o freio de custo da liberação do teto pesa o tamanho da task, o total de reprovações fica à vista, o `/aprovar` sem argumento e o `/responder` leem o que o painel mostra, o merge da release não some do painel quando a PR entrou só em `next`, e o `/encerrar` prova pelo conteúdo quando a base foi reescrita. Fecham as #165, #105, #87 e #190; as parciais estão em "Parcial" e o que ficou sem medida, em "Limites declarados".
@@ -37,7 +107,7 @@ Ajustes (GM-36): o plugin deixa de pedir o reload sem fim, o painel abre e diz o
 
 ### Limites declarados
 
-- Base `main` com a PR só em `next`: o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem, porque seguem com a regra de antes, e o `/aprovar` sem argumento, na `main`, nesse estado (tudo integrado e a spec sem aprovação) responde só `entrega_nao_inferida`, sem a lista e sem a conta das terminadas (`/aprovar <ID>` vale).
+- Base `main` com a PR só em `next`: o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem, porque seguem com a regra de antes, e o `/aprovar` sem argumento, na `main`, nesse estado (tudo integrado e a spec sem aprovação) não entra na lista nem na conta das terminadas; se não houver outra entrega sem aprovação, responde só `entrega_nao_inferida` (`/aprovar <ID>` vale).
 - Entrega cuja PR antiga foi mesclada em `main` e cuja PR nova, de número maior, entrou só em `next`: o item da release some e nenhum aviso diz que a PR nova falta em `main`, como na 2.8.4.
 - Com o local gravado `acima`, se a leitura do local falha junto com a do estado, o mod cai em `lateral` (a queda já existia) e a abertura na falha abre a Pane lateral com o aviso.
 - O painel que abre na falha depende do `node`: se o `node` não inicia, a consulta do onboarding também não confirma e o painel não abre, como antes.
@@ -68,7 +138,7 @@ Cada issue fecha só com o teste que a reproduz verde.
 
 Nada disso é dado como entregue; cada item entra numa entrega própria.
 
-- A #132 segue aberta: a Sombra já decide abaixo do limite de custo da #87 e, acima dele, a parada por `orcamento_estourado` segue com o dono.
+- A #132 segue aberta: com `sombra.libera_teto` ligada, a Sombra já decide abaixo do limite de custo da #87 e, acima dele, a parada por `orcamento_estourado` segue com o dono.
 - Na #135, sem versão marcada: a ação própria `replanejar` e a marca `tardio` no achado novo em trecho antigo.
 - Na #150, sem versão marcada: fechar a dúvida só porque a task dela integrou (0 casos reais com o campo `task`); esconder "spec aguardando aprovação" com tudo integrado (16 de 17 casos são spec mudada depois de aprovada, e o item é verdadeiro); tirar o merge da release pela ancestralidade do git (0 de 26 casos a provam) ou pela virada que não cita a entrega; responder de outro clone; e a guarda e o relógio contarem a PR só em `next` como publicada.
 - Como na 2.8.4, sem versão marcada: na #153, rodar no `concluir` a suíte marcada como cedo e dar ao revisor só o delta do commit novo; na #154, o `integrar` comparar a lista de mutações do commit com a gravada.
