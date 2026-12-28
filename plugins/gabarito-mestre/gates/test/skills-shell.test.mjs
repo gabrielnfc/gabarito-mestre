@@ -2117,7 +2117,7 @@ test('changelog-numeros-da-2-8-5: os números que a [2.8.5] cita (4,5 vezes, 5 m
   assert.match(linhaCom(lim, /^- A marca do reload vale 30 dias/, 'Limites declarados'), /se a marca sumir do store ou o início do processo mudar e o módulo for recriado depois \(2 reloads e até 4 avisos/);
   assert.match(linhaCom(lim, /^- Com o local gravado `acima`/, 'Limites declarados'), /cai em `lateral`/);
   assert.match(muda285(/\*\*`\/encerrar` prova pelo conteúdo/), /na prova com o commit do merge na base, avisa também quando o arquivo é comum a outra entrega do lote/);
-  assert.match(linhaCom(trechoDoChangelog(sec285(), 'Adiado'), /^- A #132 segue aberta/, 'Adiado'), /a Sombra já decide abaixo do limite de custo da #87 e, acima dele, a parada por `orcamento_estourado` segue com o dono/);
+  assert.match(linhaCom(trechoDoChangelog(sec285(), 'Adiado'), /^- A #132 segue aberta/, 'Adiado'), /^- A #132 segue aberta: com `sombra\.libera_teto` ligada, a Sombra já decide abaixo do limite de custo da #87 e, acima dele, a parada por `orcamento_estourado` segue com o dono\.$/);
 });
 
 test('texto-da-2-8-5-readme: o README diz a 2.8.5 em 1 parágrafo, depois do da 2.8.4, com os parciais, e aponta o CHANGELOG [2.8.5]', () => {
@@ -2173,8 +2173,8 @@ test('changelog-limites-da-2-8-5: os limites declarados e o "Para quem já usa" 
   const sec = sec285();
   const lim = trechoDoChangelog(sec, 'Limites declarados');
   assert.match(linhaCom(lim, /^- Base `main` com a PR só em `next`/, 'Limites declarados'), /o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem/);
-  assert.match(linhaCom(lim, /^- Base `main` com a PR só em `next`/, 'Limites declarados'), /o `\/aprovar` sem argumento, na `main`, nesse estado .* responde só `entrega_nao_inferida`, sem a lista e sem a conta das terminadas/);
-  assert.match(linhaCom(lim, /^- Entrega cuja PR antiga foi mesclada em `main`/, 'Limites declarados'), /o item da release some e nenhum aviso diz que a PR nova falta em `main`, como na 2\.8\.4/);
+  assert.match(linhaCom(lim, /^- Base `main` com a PR só em `next`/, 'Limites declarados'), /o `\/aprovar` sem argumento, na `main`, nesse estado .* não entra na lista nem na conta das terminadas; se não houver outra entrega sem aprovação, responde só `entrega_nao_inferida`/);
+  assert.match(linhaCom(lim, /^- Entrega cuja PR antiga foi mesclada em `main`/, 'Limites declarados'), /^- Entrega cuja PR antiga foi mesclada em `main` e cuja PR nova, de número maior, entrou só em `next`: o item da release some e nenhum aviso diz que a PR nova falta em `main`, como na 2\.8\.4\.$/);
   assert.match(linhaCom(lim, /^- O painel que abre na falha depende do `node`/, 'Limites declarados'), /se o `node` não inicia, a consulta do onboarding também não confirma e o painel não abre, como antes/);
   const reload = linhaCom(lim, /^- A marca do reload vale 30 dias/, 'Limites declarados');
   assert.match(reload, /A marca do reload vale 30 dias: a sessão aberta há mais tempo pode perdê-la e, se o módulo for recriado, pedir 1 reload a mais/);
@@ -2213,4 +2213,153 @@ test('texto-da-2-8-5-backlog: saem as linhas que a 2.8.5 entrega e a do Stop e d
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-36 citam caminho da máquina, nome de projeto ou PBI');
   for (const re of [/^\| MINOR GM-36 \(T2 r1\): `ui\.open` lança/, /^\| MINOR GM-36 \(T4 r1\): o total entra antes/, /^\| MINOR GM-36 \(T6 r1\): entrega com `entrega\.reaberta`/, /^\| MINOR GM-36 \(T11 r1\): o REQ-PNL-3 da spec/, /^\| GM-36 \(processo\): `iniciar` aceita task em `no_teto`/]) assert.equal(linhas.filter((x) => re.test(x)).length, 1, `a linha nova não está 1 vez no backlog: ${re}`);
+});
+
+// ── GM-28 T12: o CHANGELOG [2.9.0] diz onde cada coisa aparece, fecha só o que tem o teste que a reproduz e nunca dá por entregue o que ficou parcial ou adiado ─────────────────
+// Estes testes leem só TEXTO (o CHANGELOG, o README, o backlog) e os NOMES de teste: nenhuma leitura de código que a próxima versão muda.
+
+const sec290 = () => secaoDoChangelog('2.9.0', '2.8.5');
+const muda290 = (marca) => linhaCom(trechoDoChangelog(sec290(), 'Muda'), marca, 'Muda');
+const FECHAM_NA_2_9_0 = [116];
+const PARCIAIS_NA_2_9_0 = [189, 153, 136, 134, 150];
+const ADIADAS_NA_2_9_0 = [99, 191, 132];
+const readmeDa290 = () => fonte('..', '..', 'README.md').split('\n').find((x) => /^\*\*[^*]+\(2\.9\.0\)\.\*\*/.test(x));
+/** A seção [2.8.5] como foi publicada (sha256 dos bytes de `## [2.8.5]` até `## [2.8.4]`): a 2.9.0 só troca as 2 linhas dos MINOR do review final da GM-36. */
+const SHA256_DA_SECAO_2_8_5 = 'dbbd55ae8df3d944bc67512694cd7a1d75d372bb2fa2329995c2589c57ced739';
+const LINHA_40_DE_ANTES = '- Base `main` com a PR só em `next`: o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem, porque seguem com a regra de antes, e o `/aprovar` sem argumento, na `main`, nesse estado (tudo integrado e a spec sem aprovação) responde só `entrega_nao_inferida`, sem a lista e sem a conta das terminadas (`/aprovar <ID>` vale).';
+const LINHA_40_DE_AGORA = '- Base `main` com a PR só em `next`: o painel mostra o merge pendente até o dono encerrar a entrega com a PR do release; a guarda e o relógio não o veem, porque seguem com a regra de antes, e o `/aprovar` sem argumento, na `main`, nesse estado (tudo integrado e a spec sem aprovação) não entra na lista nem na conta das terminadas; se não houver outra entrega sem aprovação, responde só `entrega_nao_inferida` (`/aprovar <ID>` vale).';
+const LINHA_71_DE_ANTES = '- A #132 segue aberta: a Sombra já decide abaixo do limite de custo da #87 e, acima dele, a parada por `orcamento_estourado` segue com o dono.';
+const LINHA_71_DE_AGORA = '- A #132 segue aberta: com `sombra.libera_teto` ligada, a Sombra já decide abaixo do limite de custo da #87 e, acima dele, a parada por `orcamento_estourado` segue com o dono.';
+const numerosDe = (trecho) => trecho.split('\n').filter((l) => /^- #\d+/.test(l)).map((l) => Number(/^- #(\d+)/.exec(l)[1]));
+
+test('texto-da-2-9-0: cada teste citado no CHANGELOG [2.9.0] existe com o nome exato; só a #116 fecha, com o teste que a reproduz; as 5 parciais seguem abertas; #99, #191 e #132 ficam em Adiado com a versão e a medição; a [2.8.4] não muda e a [2.8.5] só troca as 2 linhas dos MINOR', () => {
+  const sec = sec290();
+  const refs = citados(sec);
+  assert.ok(refs.length >= 25, `${refs.length} testes citados`);
+  for (const [nome, arquivo] of refs) assert.ok(testeNoPlugin(nome, arquivo), `o teste ${nome} não existe em ${arquivo}`);
+  for (const nome of ['fumaca-gm28-fluxo', 'fumaca-gm28-encerrada-e-reaberta', 'fumaca-gm28-git-parado', 'volta-2-8-5', 'nenhum-comando-vazio']) assert.ok(testeNoPlugin(nome, 'fumaca-gm28.test.mjs'), `${nome} não existe`);
+  assert.ok(sec.includes('`fumaca-gm28-fluxo`') && sec.includes('`fumaca-gm28-encerrada-e-reaberta`') && sec.includes('`fumaca-gm28-git-parado`') && sec.includes('`nenhum-comando-vazio`'), 'o CHANGELOG cita as fumaças');
+  assert.ok(refs.some(([n, a]) => n === 'volta-2-8-5' && a === 'fumaca-gm28.test.mjs'), 'o CHANGELOG cita a volta-2-8-5');
+  // as 7 seções, na ordem; a [2.9.0] é datada e vem acima da [2.8.5]
+  const ordem = ['Muda', 'Para quem já usa', 'Volta', 'Limites declarados', 'Issues que fecham', 'Parcial', 'Adiado'].map((t) => sec.indexOf(`### ${t}\n`));
+  assert.ok(ordem.every((i, k) => i >= 0 && (k === 0 || i > ordem[k - 1])), `seções fora de ordem ou ausentes: ${ordem}`);
+  const log = readFileSync(join(RAIZ, 'CHANGELOG.md'), 'utf8');
+  assert.ok(log.indexOf('## [2.9.0]') >= 0 && log.indexOf('## [2.9.0]') < log.indexOf('## [2.8.5]'));
+  assert.match(sec, /^## \[2\.9\.0\] — 2026-12-28$/m);
+  // fecha só a #116, com o teste que a reproduz
+  const fecha = trechoDoChangelog(sec, 'Issues que fecham');
+  assert.deepEqual(numerosDe(fecha), FECHAM_NA_2_9_0, 'a 2.9.0 fecha só a #116');
+  assert.ok(linhaCom(fecha, /^- #116:/, 'Issues que fecham').includes('`issue-116` (`entrega-cli.test.mjs`)'));
+  assert.ok(testeNoPlugin('issue-116', 'entrega-cli.test.mjs'));
+  // as 5 parciais seguem abertas e nenhuma linha as dá por fechadas
+  const parcial = trechoDoChangelog(sec, 'Parcial');
+  assert.deepEqual(numerosDe(parcial), PARCIAIS_NA_2_9_0, 'as linhas de Parcial');
+  for (const n of PARCIAIS_NA_2_9_0) {
+    const l = linhaCom(parcial, new RegExp(`^- #${n} `), 'Parcial');
+    assert.match(l, /\(parcial\)/);
+    assert.match(l, /a issue segue aberta/);
+    assert.ok(!fecha.includes(`#${n}`), `a #${n} aparece em "Issues que fecham"`);
+    for (const x of sec.split('\n')) if (new RegExp(`#${n}\\b`).test(x) && !x.startsWith('### ')) assert.doesNotMatch(x.replaceAll('lista fechada', ''), /\bfech(a|am|ada|adas|ado|ou)\b|\bresolvid/i, `a linha dá por fechada a #${n}: ${x.slice(0, 100)}`);
+  }
+  // #99, #191 e #132 ficam em Adiado, abertas, com a versão e a medição
+  const adiado = trechoDoChangelog(sec, 'Adiado');
+  const encerrar = linhaCom(adiado, /^- Para a 2\.10\.0, depois da medição já feita/, 'Adiado');
+  assert.match(encerrar, /a regra acertou 5 de 9 casos do dono e 18 de 21 nos diários deste repositório, sem nenhum par errado/);
+  assert.match(encerrar, /o `encerrar` pelo orquestrador \(#99 e #191 seguem abertas\)/);
+  assert.match(encerrar, /A brecha a fechar primeiro é a aprovação de emenda que o próprio orquestrador grava/);
+  assert.match(encerrar, /Até lá o `encerrar` é do dono/);
+  assert.match(linhaCom(adiado, /^- Para a 2\.10\.0, com medição nova: o orçamento estourado/, 'Adiado'), /\(#132, que segue aberta\); em 6 de 12 tetos, de 7 tasks/);
+  for (const n of ADIADAS_NA_2_9_0) {
+    assert.ok(new RegExp(`#${n}\\b`).test(adiado), `a #${n} não está em Adiado`);
+    assert.ok(!fecha.includes(`#${n}`), `a #${n} aparece em "Issues que fecham"`);
+    for (const x of sec.split('\n')) if (new RegExp(`#${n}\\b`).test(x) && !x.startsWith('### ')) assert.doesNotMatch(x.replaceAll('lista fechada', ''), /\bfech(a|am|ada|adas|ado|ou)\b|\bresolvid/i, `a linha dá por fechada a #${n}: ${x.slice(0, 100)}`);
+  }
+  // cada item da tabela "O que fica fora" do plano tem destino
+  for (const parte of ['`REQ-PAR-1`: #78, #108, #112', '`REQ-PLN-1` (#93, #104, #115)', '`REQ-PLN-2` (#109)', '`REQ-GRD-2` (#111)', 'o plano largo (#137)', 'a ação `replanejar` (#135)', 'O `REQ-DNO-3` (#103)', 'o review por lentes (#136, item 4)', 'o campo de pedidos do dono no plano', '`REQ-AMB-1` (#90, #100, #107)', 'aprovar spec por delegação', 'task órfã', '`medir` de lote', 'o review só do delta', '`REQ-REG-1`, `2`, `3`, `4`, `10` e `11`', 'A prova do relógio depois da cota', 'As PRs #19 e #20 são fechadas']) assert.ok(adiado.includes(parte), `Adiado não traz "${parte}"`);
+  // a [2.8.4] não muda; a [2.8.5] só troca as 2 linhas dos MINOR
+  assert.equal(hashDoTexto('sha256').update(secaoDoChangelog('2.8.4', '2.8.3')).digest('hex'), SHA256_DA_SECAO_2_8_4, 'a seção [2.8.4] do CHANGELOG foi reescrita');
+  const s285 = secaoDoChangelog('2.8.5', '2.8.4');
+  assert.ok(s285.includes(`${LINHA_40_DE_AGORA}\n`) && s285.includes(`${LINHA_71_DE_AGORA}\n`), 'as 2 linhas novas dos MINOR estão na [2.8.5]');
+  assert.equal(hashDoTexto('sha256').update(s285.replace(LINHA_40_DE_AGORA, LINHA_40_DE_ANTES).replace(LINHA_71_DE_AGORA, LINHA_71_DE_ANTES)).digest('hex'), SHA256_DA_SECAO_2_8_5, 'a [2.8.5] mudou além das 2 linhas dos MINOR');
+  assert.doesNotMatch(sec, PRIVADO, 'a seção cita nome de projeto, caminho da máquina ou PBI');
+});
+
+test('issues-sem-adiada-fechada: nenhuma issue com item adiado ou parcial na [2.9.0] aparece em "Issues que fecham"', () => {
+  const sec = sec290();
+  const fecha = numerosDe(trechoDoChangelog(sec, 'Issues que fecham'));
+  assert.ok(fecha.length >= 1, 'a seção "Issues que fecham" tem linha');
+  const adiadas = new Set();
+  for (const t of ['Parcial', 'Adiado', 'Limites declarados']) for (const m of trechoDoChangelog(sec, t).matchAll(/#(\d+)\b/g)) adiadas.add(Number(m[1]));
+  for (const n of [...ADIADAS_NA_2_9_0, ...PARCIAIS_NA_2_9_0]) assert.ok(adiadas.has(n), `a #${n} tem item adiado e não está em Parcial nem em Adiado`);
+  for (const n of fecha) assert.ok(!adiadas.has(n), `a #${n} fecha e tem item adiado, parcial ou limite`);
+});
+
+test('changelog-para-quem-ja-usa-2-9-0: o aviso do pouso sem loop vem DESLIGADO e o texto diz como ligar; `gates.rapidos` só vale onde for declarado; a sessão na 2.8.5 pede atualizar o plugin', () => {
+  const sec = sec290();
+  const paraQuem = trechoDoChangelog(sec, 'Para quem já usa');
+  const pouso = linhaCom(paraQuem, /^- \*\*O aviso de pouso sem loop vem desligado\.\*\*/, 'Para quem já usa');
+  assert.match(pouso, /Para ligar, ponha `"contexto": \{ "pouso_sem_entrega": true \}` no `harness\.config\.json` que chega a `origin\/HEAD`; a config só da árvore local nunca liga\./);
+  assert.match(pouso, /Para desligar, volte a `false` ou tire a chave\./);
+  assert.match(pouso, /outro valor vale `false`, com aviso\./);
+  assert.doesNotMatch(paraQuem, /vem ligad|nasce ligad|ligado por padrão|ligada por padrão/i, 'o texto diz o pouso ligado por padrão');
+  assert.match(linhaCom(paraQuem, /^- \*\*`gates\.rapidos` só vale onde for declarado\.\*\*/, 'Para quem já usa'), /Quem não a declara não vê mudança no `concluir`\./);
+  assert.match(linhaCom(paraQuem, /^- \*\*Atualize o plugin em todos os escopos/, 'Para quem já usa'), /Uma sessão que segue na 2\.8\.5 não entende os 2 tipos novos do diário e pede ao dono atualizar o plugin \(ver "Volta"\)\./);
+  // o que o código faz (o texto lido do código, nunca do plano): a chave vem desligada
+  assert.match(fonte('gates', 'src', 'limite-contexto.ts'), /pouso_sem_entrega: false \}\);/);
+  assert.match(muda290(/^- \*\*Aviso de pouso na conversa sem loop\*\*/), /O mod não limpa a conversa, não abre turno e não envia nada/);
+  // o aviso só vale como o código o faz: a chave, o limite do pouso, o agente vivo
+  assert.match(muda290(/^- \*\*Aviso de pouso na conversa sem loop\*\*/), /Cada aviso vale 1 vez por conversa; o `\/clear` abre outra conversa, que avisa de novo\./);
+});
+
+test('changelog-volta-e-limites-2-9-0: a Volta diz o que a 2.8.5 lê e o que volta; os limites trazem os 3 do review e o que a fumaça não cobre', () => {
+  const sec = sec290();
+  const volta = trechoDoChangelog(sec, 'Volta');
+  assert.match(volta, /A 2\.8\.5 lê o diário da 2\.9\.0: os 2 tipos novos não derrubam nada \(nenhum `diario_invalido`\)/);
+  assert.match(volta, /atualizar o plugin \(instalado: 2\.8\.5\): o diário tem evento de uma versão mais nova/);
+  assert.match(volta, /\(`volta-2-8-5`, `fumaca-gm28\.test\.mjs`, só no clone local: ver "Limites declarados"\)/);
+  assert.match(volta, /o `proxima` que manda despachar ou concluir numa entrega já encerrada/);
+  assert.match(volta, /a mensagem `fora_de_repo` \("não é um repositório"\) quando o git está parado/);
+  assert.match(volta, /o `concluir` sem a checagem rápida, que grava a task mesmo com o lint vermelho/);
+  assert.match(volta, /sem os comandos `veredito-entrega` e `metricas`: a 2\.8\.5 trata os três como uso errado e não grava nada/);
+  const lim = trechoDoChangelog(sec, 'Limites declarados');
+  assert.match(linhaCom(lim, /^- `retomadaValida` e `SECOES_DA_RETOMADA`/, 'Limites declarados'), /nenhum código de produção as chama nesta versão/);
+  assert.match(linhaCom(lim, /^- O `metricas` fica lento em diário grande/, 'Limites declarados'), /cerca de 6 s de CPU com 3\.013 eventos/);
+  assert.match(linhaCom(lim, /^- O aviso de pouso sem loop não enxerga comando em segundo plano nem pergunta aberta/, 'Limites declarados'), /por isso só avisa e não limpa/);
+  assert.match(linhaCom(lim, /^- A `volta-2-8-5` precisa da tag `gabarito-mestre--v2\.8\.5` no clone/, 'Limites declarados'), /o job `gates` do CI faz checkout sem tags \(`\.github\/workflows\/ci\.yml`\), então lá ela sai `skip`/);
+  assert.match(linhaCom(lim, /^- Com o git parado, o `entrega\.mjs`/, 'Limites declarados'), /segue respondendo `fora_de_repo`/);
+  // os 3 que o review da GM-36 achou no CHANGELOG [2.8.5] foram corrigidos na [2.8.5]: a Volta não os repete
+  assert.doesNotMatch(volta, /entrega_nao_inferida/);
+});
+
+test('texto-da-2-9-0-readme: o README diz a 2.9.0 em 1 parágrafo, depois do da 2.8.5, com os parciais, e aponta o CHANGELOG [2.9.0]', () => {
+  const readme = fonte('..', '..', 'README.md');
+  const p = readmeDa290();
+  assert.ok(p !== undefined, 'o README não tem o parágrafo da 2.9.0');
+  assert.ok(readme.indexOf(p) > readme.indexOf('(2.8.5).**'), 'o parágrafo da 2.9.0 vem depois do da 2.8.5');
+  assert.match(p, /Detalhe, os parciais \(#189, #153, #136, #134, #150\), o adiado e os limites: `CHANGELOG\.md` \[2\.9\.0\]\.$/);
+  assert.match(p, /Com `contexto\.pouso_sem_entrega` ligada \(vem desligada\)/);
+  assert.doesNotMatch(p, /\(2\.8\.5\)/, 'o parágrafo da 2.9.0 não pode casar os filtros dos testes da 2.8.5');
+  assert.doesNotMatch(p, PRIVADO);
+  for (const n of FECHAM_NA_2_9_0) assert.doesNotMatch(p, new RegExp(`#${n}\\b`), `o README cita a #${n} fora do CHANGELOG`);
+});
+
+test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cada, sem repetir, e saem os que a 2.9.0 resolveu; a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele', () => {
+  const linhas = backlogDaRaiz().split('\n').filter((x) => x.startsWith('| '));
+  const novas = linhas.filter((x) => /^\| (MINOR )?GM-28 /.test(x));
+  assert.equal(novas.length, 15, `${novas.length} linhas da GM-28`);
+  for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
+  assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-28 citam caminho da máquina, nome de projeto ou PBI');
+  for (const re of [
+    /^\| GM-28 \(processo\): regra de decisão nova/,
+    /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:64`/, /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:7`/,
+    /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:56-58`/, /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:41`/, /^\| MINOR GM-28 \(T0b r2\): `docs\/aprendizados\/gm28-medicoes\/m3-pouso\.md:75`/,
+    /^\| MINOR GM-28 \(T4\): `gates\/scripts\/entrega\.mjs:96-102`/, /^\| MINOR GM-28 \(T9 r1\): `gates\/scripts\/loop-veredito\.mjs` \(`lerCheckout`\)/, /^\| MINOR GM-28 \(T9 r1\): `gates\/scripts\/loop-veredito\.mjs` \(`relatorioConferido`\)/,
+    /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:231`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/src\/metricas\.ts:20`/, /^\| MINOR GM-28 \(T10 r2\): `gates\/test\/metricas\.test\.ts:583`/,
+    /^\| MINOR GM-28 \(T4 r3\): `gates\/scripts\/painel\.mjs:1214`/, /^\| MINOR GM-28 \(T11\): `skills\/gabarito-loop\/SKILL\.md`/, /^\| GM-28 \(processo do CLI\): o `veredito` depois de `liberar`/,
+  ]) assert.equal(novas.filter((x) => re.test(x)).length, 1, `a linha não está 1 vez no backlog: ${re}`);
+  // os que a 2.9.0 resolveu não ficam: o limite da `retomadaValida` foi para o CHANGELOG, o `aviso_review` ganhou a ordem na referência, a `proxima` de entrega encerrada espera
+  assert.ok(!novas.some((x) => /retomadaValida|AVISO_SEM_REVIEW|campo_ausente|categoria repetida/.test(x)), 'linha que a 2.9.0 resolveu segue no backlog');
+  // a linha da GM-36 que o CHANGELOG corrigiu diz o mesmo que ele
+  const l = linhas.find((x) => /^\| MINOR GM-36 \(final, T8 x T6\)/.test(x));
+  assert.match(l, /não lista nem conta essa entrega \(se não houver outra sem aprovação, responde só `entrega_nao_inferida`/);
 });
