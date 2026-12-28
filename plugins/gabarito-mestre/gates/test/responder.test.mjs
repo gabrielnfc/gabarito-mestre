@@ -347,6 +347,26 @@ test('stdin-ausente-x-nao-json: sem stdin, não JSON, array e escalar bloqueiam;
   bloqueou(hook(stdinTui(fora, 'loop:1 1')), /repositório/);
 });
 
+/**
+ * GM-28 T4 (REQ-MIU-1, `git-parado-nos-irmaos`): com o git parado (licença do Xcode) o hook recusa com `git_indisponivel`, a causa e a saída, nos 2 pontos que leem a raiz
+ * (lote/adiar e a resposta); pasta fora de repositório segue "não é um repositório git utilizável". Nada é gravado.
+ */
+test('git-parado-nos-irmaos-responder: git falso da licença ⇒ git_indisponivel com a causa nos 2 pontos; fora de repositório segue igual; 0 bytes novos', () => {
+  const amb = comDuvida();
+  const bin = join(realpathSync(mkdtempSync(join(tmpdir(), 'responder-git-parado-'))), 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' 'Agreeing to the Xcode/iOS license requires admin privileges, please run “sudo xcodebuild -license” and then retry this command.' >&2\nexit 69\n`, { mode: 0o755 });
+  const antes = amb.bytes();
+  for (const args of ['loop:1 1', 'lote', 'loop:1 agora']) {
+    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(stdinTui(amb.dir, args)), encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    bloqueou({ rc: r.status, j: JSON.parse(r.stdout), out: r.stdout, err: r.stderr }, /^Resposta recusada: git_indisponivel: o git não roda \(Agreeing to the Xcode\/iOS license requires admin privileges.*sudo xcodebuild -license.*saída: rode "sudo xcodebuild -license" num terminal/s);
+    assert.doesNotMatch(r.stdout, /não é um repositório/, `${args}: nunca a mensagem de pasta fora de repositório`);
+  }
+  assert.deepEqual(amb.bytes(), antes, 'recusa não grava nada');
+  const fora = realpathSync(mkdtempSync(join(tmpdir(), 'responder-fora-')));
+  for (const args of ['loop:1 1', 'lote']) bloqueou(hook(stdinTui(fora, args)), /^Resposta recusada: não é um repositório git utilizável \(/);
+});
+
 test('diario-ilegivel-block-ausente-nao: diário corrompido ⇒ block sem gravar; diário ausente só não acha a pergunta', () => {
   const amb = comDuvida();
   writeFileSync(join(amb.pasta('_sem-id'), 'events.S-x.jsonl'), 'isto nao e json\n');
