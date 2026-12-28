@@ -5,8 +5,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync, chmodSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkoutParaLer, checkoutParaEscrever, dirDoPlano, acharWorktree, esquecerWorktrees, lerBlocos } from '../lib/base-entrega.mjs';
+import { checkoutParaLer, checkoutParaEscrever, dirDoPlano, acharWorktree, caminhoDaWorktree, definirPrazoGit, PRAZO_GIT_PADRAO_MS, esquecerWorktrees, lerBlocos } from '../lib/base-entrega.mjs';
 import { escolherPlanoJson } from '../dist/projeto.js';
+
+/** Os casos antigos: 'achada' => { caminho, branch, antiga }; 'ausente' => null; 'git_falhou' => o retorno inteiro (o caso novo tem teste proprio). */
+const acha = (...a) => {
+  const r = acharWorktree(...a);
+  return r.estado === 'achada' ? { caminho: r.caminho, branch: r.branch, antiga: r.antiga } : r.estado === 'ausente' ? null : r;
+};
 
 const bases = [];
 after(() => { for (const b of bases) rmSync(b, { recursive: true, force: true }); });
@@ -273,7 +279,7 @@ describe('contrato: onde se lê e onde se escreve', () => {
       assert.deepEqual([e.ok, e.motivo, e.caminho], [false, 'sem_git', raiz]);
       const d = dirDoPlano(raiz, 'GM-5');
       assert.deepEqual([d.dir, d.motivo], [planoDir(raiz, 'GM-5'), 'sem_git']);
-      assert.equal(acharWorktree(raiz, 'GM-5', 'T1'), null);
+      assert.equal(acharWorktree(raiz, 'GM-5', 'T1').estado, 'git_falhou');
     }
   });
 });
@@ -283,39 +289,39 @@ describe('acharWorktree', () => {
     const { repo } = novoRepo();
     const a = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '-b', 'qualquer/coisa', 'main');
     const b = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T2'), '--detach', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: a, branch: 'qualquer/coisa', antiga: false });
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T2'), { caminho: b, branch: null, antiga: false });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: a, branch: 'qualquer/coisa', antiga: false });
+    assert.deepEqual(acha(repo, 'GM-5', 'T2'), { caminho: b, branch: null, antiga: false });
   });
 
   it('antiga-de-head-solto-e-achada: worktree antiga em HEAD solto ⇒ achada', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'T1'), '--detach', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: p, branch: null, antiga: true });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: p, branch: null, antiga: true });
   });
 
   it('antiga-de-head-solto-e-achada: worktree antiga em outra branch que não é de task ⇒ achada', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'T1'), '-b', 'feature/outra', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: p, branch: 'feature/outra', antiga: true });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: p, branch: 'feature/outra', antiga: true });
   });
 
   it('antiga da própria entrega (wt/<entrega>-<task>) ⇒ achada', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'T1'), '-b', 'wt/GM-5-T1', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-5-T1', antiga: true });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-5-T1', antiga: true });
   });
 
   it('antiga-de-outra-entrega-nao: worktree antiga na branch wt/<outra>-<task> ⇒ nulo para esta entrega, achada pela outra', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'T1'), '-b', 'wt/GM-6-T1', 'main');
-    assert.equal(acharWorktree(repo, 'GM-5', 'T1'), null);
-    assert.deepEqual(acharWorktree(repo, 'GM-6', 'T1'), { caminho: p, branch: 'wt/GM-6-T1', antiga: true });
+    assert.equal(acha(repo, 'GM-5', 'T1'), null);
+    assert.deepEqual(acha(repo, 'GM-6', 'T1'), { caminho: p, branch: 'wt/GM-6-T1', antiga: true });
   });
 
   it('antiga-de-outra-entrega-nao: wt/<entrega>-<outra task> na pasta de T1 não é "de outra entrega" para esta task', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'T1'), '-b', 'wt/GM-5-T11', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-5-T11', antiga: true });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-5-T11', antiga: true });
   });
 
   it('antiga-de-outra-entrega-nao: pasta sem registro no git ⇒ nulo (a antiga e a nova)', () => {
@@ -324,20 +330,20 @@ describe('acharWorktree', () => {
     mkdirSync(join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), { recursive: true });
     // uma worktree registrada com o mesmo nome de pasta em outro lugar não empresta o registro
     wt(repo, join(repo, '.harness', 'worktrees', 'GM-6', 'T1'), '-b', 'feat/x', 'main');
-    assert.equal(acharWorktree(repo, 'GM-5', 'T1'), null);
+    assert.equal(acha(repo, 'GM-5', 'T1'), null);
   });
 
   it('a nova é achada com qualquer branch, inclusive a de task de outra entrega', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '-b', 'wt/GM-6-T1', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-6-T1', antiga: false });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-6-T1', antiga: false });
   });
 
   it('a nova vale antes da antiga quando as duas existem', () => {
     const { repo } = novoRepo();
     wt(repo, join(repo, '.harness', 'worktrees', 'T1'), '-b', 'feature/velha', 'main');
     const nova = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '-b', 'feature/nova', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: nova, branch: 'feature/nova', antiga: false });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: nova, branch: 'feature/nova', antiga: false });
   });
 
   it('nome-t11-nao-confunde: a entrega A tem T1 e T11 e a B tem T1 ⇒ as 3 achadas pela entrega e pela task certas', () => {
@@ -347,18 +353,18 @@ describe('acharWorktree', () => {
     const a11 = wt(repo, join(repo, '.harness', 'worktrees', 'A-1', 'T11'), '-b', 'wt/A-1-T11', 'main');
     // o git nomeia a 2ª T1 como T11: a prova de que o nome em .git/worktrees não serve
     assert.ok(existsSync(join(repo, '.git', 'worktrees', 'T11')));
-    assert.deepEqual(acharWorktree(repo, 'A-1', 'T1'), { caminho: a1, branch: 'wt/A-1-T1', antiga: false });
-    assert.deepEqual(acharWorktree(repo, 'B-2', 'T1'), { caminho: b1, branch: 'wt/B-2-T1', antiga: false });
-    assert.deepEqual(acharWorktree(repo, 'A-1', 'T11'), { caminho: a11, branch: 'wt/A-1-T11', antiga: false });
-    assert.equal(acharWorktree(repo, 'B-2', 'T11'), null);
+    assert.deepEqual(acha(repo, 'A-1', 'T1'), { caminho: a1, branch: 'wt/A-1-T1', antiga: false });
+    assert.deepEqual(acha(repo, 'B-2', 'T1'), { caminho: b1, branch: 'wt/B-2-T1', antiga: false });
+    assert.deepEqual(acha(repo, 'A-1', 'T11'), { caminho: a11, branch: 'wt/A-1-T11', antiga: false });
+    assert.equal(acha(repo, 'B-2', 'T11'), null);
   });
 
   it('task-com-forma-de-entrega: task antiga de id GM-9 é achada pelo registro; a pasta dela não é pasta de entrega', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'GM-9'), '-b', 'wt/GM-5-GM-9', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'GM-9'), { caminho: p, branch: 'wt/GM-5-GM-9', antiga: true });
+    assert.deepEqual(acha(repo, 'GM-5', 'GM-9'), { caminho: p, branch: 'wt/GM-5-GM-9', antiga: true });
     // perguntar pela entrega GM-9: a pasta é worktree, não pasta de entrega, e não há worktree antiga "T1"
-    assert.equal(acharWorktree(repo, 'GM-9', 'T1'), null);
+    assert.equal(acha(repo, 'GM-9', 'T1'), null);
   });
 
   it('worktree-podre-nao-conta: worktree apagada à mão, ainda no git worktree list, não é achada (nova e antiga)', () => {
@@ -368,8 +374,8 @@ describe('acharWorktree', () => {
     rmSync(n, { recursive: true, force: true });
     rmSync(a, { recursive: true, force: true });
     assert.match(sh(repo, ['worktree', 'list', '--porcelain']), /prunable/);
-    assert.equal(acharWorktree(repo, 'GM-5', 'T1'), null);
-    assert.equal(acharWorktree(repo, 'GM-5', 'T2'), null);
+    assert.equal(acha(repo, 'GM-5', 'T1'), null);
+    assert.equal(acha(repo, 'GM-5', 'T2'), null);
   });
 
   it('pasta recriada sem registro depois de apagar à mão ⇒ nulo', () => {
@@ -377,12 +383,12 @@ describe('acharWorktree', () => {
     const n = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '-b', 'wt/GM-5-T1', 'main');
     rmSync(n, { recursive: true, force: true });
     mkdirSync(n, { recursive: true });
-    assert.equal(acharWorktree(repo, 'GM-5', 'T1'), null);
+    assert.equal(acha(repo, 'GM-5', 'T1'), null);
   });
 
   it('o principal não é worktree de task: a pasta da raiz nunca é achada', () => {
     const { repo } = novoRepo();
-    assert.equal(acharWorktree(repo, '.', '.'), null);
+    assert.equal(acha(repo, '.', '.'), null);
   });
 
   it('de subpasta e de dentro de um secundário ⇒ acha a worktree sob a raiz principal', () => {
@@ -391,7 +397,7 @@ describe('acharWorktree', () => {
     const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
     mkdirSync(join(repo, 'sub'), { recursive: true });
     for (const de of [join(repo, 'sub'), sec, p]) {
-      assert.deepEqual(acharWorktree(de, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-5-T1', antiga: false }, de);
+      assert.deepEqual(acha(de, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-5-T1', antiga: false }, de);
     }
   });
 });
@@ -424,7 +430,7 @@ describe('a lista do git', () => {
       dirDoPlano(outro.repo, 'GM-5');
       assert.equal(contar(/^worktree list/), 2);
       // as outras funções dividem a mesma leitura
-      checkoutParaLer(repo, 'GM-5'); checkoutParaEscrever(repo, 'GM-5'); acharWorktree(repo, 'GM-5', 'T1');
+      checkoutParaLer(repo, 'GM-5'); checkoutParaEscrever(repo, 'GM-5'); acha(repo, 'GM-5', 'T1');
       assert.equal(contar(/^worktree list/), 2);
     });
   });
@@ -468,7 +474,7 @@ describe('a lista do git', () => {
       assert.deepEqual([l.caminho, l.motivo], [repo, 'sem_git']);
       assert.match(l.aviso, /git worktree list falhou/);
       assert.equal(checkoutParaEscrever(repo, 'GM-5').ok, false);
-      assert.equal(acharWorktree(repo, 'GM-5', 'T1'), null);
+      assert.equal(acharWorktree(repo, 'GM-5', 'T1').estado, 'git_falhou');
     });
   });
 });
@@ -487,7 +493,7 @@ describe('bordas', () => {
     assert.equal(checkoutParaLer(elo, 'GM-1').caminho, elo);
     wt(repo, join(repo, '.harness', 'worktrees', 'GM-1', 'T1'), '-b', 'wt/GM-1-T1', 'main');
     esquecerWorktrees();
-    assert.equal(acharWorktree(elo, 'GM-1', 'T1').caminho, join(elo, '.harness', 'worktrees', 'GM-1', 'T1'));
+    assert.equal(acha(elo, 'GM-1', 'T1').caminho, join(elo, '.harness', 'worktrees', 'GM-1', 'T1'));
   });
 
   it('git que sai 0 sem imprimir worktree ⇒ sem_git com aviso, sem lançar', () => {
@@ -511,13 +517,13 @@ describe('bordas', () => {
     sh(repo, ['worktree', 'lock', p]);
     rmSync(p, { recursive: true, force: true });
     assert.doesNotMatch(sh(repo, ['worktree', 'list', '--porcelain']), /prunable/);
-    assert.equal(acharWorktree(repo, 'GM-5', 'T1'), null);
+    assert.equal(acha(repo, 'GM-5', 'T1'), null);
   });
 
   it('antiga em branch que termina com -<task> mas não é de task (feature/foo-T1) ⇒ achada', () => {
     const { repo } = novoRepo();
     const p = wt(repo, join(repo, '.harness', 'worktrees', 'T1'), '-b', 'feature/foo-T1', 'main');
-    assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { caminho: p, branch: 'feature/foo-T1', antiga: true });
+    assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: p, branch: 'feature/foo-T1', antiga: true });
   });
 
   it('idPadrao do repositório (origin/HEAD) manda, e esquecerWorktrees o relê', () => {
@@ -540,5 +546,291 @@ describe('bordas', () => {
     config('^[A-Z]{3}\\d$');
     esquecerWorktrees();
     assert.equal(checkoutParaLer(repo, 'ABC1').motivo, 'secundario');
+  });
+});
+
+// ---- r2: a classe das chamadas de git do módulo (worktree list, log, status, e o config de origin/HEAD) ----
+describe('r2: ambiente herdado, git ausente, lento e com erro', () => {
+  const gitReal = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  /** Pasta com um `git` de mentira: `corpo` (sh) roda antes; sem `exit`, segue para o git de verdade. */
+  function gitFalso(base, nome, corpo) {
+    const pasta = join(base, nome);
+    mkdirSync(pasta, { recursive: true });
+    writeFileSync(join(pasta, 'git'), `#!/bin/sh\n${corpo}\nexec '${gitReal}' "$@"\n`);
+    chmodSync(join(pasta, 'git'), 0o755);
+    return pasta;
+  }
+  const comPath = (pasta, f) => {
+    const antes = process.env.PATH;
+    process.env.PATH = `${pasta}:${antes}`;
+    try { return f(); } finally { process.env.PATH = antes; }
+  };
+  const comEnv = (vars, f) => {
+    const antes = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, vars);
+    try { return f(); } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+  };
+  const comPrazo = (ms, f) => { definirPrazoGit(ms); try { return f(); } finally { definirPrazoGit(); } };
+  /** Plano nos dois checkouts, sem commit no secundário: o `status` decide o aviso do empate. */
+  function cenaEmpateSujo() {
+    const { base, repo } = novoRepo();
+    const rel = planoEm(repo, 'GM-5', '{"v":1}');
+    comita(repo, rel, 'v1', D1);
+    const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+    planoEm(sec, 'GM-5', '{"v":2}');
+    return { base, repo, sec, rel };
+  }
+  /** Plano nos dois, o do secundário mais novo: o `log` decide. */
+  function cenaMaisRecente() {
+    const { base, repo } = novoRepo();
+    const rel = planoEm(repo, 'GM-5', '{"v":1}');
+    comita(repo, rel, 'v1', D1);
+    const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+    planoEm(sec, 'GM-5', '{"v":2}');
+    comita(sec, rel, 'v2', D3);
+    return { base, repo, sec, rel };
+  }
+
+  describe('ambiente herdado (GIT_DIR e afins)', () => {
+    it('GIT_DIR de OUTRO repositório: ler, escrever, achar a worktree e o plano respondem pelo repositório da raiz', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      const p = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '-b', 'wt/GM-5-T1', 'main');
+      const outro = novoRepo();
+      comEnv({ GIT_DIR: join(outro.repo, '.git') }, () => {
+        const l = checkoutParaLer(repo, 'GM-5');
+        assert.deepEqual([l.motivo, l.caminho, l.aviso], ['secundario', sec, null]);
+        const e = checkoutParaEscrever(repo, 'GM-5');
+        assert.deepEqual([e.ok, e.caminho, e.motivo], [true, sec, 'secundario']);
+        assert.deepEqual(acha(repo, 'GM-5', 'T1'), { caminho: p, branch: 'wt/GM-5-T1', antiga: false });
+        assert.equal(dirDoPlano(repo, 'GM-5').motivo, 'secundario_sem_plano');
+      });
+    });
+
+    it('GIT_DIR do próprio principal: o plano do secundário mais novo ainda vale (mais_recente, sem aviso)', () => {
+      const { repo, sec } = cenaMaisRecente();
+      comEnv({ GIT_DIR: join(repo, '.git') }, () => {
+        const d = dirDoPlano(repo, 'GM-5');
+        assert.deepEqual([d.checkout, d.motivo, d.aviso], [sec, 'mais_recente', null]);
+      });
+    });
+
+    it('GIT_DIR do próprio principal: o aviso do empate vê a mudança sem commit do secundário', () => {
+      const { repo, sec } = cenaEmpateSujo();
+      comEnv({ GIT_DIR: join(repo, '.git') }, () => {
+        const d = dirDoPlano(repo, 'GM-5');
+        assert.deepEqual([d.checkout, d.motivo], [repo, 'empate']);
+        assert.ok(d.aviso.includes(`o plano.json de ${sec} difere e tem mudança sem commit`));
+      });
+    });
+
+    it('as 7 variáveis de redirecionamento somem do git de cada chamada, e GIT_OPTIONAL_LOCKS vale 0 em todas', () => {
+      const { base, repo } = cenaEmpateSujo();
+      const log = join(base, 'env.log');
+      const vars = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
+      const corpo = `echo "$1 locks=$GIT_OPTIONAL_LOCKS ${vars.map((v) => `${v}=\${${v}-nada}`).join(' ')}" >> '${log}'`;
+      const pasta = gitFalso(base, 'bin env', corpo);
+      const lixo = Object.fromEntries(vars.map((v) => [v, join(base, 'nao existe')]));
+      comEnv({ ...lixo, GIT_OPTIONAL_LOCKS: '1' }, () => comPath(pasta, () => {
+        // com as variáveis soltas o git do ambiente quebraria; o falso só registra, e o git de verdade roda sem elas
+        dirDoPlano(repo, 'GM-5');
+      }));
+      const linhas = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+      for (const sub of ['worktree', 'log', 'status']) assert.ok(linhas.some((l) => l.startsWith(`${sub} `)), `sem chamada de ${sub}`);
+      for (const l of linhas) {
+        if (!l.startsWith('--no-replace-objects')) assert.match(l, /locks=0 /, l); // a leitura do config de origin/HEAD é de lib/config.mjs (só leitura)
+
+        for (const v of vars) assert.ok(l.includes(`${v}=nada`), `${v} em: ${l}`);
+      }
+    });
+  });
+
+  describe('git ausente', () => {
+    it('sem git no PATH: nada lança; ler na raiz com aviso, escrever recusa, worktree em git_falhou, plano na raiz', () => {
+      const { base, repo } = novoRepo();
+      const vazio = join(base, 'sem git');
+      mkdirSync(vazio);
+      const antes = process.env.PATH;
+      process.env.PATH = vazio;
+      try {
+        const l = checkoutParaLer(repo, 'GM-5');
+        assert.deepEqual([l.caminho, l.motivo], [repo, 'sem_git']);
+        assert.equal(checkoutParaEscrever(repo, 'GM-5').ok, false);
+        const a = acharWorktree(repo, 'GM-5', 'T1');
+        assert.equal(a.estado, 'git_falhou');
+        assert.match(a.causa, /worktree list falhou \(ENOENT\)/);
+        assert.equal(dirDoPlano(repo, 'GM-5').dir, planoDir(repo, 'GM-5'));
+      } finally { process.env.PATH = antes; }
+    });
+  });
+
+  describe('git com erro', () => {
+    it('acharWorktree: o git falhou não é "não existe": estado e causa distintos, e a falha não fica guardada', () => {
+      const { base, repo } = novoRepo();
+      const p = wt(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'), '-b', 'wt/GM-5-T1', 'main');
+      const ruim = gitFalso(base, 'bin ruim', 'exit 3');
+      const falha = comPath(ruim, () => acharWorktree(repo, 'GM-5', 'T1'));
+      assert.deepEqual([falha.estado, falha.caminho, falha.branch, falha.antiga], ['git_falhou', null, null, false]);
+      assert.match(falha.causa, /^git worktree list falhou/);
+      // o git voltou ao normal no mesmo processo: sem esquecerWorktrees, a resposta já é a certa
+      assert.deepEqual(acharWorktree(repo, 'GM-5', 'T1'), { estado: 'achada', caminho: p, branch: 'wt/GM-5-T1', antiga: false, causa: null });
+      assert.deepEqual(acharWorktree(repo, 'GM-5', 'T9'), { estado: 'ausente', caminho: null, branch: null, antiga: false, causa: null });
+    });
+
+    it('git que sai 0 sem worktree na saída também não fica guardado', () => {
+      const { base, repo } = novoRepo();
+      const mudo = gitFalso(base, 'bin mudo', 'if [ "$1" = worktree ]; then exit 0; fi');
+      comPath(mudo, () => assert.equal(acharWorktree(repo, 'GM-5', 'T1').estado, 'git_falhou'));
+      assert.equal(acharWorktree(repo, 'GM-5', 'T1').estado, 'ausente');
+    });
+
+    it('leitura que falhou e depois deu certo: checkoutParaLer volta a ver o checkout da entrega', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      const ruim = gitFalso(base, 'bin ruim', 'exit 3');
+      assert.equal(comPath(ruim, () => checkoutParaLer(repo, 'GM-5')).motivo, 'sem_git');
+      assert.deepEqual([checkoutParaLer(repo, 'GM-5').motivo, checkoutParaLer(repo, 'GM-5').caminho], ['secundario', sec]);
+    });
+
+    it('o log com erro: o plano sem data decide como empate, sem lançar', () => {
+      const { base, repo, sec } = cenaMaisRecente();
+      const pasta = gitFalso(base, 'bin sem log', 'if [ "$1" = log ]; then exit 3; fi');
+      const d = comPath(pasta, () => dirDoPlano(repo, 'GM-5'));
+      assert.deepEqual([d.checkout, d.motivo], [repo, 'empate']);
+      assert.ok(d.aviso.includes(sec));
+    });
+
+    it('o status com erro: o aviso do empate não afirma mudança sem commit', () => {
+      const { base, repo } = cenaEmpateSujo();
+      const pasta = gitFalso(base, 'bin sem status', 'if [ "$1" = status ]; then exit 3; fi');
+      const d = comPath(pasta, () => dirDoPlano(repo, 'GM-5'));
+      assert.equal(d.motivo, 'empate');
+      assert.match(d.aviso, /mesma data de commit/);
+      assert.doesNotMatch(d.aviso, /mudança sem commit/);
+    });
+  });
+
+  describe('git lento (o prazo de cada chamada)', () => {
+    it('worktree list lento: cada função devolve a falha dentro do prazo, sem lançar', () => {
+      const { base, repo } = novoRepo();
+      const lento = gitFalso(base, 'bin lento', 'if [ "$1" = worktree ]; then sleep 4; fi');
+      const t0 = Date.now();
+      comPath(lento, () => comPrazo(300, () => {
+        assert.equal(acharWorktree(repo, 'GM-5', 'T1').estado, 'git_falhou');
+        esquecerWorktrees();
+        assert.equal(checkoutParaLer(repo, 'GM-5').motivo, 'sem_git');
+      }));
+      assert.ok(Date.now() - t0 < 3500, `levou ${Date.now() - t0} ms`);
+    });
+
+    it('log lento e status lento: dirDoPlano termina no prazo', () => {
+      const { base, repo } = cenaEmpateSujo();
+      const lento = gitFalso(base, 'bin lento', 'if [ "$1" = log ] || [ "$1" = status ]; then sleep 4; fi');
+      const t0 = Date.now();
+      const d = comPath(lento, () => comPrazo(300, () => dirDoPlano(repo, 'GM-5')));
+      assert.equal(d.motivo, 'empate');
+      assert.doesNotMatch(d.aviso, /mudança sem commit/);
+      assert.ok(Date.now() - t0 < 3500, `levou ${Date.now() - t0} ms`);
+    });
+
+    it('o prazo padrão é 5 s: um git de 1 s passa', () => {
+      assert.equal(PRAZO_GIT_PADRAO_MS, 5000);
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      const devagar = gitFalso(base, 'bin devagar', 'if [ "$1" = worktree ]; then sleep 1; fi');
+      assert.equal(comPath(devagar, () => checkoutParaLer(repo, 'GM-5')).caminho, sec);
+    });
+  });
+
+  describe('pasta apagada de checkout travado (lock não é prunable)', () => {
+    it('travado e apagado, sozinho: não conta; escrever recusa com "nenhum", não devolve caminho que não existe', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      sh(repo, ['worktree', 'lock', sec]);
+      rmSync(sec, { recursive: true, force: true });
+      assert.doesNotMatch(sh(repo, ['worktree', 'list', '--porcelain']), /prunable/);
+      const l = checkoutParaLer(repo, 'GM-5');
+      assert.deepEqual([l.motivo, l.caminho, l.candidatos], ['nenhum', repo, []]);
+      const e = checkoutParaEscrever(repo, 'GM-5');
+      assert.deepEqual([e.ok, e.motivo, e.caminho], [false, 'nenhum', repo]);
+    });
+
+    it('travado e apagado ao lado de um vivo: o vivo é o único (não "varios")', () => {
+      const { base, repo } = novoRepo();
+      const morto = wt(repo, join(base, 'morto dir'), '-b', 'feat/GM-5-a', 'main');
+      const vivo = wt(repo, join(base, 'vivo dir'), '-b', 'feat/GM-5-b', 'main');
+      sh(repo, ['worktree', 'lock', morto]);
+      rmSync(morto, { recursive: true, force: true });
+      const e = checkoutParaEscrever(repo, 'GM-5');
+      assert.deepEqual([e.ok, e.caminho, e.motivo], [true, vivo, 'secundario']);
+      assert.deepEqual([checkoutParaLer(repo, 'GM-5').motivo, checkoutParaLer(repo, 'GM-5').caminho], ['secundario', vivo]);
+    });
+  });
+
+  describe('plano.json ilegível ou por link', () => {
+    const podeNegar = process.getuid?.() !== 0;
+    for (const quem of ['secundario', 'raiz']) {
+      it(`plano.json do ${quem} sem permissão de leitura: a raiz principal, motivo plano_ilegivel, aviso com o caminho inteiro (de subpasta e do secundário também)`, { skip: !podeNegar }, () => {
+        const { base, repo } = novoRepo();
+        const rel = planoEm(repo, 'GM-5', '{"v":1}');
+        comita(repo, rel, 'v1', D1);
+        const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+        planoEm(sec, 'GM-5', '{"v":2}');
+        const negado = join(quem === 'raiz' ? repo : sec, rel);
+        chmodSync(negado, 0o000);
+        try {
+          mkdirSync(join(repo, 'sub'), { recursive: true });
+          for (const de of [repo, join(repo, 'sub'), sec]) {
+            const d = dirDoPlano(de, 'GM-5');
+            assert.deepEqual([d.dir, d.checkout, d.motivo], [planoDir(repo, 'GM-5'), repo, 'plano_ilegivel'], de);
+            assert.ok(d.aviso.includes(`plano.json ilegível em ${negado} (EACCES)`), d.aviso);
+          }
+        } finally { chmodSync(negado, 0o644); }
+      });
+    }
+
+    it('plano.json do secundário por link simbólico para um arquivo: é visto (não cai em "secundario_sem_plano")', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      mkdirSync(planoDir(sec, 'GM-5'), { recursive: true });
+      writeFileSync(join(base, 'real.json'), '{"v":9}');
+      symlinkSync(join(base, 'real.json'), join(planoDir(sec, 'GM-5'), 'plano.json'));
+      const d = dirDoPlano(repo, 'GM-5');
+      assert.deepEqual([d.dir, d.checkout, d.motivo], [planoDir(sec, 'GM-5'), sec, 'secundario']);
+    });
+  });
+
+  describe('recusa que aponta a causa', () => {
+    it('secundário em HEAD solto (rebase parado) ⇒ o detalhe da recusa o cita; sem ele, não cita', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '--detach', 'main');
+      const e = checkoutParaEscrever(repo, 'GM-5');
+      assert.equal(e.ok, false);
+      assert.ok(e.detalhe.includes(`em HEAD solto (rebase parado?): ${sec}`), e.detalhe);
+      rmSync(sec, { recursive: true, force: true });
+      sh(repo, ['worktree', 'prune']);
+      esquecerWorktrees();
+      assert.doesNotMatch(checkoutParaEscrever(repo, 'GM-5').detalhe, /HEAD solto \(rebase/);
+    });
+  });
+
+  describe('principal ligado por link e caminhoDaWorktree', () => {
+    it('o principal não é worktree de task nem por link: .harness/worktrees/GM-5/T1 apontando para a raiz ⇒ ausente', () => {
+      const { repo } = novoRepo();
+      mkdirSync(join(repo, '.harness', 'worktrees', 'GM-5'), { recursive: true });
+      symlinkSync(repo, join(repo, '.harness', 'worktrees', 'GM-5', 'T1'));
+      assert.equal(acharWorktree(repo, 'GM-5', 'T1').estado, 'ausente');
+    });
+
+    it('caminhoDaWorktree: o caminho novo sob o principal, de qualquer checkout, exista a worktree ou não; sem git, sob a raiz dada', () => {
+      const { base, repo } = novoRepo();
+      const sec = wt(repo, join(base, 'sec dir'), '-b', 'feat/GM-5-x', 'main');
+      mkdirSync(join(repo, 'sub'), { recursive: true });
+      const esperado = join(repo, '.harness', 'worktrees', 'GM-5', 'T1');
+      for (const de of [repo, join(repo, 'sub'), sec]) assert.equal(caminhoDaWorktree(de, 'GM-5', 'T1'), esperado, de);
+      const fora = realpathSync(mkdtempSync(join(tmpdir(), 'gm37-t2-fora-')));
+      bases.push(fora);
+      assert.equal(caminhoDaWorktree(fora, 'GM-5', 'T1'), join(fora, '.harness', 'worktrees', 'GM-5', 'T1'));
+    });
   });
 });

@@ -7,17 +7,34 @@
  *
  * Caminhos devolvidos: a raiz PRINCIPAL sai como veio em `raiz` se `raiz` é ela; se `raiz` é subpasta ou outro checkout, sai o caminho
  * do principal como o git o lista. Secundário sai como o git o lista (já com realpath).
- * A lista do git é lida 1 vez por processo e por raiz: quem cria ou remove worktree e vai perguntar de novo chama `esquecerWorktrees`.
+ * A lista do git é lida 1 vez por processo e por raiz (só leitura que deu certo fica guardada; falha do git nunca). Ela fica velha para tudo que muda
+ * o git depois da leitura: criar ou remover worktree, trocar de branch, rebase, e qualquer mudança feita por OUTRO processo. Processo longo (integrar com gate,
+ * relógio) chama `esquecerWorktrees` antes de decidir uma escrita depois de uma espera.
+ * Todo git deste módulo roda sem as variáveis que redirecionam o repositório (GIT_DIR e afins) e com GIT_OPTIONAL_LOCKS=0 (o `status` não regrava o índice).
+ * Custo no pior caso, com o git travado: o prazo (5 s, `definirPrazoGit`) por chamada: 1 `worktree list` (mais a releitura do config de origin/HEAD, que não tem
+ * prazo próprio), e em `dirDoPlano` 1 `log` e 1 `status` por plano.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { idPadraoDe } from './config.mjs';
 import { idDaBranch } from '../dist/trilha.js';
 import { escolherPlanoJson } from '../dist/projeto.js';
 
+const GIT_ENV_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
+export const PRAZO_GIT_PADRAO_MS = 5000;
+let prazoMs = PRAZO_GIT_PADRAO_MS;
+/** Prazo, em ms, de cada chamada de git do módulo; sem argumento volta ao padrão (`PRAZO_GIT_PADRAO_MS`, 5 s). */
+export function definirPrazoGit(ms = PRAZO_GIT_PADRAO_MS) { prazoMs = ms; }
+/** `git <args>` em `cwd`: ambiente sem redirecionamento, sem lock opcional, com prazo; lança em erro, ausência ou estouro do prazo. */
+function gitLimpo(cwd, args) {
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+  for (const k of GIT_ENV_REDIRECIONA) delete env[k];
+  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: prazoMs });
+}
+
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-const ehArquivo = (p) => { try { return lstatSync(p).isFile(); } catch { return false; } };
+const ehArquivo = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
 const relPlano = (entrega) => join('.harness', 'entregas', entrega, 'plano.json');
 
 /** Blocos de `git worktree list --porcelain`; o 1º é sempre o principal. */
@@ -53,17 +70,17 @@ export function esquecerWorktrees(raiz) {
   if (raiz === undefined) { cache.clear(); padroes.clear(); } else { cache.delete(real(raiz)); padroes.delete(real(raiz)); }
 }
 
-/** `{ ok:true, blocos, principal }` ou `{ ok:false, motivo }`; nunca lança; 1 `git worktree list` por processo e raiz. */
+/** `{ ok:true, blocos, principal }` ou `{ ok:false, motivo }`; nunca lança; 1 `git worktree list` BEM-SUCEDIDO por processo e raiz (falha não fica guardada). */
 export function worktreesDe(raiz) {
   const chave = real(raiz);
   let lida = cache.get(chave);
   if (lida === undefined) {
     try {
-      const saida = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: chave, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 });
-      const blocos = lerBlocos(saida);
-      lida = blocos.length === 0 ? { ok: false, motivo: 'git worktree list sem worktree na saída' } : { ok: true, blocos };
+      const blocos = lerBlocos(gitLimpo(chave, ['worktree', 'list', '--porcelain']));
+      if (blocos.length === 0) return { ok: false, motivo: 'git worktree list sem worktree na saída' };
+      lida = { ok: true, blocos };
     } catch (e) {
-      lida = { ok: false, motivo: `git worktree list falhou (${String(e?.code ?? e?.message ?? e).slice(0, 80)})` };
+      return { ok: false, motivo: `git worktree list falhou (${String(e?.code ?? e?.message ?? e).slice(0, 80)})` };
     }
     cache.set(chave, lida);
   }
@@ -77,7 +94,7 @@ function carregam(lista, entrega, idPadrao) {
   const ok = (b) => b.branch !== null && !b.branch.startsWith('wt/') && idDaBranch(b.branch, idPadrao) === entrega;
   return {
     principal: ok(lista.principal),
-    secundarios: lista.blocos.slice(1).filter((b) => !b.prunable && !b.bare && ok(b)),
+    secundarios: lista.blocos.slice(1).filter((b) => !b.prunable && !b.bare && existsSync(b.caminho) && ok(b)),
   };
 }
 
@@ -125,6 +142,14 @@ export function checkoutParaLer(raiz, entrega) {
  *    `caminho` = raiz principal; `principalBranch` = branch do principal, `null` em HEAD solto (é o `principal_sem_branch` de hoje);
  *    `detalhe` = frase com a lista ou o estado, para a mensagem da recusa; `motivo` 'sem_git' também recusa (git ausente).
  */
+function soltos(raiz) {
+  try {
+    const l = worktreesDe(raiz);
+    const s = l.ok ? l.blocos.slice(1).filter((b) => b.branch === null && !b.prunable && !b.bare && existsSync(b.caminho)) : [];
+    return s.length === 0 ? '' : `; em HEAD solto (rebase parado?): ${s.map((b) => b.caminho).join('; ')}`;
+  } catch { return ''; }
+}
+
 export function checkoutParaEscrever(raiz, entrega) {
   const l = checkoutParaLer(raiz, entrega);
   let principalBranch = null;
@@ -134,14 +159,12 @@ export function checkoutParaEscrever(raiz, entrega) {
   const detalhe = l.motivo === 'varios'
     ? `a entrega ${entrega} está em ${l.candidatos.length} checkouts (${lista}); deixe a branch dela em um só`
     : l.motivo === 'nenhum'
-      ? `nenhum checkout tem a branch da entrega ${entrega} (o principal está em ${principalBranch ?? 'HEAD solto'})`
+      ? `nenhum checkout tem a branch da entrega ${entrega} (o principal está em ${principalBranch ?? 'HEAD solto'}${soltos(raiz)})`
       : (l.aviso ?? 'git indisponível');
   return { ok: false, motivo: l.motivo, caminho: l.caminho, candidatos: l.candidatos, principalBranch, detalhe };
 }
 
-function git(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim();
-}
+const git = (cwd, args) => gitLimpo(cwd, args).trim();
 
 /** Data (ms) do último commit que tocou o arquivo; sem commit, sem git ou saída estranha ⇒ null. */
 function commitMs(cwd, rel) {
@@ -160,7 +183,8 @@ function parse(texto) { try { return { ok: true, bruto: JSON.parse(texto) }; } c
  *  - plano.json nos dois com bytes diferentes ⇒ vale `escolherPlanoJson` do painel (commit mais recente; empate ou sem data ⇒ a raiz);
  *    no empate o `aviso` diz qual foi lido e o que o outro tem; bytes iguais ⇒ o do secundário;
  *  - 2 ou mais secundários ⇒ a raiz, com o aviso de `checkoutParaLer`.
- * `motivo` repete o de `checkoutParaLer`, e 'raiz_tem_o_plano' / 'secundario_sem_plano' / 'mais_recente' / 'empate' quando o plano decidiu.
+ * `motivo` repete o de `checkoutParaLer`, e 'plano_ilegivel' (um dos dois plano.json existe e não abriu: raiz principal, `aviso` com o caminho inteiro),
+ * 'raiz_tem_o_plano' / 'secundario_sem_plano' / 'mais_recente' / 'empate' quando o plano decidiu.
  */
 export function dirDoPlano(raiz, entrega) {
   try {
@@ -173,8 +197,12 @@ export function dirDoPlano(raiz, entrega) {
     const naRaiz = join(principal, rel);
     if (!ehArquivo(noSec)) return { dir: pastaEm(principal), checkout: principal, aviso: null, motivo: 'secundario_sem_plano' };
     if (!ehArquivo(naRaiz)) return { dir: pastaEm(l.caminho), checkout: l.caminho, aviso: null, motivo: 'secundario' };
-    const tRaiz = readFileSync(naRaiz, 'utf8');
-    const tSec = readFileSync(noSec, 'utf8');
+    let tRaiz;
+    let tSec;
+    let lendo = naRaiz;
+    try { tRaiz = readFileSync(naRaiz, 'utf8'); lendo = noSec; tSec = readFileSync(noSec, 'utf8'); } catch (e) {
+      return { dir: pastaEm(principal), checkout: principal, aviso: `plano.json ilegível em ${lendo} (${String(e?.code ?? e?.message ?? e)}): leio da raiz principal`, motivo: 'plano_ilegivel' };
+    }
     if (tRaiz === tSec) return { dir: pastaEm(l.caminho), checkout: l.caminho, aviso: null, motivo: 'secundario' };
     const ents = [
       { caminho: principal, plano: parse(tRaiz), planoCommitMs: commitMs(principal, rel) },
@@ -200,17 +228,28 @@ export function dirDoPlano(raiz, entrega) {
   }
 }
 
+/** Onde a worktree NOVA de uma task fica (`<principal>/.harness/worktrees/<entrega>/<task>`), exista ou não. Nunca lança; sem git, parte de `raiz`. */
+export function caminhoDaWorktree(raiz, entrega, task) {
+  let principal = raiz;
+  try { const l = worktreesDe(raiz); if (l.ok) principal = raizPrincipal(raiz, l.principal); } catch { /* sem git: a raiz */ }
+  return join(principal, '.harness', 'worktrees', entrega, task);
+}
+
 /**
- * A worktree de uma task. Nunca lança. Retorno `{ caminho, branch, antiga }` ou null.
- *  - o caminho novo `.harness/worktrees/<entrega>/<task>`, se registrado no git, com qualquer branch (HEAD solto: `branch` null);
- *  - senão o antigo `.harness/worktrees/<task>`, se registrado, SALVO se a branch dele é `wt/<outra>-<task>` (task de outra entrega);
- *  - registro prunable (pasta apagada à mão) ou pasta sem registro no git: nulo. O registro vem de `git worktree list`, nunca do nome em `.git/worktrees`.
+ * A worktree de uma task. Nunca lança. Retorno `{ estado, caminho, branch, antiga, causa }`:
+ *  - `estado` 'achada': `caminho`/`branch`/`antiga` preenchidos (HEAD solto: `branch` null), `causa` null;
+ *  - `estado` 'ausente': o git respondeu e não há worktree dela; `caminho`/`branch` null, `antiga` false, `causa` null;
+ *  - `estado` 'git_falhou': o git faltou, falhou ou estourou o prazo; NÃO se sabe; `causa` diz por quê, o resto como em 'ausente'. A falha não fica guardada.
+ * Achada = o caminho novo `.harness/worktrees/<entrega>/<task>`, se registrado no git, com qualquer branch;
+ * senão o antigo `.harness/worktrees/<task>`, se registrado, SALVO se a branch dele é `wt/<outra>-<task>` (task de outra entrega);
+ * registro prunable (pasta apagada à mão), travado ou não, ou pasta sem registro no git: 'ausente'. O registro vem de `git worktree list`, nunca do nome em `.git/worktrees`.
  * Quem chama diz a causa de HEAD solto e de outra branch (`head_solto`, `head_divergente`).
  */
 export function acharWorktree(raiz, entrega, task) {
+  const sem = (estado, causa) => ({ estado, caminho: null, branch: null, antiga: false, causa });
   try {
     const lista = worktreesDe(raiz);
-    if (!lista.ok) return null;
+    if (!lista.ok) return sem('git_falhou', lista.motivo);
     const principal = raizPrincipal(raiz, lista.principal);
     const registrada = (caminho) => {
       if (!existsSync(caminho)) return null;
@@ -220,11 +259,11 @@ export function acharWorktree(raiz, entrega, task) {
     };
     const novo = join(principal, '.harness', 'worktrees', entrega, task);
     const bn = registrada(novo);
-    if (bn !== null) return { caminho: novo, branch: bn.branch, antiga: false };
+    if (bn !== null) return { estado: 'achada', caminho: novo, branch: bn.branch, antiga: false, causa: null };
     const antigo = join(principal, '.harness', 'worktrees', task);
     const ba = registrada(antigo);
-    if (ba === null) return null;
+    if (ba === null) return sem('ausente', null);
     const deOutra = ba.branch !== null && ba.branch.startsWith('wt/') && ba.branch.endsWith(`-${task}`) && ba.branch !== `wt/${entrega}-${task}`;
-    return deOutra ? null : { caminho: antigo, branch: ba.branch, antiga: true };
-  } catch { return null; }
+    return deOutra ? sem('ausente', null) : { estado: 'achada', caminho: antigo, branch: ba.branch, antiga: true, causa: null };
+  } catch (e) { return sem('git_falhou', `leitura da worktree falhou (${String(e?.message ?? e).slice(0, 80)})`); }
 }
