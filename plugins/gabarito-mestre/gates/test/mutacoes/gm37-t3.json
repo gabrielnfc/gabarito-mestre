@@ -50,17 +50,57 @@
   {
     "nome": "T3g_pasta_da_entrega_registrada_tambem_isenta_a_de_dentro",
     "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-    "de": "if (registradas.includes(entrega) ||",
-    "para": "if (false ||",
+    "de": "if (registradas.includes(entrega)) return false;",
+    "para": "if (false) return false;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=raiz-de-entrega-registrada test/guarda-worktree-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T3h_isenta_sem_conferir_o_ramo_da_forma_wt_entrega_task",
+    "nome": "T3h_isencao_volta_a_exigir_ramo_com_nome",
     "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-    "de": "|| ramoDaWorktree(wt) !== `wt/${basename(entrega)}-${basename(wt)}`) return false;",
+    "de": "if (registradas.includes(entrega)) return false;",
+    "para": "if (registradas.includes(entrega) || ramoDaWorktree(wt) === null) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ramo-nao-conta test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3m_entrega_de_qualquer_forma_e_isenta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "|| !ENTREGA_DO_CLI_RE.test(basename(entrega))",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=forma-do-cli test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3n_task_de_qualquer_forma_e_isenta",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "|| !TASK_DO_CLI_RE.test(basename(wt))) return false;",
     "para": ") return false;",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=ramo-fora-da-forma test/guarda-worktree-entrega.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=forma-do-cli test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3o_rebase_merge_nao_e_lido",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "['rebase-merge', 'rebase-apply']",
+    "para": "['rebase-apply']",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=rebase-em-conflito test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3p_rebase_apply_nao_e_lido",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "['rebase-merge', 'rebase-apply']",
+    "para": "['rebase-merge']",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=rebase-em-conflito test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3q_rebase_de_outro_ramo_vale_como_o_da_task",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (r !== null) return r[1];",
+    "para": "if (r !== null) return 'wt/GM-14-T1';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=rebase-em-conflito test/guarda-worktree-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
