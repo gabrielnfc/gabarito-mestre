@@ -912,7 +912,7 @@ function localDaWorktree(c        , ancora        )                         {
   if (!c.startsWith(`${wts}/`)) return null;
   const [x, y] = c.slice(wts.length + 1).split('/');
   if (!NOME_DE_PASTA_RE.test(x)) return null;
-  const registradas = worktreesRegistradas(ancora).map(realOu);
+  const registradas = worktreesRegistradas(ancora);
   const antiga = `${wts}/${x}`;
   if (registradas.includes(antiga)) return { raiz: antiga, tarefa: x, entrega: null };
   if (y !== undefined && NOME_DE_PASTA_RE.test(y) && registradas.includes(`${antiga}/${y}`)) return { raiz: `${antiga}/${y}`, tarefa: y, entrega: x };
@@ -957,7 +957,7 @@ function worktreeDaTask(cwd               , ancoraDe                     , taref
   if (cwd === null || ancora === null || tarefa === undefined || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tarefa)) return false;
   const c = realOu(cwd);
   const l = localDaWorktree(c, ancora);
-  if (l === null || l.tarefa !== tarefa || !(c === l.raiz || c.startsWith(`${l.raiz}/`))) return false;
+  if (l === null || l.tarefa !== tarefa) return false;
   return entregaDoComando(l, extras);
 }
 

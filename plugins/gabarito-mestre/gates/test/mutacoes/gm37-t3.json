@@ -1,0 +1,98 @@
+[
+  {
+    "nome": "T3a_mutacoes_nao_confere_a_entrega_do_caminho",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return entregaDoComando(l, extras);",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=entrega-do-caminho-e-a-do-comando test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3b_pasta_de_entrega_sem_registro_vale_como_worktree",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const baixo = antiga.toLowerCase();",
+    "para": "const baixo = '\\u0000';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=pasta-de-entrega-sem-registro test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3c_ponteiro_do_registro_sem_basename_git_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (basename(ptr) !== '.git' || !lstatSync(ptr).isFile()) continue;",
+    "para": "if (!lstatSync(ptr).isFile()) continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=registro-sem-gitdir-de-git test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3d_o_link_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return realpathSync(wt) === wt;",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=link-no-caminho test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3e_a_isencao_volta_a_aceitar_so_filho_direto",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (dirname(entrega) !== wts ||",
+    "para": "if (true ||",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=isencao-um-nivel test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3f_a_antiga_com_nome_de_entrega_e_negada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (registradas.includes(antiga)) return { raiz: antiga, tarefa: x, entrega: null };",
+    "para": "if (registradas.includes(antiga) && !/^[A-Z]+-[0-9]+$/.test(x)) return { raiz: antiga, tarefa: x, entrega: null };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=antiga-com-nome-de-entrega test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3g_pasta_da_entrega_registrada_tambem_isenta_a_de_dentro",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (registradas.includes(entrega) ||",
+    "para": "if (false ||",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=raiz-de-entrega-registrada test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3h_isenta_sem_conferir_o_ramo_da_forma_wt_entrega_task",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "|| ramoDaWorktree(wt) !== `wt/${basename(entrega)}-${basename(wt)}`) return false;",
+    "para": ") return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ramo-fora-da-forma test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3i_recibo_nao_confere_a_entrega_do_ramo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (l === null || !entregaDoComando(l, [])) return false;",
+    "para": "if (l === null) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=recibo-de-dentro test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3j_flag_de_entrega_qualquer_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return valor === l.entrega;",
+    "para": "return valor !== undefined;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=entrega-do-caminho-e-a-do-comando test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3k_flag_repetida_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (flags.length > 1) return false;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=entrega-do-caminho-e-a-do-comando test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T3l_sem_flag_vale_qualquer_ramo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "return ramoDaWorktree(l.raiz) === `wt/${l.entrega}-${l.tarefa}`;",
+    "para": "return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=entrega-do-caminho-e-a-do-comando test/guarda-worktree-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
