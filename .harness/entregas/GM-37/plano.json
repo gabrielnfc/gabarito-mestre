@@ -1,0 +1,469 @@
+{
+ "entrega": "GM-37",
+ "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+ "tasks": [
+  {
+   "id": "T0b",
+   "titulo": "M7: quem acha o plano da entrega",
+   "deps": [],
+   "arquivos": [
+    "docs/aprendizados/gm37-medicoes/m7-leitores-do-plano.md"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Spike por script, sem produto, pelo CLI real numa cópia em repositório temporário. A spec (REQ-PAR-1) põe o plano no checkout da entrega e o diário na raiz principal. Hoje todo leitor monta o caminho do plano a partir da raiz principal; a lista única está no plano (seção 'Leitores', refeita por leitores.mjs). Cena: A no checkout principal; B num checkout secundário, com o plano.json só na branch de B. Para cada comando (proxima, abrir, concluir, veredito, integrar, registro, decidir, sombra perguntar, painel, Stop, relógio, responder, aprovar, encerrar do dono, mutacoes pelo hook da guarda) e para a ponte do mod: acha o plano de B? acha o diário de B? Mede também os 2 leitores do núcleo: guarda.ts (versaoAlvo :247, tasksDoPlano :239, usada por entregaPublicada :297) e o código da ponte em pouso.ts:464-524; e leiturasOutras (loop.mjs:1921), que lê os planos das outras entregas para a contenda. Repete a matriz nas outras células do contrato da T2: secundário sem plano.json e plano só na raiz (o caso da #112 hoje); plano nos dois lugares e diferente; entrega sem checkout nenhum; entrega em 2 secundários. O Stop e o relógio partem da raiz da SESSÃO: medir também, com a sessão no checkout secundário e T1 já em voo, qual DIÁRIO cada um lê e se a ação dita é a mesma do proxima.",
+   "aceite": [
+    "m7-leitores-do-plano.md traz a matriz comando x (plano, diário) com 'acha', 'não acha' ou 'acha o errado', em cada linha da tabela 'Contrato' do plano, e a lista fechada dos arquivos que a T9 muda.",
+    "Termina numa linha só: 'forma da T9: inteira' (todos os leitores da lista passam a dirDoPlano) ou 'forma da T9: reduzida' (só entrega.mjs, sombra.mjs e comando-dono.mjs; os demais com limite declarado).",
+    "Critério de desistência: leitor que só funcione com mudança no mod ou na ponte (pouso.ts), ou com evento novo no diário ⇒ sai da T9, vira limite declarado e item da 2.9.2; 3 ou mais nessa situação ⇒ 'reduzida'.",
+    "Nenhum nome de projeto, pessoa ou caminho alheio no arquivo."
+   ],
+   "teste_afetado": "node --input-type=module -e \"import test from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; test('m7-diz-a-forma', () => { const t = readFileSync('docs/aprendizados/gm37-medicoes/m7-leitores-do-plano.md', 'utf8').trimEnd(); assert.match(t.split('\\n').at(-1), /^forma da T9: (inteira|reduzida)$/); });\""
+  },
+  {
+   "id": "T0c",
+   "titulo": "M8: as 3 quedas reproduzidas",
+   "deps": [],
+   "arquivos": [
+    "docs/aprendizados/gm37-medicoes/m8-quedas-sob-carga.md"
+   ],
+   "reqs": [
+    "REQ-GAT-5"
+   ],
+   "descricao": "Spike, sem produto, com a máquina sem outro agente em teste (P5). Três testes caíram na suíte inteira e passaram isolados 3 de 3, e a causa de cada um é suspeita, não medida: regente-ps-lento-renova (posse-ps-lento.test.mjs, integração da T11 da GM-28), encerrar-comum-o-primeiro-da-pr (encerrar-acerto.test.mjs, integração da T12) e o teste dos sinais de concluir-rapidos.test.mjs:659 (integração da T7). Para cada um: rodar o arquivo 20 vezes sob carga artificial e guardar a mensagem da asserção de cada queda; achar o ponto de espera que estoura; provar com um atraso injetado nesse ponto que o teste cai em 3 de 3 sem carga (a prova que o REQ-GAT-5 pede; carga artificial serve para achar a causa, não como prova).",
+   "aceite": [
+    "m8-quedas-sob-carga.md traz, por teste: quedas em 20, a mensagem da asserção, o ponto de espera e o atraso injetado que o derruba em 3 de 3.",
+    "Termina numa linha só com os testes que a T11 corrige: 'testes da T11: <lista separada por vírgula>' ou 'testes da T11: nenhum'.",
+    "Critério de desistência, por teste: 0 queda em 20 e nenhum atraso injetado que o derrube ⇒ o teste sai da T11 e fica no backlog, lido pela mensagem que a T10 guarda. 'nenhum' ⇒ a T11 abre só com o conserto de lib/rapidos.mjs.",
+    "Nenhum nome de projeto, pessoa ou caminho alheio no arquivo."
+   ],
+   "teste_afetado": "node --input-type=module -e \"import test from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; test('m8-diz-os-testes', () => { const t = readFileSync('docs/aprendizados/gm37-medicoes/m8-quedas-sob-carga.md', 'utf8').trimEnd(); assert.match(t.split('\\n').at(-1), /^testes da T11: .+$/); });\""
+  },
+  {
+   "id": "T1",
+   "titulo": "Marca morta tomada de forma atômica",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "plugins/gabarito-mestre/gates/test/restauro-marca-atomica.test.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-restauro.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t1.json"
+   ],
+   "reqs": [
+    "REQ-GAT-1"
+   ],
+   "descricao": "Primeira task. Defeito do produto desde a 2.8.0, visto no CI da PR 208 (run 52349941675). Medido em corrida-marca.md (CONFIRMADA): retirarMarca (restauro.mjs:196-202) confere a impressão e só depois apaga; com a pausa entre os 2 passos, 10 de 10 voltas têm 2 gates medindo juntos. Na mesma janela, um gate cai com ENOENT (13 de 150 sem pausa). Forma medida: trava por geração, nunca renomear e devolver (falha 10 de 10 com 3 processos). Quem vai tirar marca de gate morto cria antes, por criarExclusivo, a trava com a impressão lida e a geração; só o dono da trava confere e apaga; trava de dono vivo ⇒ recurso_em_uso com o pid dele; de dono morto ⇒ geração seguinte; as travas saem depois da marca. Contrato: retirarMarca recebe eu e ganha um 3º retorno (em uso pelo pid X). Os chamadores passam a comparar com === true: hoje um objeto seria lido como verdadeiro, e gate-task.mjs:624 diria 'restaurado e conferido'. Chamadores: gate-task.mjs:624, loop-mutacoes.mjs:312, :321 e :329, loop-recurso.mjs:58 e prepararRecurso (:274-288). No recurso limpar, o evento recurso.limpo é gravado hoje antes de tirar a marca (:57-58): a trava passa a ser tomada antes de gravar. Limite que fica: o restauro do gate lento ainda pode rodar enquanto o outro mede (sem trava, REQ-PAR-2); a trava só protege a retirada da marca. O nome da trava não termina em .json. Antes do despacho: P1. Teste sem gancho no produto: o filho roda com node --import de um módulo que segura a chamada de fs escolhida pela cena.",
+   "aceite": [
+    "Tabela de cenas no plano (seção 'Cenas da T1'), 1 teste por linha em restauro-marca-atomica.test.mjs, com processos reais.",
+    "corrida-pausa-antes-de-apagar: B segura antes de apagar a marca morta; A chega e mede ⇒ 1 mediu, 1 recurso_em_uso, e a marca lida no fim da medição é de quem mediu. Na base de hoje cai (medido: 10 de 10).",
+    "corrida-dois-seguram-juntos: A e B seguram no mesmo ponto ⇒ o mesmo resultado, e nenhum cai com ENOENT. Na base de hoje cai (medido: 4 juntos e 6 ENOENT em 10).",
+    "corrida-tres-processos: A já mede; B segura depois do restauro e antes de criar a trava; C chega ⇒ B e C recebem recurso_em_uso e a marca de A fica igual em bytes. A mutação T1f (renomeia e devolve) cai aqui.",
+    "morte-com-a-trava: quem tem a trava morre (SIGKILL) e 2 chegam juntos ⇒ 1 mede e 1 recusa; a trava que sobra não impede o gate seguinte.",
+    "retirar-em-uso-nao-e-tirou: teste direto de retirarMarca com a trava de outro processo vivo ⇒ o retorno não é true, traz o pid, e a marca fica igual em bytes. Prova pelo comportamento; nenhum teste casa texto de código.",
+    "limpar-em-uso-nao-grava: recurso limpar com a trava de outro processo vivo ⇒ recurso_em_uso e nenhum recurso.limpo no diário (bytes iguais).",
+    "corrida-marca-morta-simultanea-so-um-mede e corrida-marca-morta-o-lento-nao-segue (gate-restauro.test.mjs) passam sem mudar asserção.",
+    "Medido antes do commit, fora da suíte e com a máquina quieta: 200 voltas simultâneas sem pausa, 0 com 2 medindo e 0 ENOENT. O número vai no relatório.",
+    "Mutações, em restauro-marca-atomica.test.mjs: T1a apaga sem trava; T1b geração seguinte com dono vivo; T1c dono vivo conta como morto; T1d a trava sai antes da marca; T1e o limpar grava antes da trava; T1f renomeia e devolve; T1g retirarMarca devolve true com trava de outro vivo."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/restauro-marca-atomica.test.mjs test/gate-restauro.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t1.json"
+  },
+  {
+   "id": "T2",
+   "titulo": "Checkout, caminho e plano da entrega",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+    "plugins/gabarito-mestre/gates/src/projeto.ts",
+    "plugins/gabarito-mestre/gates/dist/projeto.js",
+    "plugins/gabarito-mestre/gates/test/base-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t2.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Módulo novo, sem tocar o loop; contratos na tabela 'Contrato' do plano. checkoutParaLer(raiz, entrega), nunca lança: o principal, se a branch dele carrega a entrega (como hoje, mesmo com outro checkout dela); senão o único secundário cuja branch a carrega, sem contar as de task (wt/…); nenhum, ou 2 ou mais ⇒ a raiz principal (com aviso no 2º caso). checkoutParaEscrever, só para abrir e integrar: o mesmo, mas nenhum ou 2 ou mais ⇒ devolve a recusa para quem chama dar o código que já dá hoje. dirDoPlano(raiz, entrega), nunca lança: a pasta da entrega no checkoutParaLer se o plano.json existe lá; senão a da raiz (o caso da #112 hoje: plano só na raiz, e o proxima responde). Com plano.json nos dois lugares e bytes diferentes, vale a regra que o painel já usa (D-G13, escolherPlanoJson em src/projeto.ts:568-577, que passa a ser exportada, sem mudar): o de commit mais recente; empate ou sem data ⇒ o da raiz. acharWorktree(raiz, entrega, task): o caminho novo .harness/worktrees/<entrega>/<task> se registrado, com qualquer branch; senão o antigo .harness/worktrees/<task> se registrado, SALVO quando a branch dele é de task de outra entrega (wt/<outra>-<task>). HEAD solto, rebase parado e outra branch são achados: quem chama diz a causa, como hoje (head_solto, head_divergente). Pasta de entrega e worktree antiga se distinguem pelo registro no git, não pela forma do nome: o id de task pode ter a forma de id de entrega (loop.mjs:127-128). O registro se lê do git worktree list, nunca do nome em .git/worktrees. A lista de worktrees é lida 1 vez por processo e por raiz. Registro prunable (pasta apagada à mão) não conta: acharWorktree exige que a pasta exista. No empate da D-G13 o aviso diz qual plano foi lido e que o outro tem mudança sem commit.",
+   "aceite": [
+    "Tabela 'Contrato' do plano, 1 teste por célula em base-entrega.test.mjs.",
+    "plano-so-na-raiz-com-secundario: entrega num secundário sem plano.json e plano só na raiz ⇒ dirDoPlano devolve a raiz, sem aviso e sem lançar.",
+    "plano-nos-dois-vale-o-mais-recente: plano.json na raiz e no secundário, diferentes ⇒ o de commit mais recente, nas 2 ordens; empate ou sem commit ⇒ a raiz. Mesma resposta de escolherPlanoJson.",
+    "dirDoPlano-sem-checkout e dirDoPlano-dois-secundarios: a raiz principal, sem lançar; no 2º, com aviso.",
+    "principal-ganha: a entrega no principal e outra branch com o mesmo id numa worktree auxiliar ⇒ leitura e escrita no principal, como hoje.",
+    "antiga-de-head-solto-e-achada: worktree antiga registrada em HEAD solto, e em outra branch que não é de task (2 testes) ⇒ achada.",
+    "antiga-de-outra-entrega-nao: worktree antiga na branch wt/<outra>-<task> ⇒ nulo; pasta sem registro no git ⇒ nulo; a nova é achada com qualquer branch.",
+    "nome-t11-nao-confunde: a entrega A tem T1 e T11 e a B tem T1 ⇒ as 3 achadas pela entrega e pela task certas. task-com-forma-de-entrega: task antiga de id 'GM-9' é achada pelo registro.",
+    "lista-lida-uma-vez: 21 chamadas de dirDoPlano no mesmo processo ⇒ 1 git worktree list (contado por git falso no PATH).",
+    "Mutações, em base-entrega.test.mjs: T2a 1º de dois secundários; T2b pasta sem registro; T2c antiga de outra entrega serve; T2d task conta como checkout; T2e acha pelo nome; T2f lança com 0; T2g auxiliar ganha; T2h ausente no secundário recusa; T2i HEAD solto dá nulo; T2j vale o mais antigo.",
+    "worktree-podre-nao-conta: worktree apagada à mão, ainda no git worktree list, não é achada."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/base-entrega.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t2.json"
+  },
+  {
+   "id": "T3",
+   "titulo": "Guarda: worktree por entrega",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/guarda.ts",
+    "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "plugins/gabarito-mestre/gates/test/guarda-worktree-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/anel-worktree.test.mjs",
+    "plugins/gabarito-mestre/hooks/test/corpus/guarda-integridade.jsonl",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t3.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Só a guarda. Os 3 pontos que conhecem o caminho, conferidos hoje: a isenção do anel (raizesDeAnel, guarda.ts:517-535; a linha :531 só aceita filho direto de .harness/worktrees, e a M5 mediu que por isso a lista de isentas sai vazia no caminho novo), worktreeDaTask (:873-879) e reciboDaPropriaWorktree (:886-898). Passam a aceitar .harness/worktrees/<entrega>/<task>, só com registro lido pelo ponteiro gitdir, caixa exata e sem link que saia da raiz. A âncora já é o checkout principal mesmo com a sessão num checkout secundário: ancoraDaSessao (:539-544) passa por raizPrincipal (:469-483), que segue o commondir só por leitura de arquivo; o revisor do plano rodou o dist nas duas posições e a lista saiu igual. Por isso não há medição antes desta task, e as cenas 8 e 9 são teste comum. Duas travas: .harness/worktrees/<x> só vale como worktree antiga se <x> for registrada no git (pasta de entrega nunca é registrada; a forma do nome não decide, porque task pode ter id com forma de entrega, loop.mjs:127-128); e, só nos comandos mutacoes e recibo --de, a entrega do caminho tem de ser a do comando (--entrega ou, sem ele, a da branch wt/<entrega>-<task>). Write e Edit não têm comando: valem pela isenção do registro. Aceita os dois caminhos: nada fica vermelho enquanto o abrir ainda cria no antigo.",
+   "aceite": [
+    "Tabela de cenas no plano (seção 'Cenas da T3'), 1 teste por linha em guarda-worktree-entrega.test.mjs e 1 caso no corpus para cada uma das 2 travas.",
+    "isencao-um-nivel-a-mais: com A-1/T1 e B-2/T1 registradas, as duas saem em 'isentas'; a pasta A-1 sozinha não sai.",
+    "ancora-no-secundario: com CLAUDE_PROJECT_DIR num checkout secundário, a lista de isentas é a mesma, e o Write do implementador em B-2/T1 passa.",
+    "recibo --de dentro de GM-1/T1 passa só com o caminho sob GM-1/T1.",
+    "antiga-com-nome-de-entrega: worktree antiga registrada de uma task de id 'GM-9' segue isenta e aceita mutacoes, como hoje.",
+    "Caminho antigo igual: anel-worktree.test.mjs sem mudar asserção, salvo a contagem do corpus se ele crescer.",
+    "Mutações, em guarda-worktree-entrega.test.mjs: T3a mutacoes não confere a entrega do caminho; T3b pasta de entrega sem registro vale como worktree; T3c pasta sem registro isenta; T3d o link passa; T3e a isenção volta a aceitar só filho direto; T3f a antiga com nome de entrega é negada."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/guarda-worktree-entrega.test.mjs test/anel-worktree.test.mjs test/guarda-comandos.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t3.json"
+  },
+  {
+   "id": "T4",
+   "titulo": "Núcleo aceita os dois caminhos",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/aneis.ts",
+    "plugins/gabarito-mestre/gates/dist/aneis.js",
+    "plugins/gabarito-mestre/gates/src/loop.ts",
+    "plugins/gabarito-mestre/gates/dist/loop.js",
+    "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+    "plugins/gabarito-mestre/gates/dist/painel-equipe.js",
+    "plugins/gabarito-mestre/gates/test/anel-worktree-entrega.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop.test.ts",
+    "plugins/gabarito-mestre/gates/test/painel-equipe.test.ts",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t4.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Só o núcleo puro, linhas conferidas hoje, e só o que aceita os dois caminhos sem mudar o que o abrir cria. O anel (aneis.ts:461-463) isenta o que está dentro de uma worktree isenta, e a lista vem da guarda; aqui só o teste do caminho de 2 níveis. O corte do prefixo dos achados (loop.ts:716-722, que hoje tira um nível só) tira os dois caminhos. O painel da equipe (painel-equipe.ts:289-292) lê a task dos dois: hoje a expressão espera a task logo depois de .harness/worktrees/. O ponteiro do continuar (loop.ts:590) NÃO muda aqui: trocá-lo derruba dona-depois-do-clear-continua (loop-dono.test.mjs:510) e fumaca-gm34-executor (fumaca-gm34.test.mjs:155), medido pelo revisor do plano, e mandaria seguir numa pasta que o abrir ainda não cria; ele vai com o abrir, na T6. Mudou regra do núcleo: mod-test.sh com saída 0 antes do commit e do veredito, fora do teste_afetado.",
+   "aceite": [
+    "O mesmo achado citado pelo caminho novo, pelo antigo e relativo: 1 achado só.",
+    "Caminho dentro de .harness/worktrees/GM-1/T1 que não está na lista de isentas: segue no anel do principal.",
+    "O painel da equipe mostra a task de um comando com cwd no caminho novo e no antigo, e não toma o id da entrega por task.",
+    "ponteiro-do-continuar-igual: loop-dono.test.mjs e fumaca-gm34.test.mjs passam sem mudar nada.",
+    "Mutações, em anel-worktree-entrega.test.ts, loop.test.ts e painel-equipe.test.ts com --test-name-pattern: T4a o anel isenta o que não está na lista; T4c o achado duplica; T4d o painel lê a entrega como task."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/anel-worktree-entrega.test.ts test/loop.test.ts test/painel-equipe.test.ts test/anel-hooks-git.test.ts test/loop-dono.test.mjs test/fumaca-gm34.test.mjs && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t4.json"
+  },
+  {
+   "id": "T5",
+   "titulo": "CLI acha os dois caminhos",
+   "deps": [
+    "T1",
+    "T2"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-dois-caminhos.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-mutacoes.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t5.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Primeira metade da #108: todo leitor do CLI passa a achar a worktree no caminho novo e no antigo, e o abrir segue criando no antigo. Assim nenhuma fixture muda e a suíte fica verde; quem troca o caminho criado é a T6. No loop.mjs, linhas de hoje: worktreeViva (:854), jaAberta (:926), fechar (:1171), os achados do review (achadosDoCiclo :3228-3229, progressoDaTask :3348), concluir e veredito passam a acharWorktree (T2), que acha a antiga em HEAD solto ou em outra branch e só a recusa na branch de task de outra entrega: os 5 testes que esperam head_solto ou head_divergente (4 em loop-cli-2.test.mjs, 1 em loop-fila.test.mjs) seguem iguais. No loop-mutacoes.mjs: mutar (:235), conferirOutraTask (:365-368) e mutacoes (:396); a conferência de outra task passa a conferir entrega e task (de GM-2/T1, mutacoes T1 --entrega GM-1 recusa outra_entrega sem gravar). São os 3 pontos que, medidos pelo revisor do plano, derrubavam 24 de 55 testes de loop-mutacoes.test.mjs quando o abrir mudava antes deles. Espera a T1 porque divide loop-mutacoes.mjs com ela. As cenas montam a worktree nova à mão, com git worktree add no caminho <entrega>/<task>, e rodam o CLI real. MINOR do review final da 2.9.0 que cabe aqui: falhaDeRepositorio (:231-243) com a pasta do cwd apagada responde git_indisponivel e manda rodar um comando que não existe; passa a dizer que a pasta não existe.",
+   "aceite": [
+    "Tabela de cenas no plano (seção 'Cenas da T5'), pelo CLI real.",
+    "nova-a-mao-conclui-e-fecha: worktree posta à mão em GM-1/T1, com a branch wt/GM-1-T1 ⇒ concluir, veredito e fechar a acham.",
+    "review-caminho-novo: REPROVADO com achados em GM-1/T1/.tmp-gabarito ⇒ o veredito registra e os achados voltam depois de limpar a conversa.",
+    "mutacoes-caminho-novo: de dentro de GM-1/T1, mutacoes T1 passa e mutacoes T2 dá outra_task; o mutar monta o espelho a partir de GM-1/T1.",
+    "mutacoes-outra-entrega-recusa: de dentro de GM-2/T1, mutacoes T1 --entrega GM-1 recusa citando as duas, e a worktree e o diário de GM-1 ficam iguais em bytes.",
+    "caminho-antigo-igual: loop-cli.test.mjs, loop-cli-2.test.mjs, loop-fila.test.mjs, loop-mutacoes.test.mjs e fumaca-loop.test.mjs passam sem mudar asserção nem fixture.",
+    "head-solto-diz-a-causa: fechar-head-solto-recusa, integrar-head-solto-recusa, integrar-outra-branch-recusa, integrar-commit-fora-do-gate-recusa e fechar-que-falha-de-novo-nao-resolve respondem o código de hoje, nunca worktree_ausente.",
+    "cwd-apagado-diz-a-pasta: comando rodado de uma worktree já fechada responde que a pasta não existe, sem mandar rodar comando.",
+    "Mutações, em loop-dois-caminhos.test.mjs com --test-name-pattern: T5a o fechar só acha o antigo; T5b os achados só no antigo; T5c mutacoes grava na outra entrega; T5d o mutar monta o espelho do antigo; T5e a pasta apagada volta a git_indisponivel; T5f worktree em HEAD solto vira worktree_ausente."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-dois-caminhos.test.mjs test/loop-mutacoes.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-fila.test.mjs test/fumaca-loop.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t5.json"
+  },
+  {
+   "id": "T6",
+   "titulo": "abrir cria no caminho da entrega",
+   "deps": [
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-caminho-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/_loop-cli-helpers.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-5.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-contexto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-fila.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-dono.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fila.test.ts",
+    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/stop-fila.test.mjs",
+    "plugins/gabarito-mestre/gates/test/relogio.test.mjs",
+    "plugins/gabarito-mestre/gates/test/liberar-teto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/painel-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
+    "plugins/gabarito-mestre/gates/test/avaliar-aceite5.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm34.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-loop/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e3/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e4/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e5/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm14/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm27/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/avaliar.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/avaliar-e3.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/avaliar-e4.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/avaliar-e5.mjs",
+    "plugins/gabarito-mestre/gates/test/e2e/semear-teto.sh",
+    "plugins/gabarito-mestre/gates/src/loop.ts",
+    "plugins/gabarito-mestre/gates/dist/loop.js",
+    "plugins/gabarito-mestre/gates/test/loop.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop-mutacoes.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t6.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "#108 fecha aqui. Só o que o abrir cria e para onde o proxima aponta; todo leitor já acha os dois caminhos (guarda T3, núcleo T4, CLI T5, banco, doctor e Stop T7), então a troca não deixa leitor para trás. No loop.mjs: caminhoWt (:840) vira caminhoDaWorktree (T2), o abrir (:1039) cria em .harness/worktrees/<entrega>/<task>, e a recusa worktree_existe (:1061-1065) olha a pasta da entrega. No núcleo, que é puro e não vê o disco: o ponteiro do continuar (loop.ts:590) passa a ser o caminho da entrega. Quem troca o ponteiro pelo caminho em que a worktree está é o loop.mjs, ao responder o proxima, por acharWorktree; o Stop faz o mesmo desde a T7. Se .harness/worktrees/<entrega> já é worktree antiga registrada (task com id de forma de entrega), o abrir recusa worktree_existe dizendo qual fechar. A base segue como hoje (a T8 a muda). P19, por grep de hoje: 58 arquivos de teste citam o caminho, 28 deles também chamam o abrir (o revisor do plano contou 27 ou 28), e 2 caem só pelo ponteiro (loop-dono.test.mjs:510, fumaca-gm34.test.mjs:155). Os arquivos desta task são esses candidatos. O implementador troca o produto, roda a suíte gates inteira 1 vez (exceção à P16, dita no brief) e muda só a fixture dos que caírem, pelo helper, sem mudar asserção. Arquivo que cair e não estiver na lista ⇒ emenda antes de seguir. Passou de 15 fixtures mudadas ⇒ o orquestrador divide em produto com helper e fixtures, por emenda, com as duas partes verdes (o helper acha o caminho que o abrir devolver). A recusa worktree_existe exige que a pasta registrada exista (registro prunable não conta).",
+   "aceite": [
+    "Tabela de cenas no plano (seção 'Cenas da T6'), pelo loop.mjs real.",
+    "issue-108: entrega parada com T0 aberta e outra entrega nova ⇒ abrir T0 da nova passa, cada uma na sua pasta.",
+    "worktree-antiga-fecha-e-integra: aberta antes da atualização, conclui, recebe veredito, integra e fecha.",
+    "colisao-por-caixa: gm-1 e GM-1 no mesmo clone ⇒ recusa, como hoje faz com a task.",
+    "guarda-aceita-a-worktree-do-abrir: o dist/guarda.js, chamado no próprio teste, isenta a worktree que o abrir real criou. pasta-da-entrega-ocupada: worktree antiga registrada com o nome da entrega ⇒ worktree_existe, nada criado.",
+    "continuar aponta .harness/worktrees/<entrega>/<task> no núcleo; no proxima do CLI, com a antiga aberta, o ponteiro é o da antiga (trocado pelo loop.mjs).",
+    "banco-e-doctor-no-caminho-novo: com a worktree criada pelo abrir real, os bancos vivos e o aviso do doctor (T7) a contam certo.",
+    "Suíte gates inteira verde na árvore da task, 1 vez, com o número de arquivos de fixture mudados no relatório.",
+    "Mutações, em loop-caminho-entrega.test.mjs e loop.test.ts com --test-name-pattern: T6a o abrir cria no caminho antigo; T6b a colisão olha só a task; T6c o ponteiro fica no caminho antigo; T6d o ponteiro da antiga aberta aponta o novo."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-caminho-entrega.test.mjs test/loop.test.ts test/loop-cli.test.mjs test/loop-dono.test.mjs test/fumaca-gm34.test.mjs test/fumaca-loop.test.mjs && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t6.json"
+  },
+  {
+   "id": "T7",
+   "titulo": "Banco, doctor e Stop: dois caminhos",
+   "deps": [
+    "T2"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/db-template.mjs",
+    "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "plugins/gabarito-mestre/gates/test/leitores-caminho-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/db-template.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t7.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Os 3 leitores de produção do caminho fora do CLI, linhas conferidas hoje, cada um pelo caminhoDaWorktree e pelo acharWorktree da T2, aceitando os dois caminhos: db-template.mjs:283-298 (bancosVivos conta só a worktree da entrega pedida, mais as antigas dela; hoje só conta filho direto, e o órfão listaria o banco de uma worktree viva no caminho novo); harness-doctor.mjs:1242 (o aviso desce 1 nível sob pasta de entrega); stop-loop.mjs:134 (saidaParaAcao: hoje usa o ponteiro do núcleo ou um texto de reserva; passa a citar o caminho que acharWorktree devolve, e só sem worktree usa o ponteiro. Sem isso, depois da T6, com worktree antiga aberta, citaria pasta que não existe). loop-dono.mjs:172 fica igual: é comentário de prefixo de caminho. Leitor do plano que mora num destes arquivos e por isso é desta task: harness-doctor.mjs:364 (lerArvoreDeAprendizados) passa a dirDoPlano (T2). MINOR do review final da 2.9.0 que cabe aqui: com loop ativo e o git parado, o Stop sai sem dizer nada; passa a dizer a causa em systemMessage, sem bloquear. As cenas montam a worktree nova à mão.",
+   "aceite": [
+    "bancos-vivos-caminho-novo: com GM-1/T1 e GM-2/T1 abertas, os bancos vivos de GM-1 não contam a T1 de GM-2, e o banco de GM-1/T1 viva não sai como órfão.",
+    "bancos-vivos-caminho-antigo: db-template.test.mjs passa sem mudar asserção.",
+    "doctor-caminho-novo: worktree em GM-1/T1 sem node_modules ⇒ o aviso cita GM-1/T1, e a pasta GM-1 não vira worktree.",
+    "doctor-plano-da-entrega: aprendizados de uma entrega cujo plano está num checkout secundário são conferidos; entrega sem checkout segue lida da raiz.",
+    "stop-cita-a-pasta-que-existe: ponteiro do núcleo no caminho novo e worktree aberta no antigo ⇒ o Stop cita o antigo; worktree no novo ⇒ cita o novo; sem worktree ⇒ o ponteiro.",
+    "stop-git-parado-diz-a-causa: loop ativo e git que não roda ⇒ systemMessage com a causa, rc 0, sem block.",
+    "Mutações, em leitores-caminho-entrega.test.mjs com --test-name-pattern: T7a os bancos vivos contam a outra entrega; T7b o banco da worktree nova sai como órfão; T7c o doctor trata a pasta da entrega como worktree; T7d o Stop cita o caminho antigo; T7e o Stop com o git parado volta a calar."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-caminho-entrega.test.mjs test/db-template.test.mjs test/harness-doctor-loop.test.mjs test/stop-loop.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t7.json"
+  },
+  {
+   "id": "T8",
+   "titulo": "Base pelo checkout da entrega",
+   "deps": [
+    "T6"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-base-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-aprendizado.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-2.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t8.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "#78 e #112. Conferido hoje: abrir e integrar leem a branch do checkout principal (ramoDoPrincipal, loop.mjs:861, usado em :1046, :1363, :1479 e :3038), o sha base (:1074) e a config em c.raiz. O contexto (:605-621) NÃO resolve checkout e nunca lança por isso. abrir e integrar pedem checkoutParaEscrever (T2) e usam dele a branch, o sha base, o merge --ff-only, a config do commit e a spec; quando ele recusa, cada comando dá o código que já dá hoje, com o comando ou a lista na mensagem: abrir base_fora_da_entrega (ou principal_sem_branch com o principal em HEAD solto e nenhum secundário), integrar base_divergente. fechar NUNCA recusa por checkout: hoje fecha com o principal em qualquer branch (:1171-1220); o branch -d (:1167) roda no checkoutParaLer, que é a raiz quando não há checkout. registro também não recusa: hoje grava e commita em c.raiz (loop-aprendizado.mjs:278, :300-313) em qualquer situação; passa a gravar e commitar no checkoutParaLer, e com o principal fora da entrega avisa em que branch commitou. O sha da spec do registro NÃO muda: já vem do checkout da sessão (loop.mjs:2862-2863), preso por loop-cli-4.test.mjs:858. carregarPlano (:626) lê de dirDoPlano(c.raiz, c.entrega): cobre responder.mjs:144, entregaTerminada (:3600) e leiturasOutras (:1921) sem mudá-los. Diário, worktrees e estado ficam na raiz principal. O registro cria .harness/entregas/<ID> no checkout secundário quando a pasta não existe.",
+   "aceite": [
+    "Tabela de cenas no plano (seção 'Cenas da T8'), pelo loop.mjs real; as células de escrita da tabela 'Contrato' são provadas aqui.",
+    "issue-78: A e B no mesmo clone, cada uma com T1 ⇒ as duas abrem e integram, e cada commit entra só na branch da sua entrega.",
+    "registro-de-b-commita-em-b: A no principal, B no secundário ⇒ registro --entrega B grava e commita só na branch de B; HEAD, árvore e índice de A iguais.",
+    "registro-sem-checkout-igual: principal numa branch que não é da entrega e nenhum secundário ⇒ grava e commita na raiz, como hoje, com aviso da branch. registro-sha-do-checkout-da-sessao (loop-cli-4.test.mjs) sem mudar.",
+    "issue-112: sessão numa worktree secundária na branch da entrega ⇒ abre e integra lá; a principal fica igual. proxima-com-plano-so-na-raiz: rodado do secundário, responde despachar, como hoje.",
+    "sem-checkout-le-e-nao-abre: entrega mesclada, principal em outra branch ⇒ proxima e responder leem da raiz; abrir dá base_fora_da_entrega e integrar base_divergente (integrar-principal-em-outra-base-recusa sem mudar).",
+    "fechar-entrega-sem-checkout: task aberta e principal na branch de outra entrega ⇒ fechar dá ok, worktree e branch removidas, como hoje. Com 2 secundários, o mesmo.",
+    "fechar-sem-commit-solta-a-branch: task de B (num secundário) fechada sem commit próprio ⇒ a branch sai, e reabrir não dá branch_existe.",
+    "entrega-no-principal-igual: loop-cli.test.mjs, loop-cli-2.test.mjs, loop-aprendizado.test.mjs e fumaca-loop.test.mjs passam sem mudar asserção.",
+    "Mutações, em loop-base-entrega.test.mjs: T8a merge na principal; T8b plano da principal; T8c registro commita na principal; T8d sha base da principal; T8e o contexto lança sem checkout; T8f branch -d na principal; T8g fechar recusa sem checkout; T8h registro recusa sem checkout.",
+    "registro-cria-a-pasta-no-secundario: plano só na raiz e checkout secundário sem .harness/entregas/<ID> ⇒ o registro grava e commita lá."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-base-entrega.test.mjs test/loop-aprendizado.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-4.test.mjs test/fumaca-loop.test.mjs test/loop-integrar.test.mjs test/responder.test.mjs test/responder-leitura.test.mjs test/aprovar-spec.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t8.json"
+  },
+  {
+   "id": "T9",
+   "titulo": "Leitores do plano fora do loop",
+   "deps": [
+    "T0b",
+    "T2",
+    "T3",
+    "T7"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+    "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
+    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/painel-medir.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
+    "plugins/gabarito-mestre/gates/src/guarda.ts",
+    "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "plugins/gabarito-mestre/gates/test/leitores-plano-checkout.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t9.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1"
+   ],
+   "descricao": "Os leitores que montam sozinhos o caminho do plano na raiz principal e não passam pelo carregarPlano do loop.mjs (lista única no plano, seção 'Leitores'): entrega.mjs (carregarPlano :125, e conferirRegistro :249-262, que confere o registro.md contra o HEAD de c.raiz e passa ao checkoutParaLer, o mesmo lugar em que a T8 commita), sombra.mjs:99, comando-dono.mjs:193-194 e :369-424, relogio.mjs:183, stop-loop.mjs:556, painel-medir.mjs:44 e :331, loop-vaga.mjs:639. Cada um pede a pasta a dirDoPlano (T2), que nunca lança. No núcleo, só a guarda: versaoAlvo (guarda.ts:247) e tasksDoPlano (:239, usada por entregaPublicada :297). Ela não pode usar a função da T2 (só importa de src/ e não abre processo do git a cada chamada do hook): acha o checkout por leitura de arquivo, como raizesDeAnel, e lê o plano de lá só quando a raiz não tem plano.json; com os dois, o da raiz, como hoje (limite declarado na T12). trilha.ts não é leitor: recebe o plano pronto. Não depende da T8 (nenhum arquivo comum): as cenas montam o checkout secundário, o plano e o registro.md commitado com git. O brief diz a forma pela última linha da M7: [inteira] todos os que a M7 mostrar que erram; [reduzida] só entrega.mjs, sombra.mjs e comando-dono.mjs, com o desvio gravado. Fora nas duas: a ponte do mod (pouso.ts:464-524), o mod e painel.mjs. Espera a T7 (stop-loop.mjs) e a T3 (guarda.ts). No Stop e no relógio o diário vem da raiz principal; sem a entrega lá, vale o checkout da sessão, como hoje (stop-pausado-no-checkout-principal-sai e sinal-na-raiz-principal seguem verdes). Na forma reduzida, o limite escrito é: o Stop pode mandar despachar de novo uma task em voo.",
+   "aceite": [
+    "Tabela de cenas no plano (seção 'Cenas da T9'), 1 teste por linha em leitores-plano-checkout.test.mjs, pelos scripts reais; o bloco [reduzida] cobra só as 4 primeiras linhas.",
+    "decidir-le-plano-e-registro-do-checkout: B num checkout secundário ⇒ entrega.mjs decidir acha o plano de B, o registro.md commitado em B e o diário de B na raiz principal.",
+    "sombra-le-plano-do-checkout: sombra.mjs perguntar de B monta o brief com a task do plano de B.",
+    "encerrar-do-dono-le-plano-do-checkout: a entrega cujo plano só existe no checkout dela encerra pelo comando do dono, com a prova de hoje.",
+    "encerrar-sem-checkout-igual: entrega mesclada, principal em main ⇒ encerrar-acerto.test.mjs passa sem mudar asserção (leitura da raiz).",
+    "[inteira] relogio-e-stop-acham-o-plano: com B em voo num checkout secundário, o relógio e o Stop não tratam B como entrega sem plano.",
+    "[inteira] guarda-nao-da-b-por-publicada: B com a PR da spec mesclada e task aberta no plano do secundário ⇒ entregaPublicada é falso e a gravação não é recusada. [reduzida]: vira limite escrito na T12 (B seria dada como publicada).",
+    "entrega-no-principal-igual: entrega-cli.test.mjs, sombra-cli.test.mjs, stop-loop.test.mjs e relogio.test.mjs passam sem mudar asserção.",
+    "Mutações, em leitores-plano-checkout.test.mjs: T9a o decidir lê o plano da principal; T9b o decidir confere o registro na principal; T9c a Sombra lê da principal; T9d o encerrar do dono lê da principal; [inteira] T9e o relógio; T9f o Stop; T9g a guarda lê tasksDoPlano só da raiz.",
+    "stop-diz-a-mesma-acao-do-proxima: sessão no checkout secundário, T1 em voo ⇒ a ação do Stop é igual à do proxima na mesma cena; só \"bloqueia\" não basta."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-plano-checkout.test.mjs test/entrega-cli.test.mjs test/sombra-cli.test.mjs test/encerrar-acerto.test.mjs test/stop-loop.test.mjs test/relogio.test.mjs test/guarda-comandos.test.mjs && node scripts/build.mjs --check",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t9.json"
+  },
+  {
+   "id": "T10",
+   "titulo": "Gate guarda a mensagem da falha",
+   "deps": [
+    "T1"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "plugins/gabarito-mestre/gates/test/gate-falha-mensagem.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t10.json"
+   ],
+   "reqs": [
+    "REQ-GAT-6"
+   ],
+   "descricao": "Hoje o relato do gate traz só o nome do teste que caiu (falhas(), gate-task.mjs:148-158, e a linha FALHA em :517-521): nas 2 integrações perdidas em 28/12 a mensagem da asserção se perdeu, e foi preciso rodar de novo para saber o que comparar. A corrida da marca passou 5 versões lida como 'instável' porque ninguém via a mensagem ('2 !== 1', com os dois processos medindo). Mudança: falhas() devolve, por nome, o trecho da saída com a mensagem e o local (arquivo:linha) do teste, tirado da seção de falhas do node (spec e TAP); a linha FALHA segue igual e, logo abaixo dela, o relato ganha até 8 falhas, com até 30 linhas e 2 KB cada. Saída sem resumo de falhas: as últimas 40 linhas, no lugar das 6 de hoje. O relato do integrar e do gate direto já levam essas linhas, sem mudar o loop.mjs. Não repete teste, não muda veredito e não grava evento: gate vermelho segue vermelho. Espera a T1 porque divide gate-task.mjs com ela. A regra de repetir o que caiu fica fora, atrás de medição.",
+   "aceite": [
+    "gate-vermelho-traz-a-mensagem: suíte node com 1 teste que cai por assert.equal(2, 1) ⇒ o relato traz o nome, a mensagem ('2 !== 1') e o arquivo:linha.",
+    "gate-vermelho-corta-no-teto: 12 falhas com mensagem de 200 linhas ⇒ 8 no relato, cada uma com até 30 linhas e 2 KB, e uma linha dizendo quantas ficaram de fora.",
+    "gate-sem-resumo-traz-40-linhas: suíte que morre sem resumo ⇒ as últimas 40 linhas da saída.",
+    "gate-verde-igual e so-red-conhecido-igual: gate-task.test.mjs passa sem mudar asserção; o veredito e o rc não mudam em nenhuma cena.",
+    "Mutações, em gate-falha-mensagem.test.mjs com --test-name-pattern: T10a a mensagem não entra no relato; T10b o teto de falhas some; T10c o teto de linhas some; T10d a mensagem de um teste vai para o nome de outro."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/gate-falha-mensagem.test.mjs test/gate-task.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t10.json"
+  },
+  {
+   "id": "T11",
+   "titulo": "Três testes que caíam por carga",
+   "deps": [
+    "T0c"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/test/posse-ps-lento.test.mjs",
+    "plugins/gabarito-mestre/gates/test/concluir-rapidos.test.mjs",
+    "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+    "plugins/gabarito-mestre/gates/test/encerrar-acerto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t11.json"
+   ],
+   "reqs": [
+    "REQ-GAT-5"
+   ],
+   "descricao": "Duas partes. (1) Sempre: o conserto do produto medido no review da 2.9.0. Em lib/rapidos.mjs:113-119 o relógio do teto segue ligado depois do exit, e um comando que saiu 0 a tempo responde 'lento' quando um descendente segura a saída; no exit, limpar o relógio do teto antes de armar a graça. Não depende da M8. (2) Só os testes que a última linha da M8 (T0c) listar; os outros saem por desvio gravado. Cada correção segue o REQ-GAT-5: o atraso injetado que derrubava o teste de antes não derruba o de agora, e nenhum prazo de parede decide o resultado. Pontos de partida, do backlog pendente da 2.9.0, todos suspeita até a M8: regente-ps-lento-renova troca o ps real da cena por tabela fixa; o teste dos sinais de concluir-rapidos.test.mjs:659 deixa de depender dos prazos de 4 s e 8 s; encerrar-comum-o-primeiro-da-pr recebe o prazo injetado das chamadas de git e gh.",
+   "aceite": [
+    "rapido-que-saiu-a-tempo-nao-e-lento: comando que sai 0 antes do teto, com descendente segurando a saída ⇒ passa, não 'lento'. Vale mesmo com a M8 em 'nenhum'.",
+    "Por teste corrigido: com o atraso injetado da M8, o teste de antes cai 3 de 3 e o de agora passa 3 de 3; os números vão no relatório.",
+    "Nenhuma asserção de regra muda: só espera, prazo e a origem do ps.",
+    "Mutações, em concluir-rapidos.test.mjs com --test-name-pattern do caso novo: T11a o relógio do teto segue ligado depois do exit. As correções só de teste não têm mutação: a prova é o atraso injetado."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/posse-ps-lento.test.mjs test/concluir-rapidos.test.mjs test/encerrar-acerto.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t11.json"
+  },
+  {
+   "id": "T12",
+   "titulo": "Versão 2.9.1 e fumaça",
+   "deps": [
+    "T0b",
+    "T0c",
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T6",
+    "T7",
+    "T8",
+    "T9",
+    "T10",
+    "T11"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+    "plugins/gabarito-mestre/gates/package.json",
+    "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "plugins/gabarito-mestre/scripts/test/mod-test.sh",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/backlog.md",
+    "docs/aprendizados/gm37-medicoes/m5-worktrees.md",
+    "docs/aprendizados/gm37-medicoes/corrida-marca.md",
+    "plugins/gabarito-mestre/gates/test/package.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm37.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t12.json"
+   ],
+   "reqs": [
+    "REQ-PAR-1",
+    "REQ-GAT-1",
+    "REQ-GAT-5",
+    "REQ-GAT-6"
+   ],
+   "descricao": "Abre por último, com todas as outras integradas. Versão, texto e fumaça sem modelo. Toda frase pública do CHANGELOG é medida no produto antes de entrar, pelo comando real, e presa por teste que casa a frase inteira (nunca o começo da linha, nunca comentário de código); a frase falsa de uma rodada vale para a seção inteira. Fumaça: duas entregas no mesmo clone, A no principal e B num checkout secundário, da abertura à integração, ao registro e ao encerrar; worktree antiga aberta antes da atualização fecha; dois gates na mesma marca morta, só um mede; gate vermelho traz a mensagem. Limites declarados, cada um medido: a trava da marca não cobre o restauro do gate lento, que ainda pode rodar enquanto o outro mede; a causa não excluída no Linux (o ps dar um gate vivo como morto); worktree no caminho novo não é achada pela 2.9.0, e o comando de órfãos da 2.9.0 lista o banco dela; a volta-2-9-0 sai skip no CI, que não traz tags; a 2.8.5 não foi medida (nenhum tipo novo no diário); os leitores que a M7 deixar de fora; a ponte do mod; a guarda, que com plano.json na raiz e no secundário lê o da raiz. 'Adiado' diz, item por item, o que a linha 'Para a 2.9.1' da [2.9.0] prometia e foi para a 2.9.2. docs/backlog.md recebe os itens de backlog-pendente.md que não entraram e fecha a linha 468. O comentário de mod-test.sh:4 passa a citar o teto de hoje do ci.yml.",
+   "aceite": [
+    "fumaca-gm37-duas-entregas: A na principal e B em checkout secundário, cada uma com T1, abrem, integram, registram e encerram; cada commit, também o do registro, na sua branch.",
+    "fumaca-gm37-worktree-antiga: aberta antes, conclui, integra e fecha.",
+    "fumaca-gm37-dois-gates-uma-marca: 2 gate-task.mjs reais sobre a mesma marca morta ⇒ 1 mede e o outro sai com rc 3 (recurso_em_uso).",
+    "volta-2-9-0: o loop.mjs da tag da 2.9.0 sobre o clone da fumaça não derruba nada e não acha a worktree nova; o texto do limite é o medido. No CI sai skip, e o CHANGELOG diz.",
+    "CHANGELOG [2.9.1] com #78 e #108 em 'Issues que fecham', e a #112 lá só com a sessão real feita ('Medir durante', item 5); senão em 'Parcial'. Cada uma com o teste que a reproduz; 'Adiado' e 'Limites declarados' como na descrição.",
+    "changelog-291-frases-medidas (skills-shell.test.mjs): cada frase de 'Muda', 'Para quem já usa' e 'Limites declarados' casada inteira, e as frases falsas das rodadas barradas na seção inteira.",
+    "Mutações, em fumaca-gm37.test.mjs e skills-shell.test.mjs com --test-name-pattern: T12a os commits de B caem na branch de A; T12b a worktree antiga não fecha; T12c os dois gates medem; T12d 1 por frase pública do CHANGELOG."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/fumaca-gm37.test.mjs test/package.test.mjs test/skills-shell.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t12.json"
+  }
+ ]
+}
