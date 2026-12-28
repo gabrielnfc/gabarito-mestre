@@ -200,6 +200,16 @@ test('decidir-dois-secundarios-le-a-raiz-com-aviso: 2 checkouts da entrega ⇒ p
   const r2 = entregaCli('decidir', c1);
   assert.equal(r2.j.erro, 'plano_ausente', JSON.stringify(r2.j));
   assert.match(r2.j.mensagem, /2 checkouts/);
+  // plano da raiz que existe e não abre: a recusa de hoje (plano_invalido), com o aviso
+  const m3 = mundo();
+  const d1 = secundario(m3, ID, 'a'); secundario(m3, ID, 'c');
+  plano(m3.raiz, ID, TASKS('T1'));
+  chmodSync(join(m3.raiz, '.harness', 'entregas', ID, 'plano.json'), 0o000);
+  try {
+    const r3 = entregaCli('decidir', d1);
+    assert.equal(r3.j.erro, 'plano_invalido', JSON.stringify(r3.j));
+    assert.match(r3.j.mensagem, /2 checkouts/);
+  } finally { chmodSync(join(m3.raiz, '.harness', 'entregas', ID, 'plano.json'), 0o644); }
 });
 
 test('decidir-sem-git-le-a-raiz-com-aviso: o git que não lista as worktrees ⇒ lê o plano da raiz e diz o motivo no aviso; plano ilegível no secundário também lê a raiz, com aviso', () => {
@@ -287,6 +297,22 @@ test('sombra-le-plano-do-checkout: perguntar de B (plano e spec só no secundár
   assert.equal(r2.rc, 0, JSON.stringify(r2.j));
   assert.match(String(r2.j.aviso_plano), /2 checkouts/);
   assert.equal(Array.isArray(r2.j.aviso), false, 'o aviso do plano não é a lista de REQ sem trecho');
+  // sem plano na raiz (só nos 2 secundários) ou com o da raiz ilegível: a recusa de hoje, com o aviso na mensagem
+  const m3 = mundo();
+  const c1 = secundario(m3, ID, 'a'); secundario(m3, ID, 'c');
+  plano(c1, ID, TASKS('T1'));
+  const r3 = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'T1', '--pergunta', 'x?', '--entrega', ID], c1);
+  assert.equal(r3.j.erro, 'plano_ausente', JSON.stringify(r3.j));
+  assert.match(r3.j.mensagem, /2 checkouts/);
+  const m4 = mundo();
+  const e1 = secundario(m4, ID, 'a'); secundario(m4, ID, 'c');
+  plano(m4.raiz, ID, TASKS('T1'));
+  chmodSync(join(m4.raiz, '.harness', 'entregas', ID, 'plano.json'), 0o000);
+  try {
+    const r4 = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'T1', '--pergunta', 'x?', '--entrega', ID], e1);
+    assert.equal(r4.j.erro, 'plano_invalido', JSON.stringify(r4.j));
+    assert.match(r4.j.mensagem, /2 checkouts/);
+  } finally { chmodSync(join(m4.raiz, '.harness', 'entregas', ID, 'plano.json'), 0o644); }
 });
 
 // ───────────── o hook do dono: encerrar ─────────────
