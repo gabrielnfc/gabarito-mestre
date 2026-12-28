@@ -54,9 +54,10 @@ function gitFalso({ quebra = [], trava = [], lento = [], dormir = false } = {}) 
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   const bin = tmp('lce-gitfalso-');
   const casos = [
-    ...quebra.map((q) => `[ "$1" = "${q}" ] && { echo boom >&2; exit 128; }`),
-    ...trava.map((q) => `[ "$1" = "${q}" ] && exec sleep 30`),
-    ...lento.map((q) => `[ "$1" = "${q}" ] && sleep 2.5`), // responde, mas só depois de 2,5 s
+    // o subcomando pode vir depois de uma opção (`git --no-replace-objects for-each-ref`): casa em qualquer posição dos argumentos
+    ...quebra.map((q) => `case " $* " in *" ${q} "*) echo boom >&2; exit 128;; esac`),
+    ...trava.map((q) => `case " $* " in *" ${q} "*) exec sleep 30;; esac`),
+    ...lento.map((q) => `case " $* " in *" ${q} "*) sleep 2.5;; esac`), // responde, mas só depois de 2,5 s
   ].join('\n');
   arq(bin, 'git', `#!/bin/sh\n${dormir ? 'sleep 5\n' : ''}${casos}\nexec ${real} "$@"\n`);
   chmodSync(join(bin, 'git'), 0o755);
@@ -304,6 +305,7 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
     integrada(dir, 'GM-9');
     const a = avisos(doctor(dir), 'aprendizado-sem-destino').filter((x) => /a entrega GM-9 está em 2 checkouts/.test(x));
     assert.equal(a.length, 1, JSON.stringify(a));
+    assert.match(a[0], /^aprendizado-sem-destino: aprendizados: GM-9: a entrega GM-9 está em 2 checkouts/, 'com o nome da entrega que o aviso descreve');
     assert.match(a[0], /leio da raiz principal/);
   });
 
@@ -370,6 +372,26 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
       assert.equal(it.found, false, JSON.stringify(it));
       assert.match(it.evidence, /worktrees do loop não conferidas: este checkout é secundário e o git não listou o principal/);
       assert.doesNotMatch(it.evidence, /sem worktrees do loop/);
+    });
+
+    test('doctor-de-dentro-da-worktree: o plano da entrega é lido do principal mesmo quando o módulo devolve a raiz como veio (config de origin ilegível)', () => {
+      const dir = PRINCIPAL_COM_AGENTS('lce-raizp-');
+      planoEm(dir, 'GM-9'); // o plano só existe no principal
+      const wt = worktree(dir, '.harness/worktrees/GM-9/T1', 'wt/GM-9-T1');
+      integrada(wt, 'GM-9'); // o diário que o doctor lê, na raiz de onde ele roda
+      const a = avisos(doctor(wt, comGit(gitFalso({ quebra: ['for-each-ref'] }))), 'aprendizado-sem-destino');
+      assert.ok(a.some((x) => AVISO_PENDENCIA.test(x)), JSON.stringify(a));
+    });
+
+    test('doctor-git-travado: com o `worktree list` parado o doctor diz que não conferiu e a rodada cabe no hook do cartão (20 s) com folga (git travado, principal)', () => {
+      const dir = comWorkspaces();
+      emRaiz(dir);
+      const t0 = Date.now();
+      const it = item(doctor(dir, comGit(gitFalso({ trava: ['worktree'] }))), 'workspaces-na-worktree');
+      const ms = Date.now() - t0;
+      assert.equal(it.found, false, JSON.stringify(it));
+      assert.match(it.evidence, /worktrees do loop não conferidas: git worktree list falhou \(ETIMEDOUT\)/);
+      assert.ok(ms < 10000, `o doctor levou ${ms} ms; 3 esperas de 2 s mais o resto cabem em 10 s, e o cartão corta o doctor em 20 s`);
     });
 
     test('doctor-de-dentro-da-worktree: no principal com o git falhando o aviso é o de sempre (posição principal, git com erro)', () => {

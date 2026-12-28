@@ -58,8 +58,8 @@
  {
   "nome": "T7c4_doctor_le_o_plano_so_da_raiz",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
-  "de": "baseDaEntrega.dirDoPlano(principal, nome).dir",
-  "para": "join(dir, nome)",
+  "de": "dirDoPlano = d.dir;",
+  "para": "dirDoPlano = join(dir, nome);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-plano-da-entrega\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -269,6 +269,30 @@
   "de": "if (dg.ok && dg.mod.entregaPublicada(raiz, entrega, sessao)) return null;",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"entrega publicada\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2o_doctor_aviso_do_modulo_sem_a_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "avisos.push(`aprendizados: ${nome}: ${d.aviso}`);",
+  "para": "avisos.push(`aprendizados: ${d.aviso}`);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-aviso-do-modulo\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2p_doctor_plano_lido_da_raiz_de_onde_roda_e_nao_do_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "const principal = raizPrincipalDe(root);",
+  "para": "const principal = root;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"o plano da entrega é lido do principal\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2q_doctor_sem_prazo_curto_no_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "m.definirPrazoGit(2000);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-git-travado\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
