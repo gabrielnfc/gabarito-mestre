@@ -38,6 +38,11 @@
     "plugins/gabarito-mestre/gates/test/formas.test.ts",
     "plugins/gabarito-mestre/gates/test/origem.test.ts",
     "plugins/gabarito-mestre/gates/test/costura-camadas.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm31.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm31/caminhada.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm34.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm35.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm36.test.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t1.json"
    ],
    "reqs": [
@@ -51,6 +56,7 @@
     "origem-dos-tipos-novos: review.categorias sai \"(automático)\" e veredito.entrega \"(anotado pelo orquestrador)\"; nenhuma outra origem muda.",
     "esqueleto-nao-implementado: pelo CLI real, veredito-entrega e metricas respondem nao_implementado, sem gravar e sem pedir entrega nem plano.",
     "encerrar-segue-fora-do-cli: comando-dono.test.mjs passa sem mudar; formas.test.ts:955-958 (as vias) também.",
+    "voltas-antigas-nomeiam-os-2-tipos: em fumaca-gm31, gm34, gm35 e gm36 a única mudança é tirar da conta da tag anterior, pelo nome, os 2 tipos da 2.9.0 (review.categorias e veredito.entrega); um 3º tipo novo sem nome segue derrubando cada uma.",
     "Mutações, em contratos-gm28.test.mjs com --test-name-pattern: T1a review.categorias aceita categoria livre; T1b aceita lista vazia; T1c veredito.entrega aceita APROVADO com MAJOR; T1d a origem de veredito.entrega sai (você)."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/contratos-gm28.test.mjs test/formas.test.ts test/origem.test.ts test/comando-dono.test.mjs test/costura-camadas.test.mjs && node scripts/build.mjs --check",
