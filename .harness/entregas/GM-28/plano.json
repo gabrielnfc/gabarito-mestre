@@ -101,6 +101,8 @@
     "plugins/gabarito-mestre/gates/test/pouso-sem-loop.test.ts",
     "plugins/gabarito-mestre/gates/test/limite-contexto.test.ts",
     "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/reference/adocao.md",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t6.json"
    ],
    "reqs": [
@@ -114,6 +116,7 @@
     "campo-ausente-nao-limpa: sem o campo de comando em segundo plano ou de pergunta aberta ⇒ false.",
     "retomada-valida: ausente, anterior ao pedido, de outra sessão, sem 1 das 3 seções ⇒ inválida, com o motivo; completa ⇒ válida.",
     "chave-na-leitura: lerConfigContexto devolve pouso_sem_entrega false por padrão e recusa valor que não é booleano; em limite-contexto.test.ts só muda o literal da config inteira (:14, :18-27), que ganha a chave; pouso.test.ts passa sem mudar asserção.",
+    "adocao-tabela-contexto-bate-com-o-padrao: adocao.md ganha a linha de contexto.pouso_sem_entrega (false, com o que ela liga); no teste só mudam a lista de chaves e a exceção do CHANGELOG [2.7.1], que passa a nomear as 2 chaves novas.",
     "Mutações, em pouso-sem-loop.test.ts com --test-name-pattern: T6a limpa com a chave desligada; T6b limpa vaga sem posse; T6c limpa com agente vivo; T6d campo ausente limpa; T6e aceita arquivo de outra sessão; T6f a chave local vale."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/pouso-sem-loop.test.ts test/limite-contexto.test.ts test/pouso.test.ts && node scripts/build.mjs --check",
