@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATEGORIAS_DE_ACHADO, MOTIVOS_ESPERA } from '../src/formas.ts';
+import { duvidasDoDono } from '../src/fila.ts';
 import { LIMITE_COM_AGENTE_S, metricasDaEntrega, semRepetir, textoDasMetricas } from '../src/metricas.ts';
 
 const BASE = Date.parse('2026-12-01T10:00:00.000Z');
@@ -591,7 +592,7 @@ test('metricas-dono-item-fecha: o item do dono (dúvida que não é técnica) fe
   };
   assert.equal(caso('regra_negocio'), 90 * MIN, 'aberto até o fim da janela');
   assert.equal(caso('regra_negocio', (d, id) => d.add(40, 'dono.resposta', { pergunta: id, opcao: 1, rotulo: 'a' })), 30 * MIN, 'resposta por opção');
-  assert.equal(caso('regra_negocio', (d, id) => d.add(40, 'fila.resolvida', { item: id, resultado: 'feito' })), 30 * MIN, 'fila.resolvida');
+  assert.equal(caso('regra_negocio', (d, id) => d.add(40, 'fila.resolvida', { item: id, resultado: 'feito' })), 90 * MIN, 'fila.resolvida não fecha dúvida no núcleo (só dono.resposta ou recategorização)');
   assert.equal(caso('regra_negocio', (d, id) => d.add(40, 'duvida.recategorizada', { duvida: id, pergunta_hash: 'b'.repeat(64), categoria: 'tecnica' })), 30 * MIN, 'recategorizada para a Sombra');
   assert.equal(caso('regra_negocio', (d, id) => d.add(40, 'dono.resposta', { pergunta: id, rotulo: 'agora não, depois' })), 90 * MIN, 'o adiamento não fecha');
   assert.equal(caso('regra_negocio', (d) => d.add(40, 'dono.resposta', { pergunta: 'outra:9', opcao: 1, rotulo: 'a' })), 90 * MIN, 'resposta de outra pergunta');
@@ -599,6 +600,111 @@ test('metricas-dono-item-fecha: o item do dono (dúvida que não é técnica) fe
   assert.equal(caso('regra_negocio', (d) => d.add(40, 'duvida.recategorizada', { duvida: 'outra:9', pergunta_hash: 'b'.repeat(64), categoria: 'tecnica' })), 90 * MIN, 'recategorizada de outra dúvida');
   assert.equal(caso('tecnica'), 0, 'a dúvida técnica é da Sombra, não do dono');
   for (const categoria of ['custo', 'credencial', 'producao', 'apagar_dado', 'fora_da_regra', 'teto_esgotado', 'comando_falhou', 'dona_ilegivel']) assert.equal(caso(categoria), 90 * MIN, `categoria ${categoria} é do dono`);
+});
+
+// ── o item do dono é o do núcleo (`duvidasDoDono`): 1 cena por caso em que a cópia divergia ───────────────────────────────────
+// Cada cena diz, com o ts conhecido, quanto tempo o núcleo tem item do dono aberto, e confere o fim do diário com `duvidasDoDono` (o núcleo e a métrica olham o mesmo item).
+const H64 = (c: string): string => c.repeat(64);
+const cenaDono = (monta: (d: D) => void, fimDoItem: string[]) => {
+  const d = diario();
+  impl(d, 0, 'T1', 5);
+  monta(d);
+  d.add(100, 'sessao.retomada', {});
+  assert.deepEqual(duvidasDoDono(d.evs).map((i) => `${i.id}`), fimDoItem, 'o núcleo diz que, no fim, estes itens são do dono');
+  return medir(d);
+};
+const SES = 'sessao-secreta-42';
+
+test('metricas-dono-devolvida-pela-sombra: a dúvida técnica que a Sombra devolveu com fora_da_regra é do dono a partir da decisão (não da abertura); a Sombra com resposta não é', () => {
+  const m = cenaDono((d) => {
+    d.add(10, 'duvida.aberta', { texto: 'qual o limite?', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T1' });
+    d.add(20, 'fila.consultada', { item: `${SES}:3`, pergunta_hash: H64('a') });
+    d.add(30, 'decisao.sombra', { pergunta_hash: H64('a'), task: 'T1', resposta: 'a spec não diz', arquivo: 'a.md', pergunta_enviesada: false, fora_da_regra: true });
+  }, [`${SES}:3`]);
+  assert.equal(m.parado_por_causa.dono, 70 * MIN, 'de 30 ao fim (100)');
+  assert.equal(m.esperou_o_dono_s, 70 * MIN);
+  const respondida = cenaDono((d) => {
+    d.add(10, 'duvida.aberta', { texto: 'qual o limite?', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T1' });
+    d.add(20, 'fila.consultada', { item: `${SES}:3`, pergunta_hash: H64('a') });
+    d.add(30, 'decisao.sombra', { pergunta_hash: H64('a'), task: 'T1', resposta: 'sim, pela spec', arquivo: 'a.md', pergunta_enviesada: false, fontes: ['spec:1'] });
+  }, []);
+  assert.equal(respondida.parado_por_causa.dono, 0, 'a Sombra respondeu: não é do dono');
+});
+
+test('metricas-dono-nota-antiga: a nota de dúvida (sem categoria, sem task) é item do dono, e a resposta por opção o fecha', () => {
+  const aberta = cenaDono((d) => d.add(10, 'nota', { tipo: 'duvida', texto: 'devo seguir?', opcoes: ['sim', 'não'] }), [`${SES}:3`]);
+  assert.equal(aberta.parado_por_causa.dono, 90 * MIN, 'aberta até o fim da janela');
+  const fechada = cenaDono((d) => {
+    d.add(10, 'nota', { tipo: 'duvida', texto: 'devo seguir?', opcoes: ['sim', 'não'] });
+    d.add(40, 'dono.resposta', { pergunta: `${SES}:3`, opcao: 1, rotulo: 'sim' });
+  }, []);
+  assert.equal(fechada.parado_por_causa.dono, 30 * MIN, 'de 10 a 40');
+});
+
+test('metricas-dono-sombra-falhou-2-vezes: a dúvida técnica com 2 falhas da Sombra (1 falha não) e o `sombra perguntar` que falhou 2 vezes viram item do dono no 2º registro', () => {
+  const duasFalhas = cenaDono((d) => {
+    d.add(10, 'duvida.aberta', { texto: 'qual?', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T1' });
+    d.add(20, 'fila.consultada', { item: `${SES}:3`, pergunta_hash: H64('a') });
+    d.add(30, 'sombra.falhou', { pergunta_hash: H64('a'), motivo: 'sem resposta' });
+    d.add(40, 'fila.consultada', { item: `${SES}:3`, pergunta_hash: H64('b') });
+    d.add(50, 'sombra.falhou', { pergunta_hash: H64('b'), motivo: 'sem resposta' });
+  }, [`${SES}:3`]);
+  assert.equal(duasFalhas.parado_por_causa.dono, 50 * MIN, 'de 50 (a 2ª falha) ao fim');
+  const umaFalha = cenaDono((d) => {
+    d.add(10, 'duvida.aberta', { texto: 'qual?', categoria: 'tecnica', opcoes: ['a', 'b'], task: 'T1' });
+    d.add(20, 'fila.consultada', { item: `${SES}:3`, pergunta_hash: H64('a') });
+    d.add(30, 'sombra.falhou', { pergunta_hash: H64('a'), motivo: 'sem resposta' });
+  }, []);
+  assert.equal(umaFalha.parado_por_causa.dono, 0, '1 falha ainda é da Sombra');
+  const operacao = cenaDono((d) => {
+    d.add(20, 'operacao.falhou', { comando: 'sombra perguntar --task T1 --pergunta x', motivo: 'rc 1', task: 'T1' });
+    d.add(30, 'operacao.falhou', { comando: 'sombra perguntar --task T1 --pergunta x', motivo: 'rc 1', task: 'T1' });
+  }, [`${SES}:3`]);
+  assert.equal(operacao.parado_por_causa.dono, 70 * MIN, 'o item é a 1ª falha, do dono desde a 2ª (30) até o fim');
+  const uma = cenaDono((d) => d.add(20, 'operacao.falhou', { comando: 'sombra perguntar --task T1 --pergunta x', motivo: 'rc 1', task: 'T1' }), []);
+  assert.equal(uma.parado_por_causa.dono, 0, '1 falha de comando é do orquestrador');
+  const resolvida = cenaDono((d) => {
+    d.add(20, 'operacao.falhou', { comando: 'sombra perguntar --task T1 --pergunta x', motivo: 'rc 1', task: 'T1' });
+    d.add(30, 'operacao.falhou', { comando: 'sombra perguntar --task T1 --pergunta x', motivo: 'rc 1', task: 'T1' });
+    d.add(60, 'fila.resolvida', { item: `${SES}:3`, resultado: 'feito' });
+  }, []);
+  assert.equal(resolvida.parado_por_causa.dono, 30 * MIN, 'fila.resolvida fecha a operação (e só ela): de 30 a 60');
+});
+
+test('metricas-dono-recategorizada-e-devolvida: a dúvida do dono que a Sombra recategorizou sai do dono, e volta quando a Sombra devolve com fora_da_regra', () => {
+  const m = cenaDono((d) => {
+    d.add(10, 'duvida.aberta', { texto: 'qual?', categoria: 'regra_negocio', opcoes: ['a', 'b'], task: 'T1' });
+    d.add(20, 'duvida.recategorizada', { duvida: `${SES}:3`, pergunta_hash: H64('a'), categoria: 'tecnica' });
+    d.add(25, 'fila.consultada', { item: `${SES}:3`, pergunta_hash: H64('b') });
+    d.add(30, 'decisao.sombra', { pergunta_hash: H64('b'), task: 'T1', resposta: 'a spec não diz', arquivo: 'a.md', pergunta_enviesada: false, fora_da_regra: true });
+  }, [`${SES}:3`]);
+  assert.equal(m.parado_por_causa.dono, 80 * MIN, 'de 10 a 20 (dono) e de 30 ao fim (dono de novo); de 20 a 30 é da Sombra');
+});
+
+test('metricas-dono-fila-resolvida: fila.resolvida não fecha a dúvida do dono (o núcleo a mantém aberta); só a resposta do dono a fecha', () => {
+  const m = cenaDono((d) => {
+    d.add(10, 'duvida.aberta', { texto: 'qual?', categoria: 'regra_negocio', opcoes: ['a', 'b'] });
+    d.add(40, 'fila.resolvida', { item: `${SES}:3`, resultado: 'feito' });
+  }, [`${SES}:3`]);
+  assert.equal(m.parado_por_causa.dono, 90 * MIN);
+});
+
+test('metricas-agente-em-voo: o agente que ainda não terminou no fim da janela conta com agente até o fim dela; acima de 3 h vai ao fora do limite', () => {
+  const d = diario();
+  d.add(0, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  d.add(120, 'sessao.retomada', {});
+  const m = medir(d);
+  assert.deepEqual([m.com_agente_s, m.parado_s, m.parado_por_causa.sem_causa], [120 * MIN, 0, 0], '2 h em voo contam');
+  const longo = diario();
+  longo.add(0, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  longo.add(240, 'sessao.retomada', {});
+  const l = medir(longo);
+  assert.deepEqual([l.com_agente_s, l.fora_do_limite.intervalos, l.fora_do_limite.s, l.parado_s], [0, 1, 240 * MIN, 0], '4 h em voo vão ao fora do limite');
+  const exato = diario();
+  exato.add(0, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+  exato.add(180, 'sessao.retomada', {});
+  const x = medir(exato);
+  assert.deepEqual([x.com_agente_s, x.fora_do_limite.intervalos], [180 * MIN, 0], 'exatamente 3 h em voo ainda é com agente');
 });
 
 test('metricas-forma-invalida-nao-vale: o evento de item do dono, de emenda ou de categoria que não tem a forma do núcleo não abre nem fecha nada', () => {

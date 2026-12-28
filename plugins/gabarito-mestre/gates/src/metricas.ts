@@ -7,7 +7,7 @@
  * O QUE SE MEDE (tudo em segundos; `null` é "não sei", nunca 0):
  *  - Janela: da 1ª `task.iniciada` ao último evento que não é de publicação (`entrega.encerrada`, `entrega.reaberta`, `pr.parcial`). Nenhuma task iniciada ⇒ janela vazia e zeros de verdade.
  *    Espera ainda aberta no fim da janela conta até o fim dela (o diário não vê além do último evento).
- *  - Com agente: a UNIÃO dos intervalos de `task.iniciada` até `task.concluida` ou `review.veredito` da mesma task (2 agentes ao mesmo tempo contam 1 vez). O intervalo ACIMA de 3 h fica fora e é
+ *  - Com agente: a UNIÃO dos intervalos de `task.iniciada` até `task.concluida` ou `review.veredito` da mesma task (2 agentes ao mesmo tempo contam 1 vez); o agente ainda em voo no fim da janela conta até o fim dela. O intervalo ACIMA de 3 h fica fora e é
  *    contado à parte (`fora_do_limite`: quantos e quanto); a retomada (`task.reaberta`) abandona o intervalo, que não conta.
  *  - Parado: a janela menos o tempo com agente e menos o `fora_do_limite`. Cada segundo parado tem UMA causa, na ordem: dono (item do dono aberto), teto (task em `no_teto`), emenda (proposta sem julgamento),
  *    espera declarada (uma chave por motivo), pouso (de `sessao.pouso` à próxima `sessao.retomada`) e, no que sobra, `sem_causa`. As causas somam o parado.
@@ -17,14 +17,15 @@
  *  - De aprovada a integrada: por task, da última aprovação até `task.integrada`.
  *  - Reprovações: quantas, quantas sem `review.categorias` da mesma task e rodada, e a contagem por categoria (a lista fechada, com zeros).
  *
- * Limites declarados: o diário não grava o início da espera pela aprovação da spec, então ela não aparece como causa; a dúvida técnica (da Sombra) que volta ao dono depois de 2 falhas não é item do dono aqui.
+ * O item do dono é o do núcleo (`duvidasDoDono`, fila.ts), lido depois de cada evento: dúvida do dono, dúvida da Sombra que voltou ao dono (`fora_da_regra` ou 2 falhas), nota antiga de dúvida e operação do dono (`sombra perguntar` que falhou 2 vezes); abre quando o item aparece e fecha quando some.
+ * Limite declarado: o início da espera pela aprovação da spec só aparece em parte dos diários (o 1º `fato.medido` da spec com o mesmo sha256, em 14 de 139 no spike); onde não aparece, ela não é causa e o tempo cai em "sem causa".
  * Evento repetido entre clones conta 1 vez (chave: entrega, sessão, seq, ts, tipo). Diário que não é lista, que não ordena (`ordenar` do núcleo), com evento de task sem `task` ou com sequência
  * que a tabela de task recusa ⇒ "não sei" em todo campo, com o motivo (sem citar sessão nem arquivo).
  */
 import { esperasVigentes, estadoDe, ordenar, TIPOS_DE_TASK } from './loop.ts';
 import type { EstadoTask } from './loop.ts';
 import { CATEGORIAS_DE_ACHADO, MOTIVOS_ESPERA, formaInvalida } from './formas.ts';
-import { fechaPorResposta } from './fila.ts';
+import { duvidasDoDono } from './fila.ts';
 import { SESSAO_EMENDAS } from './emenda.ts';
 import type { Evento } from './tipos.ts';
 
@@ -193,6 +194,8 @@ function medirEntrega(entrega: string, eventos: unknown): Metricas {
       }
       antes = depois;
     }
+    // o agente ainda em voo no fim da janela conta até o fim dela (o diário não vê além do último evento); acima de 3 h vai ao fora do limite
+    if (aberto !== null) (fim - aberto > LIMITE_MS ? longos : curtos).push([aberto, fim]);
     if (tetoDesde !== null) tetos.push({ iv: [tetoDesde, fim], dono: false });
     if (aprovadaRodada !== null) {
       tasksAprovadas++;
@@ -201,6 +204,7 @@ function medirEntrega(entrega: string, eventos: unknown): Metricas {
   }
 
   // do diário inteiro: item do dono, emenda, pouso, espera, categorias
+  // o item do dono vem do núcleo (`duvidasDoDono`), lido depois de cada evento: o item que aparece abre, o que some fecha; nenhuma regra de abertura ou fechamento é copiada aqui
   const donoAberto = new Map<string, number>();
   const emendaAberta = new Map<number, number>();
   const itensDoDono: Iv[] = [];
@@ -212,12 +216,6 @@ function medirEntrega(entrega: string, eventos: unknown): Metricas {
   const porCategoria: Record<string, number> = Object.fromEntries(CATEGORIAS_DE_ACHADO.map((c) => [c, 0]));
   const comCategoria = new Set<string>();
   const reprovados: string[] = [];
-  const fecharDono = (id: unknown, ts: number): void => {
-    const a = donoAberto.get(String(id));
-    if (a === undefined) return;
-    itensDoDono.push([a, ts]);
-    donoAberto.delete(String(id));
-  };
   const chaveDaEspera = (d: Obj): string => `${String(d.motivo)}\u0000${typeof d.task === 'string' ? d.task : ''}`;
   const fecharEspera = (chave: string, ts: number): void => {
     const x = esperasAbertas.get(chave);
@@ -230,19 +228,14 @@ function medirEntrega(entrega: string, eventos: unknown): Metricas {
     const d = dd(e);
     const ts = tempo(e);
     const valida = formaInvalida(e.tipo, e.dados) === null;
+    const doDonoAgora = new Set(duvidasDoDono(evs.slice(0, i + 1)).map((x) => x.id));
+    for (const [id, a] of donoAberto) {
+      if (doDonoAgora.has(id)) continue;
+      itensDoDono.push([a, ts]);
+      donoAberto.delete(id);
+    }
+    for (const id of doDonoAgora) if (!donoAberto.has(id)) donoAberto.set(id, ts);
     switch (e.tipo) {
-      case 'duvida.aberta':
-        if (valida && d.categoria !== 'tecnica') donoAberto.set(`${e.sessao}:${e.seq}`, ts);
-        break;
-      case 'dono.resposta':
-        fecharDono(fechaPorResposta(e), ts); // `null` (o que não fecha pergunta) não casa com nenhum item
-        break;
-      case 'fila.resolvida':
-        if (valida) fecharDono(d.item, ts);
-        break;
-      case 'duvida.recategorizada':
-        if (valida) fecharDono(d.duvida, ts);
-        break;
       case 'emenda.proposta':
         if (valida && e.sessao === SESSAO_EMENDAS) emendaAberta.set(e.seq, ts);
         break;
