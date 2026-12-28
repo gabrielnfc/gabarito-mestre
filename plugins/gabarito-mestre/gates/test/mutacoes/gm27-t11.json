@@ -146,7 +146,7 @@
  {
   "nome": "T11o_limpar_com_gate_vivo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
-  "de": "if (l.estado === 'ok' && donoDaMarca(l.marca, euMesmo() ?? { pid: -1, inicio: '' }) === 'vivo') {",
+  "de": "if (l.estado === 'ok' && donoDaMarca(l.marca, eu) === 'vivo') {",
   "para": "if (false) {",
   "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -154,8 +154,8 @@
  {
   "nome": "T11p_limpar_tira_antes_do_evento",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
-  "de": "const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });\n  retirarMarca(arq, l.impressao);",
-  "para": "retirarMarca(arq, l.impressao);\n  const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });",
+  "de": "    const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });\n    const saiu = retirarMarca(arq, l.impressao, eu, opcoes);",
+  "para": "    const saiu = retirarMarca(arq, l.impressao, eu, opcoes);\n    const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });",
   "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -306,8 +306,8 @@
  {
   "nome": "T11aj_ignora_retorno_de_retirarMarca",
   "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
-  "de": "if (retirarMarca(arqMarca(dir, projeto, recurso), l.impressao)) return { ok: true, restaurado: true };",
-  "para": "retirarMarca(arqMarca(dir, projeto, recurso), l.impressao); return { ok: true, restaurado: true };",
+  "de": "if (tirou === true) return { ok: true, restaurado: true };",
+  "para": "if (tirou !== undefined) return { ok: true, restaurado: true };",
   "teste": "node --experimental-strip-types --test test/gate-restauro.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

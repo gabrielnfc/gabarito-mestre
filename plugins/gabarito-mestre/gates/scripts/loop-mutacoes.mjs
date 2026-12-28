@@ -326,7 +326,6 @@ async function medirTodas({ deps, c, task, itens, esp, cfg, rodarTeste }) {
       let av = null;
       if (marca !== undefined && (e?.restauro === undefined || e.restauro.ok === true)) {
         av = tirar(marca, rr.recurso);
-        if (av !== null && e instanceof Falha) e.extra = { ...e.extra, aviso: [av] };
       }
       if (!(e instanceof Falha) && e?.restauro === undefined && /^mutação /.test(String(e?.message))) throw new Falha('mutacao_invalida', `${primeiraLinha(e.message)}; nada foi aplicado`, { resultados, ...(av === null ? {} : { aviso: [av] }) });
       throw e;
