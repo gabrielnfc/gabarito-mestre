@@ -88,12 +88,10 @@ function decidirCheckout(raiz, entrega) {
   if (!lista.ok) return { caminho: raiz, motivo: 'sem_git', aviso: `${lista.motivo}: leio da raiz`, candidatos: [], principalBranch: null };
   const principal = raizPrincipal(raiz, lista.principal);
   const c = carregam(lista, entrega, idPadraoCache(principal));
-  const base = { principalBranch: lista.principal.branch };
-  if (c.principal) return { ...base, caminho: principal, motivo: 'principal', aviso: null, candidatos: [lista.principal] };
-  if (c.secundarios.length === 1) return { ...base, caminho: c.secundarios[0].caminho, motivo: 'secundario', aviso: null, candidatos: c.secundarios };
-  if (c.secundarios.length === 0) return { ...base, caminho: principal, motivo: 'nenhum', aviso: null, candidatos: [] };
+  if (c.principal) return { caminho: principal, motivo: 'principal', aviso: null, candidatos: [lista.principal] };
+  if (c.secundarios.length === 1) return { caminho: c.secundarios[0].caminho, motivo: 'secundario', aviso: null, candidatos: c.secundarios };
+  if (c.secundarios.length === 0) return { caminho: principal, motivo: 'nenhum', aviso: null, candidatos: [] };
   return {
-    ...base,
     caminho: principal,
     motivo: 'varios',
     aviso: `a entrega ${entrega} está em ${c.secundarios.length} checkouts (${c.secundarios.map(rotulo).join('; ')}): leio da raiz principal; deixe a branch dela em um só`,
@@ -183,10 +181,11 @@ export function dirDoPlano(raiz, entrega) {
       { caminho: l.caminho, plano: parse(tSec), planoCommitMs: commitMs(l.caminho, rel) },
     ];
     const escolhida = escolherPlanoJson(ents) ?? ents[0];
-    const outra = escolhida === ents[0] ? ents[1] : ents[0];
     const datas = ents.map((e) => e.planoCommitMs);
     const decidiuPelaData = datas[0] !== null && datas[1] !== null && datas[0] !== datas[1];
     if (decidiuPelaData) return { dir: pastaEm(escolhida.caminho), checkout: escolhida.caminho, aviso: null, motivo: 'mais_recente' };
+    // empate ou sem data: `escolherPlanoJson` devolve o da raiz (ents[0]); o outro é o do secundário
+    const outra = ents[1];
     let sujo = false;
     try { sujo = git(outra.caminho, ['status', '--porcelain', '--', rel]) !== ''; } catch { /* sem git */ }
     const causa = sujo ? 'tem mudança sem commit' : 'tem a mesma data de commit (ou nenhuma)';

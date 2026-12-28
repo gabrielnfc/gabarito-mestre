@@ -42,7 +42,7 @@
  {
   "nome": "T2f_lanca_com_0",
   "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
-  "de": "if (c.secundarios.length === 0) return { ...base, caminho: principal, motivo: 'nenhum', aviso: null, candidatos: [] };",
+  "de": "if (c.secundarios.length === 0) return { caminho: principal, motivo: 'nenhum', aviso: null, candidatos: [] };",
   "para": "if (c.secundarios.length === 0) throw new Error('nenhum');",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem-checkout\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -74,8 +74,8 @@
  {
   "nome": "T2j_vale_o_mais_antigo",
   "arquivo": "plugins/gabarito-mestre/gates/dist/projeto.js",
-  "de": "if (data(e) > data(melhor))",
-  "para": "if (data(e) < data(melhor))",
+  "de": "(data(e)          ) > (data(melhor)          )) melhor = e;",
+  "para": "(data(e)          ) < (data(melhor)          )) melhor = e;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"mais-recente\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
