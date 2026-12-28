@@ -394,7 +394,7 @@ for (const modulo of ['vaga.js', 'painel-equipe.js']) {
   });
 }
 
-test('diario-ilegivel-block-ausente-nao:diário corrompido ⇒ block sem gravar; diário ausente só não acha a pergunta', () => {
+test('diario-ilegivel-block-ausente-nao: diário corrompido ⇒ block sem gravar; diário ausente só não acha a pergunta', () => {
   const amb = comDuvida();
   writeFileSync(join(amb.pasta('_sem-id'), 'events.S-x.jsonl'), 'isto nao e json\n');
   recusa(amb, stdinTui(amb.dir, 'loop:1 1'), /diario_ilegivel/);
