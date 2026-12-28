@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,8 @@ test('espera-diz-o-que-espera: 1 agente vivo; turno aberto; abaixo do limite (ce
   assert.equal(r.motivo, 'contexto_abaixo');
   assert.match(r.diz, /40 %/);
   assert.match(r.diz, /50 %/);
+  // a fração aparece: 49,5 % não vira "50 %" (parece já no limite)
+  assert.match(naoLimpa({ ...BOM, percent: 49.5, x: 50 }).diz, /49,5 %/);
 });
 
 test('comando-em-segundo-plano-e-pergunta-aberta-nao-limpam (cena 7)', () => {
@@ -112,13 +114,20 @@ test('campo-ausente-nao-limpa: sem o campo de comando em segundo plano ou de per
   for (const campo of Object.keys(BOM) as (keyof EstadoSemLoop)[]) {
     const sem: Record<string, unknown> = { ...BOM };
     delete sem[campo];
-    assert.equal(naoLimpa(sem).motivo, 'campo_ausente', `sem ${campo}`);
+    const r = naoLimpa(sem);
+    assert.equal(r.motivo, 'campo_ausente', `sem ${campo}`);
+    assert.ok(r.diz.includes(`sinal ${campo}`), `o aviso cita o campo ${campo}: ${r.diz}`);
   }
   // número onde devia vir booleano e booleano onde devia vir número também não limpam
   assert.equal(podeLimparSemLoop({ ...BOM, onboarding: 1 }).limpa, false);
   assert.equal(podeLimparSemLoop({ ...BOM, agentesVivos: false }).limpa, false);
-  assert.equal(podeLimparSemLoop({ ...BOM, agentesVivos: -1 }).limpa, false);
-  assert.equal(podeLimparSemLoop({ ...BOM, agentesVivos: 0.5 }).limpa, false);
+  assert.equal(naoLimpa({ ...BOM, agentesVivos: -1 }).motivo, 'campo_ausente');
+  assert.equal(naoLimpa({ ...BOM, agentesVivos: 0.5 }).motivo, 'campo_ausente', 'meio agente não é contagem');
+  assert.equal(naoLimpa({ ...BOM, agentesVivos: Number.NaN }).motivo, 'campo_ausente');
+  assert.equal(naoLimpa({ ...BOM, percent: Number.POSITIVE_INFINITY }).motivo, 'campo_ausente', 'leitura infinita não é leitura');
+  assert.equal(naoLimpa({ ...BOM, x: Number.NEGATIVE_INFINITY }).motivo, 'campo_ausente', 'limite infinito não é limite');
+  assert.equal(naoLimpa({ ...BOM, percent: '60' }).motivo, 'campo_ausente', 'número em texto não é número');
+  assert.equal(naoLimpa({ ...BOM, x: '50' }).motivo, 'campo_ausente');
   assert.equal(podeLimparSemLoop({ ...BOM, percent: null }).limpa, false, 'sem leitura de contexto não limpa');
   assert.equal(podeLimparSemLoop({ ...BOM, percent: Number.NaN }).limpa, false);
   assert.equal(podeLimparSemLoop({ ...BOM, x: Number.NaN }).limpa, false);
@@ -148,7 +157,7 @@ const TEXTO = '# Retomada\n\n## Objetivo\nterminar o parser\n\n## Feito\nlexer p
 const ARQ = { nome: `/repo/.harness/retomada-${SESSAO}.md`, mtimeMs: PEDIDO + 1, texto: TEXTO };
 
 test('retomada-valida: ausente ⇒ inválida, com o motivo', () => {
-  for (const a of [null, undefined, 'x', 7, []]) {
+  for (const a of [null, undefined, 'x', 7, [], Object.assign([], ARQ)]) {
     const r = retomadaValida(a, PEDIDO, SESSAO);
     assert.equal(r.valida, false);
     assert.ok(!r.valida);
@@ -158,6 +167,8 @@ test('retomada-valida: ausente ⇒ inválida, com o motivo', () => {
   assert.equal(retomadaValida({ ...ARQ, texto: null }, PEDIDO, SESSAO).valida, false);
   assert.equal(retomadaValida({ ...ARQ, texto: 5 }, PEDIDO, SESSAO).valida, false);
   assert.equal(retomadaValida({ ...ARQ, nome: undefined }, PEDIDO, SESSAO).valida, false);
+  assert.equal(retomadaValida({ ...ARQ, nome: '' }, PEDIDO, SESSAO).motivo, 'ausente', 'nome vazio é arquivo ausente, não outra sessão');
+  assert.equal(retomadaValida({ ...ARQ, texto: undefined }, PEDIDO, SESSAO).motivo, 'ausente');
 });
 
 test('retomada-valida: anterior ao pedido ⇒ inválida; igual ao pedido também (precisa ser mais novo)', () => {
@@ -171,6 +182,11 @@ test('retomada-valida: anterior ao pedido ⇒ inválida; igual ao pedido também
   assert.equal(r.valida, false);
   assert.equal(retomadaValida(ARQ, Number.NaN, SESSAO).valida, false, 'pedido sem hora não valida');
   assert.equal(retomadaValida(ARQ, undefined as never, SESSAO).valida, false);
+  // hora em texto não é hora: nem a do arquivo, nem a do pedido
+  assert.equal(retomadaValida({ ...ARQ, mtimeMs: String(PEDIDO + 5) }, PEDIDO, SESSAO).motivo, 'sem_hora');
+  assert.equal(retomadaValida(ARQ, String(PEDIDO - 5) as never, SESSAO).motivo, 'sem_hora');
+  assert.equal(retomadaValida({ ...ARQ, mtimeMs: Number.POSITIVE_INFINITY }, PEDIDO, SESSAO).motivo, 'sem_hora');
+  assert.equal(retomadaValida(ARQ, Number.NEGATIVE_INFINITY, SESSAO).motivo, 'sem_hora');
 });
 
 test('retomada-valida: de outra sessão ⇒ inválida; o id da sessão tem de ser inteiro no nome', () => {
@@ -178,7 +194,9 @@ test('retomada-valida: de outra sessão ⇒ inválida; o id da sessão tem de se
   assert.equal(r.valida, false);
   assert.ok(!r.valida);
   assert.equal(r.motivo, 'outra_sessao');
-  // a pasta com o id não vale: só o nome do arquivo
+  // a pasta com o id não vale: só o nome do arquivo (mesmo com separador de cada lado do id)
+  assert.equal(retomadaValida({ ...ARQ, nome: `/repo/x-${SESSAO}-y/retomada.md` }, PEDIDO, SESSAO).valida, false);
+  assert.equal(retomadaValida({ ...ARQ, nome: `/repo/${SESSAO}.d/retomada.md` }, PEDIDO, SESSAO).valida, false);
   assert.equal(retomadaValida({ ...ARQ, nome: `/repo/${SESSAO}/retomada.md` }, PEDIDO, SESSAO).valida, false);
   // id que contém o outro (prefixo ou sufixo colado) não é o mesmo
   assert.equal(retomadaValida({ ...ARQ, nome: 'retomada-s10.md' }, PEDIDO, 's1').valida, false);
@@ -190,6 +208,9 @@ test('retomada-valida: de outra sessão ⇒ inválida; o id da sessão tem de se
     r = retomadaValida({ ...ARQ, nome: `retomada-${String(s)}.md` }, PEDIDO, s as never);
     assert.equal(r.valida, false, String(s));
   }
+  // o id vale entre `-`, `_` e `.` (começo e fim do nome também)
+  for (const nome of ['retomada_s1.md', 'retomada.s1.md', 'retomada-s1_x.md', 'retomada-s1-x.md', 'retomada-s1']) assert.equal(retomadaValida({ ...ARQ, nome }, PEDIDO, 's1').valida, true, nome);
+  assert.equal(retomadaValida({ ...ARQ, nome: 'retomada+s1.md' }, PEDIDO, 's1').valida, false, 'outro separador não vale');
   // caracteres do regex no id não casam por curinga
   assert.equal(retomadaValida({ ...ARQ, nome: 'retomada-sXY.md' }, PEDIDO, 's.Y').valida, false);
 });
@@ -213,6 +234,19 @@ test('retomada-valida: sem 1 das 3 seções ⇒ inválida, e o motivo diz qual',
   assert.equal(vazia.valida, false);
   assert.ok(!vazia.valida);
   assert.match(vazia.diz, /feito/i);
+  // duas faltando: o motivo cita as duas, no plural
+  const duas = retomadaValida({ ...ARQ, texto: '## Objetivo\nx\n' }, PEDIDO, SESSAO);
+  assert.ok(!duas.valida);
+  assert.match(duas.diz, /as seções feito, próximo passo/);
+  // o corpo de OUTRO título não é o da seção: "Notas" depois do objetivo vazio não o preenche
+  assert.equal(retomadaValida({ ...ARQ, texto: '## Objetivo\n## Notas\ntexto\n## Feito\nb\n## Próximo passo\nc\n' }, PEDIDO, SESSAO).valida, false);
+  // título repetido: vale o que tiver corpo em qualquer das ocorrências
+  assert.equal(retomadaValida({ ...ARQ, texto: '## Objetivo\na\n## Objetivo\n## Feito\nb\n## Próximo passo\nc\n' }, PEDIDO, SESSAO).valida, true);
+  // título recuado de até 3 espaços vale (markdown); 4 espaços é código, não título
+  assert.equal(retomadaValida({ ...ARQ, texto: '   ## Objetivo\na\n ## Feito\nb\n## Próximo passo\nc\n' }, PEDIDO, SESSAO).valida, true);
+  assert.equal(retomadaValida({ ...ARQ, texto: '    ## Objetivo\na\n## Feito\nb\n## Próximo passo\nc\n' }, PEDIDO, SESSAO).valida, false);
+  // 7 `#` não é título
+  assert.equal(retomadaValida({ ...ARQ, texto: '####### Objetivo\na\n## Feito\nb\n## Próximo passo\nc\n' }, PEDIDO, SESSAO).valida, false);
   // a palavra solta no meio de uma frase não é título
   assert.equal(retomadaValida({ ...ARQ, texto: 'o objetivo é X. o que foi feito: Y. próximo passo: Z.' }, PEDIDO, SESSAO).valida, false);
 });
@@ -247,6 +281,9 @@ test('chave-na-leitura: pouso_sem_entrega é false por padrão, só booleano val
   const ruimMaisBoa = lerConfigContexto({ pouso_sem_entrega: 'x', max_tokens: 300_000 });
   assert.equal(ruimMaisBoa.config.max_tokens, 300_000);
   assert.equal(ruimMaisBoa.config.pouso_sem_entrega, false);
+  // só propriedade própria: a chave herdada do prototype não liga
+  assert.equal(lerConfigContexto(Object.create({ pouso_sem_entrega: true })).config.pouso_sem_entrega, false);
+  assert.deepEqual(lerConfigContexto(Object.create({ pouso_sem_entrega: 'x' })), { config: CONTEXTO_PADRAO, avisos: [] });
   // o padrão devolvido é cópia: ligar a saída não liga o padrão
   const r = lerConfigContexto({});
   r.config.pouso_sem_entrega = true;
@@ -304,6 +341,18 @@ test('ponte-sem-pedido-nao-muda: sem `semLoop` no pedido a resposta é a de semp
   assert.equal('semLoop' in r, false);
   assert.equal(r.identificada, false);
   for (const falso of [false, 'true', 1, null]) assert.equal('semLoop' in ponte(d, { semLoop: falso }), false, JSON.stringify(falso));
+  // as 3 saídas (sem entrega, entrega sem plano, cópia sem posse) só trazem o campo com `semLoop: true`
+  const comEntrega = repoTemp({ origin: CHAVE_LIGADA, spec: true });
+  assert.equal(ponte(comEntrega).identificada, true);
+  const estado = join(d, 'estado-vagas');
+  mkdirSync(estado);
+  const copia = { GABARITO_VAGA_TOKEN: 'a'.repeat(48), GABARITO_VAGA: 'vaga-a', GABARITO_ESTADO_DIR: estado };
+  assert.equal(ponte(d, {}, copia).recusada, true);
+  for (const falso of [undefined, false, 'true', 1, null]) {
+    const pedido = falso === undefined ? {} : { semLoop: falso };
+    assert.equal('semLoop' in ponte(comEntrega, pedido), false, `entrega sem plano, ${JSON.stringify(falso)}`);
+    assert.equal('semLoop' in ponte(d, pedido, copia), false, `cópia sem posse, ${JSON.stringify(falso)}`);
+  }
 });
 
 test('alcance-tudo-certo: onboarding e chave de origin/HEAD, sem vaga, sem PAUSAR e sem entrega ⇒ a ponte entrega o que a decisão pede e ela limpa', () => {
@@ -391,6 +440,21 @@ test('alcance-pausar: .harness/PAUSAR na raiz ⇒ a ponte devolve pausado e a de
   mkdirSync(join(limpo, '.harness'), { recursive: true });
   writeFileSync(join(limpo, '.harness', 'PAUSAR'), '');
   assert.equal(ponte(wt, { semLoop: true }).semLoop.pausado, true, 'PAUSAR do principal vale na worktree');
+  // o cwd da sessão pode ser uma subpasta: o PAUSAR da raiz principal vale do mesmo jeito
+  mkdirSync(join(limpo, 'sub'));
+  assert.equal(ponte(limpo, { semLoop: true, cwd: join(limpo, 'sub') }).semLoop.pausado, true, 'PAUSAR da raiz vale numa subpasta');
+  // só na worktree (o principal sem PAUSAR): a raiz do cwd também conta
+  const outro = repoTemp({ origin: CHAVE_LIGADA });
+  const wt2 = join(outro, 'wt');
+  const g2 = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.local', 'worktree', 'add', '-q', '-b', 'feat/PBI-9-z', wt2], { cwd: outro, encoding: 'utf8' });
+  assert.equal(g2.status, 0, g2.stderr);
+  mkdirSync(join(wt2, '.harness'), { recursive: true });
+  writeFileSync(join(wt2, '.harness', 'PAUSAR'), '');
+  assert.equal(ponte(wt2, { semLoop: true }).semLoop.pausado, true, 'PAUSAR da worktree vale');
+  // PAUSAR que é diretório ou link quebrado também pausa (existência vale, como na guarda)
+  const dirPausa = repoTemp({ origin: CHAVE_LIGADA });
+  mkdirSync(join(dirPausa, '.harness', 'PAUSAR'), { recursive: true });
+  assert.equal(ponte(dirPausa, { semLoop: true }).semLoop.pausado, true, 'PAUSAR diretório');
 });
 
 test('ponte-entrega-sem-plano: entrega identificada sem plano.json devolve a entrega; com plano.json é loop ativo e não há semLoop', () => {
@@ -418,4 +482,19 @@ test('ponte-falha-nao-vira-sucesso: o pedido semLoop com o módulo da guarda aus
   // o pedido de sempre não depende do módulo da guarda
   const sem = spawnSync('node', ['--input-type=module', '-e', codigoPonte(...args)], { input: JSON.stringify({ op: 'dir', cwd: d, sessao: 's1' }), encoding: 'utf8', cwd: d, env: { PATH: process.env.PATH ?? '', HOME: d } });
   assert.equal(JSON.parse(sem.stdout).ok, true);
+});
+
+test('ponte-pausa-ponteiro-ilegivel: worktree cujo ponteiro não se lê nunca devolve pausado false com ok (lido é pausa ou é falha)', () => {
+  const principal = repoTemp({ origin: CHAVE_LIGADA });
+  const wt = join(principal, 'wt');
+  const g = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.local', 'worktree', 'add', '-q', '-b', 'feat/PBI-8-y', wt], { cwd: principal, encoding: 'utf8' });
+  assert.equal(g.status, 0, g.stderr);
+  assert.equal(ponte(wt, { semLoop: true }).semLoop.pausado, false, 'controle: ponteiro legível, sem PAUSAR');
+  chmodSync(join(principal, '.git', 'worktrees', 'wt', 'commondir'), 0o000);
+  try {
+    const r = ponte(wt, { semLoop: true });
+    assert.ok(r.ok === false || r.semLoop.pausado === true, JSON.stringify(r));
+  } finally {
+    chmodSync(join(principal, '.git', 'worktrees', 'wt', 'commondir'), 0o644);
+  }
 });

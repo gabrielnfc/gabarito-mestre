@@ -1,0 +1,226 @@
+[
+ {
+  "nome": "T6a_limpa_com_a_chave_desligada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "() => flag('chave', false, 'chave_desligada', 'contexto.pouso_sem_entrega está desligada em origin/HEAD'),",
+  "para": "() => null,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'pode-limpar-tudo-certo|alcance-chave' test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6b_limpa_vaga_sem_posse",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "() => flag('recusada', true, 'vaga_sem_posse', 'vaga sem posse (cópia da vaga: não trabalha nem limpa)'),",
+  "para": "() => null,",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'pode-limpar-tudo-certo|pode-limpar-ordem|alcance-vaga' test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6c_limpa_com_agente_vivo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "return n > 0 ? recusa('agente_vivo',",
+  "para": "return n > 1000 ? recusa('agente_vivo',",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'pode-limpar-tudo-certo|espera-diz' test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6d_campo_ausente_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (typeof v !== 'boolean') return ausente(campo);",
+  "para": "if (typeof v !== 'boolean') return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'campo-ausente|campo-booleano' test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6e_aceita_arquivo_de_outra_sessao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (escapado === null || !new RegExp(",
+  "para": "if (false && new RegExp(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'retomada-valida' test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6f_a_chave_local_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "chave: cx.config.pouso_sem_entrega === true,",
+  "para": "chave: cx.config.pouso_sem_entrega === true || (() => { try { return JSON.parse(readFileSync(join(raiz, 'harness.config.json'), 'utf8')).contexto?.pouso_sem_entrega === true; } catch { return false; } })(),",
+  "teste": "node --experimental-strip-types --test --test-name-pattern 'alcance-chave-so-na-config-local' test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6g_percent_igual_nao_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "return percent < x ? recusa(",
+  "para": "return percent <= x ? recusa(",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6h_agentes_sem_negativo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) return ausente('agentesVivos');",
+  "para": "if (typeof n !== 'number' || !Number.isInteger(n)) return ausente('agentesVivos');",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6i_agentes_plural",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "${n === 1 ? 'agente vivo' : 'agentes vivos'}",
+  "para": "${n === 2 ? 'agente vivo' : 'agentes vivos'}",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6j_bloqueia_loop",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "flag('loopAtivo', true,",
+  "para": "flag('loopAtivo', false,",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6k_retomada_inicio_do_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "`(^|[-_.])${escapado}($|[-_.])`",
+  "para": "`([-_.])${escapado}($|[-_.])`",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6l_retomada_fim_do_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "`(^|[-_.])${escapado}($|[-_.])`",
+  "para": "`(^|[-_.])${escapado}([-_.])`",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6m_retomada_sem_sublinhado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "`(^|[-_.])${escapado}($|[-_.])`",
+  "para": "`(^|[-.])${escapado}($|[-.])`",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6n_retomada_sem_hifen",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "`(^|[-_.])${escapado}($|[-_.])`",
+  "para": "`(^|[_.])${escapado}($|[_.])`",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6o_retomada_sem_ponto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "`(^|[-_.])${escapado}($|[-_.])`",
+  "para": "`(^|[-_])${escapado}($|[-_])`",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6p_hora_igual_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "if (!(mtime > pedidoMs))",
+  "para": "if (!(mtime >= pedidoMs))",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6q_titulo_outro_nao_fecha",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "atual = SECOES_DA_RETOMADA.some((s) => s.chave === t[1]) ? t[1] : null;",
+  "para": "atual = SECOES_DA_RETOMADA.some((s) => s.chave === t[1]) ? t[1] : atual;",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6r_corpo_sobrescreve",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "corpo.set(atual, `${corpo.get(atual) ?? ''}${linha}\\n`)",
+  "para": "corpo.set(atual, `${linha}\\n`)",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6s_corpo_vazio_vale",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "(corpo.get(s.chave) ?? '').trim() === ''",
+  "para": "!corpo.has(s.chave)",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6t_chave_so_tem_o_proprio",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (Object.hasOwn(o, 'pouso_sem_entrega')) {",
+  "para": "if ('pouso_sem_entrega' in o) {",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6u_chave_so_boolean",
+  "arquivo": "plugins/gabarito-mestre/gates/src/limite-contexto.ts",
+  "de": "if (typeof v === 'boolean') config.pouso_sem_entrega = v;",
+  "para": "if (v === true || v === 'true') config.pouso_sem_entrega = true;",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6v_ponte_semloop_sempre_recusada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "recusada: true, ...(e.semLoop === true ? { semLoop: { recusada: true } } : {}) });",
+  "para": "recusada: true, semLoop: { recusada: true } });",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6w_ponte_semloop_sempre_nao_id",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "entrega: null, ...contexto, ...(e.semLoop === true ? { semLoop: await semLoop(null) } : {}) });",
+  "para": "entrega: null, ...contexto, semLoop: await semLoop(null) });",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6x_ponte_semloop_sempre_id",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "...(e.semLoop === true && !temPlano ?",
+  "para": "...(!temPlano ?",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6y_ponte_entrega_nula",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "{ semLoop: await semLoop(t.entrega) }",
+  "para": "{ semLoop: await semLoop(null) }",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6z_ponte_pausado_todos",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "p.raizes.some((r) => gm.existePausar(r))",
+  "para": "p.raizes.every((r) => gm.existePausar(r))",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6za_ponte_pausa_so_a_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "gm.raizesDePausa(raiz, e.cwd)",
+  "para": "gm.raizesDePausa(raiz, null)",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T6zb_ponte_pausa_so_o_cwd",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso.ts",
+  "de": "gm.raizesDePausa(raiz, e.cwd)",
+  "para": "gm.raizesDePausa(e.cwd, e.cwd)",
+  "teste": "node --experimental-strip-types --test test/pouso-sem-loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
