@@ -82,7 +82,7 @@ const limpo = (s) => String(s).replace(/[^\p{L}\p{N}._:/\- ]/gu, '?').slice(0, 6
 /**
  * Orçamento de git do Stop: o hook tem 5 s (hooks/hooks.json) e o git dele soma as chamadas do próprio Stop (`git()`, `branchDoGit` e o `worktree list` de `ondeEstaATask`). Cada uma leva o menor entre o seu prazo e o que resta
  * de `ORCAMENTO_GIT_MS` desde o início da decisão (mínimo 1 ms: sem orçamento a chamada falha na hora, nunca fica sem prazo). Conta: 3500 ms de git mais o resto do hook (subir o node, ler diário e plano, o `ps` das donas)
- * deixa 1 s ou mais de folga abaixo dos 5 s. Fora do `decidir` (o relógio chama `situacaoDoStop` direto) `fimDoOrcamento` é null e valem os prazos cheios.
+ * deixa 1 s ou mais de folga abaixo dos 5 s. Só o `decidir` arma o orçamento (é o processo do hook, que acaba logo depois); quem chama `situacaoDoStop` ou `ondeEstaATask` direto (o relógio, os testes) tem `fimDoOrcamento` null e prazos cheios.
  */
 export const ORCAMENTO_GIT_MS = 3500;
 const PRAZO_CHAMADA_MS = 2000;
@@ -611,11 +611,7 @@ function acrescentarAvisos(saida, ctx) {
 /** Núcleo do hook. Devolve o objeto a imprimir, ou `null` para silêncio. */
 export async function executar(texto, ambiente = process.env, cwdProcesso = process.cwd()) {
   const ctx = {};
-  try {
-    return acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
-  } finally {
-    fimDoOrcamento = null; // quem chama em processo (teste, relógio) não herda um orçamento já gasto
-  }
+  return acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
 }
 
 /**

@@ -95,7 +95,10 @@ let baseDaEntrega = null;
 let baseDaEntregaErro = '';
 try {
   const m = await import('../lib/base-entrega.mjs');
-  if (typeof m.worktreesDe !== 'function' || typeof m.dirDoPlano !== 'function') throw new Error('exports ausentes');
+  if (typeof m.worktreesDe !== 'function' || typeof m.dirDoPlano !== 'function' || typeof m.definirPrazoGit !== 'function') throw new Error('exports ausentes');
+  // o doctor roda dentro do hook de início de sessão (cartão, `DOCTOR_TIMEOUT_MS` = 20 s); a falha do git não fica guardada, então um `worktree list` parado repete o prazo a cada pergunta
+  // (3 vezes numa rodada, 5 s cada = 15 s medido): com 2 s a rodada leva 6 s
+  m.definirPrazoGit(2000);
   baseDaEntrega = { worktreesDe: m.worktreesDe, dirDoPlano: m.dirDoPlano };
 } catch (e) {
   baseDaEntregaErro = textoDoErro(e);
