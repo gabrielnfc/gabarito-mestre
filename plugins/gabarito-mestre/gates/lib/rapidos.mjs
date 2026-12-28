@@ -1,0 +1,99 @@
+/**
+ * GM-28 T7 (REQ-FLX-1): a checagem rápida do `concluir`. Lê `gates.rapidos` (a forma de `gates.suites`, a mesma `normalizarSuites`) e roda cada comando na worktree da task,
+ * em série, com teto por comando e no total. O processo que estoura o teto morre com os filhos dele (grupo de processos, por PID guardado: nunca por nome).
+ * Este arquivo não grava nada e não conhece o diário: devolve o que viu e quem chama decide a recusa.
+ */
+import { spawn } from 'node:child_process';
+import { normalizarSuites } from './suites.mjs';
+
+/** Teto por comando e no total, abaixo dos 120 s da ferramenta de comando do agente. */
+export const TETO_CMD_MS = 60_000;
+export const TETO_TOTAL_MS = 90_000;
+/** Linhas do fim da saída que a recusa mostra. */
+export const LINHAS_DA_SAIDA = 40;
+/** Do que a saída guarda na memória: o fim, nunca o que um comando falador despejou inteiro. */
+const BYTES_MAX = 256 * 1024;
+
+/**
+ * Os tetos efetivos. A variável de ambiente só os BAIXA (o teste não espera 60 s); valor maior que o teto, zero, negativo ou que não é inteiro positivo vale o teto.
+ * Não há valor que desligue ou alargue a checagem.
+ */
+export function tetosDoAmbiente(env = process.env) {
+  const baixa = (nome, teto) => {
+    const v = env[nome];
+    if (typeof v !== 'string' || !/^[1-9][0-9]{0,9}$/.test(v)) return teto;
+    return Math.min(Number(v), teto);
+  };
+  return { cmd: baixa('GABARITO_RAPIDOS_TETO_MS', TETO_CMD_MS), total: baixa('GABARITO_RAPIDOS_TETO_TOTAL_MS', TETO_TOTAL_MS) };
+}
+
+/**
+ * `gates.rapidos` de uma config já lida. Ausente (`undefined`) e `[]` ⇒ nada a rodar, sem erro. Lista torta ou item sem `cmd` ⇒ `erros`: nunca vira "sem checagem".
+ * @returns {{ rapidos: {nome: string, cmd: string}[], erros: string[] }}
+ */
+export function rapidosDaConfig(cfg) {
+  const lista = cfg?.gates?.rapidos;
+  if (lista === undefined) return { rapidos: [], erros: [] };
+  const { suites, erros } = normalizarSuites(lista);
+  return { rapidos: suites.map((s) => ({ nome: s.nome, cmd: s.cmd })), erros: erros.map((e) => e.replace(/^suíte /, 'gates.rapidos ').replace(/^suítes /, 'gates.rapidos ')) };
+}
+
+/** As últimas `n` linhas não vazias do fim, sem códigos de cor. */
+export function fimDaSaida(texto, n = LINHAS_DA_SAIDA) {
+  // eslint-disable-next-line no-control-regex
+  const limpo = String(texto).replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '');
+  return limpo.split('\n').filter((l) => l.trim() !== '').slice(-n).join('\n');
+}
+
+/** Mata o grupo do processo (o shell e tudo que ele criou). O PID é o que ESTE módulo iniciou; ausente ou já morto não é erro. */
+function matarGrupo(pid) {
+  try { process.kill(-pid, 'SIGKILL'); } catch { /* o grupo já acabou */ }
+}
+
+function rodarUm({ nome, cmd }, { cwd, env, limiteMs }) {
+  return new Promise((resolve) => {
+    let saida = '';
+    let estourou = false;
+    let filho;
+    try {
+      filho = spawn(cmd, { shell: true, detached: true, cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      resolve({ ok: false, motivo: 'vermelho', nome, saida: `não executou: ${e.message}` });
+      return;
+    }
+    const pid = filho.pid;
+    const junta = (b) => { saida += b.toString('utf8'); if (saida.length > BYTES_MAX) saida = saida.slice(-BYTES_MAX); };
+    filho.stdout.on('data', junta);
+    filho.stderr.on('data', junta);
+    const relogio = setTimeout(() => { estourou = true; matarGrupo(pid); }, limiteMs);
+    const fim = (r) => { clearTimeout(relogio); resolve(r); };
+    filho.on('error', (e) => { matarGrupo(pid); fim({ ok: false, motivo: 'vermelho', nome, saida: `não executou: ${e.message}` }); });
+    // O comando acabou (`exit`): o grupo inteiro sai com ele, passe ou falhe. Filho em segundo plano que ficou com a saída aberta não segura a checagem até o teto nem fica vivo atrás dela.
+    let fim_ = { code: null, sinal: null };
+    filho.on('exit', (code, sinal) => { fim_ = { code, sinal }; matarGrupo(pid); });
+    filho.on('close', () => {
+      const { code, sinal } = fim_;
+      if (estourou) fim({ ok: false, motivo: 'lento', nome, saida: fimDaSaida(saida) });
+      else if (code === 0) fim({ ok: true, nome });
+      else fim({ ok: false, motivo: 'vermelho', nome, saida: fimDaSaida(saida), ...(code === null ? { sinal } : { rc: code }) });
+    });
+  });
+}
+
+/**
+ * Roda os comandos em série na ordem da lista; o 1º que não passa encerra. Cada comando tem `min(teto por comando, o que resta do total)`; sem o que restar, o próximo nem começa (`lento`).
+ * @returns {Promise<{ok: true, rodados: string[]} | {ok: false, motivo: 'vermelho'|'lento', nome: string, saida: string, rc?: number, sinal?: string, limite?: 'comando'|'total'}>}
+ */
+export async function rodarRapidos({ rapidos, cwd, env, tetos = tetosDoAmbiente(env), agora = () => Date.now() }) {
+  const inicio = agora();
+  const rodados = [];
+  for (const r of rapidos) {
+    const resta = tetos.total - (agora() - inicio);
+    if (resta <= 0) return { ok: false, motivo: 'lento', nome: r.nome, saida: '', limite: 'total' };
+    const limiteMs = Math.min(tetos.cmd, resta);
+    const res = await rodarUm(r, { cwd, env, limiteMs });
+    if (!res.ok) return res.motivo === 'lento' ? { ...res, limite: limiteMs < tetos.cmd ? 'total' : 'comando' } : res;
+    rodados.push(r.nome);
+  }
+  return { ok: true, rodados };
+}
