@@ -6,15 +6,19 @@
  */
 
 /** `aviso_subagent` (GM-31 T1, REQ-TOK-1): contexto do implementador acima do qual o pico gera aviso. O subagent não pousa; a medição guia o corte da task no plano seguinte. */
-                                                                                                                                             
+                                                                                                                                                                         
+                                                                        
 
-/** Números de partida (REQ-POU-1): 200 mil de limite, 40 mil de folga, 60 mil de margem, 75 % da janela e 250 mil de aviso do subagent (GM-31). */
-export const CONTEXTO_PADRAO                 = Object.freeze({ max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75, aviso_subagent: 250_000 });
+/**
+ * Números de partida (REQ-POU-1): 200 mil de limite, 40 mil de folga, 60 mil de margem, 75 % da janela e 250 mil de aviso do subagent (GM-31).
+ * `pouso_sem_entrega` (GM-28 T6, REQ-POU-4, #189): booleano, desligado por padrão; liga o pouso da conversa sem loop. Só vale lido de origin/HEAD (`lerContextoDeOrigin`).
+ */
+export const CONTEXTO_PADRAO                 = Object.freeze({ max_tokens: 200_000, folga_min: 40_000, margem_base: 60_000, teto_janela_pct: 75, aviso_subagent: 250_000, pouso_sem_entrega: false });
 
-const CHAVES                                    = ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct', 'aviso_subagent'];
+const CHAVES                           = ['max_tokens', 'folga_min', 'margem_base', 'teto_janela_pct', 'aviso_subagent'];
 
 /** Inteiro ≥ 1; `teto_janela_pct` também ≤ 100. */
-function valido(nome                      , v         )              {
+function valido(nome               , v         )              {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) return false;
   return nome !== 'teto_janela_pct' || v <= 100;
 }
@@ -41,6 +45,12 @@ export function lerConfigContexto(cfg         )                                 
       continue;
     }
     config[nome] = v;
+  }
+  // GM-28 T6: a única chave booleana; só `true` ou `false` valem (o texto "true", 1 e null caem no padrão, com aviso)
+  if (Object.hasOwn(o, 'pouso_sem_entrega')) {
+    const v = o.pouso_sem_entrega;
+    if (typeof v === 'boolean') config.pouso_sem_entrega = v;
+    else avisos.push(`contexto.pouso_sem_entrega inválido: esperado booleano (true ou false); vale o padrão (${CONTEXTO_PADRAO.pouso_sem_entrega})`);
   }
   return { config, avisos };
 }

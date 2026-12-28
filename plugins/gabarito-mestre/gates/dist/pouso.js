@@ -413,6 +413,7 @@ export function codigoPonte(
   libGitUrl         = diarioUrl.replace(/dist\/diario\.js$/, 'lib/git.mjs'),
   vagaUrl         = diarioUrl.replace(/diario\.js$/, 'vaga.js'),
   donoUrl         = diarioUrl.replace(/dist\/diario\.js$/, 'scripts/loop-dono.mjs'),
+  guardaUrl         = diarioUrl.replace(/diario\.js$/, 'guarda.js'),
 )         {
   return [
     `import * as d from ${JSON.stringify(diarioUrl)};`,
@@ -439,7 +440,7 @@ export function codigoPonte(
     `      try { recusada = (await ${IMPORT_DINAMICO}(${JSON.stringify(vagaUrl)})).podeTrabalhar(process.env) !== true; } catch { recusada = true; }`,
     `    }`,
     `    if (recusada) {`,
-    `      out({ ok: true, raiz, identificada: false, recusada: true });`,
+    `      out({ ok: true, raiz, identificada: false, recusada: true, ...(e.semLoop === true ? { semLoop: { recusada: true } } : {}) });`,
     `    } else {`,
     `    let branch = null;`,
     `    try { branch = git(['symbolic-ref', '--short', '-q', 'HEAD'], e.cwd) || null; } catch {}`,
@@ -469,12 +470,20 @@ export function codigoPonte(
     `    const ledger = daBranch !== null && existsSync(join(raiz, ledgerDir, daBranch + '.md'));`,
     `    const specs = lm.lerSpecs(lm.checkoutDaSessao(e.cwd), idPadrao);`,
     `    const t = tr.trilhaDe({ branch, idPadrao, specs, plano, ledger, gh: 'ok', ultimas: [], sessao: typeof e.sessao === 'string' ? e.sessao : null }, eventos);`,
+    // GM-28 T6 (REQ-POU-4): só com `semLoop: true` no pedido e sem loop ativo (sem entrega, ou entrega ainda sem plano.json). `chave` é só a de origin/HEAD (`cx`, a leitura de cima): a árvore local nunca liga. `onboarding` e `pausado`
+    // são os predicados únicos da guarda; falha de leitura aqui vira `ok: false` (a decisão nunca parte de um valor suposto).
+    `    const semLoop = async (entrega) => {`,
+    `      const gm = await ${IMPORT_DINAMICO}(${JSON.stringify(guardaUrl)});`,
+    `      const p = gm.raizesDePausa(raiz, e.cwd);`,
+    `      return { onboarding: gm.temOnboarding(raiz) === true, chave: cx.config.pouso_sem_entrega === true, recusada: false, pausado: p.ilegivel === true || p.raizes.some((r) => gm.existePausar(r)), entrega };`,
+    `    };`,
     `    if (t.identificada !== true || typeof t.entrega !== 'string') {`,
-    `      out({ ok: true, raiz, identificada: false, entrega: null, ...contexto });`,
+    `      out({ ok: true, raiz, identificada: false, entrega: null, ...contexto, ...(e.semLoop === true ? { semLoop: await semLoop(null) } : {}) });`,
     `    } else {`,
     `      const dir = d.dirEntrega(raiz, t.entrega);`,
     `      if (basename(dir) !== t.entrega) throw new Error('entrega fora da forma de pasta');`,
-    `      out({ ok: true, raiz, identificada: true, entrega: t.entrega, dir, plano: existsSync(join(dir, 'plano.json')), ...contexto });`,
+    `      const temPlano = existsSync(join(dir, 'plano.json'));`,
+    `      out({ ok: true, raiz, identificada: true, entrega: t.entrega, dir, plano: temPlano, ...contexto, ...(e.semLoop === true && !temPlano ? { semLoop: await semLoop(t.entrega) } : {}) });`,
     `    }`,
     `    }`,
     `  } else if (e.op === 'ler') {`,
@@ -681,4 +690,109 @@ function registroDaConversa(eventos          , sessao               )          {
     const d = e.dados                                  ;
     return d !== null && typeof d === 'object' && (typeof d.texto === 'string' || d.nada === true);
   });
+}
+
+// ─────────────────────────────────────────────────────────────── GM-28 T6 (REQ-POU-4, #189): o pouso da conversa sem loop
+
+/**
+ * O que a decisão lê. `onboarding`, `chave` (`contexto.pouso_sem_entrega` de origin/HEAD), `recusada`, `pausado` e `loopAtivo` vêm da ponte (`semLoop` do pedido `dir`) e do mod; `percent`/`x` são os da leitura
+ * do contexto (`contextoDaDecisao`); `agentesVivos` e `turnoEncerrado` são do mod; `comandoEmSegundoPlano` e `perguntaAberta` são sinais que SÓ o mod preenche (T0b): sem eles não há como saber, e campo ausente não limpa.
+ */
+                             
+                                                                                               
+                                                                                                                                     
+  
+                                                                                             
+
+const recusa = (motivo        , diz        )                 => ({ limpa: false, motivo, diz: `Não limpa: ${diz}` });
+const pct = (n        )         => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} %`;
+
+/**
+ * GM-28 T6 (REQ-POU-4, #189): a conversa SEM loop pode ser limpa? Pura, nunca lança, nunca decide por suposição: só `{limpa: true}` com as 10 condições valendo, e qualquer campo que falte ou venha fora da forma
+ * (booleano que não é `true`/`false`, número que não é número) é `campo_ausente`, que não limpa. A 1ª que falha fala, nesta ordem: vaga sem posse (a ponte devolve só `recusada` para a cópia, então ela vem antes de
+ * qualquer campo ausente), onboarding, chave, PAUSAR, loop ativo, contexto, agentes vivos, turno, comando em segundo plano, pergunta aberta ao dono. O contexto limpa quando `percent >= x`, como o pouso de hoje.
+ * O "agora não" do dono (`clearAdiado`, mod) só existe com diário: vale na entrega identificada sem plano.json; sem entrega não há onde ele fique gravado, e a pausa é o freio. Não é condição desta função.
+ */
+export function podeLimparSemLoop(estado         )                 {
+  const e                          = estado !== null && typeof estado === 'object' && !Array.isArray(estado) ? (estado                           ) : {};
+  const ausente = (campo        )                 => recusa('campo_ausente', `sem o sinal ${campo}`);
+  const flag = (campo        , bloqueia         , motivo        , diz        )                        => {
+    const v = e[campo];
+    if (typeof v !== 'boolean') return ausente(campo);
+    return v === bloqueia ? recusa(motivo, diz) : null;
+  };
+  const contexto = ()                        => {
+    const { percent, x } = e;
+    if (typeof percent !== 'number' || !Number.isFinite(percent)) return ausente('percent');
+    if (typeof x !== 'number' || !Number.isFinite(x)) return ausente('x');
+    return percent < x ? recusa('contexto_abaixo', `contexto em ${pct(percent)}, abaixo do limite de ${pct(x)}`) : null;
+  };
+  const agentes = ()                        => {
+    const n = e.agentesVivos;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) return ausente('agentesVivos');
+    return n > 0 ? recusa('agente_vivo', `espera ${n} ${n === 1 ? 'agente vivo' : 'agentes vivos'} terminar`) : null;
+  };
+  const passos                                  = [
+    () => flag('recusada', true, 'vaga_sem_posse', 'vaga sem posse (cópia da vaga: não trabalha nem limpa)'),
+    () => flag('onboarding', false, 'sem_onboarding', 'o repositório não tem onboarding'),
+    () => flag('chave', false, 'chave_desligada', 'contexto.pouso_sem_entrega está desligada em origin/HEAD'),
+    () => flag('pausado', true, 'pausado', 'o loop está pausado (.harness/PAUSAR)'),
+    () => flag('loopAtivo', true, 'loop_ativo', 'loop ativo'),
+    contexto,
+    agentes,
+    () => flag('turnoEncerrado', false, 'turno_aberto', 'espera o turno encerrar'),
+    () => flag('comandoEmSegundoPlano', true, 'comando_em_segundo_plano', 'há comando em segundo plano'),
+    () => flag('perguntaAberta', true, 'pergunta_aberta', 'há pergunta aberta ao dono'),
+  ];
+  for (const passo of passos) {
+    const r = passo();
+    if (r !== null) return r;
+  }
+  return { limpa: true };
+}
+
+/** O que o mod lê do arquivo de retomada e entrega à validação: o nome (com o id da sessão), a hora da última modificação em ms e o texto. */
+                                                                                 
+                                                                                               
+
+/** As 3 seções que a retomada traz, na ordem em que o pedido as lista. A comparação ignora caixa e acento. */
+export const SECOES_DA_RETOMADA                                             = [
+  { nome: 'objetivo', chave: 'objetivo' },
+  { nome: 'feito', chave: 'feito' },
+  { nome: 'próximo passo', chave: 'proximo passo' },
+];
+
+const SESSAO_FORMA = /^[A-Za-z0-9._-]{1,128}$/;
+const TITULO = /^\s{0,3}#{1,6}\s*(.*?)\s*:?\s*$/;
+const semAcento = (s        )         => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * GM-28 T6 (REQ-POU-4): o arquivo de retomada serve para limpar a conversa? Pura, nunca lança. Todas valem, e a 1ª que falha fala: (1) o arquivo existe e traz nome e texto (`ausente`); (2) é DESTA sessão: o id inteiro
+ * aparece no NOME do arquivo (não na pasta), entre começo/fim ou `-`, `_`, `.`, e o id tem a forma de um id de sessão (`outra_sessao`); (3) é mais NOVO que o pedido: `mtimeMs > pedidoMs`, o mesmo instante não conta
+ * (`sem_hora` se algum dos dois não é um número; `anterior_ao_pedido`); (4) traz as 3 seções, cada uma como título de markdown (`#` a `######`, com ou sem `:`) e com corpo não vazio (`sem_secao`, citando as que faltam).
+ * Seção vazia vale como ausente: retomada sem conteúdo perde o trabalho tanto quanto a que não existe.
+ */
+export function retomadaValida(arquivo         , pedidoMs        , sessao        )                 {
+  const inv = (motivo        , diz        )                 => ({ valida: false, motivo, diz });
+  const a                                 = arquivo !== null && typeof arquivo === 'object' && !Array.isArray(arquivo) ? (arquivo                           ) : null;
+  if (a === null || typeof a.nome !== 'string' || a.nome === '' || typeof a.texto !== 'string') return inv('ausente', 'arquivo de retomada ausente ou ilegível');
+  const nome = a.nome.split('/').pop() ?? '';
+  const escapado = typeof sessao === 'string' && SESSAO_FORMA.test(sessao) ? sessao.replace(/[.]/g, '\\.') : null;
+  if (escapado === null || !new RegExp(`(^|[-_.])${escapado}($|[-_.])`).test(nome)) return inv('outra_sessao', 'o arquivo de retomada não é desta sessão');
+  const mtime = a.mtimeMs;
+  if (typeof mtime !== 'number' || !Number.isFinite(mtime) || typeof pedidoMs !== 'number' || !Number.isFinite(pedidoMs)) return inv('sem_hora', 'sem a hora do arquivo ou do pedido para conferir se é mais novo');
+  if (!(mtime > pedidoMs)) return inv('anterior_ao_pedido', 'o arquivo de retomada é anterior ao pedido');
+  const corpo = new Map                ();
+  let atual                = null;
+  for (const linha of semAcento(a.texto).split('\n')) {
+    const t = TITULO.exec(linha);
+    if (t !== null) {
+      atual = SECOES_DA_RETOMADA.some((s) => s.chave === t[1]) ? t[1] : null;
+      continue;
+    }
+    if (atual !== null) corpo.set(atual, `${corpo.get(atual) ?? ''}${linha}\n`);
+  }
+  const faltam = SECOES_DA_RETOMADA.filter((s) => (corpo.get(s.chave) ?? '').trim() === '').map((s) => s.nome);
+  if (faltam.length > 0) return inv('sem_secao', `a retomada não tem ${faltam.length === 1 ? 'a seção' : 'as seções'} ${faltam.join(', ')}`);
+  return { valida: true };
 }
