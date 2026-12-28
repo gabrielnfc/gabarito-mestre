@@ -82,6 +82,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
 import { PADROES } from '../lib/git.mjs';
+import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
 import { daAncora, escopoDaTask, fecharJulgamentos, pontaDaSpec, projetarEmendas, quemRedigeNaAncora, rotuloDaAncora, SESSAO_EMENDAS, shaAceito, validarAplicacao, validarJulgamento, validarProposta } from '../dist/emenda.js';
@@ -932,6 +933,37 @@ function configDoCommit(raiz) {
     const cfg = JSON.parse(git(raiz, 'show', 'HEAD:harness.config.json'));
     return cfg !== null && typeof cfg === 'object' && !Array.isArray(cfg) ? cfg : {};
   } catch { return {}; }
+}
+
+/**
+ * GM-28 T7 (REQ-FLX-1): a checagem rápida do `concluir`. `gates.rapidos` vem do commit base (a fonte de `gates.suites`), nunca da árvore de trabalho. Sem a chave (ou com a lista vazia) não faz nada, sem aviso.
+ * Com a chave: (1) arquivo RASTREADO modificado e não commitado na worktree ⇒ `arvore_suja`, antes de rodar qualquer comando (o `concluir` grava o sha da branch: lint sobre conserto sem commit aprovaria
+ * código que o revisor não recebe; arquivo não rastreado não conta); (2) cada comando roda na worktree, com o TMPDIR dela: vermelho ⇒ `rapido_vermelho` com o nome e as últimas 40 linhas; estourou o teto
+ * (60 s por comando, 90 s no total) ⇒ `rapido_lento`, e o processo morre com os filhos. Toda recusa vem antes de gravar: nada é gravado e a rodada não conta. Vale também na reentrega (`--motivo`).
+ */
+async function conferirRapidos(c, wt, task) {
+  const { rapidos, erros } = rapidosDaConfig(configDoCommit(c.raiz));
+  if (erros.length > 0) throw new Falha('rapidos_invalidos', `${erros.join('; ')}; nada foi gravado`, { erros });
+  if (rapidos.length === 0) return;
+  let sujos;
+  try {
+    sujos = git(wt, 'diff', '--name-only', '-z', '--ignore-submodules=none', 'HEAD').split('\0').filter(Boolean);
+  } catch (e) {
+    throw falhaDeRepositorio(wt, e, `não li o estado da worktree de ${task}`);
+  }
+  if (sujos.length > 0) {
+    const nomes = sujos.slice(0, 5).join(', ');
+    throw new Falha('arvore_suja', `a worktree de ${task} tem ${sujos.length} arquivo(s) rastreado(s) modificado(s) sem commit (${nomes}${sujos.length > 5 ? ` e mais ${sujos.length - 5}` : ''}): o concluir grava o sha da branch e o revisor só recebe o que está no commit; faça o commit ou desfaça a mudança e repita; nenhuma checagem rodou e nada foi gravado`, { arquivos: sujos });
+  }
+  const tmp = garantirTmpExterno(wt).dir;
+  const tetos = tetosDoAmbiente(process.env);
+  const r = await rodarRapidos({ rapidos, cwd: wt, env: { ...ambienteGit(), TMPDIR: tmp }, tetos });
+  if (r.ok) return;
+  if (r.motivo === 'lento') {
+    const quanto = r.limite === 'total' ? `o total de ${tetos.total / 1000} s` : `${tetos.cmd / 1000} s`;
+    throw new Falha('rapido_lento', `gates.rapidos "${r.nome}" passou de ${quanto} e foi encerrado com os filhos dele; o commit não foi checado: deixe o comando mais curto e repita; nada foi gravado${r.saida === '' ? '' : `\n${r.saida}`}`, { nome: r.nome, limite: r.limite, saida: r.saida });
+  }
+  throw new Falha('rapido_vermelho', `gates.rapidos "${r.nome}" ${r.rc !== undefined ? `saiu ${r.rc}` : `terminou por sinal (${r.sinal})`}; conserte, faça o commit e repita o concluir; nada foi gravado\n${r.saida}`, { nome: r.nome, saida: r.saida, ...(r.rc !== undefined ? { rc: r.rc } : { sinal: r.sinal }) });
 }
 
 /**
@@ -2852,6 +2884,8 @@ async function executar(argv, cwd) {
         const liberada = daTask.slice(i + 1).some((e) => e.tipo === 'task.reaberta' && (e.dados?.origem === 'dono' || e.dados?.origem === 'sombra'));
         if (!liberada) throw new Falha('sha_igual', `o sha ${sha.slice(0, 12)} é o do último task.concluida de ${task}: faça o commit novo antes de concluir; nada foi gravado`);
       };
+      // GM-28 T7 (REQ-FLX-1): a checagem rápida do projeto, antes de gravar e fora da trava do diário (até 90 s); vale também na reentrega.
+      await conferirRapidos(c, wt, task);
       const evento = gravar(c, plano, 'task.concluida', { task, sha, ...(forma.motivo !== undefined ? { motivo: forma.motivo } : {}) }, shaIgual);
       // GM-33 T23 (REQ-CTX-1): o relatório e o recibo do implementador vão para a entrega; a entrega n é a contagem de `task.concluida` da task (a que acabou de ser gravada inclusive). Ausente é aviso, nunca recusa.
       const entrega = entregarRelatorioDaTask(c, plano, task, wt, 'implementador', (eventos) => eventos.filter((e) => e.tipo === 'task.concluida' && e.dados?.task === task).length, { shaEsperado: sha, resultado: 'concluida' });
