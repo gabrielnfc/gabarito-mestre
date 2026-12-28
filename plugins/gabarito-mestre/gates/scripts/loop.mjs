@@ -948,34 +948,68 @@ function configDoCommit(raiz) {
 }
 
 /**
- * GM-28 T7 (REQ-FLX-1): a checagem rápida do `concluir`. `gates.rapidos` vem do commit base (a fonte de `gates.suites`), nunca da árvore de trabalho. Sem a chave (ou com a lista vazia) não faz nada, sem aviso.
- * Com a chave: (1) arquivo RASTREADO modificado e não commitado na worktree ⇒ `arvore_suja`, antes de rodar qualquer comando (o `concluir` grava o sha da branch: lint sobre conserto sem commit aprovaria
- * código que o revisor não recebe; arquivo não rastreado não conta); (2) cada comando roda na worktree, com o TMPDIR dela: vermelho ⇒ `rapido_vermelho` com o nome e as últimas 40 linhas; estourou o teto
- * (60 s por comando, 90 s no total) ⇒ `rapido_lento`, e o processo morre com os filhos. Toda recusa vem antes de gravar: nada é gravado e a rodada não conta. Vale também na reentrega (`--motivo`).
+ * A config do commit base para a checagem rápida: ausente no commit ⇒ `{}` (sem checagem); `git` que falha ou JSON que não é objeto ⇒ recusa com a causa (nunca vira "sem checagem" em silêncio).
+ * `configDoCommit` segue como era para os outros chamadores.
  */
-async function conferirRapidos(c, wt, task) {
-  const { rapidos, erros } = rapidosDaConfig(configDoCommit(c.raiz));
+function configDoCommitParaRapidos(raiz) {
+  let existe;
+  try { existe = git(raiz, 'ls-tree', '--name-only', 'HEAD', '--', 'harness.config.json') !== ''; } catch (e) { throw falhaDeRepositorio(raiz, e, 'não li a config do commit base'); }
+  if (!existe) return {};
+  let texto;
+  try { texto = git(raiz, 'show', 'HEAD:harness.config.json'); } catch (e) { throw falhaDeRepositorio(raiz, e, 'não li a config do commit base'); }
+  let cfg;
+  try { cfg = JSON.parse(texto); } catch (e) { throw new Falha('config_ilegivel', `o harness.config.json do commit base não é JSON válido (${e.message}); conserte e repita; nada foi gravado`); }
+  if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Falha('config_ilegivel', 'o harness.config.json do commit base não é um objeto; conserte e repita; nada foi gravado');
+  return cfg;
+}
+
+/** Arquivos rastreados diferentes do HEAD (modificados, apagados, staged) na worktree. */
+function arquivosSujos(wt, task) {
+  try { return git(wt, 'diff', '--name-only', '-z', '--ignore-submodules=untracked', 'HEAD').split('\0').filter(Boolean); } catch (e) { throw falhaDeRepositorio(wt, e, `não li o estado da worktree de ${task}`); }
+}
+
+const listaDeArquivos = (sujos) => `${sujos.slice(0, 5).join(', ')}${sujos.length > 5 ? ` e mais ${sujos.length - 5}` : ''}`;
+
+/**
+ * GM-28 T7 (REQ-FLX-1): a checagem rápida do `concluir`. `gates.rapidos` vem do commit base (a fonte de `gates.suites`), nunca da árvore de trabalho. Sem a chave (ou com a lista vazia) não faz nada, sem aviso.
+ * Com a chave, o que se confere é o commit que o revisor recebe: `sha` é o da branch, lido 1 vez pelo `concluir` e o mesmo que ele grava. (1) Antes: `conferirAntes` (transição e sha_igual, sem gravar),
+ * HEAD == sha (senão `head_fora_da_branch`) e nenhum arquivo RASTREADO modificado sem commit (senão `arvore_suja`); não rastreado não conta. (2) Cada comando roda na worktree, com o TMPDIR dela: vermelho ⇒
+ * `rapido_vermelho` com o nome e as últimas 40 linhas; estourou o teto (60 s por comando, 90 s no total) ⇒ `rapido_lento`. (3) Depois: HEAD e branch ainda == sha e árvore limpa, senão `rapido_mudou_arvore`
+ * (comando que conserta o arquivo, como `eslint --fix`, deixaria o erro no commit que o revisor recebe). Toda recusa vem antes de gravar: nada é gravado e a rodada não conta. Vale também na reentrega (`--motivo`).
+ */
+async function conferirRapidos(c, wt, task, sha, conferirAntes) {
+  const { rapidos, erros } = rapidosDaConfig(configDoCommitParaRapidos(c.raiz));
   if (erros.length > 0) throw new Falha('rapidos_invalidos', `${erros.join('; ')}; nada foi gravado`, { erros });
   if (rapidos.length === 0) return;
-  let sujos;
-  try {
-    sujos = git(wt, 'diff', '--name-only', '-z', '--ignore-submodules=none', 'HEAD').split('\0').filter(Boolean);
-  } catch (e) {
-    throw falhaDeRepositorio(wt, e, `não li o estado da worktree de ${task}`);
-  }
+  conferirAntes();
+  let head;
+  try { head = git(wt, 'rev-parse', 'HEAD'); } catch (e) { throw falhaDeRepositorio(wt, e, `não li o HEAD da worktree de ${task}`); }
+  if (head !== sha) throw new Falha('head_fora_da_branch', `o HEAD da worktree de ${task} (${head.slice(0, 12)}) não é o commit da branch (${sha.slice(0, 12)}) que o concluir grava e o revisor recebe: volte a worktree para a branch e repita; nenhuma checagem rodou e nada foi gravado`, { head, sha });
+  const sujos = arquivosSujos(wt, task);
   if (sujos.length > 0) {
-    const nomes = sujos.slice(0, 5).join(', ');
-    throw new Falha('arvore_suja', `a worktree de ${task} tem ${sujos.length} arquivo(s) rastreado(s) modificado(s) sem commit (${nomes}${sujos.length > 5 ? ` e mais ${sujos.length - 5}` : ''}): o concluir grava o sha da branch e o revisor só recebe o que está no commit; faça o commit ou desfaça a mudança e repita; nenhuma checagem rodou e nada foi gravado`, { arquivos: sujos });
+    throw new Falha('arvore_suja', `a worktree de ${task} tem ${sujos.length} arquivo(s) rastreado(s) modificado(s) sem commit (${listaDeArquivos(sujos)}): o concluir grava o sha da branch e o revisor só recebe o que está no commit; faça o commit ou desfaça a mudança e repita; nenhuma checagem rodou e nada foi gravado`, { arquivos: sujos });
   }
   const tmp = garantirTmpExterno(wt).dir;
   const tetos = tetosDoAmbiente(process.env);
   const r = await rodarRapidos({ rapidos, cwd: wt, env: { ...ambienteGit(), TMPDIR: tmp }, tetos });
-  if (r.ok) return;
-  if (r.motivo === 'lento') {
+  if (!r.ok && r.motivo === 'lento') {
     const quanto = r.limite === 'total' ? `do total de ${tetos.total / 1000} s` : `de ${tetos.cmd / 1000} s`;
-    throw new Falha('rapido_lento', `gates.rapidos "${r.nome}" passou ${quanto} e foi encerrado com os filhos dele; o commit não foi checado: deixe o comando mais curto e repita; nada foi gravado${r.saida === '' ? '' : `\n${r.saida}`}`, { nome: r.nome, limite: r.limite, saida: r.saida });
+    throw new Falha('rapido_lento', `gates.rapidos "${r.nome}" passou ${quanto} e foi interrompido (SIGKILL no grupo de processos dele; quem saiu do grupo, como setsid ou daemon, não é alcançado); o commit não foi checado: deixe o comando mais curto e repita; nada foi gravado${r.saida === '' ? '' : `\n${r.saida}`}`, { nome: r.nome, limite: r.limite, saida: r.saida });
   }
-  throw new Falha('rapido_vermelho', `gates.rapidos "${r.nome}" ${r.rc !== undefined ? `saiu ${r.rc}` : `terminou por sinal (${r.sinal})`}; conserte, faça o commit e repita o concluir; nada foi gravado\n${r.saida}`, { nome: r.nome, saida: r.saida, ...(r.rc !== undefined ? { rc: r.rc } : { sinal: r.sinal }) });
+  if (!r.ok) {
+    throw new Falha('rapido_vermelho', `gates.rapidos "${r.nome}" ${r.rc !== undefined ? `saiu ${r.rc}` : `terminou por sinal (${r.sinal})`}; conserte, faça o commit e repita o concluir; nada foi gravado\n${r.saida}`, { nome: r.nome, saida: r.saida, ...(r.rc !== undefined ? { rc: r.rc } : { sinal: r.sinal }) });
+  }
+  // depois dos comandos: o que passou foi o commit que o revisor recebe?
+  let headDepois;
+  let ramoDepois;
+  try { headDepois = git(wt, 'rev-parse', 'HEAD'); ramoDepois = git(wt, 'rev-parse', `refs/heads/${ramo(c, task)}`); } catch (e) { throw falhaDeRepositorio(wt, e, `não li o HEAD da worktree de ${task}`); }
+  if (headDepois !== sha || ramoDepois !== sha) {
+    throw new Falha('rapido_mudou_arvore', `a checagem mudou o commit de ${task} (era ${sha.slice(0, 12)}, agora HEAD ${headDepois.slice(0, 12)} e branch ${ramoDepois.slice(0, 12)}): o que passou não é o que o revisor recebe; faça o commit e repita; nada foi gravado`, { sha, head: headDepois, ramo: ramoDepois });
+  }
+  const sujosDepois = arquivosSujos(wt, task);
+  if (sujosDepois.length > 0) {
+    throw new Falha('rapido_mudou_arvore', `a checagem mudou arquivo: ${listaDeArquivos(sujosDepois)} (${sujosDepois.length} rastreado(s) diferente(s) do commit de ${task}): faça o commit e repita; nada foi gravado`, { arquivos: sujosDepois });
+  }
 }
 
 /**
@@ -2896,9 +2930,14 @@ async function executar(argv, cwd) {
         const liberada = daTask.slice(i + 1).some((e) => e.tipo === 'task.reaberta' && (e.dados?.origem === 'dono' || e.dados?.origem === 'sombra'));
         if (!liberada) throw new Falha('sha_igual', `o sha ${sha.slice(0, 12)} é o do último task.concluida de ${task}: faça o commit novo antes de concluir; nada foi gravado`);
       };
-      // GM-28 T7 (REQ-FLX-1): a checagem rápida do projeto, antes de gravar e fora da trava do diário (até 90 s); vale também na reentrega.
-      await conferirRapidos(c, wt, task);
-      const evento = gravar(c, plano, 'task.concluida', { task, sha, ...(forma.motivo !== undefined ? { motivo: forma.motivo } : {}) }, shaIgual);
+      const dadosConcluida = { task, sha, ...(forma.motivo !== undefined ? { motivo: forma.motivo } : {}) };
+      // GM-28 T7 (REQ-FLX-1): a checagem rápida do projeto, antes de gravar e fora da trava do diário (até 90 s); vale também na reentrega. `conferirAntes` roda as recusas do gravar (transição, sha_igual) sem gravar.
+      const SO_CONFERIR = new Error('so-conferir');
+      const conferirAntes = () => {
+        try { gravar(c, plano, 'task.concluida', dadosConcluida, (candidato, eventos) => { shaIgual(candidato, eventos); throw SO_CONFERIR; }); } catch (e) { if (e !== SO_CONFERIR) throw e; }
+      };
+      await conferirRapidos(c, wt, task, sha, conferirAntes);
+      const evento = gravar(c, plano, 'task.concluida', dadosConcluida, shaIgual);
       // GM-33 T23 (REQ-CTX-1): o relatório e o recibo do implementador vão para a entrega; a entrega n é a contagem de `task.concluida` da task (a que acabou de ser gravada inclusive). Ausente é aviso, nunca recusa.
       const entrega = entregarRelatorioDaTask(c, plano, task, wt, 'implementador', (eventos) => eventos.filter((e) => e.tipo === 'task.concluida' && e.dados?.task === task).length, { shaEsperado: sha, resultado: 'concluida' });
       return { evento, ...entrega };
