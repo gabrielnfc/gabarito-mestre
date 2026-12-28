@@ -75,22 +75,33 @@ test('veredito-entrega-sha-errado: sha que não é o HEAD recusa, sem gravar (co
     assert.match(r.j.mensagem, new RegExp(head.slice(0, 12)), 'a mensagem mostra o HEAD de verdade');
     assert.match(r.j.mensagem, /nada foi gravado/);
   }
-  // a forma do sha é conferida antes de olhar o git
-  for (const sha of [head.slice(0, 12), head.toUpperCase(), `${head}0`, 'a'.repeat(63), 'a'.repeat(65)]) recusa(amb, args(amb, 'APROVADO', { sha }), 'argumento_invalido');
   assert.equal(amb.cli(args(amb, 'APROVADO', { sha: head })).rc, 0, 'o HEAD de agora grava');
 });
 
-test('veredito-entrega-aprovado-com-major: APROVADO com BLOCKER ou MAJOR recusa, com o código próprio; o mesmo número em REPROVADO grava', () => {
+test('veredito-entrega-sha-forma: sha fora da forma (12 hex, maiúsculas, 41, 63 e 65 hex) é argumento inválido, antes de olhar o git, sem gravar', () => {
+  const amb = ambiente({ plano: UM });
+  relatorio(amb);
+  const head = amb.topo();
+  for (const sha of [head.slice(0, 12), head.toUpperCase(), `${head}0`, 'a'.repeat(63), 'a'.repeat(65)]) recusa(amb, args(amb, 'APROVADO', { sha }), 'argumento_invalido');
+});
+
+test('veredito-entrega-aprovado-com-major: APROVADO com BLOCKER ou MAJOR recusa, com o código próprio, sem gravar', () => {
   const amb = ambiente({ plano: UM });
   relatorio(amb);
   for (const [blocker, major] of [[1, 0], [0, 1], [2, 3]]) {
     const r = recusa(amb, args(amb, 'APROVADO', { blocker, major }), 'aprovado_com_grave');
     assert.match(r.j.mensagem, /APROVADO/);
     assert.match(r.j.mensagem, /nada foi gravado/);
-    assert.equal(amb.cli(args(amb, 'REPROVADO', { blocker, major })).rc, 0, `REPROVADO ${blocker}/${major} grava`);
   }
+});
+
+test('veredito-entrega-reprovado-com-grave-grava: o mesmo número que recusa o APROVADO grava no REPROVADO; APROVADO com 0 e 0 grava', () => {
+  const amb = ambiente({ plano: UM });
+  relatorio(amb);
+  for (const [blocker, major] of [[1, 0], [0, 1], [2, 3]]) assert.equal(amb.cli(args(amb, 'REPROVADO', { blocker, major })).rc, 0, `REPROVADO ${blocker}/${major} grava`);
   assert.equal(gravados(amb).length, 3);
   assert.equal(amb.cli(args(amb, 'APROVADO')).rc, 0, 'APROVADO com 0 e 0 grava');
+  assert.equal(gravados(amb).length, 4);
 });
 
 test('veredito-entrega-relatorio: ausente, vazio, só branco, pasta, grande, fora do repositório, por link (arquivo, pasta e link para fora) e nome acima de 200 ⇒ recusa; dentro grava o caminho relativo', () => {
@@ -205,6 +216,8 @@ test('veredito-entrega-modulo-confere-a-forma-antes-de-tocar-em-deps: sem o desp
     [['APROVADO'], { ...ok, sha: true }, 'uso', 2],
     [['aprovado'], ok, 'argumento_invalido', 1], [['APROVADO'], { ...ok, sha: 'abc' }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, rodada: '0' }, 'argumento_invalido', 1],
     [['APROVADO'], { ...ok, blocker: '-1' }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, major: '1.5' }, 'argumento_invalido', 1],
+    ...['01', '1000000000000000', 'x'].flatMap((v) => [[['APROVADO'], { ...ok, rodada: v }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, blocker: v }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, major: v }, 'argumento_invalido', 1]]),
+    [['APROVADO'], { ...ok, sha: 'f'.repeat(65) }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, sha: 'f'.repeat(41) }, 'argumento_invalido', 1], [['APROVADO'], { ...ok, sha: SHA_A.toUpperCase() }, 'argumento_invalido', 1],
     [['APROVADO'], { ...ok, blocker: '1' }, 'aprovado_com_grave', 1], [['APROVADO'], { ...ok, major: '2' }, 'aprovado_com_grave', 1],
   ];
   for (const [pos, flags, erro, rc] of casos) {
