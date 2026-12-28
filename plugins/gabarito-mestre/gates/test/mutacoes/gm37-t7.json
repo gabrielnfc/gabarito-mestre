@@ -106,7 +106,7 @@
  {
   "nome": "T7e_stop_com_git_parado_cala",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (lida.parado !== undefined) return avisoGitParado(raiz, lida.parado);",
+  "de": "if (lida.parado !== undefined) return avisoGitParado(raiz, lida.parado, entrada);",
   "para": "if (lida.parado !== undefined) return null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-parado-diz-a-causa\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -165,6 +165,118 @@
   "de": "orfaos: candidatos.filter((n) => !vivos.has(n))",
   "para": "orfaos: candidatos",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"banco-achada\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2a_stop_sem_prazo_curto_no_worktree_list",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "b.mod.definirPrazoGit(prazoDe(PRAZO_WORKTREE_MS));",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-git-travado-na-lista\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2b_stop_prazo_do_worktree_list_e_o_do_hook",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const PRAZO_WORKTREE_MS = 1500;",
+  "para": "const PRAZO_WORKTREE_MS = 5000;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-git-travado-na-lista\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2c_stop_prazo_curto_nao_volta_ao_padrao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "finally { b.mod.definirPrazoGit(); }",
+  "para": "finally { /* sem restaurar */ }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-prazo-volta\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2d_stop_git_ignora_o_orcamento",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "timeout: prazoDe(PRAZO_CHAMADA_MS), stdio: ['ignore', 'pipe', 'ignore']",
+  "para": "timeout: PRAZO_CHAMADA_MS, stdio: ['ignore', 'pipe', 'ignore']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-git-travado-na-soma\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2e_stop_orcamento_sem_fundo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "Math.max(1, Math.min(max, fimDoOrcamento - Date.now()))",
+  "para": "Math.max(0, Math.min(max, fimDoOrcamento - Date.now()))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-git-travado-na-soma\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2f_stop_orcamento_maior_que_o_hook",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "export const ORCAMENTO_GIT_MS = 3500;",
+  "para": "export const ORCAMENTO_GIT_MS = 6000;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-git-travado-na-soma\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2g_doctor_descarta_o_aviso_do_modulo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "if (d.aviso !== null && d.aviso !== undefined) avisos.push(",
+  "para": "if (false) avisos.push(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-aviso-do-modulo\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2h_stop_R2_raiz_em_vez_da_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "onde = await ondeEstaATask(raizPrincipal(raiz), entrega, acao.task);",
+  "para": "onde = await ondeEstaATask(raiz, entrega, acao.task);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-de-dentro-da-worktree\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2i_doctor_R1_pasta_das_worktrees_da_propria_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "const pasta = join(raizPrincipalDe(ix.root), '.harness', 'worktrees');",
+  "para": "const pasta = join(ix.root, '.harness', 'worktrees');",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-de-dentro-da-worktree\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2j_doctor_secundario_sem_git_diz_sem_worktrees",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+  "de": "if (gitEhArquivo && baseDaEntrega !== null) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"doctor-de-dentro-da-worktree\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2k_stop_git_parado_avisa_com_pausar",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return null;\n  return aviso(",
+  "para": "return aviso(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"PAUSAR\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2l_stop_git_parado_avisa_com_subagente_vivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "  if (temTrabalhoVivo(entrada.background_tasks)) return null;\n  if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return null;",
+  "para": "  if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"subagente vivo\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2m_stop_git_parado_avisa_com_entrega_publicada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (dg.ok && dg.mod.entregaPublicada(raiz, entrega, sessao)) return null;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"entrega publicada\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7r2n_banco_de_dentro_da_worktree_ignora_o_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/db-template.mjs",
+  "de": "const vivos = bancosVivos(entrega, worktreesVivas(raiz));",
+  "para": "const vivos = new Set();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"banco-de-dentro-da-worktree\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

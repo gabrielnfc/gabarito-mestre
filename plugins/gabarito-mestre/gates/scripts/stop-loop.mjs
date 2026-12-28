@@ -79,9 +79,20 @@ const curto = (s, n = 200) => String(s).replace(/[\r\n\t]+/g, ' ').slice(0, n);
 /** Id vindo do plano entra em texto de aviso: só letras, números e pontuação mansa, tamanho limitado. */
 const limpo = (s) => String(s).replace(/[^\p{L}\p{N}._:/\- ]/gu, '?').slice(0, 60);
 
+/**
+ * Orçamento de git do Stop: o hook tem 5 s (hooks/hooks.json) e o git dele soma as chamadas do próprio Stop (`git()`, `branchDoGit` e o `worktree list` de `ondeEstaATask`). Cada uma leva o menor entre o seu prazo e o que resta
+ * de `ORCAMENTO_GIT_MS` desde o início da decisão (mínimo 1 ms: sem orçamento a chamada falha na hora, nunca fica sem prazo). Conta: 3500 ms de git mais o resto do hook (subir o node, ler diário e plano, o `ps` das donas)
+ * deixa 1 s ou mais de folga abaixo dos 5 s. Fora do `decidir` (o relógio chama `situacaoDoStop` direto) `fimDoOrcamento` é null e valem os prazos cheios.
+ */
+export const ORCAMENTO_GIT_MS = 3500;
+const PRAZO_CHAMADA_MS = 2000;
+const PRAZO_WORKTREE_MS = 1500;
+let fimDoOrcamento = null;
+const prazoDe = (max) => (fimDoOrcamento === null ? max : Math.max(1, Math.min(max, fimDoOrcamento - Date.now())));
+
 function git(cwd, args) {
   try {
-    const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: prazoDe(PRAZO_CHAMADA_MS), stdio: ['ignore', 'pipe', 'ignore'] });
     const t = r.status === 0 ? r.stdout.trim() : '';
     return t === '' ? null : t.split('\n')[0];
   } catch {
@@ -97,7 +108,7 @@ async function carregarBase() {
   if (baseCarga === undefined) {
     try {
       const mod = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
-      baseCarga = typeof mod.acharWorktree === 'function' ? { ok: true, mod } : { ok: false, erro: 'exports ausentes' };
+      baseCarga = typeof mod.acharWorktree === 'function' && typeof mod.definirPrazoGit === 'function' ? { ok: true, mod } : { ok: false, erro: 'exports ausentes' };
     } catch (e) {
       baseCarga = { ok: false, erro: curto(e?.code ?? e?.name ?? 'erro', 60) };
     }
@@ -112,7 +123,10 @@ async function carregarBase() {
 export async function ondeEstaATask(raizDoPrincipal, entrega, task) {
   const b = await carregarBase();
   if (!b.ok) return { estado: 'git_falhou', causa: `lib/base-entrega.mjs não carregou (${b.erro})` };
-  const r = b.mod.acharWorktree(raizDoPrincipal, entrega, task);
+  // o `worktree list` é a única chamada do módulo aqui; o prazo dele sai do orçamento do Stop (o padrão do módulo, 5 s, é o limite inteiro do hook)
+  let r;
+  b.mod.definirPrazoGit(prazoDe(PRAZO_WORKTREE_MS));
+  try { r = b.mod.acharWorktree(raizDoPrincipal, entrega, task); } finally { b.mod.definirPrazoGit(); }
   if (r.estado === 'achada') {
     const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
     return { estado: 'achada', caminho: relative(real(raizDoPrincipal), real(r.caminho)) };
@@ -382,18 +396,13 @@ function lerEntrada(texto) {
 }
 
 /**
- * Entrega da branch pela MESMA regra do `loop.mjs` e do cartão (`idDaBranch` com `idPadraoDe`, GM-15 hotfix): `hotfix/GM-15-alpha2` ⇒ GM-15.
- * `dist/trilha.js` ausente ⇒ cai em `inferirPbi` (o aviso de dist ausente vem dos outros módulos, mais adiante). Nunca lança.
- */
-const PRAZO_GIT_MS = 2000;
-
-/**
  * A branch do checkout, pelo git: `{ branch }` ou `{ parado }` com a causa quando o git NÃO devolveu a branch (ausente, estourou o prazo, saiu com erro).
  * HEAD solto também sai sem branch (rc 1, sem texto) e cai em `parado`: quem decide se isso é falha é `avisoGitParado`, que lê o arquivo HEAD e cala o HEAD solto.
  */
 function branchDoGit(raiz) {
-  const r = spawnSync('git', ['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: raiz, encoding: 'utf8', timeout: PRAZO_GIT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (r.error) return { parado: r.error.code === 'ETIMEDOUT' ? `o git não respondeu em ${PRAZO_GIT_MS / 1000} s` : `o git não rodou (${curto(r.error.code ?? r.error.message, 60)})` };
+  const prazo = PRAZO_CHAMADA_MS; // a 1ª chamada do Stop: com o git parado aqui a decisão acaba na hora (nada mais roda git), então o orçamento ainda está inteiro
+  const r = spawnSync('git', ['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: raiz, encoding: 'utf8', timeout: prazo, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error) return { parado: r.error.code === 'ETIMEDOUT' ? `o git não respondeu em ${Math.ceil(prazo / 100) / 10} s` : `o git não rodou (${curto(r.error.code ?? r.error.message, 60)})` };
   if (r.status === 0) return { branch: r.stdout.trim().split('\n')[0] || null };
   const texto = String(r.stderr ?? '').trim().split('\n')[0];
   return { parado: `o git saiu com ${r.status ?? r.signal}${texto === '' ? '' : `: ${curto(texto, 80)}`}` };
@@ -420,15 +429,25 @@ function branchPorArquivo(raiz) {
  * O git não rodou: sem ele não se sabe a branch, então "há loop" sai dos arquivos (a branch do `HEAD` e o `plano.json` da entrega, com o padrão de id de fábrica). Com loop, `systemMessage` com a causa, nunca `block`;
  * sem loop (HEAD solto, fora de repositório, sem plano, id que não é de entrega) segue em silêncio, como sempre.
  */
-async function avisoGitParado(raiz, causa) {
+async function avisoGitParado(raiz, causa, entrada) {
   const branch = branchPorArquivo(raiz);
   if (branch === null) return null;
   const entrega = await entregaDaBranch(raiz, branch, PADROES.idPadrao);
   if (entrega === null) return null;
+  // os mesmos silêncios do Stop com o git bom (e da 2.9.0): entrega publicada, plano ausente, subagente vivo e PAUSAR; todos por arquivo, sem rodar o git de novo
+  const sessao = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
+  const dg = await carregar('guarda');
+  if (dg.ok && dg.mod.entregaPublicada(raiz, entrega, sessao)) return null;
   try { if (!statSync(join(raiz, '.harness', 'entregas', entrega, 'plano.json')).isFile()) return null; } catch { return null; }
+  if (temTrabalhoVivo(entrada.background_tasks)) return null;
+  if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return null;
   return aviso(`Loop da entrega ${limpo(entrega)}: ${causa}; não consegui conferir se há ação pendente, então o Stop não decide nada desta vez (não bloqueia).`);
 }
 
+/**
+ * Entrega da branch pela MESMA regra do `loop.mjs` e do cartão (`idDaBranch` com `idPadraoDe`, GM-15 hotfix): `hotfix/GM-15-alpha2` ⇒ GM-15.
+ * `dist/trilha.js` ausente ⇒ cai em `inferirPbi` (o aviso de dist ausente vem dos outros módulos, mais adiante). Nunca lança.
+ */
 async function entregaDaBranch(raiz, branch, idPadrao = undefined) {
   try {
     const dt = await carregar('trilha');
@@ -592,7 +611,11 @@ function acrescentarAvisos(saida, ctx) {
 /** Núcleo do hook. Devolve o objeto a imprimir, ou `null` para silêncio. */
 export async function executar(texto, ambiente = process.env, cwdProcesso = process.cwd()) {
   const ctx = {};
-  return acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
+  try {
+    return acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
+  } finally {
+    fimDoOrcamento = null; // quem chama em processo (teste, relógio) não herda um orçamento já gasto
+  }
 }
 
 /**
@@ -611,6 +634,7 @@ async function carregarPodeTrabalhar(ambiente) {
 }
 
 async function decidir(texto, ambiente, cwdProcesso, ctx) {
+  fimDoOrcamento = Date.now() + ORCAMENTO_GIT_MS; // o relógio do orçamento de git do hook (ver `ORCAMENTO_GIT_MS`)
   const { entrada, aviso: erroEntrada } = lerEntrada(texto);
   if (erroEntrada) return erroEntrada;
   const podeTrabalhar = await carregarPodeTrabalhar(ambiente);
@@ -621,7 +645,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     .find((r) => r !== null) ?? null;
   if (raiz === null) return null;
   const lida = branchDoGit(raiz);
-  if (lida.parado !== undefined) return avisoGitParado(raiz, lida.parado);
+  if (lida.parado !== undefined) return avisoGitParado(raiz, lida.parado, entrada);
   const branch = lida.branch;
   if (branch === null) return null;
   const entrega = await entregaDaBranch(raiz, branch);
