@@ -404,7 +404,7 @@ function semSecundarios(raiz) {
 }
 
 /**
- * O plano da entrega como a prova o lê, com o checkout dela (`dirDoPlano`). `busca` (opcional, `novaBusca`) é a parcela da procura: esgotada, lança `SemOrcamento`; antes dela, cada git do módulo vale `min(1 s, o que resta)`. Raiz sem secundário não pergunta ao git.
+ * O plano da entrega como a prova o lê, com o checkout dela (`dirDoPlano`). `busca` (`novaBusca`) é a parcela da procura: esgotada, lança `SemOrcamento`; antes dela, cada git do módulo vale `min(1 s, o que resta)`. Raiz sem secundário não pergunta ao git.
  * O que existe na raiz e não se lê como arquivo (link quebrado, pasta, sem permissão) fica `ilegivel` e NUNCA cede ao secundário: só o que não existe é ausente (GM-36 T9 r2).
  * `{ estado, arquivos?, motivo?, dir, aviso }`.
  */
@@ -417,7 +417,7 @@ function planoDaEntrega(raiz, id, busca) {
     if (!legivel) return { ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso: null };
   }
   if (semSecundarios(raiz)) return { ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso: null };
-  const d = busca === undefined ? dirDoPlano(raiz, id) : buscando(busca, () => dirDoPlano(raiz, id));
+  const d = buscando(busca, () => dirDoPlano(raiz, id));
   return { ...lerPlanoDaProva(d.dir), dir: d.dir, aviso: d.aviso };
 }
 
@@ -429,7 +429,7 @@ function pastaDaEntrega(raiz, id, busca) {
   const dir = diario.dirEntrega(raiz, id);
   if (existe(dir)) return { ok: ehPasta(dir), aviso: null };
   if (semSecundarios(raiz)) return { ok: false, aviso: null };
-  const l = busca === undefined ? checkoutParaLer(raiz, id) : buscando(busca, () => checkoutParaLer(raiz, id));
+  const l = buscando(busca, () => checkoutParaLer(raiz, id));
   const ok = l.motivo === 'secundario' && ehPasta(join(l.caminho, '.harness', 'entregas', id));
   return { ok, aviso: ok ? null : l.aviso };
 }
