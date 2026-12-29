@@ -18,8 +18,8 @@
  {
   "nome": "T7c_roda_a_chave_da_arvore_de_trabalho",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "rapidosDaConfig(configDoCommitParaRapidos(c.raiz))",
-  "para": "rapidosDaConfig(JSON.parse(readFileSync(join(c.raiz, 'harness.config.json'), 'utf8')))",
+  "de": "rapidosDaConfig(configDoCommitParaRapidos(checkoutDe(c)))",
+  "para": "rapidosDaConfig(JSON.parse(readFileSync(join(checkoutDe(c), 'harness.config.json'), 'utf8')))",
   "teste": "node --experimental-strip-types --test --test-name-pattern=rapidos-do-commit-base test/concluir-rapidos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -98,7 +98,7 @@
  {
   "nome": "T7m_a_chave_da_task_conta",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "rapidosDaConfig(configDoCommitParaRapidos(c.raiz));",
+  "de": "rapidosDaConfig(configDoCommitParaRapidos(checkoutDe(c)));",
   "para": "rapidosDaConfig(configDoCommitParaRapidos(wt));",
   "teste": "node --experimental-strip-types --test --test-name-pattern=config-do-commit-base-mesmo-com-commit-da-task test/concluir-rapidos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
