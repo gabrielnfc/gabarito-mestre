@@ -704,7 +704,7 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
  * Limite (vai à T12): o `rev-parse --git-common-dir` (`pausado`, `raizPrincipal`) e o `for-each-ref` da leitura do config de origin/HEAD (`idPadraoDe`, em `entregaDaBranch`) são anteriores à T13, o 1º com prazo de 2 s e o 2º (`gitSeguro` de lib/config.mjs, compartilhado) sem prazo
  * nenhum: dar prazo ao 2º muda o que o config de origin/HEAD decide em todo leitor dele. Com um deles parado o Stop passa dos 5 s do hook e sai mudo, como a 2.9.0 (que o fazia também com o plano em B). Esta função não os usa e nada aqui muda o que eles decidem.
  */
-export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now()) {
+async function ondeLerEscolhido(raiz, entrega, branch, inicioMs) {
   const daRaiz = join(raiz, '.harness', 'entregas', entrega);
   const velho = { dirDiario: daRaiz, dirPlano: daRaiz, principal: raiz, aviso: null, ambiguo: false, ilegivel: false };
   if (typeof branch === 'string' && branch.startsWith('wt/')) return velho;
@@ -733,6 +733,34 @@ export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now
     return { ...achado, ...(await escolherPlanoPorData(rd.principal, sec, entrega, Date.now() - inicioMs)) };
   } catch (e) {
     return { ...velho, ilegivel: true, aviso: `a leitura do checkout da entrega falhou (${curto(e?.code ?? e?.name ?? 'erro', 60)})` };
+  }
+}
+
+/**
+ * A invariante do Stop e do relógio (GM-37 T13): com a branch da sessão de uma entrega, nunca mudos se o `plano.json` dela existe em algum checkout que não é o escolhido. A pasta escolhida (`ondeLerEscolhido`) segue a do REQ-PAR-1;
+ * se ela não tem plano e outro lugar registrado (de qualquer branch, ou o checkout da sessão) tem, o resultado é `ambiguo` com o aviso de qual foi lido (nenhum), onde está o outro e o que fazer. Plano na pasta escolhida: nada muda.
+ * A leitura é por arquivo (`lugaresDaEntrega`), só quando a pasta escolhida não tem plano.
+ */
+export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now()) {
+  const r = await ondeLerEscolhido(raiz, entrega, branch, inicioMs);
+  // a sessão de worktree de task (`wt/…`) e o resultado ilegível partem do próprio checkout da sessão, que não tem registro de worktrees (a principal que carrega a entrega responde antes de ler o registro):
+  // `lugaresDaEntrega` não acha lugar nenhum e nada muda, nem a causa que o resultado ilegível já diz
+  try {
+    statSync(join(r.dirPlano, 'plano.json'));
+    return r;
+  } catch (e) {
+    if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') return r;
+  }
+  const dg = await carregar('guarda');
+  try {
+    // `dist/guarda.js` ausente: `dg.mod` não existe, a chamada lança e vale o resultado de antes
+    const onde = dg.mod.lugaresDaEntrega(r.principal, entrega, raiz).lugares.filter((l) => l.plano !== 'ausente');
+    if (onde.length === 0) return r;
+    const lista = onde.map((l) => `${l.caminho}${l.branch === null ? '' : ` em ${l.branch}`}`).join('; ');
+    const dito = `o plano da entrega ${entrega} não está na raiz principal: nenhum plano lido; abra a sessão nesse checkout ou leve o plano à raiz principal (está em ${lista})`;
+    return { ...r, aviso: r.aviso === null ? dito : `${r.aviso}; ${dito}`, ambiguo: true };
+  } catch {
+    return r;
   }
 }
 
@@ -797,7 +825,8 @@ async function escolherPlanoPorData(principal, secundario, entrega, gastoMs) {
  * Sem prazo, ou o git que não responde ou diz 2 ou mais checkouts: `ambiguo` com o aviso, nunca calado.
  */
 async function planoPeloGit(principal, entrega, achado, gastoMs, naRaiz = 'ausente') {
-  const prazo = prazoDoGit(gastoMs, 4);
+  // as perguntas que o estado ainda pode fazer: com a raiz sem plano o `dirDoPlano` só lista as worktrees (1); com plano na raiz, a lista e as 2 datas e o `status` do empate (4)
+  const prazo = prazoDoGit(gastoMs, naRaiz === 'ausente' ? 1 : 4);
   // sem prazo: com plano na raiz vale a raiz (como a 2.9.0), com o aviso; sem plano nela nada se lê (`ambiguo` só pesa quando o plano da pasta escolhida não existe)
   if (prazo === 0) return { ...achado, aviso: `o git está lento: não consegui ${naRaiz === 'ausente' ? 'achar o plano da entrega' : 'conferir em que checkout está o plano da entrega, leio o da raiz'} (o registro das worktrees não diz as branches)`, ambiguo: true };
   const be = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
