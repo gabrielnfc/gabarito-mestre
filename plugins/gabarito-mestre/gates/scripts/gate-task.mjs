@@ -256,9 +256,29 @@ const TETO_FALHAS = 8; const TETO_LINHAS = 30; const TETO_BYTES = 2048; const UL
 const MARGEM = '  | ';
 const OMITIDA = '[linha com possível segredo omitida]';
 const margem = (s) => (MARGEM + s).trimEnd();
+/** As duas regras da chave privada PEM, as mesmas da etapa de deploy (scripts/entrega.mjs); um teste confere a igualdade do texto. */
+const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----/;
+const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----/;
+/**
+ * O bloco PEM inteiro sai trocado por `OMITIDA`, decidido sobre a saída COMPLETA (antes de qualquer corte ou recuo): do BEGIN ao END; BEGIN sem END vai até o fim;
+ * END sem BEGIN, do começo até ele. Assim um corte que perca o BEGIN não libera o corpo da chave.
+ */
+export function semPem(txt) {
+  let s = String(txt); let r = '';
+  for (;;) {
+    const b = PEM_BEGIN.exec(s); const e0 = PEM_END.exec(s);
+    if (e0 && (!b || e0.index < b.index)) { r += OMITIDA; s = s.slice(e0.index + e0[0].length); continue; }
+    if (!b) return r + s;
+    const ini = b.index + b[0].length;
+    const e = PEM_END.exec(s.slice(ini));
+    r += s.slice(0, b.index) + OMITIDA;
+    if (!e) return r;
+    s = s.slice(ini + e.index + e[0].length);
+  }
+}
 const bytesDe = (linhas) => linhas.reduce((t, l) => t + Buffer.byteLength(l) + 1, 0);
 /** A linha da FALHA (nomes e as 6 últimas linhas) também passa pelo canário e só se chama com ele carregado (sem ele a linha não leva nenhuma linha da saída): o que o trecho esconde não pode sair por aqui. */
-const semSegredo = (l) => (recusaCanario(l) === null ? l : OMITIDA);
+const semSegredo = (l) => (recusaCanario(l) === null && !PEM_END.test(l) ? l : OMITIDA);
 const pontos = (s) => { let n = 0; for (const _ of s) n++; return n; };
 /** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço, sem limite aqui); a linha que o canário do diário acusa sai trocada por `OMITIDA` (o canário lê a linha toda, antes de qualquer corte). */
 const linhaLimpa = (v) => { const t = limpoTxt(v, Infinity).trimEnd(); return recusaCanario(t) === null ? t : OMITIDA; };
@@ -301,6 +321,7 @@ function caber(cab, corpo) {
  */
 export function detalheDaFalha(out, red = new Set()) {
   if (recusaCanario === null) return ['  detalhe da falha omitido: o canário de segredo não carregou (dist/diario.js ausente, ilegível ou sem recusaCanario; rode node gates/scripts/build.mjs)'];
+  out = semPem(out);
   const { trechos: todos, declaradas } = falhasParaExibir(out);
   const novos = todos.filter((t) => !red.has(t.nome));
   const mostrar = novos.length ? novos : todos;
@@ -682,7 +703,7 @@ export async function avaliar(opts) {
         : declaradas === null ? ' [saída sem resumo de falhas]'
           : !node && declaradas > 0 ? ` [fail ${declaradas} declarado pelo resumo; RED conhecido só vale para node/TAP]`
           : declaradas !== nomes.length ? ` [${declaradas} falha(s) declarada(s), ${nomes.length} nome(s) reconhecido(s)]` : '';
-      const saida = recusaCanario === null ? '' : `: ${novas.slice(0, 8).map(semSegredo).join(' | ') || s.out.split('\n').slice(-6).map(semSegredo).join(' / ')}`;
+      const saida = recusaCanario === null ? '' : `: ${novas.slice(0, 8).map(semSegredo).join(' | ') || semPem(s.out).split('\n').slice(-6).map(semSegredo).join(' / ')}`;
       falhar(`${s.nome} rc=${s.rc} (${seg}s)${saida}${motivo}`);
       relato.push(...detalheDaFalha(s.out, red));
     }

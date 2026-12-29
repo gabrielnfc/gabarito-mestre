@@ -1006,5 +1006,69 @@
     "para": "if (declaradas > mostrar.length) r.push(",
     "teste": "node --experimental-strip-types --test --test-name-pattern=gate-red-conhecido-nao-traz-trecho test/gate-falha-mensagem.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P1_pem_fora_do_detalhe",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "out = semPem(out);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-no-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P2_pem_fora_das_6_ultimas_da_linha_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "semPem(s.out).split(",
+    "para": "s.out.split(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-na-linha-falha-ultimas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P4_nome_com_so_o_end_sai",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": " && !PEM_END.test(l)",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-nome-na-linha-falha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P5_end_sem_begin_nao_corta_do_comeco",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (e0 && (!b || e0.index < b.index))",
+    "para": "if (false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-semPem-ramos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P6_begin_sem_end_so_ate_a_linha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (!e) return r;",
+    "para": "if (!e) return r + s.slice(ini);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-nas-40-ultimas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P7_texto_depois_da_ultima_chave_se_perde",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (!b) return r + s;",
+    "para": "if (!b) return r;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-semPem-ramos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P8_o_resto_depois_do_end_nao_segue",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "s = s.slice(ini + e.index + e[0].length);",
+    "para": "s = s.slice(ini + e.index);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-semPem-ramos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P9_regra_do_end_diferente_do_deploy",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----/;",
+    "para": "const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-regras-iguais test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
