@@ -83,7 +83,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
-import { acharWorktree, caminhoDaWorktree, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees, worktreesDe } from '../lib/base-entrega.mjs';
+import { acharWorktree, caminhoDaWorktree, checkoutParaEscrever, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees, provarCheckout } from '../lib/base-entrega.mjs';
 import { PADROES } from '../lib/git.mjs';
 import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
@@ -945,6 +945,40 @@ function ramoDoPrincipal(raiz) {
   }
 }
 
+/** O comando que põe a branch da entrega num checkout, com os nomes locais dela; sem branch local (ou sem git para dizer), com o nome a preencher. */
+function saidaSemCheckout(c) {
+  let nomes = [];
+  try {
+    const idPadrao = idPadraoDe(c.raiz);
+    nomes = git(c.raiz, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => !b.startsWith('wt/') && idDaBranch(b, idPadrao) === c.entrega);
+  } catch { /* fica o nome a preencher */ }
+  return `ponha a branch da ${c.entrega} num checkout (git worktree add <pasta> ${nomes.length === 0 ? `<branch da ${c.entrega}>` : nomes.join(' ou ')})`;
+}
+
+/**
+ * GM-37 T8 (REQ-PAR-1, #78, #112): o checkout em que `abrir` e `integrar` ESCREVEM e a branch dele, provada nele mesmo e na hora (`provarCheckout`: a lista do git só diz onde a branch devia estar).
+ * Recusa, com o detalhe e a saída: git que não respondeu ⇒ `git_indisponivel` (visto antes, porque aí também não se sabe a branch do principal); sem checkout único e principal em HEAD solto ⇒
+ * `principal_sem_branch`; sem checkout único, ou pasta que não é o checkout da entrega ⇒ `codigo`, o de cada comando. `nada`: os campos da recusa; `efeito`: o que se afirma que não aconteceu.
+ */
+function destinoDaEscrita(c, codigo, nada, efeito = 'nada foi feito') {
+  const recusa = (erro, texto) => new Falha(erro, `${texto} e repita; ${efeito}`, nada);
+  const semResposta = (causa) => recusa('git_indisponivel', `não consegui ver em que checkout está a entrega ${c.entrega} (${causa.split(': leio da raiz')[0]}): confira o git`);
+  if (semGit.has(c)) throw semResposta(semGit.get(c));
+  const d = checkoutParaEscrever(c.raiz, c.entrega);
+  if (!d.ok) {
+    if (d.motivo === 'sem_git') throw semResposta(d.detalhe);
+    const texto = d.motivo === 'varios' ? d.detalhe : `${d.detalhe}: ${saidaSemCheckout(c)}`;
+    if (d.principalBranch === null) throw recusa('principal_sem_branch', `a worktree principal está em HEAD solto e não há outro checkout único para a entrega: ${texto}`);
+    throw recusa(codigo, texto);
+  }
+  const p = provarCheckout(d.caminho, c.entrega, { raiz: c.raiz });
+  if (p.ok) return { caminho: d.caminho, branch: p.branch };
+  if (p.motivo === 'sem_git') throw semResposta(p.causa);
+  throw recusa(codigo, `${p.causa}: ${p.motivo === 'sem_ponto_git' || p.motivo === 'topo_diferente'
+    ? 'refaça o .git dela (git worktree repair) ou, se a pasta foi recriada ou trocada à mão, devolva a worktree da entrega ao lugar'
+    : `ponha esse checkout na branch da ${c.entrega} ou, se as pastas foram trocadas à mão, desfaça a troca`}`);
+}
+
 /** Sem seguir symlink: `.tmp-gabarito` e o `.gitignore` dele têm de ser o que o `abrir` cria (diretório e arquivo comuns). */
 function garantirTmp(wt) {
   let tmp = validarTmp(wt);
@@ -1124,13 +1158,15 @@ function abrir(c, plano, task) {
   const { cfg } = lerConfig(c);
   const v = validarDb(cfg ?? {});
   if (!v.ok) throw new Falha('db_invalido', v.erro);
-  const base = ramoDoPrincipal(c.raiz);
-  // GM-15 T34 (emenda 7 r.4): a base é a branch atual do principal; fora da entrega, nasceriam worktrees sobre a branch errada (medido 19:00).
-  if (idDaBranch(base, idPadraoDe(c.raiz)) !== c.entrega) {
-    throw new Falha('base_fora_da_entrega', `a branch atual do principal (${base}) não é da entrega ${c.entrega}: abrir basearia a task na branch errada; volte à branch da entrega e repita`, { base, entrega: c.entrega });
-  }
   const branch = ramo(c, task);
   const existentes = git(c.raiz, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean);
+  // o git que não respondeu, com a branch da task já criada: quem responde é `jaAberta` (já aberta, ou `branch_existe` com a causa), como antes de haver a pergunta do checkout
+  if (semGit.has(c) && existentes.includes(branch)) {
+    const ja = jaAberta(c, task, branch, v);
+    if (ja !== null) return comAvisoReq(ja);
+  }
+  // GM-15 T34 (emenda 7 r.4): a base é a branch do checkout da entrega; fora dela, nasceriam worktrees sobre a branch errada (medido 19:00).
+  const { caminho: checkout, branch: base } = destinoDaEscrita(c, 'base_fora_da_entrega', { entrega: c.entrega });
   if (existentes.includes(branch)) {
     const ja = jaAberta(c, task, branch, v);
     if (ja !== null) return comAvisoReq(ja);
@@ -1141,7 +1177,6 @@ function abrir(c, plano, task) {
   if (existentes.some((b) => b.toLowerCase() === branch.toLowerCase())) throw new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
   recusarColisao(c, task);
   // GM-21 T3 (REQ-MIG-1): o plano é executável antes de criar qualquer coisa (worktree, branch, banco).
-  const checkout = checkoutDe(c);
   const conf = conferirExecutavel({ raiz: checkout, plano, eventos: lerDiarioEstrito(c.dirEntrega), cfg: configDoCommit(checkout), cfgLocal: cfg ?? {}, tasks: [task] });
   if (!conf.ok) {
     throw new Falha('plano_nao_executavel', `o plano não é executável${noCheckout(c, checkout)}:${conf.problemas.map(linhaDoProblema).join('; ')}; nada foi criado`, { problemas: conf.problemas });
@@ -1150,7 +1185,7 @@ function abrir(c, plano, task) {
   mkdirSync(dirname(caminho), { recursive: true });
   let baseSha;
   try {
-    baseSha = git(c.raiz, 'rev-parse', 'HEAD');
+    baseSha = git(c.raiz, 'rev-parse', '--verify', `refs/heads/${base}`); // a branch provada, não o HEAD: a troca de branch no meio não muda a base
     git(c.raiz, 'worktree', 'add', '-b', branch, caminho, baseSha);
   } catch (e) {
     soltarPastaDaEntrega(c);
@@ -1183,7 +1218,7 @@ function abrir(c, plano, task) {
     if (!rem.ok) restos.push(`worktree ${relative(c.raiz, caminho)} (${rem.motivo})`);
     else {
       soltarPastaDaEntrega(c);
-      const br = gitOk(c.raiz, 'branch', '-d', branch);
+      const br = gitOk(checkout, 'branch', '-d', branch); // no checkout da entrega: noutra branch o git recusaria por "não mesclada"
       if (!br.ok) restos.push(`branch ${branch} (${br.motivo})`);
     }
     const causa = e instanceof Error ? e.message : String(e);
@@ -1246,7 +1281,13 @@ function soltarBranch(c, task) {
   try { baseSha = git(c.raiz, 'config', '--get', `branch.${branch}.gabaritoBaseSha`); } catch { /* ausente: sem prova */ }
   if (baseSha === '') return { branch_removida: false, branch_motivo: `a branch ${branch} ficou: sem o sha da base gravado não provo que não há commit próprio` };
   if (tip !== baseSha) return { branch_removida: false, branch_motivo: `a branch ${branch} ficou: tem commit próprio além da base` };
-  const r = gitOk(c.raiz, 'branch', '-d', branch);
+  // GM-37 T8: no checkout da entrega (noutra branch o git recusaria por "não mesclada"), provado na hora; sem prova a branch fica. Sem checkout único, ou sem git para dizer, na raiz, como antes.
+  const l = semGit.has(c) ? { caminho: c.raiz, motivo: 'sem_git' } : checkoutParaLer(c.raiz, c.entrega);
+  if (l.motivo === 'principal' || l.motivo === 'secundario') {
+    const p = provarCheckout(l.caminho, c.entrega, { raiz: c.raiz });
+    if (!p.ok) return { branch_removida: false, branch_motivo: `a branch ${branch} ficou: ${p.causa}; com esse checkout consertado, rode git -C '${l.caminho.replaceAll("'", "'\\''")}' branch -d ${branch}` };
+  }
+  const r = gitOk(l.caminho, 'branch', '-d', branch);
   return r.ok ? { branch_removida: true } : { branch_removida: false, branch_motivo: `a branch ${branch} ficou: git branch -d recusou (${r.motivo})` };
 }
 
@@ -1444,8 +1485,8 @@ async function integrar(c, plano, task, opcoes = {}) {
   let baseGravada = '';
   try { baseGravada = git(c.raiz, 'config', '--get', `branch.${branch}.gabaritoBase`); } catch { /* ausente */ }
   if (baseGravada === '') throw new Falha('base_divergente', `a base de ${branch} não está gravada (branch.${branch}.gabaritoBase): não sei onde integrar; nada foi feito`, nada);
-  const base = ramoDoPrincipal(c.raiz);
-  if (base !== baseGravada) throw new Falha('base_divergente', `a worktree principal está em ${base}, mas ${branch} foi aberta sobre ${baseGravada}; nada foi feito`, nada);
+  const { caminho: checkoutAntes, branch: base } = destinoDaEscrita(c, 'base_divergente', nada);
+  if (base !== baseGravada) throw new Falha('base_divergente', `o checkout ${checkoutAntes} está em ${base}, mas ${branch} foi aberta sobre ${baseGravada}: volte a ${baseGravada} nele e repita; nada foi feito`, nada);
   let cabeca = '';
   try { cabeca = git(wt, 'symbolic-ref', '-q', 'HEAD'); } catch { /* solto */ }
   if (cabeca !== `refs/heads/${branch}`) throw new Falha('head_divergente', `o HEAD da worktree ${task} é ${cabeca === '' ? 'solto' : cabeca}, não refs/heads/${branch}: o que o gate avaliaria não é o que entraria; nada foi feito`, nada);
@@ -1560,14 +1601,16 @@ async function integrar(c, plano, task, opcoes = {}) {
     if (git(wt, 'rev-parse', 'HEAD') !== alvo || git(wt, 'rev-parse', `refs/heads/${branch}`) !== alvo) {
       throw new Falha('head_mudou', `o HEAD da ${branch} mudou entre o gate (${alvo.slice(0, 12)}) e o merge: o gate não viu o que entraria; sem merge nem evento`, nada);
     }
-    if (ramoDoPrincipal(c.raiz) !== base) throw new Falha('base_divergente', `a worktree principal deixou ${base} antes do merge; sem merge nem evento`, nada);
+    esquecerWorktrees(c.raiz); // o gate demorou: o checkout da entrega pode ter mudado de branch ou de pasta desde a primeira pergunta
+    const destino = destinoDaEscrita(c, 'base_divergente', nada, 'sem merge nem evento');
+    if (destino.branch !== base) throw new Falha('base_divergente', `o checkout ${destino.caminho} deixou ${base} antes do merge (está em ${destino.branch}): volte a ${base} nele e repita; sem merge nem evento`, nada);
 
     const baseAntes = git(c.raiz, 'rev-parse', `refs/heads/${base}`);
     let saidaMerge;
     try {
-      saidaMerge = git(c.raiz, 'merge', '--ff-only', alvo);
+      saidaMerge = git(destino.caminho, 'merge', '--ff-only', alvo);
     } catch (e) {
-      throw new Falha('merge_falhou', `git merge --ff-only da ${branch} em ${base} falhou: ${e.message}; sem evento`, nada);
+      throw new Falha('merge_falhou', `git merge --ff-only da ${branch} em ${base}${noCheckout(c, destino.caminho)} falhou: ${e.message}; sem evento`, nada);
     }
     let baseDepois;
     try {
@@ -3780,6 +3823,19 @@ function pastaDoComando() {
   }
 }
 
+/**
+ * GM-37 T8 (REQ-PAR-1): põe em `saida.aviso` de onde o plano foi lido, em todo comando, também no que recusa por outro motivo. A causa sai 1 vez: se a mensagem da recusa já a traz, nada; se outro aviso
+ * do comando já a traz (o git que falhou, a lista de checkouts), esse aviso diz também que o plano é o da raiz.
+ */
+function comAvisoDoPlano(saida) {
+  if (avisoDoPlano === null) return;
+  const causa = avisoDoPlano.split(': leio da raiz')[0];
+  if (String(saida.mensagem ?? '').includes(causa)) return;
+  const avisos = saida.aviso ?? [];
+  const i = avisos.findIndex((a) => a.includes(causa));
+  saida.aviso = i === -1 ? [...avisos, avisoDoPlano] : avisos.with(i, `${avisos[i]}; o plano foi lido da raiz`);
+}
+
 export async function main(argv, cwd = undefined) {
   let saida;
   let rc = 0;
@@ -3795,8 +3851,7 @@ export async function main(argv, cwd = undefined) {
       rc = 1;
     }
   }
-  // GM-37 T8 (REQ-PAR-1): de onde o plano foi lido, em todo comando, também no que recusa por outro motivo; a recusa que já o traz na mensagem não o repete
-  if (avisoDoPlano !== null && !String(saida.mensagem ?? '').includes(avisoDoPlano)) saida.aviso = [...(saida.aviso ?? []), avisoDoPlano];
+  comAvisoDoPlano(saida);
   // GM-33 T37 (REQ-CTX-1): toda saída leva o recibo {resultado, sha, bloqueia, proxima, relatorio} junto dos campos de sempre
   process.stdout.write(`${JSON.stringify(loopRecibo.comRecibo(saida, { cli: 'loop', argv }))}\n`);
   return rc;
