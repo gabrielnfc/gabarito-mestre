@@ -7,11 +7,12 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, cpSync, readFileSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { avaliar, falhas, falhasParaExibir, detalheDaFalha, contagem } from '../scripts/gate-task.mjs';
+import { avaliar, falhas, falhasParaExibir, detalheDaFalha, contagem, semPem } from '../scripts/gate-task.mjs';
 
 const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 const RAIZ = mkdtempSync(join(tmpdir(), 'gate-falha-'));
@@ -1054,5 +1055,123 @@ describe('gate-falha-mensagem c3: o padrão de uma asserção negativa casa quan
     ];
     for (const [re, linha] of casos) assert.ok(re.test(linha), `${re} casa em ${JSON.stringify(linha)}`);
     assert.equal(RESUMO.test(`primeira\n${casos[0][1]}\nultima`), false, 'o RESUMO sem a flag m não casa no relato inteiro: as asserções o usam por linha');
+  });
+});
+
+/** Chave descartável gerada aqui (nunca escrita no arquivo): o PEM, as linhas do corpo e o que mostra que o corpo vazou. */
+function chave() {
+  const pem = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).trimEnd();
+  const ls = pem.split('\n');
+  const corpo = ls.slice(1, -1);
+  assert.ok(corpo.length >= 3 && corpo.every((l) => l.length >= 20 || l === corpo[corpo.length - 1]), 'a chave descartável tem corpo de várias linhas');
+  return { pem, ls, corpo, vaza: (txt) => corpo.some((l) => l.length >= 20 && String(txt).includes(l)) };
+}
+const SEM_CORPO = (k, d) => { const t = Array.isArray(d) ? d.join('\n') : String(d); assert.ok(!k.vaza(t), `o corpo da chave não sai: ${t.slice(0, 400)}`); return t; };
+
+describe('gate-falha-mensagem c3r1: o bloco PEM inteiro sai do relato, em cada lugar onde sai texto do teste', () => {
+  test('gate-pem-regras-iguais-a-etapa-de-deploy: as duas regras do gate são o texto das do deploy', () => {
+    const fonte = readFileSync(join(dirname(new URL(import.meta.url).pathname), '..', 'scripts', ['entre', 'ga.mjs'].join('')), 'utf8');
+    const meu = readFileSync(join(dirname(new URL(import.meta.url).pathname), '..', 'scripts', 'gate-task.mjs'), 'utf8');
+    for (const nome of ['PEM_BEGIN', 'PEM_END']) {
+      const re = new RegExp(`^const ${nome} = (/.+/);$`, 'm');
+      assert.equal(re.exec(meu)?.[1], re.exec(fonte)?.[1], nome);
+      assert.ok(re.exec(fonte), `${nome} existe no deploy`);
+    }
+  });
+
+  test('gate-pem-semPem-ramos: par, sem END, END sem BEGIN, vários blocos e texto sem chave', () => {
+    const k = chave();
+    assert.equal(semPem('a\nb'), 'a\nb', 'sem chave nada muda');
+    assert.equal(semPem(`a\n${k.pem}\nb`), `a\n${OMITIDA}\nb`, 'do BEGIN ao END, vizinhas ficam');
+    assert.equal(semPem(`a\n${k.ls[0]}\n${k.corpo.join('\n')}\nb\nc`), `a\n${OMITIDA}`, 'sem END vai até o fim');
+    assert.equal(semPem(`a\n${k.corpo.join('\n')}\n${k.ls.at(-1)}\nb`), `${OMITIDA}\nb`, 'END sem BEGIN: do começo até ele');
+    assert.equal(semPem(`x ${k.pem} y ${k.pem} z`), `x ${OMITIDA} y ${OMITIDA} z`, 'dois blocos');
+    assert.equal(semPem(`${k.corpo.join('\n')}\n${k.ls.at(-1)}\nm\n${k.ls[0]}\n${k.corpo.join('\n')}`), `${OMITIDA}\nm\n${OMITIDA}`, 'END sem BEGIN e depois BEGIN sem END');
+    assert.equal(semPem(`${k.ls[0]}\nq\n${k.ls.at(-1)}`), OMITIDA, 'um bloco só ocupa o texto todo');
+  });
+
+  for (const rep of ['spec', 'tap']) {
+    test(`gate-pem-no-trecho (${rep}): a mensagem da asserção, do Error e a recuada`, () => {
+      const k = chave();
+      const d = SEM_CORPO(k, detalheDaFalha(suiteNode({ 'p.test.mjs': caiCom('pem', msgDe(['antes', k.pem, 'depois'])) }, rep).out));
+      assert.ok(d.includes(OMITIDA), d);
+      assert.match(d, /antes/);
+      assert.match(d, /depois/);
+      const ass = SEM_CORPO(k, detalheDaFalha(suiteNode({ 'q.test.mjs': caiCom('pem2', `assert.equal(${JSON.stringify(k.pem)}, 'outro');`) }, rep).out));
+      assert.ok(ass.includes(OMITIDA), ass);
+    });
+
+    test(`gate-pem-na-saida-anterior (${rep}): o arquivo que não carrega imprimiu a chave antes de cair`, () => {
+      const k = chave();
+      const s = suiteNode({ 'a.test.mjs': `console.error(${JSON.stringify(k.pem)});\nprocess.exit(3);\n` }, rep);
+      const t = SEM_CORPO(k, detalheDaFalha(s.out));
+      assert.ok(t.includes(OMITIDA), t);
+    });
+
+    test(`gate-pem-na-linha-com-barra-n (${rep}): a chave numa linha só, com \\n escapado`, () => {
+      const k = chave();
+      const umaLinha = k.ls.join('\\n');
+      const t = SEM_CORPO(k, detalheDaFalha(suiteNode({ 'e.test.mjs': `import { test } from 'node:test';\ntest('esc', () => { throw new Error('antes ${umaLinha} depois'); });\n` }, rep).out));
+      assert.ok(t.includes(OMITIDA), t);
+    });
+  }
+
+  test('gate-pem-nas-40-ultimas: o BEGIN acima do corte das 40 linhas não libera o corpo', () => {
+    const k = chave();
+    const longo = Array.from({ length: 60 }, (_, i) => k.corpo[i % (k.corpo.length - 1)]);
+    const t = SEM_CORPO(k, detalheDaFalha(`um\n${k.ls[0]}\n${longo.join('\n')}\n${k.ls.at(-1)}\nfim`));
+    assert.deepEqual(t.split('\n'), ['  | um', `  | ${OMITIDA}`, '  | fim']);
+    const semFim = SEM_CORPO(k, detalheDaFalha(`um\n${k.ls[0]}\n${longo.join('\n')}`));
+    assert.deepEqual(semFim.split('\n'), ['  | um', `  | ${OMITIDA}`]);
+    const semIni = SEM_CORPO(k, detalheDaFalha(`${longo.join('\n')}\n${k.ls.at(-1)}\nfim`));
+    assert.deepEqual(semIni.split('\n'), [`  | ${OMITIDA}`, '  | fim']);
+  });
+
+  test('gate-pem-no-cabecalho: o nome com a chave numa linha só sai trocado', () => {
+    const k = chave();
+    const nome = `n ${k.ls.join(' ')} fim`;
+    const c = detalheDaFalha(suiteNode({ 't.test.mjs': caiCom(nome, 'assert.equal(1, 2);') }).out);
+    assert.ok(!k.vaza(c.join('\n')), c.join('\n'));
+    assert.match(c[0], /^ {2}falha 1 de 1: /);
+    assert.ok(c[0].includes(OMITIDA), c[0]);
+  });
+
+  test('gate-pem-recuada-e-com-prefixo-do-turbo-e-do-pnpm: a chave com recuo e com prefixo em cada linha', () => {
+    const k = chave();
+    for (const pre of ['    ', 'pkg:test: ', '@a/b:test: ', 'a | ']) {
+      const t = SEM_CORPO(k, detalheDaFalha(`${pre}um\n${k.ls.map((l) => pre + l).join('\n')}\n${pre}fim`));
+      assert.ok(t.includes(OMITIDA), `${pre}: ${t}`);
+      assert.match(t, /um/);
+      assert.match(t, /fim/);
+    }
+  });
+
+  test('gate-pem-na-linha-falha-nomes: o nome do teste que caiu leva a chave', async () => {
+    const k = chave();
+    const { dir, base } = repo();
+    const s = suiteNode({ 'a.test.mjs': caiCom(`n ${k.ls.join(' ')} fim`, 'assert.equal(1, 2);') });
+    const r = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: s.cmd }] });
+    SEM_CORPO(k, texto(r));
+    assert.match(texto(r), new RegExp(`FALHA +s rc=1 .*: .*${OMITIDA.replace(/[[\]]/g, '\\$&')}`));
+  });
+
+  test('gate-pem-na-linha-falha-ultimas: as 6 últimas linhas da saída sem resumo, com o BEGIN acima delas', async () => {
+    const k = chave();
+    const { dir, base } = repo();
+    const f = join(mkdtempSync(join(RAIZ, 'pem-')), 'chave.txt');
+    writeFileSync(f, `${k.pem}\n`);
+    const r = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: `echo um; cat '${f}'; echo dois; exit 1` }] });
+    SEM_CORPO(k, texto(r));
+    assert.match(texto(r), /FALHA +s rc=1 .*: um \/ \[linha com possível segredo omitida\] \/ dois/);
+  });
+
+  test('gate-pem-nome-na-linha-falha: um nome que só traz o BEGIN ou só o END também sai trocado', async () => {
+    const k = chave();
+    const { dir, base } = repo();
+    for (const marca of [k.ls[0], k.ls.at(-1)]) {
+      const s = suiteNode({ 'a.test.mjs': caiCom(`n ${marca} m`, 'assert.equal(1, 2);') });
+      const r = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: s.cmd }] });
+      assert.match(texto(r), new RegExp(`FALHA +s rc=1 .*: ${OMITIDA.replace(/[[\]]/g, '\\$&')}`), marca);
+    }
   });
 });
