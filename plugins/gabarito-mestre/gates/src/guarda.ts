@@ -596,10 +596,7 @@ function registroDaSessao(raizSessao: string): string | null {
     return null;
   }
 }
-function mesmoCaminho(a: string, b: string): boolean {
-  if (resolve(a) === resolve(b)) return true;
-  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
-}
+const mesmoCaminho = (a: string, b: string): boolean => resolve(a) === resolve(b);
 
 /** O que o `HEAD` de um registro traz num repositório reftable: o arquivo não diz a branch. */
 const BRANCH_DO_REFTABLE = '.invalid';
