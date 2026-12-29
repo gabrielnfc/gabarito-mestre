@@ -587,7 +587,7 @@ export function proximaAcao(planoInteiro: Plano, eventos: Evento[], sinais: Sina
     const entram = donos === undefined && !(emVoo.length > 0 && coberta(emVoo[0] as string)) ? emVoo.slice(0, 1) : emVoo;
     return entram.map((id) => ({ id, passo: passoDe(id) }));
   };
-  const andar = (p: { id: string; passo: Passo }): AcaoLoop => (p.passo === 'continuar' ? { tipo: 'continuar', task: p.id, ponteiro: `.harness/worktrees/${p.id}` } : { tipo: 'retomar', task: p.id });
+  const andar = (p: { id: string; passo: Passo }): AcaoLoop => (p.passo === 'continuar' ? { tipo: 'continuar', task: p.id, ponteiro: `.harness/worktrees/${plano.entrega}/${p.id}` } : { tipo: 'retomar', task: p.id });
   const grupo1 = (ps: { id: string; passo: Passo }[]): AcaoLoop | undefined => {
     const p = ps.find((x) => x.passo === 'continuar' || x.passo === 'retomar');
     return p === undefined ? undefined : andar(p);

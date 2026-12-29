@@ -531,7 +531,7 @@ function perguntarSombra(cwd, flags, rastro) {
   // T39: na liberação, as emendas de REQ-DIA-2 entram na versão e no brief (a mesma regra de `hashDaLiberacao`)
   const reqsDasEmendas = liberacao ? reqsDaLiberacao(tarefa) : reqs;
   // T39 r1 (MAJOR 1): os achados lidos UMA vez alimentam o brief e o hash (`hashDaLiberacao`, a régua de `liberar`): insumo novo, hash novo
-  const achados = liberacao ? achadosDoCiclo(c.raiz, eventos, task) : undefined;
+  const achados = liberacao ? achadosDoCiclo(c.raiz, eventos, task, plano.entrega) : undefined;
   let hash;
   try {
     hash = liberacao ? hashDaLiberacao(plano, eventos, task, c.raiz, achados) : hashPergunta(textoAncora(ancora), versaoDe(est, reqsDasEmendas, task), sobreProposta === undefined ? pergunta : `${pergunta} [proposta #${sobreProposta.p.seq}]`);
@@ -563,7 +563,7 @@ function perguntarSombra(cwd, flags, rastro) {
 
   const emendas = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqsDasEmendas)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff }));
   const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, semTrecho, ...(tarefa !== undefined ? { task: tarefa } : {}) });
-  const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task), reprovacoesDaTask(eventos, task)) : base;
+  const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task, plano.entrega), reprovacoesDaTask(eventos, task)) : base;
   const comEmenda = sobreProposta === undefined ? comBase : comProposta(comBase, sobreProposta);
   const conteudo = d === undefined ? comEmenda : comDuvida(comEmenda, d, categoriaErrada);
 
