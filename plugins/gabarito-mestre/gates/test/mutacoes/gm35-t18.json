@@ -106,8 +106,8 @@
  {
   "nome": "T18n_encerrada_por_outro_pr_tambem_e_pulada",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (antes.primeira.pr === pr) { puladas.push(id);",
-  "para": "if (true) { puladas.push(id);",
+  "de": "if (antes.primeira.pr === pr) {\n        puladas.push(id);",
+  "para": "if (true) {\n        puladas.push(id);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=lote-repete-sem-dano test/encerrar-acerto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

@@ -626,8 +626,8 @@
   {
     "nome": "T9cp_os_planos_das_outras_entregas_vem_do_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "? lerTodosOsPlanos(raiz, busca) :",
-    "para": "? lerTodosOsPlanos(cwd, busca) :",
+    "de": "? lerTodosOsPlanos(raiz, busca, avisosDoPlano) :",
+    "para": "? lerTodosOsPlanos(cwd, busca, avisosDoPlano) :",
     "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-raiz-nao-e-o-cwd: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -658,8 +658,8 @@
   {
     "nome": "T9cq_o_autor_do_evento_vem_do_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "{ cwd: raiz, encoding: 'utf8', timeout: 1000 }",
-    "para": "{ cwd: cwd, encoding: 'utf8', timeout: 1000 }",
+    "de": "{ cwd: raiz, encoding: 'utf8', timeout: Math.max(1, Math.min(1000, busca.fim - busca.agora())) }",
+    "para": "{ cwd: cwd, encoding: 'utf8', timeout: Math.max(1, Math.min(1000, busca.fim - busca.agora())) }",
     "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-autor-da-raiz: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
