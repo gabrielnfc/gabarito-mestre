@@ -426,7 +426,7 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
       assert.equal(lista.length, 1, `perguntas ao git: ${lista.join(' | ')}`);
       const avisoDaCausa = avisos(j, 'aprendizado-sem-destino').filter((x) => /leio os planos da raiz/.test(x));
       assert.equal(avisoDaCausa.length, 1, JSON.stringify(avisoDaCausa));
-      assert.match(avisoDaCausa[0], /git worktree list falhou \(ETIMEDOUT\)/);
+      assert.match(avisoDaCausa[0], /^aprendizado-sem-destino: aprendizados: git worktree list falhou \(ETIMEDOUT\): leio os planos da raiz$/);
       const pendencias = avisos(j, 'aprendizado-sem-destino').filter((x) => /todas as tasks integradas e pendência de aprendizado aberta/.test(x));
       assert.equal(pendencias.length, 12, 'os 12 planos foram lidos da raiz');
       assert.match(item(j, 'workspaces-na-worktree').evidence, /worktrees do loop não conferidas: git worktree list falhou \(ETIMEDOUT\)/);
@@ -477,16 +477,14 @@ describe('stop: a pasta que existe e o git parado', () => {
     arq(raiz, '.harness/entregas/GM-10/events.s.jsonl', `${linhas.map((l) => JSON.stringify(l)).join('\n')}\n`);
     return raiz;
   }
-  /** `projeto`: o CLAUDE_PROJECT_DIR (padrão: `raiz`); `tarefas`: o `background_tasks` da entrada; `ms`: o tempo que o hook levou. */
+  /** `projeto`: o CLAUDE_PROJECT_DIR (padrão: `raiz`); `tarefas`: o `background_tasks` da entrada. */
   const stop = (raiz, { cwd = raiz, path, projeto = raiz, tarefas = [] } = {}) => {
     const extra = {};
     if (path !== undefined) extra.PATH = path;
-    const t0 = Date.now();
     const r = spawnSync(process.execPath, [STOP], { cwd, input: JSON.stringify({ session_id: 'S1', cwd, background_tasks: tarefas }), encoding: 'utf8', env: ambiente({ CLAUDE_PROJECT_DIR: projeto, ...extra }) });
-    const ms = Date.now() - t0;
     let json = null;
     try { json = r.stdout.trim() === '' ? null : JSON.parse(r.stdout); } catch { /* fica null */ }
-    return { rc: r.status, out: r.stdout, err: r.stderr, json, ms };
+    return { rc: r.status, out: r.stdout, err: r.stderr, json };
   };
   const bloqueia = (r) => { assert.equal(r.rc, 0, r.err); assert.equal(r.json?.decision, 'block', r.out); return r.json.reason; };
   const soAvisa = (r) => { assert.equal(r.rc, 0, r.err); assert.ok(r.json, r.out); assert.equal(r.json.decision, undefined, 'aviso nunca é block'); return r.json.systemMessage; };
@@ -533,6 +531,19 @@ describe('stop: a pasta que existe e o git parado', () => {
     assert.ok(rel.length > 60, 'a cena só vale se o caminho passa de 60');
     assert.ok(motivo.includes(`continua em ${rel};`), motivo);
     assert.ok(!motivo.includes(raiz), 'nunca o caminho absoluto');
+  });
+
+  test('stop-cita-a-pasta-que-existe: a pasta entra no texto com o caractere estranho trocado por ? e cortada em 200 (limite exato)', () => {
+    const ate = (caminho) => saidaParaAcao({ tipo: 'continuar', task: 'T1', ponteiro: 'x' }, 'GM-10', { estado: 'achada', caminho }).reason;
+    assert.match(ate('.harness/worktrees/a\nb$c'), /continua em \.harness\/worktrees\/a\?b\?c;/);
+    const base = '.harness/worktrees/';
+    const l199 = base + 'a'.repeat(199 - base.length);
+    const l200 = base + 'a'.repeat(200 - base.length);
+    const l201 = base + 'a'.repeat(201 - base.length);
+    assert.ok(ate(l199).includes(`continua em ${l199};`), '199 caracteres sai inteiro');
+    assert.ok(ate(l200).includes(`continua em ${l200};`), '200 caracteres sai inteiro');
+    assert.ok(ate(l201).includes(`continua em ${l200};`), '201 caracteres perde o último');
+    assert.ok(!ate(l201).includes(l201));
   });
 
   test('stop-cita-a-pasta-que-existe: de dentro da worktree da entrega o caminho sai relativo à raiz principal', () => {
@@ -706,11 +717,28 @@ describe('stop: a pasta que existe e o git parado', () => {
   function deDentro(onde) {
     const raiz = emVoo();
     const wt = worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
-    const dentro = onde === 'worktree' ? wt : worktree(raiz, join(tmp('lce-sec3-'), 'checkout'), 'wt/GM-10-9');
+    const dentro = onde === 'worktree' ? wt : worktree(raiz, join(tmp('lce sec3 com espaço-'), 'checkout'), 'wt/GM-10-9');
     arq(dentro, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
     arq(dentro, '.harness/entregas/GM-10/events.s.jsonl', execFileSync('cat', [join(raiz, '.harness/entregas/GM-10/events.s.jsonl')], { encoding: 'utf8' }));
     return dentro;
   }
+
+  test('stop-pasta-igual-ao-acharWorktree: raiz com espaço no nome, e a mesma raiz por um link simbólico, citam a mesma pasta relativa', () => {
+    const dir = repo('main', 'lce cmp com espaço-');
+    worktree(dir, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    const elo = join(tmp('lce-elo-'), 'raiz');
+    symlinkSync(dir, elo);
+    for (const raiz of [dir, elo]) assert.deepEqual(ondeEstaATask(raiz, 'GM-10', 'T1'), { estado: 'achada', caminho: '.harness/worktrees/GM-10/T1' }, raiz);
+  });
+
+  test('stop-de-dentro-da-worktree: o .git do checkout com o gitdir relativo também leva à pasta da task (posição secundário, caminho relativo)', () => {
+    const dentro = deDentro('secundário');
+    const apontado = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(dentro, '.git'), 'utf8'))[1];
+    writeFileSync(join(dentro, '.git'), `gitdir: ${relative(dentro, apontado)}\n`);
+    // o processo roda numa pasta que não é o checkout: o caminho relativo do `.git` se resolve a partir do checkout, nunca da pasta do processo
+    const fora = tmp('lce-cwd-');
+    assert.match(bloqueia(stop(dentro, { cwd: fora, projeto: dentro })), /continua em \.harness\/worktrees\/GM-10\/T1;/);
+  });
 
   for (const onde of ['worktree', 'secundário']) {
     test(`stop-de-dentro-da-worktree: rodado de dentro do checkout (${onde}) a pasta citada é a da task, relativa à raiz principal, com o git bom e com o git quebrado`, () => {

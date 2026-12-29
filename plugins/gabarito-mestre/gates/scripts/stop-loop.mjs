@@ -98,7 +98,7 @@ const limpoCaminho = (s) => String(s).replace(/[^\p{L}\p{N}._:/\- ]/gu, '?').sli
  */
 function principalPorArquivo(raiz) {
   try {
-    const gitDir = resolve(raiz, /^gitdir:\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1].trim());
+    const gitDir = resolve(raiz, /^gitdir:\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1]);
     return dirname(resolve(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim()));
   } catch {
     return raiz; // `.git` é pasta (o próprio principal) ou não dá para ler
@@ -122,7 +122,7 @@ export function ondeEstaATask(raizDoPrincipal, entrega, task) {
       try {
         const alvo = readFileSync(join(registros, nome, 'gitdir'), 'utf8').trim();
         const h = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(registros, nome, 'HEAD'), 'utf8'));
-        lidos.push({ pasta: dirname(alvo), apagada: !existsSync(alvo), branch: h === null ? null : h[1].trim() });
+        lidos.push({ pasta: dirname(alvo), apagada: !existsSync(alvo), branch: h === null ? null : h[1] });
       } catch { /* registro ilegível: não conta */ }
     }
     const registrada = (caminho) => lidos.find((l) => !l.apagada && real(l.pasta) === real(caminho)) ?? null;
@@ -134,7 +134,7 @@ export function ondeEstaATask(raizDoPrincipal, entrega, task) {
       const deOutra = ba !== null && ba.branch !== null && ba.branch.startsWith('wt/') && ba.branch.endsWith(`-${task}`) && ba.branch !== `wt/${entrega}-${task}`;
       if (ba !== null && !deOutra) achada = antigo;
     }
-    return achada === null ? ausente : { estado: 'achada', caminho: relative(real(raizDoPrincipal), real(achada)) };
+    return achada === null ? ausente : { estado: 'achada', caminho: relative(raizDoPrincipal, achada) };
   } catch {
     return ausente;
   }
@@ -409,7 +409,7 @@ function branchDoGit(raiz) {
   const prazo = 2000; // o prazo do `git()` da 2.9.0; é a 1ª chamada do Stop, e com o git parado aqui a decisão acaba na hora (nada mais roda git)
   const r = spawnSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: raiz, encoding: 'utf8', timeout: prazo, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.error) return { parado: r.error.code === 'ETIMEDOUT' ? `o git não respondeu em ${Math.ceil(prazo / 100) / 10} s` : `o git não rodou (${curto(r.error.code ?? r.error.message, 60)})` };
-  if (r.status === 0) return { branch: r.stdout.trim().split('\n')[0] || null };
+  if (r.status === 0) return { branch: r.stdout.trim().split('\n')[0] };
   const texto = String(r.stderr ?? '').trim().split('\n')[0];
   return { parado: `o git saiu com ${r.status ?? r.signal}${texto === '' ? '' : `: ${curto(texto, 80)}`}` };
 }
@@ -436,8 +436,7 @@ function branchPorArquivo(raiz) {
  * sem loop (HEAD solto, fora de repositório, sem plano, id que não é de entrega) segue em silêncio, como sempre.
  */
 async function avisoGitParado(raiz, causa, entrada) {
-  const branch = branchPorArquivo(raiz);
-  if (branch === null) return null;
+  const branch = branchPorArquivo(raiz); // HEAD solto ou ilegível: `null`, e `entregaDaBranch` não acha entrega nele
   const entrega = await entregaDaBranch(raiz, branch, PADROES.idPadrao);
   if (entrega === null) return null;
   // os mesmos silêncios do Stop com o git bom (e da 2.9.0): entrega publicada, plano ausente, subagente vivo e PAUSAR; todos por arquivo, sem rodar o git de novo
@@ -447,7 +446,7 @@ async function avisoGitParado(raiz, causa, entrada) {
   try { if (!statSync(join(raiz, '.harness', 'entregas', entrega, 'plano.json')).isFile()) return null; } catch { return null; }
   if (temTrabalhoVivo(entrada.background_tasks)) return null;
   if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return null;
-  return aviso(`Loop da entrega ${limpo(entrega)}: ${causa}; não consegui conferir se há ação pendente, então o Stop não decide nada desta vez (não bloqueia).`);
+  return aviso(`Loop da entrega ${entrega}: ${causa}; não consegui conferir se há ação pendente, então o Stop não decide nada desta vez (não bloqueia).`);
 }
 
 /**
@@ -975,8 +974,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   // GM-32 T17 (REQ-ESP-1): é a espera da entrega que cala o que bloqueia e conta; o `esperar` do núcleo já passa mudo por `saidaParaAcao` (acima).
   if (esperaDaEntrega) return sai(null, acao);
 
-  // `continuar` cita a pasta que existe (nova ou antiga), lida por arquivo; sem worktree ou com leitura que falha, o ponteiro do núcleo
-  const onde = acao.tipo === 'continuar' && typeof acao.task === 'string' && acao.task !== '' ? ondeEstaATask(principalPorArquivo(raiz), entrega, acao.task) : undefined;
+  // `continuar` cita a pasta que existe (nova ou antiga), lida por arquivo; sem worktree ou com leitura que falha, o ponteiro do núcleo (só o `continuar` usa o resultado)
+  const onde = ondeEstaATask(principalPorArquivo(raiz), entrega, acao.task);
   const saida = saidaParaAcao(acao, entrega, onde);
   if (saida === null) return sai(null, acao);
 
