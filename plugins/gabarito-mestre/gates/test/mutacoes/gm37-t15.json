@@ -620,7 +620,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
   "de": "  provarDestino(deps, alvo);\n",
   "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trocadas . m\" test/registro-base-entrega.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trocadas . m.o, 2 na troca\" test/registro-base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -884,7 +884,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
   "de": "repair ${vistas.map(noShell).join(' ')}",
   "para": "repair ${noShell(checkout)}",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trocadas . m\" test/registro-base-entrega.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trocadas . m.o, 2 na troca\" test/registro-base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
