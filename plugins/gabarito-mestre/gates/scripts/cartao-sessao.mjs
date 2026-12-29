@@ -789,15 +789,25 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
     // Sem onboarding (ou cartão indisponível) o hook não escreve nada: o instalador ainda não ignorou `.harness/` (F1, Q20).
     // GM-14 T48 (emenda 43): `sessao.inicio` e `guarda.heartbeat` de entrega PUBLICADA (regra única de `dist/guarda.js`) vão a `_sem-id`; a leitura do
     // instantâneo e da retomada segue na pasta da entrega. Módulo ausente ⇒ não afirma publicada (o diário da entrega, como antes).
-    const dir = diario.dirEntrega(raiz, pbi);
-    let dirGravacao = dir;
+    // GM-37 T13 (REQ-PAR-1): o diário que o cartão LÊ e onde grava o `sessao.inicio` é o da raiz principal (sem a pasta da entrega lá, o do checkout da sessão, como antes): de origem `clear` ele fecha o pouso sem mod.
+    // O `guarda.heartbeat` e o marcador ficam na árvore da sessão, onde o doctor os confere. Módulo ou ponteiro que não se lê: o diário da sessão, dito em `falhas`.
+    let raizDiario = raiz;
+    let publicada = false;
     try {
-      const { entregaPublicada } = await import('../dist/guarda.js');
-      if (pbi !== null && entregaPublicada(raiz, pbi, entrada.sessionId)) dirGravacao = diario.dirEntrega(raiz, null);
+      const guarda = await import('../dist/guarda.js');
+      if (pbi !== null) {
+        const rd = guarda.raizDoDiario(raiz, pbi);
+        if (rd.ilegivel) falhas.push('diário da raiz principal não conferido: o ponteiro da worktree ou a pasta da entrega não se leu');
+        else raizDiario = rd.raiz;
+        publicada = guarda.entregaPublicada(raiz, pbi, entrada.sessionId);
+      }
     } catch (e) {
       falhas.push(`publicada não conferida: ${String(e?.message ?? e).split('\n')[0]}`);
     }
-    if (!caminhosSemSymlink(raiz, dir) || !caminhosSemSymlink(raiz, dirGravacao)) {
+    const dir = diario.dirEntrega(raizDiario, pbi);
+    const dirGravacao = publicada ? diario.dirEntrega(raizDiario, null) : dir; // onde cai o `sessao.inicio`
+    const dirHeartbeat = publicada ? diario.dirEntrega(raiz, null) : diario.dirEntrega(raiz, pbi); // onde caem o `guarda.heartbeat` e o marcador: a árvore da sessão
+    if (!caminhosSemSymlink(raizDiario, dir) || !caminhosSemSymlink(raizDiario, dirGravacao) || !caminhosSemSymlink(raiz, dirHeartbeat)) {
       falhas.push('diário em caminho com symlink — nada lido nem gravado');
     } else {
       try {
@@ -809,7 +819,7 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
         let avisosAprendizados = [];
         try {
           const apr = await import('../dist/aprendizado.js');
-          const arvore = diario.lerAprendizados(join(raiz, '.harness', 'entregas'));
+          const arvore = diario.lerAprendizados(join(raizDiario, '.harness', 'entregas'));
           aprendizados = apr.paraDestino(apr.aprendizadosVigentes(arvore.porEntrega), 'instantaneo');
           avisosAprendizados = arvore.avisos;
         } catch {
@@ -840,12 +850,12 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
         const base = { ts, autor, sessao: entrada.sessionId, agente: 'orquestrador' };
         const eventosNovos = [
           // GM-33 T30 (#99, REQ-MIU-1): sessão auxiliar = `GABARITO_SESSAO_AUXILIAR=1` (valor exato); sem a marca a linha é a de sempre. `-p` não entra: o SessionStart não o mostra (não medido).
-          { ...base, tipo: 'sessao.inicio', dados: { origem: entrada.origem, ...(process.env.GABARITO_SESSAO_AUXILIAR === '1' ? { auxiliar: true } : {}) } },
-          { ...base, tipo: 'guarda.heartbeat', dados: { fonte, divergente } },
+          { pasta: dirGravacao, ev: { ...base, tipo: 'sessao.inicio', dados: { origem: entrada.origem, ...(process.env.GABARITO_SESSAO_AUXILIAR === '1' ? { auxiliar: true } : {}) } } },
+          { pasta: dirHeartbeat, ev: { ...base, tipo: 'guarda.heartbeat', dados: { fonte, divergente } } },
         ];
         diarioOk = true;
-        for (const ev of eventosNovos) {
-          const r = diario.append(dirGravacao, entrada.sessionId, ev);
+        for (const { pasta, ev } of eventosNovos) {
+          const r = diario.append(pasta, entrada.sessionId, ev);
           if (!r.ok || r.gravado === 'recusa') {
             diarioOk = false;
             falhas.push(`diário recusou ${ev.tipo}: ${r.erro ?? 'canário'}`);
@@ -853,7 +863,7 @@ export async function montarSaidaHook({ cwd, pluginRoot, agora, entradaTexto }) 
           }
         }
         if (diarioOk) {
-          const arquivo = relative(raiz, join(dirGravacao, `events.${entrada.sessionId}.jsonl`)).split('\\').join('/');
+          const arquivo = relative(raiz, join(dirHeartbeat, `events.${entrada.sessionId}.jsonl`)).split('\\').join('/');
           const erro = gravarMarcador(raiz, { ts, sessao: entrada.sessionId, arquivo, autor, fonte, divergente });
           if (erro) {
             diarioOk = false;
