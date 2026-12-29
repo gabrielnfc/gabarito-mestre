@@ -236,8 +236,9 @@ describe('gate-falha-mensagem', () => {
     for (const rep of ['spec', 'tap']) {
       const s = suiteNode({ 'j.test.mjs': caiCom('json', `assert.equal(false, true, ${JSON.stringify(json)});`) }, rep);
       const d = detalheDaFalha(s.out);
-      assert.ok(d.some((l) => l.includes(json)), `${rep}: a linha inteira, com a causa depois do ponto 300`);
-      assert.ok(!d.some((l) => /\[cortada:/.test(l)), `${rep}: a linha da mensagem não é cortada (a pilha que vem depois pode ser)`);
+      const dela = d.find((l) => l.includes(json));
+      assert.ok(dela, `${rep}: a linha inteira, com a causa depois do ponto 300`);
+      assert.ok(!/\[cortada:/.test(dela), `${rep}: a linha da mensagem não é cortada (as da pilha, que vêm depois, podem ser: o caminho do TMPDIR muda o tamanho delas)`);
       assert.ok(bytes(d) <= 2048, `${rep}: ${bytes(d)} bytes`);
     }
     const s = suiteNode({ 'j.test.mjs': caiCom('json', `assert.equal(false, true, ${JSON.stringify(json)});`) });
@@ -377,6 +378,7 @@ describe('gate-falha-mensagem', () => {
     assert.match(por[0].cab, /^ {2}falha 1 de 1: novo \(/);
     assert.ok(por[0].corpo.some((l) => l.includes('5 !== 6')));
     assert.ok(!texto(r).includes('1 !== 2'), 'a mensagem do RED declarado não entra');
+    assert.ok(!/sem trecho/.test(texto(r)), 'o RED declarado tem trecho, só não é mostrado: nada ficou sem trecho');
   });
 
   test('gate-sem-novo-so-red-mostra-todas: se toda falha está em red mas o gate reprova, o trecho mostra as que existem', () => {
@@ -458,11 +460,21 @@ describe('gate-falha-mensagem r2: nó pai, limpeza do cabeçalho, segredo, duas 
     assert.match(d[i + 1], /depois$/);
   });
 
-  test('gate-segredo-no-nome-e-no-fallback: o cabeçalho, as 40 últimas linhas e a linha FALHA também não levam o segredo', async () => {
-    const c = detalheDaFalha(suiteNode({ 't.test.mjs': caiCom(`nome ${TOKEN}`, 'assert.equal(1, 2);') }).out);
+  test('gate-segredo-no-cabecalho: o nome com o segredo no começo, no meio ou no fim de 9 KB, ou cruzando o corte de 200, sai trocado', () => {
+    const cab = (nome) => detalheDaFalha(suiteNode({ 't.test.mjs': caiCom(nome, 'assert.equal(1, 2);') }).out);
+    const c = cab(`nome ${TOKEN}`);
     assert.equal(c[0], `  falha 1 de 1: ${OMITIDA}`);
-    assert.equal(detalheDaFalha(suiteNode({ 't2.test.mjs': caiCom(TOKEN, 'assert.equal(1, 2);') }).out)[0], `  falha 1 de 1: ${OMITIDA}`, 'o segredo logo no 1º caractere do nome');
     assert.ok(!c.join('\n').includes(TOKEN));
+    assert.equal(cab(TOKEN)[0], `  falha 1 de 1: ${OMITIDA}`, 'o segredo logo no 1º caractere do nome');
+    const fim = cab(`${'n'.repeat(9000)}${TOKEN}`);
+    assert.equal(fim[0], `  falha 1 de 1: ${OMITIDA}`, 'o segredo no fim de um nome de 9 KB');
+    const noArquivo = detalheDaFalha(suiteNode({ [`${TOKEN}.test.mjs`]: caiCom('nome limpo', 'assert.equal(1, 2);') }).out);
+    assert.equal(noArquivo[0], `  falha 1 de 1: ${OMITIDA}`, 'o segredo no nome do arquivo (o local do cabeçalho)');
+    const cruza = cab(`${'n'.repeat(190)}${TOKEN}`).join('\n');
+    assert.ok(!cruza.includes(['gh', 'p_'].join('')), 'o segredo que começa antes do corte de 200 e termina depois não sai pela metade');
+  });
+
+  test('gate-segredo-no-nome-e-no-fallback: as 40 últimas linhas e a linha FALHA também não levam o segredo', async () => {
     assert.deepEqual(detalheDaFalha(`a\n${TOKEN}\nb`), ['  | a', `  | ${OMITIDA}`, '  | b']);
     const { dir, base } = repo();
     const r1 = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: `echo um; echo ${TOKEN}; exit 1` }] });
@@ -628,12 +640,123 @@ describe('gate-falha-mensagem r2: bordas do corte e da leitura (cada linha do c�
     assert.deepEqual(t, [{ nome: 'cheio', local: null, linhas: ['error: primeira linha do YAML'] }], 'o YAML vazio fecha no seu `...`, não no do vizinho');
   });
 
-  test('gate-canario-lê-8-kb: o segredo que termina no byte 8192 sai trocado; o que termina um depois não é lido (e a linha, cortada em 2 KB, não o mostra)', () => {
+  test('gate-canario-le-a-linha-toda: o segredo que termina no ponto 8192, no 8193 ou no fim de uma linha de 9 KB troca a linha inteira', () => {
     const fim = `${['gh', 'p_'].join('')}${'Q'.repeat(20)}`; // 24 pontos: o mínimo que o canário reconhece
-    const naBorda = detalheDaFalha(sintetica([`  ${'x'.repeat(8192 - 2 - fim.length)}${fim}`]));
-    assert.ok(naBorda.includes(`  | ${OMITIDA}`), 'termina no ponto 8192: lida inteira, sai trocada');
-    const alem = detalheDaFalha(sintetica([`  ${'x'.repeat(8192 - 1 - fim.length)}${fim}`]));
-    assert.ok(!alem.includes(`  | ${OMITIDA}`), 'termina no ponto 8193: o canário vê 1 ponto a menos e não casa');
-    assert.ok(!alem.join('\n').includes(['gh', 'p_'].join('')), 'e o token está depois do que o corte de 2 KB mostra');
+    for (const depois of [0, 1, 800]) {
+      const d = detalheDaFalha(sintetica([`  ${'x'.repeat(8192 - 2 - fim.length + depois)}${fim}`]));
+      assert.ok(d.includes(`  | ${OMITIDA}`), `termina ${depois} ponto(s) depois do 8192: a linha toda foi lida e sai trocada`);
+    }
+  });
+});
+
+const NOVE_KB = 'x'.repeat(9000);
+const SEM_TOKEN = (d) => { assert.ok(!d.join('\n').includes(['gh', 'p_'].join('')), `o segredo não sai: ${d.join('\n').slice(0, 300)}`); return d; };
+
+describe('gate-falha-mensagem r3: segredo no fim de uma linha de 9 KB, em cada lugar onde o gate escreve texto do teste', () => {
+  test('gate-segredo-9kb-no-trecho: a linha da mensagem', () => {
+    const d = SEM_TOKEN(detalheDaFalha(suiteNode({ 'a.test.mjs': caiCom('b', msgDe(['antes', `${NOVE_KB}${TOKEN}`, 'depois'])) }).out));
+    const i = d.indexOf(`  | ${OMITIDA}`);
+    assert.ok(i > 0, d.join('\n').slice(0, 300));
+    assert.match(d[i - 1], /antes$/);
+    assert.match(d[i + 1], /depois$/);
+  });
+
+  test('gate-segredo-9kb-na-saida-anterior: a linha que o arquivo que não carrega imprimiu antes de cair', () => {
+    for (const rep of ['spec', 'tap']) {
+      const s = suiteNode({ 'a.test.mjs': `console.error(${JSON.stringify(`${NOVE_KB}${TOKEN}`)});\nprocess.exit(3);\n` }, rep);
+      const d = SEM_TOKEN(detalheDaFalha(s.out));
+      assert.ok(d.includes(`  | ${OMITIDA}`), `${rep}: ${d.join('\n').slice(0, 300)}`);
+    }
+  });
+
+  test('gate-segredo-9kb-nas-40-ultimas: o resumo ausente', () => {
+    const d = SEM_TOKEN(detalheDaFalha(`um\n${NOVE_KB}${TOKEN}\ntres`));
+    assert.deepEqual(d, ['  | um', `  | ${OMITIDA}`, '  | tres']);
+  });
+
+  test('gate-segredo-9kb-na-linha-falha-nomes: o nome do teste que caiu', async () => {
+    const { dir, base } = repo();
+    const s = suiteNode({ 'a.test.mjs': caiCom(`${NOVE_KB}${TOKEN}`, 'assert.equal(1, 2);') });
+    const r = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: s.cmd }] });
+    assert.ok(!texto(r).includes(['gh', 'p_'].join('')), 'nenhum começo de segredo no relato');
+    assert.match(texto(r), new RegExp(`FALHA +s rc=1 .*: ${OMITIDA.replace(/[[\]]/g, '\\$&')}`));
+  });
+
+  test('gate-segredo-9kb-na-linha-falha-ultimas: as 6 últimas linhas da saída sem resumo', async () => {
+    const { dir, base } = repo();
+    const f = join(mkdtempSync(join(RAIZ, 'nove-')), 'linha.txt');
+    writeFileSync(f, `${NOVE_KB}${TOKEN}\n`);
+    const r = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: `echo um; cat '${f}'; exit 1` }] });
+    assert.ok(!texto(r).includes(['gh', 'p_'].join('')), 'nenhum começo de segredo no relato');
+    assert.match(texto(r), /FALHA +s rc=1 .*: um \/ \[linha com possível segredo omitida\]/);
+    assert.ok(r.relato.includes(`  | ${OMITIDA}`), 'e as 40 últimas também trocam a linha');
+  });
+});
+
+describe('gate-falha-mensagem r3: emoji no corte, rc 0 com RED, saída anterior, TODO e nome com quebra', () => {
+  test('gate-corte-conta-pontos-de-codigo: emoji antes do ponto 300 (40 últimas) e antes do 200 (nome)', () => {
+    const linha = `${'😀'.repeat(5)}${'x'.repeat(400)}`;
+    assert.deepEqual(detalheDaFalha(linha), [`  | ${'😀'.repeat(5)}${'x'.repeat(295)}... [cortada: mais 105 caractere(s)]`]);
+    const nome = `${'😀'.repeat(5)}${'n'.repeat(250)}`;
+    const cab = detalheDaFalha(suiteNode({ 'e.test.mjs': caiCom(nome, 'assert.equal(1, 2);') }).out)[0];
+    assert.ok(cab.startsWith(`  falha 1 de 1: ${'😀'.repeat(5)}${'n'.repeat(195)}... [cortada: mais 55 caractere(s)] (`), cab);
+  });
+
+  test('gate-rc0-com-red-conhecido-e-novo: rc=0 com fail 2, 1 RED declarado e 1 novo ⇒ só o novo ganha trecho', async () => {
+    const { dir, base } = repo();
+    const fonte = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('esperado', () => { assert.equal(1, 2); });\ntest('novo', () => { assert.equal(5, 6); });\n`;
+    const s = suiteNode({ 'l.test.mjs': fonte });
+    const f = join(mkdtempSync(join(RAIZ, 'sh-')), 'suite.sh');
+    writeFileSync(f, `${s.cmd}; exit 0\n`);
+    const r = await avaliar({ wt: dir, base, red: ['esperado'], suites: [{ nome: 's', cmd: `bash ${f}` }] });
+    assert.equal(r.reprova, 1, texto(r));
+    assert.match(texto(r), /rc=0 mas a saída declara fail 2/);
+    const por = porCabecalho(r.relato);
+    assert.equal(por.length, 1, texto(r));
+    assert.match(por[0].cab, /^ {2}falha 1 de 1: novo \(/);
+    assert.ok(por[0].corpo.some((l) => l.includes('5 !== 6')));
+    assert.ok(!texto(r).includes('1 !== 2'), 'a mensagem do RED declarado não entra');
+  });
+
+  test('gate-saida-anterior-para-no-grupo-aberto: a linha `▶` da árvore fecha a saída anterior (spec)', () => {
+    const spec = ['▶ grupo', 'CAUSA-DESTE', '✖ x.test.mjs (2ms)', 'ℹ tests 2', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at x.test.mjs:1:1', '✖ x.test.mjs (2ms)', "  'test failed'", ''].join('\n');
+    assert.deepEqual(falhas(spec).trechos[0].linhas, ['CAUSA-DESTE', "  'test failed'"]);
+  });
+
+  test('gate-saida-anterior-comeca-em-branco: a linha em branco no topo da saída anterior não entra (spec e TAP)', () => {
+    const spec = ['✔ outro (1ms)', '', 'CAUSA-DESTE', '✖ x.test.mjs (2ms)', 'ℹ tests 2', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at x.test.mjs:1:1', '✖ x.test.mjs (2ms)', "  'test failed'", ''].join('\n');
+    assert.deepEqual(falhas(spec).trechos[0].linhas, ['CAUSA-DESTE', "  'test failed'"]);
+    const tap = ['TAP version 13', 'ok 1 - antes', '# Subtest: outro', '# ', '# CAUSA-TAP', '# Subtest: x.test.mjs', 'not ok 2 - x.test.mjs', '  ---', '  duration_ms: 1', "  location: '/a/x.test.mjs:1:1'", "  error: 'test failed'", '  ...', '1..2', '# tests 2', '# fail 1'].join('\n');
+    assert.deepEqual(falhas(tap).trechos[0].linhas, ['CAUSA-TAP', "error: 'test failed'"]);
+  });
+
+  test('gate-todo-do-tap-nao-ganha-trecho: `not ok N - nome # TODO` não conta em fail nem ocupa vaga do teto', () => {
+    const fonte = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('todo ruim', { todo: true }, () => assert.equal(3, 4));\ntest('normal', () => assert.equal(5, 6));\n`;
+    const out = suiteNode({ 't.test.mjs': fonte }, 'tap').out;
+    assert.equal(falhas(out).declaradas, 1, 'o fail do node não conta o todo');
+    const d = detalheDaFalha(out);
+    const por = porCabecalho(d);
+    assert.equal(por.length, 1, d.join('\n'));
+    assert.match(por[0].cab, /^ {2}falha 1 de 1: normal \(/);
+    assert.ok(!d.some((l) => l.includes('3 !== 4')), 'a mensagem do todo não entra');
+    assert.ok(!d.some((l) => /sem trecho/.test(l)));
+    const spec = detalheDaFalha(suiteNode({ 't.test.mjs': fonte }).out);
+    assert.equal(porCabecalho(spec).length, 1, 'no spec o todo (⚠) também não ganha trecho');
+  });
+
+  test('gate-nome-com-quebra-diz-quantas-ficaram-sem-trecho: o spec parte o nome, a mensagem some e o relato diz que 1 falha declarada ficou sem trecho', async () => {
+    const fonte = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('um\\ndois', () => assert.equal(1, 2));\ntest('normal', () => assert.equal(5, 6));\n`;
+    const SEM = /^ {2}1 falha\(s\) declarada\(s\) pelo resumo sem trecho \(/;
+    const spec = suiteNode({ 'q.test.mjs': fonte }).out;
+    const { dir, base } = repo();
+    const r = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: suiteNode({ 'q.test.mjs': fonte }).cmd }] });
+    assert.equal(r.relato.filter((l) => SEM.test(l)).length, 1, texto(r));
+    const d = detalheDaFalha(spec);
+    assert.equal(porCabecalho(d.filter((l) => !SEM.test(l))).length, 1, d.join('\n'));
+    assert.equal(d.filter((l) => SEM.test(l)).length, 1, `o aviso, uma vez:\n${d.join('\n')}`);
+    assert.ok(SEM.test(d.at(-1)), 'depois das falhas');
+    const tap = detalheDaFalha(suiteNode({ 'q.test.mjs': fonte }, 'tap').out);
+    assert.equal(porCabecalho(tap).length, 2, 'no TAP a quebra vem escapada: as duas têm trecho');
+    assert.ok(!tap.some((l) => /sem trecho/.test(l)), 'e o aviso não aparece quando todas têm trecho');
   });
 });
