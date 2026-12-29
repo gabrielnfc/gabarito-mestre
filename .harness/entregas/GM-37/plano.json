@@ -346,7 +346,9 @@
     "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
     "plugins/gabarito-mestre/gates/test/loop-aprendizado.test.mjs",
     "plugins/gabarito-mestre/gates/test/registro-base-entrega.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t15.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t15.json",
+    "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+    "plugins/gabarito-mestre/gates/test/base-entrega.test.mjs"
    ],
    "reqs": [
     "REQ-PAR-1"
@@ -363,9 +365,11 @@
     "registro-repete: arquivo gravado e não commitado no secundário (morte no meio, hook que recusa) ⇒ a repetição commita lá; igual ao HEAD ⇒ commit nulo.",
     "loop-aprendizado.test.mjs: só muda a asserção que casa o texto `join(c.dirEntrega,` (:962), que passa a provar por comportamento que não sobra .tmp e que a troca é por rename.",
     "Mutações em gm37-t15.json: T15a commita sempre na principal; T15b recusa sem checkout; T15c sem_git grava na raiz; T15d lê o diário do secundário; T15e branch de outra entrega commita; T15f HEAD solto commita; T15g sem aviso da branch; T15h sem mkdir; T15i 2 secundários escolhe o 1º.",
-    "Mais mutações: T15j grava com o registro.md já commitado em B; T15k grava por cima do rastreado na raiz; T15l o git que falha nessa pergunta conta como \"não commitado\"."
+    "Mais mutações: T15j grava com o registro.md já commitado em B; T15k grava por cima do rastreado na raiz; T15l o git que falha nessa pergunta conta como \"não commitado\".",
+    "registro-prova-o-checkout: antes de gravar, função nova de base-entrega.mjs prova, no checkout escolhido (principal ou secundário), que ele é a raiz de si mesmo e que a branch do HEAD carrega a entrega; não provou ⇒ registro_nao_gravado, com a causa e a saída, nada gravado.",
+    "Cenas dela: secundário travado sem .git dentro do repo; pasta recriada vazia; pastas de A e B trocadas à mão ⇒ HEAD, índice e árvore de A iguais. 1 mutação por cláusula."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/registro-base-entrega.test.mjs test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/entrega-cli.test.mjs test/saida-cli.test.mjs test/contratos-gm28.test.mjs test/fumaca-e3.test.mjs test/fumaca-e4.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm36.test.mjs test/skills-shell.test.mjs",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/registro-base-entrega.test.mjs test/loop-aprendizado.test.mjs test/loop-cli-4.test.mjs test/entrega-cli.test.mjs test/saida-cli.test.mjs test/contratos-gm28.test.mjs test/fumaca-e3.test.mjs test/fumaca-e4.test.mjs test/fumaca-e5.test.mjs test/fumaca-gm36.test.mjs test/skills-shell.test.mjs test/base-entrega.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t15.json"
   },
   {
@@ -413,7 +417,8 @@
     "Onde se lê: T8b plano da principal; T8i conferência do proxima na principal; T8j a do abrir; T8k rápidos da principal; T8l config do banco no fechar da principal; T8m mutações fora do escopo lidas da principal; T8t base do revisor pela principal.",
     "Mais leitura: T8u spec da reancoragem pela principal; T8v aviso do plano escolhido some.",
     "mutacoes-antigas-casam: T8l, T8s (gm28-t8), T15e, T15g, T15l, T15ae, T15af (gm32-t15), T23i (gm33-t23), T7c, T7m (gm28-t7), T12v, T12w, T12x (gm32-t12) e as de gm37-t5 e gm37-t6 em trecho mexido têm o `de` 1 vez no arquivo, com o `teste` original e a mesma regra, e saem mortas.",
-    "T14k (gm32-t14) segue casando sem mudar."
+    "T14k (gm32-t14) segue casando sem mudar.",
+    "prova-antes-de-escrever: abrir, integrar e o branch -d do fechar chamam a prova da T15 no checkout antes de escrever; não provou ⇒ a recusa que já têm para checkout ausente (o fechar não recusa, só deixa a branch). As 3 cenas da T15 em cada um; 1 mutação por chamada."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-base-entrega.test.mjs test/registro-base-entrega.test.mjs test/loop-aprendizado.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-caminho-entrega.test.mjs test/loop-dois-caminhos.test.mjs test/loop-mutacoes.test.mjs test/concluir-rapidos.test.mjs test/loop-integrar.test.mjs test/responder.test.mjs test/responder-leitura.test.mjs test/aprovar-spec.test.mjs test/painel-cli.test.mjs test/fumaca-loop.test.mjs test/skills-shell.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t8.json"
