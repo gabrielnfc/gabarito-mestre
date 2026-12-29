@@ -72,16 +72,22 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
       ...(typeof r.sha256 === 'string' ? [`sha256 ${r.sha256.slice(0, 12)}…`] : []),
     ].join(' · ');
     // REQ-APV-1 (r2): sem argumento, o texto é o de `main`, byte a byte; o `[…]` e o corpo novo de `ja_aprovada` só saem com argumento.
+    // GM-37 T8: o git que não disse em que checkout está a entrega (o plano saiu da raiz) aparece no fim, 1 vez; com o git são não há `aviso`
+    const comAviso = (texto) => (r.aviso === undefined || texto.includes(r.aviso) ? texto : `${texto.replace(/\.$/, '')}. Aviso: ${r.aviso}.`);
     if (r.ok === true) {
-      return { systemMessage: entrega === undefined ? `Spec ${r.spec} aprovada pelo dono (sha256 ${r.sha256.slice(0, 12)}…, entrega ${r.entrega}).` : `Spec ${r.spec} aprovada pelo dono [${qual}].` };
+      return { systemMessage: comAviso(entrega === undefined ? `Spec ${r.spec} aprovada pelo dono (sha256 ${r.sha256.slice(0, 12)}…, entrega ${r.entrega}).` : `Spec ${r.spec} aprovada pelo dono [${qual}].`) };
     }
-    return bloquear(entrega === undefined ? `${r.erro}: ${r.mensagem}` : `${r.erro}: ${r.mensagem} [${qual}]`);
+    return bloquear(comAviso(entrega === undefined ? `${r.erro}: ${r.mensagem}` : `${r.erro}: ${r.mensagem} [${qual}]`));
   } catch (e) {
     return bloquear(`o hook falhou (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }
 }
 
+/** GM-37 T8: o prazo de cada git da pergunta do checkout, só no processo do hook (10 s para tudo). Import tardio: sem o módulo, `decidir` diz a causa. */
+const PRAZO_GIT_DO_HOOK_MS = 1000;
+
 async function principal() {
+  try { (await import('../lib/base-entrega.mjs')).definirPrazoGit(PRAZO_GIT_DO_HOOK_MS); } catch { /* o `loop.mjs`, que o importa, falha em `decidir` com a causa */ }
   let texto = null;
   try { texto = readFileSync(0, 'utf8'); } catch { /* stdin ausente */ }
   const saida = await decidir(texto);

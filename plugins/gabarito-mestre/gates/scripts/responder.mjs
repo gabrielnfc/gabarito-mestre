@@ -96,8 +96,8 @@ async function leituraDoPainel() {
  */
 async function carregarDoLoop(cwd) {
   try {
-    const { checkoutDaSessao, lerSpecs, carregarPlano } = await import('./loop.mjs');
-    return { checkout: checkoutDaSessao(cwd), lerSpecs, carregarPlano };
+    const { checkoutDaSessao, lerSpecs, carregarPlano, falhaDoGit } = await import('./loop.mjs');
+    return { checkout: checkoutDaSessao(cwd), lerSpecs, carregarPlano, falhaDoGit };
   } catch (e) {
     throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }
@@ -138,13 +138,18 @@ const recusaDaRaiz = (e) => bloquear(e?.erro === 'git_indisponivel' || e?.erro =
 /**
  * O plano que o painel vê (`carregarPlano` de `loop.mjs`, o mesmo, com a mesma validação): `{tasks: [ids]}`; ausente ou inválido ⇒ `null`, como o painel (sem plano a trilha não o conta).
  * Um `plano.json` que só tem `tasks` mas não passa na validação NÃO identifica a entrega aqui, como lá.
+ * GM-37 T8: a 1ª leitura desta resposta pergunta ao git em que checkout está a entrega; se ele não responde, as outras leem da raiz sem perguntar de novo (`lembrar`), e a causa vai a `ctxHook.avisar`.
  */
 function lerPlano(ctxHook, raiz, id) {
+  const lembrar = ctxHook.perguntou === true;
+  ctxHook.perguntou = true;
   try {
-    const plano = ctxHook.carregarPlano({ raiz, entrega: id, dirEntrega: diario.dirEntrega(raiz, id) });
+    const plano = ctxHook.carregarPlano({ raiz, entrega: id, dirEntrega: diario.dirEntrega(raiz, id) }, { lembrar });
     return { tasks: plano.tasks.map((t) => t.id) };
   } catch {
     return null;
+  } finally {
+    ctxHook.avisar(ctxHook.falhaDoGit(raiz));
   }
 }
 
@@ -373,8 +378,16 @@ function lote(raiz, ctxHook, sessao, impressao) {
 
 const respostasDe = (eventos, id) => eventos.filter((e) => e.tipo === 'dono.resposta' && e.dados?.pergunta === id && 'rotulo' in e.dados);
 
-/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. `opcoes.antes`/`depois`: só o teste usa. */
+/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. `opcoes.antes`/`depois`: só o teste usa. GM-37 T8: a causa do git que não respondeu vai no fim do texto, 1 vez. */
 export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
+  let aviso;
+  const saida = await decidirSemAviso(texto, cwdProcesso, opcoes, (a) => { aviso = a; });
+  if (aviso === undefined || saida === null) return saida;
+  const campo = saida.systemMessage === undefined ? 'reason' : 'systemMessage';
+  return { ...saida, [campo]: `${saida[campo].replace(/\.$/, '')}. Aviso: ${aviso}.` };
+}
+
+async function decidirSemAviso(texto, cwdProcesso, opcoes, avisar) {
   try {
     if (texto === null || String(texto).trim() === '') return bloquear('stdin do hook ausente; nada foi gravado');
     let o;
@@ -398,7 +411,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
       const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
       let raiz;
       try { raiz = await raizPrincipal(cwd); } catch (e) { return recusaDaRaiz(e); }
-      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
+      const ctxHook = { sessao: sessaoStdin, cwd, avisar, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
       return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
     if (/^herdar:/.test(id)) return bloquear('perguntas de herança não são respondidas por este comando; nada foi gravado');
@@ -411,7 +424,7 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     let raiz;
     try { raiz = await raizPrincipal(cwd); } catch (e) { return recusaDaRaiz(e); }
-    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
+    const ctxHook = { sessao: sessaoStdin, cwd, avisar, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
 
     const opcao = porBotao ? Number(palavras[1]) : null;
     const a = avaliar(raiz, ctxHook, id, opcao);
@@ -451,7 +464,11 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
   }
 }
 
+/** GM-37 T8: o prazo de cada git da pergunta do checkout, só no processo do hook (10 s para tudo). Import tardio: sem o módulo, `decidir` diz a causa. */
+const PRAZO_GIT_DO_HOOK_MS = 1000;
+
 async function principal() {
+  try { (await import('../lib/base-entrega.mjs')).definirPrazoGit(PRAZO_GIT_DO_HOOK_MS); } catch { /* o `loop.mjs`, que o importa, falha em `decidir` com a causa */ }
   let texto = null;
   try { texto = readFileSync(0, 'utf8'); } catch { /* stdin ausente */ }
   const saida = await decidir(texto);
