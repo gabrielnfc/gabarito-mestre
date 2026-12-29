@@ -792,10 +792,8 @@ async function planoPeloGit(principal, entrega, achado, gastoMs) {
   be.definirPrazoGit(prazo);
   try {
     const p = be.dirDoPlano(principal, entrega);
-    let existe = false;
-    try { existe = statSync(join(p.dir, 'plano.json')).isFile(); } catch { /* sem plano nesse checkout */ }
-    // sem plano no checkout que o git apontou: com a causa dita (2 ou mais checkouts, git que não respondeu, plano ilegível) é ambíguo; sem causa (nenhum checkout carrega) é só "sem plano"
-    const ambiguo = !existe && ['varios', 'sem_git', 'plano_ilegivel'].includes(p.motivo);
+    // a raiz não tem plano (é a razão de estar aqui): "varios" (2 ou mais checkouts) e "sem_git" (o git não respondeu) são causas ditas e deixam o plano ambíguo; o resto é só "sem plano"
+    const ambiguo = ['varios', 'sem_git'].includes(p.motivo);
     return { ...achado, dirPlano: p.dir, aviso: p.aviso ?? (ambiguo ? 'o git não disse em qual checkout está o plano da entrega' : null), ambiguo };
   } finally {
     be.definirPrazoGit();

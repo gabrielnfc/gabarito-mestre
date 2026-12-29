@@ -16,6 +16,7 @@ import { entregaPublicada, raizDoDiario, dirDoPlanoPorArquivo } from '../dist/gu
 import { AQUI, CONFIG_PADRAO, ambiente, g, novoTmp } from './_loop-cli-helpers.mjs';
 import { rodarBruto } from './_adaptador-helpers.mjs';
 import { prazoDoGit } from '../scripts/stop-loop.mjs';
+import { oQueDizerDoPlano } from '../scripts/relogio.mjs';
 
 const GATES = join(AQUI, '..');
 const STOP = join(GATES, 'scripts', 'stop-loop.mjs');
@@ -467,6 +468,14 @@ describe('ponteiro relativo do gitdir', () => {
     assert.equal(tiposEm(c.pastaB, 'guarda.heartbeat').length, 1);
   });
 
+  test('gitdir-relativo-acha-o-plano-e-o-diario: o registro lido de fora (a raiz principal, sem a sessão de B como candidata) acha o checkout pelo ponteiro relativo', () => {
+    const c = cena({ plano: 'sec', emVoo: false });
+    relativos(c);
+    const pa = dirDoPlanoPorArquivo(c.principal, 'GM-10');
+    assert.equal(pa.secundarios, 1);
+    assert.equal(realpathSync(pa.dir), realpathSync(c.pastaB));
+  });
+
   test('gitdir-relativo-acha-o-plano-e-o-diario: a publicada (encerrada só na raiz) e o relógio', () => {
     const c = cena({ plano: 'sec', emVoo: false, eventos: [['entrega.encerrada', { entrega: 'GM-10', pr: 5, via: 'head', mergeado_em: '2026-01-01T00:00:00.000Z' }]] });
     relativos(c);
@@ -681,18 +690,18 @@ describe('registro do git e estado do módulo', () => {
     } finally { chmodSync(registros, 0o755); }
   });
 
-  test('prazo-do-git-volta-ao-padrao: depois de ler o checkout o prazo de 800 ms do Stop não fica no módulo (o git de 1 s do dirDoPlano seguinte responde)', async () => {
+  test('prazo-do-git-volta-ao-padrao: depois de achar o plano pelo git (reftable com a worktree de uma task) o prazo do módulo volta aos 5 s: um worktree list de 1,6 s responde', { skip: !reftableDisponivel() }, async () => {
     const be = await import('../lib/base-entrega.mjs');
     const { ondeLerAEntrega } = await import('../scripts/stop-loop.mjs');
-    const c = cena({ plano: 'ambos' });
+    const c = cena({ plano: 'sec', reftable: true, outros: [{ branch: 'wt/GM-10-T1' }] });
     const antes = process.env.PATH;
     try {
       const lido = await ondeLerAEntrega(c.b, 'GM-10', 'enabler/GM-10-b', Date.now());
-      assert.match(lido.aviso ?? '', /plano lido/, 'o dirDoPlano rodou');
+      assert.equal(lido.ambiguo, false);
+      assert.equal(realpathSync(lido.dirPlano), realpathSync(c.pastaB), 'o git achou o plano de B');
       be.esquecerWorktrees();
-      process.env.PATH = `${gitFalso({ registro: novoRegistro(), lento: 1 })}:${antes}`;
-      const p = be.dirDoPlano(c.principal, 'GM-10');
-      assert.notEqual(p.motivo, 'sem_git', 'o prazo voltou a 5 s: o git de 1 s respondeu');
+      process.env.PATH = `${gitFalso({ registro: novoRegistro(), lento: 1.6 })}:${antes}`;
+      assert.equal(be.worktreesDe(c.principal).ok, true, 'o prazo voltou a 5 s: o git de 1,6 s respondeu');
     } finally { process.env.PATH = antes; be.esquecerWorktrees(); }
   });
 });
@@ -749,6 +758,12 @@ describe('git travado, git lento e git novo', () => {
     }
   });
 
+  test('data-do-plano-decide: o plano de B mais novo vale (git rápido)', () => {
+    const { r } = comGit(cena({ plano: 'ambos', datas: NOVA_EM_B }), {});
+    assert.match(r.json.reason, /despache TB2 \(implementador\)/);
+    assert.doesNotMatch(r.json.reason, /TR2/);
+  });
+
   test('data-do-plano-decide: o plano mais novo da raiz vale (a escolha não é "sempre o de B")', () => {
     const c = cena({ plano: 'ambos', datas: NOVA_NA_RAIZ });
     const { r } = comGit(c, {});
@@ -781,6 +796,25 @@ describe('git travado, git lento e git novo', () => {
     assert.match(r.json.reason, /despache TR2/, 'sem data, o plano da raiz');
     assert.match(r.json.systemMessage, /a data de commit não se leu a tempo/);
     assert.equal(perguntasDeData(lista).length, 1, 'a 1ª pergunta estourou o prazo: a 2ª não se faz');
+  });
+
+  test('data-do-plano-decide: com o git a 0,4 s o orçamento corta a 2ª pergunta: no máximo 1 pergunta de data (a da raiz estoura o prazo), o Stop acaba dentro dos 5 s e o plano da raiz vale, com o aviso', () => {
+    const c = cena({ plano: 'ambos', datas: NOVA_EM_B });
+    const { r, chamadas: lista } = comGit(c, { lento: 0.4 }, { timeout: 5000 });
+    assert.equal(r.rc, 0, `o Stop não acabou nos 5 s do hook: ${r.stderr}`);
+    assert.equal(r.json?.decision, 'block');
+    assert.match(r.json.reason, /despache TR2/);
+    assert.match(r.json.systemMessage, /plano lido: o de .*difere e a data de commit não se leu a tempo/);
+    assert.ok(perguntasDeData(lista).length <= 1, `perguntas de data: ${perguntasDeData(lista).length}`);
+  });
+
+  test('data-do-plano-decide: com o git a 0,8 s (o gasto até o plano já esgotou o hook) nenhuma pergunta de data se faz e o plano da raiz vale, com o aviso', () => {
+    const c = cena({ plano: 'ambos', datas: NOVA_EM_B });
+    const { r, chamadas: lista } = comGit(c, { lento: 0.8 }, { timeout: 20_000 });
+    assert.equal(r.json?.decision, 'block', r.stdout);
+    assert.match(r.json.reason, /despache TR2/);
+    assert.match(r.json.systemMessage, /plano lido: o de .*difere e a data de commit não se leu a tempo/);
+    assert.equal(perguntasDeData(lista).length, 0, 'sem prazo a pergunta não se faz');
   });
 
   test('data-do-plano-decide: o prazo de cada pergunta é o que resta do hook (prazoDoGit): 1,5 s no máximo, e abaixo de 100 ms a pergunta não se faz', () => {
@@ -842,6 +876,15 @@ describe('branch de task e módulos ausentes', () => {
     assert.equal(r.rc, 0);
     assert.equal(r.stderr, '');
     assert.equal(r.stdout, '', `esperava o silêncio de antes: ${r.stdout}`);
+  });
+
+  test('modulo-da-guarda-ausente: com o git parado e sem dist/guarda.js o Stop segue achando o plano no checkout da sessão (a leitura de antes) e avisa a causa', () => {
+    const c = cena({ plano: 'sec', emVoo: false });
+    const bin = gitFalso({ registro: novoRegistro(), quebra: ['symbolic-ref'] });
+    const r = stop(c, { script: copiaSem('gates/dist/guarda.js')('stop-loop.mjs'), extra: { PATH: `${bin}:${FERR}:${c.amb.env.PATH}` } });
+    assert.match(r.json?.systemMessage ?? '', /o git saiu com 128/);
+    const semPlano = cena({ plano: 'nenhum', emVoo: false });
+    mudo(stop(semPlano, { script: copiaSem('gates/dist/guarda.js')('stop-loop.mjs'), extra: { PATH: `${bin}:${FERR}:${semPlano.amb.env.PATH}` } }));
   });
 
   test('modulo-do-dirDoPlano-ausente: sem lib/base-entrega.mjs e com o plano só em B num repositório reftable (onde só o git acha o plano) o Stop diz a causa e não decide (nunca calado)', { skip: !reftableDisponivel() }, () => {
@@ -917,10 +960,26 @@ describe('2 ou mais checkouts da entrega e a raiz sem plano: nenhum plano se lê
     assert.match(r.json.linhas.join('\n'), /está em 2 checkouts/);
     assert.ok(r.json.linhas.join('\n').includes(realpathSync(c.extras[0])));
     assert.doesNotMatch(r.json.linhas.join('\n'), /despachar|TB2/);
+    assert.equal(r.json.linhas.filter((l) => /está em 2 checkouts/.test(l)).length, 1, 'o aviso sai 1 vez');
     assert.equal(relogio(c).json.abrir, false, 'a volta seguinte, com a mesma ficha, não abre de novo');
     const ocupada = doisCheckouts();
     const rOcupada = spawnSync(process.execPath, [RELOGIO, 'volta'], { cwd: ocupada.b, input: JSON.stringify({ agentes: [], propria: 'S1', ocupada: true }), encoding: 'utf8', env: ambienteDe(ocupada) });
     assert.equal(jsonDe(rOcupada.stdout).abrir, false, 'sessão ocupada: cala');
+  });
+
+  test('varios-sem-plano-na-raiz: oQueDizerDoPlano cala com a pausa do dono, com a sessão ocupada e sem aviso; fala com a pausa do orquestrador; a classe é do texto do aviso', () => {
+    const f = { entrega: 'GM-10', eventos: [], aviso: 'a entrega GM-10 está em 2 checkouts (/x em a; /y em b): leio da raiz principal', ocupada: false, pausa: null };
+    const diz = oQueDizerDoPlano(f);
+    assert.match(diz.linhas[0], /^GM-10: a entrega GM-10 está em 2 checkouts .* Nenhum plano foi lido/);
+    assert.match(diz.classe, /^parada-[0-9a-f]{12}$/);
+    assert.equal(oQueDizerDoPlano({ ...f }).classe, diz.classe, 'o mesmo aviso, a mesma classe');
+    assert.notEqual(oQueDizerDoPlano({ ...f, aviso: `${f.aviso}!` }).classe, diz.classe, 'outro aviso, outra classe');
+    assert.notEqual(oQueDizerDoPlano({ ...f, pausa: 'orquestrador' }), null, 'a pausa do orquestrador não cala');
+    assert.equal(oQueDizerDoPlano({ ...f, pausa: 'dono' }), null);
+    assert.equal(oQueDizerDoPlano({ ...f, ocupada: true }), null);
+    assert.equal(oQueDizerDoPlano({ ...f, aviso: '' }), null);
+    assert.equal(oQueDizerDoPlano({ ...f, aviso: null }), null);
+    assert.equal(oQueDizerDoPlano({ ...f, aviso: 'x\ny'.repeat(300) }).linhas[0].includes('\n'), false, 'o aviso vira 1 linha');
   });
 
   test('varios-sem-plano-na-raiz: com o plano só no outro checkout (C), o aviso é o mesmo: o plano de nenhum se lê', () => {
@@ -1101,7 +1160,11 @@ describe('o git parado e o plano só na raiz', () => {
   test('git-parado-plano-so-na-raiz: o plano só no único checkout da entrega também conta, e 2 checkouts sem plano na raiz também (há loop)', () => {
     const quebrado = (c) => stop(c, { extra: { PATH: `${gitFalso({ registro: novoRegistro(), quebra: ['symbolic-ref'] })}:${FERR}:${c.amb.env.PATH}` } });
     assert.match(quebrado(cena({ plano: 'sec', emVoo: false })).json?.systemMessage ?? '', /o git saiu com 128/);
-    assert.match(quebrado(doisCheckouts()).json?.systemMessage ?? '', /o git saiu com 128/);
+    const emC = doisCheckouts();
+    rmSync(emC.pastaB, { recursive: true, force: true });
+    mkdirSync(join(emC.extras[0], '.harness', 'entregas', 'GM-10'), { recursive: true });
+    writeFileSync(join(emC.extras[0], '.harness', 'entregas', 'GM-10', 'plano.json'), JSON.stringify(PLANO_B));
+    assert.match(quebrado(emC).json?.systemMessage ?? '', /o git saiu com 128/, 'a sessão sem plano e 2 checkouts: há loop');
   });
 
   test('git-parado-plano-so-na-raiz: sem plano em lugar nenhum o Stop segue mudo (a regra de sempre) e a pausa o cala', () => {
