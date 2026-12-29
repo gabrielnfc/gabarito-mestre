@@ -37,7 +37,7 @@
  */
 
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, renameSync, unlinkSync, statSync, lstatSync, realpathSync } from 'node:fs';
-import { join, dirname, resolve, relative } from 'node:path';
+import { basename, join, dirname, resolve, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ehEntrypoint } from '../lib/cli.mjs';
@@ -746,23 +746,27 @@ async function ondeLerEscolhido(raiz, entrega, branch, inicioMs) {
 
 /**
  * A invariante do Stop e do relógio (GM-37 T13): com a branch da sessão de uma entrega, nunca mudos se o `plano.json` dela existe em algum checkout que não é o escolhido. A pasta escolhida (`ondeLerEscolhido`) segue a do REQ-PAR-1;
- * se ela não tem plano e outro lugar registrado (de qualquer branch, ou o checkout da sessão) tem, o resultado é `ambiguo` com o aviso de qual foi lido (nenhum), onde está o outro e o que fazer. Plano na pasta escolhida: nada muda.
- * A leitura é por arquivo (`lugaresDaEntrega`), só quando a pasta escolhida não tem plano. O aviso começa por onde o plano está e o que fazer: o corte do texto só come a lista dos checkouts.
+ * se ela não tem plano e outro lugar registrado (de qualquer branch, ou o checkout da sessão) tem, o resultado é `ambiguo` com o aviso de qual foi lido (nenhum), onde está o outro e o que fazer.
+ * Se ela tem plano válido e sem task aberta e outro lugar da entrega tem plano com task aberta, inválido ou ilegível (`outrosPlanosQueContam` de dist/guarda.js), o plano lido segue o mesmo e o aviso diz onde está o outro, por que ele
+ * conta, o que fazer e qual foi lido; `outroConta` diz ao relógio que a entrega não acabou. Com task aberta no plano lido nada muda: o Stop já fala dele.
+ * A leitura é por arquivo, sem git. O aviso começa pelo que fazer e onde o plano está: o corte do texto só come o resto.
  * Limite, registro não conferido e checkout movido à mão: o plano que só está num checkout que o registro não deixa achar não aparece aqui, e o Stop de outra sessão segue mudo, como na 2.9.0.
  */
 export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now()) {
   const r = await ondeLerEscolhido(raiz, entrega, branch, inicioMs);
   // a sessão de worktree de task (`wt/…`) e o resultado ilegível partem do próprio checkout da sessão, que não tem registro de worktrees (a principal que carrega a entrega responde antes de ler o registro):
   // `lugaresDaEntrega` não acha lugar nenhum e nada muda, nem a causa que o resultado ilegível já diz
+  let temPlano = true;
   try {
     statSync(join(r.dirPlano, 'plano.json'));
-    return r;
   } catch (e) {
     if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') return r;
+    temPlano = false;
   }
   const dg = await carregar('guarda');
   try {
     // `dist/guarda.js` ausente: `dg.mod` não existe, a chamada lança e vale o resultado de antes
+    if (temPlano) return comOutrosPlanos(r, entrega, dg.mod.outrosPlanosQueContam(r.principal, entrega, raiz, r.dirPlano, r.dirDiario));
     const onde = dg.mod.lugaresDaEntrega(r.principal, entrega, raiz).lugares.filter((l) => l.plano !== 'ausente');
     if (onde.length === 0) return r;
     const lista = onde.map((l) => `${l.caminho}${l.branch === null ? '' : ` em ${l.branch}`}`).join('; ');
@@ -771,6 +775,26 @@ export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now
   } catch {
     return r;
   }
+}
+
+/** O resultado com o aviso dos outros planos que ainda contam na frente do que já houver (data, vários checkouts), sem repetir caminho já dito; sem nenhum, `r` como veio. */
+function comOutrosPlanos(r, entrega, outros) {
+  if (outros.length === 0) return r;
+  const lido = resolve(r.dirPlano, '..', '..', '..');
+  const lista = outros.map((o) => `${o.caminho}${o.naRaiz ? ' (raiz principal)' : o.branch === null ? '' : ` em ${o.branch}`}: ${porqueConta(o)}`).join('; ');
+  const dito = `há outro plano da entrega ${entrega} que ainda conta: traga as tasks dele para o plano lido ou conserte-o; se é cópia velha, tire-a ou encerre a entrega (está em ${lista}); plano lido, sem task aberta: o de ${lido}`;
+  return { ...r, aviso: r.aviso === null ? dito : `${dito}; ${encurtarCaminhos(r.aviso, [lido, ...outros.map((o) => o.caminho)])}`, outroConta: true };
+}
+
+function porqueConta({ estado, abertas }) {
+  if (estado !== 'aberto') return estado === 'invalido' ? 'plano inválido' : 'plano ilegível';
+  const resto = abertas.length - ITENS_NO_MOTIVO;
+  return `task aberta ${abertas.slice(0, ITENS_NO_MOTIVO).join(', ')}${resto > 0 ? ` e mais ${resto}` : ''}`;
+}
+
+/** `texto` com cada um dos `caminhos` (já ditos por inteiro) trocado por `…/<último nome>`. O mais longo primeiro: um checkout pode estar dentro de outro. */
+function encurtarCaminhos(texto, caminhos) {
+  return [...caminhos].sort((a, b) => b.length - a.length).reduce((t, c) => t.replaceAll(c, `…/${basename(c)}`), texto);
 }
 
 /** O texto de `checkoutParaLer` (lib/base-entrega.mjs) para a entrega em 2 ou mais checkouts, com a lista lida por arquivo. */
