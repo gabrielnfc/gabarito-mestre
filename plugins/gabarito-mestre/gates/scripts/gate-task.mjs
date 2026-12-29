@@ -70,11 +70,13 @@ try {
 
 // Leitor estrito do diário (dist/diario.js). Ausente ⇒ `desviosDaTask` avisa; o resto do gate não depende dele.
 let lerEstrito = null;
+let recusaCanario = null; // o canário de segredo do diário: o trecho de falha só entra no relato por ele (GM-37 T10)
 let erroDiario = 'dist/diario.js ausente; rode node gates/scripts/build.mjs';
 try {
   const m = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'diario.js')).href);
   if (typeof m.lerEstrito === 'function') lerEstrito = m.lerEstrito;
   else erroDiario = 'dist/diario.js sem lerEstrito; rode node gates/scripts/build.mjs';
+  if (typeof m.recusaCanario === 'function') recusaCanario = m.recusaCanario;
 } catch { /* fica o motivo acima */ }
 
 /**
@@ -160,25 +162,56 @@ export function falhas(out) {
 
 const NOME_FALHA = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/;
 const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !/^(failing tests|tests|suites)/i.test(m[1]) ? m[1].trim() : null; };
+const ULTIMAS_ANTES = 40;
+const SO_TEST_FAILED = /^\s*(?:error: )?'test failed'$/;
+
+/**
+ * Arquivo que quebra ao carregar (import que falha, process.exit): o node só diz `'test failed'` no trecho e imprime a causa ANTES da
+ * linha do arquivo na árvore. `fim` é o índice dessa linha; sobem até 40 linhas, até a linha anterior da árvore (`para` diz onde parar).
+ * `tira` tira o prefixo de cada linha (`# ` no TAP, onde o stderr vira comentário).
+ */
+function saidaAntes(linhas, fim, para, tira = (l) => l) {
+  const r = [];
+  for (let j = fim - 1; j >= 0 && r.length < ULTIMAS_ANTES && para(linhas[j]) === false; j--) r.unshift(tira(linhas[j]));
+  while (r.length && r[0].trim() === '') r.shift();
+  return r;
+}
 
 /**
  * GM-37 T10 (REQ-GAT-6): o trecho de cada falha, na ordem da saída: `{ nome, local, linhas }`, onde `linhas` traz a mensagem da asserção.
- * Com a seção "failing tests" do node (spec): um trecho por `test at <arquivo:linha>` (o `✖ nome` da linha seguinte é o nome). Sem ela, TAP:
- * cada `not ok N - nome` com o bloco YAML (`---` ... `...`) logo abaixo, a posição vem de `location:`. Falha sem corpo não vira trecho.
- * Nome repetido em arquivos diferentes dá um trecho para cada (o `nomes` de `falhas()` é um conjunto).
+ * Com a seção "failing tests" do node (spec): um trecho por `test at <arquivo:linha>` (o `✖ nome` da linha seguinte é o nome). Dois `node --test`
+ * no mesmo comando dão duas seções: a árvore da 2ª corrida (`✔`, `▶`, `ℹ` ou texto solto na coluna 0) fecha o trecho aberto, e um `✖ nome` sem
+ * linha de corpo depois não vira trecho; só um `test at` abre trecho com local. Sem a seção, TAP: cada `not ok N - nome` com o bloco YAML (`---` ... `...`) logo abaixo, a posição vem de
+ * `location:`; a suíte pai (`failureType: 'subtestsFailed'`) não é falha e não vira trecho. Falha sem corpo não vira trecho. Se o corpo é só
+ * `'test failed'`, o trecho leva a saída que o arquivo imprimiu antes de cair. Nome repetido em arquivos diferentes dá um trecho para cada.
  */
 function trechosDeFalha(linhas, sec) {
   const trechos = [];
   const aparar = (a) => { while (a.length && a[a.length - 1].trim() === '') a.pop(); return a; };
   if (sec >= 0) {
     let atual = null;
-    const fecha = () => { if (atual?.nome && aparar(atual.linhas).length) trechos.push(atual); atual = null; };
+    const fecha = () => {
+      if (atual?.nome && aparar(atual.linhas).length) {
+        if (atual.linhas.length === 1 && SO_TEST_FAILED.test(atual.linhas[0])) {
+          const i = linhas.findIndex((x, j) => j < sec && x.startsWith(`✖ ${atual.nome} (`));
+          if (i >= 0) atual.linhas.unshift(...saidaAntes(linhas, i, (x) => /^(?:✔|✖|▶|ℹ|﹣) /.test(x)));
+        }
+        trechos.push(atual);
+      }
+      atual = null;
+    };
     for (const l of linhas.slice(sec + 1)) {
       const loc = /^test at (.+)$/.exec(l);
-      if (loc) { fecha(); atual = { nome: null, local: loc[1].trim(), linhas: [] }; continue; }
-      const nome = /^✖ /.test(l) ? nomeReal(l) : null;
-      if (nome !== null) { if (atual?.nome) fecha(); atual ??= { nome: null, local: null, linhas: [] }; atual.nome = nome; continue; }
-      if (atual?.nome) atual.linhas.push(l);
+      if (loc) { fecha(); atual = { nome: null, local: loc[1].trim(), linhas: [] }; }
+      else if (/^\S/.test(l) && !/^✖ /.test(l) && atual?.nome) fecha();
+      else {
+        const nome = /^✖ /.test(l) ? nomeReal(l) : null;
+        if (nome !== null) {
+          if (atual?.nome) fecha();
+          atual ??= { nome: null, local: null, linhas: [] };
+          atual.nome = nome;
+        } else if (atual?.nome) atual.linhas.push(l);
+      }
     }
     fecha();
     return trechos;
@@ -190,44 +223,80 @@ function trechosDeFalha(linhas, sec) {
     const fim = linhas.findIndex((l, j) => j > i + 1 && l === `${m[1]}  ...`);
     if (fim < 0) continue;
     const corpo = linhas.slice(i + 2, fim).map((l) => l.slice(m[1].length + 2));
+    i = fim;
+    if (corpo.includes("failureType: 'subtestsFailed'")) continue;
     const loc = corpo.map((l) => /^location: '(.*)'$/.exec(l)).find(Boolean);
     const util = aparar(corpo.filter((l) => !/^(?:duration_ms|type|location): /.test(l)));
-    if (util.length) trechos.push({ nome, local: loc ? loc[1] : null, linhas: util });
-    i = fim;
+    if (!util.length) continue;
+    if (corpo.some((l) => SO_TEST_FAILED.test(l))) {
+      const sub = linhas.lastIndexOf(`${m[1]}# Subtest: ${nome}`, fim);
+      if (sub >= 0) util.unshift(...saidaAntes(linhas, sub, (x) => !x.startsWith(`${m[1]}# `) || x.startsWith(`${m[1]}# Subtest: `), (x) => x.slice(m[1].length + 2)));
+    }
+    trechos.push({ nome, local: loc ? loc[1] : null, linhas: util });
   }
   return trechos;
 }
 
-const TETO_FALHAS = 8; const TETO_LINHAS = 30; const TETO_BYTES = 2048; const ULTIMAS_LINHAS = 40; const TETO_LINHA = 300;
+const TETO_FALHAS = 8; const TETO_LINHAS = 30; const TETO_BYTES = 2048; const ULTIMAS_LINHAS = 40; const TETO_LINHA = 300; const TETO_NOME = 200; const LER_CANARIO = 8192;
 const MARGEM = '  | ';
-/** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço), limite em pontos de código: nunca corta no meio de um caractere. */
-const limpoPontos = (v, n) => [...limpoTxt(v, n * 4)].slice(0, n).join('').trimEnd();
+const OMITIDA = '[linha com possível segredo omitida]';
+const margem = (s) => (MARGEM + s).trimEnd();
 const bytesDe = (linhas) => linhas.reduce((t, l) => t + Buffer.byteLength(l) + 1, 0);
+/** A linha da FALHA (nomes e as 6 últimas linhas) também passa pelo canário, quando ele carregou: o que o trecho esconde não pode sair por aqui. */
+const semSegredo = (l) => (recusaCanario === null || recusaCanario(l.slice(0, LER_CANARIO)) === null ? l : OMITIDA);
+const pontos = (s) => { let n = 0; for (const _ of s) n++; return n; };
+/** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço, sem limite aqui); a linha que o canário do diário acusa sai trocada por `OMITIDA` (o canário lê o começo, até 8 KB: o que passa disso nunca sai). */
+const linhaLimpa = (v) => { const t = limpoTxt(v, Infinity).trimEnd(); return recusaCanario(t.slice(0, LER_CANARIO)) === null ? t : OMITIDA; };
+/** Corte por ponto de código (nunca no meio de um caractere): o que passa de `n` sai e a linha diz de quanto (`... [cortada: mais N caractere(s)]`). */
+const cortarLinha = (t, n) => (pontos(t) <= n ? t : `${[...t.slice(0, n * 2)].slice(0, n).join('')}... [cortada: mais ${pontos(t) - n} caractere(s)]`);
 
-/** Cabe em 30 linhas e 2 KB (a margem e a quebra contam); senão corta por linha inteira e a última linha diz quantas ficaram de fora. */
-function caber(linhas) {
-  if (linhas.length <= TETO_LINHAS && bytesDe(linhas) <= TETO_BYTES) return linhas;
-  for (let k = Math.min(TETO_LINHAS - 1, linhas.length - 1); k >= 1; k--) {
-    const r = [...linhas.slice(0, k), `${MARGEM}... cortado: mais ${linhas.length - k} linha(s)`];
-    if (bytesDe(r) <= TETO_BYTES) return r;
+/**
+ * Cabe em 30 linhas e 2 KB (cabeçalho, margem e quebra contam). Passando, corta por linha inteira e a última linha diz quantas ficaram de fora;
+ * se sobra espaço, a primeira linha que não coube entra pela metade, com o marcador de quanto foi cortado. `corpo` são as linhas brutas da mensagem.
+ */
+function caber(cab, corpo) {
+  const total = 1 + corpo.length;
+  const cheias = [cab, ...corpo.slice(0, TETO_LINHAS).map((l) => margem(linhaLimpa(l)))];
+  if (total <= TETO_LINHAS && bytesDe(cheias) <= TETO_BYTES) return cheias;
+  const aviso = (n) => `${MARGEM}... cortado: mais ${n} linha(s)`;
+  let k = Math.min(TETO_LINHAS - 1, total - 1);
+  while (k > 1 && bytesDe([...cheias.slice(0, k), aviso(total - k)]) > TETO_BYTES) k--;
+  const base = cheias.slice(0, k);
+  const resto = total - k;
+  const depois = resto > 1 ? [aviso(resto - 1)] : [];
+  const texto = cheias[k].slice(MARGEM.length);
+  if (k + 1 + depois.length <= TETO_LINHAS) {
+    const n = pontos(texto);
+    const cabeca = [...texto.slice(0, TETO_BYTES * 2)];
+    for (let h = cabeca.length; h >= 1; h--) {
+      const parte = `${MARGEM}${cabeca.slice(0, h).join('')}... [cortada: mais ${n - h} caractere(s)]`;
+      if (bytesDe([...base, parte, ...depois]) <= TETO_BYTES) return [...base, parte, ...depois];
+    }
   }
-  return linhas.slice(0, 1);
+  return [...base, aviso(resto)];
 }
 
 /**
  * GM-37 T10 (REQ-GAT-6): as linhas que o relato leva logo abaixo da linha FALHA de uma suíte: até 8 falhas (as que não estão em `red`; se todas
  * estão, todas), cada uma com cabeçalho (nome e arquivo:linha) e a mensagem, até 30 linhas e 2 KB, e uma linha com quantas ficaram de fora.
- * Sem trecho nenhum (a saída morreu sem resumo, runner sem seção de falhas): as últimas 40 linhas da saída.
+ * Sem trecho nenhum (a saída morreu sem resumo, runner sem seção de falhas): as últimas 40 linhas da saída (saída vazia não dá linha nenhuma).
+ * Toda linha passa pela limpeza e pelo canário de segredo do diário; sem o canário carregado, nenhuma linha da saída entra e o relato diz por quê.
  */
 export function detalheDaFalha(out, red = new Set()) {
+  if (recusaCanario === null) return ['  detalhe da falha omitido: o canário de segredo não carregou (dist/diario.js ausente, ilegível ou sem recusaCanario; rode node gates/scripts/build.mjs)'];
   const todos = falhas(out).trechos;
   const novos = todos.filter((t) => !red.has(t.nome));
   const mostrar = novos.length ? novos : todos;
-  if (!mostrar.length) return String(out).trimEnd().split('\n').slice(-ULTIMAS_LINHAS).map((l) => MARGEM + limpoPontos(l, TETO_LINHA));
+  if (!mostrar.length) {
+    const fim = String(out).trimEnd();
+    return fim === '' ? [] : fim.split('\n').slice(-ULTIMAS_LINHAS).map((l) => margem(cortarLinha(linhaLimpa(l), TETO_LINHA)));
+  }
   const r = [];
   for (const [i, t] of mostrar.slice(0, TETO_FALHAS).entries()) {
-    const cab = `  falha ${i + 1} de ${mostrar.length}: ${limpoPontos(t.nome, 200)}${t.local ? ` (${limpoPontos(t.local, 200)})` : ''}`;
-    r.push(...caber([cab, ...t.linhas.map((l) => MARGEM + limpoPontos(l, TETO_LINHA))]));
+    const nome = cortarLinha(limpoTxt(t.nome, Infinity).trimEnd(), TETO_NOME);
+    const local = t.local ? ` (${cortarLinha(limpoTxt(t.local, Infinity), TETO_NOME)})` : '';
+    const cab = `  falha ${i + 1} de ${mostrar.length}: ${recusaCanario(`${nome}${local}`.slice(0, LER_CANARIO)) === null ? `${nome}${local}` : OMITIDA}`;
+    r.push(...caber(cab, t.linhas));
   }
   if (mostrar.length > TETO_FALHAS) r.push(`  mais ${mostrar.length - TETO_FALHAS} falha(s) não mostrada(s) (teto de ${TETO_FALHAS})`);
   return r;
@@ -579,7 +648,7 @@ export async function avaliar(opts) {
     const anormal = s.rc < 0 || s.rc > 128 || Boolean(s.sinal);
     if (s.rc === 0) {
       const n = c.pass ?? c.tests;
-      if (declaradas > 0) falhar(`${s.nome} rc=0 mas a saída declara fail ${declaradas} (${seg}s)`);
+      if (declaradas > 0) { falhar(`${s.nome} rc=0 mas a saída declara fail ${declaradas} (${seg}s)`); relato.push(...detalheDaFalha(s.out, red)); }
       else if (suites[i].semContagem) {
         ok(`${s.nome} verde sem contagem de testes, marcador declarado (${seg}s)`);
         nSuites++; nSemContagem++;
@@ -593,7 +662,7 @@ export async function avaliar(opts) {
         : declaradas === null ? ' [saída sem resumo de falhas]'
           : !node && declaradas > 0 ? ` [fail ${declaradas} declarado pelo resumo; RED conhecido só vale para node/TAP]`
           : declaradas !== nomes.length ? ` [${declaradas} falha(s) declarada(s), ${nomes.length} nome(s) reconhecido(s)]` : '';
-      falhar(`${s.nome} rc=${s.rc} (${seg}s): ${novas.slice(0, 8).join(' | ') || s.out.split('\n').slice(-6).join(' / ')}${motivo}`);
+      falhar(`${s.nome} rc=${s.rc} (${seg}s): ${novas.slice(0, 8).map(semSegredo).join(' | ') || s.out.split('\n').slice(-6).map(semSegredo).join(' / ')}${motivo}`);
       relato.push(...detalheDaFalha(s.out, red));
     }
   }
