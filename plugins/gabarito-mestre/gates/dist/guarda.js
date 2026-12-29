@@ -645,7 +645,7 @@ function checkoutsDaEntrega(principal        , entrega        , raizSessao      
       continue;
     }
     // o checkout da própria sessão em HEAD solto (rebase parado) não diz a branch: conta como não conferido, nunca como ausente (o de outra sessão em HEAD solto não carrega nada)
-    if (branch === null && minha !== null) { inconferidos += 1; continue; }
+    if (branch === null && minha !== null) inconferidos += 1;
     if (branch === null || branch.startsWith('wt/') || idDaBranch(branch, idPadraoDaEntrega(entrega)) !== entrega) continue;
     if (minha !== null) { achados.push({ caminho: minha, branch }); continue; }
     if (ponteiro === null) continue;
