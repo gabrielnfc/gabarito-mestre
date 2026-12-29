@@ -112,6 +112,22 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T13o_modulo_do_dirDoPlano_ausente_vira_silencio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return { ...velho, ilegivel: true, aviso: `a leitura do checkout da entrega falhou (${curto(e?.code ?? e?.name ?? 'erro', 60)})` };",
+  "para": "return velho;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"modulo-do-dirDoPlano-ausente\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13p_o_git_do_dirDoPlano_roda_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!pa.nosDois) return achado;",
+  "para": "if (!pa.nosDois) { gitComPrazo(rd.principal, ['log', '-1'], 100); return achado; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-novo-so-quando-precisa\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T13q_sem_orcamento_antes_do_git",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "const por = Math.floor((hookMs - gastoMs - Math.ceil(fator * gastoMs) - margemMs) / perguntas);",
