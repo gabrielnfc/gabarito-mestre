@@ -1404,6 +1404,16 @@ describe('linha 1 da tabela: o principal carrega a entrega, o plano é o da raiz
     assert.doesNotMatch(relogio(c).json?.linhas?.join('\n') ?? '', /TB2/);
   });
 
+  test('principal-ganha-o-plano: com o HEAD do principal provado (files, na main) mas um registro que o arquivo não confere (.invalid) e a raiz sem plano, o git diz onde está o plano: o de B, 1 worktree list', () => {
+    const c = cena({ plano: 'sec', outros: [{ branch: 'wt/GM-10-T1' }] });
+    writeFileSync(join(c.principal, '.git', 'worktrees', 'x', 'HEAD'), 'ref: refs/heads/.invalid\n');
+    assert.equal(principalCarregaEntrega(c.principal, 'GM-10', c.b), 'nao', 'o principal está na main: provado por arquivo');
+    assert.equal(dirDoPlanoPorArquivo(c.principal, 'GM-10', true, c.b).duvida, true, 'e o registro sem branch é dúvida');
+    const { r, lista } = comGitFalso(c);
+    assert.match(r.json?.reason ?? '', /despache TB2 \(implementador\)/, r.stdout);
+    assert.equal(lista.filter((l) => /^worktree/.test(l)).length, 1, 'o git foi perguntado 1 vez');
+  });
+
   test('principal-ganha-o-plano: a contenda serial se lê no diário da raiz principal também quando o principal carrega a entrega (T5 da GM-20 integrada libera a TR2, em voo a segura)', () => {
     const rodar = (eventosDaOutra) => {
       const c = cena({ plano: 'raiz', principalNaEntrega: true });

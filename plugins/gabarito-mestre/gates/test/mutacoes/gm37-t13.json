@@ -508,7 +508,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "if (pa.duvida) return await planoPeloGit(rd.principal, entrega, achado, Date.now() - inicioMs, pa.naRaiz);",
   "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"reftable-acha-o-plano-de-b: o repositório\" test/leitores-sessao-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha-o-plano: com o HEAD do principal provado\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
