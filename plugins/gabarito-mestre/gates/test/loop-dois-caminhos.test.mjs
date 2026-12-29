@@ -272,7 +272,7 @@ describe('worktree no caminho novo', () => {
     for (const cmd of [['fechar', 'T1'], ['concluir', 'T1'], ['iniciar', 'T1', 'implementador']]) {
       const r = amb.cli(cmd, { extra: { GIT_FALHAR: 'worktree list' } });
       assert.deepEqual([r.rc, r.j.erro], [1, 'excecao'], `${cmd.join(' ')} ${r.out}`);
-      assert.match(r.j.mensagem, /não consegui ver as worktrees do git para achar a de T1 \(.*worktree list/);
+      assert.match(r.j.mensagem, /não consegui ver as worktrees do git para achar a de T1 \(.*worktree list[\s\S]*\); nada foi feito/);
     }
     assert.equal(existsSync(novo(amb, 'T1')), true, 'nada foi removido');
   });
@@ -294,7 +294,7 @@ describe('worktree no caminho novo', () => {
 describe('a antiga de outra entrega (GM-77) é ausente para agir', () => {
   const diz = (r, codigo = 'worktree_ausente') => {
     assert.deepEqual([r.rc, r.j.erro], [1, codigo], r.out);
-    assert.match(r.j.mensagem, /outra entrega.*wt\/GM-77-T1/, 'diz de quem é a pasta');
+    assert.match(r.j.mensagem, /\.harness\/worktrees\/T1 é a worktree da task T1 de outra entrega \(branch wt\/GM-77-T1\); esta entrega \(GM-10\) não tem a dela/, 'diz de quem é a pasta');
     assert.match(r.j.mensagem, /a outra entrega fecha a T1 antes de esta abrir a sua/, 'diz o que fazer');
     assert.doesNotMatch(r.j.mensagem, /rode abrir T1/, 'abrir não resolve: recusaria');
   };
@@ -392,7 +392,7 @@ describe('a antiga de outra entrega (GM-77) é ausente para agir', () => {
     writeFileSync(de, JSON.stringify([{ nome: 'm1', arquivo: 'src/t1.txt', de: 'ORIG', para: 'MUT', teste: 'grep -q ORIG src/t1.txt' }]));
     const r = amb.cli(['mutacoes', 'T1', '--de', de], { cwd: amb.dir });
     assert.deepEqual([r.rc, r.j.erro], [1, 'worktree_ausente'], r.out);
-    assert.match(r.j.mensagem, /outra entrega \(branch wt\/GM-77-T1\)/);
+    assert.match(r.j.mensagem, /e a worktree dela não existe; a pasta \.harness\/worktrees\/T1 é a da task de outra entrega \(branch wt\/GM-77-T1\): /);
     assert.match(r.j.mensagem, /a outra entrega a fecha antes de esta abrir a sua/);
     assert.doesNotMatch(r.j.mensagem, /rode abrir T1/);
     assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
@@ -408,7 +408,7 @@ describe('git falhando ou lento diz a causa onde recusa por ele', () => {
     const antes = usosNoLog(amb, 'worktree list');
     const r = amb.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree list' } });
     assert.deepEqual([r.rc, r.j.erro], [1, 'branch_existe'], r.out);
-    assert.match(r.j.mensagem, /a branch wt\/GM-10-T1 já existe e não consegui ver as worktrees do git.*worktree list/);
+    assert.match(r.j.mensagem, /a branch wt\/GM-10-T1 já existe e não consegui ver as worktrees do git para saber se a worktree dela é a desta task \([\s\S]*worktree list[\s\S]*\); abrir não toca no que existe/);
     assert.ok(usosNoLog(amb, 'worktree list') > antes, 'a falha injetada foi usada');
     assert.equal(existsSync(antigo(amb, 'T1')), true, 'a worktree aberta ficou');
     assert.equal(ok(amb.cli(['abrir', 'T1'])).j.ja_aberta, true);
@@ -591,7 +591,7 @@ describe('achados do revisor', () => {
     const item = p.j.acao.itens.find((i) => i.task === 'T1');
     assert.equal(item.papel, 'correcao');
     assert.equal(item.achados, null, 'o review da GM-77 não é entregue à correção da GM-10');
-    assert.ok((p.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1/.test(a)), JSON.stringify(p.j.aviso));
+    assert.ok((p.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1.*\): os achados dela não foram lidos/.test(a)), JSON.stringify(p.j.aviso));
     assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
   });
 
@@ -605,7 +605,7 @@ describe('achados do revisor', () => {
     const r = ok(amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']), 'veredito');
     assert.equal(amb.tipos().at(-1), 'review.veredito', 'o veredito foi gravado');
     assert.notEqual(typeof r.j.relatorio, 'string', 'nenhum relatório copiado');
-    assert.ok((r.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1.*não foram copiados/.test(a)), JSON.stringify(r.j.aviso));
+    assert.ok((r.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1.*\): o relatório e o recibo do revisor não foram copiados para a entrega/.test(a)), JSON.stringify(r.j.aviso));
     assert.equal(existsSync(join(amb.entregas, 'relatorios', 'T1-revisor-r1.md')), false, 'nada da GM-77 entrou na entrega da GM-10');
     assert.equal(existsSync(join(amb.entregas, 'relatorios', 'T1-revisor-r1.json')), false);
     assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
@@ -619,7 +619,7 @@ describe('achados do revisor', () => {
     esquecerWorktrees();
     const [a] = achadosDoCiclo(amb.dir, eventos, 'T1', 'GM-10');
     assert.equal(a.estado, 'ilegivel');
-    assert.match(a.motivo, /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1/);
+    assert.match(a.motivo, /não achei a worktree de T1 \(.*outra entrega \(branch wt\/GM-77-T1\); esta entrega não tem a dela\)/);
     assert.equal(a.conteudo, undefined, 'o conteúdo da GM-77 não sai');
     const p = progressoDaTask(amb.dir, comLiberacao(eventos), 'T1', 'GM-10');
     assert.equal(p.progresso, null);

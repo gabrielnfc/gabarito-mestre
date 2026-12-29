@@ -47,7 +47,7 @@ export function antigaDeOutraEntrega(raiz, task) {
     const lista = worktreesDe(raiz);
     const antigo = join(raiz, '.harness', 'worktrees', task);
     const rp = realpathSync(antigo);
-    return lista.blocos.slice(1).find((b) => b.caminho === rp && !b.prunable)?.branch ?? null;
+    return lista.blocos.find((b) => b.caminho === rp && !b.prunable)?.branch ?? null;
   } catch { return null; }
 }
 
@@ -401,8 +401,7 @@ async function conferirOutraTask(deps, raiz, entrega, task) {
   const [daPasta, dona] = partes.length >= 2 ? partes : [undefined, partes[0]];
   let daEntrega = daPasta;
   if (daEntrega === undefined) {
-    const br = await git(deps, real, ['symbolic-ref', '-q', '--short', 'HEAD']);
-    const branch = br.rc === 0 ? br.stdout.trim() : '';
+    const branch = (await git(deps, real, ['symbolic-ref', '--short', 'HEAD'])).stdout.trim(); // git que falha ou HEAD solto: sem stdout, branch vazia
     if (branch.startsWith('wt/') && branch.endsWith(`-${dona}`)) daEntrega = branch.slice('wt/'.length, branch.length - dona.length - 1);
   }
   if (daEntrega !== undefined && daEntrega !== entrega) throw new deps.Falha('outra_entrega', `este comando roda na worktree da própria entrega: você está na de ${daEntrega} (task ${dona}), não na de ${entrega}; nada foi gravado`);
