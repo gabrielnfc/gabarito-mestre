@@ -360,7 +360,7 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
       const r = spawnSync(process.execPath, [join(copia, 'scripts', 'harness-doctor.mjs'), '--json'], { cwd: dir, encoding: 'utf8', env: ambiente() });
       return JSON.parse(r.stdout);
     };
-    const MODULO = /lib\/base-entrega\.mjs não carregou/;
+    const MODULO = /lib\/base-entrega\.mjs não carregou: [^)\s]/;
 
     test('doctor-sem-modulo: com pasta de worktrees o check diz que não conferiu, nunca "sem worktrees do loop" (workspaces-na-worktree)', () => {
       const dir = tmp('lce-doc-sm1-');
@@ -368,7 +368,7 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
       mkdirSync(join(dir, '.harness', 'worktrees', 'GM-1', 'T1'), { recursive: true });
       const it = item(semModulo(dir), 'workspaces-na-worktree');
       assert.equal(it.found, false, JSON.stringify(it));
-      assert.match(it.evidence, /^worktrees do loop não conferidas \(lib\/base-entrega\.mjs não carregou/);
+      assert.match(it.evidence, /^worktrees do loop não conferidas \(lib\/base-entrega\.mjs não carregou: [^)\s]/);
       assert.doesNotMatch(it.evidence, /sem worktrees do loop/);
     });
 
@@ -905,6 +905,7 @@ describe('stop: a pasta que existe e o git parado', () => {
     const comDiario = (monta) => {
       const raiz = repo('wt/GM-10-8', 'lce-pub-');
       arq(raiz, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+      mkdirSync(join(raiz, '.harness', 'entregas', 'GM-10', 'sombra'), { recursive: true }); // a pasta da entrega traz subpasta (a da Sombra): só `events.*.jsonl` precisa ser arquivo regular
       monta(raiz);
       return raiz;
     };
@@ -930,8 +931,10 @@ describe('stop: a pasta que existe e o git parado', () => {
       assert.match(soAvisa(stop(torto, { path: parado() })), /^Loop da entrega GM-10: o git saiu com 128/);
       const elo = comDiario((r) => grava(r, encerrada(), 'pub'));
       const pasta = join(elo, '.harness', 'entregas', 'GM-10');
-      renameSync(join(pasta, 'events.pub.jsonl'), join(tmp('lce-fora-'), 'events.pub.jsonl'));
-      symlinkSync(join(pasta, '..', '..', '..', '.git', 'HEAD'), join(pasta, 'events.pub.jsonl'));
+      const fora = join(tmp('lce-fora-'), 'events.pub.jsonl');
+      renameSync(join(pasta, 'events.pub.jsonl'), fora);
+      symlinkSync(fora, join(pasta, 'events.pub.jsonl')); // o alvo é uma cadeia válida com o encerramento: só a regra do arquivo regular o mantém fora
+      assert.equal(diario.lerEstrito(pasta).ok, true, 'a cadeia lida pelo elo é válida');
       assert.match(soAvisa(stop(elo, { path: parado() })), /^Loop da entrega GM-10: o git saiu com 128/);
     });
 

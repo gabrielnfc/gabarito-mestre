@@ -438,16 +438,14 @@ function branchPorArquivo(raiz) {
 /**
  * A entrega está encerrada pelo diário, lido por arquivo e sem rodar o git: a regra de `entregaPublicada` (dist/guarda.js) só decide sem git quando o diário traz `entrega.encerrada`
  * (o resto dela lê o ledger, que o git localiza). Limite: entrega publicada sem `entrega.encerrada` no diário NÃO sai em silêncio no Stop com o git parado, ele avisa a causa.
- * Diário que não é cadeia válida (`lerEstrito`), arquivo de evento que não é regular ou módulo que não carrega ⇒ `false`. Nunca lança.
+ * Diário que não é cadeia válida (`lerEstrito`), arquivo de evento que não é regular ou módulo que não carrega (o `.mod` ausente lança) ⇒ `false`. Nunca lança.
  */
 async function encerradaPorArquivo(raiz, entrega) {
   try {
     const dir = join(raiz, '.harness', 'entregas', entrega);
     for (const nome of readdirSync(dir)) if (/^events\..+\.jsonl$/.test(nome) && !lstatSync(join(dir, nome)).isFile()) return false;
-    const [d, t] = [await carregar('diario'), await carregar('trilha')];
-    if (!d.ok || !t.ok) return false;
-    const lido = d.mod.lerEstrito(dir);
-    return lido.ok && t.mod.encerramentoDe(lido.eventos, entrega).encerrada === true;
+    const lido = (await carregar('diario')).mod.lerEstrito(dir);
+    return lido.ok && (await carregar('trilha')).mod.encerramentoDe(lido.eventos, entrega).encerrada === true;
   } catch {
     return false;
   }
