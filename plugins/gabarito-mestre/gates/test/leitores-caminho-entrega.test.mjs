@@ -6,7 +6,7 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, appendFileSync, realpathSync, readFileSync, renameSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, appendFileSync, realpathSync, readFileSync, renameSync, readdirSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -348,6 +348,47 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
     assert.deepEqual(a.filter((x) => !AVISO_PENDENCIA.test(x)), []);
   });
 
+  // Doctor sem lib/base-entrega.mjs (a cópia do plugin tem o módulo quebrado; o produto nunca é tocado): cada ramo diz que não conferiu.
+  describe('doctor sem o módulo da T2', () => {
+    let copia;
+    const semModulo = (dir) => {
+      if (copia === undefined) {
+        copia = tmp('lce-doc-semmod-');
+        cpSync(GATES, copia, { recursive: true, filter: (s) => !/^(node_modules|test|\.tmp-gabarito)(\/|$)/.test(relative(GATES, s)) });
+        writeFileSync(join(copia, 'lib', 'base-entrega.mjs'), 'export const = ;\n');
+      }
+      const r = spawnSync(process.execPath, [join(copia, 'scripts', 'harness-doctor.mjs'), '--json'], { cwd: dir, encoding: 'utf8', env: ambiente() });
+      return JSON.parse(r.stdout);
+    };
+    const MODULO = /lib\/base-entrega\.mjs não carregou/;
+
+    test('doctor-sem-modulo: com pasta de worktrees o check diz que não conferiu, nunca "sem worktrees do loop" (workspaces-na-worktree)', () => {
+      const dir = tmp('lce-doc-sm1-');
+      arq(dir, 'AGENTS.md', '# AGENTS.md\n\n**Nível de adoção declarado: `1`**\n');
+      mkdirSync(join(dir, '.harness', 'worktrees', 'GM-1', 'T1'), { recursive: true });
+      const it = item(semModulo(dir), 'workspaces-na-worktree');
+      assert.equal(it.found, false, JSON.stringify(it));
+      assert.match(it.evidence, /^worktrees do loop não conferidas \(lib\/base-entrega\.mjs não carregou/);
+      assert.doesNotMatch(it.evidence, /sem worktrees do loop/);
+    });
+
+    test('doctor-sem-modulo: com entrega de diário o aviso de aprendizados diz que o plano foi lido da raiz sem conferir os outros checkouts (aprendizado-sem-destino)', () => {
+      const dir = tmp('lce-doc-sm2-');
+      arq(dir, 'AGENTS.md', '# AGENTS.md\n\n**Nível de adoção declarado: `1`**\n');
+      planoEm(dir, 'GM-9');
+      integrada(dir, 'GM-9');
+      const a = avisos(semModulo(dir), 'aprendizado-sem-destino');
+      assert.ok(a.some((x) => /^aprendizado-sem-destino: aprendizados: o plano de cada entrega foi lido da raiz, sem conferir os outros checkouts/.test(x) && MODULO.test(x)), JSON.stringify(a));
+      assert.ok(a.some((x) => AVISO_PENDENCIA.test(x)), 'o plano da raiz segue lido');
+    });
+
+    test('doctor-sem-modulo: sem entrega com diário o aviso de aprendizados não sai (nada a conferir)', () => {
+      const dir = tmp('lce-doc-sm3-');
+      arq(dir, 'AGENTS.md', '# AGENTS.md\n\n**Nível de adoção declarado: `1`**\n');
+      assert.deepEqual(avisos(semModulo(dir), 'aprendizado-sem-destino').filter((x) => MODULO.test(x)), []);
+    });
+  });
+
   // Doctor rodado de dentro da worktree e de um checkout secundário: a pasta das worktrees é a do principal.
   describe('doctor de dentro da worktree e de um checkout secundário', () => {
     const emRaiz = (dir) => {
@@ -432,6 +473,25 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
       assert.match(item(j, 'workspaces-na-worktree').evidence, /worktrees do loop não conferidas: git worktree list falhou \(ETIMEDOUT\)/);
     });
 
+    test('doctor-git-travado: a lista do git ok e a leitura das refs falhando (for-each-ref com erro): o doctor pergunta 1 vez e dá 1 aviso, com 12 entregas como com 1 (contagem de chamadas)', () => {
+      const medir = (n) => {
+        const dir = comWorkspaces();
+        emRaiz(dir);
+        for (let i = 1; i <= n; i += 1) { planoEm(dir, `GM-${i}`); integrada(dir, `GM-${i}`); }
+        const reg = novoRegistro();
+        const j = doctor(dir, comGit(gitFalso({ quebra: ['for-each-ref'], registro: reg })));
+        return { j, refs: lerRegistro(reg).filter((l) => l.includes('for-each-ref')).length, listas: lerRegistro(reg).filter((l) => l.startsWith('worktree ')).length };
+      };
+      const um = medir(1);
+      const doze = medir(12);
+      assert.ok(um.refs >= 1, 'a cena só vale se o git das refs foi perguntado');
+      assert.equal(doze.refs, um.refs, 'as chamadas das refs não crescem com as entregas');
+      assert.equal(doze.listas, 1);
+      const causa = avisos(doze.j, 'aprendizado-sem-destino').filter((x) => /: leio da raiz$/.test(x));
+      assert.equal(causa.length, 1, JSON.stringify(causa));
+      assert.equal(avisos(doze.j, 'aprendizado-sem-destino').filter((x) => /todas as tasks integradas e pendência de aprendizado aberta/.test(x)).length, 12, 'os 12 planos foram lidos da raiz');
+    });
+
     test('doctor-git-travado: cada rodada pergunta de novo ao git: a falha de uma não vale para a seguinte (duas rodadas, em processo)', async () => {
       const dir = comWorkspaces();
       emRaiz(dir);
@@ -465,16 +525,25 @@ describe('doctor: workspaces-na-worktree e o plano da entrega', () => {
 describe('stop: a pasta que existe e o git parado', () => {
   const PLANO = (task = 'T1') => ({ entrega: 'GM-10', tasks: [{ id: task, deps: [], arquivos: ['a.ts'] }] });
   let relogio = Date.parse('2026-11-03T10:00:00Z');
-  const ev = (seq, tipo, dados) => ({ seq, ts: new Date((relogio += 1000)).toISOString(), autor: 'a', sessao: 's', agente: 'orquestrador', tipo, dados, hash_anterior: null });
+  const ev = (tipo, dados) => ({ ts: new Date((relogio += 1000)).toISOString(), autor: 'a', sessao: 's', agente: 'orquestrador', tipo, dados });
   const DONA = { sessao: 'S1', pid: null, inicio: null, config: 'a'.repeat(12) };
+  /** Grava pelo gravador do diário (cadeia de hash válida) e confere com o leitor estrito: cena de silêncio ou de ausência com diário inválido passa por acidente. */
+  const grava = (raiz, e, sessao = 's') => {
+    const pasta = join(raiz, '.harness', 'entregas', 'GM-10');
+    const r = diario.append(pasta, sessao, e);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const lido = diario.lerEstrito(pasta);
+    assert.equal(lido.ok, true, JSON.stringify(lido));
+  };
 
-  /** Repo na branch `wt/GM-10-8` com plano e a task em voo, do executor orquestrador e desta sessão: a ação do núcleo é `continuar`. */
+  /** Repo na branch `wt/GM-10-8` com plano e a task em voo, do executor orquestrador e desta sessão: a ação do núcleo é `continuar`. O diário é cadeia válida (conferida). */
   function emVoo(task = 'T1') {
     const raiz = repo('wt/GM-10-8', 'lce-stop-');
     arq(raiz, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO(task)));
-    const inicia = (seq) => ev(seq, 'task.iniciada', { task, papel: 'implementador', dono: DONA, executor: 'orquestrador', motivo: 'a guarda barrou' });
-    const linhas = [inicia(1), ev(2, 'task.reaberta', { task, origem: 'retomada' }), inicia(3)];
-    arq(raiz, '.harness/entregas/GM-10/events.s.jsonl', `${linhas.map((l) => JSON.stringify(l)).join('\n')}\n`);
+    const inicia = () => ev('task.iniciada', { task, papel: 'implementador', dono: DONA, executor: 'orquestrador', motivo: 'a guarda barrou' });
+    grava(raiz, inicia());
+    grava(raiz, ev('task.reaberta', { task, origem: 'retomada' }));
+    grava(raiz, inicia());
     return raiz;
   }
   /** `projeto`: o CLAUDE_PROJECT_DIR (padrão: `raiz`); `tarefas`: o `background_tasks` da entrada. */
@@ -629,19 +698,34 @@ describe('stop: a pasta que existe e o git parado', () => {
     mudo(stop(fora, { path: `${gitFalso({ quebra })}:${process.env.PATH}` }));
   });
 
-  test('stop-git-parado-diz-a-causa: depois da 1ª chamada que falha nenhum git roda de novo (o registro das chamadas tem só o `symbolic-ref`)', () => {
-    const raiz = emVoo();
-    const reg = novoRegistro();
-    const msg = soAvisa(stop(raiz, { path: `${gitFalso({ quebra: ['symbolic-ref'], registro: reg })}:${process.env.PATH}` }));
-    assert.match(msg, /^Loop da entrega GM-10: o git saiu com 128: boom/);
-    assert.deepEqual(lerRegistro(reg), ['symbolic-ref --short HEAD']);
+  describe('stop-git-parado-diz-a-causa: depois da 1ª chamada que falha nenhum git roda de novo (o registro das chamadas tem só o `symbolic-ref`)', () => {
+    const SO_O_PRIMEIRO = ['symbolic-ref --short HEAD'];
+    const semDiario = () => { const r = repo('wt/GM-10-8', 'lce-sd-'); arq(r, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO())); return r; };
+    const umEvento = () => { const r = semDiario(); grava(r, ev('task.iniciada', { task: 'T1', papel: 'implementador' })); return r; };
+    for (const [nome, monta] of [['diário em cadeia válida (a task em voo)', emVoo], ['sem diário', semDiario], ['1 evento', umEvento]]) {
+      test(`git que sai com erro, ${nome}`, () => {
+        const raiz = monta();
+        const reg = novoRegistro();
+        const msg = soAvisa(stop(raiz, { path: `${gitFalso({ quebra: ['symbolic-ref'], registro: reg })}:${process.env.PATH}` }));
+        assert.match(msg, /^Loop da entrega GM-10: o git saiu com 128: boom/);
+        assert.deepEqual(lerRegistro(reg), SO_O_PRIMEIRO);
+      });
+    }
+    test('git travado no `symbolic-ref` (prazo estourado), diário em cadeia válida', () => {
+      const raiz = emVoo();
+      const reg = novoRegistro();
+      const msg = soAvisa(stop(raiz, { path: `${gitFalso({ trava: ['symbolic-ref'], registro: reg })}:${process.env.PATH}` }));
+      assert.match(msg, /o git não respondeu em 2 s/);
+      assert.deepEqual(lerRegistro(reg), SO_O_PRIMEIRO);
+    });
   });
 
-  // As chamadas de git do Stop da 2.9.0, medidas no commit 33e5c061 com este mesmo git de mentira: a T7 não pergunta nada a mais ao git.
+  // As chamadas de git do Stop da 2.9.0 (o código do commit 33e5c061, sem a T7), medidas com este mesmo git de mentira e o diário em cadeia válida (com cadeia inválida a regra de
+  // entrega publicada sai antes do ledger e some 1 `show`): a T7 não pergunta nada a mais ao git.
   const FOREACH = '--no-replace-objects for-each-ref --format=%(refname) %(objectname) refs/remotes/origin/HEAD';
   const SHOW = 'show refs/remotes/origin/HEAD:harness.config.json';
   const COMUM = 'rev-parse --git-common-dir';
-  const CHAMADAS_CONTINUAR_2_9_0 = ['symbolic-ref --short HEAD', FOREACH, COMUM, SHOW, COMUM, FOREACH, COMUM, COMUM, FOREACH];
+  const CHAMADAS_CONTINUAR_2_9_0 = ['symbolic-ref --short HEAD', FOREACH, SHOW, COMUM, SHOW, COMUM, FOREACH, COMUM, COMUM, FOREACH];
   const CHAMADAS_DESPACHAR_2_9_0 = ['symbolic-ref --short HEAD', FOREACH, SHOW, COMUM, SHOW, COMUM, FOREACH, COMUM, COMUM, FOREACH];
 
   test('stop-chamadas-de-git: `continuar` faz as mesmas chamadas de git da 2.9.0, com a worktree achada ou não', () => {
@@ -669,6 +753,8 @@ describe('stop: a pasta que existe e o git parado', () => {
     const NOVO = '.harness/worktrees/GM-10/T1';
     const ANTIGO = '.harness/worktrees/T1';
     const base = () => repo('main', 'lce-cmp-');
+    /** `worktree.useRelativePaths` (git 2.48+): o ponteiro `gitdir` do registro nasce relativo à pasta do registro. */
+    const relativos = (d) => git(d, 'config', 'worktree.useRelativePaths', 'true');
     const rebaseParado = (dir) => {
       arq(dir, 'f', 'a\n'); git(dir, 'add', 'f'); git(dir, 'commit', '-q', '-m', 'a');
       const wt = worktree(dir, ANTIGO, 'wt/GM-99-T1');
@@ -697,6 +783,14 @@ describe('stop: a pasta que existe e o git parado', () => {
       ['o .git da worktree apagado', (d) => { const n = worktree(d, NOVO, 'wt/GM-10-T1'); renameSync(join(n, '.git'), join(n, '.git.fora')); }, null],
       ['só a worktree de outra task', (d) => { worktree(d, '.harness/worktrees/GM-10/T10', 'wt/GM-10-T10'); }, null],
       ['nenhuma worktree', () => {}, null],
+      ['gitdir relativo na nova', (d) => { relativos(d); worktree(d, NOVO, 'wt/GM-10-T1'); }, NOVO],
+      ['gitdir relativo na antiga', (d) => { relativos(d); worktree(d, ANTIGO, 'wt/GM-10-T1'); }, ANTIGO],
+      ['gitdir relativo, as duas', (d) => { relativos(d); worktree(d, ANTIGO, 'wt/GM-10-T1'); worktree(d, NOVO, 'wt/GM-10-T1b'); }, NOVO],
+      ['gitdir relativo, HEAD solto na antiga', (d) => { relativos(d); git(worktree(d, ANTIGO, 'wt/GM-99-T1'), 'checkout', '-q', '--detach'); }, ANTIGO],
+      ['gitdir relativo, HEAD solto na nova e a antiga de outra entrega', (d) => { relativos(d); git(worktree(d, NOVO, 'wt/GM-10-T1'), 'checkout', '-q', '--detach'); worktree(d, ANTIGO, 'wt/GM-99-T1'); }, NOVO],
+      ['gitdir relativo, antiga em branch de outra entrega', (d) => { relativos(d); worktree(d, ANTIGO, 'wt/GM-99-T1'); }, null],
+      ['gitdir relativo, nova apagada', (d) => { relativos(d); const n = worktree(d, NOVO, 'wt/GM-10-T1'); renameSync(n, `${n}.fora`); }, null],
+      ['registro da antiga sem o arquivo HEAD', (d) => { worktree(d, ANTIGO, 'wt/GM-10-T1'); const r = join(d, '.git', 'worktrees'); for (const n of readdirSync(r)) renameSync(join(r, n, 'HEAD'), join(r, n, 'HEAD.fora')); }, ANTIGO],
     ];
     for (const [nome, monta, esperado] of CENAS) {
       test(`stop-pasta-igual-ao-acharWorktree: ${nome}`, () => {
@@ -711,6 +805,43 @@ describe('stop: a pasta que existe e o git parado', () => {
         if (t2.estado === 'achada') assert.equal(relative(realpathSync(dir), realpathSync(t2.caminho)), onde.caminho);
       });
     }
+
+    test('stop-pasta-igual-ao-acharWorktree: a cena "gitdir relativo" tem de fato o ponteiro relativo no registro, e o do git de sempre é absoluto', () => {
+      const lido = (d) => readFileSync(join(d, '.git', 'worktrees', readdirSync(join(d, '.git', 'worktrees'))[0], 'gitdir'), 'utf8').trim();
+      const rel = base();
+      relativos(rel);
+      worktree(rel, NOVO, 'wt/GM-10-T1');
+      assert.ok(!lido(rel).startsWith('/'), lido(rel));
+      const abs = base();
+      worktree(abs, NOVO, 'wt/GM-10-T1');
+      assert.ok(lido(abs).startsWith('/'), lido(abs));
+    });
+
+    test('stop-pasta-igual-ao-acharWorktree: repositório reftable, antiga de OUTRA entrega ⇒ ausente nas duas (o HEAD do registro traz `.invalid`)', () => {
+      const dir = tmp('lce-reftable-');
+      git(dir, 'init', '-q', '-b', 'main', '--ref-format=reftable');
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'chore: base');
+      worktree(dir, ANTIGO, 'wt/GM-99-T1');
+      const reg = join(dir, '.git', 'worktrees');
+      assert.match(readFileSync(join(reg, readdirSync(reg)[0], 'HEAD'), 'utf8'), /\.invalid/, 'a cena só vale se o HEAD do registro é o do reftable');
+      esquecerWorktrees(dir);
+      assert.equal(acharWorktree(dir, 'GM-10', 'T1').estado, 'ausente');
+      assert.equal(ondeEstaATask(dir, 'GM-10', 'T1').estado, 'ausente');
+    });
+
+    test('stop-pasta-igual-ao-acharWorktree: limite declarado: reftable com a antiga da PRÓPRIA entrega o Stop dá ausente e o módulo acha; com a nova registrada os dois acham', () => {
+      const dir = tmp('lce-reftable2-');
+      git(dir, 'init', '-q', '-b', 'main', '--ref-format=reftable');
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'chore: base');
+      worktree(dir, ANTIGO, 'wt/GM-10-T1');
+      esquecerWorktrees(dir);
+      assert.equal(acharWorktree(dir, 'GM-10', 'T1').estado, 'achada');
+      assert.equal(ondeEstaATask(dir, 'GM-10', 'T1').estado, 'ausente');
+      worktree(dir, NOVO, 'wt/GM-10-T1b');
+      esquecerWorktrees(dir);
+      assert.equal(ondeEstaATask(dir, 'GM-10', 'T1').caminho, NOVO);
+      assert.equal(relative(realpathSync(dir), realpathSync(acharWorktree(dir, 'GM-10', 'T1').caminho)), NOVO);
+    });
   });
 
   /** Repo com a task em voo e a worktree nova da T1; `onde` é o checkout em que o Stop roda (a própria worktree ou um secundário comum), com plano e diário copiados. */
@@ -769,13 +900,52 @@ describe('stop: a pasta que existe e o git parado', () => {
       mudo(stop(emVoo(), { path: parado(), tarefas: [{ type: 'subagent', status: 'running' }] }));
     });
 
-    test('entrega publicada ⇒ silêncio', () => {
+    const encerrada = (entrega = 'GM-10') => ev('entrega.encerrada', { entrega, pr: 7, via: 'head', mergeado_em: '2026-11-03T08:00:00.000Z' });
+    /** Entrega com loop ativo e plano, e o diário que `monta` grava (cadeia válida, conferida em `grava`). */
+    const comDiario = (monta) => {
       const raiz = repo('wt/GM-10-8', 'lce-pub-');
       arq(raiz, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
-      const r = diario.append(join(raiz, '.harness', 'entregas', 'GM-10'), 'pub', { ts: '2026-11-03T08:00:01.000Z', autor: 'a@x', sessao: 'pub', agente: 'orquestrador', tipo: 'entrega.encerrada', dados: { entrega: 'GM-10', pr: 7, via: 'head', mergeado_em: '2026-11-03T08:00:00.000Z' } });
-      assert.equal(r.ok, true, JSON.stringify(r));
+      monta(raiz);
+      return raiz;
+    };
+
+    test('entrega publicada ⇒ silêncio', () => {
+      const raiz = comDiario((r) => grava(r, encerrada(), 'pub'));
       mudo(stop(raiz)); // a cena é de entrega publicada de verdade: com o git bom o Stop também cala
       mudo(stop(raiz, { path: parado() }));
     });
+
+    test('entrega publicada: o que o diário não prova sem o git avisa a causa (encerrada de outra entrega, reaberta depois)', () => {
+      const outra = comDiario((r) => grava(r, encerrada('GM-99'), 'pub'));
+      assert.match(soAvisa(stop(outra, { path: parado() })), /^Loop da entrega GM-10: o git saiu com 128/);
+      const reaberta = comDiario((r) => { grava(r, encerrada(), 'pub'); grava(r, ev('entrega.reaberta', { entrega: 'GM-10', em: '2026-11-03T09:00:00.000Z' }), 'pub'); });
+      assert.match(soAvisa(stop(reaberta, { path: parado() })), /^Loop da entrega GM-10: o git saiu com 128/);
+    });
+
+    test('entrega publicada: diário que não é cadeia válida, ou arquivo de evento que não é regular, não cala o aviso', () => {
+      const torto = comDiario((r) => grava(r, encerrada(), 'pub'));
+      const arquivoTorto = join(torto, '.harness', 'entregas', 'GM-10', 'events.pub.jsonl');
+      writeFileSync(arquivoTorto, readFileSync(arquivoTorto, 'utf8').replace('"hash_anterior":null', '"hash_anterior":"x"'));
+      assert.equal(diario.lerEstrito(join(torto, '.harness', 'entregas', 'GM-10')).ok, false, 'a cena só vale com a cadeia quebrada');
+      assert.match(soAvisa(stop(torto, { path: parado() })), /^Loop da entrega GM-10: o git saiu com 128/);
+      const elo = comDiario((r) => grava(r, encerrada(), 'pub'));
+      const pasta = join(elo, '.harness', 'entregas', 'GM-10');
+      renameSync(join(pasta, 'events.pub.jsonl'), join(tmp('lce-fora-'), 'events.pub.jsonl'));
+      symlinkSync(join(pasta, '..', '..', '..', '.git', 'HEAD'), join(pasta, 'events.pub.jsonl'));
+      assert.match(soAvisa(stop(elo, { path: parado() })), /^Loop da entrega GM-10: o git saiu com 128/);
+    });
+
+    for (const sem of ['diario.js', 'trilha.js']) {
+      test(`entrega publicada: com dist/${sem} que não carrega o Stop não sabe que a entrega encerrou e avisa a causa (módulo que não carrega)`, () => {
+        const raiz = comDiario((r) => grava(r, encerrada(), 'pub'));
+        const copia = tmp('lce-semdist-');
+        cpSync(GATES, copia, { recursive: true, filter: (s) => !/^(node_modules|test|\.tmp-gabarito)(\/|$)/.test(relative(GATES, s)) });
+        writeFileSync(join(copia, 'dist', sem), 'export const = ;\n'); // a cópia, nunca o dist do produto
+        const r = spawnSync(process.execPath, [join(copia, 'scripts', 'stop-loop.mjs')], { cwd: raiz, input: JSON.stringify({ session_id: 'S1', cwd: raiz, background_tasks: [] }), encoding: 'utf8', env: ambiente({ CLAUDE_PROJECT_DIR: raiz, PATH: parado() }) });
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(JSON.parse(r.stdout).systemMessage, /^Loop da entrega GM-10: o git saiu com 128/);
+        assert.equal(r.stdout.includes('"block"'), false);
+      });
+    }
   });
 });

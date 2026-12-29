@@ -36,7 +36,7 @@
  * Sai sempre 0. Núcleo em dist/ (loop.js, plano.js, diario.js): ausente ⇒ aviso, nunca exceção.
  */
 
-import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, renameSync, unlinkSync, statSync, realpathSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, renameSync, unlinkSync, statSync, lstatSync, realpathSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -111,6 +111,7 @@ function principalPorArquivo(raiz) {
  * `.harness/worktrees/<task>` registrado, salvo se a branch dele é `wt/<outra>-<task>` (task de outra entrega); pasta apagada ou sem registro é ausente.
  * Devolve `{ estado: 'achada', caminho }` com o caminho RELATIVO à raiz principal (o texto do Stop corta em 60 caracteres, e o absoluto sairia truncado) ou `{ estado: 'ausente' }`;
  * leitura que falha também é `ausente` (o texto cita o ponteiro do núcleo). Recebe a raiz PRINCIPAL. Nunca lança.
+ * Limites: registro sem `gitdir` legível não conta; registro sem `HEAD` vale como sem branch (a antiga é achada); repositório reftable (o `HEAD` do registro traz `.invalid`) com a antiga e sem a nova ⇒ `ausente`, mesmo se ela for desta entrega.
  */
 export function ondeEstaATask(raizDoPrincipal, entrega, task) {
   const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -120,10 +121,12 @@ export function ondeEstaATask(raizDoPrincipal, entrega, task) {
     const lidos = [];
     for (const nome of readdirSync(registros)) {
       try {
-        const alvo = readFileSync(join(registros, nome, 'gitdir'), 'utf8').trim();
-        const h = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(registros, nome, 'HEAD'), 'utf8'));
-        lidos.push({ pasta: dirname(alvo), apagada: !existsSync(alvo), branch: h === null ? null : h[1] });
-      } catch { /* registro ilegível: não conta */ }
+        // o ponteiro `gitdir` pode ser relativo (`worktree.useRelativePaths`): resolve a partir da pasta do registro
+        const alvo = resolve(join(registros, nome), readFileSync(join(registros, nome, 'gitdir'), 'utf8').trim());
+        let branch = null; // HEAD solto ou sem o arquivo: sem branch
+        try { branch = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(registros, nome, 'HEAD'), 'utf8'))?.[1] ?? null; } catch { /* sem HEAD no registro: sem branch */ }
+        lidos.push({ pasta: dirname(alvo), apagada: !existsSync(alvo), branch });
+      } catch { /* registro sem gitdir legível: não conta */ }
     }
     const registrada = (caminho) => lidos.find((l) => !l.apagada && real(l.pasta) === real(caminho)) ?? null;
     const novo = join(raizDoPrincipal, '.harness', 'worktrees', entrega, task);
@@ -131,6 +134,7 @@ export function ondeEstaATask(raizDoPrincipal, entrega, task) {
     let achada = registrada(novo) === null ? null : novo;
     if (achada === null) {
       const ba = registrada(antigo);
+      if (ba !== null && ba.branch === '.invalid') return ausente; // repositório reftable: o HEAD do registro não diz a branch, então não se sabe se a antiga é desta entrega
       const deOutra = ba !== null && ba.branch !== null && ba.branch.startsWith('wt/') && ba.branch.endsWith(`-${task}`) && ba.branch !== `wt/${entrega}-${task}`;
       if (ba !== null && !deOutra) achada = antigo;
     }
@@ -432,6 +436,24 @@ function branchPorArquivo(raiz) {
 }
 
 /**
+ * A entrega está encerrada pelo diário, lido por arquivo e sem rodar o git: a regra de `entregaPublicada` (dist/guarda.js) só decide sem git quando o diário traz `entrega.encerrada`
+ * (o resto dela lê o ledger, que o git localiza). Limite: entrega publicada sem `entrega.encerrada` no diário NÃO sai em silêncio no Stop com o git parado, ele avisa a causa.
+ * Diário que não é cadeia válida (`lerEstrito`), arquivo de evento que não é regular ou módulo que não carrega ⇒ `false`. Nunca lança.
+ */
+async function encerradaPorArquivo(raiz, entrega) {
+  try {
+    const dir = join(raiz, '.harness', 'entregas', entrega);
+    for (const nome of readdirSync(dir)) if (/^events\..+\.jsonl$/.test(nome) && !lstatSync(join(dir, nome)).isFile()) return false;
+    const [d, t] = [await carregar('diario'), await carregar('trilha')];
+    if (!d.ok || !t.ok) return false;
+    const lido = d.mod.lerEstrito(dir);
+    return lido.ok && t.mod.encerramentoDe(lido.eventos, entrega).encerrada === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * O git não rodou: sem ele não se sabe a branch, então "há loop" sai dos arquivos (a branch do `HEAD` e o `plano.json` da entrega, com o padrão de id de fábrica). Com loop, `systemMessage` com a causa, nunca `block`;
  * sem loop (HEAD solto, fora de repositório, sem plano, id que não é de entrega) segue em silêncio, como sempre.
  */
@@ -439,10 +461,8 @@ async function avisoGitParado(raiz, causa, entrada) {
   const branch = branchPorArquivo(raiz); // HEAD solto ou ilegível: `null`, e `entregaDaBranch` não acha entrega nele
   const entrega = await entregaDaBranch(raiz, branch, PADROES.idPadrao);
   if (entrega === null) return null;
-  // os mesmos silêncios do Stop com o git bom (e da 2.9.0): entrega publicada, plano ausente, subagente vivo e PAUSAR; todos por arquivo, sem rodar o git de novo
-  const sessao = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
-  const dg = await carregar('guarda');
-  if (dg.ok && dg.mod.entregaPublicada(raiz, entrega, sessao)) return null;
+  // os mesmos silêncios do Stop com o git bom: entrega encerrada, plano ausente, subagente vivo e PAUSAR; todos por arquivo, sem rodar o git de novo
+  if (await encerradaPorArquivo(raiz, entrega)) return null;
   try { if (!statSync(join(raiz, '.harness', 'entregas', entrega, 'plano.json')).isFile()) return null; } catch { return null; }
   if (temTrabalhoVivo(entrada.background_tasks)) return null;
   if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return null;
