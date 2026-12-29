@@ -612,8 +612,24 @@ function perderAPr(raiz, { pr, release = pr, prEm = IDADE(0), releaseEm = IDADE(
   return { oid, caminhos: Object.keys(pr).filter((c) => pr[c] !== null), commits: 1, mergedAt: new Date(Date.now() - 55 * 60_000).toISOString().replace(/\.\d+Z$/, 'Z') };
 }
 const ghDaPr = (n, pr) => ghFalso({ [n]: prJson(n, pr, { mergedAt: pr.mergedAt }) });
+/**
+ * O `encerrar` em processo, com o relógio parado e a prova (gh e git) injetada: o resultado no formato do `hook` (para `bloqueou` e `passou`), sem o corte de 10 s do hook real e
+ * sem que o atraso do git do PATH gaste o prazo: a prova pelo conteúdo faz mais de 10 chamadas de git, e a 2.9.0 mesma recusa com 0,5 s por chamada.
+ */
+async function emProcesso(cwd, args, pr, { gitDir } = {}) {
+  const numero = Number(args.split(' ')[1]);
+  const pathAntes = process.env.PATH;
+  if (gitDir !== undefined) process.env.PATH = `${gitDir}:${pathAntes}`;
+  let r;
+  try { r = await encerrarEntrega(cwd, args, 'S-dono', {
+    agora: () => 1_000_000,
+    ghProva: () => ({ status: 0, stdout: JSON.stringify(prJson(numero, pr, { mergedAt: pr.mergedAt })), stderr: '' }),
+    git: (a, c) => spawnSync(GIT_REAL, a, { cwd: c, encoding: 'utf8', timeout: 20_000, maxBuffer: 8 * 1024 * 1024 }),
+  }); } finally { process.env.PATH = pathAntes; esquecerWorktrees(); definirPrazoGit(); }
+  return { rc: 0, j: r.ok ? { systemMessage: JSON.stringify(r) } : { decision: 'block', reason: `${r.erro}: ${r.mensagem}` }, out: JSON.stringify(r), err: '' };
+}
 
-test('encerrar-conteudo-le-o-plano-das-outras-no-checkout-de-cada-uma: outra entrega que só existe em secundário e cita o mesmo arquivo recusa; a outra com plano na raiz vale pelo da raiz (limite da emenda 6), e a que não tem plano na raiz vale pelo do checkout (T9v, T9w, T9bi2)', () => {
+test('encerrar-conteudo-le-o-plano-das-outras-no-checkout-de-cada-uma: outra entrega que só existe em secundário e cita o mesmo arquivo recusa; a outra com plano na raiz vale pelo da raiz (limite da emenda 6), e a que não tem plano na raiz vale pelo do checkout (T9v, T9w, T9bi2)', async () => {
   const cena = (planoDaOutra) => {
     const m = mundo();
     const b = secundario(m);
@@ -626,7 +642,7 @@ test('encerrar-conteudo-le-o-plano-das-outras-no-checkout-de-cada-uma: outra ent
   { // a outra só existe em C e cita src/comum.ts: o conteúdo não prova a entrega
     const { m, b } = cena((_m, c) => plano(c, OUTRA, [{ id: 'T1', arquivos: ['src/comum.ts'] }]));
     const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
-    const msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/);
+    const msg = bloqueou(await emProcesso(b, `${ID} 10`, pr), /pr_sem_a_entrega/);
     assert.match(msg, /outro plano|só arquivo comum/);
     assert.equal(encerradas(m.raiz, ID).length, 0);
   }
@@ -636,7 +652,7 @@ test('encerrar-conteudo-le-o-plano-das-outras-no-checkout-de-cada-uma: outra ent
     plano(b, ID, [{ id: 'T1', arquivos: ['src/comum.ts'] }]);
     mkdirSync(dirDe(m.raiz, ID), { recursive: true });
     const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
-    passou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }));
+    passou(await emProcesso(b, `${ID} 10`, pr));
     assert.equal(encerradas(m.raiz, ID).length, 1);
   }
   { // a outra tem plano velho na raiz que cita o arquivo e o plano NOVO no secundário que não cita: vale o da raiz (limite declarado da emenda 6), sem procura dela
@@ -645,19 +661,19 @@ test('encerrar-conteudo-le-o-plano-das-outras-no-checkout-de-cada-uma: outra ent
       plano(c, OUTRA, [{ id: 'T1', arquivos: ['src/outro.ts'] }], { em: IDADE(1) });
     });
     const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
-    const msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/);
+    const msg = bloqueou(await emProcesso(b, `${ID} 10`, pr), /pr_sem_a_entrega/);
     assert.match(msg, /outro plano|só arquivo comum/);
     assert.equal(encerradas(m.raiz, ID).length, 0, 'o plano da raiz da outra vale, mesmo velho');
   }
   { // a outra só existe em C (sem plano na raiz) e o plano de C não cita o arquivo: o nome sai do registro do git (arquivo), o plano de C libera
     const { m, b } = cena((_m, c) => plano(c, OUTRA, [{ id: 'T1', arquivos: ['src/outro.ts'] }]));
     const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
-    passou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }));
+    passou(await emProcesso(b, `${ID} 10`, pr));
     assert.equal(encerradas(m.raiz, ID).length, 1);
   }
 });
 
-test('encerrar-conteudo-plano-da-outra-que-nao-se-le: o plano.json da outra entrega na raiz é pasta ⇒ só o plano.json prova (pr_sem_a_entrega), mesmo com plano válido dela no secundário (T9x)', () => {
+test('encerrar-conteudo-plano-da-outra-que-nao-se-le: o plano.json da outra entrega na raiz é pasta ⇒ só o plano.json prova (pr_sem_a_entrega), mesmo com plano válido dela no secundário (T9x)', async () => {
   const m = mundo();
   const b = secundario(m);
   const c = secundario(m, OUTRA, 'c');
@@ -666,7 +682,7 @@ test('encerrar-conteudo-plano-da-outra-que-nao-se-le: o plano.json da outra entr
   mkdirSync(join(dirDe(m.raiz, OUTRA), 'plano.json'), { recursive: true });
   mkdirSync(dirDe(m.raiz, ID), { recursive: true });
   const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
-  const msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/);
+  const msg = bloqueou(await emProcesso(b, `${ID} 10`, pr), /pr_sem_a_entrega/);
   assert.match(msg, /ilegível/);
 });
 
@@ -960,7 +976,7 @@ test('encerrar-secundario-sem-pasta: o checkout carrega a entrega mas não tem a
   bloqueou(hook(m2.raiz, `${ID},${OUTRA} 10`, { gh: ghFalso({ 10: prJson(10, pr2) }) }), /entrega_inexistente.*2 checkouts/);
 });
 
-test('encerrar-conteudo-so-quem-nao-tem-plano-na-raiz-e-procurado: na prova pelo conteúdo as outras entregas com plano na raiz (GM-21, em 2 checkouts) não são procuradas nem dão aviso; a que tem pasta sem plano (GM-22) é procurada por arquivo, com 1 leitura do config (T9cm)', () => {
+test('encerrar-conteudo-so-quem-nao-tem-plano-na-raiz-e-procurado: na prova pelo conteúdo as outras entregas com plano na raiz (GM-21, em 2 checkouts) não são procuradas nem dão aviso; a que tem pasta sem plano (GM-22) é procurada por arquivo, com 1 leitura do config (T9cm)', async () => {
   const m = mundo();
   plano(m.raiz, ID, [{ id: 'T1', arquivos: ['src/comum.ts'] }]);
   mkdirSync(dirDe(m.raiz, ID), { recursive: true });
@@ -970,7 +986,7 @@ test('encerrar-conteudo-so-quem-nao-tem-plano-na-raiz-e-procurado: na prova pelo
   secundario(m, 'GM-22', 'a'); secundario(m, 'GM-22', 'c');
   const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
   const git = gitComAtraso(0);
-  const msg = passou(hook(m.raiz, `${ID} 10`, { gh: ghDaPr(10, pr), pathExtra: [git.dir] }));
+  const msg = passou(await emProcesso(m.raiz, `${ID} 10`, pr, { gitDir: git.dir }));
   assert.doesNotMatch(msg, /GM-21 está em|GM-22 está em/, 'o aviso da procura de quem não tem plano em lugar nenhum não sai');
   assert.deepEqual(git.chamadas().filter((c) => /^worktree|^log -1 --format=%ct|^status --porcelain/.test(c)), [], 'a procura é por arquivo: nenhum `worktree list`, `log` nem `status`');
   assert.equal(git.chamadas().filter((c) => /for-each-ref/.test(c)).length, 2, 'o config de origin/HEAD: a leitura da 2.9.0 e 1 da procura, só do GM-22 (pasta sem plano), não a cada outra entrega');
@@ -1110,7 +1126,7 @@ test('outra-entrega-sem-permissao-nao-cede: a pasta de OUTRA entrega na raiz sem
   }
 });
 
-test('checkout-com-entregas-sem-permissao-nao-cede: a pasta `.harness/entregas` de um secundário que não se lista ⇒ não sei se há entrega lá, e na dúvida só o plano.json prova (T9bs)', { skip: SEM_PERMISSAO }, () => {
+test('checkout-com-entregas-sem-permissao-nao-cede: a pasta `.harness/entregas` de um secundário que não se lista ⇒ não sei se há entrega lá, e na dúvida só o plano.json prova (T9bs)', { skip: SEM_PERMISSAO }, async () => {
   const m = mundo();
   const b = secundario(m);
   const d = secundario(m, 'GM-22', 'd');
@@ -1120,7 +1136,7 @@ test('checkout-com-entregas-sem-permissao-nao-cede: a pasta `.harness/entregas` 
   mkdirSync(join(d, '.harness', 'entregas'), { recursive: true });
   chmodSync(join(d, '.harness', 'entregas'), 0o000);
   let msg;
-  try { msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/); } finally { chmodSync(join(d, '.harness', 'entregas'), 0o755); }
+  try { msg = bloqueou(await emProcesso(b, `${ID} 10`, pr), /pr_sem_a_entrega/); } finally { chmodSync(join(d, '.harness', 'entregas'), 0o755); }
   assert.match(msg, /plano de [^ ]*sec-GM-22-d\/\.harness\/entregas ilegível: só o plano\.json prova/, 'a mensagem diz qual pasta não se lista');
   assert.equal(encerradas(m.raiz, ID).length, 0);
 });
@@ -1469,7 +1485,7 @@ test('encerrar-acerto-um-prazo-so: depois de uma procura a prova recebe só o qu
     const pr = squash(m.raiz, [`src/${ID}-T1.ts`]);
     const tempos = [];
     esquecerWorktrees();
-    const r = await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', { prazoMs: RESERVA_DA_PROVA_MS + 1000, ghMs: 60_000, ghProva: gh(pr, tempos) });
+    const r = await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', { agora: relogioParado, prazoMs: RESERVA_DA_PROVA_MS + 1000, ghMs: 60_000, ghProva: gh(pr, tempos) });
     esquecerWorktrees(); definirPrazoGit();
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(tempos.length, 1, 'o gh da prova foi usado');
@@ -1482,7 +1498,7 @@ test('encerrar-acerto-um-prazo-so: depois de uma procura a prova recebe só o qu
     const pr = squash(m.raiz, [`src/${ID}-T1.ts`]);
     const tempos = [];
     esquecerWorktrees();
-    const r = await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', { prazoMs: RESERVA_DA_PROVA_MS + 1000, ghMs: 60_000, ghProva: gh(pr, tempos) });
+    const r = await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', { agora: relogioParado, prazoMs: RESERVA_DA_PROVA_MS + 1000, ghMs: 60_000, ghProva: gh(pr, tempos) });
     esquecerWorktrees(); definirPrazoGit();
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(tempos[0] <= RESERVA_DA_PROVA_MS + 1000 - RESERVA_DE_GRAVAR_MS, `a prova recebeu ${tempos[0]} ms, o prazo do comando só deixava ${RESERVA_DA_PROVA_MS + 1000 - RESERVA_DE_GRAVAR_MS}`);
@@ -1494,7 +1510,7 @@ test('encerrar-acerto-um-prazo-so: depois de uma procura a prova recebe só o qu
     const pr = squash(m.raiz, [`src/${ID}-T1.ts`]);
     const tempos = [];
     esquecerWorktrees();
-    const r = await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', { prazoMs: RESERVA_DA_PROVA_MS + 1000, ghMs: 60_000, ghProva: gh(pr, tempos) });
+    const r = await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', { agora: relogioParado, prazoMs: RESERVA_DA_PROVA_MS + 1000, ghMs: 60_000, ghProva: gh(pr, tempos) });
     esquecerWorktrees(); definirPrazoGit();
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(tempos[0] > 5000, `sem procura a prova recebe o orçamento inteiro (${tempos[0]} ms)`);
@@ -1530,7 +1546,7 @@ test('encerrar-registro-do-git-sem-permissao-pode-haver-secundario: `.git/worktr
   }
 });
 
-test('encerrar-gitdir-relativo-e-ilegivel: o nome da entrega que só existe no secundário sai do `gitdir` do registro (absoluto ou relativo à pasta do registro); o `gitdir` que não se lê ⇒ só o plano.json prova, dizendo qual (T9cs, T9ct)', { skip: SEM_PERMISSAO }, () => {
+test('encerrar-gitdir-relativo-e-ilegivel: o nome da entrega que só existe no secundário sai do `gitdir` do registro (absoluto ou relativo à pasta do registro); o `gitdir` que não se lê ⇒ só o plano.json prova, dizendo qual (T9cs, T9ct)', { skip: SEM_PERMISSAO }, async () => {
   const cena = () => {
     const m = mundo();
     const b = secundario(m);
@@ -1545,7 +1561,7 @@ test('encerrar-gitdir-relativo-e-ilegivel: o nome da entrega que só existe no s
     const { m, b, c, nome, pr } = cena();
     const arq = join(m.raiz, '.git', 'worktrees', nome, 'gitdir');
     writeFileSync(arq, `${relative(join(m.raiz, '.git', 'worktrees', nome), join(c, '.git'))}\n`);
-    const msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/);
+    const msg = bloqueou(await emProcesso(b, `${ID} 10`, pr), /pr_sem_a_entrega/);
     assert.match(msg, /outro plano|só arquivo comum/, msg);
   }
   { // ilegível: o `gitdir` sem permissão ⇒ só o plano.json prova
@@ -1553,7 +1569,7 @@ test('encerrar-gitdir-relativo-e-ilegivel: o nome da entrega que só existe no s
     const arq = join(m.raiz, '.git', 'worktrees', nome, 'gitdir');
     chmodSync(arq, 0o000);
     let msg;
-    try { msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/); } finally { chmodSync(arq, 0o644); }
+    try { msg = bloqueou(await emProcesso(b, `${ID} 10`, pr), /pr_sem_a_entrega/); } finally { chmodSync(arq, 0o644); }
     assert.match(msg, new RegExp(`plano de [^ ]*\\.git/worktrees/${nome} ilegível: só o plano\\.json prova`), msg);
   }
 });
