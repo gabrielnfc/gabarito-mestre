@@ -3,7 +3,7 @@
 // MUTAÇÕES PRESCRITAS: `test/mutacoes/gm37-t8.json`.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import * as diario from '../dist/diario.js';
@@ -408,14 +408,20 @@ describe('que plano vale', () => {
 
   test('plano-mais-recente: toda recusa do plano lido de B diz o checkout; igual nos dois, nenhum aviso', () => {
     const t = (x) => planoDe([{ ...TASKS[0], ...x }], B);
-    const planos = ['{', { entrega: B }, planoDe(TASKS, 'GM-21'), t({ id: 'T 1' }), planoDe([TASKS[0], { ...TASKS[0], id: 't1' }], B), t({ arquivos: [] }), t({ arquivos: ['src/*.txt'] })];
+    const planos = ['{', { entrega: B }, planoDe(TASKS, 'GM-21'), t({ id: 'T 1' }), planoDe([TASKS[0], { ...TASKS[1], id: 't1' }], B), planoDe([TASKS[0], { ...TASKS[1], id: 'T-1' }], B), t({ arquivos: [] }), t({ arquivos: ['src/*.txt'] })];
     const ditos = planos.map((plano) => recusa(cena({ plano }).cli(['proxima', '--vivos', '0']), 'plano_invalido'));
     for (const m of ditos) assert.match(m, / no checkout .*wt b$/, m);
+    tem(ditos[5], 'tasks T1 e T-1 colidem (mesmo nome de banco)');
     for (const m of ditos.slice(0, 3)) assert.ok(m.startsWith(REL_B), `o caminho é o de dentro do checkout de B: ${m}`);
     const c = cena();
     rmSync(join(c.dirPlano, 'plano.json'));
     mkdirSync(join(c.dirPlano, 'plano.json'));
     const ausente = recusa(c.cli(['proxima', '--vivos', '0']), 'plano_ausente');
+    if (process.getuid?.() !== 0) {
+      const fechado = cena();
+      chmodSync(join(fechado.dirPlano, 'plano.json'), 0o000);
+      assert.equal(recusa(fechado.cli(['proxima', '--vivos', '0']), 'plano_invalido'), `${REL_B} ilegível (EACCES) no checkout ${fechado.b}`);
+    }
     assert.ok(ausente.startsWith(`${REL_B} não existe`), ausente);
     const iguais = cena();
     escreverJson(join(iguais.dirB, 'plano.json'), PLANO_B);
@@ -710,9 +716,10 @@ await pede(); delete process.env.GIT_FALHAR; await pede();`;
       writeFileSync(um.amb.gitLog, '');
       assert.throws(() => carregarPlano(c(um), { lembrar: true }), mudo);
       assert.equal(um.amb.gitChamadas().some((l) => l.includes('worktree list')), false, 'a falha lembrada não pergunta');
-      assert.equal(carregarPlano(c(dois), { lembrar: true }).entrega, B, 'outra raiz pergunta');
-      assert.equal(carregarPlano(c(um)).entrega, B, 'quem não pede a lembrança pergunta');
-      assert.equal(carregarPlano(c(um), { lembrar: true }).entrega, B);
+      const entrega = (x, o) => { try { return carregarPlano(c(x), o).entrega; } catch (e) { return e.erro; } };
+      assert.equal(entrega(dois, { lembrar: true }), B, 'outra raiz pergunta');
+      assert.equal(entrega(um), B, 'quem não pede a lembrança pergunta');
+      assert.equal(entrega(um, { lembrar: true }), B);
     } finally {
       for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
       Object.assign(process.env, antes);
@@ -742,7 +749,7 @@ describe('git sem resposta', () => {
     c.aprovar('T1');
     const antes = estado(c);
     writeFileSync(c.amb.gitLog, '');
-    tem(recusa(c.cli(['abrir', 'T2'], { extra: FALHA }), 'git_indisponivel'), 'git worktree list falhou', 'nada foi feito', 'repita');
+    tem(recusa(c.cli(['abrir', 'T2'], { extra: FALHA }), 'git_indisponivel'), `não consegui ver em que checkout está a entrega ${B} (`, 'git worktree list falhou', '): confira o git e repita; nada foi feito');
     assert.equal(c.amb.gitChamadas().filter((l) => l.includes('worktree list')).length, 1, 'o git mudo é perguntado 1 vez');
     recusa(c.cli(['integrar', 'T1'], { extra: FALHA }), 'excecao');
     recusa(c.cli(['abrir', 'T1'], { extra: FALHA }), 'branch_existe');
@@ -908,7 +915,7 @@ describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
       const consertar = quebrar(c);
       const f = ok(c.cli(['fechar', 'T1']));
       assert.deepEqual([f.removida, f.branch_removida, c.temBranch('T1')], [true, false, true], JSON.stringify(f));
-      tem(f.branch_motivo, c.b, `git -C '${c.b}' branch -d wt/${B}-T1`);
+      tem(f.branch_motivo, `a branch wt/${B}-T1 ficou: `, c.b, `; com esse checkout consertado, rode git -C '${c.b}' branch -d wt/${B}-T1`);
       consertar();
       assert.equal(spawnSync('/bin/sh', ['-c', f.branch_motivo.split('rode ').at(-1)], { encoding: 'utf8' }).status, 0);
       assert.equal(c.temBranch('T1'), false);
@@ -971,7 +978,7 @@ describe('cláusulas de cada regra', () => {
     ok(sem.cli(['abrir', 'T1']));
     const semAviso = ok(sem.cli(['fechar', 'T1']));
     assert.deepEqual([f.banco, f.aviso?.length, c.amb.bancos().includes(banco)], ['n/a', 1, true], JSON.stringify(f));
-    tem(f.aviso[0], `o banco ${banco} pode ter ficado`, 'na raiz principal', `db-template.mjs soltar T1 --entrega ${B}`);
+    tem(f.aviso[0], `o banco ${banco} pode ter ficado`, 'na raiz principal', `; numa pasta com a config da entrega, rode db-template.mjs soltar T1 --entrega ${B}`);
     assert.equal('aviso' in semAviso, false);
     g(c.amb.dir, 'worktree', 'add', '-q', c.b, RAMO_B);
     const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'db-template.mjs'), 'soltar', 'T1', '--entrega', B], { cwd: c.b, encoding: 'utf8', env: c.amb.env });
@@ -996,7 +1003,7 @@ describe('cláusulas de cada regra', () => {
     semBanco(outro); // o servidor da config de A não tem o banco de B
     const f = ok(outro.cli(['fechar', 'T1']));
     assert.deepEqual([f.banco, f.aviso?.length], ['ausente', 1], JSON.stringify(f));
-    tem(f.aviso[0], `o banco ${outro.banco} pode ter ficado`, 'tem db, e a lida agora na raiz principal tem outro;', `db-template.mjs soltar T1 --entrega ${B}`);
+    tem(f.aviso[0], `o banco ${outro.banco} pode ter ficado`, 'tem db, e a lida agora na raiz principal tem outro;', `; numa pasta com a config da entrega, rode db-template.mjs soltar T1 --entrega ${B}`);
     const mesmo = aberta();
     semBanco(mesmo);
     const m = ok(mesmo.cli(['fechar', 'T1']));
@@ -1076,7 +1083,11 @@ describe('cláusulas de cada regra', () => {
     const c = cena({ onde: 'raiz' });
     g(c.amb.dir, 'worktree', 'remove', c.b);
     g(c.amb.dir, 'branch', '-D', RAMO_B);
-    tem(recusa(c.cli(['abrir', 'T1']), 'base_fora_da_entrega'), `git worktree add <pasta> <branch da ${B}>)`);
+    const r = c.cli(['abrir', 'T1']);
+    tem(recusa(r, 'base_fora_da_entrega'), `git worktree add <pasta> <branch da ${B}>)`);
+    assert.equal(r.j.entrega, B);
+    for (const nome of [RAMO_B, 'fix/GM-20-c']) g(c.amb.dir, 'branch', nome);
+    tem(recusa(c.cli(['abrir', 'T1']), 'base_fora_da_entrega'), `git worktree add <pasta> ${RAMO_B} ou fix/GM-20-c)`);
   });
 
   test('prova-no-comeco-do-integrar: a pasta de B sem o .git recusa antes de rodar o gate', async () => {
