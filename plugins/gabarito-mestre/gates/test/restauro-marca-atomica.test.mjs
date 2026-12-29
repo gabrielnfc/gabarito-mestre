@@ -1247,7 +1247,7 @@ async function comPathDe(bin, f) {
 }
 
 describe('o corte do ps se registra em quem chama (REQ-GAT-5, GM-37 T1)', () => {
-  const zera = () => { for (const f of [PS_REG, PS_USOS]) writeFileSync(f, ''); };
+  const zera = () => { for (const f of [PS_REG, PS_USOS]) writeFileSync(f, ''); rmSync(PS_ATRASO, { force: true }); };
 
   testeBase('corte-no-processo-do-teste: o ps passa do prazo do produto: a leitura volta ilegível e o registro tem 1 chamada e 1 corte', async () => {
     zera();
@@ -1265,6 +1265,12 @@ describe('o corte do ps se registra em quem chama (REQ-GAT-5, GM-37 T1)', () => 
     const l = leiturasDoPs();
     assert.equal(l.total, 1);
     assert.equal(l.cortadas, 0, 'lento e são não é corte');
+  });
+
+  testeBase('chamada-que-nao-e-ps-passa-sem-registro: outro programa chamado por execFileSync (echo) volta como sempre e nada entra no registro', () => {
+    zera();
+    assert.equal(execFileSync('echo', ['x'], { encoding: 'utf8' }), 'x\n');
+    assert.equal(leiturasDoPs().total, 0, 'só o ps entra no registro');
   });
 
   testeBase('falha-do-ps-nao-e-corte: o ps sai com erro (exit 1): a leitura é ilegível e nenhum corte entra no registro', async () => {
