@@ -622,7 +622,11 @@ describe('stop: a pasta que existe e o git parado', () => {
     assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/);
   });
 
-  const chamouWorktree = (f) => lerRegistro(f).some((l) => l.startsWith('worktree '));
+  /** O git de mentira registrou chamadas (0 chamadas seria prova vazia) e alguma delas foi `worktree list`? */
+  const chamouWorktree = (f) => {
+    assert.ok(lerRegistro(f).length > 0, 'o git de mentira não foi usado: a prova seria vazia');
+    return lerRegistro(f).some((l) => l.startsWith('worktree '));
+  };
 
   test('stop-git-falhou-na-pasta: o git que não lista worktrees (sai com erro) não muda o Stop: o block cita a pasta lida do registro e o git nem é perguntado', () => {
     const raiz = emVoo();
