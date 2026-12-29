@@ -121,7 +121,7 @@ export function oQueDizer(f) {
 export function oQueDizerDoPlano(f) {
   if (f.pausa === 'dono' || f.ocupada || typeof f.aviso !== 'string' || f.aviso === '') return null;
   const classe = `parada-${createHash('sha256').update(f.aviso).digest('hex').slice(0, 12)}`;
-  return { classe, versao: linhasDeProgresso(f.eventos), linhas: [`${limpo(f.entrega)}: ${f.aviso.replace(/[\r\n\t]+/g, ' ').slice(0, 400)}. Nenhum plano foi lido; resolva os checkouts antes de seguir.`] };
+  return { classe, versao: linhasDeProgresso(f.eventos), linhas: [`${limpo(f.entrega)}: ${f.aviso.replace(/[\r\n\t]+/g, ' ').slice(0, 600)}. Nenhum plano foi lido; resolva os checkouts antes de seguir.`] };
 }
 
 /** O espaço mínimo depois da ficha `n` da mesma chave e versão. */
@@ -195,8 +195,8 @@ function lerPlano(dir) {
   } catch { return null; }
 }
 
-/** Uma volta inteira. Lança se a ficha não se cria: sem ficha não há memória, e o turno se repetiria a cada minuto. */
-export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
+/** Uma volta inteira. Lança se a ficha não se cria: sem ficha não há memória, e o turno se repetiria a cada minuto. `inicioMs`: de quando conta o prazo das perguntas de git (o script passa a partida do processo). */
+export async function volta(raiz, { agentes, propria, ocupada, fim } = {}, inicioMs = Date.now()) {
   const cala = { ok: true, ativo: true, fala: false, abrir: false, avisar: false, linhas: [] };
   if (raiz === null || !temOnboarding(raiz)) return { ...cala, ativo: false };
   const agoraMs = Date.now();
@@ -207,7 +207,7 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
   const entrega = idDaBranch(branch, idPadraoDe(raiz));
   if (entregaPublicada(raiz, entrega, sessao) || !podeTrabalhar(process.env)) return cala;
   // GM-37 T13 (REQ-PAR-1): o diário é o da raiz principal e o plano o do checkout da entrega (a mesma leitura do Stop); sem entrega na branch, a pasta `_sem-id` da sessão, que não tem plano
-  const onde = entrega === null ? { dirDiario: dirEntrega(raiz, null), dirPlano: dirEntrega(raiz, null), principal: raiz, aviso: null, ilegivel: false } : await ondeLerAEntrega(raiz, entrega, branch, agoraMs);
+  const onde = entrega === null ? { dirDiario: dirEntrega(raiz, null), dirPlano: dirEntrega(raiz, null), principal: raiz, aviso: null, ilegivel: false } : await ondeLerAEntrega(raiz, entrega, branch, inicioMs);
   if (onde.ilegivel) throw new Error(`o checkout da entrega ${limpo(entrega)} não se leu${onde.aviso === null ? '' : `: ${limpo(onde.aviso)}`}`);
   const dir = onde.dirDiario;
   const plano = lerPlano(onde.dirPlano);
@@ -258,7 +258,7 @@ export async function main(argv) {
   let saida;
   try {
     const { agentes, propria, ocupada, fim } = JSON.parse(readFileSync(0, 'utf8'));
-    saida = await volta(raizPorFs(process.cwd()), { agentes, propria, ocupada, fim });
+    saida = await volta(raizPorFs(process.cwd()), { agentes, propria, ocupada, fim }, performance.timeOrigin);
   } catch (e) {
     saida = { ok: false, ativo: true, fala: false, abrir: false, avisar: false, linhas: [], erro: limpo(e?.message ?? e) };
   }
