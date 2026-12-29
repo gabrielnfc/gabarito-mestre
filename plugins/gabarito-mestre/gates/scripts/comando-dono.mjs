@@ -369,20 +369,46 @@ async function provarPr(raiz, pr, opcoes, contexto = { comDiario: [] }) {
 
 // ───────────── GM-37 T9 (REQ-PAR-1): o plano da entrega vive no checkout dela; o diário, sempre na raiz principal ─────────────
 
-/** Cada chamada de git de `dirDoPlano` e `checkoutParaLer` vale no máximo isto, e tudo o que elas gastam sai do orçamento da prova (o hook tem 10 s e vencido não bloqueia). */
+/**
+ * Cada chamada de git de `dirDoPlano` e `checkoutParaLer` vale no máximo isto. A procura do checkout tem PARCELA própria (`PARCELA_BUSCA_MS`), somada ao orçamento da prova:
+ * a conta do hook (10 s) é 6 s da prova (`LIMITES_DA_PROVA.total_ms`: gh e git) + 2,5 s da procura + 1,5 s de folga (carregar o loop, ler diários, gravar). A prova nunca perde tempo para a procura.
+ */
 const PRAZO_GIT_PLANO_MS = 1000;
-const existe = (p) => { try { lstatSync(p); return true; } catch { return false; } };
+const PARCELA_BUSCA_MS = 2500;
+/** Ausente é só ENOENT ou ENOTDIR; qualquer outro erro (EACCES, link) significa que o caminho existe e está ilegível, e nunca libera. */
+const existe = (p) => { try { lstatSync(p); return true; } catch (e) { return !(e?.code === 'ENOENT' || e?.code === 'ENOTDIR'); } };
 const ehPasta = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 
-/** Estouro do orçamento de tempo durante a procura dos planos: sobe até a prova, que recusa com `pr_nao_conferido`. */
+/** Estouro da parcela da procura dos planos: sobe até a prova, que recusa com `pr_nao_conferido`. */
 class SemOrcamento extends Error {}
 
+/** A parcela da procura de 1 encerrar: `gastoMs` é o tempo que as chamadas de git da procura já gastaram. */
+const novaBusca = (limiteMs = PARCELA_BUSCA_MS) => ({ limiteMs, gastoMs: 0 });
+
+/** Roda a procura `fn` (git) com prazo por chamada `min(1 s, o que resta da parcela)` e soma o gasto; parcela esgotada lança `SemOrcamento`. */
+function buscando(busca, fn) {
+  const resta = busca.limiteMs - busca.gastoMs;
+  if (resta <= 0) throw new SemOrcamento();
+  definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, resta)));
+  const t0 = Date.now();
+  try { return fn(); } finally { busca.gastoMs += Date.now() - t0; }
+}
+
 /**
- * O plano da entrega como a prova o lê, com o checkout dela (`dirDoPlano`). `fim` (ms, opcional) é o fim do orçamento: passado dele, lança `SemOrcamento`; antes dele, cada git do módulo vale `min(1 s, o que resta)`.
+ * A raiz principal tem 1 só worktree? Lido por arquivo, sem git: `<raiz>/.git` é pasta e `<raiz>/.git/worktrees` não existe ou está vazia. Qualquer outra coisa
+ * (`.git` arquivo, pasta que não se lê) ⇒ false, e quem chama pergunta ao git. Sem secundário não há outro checkout que possa carregar a entrega: nenhum git, nenhuma leitura de config.
+ */
+function semSecundarios(raiz) {
+  try { if (!lstatSync(join(raiz, '.git')).isDirectory()) return false; } catch { return false; }
+  try { return readdirSync(join(raiz, '.git', 'worktrees')).length === 0; } catch (e) { return e?.code === 'ENOENT'; }
+}
+
+/**
+ * O plano da entrega como a prova o lê, com o checkout dela (`dirDoPlano`). `busca` (opcional, `novaBusca`) é a parcela da procura: esgotada, lança `SemOrcamento`; antes dela, cada git do módulo vale `min(1 s, o que resta)`. Raiz sem secundário não pergunta ao git.
  * O que existe na raiz e não se lê como arquivo (link quebrado, pasta, sem permissão) fica `ilegivel` e NUNCA cede ao secundário: só o que não existe é ausente (GM-36 T9 r2).
  * `{ estado, arquivos?, motivo?, dir, aviso }`.
  */
-function planoDaEntrega(raiz, id, fim) {
+function planoDaEntrega(raiz, id, busca) {
   const dirRaiz = diario.dirEntrega(raiz, id);
   const arqRaiz = `${dirRaiz}/plano.json`;
   if (existe(arqRaiz)) {
@@ -390,28 +416,20 @@ function planoDaEntrega(raiz, id, fim) {
     try { legivel = statSync(arqRaiz).isFile(); if (legivel) readFileSync(arqRaiz); } catch { legivel = false; }
     if (!legivel) return { ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso: null };
   }
-  if (fim !== undefined) {
-    const resta = fim - Date.now();
-    if (resta <= 0) throw new SemOrcamento();
-    definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, resta)));
-  }
-  const d = dirDoPlano(raiz, id);
+  if (semSecundarios(raiz)) return { ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso: null };
+  const d = busca === undefined ? dirDoPlano(raiz, id) : buscando(busca, () => dirDoPlano(raiz, id));
   return { ...lerPlanoDaProva(d.dir), dir: d.dir, aviso: d.aviso };
 }
 
 /**
  * A pasta da entrega existe? Na raiz principal, como hoje (existe e é pasta; link quebrado e arquivo NÃO: `entrega_inexistente`). Só se o caminho da raiz não existe de fato,
- * vale a pasta que o checkout da entrega tem (o plano nasceu lá). `fim` como em `planoDaEntrega`. `{ ok, aviso }`: o aviso é o do git, quando ele falhou e a pasta não foi achada.
+ * vale a pasta que o checkout da entrega tem (o plano nasceu lá). `busca` como em `planoDaEntrega`. `{ ok, aviso }`: o aviso é o do git, quando ele falhou e a pasta não foi achada.
  */
-function pastaDaEntrega(raiz, id, fim) {
+function pastaDaEntrega(raiz, id, busca) {
   const dir = diario.dirEntrega(raiz, id);
   if (existe(dir)) return { ok: ehPasta(dir), aviso: null };
-  if (fim !== undefined) {
-    const resta = fim - Date.now();
-    if (resta <= 0) throw new SemOrcamento();
-    definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, resta)));
-  }
-  const l = checkoutParaLer(raiz, id);
+  if (semSecundarios(raiz)) return { ok: false, aviso: null };
+  const l = busca === undefined ? checkoutParaLer(raiz, id) : buscando(busca, () => checkoutParaLer(raiz, id));
   const ok = l.motivo === 'secundario' && ehPasta(join(l.caminho, '.harness', 'entregas', id));
   return { ok, aviso: ok ? null : l.aviso };
 }
@@ -427,7 +445,7 @@ function aceitaGravar(dir) {
 }
 
 /** Os planos de TODAS as outras pastas de `.harness/entregas` (checkout da raiz): os legíveis, com os arquivos que declaram, e os ids dos ilegíveis. Pasta sem `plano.json` não conta. */
-function lerTodosOsPlanos(raiz, fim) {
+function lerTodosOsPlanos(raiz, busca) {
   const dir = `${raiz}/.harness/entregas`;
   const legiveis = [];
   const ilegiveis = [];
@@ -447,18 +465,21 @@ function lerTodosOsPlanos(raiz, fim) {
     if (alvo === null || alvo.isDirectory()) ilegiveis.push(d.name);
   }
   // GM-37 T9: a entrega que só existe num checkout secundário também tem plano que pode citar o arquivo; os NOMES vêm das pastas dos secundários, o PLANO de cada um sai de `dirDoPlano` (nunca da cópia velha de outra branch)
-  definirPrazoGit(Math.max(1, Math.min(PRAZO_GIT_PLANO_MS, fim - Date.now())));
-  const wts = worktreesDe(raiz);
+  const wts = semSecundarios(raiz) ? { ok: false } : buscando(busca, () => worktreesDe(raiz));
   if (wts.ok) {
     for (const b of wts.blocos.slice(1)) {
       let dentro = [];
-      try { dentro = readdirSync(join(b.caminho, '.harness', 'entregas'), { withFileTypes: true }); } catch { continue; }
+      try { dentro = readdirSync(join(b.caminho, '.harness', 'entregas'), { withFileTypes: true }); } catch (e) {
+        // checkout sem a pasta: nada a somar; checkout cuja pasta não se lista: não sei se há entrega lá, e na dúvida só o plano.json prova
+        if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') ilegiveis.push(`${b.caminho}/.harness/entregas`);
+        continue;
+      }
       for (const d of dentro) if (d.isDirectory() && !nomes.includes(d.name)) nomes.push(d.name);
     }
   }
   nomes.sort();
   for (const id of nomes) {
-    const p = planoDaEntrega(raiz, id, fim);
+    const p = planoDaEntrega(raiz, id, busca);
     if (p.estado === 'ok') legiveis.push({ id, plano: p.arquivos });
     else if (p.estado === 'ilegivel') ilegiveis.push(id);
     if (p.aviso !== null && p.estado !== 'ausente') avisos.push(p.aviso);
@@ -472,14 +493,14 @@ function lerTodosOsPlanos(raiz, fim) {
  * Entrega já encerrada pelo MESMO PR é pulada no lote; por outro PR recusa tudo. Gravação que falha no meio devolve `gravacao_parcial` com o que gravou e o que não.
  * O evento é o MESMO de hoje (`entrega.encerrada`, via dono): nenhum campo nem tipo novo.
  */
-async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio = Date.now() }) {
-  // GM-37 T9: a procura do plano (git do checkout da entrega) gasta do MESMO orçamento da prova; passado dele, recusa em vez de esperar
-  const fim = inicio + (opcoes.orcamentoMs ?? LIMITES_DA_PROVA.total_ms);
+async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio = Date.now(), busca = novaBusca(opcoes.parcelaBuscaMs) }) {
+  // GM-37 T9: a procura do plano (git do checkout da entrega) tem parcela PRÓPRIA, somada ao orçamento da prova: o fim da prova é `inicio + orçamento + o que a procura gastou`; parcela esgotada recusa em vez de esperar
+  const fimBase = inicio + (opcoes.orcamentoMs ?? LIMITES_DA_PROVA.total_ms);
   const avisosDoPlano = [];
   try {
-    return comAvisoDoPlano(await provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim, avisosDoPlano }), avisosDoPlano);
+    return comAvisoDoPlano(await provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fimBase, busca, avisosDoPlano }), avisosDoPlano);
   } catch (e) {
-    if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da prova (gh e git) acabou antes de achar o plano das entregas');
+    if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da procura do plano (git) acabou antes de achar o plano das entregas');
     throw e;
   } finally {
     definirPrazoGit();
@@ -492,7 +513,7 @@ function comAvisoDoPlano(r, avisos) {
   return { ...r, mensagem: `${r.mensagem} (aviso do plano: ${[...new Set(avisos)].join(' | ')})` };
 }
 
-async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim, avisosDoPlano }) {
+async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fimBase, busca, avisosDoPlano }) {
   const { contexto } = await import('./loop.mjs');
   const raiz = contexto(cwd, { entrega: ids[0], sessao }).raiz;
   const falhas = [];
@@ -501,17 +522,17 @@ async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim
   const alvos = [];
   for (const id of ids) {
     const dir = diario.dirEntrega(raiz, id);
-    const pasta = pastaDaEntrega(raiz, id, fim);
+    const pasta = pastaDaEntrega(raiz, id, busca);
     if (!pasta.ok) { falhas.push({ id, erro: 'entrega_inexistente', mensagem: `a entrega ${id} não existe (sem .harness/entregas/${id}${pasta.aviso === null ? '' : `; ${pasta.aviso}`}); nada foi criado` }); continue; }
     const lido = lerDiarioDaEntrega(dir);
     if (!lido.ok) { falhas.push({ id, erro: 'diario_invalido', mensagem: `diário corrompido na entrega ${id} (${lido.motivo})` }); continue; }
     const antes = encerramentoDe(lido.eventos, id);
     if (antes.encerrada) {
-      if (antes.primeira.pr === pr) { puladas.push(id); const lp = planoDaEntrega(raiz, id, fim); if (lp.aviso !== null) avisosDoPlano.push(lp.aviso); if (lp.estado === 'ok') planosDasPuladas.push({ id, plano: lp.arquivos }); }
+      if (antes.primeira.pr === pr) { puladas.push(id); const lp = planoDaEntrega(raiz, id, busca); if (lp.aviso !== null) avisosDoPlano.push(lp.aviso); if (lp.estado === 'ok') planosDasPuladas.push({ id, plano: lp.arquivos }); }
       else falhas.push({ id, erro: 'entrega_ja_encerrada', mensagem: `a entrega ${id} já está encerrada (PR #${antes.primeira.pr}, via ${antes.primeira.via}); para encerrar de novo, reabra antes com /${PREFIXO}reabrir-entrega ${id}` });
       continue;
     }
-    const plano = planoDaEntrega(raiz, id, fim);
+    const plano = planoDaEntrega(raiz, id, busca);
     if (plano.aviso !== null) avisosDoPlano.push(plano.aviso);
     if (lido.eventos.length === 0 && plano.estado === 'ausente') { falhas.push({ id, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl) e sem plano.json` }); continue; }
     if (plano.estado === 'ilegivel') { falhas.push({ id, erro: 'plano_invalido', mensagem: `plano.json da entrega ${id} ilegível (${plano.motivo})` }); continue; }
@@ -521,12 +542,12 @@ async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim
   if (falhas.length > 0) return recusa(falhas);
   if (alvos.length === 0) return { ok: true, lote, pr, ...(versao === undefined ? {} : { versao }), encerradas: [], puladas };
 
-  const prova = await provarPr(raiz, pr, { ...opcoes, orcamentoMs: Math.max(0, fim - Date.now()) }, { comDiario: alvos.filter((a) => a.eventos.length > 0).map((a) => a.id), versao });
+  const prova = await provarPr(raiz, pr, { ...opcoes, orcamentoMs: Math.max(0, fimBase + busca.gastoMs - Date.now()) }, { comDiario: alvos.filter((a) => a.eventos.length > 0).map((a) => a.id), versao });
   if (!prova.ok) return prova;
   // Quem provou cada entrega. Com o commit na base a PR inteira chegou: vale o plano.json dela ou 1 arquivo do plano dela na PR. Pelo conteúdo (base reescrita) chega 1 arquivo, e a regra é mais dura:
   // o plano.json dela ou 1 arquivo do plano dela que NENHUM outro plano de `.harness/entregas` cita; outro plano ilegível ⇒ só o plano.json prova.
   const doLote = [...alvos, ...planosDasPuladas];
-  const planos = prova.modo === 'conteudo' ? lerTodosOsPlanos(raiz, fim) : { legiveis: [], ilegiveis: [], avisos: [] };
+  const planos = prova.modo === 'conteudo' ? lerTodosOsPlanos(raiz, busca) : { legiveis: [], ilegiveis: [], avisos: [] };
   avisosDoPlano.push(...planos.avisos);
   const citadoPorOutro = (a, f) => planos.legiveis.some((o) => o.id !== a.id && casaComOPlano(o.plano, f));
   const doLoteQueCita = (a, f) => doLote.some((o) => o.id !== a.id && casaComOPlano(o.plano, f));
@@ -629,22 +650,22 @@ export async function encerrarEntrega(cwd, args, sessao, opcoes = {}) {
     if (lote) return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio });
     const { contexto } = await import('./loop.mjs');
     const c = contexto(cwd, { entrega: id, sessao });
-    const fim = inicio + (opcoes.orcamentoMs ?? LIMITES_DA_PROVA.total_ms);
+    const busca = novaBusca(opcoes.parcelaBuscaMs); // a mesma parcela segue para a prova do acerto: o que a procura gastou aqui não se gasta de novo
     let lido;
     try {
       // GM-37 T9: a pasta que falta na raiz principal só recusa se o checkout da entrega também não a tem; o diário é o da raiz e uma pasta que ainda não nasceu é diário vazio
-      const pasta = pastaDaEntrega(c.raiz, id, fim);
+      const pasta = pastaDaEntrega(c.raiz, id, busca);
       if (!pasta.ok) return { ok: false, erro: 'entrega_inexistente', mensagem: `a entrega ${id} não existe (sem .harness/entregas/${id}${pasta.aviso === null ? '' : `; ${pasta.aviso}`}); nada foi criado nem gravado` };
       lido = lerDiarioDaEntrega(c.dirEntrega);
       if (!lido.ok) return { ok: false, erro: 'diario_invalido', mensagem: `diário corrompido na entrega ${id} (${lido.motivo}); nada foi gravado` };
       // GM-35 T18 (#164): o acerto. Entrega com plano.json e sem nenhum diário passa pela prova da PR; sem plano.json, ou com `parcial`, segue recusada como hoje.
       if (lido.eventos.length === 0) {
-        const doAcerto = parcial ? null : planoDaEntrega(c.raiz, id, fim);
-        if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio });
+        const doAcerto = parcial ? null : planoDaEntrega(c.raiz, id, busca);
+        if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio, busca });
         return comAvisoDoPlano({ ok: false, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl); nada foi gravado` }, doAcerto?.aviso == null ? [] : [doAcerto.aviso]);
       }
     } catch (e) {
-      if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da prova (gh e git) acabou antes de achar a pasta e o plano da entrega');
+      if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da procura do plano (git) acabou antes de achar a pasta e o plano da entrega');
       throw e;
     } finally {
       definirPrazoGit();

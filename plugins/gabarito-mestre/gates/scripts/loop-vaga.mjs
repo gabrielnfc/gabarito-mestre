@@ -649,16 +649,22 @@ function tasksDaVaga(deps, reg, entrega) {
   deps.avisoPlano = onde.aviso; // o aviso do checkout sai na resposta do fechar e na recusa por task em voo
   if (onde.motivo === 'plano_ilegivel') throw recusa(onde.aviso);
   const dirE = dirEntrega(principal, entrega);
-  const eventos = deps.lerDiarioEstrito(dirE);
+  // o aviso do checkout vai em TODA recusa de daqui em diante (diário, plano, tasks), não só na de task em voo
+  const comAviso = (msg) => `${msg}${onde.aviso == null ? '' : ` (${onde.aviso})`}`;
+  let eventos;
+  try { eventos = deps.lerDiarioEstrito(dirE); } catch (e) {
+    if (e instanceof deps.Falha && onde.aviso != null) throw new deps.Falha(e.erro, comAviso(e.message), e.extra, e.rc);
+    throw e;
+  }
   let plano;
   try {
     plano = JSON.parse(readFileSync(`${onde.dir}/plano.json`, 'utf8'));
   } catch (e) {
     if (e.code === 'ENOENT' && eventos.length === 0) return [];
-    throw new deps.Falha('diario_ilegivel', 'o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo');
+    throw new deps.Falha('diario_ilegivel', comAviso('o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo'));
   }
   const r = tasksEmVoo(plano, eventos);
-  if (!r.ok) throw new deps.Falha('diario_ilegivel', `o diário da entrega da vaga está ilegível (${r.motivo}): a vaga não fecha sem saber se há task em voo`);
+  if (!r.ok) throw new deps.Falha('diario_ilegivel', comAviso(`o diário da entrega da vaga está ilegível (${r.motivo}): a vaga não fecha sem saber se há task em voo`));
   return r.tasks;
 }
 

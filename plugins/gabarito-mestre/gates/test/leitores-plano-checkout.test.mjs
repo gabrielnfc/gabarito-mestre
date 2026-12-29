@@ -121,6 +121,34 @@ function gitFalso({ falha = [], dorme = [], segundos = 30 } = {}) {
   return { dir, chamadas: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []) };
 }
 const comPath = (extra) => ({ PATH: `${extra}:${process.env.PATH}` });
+/** `git` falso que dorme `segundos` antes de CADA chamada e a registra; o resto vai ao git real. `chamadas()` = o log, 1 linha por chamada. */
+function gitComAtraso(segundos) {
+  const dir = tmp('leitores-git-atraso-');
+  const log = join(dir, 'chamadas.log');
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\necho "$@" >> "${log}"\nsleep ${segundos}\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(dir, 'git'), 0o755);
+  return { dir, chamadas: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []) };
+}
+/**
+ * `git` falso que trava no `worktree` e registra cada chamada; quando o prazo o mata (SIGTERM), grava quantos décimos de segundo viveu. `mortes()` = esses números:
+ * é o PRAZO que o módulo passou ao git (10 ≈ 1 s, 50 ≈ 5 s), lido em contagem de passos e não em relógio de parede. Sem prazo, ele sai sozinho depois de `maximo` décimos.
+ */
+function gitTravadoContado(maximo = 40) {
+  const dir = tmp('leitores-git-travado-');
+  const log = join(dir, 'chamadas.log');
+  const mortes = join(dir, 'mortes.log');
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\necho "$@" >> "${log}"\nfor a in "$@"; do case "$a" in\nworktree)\n  n=0\n  trap 'echo $n >> "${mortes}"; exit 143' TERM\n  while [ "$n" -lt ${maximo} ]; do sleep 0.1 & wait $!; n=$((n+1)); done\n  echo $n >> "${mortes}"; exit 1;;\nesac; done\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(dir, 'git'), 0o755);
+  const linhas = (f) => (existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n').filter(Boolean) : []);
+  return { dir, chamadas: () => linhas(log), mortes: () => linhas(mortes).map(Number) };
+}
+/** Prova que o git travado foi usado (0 usos é prova vazia) e que cada vez que ele foi morto o prazo era o curto (≤ ~2 s), e não os 5 s do padrão do módulo. */
+function provaPrazoCurto(travado, { usosMax = Infinity } = {}) {
+  const m = travado.mortes();
+  assert.ok(m.length >= 1, `o git travado foi usado ${m.length} vez(es)`);
+  assert.ok(m.length <= usosMax, `o git travado foi usado ${m.length} vezes (máximo ${usosMax})`);
+  for (const passos of m) assert.ok(passos <= 20, `o prazo recebido pelo git foi de ~${passos / 10} s (o curto é 1 s)`);
+}
 
 // ───────────── decidir ─────────────
 
@@ -624,24 +652,22 @@ test('encerrar-conteudo-plano-da-outra-que-nao-se-le: o plano.json da outra entr
   assert.match(msg, /ilegível/);
 });
 
-test('encerrar-orcamento-do-plano: o git que trava ao achar o checkout gasta do orçamento da prova (lote de 20 e acerto), recusa pr_nao_conferido sem gravar e sem passar do prazo; o prazo do git volta ao padrão (T9q, T9r)', async () => {
+test('encerrar-orcamento-do-plano: o git que trava ao achar o checkout gasta da PARCELA da procura (lote de 20 e acerto, com secundário), recusa pr_nao_conferido sem gravar, o git é morto no prazo curto e poucas vezes; o prazo do git volta ao padrão (T9q, T9r)', async () => {
   const m = mundo();
   secundario(m);
   const ids = Array.from({ length: 20 }, (_, i) => `GM-${30 + i}`);
-  const travado = gitFalso({ dorme: ['worktree'] });
+  const travado = gitTravadoContado();
   const antes = todos(m.raiz);
   const pathAntes = process.env.PATH;
   const gh = () => ({ status: 1, stdout: '', stderr: 'gh nao deve ser chamado' });
-  let r; let ms;
+  let r;
   process.env.PATH = `${travado.dir}:${pathAntes}`;
   try {
-    const t0 = Date.now();
-    r = await encerrarEntrega(m.raiz, `${ids.join(',')} 10`, 'S-dono', { orcamentoMs: 1500, gh, ghProva: gh });
-    ms = Date.now() - t0;
+    r = await encerrarEntrega(m.raiz, `${ids.join(',')} 10`, 'S-dono', { parcelaBuscaMs: 1500, gh, ghProva: gh });
   } finally { process.env.PATH = pathAntes; }
   assert.equal(r.erro, 'pr_nao_conferido', JSON.stringify(r));
   assert.match(r.mensagem, /orçamento/);
-  assert.ok(ms < 4500, `o lote de 20 com o git travado fechou em ${ms} ms (orçamento 1500 ms)`);
+  provaPrazoCurto(travado, { usosMax: 3 }); // parcela 1500: 1 s + 0,5 s e acabou; os outros 18 ids nem chegam ao git
   assert.deepEqual(todos(m.raiz), antes, 'nada gravado nem pasta criada');
   // o prazo curto não vaza: um git de 1,2 s depois da recusa ainda lê as worktrees
   const lento = gitFalso({ dorme: [] });
@@ -654,15 +680,15 @@ test('encerrar-orcamento-do-plano: o git que trava ao achar o checkout gasta do 
   } finally { process.env.PATH = pathAntes; definirPrazoGit(); esquecerWorktrees(); }
   // o acerto de 1 entrega também gasta do orçamento
   const m2 = mundo();
-  const travado2 = gitFalso({ dorme: ['worktree'] });
+  secundario(m2);
+  const travado2 = gitTravadoContado();
   process.env.PATH = `${travado2.dir}:${pathAntes}`;
   try {
-    const t0 = Date.now();
-    const r2 = await encerrarEntrega(m2.raiz, `${ID} 10`, 'S-dono', { orcamentoMs: 1500, gh, ghProva: gh });
-    assert.ok(Date.now() - t0 < 4500);
+    const r2 = await encerrarEntrega(m2.raiz, `${ID} 10`, 'S-dono', { parcelaBuscaMs: 1500, gh, ghProva: gh });
     assert.equal(r2.ok, false);
     assert.match(r2.mensagem, /worktree list falhou|orçamento/);
   } finally { process.env.PATH = pathAntes; }
+  provaPrazoCurto(travado2);
   // o prazo curto do acerto também não vaza
   const lento2 = gitFalso();
   writeFileSync(join(lento2.dir, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in worktree) sleep 1.2;; esac; done\nexec "${GIT_REAL}" "$@"\n`);
@@ -674,15 +700,15 @@ test('encerrar-orcamento-do-plano: o git que trava ao achar o checkout gasta do 
   } finally { process.env.PATH = pathAntes; definirPrazoGit(); esquecerWorktrees(); }
   // pastas vazias na raiz (nenhuma recusa antes do git): a procura do plano de cada uma gasta do mesmo orçamento
   const m3 = mundo();
+  secundario(m3);
   for (const id of ids) mkdirSync(dirDe(m3.raiz, id), { recursive: true });
-  const travado3 = gitFalso({ dorme: ['worktree'] });
+  const travado3 = gitTravadoContado();
   process.env.PATH = `${travado3.dir}:${pathAntes}`;
   try {
-    const t0 = Date.now();
-    const r3 = await encerrarEntrega(m3.raiz, `${ids.join(',')} 10`, 'S-dono', { orcamentoMs: 1500, gh, ghProva: gh });
-    assert.ok(Date.now() - t0 < 4500, 'o lote de 20 com pastas vazias não passa do orçamento');
+    const r3 = await encerrarEntrega(m3.raiz, `${ids.join(',')} 10`, 'S-dono', { parcelaBuscaMs: 1500, gh, ghProva: gh });
     assert.equal(r3.erro, 'pr_nao_conferido', JSON.stringify(r3));
   } finally { process.env.PATH = pathAntes; esquecerWorktrees(); definirPrazoGit(); }
+  provaPrazoCurto(travado3, { usosMax: 3 }); // com pastas vazias a procura do plano de cada uma gasta da mesma parcela
 });
 
 // ───────────── painel-medir ─────────────
@@ -824,37 +850,38 @@ test('aviso-do-checkout-nunca-se-perde: a recusa de DEPOIS do plano (decidir, so
   await assert.rejects(fechar(vagaEmProcesso(m3, m3.raiz)), (e) => e instanceof Falha && e.erro === 'task_em_voo' && /2 checkouts/.test(e.message));
 });
 
-test('git-travado-cabe-no-prazo: o git que não responde no `worktree` gasta 1 s por chamada, não 5: decidir, sombra, medir e a vaga voltam em poucos segundos, lendo a raiz com o motivo no aviso (T9bb a T9be)', async () => {
+test('git-travado-cabe-no-prazo: o git que não responde no `worktree` recebe o prazo de 1 s por chamada, não os 5 s do padrão: decidir, sombra, medir e a vaga leem a raiz com o motivo no aviso (T9bb a T9be)', async () => {
   const m = mundo();
   secundario(m);
   plano(m.raiz, ID, TASKS('T1')); registro(m.raiz, ID);
   diarioPronto(m.raiz, ID, ['T1']);
-  const travado = gitFalso({ dorme: ['worktree'] });
-  let t0 = Date.now();
-  const r = entregaCli('decidir', m.raiz, comPath(travado.dir));
+  const tDecidir = gitTravadoContado();
+  const r = entregaCli('decidir', m.raiz, comPath(tDecidir.dir));
   assert.equal(r.j.ok, true, JSON.stringify(r.j));
   assert.match(String(r.j.aviso_plano), /worktree list falhou/);
-  assert.ok(Date.now() - t0 < 6000, `decidir com o git travado: ${Date.now() - t0} ms`);
-  t0 = Date.now();
-  const rs = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'T1', '--pergunta', 'travado?', '--entrega', ID], m.raiz, comPath(travado.dir));
+  provaPrazoCurto(tDecidir);
+  const tSombra = gitTravadoContado();
+  const rs = cli(SCRIPT_SOMBRA, ['perguntar', '--task', 'T1', '--pergunta', 'travado?', '--entrega', ID], m.raiz, comPath(tSombra.dir));
   assert.equal(rs.rc, 0, JSON.stringify(rs.j));
   assert.match(String(rs.j.aviso_plano), /worktree list falhou/);
-  assert.ok(Date.now() - t0 < 4000, `sombra com o git travado: ${Date.now() - t0} ms`);
+  provaPrazoCurto(tSombra);
   const pathAntes = process.env.PATH;
-  process.env.PATH = `${travado.dir}:${pathAntes}`;
+  const tMedir = gitTravadoContado();
+  process.env.PATH = `${tMedir.dir}:${pathAntes}`;
   try {
-    t0 = Date.now();
     const md = medir(m.raiz, { rodar: rodarMedir(m.raiz), agentes: { session_id: 'S1', agentes: [] }, timeoutMs: 5000, agora: () => Date.now() });
-    assert.ok(Date.now() - t0 < 8000, `medir com o git travado: ${Date.now() - t0} ms`);
-    assert.equal(md.falhas.length >= 0, true);
+    assert.equal(md.ok, true, JSON.stringify(md));
+    assert.ok((md.avisos ?? []).some((a) => /worktree list falhou/.test(a)), `o aviso do git travado entra em avisos: ${JSON.stringify(md.avisos)}`);
+    assert.deepEqual(md.falhas, [], 'o git travado é aviso, nunca falha');
   } finally { process.env.PATH = pathAntes; }
+  provaPrazoCurto(tMedir);
   const e = vagaEmProcesso(m, m.raiz);
-  process.env.PATH = `${travado.dir}:${pathAntes}`;
+  const tVaga = gitTravadoContado();
+  process.env.PATH = `${tVaga.dir}:${pathAntes}`;
   try {
-    t0 = Date.now();
     await rejeitaCom(fechar(e), 'diario_ilegivel');
-    assert.ok(Date.now() - t0 < 3500, `vaga com o git travado: ${Date.now() - t0} ms`);
   } finally { process.env.PATH = pathAntes; }
+  provaPrazoCurto(tVaga);
 });
 
 test('cwd-no-secundario-com-e-sem-CLAUDE_PROJECT_DIR: as cenas de dentro do checkout secundário valem com a variável apontando para a raiz principal e sem ela (decidir, sombra, encerrar, medir)', () => {
@@ -993,4 +1020,58 @@ test('vaga-fecha-com-o-aviso: sem task em voo e a dona da vaga morta, o fechar t
   const r2 = await fechar(vagaEmProcesso(m2, m2.raiz, { posseMorta: true }));
   assert.equal(r2.ok, true);
   assert.equal(Object.hasOwn(r2, 'aviso_plano'), false);
+});
+
+// ───────────── GM-37 T9 r2 ─────────────
+
+const SEM_PERMISSAO = process.getuid?.() === 0 ? 'o root lê tudo: a cena de permissão não vale' : false;
+/** O código da recusa do hook (ou `encerrou` quando passou). */
+const codigoDoHook = (r) => /gravacao_parcial|gravacao_recusada|plano_invalido|diario_invalido|entrega_inexistente|pr_sem_a_entrega|pr_nao_conferido|entrega_ja_encerrada/.exec(String(r.j?.reason ?? ''))?.[0] ?? (r.j?.decision === 'block' ? `block:${String(r.j.reason).slice(0, 80)}` : 'encerrou');
+const MODOS = [0o000, 0o600, 0o644, 0o400];
+
+test('propria-entrega-sem-permissao-igual-a-2.9.0: a pasta da própria entrega na raiz sem permissão (000, 600, 644, 400), com e sem secundário: a recusa é a de antes da T9 (plano ilegível, nunca gravação recusada nem parcial) e nada é gravado (T9bq)', { skip: SEM_PERMISSAO }, () => {
+  const esperado = { 0: 'diario_invalido', 0o600: 'plano_invalido', 0o644: 'plano_invalido', 0o400: 'plano_invalido' };
+  for (const comSec of [false, true]) for (const modo of MODOS) {
+    const m = mundo();
+    if (comSec) secundario(m);
+    plano(m.raiz, ID, TASKS('T1'));
+    const pr = squash(m.raiz, [`src/${ID}-T1.ts`]);
+    chmodSync(dirDe(m.raiz, ID), modo);
+    try {
+      assert.equal(codigoDoHook(hook(m.raiz, `${ID} 10`, { gh: ghFalso({ 10: prJson(10, pr) }) })), esperado[modo], `${comSec ? 'com' : 'sem'} secundário, modo ${modo.toString(8)}`);
+    } finally { chmodSync(dirDe(m.raiz, ID), 0o755); }
+    assert.equal(encerradas(m.raiz, ID).length, 0, 'nada gravado');
+    assert.deepEqual(readdirSync(dirDe(m.raiz, ID)), ['plano.json'], 'nenhum arquivo novo na pasta');
+  }
+});
+
+test('outra-entrega-sem-permissao-nao-cede: a pasta de OUTRA entrega na raiz sem permissão (000, 600, 644, 400), com o plano da raiz citando o arquivo e o do secundário não ⇒ o conteúdo não prova (pr_sem_a_entrega, plano ilegível), como na 2.9.0 (T9br)', { skip: SEM_PERMISSAO }, () => {
+  for (const modo of MODOS) {
+    const m = mundo();
+    const c = secundario(m, OUTRA, 'c');
+    plano(m.raiz, ID, [{ id: 'T1', arquivos: ['src/comum.ts'] }]);
+    plano(m.raiz, OUTRA, [{ id: 'T1', arquivos: ['src/comum.ts'] }], { em: IDADE(9) });
+    plano(c, OUTRA, [{ id: 'T1', arquivos: ['src/outro.ts'] }], { em: IDADE(1) });
+    const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
+    chmodSync(dirDe(m.raiz, OUTRA), modo);
+    let msg;
+    try { msg = bloqueou(hook(m.raiz, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/); } finally { chmodSync(dirDe(m.raiz, OUTRA), 0o755); }
+    assert.match(msg, /GM-21.*ilegível/, `modo ${modo.toString(8)}: ${msg}`);
+    assert.equal(encerradas(m.raiz, ID).length, 0, `modo ${modo.toString(8)}`);
+  }
+});
+
+test('checkout-com-entregas-sem-permissao-nao-cede: a pasta `.harness/entregas` de um secundário que não se lista ⇒ não sei se há entrega lá, e na dúvida só o plano.json prova (T9bs)', { skip: SEM_PERMISSAO }, () => {
+  const m = mundo();
+  const b = secundario(m);
+  const d = secundario(m, 'GM-22', 'd');
+  plano(b, ID, [{ id: 'T1', arquivos: ['src/comum.ts'] }]);
+  mkdirSync(dirDe(m.raiz, ID), { recursive: true });
+  const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
+  mkdirSync(join(d, '.harness', 'entregas'), { recursive: true });
+  chmodSync(join(d, '.harness', 'entregas'), 0o000);
+  let msg;
+  try { msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/); } finally { chmodSync(join(d, '.harness', 'entregas'), 0o755); }
+  assert.match(msg, /ilegível/);
+  assert.equal(encerradas(m.raiz, ID).length, 0);
 });
