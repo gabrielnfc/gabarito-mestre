@@ -109,10 +109,11 @@ const tiposEm = (pasta, tipo) => eventosEm(pasta).filter((e) => e.tipo === tipo)
 const mudo = (r) => { assert.equal(r.rc, 0, r.stderr); assert.equal(r.stdout, '', `esperava silêncio: ${r.stdout}`); };
 
 /** Um `git` que roda o de verdade e deixa 1 linha por chamada em `registro`; `trava`: subcomandos que ficam parados 30 s (o `exec` não deixa filho). Devolve a pasta que vai no PATH. */
-function gitFalso({ registro, trava = [], lento = 0, quebra = [] }) {
+function gitFalso({ registro, trava = [], lento = 0, quebra = [], lentoEm = [] }) {
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   const bin = novoTmp('t13-git-');
   const casos = [
+    ...lentoEm.map(([q, seg]) => `case " $* " in *" ${q} "*) sleep ${seg};; esac`), // `lentoEm`: [subcomando, segundos] demora só aquele subcomando
     ...quebra.map((q) => `case " $* " in *" ${q} "*) echo boom >&2; exit 128;; esac`),
     ...trava.map((q) => `case " $* " in *" ${q} "*) exec sleep 30;; esac`),
   ].join('\n');
@@ -1399,9 +1400,35 @@ describe('linha 1 da tabela: o principal carrega a entrega, o plano é o da raiz
   test('principal-ganha-o-plano: o principal carrega, a raiz sem plano e o plano só em B ⇒ nenhum plano se lê (a 2.9.0 lia a raiz), e o Stop não decide pelo de B', () => {
     const c = cena({ plano: 'sec', principalNaEntrega: true });
     const r = stop(c);
-    assert.notEqual(r.json?.decision, 'block', r.stdout);
-    assert.doesNotMatch(r.stdout, /TB2/);
+    mudo(r); // a raiz sem plano é "sem loop" como na 2.9.0: sem aviso de "nenhum plano lido"
     assert.doesNotMatch(relogio(c).json?.linhas?.join('\n') ?? '', /TB2/);
+  });
+
+  test('principal-ganha-o-plano: a contenda serial se lê no diário da raiz principal também quando o principal carrega a entrega (T5 da GM-20 integrada libera a TR2, em voo a segura)', () => {
+    const rodar = (eventosDaOutra) => {
+      const c = cena({ plano: 'raiz', principalNaEntrega: true });
+      writeFileSync(join(c.pastaPrincipal, 'plano.json'), JSON.stringify({ entrega: 'GM-10', tasks: [T('T1'), { ...T('TR2'), serial_com: ['GM-20:T5'] }] }));
+      const outra = join(c.principal, '.harness', 'entregas', 'GM-20');
+      mkdirSync(outra, { recursive: true });
+      eventosDaOutra.forEach(([tipo, dados], i) => {
+        const r = diario.append(outra, 'loop', { ts: new Date(Date.UTC(2026, 0, 2, 0, 0, i)).toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados });
+        assert.equal(r.ok, true, JSON.stringify(r));
+      });
+      return stop(c).json?.reason ?? '';
+    };
+    assert.match(rodar(INTEGRADA('T5')), /despache .*TR2/, 'a T5 está integrada no diário da GM-20 da raiz principal');
+    assert.doesNotMatch(rodar([['task.iniciada', { task: 'T5', papel: 'implementador', dono: DONA_S9 }]]), /despache/, 'em voo a TR2 espera');
+  });
+
+  test('principal-ganha-o-plano: em reftable uma pergunta ao git que passa de 1/4 do que resta do hook é cortada (o worktree list de 1,3 s com o plano nos dois): a raiz vale com o aviso, dentro do prazo', comReftable, () => {
+    const c = cena({ plano: 'ambos', datas: NA_B, reftable: true });
+    const registro = novoRegistro();
+    const bin = gitFalso({ registro, lentoEm: [['worktree', 1.3]] });
+    const r = stop(c, { extra: { PATH: `${bin}:${FERR}:${c.amb.env.PATH}` }, timeout: 4800 });
+    assert.equal(r.rc, 0, `o Stop não acabou no prazo: ${r.stderr}`);
+    assert.match(r.json?.reason ?? '', /despache TR2/, r.stdout);
+    assert.match(r.json.systemMessage ?? '', /git worktree list falhou/);
+    assert.equal(chamadas(registro).filter((l) => /^worktree/.test(l)).length, 1, 'a pergunta se fez 1 vez e não se repete');
   });
 
   test('principal-ganha-o-plano: o principal carrega e há 2 secundários da entrega ⇒ a raiz sem o aviso de checkouts (a linha 1 não tem aviso)', () => {
@@ -1435,6 +1462,16 @@ describe('linha 1 da tabela: o principal carrega a entrega, o plano é o da raiz
     assert.match(r.json.systemMessage ?? '', /git worktree list falhou/);
   });
 
+  test('principal-ganha-o-plano: a sessão no próprio principal, em reftable, não pergunta nada ao git: a raiz vale mesmo com o plano de B mais novo', comReftable, () => {
+    const c = cena({ plano: 'ambos', datas: NA_B, principalNaEntrega: true, reftable: true });
+    const registro = novoRegistro();
+    const bin = gitFalso({ registro });
+    const r = stop(c, { cwd: c.principal, projeto: c.principal, extra: { PATH: `${bin}:${FERR}:${c.amb.env.PATH}` }, timeout: 4800 });
+    assert.match(r.json?.reason ?? '', /despache TR2 \(implementador\)/, r.stdout);
+    assert.doesNotMatch(r.json.systemMessage ?? '', /plano lido|checkouts/);
+    assert.equal(chamadas(registro).filter((l) => /^(log|worktree|status)/.test(l)).length, 0, 'a sessão é o principal: ele carrega por construção');
+  });
+
   test('principal-ganha-o-plano: em reftable com o git lento (sem prazo para perguntar) e o plano nos dois, a raiz vale com o aviso de que não se conferiu, sem worktree list', comReftable, () => {
     const c = cena({ plano: 'ambos', datas: NA_B, reftable: true });
     const registro = novoRegistro();
@@ -1459,6 +1496,7 @@ describe('principalCarregaEntrega: o que o HEAD do principal prova', () => {
 
   test('principal-carrega-o-que-o-head-diz: a branch da entrega carrega; outra entrega, main, branch de task e HEAD solto não', () => {
     assert.equal(prova('ref: refs/heads/enabler/GM-10-a\n'), 'sim');
+    assert.equal(prova('ref: refs/heads/enabler/GM-10-a  \n'), 'sim', 'o espaço depois do nome não entra nele');
     assert.equal(prova('ref: refs/heads/main\n'), 'nao');
     assert.equal(prova('ref: refs/heads/enabler/GM-11-a\n'), 'nao', 'outra entrega');
     assert.equal(prova('ref: refs/heads/enabler/GM-100-a\n'), 'nao', 'GM-100 não é GM-10');
@@ -1469,10 +1507,15 @@ describe('principalCarregaEntrega: o que o HEAD do principal prova', () => {
 
   test('principal-carrega-o-que-o-head-diz: o que o arquivo não prova é nao_provado, nunca nao: reftable, texto fora da forma, HEAD ausente, grande demais', () => {
     assert.equal(prova('ref: refs/heads/.invalid\n'), 'nao_provado');
+    assert.equal(prova('ref: refs/heads/.invalid  \n'), 'nao_provado', 'o espaço depois do nome não o disfarça');
     assert.equal(prova('qualquer coisa\n'), 'nao_provado');
     assert.equal(prova(''), 'nao_provado');
     assert.equal(prova(null), 'nao_provado');
-    assert.equal(prova(`ref: refs/heads/enabler/GM-10-a\n${'x'.repeat(5000)}`), 'nao_provado', 'acima do teto de leitura');
+    const linha = 'ref: refs/heads/enabler/GM-10-a\n';
+    assert.equal(prova(linha + ' '.repeat(4096 - linha.length)), 'sim', 'no teto de leitura (4096 bytes) ainda se lê');
+    assert.equal(prova(linha + ' '.repeat(4097 - linha.length)), 'nao_provado', 'acima do teto de leitura (4097 bytes)');
+    assert.equal(prova(`${'a'.repeat(40)} lixo\n`), 'nao_provado', 'sha seguido de texto');
+    assert.equal(prova('abc123\n'), 'nao_provado', 'hexadecimal curto demais para ser um sha');
     const semGit = novoTmp('t13-semgit-');
     assert.equal(principalCarregaEntrega(semGit, 'GM-10', null), 'nao_provado', 'sem .git');
   });

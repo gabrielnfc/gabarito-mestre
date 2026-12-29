@@ -506,7 +506,7 @@
  {
   "nome": "T13bn_a_duvida_do_registro_nao_vai_ao_git",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (pa.duvida) return await planoPeloGit(rd.principal, entrega, achado, Date.now() - inicioMs);",
+  "de": "if (pa.duvida) return await planoPeloGit(rd.principal, entrega, achado, Date.now() - inicioMs, pa.naRaiz);",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"reftable-acha-o-plano-de-b: o repositório\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -749,6 +749,206 @@
   "de": "if (pl.planoIlegivel || pl.registroIlegivel) return false;",
   "para": "if (pl.registroIlegivel) return false;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"plano-ilegivel-nunca-publica\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13da_o_principal_que_carrega_nao_vale_primeiro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (carrega === 'sim') return {",
+  "para": "if (carrega === 'nunca') return {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha-o-plano: o principal na branch\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13db_o_principal_sem_prova_nao_pergunta_ao_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (carrega === 'nao_provado' && (",
+  "para": "if (carrega === 'nunca' && (",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha-o-plano: em reftable\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dc_raiz_sem_plano_nao_pergunta_ao_git_com_o_principal_sem_prova",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "(pa.naRaiz === 'ausente' || pa.nosDois || pa.inconferidos > 0)) {",
+  "para": "(pa.nosDois || pa.inconferidos > 0)) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"equivalencia-com-dirDoPlano: reftable, principal-carrega-sem-outro, plano so-no-secundario\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dd_plano_nos_dois_nao_pergunta_ao_git_com_o_principal_sem_prova",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "(pa.naRaiz === 'ausente' || pa.nosDois || pa.inconferidos > 0)) {",
+  "para": "(pa.naRaiz === 'ausente' || pa.inconferidos > 0)) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"equivalencia-com-dirDoPlano: reftable, principal-carrega-sem-outro, plano nos-dois-secundario-mais-novo\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13de_registro_sem_branch_nao_pergunta_ao_git_com_o_principal_sem_prova",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "(pa.naRaiz === 'ausente' || pa.nosDois || pa.inconferidos > 0)) {",
+  "para": "(pa.naRaiz === 'ausente' || pa.nosDois)) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"equivalencia-com-dirDoPlano: reftable, principal-fora-com-2-secundarios, plano so-na-raiz\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13df_o_aviso_do_git_lento_com_plano_na_raiz_diz_o_que_nao_se_conferiu",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "${naRaiz === 'ausente' ? 'achar o plano da entrega'",
+  "para": "${naRaiz !== 'ausente' ? 'achar o plano da entrega'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha-o-plano: em reftable com o git lento\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dg_o_plano_da_raiz_ilegivel_nos_dois_vale_a_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return { dirPlano: dirDe(principal), aviso: `plano.json ilegível em ${lendo}",
+  "para": "return { dirPlano: dirDe(secundario), aviso: `plano.json ilegível em ${lendo}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"files, principal-fora-sem-outro, plano nos-dois-raiz-ilegivel\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dh_o_plano_do_secundario_ilegivel_nos_dois_vale_a_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return { dirPlano: dirDe(principal), aviso: `plano.json ilegível em ${lendo}",
+  "para": "return { dirPlano: dirDe(secundario), aviso: `plano.json ilegível em ${lendo}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"files, principal-fora-sem-outro, plano nos-dois-secundario-ilegivel\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13di_o_head_solto_da_sessao_nao_e_dado_como_ausente",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (branch === null && minha !== null) inconferidos += 1;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"b-em-head-solto: o rebase parado\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dj_o_head_solto_de_outra_sessao_nao_e_duvida",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (branch === null && minha !== null) inconferidos",
+  "para": "if (branch === null) inconferidos",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"b-em-head-solto: o controle\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dk_o_principal_que_e_a_sessao_carrega_sem_ler_o_head",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (raizSessao !== null && resolve(raizSessao) === resolve(principal)) return 'sim';",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: a sessão que é o principal\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dl_o_head_grande_demais_nao_se_le",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (statSync(arquivo).size > REGISTRO_DE_WORKTREE_MAX) return 'nao_provado';",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dm_o_teto_do_head_e_exato",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "statSync(arquivo).size > REGISTRO_DE_WORKTREE_MAX) return 'nao_provado';",
+  "para": "statSync(arquivo).size >= REGISTRO_DE_WORKTREE_MAX) return 'nao_provado';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dn_o_sha_solto_nao_carrega",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "SHA_SOLTO_RE.test(head) ? 'nao' : 'nao_provado'",
+  "para": "SHA_SOLTO_RE.test(head) ? 'nao_provado' : 'nao_provado'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: a branch da entrega carrega\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13do_o_texto_fora_da_forma_nao_e_head_solto",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "SHA_SOLTO_RE.test(head) ? 'nao' : 'nao_provado'",
+  "para": "SHA_SOLTO_RE.test(head) ? 'nao' : 'nao'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dp_o_reftable_nao_prova_o_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "if (branch === BRANCH_DO_REFTABLE) return 'nao_provado';",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dq_a_branch_de_task_nao_e_a_da_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "return !branch.startsWith('wt/') && idDaBranch(",
+  "para": "return idDaBranch(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: a branch da entrega carrega\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dr_outra_branch_nao_carrega_a_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "=== entrega ? 'sim' : 'nao';",
+  "para": "=== entrega ? 'sim' : 'sim';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: a branch da entrega carrega\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13ds_o_head_que_nao_abre_e_nao_provado",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "} catch {\n    return 'nao_provado';\n  }\n}\n\n/** O que `dirDoPlanoPorArquivo`",
+  "para": "} catch {\n    return 'nao';\n  }\n}\n\n/** O que `dirDoPlanoPorArquivo`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dt_o_sha_solto_so_com_o_fim_da_linha",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "const SHA_SOLTO_RE = /^[0-9a-f]{40,64}\\s*$/;",
+  "para": "const SHA_SOLTO_RE = /^[0-9a-f]{40,64}/;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13du_o_sha_tem_o_tamanho_de_sha",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "const SHA_SOLTO_RE = /^[0-9a-f]{40,64}\\s*$/;",
+  "para": "const SHA_SOLTO_RE = /^[0-9a-f]{1,64}\\s*$/;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dw_o_prazo_do_git_se_divide_pelas_perguntas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const prazo = prazoDoGit(gastoMs, 4);",
+  "para": "const prazo = prazoDoGit(gastoMs, 1);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha-o-plano: em reftable uma pergunta\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dx_a_contenda_do_principal_que_carrega_se_le_na_raiz_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "'entregas', entrega), principal: rd.principal, aviso: null, ambiguo: false, ilegivel: false };\n    const pa",
+  "para": "'entregas', entrega), principal: raiz, aviso: null, ambiguo: false, ilegivel: false };\n    const pa",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha-o-plano: a contenda serial\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dy_o_principal_que_carrega_sem_plano_na_raiz_nao_avisa_plano_ambiguo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "principal: rd.principal, aviso: null, ambiguo: false, ilegivel: false };\n    const pa",
+  "para": "principal: rd.principal, aviso: null, ambiguo: true, ilegivel: false };\n    const pa",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-ganha-o-plano: o principal carrega, a raiz sem plano\" test/leitores-sessao-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T13dv_o_espaco_depois_do_nome_da_branch_nao_disfarca_o_reftable",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+  "de": "?.[1]?.trim() ?? null;\n    if (branch === null) return SHA_SOLTO_RE",
+  "para": "?.[1] ?? null;\n    if (branch === null) return SHA_SOLTO_RE",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal-carrega-o-que-o-head-diz: o que o arquivo não prova\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
