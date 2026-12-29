@@ -90,7 +90,7 @@
  {
   "nome": "T7d4_stop_cita_o_caminho_absoluto",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "caminho: relative(real(raizDoPrincipal), real(achada))",
+  "de": "caminho: relative(raizDoPrincipal, achada)",
   "para": "caminho: real(achada)",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"pasta-que-existe\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -322,8 +322,8 @@
  {
   "nome": "T7s9_stop_head_solto_conta_como_outra_entrega",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "branch: h === null ? null : h[1].trim() });",
-  "para": "branch: h === null ? 'wt/GM-99-T1' : h[1].trim() });",
+  "de": "branch: h === null ? null : h[1] });",
+  "para": "branch: h === null ? 'wt/GM-99-T1' : h[1] });",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-pasta-igual\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -421,6 +421,62 @@
   "de": "const lista = baseDaEntrega === null || porEntrega.size === 0 ? null : listaDoGit(root);",
   "para": "const lista = baseDaEntrega === null ? null : listaDoGit(root);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem entrega com diário\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s17_stop_gitdir_relativo_resolvido_do_processo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "const gitDir = resolve(raiz, /^gitdir:\\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1]);",
+  "para": "const gitDir = /^gitdir:\\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"caminho relativo\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s18_stop_pasta_cortada_em_201",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "'?').slice(0, 200);",
+  "para": "'?').slice(0, 201);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"limite exato\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s19_stop_pasta_cortada_em_199",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "'?').slice(0, 200);",
+  "para": "'?').slice(0, 199);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"limite exato\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s25_stop_pasta_com_caractere_estranho_sai_como_veio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "'?').slice(0, 200);",
+  "para": "'').slice(0, 200);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"limite exato\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s26_stop_causa_do_git_cortada_antes_do_limite",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "curto(texto, 80)",
+  "para": "curto(texto, 3)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-parado-diz-a-causa\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s27_stop_causa_do_git_sem_o_texto_de_erro",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return { parado: `o git saiu com ${r.status ?? r.signal}${texto === '' ? '' : `: ${curto(texto, 80)}`}` };",
+  "para": "return { parado: `o git saiu com ${r.status ?? r.signal}` };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-parado-diz-a-causa\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7s28_stop_causa_de_prazo_vira_falta_de_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "r.error.code === 'ETIMEDOUT' ?",
+  "para": "r.error.code !== 'ETIMEDOUT' ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"estoura o prazo\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
