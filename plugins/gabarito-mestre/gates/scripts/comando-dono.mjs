@@ -389,19 +389,23 @@ const existe = (p) => { try { lstatSync(p); return true; } catch (e) { return !(
 const ehPasta = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const ehArquivo = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
 
-/** O prazo absoluto do comando e o que a procura guardou: `fim` (ms), a reserva que ela deixa, se algum git dela rodou (`buscou`), a causa de a procura ter falhado (`falha`), o `idPadrao` lido e os planos já lidos. */
-const novaBusca = (opcoes) => ({ agora: opcoes.agora ?? Date.now, fim: (opcoes.agora ?? Date.now)() + (opcoes.prazoMs ?? PRAZO_COMANDO_MS), reservaMs: opcoes.reservaProvaMs ?? RESERVA_DA_PROVA_MS, buscou: false, falha: null, idPadrao: null, planos: new Map() });
+/** O prazo absoluto do comando e o que a procura guardou: `fim` (ms), a reserva que ela deixa, se algum git dela rodou (`buscou`), a causa de a procura ter falhado (`falha`) e o `idPadrao` lido. */
+const novaBusca = (opcoes) => ({ agora: opcoes.agora ?? Date.now, fim: (opcoes.agora ?? Date.now)() + (opcoes.prazoMs ?? PRAZO_COMANDO_MS), reservaMs: opcoes.reservaProvaMs ?? RESERVA_DA_PROVA_MS, buscou: false, falha: null, idPadrao: null });
 
 /** A procura que não coube ou que o git falhou: guarda a causa (nenhuma outra entrega pergunta de novo) e devolve `{ falha }`. */
 function falhou(busca, causa) { busca.falha = causa; return { falha: causa }; }
+
+/** O que resta do prazo do comando para a procura (git), antes da reserva da prova (ou da gravação, depois da prova), em ms; sem nada a restar a procura não roda e o comando segue como a 2.9.0. */
+const restaDaProcura = (busca) => busca.fim - busca.agora() - busca.reservaMs;
+const SEM_PRAZO = 'o prazo do comando acabou na procura do plano (git) do checkout da entrega';
 
 /**
  * Roda a leitura `fn` do git com o que resta do prazo do comando (antes da reserva): `{ r }`; sem nada a restar, ou com o git que falhou (`motivo` 'sem_git'), `{ falha }` com a causa.
  * O prazo do git do módulo volta ao padrão logo depois. Quem chama já conferiu `busca.falha`: depois de uma falha ninguém pergunta de novo.
  */
 function viaGit(busca, fn) {
-  const resta = busca.fim - busca.agora() - busca.reservaMs;
-  if (resta <= 0) return falhou(busca, 'o prazo do comando acabou na procura do plano (git) do checkout da entrega');
+  const resta = restaDaProcura(busca);
+  if (resta <= 0) return falhou(busca, SEM_PRAZO);
   busca.buscou = true;
   definirPrazoGit(Math.max(1, resta));
   let r;
@@ -453,6 +457,7 @@ function idPadraoDoConfig(cfg) {
 /** `{ id }` ou `{ falha }`: o `idPadrao` do config de origin/HEAD, 1 leitura de git por comando (só a que deu certo fica em `busca`). */
 function idPadraoDaBusca(raiz, busca) {
   if (busca.idPadrao !== null) return { id: busca.idPadrao };
+  if (restaDaProcura(busca) <= 0) return falhou(busca, SEM_PRAZO);
   busca.buscou = true;
   const o = lerConfigOrigin(raiz);
   if (o.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || o.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) return falhou(busca, `o git não achou o checkout da entrega (${o.motivo}: leio da raiz)`);
@@ -491,28 +496,21 @@ const semOCheckout = (causa) => `${causa}; sigo só com o plano da raiz principa
 /**
  * O plano da entrega como a prova o lê. Com `plano.json` na raiz (legível ou não) vale o da raiz, sem git, como na 2.9.0: o que existe e não se lê fica `ilegivel` e NUNCA cede ao secundário (GM-36 T9 r2).
  * Só sem `plano.json` na raiz, e com secundário, a procura acha o checkout da entrega, por arquivo; o git (`dirDoPlano`) só quando o arquivo não diz a branch. Procura que falha: o plano da raiz (ausente) e a causa no aviso.
- * Lido 1 vez por entrega e comando. `{ estado, arquivos?, motivo?, dir, aviso }`.
+ * A procura repetida não custa git: a leitura do config fica em `busca` e a lista dos checkouts no módulo de T2. `{ estado, arquivos?, motivo?, dir, aviso, procuraFalhou }`.
  */
 function planoDaEntrega(raiz, id, busca) {
-  if (busca.planos.has(id)) return busca.planos.get(id);
   const dirRaiz = diario.dirEntrega(raiz, id);
   const daRaiz = (aviso, procuraFalhou = false) => ({ ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso, procuraFalhou });
-  let r;
-  if (existe(`${dirRaiz}/plano.json`)) r = daRaiz(null);
-  else {
-    const a = acharPorArquivo(raiz, id, busca);
-    if (a.falha !== undefined) r = daRaiz(semOCheckout(a.falha), true);
-    else if (a.git === true) {
-      const g = viaGit(busca, () => dirDoPlano(raiz, id));
-      r = g.falha !== undefined ? daRaiz(semOCheckout(g.falha), true) : { ...lerPlanoDaProva(g.r.dir), dir: g.r.dir, aviso: g.r.aviso };
-    } else {
-      // só o secundário da entrega tem `caminho` que não é a raiz; nos outros motivos o `plano.json` da raiz não existe (conferido acima) e o arquivo não é achado
-      const dir = ehArquivo(join(a.caminho, '.harness', 'entregas', id, 'plano.json')) ? join(a.caminho, '.harness', 'entregas', id) : dirRaiz;
-      r = { ...lerPlanoDaProva(dir), dir, aviso: a.aviso };
-    }
+  if (existe(`${dirRaiz}/plano.json`)) return daRaiz(null);
+  const a = acharPorArquivo(raiz, id, busca);
+  if (a.falha !== undefined) return daRaiz(semOCheckout(a.falha), true);
+  if (a.git === true) {
+    const g = viaGit(busca, () => dirDoPlano(raiz, id));
+    return g.falha !== undefined ? daRaiz(semOCheckout(g.falha), true) : { ...lerPlanoDaProva(g.r.dir), dir: g.r.dir, aviso: g.r.aviso, procuraFalhou: false };
   }
-  busca.planos.set(id, r);
-  return r;
+  // só o secundário da entrega tem `caminho` que não é a raiz; nos outros motivos o `plano.json` da raiz não existe (conferido acima) e o arquivo não é achado
+  const dir = ehArquivo(join(a.caminho, '.harness', 'entregas', id, 'plano.json')) ? join(a.caminho, '.harness', 'entregas', id) : dirRaiz;
+  return { ...lerPlanoDaProva(dir), dir, aviso: a.aviso, procuraFalhou: false };
 }
 
 /**
@@ -624,7 +622,7 @@ async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, bus
         puladas.push(id);
         // plano que só a procura acha (sem plano.json na raiz) fica para depois da prova, e só se alguma entrega do lote precisar dele (o plano.json da PR prova sem ele)
         if (planoAdiavel(raiz, id)) adiados.push({ id, pulada: true });
-        else { const lp = planoDaEntrega(raiz, id, busca); if (lp.aviso !== null) avisosDoPlano.push(lp.aviso); if (lp.estado === 'ok') planosDasPuladas.push({ id, plano: lp.arquivos }); }
+        else { const lp = planoDaEntrega(raiz, id, busca); if (lp.estado === 'ok') planosDasPuladas.push({ id, plano: lp.arquivos }); } // plano.json na raiz: sem procura, sem aviso
       } else falhas.push({ id, erro: 'entrega_ja_encerrada', mensagem: `a entrega ${id} já está encerrada (PR #${antes.primeira.pr}, via ${antes.primeira.via}); para encerrar de novo, reabra antes com /${PREFIXO}reabrir-entrega ${id}` });
       continue;
     }
