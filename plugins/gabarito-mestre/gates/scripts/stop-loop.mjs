@@ -50,6 +50,8 @@ const X_PADRAO = 50;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const SESSAO_DO_HOOK = 'stop-loop';
 const PLANO_MAX = 1024 * 1024;
+/** GM-37 T13: prazo de cada git do `dirDoPlano` dentro do Stop (hook de 5 s). Só roda com checkout secundário da entrega; são até 1 `worktree list`, 1 `log` e 1 `status` por plano. */
+const PRAZO_GIT_DO_PLANO_MS = 800;
 const STOPS_MAX = 1_000_000;
 const ITENS_NO_MOTIVO = 6;
 const PENDENCIAS_NO_MOTIVO = 6;
@@ -456,7 +458,11 @@ function branchPorArquivo(raiz) {
  */
 async function encerradaPorArquivo(raiz, entrega) {
   try {
-    const dir = join(raiz, '.harness', 'entregas', entrega);
+    // GM-37 T13: o diário é o da raiz principal (sem a pasta da entrega lá, o do checkout da sessão), lido do ponteiro `gitdir:` sem git; o que não se lê fica na raiz da sessão (não encerrada)
+    const principal = principalPorArquivo(raiz);
+    let base = raiz;
+    try { if (principal !== raiz && statSync(join(principal, '.harness', 'entregas', entrega)).isDirectory()) base = principal; } catch { /* sem a pasta no principal */ }
+    const dir = join(base, '.harness', 'entregas', entrega);
     for (const nome of readdirSync(dir)) if (/^events\..+\.jsonl$/.test(nome) && !lstatSync(join(dir, nome)).isFile()) return false;
     const lido = (await carregar('diario')).mod.lerEstrito(dir);
     return lido.ok && (await carregar('trilha')).mod.encerramentoDe(lido.eventos, entrega).encerrada === true;
@@ -648,7 +654,43 @@ function acrescentarAvisos(saida, ctx) {
 /** Núcleo do hook. Devolve o objeto a imprimir, ou `null` para silêncio. */
 export async function executar(texto, ambiente = process.env, cwdProcesso = process.cwd()) {
   const ctx = {};
-  return acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
+  const saida = acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
+  if (typeof ctx.avisoDoPlano !== 'string' || ctx.avisoDoPlano === '') return saida;
+  const base = saida?.systemMessage;
+  return { ...(saida ?? {}), systemMessage: [base, curto(ctx.avisoDoPlano, 600)].filter((m) => typeof m === 'string' && m !== '').join(' ') };
+}
+
+/**
+ * GM-37 T13 (REQ-PAR-1): de onde o Stop e o relógio leem a entrega quando a sessão está num checkout que pode não ser o da entrega.
+ * Diário: o da raiz principal (`raizDoDiario` de dist/guarda.js); sem a pasta da entrega lá, o do checkout da sessão, como antes. Plano: o que `dirDoPlano` (lib/base-entrega.mjs) escolhe a partir da raiz PRINCIPAL;
+ * como o git custa prazo num hook de 5 s, ele só roda quando algum checkout secundário carrega a entrega (`dirDoPlanoPorArquivo`, só arquivo); sem isso, o plano é o da raiz principal, sem git.
+ * Devolve `{dirDiario, dirPlano, principal, aviso, ilegivel}`; `ilegivel`: o ponteiro da worktree, a pasta da entrega ou o registro do git não se leu (nunca vira "sem loop").
+ * Branch de task (`wt/…`) e dist/guarda.js ausente leem da raiz da sessão, como antes. Nunca lança.
+ */
+export async function ondeLerAEntrega(raiz, entrega, branch) {
+  const daRaiz = join(raiz, '.harness', 'entregas', entrega);
+  const velho = { dirDiario: daRaiz, dirPlano: daRaiz, principal: raiz, aviso: null, ilegivel: false };
+  if (typeof branch === 'string' && branch.startsWith('wt/')) return velho;
+  const dg = await carregar('guarda');
+  if (!dg.ok) return velho;
+  try {
+    const rd = dg.mod.raizDoDiario(raiz, entrega);
+    if (rd.ilegivel) return { ...velho, ilegivel: true };
+    const dirDiario = join(rd.raiz, '.harness', 'entregas', entrega);
+    const pa = dg.mod.dirDoPlanoPorArquivo(rd.principal, entrega);
+    if (pa.registroIlegivel) return { ...velho, ilegivel: true };
+    if (pa.secundarios === 0) return { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: null, ilegivel: false };
+    const be = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
+    be.definirPrazoGit(PRAZO_GIT_DO_PLANO_MS);
+    try {
+      const p = be.dirDoPlano(rd.principal, entrega);
+      return { dirDiario, dirPlano: p.dir, principal: rd.principal, aviso: p.aviso ?? null, ilegivel: false };
+    } finally {
+      be.definirPrazoGit();
+    }
+  } catch (e) {
+    return { ...velho, ilegivel: true, aviso: `a leitura do checkout da entrega falhou (${curto(e?.code ?? e?.name ?? 'erro', 60)})` };
+  }
 }
 
 /**
@@ -687,8 +729,10 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   const dg = await carregar('guarda');
   if (dg.ok && dg.mod.entregaPublicada(raiz, entrega, typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null)) return null;
 
-  const dir = join(raiz, '.harness', 'entregas', entrega);
-  const arquivoPlano = join(dir, 'plano.json');
+  const onde = await ondeLerAEntrega(raiz, entrega, branch);
+  if (onde.ilegivel) return aviso(`Loop: o checkout da entrega ${limpo(entrega)} não se leu (ponteiro da worktree ou registro do git); nada decidido`);
+  const dir = onde.dirDiario;
+  const arquivoPlano = join(onde.dirPlano, 'plano.json');
   let brutoPlano;
   try {
     if (statSync(arquivoPlano).size > PLANO_MAX) return aviso(`Loop: plano.json da entrega ${limpo(entrega)} grande demais; nada decidido`);
@@ -709,12 +753,13 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   const v = dp.mod.validarPlano(bruto);
   if (!v.ok) return aviso(`Loop: plano.json da entrega ${limpo(entrega)} inválido: ${curto(v.erro)}; nada decidido`);
   const plano = v.plano;
+  ctx.avisoDoPlano = onde.aviso; // o que o `dirDoPlano` disse (plano escolhido, 2 ou mais checkouts): sai junto da decisão, qualquer que ela seja
 
   if (temTrabalhoVivo(entrada.background_tasks)) return null;
   if (pausado(raiz)) return null;
 
   const sessaoAtual = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
-  const s = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual }, ctx, { marcarTurno: true });
+  const s = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual, raizDasOutras: onde.principal }, ctx, { marcarTurno: true });
   // O aprendizado pendente é cobrado pelo Stop antes de qualquer outra saída que a situação já calculou (`aprender` só vem depois das saídas que a precedem).
   if (s.aprender !== undefined) return avisoAprendizado(raiz, entrega, s.aprender, s.dst.mod.stopPodeBloquear);
   if (s.fim) {
@@ -735,6 +780,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
  */
 export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   const { raiz, entrega, dir, plano, sessaoAtual } = p;
+  const raizDasOutras = p.raizDasOutras ?? raiz; // GM-37 T13: o diário das OUTRAS entregas (a contenda `serial_com`) é o da raiz principal, como no `proxima`; sem o dado, a da sessão
   let aprendizado; // as pendências abertas, quando há (a partir daí toda devolução as leva)
   let dst; // dist/stop.js, para o `decidir` falar o aprendizado
   let cobrar = false; // a ação do núcleo que o Stop cobra foi trocada por item novo da fila (depois do `loop.parar`): daí em diante nenhuma saída é calada
@@ -811,7 +857,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     // GM-34 T5: o Stop só avisa (a saída é a de sempre), mas a ação é a do núcleo, e só a PARADA dele (`ci_vermelho`, `teto_tokens`...) não é calada: a sessão dona tem a ação dela, a parada é de quem sobra.
     let a = null;
     try { a = dl.mod.proximaAcao(plano, eventos, { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: false, donos: dona.donos, agora: agoraISO }); } catch { a = null; }
-    return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }), a, a?.tipo !== 'parar');
+    return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz: raizDasOutras, agoraISO }), a, a?.tipo !== 'parar');
   }
   // GM-31 T9 (REQ-FIL-1): todo Stop com o loop de pé soma 1 turno ao estado da fila, também quando só avisa; é o que faz a suspensão das tasks novas disparar em produção. Nunca derruba o hook.
   if (opcoes.marcarTurno === true) marcarTurno(raizPrincipal(raiz), entrega);
@@ -854,7 +900,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     if (dpc.ok) {
       // A leitura é a do `proxima` (`leiturasOutras` do loop.mjs, `lerDiarioEstrito`): hash quebrado ⇒ ilegível ⇒ segura (falha fechada).
       try {
-        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, loopMjs.leiturasOutras(raiz, plano), []);
+        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, loopMjs.leiturasOutras(raizDasOutras, plano), []);
       } catch { /* falha aberta deliberada do Stop: erro interno não bloqueia a sessão; a ação de sempre */ }
     }
   }
@@ -866,7 +912,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   const nucleoCom = (sinais) => {
     const a = dl.mod.proximaAcao(plano, eventos, sinais);
     if (a?.tipo !== 'despachar' || !dpc.ok) return a;
-    try { return dpc.mod.acaoDespachavel(plano, eventos, sinais, loopMjs.leiturasOutras(raiz, plano), []); } catch { return a; } // a mesma falha aberta deliberada do Stop
+    try { return dpc.mod.acaoDespachavel(plano, eventos, sinais, loopMjs.leiturasOutras(raizDasOutras, plano), []); } catch { return a; } // a mesma falha aberta deliberada do Stop
   };
   let falhaLimite = null;
   const acaoComPercentReal = () => {

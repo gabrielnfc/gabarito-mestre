@@ -33,7 +33,7 @@ import { gravarBatida, pastaDoRelogio } from '../lib/relogio-batida.mjs';
 import { donoDaMarca, lerMarca, projetoDe } from '../lib/restauro.mjs';
 import { leituraDaDona, noCheckoutDe } from './loop-dono.mjs';
 import { rodarProcesso } from './loop-vaga.mjs';
-import { situacaoDoStop } from './stop-loop.mjs';
+import { ondeLerAEntrega, situacaoDoStop } from './stop-loop.mjs';
 
 const MIN = 60_000;
 const HORA = 60 * MIN;
@@ -193,10 +193,14 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
   const sessao = typeof propria === 'string' && SESSAO_RE.test(propria) ? propria : null;
 
   // o que o Stop e o painel já dizem, ou o que não é desta sessão (branch sem entrega cai na pasta `_sem-id`, que não tem plano)
-  const entrega = idDaBranch(branchAtual(raiz), idPadraoDe(raiz));
+  const branch = branchAtual(raiz);
+  const entrega = idDaBranch(branch, idPadraoDe(raiz));
   if (entregaPublicada(raiz, entrega, sessao) || !podeTrabalhar(process.env)) return cala;
-  const dir = dirEntrega(raiz, entrega);
-  const plano = lerPlano(dir);
+  // GM-37 T13 (REQ-PAR-1): o diário é o da raiz principal e o plano o do checkout da entrega (a mesma leitura do Stop); sem entrega na branch, a pasta `_sem-id` da sessão, que não tem plano
+  const onde = entrega === null ? { dirDiario: dirEntrega(raiz, null), dirPlano: dirEntrega(raiz, null), principal: raiz, aviso: null, ilegivel: false } : await ondeLerAEntrega(raiz, entrega, branch);
+  if (onde.ilegivel) throw new Error(`o checkout da entrega ${limpo(entrega)} não se leu${onde.aviso === null ? '' : `: ${limpo(onde.aviso)}`}`);
+  const dir = onde.dirDiario;
+  const plano = lerPlano(onde.dirPlano);
   const lido = lerEstrito(dir);
   const ord = lido.ok ? ordenar(lido.eventos) : lido;
   if (plano === null || !ord.ok) return cala;
@@ -207,7 +211,7 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
   if (!quemFala(eventos, sessao, minha, tabela)) return cala;
   const fala = { ...cala, fala: true };
 
-  const { acao, calada } = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual: sessao });
+  const { acao, calada } = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual: sessao, raizDasOutras: onde.principal });
   const dizer = oQueDizer({
     entrega, eventos, agoraMs, acao, calada, ocupada: ocupada === true, vivos: vivosDe(agentes), teste: testeEmCurso(raiz), pausa: estadoDaPausa(raiz, raiz).autor,
   });
@@ -225,7 +229,9 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
   const criou = criarExclusivo(join(pasta, `${entrega}.${ficha.classe}.${ficha.versao}.${ficha.n}.json`), { em: new Date(agoraMs).toISOString() });
   if (!criou) return fala; // outra volta, ao mesmo tempo, abriu este turno
   for (const x of fichas) if (agoraMs - x.em > FICHA_VELHA_MS) try { unlinkSync(x.arquivo); } catch { /* outra volta já a tirou */ }
-  return { ...fala, abrir: true, avisar: ficha.n === FICHA_DO_AVISO, linhas: dizer.linhas };
+  // o que o `dirDoPlano` disse (2 ou mais checkouts, plano escolhido por empate) vai junto das linhas do turno que abre
+  const doPlano = typeof onde.aviso === 'string' && onde.aviso !== '' ? [String(onde.aviso).replace(/[\r\n\t]+/g, ' ').slice(0, 400)] : [];
+  return { ...fala, abrir: true, avisar: ficha.n === FICHA_DO_AVISO, linhas: [...dizer.linhas, ...doPlano] };
 }
 
 export async function main(argv) {
