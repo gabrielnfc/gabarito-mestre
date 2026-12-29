@@ -142,9 +142,9 @@ describe('duas entregas no mesmo repositório', () => {
       c.cli = (args, o = {}) => c.amb.cli(args, { cwd: c.b, ...o }); // a entrega sai da branch do checkout, sem --entrega
       const ab = ok(c.cli(['abrir', 'T1']));
       assert.deepEqual([ab.base, ab.worktree, topo(c.wt('T1'))], [RAMO_B, c.wt('T1'), b0]);
+      assert.equal((ab.aviso ?? []).some((x) => x.includes('plano')), false, JSON.stringify(ab));
       ok(c.cli(['fechar', 'T1']));
       assert.equal(c.temBranch('T1'), false, 'sem commit próprio a branch sai');
-      ok(c.cli(['fechar', 'T1']));
       c.aprovar('T1');
       const i = ok(c.cli(['integrar', 'T1']));
       assert.deepEqual([i.base, i.sha, topo(c.b)], [RAMO_B, topo(c.b), i.sha]);
@@ -478,7 +478,9 @@ describe('sem checkout único', () => {
     assert.equal(p.aviso?.length, 1, JSON.stringify(p.aviso));
     tem(p.aviso[0], ...lista, 'leio da raiz principal');
     const antes = estado(c);
-    tem(recusa(c.cli(['abrir', 'T2']), 'base_fora_da_entrega'), ...lista, 'deixe a branch dela em um só', 'e repita');
+    const r = c.cli(['abrir', 'T2']);
+    tem(recusa(r, 'base_fora_da_entrega'), ...lista, 'deixe a branch dela em um só', 'e repita');
+    assert.doesNotMatch(JSON.stringify(r.j.aviso ?? []), /em 2 checkouts/, 'a lista sai 1 vez');
     tem(recusa(c.cli(['integrar', 'T1']), 'base_divergente'), ...lista, 'e repita');
     assert.deepEqual(estado(c), antes);
     g(c.amb.dir, 'worktree', 'remove', c.b2);
@@ -559,7 +561,9 @@ describe('git sem resposta', () => {
     const c = cena({ onde: 'raiz' });
     c.aprovar('T1');
     const antes = estado(c);
+    writeFileSync(c.amb.gitLog, '');
     tem(recusa(c.cli(['abrir', 'T2'], { extra: FALHA }), 'git_indisponivel'), 'git worktree list falhou', 'nada foi feito', 'repita');
+    assert.equal(c.amb.gitChamadas().filter((l) => l.includes('worktree list')).length, 1, 'o git mudo é perguntado 1 vez');
     recusa(c.cli(['integrar', 'T1'], { extra: FALHA }), 'excecao');
     recusa(c.cli(['abrir', 'T1'], { extra: FALHA }), 'branch_existe');
     assert.deepEqual(estado(c), antes);
@@ -765,6 +769,133 @@ describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
     const c = cena();
     tem(recusa(c.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'rev-parse --show-toplevel' } }), 'git_indisponivel'), 'nada foi feito');
     assert.equal(c.temBranch('T1'), false);
+  });
+});
+
+describe('cláusulas de cada regra', () => {
+  test('mutacoes-no-escopo-de-b: o arquivo no escopo da task de B grava na worktree dela, sem o campo checkout', () => {
+    const c = cena({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/b1.txt', 'src/mut.json'], mutacoes: 'src/mut.json' }], B) });
+    ok(c.cli(['abrir', 'T1']));
+    ok(c.cli(['iniciar', 'T1', 'implementador']));
+    const lista = [{ nome: 'm1', arquivo: 'src/b1.txt', de: 'x', para: 'y', teste: 'grep -q x src/b1.txt' }];
+    const de = join(c.amb.tmpSistema, 'de.json');
+    escreverJson(de, lista);
+    const r = ok(c.cli(['mutacoes', 'T1', '--de', de]));
+    assert.deepEqual([r.gravado_em, 'checkout' in r], ['worktree', false]);
+    assert.deepEqual(JSON.parse(readFileSync(join(c.wt('T1'), 'src/mut.json'), 'utf8')), lista);
+  });
+
+  test('escopo-de-pasta-que-so-b-tem: a pasta do escopo que só existe em B vale como pasta no mutacoes, no mutar e no integrar', () => {
+    const c = cena({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['so-de-b'], mutacoes: 'so-de-b/mut.json' }], B) });
+    escreverJson(join(c.b, 'so-de-b/x.txt'), 'x\n');
+    g(c.b, 'add', 'so-de-b');
+    g(c.b, 'commit', '-q', '-m', 'chore(GM-20): pasta');
+    ok(c.cli(['abrir', 'T1']));
+    ok(c.cli(['iniciar', 'T1', 'implementador']));
+    const de = join(c.amb.tmpSistema, 'de.json');
+    escreverJson(de, [{ nome: 'm1', arquivo: 'so-de-b/x.txt', de: 'y', para: 'z', teste: 'grep -q y so-de-b/x.txt' }]);
+    assert.equal(ok(c.cli(['mutacoes', 'T1', '--de', de])).gravado_em, 'worktree');
+    c.commit('T1', 'so-de-b/x.txt', 'y\n');
+    c.commit('T1', 'so-de-b/mut.json', readFileSync(de, 'utf8'));
+    ok(c.cli(['concluir', 'T1']));
+    ok(c.cli(['iniciar', 'T1', 'revisor']));
+    assert.equal(ok(c.cli(['mutar', 'T1', 'm1'])).mortas, 1);
+    ok(c.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']));
+    assert.deepEqual(ok(c.cli(['integrar', 'T1'])).mutacoes, { total: 1, mortas: 1 });
+  });
+
+  test('abrir-repetido-sem-checkout: a task já aberta e B sem checkout ⇒ base_fora_da_entrega, como antes; com ele, ja_aberta', () => {
+    const c = cena({ onde: 'raiz' });
+    ok(c.cli(['abrir', 'T1']));
+    g(c.b, 'checkout', '-q', '-b', 'outra-coisa');
+    recusa(c.cli(['abrir', 'T1']), 'base_fora_da_entrega');
+    g(c.b, 'checkout', '-q', RAMO_B);
+    assert.equal(ok(c.cli(['abrir', 'T1'])).ja_aberta, true);
+  });
+
+  test('config-de-origin-ilegivel-e-a-task-ja-criada: já aberta segue ja_aberta; branch sem worktree, branch_existe; pasta no caminho, worktree_existe', () => {
+    const extra = { GIT_FALHAR: 'refs/remotes/origin/HEAD' };
+    const c = cena({ onde: 'raiz' });
+    ok(c.cli(['abrir', 'T1']));
+    assert.equal(ok(c.cli(['abrir', 'T1'], { extra })).ja_aberta, true);
+    g(c.amb.dir, 'branch', `wt/${B}-T2`, RAMO_B);
+    recusa(c.cli(['abrir', 'T2'], { extra }), 'branch_existe');
+    g(c.amb.dir, 'branch', '-D', `wt/${B}-T2`);
+    mkdirSync(c.wt('T2'));
+    recusa(c.cli(['abrir', 'T2'], { extra }), 'worktree_existe');
+  });
+
+  test('base-gravada-e-outra-branch-de-b: a task aberta sobre uma branch de B e o checkout noutra dela ⇒ base_divergente com as duas e o checkout; de volta, integra', () => {
+    const c = cena();
+    c.aprovar('T1');
+    g(c.b, 'checkout', '-q', '-b', 'fix/GM-20-outra');
+    const antes = estado(c);
+    const i = c.cli(['integrar', 'T1']);
+    tem(recusa(i, 'base_divergente'), `o checkout ${c.b} está em fix/GM-20-outra`, `aberta sobre ${RAMO_B}: volte a ${RAMO_B} nele e repita`);
+    assert.deepEqual([i.j.merge, i.j.evento], [false, false]);
+    assert.deepEqual(estado(c), antes);
+    g(c.b, 'checkout', '-q', RAMO_B);
+    ok(c.cli(['integrar', 'T1']));
+  });
+
+  test('sem-checkout-e-sem-branch: nenhuma branch local de B ⇒ a saída traz o nome a preencher', () => {
+    const c = cena({ onde: 'raiz' });
+    g(c.amb.dir, 'worktree', 'remove', c.b);
+    g(c.amb.dir, 'branch', '-D', RAMO_B);
+    tem(recusa(c.cli(['abrir', 'T1']), 'base_fora_da_entrega'), `git worktree add <pasta> <branch da ${B}>)`);
+  });
+
+  test('prova-no-comeco-do-integrar: a pasta de B sem o .git recusa antes de rodar o gate', async () => {
+    const c = cena();
+    c.aprovar('T1');
+    g(c.amb.dir, 'worktree', 'lock', c.b);
+    renameSync(join(c.b, '.git'), join(c.base, 'git de b'));
+    esquecerWorktrees();
+    const r = await integrarComGate(c.amb.dir, 'T1', { entrega: B, avaliar: () => assert.fail('o gate rodou') });
+    assert.deepEqual([r.erro, r.merge], ['base_divergente', false], JSON.stringify(r));
+    esquecerWorktrees();
+  });
+
+  test('fechar-prova-o-principal: o principal que troca de branch depois da leitura da lista ⇒ fecha e deixa a branch, com a causa', () => {
+    const amb = ambiente();
+    ok(amb.cli(['abrir', 'T1']));
+    const base = novoTmp('t8 p-');
+    const bin = join(base, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), '#!/bin/bash\n"$REAL" "$@"; rc=$?\nif [[ "$*" == *"worktree list"* && ! -e "$FEITO" ]]; then touch "$FEITO"; "$REAL" -C "$DIR_A" checkout -q -b fix/GM-30-x; fi\nexit $rc\n', { mode: 0o755 });
+    const f = ok(amb.cli(['fechar', 'T1'], { extra: { PATH: `${bin}:${amb.env.PATH}`, REAL: GIT_REAL, DIR_A: amb.dir, FEITO: join(base, 'feito') } }));
+    assert.equal(f.branch_removida, false, JSON.stringify(f));
+    tem(f.branch_motivo, `o checkout ${amb.dir} está em fix/GM-30-x`);
+  });
+
+  test('git-sem-resposta: o fechar pergunta a config de origin 1 vez, também quando ela falha', () => {
+    const c = cena({ onde: 'raiz' });
+    ok(c.cli(['abrir', 'T1']));
+    writeFileSync(c.amb.gitLog, '');
+    ok(c.cli(['fechar', 'T1'], { extra: { GIT_FALHAR: 'refs/remotes/origin/HEAD' } }));
+    assert.equal(c.amb.gitChamadas().filter((l) => l.includes('for-each-ref') && l.includes('refs/remotes/origin/HEAD')).length, 1);
+  });
+
+  test('uma-causa-um-aviso: a causa do git que falhou sai em 1 aviso só, que diz também que o plano é o da raiz', () => {
+    const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }]) });
+    ok(amb.cli(['abrir', 'T1']));
+    ok(amb.cli(['iniciar', 'T1', 'implementador', '--executor', 'orquestrador', '--motivo', 'uma linha']));
+    const p = ok(amb.cli(['proxima', '--vivos', '0'], { extra: { GIT_FALHAR: 'worktree list' } }));
+    assert.equal(p.acao.tipo, 'continuar', JSON.stringify(p.acao));
+    const a = p.aviso.filter((x) => x.includes('git worktree list falhou'));
+    assert.equal(a.length, 1, JSON.stringify(p.aviso));
+    tem(a[0], 'não conferi onde está a worktree de T1', '; o plano foi lido da raiz');
+  });
+
+  test('aviso-nao-passa-ao-comando-seguinte: no mesmo processo, o aviso do plano de um comando não sai no próximo', () => {
+    const c = cena();
+    escreverJson(join(c.dirB, 'plano.json'), planoDe([TASKS[1]], B));
+    const codigo = `const { main } = await import(${JSON.stringify(new URL('../scripts/loop.mjs', import.meta.url).href)});
+await main(['proxima', '--vivos', '0', '--entrega', '${B}'], ${JSON.stringify(c.amb.dir)}); await main(['refs'], ${JSON.stringify(c.amb.dir)});`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', codigo], { encoding: 'utf8', cwd: c.amb.dir, env: c.amb.env });
+    const [um, dois] = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(um.aviso?.some((a) => a.startsWith('plano lido')), true, r.stdout + r.stderr);
+    assert.equal((dois.aviso ?? []).some((a) => a.startsWith('plano lido')), false, r.stdout);
   });
 });
 

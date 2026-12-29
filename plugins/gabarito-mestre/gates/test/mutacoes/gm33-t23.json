@@ -90,8 +90,8 @@
   {
     "nome": "T23i_rodada_do_veredito_sempre_r1",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "caminhoWt(c, task), 'revisor', () => forma.rodada,",
-    "para": "caminhoWt(c, task), 'revisor', () => 1,",
+    "de": "pastaWt, 'revisor', () => forma.rodada,",
+    "para": "pastaWt, 'revisor', () => 1,",
     "teste": "node --experimental-strip-types --test --test-name-pattern veredito-reprovado-conta-do-veredito test/loop-cli.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
