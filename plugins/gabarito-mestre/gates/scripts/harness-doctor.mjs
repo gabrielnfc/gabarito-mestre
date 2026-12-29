@@ -394,13 +394,14 @@ function lerArvoreDeAprendizados(root) {
   // git que não lista os checkouts: 1 aviso com a causa e os planos lidos da raiz, sem perguntar de novo por entrega (`dirDoPlano` pergunta ao git)
   const lista = baseDaEntrega === null || porEntrega.size === 0 ? null : listaDoGit(root);
   if (lista !== null && !lista.ok) avisos.push(`aprendizados: ${lista.motivo}: leio os planos da raiz`);
-  const gitListou = baseDaEntrega !== null && (lista === null || lista.ok);
+  let gitListou = baseDaEntrega !== null && (lista === null || lista.ok); // vira falso na 1ª entrega em que o módulo diz 'sem_git': as seguintes são lidas da raiz, sem perguntar de novo (1 aviso)
   for (const nome of porEntrega.keys()) {
     // o plano da entrega mora no checkout dela (`dirDoPlano`); sem checkout secundário, ou sem o plano nele, é o da raiz
     let dirDoPlano = join(dir, nome);
     if (gitListou) {
       const d = baseDaEntrega.dirDoPlano(principal, nome);
       dirDoPlano = d.dir;
+      if (d.motivo === 'sem_git') gitListou = false;
       if (d.aviso !== null && d.aviso !== undefined) avisos.push(`aprendizados: ${nome}: ${d.aviso}`); // 2 ou mais checkouts, git com erro, empate de planos: o aviso do módulo chega ao dono
     }
     const arqPlano = join(dirDoPlano, 'plano.json');
