@@ -93,7 +93,8 @@ function textoDaAcao(a) {
 
 /**
  * O que há para dizer nesta volta, antes do prazo: `{classe, versao, linhas}` ou `null` (cala).
- * `f`: `{entrega, eventos, agoraMs, acao, calada, pausa, ocupada, vivos, teste}`; `pausa` é o autor dela (`dono`, `orquestrador`) ou `null`.
+ * `f`: `{entrega, eventos, agoraMs, acao, calada, pausa, ocupada, vivos, teste, outroConta}`; `pausa` é o autor dela (`dono`, `orquestrador`) ou `null`; `outroConta`: outro checkout tem plano que ainda conta, e a entrega devolvida ao dono
+ * com o plano lido fechado não acabou.
  */
 export function oQueDizer(f) {
   if (f.pausa === 'dono' || f.ocupada) return null;
@@ -108,7 +109,7 @@ export function oQueDizer(f) {
     return { classe: `parada-${chave}`, versao, linhas: linhas(`o loop parou por ${limpo(parada.motivo)}${parada.task === undefined ? '' : ` (task ${limpo(parada.task)})`}`) };
   }
   if (f.pausa !== null || f.vivos > 0 || f.teste) return null;
-  if (f.acao === null || f.calada || f.acao.tipo === 'parar' || (f.acao.tipo === 'concluir' && devolvidaAoDono(f.eventos))) return null;
+  if (f.acao === null || f.calada || f.acao.tipo === 'parar' || (f.outroConta !== true && (f.acao.tipo === 'concluir' && devolvidaAoDono(f.eventos)))) return null;
   // a espera que vence ou é encerrada sobe a versão uma vez
   const acabadas = f.eventos.filter((e) => e.tipo === 'espera.declarada').length - esperasVigentes(f.eventos, new Date(f.agoraMs).toISOString()).length;
   return { classe: 'acao', versao: versao + acabadas, linhas: linhas(`há ação pronta: ${textoDaAcao(f.acao)}`) };
@@ -228,7 +229,7 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}, inici
   else {
     const { acao, calada } = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual: sessao, raizDasOutras: onde.principal });
     dizer = oQueDizer({
-      entrega, eventos, agoraMs, acao, calada, ocupada: ocupada === true, vivos: vivosDe(agentes), teste: testeEmCurso(raiz), pausa: estadoDaPausa(raiz, raiz).autor,
+      entrega, eventos, agoraMs, acao, calada, ocupada: ocupada === true, vivos: vivosDe(agentes), teste: testeEmCurso(raiz), pausa: estadoDaPausa(raiz, raiz).autor, outroConta: onde.outroConta,
     });
   }
   gravarBatida(raiz, entrega, agoraMs);
@@ -245,8 +246,8 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}, inici
   const criou = criarExclusivo(join(pasta, `${entrega}.${ficha.classe}.${ficha.versao}.${ficha.n}.json`), { em: new Date(agoraMs).toISOString() });
   if (!criou) return fala; // outra volta, ao mesmo tempo, abriu este turno
   for (const x of fichas) if (agoraMs - x.em > FICHA_VELHA_MS) try { unlinkSync(x.arquivo); } catch { /* outra volta já a tirou */ }
-  // o que o `dirDoPlano` disse (2 ou mais checkouts, plano escolhido por empate) vai junto das linhas do turno que abre
-  const doPlano = !ambiguo && typeof onde.aviso === 'string' && onde.aviso !== '' ? [String(onde.aviso).replace(/[\r\n\t]+/g, ' ').slice(0, 400)] : [];
+  // o aviso do plano (2 ou mais checkouts, plano escolhido por empate, outro plano que ainda conta) vai junto das linhas do turno que abre
+  const doPlano = !ambiguo && typeof onde.aviso === 'string' && onde.aviso !== '' ? [String(onde.aviso).replace(/[\r\n\t]+/g, ' ').slice(0, 600)] : [];
   return { ...fala, abrir: true, avisar: ficha.n === FICHA_DO_AVISO, linhas: [...dizer.linhas, ...doPlano] };
 }
 

@@ -13,9 +13,9 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync, execFileSync } from 'node:child_process';
 import * as diario from '../dist/diario.js';
-import { entregaPublicada, raizDoDiario, dirDoPlanoPorArquivo, principalCarregaEntrega, lugaresDaEntrega } from '../dist/guarda.js';
+import { entregaPublicada, raizDoDiario, dirDoPlanoPorArquivo, principalCarregaEntrega, lugaresDaEntrega, outrosPlanosQueContam } from '../dist/guarda.js';
 import { AQUI, CONFIG_PADRAO, ambiente, g, novoTmp } from './_loop-cli-helpers.mjs';
-import { rodarBruto } from './_adaptador-helpers.mjs';
+import { rodarBruto, fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
 import { prazoDoGit } from '../scripts/stop-loop.mjs';
 import { oQueDizerDoPlano } from '../scripts/relogio.mjs';
 import { dirDoPlano, esquecerWorktrees } from '../lib/base-entrega.mjs';
@@ -2172,5 +2172,291 @@ describe('c2 r1: o que ficou sem observável depois das invariantes', () => {
     assert.match(m, /plano\.json da entrega GM-10 ilegível \(ELOOP\); nada decidido/);
     assert.doesNotMatch(m, AVISO);
     assert.doesNotMatch(relogio(c, { cwd: c.principal, projeto: c.principal }).json?.linhas?.join('\n') ?? '', AVISO, 'o relógio segue calado: o plano da pasta escolhida existe e não abre');
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────── c3 r1: o plano escolhido fechado e outro lugar com plano que ainda conta
+
+describe('stop-e-relogio-dizem-o-plano-aberto-em-outro-checkout', () => {
+  const N = 'stop-e-relogio-dizem-o-plano-aberto-em-outro-checkout';
+  const sobRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const FECHADO = { entrega: 'GM-10', tasks: [T('T1')] };
+  const AVISO = /há outro plano da entrega GM-10 que ainda conta: /;
+  const FAZER = 'traga as tasks dele para o plano lido ou conserte-o; se é cópia velha, tire-a ou encerre a entrega (está em ';
+  const VELHA = 1700000000;
+  const NOVA = 1800000000;
+  const grava = (raiz, conteudo) => {
+    mkdirSync(join(raiz, '.harness', 'entregas', 'GM-10'), { recursive: true });
+    writeFileSync(join(raiz, '.harness', 'entregas', 'GM-10', 'plano.json'), typeof conteudo === 'string' ? conteudo : JSON.stringify(conteudo));
+  };
+  /** Eventos no diário da raiz principal, sem o fechar automático de `semear`: o aprendizado fica pendente até `fecha`. */
+  const anota = (c, lista) => {
+    let n = eventosEm(c.pastaPrincipal).length;
+    for (const [tipo, dados] of lista) {
+      n += 1;
+      const r = diario.append(c.pastaPrincipal, 'loop', { ts: new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados });
+      assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+    }
+  };
+  const T1_INTEGRADA = [['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_S9 }], ...INTEGRADA('T1').slice(1)];
+  const fecha = (c) => assert.ok(fecharPendenciasNoDiario(c.pastaPrincipal, FECHADO) > 0, 'havia aprendizado a fechar');
+  /** A cena da falha: a T1 integrada, o aprendizado fechado, `raiz` e `b` os planos (`null`: nenhum). */
+  const cenaFechada = ({ raiz = FECHADO, b = PLANO_B, principalNaEntrega = true, outros = [], datas = null } = {}) => {
+    const c = cena({ plano: 'nenhum', emVoo: false, principalNaEntrega, outros });
+    if (raiz !== null) grava(c.principal, raiz);
+    if (b !== null) grava(c.b, b);
+    if (datas !== null) for (const [r, p, d] of [[c.principal, raiz, datas[0]], [c.b, b, datas[1]]]) if (p !== null) commitaPlano(r, d);
+    anota(c, T1_INTEGRADA);
+    fecha(c);
+    return c;
+  };
+  const aqui = (c, dir) => ({ cwd: dir, projeto: dir });
+  /** O relógio com a memória das fichas zerada: cada leitura abre o turno que tiver a abrir. */
+  const relogioNovo = (c, dir) => {
+    rmSync(join(c.principal, '.harness', 'contexto'), { recursive: true, force: true });
+    rmSync(join(dir, '.harness', 'contexto'), { recursive: true, force: true });
+    const r = relogio(c, aqui(c, dir));
+    assert.equal(r.rc, 0, r.stderr);
+    return r.json.linhas.join('\n');
+  };
+  const msgDe = (s) => s.json?.systemMessage ?? '';
+  /** O aviso antes do corte do texto (que depende do tamanho do TMPDIR), lido da mesma função que o Stop e o relógio usam. */
+  const avisoInteiro = async (dir, branch = 'enabler/GM-10-b') => (await import('../scripts/stop-loop.mjs')).ondeLerAEntrega(dir, 'GM-10', branch).then((r) => r.aviso);
+  const vezes = (texto, trecho) => texto.split(trecho).length - 1;
+
+  // a tabela de casos-t13.md com o escolhido fechado: principal × outro × sessão × aprendizado × PR da spec, a regra escrita da forma e não do código
+  for (const principal of ['na entrega', 'em main, raiz nova', 'em main, B novo']) for (const outro of ['aberto', 'invalido', 'fechado', 'ausente']) {
+    const bEscolhido = principal === 'em main, B novo';
+    const conta = outro === 'aberto' || (outro === 'invalido' && !bEscolhido); // inválido NA raiz vale como lista vazia (DT1 da GM-21)
+    test(`${N}: principal ${principal}, escolhido fechado, outro ${outro} ⇒ ${conta ? 'aviso nos dois, com aprender e com concluir, PR da spec mesclada ou não' : 'nenhum aviso; publicada segue muda'}`, () => {
+      const c = cena({ plano: 'nenhum', emVoo: false, principalNaEntrega: principal === 'na entrega' });
+      const doOutro = { aberto: bEscolhido ? PLANO_R : PLANO_B, invalido: '{quebrado', fechado: FECHADO }[outro];
+      const [escolhida, outra] = bEscolhido ? [c.b, c.principal] : [c.principal, c.b];
+      grava(escolhida, FECHADO);
+      commitaPlano(escolhida, NOVA);
+      if (doOutro !== undefined) { grava(outra, doOutro); commitaPlano(outra, VELHA); }
+      anota(c, T1_INTEGRADA);
+      const sessoes = principal === 'na entrega' ? [c.b, c.principal] : [c.b];
+      const conferir = (fase, acao) => {
+        for (const dir of sessoes) {
+          const id = `${fase}, sessão ${dir === c.b ? 'B' : 'principal'}`;
+          const s = stop(c, aqui(c, dir));
+          const rl = relogioNovo(c, dir);
+          if (acao === null) { mudo(s); assert.equal(rl, '', id); continue; }
+          assert.equal(s.json?.decision === 'block', acao === 'aprender' && s.json !== null && /aprendizado pendente/.test(s.json.reason ?? ''), id);
+          if (conta) assert.match(msgDe(s), AVISO, id); else assert.doesNotMatch(s.stdout, AVISO, id);
+          if (acao === 'concluir' && !conta) mudo(s);
+          assert.match(rl, new RegExp(`há ação pronta: ${acao}\\.`), id);
+          assert.equal(AVISO.test(rl), conta, `${id}: ${rl}`);
+        }
+      };
+      conferir('aprendizado pendente', 'aprender');
+      fecha(c);
+      conferir('aprendizado fechado', 'concluir');
+      anota(c, PR_DA_SPEC_R2);
+      assert.equal(PUB(c), !conta);
+      conferir('PR da spec mesclada', conta ? 'concluir' : null);
+    });
+  }
+
+  test(`${N}: com o plano escolhido aberto nada muda: a decisão é a dele, sem o aviso, com o outro aberto e com o outro inválido`, () => {
+    for (const b of [PLANO_B, '{quebrado']) {
+      const c = cena({ plano: 'raiz', emVoo: false, principalNaEntrega: true });
+      grava(c.b, b);
+      anota(c, T1_INTEGRADA);
+      const s = stop(c);
+      assert.match(s.json.reason, /despache TR2/);
+      assert.doesNotMatch(msgDe(s), AVISO);
+      assert.doesNotMatch(relogioNovo(c, c.b), AVISO);
+    }
+  });
+
+  test(`${N}: o texto diz o que fazer, onde está, em que branch, por que conta e qual plano foi lido, no Stop e na linha do relógio`, () => {
+    const c = cenaFechada();
+    const [raiz, b] = [realpathSync(c.principal), realpathSync(c.b)];
+    const texto = `há outro plano da entrega GM-10 que ainda conta: ${FAZER}${b} em enabler/GM-10-b: task aberta TB2); plano lido, sem task aberta: o de ${raiz}`;
+    const s = stop(c, aqui(c, c.principal));
+    assert.equal(msgDe(s).replace(c.principal, raiz), texto);
+    assert.equal(s.json.decision, undefined, 'aviso, nunca block');
+    assert.equal(relogioNovo(c, c.principal).split('\n').at(-1).replace(c.principal, raiz), texto);
+  });
+
+  test(`${N}: vários outros lugares saem todos, cada um com o motivo dele: B aberto e a worktree de task com plano inválido`, () => {
+    const c = cenaFechada({ outros: [{ branch: 'wt/GM-10-T1' }] });
+    grava(c.extras[0], '{quebrado');
+    const m = msgDe(stop(c, aqui(c, c.principal)));
+    assert.match(m, /\/b em enabler\/GM-10-b: task aberta TB2; [^;]*\/x em wt\/GM-10-T1: plano inválido\)/);
+  });
+
+  test(`${N}: a raiz aberta com B escolhido é dita como raiz principal, e o plano lido é o de B`, () => {
+    const c = cenaFechada({ principalNaEntrega: false, raiz: PLANO_R, b: FECHADO, datas: [VELHA, NOVA] });
+    const m = msgDe(stop(c));
+    assert.ok(m.includes(`${realpathSync(c.principal)} (raiz principal): task aberta TR2)`), m);
+    assert.match(m, /plano lido, sem task aberta: o de [^;]*\/b$/);
+  });
+
+  test(`${N}: checkout em HEAD solto não tem branch a dizer`, () => {
+    const c = cenaFechada();
+    g(c.b, 'checkout', '-q', '--detach');
+    assert.match(msgDe(stop(c, aqui(c, c.principal))), /\/b: task aberta TB2\)/);
+  });
+
+  test(`${N}: mais de 6 tasks abertas saem contadas`, () => {
+    const c = cenaFechada({ b: { entrega: 'GM-10', tasks: ['T1', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'].map(T) } });
+    assert.match(msgDe(stop(c, aqui(c, c.principal))), /: task aberta A1, A2, A3, A4, A5, A6 e mais 2\)/);
+    const seis = cenaFechada({ b: { entrega: 'GM-10', tasks: ['T1', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map(T) } });
+    assert.match(msgDe(stop(seis, aqui(seis, seis.principal))), /: task aberta A1, A2, A3, A4, A5, A6\)/);
+  });
+
+  test(`${N}: task adiada ou cortada no outro plano não conta como aberta`, () => {
+    const c = cenaFechada({ b: { entrega: 'GM-10', tasks: [T('T1'), T('TB2'), T('TB3')] } });
+    anota(c, [['task.fora', { task: 'TB2', como: 'cortada', motivo: 'fica para outra entrega', origem: 'dono' }]]);
+    assert.match(msgDe(stop(c, aqui(c, c.principal))), /: task aberta TB3\)/);
+    anota(c, [['task.fora', { task: 'TB3', como: 'adiada', motivo: 'fica para outra entrega', origem: 'dono' }]]);
+    assert.doesNotMatch(msgDe(stop(c, aqui(c, c.principal))), AVISO);
+  });
+
+  test(`${N}: o plano de B que existe e não abre conta como ilegível`, { skip: sobRoot }, () => {
+    const c = cenaFechada();
+    chmodSync(c.pastaB, 0o000);
+    try {
+      assert.match(msgDe(stop(c, aqui(c, c.principal))), /\/b em enabler\/GM-10-b: plano ilegível\)/);
+      assert.match(relogioNovo(c, c.principal), /plano ilegível\)/);
+    } finally { chmodSync(c.pastaB, 0o755); }
+  });
+
+  test(`${N}: outrosPlanosQueContam: raiz ilegível conta e raiz inválida não, com B lido; plano lido inválido, diário que não se lê e diário com arquivo que não é regular não dizem nada`, () => {
+    const c = cenaFechada({ raiz: PLANO_R, b: FECHADO });
+    const outros = () => outrosPlanosQueContam(c.principal, 'GM-10', c.b, c.pastaB, c.pastaPrincipal).map((o) => [o.estado, o.naRaiz, o.abertas]);
+    assert.deepEqual(outros(), [['aberto', true, ['TR2']]], 'o controle');
+    grava(c.b, '{quebrado');
+    assert.deepEqual(outros(), [], 'o plano lido inválido: quem o leu já diz');
+    grava(c.b, FECHADO);
+    grava(c.principal, '{quebrado');
+    assert.deepEqual(outros(), [], 'inválido na raiz vale como lista vazia');
+    rmSync(join(c.pastaPrincipal, 'plano.json'));
+    symlinkSync('plano.json', join(c.pastaPrincipal, 'plano.json'));
+    assert.deepEqual(outros(), [['ilegivel', true, []]]);
+    symlinkSync('nada', join(c.pastaPrincipal, 'events.x.jsonl'));
+    assert.deepEqual(outros(), [], 'diário com um elo: não se lê, não se afirma');
+    rmSync(join(c.pastaPrincipal, 'events.x.jsonl'));
+    writeFileSync(join(c.pastaPrincipal, 'events.loop.jsonl'), 'lixo\n');
+    assert.deepEqual(outros(), [], 'diário corrompido');
+  });
+
+  test(`${N}: a sessão em B movido à mão (o registro aponta a pasta antiga) acha o plano aberto do próprio checkout`, () => {
+    const c = cenaFechada();
+    const novo = join(novoTmp('t13-mov-'), 'b-movida');
+    renameSync(c.b, novo);
+    assert.match(msgDe(stop(c, aqui(c, novo))), /b-movida em enabler\/GM-10-b: task aberta TB2\)/);
+  });
+
+  test(`${N}: diário corrompido não publica a entrega nem afirma nada do outro plano; o Stop diz a causa`, () => {
+    const c = cena({ plano: 'nenhum', emVoo: false, eventos: PR_DA_SPEC_R2 });
+    assert.equal(PUB(c), true, 'o controle');
+    grava(c.principal, FECHADO);
+    grava(c.b, PLANO_B);
+    writeFileSync(join(c.pastaPrincipal, 'events.loop.jsonl'), 'lixo\n');
+    assert.equal(PUB(c), false);
+    assert.match(msgDe(stop(c)), /diário da entrega GM-10 ilegível/);
+    assert.doesNotMatch(msgDe(stop(c)), AVISO);
+    assert.deepEqual(outrosPlanosQueContam(c.principal, 'GM-10', c.b, c.pastaPrincipal, c.pastaPrincipal), []);
+  });
+
+  test(`${N}: com o aviso da data (os dois planos sem commit) os dois saem, e cada caminho sai inteiro 1 vez`, async () => {
+    const c = cenaFechada({ principalNaEntrega: false });
+    const texto = await avisoInteiro(c.b);
+    assert.match(texto, /^há outro plano da entrega/, 'o que fazer e onde está vêm na frente');
+    assert.match(texto, /; plano lido: o de …\/[^/; ]+; o plano\.json de …\/b difere e tem a mesma data de commit/, 'o aviso da data, com o nome curto do que já foi dito');
+    assert.equal(vezes(texto, realpathSync(c.b)), 1, texto);
+    assert.equal(vezes(texto, realpathSync(c.principal)), 1, texto);
+    assert.ok(texto.startsWith(msgDe(stop(c))) && msgDe(stop(c)).length > 300, 'o Stop diz o mesmo texto, cortado');
+  });
+
+  test(`${N}: com o aviso de 2 checkouts da entrega só o que ainda não foi dito sai inteiro (C)`, async () => {
+    const c = cenaFechada({ principalNaEntrega: false, outros: [{ branch: 'enabler/GM-10-c' }] });
+    const m = await avisoInteiro(c.b);
+    assert.match(m, AVISO);
+    assert.match(m, /está em 2 checkouts \([^)]*…\/b em enabler\/GM-10-b/);
+    for (const d of [c.principal, c.b, c.extras[0]]) assert.equal(vezes(m, realpathSync(d)), 1, `${d}: ${m}`);
+  });
+
+  test(`${N}: um checkout dentro do outro (a worktree sob a raiz) sai inteiro 1 vez, sem cortar o caminho pelo meio`, async () => {
+    const c = cena({ plano: 'nenhum', emVoo: false });
+    const dentro = join(realpathSync(c.principal), 'dentro', 'd');
+    g(c.principal, 'worktree', 'add', '-q', '-b', 'enabler/GM-10-d', dentro);
+    grava(c.principal, FECHADO);
+    grava(dentro, PLANO_B);
+    anota(c, T1_INTEGRADA);
+    fecha(c);
+    const m = await avisoInteiro(dentro, 'enabler/GM-10-d');
+    assert.ok(m.includes(`(está em ${dentro} em enabler/GM-10-d: task aberta TB2)`), m);
+    assert.match(m, /está em 2 checkouts \([^)]*…\/d em enabler\/GM-10-d/);
+  });
+
+  test(`${N}: com caminho de cerca de 350 letras o corte preserva o que fazer, onde está o plano e por que conta, no Stop e no relógio`, () => {
+    const c = cenaFechada({ b: null });
+    const base = realpathSync(novoTmp('t13-l-'));
+    const falta = Math.max(20, 350 - base.length);
+    const longe = join(base, 'p'.repeat(falta >> 1), 'q'.repeat(falta - (falta >> 1)), 'c');
+    g(c.principal, 'worktree', 'add', '-q', '-b', 'enabler/GM-10-c', longe);
+    grava(longe, PLANO_B);
+    const inteiro = `${FAZER}${realpathSync(longe)} em enabler/GM-10-c: task aberta TB2)`;
+    for (const texto of [msgDe(stop(c, aqui(c, c.principal))), relogioNovo(c, c.principal)]) assert.ok(texto.includes(inteiro), texto);
+  });
+
+  test(`${N}: cada coisa que o aviso manda fazer o resolve: trazer as tasks, consertar o plano, tirar a cópia e encerrar a entrega`, () => {
+    const trazer = cenaFechada();
+    cpSync(join(trazer.pastaB, 'plano.json'), join(trazer.pastaPrincipal, 'plano.json'));
+    const s = stop(trazer);
+    assert.match(s.json.reason, /despache TB2/);
+    assert.doesNotMatch(msgDe(s), AVISO);
+    const consertar = cenaFechada({ b: '{quebrado' });
+    assert.match(msgDe(stop(consertar)), AVISO, 'o controle');
+    grava(consertar.b, FECHADO);
+    mudo(stop(consertar));
+    const tirar = cenaFechada();
+    g(tirar.principal, 'worktree', 'remove', '--force', tirar.b);
+    mudo(stop(tirar, aqui(tirar, tirar.principal)));
+    const encerrar = cenaFechada();
+    anota(encerrar, ENCERRADA);
+    mudo(stop(encerrar));
+    assert.equal(relogioNovo(encerrar, encerrar.b), '', 'encerrada: o relógio também cala');
+  });
+
+  test(`${N}: 4 Stops seguidos só avisam: nenhum contador, nenhum loop.parar, nenhum evento novo`, () => {
+    const c = cenaFechada();
+    const antes = eventosEm(c.pastaPrincipal).length;
+    for (let i = 0; i < 4; i++) assert.match(msgDe(stop(c)), AVISO);
+    assert.equal(eventosEm(c.pastaPrincipal).length, antes);
+    for (const d of [c.b, c.principal]) assert.equal(existsSync(join(d, '.harness', 'stop-contador.json')), false);
+  });
+
+  test(`${N}: nenhuma pergunta a mais ao git: as chamadas com o outro plano aberto são as mesmas com ele fechado`, () => {
+    const lidas = [PLANO_B, { ...FECHADO, spec: 'docs/spec.md' }].map((b) => {
+      const c = cenaFechada({ b, principalNaEntrega: false, datas: [NOVA, VELHA] });
+      const reg = novoRegistro();
+      stop(c, { extra: { PATH: `${gitFalso({ registro: reg })}:${FERR}:${c.amb.env.PATH}` } });
+      return chamadas(reg);
+    });
+    assert.ok(lidas[0].length > 0);
+    assert.deepEqual(lidas[0], lidas[1]);
+  });
+
+  test(`${N}: a entrega devolvida ao dono com tudo integrado cala o relógio, salvo com outro plano que ainda conta; e a ação que não é concluir segue como antes`, () => {
+    for (const [b, fala] of [[PLANO_B, true], [FECHADO, false]]) {
+      const c = cenaFechada({ b });
+      anota(c, [['entrega.devolvida', { motivo: 'o dono faz' }]]);
+      const texto = relogioNovo(c, c.principal);
+      assert.equal(AVISO.test(texto), fala, texto);
+      assert.equal(texto !== '', fala);
+    }
+  });
+
+  test(`${N}: a sessão da worktree de task segue lendo só o próprio checkout, como a 2.9.0`, () => {
+    const c = cenaFechada({ outros: [{ branch: 'wt/GM-10-T1' }] });
+    grava(c.extras[0], FECHADO);
+    cpSync(c.pastaPrincipal, join(c.extras[0], '.harness', 'entregas', 'GM-10'), { recursive: true });
+    mudo(stop(c, aqui(c, c.extras[0])));
   });
 });

@@ -25,8 +25,8 @@ import { CATEGORIAS, formaInvalida } from './formas.js';
 import { validarPlano } from './plano.js';
 import { marcaDeProgresso, PREFIXOS_DO_MOD } from './pouso.js';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.js';
-import { encerramentoDe, idDaBranch, trilhaDe } from './trilha.js';
-                                                                                                         
+import { encerramentoDe, idDaBranch, tasksAbertas, trilhaDe } from './trilha.js';
+                                                                                                                 
 
 const GIT_TIMEOUT_MS = 2000;
 const CONFIG_MAX = 1 << 20;
@@ -251,6 +251,8 @@ function classificarPlano(dir        )                    {
  * Limite, registro não conferido: com plano lido em algum lugar, o checkout que o registro não deixa achar (sem `gitdir`, registro sem permissão) não barra: decidem os planos que se leram.
  * Limite, checkout movido à mão: visto de outra sessão a pasta do registro sumiu, e o plano que só ele tem não se lê (`git worktree repair` conserta o registro).
  * Limite, repositório nu com worktrees: o `.git` de cada uma não leva a uma raiz principal com `.git/worktrees`; só o plano do checkout da sessão se lê, como na 2.9.0.
+ * Limite, cópia velha do plano: um checkout de OUTRA entrega ou uma worktree de task que ficou com um `plano.json` antigo, com uma task depois tirada do plano (sem evento dela no diário), conta como aberto e a entrega mesclada segue
+ * não publicada; a 2.9.0, que só lia a raiz, a dava por publicada. A saída: encerrar a entrega (`entrega.encerrada` decide antes desta prova) ou tirar o checkout velho.
  */
 function provaDosPlanos(principal        , entrega        , raizSessao        )                                                                          {
   const raiz = classificarPlano(dirEntrega(principal, entrega));
@@ -262,6 +264,37 @@ function provaDosPlanos(principal        , entrega        , raizSessao        ) 
     semProva: naoConferido || lugares.some((l) => l.pasta !== 'ausente'),
     tasks: [raiz, ...fora].flatMap((p) => p.tasks),
   };
+}
+
+/** Outro lugar da entrega com plano que ainda conta: `aberto` (com as tasks abertas), `invalido` ou `ilegivel`. `naRaiz`: é a raiz principal. */
+                                                                                                                                                    
+
+/**
+ * GM-37 T13 (c3 r1): com o plano LIDO (o de `dirLido`) válido e sem task aberta, os outros lugares cujo plano ainda conta, pela conta da prova da publicada: task aberta (`tasksAbertas`, a mesma da fase PR de `trilhaDe`), ilegível, ou
+ * inválido fora da raiz (na raiz vale como lista vazia, DT1 da GM-21). O lugar do plano lido nunca entra: ele está fechado. Plano lido inválido ou com task aberta, ou diário que não se lê ⇒ `[]`: quem os leu já fala deles. Só arquivo, sem git.
+ */
+export function outrosPlanosQueContam(principal        , entrega        , raizSessao        , dirLido        , dirDiario        )               {
+  const lido = classificarPlano(dirLido);
+  if (lido.estado !== 'valido') return [];
+  const eventos = eventosDaEntrega(dirDiario);
+  if (eventos === null || tasksAbertas(lido.tasks, eventos).length > 0) return [];
+  const fora = lugaresDaEntrega(principal, entrega, raizSessao).lugares.map((l) => ({ caminho: l.caminho, branch: l.branch, naRaiz: false }));
+  return [{ caminho: principal, branch: null, naRaiz: true }, ...fora].flatMap((l)               => {
+    const p = classificarPlano(dirEntrega(l.caminho, entrega));
+    if (p.estado === 'ilegivel' || (p.estado === 'invalido' && !l.naRaiz)) return [{ ...l, estado: p.estado, abertas: [] }];
+    const abertas = tasksAbertas(p.tasks, eventos);
+    return abertas.length === 0 ? [] : [{ ...l, estado: 'aberto', abertas }];
+  });
+}
+
+/** Os eventos do diário em `dir`; `null` se a pasta não existe, se algum `events.*.jsonl` não é arquivo regular (FIFO trava a leitura, symlink traz texto de fora: não se abre) ou se o diário não confere. */
+function eventosDaEntrega(dir        )                  {
+  if (!existsSync(dir)) return null;
+  for (const nome of readdirSync(dir)) {
+    if (/^events\..+\.jsonl$/.test(nome) && !lstatSync(join(dir, nome)).isFile()) return null;
+  }
+  const lido = lerEstrito(dir);
+  return lido.ok ? lido.eventos : null;
 }
 
 /** A versão-alvo da entrega: `Versão: X.Y.Z[-pre]` no cabeçalho da spec que o `plano.json` aponta (`spec`, relativo à raiz). Qualquer falha ⇒ `null` (alvo desconhecido). */
@@ -289,14 +322,8 @@ export function entregaPublicada(raiz        , entrega               , sessao   
     const rd = raizDoDiario(raiz, entrega);
     if (rd.ilegivel) return false;
     const dir = dirEntrega(rd.raiz, entrega);
-    if (!existsSync(dir)) return false;
-    // Antes de ler: `events.*.jsonl` que não é arquivo regular (FIFO trava a leitura, symlink traz texto de fora) ⇒ não afirma, sem abrir.
-    for (const nome of readdirSync(dir)) {
-      if (/^events\..+\.jsonl$/.test(nome) && !lstatSync(join(dir, nome)).isFile()) return false;
-    }
-    const lido = lerEstrito(dir);
-    if (!lido.ok) return false;
-    const todos = lido.eventos;
+    const todos = eventosDaEntrega(dir);
+    if (todos === null) return false;
     // GM-15 T3 (REQ-ENT-1 c): com `entrega.encerrada` no diário o estado é só ele (sem `entrega.reaberta` posterior); a ligação por sessão (`dono.resposta`,
     // inclusive o "feito" de pendência) não vence o encerramento nem o reabre. A regra antiga (abaixo) vale só para entrega sem `entrega.encerrada`.
     if (todos.some((e) => e.tipo === 'entrega.encerrada' && objeto(e.dados)?.entrega === entrega)) return encerramentoDe(todos, entrega).encerrada;
