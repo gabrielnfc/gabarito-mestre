@@ -374,7 +374,7 @@ async function provarPr(raiz, pr, opcoes, contexto = { comDiario: [] }) {
  * a conta do hook (10 s) é 6 s da prova (`LIMITES_DA_PROVA.total_ms`: gh e git) + 2,5 s da procura + 1,5 s de folga (carregar o loop, ler diários, gravar). A prova nunca perde tempo para a procura.
  */
 const PRAZO_GIT_PLANO_MS = 1000;
-const PARCELA_BUSCA_MS = 2500;
+export const PARCELA_BUSCA_MS = 2500;
 /** Ausente é só ENOENT ou ENOTDIR; qualquer outro erro (EACCES, link) significa que o caminho existe e está ilegível, e nunca libera. */
 const existe = (p) => { try { lstatSync(p); return true; } catch (e) { return !(e?.code === 'ENOENT' || e?.code === 'ENOTDIR'); } };
 const ehPasta = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
@@ -395,11 +395,11 @@ function buscando(busca, fn) {
 }
 
 /**
- * A raiz principal tem 1 só worktree? Lido por arquivo, sem git: `<raiz>/.git` é pasta e `<raiz>/.git/worktrees` não existe ou está vazia. Qualquer outra coisa
- * (`.git` arquivo, pasta que não se lê) ⇒ false, e quem chama pergunta ao git. Sem secundário não há outro checkout que possa carregar a entrega: nenhum git, nenhuma leitura de config.
+ * A raiz principal tem 1 só worktree? Lido por arquivo, sem git: `<raiz>/.git/worktrees` não existe (ENOENT) ou está vazia. Qualquer outra coisa (`.git` que é arquivo, ENOTDIR;
+ * pasta que não se lê) ⇒ false, e quem chama pergunta ao git. Sem secundário não há outro checkout que possa carregar a entrega: nenhum git, nenhuma leitura de config.
+ * (O hook só chega aqui com a raiz que o `contexto` achou pelo git: `.git` sempre existe.)
  */
 function semSecundarios(raiz) {
-  try { if (!lstatSync(join(raiz, '.git')).isDirectory()) return false; } catch { return false; }
   try { return readdirSync(join(raiz, '.git', 'worktrees')).length === 0; } catch (e) { return e?.code === 'ENOENT'; }
 }
 
@@ -493,12 +493,11 @@ function lerTodosOsPlanos(raiz, busca) {
  * Entrega já encerrada pelo MESMO PR é pulada no lote; por outro PR recusa tudo. Gravação que falha no meio devolve `gravacao_parcial` com o que gravou e o que não.
  * O evento é o MESMO de hoje (`entrega.encerrada`, via dono): nenhum campo nem tipo novo.
  */
-async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio = Date.now(), busca = novaBusca(opcoes.parcelaBuscaMs) }) {
-  // GM-37 T9: a procura do plano (git do checkout da entrega) tem parcela PRÓPRIA, somada ao orçamento da prova: o fim da prova é `inicio + orçamento + o que a procura gastou`; parcela esgotada recusa em vez de esperar
-  const fimBase = inicio + (opcoes.orcamentoMs ?? LIMITES_DA_PROVA.total_ms);
+async function encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, busca = novaBusca(opcoes.parcelaBuscaMs) }) {
+  // GM-37 T9: a procura do plano (git do checkout da entrega) tem parcela PRÓPRIA, fora do orçamento da prova (que começa em `provarPr`, como na 2.9.0); parcela esgotada recusa em vez de esperar
   const avisosDoPlano = [];
   try {
-    return comAvisoDoPlano(await provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fimBase, busca, avisosDoPlano }), avisosDoPlano);
+    return comAvisoDoPlano(await provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, busca, avisosDoPlano }), avisosDoPlano);
   } catch (e) {
     if (e instanceof SemOrcamento) return naoConferido('o orçamento de tempo da procura do plano (git) acabou antes de achar o plano das entregas');
     throw e;
@@ -513,7 +512,7 @@ function comAvisoDoPlano(r, avisos) {
   return { ...r, mensagem: `${r.mensagem} (aviso do plano: ${[...new Set(avisos)].join(' | ')})` };
 }
 
-async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fimBase, busca, avisosDoPlano }) {
+async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, busca, avisosDoPlano }) {
   const { contexto } = await import('./loop.mjs');
   const raiz = contexto(cwd, { entrega: ids[0], sessao }).raiz;
   const falhas = [];
@@ -542,7 +541,7 @@ async function provarEEncerrar({ cwd, ids, pr, versao, sessao, opcoes, lote, fim
   if (falhas.length > 0) return recusa(falhas);
   if (alvos.length === 0) return { ok: true, lote, pr, ...(versao === undefined ? {} : { versao }), encerradas: [], puladas };
 
-  const prova = await provarPr(raiz, pr, { ...opcoes, orcamentoMs: Math.max(0, fimBase + busca.gastoMs - Date.now()) }, { comDiario: alvos.filter((a) => a.eventos.length > 0).map((a) => a.id), versao });
+  const prova = await provarPr(raiz, pr, opcoes, { comDiario: alvos.filter((a) => a.eventos.length > 0).map((a) => a.id), versao });
   if (!prova.ok) return prova;
   // Quem provou cada entrega. Com o commit na base a PR inteira chegou: vale o plano.json dela ou 1 arquivo do plano dela na PR. Pelo conteúdo (base reescrita) chega 1 arquivo, e a regra é mais dura:
   // o plano.json dela ou 1 arquivo do plano dela que NENHUM outro plano de `.harness/entregas` cita; outro plano ilegível ⇒ só o plano.json prova.
@@ -646,8 +645,7 @@ export async function encerrarEntrega(cwd, args, sessao, opcoes = {}) {
     const versao = parcial ? undefined : terceiro;
     const pr = Number(prTexto);
     if (typeof sessao !== 'string' || !SESSAO_RE.test(sessao)) return { ok: false, erro: 'argumento_invalido', mensagem: `sessão fora da forma ${SESSAO_RE}` };
-    const inicio = Date.now();
-    if (lote) return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio });
+    if (lote) return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote });
     const { contexto } = await import('./loop.mjs');
     const c = contexto(cwd, { entrega: id, sessao });
     const busca = novaBusca(opcoes.parcelaBuscaMs); // a mesma parcela segue para a prova do acerto: o que a procura gastou aqui não se gasta de novo
@@ -661,7 +659,7 @@ export async function encerrarEntrega(cwd, args, sessao, opcoes = {}) {
       // GM-35 T18 (#164): o acerto. Entrega com plano.json e sem nenhum diário passa pela prova da PR; sem plano.json, ou com `parcial`, segue recusada como hoje.
       if (lido.eventos.length === 0) {
         const doAcerto = parcial ? null : planoDaEntrega(c.raiz, id, busca);
-        if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, inicio, busca });
+        if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, busca });
         return comAvisoDoPlano({ ok: false, erro: 'diario_invalido', mensagem: `pasta sem diário na entrega ${id} (nenhum events.*.jsonl); nada foi gravado` }, doAcerto?.aviso == null ? [] : [doAcerto.aviso]);
       }
     } catch (e) {
