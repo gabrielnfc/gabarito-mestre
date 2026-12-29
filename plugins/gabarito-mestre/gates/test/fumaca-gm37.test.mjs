@@ -28,6 +28,9 @@ const SCRIPTS = join(AQUI, '..', 'scripts');
 const GH = join(AQUI, 'fixtures', 'gh-encerramento');
 const A = { id: 'GM-10', ramo: 'enabler/GM-10-loop', sessao: 'SA', arquivo: 'src/a1.txt', pr: 901 };
 const B = { id: 'GM-20', ramo: 'enabler/GM-20-b', sessao: 'SB', arquivo: 'src/b1.txt', pr: 902 };
+/** `claude` falso: o relógio, antes de abrir turno, pergunta as sessões (`claude agents`); a lista vazia, e nenhuma sessão real roda. */
+const CLAUDE = novoTmp('gm37-claude-');
+writeFileSync(join(CLAUDE, 'claude'), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 const rel = (id, nome) => join('.harness', 'entregas', id, nome);
 const escrever = (arq, texto) => { mkdirSync(dirname(arq), { recursive: true }); writeFileSync(arq, texto); };
 const json = (t) => { try { return JSON.parse(t.trim()); } catch { return null; } };
@@ -77,7 +80,7 @@ function repositorio({ tasksA = ['T1'], config = {} } = {}) {
   const r = {
     amb, dir, onde: { [A.id]: dir, [B.id]: b }, estado: join(amb.tmpSistema, 'estado'),
     rodar(script, args, { d, cwd = r.onde[d.id], input } = {}) {
-      const env = { ...amb.env, PATH: `${GH}:${amb.env.PATH}`, GH_PRS_EXTRA: JSON.stringify(prs), CLAUDE_CODE_SESSION_ID: d.sessao, GABARITO_ESTADO_DIR: r.estado };
+      const env = { ...amb.env, PATH: `${CLAUDE}:${GH}:${amb.env.PATH}`, GH_PRS_EXTRA: JSON.stringify(prs), CLAUDE_CODE_SESSION_ID: d.sessao, GABARITO_ESTADO_DIR: r.estado };
       delete env.CLAUDE_PROJECT_DIR;
       const p = spawnSync(process.execPath, [script.includes('/') ? script : join(SCRIPTS, script), ...args], { cwd, input, encoding: 'utf8', timeout: 120_000, env });
       return { rc: p.status, j: json(p.stdout), out: p.stdout, rotulo: `${d.id}: ${basename(script)} ${args.join(' ')}: ${p.stdout}${p.stderr}` };
