@@ -708,7 +708,8 @@ test('encerrar-orcamento-do-plano: o git que trava ao achar o checkout gasta da 
     const r3 = await encerrarEntrega(m3.raiz, `${ids.join(',')} 10`, 'S-dono', { parcelaBuscaMs: 1500, gh, ghProva: gh });
     assert.equal(r3.erro, 'pr_nao_conferido', JSON.stringify(r3));
   } finally { process.env.PATH = pathAntes; esquecerWorktrees(); definirPrazoGit(); }
-  provaPrazoCurto(travado3, { usosMax: 3 }); // com pastas vazias a procura do plano de cada uma gasta da mesma parcela
+  provaPrazoCurto(travado3, { usosMax: 2 }); // parcela 1500 do lote: 1 s + o resto (0,5 s) e acabou; com pastas vazias a procura do plano de cada uma gasta da mesma parcela
+  assert.ok(travado3.mortes()[1] <= 7, `a 2a chamada recebeu só o resto da parcela (~0,5 s): ${travado3.mortes()}`);
 });
 
 // ───────────── painel-medir ─────────────
@@ -1074,7 +1075,7 @@ test('checkout-com-entregas-sem-permissao-nao-cede: a pasta `.harness/entregas` 
   chmodSync(join(d, '.harness', 'entregas'), 0o000);
   let msg;
   try { msg = bloqueou(hook(b, `${ID} 10`, { gh: ghDaPr(10, pr) }), /pr_sem_a_entrega/); } finally { chmodSync(join(d, '.harness', 'entregas'), 0o755); }
-  assert.match(msg, /ilegível/);
+  assert.match(msg, /plano de [^ ]*sec-GM-22-d\/\.harness\/entregas ilegível: só o plano\.json prova/, 'a mensagem diz qual pasta não se lista');
   assert.equal(encerradas(m.raiz, ID).length, 0);
 });
 
@@ -1309,7 +1310,8 @@ test('encerrar-pasta-da-entrega-gasta-a-parcela: o lote de ids sem pasta na raiz
   let r;
   try { r = await encerrarEntrega(m.raiz, `${ids.join(',')} 10`, 'S-dono', { parcelaBuscaMs: 1500, gh, ghProva: gh }); } finally { process.env.PATH = pathAntes; esquecerWorktrees(); definirPrazoGit(); }
   assert.equal(r.erro, 'pr_nao_conferido', JSON.stringify(r));
-  provaPrazoCurto(travado, { usosMax: 3 });
+  provaPrazoCurto(travado, { usosMax: 2 });
+  assert.ok(travado.mortes()[1] <= 7, `a 2a chamada recebeu só o resto da parcela (~0,5 s): ${travado.mortes()}`);
 });
 
 test('encerrar-aviso-da-outra-ilegivel-aparece: o aviso do checkout de OUTRA entrega cujo plano da raiz não se lê também sai na recusa da prova pelo conteúdo (T9cj)', () => {
