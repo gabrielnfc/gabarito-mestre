@@ -20,14 +20,18 @@
  * CONTRATO DE FALHA. Ausente (diário sem eventos, árvore sem a pasta) ≠ corrompido (linha torta, cadeia quebrada); nunca vira "0" calado.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { aprendizadosVigentes, paraDestino, validarAprendizado } from '../dist/aprendizado.js';
 import { exportarAprendizados, lerAprendizados, projetar, recusaCanario } from '../dist/diario.js';
 import { formaInvalida, PAPEIS } from '../dist/formas.js';
 import { pendenciasAprendizado } from '../dist/pendencias.js';
 import { montarRegistro } from '../dist/registro.js';
 import { lerX, tasksEmVoo } from '../dist/pouso.js';
+import { idDaBranch } from '../dist/trilha.js';
+import { checkoutParaEscrever } from '../lib/base-entrega.mjs';
+import { lerConfigOrigin, MOTIVO_ORIGIN_CONFIG_NAO_LIDA, MOTIVO_ORIGIN_REFS_NAO_LIDAS } from '../lib/config.mjs';
+import { PADROES } from '../lib/git.mjs';
 
 const USO = 'uso: loop.mjs aprendizado <E|A> <D|M> --regra <t> --entra-em <a,b> [--gatilho <sessao:seq>] [--eventos <s:q,…>] [--fonte <f> --numero <n>] [--substitui [<entrega>/]<sessao:seq>] [--entrega GM-10] [--sessao <id>] | aprendizado nada --gatilho <sessao:seq> --motivo <t> | aprendizados [--para <instantaneo|spec|brief:<papel>>] | aprendizados --exportar';
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
@@ -255,7 +259,79 @@ function canarioNasFolhas(eventos) {
 }
 
 /**
- * `loop.mjs registro` (REQ-REG-1): `<dirEntrega>/registro.md` a partir do diário, determinístico (mesmo diário ⇒ mesmo byte).
+ * `fluxo.idPadrao` de origin/HEAD para decidir um COMMIT: `{ id }`, ou `{ id: null, motivo }` se o git não leu as refs ou o arquivo. `idPadraoDe` não serve:
+ * devolve o padrão também quando a leitura falha, e com o padrão errado a branch de outra entrega passaria por branch de nenhuma. Config ausente ou
+ * inválido vale o padrão, como lá.
+ */
+function idPadraoProvado(raiz) {
+  const { cfg, motivo } = lerConfigOrigin(raiz);
+  if (motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) return { id: null, motivo };
+  const v = cfg?.fluxo?.idPadrao;
+  if (typeof v !== 'string' || v.length === 0 || v.length > 200) return { id: PADROES.idPadrao };
+  try { new RegExp(v); } catch { return { id: PADROES.idPadrao }; }
+  return { id: v };
+}
+
+/** Branches locais e remotas fora de `wt/`: `{ ref, nome, id }`, com `nome` sem o remoto e `id` = a entrega que a branch carrega (`null`: nenhuma). Lança se o git falha. */
+function branchesDoRepo(git, raiz, idPadrao) {
+  return git(raiz, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split('\n').filter(Boolean)
+    .map((ref) => ({ ref, nome: ref.replace(/^refs\/(heads|remotes\/[^/]+)\//, '') }))
+    .filter((b) => !b.nome.startsWith('wt/'))
+    .map((b) => ({ ...b, id: idDaBranch(b.nome, idPadrao) }));
+}
+
+/**
+ * Onde o `registro.md` é gravado e se é commitado (GM-37 T15, REQ-PAR-1). Retorno `{ checkout, secundario, aviso, recusa }`; `recusa` = texto do
+ * `registro_nao_commitado` (grava e não commita) ou `null` (grava e commita). Lança `registro_nao_gravado` antes de qualquer gravação.
+ *  - o principal carrega a entrega, ou só 1 secundário a carrega ⇒ lá;
+ *  - nenhum checkout, ou 2 ou mais ⇒ a raiz principal; commita só com a prova de que a branch dela é de nenhuma entrega ou da própria, com aviso;
+ *  - principal na branch de outra entrega ou em HEAD solto ⇒ não commita. Nem grava se o arquivo já está no HEAD da raiz ou na branch para onde a saída
+ *    manda ir (a da entrega; sem nenhuma, as que não são de entrega): solto na raiz, ele impediria a troca de branch. Não deu para saber ⇒ também não grava;
+ *  - git sem resposta não é "sem checkout" ⇒ nada gravado.
+ */
+function destinoDoRegistro(deps, rel) {
+  const { c, Falha, git } = deps;
+  const semGit = (causa) => new Falha('registro_nao_gravado', `o git não respondeu (${causa}): não sei em que branch o registro da ${c.entrega} pode ser commitado; nada foi gravado nem commitado; repita`);
+  const d = checkoutParaEscrever(c.raiz, c.entrega);
+  if (d.ok) return { checkout: d.caminho, secundario: d.motivo === 'secundario', aviso: null, recusa: null };
+  if (d.motivo !== 'nenhum' && d.motivo !== 'varios') throw semGit(d.detalhe.replace(/: leio da raiz$/, ''));
+  const padrao = idPadraoProvado(c.raiz);
+  if (padrao.id === null) throw semGit(padrao.motivo);
+  const naRaiz = { checkout: c.raiz, secundario: false, aviso: null, recusa: null };
+  const branch = d.principalBranch;
+  const dona = idDaBranch(branch, padrao.id);
+  if (branch !== null && (dona === null || dona === c.entrega)) {
+    return { ...naRaiz, aviso: `o registro.md fica commitado em ${branch}, a branch do checkout principal: ${d.detalhe}` };
+  }
+
+  let daEntrega;
+  let commitadoEm;
+  try {
+    const todas = branchesDoRepo(git, c.raiz, padrao.id);
+    daEntrega = todas.filter((b) => b.id === c.entrega);
+    const destinos = daEntrega.length > 0 ? daEntrega : todas.filter((b) => b.id === null);
+    const tem = (ref) => git(c.raiz, '--literal-pathspecs', 'ls-tree', '--full-tree', '--name-only', ref, '--', rel) !== '';
+    commitadoEm = tem('HEAD') ? 'no HEAD do checkout principal' : destinos.find((b) => tem(b.ref))?.nome;
+  } catch (e) {
+    throw semGit(String(e.message ?? e).slice(0, 200));
+  }
+  const varios = d.motivo === 'varios';
+  const nomes = [...new Set((varios ? d.candidatos.map((b) => b.branch) : daEntrega.map((b) => b.nome)))].join(' ou ');
+  const onde = branch === null ? 'o checkout principal está em HEAD solto' : `o checkout principal está em ${branch}, a branch da ${dona}`;
+  const rebase = branch === null ? 'se há um rebase parado, conclua-o; ' : '';
+  let saida = `não achei branch de ${c.entrega}: deixe o checkout principal numa branch que não seja de entrega e repita`;
+  if (varios) saida = `deixe a branch de ${c.entrega} em um checkout só e repita`;
+  else if (nomes !== '') saida = `ponha a branch de ${c.entrega} num checkout (git worktree add <pasta> ${nomes}) e repita`;
+  if (commitadoEm !== undefined) {
+    throw new Falha('registro_nao_gravado', `${onde}, e o registro.md já está commitado (${commitadoEm}); nada foi gravado: o texto se refaz do diário; ${rebase}${saida} (${d.detalhe})`);
+  }
+  const limpeza = nomes === '' ? '' : `; depois de commitar em ${nomes}, apague o ${rel} que ficou em ${c.raiz} (só se o commit saiu em outro checkout)`;
+  return { ...naRaiz, recusa: `registro.md gravado na raiz principal, mas não commitado: ${onde}; ${rebase}${saida}${limpeza} (${d.detalhe})` };
+}
+
+/**
+ * `loop.mjs registro` (REQ-REG-1): `registro.md` a partir do diário da raiz principal, determinístico (mesmo diário ⇒ mesmo byte), gravado na pasta da
+ * entrega do checkout que `destinoDoRegistro` decide. `arquivo` sai relativo a esse checkout; `checkout` só aparece quando ele não é o principal.
  * Diário AUSENTE (sem eventos) ⇒ registro com as seções em `- nenhum`; ILEGÍVEL (linha torta, cadeia quebrada, fora de ordem, evento fora
  * da forma) ⇒ `diario_ilegivel` e nada gravado, nem arquivo temporário. Segredo no texto renderizado ⇒ `segredo_no_registro`, nada gravado.
  * Escrita por tmp no mesmo diretório + rename, e releitura do arquivo: o `sha256` devolvido é o dos bytes que estão no disco.
@@ -275,9 +351,12 @@ export function registro(deps, pos, flags) {
   // O canário roda sobre o texto INTEIRO de cada campo do diário (o corte de 240 do registro poderia partir um segredo e escondê-lo) e, por segurança, sobre o resultado.
   const padrao = canarioNasFolhas(eventos) ?? recusaCanario(texto);
   if (padrao !== null) throw new Falha('segredo_no_registro', `o registro casaria o canário de segredo (${padrao}); nada foi gravado`);
-  const destino = join(c.dirEntrega, 'registro.md');
-  const tmp = join(c.dirEntrega, `.registro.md.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  const arquivo = relative(c.raiz, join(c.dirEntrega, 'registro.md'));
+  const alvo = destinoDoRegistro(deps, arquivo);
+  const destino = join(alvo.checkout, arquivo);
+  const tmp = join(dirname(destino), `.registro.md.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
   try {
+    mkdirSync(dirname(destino), { recursive: true });
     const fd = openSync(tmp, 'wx', 0o644);
     try { writeSync(fd, texto); } finally { closeSync(fd); }
     renameSync(tmp, destino);
@@ -288,29 +367,30 @@ export function registro(deps, pos, flags) {
   const sha256 = createHash('sha256').update(texto).digest('hex');
   const lido = createHash('sha256').update(readFileSync(destino)).digest('hex');
   if (lido !== sha256) throw new Falha('registro_sem_efeito', 'o registro.md relido não tem os bytes gerados: confira o disco');
-  const arquivo = relative(c.raiz, destino);
-  return { arquivo, sha256, commit: commitarRegistro(deps, arquivo) };
+  if (alvo.recusa !== null) throw new Falha('registro_nao_commitado', alvo.recusa);
+  const commit = commitarRegistro(deps, alvo.checkout, arquivo);
+  return { arquivo, sha256, commit, ...(alvo.secundario ? { checkout: alvo.checkout } : {}), ...(alvo.aviso !== null ? { aviso: [alvo.aviso] } : {}) };
 }
 
 /**
- * Commita SÓ o `registro.md` no checkout principal (REQ-REG-1): `git add -- <caminho>` + `git commit -m … -- <caminho>` (semântica `--only`: nada mais
+ * Commita SÓ o `registro.md` em `checkout` (REQ-REG-1, REQ-PAR-1): `git add -- <caminho>` + `git commit -m … -- <caminho>` (semântica `--only`: nada mais
  * do índice entra). Idempotente: rastreado e igual ao HEAD ⇒ não commita e devolve `null`. Commit que falha (hook do adotante) ⇒ `registro_nao_commitado`
  * com o stderr cortado; o arquivo fica gravado. Nunca `-a`, `add -A` nem `--no-verify`.
  */
-function commitarRegistro(deps, arquivo) {
+function commitarRegistro(deps, checkout, arquivo) {
   const { c, Falha, git } = deps;
   const falha = (e) => new Falha('registro_nao_commitado', `registro.md gravado, mas não commitado (${String(e.message ?? e).slice(0, 300)}); resolva e rode loop.mjs registro de novo`);
   try {
     let rastreado = true;
-    try { git(c.raiz, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', arquivo); } catch { rastreado = false; }
+    try { git(checkout, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', arquivo); } catch { rastreado = false; }
     if (rastreado) {
       let igual = true;
-      try { git(c.raiz, '--literal-pathspecs', 'diff', '--quiet', 'HEAD', '--', arquivo); } catch { igual = false; }
+      try { git(checkout, '--literal-pathspecs', 'diff', '--quiet', 'HEAD', '--', arquivo); } catch { igual = false; }
       if (igual) return null;
     }
-    git(c.raiz, '--literal-pathspecs', 'add', '--', arquivo);
-    git(c.raiz, '--literal-pathspecs', 'commit', '-q', '-m', `docs(${c.entrega}): registro da entrega`, '--', arquivo);
-    return git(c.raiz, 'rev-parse', 'HEAD');
+    git(checkout, '--literal-pathspecs', 'add', '--', arquivo);
+    git(checkout, '--literal-pathspecs', 'commit', '-q', '-m', `docs(${c.entrega}): registro da entrega`, '--', arquivo);
+    return git(checkout, 'rev-parse', 'HEAD');
   } catch (e) {
     throw falha(e);
   }

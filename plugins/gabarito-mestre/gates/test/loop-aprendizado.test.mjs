@@ -9,7 +9,7 @@
  */
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync, existsSync, linkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -959,7 +959,16 @@ describe('registro: CLI grava registro.md determinístico (REQ-REG-1)', () => {
   test('registro-tmp-no-mesmo-diretorio-e-rename: a fonte escreve em dirEntrega e troca por renameSync (preso por teste)', () => {
     const todo = readFileSync(FONTE_APR, 'utf8');
     const corpo = todo.slice(todo.indexOf('export function registro('));
-    assert.match(corpo, /const tmp = join\(c\.dirEntrega,/);
+    // GM-37 T15: o destino virou o checkout da entrega; a prova é o comportamento: o arquivo antigo é trocado (o outro nome dele segue com os bytes velhos) e nenhum .tmp sobra
+    const amb = ambiente();
+    const antigo = join(amb.dir, 'outro-nome.md');
+    writeFileSync(join(amb.entregas, 'registro.md'), 'VELHO\n');
+    linkSync(join(amb.entregas, 'registro.md'), antigo);
+    const r = amb.cli(['registro']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.match(readFileSync(join(amb.entregas, 'registro.md'), 'utf8'), /^# Registro de decisões — GM-10\n/);
+    assert.equal(readFileSync(antigo, 'utf8'), 'VELHO\n', 'troca por rename, não escrita por cima');
+    assert.deepEqual(arquivosDe(amb).filter((f) => f.includes('tmp')), []);
     assert.match(corpo, /renameSync\(tmp, destino\)/);
     assert.equal(/Date\.now|toLocale|new Date\(/.test(corpo), false, 'sem relógio nem localidade');
   });
