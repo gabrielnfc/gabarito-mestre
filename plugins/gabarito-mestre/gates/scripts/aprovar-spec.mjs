@@ -43,8 +43,8 @@ async function podeTrabalharNaVaga() {
 }
 const SEM_POSSE = 'sessão de vaga sem posse: só a dona da vaga grava; nada foi gravado';
 
-/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. */
-export async function decidir(texto, cwdProcesso = process.cwd()) {
+/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. `opcoes.orcamentoMs`: o teto da procura do plano no git, só do processo do hook. */
+export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
   try {
     if (texto === null || String(texto).trim() === '') return bloquear('stdin do hook ausente; nada foi gravado');
     let o;
@@ -63,8 +63,8 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
     }
     const sessao = typeof o.session_id === 'string' && SESSAO_RE.test(o.session_id) ? o.session_id : SESSAO_PADRAO;
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
-    const { aprovarSpec } = await import('./loop.mjs');
-    const r = aprovarSpec(cwd, sessao, entrega === undefined ? {} : { entrega });
+    const { aprovarSpec, saidaDoAviso } = await import('./loop.mjs');
+    const r = aprovarSpec(cwd, sessao, { orcamentoMs: opcoes.orcamentoMs, ...(entrega === undefined ? {} : { entrega }) });
     // review r1 (issue #41): ok e recusa dizem a entrega, a spec, o checkout ABSOLUTO de onde os bytes vieram e o sha.
     const qual = [
       `entrega ${r.entrega ?? entrega ?? 'não resolvida'}`,
@@ -72,8 +72,8 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
       ...(typeof r.sha256 === 'string' ? [`sha256 ${r.sha256.slice(0, 12)}…`] : []),
     ].join(' · ');
     // REQ-APV-1 (r2): sem argumento, o texto é o de `main`, byte a byte; o `[…]` e o corpo novo de `ja_aprovada` só saem com argumento.
-    // GM-37 T8: o git que não disse em que checkout está a entrega (o plano saiu da raiz) aparece no fim, 1 vez; com o git são não há `aviso`
-    const comAviso = (texto) => (r.aviso === undefined || texto.includes(r.aviso) ? texto : `${texto.replace(/\.$/, '')}. Aviso: ${r.aviso}.`);
+    // GM-37 T8: o git que não disse em que checkout está a entrega (o plano saiu da raiz) aparece no fim, 1 vez, com o que o dono faz; com o git são não há `aviso`
+    const comAviso = (texto) => (r.aviso === undefined ? texto : `${texto.replace(/\.$/, '')}. Aviso: ${texto.includes(r.aviso) ? '' : `${r.aviso}; `}${saidaDoAviso(r.ok === true)}.`);
     if (r.ok === true) {
       return { systemMessage: comAviso(entrega === undefined ? `Spec ${r.spec} aprovada pelo dono (sha256 ${r.sha256.slice(0, 12)}…, entrega ${r.entrega}).` : `Spec ${r.spec} aprovada pelo dono [${qual}].`) };
     }
@@ -83,14 +83,13 @@ export async function decidir(texto, cwdProcesso = process.cwd()) {
   }
 }
 
-/** GM-37 T8: o prazo de cada git da pergunta do checkout, só no processo do hook (10 s para tudo). Import tardio: sem o módulo, `decidir` diz a causa. */
-const PRAZO_GIT_DO_HOOK_MS = 1000;
+/** GM-37 T8: o teto da soma de todo git da procura do plano, só no processo do hook (10 s para tudo): quem importa este módulo segue com o prazo por chamada. */
+const ORCAMENTO_DA_PROCURA_MS = 1000;
 
 async function principal() {
-  try { (await import('../lib/base-entrega.mjs')).definirPrazoGit(PRAZO_GIT_DO_HOOK_MS); } catch { /* o `loop.mjs`, que o importa, falha em `decidir` com a causa */ }
   let texto = null;
   try { texto = readFileSync(0, 'utf8'); } catch { /* stdin ausente */ }
-  const saida = await decidir(texto);
+  const saida = await decidir(texto, undefined, { orcamentoMs: ORCAMENTO_DA_PROCURA_MS });
   if (saida !== null) process.stdout.write(`${JSON.stringify(saida)}\n`);
   process.exitCode = 0;
 }

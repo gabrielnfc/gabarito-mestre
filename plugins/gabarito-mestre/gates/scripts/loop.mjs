@@ -612,7 +612,7 @@ export function contexto(cwd, flags) {
   if (entrega === undefined) {
     let branch = '';
     try { branch = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'); } catch { /* sem branch */ }
-    entrega = idDaBranch(branch, idPadraoDe(raiz)) ?? undefined;
+    entrega = idDaBranch(branch, idPadraoMedido(raiz)) ?? undefined;
     if (entrega === undefined || !ENTREGA_RE.test(entrega)) {
       throw new Falha('entrega_nao_inferida', `não achei a entrega na branch "${branch}"; passe --entrega <ID>`);
     }
@@ -632,13 +632,34 @@ const normalizadoDb = (id) => id.normalize('NFKD').toLowerCase().replace(/[^a-z0
  * (os hooks do dono, com 10 s para tudo) pede para `lembrar` a falha da 1ª leitura.
  */
 const semGit = new Map();
-/** Esquece a lista de worktrees da raiz e a falha guardada: a próxima pergunta vai ao git. */
+/**
+ * Raiz principal ⇒ a decisão em curso: `escolhas` (entrega ⇒ de onde o plano saiu na 1ª leitura) e `orc` (o orçamento da procura; `null`: sem teto). Só quem passa `lembrar` a usa; o CLI e a escrita perguntam sempre.
+ */
+const decisoes = new Map();
+const esquecerDecisao = (raiz) => { semGit.delete(raiz); decisoes.delete(raiz); };
+/** Começa uma decisão nova: nada lembrado e o orçamento inteiro (`undefined`: sem teto). `origemMs`: quanto custou a última leitura do config de origin. */
+function novaDecisao(raiz, orcamentoMs, origemMs = custoDeOrigin.get(raiz) ?? 0) {
+  esquecerDecisao(raiz);
+  decisoes.set(raiz, { escolhas: new Map(), orc: orcamentoMs === undefined ? null : { totalMs: orcamentoMs, restaMs: orcamentoMs, origemMs } });
+}
+/** Esquece a lista de worktrees da raiz, a falha e as escolhas guardadas: a próxima pergunta vai ao git. */
 function esquecerWorktrees(raiz) {
-  semGit.delete(raiz);
+  esquecerDecisao(raiz);
   esquecerLista(raiz);
 }
 /** O aviso da falha do git na última leitura de plano da raiz; `undefined`: o git respondeu. Exportada para o `responder`, que o mostra ao dono. */
 export const falhaDoGit = (raiz) => semGit.get(raiz);
+/** O que o dono faz com esse aviso, para os 2 hooks. `valeu`: o comando foi aceito. */
+export const saidaDoAviso = (valeu) => `${valeu ? 'o comando valeu com o plano da raiz; ' : ''}confira o git e, se há plano da entrega em outro checkout, confira o resultado`;
+
+/** Raiz ⇒ quanto custou a última leitura do config de origin (ms), a mesma que a procura do plano faz por dentro, sem prazo (lib/config.mjs não o recebe): diz se ela cabe no que resta do orçamento. */
+const custoDeOrigin = new Map();
+function idPadraoMedido(raiz) {
+  const t0 = performance.now();
+  const id = idPadraoDe(raiz);
+  custoDeOrigin.set(raiz, performance.now() - t0);
+  return id;
+}
 
 /**
  * GM-37 T8 (REQ-PAR-1, #78, #112): o checkout de onde se lê o que é da entrega (config, commit base, spec, mutações fora do escopo, branch): o principal se ele a carrega, senão o único secundário que a carrega,
@@ -655,27 +676,86 @@ let avisoDoPlano = null;
  * O retorno de `dirDoPlano`, sem a leitura do config de origin (2 git, em hook com prazo) onde ela não muda a resposta: `idDaBranch` só tira o id do começo do último segmento da branch, qualquer que seja o
  * padrão; sem secundário (fora de `wt/`) com o id da entrega ali, o plano só pode ser o da raiz.
  */
-function ondeEstaOPlano(c) {
+function ondeEstaOPlano(c, orc = null) {
   const daRaiz = { dir: c.dirEntrega, checkout: c.raiz, aviso: null };
   if (semGit.has(c.raiz)) return { ...daRaiz, aviso: semGit.get(c.raiz) };
   if (basename(c.dirEntrega) !== c.entrega) return daRaiz; // a pasta do diário não tem o nome da entrega (id fora da forma cai em `_sem-id`): o id não vira caminho
-  const lista = worktreesDe(c.raiz);
+  const lista = noOrcamento(orc, () => worktreesDe(c.raiz));
   if (!lista.ok) return { ...daRaiz, aviso: `${lista.motivo}: leio da raiz`, motivo: 'sem_git' };
   const podeCarregar = ({ branch }) => branch !== null && !branch.startsWith('wt/') && `${branch.slice(branch.lastIndexOf('/') + 1)}-`.startsWith(`${c.entrega}-`);
-  return lista.blocos.slice(1).some(podeCarregar) ? dirDoPlano(c.raiz, c.entrega) : daRaiz;
+  if (!lista.blocos.slice(1).some(podeCarregar)) return daRaiz;
+  return orc === null ? dirDoPlano(c.raiz, c.entrega) : escolherNoOrcamento(c, orc, daRaiz);
+}
+
+/** Roda `fn(prazo)` com o que resta do orçamento, dividido pelas `perguntas` que ainda se podem fazer ao git, como prazo da chamada, e desconta o tempo gasto. Sem orçamento, só roda. */
+function noOrcamento(orc, fn, perguntas = 1) {
+  if (orc === null) return fn();
+  const prazo = Math.max(1, Math.floor(orc.restaMs / perguntas)); // 0 seria "sem prazo"
+  definirPrazoGit(prazo);
+  const t0 = performance.now();
+  try { return fn(prazo); } finally {
+    orc.restaMs -= performance.now() - t0;
+    definirPrazoGit();
+  }
+}
+
+/** Segundos do último commit que tocou o plano no checkout: `{ data }` (`null`: sem commit) ou `{ falha }` com o código. */
+function dataDoPlano(checkout, rel, prazoMs) {
+  try {
+    const s = execFileSync('git', ['log', '-1', '--format=%ct', '--', rel], { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...ambienteGit(), GIT_OPTIONAL_LOCKS: '0' }, timeout: prazoMs }).trim();
+    return { data: /^\d{1,12}$/.test(s) ? Number(s) : null };
+  } catch (e) { return { falha: e.code ?? `rc ${e.status}` }; }
+}
+
+/**
+ * O retorno de `dirDoPlano` dentro do orçamento, para a decisão de um hook. Um secundário pode carregar a entrega: o config de origin só se lê se a leitura anterior dele diz que cabe no que resta; plano só num
+ * dos dois, ou igual nos dois, não pede data (`dirDoPlano`, sem git); diferente, vale o de commit mais recente, 1 `git log` por checkout. Não coube, ou o git falhou ⇒ a raiz, com a causa, `sem_git`: ninguém mais pergunta.
+ */
+function escolherNoOrcamento(c, orc, daRaiz) {
+  const raizPor = (causa) => ({ ...daRaiz, aviso: `${causa}: leio da raiz`, motivo: 'sem_git' });
+  const naoCoube = () => raizPor(`a procura do plano entre os checkouts não coube em ${orc.totalMs / 1000} s`);
+  if (orc.origemMs >= orc.restaMs) return naoCoube();
+  const l = noOrcamento(orc, () => checkoutParaLer(c.raiz, c.entrega));
+  orc.origemMs = 0; // o módulo guarda o config lido: a entrega seguinte não o lê de novo
+  if (l.motivo === 'sem_git') return { ...daRaiz, aviso: l.aviso, motivo: 'sem_git' };
+  const rel = join('.harness', 'entregas', c.entrega, 'plano.json');
+  const [daqui, dela] = [c.raiz, l.caminho].map((p) => { try { return readFileSync(join(p, rel), 'utf8'); } catch { return null; } });
+  if (l.motivo !== 'secundario' || daqui === null || dela === null || daqui === dela) return dirDoPlano(c.raiz, c.entrega);
+  const datas = [];
+  for (const [i, p] of [c.raiz, l.caminho].entries()) {
+    if (orc.restaMs <= 0) return naoCoube();
+    const { data, falha } = noOrcamento(orc, (prazo) => dataDoPlano(p, rel, prazo), 2 - i);
+    if (falha !== undefined) return falha === 'ETIMEDOUT' ? naoCoube() : raizPor(`git log do plano falhou em ${p} (${falha})`);
+    datas.push(data);
+  }
+  const [aqui, la] = datas;
+  if (aqui === null || la === null || aqui === la) return { ...daRaiz, aviso: `plano lido: o de ${c.raiz}; o plano.json de ${l.caminho} difere e tem a mesma data de commit (ou nenhuma)`, motivo: 'empate' };
+  return la > aqui ? { dir: join(l.caminho, dirname(rel)), checkout: l.caminho, aviso: null, motivo: 'mais_recente' } : { ...daRaiz, motivo: 'mais_recente' };
+}
+
+/** De onde o plano da entrega sai, com o aviso pronto (`dito`): a 1ª resposta da decisão em curso vale para as leituras seguintes da mesma entrega, sem git. */
+function ondeDaDecisao(c) {
+  const { escolhas, orc } = decisoes.get(c.raiz);
+  if (!escolhas.has(c.entrega)) {
+    const onde = ondeEstaOPlano(c, orc);
+    if (onde.motivo === 'sem_git') semGit.set(c.raiz, onde.aviso);
+    const dito = onde.motivo === 'mais_recente'
+      ? `plano lido: o de ${onde.checkout}, de commit mais recente; o plano.json de ${onde.checkout === c.raiz ? checkoutDe(c) : c.raiz} difere` : onde.aviso;
+    escolhas.set(c.entrega, { ...onde, dito });
+  }
+  return escolhas.get(c.entrega);
 }
 
 /**
  * Exportada para o painel (E4, T9). Lança `Falha` (`.erro`, `.message`).
  * GM-37 T8 (REQ-PAR-1): o plano é o do checkout da entrega (`dirDoPlano`), nunca recusado por checkout; o diário segue em `c.dirEntrega`, na raiz principal. Toda recusa diz de que checkout leu, se não é a raiz, e o aviso.
- * `lembrar`: a falha do git já guardada para esta raiz vale sem perguntar de novo (a 2ª leitura em diante da mesma decisão).
+ * `lembrar`: a escolha e a falha do git já guardadas para esta raiz valem sem perguntar de novo (a 2ª leitura em diante da mesma decisão).
+ * `orcamentoMs`: o teto da soma de todo git da procura na decisão (os hooks do dono); sem ele, só o prazo por chamada. `origemMs`: quanto custou a última leitura do config de origin.
  */
-export function carregarPlano(c, { lembrar = false } = {}) {
-  if (!lembrar) semGit.delete(c.raiz);
-  const onde = ondeEstaOPlano(c);
-  if (onde.motivo === 'sem_git') semGit.set(c.raiz, onde.aviso);
-  avisoDoPlano = onde.motivo === 'mais_recente'
-    ? `plano lido: o de ${onde.checkout}, de commit mais recente; o plano.json de ${onde.checkout === c.raiz ? checkoutDe(c) : c.raiz} difere` : onde.aviso;
+export function carregarPlano(c, { lembrar = false, orcamentoMs, origemMs } = {}) {
+  if (!lembrar || !decisoes.has(c.raiz)) novaDecisao(c.raiz, orcamentoMs, origemMs);
+  const onde = ondeDaDecisao(c);
+  avisoDoPlano = onde.dito;
   const arq = join(onde.dir, 'plano.json');
   const rel = relative(onde.checkout, arq);
   const nota = `${noCheckout(c, onde.checkout)}${avisoDoPlano === null ? '' : ` (${avisoDoPlano})`}`;
@@ -3664,7 +3744,7 @@ function liberarComoSombra(c, plano, task, hash, abordagem) {
  * o plano e o diário da raiz principal, e a spec que o PLANO aponta lida do checkout da branch da entrega (`checkoutDaEntrega`, nunca worktree
  * de task); nunca um caminho de spec vindo de fora. O ok traz também `checkout` (de onde os bytes vieram); toda recusa traz o que já se
  * resolveu (`entrega`, `spec`, `checkout`, `sha256`), além de `erro` e `mensagem`.
- * GM-37 T8: `aviso` só quando o git não disse em que checkout está a entrega e o plano foi lido da raiz (a causa).
+ * GM-37 T8: `aviso` só quando o git não disse em que checkout está a entrega e o plano foi lido da raiz (a causa). `opcoes.orcamentoMs`: o teto da procura (`carregarPlano`), só do processo do hook.
  */
 export function aprovarSpec(cwd, sessao, opcoes = {}) {
   // issue #41: o que já se resolveu vai junto na recusa (entrega, spec, sha), para o dono saber QUAL spec de QUAL entrega foi julgada.
@@ -3681,7 +3761,7 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
       if (entrega !== undefined || !(e instanceof Falha) || e.erro !== 'entrega_nao_inferida') throw e;
       // GM-36 T6 (REQ-DNO-4): a lista é só das em curso; as terminadas entram na conta, nunca na lista. `/aprovar <ID>` vale para qualquer uma.
       const raiz = raizPrincipal(cwd);
-      const { emCurso, terminadas } = entregasSemAprovacao(raiz);
+      const { emCurso, terminadas } = entregasSemAprovacao(raiz, opcoes.orcamentoMs);
       if (semGit.has(raiz)) resolvido.aviso = semGit.get(raiz);
       if (emCurso.length === 0 && terminadas === 0) throw e;
       const conta = `${terminadas} já terminada${terminadas === 1 ? '' : 's'}`;
@@ -3697,7 +3777,7 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
     let plano = null;
     let alvo;
     try {
-      plano = carregarPlano(c);
+      plano = carregarPlano(c, { orcamentoMs: opcoes.orcamentoMs });
       alvo = plano;
     } catch (e) {
       if (!(e instanceof Falha) || e.erro !== 'plano_ausente') throw e;
@@ -3768,9 +3848,9 @@ function aprovacaoSemPlano(c, falha, entregaArg) {
  * (publicada) e diário ilegível (não dá para dizer o que falta).
  * GM-36 T6 (REQ-DNO-4): das que sobram, `{emCurso, terminadas}`: `emCurso` são os ids (a lista da recusa) e `terminadas` só a contagem (`entregaTerminada`).
  */
-function entregasSemAprovacao(raiz) {
+function entregasSemAprovacao(raiz, orcamentoMs) {
   const r = { emCurso: [], terminadas: 0 };
-  semGit.delete(raiz); // a 1ª leitura de plano desta lista pergunta ao git; as outras lembram se ele falhou
+  novaDecisao(raiz, orcamentoMs); // a 1ª leitura de plano desta lista pergunta ao git; as outras lembram a falha e gastam do mesmo orçamento
   let nomes;
   try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch { return r; }
   for (const id of nomes) {
@@ -3816,7 +3896,7 @@ function entregaTerminada(raiz, id, eventos) {
  * nunca vem delas). Uma ⇒ ela; nenhuma ⇒ a raiz principal; duas ou mais ⇒ `Falha('entrega_ambigua')` listando-as (nada se escolhe pela ordem).
  */
 function checkoutDaEntrega(raiz, entrega) {
-  const idPadrao = idPadraoDe(raiz);
+  const idPadrao = idPadraoMedido(raiz);
   const achadas = [];
   let atual = null;
   for (const l of `${git(raiz, 'worktree', 'list', '--porcelain')}\n`.split('\n')) {
