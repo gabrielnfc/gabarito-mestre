@@ -25,7 +25,7 @@ import { CATEGORIAS, formaInvalida } from './formas.js';
 import { validarPlano } from './plano.js';
 import { marcaDeProgresso, PREFIXOS_DO_MOD } from './pouso.js';
 import { consultasAbertas, diarioEmOrdem, promptSombra } from './sombra.js';
-import { encerramentoDe, trilhaDe } from './trilha.js';
+import { encerramentoDe, idDaBranch, trilhaDe } from './trilha.js';
                                                                                                          
 
 const GIT_TIMEOUT_MS = 2000;
@@ -264,7 +264,12 @@ const SESSOES_LIGADAS_MAX = 64;
 export function entregaPublicada(raiz        , entrega               , sessao                = null)          {
   if (entrega === null || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(entrega)) return false;
   try {
-    const dir = dirEntrega(raiz, entrega);
+    // GM-37 T13: o diário é o da raiz principal (sem a pasta da entrega lá, o do checkout da sessão) e o plano, o do checkout da entrega; o que não se lê nunca dá a entrega por publicada
+    const rd = raizDoDiario(raiz, entrega);
+    if (rd.ilegivel) return false;
+    const pl = dirDoPlanoPorArquivo(rd.principal, entrega);
+    if (pl.planoIlegivel || pl.registroIlegivel) return false;
+    const dir = dirEntrega(rd.raiz, entrega);
     if (!existsSync(dir)) return false;
     // Antes de ler: `events.*.jsonl` que não é arquivo regular (FIFO trava a leitura, symlink traz texto de fora) ⇒ não afirma, sem abrir.
     for (const nome of readdirSync(dir)) {
@@ -274,7 +279,7 @@ export function entregaPublicada(raiz        , entrega               , sessao   
     if (!lido.ok) return false;
     const todos = lido.eventos;
     // GM-15 T34 (MAJOR-1 da review r1): o fato `pr` de um PR de VIRADA DE PRÉ-VERSÃO não publica (a mesma função do `medir`, `ehViradaDePreVersao`); o resto do diário segue.
-    const alvoVersao = versaoAlvo(raiz, dir);
+    const alvoVersao = versaoAlvo(pl.raiz, pl.dir);
     const eventos = todos.filter((e) => {
       const d = objeto(e.dados);
       const v = e.tipo === 'fato.medido' && d?.chave === 'pr' ? objeto(d.valor) : null;
@@ -294,9 +299,9 @@ export function entregaPublicada(raiz        , entrega               , sessao   
     const specs = [...porCaminho.values()].map((v) => ({ caminho: v.caminho          , pbi: entrega, sha256: typeof v.sha256 === 'string' ? v.sha256 : '', secoes: typeof v.secoes === 'number' ? v.secoes : 0, titulo: '' }));
     let ledger = false;
     try { ledger = lstatSync(join(raiz, ledgerDirDe(raiz), `${entrega}.md`)).isFile(); } catch { /* sem ledger */ }
-    const temPlano = existsSync(join(dir, 'plano.json')) || medido('plano').length > 0;
+    const temPlano = existsSync(join(pl.dir, 'plano.json')) || medido('plano').length > 0;
     // O ID entra como a própria branch e como o padrão (escapado): a identificação não depende da branch atual nem da config.
-    const base = { branch: entrega, idPadrao: entrega.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'), specs, plano: temPlano ? { tasks: tasksDoPlano(dir) } : null, ledger, ultimas: [] };
+    const base = { branch: entrega, idPadrao: entrega.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'), specs, plano: temPlano ? { tasks: tasksDoPlano(pl.dir) } : null, ledger, ultimas: [] };
     const qualquer = sessao === SESSAO_QUALQUER;
     // "Qualquer sessão" vale só para a ligação POSTERIOR ao último PR mergeado da entrega: resposta anterior à publicação atual não destrava,
     // e uma republicação (PR novo mergeado) exige nova resposta do dono. ts ilegível não é "posterior" (recusa).
@@ -547,6 +552,91 @@ function worktreesRegistradas(raiz        )           {
     } catch { /* ponteiro ilegível: fica no anel do principal */ }
   }
   return achadas;
+}
+
+// ── GM-37 T13 (REQ-PAR-1): onde está o diário e onde está o plano de uma entrega que vive num checkout secundário ─────────────────────────
+// Tudo por leitura de arquivo (nenhum processo do git). Ausente é só ENOENT ou ENOTDIR; qualquer outro erro é ilegível e nunca libera.
+const REGISTRO_DE_WORKTREE_MAX = 4096;
+                                                  
+function presenca(caminho        )           {
+  try {
+    statSync(caminho);
+    return 'existe';
+  } catch (e) {
+    const c = (e                         ).code;
+    return c === 'ENOENT' || c === 'ENOTDIR' ? 'ausente' : 'ilegivel';
+  }
+}
+const idPadraoDaEntrega = (entrega        )         => entrega.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+
+/**
+ * Onde está o diário da entrega para quem parte da raiz da SESSÃO: o da raiz principal; sem a pasta da entrega lá, o do checkout da sessão (como antes).
+ * `principal`: onde procurar o plano (a raiz principal, ou a da sessão se ela não é worktree). `ilegivel`: o ponteiro da worktree ou a pasta da entrega
+ * não se leu (nunca vira "ausente"): quem chama não decide nada com isso.
+ */
+export function raizDoDiario(raizSessao        , entrega               )                                                         {
+  const p = raizPrincipal(raizSessao);
+  if (p === ILEGIVEL) return { raiz: raizSessao, principal: raizSessao, ilegivel: true };
+  const principal = p ?? raizSessao;
+  if (entrega === null || principal === raizSessao) return { raiz: raizSessao, principal, ilegivel: false };
+  const f = presenca(dirEntrega(principal, entrega));
+  return { raiz: f === 'existe' ? principal : raizSessao, principal, ilegivel: f === 'ilegivel' };
+}
+
+/** Os checkouts secundários registrados em `<principal>/.git/worktrees` cuja branch carrega a entrega (não conta branch de task `wt/…` nem pasta apagada). `ilegivel`: algum registro não se leu. */
+function checkoutsDaEntrega(principal        , entrega        )                                           {
+  const achados           = [];
+  const registros = join(principal, '.git', 'worktrees');
+  let nomes          ;
+  try {
+    nomes = readdirSync(registros);
+  } catch (e) {
+    const c = (e                         ).code;
+    return { achados, ilegivel: c !== 'ENOENT' && c !== 'ENOTDIR' };
+  }
+  let ilegivel = false;
+  const lerPequeno = (arquivo        )                => {
+    try {
+      if (statSync(arquivo).size > REGISTRO_DE_WORKTREE_MAX) { ilegivel = true; return null; }
+      return readFileSync(arquivo, 'utf8');
+    } catch (e) {
+      const c = (e                         ).code;
+      if (c !== 'ENOENT' && c !== 'ENOTDIR') ilegivel = true;
+      return null;
+    }
+  };
+  for (const n of nomes) {
+    const dir = join(registros, n);
+    const ponteiro = lerPequeno(join(dir, 'gitdir'));
+    const head = lerPequeno(join(dir, 'HEAD'));
+    if (ponteiro === null || head === null) continue;
+    const branch = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim() ?? null;
+    if (branch === null || branch.startsWith('wt/') || idDaBranch(branch, idPadraoDaEntrega(entrega)) !== entrega) continue;
+    const checkout = dirname(resolve(dir, ponteiro.trim()));
+    if (presenca(checkout) === 'existe') achados.push(checkout);
+  }
+  return { achados, ilegivel };
+}
+
+/**
+ * De onde ler o plano da entrega: o da raiz principal se ela tem `plano.json`; senão o do ÚNICO checkout secundário que carrega a entrega (a #112). Com os dois, o da raiz
+ * (a escolha por data é do `dirDoPlano` dos scripts: limite declarado). `raiz`: onde o plano está (para a spec que ele aponta), `dir`: a pasta da entrega nela.
+ * `planoIlegivel`: o `plano.json` escolhido existe e não se leu. `registroIlegivel`: sem plano na raiz, o registro das worktrees não se leu (não se sabe onde o plano está).
+ * `secundarios`: quantos checkouts secundários carregam a entrega (os scripts só chamam o git quando é mais de 0).
+ */
+export function dirDoPlanoPorArquivo(principal        , entrega        )                                                                                                        {
+  const dirP = dirEntrega(principal, entrega);
+  const naRaiz = presenca(join(dirP, 'plano.json'));
+  const c = checkoutsDaEntrega(principal, entrega);
+  const secundarios = c.ilegivel ? 0 : c.achados.length;
+  if (naRaiz !== 'ausente') return { raiz: principal, dir: dirP, planoIlegivel: naRaiz === 'ilegivel', registroIlegivel: false, secundarios };
+  if (c.ilegivel) return { raiz: principal, dir: dirP, planoIlegivel: false, registroIlegivel: true, secundarios };
+  if (c.achados.length !== 1) return { raiz: principal, dir: dirP, planoIlegivel: false, registroIlegivel: false, secundarios };
+  const dirS = dirEntrega(c.achados[0], entrega);
+  const noSec = presenca(join(dirS, 'plano.json'));
+  return noSec === 'ausente'
+    ? { raiz: principal, dir: dirP, planoIlegivel: false, registroIlegivel: false, secundarios }
+    : { raiz: c.achados[0], dir: dirS, planoIlegivel: noSec === 'ilegivel', registroIlegivel: false, secundarios };
 }
 
 /**
@@ -1403,8 +1493,11 @@ function registrarMarcaDoDono(payload                         )       {
   if (!g.onboarding) return;
   const id = idDaEntrega(linhaDe(git(raizSessao, ['symbolic-ref', '--short', 'HEAD'])), g.idPadrao);
   if (id === null) return;
-  const dir = dirDoLoop(raizSessao, raizPrincipal(raizSessao), id);
-  if (!existsSync(join(dir, 'plano.json'))) return;
+  const principal = raizPrincipal(raizSessao);
+  const dir = dirDoLoop(raizSessao, principal, id);
+  // GM-37 T13: com o plano só no checkout da entrega (a #112) o loop existe do mesmo jeito; plano que existe e não se lê conta como existente
+  const pl = dirDoPlanoPorArquivo(typeof principal === 'string' ? principal : raizSessao, id);
+  if (presenca(join(pl.dir, 'plano.json')) === 'ausente') return pl.registroIlegivel ? aviso('prompt-dono: o checkout da entrega não se leu; a marca do dono não foi gravada') : undefined;
   if (!diarioGravavel(dir)) return aviso('prompt-dono: diário indisponível; a marca do dono não foi gravada');
   const autor = linhaDe(git(raizSessao, ['config', 'user.email'])) ?? 'desconhecido';
   const dados = { sha256: createHash('sha256').update(prompt, 'utf8').digest('hex'), chars: prompt.length };
@@ -1418,7 +1511,9 @@ function negaPergunta(entrada             , raizSessao               , idPadrao 
   if (id === null) return { tipo: 'passa' };
   const principal = raizPrincipal(raizSessao);
   const dir = dirDoLoop(raizSessao, principal, id);
-  if (!existsSync(join(dir, 'plano.json'))) return principal === ILEGIVEL ? { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL } : { tipo: 'passa' };
+  // GM-37 T13: o plano pode estar só no checkout da entrega (a #112); plano que existe e não se lê conta como existente, e o que não se achou por registro ilegível avisa
+  const pl = dirDoPlanoPorArquivo(typeof principal === 'string' ? principal : raizSessao, id);
+  if (presenca(join(pl.dir, 'plano.json')) === 'ausente') return principal === ILEGIVEL || pl.registroIlegivel ? { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL } : { tipo: 'passa' };
   const sessao = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
   const lido = lerEstrito(dir);
   if (!lido.ok || sessao === null) return { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL };
