@@ -260,6 +260,7 @@ describe('abrir-nao-deixa-pasta-vazia', () => {
     ok(amb.cli(['abrir', 'T1']));
     ok(amb.cli(['abrir', 'T2']));
     ok(amb.cli(['fechar', 'T1']));
+    assert.ok(existsSync(novo(amb, 'T2')), 'a outra task aberta fica');
     assert.deepEqual(readdirSync(join(wts(amb), E)), ['T2']);
     assert.ok(registrada(amb, novo(amb, 'T2')));
     ok(amb.cli(['fechar', 'T2']));
