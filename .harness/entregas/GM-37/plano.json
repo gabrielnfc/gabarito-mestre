@@ -202,6 +202,7 @@
    "id": "T14",
    "titulo": "Testes acham a worktree pelo disco",
    "deps": [
+    "T3",
     "T5"
    ],
    "arquivos": [
@@ -234,7 +235,10 @@
     "plugins/gabarito-mestre/gates/test/e2e/avaliar-e5.mjs",
     "plugins/gabarito-mestre/gates/test/e2e/semear-teto.sh",
     "plugins/gabarito-mestre/gates/test/e2e/aceite-loop.exp",
-    "plugins/gabarito-mestre/gates/test/loop-dois-caminhos.test.mjs"
+    "plugins/gabarito-mestre/gates/test/loop-dois-caminhos.test.mjs",
+    "plugins/gabarito-mestre/gates/test/anel-worktree.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm28.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm36.test.mjs"
    ],
    "reqs": [
     "REQ-PAR-1"
@@ -246,9 +250,10 @@
     "A lista do ensaio sai no relatório, por arquivo e linha. Esperada: loop-cli:148 (caixa), loop-dois-caminhos:358 (a antiga de outra entrega deixa de barrar), loop-dono:510, fumaca-gm34:155, stop-loop:3211, stop-fila:443, leitores-caminho-entrega:654 e loop.test.ts:2809. Outra que cair é investigada.",
     "Antes de começar, refazer a busca por todas as formas do caminho: git grep -nE 'worktrees|ponteiro' -- ':(glob)plugins/gabarito-mestre/**/test/**'. Arquivo novo que caia no ensaio e não esteja aqui nem na T6 ⇒ emenda.",
     "Nenhuma asserção de regra muda; a de ausência (loop-fila.test.mjs:906 e iguais) passa a olhar os dois caminhos. O diff não toca scripts, lib, src nem dist.",
-    "Número de arquivos mudados no relatório. Sem mutação, porque não há produto: a prova que o revisor executa no lugar dela é o remendo do ensaio."
+    "Número de arquivos mudados no relatório. Sem mutação, porque não há produto: a prova que o revisor executa no lugar dela é o remendo do ensaio.",
+    "Achados do ensaio de 29/12: anel-worktree segue o disco no lugar da pasta montada à mão; fumaca-gm28 (volta-2-8-5), fumaca-gm34 (volta-2-8-2) e fumaca-gm36 (volta-2-8-4) põem a worktree no caminho antigo, porque o CLI da tag velha não conhece o novo. O ensaio repetido não os derruba."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/loop-fila.test.mjs test/loop-dono.test.mjs test/loop-dois-caminhos.test.mjs test/stop-loop.test.mjs test/stop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/avaliar-aceite5.test.mjs test/fumaca-gm34.test.mjs test/fumaca-loop.test.mjs test/skills-shell.test.mjs"
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-cli.test.mjs test/loop-cli-5.test.mjs test/loop-fila.test.mjs test/loop-dono.test.mjs test/loop-dois-caminhos.test.mjs test/stop-loop.test.mjs test/stop-fila.test.mjs test/liberar-teto.test.mjs test/painel-cli.test.mjs test/avaliar-aceite5.test.mjs test/fumaca-gm34.test.mjs test/fumaca-loop.test.mjs test/skills-shell.test.mjs test/anel-worktree.test.mjs test/fumaca-gm28.test.mjs test/fumaca-gm36.test.mjs"
   },
   {
    "id": "T6",
