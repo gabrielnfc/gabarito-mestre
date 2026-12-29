@@ -1,0 +1,66 @@
+[
+ {
+  "nome": "T11a_o_teto_segue_depois_do_exit",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "clearTimeout(teto);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-que-saiu-a-tempo test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11b_o_teto_e_limpo_cedo_demais",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "const teto = setTimeout(() => { estourou = true; matarGrupo(pid); }, limiteMs);",
+  "para": "const teto = setTimeout(() => { estourou = true; matarGrupo(pid); }, limiteMs); clearTimeout(teto);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-que-estourou test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c_os_ouvintes_voltam_para_depois_do_spawn",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "ligarSinais();\n    try {\n      filho = spawn(cmd, { shell: true, detached: true, cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });",
+  "para": "try {\n      filho = spawn(cmd, { shell: true, detached: true, cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });\n      ligarSinais();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-sinal-logo test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11d_ouvinte_fica_depois_do_spawn_que_lanca",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "} catch (e) {\n      finalizar(",
+  "para": "} catch (e) {\n      resolve(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-ouvinte-nao-sobra test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e_ouvinte_fica_depois_do_evento_error",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "matarGrupo(pid); finalizar({ ok: false",
+  "para": "matarGrupo(pid); resolve({ ok: false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-ouvinte-nao-sobra test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11g_o_teto_nao_entra_na_lista_que_a_resposta_limpa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "timers.push(teto);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-teto-nao-sobra test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11h_os_ouvintes_nunca_entram",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "ligarSinais();\n    try {",
+  "para": "try {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-sinal-logo test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11f_o_sinal_nao_acha_o_pid_na_hora",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/rapidos.mjs",
+  "de": "matarGrupo(filho?.pid);",
+  "para": "matarGrupo(undefined);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rapido-sinal-logo test/concluir-rapidos.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
