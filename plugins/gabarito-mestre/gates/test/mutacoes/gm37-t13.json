@@ -1508,7 +1508,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "outrosPlanosQueContam(r.principal, entrega, raiz, r.dirPlano, r.dirDiario)",
   "para": "outrosPlanosQueContam(raiz, entrega, raiz, r.dirPlano, r.dirDiario)",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal na entrega, escolhido fechado, outro aberto\" test/leitores-sessao-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal na entrega, escolhido fechado, outro invalido\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {

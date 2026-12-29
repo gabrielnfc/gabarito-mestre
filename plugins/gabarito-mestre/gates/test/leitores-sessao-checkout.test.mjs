@@ -2337,9 +2337,11 @@ describe('stop-e-relogio-dizem-o-plano-aberto-em-outro-checkout', () => {
     rmSync(join(c.pastaPrincipal, 'plano.json'));
     symlinkSync('plano.json', join(c.pastaPrincipal, 'plano.json'));
     assert.deepEqual(outros(), [['ilegivel', true, []]]);
-    symlinkSync('nada', join(c.pastaPrincipal, 'events.x.jsonl'));
-    assert.deepEqual(outros(), [], 'diário com um elo: não se lê, não se afirma');
-    rmSync(join(c.pastaPrincipal, 'events.x.jsonl'));
+    const [loop, fora] = [join(c.pastaPrincipal, 'events.loop.jsonl'), join(c.pastaPrincipal, 'copia.jsonl')];
+    renameSync(loop, fora);
+    symlinkSync('copia.jsonl', loop);
+    assert.deepEqual(outros(), [], 'diário com um elo, mesmo com texto bom do outro lado: não se lê, não se afirma');
+    rmSync(loop);
     writeFileSync(join(c.pastaPrincipal, 'events.loop.jsonl'), 'lixo\n');
     assert.deepEqual(outros(), [], 'diário corrompido');
   });
