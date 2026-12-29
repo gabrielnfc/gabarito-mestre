@@ -922,8 +922,8 @@
   {
     "nome": "T10y3_resumo_do_node_so_na_coluna_0",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
-    "de": "`^(?:ℹ|#) ${chave}",
-    "para": "`^\\\\s*(?:ℹ|#) ${chave}",
+    "de": "/^(?:ℹ|#) fail (\\d+)/gm",
+    "para": "/^\\s*(?:ℹ|#) fail (\\d+)/gm",
     "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-do-node-na-coluna-0 test/gate-falha-mensagem.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -932,7 +932,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
     "de": "/^✖ failing tests:\\s*$/",
     "para": "/^✖ failing tests:/",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-comeca-por-failing-tests-com-pai test/gate-falha-mensagem.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-secao-so-na-linha-inteira test/gate-falha-mensagem.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -949,6 +949,62 @@
     "de": "const saida = recusaCanario === null ? '' : ",
     "para": "const saida = recusaCanario === null ? `: ${s.out.split('\\n').slice(-6).join(' / ')}` : ",
     "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-canario-nao-leva-linha-da-saida test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v1_somar_le_o_resumo_recuado_como_na_2_9_0",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "`^\\\\s*(?:ℹ|#) ${chave}",
+    "para": "`^(?:ℹ|#) ${chave}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-resumo-recuado test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v2_secao_do_veredito_aceita_recuo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/^\\s*✖ failing tests:/.test(l)",
+    "para": "/^✖ failing tests:/.test(l)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-secao-recuada test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v3_nome_que_comeca_por_tests_nao_e_nome_no_veredito",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "!/^(failing tests|tests|suites)/i.test(m[1])",
+    "para": "!/^(failing tests)/i.test(m[1])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-nome-tests test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v4_nome_do_tap_no_veredito",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const m = /^\\s*(?:✖|not ok \\d+ - )",
+    "para": "const m = /^\\s*(?:✖)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-nome-do-tap test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v5_rc0_com_fail_declarado_reprova",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > 0) { falhar(",
+    "para": "if (declaradas > 1) { falhar(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-rc0-com-fail test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v6_resumo_de_exibir_soma_as_corridas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "declaradas += Number(m[1])",
+    "para": "declaradas = Number(m[1])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-duas-corridas-no-mesmo-comando test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "Z2_linha_do_resumo_compara_com_as_mostradas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (declaradas > mostrar.length) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-red-conhecido-nao-traz-trecho test/gate-falha-mensagem.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

@@ -11,7 +11,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { avaliar, falhas, detalheDaFalha, contagem } from '../scripts/gate-task.mjs';
+import { avaliar, falhas, falhasParaExibir, detalheDaFalha, contagem } from '../scripts/gate-task.mjs';
 
 const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 const RAIZ = mkdtempSync(join(tmpdir(), 'gate-falha-'));
@@ -84,7 +84,7 @@ describe('gate-falha-mensagem', () => {
 
   test('gate-vermelho-tap-traz-a-mensagem: o mesmo em TAP, com o local vindo de location', () => {
     const s = suiteNode({ 'a.test.mjs': caiCom('x cai', 'assert.equal(2, 1);') }, 'tap');
-    const f = falhas(s.out);
+    const f = falhasParaExibir(s.out);
     assert.equal(f.trechos.length, 1);
     assert.equal(f.trechos[0].nome, 'x cai');
     assert.match(f.trechos[0].local, /a\.test\.mjs:3:\d+$/);
@@ -176,12 +176,12 @@ describe('gate-falha-mensagem', () => {
 
   test('gate-teto-de-linhas-no-limite: bloco de 30 linhas inteiro; 31 corta e diz quantas ficaram', () => {
     const base = suiteNode({ 'f.test.mjs': caiCom('l', msgDe(['m0'])) }).out;
-    const sonda = falhas(base).trechos[0].linhas.length; // corpo com 1 linha de mensagem
+    const sonda = falhasParaExibir(base).trechos[0].linhas.length; // corpo com 1 linha de mensagem
     // o corpo tem `sonda + (m - 1)` linhas com m linhas de mensagem; o bloco tem 1 (cabeçalho) + corpo
     const comLinhas = (total) => {
       const m = total - 1 - sonda + 1;
       const out = suiteNode({ 'f.test.mjs': caiCom('l', msgDe(Array.from({ length: m }, (_, i) => `m${i}`))) }).out;
-      assert.equal(1 + falhas(out).trechos[0].linhas.length, total, 'a sonda acertou o tamanho do bloco');
+      assert.equal(1 + falhasParaExibir(out).trechos[0].linhas.length, total, 'a sonda acertou o tamanho do bloco');
       return detalheDaFalha(out);
     };
     for (const rep of ['spec']) {
@@ -209,7 +209,7 @@ describe('gate-falha-mensagem', () => {
     const medir = (extra) => {
       const out = suiteNode({ 'h.test.mjs': caiCom('b', msgDe(msg(extra))) }).out;
       const d = detalheDaFalha(out);
-      return { d, b: bytes(d), bruto: bytes([`  falha 1 de 1: b (${falhas(out).trechos[0].local})`, ...falhas(out).trechos[0].linhas.map((l) => `  | ${l}`)]) };
+      return { d, b: bytes(d), bruto: bytes([`  falha 1 de 1: b (${falhasParaExibir(out).trechos[0].local})`, ...falhasParaExibir(out).trechos[0].linhas.map((l) => `  | ${l}`)]) };
     };
     const zero = medir(0).bruto;
     const alvo = (T) => { const m = medir(T - zero); assert.equal(m.bruto, T, `a sonda montou um bloco de ${T} bytes`); assert.ok(m.d.length <= 30, 'e dentro das 30 linhas'); return m; };
@@ -265,7 +265,7 @@ describe('gate-falha-mensagem', () => {
       assert.ok(d.length <= 30);
       const resto = /^ {2}\| \.\.\. cortado: mais (\d+) linha\(s\)$/.exec(d.at(-1));
       assert.ok(resto, 'a última linha diz quantas linhas ficaram de fora');
-      assert.equal(Number(resto[1]), falhas(out).trechos[0].linhas.length - (d.length - 2), 'e o número é o das linhas que não apareceram (a cortada pela metade conta como aparecida)');
+      assert.equal(Number(resto[1]), falhasParaExibir(out).trechos[0].linhas.length - (d.length - 2), 'e o número é o das linhas que não apareceram (a cortada pela metade conta como aparecida)');
     }
   });
 
@@ -317,7 +317,7 @@ describe('gate-falha-mensagem', () => {
 
   test('gate-falha-sem-trecho-cai-nas-40-linhas: resumo node sem corpo de falha (saída só com o nome) também não perde a saída', () => {
     const out = ['✖ so nome (1ms)', 'ℹ tests 1', 'ℹ fail 1'].join('\n');
-    assert.deepEqual(falhas(out).trechos, []);
+    assert.deepEqual(falhasParaExibir(out).trechos, []);
     assert.deepEqual(detalheDaFalha(out), ['  | ✖ so nome (1ms)', '  | ℹ tests 1', '  | ℹ fail 1']);
   });
 
@@ -325,7 +325,7 @@ describe('gate-falha-mensagem', () => {
     const fonte = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('p', () => { assert.equal(1, 2); });\ntest('q', () => { assert.equal(3, 4); });\n`;
     for (const rep of ['spec', 'tap']) {
       const out = suiteNode({ 'o.test.mjs': fonte }, rep).out;
-      const f = falhas(out).trechos;
+      const f = falhasParaExibir(out).trechos;
       assert.equal(f.length, 2, rep);
       for (const t of f) assert.notEqual(t.linhas.at(-1).trim(), '', `${rep}: ${t.nome} não termina em linha vazia`);
       for (const p of porCabecalho(detalheDaFalha(out))) assert.ok(p.corpo.length && !/^ {2}\| *$/.test(p.corpo.at(-1)), `${rep}: ${p.cab}`);
@@ -334,16 +334,16 @@ describe('gate-falha-mensagem', () => {
 
   test('gate-tap-sem-corpo-ou-cortado-nao-vira-trecho: not ok sem erro no YAML, ou YAML sem o fecho, cai nas 40 linhas', () => {
     const vazio = ['TAP version 13', 'not ok 1 - sem corpo', '  ---', '  duration_ms: 1', "  type: 'test'", "  location: '/x/y.test.mjs:1:1'", '  ...', '1..1', '# tests 1', '# fail 1'].join('\n');
-    assert.deepEqual(falhas(vazio).trechos, []);
+    assert.deepEqual(falhasParaExibir(vazio).trechos, []);
     assert.equal(detalheDaFalha(vazio).length, 10, 'sem trecho: a saída inteira (até 40 linhas)');
     const cortado = ['TAP version 13', 'not ok 1 - cortada', '  ---', '  error: |-', '    boom', ''].join('\n');
-    assert.deepEqual(falhas(cortado).trechos, [], 'sem o fecho do YAML não há trecho');
+    assert.deepEqual(falhasParaExibir(cortado).trechos, [], 'sem o fecho do YAML não há trecho');
     assert.deepEqual(detalheDaFalha(cortado), ['  | TAP version 13', '  | not ok 1 - cortada', '  |   ---', '  |   error: |-', '  |     boom']);
   });
 
   test('gate-spec-sem-linha-test-at: seção de falhas sem o `test at` (saída de outra versão do node) ainda separa uma falha da outra', () => {
     const out = ['ℹ tests 2', 'ℹ fail 2', '', '✖ failing tests:', '', '✖ a (1ms)', '  Error: boom a', '', '✖ b (2ms)', '  Error: boom b', '', 'test at c.test.mjs:9:9', 'ruído antes do nome', '✖ c (3ms)', '  Error: boom c', '', ''].join('\n');
-    assert.deepEqual(falhas(out).trechos, [{ nome: 'a', local: null, linhas: ['  Error: boom a'] }, { nome: 'b', local: null, linhas: ['  Error: boom b'] }, { nome: 'c', local: 'c.test.mjs:9:9', linhas: ['  Error: boom c'] }]);
+    assert.deepEqual(falhasParaExibir(out).trechos, [{ nome: 'a', local: null, linhas: ['  Error: boom a'] }, { nome: 'b', local: null, linhas: ['  Error: boom b'] }, { nome: 'c', local: 'c.test.mjs:9:9', linhas: ['  Error: boom c'] }]);
     const por = porCabecalho(detalheDaFalha(out));
     assert.deepEqual(por.map((p) => p.cab), ['  falha 1 de 3: a', '  falha 2 de 3: b', '  falha 3 de 3: c (c.test.mjs:9:9)'], 'sem local, sem parênteses');
     assert.deepEqual(por.map((p) => p.corpo), [['  |   Error: boom a'], ['  |   Error: boom b'], ['  |   Error: boom c']]);
@@ -380,7 +380,8 @@ describe('gate-falha-mensagem', () => {
     assert.match(por[0].cab, /^ {2}falha 1 de 1: novo \(/);
     assert.ok(por[0].corpo.some((l) => l.includes('5 !== 6')));
     assert.ok(!texto(r).includes('1 !== 2'), 'a mensagem do RED declarado não entra');
-    assert.ok(!RESUMO.test(texto(r)), 'o RED declarado tem trecho, só não é mostrado: nada ficou sem trecho');
+    assert.ok(RESUMO.test('  o resumo do runner conta 2 falha(s); 1 com mensagem acima (teste pai com subteste também conta no resumo)'), 'antes: o padrão casa quando a linha existe');
+    assert.ok(!r.relato.some((l) => RESUMO.test(l)), 'o RED declarado tem trecho, só não é mostrado: nada ficou sem trecho');
   });
 
   test('gate-sem-novo-so-red-mostra-todas: se toda falha está em red mas o gate reprova, o trecho mostra as que existem', () => {
@@ -548,6 +549,7 @@ describe('gate-falha-mensagem r2: nó pai, limpeza do cabeçalho, segredo, duas 
       assert.deepEqual(por.map((p) => p.cab.replace(/^ {2}falha (\d+) de (\d+): (\S+) .*$/, '$1/$2/$3')), ['1/4/a1', '2/4/a2', '3/4/b1', '4/4/b2'], `${rep}:\n${d.join('\n')}`);
       assert.deepEqual(por.map((p) => ['1 !== 2', '3 !== 4', '5 !== 6', '7 !== 8'].filter((m) => p.corpo.some((l) => l.includes(m))).length), [1, 1, 1, 1], rep);
       assert.ok(!d.some((l) => /ℹ|# (tests|pass|fail)|failing tests/.test(l)), `${rep}: o resumo não é mensagem`);
+      assert.equal(falhasParaExibir(out).declaradas, 4, `${rep}: o resumo soma as duas corridas (2 e 2)`);
     }
     const aninhada = suiteNode({ 'c.test.mjs': `import { test, describe } from 'node:test';\nimport assert from 'node:assert/strict';\ndescribe('G', () => { test('f', () => assert.equal(9, 8)); });\n` });
     const so = suiteNode({ 'a.test.mjs': `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('a1', () => assert.equal(1, 2));\n` });
@@ -586,11 +588,11 @@ describe('gate-falha-mensagem r2: nó pai, limpeza do cabeçalho, segredo, duas 
 
   test('gate-saida-anterior-para-na-linha-da-arvore: o que o arquivo imprimiu vai só até a linha do teste anterior (spec e TAP)', () => {
     const spec = ['✔ outro (1ms)', 'RUIDO-DO-OUTRO', 'CAUSA-DESTE', '✖ x.test.mjs (2ms)', 'ℹ tests 2', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at x.test.mjs:1:1', '✖ x.test.mjs (2ms)', "  'test failed'", ''].join('\n');
-    assert.deepEqual(falhas(spec).trechos, [{ nome: 'x.test.mjs', local: 'x.test.mjs:1:1', linhas: ['RUIDO-DO-OUTRO', 'CAUSA-DESTE', "  'test failed'"] }]);
+    assert.deepEqual(falhasParaExibir(spec).trechos, [{ nome: 'x.test.mjs', local: 'x.test.mjs:1:1', linhas: ['RUIDO-DO-OUTRO', 'CAUSA-DESTE', "  'test failed'"] }]);
     const dois = spec.replace("  'test failed'\n", "  'test failed'\n  mais uma linha de mensagem\n");
-    assert.deepEqual(falhas(dois).trechos[0].linhas, ["  'test failed'", '  mais uma linha de mensagem'], 'corpo com mais que a frase do node fica como está');
+    assert.deepEqual(falhasParaExibir(dois).trechos[0].linhas, ["  'test failed'", '  mais uma linha de mensagem'], 'corpo com mais que a frase do node fica como está');
     const tap = ['TAP version 13', 'ok 1 - antes', '# Subtest: outro', '# CAUSA-TAP', '# Subtest: x.test.mjs', 'not ok 2 - x.test.mjs', '  ---', '  duration_ms: 1', "  type: 'test'", "  location: '/a/x.test.mjs:1:1'", "  error: 'test failed'", '  ...', '1..2', '# tests 2', '# fail 1'].join('\n');
-    const t = falhas(tap).trechos;
+    const t = falhasParaExibir(tap).trechos;
     assert.equal(t.length, 1);
     assert.deepEqual(t[0].linhas.slice(0, 1), ['CAUSA-TAP']);
     assert.ok(!t[0].linhas.some((l) => /outro/.test(l)), 'não passa da linha da árvore anterior');
@@ -634,17 +636,17 @@ describe('gate-falha-mensagem r2: bordas do corte e da leitura (cada linha do c�
 
   test('gate-spec-bordas-da-leitura: seção na 1ª linha, `test at` colado ao título, `✖` sem árvore antes', () => {
     const linhas = ['✖ failing tests:', 'test at a.test.mjs:1:1', '✖ x (1ms)', '  Error: boom'];
-    assert.deepEqual(falhas(linhas.join('\n')).trechos, [{ nome: 'x', local: 'a.test.mjs:1:1', linhas: ['  Error: boom'] }], 'seção na linha 0, sem linha em branco depois do título');
-    assert.deepEqual(falhas(sintetica(["  'test failed'"])).trechos[0].linhas, ["  'test failed'"], 'sem a linha do arquivo na árvore não há saída anterior para juntar');
+    assert.deepEqual(falhasParaExibir(linhas.join('\n')).trechos, [{ nome: 'x', local: 'a.test.mjs:1:1', linhas: ['  Error: boom'] }], 'seção na linha 0, sem linha em branco depois do título');
+    assert.deepEqual(falhasParaExibir(sintetica(["  'test failed'"])).trechos[0].linhas, ["  'test failed'"], 'sem a linha do arquivo na árvore não há saída anterior para juntar');
     const comArvore = ['✔ ok (1ms)', 'RUIDO', '✖ x (1ms)', 'ℹ tests 2', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at a.test.mjs:1:1', '✖ x (1ms)', "  'test failed'", ''].join('\n');
-    assert.deepEqual(falhas(comArvore).trechos[0].linhas, ['RUIDO', "  'test failed'"], 'com a árvore, a saída anterior vem');
+    assert.deepEqual(falhasParaExibir(comArvore).trechos[0].linhas, ['RUIDO', "  'test failed'"], 'com a árvore, a saída anterior vem');
   });
 
   test('gate-tap-bordas-da-leitura: `not ok` na 1ª linha, YAML vazio seguido de outro, YAML que começa pela mensagem', () => {
     const primeira = ['not ok 1 - cheio', '  ---', '  error: na linha 0 da saída', '  ...', '1..1'].join('\n');
-    assert.deepEqual(falhas(primeira).trechos, [{ nome: 'cheio', local: null, linhas: ['error: na linha 0 da saída'] }], 'o `not ok` na 1ª linha da saída');
+    assert.deepEqual(falhasParaExibir(primeira).trechos, [{ nome: 'cheio', local: null, linhas: ['error: na linha 0 da saída'] }], 'o `not ok` na 1ª linha da saída');
     const out = ['not ok 1 - vazio', '  ---', '  ...', 'not ok 2 - cheio', '  ---', '  error: primeira linha do YAML', '  ...', '1..2'].join('\n');
-    const t = falhas(out).trechos;
+    const t = falhasParaExibir(out).trechos;
     assert.deepEqual(t, [{ nome: 'cheio', local: null, linhas: ['error: primeira linha do YAML'] }], 'o YAML vazio fecha no seu `...`, não no do vizinho');
   });
 
@@ -728,20 +730,20 @@ describe('gate-falha-mensagem r3: emoji no corte, rc 0 com RED, saída anterior,
 
   test('gate-saida-anterior-para-no-grupo-aberto: a linha `▶` da árvore fecha a saída anterior (spec)', () => {
     const spec = ['▶ grupo', 'CAUSA-DESTE', '✖ x.test.mjs (2ms)', 'ℹ tests 2', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at x.test.mjs:1:1', '✖ x.test.mjs (2ms)', "  'test failed'", ''].join('\n');
-    assert.deepEqual(falhas(spec).trechos[0].linhas, ['CAUSA-DESTE', "  'test failed'"]);
+    assert.deepEqual(falhasParaExibir(spec).trechos[0].linhas, ['CAUSA-DESTE', "  'test failed'"]);
   });
 
   test('gate-saida-anterior-comeca-em-branco: a linha em branco no topo da saída anterior não entra (spec e TAP)', () => {
     const spec = ['✔ outro (1ms)', '', 'CAUSA-DESTE', '✖ x.test.mjs (2ms)', 'ℹ tests 2', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at x.test.mjs:1:1', '✖ x.test.mjs (2ms)', "  'test failed'", ''].join('\n');
-    assert.deepEqual(falhas(spec).trechos[0].linhas, ['CAUSA-DESTE', "  'test failed'"]);
+    assert.deepEqual(falhasParaExibir(spec).trechos[0].linhas, ['CAUSA-DESTE', "  'test failed'"]);
     const tap = ['TAP version 13', 'ok 1 - antes', '# Subtest: outro', '# ', '# CAUSA-TAP', '# Subtest: x.test.mjs', 'not ok 2 - x.test.mjs', '  ---', '  duration_ms: 1', "  location: '/a/x.test.mjs:1:1'", "  error: 'test failed'", '  ...', '1..2', '# tests 2', '# fail 1'].join('\n');
-    assert.deepEqual(falhas(tap).trechos[0].linhas, ['CAUSA-TAP', "error: 'test failed'"]);
+    assert.deepEqual(falhasParaExibir(tap).trechos[0].linhas, ['CAUSA-TAP', "error: 'test failed'"]);
   });
 
   test('gate-todo-do-tap-nao-ganha-trecho: `not ok N - nome # TODO` não conta em fail nem ocupa vaga do teto', () => {
     const fonte = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('todo ruim', { todo: true }, () => assert.equal(3, 4));\ntest('normal', () => assert.equal(5, 6));\n`;
     const out = suiteNode({ 't.test.mjs': fonte }, 'tap').out;
-    assert.equal(falhas(out).declaradas, 1, 'o fail do node não conta o todo');
+    assert.equal(falhasParaExibir(out).declaradas, 1, 'o fail do node não conta o todo');
     const d = detalheDaFalha(out);
     const por = porCabecalho(d);
     assert.equal(por.length, 1, d.join('\n'));
@@ -778,7 +780,7 @@ describe('gate-falha-mensagem c2r2: o resumo conta o teste pai com subteste; a l
   test('gate-resumo-pai-com-subteste: t.test dentro do teste, em spec e em TAP: o resumo conta 2, a mensagem é 1', () => {
     for (const rep of ['spec', 'tap']) {
       const out = suiteNode({ 'p.test.mjs': PAI_T }, rep).out;
-      assert.equal(falhas(out).declaradas, 2, `${rep}: o node conta o pai e o filho`);
+      assert.equal(falhasParaExibir(out).declaradas, 2, `${rep}: o node conta o pai e o filho`);
       const d = detalheDaFalha(out);
       assert.equal(porCabecalho(d).length, 1, `${rep}: só o filho tem mensagem`);
       assert.equal(linhaResumo(d).length, 1, `${rep}: a linha, uma vez`);
@@ -789,7 +791,7 @@ describe('gate-falha-mensagem c2r2: o resumo conta o teste pai com subteste; a l
   test('gate-resumo-pai-describe-sem-a-linha: o describe não conta no resumo, então não há o que dizer', () => {
     for (const rep of ['spec', 'tap']) {
       const out = suiteNode({ 'd.test.mjs': PAI_D }, rep).out;
-      assert.equal(falhas(out).declaradas, 1, `${rep}: o describe não entra em fail`);
+      assert.equal(falhasParaExibir(out).declaradas, 1, `${rep}: o describe não entra em fail`);
       const d = detalheDaFalha(out);
       assert.equal(porCabecalho(d).length, 1, rep);
       assert.equal(linhaResumo(d).length, 0, `${rep}: ${d.join('\n')}`);
@@ -798,12 +800,12 @@ describe('gate-falha-mensagem c2r2: o resumo conta o teste pai com subteste; a l
 
   test('gate-resumo-pai-e-nome-com-quebra-juntos: os dois efeitos no mesmo resumo, só os números', () => {
     const spec = suiteNode({ 'p.test.mjs': PAI_T, 'q.test.mjs': QUEBRA }).out;
-    assert.equal(falhas(spec).declaradas, 3, 'spec: pai, filho e a quebra');
+    assert.equal(falhasParaExibir(spec).declaradas, 3, 'spec: pai, filho e a quebra');
     const ds = detalheDaFalha(spec);
     assert.equal(porCabecalho(ds).length, 1, 'spec: só o filho; o nome partido perdeu a mensagem');
     assert.deepEqual(numeros(ds), [3, 1], ds.at(-1));
     const tap = suiteNode({ 'p.test.mjs': PAI_T, 'q.test.mjs': QUEBRA }, 'tap').out;
-    assert.equal(falhas(tap).declaradas, 3, 'tap: o mesmo resumo');
+    assert.equal(falhasParaExibir(tap).declaradas, 3, 'tap: o mesmo resumo');
     const dt = detalheDaFalha(tap);
     assert.equal(porCabecalho(dt).length, 2, 'tap: o filho e a quebra (escapada) têm mensagem');
     assert.deepEqual(numeros(dt), [3, 2], dt.at(-1));
@@ -828,7 +830,7 @@ describe('gate-falha-mensagem c2r2: o marcador do leitor dentro do nome ou da me
       const fonte = `import { test } from 'node:test';\n${grupo.map((m, i) => `test(${JSON.stringify(`n${i} ${m}`)}, () => { throw new Error(${JSON.stringify(`MSG-${i}\n${m}\nFIM-${i}`)}); });`).join('\n')}\n`;
       for (const rep of ['spec', 'tap']) {
         const out = suiteNode({ 'm.test.mjs': fonte }, rep).out;
-        assert.equal(falhas(out).declaradas, grupo.length, `${rep} ${c}: o resumo conta só as falhas dos testes`);
+        assert.equal(falhasParaExibir(out).declaradas, grupo.length, `${rep} ${c}: o resumo conta só as falhas dos testes`);
         const d = detalheDaFalha(out, new Set());
         const por = porCabecalho(d);
         assert.equal(por.length, grupo.length, `${rep} ${c}: um trecho por teste, nenhum inventado nem escondido: ${d.length} linhas`);
@@ -843,7 +845,7 @@ describe('gate-falha-mensagem c2r2: o marcador do leitor dentro do nome ou da me
     const { dir, base } = repo();
     const r = await avaliar({ wt: dir, base, suites: [{ nome: 's', cmd: suiteNode({ 'm.test.mjs': `import { test } from 'node:test';\ntest('a ℹ fail 9', () => { throw new Error('# fail 9\\nℹ fail 9'); });\n` }).cmd }] });
     assert.equal(r.reprova, 1, texto(r));
-    assert.ok(!r.relato.some((l) => /declarada\(s\)/.test(l)), 'o motivo não inventa falhas declaradas pela mensagem');
+    assert.ok(!r.relato.some((l) => /^ {2}o resumo do runner conta/.test(l)), 'a linha do resumo não inventa falhas declaradas pela mensagem');
   });
 
   test('gate-todo-no-nome-de-teste-que-cai: o nome tem # TODO e o teste cai de verdade (TAP e spec) ⇒ o trecho dele aparece', () => {
@@ -866,9 +868,9 @@ describe('gate-falha-mensagem c2r2: nome que começa pelo título da seção ou 
     const fonte = `import { test } from 'node:test';\n${nomes.map((n, i) => `test(${JSON.stringify(n)}, () => { throw new Error('MSG-${i}'); });`).join('\n')}\n`;
     for (const rep of ['spec', 'tap']) {
       const out = suiteNode({ 'n.test.mjs': fonte }, rep).out;
-      const f = falhas(out);
+      const f = falhasParaExibir(out);
       assert.equal(f.declaradas, 3, rep);
-      assert.deepEqual([...f.nomes].sort(), [...nomes].sort(), `${rep}: os 3 nomes são reconhecidos`);
+      assert.deepEqual(f.trechos.map((t) => t.nome).sort(), [...nomes].sort(), `${rep}: os 3 nomes são reconhecidos para exibir`);
       const por = porCabecalho(detalheDaFalha(out));
       assert.equal(por.length, 3, `${rep}: um trecho para cada`);
       for (const [i, n] of nomes.entries()) assert.ok(por[i].cab.includes(`: ${n} (`) && por[i].corpo.some((l) => l.includes(`MSG-${i}`)), `${rep}: ${n}: ${por[i].cab}`);
@@ -880,15 +882,177 @@ describe('gate-falha-mensagem c2r2: o resumo do node só vale na coluna 0, e a s
   test('gate-nome-comeca-por-failing-tests-com-pai: `failing tests: x` na coluna 0 antes de um describe que cai não abre a seção (o pai não vira nome)', () => {
     const fonte = `import { test, describe } from 'node:test';\ntest('failing tests: x', () => { throw new Error('MSG-X'); });\ndescribe('G', () => { test('inner', () => { throw new Error('MSG-I'); }); });\n`;
     const out = suiteNode({ 'g.test.mjs': fonte }).out;
-    const f = falhas(out);
+    const f = falhasParaExibir(out);
     assert.equal(f.declaradas, 2);
-    assert.deepEqual([...f.nomes].sort(), ['failing tests: x', 'inner']);
+    assert.deepEqual(f.trechos.map((t) => t.nome).sort(), ['failing tests: x', 'inner']);
     assert.equal(porCabecalho(detalheDaFalha(out)).length, 2);
   });
 
   test('gate-resumo-do-node-na-coluna-0: a mensagem que traz `ℹ fail 9` e `# fail 9` não muda a contagem do resumo (spec e TAP)', () => {
     const fonte = `import { test } from 'node:test';\ntest('a', () => { throw new Error('# fail 9\\nℹ fail 9\\nℹ tests 9\\n# pass 9'); });\n`;
-    const medidas = ['spec', 'tap'].map((rep) => ({ rep, c: contagem(suiteNode({ 'r.test.mjs': fonte }, rep).out) }));
-    for (const { rep, c } of medidas) assert.deepEqual({ tests: c.tests, pass: c.pass, fail: c.fail }, { tests: 1, pass: 0, fail: 1 }, rep);
+    for (const rep of ['spec', 'tap']) {
+      const out = suiteNode({ 'r.test.mjs': fonte }, rep).out;
+      assert.equal(falhasParaExibir(out).declaradas, 1, `${rep}: a contagem que a linha do resumo usa é a da coluna 0`);
+      assert.equal(linhaResumo(detalheDaFalha(out)).length, 0, `${rep}: a mensagem com 'fail 9' não inventa falha sem trecho`);
+    }
+  });
+});
+
+// A tabela abaixo foi medida rodando a 2.9.0 (gate-task.mjs da base 75f79d22) nas mesmas saídas: reprova, nomes de `falhas`, `declaradas` e a linha do veredito.
+const E_RUIM = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('x cai', () => assert.equal(2, 1));\n`;
+const E_BOM = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('y passa', () => assert.equal(1, 1));\n`;
+const E_DESC = `import { test, describe } from 'node:test';\nimport assert from 'node:assert/strict';\ndescribe('G', () => { test('inner', () => assert.equal(2, 1)); });\n`;
+const E_TESTS = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('tests do x', () => assert.equal(2, 1));\n`;
+const recua2 = (s) => s.split('\n').map((l) => `  ${l}`).join('\n');
+const prefixa = (p, s) => s.split('\n').map((l) => (l === '' ? l : `${p}${l}`)).join('\n');
+const VITEST = ' Test Files  1 passed (1)\n      Tests  3 passed (3)\n   Duration  1.2s\n';
+let cenasMemo = null;
+function cenasDoVeredito() {
+  if (cenasMemo) return cenasMemo;
+  const cenas = [];
+  for (const rep of ['spec', 'tap']) {
+    const ruim = suiteNode({ 'a.test.mjs': E_RUIM }, rep).out; const bom = suiteNode({ 'a.test.mjs': E_BOM }, rep).out; const rt = suiteNode({ 'a.test.mjs': E_TESTS }, rep).out; const dsc = suiteNode({ 'a.test.mjs': E_DESC }, rep).out;
+    cenas.push([`${rep}-RED-novo`, ruim, 1, []], [`${rep}-RED-conhecido`, ruim, 1, ['x cai']], [`${rep}-RED-conhecido-rc0`, ruim, 0, ['x cai']], [`${rep}-so-verde`, bom, 0, []],
+      [`${rep}-vermelho-e-verde-em-sequencia-rc0`, ruim + bom, 0, []], [`${rep}-vermelho-e-verde-em-sequencia-rc1`, ruim + bom, 1, ['x cai']],
+      [`${rep}-recuado-vermelho-mais-verde`, `${recua2(ruim)}\n${bom}`, 0, []], [`${rep}-recuado-verde`, recua2(bom), 0, []],
+      [`${rep}-recuado-RED-conhecido`, recua2(ruim), 1, ['x cai']], [`${rep}-recuado-RED-novo`, recua2(ruim), 1, []],
+      [`${rep}-pnpm-verde`, prefixa('v/a test: ', bom), 0, []], [`${rep}-pnpm-RED-conhecido`, prefixa('v/a test: ', ruim), 1, ['x cai']],
+      [`${rep}-turbo-verde`, prefixa('@m/a:test: ', bom), 0, []], [`${rep}-turbo-recuado-verde`, prefixa('@m/a:test:   ', bom), 0, []], [`${rep}-turbo-RED-novo`, prefixa('@m/a:test: ', ruim), 1, []],
+      [`${rep}-nome-tests-RED`, rt, 1, ['tests do x']], [`${rep}-describe-pai-RED-conhecido`, dsc, 1, ['inner']], [`${rep}-describe-pai-recuado-RED-conhecido`, recua2(dsc), 1, ['inner']], [`${rep}-describe-pai-RED-novo`, dsc, 1, []]);
+  }
+  cenas.push(['vitest-verde', VITEST, 0, []], ['vitest-falha-rc0', ' Test Files  1 failed (1)\n      Tests  1 failed | 3 passed (4)\n', 0, []], ['vitest-falha-rc1', ' ✖ esperado\n Test Files  1 failed (1)\n      Tests  1 failed | 2 passed (3)\n', 1, ['esperado']],
+    ['jest-verde', 'Test Suites: 1 passed, 1 total\nTests:       3 passed, 3 total\n', 0, []], ['jest-falha-rc1', 'Test Suites: 1 failed, 1 total\nTests:       1 failed, 3 passed, 4 total\n', 1, []],
+    ['jest-falha-rc0', 'Tests:       1 failed, 3 passed, 4 total\n', 0, []], ['vitest-seguido-de-node-recuado', `${VITEST}  ℹ tests 1\n  ℹ pass 0\n  ℹ fail 1\n`, 0, []]);
+  cenasMemo = cenas;
+  return cenas;
+}
+const TABELA_2_9_0 = [
+  ['spec-RED-novo', 1, ['x cai'], 1, 'FALHA s rc=1'],
+  ['spec-RED-conhecido', 0, ['x cai'], 1, 'ok s só RED conhecido: 1'],
+  ['spec-RED-conhecido-rc0', 1, ['x cai'], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['spec-so-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['spec-vermelho-e-verde-em-sequencia-rc0', 1, ['x cai'], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['spec-vermelho-e-verde-em-sequencia-rc1', 0, ['x cai'], 1, 'ok s só RED conhecido: 1'],
+  ['spec-recuado-vermelho-mais-verde', 1, ['x cai'], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['spec-recuado-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['spec-recuado-RED-conhecido', 0, ['x cai'], 1, 'ok s só RED conhecido: 1'],
+  ['spec-recuado-RED-novo', 1, ['x cai'], 1, 'FALHA s rc=1'],
+  ['spec-pnpm-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['spec-pnpm-RED-conhecido', 2, [], 1, 'FALHA s rc=1'],
+  ['spec-turbo-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['spec-turbo-recuado-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['spec-turbo-RED-novo', 1, [], 1, 'FALHA s rc=1'],
+  ['spec-nome-tests-RED', 2, [], 1, 'FALHA s rc=1'],
+  ['spec-describe-pai-RED-conhecido', 0, ['inner'], 1, 'ok s só RED conhecido: 1'],
+  ['spec-describe-pai-recuado-RED-conhecido', 0, ['inner'], 1, 'ok s só RED conhecido: 1'],
+  ['spec-describe-pai-RED-novo', 1, ['inner'], 1, 'FALHA s rc=1'],
+  ['tap-RED-novo', 1, ['x cai'], 1, 'FALHA s rc=1'],
+  ['tap-RED-conhecido', 0, ['x cai'], 1, 'ok s só RED conhecido: 1'],
+  ['tap-RED-conhecido-rc0', 1, ['x cai'], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['tap-so-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['tap-vermelho-e-verde-em-sequencia-rc0', 1, ['x cai'], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['tap-vermelho-e-verde-em-sequencia-rc1', 0, ['x cai'], 1, 'ok s só RED conhecido: 1'],
+  ['tap-recuado-vermelho-mais-verde', 1, ['x cai'], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['tap-recuado-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['tap-recuado-RED-conhecido', 0, ['x cai'], 1, 'ok s só RED conhecido: 1'],
+  ['tap-recuado-RED-novo', 1, ['x cai'], 1, 'FALHA s rc=1'],
+  ['tap-pnpm-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['tap-pnpm-RED-conhecido', 2, [], 1, 'FALHA s rc=1'],
+  ['tap-turbo-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['tap-turbo-recuado-verde', 0, [], 0, 'ok s verde: 1 teste(s)'],
+  ['tap-turbo-RED-novo', 1, [], 1, 'FALHA s rc=1'],
+  ['tap-nome-tests-RED', 2, [], 1, 'FALHA s rc=1'],
+  ['tap-describe-pai-RED-conhecido', 1, ['inner','G'], 1, 'FALHA s rc=1'],
+  ['tap-describe-pai-recuado-RED-conhecido', 1, ['inner','G'], 1, 'FALHA s rc=1'],
+  ['tap-describe-pai-RED-novo', 1, ['inner','G'], 1, 'FALHA s rc=1'],
+  ['vitest-verde', 0, [], 0, 'ok s verde: 3 teste(s)'],
+  ['vitest-falha-rc0', 1, [], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['vitest-falha-rc1', 1, ['esperado'], 1, 'FALHA s rc=1'],
+  ['jest-verde', 0, [], 0, 'ok s verde: 3 teste(s)'],
+  ['jest-falha-rc1', 1, [], 1, 'FALHA s rc=1'],
+  ['jest-falha-rc0', 1, [], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+  ['vitest-seguido-de-node-recuado', 1, [], 1, 'FALHA s rc=0 mas a saída declara fail 1'],
+];
+
+describe('gate-falha-mensagem c3: o veredito e o rc são os da 2.9.0', () => {
+  /** Roda as cenas da tabela cujo nome casa com \`filtro\` e compara com o que a 2.9.0 deu: reprova, nomes de \`falhas\`, resumo declarado e a linha do veredito. */
+  async function confereTabela(filtro) {
+    const cenas = cenasDoVeredito();
+    assert.deepEqual(cenas.map((c) => c[0]), TABELA_2_9_0.map((t) => t[0]), 'a tabela e as cenas têm os mesmos nomes, na mesma ordem');
+    let n = 0;
+    for (const [i, [nome, txt, rc, red]] of cenas.entries()) {
+      if (!filtro.test(nome)) continue;
+      n++;
+      const [, reprova, nomes, declaradas, linha] = TABELA_2_9_0[i];
+      const { dir, base } = repo();
+      const f = join(mkdtempSync(join(RAIZ, 'o-')), 'saida.txt');
+      writeFileSync(f, txt);
+      writeFileSync(`${f}.sh`, `cat '${f}'\nexit ${rc}\n`);
+      const r = await avaliar({ wt: dir, base, red, suites: [{ nome: 's', cmd: `bash ${f}.sh` }] });
+      const k = falhas(txt);
+      assert.equal(r.reprova, reprova, `${nome}: reprova\n${texto(r)}`);
+      assert.deepEqual(k.nomes, nomes, `${nome}: os nomes que se comparam ao --red`);
+      assert.equal(k.declaradas, declaradas, `${nome}: o resumo declarado`);
+      const veredito = (r.relato.find((l) => /^(FALHA|ok) +s /.test(l)) ?? '').replace(/\s+/g, ' ').replace(/ \(\d+(\.\d+)?s\).*$/, '');
+      assert.equal(veredito, linha, `${nome}: a linha do veredito`);
+    }
+    assert.ok(n > 0, 'o filtro pegou alguma cena');
+    return n;
+  }
+
+  test('gate-veredito-igual-a-2-9-0: spec, TAP, resumo recuado, prefixo de pnpm e turbo, vitest e jest, vermelho com verde, RED conhecido e novo dão o mesmo rc e os mesmos nomes', async () => {
+    assert.equal(await confereTabela(/./), TABELA_2_9_0.length);
+  });
+
+  test('gate-veredito-secao-recuada-como-na-2-9-0: a seção \`✖ failing tests:\` recuada (saída de \`| sed\`) ainda dá os nomes só dela, e o describe pai não vira nome', async () => {
+    await confereTabela(/describe-pai/);
+  });
+
+  test('gate-veredito-nome-tests-como-na-2-9-0: teste chamado \`tests do x\` em --red segue sem ser reconhecido (reprova), como na 2.9.0', async () => {
+    await confereTabela(/nome-tests/);
+  });
+
+  test('gate-veredito-nome-do-tap-como-na-2-9-0: os nomes \`not ok N - nome\` do TAP, com e sem recuo, entram no --red como na 2.9.0', async () => {
+    await confereTabela(/^tap-(RED|recuado-RED)/);
+  });
+
+  test('gate-veredito-rc0-com-fail-como-na-2-9-0: rc 0 com fail declarado reprova (vermelho e verde em sequência, vitest, jest, node recuado depois do vitest)', async () => {
+    await confereTabela(/rc0|em-sequencia|seguido/);
+  });
+
+  test('gate-veredito-resumo-recuado-conta-como-na-2-9-0: `node --test ruim | sed` com verde depois reprova (rc 0 mas fail 1) e verde recuado sozinho passa', async () => {
+    for (const rep of ['spec', 'tap']) {
+      const ruim = suiteNode({ 'a.test.mjs': E_RUIM }, rep).out; const bom = suiteNode({ 'a.test.mjs': E_BOM }, rep).out;
+      assert.equal(contagem(`${recua2(ruim)}\n${bom}`).fail, 1, `${rep}: o resumo recuado de um teste que cai conta`);
+      assert.equal(contagem(recua2(bom)).tests, 1, `${rep}: o resumo recuado verde conta`);
+      assert.equal(contagem(`@m/a:test:   ℹ tests 1\n@m/a:test:   ℹ pass 1\n@m/a:test:   ℹ fail 0`).pass, 1, `${rep}: prefixo de turbo e recuo`);
+    }
+  });
+});
+
+describe('gate-falha-mensagem c3: a exibição lê a seção só na linha inteira', () => {
+  test('gate-secao-so-na-linha-inteira: um teste `failing tests: a` que cai na coluna 0, e logo abaixo um teste de nome com quebra que cai ⇒ 2 trechos, os da seção, sem a continuação da árvore', () => {
+    const fonte = `import { test } from 'node:test';\ntest('failing tests: a', () => { throw new Error('MSG-A'); });\ntest('b\\n  continua', () => { throw new Error('MSG-B'); });\n`;
+    const out = suiteNode({ 'h.test.mjs': fonte }).out;
+    assert.ok(/^✖ failing tests: a \(/m.test(out) && /^✖ b$/m.test(out) && /^ {2}continua \(/m.test(out), 'a cena: o nome do teste na coluna 0 e a continuação recuada do próximo na árvore');
+    const t = falhasParaExibir(out).trechos;
+    assert.deepEqual(t.map((x) => x.nome), ['failing tests: a', 'b'], JSON.stringify(t));
+    assert.equal(t[1].linhas.filter((l) => /continua \(/.test(l)).length, 1, 'a continuação do nome vem uma vez, no trecho da seção');
+  });
+});
+
+describe('gate-falha-mensagem c3: o padrão de uma asserção negativa casa quando a linha existe', () => {
+  test('gate-negativas-casam: cada regex ancorada que o arquivo usa para dizer que uma linha NÃO aparece casa numa linha que a traga', () => {
+    const casos = [
+      [RESUMO, '  o resumo do runner conta 3 falha(s); 1 com mensagem acima (teste pai com subteste também conta no resumo)'],
+      [/duration_ms|^ {2}\| type:|location:/, '  | type: test'],
+      [/^ {2}\|/, '  | uma linha da mensagem'],
+      [/^ {2}(\| |falha \d)/, '  falha 1 de 1: x'],
+      [/^ {2}falha \d/m, '  falha 1 de 1: x'],
+      [/^GATE VERDE/, 'GATE VERDE tudo'],
+      [/^ {2}o resumo do runner conta/, '  o resumo do runner conta 2 falha(s); 1 com mensagem acima'],
+    ];
+    for (const [re, linha] of casos) assert.ok(re.test(linha), `${re} casa em ${JSON.stringify(linha)}`);
+    assert.equal(RESUMO.test(`primeira\n${casos[0][1]}\nultima`), false, 'o RESUMO sem a flag m não casa no relato inteiro: as asserções o usam por linha');
   });
 });
