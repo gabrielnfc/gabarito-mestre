@@ -652,7 +652,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
   "de": "if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, busca });",
   "para": "if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, busca: novaBusca(opcoes) });",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-acerto-um-prazo-so\" test/leitores-plano-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-acerto-o-prazo-nao-recomeca\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
