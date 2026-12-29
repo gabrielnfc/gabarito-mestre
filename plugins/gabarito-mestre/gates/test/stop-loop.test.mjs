@@ -3208,7 +3208,7 @@ test('stop-executor-orquestrador-nao-para: task do executor orquestrador, retoma
   const minha = nasce(DONA('S1'));
   const r1 = stop(minha);
   bloqueia(r1, /T1/);
-  assert.match(r1.json.reason, /\.harness\/worktrees\/T1/);
+  assert.match(r1.json.reason, /\.harness\/worktrees\/GM-10\/T1/);
   assert.doesNotMatch(r1.json.reason, /nao_conseguiu|reabra/);
   for (let i = 0; i < 2; i += 1) { const r = stop(minha); avisa(r, /a ação já foi pedida/); assert.doesNotMatch(r.json.systemMessage, /nao_conseguiu|parou/); }
   assert.equal(linhasDoDiario(minha).filter((e) => e.tipo === 'loop.parar').length, 0);

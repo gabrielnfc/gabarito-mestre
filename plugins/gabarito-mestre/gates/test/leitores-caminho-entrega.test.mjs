@@ -1,7 +1,7 @@
 /**
  * GM-37 T7 (REQ-PAR-1): os 3 leitores de produção do caminho da worktree que moram fora do CLI do loop (db-template, harness-doctor, stop-loop) aceitam
  * os dois caminhos (`.harness/worktrees/<entrega>/<task>`, novo, e `.harness/worktrees/<task>`, antigo). Cada estado do `acharWorktree` (achada, ausente,
- * git_falhou) de cada leitor tem 1 cena pelo comando real. As cenas montam a worktree nova à mão (`git worktree add`): o `abrir` ainda cria no caminho antigo.
+ * git_falhou) de cada leitor tem 1 cena pelo comando real. As cenas montam a worktree nova à mão (`git worktree add`).
  * Mutações: test/mutacoes/gm37-t7.json.
  */
 import { test, describe } from 'node:test';
@@ -584,7 +584,7 @@ describe('stop: a pasta que existe e o git parado', () => {
     assert.match(comPonteiro.reason, /continua em \.harness\/worktrees\/GM-10\/T1;/);
     const reserva = saidaParaAcao({ tipo: 'continuar', task: 'T1' }, 'GM-10', onde);
     assert.match(reserva.reason, /continua em \.harness\/worktrees\/T1;/);
-    assert.match(bloqueia(stop(raiz)), /continua em \.harness\/worktrees\/T1;/, 'pelo comando real');
+    assert.match(bloqueia(stop(raiz)), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'pelo comando real');
   });
 
   test('stop-cita-a-pasta-que-existe: sem o resultado da busca o texto é o de sempre (puro, 2 argumentos)', () => {
@@ -642,7 +642,7 @@ describe('stop: a pasta que existe e o git parado', () => {
     worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
     const reg = novoRegistro();
     const motivo = bloqueia(stop(raiz, { path: `${gitFalso({ trava: ['worktree'], registro: reg })}:${process.env.PATH}` }));
-    assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/, 'a pasta nova, que só o registro diz (o ponteiro do núcleo é a antiga)');
+    assert.match(motivo, /continua em \.harness\/worktrees\/GM-10\/T1;/, 'a pasta nova, que só o registro diz (sem perguntar ao git)');
     assert.equal(chamouWorktree(reg), false, lerRegistro(reg).join(' | '));
   });
 
