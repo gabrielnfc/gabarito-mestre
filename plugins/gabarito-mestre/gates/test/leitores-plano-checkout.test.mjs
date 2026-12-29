@@ -560,7 +560,7 @@ test('encerrar-plano-json-da-pr-e-o-da-raiz: a PR que só mexe em .harness/entre
   assert.match(msg, /Prova: GM-20: \.harness\/entregas\/GM-20\/plano\.json/);
 });
 
-test('encerrar-dois-secundarios-avisa: a entrega em 2 checkouts com plano na raiz lê o da raiz, sem procura e sem aviso; sem a pasta na raiz a recusa entrega_inexistente cita o aviso (T9af, T9ag)', () => {
+test('encerrar-dois-secundarios-avisa: a entrega em 2 checkouts com plano na raiz lê o da raiz, sem procura e sem aviso; sem a pasta na raiz a recusa entrega_inexistente cita o aviso (T9ag)', () => {
   const m = mundo();
   const b1 = secundario(m, ID, 'a'); secundario(m, ID, 'c');
   plano(m.raiz, ID, TASKS('T1'));
@@ -663,7 +663,7 @@ test('encerrar-conteudo-plano-da-outra-que-nao-se-le: o plano.json da outra entr
   assert.match(msg, /ilegível/);
 });
 
-test('encerrar-orcamento-do-plano: o git travado ao achar o checkout morre no prazo curto, 1 vez por comando (o lote de 20 não o pergunta de novo por entrega), recusa pr_nao_conferido com a causa sem gravar; o prazo do git volta ao padrão (T9z, T9aa, T9ab, T9ce, T9bk2, T9cv)', async () => {
+test('encerrar-orcamento-do-plano: o git travado ao achar o checkout morre no prazo curto, 1 vez por comando (o lote de 20 não o pergunta de novo por entrega), recusa pr_nao_conferido com a causa sem gravar; o prazo do git volta ao padrão (T9z, T9aa, T9ab, T9bk2, T9cv)', async () => {
   const m = mundo();
   secundario(m);
   const ids = Array.from({ length: 20 }, (_, i) => `GM-${30 + i}`);
@@ -956,7 +956,7 @@ test('encerrar-conteudo-so-quem-nao-tem-plano-na-raiz-vai-ao-git: na prova pelo 
   assert.deepEqual(git.chamadas().filter((c) => /^log -1 --format=%ct|^status --porcelain/.test(c)), []);
 });
 
-test('encerrar-aviso-em-processo: o sucesso com plano na raiz não leva `aviso_plano` nem `mensagem`; a recusa sem aviso não ganha o texto do aviso; o prazo sem folga para a procura recusa pr_nao_conferido no acerto (T9bj, T9bj2, T9bk, T9cd, T9cq)', async () => {
+test('encerrar-aviso-em-processo: o sucesso com plano na raiz não leva `aviso_plano` nem `mensagem`; a recusa sem aviso não ganha o texto do aviso; o prazo sem folga para a procura recusa pr_nao_conferido no acerto (T9bj, T9bk, T9cd, T9cq)', async () => {
   const m = mundo();
   const b1 = secundario(m, ID, 'a'); secundario(m, ID, 'c');
   plano(m.raiz, ID, TASKS('T1'));
@@ -1372,7 +1372,7 @@ test('encerrar-conteudo-outra-ilegivel-na-raiz-nao-procura: o plano.json da outr
   assert.deepEqual(chamadasDaProcura(git), []);
 });
 
-test('encerrar-acerto-um-prazo-so: depois de uma procura a prova recebe só o que o prazo do comando deixa (menos a folga da gravação); sem procura (plano na raiz) recebe o orçamento inteiro dela (T9cf, T9cu)', async () => {
+test('encerrar-acerto-um-prazo-so: depois de uma procura a prova recebe só o que o prazo do comando deixa (menos a folga da gravação); sem procura (plano na raiz) recebe o orçamento inteiro dela (T9cu)', async () => {
   const gh = (pr, tempos) => (n, cwd, t) => { tempos.push(t); return { status: 0, stdout: JSON.stringify(prJson(10, pr)), stderr: '' }; };
   { // plano só no secundário: a procura roda, a prova tira do que resta de 4,5 s
     const m = mundo();
