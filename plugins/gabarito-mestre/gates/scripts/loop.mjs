@@ -1052,9 +1052,9 @@ function jaAberta(c, task, branch, v) {
 }
 
 /** A config que a worktree vai ter: a do commit base (HEAD), não a do working tree. Ausente ou ilegível no commit ⇒ `{}` (o conferir recusa pela falta de gates.suites). */
-function configDoCommit(raiz) {
+function configDoCommit(raiz, commit = 'HEAD') {
   try {
-    const cfg = JSON.parse(git(raiz, 'show', 'HEAD:harness.config.json'));
+    const cfg = JSON.parse(git(raiz, 'show', `${commit}:harness.config.json`));
     return cfg !== null && typeof cfg === 'object' && !Array.isArray(cfg) ? cfg : {};
   } catch { return {}; }
 }
@@ -1311,6 +1311,7 @@ function fechar(c, task) {
   const v = validarDb(cfg ?? {});
   if (!v.ok) throw new Falha('db_invalido', v.erro);
   let banco = 'n/a';
+  const aviso = v.na ? avisoDeBancoEsquecido(c, task) : [];
   if (!v.na) {
     try {
       banco = soltar(v.db, c.entrega, task).estado;
@@ -1340,7 +1341,15 @@ function fechar(c, task) {
   if (existsSync(wt)) throw new Falha('remove_falhou', `git worktree remove saiu sem erro, mas ${relative(c.raiz, wt)} continua existindo`, { banco });
   soltarPastaDaEntrega(c); // a última task fechada leva a pasta da entrega
   const br = soltarBranch(c, task);
-  return { task, worktree: wt, removida: true, banco, ignorados_removidos: ignorados, ...br };
+  return { task, worktree: wt, removida: true, banco, ignorados_removidos: ignorados, ...br, ...(aviso.length > 0 ? { aviso } : {}) };
+}
+
+/** GM-37 T8: a config lida agora não tem `db` e a do commit em que a task abriu tem (o checkout da entrega sumiu, foi recriado ou trocado): o banco clonado pode ter ficado, e o `fechar` o diz, com o comando que o solta. */
+function avisoDeBancoEsquecido(c, task) {
+  let cfg;
+  try { cfg = configDoCommit(c.raiz, git(c.raiz, 'config', '--get', `branch.${ramo(c, task)}.gabaritoBaseSha`)); } catch { return []; /* sem a base gravada: nada a comparar */ }
+  if (cfg.db === undefined) return [];
+  return [`o banco ${nomeBanco(c.entrega, task)} pode ter ficado: a config do commit em que ${task} abriu tem db, e a lida agora${noCheckout(c, checkoutDe(c)) || ' na raiz principal'} não; numa pasta com a config da entrega, rode db-template.mjs soltar ${task} --entrega ${c.entrega}`];
 }
 
 /**
@@ -1601,7 +1610,7 @@ async function integrar(c, plano, task, opcoes = {}) {
     if (git(wt, 'rev-parse', 'HEAD') !== alvo || git(wt, 'rev-parse', `refs/heads/${branch}`) !== alvo) {
       throw new Falha('head_mudou', `o HEAD da ${branch} mudou entre o gate (${alvo.slice(0, 12)}) e o merge: o gate não viu o que entraria; sem merge nem evento`, nada);
     }
-    esquecerWorktrees(c.raiz); // o gate demorou: o checkout da entrega pode ter mudado de branch ou de pasta desde a primeira pergunta
+    esquecerWorktrees(c.raiz); // o gate demorou: o checkout da entrega pode ter mudado de branch ou de pasta, e a pasta antiga da task (que o fechar solta abaixo) ter passado a outra entrega
     const destino = destinoDaEscrita(c, 'base_divergente', nada, 'sem merge nem evento');
     if (destino.branch !== base) throw new Falha('base_divergente', `o checkout ${destino.caminho} deixou ${base} antes do merge (está em ${destino.branch}): volte a ${base} nele e repita; sem merge nem evento`, nada);
 
@@ -1632,7 +1641,6 @@ async function integrar(c, plano, task, opcoes = {}) {
     throw new Falha('evento_nao_gravado', `o merge da ${branch} ENTROU em ${base}, mas o evento task.integrada NÃO foi gravado (${causa}); fechar não foi chamado`, { merge: true, evento: false });
   }
   let fechada;
-  esquecerWorktrees(c.raiz); // o gate demorou: a pasta antiga pode ter passado à branch de outra entrega depois da lista lida no começo
   try {
     fechada = fechar(c, task);
   } catch (e) {

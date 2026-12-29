@@ -98,7 +98,7 @@
   {
     "nome": "T6g_o_integrar_fecha_pela_lista_de_antes_do_gate",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "  esquecerWorktrees(c.raiz); // o gate demorou: a pasta antiga pode ter passado à branch de outra entrega depois da lista lida no começo\n",
+    "de": "    esquecerWorktrees(c.raiz); // o gate demorou: o checkout da entrega pode ter mudado de branch ou de pasta, e a pasta antiga da task (que o fechar solta abaixo) ter passado a outra entrega\n",
     "para": "",
     "teste": "node --experimental-strip-types --test --test-name-pattern=integrar-nao-fecha-a-de-outra-no-gate test/loop-caminho-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
