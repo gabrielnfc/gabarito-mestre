@@ -67,6 +67,10 @@ after(() => {
 
 /** Onde o `abrir` cria a worktree da task. A única linha que a T6 vira para `<entrega>/<task>`. */
 export const PASTA_DO_ABRIR = (dir, _entrega, t) => join(dir, '.harness', 'worktrees', t);
+/** A entrega do checkout, pela branch (lida do HEAD, sem git): `enabler/GM-11-x` ⇒ GM-11; sem id na branch, GM-10 (a pasta de entregas do ambiente). */
+export const entregaDoCheckout = (dir) => {
+  try { return /(?:^|\/)([A-Z]+-\d+)(?:-|$)/.exec(readFileSync(join(dir, '.git', 'HEAD'), 'utf8').trim().replace(/^ref: refs\/heads\//, ''))?.[1] ?? 'GM-10'; } catch { return 'GM-10'; }
+};
 /** A worktree no disco: `<entrega>/<task>` se existe, senão `<task>`; sem nenhuma, onde o `abrir` cria. */
 export const acharWt = (dir, entrega, t) => [join(dir, '.harness', 'worktrees', entrega, t), join(dir, '.harness', 'worktrees', t)].find((p) => existsSync(p)) ?? PASTA_DO_ABRIR(dir, entrega, t);
 
@@ -143,7 +147,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
   let seq = 0;
   const amb = {
     dir, entregas, env, tmpSistema, gitLog, psqlLog, estado, psql: join(psqlDir, 'psql'),
-    wt: (t) => acharWt(dir, 'GM-10', t),
+    wt: (t) => acharWt(dir, entregaDoCheckout(dir), t),
     cli(args, { cwd = dir, extra = {} } = {}) {
       const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...env, ...extra } });
       let j = null;
@@ -168,7 +172,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
       amb.fechar();
     },
     commitNaWt(t, arquivo, conteudo = 'x\n', msg = 'feat(GM-10): trabalho') {
-      const w = acharWt(dir, 'GM-10', t);
+      const w = acharWt(dir, entregaDoCheckout(dir), t);
       mkdirSync(dirname(join(w, arquivo)), { recursive: true });
       writeFileSync(join(w, arquivo), conteudo);
       g(w, 'add', arquivo);
