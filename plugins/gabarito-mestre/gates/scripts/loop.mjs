@@ -83,7 +83,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
-import { acharWorktree, caminhoDaWorktree, checkoutParaEscrever, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees, provarCheckout } from '../lib/base-entrega.mjs';
+import { acharWorktree, caminhoDaWorktree, checkoutParaEscrever, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees, provarCheckout, worktreesDe } from '../lib/base-entrega.mjs';
 import { PADROES } from '../lib/git.mjs';
 import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
@@ -633,12 +633,7 @@ const semGit = new WeakMap();
  * GM-37 T8 (REQ-PAR-1, #78, #112): o checkout de onde se lê o que é da entrega (config, commit base, spec, mutações fora do escopo, branch): o principal se ele a carrega, senão o único secundário que a carrega,
  * senão a raiz principal. Todo ponto que troca `c.raiz` por ele passa por aqui; o que não é da entrega (diário, worktrees, contexto, capacidade, `origin`) segue em `c.raiz`. Nunca recusa.
  */
-function checkoutDe(c) {
-  if (semGit.has(c)) return c.raiz;
-  const l = checkoutParaLer(c.raiz, c.entrega);
-  if (l.motivo === 'sem_git') semGit.set(c, l.aviso);
-  return l.caminho;
-}
+const checkoutDe = (c) => (semGit.has(c) ? c.raiz : checkoutParaLer(c.raiz, c.entrega).caminho);
 /** ` no checkout <caminho>`, para a mensagem do que foi lido fora da raiz principal; '' na raiz. */
 const noCheckout = (c, checkout) => (checkout === c.raiz ? '' : ` no checkout ${checkout}`);
 
@@ -945,6 +940,11 @@ function ramoDoPrincipal(raiz) {
   }
 }
 
+function principalNaBranchDeTask(c) {
+  const b = worktreesDe(c.raiz).principal?.branch ?? '';
+  return b.startsWith('wt/') && idDaBranch(b, idPadraoDe(c.raiz)) === c.entrega;
+}
+
 /** O comando que põe a branch da entrega num checkout, com os nomes locais dela; sem branch local (ou sem git para dizer), com o nome a preencher. */
 function saidaSemCheckout(c) {
   let nomes = [];
@@ -962,7 +962,7 @@ function saidaSemCheckout(c) {
  */
 function destinoDaEscrita(c, codigo, nada, efeito = 'nada foi feito') {
   const recusa = (erro, texto) => new Falha(erro, `${texto} e repita; ${efeito}`, nada);
-  const semResposta = (causa) => recusa('git_indisponivel', `não consegui ver em que checkout está a entrega ${c.entrega} (${causa.split(': leio da raiz')[0]}): confira o git`);
+  const semResposta = (causa) => recusa('git_indisponivel', `não consegui ver em que checkout está a entrega ${c.entrega} (${causaDoGit(causa.split(': leio da raiz')[0])}): confira o git`);
   if (semGit.has(c)) throw semResposta(semGit.get(c));
   const d = checkoutParaEscrever(c.raiz, c.entrega);
   if (!d.ok) {
@@ -1160,10 +1160,15 @@ function abrir(c, plano, task) {
   if (!v.ok) throw new Falha('db_invalido', v.erro);
   const branch = ramo(c, task);
   const existentes = git(c.raiz, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean);
-  // o git que não respondeu, com a branch da task já criada: quem responde é `jaAberta` (já aberta, ou `branch_existe` com a causa), como antes de haver a pergunta do checkout
-  if (semGit.has(c) && existentes.includes(branch)) {
-    const ja = jaAberta(c, task, branch, v);
-    if (ja !== null) return comAvisoReq(ja);
+  const jaExiste = () => new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
+  // o git que não respondeu, e o principal na branch de uma task desta entrega (que não é checkout dela): o que já existe da task responde antes, com o código de antes de haver a pergunta do checkout
+  if (semGit.has(c) || principalNaBranchDeTask(c)) {
+    if (existentes.includes(branch)) {
+      const ja = jaAberta(c, task, branch, v);
+      if (ja === null) throw jaExiste();
+      return comAvisoReq(ja);
+    }
+    recusarColisao(c, task);
   }
   // GM-15 T34 (emenda 7 r.4): a base é a branch do checkout da entrega; fora dela, nasceriam worktrees sobre a branch errada (medido 19:00).
   const { caminho: checkout, branch: base } = destinoDaEscrita(c, 'base_fora_da_entrega', { entrega: c.entrega });
@@ -1174,7 +1179,7 @@ function abrir(c, plano, task) {
   // GM-23 T9 (REQ-PLN-2): a contenda com outra entrega recusa ANTES de criar qualquer coisa; diário ausente despacha (S19), ilegível não.
   const contenda = contendaDeTask(tarefa(plano, task), leiturasOutras(c.raiz, plano));
   if (contenda.espera.length > 0) throw new Falha('contenda_externa', contenda.espera.join('; '), { avisos: contenda.avisos });
-  if (existentes.some((b) => b.toLowerCase() === branch.toLowerCase())) throw new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
+  if (existentes.some((b) => b.toLowerCase() === branch.toLowerCase())) throw jaExiste();
   recusarColisao(c, task);
   // GM-21 T3 (REQ-MIG-1): o plano é executável antes de criar qualquer coisa (worktree, branch, banco).
   const conf = conferirExecutavel({ raiz: checkout, plano, eventos: lerDiarioEstrito(c.dirEntrega), cfg: configDoCommit(checkout), cfgLocal: cfg ?? {}, tasks: [task] });
@@ -2228,7 +2233,7 @@ function proxima(c, plano, flags) {
   aviso.push(...avisosDaRecusa(plano, eventos, cfgLote)); // GM-34 T2 (REQ-TET-1): a saída de cada task recusada pela Sombra, em qualquer ação
   // GM-31 T6 (REQ-FIL-1): a ação de hoje, já com pouso e contexto, passa por `comFila` no fim: pouso, integração, aprendizado e as paradas por regra vencem a fila; o adiamento do pouso
   // também (o dono pediu para o loop esperar, e o adiamento nunca solta o pendente). Com item do orquestrador ou da Sombra, `resolver {itens, junto}`.
-  const fila = filaDaRaiz({ c, plano, eventos, cfgLote, vivos: sinais.vivos, checkout: checkoutDe(c) });
+  const fila = filaDaRaiz({ c: comCheckout(c), plano, eventos, cfgLote, vivos: sinais.vivos });
   const comItens = acao.tipo === 'esperar' && acao.motivo === 'pouso_adiado' ? acao : comFila(acao, fila.itens, fila.suspender);
   // A árvore de aprendizados é lida UMA vez por chamada (nunca por item); só quando há o que despachar (o `junto` só é despacho quando a base é `despachar`).
   const extra = { cfg, ordenados, est, decisoes: projetarDecisoes(eventos), vigentes: acao.tipo === 'despachar' ? aprendizadosDaArvore(c, aviso) : [] };
@@ -2260,16 +2265,17 @@ function ondeContinuar(c, acao, aviso) {
 /**
  * GM-31 T6 (REQ-FIL-1, REQ-TOK-1): a fila do orquestrador com o que só o CLI sabe (`hashDaLiberacao` lê os achados no disco). Exportada: o Stop e o painel leem a MESMA conta do `proxima`
  * (item, suspensão e turno), sem anotar nada (quem anota é o `proxima`).
- * `checkout` (GM-37 T8): de onde sai a spec da reancoragem. O CLI passa o da entrega; o Stop e o painel não passam e leem a da raiz, como antes: perguntar aqui poria git novo no prazo do hook.
+ * `c.checkout` (GM-37 T8): de onde sai a spec da reancoragem. O CLI passa o da entrega (`comCheckout`); o Stop e o painel não passam e leem a da raiz, como antes: perguntar aqui poria git novo no prazo do hook.
  */
-export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos, checkout = c.raiz }) {
+export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {
   const fila = loopFila.filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto: (task) => hashDaLiberacao(plano, eventos, task, c.raiz) });
-  return { ...fila, itens: reancorarEmendas(fila.itens, eventos, (req) => reqForaDaSpec(checkout, plano, req)) };
+  return { ...fila, itens: reancorarEmendas(fila.itens, eventos, (req) => reqForaDaSpec(c, plano, req)) };
 }
+const comCheckout = (c) => ({ ...c, checkout: checkoutDe(c) });
 
 /** #124: o REQ não tem parágrafo na spec do plano (a regra da Sombra, `trechoDoReq`). Só com a spec legível: sem ela, ou com ela fora da raiz, o comando fica como estava. */
-function reqForaDaSpec(checkout, plano, req) {
-  const r = lerSpec(checkout, plano);
+function reqForaDaSpec(c, plano, req) {
+  const r = lerSpec(c.checkout ?? c.raiz, plano);
   return r.ok && trechoDoReq(r.bytes.toString('utf8'), req) === null;
 }
 
@@ -2994,7 +3000,7 @@ async function executar(argv, cwd) {
       const eventos = lerDiarioEstrito(c.dirEntrega);
       if (diarioInvalido(plano, eventos)) throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)');
       const cfgLote = configDoLote(lerConfigOrigin(c.raiz));
-      const fila = (evs, vivos) => filaDaRaiz({ c, plano, eventos: evs, cfgLote, vivos, checkout: checkoutDe(c) });
+      const fila = (evs, vivos) => filaDaRaiz({ c: comCheckout(c), plano, eventos: evs, cfgLote, vivos });
       if (forma.sub === 'listar') return loopFila.listar({ c, eventos, filaDaRaiz: fila }, forma);
       return loopFila.resolver({ c, plano, eventos, filaDaRaiz: fila, gravar, Falha }, forma);
     }

@@ -82,8 +82,8 @@
  {
   "nome": "T8l_aviso_some_com_a_categoria_ausente",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "...(semCategoria.length > 0 ? { aviso: [...semCategoria, ...(entrega.aviso ?? [])] } : {})",
-  "para": "...(entrega.aviso !== undefined ? { aviso: entrega.aviso } : {})",
+  "de": "const avisosDoVeredito = [...semCategoria, ...(semWt",
+  "para": "const avisosDoVeredito = [...(semWt",
   "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -138,8 +138,8 @@
  {
   "nome": "T8s_aviso_do_relatorio_some",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-  "de": "{ aviso: [...semCategoria, ...(entrega.aviso ?? [])] }",
-  "para": "{ aviso: [...semCategoria] }",
+  "de": "copiados para a entrega`]), ...(entrega.aviso ?? [])];",
+  "para": "copiados para a entrega`])];",
   "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-sem-categoria-avisa: test/veredito-categorias.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
