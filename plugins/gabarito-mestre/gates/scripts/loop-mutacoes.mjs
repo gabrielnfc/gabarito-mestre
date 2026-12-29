@@ -38,15 +38,16 @@ const PRAZO_CP_MS = 10 * 60 * 1000;
 /** A causa de `git_falhou` como o comando que RECUSA por ela a mostra: estouro do prazo do módulo diz que o git demorou e que é para repetir. */
 export const causaDoGit = (causa) => (/ETIMEDOUT/.test(String(causa)) ? `${causa}; o git demorou mais que o prazo para listar as worktrees: repita o comando` : String(causa));
 
-/** A branch da worktree REGISTRADA no caminho antigo `<raiz>/.harness/worktrees/<task>` quando ela é de outra entrega (a pasta existe, o git a lista e não é pasta apagada); senão `null`. Só para explicar a recusa do `acharWorktree`. */
+/**
+ * A branch da worktree REGISTRADA no caminho antigo `<raiz>/.harness/worktrees/<task>` (pasta que existe, listada pelo git e sem registro prunable); `null` se não há, se o git não listou
+ * ou se a worktree está em HEAD solto. Só para explicar a recusa do `acharWorktree`, que já deixou a antiga de lado: chame depois dele, com o git respondendo.
+ */
 export function antigaDeOutraEntrega(raiz, task) {
   try {
     const lista = worktreesDe(raiz);
-    if (!lista.ok) return null;
     const antigo = join(raiz, '.harness', 'worktrees', task);
-    if (!existsSync(antigo)) return null;
     const rp = realpathSync(antigo);
-    return lista.blocos.slice(1).find((b) => b.caminho === rp && !b.prunable && !b.bare)?.branch ?? null;
+    return lista.blocos.slice(1).find((b) => b.caminho === rp && !b.prunable)?.branch ?? null;
   } catch { return null; }
 }
 
@@ -402,7 +403,7 @@ async function conferirOutraTask(deps, raiz, entrega, task) {
   if (daEntrega === undefined) {
     const br = await git(deps, real, ['symbolic-ref', '-q', '--short', 'HEAD']);
     const branch = br.rc === 0 ? br.stdout.trim() : '';
-    if (branch.startsWith('wt/') && branch.endsWith(`-${dona}`) && branch.length > `wt/-${dona}`.length) daEntrega = branch.slice('wt/'.length, branch.length - dona.length - 1);
+    if (branch.startsWith('wt/') && branch.endsWith(`-${dona}`)) daEntrega = branch.slice('wt/'.length, branch.length - dona.length - 1);
   }
   if (daEntrega !== undefined && daEntrega !== entrega) throw new deps.Falha('outra_entrega', `este comando roda na worktree da própria entrega: você está na de ${daEntrega} (task ${dona}), não na de ${entrega}; nada foi gravado`);
   if (dona !== task) throw new deps.Falha('outra_task', `este comando roda na worktree da própria task: você está na de ${dona}, não na de ${task}; nada foi gravado`);

@@ -5,10 +5,12 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, lstatSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { achadosDoCiclo, hashDaLiberacao, liberarTeto, main, progressoDaTask } from '../scripts/loop.mjs';
-import { esquecerWorktrees } from '../lib/base-entrega.mjs';
+import { definirPrazoGit, esquecerWorktrees } from '../lib/base-entrega.mjs';
+import * as diario from '../dist/diario.js';
 import { SCRIPT, ambiente, comOrigin, g, planoDe } from './_loop-cli-helpers.mjs';
 
 const PLANO = planoDe([
@@ -86,6 +88,67 @@ async function emProcesso(amb, argv, cwd = amb.dir) {
     Object.assign(process.env, antes);
   }
 }
+
+/**
+ * A worktree nova da T1 da GM-10 sai (`git worktree remove --force`) e a pasta antiga `.harness/worktrees/T1` passa a ser a worktree da T1 da GM-77 (branch wt/GM-77-T1),
+ * com os arquivos dados. Devolve a foto da árvore da GM-77 (caminho → bytes): depois de qualquer comando da GM-10 ela tem de ser igual e estar no mesmo lugar.
+ */
+function trocarPelaDaOutra(amb, arquivos = {}) {
+  g(amb.dir, 'worktree', 'remove', '--force', novo(amb, 'T1'));
+  mkdirSync(dirname(antigo(amb, 'T1')), { recursive: true });
+  g(amb.dir, 'worktree', 'add', '-b', 'wt/GM-77-T1', antigo(amb, 'T1'), 'HEAD');
+  for (const [nome, conteudo] of Object.entries(arquivos)) {
+    mkdirSync(dirname(join(antigo(amb, 'T1'), nome)), { recursive: true });
+    writeFileSync(join(antigo(amb, 'T1'), nome), conteudo);
+  }
+  return arvore(antigo(amb, 'T1'));
+}
+const REVIEW_DA_OUTRA = 'MAJOR src/t1.txt:1 achado da GM-77, nunca da GM-10\n';
+/** Evento escrito à mão no diário (a consulta e a decisão da Sombra), sem passar pelo sombra.mjs. */
+function forja(amb, tipo, dados) {
+  const r = diario.append(amb.entregas, 'forja', { ts: new Date().toISOString(), autor: 't@t', sessao: 'forja', agente: 'orquestrador', tipo, dados });
+  assert.ok(r.ok && r.gravado === 'evento', JSON.stringify(r));
+}
+/** O brief e a resposta que `registrar` grava; devolve o caminho da resposta, como a decisão o cita. */
+function arquivosDaDecisao(amb, h, texto = 'texto') {
+  mkdirSync(join(amb.entregas, 'sombra'), { recursive: true });
+  writeFileSync(join(amb.entregas, 'sombra', `${h}.md`), 'brief\n');
+  const nome = `${h}.${createHash('sha256').update(texto).digest('hex').slice(0, 12)}.resposta.md`;
+  writeFileSync(join(amb.entregas, 'sombra', nome), texto);
+  return `.harness/entregas/GM-10/sombra/${nome}`;
+}
+/** A consulta e a decisão `libera: true` da pergunta de liberação, com o hash que o `liberar` recalcula (de `hashDaLiberacao`, exportado). Devolve o hash. */
+function sombraLibera(amb) {
+  esquecerWorktrees();
+  const plano = JSON.parse(readFileSync(join(amb.entregas, 'plano.json'), 'utf8'));
+  const h = hashDaLiberacao(plano, amb.eventos(), 'T1', amb.dir);
+  assert.match(h, /^[0-9a-f]{64}$/);
+  forja(amb, 'sombra.consulta', { pergunta_hash: h, task: 'T1' });
+  forja(amb, 'decisao.sombra', { pergunta_hash: h, task: 'T1', resposta: 'r', arquivo: arquivosDaDecisao(amb, h), pergunta_enviesada: false, fontes: ['s:1'], libera: true });
+  return h;
+}
+const usosNoLog = (amb, trecho) => readFileSync(amb.gitLog, 'utf8').split('\n').filter((l) => l.includes(trecho)).length;
+/** git que passa o `worktree list` do prazo do módulo (reduzido para 300 ms em `comPrazoCurto`): o git de mentira dorme 5 s ao listar e `usos()` conta as vezes em que foi de fato chamado. */
+function gitLento(amb) {
+  const bin = join(amb.tmpSistema, 'lento');
+  mkdirSync(bin, { recursive: true });
+  const log = join(bin, 'usos.log');
+  writeFileSync(log, '');
+  writeFileSync(join(bin, 'git'), `#!/bin/bash\nif [[ "$*" == *"worktree list"* ]]; then echo uso >> "${log}"; exec sleep 5; fi\nPATH="\${PATH#"${bin}:"}" exec git "$@"\n`, { mode: 0o755 });
+  return { amb: { ...amb, env: { ...amb.env, PATH: `${bin}:${amb.env.PATH}` } }, usos: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).length };
+}
+async function comPrazoCurto(f) {
+  definirPrazoGit(300);
+  esquecerWorktrees();
+  try { return await f(); } finally { definirPrazoGit(); esquecerWorktrees(); }
+}
+/** `f` sync com PATH e GIT_LOG do ambiente dado (o liberarTeto roda neste processo). */
+function comEnvDe(env, f) {
+  const guardado = { PATH: process.env.PATH, GIT_LOG: process.env.GIT_LOG };
+  Object.assign(process.env, { PATH: env.PATH, GIT_LOG: env.GIT_LOG });
+  try { return f(); } finally { for (const [k, v] of Object.entries(guardado)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+}
+const DEMOROU = /demorou mais que o prazo.*repita o comando/;
 
 describe('worktree no caminho novo', () => {
   test('nova-a-mao-conclui-e-fecha: worktree posta à mão em GM-10/T1 (branch wt/GM-10-T1): iniciar, concluir e fechar a acham', () => {
@@ -228,6 +291,195 @@ describe('worktree no caminho novo', () => {
   });
 });
 
+describe('a antiga de outra entrega (GM-77) é ausente para agir', () => {
+  const diz = (r, codigo = 'worktree_ausente') => {
+    assert.deepEqual([r.rc, r.j.erro], [1, codigo], r.out);
+    assert.match(r.j.mensagem, /outra entrega.*wt\/GM-77-T1/, 'diz de quem é a pasta');
+    assert.match(r.j.mensagem, /a outra entrega fecha a T1 antes de esta abrir a sua/, 'diz o que fazer');
+    assert.doesNotMatch(r.j.mensagem, /rode abrir T1/, 'abrir não resolve: recusaria');
+  };
+
+  test('outra-entrega-iniciar-o-revisor-recusa: a task concluída da GM-10 sem worktree e a antiga da GM-77: o iniciar revisor recusa e não grava', () => {
+    const amb = amb2();
+    concluidaNaNova(amb);
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/review-r1.md': REVIEW_DA_OUTRA });
+    const antes = bytesDoDiario(amb);
+    diz(amb.cli(['iniciar', 'T1', 'revisor']));
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+  });
+
+  test('outra-entrega-veredito-reprovado-recusa: o REPROVADO da GM-10 não aceita o review-r1.md da GM-77 como achados dela', () => {
+    const amb = amb2();
+    concluidaNaNova(amb);
+    ok(amb.cli(['iniciar', 'T1', 'revisor']), 'iniciar revisor');
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/review-r1.md': REVIEW_DA_OUTRA });
+    const antes = bytesDoDiario(amb);
+    diz(amb.cli(['veredito', 'T1', 'REPROVADO', '1', '0', '1']));
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+  });
+
+  test('outra-entrega-integrar-recusa-e-nao-apaga: a task aprovada da GM-10 não integra nem fecha a worktree da GM-77, a linha principal e o diário ficam iguais', () => {
+    const amb = amb2();
+    concluidaNaNova(amb);
+    ok(amb.cli(['iniciar', 'T1', 'revisor']), 'iniciar revisor');
+    ok(amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']), 'veredito');
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/review-r1.md': REVIEW_DA_OUTRA });
+    const antes = bytesDoDiario(amb);
+    const topo = g(amb.dir, 'rev-parse', 'HEAD');
+    diz(amb.cli(['integrar', 'T1']));
+    diz(amb.cli(['fechar', 'T1']));
+    assert.equal(g(amb.dir, 'rev-parse', 'HEAD'), topo, 'nenhum merge');
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+    assert.ok(g(amb.dir, 'worktree', 'list', '--porcelain').includes('worktrees/T1'), 'o git ainda registra a da GM-77');
+  });
+
+  test('outra-entrega-so-com-registro-vivo: a pasta antiga com registro prunable (sem o .git dela) ou sem registro não é "de outra entrega": a mensagem é a da pasta que o git não conhece, mesmo com outra task registrada', () => {
+    const amb = amb2(PLANO);
+    ok(amb.cli(['abrir', 'T2'])); // uma worktree registrada (branch wt/GM-10-T2) que não é a pasta da T1
+    mkdirSync(dirname(antigo(amb, 'T1')), { recursive: true });
+    g(amb.dir, 'worktree', 'add', '-b', 'wt/GM-77-T1', antigo(amb, 'T1'), 'HEAD');
+    spawnSync('rm', [join(antigo(amb, 'T1'), '.git')]); // a pasta fica, o registro vira prunable
+    assert.match(g(amb.dir, 'worktree', 'list', '--porcelain'), /worktrees\/T1\nHEAD [0-9a-f]+\nbranch refs\/heads\/wt\/GM-77-T1\nprunable/);
+    const r = amb.cli(['fechar', 'T1']);
+    assert.deepEqual([r.rc, r.j.erro], [1, 'worktree_ausente'], r.out);
+    assert.match(r.j.mensagem, /\.harness\/worktrees\/T1 existe mas o git não a conhece como worktree/);
+    assert.doesNotMatch(r.j.mensagem, /outra entrega/);
+    const solta = amb2(PLANO);
+    ok(solta.cli(['abrir', 'T2']));
+    mkdirSync(antigo(solta, 'T1'), { recursive: true });
+    const s = solta.cli(['fechar', 'T1']);
+    assert.match(s.j.mensagem, /existe mas o git não a conhece como worktree/);
+    assert.doesNotMatch(s.j.mensagem, /outra entrega/, 'a pasta solta não é de ninguém, e a worktree da T2 não a faz ser');
+  });
+
+  test('outra-entrega-abrir-nao-cria-por-cima:o abrir da GM-10 com a antiga da GM-77 recusa e a pasta e a branch dela ficam como estão', () => {
+    const amb = amb2();
+    mkdirSync(dirname(antigo(amb, 'T1')), { recursive: true });
+    g(amb.dir, 'worktree', 'add', '-b', 'wt/GM-77-T1', antigo(amb, 'T1'), 'HEAD');
+    writeFileSync(join(antigo(amb, 'T1'), 'trabalho.txt'), 'da GM-77\n');
+    const foto = arvore(antigo(amb, 'T1'));
+    const r = amb.cli(['abrir', 'T1']);
+    assert.deepEqual([r.rc, r.j.erro], [1, 'worktree_existe'], r.out);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+    assert.equal(g(amb.dir, 'branch', '--list', 'wt/GM-10-T1').trim(), '', 'nenhuma branch da GM-10 nasceu');
+  });
+
+  test('outra-entrega-mutar-nao-copia-o-ambiente-dela: o espelho da task da GM-10 não recebe o node_modules da antiga da GM-77', () => {
+    const amb = amb2(PLANO);
+    const wt = abrirNaNova(amb, 'T1');
+    ok(amb.cli(['iniciar', 'T1', 'implementador']));
+    const mut = [{ nome: 'm1', arquivo: 'src/t1.txt', de: 'ORIG', para: 'MUT', teste: 'grep -q ORIG src/t1.txt && test ! -f node_modules/marca.txt' }];
+    commitEm(wt, 'src/t1.txt', 'ORIG\n');
+    commitEm(wt, 'src/t1-mut.json', `${JSON.stringify(mut)}\n`);
+    ok(amb.cli(['concluir', 'T1']));
+    const foto = trocarPelaDaOutra(amb, { 'node_modules/marca.txt': 'so na GM-77\n' });
+    const r = amb.cli(['mutar', 'T1', 'm1']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.equal(r.j.resultados[0].resultado, 'morta', 'o basal só passa se o espelho NÃO recebeu o node_modules da GM-77');
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+  });
+
+  test('outra-entrega-mutacoes-nao-grava-na-dela: de fora, mutacoes T1 da GM-10 recusa citando a branch da GM-77 e não grava em nenhuma das duas', () => {
+    const amb = amb2(PLANO);
+    const wt = abrirNaNova(amb, 'T1');
+    ok(amb.cli(['iniciar', 'T1', 'implementador']));
+    const foto = trocarPelaDaOutra(amb);
+    const antes = bytesDoDiario(amb);
+    const de = join(amb.tmpSistema, 'de.json');
+    writeFileSync(de, JSON.stringify([{ nome: 'm1', arquivo: 'src/t1.txt', de: 'ORIG', para: 'MUT', teste: 'grep -q ORIG src/t1.txt' }]));
+    const r = amb.cli(['mutacoes', 'T1', '--de', de], { cwd: amb.dir });
+    assert.deepEqual([r.rc, r.j.erro], [1, 'worktree_ausente'], r.out);
+    assert.match(r.j.mensagem, /outra entrega \(branch wt\/GM-77-T1\)/);
+    assert.match(r.j.mensagem, /a outra entrega a fecha antes de esta abrir a sua/);
+    assert.doesNotMatch(r.j.mensagem, /rode abrir T1/);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+    assert.equal(existsSync(join(wt, 'src', 't1-mut.json')), false, 'nem na worktree da GM-10, que saiu do registro');
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+});
+
+describe('git falhando ou lento diz a causa onde recusa por ele', () => {
+  test('abrir-repetido-git-falhou: com a worktree aberta e o git falhando ao listar, o abrir repetido segue branch_existe e traz a causa; sem a falha devolve ja_aberta', () => {
+    const amb = amb2();
+    ok(amb.cli(['abrir', 'T1']));
+    const antes = usosNoLog(amb, 'worktree list');
+    const r = amb.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree list' } });
+    assert.deepEqual([r.rc, r.j.erro], [1, 'branch_existe'], r.out);
+    assert.match(r.j.mensagem, /a branch wt\/GM-10-T1 já existe e não consegui ver as worktrees do git.*worktree list/);
+    assert.ok(usosNoLog(amb, 'worktree list') > antes, 'a falha injetada foi usada');
+    assert.equal(existsSync(antigo(amb, 'T1')), true, 'a worktree aberta ficou');
+    assert.equal(ok(amb.cli(['abrir', 'T1'])).j.ja_aberta, true);
+  });
+
+  test('git-lento-abrir-repetido: a lista do git acima do prazo no abrir repetido (com a worktree aberta) diz que o git demorou e manda repetir, no mesmo código branch_existe', async () => {
+    const amb = amb2();
+    ok(amb.cli(['abrir', 'T1']));
+    const l = gitLento(amb);
+    const r = await comPrazoCurto(() => emProcesso(l.amb, ['abrir', 'T1']));
+    assert.deepEqual([r.rc, r.j.erro], [1, 'branch_existe'], JSON.stringify(r.j));
+    assert.match(r.j.mensagem, DEMOROU);
+    assert.ok(l.usos() > 0, 'o git lento foi usado');
+    assert.equal(existsSync(antigo(amb, 'T1')), true);
+  });
+
+  test('git-lento-iniciar-concluir-fechar: a lista acima do prazo em cada um recusa com a causa, o prazo estourado e o repita, sem tocar a worktree', async () => {
+    const amb = amb2();
+    const wt = abrirNaNova(amb, 'T1');
+    const antes = bytesDoDiario(amb);
+    const l = gitLento(amb);
+    for (const cmd of [['fechar', 'T1'], ['concluir', 'T1'], ['iniciar', 'T1', 'implementador']]) {
+      const usos = l.usos();
+      const r = await comPrazoCurto(() => emProcesso(l.amb, cmd));
+      assert.deepEqual([r.rc, r.j.erro], [1, 'excecao'], `${cmd.join(' ')} ${JSON.stringify(r.j)}`);
+      assert.match(r.j.mensagem, /não consegui ver as worktrees do git para achar a de T1 \(.*ETIMEDOUT/, cmd.join(' '));
+      assert.match(r.j.mensagem, DEMOROU, cmd.join(' '));
+      assert.ok(l.usos() > usos, `${cmd.join(' ')}: o git lento foi usado`);
+    }
+    assert.equal(existsSync(wt), true);
+    assert.deepEqual(bytesDoDiario(amb), antes);
+  });
+
+  test('git-lento-integrar: a task aprovada com a lista acima do prazo no integrar recusa com a causa e o repita, sem merge', async () => {
+    const amb = amb2();
+    concluidaNaNova(amb);
+    ok(amb.cli(['iniciar', 'T1', 'revisor']));
+    ok(amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']));
+    const topo = g(amb.dir, 'rev-parse', 'HEAD');
+    const l = gitLento(amb);
+    const r = await comPrazoCurto(() => emProcesso(l.amb, ['integrar', 'T1']));
+    assert.deepEqual([r.rc, r.j.erro], [1, 'excecao'], JSON.stringify(r.j));
+    assert.match(r.j.mensagem, DEMOROU);
+    assert.ok(l.usos() > 0, 'o git lento foi usado');
+    assert.equal(g(amb.dir, 'rev-parse', 'HEAD'), topo);
+  });
+
+  test('git-lento-mutacoes-e-mutar: mutacoes (no escopo) e mutar com a lista acima do prazo recusam com a causa e o repita, sem gravar nem aplicar', async () => {
+    const amb = amb2(PLANO);
+    const wt = abrirNaNova(amb, 'T1');
+    ok(amb.cli(['iniciar', 'T1', 'implementador']));
+    const mut = [{ nome: 'm1', arquivo: 'src/t1.txt', de: 'ORIG', para: 'MUT', teste: 'grep -q ORIG src/t1.txt' }];
+    const de = join(amb.tmpSistema, 'de.json');
+    writeFileSync(de, JSON.stringify(mut));
+    const l = gitLento(amb);
+    const gr = await comPrazoCurto(() => emProcesso(l.amb, ['mutacoes', 'T1', '--de', de]));
+    assert.deepEqual([gr.rc, gr.j.erro], [1, 'worktree_ausente'], JSON.stringify(gr.j));
+    assert.match(gr.j.mensagem, DEMOROU);
+    assert.equal(existsSync(join(wt, 'src', 't1-mut.json')), false);
+    commitEm(wt, 'src/t1.txt', 'ORIG\n');
+    commitEm(wt, 'src/t1-mut.json', `${JSON.stringify(mut)}\n`);
+    ok(amb.cli(['concluir', 'T1']));
+    const usos = l.usos();
+    const mu = await comPrazoCurto(() => emProcesso(l.amb, ['mutar', 'T1', 'm1']));
+    assert.deepEqual([mu.rc, mu.j.erro], [1, 'espelho_falhou'], JSON.stringify(mu.j));
+    assert.match(mu.j.mensagem, DEMOROU);
+    assert.ok(l.usos() > usos, 'o git lento foi usado no mutar');
+    assert.equal(readFileSync(join(wt, 'src', 't1.txt'), 'utf8'), 'ORIG\n');
+  });
+});
+
 describe('a lista do git é lida 1 vez por processo (esquecer depois de criar)', () => {
   test('esquecer-depois-de-criar: fechar (ausente), abrir, fechar e fechar de novo, no mesmo processo', async () => {
     const amb = amb2();
@@ -331,7 +583,51 @@ describe('achados do revisor', () => {
     }
   });
 
-  test('hash-da-liberacao-le-a-nova: o achado que muda na worktree nova muda o hash da pergunta de liberação (a entrega vem do plano)', () => {
+  test('outra-entrega-proxima-nao-entrega-os-achados-dela: a GM-10 sem worktree e a antiga da GM-77 com review-r1.md: a correção segue sem achados, o aviso diz de quem é a pasta, e a da GM-77 fica igual', () => {
+    const amb = amb2();
+    reprovadaNaNova(amb);
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/review-r1.md': REVIEW_DA_OUTRA });
+    const p = ok(amb.cli(['proxima', '--vivos', '0']), 'proxima');
+    const item = p.j.acao.itens.find((i) => i.task === 'T1');
+    assert.equal(item.papel, 'correcao');
+    assert.equal(item.achados, null, 'o review da GM-77 não é entregue à correção da GM-10');
+    assert.ok((p.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1/.test(a)), JSON.stringify(p.j.aviso));
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+  });
+
+  test('outra-entrega-veredito-nao-copia-o-relatorio-dela: o APROVADO da GM-10 com a antiga da GM-77 cheia de relatorio e recibo grava, não copia nada para a entrega e avisa de quem é a pasta', () => {
+    const amb = amb2();
+    const wt = concluidaNaNova(amb);
+    ok(amb.cli(['iniciar', 'T1', 'revisor']), 'iniciar revisor');
+    const sha = g(wt, 'rev-parse', 'HEAD').trim();
+    const recibo = JSON.stringify({ resultado: 'APROVADO', sha, bloqueia: [], proxima: 'rodar o integrar', relatorio: '.tmp-gabarito/relatorio.md', faltou: [] });
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/relatorio-revisor-r1.md': '# da GM-77\n', '.tmp-gabarito/recibo-revisor-r1.json': recibo });
+    const r = ok(amb.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']), 'veredito');
+    assert.equal(amb.tipos().at(-1), 'review.veredito', 'o veredito foi gravado');
+    assert.notEqual(typeof r.j.relatorio, 'string', 'nenhum relatório copiado');
+    assert.ok((r.j.aviso ?? []).some((a) => /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1.*não foram copiados/.test(a)), JSON.stringify(r.j.aviso));
+    assert.equal(existsSync(join(amb.entregas, 'relatorios', 'T1-revisor-r1.md')), false, 'nada da GM-77 entrou na entrega da GM-10');
+    assert.equal(existsSync(join(amb.entregas, 'relatorios', 'T1-revisor-r1.json')), false);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+  });
+
+  test('outra-entrega-achados-e-progresso-nao-leem-a-dela: achadosDoCiclo e progressoDaTask da GM-10 com a antiga da GM-77: rodada ilegivel e progresso null, as duas com a causa', () => {
+    const amb = amb2();
+    reprovadaNaNova(amb);
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/review-r1.md': REVIEW_DA_OUTRA, '.tmp-gabarito/ciclo-1/review-r1.md': REVIEW_DA_OUTRA });
+    const eventos = amb.eventos();
+    esquecerWorktrees();
+    const [a] = achadosDoCiclo(amb.dir, eventos, 'T1', 'GM-10');
+    assert.equal(a.estado, 'ilegivel');
+    assert.match(a.motivo, /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1/);
+    assert.equal(a.conteudo, undefined, 'o conteúdo da GM-77 não sai');
+    const p = progressoDaTask(amb.dir, comLiberacao(eventos), 'T1', 'GM-10');
+    assert.equal(p.progresso, null);
+    assert.match(p.motivo, /não achei a worktree de T1 \(.*outra entrega.*wt\/GM-77-T1/);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+  });
+
+  test('hash-da-liberacao-le-a-nova:o achado que muda na worktree nova muda o hash da pergunta de liberação (a entrega vem do plano)', () => {
     const amb = amb2();
     const wt = reprovadaNaNova(amb);
     const eventos = amb.eventos();
@@ -410,7 +706,57 @@ describe('teto de rodadas com a worktree nova', () => {
     assert.ok(existsSync(join(wt, '.tmp-gabarito', 'review-r2.md')));
   });
 
-  test('proxima-oferece-com-o-progresso-da-nova: no 2º teto, a liberação oferecida mede os reviews da worktree nova (não "ausente")', () => {
+  test('liberar-o-teto-outra-entrega-nao-move-os-dela: o dono libera o teto da GM-10 com a antiga da GM-77 cheia de review-r*.md: libera, e a pasta da GM-77 fica igual em bytes e no lugar (sem ciclo-1)', () => {
+    const amb = amb2();
+    ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/review-r1.md': REVIEW_DA_OUTRA, '.tmp-gabarito/review-r2.md': REVIEW_DA_OUTRA });
+    esquecerWorktrees();
+    const r = liberarTeto(amb.dir, 'T1', 'S-dono');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(amb.eventos().filter((e) => e.tipo === 'task.reaberta').map((e) => e.dados), [{ task: 'T1', origem: 'dono' }]);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+    assert.equal(existsSync(join(antigo(amb, 'T1'), '.tmp-gabarito', 'ciclo-1')), false);
+  });
+
+  test('liberar-sombra-outra-entrega-nao-move-os-dela: a Sombra libera o 1º teto da GM-10 com a antiga da GM-77 cheia de review-r*.md: libera, e a pasta da GM-77 fica igual', () => {
+    const amb = amb2();
+    comOrigin(amb, { sombra: { libera_teto: true } });
+    ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    const foto = trocarPelaDaOutra(amb, { '.tmp-gabarito/review-r1.md': REVIEW_DA_OUTRA, '.tmp-gabarito/review-r2.md': REVIEW_DA_OUTRA });
+    const h = sombraLibera(amb);
+    const r = ok(amb.cli(['liberar', 'T1', '--origem', 'sombra', '--hash', h]), 'liberar');
+    assert.deepEqual([r.j.estado, r.j.origem], ['pendente', 'sombra']);
+    assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
+  });
+
+  test('liberar-sombra-na-nova: no 2º teto, o liberar --origem sombra mede o progresso nos reviews da worktree nova (hash de hashDaLiberacao), libera e arquiva os achados dela', () => {
+    const amb = amb2();
+    comOrigin(amb, { sombra: { libera_teto: true } });
+    ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    assert.equal(liberarTeto(amb.dir, 'T1', 'S-dono').ok, true);
+    const wt = ciclo(amb, 'MAJOR src/t1.txt:200 outro trecho\n');
+    const h = sombraLibera(amb);
+    const r = amb.cli(['liberar', 'T1', '--origem', 'sombra', '--hash', h]);
+    assert.equal(r.rc, 0, `sem a entrega o progresso lê só a antiga (ausente) e pede a abordagem nova: ${r.out}${r.err}`);
+    assert.deepEqual([r.j.estado, r.j.origem, r.j.hash], ['pendente', 'sombra', h]);
+    assert.deepEqual(readdirSync(join(wt, '.tmp-gabarito')).filter((n) => /^review-r\d+\.md$/.test(n)), [], 'os achados do 2º teto saíram do lugar');
+    assert.deepEqual(readdirSync(join(wt, '.tmp-gabarito', 'ciclo-2')).sort(), ['review-r1.md', 'review-r2.md']);
+  });
+
+  test('liberar-o-teto-git-lento: a lista acima do prazo ao mover os achados recusa achados_nao_movidos com a causa e o repita, nada gravado e os achados no lugar', async () => {
+    const amb = amb2();
+    const wt = ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
+    const antes = bytesDoDiario(amb);
+    const l = gitLento(amb);
+    const r = await comPrazoCurto(() => comEnvDe(l.amb.env, () => liberarTeto(amb.dir, 'T1', 'S-dono')));
+    assert.deepEqual([r.ok, r.erro], [false, 'achados_nao_movidos'], JSON.stringify(r));
+    assert.match(r.mensagem, DEMOROU);
+    assert.ok(l.usos() > 0, 'o git lento foi usado');
+    assert.deepEqual(bytesDoDiario(amb), antes);
+    assert.ok(existsSync(join(wt, '.tmp-gabarito', 'review-r2.md')));
+  });
+
+  test('proxima-oferece-com-o-progresso-da-nova:no 2º teto, a liberação oferecida mede os reviews da worktree nova (não "ausente")', () => {
     const amb = amb2();
     comOrigin(amb, { sombra: { libera_teto: true } });
     ciclo(amb, 'MAJOR src/t1.txt:10 achado\n');
@@ -502,7 +848,45 @@ describe('mutacoes e mutar', () => {
     assert.equal(outraTaskEEntrega.j.erro, 'outra_entrega', 'a entrega vem antes da task');
   });
 
-  test('mutar-espelho-da-nova: o espelho é montado a partir de GM-10/T1 (copia o ignorado da worktree nova)', () => {
+  test('mutacoes-outra-entrega-nos-dois-lados: de dentro da ANTIGA da GM-11 (com a nova da GM-10 de destino) e de dentro da NOVA da GM-11 (com a antiga da GM-10 de destino), mutacoes T1 --entrega GM-10 recusa outra_entrega sem gravar em nenhuma das duas', () => {
+    for (const [de, destino] of [['antiga', 'nova'], ['nova', 'antiga']]) {
+      const amb = amb2(PLANO);
+      let wt10;
+      if (destino === 'nova') wt10 = abrirNaNova(amb, 'T1'); else { ok(amb.cli(['abrir', 'T1'])); wt10 = antigo(amb, 'T1'); }
+      ok(amb.cli(['iniciar', 'T1', 'implementador']));
+      mkdirSync(join(amb.dir, '.harness', 'entregas', 'GM-11'), { recursive: true });
+      writeFileSync(join(amb.dir, '.harness', 'entregas', 'GM-11', 'plano.json'), JSON.stringify(planoDe(PLANO.tasks, 'GM-11')));
+      const wt11 = de === 'antiga' ? antigo(amb, 'T1') : novo(amb, 'T1', 'GM-11');
+      mkdirSync(dirname(wt11), { recursive: true });
+      g(amb.dir, 'worktree', 'add', '-b', 'wt/GM-11-T1', wt11, 'HEAD');
+      const fotoWt = arvore(wt10);
+      const fotoDiario = bytesDoDiario(amb);
+      const arq = arquivoDe(amb, `de-${de}.json`, lista());
+      const r = amb.cli(['mutacoes', 'T1', '--entrega', 'GM-10', '--de', arq], { cwd: wt11 });
+      const cena = `de dentro da ${de} da GM-11, destino a ${destino} da GM-10`;
+      assert.deepEqual([r.rc, r.j.erro], [1, 'outra_entrega'], `${cena}: ${r.out}`);
+      assert.match(r.j.mensagem, /GM-11/, cena);
+      assert.match(r.j.mensagem, /GM-10/, cena);
+      assert.deepEqual(arvore(wt10), fotoWt, cena);
+      assert.deepEqual(bytesDoDiario(amb), fotoDiario, cena);
+      assert.equal(existsSync(join(wt11, 'src', 't1-mut.json')), false, `${cena}: nem na worktree de onde veio o comando`);
+      const mesma = amb.cli(['mutacoes', 'T1', '--entrega', 'GM-11', '--de', arq], { cwd: wt11 });
+      assert.notEqual(mesma.j.erro, 'outra_entrega', `${cena}: com a entrega da própria worktree passa pela conferência`);
+    }
+  });
+
+  test('mutacoes-antiga-sem-branch-de-task-passa: a antiga em HEAD solto ou em branch fora do formato wt/<entrega>-<task> não diz de quem é: a conferência não recusa outra_entrega', () => {
+    for (const preparar of [(wt) => g(wt, 'checkout', '-q', '--detach'), (wt) => g(wt, 'checkout', '-q', '-b', 'wt/GM-11-ZZZ'), (wt) => g(wt, 'checkout', '-q', '-b', 'feat/GM-11-T1')]) {
+      const amb = amb2(PLANO);
+      ok(amb.cli(['abrir', 'T1']));
+      ok(amb.cli(['iniciar', 'T1', 'implementador']));
+      preparar(antigo(amb, 'T1'));
+      const r = amb.cli(['mutacoes', 'T1', '--entrega', 'GM-10', '--de', arquivoDe(amb, 'de.json', lista())], { cwd: antigo(amb, 'T1') });
+      assert.notEqual(r.j?.erro, 'outra_entrega', r.out);
+    }
+  });
+
+  test('mutar-espelho-da-nova:o espelho é montado a partir de GM-10/T1 (copia o ignorado da worktree nova)', () => {
     const amb = amb2(PLANO);
     const wt = abrirNaNova(amb, 'T1');
     ok(amb.cli(['iniciar', 'T1', 'implementador']));
