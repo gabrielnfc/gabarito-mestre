@@ -150,18 +150,20 @@ export function rodarShell(nome, cmd, cwd, { prazoS, env } = {}) {
  */
 export function falhas(out) {
   const linhas = out.split('\n');
-  const sec = linhas.findIndex((l) => /^\s*✖ failing tests:/.test(l));
+  const sec = linhas.findIndex((l) => /^✖ failing tests:\s*$/.test(l)); // coluna 0 e a linha inteira: a mensagem de um teste (indentada) ou um nome que a contenham não abrem a seção
   const nomes = new Set();
   for (const l of sec >= 0 ? linhas.slice(sec + 1) : linhas) {
     const m = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/.exec(l) ?? /^\s*(?:FALHA|falhou)[: ]+(.+)$/.exec(l);
-    if (m && !/^(failing tests|tests|suites)/i.test(m[1])) nomes.add(m[1].trim());
+    if (m && !CABECALHO_SECAO.test(m[1])) nomes.add(m[1].trim());
   }
   const c = contagem(out);
   return { nomes: [...nomes], declaradas: c.fail, node: c.node, trechos: trechosDeFalha(linhas, sec) };
 }
 
+/** O título da seção do node (`✖ failing tests:`) não é nome de teste; um teste cujo nome COMEÇA por "tests" ou "suites" é um nome como outro qualquer. */
+const CABECALHO_SECAO = /^failing tests:?$/i;
 const NOME_FALHA = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/;
-const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !/^(failing tests|tests|suites)/i.test(m[1]) ? m[1].trim() : null; };
+const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !CABECALHO_SECAO.test(m[1]) ? m[1].trim() : null; };
 const ULTIMAS_ANTES = 40;
 const SO_TEST_FAILED = /^\s*(?:error: )?'test failed'$/;
 
@@ -242,8 +244,8 @@ const MARGEM = '  | ';
 const OMITIDA = '[linha com possível segredo omitida]';
 const margem = (s) => (MARGEM + s).trimEnd();
 const bytesDe = (linhas) => linhas.reduce((t, l) => t + Buffer.byteLength(l) + 1, 0);
-/** A linha da FALHA (nomes e as 6 últimas linhas) também passa pelo canário, quando ele carregou: o que o trecho esconde não pode sair por aqui. */
-const semSegredo = (l) => (recusaCanario === null || recusaCanario(l) === null ? l : OMITIDA);
+/** A linha da FALHA (nomes e as 6 últimas linhas) também passa pelo canário e só se chama com ele carregado (sem ele a linha não leva nenhuma linha da saída): o que o trecho esconde não pode sair por aqui. */
+const semSegredo = (l) => (recusaCanario(l) === null ? l : OMITIDA);
 const pontos = (s) => { let n = 0; for (const _ of s) n++; return n; };
 /** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço, sem limite aqui); a linha que o canário do diário acusa sai trocada por `OMITIDA` (o canário lê a linha toda, antes de qualquer corte). */
 const linhaLimpa = (v) => { const t = limpoTxt(v, Infinity).trimEnd(); return recusaCanario(t) === null ? t : OMITIDA; };
@@ -280,7 +282,8 @@ function caber(cab, corpo) {
  * GM-37 T10 (REQ-GAT-6): as linhas que o relato leva logo abaixo da linha FALHA de uma suíte: até 8 falhas (as que não estão em `red`; se todas
  * estão, todas), cada uma com cabeçalho (nome e arquivo:linha) e a mensagem, até 30 linhas e 2 KB, e uma linha com quantas ficaram de fora.
  * Sem trecho nenhum (a saída morreu sem resumo, runner sem seção de falhas): as últimas 40 linhas da saída (saída vazia não dá linha nenhuma).
- * Se o resumo declara mais falhas do que há trechos (nome com quebra de linha no spec), uma linha final diz quantas ficaram sem trecho.
+ * Se o resumo declara mais falhas do que há trechos, uma linha final diz só os dois números (declaradas e com mensagem), sem afirmar a causa: o node conta no
+ * resumo o teste pai que tem subteste (`t.test` dentro do teste; `describe` não conta) e o spec parte o nome que tem quebra de linha, e as duas coisas podem vir juntas.
  * Toda linha passa pela limpeza e pelo canário de segredo do diário; sem o canário carregado, nenhuma linha da saída entra e o relato diz por quê.
  */
 export function detalheDaFalha(out, red = new Set()) {
@@ -302,14 +305,14 @@ export function detalheDaFalha(out, red = new Set()) {
     r.push(...caber(cab, t.linhas));
   }
   if (mostrar.length > TETO_FALHAS) r.push(`  mais ${mostrar.length - TETO_FALHAS} falha(s) não mostrada(s) (teto de ${TETO_FALHAS})`);
-  if (declaradas > todos.length) r.push(`  ${declaradas - todos.length} falha(s) declarada(s) pelo resumo sem trecho (a saída delas não seguiu o formato lido)`);
+  if (declaradas > todos.length) r.push(`  o resumo do runner conta ${declaradas} falha(s); ${todos.length} com mensagem acima (teste pai com subteste também conta no resumo)`);
   return r;
 }
 
-/** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. */
+/** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. Só vale a linha na coluna 0: o resumo do node nunca vem recuado, e a mensagem de um teste que cai (indentada) pode conter o mesmo texto. */
 function somar(out, chave) {
   let t = null;
-  for (const m of out.matchAll(new RegExp(`^\\s*(?:ℹ|#) ${chave} (\\d+)`, 'gm'))) t = (t ?? 0) + Number(m[1]);
+  for (const m of out.matchAll(new RegExp(`^(?:ℹ|#) ${chave} (\\d+)`, 'gm'))) t = (t ?? 0) + Number(m[1]);
   return t;
 }
 
@@ -666,7 +669,8 @@ export async function avaliar(opts) {
         : declaradas === null ? ' [saída sem resumo de falhas]'
           : !node && declaradas > 0 ? ` [fail ${declaradas} declarado pelo resumo; RED conhecido só vale para node/TAP]`
           : declaradas !== nomes.length ? ` [${declaradas} falha(s) declarada(s), ${nomes.length} nome(s) reconhecido(s)]` : '';
-      falhar(`${s.nome} rc=${s.rc} (${seg}s): ${novas.slice(0, 8).map(semSegredo).join(' | ') || s.out.split('\n').slice(-6).map(semSegredo).join(' / ')}${motivo}`);
+      const saida = recusaCanario === null ? '' : `: ${novas.slice(0, 8).map(semSegredo).join(' | ') || s.out.split('\n').slice(-6).map(semSegredo).join(' / ')}`;
+      falhar(`${s.nome} rc=${s.rc} (${seg}s)${saida}${motivo}`);
       relato.push(...detalheDaFalha(s.out, red));
     }
   }
