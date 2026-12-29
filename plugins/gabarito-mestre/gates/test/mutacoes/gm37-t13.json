@@ -396,7 +396,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "const por = Math.floor((hookMs - gastoMs - Math.ceil(fator * gastoMs) - margemMs) / perguntas);",
   "para": "const por = Math.floor((hookMs - gastoMs - 0 - margemMs) / perguntas);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"com o git a 0,4 s o orçamento corta a 2ª pergunta\" test/leitores-sessao-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-prazo-desde-a-partida: git a 450 ms\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -450,9 +450,9 @@
  {
   "nome": "T13bg_a_publicada_nao_passa_a_sessao",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "dirDoPlanoPorArquivo(rd.principal, entrega, false, raiz);",
-  "para": "dirDoPlanoPorArquivo(rd.principal, entrega, false, null);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"a guarda prova por arquivo que B é o único\" test/leitores-sessao-checkout.test.mjs",
+  "de": "dirDoPlanoPorArquivo(rd.principal, entrega, false, raiz);\n    if (!prova",
+  "para": "dirDoPlanoPorArquivo(rd.principal, entrega, false, null);\n    if (!prova",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"versao-alvo-do-plano-de-b\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -675,7 +675,7 @@
   "nome": "T13ci_o_aviso_nulo_fala",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/relogio.mjs",
   "de": "if (f.pausa === 'dono' || f.ocupada || typeof f.aviso !== 'string' || f.aviso === '') return null;",
-  "para": "if (f.pausa === 'dono' || f.ocupada || f.aviso === '') return null;",
+  "para": "if (f.pausa === 'dono' || f.ocupada || f.aviso === '') return null;\n  f = { ...f, aviso: String(f.aviso) };",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"oQueDizerDoPlano cala\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -1011,7 +1011,7 @@
   "nome": "T13gh_registro_sem_gitdir_nao_barra_a_publicada",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
   "de": "if (ponteiro === null) { naoConferido = true; continue; }",
-  "para": "if (false) { naoConferido = true; continue; }",
+  "para": "if (ponteiro === null) continue;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"publicada-so-com-prova: o que cada registro que não se confere\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -1252,7 +1252,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
   "de": "lugaresDaEntrega(principal, entrega, raizSessao);",
   "para": "lugaresDaEntrega(principal, entrega, null);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"o plano aberto do checkout da sessão conta mesmo fora do registro\" test/leitores-sessao-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"o plano aberto do checkout da sessão conta mesmo quando\" test/leitores-sessao-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {

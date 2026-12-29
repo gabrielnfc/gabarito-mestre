@@ -1271,7 +1271,7 @@ describe('cada leitura mudada tem a sua cena', () => {
   const DONA_VIVA = { sessao: 'SX', pid: null, inicio: null, config: 'a'.repeat(12) };
 
   test('versao-alvo-do-plano-de-b: a spec que o plano só de B aponta, e que só existe em B, dá a versão-alvo: o PR da virada para essa pré-versão publica a entrega (R1)', () => {
-    const publicada = (versao) => {
+    const publicada = (versao, movido = false) => {
       const c = cena({ plano: 'sec', emVoo: false, eventos: [
         ['fato.medido', { chave: 'spec', fonte: 'arquivo', valor: { caminho: 'docs/spec-b.md', sha256: H, secoes: 1 } }],
         ['fato.medido', { chave: 'pr', fonte: 'gh', valor: { numero: 7, estado: 'mergeado', via: 'head', base: 'main', branch: 'enabler/GM-10-b', pre_versao: '1.0.0-rc', mergeado_em: '2026-01-01T00:00:00.000Z' } }],
@@ -1280,8 +1280,11 @@ describe('cada leitura mudada tem a sua cena', () => {
       writeFileSync(join(c.pastaB, 'plano.json'), JSON.stringify({ ...PLANO_B, spec: 'docs/spec-b.md' }));
       mkdirSync(join(c.b, 'docs'), { recursive: true });
       writeFileSync(join(c.b, 'docs', 'spec-b.md'), `# Spec\nVersão: ${versao}\n`);
-      return entregaPublicada(c.b, 'GM-10', 'S1');
+      const novo = movido ? join(novoTmp('t13-mov-'), 'b-movida') : c.b;
+      if (movido) renameSync(c.b, novo);
+      return entregaPublicada(novo, 'GM-10', 'S1');
     };
+    assert.equal(publicada('1.0.0-rc', true), true, 'e com B movido à mão, que só a própria sessão acha');
     assert.equal(publicada('1.0.0-rc'), true, 'a versão-alvo é a pré-versão do PR: ele não é virada e publica');
     assert.equal(publicada('2.0.0'), false, 'com outra versão-alvo o PR é virada de pré-versão e não publica (o controle)');
   });
@@ -1860,11 +1863,12 @@ describe('publicada-olha-os-outros-checkouts: a prova única (emenda 11)', () =>
     try { assert.equal(PUB(c), false, 'a pasta sem permissão'); } finally { chmodSync(c.pastaB, 0o755); }
   });
 
-  test('publicada-olha-os-outros-checkouts: o plano aberto do checkout da sessão conta mesmo fora do registro', () => {
+  test('publicada-olha-os-outros-checkouts: o plano aberto do checkout da sessão conta mesmo quando o registro aponta para a pasta antiga dele', () => {
     const c = montar(false, 'fechado', 'aberto');
-    rmSync(registroDe(c), { recursive: true, force: true });
-    assert.equal(PUB(c, c.b), false, 'a sessão está nele');
-    assert.equal(PUB(c), true, 'vista da principal ninguém aponta para ele (limite declarado)');
+    const novo = join(novoTmp('t13-mov-'), 'b-movida');
+    renameSync(c.b, novo);
+    assert.equal(PUB(c, novo), false, 'a sessão está nele');
+    assert.equal(PUB(c), true, 'vista da principal ninguém o acha (limite declarado: checkout movido à mão)');
   });
 
   test('publicada-olha-os-outros-checkouts: com plano lido e fechado a dúvida não pesa: 2 checkouts da entrega, e raiz inválida com registro não conferido', () => {
@@ -1926,7 +1930,10 @@ describe('invariante B: o Stop e o relógio nunca mudos com o plano noutro check
 
   test('plano-em-outro-checkout: com caminhos de mais de 100 letras o corte do texto não come o que fazer nem o caminho inteiro de onde está o plano, no Stop e no relógio', () => {
     const c = cena({ plano: 'nenhum' });
-    const longe = join(novoTmp('t13-l-'), 'p'.repeat(200), 'c');
+    // o caminho inteiro com cerca de 350 letras, em qualquer TMPDIR: o aviso até o fim dele passa de 500 e não chega a 600
+    const base = realpathSync(novoTmp('t13-l-'));
+    const falta = Math.max(20, 350 - base.length);
+    const longe = join(base, 'p'.repeat(falta >> 1), 'q'.repeat(falta - (falta >> 1)), 'c');
     g(c.principal, 'worktree', 'add', '-q', '-b', 'enabler/GM-10-c', longe);
     gravaPlano(longe);
     const inteiro = `abra a sessão nesse checkout ou leve o plano à raiz principal (está em ${realpathSync(longe)} em enabler/GM-10-c)`;
