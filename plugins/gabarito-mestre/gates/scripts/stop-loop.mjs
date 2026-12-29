@@ -53,14 +53,14 @@ const PLANO_MAX = 1024 * 1024;
 /** O limite do hook Stop (hooks.json, `timeout: 5`). */
 const HOOK_MS = 5000;
 /**
- * GM-37 T13: o que o Stop ainda gasta depois de achar o plano (a decisão, o diário, as leituras de git que restam), como múltiplo do que ele já gastou até achá-lo, e uma margem fixa. Medido com o git de mentira
- * (lento 0 a 0,4 s por chamada): até o plano o Stop faz 3 chamadas e depois mais 7, e o resto custa 2,1 a 2,2 vezes o gasto até ali.
+ * GM-37 T13: o que o Stop ainda gasta depois de achar o plano, como múltiplo do que já gastou desde a partida do processo, e uma margem fixa para o que não é git. Contado em chamadas: sem origin/HEAD, 3 até o plano e até 5 depois
+ * (1,67); com ele, 4 e até 7 (1,75).
  */
-const FATOR_DO_RESTO_DO_STOP = 2.2;
-const MARGEM_DO_STOP_MS = 200;
-/** GM-37 T13: o prazo de uma pergunta de git ao plano nunca passa disto nem cai abaixo do mínimo (abaixo dele a pergunta não se faz). */
+const FATOR_DO_RESTO_DO_STOP = 1.8;
+const MARGEM_DO_STOP_MS = 400;
+/** GM-37 T13: o prazo de uma pergunta de git ao plano nunca passa disto nem cai abaixo do mínimo (abaixo dele a pergunta não se faz: sem folga, um git lento só a estouraria). */
 const PRAZO_MAX_DO_GIT_MS = 1500;
-const PRAZO_MIN_DO_GIT_MS = 100;
+const PRAZO_MIN_DO_GIT_MS = 300;
 const GIT_ENV_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
 const STOPS_MAX = 1_000_000;
 const ITENS_NO_MOTIVO = 6;
@@ -413,9 +413,17 @@ function avisoAprendizado(raiz, entrega, abertas, stopPodeBloquear) {
   return causa === null ? { decision: 'block', reason: texto } : { decision: 'block', reason: texto, systemMessage: causa };
 }
 
+/** O `rev-parse --git-common-dir` de cada raiz, perguntado 1 vez por processo (o Stop o usa em 4 lugares). A falha (`null`) se pergunta de novo. */
+const comumDe = new Map();
+function pastaComum(raiz) {
+  const comum = comumDe.get(raiz) ?? git(raiz, ['rev-parse', '--git-common-dir']);
+  comumDe.set(raiz, comum);
+  return comum;
+}
+
 function pausado(raiz) {
   if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return true;
-  const comum = git(raiz, ['rev-parse', '--git-common-dir']);
+  const comum = pastaComum(raiz);
   if (comum === null) return false;
   const principal = dirname(resolve(raiz, comum));
   return principal !== raiz && existsSync(join(principal, '.harness', 'PAUSAR'));
@@ -614,7 +622,7 @@ function jaAvisou(raiz, sessao, entrega, campo, chave) {
 
 /** Raiz do checkout principal (onde o mod grava `.harness/contexto/`), mesma conta do `pausado`. */
 function raizPrincipal(raiz) {
-  const comum = git(raiz, ['rev-parse', '--git-common-dir']);
+  const comum = pastaComum(raiz);
   return comum === null ? raiz : dirname(resolve(raiz, comum));
 }
 
@@ -679,10 +687,10 @@ function acrescentarAvisos(saida, ctx) {
   return { ...(saida ?? {}), systemMessage: [base, ...msgs].filter((m) => typeof m === 'string' && m !== '').join(' ') };
 }
 
-/** Núcleo do hook. Devolve o objeto a imprimir, ou `null` para silêncio. */
-export async function executar(texto, ambiente = process.env, cwdProcesso = process.cwd()) {
+/** Núcleo do hook. Devolve o objeto a imprimir, ou `null` para silêncio. `inicioMs`: de quando conta o prazo do hook; o script passa a partida do processo, porque o limite do hook já corre enquanto o node sobe. */
+export async function executar(texto, ambiente = process.env, cwdProcesso = process.cwd(), inicioMs = Date.now()) {
   const ctx = {};
-  const saida = acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx), ctx);
+  const saida = acrescentarAvisos(await decidir(texto, ambiente, cwdProcesso, ctx, inicioMs), ctx);
   if (typeof ctx.avisoDoPlano !== 'string' || ctx.avisoDoPlano === '') return saida;
   const base = saida?.systemMessage;
   return { ...(saida ?? {}), systemMessage: [base, curto(ctx.avisoDoPlano, 600)].filter((m) => typeof m === 'string' && m !== '').join(' ') };
@@ -698,7 +706,7 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
  *  - nos dois: bytes iguais não pedem escolha; diferentes, 2 perguntas de data (`git log -1`, uma por checkout, sem `worktree list` nem config), o de commit mais recente, e sem data o da raiz, com o aviso;
  *  - 2 ou mais secundários com a entrega: a raiz com o aviso da lista dos checkouts; se a raiz não tem plano, `ambiguo` (nenhum plano se lê: quem chama avisa, nunca fica mudo);
  *  - raiz sem plano e registro que o arquivo não confere (reftable): o `dirDoPlano` do git, que sabe as branches; sem prazo para ele, `ambiguo` com o aviso.
- * O prazo de cada pergunta é o que resta dos 5 s do hook (`prazoDoGit`), nunca um corte fixo; git que não responde dentro dele vale como "sem data" e a pergunta seguinte não se faz.
+ * O prazo de cada pergunta é o que resta dos 5 s do hook, contados da partida do processo (`prazoDoGit`), nunca um corte fixo; git que não responde dentro dele vale como "sem data" e a pergunta seguinte não se faz.
  * Devolve `{dirDiario, dirPlano, principal, aviso, ambiguo, ilegivel}`; `ilegivel`: o ponteiro da worktree, a pasta da entrega ou o registro do git não se leu (nunca vira "sem loop").
  * Branch de task (`wt/…`) e dist/guarda.js ausente leem da raiz da sessão, como antes. Nunca lança.
  * Limite (vai à T12): o `rev-parse --git-common-dir` (`pausado`, `raizPrincipal`) e o `for-each-ref` da leitura do config de origin/HEAD (`idPadraoDe`, em `entregaDaBranch`) são anteriores à T13, o 1º com prazo de 2 s e o 2º (`gitSeguro` de lib/config.mjs, compartilhado) sem prazo
@@ -739,7 +747,8 @@ async function ondeLerEscolhido(raiz, entrega, branch, inicioMs) {
 /**
  * A invariante do Stop e do relógio (GM-37 T13): com a branch da sessão de uma entrega, nunca mudos se o `plano.json` dela existe em algum checkout que não é o escolhido. A pasta escolhida (`ondeLerEscolhido`) segue a do REQ-PAR-1;
  * se ela não tem plano e outro lugar registrado (de qualquer branch, ou o checkout da sessão) tem, o resultado é `ambiguo` com o aviso de qual foi lido (nenhum), onde está o outro e o que fazer. Plano na pasta escolhida: nada muda.
- * A leitura é por arquivo (`lugaresDaEntrega`), só quando a pasta escolhida não tem plano.
+ * A leitura é por arquivo (`lugaresDaEntrega`), só quando a pasta escolhida não tem plano. O aviso começa por onde o plano está e o que fazer: o corte do texto só come a lista dos checkouts.
+ * Limite, registro não conferido e checkout movido à mão: o plano que só está num checkout que o registro não deixa achar não aparece aqui, e o Stop de outra sessão segue mudo, como na 2.9.0.
  */
 export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now()) {
   const r = await ondeLerEscolhido(raiz, entrega, branch, inicioMs);
@@ -758,7 +767,7 @@ export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now
     if (onde.length === 0) return r;
     const lista = onde.map((l) => `${l.caminho}${l.branch === null ? '' : ` em ${l.branch}`}`).join('; ');
     const dito = `o plano da entrega ${entrega} não está na raiz principal: nenhum plano lido; abra a sessão nesse checkout ou leve o plano à raiz principal (está em ${lista})`;
-    return { ...r, aviso: r.aviso === null ? dito : `${r.aviso}; ${dito}`, ambiguo: true };
+    return { ...r, aviso: r.aviso === null ? dito : `${dito}; ${r.aviso}`, ambiguo: true };
   } catch {
     return r;
   }
@@ -771,7 +780,7 @@ function avisoDeVarios(entrega, checkouts) {
 }
 
 /**
- * O prazo de cada uma de `perguntas` chamadas do git ao plano: o que resta dos 5 s do hook depois do que já se gastou (`gastoMs`), do que o Stop ainda gasta (`fator` vezes o gasto) e da margem, dividido pelas perguntas.
+ * O prazo de cada uma de `perguntas` chamadas do git ao plano: o que resta dos 5 s do hook depois do que já se gastou (`gastoMs`, desde a partida do processo), do que o Stop ainda gasta (`fator` vezes o gasto) e da margem, dividido pelas perguntas.
  * Com o git lento o gasto cresce e o prazo some: abaixo do mínimo devolve 0 (a pergunta não se faz). Puro.
  */
 export function prazoDoGit(gastoMs, perguntas, { hookMs = HOOK_MS, fator = FATOR_DO_RESTO_DO_STOP, margemMs = MARGEM_DO_STOP_MS } = {}) {
@@ -856,8 +865,7 @@ async function carregarPodeTrabalhar(ambiente) {
   return (env) => dv.mod.podeTrabalhar(env) === true; // se lançar, o `principal` avisa "o hook Stop falhou" e não grava nada
 }
 
-async function decidir(texto, ambiente, cwdProcesso, ctx) {
-  const inicioMs = Date.now();
+async function decidir(texto, ambiente, cwdProcesso, ctx, inicioMs) {
   const { entrada, aviso: erroEntrada } = lerEntrada(texto);
   if (erroEntrada) return erroEntrada;
   const podeTrabalhar = await carregarPodeTrabalhar(ambiente);
@@ -890,7 +898,7 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') {
       // 2 ou mais checkouts da entrega (ou o git sem dizer onde está o plano) e a raiz sem plano: nenhum plano se lê, e o Stop diz por quê, nunca fica mudo; os silêncios de sempre (agente vivo, pausa) valem
       if (!onde.ambiguo || temTrabalhoVivo(entrada.background_tasks) || pausado(raiz)) return null;
-      return aviso(`Loop: ${curto(onde.aviso, 500)}; nenhum plano lido, nada decidido`);
+      return aviso(`Loop: ${curto(onde.aviso, 600)}; nenhum plano lido, nada decidido`);
     }
     return aviso(`Loop: plano.json da entrega ${limpo(entrega)} ilegível (${e?.code ?? 'erro'}); nada decidido`);
   }
@@ -1339,7 +1347,7 @@ async function principal() {
   } catch { /* stdin ausente */ }
   let saida;
   try {
-    saida = await executar(texto);
+    saida = await executar(texto, process.env, process.cwd(), performance.timeOrigin);
   } catch (e) {
     saida = aviso(`Loop: o hook Stop falhou (${curto(e?.name ?? 'erro', 60)}); nada decidido`);
   }
