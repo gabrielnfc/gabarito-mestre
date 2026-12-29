@@ -24,7 +24,7 @@ import * as diario from '../dist/diario.js';
 import { TIPOS_EVENTO } from '../dist/formas.js';
 import { freioDaLiberacao, ordenar } from '../dist/loop.js';
 import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
-import { ambReq, comOrigin } from './_loop-cli-helpers.mjs';
+import { ambReq, comOrigin, paraAntiga } from './_loop-cli-helpers.mjs';
 
 const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = join(GATES, '..');
@@ -326,7 +326,7 @@ function tempoDaTask(eventos, task) {
 function cicloAteOTeto(amb, n, linha1, linha2) {
   const ok = (args) => { const r = amb.cli(args); assert.equal(r.rc, 0, `${args.join(' ')}: ${r.out}${r.err}`); return r; };
   const review = (r, linha) => { mkdirSync(join(amb.wt('T3'), '.tmp-gabarito'), { recursive: true }); writeFileSync(join(amb.wt('T3'), '.tmp-gabarito', `review-r${r}.md`), `MAJOR src/t3.txt:${linha} achado do ciclo ${n}\n`); };
-  if (n === 1) ok(['abrir', 'T3']);
+  if (n === 1) { ok(['abrir', 'T3']); paraAntiga(amb, 'T3'); }
   ok(['iniciar', 'T3', 'implementador']);
   amb.commitNaWt('T3', 'src/t3.txt', `v${n}a\n`);
   ok(['concluir', 'T3']); ok(['iniciar', 'T3', 'revisor']);

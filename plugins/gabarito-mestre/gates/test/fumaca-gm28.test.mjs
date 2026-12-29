@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TIPOS_EVENTO } from '../dist/formas.js';
 import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
-import { ambiente, CONFIG_PADRAO, comOrigin, g, IMPL_E, APROVA_E, INTEGRA_E, novoTmp, planoDe } from './_loop-cli-helpers.mjs';
+import { ambiente, CONFIG_PADRAO, comOrigin, g, IMPL_E, APROVA_E, INTEGRA_E, novoTmp, paraAntiga, planoDe } from './_loop-cli-helpers.mjs';
 
 const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RAIZ = join(GATES, '..', '..', '..');
@@ -235,7 +235,7 @@ test('volta-2-8-5: o `loop.mjs` da tag da 2.8.5 lê o diário das cenas, com os 
   assert.equal(enc.amb.cli(['proxima', '--vivos', '0']).j?.acao?.motivo, 'entrega_encerrada', 'controle: a 2.9.0 espera a mesma entrega');
   // "o `concluir` sem a checagem rápida": a 2.8.5 ignora `gates.rapidos` e grava a task com o lint vermelho
   const ambR = ambiente({ config: comRapidos, plano: UMA_TASK() });
-  ok(ambR, ['abrir', 'T1']); ok(ambR, ['iniciar', 'T1', 'implementador']);
+  ok(ambR, ['abrir', 'T1']); paraAntiga(ambR, 'T1'); ok(ambR, ['iniciar', 'T1', 'implementador']);
   ambR.commitNaWt('T1', 'src/t1.txt', 'ERRO\n');
   const velhoConcluir = loopDa285(v, ambR, ['concluir', 'T1']);
   assert.equal(velhoConcluir.rc, 0, velhoConcluir.saida.slice(0, 300));
