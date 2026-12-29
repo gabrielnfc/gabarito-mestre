@@ -131,9 +131,9 @@ function gitComAtraso(segundos, { soEm = '*' } = {}) {
 }
 /**
  * `git` falso que trava no `worktree` e registra cada chamada; quando o prazo o mata (SIGTERM), grava quantos décimos de segundo viveu. `mortes()` = esses números:
- * é o PRAZO que o módulo passou ao git (10 ≈ 1 s, 50 ≈ 5 s), lido em contagem de passos e não em relógio de parede. Sem prazo, ele sai sozinho depois de `maximo` décimos.
+ * é o PRAZO que o módulo passou ao git (10 ≈ 1 s; o padrão do módulo, 5 s, o deixaria viver até o fim, 15), lido em contagem de passos e não em relógio de parede. Sem prazo, ele sai sozinho depois de `maximo` décimos.
  */
-function gitTravadoContado(maximo = 40) {
+function gitTravadoContado(maximo = 15) {
   const dir = tmp('leitores-git-travado-');
   const log = join(dir, 'chamadas.log');
   const mortes = join(dir, 'mortes.log');
@@ -147,7 +147,7 @@ function provaPrazoCurto(travado, { usosMax = Infinity } = {}) {
   const m = travado.mortes();
   assert.ok(m.length >= 1, `o git travado foi usado ${m.length} vez(es)`);
   assert.ok(m.length <= usosMax, `o git travado foi usado ${m.length} vezes (máximo ${usosMax})`);
-  for (const passos of m) assert.ok(passos <= 20, `o prazo recebido pelo git foi de ~${passos / 10} s (o curto é 1 s)`);
+  for (const passos of m) assert.ok(passos <= 12, `o prazo recebido pelo git foi de ~${passos / 10} s (o curto é 1 s; sem prazo ele sai sozinho em 1,5 s)`);
 }
 
 // ───────────── decidir ─────────────
@@ -1031,17 +1031,19 @@ const MODOS = [0o000, 0o600, 0o644, 0o400];
 
 test('propria-entrega-sem-permissao-igual-a-2.9.0: a pasta da própria entrega na raiz sem permissão (000, 600, 644, 400), com e sem secundário: a recusa é a de antes da T9 (plano ilegível, nunca gravação recusada nem parcial) e nada é gravado (T9bq)', { skip: SEM_PERMISSAO }, () => {
   const esperado = { 0: 'diario_invalido', 0o600: 'plano_invalido', 0o644: 'plano_invalido', 0o400: 'plano_invalido' };
-  for (const comSec of [false, true]) for (const modo of MODOS) {
+  // o plano na raiz (sem e com secundário) e só no secundário (2a: a pasta da raiz existe, sem permissão, e o checkout da entrega tem o plano)
+  for (const [comSec, planoNo] of [[false, 'raiz'], [true, 'raiz'], [true, 'secundario']]) for (const modo of MODOS) {
     const m = mundo();
-    if (comSec) secundario(m);
-    plano(m.raiz, ID, TASKS('T1'));
+    const b = comSec ? secundario(m) : null;
+    if (planoNo === 'raiz') plano(m.raiz, ID, TASKS('T1')); else { plano(b, ID, TASKS('T1')); mkdirSync(dirDe(m.raiz, ID), { recursive: true }); }
     const pr = squash(m.raiz, [`src/${ID}-T1.ts`]);
+    const rotulo = `${comSec ? 'com' : 'sem'} secundário, plano ${planoNo === 'raiz' ? 'na raiz' : 'só no secundário'}, modo ${modo.toString(8)}`;
     chmodSync(dirDe(m.raiz, ID), modo);
     try {
-      assert.equal(codigoDoHook(hook(m.raiz, `${ID} 10`, { gh: ghFalso({ 10: prJson(10, pr) }) })), esperado[modo], `${comSec ? 'com' : 'sem'} secundário, modo ${modo.toString(8)}`);
+      assert.equal(codigoDoHook(hook(m.raiz, `${ID} 10`, { gh: ghFalso({ 10: prJson(10, pr) }) })), esperado[modo], rotulo);
     } finally { chmodSync(dirDe(m.raiz, ID), 0o755); }
-    assert.equal(encerradas(m.raiz, ID).length, 0, 'nada gravado');
-    assert.deepEqual(readdirSync(dirDe(m.raiz, ID)), ['plano.json'], 'nenhum arquivo novo na pasta');
+    assert.equal(encerradas(m.raiz, ID).length, 0, `${rotulo}: nada gravado`);
+    assert.deepEqual(readdirSync(dirDe(m.raiz, ID)), planoNo === 'raiz' ? ['plano.json'] : [], `${rotulo}: nenhum arquivo novo na pasta`);
   }
 });
 
@@ -1170,10 +1172,11 @@ test('conta-do-hook: a prova (6 s) + a parcela da procura + 1 s de folga cabem n
   assert.ok(LIMITES_DA_PROVA.total_ms + PARCELA_BUSCA_MS + 1000 <= timeouts[0] * 1000, `${LIMITES_DA_PROVA.total_ms} + ${PARCELA_BUSCA_MS} + 1000 > ${timeouts[0] * 1000}`);
 });
 
-test('encerrar-conteudo-sem-parcela: a leitura dos checkouts das outras entregas (prova pelo conteúdo) gasta da MESMA parcela da procura: esgotada pela procura do plano, recusa pr_nao_conferido sem chamar o git de novo (T9bz)', async () => {
+test('encerrar-conteudo-sem-parcela: a leitura dos checkouts das outras entregas (prova pelo conteúdo) gasta da MESMA parcela da procura: com o git travado, 2 procuras do plano de ID, 1 `worktree list` das outras e a parcela de 3 s acabou: recusa pr_nao_conferido sem o git da 4ª vez (T9bz)', async () => {
   const m = mundo();
   secundario(m);
   plano(m.raiz, ID, [{ id: 'T1', arquivos: ['src/comum.ts'] }]);
+  plano(m.raiz, OUTRA, [{ id: 'T1', arquivos: ['src/outro.ts'] }]);
   const pr = perderAPr(m.raiz, { pr: { 'src/comum.ts': 'comum\n' } });
   const travado = gitTravadoContado();
   const pathAntes = process.env.PATH;
@@ -1182,7 +1185,7 @@ test('encerrar-conteudo-sem-parcela: a leitura dos checkouts das outras entregas
   let r;
   try {
     r = await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', {
-      parcelaBuscaMs: 1000,
+      parcelaBuscaMs: 3000,
       ghProva: () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr, { mergedAt: pr.mergedAt })), stderr: '' }),
       git: (args, cwd, t) => spawnSync(GIT_REAL, args, { cwd, encoding: 'utf8', timeout: t }),
     });
@@ -1190,7 +1193,8 @@ test('encerrar-conteudo-sem-parcela: a leitura dos checkouts das outras entregas
   assert.equal(r.erro, 'pr_nao_conferido', JSON.stringify(r));
   assert.match(r.mensagem, /orçamento/);
   assert.equal(encerradas(m.raiz, ID).length, 0);
-  provaPrazoCurto(travado, { usosMax: 1 }); // a procura do plano de ID gastou a parcela; a das outras entregas nem chega ao git
+  assert.equal(travado.mortes().length, 3, "2 procuras do plano de ID e 1 worktree list das outras; a 4a nem chega ao git");
+  provaPrazoCurto(travado, { usosMax: 3 });
 });
 
 // ───────────── git lento e são: o que a 2.9.0 encerra a T9 encerra (atraso fixo por chamada; o resultado, não o relógio) ─────────────
@@ -1297,7 +1301,7 @@ test('encerrar-pasta-da-entrega-gasta-a-parcela: o lote de ids sem pasta na raiz
   const m = mundo();
   secundario(m, 'GM-29', 'z');
   const ids = ['GM-30', 'GM-31', 'GM-32', 'GM-33', 'GM-34'];
-  const travado = gitTravadoContado(30);
+  const travado = gitTravadoContado();
   const pathAntes = process.env.PATH;
   const gh = () => ({ status: 1, stdout: '', stderr: 'gh nao deve ser chamado' });
   esquecerWorktrees();

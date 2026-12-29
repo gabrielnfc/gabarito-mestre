@@ -290,7 +290,7 @@
  {
   "nome": "T9y_pasta_da_entrega_fora_da_parcela",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "const l = busca === undefined ? checkoutParaLer(raiz, id) : buscando(busca, () => checkoutParaLer(raiz, id));",
+  "de": "const l = buscando(busca, () => checkoutParaLer(raiz, id));",
   "para": "const l = checkoutParaLer(raiz, id);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-pasta-da-entrega-gasta-a-parcela\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -298,7 +298,7 @@
  {
   "nome": "T9z_plano_da_entrega_fora_da_parcela",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "const d = busca === undefined ? dirDoPlano(raiz, id) : buscando(busca, () => dirDoPlano(raiz, id));",
+  "de": "const d = buscando(busca, () => dirDoPlano(raiz, id));",
   "para": "const d = dirDoPlano(raiz, id);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-orcamento-do-plano\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
