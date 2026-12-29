@@ -114,8 +114,8 @@
  {
   "nome": "T7e3_stop_nao_segue_o_ponteiro_gitdir",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "if (statSync(pontoGit).isFile()) {",
-  "para": "if (false) {",
+  "de": "if (!statSync(pontoGit).isFile()) return pontoGit;",
+  "para": "return pontoGit;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"HEAD do ponteiro\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -426,9 +426,41 @@
  {
   "nome": "T7s17_stop_gitdir_relativo_resolvido_do_processo",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
-  "de": "const gitDir = resolve(raiz, /^gitdir:\\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1]);",
-  "para": "const gitDir = /^gitdir:\\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1];",
+  "de": "return m === null ? null : resolve(raiz, m[1].trim());",
+  "para": "return m === null ? null : m[1].trim();",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"caminho relativo\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7c3a_stop_git_parado_gitdir_relativo_resolvido_do_processo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return m === null ? null : resolve(raiz, m[1].trim());",
+  "para": "return m === null ? null : m[1].trim();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"gitdir relativo no .git do checkout\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7c3b_stop_principal_com_git_pasta_nao_e_a_propria_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return raiz; // `.git` é pasta (o próprio principal, sem `commondir`)",
+  "para": "return dirname(raiz); // `.git` é pasta (o próprio principal, sem `commondir`)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"worktree aberta no caminho novo\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7c3c_stop_git_parado_com_git_pasta_nao_le_o_head",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "if (!statSync(pontoGit).isFile()) return pontoGit;",
+  "para": "if (!statSync(pontoGit).isFile()) return null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"loop ativo e git que não roda\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T7c3d_stop_reftable_com_git_parado_deixa_de_ser_mudo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "return h === null ? null : h[1].trim();",
+  "para": "return h === null ? null : h[1].trim() === '.invalid' ? 'wt/GM-10-8' : h[1].trim();",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"limite do reftable\" test/leitores-caminho-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {

@@ -680,6 +680,42 @@ describe('stop: a pasta que existe e o git parado', () => {
     assert.match(msg, /^Loop da entrega GM-10: o git saiu com 128/);
   });
 
+  test('stop-git-parado-diz-a-causa: gitdir relativo no .git do checkout, processo fora dele ⇒ o aviso sai com a causa', () => {
+    const raiz = emVoo();
+    const wt = worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    arq(wt, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+    const apontado = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(wt, '.git'), 'utf8'))[1];
+    writeFileSync(join(wt, '.git'), `gitdir: ${relative(wt, apontado)}\n`);
+    assert.ok(!/^gitdir:\s*\//.test(readFileSync(join(wt, '.git'), 'utf8')), 'a cena só vale com o ponteiro relativo');
+    const fora = tmp('lce-cwd-parado-'); // o relativo se resolve a partir do checkout, nunca da pasta do processo
+    const bin = gitFalso({ quebra: ['symbolic-ref', 'rev-parse', 'worktree'] });
+    const msg = soAvisa(stop(wt, { cwd: fora, projeto: wt, path: `${bin}:${process.env.PATH}` }));
+    assert.match(msg, /^Loop da entrega GM-10: o git saiu com 128/);
+  });
+
+  test('stop-git-parado-diz-a-causa: .git do checkout que é arquivo sem ponteiro gitdir (ilegível) segue em silêncio', () => {
+    const raiz = emVoo();
+    const wt = worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    arq(wt, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+    writeFileSync(join(wt, '.git'), 'lixo sem ponteiro\n');
+    const r = stop(wt, { projeto: wt, path: `${gitFalso({ quebra: ['symbolic-ref', 'rev-parse', 'worktree'] })}:${process.env.PATH}` });
+    assert.equal(r.rc, 0, r.err);
+    assert.equal(r.out, '');
+  });
+
+  test('stop-git-parado-diz-a-causa: limite do reftable: com o git parado o Stop sai mudo (o HEAD traz refs/heads/.invalid), e com o git bom ele age', () => {
+    const raiz = tmp('lce-reftable-stop-');
+    git(raiz, 'init', '-q', '-b', 'main', '--ref-format=reftable');
+    git(raiz, 'commit', '-q', '--allow-empty', '-m', 'chore: base');
+    git(raiz, 'checkout', '-q', '-b', 'wt/GM-10-8');
+    assert.match(readFileSync(join(raiz, '.git', 'HEAD'), 'utf8'), /refs\/heads\/\.invalid/, 'a cena só vale se o HEAD é o do reftable');
+    arq(raiz, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
+    const r = stop(raiz, { path: `${gitFalso({ quebra: ['symbolic-ref', 'rev-parse', 'worktree'] })}:${process.env.PATH}` });
+    assert.equal(r.rc, 0, r.err);
+    assert.equal(r.out, '', 'o limite: mudo');
+    assert.match(bloqueia(stop(raiz)), /despache T1 \(implementador\)/, 'com o git bom o loop é achado pela branch');
+  });
+
   test('stop-git-parado-diz-a-causa: sem loop o git parado segue em silêncio (HEAD solto, sem plano, branch sem entrega, fora de repositório)', () => {
     const quebra = ['symbolic-ref', 'rev-parse', 'worktree', 'config', 'show'];
     const mudo = (r) => { assert.equal(r.rc, 0, r.err); assert.equal(r.out, ''); assert.equal(r.err, ''); };
@@ -864,6 +900,14 @@ describe('stop: a pasta que existe e o git parado', () => {
     const elo = join(tmp('lce-elo-'), 'raiz');
     symlinkSync(dir, elo);
     for (const raiz of [dir, elo]) assert.deepEqual(ondeEstaATask(raiz, 'GM-10', 'T1'), { estado: 'achada', caminho: '.harness/worktrees/GM-10/T1' }, raiz);
+  });
+
+  test('stop-pasta-igual-ao-acharWorktree: o módulo recebe a raiz PRINCIPAL: de uma raiz cujo .git é arquivo (checkout secundário) a resposta é ausente (.git arquivo)', () => {
+    const raiz = emVoo();
+    const wt = worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    assert.equal(ondeEstaATask(raiz, 'GM-10', 'T1').estado, 'achada');
+    assert.deepEqual(ondeEstaATask(wt, 'GM-10', 'T1'), { estado: 'ausente' });
+    assert.deepEqual(ondeEstaATask(tmp('lce-semgit-'), 'GM-10', 'T1'), { estado: 'ausente' }, '.git ausente');
   });
 
   test('stop-de-dentro-da-worktree: o .git do checkout com o gitdir relativo também leva à pasta da task (posição secundário, caminho relativo)', () => {
