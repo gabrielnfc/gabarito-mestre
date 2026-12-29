@@ -3,9 +3,9 @@
 import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as diario from '../dist/diario.js';
 
@@ -15,6 +15,12 @@ const PLANO = { entrega: 'GM-5', tasks: [{ id: 'T1', deps: [], arquivos: ['src/t
 const RAMO_A = 'enabler/GM-1-a';
 const RAMO_B = 'enabler/GM-5-b';
 const SHA = 'a'.repeat(40);
+
+/** `NODE_OPTIONS` que anota em `VISTO` a origem e o destino de cada `renameSync` cujo destino é um `registro.md`. */
+const ANOTA_RENAME = `--import=data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const troca = fs.renameSync;
+fs.renameSync = (de, para) => { if (String(para).endsWith('/registro.md')) fs.appendFileSync(process.env.VISTO, JSON.stringify([de, para])); return troca(de, para); };
+syncBuiltinESMExports();`)}`;
 
 const bases = [];
 after(() => { for (const b of bases) rmSync(b, { recursive: true, force: true }); });
@@ -209,8 +215,12 @@ describe('registro: B em 1 checkout secundário, A no principal', () => {
     mkdirSync(join(b, dirname(REL)), { recursive: true });
     writeFileSync(join(b, REL), 'VELHO\n');
     linkSync(join(b, REL), join(c.base, 'outro nome'));
-    assert.equal(registro(c).rc, 0);
+    const visto = join(c.base, 'trocas');
+    assert.equal(registro(c, { env: { NODE_OPTIONS: ANOTA_RENAME, VISTO: visto } }).rc, 0);
     assert.equal(readFileSync(join(c.base, 'outro nome'), 'utf8'), 'VELHO\n', 'o arquivo antigo segue inteiro pelo outro nome');
+    const [de, para] = JSON.parse(readFileSync(visto, 'utf8'));
+    assert.equal(para, join(b, REL));
+    assert.equal(dirname(de), dirname(para), 'o temporário nasce na pasta do destino, no secundário');
     assert.deepEqual(readdirSync(join(b, dirname(REL))), ['registro.md']);
   });
 });
@@ -414,7 +424,7 @@ describe('registro: principal na branch de outra entrega ou em HEAD solto', () =
     g(c.repo, 'update-ref', 'refs/remotes/origin/wt/GM-5-T1', 'main');
     g(c.repo, 'branch', '-q', '-D', RAMO_B);
     const m = nemGrava(c);
-    tem(m, `commitado (${RAMO_B})`, `git worktree add <pasta> ${RAMO_B})`);
+    tem(m, `commitado (${RAMO_B})`, `(git worktree add -b ${RAMO_B} <pasta> origin/${RAMO_B})`);
     g(c.repo, 'checkout', '-q', RAMO_B);
     const antes = refs(c);
     commitouSoEm(c, antes, registro(c), RAMO_B, c.repo);
@@ -429,6 +439,236 @@ describe('registro: principal na branch de outra entrega ou em HEAD solto', () =
     g(c.repo, 'checkout', '-q', 'main');
     const antes = refs(c);
     commitouSoEm(c, antes, registro(c), 'main', c.repo);
+  });
+});
+
+describe('registro: a saída da recusa funciona em cada estado que prende a branch de B', () => {
+  const sh = (c, comando) => execFileSync('/bin/sh', ['-c', comando], { cwd: c.repo, encoding: 'utf8', env: { ...envLimpo, GIT_EDITOR: 'true' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const mensagem = (c, erro = 'registro_nao_commitado') => {
+    const antes = refs(c);
+    const m = recusa(registro(c), erro);
+    assert.deepEqual(refs(c), antes, 'nada commitado');
+    assert.equal(existsSync(c.naRaiz), erro === 'registro_nao_commitado', m);
+    return m;
+  };
+  /** Roda, no checkout principal, um comando que a mensagem traz ao pé da letra; `<pasta…>` vira `pasta`. */
+  function seguir(c, m, comando, pasta) {
+    assert.ok(m.includes(comando), `faltou "${comando}" em: ${m}`);
+    sh(c, comando.replace(/<pasta[^>]*>/, () => `'${pasta}'`));
+  }
+  /** Depois da saída, o registro commita em `ramo`, em `dir`. */
+  const commita = (c, dir, ramo = RAMO_B) => { const antes = refs(c); commitouSoEm(c, antes, registro(c), ramo, dir); };
+  /** 1 commit em A e 1 em B que mexem na mesma linha: o rebase de B sobre A para no conflito. */
+  function conflito(c, b) {
+    for (const [d, t] of [[c.repo, 'A\n'], [b, 'B\n']]) { writeFileSync(join(d, 'README.md'), t); g(d, 'commit', '-qam', t.trim()); }
+  }
+  const pararRebase = (dir, ...a) => assert.throws(() => g(dir, 'rebase', ...a), 'o rebase para no conflito');
+  const resolver = (dir) => { writeFileSync(join(dir, 'README.md'), 'AB\n'); g(dir, 'add', 'README.md'); };
+  const nova = (c) => join(c.base, 'pasta nova');
+  const ADD = `git worktree add <pasta> ${RAMO_B}`;
+  const addRecusado = (c) => assert.throws(() => sh(c, ADD.replace('<pasta>', () => `'${nova(c)}'`)), 'o git recusa o add neste estado');
+
+  for (const motor of ['--merge', '--apply']) {
+    test(`registro-saida-rebase-no-secundario: rebase ${motor} de B parado ⇒ concluir nesse caminho, sem worktree add; seguido, commita em B`, () => {
+      const c = cena();
+      const b = secundario(c, 'wt b', RAMO_B);
+      conflito(c, b);
+      pararRebase(b, motor, RAMO_A);
+      addRecusado(c);
+      const m = mensagem(c);
+      assert.ok(m.includes(`conclua o rebase de ${RAMO_B} parado em ${b} (`), m);
+      assert.equal(m.includes('git worktree add'), false, m);
+      resolver(b);
+      seguir(c, m, `git -C '${b}' rebase --continue`);
+      commita(c, b);
+    });
+  }
+
+  test('registro-saida-rebase-no-secundario: com o registro.md já commitado em B ⇒ nem grava, e a mesma saída leva ao commit', () => {
+    const c = cena();
+    commitarEm(c, RAMO_B);
+    const b = secundario(c, 'wt b', RAMO_B);
+    conflito(c, b);
+    pararRebase(b, RAMO_A);
+    const m = mensagem(c, 'registro_nao_gravado');
+    resolver(b);
+    seguir(c, m, `git -C '${b}' rebase --continue`);
+    commita(c, b);
+  });
+
+  test('registro-saida-bisect-no-secundario: bisect de B ⇒ terminar nesse caminho; seguido, commita em B', () => {
+    const c = cena();
+    const b = secundario(c, 'wt b', RAMO_B);
+    for (const n of ['1', '2', '3']) { writeFileSync(join(b, 'README.md'), n); g(b, 'commit', '-qam', n); }
+    g(b, 'bisect', 'start', 'HEAD', 'HEAD~3');
+    addRecusado(c);
+    const m = mensagem(c);
+    assert.equal(recusa(registro(c, { cwd: b }), 'registro_nao_commitado'), m, 'de dentro do secundário, a mesma saída');
+    assert.ok(m.includes(`termine o bisect de ${RAMO_B} em ${b} (`), m);
+    assert.equal(m.includes('git worktree add'), false, m);
+    seguir(c, m, `git -C '${b}' bisect reset`);
+    commita(c, b);
+  });
+
+  test('registro-saida-pasta-apagada: secundário de B apagado à mão ⇒ cita a pasta e manda o prune antes do add; seguido, commita em B', () => {
+    const c = cena();
+    const b = secundario(c, 'wt b', RAMO_B);
+    rmSync(b, { recursive: true });
+    addRecusado(c);
+    const m = mensagem(c);
+    assert.ok(m.includes(`a pasta ${b}, que prende ${RAMO_B}, foi apagada ou movida à mão`), m);
+    assert.equal(m.includes('unlock'), false, m);
+    seguir(c, m, `git worktree prune && ${ADD}`, nova(c));
+    commita(c, nova(c));
+  });
+
+  test('registro-saida-pasta-apagada: apagada com o rebase de B parado ⇒ o prune, não o rebase numa pasta que não há', () => {
+    const c = cena();
+    const b = secundario(c, 'wt b', RAMO_B);
+    conflito(c, b);
+    pararRebase(b, RAMO_A);
+    rmSync(b, { recursive: true });
+    const m = mensagem(c);
+    assert.equal(m.includes('rebase --continue'), false, m);
+    seguir(c, m, `git worktree prune && ${ADD}`, nova(c));
+    commita(c, nova(c));
+  });
+
+  test('registro-saida-pasta-apagada: travada (git worktree lock) ⇒ destrava antes do prune, que sozinho não a solta', () => {
+    const c = cena();
+    const b = secundario(c, 'wt b', RAMO_B);
+    g(c.repo, 'worktree', 'lock', b);
+    rmSync(b, { recursive: true });
+    g(c.repo, 'worktree', 'prune');
+    addRecusado(c);
+    const m = mensagem(c);
+    seguir(c, m, `git worktree unlock '${b}' && git worktree prune && ${ADD}`, nova(c));
+    commita(c, nova(c));
+  });
+
+  test('registro-saida-pasta-movida: secundário de B movido à mão ⇒ repair na pasta nova; seguido, commita nela', () => {
+    const c = cena();
+    const b = secundario(c, 'wt b', RAMO_B);
+    renameSync(b, nova(c));
+    const m = mensagem(c);
+    seguir(c, m, 'git worktree repair <pasta nova>', nova(c));
+    commita(c, nova(c));
+  });
+
+  test('registro-saida-no-principal: rebase ou bisect de B parado no próprio principal ⇒ terminar nele; seguido, commita nele', () => {
+    const r = cena();
+    writeFileSync(join(r.repo, 'README.md'), 'A\n');
+    g(r.repo, 'commit', '-qam', 'A');
+    g(r.repo, 'checkout', '-q', RAMO_B);
+    writeFileSync(join(r.repo, 'README.md'), 'B\n');
+    g(r.repo, 'commit', '-qam', 'B');
+    pararRebase(r.repo, RAMO_A);
+    const m = mensagem(r);
+    resolver(r.repo);
+    seguir(r, m, `git -C '${r.repo}' rebase --continue`);
+    commita(r, r.repo);
+
+    const c = cena();
+    g(c.repo, 'checkout', '-q', RAMO_B);
+    for (const n of ['1', '2', '3']) { writeFileSync(join(c.repo, 'README.md'), n); g(c.repo, 'commit', '-qam', n); }
+    g(c.repo, 'bisect', 'start', 'HEAD', 'HEAD~3');
+    seguir(c, mensagem(c), `git -C '${c.repo}' bisect reset`);
+    commita(c, c.repo);
+  });
+
+  test('registro-saida-add-direto: rebase de A parado no principal, ou B em HEAD solto num secundário ⇒ a branch de B está livre e o add serve', () => {
+    const r = cena();
+    g(r.repo, 'checkout', '-q', RAMO_B);
+    writeFileSync(join(r.repo, 'README.md'), 'B\n');
+    g(r.repo, 'commit', '-qam', 'B');
+    g(r.repo, 'checkout', '-q', RAMO_A);
+    writeFileSync(join(r.repo, 'README.md'), 'A\n');
+    g(r.repo, 'commit', '-qam', 'A');
+    pararRebase(r.repo, RAMO_B);
+    const s = cena();
+    secundario(s, 'wt b', '--detach', RAMO_B);
+    for (const c of [r, s]) {
+      const m = mensagem(c);
+      assert.equal(/rebase --continue|bisect reset|worktree prune/.test(m), false, m);
+      seguir(c, m, ADD, nova(c));
+      commita(c, nova(c));
+    }
+  });
+
+  test('registro-saida-add-direto: pasta apagada, rebase e bisect de OUTRAS branches, e arquivo solto entre os registros do git ⇒ não prendem B', () => {
+    const c = cena();
+    const x = secundario(c, 'wt x', '-b', 'feat/x', 'main');
+    rmSync(x, { recursive: true });
+    const y = secundario(c, 'wt y', '-b', 'feat/y', 'main');
+    conflito(c, y);
+    pararRebase(y, RAMO_A);
+    const z = secundario(c, 'wt z', '-b', 'feat/z', 'main');
+    for (const n of ['1', '2', '3']) { writeFileSync(join(z, 'README.md'), n); g(z, 'commit', '-qam', n); }
+    g(z, 'bisect', 'start', 'HEAD', 'HEAD~3');
+    writeFileSync(join(c.repo, '.git', 'worktrees', '.DS_Store'), 'x');
+    const m = mensagem(c);
+    assert.equal(/rebase --continue|bisect reset|worktree prune/.test(m), false, m);
+    seguir(c, m, ADD, nova(c));
+    commita(c, nova(c));
+  });
+
+  test('registro-saida-caminho-dificil: aspa no caminho e ponteiro relativo no registro do git ⇒ o comando roda como está', () => {
+    const c = cena();
+    const b = secundario(c, "wt d'b", RAMO_B);
+    g(c.repo, 'worktree', 'lock', b);
+    rmSync(b, { recursive: true });
+    seguir(c, mensagem(c), `git worktree unlock '${b.replace("'", "'\\''")}' && git worktree prune && ${ADD}`, nova(c));
+    commita(c, nova(c));
+
+    const r = cena();
+    const s = secundario(r, 'wt b', RAMO_B);
+    conflito(r, s);
+    const registroGit = g(s, 'rev-parse', '--absolute-git-dir');
+    pararRebase(s, RAMO_A);
+    writeFileSync(join(registroGit, 'gitdir'), `${relative(registroGit, join(s, '.git'))}\n`);
+    const m = mensagem(r);
+    resolver(s);
+    seguir(r, m, `git -C '${s}' rebase --continue`);
+    g(r.repo, 'worktree', 'repair', s); // git antigo não lê ponteiro relativo na lista
+    commita(r, s);
+  });
+
+  test('registro-saida-registro-ilegivel: registro do git que existe e não se lê ⇒ registro_nao_gravado, nunca "branch livre"', () => {
+    const c = cena();
+    const x = secundario(c, 'wt x', '-b', 'feat/x', 'main');
+    mkdirSync(join(g(x, 'rev-parse', '--absolute-git-dir'), 'BISECT_START'));
+    assert.match(mensagem(c, 'registro_nao_gravado'), /EISDIR.*repita$/);
+  });
+
+  test('registro-saida-duas-branches:B em 2 branches, 1 livre e 1 presa ⇒ 1 saída para cada, e cada uma leva ao commit', () => {
+    for (const qual of ['livre', 'presa']) {
+      const c = cena();
+      const b = secundario(c, 'wt b', '-b', 'fix/GM-5-c', RAMO_B);
+      conflito(c, b);
+      pararRebase(b, RAMO_A);
+      const m = mensagem(c);
+      if (qual === 'livre') { seguir(c, m, ADD, nova(c)); commita(c, nova(c)); continue; }
+      resolver(b);
+      seguir(c, m, `git -C '${b}' rebase --continue`);
+      commita(c, b, 'fix/GM-5-c');
+    }
+  });
+
+  test('registro-saida-so-no-remoto: a branch de B em 2 remotos e nenhuma local ⇒ 1 comando por remoto, e cada um leva ao commit', () => {
+    for (const remoto of ['origin', 'outro']) {
+      const c = cena();
+      for (const x of ['origin', 'outro']) {
+        g(c.repo, 'config', `remote.${x}.url`, c.repo);
+        g(c.repo, 'config', `remote.${x}.fetch`, `+refs/heads/*:refs/remotes/${x}/*`);
+        g(c.repo, 'update-ref', `refs/remotes/${x}/${RAMO_B}`, RAMO_B);
+      }
+      g(c.repo, 'branch', '-q', '-D', RAMO_B);
+      addRecusado(c);
+      const m = mensagem(c);
+      seguir(c, m, `git worktree add -b ${RAMO_B} <pasta> ${remoto}/${RAMO_B}`, nova(c));
+      const antes = { ...refs(c) };
+      commitouSoEm(c, antes, registro(c), RAMO_B, nova(c));
+    }
   });
 });
 
@@ -475,12 +715,13 @@ describe('registro: git sem resposta', () => {
     const c = cena();
     semResposta(c, '*" ls-tree --full-tree "*', 'git de mentira');
     semResposta(c, '*" for-each-ref --format=%(refname) refs/heads "*', 'git de mentira');
+    semResposta(c, '*" rev-parse --git-common-dir "*', 'git de mentira');
   });
 });
 
 test('registro-id-padrao: config ausente, inválida, vazia ou longa vale o padrão de fábrica, e a branch de A segue reconhecida', () => {
   const longo = `^(${'x'.repeat(200)}|e\\d+)$`;
-  for (const idPadrao of [undefined, 42, '', '(', longo]) {
+  for (const idPadrao of ['^(GM-\\d+)$', '', '(', longo, 42, undefined]) {
     const c = cena();
     comOrigin(c, JSON.stringify({ fluxo: { idPadrao } }));
     assert.match(recusa(registro(c), 'registro_nao_commitado'), /a branch da GM-1/, String(idPadrao));

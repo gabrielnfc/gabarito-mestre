@@ -20,8 +20,8 @@
  * CONTRATO DE FALHA. Ausente (diário sem eventos, árvore sem a pasta) ≠ corrompido (linha torta, cadeia quebrada); nunca vira "0" calado.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { aprendizadosVigentes, paraDestino, validarAprendizado } from '../dist/aprendizado.js';
 import { exportarAprendizados, lerAprendizados, projetar, recusaCanario } from '../dist/diario.js';
 import { formaInvalida, PAPEIS } from '../dist/formas.js';
@@ -280,6 +280,55 @@ function branchesDoRepo(git, raiz, idPadrao) {
     .map((b) => ({ ...b, id: idDaBranch(b.nome, idPadrao) }));
 }
 
+/** Texto de um arquivo do git; ausente ⇒ ''. Outro erro (EACCES) lança. */
+function lerSeHouver(p) {
+  try { return readFileSync(p, 'utf8').trim(); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return '';
+    throw e;
+  }
+}
+/** Palavra pronta para o shell: aspas simples só quando o texto precisa. */
+const noShell = (s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+
+/**
+ * O que faz o git recusar `worktree add` de uma branch que nenhum checkout vivo mostra: `{ como, caminho, travada }`, ou `null` (branch livre).
+ * `como`: 'sumiu' (o registro da worktree existe, a pasta não: apagada ou movida à mão), 'rebase' ou 'bisect' (parado em `caminho`, com HEAD solto).
+ * Só serve à mensagem; não decide commit. Lê os registros do git (`<comum>` e `<comum>/worktrees/*`): `worktree list` não diz de que branch é o HEAD solto.
+ */
+function quemPrende(git, raiz, ramo) {
+  const comum = resolve(raiz, git(raiz, 'rev-parse', '--git-common-dir'));
+  const pasta = join(comum, 'worktrees');
+  const registros = existsSync(pasta) ? readdirSync(pasta).map((n) => join(pasta, n)) : [];
+  const ref = `refs/heads/${ramo}`;
+  for (const r of [comum, ...registros]) {
+    const ponteiro = r === comum ? null : resolve(r, lerSeHouver(join(r, 'gitdir')));
+    const caminho = ponteiro === null ? raiz : dirname(ponteiro);
+    let como = null;
+    if (['rebase-merge', 'rebase-apply'].some((d) => lerSeHouver(join(r, d, 'head-name')) === ref)) como = 'rebase';
+    else if (lerSeHouver(join(r, 'BISECT_START')) === ramo) como = 'bisect';
+    const sumiu = ponteiro !== null && !existsSync(ponteiro);
+    if (sumiu && (como !== null || lerSeHouver(join(r, 'HEAD')) === `ref: ${ref}`)) como = 'sumiu';
+    if (como !== null) return { como, caminho, travada: existsSync(join(r, 'locked')) };
+  }
+  return null;
+}
+
+/** A saída que leva `ramo` a um checkout, conforme o que o prende. `refs`: as refs com esse nome (a local, ou só as remotas). */
+function saidaDaBranch(git, raiz, entrega, ramo, refs) {
+  const b = noShell(ramo);
+  const local = refs.includes(`refs/heads/${ramo}`);
+  const add = local ? `git worktree add <pasta> ${b}`
+    : refs.map((r) => `git worktree add -b ${b} <pasta> ${noShell(r.replace('refs/remotes/', ''))}`).join(' ou ');
+  const preso = quemPrende(git, raiz, ramo);
+  if (preso === null) return `ponha a branch de ${entrega} num checkout (${add})`;
+  const { como, caminho, travada } = preso;
+  const onde = noShell(caminho);
+  if (como === 'rebase') return `conclua o rebase de ${ramo} parado em ${caminho} (git -C ${onde} rebase --continue)`;
+  if (como === 'bisect') return `termine o bisect de ${ramo} em ${caminho} (git -C ${onde} bisect reset)`;
+  return `a pasta ${caminho}, que prende ${ramo}, foi apagada ou movida à mão: se foi movida, rode git worktree repair <pasta nova>; `
+    + `se foi apagada, rode ${travada ? `git worktree unlock ${onde} && ` : ''}git worktree prune && ${add}`;
+}
+
 /**
  * Onde o `registro.md` é gravado e se é commitado (GM-37 T15, REQ-PAR-1). Retorno `{ checkout, secundario, aviso, recusa }`; `recusa` = texto do
  * `registro_nao_commitado` (grava e não commita) ou `null` (grava e commita). Lança `registro_nao_gravado` antes de qualquer gravação.
@@ -304,28 +353,30 @@ function destinoDoRegistro(deps, rel) {
     return { ...naRaiz, aviso: `o registro.md fica commitado em ${branch}, a branch do checkout principal: ${d.detalhe}` };
   }
 
-  let daEntrega;
+  const varios = d.motivo === 'varios';
+  let nomes;
+  let saidas;
   let commitadoEm;
   try {
     const todas = branchesDoRepo(git, c.raiz, padrao.id);
-    daEntrega = todas.filter((b) => b.id === c.entrega);
+    const daEntrega = todas.filter((b) => b.id === c.entrega);
+    nomes = [...new Set(daEntrega.map((b) => b.nome))];
+    saidas = nomes.map((n) => saidaDaBranch(git, c.raiz, c.entrega, n, daEntrega.filter((b) => b.nome === n).map((b) => b.ref)));
     const destinos = daEntrega.length > 0 ? daEntrega : todas.filter((b) => b.id === null);
     const tem = (ref) => git(c.raiz, '--literal-pathspecs', 'ls-tree', '--full-tree', '--name-only', ref, '--', rel) !== '';
     commitadoEm = tem('HEAD') ? 'no HEAD do checkout principal' : destinos.find((b) => tem(b.ref))?.nome;
   } catch (e) {
     throw semGit(String(e.message ?? e));
   }
-  const varios = d.motivo === 'varios';
-  const nomes = [...new Set(daEntrega.map((b) => b.nome))].join(' ou ');
   const onde = branch === null ? 'o checkout principal está em HEAD solto' : `o checkout principal está em ${branch}, a branch da ${dona}`;
   const rebase = branch === null ? 'se há um rebase parado, conclua-o; ' : '';
   let saida = `não achei branch de ${c.entrega}: deixe o checkout principal numa branch que não seja de entrega e repita`;
   if (varios) saida = `deixe a branch de ${c.entrega} em um checkout só e repita`;
-  else if (nomes !== '') saida = `ponha a branch de ${c.entrega} num checkout (git worktree add <pasta> ${nomes}) e repita`;
+  else if (saidas.length > 0) saida = `${saidas.join('; ou ')} e repita`;
   if (commitadoEm !== undefined) {
     throw new Falha('registro_nao_gravado', `${onde}, e o registro.md já está commitado (${commitadoEm}); nada foi gravado: o texto se refaz do diário; ${rebase}${saida} (${d.detalhe})`);
   }
-  const limpeza = nomes === '' ? '' : `; depois de commitar em ${nomes}, apague o ${rel} que ficou em ${c.raiz} (só se o commit saiu em outro checkout)`;
+  const limpeza = nomes.length === 0 ? '' : `; depois de commitar em ${nomes.join(' ou ')}, apague o ${rel} que ficou em ${c.raiz} (só se o commit saiu em outro checkout)`;
   return { ...naRaiz, recusa: `registro.md gravado na raiz principal, mas não commitado: ${onde}; ${rebase}${saida}${limpeza} (${d.detalhe})` };
 }
 
