@@ -653,7 +653,7 @@ function tasksDaVaga(deps, reg, entrega) {
   const comAviso = (msg) => `${msg}${onde.aviso == null ? '' : ` (${onde.aviso})`}`;
   let eventos;
   try { eventos = deps.lerDiarioEstrito(dirE); } catch (e) {
-    if (e instanceof deps.Falha && onde.aviso != null) throw new deps.Falha(e.erro, comAviso(e.message), e.extra, e.rc);
+    if (e instanceof deps.Falha) throw new deps.Falha(e.erro, comAviso(e.message)); // o diário só recusa com `diario_ilegivel`, sem extra e com o rc padrão
     throw e;
   }
   let plano;

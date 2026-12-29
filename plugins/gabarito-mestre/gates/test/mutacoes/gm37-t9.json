@@ -690,8 +690,8 @@
  {
   "nome": "T9cj_diario_da_vaga_sem_aviso",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-vaga.mjs",
-  "de": "if (e instanceof deps.Falha && onde.aviso != null) throw new deps.Falha(e.erro, comAviso(e.message), e.extra, e.rc);",
-  "para": "",
+  "de": "if (e instanceof deps.Falha) throw new deps.Falha(e.erro, comAviso(e.message));",
+  "para": "if (e instanceof deps.Falha) throw e;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"vaga-toda-recusa-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -725,6 +725,22 @@
   "de": "conferirRegistro(c, { soRaiz });",
   "para": "conferirRegistro(c, { soRaiz: false });",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"executar-2b-e-2c\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9cp_prazo_da_procura_sem_o_resto_da_parcela",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "Math.min(PRAZO_GIT_PLANO_MS, resta)",
+  "para": "PRAZO_GIT_PLANO_MS",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-pasta-da-entrega-gasta-a-parcela\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9cq_lote_sem_a_parcela_pedida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "busca = novaBusca(opcoes.parcelaBuscaMs) })",
+  "para": "busca = novaBusca() })",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-orcamento-do-plano\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
