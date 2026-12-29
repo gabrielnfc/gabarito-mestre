@@ -766,6 +766,14 @@ describe('lib/rapidos', () => {
     assert.match(r.saida, /não executou/);
     assert.deepEqual(ouvintes(), antes, 'nenhum ouvinte de SIGINT/SIGTERM sobra depois do evento error');
   });
+  test('rapido-teto-nao-sobra: depois da resposta (verde e vermelho) o relógio do teto não fica armado', async () => {
+    const armados = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length;
+    const antes = armados();
+    for (const [cmd, cwd] of [['true', tmp()], ['exit 3', tmp()], ['true', join(tmp(), 'nao-existe')]]) {
+      await rodarRapidos({ rapidos: [{ nome: 'v', cmd }], cwd, env: env(), tetos: { cmd: 50000, total: 50000 } });
+      assert.equal(armados(), antes, `${cmd} em ${cwd.endsWith('nao-existe') ? 'pasta inexistente' : 'pasta normal'}: sobrou relógio armado depois da resposta`);
+    }
+  });
   test('rapido-ouvinte-nao-sobra: checagem normal (verde) não deixa ouvinte de sinal', async () => {
     const antes = ouvintes();
     const r = await rodarRapidos({ rapidos: [{ nome: 'v', cmd: 'true' }], cwd: tmp(), env: env(), tetos: { cmd: 5000, total: 5000 } });
