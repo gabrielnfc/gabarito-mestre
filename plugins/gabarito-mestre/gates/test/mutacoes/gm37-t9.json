@@ -348,7 +348,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
   "de": "if (plano.aviso !== null) avisosDoPlano.push(plano.aviso);",
   "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-dois-secundarios-avisa\" test/leitores-plano-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-diario-sem-plano-na-raiz-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -492,7 +492,7 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
   "de": "if (r.ok === true || avisos.length === 0) return r;",
   "para": "if (avisos.length === 0) return r;",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-aviso-em-processo\" test/leitores-plano-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-diario-sem-plano-na-raiz-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -648,14 +648,6 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T9ce_outras_fora_da_parcela",
-  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (busca.semGit !== undefined) throw new SemOrcamento(busca.semGit);",
-  "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-orcamento-do-plano\" test/leitores-plano-checkout.test.mjs",
-  "cwd": "plugins/gabarito-mestre/gates"
- },
- {
   "nome": "T9cf_acerto_com_parcela_nova",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
   "de": "if (doAcerto !== null && doAcerto.estado !== 'ausente') return await encerrarComProva({ cwd, ids, pr, versao, sessao, opcoes, lote, busca });",
@@ -786,8 +778,8 @@
  {
   "nome": "T9cv_git_travado_da_procura_nao_vira_causa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (r.motivo === 'sem_git') {",
-  "para": "if (false) {",
+  "de": "if (r.motivo === 'sem_git') throw",
+  "para": "if (false) throw",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-orcamento-do-plano\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
