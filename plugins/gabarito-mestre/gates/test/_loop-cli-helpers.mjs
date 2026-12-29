@@ -90,6 +90,21 @@ export const wtsNoDisco = (dir) => {
   return achadas.sort();
 };
 
+/**
+ * Depois do `abrir`: leva a worktree da task para o caminho antigo `.harness/worktrees/<task>` se o `abrir` a criou no da entrega (git worktree move).
+ * Para a cena que um CLI de tag antiga lê: ele só conhece o caminho antigo, seja qual for o do `abrir` de hoje.
+ */
+export const paraAntiga = (amb, t) => {
+  const novo = join(amb.dir, '.harness', 'worktrees', entregaDoCheckout(amb.dir), t);
+  const antigo = join(amb.dir, '.harness', 'worktrees', t);
+  if (existsSync(novo)) {
+    mkdirSync(dirname(antigo), { recursive: true });
+    g(amb.dir, 'worktree', 'move', novo, antigo);
+  }
+  assert.equal(existsSync(antigo), true, `a worktree de ${t} está no caminho antigo`);
+  assert.equal(existsSync(novo), false, `a worktree de ${t} saiu do caminho da entrega`);
+};
+
 export const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 export const gOk = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 
