@@ -574,5 +574,29 @@
     "para": "const saiu = retirarMarca(arq, l.impressao, eu);",
     "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-passageiro-com-trava-ilegivel-ainda-limpa test/restauro-marca-atomica.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "RG_dono_ilegivel_conta_como_morto",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (p.estado === 'ilegivel') return 'vivo';",
+    "para": "if (p.estado === 'ilegivel') return 'morto';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ps-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "RI_sem_ps_o_eu_deixa_de_ser_nulo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "p.estado === 'vivo' ? { pid: process.pid, inicio: p.inicio } : null;",
+    "para": "p.estado === 'vivo' ? { pid: process.pid, inicio: p.inicio } : { pid: process.pid, inicio: 'desconhecido' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ps-ilegivel-ninguem-e-dado-como-morto test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "RJ_preparar_nao_recusa_marca_de_dono_vivo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (donoDaMarca(l.marca, eu) === 'vivo') throw recursoEmUso(recurso, l.marca.pid);",
+    "para": "if (donoDaMarca(l.marca, eu) === 'nunca') throw recursoEmUso(recurso, l.marca.pid);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ps-ilegivel-marca-de-dono-vivo-recusa test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

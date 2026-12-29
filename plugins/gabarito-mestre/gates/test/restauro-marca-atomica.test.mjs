@@ -10,8 +10,8 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { avisoDaRetirada, impressao, retirarMarca, euMesmo, projetoDe, tomarTrava } from '../lib/restauro.mjs';
-import { avaliar } from '../scripts/gate-task.mjs';
+import { avisoDaRetirada, donoDaMarca, impressao, prepararRecurso, retirarMarca, euMesmo, projetoDe, tomarTrava } from '../lib/restauro.mjs';
+import { avaliar, rodarShell } from '../scripts/gate-task.mjs';
 import { criarExclusivo, lerProcesso } from '../dist/vaga.js';
 import { ambiente, planoDe, CONFIG_PADRAO, SCRIPT } from './_loop-cli-helpers.mjs';
 import { Falha, carregarPlano, contexto, lerDiarioEstrito } from '../scripts/loop.mjs';
@@ -24,64 +24,105 @@ const sha = (txt) => createHash('sha256').update(txt).digest('hex');
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// O `ps` deste arquivo: o `ps` do produto corta em 1,5 s (`PS_LIMITE_MS`) e devolve `ilegivel`. Os processos que o teste sobe (o próprio, o filho, o CLI) herdam um PATH que começa
-// por um `ps` que registra o COMEÇO e o FIM de cada leitura no arquivo `reg` (o caminho vai no texto do script: o produto roda o `ps` só com PATH, LC_ALL e TZ) e chama o do sistema.
-// Leitura começada e sem fim é leitura cortada pelo prazo do produto. O invólucro `test` refaz a CENA inteira (pasta e registro novos) só quando houve leitura cortada, no máximo
-// 5 vezes; asserção que cai sem leitura cortada reprova na hora.
+// O `ps` deste arquivo. O `ps` do produto corta em 1,5 s (`PS_LIMITE_MS`) e devolve `ilegivel`. O corte se registra em QUEM CHAMA: um módulo (`--import`, por NODE_OPTIONS nos filhos e importado aqui)
+// envolve `child_process.execFileSync` e grava `c` no registro quando a chamada do `ps` volta por prazo (ETIMEDOUT); falha do `ps` que não é prazo (`exit 1`) não conta. O invólucro `envolver`
+// refaz a CENA inteira (pasta e registro novos) só quando o registro tem corte, no máximo 5 vezes; asserção que cai sem corte reprova na hora. O `ps` que vai no PATH só serve à prova (atraso).
 const PS_DO_SISTEMA = ['/bin/ps', '/usr/bin/ps'].find((p) => existsSync(p));
 const PS_DIR = mkdtempSync(join(tmpdir(), 'ps-rapido-'));
 const PS_RAPIDO = join(PS_DIR, 'bin');
-const PS_REG = join(PS_DIR, 'reg');
-const PS_ATRASO = join(PS_DIR, 'atraso');
+const PS_REG = join(PS_DIR, 'reg'); // `i <id>` a cada chamada do `ps`, `c <id>` a cada uma cortada pelo prazo (escreve o módulo de quem chama)
+const PS_ATRASO = join(PS_DIR, 'atraso'); // `<k> <antes|fim>`: só na prova do invólucro
+const PS_USOS = join(PS_DIR, 'usos'); // `u <k> <fase>`: cada atraso de fato usado pelo script do `ps`
 mkdirSync(PS_RAPIDO);
-writeFileSync(PS_REG, '');
+for (const f of [PS_REG, PS_USOS]) writeFileSync(f, '');
 writeFileSync(join(PS_RAPIDO, 'ps'), `#!/bin/sh
-echo "i $$" >> ${PS_REG}
-n=$(awk -v me="i $$" '/^i /{c++} $0==me{r=c} END{print r}' ${PS_REG})
-if [ -f ${PS_ATRASO} ] && [ "$(cat ${PS_ATRASO})" = "$n" ]; then echo "u $n" >> ${PS_REG}; sleep 2; fi
+espera() {
+  if [ -f ${PS_ATRASO} ]; then
+    read k fase < ${PS_ATRASO}
+    if [ "$k" = "$GM_PS_K" ] && [ "$fase" = "$1" ]; then echo "u $k $1" >> ${PS_USOS}; sleep 2; fi
+  fi
+}
+espera antes
 ${PS_DO_SISTEMA} "$@"
 rc=$?
-echo "f $$" >> ${PS_REG}
+espera fim
 exit $rc
 `, { mode: 0o755 });
+const PS_CORTE = join(PS_DIR, 'ps-corte.mjs');
+writeFileSync(PS_CORTE, `
+import cp from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const REG = ${JSON.stringify(PS_REG)};
+const ATRASO = ${JSON.stringify(PS_ATRASO)};
+if (!cp.execFileSync.psCorte) {
+  const orig = cp.execFileSync;
+  let seq = 0;
+  const envolvida = function (...a) {
+    if (a[0] !== 'ps') return orig.apply(this, a);
+    const id = process.pid + '.' + (++seq);
+    fs.appendFileSync(REG, 'i ' + id + '\\n');
+    if (fs.existsSync(ATRASO)) {
+      const k = fs.readFileSync(REG, 'utf8').split('\\n').filter((l) => l.startsWith('i ')).indexOf('i ' + id) + 1;
+      a[2] = { ...a[2], env: { ...a[2]?.env, GM_PS_K: String(k) } };
+    }
+    try { return orig.apply(this, a); } catch (e) { if (e?.code === 'ETIMEDOUT') fs.appendFileSync(REG, 'c ' + id + '\\n'); throw e; }
+  };
+  envolvida.psCorte = true;
+  cp.execFileSync = envolvida;
+  syncBuiltinESMExports();
+}
+`);
 process.env.PATH = `${PS_RAPIDO}:${process.env.PATH}`;
+process.env.NODE_OPTIONS = [process.env.NODE_OPTIONS, `--import ${pathToFileURL(PS_CORTE).href}`].filter(Boolean).join(' ');
+await import(pathToFileURL(PS_CORTE).href);
 
-/** As leituras do `ps` desde o último zero: as começadas, as cortadas (começadas e sem fim) e se o atraso de prova pegou alguma (`u`). */
+/** O registro do `ps` desde o último zero: as chamadas, as cortadas pelo prazo e os atrasos de prova de fato usados. */
 function leiturasDoPs() {
   const linhas = readFileSync(PS_REG, 'utf8').split('\n').filter(Boolean);
-  const fins = new Set(linhas.filter((l) => l.startsWith('f ')).map((l) => l.slice(2)));
-  const inicios = linhas.filter((l) => l.startsWith('i ')).map((l) => l.slice(2));
-  return { total: inicios.length, cortadas: inicios.filter((id) => !fins.has(id)).length, atrasada: linhas.some((l) => l.startsWith('u ')) };
+  return { total: linhas.filter((l) => l.startsWith('i ')).length, cortadas: linhas.filter((l) => l.startsWith('c ')).length, usos: readFileSync(PS_USOS, 'utf8').split('\n').filter(Boolean).length };
 }
 
+const vivos = [];
 const TENTATIVAS = 5;
-// Só para provar o invólucro: `GM_PS_ATRASO=k` atrasa 2 s a leitura k do `ps` na 1ª tentativa de cada cena, e `GM_PS_LOG` recebe 1 linha JSON por tentativa.
-const PROVA_ATRASO = process.env.GM_PS_ATRASO === undefined ? null : Number(process.env.GM_PS_ATRASO);
+// Só para provar o invólucro: `GM_PS_ATRASO=<k>:<antes|fim>` atrasa 2 s a leitura k do `ps` na 1ª tentativa de cada cena, e `GM_PS_LOG` recebe 1 linha JSON por tentativa.
+const PROVA_ATRASO = process.env.GM_PS_ATRASO === undefined ? null : process.env.GM_PS_ATRASO.replace(':', ' ');
+/** O `io` do invólucro de verdade: o registro do arquivo, os processos vivos e o log da prova. */
+const ioDoPs = {
+  vivos,
+  zerar(tentativa) {
+    for (const f of [PS_REG, PS_USOS]) writeFileSync(f, '');
+    if (PROVA_ATRASO !== null && tentativa === 1) writeFileSync(PS_ATRASO, PROVA_ATRASO); else rmSync(PS_ATRASO, { force: true });
+  },
+  ler: leiturasDoPs,
+  registrar(nome, tentativa, l, caiu) { if (process.env.GM_PS_LOG) appendFileSync(process.env.GM_PS_LOG, `${JSON.stringify({ nome, tentativa, ...l, caiu })}\n`); },
+};
 
-/** O `test` com a cena refeita inteira quando o `ps` foi cortado pelo prazo do produto; mesma assinatura do `test` do node. */
-function test(nome, a, b) {
-  const [opcoes, fn] = typeof a === 'function' ? [{}, a] : [a, b];
-  testeBase(nome, opcoes, async (t) => {
-    let cortadasNoTotal = 0;
-    for (let tentativa = 1; ; tentativa++) {
-      writeFileSync(PS_REG, '');
-      if (PROVA_ATRASO !== null && tentativa === 1) writeFileSync(PS_ATRASO, String(PROVA_ATRASO)); else rmSync(PS_ATRASO, { force: true });
-      const nVivos = vivos.length;
-      let erro = null;
-      try { await fn(t); } catch (e) { erro = e; }
-      const l = leiturasDoPs();
-      if (process.env.GM_PS_LOG) appendFileSync(process.env.GM_PS_LOG, `${JSON.stringify({ nome, tentativa, total: l.total, cortadas: l.cortadas, atrasada: l.atrasada, caiu: erro !== null })}\n`);
-      if (erro === null) return;
-      if (l.cortadas === 0) throw erro;
-      cortadasNoTotal += l.cortadas;
-      for (const p of vivos.splice(nVivos)) { try { p.kill('SIGKILL'); } catch { /* já saiu */ } }
-      if (tentativa >= TENTATIVAS) throw new Error(`leitura do ps cortada ${cortadasNoTotal} vezes em ${tentativa} tentativas da cena: ${erro?.message ?? erro}`);
-    }
-  });
+/** O `test` com a cena refeita inteira só quando o registro tem leitura do `ps` cortada pelo prazo; mesma assinatura do `test` do node. `io`: `vivos`, `zerar(tentativa)`, `ler()`, `registrar(...)`. */
+function envolver(base, io) {
+  return function test(nome, a, b) {
+    const [opcoes, fn] = typeof a === 'function' ? [{}, a] : [a, b];
+    base(nome, opcoes, async (t) => {
+      let cortadasNoTotal = 0;
+      for (let tentativa = 1; ; tentativa++) {
+        io.zerar(tentativa);
+        const nVivos = io.vivos.length;
+        let erro = null;
+        try { await fn(t); } catch (e) { erro = e; }
+        const l = io.ler();
+        io.registrar(nome, tentativa, l, erro !== null);
+        if (erro === null) return;
+        if (l.cortadas === 0) throw erro;
+        cortadasNoTotal += l.cortadas;
+        for (const p of io.vivos.splice(nVivos)) { try { p.kill('SIGKILL'); } catch { /* já saiu */ } }
+        if (tentativa >= TENTATIVAS) throw new Error(`leitura do ps cortada ${cortadasNoTotal} vezes em ${tentativa} tentativas da cena: ${erro?.message ?? erro}`);
+      }
+    });
+  };
 }
+const test = envolver(testeBase, ioDoPs);
 
 const PROJETO = '0123456789ab';
-const vivos = [];
 after(() => { for (const p of vivos) { try { p.kill('SIGKILL'); } catch { /* já saiu */ } } });
 
 /** Espera a condição (sem relógio na prova: o prazo só impede o teste de ficar preso). */
@@ -1186,5 +1227,182 @@ describe('recurso limpar: a retirada que muda depois do evento, e a marca trocad
     });
     assert.equal(gravou, 1);
     assert.equal(readFileSync(a.arq, 'utf8'), nova, 'a marca do gate vivo fica');
+  });
+});
+
+
+/** Um `ps` de mentira numa pasta nova: `corpo` roda antes de chamar o `ps` do arquivo. Devolve a pasta para o início do PATH. */
+function psComCorpo(corpo) {
+  const bin = join(tmp('ps-mentira-'), 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'ps'), `#!/bin/sh\n${corpo}\nexec ${join(PS_RAPIDO, 'ps')} "$@"\n`, { mode: 0o755 });
+  return bin;
+}
+
+/** Roda `f` (síncrona ou não) com o PATH deste processo começando por `bin`; o PATH volta ao que era. */
+async function comPathDe(bin, f) {
+  const antes = process.env.PATH;
+  process.env.PATH = `${bin}:${antes}`;
+  try { return await f(); } finally { process.env.PATH = antes; }
+}
+
+describe('o corte do ps se registra em quem chama (REQ-GAT-5, GM-37 T1)', () => {
+  const zera = () => { for (const f of [PS_REG, PS_USOS]) writeFileSync(f, ''); };
+
+  testeBase('corte-no-processo-do-teste: o ps passa do prazo do produto: a leitura volta ilegível e o registro tem 1 chamada e 1 corte', async () => {
+    zera();
+    const r = await comPathDe(psComCorpo('sleep 3'), () => lerProcesso(process.pid));
+    assert.equal(r.estado, 'ilegivel');
+    const l = leiturasDoPs();
+    assert.equal(l.total, 1, 'uma chamada do ps');
+    assert.equal(l.cortadas, 1, 'cortada pelo prazo');
+  });
+
+  testeBase('ps-lento-e-so-nao-e-corte: o ps demora 0,5 s e responde: a leitura é viva e nenhum corte entra no registro', async () => {
+    zera();
+    const r = await comPathDe(psComCorpo('sleep 0.5'), () => lerProcesso(process.pid));
+    assert.equal(r.estado, 'vivo');
+    const l = leiturasDoPs();
+    assert.equal(l.total, 1);
+    assert.equal(l.cortadas, 0, 'lento e são não é corte');
+  });
+
+  testeBase('falha-do-ps-nao-e-corte: o ps sai com erro (exit 1): a leitura é ilegível e nenhum corte entra no registro', async () => {
+    zera();
+    const r = await comPathDe(psComCorpo('exit 1'), () => lerProcesso(process.pid));
+    assert.equal(r.estado, 'ilegivel');
+    const l = leiturasDoPs();
+    assert.equal(l.total, 1, 'a chamada foi vista');
+    assert.equal(l.cortadas, 0, 'falha que não é prazo não é corte');
+  });
+
+  testeBase('corte-no-filho: um processo filho lê o ps com o ps cortado: o corte entra no mesmo registro', () => {
+    zera();
+    const fonte = `import { lerProcesso } from ${JSON.stringify(url('dist/vaga.js'))}; process.stdout.write(lerProcesso(process.pid).estado);`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', fonte], { encoding: 'utf8', env: { ...process.env, PATH: `${psComCorpo('sleep 3')}:${process.env.PATH}` } });
+    assert.equal(r.stdout, 'ilegivel', r.stderr);
+    const l = leiturasDoPs();
+    assert.equal(l.total, 1);
+    assert.equal(l.cortadas, 1);
+  });
+
+  testeBase('corte-no-cli: o recurso limpar real lê o ps cortado: recusa com estado_ilegivel e o corte do CLI entra no registro', () => {
+    zera();
+    const a = ambLimpar();
+    writeFileSync(a.arq, 'lixo\n');
+    const r = a.comPs(a.psDeMentira('sleep 3'));
+    assert.equal(r.rc, 1, r.out + r.err);
+    assert.equal(r.j.erro, 'estado_ilegivel', r.out + r.err);
+    const l = leiturasDoPs();
+    assert.equal(l.cortadas >= 1, true, `o CLI foi cortado: ${JSON.stringify(l)}`);
+  });
+});
+
+/** `ps` que falha (`exit 1`): não é corte, o invólucro não refaz, e a leitura é `ilegivel`. */
+const comPsQuebrado = (f) => comPathDe(psComCorpo('exit 1'), f);
+
+describe('leitura ilegível do ps: nenhuma decisão do produto dá alguém como morto (REQ-GAT-5, GM-37 T1)', () => {
+  test('ps-ilegivel-trava-de-dono-vivo-segura: com o ps falhando, a trava de um processo vivo segura a retirada: devolve { pid } do dono e a marca e a trava ficam', async () => {
+    const a = amb();
+    const eu = euMesmo();
+    const dono = processoVivo();
+    const lida = impressao(a.arq);
+    travaDe(a.arq, lida, 1, dono);
+    const bytes = readFileSync(a.arq);
+    const r = await comPsQuebrado(() => retirarMarca(a.arq, lida, eu));
+    assert.notEqual(r, true, 'não tirou');
+    assert.equal(r.pid, dono.pid, 'o dono da trava, que não deu para ler, vale como vivo');
+    assert.deepEqual(readFileSync(a.arq), bytes, 'a marca fica igual em bytes');
+    assert.equal(a.restos().filter((n) => n.includes('.trava.')).length, 1, 'nenhuma geração seguinte foi criada');
+  });
+
+  test('ps-ilegivel-marca-de-dono-vivo-recusa: com o ps falhando, o gate diante da marca de um processo vivo recusa com recurso_em_uso e a marca fica', async () => {
+    const a = amb();
+    const eu = euMesmo();
+    const dono = processoVivo();
+    rmSync(a.arq);
+    assert.equal(criarExclusivo(a.arq, { projeto: PROJETO, recurso: 'banco', comando: 'true', arquivo: 'src/a.txt', raiz: a.raiz, sha256: sha('ORIG\n'), pid: dono.pid, inicio: dono.inicio, em: 1 }), true);
+    const bytes = readFileSync(a.arq);
+    await comPsQuebrado(() => assert.rejects(
+      prepararRecurso({ recurso: 'banco', projeto: PROJETO, dir: a.pasta, eu, raizAtual: a.raiz, rodar: rodarShell }),
+      (e) => { assert.equal(e.codigo, 'recurso_em_uso'); assert.equal(e.pid, dono.pid); return true; },
+    ));
+    assert.deepEqual(readFileSync(a.arq), bytes, 'a marca do vivo fica igual em bytes');
+  });
+
+  test('ps-ilegivel-ninguem-e-dado-como-morto: sem o ps euMesmo é null e até um pid que já saiu conta como vivo; com o ps ele é morto, e este processo é meu', async () => {
+    const eu = euMesmo();
+    assert.notEqual(eu, null);
+    const saiu = { pid: spawnSync('true').pid, inicio: 'Mon Jan  1 00:00:00 2024' };
+    assert.equal(donoDaMarca(saiu, eu), 'morto', 'com o ps lido, quem saiu é morto');
+    assert.equal(donoDaMarca({ pid: process.pid, inicio: eu.inicio }, eu), 'meu');
+    assert.equal(await comPsQuebrado(() => euMesmo()), null, 'sem o ps não há início para gravar marca');
+    assert.equal(await comPsQuebrado(() => donoDaMarca(saiu, eu)), 'vivo', 'sem o ps ninguém é dado como morto');
+  });
+});
+
+/** O invólucro `envolver` com um `io` de mentira e uma `base` que só guarda a cena: roda a cena como o node a rodaria. `cortes[i]` = cortes no registro da tentativa i+1. */
+function involucroDeMentira(cortes, vivosDe = []) {
+  const zeradas = [];
+  const registros = [];
+  let atual = 0;
+  const io = {
+    vivos: vivosDe,
+    zerar(tentativa) { atual = tentativa; zeradas.push(tentativa); },
+    ler: () => ({ total: 1, cortadas: cortes[atual - 1] ?? 0, usos: 0 }),
+    registrar(nome, tentativa, l, caiu) { registros.push({ nome, tentativa, caiu }); },
+  };
+  const guardadas = [];
+  const t = envolver((nome, opcoes, fn) => guardadas.push({ nome, opcoes, fn }), io);
+  return { t, io, guardadas, zeradas, registros, roda: () => guardadas[0].fn({}) };
+}
+
+describe('o invólucro refaz a cena só com leitura do ps cortada (REQ-GAT-5, GM-37 T1)', () => {
+  testeBase('involucro-sem-corte-reprova-na-hora: a cena cai na 1ª vez e passaria na 2ª, sem corte no registro: reprova com a asserção, 1 só tentativa', async () => {
+    const m = involucroDeMentira([0, 0]);
+    let vezes = 0;
+    m.t('cena', async () => { vezes++; if (vezes === 1) throw new Error('caiu na 1ª'); });
+    await assert.rejects(m.roda(), /caiu na 1ª/);
+    assert.equal(vezes, 1, 'não refez');
+    assert.deepEqual(m.zeradas, [1]);
+  });
+
+  testeBase('involucro-com-corte-refaz: a cena cai na 1ª com 1 corte no registro e passa na 2ª: o teste passa, a cena rodou 2 vezes e o registro foi zerado a cada tentativa', async () => {
+    const m = involucroDeMentira([1, 0]);
+    let vezes = 0;
+    m.t('cena', async () => { vezes++; if (vezes === 1) throw new Error('caiu na 1ª'); });
+    await m.roda();
+    assert.equal(vezes, 2);
+    assert.deepEqual(m.zeradas, [1, 2]);
+    assert.deepEqual(m.registros, [{ nome: 'cena', tentativa: 1, caiu: true }, { nome: 'cena', tentativa: 2, caiu: false }]);
+  });
+
+  testeBase('involucro-cena-que-passa-nao-refaz: a cena passa de primeira mesmo com corte no registro: roda 1 vez, e as opções do teste chegam à base', async () => {
+    const m = involucroDeMentira([3]);
+    let vezes = 0;
+    m.t('cena', { skip: false }, async () => { vezes++; });
+    await m.roda();
+    assert.equal(vezes, 1);
+    assert.deepEqual(m.guardadas[0].opcoes, { skip: false });
+    assert.equal(m.guardadas[0].nome, 'cena');
+  });
+
+  testeBase('involucro-esgota-em-5: a cena cai sempre e o registro tem 2 cortes a cada tentativa: reprova na 5ª dizendo "leitura do ps cortada 10 vezes em 5 tentativas" e com a asserção', async () => {
+    const m = involucroDeMentira([2, 2, 2, 2, 2, 2, 2]);
+    let vezes = 0;
+    m.t('cena', async () => { vezes++; throw new Error('sempre cai'); });
+    await assert.rejects(m.roda(), /leitura do ps cortada 10 vezes em 5 tentativas da cena: sempre cai/);
+    assert.equal(vezes, 5);
+  });
+
+  testeBase('involucro-mata-so-os-processos-da-tentativa: a cena refeita mata os processos que a tentativa subiu e não os de antes', async () => {
+    const mortos = [];
+    const velho = { kill: (s) => mortos.push(['velho', s]) };
+    const m = involucroDeMentira([1, 0], [velho]);
+    let vezes = 0;
+    m.t('cena', async () => { vezes++; if (vezes === 1) { m.io.vivos.push({ kill: (s) => mortos.push(['novo', s]) }); throw new Error('caiu'); } });
+    await m.roda();
+    assert.deepEqual(mortos, [['novo', 'SIGKILL']]);
+    assert.deepEqual(m.io.vivos, [velho]);
   });
 });
