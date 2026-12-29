@@ -7,12 +7,12 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, chmodSync, cpSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, chmodSync, cpSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import * as diario from '../dist/diario.js';
-import { entregaPublicada, raizDoDiario } from '../dist/guarda.js';
+import { entregaPublicada, raizDoDiario, dirDoPlanoPorArquivo } from '../dist/guarda.js';
 import { AQUI, CONFIG_PADRAO, ambiente, g, novoTmp } from './_loop-cli-helpers.mjs';
 import { rodarBruto } from './_adaptador-helpers.mjs';
 
@@ -84,10 +84,13 @@ const tiposEm = (pasta, tipo) => eventosEm(pasta).filter((e) => e.tipo === tipo)
 const mudo = (r) => { assert.equal(r.rc, 0, r.stderr); assert.equal(r.stdout, '', `esperava silêncio: ${r.stdout}`); };
 
 /** Um `git` que roda o de verdade e deixa 1 linha por chamada em `registro`; `trava`: subcomandos que ficam parados 30 s (o `exec` não deixa filho). Devolve a pasta que vai no PATH. */
-function gitFalso({ registro, trava = [], lento = 0 }) {
+function gitFalso({ registro, trava = [], lento = 0, quebra = [] }) {
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   const bin = novoTmp('t13-git-');
-  const casos = trava.map((q) => `case " $* " in *" ${q} "*) exec sleep 30;; esac`).join('\n');
+  const casos = [
+    ...quebra.map((q) => `case " $* " in *" ${q} "*) echo boom >&2; exit 128;; esac`),
+    ...trava.map((q) => `case " $* " in *" ${q} "*) exec sleep 30;; esac`),
+  ].join('\n');
   writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$*" >> ${registro}\n${lento > 0 ? `sleep ${lento}\n` : ''}${casos}\nexec ${real} "$@"\n`, { mode: 0o755 });
   return bin;
 }
@@ -113,6 +116,16 @@ describe('Stop e relógio acham o plano do checkout da entrega', () => {
     assert.equal(r.json.fala, true);
     assert.equal(r.json.abrir, true);
     assert.match(r.json.linhas[0], /despachar TB2/);
+  });
+
+  test('relogio-e-stop-acham-o-plano: a branch sem entrega não tem onde ler: o relógio cala sem erro e o Stop fica mudo', () => {
+    const c = cena({ plano: 'sec' });
+    g(c.b, 'checkout', '-q', '-b', 'trabalho-sem-id');
+    const r = relogio(c);
+    assert.equal(r.rc, 0, r.stderr);
+    assert.equal(r.json.ok, true);
+    assert.equal(r.json.fala, false);
+    mudo(stop(c));
   });
 
   test('relogio-e-stop-acham-o-plano: sem plano em lugar nenhum os dois seguem calados (a regra de sempre)', () => {
@@ -271,6 +284,19 @@ describe('cartão de início no secundário', () => {
     assert.equal(readdirSync(join(c.principal, '.harness')).filter((n) => /heartbeat|marcador/i.test(n)).length, 0, 'e não na raiz principal');
   });
 
+  test('cartao-nao-grava-pelo-link-da-raiz-principal: .harness/entregas da raiz principal que é link ⇒ nada lido nem gravado (nem no alvo do link) e a falha dita', () => {
+    const c = cena({ plano: 'raiz', emVoo: false });
+    const alvo = join(novoTmp('t13-alvo-'), 'entregas');
+    cpSync(join(c.principal, '.harness', 'entregas'), alvo, { recursive: true });
+    rmSync(join(c.principal, '.harness', 'entregas'), { recursive: true, force: true });
+    symlinkSync(alvo, join(c.principal, '.harness', 'entregas'));
+    const r = cartao(c, { origem: 'clear' });
+    assert.equal(r.rc, 0, r.stderr);
+    assert.match(r.stderr, /diário em caminho com symlink/);
+    assert.deepEqual(tiposEm(join(alvo, 'GM-10'), 'sessao.inicio'), [], 'nada no alvo do link');
+    assert.deepEqual(tiposEm(c.pastaB, 'guarda.heartbeat'), [], 'e o hook não grava nada quando o caminho tem link');
+  });
+
   test('cartao-sem-a-entrega-na-raiz: a raiz principal sem a pasta da entrega ⇒ o sessao.inicio fica na árvore da sessão, como hoje', () => {
     const c = cena({ plano: 'sec', emVoo: false, pastaNaRaiz: false });
     const r = cartao(c, { origem: 'clear' });
@@ -318,6 +344,15 @@ describe('custo do subagent', () => {
     assert.equal(rodar().status, 0);
     assert.equal(existsSync(c.pastaPrincipal), false);
     assert.equal(existsSync(c.pastaB), false);
+  });
+
+  test('custo-do-subagent-vai-ao-diario-da-raiz: a branch sem entrega segue em _sem-id da raiz da sessão (nada muda para quem não tem entrega)', () => {
+    const { c, rodar } = cenaDeCusto();
+    g(c.b, 'checkout', '-q', '-b', 'trabalho-sem-id');
+    mkdirSync(join(c.b, '.harness', 'entregas', '_sem-id'), { recursive: true });
+    assert.equal(rodar().status, 0);
+    assert.equal(tiposEm(join(c.b, '.harness', 'entregas', '_sem-id'), 'custo.medicao').length, 1);
+    assert.deepEqual(tiposEm(c.pastaPrincipal, 'custo.medicao'), []);
   });
 
   test('projeto-dir-ausente-sai-0: sem CLAUDE_PROJECT_DIR o cwd do hook (B) acha a mesma pasta e sai 0', () => {
@@ -546,15 +581,37 @@ describe('o que conta como checkout da entrega', () => {
     } finally { chmodSync(head, 0o644); }
   });
 
-  test('contenda-serial-com-lida-na-raiz-principal: a task de B que espera outra entrega é segurada pelo diário DELA na raiz principal (o Stop de B não a oferece)', () => {
-    const c = cena({ plano: 'sec', emVoo: false });
-    writeFileSync(join(c.pastaB, 'plano.json'), JSON.stringify({ entrega: 'GM-10', tasks: [T('T1'), { ...T('TB2'), serial_com: ['GM-20:T5'] }] }));
-    const outra = join(c.principal, '.harness', 'entregas', 'GM-20');
-    mkdirSync(outra, { recursive: true });
-    assert.equal(diario.append(outra, 'loop', { ...EV_T1_EM_VOO, dados: { task: 'T5', papel: 'implementador', dono: DONA_S9 } }).ok, true);
-    const r = stop(c);
-    assert.match(r.json?.reason ?? '', /despache T1 \(implementador\)/);
-    assert.doesNotMatch(r.json.reason, /TB2/, 'a TB2 espera a T5 da GM-20, em voo no diário da raiz principal');
+  test('contenda-serial-com-lida-na-raiz-principal: a task de B que espera a T5 da GM-20 é liberada pelo diário DELA na raiz principal (T5 integrada) e segurada quando a T5 está em voo', () => {
+    const rodar = (eventosDaOutra) => {
+      const c = cena({ plano: 'sec' }); // a T1 está em voo: só a TB2 poderia ser oferecida
+      writeFileSync(join(c.pastaB, 'plano.json'), JSON.stringify({ entrega: 'GM-10', tasks: [T('T1'), { ...T('TB2'), serial_com: ['GM-20:T5'] }] }));
+      const outra = join(c.principal, '.harness', 'entregas', 'GM-20');
+      mkdirSync(outra, { recursive: true });
+      eventosDaOutra.forEach(([tipo, dados], i) => {
+        const r = diario.append(outra, 'loop', { ts: new Date(Date.UTC(2026, 0, 2, 0, 0, i)).toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados });
+        assert.equal(r.ok, true, JSON.stringify(r));
+      });
+      return stop(c).json?.reason ?? '';
+    };
+    const integrada = rodar(INTEGRADA('T5'));
+    assert.match(integrada, /despache .*TB2/, 'a T5 está integrada no diário da GM-20 (raiz principal): a TB2 sai da contenda');
+    const emVoo = rodar([['task.iniciada', { task: 'T5', papel: 'implementador', dono: DONA_S9 }]]);
+    assert.doesNotMatch(emVoo, /despache/, 'com a T5 em voo na raiz principal a TB2 espera e o Stop não manda despachar nada');
+  });
+
+  test('contenda-serial-com-lida-na-raiz-principal: o relógio também (a TB2 só abre turno com a T5 integrada na raiz principal)', () => {
+    const rodar = (eventosDaOutra) => {
+      const c = cena({ plano: 'sec' });
+      writeFileSync(join(c.pastaB, 'plano.json'), JSON.stringify({ entrega: 'GM-10', tasks: [T('T1'), { ...T('TB2'), serial_com: ['GM-20:T5'] }] }));
+      const outra = join(c.principal, '.harness', 'entregas', 'GM-20');
+      mkdirSync(outra, { recursive: true });
+      eventosDaOutra.forEach(([tipo, dados], i) => {
+        assert.equal(diario.append(outra, 'loop', { ts: new Date(Date.UTC(2026, 0, 2, 0, 0, i)).toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados }).ok, true);
+      });
+      return relogio(c).json;
+    };
+    assert.equal(rodar(INTEGRADA('T5')).abrir, true, 'T5 integrada: a TB2 está livre e o relógio abre');
+    assert.equal(rodar([['task.iniciada', { task: 'T5', papel: 'implementador', dono: DONA_S9 }]]).abrir, false, 'T5 em voo na raiz principal: a TB2 espera');
   });
 
   test('diario-da-raiz-sem-permissao-nunca-libera: a pasta de entregas da raiz principal que não abre ⇒ o Stop não decide, o cartão diz a causa e o custo não grava', { skip: typeof process.getuid === 'function' && process.getuid() === 0 }, () => {
@@ -583,6 +640,53 @@ describe('o que conta como checkout da entrega', () => {
   });
 });
 
+describe('registro do git e estado do módulo', () => {
+  test('registro-sem-gitdir-nao-conta: uma entrada do registro sem o ponteiro gitdir não é um checkout achável e não derruba nada', () => {
+    const c = cena({ plano: 'sec' });
+    const falsa = join(c.principal, '.git', 'worktrees', 'zz');
+    mkdirSync(falsa, { recursive: true });
+    writeFileSync(join(falsa, 'HEAD'), 'ref: refs/heads/enabler/GM-10-zz\n');
+    assert.match(stop(c).json?.reason ?? '', /despache TB2/);
+    assert.equal(hookDaGuarda(c, FORMA_PERGUNTA).decisao, 'deny');
+  });
+
+  test('registro-ilegivel-nunca-libera: o registro .git/worktrees que não abre ⇒ sem plano na raiz o plano não se acha e a guarda diz false', { skip: typeof process.getuid === 'function' && process.getuid() === 0 }, () => {
+    const c = cena({ plano: 'sec', emVoo: false });
+    const registros = join(c.principal, '.git', 'worktrees');
+    chmodSync(registros, 0o000);
+    try {
+      assert.equal(dirDoPlanoPorArquivo(c.principal, 'GM-10').registroIlegivel, true);
+      assert.equal(entregaPublicada(c.principal, 'GM-10', 'S1'), false);
+    } finally { chmodSync(registros, 0o755); }
+  });
+
+  test('prazo-do-git-volta-ao-padrao: depois de ler o checkout o prazo de 800 ms do Stop não fica no módulo (o git de 1 s do dirDoPlano seguinte responde)', async () => {
+    const be = await import('../lib/base-entrega.mjs');
+    const { ondeLerAEntrega } = await import('../scripts/stop-loop.mjs');
+    const c = cena({ plano: 'ambos' });
+    const antes = process.env.PATH;
+    try {
+      const lido = await ondeLerAEntrega(c.b, 'GM-10', 'enabler/GM-10-b', Date.now());
+      assert.match(lido.aviso ?? '', /plano lido/, 'o dirDoPlano rodou');
+      be.esquecerWorktrees();
+      process.env.PATH = `${gitFalso({ registro: novoRegistro(), lento: 1 })}:${antes}`;
+      const p = be.dirDoPlano(c.principal, 'GM-10');
+      assert.notEqual(p.motivo, 'sem_git', 'o prazo voltou a 5 s: o git de 1 s respondeu');
+    } finally { process.env.PATH = antes; be.esquecerWorktrees(); }
+  });
+});
+
+describe('a leitura do registro é a pedido', () => {
+  test('registro-so-a-pedido: com o plano na raiz a guarda não conta os checkouts (secundarios 0); com `completo` conta (1) e diz que o plano está nos dois', async () => {
+    const c = cena({ plano: 'ambos', emVoo: false });
+    assert.deepEqual([dirDoPlanoPorArquivo(c.principal, 'GM-10').secundarios, dirDoPlanoPorArquivo(c.principal, 'GM-10').nosDois], [0, false]);
+    const cheio = dirDoPlanoPorArquivo(c.principal, 'GM-10', true);
+    assert.deepEqual([cheio.secundarios, cheio.nosDois, cheio.dir], [1, true, c.pastaPrincipal]);
+    const so = cena({ plano: 'sec', emVoo: false });
+    assert.deepEqual([dirDoPlanoPorArquivo(so.principal, 'GM-10').dir, dirDoPlanoPorArquivo(so.principal, 'GM-10').secundarios], [so.pastaB, 1], 'sem plano na raiz o registro se lê sempre');
+  });
+});
+
 describe('git travado, git lento e git novo', () => {
   test('git-travado-no-plano-dos-dois: o git parado no worktree não derruba o Stop: decide pelo plano que o arquivo mostrou, com a causa no aviso, dentro do prazo do hook', () => {
     const c = cena({ plano: 'ambos' });
@@ -594,6 +698,21 @@ describe('git travado, git lento e git novo', () => {
     assert.match(r.json.reason, /despache TR2/, 'o plano da raiz, que o arquivo mostrou');
     assert.match(r.json.systemMessage, /git worktree list falhou/);
     assert.equal(chamadas(registro).filter((l) => /(^| )worktree( |$)/.test(l)).length, 1, 'a lista dos checkouts foi pedida 1 vez e a falha não se repete por item');
+  });
+
+  test('git-parado-com-a-entrega-encerrada-so-na-raiz: o git que não responde à branch e a entrega encerrada só no diário da raiz principal ⇒ o Stop segue mudo (lê o diário da raiz por arquivo, sem outro git)', () => {
+    const encerrada = [['entrega.encerrada', { entrega: 'GM-10', pr: 5, via: 'head', mergeado_em: '2026-01-01T00:00:00.000Z' }]];
+    const dado = (eventos) => {
+      const c = cena({ plano: 'sec', emVoo: false, eventos });
+      const registro = novoRegistro();
+      const bin = gitFalso({ registro, quebra: ['symbolic-ref'] });
+      return { r: stop(c, { extra: { PATH: `${bin}:${FERR}:${c.amb.env.PATH}` } }), chamadas: chamadas(registro) };
+    };
+    const com = dado(encerrada);
+    mudo(com.r);
+    assert.equal(com.chamadas.length, 1, 'só o git que falhou: a decisão seguiu por arquivo');
+    const sem = dado([]);
+    assert.match(sem.r.json?.systemMessage ?? '', /o git saiu com 128/, 'sem o encerramento o Stop avisa a causa (o controle)');
   });
 
   test('git-lento-e-sao: com cada git demorando 0,3 s o Stop com o plano nos dois não chama o git do dirDoPlano: segue block, com as mesmas chamadas do plano só na raiz', () => {
@@ -694,6 +813,18 @@ describe('branch de task e módulos ausentes', () => {
 // ───────────────────────────────────────────────────────────────────────────── a entrega no principal: igual a hoje
 
 describe('entrega-no-principal-igual', () => {
+  test('entrega-no-principal-igual: o plano da raiz que não abre segue "ilegível (EACCES)", sem o texto novo do checkout', { skip: typeof process.getuid === 'function' && process.getuid() === 0 }, () => {
+    const amb = ambiente({ branch: 'enabler/GM-10-p', plano: PLANO_R, config: ONBOARDING });
+    const c = { amb, b: amb.dir, principal: amb.dir };
+    const entregas = join(amb.dir, '.harness', 'entregas');
+    chmodSync(entregas, 0o000);
+    try {
+      const r = stop(c, { cwd: c.b, projeto: c.b });
+      assert.match(r.json?.systemMessage ?? '', /plano\.json da entrega GM-10 ilegível \(EACCES\)/);
+      assert.doesNotMatch(r.json.systemMessage, /não se leu/);
+    } finally { chmodSync(entregas, 0o755); }
+  });
+
   test('entrega-no-principal-igual: Stop, relógio, cartão, custo e guarda numa sessão da raiz principal (sem checkout secundário) dão o que davam', () => {
     const amb = ambiente({ branch: 'enabler/GM-10-p', plano: PLANO_R, config: ONBOARDING });
     amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_S9 }]]);
