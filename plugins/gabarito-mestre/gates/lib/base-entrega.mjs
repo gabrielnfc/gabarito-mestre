@@ -18,6 +18,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA } from './config.mjs';
 import { PADROES } from './git.mjs';
@@ -183,6 +184,41 @@ export function checkoutParaEscrever(raiz, entrega) {
       ? `nenhum checkout tem a branch da entrega ${entrega} (o principal está em ${principalBranch ?? 'HEAD solto'}${soltos(raiz)})`
       : (l.aviso ?? 'git indisponível');
   return { ok: false, motivo: l.motivo, caminho: l.caminho, candidatos: l.candidatos, principalBranch, detalhe };
+}
+
+/**
+ * A prova, no próprio checkout e na hora, de que dá para gravar nele: a lista de worktrees diz onde a branch DEVIA estar (pasta sem `.git`, recriada, trocada
+ * à mão, ou branch mudada depois da leitura, passam por ela). Quem grava chama isto imediatamente antes. Nunca lança; não usa a lista guardada.
+ * `{ ok:true, branch }` só quando o topo do git em `caminho` é a própria pasta (a mesma no disco: link e caixa não contam) e a branch do HEAD é a certa:
+ *  - sem `branch`: uma que carrega `entrega` (fora de `wt/`), com o `idPadrao` de `raiz` (o checkout principal);
+ *  - com `branch`: a que o chamador leu ao decidir; `null` = HEAD solto.
+ * Senão `{ ok:false, motivo, causa }`: 'sem_ponto_git', 'topo_diferente', 'head_solto', 'outra_branch' ou 'sem_git' (o git falhou, estourou o prazo ou não se
+ * leu o `.git`: NÃO se sabe, e não é prova de checkout ausente).
+ */
+export function provarCheckout(caminho, entrega, { raiz = caminho, branch } = {}) {
+  const nao = (motivo, causa) => ({ ok: false, motivo, causa });
+  let ref = null;
+  try {
+    try { lstatSync(join(caminho, '.git')); } catch (e) { // outro erro: o git, logo abaixo, também não lê
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return nao('sem_ponto_git', `a pasta ${caminho} está sem o .git dela`);
+    }
+    const topo = gitLimpo(caminho, ['rev-parse', '--show-toplevel']).replace(/\r?\n$/, '');
+    const [a, b] = [topo, caminho].map((p) => statSync(p, { bigint: true }));
+    if (a.dev !== b.dev || a.ino !== b.ino) return nao('topo_diferente', `o git em ${caminho} responde por outra pasta (${topo})`);
+    try { ref = gitLimpo(caminho, ['symbolic-ref', '-q', 'HEAD']).trim(); } catch (e) { if (e.status !== 1) throw e; } // 1 = HEAD solto
+  } catch (e) {
+    return nao('sem_git', `a prova do checkout ${caminho} falhou: ${String(e?.stderr || e?.code || e?.message || e).trim().slice(0, 200)}`);
+  }
+  const atual = ref === null ? null : ref.replace(/^refs\/heads\//, '');
+  let certa = atual === branch;
+  if (branch === undefined && atual !== null) {
+    const padrao = idPadraoCache(raiz);
+    if (!padrao.ok) return nao('sem_git', padrao.motivo);
+    certa = !atual.startsWith('wt/') && idDaBranch(atual, padrao.id) === entrega;
+  }
+  if (certa) return { ok: true, branch: atual };
+  const queria = branch === undefined ? `não numa branch da ${entrega}` : `não mais em ${branch ?? 'HEAD solto'}`;
+  return nao(atual === null ? 'head_solto' : 'outra_branch', `o checkout ${caminho} está em ${atual ?? 'HEAD solto'}, ${queria}`);
 }
 
 const git = (cwd, args) => gitLimpo(cwd, args).trim();

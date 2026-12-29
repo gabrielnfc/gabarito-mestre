@@ -20,7 +20,7 @@
  * CONTRATO DE FALHA. Ausente (diário sem eventos, árvore sem a pasta) ≠ corrompido (linha torta, cadeia quebrada); nunca vira "0" calado.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { aprendizadosVigentes, paraDestino, validarAprendizado } from '../dist/aprendizado.js';
 import { exportarAprendizados, lerAprendizados, projetar, recusaCanario } from '../dist/diario.js';
@@ -29,7 +29,7 @@ import { pendenciasAprendizado } from '../dist/pendencias.js';
 import { montarRegistro } from '../dist/registro.js';
 import { lerX, tasksEmVoo } from '../dist/pouso.js';
 import { idDaBranch } from '../dist/trilha.js';
-import { checkoutParaEscrever } from '../lib/base-entrega.mjs';
+import { checkoutParaEscrever, provarCheckout } from '../lib/base-entrega.mjs';
 import { lerConfigOrigin, MOTIVO_ORIGIN_CONFIG_NAO_LIDA, MOTIVO_ORIGIN_REFS_NAO_LIDAS } from '../lib/config.mjs';
 import { PADROES } from '../lib/git.mjs';
 
@@ -274,8 +274,13 @@ function idPadraoProvado(raiz) {
 
 /** Branches locais e remotas fora de `wt/`: `{ ref, nome, id }`, com `nome` sem o remoto e `id` = a entrega que a branch carrega (`null`: nenhuma). Lança se o git falha. */
 function branchesDoRepo(git, raiz, idPadrao) {
+  const remotos = git(raiz, 'remote').split('\n').filter(Boolean); // o nome do remoto pode ter barra
+  const semRemoto = (ref) => {
+    const r = remotos.find((x) => ref.startsWith(`refs/remotes/${x}/`));
+    return r === undefined ? ref.replace(/^refs\/(heads|remotes\/[^/]+)\//, '') : ref.slice(`refs/remotes/${r}/`.length);
+  };
   return git(raiz, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split('\n').filter(Boolean)
-    .map((ref) => ({ ref, nome: ref.replace(/^refs\/(heads|remotes\/[^/]+)\//, '') }))
+    .map((ref) => ({ ref, nome: semRemoto(ref) }))
     .filter((b) => !b.nome.startsWith('wt/'))
     .map((b) => ({ ...b, id: idDaBranch(b.nome, idPadrao) }));
 }
@@ -290,18 +295,27 @@ function lerSeHouver(p) {
 /** Palavra pronta para o shell: aspas simples só quando o texto precisa. */
 const noShell = (s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
+/** `<comum>` do git e as pastas de registro das worktrees (`<comum>/worktrees/*`). */
+function registrosDoGit(git, raiz) {
+  const comum = resolve(raiz, git(raiz, 'rev-parse', '--git-common-dir'));
+  const pasta = join(comum, 'worktrees');
+  return { comum, registros: existsSync(pasta) ? readdirSync(pasta).map((n) => join(pasta, n)) : [] };
+}
+/** O `.git` da worktree que o registro `r` diz ter. */
+const ponteiroDe = (r) => resolve(r, lerSeHouver(join(r, 'gitdir')));
+/** Solta a branch presa pela pasta que o git ainda registra e a põe noutra; `onde` já pronto para o shell. */
+const podar = (travada, onde, add) => `${travada ? `git worktree unlock ${onde} && ` : ''}git worktree prune && ${add}`;
+
 /**
  * O que faz o git recusar `worktree add` de uma branch que nenhum checkout vivo mostra: `{ como, caminho, travada }`, ou `null` (branch livre).
  * `como`: 'sumiu' (o registro da worktree existe, a pasta não: apagada ou movida à mão), 'rebase' ou 'bisect' (parado em `caminho`, com HEAD solto).
  * Só serve à mensagem; não decide commit. Lê os registros do git (`<comum>` e `<comum>/worktrees/*`): `worktree list` não diz de que branch é o HEAD solto.
  */
 function quemPrende(git, raiz, ramo) {
-  const comum = resolve(raiz, git(raiz, 'rev-parse', '--git-common-dir'));
-  const pasta = join(comum, 'worktrees');
-  const registros = existsSync(pasta) ? readdirSync(pasta).map((n) => join(pasta, n)) : [];
-  const ref = `refs/heads/${ramo}`;
+  const { comum, registros } = registrosDoGit(git, raiz);
+  const ref =`refs/heads/${ramo}`;
   for (const r of [comum, ...registros]) {
-    const ponteiro = r === comum ? null : resolve(r, lerSeHouver(join(r, 'gitdir')));
+    const ponteiro = r === comum ? null : ponteiroDe(r);
     const caminho = ponteiro === null ? raiz : dirname(ponteiro);
     let como = null;
     if (['rebase-merge', 'rebase-apply'].some((d) => lerSeHouver(join(r, d, 'head-name')) === ref)) como = 'rebase';
@@ -326,12 +340,58 @@ function saidaDaBranch(git, raiz, entrega, ramo, refs) {
   if (como === 'rebase') return `conclua o rebase de ${ramo} parado em ${caminho} (git -C ${onde} rebase --continue)`;
   if (como === 'bisect') return `termine o bisect de ${ramo} em ${caminho} (git -C ${onde} bisect reset)`;
   return `a pasta ${caminho}, que prende ${ramo}, foi apagada ou movida à mão: se foi movida, rode git worktree repair <pasta nova>; `
-    + `se foi apagada, rode ${travada ? `git worktree unlock ${onde} && ` : ''}git worktree prune && ${add}`;
+    + `se foi apagada, rode ${podar(travada, onde, add)}`;
+}
+
+/**
+ * A saída quando `provarCheckout` não provou `checkout`, pelo que há no disco. Só serve à mensagem.
+ * Principal, ou worktree que é mesmo a registrada ali (a branch mudou no meio) ⇒ repetir basta: a decisão se refaz.
+ */
+function saidaSemProva(git, raiz, checkout) {
+  const pastas = registrosDoGit(git, raiz).registros.map((r) => ({ r, pasta: dirname(ponteiroDe(r)) }));
+  const meu = pastas.find((x) => x.pasta === checkout)?.r;
+  if (meu === undefined) return 'repita';
+  const ramo = lerSeHouver(join(meu, 'HEAD')).replace('ref: refs/heads/', '');
+  const refazer = podar(existsSync(join(meu, 'locked')), noShell(checkout), `git worktree add <pasta> ${noShell(ramo)}`);
+  const ehPasta = (p) => lstatSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
+  /** O que o `.git` de `p` diz: o registro (existente) para onde aponta, ou `null`. */
+  const apontado = (p) => {
+    if (ehPasta(join(p, '.git'))) return null;
+    const alvo = /^gitdir: (.+)$/.exec(lerSeHouver(join(p, '.git')))?.[1];
+    return alvo !== undefined && existsSync(resolve(p, alvo)) ? resolve(p, alvo) : null;
+  };
+  if (readdirSync(checkout).length === 0) return `a pasta está vazia: rode ${refazer} e repita`;
+  if (!ehPasta(join(checkout, '.git')) && apontado(checkout) === null) return 'rode git worktree repair e repita';
+  const vistas = [checkout];
+  for (;;) {
+    const ultima = vistas.at(-1);
+    const registrada = pastas.find((x) => x.r === apontado(ultima))?.pasta;
+    if (registrada === checkout) return vistas.length === 1 ? 'repita' : `as pastas foram trocadas à mão: rode git worktree repair ${vistas.map(noShell).join(' ')} e repita`;
+    if (registrada === undefined || vistas.includes(registrada)) break;
+    if (!existsSync(registrada)) return `a pasta ${ultima} é a worktree registrada em ${registrada}: rode mv ${noShell(ultima)} ${noShell(registrada)} e repita`;
+    vistas.push(registrada);
+  }
+  return `o que está em ${checkout} não é a worktree de ${ramo}: tire essa pasta do lugar, rode ${refazer} e repita`;
+}
+
+/** O git não respondeu a uma pergunta que decide onde commitar. */
+const gitMudo = ({ c, Falha }, causa) => new Falha('registro_nao_gravado', `o git não respondeu (${causa}): não sei em que branch o registro da ${c.entrega} pode ser commitado; nada foi gravado nem commitado; repita`);
+
+/** Prova o destino nele mesmo, na hora de gravar; sem prova lança `registro_nao_gravado`, com a causa e a saída. */
+function provarDestino(deps, alvo) {
+  const { c, Falha, git } = deps;
+  const p = provarCheckout(alvo.checkout, c.entrega, { raiz: c.raiz, branch: alvo.branch });
+  if (p.ok) return;
+  let saida;
+  try { saida = saidaSemProva(git, c.raiz, alvo.checkout); } catch (e) { throw gitMudo(deps, `${p.causa}; ${e.message}`); }
+  if (p.motivo === 'sem_git' && saida === 'repita') throw gitMudo(deps, p.causa);
+  throw new Falha('registro_nao_gravado', `${p.causa}; nada foi gravado nem commitado; ${saida}`);
 }
 
 /**
  * Onde o `registro.md` é gravado e se é commitado (GM-37 T15, REQ-PAR-1). Retorno `{ checkout, secundario, aviso, recusa }`; `recusa` = texto do
- * `registro_nao_commitado` (grava e não commita) ou `null` (grava e commita). Lança `registro_nao_gravado` antes de qualquer gravação.
+ * `registro_nao_commitado` (grava e não commita) ou `null` (grava e commita). `branch` = a do principal ao decidir (`null`: HEAD solto), que `provarDestino`
+ * exige igual na hora de gravar; ausente quando o checkout foi escolhido por carregar a entrega. Lança `registro_nao_gravado` antes de qualquer gravação.
  *  - o principal carrega a entrega, ou só 1 secundário a carrega ⇒ lá;
  *  - nenhum checkout, ou 2 ou mais ⇒ a raiz principal; commita só com a prova de que a branch dela é de nenhuma entrega ou da própria, com aviso;
  *  - principal na branch de outra entrega ou em HEAD solto ⇒ não commita. Nem grava se o arquivo já está no HEAD da raiz ou na branch para onde a saída
@@ -340,14 +400,14 @@ function saidaDaBranch(git, raiz, entrega, ramo, refs) {
  */
 function destinoDoRegistro(deps, rel) {
   const { c, Falha, git } = deps;
-  const semGit = (causa) => new Falha('registro_nao_gravado', `o git não respondeu (${causa}): não sei em que branch o registro da ${c.entrega} pode ser commitado; nada foi gravado nem commitado; repita`);
+  const semGit = (causa) => gitMudo(deps, causa);
   const d = checkoutParaEscrever(c.raiz, c.entrega);
   if (d.ok) return { checkout: d.caminho, secundario: d.motivo === 'secundario', aviso: null, recusa: null };
   if (d.motivo !== 'nenhum' && d.motivo !== 'varios') throw semGit(d.detalhe.replace(/: leio da raiz$/, ''));
   const padrao = idPadraoProvado(c.raiz);
   if (padrao.id === null) throw semGit(padrao.motivo);
-  const naRaiz = { checkout: c.raiz, secundario: false, aviso: null, recusa: null };
   const branch = d.principalBranch;
+  const naRaiz = { checkout: c.raiz, secundario: false, aviso: null, recusa: null, branch };
   const dona = idDaBranch(branch, padrao.id);
   if (branch !== null && (dona === null || dona === c.entrega)) {
     return { ...naRaiz, aviso: `o registro.md fica commitado em ${branch}, a branch do checkout principal: ${d.detalhe}` };
@@ -406,6 +466,7 @@ export function registro(deps, pos, flags) {
   const alvo = destinoDoRegistro(deps, arquivo);
   const destino = join(alvo.checkout, arquivo);
   const tmp = join(dirname(destino), `.registro.md.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  provarDestino(deps, alvo);
   try {
     mkdirSync(dirname(destino), { recursive: true });
     const fd = openSync(tmp, 'wx', 0o644);

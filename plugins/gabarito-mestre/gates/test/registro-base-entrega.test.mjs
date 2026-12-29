@@ -670,6 +670,210 @@ describe('registro: a saída da recusa funciona em cada estado que prende a bran
       commitouSoEm(c, antes, registro(c), RAMO_B, nova(c));
     }
   });
+
+  test('registro-saida-remoto-com-barra: remoto `time/x` ⇒ a branch nasce com o nome certo e o registro commita nela', () => {
+    const c = cena();
+    g(c.repo, 'config', 'remote.time/x.url', c.repo);
+    g(c.repo, 'config', 'remote.time/x.fetch', '+refs/heads/*:refs/remotes/time/x/*');
+    g(c.repo, 'update-ref', `refs/remotes/time/x/${RAMO_B}`, RAMO_B);
+    g(c.repo, 'branch', '-q', '-D', RAMO_B);
+    seguir(c, mensagem(c), `git worktree add -b ${RAMO_B} <pasta> time/x/${RAMO_B}`, nova(c));
+    commita(c, nova(c));
+  });
+
+  test('registro-saida-local-e-remota: 1 branch de B local e outra, de nome diferente, só no remoto ⇒ 1 comando para cada, da ref dela', () => {
+    const FIX = 'fix/GM-5-c';
+    for (const qual of [RAMO_B, FIX]) {
+      const c = cena();
+      g(c.repo, 'config', 'remote.ori.url', c.repo); // começo do nome do outro remoto
+      g(c.repo, 'config', 'remote.origin.url', c.repo);
+      g(c.repo, 'config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*');
+      g(c.repo, 'update-ref', `refs/remotes/origin/${FIX}`, 'main');
+      const m = mensagem(c);
+      assert.ok(m.includes(`(${ADD}); ou ponha a branch de GM-5 num checkout (git worktree add -b ${FIX} <pasta> origin/${FIX}) e repita`), m);
+      seguir(c, m, qual === FIX ? `git worktree add -b ${FIX} <pasta> origin/${FIX}` : ADD, nova(c));
+      commita(c, nova(c), qual);
+    }
+  });
+
+  describe('registro-prova-o-checkout', () => {
+    const DENTRO = 'meu repo/.harness/worktrees/wt b';
+    /** Recusa sem gravar nem commitar: refs, e HEAD, índice, árvore e status de cada um de `dirs`, iguais. Devolve a mensagem. */
+    function semProva(c, causa, { dirs = [c.repo], env } = {}) {
+      const antes = [refs(c), dirs.map(foto)];
+      const m = recusa(registro(c, { env }), 'registro_nao_gravado');
+      assert.ok(m.includes(causa), `faltou "${causa}" em: ${m}`);
+      assert.deepEqual([refs(c), dirs.map(foto)], antes);
+      return m;
+    }
+
+    for (const principal of [RAMO_A, 'main']) {
+      test(`registro-prova-o-checkout: secundário de B travado e sem .git, dentro do repo, principal em ${principal} ⇒ nada em A; seguida a saída, commita em B`, () => {
+        const c = cena({ principal });
+        const b = secundario(c, DENTRO, RAMO_B);
+        g(c.repo, 'worktree', 'lock', b);
+        rmSync(join(b, '.git'));
+        const m = semProva(c, `a pasta ${b} está sem o .git dela; nada foi gravado nem commitado; rode git worktree repair e repita`);
+        seguir(c, m, 'git worktree repair');
+        commita(c, b);
+      });
+
+      test(`registro-prova-o-checkout: a pasta de B recriada vazia, principal em ${principal} ⇒ nada em A; seguida a saída, commita em B`, () => {
+        const c = cena({ principal });
+        const b = secundario(c, DENTRO, RAMO_B);
+        g(c.repo, 'worktree', 'lock', b);
+        rmSync(b, { recursive: true });
+        mkdirSync(b);
+        const m = semProva(c, `a pasta ${b} está sem o .git dela`);
+        assert.deepEqual(readdirSync(b), []);
+        seguir(c, m, `git worktree unlock '${b}' && git worktree prune && ${ADD}`, nova(c));
+        commita(c, nova(c));
+      });
+    }
+
+    test('registro-prova-o-checkout: sem .git e fora do repo ⇒ a mesma causa e a mesma saída', () => {
+      const c = cena();
+      const b = secundario(c, 'wt b', RAMO_B);
+      g(c.repo, 'worktree', 'lock', b);
+      rmSync(join(b, '.git'));
+      seguir(c, semProva(c, `a pasta ${b} está sem o .git dela`), 'git worktree repair');
+      commita(c, b);
+    });
+
+    /** Roda as pastas à mão: a de `dirs[i]` passa a ter o que estava em `dirs[i + 1]`. */
+    function rodar(c, dirs) {
+      const t = join(c.base, 'de passagem');
+      renameSync(dirs[0], t);
+      dirs.slice(1).forEach((d, i) => renameSync(d, dirs[i]));
+      renameSync(t, dirs.at(-1));
+    }
+
+    test('registro-prova-o-checkout: pastas de A e de B trocadas à mão ⇒ nada em A; seguida a saída, commita em B, com 2 ou 3 pastas na troca', () => {
+      for (const tres of [false, true]) {
+        const c = cena({ principal: 'main', ramoB: RAMO_B });
+        const b = secundario(c, 'wt b', RAMO_B);
+        const a = secundario(c, 'wt a', '-b', RAMO_A, 'main');
+        const todas = tres ? [b, a, secundario(c, 'wt x', '-b', 'feat/x', 'main')] : [b, a];
+        rodar(c, todas);
+        const m = semProva(c, `o checkout ${b} está em ${RAMO_A}, não numa branch da GM-5`, { dirs: [c.repo, ...todas] });
+        seguir(c, m, `git worktree repair ${todas.map((d) => `'${d}'`).join(' ')}`);
+        commita(c, todas.at(-1)); // onde a pasta de B está
+        assert.equal(foto(b).status, '', 'a pasta de A segue limpa');
+      }
+    });
+
+    test('registro-prova-o-checkout: a pasta de A posta no lugar da de B, que sumiu ⇒ devolver a de A; seguidas as 2 saídas, commita em B', () => {
+      const c = cena({ principal: 'next' });
+      const b = secundario(c, 'wt b', RAMO_B);
+      const a = secundario(c, 'wt a', '-b', RAMO_A, 'main');
+      renameSync(b, nova(c));
+      renameSync(a, b);
+      seguir(c, semProva(c, `está em ${RAMO_A}, não numa branch da GM-5`, { dirs: [c.repo, b] }), `mv '${b}' '${a}'`);
+      assert.equal(foto(a).branch, RAMO_A);
+      g(c.repo, 'worktree', 'repair', nova(c));
+      commita(c, nova(c));
+    });
+
+    {
+      const casos = {
+        'outro repositório': [`está em main, não numa branch da GM-5`, (c, b) => { rmSync(b, { recursive: true }); mkdirSync(b); g(b, 'init', '-q', '-b', 'main'); }],
+        'cópia de A': [`está em ${RAMO_A}, não numa branch da GM-5`, (c, b) => writeFileSync(join(b, '.git'), readFileSync(join(secundario(c, 'wt a', '-b', RAMO_A, 'main'), '.git')))],
+        '.git pasta vazia': ['responde por outra pasta', (c, b) => { rmSync(join(b, '.git')); mkdirSync(join(b, '.git')); }],
+      };
+      for (const [nome, [causa, montar]] of Object.entries(casos)) test(`registro-prova-o-checkout: ${nome} no lugar da pasta de B ⇒ tirar do lugar; seguido, commita em B`, () => {
+        const c = cena({ principal: 'main' });
+        const b = secundario(c, DENTRO, RAMO_B);
+        montar(c, b);
+        const m = semProva(c, causa);
+        assert.ok(m.includes(`o que está em ${b} não é a worktree de ${RAMO_B}: tire essa pasta do lugar, rode git worktree prune`), `${nome}: ${m}`);
+        renameSync(b, join(c.base, 'tirada'));
+        seguir(c, m, `git worktree prune && ${ADD}`, nova(c));
+        commita(c, nova(c));
+      });
+    }
+
+    for (const [nome, texto] of [['vazio', ''], ['com texto estranho', 'lixo\n'], ['que aponta para o que não há', 'gitdir: /nao/ha\n']]) {
+      test(`registro-prova-o-checkout: .git de B ${nome} ⇒ repair; seguido, commita em B`, () => {
+        const c = cena();
+        const b = secundario(c, 'wt b', RAMO_B);
+        writeFileSync(join(b, '.git'), texto);
+        seguir(c, semProva(c, `a prova do checkout ${b} falhou: fatal: `), 'git worktree repair');
+        commita(c, b);
+      });
+    }
+
+    test('registro-prova-o-checkout: .git de B que não se lê ⇒ git sem resposta, nunca checkout ausente', { skip: process.getuid?.() === 0 }, () => {
+      const c = cena();
+      const b = secundario(c, 'wt b', RAMO_B);
+      chmodSync(join(b, '.git'), 0o000);
+      const m = semProva(c, 'o git não respondeu (a prova do checkout');
+      assert.match(m, /EACCES.*repita$/);
+      chmodSync(join(b, '.git'), 0o644);
+      commita(c, b);
+    });
+
+    /** `git` que, na 1ª `worktree list`, responde e só então roda `git -C <dir> <args>`: a branch muda depois da leitura. */
+    function trocaDepoisDaLista(c, dir, ...args) {
+      const bin = join(c.base, 'bin-troca');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree list "*) if [ ! -e "$FEITO" ]; then "$GIT_REAL" "$@"; : > "$FEITO"; exec "$GIT_REAL" -C "$ONDE" ${args.join(' ')} >/dev/null 2>&1; fi;; esac\nexec "$GIT_REAL" "$@"\n`);
+      chmodSync(join(bin, 'git'), 0o755);
+      return { PATH: `${bin}:${process.env.PATH}`, FEITO: join(c.base, 'feito'), GIT_REAL: GIT, ONDE: dir };
+    }
+    const HEAD_SOLTO = 'HEAD solto';
+    for (const [de, para] of [['main', RAMO_A], ['fix/GM-5-x', RAMO_A], ['fix/GM-5-x', HEAD_SOLTO], ['main', HEAD_SOLTO], [RAMO_A, 'main'], [HEAD_SOLTO, 'main']]) {
+      test(`registro-prova-o-checkout: principal trocado de ${de} para ${para} depois da leitura da lista ⇒ nada gravado; a repetição decide de novo`, () => {
+        const c = cena({ principal: de === HEAD_SOLTO ? 'next' : de });
+        if (de === HEAD_SOLTO) g(c.repo, 'checkout', '-q', '--detach');
+        if (para === RAMO_A) g(c.repo, 'branch', RAMO_A, 'main');
+        const antes = refs(c);
+        const env = trocaDepoisDaLista(c, c.repo, 'checkout', '-q', ...(para === HEAD_SOLTO ? ['--detach'] : [para]));
+        const m = recusa(registro(c, { env }), 'registro_nao_gravado');
+        assert.ok(existsSync(env.FEITO), 'a troca aconteceu');
+        assert.ok(m.includes(`está em ${para}, ${de === 'fix/GM-5-x' ? 'não numa branch da GM-5' : `não mais em ${de}`}; nada foi gravado nem commitado; repita`), m);
+        assert.deepEqual([refs(c), existsSync(c.naRaiz), g(c.repo, 'diff', '--cached', '--name-only')], [antes, false, '']);
+        if (para === 'main') { commita(c, c.repo, 'main'); return; }
+        if (de === 'fix/GM-5-x') g(c.repo, 'branch', '-q', '-D', de);
+        seguir(c, mensagem(c), ADD, nova(c));
+        commita(c, nova(c));
+      });
+    }
+
+    test('registro-prova-o-checkout: secundário trocado de branch depois da leitura da lista ⇒ nada gravado; de volta a B, commita', () => {
+      const c = cena({ principal: 'main' });
+      const b = secundario(c, 'wt b', RAMO_B);
+      g(c.repo, 'branch', RAMO_A, 'main');
+      const m = recusa(registro(c, { env: trocaDepoisDaLista(c, b, 'checkout', '-q', RAMO_A) }), 'registro_nao_gravado');
+      assert.match(m, /está em enabler\/GM-1-a, não numa branch da GM-5; nada foi gravado nem commitado; repita$/);
+      assert.equal(existsSync(join(b, '.harness')), false);
+      g(b, 'checkout', '-q', RAMO_B);
+      commita(c, b);
+    });
+
+    test('registro-prova-o-checkout: a prova usa o idPadrao já lido do principal, sem ler o config de novo', () => {
+      const c = cena();
+      const b = secundario(c, 'wt b', RAMO_B);
+      comOrigin(c, '{}');
+      const s = gitQueFalha(c, '*" for-each-ref --format=%(refname) %(objectname) "*', 1);
+      const antes = refs(c);
+      commitouSoEm(c, antes, registro(c, { env: s.env }), RAMO_B, b);
+      assert.equal(s.usos(), 0, 'o config foi lido 1 vez só');
+    });
+
+    for (const principal of ['main', RAMO_A]) {
+      for (const pergunta of ['" rev-parse --show-toplevel "', '" symbolic-ref -q HEAD "']) {
+        test(`registro-prova-o-checkout: git que falha durante a prova em${pergunta.replaceAll('"', '')}com o principal em ${principal} ⇒ a regra do git sem resposta`, () => {
+          const c = cena({ principal });
+          const dirs = [c.repo, ...(principal === 'main' ? [] : [secundario(c, 'wt b', RAMO_B)])];
+          const s = gitQueFalha(c, pergunta);
+          const m = semProva(c, 'o git não respondeu (a prova do checkout', { dirs, env: s.env });
+          assert.equal(s.usos(), 1, 'a falha injetada caiu na prova');
+          assert.match(m, /fatal: git de mentira\).*repita$/);
+          commita(c, dirs.at(-1), principal === 'main' ? 'main' : RAMO_B);
+        });
+      }
+    }
+  });
 });
 
 describe('registro: git sem resposta', () => {
@@ -716,6 +920,7 @@ describe('registro: git sem resposta', () => {
     semResposta(c, '*" ls-tree --full-tree "*', 'git de mentira');
     semResposta(c, '*" for-each-ref --format=%(refname) refs/heads "*', 'git de mentira');
     semResposta(c, '*" rev-parse --git-common-dir "*', 'git de mentira');
+    semResposta(c, '*" remote "', 'git de mentira');
   });
 });
 

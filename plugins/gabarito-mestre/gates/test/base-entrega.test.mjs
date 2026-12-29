@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync, chmodSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkoutParaLer, checkoutParaEscrever, dirDoPlano, acharWorktree, caminhoDaWorktree, definirPrazoGit, PRAZO_GIT_PADRAO_MS, esquecerWorktrees, lerBlocos } from '../lib/base-entrega.mjs';
+import { checkoutParaLer, checkoutParaEscrever, dirDoPlano, acharWorktree, caminhoDaWorktree, definirPrazoGit, PRAZO_GIT_PADRAO_MS, esquecerWorktrees, lerBlocos, provarCheckout } from '../lib/base-entrega.mjs';
 import { escolherPlanoJson } from '../dist/projeto.js';
 
 /** Os casos antigos: 'achada' => { caminho, branch, antiga }; 'ausente' => null; 'git_falhou' => o retorno inteiro (o caso novo tem teste proprio). */
@@ -944,6 +944,111 @@ describe('r2: ambiente herdado, git ausente, lento e com erro', () => {
       esquecerWorktrees();
       comIdPadrao(base, repo, PROPRIO);
       assert.equal(checkoutParaLer(repo, 'ABC1').motivo, 'secundario');
+    });
+
+    describe('provarCheckout (T15, emenda 9): a prova no próprio checkout, na hora', () => {
+      const cenaB = () => { const c = novoRepo(); return { ...c, sec: wt(c.repo, join(c.base, 'sec dir'), '-b', 'feat/GM-5-x', 'main') }; };
+      const negou = (r, motivo, ...partes) => {
+        assert.deepEqual([r.ok, r.motivo], [false, motivo], JSON.stringify(r));
+        for (const p of partes) assert.ok(r.causa.includes(p), `faltou "${p}" em: ${r.causa}`);
+      };
+
+      it('prova o checkout na branch da entrega, também por link e com a caixa trocada, e devolve a branch', () => {
+        const { base, repo, sec } = cenaB();
+        const prova = { ok: true, branch: 'feat/GM-5-x' };
+        assert.deepEqual(provarCheckout(sec, 'GM-5', { raiz: repo }), prova);
+        assert.deepEqual(provarCheckout(sec, 'GM-5'), prova);
+        symlinkSync(sec, join(base, 'atalho'));
+        assert.deepEqual(provarCheckout(join(base, 'atalho'), 'GM-5'), prova);
+        const caixa = join(base, 'SEC DIR');
+        if (existsSync(caixa)) assert.deepEqual(provarCheckout(caixa, 'GM-5'), prova); // só em disco que não distingue caixa
+        sh(repo, ['checkout', '-q', '-b', 'fix/GM-5-y']);
+        assert.deepEqual(provarCheckout(repo, 'GM-5'), { ok: true, branch: 'fix/GM-5-y' });
+      });
+
+      it('subpasta do checkout, pasta sem .git, pasta que não há e .git que é pasta vazia ⇒ sem prova, cada uma com a causa', () => {
+        const { base, repo } = novoRepo();
+        sh(repo, ['checkout', '-q', '-b', 'feat/GM-5-x']); // o git sobe até aqui: a branch está certa e o topo não
+        const sub = join(repo, 'sub');
+        mkdirSync(sub);
+        negou(provarCheckout(sub, 'GM-5'), 'sem_ponto_git', sub, 'sem o .git');
+        negou(provarCheckout(join(repo, 'nao ha'), 'GM-5'), 'sem_ponto_git');
+        negou(provarCheckout(join(repo, 'README.md'), 'GM-5'), 'sem_ponto_git');
+        mkdirSync(join(sub, '.git'));
+        negou(provarCheckout(sub, 'GM-5'), 'topo_diferente', sub, repo);
+        mkdirSync(join(base, 'fora', '.git'), { recursive: true });
+        negou(provarCheckout(join(base, 'fora'), 'GM-5'), 'sem_git', 'not a git repository');
+      });
+
+      it('branch de outra entrega, de nenhuma ou de task da própria, e HEAD solto ⇒ sem prova, com a branch na causa', () => {
+        const { sec } = cenaB();
+        for (const b of ['feat/GM-1-a', 'next', 'wt/GM-5-T1']) {
+          sh(sec, ['checkout', '-q', '-B', b]);
+          negou(provarCheckout(sec, 'GM-5'), 'outra_branch', `está em ${b}, não numa branch da GM-5`);
+        }
+        sh(sec, ['checkout', '-q', '--detach']);
+        negou(provarCheckout(sec, 'GM-5'), 'head_solto', 'está em HEAD solto, não numa branch da GM-5');
+      });
+
+      it('com `branch`, só a branch lida é prova, mesmo que a atual carregue a entrega; null é HEAD solto', () => {
+        const { repo, sec } = cenaB();
+        assert.deepEqual(provarCheckout(repo, 'GM-5', { branch: 'main' }), { ok: true, branch: 'main' });
+        negou(provarCheckout(sec, 'GM-5', { branch: 'main' }), 'outra_branch', 'está em feat/GM-5-x, não mais em main');
+        negou(provarCheckout(sec, 'GM-5', { branch: null }), 'outra_branch', 'não mais em HEAD solto');
+        sh(repo, ['checkout', '-q', '--detach']);
+        assert.deepEqual(provarCheckout(repo, 'GM-5', { branch: null }), { ok: true, branch: null });
+        negou(provarCheckout(repo, 'GM-5', { branch: 'main' }), 'head_solto', 'está em HEAD solto, não mais em main');
+      });
+
+      it('branch ainda sem commit é provada pelo nome', () => {
+        const { sec } = cenaB();
+        sh(sec, ['checkout', '-q', '--orphan', 'feat/GM-5-nova']);
+        assert.deepEqual(provarCheckout(sec, 'GM-5'), { ok: true, branch: 'feat/GM-5-nova' });
+      });
+
+      it('não usa a lista guardada: a branch que muda depois da leitura derruba a prova', () => {
+        const { repo, sec } = cenaB();
+        assert.equal(checkoutParaEscrever(repo, 'GM-5').caminho, sec);
+        sh(sec, ['checkout', '-q', '-b', 'feat/GM-1-a']);
+        assert.equal(checkoutParaEscrever(repo, 'GM-5').caminho, sec, 'a lista guardada segue velha');
+        negou(provarCheckout(sec, 'GM-5', { raiz: repo }), 'outra_branch');
+      });
+
+      it('vale o idPadrao de `raiz`, não o do repositório que estiver na pasta; config que não se lê ⇒ sem_git', () => {
+        const { base, repo } = novoRepo();
+        comIdPadrao(base, repo, PROPRIO);
+        const alheio = novoRepo();
+        sh(alheio.repo, ['checkout', '-q', '-b', 'feat/ABC1-x']);
+        assert.equal(provarCheckout(alheio.repo, 'ABC1', { raiz: repo }).ok, true);
+        negou(provarCheckout(alheio.repo, 'ABC1'), 'outra_branch');
+        esquecerWorktrees();
+        const ruim = gitFalso(base, 'bin ruim', 'if [ "$2" = for-each-ref ]; then exit 3; fi');
+        negou(comPath(ruim, () => provarCheckout(alheio.repo, 'ABC1', { raiz: repo })), 'sem_git', 'git não leu refs/remotes/origin/HEAD');
+      });
+
+      it('git ausente ⇒ sem_git; GIT_DIR herdado não engana a prova', () => {
+        const { base, repo, sec } = cenaB();
+        const vazio = join(base, 'vazio');
+        mkdirSync(vazio);
+        const antes = process.env.PATH;
+        process.env.PATH = vazio;
+        try { negou(provarCheckout(sec, 'GM-5'), 'sem_git', 'ENOENT'); } finally { process.env.PATH = antes; }
+        assert.equal(comEnv({ GIT_DIR: join(repo, '.git'), GIT_WORK_TREE: repo }, () => provarCheckout(sec, 'GM-5')).ok, true);
+      });
+
+      for (const pergunta of ['rev-parse', 'symbolic-ref']) {
+        it(`git com erro no ${pergunta} ⇒ sem_git com o que o git disse, nunca "sem checkout" nem HEAD solto`, () => {
+          const { base, sec } = cenaB();
+          const erro = gitFalso(base, `erro ${pergunta}`, `if [ "$1" = ${pergunta} ]; then echo 'fatal: quebrou' >&2; exit 128; fi`);
+          negou(comPath(erro, () => provarCheckout(sec, 'GM-5', { branch: null })), 'sem_git', sec, 'falhou: fatal: quebrou');
+        });
+
+        it(`git travado no ${pergunta} ⇒ sem_git no prazo, nunca HEAD solto`, () => {
+          const { base, sec } = cenaB();
+          const preso = gitFalso(base, `preso ${pergunta}`, `if [ "$1" = ${pergunta} ]; then exec sleep 20; fi`);
+          negou(comPath(preso, () => comPrazo(1500, () => provarCheckout(sec, 'GM-5', { branch: null }))), 'sem_git', 'ETIMEDOUT');
+        });
+      }
     });
   });
 
