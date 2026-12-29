@@ -652,10 +652,10 @@ describe('hooks-do-dono-no-prazo: a lista de worktrees lenta', () => {
     });
   }
 
-  test('hooks-do-dono-no-prazo: sem worktree além das de task, a leitura do plano só soma a lista; com um secundário de verdade, também o config de origin', () => {
+  test('hooks-do-dono-no-prazo: sem secundário com o id da entrega na branch, a leitura do plano só soma a lista; com um, também o config de origin', () => {
     const conta = (preparar) => {
       const c = cena({ onde: 'raiz', n: 0 });
-      ok(c.amb.cli(['abrir', 'T1']));
+      g(c.amb.dir, 'worktree', 'add', '-q', '-b', `wt/${B}-T1`, c.wt('T1'));
       preparar(c);
       const antes = { ...process.env };
       Object.assign(process.env, c.amb.env);
@@ -670,7 +670,9 @@ describe('hooks-do-dono-no-prazo: a lista de worktrees lenta', () => {
     };
     assert.deepEqual(conta(() => {}), ['lista']);
     assert.deepEqual(conta((c) => g(c.amb.dir, 'worktree', 'add', '-q', '--detach', c.b)), ['lista']);
-    assert.deepEqual(conta((c) => g(c.amb.dir, 'worktree', 'add', '-q', '-b', 'solta', c.b)), ['lista', 'origin']);
+    const comBranch = (nome) => conta((c) => g(c.amb.dir, 'worktree', 'add', '-q', '-b', nome, c.b));
+    for (const nome of ['solta', 'fix/GM-201-x', 'GM-20/outra', 'fix/x-GM-20']) assert.deepEqual(comBranch(nome), ['lista'], nome);
+    for (const nome of ['fix/GM-20-c', 'GM-20', 'a/b/GM-20']) assert.deepEqual(comBranch(nome), ['lista', 'origin'], nome);
   });
 
   test('hooks-do-dono-no-prazo: com o git são, nenhum aviso; a recusa que já traz a causa não a repete', () => {

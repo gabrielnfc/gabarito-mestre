@@ -651,14 +651,18 @@ const noCheckout = (c, checkout) => (checkout === c.raiz ? '' : ` no checkout ${
 /** O aviso de onde o último plano deste processo foi lido (`null`: nada a dizer). O `main` o zera no começo do comando e o põe em `aviso` no fim: nenhum comando o perde. */
 let avisoDoPlano = null;
 
-/** O retorno de `dirDoPlano`, sem a leitura do config de origin (2 git, em hook com prazo) onde ela não muda a resposta: sem worktree além do principal e das de task (`wt/…`), o plano só pode ser o da raiz. */
+/**
+ * O retorno de `dirDoPlano`, sem a leitura do config de origin (2 git, em hook com prazo) onde ela não muda a resposta: `idDaBranch` só tira o id do começo do último segmento da branch, qualquer que seja o
+ * padrão; sem secundário (fora de `wt/`) com o id da entrega ali, o plano só pode ser o da raiz.
+ */
 function ondeEstaOPlano(c) {
   const daRaiz = { dir: c.dirEntrega, checkout: c.raiz, aviso: null };
   if (semGit.has(c.raiz)) return { ...daRaiz, aviso: semGit.get(c.raiz) };
   if (basename(c.dirEntrega) !== c.entrega) return daRaiz; // a pasta do diário não tem o nome da entrega (id fora da forma cai em `_sem-id`): o id não vira caminho
   const lista = worktreesDe(c.raiz);
   if (!lista.ok) return { ...daRaiz, aviso: `${lista.motivo}: leio da raiz`, motivo: 'sem_git' };
-  return lista.blocos.slice(1).some((b) => b.branch !== null && !b.branch.startsWith('wt/')) ? dirDoPlano(c.raiz, c.entrega) : daRaiz;
+  const podeCarregar = ({ branch }) => branch !== null && !branch.startsWith('wt/') && `${branch.slice(branch.lastIndexOf('/') + 1)}-`.startsWith(`${c.entrega}-`);
+  return lista.blocos.slice(1).some(podeCarregar) ? dirDoPlano(c.raiz, c.entrega) : daRaiz;
 }
 
 /**
