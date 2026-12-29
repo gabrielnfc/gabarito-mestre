@@ -83,6 +83,20 @@ function rodarUm({ nome, cmd }, { cwd, env, limiteMs }) {
       try { filho?.stdout?.destroy(); filho?.stderr?.destroy(); } catch { /* já fechado */ }
       resolve(r);
     };
+    // SIGINT/SIGTERM no `concluir`: o grupo guardado morre com ele (o comando é `detached` e não recebe o sinal sozinho); depois o sinal segue o curso normal.
+    // Os ouvintes entram ANTES do spawn (um sinal no intervalo mataria o processo pelo padrão e deixaria o grupo vivo) e leem o pid na hora do sinal.
+    const ligarSinais = () => {
+      for (const s of ['SIGINT', 'SIGTERM']) {
+        const h = () => {
+          matarGrupo(filho?.pid);
+          for (const [x, hh] of sinais) process.off(x, hh);
+          process.kill(process.pid, s);
+        };
+        sinais.push([s, h]);
+        process.on(s, h);
+      }
+    };
+    ligarSinais();
     try {
       filho = spawn(cmd, { shell: true, detached: true, cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
@@ -99,23 +113,16 @@ function rodarUm({ nome, cmd }, { cwd, env, limiteMs }) {
     const junta = (b) => { saida = (saida + b.toString('utf8')).slice(-BYTES_MAX); };
     filho.stdout.on('data', junta);
     filho.stderr.on('data', junta);
-    // SIGINT/SIGTERM no `concluir`: o grupo guardado morre com ele (o comando é `detached` e não recebe o sinal sozinho); depois o sinal segue o curso normal
-    for (const s of ['SIGINT', 'SIGTERM']) {
-      const h = () => {
-        matarGrupo(pid);
-        for (const [x, hh] of sinais) process.off(x, hh);
-        process.kill(process.pid, s);
-      };
-      sinais.push([s, h]);
-      process.on(s, h);
-    }
     // estouro: o SIGKILL no grupo mata o shell, o `exit` dele chega e a resposta sai pela graça abaixo (sem esperar o `close`)
-    timers.push(setTimeout(() => { estourou = true; matarGrupo(pid); }, limiteMs));
+    const teto = setTimeout(() => { estourou = true; matarGrupo(pid); }, limiteMs);
+    timers.push(teto);
     filho.on('error', (e) => { matarGrupo(pid); finalizar({ ok: false, motivo: 'vermelho', nome, saida: `não executou: ${e.message}` }); });
     // O comando acabou (`exit`): o grupo inteiro sai com ele, passe ou falhe. Filho em segundo plano que ficou com a saída aberta não segura a checagem até o teto nem fica vivo atrás dela.
     filho.on('exit', (code, sinal) => {
       fimDoProcesso = { code, sinal };
       matarGrupo(pid);
+      // saiu a tempo: o teto não vale mais na graça (um descendente que segura a saída não faz dele um estouro)
+      clearTimeout(teto);
       timers.push(setTimeout(() => finalizar(resultado()), GRACA_MS));
     });
     filho.on('close', () => finalizar(resultado()));
