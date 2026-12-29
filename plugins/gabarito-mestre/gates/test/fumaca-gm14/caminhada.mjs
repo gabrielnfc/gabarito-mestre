@@ -13,7 +13,7 @@
  * NÃO COBRE: o mod desenhando o texto, o dono digitando no TUI, a sessão real com LLM.
  */
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, copyFileSync, mkdtempSync, realpathSync, rmSync, readFileSync, chmodSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, copyFileSync, mkdtempSync, realpathSync, rmSync, readFileSync, chmodSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -216,7 +216,7 @@ function setefases(base) {
   // 4. execução: cada task pelo ciclo da skill
   const tarefa = (task, arquivo) => {
     for (const p of [['abrir', task], ['iniciar', task, 'implementador']]) ok(loop(...p), p.join(' '));
-    const wt = join(a.dir, '.harness', 'worktrees', task);
+    const wt = [join(a.dir, '.harness', 'worktrees', 'GM-50', task), join(a.dir, '.harness', 'worktrees', task)].find((p) => existsSync(p));
     mkdirSync(join(wt, 'src'), { recursive: true });
     writeFileSync(join(wt, arquivo), `export const ${task.toLowerCase()} = 1;\n`);
     git(wt, 'add', arquivo);

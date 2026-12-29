@@ -34,13 +34,27 @@ const novo = (amb, t, entrega = 'GM-10') => join(amb.dir, '.harness', 'worktrees
 const antigo = (amb, t) => join(amb.dir, '.harness', 'worktrees', t);
 const ok = (r, rotulo = '') => { assert.equal(r.rc, 0, `${rotulo} ${r.out}${r.err}`); return r; };
 
-/** `abrir` (que ainda cria no antigo) e a worktree vai para o caminho novo, com o git: a mesma worktree, a mesma branch `wt/GM-10-<t>`, registrada no caminho novo. */
+/** `abrir` e a worktree vai para o caminho novo, com o git (a mesma worktree, a mesma branch `wt/GM-10-<t>`, registrada no novo). Só move se o `abrir` criou no antigo. */
 function abrirNaNova(amb, t) {
   ok(amb.cli(['abrir', t]), `abrir ${t}`);
-  mkdirSync(dirname(novo(amb, t)), { recursive: true });
-  g(amb.dir, 'worktree', 'move', antigo(amb, t), novo(amb, t));
+  if (existsSync(antigo(amb, t))) {
+    mkdirSync(dirname(novo(amb, t)), { recursive: true });
+    g(amb.dir, 'worktree', 'move', antigo(amb, t), novo(amb, t));
+  }
   assert.equal(existsSync(antigo(amb, t)), false, 'o caminho antigo ficou vazio');
+  assert.equal(existsSync(novo(amb, t)), true, 'a worktree está no caminho novo');
   return novo(amb, t);
+}
+/** `abrir` e a worktree no caminho antigo, seja qual for o do `abrir`. Só move se o `abrir` criou no novo. */
+function abrirNaAntiga(amb, t) {
+  ok(amb.cli(['abrir', t]), `abrir ${t}`);
+  if (existsSync(novo(amb, t))) {
+    mkdirSync(dirname(antigo(amb, t)), { recursive: true });
+    g(amb.dir, 'worktree', 'move', novo(amb, t), antigo(amb, t));
+  }
+  assert.equal(existsSync(novo(amb, t)), false, 'o caminho novo ficou vazio');
+  assert.equal(existsSync(antigo(amb, t)), true, 'a worktree está no caminho antigo');
+  return antigo(amb, t);
 }
 function commitEm(wt, arquivo, conteudo = 'x\n') {
   mkdirSync(dirname(join(wt, arquivo)), { recursive: true });
@@ -159,7 +173,7 @@ describe('worktree no caminho novo', () => {
     const f = ok(amb.cli(['fechar', 'T1']), 'fechar');
     assert.equal(realpathSync(dirname(f.j.worktree)) + '/T1', realpathSync(dirname(novo(amb, 'T1'))) + '/T1');
     assert.equal(f.j.removida, true);
-    assert.equal(existsSync(novo(amb, 'T1')), false);
+    for (const pasta of [novo(amb, 'T1'), antigo(amb, 'T1')]) assert.equal(existsSync(pasta), false, `a worktree saiu de ${pasta}`);
     assert.equal(g(amb.dir, 'worktree', 'list', '--porcelain').includes('GM-10/T1'), false, 'o git a soltou');
   });
 
@@ -171,7 +185,7 @@ describe('worktree no caminho novo', () => {
     const i = ok(amb.cli(['integrar', 'T1']), 'integrar');
     assert.equal(i.j.fechada, true, 'o integrar fechou a worktree nova');
     assert.ok(existsSync(join(amb.dir, 'src', 't1.txt')), 'o merge entrou na linha principal');
-    assert.equal(existsSync(novo(amb, 'T1')), false);
+    for (const pasta of [novo(amb, 'T1'), antigo(amb, 'T1')]) assert.equal(existsSync(pasta), false, `a worktree saiu de ${pasta}`);
   });
 
   test('veredito-copia-o-relatorio-da-nova: o relatório e o recibo do revisor lidos de GM-10/T1/.tmp-gabarito vão para a entrega; com o git falhando o veredito grava e avisa', () => {
@@ -197,8 +211,7 @@ describe('worktree no caminho novo', () => {
 
   test('nova-a-mao-fechar-limpa-so-a-nova: com a antiga também registrada (HEAD solto), a nova é a que vale e a antiga fica', () => {
     const amb = amb2();
-    ok(amb.cli(['abrir', 'T1']));
-    const a = antigo(amb, 'T1');
+    const a = abrirNaAntiga(amb, 'T1');
     g(a, 'checkout', '-q', '--detach'); // a antiga em HEAD solto, a branch livre para a nova
     g(amb.dir, 'branch', '-f', 'wt/GM-10-T1', 'HEAD');
     mkdirSync(dirname(novo(amb, 'T1')), { recursive: true });
@@ -220,7 +233,7 @@ describe('worktree no caminho novo', () => {
 
   test('antiga-em-head-solto-diz-a-causa: a antiga em HEAD solto é achada (head_solto, não worktree_ausente)', () => {
     const amb = amb2();
-    ok(amb.cli(['abrir', 'T1']));
+    abrirNaAntiga(amb, 'T1');
     g(antigo(amb, 'T1'), 'checkout', '-q', '--detach');
     const r = amb.cli(['fechar', 'T1']);
     assert.deepEqual([r.rc, r.j.erro], [1, 'head_solto'], r.out);
@@ -284,7 +297,7 @@ describe('worktree no caminho novo', () => {
     assert.equal(r.j.ja_aberta, true);
     assert.equal(realpathSync(r.j.worktree), realpathSync(wt));
     const sem = amb2();
-    ok(sem.cli(['abrir', 'T1']));
+    abrirNaAntiga(sem, 'T1');
     g(antigo(sem, 'T1'), 'checkout', '-q', '--detach');
     const b = sem.cli(['abrir', 'T1']);
     assert.equal(b.j.erro, 'branch_existe', 'HEAD solto não é a nossa: recusa como antes');
@@ -404,7 +417,7 @@ describe('a antiga de outra entrega (GM-77) é ausente para agir', () => {
 describe('git falhando ou lento diz a causa onde recusa por ele', () => {
   test('abrir-repetido-git-falhou: com a worktree aberta e o git falhando ao listar, o abrir repetido segue branch_existe e traz a causa; sem a falha devolve ja_aberta', () => {
     const amb = amb2();
-    ok(amb.cli(['abrir', 'T1']));
+    abrirNaAntiga(amb, 'T1');
     const antes = usosNoLog(amb, 'worktree list');
     const r = amb.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'worktree list' } });
     assert.deepEqual([r.rc, r.j.erro], [1, 'branch_existe'], r.out);
@@ -416,7 +429,7 @@ describe('git falhando ou lento diz a causa onde recusa por ele', () => {
 
   test('git-lento-abrir-repetido: a lista do git acima do prazo no abrir repetido (com a worktree aberta) diz que o git demorou e manda repetir, no mesmo código branch_existe', async () => {
     const amb = amb2();
-    ok(amb.cli(['abrir', 'T1']));
+    abrirNaAntiga(amb, 'T1');
     const l = gitLento(amb);
     const r = await comPrazoCurto(() => emProcesso(l.amb, ['abrir', 'T1']));
     assert.deepEqual([r.rc, r.j.erro], [1, 'branch_existe'], JSON.stringify(r.j));
@@ -791,7 +804,7 @@ describe('mutacoes e mutar', () => {
     const errada = amb.cli(['mutacoes', 'T2', '--de', arquivoDe(amb, 'de2.json', lista({ arquivo: 'src/t2.txt' }))], { cwd: wt });
     assert.deepEqual([errada.rc, errada.j.erro], [1, 'outra_task'], errada.out);
     assert.match(errada.j.mensagem, /você está na de T1, não na de T2/);
-    assert.equal(existsSync(join(antigo(amb, 'T2'), 'src', 't2-mut.json')), false, 'nada gravado na T2');
+    for (const pasta of [antigo(amb, 'T2'), novo(amb, 'T2')]) assert.equal(existsSync(join(pasta, 'src', 't2-mut.json')), false, `nada gravado na T2 (${pasta})`);
   });
 
   test('mutacoes-de-fora-grava-na-nova: do checkout principal, a task com worktree nova grava nela', () => {
@@ -852,7 +865,7 @@ describe('mutacoes e mutar', () => {
     for (const [de, destino] of [['antiga', 'nova'], ['nova', 'antiga']]) {
       const amb = amb2(PLANO);
       let wt10;
-      if (destino === 'nova') wt10 = abrirNaNova(amb, 'T1'); else { ok(amb.cli(['abrir', 'T1'])); wt10 = antigo(amb, 'T1'); }
+      if (destino === 'nova') wt10 = abrirNaNova(amb, 'T1'); else wt10 = abrirNaAntiga(amb, 'T1');
       ok(amb.cli(['iniciar', 'T1', 'implementador']));
       mkdirSync(join(amb.dir, '.harness', 'entregas', 'GM-11'), { recursive: true });
       writeFileSync(join(amb.dir, '.harness', 'entregas', 'GM-11', 'plano.json'), JSON.stringify(planoDe(PLANO.tasks, 'GM-11')));
@@ -878,7 +891,7 @@ describe('mutacoes e mutar', () => {
   test('mutacoes-antiga-sem-branch-de-task-passa: a antiga em HEAD solto ou em branch fora do formato wt/<entrega>-<task> não diz de quem é: a conferência não recusa outra_entrega', () => {
     for (const preparar of [(wt) => g(wt, 'checkout', '-q', '--detach'), (wt) => g(wt, 'checkout', '-q', '-b', 'wt/GM-11-ZZZ'), (wt) => g(wt, 'checkout', '-q', '-b', 'feat/GM-11-T1')]) {
       const amb = amb2(PLANO);
-      ok(amb.cli(['abrir', 'T1']));
+      abrirNaAntiga(amb, 'T1');
       ok(amb.cli(['iniciar', 'T1', 'implementador']));
       preparar(antigo(amb, 'T1'));
       const r = amb.cli(['mutacoes', 'T1', '--entrega', 'GM-10', '--de', arquivoDe(amb, 'de.json', lista())], { cwd: antigo(amb, 'T1') });
