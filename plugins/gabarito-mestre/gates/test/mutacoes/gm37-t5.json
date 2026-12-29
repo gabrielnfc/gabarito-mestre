@@ -210,8 +210,8 @@
   {
     "nome": "T5aa_o_caminho_antigo_conta_como_outra_entrega",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-    "de": "if (daEntrega !== undefined && daEntrega !== entrega) throw",
-    "para": "if (daEntrega !== entrega) throw",
+    "de": "daEntrega = branch.slice('wt/'.length, branch.length - dona.length - 1);",
+    "para": "daEntrega = branch;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-de-outra-task-recusa test/loop-mutacoes.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -421,6 +421,14 @@
     "de": "b.caminho === rp && !b.prunable)",
     "para": "!b.prunable)",
     "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-so-com-registro-vivo test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5bd_a_antiga_sem_branch_de_task_conta_como_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (daEntrega !== undefined && daEntrega !== entrega) throw",
+    "para": "if (daEntrega !== entrega) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-antiga-sem-branch-de-task-passa test/loop-dois-caminhos.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
