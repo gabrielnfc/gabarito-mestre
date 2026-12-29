@@ -2947,7 +2947,7 @@ test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra 
     ['aguardando com 400 mil', (a) => gravarContextoAmb(a, 'S1', { percent: undefined, tokens: 400_000, janela: M, aguardando: true }), 'cobra'],
     ['base 107 mil acima do limite, sem veredito', (a) => { gravarContextoAmb(a, 'S1', { percent: 80, tokens: 160_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 107_000, 200_000); }, 'cobra'],
     ['base alta repetida, só implementador', (a) => { baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'base_alta'],
-    ['base alta repetida, com correção pendente', (a) => { concluir(a); mkdirSync(join(a.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito'), { recursive: true }); writeFileSync(join(a.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n'); for (const x of [['iniciar', 'T1', 'revisor'], ['veredito', 'T1', 'REPROVADO', '1', '0', '1']]) { const r = a.cli(x); assert.equal(r.rc, 0, `${x.join(' ')} ${r.out}${r.err}`); } baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'cobra'],
+    ['base alta repetida, com correção pendente', (a) => { concluir(a); mkdirSync(join(a.wt('T1'), '.tmp-gabarito'), { recursive: true }); writeFileSync(join(a.wt('T1'), '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n'); for (const x of [['iniciar', 'T1', 'revisor'], ['veredito', 'T1', 'REPROVADO', '1', '0', '1']]) { const r = a.cli(x); assert.equal(r.rc, 0, `${x.join(' ')} ${r.out}${r.err}`); } baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'cobra'],
     ['base alta repetida, com revisor pendente', (a) => { concluir(a); baseAltaNoDiario(a, ['S0', 'S1']); gravarContextoAmb(a, 'S1', { tokens: 140_000, janela: 200_000 }); gravarBaseAmb(a, 'S1', 140_000, 200_000); }, 'cobra'],
   ];
   for (const [nome, monta, esperado] of LINHAS) {
@@ -2991,8 +2991,8 @@ test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra 
     if (fim !== 'concluida') {
       ok(['iniciar', 'T1', 'revisor']);
       if (fim === 'reprovada') {
-        mkdirSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito'), { recursive: true });
-        writeFileSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n');
+        mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true });
+        writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n');
         ok(['veredito', 'T1', 'REPROVADO', '1', '0', '1']);
         amb.fechar();
       } else ok(['veredito', 'T1', 'APROVADO', '1', '0', '0']);
@@ -3058,8 +3058,8 @@ test('stop-teto-fracionario (MINOR 4 da T8): o aviso "é hora de limpar" mostra 
     if (fim !== 'concluida') {
       ok(['iniciar', 'T1', 'revisor']);
       if (fim === 'reprovada') {
-        mkdirSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito'), { recursive: true });
-        writeFileSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n');
+        mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true });
+        writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', 'review-r1.md'), '1. MAJOR x.mjs:1 achado\n');
         ok(['veredito', 'T1', 'REPROVADO', '1', '0', '1']);
         amb.fechar();
       } else ok(['veredito', 'T1', 'APROVADO', '1', '0', '0']);

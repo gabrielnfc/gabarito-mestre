@@ -65,6 +65,27 @@ after(() => {
   }
 });
 
+/** Onde o `abrir` cria a worktree da task. A única linha que a T6 vira para `<entrega>/<task>`. */
+export const PASTA_DO_ABRIR = (dir, _entrega, t) => join(dir, '.harness', 'worktrees', t);
+/** A worktree no disco: `<entrega>/<task>` se existe, senão `<task>`; sem nenhuma, onde o `abrir` cria. */
+export const acharWt = (dir, entrega, t) => [join(dir, '.harness', 'worktrees', entrega, t), join(dir, '.harness', 'worktrees', t)].find((p) => existsSync(p)) ?? PASTA_DO_ABRIR(dir, entrega, t);
+
+/**
+ * O que há sob `.harness/worktrees`, nos dois caminhos: `<task>` e `<entrega>/<task>`. Pasta com `.git` é worktree; a pasta de nome de entrega
+ * (GM-10) só conta pelos filhos, e vazia não conta; qualquer outra pasta (resto no caminho antigo) conta pelo nome.
+ */
+export const wtsNoDisco = (dir) => {
+  const raiz = join(dir, '.harness', 'worktrees');
+  if (!existsSync(raiz)) return [];
+  const achadas = [];
+  for (const n of readdirSync(raiz)) {
+    if (/^[A-Z]+-\d+$/.test(n) && !existsSync(join(raiz, n, '.git'))) {
+      for (const f of readdirSync(join(raiz, n))) achadas.push(`${n}/${f}`);
+    } else achadas.push(n);
+  }
+  return achadas.sort();
+};
+
 export const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 export const gOk = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 
@@ -122,7 +143,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
   let seq = 0;
   const amb = {
     dir, entregas, env, tmpSistema, gitLog, psqlLog, estado, psql: join(psqlDir, 'psql'),
-    wt: (t) => join(dir, '.harness', 'worktrees', t),
+    wt: (t) => acharWt(dir, 'GM-10', t),
     cli(args, { cwd = dir, extra = {} } = {}) {
       const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...env, ...extra } });
       let j = null;
@@ -147,7 +168,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
       amb.fechar();
     },
     commitNaWt(t, arquivo, conteudo = 'x\n', msg = 'feat(GM-10): trabalho') {
-      const w = join(dir, '.harness', 'worktrees', t);
+      const w = acharWt(dir, 'GM-10', t);
       mkdirSync(dirname(join(w, arquivo)), { recursive: true });
       writeFileSync(join(w, arquivo), conteudo);
       g(w, 'add', arquivo);

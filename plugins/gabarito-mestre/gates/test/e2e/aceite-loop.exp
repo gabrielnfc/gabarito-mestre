@@ -30,7 +30,7 @@ proc estado {} {
   return $out
 }
 proc campo {s nome} { if {[regexp "\"$nome\":(\[^,\}\]+)" $s -> v]} { return [string trim $v "\""] } ; return "" }
-proc listar {destino} { global repo; catch {exec sh -c "ls -R '$repo/.harness/worktrees/T1/.tmp-gabarito' > '$destino' 2>&1"} }
+proc listar {destino} { global repo; set w "$repo/.harness/worktrees/GM-99/T1"; if {![file isdirectory $w]} { set w "$repo/.harness/worktrees/T1" }; catch {exec sh -c "ls -R '$w/.tmp-gabarito' > '$destino' 2>&1"} }
 proc nota {txt} { global rundir; set f [open $rundir/exp.log a]; puts $f "[clock seconds] $txt"; close $f }
 
 cd $repo
