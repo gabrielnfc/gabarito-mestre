@@ -267,7 +267,7 @@ export function entregaPublicada(raiz: string, entrega: string | null, sessao: s
     // GM-37 T13: o diário é o da raiz principal (sem a pasta da entrega lá, o do checkout da sessão) e o plano, o do checkout da entrega; o que não se lê nunca dá a entrega por publicada
     const rd = raizDoDiario(raiz, entrega);
     if (rd.ilegivel) return false;
-    const pl = dirDoPlanoPorArquivo(rd.principal, entrega);
+    const pl = dirDoPlanoPorArquivo(rd.principal, entrega, false, raiz);
     if (pl.planoIlegivel || pl.registroIlegivel) return false;
     const dir = dirEntrega(rd.raiz, entrega);
     if (!existsSync(dir)) return false;
@@ -288,7 +288,9 @@ export function entregaPublicada(raiz: string, entrega: string | null, sessao: s
     // GM-15 T3 (REQ-ENT-1 c): com `entrega.encerrada` no diário o estado é só ele (sem `entrega.reaberta` posterior); a ligação por sessão (`dono.resposta`,
     // inclusive o "feito" de pendência) não vence o encerramento nem o reabre. A regra antiga (abaixo) vale só para entrega sem `entrega.encerrada`.
     if (eventos.some((e) => e.tipo === 'entrega.encerrada' && objeto(e.dados)?.entrega === entrega)) return encerramentoDe(eventos, entrega).encerrada;
-    const medido = (chave: string): Array<Record<string, unknown>> =>
+    // GM-37 T13 (regra da Sombra): sem plano achado e com mais de um checkout da entrega (ou um que o arquivo não confere) os fatos não decidem: não se dá por publicada a entrega cujo plano não se sabe onde está
+    if (pl.duvida) return false;
+    const medido =(chave: string): Array<Record<string, unknown>> =>
       eventos.flatMap((e) => {
         const d = objeto(e.dados);
         const v = d !== null && e.tipo === 'fato.medido' && d.chave === chave ? objeto(d.valor) : null;
@@ -583,18 +585,45 @@ export function raizDoDiario(raizSessao: string, entrega: string | null): { raiz
   return { raiz: f === 'existe' ? principal : raizSessao, principal, ilegivel: f === 'ilegivel' };
 }
 
-/** Os checkouts secundários registrados em `<principal>/.git/worktrees` cuja branch carrega a entrega (não conta branch de task `wt/…` nem pasta apagada). `ilegivel`: algum registro não se leu. */
-function checkoutsDaEntrega(principal: string, entrega: string): { achados: string[]; ilegivel: boolean } {
-  const achados: string[] = [];
+/** A pasta do registro (`<principal>/.git/worktrees/<nome>`) da própria sessão, lida do ponteiro `gitdir:` do `.git` dela; `null` se a raiz da sessão não é checkout secundário ou o ponteiro não se lê. */
+function registroDaSessao(raizSessao: string): string | null {
+  try {
+    const ponteiro = join(raizSessao, '.git');
+    if (!lstatSync(ponteiro).isFile()) return null;
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(ponteiro, 'utf8'));
+    return m === null ? null : resolve(raizSessao, m[1]);
+  } catch {
+    return null;
+  }
+}
+function mesmoCaminho(a: string, b: string): boolean {
+  if (resolve(a) === resolve(b)) return true;
+  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+}
+
+/** O que o `HEAD` de um registro traz num repositório reftable: o arquivo não diz a branch. */
+const BRANCH_DO_REFTABLE = '.invalid';
+/** Um checkout secundário que carrega a entrega: onde ele está e a branch lida (`null` quando só se sabe pela sessão: reftable). */
+export type CheckoutDaEntrega = { caminho: string; branch: string | null };
+
+/**
+ * Os checkouts secundários registrados em `<principal>/.git/worktrees` cuja branch carrega a entrega (não conta branch de task `wt/…`).
+ * `ilegivel`: algum registro não se leu. `inconferidos`: registros em que o arquivo não diz a branch (repositório reftable: o `HEAD` do registro traz `refs/heads/.invalid`), então não se sabe se carregam a entrega.
+ * O checkout da PRÓPRIA sessão (`raizSessao`, achado pelo ponteiro do `.git` dela e não pelo caminho que o registro guarda, que um checkout movido à mão desatualiza) conta como o que carrega a entrega quando o registro não diz a branch
+ * ou quando a diz: a entrega que quem chama passa vem da branch dessa sessão. Checkout cuja pasta sumiu não conta (o git o chama de `prunable`: apagado e movido à mão não se distinguem), salvo o da própria sessão.
+ */
+function checkoutsDaEntrega(principal: string, entrega: string, raizSessao: string | null): { achados: CheckoutDaEntrega[]; inconferidos: number; ilegivel: boolean } {
+  const achados: CheckoutDaEntrega[] = [];
   const registros = join(principal, '.git', 'worktrees');
   let nomes: string[];
   try {
     nomes = readdirSync(registros);
   } catch (e) {
     const c = (e as NodeJS.ErrnoException).code;
-    return { achados, ilegivel: c !== 'ENOENT' && c !== 'ENOTDIR' };
+    return { achados, inconferidos: 0, ilegivel: c !== 'ENOENT' && c !== 'ENOTDIR' };
   }
   let ilegivel = false;
+  let inconferidos = 0;
   const lerPequeno = (arquivo: string): string | null => {
     try {
       if (statSync(arquivo).size > REGISTRO_DE_WORKTREE_MAX) { ilegivel = true; return null; }
@@ -605,38 +634,73 @@ function checkoutsDaEntrega(principal: string, entrega: string): { achados: stri
       return null;
     }
   };
+  const propria = raizSessao === null ? null : registroDaSessao(raizSessao);
   for (const n of nomes) {
     const dir = join(registros, n);
     const ponteiro = lerPequeno(join(dir, 'gitdir'));
     const head = lerPequeno(join(dir, 'HEAD'));
-    if (ponteiro === null || head === null) continue;
+    if (head === null) continue;
+    const minha = raizSessao !== null && propria !== null && mesmoCaminho(dir, propria) ? raizSessao : null;
     const branch = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim() ?? null;
+    if (branch === BRANCH_DO_REFTABLE) {
+      if (minha !== null) achados.push({ caminho: minha, branch: null });
+      else inconferidos += 1;
+      continue;
+    }
     if (branch === null || branch.startsWith('wt/') || idDaBranch(branch, idPadraoDaEntrega(entrega)) !== entrega) continue;
+    if (minha !== null) { achados.push({ caminho: minha, branch }); continue; }
+    if (ponteiro === null) continue;
     const checkout = dirname(resolve(dir, ponteiro.trim()));
-    if (presenca(checkout) === 'existe') achados.push(checkout);
+    if (presenca(checkout) === 'existe') achados.push({ caminho: checkout, branch });
   }
-  return { achados, ilegivel };
+  return { achados, inconferidos, ilegivel };
 }
+
+/** O que `dirDoPlanoPorArquivo` diz de onde está o plano da entrega. */
+export type PlanoPorArquivo = {
+  /** onde o plano está (para a spec que ele aponta) e a pasta da entrega nela */
+  raiz: string;
+  dir: string;
+  /** o `plano.json` escolhido existe e não se leu */
+  planoIlegivel: boolean;
+  /** sem plano na raiz, o registro das worktrees não se leu: não se sabe onde o plano está */
+  registroIlegivel: boolean;
+  /** os checkouts secundários que carregam a entrega, e quantos */
+  secundarios: number;
+  checkouts: CheckoutDaEntrega[];
+  /** registros em que o arquivo não diz a branch (reftable) */
+  inconferidos: number;
+  /** a raiz e o único secundário têm `plano.json` */
+  nosDois: boolean;
+  /** o `plano.json` da raiz principal */
+  naRaiz: Presenca;
+  /** sem plano na raiz, não se prova de qual checkout é o plano: 2 ou mais carregam a entrega, ou há registro que o arquivo não confere */
+  duvida: boolean;
+};
 
 /**
  * De onde ler o plano da entrega: o da raiz principal se ela tem `plano.json`; senão o do ÚNICO checkout secundário que carrega a entrega (a #112). Com os dois, o da raiz
- * (a escolha por data é do `dirDoPlano` dos scripts: limite declarado). `raiz`: onde o plano está (para a spec que ele aponta), `dir`: a pasta da entrega nela.
- * `planoIlegivel`: o `plano.json` escolhido existe e não se leu. `registroIlegivel`: sem plano na raiz, o registro das worktrees não se leu (não se sabe onde o plano está).
- * `secundarios`: quantos checkouts secundários carregam a entrega; `nosDois`: a raiz e o único secundário têm `plano.json` (só aí a escolha por data pede o git, e os scripts só o chamam nesse caso e com 2 ou mais secundários).
+ * (a escolha por data é dos scripts que podem pagar o git: limite declarado, a guarda roda a cada chamada de ferramenta e não abre processo).
+ * `duvida` (só sem plano na raiz): 2 ou mais checkouts carregam a entrega, ou algum registro não diz a branch (reftable) e a própria sessão não prova que o único é o dela. Aí nenhum plano se lê (REQ-PAR-1:
+ * "com 2 ou mais secundários lê da raiz principal e avisa") e quem decide por ele dá a entrega por não publicada.
+ * Limite em reftable: com uma worktree de task registrada (a branch `wt/…` também sai `.invalid`) o único checkout não se prova pelo arquivo; a pergunta ao dono e a marca do dono passam avisando
+ * (T12) e o Stop e o relógio acham o plano pelo git (`dirDoPlano`). `raizSessao`: a raiz do checkout da sessão, que prova o próprio registro.
  */
-export function dirDoPlanoPorArquivo(principal: string, entrega: string, completo = false): { raiz: string; dir: string; planoIlegivel: boolean; registroIlegivel: boolean; secundarios: number; nosDois: boolean } {
+export function dirDoPlanoPorArquivo(principal: string, entrega: string, completo = false, raizSessao: string | null = null): PlanoPorArquivo {
   const dirP = dirEntrega(principal, entrega);
   const naRaiz = presenca(join(dirP, 'plano.json'));
+  const sessao = raizSessao !== null && resolve(raizSessao) !== resolve(principal) ? raizSessao : null;
   // com o plano na raiz o registro do git só se lê a pedido (`completo`: o Stop e o relógio contam os checkouts); a guarda roda a cada chamada de ferramenta e não paga a leitura
-  if (naRaiz !== 'ausente' && !completo) return { raiz: principal, dir: dirP, planoIlegivel: naRaiz === 'ilegivel', registroIlegivel: false, secundarios: 0, nosDois: false };
-  const c = checkoutsDaEntrega(principal, entrega);
+  if (naRaiz !== 'ausente' && !completo) return { raiz: principal, dir: dirP, planoIlegivel: naRaiz === 'ilegivel', registroIlegivel: false, secundarios: 0, checkouts: [], inconferidos: 0, nosDois: false, naRaiz, duvida: false };
+  const c = checkoutsDaEntrega(principal, entrega, sessao);
   const secundarios = c.ilegivel ? 0 : c.achados.length;
-  const base = { planoIlegivel: false, registroIlegivel: false, secundarios, nosDois: false };
-  const noUnico = c.ilegivel || c.achados.length !== 1 ? 'ausente' : presenca(join(dirEntrega(c.achados[0], entrega), 'plano.json'));
+  const base = { planoIlegivel: false, registroIlegivel: false, secundarios, checkouts: c.ilegivel ? [] : c.achados, inconferidos: c.inconferidos, nosDois: false, naRaiz, duvida: false };
+  const noUnico = c.ilegivel || c.achados.length !== 1 ? 'ausente' : presenca(join(dirEntrega(c.achados[0].caminho, entrega), 'plano.json'));
   if (naRaiz !== 'ausente') return { ...base, raiz: principal, dir: dirP, planoIlegivel: naRaiz === 'ilegivel', nosDois: noUnico !== 'ausente' };
   if (c.ilegivel) return { ...base, raiz: principal, dir: dirP, registroIlegivel: true };
+  if (c.achados.length >= 2 || c.inconferidos > 0) return { ...base, raiz: principal, dir: dirP, duvida: true };
   if (c.achados.length !== 1 || noUnico === 'ausente') return { ...base, raiz: principal, dir: dirP };
-  return { ...base, raiz: c.achados[0], dir: dirEntrega(c.achados[0], entrega), planoIlegivel: noUnico === 'ilegivel' };
+  return { ...base, raiz: c.achados[0].caminho, dir: dirEntrega(c.achados[0].caminho, entrega), planoIlegivel: noUnico === 'ilegivel' };
 }
 
 /**
@@ -1457,6 +1521,7 @@ function conversaDoDono(eventos: Array<{ sessao?: unknown; seq?: unknown; tipo?:
   depois.push(...doLoop);
   return marcaDeProgresso(depois) === 0;
 }
+const AVISO_PERGUNTA_SEM_PLANO = 'GABARITO: não se sabe em qual checkout está o plano da entrega; a pergunta ao dono passou sem conferir o motivo (calar o dono é pior)';
 const AVISO_PERGUNTA_ILEGIVEL = 'GABARITO: diário ilegível; a pergunta ao dono passou sem conferir o motivo (calar o dono é pior)';
 
 type ResultadoPergunta = { tipo: 'passa'; aviso?: string; gravar?: Array<Record<string, string>> } | { tipo: 'nega'; motivo: string };
@@ -1496,8 +1561,9 @@ function registrarMarcaDoDono(payload: Record<string, unknown>): void {
   const principal = raizPrincipal(raizSessao);
   const dir = dirDoLoop(raizSessao, principal, id);
   // GM-37 T13: com o plano só no checkout da entrega (a #112) o loop existe do mesmo jeito; plano que existe e não se lê conta como existente
-  const pl = dirDoPlanoPorArquivo(typeof principal === 'string' ? principal : raizSessao, id);
-  if (presenca(join(pl.dir, 'plano.json')) === 'ausente') return pl.registroIlegivel ? aviso('prompt-dono: o checkout da entrega não se leu; a marca do dono não foi gravada') : undefined;
+  const pl = dirDoPlanoPorArquivo(typeof principal === 'string' ? principal : raizSessao, id, false, raizSessao);
+  // limite (T12): sem plano na raiz e sem prova de qual checkout o carrega (2 ou mais, ou reftable com worktree de task), a guarda não lê o plano de nenhum e a marca não se grava, avisando
+  if (presenca(join(pl.dir, 'plano.json')) === 'ausente') return pl.registroIlegivel ? aviso('prompt-dono: o checkout da entrega não se leu; a marca do dono não foi gravada') : pl.duvida ? aviso('prompt-dono: não se sabe em qual checkout está o plano da entrega; a marca do dono não foi gravada') : undefined;
   if (!diarioGravavel(dir)) return aviso('prompt-dono: diário indisponível; a marca do dono não foi gravada');
   const autor = linhaDe(git(raizSessao, ['config', 'user.email'])) ?? 'desconhecido';
   const dados = { sha256: createHash('sha256').update(prompt, 'utf8').digest('hex'), chars: prompt.length };
@@ -1512,8 +1578,9 @@ function negaPergunta(entrada: EntradaHook, raizSessao: string | null, idPadrao:
   const principal = raizPrincipal(raizSessao);
   const dir = dirDoLoop(raizSessao, principal, id);
   // GM-37 T13: o plano pode estar só no checkout da entrega (a #112); plano que existe e não se lê conta como existente, e o que não se achou por registro ilegível avisa
-  const pl = dirDoPlanoPorArquivo(typeof principal === 'string' ? principal : raizSessao, id);
-  if (presenca(join(pl.dir, 'plano.json')) === 'ausente') return principal === ILEGIVEL || pl.registroIlegivel ? { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL } : { tipo: 'passa' };
+  const pl = dirDoPlanoPorArquivo(typeof principal === 'string' ? principal : raizSessao, id, false, raizSessao);
+  // limite (T12): sem prova de qual checkout carrega o plano (2 ou mais, ou reftable com worktree de task) a pergunta passa, avisando, em vez de calar o dono
+  if (presenca(join(pl.dir, 'plano.json')) === 'ausente') return principal === ILEGIVEL || pl.registroIlegivel ? { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL } : pl.duvida ? { tipo: 'passa', aviso: AVISO_PERGUNTA_SEM_PLANO } : { tipo: 'passa' };
   const sessao = typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null;
   const lido = lerEstrito(dir);
   if (!lido.ok || sessao === null) return { tipo: 'passa', aviso: AVISO_PERGUNTA_ILEGIVEL };

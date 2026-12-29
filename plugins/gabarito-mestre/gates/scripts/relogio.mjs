@@ -114,6 +114,16 @@ export function oQueDizer(f) {
   return { classe: 'acao', versao: versao + acabadas, linhas: linhas(`há ação pronta: ${textoDaAcao(f.acao)}`) };
 }
 
+/**
+ * O que dizer quando não há plano a ler porque a entrega está em 2 ou mais checkouts (ou o git não disse onde o plano está): o aviso do Stop, uma vez por texto (a classe é o hash dele) e pelo espaço das fichas.
+ * `f`: `{entrega, eventos, aviso, ocupada, pausa}`. Cala com a pausa do dono ou a sessão ocupada, como `oQueDizer`.
+ */
+export function oQueDizerDoPlano(f) {
+  if (f.pausa === 'dono' || f.ocupada || typeof f.aviso !== 'string' || f.aviso === '') return null;
+  const classe = `parada-${createHash('sha256').update(f.aviso).digest('hex').slice(0, 12)}`;
+  return { classe, versao: linhasDeProgresso(f.eventos), linhas: [`${limpo(f.entrega)}: ${f.aviso.replace(/[\r\n\t]+/g, ' ').slice(0, 400)}. Nenhum plano foi lido; resolva os checkouts antes de seguir.`] };
+}
+
 /** O espaço mínimo depois da ficha `n` da mesma chave e versão. */
 export const prazoDaFicha = (n, falhou) => (falhou ? FALHA_MS[n - 1] ?? REPETE_MS : n < FICHA_DO_AVISO ? INICIO_MS : REPETE_MS);
 
@@ -203,18 +213,24 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
   const plano = lerPlano(onde.dirPlano);
   const lido = lerEstrito(dir);
   const ord = lido.ok ? ordenar(lido.eventos) : lido;
-  if (plano === null || !ord.ok) return cala;
+  // 2 ou mais checkouts da entrega e a raiz sem plano (ou o git sem dizer onde ele está): nenhum plano se lê e o relógio avisa, como o Stop, em vez de calar
+  const ambiguo = plano === null && onde.ambiguo === true;
+  if ((plano === null && !ambiguo) || !ord.ok) return cala;
   const { eventos } = ord;
 
   const tabela = tabelaDeProcessos();
   const minha = processoDaSessao(process.env, tabela);
-  if (!quemFala(eventos, sessao, minha, tabela)) return cala;
+  if (!ambiguo && !quemFala(eventos, sessao, minha, tabela)) return cala;
   const fala = { ...cala, fala: true };
 
-  const { acao, calada } = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual: sessao, raizDasOutras: onde.principal });
-  const dizer = oQueDizer({
-    entrega, eventos, agoraMs, acao, calada, ocupada: ocupada === true, vivos: vivosDe(agentes), teste: testeEmCurso(raiz), pausa: estadoDaPausa(raiz, raiz).autor,
-  });
+  let dizer;
+  if (ambiguo) dizer = oQueDizerDoPlano({ entrega, eventos, aviso: onde.aviso, ocupada: ocupada === true, pausa: estadoDaPausa(raiz, raiz).autor });
+  else {
+    const { acao, calada } = await situacaoDoStop({ raiz, entrega, dir, plano, sessaoAtual: sessao, raizDasOutras: onde.principal });
+    dizer = oQueDizer({
+      entrega, eventos, agoraMs, acao, calada, ocupada: ocupada === true, vivos: vivosDe(agentes), teste: testeEmCurso(raiz), pausa: estadoDaPausa(raiz, raiz).autor,
+    });
+  }
   gravarBatida(raiz, entrega, agoraMs);
   if (dizer === null) return fala;
   const pasta = pastaDoRelogio(raiz);
@@ -230,7 +246,7 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
   if (!criou) return fala; // outra volta, ao mesmo tempo, abriu este turno
   for (const x of fichas) if (agoraMs - x.em > FICHA_VELHA_MS) try { unlinkSync(x.arquivo); } catch { /* outra volta já a tirou */ }
   // o que o `dirDoPlano` disse (2 ou mais checkouts, plano escolhido por empate) vai junto das linhas do turno que abre
-  const doPlano = typeof onde.aviso === 'string' && onde.aviso !== '' ? [String(onde.aviso).replace(/[\r\n\t]+/g, ' ').slice(0, 400)] : [];
+  const doPlano = !ambiguo && typeof onde.aviso === 'string' && onde.aviso !== '' ? [String(onde.aviso).replace(/[\r\n\t]+/g, ' ').slice(0, 400)] : [];
   return { ...fala, abrir: true, avisar: ficha.n === FICHA_DO_AVISO, linhas: [...dizer.linhas, ...doPlano] };
 }
 
