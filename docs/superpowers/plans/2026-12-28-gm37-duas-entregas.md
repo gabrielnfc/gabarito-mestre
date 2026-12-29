@@ -69,7 +69,8 @@ Para cada comando, o que ele faz hoje em cada linha da tabela e o que faz com a 
 | `fechar` | funciona; = | funciona (r); =, e o `branch -d` passa a rodar no secundário | idem | idem | funciona (r); = | funciona; = |
 | `registro` | commita no principal; = | commita no principal, na branch de outra entrega; passa a commitar no secundário | idem | idem | commita no principal; =, com aviso | commita no principal; =, com aviso |
 | `decidir` (plano e `registro.md`) | funciona; = | `plano_ausente`; passa a funcionar | funciona com o registro no principal; passa a conferir o registro no secundário | idem | funciona; = | funciona; = |
-| `sombra`, `encerrar` do dono, relógio, Stop, medição do painel, vaga | funciona; = | não acham o plano; passam a achar (T9) | funciona; = | leem a raiz; leem o mais recente | funciona; = | funciona; = |
+| `sombra`, relógio, Stop, medição do painel, vaga | funciona; = | não acham o plano; passam a achar (T9) | funciona; = | leem a raiz; leem o mais recente | funciona; = | funciona; = |
+| `encerrar` do dono (T9) | funciona; = | não acha o plano; passa a achar | funciona; = | lê a raiz; = (limite, emenda 6) | funciona; = | funciona; = |
 | Guarda (`entregaPublicada`) | funciona; = | sem plano, pode dar a entrega por publicada; passa a ler o do secundário (T9 inteira) | funciona; = | lê a raiz; = (limite) | funciona; = | funciona; = |
 | Worktree antiga em HEAD solto ou rebase parado | `head_solto`, `head_divergente`; = | = | = | = | = | = |
 | Worktree antiga de task com id de forma de entrega | funciona; = | = | = | = | = | = |
@@ -78,7 +79,7 @@ O que o ataque achou e a r3 tinha errado:
 1. **`registro` nas linhas 3 e 4.** Hoje grava e commita em qualquer situação. A r3 o punha entre os que recusam. Corrigido: nunca recusa; fora da entrega avisa a branch.
 2. **Task com id de forma de entrega.** O id de task aceita `GM-9` (`loop.mjs:127`). A r3 negava na guarda todo caminho antigo com essa forma, e a pasta da entrega nova teria o mesmo nome. Corrigido: decide o registro no git; se a pasta da entrega já é worktree antiga, o `abrir` recusa `worktree_existe` dizendo qual fechar.
 
-Mudança de comportamento que fica, de propósito: na linha 2c o plano lido pode passar da raiz ao secundário, quando o do secundário é mais recente. É a regra do painel e o que a spec pede; vai em "Para quem já usa".
+Mudança de comportamento que fica, de propósito: na linha 2c o plano lido pode passar da raiz ao secundário, quando o do secundário é mais recente. É a regra do painel e o que a spec pede (a guarda e o encerrar do dono ficam com o da raiz, emenda 6); vai em "Para quem já usa".
 
 Uma transição que só existe dentro da entrega: entre a T9 e a T8, o `decidir` de uma entrega num secundário procura o `registro.md` lá, e o `registro` ainda commita no principal. Nenhum teste de hoje passa por aí (a entrega num secundário não abre task antes da T8), e a costura é a `fumaca-gm37-duas-entregas`, na T12.
 
@@ -281,7 +282,7 @@ Pelos scripts reais, em `leitores-plano-checkout.test.mjs`. Estado, salvo onde d
 |---|---|---|
 | 1 | `entrega.mjs decidir` | Acha o plano de B, o `registro.md` commitado em B e o diário de B |
 | 2 | `sombra.mjs perguntar` | O brief traz a task do plano de B |
-| 3 | Comando do dono (`encerrar`) | Encerra com a prova de hoje; os planos das outras entregas são lidos do checkout de cada uma |
+| 3 | Comando do dono (`encerrar`) | Encerra com a prova de hoje; os planos das outras entregas são lidos da raiz e, só sem `plano.json` nela, do checkout de cada uma |
 | 4 | `encerrar` de entrega sem checkout | Igual a hoje: `encerrar-acerto.test.mjs` sem mudar asserção |
 | 5 | `relogio.mjs` | B em voo não é tratada como entrega sem plano |
 | 6 | `stop-loop.mjs` | O Stop acha o plano de B e bloqueia ou avisa como com A |
