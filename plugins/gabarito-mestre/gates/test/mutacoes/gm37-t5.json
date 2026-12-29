@@ -392,10 +392,10 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T5ax_a_antiga_de_outra_entrega_manda_abrir",
+    "nome": "T5ax_a_antiga_de_outra_entrega_manda_esperar",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "; a outra entrega fecha a ${task} antes de esta abrir a sua`);",
-    "para": "; rode abrir ${task}`);",
+    "de": "não tem a dela; rode abrir ${task}`);",
+    "para": "não tem a dela; a outra entrega fecha a ${task} antes de esta abrir a sua`);",
     "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-iniciar-o-revisor test/loop-dois-caminhos.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },

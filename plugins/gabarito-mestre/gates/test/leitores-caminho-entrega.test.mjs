@@ -651,7 +651,7 @@ describe('stop: a pasta que existe e o git parado', () => {
     worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
     const reg = join(raiz, '.git', 'worktrees');
     for (const n of readdirSync(reg)) renameSync(join(reg, n, 'gitdir'), join(reg, n, 'gitdir.fora'));
-    assert.match(bloqueia(stop(raiz)), /continua em \.harness\/worktrees\/T1;/, 'sem ler o registro vale o ponteiro do núcleo, que é a pasta antiga');
+    assert.match(bloqueia(stop(raiz)), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'sem ler o registro vale o ponteiro do núcleo, que é a pasta nova');
     assert.deepEqual(ondeEstaATask(raiz, 'GM-10', 'T1'), { estado: 'ausente' });
   });
 

@@ -386,8 +386,8 @@
  {
   "nome": "T7zn_ponteiro_de_outra_pasta",
   "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
-  "de": "ponteiro: `.harness/worktrees/${p.id}`",
-  "para": "ponteiro: `.harness/worktrees/T1`",
+  "de": "ponteiro: `.harness/worktrees/${plano.entrega}/${p.id}`",
+  "para": "ponteiro: `.harness/worktrees/${plano.entrega}/T1`",
   "teste": "node --experimental-strip-types --test test/loop.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  },

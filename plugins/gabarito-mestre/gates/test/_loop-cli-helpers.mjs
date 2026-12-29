@@ -65,8 +65,8 @@ after(() => {
   }
 });
 
-/** Onde o `abrir` cria a worktree da task. A única linha que a T6 vira para `<entrega>/<task>`. */
-export const PASTA_DO_ABRIR = (dir, _entrega, t) => join(dir, '.harness', 'worktrees', t);
+/** Onde o `abrir` cria a worktree da task. */
+export const PASTA_DO_ABRIR = (dir, entrega, t) => join(dir, '.harness', 'worktrees', entrega, t);
 /** A entrega do checkout, pela branch (lida do HEAD, sem git): `enabler/GM-11-x` ⇒ GM-11; sem id na branch, GM-10 (a pasta de entregas do ambiente). */
 export const entregaDoCheckout = (dir) => {
   try { return /(?:^|\/)([A-Z]+-\d+)(?:-|$)/.exec(readFileSync(join(dir, '.git', 'HEAD'), 'utf8').trim().replace(/^ref: refs\/heads\//, ''))?.[1] ?? 'GM-10'; } catch { return 'GM-10'; }
