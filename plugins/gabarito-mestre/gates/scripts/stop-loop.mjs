@@ -50,10 +50,18 @@ const X_PADRAO = 50;
 const SESSAO_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const SESSAO_DO_HOOK = 'stop-loop';
 const PLANO_MAX = 1024 * 1024;
-/** GM-37 T13: prazo de cada git do `dirDoPlano` dentro do Stop (hook de 5 s). Só roda com checkout secundário da entrega; são até 1 `worktree list`, 1 `log` e 1 `status` por plano. */
-const PRAZO_GIT_DO_PLANO_MS = 800;
-/** GM-37 T13: o `dirDoPlano` só roda se o hook ainda não gastou isto (ms): o git rápido paga ~0,2 s a mais; o lento (o Stop já faz ~10 git) segue como antes, sem o `worktree list`. */
-const ORCAMENTO_ANTES_DO_GIT_MS = 600;
+/** O limite do hook Stop (hooks.json, `timeout: 5`). */
+const HOOK_MS = 5000;
+/**
+ * GM-37 T13: o que o Stop ainda gasta depois de achar o plano (a decisão, o diário, as leituras de git que restam), como múltiplo do que ele já gastou até achá-lo, e uma margem fixa. Medido com o git de mentira
+ * (lento 0 a 0,4 s por chamada): até o plano o Stop faz 3 chamadas e depois mais 7, e o resto custa 2,1 a 2,2 vezes o gasto até ali.
+ */
+const FATOR_DO_RESTO_DO_STOP = 2.2;
+const MARGEM_DO_STOP_MS = 200;
+/** GM-37 T13: o prazo de uma pergunta de git ao plano nunca passa disto nem cai abaixo do mínimo (abaixo dele a pergunta não se faz). */
+const PRAZO_MAX_DO_GIT_MS = 1500;
+const PRAZO_MIN_DO_GIT_MS = 100;
+const GIT_ENV_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
 const STOPS_MAX = 1_000_000;
 const ITENS_NO_MOTIVO = 6;
 const PENDENCIAS_NO_MOTIVO = 6;
@@ -474,6 +482,24 @@ async function encerradaPorArquivo(raiz, entrega) {
 }
 
 /**
+ * Há plano da entrega em algum lugar que o arquivo mostra, sem rodar o git: o checkout da sessão, a raiz principal ou o único checkout secundário da entrega (`dirDoPlanoPorArquivo`), ou 2 ou mais checkouts da entrega
+ * (aí há loop, ainda que a raiz não tenha o plano). Sem dist/guarda.js só o checkout da sessão, como antes. Plano que não é arquivo regular não conta. Nunca lança.
+ */
+async function haPlanoPorArquivo(raiz, entrega) {
+  const existe = (dir) => { try { return statSync(join(dir, 'plano.json')).isFile(); } catch { return false; } };
+  const pasta = (r) => join(r, '.harness', 'entregas', entrega);
+  if (existe(pasta(raiz))) return true;
+  const dg = await carregar('guarda');
+  if (!dg.ok) return false;
+  try {
+    const pa = dg.mod.dirDoPlanoPorArquivo(principalPorArquivo(raiz), entrega, false, raiz);
+    return existe(pa.dir) || pa.secundarios >= 2;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * O git não rodou: sem ele não se sabe a branch, então "há loop" sai dos arquivos (a branch do `HEAD` e o `plano.json` da entrega, com o padrão de id de fábrica). Com loop, `systemMessage` com a causa, nunca `block`;
  * sem loop (HEAD solto, fora de repositório, sem plano, id que não é de entrega) segue em silêncio, como sempre.
  */
@@ -483,7 +509,7 @@ async function avisoGitParado(raiz, causa, entrada) {
   if (entrega === null) return null;
   // os mesmos silêncios do Stop com o git bom: entrega encerrada, plano ausente, subagente vivo e PAUSAR; todos por arquivo, sem rodar o git de novo
   if (await encerradaPorArquivo(raiz, entrega)) return null;
-  try { if (!statSync(join(raiz, '.harness', 'entregas', entrega, 'plano.json')).isFile()) return null; } catch { return null; }
+  if (!(await haPlanoPorArquivo(raiz, entrega))) return null;
   if (temTrabalhoVivo(entrada.background_tasks)) return null;
   if (existsSync(join(raiz, '.harness', 'PAUSAR'))) return null;
   return aviso(`Loop da entrega ${entrega}: ${causa}; não consegui conferir se há ação pendente, então o Stop não decide nada desta vez (não bloqueia).`);
@@ -664,14 +690,19 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
 
 /**
  * GM-37 T13 (REQ-PAR-1): de onde o Stop e o relógio leem a entrega quando a sessão está num checkout que pode não ser o da entrega.
- * Diário: o da raiz principal (`raizDoDiario` de dist/guarda.js); sem a pasta da entrega lá, o do checkout da sessão, como antes. Plano: o que `dirDoPlano` (lib/base-entrega.mjs) escolhe a partir da raiz PRINCIPAL;
- * como o git custa prazo num hook de 5 s, ele só roda para escolher entre 2 planos (raiz e secundário) ou avisar de 2 ou mais checkouts da entrega (`dirDoPlanoPorArquivo`, só arquivo); com o plano em 1 lugar só, o plano é o dele, sem git.
- * Devolve `{dirDiario, dirPlano, principal, aviso, ilegivel}`; `ilegivel`: o ponteiro da worktree, a pasta da entrega ou o registro do git não se leu (nunca vira "sem loop").
+ * Diário: o da raiz principal (`raizDoDiario` de dist/guarda.js); sem a pasta da entrega lá, o do checkout da sessão, como antes.
+ * Plano, tudo por arquivo (`dirDoPlanoPorArquivo`, que lê o registro do git sem rodar o git) e o git só onde o arquivo não responde:
+ *  - o plano em 1 lugar só (raiz ou o único secundário): o dele, sem git;
+ *  - nos dois: bytes iguais não pedem escolha; diferentes, 2 perguntas de data (`git log -1`, uma por checkout, sem `worktree list` nem config), o de commit mais recente, e sem data o da raiz, com o aviso;
+ *  - 2 ou mais secundários com a entrega: a raiz com o aviso da lista dos checkouts; se a raiz não tem plano, `ambiguo` (nenhum plano se lê: quem chama avisa, nunca fica mudo);
+ *  - raiz sem plano e registro que o arquivo não confere (reftable): o `dirDoPlano` do git, que sabe as branches; sem prazo para ele, `ambiguo` com o aviso.
+ * O prazo de cada pergunta é o que resta dos 5 s do hook (`prazoDoGit`), nunca um corte fixo; git que não responde dentro dele vale como "sem data" e a pergunta seguinte não se faz.
+ * Devolve `{dirDiario, dirPlano, principal, aviso, ambiguo, ilegivel}`; `ilegivel`: o ponteiro da worktree, a pasta da entrega ou o registro do git não se leu (nunca vira "sem loop").
  * Branch de task (`wt/…`) e dist/guarda.js ausente leem da raiz da sessão, como antes. Nunca lança.
  */
 export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now()) {
   const daRaiz = join(raiz, '.harness', 'entregas', entrega);
-  const velho = { dirDiario: daRaiz, dirPlano: daRaiz, principal: raiz, aviso: null, ilegivel: false };
+  const velho = { dirDiario: daRaiz, dirPlano: daRaiz, principal: raiz, aviso: null, ambiguo: false, ilegivel: false };
   if (typeof branch === 'string' && branch.startsWith('wt/')) return velho;
   const dg = await carregar('guarda');
   if (!dg.ok) return velho;
@@ -679,25 +710,95 @@ export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now
     const rd = dg.mod.raizDoDiario(raiz, entrega);
     if (rd.ilegivel) return { ...velho, ilegivel: true };
     const dirDiario = join(rd.raiz, '.harness', 'entregas', entrega);
-    const pa = dg.mod.dirDoPlanoPorArquivo(rd.principal, entrega, true);
+    const pa = dg.mod.dirDoPlanoPorArquivo(rd.principal, entrega, true, raiz);
     if (pa.registroIlegivel) return { ...velho, ilegivel: true };
-    // sem git: um checkout secundário só (ou nenhum) e o plano em 1 lugar só é achado por arquivo; o git só entra para escolher entre 2 planos ou avisar de 2 ou mais checkouts
-    if (pa.secundarios < 2 && !pa.nosDois) return { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: null, ilegivel: false };
-    // orçamento: o Stop já gasta ~10 git e o hook tem 5 s; se o que correu até aqui já passou de `ORCAMENTO_ANTES_DO_GIT_MS`, o git está lento e este não entra (vale o plano da raiz, dito no aviso)
-    if (Date.now() - inicioMs > ORCAMENTO_ANTES_DO_GIT_MS) {
-      return { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: 'o git está lento: li o plano da raiz principal, sem a escolha por data', ilegivel: false };
-    }
-    const be = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
-    be.definirPrazoGit(PRAZO_GIT_DO_PLANO_MS);
-    try {
-      const p = be.dirDoPlano(rd.principal, entrega);
-      // git que não respondeu: o `dirDoPlano` devolve a raiz principal (a que o arquivo também mostrou, pois só chega aqui com o plano nela ou com 2 checkouts) e o motivo sai no aviso
-      return { dirDiario, dirPlano: p.dir, principal: rd.principal, aviso: p.aviso ?? null, ilegivel: false };
-    } finally {
-      be.definirPrazoGit();
-    }
+    const achado = { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: null, ambiguo: false, ilegivel: false };
+    // 2 ou mais secundários com a entrega: a raiz, e a lista dos checkouts no aviso; sem plano na raiz não há o que ler
+    if (pa.secundarios >= 2) return { ...achado, aviso: avisoDeVarios(entrega, pa.checkouts), ambiguo: pa.naRaiz === 'ausente' };
+    // o plano em 1 lugar só é achado por arquivo; reftable (o registro não diz a branch) sem plano na raiz só o git responde
+    if (pa.duvida) return await planoPeloGit(rd.principal, entrega, achado, Date.now() - inicioMs);
+    if (!pa.nosDois) return achado;
+    const sec = pa.checkouts[0].caminho;
+    return { ...achado, ...(await escolherPlanoPorData(rd.principal, sec, entrega, Date.now() - inicioMs)) };
   } catch (e) {
     return { ...velho, ilegivel: true, aviso: `a leitura do checkout da entrega falhou (${curto(e?.code ?? e?.name ?? 'erro', 60)})` };
+  }
+}
+
+/** O texto de `checkoutParaLer` (lib/base-entrega.mjs) para a entrega em 2 ou mais checkouts, com a lista lida por arquivo. */
+function avisoDeVarios(entrega, checkouts) {
+  const lista = checkouts.map((c) => `${c.caminho}${c.branch === null ? '' : ` em ${c.branch}`}`).join('; ');
+  return `a entrega ${entrega} está em ${checkouts.length} checkouts (${lista}): leio da raiz principal; deixe a branch dela em um só`;
+}
+
+/**
+ * O prazo de cada uma de `perguntas` chamadas do git ao plano: o que resta dos 5 s do hook depois do que já se gastou (`gastoMs`), do que o Stop ainda gasta (`fator` vezes o gasto) e da margem, dividido pelas perguntas.
+ * Com o git lento o gasto cresce e o prazo some: abaixo do mínimo devolve 0 (a pergunta não se faz). Puro.
+ */
+export function prazoDoGit(gastoMs, perguntas, { hookMs = HOOK_MS, fator = FATOR_DO_RESTO_DO_STOP, margemMs = MARGEM_DO_STOP_MS } = {}) {
+  const por = Math.floor((hookMs - gastoMs - Math.ceil(fator * gastoMs) - margemMs) / perguntas);
+  return por < PRAZO_MIN_DO_GIT_MS ? 0 : Math.min(por, PRAZO_MAX_DO_GIT_MS);
+}
+
+/** `git <args>` num checkout, sem as variáveis que redirecionam o repositório, com prazo: `{ok, saida}`; prazo estourado, rc diferente de 0 ou git ausente ⇒ `{ok: false}`. */
+function gitComPrazo(cwd, args, prazoMs) {
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+  for (const k of GIT_ENV_REDIRECIONA) delete env[k];
+  const r = spawnSync('git', args, { cwd, env, encoding: 'utf8', timeout: prazoMs, stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.error || r.status !== 0 ? { ok: false, saida: '' } : { ok: true, saida: String(r.stdout).trim() };
+}
+
+/** A data (ms) do último commit que tocou o plano no checkout: `{falhou, ms}`; sem commit (plano só no disco) `ms` é `null` e não é falha. */
+function dataDoPlano(cwd, rel, prazoMs) {
+  const r = gitComPrazo(cwd, ['log', '-1', '--format=%ct', '--', rel], prazoMs);
+  return { falhou: !r.ok, ms: /^\d{1,12}$/.test(r.saida) ? Number(r.saida) * 1000 : null };
+}
+
+/**
+ * O plano nos dois (raiz e único secundário): bytes iguais ⇒ o do secundário, sem git; diferentes ⇒ o de commit mais recente (`escolherPlanoJson` de dist/projeto.js, a regra do painel; a mesma data ou sem data ⇒ a raiz, dito no aviso).
+ * Plano que existe e não abre ⇒ a raiz principal com o aviso (a mesma saída do `dirDoPlano`). A 2ª data só se pergunta se a 1ª respondeu.
+ */
+async function escolherPlanoPorData(principal, secundario, entrega, gastoMs) {
+  const rel = join('.harness', 'entregas', entrega, 'plano.json');
+  const dirDe = (c) => join(c, '.harness', 'entregas', entrega);
+  let tRaiz;
+  let tSec;
+  let lendo = join(principal, rel);
+  try { tRaiz = readFileSync(lendo, 'utf8'); lendo = join(secundario, rel); tSec = readFileSync(lendo, 'utf8'); } catch (e) {
+    return { dirPlano: dirDe(principal), aviso: `plano.json ilegível em ${lendo} (${String(e?.code ?? e?.message ?? e)}): leio da raiz principal` };
+  }
+  if (tRaiz === tSec) return { dirPlano: dirDe(secundario), aviso: null };
+  const prazo = prazoDoGit(gastoMs, 2);
+  let falhou = prazo === 0;
+  let dRaiz = null;
+  let dSec = null;
+  if (!falhou) { const a = dataDoPlano(principal, rel, prazo); falhou = a.falhou; dRaiz = a.ms; }
+  if (!falhou) { const b = dataDoPlano(secundario, rel, prazo); falhou = b.falhou; dSec = b.ms; }
+  const dp = await carregar('projeto');
+  const escolhida = dp.ok ? dp.mod.escolherPlanoJson([{ caminho: principal, plano: true, planoCommitMs: dRaiz }, { caminho: secundario, plano: true, planoCommitMs: dSec }]) : undefined;
+  if (escolhida !== undefined && dRaiz !== null && dSec !== null && dRaiz !== dSec) return { dirPlano: dirDe(escolhida.caminho), aviso: null };
+  const causa = falhou ? 'a data de commit não se leu a tempo (o git está lento ou parado)' : 'tem a mesma data de commit (ou nenhuma)';
+  return { dirPlano: dirDe(principal), aviso: `plano lido: o de ${principal}; o plano.json de ${secundario} difere e ${causa}` };
+}
+
+/**
+ * Raiz sem plano e registro que o arquivo não confere (reftable): o `dirDoPlano` do git (lib/base-entrega.mjs) diz em que checkout está o plano; o prazo é o do que resta do hook, e o do `worktree list` volta ao padrão no fim.
+ * Sem prazo, ou o git que não responde ou diz 2 ou mais checkouts: `ambiguo` com o aviso, nunca calado.
+ */
+async function planoPeloGit(principal, entrega, achado, gastoMs) {
+  const prazo = prazoDoGit(gastoMs, 4);
+  if (prazo === 0) return { ...achado, aviso: 'o git está lento: não consegui achar o plano da entrega (o registro das worktrees não diz as branches)', ambiguo: true };
+  const be = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
+  be.definirPrazoGit(prazo);
+  try {
+    const p = be.dirDoPlano(principal, entrega);
+    let existe = false;
+    try { existe = statSync(join(p.dir, 'plano.json')).isFile(); } catch { /* sem plano nesse checkout */ }
+    // sem plano no checkout que o git apontou: com a causa dita (2 ou mais checkouts, git que não respondeu, plano ilegível) é ambíguo; sem causa (nenhum checkout carrega) é só "sem plano"
+    const ambiguo = !existe && ['varios', 'sem_git', 'plano_ilegivel'].includes(p.motivo);
+    return { ...achado, dirPlano: p.dir, aviso: p.aviso ?? (ambiguo ? 'o git não disse em qual checkout está o plano da entrega' : null), ambiguo };
+  } finally {
+    be.definirPrazoGit();
   }
 }
 
@@ -747,7 +848,11 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
     if (statSync(arquivoPlano).size > PLANO_MAX) return aviso(`Loop: plano.json da entrega ${limpo(entrega)} grande demais; nada decidido`);
     brutoPlano = readFileSync(arquivoPlano, 'utf8');
   } catch (e) {
-    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return null;
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') {
+      // 2 ou mais checkouts da entrega (ou o git sem dizer onde está o plano) e a raiz sem plano: nenhum plano se lê, e o Stop diz por quê, nunca fica mudo; os silêncios de sempre (agente vivo, pausa) valem
+      if (!onde.ambiguo || temTrabalhoVivo(entrada.background_tasks) || pausado(raiz)) return null;
+      return aviso(`Loop: ${curto(onde.aviso, 500)}; nenhum plano lido, nada decidido`);
+    }
     return aviso(`Loop: plano.json da entrega ${limpo(entrega)} ilegível (${e?.code ?? 'erro'}); nada decidido`);
   }
 
@@ -856,6 +961,8 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   if (typeof dl.mod.soAlheia !== 'function') return sai(aviso('Loop: dist/loop.js sem soAlheia; nada decidido; rode node gates/scripts/build.mjs'));
   if (typeof dl.mod.esperasVigentes !== 'function') return sai(aviso('Loop: dist/loop.js sem esperasVigentes; nada decidido; rode node gates/scripts/build.mjs'));
   const agoraISO = new Date().toISOString();
+  // GM-37 T13: a contenda `serial_com` lê o diário das OUTRAS entregas na raiz principal (o do `proxima`), nos 3 lugares que a usam (o aviso de task alheia, a ação do núcleo e a do núcleo no limite do contexto): UMA leitura, para a raiz não divergir entre eles
+  const leituraDasOutras = () => loopMjs.leiturasOutras(raizDasOutras, plano);
   // GM-32 T17 (REQ-ESP-1): espera declarada VIGENTE da ENTREGA (a sem `task`; a regra única `esperasVigentes` do núcleo, a mesma do `proxima`): o Stop não bloqueia nem conta. A espera de uma task não entra aqui:
   // ela cobre só a task dela, no núcleo (`esperar espera_declarada`), e o resto do plano segue cobrado. Leitura que lança não cala o Stop: segue como sempre.
   let esperaDaEntrega = false;
@@ -866,7 +973,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     // GM-34 T5: o Stop só avisa (a saída é a de sempre), mas a ação é a do núcleo, e só a PARADA dele (`ci_vermelho`, `teto_tokens`...) não é calada: a sessão dona tem a ação dela, a parada é de quem sobra.
     let a = null;
     try { a = dl.mod.proximaAcao(plano, eventos, { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: false, donos: dona.donos, agora: agoraISO }); } catch { a = null; }
-    return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz: raizDasOutras, agoraISO }), a, a?.tipo !== 'parar');
+    return sai(avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, leituraDasOutras, agoraISO }), a, a?.tipo !== 'parar');
   }
   // GM-31 T9 (REQ-FIL-1): todo Stop com o loop de pé soma 1 turno ao estado da fila, também quando só avisa; é o que faz a suspensão das tasks novas disparar em produção. Nunca derruba o hook.
   if (opcoes.marcarTurno === true) marcarTurno(raizPrincipal(raiz), entrega);
@@ -909,7 +1016,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
     if (dpc.ok) {
       // A leitura é a do `proxima` (`leiturasOutras` do loop.mjs, `lerDiarioEstrito`): hash quebrado ⇒ ilegível ⇒ segura (falha fechada).
       try {
-        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, loopMjs.leiturasOutras(raizDasOutras, plano), []);
+        acao = dpc.mod.acaoDespachavel(plano, eventos, sinaisStop, leituraDasOutras(), []);
       } catch { /* falha aberta deliberada do Stop: erro interno não bloqueia a sessão; a ação de sempre */ }
     }
   }
@@ -921,7 +1028,7 @@ export async function situacaoDoStop(p, ctx = {}, opcoes = {}) {
   const nucleoCom = (sinais) => {
     const a = dl.mod.proximaAcao(plano, eventos, sinais);
     if (a?.tipo !== 'despachar' || !dpc.ok) return a;
-    try { return dpc.mod.acaoDespachavel(plano, eventos, sinais, loopMjs.leiturasOutras(raizDasOutras, plano), []); } catch { return a; } // a mesma falha aberta deliberada do Stop
+    try { return dpc.mod.acaoDespachavel(plano, eventos, sinais, leituraDasOutras(), []); } catch { return a; } // a mesma falha aberta deliberada do Stop
   };
   let falhaLimite = null;
   const acaoComPercentReal = () => {
@@ -1150,13 +1257,13 @@ async function contarDoStop(s, { raiz, entrega, dir, entrada }) {
  * GM-27 T9: o aviso de quem só tem, em voo, task de outra dona viva. Cita a ação livre que o núcleo daria (despachar ou integrar, com a contenda do `proxima`), que é de quem a tem: este Stop não a cobra.
  * Nunca grava, nunca conta e nunca bloqueia. A leitura que falha só tira a ação do texto.
  */
-function avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, loopMjs, raiz, agoraISO }) {
+function avisoSoAlheia(entrega, dona, plano, eventos, { dl, dpc, leituraDasOutras, agoraISO }) {
   const emVoo = Object.keys(dona.leituras).filter((t) => dona.leituras[t].situacao === 'viva').slice(0, ITENS_NO_MOTIVO).map(limpo);
   let livre = '';
   try {
     const sinais = { slots: 1, percent: null, x: X_PADRAO, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false, pousoPendente: false, donos: dona.donos, agora: agoraISO };
     let a = dl.mod.proximaAcao(plano, eventos, sinais);
-    if (a?.tipo === 'despachar' && dpc.ok) a = dpc.mod.acaoDespachavel(plano, eventos, sinais, loopMjs.leiturasOutras(raiz, plano), []);
+    if (a?.tipo === 'despachar' && dpc.ok) a = dpc.mod.acaoDespachavel(plano, eventos, sinais, leituraDasOutras(), []);
     if (a?.tipo === 'despachar' && Array.isArray(a.itens) && a.itens.length > 0) {
       livre = ` Há ação livre, de quem tem a task em voo: despache ${a.itens.slice(0, ITENS_NO_MOTIVO).map((i) => `${limpo(i.task)} (${PAPEL[i.papel] ?? limpo(i.papel)})`).join(', ')}.`;
     } else if (a?.tipo === 'integrar' && Array.isArray(a.tasks) && a.tasks.length > 0) {
