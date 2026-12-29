@@ -374,7 +374,8 @@ async function provarPr(raiz, pr, opcoes, contexto = { comDiario: [] }) {
  * O comando tem 1 PRAZO ABSOLUTO (`PRAZO_COMANDO_MS`, contado da entrada de `encerrarEntrega`): a procura do checkout da entrega, a prova da PR e o autor tiram dele o que resta; o hook tem 10 s (hooks.json),
  * e os 1,5 s que sobram cobrem carregar o node e gravar. A procura (git) para antes de `fim - RESERVA_DA_PROVA_MS` (o que a prova, o autor e a gravação precisam) e o prazo de cada git dela é
  * `min(1 s, o que resta / GITS_POR_PROCURA)`: 1 procura faz no máximo 4 git sob prazo (worktree list, 2 log e 1 status), então nunca passa do que resta. Prazo esgotado recusa `pr_nao_conferido` com a causa, sem gravar.
- * Sem plano.json na raiz a procura roda 1 vez por entrega (o plano achado fica guardado); com plano.json na raiz (2.9.0) ela NÃO roda: nenhum git a mais do que a 2.9.0 faz.
+ * Sem plano.json na raiz a procura roda por entrega, mas a lista dos checkouts e o config de origin/HEAD só se leem 1 vez (cache do módulo de T2) e o git que falhou vale para o comando todo (`busca.semGit`);
+ * com plano.json na raiz (2.9.0) ela NÃO roda: nenhum git a mais do que a 2.9.0 faz.
  * Limite: as 2 leituras do config de origin/HEAD (`for-each-ref`, `show`) dentro de `checkoutParaLer` não têm prazo (lib/config.mjs não o recebe); git travado ali morre no limite do hook, nada gravado.
  */
 const PRAZO_GIT_PLANO_MS = 1000;
@@ -389,8 +390,8 @@ const ehPasta = (p) => { try { return statSync(p).isDirectory(); } catch { retur
 /** Estouro do prazo da procura dos planos: sobe até a prova, que recusa com `pr_nao_conferido`. */
 class SemOrcamento extends Error {}
 
-/** O prazo absoluto do comando e o que a procura guardou: `fim` (ms), a reserva que ela deixa, o plano e a pasta já achados por entrega e se algum git da procura rodou. */
-const novaBusca = (opcoes) => ({ agora: opcoes.agora ?? Date.now, fim: (opcoes.agora ?? Date.now)() + (opcoes.prazoMs ?? PRAZO_COMANDO_MS), reservaMs: opcoes.reservaProvaMs ?? RESERVA_DA_PROVA_MS, planos: new Map(), pastas: new Map(), buscou: false });
+/** O prazo absoluto do comando e o que a procura guardou: `fim` (ms), a reserva que ela deixa, se algum git da procura rodou (`buscou`) e a causa do git que falhou (`semGit`). */
+const novaBusca = (opcoes) => ({ agora: opcoes.agora ?? Date.now, fim: (opcoes.agora ?? Date.now)() + (opcoes.prazoMs ?? PRAZO_COMANDO_MS), reservaMs: opcoes.reservaProvaMs ?? RESERVA_DA_PROVA_MS, buscou: false });
 
 /**
  * Roda a procura `fn` (git) com prazo por chamada `min(1 s, resta / 4)`; sem nada a restar antes da reserva, lança `SemOrcamento`. O git que falhou ou estourou o prazo na procura
@@ -434,21 +435,14 @@ function secundariosPorArquivo(raiz) {
 
 /**
  * O plano da entrega como a prova o lê. Com `plano.json` na raiz (legível ou não) vale o da raiz, sem git, como na 2.9.0: o que existe e não se lê fica `ilegivel` e NUNCA cede ao secundário (GM-36 T9 r2).
- * Só sem `plano.json` na raiz, e com secundário, a procura (`dirDoPlano`, git) acha o checkout da entrega: 1 vez por entrega e comando (`busca.planos`). Sem prazo (`novaBusca`), lança `SemOrcamento`.
+ * Só sem `plano.json` na raiz, e com secundário, a procura (`dirDoPlano`, git) acha o checkout da entrega. Sem prazo (`novaBusca`), lança `SemOrcamento`.
  * `{ estado, arquivos?, motivo?, dir, aviso }`.
  */
 function planoDaEntrega(raiz, id, busca) {
-  const guardado = busca.planos.get(id);
-  if (guardado !== undefined) return guardado;
   const dirRaiz = diario.dirEntrega(raiz, id);
-  let r;
-  if (existe(`${dirRaiz}/plano.json`) || semSecundarios(raiz)) r = { ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso: null };
-  else {
-    const d = buscando(busca, () => dirDoPlano(raiz, id));
-    r = { ...lerPlanoDaProva(d.dir), dir: d.dir, aviso: d.aviso };
-  }
-  busca.planos.set(id, r);
-  return r;
+  if (existe(`${dirRaiz}/plano.json`) || semSecundarios(raiz)) return { ...lerPlanoDaProva(dirRaiz), dir: dirRaiz, aviso: null };
+  const d = buscando(busca, () => dirDoPlano(raiz, id));
+  return { ...lerPlanoDaProva(d.dir), dir: d.dir, aviso: d.aviso };
 }
 
 /**
@@ -456,19 +450,12 @@ function planoDaEntrega(raiz, id, busca) {
  * vale a pasta que o checkout da entrega tem (o plano nasceu lá). `busca` como em `planoDaEntrega`. `{ ok, aviso }`: o aviso é o do git, quando ele falhou e a pasta não foi achada.
  */
 function pastaDaEntrega(raiz, id, busca) {
-  const guardada = busca.pastas.get(id);
-  if (guardada !== undefined) return guardada;
   const dir = diario.dirEntrega(raiz, id);
-  let r;
-  if (existe(dir)) r = { ok: ehPasta(dir), aviso: null };
-  else if (semSecundarios(raiz)) r = { ok: false, aviso: null };
-  else {
-    const l = buscando(busca, () => checkoutParaLer(raiz, id));
-    const ok = l.motivo === 'secundario' && ehPasta(join(l.caminho, '.harness', 'entregas', id));
-    r = { ok, aviso: ok ? null : l.aviso };
-  }
-  busca.pastas.set(id, r);
-  return r;
+  if (existe(dir)) return { ok: ehPasta(dir), aviso: null };
+  if (semSecundarios(raiz)) return { ok: false, aviso: null };
+  const l = buscando(busca, () => checkoutParaLer(raiz, id));
+  const ok = l.motivo === 'secundario' && ehPasta(join(l.caminho, '.harness', 'entregas', id));
+  return { ok, aviso: ok ? null : l.aviso };
 }
 
 /** O diário da raiz principal; pasta que ainda não nasceu é diário sem eventos (a pasta nasce no `append`, depois de tudo passar). */
