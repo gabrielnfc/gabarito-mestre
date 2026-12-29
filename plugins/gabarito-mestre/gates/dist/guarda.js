@@ -622,21 +622,19 @@ function checkoutsDaEntrega(principal        , entrega        )                 
  * De onde ler o plano da entrega: o da raiz principal se ela tem `plano.json`; senão o do ÚNICO checkout secundário que carrega a entrega (a #112). Com os dois, o da raiz
  * (a escolha por data é do `dirDoPlano` dos scripts: limite declarado). `raiz`: onde o plano está (para a spec que ele aponta), `dir`: a pasta da entrega nela.
  * `planoIlegivel`: o `plano.json` escolhido existe e não se leu. `registroIlegivel`: sem plano na raiz, o registro das worktrees não se leu (não se sabe onde o plano está).
- * `secundarios`: quantos checkouts secundários carregam a entrega (os scripts só chamam o git quando é mais de 0).
+ * `secundarios`: quantos checkouts secundários carregam a entrega; `nosDois`: a raiz e o único secundário têm `plano.json` (só aí a escolha por data pede o git, e os scripts só o chamam nesse caso e com 2 ou mais secundários).
  */
-export function dirDoPlanoPorArquivo(principal        , entrega        )                                                                                                        {
+export function dirDoPlanoPorArquivo(principal        , entrega        )                                                                                                                          {
   const dirP = dirEntrega(principal, entrega);
   const naRaiz = presenca(join(dirP, 'plano.json'));
   const c = checkoutsDaEntrega(principal, entrega);
   const secundarios = c.ilegivel ? 0 : c.achados.length;
-  if (naRaiz !== 'ausente') return { raiz: principal, dir: dirP, planoIlegivel: naRaiz === 'ilegivel', registroIlegivel: false, secundarios };
-  if (c.ilegivel) return { raiz: principal, dir: dirP, planoIlegivel: false, registroIlegivel: true, secundarios };
-  if (c.achados.length !== 1) return { raiz: principal, dir: dirP, planoIlegivel: false, registroIlegivel: false, secundarios };
-  const dirS = dirEntrega(c.achados[0], entrega);
-  const noSec = presenca(join(dirS, 'plano.json'));
-  return noSec === 'ausente'
-    ? { raiz: principal, dir: dirP, planoIlegivel: false, registroIlegivel: false, secundarios }
-    : { raiz: c.achados[0], dir: dirS, planoIlegivel: noSec === 'ilegivel', registroIlegivel: false, secundarios };
+  const base = { planoIlegivel: false, registroIlegivel: false, secundarios, nosDois: false };
+  const noUnico = c.ilegivel || c.achados.length !== 1 ? 'ausente' : presenca(join(dirEntrega(c.achados[0], entrega), 'plano.json'));
+  if (naRaiz !== 'ausente') return { ...base, raiz: principal, dir: dirP, planoIlegivel: naRaiz === 'ilegivel', nosDois: noUnico !== 'ausente' };
+  if (c.ilegivel) return { ...base, raiz: principal, dir: dirP, registroIlegivel: true };
+  if (c.achados.length !== 1 || noUnico === 'ausente') return { ...base, raiz: principal, dir: dirP };
+  return { ...base, raiz: c.achados[0], dir: dirEntrega(c.achados[0], entrega), planoIlegivel: noUnico === 'ilegivel' };
 }
 
 /**

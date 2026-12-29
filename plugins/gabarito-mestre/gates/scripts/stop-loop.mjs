@@ -52,6 +52,8 @@ const SESSAO_DO_HOOK = 'stop-loop';
 const PLANO_MAX = 1024 * 1024;
 /** GM-37 T13: prazo de cada git do `dirDoPlano` dentro do Stop (hook de 5 s). Só roda com checkout secundário da entrega; são até 1 `worktree list`, 1 `log` e 1 `status` por plano. */
 const PRAZO_GIT_DO_PLANO_MS = 800;
+/** GM-37 T13: o `dirDoPlano` só roda se o hook ainda não gastou isto (ms): o git rápido paga ~0,2 s a mais; o lento (o Stop já faz ~10 git) segue como antes, sem o `worktree list`. */
+const ORCAMENTO_ANTES_DO_GIT_MS = 600;
 const STOPS_MAX = 1_000_000;
 const ITENS_NO_MOTIVO = 6;
 const PENDENCIAS_NO_MOTIVO = 6;
@@ -663,11 +665,11 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
 /**
  * GM-37 T13 (REQ-PAR-1): de onde o Stop e o relógio leem a entrega quando a sessão está num checkout que pode não ser o da entrega.
  * Diário: o da raiz principal (`raizDoDiario` de dist/guarda.js); sem a pasta da entrega lá, o do checkout da sessão, como antes. Plano: o que `dirDoPlano` (lib/base-entrega.mjs) escolhe a partir da raiz PRINCIPAL;
- * como o git custa prazo num hook de 5 s, ele só roda quando algum checkout secundário carrega a entrega (`dirDoPlanoPorArquivo`, só arquivo); sem isso, o plano é o da raiz principal, sem git.
+ * como o git custa prazo num hook de 5 s, ele só roda para escolher entre 2 planos (raiz e secundário) ou avisar de 2 ou mais checkouts da entrega (`dirDoPlanoPorArquivo`, só arquivo); com o plano em 1 lugar só, o plano é o dele, sem git.
  * Devolve `{dirDiario, dirPlano, principal, aviso, ilegivel}`; `ilegivel`: o ponteiro da worktree, a pasta da entrega ou o registro do git não se leu (nunca vira "sem loop").
  * Branch de task (`wt/…`) e dist/guarda.js ausente leem da raiz da sessão, como antes. Nunca lança.
  */
-export async function ondeLerAEntrega(raiz, entrega, branch) {
+export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now()) {
   const daRaiz = join(raiz, '.harness', 'entregas', entrega);
   const velho = { dirDiario: daRaiz, dirPlano: daRaiz, principal: raiz, aviso: null, ilegivel: false };
   if (typeof branch === 'string' && branch.startsWith('wt/')) return velho;
@@ -679,11 +681,17 @@ export async function ondeLerAEntrega(raiz, entrega, branch) {
     const dirDiario = join(rd.raiz, '.harness', 'entregas', entrega);
     const pa = dg.mod.dirDoPlanoPorArquivo(rd.principal, entrega);
     if (pa.registroIlegivel) return { ...velho, ilegivel: true };
-    if (pa.secundarios === 0) return { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: null, ilegivel: false };
+    // sem git: um checkout secundário só (ou nenhum) e o plano em 1 lugar só é achado por arquivo; o git só entra para escolher entre 2 planos ou avisar de 2 ou mais checkouts
+    if (pa.secundarios < 2 && !pa.nosDois) return { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: null, ilegivel: false };
+    // orçamento: o Stop já gasta ~10 git e o hook tem 5 s; se o que correu até aqui já passou de `ORCAMENTO_ANTES_DO_GIT_MS`, o git está lento e este não entra (vale o plano da raiz, dito no aviso)
+    if (Date.now() - inicioMs > ORCAMENTO_ANTES_DO_GIT_MS) {
+      return { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: 'o git está lento: li o plano da raiz principal, sem a escolha por data', ilegivel: false };
+    }
     const be = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
     be.definirPrazoGit(PRAZO_GIT_DO_PLANO_MS);
     try {
       const p = be.dirDoPlano(rd.principal, entrega);
+      // git que não respondeu: o `dirDoPlano` devolve a raiz principal (a que o arquivo também mostrou, pois só chega aqui com o plano nela ou com 2 checkouts) e o motivo sai no aviso
       return { dirDiario, dirPlano: p.dir, principal: rd.principal, aviso: p.aviso ?? null, ilegivel: false };
     } finally {
       be.definirPrazoGit();
@@ -709,6 +717,7 @@ async function carregarPodeTrabalhar(ambiente) {
 }
 
 async function decidir(texto, ambiente, cwdProcesso, ctx) {
+  const inicioMs = Date.now();
   const { entrada, aviso: erroEntrada } = lerEntrada(texto);
   if (erroEntrada) return erroEntrada;
   const podeTrabalhar = await carregarPodeTrabalhar(ambiente);
@@ -729,8 +738,8 @@ async function decidir(texto, ambiente, cwdProcesso, ctx) {
   const dg = await carregar('guarda');
   if (dg.ok && dg.mod.entregaPublicada(raiz, entrega, typeof entrada.session_id === 'string' && SESSAO_RE.test(entrada.session_id) ? entrada.session_id : null)) return null;
 
-  const onde = await ondeLerAEntrega(raiz, entrega, branch);
-  if (onde.ilegivel) return aviso(`Loop: o checkout da entrega ${limpo(entrega)} não se leu (ponteiro da worktree ou registro do git); nada decidido`);
+  const onde = await ondeLerAEntrega(raiz, entrega, branch, inicioMs);
+  if (onde.ilegivel) return aviso(`Loop: o checkout da entrega ${limpo(entrega)} não se leu (${onde.aviso === null ? 'o ponteiro da worktree ou o registro do git está ilegível' : curto(onde.aviso, 120)}); nada decidido`);
   const dir = onde.dirDiario;
   const arquivoPlano = join(onde.dirPlano, 'plano.json');
   let brutoPlano;
