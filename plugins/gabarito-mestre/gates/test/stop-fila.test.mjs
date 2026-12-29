@@ -440,7 +440,7 @@ const MORTA = DONA('B', { pid: 2_000_000_000, inicio: 'Mon Jan  1 00:00:00 2026'
 test('stop-igual-ao-proxima: o Stop diz a ação que o proxima dá, para a dona de cada task em voo (sem dono, minha, executor orquestrador, alheia, morta)', () => {
   const casos = [
     ['sem dono', UM, [INICIADA('T1')], (p) => assert.deepEqual(p.acao, { tipo: 'assumir', task: 'T1' }), (s) => { bloqueia(s, /assumir T1/); }],
-    ['executor orquestrador da minha', UM, [INICIADA('T1', DONA('S1'), { executor: 'orquestrador', motivo: 'x' })], (p) => assert.equal(p.acao.tipo, 'continuar'), (s) => { bloqueia(s, /T1/); assert.match(s.j.reason, /\.harness\/worktrees\/T1/); }],
+    ['executor orquestrador da minha', UM, [INICIADA('T1', DONA('S1'), { executor: 'orquestrador', motivo: 'x' })], (p) => assert.equal(p.acao.tipo, 'continuar'), (s) => { bloqueia(s, /T1/); assert.match(s.j.reason, /\.harness\/worktrees\/GM-10\/T1/); }],
     ['minha sem agente', UM, [INICIADA('T1', DONA('S1'))], (p) => assert.deepEqual(p.acao, { tipo: 'retomar', task: 'T1' }), (s) => avisa(s, /reabra a task T1/)],
     ['só alheia viva', UM, [INICIADA('T1', DONA('A'))], (p) => assert.deepEqual(p.acao, { tipo: 'esperar', motivo: 'dono_vivo' }), (s) => { avisa(s, /outra sessão/); assert.doesNotMatch(s.j.systemMessage, /reabra|despache/); }],
     ['alheia viva e T2 livre', DOIS, [INICIADA('T1', DONA('A'))], (p) => assert.deepEqual(p.acao.itens.map((i) => [i.task, i.papel]), [['T2', 'implementador']]), (s) => { avisa(s, /T2/); assert.doesNotMatch(s.j.systemMessage, /reabra/); }],
