@@ -691,7 +691,9 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
 /**
  * GM-37 T13 (REQ-PAR-1): de onde o Stop e o relógio leem a entrega quando a sessão está num checkout que pode não ser o da entrega.
  * Diário: o da raiz principal (`raizDoDiario` de dist/guarda.js); sem a pasta da entrega lá, o do checkout da sessão, como antes.
- * Plano, tudo por arquivo (`dirDoPlanoPorArquivo`, que lê o registro do git sem rodar o git) e o git só onde o arquivo não responde:
+ * Plano, na ordem da tabela "Contrato" do plano da entrega, tudo por arquivo (`dirDoPlanoPorArquivo` lê o registro do git sem rodar o git) e o git só onde o arquivo não responde:
+ *  - linha 1: a branch do principal (o `HEAD` dele, `principalCarregaEntrega`) carrega a entrega ⇒ a raiz, sem pergunta de data nem aviso, com 1 ou mais secundários dela. Branch que o arquivo não prova (reftable) e uma resposta que muda
+ *    (plano nos dois, registro sem branch, raiz sem plano): o `dirDoPlano` do git 1 vez, com o que resta do prazo; sem resposta, a raiz com o aviso;
  *  - o plano em 1 lugar só (raiz ou o único secundário): o dele, sem git;
  *  - nos dois: bytes iguais não pedem escolha; diferentes, 2 perguntas de data (`git log -1`, uma por checkout, sem `worktree list` nem config), o de commit mais recente, e sem data o da raiz, com o aviso;
  *  - 2 ou mais secundários com a entrega: a raiz com o aviso da lista dos checkouts; se a raiz não tem plano, `ambiguo` (nenhum plano se lê: quem chama avisa, nunca fica mudo);
@@ -699,6 +701,8 @@ export async function executar(texto, ambiente = process.env, cwdProcesso = proc
  * O prazo de cada pergunta é o que resta dos 5 s do hook (`prazoDoGit`), nunca um corte fixo; git que não responde dentro dele vale como "sem data" e a pergunta seguinte não se faz.
  * Devolve `{dirDiario, dirPlano, principal, aviso, ambiguo, ilegivel}`; `ilegivel`: o ponteiro da worktree, a pasta da entrega ou o registro do git não se leu (nunca vira "sem loop").
  * Branch de task (`wt/…`) e dist/guarda.js ausente leem da raiz da sessão, como antes. Nunca lança.
+ * Limite (vai à T12): o `rev-parse --git-common-dir` (`pausado`, `raizPrincipal`) e o `for-each-ref` da leitura do config de origin/HEAD (`idPadraoDe`, em `entregaDaBranch`) são anteriores à T13, o 1º com prazo de 2 s e o 2º (`gitSeguro` de lib/config.mjs, compartilhado) sem prazo
+ * nenhum: dar prazo ao 2º muda o que o config de origin/HEAD decide em todo leitor dele. Com um deles parado o Stop passa dos 5 s do hook e sai mudo, como a 2.9.0 (que o fazia também com o plano em B). Esta função não os usa e nada aqui muda o que eles decidem.
  */
 export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now()) {
   const daRaiz = join(raiz, '.harness', 'entregas', entrega);
@@ -710,13 +714,20 @@ export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now
     const rd = dg.mod.raizDoDiario(raiz, entrega);
     if (rd.ilegivel) return { ...velho, ilegivel: true };
     const dirDiario = join(rd.raiz, '.harness', 'entregas', entrega);
+    // linha 1 da tabela do contrato: o principal carrega a entrega (a branch dele, lida do HEAD) ⇒ o plano da raiz, sem pergunta de data nem aviso, com 1 ou mais secundários dela
+    const carrega = dg.mod.principalCarregaEntrega(rd.principal, entrega, raiz);
+    if (carrega === 'sim') return { dirDiario, dirPlano: join(rd.principal, '.harness', 'entregas', entrega), principal: rd.principal, aviso: null, ambiguo: false, ilegivel: false };
     const pa = dg.mod.dirDoPlanoPorArquivo(rd.principal, entrega, true, raiz);
     if (pa.registroIlegivel) return { ...velho, ilegivel: true };
     const achado = { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: null, ambiguo: false, ilegivel: false };
+    // a branch do principal não se prova por arquivo (reftable): só o git diz se ele carrega a entrega, e só se pergunta onde a resposta muda (plano nos dois, algum registro sem branch, raiz sem plano)
+    if (carrega === 'nao_provado' && (pa.naRaiz === 'ausente' || pa.nosDois || pa.inconferidos > 0)) {
+      return await planoPeloGit(rd.principal, entrega, achado, Date.now() - inicioMs, pa.naRaiz);
+    }
     // 2 ou mais secundários com a entrega: a raiz, e a lista dos checkouts no aviso; sem plano na raiz não há o que ler
     if (pa.secundarios >= 2) return { ...achado, aviso: avisoDeVarios(entrega, pa.checkouts), ambiguo: pa.naRaiz === 'ausente' };
-    // o plano em 1 lugar só é achado por arquivo; reftable (o registro não diz a branch) sem plano na raiz só o git responde
-    if (pa.duvida) return await planoPeloGit(rd.principal, entrega, achado, Date.now() - inicioMs);
+    // o plano em 1 lugar só é achado por arquivo; sem plano na raiz e o registro sem a branch (2 ou mais, ou 1 que a sessão não prova) só o git responde
+    if (pa.duvida) return await planoPeloGit(rd.principal, entrega, achado, Date.now() - inicioMs, pa.naRaiz);
     if (!pa.nosDois) return achado;
     const sec = pa.checkouts[0].caminho;
     return { ...achado, ...(await escolherPlanoPorData(rd.principal, sec, entrega, Date.now() - inicioMs)) };
@@ -785,9 +796,10 @@ async function escolherPlanoPorData(principal, secundario, entrega, gastoMs) {
  * Raiz sem plano e registro que o arquivo não confere (reftable): o `dirDoPlano` do git (lib/base-entrega.mjs) diz em que checkout está o plano; o prazo é o do que resta do hook, e o do `worktree list` volta ao padrão no fim.
  * Sem prazo, ou o git que não responde ou diz 2 ou mais checkouts: `ambiguo` com o aviso, nunca calado.
  */
-async function planoPeloGit(principal, entrega, achado, gastoMs) {
+async function planoPeloGit(principal, entrega, achado, gastoMs, naRaiz = 'ausente') {
   const prazo = prazoDoGit(gastoMs, 4);
-  if (prazo === 0) return { ...achado, aviso: 'o git está lento: não consegui achar o plano da entrega (o registro das worktrees não diz as branches)', ambiguo: true };
+  // sem prazo: com plano na raiz vale a raiz (como a 2.9.0), com o aviso; sem plano nela nada se lê (`ambiguo` só pesa quando o plano da pasta escolhida não existe)
+  if (prazo === 0) return { ...achado, aviso: `o git está lento: não consegui ${naRaiz === 'ausente' ? 'achar o plano da entrega' : 'conferir em que checkout está o plano da entrega, leio o da raiz'} (o registro das worktrees não diz as branches)`, ambiguo: true };
   const be = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'base-entrega.mjs')).href);
   be.definirPrazoGit(prazo);
   try {

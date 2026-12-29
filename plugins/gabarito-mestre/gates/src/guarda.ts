@@ -644,6 +644,8 @@ function checkoutsDaEntrega(principal: string, entrega: string, raizSessao: stri
       else inconferidos += 1;
       continue;
     }
+    // o checkout da própria sessão em HEAD solto (rebase parado) não diz a branch: conta como não conferido, nunca como ausente (o de outra sessão em HEAD solto não carrega nada)
+    if (branch === null && minha !== null) { inconferidos += 1; continue; }
     if (branch === null || branch.startsWith('wt/') || idDaBranch(branch, idPadraoDaEntrega(entrega)) !== entrega) continue;
     if (minha !== null) { achados.push({ caminho: minha, branch }); continue; }
     if (ponteiro === null) continue;
@@ -651,6 +653,30 @@ function checkoutsDaEntrega(principal: string, entrega: string, raizSessao: stri
     if (presenca(checkout) === 'existe') achados.push({ caminho: checkout, branch });
   }
   return { achados, inconferidos, ilegivel };
+}
+
+/** O que o arquivo prova da branch do checkout principal: 'sim' carrega a entrega, 'nao' não carrega, 'nao_provado' o arquivo não diz a branch (reftable) ou não se lê. */
+export type PrincipalCarrega = 'sim' | 'nao' | 'nao_provado';
+const SHA_SOLTO_RE = /^[0-9a-f]{40,64}\s*$/;
+
+/**
+ * O checkout PRINCIPAL carrega a entrega? Lido do `HEAD` dele, sem git (a linha 1 do contrato: se carrega, o plano é o da raiz, sem escolha por data nem aviso).
+ * `raizSessao` é o principal: a entrega de quem chama vem da branch dessa sessão, então carrega ('sim', sem ler). Branch de task (`wt/…`) e HEAD solto: 'nao'.
+ * Repositório reftable (`refs/heads/.invalid`), `HEAD` que não abre, grande demais ou fora da forma: 'nao_provado' (nunca 'nao'): só o git diz.
+ */
+export function principalCarregaEntrega(principal: string, entrega: string, raizSessao: string | null = null): PrincipalCarrega {
+  if (raizSessao !== null && resolve(raizSessao) === resolve(principal)) return 'sim';
+  try {
+    const arquivo = join(principal, '.git', 'HEAD');
+    if (statSync(arquivo).size > REGISTRO_DE_WORKTREE_MAX) return 'nao_provado';
+    const head = readFileSync(arquivo, 'utf8');
+    const branch = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim() ?? null;
+    if (branch === null) return SHA_SOLTO_RE.test(head) ? 'nao' : 'nao_provado';
+    if (branch === BRANCH_DO_REFTABLE) return 'nao_provado';
+    return !branch.startsWith('wt/') && idDaBranch(branch, idPadraoDaEntrega(entrega)) === entrega ? 'sim' : 'nao';
+  } catch {
+    return 'nao_provado';
+  }
 }
 
 /** O que `dirDoPlanoPorArquivo` diz de onde está o plano da entrega. */
