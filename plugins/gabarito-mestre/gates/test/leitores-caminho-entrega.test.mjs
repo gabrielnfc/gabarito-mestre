@@ -884,10 +884,12 @@ describe('stop: a pasta que existe e o git parado', () => {
     });
   });
 
-  /** Repo com a task em voo e a worktree nova da T1; `onde` é o checkout em que o Stop roda (a própria worktree ou um secundário comum), com plano e diário copiados. */
-  function deDentro(onde) {
+  const NOVA = '.harness/worktrees/GM-10/T1';
+  const ANTIGA = '.harness/worktrees/T1'; // o ponteiro do núcleo é a nova: à antiga só o registro do git leva
+  /** Repo com a task em voo e a worktree da T1 em `pasta`; `onde` é o checkout em que o Stop roda (a própria worktree ou um secundário comum), com plano e diário copiados. */
+  function deDentro(onde, pasta = NOVA) {
     const raiz = emVoo();
-    const wt = worktree(raiz, '.harness/worktrees/GM-10/T1', 'wt/GM-10-T1');
+    const wt = worktree(raiz, pasta, 'wt/GM-10-T1');
     const dentro = onde === 'worktree' ? wt : worktree(raiz, join(tmp('lce sec3 com espaço-'), 'checkout'), 'wt/GM-10-9');
     arq(dentro, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
     arq(dentro, '.harness/entregas/GM-10/events.s.jsonl', execFileSync('cat', [join(raiz, '.harness/entregas/GM-10/events.s.jsonl')], { encoding: 'utf8' }));
@@ -911,22 +913,26 @@ describe('stop: a pasta que existe e o git parado', () => {
   });
 
   test('stop-de-dentro-da-worktree: o .git do checkout com o gitdir relativo também leva à pasta da task (posição secundário, caminho relativo)', () => {
-    const dentro = deDentro('secundário');
-    const apontado = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(dentro, '.git'), 'utf8'))[1];
-    writeFileSync(join(dentro, '.git'), `gitdir: ${relative(dentro, apontado)}\n`);
-    // o processo roda numa pasta que não é o checkout: o caminho relativo do `.git` se resolve a partir do checkout, nunca da pasta do processo
-    const fora = tmp('lce-cwd-');
-    assert.match(bloqueia(stop(dentro, { cwd: fora, projeto: dentro })), /continua em \.harness\/worktrees\/GM-10\/T1;/);
+    for (const pasta of [NOVA, ANTIGA]) {
+      const dentro = deDentro('secundário', pasta);
+      const apontado = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(dentro, '.git'), 'utf8'))[1];
+      writeFileSync(join(dentro, '.git'), `gitdir: ${relative(dentro, apontado)}\n`);
+      // o processo roda numa pasta que não é o checkout: o caminho relativo do `.git` se resolve a partir do checkout, nunca da pasta do processo
+      const fora = tmp('lce-cwd-');
+      assert.ok(bloqueia(stop(dentro, { cwd: fora, projeto: dentro })).includes(`continua em ${pasta};`), pasta);
+    }
   });
 
   for (const onde of ['worktree', 'secundário']) {
     test(`stop-de-dentro-da-worktree: rodado de dentro do checkout (${onde}) a pasta citada é a da task, relativa à raiz principal, com o git bom e com o git quebrado`, () => {
-      const dentro = deDentro(onde);
-      assert.match(bloqueia(stop(dentro, { cwd: dentro, projeto: dentro })), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'git bom');
-      const quebrado = deDentro(onde);
-      const reg = novoRegistro();
-      assert.match(bloqueia(stop(quebrado, { cwd: quebrado, projeto: quebrado, path: `${gitFalso({ quebra: ['worktree', 'rev-parse'], registro: reg })}:${process.env.PATH}` })), /continua em \.harness\/worktrees\/GM-10\/T1;/, 'git quebrado');
-      assert.equal(chamouWorktree(reg), false);
+      for (const pasta of [NOVA, ANTIGA]) {
+        const dentro = deDentro(onde, pasta);
+        assert.ok(bloqueia(stop(dentro, { cwd: dentro, projeto: dentro })).includes(`continua em ${pasta};`), `git bom, ${pasta}`);
+        const quebrado = deDentro(onde, pasta);
+        const reg = novoRegistro();
+        assert.ok(bloqueia(stop(quebrado, { cwd: quebrado, projeto: quebrado, path: `${gitFalso({ quebra: ['worktree', 'rev-parse'], registro: reg })}:${process.env.PATH}` })).includes(`continua em ${pasta};`), `git quebrado, ${pasta}`);
+        assert.equal(chamouWorktree(reg), false);
+      }
     });
   }
 
