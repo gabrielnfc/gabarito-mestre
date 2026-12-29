@@ -374,6 +374,9 @@ Por que a regra não entra: ela libera merge com gate vermelho, e por ela o test
 | Plano largo (#137, itens 1 e 2) | 2.9.2 | Sem requisito na spec: entra com emenda própria. Itens 3 a 5 seguem sem versão |
 | Ação `replanejar` (#135, item 2) e a marca `tardio` (item 4) | 2.9.2 | Fila do `loop.mjs` |
 | REQ-DNO-3 (#103) | 2.9.2, atrás da S8 | A S8 roda durante esta entrega |
+| Guarda julga MCP só pelo nome, e `WebFetch` passa sem conferência (#209) | 2.9.2, emenda própria na spec | Única issue aberta sem versão (conferido em 2026-12-29): proteção de produção que parece existir e não existe |
+| Freio de custo que manda a task ao dono (#132, REQ-SOM-2) e as outras paradas que só esperam um "sim" | 2.9.2, depois do estudo pedido pelo dono em 2026-12-29 (antes: 2.10.0) | 31 liberações do dono, 23 tasks: 19 integradas, 4 abertas, nenhuma cortada |
+| Método novo: risco por task, casos antes do código, leitura do plano antes de começar | Medido na T6, T8, T11 e T12; proposta para a 2.9.2 se passar na régua escrita antes | Pedido do dono de 2026-12-29 |
 | Lista de ataque no brief (#136, item 3) | 2.9.2 com 30 vereditos com categoria no diário; senão 2.10.0 | Hoje não há amostra |
 | Mutações prescritas no `concluir` (#136, item 2) | Medição S-A nesta entrega; a mudança, sem versão | Critério da spec: 15 % |
 | Regra do teste alheio | Sem versão até a medição; se sustentada, vai ao dono no plano da 2.9.2 | Acima |
