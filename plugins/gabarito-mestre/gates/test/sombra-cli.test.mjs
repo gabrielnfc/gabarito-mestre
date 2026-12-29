@@ -18,6 +18,7 @@ import * as diario from '../dist/diario.js';
 import { formaInvalida } from '../dist/formas.js';
 import { promptSombra } from '../dist/sombra.js';
 import { quemRedigeNaAncora, projetarEmendas, validarProposta } from '../dist/emenda.js';
+import { ambReq, comOrigin } from './_loop-cli-helpers.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(AQUI, '..', 'scripts', 'sombra.mjs');
@@ -1710,5 +1711,96 @@ describe('GM-32 T43: a resposta do cache não é falha, e a emenda que cria o RE
     const nada = novoRepo({ spec: null });
     evento(nada, 'emendas', 'emenda.proposta', PROPOSTA_Z);
     assert.match(cmd(nada), /perguntar --req REQ-Z-1 --proposta 1 /);
+  });
+});
+
+// ───────────────────────────────────────────────────────────── GM-37 T6 (REQ-PAR-1): a pergunta de liberação lê a worktree da entrega
+describe('GM-37 T6: sombra-libera-no-caminho-novo', () => {
+  const ciclo = [
+    ['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.concluida', { task: 'T1', sha: 'a'.repeat(40) }], ['review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 1, blocker: 0, major: 1 }],
+    ['task.iniciada', { task: 'T1', papel: 'correcao' }], ['task.concluida', { task: 'T1', sha: 'b'.repeat(40) }], ['review.veredito', { task: 'T1', veredito: 'REPROVADO', rodada: 2, blocker: 0, major: 1 }],
+  ];
+  const DONO_LIBEROU = ['task.reaberta', { task: 'T1', origem: 'dono' }];
+  const sombra = (amb, args) => {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: amb.dir, encoding: 'utf8', env: amb.env });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(r.stdout.trim());
+  };
+  const perguntaDoTeto = (amb) => {
+    const p = sombra(amb, ['perguntar', '--task', 'T1', '--libera-teto']);
+    return { hash: p.hash, brief: readFileSync(join(amb.dir, p.brief), 'utf8') };
+  };
+  /** A Sombra decide `libera: true` e o `liberar` do CLI recebe o hash da pergunta. */
+  const liberar = (amb, hash, extra = []) => {
+    const f = join(amb.tmpSistema, `resposta-${extra.length}.json`);
+    writeFileSync(f, JSON.stringify({ ...BOA, libera: true }));
+    sombra(amb, ['registrar', hash, f]);
+    return amb.cli(['liberar', 'T1', '--origem', 'sombra', '--hash', hash, ...extra]);
+  };
+  const noTeto = (eventos, prepara) => {
+    const amb = ambReq();
+    comOrigin(amb, { sombra: { libera_teto: true } });
+    prepara(amb);
+    amb.semear(eventos);
+    return amb;
+  };
+  const escreve = (wt, nome, texto) => {
+    mkdirSync(dirname(join(wt, '.tmp-gabarito', nome)), { recursive: true });
+    writeFileSync(join(wt, '.tmp-gabarito', nome), texto);
+  };
+  const reviews = (wt, marca) => {
+    escreve(wt, 'ciclo-1/review-r2.md', `MAJOR src/t1.txt:100 anterior ${marca}\n`);
+    escreve(wt, 'review-r1.md', `MAJOR src/t1.txt:500 primeiro ${marca}\n`);
+    escreve(wt, 'review-r2.md', `MAJOR src/t1.txt:900 segundo ${marca}\n`);
+  };
+  /** Só a worktree antiga da T1 de OUTRA entrega (GM-9), com reviews dela. */
+  const soADaOutra = (amb) => {
+    const antiga = join(amb.dir, '.harness', 'worktrees', 'T1');
+    mkdirSync(dirname(antiga), { recursive: true });
+    g(amb.dir, 'worktree', 'add', '-q', '-b', 'wt/GM-9-T1', antiga, 'HEAD');
+    reviews(antiga, 'DA-GM-9');
+  };
+  const reviewsDaOutra = (amb) => ['ciclo-1/review-r2.md', 'review-r1.md', 'review-r2.md'].map((n) => readFileSync(join(amb.dir, '.harness', 'worktrees', 'T1', '.tmp-gabarito', n), 'utf8'));
+
+  test('sombra-libera-no-caminho-novo: com a worktree do abrir real, a pergunta traz os achados e o progresso dela, e o liberar aceita o hash sem abordagem nova', () => {
+    const amb = noTeto([...ciclo, DONO_LIBEROU, ...ciclo], (a) => {
+      const r = a.cli(['abrir', 'T1']);
+      assert.equal(r.rc, 0, r.out + r.err);
+      assert.equal(r.j.worktree, join(a.dir, '.harness', 'worktrees', 'GM-10', 'T1'));
+      reviews(r.j.worktree, 'DA-GM-10');
+    });
+    const { hash, brief } = perguntaDoTeto(amb);
+    assert.ok(brief.includes('.harness/worktrees/GM-10/T1/.tmp-gabarito/review-r2.md'), brief);
+    assert.ok(brief.includes('segundo DA-GM-10') && brief.includes('primeiro DA-GM-10'), 'os achados do ciclo');
+    assert.match(brief, /progresso: sim/i);
+    const r = liberar(amb, hash);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.deepEqual(amb.eventos().filter((e) => e.tipo === 'task.reaberta').at(-1).dados, { task: 'T1', origem: 'sombra', hash });
+  });
+
+  test('sombra-libera-no-caminho-novo-1o-teto-so-a-de-outra: as rodadas saem ilegíveis com a causa, nada da outra entrega entra no brief, e o liberar aceita o mesmo hash', () => {
+    const amb = noTeto(ciclo, soADaOutra);
+    const antes = reviewsDaOutra(amb);
+    const { hash, brief } = perguntaDoTeto(amb);
+    assert.equal(brief.match(/ILEGÍVEL.*não achei a worktree de T1 \(.*outra entrega \(branch wt\/GM-9-T1\)/g)?.length, 2, brief);
+    assert.ok(!brief.includes('DA-GM-9'), 'nenhum texto da outra');
+    const r = liberar(amb, hash);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.deepEqual(reviewsDaOutra(amb), antes);
+  });
+
+  test('sombra-libera-no-caminho-novo-2o-teto-so-a-de-outra: sem progresso medido o brief diz a causa e o mesmo hash só libera com --abordagem-nova', () => {
+    const amb = noTeto([...ciclo, DONO_LIBEROU, ...ciclo], soADaOutra);
+    const antes = reviewsDaOutra(amb);
+    const { hash, brief } = perguntaDoTeto(amb);
+    const progresso = brief.slice(brief.indexOf('## Progresso medido'));
+    assert.match(progresso, /sem progresso/i);
+    assert.match(progresso, /não achei a worktree de T1 \(.*outra entrega \(branch wt\/GM-9-T1\)/);
+    assert.ok(!brief.includes('DA-GM-9') && !brief.includes('src/t1.txt:900'), 'nenhum texto da outra');
+    const sem = liberar(amb, hash);
+    assert.deepEqual([sem.rc, sem.j.erro], [1, 'sem_progresso_sem_abordagem'], sem.out);
+    const com = amb.cli(['liberar', 'T1', '--origem', 'sombra', '--hash', hash, '--abordagem-nova', 'dividir a task']);
+    assert.equal(com.rc, 0, com.out + com.err);
+    assert.deepEqual(reviewsDaOutra(amb), antes);
   });
 });
