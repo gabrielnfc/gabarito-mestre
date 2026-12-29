@@ -751,8 +751,16 @@ describe('gate-falha-mensagem r3: emoji no corte, rc 0 com RED, saída anterior,
     assert.match(por[0].cab, /^ {2}falha 1 de 1: normal \(/);
     assert.ok(!d.some((l) => l.includes('3 !== 4')), 'a mensagem do todo não entra');
     assert.ok(!d.some((l) => RESUMO.test(l)));
-    const spec = detalheDaFalha(suiteNode({ 't.test.mjs': fonte }).out);
-    assert.equal(porCabecalho(spec).length, 1, 'no spec o todo (⚠) também não ganha trecho');
+    const specDe = (marca) => [`${marca} todo ruim (0.6ms) # TODO`, '✖ normal (0.4ms)', 'ℹ tests 2', 'ℹ todo 1', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at /x/t.test.mjs:3:1', `${marca} todo ruim (0.6ms) # TODO`, '  AssertionError: 3 !== 4', '', 'test at /x/t.test.mjs:4:1', '✖ normal (0.4ms)', '  AssertionError: 5 !== 6', ''].join('\n');
+    const n24 = detalheDaFalha(specDe('⚠'));
+    assert.equal(porCabecalho(n24).length, 1, `Node 24: o todo (⚠) não aparece: ${n24.join('\n')}`);
+    assert.match(porCabecalho(n24)[0].cab, /^ {2}falha 1 de 1: normal \(/);
+    const n22 = detalheDaFalha(specDe('✖'));
+    const por22 = porCabecalho(n22);
+    assert.equal(por22.length, 2, `Node 22: a falha certa e o duvidoso: ${n22.join('\n')}`);
+    assert.match(por22[0].cab, /^ {2}falha 1 de 2: normal \(\/x\/t\.test\.mjs:4:1\)$/);
+    assert.match(por22[1].cab, /^ {2}falha 2 de 2: todo ruim \(\/x\/t\.test\.mjs:3:1\) \(pode ser todo\)$/);
+    assert.ok(por22[1].corpo.some((l) => l.includes('3 !== 4')), 'o duvidoso leva a mensagem');
   });
 
   test('gate-nome-com-quebra-diz-quantas-ficaram-sem-trecho: o spec parte o nome, a mensagem some e o relato diz só os números: 2 no resumo, 1 com mensagem', async () => {
@@ -851,15 +859,22 @@ describe('gate-falha-mensagem c2r2: o marcador do leitor dentro do nome ou da me
 
   test('gate-todo-no-nome-de-teste-que-cai: o nome tem # TODO e o teste cai de verdade (TAP e spec) ⇒ o trecho dele aparece', () => {
     const fonte = `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('outro # TODO x', () => assert.equal(1, 2));\ntest('todo de verdade', { todo: true }, () => assert.equal(3, 4));\n`;
-    for (const rep of ['spec', 'tap']) {
-      const out = suiteNode({ 'o.test.mjs': fonte }, rep).out;
-      const d = detalheDaFalha(out);
-      const por = porCabecalho(d);
-      assert.equal(por.length, 1, `${rep}: ${d.join('\n')}`);
-      assert.match(por[0].cab, /^ {2}falha 1 de 1: outro \\?# TODO x \(/, rep);
-      assert.ok(por[0].corpo.some((l) => l.includes('1 !== 2')), rep);
-      assert.ok(!d.some((l) => l.includes('3 !== 4')), `${rep}: o todo de verdade não ganha trecho`);
-    }
+    const tap = suiteNode({ 'o.test.mjs': fonte }, 'tap').out;
+    const dt = detalheDaFalha(tap);
+    const pt = porCabecalho(dt);
+    assert.equal(pt.length, 1, `tap: ${dt.join('\n')}`);
+    assert.match(pt[0].cab, /^ {2}falha 1 de 1: outro \\?# TODO x \(/, 'tap');
+    assert.ok(pt[0].corpo.some((l) => l.includes('1 !== 2')), 'tap');
+    assert.ok(!dt.some((l) => l.includes('3 !== 4')), 'tap: o todo de verdade não ganha trecho');
+    const specDe = (marca) => ['✖ outro # TODO x (0.5ms)', `${marca} todo de verdade (0.7ms) # TODO`, 'ℹ fail 1', '', '✖ failing tests:', '', 'test at /x/o.test.mjs:3:1', '✖ outro # TODO x (0.5ms)', '  AssertionError: 1 !== 2', '', 'test at /x/o.test.mjs:4:1', `${marca} todo de verdade (0.7ms) # TODO`, '  AssertionError: 3 !== 4', ''].join('\n');
+    const d24 = detalheDaFalha(specDe('⚠'));
+    assert.equal(porCabecalho(d24).length, 1, `Node 24: ${d24.join('\n')}`);
+    assert.match(porCabecalho(d24)[0].cab, /^ {2}falha 1 de 1: outro # TODO x \(/);
+    assert.ok(!d24.some((l) => l.includes('3 !== 4')), 'Node 24: o todo não aparece');
+    const d22 = porCabecalho(detalheDaFalha(specDe('✖')));
+    assert.equal(d22.length, 2);
+    assert.match(d22[0].cab, /^ {2}falha 1 de 2: outro # TODO x \(\/x\/o\.test\.mjs:3:1\)$/);
+    assert.match(d22[1].cab, /^ {2}falha 2 de 2: todo de verdade \(.*\) \(pode ser todo\)$/);
   });
 });
 
@@ -867,19 +882,62 @@ describe('gate-falha-mensagem ci-node22: o todo que cai no spec, com o texto dos
   const cena = (marca, nome, dur, motivo, msg = 'm') => [
     `${marca} ${nome} (${dur}ms) # ${motivo}`, '✖ failing tests:', '', 'test at /x/t.test.mjs:1:1', `${marca} ${nome} (${dur}ms) # ${motivo}`, `  Error: ${msg}`, '      at x (/x/t.test.mjs:1:1)',
   ].join('\n');
-  test('gate-todo-do-spec-nos-dois-nodes: ⚠ (Node 24) e ✖ (Node 22), com TODO ou com motivo, não ganham trecho', () => {
-    for (const marca of ['⚠', '✖']) for (const motivo of ['TODO', 'porque sim']) {
-      const t = falhasParaExibir(cena(marca, 'a x', '0.355667', motivo)).trechos;
-      assert.equal(t.length, 0, `${marca} # ${motivo}: ${JSON.stringify(t)}`);
+  test('gate-todo-do-spec-nos-dois-nodes: ⚠ (Node 24) não ganha trecho; ✖ (Node 22), com TODO ou com motivo, vira duvidoso', () => {
+    for (const motivo of ['TODO', 'porque sim']) {
+      const t24 = falhasParaExibir(cena('⚠', 'a x', '0.355667', motivo)).trechos;
+      assert.equal(t24.length, 0, `⚠ # ${motivo}: ${JSON.stringify(t24)}`);
+      const t22 = falhasParaExibir(cena('✖', 'a x', '0.355667', motivo)).trechos;
+      assert.equal(t22.length, 1, `✖ # ${motivo}: ${JSON.stringify(t22)}`);
+      assert.equal(t22[0].duvidoso, true, `✖ # ${motivo}: duvidoso`);
     }
+  });
+  test('gate-cancelado-que-imita-todo-aparece: `✖ cota (3ms) # x` e `✖ caso # 2` (sem duração) cancelados aparecem, o 1º como duvidoso e o 2º como certo', () => {
+    const out = ['✖ cota (3ms) # x', '✖ caso # 2', 'ℹ fail 2', '', '✖ failing tests:', '', 'test at /x/t.test.mjs:1:1', '✖ cota (3ms) # x', '  cancelledByParent', '', 'test at /x/t.test.mjs:2:1', '✖ caso # 2', '  cancelledByParent', ''].join('\n');
+    const t = falhasParaExibir(out).trechos;
+    assert.deepEqual(t.map((x) => [x.nome, !!x.duvidoso]), [['cota', true], ['caso # 2', false]]);
+    const por = porCabecalho(detalheDaFalha(out));
+    assert.equal(por.length, 2);
+    assert.match(por[0].cab, /^ {2}falha 1 de 2: caso # 2 \(/);
+    assert.ok(!por[0].cab.includes('pode ser todo'));
+    assert.match(por[1].cab, /^ {2}falha 2 de 2: cota \(.*\) \(pode ser todo\)$/);
+  });
+  test('gate-duvidoso-so-ocupa-vaga-que-sobra: 9 certas e 2 duvidosas ⇒ as 8 do teto são certas e 3 ficam de fora; 2 certas e 9 duvidosas ⇒ 6 duvidosas cabem', () => {
+    const bloco = (n, nome) => ['', `test at /x/t.test.mjs:${n}:1`, nome, '  Error: m'];
+    const monta = (nCertas, nDuv) => {
+      const nomes = [...Array.from({ length: nDuv }, (_, i) => `✖ duv${i} (1ms) # x`), ...Array.from({ length: nCertas }, (_, i) => `✖ cert${i} (1ms)`)];
+      return ['ℹ fail 9', '', '✖ failing tests:', ...nomes.flatMap((nome, i) => bloco(i + 1, nome)), ''].join('\n');
+    };
+    const a = detalheDaFalha(monta(9, 2));
+    const pa = porCabecalho(a);
+    assert.equal(pa.length, 8, a.join('\n'));
+    assert.ok(pa.every((p) => /: cert\d \(/.test(p.cab) && !p.cab.includes('pode ser todo')), 'só certas no teto');
+    assert.ok(a.some((l) => /^ {2}mais 3 falha\(s\) não mostrada\(s\) \(teto de 8\)$/.test(l)), a.join('\n'));
+    const b = detalheDaFalha(monta(2, 9));
+    const pb = porCabecalho(b);
+    assert.equal(pb.length, 8, b.join('\n'));
+    assert.equal(pb.filter((p) => p.cab.includes('(pode ser todo)')).length, 6);
+    assert.ok(/: cert\d \(/.test(pb[0].cab) && /: cert\d \(/.test(pb[1].cab), 'as certas primeiro');
+    assert.ok(b.some((l) => /^ {2}mais 3 falha\(s\) não mostrada\(s\)/.test(l)));
+  });
+  test('gate-tap-com-duracao-e-motivo-nao-e-falha: `not ok N - nome (3ms) # motivo` com bloco YAML (todo no TAP) não vira trecho', () => {
+    const tap = ['TAP version 13', 'not ok 1 - ruim (3ms) # motivo', '  ---', '  duration_ms: 1', "  location: '/x/t.test.mjs:1:1'", "  failureType: 'testCodeFailure'", "  error: 'boom'", '  ...', '1..1', '# tests 1', '# fail 0'].join('\n');
+    assert.equal(falhasParaExibir(tap).trechos.length, 0);
+  });
+  test('gate-duvidoso-fora-do-red: só o duvidoso é novo e o certo é RED ⇒ o duvidoso aparece', () => {
+    const out = ['ℹ fail 2', '', '✖ failing tests:', '', 'test at /x/t.test.mjs:1:1', '✖ velho (1ms)', '  Error: a', '', 'test at /x/t.test.mjs:2:1', '✖ talvez (1ms) # x', '  Error: b', ''].join('\n');
+    const por = porCabecalho(detalheDaFalha(out, new Set(['velho'])));
+    assert.equal(por.length, 1);
+    assert.match(por[0].cab, /^ {2}falha 1 de 1: talvez \(.*\) \(pode ser todo\)$/);
   });
   test('gate-todo-antes-da-duracao-e-nome: o # TODO no meio do nome, com a duração depois, segue sendo falha, no ✖ dos dois Nodes', () => {
     const out = `✖ d # TODO x (0.074041ms)\n✖ failing tests:\n\ntest at /x/t.test.mjs:1:1\n✖ d # TODO x (0.074041ms)\n  Error: m4\n`;
     const t = falhasParaExibir(out).trechos;
     assert.deepEqual(t.map((x) => x.nome), ['d # TODO x']);
     assert.ok(t[0].linhas.some((l) => l.includes('m4')));
+    assert.ok(!t[0].duvidoso, 'o # TODO antes da duração é nome: falha certa, sem marca');
     const motivoCom = falhasParaExibir(`✖ d (1ms) # note (2ms)\n✖ failing tests:\n\ntest at /x/t.test.mjs:1:1\n✖ d (1ms) # note (2ms)\n  Error: m5\n`).trechos;
     assert.equal(motivoCom.length, 1, 'duas durações na linha: a primeira é do nome, não é todo');
+    assert.ok(!motivoCom[0].duvidoso, 'duas durações na linha: falha certa, sem marca');
   });
 });
 
