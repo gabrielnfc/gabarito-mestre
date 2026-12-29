@@ -197,7 +197,7 @@ export async function volta(raiz, { agentes, propria, ocupada, fim } = {}) {
   const entrega = idDaBranch(branch, idPadraoDe(raiz));
   if (entregaPublicada(raiz, entrega, sessao) || !podeTrabalhar(process.env)) return cala;
   // GM-37 T13 (REQ-PAR-1): o diário é o da raiz principal e o plano o do checkout da entrega (a mesma leitura do Stop); sem entrega na branch, a pasta `_sem-id` da sessão, que não tem plano
-  const onde = entrega === null ? { dirDiario: dirEntrega(raiz, null), dirPlano: dirEntrega(raiz, null), principal: raiz, aviso: null, ilegivel: false } : await ondeLerAEntrega(raiz, entrega, branch);
+  const onde = entrega === null ? { dirDiario: dirEntrega(raiz, null), dirPlano: dirEntrega(raiz, null), principal: raiz, aviso: null, ilegivel: false } : await ondeLerAEntrega(raiz, entrega, branch, agoraMs);
   if (onde.ilegivel) throw new Error(`o checkout da entrega ${limpo(entrega)} não se leu${onde.aviso === null ? '' : `: ${limpo(onde.aviso)}`}`);
   const dir = onde.dirDiario;
   const plano = lerPlano(onde.dirPlano);
